@@ -1384,6 +1384,7 @@ name = "bald-c2-inputs"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-pe-symbol-plan",
  "rustc-hash",
 ]
 

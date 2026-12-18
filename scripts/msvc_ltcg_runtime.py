@@ -60,6 +60,8 @@ int entry(void) {
             verify_pe(directory / "active.dll")
             run(directory, [directory / "reader.exe"], env, expected)
     print("Console, GUI, wide, archive, custom and DLL startup matched LINK")
+    embedded_roots(directory, tools, driver, env, run, verify_pe)
+    template_links(directory, tools, driver, env, run, verify_pe)
 
 
 def delay_links(directory, tools, driver, env, run, verify_pe):
@@ -113,3 +115,109 @@ void *__delayLoadHelper2(void *desc, void **slot) {
                         or reader.cstring(names[0] + 2) != b"hook"):
                     raise RuntimeError(f"{exe}: invalid delayed provider.dll!hook")
     print("Delayed imports, helper selection, unload tables and anti-dependencies passed")
+
+
+def embedded_roots(directory, tools, driver, env, run, verify_pe):
+    # No CRT in the test libraries. Every startup reference comes from the
+    # selected object. Read the exported value with the existing native client.
+    src = {
+        "value": "int value(void){return 29;}",
+        "user": "int main(void){return 13;}",
+        "bootexe": "int value(void); int main(void); int mainCRTStartup(void){return value()+main();}",
+        "entryopt": '#pragma comment(linker, "/entry:value")\n#pragma comment(linker, "/subsystem:console")\n',
+        "subopt": '#pragma comment(linker, "/subsystem:console,6.00")\nint anchor(void){return 1;}',
+        "exportopt": '#pragma comment(linker, "/export:read_state=value,@7")\nint unused(void){return 12;}',
+        "getter": "int state=11; __declspec(dllexport) int read_state(void){return state;}",
+        "bootdll": """
+int value(void);
+int DllMain(void*,unsigned long,void*);
+int _DllMainCRTStartup(void*p,unsigned long r,void*x){return value() && DllMain(p,r,x);}
+""",
+        "stub": "int DllMain(void*p,unsigned long r,void*x){return 1;}",
+        "userdll": "extern int state; int DllMain(void*p,unsigned long r,void*x){if(r==1)state=47;return 1;}",
+    }
+    for name, code in src.items():
+        (directory / (name + ".c")).write_text(code, encoding="ascii")
+    native = {"bootexe", "bootdll", "stub"}
+    cl = [tools / "cl.exe", "/nologo", "/c", "/O2", "/Zl", "/GS-"]
+    run(directory, [*cl, "/GL", *(s + ".c" for s in src if s not in native)], env)
+    run(directory, [*cl, "/GL-", *(s + ".c" for s in src if s in native)], env)
+    for name in ("entryopt", "exportopt"):
+        run(directory, [*cl, "/GL-", f"/Fo{name}-native.obj", name + ".c"], env)
+    for name in ("value", "user", "bootexe", "bootdll", "userdll", "combined"):
+        members = ["bootdll.obj", "stub.obj"] if name == "combined" else [name + ".obj"]
+        run(directory, [tools / "lib.exe", "/nologo", f"/out:{name}.lib", *members], env)
+    flags = ["/nologo", "/incremental:no", "/opt:ref"]
+    programs = [
+        (29, "entryopt.obj value.lib"), (29, "entryopt-native.obj value.lib"),
+        (13, "entryopt.obj /entry:main user.obj value.lib"),
+        (42, "user.obj /subsystem:console /defaultlib:bootexe value.lib"),
+        (42, "subopt.obj /defaultlib:bootexe /defaultlib:user /defaultlib:value"),
+    ]
+    dlls = [
+        (29, "/noentry exportopt.obj value.lib"),
+        (29, "/noentry exportopt-native.obj /defaultlib:value"),
+        (47, "getter.obj /defaultlib:bootdll value.lib userdll.lib"),
+        (47, "getter.obj /defaultlib:bootdll /defaultlib:value /defaultlib:userdll"),
+        (11, "getter.obj userdll.lib /defaultlib:combined value.lib"),
+        (47, "getter.obj /include:DllMain userdll.lib /defaultlib:combined value.lib"),
+    ]
+    for name, cmd in [("link", [tools / "link.exe", "/ltcg"]), ("bald", driver)]:
+        for i, (expected, inputs) in enumerate(programs):
+            exe = directory / f"startup-{name}-{i}.exe"
+            run(directory, [*cmd, *flags, f"/out:{exe.name}", *inputs.split()], env)
+            verify_pe(exe)
+            run(directory, [exe], env, expected)
+        for expected, inputs in dlls:
+            run(directory, [*cmd, *flags, "/dll", "/out:active.dll", *inputs.split()], env)
+            verify_pe(directory / "active.dll")
+            run(directory, [directory / "reader.exe"], env, expected)
+    print("Embedded /ENTRY, /SUBSYSTEM and /EXPORT roots and native startup dependencies matched LINK")
+
+
+def template_links(directory, tools, driver, env, run, verify_pe):
+    # Two TUs instantiate the same vtable, RTTI, function template and mutable
+    # inline variable. Tag the calls with the shared counter so silently keeping
+    # two separate definitions is observable in the process exit code.
+    (directory / "shared.hpp").write_text("""
+struct Base {
+    virtual int value(int) const = 0;
+    virtual ~Base() = default;
+};
+template<class T> struct Derived : Base {
+    inline static int calls = 0;
+    __declspec(noinline) int value(int x) const override { return x + ++calls; }
+};
+template<class T> __declspec(noinline) int invoke(Base &b, T x) {
+    return dynamic_cast<Derived<T> &>(b).value(x);
+}
+""", encoding="ascii")
+    (directory / "left.cpp").write_text("""
+#include "shared.hpp"
+int other(Base &);
+int main() {
+    Derived<int> d;
+    int x = invoke(d, 19);
+    return x + other(d);
+}
+""", encoding="ascii")
+    (directory / "right.cpp").write_text("""
+#include "shared.hpp"
+int other(Base &b) {
+    Derived<int> d;
+    int y = invoke(b, 20);
+    return y + (d.calls != 2 ? 10 : 0);
+}
+""", encoding="ascii")
+    cl = [tools / "cl.exe", "/nologo", "/c", "/MD", "/std:c++17", "/O2", "/EHsc"]
+    run(directory, [*cl, "/GL", "left.cpp", "right.cpp"], env)
+    run(directory, [*cl, "/GL-", "/Fonative-right.obj", "right.cpp"], env)
+    run(directory, [tools / "lib.exe", "/nologo", "/out:templates.lib", "native-right.obj"], env)
+    for inputs in ("left.obj right.obj", "left.obj native-right.obj", "native-right.obj left.obj",
+                   "left.obj templates.lib", "left.obj /defaultlib:templates"):
+        for cmd in ([tools / "link.exe", "/ltcg"], driver):
+            flags = ["/nologo", "/incremental:no", "/opt:ref,icf", "/out:templates.exe"]
+            run(directory, [*cmd, *flags, *inputs.split()], env)
+            verify_pe(directory / "templates.exe")
+            run(directory, [directory / "templates.exe"], env, 42)
+    print("IR and mixed C++ templates, RTTI and shared inline storage matched LINK")

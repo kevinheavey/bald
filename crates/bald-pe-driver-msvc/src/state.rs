@@ -25,6 +25,7 @@ pub(super) struct Outputs {
     object: PathBuf,
     database: Option<PathBuf>,
     key: [u8; 8],
+    previous: Option<[u8; TRAILER]>,
 }
 
 impl Outputs {
@@ -37,7 +38,7 @@ impl Outputs {
         let flags =
             u8::from(request.common.shared) | u8::from(request.gc_sections) << 1 | u8::from(request.options.debug) << 2;
         let key = [b'B', b'L', b'T', b'C', 1, lo, hi, flags];
-        Ok(Some(Self { object, database, key }))
+        Ok(Some(Self { object, database, key, previous: None }))
     }
 
     fn trailer(&self, object: &[u8], database: &[u8]) -> [u8; TRAILER] {
@@ -49,7 +50,7 @@ impl Outputs {
         bytes
     }
 
-    fn snapshot(&self) -> Option<(Vec<u8>, Vec<u8>)> {
+    fn snapshot(&mut self) -> Option<(Vec<u8>, Vec<u8>)> {
         let database = self.database.as_ref()?;
         let regular_size = |path: &Path| {
             let meta = fs::symlink_metadata(path).ok()?;
@@ -67,10 +68,14 @@ impl Outputs {
         let mut bytes = Vec::with_capacity(length as usize);
         file.take(length).read_to_end(&mut bytes).ok()?;
         let data = fs::read(database).ok()?;
-        (self.trailer(&bytes, &data) == trailer).then_some((bytes, data))
+        if self.trailer(&bytes, &data) != trailer {
+            return None;
+        }
+        self.previous = Some(trailer);
+        Some((bytes, data))
     }
 
-    pub(super) fn restore(&self, dir: &Path, debug: bool) -> Result<Option<Inlinees>> {
+    pub(super) fn restore(&mut self, dir: &Path, debug: bool) -> Result<Option<Inlinees>> {
         if let Some((mut object, mut database)) = self.snapshot() {
             let stamp = if bald_coff_archive::is_bigobj(&object) { 8 } else { 4 };
             if database.len() < 24 || object.len() < stamp + 4 {
@@ -96,6 +101,7 @@ impl Outputs {
         &self,
         par: &bald_par::Par,
         request: &LinkRequest<'_, '_>,
+        dir: &Path,
         database: Option<&[u8]>,
         bytes: &[u8],
     ) -> Result<()> {
@@ -103,10 +109,32 @@ impl Outputs {
             // /Gy- and some data-only links fall back to full codegen.
             return Ok(());
         }
+        // C2 can leave its input database untouched when it copies every
+        // function or declines incremental codegen. Neither implies the
+        // output object is unchanged. In particular, constants can change.
+        let prior = self.previous.filter(|_| {
+            database.is_some_and(|db| db.get(10..12) == Some(&[1, 0])) && dir.join("previous.iobj").is_file()
+        });
+        let digest = prior.map(|_| XxHash3_128::oneshot(bytes).to_le_bytes());
+        if let (Some(old), Some(hash)) = (&prior, digest)
+            && old[16..32] == hash
+        {
+            return Ok(());
+        }
         let transaction = request.output_transaction;
         let mut file = bald_output_io::create_artifact(par, &self.object, transaction)?;
         file.write_all(bytes).with_context(|| format!("writing {}", self.object.display()))?;
-        if let (Some(path), Some(data)) = (&self.database, database) {
+        if let (Some(mut old), Some(hash)) = (prior, digest) {
+            // Keep the last IPDB. A changed layout or function body gets
+            // a plain, replayable object without a cache signature. The
+            // next incremental link will start fresh in that case.
+            if let Ok(previous) = fs::read(dir.join("previous.iobj"))
+                && bald_pe_msvc_ltcg::reuse::compatible(&previous, bytes)
+            {
+                old[16..32].copy_from_slice(&hash);
+                file.write_all(&old)?;
+            }
+        } else if let (Some(path), Some(data)) = (&self.database, database) {
             if request.options.msvc_ltcg.is_none() {
                 file.write_all(&self.trailer(bytes, data))?;
             }
@@ -125,7 +153,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let object = dir.path().join("out.iobj");
         let db = dir.path().join("out.ipdb");
-        let mut state = Outputs { object: object.clone(), database: Some(db.clone()), key: *b"BLTC1x64" };
+        let mut state =
+            Outputs { object: object.clone(), database: Some(db.clone()), key: *b"BLTC1x64", previous: None };
         let trailer = state.trailer(b"coff", b"database");
         let mut bytes = [b"coff".as_slice(), &trailer].concat();
         fs::write(&object, &bytes).unwrap();

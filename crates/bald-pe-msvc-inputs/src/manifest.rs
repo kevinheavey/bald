@@ -41,18 +41,17 @@ impl Manifest {
 
     /// The automatic companion can request additional library manifests
     /// before code generation. Explicit BC25 helpers keep their protocol.
-    pub fn enable_discovery(&mut self) {
+    pub fn automatic(&mut self, discover: bool) {
         self.data[3] = b'6';
+        if !discover {
+            self.data[7] |= 16;
+        }
     }
 
     /// The startup routine depends on definitions in selected IR units.
     /// BC26 bits 2..3 request inferred, console, or GUI startup. Bit 4
-    /// retains /NODEFAULTLIB when inference is the only BC26 feature.
+    /// retains /NODEFAULTLIB for all other BC26 features.
     pub fn startup(&mut self, gui: Option<bool>) {
-        if self.data[3] == b'5' {
-            self.data[3] = b'6';
-            self.data[7] |= 16;
-        }
         self.data[7] |= match gui {
             None => 4,
             Some(false) => 8,
@@ -69,6 +68,12 @@ impl Manifest {
             self.symbol(b'A', value)?;
         } else if name.eq_ignore_ascii_case(b"include") {
             self.symbol(b'I', value)?;
+        } else if self.data[3] == b'6'
+            && [b"entry".as_slice(), b"export", b"subsystem", b"throwingnew"]
+                .iter()
+                .any(|key| name.eq_ignore_ascii_case(key))
+        {
+            self.symbol(b'T', &[name, b":", value].concat())?;
         } else if self.data[3] == b'6'
             && self.data[7] & 16 == 0
             && [b"defaultlib".as_slice(), b"nodefaultlib", b"disallowlib"]
@@ -116,6 +121,8 @@ impl Manifest {
             for (name, value) in obj.directives() {
                 if let Some(value) = value {
                     self.directive(name, value)?;
+                } else if name.eq_ignore_ascii_case(b"throwingnew") {
+                    self.directive(name, b"")?;
                 }
             }
             for (i, sym) in obj.symbols.iter().enumerate() {

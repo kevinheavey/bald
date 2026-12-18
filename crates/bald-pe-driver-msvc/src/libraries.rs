@@ -84,7 +84,7 @@ impl Resolver for Search<'_, '_> {
     fn libraries(&mut self, directives: &[u8]) -> Result<Vec<u8>> {
         let (paths, datas, modes, cache) = &mut self.inputs;
         let mut manifest = Manifest::new(self.machine, false, false, false);
-        manifest.enable_discovery();
+        manifest.automatic(true);
         let (&tag, records) = directives.split_first().context("missing C2 library query")?;
         if tag == b'P' {
             // Only selected native members need parsing. Batch all requests
@@ -149,26 +149,34 @@ impl Resolver for Search<'_, '_> {
             let Some(&(i, first)) = self.index.owners.get(name) else { continue };
             let lib = &mut self.index.libraries[i];
             let slot = lib.slot;
-            let offset = lib.symbols[first].1;
-            if !lib.sent.insert(offset) {
-                continue;
-            }
-            let (Member::Coff(bytes) | Member::Import(bytes), _) =
-                lib.members.get(offset).context("missing C2 library member")?
-            else {
-                anyhow::bail!("unsupported C2 library member")
-            };
-            let data = datas[slot];
-            if matches!(self.kinds[slot], Kind::Native) && bald_coff_archive::is_msvc_gl(bytes) {
-                // Partition only libraries that supply IR. The normal
-                // native extraction pass still receives the other members.
-                self.kinds[slot] = classify(data, &mut Some(self.machine))?;
-                stage(self.external.as_deref(), slot, data, &self.kinds[slot])?;
-            }
-            let start = bytes.as_ptr() as usize - data.as_ptr() as usize;
-            manifest.unit(slot, start, bytes, false)?;
-            for &(definition, _) in lib.symbols[first..].iter().take_while(|s| s.1 == offset) {
-                manifest.definition(definition)?;
+            // Send the index entry for the startup archive's own DllMain
+            // along with its startup. Both remain lazy until referenced.
+            let callback = bald_c2_inputs::dll_callback(name).and_then(|callback| {
+                let offset = lib.symbols.iter().find(|s| s.0 == callback)?.1;
+                Some(lib.symbols.partition_point(|s| s.1 < offset))
+            });
+            for first in std::iter::once(first).chain(callback) {
+                let offset = lib.symbols[first].1;
+                if !lib.sent.insert(offset) {
+                    continue;
+                }
+                let (Member::Coff(bytes) | Member::Import(bytes), _) =
+                    lib.members.get(offset).context("missing C2 library member")?
+                else {
+                    anyhow::bail!("unsupported C2 library member")
+                };
+                let data = datas[slot];
+                if matches!(self.kinds[slot], Kind::Native) && bald_coff_archive::is_msvc_gl(bytes) {
+                    // Partition only libraries that supply IR. The normal
+                    // native extraction pass still receives the other members.
+                    self.kinds[slot] = classify(data, &mut Some(self.machine))?;
+                    stage(self.external.as_deref(), slot, data, &self.kinds[slot])?;
+                }
+                let start = bytes.as_ptr() as usize - data.as_ptr() as usize;
+                manifest.unit(slot, start, bytes, false)?;
+                for &(definition, _) in lib.symbols[first..].iter().take_while(|s| s.1 == offset) {
+                    manifest.definition(definition)?;
+                }
             }
         }
         Ok(manifest.finish())

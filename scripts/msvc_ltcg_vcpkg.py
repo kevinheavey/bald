@@ -113,9 +113,7 @@ def corpus(root, linker, rounds, run):
                         if any(key in line for key in ("pe-ltcg-", "pe-c2-", "LTCG CodeGen", "Final Total time")):
                             print(f"vcpkg {mode} {name} warmup {line.strip()}")
                 elif mode == "warm":
-                    total = check_reuse(log)
-                    if n == 1:
-                        print(f"vcpkg {mode} {name} reused all {total} functions")
+                    print("vcpkg", mode, name, n, check_reuse(log))
                 if run(root, exe).strip() != "verified":
                     raise RuntimeError(f"Wrong result from {exe}")
                 if n:

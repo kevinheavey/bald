@@ -185,9 +185,7 @@ def benchmark(directory, tools, driver, inputs, flags, rounds, env, verify, *, r
                 verify(directory / exe)
                 if n:
                     if warm:
-                        total = check_reuse(log.decode(errors="replace"))
-                        if n == 1:
-                            print(directory.name, label, "reused all", total, "functions")
+                        print(directory.name, label, n, check_reuse(log.decode(errors="replace")))
                     times[label].append(ms)
             order = order[1:] + order[:1]
         for label, samples in times.items():
