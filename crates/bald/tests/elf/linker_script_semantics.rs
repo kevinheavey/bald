@@ -8444,3 +8444,18 @@ fn gnu_info_section_of_non_allocated_inputs_keeps_the_default_region() {
         assert_eq!(addr(".mysec").0, text + size, "{kind}: {table:?}");
     }
 }
+
+/// An input script's INHIBIT_COMMON_ALLOCATION leaves an executable's
+/// common undefined; with no shared library to define it, GNU refuses the
+/// link, where Bald wrote an image whose reference pointed at address 0.
+#[test]
+fn gnu_inhibited_common_without_a_provider_is_undefined() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: movq cm_y@GOTPCREL(%rip), %rax\nret\n.comm cm_y,4,4\n");
+    let script = t.write("inhibit.x", "INHIBIT_COMMON_ALLOCATION\n");
+    for kind in ["-static", "-pie"] {
+        let (_, output) = t.link(&["-flavor", "ld.bfd", kind, script.to_str().unwrap()]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && stderr.contains("cm_y"), "{kind}: {stderr}");
+    }
+}

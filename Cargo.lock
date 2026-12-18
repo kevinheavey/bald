@@ -2674,6 +2674,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-reports",
  "bald-elf-types",
+ "bald-error",
  "bald-gc-start-stop",
  "bald-gc-why-live",
  "bald-icf",
