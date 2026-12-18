@@ -29,3 +29,12 @@ def commit (size : Nat) (f : File) (as : List Write) : File × Bool :=
   else (f, false)
 
 end Relr.Store
+
+namespace Relr.FileHistory
+
+open Store
+
+def word (w : Nat) (be : Bool) (o x : Nat) : Write :=
+  ⟨o, order be (octets w x)⟩
+
+end Relr.FileHistory

@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=98fdacca28f8c68c6c45ba49c97316bed2cd90ac
+pin=25cf4e204b379c82d2334f772be7cb51a2a8b8fd
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -163,14 +163,34 @@ octets() {
     compile RelrOctets.lean
 }
 
+repair() {
+    frontend --start-from crate::apply --no-code-duplication --opaque crate::relaxed \
+        --include bald_arithmetic --include bald_elf_types --dest-file "$out/elf_replace_reloc.llbc" \
+        -- --locked -p bald-elf-replace-reloc --lib --no-default-features
+    mkdir ElfReplaceReloc
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -split-files -dest ElfReplaceReloc elf_replace_reloc.llbc
+    cp "$src"/ElfReplaceReloc/{Types,Funs}External.lean ElfReplaceReloc/
+    cp "$v"/{RelrStoreCore,LinkLayoutCore,LinkRepairMir}.lean "$src"/LinkRepair*.lean .
+    local modules=(ElfReplaceReloc/{TypesExternal,Types,FunsExternal,Funs} RelrStoreCore \
+        LinkLayoutCore LinkRepairMir LinkRepairStore LinkRepairMath LinkRepairRefines)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in static writer proof" >&2
+        exit 1
+    fi
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee repair.log
+    grep -Fxq "'LinkRepair.Extracted.writer' depends on axioms: [propext, Classical.choice, Quot.sound]" repair.log
+}
+
 retention() {
     bash "$root/scripts/cache-stamp-aeneas.sh" "$root" > cache_stamp.rs
     standalone cache_stamp --start-from crate::intact
     refines CacheStamp LinkCacheWire bytes check
 }
 
-control
 octets
+repair
+control
 retention
 allocation
 selection

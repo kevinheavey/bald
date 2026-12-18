@@ -119,7 +119,7 @@ same execution. Statistics alone cannot recover internal call results.
   cache and ELF contracts. There is no automated transfer of arbitrary
   Kani conclusions into Lean.
 * [COMDAT selection](link-comdat.md), [binding](link-binding-mir.md)
-  and [field repair](link-repair-mir.md) use translations of Rust MIR.
+  and [field repair](link-repair-mir.md) use Aeneas translations.
   [LinkComdat.step_eq](../verification/LinkComdat.lean) proves agreement
   with the Lean policy, including route, bytes and cache. This relies on
   effective input order, valid section indices, stable shard streams

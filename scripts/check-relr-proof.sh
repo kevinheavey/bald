@@ -317,7 +317,7 @@ fi
         RelrRevision RelrRevisionPlan RelrRevisionHistory RelrRevisionProof \
         RelrRevisionStore RelrRevisionLoader RelrRevisionExecute RelrRevisionRollback RelrPlannerSources \
         LinkResolve LinkResolveArchive LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
-        LinkResolveContract LinkResolveExamples LinkLayout LinkLayoutClosure LinkLayoutThunk \
+        LinkResolveContract LinkResolveExamples LinkLayoutCore LinkLayout LinkLayoutClosure LinkLayoutThunk \
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
         LinkAr LinkConfig LinkInvocation LinkInputs LinkDependencies LinkSnapshot LinkDiscovery LinkPlacement LinkFold LinkUnwind \
         LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair \
@@ -352,7 +352,7 @@ dynamic_mir=$!
     python3 verification/link_comdat.py
     lean -DwarningAsError=true --run verification/LinkDispatchGraphReplay.lean "$out"
     python3 verification/link_binding.py
-    python3 verification/link_repair_mir.py --check --mutations
+    python3 verification/link_repair.py
     python3 verification/relr_planner_mir.py --spans "$out/spans.mir" --plan "$out/plan.mir" \
         --replace "$out/replace.mir" --tables "$out/tables.mir"
     scripts/check-link-allocation.sh

@@ -51,7 +51,7 @@ theorem writer (k : Kind) (other : k ≠ .literal) (loc len base offset symbol :
 
 /-- Use the suffix of the file starting at the field as the writable
 slice. The section-relative version is given by writer. The literals and
-native operand guards belong to the caller, outside the MIR fragment. -/
+native operand guards belong to the caller, outside the writer. -/
 def encode (size : Nat) (f : Field) : Option Write :=
   if f.kind = .literal then
     if f.fits size then some f.write else none

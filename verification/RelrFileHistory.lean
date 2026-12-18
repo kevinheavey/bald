@@ -44,9 +44,6 @@ structure Room (w : Nat) (d : Layout) (a cap : Nat) : Prop where
 private theorem shrink {a n b m k : Nat} (h : Apart a n b m) (le : k ≤ n) :
     Apart a k b m := by unfold Apart at *; omega
 
-def word (w : Nat) (be : Bool) (o x : Nat) : Write :=
-  ⟨o, order be (octets w x)⟩
-
 def fetch (w : Nat) (be : Bool) (f : File) (o : Nat) : Nat :=
   value (order be (read f o w))
 
