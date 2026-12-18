@@ -8,11 +8,16 @@ whether that filter hides any user.
 
 ## Movement and narrowing
 
-The [translator](../verification/link_prefilter_mir.py) reads Rust dev
-MIR from four production crates. It checks the reviewed block shapes,
-including operands, closure bodies and cleanup paths. It translates the
-movement and filtering decisions into [Lean](../verification/LinkPrefilterMir.lean).
-Ten edits must alter the translation and five others must fail review.
+[Aeneas](../scripts/check-aeneas.sh) translates production
+`Pinned::publish`. [Lean](../verification/aeneas/LinkPrefilterRefines.lean)
+proves the address and optional retirement pair for arbitrary pins,
+new placements and flags. The proof requires the alias lookup to return
+its result only when the original pin is missing.
+[Control checks](../verification/aeneas/control/Selection.lean) cover
+the surrounding archive and cache predicates and the movement request.
+They compare normal branches with [the contract](../verification/LinkPrefilterMir.lean)
+and reject swapped successors. Changes to the emitted programs, including
+call arguments, also require review.
 
 * [Pinned::publish](../crates/bald-elf-replace-copies/src/entry.rs)
   either retains an existing non-TLS pin or retires the old address.
@@ -73,11 +78,11 @@ include transitions between fixtures. They do not record an internal
 movement plan from the original invocation. The proof still requires
 coverage for promotions, forwarding, unpinning and any other movement
 sources outside the retirement path. Cache creation, special path
-normalization, churn, the compiler, the Python translator and library
+normalization, churn, the Rust and Aeneas toolchains and library
 contracts remain external.
 
-Run `python3 verification/link_prefilter_mir.py` to check the translation.
+Run `scripts/check-aeneas.sh PATH_TO_BUILT_FORK` for the Rust correspondence.
 With Lean modules built, including `LinkPrefilter` and `LinkDiscovery`,
 run `TMPDIR=/dev/shm python3 verification/link_prefilter.py` on an
 executable Linux tmpfs supporting write leases. The combined
-`scripts/check-relr-proof.sh --images` includes both checks.
+`scripts/check-relr-proof.sh --images` runs the replay.

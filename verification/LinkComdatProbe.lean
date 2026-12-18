@@ -2,7 +2,6 @@ import LinkComdatMir
 
 namespace LinkComdat.Mir
 
--- The generator inserts this probe in each translated namespace.
 private def probe (code : Nat) (reverse : Bool) : Nat := Id.run do
   let mut seen : List Key := []
   let mut bits := 0
@@ -27,3 +26,5 @@ def probes : IO Unit := do
       IO.println (probe code reverse)
 
 end LinkComdat.Mir
+
+def main : IO Unit := LinkComdat.Mir.probes

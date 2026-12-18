@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=67f5b8e6578515c5a9a63b76491af16b4ce13f51
+pin=98fdacca28f8c68c6c45ba49c97316bed2cd90ac
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -68,11 +68,11 @@ control() {
     done
     sha256sum Control_bald_*.lean > control.sha256
     diff -u "$src/control/control.sha256" control.sha256
-    cp "$src/control/"*.lean "$v"/Link{Dispatch,Transaction,Partial,Rollback,Mapped,Adoption}Mir.lean .
+    cp "$src/control/"*.lean "$v"/Link{Dispatch,Transaction,Partial,Rollback,Mapped,Adoption,Comdat,Prefilter}Mir.lean .
     printf '%s\n' Control_bald_*.lean Observe.lean Link*Mir.lean |
         xargs -P 3 -n 1 bash -ec 'compile "$1"' _
     compile Decision.lean
-    for table in Dispatch Transaction Publication Movement; do
+    for table in Dispatch Transaction Publication Movement Selection; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
@@ -124,6 +124,14 @@ movement() {
     refines ElfReplaceIndex LinkClosure exact_matching
 }
 
+selection() {
+    translate resolve_types resolve-types --start-from crate::same_name
+    refines ResolveTypes LinkComdat comparator
+    translate elf_replace_copies elf-replace-copies --start-from crate::entry::Pinned::publish
+    refines ElfReplaceCopies LinkPrefilter publish
+}
+
 control
+selection
 movement
 binding

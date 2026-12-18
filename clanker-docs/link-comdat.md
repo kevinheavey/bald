@@ -9,17 +9,17 @@ section is discarded if any losing group lists it.
 
 ## From Rust to Lean
 
-[The generator](../verification/link_comdat_mir.py) compiles the production
-[dedup_comdats](../crates/bald-resolve-comdat/src/discard.rs) and
-[same_name](../crates/bald-resolve-types/src/lib.rs) to text MIR. It follows
-the group flag and occupied or vacant entry paths to the next group,
-recording skip, insert or append to the losing list. It extracts the
-comparison on confirmation and length, the member bound, initial mask
-value and stored bit. The remaining basic blocks of `dedup_comdats`
-and its closures are pinned by a digest after normalizing closure source
-locations. Changes outside the supported operands require review.
+[Aeneas](../scripts/check-aeneas.sh) translates the production
+[same_name](../crates/bald-resolve-types/src/lib.rs) comparator.
+[Lean](../verification/aeneas/LinkComdatRefines.lean) proves agreement
+on arbitrary confirmation and length values within one shard.
+[Control checks](../verification/aeneas/control/Selection.lean) compare the
+normal branches in [dedup_comdats](../crates/bald-resolve-comdat/src/discard.rs)
+and its callbacks with the group, owner and mask decisions below. They
+also check the key fields and reject reversed branches. The digest covers
+the selected programs including their operands.
 
-[The translation](../verification/LinkComdatMir.lean) supplies the decisions
+[The contract](../verification/LinkComdatMir.lean) supplies the decisions
 for the following proofs over arbitrary lists.
 
 * `scan_exact` relates the insertion and losing actions to the serial
@@ -44,7 +44,7 @@ for the following proofs over arbitrary lists.
 
 ## Boundary
 
-The Rust correspondence relies on the translator, rustc, the reviewed
+The Rust correspondence relies on Aeneas, Charon, rustc, the reviewed
 control flow, scalar representations and normal library semantics. In
 particular it assumes hash table lookup agrees with membership, the
 file order and per-shard slices give the stable streams above, and
@@ -56,14 +56,15 @@ through `SHF_LINK_ORDER` are outside the certificate.
 
 ## Checks
 
-Run `python3 verification/link_comdat_mir.py --check` with the pinned
+Run `scripts/check-aeneas.sh PATH_TO_BUILT_FORK` for the Rust correspondence.
+Run `python3 verification/link_comdat.py` with the pinned
 Rust toolchain and Lean 4.12. The [native probe](../verification/link_comdat_probe.rs)
-calls the production parallel implementation. The [Lean probe](../verification/link_comdat_probe.lean)
+calls the production parallel implementation. The [Lean probe](../verification/LinkComdatProbe.lean)
 compares the masks or refusal for four groups in two files, with six
 descriptors per group and both file orders. Descriptors vary confirmation,
 length, shard, group flag and member bounds. The same 2,592 cases run
-against each of three changed Rust implementations and their translations,
+against three Rust mutations with the original Lean expectation,
 inverting the group test, changing the length comparison or clearing a
-discard bit. Six unsupported MIR edits must be rejected. These finite
+discard bit. These finite
 checks exercise assumptions at the Rust boundary. Run
 `scripts/check-relr-proof.sh --images` for the proofs and image replay.

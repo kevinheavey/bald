@@ -23,6 +23,9 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 * [Sorted index lookup](link-closure-mir.md) and both
   [movement thresholds](link-adoption.md) have functional proofs too.
   The movement caller uses the control checks below.
+* [COMDAT](link-comdat.md) and [cache filtering](link-prefilter.md)
+  combine proofs of the signature comparator and pinned-entry update
+  with checks on the surrounding callers and callbacks.
 * For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
   [cache I/O](link-partial.md) and [publication](link-rollback.md),
   the fork reads Charon's unstructured representation of whole Cargo
