@@ -17,8 +17,10 @@ where
     const NEAR: usize = 8;
     let run = symbols_per_task.max(MINIMUM_RECORD_RUN);
     let err = bald_par::Mutex::new(None);
+    // A shorter value slice could truncate the zip before all records are written.
+    let values = values.get_mut(..globals.len()).expect("missing symbol values");
     let mut records = UninitVec::<Option<T>>::new(globals.len());
-    let out = records.writer();
+    let out = records.slots_mut();
     let ahead_on = prefetch_ahead();
     // A global the GC sweep left in a dropped section (`gc_dead_globals`) is
     // a section definition whose value stays zero and which has no record:
@@ -29,8 +31,8 @@ where
             prefetch(global, stage);
         }
     };
-    let chunks = par.chunks_mut(globals, run).zip(par.chunks_mut(values, run));
-    chunks.enumerate().for_each(|(chunk_index, (chunk, values))| {
+    let chunks = par.chunks_mut(globals, run).zip(par.chunks_mut(values, run)).zip(par.chunks_mut(out, run));
+    chunks.enumerate().for_each(|(chunk_index, ((chunk, values), slots))| {
         let base = chunk_index * run;
         if ahead_on {
             for (index, global) in chunk.iter().enumerate().take(FARTHEST) {
@@ -43,6 +45,8 @@ where
                 prefetch(base + index, global, PrefetchStage::Placement);
             }
         }
+        let values = &mut values[..chunk.len()];
+        let slots = &mut slots[..chunk.len()];
         for index in 0..chunk.len() {
             if ahead_on {
                 if let Some(ahead) = chunk.get(index + FARTHEST) {
@@ -56,9 +60,7 @@ where
                 }
             }
             if swept(base + index) {
-                // SAFETY: chunks partition the globals, so each index is
-                // written exactly once.
-                unsafe { out.write(base + index, None) };
+                slots[index].write(None);
                 continue;
             }
             let record = match resolve(base + index, (&mut chunk[index], &mut values[index])) {
@@ -68,12 +70,11 @@ where
                     None
                 }
             };
-            // SAFETY: chunks partition the globals, so each index is
-            // written exactly once.
-            unsafe { out.write(base + index, record) };
+            slots[index].write(record);
         }
     });
-    // SAFETY: every slot was written above.
+    // SAFETY: all three slices have the same length and chunk size. Each worker
+    // filled its entire output chunk, including swept and failed records.
     let records = unsafe { records.assume_init() };
     let error = err.into_inner();
     if let Some(e) = error {

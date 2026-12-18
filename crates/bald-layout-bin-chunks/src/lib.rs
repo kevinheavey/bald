@@ -37,7 +37,7 @@ pub enum SecClass {
 /// section and only the sections a file keeps touch memory. Twelve bytes,
 /// aligned to 4, are a placement's: binning rewrites a file's table into
 /// its placements in place.
-#[derive(Clone, Copy, bytemuck::Zeroable)]
+#[derive(Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
 #[repr(C)]
 pub struct PackedClass {
     code: u32,

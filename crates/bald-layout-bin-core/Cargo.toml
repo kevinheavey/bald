@@ -29,6 +29,7 @@ bald-layout-placement.workspace = true
 bald-arithmetic.workspace = true
 bald-input-cache-state.workspace = true
 anyhow.workspace = true
+bytemuck.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 bald-elf-types.workspace = true

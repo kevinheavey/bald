@@ -7575,6 +7575,7 @@ dependencies = [
  "bald-rayon",
  "bald-script-sections",
  "bald-section-hints",
+ "bytemuck",
  "rustc-hash",
 ]
 

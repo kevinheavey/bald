@@ -8,8 +8,8 @@ fn sweep_and_worker_failure_do_not_skip_the_next_record() {
         let mut swept = [0u64; 32];
         swept[15] = u64::MAX;
         for fail in [false, true] {
-            let mut globals: Vec<_> = (0..2048).map(|_| Global::undefined(b"g")).collect();
-            let mut values = vec![SymbolValue::ZERO; 2048];
+            let mut globals: Vec<_> = (0..2049).map(|_| Global::undefined(b"g")).collect();
+            let mut values = vec![SymbolValue::ZERO; 2049];
             let result = collect_global_records(
                 par,
                 (&mut globals, &mut values),
@@ -32,11 +32,20 @@ fn sweep_and_worker_failure_do_not_skip_the_next_record() {
                 assert_eq!(result.unwrap_err().to_string(), "second chunk");
             } else {
                 let rows = result.unwrap();
-                assert_eq!(rows.len(), 2048);
+                assert_eq!(rows.len(), 2049);
                 for (i, row) in rows.iter().enumerate() {
                     assert_eq!(*row, (i.is_multiple_of(2) && !(960..1024).contains(&i)).then_some(i));
                 }
             }
         }
+    });
+}
+
+#[test]
+#[should_panic(expected = "missing symbol values")]
+fn missing_value_chunk_is_rejected_before_publication() {
+    bald_test_support_par::par(|par| {
+        let mut globals = [Global::undefined(b"g")];
+        let _ = collect_global_records(par, (&mut globals, &mut []), &[], 1024, |_, _| Ok(None::<()>), |_, _| {});
     });
 }

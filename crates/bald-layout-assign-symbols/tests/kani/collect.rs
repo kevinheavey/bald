@@ -1,6 +1,5 @@
 use super::{Global, PrefetchStage};
 use bald_input_types::SymbolValue;
-use std::cell::Cell;
 
 const MINIMUM_RECORD_RUN: usize = 2;
 type Result<T> = std::result::Result<T, ()>;
@@ -30,31 +29,27 @@ mod bald_par {
     }
 }
 
-// Instrument the real writer before it consumes a value. Check coverage
-// at conversion, even when a later error discards the vector.
-struct UninitVec<T>(bald_parallel_write::UninitVec<T>, Cell<u8>);
-struct Writer<'a, T>(bald_parallel_write::SharedInit<'a, T>, &'a Cell<u8>);
+// Track fresh writes per slot and check coverage before conversion, even
+// when a later error discards the vector.
+struct Slot<T>(Option<T>);
+struct UninitVec<T>([Slot<T>; 4]);
 
 impl<T> UninitVec<T> {
     fn new(len: usize) -> Self {
         assert!(len == 4);
-        Self(bald_parallel_write::UninitVec::new(len), Cell::new(0))
+        Self(std::array::from_fn(|_| Slot(None)))
     }
-    fn writer(&mut self) -> Writer<'_, T> {
-        Writer(self.0.writer(), &self.1)
+    fn slots_mut(&mut self) -> &mut [Slot<T>] {
+        &mut self.0
     }
     unsafe fn assume_init(self) -> Vec<T> {
-        assert!(self.1.get() == 15);
-        // SAFETY: every bit witnesses a write and the writer borrow is over.
-        unsafe { self.0.assume_init() }
+        self.0.map(|slot| slot.0.expect("every slot was written")).into()
     }
 }
-impl<T> Writer<'_, T> {
-    unsafe fn write(&self, i: usize, value: T) {
-        assert!(i < 4 && self.1.get() & (1 << i) == 0);
-        self.1.set(self.1.get() | (1 << i));
-        // SAFETY: checked fresh and in range.
-        unsafe { self.0.write(i, value) }
+impl<T> Slot<T> {
+    fn write(&mut self, value: T) {
+        assert!(self.0.is_none());
+        self.0 = Some(value);
     }
 }
 include!("../../src/collect.rs");

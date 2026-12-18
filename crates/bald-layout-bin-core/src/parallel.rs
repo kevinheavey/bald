@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use bald_elf_types::SHT_NOBITS;
 use bald_input_storage::{LinkStorage, par_collect_ok};
 use bald_input_types::{FileId, FileRef, InputSectionId};
-use bald_layout_bin_chunks::SecClass;
+use bald_layout_bin_chunks::{PackedClass, SecClass};
 use bald_layout_bin_classify::{FileBin, Packing, PreClass, classify_file, pack_file};
 use bald_layout_bin_merge_dedup::{PreDedup, record_and_dedup};
 use bald_layout_bin_merge_scan::{scan_merge_sections_dispatch, scan_merge_sections_dispatch_pipelined};
@@ -55,7 +55,10 @@ pub(super) fn bin<'link>(
         Some(p) => par_collect_ok(
             par,
             par.iter(files).enumerate().map(|(fi, obj)| {
-                pack_file(&packing, FileId::from_usize_unchecked(fi), obj, p.per_file[fi], discarded[fi].as_deref())
+                // pack_file indexes either the discard mask or the class table
+                // for every active section. Both must fit the table we reuse below.
+                let mask = discarded[fi].as_deref().map(|m| &m[..m.len().min(obj.sections.len())]);
+                pack_file(&packing, FileId::from_usize_unchecked(fi), obj, p.per_file[fi], mask)
             }),
         )?,
         None => {
@@ -342,18 +345,16 @@ pub(super) fn bin<'link>(
                     Placement { out_sec: idx.into(), offset: base + rel as u64 }
                 }
             };
-            let (len, slots) = (classes.len(), classes.as_mut_ptr());
-            // SAFETY: in the table; a class is read, then its slot rewritten
-            // as the placement of the same size and alignment.
-            let rewrite =
-                |i: usize| unsafe { slots.add(i).cast::<Placement>().write(placement(slots.add(i).read().get())) };
+            let rewrite = |slot: &mut PackedClass| *slot = bytemuck::cast(placement(slot.get()));
             match fb.active_secs {
-                Some(active) => active.iter().for_each(|(shndx, _)| rewrite(shndx)),
-                None => (0..len).for_each(rewrite),
+                Some(active) => active.iter().for_each(|(shndx, _)| {
+                    // SAFETY: pack_file checked each active index against this
+                    // class table or the mask bounded by its length above.
+                    rewrite(unsafe { classes.get_unchecked_mut(shndx) });
+                }),
+                None => (0..classes.len()).for_each(|i| rewrite(&mut classes[i])),
             }
-            // SAFETY: every entry is now a placement: rewritten above, or
-            // zero (`DROPPED`); the table is this file's alone.
-            unsafe { std::slice::from_raw_parts_mut(slots.cast::<Placement>(), len) }
+            bytemuck::cast_slice_mut(classes)
         })
         .collect();
     let placement_candidates = (file_bins.iter())
