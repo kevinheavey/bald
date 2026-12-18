@@ -129,6 +129,18 @@ def incremental_links(directory, tools, driver, env, pdbutil, run, verify_pe, pd
             compile_part(name, source, "/Od", "/Gy-")
             link("fallback", 50, [*flags[:-1], "/pdb:fallback.pdb"])
             pdb_check(directory, "fallback", pdbutil, ["start.c", "outer.c", "callee.c"])
+        # A leading /GL input without debug information can have a
+        # module header with no associated type section.
+        for name in ("outer", "callee"):
+            compile_part(name, (directory / (name + ".c")).read_text(encoding="ascii"))
+        for gy in ("Gy", "Gy-"):
+            run(directory, [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", "/" + gy,
+                            "/GS-", "/Zl", "start.c"], env)
+            for i, order in enumerate((["start", "outer", "callee"], ["outer", "start", "callee"])):
+                inputs[:] = [name + ".obj" for name in order]
+                name = f"untyped-{gy}{i}"
+                link(name, 50, flags[:-1])
+                pdb_check(directory, name, pdbutil, ["outer.c", "callee.c"])
     print("Incremental LTCG reuse, edit, rollback, damage recovery and /LTCGOUT passed")
 
 
@@ -165,6 +177,24 @@ def zlib_edits(directory, tools, driver, env, pdbutil, run, pdb_check, reference
     print("zlib warm codegen and partial edit matched the original debug records")
 
 
+def procedure_owners(info):
+    # Follow S_OBJNAME across the PDB's module streams. The output can
+    # order modules differently from LINK. Some older C2s spell pointer
+    # widths explicitly or keep the local class method decorated.
+    module = None
+    result = Counter()
+    for line in info.splitlines():
+        if b"S_OBJNAME " in line:
+            module = line.split(b"`", 2)[1].replace(b"/", b"\\").rsplit(b"\\", 1)[-1].lower()
+        elif module in (b"main.obj", b"case.obj", b"provider.obj") and (
+                b"S_GPROC32 " in line or b"S_LPROC32 " in line):
+            name = line.split(b"`", 1)[1].removesuffix(b"`").replace(b" __ptr64", b"")
+            if re.fullmatch(rb"\?value@Local@\?A0x[0-9a-fA-F]+@@UEBAHXZ", name):
+                name = b"`anonymous namespace'::Local::value"
+            result[module, name] += 1
+    return result
+
+
 def cpp_debug_links(directory, tools, driver, env, pdbutil, run, pdb_check):
     # Copied C++ code can reorder both __CxxFrameHandler references and
     # weak destructor aliases. Two warm links also exercise the saved pair.
@@ -193,21 +223,24 @@ __declspec(noinline) int check(const std::vector<std::string>& items) {
     flags = ["/nologo", "/ltcg:incremental", "/incremental:no", "/opt:ref,icf",
              "/debug:full", "main.obj", "case.obj"]
 
-    def verify(label):
-        for step in range(4):
+    def verify(label, incremental=True):
+        for step in range(4 if incremental else 3):
             name, cmd = ("reference", [tools / "link.exe"]) if step == 0 else ("copied", driver)
             name += "-" + label
             exe = directory / (name + ".exe")
             log = bytearray()
             run(directory, [*cmd, *flags, f"/out:{exe.name}"], env, capture=log)
             run(directory, [exe], env, 42)
-            if step > 1 and not re.search(rb"\b0 of [1-9]\d* functions", log):
+            if incremental and step > 1 and not re.search(rb"\b0 of [1-9]\d* functions", log):
                 raise RuntimeError(f"expected unchanged C++ code on pass {step}: {log!r}")
             observed = pdb_check(directory, name, pdbutil, files)
             info = (directory / (name + ".txt")).read_bytes()
             names = Counter(re.findall(rb"inlinee[: =]+0x\w+ \((.*?)\)", info))
+            owners = procedure_owners(info)
             if step == 0:
-                reference, known = observed, names
+                reference, known, expected = observed, names, owners
+            elif not owners or owners != expected:
+                raise RuntimeError(f"procedure owners differ from LINK: {expected - owners} vs {owners - expected}")
             elif step == 1:
                 # LINK can leave some cross-scope IDs unresolved. Every
                 # inlinee it names must still be present in Bald's PDB.
@@ -220,7 +253,10 @@ __declspec(noinline) int check(const std::vector<std::string>& items) {
                 raise RuntimeError("unresolved cross-scope IDs in the linked PDB")
             if observed != reference:
                 raise RuntimeError(f"C++ debug records differ from LINK: {reference} vs {observed}")
-        print("Two warm C++ links preserved reuse and PDB records", label, reference)
+        if incremental:
+            print("Two warm C++ links preserved reuse and PDB records", label, reference)
+        else:
+            print("Repeated C++ full codegen preserved PDB records", label, reference)
 
     verify("embedded")
     # Cross-scope references can point to a different compiler PDB, even
@@ -233,3 +269,32 @@ __declspec(noinline) int check(const std::vector<std::string>& items) {
     run(directory, [*driver, *flags, "/out:missing.exe"], env, diagnostic=b"LNK4099")
     run(directory, [directory / "missing.exe"], env, 42)
     pdb_check(directory, "missing", pdbutil, [files[0]])
+
+    # /Z7 uses a .debug$P provider. /Zi uses a shared type server.
+    # /Gy- leaves outlying COMDATs for templates, vftables and PCH data
+    # but no IPDB. Check that these are assigned to the correct module.
+    header = '#include "group.h"\n'
+    (directory / "group.h").write_text(
+        "#pragma once\n#include <string>\n#include <vector>\n#include <stdexcept>\n", encoding="ascii")
+    (directory / "provider.cpp").write_text(header, encoding="ascii")
+    for file in files:
+        path = directory / file
+        path.write_text(header + path.read_text(encoding="ascii"), encoding="ascii")
+    # Force the vtable and type descriptor for a local type to survive
+    # optimization even if C2 devirtualizes all calls.
+    with (directory / "case.cpp").open("a", encoding="ascii") as output:
+        output.write("""
+namespace {
+struct Local { virtual int value() const {return 38;} };
+Local instance;
+}
+extern "C" const void* local_address() {return &instance;}
+""")
+    flags.extend(["provider.obj", "/include:local_address"])
+    for fmt in ("Z7", "Zi"):
+        for gy in ("Gy", "Gy-"):
+            label = f"pch-{fmt}-{gy}"
+            args = [*compiler, "/" + fmt, "/" + gy, "/Fpgroup.pch", "/Fdgroup.pdb"]
+            run(directory, [*args, "/Ycgroup.h", "provider.cpp"], env)
+            run(directory, [*args, "/Yugroup.h", *files], env)
+            verify(label, gy == "Gy")

@@ -95,7 +95,7 @@ pub fn compare(previous: &[u8], next: &[u8], release: bool) -> Reuse {
         if name != new.section_name_at(i) || a.characteristics != b.characteristics {
             return Reuse::Invalidate;
         }
-        if name == SYMBOLS || name == super::TYPES {
+        if name == SYMBOLS || super::is_types(name) {
             if !release && !changed {
                 let (left, right) = (old.section_data(a), new.section_data(b));
                 if left != right {

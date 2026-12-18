@@ -257,7 +257,7 @@ fn generate<'a>(
         files.push_str(&name);
         files.push('\n');
     }
-    let (generated, selected, log) = if let Some(graph) = manifest {
+    let (generated, selected, log, owners) = if let Some(graph) = manifest {
         let mut resolver = libraries::Search {
             par,
             context,
@@ -272,7 +272,7 @@ fn generate<'a>(
         };
         let result = bald_c2::generate(work.path(), &graph.finish(), link, &mut resolver, phase)?;
         let selected = promote(&result.selection, datas, &mut kinds)?;
-        (result.object, selected, Vec::new())
+        (result.object, selected, Vec::new(), result.owners)
     } else {
         fs::write(work.path().join("inputs.rsp"), &files)?;
         let cmd = command.as_mut().context("missing MSVC LINK command")?;
@@ -294,7 +294,7 @@ fn generate<'a>(
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && !eager => None,
             Err(e) => return Err(e).with_context(|| format!("MSVC LTCG did not produce generated.iobj: {}", detail())),
         };
-        (object, Selection::default(), output.stdout)
+        (object, Selection::default(), output.stdout, Vec::new())
     };
     if let Some(bytes) = &generated {
         ensure!(
@@ -345,7 +345,7 @@ fn generate<'a>(
         None
     };
     if pe.debug {
-        let modules = bald_pe_msvc_ltcg::split(&mut generated, database.as_deref(), previous.as_deref())?;
+        let modules = bald_pe_msvc_ltcg::split(&mut generated, database.as_deref(), previous.as_deref(), &owners)?;
         for (index, module) in modules.into_iter().enumerate() {
             paths.push(request.output().with_extension(format!("ltcg-{index}.obj")));
             datas.push(context.storage().retain(module).as_slice());

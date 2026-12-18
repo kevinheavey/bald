@@ -106,21 +106,36 @@ pub(super) fn imports(objects: &[CoffObject<'_>], pdb_objects: &[usize]) -> Resu
     bind(&modules, pdb_objects.len())
 }
 
-// C2 can decline incremental generation (for example, /Gy-), leaving no
-// module database. A full-codegen module always starts with a symbol/type
-// pair. With mixed /Gy flags, bind outlying procedure streams only when
-// their function ID and name identify exactly one module's type table.
-pub(super) fn full_groups(obj: &CoffObject<'_>) -> Result<Vec<Vec<usize>>> {
+// A compiland without debug information can have just S_OBJNAME and
+// S_COMPILE3. Other C13 symbol sections belong to individual COMDATs.
+pub(super) fn header(obj: &CoffObject<'_>, i: usize) -> Option<std::ops::Range<usize>> {
+    if obj.section_name_at(i) != super::SYMBOLS {
+        return None;
+    }
+    if i + 1 < obj.sections.len() && super::is_types(obj.section_name_at(i + 1)) {
+        return Some(i..i + 2);
+    }
+    let data = obj.section_data(&obj.sections[i]);
+    (u32_at(data, 0).ok()? == 4
+        && u32_at(data, 4).ok()? == 0xf1
+        && u32_at(data, 8).ok()? >= 9
+        && u16_at(data, 14).ok()? == 0x1101)
+        .then_some(i..i + 1)
+}
+
+// C2 can decline incremental generation (/Gy-). Module headers in the
+// generated COFF are in input order, independent of the IPDB's sort.
+pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8]) -> Result<Vec<Vec<usize>>> {
     let mut units = Vec::new();
     let mut extra = Vec::new();
     let mut i = 0;
     while i < obj.sections.len() {
         let name = obj.section_name_at(i);
-        ensure!(name != super::TYPES, "unpaired LTCG type stream");
+        ensure!(!super::is_types(name), "unpaired LTCG type stream");
         if name == super::SYMBOLS {
-            if i + 1 < obj.sections.len() && obj.section_name_at(i + 1) == super::TYPES {
-                units.push(vec![i, i + 1]);
-                i += 1;
+            if let Some(range) = header(obj, i) {
+                i = range.end - 1;
+                units.push(range.collect::<Vec<_>>());
             } else {
                 extra.push(i);
             }
@@ -130,16 +145,40 @@ pub(super) fn full_groups(obj: &CoffObject<'_>) -> Result<Vec<Vec<usize>>> {
     if extra.is_empty() {
         return Ok(units);
     }
+    if !sections.is_empty() {
+        ensure!(
+            sections.len() == 4 * (obj.sections.len() + 1) && u32_at(sections, 0)? as usize == units.len(),
+            "inconsistent C2 module map"
+        );
+        for section in extra {
+            let first = obj.relocs(section).next().context("unowned C2 debug section")?;
+            let symbol = obj.symbols.get(first.symbol.index()).context("invalid C2 debug relocation")?;
+            let target = usize::try_from(symbol.section_number)?;
+            ensure!(target != 0 && target <= obj.sections.len(), "invalid C2 debug owner");
+            let index = u32_at(sections, 4 * target)? as usize;
+            ensure!(index != 0 && index <= units.len(), "unknown C2 section owner");
+            units[index - 1].push(section);
+        }
+        return Ok(units);
+    }
+    // Legacy helpers lack a section map. Only accept an unambiguous
+    // function ID and name from a single embedded type table.
     let mut owners = FxHashMap::default();
     for (index, unit) in units.iter().enumerate() {
-        let types = obj.section_data(&obj.sections[unit[1]]);
+        let Some(&slot) = unit.get(1) else { continue };
+        let types = obj.section_data(&obj.sections[slot]);
         ensure!(u32_at(types, 0)? == 4, "expected C13 types in MSVC LTCG object");
+        let mut id = FIRST;
         for (slot, record) in record_iter(&types[4..]).enumerate() {
             let record = record?;
-            if matches!(u16_at(record, 2)?, 0x1601 | 0x1602) {
-                let key = (FIRST + u32::try_from(slot)?, string(record, 12)?);
+            let leaf = u16_at(record, 2)?;
+            if matches!(leaf, 0x1601 | 0x1602) {
+                let key = (id, string(record, 12)?);
                 owners.entry(key).and_modify(|v| *v = None).or_insert(Some(index));
             }
+            // LF_PRECOMP expands to the entire imported prefix.
+            let step = if slot == 0 && leaf == 0x1509 { u32_at(record, 8)? } else { 1 };
+            id = id.checked_add(step).context("too many LTCG CodeView types")?;
         }
     }
     for section in extra {

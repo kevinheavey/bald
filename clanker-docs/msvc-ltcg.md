@@ -37,9 +37,12 @@ and ARM64. Use the matching target's DLL and libraries.
 | VS 2026 | 19.50.35741.0, 19.51.36263.0, 19.52.37032.0, 19.53.37101.0 |
 
 VS 2017 C2 19.16.27054.0 rejected the generator interface. Use the LINK
-backend with its matching toolset instead. VS 2026 requires `mspdbcore.dll`
-beside C2 for type-server initialization. Other versions require separate
-validation.
+backend with its matching toolset instead. Keep the toolset's
+`mspdbcore.dll` beside C2. VS 2026 requires it at startup. Earlier toolsets
+use it for external compiler PDBs, including full generation after C2
+declines an incremental link. Bald skips that initialization for recognized
+embedded type streams on the older toolsets. Other versions require
+separate validation.
 
 ### Windows
 
@@ -140,10 +143,11 @@ updating to another unlisted patch.
    preserves their indices and restores the IR directives in `.drectve`.
    It computes the final layout before copying payloads, then copies each
    section and relocation buffer once into an exactly sized COFF object.
-   Ordinary links use full LTCG. Debug links use the IPDB to identify
-   CodeView modules even when the user has not requested incremental
-   code generation. Bald resolves libraries, applies final section GC
-   and writes the requested image and PDB.
+   Ordinary release links use full LTCG. Debug links request the IPDB
+   for its CodeView module assignments. If C2 declines incremental
+   generation, the automatic backend can still identify the compilands.
+   Bald resolves libraries, applies final section GC and writes the
+   requested image and PDB.
 
 ### Incremental code generation
 
@@ -185,6 +189,22 @@ object disables this reuse. When the IPDB still uses the previous symbol
 slots, Bald checks the new stream owners against the original object before
 using its module assignments for the new PDB.
 
+When C2 emits a full object with no usable IPDB, the automatic backend
+[converts C2's section records](../crates/bald-c2-symbols/src/owners.rs)
+from opaque input tokens to module numbers. It uses the original symbol
+definitions for COMDATs such as vftables that are absent from those
+records. A local name shared by multiple compilands cannot identify an
+owner. The Wine companion sends only the numbered table through the
+private link directory. The public IOBJ stays a normal COFF object.
+Legacy helpers without the table can only resolve procedures with a
+unique function ID and name in an embedded type stream.
+
+Debug inputs can include a precompiled header. With `/Z7`, the `/Yc`
+provider's `.debug$P` supplies the type prefix imported by the `/Yu`
+consumers. With `/Zi`, the objects can share the compiler PDB. An object
+built without debug information may have a CodeView module header with
+no corresponding type stream.
+
 MSVC can inline a function from an object that uses a different compiler
 PDB. The [scope reader](../crates/bald-pe-msvc-ltcg/src/scopes.rs) matches
 each import to the exporting module and its local index. The
@@ -203,7 +223,9 @@ naming and, with `--pdbutil`, the debug information on a warm link.
 `--runtime --pdbutil` adds two-module C++ tests with embedded types, mixed
 inputs and separate compiler PDBs. They check two successive warm links,
 compare PDB records and inlinee names with LINK, then remove a compiler PDB
-to test the warning and the surviving module's line information.
+to test the warning and the surviving module's line information. The
+probe also tests `/Yc` and `/Yu` with both debug formats, with and without
+`/Gy`. It compares procedure ownership by object name across those links.
 
 ### Weak externals and large objects
 

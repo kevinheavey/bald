@@ -7,6 +7,41 @@ use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+/// Generated in memory by the Windows backend. Only the companion
+/// needs to exchange the optional files in a private link directory.
+pub struct Generated {
+    pub selection: Vec<u8>,
+    pub object: Option<Vec<u8>>,
+    pub owners: Vec<u8>,
+}
+
+impl Generated {
+    pub fn write(self, dir: &Path) -> Result<()> {
+        if !self.selection.is_empty() {
+            fs::write(dir.join("selected.c2"), self.selection)?;
+        }
+        if !self.owners.is_empty() {
+            fs::write(dir.join("owners.c2"), self.owners)?;
+        }
+        if let Some(object) = self.object {
+            fs::write(dir.join("generated.iobj"), object)?;
+        }
+        Ok(())
+    }
+    pub fn read(dir: &Path) -> Result<Self> {
+        let read = |name| match fs::read(dir.join(name)) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        };
+        Ok(Generated {
+            selection: read("selected.c2")?.unwrap_or_default(),
+            object: read("generated.iobj")?,
+            owners: read("owners.c2")?.unwrap_or_default(),
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Originals<'a> {
     pub bytes: &'a [&'a [u8]],

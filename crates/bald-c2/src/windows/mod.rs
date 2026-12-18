@@ -180,6 +180,8 @@ struct Compilation {
     machine: u16,
     version: [u16; 4],
     gc: bool,
+    debug: bool,
+    type_server: bool,
     symbols: Symbols,
     directives: Vec<u8>,
     paths: FxHashMap<u32, source::Source>,
@@ -228,9 +230,12 @@ impl Compilation {
             }
         };
         let bytes = source.staged.as_deref().or_else(|| originals?.bytes.get(unit.input as usize).copied());
-        unit.check_producer(bytes.context("missing /GL input")?, self.version)?;
+        self.type_server |= unit.check_producer(bytes.context("missing /GL input")?, self.version)?;
         let path = source.path.as_ptr();
         let token = ptr::from_ref(unit.token.as_deref().context("missing IR token")?).cast::<c_void>();
+        if self.debug {
+            self.symbols.module(token)?;
+        }
         call!(handler,11,path=>*const u16,self.machine=>u16,unit.offset=>u32,unit.size=>u32,
             token=>*const c_void,0=>u32,object=>&mut Ptr,&mut 0=>&mut u32);
         object.checked()?;
@@ -278,7 +283,12 @@ impl Compilation {
                     // participate in /OPT:REF like direct object inputs.
                     self.symbols.define(name, key, kind == 4, if comdat != 0 { selection } else { 0 })?;
                 }
-                8 => self.symbols.local(key),
+                8 => {
+                    if self.debug {
+                        self.symbols.local_name(symbol.name(6)?);
+                    }
+                    self.symbols.local(key);
+                }
                 _ => self.symbols.disable_gc(),
             }
             symbol.release();
@@ -305,8 +315,12 @@ pub(super) fn generate(
     let minor = version[1];
     let generator = handler.query(&GENERATOR_ID)?;
     let pdb = wide(dll.with_file_name("mspdbcore.dll"))?;
-    if minor >= 50 {
+    let init_pdb = || -> Result<()> {
         call!(generator,14,pdb.as_ptr()=>*const u16,&mut ptr::null()=>&mut *const u16);
+        Ok(())
+    };
+    if minor >= 50 {
+        init_pdb().context("initializing mspdbcore.dll beside c2.dll")?;
     }
     let mut options = vec![wide(if inputs.gc { "-optref" } else { "-msilDebug" })?];
     let timestamp = if inputs.incremental { u32::from(version[3]) } else { 0 };
@@ -328,7 +342,8 @@ pub(super) fn generate(
     let argv: Vec<_> = options.iter().map(|s| s.as_ptr()).collect();
     call!(handler,4,&HOST=>&Host,0=>u32,argv.len() as u32=>u32,argv.as_ptr()=>*const *const u16);
     let mut graph = Graph::new(&inputs, minor < 36)?;
-    let mut job = Compilation { machine, version, gc: inputs.gc, ..Compilation::default() };
+    let debug = inputs.incremental && !inputs.omit_types;
+    let mut job = Compilation { machine, version, gc: inputs.gc, debug, ..Compilation::default() };
     let mut object = Ptr::NULL;
     let mut start = 0;
     loop {
@@ -357,7 +372,12 @@ pub(super) fn generate(
     }
     let selection = graph.selection(&inputs.units)?;
     if object.is_null() {
-        return Ok(super::Generated { selection, object: None });
+        return Ok(super::Generated { selection, object: None, owners: Vec::new() });
+    }
+    // Older C2s need the type server for /Zi on full-codegen
+    // fallback (/Gy-), including links without an output PDB.
+    if minor < 50 && job.type_server {
+        init_pdb().context("initializing mspdbcore.dll beside c2.dll")?;
     }
     let lists = job.symbols.resolve(&graph.external, inputs.gc);
     let roots = Handles { vtable: &TABLE, values: &lists.external };
@@ -368,15 +388,24 @@ pub(super) fn generate(
     // replacement or nothrownew.obj must not inherit this assumption.
     let throwing = wide("-ThrowingNew")?;
     let args = [arg.as_ptr(), throwing.as_ptr()];
-    let (mut modules, mut extra, mut metadata) = (Ptr::NULL, Ptr::NULL, Ptr::NULL);
+    let (mut code, mut data, mut metadata) = (Ptr::NULL, Ptr::NULL, Ptr::NULL);
     phase("pe-c2-load");
     call!(generator,15,1+u32::from(graph.throwing_new)=>u32,args.as_ptr()=>*const *const u16,&roots=>&Handles,
-        &imports=>&Handles,&discarded=>&Handles,&mut modules=>&mut Ptr,&mut extra=>&mut Ptr,
+        &imports=>&Handles,&discarded=>&Handles,&mut code=>&mut Ptr,&mut data=>&mut Ptr,
         &mut 0=>&mut u32,&mut metadata=>&mut Ptr);
     phase("pe-c2-codegen");
     let image = object.query(&IMAGE_ID)?;
-    let object = coff::write(image, machine, &job.directives, timestamp, inputs.omit_types)
+    let mut owners = lists.owners;
+    if owners.needed() {
+        let db = dir.join("generated.ipdb");
+        if !db.is_file() || loader::compatible_ipdb(&db, version) {
+            let count = image.value(4)?;
+            code.checked()?
+                .bytes(|functions| data.checked()?.bytes(|globals| owners.collect(count, functions, globals))?)??;
+        }
+    }
+    let object = coff::write(image, machine, &job.directives, timestamp, inputs.omit_types, &mut owners)
         .context("serializing generated COFF")?;
     phase("pe-c2-coff");
-    Ok(super::Generated { selection, object: Some(object) })
+    Ok(super::Generated { selection, object: Some(object), owners: owners.finish() })
 }

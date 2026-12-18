@@ -7,13 +7,7 @@ fn main() -> anyhow::Result<()> {
     let dir = std::env::current_dir()?;
     let mut resolver = bald_c2_inputs::resolver::Companion(&dir);
     let result = bald_c2::native(&dir, &fs::read(dir.join("inputs.c2"))?, &mut resolver, &mut |_| {})?;
-    if !result.selection.is_empty() {
-        fs::write(dir.join("selected.c2"), result.selection)?;
-    }
-    if let Some(object) = result.object {
-        fs::write(dir.join("generated.iobj"), object)?;
-    }
-    Ok(())
+    result.write(&dir)
 }
 
 #[cfg(not(all(windows, target_arch = "x86_64")))]

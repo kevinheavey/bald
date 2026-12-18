@@ -12,7 +12,11 @@ pub mod reuse;
 mod scopes;
 
 const SYMBOLS: &[u8] = b".debug$S";
-const TYPES: &[u8] = b".debug$T";
+// With /Z7 the /Yc provider owns .debug$P, and its /Yu consumers
+// start .debug$T with LF_PRECOMP. Both occupy the module's type slot.
+fn is_types(name: &[u8]) -> bool {
+    matches!(name, b".debug$T" | b".debug$P")
+}
 
 fn groups(obj: &CoffObject<'_>, db: &[u8]) -> Result<Vec<Vec<usize>>> {
     let tables = ipdb::tables(db, obj.header.machine)?;
@@ -22,13 +26,10 @@ fn groups(obj: &CoffObject<'_>, db: &[u8]) -> Result<Vec<Vec<usize>>> {
     for record in tables.modules {
         let id = u32_at(record, 0)?;
         let start = u32_at(record, 12)? as usize;
-        ensure!(start > 0 && start < obj.sections.len(), "invalid LTCG module section");
-        ensure!(
-            obj.section_name_at(start - 1) == SYMBOLS && obj.section_name_at(start) == TYPES,
-            "expected paired LTCG CodeView symbol and type sections"
-        );
+        ensure!(start > 0 && start <= obj.sections.len(), "invalid LTCG module section");
+        let headers = scopes::header(obj, start - 1).context("expected LTCG CodeView module header")?;
         ensure!(by_id.insert(id, units.len()).is_none(), "duplicate LTCG module ID");
-        units.push(vec![start - 1, start]);
+        units.push(headers.collect::<Vec<_>>());
     }
     // Function and data records share the module, type and symbol prefix.
     for record in tables.functions.chain(tables.data) {
@@ -52,7 +53,7 @@ fn groups(obj: &CoffObject<'_>, db: &[u8]) -> Result<Vec<Vec<usize>>> {
             continue;
         }
         let name = obj.section_name_at(section);
-        ensure!(name != TYPES, "unmapped LTCG type section");
+        ensure!(!is_types(name), "unmapped LTCG type section");
         if name == SYMBOLS {
             // The first relocation identifies the owning function or data symbol.
             let first = obj.relocs(section).next().context("unowned LTCG CodeView section")?;
@@ -167,7 +168,8 @@ impl<'a> Sources<'a> {
             let section = u32::from_le_bytes(*entry) as usize;
             let header = original.sections.get(section).context("invalid LTCG debug section")?;
             ensure!(
-                &header.name == ORIGINAL && matches!(module.section_name_at(i), SYMBOLS | TYPES),
+                &header.name == ORIGINAL
+                    && (module.section_name_at(i) == SYMBOLS || is_types(module.section_name_at(i))),
                 "invalid LTCG debug owner"
             );
             ensure!(
@@ -199,9 +201,11 @@ fn copied_groups(obj: &CoffObject<'_>, db: &[u8], previous: &[u8]) -> Result<Vec
     Ok(units)
 }
 
-pub fn split(bytes: &mut [u8], ipdb: Option<&[u8]>, previous: Option<&[u8]>) -> Result<Vec<Vec<u8>>> {
+pub fn split(bytes: &mut [u8], ipdb: Option<&[u8]>, previous: Option<&[u8]>, owners: &[u8]) -> Result<Vec<Vec<u8>>> {
     let obj = CoffObject::parse("generated.iobj", bytes).map_err(|e| e.into_anyhow())?;
-    if (0..obj.sections.len()).filter(|&i| obj.section_name_at(i) == TYPES).take(2).count() < 2 {
+    // A single type stream can still have siblings without any types.
+    let mut headers = (0..obj.sections.len()).filter(|&i| scopes::header(&obj, i).is_some());
+    if headers.nth(1).is_none() {
         return Ok(Vec::new());
     }
     let header =
@@ -213,9 +217,9 @@ pub fn split(bytes: &mut [u8], ipdb: Option<&[u8]>, previous: Option<&[u8]>) -> 
             Some(old) => copied_groups(&obj, db, old),
             None => groups(&obj, db),
         }
-        .or_else(|_| scopes::full_groups(&obj))?,
+        .or_else(|_| scopes::full_groups(&obj, owners))?,
         Some(db) => groups(&obj, db)?,
-        None => scopes::full_groups(&obj)?,
+        None => scopes::full_groups(&obj, owners)?,
     };
     // Keep cross-scope references intact until the PDB writer has both
     // the embedded records and the external compiler PDBs' type maps.
