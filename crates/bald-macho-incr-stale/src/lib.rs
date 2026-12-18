@@ -84,7 +84,8 @@ pub fn stale_name(
     // Each import's users with a live reference among the changed objects' old selves.
     let mut old_import_users: FxHashMap<usize, u32> = FxHashMap::default();
     for &index in old {
-        candidates.extend(state.refs(index).map(|global| state.global_at(global).name.as_bytes().to_vec()));
+        // References only dead-stripped atoms made kept nothing alive.
+        candidates.extend(state.live_refs(index).map(|global| state.global_at(global).name.as_bytes().to_vec()));
         for import in state.import_refs(index) {
             *old_import_users.entry(import).or_default() += 1;
             candidates.push(state.import_at(import).name.as_bytes().to_vec());

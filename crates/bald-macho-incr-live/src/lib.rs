@@ -14,6 +14,21 @@ use bald_macho_input::MachoObject;
 use bald_macho_names::{NameId, NameTable, ObjectNames};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+/// The symbols, by index, that each object's live atoms refer to through
+/// an external relocation.
+pub fn live_references(objects: &[MachoObject<'static>], live: &[Vec<bool>]) -> Vec<FxHashSet<u32>> {
+    (objects.iter().zip(live))
+        .map(|(object, live)| {
+            (object.sections.iter().zip(live))
+                .filter(|(_, live)| **live)
+                .flat_map(|(section, _)| section.relocs.iter())
+                .filter(|reloc| reloc.is_extern())
+                .map(|reloc| reloc.symbolnum())
+                .collect()
+        })
+        .collect()
+}
+
 /// Each atom's defined symbols, by index, in symbol-table order.
 pub fn atom_symbols(object: &MachoObject) -> Vec<Vec<usize>> {
     let mut by_atom = vec![Vec::new(); object.sections.len()];

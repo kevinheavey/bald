@@ -3174,6 +3174,27 @@ steps, incremental ÷ full 1.073):
   thread. The state took 3-7 ms, the refusal came ~25 ms sooner, and the
   replayed closure refusal's median went from 284 to 239 ms (an early
   "replaces placed code" refusal, before the state is read, unchanged).
+- Why typst's closures were large. The refusals were first read as
+  objects whose shape changed; they were resting links ("N more links
+  before retrying patches"). With resting off, a series came out at
+  1.036 with 24 closure refusals, so resting stays. On a replayed step
+  whose two full links define the same symbols (no new live code), 7
+  changed objects pulled 213. Three places followed references from
+  code dead stripping drops: `place::prepare` pulled the definer of every
+  undefined name whose record had no address; the stale check took its
+  candidates from `refs`, which keep references only dead atoms made
+  (`DEAD_REF`); and the up-front `dropped_closure` recursed through those
+  definers. Now `prepare` pulls a stripped definition only if a live atom
+  of the changed object refers to it (`live_references`), the stale check
+  reads `live_refs`, and `dropped_closure` is gone (the retry after
+  `More` pulls what live atoms name). That step patched in 113-119 ms,
+  against ~470 ms before (place 211 ms at 1.6 CPUs), with the same
+  defined, undefined, exported and debug-map symbols as a scratch link.
+  The smaller patch also showed a symbol-table bug: `Freed::stale`
+  dropped every name addressed inside a changed atom, including other
+  objects' private names folded into the changed object's coalesced
+  literal (`_anon.….llvm.…`); a name whose live definer did not change
+  now stays. Tests: `dead_code_patches.rs`.
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about

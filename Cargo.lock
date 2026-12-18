@@ -11816,6 +11816,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-incr-lto-roots"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-macho-incr-changed",
+ "bald-macho-incr-state",
+ "bald-macho-input",
+ "bald-macho-live",
+ "bald-test-support-par",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-macho-incr-next"
 version = "1.0.0"
 dependencies = [
@@ -11858,7 +11871,6 @@ dependencies = [
 name = "bald-macho-incr-place"
 version = "1.0.0"
 dependencies = [
- "bald-binary-read",
  "bald-macho-atoms",
  "bald-macho-core",
  "bald-macho-eh-prune",
@@ -11867,11 +11879,11 @@ dependencies = [
  "bald-macho-incr-gone",
  "bald-macho-incr-import-strength",
  "bald-macho-incr-live",
+ "bald-macho-incr-lto-roots",
  "bald-macho-incr-refs",
  "bald-macho-incr-stale",
  "bald-macho-incr-state",
  "bald-macho-input",
- "bald-macho-live",
  "bald-macho-names",
  "bald-macho-reloc-target",
  "bald-macho-section-name",
@@ -11881,7 +11893,6 @@ dependencies = [
  "bald-rayon",
  "bald-relink-reason",
  "bald-symbol-pattern",
- "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -11893,10 +11904,8 @@ dependencies = [
  "bald-input-load",
  "bald-macho-incr-changed",
  "bald-macho-incr-state",
- "bald-macho-input",
  "bald-par",
  "bald-performance-policy",
- "bald-rayon",
  "bald-relink-reason",
  "memmap2",
  "rustc-hash",

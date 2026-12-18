@@ -81,22 +81,36 @@ impl<'a> Freed<'a> {
             }
             return Ok(match place {
                 // A label just past a changed atom's last byte is its own.
-                Place::Changed => true,
+                Place::Changed => !self.defined_elsewhere(&name, names),
                 // Where an unchanged atom ends or starts, a global is that
                 // atom's unless a changed object defined the name.
                 Place::SharedStart | Place::SharedEnd | Place::Unchanged => names.defined.contains(name.as_slice()),
             });
         }
-        let named = |set: &FxHashSet<&[u8]>| -> Result<bool, String> { Ok(set.contains(name()?.as_slice())) };
+        // Each case reads the name at most once.
+        let mut name = Some(name);
+        let mut read = || name.take().map_or_else(|| Err(String::from("a symbol's name was read twice")), |name| name());
         Ok(match symbol.n_type & N_TYPE {
             N_SECT => match place {
-                Place::Changed | Place::SharedStart => true,
+                Place::Changed | Place::SharedStart => !(global && self.defined_elsewhere(&read()?, names)),
                 Place::SharedEnd => false,
-                Place::Unchanged => global && !names.absolute.is_empty() && named(&names.absolute)?,
+                Place::Unchanged => global && !names.absolute.is_empty() && names.absolute.contains(read()?.as_slice()),
             },
-            N_ABS if global && !names.absolute.is_empty() => named(&names.absolute)?,
+            N_ABS if global && !names.absolute.is_empty() => names.absolute.contains(read()?.as_slice()),
             _ => false,
         })
+    }
+
+    /// Whether `name` is an unchanged object's and no changed one's: its
+    /// bytes were folded into a changed atom's (coalesced literals, ICF),
+    /// which keep their place, and a full link still names them so.
+    fn defined_elsewhere(&self, name: &[u8], names: &ChangedNames<'_>) -> bool {
+        !names.defined.contains(name)
+            && std::str::from_utf8(name)
+                .ok()
+                .and_then(|name| self.state.global(name))
+                .and_then(|global| global.definer)
+                .is_some_and(|definer| !(self.changed)(definer.index()))
     }
 
     fn at_boundary(&self, value: u64) -> bool {

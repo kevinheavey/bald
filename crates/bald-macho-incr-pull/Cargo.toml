@@ -12,11 +12,9 @@ bald-input-load.workspace = true
 bald-input-archive.workspace = true
 bald-macho-incr-changed.workspace = true
 bald-macho-incr-state.workspace = true
-bald-macho-input.workspace = true
 memmap2.workspace = true
 rustc-hash.workspace = true
 bald-par.workspace = true
-rayon.workspace = true
 bald-performance-policy.workspace = true
 bald-relink-reason.workspace = true
 [lints]

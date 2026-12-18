@@ -122,7 +122,7 @@ pub fn prepare(
     required: &(dyn Fn(&str) -> bool + Sync),
     visibility: (Option<&[BytePattern]>, Option<&[BytePattern]>),
 ) -> Result<Mini, Refusal> {
-    crate::lto::check(state, changed, &parsed, removed).map_err(Refusal::from)?;
+    bald_macho_incr_lto_roots::check(state, changed, &parsed, removed).map_err(Refusal::from)?;
     let mut objects = parsed;
     if objects.iter().any(|object| object.cputype != arch.cputype() || object.has_indirect_symbols) {
         return fail("a changed object has a different architecture or indirect aliases");
@@ -290,6 +290,7 @@ pub fn prepare(
     }
     // What the changed objects use: a recorded definition or an import.
     let mut pull = Vec::new();
+    let mut stripped = Vec::new();
     let mut missing = Vec::new();
     let mut imports = Imports::default();
     let mut import_ordinal = FxHashMap::default();
@@ -320,8 +321,9 @@ pub fn prepare(
                     continue;
                 };
                 if global.addr == 0 && global.flags & GlobalState::ABSOLUTE == 0 {
-                    // Dead stripping dropped it: its object joins the patch.
-                    pull.push(definer.index());
+                    // Dead stripping dropped it: its object joins the patch,
+                    // if a live atom refers to it (below).
+                    stripped.push((object_index, symbol_index, definer.index()));
                     continue;
                 }
                 // An absolute value is not slid, so pointers to it are
@@ -367,36 +369,6 @@ pub fn prepare(
             }
         }
     }
-    if !(pull.is_empty() && missing.is_empty() && lost.is_empty()) {
-        pull.sort_unstable();
-        pull.dedup();
-        missing.sort_unstable();
-        missing.dedup();
-        lost.sort_unstable();
-        lost.dedup();
-        return Err(Refusal::More { pull, imports: missing, lost });
-    }
-    // A defined name loaded through the GOT needs the slot the image has.
-    // The slot holds the recorded address, which the name keeps or a thunk
-    // stands for (below); a slot whose name has no live record holds an
-    // address the patch does not know.
-    for &name in globals.keys() {
-        if let Some(&slot) = local_got.get(text(name).as_str()) {
-            if !global_of(name).is_some_and(|global| global.addr != 0) {
-                return fail(format!("the GOT entry for {} holds an address the image no longer records", text(name)));
-            }
-            imports.local_got.insert(name, slot);
-        }
-        // A weak thread variable defined here is reached through the
-        // `__thread_ptrs` cell dyld binds by name to whichever copy it
-        // coalesces to. Others are addressed directly: their cell is a
-        // rebase to where the descriptor was.
-        if global_of(name).is_some_and(|global| global.flags & GlobalState::WEAK != 0)
-            && let Some(slot) = state.import(&text(name)).and_then(|import| import.tlv)
-        {
-            imports.tlv.insert(name, slot);
-        }
-    }
     let (symbols_by_atom, keys): (Vec<Vec<Vec<usize>>>, Vec<Vec<u64>>) = {
         use rayon::prelude::*;
         (par.iter(&objects))
@@ -427,6 +399,48 @@ pub fn prepare(
         visibility,
         &weak.chosen,
     );
+    // A dead-stripped definition only an atom dead stripping drops refers
+    // to stays dropped, as in a full link: a Rust edit's codegen units hold
+    // much dead code, whose references pulled hundreds of objects that the
+    // patch then placed nothing of.
+    let referenced = if split.dead_strip && !stripped.is_empty() {
+        bald_macho_incr_live::live_references(&objects, &live)
+    } else {
+        Vec::new()
+    };
+    pull.extend((stripped.into_iter())
+        .filter(|&(object, symbol, _)| !split.dead_strip || referenced[object].contains(&(symbol as u32)))
+        .map(|(.., definer)| definer));
+    if !(pull.is_empty() && missing.is_empty() && lost.is_empty()) {
+        pull.sort_unstable();
+        pull.dedup();
+        missing.sort_unstable();
+        missing.dedup();
+        lost.sort_unstable();
+        lost.dedup();
+        return Err(Refusal::More { pull, imports: missing, lost });
+    }
+    // A defined name loaded through the GOT needs the slot the image has.
+    // The slot holds the recorded address, which the name keeps or a thunk
+    // stands for (below); a slot whose name has no live record holds an
+    // address the patch does not know.
+    for &name in globals.keys() {
+        if let Some(&slot) = local_got.get(text(name).as_str()) {
+            if !global_of(name).is_some_and(|global| global.addr != 0) {
+                return fail(format!("the GOT entry for {} holds an address the image no longer records", text(name)));
+            }
+            imports.local_got.insert(name, slot);
+        }
+        // A weak thread variable defined here is reached through the
+        // `__thread_ptrs` cell dyld binds by name to whichever copy it
+        // coalesces to. Others are addressed directly: their cell is a
+        // rebase to where the descriptor was.
+        if global_of(name).is_some_and(|global| global.flags & GlobalState::WEAK != 0)
+            && let Some(slot) = state.import(&text(name)).and_then(|import| import.tlv)
+        {
+            imports.tlv.insert(name, slot);
+        }
+    }
     // A patch keeps what the image kept; a fresh link would strip what is
     // no longer reached, and with it exports and binds others can see.
     if split.dead_strip {

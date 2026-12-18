@@ -756,6 +756,7 @@ bald-macho-incr-live = { path = "crates/bald-macho-incr-live", version = "4.0.0"
 bald-macho-incr-next = { path = "crates/bald-macho-incr-next", version = "1.0.0" }
 bald-macho-incr-objc = { path = "crates/bald-macho-incr-objc", version = "1.0.0" }
 bald-macho-incr-place = { path = "crates/bald-macho-incr-place", version = "1.0.0" }
+bald-macho-incr-lto-roots = { path = "crates/bald-macho-incr-lto-roots", version = "1.0.0" }
 bald-macho-incr-pull = { path = "crates/bald-macho-incr-pull", version = "3.0.0" }
 bald-macho-incr-record = { path = "crates/bald-macho-incr-record", version = "1.0.0" }
 bald-macho-incr-refs = { path = "crates/bald-macho-incr-refs", version = "2.0.0" }

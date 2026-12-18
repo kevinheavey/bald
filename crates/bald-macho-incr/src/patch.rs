@@ -155,7 +155,7 @@ pub fn patch(
     let entry_target = entry.as_deref().map(|name| roots.target(name));
     let init_target = request.init.map(|name| roots.target(name));
     phase("patch-load");
-    let Changes { objects: mut changed, removed, mut archives, renamed, unlinked_defines, mut candidates } =
+    let Changes { objects: changed, removed, mut archives, renamed, unlinked_defines, mut candidates } =
         changed_objects(par, request.context, &state, &snapshot, changes)?;
     // An edit large enough that patching would not beat a full link links in full, which also restores the reserves.
     let changed_bytes: u64 = changed.iter().map(|object| object.data.len() as u64).sum();
@@ -223,7 +223,6 @@ pub fn patch(
     bald_macho_incr_read_ahead::read_ranges_apart(&file, merged);
     let old_bytes =
         |address: u64, len: usize| image.file_offset(address).and_then(|at| OutputImage::read_at(&file, at, len));
-    // Objects whose dropped definitions the changed ones need join them up front; another round finds any this misses.
     // Weak names this image exports (MH_WEAK_DEFINES) may have been coalesced with by other images; its own references to weak names
     // (MH_BINDS_TO_WEAK) go through dyld.
     let header_flags = u32::from_le_bytes(image.head[24..28].try_into().unwrap_or_default());
@@ -236,7 +235,7 @@ pub fn patch(
     let parse = |changed: &[Changed]| {
         bald_macho_incr_changed::parse(par, changed, request.hidden_archives, request.no_inits, request.dylibs.platform)
     };
-    let mut parsed = parse(&changed)?;
+    let parsed = parse(&changed)?;
     if let Some(name) = bald_macho_incr_changed::hidden_export(request.symbols.exported, &parsed) {
         return Err(format!("{name} is exported but hidden, which a full link warns about").into());
     }
@@ -250,11 +249,6 @@ pub fn patch(
     }) {
         return Err(format!("{name} is required, and a member the link left out now defines it").into());
     }
-    let (pulled, closure_bytes) =
-        bald_macho_incr_pull::dropped_closure(par, request.context, &state, (&changed, &parsed), &removed, &renamed)?;
-    if !pulled.is_empty() {
-        bald_macho_incr_pull::costed(closure_bytes, state.object_bytes)?;
-    }
     let reachability = bald_macho_incr_changed::selection::check(
         par,
         &state,
@@ -265,10 +259,6 @@ pub fn patch(
         &required,
         !candidates.is_empty(),
     )?;
-    if !pulled.is_empty() {
-        parsed.extend(parse(&pulled)?);
-        changed.extend(pulled);
-    }
     // A retry consumes the previous parse. Newly selected archive members
     // and transitive pulls are costed before parsing the full new closure.
     enum Round<T> {
@@ -360,10 +350,13 @@ pub fn patch(
                     new_imports.extend(resolved.imports);
                     flat_providers.extend(resolved.providers);
                 }
-                // What the pulled objects pull in turn, from the names each refers to, so that one more round places them all.
-                let mut present: rustc_hash::FxHashSet<usize> =
+                // Only the definers of what live atoms refer to: the objects' records list every
+                // reference, dead code's too, and following those pulled hundreds of typst's objects
+                // of which a full link keeps nothing more. What the pulled objects need in turn, the
+                // next round finds.
+                let present: rustc_hash::FxHashSet<usize> =
                     (changed.iter()).map(|object| object.index).chain(removed.iter().copied()).collect();
-                let pull = bald_macho_incr_pull::dependency_closure(&state, pull, &mut present);
+                let pull: Vec<usize> = pull.into_iter().filter(|index| !present.contains(index)).collect();
                 changed.extend(bald_macho_incr_pull::load_objects(par, request.context, &state, &pull, &renamed)?);
                 if (changed.len(), new_imports.len()) == before {
                     return Err("the dependency closure made no progress".into());

@@ -1,0 +1,98 @@
+//! Patches of objects that hold code a `-dead_strip` link drops, and of
+//! objects whose literals other objects' were folded into.
+use bald_test_support_macho::image::{Symbol, symbol_table};
+use bald_test_support_macho::macho::{Md, have_tools};
+
+fn link(t: &Md, inputs: &[&std::path::Path], extra: &[&str], cold: bool) -> String {
+    let mut command = bald_test_support_macho::macho::link_command();
+    command
+        .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+        .args(bald_test_support_incremental::dylib_args("arm64", "11", "/dead"))
+        .args(extra)
+        .args(inputs);
+    crate::link_edit(t, &mut command, cold)
+}
+
+fn symbols(t: &Md, path: &str) -> Vec<Symbol> {
+    symbol_table(&bald_test_support_incremental::read_output(t.path(path)).unwrap())
+}
+
+/// The names an image's symbol table holds, stabs aside, sorted.
+fn names(t: &Md, path: &str) -> Vec<String> {
+    let mut names: Vec<String> =
+        (symbols(t, path).into_iter()).filter(|symbol| symbol.n_type & 0xe0 == 0).map(|symbol| symbol.name).collect();
+    names.sort();
+    names
+}
+
+/// A changed object's dead code refers to a definition dead stripping
+/// dropped, in an object of 17 MB: the patch placed that object too (a
+/// Rust edit pulled hundreds this way) and declined it as too large. A
+/// full link keeps nothing of it, nor does the patch now.
+#[test]
+fn dead_code_pulls_nothing_into_a_patch() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let assemble =
+        |name: &str, source: &str| t.compile(&["clang", "-target", "arm64-apple-macos11"], name, source, &[]);
+    let large = assemble(
+        "c.s",
+        ".text\n.private_extern _helper\n.p2align 2\n_helper: adrp x0, _pad@PAGE\nret\n\
+         .data\n.private_extern _pad\n_pad: .space 17000000\n.subsections_via_symbols\n",
+    );
+    let changed = |body: &str| {
+        assemble(
+            "a.s",
+            &format!(
+                ".text\n.private_extern _unused\n.p2align 2\n_unused: b _helper\n\
+                 .globl _ea\n.p2align 2\n_ea: {body}\nret\n.subsections_via_symbols\n"
+            ),
+        )
+    };
+    let flags = ["-dead_strip"];
+    link(&t, &[&changed("mov x0, #1"), &large], &flags, false);
+    // A size change: the general placer, not a byte patch.
+    let edited = changed("mov x0, #2\nadd x0, x0, #1");
+    let log = link(&t, &[&edited, &large], &flags, false);
+    assert!(log.contains("patch-link:") && !log.contains("patch-plain:"), "{log}");
+    link(&t, &[&edited, &large], &flags, true);
+    assert_eq!(names(&t, "out"), names(&t, "fresh/out"));
+    assert!(!names(&t, "out").iter().any(|name| name == "_helper"));
+}
+
+/// An unchanged object's name for a C string the linker folded into a
+/// changed object's identical one lies inside that object's old atom, so
+/// a patch took it for the changed object's and dropped it; a full link
+/// keeps it (typst's `.llvm.` anonymous constants, folded across crates).
+#[test]
+fn patches_keep_names_folded_into_a_changed_literal() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let assemble =
+        |name: &str, source: &str| t.compile(&["clang", "-target", "arm64-apple-macos11"], name, source, &[]);
+    let literal = |name: &str| {
+        format!(".section __TEXT,__cstring,cstring_literals\n.private_extern {name}\n{name}: .asciz \"shared text\"\n")
+    };
+    let changed = |body: &str| {
+        assemble(
+            "a.s",
+            &format!(
+                ".text\n.globl _ea\n.p2align 2\n_ea: adrp x0, _sa@PAGE\n{body}\nret\n{}.subsections_via_symbols\n",
+                literal("_sa")
+            ),
+        )
+    };
+    let unchanged = assemble(
+        "b.s",
+        &format!(".text\n.globl _eb\n.p2align 2\n_eb: adrp x0, _sb@PAGE\nret\n{}.subsections_via_symbols\n", literal("_sb")),
+    );
+    link(&t, &[&changed("nop"), &unchanged], &[], false);
+    let edited = changed("nop\nnop");
+    let log = link(&t, &[&edited, &unchanged], &[], false);
+    assert!(log.contains("patch-link:") && !log.contains("patch-plain:"), "{log}");
+    link(&t, &[&edited, &unchanged], &[], true);
+    assert_eq!(names(&t, "out"), names(&t, "fresh/out"));
+    assert!(names(&t, "out").iter().any(|name| name == "_sb"), "the folded `_sb` is gone");
+}

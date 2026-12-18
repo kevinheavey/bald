@@ -9,10 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-macho-live.workspace = true
 bald-macho-incr-import-strength.workspace = true
 bald-macho-section-name.workspace = true
-bald-binary-read.workspace = true
 bald-symbol-pattern.workspace = true
 bald-relink-reason.workspace = true
 bald-macho-incr-refs.workspace = true
@@ -25,6 +23,7 @@ bald-macho-core.workspace = true
 bald-macho-eh-prune.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-incr-live.workspace = true
+bald-macho-incr-lto-roots.workspace = true
 bald-macho-incr-stale.workspace = true
 bald-macho-incr-gone.workspace = true
 bald-macho-incr-state.workspace = true
@@ -33,9 +32,6 @@ bald-macho-names.workspace = true
 bald-macho-reloc-target.workspace = true
 bald-macho-section-renames.workspace = true
 rustc-hash.workspace = true
-
-[dev-dependencies]
-bald-test-support-par.workspace = true
 
 [lints]
 workspace = true
