@@ -338,8 +338,7 @@ pub fn read_exact_at(file: &File, mut bytes: &mut [u8], mut at: u64) -> std::io:
     Ok(())
 }
 
-/// Prefetch (offset, length) ranges so a patch need not wait for each page
-/// of a large output to return to the file cache.
+/// Prefetch (offset, length) ranges into the file cache before patching.
 #[cfg(unix)]
 pub fn read_ahead(file: &std::fs::File, ranges: &[(u64, u64)]) {
     for &(offset, len) in ranges {
@@ -362,7 +361,7 @@ pub fn read_ahead(file: &std::fs::File, ranges: &[(u64, u64)]) {
             use nix::fcntl::{PosixFadviseAdvice::POSIX_FADV_WILLNEED, posix_fadvise};
             let _ = posix_fadvise(file, offset, i64::from(len), POSIX_FADV_WILLNEED);
         }
-        #[cfg(target_os = "illumos")]
+        #[cfg(any(target_os = "illumos", target_os = "hurd"))]
         {
             use rustix::fs::{Advice, fadvise};
             // None preserves the POSIX convention that zero means through EOF.
@@ -375,7 +374,8 @@ pub fn read_ahead(file: &std::fs::File, ranges: &[(u64, u64)]) {
             target_os = "freebsd",
             target_os = "fuchsia",
             target_os = "emscripten",
-            target_os = "illumos"
+            target_os = "illumos",
+            target_os = "hurd"
         )))]
         {
             use std::os::fd::AsRawFd as _;
