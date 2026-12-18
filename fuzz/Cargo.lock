@@ -4187,7 +4187,7 @@ dependencies = [
 
 [[package]]
 name = "bald-performance-policy"
-version = "2.1.0"
+version = "2.2.0"
 
 [[package]]
 name = "bald-plt-unwind-types"
