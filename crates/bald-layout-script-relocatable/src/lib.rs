@@ -157,6 +157,7 @@ pub fn assign(
                 lld: sc.lld,
                 injected_tails: &[],
                 linker_made: &linker_made,
+                check_sections: true,
             },
             arch,
         )?;

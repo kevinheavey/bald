@@ -374,6 +374,7 @@ fn assign(
                 lld,
                 injected_tails: &injected_tails,
                 linker_made: &linker_made,
+                check_sections,
             },
             arch,
         )?;
@@ -611,9 +612,7 @@ pub fn prepare_replay(
         }
         let provisional = replay_script_section(plan, 0, &linker_made, placements, None)?.size;
         let section = plan.out_sec.index();
-        if let Some(nonempty) = initial_nonempty.get_mut(section) {
-            *nonempty = provisional != 0;
-        }
+        *initial_nonempty.get_mut(section).unwrap_or(&mut false) = provisional != 0;
         injected_tails[section] = outsecs[section].size.saturating_sub(provisional);
     }
     Ok(ReplayGeometry { linker_made, injected_tails, initial_nonempty })
@@ -697,6 +696,7 @@ pub fn symbols(
                 lld: inputs.sections.lld,
                 injected_tails: geometry.map_or(&[], |geometry| geometry.injected_tails.as_slice()),
                 linker_made: geometry.map_or(&[], |geometry| geometry.linker_made.as_slice()),
+                check_sections: true,
             },
             arch,
         )?;

@@ -45,11 +45,13 @@ impl RegionChecks {
 
 /// No explicit or attribute-selected MEMORY region can hold a loadable output.
 #[cold]
-pub fn missing(section: &[u8]) -> Result<()> {
-    Err(bald_error::invalid_invocation(format!(
-        "linker script: no memory region specified for loadable section `{}`",
-        String::from_utf8_lossy(section)
-    )))
+pub fn missing(inputs: &bald_layout_script_state::PassInputs<'_>, section: &[u8]) -> Result<()> {
+    let message = format!("no memory region specified for loadable section `{}`", String::from_utf8_lossy(section));
+    if inputs.check_sections {
+        return Err(bald_error::invalid_invocation(format!("linker script: {message}")));
+    }
+    inputs.layout.sections.lazy_warnings.push_once(message);
+    Ok(())
 }
 
 /// Partial LLD keeps MEMORY expressions but ignores placement memberships.

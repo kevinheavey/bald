@@ -525,7 +525,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 && !(output.overlay.is_some() && self.overlay.group == output.overlay)
                 && needs_region(inputs, &self.regions, &self.outsecs[section])
             {
-                bald_layout_script_regions::missing(&self.outsecs[section].name)?;
+                bald_layout_script_regions::missing(inputs, &self.outsecs[section].name)?;
             }
             if default_region {
                 self.dot = self.empty.default_region_dot;
@@ -579,7 +579,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 (section.index(), self.current_region, self.implicit_region(section)?),
             )?;
             if region.is_none() && needs_region(inputs, &self.regions, &self.outsecs[section]) {
-                bald_layout_script_regions::missing(&self.outsecs[section].name)?;
+                bald_layout_script_regions::missing(inputs, &self.outsecs[section].name)?;
             }
             vma_region = region;
             if let Some(index) = vma_region {

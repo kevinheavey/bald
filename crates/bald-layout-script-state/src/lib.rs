@@ -652,6 +652,8 @@ pub struct PassInputs<'a> {
     pub injected_tails: &'a [u64],
     /// The linker-made sections' sizes before the walk (see `LinkerMade`).
     pub linker_made: &'a [LinkerMade],
+    /// A missing memory region is an error, not a warning (--no-check-sections).
+    pub check_sections: bool,
 }
 pub fn region_index(sections: &Sections, regions: &[Region], name: &[u8]) -> Result<usize> {
     let resolved = sections.region_of(name);

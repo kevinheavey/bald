@@ -8518,3 +8518,18 @@ fn gnu_memory_expressions_follow_definition_order() {
         assert_eq!(sym(&exe, "_estack"), estack, "{args:?}");
     }
 }
+
+/// --no-check-sections turns GNU's "no memory region specified for
+/// loadable section" error into a warning; Bald refused the link anyway.
+#[test]
+fn gnu_no_check_sections_allows_a_section_without_a_region() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.long 1\n");
+    let script = "MEMORY { ROM (rx) : ORIGIN = 0x10000, LENGTH = 64K }\n\
+                  SECTIONS { .text : { *(.text) } > ROM .data : { *(.data) } }\n";
+    let error = link_err(&t, "checked", script, &["-flavor", "ld.bfd"]);
+    assert!(error.contains("no memory region specified"), "{error}");
+    let (_, output) = link(&t, "unchecked", script, &["-flavor", "ld.bfd", "--no-check-sections"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && stderr.contains("warning: no memory region specified"), "{stderr}");
+}

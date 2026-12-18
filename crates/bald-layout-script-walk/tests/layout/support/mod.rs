@@ -122,6 +122,7 @@ pub fn try_walk(
             lld: options.lld,
             injected_tails: &[],
             linker_made: options.linker_made,
+            check_sections: true,
         },
         bald_elf_types::Arch::X86_64,
     )

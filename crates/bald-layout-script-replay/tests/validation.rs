@@ -56,6 +56,7 @@ fn validate(outputs: usize, order: &[u32], plans: &[u32]) -> anyhow::Result<()> 
             lld: false,
             injected_tails: &[],
             linker_made: &[],
+            check_sections: true,
         },
     )
 }
