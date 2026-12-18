@@ -299,8 +299,17 @@ fn plan(
                         at -= 1;
                     }
                 }
+                // ld.lld has removed empty descriptions nothing keeps (a lone copy-relocation `.bss`).
+                let removed = |ci: usize| {
+                    lld && !retention.as_ref().is_some_and(|retention| retention.keeps(sc, ci))
+                        && by_command[ci]
+                            .is_none_or(|oi| anchor_rank(Entry::Command(ci)).is_none() && outsecs[oi].size == 0)
+                        && matches!(&sc.commands()[ci], Command::Output(o) if !o.overwrite_orphan
+                            && o.body.iter().all(|c| matches!(c, SecCommand::Input(spec) if !spec.keep)))
+                };
                 if !list[at..].iter().any(|&entry| {
-                    matches!(entry, Entry::Orphan(_)) || matches!(entry, Entry::Command(_)) && live_description(entry)
+                    matches!(entry, Entry::Orphan(_))
+                        || matches!(entry, Entry::Command(ci) if live_description(entry) && !removed(ci))
                 }) {
                     at = list
                         .iter()
@@ -309,16 +318,7 @@ fn plan(
                         .find_map(|(index, entry)| matches!(entry, Entry::Orphan(_)).then_some(index))
                         .unwrap_or(list.len());
                 } else {
-                    // ld.lld has removed the descriptions that came out
-                    // empty with nothing to keep them, so the trailing
-                    // assignments behind one are skipped too.
-                    let removed = |ci: usize| {
-                        lld && !retention.as_ref().is_some_and(|retention| retention.keeps(sc, ci))
-                            && by_command[ci]
-                                .is_none_or(|oi| anchor_rank(Entry::Command(ci)).is_none() && outsecs[oi].size == 0)
-                            && matches!(&sc.commands()[ci], Command::Output(o) if !o.overwrite_orphan
-                                && o.body.iter().all(|c| matches!(c, SecCommand::Input(spec) if !spec.keep)))
-                    };
+                    // The trailing assignments behind a removed one are skipped too.
                     while at < list.len()
                         && matches!(list[at], Entry::Command(ci) if removed(ci) || matches!(&sc.commands()[ci], Command::Assign(a) if !a.is_dot()))
                     {

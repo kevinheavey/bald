@@ -8553,3 +8553,24 @@ fn lld_code_after_read_only_data_shares_its_page() {
     let text = table.iter().find(|(n, ..)| n == ".text").map(|&(_, a, _)| a).unwrap();
     assert_eq!(sym(&exe, "start"), text, "{table:?}");
 }
+
+/// With nothing loaded after it, LLD puts an orphan past the script's
+/// trailing commands. An empty `.bss` (ld.lld drops its unused
+/// copy-relocation section) does not count, so writable data must not sit
+/// before `. = ALIGN(0x1000)` on the code page. The assembler's own empty
+/// `.data` and `.bss` are discarded to leave only the linker's.
+#[test]
+fn lld_orphan_after_only_empty_descriptions_goes_past_the_alignment() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .mydata,\"aw\"\n.long 1\n");
+    let exe = link_ok(
+        &t,
+        "orphan_end",
+        "SECTIONS { /DISCARD/ : { *a.o(.data .bss) } . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text*) }\n\
+         . = ALIGN(0x1000); .data : { *(.data*) } .bss : { *(.bss*) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let table = section_table(&exe);
+    let data = table.iter().find(|(n, ..)| n == ".mydata").map(|&(_, a, _)| a).unwrap();
+    assert_eq!(data, 0x401000, "{table:?}");
+}
