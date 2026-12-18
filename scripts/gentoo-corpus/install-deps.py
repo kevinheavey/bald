@@ -104,6 +104,17 @@ def note_failures(planned: dict[str, list[str]], out: str, target: str) -> None:
         with open(tmp, "w") as f:
             f.write(json.dumps({"cpv": cpv, "use": planned[cpv], "phase": phase, "first_job": target}) + "\n")
         os.replace(tmp, note_path(cpv, planned[cpv]))
+        # Later attempts only log "known failure", so keep the build log's
+        # end beside the note: the job's own logs are gone by then.
+        try:
+            with open(f"/var/tmp/portage/{cpv}/temp/build.log", "rb") as src:
+                src.seek(0, os.SEEK_END)
+                src.seek(max(0, src.tell() - 200_000))
+                tail = src.read()
+            with open(note_path(cpv, planned[cpv]) + ".log", "wb") as dst:
+                dst.write(tail)
+        except OSError:
+            pass
 
 
 def lock_sources(planned: dict[str, list[str]], log) -> list[int]:

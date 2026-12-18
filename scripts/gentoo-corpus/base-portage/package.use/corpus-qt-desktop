@@ -15,3 +15,5 @@ app-text/poppler cairo
 x11-libs/wxGTK opengl webkit gstreamer libnotify sdl tiff
 dev-libs/libportal gtk
 gui-libs/gtk wayland X
+# qtbase has opengl on; Qt packages built against it must match (qttools[-opengl] needs qtbase[-opengl]).
+dev-qt/* opengl
