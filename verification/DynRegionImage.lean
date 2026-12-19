@@ -160,8 +160,8 @@ def step (lld : Bool) (b : ByteArray) (ss : List Section) (ds : List Decl)
     | none => allocate mem.bank mem.cur a (peak sizes)
   let f := Place.Mir.skew state.f v 4096
   let spend := if g.multi then visits v lld sizes else [⟨v,first.n,true,false,lld⟩]
-  let (z,bad) ← walk mem.bank mem.cur false spend
-  guard (!bad && endV v sizes ≤ high && known ds g.ph)
+  let z ← finish false (walk mem.bank mem.cur false spend)
+  guard (endV v sizes ≤ high && known ds g.ph)
   let ms := assign state.ms mem.name z
   let (p,ms) ← match g.load with
     | none => some (g.lma.getD v,ms)

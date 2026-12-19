@@ -30,6 +30,7 @@ fn file<'a>(storage: &'a LinkStorage, sections: &'a [Shdr], comdat_groups: &'a [
         relas: RelaTables::empty(),
         lazy_relas: &[],
         alloc_rela_count: 0,
+        nonalloc_relocations: false,
         comdat_groups,
         comdat_order: &[],
         comdat_offsets: &[0; NAME_SHARDS + 1],

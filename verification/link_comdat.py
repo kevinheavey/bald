@@ -63,15 +63,14 @@ def controls(directory, flags, lib):
     for i, (model, rust) in enumerate(zip(expected, native(directory, flags, lib), strict=True)):
         check(model == rust, f"COMDAT case {i} disagrees. Lean {model}, Rust {rust}")
     src = directory / "lib.rs"
-    discard = directory / "discard.rs"
     lib = directory / "libbald_resolve_comdat.rlib"
-    baseline = (SRC / "discard.rs").read_text()
+    baseline = (SRC / "lib.rs").read_text()
     for before, after in [
         ("mask[m] = true;", "mask[m] = false;"),
         ("if !g.comdat {", "if g.comdat {"),
         ("elen == len", "elen != len"),
     ]:
-        code = (SRC / "lib.rs").read_text()
+        code = baseline
         if before == "elen == len":
             # Give the mutation a local copy of the production comparator.
             original = (ROOT / "crates/bald-resolve-types/src/lib.rs").read_text()
@@ -80,8 +79,8 @@ def controls(directory, flags, lib):
             code = code.replace("{NSHARDS, same_name}", "NSHARDS") + "\n" + predicate.replace(before, after)
         else:
             check(baseline.count(before) == 1, before)
+            code = baseline.replace(before, after)
         src.write_text(code)
-        discard.write_text(baseline.replace(before, after))
         subprocess.run(
             [
                 *flags,

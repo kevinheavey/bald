@@ -117,27 +117,27 @@ def visits (v : Nat) (lld : Bool) (ns : List Nat) :=
 theorem spent {b : Bank} {v : Nat} (lld : Bool) (ns : List Nat) (cur : Nat)
     (lo : b.origin ≤ v) (prior : v ≤ cur) (room : cur ≤ b.stop)
     (upper : endV v ns ≤ min b.stop high) :
-    walk b cur false (visits v lld ns) = some (max cur (endV v ns),false) := by
+    walk b cur false (visits v lld ns) = (max cur (endV v ns),false) := by
   unfold endV at *
   induction ns generalizing cur with
   | nil => simp [visits,walk,peak,Nat.max_eq_left prior]
   | cons x xs ih =>
     rw [peak] at upper ⊢
-    have hh : move b cur ⟨v,x,true,true,lld⟩ = some (max (v+x) cur) := by
+    have hh : place b cur ⟨v,x,true,true,lld⟩ = (max (v+x) cur,false) := by
       have within : v ≤ sat b.stop := by unfold sat; omega
-      simp [move,update,Visit.below,Visit.inside,lo,within,Nat.not_lt_of_ge lo]
-      rw [show sat (v+x) = v+x by unfold sat; omega]
+      have fits : sat (v+x) = v+x := by unfold sat; omega
+      simp [place,outcome,nextCursor,Visit.below,Visit.inside,lo,within,Nat.not_lt_of_ge lo,fits]
+      omega
     change walk b cur false (⟨v,x,true,true,lld⟩::visits v lld xs) = _
     rw [walk,hh]
     have step := ih (max (v+x) cur) (by omega) (by omega) (by omega)
-    have valid : decide (b.stop < max (v+x) cur) = false := by simp; omega
-    simp only [bind,Option.bind,valid,Bool.false_or]
+    simp only [Bool.false_or]
     simpa only [show max (max (v+x) cur) (v+peak xs) = max cur (v + max x (peak xs)) by omega]
       using step
 
 theorem packed {b : Bank} {v : Nat} (lld : Bool) (ns : List Nat)
     (lo : b.origin ≤ v) (upper : endV v ns ≤ min b.stop high) :
-    walk b v false (visits v lld ns) = some (endV v ns,false) := by
+    walk b v false (visits v lld ns) = (endV v ns,false) := by
   have t := spent lld ns v lo (by omega) (by unfold endV at *; omega) upper
   rw [Nat.max_eq_right (by unfold endV; omega : v ≤ endV v ns)] at t
   exact t

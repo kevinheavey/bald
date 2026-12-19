@@ -23,13 +23,15 @@ private def check (dir : String) : IO Unit := do
   for line in lines do
     let nums := ((line.splitOn " ").drop 1).filterMap String.toNat?
     match nums with
-    | [a,len,v,n,flags,ok,cur,err] =>
+    | [a,len,v,n,flags,reset,defer,cur,err] =>
       let x : Visit := ⟨v,n,flags.testBit 0,flags.testBit 1,flags.testBit 2⟩
       let b : Bank := ⟨a,len⟩
       let m := machine x b (x.below b) (x.inside b)
-      let got := observe (Rust.steps m program 24 (.pending 0 {cursor := a+4}))
-      let want := if ok == 1 then some (cur,err == 1) else none
-      unless got == some want && move b (a+4) x == want.map Prod.fst do
+      let got := observe (Rust.steps m program 32 (.pending 0 {cursor := a+4}))
+      let xs := if reset == 1 then [x,⟨a,0,true,false,x.lld⟩] else [x]
+      let result := walk b (a+4) false xs
+      let want := if err == 1 then none else some cur
+      unless got == some (place b (a+4) x) && result.1 == cur && finish (defer == 1) result == want do
         throw (IO.userError s!"MEMORY decision mismatch {line}")
       nv := nv+1
     | [seed,i,l,dot,stop] =>
@@ -40,7 +42,7 @@ private def check (dir : String) : IO Unit := do
         throw (IO.userError s!"overlay mismatch {line}")
       no := no+1
     | _ => throw (IO.userError line)
-  unless nv == 1920 && no == 1024 do throw (IO.userError "incomplete region cases")
+  unless nv == 7680 && no == 1024 do throw (IO.userError "incomplete region cases")
   IO.println s!"MEMORY: {parts.length} MIR blocks, {edits} rejected changes, {nv} Rust cursor decisions and {no} overlay updates"
 
 private def flipAt (b : ByteArray) (off : Nat) := b.set! off (b.get! off ^^^ 1)

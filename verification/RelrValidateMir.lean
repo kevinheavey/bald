@@ -1,3 +1,4 @@
+import Lean
 import RelrRustEditMir
 
 /-!
@@ -104,7 +105,22 @@ structure Block where
 private def reg (i : Nat) := "_" ++ toString i
 private def bb (i : Nat) := "bb" ++ toString i
 
-private def closureId := "{closure@crates/bald-elf-replace-relr/src/lib.rs:146:47: 146:55}"
+-- rustc includes the binder's source span both in the predicate signature
+-- and in its caller. Derive it once, keeping the full MIR comparison exact.
+open Lean Elab Term in
+elab "withoutTablePredicate" : term => do
+  let dir := (System.FilePath.mk (← getFileName)).parent.getD "."
+  let src ← IO.FS.readFile (dir / "../crates/bald-elf-replace-relr/src/lib.rs")
+  let binder := "|record|"
+  let [before, _] := src.splitOn (binder ++ " packable(record, relative)")
+    | throwError "missing or ambiguous without_table predicate"
+  let lines := before.splitOn "\n"
+  let row := lines.length
+  let col := lines.getLast!.length + 1
+  let span := s!"{row}:{col}: {row}:{col + binder.length}"
+  return mkStrLit ("{closure@crates/bald-elf-replace-relr/src/lib.rs:" ++ span ++ "}")
+
+def closureId := withoutTablePredicate
 
 def Op.render : Op → String
   | .kind r => "copy ((*" ++ reg r ++ ").2: u32)"

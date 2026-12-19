@@ -59,7 +59,7 @@ private def readBody (file name signature : String) : IO (List String) := do
   return rest.drop locals.length
 
 elab "rust_body " file:str fnName:str sig:str : term => do
-  let lines ← readBody file.getString fnName.getString sig.getString
+  let lines ← readBody file.getString fnName.getString (sig.getString.replace "@predicate@" closureId)
   Meta.mkListLit (mkConst ``String) (lines.map mkStrLit)
 
 def packText := rust_body "relr.mir" "packable" "(_1: &Rela, _2: u32) -> bool"
@@ -67,7 +67,7 @@ def keepText := rust_body "relr.mir" "retained" "(_1: u64, _2: &impl Fn(u64) -> 
 def routeText := rust_body "relr.mir" "route"
   "(_1: &Rela, _2: u32, _3: &impl Fn(u64) -> Option<u64>) -> Option<Route<'_>>"
 def predicateText := rust_body "relr.mir" "without_table::{closure#0}"
-  "(_1: &mut {closure@crates/bald-elf-replace-relr/src/lib.rs:146:47: 146:55}, _2: &Rela) -> bool"
+  "(_1: &mut @predicate@, _2: &Rela) -> bool"
 def absentText := rust_body "relr.mir" "without_table" "(_1: bool, _2: &[Rela], _3: u32) -> Option<&[Rela]>"
 def putText := rust_body "elf.mir" "<impl at crates/bald-elf-replace-elf/src/lib.rs:@@>::put"
   "(_1: &mut Writes, _2: u64, _3: Vec<u8>) -> ()"

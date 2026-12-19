@@ -9,13 +9,26 @@ fn main() {
             for start in [0, origin.saturating_sub(1), origin, origin + 8, u64::MAX] {
                 for size in [0, 1, 8, u64::MAX] {
                     for bits in 0..8 {
-                        let mut bank = Region { name: Default::default(), origin, length, cursor: origin + 4 };
-                        let mut checks = RegionChecks::default();
                         let mode = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
-                        let ok = checks.place(&mut bank, 0, b".m", (start, size), mode).is_ok();
-                        let cur = bank.cursor;
-                        let err = checks.finish(&[bank], false).is_err();
-                        println!("v {origin} {length} {start} {size} {bits} {} {cur} {}", u8::from(ok), u8::from(err));
+                        for rewind in [false, true] {
+                            for defer in [false, true] {
+                                let mut bank = Region { name: Default::default(), origin, length, cursor: origin + 4 };
+                                let mut checks = RegionChecks::default();
+                                checks.place(&mut bank, 0, b".m", (start, size), mode).unwrap();
+                                if rewind {
+                                    // Return to a valid cursor after a possible earlier failure.
+                                    checks.place(&mut bank, 0, b".reset", (origin, 0), (true, false, mode.2)).unwrap();
+                                }
+                                let cur = bank.cursor;
+                                let err = checks.finish(&[bank], defer).is_err();
+                                println!(
+                                    "v {origin} {length} {start} {size} {bits} {} {} {cur} {}",
+                                    u8::from(rewind),
+                                    u8::from(defer),
+                                    u8::from(err)
+                                );
+                            }
+                        }
                     }
                 }
             }

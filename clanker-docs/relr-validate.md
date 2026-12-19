@@ -59,7 +59,10 @@ Run `scripts/check-relr-proof.sh`. The check uses fresh MIR from
 `bald-elf-replace-relr` and `bald-elf-replace-elf`. It also requires
 seven altered bodies to differ from the certificates. To inspect the
 exact equalities, see [RelrValidateText](../verification/RelrValidateText.lean).
-A changed MIR shape, including a moved closure location, requires review.
+The checker derives the source span of the unique
+`|record| packable(record, relative)` expression and checks it in both the
+predicate signature and the caller. Moving the expression preserves this
+check. A missing or ambiguous expression or changed MIR shape fails it.
 
 The model assumes rustc emits faithful, well-typed MIR with valid borrows
 and move uses. Immutable references denote values, mutable references
