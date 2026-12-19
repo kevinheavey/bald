@@ -1,17 +1,20 @@
 # Configurations where Bald disagrees with GNU ld 2.44, one per line:
 #   <test>/<config>  <what differs>
-# Each is a Bald bug to fix; the runner fails when a listed configuration
-# passes, so remove the entry with the fix.
+# Each is either a deliberate difference that clanker-docs/compatibility.md
+# records (the reason says "Deliberate" and names the entry), or one still
+# to decide or fix. The runner fails when a listed configuration passes, so
+# remove the entry when the behaviour changes.
 
-# Links GNU ld 2.44 rejects and Bald accepts (missing diagnostics). LLD
-# accepts the first three as well, so they may be deliberate; decide and
-# move them to skips.txt with the reason, or make Bald reject them.
-canonical-plt-abs32/default  GNU ld rejects R_X86_64_32 against a shared library's function in a non-PIE executable ("can not be used when making a PDE object"); Bald links it with a canonical PLT entry.
-copy-relocation-abs32/default  GNU ld rejects R_X86_64_32 against a shared library's object in a non-PIE executable ("can not be used when making a PDE object"); Bald links it with a copy relocation.
-pie-pc32-dso-code-ref-data/default  GNU ld rejects R_X86_64_PC32 against a shared library's function in a PIE ("recompile with -fPIE"); Bald links it with a canonical PLT entry.
-comdat-debug-gc/debug-reference  --gc-sections: GNU ld keeps a COMDAT group whose debug member a kept debug section references, and so fails on the group's undefined `missing`; Bald collects the group and links.
+# Deliberate differences (clanker-docs/compatibility.md).
+pie-pc32-dso-code-ref-data/default  Deliberate (compatibility.md, "An executable's non-call PC-relative reference to a shared library's function"): GNU ld rejects R_X86_64_PC32 against a shared library's function in a PIE ("recompile with -fPIE"); Bald, like LLD 23, links it with a canonical PLT entry.
+copy-relocations/default  Deliberate (compatibility.md, "copy relocations give each library address one slot"): under --gc-sections GNU ld does not export w2, the weak alias of the copied s2, so the library's w2 misses the program's writes to s2; Bald and LLD 23 export it.
+unresolved-symbols-object/ignore-all-dynamic  Deliberate (compatibility.md, "an undefined reference ignored with `--unresolved-symbols`"; GNU ld PR 22126): GNU ld resolves `foo` to 0; Bald, like LLD 23, makes it an undefined dynamic symbol with a JUMP_SLOT, so under -z now the program does not start unless something defines `foo`.
 
-# Loader-visible tables that differ from GNU ld's.
-comdat-undefined-shared/default  A call to a definition in a discarded COMDAT group: GNU ld resolves it to 0 with no dynamic symbol; Bald adds an undefined dynamic `missing` with a JUMP_SLOT, which -z now fails to load.
-copy-relocations/default  Bald exports the weak alias w2 of the copy-relocated s2 in .dynsym; GNU ld does not (LLD does).
-unresolved-symbols-object/ignore-all-dynamic  --unresolved-symbols=ignore-all in a dynamic non-PIE executable: GNU ld resolves `foo` to 0; Bald makes it an undefined dynamic symbol with a JUMP_SLOT.
+# Not yet decided: GNU ld 2.44 rejects these links, LLD 23 accepts them,
+# and Bald's programs run.
+canonical-plt-abs32/default  GNU ld rejects R_X86_64_32 in writable data against a shared library's function in a non-PIE executable ("can not be used when making a PDE object"), having no 32-bit dynamic relocation to emit; Bald and LLD 23 link it with a canonical PLT entry and the program exits 42.
+copy-relocation-abs32/default  GNU ld rejects R_X86_64_32 in writable data against a shared library's object in a non-PIE executable ("can not be used when making a PDE object"); Bald and LLD 23 link it with a copy relocation and the program exits 42.
+comdat-debug-gc/debug-reference  --gc-sections: GNU ld keeps the COMDAT group `dead` (code included) because a kept debug section refers to the group's debug member, and so fails on the group's undefined `missing`; Bald and LLD 23 collect the group and link. Without the debug reference GNU ld links it too.
+
+# Not yet decided: loader-visible tables differ.
+comdat-undefined-shared/default  -shared, a call to a name defined only in a discarded COMDAT group: GNU ld treats it as a hidden undefined and resolves the call to 0 (a jump to the image's base) with no dynamic symbol; Bald and LLD 23 add an undefined dynamic `missing` with a JUMP_SLOT, which -z now fails to load unless another module defines it.

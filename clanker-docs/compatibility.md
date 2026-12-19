@@ -253,10 +253,15 @@ reference linkers and known limitations.
   `--retain-symbols-file` keeps only the imports it names.
 - An executable's writable pointer to a library object is a symbolic dynamic
   relocation, not a copy; code reaching an object directly still copies it.
-- Copy relocations give each library address one slot in both drivers, and
-  every name the library defines there binds to it. GNU ld gives two strong
-  names at one address separate copies and exports only some aliases, so the
-  library's reads through one name miss the program's writes through another.
+- Deliberate difference: copy relocations give each library address one slot
+  in both drivers, and every name the library defines there binds to it (and
+  is exported). GNU ld gives two strong names at one address separate copies
+  and exports only some aliases, so the library's reads through one name miss
+  the program's writes through another. Under `--gc-sections` GNU ld 2.44
+  does not even export a weak alias of a copied strong symbol the program
+  names (`s2` copied, the library's `w2` left alone): after `s2 = 12` the
+  library's `w2` still reads 2 (LLD and Bald export `w2`; Wild's
+  `copy-relocations` test).
 - Under `--gc-sections` a `--defsym` alias of a `__start_`/`__stop_` symbol
   keeps its sections (GNU ld and lld refuse the link).
 - Under `--gc-sections` a name only collected code referenced is no import,
@@ -271,9 +276,13 @@ reference linkers and known limitations.
   both personalities, as in GNU ld after PR 32816 (GNU ld 2.44 and LLD 23
   drop it). No `.dynsym` import is added for it in LLD mode. Under
   `--wrap=SYM` with a defined `__wrap_SYM` the wrapper answers it instead.
-- An undefined reference ignored with `--unresolved-symbols` or
-  `--noinhibit-exec` stays a dynamic import wherever a loader runs, so the
-  loader binds or reports it; GNU ld 2.44 resolves it to 0 outside RISC-V.
+- Deliberate difference: an undefined reference ignored with
+  `--unresolved-symbols` or `--noinhibit-exec` stays a dynamic import
+  wherever a loader runs, so the loader binds or reports it, as LLD does;
+  GNU ld 2.44 resolves it to 0 outside RISC-V (PR 22126, closed WONTFIX), so
+  a call jumps to address 0. The cost: unless some module defines the name,
+  a `-z now` program fails to start ("symbol lookup error") even if it never
+  calls it, where GNU ld's runs.
 - Undefined weak references stay in `.dynsym` and writable words naming them
   are symbolic relocations, except in i386, x86-64, RISC-V and LoongArch
   position-dependent executables (and GNU-mode x86 PIEs for data-only
