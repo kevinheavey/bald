@@ -1,4 +1,3 @@
-use bald_args::parse;
 use bald_script_sections::Command;
 use std::ops::ControlFlow;
 
@@ -7,10 +6,11 @@ fn numeric_gnu_insert_definitions_follow_command_line() {
     let directory = tempfile::tempdir().unwrap();
     let script = directory.path().join("insert.ld");
     std::fs::write(&script, "SECTIONS { marker = 5; } INSERT AFTER .text;").unwrap();
-    let ControlFlow::Continue(mut args) = bald_test_support_par::par(|par| {
-        parse(par, ["-T", script.to_str().unwrap(), "--defsym=marker=256", "a.o"].into_iter())
-    })
-    .unwrap() else {
+    // GNU ld moves the assignment with INSERT; ld.lld (Bald's default) leaves
+    // it at the end of SECTIONS.
+    let ControlFlow::Continue(mut args) =
+        crate::support::driver("ld.bfd", ["-T", script.to_str().unwrap(), "--defsym=marker=256", "a.o"]).unwrap()
+    else {
         panic!()
     };
     bald_args_script::apply_implicit_scripts(&mut args.common, &mut args.elf, Vec::new()).unwrap();
