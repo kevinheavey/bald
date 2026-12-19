@@ -39,7 +39,6 @@ if [ "$(printf '%s\n%s\n' "$UV_VERSION" "$INSTALLED_UV" | sort -V | head -n1)" !
     fi
     hash -r
 fi
-uv --directory "$ROOT" python install
 
 if [ -n "${BALD_REFERENCE:-}" ]; then
     REF=$BALD_REFERENCE
@@ -68,7 +67,9 @@ if [ -d /dev/shm ] && [ "$(df -Pm /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')
     chmod 1777 "$APT_TMP_ARCHIVES/partial"
 fi
 cleanup_setup() {
-    rm -rf "$JOB_LOGS" ${APT_TMP_ARCHIVES:+"$APT_TMP_ARCHIVES"} ${APT_STAGE_DIR:+"$APT_STAGE_DIR"}
+    rm -rf "$JOB_LOGS"
+    [ -z "$APT_TMP_ARCHIVES" ] || $SUDO rm -rf "$APT_TMP_ARCHIVES" 2>/dev/null || rm -rf "$APT_TMP_ARCHIVES"
+    [ -z "$APT_STAGE_DIR" ] || $SUDO rm -rf "$APT_STAGE_DIR" 2>/dev/null || rm -rf "$APT_STAGE_DIR"
 }
 trap cleanup_setup EXIT
 
@@ -103,13 +104,13 @@ apt_archive_dir() {
     echo "${APT_TMP_ARCHIVES:-/var/cache/apt/archives}"
 }
 
-# Collect 'URI FILENAME SHA256' lines for an apt-get install invocation.
+# Collect 'URI FILENAME SIZE SHA256' lines for an apt-get install invocation.
 apt_collect_uris() {
     local out=$1
     shift
     [ "$#" -gt 0 ] || return 0
     apt_get -qq --print-uris -o Acquire::ForceHash=SHA256 install --no-install-recommends "$@" 2>/dev/null \
-        | awk "/^'/ && \$4 ~ /^SHA256:/ { gsub(/^'|'\$/, \"\", \$1); sub(/^SHA256:/, \"\", \$4); print \$1, \$2, \$4 }" \
+        | awk "/^'/ && \$4 ~ /^SHA256:/ { gsub(/^'|'\$/, \"\", \$1); sub(/^SHA256:/, \"\", \$4); print \$1, \$2, \$3, \$4 }" \
         >>"$out" || true
 }
 
@@ -133,16 +134,17 @@ apt_prefetch_file() {
         !seen[$2]++ {
             dest = dir "/" $2
             if ((getline _ < dest) >= 0) { close(dest); next }
+            hash = (NF >= 4 ? $4 : $3)
             printf "url = \"%s\"\noutput = \"%s/%s.prefetch\"\n", $1, stage, $2 > cfg
-            printf "%s  %s/%s.prefetch\n", $3, stage, $2 > sums
+            printf "%s  %s/%s.prefetch\n", hash, stage, $2 > sums
         }
     ' cfg="$cfg" sums="$sums" "$urifile"
     [ -s "$cfg" ] || { rm -f "$cfg" "$sums"; return 0; }
     if command -v curl >/dev/null 2>&1 && curl --help all 2>/dev/null | grep -q -- '--parallel'; then
         local runner=()
         [ -n "$APT_TMP_ARCHIVES" ] || runner=($SUDO)
-        "${runner[@]}" curl -sSL --parallel --parallel-max 12 --retry 1 \
-            --connect-timeout 10 --speed-time 10 --speed-limit 25000 --max-time 60 \
+        "${runner[@]}" curl -sSL --parallel --parallel-max 6 --retry 1 \
+            --connect-timeout 10 --speed-time 10 --speed-limit 25000 --max-time 90 \
             -K "$cfg" >/dev/null 2>&1 || true
         "${runner[@]}" xargs -a "$sums" -r -n2 -P4 bash -c '
             dir=$1 hash=$2 path=$3
@@ -154,8 +156,8 @@ apt_prefetch_file() {
             fi
         ' verify "$dir" || true
     elif [ -x /usr/lib/apt/apt-helper ]; then
-        $SUDO xargs -a "$urifile" -r -n3 -P8 bash -c '
-            dir=$1 stage=$2 uri=$3 name=$4 hash=$5
+        $SUDO xargs -a "$urifile" -r -n4 -P6 bash -c '
+            dir=$1 stage=$2 uri=$3 name=$4 hash=$6
             dest=$dir/$name
             part=$stage/$name.prefetch
             [ -f "$dest" ] && exit 0
@@ -177,6 +179,57 @@ apt_prefetch() {
     apt_collect_uris "$urifile" "$@"
     apt_prefetch_file "$urifile"
     rm -f "$urifile"
+}
+
+# Stream-download and parallel-unpack eligible .deb packages across all cores
+# via scripts/apt-fast-install.py, unpack any non-eligible remainder with dpkg,
+# and configure everything cleanly. Falls back to apt_get install on any gap.
+apt_fast_install() {
+    local urifile=$1
+    shift
+    [ "$#" -gt 0 ] || return 0
+    if [ -s "$urifile" ] \
+        && [ -f "$ROOT/scripts/apt-fast-install.py" ] \
+        && command -v python3 >/dev/null 2>&1 \
+        && command -v curl >/dev/null 2>&1 \
+        && curl --help all 2>/dev/null | grep -q -- '--parallel'; then
+        local dir stage_dir rem_file wrap=() rc=0
+        dir=$(apt_archive_dir)
+        if [ -n "$APT_STAGE_DIR" ]; then
+            stage_dir="$APT_STAGE_DIR"
+        else
+            stage_dir="$dir/bald-prefetch"
+            $SUDO mkdir -p "$stage_dir"
+        fi
+        rem_file=$(mktemp "$JOB_LOGS/rem.XXXXXX")
+        command -v eatmydata >/dev/null 2>&1 && wrap=(eatmydata)
+        $SUDO env DEBIAN_FRONTEND=noninteractive "${wrap[@]}" \
+            python3 "$ROOT/scripts/apt-fast-install.py" \
+            "$urifile" "$dir" "$stage_dir" "$rem_file" 6 || rc=$?
+        if [ -s "$rem_file" ]; then
+            local rem=()
+            mapfile -t rem < "$rem_file"
+            $SUDO env DEBIAN_FRONTEND=noninteractive "${wrap[@]}" dpkg \
+                --force-unsafe-io \
+                --path-exclude=/usr/share/doc/* \
+                --path-exclude=/usr/share/man/* \
+                --path-exclude=/usr/share/locale/* \
+                --path-exclude=/usr/share/info/* \
+                --path-exclude=/usr/lib/llvm-22/lib/libLLVM*.a \
+                --unpack "${rem[@]}" >/dev/null || rc=2
+        fi
+        rm -f "$rem_file"
+        if [ "$rc" = 0 ]; then
+            if $SUDO env DEBIAN_FRONTEND=noninteractive "${wrap[@]}" \
+                dpkg --force-unsafe-io --configure -a >/dev/null; then
+                return 0
+            fi
+        fi
+        apt_get install -y --no-install-recommends "$@"
+        return $?
+    fi
+    apt_prefetch_file "$urifile"
+    apt_get install -y --no-install-recommends "$@"
 }
 
 log() { echo "==> $*"; }
@@ -345,36 +398,49 @@ if ! command -v clang-22 >/dev/null 2>&1 || [ ! -e /usr/lib/llvm-22/lib/libLTO.s
     fi
 fi
 
+# Snapshot installed packages in one dpkg-query call instead of ~45 dpkg -s forks.
+declare -A INSTALLED_PKGS=()
+while IFS=$'\t' read -r _pkg _arch _status; do
+    if [ "$_status" = "install ok installed" ]; then
+        INSTALLED_PKGS["$_pkg"]=1
+        INSTALLED_PKGS["$_pkg:$_arch"]=1
+    fi
+done < <(dpkg-query -W -f='${Package}\t${Architecture}\t${Status}\n' 2>/dev/null || true)
+
 # Adding wine32 to an existing 64-bit-only ~/.wine can break that prefix
 # (every program exits 53); the tests use their own prefixes, so only a
 # hand-made default prefix is at risk.
 WINE32=
-if ! dpkg -s wine32:i386 >/dev/null 2>&1; then
+if [ -z "${INSTALLED_PKGS[wine32:i386]:-}" ]; then
     { dpkg --print-foreign-architectures | grep -qx i386 \
           || $SUDO dpkg --add-architecture i386; } && WINE32=wine32:i386
 fi
 
 # The script-layout suites need GNU ld 2.44; Ubuntu 24.04's 2.42 lays
-# sections out differently. Keep PATH under sudo so uv stays visible and
-# build-gnu-ld.sh can fetch the prebuilt binutils-2.44 artifact right away
-# without waiting for apt-get update or flex.
+# sections out differently. Run `uv python install` as the invoking user inside
+# this background job so it overlaps with apt-get update/downloads, and keep
+# PATH under sudo so uv stays visible to build-gnu-ld.sh.
+gnu_ld_job() {
+    uv --directory "$ROOT" python install
+    $SUDO env "PATH=$PATH" "$ROOT/scripts/build-gnu-ld.sh" "$TEST_PREFIX"
+}
 GNU_LD_STARTED=0
 GNU_LD_HAD_FLEX=0
-if dpkg -s flex >/dev/null 2>&1; then
+if [ -n "${INSTALLED_PKGS[flex]:-}" ]; then
     GNU_LD_HAD_FLEX=1
 fi
 if [ "$GNU_LD_HAD_FLEX" = 1 ] || { [ -z "${BALD_NO_FETCH:-}" ] && [ "$(uname -m)" = x86_64 ]; }; then
-    background gnu-ld $SUDO env "PATH=$PATH" "$ROOT/scripts/build-gnu-ld.sh" "$TEST_PREFIX"
+    background gnu-ld gnu_ld_job
     GNU_LD_STARTED=1
 fi
 
 MISSING_APT=()
 for pkg in "${APT_PKGS[@]}"; do
-    dpkg -s "$pkg" >/dev/null 2>&1 || MISSING_APT+=("$pkg")
+    [ -n "${INSTALLED_PKGS[$pkg]:-}" ] || MISSING_APT+=("$pkg")
 done
 MISSING_LIB32=()
 for pkg in "${LIB32[@]}"; do
-    dpkg -s "$pkg" >/dev/null 2>&1 || MISSING_LIB32+=("$pkg")
+    [ -n "${INSTALLED_PKGS[$pkg]:-}" ] || MISSING_LIB32+=("$pkg")
 done
 if [ "$NEED_APT_UPDATE" = 1 ] || [ "${#MISSING_APT[@]}" -gt 0 ] \
     || [ "${#MISSING_LIB32[@]}" -gt 0 ] || [ -n "$WINE32" ]; then
@@ -388,152 +454,103 @@ if [ "$NEED_APT_UPDATE" = 1 ] || [ "${#MISSING_APT[@]}" -gt 0 ] \
 fi
 
 if [ "$GNU_LD_STARTED" = 0 ]; then
-    dpkg -s flex >/dev/null 2>&1 || apt_get install -y --no-install-recommends -qq flex
+    [ -n "${INSTALLED_PKGS[flex]:-}" ] || apt_get install -y --no-install-recommends -qq flex
     GNU_LD_HAD_FLEX=1
-    background gnu-ld $SUDO env "PATH=$PATH" "$ROOT/scripts/build-gnu-ld.sh" "$TEST_PREFIX"
+    background gnu-ld gnu_ld_job
 fi
 
+ALL_MISSING=("${MISSING_APT[@]}")
+[ -z "$WINE32" ] || ALL_MISSING+=("$WINE32")
+[ "${#MISSING_LIB32[@]}" -eq 0 ] || ALL_MISSING+=("${MISSING_LIB32[@]}")
+
 COMBINED_WINE32_LIB32=0
-if [ "${#MISSING_APT[@]}" -gt 0 ]; then
-    # Pipeline download and unpack across 4 waves on fresh hosts so dpkg never
-    # sits idle waiting on a 1+ GB download: Wave 1 (~120 MB) starts unpacking
-    # within seconds and triggers ppc64be-musl, then Wave N+1 downloads in RAM
-    # tmpfs while eatmydata/dpkg unpacks Wave N.
-    WAVE1=()
-    WAVE2=()
-    WAVE3=()
-    WAVE4=()
-    for pkg in "${MISSING_APT[@]}"; do
-        case "$pkg" in
-            flex|fuse3|hyperfine|musl-tools|strace|mold|curl|gnupg|ca-certificates|\
-            libc6-i386|binutils-gold|g++-powerpc64-linux-gnu|qemu-user-static|valgrind|lld|llvm)
-                WAVE1+=("$pkg") ;;
-            llvm-dev|libzstd-dev|libclang-rt-18-dev|pkg-config|\
-            libfreetype-dev|libx11-dev|libxext-dev|libgl-dev|libegl-dev|\
-            g++-aarch64-linux-gnu|g++-riscv64-linux-gnu)
-                WAVE2+=("$pkg") ;;
-            g++-mingw-w64-*|g++-powerpc64le-*|g++-powerpc-linux-*|g++-arm-*|\
-            g++-s390x-*|g++-sparc64-*|g++-sh4-*|g++-m68k-*|g++-14-loongarch64-*)
-                WAVE3+=("$pkg") ;;
-            *)
-                WAVE4+=("$pkg") ;;
-        esac
-    done
-    NON_EMPTY_WAVES=0
-    [ "${#WAVE1[@]}" -eq 0 ] || NON_EMPTY_WAVES=$((NON_EMPTY_WAVES + 1))
-    [ "${#WAVE2[@]}" -eq 0 ] || NON_EMPTY_WAVES=$((NON_EMPTY_WAVES + 1))
-    [ "${#WAVE3[@]}" -eq 0 ] || NON_EMPTY_WAVES=$((NON_EMPTY_WAVES + 1))
-    [ "${#WAVE4[@]}" -eq 0 ] || NON_EMPTY_WAVES=$((NON_EMPTY_WAVES + 1))
+PPC64_STARTED=0
+start_ppc64_musl() {
+    [ "$PPC64_STARTED" = 0 ] || return 0
+    background ppc64be-musl $SUDO "$ROOT/scripts/build-ppc64be-musl.sh" "$TEST_PREFIX"
+    PPC64_STARTED=1
+}
 
-    if [ "$NON_EMPTY_WAVES" -ge 2 ]; then
-        WAVE4_ALL=("${WAVE4[@]}")
-        [ -z "$WINE32" ] || WAVE4_ALL+=("$WINE32")
-        [ "${#MISSING_LIB32[@]}" -eq 0 ] || WAVE4_ALL+=("${MISSING_LIB32[@]}")
+if [ "${#ALL_MISSING[@]}" -gt 0 ]; then
+    # Start ppc64be-musl immediately if its cross-compiler is already installed.
+    if command -v powerpc64-linux-gnu-gcc >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
+        start_ppc64_musl
+    fi
 
-        URIS_W1=$(mktemp "$JOB_LOGS/uris-w1.XXXXXX")
-        URIS_W2=$(mktemp "$JOB_LOGS/uris-w2.XXXXXX")
-        URIS_W3=$(mktemp "$JOB_LOGS/uris-w3.XXXXXX")
-        URIS_W4=$(mktemp "$JOB_LOGS/uris-w4.XXXXXX")
-        [ "${#WAVE1[@]}" -eq 0 ] || apt_collect_uris "$URIS_W1" "${WAVE1[@]}"
-        [ "${#WAVE2[@]}" -eq 0 ] || apt_collect_uris "$URIS_W2" "${WAVE2[@]}"
-        [ "${#WAVE3[@]}" -eq 0 ] || apt_collect_uris "$URIS_W3" "${WAVE3[@]}"
-        [ "${#WAVE4_ALL[@]}" -eq 0 ] || {
-            apt_collect_uris "$URIS_W4" "${WAVE4_ALL[@]}"
-            # Also collect separately if combined resolution fails on an older release.
-            if [ ! -s "$URIS_W4" ]; then
-                [ "${#WAVE4[@]}" -eq 0 ] || apt_collect_uris "$URIS_W4" "${WAVE4[@]}"
-                [ -z "$WINE32" ] || apt_collect_uris "$URIS_W4" "$WINE32"
-                [ "${#MISSING_LIB32[@]}" -eq 0 ] || apt_collect_uris "$URIS_W4" "${MISSING_LIB32[@]}"
-            fi
-        }
-
-        PREFETCH_PID=""
-        wait_prefetch() {
-            [ -z "$PREFETCH_PID" ] || { wait "$PREFETCH_PID" || true; PREFETCH_PID=""; }
-        }
-        start_prefetch() {
-            local f=$1
-            [ -s "$f" ] || return 0
-            apt_prefetch_file "$f" &
-            PREFETCH_PID=$!
-        }
-
-        if [ "${#WAVE1[@]}" -gt 0 ]; then
-            apt_prefetch_file "$URIS_W1"
-            start_prefetch "$URIS_W2"
-            log "installing apt wave 1: ${WAVE1[*]}"
-            apt_get install -y --no-install-recommends "${WAVE1[@]}"
-        fi
-        # powerpc64-linux-gnu-gcc is ready now; build ppc64be-musl concurrently
-        # with Waves 2-4.
-        background ppc64be-musl $SUDO "$ROOT/scripts/build-ppc64be-musl.sh" "$TEST_PREFIX"
-
-        if [ "${#WAVE2[@]}" -gt 0 ]; then
-            wait_prefetch
-            [ -s "$URIS_W2" ] && apt_prefetch_file "$URIS_W2"
-            start_prefetch "$URIS_W3"
-            log "installing apt wave 2: ${WAVE2[*]}"
-            apt_get install -y --no-install-recommends "${WAVE2[@]}"
-        fi
-
-        if [ "${#WAVE3[@]}" -gt 0 ]; then
-            wait_prefetch
-            [ -s "$URIS_W3" ] && apt_prefetch_file "$URIS_W3"
-            start_prefetch "$URIS_W4"
-            log "installing apt wave 3: ${WAVE3[*]}"
-            apt_get install -y --no-install-recommends "${WAVE3[@]}"
-        fi
-
-        wait_prefetch
-        if [ "${#WAVE4_ALL[@]}" -gt 0 ]; then
-            [ -s "$URIS_W4" ] && apt_prefetch_file "$URIS_W4"
-            log "installing apt wave 4: ${WAVE4_ALL[*]}"
-            if apt_get install -y --no-install-recommends "${WAVE4_ALL[@]}"; then
-                COMBINED_WINE32_LIB32=1
-            elif [ "${#WAVE4[@]}" -gt 0 ]; then
-                # Fall back to separate passes if wine64/wine32/LIB32 conflict on a release.
-                apt_get install -y --no-install-recommends "${WAVE4[@]}" \
-                    || { WAVE4=("${WAVE4[@]/wine64/wine}"); \
-                         apt_prefetch "${WAVE4[@]}"; \
-                         apt_get install -y --no-install-recommends "${WAVE4[@]}"; }
-            fi
-        fi
+    # Collect URI lists concurrently (read-only against pkgcache.bin). When
+    # powerpc64-linux-gnu-gcc is missing and musl is not built yet, install
+    # gcc-powerpc64-linux-gnu first (~35 MiB, ~3s) so ppc64be-musl builds in
+    # the background while the remaining ~1.4 GB streams and unpacks in parallel.
+    URIS_ALL=$(mktemp "$JOB_LOGS/uris-all.XXXXXX")
+    URIS_PPC=""
+    PPC_WAVE=()
+    if [ "$PPC64_STARTED" = 0 ] \
+        && [ ! -e "$TEST_PREFIX/musl-1.2.4-powerpc64/lib/libc.so" ] \
+        && [ "${#ALL_MISSING[@]}" -gt 3 ]; then
+        PPC_WAVE=(gcc-powerpc64-linux-gnu)
+        command -v curl >/dev/null 2>&1 || PPC_WAVE+=(curl ca-certificates)
+        URIS_PPC=$(mktemp "$JOB_LOGS/uris-ppc.XXXXXX")
+        apt_collect_uris "$URIS_PPC" "${PPC_WAVE[@]}" &
+        PPC_URI_PID=$!
+        apt_collect_uris "$URIS_ALL" "${ALL_MISSING[@]}"
+        wait "$PPC_URI_PID" || true
     else
+        apt_collect_uris "$URIS_ALL" "${ALL_MISSING[@]}"
+    fi
+
+    if [ -s "$URIS_ALL" ]; then
+        if [ -n "$URIS_PPC" ] && [ -s "$URIS_PPC" ]; then
+            log "installing apt wave 1: ${PPC_WAVE[*]}"
+            apt_fast_install "$URIS_PPC" "${PPC_WAVE[@]}" || true
+            command -v powerpc64-linux-gnu-gcc >/dev/null 2>&1 && start_ppc64_musl
+        fi
+        log "installing apt packages: ${ALL_MISSING[*]}"
+        if apt_fast_install "$URIS_ALL" "${ALL_MISSING[@]}"; then
+            COMBINED_WINE32_LIB32=1
+        fi
+    fi
+
+    if [ "$COMBINED_WINE32_LIB32" = 0 ] && [ "${#MISSING_APT[@]}" -gt 0 ]; then
+        # Fallback if wine64/wine32/LIB32 conflict in one transaction on an older release.
         log "installing apt packages: ${MISSING_APT[*]}"
-        apt_prefetch "${MISSING_APT[@]}"
-        # wine64 may be unavailable on some releases; fall back to plain wine.
-        apt_get install -y --no-install-recommends "${MISSING_APT[@]}" \
+        URIS_MAIN=$(mktemp "$JOB_LOGS/uris-main.XXXXXX")
+        apt_collect_uris "$URIS_MAIN" "${MISSING_APT[@]}"
+        apt_fast_install "$URIS_MAIN" "${MISSING_APT[@]}" \
             || { MISSING_APT=("${MISSING_APT[@]/wine64/wine}"); \
                  apt_prefetch "${MISSING_APT[@]}"; \
                  apt_get install -y --no-install-recommends "${MISSING_APT[@]}"; }
-        background ppc64be-musl $SUDO "$ROOT/scripts/build-ppc64be-musl.sh" "$TEST_PREFIX"
     fi
+    start_ppc64_musl
 else
     log "apt packages already present: ${APT_PKGS[*]}"
-    background ppc64be-musl $SUDO "$ROOT/scripts/build-ppc64be-musl.sh" "$TEST_PREFIX"
+    start_ppc64_musl
 fi
 
 if [ "$COMBINED_WINE32_LIB32" = 0 ]; then
     if [ -n "$WINE32" ]; then
         log "installing apt package: $WINE32"
-        apt_prefetch "$WINE32"
-        apt_get install -y --no-install-recommends "$WINE32" \
+        URIS_W32=$(mktemp "$JOB_LOGS/uris-w32.XXXXXX")
+        apt_collect_uris "$URIS_W32" "$WINE32"
+        apt_fast_install "$URIS_W32" "$WINE32" \
             || log "could not install wine32:i386 (i386 PE tests will fail)"
     fi
     if [ "${#MISSING_LIB32[@]}" -gt 0 ]; then
         log "installing apt packages: ${MISSING_LIB32[*]}"
-        apt_prefetch "${MISSING_LIB32[@]}"
-        apt_get install -y --no-install-recommends "${MISSING_LIB32[@]}"
+        URIS_L32=$(mktemp "$JOB_LOGS/uris-l32.XXXXXX")
+        apt_collect_uris "$URIS_L32" "${MISSING_LIB32[@]}"
+        apt_fast_install "$URIS_L32" "${MISSING_LIB32[@]}"
     fi
 fi
 # The tests run the LoongArch GCC and the user-mode emulators under their
 # unversioned and unsuffixed names.
-for tool in gcc g++ gcc-ar gcc-nm gcc-ranlib; do
-    $SUDO ln -sf "/usr/bin/loongarch64-linux-gnu-$tool-14" "/usr/local/bin/loongarch64-linux-gnu-$tool"
-done
-for arch in aarch64 aarch64_be arm armeb i386 ppc ppc64 ppc64le riscv32 riscv64 s390x sparc64 sh4 sh4eb m68k loongarch64; do
-    $SUDO ln -sf "/usr/bin/qemu-$arch-static" "/usr/local/bin/qemu-$arch"
-done
+$SUDO bash -c '
+    for tool in gcc g++ gcc-ar gcc-nm gcc-ranlib; do
+        ln -sf "/usr/bin/loongarch64-linux-gnu-$tool-14" "/usr/local/bin/loongarch64-linux-gnu-$tool"
+    done
+    for arch in aarch64 aarch64_be arm armeb i386 ppc ppc64 ppc64le riscv32 riscv64 s390x sparc64 sh4 sh4eb m68k loongarch64; do
+        ln -sf "/usr/bin/qemu-$arch-static" "/usr/local/bin/qemu-$arch"
+    done
+'
 
 # Fallback if curl/gpg were not installed yet before the main apt pass above.
 if ! command -v clang-22 >/dev/null 2>&1 || [ ! -e /usr/lib/llvm-22/lib/libLTO.so ]; then
@@ -541,8 +558,9 @@ if ! command -v clang-22 >/dev/null 2>&1 || [ ! -e /usr/lib/llvm-22/lib/libLTO.s
         add_llvm22_repo
         apt_get update -qq
     fi
-    apt_prefetch clang-22 llvm-22-dev llvm-22-linker-tools
-    apt_get install -y --no-install-recommends clang-22 llvm-22-dev llvm-22-linker-tools
+    URIS_LLVM22=$(mktemp "$JOB_LOGS/uris-llvm22.XXXXXX")
+    apt_collect_uris "$URIS_LLVM22" clang-22 llvm-22-dev llvm-22-linker-tools
+    apt_fast_install "$URIS_LLVM22" clang-22 llvm-22-dev llvm-22-linker-tools
 fi
 clang-22 --version | head -1
 command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 \
@@ -566,7 +584,7 @@ for job in "${JOBS[@]}"; do
         log "$name finished"
     elif [ "$name" = gnu-ld ] && [ "$GNU_LD_HAD_FLEX" = 0 ]; then
         log "gnu-ld retry after flex install"
-        if $SUDO env "PATH=$PATH" "$ROOT/scripts/build-gnu-ld.sh" "$TEST_PREFIX" >"$JOB_LOGS/$name.log" 2>&1; then
+        if gnu_ld_job >"$JOB_LOGS/$name.log" 2>&1; then
             log "$name finished"
         else
             log "$name FAILED"
