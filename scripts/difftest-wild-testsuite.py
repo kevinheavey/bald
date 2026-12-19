@@ -24,15 +24,21 @@ scripts/provision-test-env.sh installs them.
     WORK/build-bald/      each test's inputs and outputs, as the harness
                           left them
 
-Two changes are made to Wild's harness, both switched on only by
-BALD_WILD_UNDER_TEST: links that it would run in-process through libwild go
-through the `wild` binary instead (so through Bald), and the check that the
-output's .comment names Wild is skipped. linker-diff runs with the keys in
+Three changes are made to Wild's harness (HARNESS_PATCHES), all switched on
+only by BALD_WILD_UNDER_TEST: links that it would run in-process through
+libwild go through the `wild` binary instead (so through Bald), the check
+that the output's .comment names Wild is skipped, and linker-diff no longer
+matches input sections through empty symbol names. linker-diff runs with the keys in
 scripts/expectations/wild-testsuite/diff-ignore.txt ignored.
 
---expect FILE fails the run only when a test listed in FILE stops passing
-(the nightly gate, as for the other difftest scripts); --update rewrites
-FILE with this run's passes.
+--expect FILE is the nightly gate. It fails the run when a test listed in
+FILE stops passing, and when a test passes with Wild only and is not listed
+in the known-failures file (--known-failures, default bald-known-failures.tsv
+beside FILE: test, class, reason, tab-separated; class one of bald-bug,
+noise, missing-diagnostic, unclassified). Every finding is then either fixed
+or explained in a reviewed file. --update rewrites FILE with this run's
+passes, drops known failures that now pass, and adds new findings to the
+known-failures file as `unclassified` with their cause, for review.
 """
 
 import argparse
@@ -50,13 +56,25 @@ from upstream_testsuite import gate_passes, prepare_work, select_arches, write_c
 ROOT = Path(__file__).resolve().parent.parent
 REVISION = "837de6ccdad9d155299e15f1b4e99eaf9a1cb0b5"
 UNDER_TEST = 'std::env::var_os("BALD_WILD_UNDER_TEST").is_none()'
+INTEGRATION_TESTS = "wild/tests/integration_tests.rs"
 HARNESS_PATCHES = [
-    ("    fn can_use_wild_in_process(&self) -> bool {\n        self.linker_env.is_empty()",
+    (INTEGRATION_TESTS,
+     "    fn can_use_wild_in_process(&self) -> bool {\n        self.linker_env.is_empty()",
      (f"    fn can_use_wild_in_process(&self) -> bool {{\n        {UNDER_TEST}\n"
       "            && self.linker_env.is_empty()")),
-    ("                    if !was_linked_with_wild(obj) {",
+    (INTEGRATION_TESTS,
+     "                    if !was_linked_with_wild(obj) {",
      (f"                    if !was_linked_with_wild(obj)\n                        && {UNDER_TEST}\n"
       "                    {")),
+    # linker-diff locates input sections through symbols that have one name
+    # in every output. An input section symbol's name is empty, and so is the
+    # STT_FILE symbol GNU ld (and Bald as ld.bfd) writes before the
+    # linker-made locals, while wild writes none: the section then seems to
+    # sit at address 0, an "error." diff about the matching itself.
+    ("linker-diff/src/asm_diff.rs",
+     "            let Ok(name) = sym.name_bytes() else { continue };\n",
+     ("            let Ok(name) = sym.name_bytes() else { continue };\n"
+      f"            if name.is_empty() && !{UNDER_TEST} {{\n                continue;\n            }}\n")),
 ]
 
 
@@ -83,15 +101,14 @@ def checkout(work, revision):
         subprocess.run(["git", "checkout", "-q", "--", "."], cwd=source, check=True)
         subprocess.run(["git", "fetch", "-q", "origin", revision], cwd=source, check=True)
         subprocess.run(["git", "checkout", "-q", revision], cwd=source, check=True)
-    harness = source / "wild" / "tests" / "integration_tests.rs"
-    text = harness.read_text()
-    for old, new in HARNESS_PATCHES:
+    for name, old, new in HARNESS_PATCHES:
+        harness = source / name
+        text = harness.read_text()
         if new in text:
             continue
         if text.count(old) != 1:
             raise SystemExit(f"{harness}: the harness changed; update HARNESS_PATCHES")
-        text = text.replace(old, new)
-    harness.write_text(text)
+        harness.write_text(text.replace(old, new))
     return source
 
 
@@ -216,6 +233,8 @@ def main():
                         help=f"comma-separated, of {', '.join(ARCHES)}, or all")
     parser.add_argument("--expect", type=Path, help="tests Bald must still pass")
     parser.add_argument("--update", action="store_true", help="rewrite --expect")
+    parser.add_argument("--known-failures", type=Path,
+                        help="explained findings (default: bald-known-failures.tsv beside --expect)")
     args = parser.parse_args()
     work, bald = prepare_work(args.work, args.bald)
     arches = select_arches(args.arch, ARCHES)
@@ -264,9 +283,62 @@ def main():
     print(f"details: {work / 'findings.tsv'}, {work / 'causes.txt'}")
 
     passing = sorted(name for name, verdict in candidate.items() if verdict == "ok")
-    # The gate includes architectures this run did not exercise.
-    return gate_passes(args, passing, findings, in_scope=lambda line: line.split("/")[1] in arches,
-                       updated=f"tests for {', '.join(arches)}")
+    # The gate includes architectures this run did not exercise, and tests
+    # Wild itself does not pass on this host (a missing GCC LTO plug-in
+    # version, say): neither says anything about Bald here.
+    in_scope = lambda line: line.split("/")[1] in arches and baseline.get(line) == "ok"
+    if args.expect is not None and args.expect.exists():
+        unbased = [line for line in args.expect.read_text().splitlines()
+                   if line and line.split("/")[1] in arches and baseline.get(line) != "ok"]
+        if unbased:
+            print(f"{len(unbased)} expected passes not checked: Wild does not pass them here")
+    status = gate_passes(args, passing, findings, in_scope=in_scope,
+                         updated=f"tests for {', '.join(arches)}")
+    if args.expect is None:
+        return status
+    return gate_known_failures(args, findings, causes, passing, in_scope) or status
+
+
+KNOWN_CLASSES = {"bald-bug", "noise", "missing-diagnostic", "unclassified"}
+
+
+def read_known_failures(path):
+    known = {}
+    for number, line in enumerate(path.read_text().splitlines() if path.exists() else [], 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        fields = line.split("\t")
+        if len(fields) != 3 or fields[1] not in KNOWN_CLASSES or not fields[2].strip():
+            raise SystemExit(f"{path}:{number}: want test, class ({', '.join(sorted(KNOWN_CLASSES))}), "
+                             "reason, tab-separated")
+        known[fields[0]] = line
+    return known
+
+
+def gate_known_failures(args, findings, causes, passing, in_scope):
+    """No finding goes unexplained: each is on the pass list (and so a lost
+    pass) or in the known-failures file."""
+    path = args.known_failures or args.expect.with_name("bald-known-failures.tsv")
+    known = read_known_failures(path)
+    expected = {line for line in args.expect.read_text().splitlines() if line}
+    unexplained = [name for name in findings if name not in known and name not in expected]
+    stale = sorted(name for name in set(known) & set(passing) if in_scope(name))
+    if args.update:
+        header = [line for line in (path.read_text().splitlines() if path.exists() else [])
+                  if line.startswith("#")]
+        rows = {name: line for name, line in known.items() if name not in stale}
+        rows.update((name, f"{name}\tunclassified\t{causes[name]}") for name in unexplained)
+        path.write_text("\n".join(header + [rows[name] for name in sorted(rows)]) + "\n")
+        print(f"updated {path}: {len(stale)} now passing dropped, {len(unexplained)} new "
+              "findings added as unclassified (review them)")
+        return 0
+    print(f"against {path}: {len(unexplained)} unexplained findings, {len(stale)} known "
+          "failures now pass")
+    for name in unexplained:
+        print(f"  unexplained: {name}\t{causes[name]}")
+    for name in stale:
+        print(f"  now passes (drop it, or --update): {name}")
+    return int(bool(unexplained))
 
 
 if __name__ == "__main__":
