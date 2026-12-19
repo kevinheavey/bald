@@ -136,16 +136,18 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
 
     if optimize_hints && arch == Arch::Arm64 {
         // A folded code atom is placed at its representative, where
-        // another object's hints also write: keep those links serial.
-        let parallel =
-            folds.keys().all(|atom| !objects[atom.object().index()].sections[atom.section().index()].is_code());
+        // another object's hints also write.
+        let shared: FxHashSet<AtomId> = (folds.iter())
+            .filter(|(atom, _)| objects[atom.object().index()].sections[atom.section().index()].is_code())
+            .flat_map(|(&atom, &representative)| [atom, representative])
+            .collect();
         let weak_slots: FxHashSet<u64> = (imports.local_got.iter())
             .filter(|(name, _)| weak_defs.contains(name))
             .map(|(_, &address)| address)
             .collect();
         let rebased_slots: FxHashSet<u64> =
             (rebased_got.iter().copied()).filter(|address| !weak_slots.contains(address)).collect();
-        apply_optimization_hints_arm64(par, output, sections, placements, objects, &rebased_slots, parallel);
+        apply_optimization_hints_arm64(par, output, sections, placements, objects, &rebased_slots, &shared);
     }
     if arch.is_64() {
         rewrite_tls_descriptor_offsets::<{ size_of::<[u64; 3]>() }>(output, sections, objects)?;

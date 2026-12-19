@@ -3,7 +3,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_macho_core::{MachoPlacements, OutSec, read_field};
-use bald_macho_ids::{DylibOrdinal, InputSectionId, ObjectId, SymbolId};
+use bald_macho_ids::{AtomId, DylibOrdinal, InputSectionId, ObjectId, SymbolId};
 use bald_macho_input::MachoObject;
 use bald_macho_names::NameId;
 use bald_macho_types::{
@@ -387,11 +387,14 @@ struct GotTail {
 }
 
 /// Apply every object's safe ARM64 linker optimization hints, after
-/// ordinary relocations. `parallel` requires that no folded atom be
-/// code: then each object's hints write only its own atoms' instructions
-/// (reading the finished GOT), so objects need no ordering between them.
-/// Only GOT loads through `rebased_slots`, the slots holding an image
-/// address dyld merely slides, are relaxed.
+/// ordinary relocations, with the result of applying them one object after
+/// another. A hint rewrites instructions of one code atom, reading only
+/// those and the finished GOT, so a hint whose atom shares no output bytes
+/// can apply beside other objects' hints. A folded code atom is placed at
+/// its representative, where other objects' hints also write: hints in a
+/// `shared` atom (a folded atom or a representative) apply afterwards, in
+/// input order. Only GOT loads through `rebased_slots`, the slots holding
+/// an image address dyld merely slides, are relaxed.
 pub fn apply_optimization_hints_arm64(
     par: &bald_par::Par,
     out: &mut [u8],
@@ -399,106 +402,143 @@ pub fn apply_optimization_hints_arm64(
     placements: &MachoPlacements,
     objects: &[MachoObject],
     rebased_slots: &FxHashSet<u64>,
-    parallel: bool,
+    shared: &FxHashSet<AtomId>,
 ) -> usize {
-    if !parallel {
-        return (objects.iter().enumerate())
-            .map(|(oi, object)| apply_object(out, out_secs, placements, rebased_slots, oi, object))
-            .sum();
-    }
     use rayon::prelude::*;
+    let inputs = HintInputs { out_secs, placements, rebased_slots };
     let view = bald_parallel_write::SharedMut::new(out);
     let view = &view;
-    par.iter(objects)
+    let (applied, deferred): (Vec<usize>, Vec<Option<Deferred>>) = par
+        .iter(objects)
         .enumerate()
         .map(|(oi, object)| {
-            // SAFETY: each object's hints write only instructions inside its
-            // own placed code atoms, which no other object's atoms overlap.
+            // SAFETY: each object's hints here write only instructions
+            // inside its own placed code atoms that share no bytes.
             let out = unsafe { view.as_mut_slice() };
-            apply_object(out, out_secs, placements, rebased_slots, oi, object)
+            apply_object(out, &inputs, ObjectId::from_usize_unchecked(oi), object, shared)
         })
-        .sum()
-}
-
-fn apply_object(
-    out: &mut [u8],
-    out_secs: &[OutSec],
-    placements: &MachoPlacements,
-    rebased_slots: &FxHashSet<u64>,
-    oi: usize,
-    object: &MachoObject,
-) -> usize {
-    let oi = ObjectId::from_usize_unchecked(oi);
-    if object.optimization_hints.is_empty() {
-        return 0;
-    }
-    let mut applied = 0usize;
-    let code = code_ranges(object);
-    // Redundant-page hints depend on their first ADRP surviving the other
-    // rewrites. Two filtered passes preserve order without allocating.
-    for hint in object
-        .optimization_hints
-        .iter()
-        .filter(|hint| hint.kind != LOH_ARM64_ADRP_ADRP)
-        .chain(object.optimization_hints.iter().filter(|hint| hint.kind == LOH_ARM64_ADRP_ADRP))
-    {
-        let Some(first) = loh_location(out.len(), out_secs, placements, &code, oi, hint.args[0]) else {
-            continue;
-        };
-        let Some(second) = loh_location(out.len(), out_secs, placements, &code, oi, hint.args[1]) else {
-            continue;
-        };
-        if first.section != second.section || second.pc <= first.pc {
-            continue;
+        .unzip();
+    let mut applied = applied.into_iter().sum();
+    for (oi, deferred) in deferred.into_iter().enumerate() {
+        let Some(Deferred { code, hints }) = deferred else { continue };
+        let (oi, object) = (ObjectId::from_usize_unchecked(oi), &objects[oi]);
+        for index in hints {
+            let hint = &object.optimization_hints[index];
+            let Some(first) = loh_location(out.len(), out_secs, placements, &code, oi, hint.args[0]) else {
+                continue;
+            };
+            applied += usize::from(apply_hint(out, &inputs, &code, oi, (hint.kind, hint.args), first));
         }
-        let third = || {
-            loh_location(out.len(), out_secs, placements, &code, oi, hint.args[2])
-                .filter(|third| third.section == first.section && third.pc > second.pc)
-        };
-        let changed = match hint.kind {
-            LOH_ARM64_ADRP_ADRP => relax_adrp_adrp(out, first.field, first.pc, second.field, second.pc),
-            LOH_ARM64_ADRP_ADD => relax_adrp_add(out, first.field, first.pc, second.field),
-            LOH_ARM64_ADRP_LDR => relax_adrp_ldr(out, first.field, first.pc, second.field, second.pc),
-            LOH_ARM64_ADRP_ADD_LDR | LOH_ARM64_ADRP_ADD_STR => {
-                let Some(third) = third() else {
-                    continue;
-                };
-                relax_adrp_add_memory(
-                    out,
-                    first.field,
-                    first.pc,
-                    second.field,
-                    third.field,
-                    third.pc,
-                    hint.kind == LOH_ARM64_ADRP_ADD_LDR,
-                )
-            }
-            LOH_ARM64_ADRP_LDR_GOT => {
-                relax_adrp_ldr_got(out, out_secs, rebased_slots, first.field, first.pc, second.field, None)
-            }
-            LOH_ARM64_ADRP_LDR_GOT_LDR | LOH_ARM64_ADRP_LDR_GOT_STR => {
-                let Some(third) = third() else {
-                    continue;
-                };
-                relax_adrp_ldr_got(
-                    out,
-                    out_secs,
-                    rebased_slots,
-                    first.field,
-                    first.pc,
-                    second.field,
-                    Some(GotTail {
-                        field: third.field,
-                        pc: third.pc,
-                        is_load: hint.kind == LOH_ARM64_ADRP_LDR_GOT_LDR,
-                    }),
-                )
-            }
-            _ => false,
-        };
-        applied += usize::from(changed);
     }
     applied
+}
+
+/// What every hint reads besides its own instructions.
+struct HintInputs<'a> {
+    out_secs: &'a [OutSec],
+    placements: &'a MachoPlacements,
+    rebased_slots: &'a FxHashSet<u64>,
+}
+
+/// An object's hints in shared atoms, by index, in the order to apply them.
+struct Deferred {
+    code: Vec<(u64, u64, usize)>,
+    hints: Vec<usize>,
+}
+
+/// Apply an object's hints in atoms no other atom shares bytes with, and
+/// return how many changed code and the rest, which `shared` atoms hold.
+fn apply_object(
+    out: &mut [u8],
+    inputs: &HintInputs,
+    oi: ObjectId,
+    object: &MachoObject,
+    shared: &FxHashSet<AtomId>,
+) -> (usize, Option<Deferred>) {
+    if object.optimization_hints.is_empty() {
+        return (0, None);
+    }
+    let mut applied = 0usize;
+    let mut deferred = Vec::new();
+    let code = code_ranges(object);
+    let hints = &object.optimization_hints;
+    // Redundant-page hints depend on their first ADRP surviving the other
+    // rewrites. Two filtered passes preserve order without allocating.
+    let order = (0..hints.len())
+        .filter(|&index| hints[index].kind != LOH_ARM64_ADRP_ADRP)
+        .chain((0..hints.len()).filter(|&index| hints[index].kind == LOH_ARM64_ADRP_ADRP));
+    for index in order {
+        let hint = &hints[index];
+        let Some(first) = loh_location(out.len(), inputs.out_secs, inputs.placements, &code, oi, hint.args[0]) else {
+            continue;
+        };
+        if !shared.is_empty() && shared.contains(&AtomId::new(oi, first.section)) {
+            deferred.push(index);
+            continue;
+        }
+        applied += usize::from(apply_hint(out, inputs, &code, oi, (hint.kind, hint.args), first));
+    }
+    (applied, (!deferred.is_empty()).then_some(Deferred { code, hints: deferred }))
+}
+
+/// Apply one hint whose first instruction is at `first`; true if it
+/// changed code.
+fn apply_hint(
+    out: &mut [u8],
+    inputs: &HintInputs,
+    code: &[(u64, u64, usize)],
+    oi: ObjectId,
+    (kind, args): (u8, [u64; 3]),
+    first: HintLocation,
+) -> bool {
+    let HintInputs { out_secs, placements, rebased_slots } = *inputs;
+    let Some(second) = loh_location(out.len(), out_secs, placements, code, oi, args[1]) else {
+        return false;
+    };
+    if first.section != second.section || second.pc <= first.pc {
+        return false;
+    }
+    let third = || {
+        loh_location(out.len(), out_secs, placements, code, oi, args[2])
+            .filter(|third| third.section == first.section && third.pc > second.pc)
+    };
+    match kind {
+        LOH_ARM64_ADRP_ADRP => relax_adrp_adrp(out, first.field, first.pc, second.field, second.pc),
+        LOH_ARM64_ADRP_ADD => relax_adrp_add(out, first.field, first.pc, second.field),
+        LOH_ARM64_ADRP_LDR => relax_adrp_ldr(out, first.field, first.pc, second.field, second.pc),
+        LOH_ARM64_ADRP_ADD_LDR | LOH_ARM64_ADRP_ADD_STR => {
+            let Some(third) = third() else {
+                return false;
+            };
+            relax_adrp_add_memory(
+                out,
+                first.field,
+                first.pc,
+                second.field,
+                third.field,
+                third.pc,
+                kind == LOH_ARM64_ADRP_ADD_LDR,
+            )
+        }
+        LOH_ARM64_ADRP_LDR_GOT => {
+            relax_adrp_ldr_got(out, out_secs, rebased_slots, first.field, first.pc, second.field, None)
+        }
+        LOH_ARM64_ADRP_LDR_GOT_LDR | LOH_ARM64_ADRP_LDR_GOT_STR => {
+            let Some(third) = third() else {
+                return false;
+            };
+            relax_adrp_ldr_got(
+                out,
+                out_secs,
+                rebased_slots,
+                first.field,
+                first.pc,
+                second.field,
+                Some(GotTail { field: third.field, pc: third.pc, is_load: kind == LOH_ARM64_ADRP_LDR_GOT_LDR }),
+            )
+        }
+        _ => false,
+    }
 }
 
 #[cfg(test)]

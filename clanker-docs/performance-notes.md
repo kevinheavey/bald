@@ -4330,3 +4330,44 @@ found no COMMON symbol (`SymbolFeatures::commons`), as Mach-O's
 clang-release 0.6 -> 0.4 ms (the rest is archive members' summaries),
 outputs identical. Scanning each file on its own worker as well saved
 another 0.1 ms on clang and cost 0.02 ms on firefox: not kept.
+
+## Mach-O cold links on the Mac (Apple M4, 2026-12-19)
+
+The scorecard links (`scripts/bench-macho-captures.py` captures, cache
+and incremental layout off) against main 90dca908d4, with per-phase
+`--stats` and samply profiles. The phases that use few CPUs: `extract`
+(2.3-3 CPUs; 17 ms on rust-analyzer debug, 13 ms on clang), `parse`
+(~3.7 CPUs), `macho-commands` (3-5 CPUs) and, on the C++ links,
+`macho-blobs` (one CPU; 6 ms on clang, 2.4 ms on swift-format: the
+chained fixups are gathered, sorted and threaded on one thread).
+
+**Optimization hints in folded code.** A link with a folded code atom
+applied every object's ARM64 hints on one thread, since a folded atom
+sits at its representative where another object's hints also write.
+Deduplication (on from `-O1`) folds code in every LLVM link: clang 9.8
+ms, lld 6.0, opt 5.4, libLLVM.dylib 6.7 ms of serial hint work. A hint
+rewrites only instructions of one atom, so now only the hints whose atom
+is folded or a representative wait, and apply afterwards in input order;
+the rest apply per object in parallel. Hint time 2.0-3.6 ms; wall, 21
+paired rounds: clang 0.963, libLLVM.dylib 0.952, lld 0.976, opt 0.975,
+the Rust rows unchanged, outputs identical. Test:
+`arm64_hints_in_folded_code_relax`.
+
+**Name interning, tried and not kept.** Interning the input names at the
+start of `prepare` runs on one thread beside the atom split. Measured
+while a build ran, it looked like rust-analyzer debug's critical path
+(50 ms against the split's 28). On a quiet machine it is not. Two
+designs, both with the serial IDs and identical outputs: 64 index shards
+by hash bits 32-37 (serial interning over them took rust-analyzer's join
+from ~50 to ~34 ms), and filling the shards in parallel then ranking
+first occurrences (join 28 ms). Wall against main, 11 paired rounds:
+sharded serial 1.010 geomean, parallel on top of it 0.995. The parallel
+fill made clang and typst 2-5% slower when measured beside a build. Not
+worth the code; the diff was not kept.
+
+**Benchmark lessons.** A binary's start-up time depends on the file:
+the same bytes copied to a new file ran `--version` in 2.28-2.60 ms. A
+new build compared against an older file of main can look 2% slower on
+small links (ripgrep debug) for no code reason; compare fresh copies of
+both, or check with an A/A run. And no timing beside a Cargo build: it
+moved rust-analyzer debug's main from 228 to 261 ms.

@@ -358,6 +358,89 @@ int main(void) {
     );
 }
 
+/// Deduplication folds identical hidden code from two objects into one atom, so
+/// both objects' hints rewrite the same instructions. They apply in input
+/// order after the hints of unshared atoms, which apply object by object in
+/// parallel; both kinds still relax.
+#[test]
+fn arm64_hints_in_folded_code_relax() {
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: arm64 toolchain unavailable");
+    let sdk = Sdk::or_stand_in();
+    let t = Md::new();
+    let getter = |name: &str| {
+        format!(
+            r"
+.text
+.globl _get_{name}
+.private_extern _get_{name}
+.p2align 2
+_get_{name}:
+L{name}1:
+    adrp x8, _value@PAGE
+L{name}2:
+    add x8, x8, _value@PAGEOFF
+L{name}3:
+    ldr w0, [x8]
+    ret
+.loh AdrpAddLdr L{name}1, L{name}2, L{name}3
+.globl _own_{name}
+.p2align 2
+_own_{name}:
+L{name}4:
+    adrp x0, _other_{name}@PAGE
+L{name}5:
+    add x0, x0, _other_{name}@PAGEOFF
+    ret
+.loh AdrpAdd L{name}4, L{name}5
+.subsections_via_symbols
+"
+        )
+    };
+    let first = t.cc_with("folded-a.s", &getter("a"), &[]);
+    let second = t.cc_with("folded-b.s", &getter("b"), &[]);
+    let main_object = t.cc_with(
+        "folded-main.c",
+        r"
+extern int get_a(void), get_b(void);
+extern int *own_a(void), *own_b(void);
+int value = 20;
+int other_a = 1, other_b = 1;
+int main(void) { return get_a() + get_b() + *own_a() + *own_b(); }
+",
+        &["-O2"],
+    );
+
+    // Deduplication is on at -O1 and above.
+    let objects = [first.as_path(), &second, &main_object];
+    let optimized = t.link_to_ok("folded-optimized", &objects, &sdk.with(&["-O2"]));
+    let unoptimized = t.link_to_ok("folded-unoptimized", &objects, &sdk.with(&["-O2", "-ignore_optimization_hints"]));
+    if can_execute_macho() {
+        for executable in [&optimized, &unoptimized] {
+            assert_eq!(exit_code(executable), Some(42));
+        }
+    }
+
+    let symbols = bald_test_support_macho::macho::nm(&optimized);
+    let address = |name: &str| {
+        symbols.lines().find(|line| line.ends_with(&format!(" {name}"))).map(|line| line.split(' ').next().unwrap().to_owned())
+    };
+    assert!(address("_get_a").is_some(), "missing _get_a:\n{symbols}");
+    assert_eq!(address("_get_a"), address("_get_b"), "the identical getters were not folded:\n{symbols}");
+    assert_ne!(address("_own_a"), address("_own_b"), "the getters of different data were folded:\n{symbols}");
+
+    let optimized_disasm = objdump_d(&optimized);
+    assert_eq!(optimized_disasm.matches("\tadrp\t").count(), 0, "hints were not all relaxed:\n{optimized_disasm}");
+    assert!(
+        optimized_disasm.contains("\tldr\tw0, 0x"),
+        "the folded getter's AdrpAddLdr was not folded to a literal load:\n{optimized_disasm}"
+    );
+    let unoptimized_disasm = objdump_d(&unoptimized);
+    assert!(
+        unoptimized_disasm.matches("\tadrp\t").count() >= 3,
+        "-ignore_optimization_hints did not preserve the ADRPs:\n{unoptimized_disasm}"
+    );
+}
+
 /// The output is executable as written, including when relinked over an
 /// existing non-executable file.
 #[test]
