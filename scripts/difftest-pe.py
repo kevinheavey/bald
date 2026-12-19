@@ -582,11 +582,58 @@ def main():
             print(f"inputs preserved in {root}")
         return 1
 
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+
+    wine_lock = threading.Lock() if wine else None
+
+    def run_under_runner(cmd, cwd):
+        if wine_lock is not None:
+            with wine_lock:
+                return subprocess.run(cmd, cwd=cwd, env=wine_env, capture_output=True)
+        return subprocess.run(cmd, cwd=cwd, env=wine_env, capture_output=True)
+
+    def run_semantic_locked(case):
+        name, d, inputs, expected, checks = case
+        bald_exe, lld_exe = os.path.join(d, "bald.exe"), os.path.join(d, "lld.exe")
+        rb = subprocess.run([bald, "--no-fork", "-e", "mainCRTStartup", "-o", bald_exe, *inputs],
+                            capture_output=True)
+        rl = subprocess.run([reference_lld("lld-link"), "/entry:mainCRTStartup", "/subsystem:console",
+                             "/nodefaultlib", "/opt:noref", f"/out:{lld_exe}", *inputs],
+                            capture_output=True)
+        bad = []
+        if rl.returncode != 0:
+            bad.append("lld-link failed: " + rl.stderr.decode("utf8", "replace")[:300])
+        if rb.returncode != 0:
+            bad.append("bald failed: " + rb.stderr.decode("utf8", "replace")[:300])
+        if bad:
+            return bad, 0, 0
+        try:
+            for check in checks:
+                bad.extend(check(bald_exe, lld_exe))
+        except ValueError as error:
+            bad.append(str(error))
+
+        ran = passed = 0
+        if runner is not None:
+            bald_run = run_under_runner([*runner, bald_exe], d)
+            lld_run = run_under_runner([*runner, lld_exe], d)
+            ran = 1
+            if bald_run.returncode == expected and lld_run.returncode == expected:
+                passed = 1
+            if bald_run.returncode != expected:
+                bad.append(f"exit code: bald {bald_run.returncode}, expected {expected}")
+            if lld_run.returncode != expected:
+                bad.append(f"exit code: lld {lld_run.returncode}, expected {expected}")
+        return bad, ran, passed
+
     bad_runs = 0
     semantic_bad = 0
-    for case in semantic_cases:
+    workers = min(4, os.cpu_count() or 4)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        semantic_results = list(pool.map(run_semantic_locked, semantic_cases))
+    for case, (bad, ran, passed) in zip(semantic_cases, semantic_results):
         name = case[0]
-        bad, ran, passed = run_semantic_case(case, bald, runner, wine_env)
         wine_runs += ran
         wine_passed += passed
         if bad:
@@ -602,8 +649,8 @@ def main():
         print(f"[semantic:{name}] skipped: required LLVM archive/import tool unavailable")
     sys.stdout.flush()
 
-    random_bad = 0
-    skipped = 0
+    # Pre-generate all randomized programs sequentially so --seed stays bit-for-bit identical.
+    generated = []
     for it in range(iters):
         d = os.path.join(root, f"it{it}")
         os.makedirs(d, exist_ok=True)
@@ -612,10 +659,13 @@ def main():
         # which this positional comparison cannot tell apart from bugs; the
         # semantic matrix covers them.
         extra = rng.choice([["-O1"], ["-O2"], ["-O0"]])
+        generated.append((it, d, srcs, expected, extra))
+
+    def run_random_iter(item):
+        it, d, srcs, expected, extra = item
         objs = compile_objs(d, srcs, extra)
         if objs is None:
-            skipped += 1
-            continue
+            return ("skip", None, 0, 0)
         link_inputs = [o for o in objs if os.path.basename(o) != "unref.obj"]
         be, le = os.path.join(d, "bald.exe"), os.path.join(d, "lld.exe")
         rb = subprocess.run([bald, "--no-fork", "-e", "mainCRTStartup", "-o", be] + link_inputs,
@@ -626,38 +676,50 @@ def main():
                              "/nodefaultlib", "/opt:noref", f"/out:{le}"] + link_inputs,
                             capture_output=True)
         if rl.returncode != 0:
-            skipped += 1
-            continue  # reference declined this shape; nothing to compare
+            return ("skip", None, 0, 0)
         if rb.returncode != 0:
-            print(f"[{it}] bald FAILED where lld-link succeeded ({' '.join(extra)})\n"
-                  f"     {rb.stderr.decode('utf8', 'replace')[:200]}")
-            bad_runs += 1
-            random_bad += 1
-            continue
+            msg = (f"[{it}] bald FAILED where lld-link succeeded ({' '.join(extra)})\n"
+                   f"     {rb.stderr.decode('utf8', 'replace')[:200]}")
+            return ("fail_msg", msg, 0, 0)
         try:
             bad = compare(be, le)
         except ValueError as e:
-            print(f"[{it}] bald produced an unparseable image: {e}")
-            bad_runs += 1
-            random_bad += 1
-            continue
+            return ("fail_msg", f"[{it}] bald produced an unparseable image: {e}", 0, 0)
+        ran = passed = 0
         if runner is not None and not bad:
-            bald_run = subprocess.run([*runner, be], cwd=d, env=wine_env,
-                                      capture_output=True)
-            lld_run = subprocess.run([*runner, le], cwd=d, env=wine_env,
-                                     capture_output=True)
-            wine_runs += 1
+            bald_run = run_under_runner([*runner, be], d)
+            lld_run = run_under_runner([*runner, le], d)
+            ran = 1
             if bald_run.returncode == expected and lld_run.returncode == expected:
-                wine_passed += 1
+                passed = 1
             if bald_run.returncode != expected:
                 bad.append(f"exit code: bald {bald_run.returncode}, expected {expected}")
             if lld_run.returncode != expected:
                 bad.append(f"exit code: lld {lld_run.returncode}, expected {expected}")
         if bad:
+            return ("mismatch", bad, ran, passed)
+        return ("ok", None, ran, passed)
+
+    random_bad = 0
+    skipped = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        random_results = list(pool.map(run_random_iter, generated))
+    for (it, d, _srcs, _expected, extra), (kind, payload, ran, passed) in zip(generated, random_results):
+        wine_runs += ran
+        wine_passed += passed
+        if kind == "skip":
+            skipped += 1
+            continue
+        if kind == "fail_msg":
+            print(payload)
+            bad_runs += 1
+            random_bad += 1
+            continue
+        if kind == "mismatch":
             bad_runs += 1
             random_bad += 1
             print(f"[{it}] MISMATCH ({' '.join(extra)}), inputs in {d}")
-            for m in bad:
+            for m in payload:
                 print(f"     {m}")
             keep_inputs = True
         if (it + 1) % 10 == 0:

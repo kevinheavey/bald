@@ -211,52 +211,65 @@ def main():
         print("skipping: this is a loud skip, not a pass: no Mach-O links were compared")
         return 0
 
+    from concurrent.futures import ThreadPoolExecutor
+
     rng = random.Random(seed)
     root = tempfile.mkdtemp(prefix="bald-diffmacho-")
     bad = 0
     skipped = 0
     lld = [reference_lld("ld64.lld")]
+    libs = system_libs()
+    generated = []
     for it in range(iters):
         d = os.path.join(root, f"it{it}")
         os.makedirs(d, exist_ok=True)
         srcs = gen_program(rng, d)
         opt = rng.choice(["-O0", "-O1", "-O2"])
+        generated.append((it, d, srcs, opt))
+
+    def run_iter(item):
+        it, d, srcs, opt = item
         objs = []
-        ok = True
         for s in srcs:
             o = os.path.join(d, s.replace(".c", ".o"))
             if subprocess.run(["clang", "-target", TARGET, opt, "-c", s, "-o", o],
                               cwd=d, capture_output=True).returncode != 0:
-                ok = False
-                break
+                return ("skip", None)
             objs.append(o)
-        if not ok:
-            skipped += 1
-            continue
         be, le = os.path.join(d, "bald.out"), os.path.join(d, "lld.out")
-        libs = system_libs()
         rl = subprocess.run(lld + LINK_FLAGS + ["-o", le] + objs + libs, capture_output=True)
         if rl.returncode != 0:
-            skipped += 1
-            continue  # reference declined this shape
+            return ("skip", None)
         rb = subprocess.run([bald, "--no-fork"] + LINK_FLAGS + ["-o", be] + objs + libs,
                             capture_output=True)
         if rb.returncode != 0:
-            print(f"[{it}] bald FAILED where ld64.lld succeeded ({opt})\n"
-                  f"     {rb.stderr.decode('utf8', 'replace')[:200]}")
-            bad += 1
-            continue
+            msg = (f"[{it}] bald FAILED where ld64.lld succeeded ({opt})\n"
+                   f"     {rb.stderr.decode('utf8', 'replace')[:200]}")
+            return ("fail_msg", msg)
         try:
             diffs = compare(be, le)
         except ValueError as e:
-            print(f"[{it}] bald produced an unparseable image: {e}")
+            return ("fail_msg", f"[{it}] bald produced an unparseable image: {e}")
+        if diffs:
+            return ("mismatch", diffs)
+        return ("ok", None)
+
+    workers = min(4, os.cpu_count() or 4, max(1, iters))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(run_iter, generated))
+    for (it, d, _srcs, opt), (kind, payload) in zip(generated, results):
+        if kind == "skip":
+            skipped += 1
+            continue
+        if kind == "fail_msg":
+            print(payload)
             bad += 1
             continue
-        if diffs:
+        if kind == "mismatch":
             bad += 1
             keep = True
             print(f"[{it}] MISMATCH ({opt}), inputs in {d}")
-            for m in diffs:
+            for m in payload:
                 print(f"     {m}")
         if (it + 1) % 10 == 0:
             print(f"[{it+1}/{iters}] " + ("ok" if not bad else f"{bad} bad"))

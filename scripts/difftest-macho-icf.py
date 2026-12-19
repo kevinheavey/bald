@@ -150,30 +150,33 @@ def main():
             return 0
         arches = [only]
 
+    from concurrent.futures import ThreadPoolExecutor
+
     rng = random.Random(seed)
     root = tempfile.mkdtemp(prefix="bald-icfdiff-")
     bad = skipped = folded = 0
     per_arch = {a: [0, 0] for a in arches}  # arch -> [compared, folded]
+    generated = []
     for it in range(iters):
         d = os.path.join(root, f"it{it}")
         os.makedirs(d, exist_ok=True)
         use_cxx = rng.random() < 0.5
         arch = rng.choice(arches)
         srcs = gen_program(rng, d, use_cxx)
+        opt = rng.choice(["-O0", "-O1", "-O2"])
+        generated.append((it, d, use_cxx, arch, srcs, opt))
+
+    def run_iter(item):
+        it, d, use_cxx, arch, srcs, opt = item
         cc = "clang++" if use_cxx else "clang"
         # -isysroot: an explicit -target finds no SDK headers on its own.
         base = [cc, "-target", f"{arch}-apple-macos11", "-isysroot", sdkp]
-        opt = rng.choice(["-O0", "-O1", "-O2"])
-        objs, ok = [], True
+        objs = []
         for s in srcs:
             o = os.path.join(d, s.rsplit(".", 1)[0] + ".o")
             if subprocess.run(base + [opt, "-c", s, "-o", o], cwd=d, capture_output=True).returncode != 0:
-                ok = False
-                break
+                return ("skip", None)
             objs.append(o)
-        if not ok:
-            skipped += 1
-            continue
 
         libs = ["-lSystem", "-L", f"{sdkp}/usr/lib"] + (["-lc++"] if use_cxx else [])
         link = [bald, "--no-fork", "-arch", arch, "-platform_version", "macos", "11.0", "11.0"]
@@ -184,19 +187,28 @@ def main():
                 link + extra + ["-o", out] + objs + libs, capture_output=True
             )
             if r.returncode != 0:
-                print(f"[{it}] bald FAILED ({label}, {arch}, {opt}, "
-                      f"{'c++' if use_cxx else 'c'})\n"
-                      f"     {r.stderr.decode('utf8', 'replace')[:200]}")
-                results = None
-                bad += 1
-                break
+                msg = (f"[{it}] bald FAILED ({label}, {arch}, {opt}, "
+                       f"{'c++' if use_cxx else 'c'})\n"
+                       f"     {r.stderr.decode('utf8', 'replace')[:200]}")
+                return ("link_fail", msg)
             run = subprocess.run([out], capture_output=True, timeout=30)
             results[label] = (run.returncode, run.stdout, text_size(out))
-        if not results:
+        return ("done", results)
+
+    workers = min(4, os.cpu_count() or 4, max(1, iters))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        iter_results = list(pool.map(run_iter, generated))
+
+    for (it, d, use_cxx, arch, _srcs, opt), (kind, payload) in zip(generated, iter_results):
+        if kind == "skip":
+            skipped += 1
+            continue
+        if kind == "link_fail":
+            print(payload)
+            bad += 1
             keep = True
             continue
-
-        (prc, pout, psz), (irc, iout, isz) = results["plain"], results["icf"]
+        (prc, pout, psz), (irc, iout, isz) = payload["plain"], payload["icf"]
         if prc != irc or pout != iout:
             bad += 1
             keep = True

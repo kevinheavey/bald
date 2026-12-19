@@ -8,6 +8,7 @@ owned reserves: compare their structure, loader metadata and execution instead.
 Null links must preserve the prior output bytes. Any mismatch preserves the
 inputs as a repro. Verdicts show which fast paths actually fired.
 """
+from concurrent.futures import ThreadPoolExecutor
 import os, random, subprocess, sys, shutil, tempfile
 from pathlib import Path
 from incremental_elf_oracle import Mismatch, compare_execution, compare_images
@@ -21,13 +22,18 @@ ROOT = None
 OPS = ["a += x * {k};", "a ^= {k};", "a -= x + {k};", "a |= {k};",
        "a &= 0xffff ^ {k};", "a += {k};", "a ^= x << ({k} % 5);"]
 
-def body(nops):
-    lines = [OPS[random.randrange(len(OPS))].format(k=random.randrange(1, 9999))
+
+class SoakMismatch(RuntimeError):
+    pass
+
+
+def body(nops, rng=random):
+    lines = [OPS[rng.randrange(len(OPS))].format(k=rng.randrange(1, 9999))
              for _ in range(nops)]
     return " ".join(lines)
 
-def func(name, call=None, nops=6):
-    inner = body(nops)
+def func(name, call=None, nops=6, rng=random):
+    inner = body(nops, rng)
     callpart = f" a += {call}(a);" if call else ""
     return f"int {name}(int x) {{ int a = x + 3; {inner}{callpart} return a; }}\n"
 
@@ -51,8 +57,9 @@ class Target:
     oracle = "byte-preserving routes identical; re-place loader/execution equivalent"
     COMPILER = ["cc"]
 
-    def __init__(self, name, cycles):
+    def __init__(self, name, cycles, seed=0):
         self.name, self.cycles = name, cycles
+        self.rng = random.Random(seed)
         self.dir = os.path.join(ROOT, name)
         shutil.rmtree(self.dir, ignore_errors=True)
         os.makedirs(self.dir)
@@ -76,15 +83,13 @@ class Target:
 
     def cycle(self):
         for i in self.edits():
-            self.nops[i] = max(2, self.nops[i] + random.randrange(-2, 3))
+            self.nops[i] = max(2, self.nops[i] + self.rng.randrange(-2, 3))
             self.regen(i)
         self.relink()
         self.check_output()
 
     def mismatch(self, message):
-        print(f"MISMATCH in {self.name} — repro preserved in {self.dir}")
-        print(message)
-        sys.exit(1)
+        raise SoakMismatch(f"MISMATCH in {self.name} — repro preserved in {self.dir}\n{message}")
 
     def relink(self):
         previous = Path(self.dir, "out").read_bytes()
@@ -147,7 +152,7 @@ class StaticExe(DirectLink):
 
     def source(self, i):
         call = "helper" if i == 1 else None
-        return ("int helper(int);\n" if call else "") + func(f"f{i}", call, self.nops[i])
+        return ("int helper(int);\n" if call else "") + func(f"f{i}", call, self.nops[i], self.rng)
 
     def regen(self, i):
         self.cc(f"f{i}.c", self.source(i))
@@ -156,7 +161,7 @@ class StaticExe(DirectLink):
         # A third of cycles edit TWO files at once — the multi-file patch
         # regime (each drifted file must independently pass its shape check,
         # and the combined plan must obey the selected patch's contract).
-        return random.sample(range(3), 2 if random.random() < 0.34 else 1)
+        return self.rng.sample(range(3), 2 if self.rng.random() < 0.34 else 1)
 
 
 class Aarch64StaticExe(StaticExe):
@@ -192,10 +197,10 @@ class SharedLib(DirectLink):
     def regen(self, i):
         call = "helper" if i == 0 else None
         self.cc(f"g{i}.c",
-                ("int helper(int);\n" if call else "") + func(f"g{i}", call, self.nops[i]))
+                ("int helper(int);\n" if call else "") + func(f"g{i}", call, self.nops[i], self.rng))
 
     def edits(self):
-        return [random.randrange(2)]
+        return [self.rng.randrange(2)]
 
     def execution_args(self, output):
         # A separate process prevents dlopen from reusing an older handle after
@@ -240,7 +245,7 @@ class DriverPie(DriverLink):
         assert run(["./out"], self.dir).returncode == 0
 
     def regen(self, i):
-        self.cc("f0.c", func("f0", None, self.nops[i]))
+        self.cc("f0.c", func("f0", None, self.nops[i], self.rng))
 
 
 class CppThrow(DriverLink):
@@ -259,7 +264,7 @@ class CppThrow(DriverLink):
         assert rr.returncode == 42, f"exception not caught: {rr.returncode}"
 
     def regen(self, i):
-        inner = body(self.nops[i])
+        inner = body(self.nops[i], self.rng)
         self.cc("t.cpp",
                 "int flag;\n"
                 "int depth(int x) { if (x != flag) throw x; return x; }\n"
@@ -273,7 +278,7 @@ class GcStaticExe(StaticExe):
     LINK_FLAGS = ["--gc-sections"]
 
     def source(self, i):
-        return super().source(i) + func(f"unused{i}", None, 4)  # gc fodder
+        return super().source(i) + func(f"unused{i}", None, 4, self.rng)  # gc fodder
 
 
 class ArchiveExe(DirectLink):
@@ -295,12 +300,12 @@ class ArchiveExe(DirectLink):
 
     def regen(self, i):
         name = "f0" if i == 0 else "g0"
-        self.cc(f"{name}.c", func(name, None, self.nops[i]))
+        self.cc(f"{name}.c", func(name, None, self.nops[i], self.rng))
         if i == 1:
             assert run(["ar", "rcs", "libt.a", "g0.o"], self.dir).returncode == 0
 
     def edits(self):
-        return [0 if random.random() < 0.5 else 1]
+        return [0 if self.rng.random() < 0.5 else 1]
 
 
 def elf_x86_64_host():
@@ -349,26 +354,44 @@ def aarch64_clang():
     return True
 
 
+def run_target(target):
+    target.prep()
+    for _ in range(target.cycles):
+        target.cycle()
+    return f"{target.name}: {target.cycles} cycles, verdicts {target.tally} — all {target.oracle}"
+
+
 def main():
     global ROOT
     if not elf_x86_64_host():
         return 0
     ROOT = tempfile.mkdtemp(prefix="bald-soak-")
-    random.seed(int(sys.argv[1]) if len(sys.argv) > 1 else 58)
-    targets = [StaticExe("staticexe", 150), SharedLib("sharedlib", 100),
-               GcStaticExe("gcstatic", 80), ArchiveExe("archive", 60),
-               DriverPie("driverpie", 60), CppThrow("cppthrow", 25)]
+    master = random.Random(int(sys.argv[1]) if len(sys.argv) > 1 else 58)
+    targets = [
+        StaticExe("staticexe", 150, master.randrange(1 << 32)),
+        SharedLib("sharedlib", 100, master.randrange(1 << 32)),
+        GcStaticExe("gcstatic", 80, master.randrange(1 << 32)),
+        ArchiveExe("archive", 60, master.randrange(1 << 32)),
+        DriverPie("driverpie", 60, master.randrange(1 << 32)),
+        CppThrow("cppthrow", 25, master.randrange(1 << 32)),
+    ]
     if aarch64_clang():
-        cross = Aarch64StaticExe("aarch64-static", 120)
+        cross = Aarch64StaticExe("aarch64-static", 120, master.randrange(1 << 32))
         targets.append(cross)
         if not (shutil.which("qemu-aarch64") or shutil.which("qemu-aarch64-static")):
             print("AArch64 execution unavailable: checking ELF structure/loader facts and byte-preserving routes")
             cross.oracle = "byte-preserving routes identical; re-place loader-equivalent (execution unavailable)"
-    for target in targets:
-        target.prep()
-        for _ in range(target.cycles):
-            target.cycle()
-        print(f"{target.name}: {target.cycles} cycles, verdicts {target.tally} — all {target.oracle}")
+    workers = min(4, os.cpu_count() or 4, len(targets))
+    try:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            # Schedule heaviest targets first while printing in deterministic target order.
+            futures = {t.name: pool.submit(run_target, t)
+                       for t in sorted(targets, key=lambda x: -x.cycles)}
+            for target in targets:
+                print(futures[target.name].result())
+    except SoakMismatch as err:
+        print(err)
+        return 1
     print("SOAK CLEAN")
     return 0
 

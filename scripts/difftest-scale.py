@@ -100,38 +100,55 @@ def main() -> int:
         checked([sys.executable, str(GENERATOR), str(source), "--symbols", str(SYMBOLS)])
         checked(["cc", "-c", "-fPIC", str(source), "-o", str(obj)])
 
+        from concurrent.futures import ThreadPoolExecutor
+
         bald_exe, ref_exe = directory / "bald", directory / "ref"
-        checked([str(args.bald), "--flavor", "ld.bfd", "--no-fork", str(obj), "-o", str(bald_exe)])
-        checked(["ld", str(obj), "-o", str(ref_exe)])
-        expect_exit_42(bald_exe)
-        expect_exit_42(ref_exe)
-
         bald_dso, ref_dso = directory / "bald.so", directory / "ref.so"
-        checked([
-            str(args.bald), "--flavor", "ld.bfd", "--no-fork", "-shared", "--hash-style=gnu",
-            str(obj), "-o", str(bald_dso),
-        ])
-        checked(["ld", "-shared", "--hash-style=gnu", str(obj), "-o", str(ref_dso)])
-        expect_dso(bald_dso)
-        expect_dso(ref_dso)
+        link_cmds = [
+            [str(args.bald), "--flavor", "ld.bfd", "--no-fork", str(obj), "-o", str(bald_exe)],
+            ["ld", str(obj), "-o", str(ref_exe)],
+            [
+                str(args.bald), "--flavor", "ld.bfd", "--no-fork", "-shared", "--hash-style=gnu",
+                str(obj), "-o", str(bald_dso),
+            ],
+            ["ld", "-shared", "--hash-style=gnu", str(obj), "-o", str(ref_dso)],
+        ]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for fut in [pool.submit(checked, cmd) for cmd in link_cmds]:
+                fut.result()
 
-        for dynamic, left, right in (
-            (False, bald_exe, ref_exe),
-            (True, bald_dso, ref_dso),
+            exe_futs = [pool.submit(expect_exit_42, bald_exe), pool.submit(expect_exit_42, ref_exe)]
+            sym_futs = {
+                "bald_exe": pool.submit(symbol_digest, bald_exe, False),
+                "ref_exe": pool.submit(symbol_digest, ref_exe, False),
+                "bald_dso": pool.submit(symbol_digest, bald_dso, True),
+                "ref_dso": pool.submit(symbol_digest, ref_dso, True),
+            }
+            dyn_fut = pool.submit(checked, ["readelf", "-dW", str(bald_dso)])
+            # Run ctypes.CDLL loads on the main thread while subprocess checks finish.
+            expect_dso(bald_dso)
+            expect_dso(ref_dso)
+            for fut in exe_futs:
+                fut.result()
+            digests = {k: fut.result() for k, fut in sym_futs.items()}
+            dynamic = dyn_fut.result().stdout
+
+        for dynamic_flag, left_key, right_key in (
+            (False, "bald_exe", "ref_exe"),
+            (True, "bald_dso", "ref_dso"),
         ):
-            bald_symbols = symbol_digest(left, dynamic)
-            ref_symbols = symbol_digest(right, dynamic)
+            bald_symbols = digests[left_key]
+            ref_symbols = digests[right_key]
             if bald_symbols != ref_symbols:
                 raise RuntimeError(
-                    f"symbol surfaces differ ({dynamic=}): bald={bald_symbols}, ref={ref_symbols}"
+                    f"symbol surfaces differ (dynamic={dynamic_flag}): bald={bald_symbols}, ref={ref_symbols}"
                 )
             count, _digest, special = bald_symbols
             if count != SYMBOLS or special != SPECIAL:
                 raise RuntimeError(
-                    f"incomplete symbol surface ({dynamic=}): {count=}, {sorted(special)=}"
+                    f"incomplete symbol surface (dynamic={dynamic_flag}): {count=}, {sorted(special)=}"
                 )
 
-        dynamic = checked(["readelf", "-dW", str(bald_dso)]).stdout
         if "GNU_HASH" not in dynamic or "(HASH)" in dynamic:
             raise RuntimeError("Bald DSO did not honor --hash-style=gnu")
 

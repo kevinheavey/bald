@@ -716,21 +716,44 @@ CASES = (
 )
 
 
-def run_target(t, bald):
+def run_targets(selected, bald):
+    from concurrent.futures import ThreadPoolExecutor
+
     failures = 0
-    with tempfile.TemporaryDirectory(prefix=f"difftest-{t.name}-") as root:
-        stage = os.path.join(root, "bald-ld")
-        os.makedirs(stage)
-        os.symlink(os.path.abspath(bald), os.path.join(stage, "ld.bfd"))
-        for i, (name, case) in enumerate(CASES, 1):
-            d = os.path.join(root, name)
-            os.makedirs(d)
+    temps = []
+    tasks = []
+    try:
+        for t in selected:
+            root = tempfile.TemporaryDirectory(prefix=f"difftest-{t.name}-")
+            temps.append(root)
+            stage = os.path.join(root.name, "bald-ld")
+            os.makedirs(stage)
+            os.symlink(os.path.abspath(bald), os.path.join(stage, "ld.bfd"))
+            for i, (name, case) in enumerate(CASES, 1):
+                d = os.path.join(root.name, name)
+                os.makedirs(d)
+                tasks.append((t, i, name, case, d, stage))
+
+        def run_one(item):
+            t, i, name, case, d, stage = item
             try:
                 case(t, d, stage)
-                print(f"[{t.name} {i}/{len(CASES)}] {name}: ok")
+                return t.name, i, name, None
             except (OSError, subprocess.TimeoutExpired, native.SemanticFailure) as e:
+                return t.name, i, name, e
+
+        workers = min(4, os.cpu_count() or 4, max(1, len(tasks)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(run_one, tasks))
+        for tname, i, name, err in results:
+            if err is None:
+                print(f"[{tname} {i}/{len(CASES)}] {name}: ok")
+            else:
                 failures += 1
-                print(f"[{t.name} {i}/{len(CASES)}] {name}: FAIL\n  {e}")
+                print(f"[{tname} {i}/{len(CASES)}] {name}: FAIL\n  {err}")
+    finally:
+        for root in temps:
+            root.cleanup()
     return failures
 
 
@@ -747,7 +770,7 @@ def main():
     if not selected:
         print("skipping: no cross-ELF target can be tested")
         return
-    failures = sum(run_target(t, args.bald) for t in selected)
+    failures = run_targets(selected, args.bald)
     total = len(selected) * len(CASES)
     print(f"done: {total - failures}/{total} cross-ELF semantic cases passed")
     raise SystemExit(1 if failures else 0)

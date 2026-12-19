@@ -566,6 +566,8 @@ def semantic_relocatable_roundtrip(d, bald):
 
 
 def run_semantic_matrix(bald):
+    from concurrent.futures import ThreadPoolExecutor
+
     cases = (
         ("symbol-and-archive-resolution", semantic_resolution),
         ("function-data-tls-imports", semantic_dynamic_imports),
@@ -577,15 +579,25 @@ def run_semantic_matrix(bald):
     )
     failures = 0
     with tempfile.TemporaryDirectory(prefix="difftest-semantic-") as root:
-        for i, (name, case) in enumerate(cases, 1):
+        def run_case(item):
+            i, (name, case) = item
             d = os.path.join(root, name)
             os.makedirs(d)
             try:
                 case(d, bald)
-                print(f"[semantic {i}/{len(cases)}] {name}: ok")
+                return i, name, None
             except (OSError, SemanticFailure) as e:
+                return i, name, e
+
+        workers = min(4, os.cpu_count() or 4, len(cases))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(run_case, enumerate(cases, 1)))
+        for i, name, err in results:
+            if err is None:
+                print(f"[semantic {i}/{len(cases)}] {name}: ok")
+            else:
                 failures += 1
-                print(f"[semantic {i}/{len(cases)}] {name}: FAIL\n  {e}")
+                print(f"[semantic {i}/{len(cases)}] {name}: FAIL\n  {err}")
     return failures, len(cases)
 
 
@@ -817,10 +829,17 @@ def main():
     stage = tempfile.mkdtemp(prefix="difftest-ld")
     os.symlink(bald, f"{stage}/ld.bfd")
     bald_ld = f"{stage}/ld.bfd"
+    from concurrent.futures import ThreadPoolExecutor
+
     semantic_fails, semantic_total = run_semantic_matrix(bald_ld)
     fails = semantic_fails
-    for i in range(n):
-        status, detail = one_iteration(seed0 + i, bald_ld)
+    workers = min(4, os.cpu_count() or 4, max(1, n))
+    if workers <= 1:
+        iter_results = [one_iteration(seed0 + i, bald_ld) for i in range(n)]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            iter_results = list(pool.map(lambda i: one_iteration(seed0 + i, bald_ld), range(n)))
+    for i, (status, detail) in enumerate(iter_results):
         if status not in ("ok",):
             fails += 1
             print(f"[{i}] {status}: {detail}")
