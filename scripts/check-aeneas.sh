@@ -92,45 +92,28 @@ control() {
         --dest-file "$out/bald_shard_exact.ullbc" -- --crate-name bald_shard_exact \
         --crate-type lib --edition 2024 --extern bald_arithmetic=libbald_arithmetic.rmeta \
         "$v/dyn_shard_exact.rs"
+    local jobs=${LEAN_NUM_THREADS:-3}
     # Each package writes its own Control_bald_*.lean file.
     printf '%s\n' "${packages[@]}" |
-        xargs -P 3 -n 1 bash -ec 'control_program "$@"' _ "$aeneas" "$manifest"
+        xargs -P "$jobs" -n 1 bash -ec 'control_program "$@"' _ "$aeneas" "$manifest"
     sha256sum Control_bald_*.lean > control.sha256
     diff -u "$src/control/control.sha256" control.sha256
     cp "$src/control/"*.lean "$v"/Link{Dispatch,Transaction,Partial,Rollback,Mapped,Adoption,Comdat,Prefilter,Allocation}Mir.lean .
     printf '%s\n' Control_bald_*.lean Observe.lean Link*Mir.lean |
-        xargs -P 3 -n 1 bash -ec 'compile "$1"' _
-    cp "$v/DynRestartSource.lean" .
+        xargs -P "$jobs" -n 1 bash -ec 'compile "$1"' _
+    cp "$v"/Dyn{RestartSource,ShardMir,ImportsMir,LayoutMir,EmitMir,FlowMir,PltX86Mir,HeadersRust,ScratchMir}.lean .
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true \
+        Decision BooleanChanges Operands Scalar ByteCases \
+        DynImportsMir DynLayoutMir DynEmitMir DynFlowMir DynPltX86Mir \
+        ElfExpr PltFields RelaFields DynHeadersRust HeaderOrder DynScratchMir
     local modules=(DynRestartSource RestartGates)
     audit_modules RestartGates direct_eq compact_eq small_eq depth_eq permission_eq early_eq \
         lldReplay_eq gnuReplay_eq reverseLoad_eq provider_eq finish_eq
     lto_resolution
-    compile Decision.lean
-    compile BooleanChanges.lean
-    compile Operands.lean
-    cp "$v/DynShardMir.lean" .
     modules=(DynShardMir ShardGuards)
     audit_modules ShardGuards fast_eq exact_eq
     "$lean" -DwarningAsError=true --run ShardPaths.lean
-    compile Scalar.lean
-    compile ByteCases.lean
-    cp "$v/DynImportsMir.lean" .
-    compile DynImportsMir.lean
-    cp "$v/DynLayoutMir.lean" .
-    compile DynLayoutMir.lean
-    cp "$v"/Dyn{Emit,PltX86}Mir.lean .
-    compile DynEmitMir.lean
-    cp "$v/DynFlowMir.lean" .
-    compile DynFlowMir.lean
-    compile DynPltX86Mir.lean
-    compile ElfExpr.lean
-    compile PltFields.lean
-    compile RelaFields.lean
-    cp "$v/DynHeadersRust.lean" .
-    compile DynHeadersRust.lean
-    compile HeaderOrder.lean
-    cp "$v/DynScratchMir.lean" .
-    compile DynScratchMir.lean
     # These checks only read the compiled modules. Keep each Lean process
     # independent so a failed proof or mutation test fails the whole batch.
     printf '%s\n' Dispatch Transaction Publication Movement Selection Allocation Retention Planner \
@@ -138,7 +121,7 @@ control() {
         Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Provider OrderKey OrderSort \
         PltRisc PltWords PltI386 RestartPaths |
-        xargs -P 3 -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _
+        xargs -P "$jobs" -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _
 }
 
 translate() {
@@ -485,23 +468,33 @@ retention() {
     refines CacheStamp LinkCacheWire bytes check
 }
 
+jobs=${LEAN_NUM_THREADS:-3}
+run_wave() {
+    local -a names=()
+    local fn running=0 status=0
+    for fn in "$@"; do
+        while (( running >= jobs )); do
+            wait -n || status=$?
+            running=$((running - 1))
+        done
+        "$fn" >"$out/wave-$fn.log" 2>&1 &
+        running=$((running + 1))
+        names+=("$fn")
+    done
+    while (( running > 0 )); do
+        wait -n || status=$?
+        running=$((running - 1))
+    done
+    for fn in "${names[@]}"; do
+        cat "$out/wave-$fn.log"
+    done
+    return "$status"
+}
+
+# Run independent proof groups in dependency order. planner and allocation both
+# extract bald-elf-replace-spans, so they stay in separate waves.
 octets
-planner
-repair
-requirements
-hash_index
-tls_layout
-placement
-script_parser
-wire
-merge_sections
-backend
-archive_selection
-provider_order
-plt_arch
-control
-retention
-allocation
-selection
-movement
-binding
+run_wave repair requirements placement merge_sections wire archive_selection \
+    hash_index planner retention selection movement binding
+run_wave plt_arch backend tls_layout provider_order allocation
+run_wave control script_parser

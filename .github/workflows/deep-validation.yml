@@ -58,13 +58,40 @@ jobs:
         uses: ./.github/actions/deep-validation
         with:
           bootstrap: ${{ inputs.bootstrap || github.repository != 'kevinheavey/bald' }}
+      - &install_sccache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.16.0
+          disable_annotations: true
+      - name: Restore release compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/deep-release-sccache
+          key: deep-release-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            deep-release-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+            bald-release-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}-
+      - name: Start release compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/deep-release-sccache"
+          export SCCACHE_CACHE_SIZE=2G
+          export SCCACHE_IDLE_TIMEOUT=0
+          {
+            echo "SCCACHE_DIR=$SCCACHE_DIR"
+            echo "SCCACHE_CACHE_SIZE=$SCCACHE_CACHE_SIZE"
+            echo "SCCACHE_IDLE_TIMEOUT=$SCCACHE_IDLE_TIMEOUT"
+            echo "CARGO_INCREMENTAL=0"
+          } >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Release builds and validation harnesses
         id: release
         run: |
-          scripts/test-all.sh --release-checks
+          BALD_RELEASE_RUSTC_WRAPPER=sccache scripts/test-all.sh --release-checks
           python3 scripts/test_validator_candidate.py
-          cargo build --locked --release -p bald-validate
-          cargo build --locked --release -p bald-validate-capture --example link_snapshot
+          RUSTC_WRAPPER=sccache cargo build --locked --release -p bald-validate
+          RUSTC_WRAPPER=sccache cargo build --locked --release -p bald-validate-capture --example link_snapshot
           # Cargo's dep-info points into the build runner's own source tree.
           python3 scripts/check-validator-dependencies.py --built target/release/bald-validate target/release/bald-elf
           # A multiline upload path can mix host and container temp paths.
@@ -84,6 +111,24 @@ jobs:
           compression-level: 0
           retention-days: 2
           if-no-files-found: error
+      - &stop_sccache
+        name: Stop compiler cache and report statistics
+        id: compiler-stats
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 60)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save release compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/deep-release-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   validation:
     needs: release
@@ -102,6 +147,28 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - *setup
+      - *install_sccache
+      - name: Restore validation compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/deep-citest-sccache
+          key: deep-citest-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            deep-citest-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start validation compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/deep-citest-sccache"
+          export SCCACHE_CACHE_SIZE=1G
+          export SCCACHE_IDLE_TIMEOUT=0
+          {
+            echo "SCCACHE_DIR=$SCCACHE_DIR"
+            echo "SCCACHE_CACHE_SIZE=$SCCACHE_CACHE_SIZE"
+            echo "SCCACHE_IDLE_TIMEOUT=$SCCACHE_IDLE_TIMEOUT"
+            echo "CARGO_INCREMENTAL=0"
+          } >> "$GITHUB_ENV"
+          sccache --start-server
       - &download
         uses: actions/download-artifact@v8
         with:
@@ -137,12 +204,12 @@ jobs:
       - name: Validate hosted ELF links from their input objects
         id: hosted
         run: |
-          env -u BALD_INTERNAL_TEST_GC_LINKER -u BALD_INTERNAL_TEST_VALIDATOR \
+          env -u BALD_INTERNAL_TEST_GC_LINKER -u BALD_INTERNAL_TEST_VALIDATOR RUSTC_WRAPPER=sccache \
             cargo test --locked --profile ci-test -p 'bald-validate*'
-          cargo test --locked --profile ci-test -p bald-validate --tests
+          RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate --tests
           # These compiler-driven tests are ignored by the default Cargo run.
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
-            cargo test --locked --profile ci-test -p bald-validate \
+            RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate \
               --test retained_modes --test forwarding \
               --test musl --test glibc --test static_cpp --test executable_exports --test pie_local \
               --test hosted_dynamic --test hosted_ifunc --test hosted_replacement --test hosted_shared --test proc_macro --test hosted_tls \
@@ -150,8 +217,8 @@ jobs:
               --test hosted_order --test hosted_cpp_release --test hosted_archive_graph \
               --test hosted_service --test hosted_totals --test hosted_vtables -- --ignored --test-threads=1
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
-            cargo test --locked --profile ci-test -p bald-validate-application --test parallel -- --ignored
-          cargo test --locked --profile ci-test -p bald-validate-debug --test split
+            RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate-application --test parallel -- --ignored
+          RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate-debug --test split
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
             python3 scripts/test_validator_corpus.py
           python3 scripts/test_validator_library_survey.py
@@ -197,20 +264,27 @@ jobs:
             emulator="$(command -v "qemu-$cpu-static")"
             ln -s "$emulator" "$probes/qemu-$cpu"
           done
-          PATH="$probes:$PATH" cargo test --locked --profile ci-test \
+          PATH="$probes:$PATH" RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test \
             -p bald-validate-aarch64 -p bald-validate-riscv64 -p bald-validate-elf32 --tests -- --ignored
           BALD_TEST_LINKER="$PWD/target/release/bald" \
-            cargo test --locked --profile ci-test -p bald-validate-wasm --tests -- --ignored
+            RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate-wasm --tests -- --ignored
           python3 scripts/verify-static-gc-libraries.py "$BALD_INTERNAL_TEST_GC_LINKER" --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --capture "$probes/original"
           mv "$probes/original" "$probes/moved"
           python3 scripts/verify-static-gc-libraries.py --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --replay "$probes/moved"
           BALD_INTERNAL_TEST_LIBRARY_SURVEY="$probes/moved" \
-            cargo test --locked --profile ci-test -p bald-validate --test inventory -- --ignored
-          cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental validate_generated_edits -- --ignored
-          cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental-dynamic -- --include-ignored
+            RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate --test inventory -- --ignored
+          RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental validate_generated_edits -- --ignored
+          RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental-dynamic -- --include-ignored
       - &verify
         name: Verify the candidate after testing
         run: python3 scripts/verify-validator-candidate.py "$RUNNER_TEMP/candidate.json" --check
+      - *stop_sccache
+      - name: Save validation compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/deep-citest-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   histories:
     needs: release
@@ -223,16 +297,38 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - *setup
+      - *install_sccache
+      - name: Restore histories compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/deep-histories-sccache
+          key: deep-histories-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            deep-histories-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start histories compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/deep-histories-sccache"
+          export SCCACHE_CACHE_SIZE=1500M
+          export SCCACHE_IDLE_TIMEOUT=0
+          {
+            echo "SCCACHE_DIR=$SCCACHE_DIR"
+            echo "SCCACHE_CACHE_SIZE=$SCCACHE_CACHE_SIZE"
+            echo "SCCACHE_IDLE_TIMEOUT=$SCCACHE_IDLE_TIMEOUT"
+            echo "CARGO_INCREMENTAL=0"
+          } >> "$GITHUB_ENV"
+          sccache --start-server
       - *download
       - *restore
       - name: Check published images across interrupted commits
         run: |
           # The Cargo graph history runs offline on a fresh runner.
           cargo fetch --locked --target x86_64-unknown-linux-gnu
-          cargo build --locked --profile ci-test -p bald-elf -p bald-env --no-default-features --features bald-env/test-hooks
+          RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test -p bald-elf -p bald-env --no-default-features --features bald-env/test-hooks
           BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/ci-test/bald-elf" \
             BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
-            cargo test --locked --profile ci-test -p bald-validate --test hosted_publication -- --ignored --test-threads=1
+            RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate --test hosted_publication -- --ignored --test-threads=1
           python3 scripts/verify-validator-publication.py --commit-crash \
             --linker target/ci-test/bald-elf --validator target/release/bald-validate
           python3 scripts/verify-validator-hosted-tls.py --commit-crash \
@@ -293,10 +389,10 @@ jobs:
                  --validator "$PWD/target/release/bald-validate")
           check_history shared-zlib "${tools[@]}" --zlib "$probes/zlib.tar.gz" \
             --destination "$probes/shared-zlib"
-          cargo build --locked --profile ci-test -p bald-validate-lto --example capture_lto
+          RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test -p bald-validate-lto --example capture_lto
           BALD_INTERNAL_TEST_LTO_LINKER="$PWD/target/release/bald-elf" \
             BALD_INTERNAL_TEST_LTO_CAPTURE="$PWD/target/ci-test/examples/capture_lto" \
-            cargo test --locked --profile ci-test -p bald-validate-lto --test hosted --test interactions -- --ignored
+            RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate-lto --test hosted --test interactions -- --ignored
           check_history thinlto --linker target/release/bald-elf \
             --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/thin"
           for mode in thin full; do
@@ -312,13 +408,20 @@ jobs:
             --ninja "$(command -v ninja)" --source "$probes/ninja.tar.gz" --gtest "$probes/gtest.tar.gz" \
             --destination "$probes/ninja"
           test "$completed" -eq "${#planned[@]}"
-          cargo build --locked --profile ci-test --no-default-features -p bald-pe -p bald-validate-pe
+          RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test --no-default-features -p bald-pe -p bald-validate-pe
           WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe.py --debug --wine wine \
             --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"
           curl -fsSL --retry 3 -o "$probes/mingw.deb" https://deb.debian.org/debian/pool/main/m/mingw-w64/mingw-w64-x86-64-dev_12.0.0-5_all.deb
           WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe-app.py --wine wine --mingw "$probes/mingw.deb" \
             --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"
       - *verify
+      - *stop_sccache
+      - name: Save histories compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/deep-histories-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   differential:
     needs: release
@@ -331,15 +434,40 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - *setup
+      - *install_sccache
+      - name: Restore fuzz runner compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/deep-citest-sccache
+          key: deep-citest-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            deep-citest-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start fuzz runner compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/deep-citest-sccache"
+          export SCCACHE_CACHE_SIZE=1G
+          export SCCACHE_IDLE_TIMEOUT=0
+          {
+            echo "SCCACHE_DIR=$SCCACHE_DIR"
+            echo "SCCACHE_CACHE_SIZE=$SCCACHE_CACHE_SIZE"
+            echo "SCCACHE_IDLE_TIMEOUT=$SCCACHE_IDLE_TIMEOUT"
+            echo "CARGO_INCREMENTAL=0"
+          } >> "$GITHUB_ENV"
+          sccache --start-server
       - *download
       - *restore
       - name: Full differential and semantic campaign
         env:
           FUZZ_SECS: 20
         run: |
+          # Pre-build the fuzz runners through sccache without exporting RUSTC_WRAPPER to selfhost.
+          RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test -p bald-test-support-fuzz --examples
           python3 scripts/test_incremental_elf_oracle.py
           scripts/test-all.sh --deep-tests prebuilt
       - *verify
+      - *stop_sccache
 
   candidate:
     needs: [release, validation, histories, differential]

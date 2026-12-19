@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -23,7 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
     container:
-      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      image: &release_image ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
       # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
       # job the root powers it has through sudo on the runner itself; /tmp is
       # the runner's own filesystem, not the container's OverlayFS; no core files
@@ -46,9 +47,8 @@ jobs:
         run: uv python install
       - name: Prepare the universal release linker
         uses: ./.github/actions/linux-release-linker
-      - name: Install the pinned Rust toolchain
-        # rust-toolchain.toml's: it holds the reference LLD (and builds ripgrep below if need be).
-        run: rustup toolchain install
+        with:
+          build-image: *release_image
       # The workloads are published in bald-artifacts for the current recipe
       # (scripts/publish-linux-cross.py); a changed recipe builds them instead.
       - name: Fetch the prepared workloads
@@ -57,7 +57,10 @@ jobs:
         run: uv run --managed-python --script scripts/prepare-linux-cross.py "$RUNNER_TEMP/cross" --fetch-only
       - name: Install workload toolchains
         if: steps.fetch.outcome == 'failure'
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang mingw-w64 strace
+        run: |
+          packages=(clang mingw-w64 strace)
+          bash .github/actions/pinned-ubuntu/prefetch-packages.sh "${packages[@]}"
+          sudo apt-get install --no-install-recommends -y "${packages[@]}"
       - name: Prepare the workloads
         if: steps.fetch.outcome == 'failure'
         run: uv run --managed-python --script scripts/prepare-linux-cross.py "$RUNNER_TEMP/cross"

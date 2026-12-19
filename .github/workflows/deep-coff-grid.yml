@@ -45,13 +45,49 @@ jobs:
       run:
         shell: bash
     timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_CACHE_SIZE: 512M
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
         with:
-          packages: clang llvm llvm-dev
+          packages: clang llvm llvm-dev sccache
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/coff-grid-sccache
+          key: coff-grid-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            coff-grid-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/coff-grid-sccache"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Build the debug linker
         run: cargo build --locked -p bald
+      - name: Stop compiler cache and report statistics
+        id: compiler-stats
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 30)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/coff-grid-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
       - name: Archive the debug linker and the pinned rust-lld
         run: |
           # rust-lld, the LLD reference, loads libLLVM through a path relative
@@ -102,17 +138,10 @@ jobs:
           # Only the i386 grid executes 32-bit Windows programs.
           i386: ${{ matrix.part == 'i386' }}
           rust: 'false'
-      - name: Install the grid's tools
-        run: |
-          # Fetch the Wine dependency tree directly from the pinned snapshot.
-          packages=(clang llvm binutils-mingw-w64-x86-64 binutils-mingw-w64-i686)
-          if [[ "$GRID_ARCH" != arm64 ]]; then
-            packages+=(wine wine64)
-          fi
-          if [[ "$GRID_ARCH" == i386 ]]; then
-            packages+=(wine32:i386)
-          fi
-          apt-get install -y "${packages[@]}"
+          packages: >-
+            clang llvm binutils-mingw-w64-x86-64 binutils-mingw-w64-i686
+            ${{ matrix.part != 'arm64' && 'wine wine64' || '' }}
+            ${{ matrix.part == 'i386' && 'wine32:i386' || '' }}
       - name: Initialize the Wine prefix
         if: matrix.part != 'arm64'
         run: |

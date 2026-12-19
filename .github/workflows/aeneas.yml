@@ -42,17 +42,17 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/pinned-ubuntu
         with:
+          rust-toolchain: 'false'
           disable-host-core-handler: 'false'
           packages: opam elan libgmp-dev m4 rsync zstd clang llvm-dev
       - uses: ./.github/actions/aeneas
         with:
           check-script: scripts/check-aeneas.sh
-      - name: Build the control-flow library and exercise both backends
+      - name: Exercise both Aeneas backends on control-flow tests
         env:
           RUSTUP_TOOLCHAIN: nightly-2026-11-25
         run: |
           cd "$RUNNER_TEMP/aeneas"
-          (cd backends/lean && lake build Aeneas.Control.Boolean Aeneas.Control.Branches)
           export PATH="$PWD/charon/bin:$PATH"
           export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           tests/lean_control/check.sh

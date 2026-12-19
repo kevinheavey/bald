@@ -1,5 +1,9 @@
 name: Linux release linker
 description: Install the universal release binary used by repository checks for an upstream suite
+inputs:
+  build-image:
+    description: Digest-pinned container image used to build or reuse the universal release binary
+    default: ''
 runs:
   using: composite
   steps:
@@ -7,6 +11,7 @@ runs:
     - uses: ./.github/actions/release-validation
       with:
         group: universal
+        build-image: ${{ inputs.build-image }}
         upload-on-hit: 'false'
     - shell: bash
       run: |

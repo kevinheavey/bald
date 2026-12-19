@@ -52,22 +52,27 @@ extract_crate rustc-hash 2.1.3 6b1e7f9a428571be2dc5bc0505c13fb6bf936822b894ec87a
 rustc --crate-type rlib --crate-name fearless_simd --edition 2024 --cfg 'feature="std"' \
     "fearless_simd-1.3.0/src/lib.rs" -o libfearless_simd.rlib
 python3 "$root/scripts/extract-simd-aeneas.py" "$root"
-for name in kernels hash masks callers lanes rank keyed; do
-    "$fork/charon/bin/charon" rustc --preset=aeneas --sysroot "$(rustc --print sysroot)" --dest-file "$name.llbc" -- \
-        --crate-name "$name" --crate-type lib --edition 2024 --cfg 'feature="simd"' -A dead_code \
-        --extern fearless_simd=libfearless_simd.rlib "$name.rs"
-    "$fork/bin/aeneas" -backend lean -checks -no-progress-bar -all-computable \
-        -sequential -abort-on-error -strict-joins -filter-trait-methods -dest . "$name.llbc"
-done
+jobs=${LEAN_NUM_THREADS:-3}
+export fork
+printf '%s\n' kernels hash masks callers lanes rank keyed |
+    xargs -P "$jobs" -n 1 bash -euo pipefail -c '
+        name=$1
+        "$fork/charon/bin/charon" rustc --preset=aeneas --sysroot "$(rustc --print sysroot)" --dest-file "$name.llbc" -- \
+            --crate-name "$name" --crate-type lib --edition 2024 --cfg "feature=\"simd\"" -A dead_code \
+            --extern fearless_simd=libfearless_simd.rlib "$name.rs"
+        "$fork/bin/aeneas" -backend lean -checks -no-progress-bar -all-computable \
+            -sequential -abort-on-error -strict-joins -filter-trait-methods -dest . "$name.llbc"
+    ' _
 
 cp "$root"/verification/aeneas/Simd*.lean .
 if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' *.lean; then
     exit 1
 fi
-for mod in Kernels Hash Masks Lanes Rank Keyed Callers SimdScan SimdWord SimdGdb SimdMasks \
-    SimdCommon SimdCoff SimdArchive SimdMerge SimdMergeHash SimdWide SimdXxh SimdRank SimdKey; do
-    "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a proofs.log
-done
+: > proofs.log
+python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" --log proofs.log \
+    --flag=-DwarningAsError=true \
+    Kernels Hash Masks Lanes Rank Keyed Callers SimdScan SimdWord SimdGdb SimdMasks \
+    SimdCommon SimdCoff SimdArchive SimdMerge SimdMergeHash SimdWide SimdXxh SimdRank SimdKey
 for theorem in Scan.scanners WordScan.first Gdb.equivalent MaskProofs.{directives,merge,archive32,archive64} \
     Coff.plain Archive.offsets Merge.block Merge.scan Merge.equivalent Wide.ends Xxh.{accumulation,scrambling,copyCoverage} Rank.correct Key.{word,invalid}; do
     grep -Fxq "'$theorem' depends on axioms: [propext, Classical.choice, Quot.sound]" proofs.log

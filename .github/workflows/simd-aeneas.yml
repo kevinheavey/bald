@@ -6,6 +6,7 @@ on:
       - '.github/workflows/simd-aeneas.yml'
       - '.github/actions/aeneas/**'
       - 'scripts/*simd-aeneas.*'
+      - 'scripts/aeneas-lean-parallel.py'
       - 'verification/aeneas/Simd*.lean'
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -53,6 +54,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/pinned-ubuntu
         with:
+          rust-toolchain: 'false'
           disable-host-core-handler: 'false'
           packages: opam elan libgmp-dev m4 rsync zstd
       - uses: ./.github/actions/aeneas

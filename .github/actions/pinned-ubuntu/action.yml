@@ -10,6 +10,9 @@ inputs:
   rust:
     description: Install rustup and the repository's pinned Rust toolchain
     default: 'true'
+  rust-toolchain:
+    description: Install and select rust-toolchain.toml's default toolchain when rust is enabled
+    default: 'true'
   disable-host-core-handler:
     description: Set the runner VM's core pattern for crash-heavy tests (requires a privileged container)
     default: 'true'
@@ -40,13 +43,26 @@ runs:
         echo "archives=$RUNNER_TEMP/apt-archives" >> "$GITHUB_OUTPUT"
         # The bare image lacks CA certificates. APT can use the Actions runtime's
         # public roots to fetch every package, including ca-certificates, pinned.
+        # Ephemeral CI containers do not need dpkg fsyncs, translations, manpages,
+        # locales, or docs other than copyright notices (which packaging scripts copy).
         cat > /etc/apt/apt.conf.d/50bald-pinned <<EOF
         APT::Snapshot "$snapshot";
         Acquire::https::CAInfo "$RUNNER_TEMP/apt-ca.pem";
+        Acquire::Languages "none";
         Acquire::Retries "3";
         APT::Install-Recommends "false";
         APT::Keep-Downloaded-Packages "true";
         Dir::Cache::Archives "$RUNNER_TEMP/apt-archives";
+        Dir::Cache::pkgcache "$RUNNER_TEMP/apt-pkgcache.bin";
+        Dir::Cache::srcpkgcache "$RUNNER_TEMP/apt-srcpkgcache.bin";
+        DPkg::Options {
+          "--force-unsafe-io";
+          "--path-exclude=/usr/share/doc/*";
+          "--path-include=/usr/share/doc/*/copyright";
+          "--path-exclude=/usr/share/man/*";
+          "--path-exclude=/usr/share/locale/*";
+          "--path-exclude=/usr/share/info/*";
+        };
         EOF
         if [[ "${{ inputs.i386 }}" == true ]]; then
           dpkg --add-architecture i386
@@ -153,7 +169,7 @@ runs:
     # Scripts also run cargo outside the checkout, where rust-toolchain.toml
     # does not reach: make its toolchain the default, not today's stable.
     - name: Default to the pinned Rust toolchain
-      if: inputs.rust == 'true'
+      if: inputs.rust == 'true' && inputs.rust-toolchain == 'true'
       shell: bash
       run: |
         set -euo pipefail

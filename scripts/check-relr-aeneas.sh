@@ -31,8 +31,9 @@ trap 'rm -r -- "$out"' EXIT
 cd "$out"
 export LEAN_PATH="$out"
 # These modules also build with Lean 4.12, which uses the older if_pos names.
-for mod in RelrCodec RelrStoreCore RelrHistory RelrScan RelrDecodeBounds RelrMapping RelrReaderSpec \
-    RelrStoreReads RelrDualCompact RelrSparseBytes RelrSparseIndices RelrSparsePlan; do
+init_mods=(RelrCodec RelrStoreCore RelrHistory RelrScan RelrDecodeBounds RelrMapping RelrReaderSpec
+    RelrStoreReads RelrDualCompact RelrSparseBytes RelrSparseIndices RelrSparsePlan)
+for mod in "${init_mods[@]}"; do
     cp "$root/verification/$mod.lean" .
     if [[ $mod == RelrMapping ]]; then
         # Lean 4.36 renamed this lemma. Only its two proof references change.
@@ -41,8 +42,9 @@ for mod in RelrCodec RelrStoreCore RelrHistory RelrScan RelrDecodeBounds RelrMap
         # Lean 4.36 calls List.bind and its two lemmas flatMap.
         sed -i 's/xs\.bind wire/xs.flatMap wire/;s/List\.bind_/List.flatMap_/g' RelrSparseBytes.lean
     fi
-    "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o "$mod.olean" "$mod.lean"
 done
+python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "${LEAN_NUM_THREADS:-3}" \
+    --flag=-DwarningAsError=true --flag=-Dlinter.deprecated=false "${init_mods[@]}"
 
 # Keep the production code in each slice. The writer takes layout facts
 # from small stand-ins and keeps the distinction between success and error.
@@ -514,23 +516,28 @@ check_mode() {
     extract layout Layout
     extract relr_writer RelrWriter
     : > audit.log
-    for mod in RelrWindow RelrEncode RelrLayout RelrWrite RelrOctets RelrFile RelrPublish RelrLoad \
-        RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen \
-        RelrLookup RelrImage RelrCollect RelrRelatives \
-        RelrFields RelrHeaders RelrProgramBounds RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint \
-        RelrEditBytes RelrEditPublish RelrEditFinish RelrEditRoute RelrEditLoop RelrEdit RelrEditRestart \
-        RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay RelrBounds RelrIdentity \
-        RelrOrder RelrWire RelrRelaEncode RelrRelaTags RelrResidual RelrMapped RelrSections \
-        RelrSparseBounds RelrSparseIter RelrSparseLoops RelrSparseFill \
-        RelrSparseWrite RelrSparseResult RelrChanges RelrCaller RelrSlot RelrRefills RelrIndex RelrSelection \
-        RelrGnuHash RelrNames RelrCandidates RelrHashTable RelrHashWalk RelrStored \
-        RelrSymbol RelrDynsym RelrHashCache \
-        RelrDirectory RelrSectionLookup RelrRetell RelrResolve \
-        RelrRelaRead RelrRelaDestination RelrRelaWhole RelrSparseCollect RelrSparseRoute \
-        RelrRelaStep RelrRelaOpen RelrMixed RelrRelaTests; do
+    local -a relr_mods=(
+        RelrWindow RelrEncode RelrLayout RelrWrite RelrOctets RelrFile RelrPublish RelrLoad
+        RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen
+        RelrLookup RelrImage RelrCollect RelrRelatives
+        RelrFields RelrHeaders RelrProgramBounds RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint
+        RelrEditBytes RelrEditPublish RelrEditFinish RelrEditRoute RelrEditLoop RelrEdit RelrEditRestart
+        RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay RelrBounds RelrIdentity
+        RelrOrder RelrWire RelrRelaEncode RelrRelaTags RelrResidual RelrMapped RelrSections
+        RelrSparseBounds RelrSparseIter RelrSparseLoops RelrSparseFill
+        RelrSparseWrite RelrSparseResult RelrChanges RelrCaller RelrSlot RelrRefills RelrIndex RelrSelection
+        RelrGnuHash RelrNames RelrCandidates RelrHashTable RelrHashWalk RelrStored
+        RelrSymbol RelrDynsym RelrHashCache
+        RelrDirectory RelrSectionLookup RelrRetell RelrResolve
+        RelrRelaRead RelrRelaDestination RelrRelaWhole RelrSparseCollect RelrSparseRoute
+        RelrRelaStep RelrRelaOpen RelrMixed RelrRelaTests
+    )
+    for mod in "${relr_mods[@]}"; do
         cp "$root/verification/aeneas/$mod.lean" .
-        "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a audit.log
     done
+    # Two check_mode processes run concurrently; two workers each use a four-core runner.
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs 2 --log audit.log \
+        --flag=-DwarningAsError=true "${relr_mods[@]}"
     for name in pending sort bitmap fillPairs fill encodeSites rejectOdd settleTable \
         writeStep writeAll admission skipped writeFile onePass publication readPublished settledLoader \
         decodeTotal decodeExact decodeSpec decodeBudget decodePeakAttained decodePublished \

@@ -5,10 +5,11 @@ The [CI job](../.github/workflows/aeneas.yml) uses the fork commit
 pinned in the script, the fork's Charon revision, nightly-2026-11-25
 with rustc-dev, rust-src and llvm-tools, and Lean 4.36.0.
 [The build steps](../.github/actions/aeneas/action.yml) produce both
-compiler binaries and the main Lean library. The two proof workflows
+compiler binaries and the Lean library (including its fetched Lake
+packages and control-flow modules). The two proof workflows
 share those outputs for the same fork revision, runner architecture and
 setup scripts. Only main saves them. Each job still checks the Charon
-pin and runs Lake to validate the library. Also run
+pin and runs Lake to validate the library. When running locally, also run
 `lake build Aeneas.Control.Boolean Aeneas.Control.Branches` in the fork's `backends/lean` directory.
 
 The runner creates fresh Lean modules in a temporary directory. Set
@@ -19,7 +20,9 @@ MIR but no linked code. With an optimized Charon dev build and
 seconds, down from 237 and 219. All 109 ULLBC files matched byte for
 byte. Translating those files with three workers took 15 seconds instead
 of 41. Once their imports were compiled, the 43 independent Lean checks
-took 26 seconds with three workers and 63 seconds with one.
+took 26 seconds with three workers and 63 seconds with one. Independent
+proof groups and Lean modules compile in parallel (respecting `import`
+edges via `scripts/aeneas-lean-parallel.py`).
 
 The generated modules stay out of Git.
 The standalone proofs and image probes use Lean 4.12 and

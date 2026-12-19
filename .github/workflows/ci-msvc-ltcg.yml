@@ -26,16 +26,34 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_CI_TEST_DEBUG: '0'
       CARGO_PROFILE_CI_TEST_OPT_LEVEL: '2'
+      SCCACHE_DIR: ${{ runner.temp }}\msvc-ltcg-sccache
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-windows
+      - uses: ./.github/actions/windows-rust-cache
+        with:
+          key-prefix: bald-msvc-ltcg-sccache-v1
       # MSVC LTCG is independent of the optional LLVM LTO adapter.
       - run: cargo build --locked --profile ci-test -p bald-pe --no-default-features
+        env:
+          RUSTC_WRAPPER: sccache
       - run: cargo test --locked --profile ci-test -p bald-c2 -p bald-c2-toolset --lib
+        env:
+          RUSTC_WRAPPER: sccache
       - run: cargo test --locked --profile ci-test -p bald-c2-driver --lib
+        env:
+          RUSTC_WRAPPER: sccache
       - run: cargo test --locked --profile ci-test -p bald-pe-lib --no-default-features --test msvc_ltcg -- --ignored --show-output --test-threads=1
         env:
           BALD_TEST_PE_EXE: ${{ github.workspace }}/target/ci-test/bald-pe.exe
+          RUSTC_WRAPPER: sccache
+      - if: always()
+        shell: bash
+        run: |
+          sccache --show-stats || true
+          sccache --stop-server || true
       - uses: actions/upload-artifact@v7
         with:
           name: bald-pe
@@ -133,6 +151,9 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_CI_TEST_DEBUG: '0'
       CARGO_PROFILE_CI_TEST_OPT_LEVEL: '2'
+      SCCACHE_DIR: ${{ runner.temp }}\msvc-ltcg-sccache
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-windows
@@ -144,11 +165,24 @@ jobs:
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
           rustc --version --verbose | grep -q 'host: aarch64-pc-windows-msvc'
+      - uses: ./.github/actions/windows-rust-cache
+        with:
+          key-prefix: bald-msvc-ltcg-sccache-v1
       - run: cargo build --locked --profile ci-test -p bald-pe --no-default-features
+        env:
+          RUSTC_WRAPPER: sccache
       - run: cargo test --locked --profile ci-test -p bald-c2-driver --lib
+        env:
+          RUSTC_WRAPPER: sccache
       - run: cargo test --locked --profile ci-test -p bald-pe-lib --no-default-features --test msvc_ltcg -- --ignored --show-output --test-threads=1
         env:
           BALD_TEST_PE_EXE: ${{ github.workspace }}/target/ci-test/bald-pe.exe
+          RUSTC_WRAPPER: sccache
+      - if: always()
+        shell: bash
+        run: |
+          sccache --show-stats || true
+          sccache --stop-server || true
       - name: Check the native ARM64 compiler validation path
         run: ./scripts/validate-msvc-c2.ps1 -Bald target/ci-test/bald-pe.exe
       - name: Check native ARM64 C2 with the pinned and newest ARM64 tools
