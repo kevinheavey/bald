@@ -50,6 +50,8 @@ pub struct DiscoveryOptions {
     pub force_multiple: bool,
     /// `/FORCE:MULTIPLE`: report each one, where GNU ld keeps them silently.
     pub warn_multiple: bool,
+    /// An ARM64EC image: code sections keep each machine's code apart.
+    pub arm64ec: bool,
 }
 
 pub fn discover<'a>(

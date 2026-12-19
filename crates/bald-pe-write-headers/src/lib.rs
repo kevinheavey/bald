@@ -286,7 +286,12 @@ fn write_headers_inner(file: &mut [u8], inputs: &HeaderInputs<'_>) -> Diagnostic
 
     // PE signature + COFF file header.
     file[pe_off..pe_off + 4].copy_from_slice(b"PE\0\0");
-    put16(file, coff, image.machine);
+    // An ARM64EC image is an x64 image to the loader, as lld-link writes it.
+    put16(
+        file,
+        coff,
+        if image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC { 0x8664 } else { image.machine },
+    );
     put16(file, coff + 2, section_count);
     put32(file, coff + 4, opts.timestamp); // TimeDateStamp
     put32(file, coff + 8, 0); // PointerToSymbolTable

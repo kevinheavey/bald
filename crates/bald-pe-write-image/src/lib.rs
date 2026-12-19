@@ -10,8 +10,8 @@ use bald_pe_write_plan::{aligned_size, output_range};
 use bald_pe_write_prepare::{IdataSection, Prepared};
 use bald_pe_write_reloc::imports::write_import_thunk;
 
-use bald_pe_image_section_layout::ImageLayout;
 use bald_pe_image_layout::symbols::ImportAddresses;
+use bald_pe_image_section_layout::ImageLayout;
 
 pub fn build(
     par: &bald_par::Par,
@@ -44,7 +44,8 @@ pub fn build(
 fn fill_code_padding(file: &mut [u8], prepared: &Prepared<'_>) -> Result<()> {
     for &id in &prepared.order {
         let section = &prepared.outsecs[id.index()];
-        if !section.has_raw || section.chars & IMAGE_SCN_CNT_CODE == 0 {
+        // lld-link fills only x64 and x86 images' code padding: an ARM64EC image's stays zero.
+        if !section.has_raw || section.chars & IMAGE_SCN_CNT_CODE == 0 || prepared.arm64ec {
             continue;
         }
         let width = usize::try_from(aligned_size(section.raw_size(), prepared.file_align)?)

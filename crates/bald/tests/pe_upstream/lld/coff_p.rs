@@ -17,7 +17,7 @@ fn test_pdata_arm64_yaml() {
 }
 
 #[test]
-#[ignore = "Step 7: expected success, got exit status: 1"]
+#[ignore = "ARM64EC stage 1 covers plain EC images; this also needs ARM64X images; see arm64ec.rs"]
 fn test_pdata_arm64ec_test() {
     let Some(mut test) = Case::start("COFF/pdata-arm64ec.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);

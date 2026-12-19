@@ -256,8 +256,13 @@ type Members = (Vec<Vec<u8>>, Vec<(Vec<u8>, usize)>);
 
 /// The import library's members and its index: (symbol, member).
 fn import_members(machine: u16, dll_name: &[u8], exports: &[ExportSymbol], naming: Naming) -> Result<Members> {
-    if !matches!(machine, IMAGE_FILE_MACHINE_AMD64 | IMAGE_FILE_MACHINE_ARM64 | IMAGE_FILE_MACHINE_I386) {
+    // ARM64EC: lld-link's descriptor members are ARM64's; functions need EC names (not yet written).
+    let ec = machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC;
+    if !matches!(machine, IMAGE_FILE_MACHINE_AMD64 | IMAGE_FILE_MACHINE_ARM64 | IMAGE_FILE_MACHINE_I386) && !ec {
         return Err(bald_error::unsupported(format!("unsupported PE import-library machine 0x{machine:04x}")));
+    }
+    if ec && exports.iter().any(|symbol| !symbol.private && !symbol.is_data && !symbol.is_constant) {
+        return Err(bald_error::unsupported("an ARM64EC import library of functions is not supported yet"));
     }
     if dll_name.as_bytes().contains(&0) {
         bail!("PE import-library DLL name contains a NUL byte");
@@ -279,7 +284,8 @@ fn import_members(machine: u16, dll_name: &[u8], exports: &[ExportSymbol], namin
     // order them, then each import's short member and its symbol pair.
     let mut members = Vec::with_capacity(public.len() + 3);
     let mut index_symbols = Vec::with_capacity(public.len() * 2 + 3);
-    for (member, symbol) in descriptor::members::<false>(machine, dll_name)? {
+    for (member, symbol) in descriptor::members::<false>(if ec { IMAGE_FILE_MACHINE_ARM64 } else { machine }, dll_name)?
+    {
         index_symbols.push((symbol, members.len()));
         members.push(member);
     }

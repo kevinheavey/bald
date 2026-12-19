@@ -16161,6 +16161,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-arm64ec"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-coff",
+ "bald-coff-types",
+ "bald-error",
+ "bald-pe-arm64ec-order",
+ "bald-pe-image-layout",
+ "bald-pe-write-plan",
+ "bald-pe-write-prepare",
+ "bald-pe-write-types",
+]
+
+[[package]]
+name = "bald-pe-arm64ec-order"
+version = "1.0.0"
+dependencies = [
+ "bald-coff",
+ "bald-coff-types",
+ "bald-pe-write-plan",
+ "bald-pe-write-types",
+]
+
+[[package]]
 name = "bald-pe-asan-libs"
 version = "2.0.0"
 dependencies = [
@@ -19308,6 +19333,7 @@ dependencies = [
  "bald-coff-types",
  "bald-par",
  "bald-parallel-write",
+ "bald-pe-arm64ec-order",
  "bald-pe-comdat",
  "bald-pe-section-plan",
  "bald-pe-warning",
@@ -19580,6 +19606,7 @@ dependencies = [
  "bald-input-cache-format",
  "bald-par",
  "bald-pdb-model",
+ "bald-pe-arm64ec",
  "bald-pe-auto-export",
  "bald-pe-coff-symtab",
  "bald-pe-debug-layout",

@@ -211,6 +211,7 @@ fn codeview_machine(machine: u16) -> u16 {
     match machine {
         0x8664 => 0xd0, // X64
         0xaa64 => 0xf6, // ARM64
+        0xa641 => 0xf8, // ARM64EC
         0x01c4 => 0xf4, // ARMNT
         0x014c => 0x03, // Intel80386
         _ => 0xffff,    // Unknown

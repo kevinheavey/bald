@@ -226,7 +226,6 @@ fn test_merge_resource_manifest_test() {
 }
 
 #[test]
-#[ignore = "Step 4: expected success, got exit status: 1"]
 fn test_merge_wowthk_s() {
     let Some(mut test) = Case::start("COFF/merge-wowthk.s", &["aarch64"], &[]) else { return };
     test.assemble("-triple=arm64ec-windows", "%s", "%t-arm64ec.obj");

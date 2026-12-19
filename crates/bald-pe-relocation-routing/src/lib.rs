@@ -28,7 +28,9 @@ pub fn target_section(
             .then(|| bald_pe_write_plan::section_at_rva(&prepared.outsecs, target.rva))
             .flatten()
     };
-    let Some(out) = target.out().or_else(synthetic) else {
+    // A definition at RVA 0 is a linker address with no chunk (ARM64EC's
+    // `__arm64x_native_entrypoint`): lld-link takes it as absolute here.
+    let Some(out) = target.out().filter(|_| target.rva != 0).or_else(synthetic) else {
         return Ok((None, absolute_section_number(prepared.order.len(), rtype)));
     };
     let out = prepared.canonical(out);

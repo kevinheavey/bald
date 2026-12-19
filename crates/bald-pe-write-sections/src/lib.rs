@@ -164,7 +164,7 @@ pub fn plan_with_security_timed<'a>(
         discovered,
         comdat_info,
         folds,
-        (discovery.guard_cf, &roots),
+        (discovery.guard_cf, &roots, discovery.arm64ec),
         (
             match (discovery.lld_link, discovery.mingw_names) {
                 (_, true) => DefaultMerges::MinGw,

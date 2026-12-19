@@ -126,7 +126,8 @@ not only a fix.
   assert it.
 - `-rpath` writes DT_RUNPATH where the pinned GNU ld 2.44 writes DT_RPATH
   (distro GNU ld and LLD write RUNPATH). Undocumented in `compatibility.md`.
-- `/machine:arm64ec` is refused (Bald has no Arm64EC); undocumented.
+- `/machine:arm64x` is refused; `/machine:arm64ec` links plain EC images
+  only (see the ARM64EC entry in `compatibility.md`).
 - Bald follows Apple ld64 for options ld64.lld ignores (`-init`,
   `-stack_size`, `-commons`, `-pagezero_size`, `-image_base`); undocumented.
 - A repeated `--retain-symbols-file` is accepted (GNU ld errors), and an

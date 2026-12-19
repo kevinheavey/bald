@@ -92,6 +92,8 @@ pub fn relocate(
     // each pair need not repeat symbol, placement, and definition lookups.
     let mut cached_target = None;
     let mut absolute_number = None;
+    // An ARM64EC object's debug relocations are ARM64's.
+    let machine = bald_coff_types::section_machine(object.header.machine, 0);
     for reloc in object.relocs(section_index) {
         let target = if let Some((symbol, target)) = cached_target
             && symbol == reloc.symbol
@@ -150,7 +152,7 @@ pub fn relocate(
                     .context("debug relocation target precedes its PE section")
             })
             .transpose()?;
-        match (object.header.machine, reloc.rtype) {
+        match (machine, reloc.rtype) {
             (IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_SECREL)
             | (IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_SECREL)
             | (IMAGE_FILE_MACHINE_I386, IMAGE_REL_I386_SECREL) => {

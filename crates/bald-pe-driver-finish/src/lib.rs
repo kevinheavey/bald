@@ -41,6 +41,8 @@ pub fn finish<'link>(
         ld_lld,
         ..
     } = *request;
+    // An ARM64EC image's code map follows every layout change: no patches yet.
+    let incremental = incremental && !pe_args.machine.is_some_and(bald_coff_types::is_arm64ec);
     let output = request.output();
     let name = common.output_name.as_path();
     let mut image_base = common.image_base;
@@ -130,12 +132,26 @@ pub fn finish<'link>(
             }
         }
     }
-    let machine = objects
-        .iter()
-        .map(|o| o.header.machine)
-        .find(|&machine| machine != 0)
-        .or(pe_args.machine)
-        .unwrap_or(bald_coff_types::IMAGE_FILE_MACHINE_AMD64);
+    // /MACHINE names the image's machine when the first object's is one its
+    // links take: an ARM64EC link's objects are x64 and ARM64 ones too.
+    let machine = match (pe_args.machine, objects.iter().map(|o| o.header.machine).find(|&machine| machine != 0)) {
+        (Some(expected), Some(found)) if bald_coff_types::compatible_machine(expected, found) => expected,
+        (expected, found) => found.or(expected).unwrap_or(bald_coff_types::IMAGE_FILE_MACHINE_AMD64),
+    };
+    if pe_args.machine.is_none()
+        && let Some(object) = objects.iter().find(|o| o.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC)
+        && matches!(
+            machine,
+            bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC
+                | bald_coff_types::IMAGE_FILE_MACHINE_ARM64
+                | bald_coff_types::IMAGE_FILE_MACHINE_AMD64
+        )
+    {
+        return Err(bald_error::invalid_invocation(format!(
+            "{}: an ARM64EC object does not choose the image's machine: link with /MACHINE:ARM64EC",
+            object.name
+        )));
+    }
     let i386 = machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
     if !pe_args.lld_link
         && !ld_lld

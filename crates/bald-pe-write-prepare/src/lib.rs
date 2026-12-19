@@ -37,6 +37,8 @@ pub struct Prepared<'a> {
     pub file_align: u64,
     pub sect_align: u64,
     pub arm64: bool,
+    /// An ARM64EC image: x64 and ARM64 code (`bald_pe_arm64ec`).
+    pub arm64ec: bool,
     pub i386: bool,
     /// The image carries no base relocations (`--disable-reloc-section`).
     pub fixed: bool,
@@ -261,6 +263,7 @@ pub fn prepare_timed<'a>(
         mingw_names: opts.mingw_section_names,
         force_multiple: opts.force_multiple || opts.allow_multiple_definition,
         warn_multiple: opts.force_multiple,
+        arm64ec: image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC,
     };
     let script_sections = opts.script_sections.as_ref();
     let entry = image.entry.as_str();
@@ -418,6 +421,7 @@ pub fn prepare_timed<'a>(
         file_align,
         sect_align,
         arm64,
+        arm64ec: image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC,
         i386,
         fixed: image.fixed,
         thunk_size,

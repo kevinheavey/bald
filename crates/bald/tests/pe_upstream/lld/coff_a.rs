@@ -321,7 +321,7 @@ fn test_arm64ec_altnames_s() {
 }
 
 #[test]
-#[ignore = "Step 13: expected success, got exit status: 1"]
+#[ignore = "ARM64EC stage 1 covers plain EC images; this also needs ARM64X images, entry thunks (.hybmp$x) and linker tables ahead of the code merged into a code section; see arm64ec.rs"]
 fn test_arm64ec_codemap_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-codemap.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -1026,7 +1026,6 @@ fn test_arm64ec_lib_test() {
 }
 
 #[test]
-#[ignore = "Step 3: expected success, got exit status: 1"]
 fn test_arm64ec_loadcfg_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-loadcfg.s", &["aarch64"], &[]) else { return };
     test.assemble("-triple=arm64ec-windows", "%s", "%t.obj");
@@ -1216,7 +1215,6 @@ fn test_arm64ec_range_thunks_s() {
 }
 
 #[test]
-#[ignore = "Step 4: expected success, got exit status: 1"]
 fn test_arm64ec_reloc_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-reloc.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -1273,7 +1271,6 @@ fn test_arm64ec_thin_lib_s() {
 }
 
 #[test]
-#[ignore = "Step 3: expected success, got exit status: 1"]
 fn test_arm64ec_x86_sec_yaml() {
     let Some(mut test) = Case::start("COFF/arm64ec-x86-sec.yaml", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
@@ -1283,7 +1280,7 @@ fn test_arm64ec_x86_sec_yaml() {
 }
 
 #[test]
-#[ignore = "Step 7: expected success, got exit status: 1"]
+#[ignore = "ARM64EC stage 1 covers plain EC images; this also needs ARM64X images, and Bald words its /MACHINE:ARM64EC error itself; see arm64ec.rs"]
 fn test_arm64ec_test() {
     let Some(mut test) = Case::start("COFF/arm64ec.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);

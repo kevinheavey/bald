@@ -1122,6 +1122,8 @@ bald-pe-incr-record = { path = "crates/bald-pe-incr-record", version = "1.0.0" }
 bald-pe-incr-record-types = { path = "crates/bald-pe-incr-record-types", version = "2.0.0" }
 bald-pe-incr-referenced = { path = "crates/bald-pe-incr-referenced", version = "2.0.0" }
 bald-pe-archive-offers = { path = "crates/bald-pe-archive-offers", version = "1.0.0" }
+bald-pe-arm64ec-order = { path = "crates/bald-pe-arm64ec-order", version = "1.0.0" }
+bald-pe-arm64ec = { path = "crates/bald-pe-arm64ec", version = "1.0.0" }
 bald-pe-incr-refs = { path = "crates/bald-pe-incr-refs", version = "3.0.0" }
 bald-pe-incr-reserve = { path = "crates/bald-pe-incr-reserve", version = "3.0.0" }
 bald-pe-incr-root-patch = { path = "crates/bald-pe-incr-root-patch", version = "1.0.0" }
