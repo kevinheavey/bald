@@ -554,6 +554,9 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     // relocation against the output's symbol table.
     let record_origins = emit_symtab && (incremental_recording || emit_relocs);
     let sec_shndx = if emit_symtab { bald_layout_segments::header_indices(outsecs, order) } else { Vec::new() };
+    // RELRO sections, which `file` skips, precede the default script's `_edata`.
+    let in_relro = |s: &&&OutputSection| !lld && !s.is_nobits() && (relro_range.0..relro_range.1).contains(&s.addr);
+    let data_owner = file.into_iter().chain(image.iter().filter(in_relro)).max_by_key(|s| s.addr);
     let virtual_owner = |enabled: bool, value: u64, section: Option<&&OutputSection>| {
         enabled
             .then(|| {
@@ -609,7 +612,7 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
         empty_bound_owners: if script.is_none_or(|script| script.default_precedes || script.insert().is_some()) {
             [
                 virtual_owner(end_at_bss, image_end, image.last()),
-                virtual_owner(empty_data, file_backed_end, file),
+                virtual_owner(empty_data, file_backed_end, data_owner),
                 virtual_owner(empty_bss, bss_start, image.iter().rfind(before_bss)),
             ]
         } else {
