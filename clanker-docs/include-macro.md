@@ -32,10 +32,18 @@ dependency checks that crates and modules give.
 
 - Code that two places need goes in a crate, often a small one. Bald already
   splits work into many narrow crates, and `scripts/check-crate-size.py`
-  pushes in the same direction. When a proof needs different dependencies
-  than production, make the swap explicit: use `kani::stub`, or make the code
-  generic over the part being swapped. Don't rebuild it against shadowed
-  names.
+  pushes in the same direction.
+- When a proof needs different dependencies than production, make the swap
+  an interface the compiler checks. Don't rebuild the code against shadowed
+  names. Most of these proofs swap types (a scheduler such as `Par`, or
+  `Vec`), and `kani::stub` can't do that because it only replaces functions.
+  Make the code generic over a scheduler trait instead: production passes
+  `bald_par::Par`, and the proof passes a scheduler that picks the chunking
+  and order adversarially (see the three-chunk, reversible `Par` in
+  `bald-bucket-sort/src/proofs.rs`). For the small, fixed-capacity `Vec`
+  models, first check whether Kani can handle std `Vec` within the proof's
+  bounds; keep a model only if measurement shows it's needed, and pass it as
+  an explicit type.
 - A test that needs internals belongs in that crate's unit tests, or the code
   it needs becomes public API in a crate the test can depend on.
 - An expression fragment becomes a function.
