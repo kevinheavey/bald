@@ -71,7 +71,6 @@ fn emit_llvm() {
 }
 
 #[test]
-#[ignore = "LLVMgold exits successfully before Bald's isolated plugin host can report disable-output"]
 fn emit_llvm_disable_output() {
     let Some(t) = Case::assembled("X86/emit-llvm.ll", &["llvm-as"]) else { return };
     t.link_x86_64(&["--plugin-opt=disable-output", "-shared", "tmp.o", "-o", "tmp4.o"]);

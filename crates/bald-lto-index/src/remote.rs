@@ -84,6 +84,11 @@ impl Remote {
         // A host that closed its end but is still running would never exit.
         let _ = self.child.kill();
         match self.child.wait() {
+            Ok(status) if status.success() => {
+                // The plugin ended the link (LLVMgold under `disable-output`), as it would end GNU ld.
+                let _ = bald_env::isolated::complete();
+                std::process::exit(0)
+            }
             Ok(status) => error.context(format!("the LTO plugin host exited ({status}) before answering")),
             Err(_) => error,
         }
