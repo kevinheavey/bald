@@ -337,6 +337,22 @@ Decisions and fixes from the pilot:
   searches `/usr/lib/llvm` slots and the fallback accepts `lib64`; inside the
   replay root the probe links. Replays of LLVM bitcode in LLD mode still
   lack the plugin in the sandbox; treat those mismatches as environment.
+- **Second test run (2026-12-19).** Every package with tests whose full-run
+  build took under 60 s and that the first sample did not cover: 2,440
+  packages, 14 workers, Bald 4d9c3ed839, 3 h. 2,349 `same`, 63 skipped
+  (mostly a GHC slot conflict in Haskell test dependencies), 25 timed out in
+  both arms, 3 flaky (camlidl's parallel test Makefile race, a sysrepo
+  mutex timeout under load, a portage mtime test the reference also fails),
+  no Bald failures. `test-suites.parquet` labels the runs (`run`). The
+  reference arm now captures into the corpus store and records input owners;
+  `test-cases.py` lays it out for `build-dataset.py`, which publishes those
+  links as `origin = test-build` cases (22,879 new in v5, mostly test
+  programs and probes with test options). Test jobs read the binary package
+  pool through a private overlay, and `run-tests.py` refuses a layer store
+  built on another base root: part 2's first-run layers were unshifted and
+  made every dependency install fail at Portage's `/var/lib/portage` chown.
+  `build-sources.py`'s chroot into the base changed `/tmp`'s time, which the
+  published base object includes; it restores it now.
 - **Linker.** LLD is the system linker through a shim; a package that fails is
   rebuilt with GNU ld, and both attempts' links are kept. LLD stops when
   `-L/usr/lib` (32-bit multilib) comes before the 64-bit directory, where GNU
