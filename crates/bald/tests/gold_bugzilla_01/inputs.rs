@@ -35,9 +35,10 @@ fn pr_5990_more_inputs_than_file_descriptors() {
 /// Gold PR 6048: gold crashed on objects from g++ 2.95, whose `.eh_frame`
 /// CIEs use the old "eh" augmentation it cannot parse, when no
 /// `.eh_frame_hdr` was requested. GNU ld and fixed gold link such objects,
-/// copying the unrecognised `.eh_frame` through.
+/// copying the unrecognised `.eh_frame` through. ld.lld, whose rules Bald
+/// follows under the gold name, links it too but cannot build an
+/// `.eh_frame_hdr` from it, and refuses it with `--eh-frame-hdr`.
 #[test]
-#[ignore = "Deliberate choice (gold PR 6048): rejects the pre-GCC-3 \"eh\" CIE augmentation instead of linking the object"]
 fn pr_6048_old_eh_augmentation_links() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm(
@@ -72,12 +73,14 @@ _start:
 .section .note.GNU-stack,"",@progbits
 "#,
     );
-    for flags in [&[][..], &["--eh-frame-hdr"][..]] {
-        let out = f.gold(&[flags, &["-o", "eh", "eh.o"]].concat());
+    for (flags, lld) in [(&[][..], true), (&[][..], false), (&["--eh-frame-hdr"][..], false)] {
+        let args = [flags, &["-o", "eh", "eh.o"]].concat();
+        let out = if lld { f.gold(&args) } else { f.bfd(&args) };
         assert!(out.status.success(), "link with {flags:?} failed:\n{}", stderr(&out));
         let (_, _, size) = f.section("eh", ".eh_frame").expect("output .eh_frame");
         assert!(size >= 0x30, ".eh_frame lost the CIE/FDE: size {size:#x}");
     }
+    assert!(!f.gold(&["--eh-frame-hdr", "-o", "eh", "eh.o"]).status.success());
 }
 
 /// Gold PR 6584: gold gave the `.data` section it makes for a `-b binary`

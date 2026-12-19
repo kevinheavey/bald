@@ -123,7 +123,9 @@ pub fn collect_with_policy<'link>(
                 parse_section::<false>(files, resolution, placements, section, obj, policy)
             };
             match parsed {
-                Err(_) if !policy.lld => {
+                // ld.lld reads the augmentation only for `.eh_frame_hdr`, so
+                // without one it links a CIE it cannot parse (g++ 2.95's "eh").
+                Err(_) if !policy.lld || !policy.header => {
                     if policy.header {
                         diagnostics.warn(format_args!(
                             "error in {}(.eh_frame); no .eh_frame_hdr table will be created",
