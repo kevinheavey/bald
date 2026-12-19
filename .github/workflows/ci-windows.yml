@@ -36,14 +36,15 @@ jobs:
           - {job: windows, shard: '1'}
           - {job: windows-linker-2, shard: '2'}
           - {job: windows-linker-3, shard: '3'}
-          - {job: windows-workspace}
+          - {job: windows-workspace, workspace_shard: '1'}
+          - {job: windows-workspace-2, workspace_shard: '2'}
           - {job: windows-release}
           - {job: windows-clippy}
     runs-on: windows-2025
     # An uncached PE LTO runtime build adds about 30 minutes on a 4-core runner,
     # so allow every matrix job time to build it on a cache miss. Building
     # every crate's integration tests takes the workspace job longer still.
-    timeout-minutes: ${{ matrix.job == 'windows-workspace' && 180 || 120 }}
+    timeout-minutes: ${{ matrix.workspace_shard && 180 || 120 }}
     env:
       # The test profile builds many small crates in parallel.
       CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
@@ -83,18 +84,18 @@ jobs:
       # Only the workspace crates: Windows creates processes slowly, and the
       # linker shards ran 12-13% longer under nextest's process per test.
       - uses: ./.github/actions/nextest
-        if: matrix.job == 'windows-workspace'
+        if: matrix.workspace_shard
       # Keep large Cargo builds in artifacts. Only the run ID goes
       # into the branch-scoped cache, alongside the existing compiler cache.
       - name: Identify compatible Windows Cargo builds
-        if: matrix.shard || matrix.job == 'windows-workspace' || matrix.job == 'windows-release'
+        if: matrix.shard || matrix.workspace_shard || matrix.job == 'windows-release'
         id: snapshot
         shell: bash
         env:
           # Match the path windows-pe-lto publishes after setup.
           LLVM_CONFIG: ${{ runner.temp }}\pe-lto-llvm\install\bin\llvm-config.exe
-          SUITE: ${{ matrix.shard && 'linker' || matrix.job == 'windows-release' && 'release' || 'workspace' }}
-          CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/windows-native-tests.toml', '.github/actions/pinned-windows/**', '.github/actions/windows-pe-lto/**', 'scripts/ci-install-windows-llvm.ps1', 'scripts/build-pe-llvm-sdk.py', 'scripts/windows-env.ps1', 'scripts/ci/windows-test-inputs.py') }}
+          SUITE: ${{ matrix.shard && 'linker' || matrix.job == 'windows-release' && 'release' || format('workspace-{0}', matrix.workspace_shard) }}
+          CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/windows-native-tests.toml', '.github/actions/pinned-windows/**', '.github/actions/windows-pe-lto/**', 'scripts/ci-install-windows-llvm.ps1', 'scripts/build-pe-llvm-sdk.py', 'scripts/windows-env.ps1', 'scripts/ci/windows-test-inputs.py', 'scripts/ci/workspace-test-packages.py') }}
         run: &identify_windows_build |
           [[ -n "${ImageVersion:-}" ]] || exit 0
           stamp=$(printf '%s\0' "$ImageVersion" "$RUNNER_ARCH" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$USERPROFILE" \
@@ -205,9 +206,15 @@ jobs:
           rustup show active-toolchain
           rustc --version --verbose
           uv run --managed-python --script scripts/reference_lld.py lld-link
+      - uses: ./.github/actions/windows-rust-cache
+        if: matrix.job == 'windows-clippy'
+        with:
+          key-prefix: bald-windows-clippy-sccache-v1
       - name: Clippy
         if: matrix.job == 'windows-clippy'
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: cargo clippy --config 'build.rustc-wrapper="sccache"' --workspace --all-targets --locked -- -D warnings
       - &check_llvm_inputs
         name: Check LLVM inputs for Windows Cargo builds
         if: steps.snapshot.outputs.name
@@ -227,7 +234,7 @@ jobs:
       # config when we also restore and save compiler outputs. A restored
       # Cargo build would otherwise pay for a cache miss on every changed crate.
       - uses: ./.github/actions/windows-rust-cache
-        if: matrix.shard || matrix.job == 'windows-workspace'
+        if: matrix.shard || matrix.workspace_shard
         with:
           key-prefix: ${{ matrix.shard && 'bald-native-tests-sccache-v1' || 'bald-workspace-tests-sccache-v1' }}
           transfer: ${{ steps.prepare.outputs.restored != 'true' }}
@@ -273,7 +280,7 @@ jobs:
       - name: Workspace tests
         # Every other crate's unit and integration tests, as the Linux and
         # macOS workspace jobs run them; the linker's own run below.
-        if: matrix.job == 'windows-workspace'
+        if: matrix.workspace_shard
         # Match the shell and PATH used for the later Cargo inventory. The
         # LLVM build script watches PATH, including PowerShell's directory.
         shell: pwsh
@@ -282,13 +289,16 @@ jobs:
           BALD_INTERNAL_REPLACE_SPACING: "0"
           CARGO_BUILD_BUILD_DIR: D:/b
           BALD_REQUIRE_NATIVE_LTO: "1"
+          WORKSPACE_SHARD: ${{ matrix.workspace_shard }}
         run: |
           . .\scripts\windows-env.ps1 -Quiet
           $config = @()
           if ('${{ steps.prepare.outputs.restored }}' -ne 'true') {
             $config = @('--config', '.github/windows-native-tests.toml')
           }
-          cargo nextest run @config --cargo-profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast
+          $excludes = @(python scripts/ci/workspace-test-packages.py --glob $env:WORKSPACE_SHARD 2)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo nextest run @config --cargo-profile ci-test --locked --workspace @excludes --tests --no-fail-fast
           exit $LASTEXITCODE
       # Save a successful compilation before the tests run. A failing test
       # must still fail the job, but the next run can reuse its dependencies.
@@ -317,7 +327,7 @@ jobs:
           cargo test @config --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald @targets --no-fail-fast -- --nocapture
           exit $LASTEXITCODE
       - name: Upload test report
-        if: ${{ !cancelled() && matrix.job == 'windows-workspace' }}
+        if: ${{ !cancelled() && matrix.workspace_shard }}
         uses: actions/upload-artifact@v7
         with:
           name: junit-${{ matrix.job }}
@@ -332,8 +342,8 @@ jobs:
         env:
           # The shared linker snapshot takes ~12s to pack and upload. Refresh
           # it after a broad relink (shard 2 has 120 test executables) so
-          # all three jobs can reuse the libraries. Workspace builds are 10x larger.
-          MIN_REBUILT: ${{ matrix.job == 'windows-linker-2' && '100' || '1000' }}
+          # all three jobs can reuse the libraries. Workspace shards are 5x larger.
+          MIN_REBUILT: ${{ matrix.job == 'windows-linker-2' && '100' || '500' }}
         run: |
           # inputs.json is written after extraction. Count only libraries
           # and executables Cargo has rebuilt since then, on both architectures.
@@ -351,6 +361,7 @@ jobs:
           PROFILE: ${{ steps.snapshot.outputs.profile }}
           REFRESH: ${{ steps.stats.outputs.refresh }}
           JOB: ${{ matrix.job }}
+          WORKSPACE_SHARD: ${{ matrix.workspace_shard }}
           CARGO_BUILD_BUILD_DIR: D:/b
           CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
           CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
@@ -361,7 +372,9 @@ jobs:
             $temp = $env:RUNNER_TEMP
             if ($env:REFRESH -ne 'true' -and (Get-Item "$temp/windows-build.tar.zst").Length -lt 3GB) { exit 0 }
             if ($env:RUNNER_ARCH -eq 'X64') { . .\scripts\windows-env.ps1 -Quiet }
-            cargo test --profile ci-test --locked --workspace --exclude bald --tests --no-run --message-format=json-render-diagnostics > "$temp/artifacts.jsonl"
+            $excludes = @(python scripts/ci/workspace-test-packages.py --glob $env:WORKSPACE_SHARD 2)
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            cargo test --profile ci-test --locked --workspace @excludes --tests --no-run --message-format=json-render-diagnostics > "$temp/artifacts.jsonl"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           python scripts/ci/windows-build.py report
@@ -419,7 +432,7 @@ jobs:
           COMPILE_ONLY: "0"
         run: *linker_tests
       - name: Report compiler cache statistics
-        if: (matrix.shard || matrix.job == 'windows-workspace') && steps.prepare.outputs.restored != 'true'
+        if: ((matrix.shard || matrix.workspace_shard) && steps.prepare.outputs.restored != 'true') || matrix.job == 'windows-clippy'
         shell: bash
         run: sccache --stop-server || true
 
@@ -437,7 +450,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [windows-arm64, windows-arm64-clippy]
+        include:
+          - {job: windows-arm64, workspace_shard: '1'}
+          - {job: windows-arm64-2, workspace_shard: '2'}
+          - {job: windows-arm64-clippy}
     runs-on: windows-11-arm
     timeout-minutes: 180
     env:
@@ -451,16 +467,16 @@ jobs:
         with:
           arch: arm64
       - name: Install uv
-        if: matrix.job == 'windows-arm64'
+        if: matrix.workspace_shard
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           resolution-strategy: lowest
           enable-cache: false
       - name: Install uv-managed Python
-        if: matrix.job == 'windows-arm64'
+        if: matrix.workspace_shard
         run: uv python install
       - uses: ./.github/actions/nextest
-        if: matrix.job == 'windows-arm64'
+        if: matrix.workspace_shard
       # The LTO helper must share LLVM's runtime with libLTO: a shared SDK,
       # which the image's static C:\Program Files\LLVM is not. As the npm
       # release's win32-arm64 build, use MSYS2's (it also brings clang and
@@ -496,16 +512,20 @@ jobs:
           rustc --version --verbose
           rustc --version --verbose | grep -q 'host: aarch64-pc-windows-msvc'
           "$LLVM_CONFIG" --host-target --version --shared-mode lto all-targets
+      - uses: ./.github/actions/windows-rust-cache
+        if: matrix.job == 'windows-arm64-clippy'
+        with:
+          key-prefix: bald-arm64-clippy-sccache-v1
       - name: Clippy
         if: matrix.job == 'windows-arm64-clippy'
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --config 'build.rustc-wrapper="sccache"' --workspace --all-targets --locked -- -D warnings
       - name: Identify compatible Windows Cargo builds
-        if: matrix.job == 'windows-arm64' && steps.sdk.outputs.digest
+        if: matrix.workspace_shard && steps.sdk.outputs.digest
         id: snapshot
         shell: bash
         env:
-          SUITE: arm64-workspace
-          CONFIG: ${{ steps.sdk.outputs.digest }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/windows-native-tests.toml', '.github/actions/pinned-windows/**', 'scripts/ci/windows-test-inputs.py') }}
+          SUITE: arm64-workspace-${{ matrix.workspace_shard }}
+          CONFIG: ${{ steps.sdk.outputs.digest }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/windows-native-tests.toml', '.github/actions/pinned-windows/**', 'scripts/ci/windows-test-inputs.py', 'scripts/ci/workspace-test-packages.py') }}
         run: *identify_windows_build
       - *find_windows_build
       - *read_windows_build
@@ -513,23 +533,26 @@ jobs:
       - *prepare_windows_build
       - *check_llvm_inputs
       - uses: ./.github/actions/windows-rust-cache
-        if: matrix.job == 'windows-arm64'
+        if: matrix.workspace_shard
         with:
           key-prefix: bald-arm64-workspace-sccache-v1
           transfer: ${{ steps.prepare.outputs.restored != 'true' }}
       - name: Workspace tests
-        if: matrix.job == 'windows-arm64'
+        if: matrix.workspace_shard
         shell: pwsh
         env:
           CARGO_BUILD_BUILD_DIR: D:/b
           CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
           CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
+          WORKSPACE_SHARD: ${{ matrix.workspace_shard }}
         run: |
           $config = @()
           if ('${{ steps.prepare.outputs.restored }}' -ne 'true') {
             $config = @('--config', '.github/windows-native-tests.toml')
           }
-          cargo nextest run @config --cargo-profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast
+          $excludes = @(python scripts/ci/workspace-test-packages.py --glob $env:WORKSPACE_SHARD 2)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo nextest run @config --cargo-profile ci-test --locked --workspace @excludes --tests --no-fail-fast
           exit $LASTEXITCODE
       - *test_build_stats
       - *build_exclusions
@@ -537,7 +560,7 @@ jobs:
       - *publish_windows_build
       - *remember_windows_build
       - name: Report compiler cache statistics
-        if: matrix.job == 'windows-arm64' && steps.prepare.outputs.restored != 'true'
+        if: (matrix.workspace_shard && steps.prepare.outputs.restored != 'true') || matrix.job == 'windows-arm64-clippy'
         shell: bash
         run: sccache --stop-server || true
 

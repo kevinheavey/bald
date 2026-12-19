@@ -88,10 +88,9 @@ jobs:
       - name: Release builds and validation harnesses
         id: release
         run: |
-          BALD_RELEASE_RUSTC_WRAPPER=sccache scripts/test-all.sh --release-checks
+          RUSTC_WRAPPER=sccache BALD_RELEASE_RUSTC_WRAPPER=sccache scripts/test-all.sh --release-checks
           python3 scripts/test_validator_candidate.py
-          RUSTC_WRAPPER=sccache cargo build --locked --release -p bald-validate
-          RUSTC_WRAPPER=sccache cargo build --locked --release -p bald-validate-capture --example link_snapshot
+          RUSTC_WRAPPER=sccache cargo build --locked --release -p bald-validate -p bald-validate-capture --bin bald-validate --example link_snapshot
           # Cargo's dep-info points into the build runner's own source tree.
           python3 scripts/check-validator-dependencies.py --built target/release/bald-validate target/release/bald-elf
           # A multiline upload path can mix host and container temp paths.
@@ -186,20 +185,47 @@ jobs:
           python3 scripts/test_validator_dependencies.py
           # Cargo metadata populates this fresh runner's registry before the offline mutations.
           python3 scripts/check-validator-dependencies.py
-          python3 scripts/check-validator-mutations.py
+          static_dir="$(mktemp -d)"
+          trap 'rm -rf "$static_dir"' EXIT
+          pids=()
+          python3 scripts/check-validator-mutations.py >"$static_dir/0.log" 2>&1 &
+          pids+=($!)
           python3 scripts/verify-validator-floors.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
-            --snapshot "$PWD/target/release/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR" --edits --runs 0
-          python3 scripts/verify-static-link-core.py --linker target/release/bald-elf --validator target/release/bald-validate
+            --snapshot "$PWD/target/release/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR" --edits --runs 0 >"$static_dir/1.log" 2>&1 &
+          pids+=($!)
+          python3 scripts/verify-static-link-core.py --linker target/release/bald-elf --validator target/release/bald-validate >"$static_dir/2.log" 2>&1 &
+          pids+=($!)
           python3 scripts/verify-validator-edits.py --linker target/release/bald-elf --validator target/release/bald-validate \
-            --snapshot target/release/examples/link_snapshot
-          python3 scripts/verify-static-relink-closure.py --binary "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
-          python3 scripts/verify-validator-publication.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
+            --snapshot target/release/examples/link_snapshot >"$static_dir/3.log" 2>&1 &
+          pids+=($!)
+          python3 scripts/verify-static-relink-closure.py --binary "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR" >"$static_dir/4.log" 2>&1 &
+          pids+=($!)
+          python3 scripts/verify-validator-publication.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR" >"$static_dir/5.log" 2>&1 &
+          pids+=($!)
+          failed=0
+          for i in "${!pids[@]}"; do
+            rc=0
+            wait "${pids[$i]}" || rc=$?
+            cat "$static_dir/$i.log"
+            if [[ "$rc" != 0 ]]; then failed=$rc; fi
+          done
+          exit "$failed"
       - name: Validate archive selection and replacement
         id: archives
         run: |
-          python3 scripts/verify-validator-archive-alias.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
+          archive_dir="$(mktemp -d)"
+          trap 'rm -rf "$archive_dir"' EXIT
+          python3 scripts/verify-validator-archive-alias.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR" >"$archive_dir/0.log" 2>&1 &
+          p0=$!
           python3 scripts/verify-validator-archive-edits.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
-            --snapshot "$PWD/target/release/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
+            --snapshot "$PWD/target/release/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR" >"$archive_dir/1.log" 2>&1 &
+          p1=$!
+          rc0=0 rc1=0
+          wait "$p0" || rc0=$?
+          cat "$archive_dir/0.log"
+          wait "$p1" || rc1=$?
+          cat "$archive_dir/1.log"
+          [[ "$rc0" == 0 && "$rc1" == 0 ]]
       - name: Validate hosted ELF links from their input objects
         id: hosted
         run: |
@@ -302,7 +328,7 @@ jobs:
             --validator "$BALD_INTERNAL_TEST_VALIDATOR"
       - *verify
 
-  histories:
+  histories-cargo:
     needs: release
     runs-on: ubuntu-24.04
     container: *container
@@ -326,7 +352,7 @@ jobs:
         id: start-cache
         run: |
           export SCCACHE_DIR="$RUNNER_TEMP/deep-histories-sccache"
-          export SCCACHE_CACHE_SIZE=1500M
+          export SCCACHE_CACHE_SIZE=1G
           export SCCACHE_IDLE_TIMEOUT=0
           {
             echo "SCCACHE_DIR=$SCCACHE_DIR"
@@ -337,7 +363,7 @@ jobs:
           sccache --start-server
       - *download
       - *restore
-      - name: Check published images across interrupted commits
+      - name: Check Cargo and publication histories across interrupted commits
         run: |
           # The Cargo graph history runs offline on a fresh runner.
           cargo fetch --locked --target x86_64-unknown-linux-gnu
@@ -351,12 +377,11 @@ jobs:
             --linker target/ci-test/bald-elf --validator target/release/bald-validate \
             --snapshot target/release/examples/link_snapshot
           probes="$(mktemp -d)"
-          planned=(cargo-native cargo-native.abort cargo-native.unwind cargo-graph minigzip shared-zlib
-                   thinlto thinlto.thin thinlto.full ninja)
+          planned=(cargo-native cargo-native.abort cargo-native.unwind cargo-graph)
           attempted=0
           completed=0
           summarize_histories() {
-            echo "Linux rebuilds completed $completed of $attempted attempted and ${#planned[@]} planned." >> "$GITHUB_STEP_SUMMARY"
+            echo "Linux Cargo rebuilds completed $completed of $attempted attempted and ${#planned[@]} planned." >> "$GITHUB_STEP_SUMMARY"
             rm -rf "$probes"
           }
           trap summarize_histories EXIT
@@ -394,8 +419,96 @@ jobs:
           check_history cargo-graph --commit-crash \
             --linker target/ci-test/bald-elf --validator target/release/bald-validate \
             --snapshot target/release/examples/link_snapshot --json "$probes/graph.json"
+          test "$completed" -eq "${#planned[@]}"
+      - *verify
+      - *stop_sccache
+      - name: Save histories compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/deep-histories-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+
+  histories-native:
+    needs: release
+    runs-on: ubuntu-24.04
+    container: *container
+    defaults: *defaults
+    timeout-minutes: 60
+    env:
+      MANIFEST_SHA256: ${{ needs.release.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - *install_sccache
+      - name: Restore histories compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/deep-histories-sccache
+          key: deep-histories-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            deep-histories-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start histories compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/deep-histories-sccache"
+          export SCCACHE_CACHE_SIZE=1G
+          export SCCACHE_IDLE_TIMEOUT=0
+          {
+            echo "SCCACHE_DIR=$SCCACHE_DIR"
+            echo "SCCACHE_CACHE_SIZE=$SCCACHE_CACHE_SIZE"
+            echo "SCCACHE_IDLE_TIMEOUT=$SCCACHE_IDLE_TIMEOUT"
+            echo "CARGO_INCREMENTAL=0"
+          } >> "$GITHUB_ENV"
+          sccache --start-server
+      - *download
+      - *restore
+      - name: Check native C/C++ and LTO histories
+        run: |
+          RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test -p bald-elf -p bald-env --no-default-features --features bald-env/test-hooks
+          probes="$(mktemp -d)"
+          planned=(minigzip shared-zlib thinlto thinlto.thin thinlto.full ninja)
+          attempted=0
+          completed=0
+          summarize_histories() {
+            echo "Linux native rebuilds completed $completed of $attempted attempted and ${#planned[@]} planned." >> "$GITHUB_STEP_SUMMARY"
+            rm -rf "$probes"
+          }
+          trap summarize_histories EXIT
+          check_history() {
+            local name=$1
+            shift
+            test "$name" = "${planned[attempted]}"
+            attempted=$((attempted + 1))
+            local log="$probes/$name.log"
+            echo "::group::$name"
+            printf '%q ' python3 "scripts/verify-validator-${name%%.*}.py" "$@"
+            echo
+            set -o pipefail
+            if python3 "scripts/verify-validator-${name%%.*}.py" "$@" 2>&1 | tee "$log"; then
+              completed=$((completed + 1))
+              echo "* $name passed" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::endgroup::"
+              echo "* $name failed. See its command and diagnostic in the job log." >> "$GITHUB_STEP_SUMMARY"
+              return 1
+            fi
+            echo "::endgroup::"
+            # Display observed paths separately from the pass/fail decision.
+            awk '{for(i=1;i<=NF;i++) if ($i ~ /^(startup|patch-link|replace-link|null-link|interrupted)$/) {rows[$i]++; break}}
+                 END {for (route in rows) print "  * " route, rows[route]}' "$log" >> "$GITHUB_STEP_SUMMARY"
+          }
           curl -fsSL --retry 3 -o "$probes/zlib.tar.gz" \
-            https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz
+            https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz &
+          p_zlib=$!
+          curl -fsSL --retry 3 -o "$probes/ninja.tar.gz" \
+            https://deb.debian.org/debian/pool/main/n/ninja-build/ninja-build_1.12.1.orig.tar.gz &
+          p_ninja=$!
+          curl -fsSL --retry 3 -o "$probes/gtest.tar.gz" \
+            https://deb.debian.org/debian/pool/main/g/googletest/googletest_1.16.0.orig.tar.gz &
+          p_gtest=$!
+          wait "$p_zlib"
           # The harness verifies the pinned archive before extraction.
           check_history minigzip --commit-crash \
             --linker target/ci-test/bald-elf --validator target/release/bald-validate \
@@ -416,22 +529,13 @@ jobs:
               --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" \
               --destination "$probes/ir-$mode"
           done
-          curl -fsSL --retry 3 -o "$probes/ninja.tar.gz" \
-            https://deb.debian.org/debian/pool/main/n/ninja-build/ninja-build_1.12.1.orig.tar.gz
-          curl -fsSL --retry 3 -o "$probes/gtest.tar.gz" \
-            https://deb.debian.org/debian/pool/main/g/googletest/googletest_1.16.0.orig.tar.gz
+          wait "$p_ninja" "$p_gtest"
           check_history ninja "${tools[@]}" --compiler clang++ --edits \
             --ninja "$(command -v ninja)" --source "$probes/ninja.tar.gz" --gtest "$probes/gtest.tar.gz" \
             --destination "$probes/ninja"
           test "$completed" -eq "${#planned[@]}"
       - *verify
       - *stop_sccache
-      - name: Save histories compiler cache
-        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ runner.temp }}/deep-histories-sccache
-          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   histories-pe:
     needs: release
@@ -536,7 +640,7 @@ jobs:
       - *stop_sccache
 
   candidate:
-    needs: [release, validation, validation-cargo, histories, histories-pe, differential]
+    needs: [release, validation, validation-cargo, histories-cargo, histories-native, histories-pe, differential]
     if: always()
     runs-on: ubuntu-24.04
     container: *container
@@ -561,7 +665,7 @@ jobs:
           PROFILE_HOSTED: ${{ needs.validation.outputs.hosted }}
           PROFILE_CARGO: ${{ needs.validation-cargo.outputs.cargo }}
           PROFILE_CROSS: ${{ needs.validation.outputs.cross }}
-          PROFILE_HISTORIES: ${{ (needs.histories.result == 'success' && needs.histories-pe.result == 'success') && 'success' || 'failure' }}
+          PROFILE_HISTORIES: ${{ (needs.histories-cargo.result == 'success' && needs.histories-native.result == 'success' && needs.histories-pe.result == 'success') && 'success' || 'failure' }}
           PROFILE_DIFFERENTIAL: ${{ needs.differential.result }}
         run: python3 scripts/verify-validator-candidate.py "$RUNNER_TEMP/candidate.json"
       - uses: actions/upload-artifact@v7

@@ -67,12 +67,19 @@ jobs:
         uses: ./.github/actions/linux-release-linker
         with:
           build-image: *release_image
+      - name: Cache RAD debug reader
+        id: rad-cache
+        uses: actions/cache@v5
+        with:
+          path: rad-source/build/radbin
+          key: radbin-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ env.RAD_REVISION }}
       - name: Install validation toolchains
         run: |
           packages=(clang llvm-dev pkg-config libfreetype-dev libx11-dev libxext-dev libxfixes-dev libxrandr-dev libgl-dev libegl-dev)
           bash .github/actions/pinned-ubuntu/prefetch-packages.sh "${packages[@]}"
           sudo apt-get install --no-install-recommends -y "${packages[@]}"
       - name: Build RAD debug reader
+        if: steps.rad-cache.outputs.cache-hit != 'true'
         working-directory: rad-source
         run: bash build.sh clang debug radbin
       - name: Read Bald ELF debug information with RAD
@@ -90,6 +97,11 @@ jobs:
     if: inputs.platform != 'linux'
     runs-on: windows-2025
     timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_DIR: ${{ github.workspace }}/target/rad-windows-sccache
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-windows
@@ -107,9 +119,25 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
+      - uses: ./.github/actions/windows-rust-cache
+        with:
+          key-prefix: bald-rad-windows-sccache-v1
+      - name: Compute RAD Windows cache key
+        id: rad-key
+        shell: bash
+        run: |
+          digest=$(printf '%s\0' "${VCToolsVersion:-}" "${WindowsSDKVersion:-}" | sha256sum | cut -d' ' -f1)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Cache RAD debug reader
+        id: rad-cache
+        uses: actions/cache@v5
+        with:
+          path: rad-source/build/radbin.exe
+          key: radbin-v1-windows-${{ runner.arch }}-${{ env.RAD_REVISION }}-${{ steps.rad-key.outputs.digest }}
       - name: Build PE linker
-        run: cargo build --profile ci-test --locked -p bald-pe --no-default-features
+        run: cargo build --config 'build.rustc-wrapper="sccache"' --profile ci-test --locked -p bald-pe --no-default-features
       - name: Build RAD debug reader
+        if: steps.rad-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           [Environment]::SetEnvironmentVariable('BALD_NATIVE_LLVM', 'C:\Program Files\LLVM', 'User')
@@ -124,8 +152,14 @@ jobs:
           $env:BALD_RAD_WORK = "$env:RUNNER_TEMP/rad-readers"
           $env:BALD_RAD_BINARY = "target/ci-test/bald-pe.exe"
           $env:BALD_RAD_READER = "rad-source/build/radbin.exe"
-          cargo test --locked -p bald-test-support-drivers --test rad_reader rad_reads_pdb -- --ignored
+          cargo test --config 'build.rustc-wrapper="sccache"' --locked -p bald-test-support-drivers --test rad_reader rad_reads_pdb -- --ignored
           exit $LASTEXITCODE
+      - name: Report compiler cache statistics
+        if: always()
+        shell: bash
+        run: |
+          sccache --show-stats || true
+          sccache --stop-server || true
       - name: Preserve RAD PDB dump
         if: always()
         uses: actions/upload-artifact@v7

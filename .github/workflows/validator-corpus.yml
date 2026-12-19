@@ -30,8 +30,7 @@ jobs:
           test -n "$CORPUS" && test -d "$CORPUS" || { echo "Missing BALD_VALIDATOR_CORPUS directory"; exit 1; }
           python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'
           /usr/bin/env time --version
-          cargo build --locked --release -p bald-elf -p bald-validate
-          cargo build --locked --release -p bald-validate-capture --example link_snapshot
+          cargo build --locked --release -p bald-elf -p bald-validate -p bald-validate-capture --bin bald-elf --bin bald-validate --example link_snapshot
       - name: Replay all seven original links and reject stale inputs
         run: |
           python3 scripts/validator-corpus.py --inputs "$CORPUS" \
