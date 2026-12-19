@@ -3243,7 +3243,7 @@ steps, incremental ÷ full 1.073):
   closure of 25k and more lost), between 3.5k and 14.7k of 291k on ruff,
   and past 28k of 563k on typst (48.6k lost): no share fits all three. A
   2.5% bound gave rust-analyzer 0.955 but typst 1.046 (its 2.5% patches
-  won by 75 ms; declined, 45 ms lost). Now the closure's symbol count is
+  won by 75 ms; declined, 45 ms lost). For a time the closure's symbol count was
   the Mach-O edit size in the replace-spaced record (`large_symbols`):
   a patch slower than the full link by more than 50 ms is remembered,
   closures as large are not tried but every 32nd, and the static bound
@@ -3293,6 +3293,18 @@ steps, incremental ÷ full 1.073):
   parallel first which entries could be stale (most lie in no changed
   atom and need no name) did not change the phase's time, and was
   dropped.
+- With both in (December 19 series against the build with the learned
+  limit, outputs equal): rust-analyzer 0.894, typst 0.977, ruff 1.000.
+  Patches now cost ~60-100 ms and 5-8 ms per thousand symbols on all
+  three, and lost to their full links from ~8k of 291k symbols (ruff,
+  2.8%), ~27k of 563k (typst, 4.8%) and ~27k of 1.02M (rust-analyzer,
+  2.7%). A decline adds 42, 111 and 136 ms to the full link, so a patch
+  should run while it loses by less. Over the three series' patches a
+  6% bound cost nothing more than declining exactly those would, 8%
+  67 ms, and 5% or less declined winners. The learned limit is gone; the
+  static bound is 6% (5k floor), checked first against the changed
+  objects' symbol counts from their load commands, before they are
+  parsed (a typst decline spent ~40 ms parsing and selecting).
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about

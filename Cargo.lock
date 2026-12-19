@@ -11577,7 +11577,6 @@ name = "bald-macho-incr"
 version = "1.0.0"
 dependencies = [
  "bald-elf-replace-churn",
- "bald-elf-replace-spaced",
  "bald-fast-relink-plan",
  "bald-input-cache-io",
  "bald-input-cache-state",
@@ -11607,6 +11606,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-patch",
  "bald-macho-patch-snapshot",
+ "bald-macho-read",
  "bald-macho-types",
  "bald-output-clone",
  "bald-output-io",

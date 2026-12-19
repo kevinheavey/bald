@@ -10,7 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-macho-incr-roots.workspace = true
-bald-elf-replace-spaced.workspace = true
 bald-timing.workspace = true
 bald-elf-replace-churn.workspace = true
 bald-fast-relink-plan.workspace = true
@@ -41,6 +40,7 @@ bald-macho-incr-weak-stubs.workspace = true
 bald-macho-input.workspace = true
 bald-macho-patch-snapshot.workspace = true
 bald-macho-types.workspace = true
+bald-macho-read.workspace = true
 bald-output-clone.workspace = true
 bald-output-io.workspace = true
 bald-output-retain.workspace = true

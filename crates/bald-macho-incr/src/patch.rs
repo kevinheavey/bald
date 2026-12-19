@@ -197,6 +197,25 @@ pub fn patch(
             format!("the edit replaces {changed_placed} of {placed} bytes of placed code, more than a patch pays for"),
         ));
     }
+    // Past the share of the image's symbols the policy bounds, the link
+    // runs in full. The changed objects alone, read from their symbol
+    // tables' load commands, can pass it before they are parsed (a typst
+    // decline spent 42 ms there).
+    let pays_symbols = |symbols: u64| {
+        if !policy.incremental_patch_pays_symbols(symbols, u64::from(image.symtab.nsyms)) {
+            return Err(bald_relink_reason::Decline::new(
+                bald_relink_reason::Kind::Performance,
+                format!(
+                    "the objects to place hold {symbols} of the image's {} symbols, more than a patch pays for",
+                    image.symtab.nsyms
+                ),
+            ));
+        }
+        Ok(())
+    };
+    if !data_only {
+        pays_symbols(changed.iter().map(|object| symbol_count(object.data)).sum())?;
+    }
     let maybe_dense =
         cfg!(target_os = "macos") && changed_bytes > 2 << 20 && changed_bytes > u64::from(image.signature.offset) / 4;
     let prepared = if maybe_dense {
@@ -293,24 +312,7 @@ pub fn patch(
         // few objects but many symbols: rustc moving a unit's definitions
         // into members the image never linked.
         let symbols: u64 = objects.iter().map(|object| object.symbols.len() as u64).sum();
-        // A project's patches lose to its full link at a closure size of
-        // their own (ruff's at 2-5% of its symbols, typst's past 5%): past
-        // the bound, or as large as one that lost, the link runs in full.
-        if bald_elf_replace_spaced::Record::of(Some(cache_path)).large_symbols(symbols) {
-            return Err(bald_relink_reason::Decline::new(
-                bald_relink_reason::Kind::Performance,
-                format!("the objects to place hold {symbols} symbols, as many as a patch that lost to a full link"),
-            ));
-        }
-        if !policy.incremental_patch_pays_symbols(symbols, u64::from(image.symtab.nsyms)) {
-            return Err(bald_relink_reason::Decline::new(
-                bald_relink_reason::Kind::Performance,
-                format!(
-                    "the objects to place hold {symbols} of the image's {} symbols, more than a patch pays for",
-                    image.symtab.nsyms
-                ),
-            ));
-        }
+        pays_symbols(symbols)?;
         match bald_macho_incr_place::place::prepare(
             par,
             image.head.arch(),
@@ -891,4 +893,14 @@ pub fn patch(
         );
     });
     Ok(())
+}
+
+/// The symbols an object's symbol table holds, by its load command alone;
+/// none where it cannot be read, as the parse then finds.
+fn symbol_count(data: &[u8]) -> u64 {
+    let Ok(header) = bald_macho_read::read_header(data) else { return 0 };
+    let Ok(mut commands) = bald_macho_read::command_iter(data, &header) else { return 0 };
+    (commands.find(|(_, command, _)| command.cmd == bald_macho_types::LC_SYMTAB))
+        .and_then(|(_, _, bytes)| Some(u64::from(u32::from_le_bytes(bytes.get(12..16)?.try_into().ok()?))))
+        .unwrap_or(0)
 }
