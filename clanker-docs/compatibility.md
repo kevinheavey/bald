@@ -475,6 +475,14 @@ reference linkers and known limitations.
 
 ### Incremental layout
 
+- Accepted difference (user decision 2026-12-19): the default incremental
+  ELF layout differs from GNU ld's and LLD's on purpose. It keeps spare PT_NULL
+  program headers, leaves 64 KiB of room between sections, and writes
+  `.eh_frame_hdr`/PT_GNU_EH_FRAME even without `--eh-frame-hdr` (compiler
+  drivers pass it anyway). Nothing loader-visible changes for the worse; files
+  are a little larger. `--no-incremental` gives the plain layout, which
+  upstream test suites compare (`BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL=0`).
+
 The layout used for patch relinks and the cache used for replaying unchanged
 output are separate controls. Use `--cache=0` when you need a link to run
 without reusing saved state. With caching enabled, an unchanged ELF, Mach-O,
