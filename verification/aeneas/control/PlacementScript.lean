@@ -49,19 +49,19 @@ def tests (t : Table) := writes t [
     .move "_595" .other,.move "_596" .u64,.move "_603" .u64,.move "_604" .u64,.move "_605" .u64,
     .move "_606" .other,.move "_607" .other,.move "_608" .other,.move "_609" .other,
     .move "_610" .other,.move "_611" .other,.move "_612" .other]),
-  (426,"_621",.cast .u64 (.move "_622" .usize)),
-  (426,"_627",.use (.copy "_621" .u64)),
-  (426,"_626",.construct "core::option::Option<u64>" (some 1) [.move "_627" .u64]),
-  (428,"_629",.use (.copy "_621" .u64)),
-  (428,"_630",.use (.copy "_107" .u64)),
-  (428,"_628",.binary .ne (.move "_629" .u64) (.move "_630" .u64)),
-  (429,"_633",.use (.copy "_122" .u64)),
-  (429,"_634",.use (.copy "_107" .u64)),
-  (429,"_632",maximum "_633" "_634"),
-  (430,"_635",.use (.copy "_621" .u64)),
-  (430,"_631",maximum "_632" "_635"),
-  (431,"_122",.use (.move "_631" .u64)),
-  (434,"_638",maximum "_639" "_640")]
+  (429,"_622",.cast .u64 (.move "_623" .usize)),
+  (429,"_628",.use (.copy "_622" .u64)),
+  (429,"_627",.construct "core::option::Option<u64>" (some 1) [.move "_628" .u64]),
+  (431,"_630",.use (.copy "_622" .u64)),
+  (431,"_631",.use (.copy "_107" .u64)),
+  (431,"_629",.binary .ne (.move "_630" .u64) (.move "_631" .u64)),
+  (432,"_634",.use (.copy "_122" .u64)),
+  (432,"_635",.use (.copy "_107" .u64)),
+  (432,"_633",maximum "_634" "_635"),
+  (433,"_636",.use (.copy "_622" .u64)),
+  (433,"_632",maximum "_633" "_636"),
+  (434,"_122",.use (.move "_632" .u64)),
+  (437,"_639",maximum "_640" "_641")]
 
 theorem comparisons : tests data_fn_assign := by decide +kernel
 
@@ -88,7 +88,7 @@ theorem fitsTable (requested reserved : Nat) :
   exact ⟨rfl, Nat.min_le_right _ _⟩
 
 def restarts : IO Unit := do
-  require fn_assign [(166,"::eq"),(168,"::eq"),(172,"::is_some_and"),(174,"::is_some"),(426,"::eq")]
+  require fn_assign [(166,"::eq"),(168,"::eq"),(172,"::is_some_and"),(174,"::is_some"),(429,"::eq")]
   let same := [0,2,4,6]
   decisions "script snapshot" fn_same 4
     (fun b => same.zipIdx.map fun (pc,i) => (pc,bit (b i)))
@@ -104,20 +104,20 @@ def restarts : IO Unit := do
     [(179,"const true",(true,true)), (181,"<=",(false,true)),
      (182,"const false",(false,false)), (190,"const false",(false,false))]
     {entry := 164,stop := [191]} gates
-  sequences "segment floor" fn_assign 2 (fun b => [(427,bit (b 0)), (428,bit (b 1))])
+  sequences "segment floor" fn_assign 2 (fun b => [(430,bit (b 0)), (431,bit (b 1))])
     (fun b =>
       let n := if b 1 then 8 else 9
       if Mir.bump 3 n 9 (if b 0 then some 9 else none) == 3 then []
       else ["floor","actual","store"])
-    [(429,"::max","floor"),(430,"::max","actual"),(431,"move _631","store")]
-    {entry := 427, stop := [434]} [427,428]
+    [(432,"::max","floor"),(433,"::max","actual"),(434,"move _632","store")]
+    {entry := 430, stop := [437]} [430,431]
   rejectChanges data_fn_assign tests [
     (40,"_131",.construct "core::ops::range::Range<i32>" none [.int .i32 0,.int .i32 7]),
     (181,"_374",.binary .lt (.move "_405" .u64) (.move "_407" .u64)),
     (353,"_599",maximum "_600" "_601"),
     (354,"_596",.call "core::option::{core::option::Option<T>}::map_or"
       [.move "_597" .other,.move "_600" .u64,.move "_602" .other]),
-    (430,"_631",maximum "_632" "_634")]
+    (433,"_632",maximum "_633" "_635")]
 
 /-- These mutations complement the all-input functional proof of eval.
 They test that the same operator and driver select the same Rust arm. -/

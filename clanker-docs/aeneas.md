@@ -141,3 +141,45 @@ that never return are outside those trace tables. [Program digests](../verificat
 make changes to the emitted code visible even when the event language is
 unchanged. Review changes in the Rust bodies and the corresponding views
 before updating a digest.
+
+## Building the tools in a cloud session (2026-12-19)
+
+None of the tools come preinstalled, but the pinned set builds in about 25
+minutes on four cores, following [the build steps](../.github/actions/aeneas/action.yml).
+Check out the fork and Charon at their pins. Then run the three jobs in
+parallel:
+
+- `rustup toolchain install nightly-2026-11-25` with rustc-dev, llvm-tools
+  and rust-src, then build Charon's `charon` and `charon-driver`.
+- `opam switch create aeneas 5.3.0` and the fork's opam dependencies.
+- elan, Lean 4.36.0, `lake exe cache get` and `lake build` in `backends/lean`.
+
+Run `make check-charon` before `dune build`. It prepares the `charon` OCaml
+library that Aeneas links against; without it dune fails with
+`Library "charon" not found`. Put `~/.elan/bin` on `PATH` for the checks.
+The local digests matched CI's byte for byte.
+
+## Digest updates and stale pins (2026-12-19)
+
+The check had failed on main since 2026-12-18. When a digest changes, the
+script stops before any proof runs, so two separate problems were hidden
+behind the digest failure:
+
+- **Renames.** Moving `GotEntry`, `GotTarget`, `AuthEntry`, `IpltTable`,
+  `IpltSlotId`, `CacheOutputIdentity` and `PopulatingMap` into their own
+  crates changed 12 programs. Generating the same files at the merge base
+  and mapping the old paths to the new ones made every file match byte for
+  byte, so only the digests changed. Check a refactor the same way: generate
+  at both commits, normalize the moved paths, and expect no other
+  difference.
+- **A real code change.** `bald_layout_script_pass::assign` gained
+  `if short_table { header_floor = real_headers.min(phnum); }`. That
+  inserted three blocks and one local before the segment-floor update, so
+  `PlacementScript.lean`'s pinned writes from block 426 on pointed at the
+  wrong rows (`decide` refuted `tests data_fn_assign`). The pins moved to
+  blocks 429–437 and locals `_622` on. The proofs don't cover the new
+  `short_table` branch.
+
+`backend` imports the `DynWireMir` that `wire` compiles, but both ran in the
+same parallel wave. `backend` could start first and fail with "unknown module
+prefix". The `wire_and_backend` group now runs them in order.
