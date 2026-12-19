@@ -132,21 +132,39 @@ jobs:
           CARGO_INCREMENTAL: '0'
         run: scripts/check-relr-proof.sh --images
 
-  cache-admission:
+  kani:
     needs: plan
+    if: needs.plan.outputs.work == 'true'
+    name: ${{ matrix.kind }} (${{ matrix.index }})
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Pinned: see .github/actions/pinned-ubuntu.
     container:
       image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
-      options: --init -v /tmp:/tmp --ulimit core=0
+      # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
+      # job the root powers it has through sudo on the runner itself; /tmp is
+      # the runner's own filesystem, not the container's OverlayFS; no core files
+      # (see .github/actions/pinned-ubuntu).
+      options: --init --privileged -v /tmp:/tmp --ulimit core=0
+    # Container steps default to sh; the jobs' steps are written for bash.
     defaults:
       run:
         shell: bash
+    timeout-minutes: ${{ matrix.kind == 'mutations' && 180 || 90 }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
         with:
-          disable-host-core-handler: 'false'
+          packages: libtcmalloc-minimal4t64
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          resolution-strategy: lowest
+          enable-cache: false
+      - name: Install uv-managed Python
+        run: uv python install
       - &kani_cache
         name: Cache Kani 0.68.0
         id: kani-cache
@@ -184,44 +202,6 @@ jobs:
           echo "$kani_root/cargo/bin" >> "$GITHUB_PATH"
           kani --version
           cargo kani --version
-      - name: Verify cache admission, input invalidation and replacement retry
-        run: python3 verification/link_cache.py
-
-  kani:
-    needs: plan
-    if: needs.plan.outputs.work == 'true'
-    name: ${{ matrix.kind }} (${{ matrix.index }})
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    runs-on: ubuntu-24.04
-    # Pinned: see .github/actions/pinned-ubuntu.
-    container:
-      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
-      # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
-      # job the root powers it has through sudo on the runner itself; /tmp is
-      # the runner's own filesystem, not the container's OverlayFS; no core files
-      # (see .github/actions/pinned-ubuntu).
-      options: --init --privileged -v /tmp:/tmp --ulimit core=0
-    # Container steps default to sh; the jobs' steps are written for bash.
-    defaults:
-      run:
-        shell: bash
-    timeout-minutes: ${{ matrix.kind == 'mutations' && 180 || 90 }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/pinned-ubuntu
-        with:
-          packages: libtcmalloc-minimal4t64
-      - name: Install uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
-        with:
-          resolution-strategy: lowest
-          enable-cache: false
-      - name: Install uv-managed Python
-        run: uv python install
-      - *kani_cache
-      - *install_kani
       - name: Run assigned checks
         env:
           # Reduce CBMC allocation overhead in both proofs and fault replays.

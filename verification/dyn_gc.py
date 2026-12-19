@@ -16,7 +16,7 @@ SITES = (
     ("for section in late_roots {", 'for &x in &late_roots { eprintln!("GC 1 0 {}", gc_id(x)); }'),
     ("worklist.extend(roots.into_iter().filter", 'for &x in &roots { eprintln!("GC 1 0 {}", gc_id(x)); }'),
     ("let (collectable, swept) = sweep_pre(",
-     "gc_graph(1, files, GcGraphView::new(&pre, &targets, &rings, files), &fdes, &live);\n"
+     "gc_graph(1, files, (&pre, &targets, &rings), &fdes, &live);\n"
      "gc_discard(0, files, discarded, &pre);"),
     ("bald_gc_state::sweep_link_order(par, files, discarded);",
      "gc_discard(1, files, discarded, &pre);"),
@@ -41,7 +41,7 @@ def instrument(crate, source):
         if source.count(site) != 1:
             raise ValueError(f"missing or duplicated observer site {site}")
         if obs is None:
-            source = source.replace(site, site[:-1] + "gc_graph(0, files, graph, fdes, live);\n}")
+            source = source.replace(site, site[:-1] + "gc_graph(0, files, (pre, targets, rings), fdes, live);\n}")
         else:
             source = source.replace(site, obs + "\n" + site)
     return source + (HERE / "dyn_gc_observe.rs").read_text()

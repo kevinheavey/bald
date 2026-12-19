@@ -1,23 +1,5 @@
 case	source	harness	before	after	expected assertion
 DRV2	driver-options-trie	lookup_matches_each_grammar_independently	short & !node.2	short	(short & bit != 0) == (joined && !exact && !longer)
-DRV3	response	outer_files_produce_exact_response_frames	self.expanded.push(literal);	let _ = literal;	actual.len() == expected.len()
-DRV3.blank	response	empty_child_response_still_returns_a_frame	        Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth + 1)))	        Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth)))	*level == *target
-DRV3.child	response	ordinary_child_response_has_two_words	        Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth + 1)))	        Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth)))	*level == *target
-DRV3.cli	response	cli_dispatch_supplies_the_initial_expansion_state	self.expand_all(spans, 0)?;	self.expand_all(spans, 1)?;	depth == 0
-DRV3.decoded	response	missing_child_response_retains_the_decoded_marker	self.expanded.push(literal);	let _ = literal;	actual.len() == expected.len()
-DRV3.empty	response	empty_child_resumes_the_outer_tokens	self.expanded.extend_from_slice(rest);	let _ = rest;	actual.iter().len() == expected.len()
-DRV3.escape	response	outer_escaped_response_tokens	index += bald_response_bytes::quoting::posix_word::<GNU>(&bytes[index..], &mut self.decoded);	let _ = bald_response_bytes::quoting::posix_word::<GNU>(&bytes[index..], &mut self.decoded); index = bytes.len();	actual.len() == expected.len()
-DRV3.escaped	response	escaped_references_preserve_expansion_order	self.expanded.extend_from_slice(rest);	for span in rest.iter().rev() { self.expanded.push(*span); }	word.as_bytes()[0] == want.as_bytes()[0]
-DRV3.missing	response	missing_escaped_marker_stays_literal	self.expanded.extend_from_slice(rest);	let _ = rest;	actual.iter().len() == expected.len()
-DRV3.native	response	native_response_expansion_opens_the_readable_file_or_retains_the_missing_filename	self.expanded.push(literal);	let _ = literal;	expanded.iter().len() == usize::from(!readable)
-DRV3.nested	response	nested_response_tokens	                    spans.push(Span::buffer(buffer, start, index));	                    spans.push(Span::buffer(buffer, start, index - 1));	actual.start == expected.start && actual.end == expected.end
-DRV3.order	response	nested_response_files_splice_tokens_in_place	self.expanded.extend_from_slice(rest);	for span in rest.iter().rev() { self.expanded.push(*span); }	word.as_bytes()[0] == want.as_bytes()[0]
-DRV3.outer	response	missing_outer_file_preserves_the_entire_command	self.expanded.extend_from_slice(rest);	let _ = rest;	actual.iter().len() == expected.len()
-DRV3.plain	response	outer_plain_response_tokens	let bytes = if GNU { &bytes[..nul] } else { bytes };	let bytes = if GNU { &bytes[..nul] } else { &bytes[..bytes.len().saturating_sub(1)] };	actual.len() == expected.len()
-DRV3.readable	response	decoded_child_response_has_two_words	        Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth + 1)))	        Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth)))	*level == *target
-DRV3.retained	response	decoded_prefix_survives_child_tokens	                    spans.push(Span::buffer(buffer, start, index));	                    spans.push(Span::buffer(buffer, start, index - 1));	actual.start == expected.start && actual.end == expected.end
-DRV3.word	response-bytes/quoting.rs	escaped_word_stops_at_the_outer_tail	Some(value) => Step { consumed: 2,	Some(value) => Step { consumed: 3,	actual == expected
-DRV3.zero	response	empty_child_has_no_response_tokens	let bytes = if GNU { &bytes[..nul] } else { bytes };	let bytes = if GNU { &bytes[..nul] } else if bytes.is_empty() { b"\0" } else { bytes };	actual.len() == expected.len()
 DRV4	eh-frame-rewrite/cfi.rs	mixed_operands_preserve_set_location_offsets	emit(at);	emit(at - 1);	field == (n >= 11).then_some(11)
 DRV5	eh-frame-read	mixed_formats_advance_to_the_terminator_or_fail_once	self.offset = end;	self.offset = total;	b.format() == Format::Dwarf64 && b.offset() == 10 && b.end() == end as usize && it.offset == end as usize
 DRV6	bumpalloc-classes	least_sufficient_bucket	(size + 15) >> 4	(size + 16) >> 4	super::bucket_size(class - 1) < n && n <= size && size <= super::MAGAZINE_LIMIT
@@ -30,12 +12,9 @@ ELF5	aarch64-memtag	late_restart_with_extended_fields_matches_fresh_bytes	      
 ELF6	arm-a8	page_edge_hits_follow_instruction_boundaries	at += if wide { 4 } else { 2 };	at += 2;	actual == expected
 ELF8	aarch64-auth-relr	partition_and_reservation_converge_or_fall_back	packed < self.packed	packed <= self.packed	settled == initial == packed && available >= required
 ELF9	elf-loongarch	flags_require_consensus	objabi.max(f & EF_LOONGARCH_OBJABI_MASK)	objabi.min(f & EF_LOONGARCH_OBJABI_MASK)	merged == Ok(bits)
-INIT1	parallel-write	marked_ordinals_publish_in_serial_order	words[words.len() - 1] >> (total % 64)	words[0] >> (total % 64)	accepted == distinct && usize::from(a.max(b).max(c)) < total
 INIT16	output-build	dense_schedule_matches_serial_section_and_file_order	*slot += 1;	*slot += 0;	at < total && slots[at].is_none()
 INIT16.chunk	output-build	dense_schedule_matches_serial_section_and_file_order	add_counts(base, chunk);	add_counts(base, &chunk[..0]);	base[0] == local[0] && base[1] == local[1]
 INIT16.section	output-build	spans_order_nonempty_sections_by_file_offset	base[section.index()] = cursor;	base[section.index()] = 0;	base[0] == expected[0]
-INIT2	parallel-write/append.rs	three_runs_extend_only_the_reserved_suffix	let start = out.len();	let start = 0;	output.len() == 1 + lengths[0] + lengths[1] + lengths[2]
-INIT2.pair	parallel-write/append.rs	three_runs_extend_only_the_reserved_suffix	pieces.push((piece, *run));	pieces.push((piece, runs[0]));	output[next] == tokens[run][i]
 INIT9	input-cache-io/read_candidate.rs	only_a_complete_candidate_read_is_published	Ok(0) => return None	Ok(0) => return Some(data)	result.is_some() == (delivered >= expected)
 LAY2	layout-dyn-gnu-order	both_scatter_passes_preserve_stable_ranks	(start + offset) as u32	(start + (offset & !1)) as u32	output[rank] == i as u32
 LAY5	script-number	gnu_longest_token_and_value	(2..=run).rev().find	(2..=run).find	got == expected
@@ -43,7 +22,6 @@ LAY7	input-rank	least_monotone_shift	self.next = last.checked_add(2)?;	self.next
 MAC1	macho-linkedit	three_pieces_tile_the_suffix_or_decline	record(at - base, None, file_end - at);	record(at - base, None, file_end - at - 1);	bounded && hits == 1
 MAC4	macho-incr-exports	terminal_prefix_lookup_follows_only_the_requested_offsets	if next.is_none() && !label.is_empty() && rest.starts_with(label) {	if next.is_none() && !label.is_empty() {	result == expected
 MAC6	macho-unwind	encoded_pointer_width_and_application	sec_addr.wrapping_add(u64::try_from(at).ok()?).wrapping_add_signed(raw)	sec_addr.wrapping_add_signed(raw)	super::read_encoded(&bytes[..n], 1, enc, base) == expected
-MEM1	parallel-write	three_parts_move_each_token_to_its_serial_position	for (slot, value) in slots.iter_mut().zip(part)	for (slot, value) in slots.iter_mut().skip(1).zip(part)	unsafe { output[probe].assume_init() } as usize == expected
 MEM10	ragged-table/dense.rs	dense_key_isolation	width > max_slots	width >= max_slots	slots.is_some() == a <= b && u128::from(b) < u128::from(a) + 3
 MEM2	layout-assign-symbols	optional_records_preserve_order_and_origin	write(i, source);	write(i.saturating_sub(1), source);	slot < total && origins[slot].is_none()
 MEM6	binary-read/leb128.rs	wide_digits_determine_value_error_and_consumption	shift == 63 && payload > 1	shift == 63 && payload > 2	(unsigned, u - 1) == reference(&bytes[1..], false)
@@ -76,10 +54,10 @@ WAS6	wasm-memory-layout/common.rs	wide_common_sizes_and_alignment_obey_both_limi
 WAS7	wasm-partial-patch/reuse.rs	patch_body_and_row	checked_add(Reloc::width_for(kind))? > body.len()	checked_add(Reloc::width_for(kind))? >= body.len()	decoded.is_some() == valid
 WAS7.count	wasm-partial-patch/reuse.rs	incomplete_or_miscounted_rows	records.len() / 21 != count	records.len() / 21 < count	result.is_some() == (end == 26 && bytes[18] == 0) || (end == 47 && bytes[18] == 1)
 OPT5	timing	trace_name_round_trips	HEX[c as usize >> 4]	HEX[c as usize >> 5]	read(&mut chars) == c
-ALT2.late	jobserver-unix/tokens.rs	cancellation_returns_the_exact_bytes	self.tokens.push(token);	if !self.stopped { self.tokens.push(token); }	final_batch.len() == remaining + usize::from(late)
-ALT2.idle	jobserver-unix/tokens.rs	cancellation_returns_the_exact_bytes	self.tokens.split_off(self.tokens.len() - count)	self.tokens.split_off(count)	batch.len() == idle
-ALT2.byte	jobserver-unix/tokens.rs	cancellation_returns_the_exact_bytes	self.tokens.push(token);	self.tokens.push(token | 1);	token == bytes[index]
-ALT2.retry	jobserver-unix/tokens.rs	transient_errors_retry_only_the_unsent_byte	error != ErrorKind::Interrupted && error != ErrorKind::WouldBlock	error != ErrorKind::Interrupted	sent == bytes.len()
+ALT2.late	jobserver-tokens	cancellation_returns_the_exact_bytes	self.tokens.push(token);	if !self.stopped { self.tokens.push(token); }	final_batch.len() == remaining + usize::from(late)
+ALT2.idle	jobserver-tokens	cancellation_returns_the_exact_bytes	self.tokens.split_off(self.tokens.len() - count)	self.tokens.split_off(count)	batch.len() == idle
+ALT2.byte	jobserver-tokens	cancellation_returns_the_exact_bytes	self.tokens.push(token);	self.tokens.push(token | 1);	token == bytes[index]
+ALT2.retry	jobserver-tokens	transient_errors_retry_only_the_unsent_byte	error != ErrorKind::Interrupted && error != ErrorKind::WouldBlock	error != ErrorKind::Interrupted	sent == bytes.len()
 ALT1.write	atomic-write	ordinary_publication_preserves_the_previous_generation_on_error	write(&mut file)?;	let _ = write(&mut file);	temporary.name.get() == Entry::Complete
 ALT1.rename	atomic-write	ordinary_publication_preserves_the_previous_generation_on_error	rename(&self)?;	let _ = rename(&self);	result == expected
 ALT1.cleanup	atomic-write	ordinary_publication_preserves_the_previous_generation_on_error	self.disarm();	if false { self.disarm(); }	scratch.get() == if moved { Entry::Reused } else { Entry::Missing }

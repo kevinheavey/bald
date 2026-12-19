@@ -1,19 +1,19 @@
+pub mod control;
+#[cfg(loom)]
+mod loom_sync;
 pub mod preparation;
-pub mod write;
 
-use bald_par::{Condvar, Mutex};
+use bald_output_populate_write::page_size;
+use control::{Control, FastHold};
 use memmap2::MmapMut;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Reservations at least this large may grow past their estimate.
 pub const GROWABLE_MIN: usize = 2 << 30;
 /// Address space mapped for a growable reservation; only the file's length
 /// is ever touched.
 pub const GROWABLE_SPAN: usize = 64 << 30;
-
-// The Loom test compiles this same controller with instrumented synchronization.
-include!("control.rs");
 
 /// Shrink a growable mapping to the file it maps, in place: the prepared
 /// pages stay mapped. Other mappings are returned as they are.
@@ -202,21 +202,7 @@ pub fn start(
     })
 }
 
-#[cfg(unix)]
-fn page_size() -> usize {
-    bald_memory_advice::pages::page_size().max(1)
-}
-
-#[cfg(windows)]
-pub fn page_size() -> usize {
-    use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
-    let mut information = SYSTEM_INFO::default();
-    // SAFETY: GetSystemInfo fills the supplied record.
-    unsafe { GetSystemInfo(&mut information) };
-    (information.dwPageSize as usize).max(1)
-}
-
-#[cfg(test)]
+#[cfg(all(test, not(loom)))]
 mod tests {
     use super::*;
     use std::sync::mpsc;
@@ -253,7 +239,7 @@ mod tests {
 
     // Called with the progress mutex held. Report only the first check
     // per thread, even if the condition variable wakes spuriously.
-    pub(super) fn checking_predicate() {
+    pub(crate) fn checking_predicate() {
         if let Some(tx) = CHECKING.take() {
             tx.send(()).unwrap();
         }

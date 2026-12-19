@@ -65,9 +65,13 @@ fn main() {
             }
             let ld_lld = bit(0);
             let selected = Selection { order: [usize::from(bit(7) && bit(10)), 0] };
-            let retry = if include!("lld.rs") {
+            // The engine's two replay conditions, spelled as in
+            // bald-resolve-extract's select_live_inputs. Aeneas checks that
+            // the compiled engine branches on exactly these
+            // (RestartGates.lldReplay_eq and gnuReplay_eq).
+            let retry = if ld_lld && chosen.lld_conflict() {
                 2
-            } else if include!("gnu.rs") {
+            } else if !ld_lld && !chosen.in_order() && (chosen.contested() || !selected.order.is_sorted()) {
                 3
             } else {
                 0

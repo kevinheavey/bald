@@ -11,6 +11,7 @@
 //! `SIGUSR1`, as Cargo's own jobserver client does.
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
+use bald_jobserver_tokens::{Jobserver, State};
 use bald_par::Mutex;
 use nix::errno::Errno;
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
@@ -47,11 +48,6 @@ struct Shared {
     /// reads it (macOS pipes).
     blocking: bool,
 }
-
-include!("tokens.rs");
-
-#[cfg(kani)]
-mod proofs;
 
 impl Slots {
     pub fn join_build(build_first: bool) -> Option<Self> {
@@ -123,7 +119,27 @@ impl Drop for Slots {
     }
 }
 
-impl Shared {
+impl Jobserver for Shared {
+    fn with_state<R>(&self, f: impl FnOnce(&mut State) -> R + Send) -> R {
+        self.state.with(f)
+    }
+
+    fn wanted(&self) -> usize {
+        self.gate.wanted()
+    }
+
+    fn add_tokens(&self, count: usize) {
+        self.gate.add_tokens(count);
+    }
+
+    fn take_idle(&self, idle: Duration) -> Result<usize, Option<Duration>> {
+        self.gate.take_idle(idle)
+    }
+
+    fn open_gate(&self) {
+        self.gate.open();
+    }
+
     fn read_token(&self) -> Result<Option<u8>, ErrorKind> {
         let mut token = [0];
         match (&self.reader).read(&mut token) {
@@ -151,7 +167,9 @@ impl Shared {
     fn signal(&self) {
         self.wake.signal();
     }
+}
 
+impl Shared {
     fn run(&self) {
         loop {
             if self.state.with(|state| state.stopped) {
@@ -417,6 +435,7 @@ fn pipe_handles<const ACCESS: i32>(fd: RawFd) -> Option<(u64, u64)> {
 #[cfg(test)]
 mod tests {
     use super::Slots;
+    use bald_jobserver_tokens::Jobserver as _;
     use std::fs::OpenOptions;
     use std::io::{Read, Write};
     use std::os::fd::{AsRawFd, OwnedFd};

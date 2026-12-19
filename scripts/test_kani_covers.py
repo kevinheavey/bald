@@ -57,15 +57,13 @@ class RequiredCovers(unittest.TestCase):
         self.assertEqual([names for names, _ in groups], [["a", "c"], ["b"]])
 
     def test_parallel_loop_checks_keep_each_qualified_witness_count(self):
-        expected = {"one_group_scan_preserves_order_and_pending_frontier": 2,
-                    "grouped_and_conditional_drain_matches_transitive_closure": 6,
-                    "ordinary_drain_consumes_every_reachable_seed": 3}
-        qualified = {"closure::" + name: count for name, count in expected.items()}
-        listing = "".join(start(name) + f"Loop batch.{i}:\n  file lib.rs function drain_pre::go\n"
-                          for i, name in enumerate(qualified)) + complete(3)
+        qualified = {name: count for name, count in REQUIRED["bald-layout-dyn-gnu-order"].items()
+                     if name.startswith("lookup::")}
+        listing = "".join(start(name) + f"Loop batch.{i}:\n  file lib.rs function memcmp\n"
+                          for i, name in enumerate(qualified)) + complete(len(qualified))
         with patch("subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=listing)), \
                 patch("kani.verify", return_value=1) as checked:
-            status = kani.verify_with_loop_bounds(["cargo", "kani"], {}, expected=expected, parallel=True, workers=3)
+            status = kani.verify_with_loop_bounds(["cargo", "kani"], {}, expected=qualified, parallel=True, workers=3)
         self.assertNotEqual(status, 0)
         checked.assert_called_once()
         args, _, _, required = checked.call_args.args
@@ -73,10 +71,10 @@ class RequiredCovers(unittest.TestCase):
         self.assertIn("--exact", args)
         self.assertEqual(args[args.index("--jobs") + 1], "3")
         self.assertEqual([args[i + 1] for i, flag in enumerate(args) if flag == "--harness"], list(qualified))
-        self.assertEqual(args[-1], "batch.0:5,batch.1:1,batch.2:4")
+        self.assertEqual(args[-1], ",".join(f"batch.{i}:2" for i in range(len(qualified))))
 
     def test_parallel_flag_reaches_loop_discovery_suites(self):
-        workers = {"bald-gc-mark": 3, "bald-layout-dyn-gnu-order": 4, "bald-pdb-msf": 2}
+        workers = {"bald-layout-dyn-gnu-order": 4, "bald-pdb-msf": 2}
         crates = list(workers)
         for flags in ([], ["--parallel"]):
             with patch.object(sys, "argv", ["kani.py", *flags, *crates]), \
@@ -188,7 +186,7 @@ class RequiredCovers(unittest.TestCase):
     def test_memory_heavy_proofs_and_mutations_use_the_same_solver(self):
         replay = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
         cases = replay["catalog"](kani.ROOT)
-        for name in ("X213", "DRV3", "ELF5"):
+        for name in ("X213", "ELF5"):
             case = cases[name]
             crate = case.proof.parts[1]
             with patch.object(sys, "argv", ["kani.py", "--parallel", crate]), \
@@ -307,14 +305,11 @@ class RequiredCovers(unittest.TestCase):
                 self.assertNotEqual(status, 0)
 
     def test_loop_runs_keep_cover_requirements_and_reachability_flags(self):
-        for package in ("bald-pdb-msf", "bald-layout-dyn-gnu-order", "bald-gc-mark"):
+        for package in ("bald-pdb-msf", "bald-layout-dyn-gnu-order"):
             expected = REQUIRED[package]
-            loops = ""
-            if package == "bald-gc-mark":
-                loops = "".join(f"Loop batch.{i}:\n  file lib.rs function drain_pre::go\n" for i in range(3))
-            prefix = {"bald-pdb-msf": "proofs::", "bald-gc-mark": "closure::"}.get(package, "")
+            prefix = {"bald-pdb-msf": "proofs::"}.get(package, "")
             qualified = {prefix + key: count for key, count in expected.items()}
-            listing = "".join(start(name) + loops for name in qualified) + complete(len(qualified))
+            listing = "".join(start(name) for name in qualified) + complete(len(qualified))
             with self.subTest(package=package), patch("subprocess.run", return_value=SimpleNamespace(
                     returncode=0, stdout=listing)), patch("kani.verify", return_value=0) as checked:
                 self.assertEqual(kani.verify_with_loop_bounds(["cargo", "kani"], {}, expected=expected), 0)
@@ -322,8 +317,6 @@ class RequiredCovers(unittest.TestCase):
                 for name, call in zip(qualified, checked.call_args_list, strict=True):
                     self.assertIn(name, call.args[0])
                     self.assertEqual(call.args[3], {name: qualified[name]})
-                    if loops:
-                        self.assertIn("batch.0:5,batch.1:1,batch.2:4", call.args[0])
                     large = name == "proofs::directory_recovers_each_byte" or name.startswith("lookup::")
                     self.assertEqual("--no-assertion-reach-checks" in call.args[0], large)
 

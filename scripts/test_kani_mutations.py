@@ -60,7 +60,7 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 96)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 86)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases)["include"]
@@ -81,22 +81,6 @@ class Mutations(unittest.TestCase):
                 runner["verify"](Path("."), {}, ["cargo", "kani"], cases[name])
                 args = invoke.call_args.args[0]
                 self.assertEqual("memcmp.0:9" in args, name == "X103")
-
-    def test_gc_requires_discovered_loop_bounds(self):
-        case = runner["catalog"](runner["ROOT"])["X14"]
-
-        def verify(stdout):
-            listing = subprocess.CompletedProcess([], 0, stdout)
-            with patch.object(subprocess, "run", side_effect=[listing, success]) as invoke:
-                result = runner["verify"](Path("."), {}, ["cargo", "kani"], case)
-            return result, invoke.call_args.args[0]
-
-        result, _ = verify("No loops")
-        self.assertNotEqual(result.returncode, 0)
-        result, args = verify("Loop id.2:\n  file lib.rs function drain_pre::go\n")
-        self.assertEqual(result, success)
-        self.assertIn("id.2:4", args)
-        self.assertIn("--no-sat-preprocessor", args)
 
     def test_incomplete(self):
         self.assertTrue(runner["baseline"](0, success))
@@ -167,7 +151,7 @@ class Mutations(unittest.TestCase):
         self.assertEqual({roots[k] for k in ("d", "e", "e.other")}, {roots["c"]})
 
     def test_serial_cases_and_single_harness_need_no_second_checkout(self):
-        heavy = replace(self.c, proof=Path("crates/bald-response/src/proofs.rs"))
+        heavy = replace(self.c, proof=Path("crates/bald-pdb-msf/src/proofs.rs"))
         batches = runner["parallel_batches"]
         serial, workers = batches([heavy, self.a, self.b])
         self.assertEqual(serial, [heavy])

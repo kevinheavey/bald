@@ -50,7 +50,7 @@ python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "${LEAN_NU
 # from small stand-ins and keeps the distinction between success and error.
 src="$root/crates/bald-output-dyn-relocs/src/lib.rs"
 {
-    sed -n '/^struct RelrSlots {$/,/^#\[cfg(kani)\]$/{ /^#\[cfg(kani)\]$/!p; }' "$src"
+    sed -n '/^struct RelrSlots {$/,/^\/\/\/ Authentication records are outside/{ /^\/\/\/ Authentication/!p; }' "$src"
     # Use the production conversion from the transparent FileOffset newtype.
     sed -n '/^impl TryFrom<FileOffset> for usize {$/,/^}/p' "$root/crates/bald-address-domains/src/lib.rs"
     cat <<'RS'
@@ -178,11 +178,19 @@ RS
     done
 
     tables="$root/crates/bald-elf-replace-tables/src"
-    sparse="$tables/in_place.rs"
-    # Instantiate the actual extent macro using the same wrapper as Kani.
+    # The in-place writer and its two macros, cut from the crate root so the
+    # patterns below see only that region.
+    sparse="$out/in_place.rs"
+    awk '/^macro_rules! table_extent \{/ { on = 1 } on { print } on && /^fn in_place\(/ { body = 1 } body && /^\}$/ { exit }' "$tables/lib.rs" >"$sparse"
+    # Instantiate the actual extent macro in a minimal wrapper.
     echo 'use self::RELA_SIZE as SIZE;'
     sed -n '/^macro_rules! table_extent {/,/^}/p' "$sparse" | sed 's/bald_elf_replace_elf::span/span/'
-    sed -n '/^fn extent(/,/^}/p' "$tables/proofs/compact.rs"
+    cat <<'RS'
+fn extent(data: &[u8], area: Area, tagged: (u64, u64), count: Option<u64>) -> Option<(usize, usize)> {
+    table_extent!(data, area, tagged, count, table, total, split);
+    Some((total, split))
+}
+RS
 
     # Lift the arithmetic across iterator boundaries. Lengths are supplied
     # by the list model of the parallel filter and stable partition.
@@ -190,8 +198,8 @@ RS
     sed -n '/let \$relatives = /p; /let filled = /p' "$sparse" | sed 's/\$//g;s/\.len()//g'
     echo '(relatives, filled) }'
 
-    # Observe the exact transfers before serialization, as in the Kani
-    # harness. Start with an empty log and retain the order of every put.
+    # Observe the exact transfers before serialization. Start with an
+    # empty log and retain the order of every put.
     sed -n '/^macro_rules! fill_relatives {/,/^}/p' "$sparse"
     cat <<'RS'
 fn sparse_fill(old: &[Rela], holes: Vec<usize>, coming: Vec<Rela>) -> Option<(usize, Vec<(usize, Rela)>)> {

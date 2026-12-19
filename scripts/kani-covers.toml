@@ -20,7 +20,7 @@ relocation_conflict_precedes_incompatible_ordering_requests = 2
 "proofs::a_pin_excludes_exactly_its_half_open_gap" = 1
 "proofs::aligned_allocation_accounts_for_padding_growth_and_remainder" = 4
 
-[bald-jobserver-unix]
+[bald-jobserver-tokens]
 "proofs::cancellation_returns_the_exact_bytes" = 4
 "proofs::transient_errors_retry_only_the_unsent_byte" = 3
 

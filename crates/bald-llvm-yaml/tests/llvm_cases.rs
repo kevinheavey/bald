@@ -2,7 +2,7 @@
 //! recorded for the same input (tests/llvm/cases.jsonl, written by
 //! scripts/difftest-llvm-yaml.py from tests/llvm/oracle.cpp).
 
-include!("llvm/dump.rs");
+use bald_llvm_yaml::walk::dump;
 
 #[test]
 fn walks_match_llvm() {

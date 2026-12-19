@@ -83,7 +83,7 @@ CASES = (
               'assert_eq!(view.read(lo..hi).unwrap(), expected[lo..hi], "reads={reads} {lo}..{hi}");',
               "src/preview.rs"),
     ), suite="fields"),
-    Case("bald-gc-mark", "closure::marked_and_swept_sections_match_transitive_closure", "tests/closure/check.rs", (
+    Case("bald-gc-closure", "marked_and_swept_sections_match_transitive_closure", "tests/closure.rs", (
         Fault("file_targets.get(index).and_then(|target| target.section())",
               "file_targets.get(index).and_then(|target| target.section()).filter(|_| false)",
               "assert_eq!(found.len(), usize::from(pending.is_some()));"),
@@ -127,10 +127,10 @@ CASES = (
 
 # Compositions removed with their Kani proofs, and the packages whose
 # native replays outlived them.
-DELETED = {"X03", "X06", "X07", "X08", "X09", "X12", "X18", "X19"}
+DELETED = {"X03", "X06", "X07", "X08", "X09", "X12", "X14", "X15", "X16", "X18", "X19"}
 OUTLIVED = {
     "bald-validate-got", "bald-dynamic", "bald-elf-incr-endbr", "bald-relr-collect", "bald-elf-replace-relr",
-    "bald-veneer-islands",
+    "bald-veneer-islands", "bald-gc-closure",
 }
 
 
@@ -138,7 +138,8 @@ def original_packages(root):
     # A proof can exercise production code in a different package (e.g. X07).
     # The historical timing table is not the source of catalog membership.
     # These were deleted with Kani proofs that used include! or that kept
-    # their crates over the size limit; their native replays remain.
+    # their crates over the size limit; their native replays remain
+    # (X14–X16's closure replay moved to bald-gc-closure).
     required = {f"X{i:02}" for i in range(1, 22)} - DELETED
     packages = set()
     with (root / "scripts/kani-compositions.tsv").open(newline="") as stream:

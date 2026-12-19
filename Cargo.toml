@@ -81,6 +81,7 @@ bald-args-parse-a = { path = "crates/bald-args-parse-a", version = "10.0.0" }
 bald-args-parse-b = { path = "crates/bald-args-parse-b", version = "18.0.0" }
 bald-args-parse-c = { path = "crates/bald-args-parse-c", version = "21.0.0" }
 bald-args-parse-macho = { path = "crates/bald-args-parse-macho", version = "15.0.0" }
+bald-args-parse-pe = { path = "crates/bald-args-parse-pe", version = "1.0.0" }
 bald-args-parser = { path = "crates/bald-args-parser", version = "2.0.0" }
 bald-args-pe = { path = "crates/bald-args-pe", version = "15.0.0" }
 bald-args-pe-compat = { path = "crates/bald-args-pe-compat", version = "28.0.0" }
@@ -156,6 +157,7 @@ bald-codeview-reindex = { path = "crates/bald-codeview-reindex", version = "4.0.
 bald-codeview-types = { path = "crates/bald-codeview-types", version = "4.0.1" }
 bald-eh-frame-pc-begin = { path = "crates/bald-eh-frame-pc-begin", version = "1.0.0" }
 bald-elf-string-table = { path = "crates/bald-elf-string-table", version = "1.0.0" }
+bald-gc-closure = { path = "crates/bald-gc-closure", version = "1.0.0" }
 bald-got-key = { path = "crates/bald-got-key", version = "1.0.0" }
 bald-hash-slots = { path = "crates/bald-hash-slots", version = "1.1.0" }
 bald-coff = { path = "crates/bald-coff", version = "6.0.0" }
@@ -330,9 +332,11 @@ bald-elf-replace-room = { path = "crates/bald-elf-replace-room", version = "3.0.
 bald-elf-replace-settle = { path = "crates/bald-elf-replace-settle", version = "2.0.0" }
 bald-elf-replace-spaced = { path = "crates/bald-elf-replace-spaced", version = "5.2.0" }
 bald-iplt-table = { path = "crates/bald-iplt-table", version = "1.0.0" }
+bald-jobserver-tokens = { path = "crates/bald-jobserver-tokens", version = "1.0.0" }
 bald-last-level-cache = { path = "crates/bald-last-level-cache", version = "1.0.0" }
 bald-macho-patch-pages = { path = "crates/bald-macho-patch-pages", version = "1.0.0" }
 bald-macho-rel-strtab = { path = "crates/bald-macho-rel-strtab", version = "1.0.0" }
+bald-output-populate-write = { path = "crates/bald-output-populate-write", version = "1.0.0" }
 bald-output-section-links = { path = "crates/bald-output-section-links", version = "1.0.0" }
 bald-output-symbols64 = { path = "crates/bald-output-symbols64", version = "1.0.0" }
 bald-patch-ledger = { path = "crates/bald-patch-ledger", version = "1.0.0" }
@@ -1399,6 +1403,7 @@ bald-temporal-profile = { path = "crates/bald-temporal-profile", version = "1.0.
 bald-temporal-text = { path = "crates/bald-temporal-text", version = "1.0.0" }
 bald-test-support-alloc = { path = "crates/bald-test-support-alloc" }
 bald-test-support-base = { path = "crates/bald-test-support-base", version = "1.0.0" }
+bald-test-support-dyn-info = { path = "crates/bald-test-support-dyn-info", version = "1.0.0" }
 bald-test-support-par = { path = "crates/bald-test-support-par" }
 bald-test-support-python = { path = "crates/bald-test-support-python", version = "1.0.0" }
 bald-test-support-cli-audit-contracts = { path = "crates/bald-test-support-cli-audit-contracts", version = "1.0.0" }
@@ -1569,7 +1574,7 @@ incremental = true
 wasmparser = { path = "third-party/wasmparser" }
 
 [workspace.lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)'] }
 warnings = "deny"
 
 [workspace.lints.clippy]

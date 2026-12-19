@@ -86,16 +86,12 @@ fn attempt(
     {
         bald_output_retain::restore_side(par, pdb, cache_path, PDB_KEPT);
     }
-    #[cfg(unix)]
-    use std::os::unix::fs::MetadataExt as _;
-    // The shared proof reports through `eprintln!`, which tests and proofs
-    // replace; here a closed stderr must not stop the link.
-    macro_rules! eprintln {
-        ($message:literal) => {
-            let _ = writeln!(std::io::stderr(), $message);
-        };
-    }
-    let proof = include!("side_proof.rs");
+    let Some(proof) = Proof::read(par, cache.read(), request) else {
+        if stats {
+            let _ = writeln!(std::io::stderr(), "{}", bald_pe_relink_artifact::declined(request));
+        }
+        return None;
+    };
     // Without the full link's warnings, which a relink prints again, link in full.
     let Some(warned) = cache.cache_path().and_then(bald_pe_relink_warnings::load) else {
         if stats {

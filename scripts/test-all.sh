@@ -277,6 +277,15 @@ wait "$fuzz_harness_pid" || fuzz_harness_rc=$?
 start_release_section "benchmark and routing harness checks"
 [ ! -f "$harness_dir/bench.log" ] || cat "$harness_dir/bench.log"
 echo
+
+start_release_section "Loom model checks"
+# --cfg loom puts the output preparation controller on Loom's atomics and
+# locks. A separate target directory keeps the flag from invalidating the
+# main build.
+CARGO_TARGET_DIR=target/loom RUSTFLAGS="--cfg loom" \
+    cargo test --profile ci-test --locked -p bald-output-populate --lib || exit 1
+echo
+
 start_release_section "native fuzz harness check"
 [ ! -f "$harness_dir/fuzz_crate.log" ] || cat "$harness_dir/fuzz_crate.log"
 [ ! -f "$harness_dir/fuzz_support.log" ] || cat "$harness_dir/fuzz_support.log"

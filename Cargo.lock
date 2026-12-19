@@ -603,6 +603,7 @@ dependencies = [
  "bald-args-elf",
  "bald-args-macho",
  "bald-args-package-metadata",
+ "bald-args-parse-pe",
  "bald-args-pe",
  "bald-args-pe-gnu",
  "bald-args-pe-values",
@@ -665,6 +666,18 @@ dependencies = [
  "bald-lld-lto-options",
  "bald-par",
  "bald-symbol-pattern",
+]
+
+[[package]]
+name = "bald-args-parse-pe"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-pe",
+ "bald-args-pe-gnu",
+ "bald-args-pe-values",
+ "bald-args-state",
+ "bald-args-values",
 ]
 
 [[package]]
@@ -5220,6 +5233,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-gc-closure"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-abi",
+ "bald-gc-edges",
+ "bald-gc-pre",
+ "bald-gc-state",
+ "bald-gc-unwind",
+ "bald-input-relocations",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-par",
+ "bald-parallel-write",
+ "bald-rayon",
+ "bald-test-support-par",
+ "bytemuck",
+]
+
+[[package]]
 name = "bald-gc-edges"
 version = "12.0.0"
 dependencies = [
@@ -5233,7 +5265,7 @@ version = "3.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
- "bald-gc-edges",
+ "bald-gc-closure",
  "bald-gc-pre",
  "bald-gc-start-stop",
  "bald-gc-state",
@@ -6973,16 +7005,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-jobserver-tokens"
+version = "1.0.0"
+dependencies = [
+ "loom",
+]
+
+[[package]]
 name = "bald-jobserver-unix"
 version = "2.0.0"
 dependencies = [
  "bald-env",
  "bald-execution",
+ "bald-jobserver-tokens",
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
  "libc",
- "loom",
  "nix",
  "rustix",
 ]
@@ -8437,6 +8476,7 @@ dependencies = [
  "bald-reloc-recovery-records",
  "bald-resolve-types",
  "bald-script-sections",
+ "bald-test-support-dyn-info",
  "bald-test-support-output-section",
  "bald-test-support-par",
  "bald-test-support-resolution",
@@ -15062,12 +15102,22 @@ name = "bald-output-populate"
 version = "2.0.1"
 dependencies = [
  "bald-execution",
- "bald-memory-advice",
+ "bald-output-populate-write",
  "bald-par",
  "libc",
  "loom",
  "memmap2",
  "nix",
+ "tempfile",
+]
+
+[[package]]
+name = "bald-output-populate-write"
+version = "1.0.0"
+dependencies = [
+ "bald-memory-advice",
+ "libc",
+ "memmap2",
  "tempfile",
  "windows-sys",
 ]
@@ -15094,6 +15144,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-policy",
  "bald-output-populate",
+ "bald-output-populate-write",
  "bald-output-prepare-ranges",
  "bald-output-prepopulate",
  "bald-par",
@@ -22745,6 +22796,23 @@ dependencies = [
  "nix",
  "shlex",
  "tempfile",
+]
+
+[[package]]
+name = "bald-test-support-dyn-info"
+version = "1.0.0"
+dependencies = [
+ "bald-args-elf",
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-layout-dyn-info",
+ "bald-layout-dyn-select",
+ "bald-layout-script-types",
+ "bald-layout-types",
+ "bald-resolve-types",
+ "bald-test-support-par",
+ "bald-version-script",
+ "rustc-hash",
 ]
 
 [[package]]

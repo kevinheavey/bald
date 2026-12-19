@@ -641,5 +641,6 @@ fn read_headers(
     headers
 }
 
-#[cfg(kani)]
-mod archive_priority;
+
+#[cfg(test)]
+mod tests;

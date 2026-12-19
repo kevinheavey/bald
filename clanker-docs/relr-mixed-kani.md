@@ -51,7 +51,7 @@ use these bounds.
 ## Sparse update
 
 The compaction checks
-share [the extent and movement operations](../crates/bald-elf-replace-tables/src/in_place.rs)
+share [the extent and movement operations](../crates/bald-elf-replace-tables/src/lib.rs#L225)
 with the replacement linker.
 
 * Three records at an unaligned file offset test the address, used

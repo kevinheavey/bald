@@ -1,6 +1,6 @@
 # Sparse RELA compaction from Rust MIR
 
-The [in-place writer](../crates/bald-elf-replace-tables/src/in_place.rs)
+The [in-place writer](../crates/bald-elf-replace-tables/src/lib.rs#L265)
 can update a few records in a large table without rebuilding that table.
 [The standalone contract](../verification/RelrSparseMir.lean) follows the
 same three passes. It pairs arrivals with holes, appends any remaining

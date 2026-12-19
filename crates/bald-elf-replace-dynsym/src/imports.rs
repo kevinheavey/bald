@@ -24,29 +24,29 @@ pub fn provisional(image: &Image<'_>) -> u32 {
 
 /// One version a library must define: its name's hash and place in
 /// `.dynstr`, and the index symbols of that version carry.
-struct Version {
-    hash: u32,
-    flags: u16,
-    index: u16,
-    name: u32,
-    text: Vec<u8>,
+pub struct Version {
+    pub hash: u32,
+    pub flags: u16,
+    pub index: u16,
+    pub name: u32,
+    pub text: Vec<u8>,
 }
 
 /// A library the image requires versions of: where `.dynstr` names it.
-struct Library {
-    name: u32,
-    text: Vec<u8>,
-    versions: Vec<Version>,
+pub struct Library {
+    pub name: u32,
+    pub text: Vec<u8>,
+    pub versions: Vec<Version>,
 }
 
 /// `.gnu.version_r`: for each library (by its name in `.dynstr`), the
 /// versions the image requires of it.
 #[derive(Default)]
-pub(crate) struct Requirements {
-    libraries: Vec<Library>,
+pub struct Requirements {
+    pub libraries: Vec<Library>,
     /// The next unused version index.
     next: u16,
-    pub(crate) changed: bool,
+    pub changed: bool,
     /// The versions no symbol of the image has: a link requires them of
     /// itself (`GLIBC_ABI_DT_RELR`, of a loader that reads packed
     /// relocations), and they stay as it made them.
@@ -54,7 +54,7 @@ pub(crate) struct Requirements {
 }
 
 /// The SysV hash a version requirement carries.
-fn elf_hash(name: &[u8]) -> u32 {
+pub fn elf_hash(name: &[u8]) -> u32 {
     name.iter().fold(0u32, |hash, &byte| {
         let hash = (hash << 4).wrapping_add(u32::from(byte));
         (hash ^ ((hash & 0xf000_0000) >> 24)) & 0x0fff_ffff
@@ -62,7 +62,7 @@ fn elf_hash(name: &[u8]) -> u32 {
 }
 
 impl Requirements {
-    pub(crate) fn read(image: &Image<'_>) -> Option<Self> {
+    pub fn read(image: &Image<'_>) -> Option<Self> {
         let mut read = Self { next: 2, ..Self::default() };
         let Some(table) = image.elf.find(b".gnu.version_r") else {
             return Some(read);
@@ -125,7 +125,7 @@ impl Requirements {
 
     /// Drop the versions no symbol has (`used` holds each one's index),
     /// and the libraries left with none.
-    pub(crate) fn keep(&mut self, used: &rustc_hash::FxHashSet<u16>) {
+    pub fn keep(&mut self, used: &rustc_hash::FxHashSet<u16>) {
         let before: usize = self.libraries.iter().map(|library| library.versions.len()).sum();
         let bare = &self.bare;
         for library in &mut self.libraries {
@@ -138,14 +138,14 @@ impl Requirements {
 
     /// The image's symbols have the versions `had`: the others it
     /// requires are the link's own.
-    pub(crate) fn had(&mut self, had: &rustc_hash::FxHashSet<u16>) {
+    pub fn had(&mut self, had: &rustc_hash::FxHashSet<u16>) {
         let indices = self.libraries.iter().flat_map(|library| &library.versions).map(|version| version.index & 0x7fff);
         self.bare = indices.filter(|index| !had.contains(index)).collect();
     }
 
     /// Mark each version weak that no import in `strong` has, as LLD
     /// does: the loader then only warns where a library lacks it.
-    pub(crate) fn weaken(&mut self, strong: &rustc_hash::FxHashSet<u16>) {
+    pub fn weaken(&mut self, strong: &rustc_hash::FxHashSet<u16>) {
         let bare = &self.bare;
         let versions = self.libraries.iter_mut().flat_map(|library| &mut library.versions);
         for version in versions.filter(|version| !bare.contains(&(version.index & 0x7fff))) {
@@ -156,7 +156,7 @@ impl Requirements {
     }
 
     /// The section, and how many libraries it names.
-    pub(crate) fn encode(&self) -> (Vec<u8>, u32) {
+    pub fn encode(&self) -> (Vec<u8>, u32) {
         let mut bytes = Vec::new();
         for (n, Library { name, versions, .. }) in self.libraries.iter().enumerate() {
             let next = if n + 1 == self.libraries.len() { 0 } else { 16 + 16 * versions.len() as u32 };
@@ -180,7 +180,7 @@ impl Requirements {
 /// Each import's entry and version index, its name appended to `appended`,
 /// which follows the `names` the image's `.dynstr` has. A version the image
 /// does not require yet is added to `requirements`.
-pub(crate) fn entries(
+pub fn entries(
     image: &Image<'_>,
     names: &[u8],
     imports: &[NewImport],

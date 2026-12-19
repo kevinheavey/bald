@@ -1,6 +1,8 @@
-// Compile the production import implementation unchanged so this probe can
-// observe its private intermediate representation without a runtime hook.
-include!("../crates/bald-elf-replace-dynsym/src/imports.rs");
+// Drive the production import and version-requirement code directly and
+// compare its tables with what the linkers wrote.
+use bald_elf_replace_elf::{string, u16_at, u32_at};
+use bald_elf_replace_image::Image;
+use bald_elf_replace_dynsym::imports::{Library, NewImport, Requirements, Version, elf_hash, entries};
 
 fn section<'a>(image: &Image<'a>, name: &[u8]) -> &'a [u8] {
     image.elf.bytes(image.elf.find(name).unwrap()).unwrap()

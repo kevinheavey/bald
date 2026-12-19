@@ -1,9 +1,21 @@
+//! When the preparing workers may go on: how far, whether to start, and
+//! when to stop. With `--cfg loom` the controller runs on Loom's atomics
+//! and locks, and its unit tests check every wait and notification.
+
+#[cfg(loom)]
+use crate::loom_sync::{AtomicBool, AtomicUsize, Condvar, Mutex};
+#[cfg(not(loom))]
+use bald_par::{Condvar, Mutex};
+use std::sync::atomic::Ordering;
+#[cfg(not(loom))]
+use std::sync::atomic::{AtomicBool, AtomicUsize};
+
 /// A released hold leaves the byte limit unchanged when taking the minimum.
 #[repr(transparent)]
-struct FastHold(AtomicUsize);
+pub(crate) struct FastHold(AtomicUsize);
 
 impl FastHold {
-    const RELEASED: usize = usize::MAX;
+    pub(crate) const RELEASED: usize = usize::MAX;
 
     fn new() -> Self {
         Self(AtomicUsize::new(Self::RELEASED))
@@ -13,11 +25,11 @@ impl FastHold {
         self.0.store(bytes, Ordering::Release);
     }
 
-    fn release(&self) {
+    pub(crate) fn release(&self) {
         self.0.store(Self::RELEASED, Ordering::Release);
     }
 
-    fn limit(&self) -> usize {
+    pub(crate) fn limit(&self) -> usize {
         self.0.load(Ordering::Acquire)
     }
 }
@@ -29,23 +41,23 @@ impl FastHold {
 /// memory, and truncating them back is serial. Workers wait at `limit`
 /// until it is raised or they are stopped.
 pub struct Control {
-    stop: AtomicBool,
-    deferred_start: AtomicBool,
+    pub(crate) stop: AtomicBool,
+    pub(crate) deferred_start: AtomicBool,
     /// Wait for the layout to release another range without polling. The
     /// mutex pairs the predicate check with notification, preventing lost wakes.
-    progress: (Mutex<()>, Condvar),
-    limit: AtomicUsize,
+    pub(crate) progress: (Mutex<()>, Condvar),
+    pub(crate) limit: AtomicUsize,
     /// See [`Self::hold_while_fast`]; `usize::MAX` when there is none.
-    fast_hold: FastHold,
-    fast_rate: AtomicUsize,
+    pub(crate) fast_hold: FastHold,
+    pub(crate) fast_rate: AtomicUsize,
     /// Bytes the file backs. A growable mapping extends past the file, and
     /// workers never fault beyond its end.
-    end: AtomicUsize,
+    pub(crate) end: AtomicUsize,
     /// The size [`Self::grow_to`] asked for and a worker has yet to apply.
-    requested: AtomicUsize,
+    pub(crate) requested: AtomicUsize,
     /// See [`Self::reserve_first`]; zero when there is none.
-    reserve: AtomicUsize,
-    failed: AtomicBool,
+    pub(crate) reserve: AtomicUsize,
+    pub(crate) failed: AtomicBool,
     grow: Option<Mutex<std::fs::File>>,
     /// The file offset the mapping starts at; [`Self::extend`] sizes the
     /// file past it.
@@ -84,7 +96,7 @@ impl Control {
 
     /// The bytes the file backs, if the mapping can grow past them.
     #[cfg(any(target_os = "linux", test))]
-    fn file_len(&self) -> Option<usize> {
+    pub(crate) fn file_len(&self) -> Option<usize> {
         self.grow.is_some().then(|| self.end.load(Ordering::Acquire))
     }
 
@@ -101,7 +113,7 @@ impl Control {
     }
 
     /// Perform a pending [`Self::grow_to`].
-    fn extend(&self) {
+    pub(crate) fn extend(&self) {
         let Some(file) = &self.grow else {
             return;
         };
@@ -149,7 +161,7 @@ impl Control {
         self.notify_progress();
     }
 
-    fn stopped(&self) -> bool {
+    pub(crate) fn stopped(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
     }
 
@@ -194,28 +206,28 @@ impl Control {
         }
     }
 
-    fn wait_for_start(&self) {
+    pub(crate) fn wait_for_start(&self) {
         self.progress.1.wait_while(
             &self.progress.0,
             |_| {
                 #[cfg(test)]
-                tests::checking_predicate();
+                checking_predicate();
                 self.deferred_start.load(Ordering::Acquire) && !self.stopped()
             },
             |_| (),
         );
     }
 
-    fn notify_progress(&self) {
+    pub(crate) fn notify_progress(&self) {
         self.progress.0.with(|_| self.progress.1.notify_all());
     }
 
-    fn wait_for_progress(&self, off: usize, reused: bool) {
+    pub(crate) fn wait_for_progress(&self, off: usize, reused: bool) {
         self.progress.1.wait_while(
             &self.progress.0,
             |_| {
                 #[cfg(test)]
-                tests::checking_predicate();
+                checking_predicate();
                 let end = self.end.load(Ordering::Acquire);
                 let hold = if reused { FastHold::RELEASED } else { self.fast_hold.limit() };
                 !self.stopped()
@@ -226,3 +238,15 @@ impl Control {
         );
     }
 }
+
+/// Called with the progress mutex held, on each predicate check.
+#[cfg(test)]
+fn checking_predicate() {
+    #[cfg(not(loom))]
+    crate::tests::checking_predicate();
+    #[cfg(loom)]
+    loom_model::checking_predicate();
+}
+
+#[cfg(all(test, loom))]
+mod loom_model;

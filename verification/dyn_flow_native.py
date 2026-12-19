@@ -15,7 +15,7 @@ def build(tmp):
     binary = tmp / "dyn_flow_probe"
     build_probe(DEST.with_name("dyn_flow_probe.rs"), binary, {
         "bald_output_dyn_records", "bald_output_dyn_relocs", "bald_par", "bald_input_types", "bald_input_name", "bald_resolve_types",
-        "bald_got_types", "bald_layout_types", "bald_elf_types", "bald_tlsdesc_types",
+        "bald_got_key", "bald_got_types", "bald_layout_types", "bald_elf_types", "bald_tlsdesc_types",
         "bald_layout_merge_types", "bald_address_domains", "bald_output_section_bits",
     })
     return subprocess.check_output([binary], text=True)

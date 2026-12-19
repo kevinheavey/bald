@@ -1,4 +1,3 @@
-mod support;
 
 use bald_args_elf::HashStyle;
 use bald_elf_abi::Sym;
@@ -14,7 +13,7 @@ fn symbol_count_includes_null_aliases_and_sparse_target_slots() {
     let keys = NameHashContext::default();
     keys.install(&[0; bald_input_name::NH_KEY_WORDS]);
     let resolution = empty_resolution(keys.keys(), Vec::new());
-    let mut metadata = support::build(&resolution, &[], &ImportFlags::Sparse(Default::default()), &[], HashStyle::Gnu);
+    let mut metadata = bald_test_support_dyn_info::build(&resolution, &[], &ImportFlags::Sparse(Default::default()), &[], HashStyle::Gnu);
     let index = DynamicSymbolId::from_u32;
     let name = DynStringOffset::from_usize_unchecked(0);
     assert_eq!(metadata.dynsym_len(), 1);
@@ -64,7 +63,7 @@ fn large_dynamic_names_and_hashes_stay_paired_across_runs() {
     let exports: Vec<_> = (0..names.len()).map(GlobalId::from_usize_unchecked).collect();
     let flags = ImportFlags::Sparse(Default::default());
     for style in [HashStyle::Both, HashStyle::Sysv] {
-        let metadata = support::build(&resolution, &[], &flags, &exports, style);
+        let metadata = bald_test_support_dyn_info::build(&resolution, &[], &flags, &exports, style);
         assert_eq!(metadata.dynsyms.len(), names.len());
         assert_eq!(metadata.dynsym_hashes.len(), names.len());
         for (index, global) in metadata.dynsyms.iter().enumerate() {

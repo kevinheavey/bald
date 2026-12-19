@@ -52,6 +52,20 @@ pub struct Proof {
     /// A side output the patch wrote itself (`PublishedArtifacts::rewrote`).
     rewritten: bool,
 }
+/// Why `Proof::read` declined, as `--stats` reports it.
+pub fn declined(request: &LinkRequest<'_, '_>) -> &'static str {
+    // Creating a Cargo uplift changes the PDB ctime, so the side proof
+    // can decline before the destination check sees the extra link.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let mut paths = std::iter::once(request.output()).chain(request.options.pdb.as_deref());
+        if paths.any(|path| path.metadata().is_ok_and(|meta| meta.nlink() > 1)) {
+            return "bald: fast relink declined: the output or PDB has other hard links";
+        }
+    }
+    "bald: fast relink declined: PE side outputs changed or proof unavailable"
+}
 pub enum Update {
     /// Neither image bytes nor input paths changed.
     Null,

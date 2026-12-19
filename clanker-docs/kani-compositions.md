@@ -4,13 +4,15 @@
 > X71–X75, X81, X86–X87, X100, X104–X105, X112, X126–X127, X170, X183,
 > X195 and X199–X209 were removed with their Kani proofs, which kept
 > their crates over the 1,000-line limit once they stopped using
+> `include!`. X14–X16, X26–X27, X44, X110–X111, X148 and X155 followed
+> with the remaining proofs that compiled production files through
 > `include!`. Their entries below are historical, and
 > [the catalog](../scripts/kani-compositions.tsv) is current.
 
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 96 harnesses with 437 goals. Native
+goals. The current catalog covers 86 harnesses with 390 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -287,13 +289,13 @@ order. A duplicate claim must fail the ownership check.
 
 ## Section liveness through conditional dependencies
 
-[Four sections](../crates/bald-gc-mark/tests/closure/check.rs) form a graph
+Four sections form a graph
 with a group A–B, conditional dependencies B→C and C→D scanned in reverse,
 an optional global reference C→A and an optional local reference D→B.
 The reference solution relaxes all edges for three rounds. The proof
 starts with any of the 16 root masks. The ordinary drain accepts any
 subset of live nodes still awaiting expansion, provided the rest have
-already contributed their edges. [X26 and X27](../crates/bald-gc-mark/tests/closure/groups.rs)
+already contributed their edges. X26 and X27
 also split the conditional edges between two groups. The activation
 proof checks the newly queued nodes in both scan orders. The fixed
 point checks that each order reaches exactly the same least closed set.
@@ -455,7 +457,7 @@ baseline, individual faults and remaining gaps.
   out-of-range hops. Symbol resolution and veneer allocation are inputs.
   The two faults reproduce routing and opcode choices from the second
   parent of 32c8bf9b57 before ARMv7 integration.
-* [X44](../crates/bald-response/tests/kani/discovery.rs) compares
+* X44 compares
   automatic response expansion to a fresh expansion under the final
   quoting policy. Two files, adjacent or nested, supply symbolic option markers,
   payloads and native transport flags under each policy. The proof checks
@@ -765,7 +767,7 @@ does not unwind the entire linker over an unbounded input.
   ordinary section placement. It checks both final cursors, LOAD congruence and the
   boundary of the writable slots.
 
-* [X110](../crates/bald-output-renamed/src/proofs.rs) runs `checked` with one
+* X110 runs `checked` with one
   regular predecessor and an absent working name. Acceptance requires the
   recorded identity and a matching digest. It checks both file names and the
   subsequent rollback on either side of the copy limit. An inode change after
@@ -774,7 +776,7 @@ does not unwind the entire linker over an unbounded input.
   four, successful guard acquisition and a collision-free digest over four
   variable bytes.
 
-* [X111](../crates/bald-output-renamed/src/proofs.rs) uses the same model after
+* X111 uses the same model after
   a large output moves, with a captured change time. It varies the file type,
   identity, time, contents and occupancy of both names. It checks that an
   unrelated rollback cannot act, then checks the owner's `Rollback::put_back`
@@ -973,7 +975,7 @@ missing GNU bloom probe.
   previous diagnostic. A recording sink and clock check the result and exact
   sequence, including duplicates, with no replay on refusal.
 
-* [X148](../crates/bald-lto-input-fd/src/backing_proof.rs) follows
+* X148 follows
   `Module::direct`, `Module::descriptor` and `Source::reopen` with arbitrary
   two-byte original, on-disk, repaired and rewritten contents. The Unix model
   assumes successful file I/O and staging, a possible mapped file and a
@@ -1024,7 +1026,7 @@ missing GNU bloom probe.
   the final binding for `f@V` and `f@@V` in GNU and LLD modes, including the
   spelling override.
 
-* [X155](../crates/bald-pe-driver-relink/src/proofs.rs) runs the bounded proof
+* X155 runs the bounded proof
   reader and Unix diagnostic fallback. Modeled I/O covers failed open, metadata
   and read operations and growth beyond 1 MiB after the size check. For a
   decoded record only the PDB change time matters. Vary metadata, link counts,
@@ -1304,7 +1306,7 @@ missing GNU bloom probe.
   output slot. Losing the private tail exposes reserve bytes. This checks the live
   path independently of the deleted plan cache.
 
-* [X213](../crates/bald-args-parse-b/src/exclusions.rs) checks the PE exclusion
+* [X213](../crates/bald-args-parse-pe/src/exclusions.rs) checks the PE exclusion
   rule on every Unicode scalar and compares the real split iterator against an
   independent byte scanner on every ASCII operand of up to five bytes under both
   drivers. The complete ordered sequence of offsets and lengths checks up to
@@ -1348,12 +1350,12 @@ runs it on schedule and on dispatch with mutations enabled.
 
 For the [last five entries in the original sample](kani-regression-audit.md),
 the current-code probes have 31 named coverage goals. The two Mach-O
-replays also need the original Git history. They check ten more goals
-on the fixed commits and expect assertion failures on their parents.
+replays, deleted on 2026-12-19 with the other include-based proofs, also
+needed the original Git history. They checked ten more goals on the fixed
+commits and expected assertion failures on their parents.
 
 ```sh
 python3 scripts/kani-mutations.py --exact X209 X210 X211 X212 X213
-python3 verification/macho_replay.py
 ```
 
 X184–X198 cover 15 more distinct fixes from the [same sample](kani-regression-audit.md).
@@ -1440,7 +1442,8 @@ python3 scripts/kani.py bald-elf-replace-relr bald-pauth-relr
 python3 scripts/kani.py bald-elf-incr-endbr bald-output-patch
 python3 scripts/kani.py bald-macho-patch-saved bald-elf-incr-endbr-scalar
 cargo test --locked -p bald-macho-patch-saved --lib
-python3 scripts/kani.py bald-gc-mark bald-elf-replace-imports-kept
+python3 scripts/kani.py bald-elf-replace-imports-kept
+cargo test --locked -p bald-gc-closure --test closure
 python3 scripts/kani.py bald-dynamic bald-layout-veneer bald-pdb-msf
 python3 scripts/kani.py bald-validate-history bald-validate-placement
 cargo test --locked -p bald-validate-history -p bald-validate-placement

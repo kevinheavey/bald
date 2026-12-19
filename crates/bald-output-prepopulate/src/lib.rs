@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 /// exact layout. The same mapping is handed to `write`, so every page reached
 /// here removes a serialized shared-mapping write fault from the output path.
 pub struct LayoutPrepopulate {
-    control: std::sync::Arc<bald_output_populate::Control>,
+    control: std::sync::Arc<bald_output_populate::control::Control>,
     handle: Option<bald_output_populate::preparation::Preparation>,
     /// The final path, until `finish` hands the output to a transaction.
     cleanup_path: Option<PathBuf>,
@@ -294,8 +294,8 @@ impl LayoutPrepopulate {
         // A reused output's length is already the previous image's.
         let limit = if reused { len } else { limit };
         let control = match grow {
-            Some(file) => bald_output_populate::Control::growable(limit, len, file),
-            None => bald_output_populate::Control::new(limit),
+            Some(file) => bald_output_populate::control::Control::growable(limit, len, file),
+            None => bald_output_populate::control::Control::new(limit),
         };
         // The caller defers only a fully occupied compact host. Mid-sized
         // reused maps contend with input mappings; giant maps need the lead

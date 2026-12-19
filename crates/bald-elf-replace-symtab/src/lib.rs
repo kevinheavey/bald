@@ -3,6 +3,7 @@
 
 mod definition;
 mod locals;
+mod retained;
 
 use bald_elf_replace_elf::{STV_DEFAULT, Symbol, string};
 use bald_elf_replace_headers::{self as headers, Symbols};
@@ -227,7 +228,8 @@ pub fn rewrite(
         }
         Ok(Some(kept))
     };
-    let kept = include!("retained.rs");
+    let spare: usize = objects.iter().map(|(object, _)| object.symbols.len()).sum();
+    let kept = |symbols: &[Symbol], global: bool| retained::retained(par, symbols, global, spare, &keep);
     let (were_local, were_global) = old.split_at(first_global.max(1).min(old.len()));
     let mut locals = kept(were_local.get(1..).unwrap_or_default(), false)?;
     let mut globals = kept(were_global, true)?;
@@ -387,11 +389,7 @@ pub fn rewrite(
 #[test]
 fn retained_rows_cross_an_empty_share_in_table_order() {
     const WIDTH: usize = 1 << 13;
-    struct Changed {
-        symbols: [(); 3],
-    }
     bald_test_support_par::par(|par| {
-        let objects = [(Changed { symbols: [(); 3] }, ())];
         let symbols: Vec<_> =
             (0..3 * WIDTH).map(|i| Symbol { name: i as u32 + 1, value: i as u64 * 8, ..Symbol::default() }).collect();
         for winner in [WIDTH - 1, 2 * WIDTH] {
@@ -400,8 +398,7 @@ fn retained_rows_cross_an_empty_share_in_table_order() {
                 let index = symbol.name as usize - 1;
                 Ok((index == 0 || index == winner || index == 3 * WIDTH - 1).then_some(*symbol))
             };
-            let kept = include!("retained.rs");
-            let rows = kept(&symbols, true).unwrap();
+            let rows = retained::retained(par, &symbols, true, 3, &keep).unwrap();
             assert_eq!(rows, [symbols[0], symbols[winner], symbols[3 * WIDTH - 1]]);
             assert!(rows.capacity() >= rows.len() + 3);
         }

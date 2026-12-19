@@ -6,7 +6,7 @@ fn gc_id(s: InputSectionId) -> u64 {
 fn gc_graph(
     stage: usize,
     files: &[FileRef],
-    graph: GcGraphView<'_, '_>,
+    (pre, targets, rings): (&GcPre, &[&[GcTarget]], &[GroupRing]),
     fdes: &ArmedFdes,
     live: &Live,
 ) {
@@ -16,17 +16,18 @@ fn gc_graph(
             if live.get(from) {
                 eprintln!("GC {stage} 2 {}", gc_id(from));
             }
-            let (edges, targets) = graph.section(from);
+            let graph = pre.per_file[f];
+            let edges = &graph.edges()[graph.offsets()[s] as usize..graph.offsets()[s + 1] as usize];
             for edge in edges {
-                let target = match edge.target() {
-                    GcEdgeTarget::Global(i) => targets.get(i).and_then(|t| t.section()),
-                    GcEdgeTarget::Local(i) => Some(InputSectionId::new(from.file(), i)),
+                let target = match edge.global_index() {
+                    Some(i) => targets[f].get(i).and_then(|t| t.section()),
+                    None => Some(InputSectionId::new(from.file(), SectionId::from_u32(edge.word()))),
                 };
                 if let Some(to) = target {
                     eprintln!("GC {stage} 1 {} {}", gc_id(from), gc_id(to));
                 }
             }
-            if let Some(next) = graph.rings[f].next(from.section()) {
+            if let Some(next) = rings[f].next(from.section()) {
                 let to = InputSectionId::new(from.file(), next);
                 eprintln!("GC {stage} 1 {} {}", gc_id(from), gc_id(to));
             }

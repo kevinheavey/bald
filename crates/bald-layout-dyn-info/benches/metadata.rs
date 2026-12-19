@@ -8,14 +8,10 @@ use bald_test_support_resolution::empty_resolution;
 use rustc_hash::FxHashMap;
 use std::{hint::black_box, time::Instant};
 
-use support::build;
+use bald_test_support_dyn_info::build;
 
 #[global_allocator]
 static GLOBAL: bald_bumpalloc::Bump = bald_bumpalloc::Bump;
-
-mod support {
-    include!("../tests/support/mod.rs");
-}
 
 fn main() {
     bald_bumpalloc::configure_one_shot_process();

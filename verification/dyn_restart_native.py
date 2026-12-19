@@ -1,7 +1,6 @@
 """Compile the production replay conditions in a Rust probe and compare linked archives."""
 
 import argparse
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -10,22 +9,6 @@ from link_probe import HERE, build_probe
 
 
 def probe(tmp):
-    # Include the two expressions verbatim in Rust. Aeneas handles all
-    # translation to Lean, including the branches containing these tests.
-    engine = (HERE.parent / "crates/bald-resolve-extract/src/engine.rs").read_text()
-    for name, start in [
-        ("lld", "ld_lld && chosen.lld_conflict()"),
-        ("gnu", "!ld_lld && !chosen.in_order()"),
-    ]:
-        (line,) = (
-            line.strip()
-            for line in engine.splitlines()
-            if line.strip().startswith("if " + start)
-        )
-        if not line.endswith(" {"):
-            raise ValueError(f"unexpected {name} retry condition")
-        (tmp / f"{name}.rs").write_text(line[3:-2])
-    shutil.copy(HERE / "dyn_restart_probe.rs", tmp / "probe.rs")
     crates = {
         "bald_input_name",
         "bald_input_types",
@@ -37,7 +20,7 @@ def probe(tmp):
         "bald_resolve_lazy_table",
         "bald_resolve_types",
     }
-    build_probe(tmp / "probe.rs", tmp / "probe", crates)
+    build_probe(HERE / "dyn_restart_probe.rs", tmp / "probe", crates)
     with (tmp / "results").open("w") as f:
         subprocess.run([tmp / "probe"], check=True, stdout=f)
 

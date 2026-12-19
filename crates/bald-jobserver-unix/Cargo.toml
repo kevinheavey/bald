@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+bald-jobserver-tokens.workspace = true
 bald-env.workspace = true
 bald-par.workspace = true
 bald-execution.workspace = true
@@ -22,9 +23,6 @@ bald-test-support-par.workspace = true
 
 [lints]
 workspace = true
-
-[target.'cfg(all(target_os = "linux", target_arch = "x86_64", not(kani)))'.dev-dependencies]
-loom = "0.7.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nix = { workspace = true, features = ["pthread", "signal"] }

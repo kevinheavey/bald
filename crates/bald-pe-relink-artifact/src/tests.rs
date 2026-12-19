@@ -285,8 +285,6 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
 #[cfg(unix)]
 #[test]
 fn unavailable_cache_proof_reports_the_pdb_hard_link() {
-    use std::os::unix::fs::MetadataExt as _;
-
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("app.exe");
     let pdb = dir.path().join("app.pdb");
@@ -305,19 +303,9 @@ fn unavailable_cache_proof_reports_the_pdb_hard_link() {
     let request = &request(&common, &transaction, &options, &diagnostics);
     assert!(request.cache_side_outputs().contains(&pdb));
     let check = |expected: &str| {
-        let stats = true;
-        let mut diagnostic = None;
-        macro_rules! eprintln {
-            ($message:literal) => {
-                assert!(diagnostic.replace($message).is_none())
-            };
-        }
-        let proof = bald_test_support_par::par(|par| {
-            let proof = include!("../../bald-pe-driver-relink/src/side_proof.rs");
-            Some(proof)
-        });
+        let proof = bald_test_support_par::par(|par| Proof::read(par, cache.read(), request));
         assert!(proof.is_none());
-        assert_eq!(diagnostic, Some(expected));
+        assert_eq!(super::declined(request), expected);
     };
     assert!(!path.exists());
     check("bald: fast relink declined: PE side outputs changed or proof unavailable");
