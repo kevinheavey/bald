@@ -320,6 +320,7 @@ ld-elf	PIE init array
 ld-elf	PIE init array mixed
 ld-elf	PIE preinit array
 ld-elf	PR 22319 - required undefined symbols in output
+ld-elf	PR 29072 (warn about -z execstack)
 ld-elf	PR ld/13195
 ld-elf	PR ld/14170
 ld-elf	PR ld/20828 dynamic symbols with section GC (auxiliary shared library)
@@ -719,6 +720,8 @@ ld-elf	ld-elf/pr21562e
 ld-elf	ld-elf/pr21562f
 ld-elf	ld-elf/pr21562g
 ld-elf	ld-elf/pr21562h
+ld-elf	ld-elf/pr21562i
+ld-elf	ld-elf/pr21562j
 ld-elf	ld-elf/pr21884
 ld-elf	ld-elf/pr21903a
 ld-elf	ld-elf/pr21903b
@@ -759,6 +762,7 @@ ld-elf	ld-elf/pr26256-1a
 ld-elf	ld-elf/pr26256-1b
 ld-elf	ld-elf/pr26256-2a
 ld-elf	ld-elf/pr26256-2b
+ld-elf	ld-elf/pr26256-3a
 ld-elf	ld-elf/pr26256-3b
 ld-elf	ld-elf/pr26681
 ld-elf	ld-elf/pr26907
@@ -807,6 +811,7 @@ ld-elf	ld-elf/rpath-1
 ld-elf	ld-elf/rpath-2
 ld-elf	ld-elf/runpath-1
 ld-elf	ld-elf/runpath-2
+ld-elf	ld-elf/seg
 ld-elf	ld-elf/size-1
 ld-elf	ld-elf/sizeofa
 ld-elf	ld-elf/sizeofb
@@ -823,6 +828,7 @@ ld-elf	ld-elf/textaddr7
 ld-elf	ld-elf/unknown
 ld-elf	ld-elf/unknown2
 ld-elf	ld-elf/var1
+ld-elf	ld-elf/warn1
 ld-elf	ld-elf/warn3
 ld-elf	libpr26580-1.so
 ld-elf	libpr26580-2.so
@@ -1709,6 +1715,8 @@ ld-x86-64	TLS -mcmodel=large GD->LE transition
 ld-x86-64	TLS -mcmodel=large GD->LE transition with r15 as GOT base
 ld-x86-64	TLS GD->IE transition
 ld-x86-64	TLS GD->IE transition without PLT
+ld-x86-64	TLS GD->LE transition
+ld-x86-64	TLS GD->LE transition without PLT
 ld-x86-64	TLS GD/LD -> IE transition without PLT
 ld-x86-64	TLS GD/LD -> IE transition without PLT (-z now)
 ld-x86-64	TLS GD/LD -> LE transition without PLT (PIE)
@@ -1717,6 +1725,8 @@ ld-x86-64	TLS GD/LD -> LE transition without PLT (dynamic)
 ld-x86-64	TLS GD/LD -> LE transition without PLT (dynamic, -z now)
 ld-x86-64	TLS GD/LD -> LE transition without PLT (static)
 ld-x86-64	TLS IE->LE transition
+ld-x86-64	TLS LD->LE transition
+ld-x86-64	TLS LD->LE transition without PLT
 ld-x86-64	TLS LE with PIE
 ld-x86-64	TLS in debug sections
 ld-x86-64	TLS with PIE (1 x86_64)
@@ -1730,6 +1740,7 @@ ld-x86-64	Undefined weak symbol (-fPIE -pie -Wl,-z,nodynamic-undefined-weak)
 ld-x86-64	Undefined weak symbol (-fPIE -pie)
 ld-x86-64	Undefined weak symbol (-fno-PIE -no-pie)
 ld-x86-64	build 64-bit object
+ld-x86-64	ld-x86-64/align-branch-1
 ld-x86-64	ld-x86-64/apx-load1a
 ld-x86-64	ld-x86-64/call1a
 ld-x86-64	ld-x86-64/call1b
@@ -1781,6 +1792,7 @@ ld-x86-64	ld-x86-64/pr19609-5c
 ld-x86-64	ld-x86-64/pr19609-5e
 ld-x86-64	ld-x86-64/pr19609-6a
 ld-x86-64	ld-x86-64/pr19609-6b
+ld-x86-64	ld-x86-64/pr19609-6c
 ld-x86-64	ld-x86-64/pr19609-7b
 ld-x86-64	ld-x86-64/pr19615
 ld-x86-64	ld-x86-64/pr19636-1a
@@ -1852,6 +1864,7 @@ ld-x86-64	ld-x86-64/pr26711-1
 ld-x86-64	ld-x86-64/pr26711-2
 ld-x86-64	ld-x86-64/pr26711-3
 ld-x86-64	ld-x86-64/pr26939
+ld-x86-64	ld-x86-64/pr27016a
 ld-x86-64	ld-x86-64/pr27016b
 ld-x86-64	ld-x86-64/pr27491-1b
 ld-x86-64	ld-x86-64/pr29820
@@ -1908,6 +1921,8 @@ ld-x86-64	ld-x86-64/protected7a
 ld-x86-64	ld-x86-64/protected7b
 ld-x86-64	ld-x86-64/protected8
 ld-x86-64	ld-x86-64/tlspie2a
+ld-x86-64	ld-x86-64/tlspie2b
+ld-x86-64	ld-x86-64/tlspie2c
 ld-x86-64	undefined line
 ld-x86-64	undefined symbol with compressed debug sections
 ld-x86-64	x86-64 32 symbol export class test (auxiliary shared object)
