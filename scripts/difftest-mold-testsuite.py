@@ -62,7 +62,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def checkout(work, version):
     source = work / f"mold-{version}"
-    if not (source / "tests" / "common.inc").exists():
+    if not any((source / "tests" / where / "common.inc").exists() for where in (".", "elf")):
         shutil.rmtree(source, ignore_errors=True)
         subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", version,
                         "https://github.com/rui314/mold.git", str(source)], check=True)
@@ -77,7 +77,9 @@ def build_mold(source, work):
                        env=dict(os.environ, CARGO_TARGET_DIR=str(work / "mold-target")))
         built.mkdir(exist_ok=True)
         for name in ("mold", "mold-wrapper.so"):
-            shutil.copy2(work / "mold-target" / "release" / name, built / name)
+            # Newer mold revisions no longer build the LD_PRELOAD wrapper.
+            if name == "mold" or (work / "mold-target" / "release" / name).exists():
+                shutil.copy2(work / "mold-target" / "release" / name, built / name)
         shutil.rmtree(work / "mold-target", ignore_errors=True)
     return built / "mold"
 
@@ -188,7 +190,8 @@ def main():
     source = checkout(work, args.version)
     mold = args.mold.resolve() if args.mold else build_mold(source, work)
     wrapper = mold.parent / "mold-wrapper.so"
-    tests = sorted((source / "tests").glob("*.sh"))
+    # mold moved its ELF scripts from tests/ to tests/elf/ after v3.0.0.
+    tests = sorted((source / "tests" / "elf").glob("*.sh")) or sorted((source / "tests").glob("*.sh"))
 
     lld = args.lld or Path(subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "reference_lld.py"), "ld.lld"],
