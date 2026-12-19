@@ -3392,6 +3392,14 @@ steps, incremental ÷ full 1.073):
   (full arm 1.006, as many waits); preallocating the link-edit data once
   its size is known made the waits worse, the writers waiting on it.
   Dropped; the link-edit data is sized only as its writers start.
+  Writing the link-edit data in parallel 8 MB pieces (one `pwrite` per
+  piece now, the string table 85 MB) took `macho-commands` from a median
+  of 30 to 10 ms after 4 GB of unflushed writes, but the link as a whole
+  took longer (300 against 272 ms): ~15 ms more passed after the last
+  phase. The system lets a build's worth of writes drain at its own
+  pace, and reshaping ours moves where the link waits. Nor are there
+  bytes to leave out: 4 MB of the incremental image's 137 MB of link-edit
+  data are zero pages (its image padding is already skipped). Left alone.
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about
