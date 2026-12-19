@@ -19,8 +19,10 @@ assertion gate also protects fixes in cases where LLD fails Apple's assertion.
 """
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 import fnmatch
 import json
+import multiprocessing
 import shutil
 import subprocess
 import sys
@@ -48,47 +50,89 @@ def skip_reason(name, arch):
     return "original Makefile/helper assertions not yet adapted; requires native suite"
 
 
-def check(source, work, bald, reference, arches, patterns, timeout=30):
+def _run_cross_case(source, work, bald, reference, arch, name, timeout):
+    key = f"{arch}/{name}"
+    directory = work / "cases" / arch / name
+    if directory.exists():
+        shutil.rmtree(directory)
+    directory.mkdir(parents=True)
+    fixture = Fixture(source / "unit-tests/test-cases" / name, directory, arch, timeout)
+    fixture_meta = {"input_sha256": fixture.inputs, "adaptations": fixture.adaptations,
+                    "assertions": CASES[name].__doc__}
+    case_baseline, case_candidate, lines = {}, {}, []
+    for variant in VARIANTS.get(name, ("default",)):
+        test_key = key + "/" + variant
+        for side, linker, results in (("reference", reference, case_baseline), ("bald", bald, case_candidate)):
+            output = directory / variant / side
+            output.mkdir(parents=True)
+            recipe = Recipe(fixture, output, linker, reference=side == "reference", variant=variant)
+            try:
+                CASES[name](recipe)
+                if not recipe.links:
+                    raise RuntimeError("adapted case did not invoke the linker")
+                result = {"status": "PASS"}
+            except subprocess.TimeoutExpired as error:
+                result = {"status": "TIMEOUT", "detail": str(error)}
+            except (AssertionError, RuntimeError, KeyError, ValueError, StopIteration, unicorn.UcError) as error:
+                result = {"status": "FAIL", "detail": str(error)}
+            result.update(recipe.record())
+            result["log"] = str(recipe.log.relative_to(work))
+            results[test_key] = result
+            (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+            lines.append(f"{side} {test_key}: {result['status']} ({recipe.links} links, {recipe.runs} executions)")
+    fixture_meta["object_sha256"] = {path.name: sha256_file(path) for path in fixture.cache.values()}
+    return key, fixture_meta, case_baseline, case_candidate, lines
+
+
+def check(source, work, bald, reference, arches, patterns, timeout=30, jobs=1):
     baseline, candidate, fixtures = {}, {}, {}
     names = sorted(path.parent.name for path in (source / "unit-tests/test-cases").glob("*/Makefile"))
     names = [name for name in names if not patterns or any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)]
     if not names:
         raise SystemExit("no upstream ld64 cases selected")
+    entries = []
+    run_tasks = []
     for arch in arches:
         for name in names:
             key = f"{arch}/{name}"
             if name not in CASES or (name == "large-bss" and arch != "x86_64"):
-                baseline[key] = {"status": "SKIP", "reason": skip_reason(name, arch)}
-                candidate[key] = dict(baseline[key])
-                continue
-            directory = work / "cases" / arch / name
-            if directory.exists():
-                shutil.rmtree(directory)
-            directory.mkdir(parents=True)
-            fixture = Fixture(source / "unit-tests/test-cases" / name, directory, arch, timeout)
-            fixtures[key] = {"input_sha256": fixture.inputs, "adaptations": fixture.adaptations,
-                             "assertions": CASES[name].__doc__}
-            for variant in VARIANTS.get(name, ("default",)):
-                test_key = key + "/" + variant
-                for side, linker, results in (("reference", reference, baseline), ("bald", bald, candidate)):
-                    output = directory / variant / side
-                    output.mkdir(parents=True)
-                    recipe = Recipe(fixture, output, linker, reference=side == "reference", variant=variant)
-                    try:
-                        CASES[name](recipe)
-                        if not recipe.links:
-                            raise RuntimeError("adapted case did not invoke the linker")
-                        result = {"status": "PASS"}
-                    except subprocess.TimeoutExpired as error:
-                        result = {"status": "TIMEOUT", "detail": str(error)}
-                    except (AssertionError, RuntimeError, KeyError, ValueError, StopIteration, unicorn.UcError) as error:
-                        result = {"status": "FAIL", "detail": str(error)}
-                    result.update(recipe.record())
-                    result["log"] = str(recipe.log.relative_to(work))
-                    results[test_key] = result
-                    (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
-                    print(f"{side} {test_key}: {result['status']} ({recipe.links} links, {recipe.runs} executions)", flush=True)
-            fixtures[key]["object_sha256"] = {path.name: sha256_file(path) for path in fixture.cache.values()}
+                entries.append(("skip", key, {"status": "SKIP", "reason": skip_reason(name, arch)}))
+            else:
+                entries.append(("run", key, None))
+                run_tasks.append((arch, name))
+    workers = min(jobs, len(run_tasks))
+    outcomes = {}
+    if workers <= 1:
+        for arch, name in run_tasks:
+            key, fixture_meta, case_baseline, case_candidate, lines = _run_cross_case(
+                source, work, bald, reference, arch, name, timeout)
+            outcomes[key] = (fixture_meta, case_baseline, case_candidate)
+            for line in lines:
+                print(line, flush=True)
+    else:
+        if "fork" in multiprocessing.get_all_start_methods():
+            pool_ctx = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("fork"))
+        else:
+            pool_ctx = ThreadPoolExecutor(max_workers=workers)
+        with pool_ctx as pool:
+            futures = [
+                pool.submit(_run_cross_case, source, work, bald, reference, arch, name, timeout)
+                for arch, name in run_tasks
+            ]
+            for future in as_completed(futures):
+                key, fixture_meta, case_baseline, case_candidate, lines = future.result()
+                outcomes[key] = (fixture_meta, case_baseline, case_candidate)
+                for line in lines:
+                    print(line, flush=True)
+    for kind, key, payload in entries:
+        if kind == "skip":
+            baseline[key] = payload
+            candidate[key] = dict(payload)
+        else:
+            fixture_meta, case_baseline, case_candidate = outcomes[key]
+            fixtures[key] = fixture_meta
+            baseline.update(case_baseline)
+            candidate.update(case_candidate)
     return baseline, candidate, fixtures
 
 
@@ -120,10 +164,13 @@ def main():
     parser.add_argument("--arch", default="arm64,x86_64")
     parser.add_argument("--test", action="append", default=[])
     parser.add_argument("--timeout", type=int, default=30, help="seconds per compiler/linker command")
+    parser.add_argument("--jobs", type=int, default=1, help="cases to run concurrently")
     args = parser.parse_args()
     validate(args, parser)
     if args.timeout < 1:
         parser.error("--timeout must be positive")
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     arches = args.arch.split(",")
     if not arches or any(arch not in ("arm64", "x86_64") for arch in arches):
         parser.error("--arch must contain arm64 and/or x86_64")
@@ -144,7 +191,7 @@ def main():
     reference_identity = identity(reference)
     reference_version = subprocess.check_output([str(reference), "--version"], text=True).strip()
     source, revision = checkout(work, REPOSITORY, args.revision, args.source)
-    baseline, candidate, fixtures = check(source, work, bald, reference, arches, args.test, args.timeout)
+    baseline, candidate, fixtures = check(source, work, bald, reference, arches, args.test, args.timeout, args.jobs)
     if identity(reference) != reference_identity:
         raise SystemExit("reference linker changed during the run; comparison is invalid")
     metadata = {"suite": "Apple ld64 adapted cross fixtures", "mode": "cross",

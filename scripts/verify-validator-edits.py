@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import subprocess
@@ -239,15 +240,43 @@ if __name__ == "__main__":
     parser.add_argument("--validator", type=Path, required=True)
     parser.add_argument("--snapshot", type=Path, help="use link_snapshot to capture and replay each GC link")
     parser.add_argument("--broken-linker", type=Path, help="also replay with bald-elf from 3cfb355188^")
+    parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 4),
+                        help="edit histories to run concurrently")
     args = parser.parse_args()
-    totals = Counter()
-    for case in (lost_callee, detached_cycle, transfer, archive_member):
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    linker = args.linker.resolve()
+    validator = args.validator.resolve()
+    snapshot = args.snapshot.resolve() if args.snapshot else None
+    broken_linker = args.broken_linker.resolve() if args.broken_linker else None
+
+    def run_case(case):
+        local = Counter()
         with tempfile.TemporaryDirectory(prefix=case.__name__) as directory:
-            replay(Path(directory), case, args.linker.resolve(), args.validator.resolve(), totals,
-                   snapshot=args.snapshot.resolve() if args.snapshot else None)
-    with tempfile.TemporaryDirectory(prefix="fields") as directory:
-        totals.update(field_history(args.linker.resolve(), args.validator.resolve(), Path(directory)))
-    if args.broken_linker:
+            replay(Path(directory), case, linker, validator, local, snapshot=snapshot)
+        return local
+
+    def run_fields():
+        with tempfile.TemporaryDirectory(prefix="fields") as directory:
+            return Counter(field_history(linker, validator, Path(directory)))
+
+    def run_broken():
+        local = Counter()
         with tempfile.TemporaryDirectory(prefix="before-fix") as directory:
-            replay(Path(directory), lost_callee, args.broken_linker.resolve(), args.validator.resolve(), totals, broken=True)
+            replay(Path(directory), lost_callee, broken_linker, validator, local, broken=True)
+        return local
+
+    tasks = [*(lambda c=case: run_case(c) for case in (lost_callee, detached_cycle, transfer, archive_member)), run_fields]
+    if broken_linker:
+        tasks.append(run_broken)
+    totals = Counter()
+    workers = min(args.jobs, len(tasks))
+    if workers <= 1:
+        for task in tasks:
+            totals.update(task())
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(task) for task in tasks]
+            for future in futures:
+                totals.update(future.result())
     print(dict(sorted(totals.items())))

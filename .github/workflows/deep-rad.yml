@@ -77,7 +77,7 @@ jobs:
         run: |
           packages=(clang llvm-dev pkg-config libfreetype-dev libx11-dev libxext-dev libxfixes-dev libxrandr-dev libgl-dev libegl-dev)
           bash .github/actions/pinned-ubuntu/prefetch-packages.sh "${packages[@]}"
-          sudo apt-get install --no-install-recommends -y "${packages[@]}"
+          sudo apt-get -o Dpkg::Options::=--force-unsafe-io install --no-install-recommends -y "${packages[@]}"
       - name: Build RAD debug reader
         if: steps.rad-cache.outputs.cache-hit != 'true'
         working-directory: rad-source

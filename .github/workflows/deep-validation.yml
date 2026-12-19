@@ -229,24 +229,63 @@ jobs:
       - name: Validate hosted ELF links from their input objects
         id: hosted
         run: |
+          set -o pipefail
           env -u BALD_INTERNAL_TEST_GC_LINKER -u BALD_INTERNAL_TEST_VALIDATOR RUSTC_WRAPPER=sccache \
             cargo test --locked --profile ci-test -p 'bald-validate*'
           RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate --tests
           # These compiler-driven tests are ignored by the default Cargo run.
+          # Each binary stays single-threaded to avoid intra-process CLOSE_WRITE
+          # fd inheritance, while distinct test binaries run across 4 processes.
+          hosted_bins=$(RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test --no-run --message-format=json \
+            -p bald-validate \
+            --test retained_modes --test forwarding \
+            --test musl --test glibc --test static_cpp --test executable_exports --test pie_local \
+            --test hosted_dynamic --test hosted_ifunc --test hosted_replacement --test hosted_shared --test proc_macro --test hosted_tls \
+            --test hosted_winner --test hosted_versions --test hosted_script --test hosted_transitive --test hosted_cpp \
+            --test hosted_order --test hosted_cpp_release --test hosted_archive_graph \
+            --test hosted_service --test hosted_totals --test hosted_vtables |
+            jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable) | "\(.target.name)\t\(.executable)"')
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
-            RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate \
-              --test retained_modes --test forwarding \
-              --test musl --test glibc --test static_cpp --test executable_exports --test pie_local \
-              --test hosted_dynamic --test hosted_ifunc --test hosted_replacement --test hosted_shared --test proc_macro --test hosted_tls \
-              --test hosted_winner --test hosted_versions --test hosted_script --test hosted_transitive --test hosted_cpp \
-              --test hosted_order --test hosted_cpp_release --test hosted_archive_graph \
-              --test hosted_service --test hosted_totals --test hosted_vtables -- --ignored --test-threads=1
+            python3 - "$hosted_bins" <<'PY'
+          from concurrent.futures import ThreadPoolExecutor, as_completed
+          import subprocess, sys
+          items = [line.split("\t", 1) for line in sys.argv[1].splitlines() if line]
+          assert len(items) == 24, f"expected 24 hosted test binaries, got {len(items)}"
+          def run_one(item):
+              name, exe = item
+              proc = subprocess.run([exe, "--ignored", "--test-threads=1"],
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+              return name, proc.returncode, proc.stdout
+          failed = 0
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              for future in as_completed([pool.submit(run_one, item) for item in items]):
+                  name, rc, out = future.result()
+                  print(f"=== {name} (exit {rc}) ===\n{out}", end="", flush=True)
+                  if rc != 0:
+                      failed = rc
+          sys.exit(failed)
+          PY
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
             RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate-application --test parallel -- --ignored
-          RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate-debug --test split
+          tail_dir="$(mktemp -d)"
+          trap 'rm -rf "$tail_dir"' EXIT
+          RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate-debug --test split >"$tail_dir/0.log" 2>&1 &
+          p0=$!
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
-            python3 scripts/test_validator_corpus.py
-          python3 scripts/test_validator_library_survey.py
+            python3 scripts/test_validator_corpus.py >"$tail_dir/1.log" 2>&1 &
+          p1=$!
+          python3 scripts/test_validator_library_survey.py >"$tail_dir/2.log" 2>&1 &
+          p2=$!
+          rc=0
+          for pair in "0:$p0" "1:$p1" "2:$p2"; do
+            idx=${pair%%:*}
+            pid=${pair##*:}
+            r=0
+            wait "$pid" || r=$?
+            cat "$tail_dir/$idx.log"
+            if [[ "$r" != 0 ]]; then rc=$r; fi
+          done
+          exit "$rc"
       - name: Check emulated targets, Wasm, library replay and generated edits
         id: cross
         run: |
@@ -266,6 +305,8 @@ jobs:
           python3 scripts/verify-static-gc-libraries.py --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --replay "$probes/moved"
           BALD_INTERNAL_TEST_LIBRARY_SURVEY="$probes/moved" \
             RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate --test inventory -- --ignored
+          RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test --no-run \
+            -p bald-test-support-fuzz --example fuzz-incremental --example fuzz-incremental-dynamic
           RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental validate_generated_edits -- --ignored
           RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental-dynamic -- --include-ignored
       - &verify
@@ -576,12 +617,23 @@ jobs:
         run: |
           probes="$(mktemp -d)"
           trap 'rm -rf "$probes"' EXIT
-          RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test --no-default-features -p bald-pe -p bald-validate-pe
           curl -fsSL --retry 3 -o "$probes/zlib.tar.gz" \
-            https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz
+            https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz &
+          zlib_pid=$!
+          curl -fsSL --retry 3 -o "$probes/mingw.deb" \
+            https://deb.debian.org/debian/pool/main/m/mingw-w64/mingw-w64-x86-64-dev_12.0.0-5_all.deb &
+          mingw_pid=$!
+          (
+            WINEPREFIX="$probes/wine" WINEDEBUG=-all timeout 300 wineboot --init
+            WINEPREFIX="$probes/wine" wineserver --wait
+          ) &
+          wine_pid=$!
+          RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test --no-default-features -p bald-pe -p bald-validate-pe
+          wait "$zlib_pid"
+          wait "$mingw_pid"
+          wait "$wine_pid"
           WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe.py --debug --wine wine \
             --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"
-          curl -fsSL --retry 3 -o "$probes/mingw.deb" https://deb.debian.org/debian/pool/main/m/mingw-w64/mingw-w64-x86-64-dev_12.0.0-5_all.deb
           WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe-app.py --wine wine --mingw "$probes/mingw.deb" \
             --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"
       - *verify

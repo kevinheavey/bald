@@ -192,13 +192,19 @@ jobs:
             ./target/debug/bald-npm-release build "$PLATFORM"
           fi
       - name: Stop compiler cache and report statistics
+        id: compiler-stats
         if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
         shell: bash
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
         run: |
-          sccache --show-stats || true
+          if ! command -v jq >/dev/null || sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 60)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
           sccache --stop-server || true
       - name: Save compiler cache
-        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/npm-release-sccache

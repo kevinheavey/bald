@@ -54,11 +54,11 @@ jobs:
         run: |
           packages=(clang llvm llvm-dev)
           bash .github/actions/pinned-ubuntu/prefetch-packages.sh "${packages[@]}"
-          sudo apt-get install --no-install-recommends -y "${packages[@]}"
+          sudo apt-get -o Dpkg::Options::=--force-unsafe-io install --no-install-recommends -y "${packages[@]}"
       - name: Apple ld64 fixtures on Linux
         run: |
           uv run --managed-python --script scripts/difftest-ld64-testsuite.py "$RUNNER_TEMP/ld64-cross" \
-            --mode cross --expect scripts/expectations/ld64-cross/bald-passes.txt \
+            --mode cross --jobs 4 --expect scripts/expectations/ld64-cross/bald-passes.txt \
             --assertions-expect scripts/expectations/ld64-cross/bald-assertions.txt
       - name: Preserve ld64 cross evidence
         if: always()
@@ -158,9 +158,29 @@ jobs:
           target/release/bald --version
       - name: Mach-O differential campaign
         run: |
-          uv run --managed-python --script scripts/difftest-macho.py 30
-          uv run --managed-python --script scripts/difftest-macho-icf.py 30
+          diff_dir="$(mktemp -d)"
+          trap 'rm -rf "$diff_dir"' EXIT
+          uv run --managed-python --script scripts/difftest-macho.py 30 >"$diff_dir/0.log" 2>&1 &
+          p0=$!
+          uv run --managed-python --script scripts/difftest-macho-icf.py 30 >"$diff_dir/1.log" 2>&1 &
+          p1=$!
+          rc0=0 rc1=0
+          wait "$p0" || rc0=$?
+          cat "$diff_dir/0.log"
+          wait "$p1" || rc1=$?
+          cat "$diff_dir/1.log"
+          [[ "$rc0" == 0 && "$rc1" == 0 ]]
       - name: Mach-O semantic fuzzers
         run: |
-          uv run --managed-python --script scripts/fuzz-macho.py 60
-          uv run --managed-python --script scripts/fuzz-macho-semantic.py 60
+          fuzz_dir="$(mktemp -d)"
+          trap 'rm -rf "$fuzz_dir"' EXIT
+          uv run --managed-python --script scripts/fuzz-macho.py 60 >"$fuzz_dir/0.log" 2>&1 &
+          p0=$!
+          uv run --managed-python --script scripts/fuzz-macho-semantic.py 60 >"$fuzz_dir/1.log" 2>&1 &
+          p1=$!
+          rc0=0 rc1=0
+          wait "$p0" || rc0=$?
+          cat "$fuzz_dir/0.log"
+          wait "$p1" || rc1=$?
+          cat "$fuzz_dir/1.log"
+          [[ "$rc0" == 0 && "$rc1" == 0 ]]

@@ -62,7 +62,7 @@ jobs:
         run: |
           packages=(clang mingw-w64 strace)
           bash .github/actions/pinned-ubuntu/prefetch-packages.sh "${packages[@]}"
-          sudo apt-get install --no-install-recommends -y "${packages[@]}"
+          sudo apt-get -o Dpkg::Options::=--force-unsafe-io install --no-install-recommends -y "${packages[@]}"
       - name: Prepare the workloads
         if: steps.fetch.outcome == 'failure'
         run: uv run --managed-python --script scripts/prepare-linux-cross.py "$RUNNER_TEMP/cross"

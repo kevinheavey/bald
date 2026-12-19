@@ -54,7 +54,7 @@ jobs:
         run: |
           packages=(clang llvm llvm-dev gdb bison flex texinfo zlib1g-dev ccache)
           bash .github/actions/pinned-ubuntu/prefetch-packages.sh "${packages[@]}"
-          sudo apt-get install --no-install-recommends -y "${packages[@]}"
+          sudo apt-get -o Dpkg::Options::=--force-unsafe-io install --no-install-recommends -y "${packages[@]}"
       - name: Cache upstream tool compilation
         uses: actions/cache@v5
         with:

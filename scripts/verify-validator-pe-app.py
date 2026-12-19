@@ -1,6 +1,7 @@
 """Validate and execute x64 C++ gzip edits with explicit inputs and clang-cl defaults."""
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import gzip
 import hashlib
 import io
@@ -65,8 +66,9 @@ def prepare(work, source):
         (work/(dll+".def")).write_text("LIBRARY "+dll+".dll\nEXPORTS\n"+"\n".join(names)+"\n")
         run(work, ["llvm-dlltool", "-m", "i386:x86-64", "-d", dll+".def", "-l", dll+".lib"])
     (work/"backup.c").write_text("int level(void) { return 6; }")
-    for name in CODEC+AUX+("start", "backup"):
-        compile_one(work, name)
+    compile_names = CODEC+AUX+("start", "backup")
+    with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 4)) as pool:
+        list(pool.map(lambda name: compile_one(work, name), compile_names))
     archive(work, "backup", ("backup",))
     archive(work, "codec", CODEC)
     archive(work, "auxil", AUX)
@@ -468,10 +470,14 @@ def main():
     for flag in ("--linker", "--validator", "--zlib"):
         parser.add_argument(flag, type=Path, required=True)
     parser.add_argument("--mingw", type=Path, help="also run clang-cl startup histories with the pinned SDK")
+    parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 4),
+                        help="histories to run concurrently")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--wine")
     group.add_argument("--native", action="store_true")
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     if args.native and os.name != "nt":
         parser.error("--native requires Windows")
     args.linker = args.linker.resolve(strict=True)
@@ -484,17 +490,47 @@ def main():
         base = Path(temp).resolve()/"source"
         base.mkdir()
         prepare(base, args.zlib)
-        for mode in ("lld", "fresh", "incremental"):
+
+        def run_link(mode):
             work = base.parent/mode
             shutil.copytree(base, work)
-            totals.update(link_history(work, args, mode))
+            return link_history(work, args, mode)
+
+        modes = ("lld", "fresh", "incremental")
+        if args.jobs <= 1:
+            for mode in modes:
+                totals.update(run_link(mode))
+        else:
+            with ThreadPoolExecutor(max_workers=min(args.jobs, len(modes))) as pool:
+                for result in pool.map(run_link, modes):
+                    totals.update(result)
+
         if args.mingw:
             startup(base, args.mingw)
-            driver_totals = Counter()
-            for mode in ("lld", "fresh", "incremental"):
-                work = base.parent/("driver-"+mode)
+
+            def run_driver(mode, opt=None):
+                name = ("driver-"+mode) if opt is None else (mode+"-"+opt)
+                work = base.parent/name
                 shutil.copytree(base, work)
-                driver_totals.update(driver_history(work, args, mode))
+                return driver_history(work, args, mode, opt)
+
+            driver_specs = [("lld", None), ("fresh", None), ("incremental", None)]
+            opt_specs = [(mode, opt) for mode in ("lld", "fresh") for opt in ("ref,noicf", "ref,icf")]
+            driver_totals = Counter()
+            optimized = Counter()
+            if args.jobs <= 1:
+                for mode, opt in driver_specs:
+                    driver_totals.update(run_driver(mode, opt))
+                for mode, opt in opt_specs:
+                    optimized.update(run_driver(mode, opt))
+            else:
+                with ThreadPoolExecutor(max_workers=min(args.jobs, len(driver_specs)+len(opt_specs))) as pool:
+                    driver_futures = [pool.submit(run_driver, mode, opt) for mode, opt in driver_specs]
+                    opt_futures = [pool.submit(run_driver, mode, opt) for mode, opt in opt_specs]
+                    for future in driver_futures:
+                        driver_totals.update(future.result())
+                    for future in opt_futures:
+                        optimized.update(future.result())
             expected = Counter(accepted=24, controls=16, stale=18)
             expected.update({"pe-link": 6, "patch-link": 1, "null-link": 1})
             if args.native or args.wine:
@@ -502,12 +538,6 @@ def main():
             if driver_totals != expected:
                 raise ValueError((driver_totals, expected))
             print("Windows clang-cl gzip", dict(driver_totals))
-            optimized = Counter()
-            for mode in ("lld", "fresh"):
-                for opt in ("ref,noicf", "ref,icf"):
-                    work = base.parent/(mode+"-"+opt)
-                    shutil.copytree(base, work)
-                    optimized.update(driver_history(work, args, mode, opt))
             expected = Counter(accepted=24, controls=8, stale=16, unused=4)
             if args.native or args.wine:
                 expected["executed"] = 120

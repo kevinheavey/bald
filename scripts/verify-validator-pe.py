@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import struct
@@ -363,15 +364,29 @@ def main():
     parser.add_argument("--zlib", type=Path)
     parser.add_argument("--wine")
     parser.add_argument("--debug", action="store_true", help="build CodeView objects and validate EXE PDBs")
+    parser.add_argument("--jobs", type=int, default=min(3, os.cpu_count() or 3),
+                        help="campaigns to run concurrently")
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     args.linker = args.linker.resolve(strict=True)
     args.validator = args.validator.resolve(strict=True)
     totals = Counter()
+    names = ("lld", "fresh", "incremental")
     with tempfile.TemporaryDirectory() as directory:
-        for name in ("lld", "fresh", "incremental"):
+        works = []
+        for name in names:
             work = Path(directory)/name
             work.mkdir()
-            totals.update(campaign(args, work))
+            works.append(work)
+        workers = min(args.jobs, len(works))
+        if workers <= 1:
+            for work in works:
+                totals.update(campaign(args, work))
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for result in pool.map(lambda work: campaign(args, work), works):
+                    totals.update(result)
     expected = Counter(accepted=30, mutations=75, stale=15)
     expected.update({"patch-link": 5, "null-link": 3})
     if args.wine:

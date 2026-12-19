@@ -57,10 +57,6 @@ jobs:
         with:
           disable-host-core-handler: 'false'
           packages: clang lld llvm sccache
-      - name: Check both directions of the Cargo graph
-        run: |
-          python3 scripts/test_validator_dependencies.py
-          python3 scripts/check-validator-dependencies.py
       - name: Speed up capture and replay
         # Each capture hashes the entire linker before and after the link.
         # Keep debug assertions and optimize only SHA-256. Drop the linker's
@@ -72,13 +68,33 @@ jobs:
           [profile.dev.package.bald-elf]
           strip = "symbols"
           EOF
-      - name: Check Cargo history transitions and replay controls
+      - name: Check Cargo graph, history transitions and replay controls
         run: |
-          python3 scripts/test_validator_cargo_edits.py
-          python3 scripts/test_validator_cargo_build.py
-          python3 scripts/test_validator_scale.py
-          python3 scripts/test_validator_candidate.py
-          python3 scripts/test_validator_corpus.py Corpus
+          py_dir="$(mktemp -d)"
+          trap 'rm -rf "$py_dir"' EXIT
+          pids=()
+          python3 scripts/test_validator_dependencies.py >"$py_dir/0.log" 2>&1 &
+          pids+=($!)
+          python3 scripts/check-validator-dependencies.py >"$py_dir/1.log" 2>&1 &
+          pids+=($!)
+          python3 scripts/test_validator_cargo_edits.py >"$py_dir/2.log" 2>&1 &
+          pids+=($!)
+          python3 scripts/test_validator_cargo_build.py >"$py_dir/3.log" 2>&1 &
+          pids+=($!)
+          python3 scripts/test_validator_scale.py >"$py_dir/4.log" 2>&1 &
+          pids+=($!)
+          python3 scripts/test_validator_candidate.py >"$py_dir/5.log" 2>&1 &
+          pids+=($!)
+          python3 scripts/test_validator_corpus.py Corpus >"$py_dir/6.log" 2>&1 &
+          pids+=($!)
+          failed=0
+          for i in "${!pids[@]}"; do
+            rc=0
+            wait "${pids[$i]}" || rc=$?
+            cat "$py_dir/$i.log"
+            if [[ "$rc" != 0 ]]; then failed=$rc; fi
+          done
+          exit "$failed"
       # Keep target/ fresh so --built checks the dependency files from this run.
       - name: Restore compiler cache
         id: compiler-cache
@@ -115,22 +131,41 @@ jobs:
           cargo build --locked --no-default-features -p bald-elf -p bald-validate
           python3 scripts/check-validator-dependencies.py --built target/debug/bald-validate target/debug/bald-elf
           export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf"
+          cargo build --locked -p bald-validate-capture --example link_snapshot -p bald-validate --example reduce_capture
+          cargo test --locked --no-run -p bald-validate \
+            --test client \
+            --test hosted_winner --test hosted_versions --test hosted_order --test hosted_archive_graph \
+            --test command_options --test groups --test relocatable --test retained_modes \
+            --test static_capture --test dynamic_history --test mixed --test got --test shared
           cargo test --locked -p bald-validate --test client composition
-          python3 scripts/verify-validator-archive-alias.py \
-            --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$PWD/target/debug/bald-validate"
           cargo test --locked -p bald-validate-history -p bald-validate-placement -p bald-validate-slots -p bald-validate-report -p bald-validate-application
-          cargo build --locked -p bald-validate-capture --example link_snapshot
-          cargo build --locked -p bald-validate --example reduce_capture
+          BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/debug/examples/link_snapshot" \
+            cargo test --locked -p bald-validate --test hosted_winner --test hosted_versions --test hosted_order --test hosted_archive_graph -- --ignored
+          cargo test --locked -p bald-validate --test command_options --test groups --test relocatable --test retained_modes --test static_capture --test dynamic_history --test mixed --test got --test shared
+          verify_dir="$(mktemp -d)"
+          trap 'rm -rf "$verify_dir"' EXIT
+          python3 scripts/verify-validator-archive-alias.py \
+            --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$PWD/target/debug/bald-validate" >"$verify_dir/0.log" 2>&1 &
+          p0=$!
           BALD_INTERNAL_TEST_REDUCER="$PWD/target/debug/examples/reduce_capture" \
             BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/debug/examples/link_snapshot" \
             BALD_INTERNAL_TEST_VALIDATOR="$PWD/target/debug/bald-validate" \
             python3 scripts/test_validator_corpus.py CompilerProbe.test_reduce_a_resealed_stale_startup_inside_a_history \
-              CompilerProbe.test_nested_responses_and_oversized_elf_tables_under_process_limits
-          BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/debug/examples/link_snapshot" \
-            cargo test --locked -p bald-validate --test hosted_winner --test hosted_versions --test hosted_order --test hosted_archive_graph -- --ignored
-          cargo test --locked -p bald-validate --test command_options --test groups --test relocatable --test retained_modes --test static_capture --test dynamic_history --test mixed --test got --test shared
-          python3 scripts/verify-validator-edits.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
-            --validator target/debug/bald-validate
+              CompilerProbe.test_nested_responses_and_oversized_elf_tables_under_process_limits >"$verify_dir/1.log" 2>&1 &
+          p1=$!
+          python3 scripts/verify-validator-edits.py --jobs 2 --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
+            --validator target/debug/bald-validate >"$verify_dir/2.log" 2>&1 &
+          p2=$!
+          rc=0
+          for pair in "0:$p0" "1:$p1" "2:$p2"; do
+            idx=${pair%%:*}
+            pid=${pair##*:}
+            r=0
+            wait "$pid" || r=$?
+            cat "$verify_dir/$idx.log"
+            if [[ "$r" != 0 ]]; then rc=$r; fi
+          done
+          exit "$rc"
       - name: Capture GCC, Clang and Rust links and remove their build tree
         id: bundle
         run: |
@@ -209,8 +244,18 @@ jobs:
           cargo build --locked --no-default-features -p bald-pe -p bald-validate-pe
           python3 scripts/check-validator-dependencies.py --built-pe target/debug/bald-validate-pe target/debug/bald-pe
           pe=(--linker target/debug/bald-pe --validator target/debug/bald-validate-pe)
-          python3 scripts/verify-validator-pe.py "${pe[@]}"
-          python3 scripts/verify-validator-pe.py "${pe[@]}" --debug
+          pe_dir="$(mktemp -d)"
+          trap 'rm -rf "$pe_dir"' EXIT
+          python3 scripts/verify-validator-pe.py --jobs 2 "${pe[@]}" >"$pe_dir/0.log" 2>&1 &
+          p0=$!
+          python3 scripts/verify-validator-pe.py --jobs 2 "${pe[@]}" --debug >"$pe_dir/1.log" 2>&1 &
+          p1=$!
+          rc0=0 rc1=0
+          wait "$p0" || rc0=$?
+          cat "$pe_dir/0.log"
+          wait "$p1" || rc1=$?
+          cat "$pe_dir/1.log"
+          [[ "$rc0" == 0 && "$rc1" == 0 ]]
       - name: Report compiler cache usage
         id: compiler-stats
         env:

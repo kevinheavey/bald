@@ -142,7 +142,7 @@ def main():
     parser.add_argument("--arch", help="native: host arch; cross: arm64,x86_64")
     parser.add_argument("--test", action="append", default=[], help="test directory glob; repeatable")
     parser.add_argument("--timeout", type=int, default=60, help="seconds per case")
-    parser.add_argument("--jobs", type=int, default=1, help="native cases to run concurrently")
+    parser.add_argument("--jobs", type=int, default=1, help="cases to run concurrently")
     args = parser.parse_args()
     validate(args, parser)
     if args.jobs < 1:
@@ -155,7 +155,8 @@ def main():
             parser.error("--tools-dir applies to native mode only")
         command = ["uv", "run", "--managed-python", "--script",
                    str(Path(__file__).with_name("difftest-ld64-cross.py")), str(args.work),
-                   "--bald", str(args.bald), "--revision", args.revision, "--timeout", str(args.timeout)]
+                   "--bald", str(args.bald), "--revision", args.revision, "--timeout", str(args.timeout),
+                   "--jobs", str(args.jobs)]
         for option in ("source", "reference", "arch", "expect", "assertions_expect"):
             value = getattr(args, option)
             if value is not None:
