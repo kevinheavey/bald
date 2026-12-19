@@ -126,8 +126,9 @@ reference linkers and known limitations.
 ### Relocations and TLS (x86-64)
 
 - GOTPCREL relaxation also rewrites a plain `R_X86_64_GOTPCREL` `mov` to `lea`,
-  and an indirect `call` through it to a direct one, in executable sections of
-  both ELF drivers, as GNU ld and Wild do (LLD relaxes only GOTPCRELX). No GOT
+  as GNU ld does, and an indirect `call` through it to a direct one, as Wild
+  does (GNU ld 2.44 leaves that call indirect; LLD relaxes only GOTPCRELX), in
+  executable sections of both ELF drivers. No GOT
   slot or dynamic relocation is left for such a reference. rustc emits the plain
   form for calls into other crates: Zed's debug build keeps 1.44M fewer GOT
   slots and relative relocations than LLD's. The plain form never becomes
