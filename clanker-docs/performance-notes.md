@@ -3313,9 +3313,17 @@ steps, incremental ÷ full 1.073):
   at 1.2-1.8 CPUs (50-160 ms against ~40 at 3.9), and sometimes
   `macho-commands` waited 100+ ms at under one CPU. Declines before it
   (the paused attempts) parsed in ~22 ms at 3.4-3.9 CPUs. What the patch
-  started is suspected: the APFS clone of the output it prepares
-  (`prepare_signed_patch`), which a decline waits for and deletes, and
-  the read-ahead of the output's ranges.
+  started was suspected, but a replay forcing a decline at the closure
+  bound (a temporary hook) parsed in ~22 ms at 3.5-3.8 CPUs with or
+  without the output clone (`prepare_signed_patch`) and the read-ahead
+  of the output's ranges, and in 22-42 ms at 2.1-3.7 CPUs under a
+  10-slot jobserver pipe (`replay.py` with `REPLAY_JOBS=10`, as Cargo
+  passes one). There a late decline adds ~60 ms (the relink check and
+  the patch's setup); the rest needs the series' conditions, a build
+  that just wrote the inputs. Not found yet. Also open: 12 of
+  rust-analyzer's 100 links decline because an archive's new member
+  defines a thread-local's `__RUST_STD_INTERNAL_VAL`, which the image
+  imports (`changed_objects`).
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about
