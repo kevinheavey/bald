@@ -131,6 +131,7 @@ pub fn bind(
                         allow_shlib_undefined: true,
                     },
                     lld: false,
+                    diagnostics: None,
                 },
                 &ImportFlags::default(),
                 &[],

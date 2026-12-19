@@ -4,11 +4,14 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "16.0.0"
+version = "17.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-types.workspace = true
+bald-args-diagnostics.workspace = true
+bald-undefined-references.workspace = true
 bald-layout-dyn-history.workspace = true
 bald-par.workspace = true
 bald-script-name.workspace = true

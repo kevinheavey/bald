@@ -58,6 +58,7 @@ pub fn has_needed_libraries<'link>(
             order,
             gc_sections: true,
             lld: false,
+            diagnostics: None,
             undefined_glob: &[],
             undefined: options.dynamic.undefined,
             // This probe decides presence, not diagnostics. The ordinary final

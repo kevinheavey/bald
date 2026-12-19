@@ -53,7 +53,9 @@ fn pr_17406_as_needed_ignores_later_references() {
     f.gcc("x.c", "int p_fn(void);\nint main(void) { return p_fn(); }\n", &[]);
     let args = ["--as-needed", "-L.", "-lp", "x.o", "-e", "main", "-o", "x"];
     let text = rejected(&f.bfd(&args), "--as-needed");
-    assert!(text.contains("p_fn"), "{text}");
+    assert!(text.contains("x.o: in function `main':") && text.contains("undefined reference to `p_fn'"), "{text}");
+    let warned = [&["--warn-unresolved-symbols", "--fatal-warnings"][..], &args].concat();
+    assert!(rejected(&f.bfd(&warned), "--fatal-warnings").contains("warning: undefined reference to `p_fn'"));
     f.gold_ok(&args);
     assert!(f.readelf(&["-d"], "x").contains("libp.so"));
 }

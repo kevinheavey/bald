@@ -346,6 +346,7 @@ fn apply<'a>(
                     allow_shlib_undefined: true,
                 },
                 lld: false,
+                diagnostics: None,
             },
             &bald_layout_dyn_select::ImportFlags::default(),
             &[],

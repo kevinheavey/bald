@@ -511,7 +511,8 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
         let bin_finish = options.bin_finish;
         let mut scan_options = options.scan;
         scan_options.prepare.diagnostics = Some(diagnostics);
-        let dynamic_options = options.dynamic;
+        let mut dynamic_options = options.dynamic;
+        dynamic_options.selection.diagnostics = Some(diagnostics);
         bald_layout_dyn_weak::settle_dropped(
             par,
             files,

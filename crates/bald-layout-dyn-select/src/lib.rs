@@ -137,6 +137,8 @@ pub struct SelectionOptions<'a> {
     pub order: InputOrder<'a>,
     pub unresolved: UnresolvedPolicy,
     pub lld: bool,
+    /// Where GNU ld's unresolved-reference reports go; standard error without.
+    pub diagnostics: Option<&'a bald_args_diagnostics::Diagnostics>,
 }
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn select_dynamic_inputs<'link>(

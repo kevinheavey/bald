@@ -45,6 +45,7 @@ pub fn prepare_shape<'d, 'link>(
         output.interp = arm.interpreter(output.interp, output.policy.interp_given, lld);
     }
     dynamic_options.info.diagnostics = Some(diagnostics);
+    dynamic_options.selection.diagnostics = Some(diagnostics);
     let unresolved = dynamic_options.selection.unresolved;
     if dynamic_options.selection.lld && unresolved.undef_action == bald_args_elf::UndefAction::Warn {
         deferred::settle_surviving(diagnostics, files, resolution, &bin.placements, &scanned.per_file_got);

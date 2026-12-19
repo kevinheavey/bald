@@ -97,7 +97,7 @@ pub fn select_needed<'link>(
     walk_occurrences(par, (files, dsos), resolution, walk, &identities, &mut state, &mut schedule);
     finish_regular_events(dsos, resolution, &mut state, &mut schedule);
     state.forgive_dso_demands(naked_dynamic_imports.iter().map(|id| resolution.globals[id.index()].name()));
-    check_unresolved(dsos, options.unresolved, &state)?;
+    check_unresolved((files, dsos), options.unresolved, &state, options.diagnostics)?;
     Ok(crate::NeededSelection {
         used_dsos: state.used_dsos,
         dso_identities: identities,
@@ -492,7 +492,12 @@ fn finish_regular_events<'link>(
     apply_regular_before(InputBoundary::End, dsos, state, schedule);
     apply_definitions_before(InputBoundary::End, dsos, resolution, state, schedule);
 }
-fn check_unresolved(dsos: &[SharedObject], policy: UnresolvedPolicy, state: &DemandState) -> Result<()> {
+fn check_unresolved(
+    (files, dsos): (&[FileRef], &[SharedObject]),
+    policy: UnresolvedPolicy,
+    state: &DemandState,
+    diagnostics: Option<&bald_args_diagnostics::Diagnostics>,
+) -> Result<()> {
     let report_regular = policy.no_undefined
         || match policy.unresolved {
             Unresolved::Default => !policy.shared,
@@ -527,14 +532,74 @@ fn check_unresolved(dsos: &[SharedObject], policy: UnresolvedPolicy, state: &Dem
     }
     // GNU ld reports each missing symbol, not just the first.
     missing.sort_unstable();
-    let messages = missing.iter().map(|name| format!("undefined reference to `{}'", String::from_utf8_lossy(name)));
-    match policy.undef_action {
-        bald_args_elf::UndefAction::Fail => {
-            return Err(bald_error::resolution(messages.collect::<Vec<_>>().join("\n")));
+    let warning = policy.undef_action == bald_args_elf::UndefAction::Warn;
+    let messages = located(files, &missing, warning, diagnostics);
+    match (policy.undef_action, diagnostics) {
+        (bald_args_elf::UndefAction::Fail, _) => return Err(bald_error::resolution(messages.join("\n"))),
+        (bald_args_elf::UndefAction::Warn, Some(diagnostics)) => {
+            messages.iter().for_each(|message| diagnostics.warn(format_args!("{message}")));
         }
-        bald_args_elf::UndefAction::Warn => messages.for_each(|message| eprintln!("bald: warning: {message}")),
-        bald_args_elf::UndefAction::ReportOnly => messages
+        (bald_args_elf::UndefAction::ReportOnly, Some(diagnostics)) => {
+            messages.iter().for_each(|message| diagnostics.recovered_error(format_args!("{message}")));
+        }
+        (bald_args_elf::UndefAction::Warn, None) => messages.iter().for_each(|message| eprintln!("bald: {message}")),
+        (bald_args_elf::UndefAction::ReportOnly, None) => messages
+            .iter()
             .for_each(|message| eprintln!("bald: error: {message} (--noinhibit-exec: writing the output anyway)")),
     }
     Ok(())
+}
+
+/// GNU ld's report of `missing`: each name's first six references from
+/// allocated sections in input order, with their functions and lines as
+/// for any undefined reference, or the bare name where none is found.
+#[cold]
+fn located(
+    files: &[FileRef],
+    missing: &[&[u8]],
+    warning: bool,
+    diagnostics: Option<&bald_args_diagnostics::Diagnostics>,
+) -> Vec<String> {
+    let mut pending = Vec::new();
+    let mut unlocated = Vec::new();
+    for (n, name) in missing.iter().enumerate() {
+        let mut count = 0;
+        for (file, object) in files.iter().enumerate() {
+            let first = object.first_global.min(object.symbols.len());
+            let wanted: Vec<usize> = (first..object.symbols.len())
+                .filter(|&index| object.symbols[index].is_undef() && object.sym_name(&object.symbols[index]) == *name)
+                .collect();
+            for shndx in (0..object.sections.len()).filter(|_| !wanted.is_empty()) {
+                if object.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC == 0 {
+                    continue;
+                }
+                let Ok(relas) = object.relas_for(shndx) else { continue };
+                for rela in relas.into_iter().filter(|rela| wanted.contains(&(rela.sym() as usize))) {
+                    if count < 6 {
+                        pending.push(((file, shndx, rela.r_offset), count, n));
+                    }
+                    count += 1;
+                }
+            }
+        }
+        if count == 0 {
+            unlocated.push(n);
+        }
+    }
+    pending.sort_unstable_by_key(|&(site, ordinal, _)| (site, ordinal));
+    let lines = bald_undefined_references::lines::LineCache::new(false);
+    let symbol = |name: &[u8]| -> String {
+        diagnostics.map_or_else(|| String::from_utf8_lossy(name).into_owned(), |d| d.symbol(name).into_owned())
+    };
+    let mut last = None;
+    let mut messages: Vec<String> = pending
+        .into_iter()
+        .map(|(site, ordinal, n)| {
+            let name = symbol(missing[n]);
+            bald_undefined_references::gnu_reference((files, &lines), (site, ordinal), (&name, warning), symbol, &mut last)
+        })
+        .collect();
+    let what = if warning { "warning: undefined reference" } else { "undefined reference" };
+    messages.extend(unlocated.into_iter().map(|n| format!("{what} to `{}'", symbol(missing[n]))));
+    messages
 }

@@ -223,6 +223,7 @@ where
                 allow_shlib_undefined: opts.dynamic.allow_shlib_undefined,
             },
             lld: opts.dynamic.lld_exports,
+            diagnostics: None,
         },
         info: bald_layout_dyn_info::DynInfoOptions {
             no_combreloc: opts.dynamic.no_combreloc,

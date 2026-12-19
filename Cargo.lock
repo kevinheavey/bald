@@ -8713,14 +8713,16 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-dyn-select"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-diagnostics",
  "bald-args-elf",
  "bald-dso-definitions",
  "bald-dso-group-rescan",
  "bald-dso-selection-policy",
  "bald-dynamic",
+ "bald-elf-types",
  "bald-error",
  "bald-input-storage",
  "bald-input-types",
@@ -8741,6 +8743,7 @@ dependencies = [
  "bald-test-support-elf-images",
  "bald-test-support-par",
  "bald-test-support-resolution",
+ "bald-undefined-references",
  "rustc-hash",
 ]
 
