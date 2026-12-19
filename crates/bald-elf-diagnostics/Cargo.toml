@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-gnu-link-warnings.workspace = true
 bald-script-name.workspace = true
 bald-elf-map.workspace = true
 bald-elf-cross-reference.workspace = true
@@ -18,9 +19,7 @@ bald-args-elf.workspace = true
 bald-layout-placement.workspace = true
 bald-resolve-types.workspace = true
 anyhow.workspace = true
-memchr.workspace = true
 bald-error.workspace = true
-bald-layout-bin-names.workspace = true
 bald-args-diagnostics.workspace = true
 bald-dynamic.workspace = true
 bald-elf-abi.workspace = true
@@ -33,7 +32,6 @@ bald-layout-script-types.workspace = true
 bald-layout-types.workspace = true
 bald-output-io.workspace = true
 bald-elf-cross-refs.workspace = true
-rayon.workspace = true
 rustc-hash.workspace = true
 bald-par.workspace = true
 

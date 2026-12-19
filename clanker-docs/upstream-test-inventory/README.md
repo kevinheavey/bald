@@ -14,7 +14,7 @@ Bald coverage was reviewed at [`a31f997928`](https://github.com/kevinheavey/bald
 | glibc ELF | Make test target or generated DSO scenario | 556 | 429 adapted targets, 121 partial mappings, 1 existing overlap, and 5 unmapped. Several targets map to the same Rust test. |
 | GCC C LTO | DejaGnu source family | 224 | 213 adapted families and 11 compile-only families with Rust tests. |
 | LLVMgold | lit test file | 91 | 89 adaptations, 1 partial adaptation, and 1 ignored gap. The partial adaptation also includes an ignored check. |
-| binutils `ld-plugin/lto.exp` | Declared driver entry or standalone check | 261 | 178 adaptations, 82 preparation entries exercised in Rust, and 1 partial adaptation with an ignored diagnostic assertion. |
+| binutils `ld-plugin/lto.exp` | Declared driver entry or standalone check | 261 | 179 adaptations and 82 preparation entries exercised in Rust. |
 | binutils `ld-plugin/plugin.exp` | Declared driver entry or standalone check | 36 | Arbitrary GNU linker-plugin harness and companion tool checks. Bald supports the compiler LTO plugins. |
 
 ## How to read the status

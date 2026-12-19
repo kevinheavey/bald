@@ -102,18 +102,26 @@ pub fn gnu_reference(
     symbol: impl Fn(&[u8]) -> String,
     last: &mut Option<(usize, Vec<u8>)>,
 ) -> String {
+    if ordinal >= 5 {
+        let place = gnu_line_place((files, lines), site);
+        return format!("{}:{place}: more undefined references to `{name}' follow", files[site.0].name);
+    }
+    let what = if warning { "warning: undefined reference" } else { "undefined reference" };
+    format!("{}: {what} to `{name}'", gnu_located((files, lines), site, symbol, last))
+}
+
+/// GNU ld's place for a message about `site`: an `in function` line when
+/// the function changes from `last`, then the source line or section and
+/// offset (bfd's `%C`), ready for `: message`.
+pub fn gnu_located(
+    (files, lines): (&[FileRef<'_>], &lines::LineCache),
+    site: (usize, usize, u64),
+    symbol: impl Fn(&[u8]) -> String,
+    last: &mut Option<(usize, Vec<u8>)>,
+) -> String {
     let (file, section, offset) = site;
     let object = &files[file];
-    let place = match lines.find(files, site) {
-        Some(found) if found.line != 0 => {
-            let section_name = String::from_utf8_lossy(object.section_name(&object.sections[section]));
-            format!("{}:{}:({section_name}+0x{offset:x})", found.gnu, found.line)
-        }
-        _ => gnu_place(object, section, offset),
-    };
-    if ordinal >= 5 {
-        return format!("{}:{place}: more undefined references to `{name}' follow", object.name);
-    }
+    let place = gnu_line_place((files, lines), site);
     // bfd's nearest-line search without line tables: the last function or
     // untyped symbol at or before the offset.
     let function = object
@@ -139,9 +147,21 @@ pub fn gnu_reference(
         // Without an enclosing function the place names its object.
         text.push_str(&format!("{}:{place}", object.name));
     }
-    let what = if warning { "warning: undefined reference" } else { "undefined reference" };
-    text.push_str(&format!(": {what} to `{name}'"));
     text
+}
+
+/// The source line of `site` and its section and offset, or without a
+/// line table [`gnu_place`].
+fn gnu_line_place((files, lines): (&[FileRef<'_>], &lines::LineCache), site: (usize, usize, u64)) -> String {
+    let (file, section, offset) = site;
+    let object = &files[file];
+    match lines.find(files, site) {
+        Some(found) if found.line != 0 => {
+            let section_name = String::from_utf8_lossy(object.section_name(&object.sections[section]));
+            format!("{}:{}:({section_name}+0x{offset:x})", found.gnu, found.line)
+        }
+        _ => gnu_place(object, section, offset),
+    }
 }
 
 /// bfd's `%H` place without line tables: the STT_FILE name, if any, then

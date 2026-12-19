@@ -63,7 +63,6 @@ case!(pr_12760, 344, "PR ld/12760", [compile_pr_ld_12760::STEP, build_libpr12760
 });
 
 case!(
-    #[ignore = "Bald omits the native call site's source location from .gnu.warning diagnostics"]
     pr_12760_warning_location,
     344,
     "PR ld/12760 warning location",

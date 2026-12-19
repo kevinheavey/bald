@@ -17,9 +17,5 @@ directories. The driver links through Bald's GNU ELF entry point. The tests
 also call Bald directly for relocatable links and use `ar`, `ranlib`, `nm`,
 `objdump`, and `readelf` for the checks that run those tools upstream.
 
-PR 12760 checks that Bald emits the warning. The upstream source-location
-assertion has its own ignored test because Bald currently omits that location.
-
-```sh
-cargo test --locked -p bald --test elf_binutils_lto pr_12760_warning_location -- --ignored
-```
+PR 12760 checks that Bald emits the warning, and `pr_12760_warning_location`
+the upstream assertion on its source location.

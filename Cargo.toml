@@ -202,6 +202,7 @@ bald-eh-frame-rewrite = { path = "crates/bald-eh-frame-rewrite", version = "4.0.
 bald-eh-personality = { path = "crates/bald-eh-personality", version = "1.0.0" }
 bald-elf-abi = { path = "crates/bald-elf-abi", version = "2.0.0" }
 bald-eh-field = { path = "crates/bald-eh-field", version = "1.0.0" }
+bald-gnu-link-warnings = { path = "crates/bald-gnu-link-warnings", version = "1.0.0" }
 bald-elf-absolute-assignments = { path = "crates/bald-elf-absolute-assignments", version = "8.0.0" }
 bald-elf-arch-dynamic = { path = "crates/bald-elf-arch-dynamic", version = "2.0.0" }
 bald-elf-archive-patch = { path = "crates/bald-elf-archive-patch", version = "8.0.0" }

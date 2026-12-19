@@ -2472,8 +2472,8 @@ dependencies = [
  "bald-elf-map",
  "bald-elf-types",
  "bald-error",
+ "bald-gnu-link-warnings",
  "bald-input-types",
- "bald-layout-bin-names",
  "bald-layout-dyn-common",
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -2481,11 +2481,9 @@ dependencies = [
  "bald-layout-types",
  "bald-output-io",
  "bald-par",
- "bald-rayon",
  "bald-resolve-types",
  "bald-script-decls",
  "bald-script-name",
- "memchr",
  "rustc-hash",
 ]
 
@@ -5441,6 +5439,25 @@ name = "bald-gnu-default-order"
 version = "1.0.0"
 dependencies = [
  "bald-elf-types",
+]
+
+[[package]]
+name = "bald-gnu-link-warnings"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-diagnostics",
+ "bald-dynamic",
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-layout-bin-names",
+ "bald-layout-placement",
+ "bald-layout-types",
+ "bald-par",
+ "bald-rayon",
+ "bald-resolve-types",
+ "bald-undefined-references",
+ "memchr",
 ]
 
 [[package]]
