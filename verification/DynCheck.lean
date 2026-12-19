@@ -387,6 +387,8 @@ run_cmd do
     ``Dynamic.Scan.partition,
     ``Dynamic.Scan.unique,
     ``Dynamic.Scan.consumed,
+    ``Dynamic.Scan.recordedSite,
+    ``Dynamic.Scan.warning,
     ``Dynamic.Scan.direct,
     ``Dynamic.Scan.classBound,
     ``Dynamic.Scan.overflow,

@@ -160,6 +160,50 @@ theorem consumed (p : Policy ι α) (gs : List (Group ι α)) (i : ι) :
     i ∈ relaxed p gs ↔ (∃ g ∈ gs, i ∈ g.rest) ∧ p.global i ∧ p.imported i := by
   simp [relaxed,Mir.note,← exists_and_right,and_assoc]
 
+/-- One file at the deferred-symbol check. Eligible rows are the live
+relocations examined for the current symbol. A consumed key identifies a
+section and an offset within this file. -/
+structure DeferredFile (ι α : Type) where
+  policy : Policy ι α
+  groups : List (Group ι α)
+  deferred : ι → Bool
+  site : ι → Nat × Nat
+  eligible : List ι
+  same : ι → Bool
+
+def DeferredFile.consumedSites (f : DeferredFile ι α) :=
+  f.groups.bind fun g =>
+    (g.rest.filter fun i => Mir.noteDeferred (f.policy.global i) (f.deferred i)).map f.site
+
+theorem recordedSite (f : DeferredFile ι α) (s : Nat × Nat) :
+    s ∈ f.consumedSites ↔ ∃ g ∈ f.groups, ∃ i ∈ g.rest,
+      f.policy.global i ∧ f.deferred i ∧ f.site i = s := by
+  simp [DeferredFile.consumedSites,Mir.noteDeferred,and_assoc]
+
+def DeferredFile.locations (f : DeferredFile ι α) :=
+  let sites := f.consumedSites
+  f.eligible.filter fun i => Mir.surviving (f.same i) (sites.contains (f.site i))
+
+/-- For arbitrary scan groups and eligible rows, a deferred reference
+survives exactly when its file lacks a matching consumed site. -/
+theorem warning (files : List (DeferredFile ι α)) :
+    Mir.warnDeferred (files.bind DeferredFile.locations).isEmpty = true ↔
+      ∃ f ∈ files, ∃ i ∈ f.eligible, f.same i ∧
+        ¬ ∃ g ∈ f.groups, ∃ j ∈ g.rest, f.policy.global j ∧ f.deferred j ∧ f.site j = f.site i := by
+  have nonempty (xs : List ι) : Mir.warnDeferred xs.isEmpty = true ↔ ∃ i, i ∈ xs := by
+    cases xs <;> simp [Mir.warnDeferred]
+  have absent (xs : List (Nat × Nat)) (s : Nat × Nat) : xs.contains s = false ↔ s ∉ xs := by
+    rw [Bool.eq_false_iff,ne_eq,List.contains_iff_exists_mem_beq]
+    simp
+  rw [nonempty]
+  simp only [List.mem_bind,DeferredFile.locations,List.mem_filter,Mir.surviving,Bool.and_eq_true,
+    Bool.not_eq_true',absent,recordedSite]
+  constructor
+  · rintro ⟨i,f,hf,hi,hm,hs⟩
+    exact ⟨f,hf,i,hi,hm,hs⟩
+  · rintro ⟨f,hf,i,hi,hm,hs⟩
+    exact ⟨i,f,hf,hi,hm,hs⟩
+
 theorem direct (a : Arch) (v2 preemptible zero : Bool) (addend : Int) :
     Mir.direct (layout a).machine (addend != 0) v2 preemptible zero =
     ((addend == 0) &&

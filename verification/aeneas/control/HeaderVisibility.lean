@@ -13,10 +13,6 @@ namespace HeaderVisibility
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
 
-private def containsPath (path : List Char) : List Char → Bool
-  | [] => false
-  | c :: cs => path.isPrefixOf (c :: cs) || containsPath path cs
-
 -- Check that the selected callback and promoted constant belong together,
 -- even if adding another closure in prepare changes both paths.
 def linked (caller callback : Table) : Bool := Id.run do
@@ -26,8 +22,7 @@ def linked (caller callback : Table) : Bool := Id.run do
   let promoted := stem ++ "::{promoted_const}"
   let names := Control_bald_layout_assign_sections.programs.map Prod.fst
   return names.contains promoted && (promoted ++ "<").toList.isPrefixOf name.toList &&
-    names.any (fun n => "::call_once".toList.isSuffixOf n.toList &&
-      containsPath (" for " ++ stem ++ "<").toList n.toList) &&
+    names.any (Observe.callsOnce stem) &&
     Observe.writes caller [
       (339,"_562",.other "&(*_7.image)"),(339,"_563",.other "&_7.lld"),
       (339,"_561",.construct ty none [.move "_562" .other,.move "_563" .other]),

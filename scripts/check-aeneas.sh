@@ -147,7 +147,9 @@ control_check() {
     audit_modules HeaderFloor short_eq floor_eq
     modules=(HeaderVisibility)
     audit_modules HeaderVisibility interpreter_eq
-    run_wave header_layout control_restart_gates lto_resolution control_shard_guards
+    modules=(DeferredSites)
+    audit_modules DeferredSites record_eq report_eq
+    run_wave header_layout scan_locations control_restart_gates lto_resolution control_shard_guards
     # These checks only read the compiled modules. Keep each Lean process
     # independent so a failed proof or mutation test fails the whole batch.
     printf '%s\n' Dispatch Transaction Publication Movement Selection Allocation Retention Planner \
@@ -345,6 +347,13 @@ header_layout() {
     cp "$src/DynHeaderRefines.lean" .
     local modules=(HeaderPhdr HeaderSizes LayoutUnloaded DynHeaderRefines)
     audit_modules Relr.Dynamic.Headers.Extracted programHeader sizes slack
+}
+
+scan_locations() {
+    translate scan_locations undefined-references --start-from crate::Locations::push
+    cp "$src/DynScanRefines.lean" .
+    local modules=(ScanLocations DynScanRefines)
+    audit_modules Relr.Dynamic.Scan.Extracted push prefixSites diagnostic
 }
 
 placement() {

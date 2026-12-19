@@ -74,6 +74,12 @@ def direct (machine : Nat) (nonzero v2 preemptible wordZero : Bool) :=
 def note (global dynamic : Bool) :=
   (global && dynamic)
 
+def noteDeferred (global deferred : Bool) := global && deferred
+
+def surviving (same consumed : Bool) := same && !consumed
+
+def warnDeferred (empty : Bool) := !empty
+
 def importRoute (slot addends auth : Bool) :=
   (if slot then 1 else (if addends then 0 else (if auth then 0 else 2)))
 

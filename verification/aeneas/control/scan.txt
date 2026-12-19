@@ -27,3 +27,5 @@ reloc-scan-loop +ehFrame scan_sections::{promoted_const}
 output-dyn-relocs +imported write_ifunc_records::{impl * for *::{closure#2}<*>}::call_once
 output-dyn-relocs +ppc32 write_ifunc_records::{promoted_const#2}
 output-dyn-relocs +ppcV1 write_ifunc_records::{promoted_const#3}
+layout-shape ?settle deferred::settle_surviving
+layout-shape +consumed settle_surviving::{impl * for *::{closure*}<*>}::call_once @scan.consumed_deferred

@@ -142,9 +142,47 @@ call:
                         "-o", tmp / f"ifunc-{mode}", tmp / "ifunc.o"], check=True)
 
 
+def deferred(linker, tmp):
+    # The general-dynamic call at .text+0xc disappears in a static link.
+    # Keep that same relocation offset in another file or section.
+    call = " call __tls_get_addr@PLT\n"
+    gd = (".text\n.globl _start\n_start:\n data16 leaq x@tlsgd(%rip), %rdi\n"
+          " .byte 0x66,0x66,0x48\n" + call)
+    tls = '.section .tdata,"awT",@progbits\n.globl x\nx: .long 1\n'
+    live = " .fill 11,1,0x90\n" + call + " ret\n"
+    for name, source in [
+        ("relaxed", gd + " ret\n" + tls),
+        ("mixed", gd + call + " ret\n" + tls),
+        ("section", gd + ' ret\n.section .text.live,"ax",@progbits\n' + live + tls),
+        ("direct", ".text\n" + live),
+        ("many", gd + call * 5 + " ret\n" + tls),
+    ]:
+        subprocess.run(["as", "--64", "-o", tmp / (name + ".o")], input=source, text=True, check=True)
+    direct = ["direct.o:(.text+0xc)"]
+    for inputs, sites in [
+        (["relaxed"], []),
+        (["mixed"], ["mixed.o:(.text+0x11)"]),
+        (["section"], ["section.o:(.text.live+0xc)"]),
+        (["relaxed", "direct"], direct),
+        (["direct", "relaxed"], direct),
+        (["many"], [f"many.o:(.text+0x{i:x})" for i in range(17, 42, 5)]),
+    ]:
+        args = [linker, "--flavor", "ld.lld", "-static", "--warn-unresolved-symbols",
+                "-o", tmp / "deferred", *(tmp / (name + ".o") for name in inputs)]
+        result = subprocess.run(args, check=True, stderr=subprocess.PIPE, text=True)
+        expected = ["bald: warning: undefined symbol: __tls_get_addr"] if sites else []
+        expected.extend(f">>> referenced by {site}" for site in sites[:3])
+        if len(sites) > 3:
+            expected.append(f">>> referenced {len(sites)-3} more times")
+        if result.stderr.splitlines() != expected:
+            raise ValueError(f"deferred TLS {inputs}: expected {expected}, saw {result.stderr}")
+    print("Verified deferred TLS site identity, diagnostic order and truncation in six links")
+
+
 def replay(linker, tmp):
     build(linker, tmp)
     subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "DynScanReplay.lean", tmp], check=True)
+    deferred(linker, tmp)
 
 
 if __name__ == "__main__":

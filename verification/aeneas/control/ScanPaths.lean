@@ -1,4 +1,6 @@
 import Decision
+import BooleanChanges
+import DeferredSites
 import Operands
 import DynBackendMir
 import DynScanMir
@@ -19,7 +21,7 @@ import Control_bald_elf_sparc64
 results for calls into the architecture hooks, lookup tables and fallible IO. -/
 open Observe Aeneas.Control.Data Relr.Dynamic Relr.Dynamic.Wire Relr.Dynamic.Scan
 open Control_bald_reloc_scan_loop Control_bald_reloc_scan_dispatch
-open Control_bald_layout_dyn_inputs Control_bald_output_dyn_relocs
+open Control_bald_layout_shape Control_bald_layout_dyn_inputs Control_bald_output_dyn_relocs
 
 namespace ScanPaths
 set_option maxHeartbeats 3000000
@@ -149,7 +151,7 @@ def sections : IO Unit := do
       (15,arm (b 2) "DeferredUndef" "*"),(18,bit (b 2))])
     (fun b =>
       (if Scan.Mir.note (b 0) (b 1) then ["import"] else []) ++
-      (if b 0 && b 2 then ["deferred"] else []))
+      (if Scan.Mir.noteDeferred (b 0) (b 2) then ["deferred"] else []))
     [(10,"::push","import"),(20,"::push","deferred")]
     {entry := 6,stop := [2]} [7,9,18]
   decisions "deferred definition" fn_note 1
@@ -157,6 +159,23 @@ def sections : IO Unit := do
     [(16,"const true",true),(17,"const false",false)] {entry := 15,stop := [18]} [15]
   rejectChanges data_fn_note deferredSite [
     (20,"_36",.use (.int .usize 0)), (20,"_37",.use (.int .u64 0))]
+  require fn_settle [(8,"::lookup_idx"),(35,"Definition::WeakUndef"),(80,"Option::Some")]
+  decisions "deferred settlement" fn_settle 1
+    (fun b => [(12,arm (b 0) "DeferredUndef" "*")]) (· 0)
+    [(13,"const true",true),(14,"const false",false)] {entry := 12,stop := [15]} [12]
+  sequences "start collecting deferred references" fn_settle 2
+    (fun b => [(9,arm (b 0) "Some" "*"),(12,arm (b 1) "DeferredUndef" "*"),(15,bit (b 1))])
+    (fun b => if b 0 && b 1 then [true] else [])
+    [(16,"::default",true)] {entry := 8,stop := [17,95,97]} [9,15]
+  reverseBranches bool_fn_settle DeferredSites.record [81,83]
+  reverseBranches bool_fn_settle DeferredSites.report [24]
+  rejectChanges data_fn_settle DeferredSites.operands [
+    (50,"_56",.use (.int .usize 0)),(82,"_115",.use (.int .usize 0)),
+    (82,"_116",.use (.int .u64 0)),(85,"_120",.use (.int .usize 0)),
+    (85,"_121",.use (.int .usize 0)),(85,"_122",.use (.int .u64 0)),
+    (85,"_117",.call "bald_undefined_references::{bald_undefined_references::Locations}::push"
+      [.move "_118" .other,.move "_119" .other,.int .usize 0]),
+    (35,"_153",.construct "bald_resolve_types::Definition" (some 0) [])]
   require fn_gather [(337,"::any"),(339,"::is_empty")]
   sequences "non-allocated imports" fn_gather 3
     (fun b => [(325,bit (b 0)),(338,bit (b 1)),(340,bit (b 2))])
@@ -264,4 +283,4 @@ def main : IO Unit := do
   ScanPaths.collect
   ScanPaths.direct
   ScanPaths.synthetic
-  IO.println "Checked 21 scanner targets, GOT codes and reservations, section, import and IFUNC decisions."
+  IO.println "Checked 21 scanner targets, GOT codes and reservations, section, import, deferred TLS and IFUNC decisions."

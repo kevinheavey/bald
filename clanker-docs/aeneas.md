@@ -198,7 +198,10 @@ predicate from closure 16 to 18. The source-qualified selectors generated
 the same Lean as explicit selectors at each revision. The reservation
 calculation moved six blocks and its checked temporaries moved by 18.
 The [scan checks](dyn-scan.md) also changed for deferred references and
-imports from kept non-allocated sections.
+imports from kept non-allocated sections. The additional control program
+for `bald-layout-shape` connects consumed TLS sites to the warning
+decision. The functional backend translates `Locations::push` to check
+that the limit on displayed locations preserves that decision.
 
 The runner waits for extraction and the independent octet build separately.
 Bash disables `errexit` inside a function used as the left operand of `||`.
