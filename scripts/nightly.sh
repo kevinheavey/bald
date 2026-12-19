@@ -31,9 +31,10 @@
 #              LLD as the references, on x86-64 and under QEMU on AArch64,
 #              RISC-V, LoongArch and POWER; fails when a test in
 #              scripts/expectations/mold-testsuite/bald-passes.txt stops passing
-#   wild       Wild's integration tests with bald standing in for wild, on
-#              the same architectures; fails when a test in
+#   wild       Wild's integration tests with bald standing in for wild (as
+#              ld.bfd), on the same architectures; fails when a test in
 #              scripts/expectations/wild-testsuite/bald-passes.txt stops passing
+#              or a Wild-only pass is missing from bald-known-failures.tsv
 #   fuzz       every Rust example and scripts/fuzz-*.py for $BALD_FUZZ_SECONDS (default 300)
 #              each, BALD_FUZZ_JOBS at once (default the core count), seed
 #              $BALD_FUZZ_SEED (default a million times the days since 1970);
