@@ -184,16 +184,13 @@ reference linkers and known limitations.
   libraries gets no PT_INTERP, giving a static-PIE-shaped image the kernel
   loads directly. GNU ld 2.44 names `/lib/ld64.so.1`, which does not exist on
   Linux. With shared-library inputs bald names the target's glibc loader.
-- Deliberate difference: `-shared --dynamic-linker PATH` gives the library a
-  `.interp` and PT_INTERP naming PATH, in both modes, so a library that also
-  runs as a program (like glibc's libc.so.6) can say which loader runs it
-  (GNU ld PR 16710; GNU ld 2.44 and lld drop the option without a word). A
-  library's own `.interp` input still wins. GNU-mode `-n` or `-N` (also
-  `-r` before `-no-pie -shared`) drops it as GNU ld does: one unpaged
-  segment leaves no room for PT_PHDR. So does a GNU-mode `-T` script, which
-  can leave the headers out of every LOAD (wild's `linker-script.c` test
-  starts SECTIONS at 0): GNU ld links that library without an interpreter,
-  and keeping one failed the link.
+- `-shared --dynamic-linker PATH` gives the library no interpreter, in both
+  modes, as GNU ld (2.44 and master) and LLD do (GNU ld PR 16710 asks
+  otherwise). Bald honoured it from 12-09 to 12-19; that broke 50 of Wild's
+  integration tests, whose harness passes `--dynamic-linker` to every link,
+  and its `linker-script.c` test, where a script starting SECTIONS at 0
+  leaves no room for PT_PHDR. A library that also runs as a program (glibc's
+  libc.so.6) brings its own `.interp` input, which still makes PT_INTERP.
 - A shared library's definitions are looked up through its `.gnu.hash`, as
   the runtime loader does, when the table covers every visible definition. A
   library whose names were edited after it was linked keeps stale hashes (Go's

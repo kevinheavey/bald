@@ -16,19 +16,19 @@ here.
 
 | Linker | Handled | Won't fix |
 | --- | ---: | ---: |
-| GNU ld | 865 | 0 |
+| GNU ld | 864 | 1 |
 | GNU gold | 382 | 4 |
 | LLD | 245 | 1 |
 | mold | 34 | 0 |
 | RAD Linker | 1 | 0 |
 | Wild | 106 | 0 |
-| Total | 1633 | 5 |
+| Total | 1632 | 6 |
 
 ## GNU ld
 
 Source: sourceware.org Bugzilla, product binutils, component ld.
 
-### Handled (865)
+### Handled (864)
 
 - [PR ld/44](https://sourceware.org/bugzilla/show_bug.cgi?id=44): with stabs debug info, reporting a NOCROSSREFS violation hit an assertion in BFD's stabs code instead of printing the diagnostic. Test: [`elf_shared::pr_44_nocrossrefs_violation_with_stabs_is_a_clean_error`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b01.rs).
 - [PR ld/48](https://sourceware.org/bugzilla/show_bug.cgi?id=48): statically linking sparc PIC code made ld abort in `relocate_section`. Test: [`elf_shared::pr_48_sparc64_static_link_of_pic_code_runs`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b01.rs).
@@ -315,7 +315,6 @@ Source: sourceware.org Bugzilla, product binutils, component ld.
 - [PR ld/16572](https://sourceware.org/bugzilla/show_bug.cgi?id=16572): GNU ld set the non-standard `EF_ARM_HASENTRY` (0x2) flag on ARM executables with an entry point; it was removed. Test: [`elf_shared::pr_16572_arm_executable_has_no_hasentry_flag`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b17.rs).
 - [PR ld/16643](https://sourceware.org/bugzilla/show_bug.cgi?id=16643): on ARM, `-shared --strip-all --gc-sections` hit an assertion when the only reference to a garbage-collected hidden symbol was in a stripped debug section. Test: [`elf_shared::pr_16643_arm_gc_hidden_symbol_referenced_only_from_stripped_section`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b17.rs).
 - [PR ld/16671](https://sourceware.org/bugzilla/show_bug.cgi?id=16671): linking a 32-bit ARM object in an AArch64 link crashed GNU ld in the ARM back end's symbol hook. Test: [`elf_shared::pr_16671_arm_object_in_aarch64_link_is_rejected`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b17.rs).
-- [PR ld/16710](https://sourceware.org/bugzilla/show_bug.cgi?id=16710): `-shared --dynamic-linker` was silently ignored, so a library meant to be runnable (like libc.so) got no PT_INTERP. Test: [`elf_shared::pr_16710_shared_library_honours_dynamic_linker`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b50.rs).
 - [PR ld/16715](https://sourceware.org/bugzilla/show_bug.cgi?id=16715): on ARM, a PIE that only calls a library function gave the undefined symbol the PLT's address as its value, so a `-Bsymbolic` library's `&function` differed from the executable's. Test: [`elf_shared::pr_16715_arm_bsymbolic_function_pointer_equality_in_pie`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b17.rs).
 - [PR ld/16744](https://sourceware.org/bugzilla/show_bug.cgi?id=16744): `ld -r -z noexecstack --format=binary` no longer added a `.note.GNU-stack` section to the relocatable output. Test: [`elf_shared::pr_16744_relocatable_binary_input_gets_gnu_stack_note`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b17.rs).
 - [PR ld/16746](https://sourceware.org/bugzilla/show_bug.cgi?id=16746): a `.gnu.warning.SYM` warning fired for a reference that only existed in the symbol table of an LTO IR object and vanished after LTO. Test: [`elf_shared::pr_16746_link_warning_only_for_references_surviving_lto`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b17.rs).
@@ -895,6 +894,10 @@ Source: sourceware.org Bugzilla, product binutils, component ld.
 - [PR ld/35109](https://sourceware.org/bugzilla/show_bug.cgi?id=35109): a Z-prefixed `Tag_RISCV_arch` name whose second character is a digit (`z9q1p0`) made subset comparison index the extension-order table with -40. Test: [`elf_shared::pr_35109_riscv_z_extension_with_digit_merges_without_crashing`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b49.rs).
 - [PR ld/35125](https://sourceware.org/bugzilla/show_bug.cgi?id=35125): `ld -pie -z undefs` on RISC-V refused an `R_RISCV_CALL_PLT` to an undefined function with a misleading "can not be used when making a shared object; recompile with -fPIC". Test: [`elf_shared::pr_35125_riscv_pie_z_undefs_accepts_call_plt_to_undefined`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b49.rs).
 - [PR ld/35132](https://sourceware.org/bugzilla/show_bug.cgi?id=35132): x86-64 large-code-model references to a local IFUNC (clang's `R_X86_64_GOTOFF64`, and `R_X86_64_GOT64` / `R_X86_64_PLTOFF64` from a separate `-fPIC` caller) were refused as unsupported. Test: [`elf_shared::pr_35132_x86_64_large_model_local_ifunc_references_link_and_run`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b49.rs).
+
+### Won't fix (1)
+
+- [PR ld/16710](https://sourceware.org/bugzilla/show_bug.cgi?id=16710): `-shared --dynamic-linker` is silently ignored, so a library meant to be runnable (like libc.so) gets no PT_INTERP from the option. Test: [`elf_shared::pr_16710_shared_library_ignores_dynamic_linker_as_the_references_do`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b50.rs). Why: GNU ld master and LLD ignore the option, and build tools (Wild's test harness) pass it to every link; a runnable library brings its own `.interp` input (`compatibility.md`)
 
 ## GNU gold
 

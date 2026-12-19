@@ -1,5 +1,6 @@
 //! Batch b50: GNU ld bugzilla PRs whose symbol handling a review found
-//! fixed in Bald (757, 5789, 16710, 22126, 31067, 33665).
+//! fixed in Bald (757, 5789, 22126, 31067, 33665), and 16710, where Bald
+//! follows GNU ld and LLD.
 
 use super::*;
 
@@ -64,12 +65,14 @@ fn pr_5789_pc_relative_reference_to_hidden_undefined_weak_is_refused() {
     }
 }
 
-/// PR ld/16710: `-shared --dynamic-linker` was silently ignored, so a
-/// library meant to be runnable (like libc.so) got no PT_INTERP.
-/// Checks that the library gets the requested interpreter, in both
-/// personalities.
+/// PR ld/16710 asks that `-shared --dynamic-linker` give the library a
+/// PT_INTERP. GNU ld (2.44 and master: `.interp` only for executables) and
+/// LLD ignore the option there, and tools such as Wild's test harness pass
+/// it to every link, so Bald follows them; a library that also runs as a
+/// program (libc.so.6) brings its own `.interp` input.
+/// Checks that the library gets no interpreter, in both personalities.
 #[test]
-fn pr_16710_shared_library_honours_dynamic_linker() {
+fn pr_16710_shared_library_ignores_dynamic_linker_as_the_references_do() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "lib.s", ".text\n.globl f\nf: ret\n");
     for lld in [false, true] {
@@ -77,15 +80,34 @@ fn pr_16710_shared_library_honours_dynamic_linker() {
         let lib = t.path(&format!("lib-{lld}.so"));
         assert_success(&link_with(linker, &["-shared", "--dynamic-linker", "/lib/foo.so"], &[&object], &lib));
         let headers = readelf_stdout(&["-lW"], &lib);
-        assert!(headers.contains("INTERP") && headers.contains("/lib/foo.so"), "lld={lld}:\n{headers}");
+        assert!(!headers.contains("INTERP"), "lld={lld}:\n{headers}");
+    }
+}
+
+/// A library's own `.interp` input still makes its PT_INTERP, as with GNU
+/// ld (glibc's libc.so.6 runs as a program this way).
+/// Checks the input's interpreter survives `-shared` in both personalities.
+#[test]
+fn shared_library_keeps_its_own_interp_input() {
+    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let object = native_asm(
+        &t,
+        "lib.s",
+        ".section .interp,\"a\"\n.asciz \"/lib/own.so\"\n.text\n.globl f\nf: ret\n",
+    );
+    for lld in [false, true] {
+        let linker = if lld { Command::new(personality_linker(&t, true)) } else { gnu() };
+        let lib = t.path(&format!("own-{lld}.so"));
+        assert_success(&link_with(linker, &["-shared"], &[&object], &lib));
+        let headers = readelf_stdout(&["-lW"], &lib);
+        assert!(headers.contains("INTERP") && headers.contains("/lib/own.so"), "lld={lld}:\n{headers}");
     }
 }
 
 /// A `-T` script that starts SECTIONS at 0 leaves the headers out of every
 /// LOAD (wild's `linker-script.c` test, found by the Gentoo corpus test
-/// runs). GNU ld gives a library no interpreter under a `-T` script and
-/// links it; keeping `--dynamic-linker` there failed the link for want of a
-/// PT_PHDR.
+/// runs). Giving the library the interpreter `--dynamic-linker` named failed
+/// the link for want of a PT_PHDR.
 /// Checks that GNU mode links it without an interpreter, as GNU ld does.
 #[test]
 fn shared_library_under_a_script_drops_dynamic_linker_in_gnu_mode() {

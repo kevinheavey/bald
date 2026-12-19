@@ -72,13 +72,10 @@ pub fn configure_dynamic_sections(
     }
     let nsym = metadata.dynsym_len() as u64;
     let class = elf_class(opts.arch);
-    // A shared library gets an interpreter only when `--dynamic-linker`
-    // names one (a library such as libc.so.6 also runs as a program; GNU ld
-    // PR 16710), and not over its own `.interp` input.
-    let wanted = match opts.shared {
-        true => policy.interp_given && !plan.interp_inputs,
-        false => plan.has_dsos || opts.pie_loader || opts.force_dynamic,
-    };
+    // A shared library gets no generated interpreter: GNU ld and LLD ignore
+    // `--dynamic-linker` there (GNU ld PR 16710), and a library that also
+    // runs as a program (libc.so.6) brings its own `.interp` input.
+    let wanted = !opts.shared && (plan.has_dsos || opts.pie_loader || opts.force_dynamic);
     let discarded = || {
         plan.script.is_some_and(|script| {
             script.place(script.linker_file(), b".interp", SHF_ALLOC) == Some(bald_script_sections::Place::Discard)

@@ -581,16 +581,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         undefined: &args.elf.dynamic.undefined,
         required_providers: None,
         interp: bald_elf_target_defaults::dynamic_linker(args, arch, e_flags),
-        // A library keeps --dynamic-linker (GNU ld PR 16710) except in GNU
-        // mode under -n/-N, where one unpaged segment cannot hold PT_PHDR,
-        // or a -T script, which may leave the headers out of every LOAD
-        // (wild's linker-script test starts SECTIONS at 0): GNU ld drops it
-        // there too, and keeping it would fail a link GNU ld completes.
-        interp_given: args.elf.layout.dynamic_linker_given
-            && (args.elf.linking.ld_lld
-                || !args.elf.output_kind.is_shared()
-                || (args.elf.layout.magic == bald_args_elf::Magic::Normal
-                    && !args.elf.script.replaces_default_script)),
+        interp_given: args.elf.layout.dynamic_linker_given,
         android_relr_tags: args.elf.optimization.android_relr_tags,
         dt_flags_1: args.elf.linking.z_flags.dt_flags_1,
         gnu_flags_1: args.elf.linking.z_flags.gnu_flags_1,
