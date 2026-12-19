@@ -12276,6 +12276,8 @@ dependencies = [
  "bald-macho-reloc-target",
  "bald-macho-thunks",
  "bald-macho-types",
+ "bald-macho-unwind",
+ "bald-macho-unwind-write",
  "bald-par",
  "bald-process-lifetime",
  "bald-symbol-pattern",
@@ -13067,6 +13069,7 @@ version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-eh-frame-read",
  "bald-error",
  "bald-macho-core",
  "bald-macho-ids",

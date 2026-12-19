@@ -227,3 +227,65 @@ fn relocatable_merge_drops_labels_of_a_pruned_eh_frame() {
         }
     }
 }
+
+/// `__unwind_info`'s size, and the bytes its regular pages encode.
+fn unwind_info_use(image: &std::path::Path) -> (usize, usize) {
+    let bytes = std::fs::read(image).unwrap();
+    let section = macho_sections(&bytes).1.into_iter().find(|s| s.name == "__unwind_info").unwrap();
+    let info = &bytes[section.file_offset as usize..][..section.size as usize];
+    let word = |at: usize| Le::get_at::<u32>(info, at) as usize;
+    let (personalities, index, index_count) = (word(16), word(20), word(24));
+    let lsdas = (word(index + 12 * (index_count - 1) + 8) - word(index + 8)) / 8;
+    let pages: usize = (0..index_count - 1)
+        .map(|page| {
+            let at = word(index + 12 * page + 4);
+            assert_eq!(word(at), 2, "a regular page");
+            8 + 8 * usize::from(Le::get_at::<u16>(info, at + 6))
+        })
+        .sum();
+    (section.size as usize, 28 + 4 * personalities + 12 * index_count + 8 * lsdas + pages)
+}
+
+/// Every function rustc emits has a compact-unwind record and an FDE, and
+/// one function's end is the next one's start. Discovery reserves two
+/// entries for each record and two for each FDE, dead or not; with atoms
+/// placed, `__unwind_info` takes only the entries it encodes, and the end
+/// of each object's last function, which the image's end may drop.
+#[test]
+fn unwind_info_takes_only_the_entries_it_encodes() {
+    let Some(t) = Md::with_tools() else { return };
+    for (arch, frame, unframe) in [
+        (
+            "arm64",
+            "stp x29, x30, [sp, #-16]!\n.cfi_def_cfa_offset 16\n.cfi_offset w30, -8\n.cfi_offset w29, -16\n\
+             ldp x29, x30, [sp], #16\n",
+            "",
+        ),
+        ("x86_64", "pushq %rbp\n.cfi_def_cfa_offset 16\n.cfi_offset %rbp, -16\npopq %rbp\n", ""),
+    ] {
+        let function = |name: &str, body: &str| {
+            format!(".globl {name}\n.p2align 2\n{name}:\n.cfi_startproc\n{body}ret\n.cfi_endproc\n")
+        };
+        let source = format!(
+            ".text\n{}{}{}{}.subsections_via_symbols\n",
+            function("_framed", frame),
+            function("_frameless", unframe),
+            function("_dead", frame).replace(".globl _dead\n", ".globl _dead\n.private_extern _dead\n"),
+            function("_last", frame),
+        );
+        let object = t.compile(
+            &["clang", "-target", &format!("{arch}-apple-macos11")],
+            &format!("{arch}-frames.s"),
+            &source,
+            &["-femit-dwarf-unwind=always"],
+        );
+        let image =
+            t.link_to_ok(&format!("{arch}-frames.dylib"), &[&object], &["-dylib", "-dead_strip", "-arch", arch]);
+        let (size, used) = unwind_info_use(&image);
+        assert!(
+            (used..=used + 8).contains(&size),
+            "{arch}: __unwind_info reserves {size} bytes for {used} encoded"
+        );
+        assert!(unwind_entries(&image).len() >= 3, "{arch}: {:?}", unwind_entries(&image));
+    }
+}

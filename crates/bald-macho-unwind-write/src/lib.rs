@@ -17,6 +17,8 @@ use bald_macho_types::{
 };
 use bald_macho_unwind::{Fde, UnwindEntry};
 
+pub mod bound;
+
 struct CuResolver<'a> {
     out_secs: &'a [OutSec],
     placements: &'a MachoPlacements,

@@ -419,8 +419,22 @@ pub fn link<'link>(
     } else {
         bald_macho_thunks::BranchThunks::default()
     };
+    // Discovery reserved __unwind_info for every live record and every FDE
+    // and an end for each. With atoms placed, the entries are known by
+    // place, as relocation encodes them; patch links keep the reserve.
+    if let Some(section) = synthetic.unwind
+        && !opts.header.incremental
+        && let Some(arch) = arch.as_64()
+    {
+        let (entries, lsdas) = bald_macho_unwind_write::bound::entry_bound(par, arch, &objects, &placements, &folds);
+        let size = u64::try_from(bald_macho_unwind::section_size(entries, lsdas, pers_names.len())?)?;
+        let extent = &mut out_secs[section.index()].extent;
+        if size > 0 && size < extent.allocated() {
+            *extent = size.into();
+        }
+    }
     // x86_64 and arm64 GOT loads may need a slot the placed image proves.
-    let far_got = matches!(arch, bald_macho_core::Arch::X86_64 | bald_macho_core::Arch::Arm64);
+    let far_got =matches!(arch, bald_macho_core::Arch::X86_64 | bald_macho_core::Arch::Arm64);
     let mut original_extents =
         (far_got && opts.header.incremental).then(|| out_secs.iter().map(|s| s.extent).collect::<Vec<_>>());
     let layout = loop {

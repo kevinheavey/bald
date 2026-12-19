@@ -2950,6 +2950,7 @@ dependencies = [
  "bald-layout-script-input-order",
  "bald-layout-script-types",
  "bald-layout-types",
+ "bald-script-claim",
  "bald-script-linker-made",
  "bald-script-sections",
 ]
@@ -3048,6 +3049,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-script-types",
+ "bald-script-claim",
  "bald-script-linker-made",
  "bald-script-pattern-order",
  "bald-script-sections",
@@ -3080,6 +3082,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-section-init",
  "bald-plt-unwind-types",
+ "bald-script-claim",
  "bald-script-expr",
  "bald-script-name",
  "bald-script-sections",
@@ -3099,6 +3102,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-output-section-bits",
+ "bald-script-claim",
  "bald-script-class-state",
  "bald-script-sections",
 ]
@@ -4520,6 +4524,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-script-claim"
+version = "1.0.0"
+dependencies = [
+ "bald-gnu-default-order",
+ "bald-input-origin",
+ "bald-layout-default-names",
+ "bald-script-linker-made",
+ "bald-script-sections",
+ "bald-script-sort-kind",
+ "bald-script-spec-index",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-script-class-state"
 version = "3.0.0"
 dependencies = [
@@ -4824,10 +4842,8 @@ version = "1.0.0"
 name = "bald-script-sections"
 version = "12.0.0"
 dependencies = [
- "bald-gnu-default-order",
  "bald-id",
  "bald-input-origin",
- "bald-layout-default-names",
  "bald-layout-script-loadaddr",
  "bald-par",
  "bald-script-aliases",
