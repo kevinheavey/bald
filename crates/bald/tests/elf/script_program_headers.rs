@@ -425,3 +425,43 @@ fn lld_nobits_first_sections_keep_their_file_offset() {
         assert_eq!(run(&image).status.code(), Some(0), "script {index}: {:?}", phdrs(&image));
     }
 }
+
+/// GNU ld refuses two PHDRS layouts that lld takes: headers (`FILEHDR`,
+/// `PHDRS`) in a segment with sections that is neither a LOAD nor a PHDR
+/// (BFD PR 17512), and a PT_DYNAMIC whose first section is not `.dynamic`.
+/// GNU-mode Bald refuses them too, rather than writing a table the loader
+/// misreads; LLD mode keeps lld's acceptance.
+#[test]
+fn gnu_refuses_headers_in_non_load_segments_and_dynamic_not_first() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.object("p.s", PROGRAM);
+    let headers = t.write(
+        "headers.ld",
+        "PHDRS { text PT_LOAD FILEHDR PHDRS; dynamic PT_DYNAMIC FILEHDR; data PT_LOAD; }\n\
+         SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } :text .rodata : { *(.rodata) }\n\
+         .dynamic : { *(.dynamic) } :dynamic .data : { *(.data) } :data }\n",
+    );
+    let dynamic = t.write(
+        "dynamic.ld",
+        "PHDRS { text PT_DYNAMIC; }\nSECTIONS { .text : { *(.text) } :text .data : { *(.data) } }\n",
+    );
+    let have_gnu = system_ld().is_some();
+    for (script, message) in [
+        (&headers, "non-load segment 1 includes file header and/or program header"),
+        (&dynamic, "the first section in the PT_DYNAMIC segment is not the .dynamic section"),
+    ] {
+        let args = ["-shared", "-z", "now", "-T", script.to_str().unwrap()];
+        let refused = |program: PathBuf| {
+            let out = Command::new(program).args(args).arg(&obj).arg("-o").arg(t.path("out")).output().unwrap();
+            assert!(!out.status.success(), "{script:?} linked");
+            String::from_utf8_lossy(&out.stderr).into_owned()
+        };
+        let ours = refused(bald_test_support_base::bald_bfd_executable());
+        assert!(ours.contains(message), "{ours}");
+        if have_gnu {
+            refused(system_ld().unwrap().into());
+        }
+        link(&t, Linker::BaldLld, &args, &obj, "lld-mode");
+        link(&t, Linker::Lld, &args, &obj, "lld");
+    }
+}

@@ -6,7 +6,7 @@ use bald_script_symbol_types::snapshots::LoadAnchor;
 
 use anyhow::Result;
 use bald_elf_abi::Phdr;
-use bald_elf_types::{PF_R, PT_LOAD, PT_PHDR, PT_TLS, SHF_ALLOC, SHF_TLS};
+use bald_elf_types::{PF_R, PT_DYNAMIC, PT_LOAD, PT_PHDR, PT_TLS, SHF_ALLOC, SHF_TLS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Segment, ehdr_size, elf_class};
 use bald_layout_script_empty::EmptySections;
@@ -268,6 +268,9 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
     let mut headers_only = Vec::new();
     for (di, d) in decls.iter().enumerate() {
         let secs = &members[di];
+        if !lld {
+            gnu_segment_checks(di, (d.p_type, d.filehdr || d.phdrs), secs, outsecs)?;
+        }
         let mut vaddr: Option<u64> = None;
         let mut paddr: Option<u64> = None;
         let mut offset: Option<u64> = None;
@@ -616,6 +619,30 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
     // empty, as GNU ld does: LLD dropped it (LLD #94668).
     out.extend(implicit_phdrs(sc, outsecs, order, arch));
     Ok((out, warnings.into_inner()))
+}
+
+/// BFD's checks of a script's segments that have sections: no headers in a
+/// segment other than a LOAD or a PHDR (PR 17512), and `.dynamic` first in
+/// a PT_DYNAMIC.
+#[cold]
+fn gnu_segment_checks(
+    index: usize,
+    (p_type, headers): (u32, bool),
+    secs: &[usize],
+    outsecs: &[OutputSection],
+) -> Result<()> {
+    let Some(&first) = secs.first() else { return Ok(()) };
+    if headers && p_type != PT_LOAD && p_type != PT_PHDR {
+        return Err(bald_error::implementation::message(format!(
+            "non-load segment {index} includes file header and/or program header"
+        )));
+    }
+    if p_type == PT_DYNAMIC && secs.len() > 1 && &*outsecs[first].name != b".dynamic" {
+        return Err(bald_error::implementation::literal(
+            "the first section in the PT_DYNAMIC segment is not the .dynamic section",
+        ));
+    }
+    Ok(())
 }
 
 /// A LOAD maps its file bytes linearly from p_vaddr. A member whose address
