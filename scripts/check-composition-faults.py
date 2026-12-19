@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -238,9 +239,29 @@ def replay(root, case):
             source.write_text(original)
 
 
+def prebuild(root, cases):
+    """Compile all selected test harnesses in one Cargo pass before running mutations."""
+    target = root / "target"
+    env = dict(os.environ, CARGO_TARGET_DIR=str(target), CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0")
+    packages = []
+    seen = set()
+    for case in cases:
+        if case.test == "field_history":
+            continue
+        pkg = case.consumer or case.package
+        if pkg not in seen:
+            seen.add(pkg)
+            packages.extend(("-p", pkg))
+    if packages:
+        subprocess.run(["cargo", "test", "--locked", "--no-run", *packages],
+                       cwd=root, env=env, check=True, timeout=900)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="validate the working-tree catalog only")
+    parser.add_argument("--work-dir", type=Path,
+                        help="deterministic scratch directory for the git archive (improves sccache reuse)")
     parser.add_argument("packages", nargs="*")
     args = parser.parse_args()
     if args.check and args.packages:
@@ -257,15 +278,26 @@ def main():
         return
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     print(f"Checking native controls on {revision}", flush=True)
-    with tempfile.TemporaryDirectory(prefix="bald-compositions-") as tmp:
-        root = Path(tmp).resolve()
+    if args.work_dir is not None:
+        root = args.work_dir.resolve()
+        shutil.rmtree(root, ignore_errors=True)
+        root.mkdir(parents=True)
+        cleanup = lambda: shutil.rmtree(root, ignore_errors=True)
+    else:
+        tmp_dir = tempfile.TemporaryDirectory(prefix="bald-compositions-")
+        root = Path(tmp_dir.name).resolve()
+        cleanup = tmp_dir.cleanup
+    try:
         with tempfile.TemporaryFile() as archive:
             subprocess.run(["git", "archive", revision], cwd=ROOT, stdout=archive, check=True)
             archive.seek(0)
             subprocess.run(["tar", "-xf", "-"], cwd=root, stdin=archive, check=True)
         validate(root, cases)
+        prebuild(root, cases)
         for case in cases:
             replay(root, case)
+    finally:
+        cleanup()
     faults = "mutation" if total == 1 else "mutations"
     packages = "package" if len(selected) == 1 else "packages"
     print(f"Caught {total} native {faults} across {len(selected)} {packages}")

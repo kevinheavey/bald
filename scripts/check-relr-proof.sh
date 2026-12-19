@@ -196,6 +196,9 @@ check_dynamic_images() {
         python3 verification/dyn_headers_native.py --linker "$linker"
         python3 verification/dyn_publish.py --linker "$linker"
         python3 verification/dyn_roots.py --linker "$linker"
+        python3 verification/dyn_emit_native.py --linker "$linker"
+        python3 verification/dyn_flow_file.py --linker "$linker"
+        python3 verification/dyn_flow_input.py --linker "$linker"
     ) &
     shard=$!
     (
@@ -207,15 +210,12 @@ check_dynamic_images() {
         python3 verification/dyn_region.py --linker "$linker"
         python3 verification/dyn_scan_native.py --linker "$linker"
         python3 verification/dyn_variant.py --linker "$linker"
+        python3 verification/dyn_index_native.py --linker "$linker"
+        python3 verification/dyn_plt_x86_native.py --linker "$linker"
+        python3 verification/dyn_plt_extra.py --linker "$linker"
+        python3 verification/dyn_plt_arch_native.py --linker "$linker"
     ) &
     links=$!
-    python3 verification/dyn_emit_native.py --linker "$linker"
-    python3 verification/dyn_flow_file.py --linker "$linker"
-    python3 verification/dyn_flow_input.py --linker "$linker"
-    python3 verification/dyn_index_native.py --linker "$linker"
-    python3 verification/dyn_plt_x86_native.py --linker "$linker"
-    python3 verification/dyn_plt_extra.py --linker "$linker"
-    python3 verification/dyn_plt_arch_native.py --linker "$linker"
     python3 verification/dyn_tls_layout_native.py --linker "$linker"
     python3 verification/dyn_select_native.py --linker "$linker"
     python3 verification/dyn_archive_native.py --linker "$linker"
@@ -314,12 +314,23 @@ link_crates=(fast-relink elf-relink elf-driver native-runtime link-outcome outpu
              fast-relink-commit input-cache-store input-cache-format input-cache-io)
 relr_crates=(elf relr)
 prepare_mir "${link_crates[@]/#/bald-}" "${relr_crates[@]/#/bald-elf-replace-}"
-for crate in "${link_crates[@]}"; do
-    python3 verification/proof_mir.py "bald-$crate" "$out/$crate.mir"
-done
-for crate in "${relr_crates[@]}"; do
-    python3 verification/proof_mir.py "bald-elf-replace-$crate" "$out/$crate.mir"
-done
+{
+    for crate in "${link_crates[@]}"; do
+        printf '%s\0%s\0' "bald-$crate" "$out/$crate.mir"
+    done
+    for crate in "${relr_crates[@]}"; do
+        printf '%s\0%s\0' "bald-elf-replace-$crate" "$out/$crate.mir"
+    done
+} | xargs -0 -n2 -P4 python3 verification/proof_mir.py
+# Precompile all test binaries in one parallel Cargo invocation, then run each suite.
+relr_test_args=(
+    -p bald-output-dyn-relocs --test relr_trace --test relr_writes --test relr_file_history --test relr_publication
+    -p bald-elf-replace-tables --lib
+)
+if [[ "${1:-}" == --images ]]; then
+    relr_test_args+=(-p bald-input-cache-store --test cache_wire)
+fi
+cargo test --locked --no-run "${relr_test_args[@]}"
 # The trace records the actual section writer, settlement and rewrite
 # outcomes. Lean advances its own state from the requests alone.
 RELR_TRACE="$out/trace" RELR_WRITES="$out/writes" RELR_FILE_HISTORY="$out/file-history" \

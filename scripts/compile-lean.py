@@ -17,8 +17,11 @@ WORKERS = 3
 def compile_module(name, out, native):
     args = ["lean", "-DwarningAsError=true", "-o", out / f"{name}.olean"]
     if native:
-        args.extend(["-c", out / f"{name}.c"])
+        source = out / f"{name}.c"
+        args.extend(["-c", source])
     subprocess.run([*args, f"{name}.lean"], check=True)
+    if native:
+        compile_object(source)
 
 
 def compile_object(source):
@@ -74,8 +77,8 @@ def build(modules, executables):
                 task.result()
                 graph.done(running.pop(task))
 
-        # Compile shared imports once. Link each main with only its own imports.
-        list(pool.map(compile_object, (out / f"{n}.c" for n in native)))
+    link_workers = min(os.cpu_count() or 4, 4)
+    with ThreadPoolExecutor(link_workers) as pool:
         list(pool.map(link_executable, dict.fromkeys(executables)))
 
 

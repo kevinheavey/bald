@@ -145,10 +145,13 @@ runs:
       shell: bash
       env:
         PACKAGES: ${{ steps.packages.outputs.list }}
+        APT_CACHE_HIT: ${{ steps.apt-cache.outputs.cache-hit }}
       run: |
         set -euo pipefail
         read -ra packages <<< "$PACKAGES"
-        bash .github/actions/pinned-ubuntu/prefetch-packages.sh "${packages[@]}"
+        if [[ "$APT_CACHE_HIT" != true ]]; then
+          bash .github/actions/pinned-ubuntu/prefetch-packages.sh "${packages[@]}"
+        fi
         apt-get -qq install -y "${packages[@]}"
         rm -f "$RUNNER_TEMP/apt-archives/lock"
         rm -rf "$RUNNER_TEMP/apt-archives/partial"
