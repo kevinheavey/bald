@@ -78,7 +78,9 @@ impl VeneerLayout<'_, '_> {
                     .map(move |(index, p)| (p.offset, file, index))
             })
         };
-        let tail = self.lld && inputs().all(|(offset, ..)| offset <= position);
+        // Only an input at the output's end is empty there for certain.
+        let at_end = self.outsecs.get(output.index()).is_some_and(|section| section.size <= position);
+        let tail = self.lld && at_end && inputs().all(|(offset, ..)| offset <= position);
         let below = |strict: bool| {
             (inputs().filter(|&(offset, ..)| offset < position || !strict && offset == position))
                 .max_by_key(|&(offset, _, _)| offset)
