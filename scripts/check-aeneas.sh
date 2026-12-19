@@ -230,15 +230,16 @@ allocation() {
 }
 
 octets() {
-    cp "$v/RelrCodec.lean" "$src/RelrOctets.lean" "$src/IteratorStream.lean" .
-    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' IteratorStream.lean; then
-        echo "Unexpected declaration in IteratorStream" >&2
+    cp "$v/RelrCodec.lean" "$src/RelrOctets.lean" "$src/IteratorStream.lean" "$src/IteratorIndex.lean" .
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' IteratorStream.lean IteratorIndex.lean; then
+        echo "Unexpected declaration in IteratorStream or IteratorIndex" >&2
         exit 1
     fi
     # RelrCodec is shared with Lean 4.12 where if_pos still has its old name.
     "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o RelrCodec.olean RelrCodec.lean
     compile RelrOctets.lean
     compile IteratorStream.lean
+    compile IteratorIndex.lean
 }
 
 repair() {
@@ -268,8 +269,8 @@ requirements() {
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -checks -strict-joins -split-files -dest ElfReplaceDynsym elf_replace_dynsym.llbc
     cp "$src/ElfReplaceDynsym/TypesExternal.lean" ElfReplaceDynsym/
-    cp "$v"/Dyn{Writer,Encode}Mir.lean "$src"/{IteratorIndex,DynBytes,DynEncodeRefines}.lean .
-    local modules=(ElfReplaceDynsym/{TypesExternal,Types,Funs} DynWriterMir DynEncodeMir IteratorIndex DynBytes DynEncodeRefines)
+    cp "$v"/Dyn{Writer,Encode}Mir.lean "$src"/{DynBytes,DynEncodeRefines}.lean .
+    local modules=(ElfReplaceDynsym/{TypesExternal,Types,Funs} DynWriterMir DynEncodeMir DynBytes DynEncodeRefines)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in version encoder proof" >&2
         exit 1
@@ -526,11 +527,16 @@ spans_proofs() {
     allocation
 }
 
+wire_and_backend() {
+    wire
+    backend
+}
+
 # Run shared base modules and ULLBC control extraction up front (overlapping the
 # independent octets Lean build with control_extract) so Cargo builds workspace
 # MIR once in parallel and control.sha256 fails fast, then schedule all
-# independent proof groups in one wave (keeping planner and allocation
-# sequential in spans_proofs since both extract bald-elf-replace-spans).
+# independent proof groups in one wave (keeping planner->allocation in
+# spans_proofs and wire->backend in wire_and_backend to satisfy their imports).
 octets >"$out/wave-octets.log" 2>&1 &
 octets_pid=$!
 extract_status=0
@@ -544,7 +550,7 @@ fi
 if (( octets_status != 0 )); then
     exit "$octets_status"
 fi
-run_wave plt_arch backend repair requirements placement wire merge_sections \
+run_wave wire_and_backend plt_arch repair requirements placement merge_sections \
     archive_selection hash_index spans_proofs tls_layout provider_order \
     retention selection movement binding script_parser
 control_check
