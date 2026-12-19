@@ -71,7 +71,7 @@ def loader(elf):
 
 
 class Case:
-    def __init__(self, work, source, side, linker, name):
+    def __init__(self, work, source, side, linker, name, *, links=None):
         self.work, self.source, self.side = work, source, side
         self.suite = work / (side + "-testsuite")
         self.output = work / "semantic" / side / name.replace(":", "/")
@@ -81,7 +81,10 @@ class Case:
         trace = self.output / "links.jsonl"
         self.linker = linker_shim(self.output / "linker", linker, trace, "ld.bfd" if side == "bald" else "ld")
         self.llvm_linker = linker_shim(self.output / "llvm-linker", linker, trace, "ld.lld") if side == "bald" else self.linker
-        self.links = [json.loads(line)["args"] for line in (work / (side + "-links.jsonl")).read_text().splitlines()]
+        if links is None:
+            self.links = [json.loads(line)["args"] for line in (work / (side + "-links.jsonl")).read_text().splitlines()]
+        else:
+            self.links = links
         self.counter = 0
 
     def command(self, args, *, cwd=None, expected=0):

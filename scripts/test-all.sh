@@ -334,27 +334,46 @@ workspace_tests || exit $?
 fi
 
 if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
-    echo
-    echo "== differential sweep (7 semantic + 50 randomized vs GNU ld) =="
-    uv run --managed-python --script scripts/difftest.py 50 || exit 1
-    echo
-    echo "== differential sweep (AArch64/RISC-V, 8 semantic each vs GNU ld) =="
-    uv run --managed-python --script scripts/difftest-cross.py || exit 1
+    diff_dir=$(mktemp -d)
+    diff_titles=(
+        "differential sweep (7 semantic + 50 randomized vs GNU ld)"
+        "differential sweep (AArch64/RISC-V, 8 semantic each vs GNU ld)"
+        "differential sweep (PE, 8 semantic + 30 randomized vs lld-link)"
+        "differential sweep (Mach-O, 30 iterations vs ld64.lld)"
+        "differential sweep (Mach-O ICF, 30 iterations, run with/without folding)"
+    )
+    diff_pids=()
+    uv run --managed-python --script scripts/difftest.py 50 >"$diff_dir/0.log" 2>&1 &
+    diff_pids+=($!)
+    uv run --managed-python --script scripts/difftest-cross.py >"$diff_dir/1.log" 2>&1 &
+    diff_pids+=($!)
+    uv run --managed-python --script scripts/difftest-pe.py 30 >"$diff_dir/2.log" 2>&1 &
+    diff_pids+=($!)
+    uv run --managed-python --script scripts/difftest-macho.py 30 >"$diff_dir/3.log" 2>&1 &
+    diff_pids+=($!)
+    uv run --managed-python --script scripts/difftest-macho-icf.py 30 >"$diff_dir/4.log" 2>&1 &
+    diff_pids+=($!)
+    diff_failed=0
+    for i in "${!diff_pids[@]}"; do
+        diff_rc=0
+        wait "${diff_pids[$i]}" || diff_rc=$?
+        echo
+        echo "== ${diff_titles[$i]} =="
+        cat "$diff_dir/$i.log"
+        if [ "$diff_rc" -ne 0 ]; then
+            diff_failed=$diff_rc
+        fi
+    done
+    rm -rf "$diff_dir"
+    if [ "$diff_failed" -ne 0 ]; then
+        exit "$diff_failed"
+    fi
     echo
     echo "== runtime differential sweep (4 program families, 5 seeds per target under qemu, vs GNU ld and LLD) =="
     uv run --managed-python --script scripts/difftest-elf-runtime.py --seeds 5 || exit 1
     echo
     echo "== differential scale corpus (262k globals vs GNU ld) =="
     uv run --managed-python --script scripts/difftest-scale.py || exit 1
-    echo
-    echo "== differential sweep (PE, 8 semantic + 30 randomized vs lld-link) =="
-    uv run --managed-python --script scripts/difftest-pe.py 30 || exit 1
-    echo
-    echo "== differential sweep (Mach-O, 30 iterations vs ld64.lld) =="
-    uv run --managed-python --script scripts/difftest-macho.py 30 || exit 1
-    echo
-    echo "== differential sweep (Mach-O ICF, 30 iterations, run with/without folding) =="
-    uv run --managed-python --script scripts/difftest-macho-icf.py 30 || exit 1
     echo
     # Short per-fuzzer budgets catch regressions; FUZZ_SECS sets soak duration.
     echo "== fuzz sweep (${FUZZ_SECS}s per fuzzer) =="
@@ -410,15 +429,27 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
     fuzz_fail=0
     fuzz_finish || fuzz_fail=1
     [ "$fuzz_fail" = 0 ] || { echo "FUZZ SWEEP FAILED"; exit 1; }
+    tail_dir=$(mktemp -d)
+    uv run --managed-python --script scripts/soak-incremental.py >"$tail_dir/soak.log" 2>&1 &
+    soak_pid=$!
+    ./scripts/corpus-check.sh >"$tail_dir/corpus.log" 2>&1 &
+    corpus_pid=$!
+    soak_rc=0
+    corpus_rc=0
+    wait "$soak_pid" || soak_rc=$?
     echo
     echo "== incremental soak =="
-    uv run --managed-python --script scripts/soak-incremental.py || exit 1
+    cat "$tail_dir/soak.log"
+    wait "$corpus_pid" || corpus_rc=$?
+    echo
+    echo "== execute-what-you-link corpus =="
+    cat "$tail_dir/corpus.log"
+    rm -rf "$tail_dir"
+    if [ "$soak_rc" -ne 0 ]; then exit "$soak_rc"; fi
+    if [ "$corpus_rc" -ne 0 ]; then exit "$corpus_rc"; fi
     echo
     echo "== self-host =="
     ./scripts/selfhost.sh || exit 1
-    echo
-    echo "== execute-what-you-link corpus =="
-    ./scripts/corpus-check.sh || exit 1
 fi
 
 echo

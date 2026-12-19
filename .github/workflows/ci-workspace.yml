@@ -34,9 +34,11 @@ jobs:
           - {os: macos-15, suite: linker, shard: '1'}
           - {os: macos-15, suite: linker, shard: '2'}
           - {os: macos-15, suite: linker, shard: '3'}
+          - {os: macos-15, suite: linker, shard: '4'}
           - {os: ubuntu-24.04, suite: linker, shard: '1'}
           - {os: ubuntu-24.04, suite: linker, shard: '2'}
           - {os: ubuntu-24.04, suite: linker, shard: '3'}
+          - {os: ubuntu-24.04, suite: linker, shard: '4'}
     runs-on: ${{ matrix.os }}
     # Pinned on Ubuntu (not macOS): see .github/actions/pinned-ubuntu. An empty image runs
     # the other entries on their runners.
@@ -282,15 +284,15 @@ jobs:
                 --config 'profile.ci-test.package.bald.debug=0')
           if [[ "$RUNNER_OS" == macOS ]]; then args+=(--config "$RUNNER_TEMP/macos-linker.toml"); fi
           if [[ -n "$LINKER_SHARD" ]]; then
-            selection=$(python3 scripts/ci/linker-test-targets.py --three-way "$LINKER_SHARD")
+            selection=$(python3 scripts/ci/linker-test-targets.py --four-way "$LINKER_SHARD")
             while IFS= read -r arg; do args+=("$arg"); done <<< "$selection"
           fi
           bash scripts/ci/run-workspace-tests.sh "${args[@]}"
       - name: ELF relinks with production defaults
-        if: runner.os == 'Linux' && matrix.suite == 'linker' && matrix.shard == '3'
+        if: runner.os == 'Linux' && matrix.suite == 'linker' && matrix.shard == '4'
         env:
           RUSTC_WRAPPER: sccache
-        # Reuse shard 3's incremental_elf build. Each test clears Cargo's policy
+        # Reuse shard 4's incremental_elf build. Each test clears Cargo's policy
         # overrides on the compiler driver that launches bald.
         run: |
           cargo test --profile ci-test --locked -p bald --test incremental_elf \
@@ -333,7 +335,7 @@ jobs:
           fi
           sccache --stop-server || true
       - name: Save compiler cache
-        if: ${{ !cancelled() && matrix.shard != '2' && matrix.shard != '3' && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        if: ${{ !cancelled() && (matrix.shard == '' || matrix.shard == '1') && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/${{ env.SCCACHE_SUBDIR }}

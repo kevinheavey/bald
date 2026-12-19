@@ -36,6 +36,7 @@ jobs:
           - {job: windows, shard: '1'}
           - {job: windows-linker-2, shard: '2'}
           - {job: windows-linker-3, shard: '3'}
+          - {job: windows-linker-4, shard: '4'}
           - {job: windows-workspace, workspace_shard: '1'}
           - {job: windows-workspace-2, workspace_shard: '2'}
           - {job: windows-release}
@@ -317,7 +318,7 @@ jobs:
           if ('${{ steps.prepare.outputs.restored }}' -ne 'true') {
             $config = @('--config', '.github/windows-native-tests.toml')
           }
-          $targets = @(python scripts/ci/linker-test-targets.py --windows $env:LINKER_SHARD)
+          $targets = @(python scripts/ci/linker-test-targets.py --four-way $env:LINKER_SHARD)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($env:COMPILE_ONLY -eq '1') {
             cargo test @config --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald @targets --no-run --message-format=json-render-diagnostics |
@@ -342,7 +343,7 @@ jobs:
         env:
           # The shared linker snapshot takes ~12s to pack and upload. Refresh
           # it after a broad relink (shard 2 has 120 test executables) so
-          # all three jobs can reuse the libraries. Workspace shards are 5x larger.
+          # all four jobs can reuse the libraries. Workspace shards are 5x larger.
           MIN_REBUILT: ${{ matrix.job == 'windows-linker-2' && '100' || '500' }}
         run: |
           # inputs.json is written after extraction. Count only libraries

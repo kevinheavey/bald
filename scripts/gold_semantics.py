@@ -1,4 +1,5 @@
 """Behavioral companions to gold assertions; original verdicts remain untouched."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -52,14 +53,14 @@ def cases():
     return result
 
 
-def check(work, source, side, linker, selected=None):
+def check(work, source, side, linker, selected=None, jobs=1):
     directory = work / "semantic" / side
     shutil.rmtree(directory, ignore_errors=True)
-    results = {}
-    for name, function in cases().items():
-        if selected and name not in selected:
-            continue
-        c = Case(work, source, side, linker, name)
+    items = [(name, function) for name, function in cases().items() if not selected or name in selected]
+    links = [json.loads(line)["args"] for line in (work / (side + "-links.jsonl")).read_text().splitlines()]
+
+    def run_case(name, function):
+        c = Case(work, source, side, linker, name, links=links)
         try:
             function(c)
             if not (c.output / "links.jsonl").is_file():
@@ -68,9 +69,22 @@ def check(work, source, side, linker, selected=None):
         except (AssertionError, RuntimeError, StopIteration, KeyError, ValueError, OSError) as error:
             result = {"status": "FAIL", "reason": str(error) or type(error).__name__}
         result.update(observations=c.observations, adaptations=c.adaptations, original_inputs=c.inputs)
-        results[name] = result
         (c.output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
-        print(f"{side} semantic {name}: {result['status']} {result.get('reason', '')[:300]}", flush=True)
+        return result
+
+    results = {}
+    if jobs <= 1 or len(items) <= 1:
+        for name, function in items:
+            result = run_case(name, function)
+            results[name] = result
+            print(f"{side} semantic {name}: {result['status']} {result.get('reason', '')[:300]}", flush=True)
+    else:
+        with ThreadPoolExecutor(max_workers=min(jobs, len(items))) as pool:
+            futures = [(name, pool.submit(run_case, name, function)) for name, function in items]
+            for name, future in futures:
+                result = future.result()
+                results[name] = result
+                print(f"{side} semantic {name}: {result['status']} {result.get('reason', '')[:300]}", flush=True)
     return results
 
 
@@ -90,9 +104,9 @@ def gate(candidate, expect=None, update=False):
     return int(bool(expected - passing))
 
 
-def run(work, source, bald, reference, expect=None, update=False, selected=None):
-    baseline = check(work, source, "reference", reference, selected)
-    candidate = check(work, source, "bald", bald, selected)
+def run(work, source, bald, reference, expect=None, update=False, selected=None, jobs=1):
+    baseline = check(work, source, "reference", reference, selected, jobs=jobs)
+    candidate = check(work, source, "bald", bald, selected, jobs=jobs)
     modules = [Path(__file__), *Path(__file__).parent.glob("gold_semantic_*.py")]
     metadata = {"bald_binary": identity(bald), "reference_binary": identity(reference),
                 "source_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip(),

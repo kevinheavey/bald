@@ -172,7 +172,7 @@ def main():
                 "gold": subprocess.check_output([str(reference), "--version"], text=True).splitlines()[0]}
     raw_status = report(work, baseline, candidate, metadata, args)
     semantic_status = semantics(work, source, bald, reference, args.semantic_expect,
-                                args.update and args.semantic_expect is not None)
+                                args.update and args.semantic_expect is not None, jobs=args.jobs)
     return raw_status or semantic_status
 
 
