@@ -81,6 +81,29 @@ fn pr_16710_shared_library_honours_dynamic_linker() {
     }
 }
 
+/// A `-T` script that starts SECTIONS at 0 leaves the headers out of every
+/// LOAD (wild's `linker-script.c` test, found by the Gentoo corpus test
+/// runs). GNU ld gives a library no interpreter under a `-T` script and
+/// links it; keeping `--dynamic-linker` there failed the link for want of a
+/// PT_PHDR.
+/// Checks that GNU mode links it without an interpreter, as GNU ld does.
+#[test]
+fn shared_library_under_a_script_drops_dynamic_linker_in_gnu_mode() {
+    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let object = native_asm(&t, "lib.s", ".data\n.globl foo\nfoo: .long 1\n");
+    let script = t.write("lib.ld", "SECTIONS { bar : ALIGN(8) { KEEP(*(.data)) } }\n");
+    let lib = t.path("lib.so");
+    let script = script.to_str().unwrap();
+    assert_success(&link_with(
+        gnu(),
+        &["-shared", "-z", "now", "--dynamic-linker", "/lib/foo.so", "-T", script],
+        &[&object],
+        &lib,
+    ));
+    let headers = readelf_stdout(&["-lW"], &lib);
+    assert!(!headers.contains("INTERP") && !headers.contains("PHDR"), "{headers}");
+}
+
 /// PR ld/22126: with --unresolved-symbols=ignore-all, a dynamically linked
 /// non-PIE executable dropped the undefined symbol and called address 0.
 /// In a dynamic output the symbol must stay a dynamic import, so the loader

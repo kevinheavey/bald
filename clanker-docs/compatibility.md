@@ -190,7 +190,10 @@ reference linkers and known limitations.
   (GNU ld PR 16710; GNU ld 2.44 and lld drop the option without a word). A
   library's own `.interp` input still wins. GNU-mode `-n` or `-N` (also
   `-r` before `-no-pie -shared`) drops it as GNU ld does: one unpaged
-  segment leaves no room for PT_PHDR.
+  segment leaves no room for PT_PHDR. So does a GNU-mode `-T` script, which
+  can leave the headers out of every LOAD (wild's `linker-script.c` test
+  starts SECTIONS at 0): GNU ld links that library without an interpreter,
+  and keeping one failed the link.
 - Deliberate difference: a position-dependent executable with no
   shared-library inputs gets no `.interp` or PT_INTERP from
   `--dynamic-linker PATH` (also with `-static`, `-Bstatic` or
