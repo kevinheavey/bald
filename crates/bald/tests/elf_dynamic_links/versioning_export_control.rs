@@ -264,3 +264,27 @@ fn verdef_alignment_follows_the_selected_linker() {
         assert_eq!(alignment(&image), expected, "{flavor}");
     }
 }
+
+/// A shared library with both version definitions and requirements: GNU ld
+/// 2.44 and LLD 23 place `.gnu.version_d` before `.gnu.version_r`. Bald put
+/// the requirements first in both modes.
+#[test]
+fn version_definitions_precede_requirements() {
+    let Some(ref dir) = setup() else { return };
+    x86_64_assemble(dir, "b", ".text\n.globl bar\nbar:\n ret\n");
+    std::fs::write(dir.join("v.map"), "V1 { global: *; };\n").unwrap();
+    linked(dir, "ld.bfd", &["-shared", "b.o", "-soname", "b.so", "--version-script=v.map", "-o", "b.so"]);
+    x86_64_assemble(dir, "a", ".text\n.globl foo\nfoo:\n jmp bar@PLT\n");
+    for flavor in ["ld.bfd", "ld.lld"] {
+        let image = format!("a-{flavor}.so");
+        linked(dir, flavor, &["-shared", "a.o", "b.so", "--version-script=v.map", "-o", &image]);
+        let out = Command::new("llvm-readelf").args(["-S", "-W"]).arg(dir.join(&image)).checked_output();
+        let listing = String::from_utf8_lossy(&out.stdout).into_owned();
+        let names: Vec<&str> = listing
+            .lines()
+            .filter_map(|line| line.split(']').nth(1)?.split_whitespace().next())
+            .filter(|name| name.starts_with(".gnu.version_"))
+            .collect();
+        assert_eq!(names, [".gnu.version_d", ".gnu.version_r"], "{flavor}");
+    }
+}

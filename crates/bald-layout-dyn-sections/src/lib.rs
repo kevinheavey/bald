@@ -325,17 +325,8 @@ fn configure_version_sections(
     } else {
         None
     };
-    let requirements = if !metadata.verneeds.is_empty() {
-        let verneed = outsecs.get_sec(b".gnu.version_r", SHF_ALLOC, SHT_GNU_VERNEED);
-        let size = metadata.verneeds.iter().map(|version| 16 + version.auxes.len() as u64 * 16).sum();
-        let section = &mut outsecs.secs[verneed];
-        let payload_alignment = class.word_size();
-        section.size = size;
-        section.set_generated_alignment(payload_alignment);
-        Some(verneed)
-    } else {
-        None
-    };
+    // Definitions before requirements, as GNU ld's default scripts and lld
+    // place them.
     let definitions = if !metadata.verdefs.is_empty() {
         let verdef = outsecs.get_sec(b".gnu.version_d", SHF_ALLOC, SHT_GNU_VERDEF);
         let size = metadata.verdefs.iter().map(|version| 20 + 8 + version.parent_name_offsets.len() as u64 * 8).sum();
@@ -346,6 +337,17 @@ fn configure_version_sections(
         section.size = size;
         section.set_generated_alignment(payload_alignment);
         Some(verdef)
+    } else {
+        None
+    };
+    let requirements = if !metadata.verneeds.is_empty() {
+        let verneed = outsecs.get_sec(b".gnu.version_r", SHF_ALLOC, SHT_GNU_VERNEED);
+        let size = metadata.verneeds.iter().map(|version| 16 + version.auxes.len() as u64 * 16).sum();
+        let section = &mut outsecs.secs[verneed];
+        let payload_alignment = class.word_size();
+        section.size = size;
+        section.set_generated_alignment(payload_alignment);
+        Some(verneed)
     } else {
         None
     };
