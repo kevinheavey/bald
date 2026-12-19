@@ -2857,10 +2857,61 @@ fn incremental_moved_x86_64_function_keeps_one_address_through_its_got_load() {
     let stats = link(&p.t.cc_for(target, "f.s", &source(300)));
     assert!(patched(&stats), "{stats}");
     let f = bald_test_support_macho::macho::sym_addr(&out, "_f");
-    let fixups = objdump(&["--macho", "--dyld-info"], &out);
-    let got: Vec<&str> = fixups.lines().filter(|line| line.contains("__got")).collect();
-    assert_eq!(got.len(), 1, "{fixups}");
-    assert!(got[0].ends_with(&format!("{f:#x}")), "{fixups}");
+    // Read the chains here: Xcode's llvm-objdump (LLVM 17) prints no
+    // chained fixups under --dyld-info.
+    let image = std::fs::read(&out).unwrap();
+    let got = bald_test_support_macho::image::section(&image, "__got").expect("no __got section");
+    let rebases: Vec<(u64, u64)> = chained_rebases(&image)
+        .into_iter()
+        .filter(|&(site, _)| (got.address..got.address + got.size).contains(&site))
+        .collect();
+    assert_eq!(rebases, [(got.address, f)], "{}", objdump(&["--macho", "--chained-fixups"], &out));
+}
+
+/// Each chained rebase of a 64-bit image (DYLD_CHAINED_PTR_64 or
+/// DYLD_CHAINED_PTR_64_OFFSET), as (site, target) addresses.
+fn chained_rebases(d: &[u8]) -> Vec<(u64, u64)> {
+    use bald_test_support_macho::image::{LC_DYLD_CHAINED_FIXUPS, segments};
+    let Some(command) = load_commands(d).into_iter().rfind(|c| c.cmd == LC_DYLD_CHAINED_FIXUPS) else {
+        return Vec::new();
+    };
+    let at = Le::get_at::<u32>(d, command.offset + 8) as usize;
+    let b = &d[at..at + Le::get_at::<u32>(d, command.offset + 12) as usize];
+    let segs = segments(d);
+    let base = segs.iter().map(|s| s.vmaddr).filter(|&a| a != 0).min().unwrap_or(0);
+    let starts = Le::get_at::<u32>(b, 4) as usize;
+    let mut rebases = Vec::new();
+    for (i, seg) in segs.iter().take(Le::get_at::<u32>(b, starts) as usize).enumerate() {
+        let offset = Le::get_at::<u32>(b, starts + 4 + i * 4) as usize;
+        if offset == 0 {
+            continue;
+        }
+        let p = starts + offset;
+        let page_size = u64::from(Le::get_at::<u16>(b, p + 4));
+        let format = Le::get_at::<u16>(b, p + 6);
+        assert!(matches!(format, 2 | 6), "unsupported chained pointer format {format}");
+        let segment_offset = Le::get_at::<u64>(b, p + 8);
+        for page in 0..usize::from(Le::get_at::<u16>(b, p + 20)) {
+            let start = Le::get_at::<u16>(b, p + 22 + page * 2);
+            if start == 0xffff {
+                continue;
+            }
+            let mut at = segment_offset + page as u64 * page_size + u64::from(start);
+            loop {
+                let raw = Le::get_at::<u64>(d, (seg.fileoff + at - segment_offset) as usize);
+                if raw >> 63 == 0 {
+                    let low = raw & 0xf_ffff_ffff;
+                    let target = if format == 2 { low | (((raw >> 36) & 0xff) << 56) } else { base + low };
+                    rebases.push((seg.vmaddr + at - segment_offset, target));
+                }
+                match (raw >> 51) & 0xfff {
+                    0 => break,
+                    next => at += next * 4,
+                }
+            }
+        }
+    }
+    rebases
 }
 
 /// A body that moves behind a thunk keeps a symbol of its own, as a fresh
