@@ -333,7 +333,7 @@ COFF/lto-comdat.ll	ignored	FileCheck step 26: TEXT-01-NEXT at fixture line 56
 COFF/lto-cpu-string.ll	pass	-
 COFF/lto-debug-fission.ll	pass	-
 COFF/lto-debug-pass-arguments.ll	pass	-
-COFF/lto-directives.test	ignored	Step 1: expected success, got exit status: 1
+COFF/lto-directives.test	pass	-
 COFF/lto-dllimport.ll	pass	-
 COFF/lto-emit-asm.ll	ignored	FileCheck step 6: OPT at fixture line 18
 COFF/lto-emit-llvm.ll	ignored	FileCheck step 6: CHECK at fixture line 8
@@ -377,7 +377,7 @@ COFF/noentry.test	pass	-
 COFF/noimplib.test	pass	-
 COFF/noseh.s	pass	-
 COFF/opt.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
-COFF/options.test	ignored	Step 66: expected success, got exit status: 1; FileCheck SWAPERR1 at fixture line 81
+COFF/options.test	pass	-
 COFF/order-i386.test	pass	-
 COFF/order.test	pass	-
 COFF/ordinals-override.test	ignored	Step 19: expected success, got exit status: 1; FileCheck DUPLICATED at fixture line 45

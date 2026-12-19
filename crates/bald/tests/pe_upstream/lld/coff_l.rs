@@ -1269,7 +1269,6 @@ fn test_lto_debug_pass_arguments_ll() {
 }
 
 #[test]
-#[ignore = "Step 1: expected success, got exit status: 1"]
 fn test_lto_directives_test() {
     let Some(mut test) = Case::start("COFF/lto-directives.test", &["x86"], &[]) else { return };
     test.link(&["/entry:entry", "/subsystem:console", "%p/Inputs/lto-directives.obj", "/dll", "/out:%t.dll"]);

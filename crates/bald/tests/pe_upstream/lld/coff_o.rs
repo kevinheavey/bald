@@ -23,7 +23,6 @@ fn test_opt_test() {
 }
 
 #[test]
-#[ignore = "Step 66: expected success, got exit status: 1; FileCheck SWAPERR1 at fixture line 81"]
 fn test_options_test() {
     let Some(mut test) = Case::start("COFF/options.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%p/Inputs/ret42.yaml", "-o", "%t.obj"]);
