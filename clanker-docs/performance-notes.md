@@ -4108,3 +4108,46 @@ stock dynamic non-PIE build of the same source:
 So there is no supported static configuration to adopt. Substituting
 `crtbegin.o` for `crtbeginT.o` skips the registration but has no
 correctness guarantee for unwinding, and does not fix plugin loading.
+
+## Cloud-written Mach-O and ELF perf branches on real hardware (Ryzen 9 7950X3D, 2026-12-19)
+
+About 40 `perf/*` branches were written and micro-benchmarked in a cloud
+environment, then measured here in paired, interleaved A/B runs. The Mach-O
+cross workloads (4-23 ms) are too noisy (±5-10%) to judge them. A
+rust-analyzer arm64 cross link was used instead: debug 905 MB in, 435 ms,
+about ±1.5%; and release. A synthetic 197 MB arm64 image covered islands.
+
+Landed: `work-stealing-gc` and postorder export tries (RA debug -2.8%),
+`single-pass-fixups` (byte-identical, CPU -1.5%), and `watched-islands`
+(197 MB image -6% wall and CPU, every call resolving as before). Also new:
+`__unwind_info` sized by placed entries, which took the RA debug output
+from 218.5 to 211.6 MB (LLD: 211.4) at -2.5% wall.
+
+Not landed, and why:
+- `compact-unwind-layout` (+16-18%) and `unwind-reuse` (+10-26%) moved
+  the unwind encode from relocation, where it overlaps the export trie and
+  dyld planning, into layout, with at least two encodes. On RA it fell
+  back anyway: 87% of its entries are DWARF mode, so compressed pages
+  barely help Rust. LLD writes regular pages there too. The size gap was
+  the discovery reserve, now fixed.
+- `stream-output` (+6%): the early symtab contends with relocation
+  (symtab -53 ms, relocate +30, commands +45).
+- `live-icf` (+10% with `--icf=all`): ICF and the dead-strip walk already
+  run in a join (ICF 13-15 ms, walk 10-11 ms). Walking first and folding
+  only live atoms would need ICF under about 3 ms to win.
+- `sparse-archive-index` / `adaptive-archives` (openssl +8%): rlibs are
+  excluded, and C archives are rescanned serially during extraction. On
+  openssl, scanning and extraction take under 1% of samples, so there is
+  little to win.
+- `dense-global-targets`, `symbol-bases`, `reloc-storage`, `compact-gc`,
+  `dense-imports`, `temporary-local-names`, `unwind-cursor` and
+  `split-relocations`: within ±2% on wall and CPU. Each trims the short
+  side of a join or adds serial setup. `unwind-cursor`'s forward-only
+  lookup also silently misses out-of-order relocations.
+- `prepared-inputs` and `elf-persistent-session`: embedded (library) links
+  only.
+- ELF relink stack (`elf-relink-repair-growth` .. `elf-persistent-session`):
+  ruff, RA, typst and cmake series totals within ±1%, with identical
+  patch, re-place and full counts. The inspection-byte and size refusals
+  stop links before the new repair paths run.
+- `icf-refinement`: +1.5% on chrome-release `--icf=all`, otherwise level.
