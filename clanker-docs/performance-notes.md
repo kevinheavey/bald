@@ -4378,6 +4378,34 @@ sharded serial 1.010 geomean, parallel on top of it 0.995. The parallel
 fill made clang and typst 2-5% slower when measured beside a build. Not
 worth the code; the diff was not kept.
 
+**ICF candidates.** `macho-icf` on clang (38-40 ms at 6.5 CPUs) waits
+on code folding, not liveness: the candidates' hashes (`prepared`, 5-20
+ms, parallel), then finding repeated hashes through two hash sets on one
+thread (2 ms for 158k candidates), a serial compact-unwind scan (1 ms)
+and fold inserts into an unreserved map (1.2 ms). The repeated hashes
+are now found by sorting `(hash, index)` pairs in parallel, the scan
+runs per object in parallel and the maps are reserved: clang 0.987 over
+21 paired rounds, other rows unchanged, outputs identical.
+
+**Tried and not kept.**
+
+- Writing the output through a shared mapping. `macho-commands` is
+  almost all a wait for the link-edit writers: one thread `pwrite`s the
+  symbol and string tables (rust-analyzer debug: 96 MB in ~15 ms; clang:
+  22 MB in 18-50 ms, beside the image tail's writer). On APFS, parallel
+  `pwrite`s to one file do not scale (96 MB: 15 ms from 1 to 4 threads),
+  while parallel copies into a mapping take ~7 ms standalone. In the
+  linker (file grown once on the main thread, the image tail and both
+  link-edit writers copying 1 MB chunks into mappings), every row got
+  slower: 1.06-1.16, outputs identical.
+- Choosing each name's definition in parallel (`graph::definitions`, 1.2-
+  1.8 ms on one thread before reachability; an atomic minimum of
+  weakness, object and symbol per name). Wall 1.00-1.02, geomean 1.006.
+  The rest of liveness is parallel except `live_support` (1.3 ms); the
+  walk is ~9 ms on rust-analyzer debug.
+- `macho-icf` on rust-analyzer debug is bound by the serial name
+  interning beside the atom split (33 ms; see above).
+
 **Benchmark lessons.** A binary's start-up time depends on the file:
 the same bytes copied to a new file ran `--version` in 2.28-2.60 ms. A
 new build compared against an older file of main can look 2% slower on
