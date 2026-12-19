@@ -59,7 +59,10 @@ fn link_rom(f: &Fixture) {
     link_rom_as(f, |f, args| f.gold_ok(args));
 }
 
-fn link_rom_as(f: &Fixture, link: fn(&Fixture, &[&str]) -> std::process::Output) {
+/// A personality's link of the test directory.
+type Link = fn(&Fixture, &[&str]) -> std::process::Output;
+
+fn link_rom_as(f: &Fixture, link: Link) {
     for (name, body) in
         [("bios", "bios_intfake:\n  iret\n  call e820_query_map\n"), ("e820", "e820_query_map:\n  ret\n")]
     {
@@ -95,7 +98,7 @@ fn pr_12898_phdrs_with_empty_segments_links() {
 #[test]
 fn pr_12898_every_phdrs_entry_is_written() {
     let Some(f) = Fixture::native(&["as"]) else { return };
-    let links: [(fn(&Fixture, &[&str]) -> std::process::Output, _); 2] =
+    let links: [(Link, _); 2] =
         [(|f, args| f.bfd_ok(args), (5, 1)), (|f, args| f.gold_ok(args), (1, 1))];
     for (link, expected) in links {
         link_rom_as(&f, link);
