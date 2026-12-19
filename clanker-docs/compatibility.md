@@ -181,6 +181,16 @@ reference linkers and known limitations.
 
 ### Dynamic linking and symbols
 
+- Accepted difference: a word in writable data that points at a
+  copy-relocated symbol (or a canonical PLT entry) gets `R_X86_64_RELATIVE`;
+  GNU ld 2.44 and LLD 18 keep it symbolic (`R_X86_64_64` against the
+  symbol, e.g. `DW.ref._ZTIi` in Wild's `exception` test). The symbolic
+  form always binds to the executable's own copy: the main program is first
+  in every lookup scope, `LD_PRELOAD` comes after it, only COPY lookups skip
+  it, and glibc will not `dlopen` a PIE. Checked 12-19 with
+  `LD_DEBUG=bindings`, an interposing `LD_PRELOAD` and a `dlopen`ed
+  library: same values and behaviour. Bald's form saves a lookup and packs
+  into DT_RELR.
 - Deliberate difference: `ld -pie` with no `-dynamic-linker` and no shared
   libraries gets no PT_INTERP, giving a static-PIE-shaped image the kernel
   loads directly. GNU ld 2.44 names `/lib/ld64.so.1`, which does not exist on
