@@ -1,8 +1,9 @@
 //! A one-input cache in the production wire format, with reproducible
 //! generation and file times so the whole cache can serve as an oracle.
 use super::object;
+use bald_cache_output_identity::CacheOutputIdentity;
 use bald_input_cache_fingerprint::{PatchBlobInputs, PatchBlobPlan};
-use bald_input_cache_format::{CacheEntryRecord, CacheHeader, CacheOutputIdentity, seal_notes};
+use bald_input_cache_format::{CacheEntryRecord, CacheHeader, seal_notes};
 use bald_input_cache_notes::{CacheNoteRecord, cache_notes_encoded_len, encode_cache_notes};
 use bald_input_cache_types::SectionCopyRecord;
 use bald_input_fingerprint::{fingerprint_for_cache, probe_hash};

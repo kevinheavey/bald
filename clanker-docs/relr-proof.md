@@ -1,5 +1,11 @@
 # RELR loader equivalence across edits
 
+> **Deleted (2026-12-19):** the Kani harnesses in `bald-elf-relr`'s
+> `window` modules and in `bald-elf-replace-relr` (X06–X09, X65–X67,
+> X71–X74, X81, X100, X104–X105, X126–X127), and X63 and X75 in
+> `bald-reloc`, were removed to keep those crates under the 1,000-line
+> limit. The sections that describe them are historical.
+
 For any load bias, the model of a loader reading the last published RELR
 table produces the same word at **every address** as an independent model
 that never sees a table. The loader visits each live site once and every
@@ -150,23 +156,23 @@ also exercise concrete combinations of these stages.
 
 | Proof | Rust boundary and assumptions |
 | --- | --- |
-| [X63](../crates/bald-reloc/src/packing.rs) | Given a resolved base-relative site, the collector and dynamic writer agree on packed, ordinary, unaligned and typed fields across 21 architecture variants. Varies GNU and LLD modes, tags, relocation number, alignment, optional caps of 1, 2 or 4, and one deletion with representable coordinates. The oracle uses ABI numbers. Building a prefix of many deletions is outside this proof. |
+| [X63](../crates/bald-relr-collect/src/packing.rs) | Given a resolved base-relative site, the collector and dynamic writer agree on packed, ordinary, unaligned and typed fields across 21 architecture variants. Varies GNU and LLD modes, tags, relocation number, alignment, optional caps of 1, 2 or 4, and one deletion with representable coordinates. The oracle uses ABI numbers. Building a prefix of many deletions is outside this proof. |
 | [X64](../crates/bald-layout-placement/tests/kani/legacy.rs) | Reversing any whole-word legacy array twice restores every byte offset and preserves its residue for four- and eight-byte words. |
-| [X65–X67](../crates/bald-elf-relr/src/window/induction.rs) | A literal consumes its duplicate run one step at a time. Inserting a sorted site sets exactly its slot, and flushing a nonempty mask emits precisely the pending bits and advances. Varies the prior mask, observed bit and cursor, including wraparound at the address limit, checked against a wider mathematical cursor. |
+| X65–X67 | A literal consumes its duplicate run one step at a time. Inserting a sorted site sets exactly its slot, and flushing a nonempty mask emits precisely the pending bits and advances. Varies the prior mask, observed bit and cursor, including wraparound at the address limit, checked against a wider mathematical cursor. |
 | [X68](../crates/bald-layout-records/src/relr.rs) | One settlement pass forwards the current table only on success and preserves a prior aligned reservation on retry. Other tables supply their fit decision. |
 | [X69–X70](../crates/bald-output-dyn-relocs/tests/kani/) | Refuse invalid, short or ragged reservations before writing. At any valid index the emitted word is the current entry or padding value one, with the correct byte range. The later target byte swap is separate. |
-| [X71–X74](../crates/bald-elf-replace-relr/src/induction.rs) | One checked cursor transition, one iteration over remaining bits, and per-record retention, routing, file mapping and fallback. With no table, X74 checks one step given the prefix's packability. It also scans two independent records and checks refusal or preservation of both records in order. |
-| [X75](../crates/bald-reloc/src/packing.rs) | Given GOT lookup, binding and resolver facts, an eligible address slot survives collection for arbitrary signed addends and representable slot addresses. A native test exercises the actual lookup. |
+| X71–X74 | One checked cursor transition, one iteration over remaining bits, and per-record retention, routing, file mapping and fallback. With no table, X74 checks one step given the prefix's packability. It also scans two independent records and checks refusal or preservation of both records in order. |
+| [X75](../crates/bald-relr-collect/src/packing.rs) | Given GOT lookup, binding and resolver facts, an eligible address slot survives collection for arbitrary signed addends and representable slot addresses. A native test exercises the actual lookup. |
 | [X76–X77](../crates/bald-output-dyn-relocs/tests/wire/main.rs) | Arbitrary sorted site prefixes, pending and emitted membership, word count, serialization, loader visits and checked ELF64 reads. |
 | [X78–X79](../crates/bald-output-dyn-relocs/tests/wire/history.rs) | Composition across placement attempts, successful and refused edits, and the final loader value at any address. |
 | [X80](../crates/bald-output-dyn-relocs/tests/wire/ranks.rs) | An adjacent exchange preserves both partition points for any prefix. The actual sort constructor orders any two values and preserves their counts. |
-| [X81](../crates/bald-elf-relr/src/window/history.rs) | At an arbitrary position, paired and suspended scans agree on the stopping index and pending bits. The literal scan consumes precisely the equal prefix in the same two-site segment. |
+| X81 | At an arbitrary position, paired and suspended scans agree on the stopping index and pending bits. The literal scan consumes precisely the equal prefix in the same two-site segment. |
 | [X82](../crates/bald-output-dyn-relocs/tests/kani/emission.rs) | Across arbitrary output prefixes, a watched byte receives the correct payload or filler exactly once inside the reservation and no stores outside it. |
 | [X94](../crates/bald-output-dyn-relocs/tests/kani/emission.rs) | The production loop fills every checked slot in order. The word at an arbitrary position matches the isolated stream operation and reads back as payload or padding in both byte orders. |
-| [X100](../crates/bald-elf-relr/src/window/traversal.rs) | For both widths, the encoder emits the exact sequence of literal and bitmap words specified by completed scans. Each loop makes progress and the encoder consumes all sites. Scan results and vector storage are symbolic. |
-| [X104](../crates/bald-elf-relr/src/window/scans.rs) | At any position the literal scan reports EOF or consumes exactly the equal prefix, preserves the next site and initializes an empty window. |
-| [X105](../crates/bald-elf-relr/src/window/scans.rs) | The paired scan consumes the longest encodable prefix, marks exactly its slots and leaves the first refused site pending. The flush emits a word exactly when the prefix is nonempty. |
-| [X126–X127](../crates/bald-elf-relr/src/window/loader.rs) | For either width, all four production encoder loops preserve exact loader membership at any address. Inputs are sorted, even, in-width sites. The loader observes pushes directly. |
+| X100 | For both widths, the encoder emits the exact sequence of literal and bitmap words specified by completed scans. Each loop makes progress and the encoder consumes all sites. Scan results and vector storage are symbolic. |
+| X104 | At any position the literal scan reports EOF or consumes exactly the equal prefix, preserves the next site and initializes an empty window. |
+| X105 | The paired scan consumes the longest encodable prefix, marks exactly its slots and leaves the first refused site pending. The flush emits a word exactly when the prefix is nonempty. |
+| X126–X127 | For either width, all four production encoder loops preserve exact loader membership at any address. Inputs are sorted, even, in-width sites. The loader observes pushes directly. |
 | [X128](../crates/bald-output-dyn-relocs/tests/kani/emission.rs) | Connect a selected wire word to its cursor, visit, biased value and checked incremental read, including arbitrary padding. |
 | [X129–X132](../crates/bald-output-dyn-relocs/tests/wire/history/records.rs) | Check a RELA row from bytes through routing, then the effect of an adjacent exchange, a common suffix and publication on the loaded value. |
 
@@ -201,7 +207,7 @@ the stored cursor wraps. X66 checks the slot update independently.
 
 ### Loop contracts in Rust
 
-The [encoder harness](../crates/bald-elf-relr/src/window/history.rs) uses
+The encoder harness uses
 Kani's experimental loop contracts to check an arbitrary number of
 insertions into a single window. It normalizes the cursor to zero and
 generates in-range slots in any order, including repeats. The invariant
@@ -217,7 +223,7 @@ flush forces growth. Kani checks all three words and the resulting
 cursor at both widths. This isolates storage from sorting and scanning.
 The general stream proof still relies on the vector contract.
 
-The [edit harness](../crates/bald-elf-replace-relr/src/transactions.rs)
+The edit harness
 tracks one arbitrary even site through a sequence of edit starts, incoming
 records and publication attempts. It uses the production retention,
 routing and capacity decisions. A second observation tracks membership
@@ -226,7 +232,7 @@ invariant relates both published and staged observations and whether any
 mapping has failed. The proof takes encoded length and mapping success
 as inputs. The byte queue, tag offsets and decoding are exercised by the
 separate concrete rewrite proofs and tests. In particular,
-[`a_rejected_edit_restores_the_write_queue`](../crates/bald-elf-replace-relr/src/proofs.rs)
+`a_rejected_edit_restores_the_write_queue`
 starts with one unrelated write, tries two packed addends and checks both
 failure paths against the original offset and arbitrary eight bytes.
 

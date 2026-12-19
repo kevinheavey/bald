@@ -5,7 +5,7 @@ use bald_elf_types::{
     Arch, SHF_ALLOC, SHF_TLS, SHN_ABS, SHN_LORESERVE, SHN_UNDEF, STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC,
     STT_GNU_IFUNC, STT_NOTYPE, STT_TLS, plain_binding,
 };
-use bald_got_types::GotTarget;
+use bald_got_key::GotTarget;
 use bald_input_types::{FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolValue};
 use bald_layout_assign_state::{PreparedLayout, PreparedSymbols};
 use bald_layout_assign_symbols::prep::{GlobalPrep, missing_section};

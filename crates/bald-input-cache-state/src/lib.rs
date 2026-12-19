@@ -1,9 +1,10 @@
 use bald_cache_gc_codec::GcPreParts;
 use bald_cache_metadata_types::{ArgumentIdentity, BuildIdRecord, CacheInvariantError};
+use bald_cache_output_identity::CacheOutputIdentity;
 use bald_cache_output_metadata::{OutputMetadata, OutputMetadataSnapshot, ensure_recording};
 use bald_cache_session_config::{Configuration as CacheConfiguration, FastCompletion, Recovery};
 use bald_env::CacheMode;
-use bald_input_cache_format::{CacheHeader, CacheOutputIdentity, Loaded, MergeScanSec, load};
+use bald_input_cache_format::{CacheHeader, Loaded, MergeScanSec, load};
 use bald_input_cache_io::output_digest::OutputDigests;
 use bald_input_cache_io::{namespace, open_loaded_cache, write_at};
 use bald_input_cache_records::{PendingCacheData, PendingRecords, Record};

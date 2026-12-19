@@ -20,6 +20,7 @@ bytemuck.workspace = true
 memmap2.workspace = true
 bald-input-cache-index.workspace = true
 bald-input-cache-check.workspace = true
+bald-cache-output-identity.workspace = true
 
 [lints]
 workspace = true

@@ -46,6 +46,7 @@ bald-wasm-gc-walk.workspace = true
 bald-wasm-archive-resolve.workspace = true
 bald-wasm-load.workspace = true
 bald-wasm-select.workspace = true
+bald-wasm-signature-stubs.workspace = true
 bald-wasm-wrap.workspace = true
 bald-wasm-report-files.workspace = true
 bald-wasm-reports.workspace = true

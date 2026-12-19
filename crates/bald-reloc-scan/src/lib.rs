@@ -3,7 +3,7 @@ pub mod x86_errors;
 
 use anyhow::Result;
 use bald_elf_types::{Arch, R_X86_64_CODE_4_GOTTPOFF, STT_FUNC, STT_GNU_IFUNC};
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, ObjectFile, SectionRelocationId, SymbolId};
 use bald_layout_types::ImportKind;
 use bald_resolve_types::{Definition, Resolution};
@@ -213,7 +213,7 @@ pub fn scan_eh_frame_absolute(
 /// Link-wide state shared by every per-file relocation scan.
 #[derive(Clone, Copy)]
 pub struct ScanContext<'a> {
-    pub tls_ie: Option<(&'a rustc_hash::FxHashSet<bald_got_types::GotTarget>, u64)>,
+    pub tls_ie: Option<(&'a rustc_hash::FxHashSet<bald_got_key::GotTarget>, u64)>,
     pub memtag: bool,
     pub diagnostics: Option<&'a bald_args_diagnostics::Diagnostics>,
     pub arch: Arch,

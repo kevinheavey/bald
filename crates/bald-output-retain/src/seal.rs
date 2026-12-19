@@ -1,4 +1,5 @@
-use bald_input_cache_format::{CacheHeader, CacheOutputIdentity, OUTPUT_DIGEST_LEN, OutputDigest};
+use bald_cache_output_identity::{CacheOutputIdentity, OUTPUT_DIGEST_LEN, OutputDigest};
+use bald_input_cache_format::CacheHeader;
 use bald_input_cache_io::{open_loaded_cache, read_exact_at};
 use bald_input_cache_state::{
     CacheCommit, fast_relink_committed, record_published_seal, recorded_build_id, settled_output,

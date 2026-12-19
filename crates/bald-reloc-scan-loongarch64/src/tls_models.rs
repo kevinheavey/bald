@@ -2,7 +2,7 @@
 use anyhow::Result;
 use bald_elf_loongarch::{R_LARCH_TLS_IE_HI20, R_LARCH_TLS_IE_PC_HI20, R_LARCH_TLS_IE_PCADD_HI20};
 use bald_elf_types::SHF_ALLOC;
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{FileId, InputSymbolId, SymbolId};
 use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC};
 use bald_reloc_records::Relocations;

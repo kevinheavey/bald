@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 bald-got-types.workspace = true
+bald-got-key.workspace = true
 bald-reloc-records.workspace = true
 bald-reloc-scan.workspace = true
 anyhow.workspace = true

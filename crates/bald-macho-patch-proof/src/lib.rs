@@ -1,10 +1,9 @@
 #![cfg(unix)]
-mod image;
-use crate::image::{OutputImage, Pages};
 use bald_fast_relink_plan::{ChangedInput, ForeignChanges};
 use bald_input_fingerprint::UNKNOWN_CONTENT_HASH;
 use bald_input_load::InputContext;
 use bald_macho_input::MachoObject;
+use bald_macho_patch_pages::{EarlyBody, OutputImage, Pages, Prepared, Signed};
 use bald_macho_patch_saved::{Edit, Saved};
 use bald_macho_patch_snapshot::fingerprint::{
     can_omit_member_hash, content, raw_bytes, structure, supported, window_bytes, windows,
@@ -15,17 +14,8 @@ use rayon::prelude::*;
 use std::os::unix::fs::FileExt as _;
 use std::path::Path;
 
-/// Return the unpublished body that received these pages, or decline.
-/// The signer pairs a successful write with its UUID pages after hashing.
-pub type EarlyBody<'a, T> = dyn Fn(&bald_par::Par, &std::fs::File, &[(usize, &[u8])]) -> Option<T> + Sync + 'a;
-
 /// Old and new names.
 pub type NamePairs = Vec<(String, String)>;
-
-struct Prepared<T> {
-    artifact: T,
-    remaining: (usize, usize),
-}
 
 /// The patch and private body can only be consumed together.
 ///
@@ -174,7 +164,7 @@ fn prove_with<'link, T>(
             }
         }
     }
-    let image::Signed { writes, uuid, zeros, prepared, unsigned_hashes } = pages
+    let Signed { writes, uuid, zeros, prepared, unsigned_hashes } = pages
         .sign(par, &image, early, &mut snapshot.unsigned_hashes)
         .ok_or_else(|| String::from("the output's signature cannot be updated"))?;
     if let Some(hashes) = unsigned_hashes {

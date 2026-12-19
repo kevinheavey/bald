@@ -33,7 +33,8 @@
 //! layout put out of reach.
 
 use anyhow::{Result, bail};
-use bald_got_types::{GotEntry, GotTable};
+use bald_got_key::GotEntry;
+use bald_got_types::GotTable;
 use bald_reloc_records::Relocations;
 use rayon::prelude::*;
 

@@ -1,7 +1,7 @@
 use crate::ApplyInput;
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_got_types::GotEntry;
+use bald_got_key::GotEntry;
 use bald_input_types::{InputSymbolId, SymbolId};
 use bald_output_apply_util::{check_i32, write32_at_off, write64_at_off};
 use bald_output_apply_x86_64_errors::reloc_err;

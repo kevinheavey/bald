@@ -4,7 +4,8 @@ use anyhow::{Context, Result};
 use bald_elf_abi::Rela;
 use bald_elf_arch_dynamic::{r_dtpmod, r_dtpoff, r_tlsdesc, r_tpoff64};
 use bald_error::InternalErrorExt as _;
-use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
+use bald_got_types::GotTable;
 use bald_input_types::GlobalId;
 use bald_layout_types::DynsymMap;
 use bald_resolve_types::Resolution;
@@ -233,7 +234,8 @@ fn symbolic_tpoff(
 mod tests {
     use super::symbolic_tpoff;
     use bald_elf_abi::Rela;
-    use bald_got_types::{GotEntry, GotTable, GotTarget};
+    use bald_got_key::{GotEntry, GotTarget};
+    use bald_got_types::GotTable;
     use bald_input_types::{DynamicSymbolId, FileId, GlobalId, SectionRelocationId, SymbolId};
     use bald_layout_types::DynsymMap;
     use bald_reloc_scan::GF_INTERPOSABLE;

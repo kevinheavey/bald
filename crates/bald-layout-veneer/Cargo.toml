@@ -10,8 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
-bald-layout-placement.workspace = true
-bald-elf-ppc64.workspace = true
 bald-layout-records.workspace = true
 bald-reloc-scan-ppc64-calls.workspace = true
 bald-elf-ppc32.workspace = true
@@ -22,12 +20,12 @@ bald-veneer-calls.workspace = true
 bald-veneer-boundaries.workspace = true
 bald-veneer-pads.workspace = true
 bald-veneer-moves.workspace = true
+bald-veneer-islands.workspace = true
 bald-parallel-write.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true
-bald-layout-bin-types.workspace = true
 bald-layout-merge-types.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
@@ -35,6 +33,3 @@ rustc-hash.workspace = true
 [lints]
 workspace = true
 
-[dev-dependencies]
-bald-test-support-output-section = { path = "../bald-test-support-output-section" }
-bald-test-support-par.workspace = true

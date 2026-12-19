@@ -2,8 +2,7 @@ pub mod eh_frame;
 
 use anyhow::{Context, Result};
 use bald_error::implementation::integer_context as int_context;
-use bald_name_table::{NameEntry, find, hash_slice};
-use hashbrown::HashTable;
+use bald_macho_rel_strtab::Strtab;
 use rustc_hash::FxHashMap;
 
 use bald_macho_core::{Arch, BUILD_VERSION_CMD_SIZE, DYSYMTAB_CMD_SIZE, SYMTAB_CMD_SIZE, checked_align_up};
@@ -42,75 +41,6 @@ impl OutSect {
     #[inline]
     pub fn is_eh_frame(&self) -> bool {
         bald_macho_types::SectionKind::EhFrame.is(&self.sectname)
-    }
-}
-
-/// Interning for the output string table.
-pub struct Strtab {
-    bytes: Vec<u8>,
-    map: HashTable<StringEntry>,
-}
-
-struct StringEntry {
-    hash: u64,
-    offset: u32,
-    len: u32,
-}
-
-impl NameEntry<Vec<u8>> for StringEntry {
-    type Id = u32;
-    fn name<'a>(&'a self, storage: &'a Vec<u8>) -> &'a [u8] {
-        let start = self.offset as usize;
-        &storage[start..start + self.len as usize]
-    }
-    fn hash(&self, _: &Vec<u8>) -> u64 {
-        self.hash
-    }
-    fn id(&self) -> u32 {
-        self.offset
-    }
-}
-
-impl Strtab {
-    pub fn new() -> Self {
-        // Index 0 is the empty string, which is what `n_strx == 0` means.
-        Strtab { bytes: vec![0], map: HashTable::new() }
-    }
-    pub fn intern(&mut self, name: &[u8]) -> Result<u32> {
-        if name.is_empty() {
-            return Ok(0);
-        }
-        // With one nonempty name, the complete key follows byte zero.
-        // Answer a repeated name without hashing or probing a bucket.
-        if self.map.len() == 1 && self.bytes[1..self.bytes.len() - 1] == *name {
-            return Ok(1);
-        }
-        self.intern_hashed(name, hash_slice(name))
-    }
-    #[inline]
-    fn intern_hashed(&mut self, name: &[u8], hash: u64) -> Result<u32> {
-        if let Some(off) = find(&self.map, &self.bytes, hash, name) {
-            return Ok(off);
-        }
-        let off =
-            u32::try_from(self.bytes.len()).map_err(|e| int_context(e, "Mach-O -r string table exceeds 4 GiB"))?;
-        let new_len = self
-            .bytes
-            .len()
-            .checked_add(name.len())
-            .and_then(|size| size.checked_add(1))
-            .context("Mach-O -r string-table size exceeds usize")?;
-        u32::try_from(new_len).map_err(|e| int_context(e, "Mach-O -r string table exceeds 4 GiB"))?;
-        self.bytes.extend_from_slice(name);
-        self.bytes.push(0);
-        self.map.insert_unique(hash, StringEntry { hash, offset: off, len: name.len() as u32 }, |entry| entry.hash);
-        Ok(off)
-    }
-}
-
-impl Default for Strtab {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -498,7 +428,7 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
     let symbol_bytes = u64::from(symbol_count) * (8 + arch.ptr_size());
     let stroff = symoff.checked_add(symbol_bytes).context("Mach-O -r string-table offset exceeds u64")?;
     let string_size =
-        u32::try_from(strtab.bytes.len()).map_err(|e| int_context(e, "Mach-O -r string table exceeds 4 GiB"))?;
+        u32::try_from(strtab.bytes().len()).map_err(|e| int_context(e, "Mach-O -r string table exceeds 4 GiB"))?;
     let total = stroff.checked_add(u64::from(string_size)).context("Mach-O -r output size exceeds u64")?;
     let symoff = file_offset(symoff)?;
     let stroff = file_offset(stroff)?;
@@ -681,10 +611,10 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
     }
     let string_start = stroff as usize;
     let string_end =
-        string_start.checked_add(strtab.bytes.len()).context("Mach-O -r string output range exceeds usize")?;
+        string_start.checked_add(strtab.bytes().len()).context("Mach-O -r string output range exceeds usize")?;
     buf.get_mut(string_start..string_end)
         .context("Mach-O -r string output range exceeds the file")?
-        .copy_from_slice(&strtab.bytes);
+        .copy_from_slice(strtab.bytes());
 
     Ok(buf)
 }
@@ -770,7 +700,29 @@ fn data_in_code(
 mod tests {
     use super::*;
 
-    include!("../tests/partial/headers.rs");
+    #[test]
+    fn table_free_headers_preserve_attributes_and_unrelated_kinds() {
+        let mut section = OutSect {
+            segname: "__DATA".into(),
+            sectname: "__pointers".into(),
+            flags: 0,
+            align_pow2: 2,
+            size: 0,
+            addr: 0,
+            offset: 0,
+            zerofill: false,
+            bytes: Vec::new(),
+            relocs: Vec::new(),
+        };
+        for kind in 0..=255 {
+            // The four indirect section kinds in mach-o/loader.h.
+            let expected = if matches!(kind, 6..=8 | 0x14) { 0 } else { kind };
+            for attrs in [0, 0x8400_0300, 0xffff_ff00] {
+                section.flags = attrs | kind;
+                assert_eq!(section.table_free().flags(), attrs | expected);
+            }
+        }
+    }
 
     #[test]
     fn symbol_ranges_include_commons_in_undefined() {
@@ -788,39 +740,6 @@ mod tests {
             assert_eq!((cmd.nlocalsym, cmd.nextdefsym, cmd.nundefsym), counts);
             assert_eq!((cmd.ilocalsym, cmd.iextdefsym, cmd.iundefsym), (0, counts.0, counts.0 + counts.1));
         }
-    }
-
-    #[test]
-    fn relocatable_string_table_interns_without_duplicate_bytes() {
-        let mut strings = Strtab::new();
-        assert_eq!(strings.intern(b"alpha").unwrap(), 1);
-        assert_eq!(strings.intern(b"beta").unwrap(), 7);
-        assert_eq!(strings.intern(b"alpha").unwrap(), 1);
-        assert_eq!(&strings.bytes, b"\0alpha\0beta\0");
-    }
-
-    #[test]
-    fn colliding_string_spans_survive_growth_and_preserve_binary_names() {
-        let mut strings = Strtab::new();
-        let mut expected = vec![0];
-        let mut names = Vec::new();
-        let mut offsets = Vec::new();
-        for i in 0..512u16 {
-            let mut name = vec![0xff, 0];
-            name.extend_from_slice(&i.to_le_bytes());
-            name.resize(5 + usize::from(i % 61), b'x');
-            let offset = expected.len() as u32;
-            assert_eq!(strings.intern_hashed(&name, 7).unwrap(), offset);
-            expected.extend_from_slice(&name);
-            expected.push(0);
-            names.push(name);
-            offsets.push(offset);
-        }
-        for (name, &offset) in names.iter().zip(&offsets).rev() {
-            assert_eq!(strings.intern_hashed(name, 7).unwrap(), offset);
-        }
-        assert_eq!(strings.bytes, expected);
-        assert_eq!(strings.map.len(), names.len());
     }
 
     #[test]

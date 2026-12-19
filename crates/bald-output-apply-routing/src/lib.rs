@@ -1,7 +1,7 @@
 //! Rare per-relocation decisions the applier's hot loop defers to: where a call to an undefined weak symbol goes, whether an i386 GD/LD sequence
 //! was relaxed, and whether a reference into a discarded section is allowed. Both run only on uncommon paths, so they live apart from the
 //! loop they would otherwise crowd.
-use bald_got_types::GotEntry;
+use bald_got_key::GotEntry;
 pub mod discarded;
 pub mod ppc64;
 pub mod tls;

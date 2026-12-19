@@ -1,5 +1,6 @@
 use bald_elf_types::Arch;
-use bald_got_types::{AuthEntry, GotEntry, GotTable, GotTarget};
+use bald_got_key::{AuthEntry, GotEntry, GotTarget};
+use bald_got_types::GotTable;
 use bald_input_types::GlobalId;
 
 #[test]

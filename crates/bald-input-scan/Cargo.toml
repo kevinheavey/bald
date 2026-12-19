@@ -14,7 +14,7 @@ memchr.workspace = true
 bald-byte-search.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
-bald-dynamic.workspace = true
+bald-elf-string-table.workspace = true
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true
 bald-elf64-view.workspace = true
@@ -36,4 +36,5 @@ harness = false
 bald-test-support-par.workspace = true
 bald-binary-read.workspace = true
 bald-input-cache-format = { path = "../bald-input-cache-format" }
+bald-cache-output-identity.workspace = true
 bytemuck.workspace = true

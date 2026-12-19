@@ -10,26 +10,20 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
-bald-pe-image-buf.workspace = true
 bald-coff-directive-option.workspace = true
 bald-pe-warning.workspace = true
 bald-pe-section-symbols.workspace = true
 bald-error.workspace = true
 bstr.workspace = true
-bald-relink-reuse.workspace = true
-bald-layout-sequence.workspace = true
 bald-pe-symbol-events.workspace = true
-bald-pe-directory-merge.workspace = true
 bald-coff-types.workspace = true
 bald-pe-names.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 bald-coff.workspace = true
 bald-pe-write-plan.workspace = true
-bald-pe-write-types.workspace = true
 rayon.workspace = true
 bald-pe-write-prepare.workspace = true
-bald-pe-write-reloc.workspace = true
 bald-pe-resolve-target.workspace = true
 
 [lints]
@@ -37,4 +31,3 @@ workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true
-bald-test-support-pe-prepared = { path = "../bald-test-support-pe-prepared" }

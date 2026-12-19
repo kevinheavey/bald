@@ -1,4 +1,5 @@
-use bald_input_cache_format::{CacheHeader, CacheOutputIdentity};
+use bald_cache_output_identity::CacheOutputIdentity;
+use bald_input_cache_format::CacheHeader;
 
 #[test]
 fn root_and_output_commit_marker_have_disjoint_wire_fields() {

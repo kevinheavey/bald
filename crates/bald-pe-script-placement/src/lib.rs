@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use bald_coff::CoffObject;
-use bald_pe_image_layout::{layout, symbols::Symbols};
+use bald_pe_image_layout::symbols::Symbols;
+use bald_pe_image_section_layout as layout;
 use bald_pe_write_plan::{Def, PeOptions};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;

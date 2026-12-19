@@ -1,5 +1,6 @@
 use bald_elf_types::Arch;
-use bald_got_types::{AuthEntry, GotEntry, GotTable, GotTarget};
+use bald_got_key::{AuthEntry, GotEntry, GotTarget};
+use bald_got_types::GotTable;
 use bald_input_types::{FileId, GlobalId, SymbolId};
 use std::hash::{Hash, Hasher};
 const _: () = assert!(size_of::<(AuthEntry, u64)>() <= size_of::<(GotEntry, u64)>());

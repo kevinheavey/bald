@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-output-apply-merge.workspace = true
 bald-output-debug-relocs.workspace = true
 bald-got-types.workspace = true
+bald-got-key.workspace = true
 bald-reloc-records.workspace = true
 bald-output-apply-routing.workspace = true
 bald-elf-ppc64-abi.workspace = true

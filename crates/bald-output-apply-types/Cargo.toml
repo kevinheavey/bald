@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-iplt-table.workspace = true
 bald-par.workspace = true
 bald-aarch64-memtag.workspace = true
 bald-args-diagnostics.workspace = true
@@ -16,6 +17,7 @@ bald-reloc-recovery-records.workspace = true
 
 bald-comdat-twins.workspace = true
 bald-got-types.workspace = true
+bald-got-key.workspace = true
 bald-folded-sections.workspace = true
 bald-args-elf.workspace = true
 anyhow.workspace = true

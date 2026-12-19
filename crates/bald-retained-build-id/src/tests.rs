@@ -1,5 +1,5 @@
 use super::*;
-use bald_input_cache_format::OutputDigest;
+use bald_cache_output_identity::OutputDigest;
 use std::os::unix::fs::PermissionsExt as _;
 
 fn expected(path: &Path, at: usize, digest: [u8; 20]) -> CacheOutputIdentity {

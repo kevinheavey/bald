@@ -1,8 +1,9 @@
 //! Merge GOT demands while retaining the target's IFUNC resolver policy.
 use bald_elf_types::Arch;
-use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
+use bald_got_types::GotTable;
 use bald_input_types::{FileRef, GlobalId};
-use bald_layout_types::IpltTable;
+use bald_iplt_table::IpltTable;
 use bald_resolve_types::Resolution;
 
 pub fn merge(
@@ -31,28 +32,28 @@ pub fn merge(
         return Ok(());
     }
     for &key in entries {
-        if let bald_got_types::GotEntry::Addr(target) = key
+        if let bald_got_key::GotEntry::Addr(target) = key
             && !retain(target)
         {
             continue;
         }
-        if let bald_got_types::GotEntry::AddrAt(file, site)
-        | bald_got_types::GotEntry::DtpOffAt(file, site)
-        | bald_got_types::GotEntry::TpOffAt(file, site) = key
+        if let bald_got_key::GotEntry::AddrAt(file, site)
+        | bald_got_key::GotEntry::DtpOffAt(file, site)
+        | bald_got_key::GotEntry::TpOffAt(file, site) = key
         {
             let object = &files[file.index()];
             let relocation = object.relas_for(site.section().index())?.at(site.relocation().index());
             let symbol = bald_input_types::SymbolId::from_u32(relocation.sym());
             let target = if symbol.index() < object.first_global {
-                bald_got_types::GotTarget::Local(file, symbol)
+                bald_got_key::GotTarget::Local(file, symbol)
             } else {
-                bald_got_types::GotTarget::Global(
+                bald_got_key::GotTarget::Global(
                     resolution.file_globals[file.index()][symbol.index() - object.first_global],
                 )
             };
-            if matches!(key, bald_got_types::GotEntry::DtpOffAt(..)) {
+            if matches!(key, bald_got_key::GotEntry::DtpOffAt(..)) {
                 got.add_dtpoff_at(key, target, relocation.r_addend);
-            } else if matches!(key, bald_got_types::GotEntry::TpOffAt(..)) {
+            } else if matches!(key, bald_got_key::GotEntry::TpOffAt(..)) {
                 got.add_tpoff_at(key, target, relocation.r_addend);
             } else {
                 got.add_address_at(key, target, relocation.r_addend);

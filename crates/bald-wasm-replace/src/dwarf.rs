@@ -63,9 +63,9 @@ pub(crate) fn plan(
     // The filler units' abbreviation, once per patch.
     let abbrev = sections.get_mut(".debug_abbrev").ok_or("no .debug_abbrev")?;
     let filler_abbrev = u32::try_from(abbrev.end - abbrev.contents).map_err(|_| "a debug section is too large")?;
-    abbrev.tail.extend(bald_wasm_replace_image::filler::ABBREV);
+    abbrev.tail.extend(bald_wasm_replace_debug::filler::ABBREV);
     // New units go where replaced ones were if they fit, else last.
-    let mut holes = bald_wasm_replace_image::filler::Holes::default();
+    let mut holes = bald_wasm_replace_debug::filler::Holes::default();
     if let Some(info) = sections.get(".debug_info") {
         for object in state.objects.iter().filter(|o| replaced.contains(o.name.as_str())) {
             for c in object.customs.iter().filter(|c| c.section == ".debug_info") {
@@ -85,7 +85,7 @@ pub(crate) fn plan(
     ranges.dedup();
     let mut strings = sections
         .get(STR)
-        .map(|s| bald_wasm_replace_image::strings::Strings::new(&bytes[s.contents..s.end], ranges.iter().copied()));
+        .map(|s| bald_wasm_replace_debug::strings::Strings::new(&bytes[s.contents..s.end], ranges.iter().copied()));
     let mut out = Vec::with_capacity(placings.len());
     for (oi, placing) in placings.iter().enumerate() {
         let object = &placing.object;

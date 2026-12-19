@@ -2,7 +2,8 @@
 //! without making their direct addresses interposable. Decide after library
 //! selection and export localization, restoring AArch64 slots only for final exports.
 use bald_elf_types::{Arch, STT_OBJECT};
-use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
+use bald_got_types::GotTable;
 use bald_input_types::{FileRef, GlobalId};
 use bald_layout_types::{DynamicMetadata, GlobalSet};
 use bald_resolve_types::{Definition, Resolution};

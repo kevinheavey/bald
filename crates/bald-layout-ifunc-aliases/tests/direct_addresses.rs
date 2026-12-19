@@ -1,8 +1,8 @@
 use bald_elf_types::Arch;
-use bald_got_types::GotTarget;
+use bald_got_key::GotTarget;
 use bald_input_types::{FileId, GlobalId, SymbolId};
+use bald_iplt_table::IpltTable;
 use bald_layout_ifunc_aliases::{resolver_got, retain_direct, split_direct_slots};
-use bald_layout_types::IpltTable;
 
 fn global(index: u32) -> GotTarget {
     GotTarget::global(GlobalId::from_u32(index))

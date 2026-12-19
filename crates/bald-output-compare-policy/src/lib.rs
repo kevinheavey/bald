@@ -27,7 +27,7 @@ pub fn enabled(len: usize, reused: bool) -> bool {
             workers,
             (topology.logical_cpus(), topology.logical_per_core(), topology.performance_cores()),
             inherited,
-            (workers == 8).then(bald_pool_topology::cache::shared_last_level_bytes).flatten(),
+            (workers == 8).then(bald_last_level_cache::shared_last_level_bytes).flatten(),
         )
     }
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]

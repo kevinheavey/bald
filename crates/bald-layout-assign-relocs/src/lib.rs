@@ -46,7 +46,7 @@ pub struct EmitRelocInputs<'a, 'link> {
     pub values: &'a [&'link [bald_input_types::SymbolValue]],
     pub symbol_flags: &'a [&'link [u8]],
     pub global_flags: &'a [u8],
-    pub iplt: (&'a bald_layout_types::IpltTable, Option<OutputSectionId>),
+    pub iplt: (&'a bald_iplt_table::IpltTable, Option<OutputSectionId>),
     pub x86_relax: bool,
     pub lld: bool,
     pub pic: bool,
@@ -420,12 +420,12 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                                 if kind != GotUse::Slot {
                                     let absolute = global.map_or_else(|| obj.symbols[si].is_abs(), absolute_global);
                                     let target = if si < obj.first_global {
-                                        bald_got_types::GotTarget::Local(
+                                        bald_got_key::GotTarget::Local(
                                             FileId::from_usize_unchecked(fi),
                                             SymbolId::from_usize_unchecked(si),
                                         )
                                     } else {
-                                        bald_got_types::GotTarget::global(
+                                        bald_got_key::GotTarget::global(
                                             resolution.file_globals[fi][si - obj.first_global],
                                         )
                                     };

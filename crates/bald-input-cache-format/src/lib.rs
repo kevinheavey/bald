@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_binary_read::{read_u32_le as rd_u32, read_u64_le as rd_u64};
+use bald_cache_output_identity::{CacheOutputIdentity, DIGEST_FIELD_LEN, ENCODED_LEN, OutputDigest};
 use bald_input_cache_check::{blob_check, fields_check, key_check, table_check_seed};
 #[cfg(windows)]
 use bald_input_name::file_identity;
@@ -45,6 +46,16 @@ const HEADER_OUT_INO: usize = 144;
 const HEADER_OUT_DEV: usize = 152;
 const HEADER_OUT_DIGEST: usize = 160;
 const OUTPUT_FIELD_LEN: usize = OUTPUT_END - HEADER_OUT_SIZE;
+// The output field is CacheOutputIdentity::encode at HEADER_OUT_SIZE, its
+// words in the order the header constants name, then the digest field.
+const _: () = assert!(OUTPUT_FIELD_LEN == ENCODED_LEN && OUTPUT_END - HEADER_OUT_DIGEST == DIGEST_FIELD_LEN);
+const _: () = assert!(
+    HEADER_OUT_MTIME == HEADER_OUT_SIZE + 8
+        && HEADER_OUT_CTIME == HEADER_OUT_SIZE + 16
+        && HEADER_OUT_INO == HEADER_OUT_SIZE + 24
+        && HEADER_OUT_DEV == HEADER_OUT_SIZE + 32
+        && HEADER_OUT_DIGEST == HEADER_OUT_SIZE + 40
+);
 const HEADER_NOTES_CHECK: usize = 40;
 const HEADER_NOTES_OFF: usize = 72;
 const HEADER_NOTES_LEN: usize = 80;
@@ -98,123 +109,6 @@ const ENTRY_MERGESCAN_OFF: usize = 120;
 const ENTRY_MERGESCAN_LEN: usize = 128;
 const ENTRY_PATCH_OFF: usize = 136;
 const ENTRY_PATCH_LEN: usize = 144;
-/// The output as a link left it: its identity, and its ctime, which an
-/// in-place edit moves even when it puts the mtime back.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CacheOutputIdentity {
-    size: u64,
-    mtime_ns: u64,
-    inode: u64,
-    device: u64,
-    ctime_ns: u64,
-    digest: Option<OutputDigest>,
-}
-/// A digest of the output's bytes (`bald_output_digest`), recorded with its
-/// identity on a filesystem with coarse timestamps: an in-place rewrite at
-/// the same size later in their tick leaves every time as it was.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OutputDigest {
-    /// Where a content-hash build ID sits in the output, hashed as zeros:
-    /// the ID is then this digest, and recording it costs no pass.
-    build_id_at: Option<u64>,
-    bytes: [u8; OUTPUT_DIGEST_LEN],
-}
-
-pub const OUTPUT_DIGEST_LEN: usize = 20;
-
-impl OutputDigest {
-    pub fn new(build_id_at: Option<u64>, bytes: [u8; OUTPUT_DIGEST_LEN]) -> Self {
-        Self { build_id_at, bytes }
-    }
-
-    pub fn build_id_at(self) -> Option<u64> {
-        self.build_id_at
-    }
-
-    pub fn bytes(self) -> [u8; OUTPUT_DIGEST_LEN] {
-        self.bytes
-    }
-
-    /// [kind (0 none, 1 whole output, 2 build ID zeroed), offset, digest].
-    fn encode(digest: Option<Self>) -> [u8; 40] {
-        let mut bytes = [0u8; 40];
-        if let Some(digest) = digest {
-            bytes[0] = 1 + digest.build_id_at.is_some() as u8;
-            Le::put_at::<u64>(&mut bytes, 8, digest.build_id_at.unwrap_or(0));
-            bytes[16..36].copy_from_slice(&digest.bytes);
-        }
-        bytes
-    }
-
-    fn decode(data: &[u8]) -> Option<Option<Self>> {
-        let field = data.get(HEADER_OUT_DIGEST..OUTPUT_END)?;
-        let offset = rd_u64(field, 8)?;
-        let bytes = field[16..36].try_into().ok()?;
-        Some(match field[0] {
-            1 => Some(Self::new(None, bytes)),
-            2 => Some(Self::new(Some(offset), bytes)),
-            _ => None,
-        })
-    }
-}
-
-impl CacheOutputIdentity {
-    pub fn new(identity: MetadataIdentity, ctime_ns: u64) -> Self {
-        Self {
-            size: identity.size,
-            mtime_ns: identity.mtime_ns,
-            inode: identity.inode,
-            device: identity.device,
-            ctime_ns,
-            digest: None,
-        }
-    }
-
-    /// Whether the times show a filesystem tick (see
-    /// `bald_input_name::timestamp_tick`): a rewrite within it would not
-    /// move them, so only the digest proves the output unchanged.
-    pub fn coarse(self) -> bool {
-        // Windows has no ctime: there the mtime, which bald sets, shows it.
-        let changed = if cfg!(windows) { self.mtime_ns } else { self.ctime_ns };
-        let since = std::time::Duration::from_nanos(changed);
-        !bald_input_name::timestamp_tick(since).is_zero()
-    }
-
-    pub fn digest(self) -> Option<OutputDigest> {
-        self.digest
-    }
-
-    pub fn with_digest(self, digest: Option<OutputDigest>) -> Self {
-        Self { digest, ..self }
-    }
-
-    /// An identity no file has (no size reaches `u64::MAX`), for an output
-    /// the cache must not vouch for: every proof's identity check misses,
-    /// while the input tables recorded with it stay usable.
-    pub fn disowned(self) -> Self {
-        Self { size: u64::MAX, digest: None, ..self }
-    }
-
-    /// Unix only: Windows metadata has no change time, so its outputs are
-    /// recorded from a handle (`bald_output_stat::OutputStat`).
-    #[cfg(unix)]
-    pub fn of(metadata: &std::fs::Metadata, identity: MetadataIdentity) -> Self {
-        Self::new(identity, bald_input_name::change_time_ns(metadata))
-    }
-
-    pub fn identity(self) -> MetadataIdentity {
-        MetadataIdentity { size: self.size, mtime_ns: self.mtime_ns, inode: self.inode, device: self.device }
-    }
-
-    fn encode(self) -> [u8; OUTPUT_FIELD_LEN] {
-        let mut bytes = [0u8; OUTPUT_FIELD_LEN];
-        bytes[40..].copy_from_slice(&OutputDigest::encode(self.digest));
-        for (i, value) in [self.size, self.mtime_ns, self.ctime_ns, self.inode, self.device].into_iter().enumerate() {
-            Le::put_at::<u64>(&mut bytes, i * 8, value);
-        }
-        bytes
-    }
-}
 
 /// Identity of a complete recording, distinct from the repair state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -301,14 +195,16 @@ impl CacheHeader {
             args_hash: rd_u64(data, HEADER_ARGS)?,
             rename_args_hash: rd_u64(data, HEADER_RENAME_ARGS)?,
             strict_churn: recorded::StrictChurn::decode(rd_u64(data, HEADER_STRICT_CHURN)?),
-            output: CacheOutputIdentity {
-                size: rd_u64(data, HEADER_OUT_SIZE)?,
-                mtime_ns: rd_u64(data, HEADER_OUT_MTIME)?,
-                inode: rd_u64(data, HEADER_OUT_INO)?,
-                device: rd_u64(data, HEADER_OUT_DEV)?,
-                ctime_ns: rd_u64(data, HEADER_OUT_CTIME)?,
-                digest: OutputDigest::decode(data)?,
-            },
+            output: CacheOutputIdentity::new(
+                MetadataIdentity {
+                    size: rd_u64(data, HEADER_OUT_SIZE)?,
+                    mtime_ns: rd_u64(data, HEADER_OUT_MTIME)?,
+                    inode: rd_u64(data, HEADER_OUT_INO)?,
+                    device: rd_u64(data, HEADER_OUT_DEV)?,
+                },
+                rd_u64(data, HEADER_OUT_CTIME)?,
+            )
+            .with_digest(OutputDigest::decode(data.get(HEADER_OUT_DIGEST..OUTPUT_END)?.try_into().ok()?)?),
             notes_offset: usize::try_from(rd_u64(data, HEADER_NOTES_OFF)?).ok()?,
             notes_len: usize::try_from(rd_u64(data, HEADER_NOTES_LEN)?).ok()?,
             build_id_offset: rd_u64(data, HEADER_BUILD_ID_OFF)?,
@@ -717,14 +613,16 @@ impl<'link> Loaded<'link> {
         Some((offset, check ^ blob_check(old) ^ blob_check(new)))
     }
     pub fn output(&self) -> CacheOutputIdentity {
-        CacheOutputIdentity {
-            size: self.out_size,
-            mtime_ns: self.out_mtime_ns,
-            inode: self.out_ino,
-            device: self.out_dev,
-            ctime_ns: self.out_ctime_ns,
-            digest: self.out_digest,
-        }
+        CacheOutputIdentity::new(
+            MetadataIdentity {
+                size: self.out_size,
+                mtime_ns: self.out_mtime_ns,
+                inode: self.out_ino,
+                device: self.out_dev,
+            },
+            self.out_ctime_ns,
+        )
+        .with_digest(self.out_digest)
     }
 }
 
@@ -888,12 +786,12 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
         args_hash: header.args_hash,
         rename_args_hash: header.rename_args_hash,
         strict_churn: header.strict_churn,
-        out_size: header.output.size,
-        out_mtime_ns: header.output.mtime_ns,
-        out_ino: header.output.inode,
-        out_dev: header.output.device,
-        out_ctime_ns: header.output.ctime_ns,
-        out_digest: header.output.digest,
+        out_size: header.output.identity().size,
+        out_mtime_ns: header.output.identity().mtime_ns,
+        out_ino: header.output.identity().inode,
+        out_dev: header.output.identity().device,
+        out_ctime_ns: header.output.ctime_ns(),
+        out_digest: header.output.digest(),
         note_region: bald_input_cache_notes::NotesRegion { notes, notes_off },
         base: data.as_ptr() as usize,
         bid_off: header.build_id_offset,

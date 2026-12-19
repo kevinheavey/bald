@@ -27,7 +27,7 @@ use bald_elf_loongarch::{
     rtype_name, with_tp_source,
 };
 use bald_elf_types::{STT_GNU_IFUNC, STT_SECTION, STT_TLS};
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{GlobalId, InputSymbolId, ObjectFile, SectionId, SymbolId};
 use bald_layout_placement::{InputOffset, RebaseKind, RelaxedOffset};
 

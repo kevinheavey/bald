@@ -558,7 +558,7 @@ fn weak_code_zero<const PIC: bool>(s: &Site<'_>, out: &mut Demands) {
 #[cold]
 #[inline(never)]
 fn addended_tp_offset(s: &Site<'_>, out: &mut Demands) {
-    out.got.push(bald_got_types::GotEntry::TpOffAt(
+    out.got.push(bald_got_key::GotEntry::TpOffAt(
         s.cx.file,
         bald_input_types::SectionRelocationId::from_usize_unchecked(s.shndx, s.index),
     ));

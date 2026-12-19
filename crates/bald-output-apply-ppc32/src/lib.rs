@@ -26,7 +26,7 @@ use bald_elf_ppc32::{
 };
 use bald_elf_ppc32::{R_PPC_REL16DX_HA, rel16dx_ha};
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, STT_TLS};
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{InputSymbolId, ObjectFile, SymbolId};
 
 use bald_output_apply_routing::tls;

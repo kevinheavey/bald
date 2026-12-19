@@ -1,0 +1,21 @@
+[package]
+name = "bald-eh-frame-pc-begin"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-binary-read.workspace = true
+bald-error.workspace = true
+bald-error-core.workspace = true
+
+[dev-dependencies]
+bald-eh-frame-read.workspace = true
+
+[lints]
+workspace = true

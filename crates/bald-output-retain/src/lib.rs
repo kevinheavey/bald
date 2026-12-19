@@ -14,7 +14,7 @@ pub mod digest;
 mod seal;
 pub mod snapshot;
 
-use bald_input_cache_format::CacheOutputIdentity;
+use bald_cache_output_identity::CacheOutputIdentity;
 use bald_input_cache_state::{CacheRead, mark_output_restored, output_restored};
 use std::path::{Path, PathBuf};
 

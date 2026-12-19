@@ -1,4 +1,5 @@
-use bald_wasm_load_order::load_order::{Input, order};
+use bald_wasm_load_order::load_order::order;
+use bald_wasm_load_order_types::Input;
 use bald_wasm_load_symbols::{Symbol, Symbols};
 
 fn table(files: &[&[(usize, bool)]]) -> Symbols {

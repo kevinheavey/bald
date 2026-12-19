@@ -1,5 +1,6 @@
-use crate::{GotEntry, GotTable, GotTarget};
+use crate::GotTable;
 use bald_elf_types::Arch;
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{FileId, GlobalId, SectionRelocationId, SymbolId};
 
 fn sample() -> Vec<GotEntry> {

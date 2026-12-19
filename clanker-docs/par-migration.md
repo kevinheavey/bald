@@ -384,7 +384,7 @@ the pools links build and install (`bald-pool`'s `install_one_shot`,
 `bald-elf-replace-again`'s sized pool, `bald-wasm-load`'s archive pool,
 `bald-wasm-frontend`'s fast relink, `bald-pe-write-link`'s background
 pools); work on threads of its own (`bald-macho-finish-emit`,
-`bald-macho-patch-proof`, `bald-pe-write-link`, `bald-pe-driver-finish`,
+`bald-macho-patch-pages`, `bald-pe-write-link`, `bald-pe-driver-finish`,
 `bald-relink-strategy`, `bald-input`'s large-stack expansion); and one
 test helper (`bald-jobserver-unix`). `grep -rn "Par::enter\|Par::install\|Par::broadcast\|spawn_on" crates --include=*.rs`
 lists them; each carries an `#[expect(.., reason = "a root: ..")]`.

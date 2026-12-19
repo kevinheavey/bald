@@ -1,6 +1,7 @@
 use anyhow::Result;
 use bald_got_types::GotTable;
 use bald_input_types::{FileRef, SectionFold, SectionRelocationId};
+use bald_iplt_table::IpltTable;
 use bald_layout_dyn_got::count_got_relative_relocations;
 use bald_layout_dyn_got::{IfuncRouting, configure_got_section, configure_ifunc_sections};
 use bald_layout_dyn_inputs::{inputs, relocations};
@@ -13,7 +14,7 @@ use bald_layout_import_flags::finalize::finalize_global_flags;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_placement::{Deletions, Placement};
 use bald_layout_script_types::{EhFrames, OutSecs};
-use bald_layout_types::{DynInfo, DynamicMetadata, GlobalSet, IfuncSections, IpltTable};
+use bald_layout_types::{DynInfo, DynamicMetadata, GlobalSet, IfuncSections};
 use bald_reloc::BaseRelativeDynamic;
 use inputs::DynamicInputs;
 use relocations::count_abs64_dynamic_relocations;
@@ -374,10 +375,10 @@ pub fn build_dynamic_shape(
         for &(entry, _) in &got.entries {
             let Some((target, _)) = got.address_entry(entry) else { continue };
             let tagged = match target {
-                bald_got_types::GotTarget::Local(file, sym) => {
+                bald_got_key::GotTarget::Local(file, sym) => {
                     tags.size(files, access.get(), bald_input_types::InputSymbolId::new(file, sym)).is_some()
                 }
-                bald_got_types::GotTarget::Global(global) => {
+                bald_got_key::GotTarget::Global(global) => {
                     global_flags[global.index()] & bald_reloc_scan::GF_BASE_REL != 0
                         && !dynamic.metadata().is_some_and(|metadata| metadata.glob_dat.contains(&global))
                         && tags.global_size(files, access.get(), global).is_some()

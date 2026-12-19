@@ -1,8 +1,7 @@
 use bald_cache_gc_codec::{GcPreEncodePlan, GcPreParts};
+use bald_cache_output_identity::{CacheOutputIdentity, OUTPUT_DIGEST_LEN, OutputDigest};
 use bald_input_cache_fingerprint::decode_patch_blob;
-use bald_input_cache_format::{
-    CacheEntryRecord, CacheHeader, CacheOutputIdentity, Key, MergeScanSec, OUTPUT_DIGEST_LEN, OutputDigest,
-};
+use bald_input_cache_format::{CacheEntryRecord, CacheHeader, Key, MergeScanSec};
 use bald_input_cache_io::output_digest::{confirm, seal, take};
 use bald_input_cache_io::time_now;
 use bald_input_cache_io::{

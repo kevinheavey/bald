@@ -37,7 +37,7 @@ impl<'a, 'link> Planner<'a, 'link> {
     ) -> Result<u64> {
         let full = |resolution: &mut Resolution<'link>| -> Result<u64> {
             let layout = plan_in_full(resolution)?;
-            Ok(bald_reloc::relr_words(par, files, resolution, &layout, self.entry_size)?.len() as u64
+            Ok(bald_relr_collect::relr_words(par, files, resolution, &layout, self.entry_size)?.len() as u64
                 * self.entry_size.bytes())
         };
         let Some(size) = self.placed_size(par, (files, folds), sections, resolution, prepared)? else {
@@ -76,7 +76,7 @@ impl<'a, 'link> Planner<'a, 'link> {
         let Some(dynamic) = dynamic else {
             return Ok(None);
         };
-        let layout_view = bald_reloc::RelrLayout {
+        let layout_view = bald_relr_collect::RelrLayout {
             outsecs: &layout.sections.outsecs,
             placements: &layout.sections.placements,
             got: &layout.synthetic.got,
@@ -93,6 +93,9 @@ impl<'a, 'link> Planner<'a, 'link> {
             memtag: None,
             deletions: &deletions,
         };
-        Ok(Some(bald_reloc::relr_words_of(par, files, resolution, layout_view)?.len() as u64 * self.entry_size.bytes()))
+        Ok(Some(
+            bald_relr_collect::relr_words_of(par, files, resolution, layout_view)?.len() as u64
+                * self.entry_size.bytes(),
+        ))
     }
 }

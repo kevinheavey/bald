@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use bald_elf_arch_dynamic::dtv_bias;
 use bald_elf_types::Arch;
 use bald_error::implementation::integer_context as int_context;
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{FileId, InputSymbolId};
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_types::GlobalSet;

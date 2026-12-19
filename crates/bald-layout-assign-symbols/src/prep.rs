@@ -1,9 +1,10 @@
 use bald_elf_abi::Sym;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHN_ABS};
 use bald_input_types::{GlobalId, SymbolValue};
+use bald_iplt_table::IpltSlotId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_types::SectionNames;
-use bald_layout_types::{DynInfo, IPLT_ENTRY_SIZE, IpltSlotId, TlsInfo};
+use bald_layout_types::{DynInfo, IPLT_ENTRY_SIZE, TlsInfo};
 use bald_resolve_types::{Definition, Resolution};
 /// Keep the missing-placement diagnostic off every resolved global's path.
 #[cold]
@@ -105,8 +106,8 @@ impl GlobalPrep {
     pub fn canonical_ifunc(
         &self,
         symbol: &Sym,
-        table: &bald_layout_types::IpltTable,
-        target: bald_got_types::GotTarget,
+        table: &bald_iplt_table::IpltTable,
+        target: bald_got_key::GotTarget,
     ) -> bool {
         symbol.sym_type() == bald_elf_types::STT_GNU_IFUNC && self.lld && table.canonical.contains(&target)
     }

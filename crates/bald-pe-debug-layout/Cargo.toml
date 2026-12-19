@@ -15,6 +15,7 @@ bald-pe-directory-merge.workspace = true
 anyhow.workspace = true
 bald-coff.workspace = true
 bald-pe-image-layout.workspace = true
+bald-pe-image-section-layout.workspace = true
 bald-pe-image-relocations.workspace = true
 bald-pe-pseudo-reloc.workspace = true
 bald-pe-incr-refs.workspace = true

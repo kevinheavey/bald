@@ -1,0 +1,22 @@
+[package]
+name = "bald-macho-rel-strtab"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-error.workspace = true
+bald-name-table.workspace = true
+hashbrown.workspace = true
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "strtab"
+harness = false

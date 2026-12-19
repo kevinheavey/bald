@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-iplt-table.workspace = true
 bald-script-claim.workspace = true
 bald-elf-abi.workspace = true
 anyhow.workspace = true
@@ -19,6 +20,7 @@ bald-elf-hash.workspace = true
 bald-elf-types.workspace = true
 bald-error.workspace = true
 bald-got-types.workspace = true
+bald-got-key.workspace = true
 bald-input-types.workspace = true
 bald-layout-dyn-got.workspace = true
 bald-layout-dyn-init.workspace = true

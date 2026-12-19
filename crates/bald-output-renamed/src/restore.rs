@@ -8,7 +8,7 @@ struct MovedOutput {
     previous: PathBuf,
     identity: MetadataIdentity,
     changed: Option<u64>,
-    digest: bald_input_cache_format::OutputDigest,
+    digest: bald_cache_output_identity::OutputDigest,
 }
 
 /// Only a verified output may be published under its old name.
@@ -45,7 +45,7 @@ pub fn checked(
     par: &bald_par::Par,
     rollback: &Rollback,
     output: &Path,
-    recorded: bald_input_cache_format::CacheOutputIdentity,
+    recorded: bald_cache_output_identity::CacheOutputIdentity,
     digests: Option<&bald_input_cache_io::output_digest::OutputDigests>,
 ) -> bool {
     let expected = recorded.identity();

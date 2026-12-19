@@ -1,0 +1,22 @@
+[package]
+name = "bald-version-script-parse"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-error.workspace = true
+bald-error-core.workspace = true
+bald-symbol-pattern.workspace = true
+bald-version-script-lex.workspace = true
+bald-version-script-exact.workspace = true
+bald-version-script-scope.workspace = true
+bald-version-script-quoted.workspace = true
+bstr.workspace = true
+
+[lints]
+workspace = true

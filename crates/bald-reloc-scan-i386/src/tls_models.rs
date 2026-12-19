@@ -1,6 +1,6 @@
 //! GNU i386 merges mixed TLS models only after the first demand scan.
 use anyhow::Result;
-use bald_got_types::GotEntry;
+use bald_got_key::GotEntry;
 use bald_input_types::FileId;
 use bald_reloc_scan::{ScanContext, ScanResult};
 

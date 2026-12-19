@@ -2,7 +2,8 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_types::Arch;
-use bald_got_types::{GotEntry, GotTable};
+use bald_got_key::GotEntry;
+use bald_got_types::GotTable;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::PltSections;
@@ -165,7 +166,8 @@ fn adrp<const REGISTER: u32>(target: u64, place: u64) -> anyhow::Result<u32> {
 mod tests {
     use super::{configure, count, rebase};
     use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_PROGBITS};
-    use bald_got_types::{GotEntry, GotTable, GotTarget};
+    use bald_got_key::{GotEntry, GotTarget};
+    use bald_got_types::GotTable;
     use bald_layout_script_types::OutSecs;
     use bald_layout_types::PltSections;
 

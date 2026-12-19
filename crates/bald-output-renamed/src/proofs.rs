@@ -3,7 +3,7 @@
 use super::{MAX_BYTES, MetadataIdentity};
 use ::std::cell::{Cell, RefCell};
 use ::std::rc::Rc;
-use bald_input_cache_format::{CacheOutputIdentity, OutputDigest};
+use bald_cache_output_identity::{CacheOutputIdentity, OutputDigest};
 
 include!("restore.rs");
 

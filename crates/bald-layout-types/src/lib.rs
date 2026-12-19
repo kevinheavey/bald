@@ -1,26 +1,15 @@
 use bald_elf_abi::{Phdr, Rela, Sym, layout::ElfClass};
 use bald_elf_types::Arch;
-use bald_got_types::{GotOffset, GotTable, GotTarget};
+use bald_got_types::{GotOffset, GotTable};
 use bald_input_types::{DynamicSymbolId, GlobalId, InputSectionId, InputSymbolId, SectionRelocationId, SymbolValue};
+use bald_iplt_table::IpltTable;
 use bald_layout_merge_types::{LinkOrderTarget, MergeWritePlan, OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement, Segment};
 use bald_layout_script_types::{EhFrames, MemoryRegionUsage, ScriptWrite};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::collections::hash_map::Entry;
-bald_id::define_u32_id! {
-    /// Slot in the IFUNC canonical-address table (`.iplt`/`.igot`).
-    pub struct IpltSlotId;
-}
 bald_id::define_u32_id! {
     /// Slot in the procedure linkage table.
     pub struct PltSlotId;
-}
-
-impl IpltSlotId {
-    #[inline]
-    pub const fn byte_offset(self, entry_size: u64) -> u64 {
-        self.get() as u64 * entry_size
-    }
 }
 
 impl PltSlotId {
@@ -103,15 +92,6 @@ pub struct CopyRelocation {
 }
 const _: [(); 16] = [(); std::mem::size_of::<CopyRelocation>()];
 
-#[derive(Clone, Default)]
-pub struct IpltTable {
-    pub slots: FxHashMap<GotTarget, IpltSlotId>,
-    pub keys: Vec<GotTarget>,
-    pub canonical: FxHashSet<GotTarget>,
-    /// Exported local IFUNCs whose data words receive the resolver result.
-    pub resolver_words: FxHashSet<GotTarget>,
-}
-
 /// IFUNC code/slots and the optional standalone relocation section.
 #[derive(Clone, Copy)]
 pub struct IfuncSections {
@@ -125,18 +105,6 @@ pub struct IfuncSections {
     pub pac: bool,
 }
 const _: [(); 20] = [(); std::mem::size_of::<IfuncSections>()];
-impl IpltTable {
-    pub fn try_add(&mut self, key: GotTarget) -> bool {
-        if let Entry::Vacant(e) = self.slots.entry(key) {
-            let Some(index) = IpltSlotId::try_from_usize(self.keys.len()) else {
-                return false;
-            };
-            e.insert(index);
-            self.keys.push(key);
-        }
-        true
-    }
-}
 
 pub const IPLT_ENTRY_SIZE: u64 = 16;
 pub const PLT_ENTRY_SIZE: u64 = 16;

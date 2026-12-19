@@ -60,7 +60,7 @@ pub struct ScanOptions<'a> {
     pub notext_protected: bool,
     pub no_copy_reloc: bool,
     pub x86_relax: bool,
-    pub x86_far_got: Option<&'a rustc_hash::FxHashSet<bald_got_types::GotTarget>>,
+    pub x86_far_got: Option<&'a rustc_hash::FxHashSet<bald_got_key::GotTarget>>,
     pub prepare: ScanPrepareOptions<'a>,
 }
 pub struct ScanPrepare {

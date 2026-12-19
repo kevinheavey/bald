@@ -1,5 +1,10 @@
 # Mixed relative relocations in the replacement linker
 
+> **Deleted (2026-12-19):** the Kani checks in `bald-elf-replace-tables`
+> (X112 and X199–X208) were removed to keep the crate under the
+> 1,000-line limit. The sections below are historical; the native
+> replay tests in `src/replay.rs` remain.
+
 On ELF64 a new relocation goes into RELR if its type is the machine's
 relative relocation, its symbol is zero and its address is even. The
 file then holds the implicit addend at the place being relocated. An
@@ -15,7 +20,7 @@ failed assertion.
 
 ## Rows and loader effects
 
-[The mixed-table checks](../crates/bald-elf-replace-tables/src/proofs/mixed.rs)
+The mixed-table checks
 use these bounds.
 
 * Two arbitrary ELF64 RELA records start at an unaligned offset. The
@@ -45,7 +50,7 @@ use these bounds.
 
 ## Sparse update
 
-[The compaction checks](../crates/bald-elf-replace-tables/src/proofs/compact.rs)
+The compaction checks
 share [the extent and movement operations](../crates/bald-elf-replace-tables/src/in_place.rs)
 with the replacement linker.
 

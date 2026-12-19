@@ -22,7 +22,7 @@ use bald_elf_s390x::{
     R_390_TLS_LDM64, R_390_TLS_LDO32, R_390_TLS_LDO64, R_390_TLS_LE32, R_390_TLS_LE64, R_390_TLS_LOAD, rtype_name,
 };
 use bald_elf_types::R_390_64;
-use bald_got_types::GotEntry;
+use bald_got_key::GotEntry;
 use bald_input_types::{FileId, ObjectFile};
 use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;

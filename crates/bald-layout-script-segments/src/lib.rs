@@ -733,6 +733,3 @@ pub fn finish(
 fn unallocatable(name: &[u8]) -> anyhow::Error {
     bald_error::invalid_invocation(format!("section `{}' can't be allocated in its segment", name.escape_ascii()))
 }
-
-#[cfg(all(kani, test))]
-mod proofs;

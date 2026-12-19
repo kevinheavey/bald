@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-iplt-table.workspace = true
 bald-layout-control.workspace = true
 bald-par.workspace = true
 bald-aarch64-memtag.workspace = true
@@ -42,6 +43,7 @@ bald-tlsdesc-types.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-got-key.workspace = true
 bald-binary-read.workspace = true
 bald-bumpalloc = { path = "../bald-bumpalloc" }
 

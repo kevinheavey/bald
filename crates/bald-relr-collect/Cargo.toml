@@ -1,0 +1,36 @@
+[package]
+name = "bald-relr-collect"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-iplt-table.workspace = true
+anyhow.workspace = true
+bald-aarch64-memtag.workspace = true
+bald-elf-abi.workspace = true
+bald-elf-arch-dynamic.workspace = true
+bald-elf-relr.workspace = true
+bald-elf-types.workspace = true
+bald-got-types.workspace = true
+bald-got-key.workspace = true
+bald-input-types.workspace = true
+bald-layout-merge-types.workspace = true
+bald-layout-placement.workspace = true
+bald-layout-records.workspace = true
+bald-layout-types.workspace = true
+bald-par.workspace = true
+bald-reloc.workspace = true
+bald-reloc-scan.workspace = true
+bald-resolve-types.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+bald-test-support-output-section = { path = "../bald-test-support-output-section" }
+
+[lints]
+workspace = true

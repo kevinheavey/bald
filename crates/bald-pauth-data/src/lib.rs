@@ -6,9 +6,10 @@ use bald_elf_types::{STT_GNU_IFUNC, STT_SECTION};
 use bald_input_types::{
     FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SectionRelocationId, SymbolId, SymbolValue,
 };
+use bald_iplt_table::IpltTable;
 use bald_layout_merge_types::{FragMap, OutputSection};
 use bald_layout_placement::{Deletions, MERGE_SEC, Placement, legacy};
-use bald_layout_types::{AuthDataSites, DynsymMap, GlobalSet, IpltTable};
+use bald_layout_types::{AuthDataSites, DynsymMap, GlobalSet};
 use bald_reloc_scan::GF_INTERPOSABLE;
 use bald_resolve_types::{Definition, Resolution};
 use std::cell::OnceCell;

@@ -39,6 +39,7 @@ bald-pe-pseudo-reloc.workspace = true
 bald-pe-local-imports.workspace = true
 bald-pe-image-metadata.workspace = true
 bald-pe-image-layout.workspace = true
+bald-pe-image-section-layout.workspace = true
 bald-pe-image-entry.workspace = true
 anyhow.workspace = true
 bald-coff.workspace = true

@@ -27,13 +27,13 @@ impl Snapshot {
     pub(super) fn capture(
         output: &Path,
         cache: &Path,
-        expected: bald_input_cache_format::CacheOutputIdentity,
+        expected: bald_cache_output_identity::CacheOutputIdentity,
     ) -> io::Result<Self> {
         use std::fs::File;
 
         let source = File::open(output)?;
         let metadata = source.metadata()?;
-        if bald_input_cache_format::CacheOutputIdentity::of(&metadata, bald_input_name::metadata_identity(&metadata))
+        if bald_cache_output_identity::CacheOutputIdentity::of(&metadata, bald_input_name::metadata_identity(&metadata))
             != expected
         {
             return Err(io::Error::other("published output changed before capture"));

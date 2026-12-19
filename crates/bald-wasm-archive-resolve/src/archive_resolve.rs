@@ -666,7 +666,7 @@ struct Reorder<'x, 'a> {
     first_definitions: &'x mut Vec<(usize, usize)>,
     suspensions: &'x mut Vec<(usize, usize, usize)>,
     /// Set to Order::bitcode_met (at the new object indices) and Order::bitcode_suspensions.
-    bitcode_met: &'x mut load_order::BitcodeReplay,
+    bitcode_met: &'x mut bald_wasm_load_order_types::BitcodeReplay,
     /// Set to Order::unselected, leaving the objects unchanged, when wasm-ld
     /// extracts members the link has not selected.
     unselected: &'x mut Vec<(usize, usize)>,
@@ -693,7 +693,7 @@ struct Sources<'x, 'a> {
     runtime_roots: &'x [usize],
     wrapped: &'x [String],
     variants: &'x [bald_wasm_signature_variants::Variant],
-    /// See load_order::Input::met; empty unless LTO is about to run.
+    /// See bald_wasm_load_order_types::Input::met; empty unless LTO is about to run.
     met: &'x [bald_wasm_signature_variants::Variant],
     met_names: &'x std::collections::HashSet<usize>,
 }
@@ -704,7 +704,7 @@ fn replay(
     lto: &bald_wasm_lto::lto::Lto<'_>,
     generated: &[usize],
     mut spelled: Option<&mut Vec<String>>,
-) -> load_order::Order {
+) -> bald_wasm_load_order_types::Order {
     let &Sources {
         opts,
         names,
@@ -775,7 +775,7 @@ fn replay(
     for (name, &library) in shared.0 {
         libraries[library].1.extend(names.find(name));
     }
-    load_order::order(&load_order::Input {
+    load_order::order(&bald_wasm_load_order_types::Input {
         trace: opts.input_trace.is_some() || opts.why_extract.is_some(),
         eager,
         positions,
@@ -805,7 +805,7 @@ fn first_met(
     sources: &Sources<'_, '_>,
     active: &[bool],
     lto: &bald_wasm_lto::lto::Lto<'_>,
-) -> (HashMap<String, Option<usize>>, HashSet<String>, load_order::Order) {
+) -> (HashMap<String, Option<usize>>, HashSet<String>, bald_wasm_load_order_types::Order) {
     let mut spelled = Vec::new();
     let mut order = replay(sources, active, lto, &[], Some(&mut spelled));
     let objects = active.len();

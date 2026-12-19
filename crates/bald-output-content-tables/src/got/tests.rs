@@ -1,5 +1,5 @@
 use super::{local_origin_matches, selected_origin_matches, write_addresses, zero_tagged_addresses};
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{FileId, GlobalId, InputSymbolId, SymbolId};
 use bald_resolve_types::Definition;
 

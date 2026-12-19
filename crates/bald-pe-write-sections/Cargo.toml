@@ -13,6 +13,7 @@ bald-par.workspace = true
 bald-pe-section-reuse.workspace = true
 bald-coff.workspace = true
 bald-pe-comdat.workspace = true
+bald-pe-comdat-select.workspace = true
 bald-pe-section-discovery.workspace = true
 bald-pe-section-gc.workspace = true
 bald-pe-section-icf.workspace = true

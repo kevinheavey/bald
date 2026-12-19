@@ -7,7 +7,8 @@
 mod crash_test;
 mod prepare;
 
-use bald_input_cache_format::{CacheHeader, CacheHeaderPatch, CacheOutputIdentity};
+use bald_cache_output_identity::CacheOutputIdentity;
+use bald_input_cache_format::{CacheHeader, CacheHeaderPatch};
 use bald_input_cache_io::{open_loaded_cache, write_at};
 use bald_input_cache_patch::BuildIdDescriptor;
 use bald_input_cache_state::CacheCommit;

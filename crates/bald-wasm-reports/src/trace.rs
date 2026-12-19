@@ -2,7 +2,7 @@
 use crate::reports::Bitcode;
 use bald_input_archive::display_name as member;
 use bald_wasm_archive::archive::Lazy;
-use bald_wasm_load_order::load_order::Trace;
+use bald_wasm_load_order_types::Trace;
 use bald_wasm_object::object::Object;
 use bald_wasm_options::Options;
 

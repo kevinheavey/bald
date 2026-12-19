@@ -29,7 +29,8 @@ use bald_elf_loongarch::{
     R_LARCH_TLS_LE64_LO20, is_addi_d, is_ld_d, rd, rj,
 };
 use bald_elf_types::{SHN_ABS, SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, STT_GNU_IFUNC};
-use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
+use bald_got_types::GotTable;
 use bald_input_types::{FileId, FileRef, ObjectFile, SymbolId};
 use bald_layout_placement::ScanTargets;
 use bald_layout_types::{GlobalSet, ImportKind};
@@ -280,7 +281,7 @@ fn refuse(obj: &ObjectFile, rtype: u32, why: &str) -> anyhow::Error {
 #[doc(hidden)]
 pub fn scan_file_loongarch64(
     context: &ScanInputs<'_>,
-    tls_ie: Option<(&rustc_hash::FxHashSet<bald_got_types::GotTarget>, u64)>,
+    tls_ie: Option<(&rustc_hash::FxHashSet<bald_got_key::GotTarget>, u64)>,
     file_idx: FileId,
     obj: &ObjectFile,
     placements: ScanTargets<'_>,
@@ -304,7 +305,7 @@ pub fn scan_file_loongarch64(
 
 struct LoongArch<'a> {
     tls_models: u8,
-    tls_ie: Option<(&'a rustc_hash::FxHashSet<bald_got_types::GotTarget>, u64)>,
+    tls_ie: Option<(&'a rustc_hash::FxHashSet<bald_got_key::GotTarget>, u64)>,
     /// For a rare look at a definition's symbol type.
     files: &'a [FileRef<'a>],
     word: u32,

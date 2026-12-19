@@ -17,6 +17,7 @@ bald-address-domains.workspace = true
 bald-input-copy-hash.workspace = true
 bald-input-cache-state.workspace = true
 bald-got-types.workspace = true
+bald-got-key.workspace = true
 bald-output-policy.workspace = true
 bald-elf-arch-dynamic.workspace = true
 bald-elf-byteorder.workspace = true

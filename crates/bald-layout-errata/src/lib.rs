@@ -482,7 +482,7 @@ impl Patches {
                     stub,
                     adr,
                     kind: if let PatchKind::PpcGot(global) = site.kind {
-                        let key = bald_got_types::GotEntry::Addr(bald_got_types::GotTarget::global(
+                        let key = bald_got_key::GotEntry::Addr(bald_got_key::GotTarget::global(
                             bald_input_types::GlobalId::from_u32(global),
                         ));
                         PatchKind::PpcGot(u32::try_from(layout.got_addr + layout.got.offset_of(key)?)?)

@@ -11,7 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-wasm-options.workspace = true
 bald-wasm-object.workspace = true
-bald-wasm-load-order.workspace = true
+bald-wasm-load-order-types.workspace = true
 bald-wasm-archive.workspace = true
 
 [lints]

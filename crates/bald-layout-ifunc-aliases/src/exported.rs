@@ -1,7 +1,7 @@
 //! Data words naming exported IFUNCs resolve to the implementation, not the local stub.
-use bald_got_types::GotTarget;
+use bald_got_key::GotTarget;
 use bald_input_types::{FileRef, InputSymbolId};
-use bald_layout_types::IpltTable;
+use bald_iplt_table::IpltTable;
 use bald_resolve_types::Resolution;
 use rustc_hash::FxHashSet;
 

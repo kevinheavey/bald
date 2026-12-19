@@ -5,7 +5,8 @@ use bald_macho_core::Arch;
 use bald_macho_types::{N_SECT, Nlist64, RelocationInfo};
 use rustc_hash::FxHashMap;
 
-use crate::{OutSect, Strtab, is_subtractor};
+use crate::{OutSect, is_subtractor};
+use bald_macho_rel_strtab::Strtab;
 
 const EXTERN: u32 = 1 << 27;
 

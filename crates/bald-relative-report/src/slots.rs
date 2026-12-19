@@ -1,7 +1,7 @@
 use anyhow::Result;
 use bald_elf_arch_dynamic::{r_irelative, r_relative};
 use bald_elf_types::{Arch, SHF_ALLOC};
-use bald_got_types::GotTarget;
+use bald_got_key::GotTarget;
 use bald_input_types::{FileId, FileRef, SymbolId};
 use bald_layout_placement::{DROPPED, MERGE_SEC};
 use bald_layout_types::{GlobalSet, Layout};

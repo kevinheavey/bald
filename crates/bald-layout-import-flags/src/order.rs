@@ -164,13 +164,13 @@ pub fn gnu_ifuncs_last(files: &[FileRef<'_>], resolution: &Resolution<'_>, impor
         | Definition::DiscardedCommon { .. } => false,
     });
 }
-pub fn iplt(iplt: &mut bald_layout_types::IpltTable, ranks: &Ranks<'_>) {
+pub fn iplt(iplt: &mut bald_iplt_table::IpltTable, ranks: &Ranks<'_>) {
     iplt.keys.sort_by_key(|target| match target {
-        bald_got_types::GotTarget::Global(id) => (0, ranks.get(*id), 0),
-        bald_got_types::GotTarget::Local(file, sym) => (1, file.index(), sym.index()),
+        bald_got_key::GotTarget::Global(id) => (0, ranks.get(*id), 0),
+        bald_got_key::GotTarget::Local(file, sym) => (1, file.index(), sym.index()),
     });
     for (index, target) in iplt.keys.iter().enumerate() {
-        iplt.slots.insert(*target, bald_layout_types::IpltSlotId::try_from_usize(index).unwrap());
+        iplt.slots.insert(*target, bald_iplt_table::IpltSlotId::try_from_usize(index).unwrap());
     }
 }
 /// Without lld's insertion ranks, bind imported IFUNCs after every other

@@ -1,8 +1,10 @@
-use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
+use bald_got_types::GotTable;
 use bald_input_types::GlobalId;
+use bald_iplt_table::IpltSlotId;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC, PlacementTarget};
-use bald_layout_types::{IPLT_ENTRY_SIZE, IpltSlotId, PLT_ENTRY_SIZE, PltSlotId};
+use bald_layout_types::{IPLT_ENTRY_SIZE, PLT_ENTRY_SIZE, PltSlotId};
 
 #[test]
 fn arm_entry_geometry_keeps_thumb_and_iplt_short() {

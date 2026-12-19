@@ -4,7 +4,8 @@ use bald_elf_types::{
     DF_1_INITFIRST, DF_1_NODELETE, DF_1_NOOPEN, DF_1_NOW, DF_1_PIE, DF_BIND_NOW, DF_STATIC_TLS, DF_SYMBOLIC, SHF_ALLOC,
     SHT_PROGBITS,
 };
-use bald_got_types::{GotEntry, GotTable};
+use bald_got_key::GotEntry;
+use bald_got_types::GotTable;
 use bald_input_types::GlobalId;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::OutSecs;

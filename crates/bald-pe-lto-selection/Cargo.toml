@@ -17,6 +17,7 @@ bald-coff.workspace = true
 bald-coff-types.workspace = true
 bald-llvm-lto-bridge.workspace = true
 bald-pe-comdat.workspace = true
+bald-pe-comdat-select.workspace = true
 bald-pe-lto-policy.workspace = true
 bald-pe-lto-support.workspace = true
 

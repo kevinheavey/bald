@@ -14,7 +14,7 @@ use bald_elf_sh4::{
     R_SH_PLT32, R_SH_REL32, R_SH_TLS_GD_32, R_SH_TLS_IE_32, R_SH_TLS_LD_32, R_SH_TLS_LDO_32, R_SH_TLS_LE_32,
     relaxation_marker, rtype_name,
 };
-use bald_got_types::GotEntry;
+use bald_got_key::GotEntry;
 use bald_input_types::{FileId, ObjectFile};
 use bald_layout_placement::ScanTargets;
 use bald_reloc_records::Relocations;

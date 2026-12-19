@@ -1,4 +1,5 @@
 use super::*;
+use bald_wasm_load_symbols::Symbols;
 
 fn table(files: &[&[(usize, bool)]]) -> Symbols {
     let mut symbols = Symbols::default();

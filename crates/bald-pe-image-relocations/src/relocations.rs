@@ -121,7 +121,7 @@ pub fn apply(
     } else {
         None
     };
-    let stage_debug = bald_pe_image_layout::layout::debug_tail(prepared, objects).is_some();
+    let stage_debug = bald_pe_image_section_layout::debug_tail(prepared, objects).is_some();
     let output = SharedMut::new(file);
     let inputs = RelocationInputs { objects, opts, pseudo_relocs, prepared, symbols, imports };
     // Free the results before the job buffer. Reversing that order raised

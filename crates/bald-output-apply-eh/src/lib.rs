@@ -318,7 +318,7 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
             let Field::Value(mut kind) = kind else {
                 let p = frag_addr.wrapping_add(rel as u64);
                 let target = bald_reloc::got_target(obj, layout.resolution, symbol)?;
-                let slot = layout.got_addr.wrapping_add(layout.got.offset_of(bald_got_types::GotEntry::Addr(target))?);
+                let slot = layout.got_addr.wrapping_add(layout.got.offset_of(bald_got_key::GotEntry::Addr(target))?);
                 let value = slot.wrapping_add_signed(rela.r_addend).wrapping_sub(p) as i64;
                 write32(out, field, signed32(value).ok_or_else(|| range_error(layout.arch, obj, &rela))?);
                 continue;
@@ -363,7 +363,7 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
                     && pointer == rel
                 {
                     let global = layout.resolution.file_globals[frag.section.file().index()][si - obj.first_global];
-                    let target = bald_got_types::GotTarget::Global(global);
+                    let target = bald_got_key::GotTarget::Global(global);
                     let slot = layout.got_addr + layout.got.address_offset(target, rela.r_addend)?;
                     // DW_EH_PE_indirect | pcrel | sdata8, preserving CIE size.
                     out[dst_off + encoding] = 0x9c;
@@ -487,7 +487,7 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
                 .ok_or_else(|| missing("FDE CIE pointer exceeds its 32-bit field"))?;
             write32(out, dst_off + 4, delta);
 
-            let (pc, covers_nothing) = bald_eh_frame::decode_pc_begin_in(
+            let (pc, covers_nothing) = bald_eh_frame_pc_begin::decode_pc_begin_in(
                 &out[dst_off + 8..dst_off + bytes.len()],
                 pc_enc,
                 frag_addr + 8,

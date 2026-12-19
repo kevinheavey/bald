@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-iplt-table.workspace = true
 bald-output-apply-util.workspace = true
 bald-riscv-emit-relocs.workspace = true
 bald-aarch64-got-relax.workspace = true
@@ -18,7 +19,7 @@ bald-reloc-scan-ppc64.workspace = true
 bald-ppc64-toc-setup.workspace = true
 bald-elf-ppc64.workspace = true
 bald-elf-reloc-names.workspace = true
-bald-got-types.workspace = true
+bald-got-key.workspace = true
 bald-layout-assign-state.workspace = true
 bald-script-expr.workspace = true
 bald-eh-frame-policy.workspace = true

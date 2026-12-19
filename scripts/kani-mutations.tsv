@@ -5,14 +5,14 @@ DRV3.blank	response	empty_child_response_still_returns_a_frame	        Ok(Some((
 DRV3.child	response	ordinary_child_response_has_two_words	        Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth + 1)))	        Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth)))	*level == *target
 DRV3.cli	response	cli_dispatch_supplies_the_initial_expansion_state	self.expand_all(spans, 0)?;	self.expand_all(spans, 1)?;	depth == 0
 DRV3.decoded	response	missing_child_response_retains_the_decoded_marker	self.expanded.push(literal);	let _ = literal;	actual.len() == expected.len()
-DRV3.empty	response/expansion.rs	empty_child_resumes_the_outer_tokens	self.expanded.extend_from_slice(rest);	let _ = rest;	actual.iter().len() == expected.len()
+DRV3.empty	response	empty_child_resumes_the_outer_tokens	self.expanded.extend_from_slice(rest);	let _ = rest;	actual.iter().len() == expected.len()
 DRV3.escape	response	outer_escaped_response_tokens	index += bald_response_bytes::quoting::posix_word::<GNU>(&bytes[index..], &mut self.decoded);	let _ = bald_response_bytes::quoting::posix_word::<GNU>(&bytes[index..], &mut self.decoded); index = bytes.len();	actual.len() == expected.len()
-DRV3.escaped	response/expansion.rs	escaped_references_preserve_expansion_order	self.expanded.extend_from_slice(rest);	for span in rest.iter().rev() { self.expanded.push(*span); }	word.as_bytes()[0] == want.as_bytes()[0]
-DRV3.missing	response/expansion.rs	missing_escaped_marker_stays_literal	self.expanded.extend_from_slice(rest);	let _ = rest;	actual.iter().len() == expected.len()
+DRV3.escaped	response	escaped_references_preserve_expansion_order	self.expanded.extend_from_slice(rest);	for span in rest.iter().rev() { self.expanded.push(*span); }	word.as_bytes()[0] == want.as_bytes()[0]
+DRV3.missing	response	missing_escaped_marker_stays_literal	self.expanded.extend_from_slice(rest);	let _ = rest;	actual.iter().len() == expected.len()
 DRV3.native	response	native_response_expansion_opens_the_readable_file_or_retains_the_missing_filename	self.expanded.push(literal);	let _ = literal;	expanded.iter().len() == usize::from(!readable)
 DRV3.nested	response	nested_response_tokens	                    spans.push(Span::buffer(buffer, start, index));	                    spans.push(Span::buffer(buffer, start, index - 1));	actual.start == expected.start && actual.end == expected.end
-DRV3.order	response/expansion.rs	nested_response_files_splice_tokens_in_place	self.expanded.extend_from_slice(rest);	for span in rest.iter().rev() { self.expanded.push(*span); }	word.as_bytes()[0] == want.as_bytes()[0]
-DRV3.outer	response/expansion.rs	missing_outer_file_preserves_the_entire_command	self.expanded.extend_from_slice(rest);	let _ = rest;	actual.iter().len() == expected.len()
+DRV3.order	response	nested_response_files_splice_tokens_in_place	self.expanded.extend_from_slice(rest);	for span in rest.iter().rev() { self.expanded.push(*span); }	word.as_bytes()[0] == want.as_bytes()[0]
+DRV3.outer	response	missing_outer_file_preserves_the_entire_command	self.expanded.extend_from_slice(rest);	let _ = rest;	actual.iter().len() == expected.len()
 DRV3.plain	response	outer_plain_response_tokens	let bytes = if GNU { &bytes[..nul] } else { bytes };	let bytes = if GNU { &bytes[..nul] } else { &bytes[..bytes.len().saturating_sub(1)] };	actual.len() == expected.len()
 DRV3.readable	response	decoded_child_response_has_two_words	        Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth + 1)))	        Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth)))	*level == *target
 DRV3.retained	response	decoded_prefix_survives_child_tokens	                    spans.push(Span::buffer(buffer, start, index));	                    spans.push(Span::buffer(buffer, start, index - 1));	actual.start == expected.start && actual.end == expected.end

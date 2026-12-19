@@ -1,5 +1,6 @@
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_PROGBITS, SHT_RELA};
-use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
+use bald_got_types::GotTable;
 use bald_input_types::GlobalId;
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::PltSections;

@@ -1,4 +1,5 @@
-use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
+use bald_got_types::GotTable;
 use bald_input_types::GlobalId;
 use bald_reloc_scan_loop::demands::Demands;
 

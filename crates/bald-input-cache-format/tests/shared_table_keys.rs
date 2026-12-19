@@ -1,8 +1,9 @@
 //! Shared key checksums preserve wire bytes and independent corruption checks.
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_cache_output_identity::CacheOutputIdentity;
 use bald_input_cache_check::{fields_check, key_check};
-use bald_input_cache_format::{CacheEntryRecord, CacheHeader, CacheOutputIdentity, load, seal_notes};
+use bald_input_cache_format::{CacheEntryRecord, CacheHeader, load, seal_notes};
 use bald_input_name::NameHashContext;
 use bald_input_storage::LinkStorage;
 use bald_input_types::GsymMeta;

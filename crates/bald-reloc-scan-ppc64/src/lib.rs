@@ -4,7 +4,7 @@
 //! stub that saves r2. TLS relocation markers identify sequences eligible
 //! for relaxation.
 
-use bald_got_types::GotEntry;
+use bald_got_key::GotEntry;
 
 use anyhow::Result;
 use bald_elf_abi::Rela;

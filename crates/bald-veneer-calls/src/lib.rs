@@ -4,7 +4,7 @@
 use bald_elf_arm::branch::{ThunkTarget, is_thunk_reloc, place_state, thunk_target};
 use bald_elf_arm::{R_ARM_CALL, R_ARM_JUMP24, R_ARM_PC24, R_ARM_PLT32};
 use bald_elf_types::{R_AARCH64_CALL26, R_AARCH64_JUMP26, R_AARCH64_PLT32, SHF_EXECINSTR};
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_id::NonMaxU32;
 use bald_input_types::{FileId, FileRef, SymbolId, SymbolValue};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};

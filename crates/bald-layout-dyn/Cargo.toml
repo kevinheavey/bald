@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-iplt-table.workspace = true
 bald-layout-dyn-weak.workspace = true
 bald-par.workspace = true
 bald-layout-gnu-got-exports.workspace = true
@@ -25,6 +26,7 @@ bald-aarch64-pauth-got.workspace = true
 bald-pauth-data.workspace = true
 bald-layout-dynamic-discard.workspace = true
 bald-got-types.workspace = true
+bald-got-key.workspace = true
 bald-layout-placement.workspace = true
 bald-layout-dyn-inputs.workspace = true
 bald-resolve-types.workspace = true

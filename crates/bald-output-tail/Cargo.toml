@@ -27,7 +27,8 @@ bald-elf-abi.workspace = true
 bald-layout-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-output-digest.workspace = true
-bald-parallel-write.workspace = true
+bald-output-symbols64.workspace = true
+bald-output-section-links.workspace = true
 
 [dev-dependencies]
 memmap2.workspace = true

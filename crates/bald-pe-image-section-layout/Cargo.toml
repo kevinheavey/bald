@@ -1,0 +1,31 @@
+[package]
+name = "bald-pe-image-section-layout"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-coff.workspace = true
+bald-coff-types.workspace = true
+bald-error.workspace = true
+bald-layout-sequence.workspace = true
+bald-par.workspace = true
+bald-pe-directory-merge.workspace = true
+bald-pe-image-buf.workspace = true
+bald-pe-write-plan.workspace = true
+bald-pe-write-prepare.workspace = true
+bald-pe-write-reloc.workspace = true
+bald-pe-write-types.workspace = true
+bald-relink-reuse.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
+bald-test-support-pe-prepared = { path = "../bald-test-support-pe-prepared" }
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 //! Attribute and order extraction reports from the completed symbol replay.
 use bald_wasm_archive::archive::Lazy;
-use bald_wasm_load_order::load_order::Trace;
+use bald_wasm_load_order_types::Trace;
 use bald_wasm_object::object::Object;
 use bald_wasm_options::Options;
 use std::collections::{HashMap, HashSet};

@@ -8,7 +8,6 @@
 //! code must initialize the register; its absence is distinct from address 0.
 //!
 use anyhow::{Result, anyhow};
-use bald_elf_abi::{Rela, Sym};
 use bald_elf_types::{
     R_RISCV_ALIGN, R_RISCV_CALL, R_RISCV_CALL_PLT, R_RISCV_HI20, R_RISCV_LO12_I, R_RISCV_LO12_S, R_RISCV_PCREL_HI20,
     R_RISCV_PCREL_LO12_I, R_RISCV_PCREL_LO12_S, R_RISCV_RELAX, R_RISCV_TPREL_ADD, R_RISCV_TPREL_HI20,
@@ -19,173 +18,18 @@ use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, RebaseKind, SectionDels};
 use bald_layout_relax_drift::{Drift, reaches, tp_reachable};
 use bald_layout_types::Layout;
-use bald_ragged_table::dense::DenseRange;
 use bald_reloc_records::Relocations;
 use bald_resolve_types::{Definition, Resolution};
-use bald_riscv_encoding::{absolute_or_tls, is_pcrel_hi20, padding_alignment};
+use bald_riscv_encoding::{absolute_or_tls, padding_alignment};
+use bald_riscv_pcrel_pairs::collect_pcrel_rebases;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
-use std::collections::hash_map::Entry;
 fn relaxable(relas: &Relocations<'_>, i: usize) -> bool {
     relas.get(i + 1).is_some_and(|n| n.rtype() == R_RISCV_RELAX && n.r_offset == relas.at(i).r_offset)
 }
 #[cold]
 fn padding_error(name: &str, offset: u64, reason: &str) -> anyhow::Error {
     anyhow!("{name}: R_RISCV_ALIGN at {offset:#x} has {reason} padding")
-}
-fn pcrel_low_label(rela: &Rela, (symbols, extended): (&[Sym], &[u32]), shndx: usize) -> Option<u64> {
-    if !matches!(rela.rtype(), R_RISCV_PCREL_LO12_I | R_RISCV_PCREL_LO12_S) {
-        return None;
-    }
-    symbols
-        .get(rela.sym() as usize)
-        .filter(|label| {
-            let index = if label.st_shndx == bald_elf_types::SHN_XINDEX {
-                extended.get(rela.sym() as usize).copied().map(|index| index as usize)
-            } else {
-                Some(label.st_shndx as usize)
-            };
-            index == Some(shndx)
-        })
-        .map(|label| label.st_value)
-}
-/// Section-local lookup for PC-relative gp relaxation. A low part names a
-/// label at its high instruction, rather than the high part's target symbol.
-#[derive(Default)]
-struct PcRelPairs {
-    lows: LabelIndex<u32>,
-    extras: FxHashMap<u64, Vec<u32>>,
-}
-enum LabelIndex<T> {
-    // Odd instruction labels must not alias a halfword-normalized key.
-    Dense(DenseRange<T>),
-    Sparse(FxHashMap<u64, T>),
-}
-impl<T> Default for LabelIndex<T> {
-    fn default() -> Self {
-        Self::Sparse(FxHashMap::default())
-    }
-}
-#[inline(always)]
-fn halfword(offset: u64) -> Option<u64> {
-    offset.is_multiple_of(2).then_some(offset / 2)
-}
-#[inline(always)]
-fn insert_halfword<T>(entries: &mut DenseRange<T>, offset: u64, low: T) -> bool {
-    let key = offset / 2;
-    if entries.get(key).is_some() {
-        return false;
-    }
-    entries.insert(key, low);
-    true
-}
-impl<T: Copy> LabelIndex<T> {
-    fn with_bounds(first: u64, last: u64, aligned: bool, count: usize) -> Self {
-        // Bound direct storage by membership, even for arbitrary input offsets.
-        aligned
-            .then(|| DenseRange::with_bounds(first / 2, last / 2, count.saturating_mul(8)))
-            .flatten()
-            .map_or_else(|| Self::Sparse(FxHashMap::with_capacity_and_hasher(count, Default::default())), Self::Dense)
-    }
-    fn insert_first(&mut self, offset: u64, low: T) -> bool {
-        match self {
-            Self::Dense(entries) => insert_halfword(entries, offset, low),
-            Self::Sparse(entries) => match entries.entry(offset) {
-                Entry::Vacant(entry) => {
-                    entry.insert(low);
-                    true
-                }
-                Entry::Occupied(_) => false,
-            },
-        }
-    }
-    #[inline]
-    fn get(&self, offset: u64) -> Option<T> {
-        match self {
-            Self::Dense(entries) => halfword(offset).and_then(|key| entries.get(key)).copied(),
-            Self::Sparse(entries) => entries.get(&offset).copied(),
-        }
-    }
-    fn remove(&mut self, offset: u64) {
-        match self {
-            Self::Dense(entries) => {
-                if let Some(key) = halfword(offset) {
-                    entries.remove(key);
-                }
-            }
-            Self::Sparse(entries) => {
-                entries.remove(&offset);
-            }
-        }
-    }
-}
-impl PcRelPairs {
-    fn new(relas: &Relocations<'_>, symbols: (&[Sym], &[u32]), shndx: usize) -> Self {
-        let mut lows = 0usize;
-        let mut first = u64::MAX;
-        let mut last = 0u64;
-        let mut aligned = true;
-        for rela in relas {
-            if let Some(label) = pcrel_low_label(&rela, symbols, shndx) {
-                lows += 1;
-                first = first.min(label);
-                last = last.max(label);
-                aligned &= label.is_multiple_of(2);
-            }
-        }
-        // Reuse Wasm's bounded direct slots for dense labels. Mixed-width
-        // instruction sequences can span more than four halfwords per low.
-        // Sparse/odd labels retain hashing; arbitrary offsets cannot grow
-        // the membership-based slot budget.
-        let mut index =
-            Self { lows: LabelIndex::with_bounds(first, last, aligned, lows), extras: FxHashMap::default() };
-        for rela in relas {
-            if let Some(label) = pcrel_low_label(&rela, symbols, shndx)
-                && !index.lows.insert_first(label, rela.r_offset as u32)
-            {
-                index.extras.entry(label).or_default().push(rela.r_offset as u32);
-            }
-        }
-        // Preserve the planner's conservative policy for adjacent high parts.
-        // Remove their labels directly without a second index or a scan of holes.
-        // Apply pairs by input offset even when other deletions collapse labels.
-        for rela in relas {
-            if is_pcrel_hi20(rela.rtype()) {
-                let label = rela.r_offset.wrapping_sub(4);
-                index.lows.remove(label);
-                index.extras.remove(&label);
-            }
-        }
-        index
-    }
-    fn lows_at(&self, offset: u64) -> impl Iterator<Item = u32> + '_ {
-        self.lows.get(offset).into_iter().chain(self.extras.get(&offset).into_iter().flatten().copied())
-    }
-}
-// One or two pairs do not repay heap allocations for a hash index.
-fn collect_pcrel_rebases(
-    relas: &Relocations<'_>,
-    symbols: (&[Sym], &[u32]),
-    shndx: usize,
-    offset: u64,
-    cache: &mut Option<PcRelPairs>,
-    rebase: &mut Vec<(u32, RebaseKind)>,
-) -> bool {
-    let start = rebase.len();
-    if relas.len() <= 8 {
-        if !relas.iter().any(|rela| rela.r_offset == offset + 4 && is_pcrel_hi20(rela.rtype())) {
-            rebase.extend(
-                relas
-                    .iter()
-                    .filter(|rela| pcrel_low_label(rela, symbols, shndx) == Some(offset))
-                    .map(|rela| (rela.r_offset as u32, GP_REG)),
-            );
-        }
-    } else {
-        let pairs = cache.get_or_insert_with(|| PcRelPairs::new(relas, symbols, shndx));
-        rebase.extend(pairs.lows_at(offset).map(|low| (low, GP_REG)));
-    }
-    rebase.len() > start
 }
 /// `gp` and `tp` as register numbers: the two bases a relaxed low part can
 /// end up reading from.
@@ -918,8 +762,7 @@ impl Section<'_, '_, '_> {
 
 #[cfg(test)]
 mod tests {
-    include!("../tests/unit/pcrel.rs");
-
+    use super::*;
     #[test]
     fn repeated_alignment_restores_only_the_current_call_even_after_65536_cuts() {
         let mut cuts = Cuts::default();

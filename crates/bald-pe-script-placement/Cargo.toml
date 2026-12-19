@@ -20,6 +20,7 @@ bald-pe-script-plan.workspace = true
 anyhow.workspace = true
 bald-coff.workspace = true
 bald-pe-image-layout.workspace = true
+bald-pe-image-section-layout.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-prepare.workspace = true
 bald-pe-write-types.workspace = true

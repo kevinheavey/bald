@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-load-order-types.workspace = true
 bald-wasm-load-symbols.workspace = true
 bald-wasm-signature-variants.workspace = true
 

@@ -32,12 +32,12 @@ pub fn append(
     for entry in per_file_got.iter().flat_map(|scan| &scan.got) {
         // The s390 backend settles executable-owned IE TLS slots without
         // publishing their definitions, including common and script symbols.
-        if arch == bald_elf_types::Arch::S390x && matches!(entry, bald_got_types::GotEntry::TpOff(_)) {
+        if arch == bald_elf_types::Arch::S390x && matches!(entry, bald_got_key::GotEntry::TpOff(_)) {
             continue;
         }
-        let (bald_got_types::GotEntry::Addr(bald_got_types::GotTarget::Global(id))
-        | bald_got_types::GotEntry::TpOff(bald_got_types::GotTarget::Global(id))
-        | bald_got_types::GotEntry::TlsIndex(bald_got_types::GotTarget::Global(id))) = *entry
+        let (bald_got_key::GotEntry::Addr(bald_got_key::GotTarget::Global(id))
+        | bald_got_key::GotEntry::TpOff(bald_got_key::GotTarget::Global(id))
+        | bald_got_key::GotEntry::TlsIndex(bald_got_key::GotTarget::Global(id))) = *entry
         else {
             continue;
         };

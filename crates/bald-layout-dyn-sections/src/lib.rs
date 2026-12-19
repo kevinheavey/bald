@@ -5,7 +5,9 @@ use bald_elf_types::{
     Arch, DF_TEXTREL, SHF_ALLOC, SHT_ANDROID_RELR, SHT_DYNSYM, SHT_GNU_HASH, SHT_GNU_VERDEF, SHT_GNU_VERNEED,
     SHT_GNU_VERSYM, SHT_HASH, SHT_REL, SHT_RELA, SHT_RELR, SHT_STRTAB,
 };
-use bald_got_types::{GotTable, GotTarget};
+use bald_got_key::GotTarget;
+use bald_got_types::GotTable;
+use bald_iplt_table::IpltTable;
 use bald_layout_dyn_got::IfuncRouting;
 use bald_layout_dyn_init::{configure_dynamic_flags, configure_init_fini, configure_interpreter};
 use bald_layout_dyn_inputs::relocations::DynamicRelocCounts;
@@ -14,7 +16,7 @@ use bald_layout_dyn_plt::{PltProtection, configure_plt_relocations};
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_placement::{elf_class, sym_size};
 use bald_layout_script_types::OutSecs;
-use bald_layout_types::{DynInfo, DynamicLayout, DynamicMetadata, IpltTable};
+use bald_layout_types::{DynInfo, DynamicLayout, DynamicMetadata};
 use bald_resolve_types::Resolution;
 use bald_script_claim::Claim;
 pub struct DynamicSectionPlan<'a> {

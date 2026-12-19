@@ -1,7 +1,7 @@
 //! Where wasm-ld meets the symbols of each LTO input in the replayed load
 //! order, as keys that compare with `bald_wasm_resolution::link::encounter`.
 #![forbid(unsafe_code)]
-use bald_wasm_load_order::load_order::BitcodeMet;
+use bald_wasm_load_order_types::BitcodeMet;
 use bald_wasm_lto::lto::Lto;
 use hashbrown::HashMap;
 use std::cmp::Reverse;

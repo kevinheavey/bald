@@ -32,7 +32,7 @@ fn import_filter_keeps_every_global_kind_pair_distinct() {
 
 #[test]
 fn slots_keep_entry_order_and_bind_only_the_requested_imports() {
-    use bald_got_types::{GotEntry, GotTarget};
+    use bald_got_key::{GotEntry, GotTarget};
     let id = GlobalId::from_u32(7);
     let target = GotTarget::Global(id);
     let entries = [

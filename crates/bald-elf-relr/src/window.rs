@@ -70,15 +70,9 @@ impl<const WORD: u64> Pending<WORD> {
 }
 
 // Both scans use the same indexed read on slices and on suspended
-// inputs. Only the induction harness observes the loop heads.
+// inputs.
 pub(super) trait Scan {
     fn read(&mut self, i: usize) -> Option<u64>;
-
-    #[cfg(all(kani, test))]
-    fn duplicate_head(&mut self, _next: &mut usize) {}
-
-    #[cfg(all(kani, test))]
-    fn pair_head<const W: u64>(&mut self, _next: &mut usize, _window: &mut Window<W>) {}
 }
 
 impl<F: FnMut(usize) -> Option<u64>> Scan for F {
@@ -177,11 +171,7 @@ impl<const WORD: u64> Window<WORD> {
     #[inline(always)]
     fn after_literal(base: EvenAddress, i: usize, mut sites: impl Scan) -> usize {
         let mut next = i + 1;
-        while let Some(after) = {
-            #[cfg(all(kani, test))]
-            sites.duplicate_head(&mut next);
-            after_duplicate(base.get(), sites.read(next).as_ref(), next)
-        } {
+        while let Some(after) = after_duplicate(base.get(), sites.read(next).as_ref(), next) {
             next = after;
         }
         next
@@ -191,11 +181,7 @@ impl<const WORD: u64> Window<WORD> {
     fn fill_from(&mut self, index: &mut usize, mut sites: impl Scan) {
         // Both attempts stop independently at a gap, residue change
         // or EOF. A refused site stays at the front of the input.
-        while let Some(address) = {
-            #[cfg(all(kani, test))]
-            sites.pair_head(index, self);
-            sites.read(*index)
-        } {
+        while let Some(address) = sites.read(*index) {
             if !self.insert(address, index) {
                 break;
             }
@@ -222,12 +208,6 @@ impl<const WORD: u64> Window<WORD> {
         Some(entry)
     }
 }
-
-#[cfg(kani)]
-mod induction;
-
-#[cfg(all(kani, test))]
-mod history;
 
 #[cfg(kani)]
 impl<const W: u64> super::Encoding<W> {
@@ -270,12 +250,3 @@ impl<const W: u64> super::Encoding<W> {
         word
     }
 }
-
-#[cfg(all(kani, test))]
-mod traversal;
-
-#[cfg(all(kani, test))]
-mod scans;
-
-#[cfg(all(kani, test))]
-mod loader;

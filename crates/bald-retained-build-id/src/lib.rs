@@ -1,6 +1,6 @@
 //! Reuse requires a complete retained-file hash after all metadata writes.
 #![cfg(target_os = "linux")]
-use bald_input_cache_format::CacheOutputIdentity;
+use bald_cache_output_identity::CacheOutputIdentity;
 use bald_input_name::{change_time_ns, metadata_identity, timestamp_tick};
 use std::fs::{File, Metadata};
 use std::io::Read as _;
@@ -82,7 +82,12 @@ pub fn remember(output: &Path, kept: &Path, expected: CacheOutputIdentity) {
         let _ = bald_atomic_write::replace(&side(kept, ".digest"), &bytes);
     }
 }
-fn hash(par: &bald_par::Par, file: &File, len: u64, digest: bald_input_cache_format::OutputDigest) -> Option<[u8; 20]> {
+fn hash(
+    par: &bald_par::Par,
+    file: &File,
+    len: u64,
+    digest: bald_cache_output_identity::OutputDigest,
+) -> Option<[u8; 20]> {
     let len = usize::try_from(len).ok()?;
     let at = usize::try_from(digest.build_id_at()?).ok()?;
     let end = at.checked_add(20)?;

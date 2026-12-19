@@ -1,7 +1,8 @@
 //! Native-summary certificate bits remain independent of symbol semantics/cache wire bytes.
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_input_cache_format::{CacheEntryRecord, CacheHeader, CacheOutputIdentity, load, seal_notes};
+use bald_cache_output_identity::CacheOutputIdentity;
+use bald_input_cache_format::{CacheEntryRecord, CacheHeader, load, seal_notes};
 use bald_input_name::NameHashContext;
 use bald_input_scan::scan_member_retained;
 use bald_input_storage::LinkStorage;

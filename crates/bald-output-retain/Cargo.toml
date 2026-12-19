@@ -13,6 +13,7 @@ bald-par.workspace = true
 bald-atomic-write.workspace = true
 bald-binary-read.workspace = true
 bald-input-cache-format.workspace = true
+bald-cache-output-identity.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-load.workspace = true

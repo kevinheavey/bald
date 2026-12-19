@@ -7,7 +7,7 @@ pub mod order;
 
 use bald_elf_abi::Sym;
 use bald_elf_types::{SHN_ABS, SHN_UNDEF, STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_TLS};
-use bald_got_types::GotTarget;
+use bald_got_key::GotTarget;
 use bald_input_storage::LinkStorage;
 use bald_input_types::GlobalId;
 use bald_layout_assign_values::{GlobalRecords, GlobalResolveContext};

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-iplt-table.workspace = true
 bald-aarch64-auth-relr.workspace = true
 bald-error.workspace = true
 bald-pauth-data.workspace = true
@@ -20,6 +21,7 @@ bald-elf-types.workspace = true
 bald-elf-abi.workspace = true
 bald-elf-byteorder.workspace = true
 bald-got-types.workspace = true
+bald-got-key.workspace = true
 bald-input-types.workspace = true
 bald-layout-types.workspace = true
 bald-reloc.workspace = true

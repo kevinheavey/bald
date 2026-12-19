@@ -6,7 +6,7 @@
 //! every record carries a digest and every proof checks it. Elsewhere both
 //! cost one branch.
 
-use bald_input_cache_format::{CacheOutputIdentity, OUTPUT_DIGEST_LEN, OutputDigest};
+use bald_cache_output_identity::{CacheOutputIdentity, OUTPUT_DIGEST_LEN, OutputDigest};
 use bald_output_digest::DigestPartial;
 use bald_par::{Once, Par};
 use std::path::Path;

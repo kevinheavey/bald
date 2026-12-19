@@ -14,7 +14,7 @@
 //! wherever it needs one; the AArch64 one relaxes exactly the loads whose
 //! target has no slot.
 #![forbid(unsafe_code)]
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_x86_got_relax::{GotReach, GotUse, Relaxation, classify_gotpcrel_for, gotpcrel_reach};
 
 use anyhow::Result;

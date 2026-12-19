@@ -1,9 +1,10 @@
 use bald_elf_arch_dynamic::{SH4_ABSOLUTE_PLT0_SIZE, plt_entry_size, plt0_size};
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_PROGBITS, SHT_REL, SHT_RELA};
+use bald_iplt_table::IpltTable;
 use bald_layout_dyn_got::IfuncRouting;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::OutSecs;
-use bald_layout_types::{DynamicMetadata, IpltTable, PltSections};
+use bald_layout_types::{DynamicMetadata, PltSections};
 use bald_script_claim::Claim;
 
 /// The PLT's relocation section and, when there are entries, its sections.

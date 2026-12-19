@@ -14,7 +14,6 @@ bald-wasm-incr-fingerprint.workspace = true
 bald-wasm-room.workspace = true
 bald-wasm-types.workspace = true
 hashbrown.workspace = true
-memchr.workspace = true
 
 [lints]
 workspace = true
