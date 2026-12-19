@@ -113,11 +113,12 @@ jobs:
       fail-fast: false
       matrix:
         part: >-
-          ${{ fromJSON((inputs.arch || 'all') == 'all' && '["amd64-1","amd64-2","i386","arm64"]' ||
-              inputs.arch == 'amd64' && '["amd64-1","amd64-2"]' ||
+          ${{ fromJSON((inputs.arch || 'all') == 'all' && '["amd64-1","amd64-2","amd64-3","amd64-4","i386-1","i386-2","arm64"]' ||
+              inputs.arch == 'amd64' && '["amd64-1","amd64-2","amd64-3","amd64-4"]' ||
+              inputs.arch == 'i386' && '["i386-1","i386-2"]' ||
               format('[{0}]', toJSON(inputs.arch))) }}
     env:
-      GRID_ARCH: ${{ startsWith(matrix.part, 'amd64-') && 'amd64' || matrix.part }}
+      GRID_ARCH: ${{ startsWith(matrix.part, 'amd64-') && 'amd64' || startsWith(matrix.part, 'i386-') && 'i386' || matrix.part }}
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu. known-differences.toml was
     # triaged against these GNU ld, Wine and LLVM builds.
@@ -136,12 +137,12 @@ jobs:
       - uses: ./.github/actions/pinned-ubuntu
         with:
           # Only the i386 grid executes 32-bit Windows programs.
-          i386: ${{ matrix.part == 'i386' }}
+          i386: ${{ startsWith(matrix.part, 'i386-') }}
           rust: 'false'
           packages: >-
             clang llvm binutils-mingw-w64-x86-64 binutils-mingw-w64-i686
             ${{ matrix.part != 'arm64' && 'wine wine64' || '' }}
-            ${{ matrix.part == 'i386' && 'wine32:i386' || '' }}
+            ${{ startsWith(matrix.part, 'i386-') && 'wine32:i386' || '' }}
       - name: Initialize the Wine prefix
         if: matrix.part != 'arm64'
         run: |
@@ -162,11 +163,15 @@ jobs:
           COFF_GRID_WORK: ${{ runner.temp }}/coff-grid
           GRID_PART: ${{ matrix.part }}
         run: |
-          # Each AMD64 worker gets about half the cases and both DLL and EXE outputs.
+          # Partition AMD64 4-way and i386 2-way by output mode so relocated Wine runs stay balanced.
           flags=(--fail-on-untriaged)
           case "$GRID_PART" in
-            amd64-1) flags+=('--filter=-(exe|exe_fixed|dll)$') ;;
-            amd64-2) flags+=('--filter=-(exe_low|exe_reloc|dll_reloc)$') ;;
+            amd64-1) flags+=('--filter=-(exe|exe_fixed)$') ;;
+            amd64-2) flags+=('--filter=-(dll|exe_low)$') ;;
+            amd64-3) flags+=('--filter=-exe_reloc$') ;;
+            amd64-4) flags+=('--filter=-dll_reloc$') ;;
+            i386-1) flags+=('--filter=-(exe|exe_fixed|dll)$') ;;
+            i386-2) flags+=('--filter=-(exe_reloc|dll_reloc)$') ;;
           esac
           scripts/coff-grid/run.sh --arch "$GRID_ARCH" --jobs "$(nproc)" "${flags[@]}"
       - name: Preserve grid report
@@ -177,10 +182,14 @@ jobs:
           path: ${{ runner.temp }}/coff-grid/results/
           if-no-files-found: ignore
 
-  amd64-report:
-    name: PE/COFF report (amd64)
+  arch-report:
+    name: PE/COFF report (${{ matrix.arch }})
     needs: coff-grid
-    if: ${{ !cancelled() && needs.coff-grid.result != 'skipped' && contains(fromJSON('["all","amd64"]'), inputs.arch || 'all') }}
+    if: ${{ !cancelled() && needs.coff-grid.result != 'skipped' && contains(fromJSON('["all","amd64","i386"]'), inputs.arch || 'all') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON((inputs.arch || 'all') == 'all' && '["amd64","i386"]' || format('[{0}]', toJSON(inputs.arch))) }}
     runs-on: ubuntu-24.04
     container:
       image: *grid_image
@@ -196,18 +205,19 @@ jobs:
           rust: 'false'
       - uses: actions/download-artifact@v8
         with:
-          pattern: coff-grid-amd64-*
+          pattern: coff-grid-${{ matrix.arch }}-*
           path: ${{ runner.temp }}/grid-parts
-      - name: Rebuild the full AMD64 report
+      - name: Rebuild the full architecture report
         env:
           COFF_GRID_WORK: ${{ runner.temp }}/coff-grid
+          GRID_ARCH: ${{ matrix.arch }}
         run: |
           mkdir -p "$COFF_GRID_WORK/results"
-          python3 scripts/coff-grid/merge-parts.py amd64 "$RUNNER_TEMP"/grid-parts/coff-grid-amd64-{1,2}/
-          python3 scripts/coff-grid/grid.py report --arch amd64 --fail-on-untriaged
-      - name: Preserve the AMD64 report
+          python3 scripts/coff-grid/merge-parts.py "$GRID_ARCH" "$RUNNER_TEMP"/grid-parts/coff-grid-"$GRID_ARCH"-*/
+          python3 scripts/coff-grid/grid.py report --arch "$GRID_ARCH" --fail-on-untriaged
+      - name: Preserve the architecture report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: coff-grid-amd64
+          name: coff-grid-${{ matrix.arch }}
           path: ${{ runner.temp }}/coff-grid/results/

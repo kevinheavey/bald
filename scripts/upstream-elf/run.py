@@ -24,19 +24,43 @@ HERE = Path(__file__).resolve().parent
 SOURCES = HERE / "sources.sha256"
 PROGRAMS = json.loads((HERE / "programs.json").read_text())
 NIGHTLY = {"libsndfile", "libjpeg-turbo", "coreutils", "toybox"}
-# Start the longest suites first when running packages concurrently so they
-# overlap instead of leaving a single straggler at the end.
-SCHEDULE_ORDER = (
-    "netpbm-free", "coreutils", "toybox", "tiff", "cc65",
-    "libsndfile", "libjpeg-turbo", "nauty", "quickjs",
-    "brotli", "cmark", "giflib", "lzip", "bzip2",
-)
+# Measured nightly run durations (seconds) used for longest-first scheduling
+# and balanced multi-runner sharding.
+PACKAGE_WEIGHTS = {
+    "libjpeg-turbo": 267,
+    "coreutils": 200,
+    "toybox": 157,
+    "netpbm-free": 102,
+    "libsndfile": 84,
+    "nauty": 37,
+    "tiff": 28,
+    "cc65": 18,
+    "brotli": 18,
+    "cmark": 17,
+    "lzip": 9,
+    "quickjs": 7,
+    "giflib": 5,
+    "bzip2": 2,
+}
 BUILD_JOBS = 4
 LOG_PREFIX = ""
 
 
 def jflag():
     return f"-j{BUILD_JOBS}"
+
+
+def shard_packages(selected, shard_index, shard_count):
+    """Deterministically partition packages into shard_count weight-balanced shards."""
+    ordered = sorted(selected, key=lambda name: (-PACKAGE_WEIGHTS.get(name, 10), name))
+    loads = [0] * shard_count
+    buckets = [[] for _ in range(shard_count)]
+    for name in ordered:
+        bucket = min(range(shard_count), key=lambda idx: (loads[idx], idx))
+        loads[bucket] += PACKAGE_WEIGHTS.get(name, 10)
+        buckets[bucket].append(name)
+    chosen = set(buckets[shard_index - 1])
+    return [name for name in selected if name in chosen]
 
 
 def build_tools():
@@ -366,11 +390,20 @@ def main():
     parser.add_argument("--full", action="store_true", help="Run the full Netpbm suite")
     parser.add_argument("--jobs", type=int, default=1,
                         help="Number of upstream packages to build and test concurrently")
+    parser.add_argument("--shard", help="Run shard K/N (1-based) of the selected packages")
     parser.add_argument("--archives", type=Path, default=Path("target/upstream-sources"))
     parser.add_argument("--report", type=Path, default=Path("target/upstream-validation/packages.json"))
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
+    shard = None
+    if args.shard is not None:
+        parts = args.shard.split("/")
+        if len(parts) != 2 or not all(p.isdigit() for p in parts):
+            parser.error("--shard must have the form K/N")
+        shard = (int(parts[0]), int(parts[1]))
+        if shard[1] < 1 or not 1 <= shard[0] <= shard[1]:
+            parser.error("--shard must satisfy 1 <= K <= N")
     # Preserve the ld.lld driver name even when it is a symlink to lld.
     bald = args.bald.absolute()
     reference = shutil.which("ld.lld")
@@ -395,6 +428,10 @@ def main():
     total = 0
     defaults = [p for p in sources if args.extended or p not in NIGHTLY]
     selected = list(dict.fromkeys(args.project or defaults))
+    if shard is not None:
+        selected = shard_packages(selected, shard[0], shard[1])
+        if not selected:
+            parser.error(f"no packages assigned to shard {args.shard}")
     archives = {}
     for package in selected:
         digest, filename = sources[package]
@@ -417,8 +454,7 @@ def main():
             record(*run_package(package, filename, archive, bald, reference, driver, validator, args.full, 4))
     else:
         build_jobs = max(1, (os.cpu_count() or 4) // workers)
-        rank = {name: i for i, name in enumerate(SCHEDULE_ORDER)}
-        ordered = sorted(selected, key=lambda name: rank.get(name, len(rank)))
+        ordered = sorted(selected, key=lambda name: (-PACKAGE_WEIGHTS.get(name, 10), name))
         completed = {}
         next_index = 0
         ctx = multiprocessing.get_context("spawn")

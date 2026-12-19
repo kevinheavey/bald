@@ -121,8 +121,8 @@ jobs:
       matrix:
         shard: >-
           ${{ fromJSON(inputs.shard == 'all' &&
-              '["x86-64","x86-32","arm-32","arm-64","arm-be","riscv-64","powerpc-32","powerpc-64-be","powerpc-le-text","powerpc-le-data","loongarch","s390x","sparc-insn","sparc-field","m68k-sh4"]' ||
-              inputs.shard == 'sparc' && '["sparc-insn","sparc-field"]' ||
+              '["x86-64","x86-32","arm-32","arm-64","arm-be","riscv-64","powerpc-32","powerpc-64-be","powerpc-le-text","powerpc-le-data","loongarch","s390x","sparc-insn","sparc-field-1","sparc-field-2","m68k-sh4"]' ||
+              inputs.shard == 'sparc' && '["sparc-insn","sparc-field-1","sparc-field-2"]' ||
               inputs.shard == 'riscv' && '["riscv-64","riscv-32"]' ||
               inputs.shard == 'arm' && '["arm-32","arm-64","arm-be"]' ||
               inputs.shard == 'powerpc' && '["powerpc-32","powerpc-64-be","powerpc-le-text","powerpc-le-data"]' ||
@@ -164,7 +164,7 @@ jobs:
             powerpc-le-text|powerpc-le-data) arches=ppc64le; triples='powerpc64le-linux-gnu' ;;
             loongarch) arches=loongarch64; triples='loongarch64-linux-gnu' ;;
             s390x) arches=s390x; triples='s390x-linux-gnu' ;;
-            sparc-insn|sparc-field) arches=sparc64; triples='sparc64-linux-gnu' ;;
+            sparc-insn|sparc-field-1|sparc-field-2) arches=sparc64; triples='sparc64-linux-gnu' ;;
             m68k-sh4) arches=m68k,sh4; triples='m68k-linux-gnu sh4-linux-gnu' ;;
             *) exit 1 ;;
           esac
@@ -227,9 +227,11 @@ jobs:
           flags=(--fail-on-untriaged)
           if [[ "$GRID_SHARD" == *-be || "$GRID_SHARD" == riscv-32 ]]; then flags=(); fi
           case "$GRID_SHARD" in
-            # Instruction cases include the long-running SPARC branches. Run
-            # them alongside the larger set of field cases on the other worker.
-            sparc-*) flags+=("--filter=^sparc64-${GRID_SHARD#sparc-}-") ;;
+            # Instruction cases include the long-running SPARC branches; split the
+            # larger field set across two workers so all SPARC shards finish together.
+            sparc-insn) flags+=("--filter=^sparc64-insn-") ;;
+            sparc-field-1) flags+=("--filter=^sparc64-field-.*-(static|nopie|r)$") ;;
+            sparc-field-2) flags+=("--filter=^sparc64-field-.*-(pie|shared)$") ;;
             powerpc-le-*) flags+=("--filter=-${GRID_SHARD##*-}-[^-]+$") ;;
           esac
           scripts/reloc-grid/run.sh --arch "$GRID_ARCHES" --overlap-slow "${flags[@]}"

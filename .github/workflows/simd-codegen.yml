@@ -69,10 +69,6 @@ jobs:
           echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
           echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
           sccache --start-server
-      - name: Test streaming copies, name lookups, hashes and GC ranks
-        run: |
-          cargo test --locked --release -p bald-input-copy-hash -p bald-gc-pre -p bald-output-digest \
-            -p bald-sha256 -p bald-output-bytes -p bald-output-strtab -p bald-input-name -p bald-output-gdb-hash
       # Reuse the release builder so feature selection and compiler flags stay in sync.
       - name: Build and inspect the packaged linker
         env:
@@ -99,6 +95,50 @@ jobs:
         with:
           path: ${{ runner.temp }}/simd-codegen-sccache
           key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+
+  linux-x64-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      options: --init -v /tmp:/tmp --ulimit core=0
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_CACHE_SIZE: 1500M
+      SCCACHE_IDLE_TIMEOUT: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-ubuntu
+        with:
+          disable-host-core-handler: 'false'
+          packages: sccache
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/simd-codegen-sccache
+          key: simd-codegen-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            simd-codegen-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/simd-codegen-sccache"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          sccache --start-server
+      - name: Test streaming copies, name lookups, hashes and GC ranks
+        run: |
+          cargo test --locked --release -p bald-input-copy-hash -p bald-gc-pre -p bald-output-digest \
+            -p bald-sha256 -p bald-output-bytes -p bald-output-strtab -p bald-input-name -p bald-output-gdb-hash
+      - name: Stop compiler cache
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        run: |
+          sccache --show-stats || true
+          sccache --stop-server || true
 
   linux-arm64:
     runs-on: ubuntu-24.04-arm

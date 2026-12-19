@@ -39,6 +39,11 @@ env:
 
 jobs:
   programs:
+    name: Upstream ELF programs (shard ${{ matrix.shard }}/2)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1', '2']
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     container:
@@ -79,29 +84,33 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: '0'
         run: cargo build --locked --no-default-features -p bald-elf
       - name: Test upstream runner and linker driver
+        if: matrix.shard == '1'
         env:
           UPSTREAM_TEST_BALD: target/debug/bald-elf
         run: python3 -m unittest discover -s scripts/upstream-elf -v
       - uses: actions/cache@v5
         with:
           path: target/upstream-sources
-          key: upstream-sources-${{ hashFiles('scripts/upstream-elf/sources.sha256') }}
+          key: upstream-sources-shard-${{ matrix.shard }}-${{ hashFiles('scripts/upstream-elf/sources.sha256') }}
+          restore-keys: |
+            upstream-sources-${{ hashFiles('scripts/upstream-elf/sources.sha256') }}
       - name: Build and test upstream programs with Bald and LLD
         id: packages
         env:
           UPSTREAM_MUTATIONS: ${{ (github.event_name == 'schedule' || inputs.extended) && '1' || '0' }}
         run: >-
-          python3 scripts/upstream-elf/run.py target/debug/bald-elf --require-verified --jobs 2
+          python3 scripts/upstream-elf/run.py target/debug/bald-elf --require-verified
+          --jobs 2 --shard ${{ matrix.shard }}/2
           ${{ inputs.full && '--full' || '' }}
           ${{ (github.event_name == 'schedule' || inputs.extended) && '--extended' || '' }}
       - name: Set up uv for LLVM test tools
-        if: ${{ !cancelled() && steps.packages.outcome != 'skipped' && (github.event_name == 'schedule' || inputs.extended) }}
+        if: ${{ !cancelled() && matrix.shard == '2' && steps.packages.outcome != 'skipped' && (github.event_name == 'schedule' || inputs.extended) }}
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           resolution-strategy: lowest
           enable-cache: false
       - name: Capture and test LLVM MultiSource applications
-        if: ${{ !cancelled() && steps.packages.outcome != 'skipped' && (github.event_name == 'schedule' || inputs.extended) }}
+        if: ${{ !cancelled() && matrix.shard == '2' && steps.packages.outcome != 'skipped' && (github.event_name == 'schedule' || inputs.extended) }}
         env:
           UPSTREAM_MUTATIONS: '1'
         run: bash scripts/upstream-elf/llvm-applications.sh target/debug/bald-elf
@@ -109,7 +118,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: upstream-validation-${{ github.run_id }}-${{ github.run_attempt }}
+          name: upstream-validation-shard-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: target/upstream-validation/*.json
           if-no-files-found: warn
       - name: Stop compiler cache and report statistics
@@ -124,7 +133,7 @@ jobs:
           fi
           sccache --stop-server || true
       - name: Save compiler cache
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        if: ${{ !cancelled() && matrix.shard == '1' && github.event_name != 'pull_request' && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/upstream-elf-sccache
