@@ -75,8 +75,10 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
   scan for arbitrary input bytes and a given discard callback result.
   A separate theorem connects complete tokens to the standalone parser.
 * [Program headers](dyn-headers.md) compare 13 compiler layouts with
-  both ABI tables. Separate proofs read the reservation sum and the GNU
-  and LLD iterator chains from the compiled writer.
+  both ABI tables. Functional proofs cover the PT_PHDR decision after
+  interpreter filtering, four record sizes across 21 ELF targets and the
+  debug-section room calculation. Separate proofs read the reservation
+  sum and the GNU and LLD iterator chains from the compiled writer.
 * [Relocation records](dyn-wire.md) prove both ELF32 conversions,
   including the first failing field, record stride and architecture
   accessors for all 21 targets. The caller checks cover cursor updates,

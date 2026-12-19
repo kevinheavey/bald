@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=07f820fd375b774b0e2062a7e686629e4845f7d0
+pin=6fd1149c43a18458c5fcc7dd15e55f7c67e46a92
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -147,7 +147,7 @@ control_check() {
     audit_modules HeaderFloor short_eq floor_eq
     modules=(HeaderVisibility)
     audit_modules HeaderVisibility interpreter_eq
-    run_wave control_restart_gates lto_resolution control_shard_guards
+    run_wave header_layout control_restart_gates lto_resolution control_shard_guards
     # These checks only read the compiled modules. Keep each Lean process
     # independent so a failed proof or mutation test fails the whole batch.
     printf '%s\n' Dispatch Transaction Publication Movement Selection Allocation Retention Planner \
@@ -331,6 +331,20 @@ tls_layout() {
     cp "$v/DynTlsLayoutMir.lean" "$src"/{DynTlsFilter,DynTlsLoop,DynTlsRefines}.lean .
     local modules=(LayoutSegments DynTlsLayoutMir DynTlsFilter DynTlsLoop DynTlsRefines)
     audit_modules Relr.Dynamic.TlsLayout.Extracted layout reservation
+}
+
+# Needs both the compiled target model from wire and the filter from prepare.
+header_layout() {
+    translate header_phdr layout-segments --start-from crate::has_phdr_header --include bald_args_elf
+    # Let rustc evaluate ELF32/ELF64. Records.lean independently checks the
+    # initializers and their field offsets against rustc's record layouts.
+    translate header_sizes layout-placement --consts values --include bald_elf_types \
+        --include bald_elf_abi --start-from crate::ehdr_size --start-from crate::phdr_size \
+        --start-from crate::shdr_size --start-from crate::sym_size
+    translate layout_unloaded layout-unloaded --start-from crate::room
+    cp "$src/DynHeaderRefines.lean" .
+    local modules=(HeaderPhdr HeaderSizes LayoutUnloaded DynHeaderRefines)
+    audit_modules Relr.Dynamic.Headers.Extracted programHeader sizes slack
 }
 
 placement() {

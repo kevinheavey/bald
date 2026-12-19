@@ -32,7 +32,14 @@ def linked (caller callback : Table) : Bool := Id.run do
       (339,"_562",.other "&(*_7.image)"),(339,"_563",.other "&_7.lld"),
       (339,"_561",.construct ty none [.move "_562" .other,.move "_563" .other]),
       (339,"_545",.call "core::option::{core::option::Option<T>}::filter"
-        [.move "_546" .other,.move "_561" .other])] &&
+        [.move "_546" .other,.move "_561" .other]),
+      (340,"_566",.other "&_545"),
+      (340,"_565",.call "core::option::{core::option::Option<T>}::is_some" [.move "_566" .other]),
+      (341,"_567",.use (.copy "_7.lld" .bool)),
+      (341,"_568",.use (.copy "(*_7.image).magic" .other)),
+      (341,"_569",.use (.copy "(*_7.image).headerless" .bool)),
+      (341,"_564",.call "bald_layout_segments::has_phdr_header"
+        [.move "_565" .bool,.move "_567" .bool,.move "_568" .other,.move "_569" .bool])] &&
     Observe.writes callback [
       (3,"_7",.other "&(*_1._0).magic"),(3,"_8",.other "&(*_9)"),
       (3,"_5",.call "bald_args_elf::{impl core::cmp::PartialEq<bald_args_elf::Magic> for bald_args_elf::Magic}::eq"
@@ -54,8 +61,11 @@ private def flags (f : Features) : String → Bool
   | "nmagic" => f.nmagic
   | _ => false
 
-theorem interpreter_eq (f : Features) :
-    recover.map (fun e => f.interp && e.eval (flags f)) = some (interpreter f) := by
+def filtered (f : Features) :=
+  recover.map (fun e => f.interp && e.eval (flags f))
+
+theorem interpreter_eq (f : Features) : filtered f = some (interpreter f) := by
+  unfold filtered
   have tree : recover = some (.branch (.input "lld")
       (.branch (.input "headerless") (.neg (.const true)) (.neg (.input "nmagic")))
       (.const true)) := by decide +kernel
