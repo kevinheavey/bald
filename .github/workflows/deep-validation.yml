@@ -355,19 +355,39 @@ jobs:
           [[ "$rc0" == 0 && "$rc1" == 0 ]]
           tools=(--linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
                  --snapshot "$PWD/target/release/examples/link_snapshot")
-          for package in bald-lto-build bald-elf; do
-            python3 scripts/verify-validator-cargo-build.py "${tools[@]}" --package "$package" \
-              --json "$probes/$package-links.json"
-          done
+          python3 scripts/verify-validator-cargo-build.py "${tools[@]}" --package bald-lto-build \
+            --json "$probes/bald-lto-build-links.json" >"$probes/build-lto.log" 2>&1 &
+          p_lto=$!
+          python3 scripts/verify-validator-cargo-build.py "${tools[@]}" --package bald-elf \
+            --json "$probes/bald-elf-links.json" >"$probes/build-elf.log" 2>&1 &
+          p_elf=$!
+          rc_lto=0 rc_elf=0
+          wait "$p_lto" || rc_lto=$?
+          cat "$probes/build-lto.log"
+          wait "$p_elf" || rc_elf=$?
+          cat "$probes/build-elf.log"
+          [[ "$rc_lto" == 0 && "$rc_elf" == 0 ]]
           wait "$crate_pid"
           echo "f77b8032dc584527975f34aa5a897d0ef5a785573fda778771a614ff9da501d9  $crate" | sha256sum -c -
           tar -xzf "$crate" -C "$probes"
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path "$probes/ripgrep-14.1.1/Cargo.toml"
-          python3 scripts/verify-validator-ripgrep.py "${tools[@]}" --ripgrep-crate "$crate" --json "$probes/rg-dev.json"
+          python3 scripts/verify-validator-ripgrep.py "${tools[@]}" --ripgrep-crate "$crate" \
+            --json "$probes/rg-dev.json" >"$probes/rg-dev.log" 2>&1 &
+          p_rg_dev=$!
           python3 scripts/verify-validator-ripgrep.py "${tools[@]}" --ripgrep-crate "$crate" --release \
-            --json "$probes/rg-release.json"
+            --json "$probes/rg-release.json" >"$probes/rg-release.log" 2>&1 &
+          p_rg_rel=$!
           python3 scripts/capture-validator-cargo.py "${tools[@]}" --package bald-lto-build \
-            --destination "$probes/cli" --json "$probes/cli.json" --runs 0
+            --destination "$probes/cli" --json "$probes/cli.json" --runs 0 >"$probes/cli-cap.log" 2>&1 &
+          p_cap=$!
+          rc_rg_dev=0 rc_rg_rel=0 rc_cap=0
+          wait "$p_rg_dev" || rc_rg_dev=$?
+          cat "$probes/rg-dev.log"
+          wait "$p_rg_rel" || rc_rg_rel=$?
+          cat "$probes/rg-release.log"
+          wait "$p_cap" || rc_cap=$?
+          cat "$probes/cli-cap.log"
+          [[ "$rc_rg_dev" == 0 && "$rc_rg_rel" == 0 && "$rc_cap" == 0 ]]
           pin="$(jq -er .pin "$probes/cli.json")"
           python3 scripts/verify-validator-cargo-edits.py "${tools[@]}" --package bald-lto-build \
             --capture "$probes/cli" --pin "$pin" --share-inputs --stale-controls \

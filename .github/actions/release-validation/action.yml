@@ -124,6 +124,8 @@ runs:
     - name: Verify ELF dependencies and build the native helper
       if: runner.os == 'Linux' && inputs.group == 'elf'
       shell: bash
+      env:
+        CARGO_PROFILE_DEV_DEBUG: '0'
       run: |
         cargo test --locked -p bald-test-support-base --test standalone_dependencies -- --ignored
         cargo run --quiet --locked -p bald-lto-build -- --output "$RUNNER_TEMP/release-binaries/libbald-lto.so"

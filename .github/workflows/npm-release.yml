@@ -185,7 +185,7 @@ jobs:
             export CARGO_BUILD_BUILD_DIR=D:/b
           fi
           rustup toolchain install
-          cargo build --locked -p bald-npm-release --target-dir target
+          CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p bald-npm-release --target-dir target
           if [ "$RUNNER_OS" = Windows ]; then
             ./target/debug/bald-npm-release.exe build "$PLATFORM"
           else

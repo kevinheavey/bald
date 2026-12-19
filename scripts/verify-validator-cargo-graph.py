@@ -168,20 +168,31 @@ def changed_object(before, current):
 
 
 def check_edit(args, label, row, old, current, archives):
+    from concurrent.futures import ThreadPoolExecutor
+
     name = row["target"]
-    row["stale"] = reject_predecessor(args, old[0], current[0])
+    tasks = [("stale", reject_predecessor, (args, old[0], current[0]))]
     if label == "dependency" or (label in MACRO_EDITS and name in APPS):
         lib = "bald_bench_support" if name == BENCH else "bald_validate_capture"
         archive, = [p for p, (target, _) in archives.items() if target == lib]
         reason = "missing aligned" if label == "dependency" else "unrelocated byte"
-        row["stale_archive"] = reject_old_input(args, old, current, archive, reason)
+        tasks.append(("stale_archive", reject_old_input, (args, old, current, archive, reason)))
     if label in MACRO_EDITS and name in (BENCH, DERIVE):
         obj = changed_object(old, current)
         reason = "missing aligned" if name == DERIVE else "unrelocated byte"
-        row["stale_object"] = reject_old_input(args, old, current, obj, reason)
+        tasks.append(("stale_object", reject_old_input, (args, old, current, obj, reason)))
         row["changed_object"] = obj.name
     if name == DERIVE:
-        row["stale_metadata"] = reject_old_input(args, old, current, Path("rmeta.o"), "wrong .rustc metadata")
+        tasks.append(("stale_metadata", reject_old_input, (args, old, current, Path("rmeta.o"), "wrong .rustc metadata")))
+
+    if len(tasks) == 1:
+        key, fn, fn_args = tasks[0]
+        row[key] = fn(*fn_args)
+    else:
+        with ThreadPoolExecutor(max_workers=min(4, len(tasks))) as pool:
+            futs = [(key, pool.submit(fn, *fn_args)) for key, fn, fn_args in tasks]
+            for key, fut in futs:
+                row[key] = fut.result()
 
 
 def materialize(source, original, directory, output, target, *, stable_name=None):
@@ -302,22 +313,37 @@ def publications(args, driver, output, name, stages, *, stable_name=None, interr
             interrupted = pinned(previous, previous_pin)
             interrupted["output_sha256"] = saved["output_sha256"]
             require(interrupted == saved, "recovery changed inputs or command")
+        from concurrent.futures import ThreadPoolExecutor
+
         if route == "startup":
             baseline = None
-        row = cargo.capture.survey.replay(name, dest, digest, args, after=baseline)
-        require(row["status"] == "verified" and not row["blockers"], f"{label} {row}")
+        stale_args = None
+        if label not in ("noop", "restart"):
+            if label == "recovery":
+                # The interrupted output already has the new semantics. Only
+                # the image from before the edit is necessarily stale.
+                stale_args = (args, directory / "cold", dest)
+            elif previous:
+                stale_args = (args, previous, dest, baseline)
+        if stale_args is not None and getattr(args, "runs", 0) == 0:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                row_fut = pool.submit(cargo.capture.survey.replay, name, dest, digest, args, after=baseline)
+                stale_fut = pool.submit(reject_predecessor, *stale_args)
+                row = row_fut.result()
+                require(row["status"] == "verified" and not row["blockers"], f"{label} {row}")
+                stale_verdict = stale_fut.result()
+        else:
+            row = cargo.capture.survey.replay(name, dest, digest, args, after=baseline)
+            require(row["status"] == "verified" and not row["blockers"], f"{label} {row}")
+            stale_verdict = reject_predecessor(*stale_args) if stale_args is not None else None
         row.update(stage=label, route=route, changed=changed, output_sha256=saved["output_sha256"],
                    cargo_pin=pin, fallback=fallback)
         if fallback and (detail := edits.replacement_reason(run.stderr)):
             row["replacement"] = detail
         if label in ("noop", "restart"):
             require(row["output_sha256"] == last_digest, "null link changed image")
-        elif label == "recovery":
-            # The interrupted output already has the new semantics. Only
-            # the image from before the edit is necessarily stale.
-            row["stale"] = reject_predecessor(args, directory / "cold", dest)
-        elif previous:
-            row["stale"] = reject_predecessor(args, previous, dest, baseline)
+        elif stale_verdict is not None:
+            row["stale"] = stale_verdict
         if route == "startup":
             baseline = (dest, digest)
         previous, previous_pin, last_digest = dest, digest, row["output_sha256"]
@@ -502,13 +528,29 @@ def verify(args, outputs):
                 exercise(file, name, label, probe)
         previous = programs
         report["stages"].append(stage)
-    report["incremental"] = {
-        DERIVE: derive_history(args, driver, outputs, probe, histories[DERIVE], histories[BENCH], archives)
-    }
-    shutil.rmtree(args.work / DERIVE)
-    for name in sorted(APPS):
-        report["incremental"][name] = incremental(args, driver, outputs / name, probe, name, histories[name])
-        shutil.rmtree(args.work / name)
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run_derive():
+        local_args = argparse.Namespace(**vars(args))
+        try:
+            return derive_history(local_args, driver, outputs, probe, histories[DERIVE], histories[BENCH], archives)
+        finally:
+            shutil.rmtree(args.work / DERIVE, ignore_errors=True)
+
+    def run_app(name):
+        local_args = argparse.Namespace(**vars(args))
+        try:
+            return incremental(local_args, driver, outputs / name, probe, name, histories[name])
+        finally:
+            shutil.rmtree(args.work / name, ignore_errors=True)
+
+    app_names = sorted(APPS)
+    with ThreadPoolExecutor(max_workers=min(4, 1 + len(app_names))) as pool:
+        derive_fut = pool.submit(run_derive)
+        app_futs = {name: pool.submit(run_app, name) for name in app_names}
+        report["incremental"] = {DERIVE: derive_fut.result()}
+        for name in app_names:
+            report["incremental"][name] = app_futs[name].result()
     if args.commit_crash:
         report["recovery"] = recover_consumers(args, driver, outputs, probe, histories)
     require(report["validator_sha256"] == sha256_file(args.validator), "validator changed")

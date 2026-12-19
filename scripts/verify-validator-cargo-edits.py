@@ -98,33 +98,45 @@ def prepare(args, original):
             cmd.extend(["--extern", crate + "=" + str(lib)])
         return cmd, dict(env, CARGO_PKG_VERSION=version), source / "src"
 
-    cmd, variables, src = compiler(args.package)
-    new_version = "1.0.1+incremental.validation.20261213" if args.grow_leaf else "1.0.1"
-    leaf = work / src / "main.rs"
-    source = leaf.read_text()
-    for label, version in [("base", "1.0.0"), ("edited", new_version)]:
-        if args.edit_function:
-            helper = (label == "edited") == (args.edit_function == "add")
-            leaf.write_text(helper_edit(source) if helper else source)
-        subprocess.run([*cmd, "--crate-type=bin", "--emit=obj", "-o", label + ".o", src / "main.rs"],
-                       cwd=work, env=dict(variables, CARGO_PKG_VERSION=version), check=True, timeout=120)
-    require(sha256_file(work / "base.o") != sha256_file(work / "edited.o"), "leaf edit did not change code")
+    from concurrent.futures import ThreadPoolExecutor
 
-    cmd, variables, src = compiler(dep)
-    archive = "lib" + dep.replace("-", "_") + extra + ".rlib"
-    before = members(libs / archive)
-    for label in ["base", "edited"]:
-        if label == "edited":
-            path = work / src / filename
-            source = path.read_text()
-            require(old in source, "missing dependency edit site")
-            path.write_text(source.replace(old, new))
-        subprocess.run([*cmd, "--crate-type=lib", "--emit=metadata,link", "-Cmetadata=" + metadata,
-                        "-Cextra-filename=" + extra, "--out-dir", label, src / "lib.rs"],
-                       cwd=work, env=variables, check=True, timeout=120)
-        actual = members(work / label / archive)
-        require(before.keys() == actual.keys() and (actual == before) == (label == "base"),
-                f"{label} native members disagree with edit contract")
+    new_version = "1.0.1+incremental.validation.20261213" if args.grow_leaf else "1.0.1"
+
+    def build_leaf():
+        cmd, variables, src = compiler(args.package)
+        leaf = work / src / "main.rs"
+        source = leaf.read_text()
+        for label, version in [("base", "1.0.0"), ("edited", new_version)]:
+            if args.edit_function:
+                helper = (label == "edited") == (args.edit_function == "add")
+                leaf.write_text(helper_edit(source) if helper else source)
+            subprocess.run([*cmd, "--crate-type=bin", "--emit=obj", "-o", label + ".o", src / "main.rs"],
+                           cwd=work, env=dict(variables, CARGO_PKG_VERSION=version), check=True, timeout=120)
+        require(sha256_file(work / "base.o") != sha256_file(work / "edited.o"), "leaf edit did not change code")
+
+    def build_dep():
+        cmd, variables, src = compiler(dep)
+        archive = "lib" + dep.replace("-", "_") + extra + ".rlib"
+        before = members(libs / archive)
+        for label in ["base", "edited"]:
+            if label == "edited":
+                path = work / src / filename
+                source = path.read_text()
+                require(old in source, "missing dependency edit site")
+                path.write_text(source.replace(old, new))
+            subprocess.run([*cmd, "--crate-type=lib", "--emit=metadata,link", "-Cmetadata=" + metadata,
+                            "-Cextra-filename=" + extra, "--out-dir", label, src / "lib.rs"],
+                           cwd=work, env=variables, check=True, timeout=120)
+            actual = members(work / label / archive)
+            require(before.keys() == actual.keys() and (actual == before) == (label == "base"),
+                    f"{label} native members disagree with edit contract")
+        return archive
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        leaf_fut = pool.submit(build_leaf)
+        dep_fut = pool.submit(build_dep)
+        leaf_fut.result()
+        archive = dep_fut.result()
     (work / "driver").mkdir()
     (work / "driver/ld.bfd").symlink_to(args.linker)
     names = ("base.o", "edited.o", "libs/" + archive, "edited/" + archive)
@@ -539,7 +551,31 @@ def run_stages(args):
             save_json(check, report)
         growing = initial.get("grow_leaf") or initial.get("edit_function")
         after = baseline(args, report["stages"], label, growing=growing)
-        row = survey.replay(label, directory, stage["pin"], args, after=after)
+        # Require a second stale control when a structural fallback is
+        # followed by an archive edit. The new baseline is the full leaf.
+        control_required = args.stale_controls or args.expect_function_fallback
+        run_stale = control_required and label in ("leaf", "dependency")
+        stale_prior = after
+        if run_stale and label == "dependency" and stage["route"] == "startup":
+            stale_prior = baseline(args, report["stages"], "leaf", growing=growing)
+
+        if run_stale and getattr(args, "runs", 0) == 0:
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                row_fut = pool.submit(survey.replay, label, directory, stage["pin"], args, after=after)
+                ctrl_fut = pool.submit(stale_control, args, previous, directory, after=stale_prior)
+                row = row_fut.result()
+                ctrl_result = None
+                ctrl_exc = None
+                try:
+                    ctrl_result = ctrl_fut.result()
+                except Exception as exc:
+                    ctrl_exc = exc
+        else:
+            row = survey.replay(label, directory, stage["pin"], args, after=after)
+            ctrl_result = None
+            ctrl_exc = None
         require(sha256_file(args.validator) == report["validator_sha256"], "validator changed during replay")
         stage["validation"] = row
         if check:
@@ -549,17 +585,13 @@ def run_stages(args):
             result = 2
         elif row["status"] != "verified" or row["blockers"]:
             return 1
-        # Require a second stale control when a structural fallback is
-        # followed by an archive edit. The new baseline is the full leaf.
-        control_required = args.stale_controls or args.expect_function_fallback
-        if row["status"] == "verified" and control_required and label in ("leaf", "dependency"):
-            # A fresh dependency link discards prior slots, but the stale
-            # executable still needs its own geometry checked. Otherwise a
-            # lost baseline could masquerade as evidence against the edit.
-            prior = after
-            if label == "dependency" and stage["route"] == "startup":
-                prior = baseline(args, report["stages"], "leaf", growing=growing)
-            control = stage["stale"] = stale_control(args, previous, directory, after=prior)
+        if row["status"] == "verified" and run_stale:
+            if ctrl_exc is not None:
+                raise ctrl_exc
+            control = stage["stale"] = (
+                ctrl_result if ctrl_result is not None
+                else stale_control(args, previous, directory, after=stale_prior)
+            )
             require(sha256_file(args.validator) == report["validator_sha256"], "validator changed during control")
             if check:
                 save_json(check, report)
