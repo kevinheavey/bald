@@ -58,6 +58,8 @@ def main() -> int:
             "cpv": r["cpv"],
             "build_system": r["build_system"],
             "stratum": meta["stratum"],
+            # Set for a package retried from an earlier run's skip.
+            "rerun_of": meta.get("rerun_of"),
             "reference_mode": r["mode"],
             "status": r["status"],
             "reason": r.get("reason"),
