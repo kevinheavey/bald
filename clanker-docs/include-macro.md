@@ -88,3 +88,36 @@ added 19 small crates, and the baseline fell to 58 uses in 42 files. When a
 crate's tests can't stay in its `src/` because of the limit, split the crate.
 Don't move the tests to `tests/` behind `include!`, and don't widen visibility
 only so that integration tests can reach private items.
+
+## The last uses
+
+The rest went on 2026-12-19 too, and the baseline is now empty. How each
+kind was handled:
+
+- **Shared with a Loom model.** `bald-output-populate` keeps its model in
+  `src/control/loom_model.rs` under `cfg(all(test, loom))`, and switches its
+  primitives in `src/loom_sync.rs`. The jobserver's token loop moved to
+  `bald-jobserver-tokens`, behind a `Jobserver` trait that its Loom test
+  implements. Run them with
+  `CARGO_TARGET_DIR=target/loom RUSTFLAGS="--cfg loom" cargo test -p CRATE`
+  (`cfg(loom)` is in the workspace's check-cfg list).
+- **Tests that included `src/`.** They became `#[cfg(test)]` modules, or the
+  code moved to a crate that the test can depend on (`bald-gc-closure`,
+  `bald-args-parse-pe`, `bald-test-support-dyn-info`, and
+  `bald_llvm_yaml::walk`).
+- **`verification/` probes.** A probe links the crate as an `--extern`
+  (through `link_probe.build_probe`) and uses its public items. Where a
+  driver needs to change production code, it copies the source by markers
+  and declares it with `mod`, as `relr_native.py` does for `in_place`.
+  `bald-elf-replace-dynsym`'s `imports` module became public so the
+  incremental probe could use it. The GC observer reads `GcPre` and the ring
+  table through public accessors instead of `GcGraphView`'s private fields.
+
+Aeneas pins items by path and MIR: see `verification/aeneas/control/*.txt`
+and `control.sha256`. Moving `Requirements::encode`, `in_place` or
+`select_live_inputs` to another crate or module, or changing their bodies,
+breaks `scripts/check-aeneas.sh` and the Lean proofs, so check those lists
+before you move anything. `in_place` stayed in `bald-elf-replace-tables/src/lib.rs`
+and the dynsym `imports` module stayed where it was for this reason. Aeneas
+isn't installed in the cloud sessions, so `.github/workflows/aeneas.yml` is
+the only place it runs.

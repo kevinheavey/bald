@@ -83,6 +83,20 @@ pub struct Grouped {
 }
 
 impl Grouped {
+    /// Number the fragments of `inputs` merge inputs, scanned as `groups`.
+    fn new(groups: Vec<Group>, inputs: usize) -> Self {
+        let mut frag_start = Vec::with_capacity(inputs + 1);
+        let mut at = 0usize;
+        for group in &groups {
+            for &count in &group.counts {
+                frag_start.push(at);
+                at += count as usize;
+            }
+        }
+        frag_start.push(at);
+        Grouped { groups, frag_start }
+    }
+
     #[inline]
     pub fn fragments(&self, input: usize) -> usize {
         self.frag_start[input + 1] - self.frag_start[input]
@@ -111,7 +125,7 @@ pub fn scan(par: &bald_par::Par, files: &[FileRef<'_>], merge_inputs: &[InputSec
     let Some(groups) = groups.into_iter().collect::<Option<Vec<Group>>>() else {
         return Ok(None);
     };
-    Ok(Some(include!("publish.rs")))
+    Ok(Some(Grouped::new(groups, merge_inputs.len())))
 }
 
 /// Scan `merge_inputs` in groups. `None` when a fragment is too long for the

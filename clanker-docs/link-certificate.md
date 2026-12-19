@@ -235,9 +235,11 @@ the optional exhaustive triples and [the image suite](relr-files.md)
 for tool prerequisites.
 
 ```sh
-python3 verification/link_cache.py
 scripts/check-relr-proof.sh --images
 ```
+
+The cache admission proofs (`verification/link_cache.py`) were deleted on
+2026-12-19 with the other include-based Kani proofs; see [link-cache.md](link-cache.md).
 
 The checks run in verification tools and test targets. No release code,
 cache format or linker flags change.

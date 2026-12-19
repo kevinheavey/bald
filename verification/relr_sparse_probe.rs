@@ -6,9 +6,10 @@ use bald_elf_types::{DT_RELA, DT_RELASZ};
 use bald_par::Par;
 use rayon::prelude::*;
 
-// The production function and the ELF fixture are copied intact into
-// the temporary directory, alongside this driver.
-include!("in_place.rs");
+// relr_native.py writes the production module, possibly mutated, next to
+// this driver, and appends the ELF fixture.
+mod in_place;
+use in_place::in_place;
 
 fn run(par: &Par, split: usize, count: usize, same: bool, room: u64, new: &[u64]) {
     let (bytes, mut state) = fixture::empty(62);

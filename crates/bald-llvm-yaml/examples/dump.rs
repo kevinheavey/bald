@@ -2,7 +2,7 @@
 //! LLVM's (scripts/difftest-llvm-yaml.py --compare).
 use std::io::{Read, Write};
 
-include!("../tests/llvm/dump.rs");
+use bald_llvm_yaml::walk::dump;
 
 fn main() {
     let mut input = Vec::new();

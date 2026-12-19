@@ -85,6 +85,13 @@ rows. Run the actual proofs separately with
   `bald-elf-replace-tables`, `bald-fast-relink-commit`,
   `bald-layout-script-segments`, `bald-layout-veneer`, `bald-reloc` and
   `bald-wasm-replace-image`. PUB2 lost its only evidence and is Open.
+- The last `include!` uses went the same way: 44 more harnesses and 10
+  compositions (X14–X16 and X26–X27 in `bald-gc-mark`'s closure, X44,
+  X110–X111, X148 and X155), plus the `verification/` link-cache and
+  Mach-O replay probes. MEM1, INIT2 and DRV3 went back to Open and INIT1
+  to Partial. The GC closure's native mutation replay now runs against
+  `bald-gc-closure`, and X213 moved with the PE options to
+  `bald-args-parse-pe`.
 - Close a row only with a linked production path, an independent oracle,
   stated bounds and assumptions, reachable witnesses for the material
   branches and a passing Kani run with unwind checks enabled. Record the
@@ -1317,7 +1324,7 @@ the fraction of all bugs ruled out.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
-| MEM1 | S | Sufficient | [parallel-write::par_flatten](../crates/bald-parallel-write/src/lib.rs#L328) | [three_parts_move_each_token_to_its_serial_position](../crates/bald-parallel-write/src/proofs.rs#L7) | Check the actual split and move schedule for three parts of lengths 0–3. Each input element must move exactly once to its serial offset and every exposed slot must be written. Track ownership with distinct tokens. Check non-Copy drops in a separate Rust test. |
+| MEM1 | S | Open | [parallel-write::par_flatten](../crates/bald-parallel-write/src/lib.rs#L328) | — | Check the actual split and move schedule for three parts of lengths 0–3. Each input element must move exactly once to its serial offset and every exposed slot must be written. Track ownership with distinct tokens. Check non-Copy drops in a separate Rust test. |
 | MEM2 | S | Sufficient | [layout-assign-symbols::compact_global_records](../crates/bald-layout-assign-symbols/src/lib.rs#L137) | [optional_records_preserve_order_and_origin](../crates/bald-layout-assign-symbols/src/proofs.rs#L7) | A missing slot or mismatched origin changes a symbol. Specialize the chunk size to two. With four optional records and a permutation, prove a stable local-first partition, exact local count, unique writes and matching origin identities in both recording modes. |
 | MEM3 | S | Open | [input-relocations::install](../crates/bald-input-relocations/src/lib.rs#L100) | — | Track the one-based slot table and initialized prefix for three sections in arbitrary valid order. Only installed sections may read rows, including after replacing one table. Check duplicate rejection at the caller before entering the unchecked prefix conversion. |
 | MEM4 | S | Open | [elf-crel::compact_rows](../crates/bald-elf-crel/src/lib.rs#L122) | — | Extend field arithmetic to two complete compact rows and every truncated suffix. On success each exposed slot must be initialized exactly once and agree with the full-width decoder. On fallback or error no partially filled compact view may escape. Repeat for the full vector before length publication. |
@@ -1406,7 +1413,7 @@ the fraction of all bugs ruled out.
 | --- | --- | --- | --- | --- | --- |
 | DRV1 | S | Open | [llvm-lto-policy::ordered](../crates/bald-llvm-lto-policy/src/resolution.rs#L6) | — | Two modules with two symbols each. Compare named and ordered resolution encodings with a per-file reference, including differing symbol orders. Reject wrong module counts, wrong ordered lengths and missing required mappings. Preserve the discarded-symbol exception. |
 | DRV2 | A | Sufficient | [driver-options-trie::lookup](../crates/bald-driver-options-trie/src/lib.rs#L25) | [lookup_matches_each_grammar_independently](../crates/bald-driver-options-trie/src/proofs.rs#L18) | Three overlapping option spellings with a short alias and a long equals form. Compare the two returned masks to a linear matcher for each participating grammar. Check exact-name priority and the longest joined prefix. |
-| DRV3 | A | Sufficient | [response::expand_cli](../crates/bald-response/src/lib.rs#L229) | [native_response_expansion_opens_the_readable_file_or_retains_the_missing_filename](../crates/bald-response/tests/native_response_ownership.rs#L388) · [outer_files_produce_exact_response_frames](../crates/bald-response/tests/native_response_ownership.rs#L567) · [empty_child_response_still_returns_a_frame](../crates/bald-response/tests/native_response_ownership.rs#L627) · [ordinary_child_response_has_two_words](../crates/bald-response/tests/native_response_ownership.rs#L601) · [cli_dispatch_supplies_the_initial_expansion_state](../crates/bald-response/tests/native_response_ownership.rs#L439) · [missing_child_response_retains_the_decoded_marker](../crates/bald-response/tests/native_response_ownership.rs#L653) · [empty_child_resumes_the_outer_tokens](../crates/bald-response/tests/native_response_ownership.rs#L712) · [outer_escaped_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L800) · [escaped_references_preserve_expansion_order](../crates/bald-response/tests/native_response_ownership.rs#L728) · [missing_escaped_marker_stays_literal](../crates/bald-response/tests/native_response_ownership.rs#L720) · [nested_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L821) · [nested_response_files_splice_tokens_in_place](../crates/bald-response/tests/native_response_ownership.rs#L704) · [missing_outer_file_preserves_the_entire_command](../crates/bald-response/tests/native_response_ownership.rs#L736) · [outer_plain_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L777) · [decoded_child_response_has_two_words](../crates/bald-response/tests/native_response_ownership.rs#L679) · [decoded_prefix_survives_child_tokens](../crates/bald-response/tests/native_response_ownership.rs#L841) · [escaped_word_stops_at_the_outer_tail](../crates/bald-response/tests/native_response_ownership.rs#L491) · [empty_child_has_no_response_tokens](../crates/bald-response/tests/native_response_ownership.rs#L861) | Check two-level expansion for five fixed Unix ld.lld commands with fixture reads. Connect CLI dispatch, file expansion, tokenization and the shared traversal using checked storage and verified transitions. Compare every output token, including escaped markers, missing files and an empty child. |
+| DRV3 | A | Open | [response::expand_cli](../crates/bald-response/src/lib.rs#L229) | — | Check two-level expansion for five fixed Unix ld.lld commands with fixture reads. Connect CLI dispatch, file expansion, tokenization and the shared traversal using checked storage and verified transitions. Compare every output token, including escaped markers, missing files and an empty child. |
 | DRV4 | A | Sufficient | [eh-frame-rewrite::locations](../crates/bald-eh-frame-rewrite/src/cfi.rs#L19) | [skip_expression](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L31) · [skip_leb](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L36) · [mixed_operands_preserve_set_location_offsets](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L45) | An expression or LEB skip can change which later bytes are rewritten. Compose two mixed CFI instructions and a set-location operand. Compare recorded offsets to an independent walk and reject each truncated operand. |
 | DRV5 | A | Sufficient | [eh-frame-read::next](../crates/bald-eh-frame-read/src/lib.rs#L186) | [dwarf32](../crates/bald-eh-frame-read/src/proofs.rs#L57) · [dwarf64](../crates/bald-eh-frame-read/src/proofs.rs#L62) · [mixed_formats_advance_to_the_terminator_or_fail_once](../crates/bald-eh-frame-read/src/proofs.rs#L68) | Feed one short and one extended record in sequence followed by a terminator. Check the second cursor, ID width and termination on every cut. Reject lengths that cannot be represented without wrapping. |
 | DRV6 | A | Sufficient | [bumpalloc-classes::class_of](../crates/bald-bumpalloc-classes/src/lib.rs#L17) | [least_sufficient_bucket](../crates/bald-bumpalloc-classes/src/proofs.rs#L2) | Every positive request through the magazine limit selects the least sufficient class. Reclassifying the resulting capacity preserves the class. |
@@ -1493,11 +1500,11 @@ preparation paths matched the previous implementations.
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
 | ALT1 | C | Unsuitable | [atomic-write::replace_impl](../crates/bald-atomic-write/src/lib.rs#L26) | [ordinary_publication_preserves_the_previous_generation_on_error](../crates/bald-atomic-write/src/proofs.rs#L146) · [exchange_or_fallback_publishes_once_and_cleans_up](../crates/bald-atomic-write/src/proofs.rs#L151) | Kani checks publication order, errors and cleanup assuming atomic filesystem operations. Fault injection, child exits and concurrent readers check visibility on a live filesystem. Durability across power loss depends on filesystem persistence semantics. |
-| ALT2 | C | Unsuitable | [jobserver-unix::run](../crates/bald-jobserver-unix/src/lib.rs#L155) | [cancellation_returns_the_exact_bytes](../crates/bald-jobserver-unix/src/proofs.rs#L8) · [transient_errors_retry_only_the_unsent_byte](../crates/bald-jobserver-unix/src/proofs.rs#L59) | Kani checks byte accounting and retries. Loom checks shutdown interleavings. Progress still depends on real pipe scheduling and wakeups, exercised by the timed two-process FIFO test. |
+| ALT2 | C | Unsuitable | [jobserver-unix::run](../crates/bald-jobserver-unix/src/lib.rs#L173) | [cancellation_returns_the_exact_bytes](../crates/bald-jobserver-tokens/src/proofs.rs#L9) · [transient_errors_retry_only_the_unsent_byte](../crates/bald-jobserver-tokens/src/proofs.rs#L60) | Kani checks byte accounting and retries. Loom checks shutdown interleavings. Progress still depends on real pipe scheduling and wakeups, exercised by the timed two-process FIFO test. |
 | ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L57) | [drain_after_first_claim_error](../crates/bald-lto-session-wire/src/proofs.rs#L5) | Kani checks callback order and draining after an error. Native tests compare the real plugin hosts, generated code and process failures. The pure resolution ordering rule is tracked in DRV1. |
 | ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L66) | [references_and_literals_restore_exact_bytes](../crates/bald-debug-compress/src/proofs.rs#L5) · [combine_matches_one_adler_step](../crates/bald-debug-compress/src/proofs.rs#L35) | Kani checks cache reconstruction and checksum composition. Independent Zstandard and zlib decoders exercise real streams and damaged inputs. |
 | ALT5 | C | Unsuitable | [pool-policy::automatic_route](../crates/bald-pool-policy/src/lib.rs#L313) | [automatic_expansion_respects_capacity_and_volume](../crates/bald-pool-policy/src/proofs.rs#L18) · [fallback_and_explicit_widths_stay_within_budget](../crates/bald-pool-policy/src/proofs.rs#L59) | Kani checks deterministic worker budgets and route thresholds. Measure actual latency with matched release sweeps under verified residency. Wider hosts and the Mold captures are needed to tune the policy. |
-| ALT6 | C | Unsuitable | [output-populate::wait_for_progress](../crates/bald-output-populate/src/control.rs#L213) | — | Loom checks bounded interleavings for start, progress, file growth and cancellation. Native tests exercise the real condition variable. Scheduler fairness and arbitrary worker counts remain outside both checks. |
+| ALT6 | C | Unsuitable | [output-populate::wait_for_progress](../crates/bald-output-populate/src/control.rs#L225) | — | Loom checks bounded interleavings for start, progress, file growth and cancellation. Native tests exercise the real condition variable. Scheduler fairness and arbitrary worker counts remain outside both checks. |
 
 ### ALT1 publication and cleanup
 
@@ -1556,7 +1563,7 @@ cargo test --locked -p bald-atomic-write
 
 Each successful read transfers one byte to the client. On orderly shutdown
 every byte must go back exactly once, including a read that finishes after
-cancellation. Equal bytes count separately. The [transfer code](../crates/bald-jobserver-unix/src/tokens.rs)
+cancellation. Equal bytes count separately. The [transfer code](../crates/bald-jobserver-tokens/src/lib.rs)
 is shared by the client and the checks below.
 
 - Kani 0.68.0 checked every idle count for up to three held bytes and
@@ -1565,7 +1572,7 @@ is shared by the client and the checks below.
   three bytes with four arbitrary write attempts (success, interrupted
   or would block) followed by successful writes. All seven coverage
   goals were reached.
-- The [Loom tests](../crates/bald-jobserver-unix/tests/loom.rs) use a byte
+- The [Loom tests](../crates/bald-jobserver-tokens/tests/loom.rs) use a byte
   queue and a gate with one lease. Loom 0.7.3 explored 14 executions
   racing a blocking read against shutdown, including one read after the
   signal. In 1,398 executions racing an idle return against new demand
@@ -1591,9 +1598,9 @@ scheduler fairness and macOS signal delivery remain outside this evidence.
 Reproduce the checks on Linux x86-64 with
 
 ```sh
-python3 scripts/kani.py --parallel bald-jobserver-unix
+python3 scripts/kani.py --parallel bald-jobserver-tokens
 python3 scripts/kani-mutations.py ALT2
-cargo test --locked -p bald-jobserver-unix -- --nocapture
+cargo test --locked -p bald-jobserver-unix -p bald-jobserver-tokens -- --nocapture
 ```
 
 ### ALT3 local and isolated plugin hosts
@@ -1703,15 +1710,16 @@ cargo test --locked -p bald-test-support-python --test tooling cold_inputs -- --
 
 ### ALT6 worker wakeups under Loom
 
-The [Loom tests](../crates/bald-output-populate/tests/loom.rs) compile the
-[production controller](../crates/bald-output-populate/src/control.rs) with
-Loom atomics, mutexes and condition variables. The adapters implement
-`bald_par`'s closure interface and recheck the predicate after reacquiring
-the lock. The tests run as part of the Linux x86-64 workspace tests.
-To see the counts for each scenario, run
+The [Loom tests](../crates/bald-output-populate/src/control/loom_model.rs)
+build the [production controller](../crates/bald-output-populate/src/control.rs)
+under `cfg(loom)`, which swaps in Loom atomics and a
+[wrapper](../crates/bald-output-populate/src/loom_sync.rs) giving Loom's mutex
+and condition variable `bald_par`'s closure interface. The wrapper rechecks the
+predicate after reacquiring the lock. `scripts/test-all.sh` runs them on Linux
+x86-64. To see the counts for each scenario, run
 
 ```sh
-cargo test --locked -p bald-output-populate --test loom -- --nocapture
+CARGO_TARGET_DIR=target/loom RUSTFLAGS="--cfg loom" cargo test --locked -p bald-output-populate --lib -- --nocapture
 ```
 
 With Loom 0.7.3 on top of `6eabffa032`, eight scenarios completed 44,007
@@ -1743,18 +1751,18 @@ still exercise the platform primitives.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
-| INIT1 | S | Sufficient | [parallel-write::in_ordinal_order](../crates/bald-parallel-write/src/lib.rs#L473) | [bitmap_is_order_independent](../crates/bald-parallel-write/src/lib.rs#L399) · [three_ranks](../crates/bald-parallel-write/src/lib.rs#L413) · [marked_ordinals_publish_in_serial_order](../crates/bald-parallel-write/src/proofs.rs#L38) | Carry rank arithmetic through the actual marking and writing passes. Two parts spanning the 64-bit boundary must produce serial ordinal order with no holes. Check that duplicates and padding ordinals cannot reach publication. |
-| INIT2 | S | Sufficient | [parallel-write::append_runs](../crates/bald-parallel-write/src/append.rs#L4) | [three_runs_extend_only_the_reserved_suffix](../crates/bald-parallel-write/src/proofs.rs#L169) | Three runs, including an empty run, and a nonempty prefix. Each copied range must lie inside reserved spare capacity and the concatenation must preserve the prefix. Force the parallel planning path with a reduced threshold. |
+| INIT1 | S | Partial | [parallel-write::in_ordinal_order](../crates/bald-parallel-write/src/lib.rs#L473) | [bitmap_is_order_independent](../crates/bald-parallel-write/src/lib.rs#L399) · [three_ranks](../crates/bald-parallel-write/src/lib.rs#L413) | Carry rank arithmetic through the actual marking and writing passes. Two parts spanning the 64-bit boundary must produce serial ordinal order with no holes. Check that duplicates and padding ordinals cannot reach publication. |
+| INIT2 | S | Open | [parallel-write::append_runs](../crates/bald-parallel-write/src/lib.rs#L560) | — | Three runs, including an empty run, and a nonempty prefix. Each copied range must lie inside reserved spare capacity and the concatenation must preserve the prefix. Force the parallel planning path with a reduced threshold. |
 | INIT3 | S | Partial | [bucket-sort::serial_ranges](../crates/bald-bucket-sort/src/lib.rs#L46) | [scatter_visits_every_slot_once](../crates/bald-bucket-sort/src/lib.rs#L299) | Exercise serial high-bit bucketing with four keys. Vary placement after counting, including mismatches that stay within the allocation. Last-bucket overfill panics before the cursor guard. No partially initialized vector may be read as sorted values. Check the final cursor guard. |
 | INIT4 | S | Partial | [bucket-sort::scatter](../crates/bald-bucket-sort/src/lib.rs#L240) | [scatter_regions](../crates/bald-bucket-sort/src/lib.rs#L284) · [scatter_visits_every_slot_once](../crates/bald-bucket-sort/src/lib.rs#L299) | Carry the region and visitation lemmas through final publication for two nonempty runs and one empty run. Check that every written index stays in its assigned bucket and the exposed prefix is a permutation. |
 | INIT5 | S | Open | [dso-definitions::finish](../crates/bald-dso-definitions/src/lib.rs#L189) | — | Three lists including an empty middle list. Check exact partition of the two output arrays and row-wise key to symbol association under arbitrary part completion order. |
 | INIT6 | S | Open | [eh-frame::collect_parallel](../crates/bald-eh-frame/src/lib.rs#L244) | — | Two input sections and one filtered fragment. Compare the count pass with emitted slices, including a final parsed FDE that names a missing CIE. A failed pass must not expose fragments. A successful one must match the serial prefix order. |
 | INIT7 | S | Partial | [elf-replace-index::named](../crates/bald-elf-replace-index/src/lib.rs#L71) | [sorted_hash_lookup_preserves_each_collision](../crates/bald-elf-replace-index/src/proofs.rs#L57) | Check construction before lookup. Two tables with duplicate hashes and one empty table must initialize every slot with the correct owner and row before sorting. Compare the multiset to the input. |
-| INIT8 | S | Partial | [elf-replace-symtab::rewrite](../crates/bald-elf-replace-symtab/src/lib.rs#L52) | [live_owners_publish_the_winning_body_and_pin](../crates/bald-elf-replace-symtab/src/definition/proofs.rs#L9) | For three shares with deletions and a winner change, compare every retained symbol position with serial filtering. Verify there is no gap or double write when a share becomes empty. |
+| INIT8 | S | Partial | [elf-replace-symtab::rewrite](../crates/bald-elf-replace-symtab/src/lib.rs#L53) | [live_owners_publish_the_winning_body_and_pin](../crates/bald-elf-replace-symtab/src/definition/proofs.rs#L9) | For three shares with deletions and a winner change, compare every retained symbol position with serial filtering. Verify there is no gap or double write when a share becomes empty. |
 | INIT9 | S | Sufficient | [input-cache-io::read_candidate_bytes](../crates/bald-input-cache-io/src/read_candidate.rs#L3) | [only_a_complete_candidate_read_is_published](../crates/bald-input-cache-io/src/read_proofs.rs#L3) | For up to three short reads, model rustix appending exactly the bytes returned to the vector. Check length changes, retryable errors, early EOF and failure. Only a complete read may return the expected byte vector. Retain OS integration tests. |
 | INIT10 | S | Open | [layout-assign-symbols::collect_global_records](../crates/bald-layout-assign-symbols/src/lib.rs#L32) | — | Check an optional record for each of four globals in two chunks. Include discarded symbols and a worker reporting an error. Every slot converted to an initialized option must have been written, even on an error path. |
 | INIT11 | S | Open | [layout-bin-merge-dedup::dedup_frags](../crates/bald-layout-bin-merge-dedup/src/lib.rs#L620) | — | Use two representative scans, one alias and two shards. Track writes to representative results before expansion and compare the expanded offsets to serial deduplication. Include a collision with distinct strings. |
-| INIT12 | S | Open | [layout-bin-merge-grouped::scan](../crates/bald-layout-bin-merge-grouped/src/lib.rs#L94) | — | Check both scan and dedup for three groups and two shards. Each source fragment must have exactly one metadata row, then exactly one result from its assigned shard. Require a skipped or empty group to preserve the next group's base. |
+| INIT12 | S | Open | [layout-bin-merge-grouped::scan](../crates/bald-layout-bin-merge-grouped/src/lib.rs#L108) | — | Check both scan and dedup for three groups and two shards. Each source fragment must have exactly one metadata row, then exactly one result from its assigned shard. Require a skipped or empty group to preserve the next group's base. |
 | INIT13 | S | Open | [layout-dyn-info::build_large](../crates/bald-layout-dyn-info/src/dynsym.rs#L129) | — | Four names including an empty and repeated string. Reduce the large-table threshold. Every hash row and appended string byte must have one writer. Compare offsets, terminators and hash identities to a serial builder. |
 | INIT14 | S | Open | [layout-merge-types::build_bucket](../crates/bald-layout-merge-types/src/lib.rs#L783) | — | Exercise both bucket representations with scaled strides. Compare every lookup bound with a sorted list of four fragments, including an empty bucket, a long gap and the final partial bucket. Track fine and coarse initialization separately. |
 | INIT15 | S | Open | [output-apply-merge::install](../crates/bald-output-apply-merge/src/lib.rs#L248) | — | Drive the prepared, ordinary and lazy callback paths across two sections, including a repeated key, collision and return. Check lazy initialization, the installed section and release of the callback borrow. A read of the prepared cache must follow installation for that section. Check cache hits and misses against direct resolution. |

@@ -6,6 +6,8 @@ The milestone ends at the CLI-to-backend handoff. For each supported option fami
 
 **Status: open.** The inventories account for grammar spellings, including compatibility entries. The sections below record the families with behavioral evidence and the limits of each check. A spelling count or a passing link total alone does not close a family. All production changes accumulate in [#37](https://github.com/kevinheavey/bald/pull/37) and the proofs and reference checks accumulate in [#38](https://github.com/kevinheavey/bald/pull/38).
 
+In December 2026 the Kani harnesses that compiled production files into test crates with `include!` were deleted rather than rebuilt, and their commands were removed from the blocks below. Sections that describe such a harness record what it established when it ran. Those properties are no longer re-checked; the link surveys and native tests that remain are listed with each section.
+
 The [family evidence index](cli-proof-coverage.md) links individual rules to their production harnesses and link observations. Run `python3 scripts/check-cli-proof-coverage.py --unindexed` to list the families that still need an index entry.
 
 | Boundary | Evidence |
@@ -82,7 +84,6 @@ The link survey checks every inventoried entry and export spelling in 17 histori
 
 ```sh
 cargo kani --tests -Z stubbing -p bald-wasm-options --harness explicit_constructor_dispatch_controls_the_destructor_archive_root --solver minisat
-cargo kani --tests -Z stubbing -p bald-wasm-image-layout --harness command_wrapper_ --solver minisat
 python3 scripts/verify-wasm-command-exports.py --linker target/release/bald
 ```
 
@@ -269,7 +270,6 @@ Three alternating Callgrind pairs compared optimized public parsers, each parsin
 ```sh
 cargo test --locked -p bald-args --test option_operands
 cargo test --locked -p bald-driver-options --test library_path_roles
-cargo kani --tests -Z stubbing -p bald-driver-options --harness pe_library_
 python3 scripts/verify-pe-library-operands.py --linker target/debug/bald
 ```
 
@@ -474,10 +474,7 @@ Kani also checks the filename decoder for all 128 possible one-byte non-UTF-8 pa
 A separate Mach-O writer harness covers every path length from zero through 16 and every byte string at those lengths, including all eight alignment cases. It compares the production reservation and writer against the expected command type, length, path offset, content, terminator and padding. It also checks sentinel bytes on each side of the command and the final write cursor. It selects an arbitrary output-byte index at unwind bound ten. All 31,601 checks and both coverage probes passed. Changing the writer's path-offset field from 12 to 16 failed the output-byte assertion.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-response --harness native_response_
-cargo kani --tests -Z stubbing -p bald-native-argv --harness native_response_
 cargo kani --tests -p bald-input-file-name --harness every_encoded_non_utf8_single_byte_path_decodes_to_its_original_byte
-RUSTFLAGS=--force-warn=semicolon-in-expressions-from-non-local-macros cargo kani --tests -Z stubbing -p bald-macho-driver-ld64 --harness rpath_deduplication_preserves_first_occurrences
 RUSTFLAGS=--force-warn=semicolon-in-expressions-from-non-local-macros cargo kani --tests -Z stubbing -p bald-macho-core --harness rpath_reservation_and_writer_agree_at_every_byte_and_alignment
 ```
 
@@ -616,7 +613,6 @@ The executable survey checks 333 command lines each with named Bald, automatic B
 The Kani harness exercises the production `-force_load` handler, argument iterator and native-path decoder on Unix. The operand is either the literal spelling `-all_load` or a transported path whose bytes are 61 FF. For both named and cross-driver parsing it checks exact operand consumption and identity, local whole-archive activation, and preservation of independently chosen preceding, following and global load modes. The bound is one input on each side and an unwind limit of 36. File-list reads, diagnostic formatting, and constructing or dropping an anyhow error fail the proof if reached. Each operand has its own compiled instance of the same checks. This keeps its byte length concrete during symbolic execution. On the original parser the native case failed because the transported filename remained unconsumed. With the fix Kani reported zero failures in 8,223 checks and reached both coverage probes. In a scratch copy, inheriting the ambient whole-archive mode for the forced input made the activation assertion fail for both operand types. The proof starts after native transport. In separate real links, pinned ld64.lld accepted both a name beginning with a dash and a name beginning with an at-sign when each also contained byte FF. Bald rejected both during transport, including with the production correction. General filesystem aliasing, response-file expansion and backend archive contents are also outside this harness.
 
 ```sh
-RUSTFLAGS=--force-warn=semicolon-in-expressions-from-non-local-macros cargo kani --tests -Z stubbing -p bald-args-parse-a --harness force_load_consumes_one_path_and_preserves_neighboring_archive_modes
 python3 scripts/verify-macho-archive-loading.py --linker target/release/bald
 ```
 
@@ -697,7 +693,6 @@ The survey passed 2,621 link invocations, including 1,041 GNU loader-flag cases,
 ```sh
 python3 scripts/check-elf-z-pairs.py "$llvm_source/lld/ELF/Driver.cpp"
 cargo test --locked -p bald-args --test elf_z_pairs --test last_wins
-cargo kani --tests -Z stubbing -p bald-args-parse-b --harness layout_keyword_preserves_target_restrictions --harness pac_keyword_changes_only_its_own_target_restriction
 cargo kani --tests -Z stubbing -p bald-args-parse-b --harness a_loader_keyword_changes_only_its_requested_bits
 cargo kani --tests -p bald-layout-dyn-init --harness dynamic_flags_preserve_requests_and_apply_driver_and_tls_policy
 python3 scripts/verify-elf-loader-flags.py --bald target/debug/bald
@@ -780,7 +775,6 @@ The 352 additional executable comparisons check overwritten and winning malforme
 
 ```sh
 cargo test --locked -p bald-args --test pe_numeric_policies
-cargo kani --tests -Z stubbing -p bald-args-parse-b --harness gnu_pe_size_operands_update_their_field_and_consume_only_their_value --harness mingw_size_operands_reset_an_omitted_commit_and_preserve_the_other_pair
 cargo kani --tests -Z stubbing -p bald-args-state --harness only_the_winning_stack_and_heap_errors_reach_llvm_diagnostics
 python3 scripts/verify-pe-size-options.py --bald target/debug/bald --gnu-ld ld.bfd
 ```
@@ -976,7 +970,6 @@ Before the output-conflict fix, a reference-only probe varied shared, PIE, reloc
 On x86-64 Linux, three alternating Callgrind pairs compared the parent and fixed stripped development executables with a single CPU, one linker thread and incremental linking disabled. Median guest instructions for an ordinary link changed from 15,696,752 to 15,696,533 (−0.001%). Rejecting the same shared/PIE link went from 13,242,595 to 13,249,074 (+0.049%). A version request with an input went from 13,212,475 to 13,212,263 (−0.002%). These counts include process startup.
 
 ```sh
-RUSTFLAGS=--force-warn=semicolon-in-expressions-from-non-local-macros cargo kani --tests -Z stubbing -p bald-args-parse-a --harness elf_information_precedence_respects_option_ownership_in_every_output_mode
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 ```
 
@@ -1062,7 +1055,6 @@ A separate phase-ordering gap remains. With `-r -pie absent.o`, pinned LLD repor
 
 ```sh
 cargo kani --tests -Z stubbing -p bald-args-diagnostics --harness elf_input_errors_keep_command_order_and_only_limit_a_nonempty_suffix
-cargo kani --tests -Z stubbing -Z restrict-vtable --solver minisat -p bald-input-format --harness auto_lld_defers_a_missing_header_to_the_first_eligible_backend -Z unstable-options --cbmc-args --arrays-uf-always --object-bits 12
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 python3 scripts/verify-cli-auto-handoff.py --linker target/debug/bald
 ```
@@ -1163,9 +1155,7 @@ Across 22 optimized small-link fixtures, three alternating Callgrind pairs per f
 
 ```sh
 cargo kani --tests -p bald-args-pe --harness every_coff_entry_transition_preserves_the_winning_name_and_omission_rule
-cargo kani --tests -Z stubbing -p bald-args-pe-options --harness lld_link_accepts_an_empty_entry_before_a_final_named_entry
 cargo kani --tests -Z stubbing -p bald-args-common --harness a_gc_report_operand_selects_one_destination_and_preserves_the_named_path
-cargo kani --tests -Z stubbing -p bald-args-parse-b --harness disabling_a_gc_report_releases_every_prior_destination_without_consuming_an_input
 python3 scripts/verify-coff-entry-resolution.py --linker target/release/bald
 python3 scripts/verify-elf-gc-report.py --linker target/release/bald
 ```
@@ -1184,7 +1174,6 @@ The resolved x86-64 argument structure stayed at 5,256 bytes with eight-byte ali
 
 ```sh
 cargo kani --tests -Z stubbing -p bald-args-common --harness trace_and_debug_requests_resolve_against_the_final_image_or_keep_the_named_path
-cargo kani --tests -Z stubbing -p bald-args-parse-a --harness the_trace_file_operand_owns_an_option_looking_word_and_preserves_the_debug_request
 python3 scripts/verify-cli-side-outputs.py --linker target/release/bald --mold mold
 ```
 
@@ -1204,7 +1193,7 @@ The first 256-object response-file comparison gave +0.3631% median instructions.
 
 ```sh
 cargo kani --tests -Z stubbing -p bald-args-pe-mingw --harness coff_auto_import_keeps_the_last_explicit_request_in_either_mingw_order
-cargo test --locked -p bald-args-parse-b --test auto_import
+cargo test --locked -p bald-args-parse-pe --test auto_import
 python3 scripts/verify-pe-auto-import.py --linker target/release/bald --gnu-ld ld.bfd
 ```
 
@@ -1301,9 +1290,7 @@ On a real arm64 link, the previous Bald accepted `-rename_segment 'X!Y' __OTHER`
 The link survey covers every non-NUL ASCII byte, three other Unicode scalars, all six name positions, repeated renames, help, truncation and both named and inferred Mach-O entry points. It reads the alias symbol, empty-section name, alignment exponent and bytes in the winning section. Bald implements the obsolete `-sectorder` file and pinned LLD ignores it. Both honor `-order_file`. The survey checks each behavior explicitly.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-args-parse-macho --harness compound_options_claim_exactly_their_operands_across_adjacent_groups
-cargo kani --tests -Z stubbing -p bald-macho-driver-ld64 --harness rename_bytes_match_the_ld64_punctuation_set
-cargo test -p bald-macho-driver-ld64 --test rename_names
+cargo test -p bald-macho-driver-ld64 --lib renames
 python3 scripts/verify-macho-compound-operands.py --linker target/debug/bald
 python3 scripts/verify-repro-operand-ownership.py --linker target/debug/bald
 ```

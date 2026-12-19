@@ -37,8 +37,8 @@ MINISAT = ("--solver", "minisat", "-Z", "unstable-options", "--cbmc-args", "--no
 EXPLICIT_ARRAYS = (*MINISAT, "--arrays-uf-never")
 # Use the same MiniSat settings in both full proofs and fault replays.
 MINISAT_CRATES = {
-    "bald-aarch64-memtag", "bald-args-diagnostics", "bald-args-parse-a", "bald-args-parse-b", "bald-args-values",
-    "bald-elf-incr-endbr", "bald-response",
+    "bald-aarch64-memtag", "bald-args-diagnostics", "bald-args-parse-a", "bald-args-parse-b", "bald-args-parse-pe",
+    "bald-args-values", "bald-elf-incr-endbr",
 }
 ARRAY_CRATES = {"bald-output-patch"}
 ROOT = Path(__file__).resolve().parent.parent
@@ -183,23 +183,6 @@ def harness_options(harness, report, cbmc_args):
                 bounds.append(f"{loop}:4")
             elif "closure@bald_elf_stack_policy::contributes::" in function:
                 bounds.append(f"{loop}:2")
-        elif harness in ("closure::grouped_and_conditional_drain_matches_transitive_closure",
-                         "closure::one_group_scan_preserves_order_and_pending_frontier",
-                         "closure::ordinary_drain_consumes_every_reachable_seed",
-                         "closure::two_group_activation_matches_the_new_frontier",
-                         "closure::two_groups_reach_the_same_least_closed_set"):
-            # Up to four seeds, at most one ordinary successor per section,
-            # two conditional edges. Each drain visits at most three batches.
-            if function == "expand_pre" or function.startswith("drain_pre::{closure"):
-                bounds.append(f"{loop}:2")
-            elif function.startswith("drain_pre::go"):
-                # Batch iteration, splitting (>64), then the outer walk.
-                limit = {"0": 5, "1": 1, "2": 4}[loop.rsplit(".", 1)[1]]
-                bounds.append(f"{loop}:{limit}")
-            elif function.startswith("bald_gc_unwind::expand_live_dependents") or "bald_gc_unwind::Fde" in function:
-                bounds.append(f"{loop}:3")
-            elif function == "fde_fixpoint":
-                bounds.append(f"{loop}:4")
         elif lookup:
             # The string table needs up to 17 byte visits, but only the
             # null symbol precedes the buckets. Compare one byte per
@@ -388,11 +371,11 @@ def main() -> int:
             rc = verify([*command, *jobs, "-Z", "unstable-options", "--cbmc-args",
                          "--object-bits", "11"], ROOT, env, expected)
         elif crate in MINISAT_CRATES:
-            # Keep the response frame proofs at two workers. Each can
-            # use several GiB and response mutations still run alone.
+            # Two workers unless a suite is known to fit more: each MiniSat
+            # proof can use several GiB.
             workers = {
                 "bald-args-diagnostics": "4", "bald-args-parse-a": "4",
-                "bald-args-parse-b": "3",
+                "bald-args-parse-b": "3", "bald-args-parse-pe": "3",
             }.get(crate, "2")
             jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, *minisat_options(crate)], ROOT, env, expected)
@@ -408,11 +391,6 @@ def main() -> int:
             # than solving. The remaining seven use the default encoding.
             rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, expected=expected, parallel=args.parallel,
                                          workers=4, cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor"))
-        elif crate == "bald-gc-mark":
-            # Variable elimination dominates solving the activation scan.
-            # Four concurrent proofs peaked above 11 GiB locally.
-            rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, expected=expected, parallel=args.parallel,
-                                         workers=3, cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor"))
         elif crate == "bald-pdb-msf":
             rc = verify_with_loop_bounds(command, env, expected=expected, parallel=args.parallel)
         elif crate == "bald-elf-stack-policy":

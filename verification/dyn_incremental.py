@@ -158,7 +158,7 @@ def main():
         root = Path(tmp)
         probe = root / "probe"
         build_probe(Path(__file__).with_name("dyn_incremental_probe.rs"), probe,
-                    {"bald_elf_replace_image", "bald_elf_replace_elf", "bald_elf_types", "rustc_hash"})
+                    {"bald_elf_replace_image", "bald_elf_replace_elf", "bald_elf_replace_dynsym", "rustc_hash"})
         for series in ("imports", "exports"):
             work = root / series
             work.mkdir()

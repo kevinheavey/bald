@@ -126,7 +126,7 @@ def settlement(tmp, flags):
 def writer(tmp, flags):
     src = (CRATES / "bald-output-dyn-relocs/src/lib.rs").read_text()
     core = "use bald_address_domains::FileOffset;\n" + src[
-        src.index("struct RelrSlots {"):src.index("#[cfg(kani)]\nmod relr_proofs {")
+        src.index("struct RelrSlots {"):src.index("/// Authentication records are outside")
     ]
     case = ("write",)
     want, = expected([case])
@@ -202,6 +202,14 @@ EDIT = [
     ("plan.finish(area)", "Err::<Ready, _>(String::new())"),
 ]
 
+# What the crate root gives the in-place writer.
+SPARSE_HEADER = """use bald_elf_replace_elf::{Rela, Writes};
+use bald_elf_replace_image::Image;
+use bald_elf_replace_state::State;
+use bald_elf_types::{DT_RELA, DT_RELASZ};
+use rayon::prelude::*;
+"""
+
 ORDER = [
     ("kind != relative", "kind == relative"),
     ("kind == relative", "kind != relative"),
@@ -219,7 +227,12 @@ def tables(tmp, flags):
     relr = CRATES / "bald-elf-replace-relr/src"
     lib = (relr / "lib.rs").read_text().split("#[cfg(test)]", 1)[0]
     edit = (relr / "edit.rs").read_text()
-    sparse = (src / "in_place.rs").read_text()
+    # The in-place writer and its macros, as a module of the probe.
+    tables_lib = (src / "lib.rs").read_text()
+    start = tables_lib.index("macro_rules! table_extent {")
+    body = tables_lib.index("\nfn in_place(", start)
+    sparse = tables_lib[start:tables_lib.index("\n}\n", body) + 3]
+    sparse = SPARSE_HEADER + change(sparse, "\nfn in_place(", "\npub(crate) fn in_place(")
     for name, variants in [
         ("sparse", [(sparse, "", SPARSE, "in_place.rs")]),
         ("read", [(lib, lib, READ, None), (edit, lib, EDIT, "edit.rs")]),

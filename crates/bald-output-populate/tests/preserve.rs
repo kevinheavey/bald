@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use bald_output_populate::Control;
+use bald_output_populate::control::Control;
 use memmap2::MmapMut;
 use std::sync::Arc;
 

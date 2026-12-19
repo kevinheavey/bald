@@ -16,7 +16,7 @@ bald-script-gc-roots.workspace = true
 bald-script-name.workspace = true
 bald-gc-state.workspace = true
 bald-parallel-write.workspace = true
-bald-gc-edges.workspace = true
+bald-gc-closure.workspace = true
 bald-resolve-shards.workspace = true
 bald-version-script.workspace = true
 bytemuck = { workspace = true, features = ["derive"] }

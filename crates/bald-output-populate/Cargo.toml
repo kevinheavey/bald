@@ -11,10 +11,8 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 bald-execution.workspace = true
+bald-output-populate-write.workspace = true
 memmap2.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_System_SystemInformation"] }
 
 [dev-dependencies]
 tempfile.workspace = true
@@ -23,10 +21,9 @@ tempfile.workspace = true
 workspace = true
 
 [target.'cfg(unix)'.dependencies]
-bald-memory-advice.workspace = true
 libc.workspace = true
 
-[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dev-dependencies]
+[target.'cfg(loom)'.dependencies]
 loom = "0.7.3"
 
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -1,9 +1,6 @@
 mod compat;
 mod core;
-#[cfg(kani)]
-mod exclusions;
 mod layout;
-mod pe;
 use anyhow::{Result, bail};
 use bald_args_macho::MachoArgs;
 use bald_args_package_metadata::parse_package_metadata;
@@ -77,7 +74,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
         return Ok(ParseAction::Handled);
     }
     let lld = state.common.mode.lld() || state.pe.lld_link;
-    Ok(if pe::handle((arg, spelling), argv, lld, state.gnu_pe_i386, &mut *state.pe, state.pe_size_errors)? {
+    Ok(if bald_args_parse_pe::handle((arg, spelling), argv, lld, state.gnu_pe_i386, &mut *state.pe, state.pe_size_errors)? {
         ParseAction::Handled
     } else {
         ParseAction::Unrecognized

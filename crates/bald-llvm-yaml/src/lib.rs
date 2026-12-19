@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 mod values;
+pub mod walk;
 
 use bald_llvm_yaml_scanner::{Kind as Tok, NOWHERE, Scanner};
 use std::borrow::Cow;

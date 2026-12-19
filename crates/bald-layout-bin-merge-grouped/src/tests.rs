@@ -4,7 +4,6 @@ use super::{Group, Grouped, Inputs, LinkStorage, Rec, SHARDS, dedup};
 // publisher the same group shape as the proof, with the real worker pool,
 // hash tables, result writer and final arena-backed fragment tables.
 fn publish(_par: &bald_par::Par, data: &[&[u8]]) -> Grouped {
-    let merge_inputs = data;
     let groups: Vec<Group> = data
         .iter()
         .enumerate()
@@ -28,7 +27,7 @@ fn publish(_par: &bald_par::Par, data: &[&[u8]]) -> Grouped {
             group
         })
         .collect();
-    include!("publish.rs")
+    Grouped::new(groups, data.len())
 }
 
 #[test]

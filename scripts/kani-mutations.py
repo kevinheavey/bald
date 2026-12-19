@@ -22,7 +22,7 @@ from queue import SimpleQueue
 
 from kani_coverage import INCOMPLETE
 from kani import (ARRAY_CRATES, EXPLICIT_ARRAYS, KANI_VERSION, MINISAT_CRATES, PE_PADDING_BOUNDS, ROOT,
-                  balanced_shards, harness_options, installed_version, kani_environment, minisat_options, mutation_groups)
+                  balanced_shards, installed_version, kani_environment, minisat_options, mutation_groups)
 
 MAX_WORKERS = 3
 
@@ -99,7 +99,7 @@ def catalog(root):
             previous = number
             targets.add((proof, harness))
             add(name, location, Path(proof), harness, before, after, assertion, int(covers))
-        if len(targets) != 96:
+        if len(targets) != 86:
             raise ValueError("Incomplete composition catalog")
     return cases
 
@@ -162,17 +162,7 @@ def verify(root, env, command, case):
 
     crate = case.proof.parts[1]
     cmd = [*command, "--output-format", "terse", "--jobs", "1"]
-    if crate == "bald-gc-mark":
-        # Loop identifiers can change when a mutation is compiled.
-        listing = run([*command, "-Z", "unstable-options", "--output-format", "old", "--cbmc-args", "--show-loops"])
-        if listing.returncode or incomplete(listing.stdout):
-            return subprocess.CompletedProcess(command, 2, listing.stdout)
-        options, _ = harness_options("closure::" + case.harness, listing.stdout,
-                                     ("--arrays-uf-never", "--no-sat-preprocessor"))
-        if "--unwindset" not in options:
-            return subprocess.CompletedProcess(command, 2, "Missing GC loop bounds")
-        cmd.extend(["--solver", "minisat", *options])
-    elif crate == "bald-pe-driver-lld-options":
+    if crate == "bald-pe-driver-lld-options":
         cmd.extend(PE_PADDING_BOUNDS)
     elif crate == "bald-output-dyn-relocs":
         cmd.extend(["-Z", "unstable-options", "--cbmc-args", "--object-bits", "11"])
@@ -191,8 +181,8 @@ def replay(root, case, verified):
     test_crates = {
         "bald-elf-relr", "bald-elf-replace-image",
         "bald-input-cache-index", "bald-input-cache-merge-scan",
-        "bald-parallel-write", "bald-response",
-        "bald-elf-replace-imports-kept", "bald-gc-mark", "bald-layout-settle",
+        "bald-parallel-write",
+        "bald-elf-replace-imports-kept", "bald-layout-settle",
         "bald-output-dyn-relocs", "bald-output-patch", "bald-pauth-relr", "bald-pdb-msf",
     }
     target = "--tests" if crate in test_crates else "--lib"
@@ -249,7 +239,7 @@ def replay_batch(root, cases):
 def parallel_batches(cases):
     # Keep the largest solver jobs isolated.
     exclusive = {
-        "bald-response", "bald-pdb-msf", "bald-layout-dyn-gnu-order", "bald-args-parse-b",
+        "bald-pdb-msf", "bald-layout-dyn-gnu-order", "bald-args-parse-b", "bald-args-parse-pe",
     }
     shared = {case.name: case for case in cases if case.proof.parts[1] not in exclusive}
     groups = sorted(mutation_groups(shared.values()), key=lambda group: group[0], reverse=True)

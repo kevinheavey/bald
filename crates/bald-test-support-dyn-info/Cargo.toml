@@ -1,0 +1,26 @@
+[package]
+name = "bald-test-support-dyn-info"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+bald-args-elf.workspace = true
+bald-elf-types.workspace = true
+bald-input-types.workspace = true
+bald-layout-dyn-info.workspace = true
+bald-layout-dyn-select.workspace = true
+bald-layout-script-types.workspace = true
+bald-layout-types.workspace = true
+bald-resolve-types.workspace = true
+bald-version-script.workspace = true
+rustc-hash.workspace = true
+bald-test-support-par.workspace = true
+
+[lints]
+workspace = true

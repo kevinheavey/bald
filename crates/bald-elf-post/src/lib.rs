@@ -387,7 +387,7 @@ fn prepare_index_pages(
         .context("output size exceeds usize")?
         .clamp(len, room);
     let control =
-        std::sync::Arc::new(bald_output_populate::Control::growable_at(start, len, backed, file.try_clone()?));
+        std::sync::Arc::new(bald_output_populate::control::Control::growable_at(start, len, backed, file.try_clone()?));
     let preparing = bald_output_populate::start(file.try_clone()?, map, control.clone(), 8, true);
     Ok(Some((control, at, start, len, preparing)))
 }
@@ -395,7 +395,7 @@ fn prepare_index_pages(
 /// The preparation, the index tail's offset, the prepared range's start and
 /// its initial length.
 type IndexPages = (
-    std::sync::Arc<bald_output_populate::Control>,
+    std::sync::Arc<bald_output_populate::control::Control>,
     u64,
     u64,
     usize,

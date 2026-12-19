@@ -5,7 +5,8 @@ mod fixture;
 mod output;
 
 use bald_elf_types::{Arch, SHT_RELA};
-use bald_got_types::{GotEntry as G, GotTable, GotTarget};
+use bald_got_key::{GotEntry as G, GotTarget};
+use bald_got_types::GotTable;
 use bald_input_name::NameHashContext;
 use bald_input_types::{DynamicSymbolId, FileId, GlobalId, SectionRelocationId, SymbolId, SymbolValue};
 use bald_layout_merge_types::OutputSectionId;

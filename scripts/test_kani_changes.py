@@ -251,19 +251,19 @@ class Selection(unittest.TestCase):
             self.assertEqual([j["targets"] for j in jobs], ["dev", "X1 X1.width Y2 Y3"])
 
     def test_mutation_estimate_includes_serial_work_and_the_slower_worker(self):
-        cases = {**self.cases, "heavy": self.case("heavy", "base", "bald-response")}
-        times = {"bald-response": 100, "client": 80, "outside": 50, "other": 20}
+        cases = {**self.cases, "heavy": self.case("heavy", "base", "bald-args-parse-b")}
+        times = {"bald-args-parse-b": 100, "client": 80, "outside": 50, "other": 20}
         plan = selector["mutation_plan"]
         with patch.dict(MUTATION_SECONDS, times):
             self.assertEqual(plan(cases, 1)[0], 360)
             self.assertEqual(plan(cases, 2), (200, [["heavy"], ["X1", "X1.width", "Y2"]]))
 
     def test_original_packing_can_keep_both_workers_busy(self):
-        cases = {**self.cases, "A": self.case("A", "base", "bald-response"),
+        cases = {**self.cases, "A": self.case("A", "base", "bald-args-parse-b"),
                  "B": self.case("B", "base", "bald-pdb-msf")}
         # The two exclusive groups fit on one runner. Splitting them
         # leaves A on the same runner as the longest shared group.
-        times = {"bald-response": 30, "bald-pdb-msf": 40, "client": 10, "outside": 20, "other": 50}
+        times = {"bald-args-parse-b": 30, "bald-pdb-msf": 40, "client": 10, "outside": 20, "other": 50}
         with patch.dict(MUTATION_SECONDS, times):
             self.assertEqual(selector["mutation_plan"](cases, 2), (140, [["Y2", "X1.width", "X1"], ["B", "A"]]))
 
@@ -352,16 +352,17 @@ class LoopBounds(unittest.TestCase):
         return status, [call.args[0] for call in invoke.call_args_list[1:]]
 
     def test_parallel_groups_share_only_compatible_bounds(self):
-        loop = "Loop expand.1:\n  file lib.rs line 1 function expand_pre\n"
-        reports = [("closure::ordinary_drain_consumes_every_reachable_seed", loop),
+        loop = "Loop expand.1:\n  file lib.rs line 1 function memcmp\n"
+        reports = [("lookup::reordered_exports_resolve_to_original_definitions", loop),
                    ("entry", ""),
-                   ("closure::two_group_activation_matches_the_new_frontier", loop.replace(".1", ".2"))]
+                   ("lookup::colliding_exports_resolve_to_original_definitions", loop.replace(".1", ".2"))]
         complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."
         pair = "Complete - 2 successfully verified harnesses, 0 failures, 2 total."
         status, (shared, plain) = self.verify(reports, [pair, complete])
         self.assertEqual(status, 0)
         self.assertEqual(shared, ["cargo", "kani", "--exact", "--jobs", "2", "--output-format=terse",
-                                  "--harness", reports[0][0], "--harness", reports[2][0], "-Z", "unstable-options",
+                                  "--harness", reports[0][0], "--harness", reports[2][0], "--no-assertion-reach-checks",
+                                  "-Z", "unstable-options",
                                   "--cbmc-args", "--arrays-uf-never", "--unwindset", "expand.1:2,expand.2:2"])
         self.assertEqual(plain[-2:], ["--harness", "entry"])
         self.assertNotIn("--cbmc-args", plain)
@@ -369,10 +370,10 @@ class LoopBounds(unittest.TestCase):
             self.assertNotEqual(self.verify(reports, [incomplete])[0], 0)
 
     def test_bound_would_override_another_binarys_default(self):
-        loop = "Loop expand.1:\n  file lib.rs line 1 function expand_pre\n"
-        other = loop.replace(".1", ".2") + loop.replace("expand_pre", "different")
-        reports = [("closure::ordinary_drain_consumes_every_reachable_seed", loop),
-                   ("closure::two_group_activation_matches_the_new_frontier", other)]
+        loop = "Loop expand.1:\n  file lib.rs line 1 function memcmp\n"
+        other = loop.replace(".1", ".2") + loop.replace("memcmp", "different")
+        reports = [("lookup::reordered_exports_resolve_to_original_definitions", loop),
+                   ("lookup::colliding_exports_resolve_to_original_definitions", other)]
         complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."
         status, commands = self.verify(reports, [complete, complete])
         self.assertEqual(status, 0)

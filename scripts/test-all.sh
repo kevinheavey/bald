@@ -261,6 +261,14 @@ start_release_section "benchmark and routing harness checks"
 cargo test --locked -p bald-bench || exit 1
 echo
 
+start_release_section "Loom model checks"
+# --cfg loom puts the output preparation controller on Loom's atomics and
+# locks. A separate target directory keeps the flag from invalidating the
+# main build.
+CARGO_TARGET_DIR=target/loom RUSTFLAGS="--cfg loom" \
+    cargo test --profile ci-test --locked -p bald-output-populate --lib || exit 1
+echo
+
 start_release_section "native fuzz harness check"
 # The cargo-fuzz package is outside the workspace, so check it here.
 cargo check --manifest-path fuzz/Cargo.toml --all-targets --locked || exit 1

@@ -1,0 +1,243 @@
+//! The GC mark closure: ordinary edges drained by work stealing, then the
+//! conditional FDE edges re-applied until nothing changes.
+use bald_gc_edges::{GcEdge, GcEdgeTarget, GcFileEdges};
+use bald_gc_pre::GcPre;
+use bald_gc_state::{GroupRing, Live};
+use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, expand_live_dependents, live_dependents};
+use bald_input_types::{FileRef, InputSectionId};
+use bald_par::Scope;
+use bald_parallel_write::prefetch_read;
+use rayon::iter::ParallelIterator;
+
+/// A resolved global edge target. Zero means unresolved; non-zero words pack
+/// an [`InputSectionId`] plus one so the hot table stays one `u64` per entry.
+#[repr(transparent)]
+#[derive(Clone, Copy, bytemuck::Zeroable)]
+pub struct GcTarget(u64);
+impl GcTarget {
+    pub const UNRESOLVED: Self = Self(0);
+
+    /// The packed word, zero when unresolved.
+    #[inline]
+    pub fn raw(self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    pub fn from_raw(raw: u64) -> Self {
+        Self(raw)
+    }
+
+    #[inline]
+    pub fn resolved(section: InputSectionId) -> Self {
+        Self(((u64::from(section.file().get()) << 32) | u64::from(section.section().get())) + 1)
+    }
+
+    #[inline]
+    pub fn section(self) -> Option<InputSectionId> {
+        let packed = self.0.checked_sub(1)?;
+        Some(InputSectionId::from_u32((packed >> 32) as u32, packed as u32))
+    }
+}
+
+const _: [(); 8] = [(); std::mem::size_of::<GcTarget>()];
+
+/// Phase-entry proof coupling the validated per-file graph with the target
+/// table and the live input collection, so the drain can index unchecked.
+#[derive(Clone, Copy)]
+pub struct GcGraphView<'a, 'link> {
+    files: &'a [GcFileEdges<'link>],
+    targets: &'a [&'link [GcTarget]],
+    rings: &'a [GroupRing],
+}
+
+impl<'a, 'link> GcGraphView<'a, 'link> {
+    pub fn new(
+        pre: &'a GcPre<'link>,
+        targets: &'a [&'link [GcTarget]],
+        rings: &'a [GroupRing],
+        files: &[FileRef],
+    ) -> Self {
+        assert_eq!(pre.per_file.len(), files.len());
+        assert_eq!(targets.len(), files.len());
+        for (graph, file) in pre.per_file.iter().zip(files) {
+            assert_eq!(graph.section_count(), file.sections.len());
+        }
+        Self { files: &pre.per_file, targets, rings }
+    }
+
+    #[inline]
+    fn section(self, section: InputSectionId) -> (&'link [GcEdge], &'link [GcTarget]) {
+        let file = section.file().index();
+        let input = section.section().index();
+        // SAFETY: `new` coupled every graph to the corresponding parsed file,
+        // and all worklist nodes enter through `Live`, whose capability checks
+        // the same file/section universe. `GcFileEdges` validated monotone,
+        // in-range offsets at construction or cache decode.
+        unsafe {
+            let graph = *self.files.get_unchecked(file);
+            let offsets = graph.offsets();
+            let lo = *offsets.get_unchecked(input) as usize;
+            let hi = *offsets.get_unchecked(input + 1) as usize;
+            (graph.edges().get_unchecked(lo..hi), *self.targets.get_unchecked(file))
+        }
+    }
+
+    /// Prefetch the edge-list bounds `section` reads.
+    #[inline]
+    fn prefetch_offsets(self, section: InputSectionId) {
+        if let Some(graph) = self.files.get(section.file().index())
+            && let Some(offset) = graph.offsets().get(section.section().index() + 1)
+        {
+            prefetch_read(offset);
+        }
+    }
+
+    /// Prefetch the first edge of `section`.
+    #[inline]
+    fn prefetch_edges(self, section: InputSectionId) {
+        let file = section.file().index();
+        let Some(graph) = self.files.get(file) else {
+            return;
+        };
+        let input = section.section().index();
+        let (Some(&lo), Some(&hi)) = (graph.offsets().get(input), graph.offsets().get(input + 1)) else {
+            return;
+        };
+        if let Some(edge) = graph.edges().get(lo as usize..hi as usize).and_then(|edges| edges.first()) {
+            prefetch_read(edge);
+        }
+    }
+}
+
+/// Expand one section's compact precomputed edge list, marking targets.
+#[inline]
+fn expand_pre(graph: GcGraphView<'_, '_>, live: &Live, section: InputSectionId, out: &mut Vec<InputSectionId>) {
+    let file = section.file();
+    let (edges, file_targets) = graph.section(section);
+    for &edge in edges {
+        let t = match edge.target() {
+            GcEdgeTarget::Global(index) => {
+                let Some(section) = file_targets.get(index).and_then(|target| target.section()) else {
+                    continue;
+                };
+                section
+            }
+            // Direct edges are section indices in the file being walked.
+            GcEdgeTarget::Local(section) => InputSectionId::new(file, section),
+        };
+        if live.mark_from(t, section) {
+            out.push(t);
+        }
+    }
+    if let Some(next) = graph.rings.get(file.index()).and_then(|r| r.next(section.section())) {
+        let t = InputSectionId::new(file, next);
+        if live.mark_from(t, section) {
+            out.push(t);
+        }
+    }
+}
+
+/// Drain a worklist to its fixpoint over the compact edges.
+pub fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, worklist: &mut Vec<InputSectionId>) {
+    // Work-stealing traversal, no global rounds: level-synchronous rounds
+    // are bound by their barriers and by edge-chasing latency, not by core
+    // count. Each task expands a batch and spawns its successors, so a worker
+    // that finds new nodes keeps going instead of waiting for a round.
+    // `live.mark` is an atomic test-and-set and `expand_pre` pushes only what
+    // it newly marked, so no node is ever expanded twice and the scope ends
+    // exactly at the fixpoint. The live set is a reachability closure, so
+    // traversal order cannot change it.
+    const BATCH: usize = 64;
+    if worklist.is_empty() {
+        return;
+    }
+    fn go<'sc, 'link: 'sc>(
+        sc: &Scope<'sc>,
+        graph: GcGraphView<'sc, 'link>,
+        live: &'sc Live,
+        mut batch: Vec<InputSectionId>,
+    ) {
+        let mut found = Vec::new();
+        loop {
+            found.clear();
+            // Prefetch each section's edge bounds before its first edge.
+            for (index, &section) in batch.iter().enumerate() {
+                if let Some(&ahead) = batch.get(index + 8) {
+                    graph.prefetch_offsets(ahead);
+                }
+                if let Some(&ahead) = batch.get(index + 4) {
+                    graph.prefetch_edges(ahead);
+                }
+                expand_pre(graph, live, section, &mut found);
+            }
+            if found.is_empty() {
+                return;
+            }
+            // Hand off all but one batch; carry on with the rest on this
+            // worker, which keeps a deep narrow chase spawn-free.
+            while found.len() > BATCH {
+                let tail = found.split_off(found.len() - BATCH);
+                sc.spawn(move |_, sc| go(sc, graph, live, tail));
+            }
+            std::mem::swap(&mut batch, &mut found);
+        }
+    }
+    let seed = std::mem::take(worklist);
+    par.scope(|_, sc| {
+        for chunk in seed.chunks(BATCH) {
+            let batch = chunk.to_vec();
+            sc.spawn(move |_, sc| go(sc, graph, live, batch));
+        }
+    });
+}
+
+/// Expand the newly live dependents of a single group immediately. A
+/// successful activation can still leave the ordinary worklist empty.
+#[inline]
+pub fn activate_group(graph: GcGraphView<'_, '_>, live: &Live, group: &ArmedFdeGroup) -> (Vec<InputSectionId>, bool) {
+    expand_live_dependents(
+        group,
+        |func| live.get(func),
+        |source, target| live.mark_from(target, source),
+        |target, out| expand_pre(graph, live, target, out),
+    )
+}
+
+// Multiple groups enqueue the newly marked dependents themselves.
+// This path defers all ordinary expansion until after the join.
+fn activate_groups(par: &bald_par::Par, live: &Live, groups: &[ArmedFdeGroup]) -> Vec<InputSectionId> {
+    par.iter(groups)
+        .flat_map_iter(|group| {
+            let marked = |&(source, target): &(InputSectionId, InputSectionId)| live.mark_from(target, source);
+            live_dependents(group, |func| live.get(func)).filter(marked).map(|(_, target)| target)
+        })
+        .collect()
+}
+
+/// Apply the conditional FDE edges (live function -> its LSDA chain) and
+/// re-drain until nothing changes.
+pub fn fde_fixpoint(
+    par: &bald_par::Par,
+    graph: GcGraphView<'_, '_>,
+    live: &Live,
+    fdes: &ArmedFdes,
+    worklist: &mut Vec<InputSectionId>,
+) {
+    loop {
+        // Atomic marking makes the closure independent of scan order.
+        let mut activated = false;
+        let found: Vec<InputSectionId> = if let [group] = fdes.groups.as_slice() {
+            let (found, changed) = activate_group(graph, live, group);
+            activated = changed;
+            found
+        } else {
+            activate_groups(par, live, &fdes.groups)
+        };
+        if found.is_empty() && !activated {
+            break;
+        }
+        worklist.extend(found);
+        drain_pre(par, graph, live, worklist);
+    }
+}

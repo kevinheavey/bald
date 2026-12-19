@@ -205,6 +205,10 @@ that entry, but we give no credit for enforcing the superseded behavior.
 
 ## Historical Mach-O replays
 
+> **Deleted (2026-12-19):** the replay runner and both probes compiled
+> extracted production Rust through `include!` and were removed with the
+> other include-based Kani proofs. They remain in the history before that date.
+
 Two earlier implementations can be checked directly by extracting their
 production Rust from Git. Both proofs pass on the fixed revision and fail
 on its first parent. Neither result adds a direct catch to the current
@@ -212,7 +216,7 @@ tree. Run `python3 verification/macho_replay.py` with Kani 0.68.0 in a
 clone containing both commits and their parents. The runner builds
 temporary crates without changing the checkout.
 
-* [35a51f4951](../verification/macho_plan_replay.rs) checks the removed
+* 35a51f4951 checks the removed
   plan cache. One section has arbitrary representable content and reserve.
   Saving and applying the section must preserve the allocation, private
   tail and visible header size while retaining the new input part. Names
@@ -220,7 +224,7 @@ temporary crates without changing the checkout.
   parent reports the reserved bytes as visible content. The current
   [X212](kani-compositions.md#revisiting-the-final-five-entries) checks
   incremental placement through the header repair instead.
-* [b2a5fe632e](../verification/macho_overlay_replay.rs) uses the former
+* b2a5fe632e uses the former
   limit change, write path, chunk scheduler and partial copy. The model
   supplies one resident page of one to four bytes. The request stays
   within its four-byte physical page and starts at or before the end of

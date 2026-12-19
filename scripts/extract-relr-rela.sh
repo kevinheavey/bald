@@ -9,7 +9,11 @@ elf="$root/crates/bald-elf-replace-elf/src/lib.rs"
 img="$root/crates/bald-elf-replace-image/src/lib.rs"
 dynsym="$root/crates/bald-elf-replace-dynsym/src/lib.rs"
 tables="$root/crates/bald-elf-replace-tables/src/lib.rs"
-sparse="$root/crates/bald-elf-replace-tables/src/in_place.rs"
+# The in-place writer and its two macros, cut from the crate root so the
+# patterns below see only that region.
+sparse=$(mktemp)
+trap 'rm -f -- "$sparse"' EXIT
+awk '/^macro_rules! table_extent \{/ { on = 1 } on { print } on && /^fn in_place\(/ { body = 1 } body && /^\}$/ { exit }' "$tables" >"$sparse"
 tls="$root/crates/bald-elf-replace-tls/src/lib.rs"
 types="$root/crates/bald-elf-types/src/lib.rs"
 

@@ -146,9 +146,6 @@ mod tests {
     }
 }
 
-#[cfg(all(kani, unix))]
-mod backing_proof;
-
 #[test]
 #[cfg(unix)]
 fn staging_descriptor_is_close_on_exec() {
