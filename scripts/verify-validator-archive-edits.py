@@ -125,9 +125,14 @@ def main():
     args.linker = args.linker.resolve(strict=True)
     args.snapshot = args.snapshot.resolve(strict=True)
     args.validator = args.validator.resolve(strict=True)
-    for cc in ("gcc", "clang"):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run_cc(cc):
         with tempfile.TemporaryDirectory() as tmp:
             history(args, cc, Path(tmp))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(run_cc, ("gcc", "clang")))
 
 
 if __name__ == "__main__":

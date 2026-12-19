@@ -287,21 +287,37 @@ def main():
     if args.runs < 0:
         parser.error("--runs must be nonnegative")
     report = dict(validator_sha256=sha256_file(args.validator), programs=[])
+    work_items = []
     for requested in args.cc or ["musl-gcc"]:
         compiler = shutil.which(requested)
         if not compiler:
             parser.error(f"musl compiler not found: {requested}")
         version = subprocess.check_output([compiler, "--version"], text=True, timeout=30).splitlines()[0]
+        compiler_path = Path(compiler).absolute()
         for name in PROGRAMS:
-            row = probe(Path(compiler).absolute(), name, args)
-            row["compiler"] = version
-            if args.edits:
-                row["history"] = history(Path(compiler).absolute(), name, args)
-                print(name, "verified", len(row["history"]), "incremental stages,",
-                      sum(len(s["controls"]) for s in row["history"]), "negative controls", flush=True)
-            report["programs"].append(row)
-            print(name, row["libc_sha256"][:12], row["replay_bytes"], "replay bytes,",
-                  len(row["controls"]), "rejections", row.get("samples", {}), flush=True)
+            work_items.append((compiler_path, version, name))
+
+    def run_item(item):
+        compiler_path, version, name = item
+        row = probe(compiler_path, name, args)
+        row["compiler"] = version
+        if args.edits:
+            row["history"] = history(compiler_path, name, args)
+        return name, row
+
+    if args.runs == 0 and len(work_items) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 4, len(work_items))) as pool:
+            results = list(pool.map(run_item, work_items))
+    else:
+        results = [run_item(item) for item in work_items]
+    for name, row in results:
+        if args.edits:
+            print(name, "verified", len(row["history"]), "incremental stages,",
+                  sum(len(s["controls"]) for s in row["history"]), "negative controls", flush=True)
+        report["programs"].append(row)
+        print(name, row["libc_sha256"][:12], row["replay_bytes"], "replay bytes,",
+              len(row["controls"]), "rejections", row.get("samples", {}), flush=True)
     require(report["validator_sha256"] == sha256_file(args.validator), "validator changed during campaign")
     if args.json:
         save_json(args.json, report)

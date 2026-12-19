@@ -7,7 +7,9 @@ full/ThinLTO fixtures; the standard preparer always requests both and Rust.
 This low-level builder alone does not produce a complete scorecard.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -71,24 +73,48 @@ def main():
     if a.arms:
         inputs[str(a.arms.resolve())] = digest(a.arms)
 
-    def run(command):
-        command = list(map(str, command))
-        commands.append(command)
-        result = subprocess.run(command, env=env, capture_output=True, text=True)
+    workers = min(4, os.cpu_count() or 4)
+
+    def run_batch(command_list):
+        rendered = [list(map(str, cmd)) for cmd in command_list]
+        if len(rendered) <= 1 or workers <= 1:
+            results = [subprocess.run(cmd, env=env, capture_output=True, text=True) for cmd in rendered]
+        else:
+            with ThreadPoolExecutor(max_workers=min(workers, len(rendered))) as pool:
+                results = list(pool.map(
+                    lambda cmd: subprocess.run(cmd, env=env, capture_output=True, text=True),
+                    rendered,
+                ))
         with (d/'build.log').open('a') as log:
-            log.write(json.dumps(command)+'\n'+result.stdout+result.stderr)
-        if result.returncode:
-            raise RuntimeError(f'preparation failed; see {d / "build.log"}: {result.stderr[-3000:]}')
+            for cmd, result in zip(rendered, results, strict=True):
+                commands.append(cmd)
+                log.write(json.dumps(cmd)+'\n'+result.stdout+result.stderr)
+                if result.returncode:
+                    raise RuntimeError(f'preparation failed; see {d / "build.log"}: {result.stderr[-3000:]}')
+
+    def run(command):
+        run_batch([command])
+
+    def compile_batch(specs):
+        prepared = []
+        cmds = []
+        for name, source, flags, cpp in specs:
+            path = d/(name+('.cc' if cpp else '.c'))
+            path.write_text(source+'\n')
+            output = path.with_suffix('.o')
+            cmds.append([tools['cxx' if cpp else 'clang'], '--target=wasm32', '-O2', '-ffunction-sections',
+                         '-fdata-sections', *flags, '-c', path, '-o', output])
+            prepared.append((path, output))
+        run_batch(cmds)
+        outputs = []
+        for path, output in prepared:
+            inputs[str(path)] = digest(path)
+            inputs[str(output)] = digest(output)
+            outputs.append(str(output))
+        return outputs
 
     def compile_(name, source, flags=(), cpp=False):
-        path = d/(name+('.cc' if cpp else '.c'))
-        path.write_text(source+'\n')
-        output = path.with_suffix('.o')
-        run([tools['cxx' if cpp else 'clang'], '--target=wasm32', '-O2', '-ffunction-sections', '-fdata-sections',
-             *flags, '-c', path, '-o', output])
-        inputs[str(path)] = digest(path)
-        inputs[str(output)] = digest(output)
-        return str(output)
+        return compile_batch([(name, source, flags, cpp)])[0]
 
     def add(name, objects, expected=42, flags=(), family='code', language='C', width=32,
             mode='native', debug='forbid'):
@@ -114,67 +140,95 @@ def main():
 
     tiny = compile_('startup', 'int result(void){return 42;}')
     add('core-startup', [tiny], family='startup')
-    dense = []
+    dense_specs = []
     for unit in range(8*a.scale):
         source = '\n'.join(f'volatile int d{unit}_{i}={i}; __attribute__((noinline)) int f{unit}_{i}(void){{return d{unit}_{i};}}'
                            for i in range(256))
         source += f'\nint unit{unit}(void){{return '+'+'.join(f'f{unit}_{i}()' for i in range(256))+';}'
-        dense.append(compile_(f'dense-{unit}', source))
+        dense_specs.append((f'dense-{unit}', source, (), False))
     root_source = '\n'.join(f'extern int unit{i}(void);' for i in range(8*a.scale))
     root_source += '\nint result(void){return '+'+'.join(f'unit{i}()' for i in range(8*a.scale))+';}'
-    root = compile_('dense-root', root_source)
+    dense_batch = compile_batch([
+        *dense_specs,
+        ('dense-root', root_source, (), False),
+        ('dead-root', 'extern int f0_1(void); int result(void){return f0_1();}', (), False),
+        *((f'data-{size}mib', f'volatile unsigned char data[{size*1024*1024}]={{42}}; int result(void){{return data[0];}}', (), False)
+          for size in (1, 16)),
+    ])
+    dense = dense_batch[:8*a.scale]
+    root = dense_batch[8*a.scale]
+    dead_root = dense_batch[8*a.scale + 1]
+    data_objs = dense_batch[8*a.scale + 2:]
     expected = 8*a.scale*255*256//2
     add('core-dense', [root, *dense], expected)
     add('core-relocatable', [root, *dense], expected, mode='relocatable')
-    dead_root = compile_('dead-root', 'extern int f0_1(void); int result(void){return f0_1();}')
     add('core-gc-heavy', [dead_root, *dense], 1, family='garbage-collection')
-    for size in [1, 16]:
-        obj = compile_(f'data-{size}mib', f'volatile unsigned char data[{size*1024*1024}]={{42}}; int result(void){{return data[0];}}')
+    for size, obj in zip((1, 16), data_objs, strict=True):
         add(f'core-data-{size}mib', [obj], family='data')
-    debug_dense = [compile_(f'debug-dense-{i}', (d/f'dense-{i}.c').read_text(), ['-g'])
-                   for i in range(8*a.scale)]
-    for mode in ['full', 'stripped']:
-        obj = compile_(f'debug-{mode}', root_source, ['-g'])
+    debug_batch = compile_batch([
+        *((f'debug-dense-{i}', (d/f'dense-{i}.c').read_text(), ('-g',), False) for i in range(8*a.scale)),
+        ('debug-full', root_source, ('-g',), False),
+        ('debug-stripped', root_source, ('-g',), False),
+        ('function-pointers', '\n'.join(f'extern int unit{i}(void);' for i in range(8*a.scale))+
+         '\nint (*volatile functions[])(void)={'+','.join(f'unit{i}' for i in range(8*a.scale))+
+         '}; int result(void){int n=0; for(int i=0;i<'+str(8*a.scale)+';i++)n+=functions[i]();return n;}', (), False),
+    ])
+    debug_dense = debug_batch[:8*a.scale]
+    for mode, obj in zip(('full', 'stripped'), debug_batch[8*a.scale:8*a.scale + 2], strict=True):
         add('core-debug-'+mode, [obj, *debug_dense], expected, family='debug', debug='require' if mode == 'full' else 'forbid')
     add('core-compressed-relocations', [root, *dense], expected, flags=['--compress-relocations'], family='relocations')
-    pointer = compile_('function-pointers', '\n'.join(f'extern int unit{i}(void);' for i in range(8*a.scale))+
-                       '\nint (*volatile functions[])(void)={'+','.join(f'unit{i}' for i in range(8*a.scale))+
-                       '}; int result(void){int n=0; for(int i=0;i<'+str(8*a.scale)+';i++)n+=functions[i]();return n;}')
+    pointer = debug_batch[8*a.scale + 2]
     add('core-function-pointers', [pointer, *dense], expected, family='relocations')
-    objects = [compile_(f'small-{i}', f'int member{i}(void){{return {i+1};}}') for i in range(100*a.scale)]
+    objects = compile_batch([(f'small-{i}', f'int member{i}(void){{return {i+1};}}', (), False)
+                             for i in range(100*a.scale)])
     archive = d/'members.a'
-    run([tools['ar'], 'rcs', archive, *objects])
-    inputs[str(archive)] = digest(archive)
     thin_archive = d/'thin-members.a'
-    run([tools['ar'], 'rcsT', thin_archive, *objects])
+    run_batch([
+        [tools['ar'], 'rcs', archive, *objects],
+        [tools['ar'], 'rcsT', thin_archive, *objects],
+    ])
+    inputs[str(archive)] = digest(archive)
     inputs[str(thin_archive)] = digest(thin_archive)
+    archive_root_specs = []
     for percent in [1, 25, 100]:
         count = percent*a.scale
         source = '\n'.join(f'extern int member{i}(void);' for i in range(count))
         source += '\nint result(void){return '+'+'.join(f'member{i}()' for i in range(count))+';}'
-        obj = compile_(f'archive-root-{percent}', source)
+        archive_root_specs.append((f'archive-root-{percent}', source, (), False))
+    misc_batch = compile_batch([
+        *archive_root_specs,
+        *((f'cpp-templates-{i}', 'template<int N> __attribute__((noinline)) int f(int x){return f<N-1>(x)+1;}\n'
+           f'template<> inline int f<0>(int x){{return x;}} extern "C" int cpp{i}(){{return f<128>(42)-128;}}', (), True)
+          for i in range(2)),
+        ('cpp-root', 'extern int cpp0(void),cpp1(void);int result(void){return cpp0()+cpp1();}', (), False),
+        ('shared-memory', 'int result(void){return 42;}', ('-matomics', '-mbulk-memory'), False),
+        ('shared-library', 'volatile int value=42; int result(void){return value;}', ('-fPIC',), False),
+        ('memory64', 'volatile int values[1024]={42}; int result(void){return values[0];}', ('--target=wasm64',), False),
+    ])
+    for percent, obj in zip((1, 25, 100), misc_batch[:3], strict=True):
+        count = percent*a.scale
         add(f'core-archive-{percent}pct', [obj, str(archive)], count*(count+1)//2, family='archive')
         if percent in [1, 100]:
             add(f'core-thin-archive-{percent}pct', [obj, str(thin_archive)], count*(count+1)//2, family='thin-archive')
         if percent == 100:
             add('core-many-small', [obj, *objects], count*(count+1)//2, family='many-small')
-    cpp = [compile_(f'cpp-templates-{i}', 'template<int N> __attribute__((noinline)) int f(int x){return f<N-1>(x)+1;}\n'
-                    f'template<> inline int f<0>(int x){{return x;}} extern "C" int cpp{i}(){{return f<128>(42)-128;}}', cpp=True)
-           for i in range(2)]
-    cpp_root = compile_('cpp-root', 'extern int cpp0(void),cpp1(void);int result(void){return cpp0()+cpp1();}')
+    cpp = misc_batch[3:5]
+    cpp_root, shared, pic, memory64 = misc_batch[5:9]
     add('core-cpp-templates', [cpp_root, *cpp], 84, language='C++', family='templates-comdat')
-    shared = compile_('shared-memory', 'int result(void){return 42;}', ['-matomics', '-mbulk-memory'])
     add('core-shared-memory', [shared], flags=['--shared-memory', '--max-memory=16777216'], family='shared-memory')
-    pic = compile_('shared-library', 'volatile int value=42; int result(void){return value;}', ['-fPIC'])
     add('core-shared-library', [pic], flags=['--shared', '--export=__wasm_call_ctors'], family='dynamic-linking', mode='shared-library')
-    memory64 = compile_('memory64', 'volatile int values[1024]={42}; int result(void){return values[0];}', ['--target=wasm64'])
     add('core-memory64', [memory64], width=64, family='memory64')
     if a.lto:
+        lto_specs = []
         for mode in ['full', 'thin']:
-            objects = [compile_(f'lto-{mode}-{i}', (d/f'dense-{i}.c').read_text(), ['-flto='+mode])
-                       for i in range(8*a.scale)]
-            obj = compile_('lto-root-'+mode, root_source, ['-flto='+mode])
-            add('core-lto-'+mode, [obj, *objects], expected, mode=mode+'-lto', family='lto')
+            for i in range(8*a.scale):
+                lto_specs.append((f'lto-{mode}-{i}', (d/f'dense-{i}.c').read_text(), ('-flto='+mode,), False))
+            lto_specs.append(('lto-root-'+mode, root_source, ('-flto='+mode,), False))
+        lto_objs = compile_batch(lto_specs)
+        stride = 8*a.scale + 1
+        for idx, mode in enumerate(['full', 'thin']):
+            chunk = lto_objs[idx*stride:(idx+1)*stride]
+            add('core-lto-'+mode, [chunk[-1], *chunk[:-1]], expected, mode=mode+'-lto', family='lto')
     if a.rustc:
         folder = d/'rust'
         folder.mkdir()

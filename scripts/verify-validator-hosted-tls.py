@@ -194,9 +194,14 @@ def main():
     args = parser.parse_args()
     for key in ("linker", "validator", "snapshot"):
         setattr(args, key, getattr(args, key).resolve(strict=True))
-    for cc in ("gcc", "clang"):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run_cc(cc):
         with tempfile.TemporaryDirectory() as directory:
             history(args, cc, Path(directory))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(run_cc, ("gcc", "clang")))
 
 
 if __name__ == "__main__":

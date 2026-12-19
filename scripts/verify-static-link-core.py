@@ -242,64 +242,80 @@ def compiled_chain(binary, root, validator=None):
 
 
 def verify(binary, root, validator=None):
-    client = assemble(root, CLIENT + NOTE)
-    templates = {}
-    def objects(left, right, growth, shifted, edit=0):
-        images = {"client": client}
-        for name, role, grow, shift, value in (("left", left, growth, shifted, 9 + edit),
-                                               ("right", right, 0, 1 - shifted, 27)):
-            key = name, role, grow, shift, value
-            if key not in templates:
-                templates[key] = provider(root, *key)
-            images[name] = templates[key]
-        return images
+    from concurrent.futures import ThreadPoolExecutor
 
-    counts = Counter()
+    client = assemble(root, CLIENT + NOTE)
     roles = ("weak", "globl", "absent")
-    for order in permutations(NAMES):
-        for left, right, growth, shifted, reserved in product(roles, roles, range(2), range(2), (False, True)):
-            providers = [(n, left if n == "left" else right) for n in order if n != "client"]
-            strong = [n for n, role in providers if role == "globl"]
-            weak = [n for n, role in providers if role == "weak"]
-            winner = (strong or weak or [None])[0]
-            status = None if len(strong) > 1 or winner is None else 2 * (9 if winner == "left" else 27)
-            route, _ = check(binary, root, order, objects(left, right, growth, shifted), status,
-                             reserved, FIXED, validator=validator)
-            counts["cold " + route] += 1
+    templates = {}
+    for role, grow, shift in product(roles, range(2), range(2)):
+        for value in (9, 10):
+            templates[("left", role, grow, shift, value)] = provider(root, "left", role, grow, shift, value)
+        if grow == 0:
+            templates[("right", role, 0, shift, 27)] = provider(root, "right", role, 0, shift, 27)
+
+    def objects(left, right, growth, shifted, edit=0):
+        return {
+            "client": client,
+            "left": templates[("left", left, growth, shifted, 9 + edit)],
+            "right": templates[("right", right, 0, 1 - shifted, 27)],
+        }
+
+    def run_cold(order):
+        local = Counter()
+        with tempfile.TemporaryDirectory(dir=root) as directory:
+            job = Path(directory)
+            for left, right, growth, shifted, reserved in product(roles, roles, range(2), range(2), (False, True)):
+                providers = [(n, left if n == "left" else right) for n in order if n != "client"]
+                strong = [n for n, role in providers if role == "globl"]
+                weak = [n for n, role in providers if role == "weak"]
+                winner = (strong or weak or [None])[0]
+                status = None if len(strong) > 1 or winner is None else 2 * (9 if winner == "left" else 27)
+                route, _ = check(binary, job, order, objects(left, right, growth, shifted), status,
+                                 reserved, FIXED, validator=validator)
+                local["cold " + route] += 1
+        return local
+
     # Derive boundary addends from input geometry, before reading any output.
     # The extra field lives in non-executed data so the program still runs.
-    for kind, spelling in ((1, "64"), (2, "PC32"), (4, "PLT32"), (10, "32"), (11, "32S"), (24, "PC64")):
-        images = objects("weak", "globl", 0, 0)
-        def client_field(addend):
-            extra = f".data\nfield: .space {WIDTH[kind]},0xcc\n.reloc field, R_X86_64_{spelling}, target+({addend})"
-            return assemble(root, CLIENT + extra + NOTE)
-        images["client"] = client_field(0)
-        spec = StaticLink([images[n] for n in NAMES], False)
-        _, file, index = spec.definitions["target"]
-        target = spec.address(FIXED, file, index)
-        # Three eight-byte words precede the field in the first .data contribution.
-        origin = target - (FIXED[".data"] + 24 if kind in (2, 4, 24) else 0)
-        if WIDTH[kind] == 8:
-            trials = [(n, True) for n in (-(1 << 63), -1, 0, (1 << 63) - 1)]
-        else:
-            low, high = (0, (1 << 32) - 1) if kind == 10 else (-(1 << 31), (1 << 31) - 1)
-            trials = [(value - origin, low <= value <= high) for value in (low - 1, low, high, high + 1)]
-        for addend, fits in trials:
-            images["client"] = client_field(addend)
-            route, _ = check(binary, root, NAMES, images, 54 if fits else None, False, FIXED, validator=validator)
-            counts["range " + route] += 1
+    def run_range(kind, spelling):
+        local = Counter()
+        with tempfile.TemporaryDirectory(dir=root) as directory:
+            job = Path(directory)
+            images = objects("weak", "globl", 0, 0)
+
+            def client_field(addend):
+                extra = f".data\nfield: .space {WIDTH[kind]},0xcc\n.reloc field, R_X86_64_{spelling}, target+({addend})"
+                return assemble(job, CLIENT + extra + NOTE)
+
+            images["client"] = client_field(0)
+            spec = StaticLink([images[n] for n in NAMES], False)
+            _, file, index = spec.definitions["target"]
+            target = spec.address(FIXED, file, index)
+            # Three eight-byte words precede the field in the first .data contribution.
+            origin = target - (FIXED[".data"] + 24 if kind in (2, 4, 24) else 0)
+            if WIDTH[kind] == 8:
+                trials = [(n, True) for n in (-(1 << 63), -1, 0, (1 << 63) - 1)]
+            else:
+                low, high = (0, (1 << 32) - 1) if kind == 10 else (-(1 << 31), (1 << 31) - 1)
+                trials = [(value - origin, low <= value <= high) for value in (low - 1, low, high, high + 1)]
+            for addend, fits in trials:
+                images["client"] = client_field(addend)
+                route, _ = check(binary, job, NAMES, images, 54 if fits else None, False, FIXED, validator=validator)
+                local["range " + route] += 1
+        return local
 
     # The caller object stays byte-identical while a function moves and a new
     # strong definition replaces a weak one. After each fallback, patch again.
-    for order in permutations(NAMES):
+    def run_warm(order):
+        local = Counter()
         with tempfile.TemporaryDirectory(dir=root) as directory:
             job = Path(directory)
             cache = job / "cache"
             previous = None
             saw_fallback = False
-            states = [("weak","weak",0,0,0), ("weak","weak",0,0,1), ("weak","weak",0,0,1),
-                      ("weak","weak",1,1,1), ("weak","globl",1,1,1), ("globl","weak",1,1,1),
-                      ("globl","weak",1,1,0)]
+            states = [("weak", "weak", 0, 0, 0), ("weak", "weak", 0, 0, 1), ("weak", "weak", 0, 0, 1),
+                      ("weak", "weak", 1, 1, 1), ("weak", "globl", 1, 1, 1), ("globl", "weak", 1, 1, 1),
+                      ("globl", "weak", 1, 1, 0)]
             for step, (left, right, growth, shifted, edit) in enumerate(states):
                 winner = "right" if right == "globl" else "left" if left == "globl" else next(n for n in order if n != "client")
                 status = 2 * (9 + edit if winner == "left" else 27)
@@ -312,7 +328,7 @@ def verify(binary, root, validator=None):
                 route, address = check(binary, job, order, images, status, True, {}, cache, validator)
                 if stale:
                     validate_with_rust(validator, job, order, True, {}, image="previous", contradiction="contradiction:")
-                    counts["stale image rejected"] += 1
+                    local["stale image rejected"] += 1
                 if step in (1, 6):
                     require(route == "patch", f"body edit requires patch, got {route} in {order}")
                 if step == 2:
@@ -321,10 +337,26 @@ def verify(binary, root, validator=None):
                 if step == 5:
                     require(address != previous, "winner changed without moving the call target")
                 previous = address
-                counts["warm " + route] += 1
+                local["warm " + route] += 1
             require(saw_fallback, "trace did not exercise a fallback")
-    with tempfile.TemporaryDirectory(dir=root) as directory:
-        counts.update(compiled_chain(binary, Path(directory), validator))
+        return local
+
+    def run_compiled():
+        with tempfile.TemporaryDirectory(dir=root) as directory:
+            return compiled_chain(binary, Path(directory), validator)
+
+    orders = list(permutations(NAMES))
+    range_specs = ((1, "64"), (2, "PC32"), (4, "PLT32"), (10, "32"), (11, "32S"), (24, "PC64"))
+    tasks = [
+        *(lambda o=order: run_cold(o) for order in orders),
+        *(lambda k=kind, sp=spelling: run_range(k, sp) for kind, spelling in range_specs),
+        *(lambda o=order: run_warm(o) for order in orders),
+        run_compiled,
+    ]
+    counts = Counter()
+    with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 4)) as pool:
+        for future in [pool.submit(task) for task in tasks]:
+            counts.update(future.result())
     return counts
 
 
