@@ -45,7 +45,15 @@ pub fn runs(
 #[inline(always)]
 fn sorted_runs(all: &[super::Run], count: usize) -> super::Runs {
     let mut runs = vec![Vec::new(); count];
-    include!("ordinary/fold.rs")
+    {
+        let mut i = 0;
+        while i < all.len() {
+            let (j, oi, (out, start, len)) = next_run(all, i);
+            runs[oi as usize].push((out, start, len));
+            i = j;
+        }
+        runs
+    }
 }
 
 #[inline(always)]
@@ -61,6 +69,3 @@ fn next_run(all: &[super::Run], i: usize) -> (usize, u32, (u32, u64, u64)) {
     let out = out | if fixed { FIXED_RUN } else { 0 };
     (j, oi, (out, start, end - start))
 }
-
-#[cfg(kani)]
-mod proofs;

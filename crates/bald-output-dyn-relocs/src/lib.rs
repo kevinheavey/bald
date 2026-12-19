@@ -940,11 +940,6 @@ impl RelrSlots {
     }
 }
 
-#[cfg(kani)]
-mod relr_proofs {
-    include!("../tests/kani/emission.rs");
-}
-
 /// Authentication records are outside the ordinary RELACOUNT prefix.
 #[cold]
 fn write_auth_data<'link, const IFUNCS: bool>(

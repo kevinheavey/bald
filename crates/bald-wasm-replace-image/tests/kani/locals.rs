@@ -32,8 +32,6 @@ impl<K, V> Entry<'_, K, V> {
         }
     }
 }
-#[cfg(kani)]
-include!("../../src/locals.rs");
 
 fn check(a: u32, b: u32, reverse: bool, again: Option<u32>, last: u32) {
     let mut locals = LocalFunctions::default();

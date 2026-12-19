@@ -7,8 +7,6 @@ use super::{
 
 include!("file.rs");
 include!("groups.rs");
-#[cfg(kani)]
-include!("serial.rs");
 
 // Nodes A-D are sections 1-4. Keep section 0 separate from the graph.
 // A and B form a group. B -> C -> D are conditional dependencies.

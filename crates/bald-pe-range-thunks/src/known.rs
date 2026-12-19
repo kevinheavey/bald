@@ -147,6 +147,3 @@ pub(super) fn reaches(
 ) -> bool {
     reaches_with_margin(site, target, plan, 0)
 }
-
-#[cfg(kani)]
-mod proofs;

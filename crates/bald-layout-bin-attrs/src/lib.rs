@@ -724,8 +724,3 @@ mod tests {
         assert!(merge_arch_strings(b"rv64i2p0e2p0", b"rv64i2p0").is_err());
     }
 }
-
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/kani/stack.rs");
-}

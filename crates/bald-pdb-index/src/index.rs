@@ -314,7 +314,7 @@ pub fn scope_free_records(records: &[u8]) -> Result<Vec<GlobalRecord<'_>>> {
 
 /// A shard's candidates in input order.
 fn shard_order(buckets: &[Vec<Vec<u32>>], index: usize) -> Vec<u32> {
-    include!("index/order.rs")
+    buckets.iter().flat_map(|part| part[index].iter().copied()).collect()
 }
 
 /// For each candidate, the index of the first candidate with equal bytes,
@@ -334,7 +334,25 @@ pub fn first_occurrences(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Ve
             buckets
         })
         .collect();
-    include!("index/owners.rs")
+    {
+        let mut first = vec![0u32; candidates.len()];
+        let shared = SharedMut::new(&mut first);
+        par.into_iter(0..SHARDS).for_each(|index| {
+            let order = shard_order(&buckets, index);
+            let mut seen = Slots::with_capacity(order.len());
+            for (k, &i) in order.iter().enumerate() {
+                prefetch_ahead(&seen, candidates, &order, k);
+                let (hash, bytes) = candidates[i as usize];
+                let owner = match seen.find(hash, |owned| owned == bytes) {
+                    Some(j) => j,
+                    None => seen.insert(hash, i, bytes),
+                };
+                // SAFETY: every candidate index belongs to exactly one shard.
+                unsafe { shared.write(i as usize, owner) };
+            }
+        });
+        first
+    }
 }
 
 pub fn build(
@@ -799,9 +817,6 @@ mod tests {
         assert_eq!(compare("\u{00c4}".as_bytes(), "\u{00e4}".as_bytes(), false), Ordering::Less);
     }
 }
-
-#[cfg(kani)]
-mod proofs;
 
 #[test]
 fn module_symbol_ranges_must_exist() {

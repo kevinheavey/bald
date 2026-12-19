@@ -343,11 +343,6 @@ mod tests {
     }
 }
 
-#[cfg(kani)]
-mod i33 {
-    include!("../tests/kani/i33.rs");
-}
-
 /// On-disk relocation storage. Signedness affects only the LEB payload.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]

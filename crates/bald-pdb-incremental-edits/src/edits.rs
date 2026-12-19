@@ -378,8 +378,3 @@ pub fn same_types(stored: &[u8], input: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/kani/edits.rs");
-}

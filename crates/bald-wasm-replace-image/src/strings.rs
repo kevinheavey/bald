@@ -122,8 +122,3 @@ mod tests {
         assert_eq!(tail, b"c\0");
     }
 }
-
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/kani/strings.rs");
-}

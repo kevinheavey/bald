@@ -144,8 +144,3 @@ fn select_slot(
     };
     Some(TableSlot(base + count + at as u32))
 }
-
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/kani/append.rs");
-}

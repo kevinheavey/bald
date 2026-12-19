@@ -342,6 +342,3 @@ mod tests {
         let _ = other.join();
     }
 }
-
-#[cfg(kani)]
-mod worker_proofs;

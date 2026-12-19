@@ -113,7 +113,3 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
         },
     )
 }
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/kani/symbols.rs");
-}

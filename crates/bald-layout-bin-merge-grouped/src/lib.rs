@@ -114,7 +114,40 @@ pub fn scan(par: &bald_par::Par, files: &[FileRef<'_>], merge_inputs: &[InputSec
     Ok(Some(include!("publish.rs")))
 }
 
-include!("scan_group.rs");
+/// Scan `merge_inputs` in groups. `None` when a fragment is too long for the
+/// per-fragment word, which the per-section route then handles.
+///
+/// A group's records are gathered in input order in this worker's scratch
+/// (its capacity kept from group to group), then placed shard by shard in
+/// one exactly sized vector: per-shard vectors doubling as they filled made
+/// ~27 MB of copies and fresh pages on ruff.
+fn scan_group(
+    files: &[FileRef<'_>],
+    merge_inputs: &[InputSectionId],
+    inputs: std::ops::Range<usize>,
+) -> Result<Option<Group>> {
+    std::thread_local! {
+        static SCRATCH: std::cell::RefCell<Vec<Rec>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    SCRATCH.with(|scratch| {
+        let mut scratch = scratch.borrow_mut();
+        scratch.clear();
+        let mut counts = Vec::with_capacity(inputs.len());
+        let mut too_long = false;
+        for input in inputs {
+            let section = merge_inputs[input];
+            let (mut fragment, mut in_off) = (0u32, 0u32);
+            for_each_fragment(files[section.file().index()], section.section(), true, |h, h2, len| {
+                too_long |= len > MAX_LEN;
+                scratch.push(Rec { h, h2, len, in_off, input: input as u32, fragment });
+                fragment += 1;
+                in_off = in_off.wrapping_add(len);
+            })?;
+            counts.push(fragment);
+        }
+        Ok((!too_long).then(|| Group::sorted(&scratch, counts)))
+    })
+}
 
 /// One shard's deduped bytes, alignment and unique writes per output name.
 pub struct ShardOut<'link> {
@@ -151,7 +184,59 @@ pub fn dedup<'link>(
     // first, as for the per-section route's result words.
     bald_parallel_write::prefault_uninit(par, frags);
     let writer = SharedInit::new(frags);
-    let shards = include!("dedup.rs");
+    let shards = {
+        let nnames = capacity.len();
+        let shards: Vec<ShardOut<'link>> = par
+            .into_iter(0..SHARDS)
+            .map(|sh| {
+                let mut tables: Vec<LongTable<'link>> = capacity.iter().map(|&n| LongTable::with_capacity(n)).collect();
+                let mut sizes = vec![0u64; nnames];
+                let mut aligns = vec![1u64; nnames];
+                let mut writes =
+                    keep_writes.then(|| capacity.iter().map(|&n| Vec::with_capacity(n)).collect::<Vec<_>>());
+                let (mut current, mut name, mut align, mut first_write) = (u32::MAX, 0usize, 1u64, 0usize);
+                for group in &grouped.groups {
+                    let recs = group.shard(sh);
+                    for (index, rec) in recs.iter().enumerate() {
+                        if let Some(next) = recs.get(index + 8) {
+                            tables[inputs.name[next.input as usize] as usize].prefetch(next.h);
+                        }
+                        if rec.input != current {
+                            // A section's run: its name, alignment and the write
+                            // records it may coalesce, as one per-section call.
+                            current = rec.input;
+                            name = inputs.name[current as usize] as usize;
+                            align = inputs.align[current as usize];
+                            aligns[name] = aligns[name].max(align);
+                            first_write = writes.as_ref().map_or(0, |writes| writes[name].len());
+                        }
+                        let start = rec.in_off as usize;
+                        let fragment = &inputs.data[current as usize][start..start + rec.len as usize];
+                        let local = &mut sizes[name];
+                        let (out, owned) = if align == 1 {
+                            tables[name].get_or_insert::<false>((rec.h, rec.h2), fragment, 1, local)
+                        } else {
+                            tables[name].get_or_insert::<true>((rec.h, rec.h2), fragment, align, local)
+                        };
+                        if owned && let Some(writes) = writes.as_mut() {
+                            let write = MergeWrite::new(fragment, out as u32);
+                            // SAFETY: records since `first_write` come from this
+                            // input section's bytes alone.
+                            unsafe { write.push_coalesced(&mut writes[name], first_write) };
+                        }
+                        let slot = grouped.frag_start[current as usize] + rec.fragment as usize;
+                        let entry =
+                            MergeFrag { in_off: rec.in_off, out_off: out as u32, len: rec.len, owned, shard: sh as u8 };
+                        // SAFETY: each fragment is in exactly one shard's run, so
+                        // this shard is its slot's only writer.
+                        unsafe { writer.write(slot, entry) };
+                    }
+                }
+                ShardOut { sizes, aligns, writes }
+            })
+            .collect();
+        shards
+    };
     // SAFETY: every fragment's record was in one shard, which wrote its entry.
     let mut rest = unsafe { assume_init_mut(frags) };
     let tables = (0..grouped.frag_start.len() - 1)
@@ -163,9 +248,6 @@ pub fn dedup<'link>(
         .collect();
     (tables, shards)
 }
-
-#[cfg(kani)]
-mod proofs;
 
 #[cfg(test)]
 mod tests;

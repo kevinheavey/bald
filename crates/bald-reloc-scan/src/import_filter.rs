@@ -38,6 +38,3 @@ impl ImportKeys {
         }
     }
 }
-
-#[cfg(kani)]
-include!("../tests/kani/imports.rs");

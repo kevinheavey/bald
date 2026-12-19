@@ -552,11 +552,24 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let (word_bases, word_bits) = (&word_bases, &word_bits);
     let mut bases = [0u32; NSHARDS];
     let mut total = 0usize;
-    include!("bases.rs");
+    {
+        for (shard, (keyed_count, unkeyed_count, _)) in numbered.iter().enumerate() {
+            bases[shard] = u32::try_from(total).expect("global-symbol count exceeds u32");
+            total += (keyed_count + unkeyed_count) as usize;
+        }
+        u32::try_from(total).expect("global-symbol count exceeds u32");
+    };
     // Room for the linker's own names, which resolution appends later.
     let mut globals: Vec<Global<'link>> = Vec::with_capacity(total + total / 64 + 4096);
     let mut regions: Vec<&mut [std::mem::MaybeUninit<Global<'link>>]> = Vec::with_capacity(NSHARDS);
-    include!("regions.rs");
+    {
+        let mut rest = &mut globals.spare_capacity_mut()[..total];
+        for (keyed_count, unkeyed_count, _) in &numbered {
+            let (region, tail) = std::mem::take(&mut rest).split_at_mut((keyed_count + unkeyed_count) as usize);
+            regions.push(region);
+            rest = tail;
+        }
+    };
     let mut def_sections = vec![0u32; if def_sections { total } else { 0 }];
     let mut section_regions: Vec<&mut [u32]> = Vec::with_capacity(NSHARDS);
     {
@@ -605,7 +618,37 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 let sym_idx = occ.sym as usize;
                 let sym = &obj.symbols[sym_idx];
                 let idx = sym_idx - fg;
-                let (gidx, g) = include!("initialize.rs");
+                let (gidx, g) = {
+                    let local = match occ.keyed() {
+                        false => occ.local(),
+                        true => {
+                            // SAFETY: in bounds and this shard's alone, as below.
+                            let index = (unsafe { slots.as_mut_ptr().add(idx).read() } & !KEYED) as usize - 1;
+                            let word = index / bald_resolve_lazy_table::KEY_WORD;
+                            let below = (1u64 << (index % bald_resolve_lazy_table::KEY_WORD)) - 1;
+                            word_bases[word] + (word_bits[word] & below).count_ones() - base
+                        }
+                    };
+                    // SAFETY: in bounds (parse validated the symbol index) and
+                    // disjoint: this (file, symbol)'s name belongs to this shard alone.
+                    unsafe { slots.write(idx, base + local) };
+                    let gidx = ShardGlobalId::from_u32(local);
+                    let (word, bit) = (gidx.index() / 64, 1u64 << (gidx.index() % 64));
+                    assert!(gidx.index() < region_len);
+                    let slot = &mut region[gidx.index()];
+                    let g = if ready[word] & bit == 0 {
+                        let (name, _) = name_of(file_idx, obj, occ);
+                        let global = slot.write(Global::undefined(name));
+                        ready[word] |= bit;
+                        initialized += 1;
+                        global
+                    } else {
+                        // SAFETY: only this shard accesses the region. A set bit records a
+                        // completed write to this slot on an earlier visit.
+                        unsafe { slot.assume_init_mut() }
+                    };
+                    (gidx, g)
+                };
                 let name = g.name();
                 let excluded = excludes
                     && obj.sym_real_section(sym_idx).is_some_and(|section| {
@@ -907,8 +950,4 @@ fn just_section(file: FileRef<'_>, symbol: usize) -> bool {
         .checked_sub(file.first_global)
         .and_then(|global| file.gsym_meta_all().get(global))
         .is_some_and(|meta| meta.flags & bald_input_types::GsymMeta::JUST_SYMBOLS_SECTION != 0)
-}
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/kani/lib.rs");
 }

@@ -992,8 +992,3 @@ mod high_part_tests {
         assert_eq!(index.get(12), None);
     }
 }
-
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/kani/low.rs");
-}

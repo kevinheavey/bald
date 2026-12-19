@@ -11,7 +11,6 @@
 # both runs differed in the same direction by at least 40 seconds and
 # 15%, rounding the mean up to the next five seconds.
 bald-fast-relink-commit = 65
-bald-output-apply-merge = 90
 bald-wasm-binary = 85
 
 # X106–X125. Rounded local Kani 0.68 estimates under concurrent load.
@@ -21,17 +20,12 @@ bald-output-renamed = 45
 bald-elf-replace-tables = 50
 bald-macho-commands = 60
 bald-pe-driver-load = 55
-bald-pe-driver-inputs = 45
 bald-lto-index = 45
-bald-wasm-load-order = 65
 bald-special-output = 5
-bald-wasm-object = 5
 bald-lto-assembly = 10
 bald-wasm-archive = 25
 bald-script-dot-offset = 20
 bald-relink-args = 10
-bald-relink-lazy-layout = 105
-bald-link-lto = 25
 # Hosted Actions runs 48637741967 and 48781625870. Adjust the five
 # refactored suites using local measurements and move the worker-count
 # cost from args-spelling to args-threads. PE gap, ordered state and Mach-O
@@ -55,7 +49,6 @@ bald-macho-linkedit = 50
 bald-args-pe-values = 35
 bald-pe-driver-lld-options = 75
 # Local suite time with two concurrent cache decoder checks.
-bald-layout-bin-merge-scan = 80
 bald-output-record-copy = 120
 bald-input-format = 70
 # Scale 198 seconds in run 49757028071 by the local ratio (174 / 222)
@@ -66,7 +59,6 @@ bald-pdb-msf = 80
 # Mean of 49653928728, 49661498055 and 49670538548, scaled by
 # the paired local time ratio for three workers instead of two (261 / 376).
 bald-gc-mark = 200
-bald-dynamic = 65
 # Includes RELR stream, publication, rank and writer checks (X76–X80, X82, X94, X128–X132).
 # Mean of 49653928728, 49661498055 and 49670538548, scaled by the combined
 # local time ratio for four workers instead of two (379 / 632).
@@ -76,36 +68,20 @@ bald-layout-settle = 80
 bald-elf-replace-imports-kept = 90
 bald-layout-veneer = 130
 # Includes X50 and the span and branch invariants, measured locally.
-bald-pe-range-thunks = 85
 # Rounded local timings for the slowest harness in each enlarged
 # suite. In parallel mode the other harnesses can run alongside it.
-bald-resolve-extract-onepass = 105
 bald-elf-incr-endbr = 105
 bald-aarch64-memtag = 75
-bald-version-script-lex = 105
-bald-call-graph-sort = 105
-bald-layout-merge-types = 90
 bald-bucket-sort = 90
-bald-llvm-lto-policy = 140
-bald-script-expr = 70
 bald-parallel-write = 65
-bald-resolve-shards = 65
-bald-eh-frame = 75
-bald-pe-icf-candidates = 80
-bald-wasm-segments = 80
-bald-layout-bin-merge-grouped = 110
-bald-resolve-comdat = 40
-bald-pdb-index = 50
 # Local estimates for the repair, installation and page-boundary suites.
 bald-output-patch-validate = 130
-bald-input-relocations = 135
 bald-elf-incr-endbr-scalar = 65
 # Two concurrent archive rollback and undo log checks.
 bald-macho-patch-saved = 55
 bald-pdb-msf-write = 90
 # Includes the scans, traversal and loader induction (X81, X100, X104–X105, X126–X127).
 bald-elf-relr = 165
-bald-pe-write-reloc = 95
 bald-output-build = 50
 bald-args-parse-a = 285
 # Scale the mean of runs 49621559645, 49626612068 and 49640437227
@@ -121,7 +97,6 @@ bald-args-parse-b = 165
 bald-args-native = 75
 bald-layout-dyn-strings = 120
 # Two checked map slots and a separate memcmp bound for X196.
-bald-wasm-types = 35
 bald-coff-tail-merge = 90
 bald-elf-replace-eh = 150
 # Mean of 49670538548, 49746684828 and 49751306657, scaled by the
@@ -132,10 +107,8 @@ bald-args-diagnostics = 125
 bald-wasm-options = 152
 bald-wasm-replace-image = 60
 bald-elf-replace-population = 80
-bald-sframe = 85
 bald-pe-write-headers = 140
 bald-pe-incr-gaps = 127
-bald-macho-incr-image = 121
 bald-input-selection = 116
 bald-args-pe-defaults = 110
 bald-elf-replace-spans = 110
@@ -161,9 +134,6 @@ bald-macho-incr-state = 48
 bald-args-values = 60
 bald-elf-replace-symtab = 55
 bald-layout-placement = 60
-bald-pdb-type-index = 80
-bald-veneer-bins = 80
-bald-wasm-tables = 75
 
 # Replace the 20-second default for short suites sharing an invocation
 # and for suites taking at least twice the default. Median individual
@@ -198,20 +168,13 @@ bald-macho-fat = 60
 bald-macho-incr-thunks = 45
 bald-memory-advice = 15
 bald-output-patch-windows = 50
-bald-pdb-dbi = 50
-bald-pe-extract-scan = 55
 bald-pe-gnu-reach = 15
-bald-pe-incr-ordered-record = 45
-bald-pe-incr-reserve = 10
 bald-pe-lto-support = 10
 bald-pe-pseudo-reloc = 45
 bald-pe-write-validate = 50
-bald-pool-topology = 10
 bald-range-index = 10
-bald-reloc-scan = 10
 bald-reproduce = 45
 bald-section-hints = 50
-bald-symbol-insertion-names = 70
 bald-validate-merge = 5
 bald-validate-replacement = 10
 bald-validate-slots = 10
@@ -238,10 +201,7 @@ bald-input-cache-format = 8
 bald-input-facts = 8
 bald-layout-bin-chunks = 8
 bald-macho-chain-encoding = 8
-bald-macho-incr-imports = 8
-bald-macho-incr-live = 8
 bald-macho-incr-slots = 8
-bald-macho-incr-tables = 30
 bald-macho-unwind-write = 8
 bald-output-apply-util = 8
 bald-pe-directory-merge = 8
@@ -267,7 +227,6 @@ bald-elf-replace-image = 80
 # Still 130 after scaling 211 seconds in run 49751306657 by the
 # local four-worker to two-worker time ratio (234 / 382).
 bald-elf-replace-relr = 130
-bald-macho-thunks = 70
 bald-output-patch = 295
 bald-pauth-relr = 60
 # Mean of runs 49621559645, 49626612068 and 49640437227 scaled by
@@ -283,7 +242,6 @@ bald-elf-replace-reloc = 135
 bald-native-argv = 105
 
 # Three PE name and placement proofs share one invocation.
-bald-pe-incr-suffix-order = 135
 
 # Hosted run 49137010382, with OPT5, X14, X16 and completed X25–X36
 # cases from 49150304998. For each harness, sum the seconds from

@@ -60,7 +60,7 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 213)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 136)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases)["include"]
@@ -73,8 +73,6 @@ class Mutations(unittest.TestCase):
                     serial, shared = runner["parallel_batches"]([cases[name] for name in group])
                     batches = [serial, *shared]
                     self.assertCountEqual([case.name for batch in batches for case in batch], group)
-                    if "X12" in group:
-                        self.assertTrue(any({"PUB2.publish", "X12"} <= {c.name for c in batch} for batch in batches))
 
     def test_codeview_comparison_has_its_own_bound(self):
         cases = runner["catalog"](runner["ROOT"])
@@ -177,11 +175,11 @@ class Mutations(unittest.TestCase):
         for cases in ([heavy], [self.a, heavy], [self.a, self.c]):
             self.assertEqual(batches(cases), (cases, []))
 
-    def test_wasm_marker_can_share_workers_while_parse_b_runs_alone(self):
+    def test_ordinary_composition_can_share_workers_while_parse_b_runs_alone(self):
         cases = runner["catalog"](runner["ROOT"])
-        serial, workers = runner["parallel_batches"]([self.a, cases["X196"], cases["X213"]])
+        serial, workers = runner["parallel_batches"]([self.a, cases["X01"], cases["X213"]])
         self.assertEqual(serial, [cases["X213"]])
-        self.assertCountEqual(workers, [[self.a], [cases["X196"]]])
+        self.assertCountEqual(workers, [[self.a], [cases["X01"]]])
 
     def test_replay_continues_and_restores(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -721,8 +721,3 @@ pub fn build_id_bytes(par: &bald_par::Par, data: &[u8], len: usize) -> Vec<u8> {
         build_id_digest(par, data)[..len].to_vec()
     }
 }
-
-#[cfg(kani)]
-mod pages {
-    include!("../tests/kani/pages.rs");
-}

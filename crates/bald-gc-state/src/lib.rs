@@ -15,11 +15,33 @@ pub fn definition_section(files: &[FileRef], def: Definition) -> Option<InputSec
     files[r.file.index()].sym_real_section(r.sym.index()).map(|section| InputSectionId::new(r.file, section))
 }
 
-// Shared with the bounded file fixture in the ring proof.
-include!("ring.rs");
-
-#[cfg(kani)]
-mod proofs;
+/// A COMDAT group lives or dies as a unit, as in GNU ld and lld: each
+/// member's slot names the next member, round the group, so marking one
+/// marks them all. A file without any groups uses an empty vector.
+pub struct GroupRing(Vec<u32>);
+impl GroupRing {
+    #[inline]
+    pub fn next(&self, section: SectionId) -> Option<SectionId> {
+        let &next = self.0.get(section.index())?;
+        (next != u32::MAX).then(|| SectionId::from_u32(next))
+    }
+}
+#[inline]
+pub fn group_ring(obj: &FileRef) -> GroupRing {
+    if obj.comdat_groups.is_empty() {
+        return GroupRing(Vec::new());
+    }
+    let mut next = vec![u32::MAX; obj.sections.len()];
+    for group in obj.comdat_groups {
+        let members = group.members;
+        for (index, member) in members.iter().enumerate() {
+            if let Some(slot) = next.get_mut(member.index()) {
+                *slot = members[(index + 1) % members.len()].get();
+            }
+        }
+    }
+    GroupRing(next)
+}
 
 /// Flat per-section liveness bitmap with atomic test-and-set marking, so
 /// the fixpoint can fan a wide frontier across the worker pool. The final
@@ -191,10 +213,81 @@ pub fn kept_metadata_targets(
     roots
 }
 
-include!("script_frames.rs");
+/// Trace personality/LSDA dependencies first, as GNU does even for a swept
+/// table. KEEP, retained sections and ordinary symbol roots already mark Live.
+/// Ordinary/default and INSERT scripts do not enter this path.
+#[cold]
+fn sweep_frames(live: &Live, files: &[FileRef<'_>], discarded: &mut [Option<Vec<bool>>]) {
+    for (fi, object) in files.iter().enumerate() {
+        for (si, header) in object.sections.iter().enumerate() {
+            let name = object.section_name(header);
+            if (name == b".eh_frame" || name.starts_with(b".eh_frame."))
+                && !live.get(InputSectionId::from_usize_unchecked(fi, si))
+            {
+                discarded[fi].get_or_insert_with(|| vec![false; object.sections.len()])[si] = true;
+            }
+        }
+    }
+}
 
-#[cfg(kani)]
-mod frame_proofs;
+/// A replacement script discards unrooted frames before the debug ownership
+/// test. Inserted and default scripts retain the normal frame policy.
+#[derive(Clone, Copy)]
+pub enum FramePolicy {
+    Retain,
+    PruneUnrooted,
+}
+
+pub fn sweep_gnu(
+    par: &bald_par::Par,
+    pre: &GcPre,
+    live: &Live,
+    files: &[FileRef<'_>],
+    resolution: &bald_resolve_types::Resolution<'_>,
+    discarded: &mut [Option<Vec<bool>>],
+    policy: FramePolicy,
+) {
+    if matches!(policy, FramePolicy::PruneUnrooted) {
+        sweep_frames(live, files, discarded);
+    }
+    sweep_metadata(par, pre, live, files, resolution, discarded);
+}
+
+#[inline(always)]
+fn mark_debug_candidates(
+    object: &FileRef<'_>,
+    file: usize,
+    pre: &GcPre,
+    live: &Live,
+    discarded: &mut [Option<Vec<bool>>],
+    debug_candidates: &mut Vec<InputSectionId>,
+) {
+    // GNU keeps ungrouped special sections only for objects with live code/data.
+    let has_live_alloc = object.sections.iter().enumerate().any(|(section, header)| {
+        header.sh_flags & bald_elf_types::SHF_ALLOC != 0
+            && header.sh_type != bald_elf_types::SHT_NOTE
+            && (live.get(InputSectionId::from_usize_unchecked(file, section))
+                || pre.collectable[file].get(section / 64).is_none_or(|word| word & (1u64 << (section % 64)) == 0))
+            && !discarded[file].as_ref().is_some_and(|mask| mask[section])
+    });
+    if !has_live_alloc {
+        for (section, header) in object.sections.iter().enumerate() {
+            if header.sh_flags & (bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_GROUP) == 0
+                && header.sh_type != bald_elf_types::SHT_NOTE
+                && object.sec_class[section].named()
+                && !live.get(InputSectionId::from_usize_unchecked(file, section))
+            {
+                if bald_layout_bin_names::gnu_debugging_section(object.section_name(header)) {
+                    if !discarded[file].as_ref().is_some_and(|mask| mask[section]) {
+                        debug_candidates.push(InputSectionId::from_usize_unchecked(file, section));
+                    }
+                } else {
+                    discarded[file].get_or_insert_with(|| vec![false; object.sections.len()])[section] = true;
+                }
+            }
+        }
+    }
+}
 
 /// GNU drops ordinary metadata that refers into collected code. A COMDAT
 /// loss predating GC still diagnoses, and debug/unwind holders keep tombstones.

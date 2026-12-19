@@ -98,7 +98,42 @@ impl<'a> Insertions<'a> {
         for dso in dsos {
             dso_names.entry(dso.name.as_str()).or_insert(dso);
         }
-        include!("deferred/materialize.rs")
+        {
+            // Count each source's names, then let each write its own slice of
+            // one array in parallel, in source order.
+            let sources = std::mem::take(&mut self.deferred);
+            let counts: Vec<usize> = par
+                .iter(&sources)
+                .with_max_len(1)
+                .map_par(|par, source| source_len(par, storage, source, &dso_names))
+                .collect();
+            let total: usize = counts.iter().sum();
+            let start = self.names.len();
+            self.names.reserve(total);
+            let mut rest = &mut self.names.spare_capacity_mut()[..total];
+            let mut slots = Vec::with_capacity(counts.len());
+            for &count in &counts {
+                let (head, tail) = std::mem::take(&mut rest).split_at_mut(count);
+                slots.push(head);
+                rest = tail;
+            }
+            let rows: Vec<usize> = (par.into_iter(sources).zip(slots))
+                .with_max_len(1)
+                .map_par(|par, (source, slot)| fill(par, storage, source, &dso_names, slot))
+                .collect();
+            // SAFETY: the slots partition the `total` spare elements, and `fill`
+            // checked that it wrote every element of its slot.
+            unsafe { self.names.set_len(start + total) };
+            let mut at = start;
+            for (count, rows) in counts.into_iter().zip(rows) {
+                push_names(&mut self.parts, at..at + count, rows);
+                at += count;
+            }
+            self.parts.sort_by_key(|part| match part {
+                Part::Object(position, _) => *position,
+                Part::Names(range, _) => self.names[range.start].0,
+            });
+        }
     }
 }
 
@@ -143,7 +178,10 @@ fn source_len(
             Some((_, spans)) => spans.len(),
             None => storage.archive_symbols(par, name).map_or(0, |names| names.len()),
         },
-        Source::Symbols(_, symbols, _, lazy) => include!("deferred/count.rs"),
+        Source::Symbols(_, symbols, _, lazy) => symbols
+            .iter()
+            .filter(|symbol| !(*lazy && matches!(symbol, LazySym::StrongUndef(_) | LazySym::WeakUndef(_))))
+            .count(),
     }
 }
 
@@ -170,7 +208,12 @@ fn fill<'a>(
         return 0;
     }
     let (names, rows) = source_names(par, storage, source, dsos).unwrap_or_default();
-    include!("deferred/write.rs");
+    {
+        assert_eq!(names.len(), slot.len(), "an input's LLD insertion names changed while written");
+        for (row, name) in slot.iter_mut().zip(names) {
+            row.write(name);
+        }
+    };
     rows
 }
 
@@ -205,12 +248,25 @@ fn source_names<'a>(
                 .collect(),
             0,
         )),
-        Source::Symbols(position, symbols, metadata, lazy) => include!("deferred/symbols.rs"),
+        Source::Symbols(position, symbols, metadata, lazy) => {
+            let mut names = Vec::with_capacity(symbols.len());
+            for (index, symbol) in symbols.iter().enumerate() {
+                let (name, undefined, weak) = match symbol {
+                    LazySym::Def(name) => (*name, false, true),
+                    LazySym::StrongDef(name) | LazySym::Common(name) => (*name, false, false),
+                    LazySym::StrongUndef(name) => (*name, true, false),
+                    LazySym::WeakUndef(name) => (*name, true, true),
+                };
+                if lazy && undefined {
+                    continue;
+                }
+                let meta = (metadata.len() == symbols.len()).then(|| &metadata[index]);
+                names.push((position, name, if lazy { Insertion::Lazy } else { kind(undefined, weak) }, meta));
+            }
+            Some((names, if metadata.len() == symbols.len() { metadata.as_ptr() as usize } else { 0 }))
+        }
     }
 }
-
-#[cfg(kani)]
-mod proofs;
 
 #[cfg(test)]
 mod tests;

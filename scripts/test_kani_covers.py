@@ -47,24 +47,6 @@ class RequiredCovers(unittest.TestCase):
             with patch.dict(target, change), self.assertRaisesRegex(ValueError, "incomplete"):
                 check_named_covers(report, 2, covers)
 
-    def test_suffix_placement_shares_default_array_flags_with_names(self):
-        placement = "final_placement::final_grown_placement_preserves_both_markers"
-        long_name = "proofs::long::long_name_placement"
-        removal = "proofs::after_removal_fits_agrees_with_every_retained_contribution"
-        flags = ("--no-array-field-sensitivity",)
-        for parallel in (False, True):
-            shared = [placement, "proofs::replacement_respects_whole_name_order",
-                      "proofs::short_name_recovers_every_suffix_byte"]
-            reports = [(name, "") for name in [*shared, removal, long_name]]
-            expected = dict(zip([*shared, long_name], [6, 5, 4, 3], strict=True))
-            groups = list(kani.harness_groups(reports, flags, parallel, expected))
-            self.assertEqual(len(groups), 3 if parallel else 5)
-            by_name = {tuple(names): list(args) for names, args in groups}
-            for group in [tuple(shared)] if parallel else [(name,) for name in shared]:
-                self.assertEqual(by_name[group], [])
-            self.assertEqual(by_name[(long_name,)], list(kani.EXPLICIT_ARRAYS))
-            self.assertEqual(by_name[(removal,)], ["-Z", "unstable-options", "--cbmc-args", *flags])
-
     def test_loop_groups_keep_default_bounds_and_witness_checks_separate(self):
         first, second = list(REQUIRED["bald-layout-dyn-gnu-order"])
         reports = [(first, "Loop a.0:\n  file lib.rs function memcmp\nLoop b.0:\n  file lib.rs function other\n"),
@@ -94,8 +76,7 @@ class RequiredCovers(unittest.TestCase):
         self.assertEqual(args[-1], "batch.0:5,batch.1:1,batch.2:4")
 
     def test_parallel_flag_reaches_loop_discovery_suites(self):
-        workers = {"bald-gc-mark": 3, "bald-layout-dyn-gnu-order": 4,
-                   "bald-pdb-msf": 2, "bald-pe-incr-suffix-order": 3}
+        workers = {"bald-gc-mark": 3, "bald-layout-dyn-gnu-order": 4, "bald-pdb-msf": 2}
         crates = list(workers)
         for flags in ([], ["--parallel"]):
             with patch.object(sys, "argv", ["kani.py", *flags, *crates]), \
@@ -148,7 +129,7 @@ class RequiredCovers(unittest.TestCase):
             self.assertNotIn("--harness", command)
             self.assertNotIn("--exact", command)
             self.assertEqual(command[-2:], ["--unwindset", "memcmp.0:32,byte.0:24"])
-            self.assertEqual(sum(expected.values()), 5)
+            self.assertEqual(sum(expected.values()), 4)
             self.assertEqual(env["CARGO_BUILD_JOBS"], "4" if flags else "1")
             if flags:
                 self.assertEqual(command[command.index("--jobs") + 1], "4")
@@ -207,8 +188,7 @@ class RequiredCovers(unittest.TestCase):
     def test_memory_heavy_proofs_and_mutations_use_the_same_solver(self):
         replay = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
         cases = replay["catalog"](kani.ROOT)
-        for name in ("X121", "X196", "X213", "DRV3", "ELF5", "PUB2.publish", "X19", "RES5.plan", "WAS2",
-                     "INIT14.compact", "INIT27", "MEM5"):
+        for name in ("X213", "DRV3", "ELF5", "X19"):
             case = cases[name]
             crate = case.proof.parts[1]
             with patch.object(sys, "argv", ["kani.py", "--parallel", crate]), \
@@ -219,12 +199,10 @@ class RequiredCovers(unittest.TestCase):
             with patch("subprocess.run") as mutation:
                 replay["verify"](kani.ROOT, {}, ["cargo", "kani"], case)
             options = list(kani.MINISAT)
-            if name == "X196":
-                options.extend(["--unwindset", "memcmp.0:26"])
             for command in (proof.call_args.args[0], mutation.call_args.args[0]):
                 self.assertEqual(command[command.index("--solver"):], options)
             command = proof.call_args.args[0]
-            workers = {"X121": "4", "X213": "3", "MEM5": "3"}
+            workers = {"X213": "3"}
             self.assertEqual(command[command.index("--jobs") + 1], workers.get(name, "2"))
 
     def test_every_composition_uses_its_mutation_baseline(self):

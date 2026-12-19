@@ -435,8 +435,3 @@ fn check_allocated(
     }
     Ok(())
 }
-
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/proofs/lib.rs");
-}

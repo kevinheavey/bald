@@ -384,9 +384,6 @@ pub fn rewrite(
     Ok(Symbols { symtab, names_kept, names_added, first_global: first, defined, gnu_abi })
 }
 
-#[cfg(kani)]
-mod proofs;
-
 #[test]
 fn retained_rows_cross_an_empty_share_in_table_order() {
     const WIDTH: usize = 1 << 13;

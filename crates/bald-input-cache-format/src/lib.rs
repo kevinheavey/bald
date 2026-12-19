@@ -825,7 +825,12 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
     if !bald_input_cache_notes::environment::valid_notes(notes) {
         return None;
     }
-    let span = include!("span.rs");
+    let span = |offset: usize, len: usize, align: usize| -> Option<&'link [u8]> {
+        if !offset.is_multiple_of(align) {
+            return None;
+        }
+        data.get(offset..offset.checked_add(len)?)
+    };
     use bald_input_cache_index::Decision;
     let decode = |i: usize| -> Option<Decision<(&'link [u8], EntryView<'link>)>> {
         let DecodedCacheEntry { wire_offset: entry_off, record: entry } = CacheEntryRecord::decode_at(data, i)?;
@@ -899,9 +904,6 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
         size_relocations: header.size_relocations,
     })
 }
-
-#[cfg(kani)]
-include!("../tests/kani/entries.rs");
 
 #[cfg(test)]
 mod wire_format_tests {

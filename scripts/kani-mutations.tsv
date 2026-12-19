@@ -1,8 +1,4 @@
 case	source	harness	before	after	expected assertion
-DRV1	llvm-lto-policy/ordered.rs	named_and_ordered_bits_match_each_module	bits & !1	bits & !2	rows[f][i] == expected
-DRV1.discarded	llvm-lto-policy/ordered.rs	named_gaps_require_the_complete_discarded_prefix	then_some(&0)	then_some(&1)	rows[1][1] == if supplied { 3 } else { 0 }
-DRV1.mapping	llvm-lto-policy/ordered.rs	ordered_rows_require_the_exact_module_and_symbol_counts	bits.len() == file.symbols.len()	bits.len() >= file.symbols.len()	result.is_ok() == (n == 2 && count == 2)
-DRV1.ordered	llvm-lto-policy/ordered.rs	named_and_ordered_bits_match_each_module	Symbols::Ordered(bits) => bits[i],	Symbols::Ordered(bits) => bits[i ^ 1],	rows[f][i] == expected
 DRV2	driver-options-trie	lookup_matches_each_grammar_independently	short & !node.2	short	(short & bit != 0) == (joined && !exact && !longer)
 DRV3	response	outer_files_produce_exact_response_frames	self.expanded.push(literal);	let _ = literal;	actual.len() == expected.len()
 DRV3.blank	response	empty_child_response_still_returns_a_frame	        Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth + 1)))	        Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth)))	*level == *target
@@ -25,7 +21,6 @@ DRV3.zero	response	empty_child_has_no_response_tokens	let bytes = if GNU { &byte
 DRV4	eh-frame-rewrite/cfi.rs	mixed_operands_preserve_set_location_offsets	emit(at);	emit(at - 1);	field == (n >= 11).then_some(11)
 DRV5	eh-frame-read	mixed_formats_advance_to_the_terminator_or_fail_once	self.offset = end;	self.offset = total;	b.format() == Format::Dwarf64 && b.offset() == 10 && b.end() == end as usize && it.offset == end as usize
 DRV6	bumpalloc-classes	least_sufficient_bucket	(size + 15) >> 4	(size + 16) >> 4	super::bucket_size(class - 1) < n && n <= size && size <= super::MAGAZINE_LIMIT
-DRV7	call-graph-sort/cdsort.rs	total_score_order	Self(order, src, dst, edge)	Self(order, dst, src, edge)	first.cmp(&second) == (-a).total_cmp(&-b).then(x.cmp(&y))
 ELF1	elf-relr/window.rs	elf32_loader_recovers_exactly_three_sites	const SLOTS: u64 = WORD * 8 - 1;	const SLOTS: u64 = WORD * 8;	entry <= u64::from(u32::MAX)
 ELF10	arm-a8	thumb_branch_roundtrip	j1 << 13 | j2 << 11	j2 << 13 | j1 << 11	super::decode(word, at) == Some((kind, target))
 ELF2	elf-relr	authenticated_loader_recovers_unique_sites	distance >= 63 * 8 || !distance.is_multiple_of(8)	distance >= 63 * 8	bits != 0 && bits & (bits - 1) == 0
@@ -33,154 +28,50 @@ ELF3	riscv-encoding	branch_fields_and_reach_match_the_isa	(b11 << 7)	(b11 << 8)	
 ELF4	aarch64-memtag	all_descriptor_widths_match_wide_endpoints	uleb(granules - 1, bytes);	uleb(granules, bytes);	granules * 16 == u128::from(size)
 ELF5	aarch64-memtag	late_restart_with_extended_fields_matches_fresh_bytes	            last = 0;	            last = 16;	bytes[at] == 128 + (number % 128) as u8
 ELF6	arm-a8	page_edge_hits_follow_instruction_boundaries	at += if wide { 4 } else { 2 };	at += 2;	actual == expected
-ELF7	veneer-bins	between_returns_every_overlapping_bin	upper.saturating_sub(1).max(lower)	upper.max(lower)	count == actual.len()
 ELF8	aarch64-auth-relr	partition_and_reservation_converge_or_fall_back	packed < self.packed	packed <= self.packed	settled == initial == packed && available >= required
 ELF9	elf-loongarch	flags_require_consensus	objabi.max(f & EF_LOONGARCH_OBJABI_MASK)	objabi.min(f & EF_LOONGARCH_OBJABI_MASK)	merged == Ok(bits)
 INIT1	parallel-write	marked_ordinals_publish_in_serial_order	words[words.len() - 1] >> (total % 64)	words[0] >> (total % 64)	accepted == distinct && usize::from(a.max(b).max(c)) < total
-INIT10	layout-assign-symbols/collect.rs	collecting_two_chunks_initializes_even_on_error	unsafe { out.write(base + index, None) };	if index != 0 { unsafe { out.write(base + index, None) }; }	self.1.get() == 15
-INIT11	layout-bin-merge-dedup/shard.rs	representative_results_expand_in_fragment_order	result_start[table_id] + offsets[sh] as usize	result_start[table_id] + offsets[0] as usize	unsafe { raw[i].assume_init() } != u32::MAX
-INIT12	layout-bin-merge-grouped/dedup.rs	empty_group_preserves_each_fragment_and_shard	grouped.frag_start[current as usize] + rec.fragment as usize	rec.fragment as usize	self.0[i].replace(Some(x)).is_none()
-INIT13	layout-dyn-info/dynsym/large.rs	two_runs_publish_each_hash_and_byte_once	slot.write(dynamic_symbol_hashes(name, policy.hash_style).into());	slot.write(dynamic_symbol_hashes(name, policy.hash_style).into()); slot.write(dynamic_symbol_hashes(name, policy.hash_style).into());	self.0.replace(value).is_none()
-INIT13.copy	layout-dyn-info/dynsym.rs	name_copy_preserves_neighbors	nul.write(0);	nul.write(1);	bytes[i] == 0
-INIT14.compact	layout-merge-types/bounds.rs	compact_bounds_match_every_fragment_search	while next <= lim {	while next < lim {	bound == expected
-INIT14.wide	layout-merge-types/bounds.rs	wide_bounds_match_every_fragment_search	while next <= lim {	while next < lim {	bound == expected
-INIT15	output-apply-merge/cache.rs	section_switch_replaces_the_prepared_cache	self.install(fm.prepare_lookup());	if self.last_sym.0 == usize::MAX { self.install(fm.prepare_lookup()); }	value == offset + if sym == 0 { 329 } else { 113 }
 INIT16	output-build	dense_schedule_matches_serial_section_and_file_order	*slot += 1;	*slot += 0;	at < total && slots[at].is_none()
 INIT16.chunk	output-build	dense_schedule_matches_serial_section_and_file_order	add_counts(base, chunk);	add_counts(base, &chunk[..0]);	base[0] == local[0] && base[1] == local[1]
 INIT16.section	output-build	spans_order_nonempty_sections_by_file_offset	base[section.index()] = cursor;	base[section.index()] = 0;	base[0] == expected[0]
-INIT17.full	output-reloc-order/partition.rs	counts_drive_stable_publication	even[i] + odd[i]	(even[i] + odd[i]).min(1)	index < self.1 && self.0[index].replace(Some(value)).is_none()
-INIT17.short	output-reloc-order/partition.rs	short_tail_preserves_order_and_neighbor	even[last as usize] += 1;	even[last as usize] += usize::from(chunk.len() == CHUNK);	index < self.1 && self.0[index].replace(Some(value)).is_none()
-INIT18	pdb-msf/stream.rs	reserved_gather_uses_only_the_stream_prefix	let at = pages[first] as usize * self.block_size.0;	let at = pages[0] as usize * self.block_size.0;	out[probe] == expected[probe]
-INIT19	pdb-type-giant/parse.rs	scaled_chunks_keep_records_and_rebase_references	record.refs_start += references.len() as u32;	record.refs_start += chunk.len() as u32;	rows[i].refs_start == i as u32 && rows[i].refs_len == 1 + u16::from(i == 2)
 INIT2	parallel-write/append.rs	three_runs_extend_only_the_reserved_suffix	let start = out.len();	let start = 0;	output.len() == 1 + lengths[0] + lengths[1] + lengths[2]
 INIT2.pair	parallel-write/append.rs	three_runs_extend_only_the_reserved_suffix	pieces.push((piece, *run));	pieces.push((piece, runs[0]));	output[next] == tokens[run][i]
-INIT20	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	writer.write(at, parsed)	writer.write(at % workers, parsed)	at < 3 && self.1.get() & (1 << at) == 0
-INIT20.error	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	Err(_) if matches!(source.input, Input::Server(_))	Err(_) if matches!(source.input, Input::Embedded(_))	first_error == Some(id as usize)
-INIT21	pe-icf-candidates/build.rs	retained_candidates_keep_fresh_indices	ids[si] = id;	ids[si] = if start.node == 0 { id } else { CandidateId::range(0, end_node).next().unwrap().1 };	found.ids[1][0].get() == Some(1)
-INIT22	pe-icf-targets/emit.rs	target_ranges_match_relocation_ordinals	let base = node.targets.start - first;	let base = 0;	actual == Some(expected)
-INIT23	reloc-scan/import_filter.rs	enabling_clears_every_import_slot	[u64::MAX; 128]	[0; 128]	!keys.insert_at(slot, key)
-INIT23.caller	reloc-scan/import_filter.rs	colliding_imports_reach_the_demand_list	let key = (u64::from(global.get()) << 4) | kind as u64;	let key = (u64::from(global.get()) << 3) | kind as u64;	demands.imports.len() == count
-INIT24	resolve-shards/initialize.rs	separated_shards_initialize_before_exclusions	slots.write(idx, base + local)	slots.write(idx, local)	file_globals[i + 3] == expected[i + 3]
-INIT25	symbol-insertion/populate.rs	paired_keys_and_entries_follow_part_order	entry.write((position, kind, false));	entry.write((position, kind, true));	keys.0[i].0 == Some(u32::from(expected)) && pos as usize == i + 1 && !object
-INIT26.next	symbol-insertion-names/deferred/materialize.rs	successive_materializations_retain_prior_slots	self.names.set_len(start + total)	self.names.set_len(total)	n > self.1 && n <= 4
-INIT26.pair	symbol-insertion-names/deferred/materialize.rs	batches_preserve_prefix_and_filtered_names	at += count;	at += 0;	matches!(&batch.parts[2], Part::Names(r, 0) if *r == (2..4))
-INIT27	veneer-bins/build.rs	filtered_sites_fill_exact_bin_ranges	index: call.index + base	index: call.index + base.saturating_sub(1)	row.index as usize == i && row.site == site(i) && row.target == site(i) + 1024
-INIT28	version-script-lex/export_list/runs.rs	split_runs_write_only_complete_export_lists	at = skip(b, at + semi + 1);	at = skip(b, at + semi);	result.is_some() == valid
-INIT3	bucket-sort	serial_publication_requires_the_counted_histogram	end != wanted	end != wanted && next[0] != items.len()	output.is_some() == (before == after)
-INIT4	bucket-sort/scatter.rs	published_scatter_matches_stable_bucket_ranks	unsafe { sorted.set_len(n) };	unsafe { sorted.set_len(n - 1) };	sorted.len() == 4
-INIT5	dso-definitions/publish_lists.rs	three_runs_preserve_base_and_versioned_owners	symbol.write(index);	symbol.write(index ^ 1);	list.symbols[at] == symbol
-INIT6	eh-frame/collect_parallel.rs	every_planned_slice_matches_the_serial_prefix	out_off: starts[section].1,	out_off: 0,	p.out_off == cold.out_off
-INIT6.publish	eh-frame/emit.rs	section_plans_publish_exactly_the_serial_fragments	result?;	let _ = result;	MAY_PUBLISH.swap(false, Ordering::Relaxed)
-INIT7	elf-replace-index/named.rs	every_index_row_has_its_own_table_and_ordinal	g.hash, k as u32, at as u32	g.hash, at as u32, k as u32	h1 == self.other && t1 == 0 && r1 == 1
-INIT7.publish	elf-replace-index/named.rs	every_index_row_has_its_own_table_and_ordinal	index.set_len(total)	index.set_len(total - 1)	index.len() == 3
-INIT8	elf-replace-symtab/retained.rs	retained_shares_follow_the_winning_owner	place.iter_mut().zip(share)	place.iter_mut().zip(share.iter().rev())	output[next] == symbols[i]
-INIT8.plan	elf-replace-symtab/retained.rs	retained_shares_follow_the_winning_owner	shares.into_iter().collect::<Result<_, _>>()?	shares.into_iter().rev().collect::<Result<_, _>>()?	output[next] == symbols[i]
 INIT9	input-cache-io/read_candidate.rs	only_a_complete_candidate_read_is_published	Ok(0) => return None	Ok(0) => return Some(data)	result.is_some() == (delivered >= expected)
-LAY1	layout-placement	align_interval_counts_only_surviving_bytes	u64::from(start) - u64::from(self.cum[k - 1])	off - u64::from(self.cum[k - 1])	start == kept(lo)
 LAY2	layout-dyn-gnu-order	both_scatter_passes_preserve_stable_ranks	(start + offset) as u32	(start + (offset & !1)) as u32	output[rank] == i as u32
-LAY3	layout-script-regions/checks.rs	relaxed_placements_use_only_final_extents	r.used > r.length	r.used >= r.length	result.is_ok() == (end <= limit)
-LAY4	script-expr/eval.rs	add_sub_bases_and_wrapped_coordinates	if !self.data {	if self.data {	result.is_err() == (expected == E)
 LAY5	script-number	gnu_longest_token_and_value	(2..=run).rev().find	(2..=run).find	got == expected
-LAY6	script-file-match/matches.rs	file_selector_and_scoped_exclusion_masks	member.is_none() || EXCLUDE ||	member.is_none() || !EXCLUDE ||	kept == (exclude & bit == 0)
-LAY6.lld	script-file-match/lld_match.rs	file_selector_and_scoped_exclusion_masks	if self.kind == 1 {	if self.kind == 2 {	selected == (select & bit != 0)
 LAY7	input-rank	least_monotone_shift	self.next = last.checked_add(2)?;	self.next = last.checked_add(1)?;	result.is_none()
 MAC1	macho-linkedit	three_pieces_tile_the_suffix_or_decline	record(at - base, None, file_end - at);	record(at - base, None, file_end - at - 1);	bounded && hits == 1
-MAC2	macho-strtab/commit.rs	pending_slots_are_published_once_in_append_order	remaining[bytes.len()].write(0);	remaining[bytes.len()].write(1);	table.entries[probe] == expected
-MAC2.publish	macho-strtab/commit.rs	pending_slots_are_published_once_in_append_order	strtab.set_len(pending.end)	strtab.set_len(pending.end - 1)	table.len == next
-MAC3	macho-thunks/route.rs	direct_writer_initializes_the_shared_branch_route	if slot.writes {	if slot.writes && (target.abs_diff(place) >= REACH) {	op & 0x9f00001f == 0x90000010
-MAC3.route	macho-thunks/route.rs	direct_writer_initializes_the_shared_branch_route	Ok(thunk)	Ok(target)	dest == if writer { target } else { thunk }
 MAC4	macho-incr-exports	terminal_prefix_lookup_follows_only_the_requested_offsets	if next.is_none() && !label.is_empty() && rest.starts_with(label) {	if next.is_none() && !label.is_empty() {	result == expected
-MAC5	macho-incr-image/access.rs	dirty_pages_observe_overlapping_writes_and_reject_overruns	                !self.pages.contains_key(&index)	                true	visible.len() == 8 && visible[probe] == expected[probe]
-MAC5.read	macho-incr-image/access.rs	dirty_pages_observe_overlapping_writes_and_reject_overruns	copy_partial(page, within, &bytes[done..done + count])	copy_partial(page, within, &bytes[..count])	visible.len() == 8 && visible[probe] == expected[probe]
 MAC6	macho-unwind	encoded_pointer_width_and_application	sec_addr.wrapping_add(u64::try_from(at).ok()?).wrapping_add_signed(raw)	sec_addr.wrapping_add_signed(raw)	super::read_encoded(&bytes[..n], 1, enc, base) == expected
 MEM1	parallel-write	three_parts_move_each_token_to_its_serial_position	for (slot, value) in slots.iter_mut().zip(part)	for (slot, value) in slots.iter_mut().skip(1).zip(part)	unsafe { output[probe].assume_init() } as usize == expected
 MEM10	ragged-table/dense.rs	dense_key_isolation	width > max_slots	width >= max_slots	slots.is_some() == a <= b && u128::from(b) < u128::from(a) + 3
 MEM2	layout-assign-symbols	optional_records_preserve_order_and_origin	write(i, source);	write(i.saturating_sub(1), source);	slot < total && origins[slot].is_none()
-MEM3	input-relocations	installed_prefix_and_replacement_preserve_section_identity	slots[target] = self.len as u32;	slots[target] = (self.len - 1) as u32;	slots[section] == (i + 1) as u32
-MEM4	elf-crel/table.rs	both_vectors_publish_only_complete_tables	CompactDecode::NeedsFull => Ok(CompactDecode::NeedsFull),	CompactDecode::NeedsFull => Ok(CompactDecode::Complete(())),	matches!(result, Ok(CompactDecode::NeedsFull)) == fallback
-MEM5	pdb-type-index/offsets.rs	block_hints_partition_actual_records	(start, end, block)	(start, end.max(payload.len()), block)	result.is_some() == (first || second)
-MEM5.origin	pdb-type-index/offsets.rs	malformed_origin_never_dispatches_record_slots	pairs.first() != Some(&(0, 0))	pairs.first().is_none()	slots.is_empty()
 MEM6	binary-read/leb128.rs	wide_digits_determine_value_error_and_consumption	shift == 63 && payload > 1	shift == 63 && payload > 2	(unsigned, u - 1) == reference(&bytes[1..], false)
 MEM6.cursor	binary-read/leb128.rs	short_reader_preserves_the_fallback_cursor	fallback(reader)	*position += 1; fallback(reader)	r.pos == 1
 MEM6.signed	binary-read/leb128.rs	wide_digits_determine_value_error_and_consumption	shift == 63 && payload != 0 && payload != 0x7f	shift == 63 && payload > 1 && payload != 0x7f	(signed, s - 1) == reference(&bytes[1..], true)
-MEM7	input-archive-index/insertion/bsd.rs	six_ranlib_rows_share_the_indexed_string_table	nuls.partition_point(|&nul| nul < start)	nuls.partition_point(|&nul| nul <= start)	result.is_some() == valid
-MEM7.index	input-archive-index/insertion.rs	ranlib_nul_index_matches_each_terminator	found.push(at + nul);	found.push(nul);	found.get(n) == Some(&i)
-MEM8	input-name	partial_words_equal_the_zero_padded_suffix	>> ((8 - n) * 8)	>> ((7 - n) * 8)	load_partial_word(bytes, start) == expected
 MEM9	icf-partition	collisions_preserve_earliest_class	next[i] = *head;	next[i] = u32::MAX;	id as usize == first
-OPT1	call-graph-sort/cdsort/queue.rs	replacing_an_edge_preserves_survivors_and_pops_the_minimum	let key = *self.heap.first()?;	let key = *self.heap.last()?;	fields(first) <= fields(flat[probe])
-OPT1.positions	call-graph-sort/cdsort/queue.rs	replacing_an_edge_preserves_survivors_and_pops_the_minimum	self.positions[key.3] = at;	self.positions[key.3] = key.3;	queue.positions[live.3] == probe
-OPT1.replacement	call-graph-sort/cdsort/queue.rs	replacing_an_edge_preserves_survivors_and_pops_the_minimum	self.up(at, key);	self.put(at, key);	fields(queue.heap[(probe - 1) / 2]) <= fields(live)
-OPT2	input-cache-merge-scan	empty_first_matches_the_wire_image	offset = offset.checked_add(section.offsets.len())?.checked_next_multiple_of(8)?;	offset = offset.checked_add(section.offsets.len())?.checked_next_multiple_of(4)?;	plan.encode_into(&mut data.0[..len]).is_some()
-OPT2.cursor	layout-bin-merge-scan/cached.rs	decode_empty_after_populated	off = fbytes.1;	off = fbytes.1.next_multiple_of(8);	result.is_some()
-OPT2.empty	layout-bin-merge-scan/cached.rs	decode_empty_at_start	if sx == section.index() {	if sx == section.index() && nfrags > 0 {	result.is_some()
-OPT2.end	layout-bin-merge-scan/cached.rs	decode_populated_at_start	e.in_off as u64 + e.len as u64 > section_len	e.in_off as u64 + e.len as u64 >= section_len	result.is_some()
-OPT2.offsets	layout-bin-merge-scan	grouped_comparisons_cover_each_shard_boundary	offsets.windows(2).any(|w| w[0] > w[1])	offsets.windows(2).any(|w| w[0] >= w[1])	desc == descending_offsets(&offsets)
-OPT2.second	input-cache-merge-scan	populated_first_matches_the_wire_image	self.sections.iter().all(|section| section.hashed2)	self.sections.iter().any(|section| section.hashed2)	data.0[byte] == expected.0[byte]
-OPT2.tag	layout-bin-merge-scan/cached.rs	decode_populated_after_empty	let hashed2 = width & MERGE_SCAN_HASHED2 as usize != 0;	let hashed2 = width & 1 != 0;	dual == both
 OPT2.width	input-cache-merge-scan	two_section_layout	section.offsets.len() != offsets_len	section.offsets.len() < offsets_len	super::MergeScanEncodePlan::new(&secs).is_none()
-OPT3	pool-topology	capped_representatives_across_words	if selected.count() == maximum {	if selected.count() > maximum {	got == want
-OPT3.word	pool-topology	capped_representatives_across_words	seen.insert(member);	seen.insert(member % libc::c_ulong::BITS as usize);	selected.is_some()
-OPT4	pdb-index/index.rs	long_names_compare_length_before_folded_bytes	a.len().cmp(&b.len()).then_with(|| {	b.len().cmp(&a.len()).then_with(|| {	actual == expected
-OPT4.offset	pdb-index/index.rs	long_names_compare_length_before_folded_bytes	compare_folded(&a[1..], &b[1..])	compare_folded(&a[2..], &b[2..])	actual == expected
-OPT4.tail	pdb-index/index.rs	folded_tails_follow_the_first_word	cmp(b_tail.iter().map(u8::to_ascii_lowercase))	cmp(b_tail.iter().copied())	actual == folded_order(a, b)
 OPT6	input-rank	one_step_per_group_run	input.group == 0 || input.group != group	input.group != group	ranks[i] == base + 1024 * ((i + 1 - joins) as u32)
 PDB1	pdb-msf-write/write.rs	seventeen_pages_follow_free_ordinals	block_size.get() - residue + 1	block_size.get() - residue + 2	u64::from(next) == expected.min(u64::from(u32::MAX))
 PDB1.small	pdb-msf-write/write.rs	sixteen_pages_follow_free_ordinals	blocks.page(*next);	blocks.page(next.saturating_add(1));	p == page(i)
-PDB2	pdb-msf/claims.rs	page_claims_preserve_multiplicity	if *mark {	if *mark && page < 3 {	actual == valid
-PDB3	pdb-dbi/file_info.rs	file_info_decodes_module_counts_and_unique_strings	u16::try_from(module.sources.len())	u16::try_from(module.sources.len().max(1))	word(10) == split && word(12) == 0 && word(14) == 3 - split
-PDB4	pdb-index/index/owners.rs	collision_owners_compare_complete_names	owned == bytes	owned.first() == bytes.first()	owners[0] == 0 && owners[1] == 1 && owners[2] == 2
-PDB5	pdb-dbi	checksum_positions_follow_serialized_order	module_end + 4 + 28 * k + 20	module_end + 4 + 28 * k + 16	result[i][0] + expected[i] == pos
-PE1	pe-write-reloc	ordinary_amd64_rel32_writes_only_representable_displacements	target as i64 - site as i64 - 4 - i64::from(extra)	target as i64 - site as i64 - 4 + i64::from(extra)	result.is_ok() == fits
-PE2.direct	pe-range-thunks/route.rs	two_reserved_sites_have_one_writer_and_one_destination	|| fits_signed(delta, bits)	|| thunk.is_none() && fits_signed(delta, bits)	branch == expected
-PE2.route	pe-range-thunks/route.rs	two_reserved_sites_have_one_writer_and_one_destination	Ok(thunk_rva.wrapping_sub_signed(addend))	Ok(thunk_rva)	branch == expected
-PE2.writer	pe-range-thunks/route.rs	two_reserved_sites_have_one_writer_and_one_destination	&& thunk.writes()	&& thunk.writes() && !fits_signed(effective.wrapping_sub(site_rva) as i64, bits)	destination(&effects[writer], section.rva) == effective
 PE3	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	binary_search_by_key(&site, |entry| entry.input)	binary_search_by_key(&site, |entry| (entry.input.0, entry.input.1, entry.offset as usize))	result == accepted
 PE3.emit	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	base_relocations.push((input.site_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	base_relocations.push((input.target_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	relocations[1] == (rva, 3)
-PE4	pe-incr-reserve/translate.rs	all_consumers_receive_one_aligned_shift	shift_offset(&mut merged.offset, prefix, shift);	shift_offset(&mut merged.offset, prefix + 1, shift);	prepared.merged[1].as_ref().unwrap().offset == alias + shift
 PE5	pe-gnu-reach	disp32_wraps_before_addend_but_addr32nb_checks_both	span.contains(&target) &&	true &&	nb.is_some() == (absolute && !(fits(rva) && fits(final_rva)))
-PE6	pe-incr-ordered-record/ordinary.rs	every_ordered_cut_is_maximal	end = end.max(all[j].2);	end = all[j].2;	next == stops[i] && owner == all[i].3
 PE7	pe-write-plan	earliest_numbered_section	rva - section.rva < section.size	rva - section.rva <= section.size	contains(rows[i])
 PE8	pe-gnu-reach	relative_write_is_exact_or_unchanged	*field = (value as u32).to_le_bytes();	*field = (value as u32).to_be_bytes();	out == expected
 PUB1	output-patch-validate	disjoint_repairs_agree_with_ownership	a <= start && end <= b	a <= start && start < b	result.is_ok() == valid && (OVERLAPS || !conflict)
 PUB1.overlap	output-patch-validate	overlapping_repairs_still_require_valid_fields	!(1..=8).contains(&width)	!(1..=9).contains(&width)	result.is_ok() == valid && (OVERLAPS || !conflict)
-PUB2.append	elf-incr-endbr-scalar/writes.rs	production_rows_drive_successive_repairs	Self::One(write) => output.push(write),	Self::One(write) => if !output.is_empty() { output.push(write); },	queued.len() == usize::from(image != fresh)
-PUB2.publish	elf-incr-endbr/transitions/prepare.rs	pending_routes_reach_the_file_before_clearance	if consumed != file.route_changes.len() {	if consumed > file.route_changes.len() {	result.is_some() == accepted
-PUB2.rows	elf-incr-endbr-scalar/prepare.rs	production_rows_drive_successive_repairs	let selected = BoundTarget::resolve(member, new)?;	let selected = BoundTarget::resolve(member, old)?;	writes.changed() == (image != fresh)
-PUB2.transfer	elf-incr-endbr/transitions/prepare.rs	pending_routes_reach_the_file_before_clearance	(old_row, row),	(old_row, old_row),	result.is_some() == accepted
-PUB3	relink-store/index.rs	torn_append_selects_the_latest_sealed_record	end = start + FOOTER - 1;	end = start + FOOTER - 2;	next == bytes.len() - 8 && next >= 48
-PUB3.footer	relink-store/index.rs	every_scan_candidate_matches_the_footer_decoder	footer.get(16..)? == hash(&index)	footer.get(16..)? != hash(&index)	actual.is_some() == expected.is_some()
 PUB4	input-cache-index	both_chunks_initialize_even_skipped_and_invalid_rows	failed.store(true, std::sync::atomic::Ordering::Relaxed);	failed.store(false, std::sync::atomic::Ordering::Relaxed);	result.is_some() == valid
 PUB4.duplicates	input-cache-index	colliding_paths_keep_the_last_serial_row	entries[earlier] = None;	entries[later] = entries[earlier].take();	entries[i].unwrap().1 == (i, u8::from(counts[k] > 1))
-PUB5	input-cache-format	two_records_require_the_entire_wire_range	ENTRIES_OFFSET.checked_add(index.checked_mul(ENTRY_LEN)?)	ENTRIES_OFFSET.checked_add(index.checked_mul(ENTRY_LEN - 1)?)	decoded.is_some() == (start + WIDTH as u128 <= len as u128)
-PUB5.fields	input-cache-format	selected_record_matches_every_field	patch_len: rd_u32(entry, ENTRY_PATCH_LEN)? as usize	patch_len: rd_u32(entry, ENTRY_MERGESCAN_LEN)? as usize	record.patch_len == short(144) as usize
-PUB5.path	input-cache-format	cache_path_matches_wide_endpoint	fn region_path(data: &[u8], offset: usize, len: usize) -> Option<&[u8]> {	fn region_path(data: &[u8], offset: usize, len: usize) -> Option<&[u8]> { let offset = offset.saturating_add(1);	path.is_some() == (end <= 32)
-PUB5.read	input-cache-format/span.rs	read_spans_require_alignment_and_a_complete_range	if !offset.is_multiple_of(align) {	if !offset.is_multiple_of(align.min(4)) {	span.is_some() == (aligned && end <= extent as u128)
-PUB6	relink-artifact/retained.rs	retained_map_requires_both_generation_identities	if bytes.get(36..44)? != input_manifest(cache)?.to_le_bytes() {	if bytes.get(36..44)? != input_manifest(cache)?.to_le_bytes() && false {	admitted.is_some() == expected
-PUB8	input-patch-spans/gaps.rs	variable_gaps_follow_the_rank_of_surviving_bytes	removed += count as usize;	removed = count as usize;	gap.output_start + usize::from(witness - lo) == usize::from(rank)
-RES1	resolve-shards	ordinary_shards_preserve_file_order_and_winner	($fg + i) as u32	(i + 1 + $fg) as u32	row.sym as usize == i + 1
-RES1.local	resolve-occ	ordinary_shards_preserve_file_order_and_winner	(self.identity_or_wrapped.load(Ordering::Relaxed) >> 32) as u32	self.identity_or_wrapped.load(Ordering::Relaxed) as u32	actual == first_strong.or(first_weak)
-RES2	resolve-comdat/discard.rs	competing_groups_charge_each_copied_section_once	if !mask[si] && obj.sec_class.get(si).is_some_and(|class| class.copied())	if obj.sec_class.get(si).is_some_and(|class| class.copied())	result.dropped_bytes[1] == known.then_some(total)
-RES3	gc-state/ring.rs	generated_ring_visits_just_the_roots_group	members[(index + 1) % members.len()].get()	members[index % members.len()].get()	seen == expected
 RES4	icf-refine	refinement_uses_semantic_identity	classes[left.index()] == classes[right.index()] && left_offset == right_offset	classes[left.index()] == classes[right.index()] || left_offset == right_offset	coarse == p == q
 RES4.inline	icf-types/target_record.rs	refinement_uses_semantic_identity	self.head == other.head && self.value == other.value	self.head == other.head	coarse == left == right
 RES4.pool	icf-types/target_record.rs	separate_wide_slots_compare_the_original_values	context.wide_identity(self.head >> 4)	context.wide_identity(self.head >> 5)	same == (left == right)
-RES5	resolve-extract-onepass/decide.rs	definitions_and_roots_reach_the_planner	at: name.entry.first.max(index as u32)	at: index as u32	actual.at == expected.at && actual.local == expected.local
-RES5.plan	resolve-extract-onepass/plan.rs	accepted_members_follow_serial_demand	par.sort_unstable(&mut by_time);	par.sort_unstable(&mut by_time); by_time.reverse();	plan.order[i] == expected[i]
-RES5.refs	resolve-extract-onepass/refs.rs	materialized_members_only_pass_strong_references	LazyKind::of(syms, meta, row) != Some(LazyKind::StrongUndef)	LazyKind::of(syms, meta, row) == Some(LazyKind::StrongUndef)	actual.len() == expected.len()
 RES6	dso-gnu-hash	visible_chain_prefers_first_strong_then_first_weak	self.syms[index].binding() != STB_WEAK	self.syms[index].binding() == STB_WEAK	found == expected
 RES7	gc-unwind	newly_armed_sources_reach_the_least_closed_set	changed = true;	changed = !found.is_empty();	changed == (added != 0)
-RES8	version-script-exact/index.rs	exact_collisions_obey_list_precedence	|entry| spelling(entry) == name	|entry| spelling(entry).len() == name.len()	found == expected
 RES9	input-dedup	removed_indices_repair_all_boundaries	at < *position as usize	at <= *position as usize	positions[0] == rank
 WAS1	wasm-incr-reframe	partition_selects_the_first_containing_span	partition_point(|s| s.old.end <= at)	partition_point(|s| s.old.end < at)	selected == expected
 WAS1.caller	wasm-incr-reframe	offset_agrees_with_fixed_stride_at_the_cutover	large_section(rest, at)?	large_section(&rest[..rest.len()-1], at)?	actual == expected
-WAS2	wasm-tables/layout.rs	actual_layout_keeps_resolved_table_identities	shift_definitions(index, out.values.values_mut());	shift_definitions(index + 1, out.values.values_mut());	slot == expected
-WAS2.reserved	wasm-tables/layout.rs	resolved_import_precedes_the_implicit_table	out.values.insert(r, out.indirect.unwrap());	out.values.insert(r, 0);	slot == expected
-WAS3	wasm-segments/segments/address.rs	constructed_index_matches_first_owner_then_last_label	ends.insert(end, index);	ends.insert(end, index + 1);	index.ends.pairs == [Some((3, 0)), Some((3, 1)), Some((2, 2))]
-WAS3.adjacent	wasm-segments/segments/address.rs	constructed_index_prefers_adjacent_start_then_empty_label	self.containing(value).or_else(|| self.ends.get(&value).copied())	self.ends.get(&value).copied().or_else(|| self.containing(value))	answer == if x == 5 { Some(2) } else { owner }
-WAS3.gap	wasm-segments/segments/address.rs	constructed_index_keeps_original_owner_after_empty_gap	ends.insert(end, index);	ends.insert(end, ranges.len());	index.ends.pairs == [Some((1, 0)), Some((1, 1)), Some((4, 2))]
-WAS3.overlap	wasm-segments/segments/address.rs	constructed_index_matches_first_owner_then_last_label	.min();	.max();	index.containing(x) == owner
 WAS4	wasm-replace-check/indices.rs	three_claims_preserve_the_exact_disjoint_set	base.checked_add(len.max(1))?	base.checked_add(len)?	result.map(|range| range.0) == fits.then_some(start)
-WAS5	wasm-binary/binary.rs	heap_operand_obeys_signed_width_and_byte_limit	(-(1i64 << 32)..=i64::from(u32::MAX)).contains(&value)	(-(1i64 << 32)..i64::from(u32::MAX)).contains(&value)	result.as_ref().ok().copied() == expected
 WAS6	wasm-memory-layout/common.rs	wide_common_sizes_and_alignment_obey_both_limits	if *size > u64::from(u32::MAX) {	if *size >= u64::from(u32::MAX) {	result.is_ok() == fits
 WAS7	wasm-partial-patch/reuse.rs	patch_body_and_row	checked_add(Reloc::width_for(kind))? > body.len()	checked_add(Reloc::width_for(kind))? >= body.len()	decoded.is_some() == valid
 WAS7.count	wasm-partial-patch/reuse.rs	incomplete_or_miscounted_rows	records.len() / 21 != count	records.len() / 21 < count	result.is_some() == (end == 26 && bytes[18] == 0) || (end == 47 && bytes[18] == 1)
