@@ -190,8 +190,9 @@ fn apply_general_dynamic<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<
             }
             Le::put_at::<u32>(dst, off + 8, value as u32);
         }
+        // `lea off(%rax), %rax`, as GNU ld and lld write it.
         (GdForm::Small, false) => {
-            const LE: [u8; 12] = [0x64, 0x48, 0x8b, 0x04, 0x25, 0, 0, 0, 0, 0x48, 0x81, 0xc0];
+            const LE: [u8; 12] = [0x64, 0x48, 0x8b, 0x04, 0x25, 0, 0, 0, 0, 0x48, 0x8d, 0x80];
             dst[off - 4..off + 8].copy_from_slice(&LE);
             let value = local_offset(input);
             if check_i32(value).is_err() {
@@ -245,6 +246,12 @@ fn apply_local_dynamic<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_
     // them module-relative and therefore still needs the block-start bias.
     let tls_size = if layout.lld { (thread_pointer - dynamic_thread_pointer) as u32 } else { 0 };
     match tlsld_form(src, rela.r_offset) {
+        // GNU ld writes the TP load alone, padded with data16 prefixes.
+        Some(form @ (LdForm::Direct | LdForm::Indirect)) if !layout.lld => {
+            const LE: [u8; 13] = [0x66, 0x66, 0x66, 0x66, 0x64, 0x48, 0x8b, 0x04, 0x25, 0, 0, 0, 0];
+            let start = usize::from(matches!(form, LdForm::Direct));
+            dst[off - 3..off + 10 - start].copy_from_slice(&LE[start..]);
+        }
         Some(LdForm::Direct) => {
             const LE: [u8; 8] = [0x31, 0xc0, 0x64, 0x48, 0x8b, 0x00, 0x48, 0x2d];
             dst[off - 3..off + 5].copy_from_slice(&LE);

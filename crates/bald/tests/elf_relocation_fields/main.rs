@@ -32,6 +32,7 @@ mod size_gotoff_and_pc_relative_binding;
 mod sparc_rela_immediates;
 mod support;
 mod tls_addend_rewrites_and_personality_reuse;
+mod tls_relaxed_to_local_exec_bytes;
 mod tls_resolver_calls_and_markers;
 mod weak_dispatch_tables;
 mod weak_tls_instruction_forms;
