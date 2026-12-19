@@ -3324,6 +3324,28 @@ steps, incremental ÷ full 1.073):
   rust-analyzer's 100 links decline because an archive's new member
   defines a thread-local's `__RUST_STD_INTERNAL_VAL`, which the image
   imports (`changed_objects`).
+- Both followed up (December 19). The thread-local declines were the
+  state's import table, which also holds the image's own names with a
+  GOT or thread-local pointer slot: a `thread_local!` key rustc moved to
+  a new codegen unit looked like a dylib import. Names the image defines
+  now go to the later check, which allows them when their old definer is
+  replaced (23de0d303d). Of the 12, most then declined on the 6% bound;
+  rust-analyzer patched 71 links of 100 against 68.
+- The slow full links after a decline were mostly not the patch's work:
+  links declining before any of it (command line or manifest changed)
+  parsed in ~83 ms at 1.3 CPUs, while the full arm, the same inputs
+  just written, never did. The incremental arm started reading the state
+  and patch snapshot ahead (140 MB) as the link began; after a large
+  build they were out of the cache, and the parse read its inputs under
+  those reads. A build without that read-ahead parsed those links fast
+  but lost more in `patch-load` (incremental total 1.054). Started
+  instead once the output proof passes (`ResizeProof::output_proven`,
+  still before the inputs are hashed), the early declines parsed fast
+  and patches kept their speed: incremental total 0.990 (6cb012a2b7).
+  Deferring the read-ahead of the output's tables (`read_ahead_apart`)
+  until after the early symbol bound lost: patches slowed (10.8 s
+  against 10.1 s over 71) and declined links were no faster (1.029).
+  Late declines' parses still run at ~1.6-2.3 CPUs.
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about
