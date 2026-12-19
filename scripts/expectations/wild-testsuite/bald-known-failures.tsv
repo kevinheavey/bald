@@ -9,41 +9,41 @@ elf/x86_64/archive-activation/bsd	noise	GNU ld 2.44 refuses an archive without a
 elf/x86_64/archive-activation/lto-clang	unclassified	diff: section.eh_frame.type
 elf/x86_64/archive-activation/lto-clang-thin	unclassified	diff: section.eh_frame.type
 elf/x86_64/canonical-plt-abs32/default	unclassified	diff: .dynamic.DT_RELA, .dynamic.DT_RELAENT, rel.R_X86_64_64.R_X86_64_64, section.rela.dyn
-elf/x86_64/cet-report/cet-report-error	unclassified	message: expected `.*: -z cet-report: file does not have GNU_PROPERTY_X#_FEATURE_#_IBT property`, got bald: error[invalid-input]: <path> -z cet-report: missing GNU_PROPERTY_X#_FEATURE_#_IBT
-elf/x86_64/cet-report/cet-report-invalid	unclassified	message: expected `unknown -z cet-report= value 'invalid'`, got bald: error[invalid-invocation]: invalid option for -z cet-report=: invalid
+elf/x86_64/cet-report/cet-report-error	noise	Wild's (LLD's) wording; Bald as ld.bfd fails the link on the missing IBT/SHSTK properties as GNU ld 2.44 does ("missing IBT and SHSTK properties", checked)
+elf/x86_64/cet-report/cet-report-invalid	noise	Wild-only wording (ExpectErrorWild); Bald refuses the value with GNU ld 2.44's own words ("invalid option for -z cet-report=: invalid", checked)
 elf/x86_64/cet-report/cet-report-none	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)
-elf/x86_64/cet-report/cet-report-warning	unclassified	message: expected `.*: -z cet-report: file does not have GNU_PROPERTY_X#_FEATURE_#_IBT property`, got bald: warning: <path> -z cet-report: missing GNU_PROPERTY_X#_FEATURE_#_IBT
-elf/x86_64/cet-report/force-ibt	unclassified	message: expected `.*: -z force-ibt: file does not have GNU_PROPERTY_X#_FEATURE_#_IBT property`, got bald: warning: -z force-ibt ignored
-elf/x86_64/cet-report/force-ibt-mixed	unclassified	message: expected `.*: -z force-ibt: file does not have GNU_PROPERTY_X#_FEATURE_#_IBT property`, got bald: warning: -z force-ibt ignored
+elf/x86_64/cet-report/cet-report-warning	noise	Wild's (LLD's) wording; Bald warns about the missing properties as GNU ld 2.44 does (checked)
+elf/x86_64/cet-report/force-ibt	noise	lld-only reference: GNU ld 2.44 prints "-z force-ibt ignored" on x86-64 and adds no IBT property; Bald as ld.bfd prints the same (checked)
+elf/x86_64/cet-report/force-ibt-mixed	noise	lld-only reference: GNU ld 2.44 prints "-z force-ibt ignored" on x86-64 and adds no IBT property; Bald as ld.bfd prints the same (checked)
 elf/x86_64/cet-with-ibt/default	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)
 elf/x86_64/comdat-debug-gc/debug-reference	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)
 elf/x86_64/comdat-merge-gc/roots	unclassified	Symbol `kept_companion` was supposed to be absent, but was found in symtab
-elf/x86_64/comdat-partial-signature/collected-signature	unclassified	message: expected `Missing group signature symbol`, got none
+elf/x86_64/comdat-partial-signature/collected-signature	noise	Wild-only error (ExpectErrorWild); GNU ld 2.44 and LLD link this -r --gc-sections -u member without a diagnostic, as Bald does (checked)
 elf/x86_64/comdat-selection/partial	unclassified	Missing expected symbol(s) in symtab: losing_only
-elf/x86_64/comdat-undefined-shared/default	unclassified	message: expected `reference to discarded COMDAT section `.text.missing``, got none
-elf/x86_64/comdat-weak/default	unclassified	message: expected `reference to discarded COMDAT section `.text.missing``, got none
+elf/x86_64/comdat-undefined-shared/default	noise	Wild-only error (ExpectErrorWild); GNU ld 2.44 and LLD link it silently, as Bald does (checked)
+elf/x86_64/comdat-weak/default	noise	Wild-only error (ExpectErrorWild); GNU ld 2.44 and LLD link the weak reference to the discarded COMDAT member silently, as Bald does (checked)
 elf/x86_64/common-shared/default	bald-bug	-shared --gc-sections drops the inputs' .comment, which GNU ld 2.44 keeps (as ld.bfd; the 11-09 binary too)
 elf/x86_64/compressed-debug/script-only-keep-debug	noise	--only-keep-debug is Wild's own (GNU ld 2.44 and LLD reject it; objcopy's job); the test is about the option
 elf/x86_64/copy-relocation-abs32/default	unclassified	diff: section.comment
-elf/x86_64/defsym/not_exist	unclassified	message: expected `Symbol 'notexist' referenced by --defsym`, got bald: error[symbol-resolution]: --defsym bar=notexist: target symbol `notexist` is undefined or cyclic
-elf/x86_64/dso-handle/exec	unclassified	link failed: bald: error[symbol-resolution]: <path> in function `_start':
+elf/x86_64/defsym/not_exist	noise	Wild's wording; Bald refuses the --defsym to an undefined symbol as GNU ld 2.44 does ("undefined symbol `notexist' referenced in expression", checked)
+elf/x86_64/dso-handle/exec	noise	lld-only reference: LLD defines __dso_handle itself; GNU ld 2.44 leaves it to crtbegin and fails the same link with the same undefined references as Bald (checked)
 elf/x86_64/dso-handle/shared	unclassified	Symbol `__dso_handle` was supposed to be absent, but was found in dynsym
-elf/x86_64/duplicate-strong-symbols/dup	unclassified	message: expected `Duplicate symbols`, got bald: error[symbol-resolution]: duplicate symbol: test_func
-elf/x86_64/duplicate-strong-symbols/dup-lto	unclassified	message: expected `Duplicate symbols`, got bald: error[symbol-resolution]: duplicate symbol: test_func defined in both <path> and <path>
+elf/x86_64/duplicate-strong-symbols/dup	noise	Wild's wording; Bald refuses the duplicate definition as GNU ld 2.44 does ("multiple definition of `test_func'", checked)
+elf/x86_64/duplicate-strong-symbols/dup-lto	noise	Wild's wording; Bald refuses the duplicate definition (GNU ld and LLD refuse it too)
 elf/x86_64/eh-frame-terminator/default	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/empty-section-alignment/default	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/exec-section-padding/nop	unclassified	Section `.text` at offset # bytes mismatch: expected [cc, cc, cc, cc, cc, cc, cc, cc], got [#f, #f, #, #, #, #, #, #]
 elf/x86_64/exec-section-padding/with-linkerscript	unclassified	Section `.text` range #..# is out of bounds
-elf/x86_64/execstack/error	unclassified	message: expected `requires executable stack, but -z execstack is not specified`, got bald: warning: <path> requires executable stack (because the .note.GNU-stack section is executable)
-elf/x86_64/execstack/error-explicit	unclassified	message: expected `requires executable stack, but -z execstack is not specified`, got bald: error[invalid-input]: <path> requires executable stack (because the .note.GNU-stack section is executable)
-elf/x86_64/execstack/no-error	unclassified	message: expected `requires executable stack, but -z execstack is not specified`, got bald: warning: <path> requires executable stack (because the .note.GNU-stack section is executable)
-elf/x86_64/execstack/warn-always-error	unclassified	Linker returned exit status of #, when an error was expected. Command:
+elf/x86_64/execstack/error	noise	Wild errors by default; GNU ld 2.44 (default configure) only warns "requires executable stack (because the .note.GNU-stack section is executable)", as Bald does word for word (checked)
+elf/x86_64/execstack/error-explicit	noise	Wild's wording; Bald fails with --error-execstack as GNU ld 2.44 does (checked)
+elf/x86_64/execstack/no-error	noise	Wild's wording; Bald warns with GNU ld 2.44's exact text (checked)
+elf/x86_64/execstack/warn-always-error	noise	Wild errors; GNU ld 2.44 only warns "enabling an executable stack because of -z execstack command line option" here, as Bald does (checked)
 elf/x86_64/export-dynamic/shared-input	unclassified	diff: dynsym._edata.section
-elf/x86_64/fat-lto-no-plugin/gcc-slim	unclassified	message: expected `(GCC slim LTO input .* was not processed by a linker plugin|Wild was compiled without linker-plugin support)`, got bald: error[symbol-resolution]: undefined symbol: exit_syscall (strong reference from claimed IR)
-elf/x86_64/fat-lto-no-plugin/gcc-slim-archive	unclassified	message: expected `(GCC slim LTO input .* was not processed by a linker plugin|Wild was compiled without linker-plugin support)`, got none
+elf/x86_64/fat-lto-no-plugin/gcc-slim	noise	Wild-specific: Bald compiles GCC slim LTO itself, then fails on the genuinely undefined symbols the config omits (runtime.c, foo.c); GNU ld with GCC's plugin fails the same way
+elf/x86_64/fat-lto-no-plugin/gcc-slim-archive	noise	Wild-specific: Bald compiles GCC slim LTO itself and links, as GNU ld with GCC's plugin does; only plugin-less GNU ld fails
 elf/x86_64/gdb-index/enabled	unclassified	diff: section.gdb_index.alignment
-elf/x86_64/gdb-index/with-strip-all	unclassified	extra message: bald: warning: --gdb-index: no .debug_info in the output, so no index was built
-elf/x86_64/gdb-index/with-strip-debug	unclassified	extra message: bald: warning: --gdb-index: no .debug_info in the output, so no index was built
+elf/x86_64/gdb-index/with-strip-all	noise	--gdb-index is not a GNU ld 2.44 option (it refuses it); Bald's GNU mode adds its own warning that no index was built (gold and LLD are silent; dropping the warning would match gold)
+elf/x86_64/gdb-index/with-strip-debug	noise	--gdb-index is not a GNU ld 2.44 option (it refuses it); Bald's GNU mode adds its own warning that no index was built (gold and LLD are silent; dropping the warning would match gold)
 elf/x86_64/gnu-property-unknown/default	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)
 elf/x86_64/got-relr-bitmap/x86_64	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)
 elf/x86_64/gotpcrelx-abs-no-relax-pic/default	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)
@@ -56,7 +56,7 @@ elf/x86_64/ifunc-alias/pie	unclassified	diff: rel.R_X86_64_64.R_X86_64_64, rel.R
 elf/x86_64/ifunc/got-plt-syms	noise	--got-plt-syms writes Wild's sym$got/sym$plt debugging symbols, which the test checks; no GNU ld or LLD equivalent
 elf/x86_64/ifunc/no-pie	unclassified	diff: rel.R_X86_64_32.R_X86_64_32, rel.R_X86_64_32S.R_X86_64_32S, rel.R_X86_64_PLT32.R_X86_64_PLT32, section.got
 elf/x86_64/ifunc/pie	unclassified	diff: rel.R_X86_64_PLT32.R_X86_64_PLT32, rel.R_X86_64_REX_GOTPCRELX.R_X86_64_REX_GOTPCRELX
-elf/x86_64/image-base/unaligned	unclassified	message: expected `--image-base: address isn't multiple of page size: <n>`, got bald: warning: address of `text-segment' isn't multiple of maximum page size
+elf/x86_64/image-base/unaligned	noise	--image-base is Wild's/LLD's; Bald as ld.bfd warns exactly as GNU ld 2.44 does ("address of `text-segment' isn't multiple of maximum page size", checked)
 elf/x86_64/libc-integration/clang-global-dynamic	unclassified	diff: section.eh_frame.type: Bald keeps clang's SHT_X86_64_UNWIND where GNU ld and LLD write PROGBITS here; a plain gcc-then-clang pair gives PROGBITS in both, so the cause in this link is still open
 elf/x86_64/libc-integration/clang-static	noise	linker-diff cannot follow Bald's static IFUNC PLT into .igot (Bald names .iplt/.igot/.rela.iplt where GNU ld uses .plt/.got/.rela.plt); the binary runs (exit 42, checked by hand)
 elf/x86_64/libc-integration/clang-static-pie	unclassified	diff: literal-byte-mismatch, rel.R_X86_64_PC32.R_X86_64_PC32, rel.R_X86_64_PLT32.R_X86_64_PLT32, rel.match_failed.R_X86_64_PLT32
@@ -64,51 +64,50 @@ elf/x86_64/link-args/disable-output-allocation-options	noise	exercises Wild's ou
 elf/x86_64/link-args/fallocate-output	noise	exercises Wild's output-file allocation option (--[no-]fallocate-output-file, --[no-]madvise-huge-pages; no reference linker); no GNU ld or LLD equivalent
 elf/x86_64/link-args/madvise-huge-pages	noise	exercises Wild's output-file allocation option (--[no-]fallocate-output-file, --[no-]madvise-huge-pages; no reference linker); no GNU ld or LLD equivalent
 elf/x86_64/link-args/madvise-huge-pages-no-mmap	noise	expects Wild's own error for its --madvise-huge-pages --no-mmap-output-file pair
-elf/x86_64/link-args/sym-info	unclassified	message: expected `Global name `this_function_is_not_used` refers to: Some\(sym-[#-#]+\)`, got bald: error[invalid-invocation]: unknown flag: --sym-info=this_function_is_not_used
+elf/x86_64/link-args/sym-info	noise	--sym-info is Wild-only; GNU ld 2.44 refuses it too ("unrecognized option", checked)
 elf/x86_64/link-args/write-gc-stats	noise	checks the report file of Wild's --write-gc-stats
 elf/x86_64/linker-defined-provide/1	unclassified	Symbol `__rela_iplt_start` was supposed to be absent, but was found in dynsym
 elf/x86_64/linker-defined-provide/3	unclassified	Symbol `__executable_start` was supposed to be absent, but was found in dynsym
 elf/x86_64/linker-defined-syms-shared/default	unclassified	Missing expected symbol(s) in symtab: edata, etext, __etext, end, _etext, _edata, _end
-elf/x86_64/linker-plugin-lto/clang-format-string	unclassified	message: expected `Error from linker plugin: Invalid parallelism level: foo`, got bald: error[symbol-resolution]: <path> in function `_start':
-elf/x86_64/linker-plugin-lto/clang-no-plugin	unclassified	message: expected `(contains LLVM-IR, but linker plugin was not supplied|Wild was compiled without linker-plugin support)`, got none
-elf/x86_64/linker-plugin-lto/gcc-link-clang	unclassified	message: expected `(contains GCC-IR, but the linker plugin|Wild was compiled without linker-plugin support)`, got bald: error[invalid-input]: failed to parse <path> <path> GCC LTO object with no machine code (slim LTO), which only GCC's liblto_plugin.so 
-elf/x86_64/linker-script-base-address/base_too_small	unclassified	message: expected `(?i-u)base address \(<n>\) is less than the size of headers`, got bald: warning: <path> LOAD segment at <n> has RWX permissions
+elf/x86_64/linker-plugin-lto/clang-format-string	noise	Bald loads an explicit -plugin only once IR is claimed; the IR here is an unextracted archive member, so LLVMgold never sees jobs=foo (GNU ld loads it at startup and stops on its error). With IR claimed Bald reports "Invalid parallelism level: foo" (checked)
+elf/x86_64/linker-plugin-lto/clang-no-plugin	noise	Wild-specific: Bald compiles LLVM IR without a plugin (built-in LTO), so there is nothing to refuse
+elf/x86_64/linker-plugin-lto/gcc-link-clang	noise	Wild's wording; Bald refuses the GCC slim object under LLVMgold ("GCC LTO object with no machine code ... only GCC's liblto_plugin.so can compile")
+elf/x86_64/linker-script-base-address/base_too_small	noise	Wild-only error; GNU ld 2.44 links it with the same RWX-segment warning Bald gives (checked)
 elf/x86_64/linker-script-base-address/no-hdrs	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
-elf/x86_64/linker-script-base-address/phdrs_base_too_small	unclassified	message: expected `(?i-u)base address \(<n>\) is less than the size of headers`, got bald: error[invalid-input]: not enough room for program headers in LOAD segment
+elf/x86_64/linker-script-base-address/phdrs_base_too_small	noise	Wild's wording; Bald refuses the link as GNU ld 2.44 does ("not enough room for program headers", checked)
 elf/x86_64/linker-script-base-address/phdrs_base_too_small_nohdrs	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
-elf/x86_64/linker-script-defsym-notfound/default	unclassified	message: expected `Symbol 'non_existent_symbol' referenced by linker script does not exist`, got bald: error[invalid-input]: the assignment to `defsym_not_found`: linker script: undefined symbol `non_existent_symbol` in a script expressi
+elf/x86_64/linker-script-defsym-notfound/default	noise	Wild's wording; Bald refuses the undefined symbol in the script expression as GNU ld 2.44 does (checked)
 elf/x86_64/linker-script-discard/default	unclassified	Symbol `foo` was supposed to be absent, but was found in dynsym
-elf/x86_64/linker-script-executable/check_start	unclassified	link failed: bald: error[invalid-invocation]: linker script assertion failed: text not at expected address
+elf/x86_64/linker-script-executable/check_start	noise	the ASSERT holds only under LLD's/Wild's layout; GNU ld 2.44 fails it too ("text not at expected address", checked)
 elf/x86_64/linker-script-fill/fillexpr	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
-elf/x86_64/linker-script-fill/negative-fill	unclassified	message: expected `.*(?i-u)filler expression result does not fit #-bit: <n>`, got bald: warning: <path> LOAD segment at <n> has RWX permissions
-elf/x86_64/linker-script-fill/overflow-u32	unclassified	message: expected `.*(?i-u)filler expression result does not fit #-bit: <n>`, got bald: warning: <path> LOAD segment at <n> has RWX permissions
+elf/x86_64/linker-script-fill/negative-fill	noise	Wild-only error; GNU ld 2.44 accepts the fill and warns only about the RWX segment, as Bald does (checked)
+elf/x86_64/linker-script-fill/overflow-u32	noise	Wild-only error; GNU ld 2.44 accepts the fill and warns only about the RWX segment, as Bald does (checked)
 elf/x86_64/linker-script-location-counter/cyclic_symbol	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/linker-script-location-counter/lc_after_section	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/linker-script-location-counter/mixed_symbol_kinds	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/linker-script-location-counter/object_symbol_offset	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
-elf/x86_64/linker-script-location-counter/symbol_only_reference	unclassified	link failed: bald: error[invalid-invocation]: linker script assertion failed: absolute location counter target was not positioned correctly
+elf/x86_64/linker-script-location-counter/symbol_only_reference	noise	lld-only reference: the ASSERT holds under LLD's layout; GNU ld 2.44 fails it too (checked)
 elf/x86_64/linker-script-location-counter/symbol_with_unrelated_sort	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
-elf/x86_64/linker-script-location-counter/underflow	unclassified	message: expected `(?i-u)cannot move location counter backwards`, got bald: error[invalid-invocation]: linker script: .text: `.` moved backwards, from <n> to <n>
-elf/x86_64/linker-script-output-format/invalid	unclassified	message: expected `Setting the output format using OUTPUT_FORMAT is currently unsupported`, got bald: error[invalid-invocation]: unknown output format `elf#-aarch#`
+elf/x86_64/linker-script-location-counter/underflow	noise	Wild's wording; Bald refuses the backwards move as GNU ld 2.44 does ("cannot move location counter backwards", checked)
+elf/x86_64/linker-script-output-format/invalid	noise	Wild's wording; Bald refuses elf64-aarch64 as GNU ld 2.44 does ("target elf64-aarch64 not found", checked)
 elf/x86_64/linker-script-output-format/output-format	unclassified	diff: file-header.entry, section.comment, section.eh_frame, section.text, segment.LOAD.RX.alignment
-elf/x86_64/linker-script-output-format/unsupported	unclassified	message: expected `elf#-i# is not yet supported`, got bald: error[invalid-invocation]: the linker script is written for elf#-i#, but this link is X#_#
-elf/x86_64/linker-script-output-format/with_eb	unclassified	extra message: bald: warning: could not find any targets that match endianness requirement
+elf/x86_64/linker-script-output-format/unsupported	noise	GNU ld 2.44 converts x86-64 inputs to an elf32-i386 image; Bald refuses OUTPUT_FORMAT class/machine conversion, a documented limitation (clanker-docs/compatibility.md); Wild refuses too
+elf/x86_64/linker-script-output-format/with_eb	noise	lld-only reference; GNU ld 2.44 gives the same "could not find any targets that match endianness requirement" warning Bald gives (checked)
 elf/x86_64/linker-script-output-format/with_el	unclassified	diff: file-header.entry, section.comment, section.eh_frame, section.text, segment.LOAD.RX.alignment
-elf/x86_64/linker-script-phdrs/no-load	unclassified	message: expected `Missing LOAD PHDR in linker script`, got bald: warning: <path> allocated section `.text' not in segment
-elf/x86_64/linker-script-phdrs/non-load-with-headers	unclassified	message: expected `(?i-u)non-load segment [#-#]+ includes file header and<path> program header`, got bald: warning: <path> allocated section `.dynamic' not in segment
-elf/x86_64/linker-script-phdrs/nophdrs	unclassified	extra message: bald: warning: <path> allocated section `.custom' not in segment
+elf/x86_64/linker-script-phdrs/no-load	noise	Wild's wording (ExpectErrorWild); Bald now refuses it as GNU ld 2.44 does ("The first section in the PT_DYNAMIC segment is not the .dynamic section")
+elf/x86_64/linker-script-phdrs/nophdrs	noise	GNU ld 2.44 gives the same "allocated section `.custom' not in segment" warning (checked)
 elf/x86_64/linker-script-phdrs/single-load	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/linker-script-provide/default	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
-elf/x86_64/linker-script-region/region-missing	unclassified	message: expected `(?i-u)memory region 'FLASH' not declared`, got bald: warning: <path> memory region `FLASH` not declared
-elf/x86_64/linker-script-region/region-redefine	unclassified	message: expected `region 'ROM' already defined`, got bald: warning: <path> redeclaration of memory region `ROM`
+elf/x86_64/linker-script-region/region-missing	noise	Wild's wording; Bald warns and fails as GNU ld 2.44 does (checked)
+elf/x86_64/linker-script-region/region-redefine	noise	Wild errors; GNU ld 2.44 only warns "redeclaration of memory region `ROM'", as Bald does (checked)
 elf/x86_64/linker-script-region/regions	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/linker-script-section-types/default	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/linker-script-symbols/default	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
-elf/x86_64/linker-script-unclosed-comment/default	unclassified	message: expected `Unclosed comment`, got bald: error[invalid-input]: failed to parse linker script <path> unclosed comment (unterminated comment in linker script)
+elf/x86_64/linker-script-unclosed-comment/default	noise	Wild's wording; Bald refuses the script as GNU ld 2.44 does ("EOF in comment", checked)
 elf/x86_64/mixed-verdef-verneed/default	unclassified	diff: section.gnu.version_d.alignment
-elf/x86_64/multiple-undefined-symbols/default	unclassified	message: expected `(?i-u)Undefined symbol:? undefined_multi_a`, got bald: error[symbol-resolution]: <path> in function `_start':
+elf/x86_64/multiple-undefined-symbols/default	noise	Wild's wording; Bald reports each undefined reference as GNU ld 2.44 does (checked)
 elf/x86_64/nmagic/default	unclassified	Expected LOAD segment alignment <n>, but got <n>
-elf/x86_64/nmagic/warn-max-page-size	unclassified	message: expected `-z max-page-size is incompatible with --nmagic`, got none
+elf/x86_64/nmagic/warn-max-page-size	noise	Wild-only warning; GNU ld 2.44 links -n -z max-page-size silently, as Bald does (checked)
 elf/x86_64/non-string-merging/export_merged_non_str_dyn	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/only-keep-debug-segments/default	noise	--only-keep-debug is Wild's own (GNU ld 2.44 and LLD reject it; objcopy's job); the test is about the option
 elf/x86_64/only-keep-debug/only-keep-debug	noise	--only-keep-debug is Wild's own (GNU ld 2.44 and LLD reject it; objcopy's job); the test is about the option
@@ -122,32 +121,30 @@ elf/x86_64/only-keep-debug/only-keep-debug-prelude-got-syms	noise	--only-keep-de
 elf/x86_64/only-keep-debug/only-keep-debug-shared	noise	--only-keep-debug is Wild's own (GNU ld 2.44 and LLD reject it; objcopy's job); the test is about the option
 elf/x86_64/only-keep-debug/only-keep-debug-static	noise	--only-keep-debug is Wild's own (GNU ld 2.44 and LLD reject it; objcopy's job); the test is about the option
 elf/x86_64/only-keep-debug/retain-symbols-only-keep-debug	noise	--only-keep-debug is Wild's own (GNU ld 2.44 and LLD reject it; objcopy's job); the test is about the option
-elf/x86_64/orphan-handling/filtered-eh-frame-error	unclassified	message: expected `unplaced orphan section .\.eh_frame'`, got bald: error: orphan section `.comment' is not named by the script
-elf/x86_64/orphan-handling/filtered-eh-frame-warn	unclassified	message: expected `orphan section .\.eh_frame'`, got bald: warning: orphan section `.comment' is not named by the script
-elf/x86_64/orphan-handling/orphan-eh-frame-error	unclassified	message: expected `unplaced orphan section .\.eh_frame'`, got bald: error: orphan section `.comment' is not named by the script
-elf/x86_64/orphan-handling/orphan-error	unclassified	message: expected `unplaced orphan section .\.orphan_section' from .*orphan-handling\.c\.o'`, got bald: error: orphan section `.comment' is not named by the script
-elf/x86_64/orphan-handling/orphan-warn	unclassified	message: expected `orphan section .\.orphan_section' from .*orphan-handling\.c\.o' being placed in section .\.orphan_section.`, got bald: warning: orphan section `.comment' is not named by the script
+elf/x86_64/orphan-handling/orphan-eh-frame-error	noise	GNU's wording names each input file; Bald reports the same orphan .eh_frame by output name ("orphan section `.eh_frame' is not named by the script") and fails
+elf/x86_64/orphan-handling/orphan-error	noise	GNU's wording names each input file; Bald reports the same orphan .orphan_section by output name and fails
+elf/x86_64/orphan-handling/orphan-warn	noise	GNU's wording names each input file; Bald warns about the same orphan .orphan_section by output name
 elf/x86_64/output-kind/non-loaded-dso	unclassified	diff: section.comment
 elf/x86_64/pack-relative-relocs/android-relr	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)
 elf/x86_64/pack-relative-relocs/pack-dyn-relocs-relr	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)
 elf/x86_64/pack-relative-relocs/z-pack-relative-relocs	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)
-elf/x86_64/pic-required/default	unclassified	message: expected `R_X#_#_#.*cannot be used when making a shared object`, got bald: error[invalid-input]: <path> absolute relocation R_X#_#_# against `_shared` cannot be used in a position-independent output (recompile
+elf/x86_64/pic-required/default	noise	Wild's (GNU-like) wording; Bald refuses the R_X86_64_32 in a shared object as GNU ld 2.44 does (checked)
 elf/x86_64/pie-pc32-dso-code-ref-code/default	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)
-elf/x86_64/pie-pc32-dso-data-ref-code/default	unclassified	message: expected `R_X#_#_PC#`, got bald: warning: type and size of dynamic symbol `zed_fn' are not defined
-elf/x86_64/pie-pc32-dso-data-ref-data/default	unclassified	message: expected `R_X#_#_PC#`, got bald: warning: type and size of dynamic symbol `zed' are not defined
-elf/x86_64/pie-pc32-dso/default	unclassified	message: expected `R_X#_#_PC#`, got bald: warning: type and size of dynamic symbol `zed' are not defined
-elf/x86_64/pie-r64-local-rodata/default	unclassified	message: expected `R_X#_#_#`, got bald: warning: creating a DT_TEXTREL in an output file
-elf/x86_64/relocation-in-non-alloc-section/default	unclassified	message: expected `-z text is not yet supported`, got none
-elf/x86_64/relocation-overflow/default	unclassified	message: expected `Failed to apply relocation of type R_X#_#_PC#`, got bald: error[invalid-input]: <path> relocation R_X#_#_PC# against `big_b` out of range (target too far)
+elf/x86_64/pie-pc32-dso-data-ref-code/default	noise	lld-only reference: LLD refuses the R_X86_64_PC32; GNU ld 2.44 links it with "type and size of dynamic symbol `zed_fn' are not defined", as Bald does (checked)
+elf/x86_64/pie-pc32-dso-data-ref-data/default	noise	lld-only reference: LLD refuses the R_X86_64_PC32; GNU ld 2.44 links it with the same warning Bald gives (checked)
+elf/x86_64/pie-pc32-dso/default	noise	Wild-only error (ExpectErrorWild); GNU ld 2.44 links it with the same warning Bald gives (checked)
+elf/x86_64/pie-r64-local-rodata/default	noise	Wild's wording; GNU ld 2.44 warns "relocation against `_start' in read-only section `.rodata'" and "creating DT_TEXTREL in a PIE"; Bald warns that it creates a DT_TEXTREL (less detail, same outcome)
+elf/x86_64/relocation-in-non-alloc-section/default	noise	Wild-only warning (ExpectWarningWild about its own -z text support); GNU ld 2.44 links silently, as Bald does (checked)
+elf/x86_64/relocation-overflow/default	noise	Wild's wording; Bald refuses the out-of-range R_X86_64_PC32 as GNU ld 2.44 does ("relocation truncated to fit", checked)
 elf/x86_64/relr-bitmap/x86_64	unclassified	diff: section.got.plt.entsize
 elf/x86_64/rust-integration-dynamic/default	unclassified	diff: section.eh_frame.type
-elf/x86_64/rwx-section/default	unclassified	message: expected `has RWX \(read\+write\+execute\) permissions`, got bald: warning: <path> LOAD segment at <n> has RWX permissions
-elf/x86_64/shared-local-sub-ptr-reloc/default	unclassified	message: expected `R_X#_#_#.*cannot be used when making a shared object`, got bald: error[invalid-input]: <path> absolute relocation R_X#_#_# against `.data` cannot be used in a position-independent output (recompile w
-elf/x86_64/shlib-undefined/disallow-incomplete	unclassified	link failed: bald: error[symbol-resolution]: <path> undefined reference to `def#'
-elf/x86_64/string-merge-missing-null/default	unclassified	message: expected `String in merge-string section is not null-terminated`, got bald: warning: cannot find entry symbol _start; not setting start address
+elf/x86_64/rwx-section/default	noise	Wild's wording; Bald warns about the RWX LOAD as GNU ld 2.44 does (checked)
+elf/x86_64/shared-local-sub-ptr-reloc/default	noise	Wild's (GNU-like) wording; Bald refuses the R_X86_64_8 in a shared object as GNU ld 2.44 does (checked)
+elf/x86_64/shlib-undefined/disallow-incomplete	noise	lld-only reference: LLD skips the check while a DT_NEEDED is missing; GNU ld 2.44 reports "undefined reference to `def2'" as Bald does (checked)
+elf/x86_64/string-merge-missing-null/default	noise	Wild-only error; GNU ld 2.44 links it with the same warnings Bald gives (checked)
 elf/x86_64/string-merging/export_merged_str_dyn	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/symbol-binding/default	unclassified	Failed to run program. Binary `<path> Relink with:
-elf/x86_64/symbol-version-symver-error/default	unclassified	message: expected `Symbol foo has undefined version VERSION_XYZ`, got bald: error[invalid-input]: <path> version node not found for symbol foo@VERSION_XYZ
+elf/x86_64/symbol-version-symver-error/default	noise	Wild's wording; Bald refuses the undefined version as GNU ld 2.44 does ("version node not found for symbol", checked)
 elf/x86_64/symbol-version-symver/default	unclassified	diff: section.gnu.version_d.alignment
 elf/x86_64/symbol-versions/verdef-0	unclassified	diff: section.gnu.version_d.alignment
 elf/x86_64/symbol-versions/verdef-1	unclassified	diff: section.gnu.version_d.alignment
@@ -157,10 +154,10 @@ elf/x86_64/symver-shared/default	unclassified	diff: section.gnu.version_d.alignm
 elf/x86_64/tls/local-dynamic-no-plt	unclassified	diff: literal-byte-mismatch
 elf/x86_64/tlsdesc-module-base-align/linker-script	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/unresolved-symbols-object/ignore-all-dynamic	unclassified	diff: rel.R_X86_64_PLT32.R_X86_64_PC32
-elf/x86_64/unresolved-symbols-object/warn-unresolved-symbols	unclassified	message: expected `Undefined symbol foo`, got bald: warning: <path> in function `_start':
-elf/x86_64/unresolved-symbols-shared/ignore-in-shared-libs	unclassified	link failed: bald: error[symbol-resolution]: <path> in function `_start':
-elf/x86_64/version-node-not-found/default	unclassified	message: expected `Symbol mysql_affected_rows has undefined version libmysqlclient_#`, got bald: error[invalid-input]: <internal>: version node not found for symbol mysql_affected_rows@libmysqlclient_#
+elf/x86_64/unresolved-symbols-object/warn-unresolved-symbols	noise	Wild's wording; Bald warns with GNU ld 2.44's exact text (checked)
+elf/x86_64/unresolved-symbols-shared/ignore-in-shared-libs	noise	Wild accepts; GNU ld 2.44 refuses an undefined object reference under --unresolved-symbols=ignore-in-shared-libs with -shared too, as Bald does (checked)
+elf/x86_64/version-node-not-found/default	noise	Wild's wording; Bald refuses the undefined version as GNU ld 2.44 does (checked)
 elf/x86_64/versioned-script-symbol/default	unclassified	diff: section.eh_frame, section.text, segment.LOAD.RX.alignment
 elf/x86_64/wrap-lto-real/clang	unclassified	diff: section.eh_frame.type
 elf/x86_64/wrap-lto/clang	unclassified	diff: section.eh_frame.type
-elf/x86_64/x86-64-size-readonly/default	unclassified	message: expected `R_X#_#_SIZE#`, got bald: warning: creating a DT_TEXTREL in an output file
+elf/x86_64/x86-64-size-readonly/default	noise	Wild's wording; GNU ld 2.44 warns "relocation against `foo' in read-only section `.text'" and creating DT_TEXTREL; Bald warns that it creates a DT_TEXTREL (less detail, same outcome)
