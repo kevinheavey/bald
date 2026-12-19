@@ -72,23 +72,42 @@ jobs:
           key: pe-native-fuzz-sccache-v1-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
           restore-keys: |
             pe-native-fuzz-sccache-v1-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
-      - name: Install LLVM 22 tools
-        shell: pwsh
-        run: |
-          . .\scripts\ci-install-windows-llvm.ps1
-          foreach ($tool in @('clang', 'clang++', 'llvm-nm', 'llvm-ar', 'lld-link')) {
-            $command = Get-Command $tool -ErrorAction Stop
-            Write-Host "$tool -> $($command.Source)"
-          }
-          [Environment]::SetEnvironmentVariable('BALD_NATIVE_LLVM', $env:BALD_NATIVE_LLVM, 'User')
-      - name: Build the debug linker
+      - name: Build debug linker while installing LLVM 22 and fetching reference lld-link
         # Neither fuzzer links LTO objects: no LLVM build for the LTO feature.
+        shell: pwsh
         env:
           SCCACHE_DIR: ${{ runner.temp }}/pe-native-fuzz-sccache
           RUSTC_WRAPPER: sccache
-        run: cargo build --locked -p bald --no-default-features
-      - name: Fetch the reference lld-link
-        run: uv run --managed-python --script scripts/reference_lld.py lld-link
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wd = $PWD.Path
+          $llvmJob = Start-Job -ArgumentList $wd -ScriptBlock {
+            param($dir)
+            $ErrorActionPreference = 'Stop'
+            Set-Location $dir
+            . .\scripts\ci-install-windows-llvm.ps1
+            foreach ($tool in @('clang', 'clang++', 'llvm-nm', 'llvm-ar', 'lld-link')) {
+              $command = Get-Command $tool -ErrorAction Stop
+              Write-Host "$tool -> $($command.Source)"
+            }
+            [Environment]::SetEnvironmentVariable('BALD_NATIVE_LLVM', $env:BALD_NATIVE_LLVM, 'User')
+          }
+          $lldJob = Start-Job -ArgumentList $wd -ScriptBlock {
+            param($dir)
+            $ErrorActionPreference = 'Stop'
+            Set-Location $dir
+            uv run --managed-python --script scripts/reference_lld.py lld-link
+            if ($LASTEXITCODE) { throw "reference_lld failed ($LASTEXITCODE)" }
+          }
+          cargo build --locked -p bald --no-default-features
+          if ($LASTEXITCODE) { throw "cargo build failed ($LASTEXITCODE)" }
+          foreach ($job in @($llvmJob, $lldJob)) {
+            Wait-Job $job | Out-Null
+            Receive-Job $job -ErrorAction Stop
+            $state = $job.State
+            Remove-Job $job
+            if ($state -ne 'Completed') { throw "Background setup job ended in state $state" }
+          }
       - name: ${{ matrix.label }}
         shell: powershell
         env:

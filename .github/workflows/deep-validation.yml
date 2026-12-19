@@ -340,16 +340,26 @@ jobs:
         run: |
           probes="$(mktemp -d)"
           trap 'rm -rf "$probes"' EXIT
-          python3 scripts/test_validator_cargo_edits.py
-          python3 scripts/test_validator_cargo_build.py
+          crate="$probes/ripgrep-14.1.1.crate"
+          curl -fsSL --retry 3 -o "$crate" https://static.crates.io/crates/ripgrep/ripgrep-14.1.1.crate &
+          crate_pid=$!
+          python3 scripts/test_validator_cargo_edits.py >"$probes/test-edits.log" 2>&1 &
+          p0=$!
+          python3 scripts/test_validator_cargo_build.py >"$probes/test-build.log" 2>&1 &
+          p1=$!
+          rc0=0 rc1=0
+          wait "$p0" || rc0=$?
+          cat "$probes/test-edits.log"
+          wait "$p1" || rc1=$?
+          cat "$probes/test-build.log"
+          [[ "$rc0" == 0 && "$rc1" == 0 ]]
           tools=(--linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
                  --snapshot "$PWD/target/release/examples/link_snapshot")
           for package in bald-lto-build bald-elf; do
             python3 scripts/verify-validator-cargo-build.py "${tools[@]}" --package "$package" \
               --json "$probes/$package-links.json"
           done
-          crate="$probes/ripgrep-14.1.1.crate"
-          curl -fsSL --retry 3 -o "$crate" https://static.crates.io/crates/ripgrep/ripgrep-14.1.1.crate
+          wait "$crate_pid"
           echo "f77b8032dc584527975f34aa5a897d0ef5a785573fda778771a614ff9da501d9  $crate" | sha256sum -c -
           tar -xzf "$crate" -C "$probes"
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path "$probes/ripgrep-14.1.1/Cargo.toml"
@@ -359,12 +369,21 @@ jobs:
           python3 scripts/capture-validator-cargo.py "${tools[@]}" --package bald-lto-build \
             --destination "$probes/cli" --json "$probes/cli.json" --runs 0
           pin="$(jq -er .pin "$probes/cli.json")"
-          for direction in add remove; do
-            python3 scripts/verify-validator-cargo-edits.py "${tools[@]}" --package bald-lto-build \
-              --capture "$probes/cli" --pin "$pin" --share-inputs --stale-controls \
-              --edit-function "$direction" --work "$probes/$direction"
-          done
-          python3 scripts/verify-validator-cargo-workspace.py --targets 16 --jobs 2 \
+          python3 scripts/verify-validator-cargo-edits.py "${tools[@]}" --package bald-lto-build \
+            --capture "$probes/cli" --pin "$pin" --share-inputs --stale-controls \
+            --edit-function add --work "$probes/add" >"$probes/add.log" 2>&1 &
+          p_add=$!
+          python3 scripts/verify-validator-cargo-edits.py "${tools[@]}" --package bald-lto-build \
+            --capture "$probes/cli" --pin "$pin" --share-inputs --stale-controls \
+            --edit-function remove --work "$probes/remove" >"$probes/remove.log" 2>&1 &
+          p_rem=$!
+          rc_add=0 rc_rem=0
+          wait "$p_add" || rc_add=$?
+          cat "$probes/add.log"
+          wait "$p_rem" || rc_rem=$?
+          cat "$probes/remove.log"
+          [[ "$rc_add" == 0 && "$rc_rem" == 0 ]]
+          python3 scripts/verify-validator-cargo-workspace.py --targets 16 --jobs 4 \
             --linker "$BALD_INTERNAL_TEST_GC_LINKER" --snapshot "$PWD/target/release/examples/link_snapshot" \
             --validator "$BALD_INTERNAL_TEST_VALIDATOR"
       - *verify
@@ -406,17 +425,6 @@ jobs:
       - *restore
       - name: Check Cargo and publication histories across interrupted commits
         run: |
-          # The Cargo graph history runs offline on a fresh runner.
-          cargo fetch --locked --target x86_64-unknown-linux-gnu
-          RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test -p bald-elf -p bald-env --no-default-features --features bald-env/test-hooks
-          BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/ci-test/bald-elf" \
-            BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
-            RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate --test hosted_publication -- --ignored --test-threads=1
-          python3 scripts/verify-validator-publication.py --commit-crash \
-            --linker target/ci-test/bald-elf --validator target/release/bald-validate
-          python3 scripts/verify-validator-hosted-tls.py --commit-crash \
-            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
-            --snapshot target/release/examples/link_snapshot
           probes="$(mktemp -d)"
           planned=(cargo-native cargo-native.abort cargo-native.unwind cargo-graph)
           attempted=0
@@ -426,37 +434,81 @@ jobs:
             rm -rf "$probes"
           }
           trap summarize_histories EXIT
+          # The Cargo graph history runs offline on a fresh runner.
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test -p bald-elf -p bald-env --no-default-features --features bald-env/test-hooks
+          BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/ci-test/bald-elf" \
+            BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
+            RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate --test hosted_publication -- --ignored --test-threads=1 >"$probes/pub-test.log" 2>&1 &
+          p0=$!
+          python3 scripts/verify-validator-publication.py --commit-crash \
+            --linker target/ci-test/bald-elf --validator target/release/bald-validate >"$probes/pub-crash.log" 2>&1 &
+          p1=$!
+          python3 scripts/verify-validator-hosted-tls.py --commit-crash \
+            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --snapshot target/release/examples/link_snapshot >"$probes/tls-crash.log" 2>&1 &
+          p2=$!
+          pre_rc=0
+          for pair in "pub-test:$p0" "pub-crash:$p1" "tls-crash:$p2"; do
+            tag=${pair%%:*}
+            pid=${pair##*:}
+            r=0
+            wait "$pid" || r=$?
+            cat "$probes/$tag.log"
+            if [[ "$r" != 0 ]]; then pre_rc=$r; fi
+          done
+          if [[ "$pre_rc" != 0 ]]; then exit "$pre_rc"; fi
+          report_history() {
+            local name=$1 status=$2 cmd_line=$3
+            local log="$probes/$name.log"
+            test "$name" = "${planned[attempted]}"
+            attempted=$((attempted + 1))
+            echo "::group::$name"
+            echo "$cmd_line"
+            cat "$log"
+            echo "::endgroup::"
+            if [[ "$status" == 0 ]]; then
+              completed=$((completed + 1))
+              echo "* $name passed" >> "$GITHUB_STEP_SUMMARY"
+              # Display observed paths separately from the pass/fail decision.
+              awk '{for(i=1;i<=NF;i++) if ($i ~ /^(startup|patch-link|replace-link|null-link|interrupted)$/) {rows[$i]++; break}}
+                   END {for (route in rows) print "  * " route, rows[route]}' "$log" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "* $name failed. See its command and diagnostic in the job log." >> "$GITHUB_STEP_SUMMARY"
+              return "$status"
+            fi
+          }
           check_history() {
             local name=$1
             shift
-            test "$name" = "${planned[attempted]}"
-            attempted=$((attempted + 1))
-            local log="$probes/$name.log"
-            echo "::group::$name"
-            printf '%q ' python3 "scripts/verify-validator-${name%%.*}.py" "$@"
-            echo
-            set -o pipefail
-            if python3 "scripts/verify-validator-${name%%.*}.py" "$@" 2>&1 | tee "$log"; then
-              completed=$((completed + 1))
-              echo "* $name passed" >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "::endgroup::"
-              echo "* $name failed. See its command and diagnostic in the job log." >> "$GITHUB_STEP_SUMMARY"
-              return 1
-            fi
-            echo "::endgroup::"
-            # Display observed paths separately from the pass/fail decision.
-            awk '{for(i=1;i<=NF;i++) if ($i ~ /^(startup|patch-link|replace-link|null-link|interrupted)$/) {rows[$i]++; break}}
-                 END {for (route in rows) print "  * " route, rows[route]}' "$log" >> "$GITHUB_STEP_SUMMARY"
+            local cmd_line
+            cmd_line=$(printf '%q ' python3 "scripts/verify-validator-${name%%.*}.py" "$@")
+            local rc=0
+            python3 "scripts/verify-validator-${name%%.*}.py" "$@" >"$probes/$name.log" 2>&1 || rc=$?
+            report_history "$name" "$rc" "$cmd_line"
           }
           check_history cargo-native --commit-crash \
             --linker target/ci-test/bald-elf --validator target/release/bald-validate \
             --snapshot target/release/examples/link_snapshot --json "$probes/native.json"
-          for panic in abort unwind; do
-            check_history "cargo-native.$panic" --release-workspace "$panic" \
-              --linker target/ci-test/bald-elf --validator target/release/bald-validate \
-              --snapshot target/release/examples/link_snapshot --json "$probes/native-$panic.json"
-          done
+          abort_cmd=$(printf '%q ' python3 scripts/verify-validator-cargo-native.py --release-workspace abort \
+            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --snapshot target/release/examples/link_snapshot --json "$probes/native-abort.json")
+          unwind_cmd=$(printf '%q ' python3 scripts/verify-validator-cargo-native.py --release-workspace unwind \
+            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --snapshot target/release/examples/link_snapshot --json "$probes/native-unwind.json")
+          python3 scripts/verify-validator-cargo-native.py --release-workspace abort \
+            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --snapshot target/release/examples/link_snapshot --json "$probes/native-abort.json" >"$probes/cargo-native.abort.log" 2>&1 &
+          p_abort=$!
+          python3 scripts/verify-validator-cargo-native.py --release-workspace unwind \
+            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --snapshot target/release/examples/link_snapshot --json "$probes/native-unwind.json" >"$probes/cargo-native.unwind.log" 2>&1 &
+          p_unwind=$!
+          rc_abort=0 rc_unwind=0
+          wait "$p_abort" || rc_abort=$?
+          wait "$p_unwind" || rc_unwind=$?
+          report_history cargo-native.abort "$rc_abort" "$abort_cmd"
+          report_history cargo-native.unwind "$rc_unwind" "$unwind_cmd"
           check_history cargo-graph --commit-crash \
             --linker target/ci-test/bald-elf --validator target/release/bald-validate \
             --snapshot target/release/examples/link_snapshot --json "$probes/graph.json"
@@ -507,7 +559,6 @@ jobs:
       - *restore
       - name: Check native C/C++ and LTO histories
         run: |
-          RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test -p bald-elf -p bald-env --no-default-features --features bald-env/test-hooks
           probes="$(mktemp -d)"
           planned=(minigzip shared-zlib thinlto thinlto.thin thinlto.full ninja)
           attempted=0
@@ -517,29 +568,6 @@ jobs:
             rm -rf "$probes"
           }
           trap summarize_histories EXIT
-          check_history() {
-            local name=$1
-            shift
-            test "$name" = "${planned[attempted]}"
-            attempted=$((attempted + 1))
-            local log="$probes/$name.log"
-            echo "::group::$name"
-            printf '%q ' python3 "scripts/verify-validator-${name%%.*}.py" "$@"
-            echo
-            set -o pipefail
-            if python3 "scripts/verify-validator-${name%%.*}.py" "$@" 2>&1 | tee "$log"; then
-              completed=$((completed + 1))
-              echo "* $name passed" >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "::endgroup::"
-              echo "* $name failed. See its command and diagnostic in the job log." >> "$GITHUB_STEP_SUMMARY"
-              return 1
-            fi
-            echo "::endgroup::"
-            # Display observed paths separately from the pass/fail decision.
-            awk '{for(i=1;i<=NF;i++) if ($i ~ /^(startup|patch-link|replace-link|null-link|interrupted)$/) {rows[$i]++; break}}
-                 END {for (route in rows) print "  * " route, rows[route]}' "$log" >> "$GITHUB_STEP_SUMMARY"
-          }
           curl -fsSL --retry 3 -o "$probes/zlib.tar.gz" \
             https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz &
           p_zlib=$!
@@ -549,28 +577,87 @@ jobs:
           curl -fsSL --retry 3 -o "$probes/gtest.tar.gz" \
             https://deb.debian.org/debian/pool/main/g/googletest/googletest_1.16.0.orig.tar.gz &
           p_gtest=$!
+          RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test -p bald-elf -p bald-env --no-default-features --features bald-env/test-hooks
+          report_history() {
+            local name=$1 status=$2 cmd_line=$3
+            local log="$probes/$name.log"
+            test "$name" = "${planned[attempted]}"
+            attempted=$((attempted + 1))
+            echo "::group::$name"
+            echo "$cmd_line"
+            cat "$log"
+            echo "::endgroup::"
+            if [[ "$status" == 0 ]]; then
+              completed=$((completed + 1))
+              echo "* $name passed" >> "$GITHUB_STEP_SUMMARY"
+              # Display observed paths separately from the pass/fail decision.
+              awk '{for(i=1;i<=NF;i++) if ($i ~ /^(startup|patch-link|replace-link|null-link|interrupted)$/) {rows[$i]++; break}}
+                   END {for (route in rows) print "  * " route, rows[route]}' "$log" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "* $name failed. See its command and diagnostic in the job log." >> "$GITHUB_STEP_SUMMARY"
+              return "$status"
+            fi
+          }
+          check_history() {
+            local name=$1
+            shift
+            local cmd_line
+            cmd_line=$(printf '%q ' python3 "scripts/verify-validator-${name%%.*}.py" "$@")
+            local rc=0
+            python3 "scripts/verify-validator-${name%%.*}.py" "$@" >"$probes/$name.log" 2>&1 || rc=$?
+            report_history "$name" "$rc" "$cmd_line"
+          }
           wait "$p_zlib"
           # The harness verifies the pinned archive before extraction.
-          check_history minigzip --commit-crash \
-            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
-            --snapshot target/release/examples/link_snapshot --zlib "$probes/zlib.tar.gz" \
-            --destination "$probes/minigzip"
           tools=(--linker "$PWD/target/release/bald-elf" --snapshot "$PWD/target/release/examples/link_snapshot"
                  --validator "$PWD/target/release/bald-validate")
-          check_history shared-zlib "${tools[@]}" --zlib "$probes/zlib.tar.gz" \
-            --destination "$probes/shared-zlib"
+          minigzip_cmd=$(printf '%q ' python3 scripts/verify-validator-minigzip.py --commit-crash \
+            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --snapshot target/release/examples/link_snapshot --zlib "$probes/zlib.tar.gz" \
+            --destination "$probes/minigzip")
+          shared_cmd=$(printf '%q ' python3 scripts/verify-validator-shared-zlib.py "${tools[@]}" \
+            --zlib "$probes/zlib.tar.gz" --destination "$probes/shared-zlib")
+          python3 scripts/verify-validator-minigzip.py --commit-crash \
+            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --snapshot target/release/examples/link_snapshot --zlib "$probes/zlib.tar.gz" \
+            --destination "$probes/minigzip" >"$probes/minigzip.log" 2>&1 &
+          p_mini=$!
+          python3 scripts/verify-validator-shared-zlib.py "${tools[@]}" --zlib "$probes/zlib.tar.gz" \
+            --destination "$probes/shared-zlib" >"$probes/shared-zlib.log" 2>&1 &
+          p_shared=$!
+          rc_mini=0 rc_shared=0
+          wait "$p_mini" || rc_mini=$?
+          wait "$p_shared" || rc_shared=$?
+          report_history minigzip "$rc_mini" "$minigzip_cmd"
+          report_history shared-zlib "$rc_shared" "$shared_cmd"
           RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test -p bald-validate-lto --example capture_lto
           BALD_INTERNAL_TEST_LTO_LINKER="$PWD/target/release/bald-elf" \
             BALD_INTERNAL_TEST_LTO_CAPTURE="$PWD/target/ci-test/examples/capture_lto" \
             RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate-lto --test hosted --test interactions -- --ignored
-          check_history thinlto --linker target/release/bald-elf \
-            --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/thin"
-          for mode in thin full; do
-            check_history "thinlto.$mode" --archive "$mode" --linker target/release/bald-elf \
-              --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" \
-              --destination "$probes/ir-$mode"
-          done
-          wait "$p_ninja" "$p_gtest"
+          thin0_cmd=$(printf '%q ' python3 scripts/verify-validator-thinlto.py --linker target/release/bald-elf \
+            --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/thin")
+          thin1_cmd=$(printf '%q ' python3 scripts/verify-validator-thinlto.py --archive thin --linker target/release/bald-elf \
+            --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/ir-thin")
+          thin2_cmd=$(printf '%q ' python3 scripts/verify-validator-thinlto.py --archive full --linker target/release/bald-elf \
+            --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/ir-full")
+          python3 scripts/verify-validator-thinlto.py --linker target/release/bald-elf \
+            --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/thin" >"$probes/thinlto.log" 2>&1 &
+          p_t0=$!
+          python3 scripts/verify-validator-thinlto.py --archive thin --linker target/release/bald-elf \
+            --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/ir-thin" >"$probes/thinlto.thin.log" 2>&1 &
+          p_t1=$!
+          python3 scripts/verify-validator-thinlto.py --archive full --linker target/release/bald-elf \
+            --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/ir-full" >"$probes/thinlto.full.log" 2>&1 &
+          p_t2=$!
+          rc_t0=0 rc_t1=0 rc_t2=0
+          wait "$p_t0" || rc_t0=$?
+          wait "$p_t1" || rc_t1=$?
+          wait "$p_t2" || rc_t2=$?
+          report_history thinlto "$rc_t0" "$thin0_cmd"
+          report_history thinlto.thin "$rc_t1" "$thin1_cmd"
+          report_history thinlto.full "$rc_t2" "$thin2_cmd"
+          wait "$p_ninja"
+          wait "$p_gtest"
           check_history ninja "${tools[@]}" --compiler clang++ --edits \
             --ninja "$(command -v ninja)" --source "$probes/ninja.tar.gz" --gtest "$probes/gtest.tar.gz" \
             --destination "$probes/ninja"

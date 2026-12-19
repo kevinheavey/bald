@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 import fnmatch
 import hashlib
 import json
@@ -375,9 +376,21 @@ def run(args: argparse.Namespace) -> None:
         runtime = work / arm
         shutil.copytree(corpus / "runtime", runtime)
         linked = []
-        for name in names:
-            result = link(linker, manifest["workloads"][name]["arguments"], runtime / name,
-                          work / "inputs", environment, args.timeout, args.threads)
+        workers = min(args.jobs, len(names)) if args.runs == 0 else 1
+        if workers <= 1:
+            results = [
+                link(linker, manifest["workloads"][name]["arguments"], runtime / name,
+                     work / "inputs", environment, args.timeout, args.threads)
+                for name in names
+            ]
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                results = list(pool.map(
+                    lambda name: link(linker, manifest["workloads"][name]["arguments"], runtime / name,
+                                      work / "inputs", environment, args.timeout, args.threads),
+                    names,
+                ))
+        for name, result in zip(names, results, strict=True):
             if result["ok"]:
                 linked.append(name)
             rows[name]["runtime"][arm] = {"link": result, "lit": None}

@@ -4,10 +4,13 @@ The inventory describes every object, including unselected archive members.
 Only bald-validate decides if an image agrees with the requested link.
 """
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import os
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 from elf_facts import Elf, PT, STB, STT, STV, flag_string, section_type
@@ -160,13 +163,15 @@ class Survey:
         self.compiler = subprocess.check_output([cc, "--version"], text=True).splitlines()[0]
         self.linker = sha256_file(linker)
         self.libraries = {}
+        self._lock = threading.Lock()
         capture.mkdir(parents=True, exist_ok=False)
 
     def link(self, work, command, env, api, edit, stage):
         """Freeze one set of operands and its result before the next edit."""
         library = "zlib" if api == "adler32" else "brotli"
         case = f"{library}/{edit}/{stage}"
-        require(case in CASES and case not in self.rows, f"unexpected or duplicate case: {case}")
+        with self._lock:
+            require(case in CASES and case not in self.rows, f"unexpected or duplicate case: {case}")
         inputs = [work / path for path in command[-3:]]
         names = artifacts(case)
         archive = inputs[-1]
@@ -176,10 +181,12 @@ class Survey:
         for src, name in zip(inputs, names):
             (dest / name).write_bytes(src.read_bytes())
             hashes[name] = sha256_file(dest / name)
-        if library not in self.libraries:
-            self.libraries[library] = hashes[CASES[case]]
-            print(f"{library}: {self.compiler}, {archive} sha256={self.libraries[library]}")
-        require(hashes[CASES[case]] == self.libraries[library], f"{case}: installed archive changed")
+        with self._lock:
+            if library not in self.libraries:
+                self.libraries[library] = hashes[CASES[case]]
+                print(f"{library}: {self.compiler}, {archive} sha256={self.libraries[library]}")
+            expected_lib = self.libraries[library]
+        require(hashes[CASES[case]] == expected_lib, f"{case}: installed archive changed")
         linked = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, check=True, timeout=30)
         for src, name in zip(inputs, names):
             require(sha256_file(src) == hashes[name], f"{case}: {src} changed during link")
@@ -193,14 +200,17 @@ class Survey:
             (dest / "history.tsv").write_text(history(case))
         result = check(self.validator, dest, case, self.require_all)
         route = next((r for r in ("patch", "replace", "null") if f"bald: {r}-link:" in linked.stderr), "full")
-        self.rows[case] = dict(result, cwd=str(work), argv=list(map(str, command)), route=route, sha256=hashes,
-                               environment={k: env[k] for k in ("BALD_CACHE", "BALD_INTERNAL_REPLACE_SPACING")})
+        with self._lock:
+            self.rows[case] = dict(result, cwd=str(work), argv=list(map(str, command)), route=route, sha256=hashes,
+                                   environment={k: env[k] for k in ("BALD_CACHE", "BALD_INTERNAL_REPLACE_SPACING")})
         return linked
 
     def finish(self):
+        ordered = {case: self.rows[case] for case in CASES if case in self.rows}
+        ordered.update({case: row for case, row in self.rows.items() if case not in ordered})
         save_json(self.capture / "manifest.json", dict(version=VERSION, compiler=self.compiler,
-                  linker_sha256=self.linker, validator_sha256=sha256_file(self.validator), cases=self.rows))
-        summary(self.rows, set(CASES) if self.require_all else set())
+                  linker_sha256=self.linker, validator_sha256=sha256_file(self.validator), cases=ordered))
+        summary(ordered, set(CASES) if self.require_all else set())
 
 
 def replay(directory, validator, require_all=False):
@@ -220,5 +230,8 @@ def replay(directory, validator, require_all=False):
             path = directory / case / "history.tsv"
             require(path.is_file() and path.read_text() == history(case), f"{case}: stale or missing history")
     required = {case for case, row in cases.items() if require_all or row["status"] == "verified"}
-    rows = {case: check(validator, directory / case, case, require_all) for case in CASES}
+    case_list = list(CASES)
+    with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 4)) as pool:
+        results = list(pool.map(lambda case: check(validator, directory / case, case, require_all), case_list))
+    rows = dict(zip(case_list, results, strict=True))
     summary(rows, required)

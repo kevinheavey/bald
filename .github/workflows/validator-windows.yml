@@ -38,13 +38,37 @@ jobs:
       - uses: ./.github/actions/windows-rust-cache
         with:
           key-prefix: bald-validator-windows-sccache-v1
-      - name: Install the Windows acceptance suite's LLVM toolchain
+      - name: Build the PE linker and checker while installing LLVM and archives
         shell: pwsh
-        run: ./scripts/ci-install-windows-llvm.ps1
-      - name: Build the PE linker and independent checker
         env:
           RUSTC_WRAPPER: sccache
-        run: cargo build --locked --no-default-features -p bald-pe -p bald-validate-pe
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wd = $PWD.Path
+          $llvmJob = Start-Job -ArgumentList $wd -ScriptBlock {
+            param($dir)
+            $ErrorActionPreference = 'Stop'
+            Set-Location $dir
+            ./scripts/ci-install-windows-llvm.ps1
+          }
+          $dlJob = Start-Job -ScriptBlock {
+            $ErrorActionPreference = 'Stop'
+            $source = Join-Path $env:RUNNER_TEMP zlib.tar.gz
+            curl.exe -fsSL --retry 3 -o $source https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz
+            if ($LASTEXITCODE) { throw "zlib download failed ($LASTEXITCODE)" }
+            $sdk = Join-Path $env:RUNNER_TEMP mingw.deb
+            curl.exe -fsSL --retry 3 -o $sdk https://deb.debian.org/debian/pool/main/m/mingw-w64/mingw-w64-x86-64-dev_12.0.0-5_all.deb
+            if ($LASTEXITCODE) { throw "mingw download failed ($LASTEXITCODE)" }
+          }
+          cargo build --locked --no-default-features -p bald-pe -p bald-validate-pe
+          if ($LASTEXITCODE) { throw "cargo build failed ($LASTEXITCODE)" }
+          foreach ($job in @($llvmJob, $dlJob)) {
+            Wait-Job $job | Out-Null
+            Receive-Job $job -ErrorAction Stop
+            $state = $job.State
+            Remove-Job $job
+            if ($state -ne 'Completed') { throw "Background setup job ended in state $state" }
+          }
       - if: always()
         shell: bash
         run: |
@@ -54,11 +78,6 @@ jobs:
         shell: pwsh
         run: |
           $source = Join-Path $env:RUNNER_TEMP zlib.tar.gz
-          # The harness checks the archive digest before extracting any source.
-          curl.exe -fsSL --retry 3 -o $source https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $sdk = Join-Path $env:RUNNER_TEMP mingw.deb
-          curl.exe -fsSL --retry 3 -o $sdk https://deb.debian.org/debian/pool/main/m/mingw-w64/mingw-w64-x86-64-dev_12.0.0-5_all.deb
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python scripts/verify-validator-pe-app.py --native --zlib $source --mingw $sdk `
             --linker target/debug/bald-pe.exe --validator target/debug/bald-validate-pe.exe

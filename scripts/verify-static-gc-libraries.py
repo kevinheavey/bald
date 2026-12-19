@@ -230,36 +230,59 @@ def main():
 
 
 def verify(args, linker, baseline, threads, survey):
+    from concurrent.futures import ThreadPoolExecutor
+
+    tasks = []
     for name, source, api in [("libz.a", ADLER, "adler32"), ("libbrotlicommon.a", BROTLI, "BrotliGetTransforms")]:
         result = subprocess.check_output([args.cc, "-print-file-name=" + name], text=True).strip()
         archive = Path(result).resolve(strict=True)
-        with tempfile.TemporaryDirectory() as directory:
-            history(Path(directory), linker, args.cc, archive, source, api, baseline, args.pairs, args.calibration_pairs, threads)
+
+        def run_history(archive=archive, source=source, api=api):
+            with tempfile.TemporaryDirectory() as directory:
+                history(Path(directory), linker, args.cc, archive, source, api, baseline, args.pairs, args.calibration_pairs, threads)
+
+        tasks.append(run_history)
         if survey:
             # The validator covers GNU positional extraction. Run that driver
             # explicitly without changing the existing benchmark or LLD links.
-            with tempfile.TemporaryDirectory() as directory:
-                driver = Path(directory) / "ld.bfd"
-                driver.symlink_to(linker)
-                history(Path(directory), driver, args.cc, archive, source, api, None, args.pairs,
-                        args.calibration_pairs, threads, survey)
+            def run_survey_history(archive=archive, source=source, api=api):
+                with tempfile.TemporaryDirectory() as directory:
+                    driver = Path(directory) / "ld.bfd"
+                    driver.symlink_to(linker)
+                    history(Path(directory), driver, args.cc, archive, source, api, None, args.pairs,
+                            args.calibration_pairs, threads, survey)
+
+            tasks.append(run_survey_history)
         for flavor in ("ld.bfd", "ld.lld"):
+            def run_structural(flavor=flavor, archive=archive, api=api):
+                with tempfile.TemporaryDirectory() as directory:
+                    work = Path(directory)
+                    candidate = work / flavor
+                    candidate.symlink_to(linker)
+                    old = None
+                    if baseline:
+                        (work / "baseline").mkdir()
+                        old = work / "baseline" / flavor
+                        old.symlink_to(baseline)
+                    structural(work, candidate, archive, api, old, args.pairs, args.calibration_pairs, threads, survey)
+
+            tasks.append(run_structural)
+    for flavor in ("ld.bfd", "ld.lld"):
+        def run_features(flavor=flavor):
             with tempfile.TemporaryDirectory() as directory:
                 work = Path(directory)
-                candidate = work / flavor
-                candidate.symlink_to(linker)
-                old = None
-                if baseline:
-                    (work / "baseline").mkdir()
-                    old = work / "baseline" / flavor
-                    old.symlink_to(baseline)
-                structural(work, candidate, archive, api, old, args.pairs, args.calibration_pairs, threads, survey)
-    for flavor in ("ld.bfd", "ld.lld"):
-        with tempfile.TemporaryDirectory() as directory:
-            work = Path(directory)
-            driver = work / flavor
-            driver.symlink_to(linker)
-            changed_features(work, driver)
+                driver = work / flavor
+                driver.symlink_to(linker)
+                changed_features(work, driver)
+
+        tasks.append(run_features)
+    if baseline is not None:
+        for task in tasks:
+            task()
+    else:
+        with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 4)) as pool:
+            for future in [pool.submit(task) for task in tasks]:
+                future.result()
     if survey:
         survey.finish()
     print("Verified zlib and Brotli calls, six byte-edit images and sixteen archive-selection images, including twelve structural patches.")

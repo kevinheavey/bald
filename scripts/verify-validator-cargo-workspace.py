@@ -6,6 +6,7 @@ links. Only the application outputs, not Cargo's scheduling or rustc's
 incremental code generation, receive validator verdicts.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -52,6 +53,7 @@ def check(stage, args, driver, digest, artifacts, case, previous):
     require(len(pins) == len(expected) == len(list((stage / "stamps").iterdir())), f"{case} link count")
     for name in set(artifacts) - expected:
         require(artifacts[name][0].read_bytes() == previous[name], f"{case} changed fresh {name}")
+    items = []
     for path in pins:
         bundle, pin = path.with_suffix(""), path.read_text().strip()
         require(sha256_file(bundle / "manifest.json") == pin, "manifest pin mismatch")
@@ -60,19 +62,32 @@ def check(stage, args, driver, digest, artifacts, case, previous):
         argv = manifest["record"]["argv"]
         name, = [name for name, app in current.items() if str(app) == argv[argv.index("-o") + 1]]
         app = current.pop(name)
+        items.append((name, app, bundle, pin, manifest, previous.get(name)))
+
+    def verify_one(item):
+        name, app, bundle, pin, manifest, prev_bytes = item
         require(sha256_file(app) == manifest["output_sha256"], f"unsealed {name}")
         row = survey.replay(name, bundle, pin, args)
         require(row["status"] == "verified" and not row["blockers"], str(row))
         row.update(stage=case, controls=[])
-        if name in previous:
+        if prev_bytes is not None:
             # Give a stale output its own valid manifest digest against
             # current inputs. Never execute these negative controls.
             # A zero-valued return can use a shorter instruction. The
             # first shared edit can therefore change contribution sizes.
             reason = "contradiction:" if case == "shared1" else "unrelocated byte"
-            cases = [("stale " + name, reason, previous[name])]
+            cases = [("stale " + name, reason, prev_bytes)]
             row["controls"] = floors.controls(bundle, manifest, cases, args)
-        previous[name] = app.read_bytes()
+        return name, app.read_bytes(), row
+
+    workers = min(args.jobs, len(items))
+    if workers <= 1:
+        results = [verify_one(item) for item in items]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(verify_one, items))
+    for name, app_bytes, row in results:
+        previous[name] = app_bytes
         yield row
 
 
