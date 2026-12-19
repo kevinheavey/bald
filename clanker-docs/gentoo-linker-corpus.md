@@ -367,7 +367,8 @@ Decisions and fixes from the pilot:
   gives 59 exit mismatches, all explained: roctracer, GCC-LTO-plugin links in
   LLD mode that LLD cannot finish, wild (fixed), and Go's `TestBadSymbol`,
   whose `cbad.so` has a symbol name patched after linking and so a stale
-  `.gnu.hash` that Bald trusts (`clanker-docs/compatibility.md` in Bald).
+  `.gnu.hash`: Bald now retries such a failing link without the tables
+  (Bald 23daf8c652), and that link replays as `linked`.
 - **Linker.** LLD is the system linker through a shim; a package that fails is
   rebuilt with GNU ld, and both attempts' links are kept. LLD stops when
   `-L/usr/lib` (32-bit multilib) comes before the 64-bit directory, where GNU
