@@ -45,6 +45,30 @@ clean round overlapped a large deletion and is left out.
 - Greedy loses: more crates wait on merged crates, and test rebuilds of
   crates that absorbed many others reach 5x.
 
+Higher limits, a second campaign the same day with base and 10,000 rerun
+for pairing (both reproduced the first campaign within a point):
+
+| Tree | Crates | Largest crate | Clean dev | Clean release | Rebuild `bald` after edit | Owner test rebuild |
+|---|---|---|---|---|---|---|
+| base | 1,586 | 1,000 | 64.6 s | 83.9 s | 7.5–15.7 s | 0.8–2.5 s |
+| absorb-only 10,000 | 1,024 | 10k | −10% | −11.5% | −8% to −22% | −39% to +12% |
+| absorb-only 20,000 | 989 | 20k | −11% | −2% | −7% to −24% | −39% to +10% |
+| absorb-only 50,000 | 916 | 50k | −11% | +77% | −21% to +15% | −46% to +6% |
+| absorb-only, no limit | 823 | 138k | +26% | +210% | −6% to +57% | −53% to +6% |
+
+- Release is best at 10,000 and turns between 10,000 and 20,000: the
+  `*-frontend` crates grow to 20k–138k lines, and with one codegen unit
+  each compiles on one thread on the critical path. Dev builds (many
+  codegen units) stay ahead through 50,000.
+- Rebuilds after editing a crate that lands inside a big merged crate get
+  slower from 50,000 (`bald-elf-replace-spaced`: +15% at 50,000, +57% with
+  no limit), since the whole merged crate recompiles.
+- No edit site's owner absorbed hundreds of crates here, so the test
+  rebuild column does not show the no-limit test blowup seen in November.
+- On this graph a 10,000-line limit with absorb-only merging is the best
+  point measured: −10% clean dev, −11.5% clean release, −8% to −22% on
+  rebuilds after an edit.
+
 ## 2026-11-26, main at 16eccb6de5, 96-core host
 
 1,249 crates, same method. Absorb-only gave −3% to −9% on clean dev builds
