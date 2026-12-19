@@ -13,6 +13,8 @@ concurrency:
 # Steps that run bald outside scripts/test-all.sh compare its links with
 # other linkers' and recorded expectations: the layout without slack.
 env:
+  # Fresh CI builds gain nothing from incremental state, and sccache skips it.
+  CARGO_PROFILE_CI_TEST_INCREMENTAL: 'false'
   BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: "0"
 
 jobs:

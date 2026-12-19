@@ -1536,6 +1536,10 @@ debug = "line-tables-only"
 inherits = "release"
 lto = false
 codegen-units = 16
+# Rebuilds after a body change in a widely used crate reuse the unchanged
+# downstream work. CI workflows turn it off with
+# CARGO_PROFILE_CI_TEST_INCREMENTAL=false, since fresh builds gain nothing.
+incremental = true
 
 [patch.crates-io]
 # Development-only differential oracles; see third-party/wasmparser/BALD-PATCH.md.

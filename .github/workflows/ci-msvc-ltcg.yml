@@ -12,6 +12,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Fresh CI builds gain nothing from incremental state, and sccache skips it.
+  CARGO_PROFILE_CI_TEST_INCREMENTAL: 'false'
+
 jobs:
   build:
     runs-on: windows-2025
