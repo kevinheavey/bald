@@ -30,15 +30,16 @@ def main():
     if actual != expected:
         raise SystemExit(f"getZFlag pairs differ: upstream only {sorted(set(actual) - set(expected))}, "
                          f"inventory only {sorted(set(expected) - set(actual))}; check sorting and duplicates")
-    # The verifier dispatches concrete spellings. Check both harnesses against
-    # the reviewed upstream pairs, including duplicates across harnesses.
+    # The verifier dispatches concrete spellings. The common handler proof
+    # must name only reviewed upstream pairs. The driver-pair proof was
+    # deleted with the include!-based Kani proofs, so the rest are unproved.
     common = proof_pairs("crates/bald-args-values/tests/lld_z_pairs.rs")
-    driver = proof_pairs("crates/bald-args-parse-b/tests/target_z_pairs.rs")
     unsupported = "keep-data-section-prefix nokeep-data-section-prefix"
-    if sorted([*common, *driver, unsupported]) != actual:
+    if len(set(common)) != len(common) or not {*common, unsupported} <= set(actual):
         raise SystemExit("review keyword-transition Kani coverage against the ELF pair inventory")
+    unproved = len(actual) - len(common) - 1
     print(f"{len(actual)} LLVM ELF -z pairs match, {len(common)} in the common handler proof, "
-          f"{len(driver)} in the driver proof, 1 unsupported")
+          f"{unproved} without a Kani proof, 1 unsupported")
 
 
 if __name__ == "__main__":

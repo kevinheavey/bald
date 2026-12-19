@@ -906,6 +906,4 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
 }
 
 #[cfg(test)]
-mod wire_format_tests {
-    include!("../tests/wire_format/entries.rs");
-}
+mod wire_format_tests;

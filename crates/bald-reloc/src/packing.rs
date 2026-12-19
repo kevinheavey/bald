@@ -165,7 +165,14 @@ fn relative_site_partition_after_relaxation() {
     kani::cover!(aligned && arch == Arch::Ppc64V1 && kind == 38 && expected, "ELFv1 ADDR64 packed");
     kani::cover!(aligned && sparc && kind == 23 && typed, "SPARC UA32 retains type");
     kani::cover!(
-        active && !tagged && pack && sparc && lld && kind == 32 && base.is_multiple_of(8) && expected_offset % 8 == 2
+        active
+            && !tagged
+            && pack
+            && sparc
+            && lld
+            && kind == 32
+            && base.is_multiple_of(8)
+            && expected_offset % 8 == 2
             && record == RelativeRecord::Unaligned,
         "LLD SPARC UA64 stays out of RELR"
     );

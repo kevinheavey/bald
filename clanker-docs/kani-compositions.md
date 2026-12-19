@@ -40,7 +40,7 @@ down and skip a one-byte write.
 [X178–X182](../crates/bald-elf-replace-image/tests/relr_mapping.rs)
 check first-match translation, file and zero-fill extents, separation,
 table bounds and dynamic lookup. They use two program headers or three
-dynamic entries. [X183](../crates/bald-elf-replace-relr/tests/kani/relr_loaded.rs) recovers two mapped addends
+dynamic entries. [X183](../crates/bald-elf-replace-relr/src/published.rs) recovers two mapped addends
 from a literal and bitmap. Mutations reverse header or tag precedence,
 use memory size for the file, alias two offsets, clip a short table
 or exchange the two dynamic destinations.
@@ -71,11 +71,11 @@ X100 checks both loops in the [RELR encoder](../crates/bald-elf-relr/src/lib.rs)
 by induction on completed scans. Every scan that consumes sites produces
 one word in order. Kani checks the word at any output index, strict
 progress on both back edges and complete consumption at exit. The
-[proof](../crates/bald-elf-relr/tests/kani/traversal.rs) abstracts scan
+[proof](../crates/bald-elf-relr/src/window/traversal.rs) abstracts scan
 results and vector storage. The replay forces the lowest payload bit
 on in every bitmap, preserving the tag and word count.
 
-[X104 and X105](../crates/bald-elf-relr/tests/kani/scans.rs) check the
+[X104 and X105](../crates/bald-elf-relr/src/window/scans.rs) check the
 scan results used in X100. X104 consumes exactly the literal and its
 duplicates. X105 stops before the first site outside the bitmap and
 checks the entire payload and cursor advance. Each iteration uses a
@@ -84,7 +84,7 @@ assumes standard slice indexing and sorted, even, in-width input. The
 mutations skip a site after a duplicate and end a paired scan early
 once the index exceeds 65,535.
 
-[X126 and X127](../crates/bald-elf-relr/tests/kani/loader.rs) check the
+[X126 and X127](../crates/bald-elf-relr/src/window/loader.rs) check the
 encoder and a loader together. At every loop head a site in the consumed
 prefix has either been visited once or has a pending bit. The loader
 observes only pushed words, with a wide cursor. The same assumptions
@@ -136,7 +136,7 @@ retry from another table failed the same-size native case.
 
 ### Which sites enter RELR
 
-[One x86-64 PIE input](../crates/bald-reloc/tests/packing/check.rs) has
+[One x86-64 PIE input](../crates/bald-reloc/src/packing.rs) has
 a prefix deletion and an 8-bit original offset, deletion size and placement
 shift. The harness compares the collector's section and coordinate checks
 with the RELA writer's decision and independent arithmetic. It varies
@@ -206,7 +206,7 @@ The production readers locate the version indices, symbols, linked strings
 and GNU hash. The query must use the hash and find the correct row and
 value or no visible definition. The proof varies weak binding of the first
 definition and version hiding of both. It supplies the serialized bytes.
-The [native round trip](../crates/bald-layout-dyn-info/tests/lookup/elf.rs)
+The [native round trip](../crates/bald-layout-dyn-info/src/dynsym/lookup.rs)
 also constructs and orders the symbols, writes the tables and uses the
 shared-object parser. It checks seven queries in 64 cases and exercises
 a bad string link and a short version table. A stale offset failed the
@@ -249,7 +249,7 @@ and refuses an overlap and a pending route.
 
 ## Branch reach after inserting a thunk
 
-[One batch](../crates/bald-layout-veneer/tests/proofs/batch.rs) has an
+[One batch](../crates/bald-layout-veneer/src/tests.rs) has an
 external call, a backward branch and a call at the exclusive batch end.
 Kani varies the first call offset (128 to 380 in steps of four), call gap
 (4 to 60 in steps of four), 16 slack values and two ownership cases. It
@@ -1114,7 +1114,7 @@ missing GNU bloom probe.
   candidate ID for that directory. This checks search order independently
   of path spelling.
 
-* [X170](../crates/bald-wasm-replace-image/tests/kani/locals.rs) checks
+* [X170](../crates/bald-wasm-replace-image/src/local_proofs.rs) checks
   recording and reclaiming local function slots across two units with arbitrary
   body indices, either insertion order and up to three definitions of the first
   key. Once ambiguous, it must stay ambiguous without disturbing the other key.

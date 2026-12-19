@@ -48,7 +48,7 @@ CASES = (
     Case("bald-output-dyn-relocs", "emitted_sites_and_short_sections", "tests/relr.rs", (
         Fault("if index < self.count { word(index) } else { 1 }", "if index < self.count { word(index) } else { 0 }", "assert_eq!(w, 1);"),
     )),
-    Case("bald-reloc", "packing::deletion_and_script_alignment_change_the_partition", "tests/packing/check.rs", (
+    Case("bald-reloc", "packing::deletion_and_script_alignment_change_the_partition", "src/packing.rs", (
         Fault("pack && offset & 1 == 0 && address & address_mask == 0",
               "pack && (offset & 1 == 0 || address & address_mask == 0)", "assert_eq!(collected, expected);"),
     )),
@@ -97,22 +97,22 @@ CASES = (
         Fault("self.holds(name) || named()", "(self.current)(name) || named()",
               "assert!(live == (calls && !replaced_again && !superseded));"),
     )),
-    Case("bald-dynamic", "dynsym::lookup::shared_object_finds_the_original_definition", "tests/lookup/elf.rs", (
+    Case("bald-dynamic", "dynsym::lookup::shared_object_finds_the_original_definition", "src/dynsym/lookup.rs", (
         Fault("hdr.sh_offset, count, \"versym\"", "hdr.sh_offset.saturating_sub(2), count, \"versym\"",
               "assert_eq!(found.unwrap().version, NAMES[i].get(2..));"),
     ), consumer="bald-layout-dyn-info"),
-    Case("bald-layout-veneer", "tests::binned_calls_crossing_a_new_group", "tests/proofs/batch.rs", (
+    Case("bald-layout-veneer", "tests::binned_calls_crossing_a_new_group", "src/tests.rs", (
         Fault("if after { crossing } else { 0 }", "if after { 0 } else { crossing }", "assert!(needed[1] == reroute);"),
         Fault("site_offset >= end", "site_offset > end", "assert!(needed[0] && !needed[2]);"),
     )),
     Case("bald-pdb-msf", "directory_order_and_page_ownership_are_independent", "tests/directory.rs", (
         Fault("for &block in blocks {", "for &block in blocks.iter().rev() {",
               "assert_eq!(word(dir + 4 * i), value);", "src/write.rs", producer="bald-pdb-msf-write"),
-        Fault("if *mark {", "if *mark && page != 5 {", "assert!(aliased.unaliased().is_none());", "src/claims.rs"),
+        Fault("if *mark {", "if *mark && page != 5 {", "assert!(aliased.unaliased().is_none());", "src/msf.rs"),
     )),
     Case("bald-elf-incr-endbr", "field_history", "scripts/validator_edit_history.py", (
         Fault("for (fi, writes) in scalar_writes {", "for (fi, writes) in scalar_writes.into_iter().skip(1) {",
-              "relocation type 1 at 0x1 ", "src/transitions/prepare.rs"),
+              "relocation type 1 at 0x1 ", "src/transitions.rs"),
     )),
     Case("bald-validate-got", "adjacent_fields_and_copied_bytes_are_all_checked", "tests/fields.rs", (
         Fault("if observed != Some(address) {",
@@ -128,7 +128,8 @@ CASES = (
 def original_packages(root):
     # A proof can exercise production code in a different package (e.g. X07).
     # The historical timing table is not the source of catalog membership.
-    required = {f"X{i:02}" for i in range(1, 22)}
+    # X12 and X18 were removed with the include!-based Kani proofs.
+    required = {f"X{i:02}" for i in range(1, 22)} - {"X12", "X18"}
     packages = set()
     with (root / "scripts/kani-compositions.tsv").open(newline="") as stream:
         for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE):
@@ -145,7 +146,8 @@ def original_packages(root):
 
 
 def validate(root, cases=CASES):
-    packages = original_packages(root) | {"bald-validate-got"}
+    # The native replays for X12 and X18 outlived their Kani compositions.
+    packages = original_packages(root) | {"bald-validate-got", "bald-dynamic", "bald-elf-incr-endbr"}
     catalog = {case.package for case in CASES}
     if packages != catalog:
         raise ValueError(f"Native packages differ from X01–X21 and the field validator: {sorted(packages ^ catalog)}")

@@ -657,6 +657,4 @@ fn unreached(input: &Input<'_>, providers: &[Member], state: &[Name]) -> Vec<usi
 }
 
 #[cfg(test)]
-mod tests {
-    include!("../tests/unit/load_order.rs");
-}
+mod tests;

@@ -63,6 +63,4 @@ pub fn offset(obj: &ObjectFile<'_>, index: SectionId, output: &OutputSection, of
 }
 
 #[cfg(test)]
-mod tests {
-    include!("../tests/unit/legacy.rs");
-}
+mod tests;

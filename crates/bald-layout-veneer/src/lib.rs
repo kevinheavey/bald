@@ -994,6 +994,4 @@ fn group_routes(
     Ok((redirects, group_veneers))
 }
 #[cfg(test)]
-mod tests {
-    include!("../tests/proofs/batch.rs");
-}
+mod tests;

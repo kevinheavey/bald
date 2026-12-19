@@ -396,6 +396,4 @@ mod tests {
 }
 
 #[cfg(test)]
-mod numbering_tests {
-    include!("../tests/unit/numbering.rs");
-}
+mod numbering_tests;

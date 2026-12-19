@@ -368,9 +368,7 @@ pub fn find_local(locals: &LocalFunctions<'_>, unit: &str, name: &str) -> Option
 }
 
 #[cfg(any(kani, test))]
-mod local_proofs {
-    include!("../tests/kani/locals.rs");
-}
+mod local_proofs;
 
 /// `name`'s place in `map` (functions or data, by name: place and object)
 /// where an object not `replaced` defines it: a definition only a replaced
@@ -384,6 +382,4 @@ pub fn kept<T: Copy>(
 }
 
 #[cfg(any(test, kani))]
-mod offset_proofs {
-    include!("../tests/kani/offsets.rs");
-}
+mod offset_proofs;
