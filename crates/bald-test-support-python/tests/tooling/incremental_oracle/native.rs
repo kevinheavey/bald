@@ -202,8 +202,8 @@ failure = None
 with patch.object(soak, "run", side_effect=unexpected_output), contextlib.redirect_stdout(io.StringIO()):
     try:
         target.relink()
-    except SystemExit as error:
-        failure = error.code
+    except soak.SoakMismatch as error:
+        failure = str(error)
 result = [history, failure]
 "#,
         json!({"root": temp.path(), "routes": routes}),

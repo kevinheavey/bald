@@ -180,6 +180,8 @@ long mips-got-size
 long mllvm
 long mmap-output-file
 long mri-script
+long msvc-c2
+long msvc-ltcg
 long nmagic
 long no-accept-unknown-input-arch
 long no-add-needed
