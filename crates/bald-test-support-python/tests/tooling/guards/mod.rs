@@ -6,6 +6,7 @@ use super::{python, run};
 
 mod duplicates;
 mod env_reads;
+mod include_macros;
 mod path_attributes;
 mod publish_deps;
 

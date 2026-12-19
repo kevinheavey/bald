@@ -1,0 +1,56 @@
+# No `include!`; share code through crates
+
+Decided by the user (2026-12-19): Bald does not use `include!` to share source
+code. `scripts/check-include-macros.py` enforces it and runs with the other
+pre-commit checks.
+
+## Why
+
+The `#[path]` ban (`scripts/check-path-attributes.py`) had no matching ban on
+`include!`, so `include!` became the workaround. By the time the check was
+added there were 420 uses in 288 files, in these forms:
+
+- **Proof and library share a file.** `lib.rs` and `proofs.rs` both
+  `include!("scatter.rs")`. The proofs module defines items with the same
+  names first (for example `IndexedParallelIterator` as std's `Iterator`, or
+  a smaller `vec!`), so the included code compiles against those instead of
+  the real ones. The code being proved is therefore built differently from
+  the code that ships, and nothing says so where it is defined.
+- **Expression splices.** `let span = include!("span.rs");` and match arms
+  such as `=> include!("deferred/count.rs")`. The included file is not valid
+  Rust on its own, so neither rustfmt nor an IDE can read it as a unit.
+- **Reaching into another crate.** `bald-wasm-types/src/partial.rs` includes
+  `bald-wasm-tables/src/*.rs`, and test targets include `../src/driver.rs`.
+  The other crate's private layout becomes an unstated API.
+- **`verification/` probes** that paste crate sources into standalone proof
+  crates.
+
+Each of these hides which crate owns the code and skips the visibility and
+dependency checks that crates and modules give.
+
+## What to do instead
+
+- Code that two places need goes in a crate, often a small one. Bald already
+  splits work into many narrow crates, and `scripts/check-crate-size.py`
+  pushes in the same direction. When a proof needs different dependencies
+  than production, make the swap explicit: use `kani::stub`, or make the code
+  generic over the part being swapped. Don't rebuild it against shadowed
+  names.
+- A test that needs internals belongs in that crate's unit tests, or the code
+  it needs becomes public API in a crate the test can depend on.
+- An expression fragment becomes a function.
+
+## What is allowed
+
+Only `include!(concat!(env!("OUT_DIR"), "/name.rs"))`, which is the standard
+way to use code a build script generated. `include_str!` and `include_bytes!`
+of data files (linker scripts, option grammars) are outside this rule.
+
+## The baseline
+
+`scripts/include-macro-baseline.txt` lists, per file, how many uses predate
+the check. The check fails when a file has more uses than its count (a file
+that isn't listed counts as zero), and also when a file has fewer. In that
+case run `scripts/check-include-macros.py --update`, which only lowers counts
+and drops files, and commit the smaller baseline. The goal is an empty
+baseline. Start with the uses that cross crate boundaries.
