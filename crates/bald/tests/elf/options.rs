@@ -147,8 +147,12 @@ fn executable_stack_and_rwx_segments_are_reported() {
     let (_, out) = t2.link(&["-T", &sc, "--warn-rwx-segments"]);
     let stderr = assert_success(&out);
     assert!(stderr.contains("RWX permissions"), "{stderr}");
+    // GNU -w silences only ld's own messages; BFD prints this one itself.
     let (_, out) = t2.link(&["-T", &sc, "-w"]);
-    assert!(out.stderr.is_empty(), "-w must silence it: {}", String::from_utf8_lossy(&out.stderr));
+    let stderr = assert_success(&out);
+    assert!(stderr.contains("RWX permissions"), "-w leaves BFD's warning on: {stderr}");
+    let (_, out) = t2.link(&["-T", &sc, "--no-warn-rwx-segments"]);
+    assert!(out.stderr.is_empty(), "--no-warn-rwx-segments silences it: {}", String::from_utf8_lossy(&out.stderr));
     let (_, out) = t2.link(&["-T", &sc, "--error-rwx-segments"]);
     assert!(!out.status.success(), "--error-rwx-segments must fail the link");
     // A PHDRS command decides the LOADs written, and so what is checked:

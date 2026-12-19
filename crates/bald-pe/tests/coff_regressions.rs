@@ -738,7 +738,9 @@ fn msvc_ltcg_honors_off_and_requires_fresh_codegen() {
         assert!(!result.status.success());
         String::from_utf8_lossy(&result.stderr).into_owned()
     };
-    assert!(fail(&["/ltcg:off"]).contains("MSVC /GL input requires /LTCG"));
+    // /LTCG:OFF compiles each /GL object on its own, which off Windows needs
+    // the bald-c2.exe companion under Wine.
+    assert!(fail(&["/ltcg:off"]).contains("requires the Windows bald-c2.exe beside Bald"));
     std::fs::write(
         &backend,
         r#"#!/bin/sh
