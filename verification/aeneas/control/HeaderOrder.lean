@@ -103,27 +103,27 @@ def flag (p : String) := Rhs.cast .u64 (.move p .bool)
 def copy64 (p : String) := Rhs.use (.copy p .u64)
 
 def steps : List Step := [
-  ⟨339,"stack",flag "_575","_574","_577","_572"⟩,
-  ⟨339,"pgste",flag "_579","_578","_580","_571"⟩,
-  ⟨339,"nobtcfi",flag "_582","_581","_583","_570"⟩,
-  ⟨339,"wxneeded",flag "_585","_584","_586","_569"⟩,
-  ⟨339,"riscv",copy64 "_552","_587","_588","_568"⟩,
-  ⟨339,"tls",flag "_590","_589","_591","_567"⟩,
-  ⟨340,"eh_frame",flag "_593","_592","_595","_566"⟩,
-  ⟨341,"notes",.cast .u64 (.move "_597" .usize),"_596","_599","_565"⟩,
-  ⟨345,"property",flag "_601","_600","_612","_564"⟩,
-  ⟨346,"sframe",flag "_614","_613","_616","_563"⟩,
-  ⟨346,"relro",flag "_618","_617","_619","_562"⟩,
-  ⟨353,"exidx",flag "_621","_620","_630","_561"⟩,
-  ⟨355,"dynamic",flag "_632","_631","_637","_560"⟩,
-  ⟨356,"interp",flag "_639","_638","_641","_559"⟩,
-  ⟨356,"phdr",flag "_643","_642","_644","_558"⟩]
+  ⟨345,"stack",flag "_593","_592","_595","_590"⟩,
+  ⟨345,"pgste",flag "_597","_596","_598","_589"⟩,
+  ⟨345,"nobtcfi",flag "_600","_599","_601","_588"⟩,
+  ⟨345,"wxneeded",flag "_603","_602","_604","_587"⟩,
+  ⟨345,"riscv",copy64 "_570","_605","_606","_586"⟩,
+  ⟨345,"tls",flag "_608","_607","_609","_585"⟩,
+  ⟨346,"eh_frame",flag "_611","_610","_613","_584"⟩,
+  ⟨347,"notes",.cast .u64 (.move "_615" .usize),"_614","_617","_583"⟩,
+  ⟨351,"property",flag "_619","_618","_630","_582"⟩,
+  ⟨352,"sframe",flag "_632","_631","_634","_581"⟩,
+  ⟨352,"relro",flag "_636","_635","_637","_580"⟩,
+  ⟨359,"exidx",flag "_639","_638","_648","_579"⟩,
+  ⟨361,"dynamic",flag "_650","_649","_655","_578"⟩,
+  ⟨362,"interp",flag "_657","_656","_659","_577"⟩,
+  ⟨362,"phdr",flag "_661","_660","_662","_576"⟩]
 
 def addends (t : Table) (prev : String) : List Step → Option (List String)
   | [] => do
-    guard (writes t [(356,"_649",copy64 "(*_7.image).spare_program_headers"),
-      (356,"_650",copy64 prev),
-      (356,"_648",.call "core::num::{u64}::checked_add" [.move "_649" .u64,.move "_650" .u64])])
+    guard (writes t [(362,"_667",copy64 "(*_7.image).spare_program_headers"),
+      (362,"_668",copy64 prev),
+      (362,"_666",.call "core::num::{u64}::checked_add" [.move "_667" .u64,.move "_668" .u64])])
     return ["spare"]
   | x::xs => do
     guard (writes t [(x.pc,x.term,x.source),
@@ -132,13 +132,13 @@ def addends (t : Table) (prev : String) : List Step → Option (List String)
     return x.input :: (← addends t x.out xs)
 
 def sumInputs (t : Table) : Option (List String) := do
-  guard (writes t [(338,"_573",copy64 "_453"),
-    (339,"_579",.use (.copy "(*_7.image).s390_pgste" .bool)),
-    (339,"_582",.use (.copy "(*_7.image).openbsd_nobtcfi" .bool)),
-    (339,"_585",.use (.copy "(*_7.image).openbsd_wxneeded" .bool)),
-    (339,"_590",.use (.copy "_466" .bool)),
-    (346,"_618",.use (.copy "_509" .bool)), (356,"_643",.use (.copy "_546" .bool))])
-  return "mbind" :: (← addends t "_573" steps)
+  guard (writes t [(344,"_591",copy64 "_471"),
+    (345,"_597",.use (.copy "(*_7.image).s390_pgste" .bool)),
+    (345,"_600",.use (.copy "(*_7.image).openbsd_nobtcfi" .bool)),
+    (345,"_603",.use (.copy "(*_7.image).openbsd_wxneeded" .bool)),
+    (345,"_608",.use (.copy "_484" .bool)),
+    (352,"_636",.use (.copy "_527" .bool)), (362,"_661",.use (.copy "_564" .bool))])
+  return "mbind" :: (← addends t "_591" steps)
 
 def contribution (f : Features) : String → Nat
   | "pgste" => bit f.pgste
