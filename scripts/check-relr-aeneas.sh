@@ -486,6 +486,13 @@ check_mode() {
     mkdir -p "$out/$mode/BaldElfRelr"
     cd "$out/$mode"
     export LEAN_PATH="$PWD:$out:$libs"
+    # layout and relr_writer are independent of BaldElfRelr; extract and compile them
+    # concurrently with the main BaldElfRelr Charon/Aeneas/Lean pipeline.
+    (
+        extract layout Layout
+        extract relr_writer RelrWriter
+    ) &
+    aux_pid=$!
     "$fork/charon/bin/charon" rustc --preset=aeneas --dest-file "$PWD/bald_elf_relr.llbc" -- \
         --crate-name bald_elf_relr --crate-type lib --edition 2024 -C overflow-checks="$mode" \
         -A dead_code "$out/encoder/lib.rs"
@@ -513,8 +520,7 @@ check_mode() {
         fi
         "$lean" -DwarningAsError=true -o "BaldElfRelr/$mod.olean" "BaldElfRelr/$mod.lean"
     done
-    extract layout Layout
-    extract relr_writer RelrWriter
+    wait "$aux_pid"
     : > audit.log
     local -a relr_mods=(
         RelrWindow RelrEncode RelrLayout RelrWrite RelrOctets RelrFile RelrPublish RelrLoad

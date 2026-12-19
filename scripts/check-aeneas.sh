@@ -85,15 +85,23 @@ control_extract() {
     for crate in "${packages[@]}"; do
         if [[ $crate != bald-shard-exact ]]; then args+=(-p "$crate"); fi
     done
-    frontend --ullbc --dest "$out" -- --locked --no-default-features --lib "${args[@]}"
-    # The byte-exact reference is a standalone Rust module. Use the
-    # same source file that replaces long_table.rs in the native replay.
-    rustc --crate-name bald_arithmetic --crate-type lib --edition 2024 -Zalways-encode-mir \
-        --emit=metadata=libbald_arithmetic.rmeta "$root/crates/bald-arithmetic/src/lib.rs"
-    "$charon" rustc --preset=aeneas --sysroot default --ullbc --no-doc-comments \
-        --dest-file "$out/bald_shard_exact.ullbc" -- --crate-name bald_shard_exact \
-        --crate-type lib --edition 2024 --extern bald_arithmetic=libbald_arithmetic.rmeta \
-        "$v/dyn_shard_exact.rs"
+    # The byte-exact reference is a standalone Rust module. Extract it in parallel
+    # with the workspace Cargo ULLBC pass since it does not share CARGO_TARGET_DIR.
+    (
+        rustc --crate-name bald_arithmetic --crate-type lib --edition 2024 -Zalways-encode-mir \
+            --emit=metadata=libbald_arithmetic.rmeta "$root/crates/bald-arithmetic/src/lib.rs"
+        "$charon" rustc --preset=aeneas --sysroot default --ullbc --no-doc-comments \
+            --dest-file "$out/bald_shard_exact.ullbc" -- --crate-name bald_shard_exact \
+            --crate-type lib --edition 2024 --extern bald_arithmetic=libbald_arithmetic.rmeta \
+            "$v/dyn_shard_exact.rs"
+    ) &
+    local exact_pid=$!
+    local status=0
+    frontend --ullbc --dest "$out" -- --locked --no-default-features --lib "${args[@]}" || status=$?
+    wait "$exact_pid" || status=$?
+    if (( status != 0 )); then
+        return "$status"
+    fi
     local jobs=${LEAN_NUM_THREADS:-3}
     # Each package writes its own Control_bald_*.lean file.
     printf '%s\n' "${packages[@]}" |
@@ -518,12 +526,24 @@ spans_proofs() {
     allocation
 }
 
-# Run shared base modules and ULLBC control extraction up front so Cargo builds
-# workspace MIR once in parallel and control.sha256 fails fast, then schedule
-# all independent proof groups in one wave (keeping planner and allocation
+# Run shared base modules and ULLBC control extraction up front (overlapping the
+# independent octets Lean build with control_extract) so Cargo builds workspace
+# MIR once in parallel and control.sha256 fails fast, then schedule all
+# independent proof groups in one wave (keeping planner and allocation
 # sequential in spans_proofs since both extract bald-elf-replace-spans).
-octets
-control_extract
+octets >"$out/wave-octets.log" 2>&1 &
+octets_pid=$!
+extract_status=0
+control_extract || extract_status=$?
+octets_status=0
+wait "$octets_pid" || octets_status=$?
+cat "$out/wave-octets.log"
+if (( extract_status != 0 )); then
+    exit "$extract_status"
+fi
+if (( octets_status != 0 )); then
+    exit "$octets_status"
+fi
 run_wave plt_arch backend repair requirements placement wire merge_sections \
     archive_selection hash_index spans_proofs tls_layout provider_order \
     retention selection movement binding script_parser

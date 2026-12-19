@@ -254,16 +254,33 @@ if [ "$guard_failed" -ne 0 ]; then
     exit "$guard_failed"
 fi
 
+harness_dir=$(mktemp -d)
+(
+    cargo test --locked -p bald-bench >"$harness_dir/bench.log" 2>&1 || exit $?
+    cargo test --locked -p bald-test-support-fuzz --lib --examples --test runner >"$harness_dir/fuzz_support.log" 2>&1
+) &
+ws_harness_pid=$!
+(
+    # The cargo-fuzz package is outside the workspace and uses fuzz/target, so it
+    # builds cleanly alongside the workspace harness tests above.
+    cargo check --manifest-path fuzz/Cargo.toml --all-targets --locked || exit $?
+    cargo test --manifest-path fuzz/Cargo.toml --test codec_contracts --test wasm_input --locked
+) >"$harness_dir/fuzz_crate.log" 2>&1 &
+fuzz_harness_pid=$!
+ws_harness_rc=0
+fuzz_harness_rc=0
+wait "$ws_harness_pid" || ws_harness_rc=$?
+wait "$fuzz_harness_pid" || fuzz_harness_rc=$?
 start_release_section "benchmark and routing harness checks"
-cargo test --locked -p bald-bench || exit 1
+[ ! -f "$harness_dir/bench.log" ] || cat "$harness_dir/bench.log"
 echo
-
 start_release_section "native fuzz harness check"
-# The cargo-fuzz package is outside the workspace, so check it here.
-cargo check --manifest-path fuzz/Cargo.toml --all-targets --locked || exit 1
-cargo test --locked -p bald-test-support-fuzz --lib --examples --test runner || exit 1
-cargo test --manifest-path fuzz/Cargo.toml --test codec_contracts --test wasm_input --locked || exit 1
+[ ! -f "$harness_dir/fuzz_crate.log" ] || cat "$harness_dir/fuzz_crate.log"
+[ ! -f "$harness_dir/fuzz_support.log" ] || cat "$harness_dir/fuzz_support.log"
 echo
+rm -rf "$harness_dir"
+if [ "$ws_harness_rc" -ne 0 ]; then exit "$ws_harness_rc"; fi
+if [ "$fuzz_harness_rc" -ne 0 ]; then exit "$fuzz_harness_rc"; fi
 
 fi
 [ "$release_suite" != harnesses ] || exit 0
@@ -282,25 +299,6 @@ if [ "$release_suite" != prebuilt ]; then
     echo
 fi
 
-prebuilt_test_args=(
-    -p bald-test-support-python --test standalone_formats --test relocations --test pe_coordinates
-    -p bald-test-support-drivers --test process_heap_policy --test wasm_lto_companion
-)
-if [ -z "$validation_inputs" ]; then
-    prebuilt_test_args+=(-p bald-test-support-base --test standalone_dependencies)
-fi
-cargo test --locked --no-run "${prebuilt_test_args[@]}" || exit 1
-
-start_release_section "standalone format binaries"
-if [ -z "$validation_inputs" ]; then
-    cargo test --locked -p bald-test-support-base --test standalone_dependencies -- --ignored || exit 1
-fi
-BALD_TEST_RELEASE_DIR="$PWD/target/release" \
-    cargo test --locked -p bald-test-support-python --test standalone_formats -- --ignored || exit 1
-BALD_TEST_RELEASE_DIR="$PWD/target/release" \
-    cargo test --locked -p bald-test-support-drivers --test process_heap_policy -- --ignored --nocapture || exit 1
-echo
-
 start_release_section "required native LTO helper"
 # The LTO tests build their helper into the profile directory on demand;
 # this copy serves the scripts. Here a missing LLVM fails instead of skipping.
@@ -312,22 +310,72 @@ fi
 export BALD_REQUIRE_NATIVE_LTO=1
 echo
 
-# These are Linux-capable checks for failures first found on macOS. The gate
-# deliberately uses a symlinked temporary directory and rejects skip-passes.
-[ "$MODE" = "--release-checks" ] || linux_portability_tests || exit 1
+prebuilt_test_args=(
+    -p bald-test-support-python --test standalone_formats --test relocations --test pe_coordinates
+    -p bald-test-support-drivers --test process_heap_policy --test wasm_lto_companion
+)
+if [ -z "$validation_inputs" ]; then
+    prebuilt_test_args+=(-p bald-test-support-base --test standalone_dependencies)
+fi
+cargo test --locked --no-run "${prebuilt_test_args[@]}" || exit 1
 
-start_release_section "Mach-O and PE relocation verifiers"
+prebuilt_dir=$(mktemp -d)
+deps_pid=
+if [ -z "$validation_inputs" ]; then
+    cargo test --locked -p bald-test-support-base --test standalone_dependencies -- --ignored >"$prebuilt_dir/deps.log" 2>&1 &
+    deps_pid=$!
+fi
+BALD_TEST_RELEASE_DIR="$PWD/target/release" \
+    cargo test --locked -p bald-test-support-python --test standalone_formats -- --ignored >"$prebuilt_dir/formats.log" 2>&1 &
+formats_pid=$!
+BALD_TEST_RELEASE_DIR="$PWD/target/release" \
+    cargo test --locked -p bald-test-support-drivers --test process_heap_policy -- --ignored --nocapture >"$prebuilt_dir/heap.log" 2>&1 &
+heap_pid=$!
 # Every relocation of the Mach-O and COFF C/C++ corpora, checked in the linked output.
 BALD_TEST_LINKER="$PWD/target/release/bald" \
-    cargo test --locked -p bald-test-support-python --test relocations -- --ignored || exit 1
+    cargo test --locked -p bald-test-support-python --test relocations -- --ignored >"$prebuilt_dir/relocs.log" 2>&1 &
+relocs_pid=$!
 BALD_TEST_LINKER="$PWD/target/release/bald" \
-    cargo test --locked -p bald-test-support-python --test pe_coordinates -- --ignored || exit 1
+    cargo test --locked -p bald-test-support-python --test pe_coordinates -- --ignored >"$prebuilt_dir/pe_coords.log" 2>&1 &
+pe_coords_pid=$!
+BALD_TEST_WASM_BINARY="$PWD/target/release/bald-wasm" \
+    cargo test --locked -p bald-test-support-drivers --test wasm_lto_companion -- --ignored --nocapture >"$prebuilt_dir/wasm.log" 2>&1 &
+wasm_pid=$!
+
+deps_rc=0; formats_rc=0; heap_rc=0; relocs_rc=0; pe_coords_rc=0; wasm_rc=0
+if [ -n "$deps_pid" ]; then wait "$deps_pid" || deps_rc=$?; fi
+wait "$formats_pid" || formats_rc=$?
+wait "$heap_pid" || heap_rc=$?
+wait "$relocs_pid" || relocs_rc=$?
+wait "$pe_coords_pid" || pe_coords_rc=$?
+wait "$wasm_pid" || wasm_rc=$?
+
+start_release_section "standalone format binaries"
+if [ -n "$deps_pid" ]; then cat "$prebuilt_dir/deps.log"; fi
+cat "$prebuilt_dir/formats.log"
+cat "$prebuilt_dir/heap.log"
+echo
+
+start_release_section "Mach-O and PE relocation verifiers"
+cat "$prebuilt_dir/relocs.log"
+cat "$prebuilt_dir/pe_coords.log"
 echo
 
 start_release_section "Wasm semantic regressions"
-BALD_TEST_WASM_BINARY="$PWD/target/release/bald-wasm" \
-    cargo test --locked -p bald-test-support-drivers --test wasm_lto_companion -- --ignored --nocapture || exit 1
+cat "$prebuilt_dir/wasm.log"
 echo
+rm -rf "$prebuilt_dir"
+
+if [ "$deps_rc" -ne 0 ]; then exit "$deps_rc"; fi
+if [ "$formats_rc" -ne 0 ]; then exit "$formats_rc"; fi
+if [ "$heap_rc" -ne 0 ]; then exit "$heap_rc"; fi
+if [ "$relocs_rc" -ne 0 ]; then exit "$relocs_rc"; fi
+if [ "$pe_coords_rc" -ne 0 ]; then exit "$pe_coords_rc"; fi
+if [ "$wasm_rc" -ne 0 ]; then exit "$wasm_rc"; fi
+
+# These are Linux-capable checks for failures first found on macOS. The gate
+# deliberately uses a symlinked temporary directory and rejects skip-passes.
+[ "$MODE" = "--release-checks" ] || linux_portability_tests || exit 1
 
 [ "$MODE" != "--release-checks" ] || exit 0
 workspace_tests || exit $?

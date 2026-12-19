@@ -48,6 +48,7 @@ UNPINNED = {
     ("wasm.yml", "native-packages"): "macOS and Windows only",
     ("ci-msvc-ltcg.yml", "cross"): "pinned MSVC 14.44 has no ARM64 CRT on VS 2026; uses the image's tools, pinned SDK",
     ("ci-msvc-ltcg.yml", "run-arm64"): "only runs the images the cross job built",
+    ("deep-coff-grid.yml", "arch-report"): "merges JSON shard results with Python's standard library; only the pinned grid jobs run toolchains",
 }
 # Matrix entries that cannot be pinned: Ubuntu's snapshot service has no ARM ports archive.
 UNPINNED_RUNNERS = {"ubuntu-24.04-arm"}
