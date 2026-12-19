@@ -104,7 +104,6 @@ elf/x86_64/linker-script-region/regions	noise	GNU ld 2.44 gives the same default
 elf/x86_64/linker-script-section-types/default	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/linker-script-symbols/default	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/linker-script-unclosed-comment/default	noise	Wild's wording; Bald refuses the script as GNU ld 2.44 does ("EOF in comment", checked)
-elf/x86_64/mixed-verdef-verneed/default	unclassified	diff: section.gnu.version_d.alignment
 elf/x86_64/multiple-undefined-symbols/default	noise	Wild's wording; Bald reports each undefined reference as GNU ld 2.44 does (checked)
 elf/x86_64/nmagic/default	unclassified	Expected LOAD segment alignment <n>, but got <n>
 elf/x86_64/nmagic/warn-max-page-size	noise	Wild-only warning; GNU ld 2.44 links -n -z max-page-size silently, as Bald does (checked)
@@ -145,12 +144,7 @@ elf/x86_64/string-merge-missing-null/default	noise	Wild-only error; GNU ld 2.44 
 elf/x86_64/string-merging/export_merged_str_dyn	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/symbol-binding/default	unclassified	Failed to run program. Binary `<path> Relink with:
 elf/x86_64/symbol-version-symver-error/default	noise	Wild's wording; Bald refuses the undefined version as GNU ld 2.44 does ("version node not found for symbol", checked)
-elf/x86_64/symbol-version-symver/default	unclassified	diff: section.gnu.version_d.alignment
-elf/x86_64/symbol-versions/verdef-0	unclassified	diff: section.gnu.version_d.alignment
-elf/x86_64/symbol-versions/verdef-1	unclassified	diff: section.gnu.version_d.alignment
-elf/x86_64/symbol-versions/with-escaping	unclassified	diff: section.gnu.version_d.alignment
 elf/x86_64/symver-alternative-order/explicit	bald-bug	.gnu.version_d sh_addralign is 4; GNU ld 2.44 gives 8
-elf/x86_64/symver-shared/default	unclassified	diff: section.gnu.version_d.alignment
 elf/x86_64/tls/local-dynamic-no-plt	unclassified	diff: literal-byte-mismatch
 elf/x86_64/tlsdesc-module-base-align/linker-script	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/unresolved-symbols-object/ignore-all-dynamic	unclassified	diff: rel.R_X86_64_PLT32.R_X86_64_PC32
