@@ -10,7 +10,8 @@ use bald_wasm_binary::Ref;
 use bald_wasm_gc_types::{LiveInputs, Prepared, SelectionState};
 use bald_wasm_options::{RuntimeExport, SyntheticGlobal};
 use bald_wasm_resolution::link::resolve;
-use bald_wasm_select::select::{add_export, add_function_export, function_signature_is, recover_signature_mismatches};
+use bald_wasm_select::select::{add_export, add_function_export};
+use bald_wasm_signature_stubs::{function_signature_is, recover_signature_mismatches};
 use bald_wasm_types::table_type::INDIRECT;
 
 pub fn prepare<'ctx, 'a>(

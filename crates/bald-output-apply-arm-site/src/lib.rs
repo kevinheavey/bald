@@ -1,6 +1,6 @@
 use anyhow::Result;
 use bald_elf_abi::Rela;
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{InputSymbolId, ObjectFile, SymbolId};
 use bald_output_apply_errors::reloc_err;
 use bald_output_apply_types::{DynamicLayout, Job, RelocationLayout};

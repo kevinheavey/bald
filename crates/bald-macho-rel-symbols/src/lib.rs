@@ -7,7 +7,8 @@ use bald_macho_core::MachoPlacements;
 use bald_macho_ids::{AtomId, GlobalId, InputSymbolId, OutputSymbolId};
 use bald_macho_input::MachoObject;
 use bald_macho_names::diagnostic_symbol;
-use bald_macho_rel_support::{OutSect, Strtab, indr_target};
+use bald_macho_rel_strtab::Strtab;
+use bald_macho_rel_support::{OutSect, indr_target};
 use bald_macho_types::{
     N_ABS, N_EXT, N_INDR, N_NO_DEAD_STRIP, N_PEXT, N_SECT, N_UNDF, N_WEAK_DEF, N_WEAK_REF, Nlist64,
 };

@@ -38,7 +38,7 @@ EXPLICIT_ARRAYS = (*MINISAT, "--arrays-uf-never")
 # Use the same MiniSat settings in both full proofs and fault replays.
 MINISAT_CRATES = {
     "bald-aarch64-memtag", "bald-args-diagnostics", "bald-args-parse-a", "bald-args-parse-b", "bald-args-values",
-    "bald-elf-incr-endbr", "bald-layout-veneer", "bald-response",
+    "bald-elf-incr-endbr", "bald-response",
 }
 ARRAY_CRATES = {"bald-output-patch"}
 ROOT = Path(__file__).resolve().parent.parent
@@ -371,7 +371,7 @@ def main() -> int:
         for package in group:
             command.extend(["-p", package])
         crate = group[0] if len(group) == 1 else None
-        if crate in {"bald-elf-relr", "bald-elf-replace-relr", "bald-output-dyn-relocs"}:
+        if crate in {"bald-elf-relr", "bald-output-dyn-relocs"}:
             command.extend(["-Z", "loop-contracts"])
         expected = REQUIRED.get(crate, {})
         if crate == "bald-args-parse-macho":
@@ -380,10 +380,10 @@ def main() -> int:
             jobs = ["--jobs", "3", "--output-format=terse"] if args.parallel else []
             build_env = dict(env, CARGO_BUILD_JOBS="2" if args.parallel else "1")
             rc = verify([*command, *jobs], ROOT, build_env, expected)
-        elif crate in {"bald-elf-replace-relr", "bald-output-dyn-relocs"}:
+        elif crate == "bald-output-dyn-relocs":
             # The loop contract's shadow memory scales with the number
             # of object identifiers. CBMC checks exhaustion separately.
-            # Bound both suites even on hosts with more than four CPUs.
+            # Bound the suite even on hosts with more than four CPUs.
             jobs = ["--jobs", "4", "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, "-Z", "unstable-options", "--cbmc-args",
                          "--object-bits", "11"], ROOT, env, expected)

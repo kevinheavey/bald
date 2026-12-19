@@ -3,11 +3,7 @@
 # or raise counts. Lower it with: scripts/check-include-macros.py --update
 1 crates/bald-args-parse-a/tests/macho_force_load.rs
 1 crates/bald-args-parse-b/tests/auto_import.rs
-1 crates/bald-eh-frame/src/lib.rs
 2 crates/bald-elf-replace-symtab/src/lib.rs
-1 crates/bald-elf-replace-tables/src/lib.rs
-1 crates/bald-elf-replace-tables/src/replay.rs
-1 crates/bald-fast-relink-commit/src/fixed_layout.rs
 1 crates/bald-gc-mark/src/lib.rs
 2 crates/bald-gc-mark/tests/closure/check.rs
 1 crates/bald-input-format/tests/detection_internals.rs
@@ -16,15 +12,11 @@
 1 crates/bald-layout-bin-merge-grouped/src/lib.rs
 1 crates/bald-layout-bin-merge-grouped/src/tests.rs
 1 crates/bald-layout-dyn-info/benches/metadata.rs
-1 crates/bald-layout-relax/src/lib.rs
-3 crates/bald-layout-script-segments/src/proofs.rs
 1 crates/bald-llvm-yaml/examples/dump.rs
 1 crates/bald-llvm-yaml/tests/llvm_cases.rs
 1 crates/bald-lto-input-fd/src/backing_proof.rs
 1 crates/bald-lto-input-fd/src/module.rs
 1 crates/bald-macho-driver-ld64/tests/rename_names.rs
-1 crates/bald-macho-patch-proof/src/tests.rs
-1 crates/bald-macho-rel-support/src/lib.rs
 1 crates/bald-output-populate/src/lib.rs
 1 crates/bald-output-populate/tests/loom.rs
 1 crates/bald-output-renamed/src/lib.rs
@@ -32,18 +24,11 @@
 1 crates/bald-output-side/src/lib.rs
 1 crates/bald-parallel-write/src/lib.rs
 1 crates/bald-parallel-write/src/proofs.rs
-1 crates/bald-pe-comdat/src/lib.rs
 2 crates/bald-pe-driver-relink/src/proofs.rs
 1 crates/bald-pe-driver-relink/src/relink.rs
 1 crates/bald-pe-relink-artifact/src/tests.rs
-1 crates/bald-pool-topology/src/lib.rs
-1 crates/bald-response/src/lib.rs
 1 crates/bald-response/tests/kani/order.rs
 4 crates/bald-response/tests/native_response_ownership.rs
-1 crates/bald-test-support-fuzz/examples/fuzz-text-semantic.rs
-1 crates/bald-version-script/src/lib.rs
-1 crates/bald/tests/elf_glibc_ordering.rs
-1 crates/bald/tests/pe_upstream/lld/main.rs
 1 verification/dyn_incremental_probe.rs
 2 verification/dyn_restart_probe.rs
 8 verification/link_cache.rs

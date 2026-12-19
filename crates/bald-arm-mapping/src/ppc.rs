@@ -1,6 +1,6 @@
 use bald_elf_abi::Sym;
 use bald_elf_types::{Arch, STT_FUNC};
-use bald_got_types::GotTarget;
+use bald_got_key::GotTarget;
 use bald_input_storage::LinkStorage;
 use bald_input_types::FileRef;
 use bald_layout_types::Layout;

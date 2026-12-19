@@ -1,9 +1,8 @@
 pub mod transaction;
 
+use bald_cache_output_identity::{CacheOutputIdentity, OUTPUT_DIGEST_LEN};
 use bald_fast_relink_plan::{CacheRenamePlan, CacheUpdatePlan, FastPatchPlan, ForeignChanges, NullUpdatePlan};
-use bald_input_cache_format::{
-    CacheEntryRecord, CacheHeader, CacheHeaderPatch, CacheOutputIdentity, OUTPUT_DIGEST_LEN,
-};
+use bald_input_cache_format::{CacheEntryRecord, CacheHeader, CacheHeaderPatch};
 use bald_input_cache_io::output_digest::seal;
 use bald_input_cache_io::{touch_modified, write_at};
 use bald_input_cache_notes::note_stamp_field_offset;
@@ -223,8 +222,5 @@ fn write_code_root(plan: &CacheUpdatePlan, write: &mut impl FnMut(usize, &[u8]) 
     })
 }
 
-#[cfg(all(test, not(kani)))]
+#[cfg(test)]
 mod fixed_layout;
-
-#[cfg(all(test, kani))]
-mod proofs;

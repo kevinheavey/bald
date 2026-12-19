@@ -494,7 +494,7 @@ parallel collection contracts above remain trusted.
 
 [Executable histories](../verification/aeneas/RelrRelaTests.lean) cover
 invalid images, rejected plans, retries and packed-only publication.
-[Production caller tests](../crates/bald-elf-replace-tables/tests/unit/rela.rs)
+[Production caller tests](../crates/bald-elf-replace-tables/src/replay.rs)
 exercise the Rust parser, `rela_dyn`, real write queue and mapped bytes.
 The [Rust replay test](../crates/bald-elf-replace-tables/src/replay.rs)
 compares the complete mapped file with sequential writes after every

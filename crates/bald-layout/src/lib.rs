@@ -102,7 +102,7 @@ fn compute_impl<'link>(
     inputs: LayoutInputs<'_, '_, 'link>,
     resolution: &mut Resolution<'link>,
     mut pre: Option<PreLayout<'link>>,
-    (far_got, kept_bin): (Option<&rustc_hash::FxHashSet<bald_got_types::GotTarget>>, &KeptBin<'link>),
+    (far_got, kept_bin): (Option<&rustc_hash::FxHashSet<bald_got_key::GotTarget>>, &KeptBin<'link>),
 ) -> Result<Layout<'link>> {
     bald_script_type_choices::settle(
         inputs.options.script.sections,
@@ -132,7 +132,7 @@ enum ThunkAttempt {
 }
 #[derive(Clone, Copy)]
 struct Stubs<'a> {
-    islands: &'a veneer::Islands,
+    islands: &'a bald_veneer_islands::Islands,
     patches: &'a errata::Patches,
     unwind: Option<(bald_plt_unwind_types::Hints, Option<usize>, bool)>,
 }
@@ -269,8 +269,8 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
         let relr = layout.dynamic.info.as_ref().and_then(|d| d.layout.relr_dyn_sec);
         if let (Some(relr), Some(prepared), 0) = (relr, retained.prepared.as_mut(), hints.relr) {
             let entry_size = bald_layout_records::relr::EntrySize::of(retry.arch);
-            let size =
-                bald_reloc::relr_words(par, files, resolution, &layout, entry_size)?.len() as u64 * entry_size.bytes();
+            let size = bald_relr_collect::relr_words(par, files, resolution, &layout, entry_size)?.len() as u64
+                * entry_size.bytes();
             self.set_relr_size(prepared, relr, size);
         }
         let mut patches = errata::Patches::default();
@@ -285,8 +285,14 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
                 let range = errata::stub_range(errata, retry.aarch64_branch_range);
                 let view = ErrataLayout::of(&layout, resolution);
                 patches.plan(par, files, view, &prepared.bin, range)?;
-                let planning =
-                    self.island_build(resolution, Some(prepared), &veneer::Islands::default(), &patches, long, &hints)?;
+                let planning = self.island_build(
+                    resolution,
+                    Some(prepared),
+                    &bald_veneer_islands::Islands::default(),
+                    &patches,
+                    long,
+                    &hints,
+                )?;
                 layout = self.thunk_layout(resolution, (planning, long), &mut retained, &patches, &hints)?;
             }
             let view = ErrataLayout::of(&layout, resolution);
@@ -324,7 +330,14 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
                     return Ok(planning);
                 }
                 let prepared = retained.take(par, &mut planning, storage);
-                return self.island_build(resolution, prepared, &veneer::Islands::default(), patches, false, hints);
+                return self.island_build(
+                    resolution,
+                    prepared,
+                    &bald_veneer_islands::Islands::default(),
+                    patches,
+                    false,
+                    hints,
+                );
             };
             let islands = veneer_plan.islands().clone();
             let prepared = retained.take(par, &mut planning, storage);
@@ -350,7 +363,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             // A script address that depends on a section's size (`ADDR - SIZEOF`)
             // can move a branch back out of range once its islands shrink:
             // keep the reserved islands then.
-            let fits = |route: &veneer::Route| shrunk.shrink_to(route).is_ok();
+            let fits = |route: &bald_veneer_islands::Route| shrunk.shrink_to(route).is_ok();
             if let Some(shrunk_route) = veneer::route(par, files, view, range, &veneer_plan, &shrunk)?.filter(fits) {
                 (islands, route) = (shrunk, shrunk_route);
             } else {
@@ -361,7 +374,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
                     .ok_or_else(|| bald_error::internal("restoring aarch64 thunks lengthened a branch"))?;
             }
         }
-        veneer::finalize(
+        bald_veneer_islands::finalize(
             par,
             &layout.sections.outsecs,
             &layout.sections.placements,
@@ -380,7 +393,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
         &self,
         resolution: &mut Resolution<'link>,
         prepared: Option<Prepared<'link>>,
-        islands: &veneer::Islands,
+        islands: &bald_veneer_islands::Islands,
         patches: &errata::Patches,
         strip: bool,
         hints: &Hints,

@@ -9,7 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-got-types.workspace = true
+bald-got-key.workspace = true
 bald-reloc-records.workspace = true
 bald-elf-abi.workspace = true
 bald-reloc-scan-loop.workspace = true

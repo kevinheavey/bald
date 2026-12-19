@@ -8,7 +8,7 @@ use bald_wasm_partial::partial;
 use bald_wasm_report_files as report_files;
 use bald_wasm_reports::reports;
 use bald_wasm_resolution::link::signature_mismatch;
-use bald_wasm_select::select::{
+use bald_wasm_signature_stubs::{
     declare_absorbed_definitions, make_signature_stub, normalize_import_signatures, recover_signature_mismatches,
     stub_unwrapped_variants,
 };

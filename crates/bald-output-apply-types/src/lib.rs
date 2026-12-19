@@ -1,4 +1,5 @@
-use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
+use bald_got_types::GotTable;
 pub mod options;
 pub mod site;
 
@@ -6,11 +7,11 @@ use bald_elf_types::Arch;
 use bald_input_types::{
     FileRef, GlobalId, InputSectionId, InputSymbolId, ObjectFile, SectionId, SectionRelocationId, SymbolValue,
 };
+use bald_iplt_table::IpltTable;
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
 use bald_layout_placement::Deletions;
 use bald_layout_placement::Placement;
 use bald_layout_types::GlobalSet;
-use bald_layout_types::IpltTable;
 use bald_layout_types::Layout;
 use bald_layout_types::PltSlotId;
 

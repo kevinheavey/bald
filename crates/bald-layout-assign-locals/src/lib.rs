@@ -1,4 +1,4 @@
-use bald_got_types::GotTarget;
+use bald_got_key::GotTarget;
 use std::mem::MaybeUninit;
 
 use bald_par::{Par, ParIteratorExt};

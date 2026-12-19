@@ -7,7 +7,7 @@ use bald_elf_types::{
     R_386_TLS_IE_32, R_386_TLS_LDM, R_386_TLS_LDM_32, R_386_TLS_LDM_CALL, R_386_TLS_LDM_POP, R_386_TLS_LDM_PUSH,
     R_386_TLS_LDO_32, R_386_TLS_LE, R_386_TLS_LE_32, SHF_EXECINSTR, SHF_WRITE,
 };
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use rustc_hash::FxHashSet;
 pub mod tls_models;
 use bald_input_types::{FileId, FileRef, GlobalId, ObjectFile, SymbolId};

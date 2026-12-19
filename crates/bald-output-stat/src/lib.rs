@@ -2,7 +2,7 @@
 //! metadata, handle identity and change time. Windows metadata has no change
 //! time, so it is read from the handle (`handle_change_time_ns`); like a Unix
 //! ctime it moves on an in-place write even when the mtime is put back.
-use bald_input_cache_format::CacheOutputIdentity;
+use bald_cache_output_identity::CacheOutputIdentity;
 use bald_input_name::MetadataIdentity;
 use std::path::Path;
 

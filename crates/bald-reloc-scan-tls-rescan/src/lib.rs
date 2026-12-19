@@ -2,7 +2,7 @@
 //! the targets (i386, AArch64) that rescan the files whose dynamic-model
 //! accesses name an initial-exec target.
 use anyhow::Result;
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_layout_placement::ScanTargets;
 use bald_reloc_scan::ScanResult;
 use rayon::prelude::*;

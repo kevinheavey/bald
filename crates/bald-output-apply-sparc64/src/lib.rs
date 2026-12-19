@@ -33,7 +33,7 @@ use bald_elf_sparc64::{
     R_SPARC_WDISP16, R_SPARC_WDISP19, R_SPARC_WDISP22, R_SPARC_WDISP30, R_SPARC_WPLT30, r_type, rtype_name, type_data,
 };
 use bald_elf_types::STT_TLS;
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{GlobalId, InputSymbolId, ObjectFile, SectionId, SymbolId};
 
 use bald_output_apply_routing::tls;

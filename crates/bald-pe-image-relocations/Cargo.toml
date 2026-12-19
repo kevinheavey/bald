@@ -19,6 +19,7 @@ bald-pe-incr-refs.workspace = true
 bald-coff-types.workspace = true
 bald-output-bytes.workspace = true
 bald-pe-image-layout.workspace = true
+bald-pe-image-section-layout.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 bald-coff.workspace = true

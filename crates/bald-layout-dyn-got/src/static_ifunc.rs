@@ -8,7 +8,7 @@ pub fn static_ifunc_words(
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
     global_flags: &[u8],
-    iplt: &bald_layout_types::IpltTable,
+    iplt: &bald_iplt_table::IpltTable,
     sites: &[Vec<SectionRelocationId>],
 ) -> Result<u64> {
     let mut count = 0;

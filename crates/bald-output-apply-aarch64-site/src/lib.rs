@@ -12,7 +12,7 @@ use bald_elf_types::{
     R_AARCH64_TLSLE_LDST64_TPREL_LO12_NC, R_AARCH64_TLSLE_LDST128_TPREL_LO12, R_AARCH64_TLSLE_LDST128_TPREL_LO12_NC,
     R_AARCH64_TLSLE_MOVW_TPREL_G2,
 };
-use bald_got_types::GotEntry;
+use bald_got_key::GotEntry;
 use bald_input_types::{InputSymbolId, SymbolId};
 use bald_output_apply_aarch64 as aarch64;
 use bald_output_apply_aarch64_rare as rare;
@@ -506,7 +506,7 @@ fn kept_descriptor(site: &Site<'_, '_>) -> Result<bool> {
 /// shared links. The shared-only scan removes the dynamic slot and leaves
 /// the existing TP-offset slot; reuse the executable's instruction rewrite.
 #[cold]
-fn dynamic_tls(site: &Site<'_, '_>, kept: fn(bald_got_types::GotTarget) -> GotEntry) -> Result<(Option<u64>, bool)> {
+fn dynamic_tls(site: &Site<'_, '_>, kept: fn(bald_got_key::GotTarget) -> GotEntry) -> Result<(Option<u64>, bool)> {
     let symbol = InputSymbolId::new(site.job.section.file(), SymbolId::from_u32(site.rela.sym()));
     if site.layout.shared && !site.layout.lld {
         let target = got_target(site.obj, site.resolution, symbol)?;

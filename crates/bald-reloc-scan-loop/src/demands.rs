@@ -1,7 +1,7 @@
 use crate::Site;
 use anyhow::Result;
 use bald_elf_types::{self as elf, SHF_WRITE};
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{GlobalId, SectionRelocationId};
 use bald_layout_types::ImportKind;
 use bald_reloc_scan::{ScanResult, TlsForm, import_filter::ImportFilter, pic_error, readonly_word_import, tls_form};

@@ -22,6 +22,7 @@ bald-input-origin.workspace = true
 bald-resolve-types.workspace = true
 bald-reloc-scan.workspace = true
 bald-got-types.workspace = true
+bald-got-key.workspace = true
 bald-version-script.workspace = true
 bald-layout-dyn-common.workspace = true
 

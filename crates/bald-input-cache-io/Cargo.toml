@@ -13,6 +13,7 @@ bald-par.workspace = true
 bald-input-generation-note.workspace = true
 bald-cache-metadata-types.workspace = true
 bald-input-cache-format.workspace = true
+bald-cache-output-identity.workspace = true
 bald-input-name.workspace = true
 bald-output-digest.workspace = true
 bald-output-stat.workspace = true

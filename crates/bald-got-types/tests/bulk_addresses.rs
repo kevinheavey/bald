@@ -1,5 +1,6 @@
 use bald_elf_types::Arch;
-use bald_got_types::{GotEntry, GotTable, GotTarget, M68kWidth};
+use bald_got_key::{GotEntry, GotTarget};
+use bald_got_types::{GotTable, M68kWidth};
 use bald_input_types::{FileId, GlobalId, SectionRelocationId, SymbolId};
 
 fn sample() -> Vec<GotEntry> {

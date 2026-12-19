@@ -11,7 +11,7 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 rustc-hash.workspace = true
-bald-got-types.workspace = true
+bald-got-key.workspace = true
 bald-reloc-scan.workspace = true
 bald-elf-types.workspace = true
 bald-elf-arch-dynamic.workspace = true

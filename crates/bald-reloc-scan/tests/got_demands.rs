@@ -1,4 +1,4 @@
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{FileId, GlobalId, SectionRelocationId, SymbolId};
 use bald_reloc_scan::ScanResult;
 use std::collections::HashSet;

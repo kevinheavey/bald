@@ -4,7 +4,7 @@
 //! in relocation order (first occurrences decide the link-wide slot order),
 //! and a relocation's checks run in a fixed order, so the first refusal a
 //! malformed input meets is the same on every run.
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 pub mod demands;
 use anyhow::Result;
 use bald_elf_abi::Rela;

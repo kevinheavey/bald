@@ -1,8 +1,9 @@
 use bald_elf_types::Arch;
-use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
+use bald_got_types::GotTable;
 use bald_input_types::GlobalId;
+use bald_iplt_table::IpltTable;
 use bald_layout_dyn_got::count_ifunc_got_relocations;
-use bald_layout_types::IpltTable;
 use bald_reloc_scan::{GF_BASE_REL, GF_IFUNC};
 
 #[test]

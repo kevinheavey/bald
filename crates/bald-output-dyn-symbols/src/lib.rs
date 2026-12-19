@@ -1,5 +1,5 @@
 use bald_error::implementation::{integer_context as int_context, integer_context_message as int_context_message};
-use bald_got_types::GotTarget;
+use bald_got_key::GotTarget;
 use std::ops::Range;
 
 use anyhow::{Context, Result, bail};

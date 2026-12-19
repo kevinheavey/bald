@@ -28,6 +28,7 @@ bald-wasm-archive-prefetch.workspace = true
 bald-wasm-definitions.workspace = true
 bald-wasm-inputs.workspace = true
 bald-wasm-load-order.workspace = true
+bald-wasm-load-order-types.workspace = true
 bald-wasm-lto.workspace = true
 bald-wasm-names.workspace = true
 bald-wasm-object.workspace = true

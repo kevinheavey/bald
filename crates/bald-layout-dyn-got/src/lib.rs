@@ -1,11 +1,13 @@
 pub mod static_ifunc;
 
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS, SHT_REL, SHT_RELA};
-use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
+use bald_got_types::GotTable;
 use bald_input_types::{FileRef, GlobalId};
+use bald_iplt_table::IpltTable;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::OutSecs;
-use bald_layout_types::{GlobalSet, IPLT_ENTRY_SIZE, IfuncSections, IpltTable};
+use bald_layout_types::{GlobalSet, IPLT_ENTRY_SIZE, IfuncSections};
 use bald_reloc_scan::GF_BASE_REL;
 use bald_resolve_types::Resolution;
 

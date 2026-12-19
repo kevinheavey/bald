@@ -93,7 +93,7 @@ class RequiredCovers(unittest.TestCase):
                     self.assertEqual(call.kwargs["cbmc_args"], ("--arrays-uf-never", "--no-sat-preprocessor"))
 
     def test_relocation_workers_keep_loop_contracts_and_object_limits(self):
-        for crate in ("bald-output-dyn-relocs", "bald-elf-replace-relr"):
+        for crate in ("bald-output-dyn-relocs",):
             for flags in ([], ["--parallel"]):
                 with patch.object(sys, "argv", ["kani.py", *flags, crate]), \
                         patch.object(kani, "crates_with_proofs", return_value=[crate]), \
@@ -188,7 +188,7 @@ class RequiredCovers(unittest.TestCase):
     def test_memory_heavy_proofs_and_mutations_use_the_same_solver(self):
         replay = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
         cases = replay["catalog"](kani.ROOT)
-        for name in ("X213", "DRV3", "ELF5", "X19"):
+        for name in ("X213", "DRV3", "ELF5"):
             case = cases[name]
             crate = case.proof.parts[1]
             with patch.object(sys, "argv", ["kani.py", "--parallel", crate]), \

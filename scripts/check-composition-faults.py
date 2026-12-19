@@ -48,7 +48,7 @@ CASES = (
     Case("bald-output-dyn-relocs", "emitted_sites_and_short_sections", "tests/relr.rs", (
         Fault("if index < self.count { word(index) } else { 1 }", "if index < self.count { word(index) } else { 0 }", "assert_eq!(w, 1);"),
     )),
-    Case("bald-reloc", "packing::deletion_and_script_alignment_change_the_partition", "src/packing.rs", (
+    Case("bald-relr-collect", "packing::deletion_and_script_alignment_change_the_partition", "src/packing.rs", (
         Fault("pack && offset & 1 == 0 && address & address_mask == 0",
               "pack && (offset & 1 == 0 || address & address_mask == 0)", "assert_eq!(collected, expected);"),
     )),
@@ -101,7 +101,7 @@ CASES = (
         Fault("hdr.sh_offset, count, \"versym\"", "hdr.sh_offset.saturating_sub(2), count, \"versym\"",
               "assert_eq!(found.unwrap().version, NAMES[i].get(2..));"),
     ), consumer="bald-layout-dyn-info"),
-    Case("bald-layout-veneer", "tests::binned_calls_crossing_a_new_group", "src/tests.rs", (
+    Case("bald-veneer-islands", "tests::binned_calls_crossing_a_new_group", "src/tests.rs", (
         Fault("if after { crossing } else { 0 }", "if after { 0 } else { crossing }", "assert!(needed[1] == reroute);"),
         Fault("site_offset >= end", "site_offset > end", "assert!(needed[0] && !needed[2]);"),
     )),
@@ -125,11 +125,21 @@ CASES = (
 )
 
 
+# Compositions removed with their Kani proofs, and the packages whose
+# native replays outlived them.
+DELETED = {"X03", "X06", "X07", "X08", "X09", "X12", "X18", "X19"}
+OUTLIVED = {
+    "bald-validate-got", "bald-dynamic", "bald-elf-incr-endbr", "bald-relr-collect", "bald-elf-replace-relr",
+    "bald-veneer-islands",
+}
+
+
 def original_packages(root):
     # A proof can exercise production code in a different package (e.g. X07).
     # The historical timing table is not the source of catalog membership.
-    # X12 and X18 were removed with the include!-based Kani proofs.
-    required = {f"X{i:02}" for i in range(1, 22)} - {"X12", "X18"}
+    # These were deleted with Kani proofs that used include! or that kept
+    # their crates over the size limit; their native replays remain.
+    required = {f"X{i:02}" for i in range(1, 22)} - DELETED
     packages = set()
     with (root / "scripts/kani-compositions.tsv").open(newline="") as stream:
         for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE):
@@ -146,8 +156,7 @@ def original_packages(root):
 
 
 def validate(root, cases=CASES):
-    # The native replays for X12 and X18 outlived their Kani compositions.
-    packages = original_packages(root) | {"bald-validate-got", "bald-dynamic", "bald-elf-incr-endbr"}
+    packages = original_packages(root) | OUTLIVED
     catalog = {case.package for case in CASES}
     if packages != catalog:
         raise ValueError(f"Native packages differ from X01–X21 and the field validator: {sorted(packages ^ catalog)}")

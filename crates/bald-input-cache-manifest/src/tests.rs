@@ -1,5 +1,5 @@
 use super::*;
-use bald_input_cache_format::CacheOutputIdentity;
+use bald_cache_output_identity::CacheOutputIdentity;
 use bald_input_cache_format::seal_notes;
 use bald_input_name::MetadataIdentity;
 use std::io::Read as _;

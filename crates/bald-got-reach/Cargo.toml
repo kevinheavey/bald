@@ -11,7 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 bald-x86-got-relax.workspace = true
-bald-got-types.workspace = true
+bald-got-key.workspace = true
 anyhow.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true

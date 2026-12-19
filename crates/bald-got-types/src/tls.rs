@@ -1,5 +1,6 @@
 //! Keep instruction addends separate from offsets inside TLS GOT storage.
-use crate::{GotEntry, GotTable, GotTarget};
+use crate::GotTable;
+use bald_got_key::{GotEntry, GotTarget};
 
 #[derive(Clone, Copy)]
 pub enum Addend {

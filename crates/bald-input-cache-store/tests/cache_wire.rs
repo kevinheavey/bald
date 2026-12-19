@@ -2,9 +2,10 @@
 //! and the ELF fast path. Each attempt starts a new link and maps anew.
 #![cfg(target_os = "linux")]
 
+use bald_cache_output_identity::{CacheOutputIdentity, OutputDigest};
 use bald_env::CacheMode;
 use bald_fast_relink_plan::{FastRelinkMiss as Miss, FastVerdict};
-use bald_input_cache_format::{CacheEntryRecord, CacheHeader, CacheOutputIdentity, Key, OutputDigest, seal_notes};
+use bald_input_cache_format::{CacheEntryRecord, CacheHeader, Key, seal_notes};
 use bald_input_cache_state::{
     CacheHandles, CacheRead, finish_recording, note_input, open_for_output, output_digests, output_restored,
 };

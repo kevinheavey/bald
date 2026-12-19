@@ -9,7 +9,7 @@
 //! `R_PPC_ADDR32` words, reached from r30; those are ordinary absolute data
 //! here. `-fpic` code uses the GOT proper through `R_PPC_GOT16`.
 
-use bald_got_types::GotEntry;
+use bald_got_key::GotEntry;
 pub mod calls;
 pub mod protected;
 

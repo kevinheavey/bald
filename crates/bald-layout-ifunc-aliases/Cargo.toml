@@ -8,11 +8,12 @@ repository.workspace = true
 description.workspace = true
 include.workspace = true
 [dependencies]
+bald-iplt-table.workspace = true
 bald-par.workspace = true
 anyhow.workspace = true
 bald-got-types.workspace = true
+bald-got-key.workspace = true
 bald-input-types.workspace = true
-bald-layout-types.workspace = true
 bald-resolve-types.workspace = true
 bald-elf-types.workspace = true
 bald-reloc-scan.workspace = true

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-iplt-table.workspace = true
 bald-script-claim.workspace = true
 bald-script-sections.workspace = true
 bald-elf-types.workspace = true

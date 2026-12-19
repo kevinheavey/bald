@@ -7,7 +7,7 @@ use bald_elf_arch_dynamic::{r_abs64, r_copy, r_glob_dat, r_irelative, r_relative
 use bald_elf_incr_loader::capture::{CapturedSite, RelaIndex, RelaRun};
 use bald_elf_types::{Arch, STT_SECTION};
 use bald_error::InternalErrorExt as _;
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_origins as origins;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolId};
 use bald_layout_placement::{MERGE_SEC, legacy};

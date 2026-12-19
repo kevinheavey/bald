@@ -4,7 +4,8 @@ use anyhow::{Result, bail};
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId};
 use bald_llvm_lto_bridge::Probe;
-use bald_pe_comdat::{Comdat, lto_roles, select_comdats};
+use bald_pe_comdat::{Comdat, lto_roles};
+use bald_pe_comdat_select::select_comdats;
 use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
 
@@ -144,7 +145,7 @@ impl Selection {
         let force = self.force_multiple.then_some(&mut self.duplicates);
         let mut warnings = Vec::new();
         let kept = if self.gnu_ld {
-            bald_pe_comdat::select_comdats_gnu(par, &objects, &roles, force, &mut warnings)
+            bald_pe_comdat_select::select_comdats_gnu(par, &objects, &roles, force, &mut warnings)
         } else {
             select_comdats(par, &objects, &roles, self.mingw, force)
         }?;

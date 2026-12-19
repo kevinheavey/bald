@@ -28,7 +28,7 @@ use bald_elf_types::{
     R_RISCV_TLS_DTPREL32, R_RISCV_TLS_DTPREL64, R_RISCV_TLSDESC_ADD_LO12, R_RISCV_TLSDESC_CALL, R_RISCV_TLSDESC_HI20,
     R_RISCV_TLSDESC_LOAD_LO12, SHF_ALLOC,
 };
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{InputSymbolId, ObjectFile, SectionId, SymbolId, SymbolValue};
 use bald_layout_placement::{InputOffset, RebaseKind, RelaxedOffset};
 use bald_output_apply_routing::tls;

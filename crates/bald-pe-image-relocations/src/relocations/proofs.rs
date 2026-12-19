@@ -65,7 +65,7 @@ fn repeated_types_reuse_the_first_step() {
 #[kani::proof]
 #[kani::unwind(4)]
 fn deferred_section_sentinels_count_reloc_once() {
-    use bald_pe_image_layout::layout::next_section_number;
+    use bald_pe_image_section_layout::next_section_number;
     use bald_pe_relocation_routing::absolute_section_number;
 
     let count: usize = kani::any();

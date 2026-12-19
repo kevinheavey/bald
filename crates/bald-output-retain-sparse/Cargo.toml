@@ -12,7 +12,7 @@ rust-version.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 bald-atomic-write.workspace = true
 bald-build-id-ledger.workspace = true
-bald-input-cache-format.workspace = true
+bald-cache-output-identity.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-name.workspace = true
 bald-output-lease.workspace = true

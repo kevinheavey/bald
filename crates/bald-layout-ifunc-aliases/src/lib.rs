@@ -2,7 +2,7 @@ pub mod exported;
 pub mod got;
 pub mod lld;
 use bald_input_types::{FileRef, GlobalId, InputSymbolId};
-use bald_layout_types::{IpltSlotId, IpltTable};
+use bald_iplt_table::{IpltSlotId, IpltTable};
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::{FxHashMap, FxHashSet};
 pub fn canonicalize(
@@ -18,7 +18,7 @@ pub fn canonicalize(
         let mut aliased_canonical = false;
         let mut canonical_globals = 0;
         for &target in &iplt.canonical {
-            if let bald_got_types::GotTarget::Global(id) = target
+            if let bald_got_key::GotTarget::Global(id) = target
                 && let Definition::Section(origin) = resolution.globals[id.index()].def
             {
                 global_flags[id.index()] &= !bald_reloc_scan::GF_IFUNC;
@@ -44,7 +44,7 @@ pub fn canonicalize(
             let definitions =
                 definitions.get_or_insert_with(|| definition_slots(files, resolution, iplt, canonical_globals, lld));
             if let Some(&slot) = definitions.get(&origin) {
-                let target = bald_got_types::GotTarget::global(id);
+                let target = bald_got_key::GotTarget::global(id);
                 iplt.canonical.insert(target);
                 iplt.slots.insert(target, slot);
                 global_flags[index] &= !bald_reloc_scan::GF_IFUNC;
@@ -70,17 +70,17 @@ pub fn canonicalize(
             .canonical
             .iter()
             .filter_map(|target| match target {
-                bald_got_types::GotTarget::Global(id) => Some(*id),
-                bald_got_types::GotTarget::Local(..) => None,
+                bald_got_key::GotTarget::Global(id) => Some(*id),
+                bald_got_key::GotTarget::Local(..) => None,
             })
             .collect();
         while let Some(base) = pending.pop() {
             let Some(children) = aliases.remove(&base) else {
                 continue;
             };
-            let slot = iplt.slots[&bald_got_types::GotTarget::global(base)];
+            let slot = iplt.slots[&bald_got_key::GotTarget::global(base)];
             for id in children {
-                let target = bald_got_types::GotTarget::global(id);
+                let target = bald_got_key::GotTarget::global(id);
                 if iplt.canonical.insert(target) {
                     iplt.slots.insert(target, slot);
                     global_flags[id.index()] &= !bald_reloc_scan::GF_IFUNC;
@@ -110,7 +110,7 @@ fn definition_slots(
 ) -> FxHashMap<InputSymbolId, IpltSlotId> {
     let mut definitions = FxHashMap::with_capacity_and_hasher(capacity, Default::default());
     for &target in &iplt.canonical {
-        if let bald_got_types::GotTarget::Global(id) = target
+        if let bald_got_key::GotTarget::Global(id) = target
             && let Definition::Section(origin) = resolution.globals[id.index()].def
             && (!lld || owns_definition(files, resolution, id, origin))
         {
@@ -123,7 +123,7 @@ fn definition_slots(
 /// GNU gives distinct directly addressed names distinct canonical stubs,
 /// even when they resolve through the same native IFUNC resolver. Split only
 /// conflicting slots, in first direct-demand order, before slot ranking.
-pub fn split_direct_slots(iplt: &mut IpltTable, ordered: &[bald_got_types::GotTarget]) -> bool {
+pub fn split_direct_slots(iplt: &mut IpltTable, ordered: &[bald_got_key::GotTarget]) -> bool {
     if ordered.len() < 2 || iplt.slots.len() == iplt.keys.len() {
         return true;
     }
@@ -152,7 +152,7 @@ pub fn split_direct_slots(iplt: &mut IpltTable, ordered: &[bald_got_types::GotTa
 /// Publish fixed GNU x86-64 direct-address facts without changing resolver
 /// flags or canonicalizing other aliases. Call after `canonicalize`: these
 /// demands do not require its global walk.
-pub fn retain_direct(iplt: &mut IpltTable, direct: FxHashSet<bald_got_types::GotTarget>) {
+pub fn retain_direct(iplt: &mut IpltTable, direct: FxHashSet<bald_got_key::GotTarget>) {
     if direct.is_empty() {
         return;
     }
@@ -180,7 +180,7 @@ pub fn resolver_got(arch: bald_elf_types::Arch, lld: bool, pic: bool, direct: bo
 #[inline]
 pub fn resolver_got_target(
     iplt: &IpltTable,
-    target: bald_got_types::GotTarget,
+    target: bald_got_key::GotTarget,
     (arch, lld, pic, direct): (bald_elf_types::Arch, bool, bool, bool),
 ) -> bool {
     resolver_got(arch, lld, pic, direct)
@@ -192,11 +192,11 @@ fn is_ifunc(
     files: &[bald_input_types::FileRef<'_>],
     global_flags: &[u8],
     iplt: &IpltTable,
-    target: bald_got_types::GotTarget,
+    target: bald_got_key::GotTarget,
 ) -> bool {
     match target {
-        bald_got_types::GotTarget::Global(global) => global_flags[global.index()] & bald_reloc_scan::GF_IFUNC != 0,
-        bald_got_types::GotTarget::Local(file, symbol) => {
+        bald_got_key::GotTarget::Global(global) => global_flags[global.index()] & bald_reloc_scan::GF_IFUNC != 0,
+        bald_got_key::GotTarget::Local(file, symbol) => {
             files[file.index()].symbols[symbol.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC
                 && !iplt.canonical.contains(&target)
         }
@@ -207,13 +207,13 @@ fn is_ifunc(
 #[inline]
 fn retain_got_address(
     (files, flags, iplt): (&[bald_input_types::FileRef<'_>], &[u8], &IpltTable),
-    target: bald_got_types::GotTarget,
+    target: bald_got_key::GotTarget,
     (arch, lld, pic, canonical): (bald_elf_types::Arch, bool, bool, bool),
     has_ifuncs: bool,
     imported: impl Fn(bald_input_types::GlobalId) -> bool,
 ) -> bool {
-    !((has_ifuncs || matches!(target, bald_got_types::GotTarget::Global(_)))
+    !((has_ifuncs || matches!(target, bald_got_key::GotTarget::Global(_)))
         && is_ifunc(files, flags, iplt, target)
-        && !matches!(target, bald_got_types::GotTarget::Global(global) if imported(global))
+        && !matches!(target, bald_got_key::GotTarget::Global(global) if imported(global))
         && resolver_got_target(iplt, target, (arch, lld, pic, canonical && iplt.canonical.contains(&target))))
 }

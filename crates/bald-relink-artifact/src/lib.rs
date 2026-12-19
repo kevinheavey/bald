@@ -3,7 +3,7 @@
 //! exact output generation. Resizing/re-placement must regenerate the map.
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_input_cache_format::OUTPUT_DIGEST_LEN;
+use bald_cache_output_identity::OUTPUT_DIGEST_LEN;
 use bald_input_cache_state::CacheRead;
 use std::path::{Path, PathBuf};
 

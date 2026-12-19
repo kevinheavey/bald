@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-mod discarded;
 pub mod select;
 
 use bald_wasm_options::Options;
@@ -15,7 +14,5 @@ use bald_wasm_object::object;
 
 #[cfg(test)]
 use bald_wasm_parse::parse;
-
-use bald_wasm_values::values;
 
 use bald_wasm_variants::variants;

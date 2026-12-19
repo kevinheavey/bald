@@ -1,12 +1,13 @@
 use anyhow::Result;
 use bald_got_types::GotTable;
 use bald_input_types::{FileId, FileRef, GlobalId, SectionFold, SectionRelocationId};
+use bald_iplt_table::IpltTable;
 use bald_layout_dyn_scan::{ScanOptions, ScanPre, scan_pre};
 use bald_layout_dyn_select::{ImportFlags, RefFlags};
 use bald_layout_import_flags::{bit, dense_imports};
 use bald_layout_placement::{Placement, ScanTargets};
 use bald_layout_script_types::OutSecs;
-use bald_layout_types::{GlobalSet, IpltTable};
+use bald_layout_types::GlobalSet;
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashMap;
 pub struct DynamicInputs {
@@ -85,7 +86,7 @@ pub fn collect(
     let descriptor_direct = !pic && scan_options.arch == bald_elf_types::Arch::Ppc64V1;
     let separate_direct = !pic && (!lld && scan_options.arch == bald_elf_types::Arch::X86_64 || descriptor_direct);
     let has_ifuncs = files.iter().any(|file| file.symbol_features.has_ifunc());
-    let mut largest_got: &[bald_got_types::GotEntry] = &[];
+    let mut largest_got: &[bald_got_key::GotEntry] = &[];
     let mut largest_deferred = false;
     for scan in &per_file_got {
         if scan.got.len() > largest_got.len() {
@@ -113,7 +114,7 @@ pub fn collect(
                     continue;
                 }
                 iplt.canonical.insert(target);
-                if let bald_got_types::GotTarget::Global(global) = target {
+                if let bald_got_key::GotTarget::Global(global) = target {
                     global_flags[global.index()] &= !bald_reloc_scan::GF_IFUNC;
                 }
             }
@@ -124,7 +125,7 @@ pub fn collect(
         }
         for &target in &scan.ifunc_targets {
             if !lld
-                && let bald_got_types::GotTarget::Global(global) = target
+                && let bald_got_key::GotTarget::Global(global) = target
                 && let Some(reference) = std::iter::successors(Some(global), |&id| {
                     resolution.script_symbol(id).and_then(|symbol| symbol.alias)
                 })
@@ -183,8 +184,8 @@ pub fn collect(
         import_order.len(),
         &per_file_got,
         import_order.iter().copied().chain(iplt.keys.iter().filter_map(|target| match target {
-            bald_got_types::GotTarget::Global(id) => Some(*id),
-            bald_got_types::GotTarget::Local(..) => None,
+            bald_got_key::GotTarget::Global(id) => Some(*id),
+            bald_got_key::GotTarget::Local(..) => None,
         })),
     );
     if let Some(ranks) = &symbol_order {
@@ -264,7 +265,7 @@ pub fn collect(
     };
     // Plain global-address demands from every file merge on all workers.
     let merged_got = !per_file_got.iter().any(|scan| scan.deferred_global_addresses) && {
-        let tables: Vec<&[bald_got_types::GotEntry]> = per_file_got.iter().map(|scan| scan.got.as_slice()).collect();
+        let tables: Vec<&[bald_got_key::GotEntry]> = per_file_got.iter().map(|scan| scan.got.as_slice()).collect();
         bald_layout_ifunc_aliases::got::merge_all_global_addresses(par, &mut got, &tables, &global_flags)
     };
     let mut gnu_relaxed_got: Option<Box<Vec<GlobalId>>> = None;

@@ -2,7 +2,7 @@
 //! timestamps cannot: a rewrite at the same size within their tick keeps
 //! every time the cache recorded.
 
-use bald_input_cache_format::{CacheOutputIdentity, OUTPUT_DIGEST_LEN};
+use bald_cache_output_identity::{CacheOutputIdentity, OUTPUT_DIGEST_LEN};
 use bald_input_cache_io::output_digest::{OutputDigests, confirm, matches, seal, take};
 use bald_input_name::MetadataIdentity;
 use std::path::{Path, PathBuf};

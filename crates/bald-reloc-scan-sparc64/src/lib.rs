@@ -28,7 +28,7 @@ use bald_elf_sparc64::{
     R_SPARC_UA16, R_SPARC_UA32, R_SPARC_UA64, R_SPARC_WDISP10, R_SPARC_WDISP16, R_SPARC_WDISP19, R_SPARC_WDISP22,
     R_SPARC_WDISP30, R_SPARC_WPLT30, r_type, rtype_name,
 };
-use bald_got_types::GotEntry;
+use bald_got_key::GotEntry;
 use bald_input_types::{FileId, ObjectFile, SectionRelocationId, SymbolId};
 use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;

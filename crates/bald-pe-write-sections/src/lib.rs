@@ -1,6 +1,7 @@
 use anyhow::Result;
 use bald_coff::CoffObject;
-use bald_pe_comdat::{comdat_info, select_with_displaced};
+use bald_pe_comdat::comdat_info;
+use bald_pe_comdat_select::select_with_displaced;
 use bald_pe_section_gc::gc::{self, GcOptions};
 use bald_pe_section_icf::{IcfOptions, addrsig, icf};
 use bald_pe_section_plan::{CallGraphOptions, DefaultMerges, SectionPlan, attributes::Overrides};
@@ -31,7 +32,7 @@ pub fn plan_with_security_timed<'a>(
     let mut gnu_warnings = Vec::new();
     let (mut comdat_kept, displaced) = if discovery.gnu_ld {
         (
-            bald_pe_comdat::select_comdats_gnu(
+            bald_pe_comdat_select::select_comdats_gnu(
                 par,
                 objects,
                 &comdat_info,

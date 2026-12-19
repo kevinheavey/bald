@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-iplt-table.workspace = true
 bald-layout-dyn-weak.workspace = true
 bald-par.workspace = true
 bald-reloc-scan-m68k.workspace = true
@@ -22,6 +23,7 @@ bald-reloc-recovery-records.workspace = true
 
 bald-aarch64-pauth.workspace = true
 bald-got-types.workspace = true
+bald-got-key.workspace = true
 bald-layout-merge-types.workspace = true
 bald-version-script.workspace = true
 bald-layout-placement.workspace = true

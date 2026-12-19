@@ -1,5 +1,9 @@
-// Share the exact source with Kani, where the parallel collections
-// are represented by the sorted indices and incoming records.
+use bald_elf_replace_elf::{Rela, Writes};
+use bald_elf_replace_image::Image;
+use bald_elf_replace_state::State;
+use bald_elf_types::{DT_RELA, DT_RELASZ};
+use rayon::prelude::*;
+
 macro_rules! table_extent {
     ($data:expr, $area:ident, $tagged:ident, $relative:expr, $table:ident, $count:ident, $split:ident) => {
         let $table = bald_elf_replace_elf::span($data, $area.offset(), $area.used())
@@ -40,7 +44,7 @@ macro_rules! fill_relatives {
 /// few that are not relative are written after the others. Returns the
 /// table's size and how many are relative, or `None` where the table is
 /// not one to change so.
-fn in_place(
+pub(crate) fn in_place(
     par: &bald_par::Par,
     image: &Image<'_>,
     state: &State,

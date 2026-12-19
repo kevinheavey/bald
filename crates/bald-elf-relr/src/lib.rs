@@ -1,8 +1,6 @@
 //! Encode ELF RELR relative-relocation tables: each entry is an address, or
 //! a bitmap of the words after the previous address that also need one.
 
-#![cfg_attr(all(kani, test), feature(stmt_expr_attributes, proc_macro_hygiene))]
-
 #[cfg(test)]
 fn encode_relr(addrs: &mut [u64]) -> Vec<u64> {
     encode(addrs, WordSize::Eight)

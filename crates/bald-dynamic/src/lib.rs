@@ -4,6 +4,7 @@ use anyhow::{Context, Result};
 use bald_aarch64_encoding::GNU_PROPERTY_AARCH64_FEATURE_1_AND;
 use bald_dso_definitions::{Definitions, DsoSym, KeyListBuilder, Map};
 use bald_elf_abi::{Dyn, Ehdr, Shdr, Sym, Verdaux, Verdef, Vernaux, Verneed, valid_section_header_entsize};
+use bald_elf_string_table::{c_str, validate_elf_string_table};
 use bald_elf_types::{
     Arch, DT_NEEDED, DT_RPATH, DT_RUNPATH, DT_SONAME, ELF_MAGIC, ELFCLASS64, ELFDATA2LSB, EM_AARCH64, ET_DYN,
     SHT_DYNAMIC, SHT_DYNSYM, SHT_GNU_HASH, SHT_GNU_VERDEF, SHT_GNU_VERNEED, SHT_GNU_VERSYM, SHT_NOBITS, SHT_NOTE,
@@ -852,26 +853,6 @@ fn linked_strtab<'a>(data: &'a [u8], sections: &[Shdr], owner: StrtabOwner<'_>, 
         .and_then(|end| data.get(start..end))
         .ok_or_else(|| missing_message(format!("{name}: {range_name} out of range")))
 }
-fn c_str(strtab: &[u8], off: u64) -> Option<&[u8]> {
-    let off = usize::try_from(off).ok()?;
-    let rest = strtab.get(off..)?;
-    if rest.is_empty() {
-        return None;
-    }
-    Some(bald_input_name::c_str(rest, 0))
-}
-/// Validate a nonempty ELF string table's bounding NUL bytes. ELF also permits
-/// an empty table, where only the no-name index zero is valid.
-#[inline]
-pub fn validate_elf_string_table<'a>(name: &str, table: &'a [u8], what: &str) -> Result<&'a [u8]> {
-    if table.first() == Some(&0) && table.last() == Some(&0) {
-        return Ok(table);
-    }
-    if table.is_empty() {
-        return Ok(b"\0");
-    }
-    Err(msg(format!("{name}: {what} must begin and end with a NUL byte")))
-}
 /// What one run of a library's dynamic symbols contributes, in symbol order.
 struct DynsymPart<'link> {
     keys: KeyListBuilder<'link>,
@@ -901,6 +882,3 @@ impl DynsymPart<'_> {
         }
     }
 }
-
-#[cfg(test)]
-mod string_tests;

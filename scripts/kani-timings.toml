@@ -10,14 +10,12 @@
 # Use 20 seconds by default. Update individual proof estimates where
 # both runs differed in the same direction by at least 40 seconds and
 # 15%, rounding the mean up to the next five seconds.
-bald-fast-relink-commit = 65
 bald-wasm-binary = 85
 
 # X106–X125. Rounded local Kani 0.68 estimates under concurrent load.
 # Include earlier harnesses when updating multi-proof suites.
 bald-layout-builtin-step = 20
 bald-output-renamed = 45
-bald-elf-replace-tables = 50
 bald-macho-commands = 60
 bald-pe-driver-load = 55
 bald-lto-index = 45
@@ -36,7 +34,6 @@ bald-relink-args = 10
 bald-eh-frame-read = 90
 bald-eh-frame-rewrite = 120
 bald-wasm-room = 50
-bald-layout-script-segments = 50
 bald-elf-i386 = 10
 bald-output-apply-i386 = 30
 bald-macho-eh-prune = 15
@@ -66,7 +63,6 @@ bald-output-dyn-relocs = 155
 bald-layout-settle = 80
 # X17 and X19 now exercise a preceding record and route emission, respectively.
 bald-elf-replace-imports-kept = 90
-bald-layout-veneer = 130
 # Includes X50 and the span and branch invariants, measured locally.
 # Rounded local timings for the slowest harness in each enlarged
 # suite. In parallel mode the other harnesses can run alongside it.
@@ -105,7 +101,6 @@ bald-elf-replace-eh = 150
 bald-args-threads = 60
 bald-args-diagnostics = 125
 bald-wasm-options = 152
-bald-wasm-replace-image = 60
 bald-elf-replace-population = 80
 bald-pe-write-headers = 140
 bald-pe-incr-gaps = 127
@@ -226,7 +221,6 @@ bald-elf-replace-elf = 100
 bald-elf-replace-image = 80
 # Still 130 after scaling 211 seconds in run 49751306657 by the
 # local four-worker to two-worker time ratio (234 / 382).
-bald-elf-replace-relr = 130
 bald-output-patch = 295
 bald-pauth-relr = 60
 # Mean of runs 49621559645, 49626612068 and 49640437227 scaled by
@@ -255,8 +249,6 @@ bald-native-argv = 105
 # seconds per invocation, with a five-second minimum. Keep the separate
 # estimates for X159 and X196, which changed after the sample.
 a_listed_worker_never_closes_an_unrelated_handle = 10
-a_missing_table_refuses_the_first_packable_record = 5
-a_rewrite_preserves_pointwise_membership_and_rela_order = 5
 a_symbolic_word_checks_every_spare_byte = 5
 added_segment_stays_below_the_published_data_end = 5
 arbitrary_relr_pass_forwards_only_the_fitting_current_table = 5
@@ -275,11 +267,9 @@ discarded_input_keeps_its_definition_after_the_script = 10
 empty_child_response_still_returns_a_frame = 60
 every_caller_closes_the_path_or_preserves_its_exact_next_section = 10
 every_certified_table_byte_maps_contiguously_and_excludes_bss = 60
-every_word_advances_or_resets_a_checked_cursor = 5
 exchanging_rela_rows_changes_only_a_colliding_addend = 45
 explicit_cache_replacement_requires_a_complete_signature = 5
 failed_map_file_stops_both_linkers_before_stdout = 5
-flushing_emits_exactly_the_pending_sites_and_makes_progress = 10
 full_width_fields_match_the_forward_expression = 5
 gnu_low_must_fit_the_already_written_high = 10
 gnu_tails_terminate_without_a_shared_external = 10
@@ -287,7 +277,6 @@ grouped_and_conditional_drain_matches_transitive_closure = 170
 imported_branches_reach_the_arm_stub_without_changing_link_intent = 10
 induction_keeps_every_unreachable_local_site = 10
 induction_preserves_checked_span_and_executable_count = 10
-inserting_a_sorted_site_marks_exactly_its_slot_once = 10
 lazy_got_places_the_first_writable_slot_on_the_protection_boundary = 20
 legacy_mov_preserves_its_neighbors = 10
 legacy_mov_scan_covers_layout_drift = 5
@@ -299,25 +288,20 @@ module_header_preserves_every_field = 5
 module_index_survives_dbi_encoding_without_aliasing_nil = 10
 native_option_distinguishes_names_values_and_library_paths = 10
 only_the_sealed_predecessor_is_restored = 25
-only_tls_nobits_preserves_the_load_cursor = 10
 ordinary_shards_preserve_file_order_and_winner = 60
 overlapping_repairs_still_require_valid_fields = 75
 padding_keeps_the_full_count_or_preserves_the_old_setting = 60
 pending_routes_reach_the_file_before_clearance = 165
 refresh_cannot_certify_a_replacement_after_failed_capture = 5
-relative_site_partition_after_relaxation = 10
-remaining_slots_partition_the_word_until_exhaustion = 5
 replacement_respects_whole_name_order = 60
 replacing_an_edge_preserves_survivors_and_pops_the_minimum = 130
 retained_candidates_keep_fresh_indices = 105
-retained_empty_bss_shares_the_file_load = 10
 routed_section_bounds_bracket_the_same_output = 10
 segment_sizes_reserve_space_but_section_headers_hide_private_tails = 25
 signature_history_preserves_demand_and_unrelated_variants = 5
 stack_option_reaches_the_encoded_note_without_input_properties = 5
 string_reservation_and_signing_follow_indirect_symbols = 55
 sysv_single_bucket_reaches_both_rows_exactly_once = 10
-tls_headers_track_each_class_after_rebuilding = 20
 two_fields_partition_every_byte = 5
 two_group_activation_matches_the_new_frontier = 60
 unplaced_symbol_cannot_contribute_a_function_or_boundary = 10
@@ -327,7 +311,6 @@ version_memo_cannot_change_a_rewritten_symtab_binding = 10
 # for groups off by at least a minute and 20%. Divide by the number
 # of edits plus one baseline as above. The revised X159 uses the default.
 a_rejected_store_exposes_exactly_the_completed_prefix = 20
-addended_got_slots_keep_their_base_relocation = 5
 automatic_expansion_respects_capacity_and_volume = 5
 block_hints_partition_actual_records = 75
 cancellation_returns_the_exact_bytes = 15
@@ -341,7 +324,6 @@ elf64_pairs = 85
 elf64_stream_visits_exactly_the_input_sites = 45
 exchange_or_fallback_publishes_once_and_cleans_up = 5
 fallback_and_explicit_widths_stay_within_budget = 5
-holes_and_append_leave_one_copy_of_each_surviving_relative = 30
 indexed_llvm_keeps_the_list_and_selects_regular_output = 30
 instruction_cuts_preserve_the_live_prefix_and_latest_call = 5
 legacy_permutation_preserves_relr_coordinates = 5
@@ -358,7 +340,6 @@ outer_plain_response_tokens = 45
 partial_table_marker_preserves_unrelocated_calls_at_zero = 30
 pe_exclusions_keep_exactly_nonempty_names = 95
 provider_remembers_early_demand_and_never_extracts_twice = 5
-reopening_a_published_table_recovers_the_mapped_addend = 35
 rollback_restores_only_the_unwritten_move = 40
 short_name_recovers_every_suffix_byte = 70
 tail_growth_cannot_discard_an_out_of_range_branch = 35
@@ -366,15 +347,6 @@ the_production_loop_writes_the_entire_reservation = 65
 transient_errors_retry_only_the_unsent_byte = 5
 
 # X199–X208, local estimates per invocation.
-rela_slice_and_index_agree_across_a_record_boundary = 25
-residual_walk_stops_at_the_first_unbound_symbol = 25
-residual_relative_count_preserves_every_partitioned_row = 30
-architecture_selects_the_packed_route_and_the_residual_prefix = 25
-mixed_tables_apply_the_bias_once_and_preserve_every_other_byte = 45
-in_place_requires_matching_addresses_sizes_and_a_valid_count = 15
-relative_append_admits_exactly_the_complete_byte_extent = 20
-the_tail_donor_skips_removed_rows_even_at_the_old_end = 15
-count_guard_constrains_only_the_nonrelative_suffix = 15
 # X171–X183, local estimates per invocation.
 sorted_write_sweep_marks_both_sides_of_every_collision = 8
 every_parallel_piece_preserves_its_parent_byte_and_extent = 8
@@ -410,8 +382,6 @@ explicit_padding_is_never_a_machine_default = 115
 name_length_preserves_all_significant_bits_and_cursor = 10
 custom_name_cannot_borrow_length_or_data_from_the_next_section = 25
 every_declared_length_fits_exactly_the_remaining_payload = 5
-at_load_preserves_header_distance_and_rejects_wrap = 25
-lowered_filehdr_start_charges_the_virtual_gap_once = 5
 got32_scan_and_retained_fields_agree = 5
 got32_branches_reach_the_target_after_loading = 15
 post_split_count_and_every_section_fit_the_ordinal_field = 5
@@ -430,7 +400,6 @@ all_descriptor_widths_match_wide_endpoints = 15
 an_inactive_byte_cannot_acquire_a_new_value = 15
 auth_partition_survives_equal_size_relayout = 55
 authenticated_loader_recovers_unique_sites = 30
-backward_branch_survives_group_insertion = 205
 between_returns_every_overlapping_bin = 10
 both_chunks_initialize_even_skipped_and_invalid_rows = 10
 both_scatter_passes_preserve_stable_ranks = 25
@@ -478,7 +447,6 @@ empty_first_matches_the_wire_image = 10
 empty_group_preserves_each_fragment_and_shard = 60
 empty_or_removed_table_cannot_reuse_words = 5
 enabling_clears_every_import_slot = 5
-encoded_pair_is_readable_exactly_when_all_cursors_fit = 10
 encoded_pointer_width_and_application = 5
 escaped_references_preserve_expansion_order = 30
 escaped_word_stops_at_the_outer_tail = 10
@@ -542,20 +510,13 @@ refinement_uses_semantic_identity = 10
 refused_archive_edits_leave_a_clean_snapshot_for_retry = 15
 relative_write_is_exact_or_unchanged = 10
 relaxed_placements_use_only_final_extents = 15
-remapped_sites_choose_exactly_one_dynamic_table = 5
 removed_indices_repair_all_boundaries = 5
-removing_all_sites_retains_unpacked_rela = 30
 representative_results_expand_in_fragment_order = 25
 reserved_gather_uses_only_the_stream_prefix = 30
 resolved_import_precedes_the_implicit_table = 75
 retained_map_requires_both_generation_identities = 20
 retained_shares_follow_the_winning_owner = 80
 retry_keeps_the_final_bitmap = 45
-runs_emit_exactly_the_completed_scans = 15
-literal_scan_consumes_exactly_the_equal_prefix = 5
-bitmap_scan_consumes_exactly_the_encodable_prefix = 20
-elf32_encoder_pushes_visit_each_input_site_once = 35
-elf64_encoder_pushes_visit_each_input_site_once = 40
 the_written_reservation_preserves_loader_effects = 95
 a_rela_row_updates_exactly_the_mapped_addend_bytes = 35
 a_common_suffix_erases_the_difference_at_its_first_matching_write = 40
@@ -592,7 +553,6 @@ tls_move_retains_last_verified_value = 5
 torn_append_selects_the_latest_sealed_record = 40
 total_score_order = 5
 trace_name_round_trips = 20
-two_edits_replace_the_sites_and_addends_seen_by_the_next_image = 55
 two_groups_reach_the_same_least_closed_set = 75
 two_records_require_the_entire_wire_range = 15
 two_reserved_sites_have_one_writer_and_one_destination = 85

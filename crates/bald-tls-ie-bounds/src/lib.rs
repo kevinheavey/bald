@@ -1,6 +1,6 @@
 //! Conservative bounds for removing executable IE slots before address layout.
 use bald_elf_types::{Arch, SHF_TLS, STT_TLS};
-use bald_got_types::GotTarget;
+use bald_got_key::GotTarget;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, SymbolId};
 use bald_resolve_types::{Definition, Resolution, TLS_COMMON};
 use rustc_hash::FxHashSet;

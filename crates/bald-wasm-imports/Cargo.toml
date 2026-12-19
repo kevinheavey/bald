@@ -16,6 +16,7 @@ bald-input-archive.workspace = true
 bald-wasm-value-types.workspace = true
 bald-wasm-import-names.workspace = true
 bald-wasm-select.workspace = true
+bald-wasm-signature-stubs.workspace = true
 bald-wasm-resolution.workspace = true
 bald-wasm-wrap.workspace = true
 bald-wasm-types.workspace = true

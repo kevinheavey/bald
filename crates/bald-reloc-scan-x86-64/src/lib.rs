@@ -12,7 +12,7 @@ use bald_elf_types::{
     R_X86_64_TPOFF32, R_X86_64_TPOFF64, SHF_EXECINSTR, SHF_WRITE, STT_FILE,
 };
 use bald_elf_x86_64::rtype_name;
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{FileId, GlobalId, InputSymbolId, ObjectFile, SectionRelocationId, SymbolId};
 use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;

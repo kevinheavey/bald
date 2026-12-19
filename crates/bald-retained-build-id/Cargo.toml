@@ -22,7 +22,7 @@ tempfile.workspace = true
 nix = { workspace = true, features = ["fs"] }
 bald-atomic-write.workspace = true
 bald-par.workspace = true
-bald-input-cache-format.workspace = true
+bald-cache-output-identity.workspace = true
 bald-output-digest.workspace = true
 bald-input-name.workspace = true
 

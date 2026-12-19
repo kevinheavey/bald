@@ -3,7 +3,7 @@ use bald_elf_ppc64::{
     R_PPC64_ADDR16_HIGHER34, R_PPC64_ADDR16_HIGHESTA34, R_PPC64_D34, R_PPC64_D34_HA30, R_PPC64_D34_LO,
     R_PPC64_REL16DX_HA, field34, patch34,
 };
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 mod tls;
 use anyhow::{Result, bail};
 use bald_elf_abi::Rela;

@@ -1,7 +1,7 @@
 //! LLD evaluates linker-defined aliases after choosing native IFUNC addresses.
-use bald_got_types::GotTarget;
+use bald_got_key::GotTarget;
 use bald_input_types::{FileRef, GlobalId, InputSymbolId};
-use bald_layout_types::{IpltSlotId, IpltTable};
+use bald_iplt_table::{IpltSlotId, IpltTable};
 use bald_resolve_types::Resolution;
 use rustc_hash::FxHashMap;
 
@@ -58,9 +58,9 @@ fn unify_origins(iplt: &mut IpltTable, mut origin: impl FnMut(GotTarget) -> Opti
 #[cfg(test)]
 mod tests {
     use super::unify_origins;
-    use bald_got_types::GotTarget;
+    use bald_got_key::GotTarget;
     use bald_input_types::{FileId, GlobalId, InputSymbolId, SymbolId};
-    use bald_layout_types::IpltTable;
+    use bald_iplt_table::IpltTable;
 
     #[test]
     fn ranked_aliases_share_slots_without_coalescing_native_aliases() {

@@ -1,9 +1,16 @@
 # Composing Kani proofs across linker stages
 
+> **Deleted (2026-12-19):** X03, X06–X09, X19, X37–X38, X63, X65–X67,
+> X71–X75, X81, X86–X87, X100, X104–X105, X112, X126–X127, X170, X183,
+> X195 and X199–X209 were removed with their Kani proofs, which kept
+> their crates over the 1,000-line limit once they stopped using
+> `include!`. Their entries below are historical, and
+> [the catalog](../scripts/kani-compositions.tsv) is current.
+
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 213 harnesses with 1,034 goals. Native
+goals. The current catalog covers 96 harnesses with 437 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -15,9 +22,9 @@ assumptions.
 
 ### Packed and explicit records in the same file
 
-[X199–X203](../crates/bald-elf-replace-tables/src/proofs/mixed.rs) follow ELF64 RELA records through encoding,
+X199–X203 follow ELF64 RELA records through encoding,
 binding, the relative prefix, architecture selection and mixed RELR/RELA
-application. [X204–X208](../crates/bald-elf-replace-tables/src/proofs/compact.rs) cover admission, hole filling,
+application. X204–X208 cover admission, hole filling,
 append indices and tail donors during in-place replacement.
 The [mixed relocation checks](relr-mixed-kani.md) document the exact bounds
 and their relationship to [the general proofs](relr-pipeline.md).
@@ -40,7 +47,7 @@ down and skip a one-byte write.
 [X178–X182](../crates/bald-elf-replace-image/tests/relr_mapping.rs)
 check first-match translation, file and zero-fill extents, separation,
 table bounds and dynamic lookup. They use two program headers or three
-dynamic entries. [X183](../crates/bald-elf-replace-relr/src/published.rs) recovers two mapped addends
+dynamic entries. X183 recovers two mapped addends
 from a literal and bitmap. Mutations reverse header or tag precedence,
 use memory size for the file, alias two offsets, clip a short table
 or exchange the two dynamic destinations.
@@ -71,11 +78,11 @@ X100 checks both loops in the [RELR encoder](../crates/bald-elf-relr/src/lib.rs)
 by induction on completed scans. Every scan that consumes sites produces
 one word in order. Kani checks the word at any output index, strict
 progress on both back edges and complete consumption at exit. The
-[proof](../crates/bald-elf-relr/src/window/traversal.rs) abstracts scan
+proof abstracts scan
 results and vector storage. The replay forces the lowest payload bit
 on in every bitmap, preserving the tag and word count.
 
-[X104 and X105](../crates/bald-elf-relr/src/window/scans.rs) check the
+X104 and X105 check the
 scan results used in X100. X104 consumes exactly the literal and its
 duplicates. X105 stops before the first site outside the bitmap and
 checks the entire payload and cursor advance. Each iteration uses a
@@ -84,7 +91,7 @@ assumes standard slice indexing and sorted, even, in-width input. The
 mutations skip a site after a duplicate and end a paired scan early
 once the index exceeds 65,535.
 
-[X126 and X127](../crates/bald-elf-relr/src/window/loader.rs) check the
+X126 and X127 check the
 encoder and a loader together. At every loop head a site in the consumed
 prefix has either been visited once or has a pending bit. The loader
 observes only pushed words, with a wide cursor. The same assumptions
@@ -136,7 +143,7 @@ retry from another table failed the same-size native case.
 
 ### Which sites enter RELR
 
-[One x86-64 PIE input](../crates/bald-reloc/src/packing.rs) has
+[One x86-64 PIE input](../crates/bald-relr-collect/src/packing.rs) has
 a prefix deletion and an 8-bit original offset, deletion size and placement
 shift. The harness compares the collector's section and coordinate checks
 with the RELA writer's decision and independent arithmetic. It varies
@@ -157,7 +164,7 @@ that a host loader maps these addresses.
 
 ### Two edits to a packed table
 
-[The rewrite proofs](../crates/bald-elf-replace-relr/src/proofs.rs) supply
+The rewrite proofs supply
 a parsed dynamic table and a single linear file mapping. They change A,B
 to A,C and then B,C at three fixed adjacent addresses. The first table
 moves in the file. The second edit consumes the first edit's decoded
@@ -249,7 +256,7 @@ and refuses an overlap and a pending route.
 
 ## Branch reach after inserting a thunk
 
-[One batch](../crates/bald-layout-veneer/src/tests.rs) has an
+[One batch](../crates/bald-veneer-islands/src/tests.rs) has an
 external call, a backward branch and a call at the exclusive batch end.
 Kani varies the first call offset (128 to 380 in steps of four), call gap
 (4 to 60 in steps of four), 16 slack values and two ownership cases. It
@@ -413,7 +420,7 @@ They do not model arbitrary ELF parsing or prove that all edits succeed.
 The [audit of 100 fixes](kani-regression-audit.md) records the frozen
 baseline, individual faults and remaining gaps.
 
-* [X37–X38](../crates/bald-layout-script-segments/src/proofs.rs) cover
+* X37–X38 cover
   placement inside a declared ELF LOAD. X37 checks any allocated member
   after any 128-bit cursor, distinguishing address and file overflow.
   Only TLS NOBITS leaves the cursor unchanged, even across an alignment
@@ -609,7 +616,7 @@ does not unwind the entire linker over an unbounded input.
   for every possible byte-slice extent, one to ten consumed bytes and any
   64-bit declared size. It checks the absolute end and acceptance without
   allocating a large image. Section discovery precedes these checks.
-* [X86–X87](../crates/bald-layout-script-segments/tests/kani/at.rs)
+* X86–X87
   start with one selected file-backed member. X86 selects either of two
   GNU LOADs. The other AT expression can be independent or absent.
   It covers all FILEHDR and PHDRS combinations for
@@ -775,7 +782,7 @@ does not unwind the entire linker over an unbounded input.
   destination. A second move on another pair of names must be refused without
   disturbing either pair or disarming the original rollback.
 
-* [X112](../crates/bald-elf-replace-tables/src/proofs.rs) starts with supplied
+* X112 starts with supplied
   alignment maxima for initialized and zeroed TLS, each any power of two
   representable in 64 bits. It checks placement under both GNU and LLD rules,
   optional template replacement and encoding after `refresh_tls`. A lookup model
@@ -1114,7 +1121,7 @@ missing GNU bloom probe.
   candidate ID for that directory. This checks search order independently
   of path spelling.
 
-* [X170](../crates/bald-wasm-replace-image/src/local_proofs.rs) checks
+* X170 checks
   recording and reclaiming local function slots across two units with arbitrary
   body indices, either insertion order and up to three definitions of the first
   key. Once ambiguous, it must stay ambiguous without disturbing the other key.
@@ -1226,7 +1233,7 @@ missing GNU bloom probe.
   sole external and advertised symbols. Every pair of members must have disjoint
   definitions, even when both members are unreferenced.
 
-* [X195](../crates/bald-layout-script-segments/tests/kani/empty.rs) checks the
+* X195 checks the
   GNU section sort and the resulting LOAD boundary for a retained empty NOBITS
   and nonempty PROGBITS at the same address for any representable power-of-two
   page size. Script order, write and execute permissions, separate-code policy
@@ -1261,7 +1268,7 @@ missing GNU bloom probe.
 
 ## Revisiting the final five entries
 
-* [X209](../crates/bald-layout-script-segments/tests/kani/pages.rs) checks all
+* X209 checks all
   64-bit script page sizes. Admission must preserve a nonzero power of two or return
   the original invalid value for the diagnostic. For two ordered file bytes with
   equal permissions, GNU demand-paged LOAD splitting must agree with an independent

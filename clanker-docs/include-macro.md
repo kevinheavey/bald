@@ -75,3 +75,16 @@ remaining user, which removed another 115 uses. After that, 93 uses remain in
 are unit and integration tests reaching into `src/`, and production files
 split into fragments. Git history keeps the deleted proofs if Kani work
 resumes.
+
+## Tests kept outside `src/` by `include!`
+
+Many `mod tests { include!("../tests/unit/x.rs") }` wrappers kept unit tests
+and Kani proofs out of `src/`, which is all that
+`scripts/check-crate-size.py` counts. They were evading the 1,000-line limit.
+Turning them into real modules took 22 crates over it. The user chose to
+split those crates rather than exempt tests from the count, and to delete the
+Kani proofs in them (see the accounting note in `kani-roadmap.md`). That
+added 19 small crates, and the baseline fell to 58 uses in 42 files. When a
+crate's tests can't stay in its `src/` because of the limit, split the crate.
+Don't move the tests to `tests/` behind `include!`, and don't widen visibility
+only so that integration tests can reach private items.

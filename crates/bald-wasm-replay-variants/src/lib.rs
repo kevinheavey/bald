@@ -2,7 +2,6 @@
 //! signature variants, and what the replay decided for names IR defines.
 #![forbid(unsafe_code)]
 use anyhow::Result;
-use bald_wasm_load_order::load_order;
 use bald_wasm_object::object::Object;
 use bald_wasm_resolution::link::same_function_type;
 use hashbrown::{HashMap, HashSet};
@@ -126,7 +125,7 @@ pub fn met_variants(
 /// regular and Thin LTO both keep the last prevailing copy), and the first
 /// duplicate wasm-ld reports for it.
 pub fn met_verdicts(
-    order: &load_order::Order,
+    order: &bald_wasm_load_order_types::Order,
     objects: &[Object<'_>],
     lto: &bald_wasm_lto::lto::Lto<'_>,
     names: &bald_wasm_names::names::Names<'_>,

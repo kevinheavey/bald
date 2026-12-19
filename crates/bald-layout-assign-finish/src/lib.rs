@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use bald_got_types::GotTarget;
+use bald_got_key::GotTarget;
 use rustc_hash::FxHashMap;
 
 use bald_elf_abi::Sym;

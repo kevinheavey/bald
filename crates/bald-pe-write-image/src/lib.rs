@@ -10,7 +10,7 @@ use bald_pe_write_plan::{aligned_size, output_range};
 use bald_pe_write_prepare::{IdataSection, Prepared};
 use bald_pe_write_reloc::imports::write_import_thunk;
 
-use bald_pe_image_layout::layout::ImageLayout;
+use bald_pe_image_section_layout::ImageLayout;
 use bald_pe_image_layout::symbols::ImportAddresses;
 
 pub fn build(

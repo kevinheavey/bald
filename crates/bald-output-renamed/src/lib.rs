@@ -264,7 +264,7 @@ mod tests {
     }
 
     fn large_renamed_output(par: &bald_par::Par) {
-        use bald_input_cache_format::CacheOutputIdentity;
+        use bald_cache_output_identity::CacheOutputIdentity;
         let dir = tempfile::tempdir().unwrap();
         let (tmp, app) = (dir.path().join("big.tmp"), dir.path().join("big"));
         std::fs::File::create(&tmp).unwrap().set_len(MAX_BYTES + 1).unwrap();

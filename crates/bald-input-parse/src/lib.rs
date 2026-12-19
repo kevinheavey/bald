@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
-use bald_dynamic::validate_elf_string_table;
 use bald_elf_abi::{Ehdr, Shdr, Sym};
+use bald_elf_string_table::validate_elf_string_table;
 use bald_elf_types::{
     Arch, EI_OSABI, EI_TRANSCODED_MSB, EI_WIDENED_ELF32, ELFCLASS32, ELFDATA2MSB, ELFOSABI_GNU, ET_REL, GRP_COMDAT,
     SHF_COMPRESSED, SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, SHT_AARCH64_ATTRIBUTES, SHT_CREL, SHT_GROUP,

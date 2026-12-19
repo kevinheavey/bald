@@ -6,7 +6,52 @@ use options_shared::{check_programs, fixtures, loader, symbols};
 use serde_json::json;
 use std::{collections::BTreeSet, fs, path::Path};
 
-include!("options_shared/version_cases.rs");
+type Patterns = &'static [&'static str];
+const CASES: &[(&str, Patterns, Patterns)] = &[
+    ("", &["api_alpha", "api_beta"], &["*"]),
+    ("V1", &["\"api_alpha\"", "\"helper_one\""], &["*"]),
+    ("V1", &["api_*"], &["*"]),
+    ("V1", &["api_[ab]*", "helper_one"], &["*"]),
+    ("V1", &["api_?????", "helper_?ne"], &["*"]),
+    ("V1", &["api_*"], &["api_gamma", "helper_*", "*"]),
+    ("V1", &["api_alpha", "helper_*"], &["api_*", "*"]),
+    ("V1", &["api_*"], &["api_a*", "*"]),
+    ("V1", &["api_a*"], &["api_*", "*"]),
+    ("V1", &["api_?????"], &["api_*", "*"]),
+    ("V1", &["api_[ab]*"], &["api_a*", "*"]),
+    ("V1", &["api_a*"], &["api_[ab]*", "*"]),
+    ("V1", &["helper_???"], &["helper_*", "*"]),
+];
+const MULTI: &[(Patterns, Patterns)] = &[
+    (&["api_*"], &["api_a*"]),
+    (&["api_a*"], &["api_*"]),
+    (&["helper_*"], &["helper_???"]),
+    (&["api_[ab]*"], &["api_*"]),
+    (&["api_alpha", "helper_one"], &["api_beta", "api_gamma", "helper_two"]),
+];
+const POOL: Patterns = &[
+    "api_alpha",
+    "api_beta",
+    "api_gamma",
+    "helper_one",
+    "helper_two",
+    "private_hidden",
+    "*",
+    "api_*",
+    "helper_*",
+    "private_*",
+    "*_one",
+    "*a*",
+    "api_?????",
+    "helper_?ne",
+    "private_??????",
+    "api_[ab]*",
+    "api_[a-c]*",
+    "api_[!g]*",
+    "api_[^g]*",
+    "helper_[ot]*",
+    "[ahp]*",
+];
 const EXPORTS: [(&str, u32); 6] = [
     ("api_alpha", 3),
     ("api_beta", 5),

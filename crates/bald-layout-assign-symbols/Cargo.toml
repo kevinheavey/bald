@@ -9,12 +9,13 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-iplt-table.workspace = true
 bald-par.workspace = true
 bald-arithmetic.workspace = true
 bald-layout-user-placement.workspace = true
 bald-layout-insert-contract.workspace = true
 bald-script-sections.workspace = true
-bald-got-types.workspace = true
+bald-got-key.workspace = true
 bald-layout-script-types.workspace = true
 bald-layout-segments.workspace = true
 bald-elf-ppc32.workspace = true

@@ -3,8 +3,8 @@ mod indexed;
 pub mod object_only;
 use anyhow::{Context, Result, anyhow, bail};
 
-use bald_dynamic::validate_elf_string_table;
 use bald_elf_abi::{Shdr, Sym};
+use bald_elf_string_table::validate_elf_string_table;
 use bald_elf_types::{
     SHF_GROUP, SHN_COMMON, SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX, STB_WEAK,
 };

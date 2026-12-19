@@ -1,7 +1,8 @@
 #![cfg(kani)]
 
 use bald_elf_types::Arch;
-use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
+use bald_got_types::GotTable;
 use bald_input_types::{FileId, GlobalId, SectionRelocationId};
 use bald_layout_dyn_init::configure_dynamic_flags;
 

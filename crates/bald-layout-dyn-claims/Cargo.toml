@@ -9,6 +9,7 @@ repository.workspace = true
 description.workspace = true
 
 [dependencies]
+bald-iplt-table.workspace = true
 bald-script-claim.workspace = true
 bald-par.workspace = true
 bald-binary-read.workspace = true

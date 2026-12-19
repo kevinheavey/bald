@@ -20,7 +20,7 @@ use bald_elf_types::{
     R_AARCH64_TLSLE_LDST128_TPREL_LO12, R_AARCH64_TLSLE_LDST128_TPREL_LO12_NC, R_AARCH64_TLSLE_MOVW_TPREL_G2,
     R_AARCH64_TSTBR14, SHF_WRITE,
 };
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{FileId, ObjectFile, SymbolId};
 use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;

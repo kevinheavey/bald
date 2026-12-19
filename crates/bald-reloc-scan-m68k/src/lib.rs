@@ -11,7 +11,7 @@
 use anyhow::Result;
 use bald_elf_abi::Rela;
 use bald_elf_m68k::{GOT_SYMBOL, Op, R_68K_32, R_68K_NONE, R_68K_PC32, R_68K_TLS_LDO32, classify, rtype_name};
-use bald_got_types::GotEntry;
+use bald_got_key::GotEntry;
 use bald_input_types::{FileId, ObjectFile};
 use bald_layout_placement::ScanTargets;
 use bald_reloc_records::Relocations;
@@ -156,7 +156,8 @@ pub fn arrange_got(
     got: &mut bald_got_types::GotTable,
     live: impl Fn(usize, usize) -> bool,
 ) -> Result<()> {
-    use bald_got_types::{GotTarget, M68kWidth};
+    use bald_got_key::GotTarget;
+    use bald_got_types::M68kWidth;
     let mut widths = rustc_hash::FxHashMap::<GotEntry, M68kWidth>::default();
     for (file, object) in files.iter().enumerate() {
         for section in 0..object.sections.len() {

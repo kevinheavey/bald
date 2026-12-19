@@ -1,5 +1,6 @@
 //! A bounded index for dense address demands from one input symbol namespace.
-use crate::{AddressSlot, GotEntry, GotTarget};
+use crate::AddressSlot;
+use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::FileId;
 #[derive(Clone)]
 pub(super) struct Slots {

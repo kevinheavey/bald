@@ -7,7 +7,7 @@ use bald_aarch64_pauth::{
     R_AARCH64_AUTH_TLSDESC_ADD_LO12, R_AARCH64_AUTH_TLSDESC_ADR_PAGE21, R_AARCH64_AUTH_TLSDESC_CALL,
     R_AARCH64_AUTH_TLSDESC_LD64_LO12,
 };
-use bald_got_types::GotEntry;
+use bald_got_key::GotEntry;
 use bald_input_types::{InputSymbolId, SymbolId};
 use bald_output_apply_aarch64::{ApplyInput, apply as ordinary_apply};
 use bald_output_apply_types::site::Site;

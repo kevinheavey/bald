@@ -1,7 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_input_cache_format::{
-    CacheHeader, CacheOutputIdentity, OUTPUT_DIGEST_LEN, OutputDigest, recorded::StrictChurn,
-};
+use bald_cache_output_identity::{CacheOutputIdentity, OUTPUT_DIGEST_LEN, OutputDigest};
+use bald_input_cache_format::{CacheHeader, recorded::StrictChurn};
 use bald_input_name::{MetadataIdentity, NameHashContext};
 use std::num::NonZeroU64;
 

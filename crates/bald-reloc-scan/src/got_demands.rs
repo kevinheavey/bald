@@ -1,5 +1,5 @@
 //! Dense address and initial-exec GOT demands need bits instead of hashing.
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 pub(super) fn dense_addresses(items: &mut Vec<GotEntry>) -> bool {
     let complete = if let Some(GotEntry::Addr(GotTarget::Local(file, _))) = items.first().copied() {
         classified(items, |entry| {

@@ -26,7 +26,7 @@ pub fn patch(par: &bald_par::Par, request: &PatchRequest<'_, '_, '_>, changes: &
         prepare_dense(par, request, file, writes)
     };
     #[cfg(target_os = "macos")]
-    let writer = Some(&early as &bald_macho_patch_proof::EarlyBody<'_, _>);
+    let writer = Some(&early as &bald_macho_patch_pages::EarlyBody<'_, _>);
     #[cfg(not(target_os = "macos"))]
     let writer = None;
     let plan = bald_macho_patch_proof::prove(par, request.context, cache_path, request.output, changes, writer)?;

@@ -1,6 +1,6 @@
 //! Retain sparse image extents without writing their reserved zero-filled gaps.
 #![cfg(target_os = "linux")]
-use bald_input_cache_format::CacheOutputIdentity;
+use bald_cache_output_identity::CacheOutputIdentity;
 use bald_input_name::metadata_identity;
 use std::fs::{File, Metadata};
 use std::io::{self, Seek as _};
@@ -324,7 +324,7 @@ mod tests {
         let kept = directory.path().join("kept");
         std::fs::write(&output, b"original").unwrap();
         let md = std::fs::metadata(&output).unwrap();
-        let seal = bald_input_cache_format::CacheOutputIdentity::of(&md, bald_input_name::metadata_identity(&md));
+        let seal = bald_cache_output_identity::CacheOutputIdentity::of(&md, bald_input_name::metadata_identity(&md));
         bald_test_support_par::par(|par| copy(par, &output, &kept, Some(seal), &[], false, None)).unwrap();
         std::thread::sleep(Duration::from_millis(20));
         std::fs::write(&output, b"modified").unwrap();

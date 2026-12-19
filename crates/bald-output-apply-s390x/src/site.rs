@@ -4,7 +4,7 @@
 //! predicates.
 
 use anyhow::Result;
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_key::{GotEntry, GotTarget};
 
 use bald_elf_abi::Rela;
 use bald_elf_s390x::{

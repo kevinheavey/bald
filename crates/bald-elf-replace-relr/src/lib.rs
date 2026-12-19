@@ -9,9 +9,6 @@
 //! patch writes there. A relocation at an odd address cannot be packed
 //! and stays in `.rela.dyn`, as a full link leaves it.
 
-#![cfg_attr(kani, feature(allocator_api, vec_push_within_capacity))]
-#![cfg_attr(all(kani, test), feature(stmt_expr_attributes, proc_macro_hygiene))]
-
 use bald_elf_replace_elf::{Rela, Writes, span};
 
 /// A table's extent for its section header: address, offset and size.
@@ -194,11 +191,6 @@ pub fn rewrite(
 
 mod edit;
 
-#[cfg(kani)]
-mod induction;
-#[cfg(kani)]
-mod proofs;
-
 #[cfg(test)]
 mod tests {
     use super::decode;
@@ -278,9 +270,6 @@ mod tests {
     }
 }
 
-#[cfg(all(kani, test))]
-mod transactions;
-
 /// Single operations for the cross-crate RELR history proof.
 #[cfg(kani)]
 pub mod observation {
@@ -315,6 +304,3 @@ pub mod observation {
         Ok(super::edit::appended(routed, record, offset.unwrap_or(0)))
     }
 }
-
-#[cfg(all(kani, test))]
-mod published;

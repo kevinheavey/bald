@@ -53,7 +53,7 @@ pub fn selected(total: usize, largest: usize) -> bool {
         if inherited != Some(8) {
             return false;
         }
-        class::<8>(total, largest, shape, inherited, bald_pool_topology::cache::shared_last_level_bytes())
+        class::<8>(total, largest, shape, inherited, bald_last_level_cache::shared_last_level_bytes())
     }
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     {

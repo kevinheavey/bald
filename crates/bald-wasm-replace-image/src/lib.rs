@@ -2,8 +2,6 @@
 //! table entries and data are.
 pub mod append;
 pub mod edit;
-pub mod filler;
-pub mod strings;
 
 use bald_wasm_replace_check::indices::{FunctionIndex, TableSlot};
 use bald_wasm_room::{Section, uleb};
@@ -367,8 +365,8 @@ pub fn find_local(locals: &LocalFunctions<'_>, unit: &str, name: &str) -> Option
     locals.get(&local_key(unit, name)).copied().flatten()
 }
 
-#[cfg(any(kani, test))]
-mod local_proofs;
+#[cfg(test)]
+mod local_tests;
 
 /// `name`'s place in `map` (functions or data, by name: place and object)
 /// where an object not `replaced` defines it: a definition only a replaced
@@ -381,5 +379,5 @@ pub fn kept<T: Copy>(
     map.get(name).copied().flatten().filter(|&(_, o)| !replaced.contains(&o)).map(|(at, _)| at)
 }
 
-#[cfg(any(test, kani))]
-mod offset_proofs;
+#[cfg(test)]
+mod offset_tests;

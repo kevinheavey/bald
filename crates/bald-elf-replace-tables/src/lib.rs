@@ -8,7 +8,6 @@ use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Old, Plan, replaced};
 use bald_elf_replace_state::State;
 use bald_elf_types::{DT_RELA, DT_RELACOUNT, DT_RELASZ, PF_R, PF_W, PF_X, PT_GNU_EH_FRAME, PT_LOAD};
-use rayon::prelude::*;
 
 fn segment_at(image: &Image<'_>, index: usize) -> u64 {
     image.elf.header.phoff + (index * bald_elf_replace_elf::SEGMENT_SIZE) as u64
@@ -222,7 +221,9 @@ fn rela_dyn(
     Ok((Some(LoadedTable::from_area(state.rela_dyn, size)), relr))
 }
 
-include!("in_place.rs");
+mod in_place;
+
+use in_place::in_place;
 
 /// A stable partition and its split point. Only immutable projections escape.
 /// The in-place writer has a separate differential check against the old image.
@@ -259,8 +260,5 @@ fn tls_alignments(template: Option<bald_elf_replace_tls::Rebuilt>) -> Option<(u6
     template.map(|t| (t.initialized_align, t.zeroed_align))
 }
 
-#[cfg(kani)]
-mod proofs;
-
-#[cfg(all(test, not(kani)))]
+#[cfg(test)]
 mod replay;

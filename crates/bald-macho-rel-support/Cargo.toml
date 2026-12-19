@@ -11,8 +11,6 @@ rust-version.workspace = true
 [dependencies]
 bald-binary-read.workspace = true
 bald-error.workspace = true
-bald-name-table.workspace = true
-hashbrown.workspace = true
 anyhow.workspace = true
 bytemuck.workspace = true
 rustc-hash.workspace = true
@@ -23,10 +21,7 @@ bald-macho-core.workspace = true
 bald-macho-debug.workspace = true
 bald-macho-input.workspace = true
 bald-macho-ids.workspace = true
-
-[[bench]]
-name = "strtab"
-harness = false
+bald-macho-rel-strtab.workspace = true
 
 [lints]
 workspace = true

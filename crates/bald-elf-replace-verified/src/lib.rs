@@ -1,6 +1,7 @@
 //! Unchanged-member proofs without any re-placed output geometry.
+use bald_cache_output_identity::CacheOutputIdentity;
 use bald_elf_replace_state::State;
-use bald_input_cache_format::{CacheHeader, CacheOutputIdentity, Loaded};
+use bald_input_cache_format::{CacheHeader, Loaded};
 use bald_input_cache_state::CacheCommit;
 use bald_input_fingerprint::probe_hash;
 use std::io::{Read as _, Write as _};
@@ -81,7 +82,7 @@ fn ledgers_bind_generation_output_and_every_encoded_byte() {
     assert!(decode(&data, [8; 16], output).is_none());
     let moved = CacheOutputIdentity::new(output.identity(), 790);
     assert!(decode(&data, [7; 16], moved).is_none());
-    let resealed = output.with_digest(Some(bald_input_cache_format::OutputDigest::new(None, [3; 20])));
+    let resealed = output.with_digest(Some(bald_cache_output_identity::OutputDigest::new(None, [3; 20])));
     assert!(decode(&data, [7; 16], resealed).is_none());
     for i in 0..data.len() {
         let mut damaged = data.clone();
