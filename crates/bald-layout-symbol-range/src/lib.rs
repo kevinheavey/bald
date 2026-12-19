@@ -92,23 +92,17 @@ fn array_fallback(
     image_end: u64,
     data_dot: u64,
 ) -> u64 {
-    let rank = bald_layout_script_order::rank::section_rank(
-        name,
-        bald_elf_types::SHF_ALLOC
-            | bald_elf_types::SHF_WRITE
-            | if name == b".tdata" { bald_elf_types::SHF_TLS } else { 0 },
-        bald_elf_types::SHT_PROGBITS,
-    );
+    let rank = writable_rank(name);
     if matches!(name, b".preinit_array" | b".init_array" | b".fini_array" | b".tdata") {
         return outsecs
             .iter()
             .filter(|s| {
                 s.flags & (bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_WRITE)
                     == bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_WRITE
-                    && !(s.flags & bald_elf_types::SHF_TLS != 0 && s.is_nobits())
                     && u32::from(s.rank) < rank
             })
-            .map(|s| s.addr + s.size)
+            // `.tbss` takes no room: GNU's dot after it is its (aligned) start.
+            .map(|s| if s.flags & bald_elf_types::SHF_TLS != 0 && s.is_nobits() { s.addr } else { s.addr + s.size })
             .max()
             .unwrap_or(data_dot)
             .max(data_dot);
@@ -119,6 +113,46 @@ fn array_fallback(
         .map(|s| s.addr)
         .min()
         .unwrap_or(image_end)
+}
+
+/// The default-script rank of a writable section named `name`.
+fn writable_rank(name: &[u8]) -> u32 {
+    bald_layout_script_order::rank::section_rank(
+        name,
+        bald_elf_types::SHF_ALLOC
+            | bald_elf_types::SHF_WRITE
+            | if name == b".tdata" { bald_elf_types::SHF_TLS } else { 0 },
+        bald_elf_types::SHT_PROGBITS,
+    )
+}
+
+/// The `.symtab` section of a missing array's bound when the section before
+/// the array is `.tdata` or `.tbss`. GNU ld's `_bfd_nearby_section` keeps an
+/// excluded output section's symbols with the preceding section when it and
+/// the following one differ in being TLS or loaded, so the bounds belong to
+/// the TLS section, not to the address that happens to follow it (which is
+/// nowhere in a non-TLS section when `.tbss` ends the TLS image). `indices`
+/// are the output section indices, 0 for sections not written. Only for GNU's
+/// built-in script (`gnu`).
+#[cold]
+pub fn gnu_missing_array_tls_owner(
+    gnu: bool,
+    name: &[u8],
+    outsecs: &[bald_layout_merge_types::OutputSection],
+    order: &[bald_layout_merge_types::OutputSectionId],
+    indices: &[u32],
+) -> Option<u32> {
+    let array = array_section(name).filter(|_| gnu)?;
+    if outsecs.iter().any(|s| s.name.as_ref() == array && s.size != 0) {
+        return None;
+    }
+    let rank = writable_rank(array);
+    let (previous, index) = order
+        .iter()
+        .rev()
+        .map(|&id| (&outsecs[id], indices.get(id.index()).copied().unwrap_or(0)))
+        .find(|&(s, index)| s.flags & bald_elf_types::SHF_ALLOC != 0 && u32::from(s.rank) < rank && index != 0)?;
+    (previous.flags & bald_elf_types::SHF_TLS != 0).then_some(index)
 }
 
 /// Resolve an evaluated script owner without recomputing any expressions.

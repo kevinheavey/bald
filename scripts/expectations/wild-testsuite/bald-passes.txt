@@ -1373,7 +1373,9 @@ elf/x86_64/tls-local-dynamic/gcc-large-local-dynamic
 elf/x86_64/tls-local-dynamic/gcc-no-relax
 elf/x86_64/tls-local-exec/pie
 elf/x86_64/tls-segment-align/compress-debug
+elf/x86_64/tls-segment-align/compress-debug-static
 elf/x86_64/tls-segment-align/dynamic
+elf/x86_64/tls-segment-align/static
 elf/x86_64/tls-variant/gcc
 elf/x86_64/tls-variant/gcc-shared
 elf/x86_64/tls/global-dynamic-0

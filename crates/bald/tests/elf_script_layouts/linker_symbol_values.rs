@@ -339,3 +339,57 @@ fn a34_symval_12_gnu_static_executable_ignores_version_script_locals() {
         }
     }
 }
+
+/// The output section named `name` and its address.
+fn section_addr(image: &Path, name: &str) -> u64 {
+    readelf(&["-S", "-W"], image)
+        .lines()
+        .find_map(|line| {
+            let (_, rest) = line.trim_start().strip_prefix('[')?.split_once(']')?;
+            let fields: Vec<&str> = rest.split_whitespace().collect();
+            (fields.first() == Some(&name)).then(|| u64::from_str_radix(fields[2], 16).unwrap())
+        })
+        .unwrap_or_else(|| panic!("no {name} in {image:?}"))
+}
+
+/// With no `.preinit_array`, `.init_array` or `.fini_array`, GNU ld 2.44's
+/// default script leaves the arrays' bounds at the dot after `.tdata` and
+/// `.tbss` (`.tbss` takes no room: the dot is its aligned start) and gives
+/// them to the TLS section before the removed array (`_bfd_nearby_section`),
+/// not `SHN_ABS`: the Wild suite's `tls-segment-align` static links. Checked
+/// against the reference GNU ld as (section, offset in it), which no layout
+/// difference changes, in static, PIE and static-PIE links.
+#[test]
+fn a34_symval_13_gnu_missing_array_bounds_after_tls_belong_to_the_tls_section() {
+    let t = &scratch_dir();
+    let names = [
+        "__preinit_array_start",
+        "__preinit_array_end",
+        "__init_array_start",
+        "__init_array_end",
+        "__fini_array_start",
+        "__fini_array_end",
+    ];
+    let reference = bald_test_support_host_tools::gnu_ld();
+    let tdata = ".section .tdata,\"awT\",@progbits\n.quad 5\n";
+    let tbss = ".section .tbss,\"awT\",@nobits\n.balign 256\n.zero 32\n";
+    for (case, tls) in [("tdata", tdata.to_string()), ("tbss", tbss.to_string()), ("both", format!("{tdata}{tbss}"))] {
+        gas(t, case, &format!("{START}.data\n.quad {}\n{tls}", names.join(", ")));
+        let object = format!("{case}.o");
+        for mode in [&[][..], &["-pie"], &["-static", "-pie", "--no-dynamic-linker"]] {
+            let args: Vec<&str> = mode.iter().copied().chain([object.as_str(), "-o"]).collect();
+            linked(t, "ld", &[&args[..], &["bald"]].concat());
+            Command::new(&reference).current_dir(t).args(&args).arg("gnu").checked_output();
+            for name in names {
+                let placed = |image: &str| {
+                    let image = t.join(image);
+                    let e = entry(&image, false, name);
+                    assert_ne!(e.section, "ABS", "{case} {mode:?} {image:?} {name}: {e:?}");
+                    let offset = e.value - section_addr(&image, &e.section);
+                    (e.section, offset)
+                };
+                assert_eq!(placed("bald"), placed("gnu"), "{case} {mode:?} {name}");
+            }
+        }
+    }
+}
