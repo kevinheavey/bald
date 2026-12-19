@@ -633,6 +633,36 @@ fn orphan_handling_reports_sections_the_script_did_not_name() {
     assert!(!section_table(&exe).iter().any(|(n, _, _)| n == ".weird"), "discard left the orphan in place");
 }
 
+/// An input no pattern takes is an orphan even when the script names its
+/// output section: `.eh_frame : { *crt*.o(.eh_frame) }` leaves this
+/// object's `.eh_frame` to orphan placement, and GNU ld (like lld) reports it.
+#[test]
+fn orphan_handling_reports_inputs_a_named_output_does_not_take() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.compile("o.c", "void _start(void){}\n", &["-fno-pic", "-fasynchronous-unwind-tables"]);
+    let script = t.write(
+        "o.ld",
+        "SECTIONS {\n  . = 0x400000;\n  .eh_frame : { *crt*.o(.eh_frame) }\n  .text : { *(.text*) }\n}\n",
+    );
+    let sc = script.to_str().unwrap().to_string();
+    let (_, out) = t.link(&["-T", &sc, "--orphan-handling=warn"]);
+    assert_success(&out);
+    assert_stderr_has(&out, "orphan section `.eh_frame' from");
+    let (_, out) = t.link(&["-T", &sc, "--orphan-handling=error"]);
+    assert!(!out.status.success(), "error mode must fail the link");
+    assert_stderr_has(&out, "unplaced orphan section `.eh_frame' from");
+    if let Some(ld) = system_ld() {
+        let gnu = Command::new(ld)
+            .args(["-T", &sc, "--orphan-handling=warn"])
+            .arg(&obj)
+            .arg("-o")
+            .arg(t.path("gnu"))
+            .output()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&gnu.stderr).contains("orphan section `.eh_frame' from"), "{gnu:?}");
+    }
+}
+
 /// `--dependency-file` lists every input the link opened — including the
 /// ones only the linker knows, which is the point — in a rule make accepts.
 #[test]

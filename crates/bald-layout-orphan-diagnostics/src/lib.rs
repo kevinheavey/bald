@@ -139,6 +139,60 @@ fn report_with(
     Ok(())
 }
 
+/// The inputs no pattern of the script takes that still land in an output
+/// section the script names (`.eh_frame : { *crt*.o(.eh_frame) }` leaves
+/// the other objects' `.eh_frame`): GNU ld and lld report each as an orphan,
+/// though `report` passes the output by its name.
+#[cold]
+pub fn report_unmatched_inputs(
+    diagnostics: &bald_args_diagnostics::Diagnostics,
+    sc: &Sections,
+    files: &[bald_input_types::FileRef<'_>],
+    placements: &[&mut [bald_layout_placement::Placement]],
+    handling: OrphanHandling,
+) -> usize {
+    if !matches!(handling, OrphanHandling::Warn | OrphanHandling::Error) {
+        return 0;
+    }
+    let mut count = 0;
+    for (file, placed) in files.iter().zip(placements) {
+        for (index, section) in file.sections.iter().enumerate().skip(1) {
+            let name = file.section_name(section);
+            if placed.get(index).is_none_or(|p| p.out_sec == bald_layout_placement::DROPPED)
+                || !named(sc, name)
+                || sc.place(file.name, name, section.sh_flags).is_some()
+            {
+                continue;
+            }
+            count += 1;
+            let name = String::from_utf8_lossy(name);
+            if handling == OrphanHandling::Error {
+                eprintln!("bald: error: unplaced orphan section `{name}' from `{}'", file.name);
+            } else {
+                diagnostics.warn(format_args!(
+                    "orphan section `{name}' from `{}' being placed in section `{name}'",
+                    file.name
+                ));
+            }
+        }
+    }
+    count
+}
+
+/// The error for `report_unmatched_inputs`'s count, once the outputs the
+/// script does not name are reported too.
+#[cold]
+pub fn unmatched_inputs_error(
+    diagnostics: &bald_args_diagnostics::Diagnostics,
+    handling: OrphanHandling,
+    count: usize,
+) -> anyhow::Result<()> {
+    if handling == OrphanHandling::Error && count != 0 && !diagnostics.recovering_errors() {
+        return Err(message(format!("{count} orphan section(s) no script pattern takes (--orphan-handling=error)")));
+    }
+    Ok(())
+}
+
 /// What a script does with the `.note.GNU-stack` a partial link makes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StackNote {

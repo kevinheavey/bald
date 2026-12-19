@@ -292,6 +292,10 @@ pub fn prepare<'link>(
         .map_or_else(Vec::new, |sc| {
             bald_layout_script_order::inputs::readonly_writable(sc, files, &placements, &outsecs)
         });
+    let handling = opts.orphan_diagnostics.handling;
+    let unmatched = opts.script.filter(|sc| sc.insert().is_none()).map_or(0, |sc| {
+        bald_layout_orphan_diagnostics::report_unmatched_inputs(diagnostics, sc, files, &placements, handling)
+    });
     let (mut order, script_anchors, restore_tls_align) = order_sections(
         diagnostics,
         &mut outsecs,
@@ -301,6 +305,7 @@ pub fn prepare<'link>(
         &input_types,
         &input_writable,
     )?;
+    bald_layout_orphan_diagnostics::unmatched_inputs_error(diagnostics, handling, unmatched)?;
     if !opts.lld && opts.image.magic == Magic::OMagic {
         for output in &mut outsecs {
             if output.name.as_ref() == b".text" {
