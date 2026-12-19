@@ -337,7 +337,11 @@ pub fn changed_objects(
                     .map(|name| String::from_utf8_lossy(name).into_owned())
                     .collect();
                 // Selection may take it over the dylib the image binds to.
-                if let Some(name) = defines.iter().find(|name| state.import(name).is_some()) {
+                // The image's own names with a GOT or thread-local pointer
+                // are imports too: those it defines are checked below.
+                if let Some(name) =
+                    defines.iter().find(|name| state.import(name).is_some() && state.global(name).is_none())
+                {
                     return Err(format!("an archive's new member defines {name}, which the image imports"));
                 }
                 let all_linked =

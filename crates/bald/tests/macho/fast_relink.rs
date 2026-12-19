@@ -913,6 +913,29 @@ fn incremental_patches_names_moved_to_a_new_unit() {
     }
 }
 
+/// A thread-local a lost unit defined, which an unchanged object reaches
+/// through its thread-local pointer, moves to a gained unit as rustc's
+/// `thread_local!` keys do. The image defines it, so it is no import the
+/// new unit could take over from a dylib: the patch links the new unit.
+#[test]
+fn incremental_patches_thread_locals_moved_to_a_new_unit() {
+    let Some(p) = Project::new() else { return };
+    let main = p.object("main.c", MAIN);
+    let scale_o = p.object("scale.c", "extern __thread int value;\nint scale(int x) { return x * 3 + value; }\n");
+    let lib = |member: &str, value: u32, by: u32| {
+        let src = format!("__thread int value = {value};\n{}", offset(by));
+        let object = renamed_object(&p, member, "unit.c", &src);
+        let lib = p.archive("liba-1234abcd.a", &[&object]);
+        std::fs::remove_file(object).unwrap();
+        lib
+    };
+    let first = lib("a-1234abcd.11jd5sivzr8zd1erlutcj6h6o.131wxgi.rcgu.o", 1, 2);
+    p.expect_no_patch(&[&main, &scale_o, &first], true);
+    p.settle();
+    let moved = lib("a-1234abcd.57lz2kx52zylzgo1gfjr55wbh.0nu6zro.rcgu.o", 4, 7);
+    check_incremental(&p, &[&main, &scale_o, &moved], true, "120\n", true);
+}
+
 /// A lost unit's demand on another member may pass to the unit that
 /// replaced it, which the patch proves once it links that unit. A member
 /// nothing demands any more is one a full link leaves out.
