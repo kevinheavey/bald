@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import platform
+import re
 import shlex
 import subprocess
 import sys
@@ -24,6 +25,38 @@ def files_outside_target(directory: Path, pattern: str) -> list[Path]:
             dirs.remove("target")
         matches.extend(Path(parent, name) for name in fnmatch.filter(dirs + files, pattern))
     return sorted(matches)
+
+
+_RUST_TOKEN = re.compile(
+    r'(?P<comment>//[^\n]*)|(?P<block>/\*)'
+    r'|(?P<raw>(?:b|c)?r(?P<hashes>\#*)"[\s\S]*?"(?P=hashes))'
+    r'|(?P<string>(?:b|c)?"(?:\\[\s\S]|[^"\\])*")'
+    r"|(?P<char>b?'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|[\s\S])|[^'\\\n])')"
+    r'|(?P<word>(?:r#)?[^\W\d]\w*)|(?P<punct>\S)'
+)
+_RUST_BLOCK = re.compile(r'/\*|\*/')
+
+
+def rust_tokens(text: str) -> list[tuple[str, int]]:
+    """Return identifiers (raw prefix dropped) and punctuation with their offsets,
+    skipping comments and string and character literals."""
+    result = []
+    position = 0
+    while match := _RUST_TOKEN.search(text, position):
+        position = match.end()
+        if match.lastgroup == "block":
+            depth = 1
+            while depth and (end := _RUST_BLOCK.search(text, position)):
+                depth += 1 if end.group() == "/*" else -1
+                position = end.end()
+            if depth:
+                break
+        elif match.lastgroup in ("word", "punct"):
+            value = match.group()
+            if match.lastgroup == "word":
+                value = value.removeprefix("r#")
+            result.append((value, match.start()))
+    return result
 
 
 def require_linux_x86_64(test) -> None:

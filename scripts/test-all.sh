@@ -214,6 +214,7 @@ guard_titles=(
     "Rust crate-size guard"
     "Wildcard-import guard"
     "Rust path-attribute guard"
+    "Rust include! guard"
     "Environment-access guard"
     "Re-export guard"
     "Git file-size guard"
@@ -229,13 +230,15 @@ uv run --managed-python --script scripts/check-wildcard-imports.py >"$guard_dir/
 guard_pids+=($!)
 uv run --managed-python --script scripts/check-path-attributes.py >"$guard_dir/3.log" 2>&1 &
 guard_pids+=($!)
-uv run --managed-python --script scripts/check-env-reads.py >"$guard_dir/4.log" 2>&1 &
+uv run --managed-python --script scripts/check-include-macros.py >"$guard_dir/4.log" 2>&1 &
 guard_pids+=($!)
-uv run --managed-python --script scripts/check-pub-use.py >"$guard_dir/5.log" 2>&1 &
+uv run --managed-python --script scripts/check-env-reads.py >"$guard_dir/5.log" 2>&1 &
 guard_pids+=($!)
-uv run --managed-python --script scripts/check-git-size.py >"$guard_dir/6.log" 2>&1 &
+uv run --managed-python --script scripts/check-pub-use.py >"$guard_dir/6.log" 2>&1 &
 guard_pids+=($!)
-uv run --managed-python --script scripts/check-ci-pins.py >"$guard_dir/7.log" 2>&1 &
+uv run --managed-python --script scripts/check-git-size.py >"$guard_dir/7.log" 2>&1 &
+guard_pids+=($!)
+uv run --managed-python --script scripts/check-ci-pins.py >"$guard_dir/8.log" 2>&1 &
 guard_pids+=($!)
 
 guard_failed=0

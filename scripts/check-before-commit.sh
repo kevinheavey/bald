@@ -2,7 +2,7 @@
 # Run the checks AGENTS.md requires before every commit, and optionally some
 # tests, stopping at the first failure:
 #
-#   scripts/check-before-commit.sh                         # the seven checks and clippy
+#   scripts/check-before-commit.sh                         # the eight checks and clippy
 #   scripts/check-before-commit.sh --test elf_options_output -p bald-args
 #
 # --test NAME runs `cargo test --profile ci-test -p bald --test NAME` (an
@@ -30,8 +30,8 @@ fail() {
     exit 1
 }
 
-for check in check-crate-size check-wildcard-imports check-path-attributes check-env-reads \
-    check-pub-use check-rayon-in-once check-git-size; do
+for check in check-crate-size check-wildcard-imports check-path-attributes check-include-macros \
+    check-env-reads check-pub-use check-rayon-in-once check-git-size; do
     echo "check-before-commit: $check"
     python3 "scripts/$check.py" || fail "$check"
 done

@@ -4,41 +4,13 @@
 from pathlib import Path
 import re
 
-from script_support import files_outside_target
+from script_support import files_outside_target, rust_tokens as tokens
 
 
-TOKEN = re.compile(
-    r'(?P<comment>//[^\n]*)|(?P<block>/\*)'
-    r'|(?P<raw>(?:b|c)?r(?P<hashes>\#*)"[\s\S]*?"(?P=hashes))'
-    r'|(?P<string>(?:b|c)?"(?:\\[\s\S]|[^"\\])*")'
-    r"|(?P<char>b?'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|[\s\S])|[^'\\\n])')"
-    r'|(?P<word>(?:r#)?[^\W\d]\w*)|(?P<punct>\S)'
-)
-BLOCK = re.compile(r'/\*|\*/')
 # An attribute name follows '[' or a cfg_attr comma. Between them the tokenizer
 # can skip whitespace, comments (ending in '/' or newline) and literals (ending
 # in a quote or '#'). The '#' also admits raw identifiers such as r#path.
 POSSIBLE_PATH = re.compile(r"""[\[,/'"#\n][^\S\n]*path\b""")
-
-
-def tokens(text: str) -> list[tuple[str, int]]:
-    result = []
-    position = 0
-    while match := TOKEN.search(text, position):
-        position = match.end()
-        if match.lastgroup == "block":
-            depth = 1
-            while depth and (end := BLOCK.search(text, position)):
-                depth += 1 if end.group() == "/*" else -1
-                position = end.end()
-            if depth:
-                break
-        elif match.lastgroup in ("word", "punct"):
-            value = match.group()
-            if match.lastgroup == "word":
-                value = value.removeprefix("r#")
-            result.append((value, match.start()))
-    return result
 
 
 def attribute_paths(attribute: list[tuple[str, int]]) -> list[int]:
