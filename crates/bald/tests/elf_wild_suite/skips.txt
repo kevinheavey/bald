@@ -1,0 +1,57 @@
+# Wild configurations the runner does not run, one per line:
+#   <test>/<config>  <reason>
+# Each needs a reason a reviewer can check: a Wild-only feature, or an
+# expectation GNU ld 2.44 does not share. The runner fails on an entry that
+# names no x86_64 configuration, and on an unsupported configuration that
+# has no entry here.
+
+# Wild-only harness features.
+archive-activation/bsd  BsdArchive: Wild's harness writes the BSD-format archive itself; GNU ar cannot.
+backtrace/sframe  WildExtraLinkArgs --wild-experimental-sframe: a Wild-only option is what makes the SFrame section.
+backtrace/discard-sframe  WildExtraLinkArgs --wild-experimental-sframe: a Wild-only option is what makes the SFrame section.
+gotpcrelx-jump/malfunction-no-jmp-indirect-to-relative  Malfunction: checks Wild's linker-diff against a bug injected into Wild.
+linker-diff-trivial/malfunction-elf-incorrect-type  Malfunction: checks Wild's linker-diff against a bug injected into Wild.
+mov-indirect-to-absolute/malfunction-no-mov-indirect-to-absolute  Malfunction: checks Wild's linker-diff against a bug injected into Wild.
+tls-local-dynamic/malfunction-no-identify-tls-gd-large  Malfunction: checks Wild's linker-diff against a bug injected into Wild.
+only-keep-debug/only-keep-debug-dynamic  WildExtraLinkArgs --only-keep-debug: GNU ld has no --only-keep-debug, so its output is not comparable.
+only-keep-debug/only-keep-debug-copy-relocations  WildExtraLinkArgs --only-keep-debug: GNU ld has no --only-keep-debug, so its output is not comparable.
+only-keep-debug/only-keep-debug-got-plt-syms  WildExtraLinkArgs --only-keep-debug --got-plt-syms: Wild-only options.
+
+# Options GNU ld 2.44 does not have. GNU ld rejects them; Bald accepts them
+# as LLD (or Wild) extensions in GNU mode, so there is no GNU reference.
+archive-activation/lib  --start-lib (LLD).
+gdb-index/enabled  --gdb-index (LLD).
+gdb-index/disabled  --gdb-index (LLD).
+gdb-index/with-strip-debug  --gdb-index (LLD).
+gdb-index/with-strip-all  --gdb-index (LLD).
+gdb-index-multi-cu/default  --gdb-index (LLD).
+libc-integration/gcc-pack-dyn-relocs-relr  --pack-dyn-relocs=relr (LLD).
+pack-relative-relocs/z-pack-relative-relocs  --pack-dyn-relocs=none (LLD).
+pack-relative-relocs/pack-dyn-relocs-relr  --pack-dyn-relocs=relr (LLD).
+pack-relative-relocs/android-relr  --pack-dyn-relocs=relr --use-android-relr-tags (LLD).
+shared/symbolic-non-weak  -Bsymbolic-non-weak (LLD).
+shared/symbolic-non-weak-functions  -Bsymbolic-non-weak-functions (LLD).
+link-args/no-mmap-output  --no-mmap-output-file (Wild).
+
+# LTO inputs GNU ld handles only through a plugin. The GNU ld 2.44 under
+# test has no GCC or LLVM plugin in its bfd-plugins directory; Bald runs
+# LLVM's LTO itself and loads GCC's plugin when it finds GCC IR.
+linker-plugin-lto/clang-no-plugin  LLVM bitcode with no -plugin: GNU ld cannot read it, Bald links it with its own LLVM LTO.
+lto-no-plugin/clang  LLVM bitcode with no -plugin: GNU ld cannot read it, Bald links it with its own LLVM LTO.
+fat-lto-no-plugin/gcc-slim  Slim GCC IR with no -plugin: GNU ld skips it and writes an executable with no code (warnings only); Bald runs GCC's LTO and reports the undefined runtime symbols, as Wild expects an error.
+fat-lto-no-plugin/gcc-slim-archive  Slim GCC IR in an archive with no -plugin: GNU ld cannot use the member and fails on `foo`; Bald loads GCC's plugin for it and links (as host GNU ld does with /usr/lib/bfd-plugins/liblto_plugin.so).
+linker-plugin-lto/gcc-link-clang  Slim GCC IR given to clang's LLVMgold link: GNU ld ignores the IR and writes an executable with no code; Bald rejects the GCC IR LLVMgold cannot claim, as Wild expects.
+
+# GNU ld limitations Wild's test notes; it compares only with LLD.
+gotpcrelx-immediate-range/high-address  GNU ld 2.44 fails "failed to convert GOTPCREL relocation; relink with --no-relax"; elf_arch_backends' a34_x86_64_07_gotpcrelx_mov_above_2gib_is_not_a_sign_extended_immediate checks it against LLD and by running it.
+symver-default-versions/default  GNU ld 2.44 fails with "unresolvable R_X86_64_PLT32 relocation against symbol `foo@@V1'" for two libraries' different default versions; LLD links it.
+linker-script-output-format/unsupported  OUTPUT_FORMAT(elf32-i386) on x86-64 input: GNU ld converts the image to i386 ELF through BFD; Bald, LLD and Wild refuse output in another machine's format.
+
+# The program GNU ld 2.44 links does not exit 42: the test expects Wild's
+# (or LLD's) behaviour.
+symbol-binding/default  Wild extracts an archive member whose strong foo() replaces an object's weak one; GNU ld (and Bald) keep the weak definition, so the program exits 1.
+symver-alternative-order/explicit  GNU ld (and Bald) bind cpu_model@V1 to the shared library's copy, not the archive's unversioned definition, so the program exits 3.
+tls-custom/default  GNU ld puts the NOBITS .tcustom before PROGBITS .tcustomdata in PT_TLS, so tcustom_a reads .tcustomdata's bytes and the program exits 101; Bald's runs.
+trivial-main/gcc-static-pie-no-relax  A static PIE linked with --no-relax crashes in glibc's self-relocation with GNU ld 2.44 (and the host's 2.42); Bald's output crashes the same way.
+trivial-main/clang-static-pie-no-relax  A static PIE linked with --no-relax crashes in glibc's self-relocation with GNU ld 2.44 (and the host's 2.42); Bald's output crashes the same way.
+output-kind/pie-default-dynamic-linker  Deliberate (clanker-docs/compatibility.md): -pie with no -dynamic-linker gets GNU ld's /lib/ld64.so.1, which Linux lacks, so GNU ld's program cannot start; Bald writes no PT_INTERP.
