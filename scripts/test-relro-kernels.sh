@@ -15,23 +15,35 @@ mkdir -p "$work"
 version=6.8.12
 archive="linux-$version.tar.xz"
 url="https://cdn.kernel.org/pub/linux/kernel/v6.x/$archive"
-for tool in gcc make flex bison bc cpio curl qemu-system-aarch64 busybox; do
+need_kernel_build=0
+for page in 16384 65536; do
+    if [[ ! -f "$work/build-$page/arch/arm64/boot/Image" ]]; then
+        need_kernel_build=1
+    fi
+done
+req_tools=(gcc cpio qemu-system-aarch64 busybox)
+if [[ "$need_kernel_build" == 1 ]]; then
+    req_tools+=(make flex bison bc curl)
+fi
+for tool in "${req_tools[@]}"; do
     command -v "$tool" >/dev/null
 done
 if ldd /bin/busybox >/dev/null 2>&1; then
     echo 'A statically linked busybox is required' >&2
     exit 1
 fi
-if [[ ! -f "$work/$archive" ]]; then
-    curl --fail --location --retry 3 "$url" -o "$work/$archive"
-fi
-curl --fail --location --retry 3 https://cdn.kernel.org/pub/linux/kernel/v6.x/sha256sums.asc \
-    -o "$work/sha256sums.asc"
-awk -v name="$archive" '$2 == name {print}' "$work/sha256sums.asc" > "$work/kernel.sha256"
-test -s "$work/kernel.sha256"
-(cd "$work" && sha256sum --check kernel.sha256)
-if [[ ! -d "$work/linux-$version" ]]; then
-    tar -xf "$work/$archive" -C "$work"
+if [[ "$need_kernel_build" == 1 ]]; then
+    if [[ ! -f "$work/$archive" ]]; then
+        curl --fail --location --retry 3 "$url" -o "$work/$archive"
+    fi
+    curl --fail --location --retry 3 https://cdn.kernel.org/pub/linux/kernel/v6.x/sha256sums.asc \
+        -o "$work/sha256sums.asc"
+    awk -v name="$archive" '$2 == name {print}' "$work/sha256sums.asc" > "$work/kernel.sha256"
+    test -s "$work/kernel.sha256"
+    (cd "$work" && sha256sum --check kernel.sha256)
+    if [[ ! -d "$work/linux-$version" ]]; then
+        tar -xf "$work/$archive" -C "$work"
+    fi
 fi
 source_dir="$work/linux-$version"
 root="$work/rootfs"
@@ -107,28 +119,46 @@ INIT
 chmod +x "$root/init" "$ramfs/init"
 (cd "$ramfs" && find . -print0 | cpio --null -o --format=newc 2>/dev/null | gzip -n > "$work/initramfs.gz")
 
-for page in 16384 65536; do
-    build="$work/build-$page"
+build_kernel() {
+    local page=$1
+    local build="$work/build-$page"
     mkdir -p "$build"
-    if [[ ! -f "$build/arch/arm64/boot/Image" ]]; then
-        make -C "$source_dir" O="$build" ARCH=arm64 tinyconfig > "$work/build-$page.log" 2>&1
-        config=("$source_dir/scripts/config" --file "$build/.config")
-        for option in SMP MULTIUSER PRINTK TTY SERIAL_AMBA_PL011 SERIAL_AMBA_PL011_CONSOLE \
-            BINFMT_ELF BINFMT_SCRIPT BLK_DEV_INITRD RD_GZIP PROC_FS SYSFS TMPFS DEVTMPFS \
-            FUTEX POSIX_TIMERS EPOLL EVENTFD TIMERFD SIGNALFD INOTIFY_USER ADVISE_SYSCALLS \
-            NET UNIX NETWORK_FILESYSTEMS NET_9P NET_9P_VIRTIO 9P_FS VIRTIO_MENU VIRTIO_MMIO; do
-            "${config[@]}" --enable "$option"
-        done
-        "${config[@]}" --disable ARM64_4K_PAGES --disable ARM64_16K_PAGES --disable ARM64_64K_PAGES
-        if [[ "$page" = 16384 ]]; then
-            "${config[@]}" --enable ARM64_16K_PAGES
-        else
-            "${config[@]}" --enable ARM64_64K_PAGES
-        fi
-        make -C "$source_dir" O="$build" ARCH=arm64 olddefconfig >> "$work/build-$page.log" 2>&1
-        make -C "$source_dir" O="$build" ARCH=arm64 -j"${KERNEL_BUILD_JOBS:-$(nproc)}" Image \
-            >> "$work/build-$page.log" 2>&1
+    if [[ -f "$build/arch/arm64/boot/Image" ]]; then
+        return 0
     fi
+    make -C "$source_dir" O="$build" ARCH=arm64 tinyconfig > "$work/build-$page.log" 2>&1
+    local config=("$source_dir/scripts/config" --file "$build/.config")
+    for option in SMP MULTIUSER PRINTK TTY SERIAL_AMBA_PL011 SERIAL_AMBA_PL011_CONSOLE \
+        BINFMT_ELF BINFMT_SCRIPT BLK_DEV_INITRD RD_GZIP PROC_FS SYSFS TMPFS DEVTMPFS \
+        FUTEX POSIX_TIMERS EPOLL EVENTFD TIMERFD SIGNALFD INOTIFY_USER ADVISE_SYSCALLS \
+        NET UNIX NETWORK_FILESYSTEMS NET_9P NET_9P_VIRTIO 9P_FS VIRTIO_MENU VIRTIO_MMIO; do
+        "${config[@]}" --enable "$option"
+    done
+    "${config[@]}" --disable ARM64_4K_PAGES --disable ARM64_16K_PAGES --disable ARM64_64K_PAGES
+    if [[ "$page" = 16384 ]]; then
+        "${config[@]}" --enable ARM64_16K_PAGES
+    else
+        "${config[@]}" --enable ARM64_64K_PAGES
+    fi
+    make -C "$source_dir" O="$build" ARCH=arm64 olddefconfig >> "$work/build-$page.log" 2>&1
+    make -C "$source_dir" O="$build" ARCH=arm64 -j"${KERNEL_BUILD_JOBS:-2}" Image \
+        >> "$work/build-$page.log" 2>&1
+}
+
+if [[ "$need_kernel_build" == 1 ]]; then
+    build_kernel 16384 &
+    kb16=$!
+    build_kernel 65536 &
+    kb64=$!
+    kb_status=0
+    wait "$kb16" || kb_status=$?
+    wait "$kb64" || kb_status=$?
+    test "$kb_status" -eq 0
+fi
+
+boot_kernel() {
+    local page=$1
+    local build="$work/build-$page"
     echo "Booting real Linux $version with $page-byte pages"
     timeout 1200 qemu-system-aarch64 -machine virt -cpu max -smp 2 -m 2048 \
         -nographic -no-reboot -nic none \
@@ -137,6 +167,18 @@ for page in 16384 65536; do
         -fsdev local,id=host,path="$root",security_model=none,readonly=on \
         -device virtio-9p-device,fsdev=host,mount_tag=root \
         > "$work/runtime-$page.log" 2>&1
+}
+
+boot_kernel 16384 &
+vm16=$!
+boot_kernel 65536 &
+vm64=$!
+vm_status=0
+wait "$vm16" || vm_status=$?
+wait "$vm64" || vm_status=$?
+test "$vm_status" -eq 0
+
+for page in 16384 65536; do
     grep -F "BALD_KERNEL_PAGE_SIZE=$page" "$work/runtime-$page.log"
     grep -F 'BALD_RELRO_EXIT=0' "$work/runtime-$page.log"
     grep -F 'test result: ok. 4 passed; 0 failed; 0 ignored;' "$work/runtime-$page.log"

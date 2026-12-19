@@ -72,15 +72,16 @@ jobs:
           RUSTC_WRAPPER: sccache
         run: cargo build --profile ci-test --locked -p bald-wasm -p bald
       - name: Build LLVM resolution worker
+        env:
+          RUSTC_WRAPPER: sccache
         run: cargo run --quiet --locked -p bald-lto-build --
       - name: Parser contracts
         env:
           RUSTC_WRAPPER: sccache
         run: |
           cargo test --profile ci-test --locked -p bald-wasm -p bald-wasm-dso -p bald-wasm-sections -p bald-wasm-value-types -p bald-wasm-const-expr -p bald-wasm-instructions -p bald-wasm-archive -p bald-wasm-parse -p bald-wasm-types -p bald-wasm-rec-types -p bald-wasm-type-check
-          cargo test --locked -p bald-test-support-python --test tooling wasm_validation:: -- --ignored
           cargo test --locked -p bald-test-support-python --test tooling -- --ignored \
-            platform_benchmarks::riscv platform_benchmarks::many_core
+            wasm_validation:: platform_benchmarks::riscv platform_benchmarks::many_core
       - name: Benchmark corpus and runtime contracts (no performance gate)
         run: |
           uv run --managed-python --script scripts/prepare-wasm-benchmarks.py --directory "$RUNNER_TEMP/wasm-bench-core" \
@@ -139,18 +140,14 @@ jobs:
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
           "$RUNNER_TEMP/emsdk/emsdk" install 4.0.14
           "$RUNNER_TEMP/emsdk/emsdk" activate 4.0.14
-      - name: Emscripten C, C++ and exception runtime tests
+      - name: Emscripten C, C++, exceptions, dynamic linking and TLS runtime tests
         run: |
           export BALD_TEST_EMSDK="$RUNNER_TEMP/emsdk"
           export BALD_TEST_WASM_LINKERS="$PWD/target/ci-test/bald-wasm:$PWD/target/ci-test/bald"
-          cargo test --config 'build.rustc-wrapper="sccache"' --locked -p bald-test-support-python --test wasm_acceptance static_runtime -- --ignored
-          cargo test --config 'build.rustc-wrapper="sccache"' --locked -p bald-test-support-python --test wasm_acceptance dynamic_linking -- --ignored
-      - name: Dynamic WebAssembly TLS and pthreads
-        env:
-          BALD_TEST_EMSDK: ${{ runner.temp }}/emsdk
-        run: |
-          BALD_TEST_WASM_LINKERS="$PWD/target/ci-test/bald-wasm:$PWD/target/ci-test/bald" \
-            cargo test --config 'build.rustc-wrapper="sccache"' --locked -p bald-test-support-python --test wasm_acceptance dynamic_tls -- --ignored
+          # Each test runs with EMCC_CORES=2 / BALD_THREADS=2; two concurrent
+          # tests keep all 4 runner vCPUs busy without oversubscription.
+          cargo test --config 'build.rustc-wrapper="sccache"' --locked -p bald-test-support-python --test wasm_acceptance \
+            -- --ignored --test-threads=2 static_runtime dynamic_linking dynamic_tls
       - &stop_sccache
         name: Stop compiler cache and report statistics
         id: compiler-stats
@@ -231,7 +228,7 @@ jobs:
           path: ${{ runner.temp }}/wasm-llvm/install
           key: wasm-llvm22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-wasm-llvm-sdk.py') }}
       - name: Build matching LLVM runtime
-        run: uv run --managed-python --script scripts/build-wasm-llvm-sdk.py --directory "$RUNNER_TEMP/wasm-llvm" --cc clang-18 --cxx clang++-18 --jobs 3
+        run: uv run --managed-python --script scripts/build-wasm-llvm-sdk.py --directory "$RUNNER_TEMP/wasm-llvm" --cc clang-18 --cxx clang++-18 --jobs 4
       - name: Save matching LLVM development runtime
         if: steps.llvm-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
@@ -255,17 +252,18 @@ jobs:
             --clang "$RUNNER_TEMP/emsdk/upstream/bin/clang" --cxx clang++-18 \
             --output "$RUNNER_TEMP/wasm-package"
       - name: SDK full and ThinLTO through both entry points
-        env:
-          LLVM_CONFIG: ${{ runner.temp }}/wasm-llvm/install/bin/llvm-config
-          CXX: clang++-18
-          RUSTC_WRAPPER: sccache
         run: |
-          BALD_TEST_WASM_METADATA_BACKEND="$RUNNER_TEMP/wasm-package/lib/bald/wasm-lto" \
+          LLVM_CONFIG="$RUNNER_TEMP/wasm-llvm/install/bin/llvm-config" \
+            CXX=clang++-18 \
+            RUSTC_WRAPPER=sccache \
+            BALD_TEST_WASM_METADATA_BACKEND="$RUNNER_TEMP/wasm-package/lib/bald/wasm-lto" \
             BALD_TEST_CLANG="$RUNNER_TEMP/emsdk/upstream/bin/clang" \
             cargo test --profile ci-test --locked -p bald-llvm-lto --features lto --test metadata -- --ignored
+          cargo test --config 'build.rustc-wrapper="sccache"' --locked -p bald-test-support-python \
+            --test wasm_acceptance --test wasm_package --test wasm_package_isolated --no-run
           BALD_TEST_EMSDK="$RUNNER_TEMP/emsdk" BALD_EMSCRIPTEN_LTO_MODES=full,thin \
             BALD_TEST_WASM_LINKERS="$RUNNER_TEMP/wasm-package/bin/bald:$RUNNER_TEMP/wasm-package/bin/bald-wasm" \
-            cargo test --locked -p bald-test-support-python --test wasm_acceptance static_runtime -- --ignored
+            cargo test --config 'build.rustc-wrapper="sccache"' --locked -p bald-test-support-python --test wasm_acceptance static_runtime -- --ignored
       - name: SQLite application acceptance
         run: |
           BALD_TEST_EMSDK="$RUNNER_TEMP/emsdk" \
@@ -365,7 +363,7 @@ jobs:
         run: |
           . .\scripts\windows-env.ps1 -Quiet
           $llvmTools = Join-Path $env:BALD_NATIVE_LLVM 'bin'
-          uv run --managed-python --script scripts/build-wasm-llvm-sdk.py --directory "$env:RUNNER_TEMP/wasm-llvm" --jobs 3 --cc "$llvmTools/clang-cl.exe" --cxx "$llvmTools/clang-cl.exe"
+          uv run --managed-python --script scripts/build-wasm-llvm-sdk.py --directory "$env:RUNNER_TEMP/wasm-llvm" --jobs 4 --cc "$llvmTools/clang-cl.exe" --cxx "$llvmTools/clang-cl.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Save native LLVM development runtime
         if: steps.llvm-cache.outputs.cache-hit != 'true'

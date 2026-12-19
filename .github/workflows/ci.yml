@@ -75,21 +75,40 @@ jobs:
           name: duplicate-code
           path: target/duplicate-code/
 
-      - name: Rayon fork
+      - name: Rayon and Wasmparser forks
         if: ${{ !cancelled() }}
         run: |
-          cargo clippy --manifest-path third-party/rayon-core/Cargo.toml --all-targets --locked -- -D warnings
-          cargo test --manifest-path third-party/rayon-core/Cargo.toml --locked
-      - name: Wasmparser fork
-        if: ${{ !cancelled() }}
-        run: |
-          cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked
-          cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked --all-features
-          cargo check --manifest-path third-party/wasmparser/Cargo.toml --locked --no-default-features
+          fork_dir=$(mktemp -d)
+          trap 'rm -rf "$fork_dir"' EXIT
+          (
+            cargo clippy --manifest-path third-party/rayon-core/Cargo.toml --all-targets --locked -- -D warnings
+            cargo test --manifest-path third-party/rayon-core/Cargo.toml --locked
+          ) >"$fork_dir/rayon.log" 2>&1 &
+          rayon_pid=$!
+          (
+            cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked
+            cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked --all-features
+            cargo check --manifest-path third-party/wasmparser/Cargo.toml --locked --no-default-features
+          ) >"$fork_dir/wasmparser.log" 2>&1 &
+          wasmparser_pid=$!
+          cargo test --locked -p bald-test-support-python --test wasmparser_oracle --no-run
           BALD_WASMPARSER_ORACLE_DIRECTORY="$RUNNER_TEMP/wasmparser-oracle" \
-            cargo test --locked -p bald-test-support-python --test wasmparser_oracle matches_upstream -- --ignored --exact --nocapture
+            cargo test --locked -p bald-test-support-python --test wasmparser_oracle matches_upstream -- --ignored --exact --nocapture >"$fork_dir/oracle1.log" 2>&1 &
+          oracle1_pid=$!
           BALD_WASMPARSER_ORACLE_DIRECTORY="$RUNNER_TEMP/wasmparser-rollback" \
-            cargo test --locked -p bald-test-support-python --test wasmparser_oracle matches_upstream_with_try_op_rollback -- --ignored --exact --nocapture
+            cargo test --locked -p bald-test-support-python --test wasmparser_oracle matches_upstream_with_try_op_rollback -- --ignored --exact --nocapture >"$fork_dir/oracle2.log" 2>&1 &
+          oracle2_pid=$!
+          failed=0
+          for pair in "rayon:$rayon_pid" "wasmparser:$wasmparser_pid" "oracle1:$oracle1_pid" "oracle2:$oracle2_pid"; do
+            name=${pair%%:*}
+            pid=${pair##*:}
+            rc=0
+            wait "$pid" || rc=$?
+            echo "== $name =="
+            cat "$fork_dir/$name.log"
+            if [[ "$rc" != 0 ]]; then failed=$rc; fi
+          done
+          exit "$failed"
 
       - name: Native LTO prerequisites for the fuzz package
         if: ${{ !cancelled() }}
@@ -174,9 +193,24 @@ jobs:
           "$(uv run --managed-python --script scripts/reference_lld.py ld.lld)" --version
       - name: Format
         run: |
-          cargo fmt --all -- --check
-          cargo fmt --manifest-path fuzz/Cargo.toml -- --check
-          cargo fmt --manifest-path third-party/rayon-core/Cargo.toml -- --check
+          fmt_dir=$(mktemp -d)
+          trap 'rm -rf "$fmt_dir"' EXIT
+          cargo fmt --all -- --check >"$fmt_dir/0.log" 2>&1 &
+          p0=$!
+          cargo fmt --manifest-path fuzz/Cargo.toml -- --check >"$fmt_dir/1.log" 2>&1 &
+          p1=$!
+          cargo fmt --manifest-path third-party/rayon-core/Cargo.toml -- --check >"$fmt_dir/2.log" 2>&1 &
+          p2=$!
+          rc=0
+          for pair in "0:$p0" "1:$p1" "2:$p2"; do
+            idx=${pair%%:*}
+            pid=${pair##*:}
+            r=0
+            wait "$pid" || r=$?
+            cat "$fmt_dir/$idx.log"
+            if [[ "$r" != 0 ]]; then rc=$r; fi
+          done
+          exit "$rc"
       - name: Apple-target Rust compilation (no Apple linker or SDK required)
         run: |
           rustup target add aarch64-apple-darwin
