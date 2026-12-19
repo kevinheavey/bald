@@ -1,16 +1,15 @@
 # linker-diff keys scripts/difftest-wild-testsuite.py ignores for Bald: a
 # key (a trailing * matches a prefix), a tab, and why. Recorded bugs come out
-# of this list once fixed.
-rel.R_X86_64_PLT32.R_X86_64_PLT32	Bald's PLT (mold's layout, no .plt.sec) is one linker-diff cannot parse
-section.plt.sec*	Bald's PLT has no .plt.sec
-rel.R_X86_64_PC32.R_X86_64_32S	GOTPCRELX: Bald relaxes to lea where GNU ld uses mov $imm; both are valid
-rel.missing-opt.*	Relaxations GNU ld makes and Bald need not
-rel.match_failed.R_X86_64_TLSLD	Bald's local-dynamic to local-exec sequence differs from GNU ld's; both are valid
-section.got.flags	Bald's .got is read-only where nothing writes it
-section.relro_padding	LLD's .relro_padding, which GNU ld lacks too
-rel.match_failed.*	Bald's TLS and GOTPCREL relaxation sequences, valid but not ones linker-diff matches
-rel.R_X86_64_PC32.R_X86_64_PC32	linker-diff cannot map absolute header aliases or Bald's IFUNC PLT format; numeric values and execution are checked separately
-segment.RISCV_ATTRIBUTES.*	W13: no PT_RISCV_ATTRIBUTES segment
-section.got	GNU ld keeps an empty .got beside .got.plt; Bald does not
-section.comment	LLD adds a .comment of its own
-section.got.plt.flags	Bald's .got.plt is read-only where nothing writes it
+# of this list once fixed. Each entry should hide only a difference checked
+# to be valid output; a test that differs for any other reason belongs in
+# bald-known-failures.tsv, where it stays visible. Last audited 2026-12-19
+# on x86_64 (Bald as ld.bfd): removing every entry fails 56 more tests.
+section.plt.sec.entsize	lld-only references: GNU ld 2.44 and Bald give .plt.sec sh_entsize 16, LLD 0
+rel.missing-opt.R_X86_64_REX_GOTPCRELX.RexMovIndirectToAbsolute*	GNU ld turns a non-PIE `mov sym@GOTPCREL(%rip)` into `mov $sym`; Bald's `lea sym(%rip)` is as valid (28 tests)
+rel.missing-opt.R_X86_64_CODE_4_GOTTPOFF.RexAddIndirectToAbsolute*	GNU ld relaxes an APX `add sym@GOTTPOFF(%rip)` to an immediate; Bald keeps the valid initial-exec GOT load
+rel.missing-opt.R_X86_64_CODE_6_GOTTPOFF.RexAddIndirectToAbsolute*	as above, for the CODE_6 (EVEX) form
+rel.match_failed.R_X86_64_TLSLD	Bald's local-dynamic to local-exec sequence (xor %eax; mov %fs:(%rax); sub $0) differs from GNU ld's padded mov %fs:0; both are valid
+rel.match_failed.R_X86_64_TLSGD	Bald's general-dynamic to local-exec sequence ends in `add $off,%rax` where GNU ld writes `lea off(%rax),%rax`; both are valid (flags are dead after the replaced call)
+rel.match_failed.R_X86_64_GOTPCREL	Bald relaxes a legacy R_X86_64_GOTPCREL `call *sym@GOTPCREL(%rip)` to `addr32 call sym` (deliberate, clanker-docs/compatibility.md; Wild does too, GNU ld 2.44 keeps the GOT call)
+section.relro_padding	lld-only references: LLD's .relro_padding, which GNU ld lacks too
+segment.RISCV_ATTRIBUTES.*	W13: no PT_RISCV_ATTRIBUTES segment (RISC-V only; not re-audited 12-19)
