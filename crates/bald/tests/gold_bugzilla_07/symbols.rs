@@ -43,16 +43,19 @@ fn pr_16979_shlib_definition_not_overridden_by_later_versioned_one() {
 /// as needed because of a reference that only appears later on the
 /// command line. Per the ld manual (and GNU ld), a library is needed only
 /// if it satisfies a reference seen *at that point*, so the later
-/// reference must be undefined.
+/// reference must be undefined. ld.lld, whose rules Bald follows under the
+/// gold name, resolves against every library and keeps this one needed.
 #[test]
-#[ignore = "Deliberate choice (gold PR 17406): --as-needed keeps a library needed only by a later object"]
 fn pr_17406_as_needed_ignores_later_references() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.gcc_pic("p.c", "int p_fn(void) { return 3; }\n");
     f.driver_link_ok("gcc", &["-shared", "p.o", "-o", "libp.so"]);
     f.gcc("x.c", "int p_fn(void);\nint main(void) { return p_fn(); }\n", &[]);
-    let text = rejected(&f.gold(&["--as-needed", "-L.", "-lp", "x.o", "-e", "main", "-o", "x"]), "--as-needed");
+    let args = ["--as-needed", "-L.", "-lp", "x.o", "-e", "main", "-o", "x"];
+    let text = rejected(&f.bfd(&args), "--as-needed");
     assert!(text.contains("p_fn"), "{text}");
+    f.gold_ok(&args);
+    assert!(f.readelf(&["-d"], "x").contains("libp.so"));
 }
 
 /// Gold PR 17448: `--dynamic-list=<(echo '{ main; };')` (a non-seekable

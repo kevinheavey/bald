@@ -9,14 +9,16 @@ use bald_test_support_drivers::command_in;
 /// script only holds `EXTERN(...)` and the only input is an empty archive
 /// (the Linux kernel's `lib-ksyms.o` step) hit "internal error in target".
 /// Like GNU ld, the link must fall back to the default target and produce
-/// an object with the `EXTERN` symbols undefined.
+/// an object with the `EXTERN` symbols undefined. ld.lld 23, whose rules
+/// Bald follows under the gold name, cannot choose a target there.
 #[test]
-#[ignore = "Deliberate choice (gold PR 20693): ld.lld 18 also fails an -r link whose only input is an empty archive ('target emulation unknown') (gold PR 20693)"]
 fn pr_20693_empty_archive_with_extern_script() {
     let Some(f) = Fixture::new(&["ar"]) else { return };
     f.run_ok("ar", &["rcsD", "empty.a"]);
     f.write("ksyms.lds", "EXTERN(argv_split)\nEXTERN(argv_free)\n");
-    f.gold_ok(&["-r", "-o", "ksyms.o", "-T", "ksyms.lds", "empty.a"]);
+    let args = ["-r", "-o", "ksyms.o", "-T", "ksyms.lds", "empty.a"];
+    assert!(stderr(&f.gold(&args)).contains("target emulation unknown"));
+    f.bfd_ok(&args);
     let symbols = f.readelf(&["-s"], "ksyms.o");
     for name in ["argv_split", "argv_free"] {
         assert!(symbols.lines().any(|line| line.ends_with(&format!("UND {name}"))), "{name} missing:\n{symbols}");

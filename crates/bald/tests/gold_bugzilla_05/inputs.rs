@@ -96,14 +96,24 @@ fn pr_13597_sysv_hash_valid_with_hash_style_both() {
 
 /// Gold PR 13764: gold ignores `LD_RUN_PATH`, which GNU ld uses as the
 /// output's run path when no `-rpath` is given (MPFR's configure relies on
-/// it). Gold never adopted it, so only Bald's GNU ld personality, run as
-/// `ld`, is checked: the output must get the run path.
+/// it). Gold never adopted it, and neither did ld.lld, whose rules Bald
+/// follows as `ld` and `ld.gold`: only the `ld.bfd` name gets the run path.
 #[test]
-#[ignore = "Deliberate choice (gold PR 13764): ld.lld ignores LD_RUN_PATH; the `ld.bfd` name honours it (gold PR 13764)"]
 fn pr_13764_ld_honours_ld_run_path() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.gcc_pic("m.c", "int main(void) { return 0; }\n");
-    for linker in ["ld", "ld.bfd"] {
+    for linker in ["ld", "ld.gold"] {
+        let out = f
+            .command(f.bald_plain(linker))
+            .env("LD_RUN_PATH", "/opt/run-path")
+            .args(["-shared", "m.o", "-o", "m.so"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{linker}: {}", stderr(&out));
+        assert!(!f.readelf(&["-d"], "m.so").contains("/opt/run-path"), "{linker} took LD_RUN_PATH");
+    }
+    {
+        let linker = "ld.bfd";
         let out = f
             .command(f.bald_plain(linker))
             .env("LD_RUN_PATH", "/opt/run-path")

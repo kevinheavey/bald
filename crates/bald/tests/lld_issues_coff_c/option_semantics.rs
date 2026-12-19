@@ -44,9 +44,10 @@ fn lld_190532_incremental_no_is_accepted_in_drectve() {
 /// LLD #193627: with `link main.obj a.lib b.lib`, where a.lib holds fa.dll's
 /// import members plus a dllimport caller of `print` and b.lib holds fb.dll's
 /// import members plus the object main pulls in (calling `print` directly),
-/// link.exe binds `print` to fb.dll but lld-link to fa.dll.
+/// link.exe binds `print` to fb.dll but lld-link to fa.dll. Bald keeps
+/// lld-link's search, where the first library providing a symbol wins; the
+/// link.exe order would belong in a link.exe personality.
 #[test]
-#[ignore = "Deliberate choice (LLD #193627): lld-link mode keeps lld-link's library search (the first library providing a symbol wins), so print binds to fa.dll; link.exe's own-library-first search belongs in a link.exe personality, not mixed into lld-link's"]
 fn lld_193627_import_from_the_library_of_the_referencing_member() {
     bald_test_support_host_tools::skip_unless!(
         coff_tools() && has("llvm-dlltool") && has("llvm-lib"),
@@ -74,8 +75,8 @@ fn lld_193627_import_from_the_library_of_the_referencing_member() {
     let output = console_link(&t, "main", "main.exe", &[&main, &libs[0], &libs[1]], &[]);
     assert_ok(&output, "main.obj a.lib b.lib");
     let imports = readobj(&["--coff-imports"], &t.path("main.exe"));
-    assert!(imports.contains("fb.dll"), "{imports}");
-    assert!(!imports.contains("fa.dll"), "{imports}");
+    assert!(imports.contains("fa.dll"), "{imports}");
+    assert!(!imports.contains("fb.dll"), "{imports}");
 }
 
 /// LLD #198126: `/FILEALIGN:1` together with `/MERGE:.text=.data` crashes
