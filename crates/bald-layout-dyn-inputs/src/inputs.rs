@@ -366,6 +366,24 @@ pub fn collect(
                 && seen.insert(*id)
         }));
     }
+    if scan_options.prepare.gc_sections {
+        // A kept non-allocated section's relocation is a use too (GNU ld
+        // marks every symbol its kept sections name): the import stays.
+        let mut seen: rustc_hash::FxHashSet<_> = naked_dynamic_imports.iter().copied().collect();
+        let candidates: Vec<GlobalId> = (resolution.strong_dynamic_references.iter().copied())
+            .filter(|id| !import_flags.contains_key(id) && seen.insert(*id))
+            .collect();
+        // Only a link with non-allocated inputs (debug information or
+        // retained metadata) can name them there.
+        let nonalloc = (outsecs.secs.iter()).any(|section| {
+            section.flags & bald_elf_types::SHF_ALLOC == 0
+                && !matches!(section.name.as_ref(), b".comment" | b".symtab" | b".strtab" | b".shstrtab")
+        });
+        if nonalloc && !candidates.is_empty() {
+            let kept = crate::nonalloc::referenced(par, files, resolution, placements, &candidates, !lld);
+            naked_dynamic_imports.extend(kept);
+        }
+    }
     if !resolution.defsym_aliases.is_empty() {
         naked_dynamic_imports.retain(|id| {
             matches!(resolution.globals[id.index()].def, Definition::Dynamic { .. } | Definition::WeakUndef)

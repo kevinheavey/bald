@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-iplt-table.workspace = true
 bald-layout-dyn-weak.workspace = true
 bald-par.workspace = true
+bald-layout-bin-names.workspace = true
 bald-reloc-scan-m68k.workspace = true
 bald-aarch64-memtag.workspace = true
 bald-elf-s390x.workspace = true

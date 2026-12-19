@@ -101,6 +101,8 @@ pub struct Summary {
     pub name_flags: NameFlags,
     pub may_have_link_order: bool,
     pub unknown_alloc_type: bool,
+    /// Some non-allocated section has relocations.
+    pub nonalloc_relocations: bool,
     pub link_order_sections: Vec<u32>,
     pub copied_bytes: u64,
     pub merge_bytes: u64,
@@ -139,6 +141,7 @@ pub fn classify(
         summary.name_flags = summary.name_flags.union(part.name_flags);
         summary.may_have_link_order |= part.may_have_link_order;
         summary.unknown_alloc_type |= part.unknown_alloc_type;
+        summary.nonalloc_relocations |= part.nonalloc_relocations;
         summary.link_order_sections.extend_from_slice(&part.link_order_sections);
         summary.copied_bytes = summary.copied_bytes.saturating_add(part.copied_bytes);
         summary.merge_bytes = summary.merge_bytes.saturating_add(part.merge_bytes);
@@ -190,6 +193,7 @@ fn classify_range(
             && (!inputs.relas.get(index).is_empty()
                 || inputs.lazy_relas.binary_search_by_key(&(index as u32), |table| table.target()).is_ok())
         {
+            summary.nonalloc_relocations = true;
             summary.name_flags.note_gc_metadata(measured(), shdr.sh_type);
         }
         let name_at = shstrtab.get(shdr.sh_name as usize..).unwrap_or(&[]);

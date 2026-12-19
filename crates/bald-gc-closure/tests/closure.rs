@@ -277,6 +277,7 @@ fn file<'a>(storage: &'a LinkStorage, sections: &'a [Shdr], comdat_groups: &'a [
         has_merge_symbol: false,
         may_have_link_order: false,
         unknown_alloc_type: false,
+        nonalloc_relocations: false,
         link_order_sections: &[],
         version_codes: &[],
         place_hints: &[],

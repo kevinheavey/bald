@@ -8535,6 +8535,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-iplt-table",
+ "bald-layout-bin-names",
  "bald-layout-dyn-scan",
  "bald-layout-dyn-select",
  "bald-layout-dyn-weak",

@@ -384,6 +384,9 @@ pub struct ObjectFile<'link> {
     /// (`sh_type >= 0x8000_0000`), which LLD rejects even when discarded.
     /// Without one, checks may skip discarded headers unread.
     pub unknown_alloc_type: bool,
+    /// Some non-allocated section has relocations (debug information,
+    /// metadata): passes over the symbols such sections name skip the rest.
+    pub nonalloc_relocations: bool,
     /// The SHF_LINK_ORDER sections, in index order: link-order passes visit
     /// only these instead of every (cold) header.
     pub link_order_sections: &'link [u32],

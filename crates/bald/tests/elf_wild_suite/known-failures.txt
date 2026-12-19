@@ -15,5 +15,4 @@ comdat-debug-gc/debug-reference  --gc-sections: GNU ld keeps a COMDAT group whos
 # Loader-visible tables that differ from GNU ld's.
 comdat-undefined-shared/default  A call to a definition in a discarded COMDAT group: GNU ld resolves it to 0 with no dynamic symbol; Bald adds an undefined dynamic `missing` with a JUMP_SLOT, which -z now fails to load.
 copy-relocations/default  Bald exports the weak alias w2 of the copy-relocated s2 in .dynsym; GNU ld does not (LLD does).
-relocation-in-non-alloc-section/default  -shared: GNU ld lists undefined `bar`, referenced only from a non-alloc section, in .dynsym; Bald omits it.
 unresolved-symbols-object/ignore-all-dynamic  --unresolved-symbols=ignore-all in a dynamic non-PIE executable: GNU ld resolves `foo` to 0; Bald makes it an undefined dynamic symbol with a JUMP_SLOT.

@@ -261,7 +261,11 @@ reference linkers and known limitations.
   keeps its sections (GNU ld and lld refuse the link).
 - Under `--gc-sections` a name only collected code referenced is no import,
   and an `--as-needed` library nothing live uses is not needed (lld; GNU ld
-  keeps the library).
+  keeps the library). A relocation in a kept non-allocated section is a use:
+  a retained (SHF_GNU_RETAIN) one in both modes, as in LLD, and in GNU mode
+  also a kept debug section, as GNU ld marks every name the debug sections
+  it keeps refer to (an undefined name only `.debug_info` names stays in a
+  shared library's `.dynsym`).
 - `-u SYM` (EXTERN, `--require-defined`, and GNU mode's entry symbol with
   them) is a reference: an `--as-needed` library defining SYM is needed in
   both personalities, as in GNU ld after PR 32816 (GNU ld 2.44 and LLD 23

@@ -777,6 +777,7 @@ fn object_parse_impl<'link>(
     }?;
     let (mut copied_bytes, merge_bytes) = (classified.copied_bytes, classified.merge_bytes);
     let (may_have_link_order, unknown_alloc_type) = (classified.may_have_link_order, classified.unknown_alloc_type);
+    let nonalloc_relocations = classified.nonalloc_relocations;
     let link_order_sections = classified.link_order_sections;
     let name_flags = bald_section_class::features::NameFlags::new(headers.ehdr.e_ident[EI_OSABI] == ELFOSABI_GNU)
         .with_crel(scan.has_crel)
@@ -852,6 +853,7 @@ fn object_parse_impl<'link>(
             has_merge_symbol: symbols.has_merge_symbol,
             may_have_link_order,
             unknown_alloc_type,
+            nonalloc_relocations,
             link_order_sections: storage.with_arena(|arena| &*arena.copy_slice(&link_order_sections)),
             version_codes,
             place_hints,
