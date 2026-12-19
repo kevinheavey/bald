@@ -4173,6 +4173,11 @@ Landed: `work-stealing-gc` and postorder export tries (RA debug -2.8%),
 from 218.5 to 211.6 MB (LLD: 211.4) at -2.5% wall.
 
 Not landed, and why:
+- Compressed `__unwind_info` pages landed separately (c27f624132), sized
+  before addresses by the placed entries' runs and encodings: openssl
+  101.8 -> 30.9 KB, sqlite 21.1 -> 8.1 KB, RA release 509 -> 463 KB, with no
+  link-time change. Tables with 256 or more DWARF entries (Rust) are written
+  in folded regular pages: lld's mixed pages come out almost all regular.
 - `compact-unwind-layout` (+16-18%) and `unwind-reuse` (+10-26%) moved
   the unwind encode from relocation, where it overlaps the export trie and
   dyld planning, into layout, with at least two encodes. On RA it fell
