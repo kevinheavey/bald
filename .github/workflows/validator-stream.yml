@@ -39,6 +39,10 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,15 +50,48 @@ jobs:
       - uses: ./.github/actions/pinned-ubuntu
         with:
           disable-host-core-handler: 'false'
-          packages: time python3-zstandard
+          packages: time python3-zstandard sccache
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/validator-stream-sccache
+          key: validator-stream-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            validator-stream-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/validator-stream-sccache"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Build tools and exercise the stream with miniature inputs
         run: |
-          cargo build --locked --release -p bald-elf -p bald-validate
-          cargo build --locked --release -p bald-validate-capture --example link_snapshot
+          RUSTC_WRAPPER=sccache cargo build --locked --release \
+            -p bald-elf --bin bald-elf \
+            -p bald-validate --bin bald-validate \
+            -p bald-validate-capture --example link_snapshot
           BALD_INTERNAL_TEST_GC_LINKER=target/release/bald-elf \
             BALD_INTERNAL_TEST_SNAPSHOT=target/release/examples/link_snapshot \
             BALD_INTERNAL_TEST_VALIDATOR=target/release/bald-validate \
             python3 scripts/test_validator_corpus.py Corpus.test_selected_stream_checks_archive_and_files CompilerProbe.test_pinned_workload_gate
+      - name: Stop compiler cache and report statistics
+        id: compiler-stats
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 30)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/validator-stream-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
       - name: Verify archive and workload pins, replay the link and reject a stale input
         env:
           WORKLOAD: ${{ inputs.workload }}

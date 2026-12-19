@@ -119,13 +119,13 @@ jobs:
           rustup target add wasm32-wasip1 wasm32-unknown-unknown
           for linker in target/ci-test/bald-wasm target/ci-test/bald; do
             BALD_TEST_WASM_BINARY="$PWD/$linker" BALD_TEST_WASI_SYSROOT=/usr \
-              cargo test --locked -p bald-test-support-drivers --test wasm_toolchains -- --ignored
+              cargo test --config 'build.rustc-wrapper="sccache"' --locked -p bald-test-support-drivers --test wasm_toolchains -- --ignored
           done
       - name: Previous Rust compiler compatibility
         run: |
           rustup toolchain install 1.96.0 --profile minimal --target wasm32-wasip1 --target wasm32-unknown-unknown
           BALD_TEST_WASM_RUST_TOOLCHAIN=1.96.0 BALD_TEST_WASM_BINARY="$PWD/target/ci-test/bald-wasm" BALD_TEST_WASI_SYSROOT=/usr \
-            cargo test --locked -p bald-test-support-drivers --test wasm_toolchains -- --ignored
+            cargo test --config 'build.rustc-wrapper="sccache"' --locked -p bald-test-support-drivers --test wasm_toolchains -- --ignored
       - &cache_emsdk
         name: Cache pinned Emscripten SDK
         id: emsdk-cache
@@ -143,14 +143,14 @@ jobs:
         run: |
           export BALD_TEST_EMSDK="$RUNNER_TEMP/emsdk"
           export BALD_TEST_WASM_LINKERS="$PWD/target/ci-test/bald-wasm:$PWD/target/ci-test/bald"
-          cargo test --locked -p bald-test-support-python --test wasm_acceptance static_runtime -- --ignored
-          cargo test --locked -p bald-test-support-python --test wasm_acceptance dynamic_linking -- --ignored
+          cargo test --config 'build.rustc-wrapper="sccache"' --locked -p bald-test-support-python --test wasm_acceptance static_runtime -- --ignored
+          cargo test --config 'build.rustc-wrapper="sccache"' --locked -p bald-test-support-python --test wasm_acceptance dynamic_linking -- --ignored
       - name: Dynamic WebAssembly TLS and pthreads
         env:
           BALD_TEST_EMSDK: ${{ runner.temp }}/emsdk
         run: |
           BALD_TEST_WASM_LINKERS="$PWD/target/ci-test/bald-wasm:$PWD/target/ci-test/bald" \
-            cargo test --locked -p bald-test-support-python --test wasm_acceptance dynamic_tls -- --ignored
+            cargo test --config 'build.rustc-wrapper="sccache"' --locked -p bald-test-support-python --test wasm_acceptance dynamic_tls -- --ignored
       - &stop_sccache
         name: Stop compiler cache and report statistics
         id: compiler-stats
@@ -271,13 +271,13 @@ jobs:
           BALD_TEST_EMSDK="$RUNNER_TEMP/emsdk" \
             BALD_TEST_WASM_LINKERS="$RUNNER_TEMP/wasm-package/bin/bald-wasm" \
             BALD_TEST_SQLITE_DIRECTORY="$RUNNER_TEMP/sqlite-acceptance" \
-            cargo test --locked -p bald-test-support-python --test wasm_acceptance sqlite_application -- --ignored --nocapture
+            cargo test --config 'build.rustc-wrapper="sccache"' --locked -p bald-test-support-python --test wasm_acceptance sqlite_application -- --ignored --nocapture
       - name: Relocation and isolation
         run: |
           set -o pipefail
           BALD_TEST_WASM_PACKAGE="$RUNNER_TEMP/wasm-package" CLANG="$RUNNER_TEMP/emsdk/upstream/bin/clang" \
-            cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
-          harness=$(cargo test --locked -p bald-test-support-python --test wasm_package_isolated --no-run --message-format=json |
+            cargo test --config 'build.rustc-wrapper="sccache"' --locked -p bald-test-support-python --test wasm_package -- --ignored
+          harness=$(cargo test --config 'build.rustc-wrapper="sccache"' --locked -p bald-test-support-python --test wasm_package_isolated --no-run --message-format=json |
             jq -er 'select(.reason == "compiler-artifact" and .target.name == "wasm_package_isolated" and .profile.test and .executable) | .executable')
           sudo env BALD_TEST_WASM_PACKAGE="$RUNNER_TEMP/wasm-package" \
             BALD_TEST_WASM_ISOLATION_REPORT="$RUNNER_TEMP/wasm-isolated.json" \
