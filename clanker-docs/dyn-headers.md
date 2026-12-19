@@ -18,6 +18,11 @@ spare slots are inputs. The count assumes the checked arithmetic succeeds.
 classes with the sizes and field offsets rustc chose for 13 ELF structs.
 [Headers](../verification/aeneas/control/Headers.lean) checks visibility,
 the RISC-V insertion point, PGSTE, the count limit and mapping predicate.
+[HeaderVisibility](../verification/aeneas/control/HeaderVisibility.lean)
+checks the filter captures and the promoted NMagic constant against the
+closure selected in `prepare`. Lean proves that the extracted Boolean tree,
+given the magic comparison and captured flags, retains exactly the
+interpreter entries specified by the model.
 It checks the allocation operands, including the section-name and
 extended-index alignments, and proves the final size and section-count
 equations for the selected successful operations.

@@ -133,6 +133,15 @@ a function alias with `+` for typed writes or `?` for both writes and
 typed Boolean branches. Prefix a struct alias with `@` for its size,
 alignment and field offsets on the extraction target.
 
+A function pattern can end with a space, `@` and a literal source fragment.
+For example, `prepare::{closure*}::{promoted_const} @Magic::NMagic` finds
+the promoted constant for the interpreter predicate. The runner passes the
+fragment to the fork's `-control-source` option. Charon must supply matching
+source text and the combined selector must identify exactly one local body.
+Use a distinctive fragment when sibling closures have the same signature.
+The generated code still includes compiler-assigned names. Review the
+digest and any shifted blocks or locals when these change.
+
 The control checks concern call order and observable branches. They rely
 on the supplied event meanings, operand labels and call contracts. They
 do not prove branch feasibility, the arithmetic inside an operand label,
@@ -161,9 +170,7 @@ The local digests matched CI's byte for byte.
 
 ## Digest updates and stale pins (2026-12-19)
 
-The check had failed on main since 2026-12-18. When a digest changes, the
-script stops before any proof runs, so two separate problems were hidden
-behind the digest failure:
+Two problems caused the control check to fail on main from 2026-12-18.
 
 - **Renames.** Moving `GotEntry`, `GotTarget`, `AuthEntry`, `IpltTable`,
   `IpltSlotId`, `CacheOutputIdentity` and `PopulatingMap` into their own
@@ -177,9 +184,22 @@ behind the digest failure:
   inserted three blocks and one local before the segment-floor update, so
   `PlacementScript.lean`'s pinned writes from block 426 on pointed at the
   wrong rows (`decide` refuted `tests data_fn_assign`). The pins moved to
-  blocks 429–437 and locals `_622` on. The proofs don't cover the new
-  `short_table` branch.
+  blocks 429–437 and locals `_622` on. [HeaderFloor](../verification/aeneas/control/HeaderFloor.lean)
+  now checks the new branch and the assignment it guards.
 
 `backend` imports the `DynWireMir` that `wire` compiles, but both ran in the
 same parallel wave. `backend` could start first and fail with "unknown module
 prefix". The `wire_and_backend` group now runs them in order.
+
+Adding two orphan-diagnostic closures in `prepare` moved the interpreter
+predicate from closure 16 to 18. The source-qualified selectors generated
+the same Lean as explicit selectors at each revision. The reservation
+calculation moved six blocks and its checked temporaries moved by 18.
+The [scan checks](dyn-scan.md) also changed for deferred references and
+imports from kept non-allocated sections.
+
+The runner waits for extraction and the independent octet build separately.
+Bash disables `errexit` inside a function used as the left operand of `||`.
+That previously allowed a failed selector or digest comparison to be masked
+by successful compilation of the remaining modules. Either failure now
+stops the run before the dependent proof groups start.

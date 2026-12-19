@@ -1,4 +1,6 @@
 import Decision
+import BooleanChanges
+import HeaderFloor
 import Operands
 import Control_bald_layout_script_pass
 import Control_bald_script_operators
@@ -89,6 +91,15 @@ theorem fitsTable (requested reserved : Nat) :
 
 def restarts : IO Unit := do
   require fn_assign [(166,"::eq"),(168,"::eq"),(172,"::is_some_and"),(174,"::is_some"),(429,"::eq")]
+  reverseBranches bool_fn_assign HeaderFloor.deficit [157,159]
+  reverseBranches bool_fn_assign HeaderFloor.update [426]
+  rejectChanges data_fn_assign HeaderFloor.operands [
+    (78,"_158",HeaderFloor.minimum "_159" "_187"),
+    (160,"_371",maximum "_372" "_373"),
+    (161,"_366",.binary .le (.move "_370" .u64) (.move "_371" .u64)),
+    (164,"_375",.use (.bool false)),
+    (427,"_616",maximum "_617" "_618"),
+    (428,"_126",.use (.copy "_361" .u64))]
   let same := [0,2,4,6]
   decisions "script snapshot" fn_same 4
     (fun b => same.zipIdx.map fun (pc,i) => (pc,bit (b i)))
@@ -146,4 +157,4 @@ end ScriptPass
 def main : IO Unit := do
   ScriptPass.restarts
   ScriptPass.arithmetic
-  IO.println "Checked script convergence, header capacity, floor updates and 25 reversed branches."
+  IO.println "Checked script convergence, header capacity, floor updates and 28 reversed branches."

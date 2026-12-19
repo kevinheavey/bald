@@ -91,6 +91,38 @@ def dispatch : IO Unit := do
       {entry := 41,stop := [61]}
       (match a with | .Arm => [41,44] | .LoongArch32 => [47,50] | .Aarch64 => [53,55] | _ => [])
 
+-- A consumed call records the section and relocation offset independently
+-- of whether the same global is also retained as a dynamic import.
+def deferredSite (t : Table) := writes t [
+  (9,"_19",.binary .and (.move "_20" .u8) (.read "bald_reloc_scan::GF_DYNAMIC" .u8)),
+  (9,"_18",.binary .ne (.move "_19" .u8) (.int .u8 0)),
+  (10,"_24",.other "&two-phase-mut (*_4).relaxed_imports"),
+  (10,"_25",.use (.copy "_12" .other)),
+  (10,"_23",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_24" .other,.move "_25" .other]),
+  (13,"_30",.use (.copy "_12" .other)),
+  (19,"_34",.other "&two-phase-mut (*_4).consumed_deferred"),
+  (20,"_32",.other "&two-phase-mut (*(*_33))"),
+  (20,"_36",.use (.copy "_2" .usize)),
+  (20,"_37",.use (.copy "_11.r_offset" .u64)),
+  (20,"_35",.construct "()<usize, u64>" none [.move "_36" .usize,.move "_37" .u64]),
+  (20,"_31",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_32" .other,.move "_35" .other])]
+
+def nonallocInputs (t : Table) := writes t [
+  (325,"_680",.use (.copy "_7.prepare.gc_sections" .bool)),
+  (338,"_704",.use (.copy "_697" .bool)),
+  (339,"_706",.other "&_687"),
+  (339,"_705",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_706" .other]),
+  (342,"_715",.other "&_687"),
+  (343,"_717",.use (.copy "_56" .bool)),
+  (343,"_716",.not (.move "_717" .bool)),
+  (343,"_707",.call "bald_layout_dyn_inputs::nonalloc::referenced"
+    [.move "_708" .other,.move "_709" .other,.move "_710" .other,.move "_711" .other,
+     .move "_712" .other,.move "_716" .bool]),
+  (344,"_719",.other "&two-phase-mut _610"),
+  (344,"_720",.use (.move "_707" .other)),
+  (344,"_718",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
+    [.move "_719" .other,.move "_720" .other])]
+
 def sections : IO Unit := do
   require fn_dropped [(0,"::DROPPED")]
   require fn_merged [(0,"::MERGE_SEC")]
@@ -110,10 +142,29 @@ def sections : IO Unit := do
     (fun b => [(28,bit (b 0)),(29,bit (b 1)),(31,bit (b 2))])
     (fun b => if Scan.Mir.remember (b 0) (b 1) (b 2) then [true] else [])
     [(33,"::push",true)] {entry := 28,stop := [36]} [28,29,31]
-  require fn_note [(6,"::global"),(9,"GF_DYNAMIC")]
-  sequences "note consumed" fn_note 2 (fun b => [(7,arm (b 0) "Some" "*"),(9,bit (b 1))])
-    (fun b => if Scan.Mir.note (b 0) (b 1) then [true] else [])
-    [(10,"::push",true)] {entry := 6,stop := [2]} [7,9]
+  require fn_note [(6,"::global"),(9,"GF_DYNAMIC"),(10,".relaxed_imports"),
+    (13,".resolution).globals"),(19,".consumed_deferred"),(19,"::get_or_insert_with")]
+  sequences "note consumed" fn_note 3
+    (fun b => [(7,arm (b 0) "Some" "*"),(9,bit (b 1)),
+      (15,arm (b 2) "DeferredUndef" "*"),(18,bit (b 2))])
+    (fun b =>
+      (if Scan.Mir.note (b 0) (b 1) then ["import"] else []) ++
+      (if b 0 && b 2 then ["deferred"] else []))
+    [(10,"::push","import"),(20,"::push","deferred")]
+    {entry := 6,stop := [2]} [7,9,18]
+  decisions "deferred definition" fn_note 1
+    (fun b => [(15,arm (b 0) "DeferredUndef" "*")]) (· 0)
+    [(16,"const true",true),(17,"const false",false)] {entry := 15,stop := [18]} [15]
+  rejectChanges data_fn_note deferredSite [
+    (20,"_36",.use (.int .usize 0)), (20,"_37",.use (.int .u64 0))]
+  require fn_gather [(337,"::any"),(339,"::is_empty")]
+  sequences "non-allocated imports" fn_gather 3
+    (fun b => [(325,bit (b 0)),(338,bit (b 1)),(340,bit (b 2))])
+    (fun b => if b 0 && b 1 && !b 2 then ["find","extend"] else [])
+    [(343,"::nonalloc::referenced","find"),(344,"::extend","extend")]
+    {entry := 325,stop := [358]} [325,338,340]
+  rejectChanges data_fn_gather nonallocInputs [
+    (325,"_680",.use (.bool true)),(343,"_716",.use (.move "_717" .bool))]
 
 def collect : IO Unit := do
   require fn_relocs [(38,"const IFUNCS"),(39,"::collect_ifunc"),(45,"EM_PPC64"),(46,"const 2u32"),

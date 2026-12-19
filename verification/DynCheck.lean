@@ -730,6 +730,7 @@ run_cmd do
     ``Dynamic.Place.Script.fixed,
     ``Dynamic.Place.Script.publication,
     ``Dynamic.Place.Script.exhausted,
+    ``Dynamic.Place.Script.restart_headers,
     ``Dynamic.Place.Script.replay,
     ``Dynamic.Place.Script.accepted,
     ``Dynamic.Backend.Auth.precedence,

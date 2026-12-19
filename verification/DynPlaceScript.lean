@@ -296,7 +296,7 @@ def needed (c : Control) (m : Measured) :=
   min (m.result.count + m.next.extra) (c.counts.declared.getD (c.request + c.counts.extra))
 
 def shortTable (lld : Bool) (c : Control) (m : Measured) :=
-  lld && c.counts.declared.isNone && decide (m.headers < needed c m)
+  Mir.shortTable lld c.counts.declared.isNone m.headers (needed c m)
 
 def finalPass (lld : Bool) (c : Control) (m : Measured) :=
   settled (shortTable lld c m) (c.counts.dropped == m.next.dropped)
@@ -306,8 +306,25 @@ def finalPass (lld : Bool) (c : Control) (m : Measured) :=
 
 def restart (lld : Bool) (c : Control) (m : Measured) : Control :=
   let (floor,request,old) := retry c.floor c.request m.result.count c.previous
-  let reserved := if shortTable lld c m then needed c m else c.reserved
+  let reserved := Mir.headerFloor (shortTable lld c m) (needed c m) c.reserved
   ⟨some m.result,old,floor,request,reserved,m.next⟩
+
+/-- The measured table includes the previous floor. A deficit raises
+that floor strictly, but only as far as the current PHDR capacity. -/
+theorem restart_headers (lld : Bool) (c : Control) (m : Measured)
+    (fits : c.reserved ≤ m.headers) :
+    if shortTable lld c m then
+      c.reserved < (restart lld c m).reserved ∧
+      (restart lld c m).reserved ≤ c.counts.declared.getD (c.request + c.counts.extra)
+    else (restart lld c m).reserved = c.reserved := by
+  simp only [restart, Mir.headerFloor]
+  split
+  · rename_i short
+    have h : m.headers < needed c m := by
+      simp [shortTable, Mir.shortTable] at short
+      exact short.2
+    exact ⟨Nat.lt_of_le_of_lt fits h, Nat.min_le_right _ _⟩
+  · rfl
 
 def drive (lld : Bool) (measure : Control → Option Measured) :
     Nat → Control → Option (Control × Measured)
@@ -340,7 +357,7 @@ theorem replay {lld : Bool} {measure : Control → Option Measured} {n : Nat}
         simp [e,k] at dropped decl relro extras
         simp [dropped,decl,relro,extras]
       · intro flag missing
-        simpa [shortTable,flag,missing] using short
+        simpa [shortTable,Mir.shortTable,flag,missing] using short
       · intro missing
         simp [missing] at sizes
         omega
@@ -364,6 +381,6 @@ theorem accepted {p : Program} {r : Result}
   refine ⟨?_,pair,valid⟩
   unfold finalPass
   apply (stable _ _ _ _ _ _ _ _ _ _).mpr
-  simp [shortTable]
+  simp [shortTable,Mir.shortTable]
 
 end Relr.Dynamic.Place.Script

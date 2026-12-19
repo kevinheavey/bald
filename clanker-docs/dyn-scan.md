@@ -25,6 +25,14 @@ This holds for arbitrary accepted list lengths. The algorithm has no check for t
 
 [Aeneas](aeneas.md) translates the dispatch, scan loops, layout reservation and synthetic record writers. `ScanPaths.lean` checks the scanner chosen for each of the 21 architectures, including the RISC-V width and PowerPC ABI arguments. It checks both flavors of GOT reservation and the section, symbol, IFUNC and import branches against `DynScanMir.lean`. It follows materialized Boolean joins, swaps successors and checks an altered flag test. `DynBackendRefines.lean` proves the underlying GOT reservation counts and checks the production m68k classifier because the named relocation constant is test-only.
 
+For a consumed relocation, the trace checks distinguish retaining a dynamic
+import from recording the section and offset of a deferred reference. They
+exercise both effects together and separately. During import collection,
+they check that looking up references from non-allocated sections and
+extending the import list require section GC, a non-allocated input and
+nonempty candidates. The lookup receives the negated LLD flag. Its result,
+the presence of these inputs and the symbol classification are assumptions.
+
 The checks rely on the mapping of external results and site labels, the target hooks and the handwritten composition. The generic trace theorem checks a successful hook's consumption and output accounting. It does not establish the semantics of every instruction relaxation or Rust error path.
 
 The byte-level checker handles one ordinary writable `.data` contribution with a regular symbol table, target-word absolute references and one ordinary GOT demand encoding per target. It handles local and hidden definitions, imported globals and preemptible data exports in shared outputs. It expects the simple import-then-export dynamic index assignment and verifies it against the image. SH4 data addends come from the input words. The accepted GOT path assumes ordinary untagged address slots keyed by input symbol index. The checker verifies their dynamic records. Instruction patching, static GOT displacements, multi-file resolution, script placement, overflow of host computations and general section classification are outside this input model. The other synthetic producer rules take allocated slots, resolver values, COPY ownership, selected aliases and loader membership as inputs. The COPY and IFUNC replays start at that interface.

@@ -1,6 +1,7 @@
 import Decision
 import Scalar
 import HeaderOrder
+import HeaderVisibility
 import Control_bald_layout_placement
 import Control_bald_layout_segments
 import Control_bald_layout_unloaded
@@ -116,12 +117,16 @@ def sizes : IO Unit := do
 
 def visibility : IO Unit := do
   unless site fn_nmagic 0 "Magic::NMagic" && site fn_nonNormal 0 "Magic::NMagic" &&
-      site fn_normal 0 "Magic::Normal" && site fn_prepare 332 "::interpreter_section" &&
-      site fn_prepare 333 "::filter" && site fn_prepare 335 "::has_phdr_header" &&
-      site fn_prepare 361 "::validate_elf_program_header_count" &&
+      site fn_normal 0 "Magic::Normal" && site fn_prepare 338 "::interpreter_section" &&
+      site fn_prepare 339 "::filter" && site fn_prepare 341 "::has_phdr_header" &&
+      site fn_prepare 367 "::validate_elf_program_header_count" &&
       writes data_fn_filterInterp [(5,"_0",.not (.move "_5" .bool))] &&
       writes data_fn_advertise [(12,"_0",.not (.move "_15" .bool))] do
     throw (IO.userError "unexpected visibility operands")
+  rejectChanges data_fn_prepare (fun t => HeaderVisibility.linked t data_fn_filterInterp) [
+    (339,"_563",.other "&(*_7.image).headerless")]
+  rejectChanges data_fn_filterInterp (HeaderVisibility.linked data_fn_prepare) [
+    (3,"_9",.use (.read "other::{promoted_const}" .other))]
   -- The last arm returns the negation of the NMagic comparison.
   decisions "interpreter" fn_filterInterp 2
     (fun b => [(0,Observe.bit (b 0)),(1,Observe.bit (b 1))])
@@ -158,8 +163,8 @@ def writer : IO Unit := do
     (176,"_295",.use (.copy "_191" .other)),(177,"_296",.use (.copy "_254" .other)),
     (206,"_337",.use (.copy "_254" .other)),(207,"_338",.use (.move "_230" .other))]
   rejectChanges data_fn_prepare (fun t => (HeaderOrder.sumInputs t).isSome) [
-    (339,"_590",.use (.copy "_546" .bool)),
-    (356,"_644",.binary (.sub .panic) (.copy "_559" .u64) (.copy "_642" .u64))]
+    (345,"_608",.use (.copy "_564" .bool)),
+    (362,"_662",.binary (.sub .panic) (.copy "_577" .u64) (.copy "_660" .u64))]
 
 end HeaderChecks
 

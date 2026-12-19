@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=ca9c1dc5291efb526fe0747bf463ca288c5e443f
+pin=07f820fd375b774b0e2062a7e686629e4845f7d0
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -63,6 +63,11 @@ control_program() {
             elif [[ $alias == +* ]]; then
                 alias=${alias:1}
                 args+=(-control-data "$alias")
+            fi
+            # A source fragment narrows the path before the fork checks uniqueness.
+            if [[ $pattern == *' @'* ]]; then
+                args+=(-control-source "$alias=${pattern#* @}")
+                pattern=${pattern%% @*}
             fi
             args+=(-control-function "$alias=$pattern")
         fi
@@ -138,6 +143,10 @@ control_check() {
         Decision BooleanChanges Operands Scalar ByteCases \
         DynImportsMir DynLayoutMir DynEmitMir DynFlowMir DynPltX86Mir \
         ElfExpr PltFields RelaFields DynHeadersRust HeaderOrder DynScratchMir
+    local modules=(HeaderFloor)
+    audit_modules HeaderFloor short_eq floor_eq
+    modules=(HeaderVisibility)
+    audit_modules HeaderVisibility interpreter_eq
     run_wave control_restart_gates lto_resolution control_shard_guards
     # These checks only read the compiled modules. Keep each Lean process
     # independent so a failed proof or mutation test fails the whole batch.
@@ -539,8 +548,12 @@ wire_and_backend() {
 # spans_proofs and wire->backend in wire_and_backend to satisfy their imports).
 octets >"$out/wave-octets.log" 2>&1 &
 octets_pid=$!
+# Calling control_extract on the left of || disables errexit throughout
+# the function, masking failed selectors and even digest mismatches.
+control_extract &
+extract_pid=$!
 extract_status=0
-control_extract || extract_status=$?
+wait "$extract_pid" || extract_status=$?
 octets_status=0
 wait "$octets_pid" || octets_status=$?
 cat "$out/wave-octets.log"

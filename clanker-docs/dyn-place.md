@@ -67,6 +67,15 @@ PHDRS list, `ScriptPass.fitsTable` checks the fallback count in
 the extracted plan. It takes the smaller of the request and the count
 used to size the header table.
 
+[HeaderFloor](../verification/aeneas/control/HeaderFloor.lean) recovers the
+LLD and implicit-PHDRS gates and checks the strict comparison with the
+smaller of actual headers and current capacity. It checks that the same
+flag prevents settlement and controls the write of that minimum. With a
+measured count at least as large as the old floor, `restart_headers` proves
+that the new floor strictly increases on a deficit and stays within capacity.
+Otherwise the old floor is preserved. Counts and the result of the PHDRS
+lookup are inputs, and the checked additions must succeed.
+
 For explicit PHDRS, `compile` evaluates each group's address expressions
 before placing it. The dot advances to the end of that LOAD. A group
 snapshot represents its start, LMA, memory extent and first alignment.

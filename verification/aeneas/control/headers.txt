@@ -30,8 +30,8 @@ elf-abi @Rela32 bald_elf_abi::Rela32
 elf-abi @Rel32 bald_elf_abi::Rel32
 elf-abi @Dyn bald_elf_abi::Dyn
 elf-abi @Dyn32 bald_elf_abi::Dyn32
-layout-assign-sections +filterInterp prepare::{impl * for *::{closure#16}<*>}::call_once
-layout-assign-sections nmagic prepare::{closure#16}::{promoted_const}
+layout-assign-sections ?filterInterp prepare::{impl * for *::{closure*}<*>}::call_once @Magic::NMagic
+layout-assign-sections +nmagic prepare::{closure*}::{promoted_const} @Magic::NMagic
 layout-segments nonNormal has_phdr_header::{promoted_const#1}
 layout-segments normal has_phdr_header::{promoted_const}
-output-patch +lead write_elf_headers::{impl * for *::{closure#21}<*>}::call_mut
+output-patch +lead write_elf_headers::{impl * for *::{closure*}<*>}::call_mut @PT_PHDR | PT_INTERP
