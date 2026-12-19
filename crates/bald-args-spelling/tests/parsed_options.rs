@@ -57,7 +57,7 @@ fn scanned() -> String {
     // Preserve exact cross-format options before attempting GNU abbreviations.
     let mut other = BTreeSet::new();
     scan(&crates.join("bald-args-parse-macho/src"), &mut other, &mut single, true);
-    scan(&crates.join("bald-args-parse-b/src/pe.rs"), &mut other, &mut single, false);
+    scan(&crates.join("bald-args-parse-pe/src"), &mut other, &mut single, false);
     // MinGW version spellings are parsed by VersionComponent. Scan only
     // its production source, since the tests also pass invalid options.
     scan(&crates.join("bald-args-pe-values/src/mingw.rs"), &mut other, &mut single, false);

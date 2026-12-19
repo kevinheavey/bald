@@ -144,6 +144,7 @@ fn raw_parser_spellings() -> BTreeSet<String> {
         "bald-args-parse-b",
         "bald-args-parse-c",
         "bald-args-parse-macho",
+        "bald-args-parse-pe",
         "bald-args-pe-gnu",
         "bald-args-targets",
         "bald-args-lto",
