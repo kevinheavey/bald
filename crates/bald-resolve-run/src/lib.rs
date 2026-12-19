@@ -189,7 +189,7 @@ fn diagnose_undefined<'link>(
     let mut warnings = Vec::new();
     let mut reports = Vec::new();
     let mut gnu_pending = Vec::new();
-    let lines = bald_undefined_references::lines::LineCache::default();
+    let lines = bald_undefined_references::lines::LineCache::new(inputs.ld_lld);
     for (index, reference, visibility) in candidates {
         let global = &globals[index.index()];
         // A --defsym alias may have defined this name after classification.

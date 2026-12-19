@@ -29,9 +29,17 @@ const SECTION_SHIFT: u32 = 40;
 #[derive(Default)]
 pub struct LineCache {
     rows: RefCell<rustc_hash::FxHashMap<usize, Rows>>,
+    /// Read legacy `.zdebug_*` tables too, as GNU ld does (ld.lld does not).
+    zdebug: bool,
 }
 
 impl LineCache {
+    /// A cache for `lld`'s reports, or for GNU ld's, which also read
+    /// `.zdebug_*` tables.
+    pub fn new(lld: bool) -> Self {
+        Self { zdebug: !lld, ..Self::default() }
+    }
+
     pub(crate) fn find(
         &self,
         files: &[FileRef<'_>],
@@ -41,7 +49,7 @@ impl LineCache {
             .rows
             .borrow_mut()
             .entry(file)
-            .or_insert_with(|| Arc::new(rows(&files[file]).unwrap_or_default()))
+            .or_insert_with(|| Arc::new(rows(&files[file], self.zdebug).unwrap_or_default()))
             .clone();
         let key = ((section as u64 + 1) << SECTION_SHIFT) + offset;
         let at = rows.partition_point(|&(address, _)| address <= key);
@@ -54,8 +62,12 @@ impl LineCache {
 /// `name`'s bytes with every relocation applied: a reference into an
 /// allocated section takes its index, plus one, in bits 40 and up and its
 /// offset below; one into a debug section its offset in that section.
-fn relocated(object: &FileRef<'_>, name: &[u8]) -> Option<Vec<u8>> {
-    let index = (0..object.sections.len()).find(|&i| object.section_name(&object.sections[i]) == name)?;
+fn relocated(object: &FileRef<'_>, name: &[u8], zdebug: bool) -> Option<Vec<u8>> {
+    let legacy = |found: &[u8]| zdebug && found.strip_prefix(b".z").is_some_and(|rest| rest == &name[1..]);
+    let index = (0..object.sections.len()).find(|&i| {
+        let found = object.section_name(&object.sections[i]);
+        found == name || legacy(found)
+    })?;
     let mut bytes = object.section_bytes(index).ok()?.to_vec();
     let arch = Arch::from_machine_class(object.e_machine, object.elf32)?;
     let Ok(relocations) = object.relas_for(index) else { return Some(bytes) };
@@ -91,8 +103,8 @@ fn relocated(object: &FileRef<'_>, name: &[u8]) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-fn rows(object: &FileRef<'_>) -> Option<Vec<(u64, Option<SourceLine>)>> {
-    let section = |name: &[u8]| relocated(object, name).unwrap_or_default();
+fn rows(object: &FileRef<'_>, zdebug: bool) -> Option<Vec<(u64, Option<SourceLine>)>> {
+    let section = |name: &[u8]| relocated(object, name, zdebug).unwrap_or_default();
     let names: [&[u8]; 6] =
         [b".debug_info", b".debug_abbrev", b".debug_line", b".debug_str", b".debug_line_str", b".debug_str_offsets"];
     let data: Vec<Vec<u8>> = names.iter().map(|name| section(name)).collect();

@@ -27,9 +27,9 @@ fn pr_11317_undefined_tls_symbol_is_a_clean_error() {
 /// Gold PR 12220 (second part): undefined-reference errors lost their
 /// `file:line` when the object's line table was compressed into
 /// `.zdebug_line`. The location must be reported as for uncompressed
-/// debug info.
+/// debug info. GNU ld 2.44 reads `.zdebug_line`; ld.lld 23, whose rules
+/// Bald follows under the gold name, gives no line for it.
 #[test]
-#[ignore = "Deliberate choice (gold PR 12220): no source line in diagnostics when the line table is in .zdebug_line"]
 fn pr_12220_undefined_reference_reports_line_from_zdebug_line() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.write("a.c", "extern int undef_fn1(void);\n\nint g(void)\n{\n  return undef_fn1();\n}\n");
@@ -37,9 +37,10 @@ fn pr_12220_undefined_reference_reports_line_from_zdebug_line() {
         let mut args = vec!["-g", "-O0", "-c", "a.c", "-o", object];
         args.extend(flag);
         f.run_ok("gcc", &args);
-        let out = f.gold(&["-e", "g", object, "-o", "out"]);
-        let text = rejected(&out, object);
+        let text = rejected(&f.bfd(&["-e", "g", object, "-o", "out"]), object);
         assert!(text.contains("undef_fn1") && text.contains("a.c:5"), "{object}: no a.c:5 in\n{text}");
+        let text = rejected(&f.gold(&["-e", "g", object, "-o", "out"]), object);
+        assert_eq!(text.contains("a.c:5"), flag.is_none(), "{object}: {text}");
     }
 }
 
