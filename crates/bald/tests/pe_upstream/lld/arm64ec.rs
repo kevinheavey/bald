@@ -188,3 +188,164 @@ fn entry_and_export_thunks_are_refused() {
         "-export:x86_64_func_sym",
     ]);
 }
+
+/// Stage 2's inputs from arm64ec-lib.test: ARM64EC, x64 and ARM64 objects
+/// and the libraries made of them.
+fn assemble_lib_inputs(test: &mut Case) {
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    for name in ["symref", "nsymref", "sym", "ref-alias", "ref-thunk", "func"] {
+        test.assemble("-triple=arm64ec-windows", &format!("{name}.s"), &format!("{name}-arm64ec.obj"));
+    }
+    test.assemble("-triple=aarch64-windows", "nsym.s", "nsym-aarch64.obj");
+    test.assemble("-triple=x86_64-windows", "sym.s", "sym-x86_64.obj");
+    test.assemble("-triple=x86_64-windows", "func-x86_64.s", "func-x86_64.obj");
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-out:sym-arm64ec.lib", "sym-arm64ec.obj", "nsym-aarch64.obj"]);
+    test.exec(&["llvm-lib", "-machine:amd64", "-out:sym-x86_64.lib", "sym-x86_64.obj"]);
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-out:func.lib", "func-arm64ec.obj"]);
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-out:func-x86_64.lib", "func-x86_64.obj"]);
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-out:func-imp.lib", "-def:func.def"]);
+}
+
+/// arm64ec-lib.test's ARM64EC runs: an ARM64EC link reads a library's
+/// `/<ECSYMBOLS>/` index, not its native one; an anti-dependency alias
+/// fetches a member as an undefined name does, and a real definition replaces
+/// it; and a library does not offer a function whose other spelling (`f`,
+/// `#f`) a library read earlier offers. Bald's ARM64 objects share the EC
+/// namespace, so the run mixing in a native reference stays out.
+#[test]
+fn ec_libraries_and_anti_dependencies() {
+    let Some(mut test) = Case::start("COFF/arm64ec-lib.test", &["aarch64", "x86"], &[]) else { return };
+    assemble_lib_inputs(&mut test);
+    let link = |test: &mut Case, out: &str, inputs: &[&str]| {
+        test.link(&[&[out, "-machine:arm64ec", "-dll", "-noentry"][..], inputs].concat());
+    };
+    link(&mut test, "-out:test.dll", &["symref-arm64ec.obj", "sym-arm64ec.lib", "loadconfig-arm64ec.obj"]);
+    link(&mut test, "-out:test2.dll", &["symref-arm64ec.obj", "sym-x86_64.lib", "loadconfig-arm64ec.obj"]);
+    let native_only = ["-machine:arm64ec", "-dll", "-noentry", "nsymref-arm64ec.obj", "sym-arm64ec.lib"];
+    let args = [&["lld-link", "-out:test-err.dll"][..], &native_only, &["loadconfig-arm64ec.obj"]].concat();
+    test.run(&[cmd(&args).fails().error("%t.err")]);
+    let error = String::from_utf8_lossy(&test.read("%t.err")).into_owned();
+    assert!(error.contains("undefined symbol `nsym`"), "{error}");
+    let lc = "loadconfig-arm64ec.obj";
+    let thunk = "ref-thunk-arm64ec.obj";
+    let ec: [(&str, &[&str]); 9] = [
+        ("ref-alias-1.dll", &["ref-alias-arm64ec.obj", "func.lib", lc]),
+        ("ref-alias-2.dll", &["func.lib", "ref-alias-arm64ec.obj", lc]),
+        ("ref-thunk-1.dll", &[thunk, "func.lib", lc]),
+        ("ref-thunk-2.dll", &["func.lib", thunk, lc]),
+        ("ref-thunk-3.dll", &["func.lib", lc, "func-x86_64.lib", "func-imp.lib", thunk]),
+        ("ref-thunk-4.dll", &[thunk, "func.lib", lc, "func-x86_64.lib", "func-imp.lib"]),
+        ("impl.dll", &["func-x86_64.lib", "func-arm64ec.obj", thunk, lc]),
+        ("start-lib-1.dll", &[thunk, "-start-lib", "func-arm64ec.obj", "-end-lib", lc]),
+        (
+            "start-lib-2.dll",
+            &[
+                thunk,
+                "-start-lib",
+                "func-arm64ec.obj",
+                "-end-lib",
+                lc,
+                "-start-lib",
+                "func-x86_64.obj",
+                "-end-lib",
+                "func-imp.lib",
+            ],
+        ),
+    ];
+    for (out, inputs) in ec {
+        link(&mut test, &format!("-out:{out}"), inputs);
+        test.objdump(&["-d", out], &["-check-prefix=DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", out], &["-check-prefix=TESTSEC", "%s"]);
+    }
+    for (out, inputs) in
+        [("ref-x86-1.dll", [thunk, "func-x86_64.lib", lc]), ("ref-x86-2.dll", ["func-x86_64.lib", thunk, lc])]
+    {
+        link(&mut test, &format!("-out:{out}"), &inputs);
+        test.objdump(&["-d", out], &["-check-prefix=DISASM-X86", "%s"]);
+        test.readobj(&["--hex-dump=.test", out], &["-check-prefix=TESTSEC", "%s"]);
+    }
+}
+
+/// arm64ec-entry-mangle.test's runs a plain ARM64EC image can link: an x64
+/// object's undefined `func` reaches ARM64EC `#func`, from an object or a
+/// library; an x64 entry point links; and a missing `#func` entry is an
+/// error, in Bald's wording. An ARM64EC entry point, found by its plain name,
+/// its ARM64EC name, a `.drectve` or a library, needs the export thunk later
+/// stages add: until then it is refused, naming the function it found.
+#[test]
+fn ec_entry_points_and_x64_references_find_arm64ec_names() {
+    let Some(mut test) = Case::start("COFF/arm64ec-entry-mangle.test", &["aarch64", "x86"], &[]) else { return };
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    for name in ["demangled-dll-main", "mangled-dll-main", "demangled-func", "mangled-func", "demangled-entry-drectve"]
+    {
+        test.assemble("-triple=arm64ec-windows", &format!("{name}.s"), &format!("{name}.obj"));
+    }
+    test.assemble("-triple=x86_64-windows", "demangled-dll-main.s", "x64-dll-main.obj");
+    test.assemble("-triple=x86_64-windows", "ref-demangled.s", "ref-x64.obj");
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-out:func.lib", "mangled-func.obj"]);
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-out:dllmain.lib", "mangled-dll-main.obj"]);
+    let base = ["-machine:arm64ec", "-dll", "loadconfig-arm64ec.obj"];
+    for inputs in [["mangled-func.obj", "ref-x64.obj"], ["func.lib", "ref-x64.obj"]] {
+        test.link(&[&["-out:x64-ref.dll", "-noentry"][..], &base, &inputs].concat());
+        test.objdump(&["-d", "x64-ref.dll"], &["-check-prefix=DISASM2", "%s"]);
+    }
+    test.link(&[&["-out:test.dll"][..], &base, &["x64-dll-main.obj"]].concat());
+    test.objdump(&["-d", "test.dll"], &["-check-prefix=DISASM-X64", "%s"]);
+    let fails = |test: &mut Case, args: &[&str], message: &str| {
+        let args = [&["lld-link", "-out:test.dll"][..], &base, args].concat();
+        test.run(&[cmd(&args).fails().error("%t.err")]);
+        let error = String::from_utf8_lossy(&test.read("%t.err")).into_owned();
+        assert!(error.contains(message), "{error}");
+    };
+    fails(&mut test, &["demangled-func.obj", "-entry:#func"], "undefined symbol: #func");
+    let entry = |name: &str| format!("an ARM64EC entry point (`{name}`) is not supported yet");
+    fails(&mut test, &["demangled-dll-main.obj"], &entry("_DllMainCRTStartup"));
+    fails(&mut test, &["mangled-dll-main.obj"], &entry("#_DllMainCRTStartup"));
+    fails(&mut test, &["dllmain.lib"], &entry("#_DllMainCRTStartup"));
+    fails(&mut test, &["mangled-func.obj", "-entry:func"], &entry("#func"));
+    fails(&mut test, &["mangled-func.obj", "demangled-entry-drectve.obj"], &entry("#func"));
+    fails(&mut test, &["func.lib", "-entry:func"], &entry("#func"));
+}
+
+/// arm64ec-invalid-name.s's library run: a C++ name LLVM's demangler cannot
+/// read has no other ARM64EC spelling, in a library's EC index too.
+#[test]
+fn unreadable_cpp_names_in_ec_indexes_link() {
+    let Some(mut test) = Case::start("COFF/arm64ec-invalid-name.s", &["aarch64"], &[]) else { return };
+    test.assemble("-triple=arm64ec-windows", "%s", "%t.obj");
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "%t-loadconfig.obj");
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-out:%t.lib", "%t.obj"]);
+    test.link(&["-machine:arm64ec", "-dll", "-noentry", "%t-loadconfig.obj", "%t.lib"]);
+}
+
+/// An anti-dependency resolves through a strong definition in a COMDAT
+/// /OPT:REF collected, as lld-link resolves names before it collects
+/// anything: a real ARM64EC object's guest exit thunk refers to `f`, which
+/// aliases `#f`; unreferenced, both are collected. x64 links alike.
+#[test]
+fn anti_dependencies_reach_collected_definitions() {
+    let Some(mut test) = Case::start("COFF/arm64ec-lib.test", &["aarch64", "x86"], &[]) else { return };
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    let definition = ".section .text,\"xr\",discard,\"#func\"\n.globl \"#func\"\n\"#func\":\n";
+    let reference = ".weak_anti_dep func\n.set func, \"#func\"\n.weak_anti_dep \"#func\"\n.set \"#func\", thunk\n\
+                     .section .thnk,\"xr\",discard,thunk\nthunk:\n";
+    std::fs::write(test.path("def.s"), format!("{definition}    ret\n")).unwrap();
+    std::fs::write(test.path("def64.s"), format!("{definition}    retq\n")).unwrap();
+    std::fs::write(test.path("ref.s"), format!("{reference}    adrp x0, func\n    ret\n")).unwrap();
+    std::fs::write(test.path("ref64.s"), format!("{reference}    leaq func(%rip), %rax\n    retq\n")).unwrap();
+    test.assemble("-triple=arm64ec-windows", "def.s", "def.obj");
+    test.assemble("-triple=arm64ec-windows", "ref.s", "ref.obj");
+    test.assemble("-triple=x86_64-windows", "def64.s", "def64.obj");
+    test.assemble("-triple=x86_64-windows", "ref64.s", "ref64.obj");
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+    for inputs in [["def.obj", "ref.obj"], ["ref.obj", "def.obj"]] {
+        let base = ["-out:ec.dll", "-machine:arm64ec", "-dll", "-noentry", "loadconfig-arm64ec.obj"];
+        test.link(&[&base[..], &inputs].concat());
+    }
+    test.link(&["-out:x64.dll", "-machine:x64", "-dll", "-noentry", "def64.obj", "ref64.obj"]);
+}

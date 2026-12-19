@@ -271,6 +271,7 @@ pub fn retain_reachable<'a>(
         })
         .collect();
     let mut definition_groups = Vec::with_capacity(objects.len());
+    let alternate_list = bald_coff::alternate_names(objects)?;
     let mut choices = bald_pe_weak::Selection::for_link(options.gnu_ld, options.prefer_nonzero_weak, options.msvc_weak);
     for scanned in scanned {
         let (definitions, aliases) = scanned?;
@@ -281,7 +282,7 @@ pub fn retain_reachable<'a>(
     }
     if !options.gnu_ld {
         let resolved = std::cell::OnceCell::new();
-        choices.stop_anti_chains(&mut Vec::new(), |name| {
+        let resolved = |name: &[u8]| {
             name == b"__ImageBase"
                 || resolved
                     .get_or_init(|| {
@@ -296,9 +297,14 @@ pub fn retain_reachable<'a>(
                         names
                     })
                     .contains(name)
-        });
+        };
+        choices.ec_alternates(objects, &alternate_list, resolved);
+        choices.stop_anti_chains(&mut Vec::new(), resolved);
     }
-    let weak = choices.names;
+    let mut weak = choices.names;
+    for (name, function) in bald_pe_arm64ec_aliases::x64_aliases(objects) {
+        weak.entry(name).or_insert(function);
+    }
     let mut local_weak = Vec::new();
     for alias in choices.local {
         let fallback = &objects[alias.object].symbols[alias.target.index()];
@@ -327,7 +333,7 @@ pub fn retain_reachable<'a>(
         }
     }
     drop(definition_groups);
-    let alternate: FxHashMap<_, _> = bald_coff::alternate_names(objects)?.into_iter().collect();
+    let alternate: FxHashMap<_, _> = alternate_list.into_iter().collect();
     let imports: FxHashSet<_> = options.imports.iter().map(|import| import.name.as_bytes()).collect();
     let table = options.names;
     let symbol_ids = objects.iter().map(|o| table.and_then(|table| o.name_ids(table.table()))).collect();

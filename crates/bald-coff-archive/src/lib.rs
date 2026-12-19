@@ -450,8 +450,9 @@ fn walk<'a, const LEADING: bool>(
                 *long_names = body;
             }
             // `/<ECSYMBOLS>/`: an ARM64X library's index of its ARM64EC
-            // symbols. Bald reads only the native index, as lld-link does
-            // for an ARM64 image: its ARM64EC images take no EC library members yet.
+            // symbols. This reads the native index, as lld-link does for an
+            // ARM64 image; an ARM64EC link reads the library through
+            // `bald_pe_arm64ec_archive::ec_view`, whose one index is the EC one.
             Member::Meta
         } else if external {
             let path = if let Some(offset) = name.strip_prefix('/') {

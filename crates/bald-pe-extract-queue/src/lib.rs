@@ -24,7 +24,7 @@ use bald_archive_extract::{Frontier, IdState};
 use bald_coff_directive_option::DirectiveOption;
 use bald_pe_extract_types::{ArchiveSymbols, ParsedCoff, names::ArchiveNames};
 use bald_pe_library_index::LibraryIndex;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -146,6 +146,9 @@ struct Selection {
     suspects: Vec<(Member, usize)>,
     declared: Vec<Alternate>,
     anti_dependencies: FxHashSet<usize>,
+    /// In an ARM64EC link, the ARM64EC spelling a read library offers of each
+    /// plain function name.
+    ec_functions: FxHashMap<usize, usize>,
 }
 
 impl Selection {
@@ -192,6 +195,15 @@ impl Selection {
         }
     }
 
+    /// In an ARM64EC link, whether a library at `slot` may not offer a
+    /// function whose other spelling is `pair` (lld-link's `checkLazyECPair`):
+    /// something defines that spelling, or another library offers it.
+    #[cold]
+    fn pair_taken(&self, pair: usize, slot: usize) -> bool {
+        pair != usize::MAX
+            && (self.state.is_defined(pair) || self.provider(pair).is_some_and(|(library, _)| library != slot))
+    }
+
     fn alternate_target(&self, id: usize) -> bool {
         (self.state.is_defined(id) || self.provides(id)) && !self.anti_dependencies.contains(&id)
     }
@@ -211,6 +223,9 @@ impl Queue<'_> {
                 selection.lazy[id] |= SETTLED;
                 selection.fetching.push(id);
                 self.tasks.push_back(Task::Member(member, id));
+            } else if let Some(&function) = selection.ec_functions.get(&id) {
+                // In an ARM64EC link, x64 code calling `f` reaches `#f`.
+                return self.reference(function);
             } else {
                 selection.missed.push(id);
             }
@@ -488,6 +503,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
             suspects: Vec::new(),
             declared: Vec::new(),
             anti_dependencies: FxHashSet::default(),
+            ec_functions: FxHashMap::default(),
         },
     };
     queue.selection.state.add_definitions(defined)?;
@@ -509,8 +525,22 @@ pub fn walk_with_optional<'s, 'i, 'n>(
                         if selection.state.is_defined(id) || selection.provides(id) {
                             continue;
                         }
+                        let pair = library.pairs.get(at).copied();
+                        if let Some((pair, _)) = pair
+                            && selection.pair_taken(pair, slot)
+                        {
+                            continue;
+                        }
                         selection.provide(id, member);
-                        if selection.state.referenced_undefined(id) && !selection.settled(id) {
+                        // An ARM64EC function's plain name referenced fetches it.
+                        let plain = pair.filter(|&(plain, ec)| ec && plain != usize::MAX).map(|(plain, _)| plain);
+                        if let Some(plain) = plain {
+                            selection.ec_functions.insert(plain, id);
+                        }
+                        let plain_referenced = plain.is_some_and(|plain| {
+                            selection.state.referenced_undefined(plain) && !selection.provides(plain)
+                        });
+                        if (selection.state.referenced_undefined(id) || plain_referenced) && !selection.settled(id) {
                             selection.lazy[id] |= SETTLED;
                             fetches.push((at, id, member));
                         }

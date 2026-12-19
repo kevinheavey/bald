@@ -13401,7 +13401,7 @@ dependencies = [
 
 [[package]]
 name = "bald-msvc-reader"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "bald-msvc-syntax",
 ]
@@ -16176,6 +16176,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-arm64ec-aliases"
+version = "1.0.0"
+dependencies = [
+ "bald-coff",
+ "bald-coff-types",
+ "bald-pe-arm64ec-names",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-arm64ec-archive"
+version = "1.0.0"
+dependencies = [
+ "bald-ar",
+ "bald-coff-types",
+]
+
+[[package]]
+name = "bald-pe-arm64ec-names"
+version = "1.0.0"
+dependencies = [
+ "bald-msvc-reader",
+]
+
+[[package]]
 name = "bald-pe-arm64ec-order"
 version = "1.0.0"
 dependencies = [
@@ -16477,6 +16502,7 @@ dependencies = [
  "bald-input-load",
  "bald-output-io",
  "bald-par",
+ "bald-pe-arm64ec-names",
  "bald-pe-auto-export",
  "bald-pe-definition",
  "bald-pe-driver-types",
@@ -16766,6 +16792,7 @@ dependencies = [
  "bald-input-storage",
  "bald-llvm-lto",
  "bald-par",
+ "bald-pe-arm64ec-archive",
  "bald-pe-asan-libs",
  "bald-pe-binary-input",
  "bald-pe-driver-inputs",
@@ -16974,6 +17001,7 @@ dependencies = [
  "bald-input-storage",
  "bald-llvm-lto",
  "bald-par",
+ "bald-pe-arm64ec-names",
  "bald-pe-driver-lto",
  "bald-pe-extract-types",
  "bald-rayon",
@@ -17091,7 +17119,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "23.1.0"
+version = "24.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -17316,6 +17344,7 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-par",
+ "bald-pe-arm64ec-names",
  "bald-pe-names",
  "bald-pe-resolve-target",
  "bald-pe-section-symbols",
@@ -18750,10 +18779,11 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-library-index"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-coff-archive",
  "bald-par",
+ "bald-pe-arm64ec-names",
  "bald-pe-extract-types",
  "bald-rayon",
  "rustc-hash",
@@ -19262,6 +19292,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-types",
  "bald-par",
+ "bald-pe-arm64ec-aliases",
  "bald-pe-auto-export",
  "bald-pe-comdat",
  "bald-pe-export-request",
@@ -19464,6 +19495,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-directive-option",
  "bald-coff-types",
+ "bald-pe-arm64ec-names",
  "memchr",
 ]
 
@@ -19509,7 +19541,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-weak"
-version = "8.0.0"
+version = "8.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -19517,6 +19549,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-types",
  "bald-par",
+ "bald-pe-arm64ec-names",
  "bald-pe-warning",
  "bald-rayon",
  "rustc-hash",
@@ -19819,6 +19852,7 @@ dependencies = [
  "bald-error",
  "bald-input-file-name",
  "bald-par",
+ "bald-pe-arm64ec-aliases",
  "bald-pe-common-chunks",
  "bald-pe-export-request",
  "bald-pe-import",

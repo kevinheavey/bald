@@ -58,6 +58,7 @@ impl<'a> SymbolPlan<'a> {
         };
         // A COFF symbol count is a u32, leaving MAX outside every valid index.
         assert!(u32::try_from(o.symbols.len()).is_ok());
+        let ec = bald_coff_types::is_arm64ec(o.header.machine);
         let mut push = |name: Cow<'a, [u8]>, defined: bool, symbol: Option<SymbolId>| {
             plan.names.push(name);
             plan.defined.push(defined);
@@ -72,10 +73,14 @@ impl<'a> SymbolPlan<'a> {
                 // libraries rely on this to pull the underlying short-import
                 // member).
                 if let Some(fallback) = o.weak_fallback_index(id) {
-                    // Retain indices, not new name IDs: default-library
-                    // restarts must preserve the original interning and
-                    // alias-root order.
-                    plan.weak_indices.push(index);
+                    if ec && ec_reference(o, id, fallback) {
+                        push(Cow::Borrowed(o.symbol_name_at(id)), false, None);
+                    } else {
+                        // Retain indices, not new name IDs: default-library
+                        // restarts must preserve the original interning and
+                        // alias-root order.
+                        plan.weak_indices.push(index);
+                    }
                     if o.symbols.get(fallback.index()).is_some() {
                         push(Cow::Borrowed(o.symbol_name_at(fallback)), false, None);
                     }
@@ -118,6 +123,20 @@ impl<'a> SymbolPlan<'a> {
         }
         plan
     }
+}
+
+/// Whether an ARM64EC object's weak external `id` is an anti-dependency
+/// that fetches a library member as an undefined name does, as lld-link's
+/// `isECAlias`: all but the alias of a function's plain name to its ARM64EC
+/// name the object defines, which is part of the function.
+fn ec_reference(o: &coff::CoffObject<'_>, id: SymbolId, fallback: SymbolId) -> bool {
+    if o.weak_search(id) != Some(bald_coff_types::IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY) {
+        return false;
+    }
+    let Some(target) = o.symbols.get(fallback.index()) else { return false };
+    let defined = target.storage_class != bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
+        && target.section_number != IMAGE_SYM_UNDEFINED;
+    !defined || bald_pe_arm64ec_names::mangled(o.symbol_name_at(id)).as_deref() != Some(o.symbol_name_at(fallback))
 }
 
 /// Selection facts an earlier link recorded for archive members (see

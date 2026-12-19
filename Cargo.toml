@@ -860,7 +860,7 @@ bald-memory-advice = { path = "crates/bald-memory-advice", version = "1.3.0" }
 bald-merge-eligibility = { path = "crates/bald-merge-eligibility", version = "2.0.0" }
 bald-merge-radix = { path = "crates/bald-merge-radix", version = "8.1.0" }
 bald-msvc-demangle = { path = "crates/bald-msvc-demangle", version = "1.0.0" }
-bald-msvc-reader = { path = "crates/bald-msvc-reader", version = "1.0.1" }
+bald-msvc-reader = { path = "crates/bald-msvc-reader", version = "1.1.0" }
 bald-msvc-syntax = { path = "crates/bald-msvc-syntax", version = "1.0.0" }
 bald-name-routes = { path = "crates/bald-name-routes", version = "2.0.0" }
 bald-name-table = { path = "crates/bald-name-table", version = "1.1.0" }
@@ -1051,9 +1051,9 @@ bald-pe-extract-member = { path = "crates/bald-pe-extract-member", version = "2.
 bald-pe-extract-runtime = { path = "crates/bald-pe-extract-runtime", version = "3.0.0" }
 bald-pe-extract-resume = { path = "crates/bald-pe-extract-resume", version = "12.0.0" }
 bald-pe-extract-traverse = { path = "crates/bald-pe-extract-traverse", version = "2.0.0" }
-bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "23.1.0" }
+bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "24.0.0" }
 bald-pe-extract-weak = { path = "crates/bald-pe-extract-weak", version = "7.0.0" }
-bald-pe-library-index = { path = "crates/bald-pe-library-index", version = "11.0.0" }
+bald-pe-library-index = { path = "crates/bald-pe-library-index", version = "12.0.0" }
 bald-pe-frontend = { path = "crates/bald-pe-frontend", version = "1.0.0" }
 bald-pe-gnu-defaults = { path = "crates/bald-pe-gnu-defaults", version = "18.0.0" }
 bald-pe-gnu-directives = { path = "crates/bald-pe-gnu-directives", version = "14.0.0" }
@@ -1124,6 +1124,9 @@ bald-pe-incr-referenced = { path = "crates/bald-pe-incr-referenced", version = "
 bald-pe-archive-offers = { path = "crates/bald-pe-archive-offers", version = "1.0.0" }
 bald-pe-arm64ec-order = { path = "crates/bald-pe-arm64ec-order", version = "1.0.0" }
 bald-pe-arm64ec = { path = "crates/bald-pe-arm64ec", version = "1.0.0" }
+bald-pe-arm64ec-names = { path = "crates/bald-pe-arm64ec-names", version = "1.0.0" }
+bald-pe-arm64ec-archive = { path = "crates/bald-pe-arm64ec-archive", version = "1.0.0" }
+bald-pe-arm64ec-aliases = { path = "crates/bald-pe-arm64ec-aliases", version = "1.0.0" }
 bald-pe-incr-refs = { path = "crates/bald-pe-incr-refs", version = "3.0.0" }
 bald-pe-incr-reserve = { path = "crates/bald-pe-incr-reserve", version = "3.0.0" }
 bald-pe-incr-root-patch = { path = "crates/bald-pe-incr-root-patch", version = "1.0.0" }
@@ -1199,7 +1202,7 @@ bald-pe-symbol-events = { path = "crates/bald-pe-symbol-events", version = "3.0.
 bald-pe-unresolved = { path = "crates/bald-pe-unresolved", version = "2.0.0" }
 bald-pe-verbose = { path = "crates/bald-pe-verbose", version = "1.0.0" }
 bald-pe-warning = { path = "crates/bald-pe-warning", version = "4.0.0" }
-bald-pe-weak = { path = "crates/bald-pe-weak", version = "8.0.0" }
+bald-pe-weak = { path = "crates/bald-pe-weak", version = "8.1.0" }
 bald-pe-write-debug = { path = "crates/bald-pe-write-debug", version = "4.0.0" }
 bald-pe-write-exports = { path = "crates/bald-pe-write-exports", version = "6.0.0" }
 bald-pe-write-headers = { path = "crates/bald-pe-write-headers", version = "6.0.0" }

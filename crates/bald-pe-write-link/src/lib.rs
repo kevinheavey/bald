@@ -370,7 +370,7 @@ where
         bald_pe_gnu_symbols::define_all(par, symbols, objects, &prepared, &import_addresses, opts);
         script::define(symbols, objects, &prepared, opts, image_layout.headers_size)?;
         if let Some(image) = &arm64ec {
-            image.define(objects, &prepared, symbols)?;
+            image.define(objects, &prepared, symbols, opts.image.entry.as_bytes())?;
         }
         security.resolve(par, objects, &prepared, symbols, &import_addresses)
     })?;

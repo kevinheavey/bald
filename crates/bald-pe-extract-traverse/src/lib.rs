@@ -98,6 +98,7 @@ pub fn extract<'a>(
         provider_entries,
         import_aliases,
         replay: recorded_members,
+        arm64ec,
         ..
     } = cache;
     check_inputs(paths.len(), datas.len(), objects.len(), object_slots.len())?;
@@ -394,9 +395,13 @@ pub fn extract<'a>(
             PreparedWalk::Gnu(g, reads)
         } else {
             let known = &*names;
-            bald_pe_library_index::index_libraries(par, archives, library_indexes, exports.i386, |name| {
-                known.lookup(name)
-            });
+            if *arm64ec {
+                bald_pe_library_index::index_ec_libraries(par, archives, library_indexes, |name| known.lookup(name));
+            } else {
+                bald_pe_library_index::index_libraries(par, archives, library_indexes, exports.i386, |name| {
+                    known.lookup(name)
+                });
+            }
             // lld-link roots the delay-load helper with the entry point, after
             // reading the inputs, not with the command line's /INCLUDEs.
             let helper = names.lookup(if exports.i386 { b"___delayLoadHelper2@8" } else { b"__delayLoadHelper2" });

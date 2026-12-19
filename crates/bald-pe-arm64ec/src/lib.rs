@@ -99,20 +99,31 @@ impl Image {
         objects: &[CoffObject<'_>],
         prepared: &Prepared<'a>,
         symbols: &mut Symbols<'a>,
+        entry: &[u8],
     ) -> Result<()> {
-        // x64 callers reach an exported ARM64EC function through an export
-        // thunk lld-link makes, which Bald does not make yet.
+        // x64 callers (the loader, for the entry point) reach an exported
+        // ARM64EC function through an export thunk lld-link makes, which
+        // Bald does not make yet.
+        let arm64ec_code = |name: &[u8]| {
+            let source = symbols.definitions.get(name).and_then(|def| def.source());
+            source.is_some_and(|(object, symbol)| {
+                section_index(objects[object].symbols[symbol].section_number)
+                    .is_some_and(|section| Range::of_section(&objects[object], section) == Range::Arm64Ec)
+            })
+        };
         for export in prepared.export_requests.iter().filter(|export| !export.is_forwarder()) {
-            let source = symbols.definitions.get(export.target_name()).and_then(|def| def.source());
-            if let Some((object, symbol)) = source
-                && let Some(section) = section_index(objects[object].symbols[symbol].section_number)
-                && Range::of_section(&objects[object], section) == Range::Arm64Ec
-            {
+            if arm64ec_code(export.target_name()) {
                 return Err(bald_error::unsupported(format!(
                     "exporting ARM64EC function `{}` is not supported yet: it needs an export thunk",
                     export.target_name()
                 )));
             }
+        }
+        if !entry.is_empty() && arm64ec_code(entry) {
+            return Err(bald_error::unsupported(format!(
+                "an ARM64EC entry point (`{}`) is not supported yet: it needs an export thunk",
+                String::from_utf8_lossy(entry)
+            )));
         }
         if symbols.definitions.get(b"_load_config_used").is_none() {
             symbols.warnings.push("EC version of '_load_config_used' is missing".into());

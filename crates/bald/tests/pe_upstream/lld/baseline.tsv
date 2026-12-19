@@ -19,25 +19,25 @@ COFF/arm64-localimport-align.s	pass	-
 COFF/arm64-magic.yaml	pass	-
 COFF/arm64-relocs-imports.test	pass	-
 COFF/arm64-thunks.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
-COFF/arm64ec-altnames.s	ignored	Step 7: expected success, got exit status: 1
+COFF/arm64ec-altnames.s	pass	-
 COFF/arm64ec-codemap.test	ignored	ARM64EC stage 1 covers plain EC images; this also needs ARM64X images, entry thunks (.hybmp$x) and linker tables ahead of the code merged into a code section; see arm64ec.rs
 COFF/arm64ec-cust-export-thunk.s	ignored	Step 6: expected success, got exit status: 1
 COFF/arm64ec-delayimport.test	ignored	Step 8: expected success, got exit status: 1
-COFF/arm64ec-entry-mangle.test	ignored	Step 13: expected success, got exit status: 1
+COFF/arm64ec-entry-mangle.test	ignored	ARM64EC stage 2 finds EC entry points and x64 references' ARM64EC names; this also needs export thunks (.hexpthk) for ARM64EC entry points and exports; see arm64ec.rs
 COFF/arm64ec-entry-thunk.s	ignored	Step 5: expected success, got exit status: 1
 COFF/arm64ec-export-thunks.test	ignored	Step 8: expected success, got exit status: 1
 COFF/arm64ec-exports.s	ignored	Step 5: expected success, got exit status: 1
 COFF/arm64ec-hybmp.s	ignored	Step 4: expected success, got exit status: 1; FileCheck FUNC-NON-COMDAT at fixture line 25
 COFF/arm64ec-import-range-ext.test	ignored	Step 5: expected success, got exit status: 1
 COFF/arm64ec-import.test	ignored	Step 10: expected success, got exit status: 1
-COFF/arm64ec-invalid-name.s	ignored	Step 4: expected success, got exit status: 1; FileCheck CHECK at fixture line 7
-COFF/arm64ec-lib.test	ignored	Step 19: expected success, got exit status: 1
+COFF/arm64ec-invalid-name.s	ignored	the export run needs export thunks, an import library of ARM64EC functions and lld's own wording; the library run passes in arm64ec.rs
+COFF/arm64ec-lib.test	ignored	ARM64EC stage 2 reads EC library indexes; this also needs ARM64X images and a native namespace for ARM64 objects in an ARM64EC link; see arm64ec.rs
 COFF/arm64ec-loadcfg.s	pass	-
 COFF/arm64ec-patchable-thunks.test	ignored	Step 7: expected success, got exit status: 1
-COFF/arm64ec-pdb.test	ignored	Step 6: expected success, got exit status: 1
+COFF/arm64ec-pdb.test	ignored	needs ARM64EC DLL imports (auxiliary IAT, EC import thunks)
 COFF/arm64ec-range-thunks.s	ignored	Step 8: expected success, got exit status: 1; FileCheck VERBOSE at fixture line 17
 COFF/arm64ec-reloc.test	pass	-
-COFF/arm64ec-thin-lib.s	ignored	Step 12: expected success, got exit status: 1
+COFF/arm64ec-thin-lib.s	ignored	the ARM64EC run passes; the rest needs ARM64X images
 COFF/arm64ec-x86-sec.yaml	pass	-
 COFF/arm64ec.test	ignored	ARM64EC stage 1 covers plain EC images; this also needs ARM64X images, and Bald words its /MACHINE:ARM64EC error itself; see arm64ec.rs
 COFF/arm64x-altnames.s	ignored	Step 7: expected success, got exit status: 1; FileCheck ERR-NATIVE at fixture line 17
@@ -321,7 +321,7 @@ COFF/locally-imported.test	ignored	Step 2: expected success, got exit status: 1;
 COFF/locally-imported32.test	ignored	Step 2: expected success, got exit status: 1
 COFF/long-section-name.test	pass	-
 COFF/lto-arm.ll	ignored	Step 2: expected success, got exit status: 1
-COFF/lto-arm64ec.ll	ignored	Step 3: expected success, got exit status: 1
+COFF/lto-arm64ec.ll	ignored	needs ARM64EC LTO code generation (the arm64ec triple) and an export thunk for the entry point
 COFF/lto-arm64x.ll	ignored	Step 6: expected success, got exit status: 1
 COFF/lto-cache-errors.ll	ignored	Step 6: expected crash, got exit status: 1; FileCheck CHECK at fixture line 12
 COFF/lto-cache-warnings.ll	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)

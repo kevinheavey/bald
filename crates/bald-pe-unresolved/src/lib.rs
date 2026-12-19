@@ -278,6 +278,11 @@ fn reaches_collected(original: &[u8], prepared: &Prepared<'_>, collected_names: 
         if defined(name) {
             return true;
         }
+        // An anti-dependency chain stops at a target nothing live defines;
+        // a collected COMDAT's definition of it still resolves it.
+        if prepared.blocked_anti_aliases.iter().any(|&(from, target)| from == name && defined(target)) {
+            return true;
+        }
         match (prepared.coff_weak_by_source.get(name)).or_else(|| prepared.alternate_by_source.get(name)) {
             Some(&next) => name = next,
             None => return false,

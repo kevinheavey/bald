@@ -964,11 +964,29 @@ IR input that no plugin claims. Plugins are never ignored silently:
   the link fails, in Bald's own wording. Refused until later stages:
   `/machine:arm64x`, imports from DLLs (auxiliary IAT, EC import thunks),
   entry thunks of live functions (`.hybmp$x`), exported ARM64EC functions
-  (export thunks), an import library of functions, EC archive members (the
-  `/<ECSYMBOLS>/` index), LTO and incremental patches. Unlike lld-link, the
+  and ARM64EC entry points (export thunks), an import library of functions,
+  LTO and incremental patches. Unlike lld-link, the
   code map, linker tables and directory merges that land in a code section
   (`/merge:.rdata=CODE`) follow its code rather than lead it. ARM64 objects
-  share the EC objects' symbol namespace (lld-link keeps a native one).
+  share the EC objects' symbol namespace (lld-link keeps a native one), so
+  an ARM64 object's reference resolves against the EC names, and a library's
+  native index is not read when it has an EC one.
+- ARM64EC names (stage 2): function `f`'s ARM64EC spelling is `#f`, or
+  `$$h` after a C++ name's qualified name (`bald-pe-arm64ec-names`). A
+  library's `/<ECSYMBOLS>/` index replaces its native one
+  (`bald-pe-arm64ec-archive` rewrites the library's linker members). An
+  ARM64EC object's anti-dependency alias fetches library members as an
+  undefined name does, except the `f` → `#f` alias an object defining `#f`
+  carries; a real definition replaces it. A library does not offer `f` when
+  a library read earlier offers `#f`, or the other way round
+  (`checkLazyECPair`). An x64 object's undefined `f` reaches `#f`, which a
+  library may provide (Bald lets any plain reference fetch `#f`; lld-link
+  only an x64 one, so a link it rejects may load one more member before it
+  fails). The entry point (default, `/ENTRY` or `.drectve`) may be `#f`.
+  `/ALTERNATENAME` replaces an anti-dependency of `f` to an undefined name,
+  or of an ARM64EC name, when its target is defined or an ordinary alias.
+- An anti-dependency chain reaches a strong definition /OPT:REF collected
+  (lld-link resolves before it collects), on every machine.
 - Timestamps default to zero in every PE driver.
 - `--use-nul-prefixed-import-tables` is ignored. The non-default
   `--[no-]leading-underscore` is refused.

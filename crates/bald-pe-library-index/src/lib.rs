@@ -15,6 +15,10 @@ pub struct LibraryIndex {
     /// For a library walked by name, each entry's place in the archive's
     /// `index`, which holds its name; otherwise empty.
     pub positions: Vec<usize>,
+    /// In an ARM64EC link, each entry's function's other spelling's name ID
+    /// (`usize::MAX` for none), and whether the entry is the ARM64EC
+    /// spelling, which [`ec_pairs`] adds; otherwise empty.
+    pub pairs: Vec<(usize, bool)>,
 }
 
 /// `archive`'s names, each with its member at input `slot`. `lookup` names
@@ -26,25 +30,53 @@ pub fn library_index(
     lookup: impl Fn(&[u8]) -> Option<usize>,
 ) -> LibraryIndex {
     let index = &archive.index;
-    let ids = (archive.index_ids.len() == index.len()).then_some(&archive.index_ids[..]);
     let by_name = archive.sorted_index.by_name();
     let mut library = LibraryIndex {
         entries: Vec::with_capacity(index.len()),
         positions: Vec::with_capacity(if by_name { index.len() } else { 0 }),
+        pairs: Vec::new(),
     };
-    for (at, &(name, offset)) in index.iter().enumerate() {
-        if imported_dll_main(archive, name, offset, i386) {
-            continue;
-        }
-        let Some(id) = ids.map_or_else(|| lookup(name), |ids| Some(ids[at])) else {
-            continue;
-        };
+    for (at, _, id, offset) in entries(archive, i386, lookup) {
         library.entries.push((id, (slot, offset)));
         if by_name {
             library.positions.push(at);
         }
     }
     library
+}
+
+/// [`LibraryIndex::pairs`] of `library`, `archive`'s index: the ID `lookup`
+/// gives each entry's other ARM64EC spelling (`bald_pe_arm64ec_names::pair`).
+pub fn ec_pairs(
+    archive: &bald_pe_extract_types::CachedArchive<'_>,
+    i386: bool,
+    lookup: impl Fn(&[u8]) -> Option<usize>,
+) -> Vec<(usize, bool)> {
+    (entries(archive, i386, &lookup))
+        .map(|(_, name, ..)| {
+            let pair = (!name.starts_with(b"__imp_"))
+                .then(|| bald_pe_arm64ec_names::pair(name))
+                .flatten()
+                .and_then(|pair| lookup(&pair));
+            (pair.unwrap_or(usize::MAX), bald_pe_arm64ec_names::is_mangled(name))
+        })
+        .collect()
+}
+
+/// `archive`'s index entries a library index keeps: each one's position,
+/// name, name ID and member.
+fn entries<'s, 'a>(
+    archive: &'s bald_pe_extract_types::CachedArchive<'a>,
+    i386: bool,
+    lookup: impl Fn(&[u8]) -> Option<usize> + 's,
+) -> impl Iterator<Item = (usize, &'a [u8], usize, u64)> + 's {
+    let index = &archive.index;
+    let ids = (archive.index_ids.len() == index.len()).then_some(&archive.index_ids[..]);
+    (index.iter().enumerate())
+        .filter(move |&(_, &(name, offset))| !imported_dll_main(archive, name, offset, i386))
+        .filter_map(move |(at, &(name, offset))| {
+            Some((at, name, ids.map_or_else(|| lookup(name), |ids| Some(ids[at]))?, offset))
+        })
 }
 
 /// Index, in parallel, every library in `archives` not yet in `indexes`.
@@ -59,6 +91,20 @@ pub fn index_libraries(
     let built: Vec<_> =
         par.into_iter(missing).map(|slot| (slot, library_index(&archives[&slot], slot, i386, &lookup))).collect();
     indexes.extend(built);
+}
+
+/// [`index_libraries`] for an ARM64EC link, whose libraries' indexes also
+/// carry their entries' [`LibraryIndex::pairs`].
+pub fn index_ec_libraries(
+    par: &bald_par::Par,
+    archives: &rustc_hash::FxHashMap<usize, bald_pe_extract_types::CachedArchive<'_>>,
+    indexes: &mut rustc_hash::FxHashMap<usize, LibraryIndex>,
+    lookup: impl Fn(&[u8]) -> Option<usize> + Sync,
+) {
+    index_libraries(par, archives, indexes, false, &lookup);
+    for (slot, library) in indexes.iter_mut().filter(|(_, library)| library.pairs.len() != library.entries.len()) {
+        library.pairs = ec_pairs(&archives[slot], false, &lookup);
+    }
 }
 
 /// Whether `name` at `offset` is `DllMain` (or its `__imp_` spelling) that an

@@ -387,6 +387,9 @@ pub fn resolve_with_synthetics<'a>(
             && !is_image_base_alias(name, prepared)
             // Missing CodeView PCH providers are diagnosed by the PDB writer.
             && !name.starts_with(b"__@@_PchSym_")
+            // An ARM64EC link's `/ENTRY:f` names `#f` too, as lld-link's entry root aliases them.
+            && !(prepared.arm64ec
+                && bald_pe_arm64ec_names::mangled(name).is_some_and(|ec| symbols.definitions.contains_key(&ec)))
         {
             // Name the objects whose `.drectve` asked for it (LLD #35449).
             let users: Vec<&str> = (objects.iter())

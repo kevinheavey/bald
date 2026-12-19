@@ -26,22 +26,31 @@ pub fn mangled_entry(
     });
     // The archive index answers at once; the command line's objects, read in
     // parallel, otherwise (each extraction round asks again).
-    let defined_eagerly = || {
+    let defined_eagerly = |entry: &[u8]| {
         par.iter(&cache.object_slots).any(|&slot| {
             let object = &cache.objects[&direct_object_key(slot)];
             object.symbols.iter().enumerate().any(|(index, symbol)| {
                 let strong = symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0;
                 let weak = symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL;
                 (strong || weak)
-                    && object.symbol_name(symbol) == entry.as_bytes()
+                    && object.symbol_name(symbol) == entry
                     && (strong || weak_entry_defined(object, index, cache))
             })
         })
     };
-    if cache.names.lookup(entry.as_bytes()).is_some_and(|id| cache.definers.get(id).is_some_and(Option::is_some))
-        || defined_eagerly()
-    {
+    let defined = |entry: &[u8]| {
+        cache.names.lookup(entry).is_some_and(|id| cache.definers.get(id).is_some_and(Option::is_some))
+            || defined_eagerly(entry)
+    };
+    if defined(entry.as_bytes()) {
         return None;
+    }
+    // An ARM64EC link's entry may be the function's ARM64EC spelling, as
+    // lld-link's entry root aliases the plain name to it.
+    if cache.arm64ec
+        && let Some(ec) = bald_pe_arm64ec_names::mangled(entry.as_bytes()).filter(|ec| defined(ec))
+    {
+        return Some(String::from_utf8_lossy(&ec).into_owned());
     }
     let indexed = || {
         cache.names.iter().filter(|&(id, _)| cache.definers.get(id).is_some_and(Option::is_some)).map(|(_, name)| name)
