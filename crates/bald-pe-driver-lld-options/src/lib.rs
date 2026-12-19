@@ -9,7 +9,7 @@ pub fn function_padding(objects: &mut [CoffObject<'_>], pe_args: &PeArgs, machin
     let padding = match pe_args.function_pad_min {
         FunctionPadding::Disabled => 0,
         FunctionPadding::MachineDefault => match machine {
-            bald_coff_types::IMAGE_FILE_MACHINE_ARM64 => {
+            machine if bald_coff_types::is_any_arm64(machine) => {
                 bail!("/functionpadmin: invalid argument for this machine")
             }
             bald_coff_types::IMAGE_FILE_MACHINE_I386 => 5,

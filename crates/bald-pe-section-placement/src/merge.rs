@@ -12,7 +12,7 @@ pub(super) fn apply<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     plan: &mut SectionPlan<'a>,
-    defaults: DefaultMerges,
+    (defaults, arm64ec): (DefaultMerges, bool),
     attributes: &Overrides<'a>,
 ) -> Result<bool> {
     let mut moved = false;
@@ -40,6 +40,9 @@ pub(super) fn apply<'a>(
                 default(from, b".rdata");
             }
             default(b".bss", b".data");
+            if arm64ec {
+                default(b".wowthk", b".text");
+            }
             if defaults == DefaultMerges::MinGw {
                 for from in [b".ctors".as_slice(), b".dtors", b".CRT"] {
                     default(from, b".rdata");

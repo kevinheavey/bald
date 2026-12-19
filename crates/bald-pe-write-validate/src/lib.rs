@@ -29,7 +29,10 @@ pub fn validate_options<'a>(
     validate_id_capacities(objects.len(), total_sections)?;
     if !matches!(
         opts.machine,
-        IMAGE_FILE_MACHINE_AMD64 | IMAGE_FILE_MACHINE_ARM64 | bald_coff_types::IMAGE_FILE_MACHINE_I386
+        IMAGE_FILE_MACHINE_AMD64
+            | IMAGE_FILE_MACHINE_ARM64
+            | bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC
+            | bald_coff_types::IMAGE_FILE_MACHINE_I386
     ) {
         return Err(bald_error::unsupported(format!("unsupported PE machine {:#06x}", opts.machine)));
     }
@@ -46,7 +49,7 @@ pub fn validate_options<'a>(
         }
     }
     for object in objects {
-        if object.header.machine != 0 && object.header.machine != opts.machine {
+        if !bald_coff_types::compatible_machine(opts.machine, object.header.machine) {
             bail!(
                 "{}: COFF machine {:#06x} does not match output machine {:#06x}",
                 object.name,
@@ -56,7 +59,7 @@ pub fn validate_options<'a>(
         }
     }
     for import in imports {
-        if import.machine != opts.machine {
+        if !bald_coff_types::compatible_machine(opts.machine, import.machine) {
             bail!(
                 "import `{}` from {} has COFF machine {:#06x}, but the output machine is {:#06x}",
                 import.name,

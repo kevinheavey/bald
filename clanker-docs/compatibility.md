@@ -952,6 +952,23 @@ IR input that no plugin claims. Plugins are never ignored silently:
   drops high bits). A REL32 call to an unresolved weak function at zero is
   allowed (GCC's `if (f) f();`). i386 REL32 wraps modulo 2^32.
 - PE emulations `thumb2pe`, `arm64ecpe` and `arm64xpe` are refused.
+- ARM64EC (`/machine:arm64ec`, lld-link 23's behaviour, stage 1 of the
+  approved ARM64EC/ARM64X work): plain EC images link. The header names x64;
+  x64, ARM64EC, ARM64 and ARM64X (resource) objects mix, each relocating as
+  its own machine (an ARM64EC section marked `IMAGE_SCN_GPREL` as x64); code
+  sections hold data, ARM64, ARM64EC and x64 code in that order, each code
+  range on its own page, padding zero; `.pdata` holds the ARM64 records (the
+  extra RFE table) ahead of the x64 ones (the exception directory); the code
+  map goes at the end of `.rdata` and the redirection metadata in `.a64xrm`.
+  An ARM64EC object never chooses the machine: without `/machine:arm64ec`
+  the link fails, in Bald's own wording. Refused until later stages:
+  `/machine:arm64x`, imports from DLLs (auxiliary IAT, EC import thunks),
+  entry thunks of live functions (`.hybmp$x`), exported ARM64EC functions
+  (export thunks), an import library of functions, EC archive members (the
+  `/<ECSYMBOLS>/` index), LTO and incremental patches. Unlike lld-link, the
+  code map, linker tables and directory merges that land in a code section
+  (`/merge:.rdata=CODE`) follow its code rather than lead it. ARM64 objects
+  share the EC objects' symbol namespace (lld-link keeps a native one).
 - Timestamps default to zero in every PE driver.
 - `--use-nul-prefixed-import-tables` is ignored. The non-default
   `--[no-]leading-underscore` is refused.

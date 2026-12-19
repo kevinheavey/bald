@@ -4,9 +4,9 @@ use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_pe_image_layout::symbols;
-use bald_pe_image_section_layout as layout;
 use bald_pe_image_metadata::metadata;
 use bald_pe_image_relocations::relocations;
+use bald_pe_image_section_layout as layout;
 use bald_pe_pseudo_reloc as pseudo_reloc;
 use bald_pe_script_placement as script;
 use bald_pe_section_plan::attributes as section_attributes;
@@ -163,8 +163,7 @@ where
 {
     let mut phase = |name: &str| timer.phase(name);
     anyhow::ensure!(
-        !(opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64
-            && (opts.image.fixed || !opts.image.dynamic_base)),
+        !(bald_coff_types::is_any_arm64(opts.image.machine) && (opts.image.fixed || !opts.image.dynamic_base)),
         "/FIXED and /DYNAMICBASE:NO are not compatible with ARM64"
     );
     let section_overrides = section_attributes::Overrides::collect(objects)?;
@@ -290,6 +289,9 @@ where
         }
         prepared.deferred_merges.push((b".fini", b".text"));
     }
+    let arm64ec = (opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC)
+        .then(|| bald_pe_arm64ec::Image::reserve(objects, &mut prepared))
+        .transpose()?;
     bald_pe_directory_merge::apply_objects(
         par,
         &mut prepared,
@@ -367,6 +369,9 @@ where
         pseudo_owned = pseudo_relocs.ownership(symbols, opts.gnu_symbols);
         bald_pe_gnu_symbols::define_all(par, symbols, objects, &prepared, &import_addresses, opts);
         script::define(symbols, objects, &prepared, opts, image_layout.headers_size)?;
+        if let Some(image) = &arm64ec {
+            image.define(objects, &prepared, symbols)?;
+        }
         security.resolve(par, objects, &prepared, symbols, &import_addresses)
     })?;
     let mut warnings = std::mem::take(&mut prepared.warnings);
@@ -522,7 +527,10 @@ where
     // The SECTION sentinel counts the image's sections, which a patch that adds `.reloc` or an output section would change even in objects it
     // leaves alone: an image with any relinks in full.
     let sentinels = !relocated.absolute_sections.is_empty();
-    let exception_directory = metadata::exception_directory(par, &mut file, &prepared, opts.replan.as_deref())?;
+    let exception_directory = match &arm64ec {
+        Some(image) => image.write(&mut file, objects, &prepared)?,
+        None => metadata::exception_directory(par, &mut file, &prepared, opts.replan.as_deref())?,
+    };
     section_overrides.apply_permissions(&mut prepared.outsecs);
     let (tls_directory, tls_alignments) = metadata::tls(par, &mut file, objects, &prepared, &symbols, i386, record)?;
     let entry_definition = symbols.definitions.get(opts.image.entry.as_bytes());

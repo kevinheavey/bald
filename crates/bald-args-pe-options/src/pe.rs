@@ -127,6 +127,7 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
             state.pe.machine = Some(match required()?.to_ascii_lowercase().as_str() {
                 "x64" | "amd64" => 0x8664,
                 "arm64" => 0xaa64,
+                "arm64ec" => 0xa641,
                 "x86" | "i386" => 0x14c,
                 other => return Err(msg(format!("unsupported PE machine: {other}"))),
             })

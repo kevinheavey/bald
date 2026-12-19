@@ -24,6 +24,63 @@ pub const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
 pub const IMAGE_FILE_MACHINE_ARM64: u16 = 0xAA64;
 /// 32-bit x86: PE32 images.
 pub const IMAGE_FILE_MACHINE_I386: u16 = 0x14C;
+/// ARM64EC: ARM64 code that follows the x64 ABI, mixed with x64 code.
+pub const IMAGE_FILE_MACHINE_ARM64EC: u16 = 0xA641;
+/// ARM64X: native ARM64 and ARM64EC views of one image.
+pub const IMAGE_FILE_MACHINE_ARM64X: u16 = 0xA64E;
+
+/// ARM64, ARM64EC or ARM64X: machines whose code and relocations are ARM64's.
+#[inline]
+pub const fn is_any_arm64(machine: u16) -> bool {
+    matches!(machine, IMAGE_FILE_MACHINE_ARM64 | IMAGE_FILE_MACHINE_ARM64EC | IMAGE_FILE_MACHINE_ARM64X)
+}
+
+/// The machines of the COFF objects a PE link reads.
+#[inline]
+pub const fn is_object_machine(machine: u16) -> bool {
+    matches!(machine, IMAGE_FILE_MACHINE_AMD64 | IMAGE_FILE_MACHINE_I386) || is_any_arm64(machine)
+}
+
+/// ARM64EC or ARM64X: a link or object with an EC view (lld's `isArm64EC`).
+#[inline]
+pub const fn is_arm64ec(machine: u16) -> bool {
+    matches!(machine, IMAGE_FILE_MACHINE_ARM64EC | IMAGE_FILE_MACHINE_ARM64X)
+}
+
+/// Whether an input of machine `input` may join a link for `link`, as
+/// lld-link's `compatibleMachineType`: an ARM64EC link takes x64 and every
+/// ARM64 flavour, an ARM64 link ARM64X objects too.
+#[inline]
+pub const fn compatible_machine(link: u16, input: u16) -> bool {
+    match link {
+        _ if input == IMAGE_FILE_MACHINE_UNKNOWN || link == IMAGE_FILE_MACHINE_UNKNOWN => true,
+        IMAGE_FILE_MACHINE_ARM64 => matches!(input, IMAGE_FILE_MACHINE_ARM64 | IMAGE_FILE_MACHINE_ARM64X),
+        IMAGE_FILE_MACHINE_ARM64EC | IMAGE_FILE_MACHINE_ARM64X => {
+            is_any_arm64(input) || input == IMAGE_FILE_MACHINE_AMD64
+        }
+        _ => link == input,
+    }
+}
+
+/// The machine whose relocation types a section of an object of `object`
+/// machine applies in a link for `link`: in an ARM64EC image, which mixes
+/// x64 and ARM64 objects, the section's own (`section_machine`).
+#[inline]
+pub const fn relocation_machine(link: u16, object: u16, section: &SectionHeader) -> u16 {
+    if link == IMAGE_FILE_MACHINE_ARM64EC { section_machine(object, section.characteristics) } else { link }
+}
+
+/// The machine whose relocation types and code a section of an object of
+/// `machine` holds: an ARM64EC section marked `IMAGE_SCN_GPREL` holds x64
+/// code (MSVC's export thunks), and every ARM64 flavour relocates as ARM64.
+#[inline]
+pub const fn section_machine(machine: u16, characteristics: u32) -> u16 {
+    if is_arm64ec(machine) {
+        if characteristics & IMAGE_SCN_GPREL != 0 { IMAGE_FILE_MACHINE_AMD64 } else { IMAGE_FILE_MACHINE_ARM64 }
+    } else {
+        machine
+    }
+}
 
 pub const IMAGE_REL_I386_ABSOLUTE: u16 = 0x0000;
 pub const IMAGE_REL_I386_DIR32: u16 = 0x0006;
@@ -70,6 +127,8 @@ pub const IMAGE_SCN_CNT_CODE: u32 = 0x0000_0020;
 pub const IMAGE_SCN_CNT_INITIALIZED_DATA: u32 = 0x0000_0040;
 pub const IMAGE_SCN_CNT_UNINITIALIZED_DATA: u32 = 0x0000_0080;
 pub const IMAGE_SCN_LNK_COMDAT: u32 = 0x0000_1000;
+/// In an ARM64EC object, marks a section of x64 code (`section_machine`).
+pub const IMAGE_SCN_GPREL: u32 = 0x0000_8000;
 pub const IMAGE_SCN_LNK_REMOVE: u32 = 0x0000_0800;
 pub const IMAGE_SCN_LNK_INFO: u32 = 0x0000_0200;
 const IMAGE_SCN_LNK_NRELOC_OVFL: u32 = 0x0100_0000;

@@ -192,6 +192,7 @@ fn apply_section(
     let oi = job.input.object().index();
     let si = job.input.section().index();
     let object = &objects[oi];
+    let machine = bald_coff_types::relocation_machine(opts.machine, object.header.machine, &object.sections[si]);
     // DWARF that /MERGE put in a loaded section is ordinary data there, with
     // base relocations: lld-link leaves only discardable sections unrelocated.
     let out = &prepared.outsecs[prepared.placements[oi][si].out.index()];
@@ -219,7 +220,7 @@ fn apply_section(
     if !stage_debug
         && opts.interiors.is_none()
         && symbols.local_rvas.get(oi).is_some_and(|local| {
-            bald_pe_resolve_target::import_rva::local(object, si, opts.machine, local)
+            bald_pe_resolve_target::import_rva::local(object, si, machine, local)
                 .is_some_and(|(field, target)| bald_pe_write_reloc::imports::write_local_rva(file, field, target))
         })
     {
@@ -308,7 +309,7 @@ fn apply_section(
         {
             return Ok(Step::Discarded { unloaded: dwarf || object.section_name_at(si) == b".eh_frame" });
         }
-        if opts.gnu && opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_ARM64 {
+        if opts.gnu && machine != bald_coff_types::IMAGE_FILE_MACHINE_ARM64 {
             target = bald_pe_gnu_reach::section_target(target, reloc.rtype, opts.image_base);
         }
         let gnu_unresolved = opts.gnu && target.absolute() && {
@@ -322,7 +323,7 @@ fn apply_section(
         let code = output_section.is_some_and(|section| section.chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0);
         let gnu_section_relative = opts.gnu
             && (target.absolute() || gnu_unresolved)
-            && opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_ARM64
+            && machine != bald_coff_types::IMAGE_FILE_MACHINE_ARM64
             && matches!(reloc.rtype, 10 | 11);
         let mut unresolved_base = None;
         let (target_section_offset, target_section_number) = if gnu_section_relative {
@@ -334,25 +335,25 @@ fn apply_section(
                     target.rva,
                     if dwarf { 0 } else { opts.image_base },
                     gnu_unresolved,
-                    opts.machine,
+                    machine,
                     placements.first().and_then(|p| prepared.outsecs.get(p.out.index())),
                 )),
                 Some(0),
             )
         } else {
-            target_section(target, prepared, opts.machine, reloc.rtype)?
+            target_section(target, prepared, machine, reloc.rtype)?
         };
         let absolute_section = target.out().is_none()
             && target_section_offset.is_none()
-            && matches!((opts.machine, reloc.rtype), (0x8664 | 0x14c, 10) | (0xaa64, 13));
+            && matches!((machine, reloc.rtype), (0x8664 | 0x14c, 10) | (0xaa64, 13));
         // DWARF-to-DWARF references are section offsets even for absolute COFF relocs.
         // lld-link's debug RVAs cancel image_base because debug sections are not loaded.
         // (ADDR64 and ADDR32 on x64 and ARM64; DIR32 on i386.)
         let debug_target = dwarf
-            && matches!((opts.machine, reloc.rtype), (0x8664, 1 | 2) | (0xaa64, 1 | 14) | (0x14c, 6))
+            && matches!((machine, reloc.rtype), (0x8664, 1 | 2) | (0xaa64, 1 | 14) | (0x14c, 6))
             && targets_dwarf();
         let routed_absolute = target.absolute() && !gnu_section_relative;
-        let fast = if gnu_unresolved || opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_AMD64 {
+        let fast = if gnu_unresolved || machine != bald_coff_types::IMAGE_FILE_MACHINE_AMD64 {
             Fast::No
         } else if !dwarf {
             if target.absolute() { Fast::No } else { loaded_amd64(reloc.rtype, target.rva, opts.image_base) }
@@ -433,7 +434,7 @@ fn apply_section(
         let plan = match step {
             Step::Skip => continue,
             Step::Discarded { unloaded } => {
-                discarded::field(file, reloc, opts.machine, opts.gnu, unloaded, site_rva, base_relocations)?;
+                discarded::field(file, reloc, machine, opts.gnu, unloaded, site_rva, base_relocations)?;
                 continue;
             }
             Step::Apply(plan) => plan,
@@ -485,7 +486,7 @@ fn apply_section(
                 si,
                 reloc,
                 symbol,
-                (opts.machine, opts.image_base),
+                (machine, opts.image_base),
                 site_rva,
                 target_rva,
                 target_absolute,
@@ -494,11 +495,11 @@ fn apply_section(
         if opts.gnu
             && !gnu_unresolved
             && !debug_target
-            && bald_pe_gnu_reach::checked(opts.machine, reloc.rtype, target_absolute)
+            && bald_pe_gnu_reach::checked(machine, reloc.rtype, target_absolute)
             && !writer_checks_range
         {
             if !target_absolute
-                && opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64
+                && machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64
                 && bald_pe_gnu_reach::apply_relative(file, reloc, (target_rva, site_rva))
             {
                 continue;
@@ -509,7 +510,7 @@ fn apply_section(
         // many times slower.
         let input = RelocInput {
             target_absolute,
-            machine: opts.machine,
+            machine,
             field: reloc.virtual_address as usize,
             rtype: reloc.rtype,
             target_rva,

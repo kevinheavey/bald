@@ -21,6 +21,7 @@ pub fn empty_prepared() -> Prepared<'static> {
         file_align: Default::default(),
         sect_align: Default::default(),
         arm64: Default::default(),
+        arm64ec: Default::default(),
         i386: Default::default(),
         fixed: false,
         thunk_size: Default::default(),

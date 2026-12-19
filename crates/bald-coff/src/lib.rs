@@ -3,10 +3,10 @@ use anyhow::{Context, Result, bail};
 use bald_binary_read::FixedRecord;
 use bald_coff_directive_option::DirectiveOption;
 use bald_coff_types::{
-    CodeViewTypeSections, FileHeader, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386,
-    IMAGE_FILE_MACHINE_UNKNOWN, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_LNK_REMOVE, IMAGE_SYM_CLASS_EXTERNAL,
-    IMAGE_SYM_CLASS_SECTION, IMAGE_SYM_CLASS_WEAK_EXTERNAL, ObjectHeader, Reloc, RelocationTable, RelocationTableError,
-    SYMBOL_SIZE, SectionHeader, Symbol, SymbolId, SymbolRecord,
+    CodeViewTypeSections, FileHeader, IMAGE_FILE_MACHINE_UNKNOWN, IMAGE_SCN_CNT_UNINITIALIZED_DATA,
+    IMAGE_SCN_LNK_REMOVE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_SECTION, IMAGE_SYM_CLASS_WEAK_EXTERNAL,
+    ObjectHeader, Reloc, RelocationTable, RelocationTableError, SYMBOL_SIZE, SectionHeader, Symbol, SymbolId,
+    SymbolRecord,
 };
 use bald_error::{ResultExt as _, implementation::integer_context as int_context};
 use bald_error_core::ErrorKind;
@@ -694,10 +694,7 @@ fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, Sym
             20usize.checked_add(h.size_of_optional_header as usize).context("COFF section-header offset overflow")?;
         (ObjectHeader::from(h), off, SymbolFormat::Regular)
     };
-    if !matches!(
-        header.machine,
-        IMAGE_FILE_MACHINE_UNKNOWN | IMAGE_FILE_MACHINE_AMD64 | IMAGE_FILE_MACHINE_ARM64 | IMAGE_FILE_MACHINE_I386
-    ) {
+    if header.machine != IMAGE_FILE_MACHINE_UNKNOWN && !bald_coff_types::is_object_machine(header.machine) {
         return Err(bald_error::unsupported(format!("{name}: unsupported COFF machine {:#06x}", header.machine)));
     }
     Ok((header, sec_off, symbol_format))
@@ -858,15 +855,13 @@ pub fn is_coff(data: &[u8]) -> bool {
     bald_coff_archive::is_bigobj(data)
         || !is_resource(data)
             && data.len() >= 20
-            && (matches!(
-                bald_binary_read::read_u16_le(data, 0),
-                Some(IMAGE_FILE_MACHINE_AMD64 | IMAGE_FILE_MACHINE_ARM64 | IMAGE_FILE_MACHINE_I386)
-            ) || (bald_binary_read::read_u16_le(data, 0) == Some(IMAGE_FILE_MACHINE_UNKNOWN)
-                && bald_binary_read::read_u16_le(data, 2).is_some_and(|n| n != 0xffff)
-                && bald_binary_read::read_u16_le(data, 16) == Some(0)
-                && (bald_binary_read::read_u32_le(data, 8).is_some_and(|offset| offset >= 20)
-                    || (bald_binary_read::read_u32_le(data, 8) == Some(0)
-                        && bald_binary_read::read_u32_le(data, 12) == Some(0)))))
+            && (bald_binary_read::read_u16_le(data, 0).is_some_and(bald_coff_types::is_object_machine)
+                || (bald_binary_read::read_u16_le(data, 0) == Some(IMAGE_FILE_MACHINE_UNKNOWN)
+                    && bald_binary_read::read_u16_le(data, 2).is_some_and(|n| n != 0xffff)
+                    && bald_binary_read::read_u16_le(data, 16) == Some(0)
+                    && (bald_binary_read::read_u32_le(data, 8).is_some_and(|offset| offset >= 20)
+                        || (bald_binary_read::read_u32_le(data, 8) == Some(0)
+                            && bald_binary_read::read_u32_le(data, 12) == Some(0)))))
 }
 
 #[cfg(kani)]

@@ -29,7 +29,7 @@ pub fn place<'a>(
         discovered,
         comdat_info,
         folds,
-        (guard_cf, &[]),
+        (guard_cf, &[], false),
         (default_merges, &attributes),
         slotted,
     )
@@ -42,7 +42,7 @@ pub fn place_with_roots<'a>(
     discovered: Discovered<'a>,
     comdat_info: Vec<Vec<Option<bald_pe_comdat::Comdat<'a>>>>,
     folds: FxHashMap<InputSectionRef, InputSectionRef>,
-    (guard_cf, roots): (bool, &[&[u8]]),
+    (guard_cf, roots, arm64ec): (bool, &[&[u8]], bool),
     (default_merges, attributes): (DefaultMerges, &Overrides<'a>),
     slotted: Option<&rustc_hash::FxHashSet<String>>,
 ) -> Result<SectionPlan<'a>> {
@@ -68,7 +68,7 @@ pub fn place_with_roots<'a>(
     };
     // Merge chunk ownership before choosing offsets: the destination's current
     // cursor, rather than the largest source alignment, governs each chunk.
-    if merge::apply(par, objects, &mut plan, default_merges, attributes)? {
+    if merge::apply(par, objects, &mut plan, (default_merges, arm64ec), attributes)? {
         // Each key reads a placement anywhere in memory: read once each, in
         // parallel (serially, 24 ms of Chromium's millions of contributions).
         // Sorted beside their keys, stably, rather than by cached key: that
@@ -99,6 +99,7 @@ pub fn place_with_roots<'a>(
     let mut aligned_import_groups = 0u8;
     let import_word = if objects.first().is_some_and(|object| object.header.machine == 0x14c) { 4 } else { 8 };
     let SectionPlan { outsecs, placements, contribution_order: contributions, .. } = &mut plan;
+    let mut ec_ranges = arm64ec.then(|| bald_pe_arm64ec_order::CodeRanges::order(objects, outsecs, contributions));
     // Each contribution's needs, read in parallel from section headers
     // anywhere in memory; its offset then follows in order (serially, the
     // whole took 147 ms of Chromium's millions of contributions).
@@ -139,8 +140,9 @@ pub fn place_with_roots<'a>(
     // placements, which lie anywhere in memory, in parallel afterwards
     // (serially, 9 ms of Godot's 520,000 contributions, 14 of O3DE's).
     let mut offsets = Vec::with_capacity(needs.len());
-    for (&(_, out, _), needs) in contributions.iter().zip(&needs) {
+    for (index, (&(_, out, _), needs)) in contributions.iter().zip(&needs).enumerate() {
         let os = &mut outsecs[out.index()];
+        let start = ec_ranges.as_mut().map_or(os.size, |ranges| ranges.start(index, out, os.size));
         let mut align = needs.align;
         // The script aligns each table group, not each native fragment:
         // an eight-byte entry may span two four-byte contributions.
@@ -149,7 +151,7 @@ pub fn place_with_roots<'a>(
             align = align.max(import_word);
             os.align = os.align.max(align);
         }
-        let off = align_up(os.size + needs.padding, align);
+        let off = align_up(start + needs.padding, align);
         os.has_raw |= needs.raw;
         // Early merges cap the initialized range before chunks have offsets.
         // Advance that cap for file-backed chunks; trailing BSS stays virtual.
