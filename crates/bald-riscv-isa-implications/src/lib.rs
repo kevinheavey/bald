@@ -35,7 +35,8 @@ struct Extension {
     version: (u8, u8),
     children: (u16, u8),
 }
-include!(concat!(env!("OUT_DIR"), "/extensions.rs"));
+mod extensions;
+use extensions::{COMBINATIONS, EXTENSIONS, IMPLIED, NAMES, RV32_ONLY, ZCD_OVERLAPS};
 impl Extension {
     fn name(&self) -> &'static str {
         let (at, len) = self.name;

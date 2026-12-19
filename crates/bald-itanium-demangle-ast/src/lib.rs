@@ -338,11 +338,8 @@ pub enum LiteralStyle {
     Void,
 }
 
-// The generated records contain integer spans into one ASCII pool.
-type NameSpan = (u16, u16);
-type OperatorRecord = (u16, NameSpan, NameSpan, u8);
-type SubstitutionRecord = (u8, NameSpan, NameSpan, NameSpan);
-include!(concat!(env!("OUT_DIR"), "/tables.rs"));
+mod tables;
+use tables::{BUILTIN_RECORDS, NameSpan, OPERATOR_RECORDS, SUBSTITUTION_RECORDS, TABLE_NAMES};
 
 #[inline]
 fn table_text(span: NameSpan) -> &'static str {

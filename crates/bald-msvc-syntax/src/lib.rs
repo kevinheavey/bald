@@ -423,7 +423,7 @@ fn literal(bytes: &mut Vec<u8>, size: i64, wide: bool, arena: &mut Arena) -> Opt
     }
     arena.finish(start)
 }
-include!(concat!(env!("OUT_DIR"), "/operators.rs"));
+mod operators;
 
 /// Microsoft encodes an operator with zero, one, or two underscore prefixes.
 /// Integer spans preserve constant-time lookup without per-name loader fixups.
@@ -436,22 +436,11 @@ pub fn operator(code: &str) -> Option<&'static str> {
     {
         return Some("");
     }
-    let (base, byte) = match code.as_bytes() {
-        [byte] => (0, *byte),
-        [b'_', byte] => (36, *byte),
-        [b'_', b'_', byte] => (72, *byte),
-        _ => return None,
-    };
-    let slot = match byte {
-        b'0'..=b'9' => byte - b'0',
-        b'A'..=b'Z' => byte - b'A' + 10,
-        _ => return None,
-    };
-    let (start, len) = OPERATOR_SPANS[base + usize::from(slot)];
+    let (start, len) = operators::OPERATOR_SPANS[operators::slot(code.as_bytes())?];
     if len == 0 {
         return None;
     }
-    Some(&OPERATOR_NAMES[usize::from(start)..usize::from(start) + usize::from(len)])
+    Some(&operators::OPERATOR_NAMES[usize::from(start)..usize::from(start) + usize::from(len)])
 }
 
 #[cfg(test)]
