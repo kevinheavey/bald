@@ -70,6 +70,13 @@ searches the directories it names for shared inputs' own dependencies.
 | `relocatable` | `ld -r` |
 | `test`, `build-internal` | everything else |
 
+`origin` is `full-build` for the package build every case comes from by
+default, and `test-build` for links from building the package again with
+`USE=test` and `FEATURES=test` before running its test suite (the reference
+arm of `test-suites.parquet`'s runs): test programs and helpers the normal
+build does not link. A test-build link identical to a full-build one is
+listed once, as full-build.
+
 `machine` is the target: the ELF machine of the first ELF input (an
 archive's first ELF member), `amdgpu` for GPU device-code LTO links whose
 inputs are all bitcode, and `unknown` when no input is ELF. ROCm packages

@@ -155,13 +155,28 @@ def main() -> int:
             for p in data.get("packages", []):
                 if p["cpv"] in contributing:
                     info.setdefault(p["cpv"], p)
+    # Test-build cases (test-cases.py) compiled their package with USE=test,
+    # which can fetch more archives: its sources cover both builds.
+    for results in args.results:
+        for done in results.glob("pkgs/*/done.json"):
+            d = json.loads(done.read_text())
+            if d.get("origin") == "test-build" and d["cpv"] in info:
+                use = info[d["cpv"]].get("USE", "").split()
+                if "test" not in use:
+                    info[d["cpv"]] = {**info[d["cpv"]], "USE": " ".join([*use, "test"])}
     needed = {cpv: p for cpv, p in info.items() if COPYLEFT.search(p.get("LICENSE", ""))}
     print(f"{len(contributing)} contributing packages, {len(needed)} copyleft", file=sys.stderr)
 
-    resolved = json.loads(subprocess.run(
-        ["chroot", str(base), "python3", "-c", RESOLVE],
-        input=json.dumps({cpv: p.get("USE", "") for cpv, p in needed.items()}),
-        capture_output=True, text=True, check=True).stdout)
+    # Python in the chroot touches the base's /tmp, whose time is part of
+    # the published base root (build-dataset.py base_object): keep it.
+    tmp_times = (base / "tmp").stat()
+    try:
+        resolved = json.loads(subprocess.run(
+            ["chroot", str(base), "python3", "-c", RESOLVE],
+            input=json.dumps({cpv: p.get("USE", "") for cpv, p in needed.items()}),
+            capture_output=True, text=True, check=True).stdout)
+    finally:
+        os.utime(base / "tmp", ns=(tmp_times.st_atime_ns, tmp_times.st_mtime_ns))
 
     (args.out / "distfiles").mkdir(parents=True, exist_ok=True)
     rows, problems = [], []

@@ -609,6 +609,7 @@ def main() -> int:
     obj_size: dict[str, int] = {}
     pkg_objects: dict[str, set[str]] = defaultdict(set)
     packages_by_cpv: dict[str, dict] = {}
+    full_targets: dict[str, dict] = {}
 
     pkg_dirs = sorted(p for r in args.results for p in (r / "pkgs").iterdir() if (p / "done.json").exists())
     for pdir in pkg_dirs:
@@ -617,8 +618,15 @@ def main() -> int:
         inst_path = rec_dir / "installed.json"
         inst = json.loads(inst_path.read_text()) if inst_path.exists() and inst_path.stat().st_size else {}
         packages = {p["cpv"]: p for p in inst.get("packages", [])}
-        packages_by_cpv.update(packages)
-        target = packages.get(done["cpv"], {})
+        # A test run's reference arm (test-cases.py) links the package with
+        # USE=test but never installs it: its own metadata is the full run's.
+        origin = done.get("origin", "full-build")
+        if origin == "full-build":
+            packages_by_cpv.update(packages)
+            target = packages.get(done["cpv"], {})
+            full_targets[done["cpv"]] = target
+        else:
+            target = full_targets.get(done["cpv"], {})
         owners = inst.get("input_owners", {})
         shipped = {e["output_build_id"] for e in inst.get("target_elf", []) if e.get("output_build_id")}
         replay = {}
@@ -627,23 +635,24 @@ def main() -> int:
             for r in json.loads(rp.read_text()):
                 replay[os.path.basename(r["record"])] = r
         build_ok = done.get("lld_exit") == 0 or done.get("bfd_exit") == 0
-        package_rows.append({
-            "cp": done["cp"], "cpv": done["cpv"], "keyword": done["keyword"],
-            "deps_exit": done.get("deps_exit"), "lld_exit": done.get("lld_exit"),
-            "bfd_exit": done.get("bfd_exit"), "timed_out": done.get("timed_out", False),
-            "build_ok": build_ok, "seconds": done.get("seconds"),
-            "scratch_bytes": done.get("scratch_bytes"),
-            "use": target.get("USE", ""), "iuse": target.get("IUSE", ""),
-            "license": target.get("LICENSE", ""), "slot": target.get("SLOT", ""),
-            "restrict": target.get("RESTRICT", ""), "cflags": target.get("CFLAGS", ""),
-            "cxxflags": target.get("CXXFLAGS", ""), "ldflags": target.get("LDFLAGS", ""),
-            "accept_keywords": (rec_dir / "accept_keywords").read_text() if (rec_dir / "accept_keywords").exists() else "",
-            "package_use": (rec_dir / "package_use").read_text() if (rec_dir / "package_use").exists() else "",
-            "dependencies": json.dumps(sorted(
-                {k: {f: v.get(f) for f in ("USE", "SLOT", "BUILD_TIME", "BINPKGMD5")}
-                 for k, v in packages.items()}.items())),
-            "tree_commit": args.tree_commit,
-        })
+        if origin == "full-build":
+            package_rows.append({
+                "cp": done["cp"], "cpv": done["cpv"], "keyword": done["keyword"],
+                "deps_exit": done.get("deps_exit"), "lld_exit": done.get("lld_exit"),
+                "bfd_exit": done.get("bfd_exit"), "timed_out": done.get("timed_out", False),
+                "build_ok": build_ok, "seconds": done.get("seconds"),
+                "scratch_bytes": done.get("scratch_bytes"),
+                "use": target.get("USE", ""), "iuse": target.get("IUSE", ""),
+                "license": target.get("LICENSE", ""), "slot": target.get("SLOT", ""),
+                "restrict": target.get("RESTRICT", ""), "cflags": target.get("CFLAGS", ""),
+                "cxxflags": target.get("CXXFLAGS", ""), "ldflags": target.get("LDFLAGS", ""),
+                "accept_keywords": (rec_dir / "accept_keywords").read_text() if (rec_dir / "accept_keywords").exists() else "",
+                "package_use": (rec_dir / "package_use").read_text() if (rec_dir / "package_use").exists() else "",
+                "dependencies": json.dumps(sorted(
+                    {k: {f: v.get(f) for f in ("USE", "SLOT", "BUILD_TIME", "BINPKGMD5")}
+                     for k, v in packages.items()}.items())),
+                "tree_commit": args.tree_commit,
+            })
         withheld_pkg = restrict_tokens(target.get("RESTRICT", "")) & WITHHOLD_RESTRICT
         for mode in ("lld", "bfd"):
             ldir = rec_dir / f"links-{mode}"
@@ -657,7 +666,9 @@ def main() -> int:
                 # /dev/null stays in the arguments; every replay sandbox has one.
                 inputs = [i for i in rec.get("inputs", []) + rec.get("response_files", [])
                           if "/dev/null" not in (i.get("path"), i.get("real"))]
-                if any("sha256" not in i for i in inputs):
+                if origin != "full-build" and not target:
+                    reason = "test build: package metadata unavailable"
+                elif any("sha256" not in i for i in inputs):
                     reason = "incomplete inputs"
                 elif host_case(rec, inputs):
                     reason = "embeds build-host details"
@@ -697,7 +708,7 @@ def main() -> int:
                     obj_size[i["sha256"]] = i["size"]
                     pkg_objects[done["cp"]].add(i["sha256"])
                 case_rows.append({
-                    "case_id": cid, "cp": done["cp"], "cpv": done["cpv"], "attempt": mode,
+                    "case_id": cid, "cp": done["cp"], "cpv": done["cpv"], "attempt": mode, "origin": origin,
                     "flavor": rec["flavor"],
                     "machine": link_machine(rec, input_rows, args.store), "argv0": rec["argv0"], "args": rec["args"],
                     "cwd": rec["cwd"], "output": rec.get("output", ""),
@@ -712,7 +723,7 @@ def main() -> int:
                     # base root's compiler (replay.py --base).
                     "needs_base": bool(rr and rr.get("gcc_lto") == "ran"),
                 })
-        if not build_ok:
+        if not build_ok and origin == "full-build":
             exclusions.append({"kind": "package", "id": done["cpv"], "cp": done["cp"],
                                "reason": "deps failed" if done.get("deps_exit") else
                                ("timeout" if done.get("timed_out") else "build failed"), "record": ""})
@@ -814,6 +825,7 @@ def main() -> int:
         "packages_built": sum(r["build_ok"] for r in package_rows),
         "cases": len(case_rows),
         "roles": Counter(c["role"] for c in case_rows),
+        "origins": Counter(c["origin"] for c in case_rows),
         "objects": len(object_rows),
         "unique_bytes": sum(o["size"] for o in object_rows),
         "stored_bytes": sum(o["stored_size"] for o in object_rows),
