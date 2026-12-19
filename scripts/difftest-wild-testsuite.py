@@ -24,12 +24,14 @@ scripts/provision-test-env.sh installs them.
     WORK/build-bald/      each test's inputs and outputs, as the harness
                           left them
 
-Three changes are made to Wild's harness (HARNESS_PATCHES), all switched on
+Five changes are made to Wild's harness (HARNESS_PATCHES), all switched on
 only by BALD_WILD_UNDER_TEST: links that it would run in-process through
 libwild go through the `wild` binary instead (so through Bald), the check
-that the output's .comment names Wild is skipped, and linker-diff no longer
-matches input sections through empty symbol names. linker-diff runs with the keys in
-scripts/expectations/wild-testsuite/diff-ignore.txt ignored.
+that the output's .comment names Wild is skipped, linker-diff no longer
+matches input sections through empty symbol names, and it follows PLT
+entries into Bald's .igot and decodes its non-IBT PLT entry. linker-diff
+runs with the keys in scripts/expectations/wild-testsuite/diff-ignore.txt
+ignored.
 
 --expect FILE is the nightly gate. It fails the run when a test listed in
 FILE stops passing, and when a test passes with Wild only and is not listed
@@ -75,6 +77,31 @@ HARNESS_PATCHES = [
      "            let Ok(name) = sym.name_bytes() else { continue };\n",
      ("            let Ok(name) = sym.name_bytes() else { continue };\n"
       f"            if name.is_empty() && !{UNDER_TEST} {{\n                continue;\n            }}\n")),
+    # linker-diff follows a PLT entry only into .got.plt or .got. Bald keeps
+    # static IRELATIVE slots in .igot (its PLT entries in .iplt); count it
+    # as a GOT too, so that those calls are followed to their IFUNC and
+    # checked, rather than reported as unparseable (or waived).
+    ("linker-diff/src/asm_diff.rs",
+     "        self.got_tables = [GOT_PLT_SECTION_NAME_STR, GOT_SECTION_NAME_STR]\n"
+     "            .iter()\n",
+     "        self.got_tables = [GOT_PLT_SECTION_NAME_STR, GOT_SECTION_NAME_STR, \".igot\"]\n"
+     "            .iter()\n"
+     f"            .filter(|name| **name != \".igot\" || !{UNDER_TEST})\n"),
+    # Without IBT, Bald's 16-byte PLT entries are `jmp *slot(%rip)` and ten
+    # nops, a form the x86-64 decoder does not know; decode it so that the
+    # calls through it are followed and checked.
+    ("linker-diff/src/x86_64.rs",
+     "            {\n                const PLT_ENTRY_TEMPLATE: &[u8; PLT_ENTRY_LENGTH] = &[\n"
+     "                    0x41, 0xbb,",
+     f"            if !{UNDER_TEST}\n"
+     "                && plt_entry[..2] == [0xff, 0x25]\n"
+     "                && plt_entry[6..].iter().all(|byte| *byte == 0x90)\n"
+     "            {\n"
+     "                let offset = u64::from(u32_from_slice(&plt_entry[2..]));\n"
+     "                return Some(PltEntry::DerefJmp((plt_base + plt_offset + 6).wrapping_add(offset)));\n"
+     "            }\n\n"
+     "            {\n                const PLT_ENTRY_TEMPLATE: &[u8; PLT_ENTRY_LENGTH] = &[\n"
+     "                    0x41, 0xbb,"),
 ]
 
 
@@ -137,6 +164,15 @@ def build(source):
     if tests is None:
         raise SystemExit("cargo built no integration_tests executable")
     install(wild, real)
+    # Compiler-driver tests run `-B target/debug`, so gcc and clang run the
+    # `ld` beside `wild`. The harness makes it a symlink to `wild` by absolute
+    # path and keeps an existing one: in a copied WORK it went on naming the
+    # original checkout's (real) wild, and those tests silently linked with
+    # Wild. Point it at this checkout's `wild` by a relative link.
+    ld = wild.with_name("ld")
+    if ld.is_symlink() or ld.exists():
+        ld.unlink()
+    ld.symlink_to(wild.name)
     return tests, wild, real
 
 

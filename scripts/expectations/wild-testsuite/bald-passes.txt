@@ -1082,7 +1082,6 @@ elf/x86_64/entry-arg/custom-entry
 elf/x86_64/entry-arg/numeric-entry
 elf/x86_64/entry-in-shared/entry-in-shared
 elf/x86_64/exception/clang
-elf/x86_64/exception/gcc
 elf/x86_64/exclude-libs-all/default
 elf/x86_64/exclude-libs-selective/default
 elf/x86_64/exclude-libs-selective/whole-archive
@@ -1135,12 +1134,14 @@ elf/x86_64/hidden-ref/object
 elf/x86_64/hidden-undef/default
 elf/x86_64/hidden-weak-archive-visibility/occupied
 elf/x86_64/hidden-weak-archive-visibility/vacant
+elf/x86_64/ifunc-address-equality/no-pie
 elf/x86_64/ifunc-export/ifunc-export
 elf/x86_64/ifunc-interposition/got
 elf/x86_64/ifunc-interposition/plt
 elf/x86_64/ifunc-shared/ld
 elf/x86_64/ifunc-shared/lld
 elf/x86_64/ifunc-tls-no-startfiles/other
+elf/x86_64/ifunc/pie
 elf/x86_64/ifunc2/pie
 elf/x86_64/image-base/aligned
 elf/x86_64/init-order/default
@@ -1160,6 +1161,8 @@ elf/x86_64/ldemulation/valid-then-invalid-x86_64
 elf/x86_64/ldemulation/valid-x86_64
 elf/x86_64/libc-ifunc/default
 elf/x86_64/libc-integration/clang-initial-exec
+elf/x86_64/libc-integration/clang-static
+elf/x86_64/libc-integration/clang-static-pie
 elf/x86_64/libc-integration/gcc-dynamic-no-pie
 elf/x86_64/libc-integration/gcc-dynamic-pie
 elf/x86_64/libc-integration/gcc-dynamic-pie-large
@@ -1357,10 +1360,8 @@ elf/x86_64/sysroot/script-forced-equals
 elf/x86_64/sysroot/script-forced-equals-no-sysroot
 elf/x86_64/sysroot/script-forced-sysroot-var
 elf/x86_64/sysroot/script-forced-sysroot-var-no-sysroot
-elf/x86_64/tbss-large-alignment/default
 elf/x86_64/tls-apx-relocs/default
 elf/x86_64/tls-common/default
-elf/x86_64/tls-custom/default
 elf/x86_64/tls-gd-large-section-start/default
 elf/x86_64/tls-gd-local-binding/protected
 elf/x86_64/tls-gd-local-binding/symbolic
@@ -1372,9 +1373,7 @@ elf/x86_64/tls-local-dynamic/gcc-large-local-dynamic
 elf/x86_64/tls-local-dynamic/gcc-no-relax
 elf/x86_64/tls-local-exec/pie
 elf/x86_64/tls-segment-align/compress-debug
-elf/x86_64/tls-segment-align/compress-debug-static
 elf/x86_64/tls-segment-align/dynamic
-elf/x86_64/tls-segment-align/static
 elf/x86_64/tls-variant/gcc
 elf/x86_64/tls-variant/gcc-shared
 elf/x86_64/tls/global-dynamic-0
@@ -1400,11 +1399,9 @@ elf/x86_64/trivial-dynamic/symbolic
 elf/x86_64/trivial-lto/default
 elf/x86_64/trivial-main/clang
 elf/x86_64/trivial-main/clang-static
-elf/x86_64/trivial-main/clang-static-pie-no-relax
 elf/x86_64/trivial-main/gcc
 elf/x86_64/trivial-main/gcc-indirect-external
 elf/x86_64/trivial-main/gcc-static
-elf/x86_64/trivial-main/gcc-static-pie-no-relax
 elf/x86_64/trivial/default
 elf/x86_64/ttext-layout/tbss
 elf/x86_64/ttext-layout/tdata

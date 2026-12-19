@@ -60,13 +60,17 @@ jobs:
           python3 scripts/difftest-wild-testsuite.py "$RUNNER_TEMP/wild-suite" \
             --bald target/release/bald --arch x86_64 \
             --expect scripts/expectations/wild-testsuite/bald-passes.txt
+      # Collected into the workspace first: given the runner.temp paths
+      # directly, upload-artifact kept only findings.tsv (run 50540962947).
+      - name: Collect Wild suite evidence
+        if: always()
+        run: |
+          mkdir -p wild-evidence
+          cp -v "$RUNNER_TEMP"/wild-suite/{findings.tsv,causes.txt,results-*.txt} wild-evidence/ || true
       - name: Preserve Wild suite evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: wild-testsuite
-          path: |
-            ${{ runner.temp }}/wild-suite/findings.tsv
-            ${{ runner.temp }}/wild-suite/causes.txt
-            ${{ runner.temp }}/wild-suite/results-*.txt
+          path: wild-evidence/
           if-no-files-found: warn

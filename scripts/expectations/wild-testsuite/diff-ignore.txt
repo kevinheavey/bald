@@ -6,6 +6,7 @@
 # on x86_64 (Bald as ld.bfd): removing every entry fails 56 more tests.
 section.plt.sec.entsize	lld-only references: GNU ld 2.44 and Bald give .plt.sec sh_entsize 16, LLD 0
 rel.missing-opt.R_X86_64_REX_GOTPCRELX.RexMovIndirectToAbsolute*	GNU ld turns a non-PIE `mov sym@GOTPCREL(%rip)` into `mov $sym`; Bald's `lea sym(%rip)` is as valid (28 tests)
+rel.missing-opt.R_X86_64_REX_GOTPCRELX.RexCmpIndirectToAbsolute*	GNU ld turns a static `cmp sym@GOTPCREL(%rip), %reg` into `cmp $sym, %reg`; Bald keeps the GOT load, whose slot holds the same value (checked: glibc's undefined weak _dl_rtld_map, slot 0)
 rel.missing-opt.R_X86_64_CODE_4_GOTTPOFF.RexAddIndirectToAbsolute*	GNU ld relaxes an APX `add sym@GOTTPOFF(%rip)` to an immediate; Bald keeps the valid initial-exec GOT load
 rel.missing-opt.R_X86_64_CODE_6_GOTTPOFF.RexAddIndirectToAbsolute*	as above, for the CODE_6 (EVEX) form
 rel.match_failed.R_X86_64_TLSLD	Bald's local-dynamic to local-exec sequence (xor %eax; mov %fs:(%rax); sub $0) differs from GNU ld's padded mov %fs:0; both are valid

@@ -31,6 +31,7 @@ elf/x86_64/duplicate-strong-symbols/dup	noise	Wild's wording; Bald refuses the d
 elf/x86_64/duplicate-strong-symbols/dup-lto	noise	Wild's wording; Bald refuses the duplicate definition (GNU ld and LLD refuse it too)
 elf/x86_64/eh-frame-terminator/default	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
 elf/x86_64/empty-section-alignment/default	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
+elf/x86_64/exception/gcc	bald-bug	rel.R_X86_64_64: for DW.ref._ZTIi Bald writes R_X86_64_RELATIVE to its copy-relocated _ZTIi where GNU ld 2.44 and LLD 18 write R_X86_64_64 against _ZTIi (checked); same runtime value (the executable's copy is first in lookup scope), both binaries exit 42; dynamic relocation type differs from GNU
 elf/x86_64/exec-section-padding/nop	noise	Wild/LLD pad executable sections with 0xcc; Bald pads with NOPs as GNU ld 2.44 does (checked)
 elf/x86_64/exec-section-padding/with-linkerscript	noise	GNU ld 2.44 also garbage-collects the script's .text to an empty section, so the test's byte range is out of bounds there too (checked)
 elf/x86_64/execstack/error	noise	Wild errors by default; GNU ld 2.44 (default configure) only warns "requires executable stack (because the .note.GNU-stack section is executable)", as Bald does word for word (checked)
@@ -45,16 +46,12 @@ elf/x86_64/gdb-index/with-strip-debug	noise	--gdb-index is not a GNU ld 2.44 opt
 elf/x86_64/gnu-property-unknown/default	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)
 elf/x86_64/got-relr-bitmap/x86_64	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)
 elf/x86_64/gotpcrelx-abs-no-relax-pic/default	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)
-elf/x86_64/ifunc-address-equality/no-pie	noise	Bald names its IFUNC sections .iplt/.rela.iplt/.igot where GNU ld 2.44's default script merges them into .plt/.rela.plt/.got; linker-diff cannot follow a PLT entry into .igot ("points to non-GOT address"); static output, not loader-visible, runs
 elf/x86_64/ifunc-alias/no-pie	noise	as ifunc-address-equality/no-pie: Bald's .igot is not named .got, which linker-diff requires; not loader-visible
 elf/x86_64/ifunc-alias/pie	noise	as ifunc-address-equality/no-pie: Bald's .igot is not named .got, which linker-diff requires; not loader-visible
 elf/x86_64/ifunc/got-plt-syms	noise	--got-plt-syms writes Wild's sym$got/sym$plt debugging symbols, which the test checks; no GNU ld or LLD equivalent
 elf/x86_64/ifunc/no-pie	noise	as ifunc-address-equality/no-pie: Bald's .igot is not named .got, which linker-diff requires; not loader-visible
-elf/x86_64/ifunc/pie	noise	as ifunc-address-equality/no-pie (linked -static): Bald's .igot is not named .got, which linker-diff requires; not loader-visible
 elf/x86_64/image-base/unaligned	noise	--image-base is Wild's/LLD's; Bald as ld.bfd warns exactly as GNU ld 2.44 does ("address of `text-segment' isn't multiple of maximum page size", checked)
 elf/x86_64/libc-integration/clang-global-dynamic	noise	eh_frame.type: as archive-activation/lto-clang (LLD reference writes PROGBITS; GNU ld 2.44's type comes from its first input; not loader-visible, checked)
-elf/x86_64/libc-integration/clang-static	noise	linker-diff cannot follow Bald's static IFUNC PLT into .igot (Bald names .iplt/.igot/.rela.iplt where GNU ld uses .plt/.got/.rela.plt); the binary runs (exit 42, checked by hand)
-elf/x86_64/libc-integration/clang-static-pie	noise	libc's IFUNC PLT entries point into Bald's .igot, which linker-diff only follows into a section named .got (see ifunc/no-pie); not loader-visible, runs
 elf/x86_64/link-args/disable-output-allocation-options	noise	exercises Wild's output-file allocation option (--[no-]fallocate-output-file, --[no-]madvise-huge-pages; no reference linker); no GNU ld or LLD equivalent
 elf/x86_64/link-args/fallocate-output	noise	exercises Wild's output-file allocation option (--[no-]fallocate-output-file, --[no-]madvise-huge-pages; no reference linker); no GNU ld or LLD equivalent
 elf/x86_64/link-args/madvise-huge-pages	noise	exercises Wild's output-file allocation option (--[no-]fallocate-output-file, --[no-]madvise-huge-pages; no reference linker); no GNU ld or LLD equivalent
@@ -140,7 +137,13 @@ elf/x86_64/string-merging/export_merged_str_dyn	noise	GNU ld 2.44 gives the same
 elf/x86_64/symbol-binding/default	noise	GNU ld 2.44 and LLD 23 executables also exit 1: Wild expects an archive member to be extracted over a weak definition, which neither does (checked)
 elf/x86_64/symbol-version-symver-error/default	noise	Wild's wording; Bald refuses the undefined version as GNU ld 2.44 does ("version node not found for symbol", checked)
 elf/x86_64/symver-alternative-order/explicit	noise	.gnu.version_d alignment fixed; left: SoSingleLinker uses Wild's .so, which adds cpu_model@@V1; Bald's .so equals GNU ld 2.44's (cpu_model@V1 only) and GNU's own exe exits 3 against both (checked)
+elf/x86_64/tbss-large-alignment/default	noise	lld-only reference: LLD gives .tdata alignment 1, GNU ld 2.44 relinked from the save dir gives 4096 as Bald does (checked)
+elf/x86_64/tls-custom/default	noise	lld-only reference: GNU ld 2.44 relinked from the save dir prints the same "missing .note.GNU-stack section implies executable stack" warning for tls-custom-1.s.o (checked); LLD and Wild do not warn
+elf/x86_64/tls-segment-align/compress-debug-static	bald-bug	as tls-segment-align/static
+elf/x86_64/tls-segment-align/static	bald-bug	rel.R_X86_64_PC32: Bald defines the empty-range __preinit_array_start/__preinit_array_end as SHN_ABS (between .tdata's file range and .tbss) where GNU ld 2.44 attaches them to a section (checked), so linker-diff reads them as undefined; values agree (start == end), .symtab only, the binary runs
 elf/x86_64/tlsdesc-module-base-align/linker-script	noise	GNU ld 2.44 gives the same default warning (checked against the reference's stderr); Wild's test expects silence because Wild does not warn
+elf/x86_64/trivial-main/clang-static-pie-no-relax	noise	as trivial-main/gcc-static-pie-no-relax
+elf/x86_64/trivial-main/gcc-static-pie-no-relax	noise	-static-pie --no-relax crashes on this glibc with every linker: GNU ld 2.42 and 2.44 and LLD 18 outputs SIGSEGV as Bald's does (checked), because rcrt1.o's _start calls *__libc_start_main@GOTPCREL before self-relocation and the unrelaxed GOT slot still holds the link-time address; Wild passes only because it relaxes despite --no-relax
 elf/x86_64/unresolved-symbols-object/ignore-all-dynamic	noise	deliberate (clanker-docs/compatibility.md, PR ld/22126): an ignored undefined reference stays a dynamic import so the loader binds or reports it; GNU ld 2.44 resolves it to 0 and the reference diff expects that
 elf/x86_64/unresolved-symbols-object/warn-unresolved-symbols	noise	Wild's wording; Bald warns with GNU ld 2.44's exact text (checked)
 elf/x86_64/unresolved-symbols-shared/ignore-in-shared-libs	noise	Wild accepts; GNU ld 2.44 refuses an undefined object reference under --unresolved-symbols=ignore-in-shared-libs with -shared too, as Bald does (checked)
