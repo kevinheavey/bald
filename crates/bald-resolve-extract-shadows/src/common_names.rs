@@ -71,6 +71,7 @@ pub fn potential<'link, T: ExtractionInput<'link>>(keys: &NameHashKeys, files: &
     let bound = lazy.name_key_bound();
     for file in files {
         match file.extraction_view() {
+            ExtractionView::Object(object) if object.symbol_features.commons() == Some(false) => {} // none COMMON
             ExtractionView::Object(object) => {
                 let metadata = object.gsym_meta_all();
                 for (index, symbol) in object.symbols[object.first_global..].iter().enumerate() {

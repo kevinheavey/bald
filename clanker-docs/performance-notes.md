@@ -4271,3 +4271,10 @@ ruff 0.941, typst 0.924, rust-analyzer 0.983 (incremental totals, outputs
 equal). Typst's steps 25 and 28-30 re-placed in 117-169 ms instead of
 declining at ~380; rust-analyzer's 7 and 36 likewise (139 against 253 ms).
 The walk adds ~0.5-1 ms to `replace-scan` per re-place.
+
+Also ported: the GNU-mode common-name scan skips objects whose parser
+found no COMMON symbol (`SymbolFeatures::commons`), as Mach-O's
+862738f4be looks for commons first: firefox-release 1.2 -> 0.1 ms,
+clang-release 0.6 -> 0.4 ms (the rest is archive members' summaries),
+outputs identical. Scanning each file on its own worker as well saved
+another 0.1 ms on clang and cost 0.02 ms on firefox: not kept.
