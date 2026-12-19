@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Check XZ 5.4.1's version map, library and clients of default and compatibility symbols."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
+import os
 from pathlib import Path
 import subprocess
 import tarfile
@@ -33,8 +35,9 @@ def main():
     work = src / "src/liblzma"
     env = dict(shared.checks.environment(), CC="gcc", CFLAGS="-O2 -fno-merge-constants -fno-tree-slp-vectorize")
     versions = "--disable-symbol-versions" if args.generic else "--enable-symbol-versions"
+    jobs = str(min(4, os.cpu_count() or 2))
     for cmd in (["./configure", "--disable-doc", "--disable-nls", "--disable-static",
-                 "--disable-clmul-crc", versions], ["make", "-j2", "-C", "src/liblzma"]):
+                 "--disable-clmul-crc", versions], ["make", f"-j{jobs}", "-C", "src/liblzma"]):
         subprocess.run(cmd, cwd=src, env=env, stdout=subprocess.DEVNULL, check=True, timeout=120)
     (root / "ld.bfd").symlink_to(args.linker.resolve(strict=True))
     shim = root / "shim"
@@ -42,19 +45,18 @@ def main():
     wrapper = shim / "ld.bfd"
     wrapper.write_text('#!/bin/sh\nexec "$SNAPSHOT" run "$DEST" "$DRIVER" "$@" >"$DEST.pin"\n')
     wrapper.chmod(0o700)
+    snapshot = str(args.snapshot.resolve())
 
-    def link(stage, target, *flags):
+    def link_only(stage, target, *flags):
         dest = root / stage
         cmd = ["gcc", f"-B{shim}/", "-fuse-ld=bfd", "-fno-use-linker-plugin", "-O2",
                "-Wl,--no-incremental,--no-fork,--build-id=0x1234abcd", *flags, "-o", target]
         subprocess.run(cmd, cwd=work, check=True, timeout=90,
-                       env=dict(env, DRIVER=str(root / "ld.bfd"), SNAPSHOT=str(args.snapshot.resolve()), DEST=str(dest)))
-        print(stage, shared.checks.validate(args.validator, dest, []), flush=True)
+                       env=dict(env, DRIVER=str(root / "ld.bfd"), SNAPSHOT=snapshot, DEST=str(dest)))
         return dest
 
-    capture = link("library", SONAME, "-fPIC", "-shared", f"-Wl,--version-script={version_map},-soname,{SONAME}",
-                   *sorted(Path(".libs") / obj.name for obj in (work / ".libs").glob("*.o")), "-pthread")
-    shared.reject_reparented(args.validator, capture, version_map, b"} XZ_5.2;", b"} XZ_5.0;")
+    capture = link_only("library", SONAME, "-fPIC", "-shared", f"-Wl,--version-script={version_map},-soname,{SONAME}",
+                        *sorted(Path(".libs") / obj.name for obj in (work / ".libs").glob("*.o")), "-pthread")
     (work / "client.c").write_text("""
 #include <lzma.h>
 int main(void) {
@@ -63,9 +65,16 @@ int main(void) {
     return lzma_version_number() != LZMA_VERSION || lzma_cputhreads() == 0;
 }
 """)
-    link("client", "app", "-Iapi", "-fPIE", "-pie", "client.c", f"./{SONAME}")
     runtime = {"LD_LIBRARY_PATH": str(work), "LD_BIND_NOW": "1"}
-    subprocess.run([work / "app"], cwd=work, check=True, timeout=10, env=runtime)
+
+    def build_and_check_client(stage, target, source):
+        dest = link_only(stage, target, "-Iapi", "-fPIE", "-pie", source, f"./{SONAME}")
+        with ThreadPoolExecutor(max_workers=2) as subpool:
+            f_val = subpool.submit(shared.checks.validate, args.validator, dest, [])
+            f_run = subpool.submit(subprocess.run, [work / target], cwd=work, check=True, timeout=10, env=runtime)
+            f_run.result()
+            return f_val.result()
+
     if not args.generic:
         (work / "compat.c").write_text("""
 #include <lzma.h>
@@ -78,8 +87,19 @@ int main(void) {
     return threads() == 0 || usage(&options) == UINT64_MAX;
 }
 """)
-        link("compat", "legacy", "-Iapi", "-fPIE", "-pie", "compat.c", f"./{SONAME}")
-        subprocess.run([work / "legacy"], cwd=work, check=True, timeout=10, env=runtime)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f_lib = pool.submit(shared.checks.validate, args.validator, capture, [])
+        f_reparent = pool.submit(shared.reject_reparented, args.validator, capture, version_map,
+                                 b"} XZ_5.2;", b"} XZ_5.0;", quiet=True)
+        f_client = pool.submit(build_and_check_client, "client", "app", "client.c")
+        f_compat = (pool.submit(build_and_check_client, "compat", "legacy", "compat.c")
+                    if not args.generic else None)
+        print("library", f_lib.result(), flush=True)
+        print("  changed ancestry", f_reparent.result(), flush=True)
+        print("client", f_client.result(), flush=True)
+        if f_compat is not None:
+            print("compat", f_compat.result(), flush=True)
 
 
 if __name__ == "__main__":

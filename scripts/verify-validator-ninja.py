@@ -6,6 +6,7 @@ Use --source ninja-build_1.12.1.orig.tar.gz, --snapshot path/to/link_snapshot,
 and a fresh --destination. Tested with GCC 14.2 and Clang 18.1.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
 import json
@@ -36,7 +37,7 @@ def read_manifest(capture):
     return manifest
 
 
-def build(args, cc, source):
+def build(args, cc, source, jobs):
     root = args.destination / cc
     root.mkdir()
     with tarfile.open(fileobj=io.BytesIO(source)) as archive:
@@ -54,7 +55,7 @@ def build(args, cc, source):
     env.update(CXX=cc, LDFLAGS="-B../shim/ -fuse-ld=bfd -Wl,--no-incremental,--no-fork",
                DEST=str(root / "capture"), DRIVER=str(root / "ld.bfd"), SNAPSHOT=str(args.snapshot))
     subprocess.run([sys.executable, "configure.py"], cwd=work, env=env, timeout=60, check=True)
-    subprocess.run([args.ninja, "-j1", "ninja"], cwd=work, env=env, timeout=600, check=True)
+    subprocess.run([args.ninja, f"-j{jobs}", "ninja"], cwd=work, env=env, timeout=600, check=True)
     manifest = read_manifest(root / "capture")
     require(sha256_file(work / "ninja") == manifest["output_sha256"], f"{cc} captured a different output")
     return work, root / "capture", env
@@ -145,7 +146,7 @@ def mutate(work, name, data):
     return reason
 
 
-def reject(validator, work, capture, name, initial=None):
+def reject(validator, work, capture, name, initial=None, *, quiet=False):
     # Re-seal just the differing input or executable. A failed digest
     # check is never a passing control.
     with tempfile.TemporaryDirectory(dir=capture.parent) as temp:
@@ -168,10 +169,13 @@ def reject(validator, work, capture, name, initial=None):
         manifest = dest / "manifest.json"
         manifest.write_text(json.dumps(record))
         dest.with_suffix(".pin").write_text(sha256_file(manifest))
-        print(" ", name, replay(validator, dest, reason, initial), flush=True)
+        report = replay(validator, dest, reason, initial)
+        if not quiet:
+            print(" ", name, report, flush=True)
+        return report
 
 
-def weak_version(validator, work, env):
+def weak_version(validator, work, env, log):
     # The default build ID covers .strtab too. Re-link with that exact
     # descriptor as a literal, requiring an identical image and a successful
     # replay before changing just the regular symbol's diagnostic suffix.
@@ -186,11 +190,14 @@ def weak_version(validator, work, env):
                        check=True, timeout=120)
         digest = json.loads((dest / "manifest.json").read_bytes())["output_sha256"]
         require(digest == sha256_file(exe) == sha256_file(work / "ninja"), "literal build ID changed Ninja")
-        replay(validator, dest)
-        reject(validator, work, dest, "version")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_replay = pool.submit(replay, validator, dest)
+            f_reject = pool.submit(reject, validator, work, dest, "version", quiet=True)
+            f_replay.result()
+            log(" ", "version", f_reject.result())
 
 
-def reject_stale(validator, capture, initial, previous):
+def reject_stale(validator, capture, initial, previous, *, quiet=False):
     with tempfile.TemporaryDirectory(dir=capture.parent) as temp:
         dest = Path(temp) / "stale"
         dest.mkdir()
@@ -204,7 +211,10 @@ def reject_stale(validator, capture, initial, previous):
         manifest = dest / "manifest.json"
         manifest.write_text(json.dumps(record))
         dest.with_suffix(".pin").write_text(sha256_file(manifest))
-        print("  stale", replay(validator, dest, "", initial), flush=True)
+        report = replay(validator, dest, "", initial)
+        if not quiet:
+            print("  stale", report, flush=True)
+        return report
 
 
 def edit(work, name, old, new):
@@ -219,7 +229,7 @@ def archive_input(manifest, expected):
     require(entries == [expected], f"wrong libninja.a capture {entries}, expected {expected}")
 
 
-def test_publication(args, work, env, inputs, stage, expected_archive, previous):
+def test_publication(args, work, env, inputs, stage, expected_archive, previous, jobs, log):
     root = work.parent / "gtest"
     exe = root / "ninja_test"
     capture = root / str(stage)
@@ -235,19 +245,30 @@ def test_publication(args, work, env, inputs, stage, expected_archive, previous)
     digest = manifest["output_sha256"]
     require(digest == sha256_file(exe), "inconsistent ninja_test capture")
     initial = root / "0" if previous else None
-    print("ninja_test", stage, route, replay(args.validator, capture, initial=initial), flush=True)
     if stage == 3:
         require(previous.name != digest, "archive edit left ninja_test unchanged")
-        reject_stale(args.validator, capture, initial, previous)
-        reject(args.validator, work, capture, "switch", initial)
-        reject(args.validator, root, capture, "rtti", initial)
     if stage == 4:
         require(previous.name == digest, "restart rewrote ninja_test")
-    run_tests(exe, env, f"tests-{stage}")
+    with ThreadPoolExecutor(max_workers=max(2, jobs)) as pool:
+        f_replay = pool.submit(replay, args.validator, capture, initial=initial)
+        f_tests = pool.submit(run_tests, exe, env, f"tests-{stage}", quiet=True)
+        f_stale = None
+        f_switch = None
+        f_rtti = None
+        if stage == 3:
+            f_stale = pool.submit(reject_stale, args.validator, capture, initial, previous, quiet=True)
+            f_switch = pool.submit(reject, args.validator, work, capture, "switch", initial, quiet=True)
+            f_rtti = pool.submit(reject, args.validator, root, capture, "rtti", initial, quiet=True)
+        log("ninja_test", stage, route, f_replay.result())
+        if stage == 3:
+            log("  stale", f_stale.result())
+            log(" ", "switch", f_switch.result())
+            log(" ", "rtti", f_rtti.result())
+        log(f_tests.result())
     return capture / digest
 
 
-def history(args, cc, work, env, test_inputs=None):
+def history(args, cc, work, env, jobs, log, test_inputs=None):
     # Reuse the cold build's objects. Each step runs a new compiler
     # driver process and captures its actual linker command.
     root = work.parent
@@ -262,57 +283,62 @@ def history(args, cc, work, env, test_inputs=None):
     # GCC 14 emits an object larger than the inspection limit. Require
     # a real fallback followed by successful archive re-placement.
     leaf = "startup" if cc == "g++" else "replace-link"
-    for stage, route in enumerate(["startup", "null-link", leaf, "replace-link", "null-link"]):
-        if stage == 2:
-            edit(work, "ninja.cc", "usage: ninja [options] [targets...]", "usage: ninja [options] [outputs...]")
-        if stage == 3:
-            edit(work, "version.cc", '"1.12.1"', '"1.12.2"')
-        if stage in (2, 3):
-            target = "build/ninja.o" if stage == 2 else "build/libninja.a"
-            subprocess.run([args.ninja, "-j1", target], cwd=work, env=env, timeout=180, check=True)
-        if stage == 3:
-            updated = sha256_file(work / "build/libninja.a")
-            require(updated != archive, "version edit left libninja.a unchanged")
-            archive = updated
-        dest = root / str(stage)
-        result = subprocess.run([cc, "-Lbuild", "-B../shim/", "-fuse-ld=bfd", "-Wl,--no-fork,--incremental,--stats",
-                                 "-o", "ninja", "build/ninja.o", "-lninja"], cwd=work, env=dict(env, DEST=str(dest)),
-                                capture_output=True, text=True, timeout=180)
-        dest.with_suffix(".log").write_text(result.stdout + result.stderr)
-        routes = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", result.stderr, re.M)
-        require(result.returncode == 0 and routes == [route], f"{cc} #{stage}: expected {route}, got {result.stderr}")
-        if stage == 2 and route == "startup":
-            require("InspectionBytePolicy" in result.stderr, f"unexpected GCC fallback: {result.stderr}")
-        exe = work / "ninja"
-        manifest = read_manifest(dest)
-        archive_input(manifest, archive)
-        digest = manifest["output_sha256"]
-        require(digest == sha256_file(exe), f"{cc} #{stage}: inconsistent capture")
-        version = subprocess.check_output([exe, "--version"], cwd=work, timeout=10)
-        require(version.strip() == (b"1.12.2" if stage >= 3 else b"1.12.1"), f"unexpected version {version!r}")
-        help_result = subprocess.run([exe, "--help"], cwd=work, capture_output=True, timeout=10)
-        require(help_result.returncode == 1, "unexpected Ninja help exit code")
-        help_text = help_result.stdout + help_result.stderr
-        require((b"[outputs...]" if stage >= 2 else b"[targets...]") in help_text, "wrong Ninja help")
-        print(cc, stage, route, replay(args.validator, dest, initial=initial), flush=True)
-        if stage in (2, 3):
-            require(previous.name != digest, f"{cc} #{stage}: edit left output unchanged")
-            reject_stale(args.validator, dest, initial, previous)
-        if route == "null-link":
-            require(previous.name == digest, "restart rewrote ninja")
-        if stage == 3:
-            reject(args.validator, work, dest, "switch", initial)
-        if test_inputs and stage in (0, 3, 4):
-            # The leaf edit affects only ninja.o. Both consumers must
-            # read precisely the same archive across the shared edit.
-            prior_test = test_publication(args, work, env, test_inputs, stage, archive, prior_test)
-            print("  shared libninja.a", archive, flush=True)
-        if route == "startup":
-            initial = dest
-        previous = dest / digest
+    with ThreadPoolExecutor(max_workers=max(2, jobs)) as pool:
+        for stage, route in enumerate(["startup", "null-link", leaf, "replace-link", "null-link"]):
+            if stage == 2:
+                edit(work, "ninja.cc", "usage: ninja [options] [targets...]", "usage: ninja [options] [outputs...]")
+            if stage == 3:
+                edit(work, "version.cc", '"1.12.1"', '"1.12.2"')
+            if stage in (2, 3):
+                target = "build/ninja.o" if stage == 2 else "build/libninja.a"
+                subprocess.run([args.ninja, f"-j{jobs}", target], cwd=work, env=env, timeout=180, check=True)
+            if stage == 3:
+                updated = sha256_file(work / "build/libninja.a")
+                require(updated != archive, "version edit left libninja.a unchanged")
+                archive = updated
+            dest = root / str(stage)
+            result = subprocess.run([cc, "-Lbuild", "-B../shim/", "-fuse-ld=bfd", "-Wl,--no-fork,--incremental,--stats",
+                                     "-o", "ninja", "build/ninja.o", "-lninja"], cwd=work, env=dict(env, DEST=str(dest)),
+                                    capture_output=True, text=True, timeout=180)
+            dest.with_suffix(".log").write_text(result.stdout + result.stderr)
+            routes = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", result.stderr, re.M)
+            require(result.returncode == 0 and routes == [route], f"{cc} #{stage}: expected {route}, got {result.stderr}")
+            if stage == 2 and route == "startup":
+                require("InspectionBytePolicy" in result.stderr, f"unexpected GCC fallback: {result.stderr}")
+            exe = work / "ninja"
+            manifest = read_manifest(dest)
+            archive_input(manifest, archive)
+            digest = manifest["output_sha256"]
+            require(digest == sha256_file(exe), f"{cc} #{stage}: inconsistent capture")
+            if stage in (2, 3):
+                require(previous.name != digest, f"{cc} #{stage}: edit left output unchanged")
+            if route == "null-link":
+                require(previous.name == digest, "restart rewrote ninja")
+            version = subprocess.check_output([exe, "--version"], cwd=work, timeout=10)
+            require(version.strip() == (b"1.12.2" if stage >= 3 else b"1.12.1"), f"unexpected version {version!r}")
+            help_result = subprocess.run([exe, "--help"], cwd=work, capture_output=True, timeout=10)
+            require(help_result.returncode == 1, "unexpected Ninja help exit code")
+            help_text = help_result.stdout + help_result.stderr
+            require((b"[outputs...]" if stage >= 2 else b"[targets...]") in help_text, "wrong Ninja help")
+            f_replay = pool.submit(replay, args.validator, dest, initial=initial)
+            f_stale = pool.submit(reject_stale, args.validator, dest, initial, previous, quiet=True) if stage in (2, 3) else None
+            f_switch = pool.submit(reject, args.validator, work, dest, "switch", initial, quiet=True) if stage == 3 else None
+            log(cc, stage, route, f_replay.result())
+            if f_stale is not None:
+                log("  stale", f_stale.result())
+            if f_switch is not None:
+                log(" ", "switch", f_switch.result())
+            if test_inputs and stage in (0, 3, 4):
+                # The leaf edit affects only ninja.o. Both consumers must
+                # read precisely the same archive across the shared edit.
+                prior_test = test_publication(args, work, env, test_inputs, stage, archive, prior_test, jobs, log)
+                log("  shared libninja.a", archive)
+            if route == "startup":
+                initial = dest
+            previous = dest / digest
 
 
-def lld_link(args, work, env):
+def lld_link(args, work, env, jobs, log):
     # Reuse the exact Clang objects. LLD places backward archive pulls
     # differently and interleaves imported pointer writes with GOT slots.
     root = work.parent
@@ -326,13 +352,18 @@ def lld_link(args, work, env):
     manifest = read_manifest(capture)
     require(sha256_file(work / "ninja-lld") == manifest["output_sha256"],
             "wrong ld.lld capture")
-    print("clang++ ld.lld", replay(args.validator, capture), flush=True)
-    exercise(work, "ninja-lld")
-    for name in ("code", "switch", "string"):
-        reject(args.validator, work, capture, name)
+    with ThreadPoolExecutor(max_workers=max(2, jobs)) as pool:
+        f_replay = pool.submit(replay, args.validator, capture)
+        f_exercise = pool.submit(exercise, work, "ninja-lld")
+        f_rejects = [(name, pool.submit(reject, args.validator, work, capture, name, quiet=True))
+                     for name in ("code", "switch", "string")]
+        log("clang++ ld.lld", f_replay.result())
+        f_exercise.result()
+        for name, future in f_rejects:
+            log(" ", name, future.result())
 
 
-def google_test(args, work, env):
+def google_test(args, work, env, jobs, log):
     # Use Ninja's upstream Linux ninja_test target, with the same hidden
     # symbols and disabled RTTI as its library. Leave exceptions enabled.
     data = args.gtest.read_bytes()
@@ -355,9 +386,12 @@ def google_test(args, work, env):
                        cwd=work, env=env, check=True, timeout=120)
         return obj
 
+    all_sources = [lib / "src/gtest-all.cc", *(Path(src) for src in sources)]
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        compiled = list(pool.map(compile_object, all_sources))
     static = root / "libgtest.a"
-    subprocess.run(["ar", "crs", static, compile_object(lib / "src/gtest-all.cc")], check=True, timeout=30)
-    objects = [compile_object(Path(src)) for src in sources]
+    subprocess.run(["ar", "crs", static, compiled[0]], check=True, timeout=30)
+    objects = compiled[1:]
     exe = root / "ninja_test"
     inputs = [*objects, "build/libninja.a", static, "-pthread"]
     subprocess.run(["clang++", *env["LDFLAGS"].split(), "-o", exe, *inputs],
@@ -365,13 +399,17 @@ def google_test(args, work, env):
     capture = root / "capture"
     manifest = read_manifest(capture)
     require(sha256_file(exe) == manifest["output_sha256"], "wrong test capture")
-    print("ninja_test", replay(args.validator, capture), flush=True)
-    reject(args.validator, root, capture, "rtti")
-    run_tests(exe, env, "tests")
+    with ThreadPoolExecutor(max_workers=max(2, jobs)) as pool:
+        f_replay = pool.submit(replay, args.validator, capture)
+        f_reject = pool.submit(reject, args.validator, root, capture, "rtti", quiet=True)
+        f_tests = pool.submit(run_tests, exe, env, "tests", quiet=True)
+        log("ninja_test", f_replay.result())
+        log(" ", "rtti", f_reject.result())
+        log(f_tests.result())
     return inputs
 
 
-def run_tests(exe, env, label):
+def run_tests(exe, env, label, *, quiet=False):
     root = exe.parent
     # Omit the subprocess suite with its intentional signals and 1024+
     # simultaneous child processes. Require the remaining suites to run.
@@ -382,7 +420,37 @@ def run_tests(exe, env, label):
     cases = [case for suite in result["testsuites"] for case in suite["testsuite"]]
     require(len(cases) == 381 and not result["failures"] and all(case["result"] == "COMPLETED" for case in cases),
             "incomplete Ninja tests")
-    print("ninja_test passed 381 tests (excluding SubprocessTest)", flush=True)
+    message = "ninja_test passed 381 tests (excluding SubprocessTest)"
+    if not quiet:
+        print(message, flush=True)
+    return message
+
+
+def check_compiler(args, cc, source, jobs, *, emit=None):
+    def log(*parts):
+        line = " ".join(str(part) for part in parts)
+        if emit is None:
+            print(line, flush=True)
+        else:
+            emit.append(line)
+
+    work, capture, env = build(args, cc, source, jobs)
+    with ThreadPoolExecutor(max_workers=max(2, jobs)) as pool:
+        f_replay = pool.submit(replay, args.validator, capture)
+        f_exercise = pool.submit(exercise, work)
+        f_rejects = [(name, pool.submit(reject, args.validator, work, capture, name, quiet=True))
+                     for name in ("code", "switch", "string")]
+        log(cc, f_replay.result())
+        f_exercise.result()
+        for name, future in f_rejects:
+            log(" ", name, future.result())
+    if cc == "g++":
+        weak_version(args.validator, work, env, log)
+    if cc == "clang++" and args.lld:
+        lld_link(args, work, env, jobs, log)
+    test_inputs = google_test(args, work, env, jobs, log) if cc == "clang++" and args.gtest else None
+    if args.edits:
+        history(args, cc, work, env, jobs, log, test_inputs)
 
 
 def main():
@@ -405,19 +473,27 @@ def main():
     require(hashlib.sha256(source).hexdigest() == NINJA_SHA256, "wrong Ninja 1.12.1 source archive")
     args.destination = args.destination.resolve()
     args.destination.mkdir()
-    for cc in args.compiler or ("g++", "clang++"):
-        work, capture, env = build(args, cc, source)
-        print(cc, replay(args.validator, capture), flush=True)
-        exercise(work)
-        for name in ("code", "switch", "string"):
-            reject(args.validator, work, capture, name)
-        if cc == "g++":
-            weak_version(args.validator, work, env)
-        if cc == "clang++" and args.lld:
-            lld_link(args, work, env)
-        test_inputs = google_test(args, work, env) if cc == "clang++" and args.gtest else None
-        if args.edits:
-            history(args, cc, work, env, test_inputs)
+    compilers = tuple(args.compiler or ("g++", "clang++"))
+    total_jobs = min(4, os.cpu_count() or 2)
+    if len(compilers) == 1:
+        check_compiler(args, compilers[0], source, total_jobs)
+    else:
+        per_compiler = max(1, total_jobs // len(compilers))
+        logs = {cc: [] for cc in compilers}
+        with ThreadPoolExecutor(max_workers=len(compilers)) as pool:
+            futures = {cc: pool.submit(check_compiler, args, cc, source, per_compiler, emit=logs[cc])
+                       for cc in compilers}
+            error = None
+            for cc in compilers:
+                try:
+                    futures[cc].result()
+                except Exception as exc:
+                    if error is None:
+                        error = exc
+                for line in logs[cc]:
+                    print(line, flush=True)
+            if error is not None:
+                raise error
 
 
 if __name__ == "__main__":

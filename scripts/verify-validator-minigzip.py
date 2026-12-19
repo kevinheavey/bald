@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build and validate edited zlib minigzip clients with real GCC and Clang drivers."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import gzip
 import hashlib
@@ -142,12 +143,13 @@ def damaged(current, previous):
         yield dest
 
 
-def reject_stale(validator, current, previous, history):
+def reject_stale(validator, current, previous, history, *, quiet=False):
     with damaged(current, previous) as dest:
         reason = validate(validator, dest, history, (1, "contradiction:"))
         if previous is None:
             require("unrelocated byte" in reason, reason)
-        print("  stale" if previous else "  damaged", reason, flush=True)
+        if not quiet:
+            print("  stale" if previous else "  damaged", reason, flush=True)
         return reason
 
 
@@ -171,7 +173,22 @@ def recovery_inputs(capture):
     return manifest
 
 
-def history(args, cc):
+def check_damaged_prior(validator, dest, prior):
+    with damaged(prior[-1], None) as bad:
+        failure = f"prior capture {len(prior)} failed\ncontradiction:"
+        reason = validate(validator, dest, (*prior[:-1], bad), (1, failure))
+        require("unrelocated byte" in reason, reason)
+        return reason
+
+
+def history(args, cc, *, emit=None):
+    def log(*parts):
+        line = " ".join(str(part) for part in parts)
+        if emit is None:
+            print(line, flush=True)
+        else:
+            emit.append(line)
+
     root = args.destination / cc
     work = setup(args, cc, root)
     previous = None
@@ -181,50 +198,63 @@ def history(args, cc):
               "replace-link", "replace-link" if args.keep_binding else "startup", "replace-link", "null-link"]
     if args.commit_crash:
         routes.extend(["interrupted", "startup", "null-link", "replace-link", "null-link"])
-    for stage, route in enumerate(routes):
-        dest = build(args, root, work, stage, route)
-        manifest = json.loads((dest / "manifest.json").read_bytes())
-        require(manifest["record"]["environment"]["BALD_INTERNAL_REPLACE_SPACING"] == "0", "wrong edit mode")
-        digest = manifest["output_sha256"]
-        require(sha256_file(work / "minigzip") == digest, f"{dest}: captured output mismatch")
-        if stage == 8:
-            require(recovery_inputs(after[-1]) == recovery_inputs(dest), "changed inputs on recovery")
-        # A full publication starts a new chain. Preserve every intervening
-        # image, including a patch or no-op, in publication order.
-        if route == "startup":
-            after.clear()
-        message = validate(args.validator, dest, after)
-        outputs.append(execute(work / "minigzip", stage))
-        print(cc, stage, route, len(outputs[-1]), message, flush=True)
-        if route == "null-link":
-            require(digest == previous.name, "null link rewrote image")
-        elif stage == 8:
-            # The interrupted image has the right semantics. Check the
-            # recovered image against the stale *inputs* from before the
-            # archive edit, independent of earlier layout history.
-            reject_stale(args.validator, root / "6", dest / digest, after)
-            reject_stale(args.validator, dest, None, after)
-        else:
-            # A full link starts a new history. Its contract must also
-            # reject the old output without access to the prior snapshot.
-            stale = reject_stale(args.validator, dest, previous, after)
-        if args.keep_binding and stage == 4:
-            require("wrong replacement main size" in stale, stale)
-            # The actual current capture stays intact. Only damage the
-            # preceding replacement, with a matching fresh manifest pin.
-            with damaged(after[-1], None) as bad:
-                failure = f"prior capture {len(after)} failed\ncontradiction:"
-                reason = validate(args.validator, dest, (*after[:-1], bad), (1, failure))
-                require("unrelocated byte" in reason, reason)
-                print("  damaged prior", reason, flush=True)
-            if cc == "clang":
-                # Clang's earlier moved constants cannot be justified
-                # by the initial link alone. This is missing evidence.
-                why = "unsupported: no unique read-only extension contribution"
-                reason = validate(args.validator, dest, after[:1], (2, why))
-                print("  omitted history", reason, flush=True)
-        after.append(dest)
-        previous = dest / digest
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for stage, route in enumerate(routes):
+            dest = build(args, root, work, stage, route)
+            manifest = json.loads((dest / "manifest.json").read_bytes())
+            require(manifest["record"]["environment"]["BALD_INTERNAL_REPLACE_SPACING"] == "0", "wrong edit mode")
+            digest = manifest["output_sha256"]
+            require(sha256_file(work / "minigzip") == digest, f"{dest}: captured output mismatch")
+            if stage == 8:
+                require(recovery_inputs(after[-1]) == recovery_inputs(dest), "changed inputs on recovery")
+            # A full publication starts a new chain. Preserve every intervening
+            # image, including a patch or no-op, in publication order.
+            if route == "startup":
+                after.clear()
+            prior = tuple(after)
+            f_validate = pool.submit(validate, args.validator, dest, prior)
+            f_execute = pool.submit(execute, work / "minigzip", stage)
+            f_stale = None
+            f_stale2 = None
+            f_damaged_prior = None
+            f_omitted = None
+            if route == "null-link":
+                require(digest == previous.name, "null link rewrote image")
+            elif stage == 8:
+                # The interrupted image has the right semantics. Check the
+                # recovered image against the stale *inputs* from before the
+                # archive edit, independent of earlier layout history.
+                f_stale = pool.submit(reject_stale, args.validator, root / "6", dest / digest, prior, quiet=True)
+                f_stale2 = pool.submit(reject_stale, args.validator, dest, None, prior, quiet=True)
+            else:
+                # A full link starts a new history. Its contract must also
+                # reject the old output without access to the prior snapshot.
+                f_stale = pool.submit(reject_stale, args.validator, dest, previous, prior, quiet=True)
+            if args.keep_binding and stage == 4:
+                # The actual current capture stays intact. Only damage the
+                # preceding replacement, with a matching fresh manifest pin.
+                f_damaged_prior = pool.submit(check_damaged_prior, args.validator, dest, prior)
+                if cc == "clang":
+                    # Clang's earlier moved constants cannot be justified
+                    # by the initial link alone. This is missing evidence.
+                    why = "unsupported: no unique read-only extension contribution"
+                    f_omitted = pool.submit(validate, args.validator, dest, prior[:1], (2, why))
+            message = f_validate.result()
+            outputs.append(f_execute.result())
+            log(cc, stage, route, len(outputs[-1]), message)
+            if stage == 8:
+                log("  stale", f_stale.result())
+                log("  damaged", f_stale2.result())
+            elif f_stale is not None:
+                stale = f_stale.result()
+                log("  stale" if previous else "  damaged", stale)
+            if args.keep_binding and stage == 4:
+                require("wrong replacement main size" in stale, stale)
+                log("  damaged prior", f_damaged_prior.result())
+                if f_omitted is not None:
+                    log("  omitted history", f_omitted.result())
+            after.append(dest)
+            previous = dest / digest
     require(outputs[0] == outputs[1] and outputs[2] == outputs[5] == outputs[6] and outputs[3] == outputs[4]
             and len(set(outputs)) == 3, f"{cc}: unexpected compression changes")
     if args.commit_crash:
@@ -244,8 +274,21 @@ def main():
     args.snapshot = args.snapshot.resolve(strict=True)
     args.destination = args.destination.resolve()
     args.destination.mkdir()
-    for cc in ("gcc", "clang"):
-        history(args, cc)
+    compilers = ("gcc", "clang")
+    logs = {cc: [] for cc in compilers}
+    with ThreadPoolExecutor(max_workers=len(compilers)) as pool:
+        futures = {cc: pool.submit(history, args, cc, emit=logs[cc]) for cc in compilers}
+        error = None
+        for cc in compilers:
+            try:
+                futures[cc].result()
+            except Exception as exc:
+                if error is None:
+                    error = exc
+            for line in logs[cc]:
+                print(line, flush=True)
+        if error is not None:
+            raise error
 
 
 if __name__ == "__main__":

@@ -360,15 +360,6 @@ jobs:
       - uses: ./.github/actions/pinned-ubuntu
         with:
           packages: clang llvm llvm-dev lld sccache libclang-rt-18-dev libc6-dev-i386 lib32stdc++-13-dev
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
-        with:
-          resolution-strategy: lowest
-          enable-cache: false
-      - run: uv python install
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24.19.0'
-      - uses: ./.github/actions/gnu-binutils
       - name: Restore compiler cache
         id: compiler-cache
         uses: actions/cache/restore@v5
@@ -386,7 +377,10 @@ jobs:
           echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
           sccache --start-server
       - name: Linux portability regressions
-        run: cargo test --locked -p bald-test-support-drivers --test linux_portability -- --ignored --nocapture
+        run: |
+          cargo test --profile ci-test --locked --no-run \
+            -p bald --test macho_lto_features --test macho_fast_relink --test pe_options_debug
+          cargo test --profile ci-test --locked -p bald-test-support-drivers --test linux_portability -- --ignored --nocapture
       - name: Stop compiler cache and report statistics
         id: compiler-stats
         if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}

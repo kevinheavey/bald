@@ -289,6 +289,7 @@ jobs:
       - name: Check emulated targets, Wasm, library replay and generated edits
         id: cross
         run: |
+          set -o pipefail
           probes="$(mktemp -d)"
           trap 'rm -rf "$probes"' EXIT
           # The test drivers use the usual qemu-user command names.
@@ -296,19 +297,30 @@ jobs:
             emulator="$(command -v "qemu-$cpu-static")"
             ln -s "$emulator" "$probes/qemu-$cpu"
           done
-          PATH="$probes:$PATH" RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test \
-            -p bald-validate-aarch64 -p bald-validate-riscv64 -p bald-validate-elf32 --tests -- --ignored
-          BALD_TEST_LINKER="$PWD/target/release/bald" \
-            RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate-wasm --tests -- --ignored
+          PATH="$probes:$PATH" BALD_TEST_LINKER="$PWD/target/release/bald" \
+            RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test \
+            -p bald-validate-aarch64 -p bald-validate-riscv64 -p bald-validate-elf32 -p bald-validate-wasm --tests -- --ignored
           python3 scripts/verify-static-gc-libraries.py "$BALD_INTERNAL_TEST_GC_LINKER" --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --capture "$probes/original"
           mv "$probes/original" "$probes/moved"
           python3 scripts/verify-static-gc-libraries.py --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --replay "$probes/moved"
           BALD_INTERNAL_TEST_LIBRARY_SURVEY="$probes/moved" \
             RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate --test inventory -- --ignored
-          RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test --no-run \
-            -p bald-test-support-fuzz --example fuzz-incremental --example fuzz-incremental-dynamic
-          RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental validate_generated_edits -- --ignored
-          RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental-dynamic -- --include-ignored
+          fuzz_bins=$(RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test --no-run --message-format=json \
+            -p bald-test-support-fuzz --example fuzz-incremental --example fuzz-incremental-dynamic |
+            jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable) | "\(.target.name)\t\(.executable)"')
+          fuzz_inc=$(awk -F'\t' '$1 == "fuzz-incremental" { print $2 }' <<<"$fuzz_bins")
+          fuzz_dyn=$(awk -F'\t' '$1 == "fuzz-incremental-dynamic" { print $2 }' <<<"$fuzz_bins")
+          test -n "$fuzz_inc" && test -n "$fuzz_dyn"
+          "$fuzz_inc" validate_generated_edits --ignored >"$probes/fuzz-inc.log" 2>&1 &
+          p_inc=$!
+          "$fuzz_dyn" --include-ignored >"$probes/fuzz-dyn.log" 2>&1 &
+          p_dyn=$!
+          rc_inc=0 rc_dyn=0
+          wait "$p_inc" || rc_inc=$?
+          cat "$probes/fuzz-inc.log"
+          wait "$p_dyn" || rc_dyn=$?
+          cat "$probes/fuzz-dyn.log"
+          [[ "$rc_inc" == 0 && "$rc_dyn" == 0 ]]
       - &verify
         name: Verify the candidate after testing
         run: python3 scripts/verify-validator-candidate.py "$RUNNER_TEMP/candidate.json" --check
@@ -507,15 +519,19 @@ jobs:
             python3 "scripts/verify-validator-${name%%.*}.py" "$@" >"$probes/$name.log" 2>&1 || rc=$?
             report_history "$name" "$rc" "$cmd_line"
           }
-          check_history cargo-native --commit-crash \
+          native_cmd=$(printf '%q ' python3 scripts/verify-validator-cargo-native.py --commit-crash \
             --linker target/ci-test/bald-elf --validator target/release/bald-validate \
-            --snapshot target/release/examples/link_snapshot --json "$probes/native.json"
+            --snapshot target/release/examples/link_snapshot --json "$probes/native.json")
           abort_cmd=$(printf '%q ' python3 scripts/verify-validator-cargo-native.py --release-workspace abort \
             --linker target/ci-test/bald-elf --validator target/release/bald-validate \
             --snapshot target/release/examples/link_snapshot --json "$probes/native-abort.json")
           unwind_cmd=$(printf '%q ' python3 scripts/verify-validator-cargo-native.py --release-workspace unwind \
             --linker target/ci-test/bald-elf --validator target/release/bald-validate \
             --snapshot target/release/examples/link_snapshot --json "$probes/native-unwind.json")
+          python3 scripts/verify-validator-cargo-native.py --commit-crash \
+            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --snapshot target/release/examples/link_snapshot --json "$probes/native.json" >"$probes/cargo-native.log" 2>&1 &
+          p_native=$!
           python3 scripts/verify-validator-cargo-native.py --release-workspace abort \
             --linker target/ci-test/bald-elf --validator target/release/bald-validate \
             --snapshot target/release/examples/link_snapshot --json "$probes/native-abort.json" >"$probes/cargo-native.abort.log" 2>&1 &
@@ -524,9 +540,11 @@ jobs:
             --linker target/ci-test/bald-elf --validator target/release/bald-validate \
             --snapshot target/release/examples/link_snapshot --json "$probes/native-unwind.json" >"$probes/cargo-native.unwind.log" 2>&1 &
           p_unwind=$!
-          rc_abort=0 rc_unwind=0
+          rc_native=0 rc_abort=0 rc_unwind=0
+          wait "$p_native" || rc_native=$?
           wait "$p_abort" || rc_abort=$?
           wait "$p_unwind" || rc_unwind=$?
+          report_history cargo-native "$rc_native" "$native_cmd"
           report_history cargo-native.abort "$rc_abort" "$abort_cmd"
           report_history cargo-native.unwind "$rc_unwind" "$unwind_cmd"
           check_history cargo-graph --commit-crash \
@@ -584,6 +602,10 @@ jobs:
           attempted=0
           completed=0
           summarize_histories() {
+            if [[ -n "${p_ninja_hist:-}" ]]; then
+              kill "$p_ninja_hist" 2>/dev/null || true
+              wait "$p_ninja_hist" 2>/dev/null || true
+            fi
             echo "Linux native rebuilds completed $completed of $attempted attempted and ${#planned[@]} planned." >> "$GITHUB_STEP_SUMMARY"
             rm -rf "$probes"
           }
@@ -618,15 +640,6 @@ jobs:
               return "$status"
             fi
           }
-          check_history() {
-            local name=$1
-            shift
-            local cmd_line
-            cmd_line=$(printf '%q ' python3 "scripts/verify-validator-${name%%.*}.py" "$@")
-            local rc=0
-            python3 "scripts/verify-validator-${name%%.*}.py" "$@" >"$probes/$name.log" 2>&1 || rc=$?
-            report_history "$name" "$rc" "$cmd_line"
-          }
           wait "$p_zlib"
           # The harness verifies the pinned archive before extraction.
           tools=(--linker "$PWD/target/release/bald-elf" --snapshot "$PWD/target/release/examples/link_snapshot"
@@ -650,6 +663,15 @@ jobs:
           wait "$p_shared" || rc_shared=$?
           report_history minigzip "$rc_mini" "$minigzip_cmd"
           report_history shared-zlib "$rc_shared" "$shared_cmd"
+          wait "$p_ninja"
+          wait "$p_gtest"
+          ninja_cmd=$(printf '%q ' python3 scripts/verify-validator-ninja.py "${tools[@]}" --compiler clang++ --edits \
+            --ninja "$(command -v ninja)" --source "$probes/ninja.tar.gz" --gtest "$probes/gtest.tar.gz" \
+            --destination "$probes/ninja")
+          python3 scripts/verify-validator-ninja.py "${tools[@]}" --compiler clang++ --edits \
+            --ninja "$(command -v ninja)" --source "$probes/ninja.tar.gz" --gtest "$probes/gtest.tar.gz" \
+            --destination "$probes/ninja" >"$probes/ninja.log" 2>&1 &
+          p_ninja_hist=$!
           RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test -p bald-validate-lto --example capture_lto
           BALD_INTERNAL_TEST_LTO_LINKER="$PWD/target/release/bald-elf" \
             BALD_INTERNAL_TEST_LTO_CAPTURE="$PWD/target/ci-test/examples/capture_lto" \
@@ -669,18 +691,16 @@ jobs:
           python3 scripts/verify-validator-thinlto.py --archive full --linker target/release/bald-elf \
             --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/ir-full" >"$probes/thinlto.full.log" 2>&1 &
           p_t2=$!
-          rc_t0=0 rc_t1=0 rc_t2=0
+          rc_t0=0 rc_t1=0 rc_t2=0 rc_ninja=0
           wait "$p_t0" || rc_t0=$?
           wait "$p_t1" || rc_t1=$?
           wait "$p_t2" || rc_t2=$?
+          wait "$p_ninja_hist" || rc_ninja=$?
+          p_ninja_hist=""
           report_history thinlto "$rc_t0" "$thin0_cmd"
           report_history thinlto.thin "$rc_t1" "$thin1_cmd"
           report_history thinlto.full "$rc_t2" "$thin2_cmd"
-          wait "$p_ninja"
-          wait "$p_gtest"
-          check_history ninja "${tools[@]}" --compiler clang++ --edits \
-            --ninja "$(command -v ninja)" --source "$probes/ninja.tar.gz" --gtest "$probes/gtest.tar.gz" \
-            --destination "$probes/ninja"
+          report_history ninja "$rc_ninja" "$ninja_cmd"
           test "$completed" -eq "${#planned[@]}"
       - *verify
       - *stop_sccache

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Change a zlib minigzip import and verify three frozen GNU full or ThinLTO links."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import gzip
 import hashlib
 import json
@@ -258,7 +259,6 @@ def main():
     inputs = []
     for stage in stages:
         dest = args.destination / stage["stage"]
-        stage["validation"] = replay(args, dest, stage["pin"])
         manifest = json.loads((dest / "manifest.json").read_bytes())
         stage["image_sha256"] = manifest["output_sha256"]
         saved = sidecars(args.archive, stage["policy"])
@@ -274,9 +274,6 @@ def main():
             require(f"-r={selected},bounded,l" in transcript and f"-r={BOUND},bounded,pl" in transcript,
                     "missing transitive archive demand")
             stage["archives"] = {lib: file_entry(manifest, lib)["sha256"] for lib in (LIBRARY, LIMITS)}
-        print(stage["stage"], stage["policy"], stage["validation"], flush=True)
-        if "backend_hits" in stage:
-            print("  LLVM backend cache hits", stage["backend_hits"], flush=True)
     cold, edit, restored = stages
     require(inputs[0] == inputs[1] == inputs[2], "unexpected build input or command change")
     require(cold["sha256"]["strategy.o"] != edit["sha256"]["strategy.o"] and
@@ -289,12 +286,27 @@ def main():
     stale_files = [(TRANSCRIPT, "wrong plugin resolution"), (backend, "unrelocated byte")]
     if args.archive != "full":
         stale_files.append(("strategy.o.3.import.bc", "unrelated post-import symbol"))
-    if args.archive == "thin":
-        provider = f"{LIBRARY}(huffman.o).3.import.bc"
-        controls[provider] = stale(args, provider, "wrong post-import module 1", f"{LIBRARY}(fixed.o).3.import.bc")
-    for file, why in stale_files:
-        controls[file] = stale(args, file, why)
-        print("stale", file, controls[file], flush=True)
+    provider = f"{LIBRARY}(huffman.o).3.import.bc" if args.archive == "thin" else None
+    with ThreadPoolExecutor(max_workers=min(3, os.cpu_count() or 3)) as pool:
+        replay_futures = [
+            pool.submit(replay, args, args.destination / stage["stage"], stage["pin"])
+            for stage in stages
+        ]
+        provider_future = (
+            pool.submit(stale, args, provider, "wrong post-import module 1", f"{LIBRARY}(fixed.o).3.import.bc")
+            if provider else None
+        )
+        stale_futures = [(file, pool.submit(stale, args, file, why)) for file, why in stale_files]
+        for stage, future in zip(stages, replay_futures, strict=True):
+            stage["validation"] = future.result()
+            print(stage["stage"], stage["policy"], stage["validation"], flush=True)
+            if "backend_hits" in stage:
+                print("  LLVM backend cache hits", stage["backend_hits"], flush=True)
+        if provider_future is not None:
+            controls[provider] = provider_future.result()
+        for file, future in stale_futures:
+            controls[file] = future.result()
+            print("stale", file, controls[file], flush=True)
     save_json(args.destination / "results.json",
               dict(archive=args.archive, zlib_sha256=zlib.ZLIB_SHA256, linker_sha256=sha256_file(args.linker),
                    capture_sha256=sha256_file(args.capture), stages=stages, controls=controls))
