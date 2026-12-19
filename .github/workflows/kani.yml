@@ -91,12 +91,20 @@ jobs:
           loader=glibc/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
           echo "c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307  $loader" | sha256sum --check
           echo "BALD_FREESTANDING_LOADER=$RUNNER_TEMP/$loader" >> "$GITHUB_ENV"
+      - name: Cache Lean 4.12.0
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/lean-4.12.0-linux
+          key: lean-4.12.0-linux-${{ runner.arch }}-v1
       - name: Install Lean 4.12.0
         run: |
-          cd "$RUNNER_TEMP"
-          curl -fLsS --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.12.0/lean-4.12.0-linux.tar.zst
-          echo '2659fc3bfb3955c118e727346c4d894799c69cfbbc2238f6d625fd4f5ad2d929  lean.tar.zst' | sha256sum --check
-          tar --zstd -xf lean.tar.zst
+          if [[ ! -x "$RUNNER_TEMP/lean-4.12.0-linux/bin/lean" ]]; then
+            cd "$RUNNER_TEMP"
+            curl -fLsS --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.12.0/lean-4.12.0-linux.tar.zst
+            echo '2659fc3bfb3955c118e727346c4d894799c69cfbbc2238f6d625fd4f5ad2d929  lean.tar.zst' | sha256sum --check
+            tar --zstd -xf lean.tar.zst
+            rm -f lean.tar.zst
+          fi
           echo "$RUNNER_TEMP/lean-4.12.0-linux/bin" >> "$GITHUB_PATH"
       - name: Prove ELF publication, resolution and incremental repair against linked files
         env:
@@ -121,11 +129,43 @@ jobs:
       - uses: ./.github/actions/pinned-ubuntu
         with:
           disable-host-core-handler: 'false'
-      - name: Install standalone Kani
+      - &kani_cache
+        name: Cache Kani 0.68.0
+        id: kani-cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/kani-0.68.0
+          key: kani-0.68.0-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
+      - &install_kani
+        name: Install Kani 0.68.0
+        # Keep in step with KANI_VERSION in scripts/kani.py.
         run: |
-          cargo install --locked kani-verifier --version 0.68.0
-          cargo kani setup
+          kani_root="$RUNNER_TEMP/kani-0.68.0"
+          mkdir -p "$kani_root/kani"
+          ln -sfn "$kani_root/kani" "$HOME/.kani"
+          if [[ -f "$kani_root/toolchain-name" && -d "$kani_root/rustup-toolchain" ]]; then
+            tc_name=$(cat "$kani_root/toolchain-name")
+            mkdir -p "$RUSTUP_HOME/toolchains"
+            ln -sfn "$kani_root/rustup-toolchain" "$RUSTUP_HOME/toolchains/$tc_name"
+          fi
+          export PATH="$kani_root/cargo/bin:$PATH"
+          if [[ ! -x "$kani_root/cargo/bin/cargo-kani" || ! -x "$kani_root/cargo/bin/kani" ]]; then
+            cargo install --locked --root "$kani_root/cargo" kani-verifier --version 0.68.0
+          fi
+          if [[ ! -d "$HOME/.kani/kani-0.68.0/toolchain" ]]; then
+            cargo kani setup
+          fi
+          tc_target=$(readlink -f "$HOME/.kani/kani-0.68.0/toolchain" || true)
+          if [[ -n "$tc_target" && -d "$tc_target" && "$tc_target" == "$RUSTUP_HOME/toolchains/"* && ! -L "$tc_target" ]]; then
+            tc_name=$(basename "$tc_target")
+            printf '%s\n' "$tc_name" > "$kani_root/toolchain-name"
+            rm -rf "$kani_root/rustup-toolchain"
+            mv "$tc_target" "$kani_root/rustup-toolchain"
+            ln -sfn "$kani_root/rustup-toolchain" "$tc_target"
+          fi
+          echo "$kani_root/cargo/bin" >> "$GITHUB_PATH"
           kani --version
+          cargo kani --version
       - name: Verify cache admission, input invalidation and replacement retry
         run: python3 verification/link_cache.py
 
@@ -162,12 +202,8 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
-      - name: Install Kani
-        # Keep in step with KANI_VERSION in scripts/kani.py.
-        run: |
-          cargo install --locked kani-verifier --version 0.68.0
-          cargo kani setup
-          cargo kani --version
+      - *kani_cache
+      - *install_kani
       - name: Run assigned checks
         env:
           # Reduce CBMC allocation overhead in both proofs and fault replays.
@@ -193,12 +229,48 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
         with:
           disable-host-core-handler: 'false'
+          packages: sccache
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/composition-faults-sccache
+          key: composition-faults-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            composition-faults-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/composition-faults-sccache"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Replay native cross-stage negative controls
         env:
           TMPDIR: /tmp
         run: python3 scripts/check-composition-faults.py
+      - name: Stop compiler cache and report statistics
+        id: compiler-stats
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 30)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/composition-faults-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}

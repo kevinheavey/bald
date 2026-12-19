@@ -138,7 +138,28 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
         with:
-          packages: clang-18 llvm-18-dev lld-18
+          packages: clang-18 llvm-18-dev lld-18 sccache
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/ci-check-sccache
+          key: ci-check-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            ci-check-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/ci-check-sccache"
+          export SCCACHE_CACHE_SIZE=1G
+          export SCCACHE_IDLE_TIMEOUT=0
+          {
+            echo "SCCACHE_DIR=$SCCACHE_DIR"
+            echo "SCCACHE_CACHE_SIZE=$SCCACHE_CACHE_SIZE"
+            echo "SCCACHE_IDLE_TIMEOUT=$SCCACHE_IDLE_TIMEOUT"
+            echo "RUSTC_WRAPPER=sccache"
+          } >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -162,6 +183,23 @@ jobs:
           cargo check --locked --target aarch64-apple-darwin -p bald-lto
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Stop compiler cache and report statistics
+        id: compiler-stats
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 30)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/ci-check-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   build-release:
     outputs:
@@ -192,6 +230,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
+        with:
+          packages: clang-18 llvm-18-dev lld-18
       - name: Native LTO build prerequisites
         uses: ./.github/actions/linux-llvm
       - uses: ./.github/actions/release-validation

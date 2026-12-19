@@ -37,6 +37,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
+        with:
+          packages: clang-18 llvm-18-dev lld-18
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -72,9 +74,26 @@ jobs:
             ${{ runner.temp }}/ld64-cross/cases/**/prepare.log
             ${{ runner.temp }}/ld64-cross/cases/**/result.json
 
-  macos:
+  macos-build:
+    permissions:
+      contents: read
+      actions: read
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-macos
+      - name: LLVM tools
+        run: echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
+      - name: Prepare the universal release linker
+        uses: ./.github/actions/release-validation
+        with:
+          group: universal
+
+  macos:
+    needs: macos-build
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-macos
@@ -87,20 +106,19 @@ jobs:
         run: uv python install
       - name: LLVM tools
         run: echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
-      - name: Build release linker
-        run: cargo build --release --locked -p bald
-      - name: Mach-O differential campaign
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-binaries-universal
+          path: ${{ runner.temp }}/release-binaries
+      - name: Extract release linker
         run: |
-          uv run --managed-python --script scripts/difftest-macho.py 30
-          uv run --managed-python --script scripts/difftest-macho-icf.py 30
-      - name: Mach-O semantic fuzzers
-        run: |
-          uv run --managed-python --script scripts/fuzz-macho.py 60
-          uv run --managed-python --script scripts/fuzz-macho-semantic.py 60
+          mkdir -p target/release
+          zstd -dc "$RUNNER_TEMP/release-binaries/universal.tar.zst" | tar -xf - -C target/release
+          target/release/bald --version
       - name: Apple ld64 upstream suite
         run: |
           uv run --managed-python --script scripts/difftest-ld64-testsuite.py "$RUNNER_TEMP/ld64-suite" \
-            --mode native --report-only
+            --mode native --report-only --jobs 3
       - name: Preserve ld64 suite evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -112,3 +130,37 @@ jobs:
             ${{ runner.temp }}/ld64-suite/bald-passes.txt
             ${{ runner.temp }}/ld64-suite/**/make.log
             ${{ runner.temp }}/ld64-suite/**/links.jsonl
+
+  macos-fuzz:
+    needs: macos-build
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-macos
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          resolution-strategy: lowest
+          enable-cache: false
+      - name: Install uv-managed Python
+        run: uv python install
+      - name: LLVM tools
+        run: echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-binaries-universal
+          path: ${{ runner.temp }}/release-binaries
+      - name: Extract release linker
+        run: |
+          mkdir -p target/release
+          zstd -dc "$RUNNER_TEMP/release-binaries/universal.tar.zst" | tar -xf - -C target/release
+          target/release/bald --version
+      - name: Mach-O differential campaign
+        run: |
+          uv run --managed-python --script scripts/difftest-macho.py 30
+          uv run --managed-python --script scripts/difftest-macho-icf.py 30
+      - name: Mach-O semantic fuzzers
+        run: |
+          uv run --managed-python --script scripts/fuzz-macho.py 60
+          uv run --managed-python --script scripts/fuzz-macho-semantic.py 60

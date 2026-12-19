@@ -27,9 +27,30 @@ jobs:
       run:
         shell: bash
     timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_CACHE_SIZE: 512M
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
+        with:
+          packages: clang llvm llvm-dev lld sccache
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/crate-release-sccache
+          key: crate-release-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            crate-release-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/crate-release-sccache"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -37,8 +58,6 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
-      - name: Native build prerequisites
-        run: sudo apt-get update && sudo apt-get install -y clang llvm llvm-dev lld
       - name: Install the selected crate's minimum Rust toolchain
         env:
           PACKAGE: ${{ inputs.package }}
@@ -52,14 +71,25 @@ jobs:
           PY
           )
           rustup toolchain install "$version" --profile minimal
+      - name: Cache SemVer checker
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/cargo-semver-checks-v0.51.0
+          key: cargo-semver-checks-v0.51.0-${{ runner.arch }}
       - name: Install SemVer checker
         working-directory: ${{ runner.temp }}
         run: |
-          curl --fail --silent --show-error --location --retry 3 \
-            https://github.com/obi1kenobi/cargo-semver-checks/releases/download/v0.51.0/cargo-semver-checks-x86_64-unknown-linux-gnu.tar.gz \
-            --output cargo-semver-checks.tar.gz
-          echo "cacadafaa5cd27ae6d05a74a103266917ebab4c5e43c898360e177d4fbf06a65  cargo-semver-checks.tar.gz" | sha256sum --check
-          tar -xzf cargo-semver-checks.tar.gz -C "${CARGO_HOME:-$HOME/.cargo}/bin" cargo-semver-checks
+          cache_dir="$RUNNER_TEMP/cargo-semver-checks-v0.51.0"
+          if [[ ! -x "$cache_dir/cargo-semver-checks" ]]; then
+            mkdir -p "$cache_dir"
+            curl --fail --silent --show-error --location --retry 3 \
+              https://github.com/obi1kenobi/cargo-semver-checks/releases/download/v0.51.0/cargo-semver-checks-x86_64-unknown-linux-gnu.tar.gz \
+              --output cargo-semver-checks.tar.gz
+            echo "cacadafaa5cd27ae6d05a74a103266917ebab4c5e43c898360e177d4fbf06a65  cargo-semver-checks.tar.gz" | sha256sum --check
+            tar -xzf cargo-semver-checks.tar.gz -C "$cache_dir" cargo-semver-checks
+            rm -f cargo-semver-checks.tar.gz
+          fi
+          cp "$cache_dir/cargo-semver-checks" "${CARGO_HOME:-$HOME/.cargo}/bin/cargo-semver-checks"
           cargo semver-checks --version
       - name: Test the release gate
         run: |
@@ -68,3 +98,20 @@ jobs:
         env:
           PACKAGE: ${{ inputs.package }}
         run: uv run --managed-python --script scripts/publish-crate.py "$PACKAGE"
+      - name: Stop compiler cache and report statistics
+        id: compiler-stats
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 30)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/crate-release-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}

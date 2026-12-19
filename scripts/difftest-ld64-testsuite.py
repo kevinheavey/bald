@@ -26,6 +26,7 @@ Full per-case logs, invocation traces, source identity and results stay in WORK.
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import fnmatch
 import os
 import platform
@@ -77,38 +78,57 @@ def make_options(arch, shim, tools):
     return options
 
 
-def check(source, work, side, linker, arches, patterns, tools, timeout):
-    results = {}
+def _run_case(source, work, side, linker, arch, makefile, tools, timeout):
+    name = makefile.parent.name
+    directory = work / side / arch / name
+    if directory.exists():
+        shutil.rmtree(directory)
+    units = directory / "unit-tests"
+    for part in ("include", "bin"):
+        shutil.copytree(source / "unit-tests" / part, units / part)
+    case = units / "test-cases" / name
+    shutil.copytree(makefile.parent, case)
+    trace = directory / "links.jsonl"
+    shim = linker_shim(directory / "linker", linker, trace)
+    env = dict(os.environ, PATH=f"{shim.parent}{os.pathsep}{os.environ['PATH']}", BALD_CACHE="0")
+    for variable in ("BUILT_PRODUCTS_DIR", "GCC_EXEC_PREFIX", "COMPILER_PATH",
+                     "RC_TRACE_DYLIBS", "RC_TRACE_ARCHIVES", "LD_TRACE_DYLIBS", "LD_TRACE_ARCHIVES"):
+        env.pop(variable, None)
+    log = directory / "make.log"
+    code = run(["make", *make_options(arch, shim, tools)], case, log, env=env, timeout=timeout)
+    links = len(trace.read_text().splitlines()) if trace.exists() else 0
+    status = verdict(log.read_text(errors="replace"), code, links)
+    return f"{arch}/{name}", {"status": status, "returncode": code, "links": links,
+                              "log": str(log.relative_to(work))}
+
+
+def check(source, work, side, linker, arches, patterns, tools, timeout, jobs=1):
     cases = sorted((source / "unit-tests/test-cases").glob("*/Makefile"))
     cases = [case for case in cases if not patterns or any(
         fnmatch.fnmatchcase(case.parent.name, pattern) for pattern in patterns)]
     if not cases:
         raise SystemExit("no ld64 test cases selected")
-    for arch in arches:
-        for makefile in cases:
-            name = makefile.parent.name
-            directory = work / side / arch / name
-            if directory.exists():
-                shutil.rmtree(directory)
-            units = directory / "unit-tests"
-            for part in ("include", "bin"):
-                shutil.copytree(source / "unit-tests" / part, units / part)
-            case = units / "test-cases" / name
-            shutil.copytree(makefile.parent, case)
-            trace = directory / "links.jsonl"
-            shim = linker_shim(directory / "linker", linker, trace)
-            env = dict(os.environ, PATH=f"{shim.parent}{os.pathsep}{os.environ['PATH']}", BALD_CACHE="0")
-            for variable in ("BUILT_PRODUCTS_DIR", "GCC_EXEC_PREFIX", "COMPILER_PATH",
-                             "RC_TRACE_DYLIBS", "RC_TRACE_ARCHIVES", "LD_TRACE_DYLIBS", "LD_TRACE_ARCHIVES"):
-                env.pop(variable, None)
-            log = directory / "make.log"
-            code = run(["make", *make_options(arch, shim, tools)], case, log, env=env, timeout=timeout)
-            links = len(trace.read_text().splitlines()) if trace.exists() else 0
-            status = verdict(log.read_text(errors="replace"), code, links)
-            results[f"{arch}/{name}"] = {"status": status, "returncode": code, "links": links,
-                                        "log": str(log.relative_to(work))}
-            print(f"{side} {arch}/{name}: {status}", flush=True)
-    return results
+    tasks = [(arch, makefile) for arch in arches for makefile in cases]
+    workers = min(jobs, len(tasks))
+    if workers <= 1:
+        results = {}
+        for arch, makefile in tasks:
+            key, outcome = _run_case(source, work, side, linker, arch, makefile, tools, timeout)
+            results[key] = outcome
+            print(f"{side} {key}: {outcome['status']}", flush=True)
+        return results
+    collected = {}
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [
+            pool.submit(_run_case, source, work, side, linker, arch, makefile, tools, timeout)
+            for arch, makefile in tasks
+        ]
+        for future in as_completed(futures):
+            key, outcome = future.result()
+            collected[key] = outcome
+            print(f"{side} {key}: {outcome['status']}", flush=True)
+    return {f"{arch}/{makefile.parent.name}": collected[f"{arch}/{makefile.parent.name}"]
+            for arch, makefile in tasks}
 
 
 def main():
@@ -122,8 +142,11 @@ def main():
     parser.add_argument("--arch", help="native: host arch; cross: arm64,x86_64")
     parser.add_argument("--test", action="append", default=[], help="test directory glob; repeatable")
     parser.add_argument("--timeout", type=int, default=60, help="seconds per case")
+    parser.add_argument("--jobs", type=int, default=1, help="native cases to run concurrently")
     args = parser.parse_args()
     validate(args, parser)
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     mode = args.mode if args.mode != "auto" else ("native" if sys.platform == "darwin" else "cross")
     if mode != "cross" and args.assertions_expect:
         parser.error("--assertions-expect applies to cross mode only")
@@ -164,8 +187,8 @@ def main():
             if binary.is_file() and os.access(binary, os.X_OK):
                 tools[tool] = str(binary)
     source, revision = checkout(work, REPOSITORY, args.revision, args.source)
-    baseline = check(source, work, "reference", reference, arches, args.test, tools, args.timeout)
-    candidate = check(source, work, "bald", bald, arches, args.test, tools, args.timeout)
+    baseline = check(source, work, "reference", reference, arches, args.test, tools, args.timeout, args.jobs)
+    candidate = check(source, work, "bald", bald, arches, args.test, tools, args.timeout, args.jobs)
     metadata = {"suite": "Apple ld64", "revision": revision, "tag": args.revision,
                 "bald_binary": identity(bald), "reference_binary": identity(reference),
                 "arches": arches, "tools": tools, "tests": args.test,
