@@ -2,26 +2,36 @@
 """Stream-download .deb packages and unpack eligible ones in parallel.
 
 Given an apt --print-uris list (URI FILENAME SIZE SHA256), downloads missing
-archives via `curl --parallel` (tuned to avoid TCP congestion collapse while
-feeding CPU unpack workers within the first second), verifies SHA-256 digests,
-and unpacks eligible fresh packages concurrently across all CPU cores into `/`,
-updating `/var/lib/dpkg/info/*`, `/var/lib/dpkg/status`, and
-`/var/lib/dpkg/triggers/File`.
+archives via `curl --parallel`, verifies SHA-256 digests, and unpacks eligible
+fresh packages concurrently across all CPU cores into `/` and
+`/var/lib/dpkg/info/*`.
 
-Any package with non-trivial install semantics (upgrades, non-noop preinst,
-conffiles, named interest triggers, usrmerge top-level paths, diversions, file
-trigger hits, unsatisfied Pre-Depends, version-matching Replaces/Breaks/
-Conflicts, doc-only metapackages, or file collisions) is written to REM_OUT
-for standard `dpkg --unpack`. Exit code 0 means all URIs downloaded & verified
-cleanly (caller may run `dpkg --configure -a`); exit code 2 means at least one
-download or digest failed (caller should fall back to `apt-get install`).
+To keep `dpkg --unpack` fast on the small non-eligible remainder (~50 tiny
+packages such as `preinst`, `conffiles`, and doc-only metapackages), `dpkg
+--unpack` runs BEFORE appending the parallel-unpacked stanzas to
+`/var/lib/dpkg/status`, so dpkg only reads the small base-image database
+(~10k files instead of ~150k files). Stanzas and file triggers are then
+appended atomically to `/var/lib/dpkg/status` and `/var/lib/dpkg/triggers/File`,
+followed by `dpkg --configure -a`.
+
+When `--ready-uris` and `--ready-file` are supplied, those priority archives
+(e.g. `gcc-powerpc64-linux-gnu`) are placed at the front of the download queue
+and `--ready-file` is touched as soon as they finish unpacking so dependent
+background jobs (e.g. `build-ppc64be-musl.sh`) start ~2s into the stream
+without needing a separate apt wave.
+
+Exit code 0 means all packages were downloaded, verified, unpacked, and
+configured cleanly; exit code 2 means the caller should fall back to
+`apt-get install`.
 """
 
+import argparse
 import concurrent.futures
 import fnmatch
 import hashlib
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -41,6 +51,14 @@ TAR_EXCLUDES = [
     "--exclude=./usr/share/locale/*",
     "--exclude=./usr/share/info/*",
     "--exclude=./usr/lib/llvm-22/lib/libLLVM*.a",
+]
+
+DPKG_EXCLUDES = [
+    "--path-exclude=/usr/share/doc/*",
+    "--path-exclude=/usr/share/man/*",
+    "--path-exclude=/usr/share/locale/*",
+    "--path-exclude=/usr/share/info/*",
+    "--path-exclude=/usr/lib/llvm-22/lib/libLLVM*.a",
 ]
 
 
@@ -97,16 +115,34 @@ def is_noop_install_preinst(script_bytes: bytes) -> bool:
     return False
 
 
-def main() -> int:
-    if len(sys.argv) < 5:
-        print(
-            "usage: apt-fast-install.py URIS_FILE ARCHIVE_DIR STAGE_DIR REM_OUT [PARALLEL_MAX]",
-            file=sys.stderr,
-        )
-        return 1
+def parse_deb_fname(fname: str) -> tuple[str, str, str] | None:
+    if not fname.endswith(".deb"):
+        return None
+    parts = fname[:-4].split("_")
+    if len(parts) < 3:
+        return None
+    return (
+        urllib.parse.unquote(parts[0]),
+        urllib.parse.unquote(parts[1]),
+        urllib.parse.unquote(parts[2]),
+    )
 
-    uris_file, archive_dir, stage_dir, rem_out = sys.argv[1:5]
-    parallel_max = sys.argv[5] if len(sys.argv) > 5 else "6"
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("uris_file")
+    ap.add_argument("archive_dir")
+    ap.add_argument("stage_dir")
+    ap.add_argument("--parallel-max", default="6")
+    ap.add_argument("--ready-uris", default="")
+    ap.add_argument("--ready-file", default="")
+    ap.add_argument("--ready-bins", nargs="*", default=[])
+    args = ap.parse_args()
+
+    uris_file = args.uris_file
+    archive_dir = args.archive_dir
+    stage_dir = args.stage_dir
+    parallel_max = str(args.parallel_max)
 
     installed_any_name: dict[str, set[str]] = {}
     installed_any_arch: dict[tuple[str, str], set[str]] = {}
@@ -151,6 +187,14 @@ def main() -> int:
                 if parts:
                     file_triggers.append(parts[0])
 
+    ready_fnames: set[str] = set()
+    if args.ready_uris and os.path.isfile(args.ready_uris):
+        with open(args.ready_uris, "r", errors="replace") as f:
+            for line in f:
+                parts = line.strip().split()
+                if len(parts) >= 2:
+                    ready_fnames.add(parts[1])
+
     entries: list[tuple[int, str, str, str]] = []
     seen_fnames: set[str] = set()
     batch_vers: dict[str, set[str]] = {}
@@ -168,36 +212,53 @@ def main() -> int:
             if fname in seen_fnames:
                 continue
             seen_fnames.add(fname)
-            if fname.endswith(".deb"):
-                stem = fname[:-4]
-                p = stem.split("_")
-                if len(p) >= 3:
-                    b_pkg = urllib.parse.unquote(p[0])
-                    b_ver = urllib.parse.unquote(p[1])
-                    b_arch = urllib.parse.unquote(p[2])
-                    # Skip packages already installed at this exact version (e.g. by Wave 1).
-                    if b_ver in installed_any_arch.get((b_pkg, b_arch), set()):
-                        continue
-                    batch_vers.setdefault(b_pkg, set()).add(b_ver)
+            parsed = parse_deb_fname(fname)
+            if parsed is not None:
+                b_pkg, b_ver, b_arch = parsed
+                if b_ver in installed_any_arch.get((b_pkg, b_arch), set()):
+                    ready_fnames.discard(fname)
+                    continue
+                batch_vers.setdefault(b_pkg, set()).add(b_ver)
             entries.append((sz, uri, fname, sha))
 
+    # Keep only ready_fnames actually present in entries.
+    entry_fnames = {fname for _, _, fname, _ in entries}
+    ready_pending = ready_fnames & entry_fnames
+
     # Sweet-spot scheduling:
-    # 1. Start with ~30 MiB of 1-15 MiB archives (smallest first) so unpacking
-    #    starts within <1s across all CPU cores.
-    # 2. Download the largest archives (>15 MiB) next so they unpack mid-stream
-    #    with no long post-download tail.
-    # 3. Finish with remaining medium and small (<1 MiB) archives.
+    # 0. eatmydata + libeatmydata1 (18 KB) first so eatmydata is ready in <0.1s.
+    # 1. --ready-uris packages (e.g. gcc-powerpc64-linux-gnu, ~40 MiB) next so
+    #    ppc64be-musl starts compiling within ~2s while the main stream continues.
+    # 2. If no ready-uris, ~30 MiB of 1-15 MiB archives (smallest first) to
+    #    feed unpack workers within <1s.
+    # 3. Remaining archives largest-first so giant packages unpack mid-stream.
+    prio_eat: list[tuple[int, str, str, str]] = []
+    prio_ready: list[tuple[int, str, str, str]] = []
+    other: list[tuple[int, str, str, str]] = []
+    for e in entries:
+        fname = e[2]
+        parsed = parse_deb_fname(fname)
+        b_pkg = parsed[0] if parsed else ""
+        if b_pkg in ("eatmydata", "libeatmydata1"):
+            prio_eat.append(e)
+        elif fname in ready_pending:
+            prio_ready.append(e)
+        else:
+            other.append(e)
+
+    prio_ready.sort(key=lambda x: x[0])  # smallest ready deps first
     starter: list[tuple[int, str, str, str]] = []
-    starter_bytes = 0
     rest: list[tuple[int, str, str, str]] = []
-    for e in sorted(entries, key=lambda x: x[0], reverse=True):
-        if 1_000_000 <= e[0] <= 15_000_000 and starter_bytes < 30_000_000:
+    starter_budget = 0 if prio_ready else 30_000_000
+    starter_bytes = 0
+    for e in sorted(other, key=lambda x: x[0], reverse=True):
+        if 1_000_000 <= e[0] <= 15_000_000 and starter_bytes < starter_budget:
             starter.append(e)
             starter_bytes += e[0]
         else:
             rest.append(e)
     starter.reverse()
-    entries = starter + rest
+    entries = prio_eat + prio_ready + starter + rest
     expected_sha = {fname: sha for _, _, fname, sha in entries}
 
     cmp_lock = threading.Lock()
@@ -235,6 +296,7 @@ def main() -> int:
     stanzas: list[str] = []
     new_triggers: list[str] = []
     remaining_debs: list[str] = []
+    ready_signaled = False
     stats = {
         "elig": 0,
         "elig_bytes": 0,
@@ -244,6 +306,26 @@ def main() -> int:
         "curl_fail": 0,
     }
 
+    def maybe_signal_ready(fname: str) -> None:
+        nonlocal ready_signaled
+        if not args.ready_file:
+            return
+        with state_lock:
+            if ready_signaled or fname not in ready_pending:
+                return
+            ready_pending.discard(fname)
+            if ready_pending:
+                return
+            ready_signaled = True
+        if args.ready_bins and not all(os.path.exists(b) for b in args.ready_bins):
+            return
+        subprocess.run(["ldconfig"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            with open(args.ready_file, "w"):
+                pass
+        except OSError:
+            pass
+
     def get_pkg_lock(pkg: str) -> threading.Lock:
         with state_lock:
             lk = pkg_locks.get(pkg)
@@ -252,16 +334,20 @@ def main() -> int:
                 pkg_locks[pkg] = lk
             return lk
 
-    def record_skip(deb_path: str, sz: int) -> None:
+    def record_skip(deb_path: str, sz: int, fname: str) -> None:
         with state_lock:
             remaining_debs.append(deb_path)
             stats["skip"] += 1
             stats["skip_bytes"] += sz
+        maybe_signal_ready(fname)
 
     def process_deb(deb_path: str, need_verify_sha: str | None = None) -> None:
         if not os.path.isfile(deb_path):
             return
         sz = os.path.getsize(deb_path)
+        fname = os.path.basename(deb_path)
+        if fname.endswith(".prefetch"):
+            fname = fname[: -len(".prefetch")]
         if need_verify_sha is not None:
             h = hashlib.sha256()
             with open(deb_path, "rb") as fh:
@@ -275,9 +361,6 @@ def main() -> int:
                 with state_lock:
                     stats["bad_sha"] += 1
                 return
-            fname = os.path.basename(deb_path)
-            if fname.endswith(".prefetch"):
-                fname = fname[: -len(".prefetch")]
             final_path = os.path.join(archive_dir, fname)
             os.replace(deb_path, final_path)
             deb_path = final_path
@@ -300,17 +383,17 @@ def main() -> int:
                     name = m.name.lstrip("./")
                     members[name] = (extracted.read(), m.mode & 0o777)
         except Exception:
-            record_skip(deb_path, sz)
+            record_skip(deb_path, sz, fname)
             return
 
         if "control" not in members:
-            record_skip(deb_path, sz)
+            record_skip(deb_path, sz, fname)
             return
         if "preinst" in members and not is_noop_install_preinst(members["preinst"][0]):
-            record_skip(deb_path, sz)
+            record_skip(deb_path, sz, fname)
             return
         if "conffiles" in members:
-            record_skip(deb_path, sz)
+            record_skip(deb_path, sz, fname)
             return
 
         ctrl_txt = members["control"][0].decode("utf-8", errors="replace")
@@ -324,20 +407,20 @@ def main() -> int:
         ver = fields.get("Version", "")
         multiarch = fields.get("Multi-Arch", "")
         if not pkg or not arch:
-            record_skip(deb_path, sz)
+            record_skip(deb_path, sz, fname)
             return
         if multiarch == "same":
             if (pkg, arch) in installed_any_arch:
-                record_skip(deb_path, sz)
+                record_skip(deb_path, sz, fname)
                 return
             if pkg in installed_any_name and ver not in installed_any_name[pkg]:
-                record_skip(deb_path, sz)
+                record_skip(deb_path, sz, fname)
                 return
         elif pkg in installed_any_name:
-            record_skip(deb_path, sz)
+            record_skip(deb_path, sz, fname)
             return
         if not predeps_satisfied(fields.get("Pre-Depends", "")):
-            record_skip(deb_path, sz)
+            record_skip(deb_path, sz, fname)
             return
 
         interest_file_triggers: list[tuple[str, str]] = []
@@ -353,11 +436,11 @@ def main() -> int:
                         suffix = "/noawait" if parts[0] == "interest-noawait" else ""
                         interest_file_triggers.append((target, suffix))
                     else:
-                        record_skip(deb_path, sz)
+                        record_skip(deb_path, sz, fname)
                         return
 
         if "md5sums" not in members:
-            record_skip(deb_path, sz)
+            record_skip(deb_path, sz, fname)
             return
 
         non_excluded_paths: list[str] = []
@@ -368,20 +451,49 @@ def main() -> int:
                 abs_p = "/" + rel
                 top = rel.split("/", 1)[0]
                 if top in ("bin", "sbin", "lib", "lib32", "lib64", "libo32"):
-                    record_skip(deb_path, sz)
+                    record_skip(deb_path, sz, fname)
                     return
                 if abs_p in diverted:
-                    record_skip(deb_path, sz)
+                    record_skip(deb_path, sz, fname)
                     return
                 for ft in file_triggers:
                     if abs_p == ft or abs_p.startswith(ft.rstrip("/") + "/"):
-                        record_skip(deb_path, sz)
+                        record_skip(deb_path, sz, fname)
                         return
                 if not is_excluded_rel(rel):
                     non_excluded_paths.append(abs_p)
         if not non_excluded_paths:
-            record_skip(deb_path, sz)
-            return
+            if sz < 100_000:
+                try:
+                    fp = subprocess.run(
+                        ["dpkg-deb", "--fsys-tarfile", deb_path],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL,
+                        check=True,
+                    )
+                    with tarfile.open(fileobj=io.BytesIO(fp.stdout), mode="r:*") as tf:
+                        for m in tf.getmembers():
+                            if m.isdir():
+                                continue
+                            rel = m.name.lstrip("./")
+                            abs_p = "/" + rel
+                            top = rel.split("/", 1)[0]
+                            if top in ("bin", "sbin", "lib", "lib32", "lib64", "libo32"):
+                                record_skip(deb_path, sz, fname)
+                                return
+                            if abs_p in diverted or any(
+                                abs_p == ft or abs_p.startswith(ft.rstrip("/") + "/")
+                                for ft in file_triggers
+                            ):
+                                record_skip(deb_path, sz, fname)
+                                return
+                            if not is_excluded_rel(rel):
+                                non_excluded_paths.append(abs_p)
+                except Exception:
+                    pass
+            if not non_excluded_paths:
+                record_skip(deb_path, sz, fname)
+                return
 
         rels = (
             parse_rel_clauses(fields.get("Replaces", ""))
@@ -393,7 +505,7 @@ def main() -> int:
                 continue
             vers = installed_any_name.get(name, set()) | batch_vers.get(name, set())
             if any(dpkg_ver_matches(v, op, req_ver) for v in vers):
-                record_skip(deb_path, sz)
+                record_skip(deb_path, sz, fname)
                 return
 
         with state_lock:
@@ -405,9 +517,15 @@ def main() -> int:
                         remaining_debs.append(deb_path)
                         stats["skip"] += 1
                         stats["skip_bytes"] += sz
-                        return
-            for p in non_excluded_paths:
-                claimed_files[p] = (pkg, multiarch)
+                        collision = True
+                        break
+            else:
+                collision = False
+                for p in non_excluded_paths:
+                    claimed_files[p] = (pkg, multiarch)
+        if collision:
+            maybe_signal_ready(fname)
+            return
 
         def do_tar() -> tuple[int, int, str]:
             p1 = subprocess.Popen(
@@ -443,7 +561,7 @@ def main() -> int:
         else:
             rc1, rc2, out = do_tar()
         if rc1 != 0 or rc2 != 0:
-            record_skip(deb_path, sz)
+            record_skip(deb_path, sz, fname)
             return
 
         paths = ["/."]
@@ -486,6 +604,7 @@ def main() -> int:
             new_triggers.extend(trigs)
             stats["elig"] += 1
             stats["elig_bytes"] += sz
+        maybe_signal_ready(fname)
 
     t0 = time.monotonic()
     cfg_path = os.path.join(stage_dir, f"curl-stream-{os.getpid()}.cfg")
@@ -518,7 +637,7 @@ def main() -> int:
                 "--connect-timeout",
                 "10",
                 "--speed-time",
-                "10",
+                "6",
                 "--speed-limit",
                 "25000",
                 "--max-time",
@@ -567,8 +686,23 @@ def main() -> int:
     except OSError:
         pass
 
-    t_total = time.monotonic() - t0
+    t_stream = time.monotonic() - t0
+    wrap = ["eatmydata"] if shutil.which("eatmydata") else []
 
+    # Run dpkg --unpack on the small non-eligible remainder BEFORE appending our
+    # parallel-unpacked stanzas to /var/lib/dpkg/status so dpkg only loads the
+    # small base database (~10k files instead of ~150k files).
+    dpkg_rem_ok = True
+    t_rem_start = time.monotonic()
+    if remaining_debs:
+        r = subprocess.run(
+            wrap + ["dpkg", "--force-unsafe-io"] + DPKG_EXCLUDES + ["--unpack"] + remaining_debs,
+            stdout=subprocess.DEVNULL,
+        )
+        dpkg_rem_ok = r.returncode == 0
+    t_rem = time.monotonic() - t_rem_start
+
+    # Now atomically append parallel-unpacked stanzas and file triggers.
     if stanzas:
         with open(STATUS_PATH, "r", errors="replace") as f:
             orig = f.read().rstrip("\n")
@@ -591,9 +725,23 @@ def main() -> int:
                     f.write("\n")
                 f.write("\n".join(to_add) + "\n")
 
-    with open(rem_out, "w") as f:
-        for d in remaining_debs:
-            f.write(d + "\n")
+    complete = (
+        dpkg_rem_ok
+        and stats["bad_sha"] == 0
+        and stats["curl_fail"] == 0
+        and (stats["elig"] + stats["skip"]) >= len(entries)
+    )
+
+    t_conf = 0.0
+    conf_ok = False
+    if complete:
+        t_conf_start = time.monotonic()
+        r = subprocess.run(
+            wrap + ["dpkg", "--force-unsafe-io", "--configure", "-a"],
+            stdout=subprocess.DEVNULL,
+        )
+        t_conf = time.monotonic() - t_conf_start
+        conf_ok = r.returncode == 0
 
     tot_b = stats["elig_bytes"] + stats["skip_bytes"]
     if tot_b > 0:
@@ -601,16 +749,10 @@ def main() -> int:
         print(
             f"==> fast-apt: unpacked {stats['elig']}/{stats['elig'] + stats['skip']} debs "
             f"({stats['elig_bytes'] / 1048576:.1f}/{tot_b / 1048576:.1f} MiB, {pct:.0f}%) "
-            f"in {t_total:.1f}s (download {t_curl:.1f}s)"
+            f"in {t_stream:.1f}s (dl {t_curl:.1f}s) + rem {t_rem:.1f}s + conf {t_conf:.1f}s"
         )
 
-    if (
-        stats["bad_sha"] > 0
-        or stats["curl_fail"] > 0
-        or (stats["elig"] + stats["skip"]) < len(entries)
-    ):
-        return 2
-    return 0
+    return 0 if (complete and conf_ok) else 2
 
 
 if __name__ == "__main__":

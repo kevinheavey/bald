@@ -91,6 +91,7 @@ apt_get() {
     $SUDO env DEBIAN_FRONTEND=noninteractive "${wrap[@]}" apt-get \
         "${extra[@]}" \
         -o Acquire::Languages=none \
+        -o Acquire::GzipIndexes=false \
         -o Dpkg::Options::="--force-unsafe-io" \
         -o Dpkg::Options::="--path-exclude=/usr/share/doc/*" \
         -o Dpkg::Options::="--path-exclude=/usr/share/man/*" \
@@ -182,18 +183,22 @@ apt_prefetch() {
 }
 
 # Stream-download and parallel-unpack eligible .deb packages across all cores
-# via scripts/apt-fast-install.py, unpack any non-eligible remainder with dpkg,
-# and configure everything cleanly. Falls back to apt_get install on any gap.
+# via scripts/apt-fast-install.py, which also unpacks the small non-eligible
+# remainder before updating dpkg/status and runs dpkg --configure -a.
+# Optional READY_URIS / READY_FILE / READY_BINS trigger a background job (e.g.
+# ppc64be-musl) mid-stream as soon as its toolchain packages unpack.
 apt_fast_install() {
     local urifile=$1
-    shift
+    local ready_uris=${2:-}
+    local ready_file=${3:-}
+    shift 3
     [ "$#" -gt 0 ] || return 0
     if [ -s "$urifile" ] \
         && [ -f "$ROOT/scripts/apt-fast-install.py" ] \
         && command -v python3 >/dev/null 2>&1 \
         && command -v curl >/dev/null 2>&1 \
         && curl --help all 2>/dev/null | grep -q -- '--parallel'; then
-        local dir stage_dir rem_file wrap=() rc=0
+        local dir stage_dir wrap=() extra=()
         dir=$(apt_archive_dir)
         if [ -n "$APT_STAGE_DIR" ]; then
             stage_dir="$APT_STAGE_DIR"
@@ -201,29 +206,18 @@ apt_fast_install() {
             stage_dir="$dir/bald-prefetch"
             $SUDO mkdir -p "$stage_dir"
         fi
-        rem_file=$(mktemp "$JOB_LOGS/rem.XXXXXX")
         command -v eatmydata >/dev/null 2>&1 && wrap=(eatmydata)
-        $SUDO env DEBIAN_FRONTEND=noninteractive "${wrap[@]}" \
-            python3 "$ROOT/scripts/apt-fast-install.py" \
-            "$urifile" "$dir" "$stage_dir" "$rem_file" 6 || rc=$?
-        if [ -s "$rem_file" ]; then
-            local rem=()
-            mapfile -t rem < "$rem_file"
-            $SUDO env DEBIAN_FRONTEND=noninteractive "${wrap[@]}" dpkg \
-                --force-unsafe-io \
-                --path-exclude=/usr/share/doc/* \
-                --path-exclude=/usr/share/man/* \
-                --path-exclude=/usr/share/locale/* \
-                --path-exclude=/usr/share/info/* \
-                --path-exclude=/usr/lib/llvm-22/lib/libLLVM*.a \
-                --unpack "${rem[@]}" >/dev/null || rc=2
+        if [ -n "$ready_uris" ] && [ -s "$ready_uris" ] && [ -n "$ready_file" ]; then
+            extra=(
+                --ready-uris "$ready_uris"
+                --ready-file "$ready_file"
+                --ready-bins /usr/bin/powerpc64-linux-gnu-gcc /usr/bin/powerpc64-linux-gnu-ar
+            )
         fi
-        rm -f "$rem_file"
-        if [ "$rc" = 0 ]; then
-            if $SUDO env DEBIAN_FRONTEND=noninteractive "${wrap[@]}" \
-                dpkg --force-unsafe-io --configure -a >/dev/null; then
-                return 0
-            fi
+        if $SUDO env DEBIAN_FRONTEND=noninteractive "${wrap[@]}" \
+            python3 "$ROOT/scripts/apt-fast-install.py" \
+            "$urifile" "$dir" "$stage_dir" --parallel-max 6 "${extra[@]}"; then
+            return 0
         fi
         apt_get install -y --no-install-recommends "$@"
         return $?
@@ -360,7 +354,7 @@ APT_PKGS=(hyperfine lld llvm llvm-dev libzstd-dev libclang-rt-18-dev
           pkg-config libfreetype-dev libx11-dev libxext-dev libgl-dev libegl-dev
           g++-aarch64-linux-gnu g++-riscv64-linux-gnu g++-powerpc64le-linux-gnu
           g++-powerpc64-linux-gnu g++-powerpc-linux-gnu g++-arm-linux-gnueabihf
-          g++-s390x-linux-gnu g++-sparc64-linux-gnu g++-sh4-linux-gnu g++-m68k-linux-gnu
+          g++-s390x-linux-gnu gcc-sparc64-linux-gnu libstdc++6-sparc64-cross g++-sh4-linux-gnu gcc-m68k-linux-gnu
           g++-14-loongarch64-linux-gnu qemu-user-static)
 # On Ubuntu 24.04 binutils itself provides ld.gold (binutils-gold is virtual).
 command -v ld.gold >/dev/null 2>&1 || APT_PKGS+=(binutils-gold)
@@ -422,7 +416,8 @@ fi
 # PATH under sudo so uv stays visible to build-gnu-ld.sh.
 gnu_ld_job() {
     uv --directory "$ROOT" python install
-    $SUDO env "PATH=$PATH" "$ROOT/scripts/build-gnu-ld.sh" "$TEST_PREFIX"
+    $SUDO env "PATH=$PATH" ${SSL_CERT_FILE:+"SSL_CERT_FILE=$SSL_CERT_FILE"} \
+        "$ROOT/scripts/build-gnu-ld.sh" "$TEST_PREFIX"
 }
 GNU_LD_STARTED=0
 GNU_LD_HAD_FLEX=0
@@ -445,12 +440,6 @@ done
 if [ "$NEED_APT_UPDATE" = 1 ] || [ "${#MISSING_APT[@]}" -gt 0 ] \
     || [ "${#MISSING_LIB32[@]}" -gt 0 ] || [ -n "$WINE32" ]; then
     apt_get update -qq
-    # eatmydata (25 KB) cuts dpkg unpack/configure time roughly in half on
-    # overlayfs by suppressing fsyncs that --force-unsafe-io still leaves behind.
-    if ! command -v eatmydata >/dev/null 2>&1 \
-        && { [ "${#MISSING_APT[@]}" -gt 5 ] || [ -n "$WINE32" ]; }; then
-        apt_get install -y --no-install-recommends -qq eatmydata >/dev/null 2>&1 || true
-    fi
 fi
 
 if [ "$GNU_LD_STARTED" = 0 ]; then
@@ -462,6 +451,12 @@ fi
 ALL_MISSING=("${MISSING_APT[@]}")
 [ -z "$WINE32" ] || ALL_MISSING+=("$WINE32")
 [ "${#MISSING_LIB32[@]}" -eq 0 ] || ALL_MISSING+=("${MISSING_LIB32[@]}")
+# Fold eatmydata (25 KB) into the main stream instead of running a separate
+# serial apt-get install: apt-fast-install.py downloads and unpacks it first
+# (~0.1s) so dpkg --unpack and dpkg --configure -a automatically run under it.
+if ! command -v eatmydata >/dev/null 2>&1 && [ "${#ALL_MISSING[@]}" -gt 5 ]; then
+    ALL_MISSING+=(eatmydata)
+fi
 
 COMBINED_WINE32_LIB32=0
 PPC64_STARTED=0
@@ -478,12 +473,13 @@ if [ "${#ALL_MISSING[@]}" -gt 0 ]; then
     fi
 
     # Collect URI lists concurrently (read-only against pkgcache.bin). When
-    # powerpc64-linux-gnu-gcc is missing and musl is not built yet, install
-    # gcc-powerpc64-linux-gnu first (~35 MiB, ~3s) so ppc64be-musl builds in
-    # the background while the remaining ~1.4 GB streams and unpacks in parallel.
+    # powerpc64-linux-gnu-gcc is missing and musl is not built yet, prioritize
+    # its ~19 .deb files at the front of the single stream and touch a sentinel
+    # file as soon as they unpack (~2s in) so ppc64be-musl compiles concurrently
+    # with the rest of the download without a separate Wave 1 dpkg pass.
     URIS_ALL=$(mktemp "$JOB_LOGS/uris-all.XXXXXX")
     URIS_PPC=""
-    PPC_WAVE=()
+    PPC_READY_FILE=""
     if [ "$PPC64_STARTED" = 0 ] \
         && [ ! -e "$TEST_PREFIX/musl-1.2.4-powerpc64/lib/libc.so" ] \
         && [ "${#ALL_MISSING[@]}" -gt 3 ]; then
@@ -500,14 +496,19 @@ if [ "${#ALL_MISSING[@]}" -gt 0 ]; then
 
     if [ -s "$URIS_ALL" ]; then
         if [ -n "$URIS_PPC" ] && [ -s "$URIS_PPC" ]; then
-            log "installing apt wave 1: ${PPC_WAVE[*]}"
-            apt_fast_install "$URIS_PPC" "${PPC_WAVE[@]}" || true
-            command -v powerpc64-linux-gnu-gcc >/dev/null 2>&1 && start_ppc64_musl
+            PPC_READY_FILE="$JOB_LOGS/ppc64-ready"
+            ppc64be_musl_wait_job() {
+                while [ ! -e "$PPC_READY_FILE" ]; do sleep 0.1; done
+                $SUDO "$ROOT/scripts/build-ppc64be-musl.sh" "$TEST_PREFIX"
+            }
+            background ppc64be-musl ppc64be_musl_wait_job
+            PPC64_STARTED=1
         fi
         log "installing apt packages: ${ALL_MISSING[*]}"
-        if apt_fast_install "$URIS_ALL" "${ALL_MISSING[@]}"; then
+        if apt_fast_install "$URIS_ALL" "$URIS_PPC" "$PPC_READY_FILE" "${ALL_MISSING[@]}"; then
             COMBINED_WINE32_LIB32=1
         fi
+        [ -z "$PPC_READY_FILE" ] || touch "$PPC_READY_FILE"
     fi
 
     if [ "$COMBINED_WINE32_LIB32" = 0 ] && [ "${#MISSING_APT[@]}" -gt 0 ]; then
@@ -515,7 +516,7 @@ if [ "${#ALL_MISSING[@]}" -gt 0 ]; then
         log "installing apt packages: ${MISSING_APT[*]}"
         URIS_MAIN=$(mktemp "$JOB_LOGS/uris-main.XXXXXX")
         apt_collect_uris "$URIS_MAIN" "${MISSING_APT[@]}"
-        apt_fast_install "$URIS_MAIN" "${MISSING_APT[@]}" \
+        apt_fast_install "$URIS_MAIN" "" "" "${MISSING_APT[@]}" \
             || { MISSING_APT=("${MISSING_APT[@]/wine64/wine}"); \
                  apt_prefetch "${MISSING_APT[@]}"; \
                  apt_get install -y --no-install-recommends "${MISSING_APT[@]}"; }
@@ -531,14 +532,14 @@ if [ "$COMBINED_WINE32_LIB32" = 0 ]; then
         log "installing apt package: $WINE32"
         URIS_W32=$(mktemp "$JOB_LOGS/uris-w32.XXXXXX")
         apt_collect_uris "$URIS_W32" "$WINE32"
-        apt_fast_install "$URIS_W32" "$WINE32" \
+        apt_fast_install "$URIS_W32" "" "" "$WINE32" \
             || log "could not install wine32:i386 (i386 PE tests will fail)"
     fi
     if [ "${#MISSING_LIB32[@]}" -gt 0 ]; then
         log "installing apt packages: ${MISSING_LIB32[*]}"
         URIS_L32=$(mktemp "$JOB_LOGS/uris-l32.XXXXXX")
         apt_collect_uris "$URIS_L32" "${MISSING_LIB32[@]}"
-        apt_fast_install "$URIS_L32" "${MISSING_LIB32[@]}"
+        apt_fast_install "$URIS_L32" "" "" "${MISSING_LIB32[@]}"
     fi
 fi
 # The tests run the LoongArch GCC and the user-mode emulators under their
@@ -560,7 +561,7 @@ if ! command -v clang-22 >/dev/null 2>&1 || [ ! -e /usr/lib/llvm-22/lib/libLTO.s
     fi
     URIS_LLVM22=$(mktemp "$JOB_LOGS/uris-llvm22.XXXXXX")
     apt_collect_uris "$URIS_LLVM22" clang-22 llvm-22-dev llvm-22-linker-tools
-    apt_fast_install "$URIS_LLVM22" clang-22 llvm-22-dev llvm-22-linker-tools
+    apt_fast_install "$URIS_LLVM22" "" "" clang-22 llvm-22-dev llvm-22-linker-tools
 fi
 clang-22 --version | head -1
 command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 \
