@@ -235,11 +235,15 @@ def bald_only(ref: dict, bald: dict) -> list[str]:
 # ------------------------------------------------------------------- jobs
 
 
-def nspawn_arm(args: argparse.Namespace, merged: Path, rec: Path, store: Path, argv: list[str]) -> list[str]:
-    # Links are captured into a scratch store deleted with the job, not the
-    # corpus store: only the records (hashes) are kept.
-    cmd = [f"--bind={store}:/corpus/store:idmap" if c.endswith(":/corpus/store:idmap") else c
-           for c in rb.nspawn(args, merged, rec, argv)]
+def nspawn_arm(args: argparse.Namespace, merged: Path, rec: Path, store: Path | None, argv: list[str],
+               pool_bind: str) -> list[str]:
+    # The reference arm captures into the corpus store (`store` None): its
+    # links with USE=test (test programs) are corpus cases the full run
+    # never built. The Bald arm's go to a scratch store deleted with the
+    # job; only its records (hashes) are kept.
+    cmd = rb.nspawn(args, merged, rec, argv, pool_bind)
+    if store is not None:
+        cmd = [f"--bind={store}:/corpus/store:idmap" if c.endswith(":/corpus/store:idmap") else c for c in cmd]
     i = cmd.index("--console=pipe")
     return cmd[:i] + [f"--bind-ro={args.test_linker}:{TEST_LINKER_DIR}:idmap"] + cmd[i:]
 
@@ -271,8 +275,14 @@ def run_package(args: argparse.Namespace, row: dict) -> dict:
     }
     chain: list[str] = []
     logf = open(out / "nspawn.log", "ab")
+    # Every test job gets a private view of the binary package pool: the
+    # dependencies it builds carry test USE, and a ~amd64 job's would break
+    # stable jobs (see run-builds.binpkg_pool).
+    pool_slug = f"test-{slug}"
     try:
-        lowers, chain, info = rb.stage_dependencies(args, row, rec, job, logf, extra_etc, keep_unplanned=True)
+        pool_bind = rb.binpkg_pool(args, pool_slug, "~amd64")
+        lowers, chain, info = rb.stage_dependencies(args, row, rec, job, logf, extra_etc, keep_unplanned=True,
+                                                    pool_bind=pool_bind)
         result["layers"] = info
         if lowers is None:
             result["status"] = "skipped"
@@ -291,8 +301,9 @@ def run_package(args: argparse.Namespace, row: dict) -> dict:
             rb.mount_overlay(lowers, job / arm / "upper", job / arm / "work", job / arm / "merged")
             try:
                 t0 = time.time()
-                cmd = nspawn_arm(args, job / arm / "merged", out / arm, job / "store",
-                                 ["/usr/lib/corpus/test-one.sh", cpv, modes[arm], str(args.test_seconds), *extra])
+                cmd = nspawn_arm(args, job / arm / "merged", out / arm, None if arm == "ref" else job / "store",
+                                 ["/usr/lib/corpus/test-one.sh", cpv, modes[arm], str(args.test_seconds), *extra],
+                                 pool_bind)
                 with open(out / arm / "nspawn.log", "ab") as f:
                     proc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
                 key = "retest_seconds" if extra else "seconds"
@@ -353,6 +364,7 @@ def run_package(args: argparse.Namespace, row: dict) -> dict:
         for arm in ("ref", "bald"):
             subprocess.run(["umount", "-l", str(job / arm / "merged")], capture_output=True)
         shutil.rmtree(job, ignore_errors=True)
+        rb.release_binpkg_pool(args, pool_slug)
         if rb.STORE is not None:
             rb.STORE.release(chain)
         result["seconds"] = round(time.time() - started, 1)

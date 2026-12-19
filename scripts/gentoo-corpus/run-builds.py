@@ -399,7 +399,11 @@ def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path
             info["fallback"] = f"installed set differs from plan: {[d[0] for d in diff]}"
         else:
             info["fallback"] = f"deps exit {deps_exit}"
-        for name in ("deps.exit", "deps.end", "deps.log", "start", "accept_keywords", "package_use"):
+        # The failed install's log stays as deps-failed.log: the fallback
+        # (or a test skip) otherwise has no cause on record.
+        if (rec / "deps.log").exists():
+            os.replace(rec / "deps.log", rec / "deps-failed.log")
+        for name in ("deps.exit", "deps.end", "start", "accept_keywords", "package_use"):
             (rec / name).unlink(missing_ok=True)
         return None, [], info
     if info["installed"] < 3:
