@@ -16,6 +16,15 @@ fn note(path: &std::path::Path) -> bald_input_name::NoteTime {
     path_note(path, &std::fs::metadata(path).unwrap())
 }
 
+/// Waits out the coarse clock that stamps ctimes (a kernel tick on Linux
+/// before multigrain timestamps), so the next change gets a later one. A note
+/// taken within that tick is racy, and the cache already rereads such inputs.
+fn next_tick() {
+    if !cfg!(target_os = "macos") {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn writes_always_change_the_note() {
@@ -28,13 +37,16 @@ fn writes_always_change_the_note() {
     let mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
     // The same size, with the mtime put back, as `cp -p` or `touch -r` leave it.
     let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    next_tick();
     file.write_all(b"X").unwrap();
     file.set_modified(mtime).unwrap();
     seen.push(note(&path));
     file.seek(std::io::SeekFrom::Start(8)).unwrap();
+    next_tick();
     file.write_all(b"Y").unwrap();
     file.set_modified(mtime).unwrap();
     seen.push(note(&path));
+    next_tick();
     file.set_len(4).unwrap();
     file.set_len(16).unwrap();
     file.set_modified(mtime).unwrap();
@@ -56,6 +68,7 @@ fn a_new_name_keeps_the_note_where_there_is_a_write_generation() {
     std::fs::write(&path, b"0123456789abcdef").unwrap();
     let before = note(&path);
     let linked = directory.join("linked.o");
+    next_tick();
     std::fs::hard_link(&path, &linked).unwrap();
     let renamed = directory.join("renamed.o");
     std::fs::rename(&path, &renamed).unwrap();

@@ -87,9 +87,13 @@ fn export_function_index_is_in_bounds() {
 fn export_function_index_does_not_wrap() {
     assert!(parse("bad.o".into(), &exported(127, false)).is_err());
 }
+/// Names may repeat, as in wasm-ld: LLVM copies `export_name` onto the
+/// bitcast wrappers it makes, and export selection picks the body.
 #[test]
-fn duplicate_export_names_are_rejected() {
-    assert!(parse("bad.o".into(), &exported(0, true)).is_err());
+fn duplicate_export_names_are_kept() {
+    let bytes = exported(0, true);
+    let parsed = parse("dup.o".into(), &bytes).unwrap();
+    assert_eq!(parsed.exports, vec![("foo".into(), 0), ("foo".into(), 0)]);
 }
 #[test]
 fn valid_function_export_is_preserved() {
