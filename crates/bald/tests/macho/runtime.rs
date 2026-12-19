@@ -422,7 +422,10 @@ int main(void) { return get_a() + get_b() + *own_a() + *own_b(); }
 
     let symbols = bald_test_support_macho::macho::nm(&optimized);
     let address = |name: &str| {
-        symbols.lines().find(|line| line.ends_with(&format!(" {name}"))).map(|line| line.split(' ').next().unwrap().to_owned())
+        symbols
+            .lines()
+            .find(|line| line.ends_with(&format!(" {name}")))
+            .map(|line| line.split(' ').next().unwrap().to_owned())
     };
     assert!(address("_get_a").is_some(), "missing _get_a:\n{symbols}");
     assert_eq!(address("_get_a"), address("_get_b"), "the identical getters were not folded:\n{symbols}");

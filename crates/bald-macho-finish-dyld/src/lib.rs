@@ -80,15 +80,15 @@ pub struct DyldBlobs<C = Vec<u8>> {
     pub import_ordinals: FxHashMap<NameId, DylibOrdinal>,
 }
 
-pub struct DyldPlan<'a>(DyldBlobs<ChainedInput<'a>>);
+pub struct DyldPlan<'a>(DyldBlobs<Result<ChainedInput<'a>>>);
 
 impl DyldPlan<'_> {
     /// Thread the chained fixups through the relocated image.
-    pub fn apply(self, output: &mut [u8]) -> Result<DyldBlobs> {
+    pub fn apply(self, par: &bald_par::Par, output: &mut [u8]) -> Result<DyldBlobs> {
         let DyldBlobs { fixups, binds_to_weak, function_starts, import_symbols, import_ordinals } = self.0;
         let fixups = match fixups {
             FixupBlobs::Classic { rebase, bind, weak_bind } => FixupBlobs::Classic { rebase, bind, weak_bind },
-            FixupBlobs::Chained(input) => FixupBlobs::Chained(build_chained(output, input)?),
+            FixupBlobs::Chained(input) => FixupBlobs::Chained(build_chained(par, output, input?)?),
         };
         Ok(DyldBlobs { fixups, binds_to_weak, function_starts, import_symbols, import_ordinals })
     }
@@ -309,15 +309,16 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
     }
 
     let fixups = if chained {
-        FixupBlobs::Chained(ChainedInput {
-            binds: all_binds,
-            rebases: all_rebases,
-            layout,
-            text_segment,
-            base,
-            page,
-            legacy_chained: !bald_macho_core::offset_chained_pointers(platform_version),
-        })
+        FixupBlobs::Chained(plan_chained(par, all_binds, all_rebases, layout, text_segment, base).map(|planned| {
+            ChainedInput {
+                planned,
+                layout,
+                text_segment,
+                base,
+                page,
+                legacy_chained: !bald_macho_core::offset_chained_pointers(platform_version),
+            }
+        }))
     } else {
         FixupBlobs::Classic { rebase: rebase_blob, bind: bind_blob, weak_bind: weak_bind_blob }
     };
@@ -374,8 +375,7 @@ fn push_import(name: NameId, imports: &mut Vec<NameId>, seen: &mut FxHashSet<Nam
 }
 
 struct ChainedInput<'a> {
-    binds: Vec<Bind>,
-    rebases: Vec<Rebase>,
+    planned: PlannedFixups,
     layout: &'a ImageLayout,
     text_segment: OutputSegmentId,
     base: u64,
@@ -383,20 +383,39 @@ struct ChainedInput<'a> {
     legacy_chained: bool,
 }
 
-fn build_chained(output: &mut [u8], input: ChainedInput<'_>) -> Result<Vec<u8>> {
-    let ChainedInput { binds, rebases, layout, text_segment, base, page, legacy_chained } = input;
-    let data_segments = &layout.data_segs;
-    use bald_macho_chain_encoding::{FileOffset, Fixup, FixupKind, Import, ImportId, RuntimeOffset, SegmentSpan};
+/// What the chained fixups need besides the relocated image's rebase
+/// targets, planned while the image is relocated.
+struct PlannedFixups {
+    /// One per bind, in bind order, which numbers the imports.
+    binds: Vec<bald_macho_chain_encoding::Fixup>,
+    imports: Vec<bald_macho_chain_encoding::Import>,
+    rebases: Vec<Rebase>,
+    /// Every fixup's runtime offset and index (binds first, then rebases),
+    /// in the order the encoder's stable sort by offset puts them.
+    order: Vec<(u64, u32)>,
+}
+
+/// A segment's address and file offset; segments past the data segments
+/// read as the data region.
+fn segment_address(layout: &ImageLayout, text_segment: OutputSegmentId, segment: OutputSegmentId) -> (u64, u64) {
+    let index = segment.index().saturating_sub(text_segment.index() + 1);
+    (layout.data_segs.get(index))
+        .map(|segment| (segment.vmaddr, segment.fileoff))
+        .unwrap_or((layout.data_vmaddr, layout.data_fileoff))
+}
+
+fn plan_chained(
+    par: &bald_par::Par,
+    binds: Vec<Bind>,
+    rebases: Vec<Rebase>,
+    layout: &ImageLayout,
+    text_segment: OutputSegmentId,
+    base: u64,
+) -> Result<PlannedFixups> {
+    use bald_macho_chain_encoding::{Fixup, FixupKind, Import, ImportId};
     let mut imports = Vec::new();
     let mut import_indices: FxHashMap<&[u8], ImportId> = FxHashMap::default();
-    let mut fixups = Vec::new();
-    let segment_address = |segment: OutputSegmentId| -> (u64, u64) {
-        let index = segment.index().saturating_sub(text_segment.index() + 1);
-        data_segments
-            .get(index)
-            .map(|segment| (segment.vmaddr, segment.fileoff))
-            .unwrap_or((layout.data_vmaddr, layout.data_fileoff))
-    };
+    let mut bind_fixups = Vec::with_capacity(binds.len());
     for bind in &binds {
         let import = match import_indices.entry(bind.name.as_slice()) {
             Entry::Occupied(entry) => *entry.get(),
@@ -407,28 +426,55 @@ fn build_chained(output: &mut [u8], input: ChainedInput<'_>) -> Result<Vec<u8>> 
                 import
             }
         };
-        fixups.push(Fixup {
-            offset: segment_address(bind.seg).0 + bind.seg_off - base,
+        bind_fixups.push(Fixup {
+            offset: segment_address(layout, text_segment, bind.seg).0 + bind.seg_off - base,
             kind: FixupKind::Bind { import, addend: bind.addend },
             auth: bind.auth,
         });
     }
+    let count = u32::try_from(bind_fixups.len() + rebases.len()).context("too many Mach-O chained fixups")?;
+    let rebase_offsets =
+        (rebases.iter()).map(|rebase| segment_address(layout, text_segment, rebase.seg).0 + rebase.seg_off - base);
+    let mut order: Vec<(u64, u32)> =
+        bind_fixups.iter().map(|fixup| fixup.offset).chain(rebase_offsets).zip(0..count).collect();
+    par.sort_unstable(&mut order);
+    Ok(PlannedFixups { binds: bind_fixups, imports, rebases, order })
+}
+
+fn build_chained(par: &bald_par::Par, output: &mut [u8], input: ChainedInput<'_>) -> Result<Vec<u8>> {
+    let ChainedInput { planned, layout, text_segment, base, page, legacy_chained } = input;
+    let PlannedFixups { binds, imports, rebases, order } = planned;
+    let data_segments = &layout.data_segs;
+    use bald_macho_chain_encoding::{FileOffset, Fixup, FixupKind, RuntimeOffset, SegmentSpan};
+    use rayon::prelude::*;
+    let field_offset = |rebase: &Rebase| {
+        let (_, segment_fileoff) = segment_address(layout, text_segment, rebase.seg);
+        (segment_fileoff + rebase.seg_off) as usize
+    };
+    // Every target must be inside the output; the first that is not, in
+    // rebase order, is the error.
     for rebase in &rebases {
-        let (segment_vmaddr, segment_fileoff) = segment_address(rebase.seg);
-        let file_offset = (segment_fileoff + rebase.seg_off) as usize;
-        let target = bald_output_field::Field::<8>::at(output, file_offset)
-            .with_context(|| format!("Mach-O rebase field at {file_offset:#x} is outside the output"))?
-            .read_le();
-        fixups.push(Fixup {
-            offset: segment_vmaddr + rebase.seg_off - base,
-            kind: FixupKind::Rebase {
+        let file_offset = field_offset(rebase);
+        if file_offset.checked_add(8).is_none_or(|end| end > output.len()) {
+            anyhow::bail!("Mach-O rebase field at {file_offset:#x} is outside the output");
+        }
+    }
+    let image: &[u8] = output;
+    let mut fixups: Vec<Fixup> = par
+        .iter(&order)
+        .map(|&(offset, index)| match binds.get(index as usize) {
+            Some(bind) => bind.clone(),
+            None => {
+                let rebase = &rebases[index as usize - binds.len()];
+                let at = field_offset(rebase);
+                let target = u64::from_le_bytes(image[at..at + 8].try_into().expect("an eight-byte field"));
                 // Preserve an offset below the image base so the pointer
                 // encoder rejects it, rather than silently pointing at the header.
-                target: target.wrapping_sub(base),
-            },
-            auth: rebase.auth,
-        });
-    }
+                Fixup { offset, kind: FixupKind::Rebase { target: target.wrapping_sub(base) }, auth: rebase.auth }
+            }
+        })
+        .collect();
+    drop((binds, rebases, order));
 
     let mut spans = Vec::new();
     if text_segment.index() != 0 {

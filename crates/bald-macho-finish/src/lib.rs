@@ -220,7 +220,7 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
             );
             written?;
             phase("macho-relocate");
-            let dyld = plan?.apply(&mut image.output)?;
+            let dyld = plan?.apply(par, &mut image.output)?;
             phase("macho-blobs");
             Ok(dyld)
         })()

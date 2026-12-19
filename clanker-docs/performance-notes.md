@@ -4353,6 +4353,19 @@ paired rounds: clang 0.963, libLLVM.dylib 0.952, lld 0.976, opt 0.975,
 the Rust rows unchanged, outputs identical. Test:
 `arm64_hints_in_folded_code_relax`.
 
+**Chained fixups beside relocation.** `macho-blobs` gathered every
+chained fixup after relocation, sorted them with a stable sort on one
+thread (clang: 203k fixups, 3.5 ms) and numbered the imports. A fixup's
+offset and a bind's import do not depend on the relocated bytes, so
+`plan` now numbers the imports and sorts `(offset, index)` pairs in
+parallel while the image is relocated; after relocation, only the rebase
+targets are read, in parallel, and the encoder's sort finds them in
+order. Ordering by index keeps the stable sort's order for equal
+offsets. `macho-blobs`: clang 5.8 -> 1.3 ms, swift-format 2.4 -> 0.6.
+Wall, 15 paired rounds: clang 0.958, libLLVM.dylib 0.954, opt 0.969,
+swift-format 0.968, lld 0.983, Rust rows 0.97-1.01; all 13 outputs
+identical.
+
 **Name interning, tried and not kept.** Interning the input names at the
 start of `prepare` runs on one thread beside the atom split. Measured
 while a build ran, it looked like rust-analyzer debug's critical path
