@@ -300,16 +300,28 @@ if __name__ == "__main__":
         proofs()
     binary = args.binary.resolve() if args.binary else build_linker()
     validator = args.validator.resolve(strict=True) if args.validator else None
-    for count, compiled in ((1, False), (12, False), (12, True)):
-        for reverse in (False, True):
-            with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
-                verify(binary, Path(work), count, reverse, compiled, validator=validator)
-    with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
-        verify(binary, Path(work), 12, False, history=True, validator=validator)
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run_verify(count, reverse, compiled, history=False):
+        with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
+            verify(binary, Path(work), count, reverse, compiled, history=history, validator=validator)
+
+    def run_got():
+        with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
+            verify_got_fallback(binary, Path(work), validator)
+
+    tasks = [
+        *(lambda c=count, r=reverse, comp=compiled: run_verify(c, r, comp)
+          for count, compiled in ((1, False), (12, False), (12, True))
+          for reverse in (False, True)),
+        lambda: run_verify(12, False, False, history=True),
+        run_got,
+    ]
+    with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 4)) as pool:
+        for future in [pool.submit(task) for task in tasks]:
+            future.result()
     if validator:
         print("Validator checked 37 ordinary images and rejected 14 stale pointers.")
-    with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
-        verify_got_fallback(binary, Path(work), validator)
     print("Checked the GOT fallback, 37 images, including 30 incremental edits, and seven duplicate-definition refusals.")
     if args.benchmark_against:
         with tempfile.TemporaryDirectory(dir=args.work_dir) as work:

@@ -968,7 +968,9 @@ def main():
     # Record entry point names only. An export does not establish a usable ABI.
     run(root, [tools / "link.exe", "/dump", "/exports", tools / "c2.dll"], env)
     failures = 0
-    for name in ("direct", "archive", "split") if tools.name.lower() == "x64" else ():
+    core_names = ("direct", "archive", "split") if tools.name.lower() == "x64" else ()
+
+    def run_core(name):
         directory = root / name
         directory.mkdir()
         try:
@@ -978,66 +980,105 @@ def main():
                 case(directory, tools, bald, env, name == "archive")
             if integrated_link:
                 integrated(directory, tools, bald, env, backend, args.rounds)
+            return 0
         except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as error:
-            failures += 1
             print(name, "failed", error)
+            return 1
+
+    from concurrent.futures import ThreadPoolExecutor
+    workers = min(4, os.cpu_count() or 4)
+    if core_names:
+        if args.rounds > 0 or workers <= 1:
+            for name in core_names:
+                failures += run_core(name)
+        else:
+            with ThreadPoolExecutor(max_workers=min(workers, len(core_names))) as pool:
+                failures += sum(pool.map(run_core, core_names))
     if integrated_link:
         driver = [bald, "--flavor", "lld-link", backend]
+        tasks = []
         if args.incompatible_cl:
-            directory = root / "incompatible"
-            directory.mkdir()
-            incompatible_link(directory, tools, driver, env, args.incompatible_cl.resolve())
+            incompatible_cl = args.incompatible_cl.resolve()
+
+            def run_incompatible():
+                directory = root / "incompatible"
+                directory.mkdir()
+                incompatible_link(directory, tools, driver, env, incompatible_cl)
+
+            tasks.append(run_incompatible)
         if args.direct_c2 and tools.name.lower() == "x64":
-            directory = root / "weak"
-            directory.mkdir()
-            weak_links(directory, tools, driver, env)
             if not args.backend:
-                from msvc_ltcg_libraries import weak_libraries
-                weak_libraries(directory, driver, env, run, verify_pe)
-                if args.runtime:
-                    from msvc_ltcg_runtime import delay_links, startup_links
-                    delay_links(directory, tools, driver, env, run, verify_pe)
-                    directory = root / "startup"
-                    directory.mkdir()
-                    startup_links(directory, tools, driver, env, run, verify_pe)
-                    if args.pdbutil:
-                        from msvc_ltcg_incremental import cpp_debug_links
-                        directory = root / "cpp-debug"
-                        directory.mkdir()
-                        cpp_debug_links(directory, tools, driver, env, args.pdbutil, run, pdb_check)
                 from msvc_ltcg_definitions import definition_links
-                directory = root / "definitions"
+                from msvc_ltcg_incremental import cpp_debug_links, incremental_links, release_links
+                from msvc_ltcg_libraries import lazy_links, library_links, optional_links, thin_links, weak_libraries
+                from msvc_ltcg_runtime import delay_links, startup_links
+
+            def run_weak():
+                directory = root / "weak"
                 directory.mkdir()
-                definition_links(directory, tools, driver, env, run, verify_pe, compile_units)
-                from msvc_ltcg_libraries import lazy_links, library_links, optional_links, thin_links
-                directory = root / "libraries"
-                directory.mkdir()
-                library_links(directory, tools, driver, env, run, verify_pe, compile_units)
-                directory = root / "optional"
-                directory.mkdir()
-                optional_links(directory, tools, driver, env, run, verify_pe, compile_units)
-                directory = root / "lazy"
-                directory.mkdir()
-                lazy_links(directory, tools, driver, env, run, verify_pe, compile_units)
-                directory = root / "thin"
-                directory.mkdir()
-                thin_links(directory, tools, driver, env, run, verify_pe, compile_units)
-                from msvc_ltcg_incremental import incremental_links, release_links
-                directory = root / "release-reuse"
-                directory.mkdir()
-                release_links(directory, tools, driver, env, run, verify_pe, compile_units)
-                directory = root / "incremental"
-                directory.mkdir()
-                incremental_links(directory, tools, driver, env, args.pdbutil, run, verify_pe, pdb_check)
+                weak_links(directory, tools, driver, env)
+                if not args.backend:
+                    weak_libraries(directory, driver, env, run, verify_pe)
+                    if args.runtime:
+                        delay_links(directory, tools, driver, env, run, verify_pe)
+
+            tasks.append(run_weak)
+            if not args.backend:
+                if args.runtime:
+                    def run_startup():
+                        directory = root / "startup"
+                        directory.mkdir()
+                        startup_links(directory, tools, driver, env, run, verify_pe)
+
+                    tasks.append(run_startup)
+                    if args.pdbutil:
+                        def run_cpp_debug():
+                            directory = root / "cpp-debug"
+                            directory.mkdir()
+                            cpp_debug_links(directory, tools, driver, env, args.pdbutil, run, pdb_check)
+
+                        tasks.append(run_cpp_debug)
+                for subname, fn in [
+                    ("definitions", definition_links),
+                    ("libraries", library_links),
+                    ("optional", optional_links),
+                    ("lazy", lazy_links),
+                    ("thin", thin_links),
+                    ("release-reuse", release_links),
+                ]:
+                    def run_compile_probe(subname=subname, fn=fn):
+                        directory = root / subname
+                        directory.mkdir()
+                        fn(directory, tools, driver, env, run, verify_pe, compile_units)
+
+                    tasks.append(run_compile_probe)
+
+                def run_incremental():
+                    directory = root / "incremental"
+                    directory.mkdir()
+                    incremental_links(directory, tools, driver, env, args.pdbutil, run, verify_pe, pdb_check)
+
+                tasks.append(run_incremental)
         for name, enabled, probe in [
             ("bigobj", args.bigobj, bigobj_link),
             ("debug", args.pdbutil, debug_links),
             ("runtime", args.runtime, runtime_links),
         ]:
             if enabled:
-                directory = root / name
-                directory.mkdir()
-                probe(directory, tools, driver, env, args.pdbutil)
+                def run_extra(name=name, probe=probe):
+                    directory = root / name
+                    directory.mkdir()
+                    probe(directory, tools, driver, env, args.pdbutil)
+
+                tasks.append(run_extra)
+        if tasks:
+            if workers <= 1 or len(tasks) == 1:
+                for task in tasks:
+                    task()
+            else:
+                with ThreadPoolExecutor(max_workers=min(workers, len(tasks))) as pool:
+                    for future in [pool.submit(task) for task in tasks]:
+                        future.result()
         if args.zlib:
             directory = root / "zlib"
             directory.mkdir()

@@ -1,6 +1,7 @@
 """Stage matched MSVC Hostx64 tools privately for the Windows LTCG probes."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -45,19 +46,26 @@ TOOLSETS = {
 }
 
 
+def _fetch_package(version, package, release, digest):
+    name = f"Microsoft.VC.{version}.{package}.vsix"
+    url = f"https://download.visualstudio.microsoft.com/download/pr/{release}/{digest}/{name}"
+    print(f"Fetching {name}", flush=True)
+    with urlopen(url, timeout=90) as response:
+        data = response.read()
+    if sha256(data).hexdigest() != digest:
+        raise ValueError(f"SHA-256 mismatch for {name}")
+    return data
+
+
 def stage(destination, toolset="14.44"):
     directory, version, packages = TOOLSETS[toolset]
     prefix = f"Contents/VC/Tools/MSVC/{directory}/bin/Hostx64/x64/"
     destination = destination.resolve()
     destination.mkdir(parents=True, exist_ok=False)
-    for package, (release, digest) in zip(PACKAGES, packages, strict=True):
-        name = f"Microsoft.VC.{version}.{package}.vsix"
-        url = f"https://download.visualstudio.microsoft.com/download/pr/{release}/{digest}/{name}"
-        print(f"Fetching {name}", flush=True)
-        with urlopen(url, timeout=90) as response:
-            data = response.read()
-        if sha256(data).hexdigest() != digest:
-            raise ValueError(f"SHA-256 mismatch for {name}")
+    specs = [(package, release, digest) for package, (release, digest) in zip(PACKAGES, packages, strict=True)]
+    with ThreadPoolExecutor(max_workers=len(specs)) as pool:
+        payloads = list(pool.map(lambda s: _fetch_package(version, *s), specs))
+    for data in payloads:
         with ZipFile(BytesIO(data)) as archive:
             for member in archive.infolist():
                 path = unquote(member.filename)

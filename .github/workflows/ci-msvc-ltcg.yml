@@ -39,10 +39,7 @@ jobs:
       - run: cargo build --locked --profile ci-test -p bald-pe --no-default-features
         env:
           RUSTC_WRAPPER: sccache
-      - run: cargo test --locked --profile ci-test -p bald-c2 -p bald-c2-toolset --lib
-        env:
-          RUSTC_WRAPPER: sccache
-      - run: cargo test --locked --profile ci-test -p bald-c2-driver --lib
+      - run: cargo test --locked --profile ci-test -p bald-c2 -p bald-c2-toolset -p bald-c2-driver --lib
         env:
           RUSTC_WRAPPER: sccache
       - run: cargo test --locked --profile ci-test -p bald-pe-lib --no-default-features --test msvc_ltcg -- --ignored --show-output --test-threads=1

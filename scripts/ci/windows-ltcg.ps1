@@ -26,12 +26,31 @@ if ($Versions) {
   if ($LASTEXITCODE) { exit $LASTEXITCODE }
   # Cover both weak search rules and each x64 IPDB layout. Keep the extra
   # runs CRT-free so no alternate compiler consumes the runner's C++ headers.
+  # Stage all four toolsets in parallel so downloads do not serialize.
+  $toolsets = @('14.35', '14.50', '14.51', '14.52')
+  $wd = $PWD.Path
+  $stageJobs = @()
+  foreach ($toolset in $toolsets) {
+    $bin = Join-Path $env:RUNNER_TEMP "ltcg-$toolset\x64"
+    $stageJobs += Start-Job -ArgumentList $wd, $bin, $toolset -ScriptBlock {
+      param($dir, $dest, $ts)
+      $ErrorActionPreference = 'Stop'
+      Set-Location $dir
+      python scripts/ci/msvc-ltcg-tools.py $dest --toolset $ts
+      if ($LASTEXITCODE) { throw "Failed to stage toolset $ts ($LASTEXITCODE)" }
+    }
+  }
+  foreach ($job in $stageJobs) {
+    Wait-Job $job | Out-Null
+    Receive-Job $job -ErrorAction Stop
+    $state = $job.State
+    Remove-Job $job
+    if ($state -ne 'Completed') { throw "Toolset staging job ended in state $state" }
+  }
   $originalPath = $env:PATH
   $compiler = (Get-Command cl.exe).Source
-  foreach ($toolset in '14.35', '14.50', '14.51', '14.52') {
+  foreach ($toolset in $toolsets) {
     $bin = Join-Path $env:RUNNER_TEMP "ltcg-$toolset\x64"
-    python scripts/ci/msvc-ltcg-tools.py $bin --toolset $toolset
-    if ($LASTEXITCODE) { exit $LASTEXITCODE }
     $env:PATH = "$bin;$originalPath"
     $extra = @()
     if ($toolset -eq '14.50') { $extra = @('--incompatible-cl', $compiler) }

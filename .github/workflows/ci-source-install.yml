@@ -85,6 +85,10 @@ jobs:
           grep -q -- "--no-default-features" missing-sdk.log
       - name: cargo install without LTO
         run: |
+          set -o pipefail
+          cargo build --locked --profile ci-test --no-default-features \
+            -p bald -p bald-elf -p bald-macho -p bald-pe -p bald-wasm -p bald-lto-build \
+            2>&1 | tee -a install.log
           for package in bald bald-elf bald-macho bald-pe bald-wasm bald-lto-build; do
             cargo install --locked --path "crates/$package" --root "$RUNNER_TEMP/bald" \
               --profile ci-test --no-default-features \
@@ -187,6 +191,9 @@ jobs:
           CARGO_TARGET_DIR: ${{ runner.temp }}/install-target
         run: |
           set -o pipefail
+          cargo build --locked --profile ci-test \
+            -p bald -p bald-elf -p bald-macho -p bald-pe -p bald-wasm -p bald-lto-build \
+            2>&1 | tee -a install.log
           for package in bald bald-elf bald-macho bald-pe bald-wasm bald-lto-build; do
             cargo install --locked --path "crates/$package" --root "$RUNNER_TEMP/bald" \
               --profile ci-test 2>&1 | tee -a install.log
