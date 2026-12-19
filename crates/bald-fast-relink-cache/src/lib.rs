@@ -348,6 +348,9 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
     if !bald_input_cache_io::output_digest::matches_cached(par, loaded, output, digests) {
         return Err(FastRelinkMiss::OutputChanged);
     }
+    if let Some(proof) = reads.fixed_macho_inputs {
+        proof.output_proven();
+    }
     let candidates = stat_sweep::sweep(
         par,
         &manifest,

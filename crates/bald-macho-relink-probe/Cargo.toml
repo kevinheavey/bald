@@ -28,5 +28,8 @@ bald-output-side.workspace = true
 [lints]
 workspace = true
 
+[target.'cfg(unix)'.dependencies]
+bald-macho-incr-read-ahead.workspace = true
+
 [dev-dependencies]
 bald-macho-types = { path = "../bald-macho-types" }

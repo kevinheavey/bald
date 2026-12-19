@@ -55,6 +55,19 @@ impl ResizeProof for Check<'_> {
         }
         fits_archive(file, data)
     }
+    /// What a patch reads whole, read while the inputs are hashed. Started
+    /// sooner, a link that declines before needing it (its command line
+    /// changed) reads its inputs under these reads: on rust-analyzer, 140 MB
+    /// a large build had pushed out of the cache took its parse from ~40 to
+    /// ~83 ms.
+    fn output_proven(&self) {
+        #[cfg(unix)]
+        if !self.fixed
+            && let Some(cache) = self.cache.cache_path()
+        {
+            bald_macho_incr_read_ahead::read_patch_files_ahead(cache);
+        }
+    }
 }
 
 /// Refusal only: the ordinary proof still checks member order/renames,

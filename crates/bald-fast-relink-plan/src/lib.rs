@@ -278,6 +278,9 @@ pub trait ResizeProof: Sync {
         true
     }
     fn permits(&self, par: &bald_par::Par, path: &str, data: &[u8]) -> bool;
+    /// Called once the cached link's command and output still hold, before
+    /// any input is hashed: a backend may start what only a patch needs.
+    fn output_proven(&self) {}
 }
 
 /// An input whose bytes changed since the cached link.
