@@ -54,7 +54,7 @@ pub fn build_global_flags(
     preemptible: &GlobalSet,
     loader_weak: u8,
     loader_strong_undefs: bool,
-    local_weak_tls: bool,
+    (local_weak_tls, defsym_immediates): (bool, bool),
 ) -> Vec<u8> {
     let ahead_on = bald_parallel_write::prefetch_ahead();
     let globals = &resolution.globals;
@@ -85,12 +85,21 @@ pub fn build_global_flags(
                     f |= GF_RELAXABLE;
                 }
             }
+            // In a GNU-mode x86-64 executable that does not move, a
+            // `--defsym` or script constant is absolute as an object's SHN_ABS
+            // symbol is: GNU ld relaxes a GOT load of it to an immediate. In
+            // PIC output GNU ld moves it with the image instead.
             Definition::LinkerDefined
                 if absolute_assigned(resolution, g)
                     && resolution
                         .moving_absolute_assigned
                         .binary_search(&GlobalId::from_usize_unchecked(g))
-                        .is_err() => {}
+                        .is_err() =>
+            {
+                if defsym_immediates && !preempt {
+                    f |= GF_RELAXABLE;
+                }
+            }
             Definition::Common { .. } | Definition::LinkerDefined => {
                 f |= GF_BASE_REL;
                 if !preempt {
@@ -114,6 +123,7 @@ pub fn build_global_flags(
                 f |= loader_weak
             }
             Definition::WeakUndef => f |= GF_UNDEFINED_WEAK,
+            Definition::Absolute { .. } if defsym_immediates && !preempt => f |= GF_RELAXABLE,
             Definition::Absolute { .. } | Definition::DeferredUndef | Definition::DiscardedCommon { .. } => {}
         }
         if f & GF_DYNAMIC != 0 || preempt {

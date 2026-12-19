@@ -9,6 +9,7 @@ mod edge_fields;
 mod expressions_after_folding_and_deletion;
 mod gnu_arm_tls_call_relaxes_to_mov;
 mod gnu_ld_to_le_dtpoff64;
+mod gnu_defsym_gotpcrel_immediate;
 mod gnu_movw_gotpcrel;
 mod got_slot_placement_and_addends;
 mod grid_binutils_narrow_fields_and_sparc_function_words;

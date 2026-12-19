@@ -512,6 +512,8 @@ pub fn scan_prepare(
         } else {
             GF_INTERPOSABLE | GF_UNDEFINED_WEAK
         };
+    let machine = files.iter().find(|file| file.e_machine != 0).map(|file| file.e_machine);
+    let x86 = matches!(machine, Some(bald_elf_types::EM_386 | bald_elf_types::EM_X86_64));
     let mut gflags = bald_reloc::build_global_flags(
         par,
         files,
@@ -519,13 +521,10 @@ pub fn scan_prepare(
         &preemptible,
         loader_weak,
         bald_reloc::imports_ignored_strong(shared, lld_exports, loader_present),
-        !lld_exports
-            && !shared
-            && dynamic_undefined_weak != Some(true)
-            && files
-                .iter()
-                .find(|file| file.e_machine != 0)
-                .is_some_and(|file| matches!(file.e_machine, bald_elf_types::EM_386 | bald_elf_types::EM_X86_64)),
+        (
+            !lld_exports && !shared && dynamic_undefined_weak != Some(true) && x86,
+            !lld_exports && !shared && !pie && machine == Some(bald_elf_types::EM_X86_64),
+        ),
     );
     if memtag {
         for (fi, file) in files.iter().enumerate().filter(|(_, file)| file.name_flags.memtag()) {
