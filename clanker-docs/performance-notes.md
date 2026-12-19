@@ -3373,6 +3373,25 @@ steps, incremental ÷ full 1.073):
   and 10 of 27 that compiled more (December 19 series). That points at
   the system throttling writers while the build's own writes drain, not
   at a patch or a decline; left alone.
+- The `macho-symtab` wait under pressure was the export trie: its
+  encoding, which runs beside relocation, loads the cached trie from the
+  reuse store (`.macho-reuse`: up to three tries of ~33 MB on
+  rust-analyzer), hashing it straight from a cold mapping a page at a
+  time. It finished at ~70 ms against relocation's ~40, and the wait
+  counted in the next phase. `Store::load` now advises the whole record
+  in first (`madvise(WILLNEED)`, records from 1 MB): under the same
+  pressure the encoding finished at 37-42 ms, `macho-symtab` took 33-37
+  against ~59, and the late-decline link ~330 against ~357 ms; warm,
+  unchanged.
+- Tried for the link-edit writer's waits: preallocating the output
+  (`F_PREALLOCATE`). Standalone, after 4 GB of unflushed writes, a fresh
+  265 MB file wrote in 120-350 ms, preallocated in ~80 (after a 45-90 ms
+  allocation; writes during it wait). Space preallocated past the final
+  size stays allocated. Preallocating the image part when layout ends
+  (its size is exact there) helped the 4 GB replay, but not the series
+  (full arm 1.006, as many waits); preallocating the link-edit data once
+  its size is known made the waits worse, the writers waiting on it.
+  Dropped; the link-edit data is sized only as its writers start.
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about

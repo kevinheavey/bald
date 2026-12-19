@@ -65,7 +65,16 @@ impl Store {
             .loaded
             .get_or_init(|| {
                 let loc = record.location;
-                let bytes = self.mapping.as_ref()?.get(loc.offset..loc.offset.checked_add(loc.len)?)?;
+                let mapping = self.mapping.as_ref()?;
+                let bytes = mapping.get(loc.offset..loc.offset.checked_add(loc.len)?)?;
+                // A large record (a 33 MB export trie) is often out of the
+                // cache by the next link: read it whole first, rather than
+                // a page at a time under the digest (on rust-analyzer, under
+                // memory pressure, 70 ms against 25).
+                #[cfg(unix)]
+                if loc.len >= 1 << 20 {
+                    let _ = mapping.advise_range(memmap2::Advice::WillNeed, loc.offset, loc.len);
+                }
                 (hash(bytes) == loc.digest).then(|| Arc::from(bytes))
             })
             .clone()
