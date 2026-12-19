@@ -368,6 +368,7 @@ pub fn run<'link>(
     let pre_core = pre_core?;
     let before_gc = gc.print_collected_sections.then(|| discarded.clone());
     let mut with_roots = None;
+    let mut before_common_gc = None;
     let mut exports = bald_elf_common_policy::gc_exports::Roots { keep_exported: gc.keep_exported, dynamic_list: None };
     let (mut resolution, marking) = match resolve_arm {
         ResolveArm::GcOverlapped { resolution, early } => (*resolution, Some(GcMarking::Early(Box::new(early)))),
@@ -400,6 +401,9 @@ pub fn run<'link>(
             gc.needed,
             (gc.lld, gc.enabled, gc.keep_exported),
         );
+        // GNU mode gives a file owning live COMMON back its metadata after
+        // COMMON is collected; see `bald_gc_state::restore_common_owner_metadata`.
+        before_common_gc = (!gc.lld && resolution.has_common).then(|| discarded.clone());
         let inputs = bald_elf_common_policy::gc_exports::mark_inputs(
             gc,
             files,
@@ -458,7 +462,7 @@ pub fn run<'link>(
     let common_owners = (gc.print_collected_sections && gc.enabled && resolution.has_common)
         .then(|| bald_layout_common_storage::owners(par, files, &resolution));
     if gc.enabled && resolution.has_common {
-        bald_elf_common_policy::collect(
+        let live_owners = bald_elf_common_policy::collect(
             par,
             files,
             &discarded,
@@ -474,6 +478,9 @@ pub fn run<'link>(
                 version_script: gc.version_script,
             },
         )?;
+        if let (Some(before), Some(live_owners)) = (&before_common_gc, live_owners) {
+            bald_gc_state::restore_common_owner_metadata(files, before, &live_owners, &mut discarded);
+        }
     }
     if late_constraints && let Some(script) = &resolve.script {
         bald_elf_script_constraints::decide(

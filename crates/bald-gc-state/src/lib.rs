@@ -465,3 +465,38 @@ fn compact_ring_distinguishes_section_zero_from_no_successor() {
     assert_eq!(ring.next(SectionId::from_u32(2)), None);
     assert_eq!(GroupRing(Vec::new()).next(SectionId::from_u32(0)), None);
 }
+
+/// GNU collects a file's COMMON as one input section of that file, so a file
+/// whose only live contents are COMMON it owns keeps its metadata (`.comment`,
+/// debug sections), which `mark_debug_candidates` dropped before COMMON
+/// liveness was known. Give back what GC took from each such file in
+/// `live_owners`, comparing with `before`, the masks from before GC.
+#[cold]
+#[inline(never)]
+pub fn restore_common_owner_metadata(
+    files: &[FileRef<'_>],
+    before: &[Option<Vec<bool>>],
+    live_owners: &[bool],
+    discarded: &mut [Option<Vec<bool>>],
+) {
+    for (file, object) in files.iter().enumerate().filter(|&(file, _)| live_owners.get(file) == Some(&true)) {
+        let Some(mask) = discarded[file].as_mut() else { continue };
+        let has_live_alloc = object.sections.iter().enumerate().any(|(section, header)| {
+            header.sh_flags & bald_elf_types::SHF_ALLOC != 0
+                && header.sh_type != bald_elf_types::SHT_NOTE
+                && !mask[section]
+        });
+        if has_live_alloc {
+            continue;
+        }
+        for (section, header) in object.sections.iter().enumerate() {
+            if header.sh_flags & (bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_GROUP) == 0
+                && header.sh_type != bald_elf_types::SHT_NOTE
+                && object.sec_class[section].named()
+                && !before[file].as_ref().is_some_and(|before| before[section])
+            {
+                mask[section] = false;
+            }
+        }
+    }
+}

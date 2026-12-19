@@ -186,15 +186,16 @@ pub struct Roots<'a> {
 
 /// GNU collects COMMON as one virtual input section per owning file. Mark
 /// those blocks from roots and retained references after section GC settles.
+/// In GNU mode, returns which files own a live block.
 pub fn collect(
     par: &bald_par::Par,
     files: &[FileRef<'_>],
     discarded: &[Option<Vec<bool>>],
     resolution: &mut Resolution<'_>,
     roots: Roots<'_>,
-) -> Result<()> {
+) -> Result<Option<Vec<bool>>> {
     if !resolution.has_common {
-        return Ok(());
+        return Ok(None);
     }
     let owners = bald_layout_common_storage::owners(par, files, resolution);
     let slot = |id: bald_input_types::GlobalId, owner: &bald_input_types::InputSymbolId| {
@@ -239,7 +240,7 @@ pub fn collect(
         }
     }
     if owners.iter().all(|(&id, owner)| live[slot(id, owner)]) {
-        return Ok(());
+        return Ok((!roots.lld).then_some(live));
     }
     // References from live allocated sections, found per file in parallel;
     // the first failing file in link order reports, as a serial walk would.
@@ -283,7 +284,7 @@ pub fn collect(
         }
     }
     resolution.has_common = owners.iter().any(|(&id, owner)| live[slot(id, owner)]);
-    Ok(())
+    Ok((!roots.lld).then_some(live))
 }
 
 /// GNU roots dynamic-list names only when a dynamic symbol table can exist.
