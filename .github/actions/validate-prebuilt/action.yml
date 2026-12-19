@@ -52,6 +52,7 @@ runs:
       shell: bash
       run: |
         uv run --script scripts/real-macho.py \
+          --jobs 3 \
           --require rust \
           --require llvm \
           --require cpp_thread \

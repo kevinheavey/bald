@@ -30,30 +30,56 @@ jobs:
           persist-credentials: false
       - name: Build and test both stages
         run: |
-          for target in base validation; do
-            docker build --target "$target" -f .github/ci-images/Dockerfile \
-              --secret id=ca,src=/etc/ssl/certs/ca-certificates.crt \
-              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-              -t "bald-ci-$target" .
-            docker run --rm -i --network none -e HOME=/github/home "bald-ci-$target" \
-              bash -s -- "$target" < .github/ci-images/smoke.sh
-          done
+          set -euo pipefail
+          docker build --target base -f .github/ci-images/Dockerfile \
+            --secret id=ca,src=/etc/ssl/certs/ca-certificates.crt \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t bald-ci-base .
+          docker run --rm -i --network none -e HOME=/github/home bald-ci-base \
+            bash -s -- base < .github/ci-images/smoke.sh >"$RUNNER_TEMP/smoke-base.log" 2>&1 &
+          base_smoke_pid=$!
+          docker build --target validation -f .github/ci-images/Dockerfile \
+            --secret id=ca,src=/etc/ssl/certs/ca-certificates.crt \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t bald-ci-validation .
+          base_rc=0
+          wait "$base_smoke_pid" || base_rc=$?
+          cat "$RUNNER_TEMP/smoke-base.log"
+          [[ "$base_rc" == 0 ]]
+          docker run --rm -i --network none -e HOME=/github/home bald-ci-validation \
+            bash -s -- validation < .github/ci-images/smoke.sh
       - name: Publish immutable references
         id: images
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
+          set -euo pipefail
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          declare -A pids=()
           for target in base validation; do
             repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bald-ci-$target"
             docker tag "bald-ci-$target" "$repo:$GITHUB_SHA"
-            docker push "$repo:$GITHUB_SHA" | tee "$RUNNER_TEMP/push.log"
-            digest=$(awk '$2 == "digest:" {print $3}' "$RUNNER_TEMP/push.log")
+            docker push "$repo:$GITHUB_SHA" >"$RUNNER_TEMP/push-$target.log" 2>&1 &
+            pids[$target]=$!
+          done
+          failed=0
+          for target in base validation; do
+            rc=0
+            wait "${pids[$target]}" || rc=$?
+            cat "$RUNNER_TEMP/push-$target.log"
+            if [[ "$rc" != 0 ]]; then
+              failed=$rc
+              continue
+            fi
+            repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bald-ci-$target"
+            digest=$(awk '$2 == "digest:" {print $3}' "$RUNNER_TEMP/push-$target.log")
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
             echo "$target=$repo@$digest" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
           done
+          [[ "$failed" == 0 ]]
 
   pull:
     needs: publish

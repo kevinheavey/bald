@@ -208,38 +208,51 @@ start_release_section "tooling regression tests"
 cargo test --locked -p bald-test-support-python --test tooling -- --ignored --skip guards::duplicates || exit 1
 echo
 
-start_release_section "ELF verifier type check"
+guard_dir=$(mktemp -d)
+guard_titles=(
+    "ELF verifier type check"
+    "Rust crate-size guard"
+    "Wildcard-import guard"
+    "Rust path-attribute guard"
+    "Environment-access guard"
+    "Re-export guard"
+    "Git file-size guard"
+    "CI pinning guard"
+)
+guard_pids=()
 uv run --managed-python --no-project --with mypy==2.4.1 mypy --warn-unreachable \
-    --cache-dir=target/elf-mypy scripts/elf_facts.py scripts/elf_verify.py || exit 1
-echo
+    --cache-dir=target/elf-mypy scripts/elf_facts.py scripts/elf_verify.py >"$guard_dir/0.log" 2>&1 &
+guard_pids+=($!)
+uv run --managed-python --script scripts/check-crate-size.py >"$guard_dir/1.log" 2>&1 &
+guard_pids+=($!)
+uv run --managed-python --script scripts/check-wildcard-imports.py >"$guard_dir/2.log" 2>&1 &
+guard_pids+=($!)
+uv run --managed-python --script scripts/check-path-attributes.py >"$guard_dir/3.log" 2>&1 &
+guard_pids+=($!)
+uv run --managed-python --script scripts/check-env-reads.py >"$guard_dir/4.log" 2>&1 &
+guard_pids+=($!)
+uv run --managed-python --script scripts/check-pub-use.py >"$guard_dir/5.log" 2>&1 &
+guard_pids+=($!)
+uv run --managed-python --script scripts/check-git-size.py >"$guard_dir/6.log" 2>&1 &
+guard_pids+=($!)
+uv run --managed-python --script scripts/check-ci-pins.py >"$guard_dir/7.log" 2>&1 &
+guard_pids+=($!)
 
-start_release_section "Rust crate-size guard"
-uv run --managed-python --script scripts/check-crate-size.py || exit 1
-echo
-
-start_release_section "Wildcard-import guard"
-uv run --managed-python --script scripts/check-wildcard-imports.py || exit 1
-echo
-
-start_release_section "Rust path-attribute guard"
-uv run --managed-python --script scripts/check-path-attributes.py || exit 1
-echo
-
-start_release_section "Environment-access guard"
-uv run --managed-python --script scripts/check-env-reads.py || exit 1
-echo
-
-start_release_section "Re-export guard"
-uv run --managed-python --script scripts/check-pub-use.py || exit 1
-echo
-
-start_release_section "Git file-size guard"
-uv run --managed-python --script scripts/check-git-size.py || exit 1
-echo
-
-start_release_section "CI pinning guard"
-uv run --managed-python --script scripts/check-ci-pins.py || exit 1
-echo
+guard_failed=0
+for i in "${!guard_pids[@]}"; do
+    guard_rc=0
+    wait "${guard_pids[$i]}" || guard_rc=$?
+    start_release_section "${guard_titles[$i]}"
+    cat "$guard_dir/$i.log"
+    echo
+    if [ "$guard_rc" -ne 0 ]; then
+        guard_failed=$guard_rc
+    fi
+done
+rm -rf "$guard_dir"
+if [ "$guard_failed" -ne 0 ]; then
+    exit "$guard_failed"
+fi
 
 start_release_section "benchmark and routing harness checks"
 cargo test --locked -p bald-bench || exit 1
@@ -269,6 +282,15 @@ if [ "$release_suite" != prebuilt ]; then
     echo
 fi
 
+prebuilt_test_args=(
+    -p bald-test-support-python --test standalone_formats --test relocations --test pe_coordinates
+    -p bald-test-support-drivers --test process_heap_policy --test wasm_lto_companion
+)
+if [ -z "$validation_inputs" ]; then
+    prebuilt_test_args+=(-p bald-test-support-base --test standalone_dependencies)
+fi
+cargo test --locked --no-run "${prebuilt_test_args[@]}" || exit 1
+
 start_release_section "standalone format binaries"
 if [ -z "$validation_inputs" ]; then
     cargo test --locked -p bald-test-support-base --test standalone_dependencies -- --ignored || exit 1
@@ -294,15 +316,10 @@ echo
 # deliberately uses a symlinked temporary directory and rejects skip-passes.
 [ "$MODE" = "--release-checks" ] || linux_portability_tests || exit 1
 
-start_release_section "Mach-O relocation verifier"
-# Every relocation of a C/C++ corpus, checked in the linked output.
+start_release_section "Mach-O and PE relocation verifiers"
+# Every relocation of the Mach-O and COFF C/C++ corpora, checked in the linked output.
 BALD_TEST_LINKER="$PWD/target/release/bald" \
-    cargo test --locked -p bald-test-support-python --test relocations macho:: -- --ignored || exit 1
-echo
-
-start_release_section "PE relocation verifier"
-BALD_TEST_LINKER="$PWD/target/release/bald" \
-    cargo test --locked -p bald-test-support-python --test relocations coff:: -- --ignored || exit 1
+    cargo test --locked -p bald-test-support-python --test relocations -- --ignored || exit 1
 BALD_TEST_LINKER="$PWD/target/release/bald" \
     cargo test --locked -p bald-test-support-python --test pe_coordinates -- --ignored || exit 1
 echo

@@ -10,7 +10,7 @@ set -euo pipefail
 # shellcheck disable=SC2016
 apt-get -qq --print-uris -o Acquire::ForceHash=SHA256 install "$@" |
     awk '/^\x27/ && $4 ~ /^SHA256:/ { print }' |
-    timeout --kill-after=5s 180s xargs -r -n4 -P8 bash -c '
+    timeout --kill-after=5s 180s xargs -r -n4 -P16 bash -c '
         uri=$1
         name=$2
         hash=$4

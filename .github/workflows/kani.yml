@@ -264,7 +264,7 @@ jobs:
           RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
         run: |
           if sccache --show-stats --stats-format=json |
-              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 30)' >/dev/null; then
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 60)' >/dev/null; then
             echo "refresh=true" >> "$GITHUB_OUTPUT"
           fi
           sccache --stop-server || true

@@ -22,12 +22,13 @@ in load-command count, which shifts every address by 16 bytes, so it means
 
 KNOWN-BROKEN targets report but do not fail the run.
 
-Usage: real-macho.py [--keep] [--only NAME] [--require NAME ...]
+Usage: real-macho.py [--keep] [--only NAME] [--require NAME ...] [--jobs N]
 
 Skips loudly off macOS, and per target when its library is not installed;
 `--require` turns those skips into failures.
 """
 import argparse, os, platform, shlex, shutil, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 RUST_SRC = r"""
 use std::collections::HashMap;
@@ -388,12 +389,211 @@ def apple_tool(name):
     ).stdout.strip()
 
 
+def run_rust_target(work):
+    lines = []
+    ok_item = None
+    new_bugs = []
+    keep = False
+    rd = os.path.join(work, "rust")
+    os.makedirs(rd, exist_ok=True)
+    stage = os.path.join(rd, "stage")
+    os.makedirs(stage, exist_ok=True)
+    for nm in ("ld", "ld.lld"):
+        lp = os.path.join(stage, nm)
+        if not os.path.exists(lp):
+            os.symlink(BALD, lp)
+    src = os.path.join(rd, "p.rs")
+    with open(src, "w") as f:
+        f.write(RUST_SRC)
+    res = {}
+    for label, extra in (("ref", []), ("bald", ["-C", "linker=cc", "-C", f"link-arg=-B{stage}"])):
+        out = os.path.join(rd, label)
+        r = subprocess.run(["rustc", "-O", *extra, "-o", out, src],
+                           capture_output=True, text=True, cwd=rd)
+        if r.returncode != 0 or not os.path.exists(out):
+            res[label] = ("LINKFAIL", (r.stderr or "").strip().splitlines()[-1:])
+            continue
+        p2 = subprocess.run([out], capture_output=True, timeout=120)
+        res[label] = (p2.returncode, os.path.getsize(out))
+    rr, rb = res.get("ref"), res.get("bald")
+    if rr and rr[0] == 42 and rb and rb[0] == 42:
+        grow = rb[1] / rr[1] if rr[1] else 0
+        # SIZE IS PART OF CORRECTNESS HERE: a missed atom split keeps a
+        # whole object alive and the binary still runs.
+        LIMIT = 1.05
+        if grow > LIMIT:
+            lines.append(f"  {'rust':12s} FAILS     bald {rb[1]/1e6:.2f} MB is {grow:.2f}x "
+                         f"rustc's {rr[1]/1e6:.2f} MB, over the {LIMIT}x limit — "
+                         f"something stopped being dead-stripped")
+            new_bugs.append("rust-size")
+            keep = True
+        else:
+            lines.append(f"  {'rust':12s} OK        (exit 42; bald {rb[1]/1e6:.2f} MB vs rustc "
+                         f"{rr[1]/1e6:.2f} MB = {grow:.2f}x rustc's own link)")
+            ok_item = "rust"
+    elif rr and rr[0] != 42:
+        lines.append(f"  {'rust':12s} SKIPPED (loudly): rustc itself gives {rr[0]}, not 42")
+    else:
+        lines.append(f"  {'rust':12s} FAILS     bald={rb[0] if rb else '?'} (ref {rr[0] if rr else '?'})")
+        new_bugs.append("rust")
+        keep = True
+    return lines, ok_item, None, new_bugs, None, keep
+
+
+def run_native_target(
+    name, spec, work, sdk, sdk_version, native_macos_min,
+    apple_ld, apple_clang, apple_clangxx, apple_swiftc, required,
+):
+    lines = []
+    ok_item = None
+    chained_item = None
+    new_bugs = []
+    known_item = None
+    keep = False
+
+    d = os.path.join(work, name)
+    os.makedirs(d, exist_ok=True)
+    src = os.path.join(d, f"p.{spec['ext']}")
+    with open(src, "w") as f:
+        f.write(spec["src"])
+    obj = os.path.join(d, "p.o")
+    if spec["ext"] == "swift":
+        # Swift's back-deployment objects require compatibility archives
+        # that its compiler driver normally force-loads. This direct-
+        # linker harness instead compiles for the native major release;
+        # C/ObjC/C++ retain the macOS 11 deployment coverage below.
+        cmd = [apple_swiftc, "-sdk", sdk, "-c", src, "-o", obj]
+    else:
+        cc = apple_clangxx if spec["ext"] == "cpp" else apple_clang
+        cmd = [cc, "-target", "arm64-apple-macos11", "-isysroot", sdk,
+               "-O1", *spec["cflags"], "-c", src, "-o", obj]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        if name in required:
+            lines.append(f"  {name:12s} FAILS     required target will not compile — "
+                         f"{r.stderr.splitlines()[:1]}")
+            new_bugs.append(name + " (compile)")
+            keep = True
+        else:
+            lines.append(f"  {name:12s} SKIPPED (loudly): will not compile here — "
+                         f"{r.stderr.splitlines()[:1]}")
+        return lines, ok_item, chained_item, new_bugs, known_item, keep
+
+    libdir = f"{sdk}/usr/lib"
+    common = [obj, *spec["libs"], "-lSystem", "-L", libdir, "-F", f"{sdk}/System/Library/Frameworks"]
+    min_version = native_macos_min if spec["ext"] == "swift" else "11.0"
+    platform_flags = ["-arch", "arm64", "-platform_version", "macos", min_version, sdk_version]
+    bald = [BALD, "--no-fork", *platform_flags]
+
+    # The companion object gives __text, __data and __cstring a second
+    # contributor at a non-zero offset; with one input nothing moves.
+    pad_src = os.path.join(d, "pad.c")
+    with open(pad_src, "w") as f:
+        f.write(
+            'static const char pad_s[] = "pad";\n'
+            "int pad_d[3] = {1,2,3};\n"
+            "int bald_pad_fn(int x){ return x + pad_d[1] + pad_s[0]; }\n"
+        )
+    pad_obj = os.path.join(d, "pad.o")
+    partial = os.path.join(d, "partial.o")
+    pr = subprocess.run([apple_clang, "-target", "arm64-apple-macos11",
+                         "-isysroot", sdk, "-O1", "-c", pad_src, "-o", pad_obj],
+                        capture_output=True, text=True)
+    rr = subprocess.run([*bald, "-r", obj, pad_obj, "-o", partial],
+                        capture_output=True, text=True)
+    partial_common = None
+    if pr.returncode == 0 and rr.returncode == 0 and os.path.exists(partial):
+        partial_common = [partial, *spec["libs"], "-lSystem", "-L", libdir,
+                          "-F", f"{sdk}/System/Library/Frameworks"]
+    else:
+        lines.append(f"  {name:12s} -r LINKFAIL: {(rr.stderr or pr.stderr).strip().splitlines()[:1]}")
+        new_bugs.append(name + " (-r)")
+
+    runs = {}
+    for label, argv in (
+        ("ref", [apple_ld, *platform_flags, "-syslibroot", sdk, "-o", os.path.join(d, "ref"), *common]),
+        ("bald", [*bald, "-syslibroot", sdk, "-o", os.path.join(d, "bald"), *common]),
+        # The ObjC runtime finds classes by scanning sections, so a
+        # wrongly dead-stripped list fails only at load.
+        ("bald-strip", [*bald, "-dead_strip", "-syslibroot", sdk,
+                        "-o", os.path.join(d, "stripped"), *common]),
+        ("bald-nochain", [*bald, "-no_fixup_chains", "-syslibroot", sdk,
+                          "-o", os.path.join(d, "nochain"), *common]),
+        # The inputs are appended below, because they are the PARTIAL
+        # object rather than the program's own.
+        ("bald-partial", [*bald, "-syslibroot", sdk,
+                          "-o", os.path.join(d, "partial_exe")]),
+    ):
+        if label == "bald-partial":
+            if partial_common is None:
+                continue
+            argv = argv + partial_common
+        lr = subprocess.run(argv, capture_output=True, text=True)
+        out = argv[argv.index("-o") + 1]
+        if lr.returncode != 0 or not os.path.exists(out):
+            runs[label] = ("LINKFAIL", (lr.stderr or "").strip().splitlines()[:1])
+            continue
+        try:
+            pr = subprocess.run([out], capture_output=True, timeout=60)
+            runs[label] = (pr.returncode, pr.stdout)
+        except subprocess.TimeoutExpired:
+            runs[label] = ("HANG", b"")
+
+    ref = runs["ref"]
+    if ref[0] != spec["want"]:
+        if name in required:
+            lines.append(f"  {name:12s} FAILS     required Apple ld reference gives {ref[0]}, "
+                         f"not {spec['want']} — {ref[1]}")
+            new_bugs.append(name + " (reference)")
+            keep = True
+        else:
+            lines.append(f"  {name:12s} SKIPPED (loudly): Apple ld itself gives {ref[0]}, "
+                         f"not {spec['want']} — nothing to compare against")
+        return lines, ok_item, chained_item, new_bugs, known_item, keep
+    b, nc = runs["bald"], runs["bald-nochain"]
+    ds = runs.get("bald-strip")
+    if name in KNOWN_BROKEN and b[0] != ref[0]:
+        lines.append(f"  {name:12s} KNOWN-BROKEN  bald={b[0]!r} (ref {ref[0]}) "
+                     f"— see the note at the top of this file")
+        known_item = name
+        return lines, ok_item, chained_item, new_bugs, known_item, keep
+    pt = runs.get("bald-partial")
+    if pt and (pt[0] != ref[0] or pt[1] != ref[1]):
+        lines.append(f"  {name:12s} FAILS     -r changed behaviour: {pt[0]!r} (ref {ref[0]})")
+        new_bugs.append(name + " (-r)")
+        keep = True
+        return lines, ok_item, chained_item, new_bugs, known_item, keep
+    if ds and (ds[0] != ref[0] or ds[1] != ref[1]):
+        lines.append(f"  {name:12s} FAILS     -dead_strip changed behaviour: {ds[0]!r} (ref {ref[0]})")
+        new_bugs.append(name + " (-dead_strip)")
+        keep = True
+        return lines, ok_item, chained_item, new_bugs, known_item, keep
+    if b[0] == ref[0] and b[1] == ref[1]:
+        lines.append(f"  {name:12s} OK        (exit {ref[0]})")
+        ok_item = name
+    elif nc[0] == ref[0] and nc[1] == ref[1]:
+        lines.append(f"  {name:12s} CHAINED   default={b[0]!r} but -no_fixup_chains is correct"
+                     f" — layout-sensitive; see the note at the top")
+        chained_item = name
+    else:
+        lines.append(f"  {name:12s} FAILS     default={b[0]!r} nochain={nc[0]!r} (ref {ref[0]})")
+        for lbl in ("bald", "bald-nochain"):
+            if runs[lbl][0] == "LINKFAIL":
+                lines.append(f"                 {lbl}: {runs[lbl][1]}")
+        new_bugs.append(name)
+        keep = True
+    return lines, ok_item, chained_item, new_bugs, known_item, keep
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--keep", action="store_true")
     parser.add_argument("--only")
     parser.add_argument("--require", action="append", default=[])
+    parser.add_argument("--jobs", type=int, default=1)
     args = parser.parse_args()
+    if args.jobs < 1:
+        sys.exit("--jobs must be at least 1")
     keep = args.keep
     only = args.only
     required = set(args.require)
@@ -443,182 +643,46 @@ def main():
         "linked by bald and by Apple ld, then RUN\n"
     )
 
-    new_bugs, chained_only, ok, known = [], [], [], []
-    # rustc drives the link, so bald is staged as `ld` in a -B directory, as
-    # in selfhost.sh. rustc links with `-Wl,-dead_strip`.
+    # Schedule heaviest targets first while printing results in deterministic order.
+    heavy_order = ("llvm", "rust", "swift_dynamic", "swift", "cpp_thread", "objc", "objc_cat")
+    order_rank = {name: i for i, name in enumerate(heavy_order)}
+    work_items = []
     if rust_selected:
-        rd = os.path.join(work, "rust")
-        os.makedirs(rd, exist_ok=True)
-        stage = os.path.join(rd, "stage")
-        os.makedirs(stage, exist_ok=True)
-        for nm in ("ld", "ld.lld"):
-            lp = os.path.join(stage, nm)
-            if not os.path.exists(lp):
-                os.symlink(BALD, lp)
-        src = os.path.join(rd, "p.rs")
-        open(src, "w").write(RUST_SRC)
-        res = {}
-        for label, extra in (("ref", []), ("bald", ["-C", "linker=cc", "-C", f"link-arg=-B{stage}"])):
-            out = os.path.join(rd, label)
-            r = subprocess.run(["rustc", "-O", *extra, "-o", out, src],
-                               capture_output=True, text=True, cwd=rd)
-            if r.returncode != 0 or not os.path.exists(out):
-                res[label] = ("LINKFAIL", (r.stderr or "").strip().splitlines()[-1:])
-                continue
-            p2 = subprocess.run([out], capture_output=True, timeout=120)
-            res[label] = (p2.returncode, os.path.getsize(out))
-        rr, rb = res.get("ref"), res.get("bald")
-        if rr and rr[0] == 42 and rb and rb[0] == 42:
-            grow = rb[1] / rr[1] if rr[1] else 0
-            # SIZE IS PART OF CORRECTNESS HERE: a missed atom split keeps a
-            # whole object alive and the binary still runs.
-            LIMIT = 1.05
-            if grow > LIMIT:
-                print(f"  {'rust':12s} FAILS     bald {rb[1]/1e6:.2f} MB is {grow:.2f}x "
-                      f"rustc's {rr[1]/1e6:.2f} MB, over the {LIMIT}x limit — "
-                      f"something stopped being dead-stripped")
-                new_bugs.append("rust-size")
-                keep = True
-            else:
-                print(f"  {'rust':12s} OK        (exit 42; bald {rb[1]/1e6:.2f} MB vs rustc "
-                      f"{rr[1]/1e6:.2f} MB = {grow:.2f}x rustc's own link)")
-                ok.append("rust")
-        elif rr and rr[0] != 42:
-            print(f"  {'rust':12s} SKIPPED (loudly): rustc itself gives {rr[0]}, not 42")
-        else:
-            print(f"  {'rust':12s} FAILS     bald={rb[0] if rb else '?'} (ref {rr[0] if rr else '?'})")
-            new_bugs.append("rust")
-            keep = True
+        work_items.append("rust")
+    work_items.extend(sorted(tgts))
+    scheduled = sorted(work_items, key=lambda n: (order_rank.get(n, len(heavy_order)), n))
 
-    for name, spec in sorted(tgts.items()):
-        d = os.path.join(work, name)
-        os.makedirs(d, exist_ok=True)
-        src = os.path.join(d, f"p.{spec['ext']}")
-        open(src, "w").write(spec["src"])
-        obj = os.path.join(d, "p.o")
-        if spec["ext"] == "swift":
-            # Swift's back-deployment objects require compatibility archives
-            # that its compiler driver normally force-loads. This direct-
-            # linker harness instead compiles for the native major release;
-            # C/ObjC/C++ retain the macOS 11 deployment coverage below.
-            cmd = [apple_swiftc, "-sdk", sdk, "-c", src, "-o", obj]
-        else:
-            cc = apple_clangxx if spec["ext"] == "cpp" else apple_clang
-            cmd = [cc, "-target", "arm64-apple-macos11", "-isysroot", sdk,
-                   "-O1", *spec["cflags"], "-c", src, "-o", obj]
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        if r.returncode != 0:
-            if name in required:
-                print(f"  {name:12s} FAILS     required target will not compile — "
-                      f"{r.stderr.splitlines()[:1]}")
-                new_bugs.append(name + " (compile)")
-                keep = True
-            else:
-                print(f"  {name:12s} SKIPPED (loudly): will not compile here — "
-                      f"{r.stderr.splitlines()[:1]}")
-            continue
-
-        libdir = f"{sdk}/usr/lib"
-        common = [obj, *spec["libs"], "-lSystem", "-L", libdir, "-F", f"{sdk}/System/Library/Frameworks"]
-        min_version = native_macos_min if spec["ext"] == "swift" else "11.0"
-        platform_flags = ["-arch", "arm64", "-platform_version", "macos", min_version, sdk_version]
-        bald = [BALD, "--no-fork", *platform_flags]
-
-        # The companion object gives __text, __data and __cstring a second
-        # contributor at a non-zero offset; with one input nothing moves.
-        pad_src = os.path.join(d, "pad.c")
-        open(pad_src, "w").write(
-            'static const char pad_s[] = "pad";\n'
-            "int pad_d[3] = {1,2,3};\n"
-            "int bald_pad_fn(int x){ return x + pad_d[1] + pad_s[0]; }\n"
+    def run_item(name):
+        if name == "rust":
+            return run_rust_target(work)
+        return run_native_target(
+            name, tgts[name], work, sdk, sdk_version, native_macos_min,
+            apple_ld, apple_clang, apple_clangxx, apple_swiftc, required,
         )
-        pad_obj = os.path.join(d, "pad.o")
-        partial = os.path.join(d, "partial.o")
-        pr = subprocess.run([apple_clang, "-target", "arm64-apple-macos11",
-                             "-isysroot", sdk, "-O1", "-c", pad_src, "-o", pad_obj],
-                            capture_output=True, text=True)
-        rr = subprocess.run([*bald, "-r", obj, pad_obj, "-o", partial],
-                            capture_output=True, text=True)
-        partial_common = None
-        if pr.returncode == 0 and rr.returncode == 0 and os.path.exists(partial):
-            partial_common = [partial, *spec["libs"], "-lSystem", "-L", libdir,
-                              "-F", f"{sdk}/System/Library/Frameworks"]
-        else:
-            print(f"  {name:12s} -r LINKFAIL: {(rr.stderr or pr.stderr).strip().splitlines()[:1]}")
-            new_bugs.append(name + " (-r)")
 
-        runs = {}
-        for label, argv in (
-            ("ref", [apple_ld, *platform_flags, "-syslibroot", sdk, "-o", os.path.join(d, "ref"), *common]),
-            ("bald", [*bald, "-syslibroot", sdk, "-o", os.path.join(d, "bald"), *common]),
-            # The ObjC runtime finds classes by scanning sections, so a
-            # wrongly dead-stripped list fails only at load.
-            ("bald-strip", [*bald, "-dead_strip", "-syslibroot", sdk,
-                            "-o", os.path.join(d, "stripped"), *common]),
-            ("bald-nochain", [*bald, "-no_fixup_chains", "-syslibroot", sdk,
-                              "-o", os.path.join(d, "nochain"), *common]),
-            # The inputs are appended below, because they are the PARTIAL
-            # object rather than the program's own.
-            ("bald-partial", [*bald, "-syslibroot", sdk,
-                              "-o", os.path.join(d, "partial_exe")]),
-        ):
-            if label == "bald-partial":
-                if partial_common is None:
-                    continue
-                argv = argv + partial_common
-            lr = subprocess.run(argv, capture_output=True, text=True)
-            out = argv[argv.index("-o") + 1]
-            if lr.returncode != 0 or not os.path.exists(out):
-                runs[label] = ("LINKFAIL", (lr.stderr or "").strip().splitlines()[:1])
-                continue
-            try:
-                pr = subprocess.run([out], capture_output=True, timeout=60)
-                runs[label] = (pr.returncode, pr.stdout)
-            except subprocess.TimeoutExpired:
-                runs[label] = ("HANG", b"")
+    results = {}
+    if args.jobs == 1 or len(scheduled) <= 1:
+        for name in work_items:
+            results[name] = run_item(name)
+    else:
+        with ThreadPoolExecutor(max_workers=min(args.jobs, len(scheduled))) as pool:
+            futures = {name: pool.submit(run_item, name) for name in scheduled}
+            for name in work_items:
+                results[name] = futures[name].result()
 
-        ref = runs["ref"]
-        if ref[0] != spec["want"]:
-            if name in required:
-                print(f"  {name:12s} FAILS     required Apple ld reference gives {ref[0]}, "
-                      f"not {spec['want']} — {ref[1]}")
-                new_bugs.append(name + " (reference)")
-                keep = True
-            else:
-                print(f"  {name:12s} SKIPPED (loudly): Apple ld itself gives {ref[0]}, "
-                      f"not {spec['want']} — nothing to compare against")
-            continue
-        b, nc = runs["bald"], runs["bald-nochain"]
-        ds = runs.get("bald-strip")
-        if name in KNOWN_BROKEN and b[0] != ref[0]:
-            print(f"  {name:12s} KNOWN-BROKEN  bald={b[0]!r} (ref {ref[0]}) "
-                  f"— see the note at the top of this file")
-            known.append(name)
-            continue
-        pt = runs.get("bald-partial")
-        if pt and (pt[0] != ref[0] or pt[1] != ref[1]):
-            print(f"  {name:12s} FAILS     -r changed behaviour: {pt[0]!r} (ref {ref[0]})")
-            new_bugs.append(name + " (-r)")
-            keep = True
-            continue
-        if ds and (ds[0] != ref[0] or ds[1] != ref[1]):
-            print(f"  {name:12s} FAILS     -dead_strip changed behaviour: {ds[0]!r} (ref {ref[0]})")
-            new_bugs.append(name + " (-dead_strip)")
-            keep = True
-            continue
-        if b[0] == ref[0] and b[1] == ref[1]:
-            print(f"  {name:12s} OK        (exit {ref[0]})")
-            ok.append(name)
-        elif nc[0] == ref[0] and nc[1] == ref[1]:
-            print(f"  {name:12s} CHAINED   default={b[0]!r} but -no_fixup_chains is correct"
-                  f" — layout-sensitive; see the note at the top")
-            chained_only.append(name)
-        else:
-            print(f"  {name:12s} FAILS     default={b[0]!r} nochain={nc[0]!r} (ref {ref[0]})")
-            for lbl in ("bald", "bald-nochain"):
-                if runs[lbl][0] == "LINKFAIL":
-                    print(f"                 {lbl}: {runs[lbl][1]}")
-            new_bugs.append(name)
+    new_bugs, chained_only, ok, known = [], [], [], []
+    for name in work_items:
+        lines, ok_item, chained_item, bugs, known_item, item_keep = results[name]
+        for line in lines:
+            print(line)
+        if ok_item is not None:
+            ok.append(ok_item)
+        if chained_item is not None:
+            chained_only.append(chained_item)
+        new_bugs.extend(bugs)
+        if known_item is not None:
+            known.append(known_item)
+        if item_keep:
             keep = True
 
     print(f"\n{len(ok)} correct, {len(chained_only)} correct only with -no_fixup_chains, "

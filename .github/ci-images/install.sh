@@ -6,8 +6,17 @@ mkdir -p "$RUNNER_TEMP/apt-archives/partial"
 if [[ "$1" == base ]]; then
     cat > /etc/apt/apt.conf.d/50bald-pinned <<CONFIG
 APT::Snapshot "$(cat snapshot)";
+Acquire::Languages "none";
 Acquire::Retries "3";
 APT::Install-Recommends "false";
+DPkg::Options {
+  "--force-unsafe-io";
+  "--path-exclude=/usr/share/doc/*";
+  "--path-include=/usr/share/doc/*/copyright";
+  "--path-exclude=/usr/share/man/*";
+  "--path-exclude=/usr/share/locale/*";
+  "--path-exclude=/usr/share/info/*";
+};
 CONFIG
     echo 'Acquire::https::CAInfo "/run/secrets/ca";' > /etc/apt/apt.conf.d/51bald-ca
     extra=(zstd)

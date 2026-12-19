@@ -73,7 +73,9 @@ export -f control_program
 
 # Check the full emitted programs as well as their event languages. This
 # catches e.g. a changed file offset at an otherwise identical call site.
-control() {
+# Run ULLBC extraction and control program compilation up front so Cargo builds
+# shared workspace MIR in one parallel invocation and control.sha256 fails fast.
+control_extract() {
     local crate args manifest="$out/selected.txt"
     export LC_ALL=C
     cat "$src/control/"*.txt >"$manifest"
@@ -98,8 +100,29 @@ control() {
         xargs -P "$jobs" -n 1 bash -ec 'control_program "$@"' _ "$aeneas" "$manifest"
     sha256sum Control_bald_*.lean > control.sha256
     diff -u "$src/control/control.sha256" control.sha256
-    cp "$src/control/"*.lean "$v"/Link{Dispatch,Transaction,Partial,Rollback,Mapped,Adoption,Comdat,Prefilter,Allocation}Mir.lean .
-    printf '%s\n' Control_bald_*.lean Observe.lean Link*Mir.lean |
+    cp "$src/control/"*.lean .
+    printf '%s\n' Control_bald_*.lean Observe.lean |
+        xargs -P "$jobs" -n 1 bash -ec 'compile "$1"' _
+}
+
+control_restart_gates() {
+    local modules=(DynRestartSource RestartGates)
+    audit_modules RestartGates direct_eq compact_eq small_eq depth_eq permission_eq early_eq \
+        lldReplay_eq gnuReplay_eq reverseLoad_eq provider_eq finish_eq
+}
+
+control_shard_guards() {
+    local modules=(DynShardMir ShardGuards)
+    audit_modules ShardGuards fast_eq exact_eq
+    "$lean" -DwarningAsError=true --run ShardPaths.lean
+}
+
+control_check() {
+    local jobs=${LEAN_NUM_THREADS:-3}
+    # Link{Adoption,Comdat,Prefilter,Allocation}Mir were already compiled by
+    # movement, selection, and allocation in the main wave.
+    cp "$v"/Link{Dispatch,Transaction,Partial,Rollback,Mapped}Mir.lean .
+    printf '%s\n' Link{Dispatch,Transaction,Partial,Rollback,Mapped}Mir.lean |
         xargs -P "$jobs" -n 1 bash -ec 'compile "$1"' _
     cp "$v"/Dyn{RestartSource,ShardMir,ImportsMir,LayoutMir,EmitMir,FlowMir,PltX86Mir,HeadersRust,ScratchMir}.lean .
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
@@ -107,13 +130,7 @@ control() {
         Decision BooleanChanges Operands Scalar ByteCases \
         DynImportsMir DynLayoutMir DynEmitMir DynFlowMir DynPltX86Mir \
         ElfExpr PltFields RelaFields DynHeadersRust HeaderOrder DynScratchMir
-    local modules=(DynRestartSource RestartGates)
-    audit_modules RestartGates direct_eq compact_eq small_eq depth_eq permission_eq early_eq \
-        lldReplay_eq gnuReplay_eq reverseLoad_eq provider_eq finish_eq
-    lto_resolution
-    modules=(DynShardMir ShardGuards)
-    audit_modules ShardGuards fast_eq exact_eq
-    "$lean" -DwarningAsError=true --run ShardPaths.lean
+    run_wave control_restart_gates lto_resolution control_shard_guards
     # These checks only read the compiled modules. Keep each Lean process
     # independent so a failed proof or mutation test fails the whole batch.
     printf '%s\n' Dispatch Transaction Publication Movement Selection Allocation Retention Planner \
@@ -205,10 +222,15 @@ allocation() {
 }
 
 octets() {
-    cp "$v/RelrCodec.lean" "$src/RelrOctets.lean" .
+    cp "$v/RelrCodec.lean" "$src/RelrOctets.lean" "$src/IteratorStream.lean" .
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' IteratorStream.lean; then
+        echo "Unexpected declaration in IteratorStream" >&2
+        exit 1
+    fi
     # RelrCodec is shared with Lean 4.12 where if_pos still has its old name.
     "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o RelrCodec.olean RelrCodec.lean
     compile RelrOctets.lean
+    compile IteratorStream.lean
 }
 
 repair() {
@@ -288,8 +310,8 @@ tls_layout() {
         --include bald_elf_ppc64::TP_OFFSET --include bald_elf_m68k::TP_OFFSET \
         --include bald_layout_placement::TCB_SIZE_AARCH64 --include bald_output_section_bits \
         --include bald_layout_merge_types --include bald_layout_types::TlsInfo
-    cp "$v/DynTlsLayoutMir.lean" "$src"/{IteratorStream,DynTlsFilter,DynTlsLoop,DynTlsRefines}.lean .
-    local modules=(LayoutSegments IteratorStream DynTlsLayoutMir DynTlsFilter DynTlsLoop DynTlsRefines)
+    cp "$v/DynTlsLayoutMir.lean" "$src"/{DynTlsFilter,DynTlsLoop,DynTlsRefines}.lean .
+    local modules=(LayoutSegments DynTlsLayoutMir DynTlsFilter DynTlsLoop DynTlsRefines)
     audit_modules Relr.Dynamic.TlsLayout.Extracted layout reservation
 }
 
@@ -315,8 +337,8 @@ placement() {
 script_parser() {
     translate script_parse_policy script-parse-policy --start-from crate::binary_operator \
         --include bald_script_operators
-    cp "$v/DynScriptTable.lean" "$src"/{IteratorStream,DynScriptOps}.lean .
-    local modules=(ScriptParsePolicy DynScriptTable IteratorStream DynScriptOps)
+    cp "$v/DynScriptTable.lean" "$src/DynScriptOps.lean" .
+    local modules=(ScriptParsePolicy DynScriptTable DynScriptOps)
     audit_modules Relr.Dynamic.Script.Extracted binaryOperator token wrongRank
 }
 
@@ -491,10 +513,18 @@ run_wave() {
     return "$status"
 }
 
-# Run independent proof groups in dependency order. planner and allocation both
-# extract bald-elf-replace-spans, so they stay in separate waves.
+spans_proofs() {
+    planner
+    allocation
+}
+
+# Run shared base modules and ULLBC control extraction up front so Cargo builds
+# workspace MIR once in parallel and control.sha256 fails fast, then schedule
+# all independent proof groups in one wave (keeping planner and allocation
+# sequential in spans_proofs since both extract bald-elf-replace-spans).
 octets
-run_wave repair requirements placement merge_sections wire archive_selection \
-    hash_index planner retention selection movement binding
-run_wave plt_arch backend tls_layout provider_order allocation
-run_wave control script_parser
+control_extract
+run_wave plt_arch backend repair requirements placement wire merge_sections \
+    archive_selection hash_index spans_proofs tls_layout provider_order \
+    retention selection movement binding script_parser
+control_check

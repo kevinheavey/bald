@@ -30,7 +30,7 @@ runs:
       id: tools
       uses: actions/cache/restore@v5
       with:
-        key: aeneas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.fork.outputs.pin }}-${{ hashFiles('.github/actions/aeneas/action.yml', '.github/actions/pinned-ubuntu/**') }}
+        key: aeneas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.fork.outputs.pin }}-${{ hashFiles('.github/actions/aeneas/action.yml', '.github/actions/pinned-ubuntu/snapshot', '.github/actions/pinned-ubuntu/base-packages', '.github/actions/pinned-ubuntu/rustup.sh') }}
         path: |
           ${{ steps.fork.outputs.root }}/charon/bin
           ${{ steps.fork.outputs.root }}/bin
