@@ -56,6 +56,10 @@ const ROM_SCRIPT: &str = "OUTPUT_FORMAT(\"elf32-i386\", \"elf32-i386\", \"elf32-
 /// Link the kvm BIOS stand-in: i386 code with `.rodata` and `.eh_frame`
 /// orphans, as the report's objects have.
 fn link_rom(f: &Fixture) {
+    link_rom_as(f, |f, args| f.gold_ok(args));
+}
+
+fn link_rom_as(f: &Fixture, link: fn(&Fixture, &[&str]) -> std::process::Output) {
     for (name, body) in
         [("bios", "bios_intfake:\n  iret\n  call e820_query_map\n"), ("e820", "e820_query_map:\n  ret\n")]
     {
@@ -65,7 +69,7 @@ fn link_rom(f: &Fixture) {
             ));
     }
     f.write("rom.ld", ROM_SCRIPT);
-    f.gold_ok(&["-T", "rom.ld", "-o", "bios.elf", "bios.o", "e820.o"]);
+    link(f, &["-T", "rom.ld", "-o", "bios.elf", "bios.o", "e820.o"]);
 }
 
 /// Gold PR 12898: a PHDRS script declaring segments that get no sections
@@ -86,14 +90,20 @@ fn pr_12898_phdrs_with_empty_segments_links() {
 
 /// Gold PR 12898, the program headers: GNU ld and fixed gold write every
 /// PHDRS entry of the script (five PT_LOADs and the PT_NOTE), empty or not.
+/// ld.lld, whose rules Bald follows under the gold name, drops the LOADs
+/// that get no section and keeps the note.
 #[test]
 fn pr_12898_every_phdrs_entry_is_written() {
     let Some(f) = Fixture::native(&["as"]) else { return };
-    link_rom(&f);
-    let headers = f.readelf(&["-l"], "bios.elf");
-    let loads = headers.lines().filter(|line| line.trim_start().starts_with("LOAD ")).count();
-    let notes = headers.lines().filter(|line| line.trim_start().starts_with("NOTE ")).count();
-    assert_eq!((loads, notes), (5, 1), "{headers}");
+    let links: [(fn(&Fixture, &[&str]) -> std::process::Output, _); 2] =
+        [(|f, args| f.bfd_ok(args), (5, 1)), (|f, args| f.gold_ok(args), (1, 1))];
+    for (link, expected) in links {
+        link_rom_as(&f, link);
+        let headers = f.readelf(&["-l"], "bios.elf");
+        let loads = headers.lines().filter(|line| line.trim_start().starts_with("LOAD ")).count();
+        let notes = headers.lines().filter(|line| line.trim_start().starts_with("NOTE ")).count();
+        assert_eq!((loads, notes), expected, "{headers}");
+    }
 }
 
 /// Gold PR 13023: an absolute value assigned to `.` inside an output

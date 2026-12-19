@@ -104,6 +104,18 @@ fn pr_11899_phdrs_with_descending_load_addresses() {
          text    PT_LOAD AT (0xfff40000);\n}\n\nSECTIONS\n{\n  .data 0 :\n  {\n    *(.data)\n  } : data\n\n  \
          .text :\n  {\n    *(.text)\n  } : text\n}\n",
     );
+    // Only gold links this: the headers cannot fit below `.data 0`. ld.lld,
+    // whose rules Bald follows under the gold name, cannot allocate them, and
+    // GNU ld 2.44 finds the PT_PHDR outside every LOAD.
+    let out = f.gold(&["-T", "phdrs.ld", "phdr.o", "-o", "out"]);
+    assert!(!out.status.success() && stderr(&out).contains("could not allocate headers"), "{}", stderr(&out));
+    let out = f.bfd(&["-T", "phdrs.ld", "phdr.o", "-o", "out"]);
+    assert!(!out.status.success() && stderr(&out).contains("PHDR segment not covered by LOAD"), "{}", stderr(&out));
+    // Without the headers, the LOADs carry their AT addresses in order.
+    f.write(
+        "phdrs.ld",
+        &std::fs::read_to_string(f.path("phdrs.ld")).unwrap().replace("PT_PHDR FILEHDR PHDRS", "PT_NULL"),
+    );
     let out = f.gold(&["-T", "phdrs.ld", "phdr.o", "-o", "out"]);
     assert!(out.status.success(), "link failed:\n{}", stderr(&out));
     let loads = f.segments_of_type("out", "LOAD");
