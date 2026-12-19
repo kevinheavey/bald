@@ -7,6 +7,7 @@ use super::{python, run};
 mod duplicates;
 mod env_reads;
 mod path_attributes;
+mod publish_deps;
 
 fn write_tree(root: &Path, files: &[(&str, &str)]) {
     for (name, contents) in files {
