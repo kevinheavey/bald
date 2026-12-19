@@ -8,6 +8,7 @@
 //! markers and short PC-relative forms used by `gcc -mrelax`.
 
 use anyhow::Result;
+use bald_eh_field::EhField;
 use bald_elf_abi::Rela;
 use bald_elf_sh4::{
     R_SH_DIR8WPL, R_SH_DIR8WPN, R_SH_DIR8WPZ, R_SH_DIR32, R_SH_GOT32, R_SH_GOTOFF, R_SH_GOTPC, R_SH_IND12W, R_SH_NONE,
@@ -20,7 +21,7 @@ use bald_layout_placement::ScanTargets;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_UNDEFINED_WEAK, ScanInputs, ScanResult, dynamic_pc32};
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{EhField, FileCx, Ifunc, RelocScan, Site, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, Ifunc, RelocScan, Site, scan_eh_frame, scan_file};
 
 /// What each allocated SH-4 relocation needs from the link: a GOT slot, a
 /// PLT entry, a dynamic relocation. `pic` is a PIE or a shared library.

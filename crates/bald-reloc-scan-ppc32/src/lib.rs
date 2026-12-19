@@ -14,6 +14,7 @@ pub mod calls;
 pub mod protected;
 
 use anyhow::Result;
+use bald_eh_field::EhField;
 use bald_elf_abi::Rela;
 use bald_elf_ppc32::R_PPC_REL16DX_HA;
 use bald_elf_ppc32::{
@@ -34,7 +35,7 @@ use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_UNDEFINED_WEAK, ScanContext, ScanResult, pic_error};
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{EhField, FileCx, RelocScan, Site, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_eh_frame, scan_file};
 
 /// A relocation's name for diagnostics.
 pub fn name(rtype: u32) -> String {

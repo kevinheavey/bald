@@ -7,6 +7,7 @@
 use bald_got_key::GotEntry;
 
 use anyhow::Result;
+use bald_eh_field::EhField;
 use bald_elf_abi::Rela;
 use bald_elf_ppc64::{
     Abi, R_PPC64_ADDR14, R_PPC64_ADDR14_BRNTAKEN, R_PPC64_ADDR14_BRTAKEN, R_PPC64_ADDR16, R_PPC64_ADDR16_HA,
@@ -42,7 +43,7 @@ use bald_reloc_scan::{
     GF_DYNAMIC, GF_RELAXABLE, GF_UNDEFINED_WEAK, NarrowField, ScanInputs, ScanResult, check_narrow_field, pic_error,
 };
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{EhField, FileCx, RelocScan, Site, note_consumed, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, RelocScan, Site, note_consumed, scan_eh_frame, scan_file};
 use bald_resolve_types::{Definition, Resolution};
 use std::marker::PhantomData;
 
@@ -547,7 +548,7 @@ impl<A: Abi> RelocScan for Ppc64<'_, A> {
                 if section.relaxed_call.take(s.rela.r_offset) {
                     // Dropped, but still the live section's reference: an
                     // import it names stays in `.dynsym`, as on x86.
-                    note_consumed(s.cx, &s.relas.slice(s.index..s.index + 1), out);
+                    note_consumed(s.cx, s.shndx, &s.relas.slice(s.index..s.index + 1), out);
                     return Ok(0);
                 }
                 s.not_absolute(name)?;

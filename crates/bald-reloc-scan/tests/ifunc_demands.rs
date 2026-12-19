@@ -21,6 +21,7 @@ fn scan(ifunc_targets: Vec<GotTarget>, canonical: Option<Vec<GotTarget>>) -> Sca
         notoc_plt: false,
         toc_base: false,
         relaxed_imports: Vec::new(),
+        consumed_deferred: None,
     }
     .deduped()
 }

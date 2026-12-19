@@ -1,6 +1,7 @@
 //! The classification follows mold's `arch-arm32.cc`.
 
 use anyhow::Result;
+use bald_eh_field::EhField;
 use bald_elf_abi::Rela;
 use bald_elf_arm::names::rtype_name;
 use bald_elf_arm::{R_ARM_ABS8, R_ARM_ABS16, R_ARM_THM_ALU_ABS_G0_NC, R_ARM_THM_ALU_ABS_G3_NC};
@@ -23,7 +24,7 @@ use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{NarrowField, ScanInputs, ScanResult, check_narrow_field, pic_error, readonly_word_import};
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{EhField, FileCx, RelocScan, Site, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_eh_frame, scan_file};
 
 /// Scan one file's allocated relocations. A PIE refuses absolute MOVW/MOVT
 /// forms and GNU REL32 imports, which no dynamic relocation can fix up.

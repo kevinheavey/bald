@@ -7,6 +7,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 pub mod tls_models;
 
 use anyhow::{Result, bail};
+use bald_eh_field::EhField;
 use bald_elf_abi::Rela;
 use bald_elf_loongarch::{
     R_LARCH_32, R_LARCH_32_PCREL, R_LARCH_64, R_LARCH_64_PCREL, R_LARCH_ABS_HI20, R_LARCH_ABS_LO12, R_LARCH_ABS64_HI12,
@@ -37,7 +38,7 @@ use bald_layout_types::{GlobalSet, ImportKind};
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_INTERPOSABLE, NarrowField, ScanInputs, ScanResult, check_narrow_field};
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{EhField, FileCx, RelocScan, Site, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_eh_frame, scan_file};
 use bald_resolve_types::{Definition, Resolution};
 use std::cell::Cell;
 

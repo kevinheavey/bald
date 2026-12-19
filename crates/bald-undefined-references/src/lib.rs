@@ -26,6 +26,17 @@ pub struct Locations {
     count: usize,
 }
 
+impl Locations {
+    /// Count a (file, section, offset) reference, listing it among the first
+    /// `limit`.
+    pub fn push(&mut self, site: (usize, usize, u64), limit: usize) {
+        if self.sites.len() < limit {
+            self.sites.push(site);
+        }
+        self.count += 1;
+    }
+}
+
 /// `>>> referenced by` lines for `locations`, as lld's reportUndefinedSymbol
 /// writes them: each site's file and enclosing symbol (getObjMsg), or the
 /// section and offset when none encloses it, then the remainder's count.

@@ -51,9 +51,12 @@ pub struct ScanResult {
     /// TLS relaxation can drop a call to `__tls_get_addr`. Keep its import in `.dynsym`
     /// because the live section references it before relaxation, as in LLD and GNU ld.
     pub relaxed_imports: Vec<GlobalId>,
+    /// The (section, offset) of each relocation against a deferred
+    /// `__tls_get_addr` that a relaxed TLS sequence consumed.
+    pub consumed_deferred: Option<Box<Vec<(usize, u64)>>>,
 }
 #[cfg(target_pointer_width = "64")]
-const _: [(); 152] = [(); std::mem::size_of::<ScanResult>()];
+const _: [(); 160] = [(); std::mem::size_of::<ScanResult>()];
 impl ScanResult {
     /// Drop repeats in first-use order, bounding the serial GOT merge.
     /// Explicit callers always receive fully deduplicated large streams.

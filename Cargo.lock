@@ -2030,6 +2030,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-eh-field"
+version = "1.0.0"
+
+[[package]]
 name = "bald-eh-frame"
 version = "13.0.0"
 dependencies = [
@@ -9855,6 +9859,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
+ "bald-args-elf",
  "bald-dynamic",
  "bald-eh-dynamic",
  "bald-eh-frame-policy",
@@ -9881,7 +9886,9 @@ dependencies = [
  "bald-par",
  "bald-plt-unwind",
  "bald-rayon",
+ "bald-reloc-scan",
  "bald-resolve-types",
+ "bald-undefined-references",
 ]
 
 [[package]]
@@ -20364,6 +20371,7 @@ dependencies = [
  "bald-aarch64-got-relax",
  "bald-aarch64-memtag",
  "bald-aarch64-pauth",
+ "bald-eh-field",
  "bald-elf-abi",
  "bald-elf-reloc-names",
  "bald-elf-types",
@@ -20388,6 +20396,7 @@ version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
+ "bald-eh-field",
  "bald-elf-abi",
  "bald-elf-arm",
  "bald-elf-types",
@@ -20431,6 +20440,7 @@ name = "bald-reloc-scan-eh-x86-64"
 version = "12.0.0"
 dependencies = [
  "anyhow",
+ "bald-eh-field",
  "bald-eh-frame-live",
  "bald-elf-types",
  "bald-elf-x86-64",
@@ -20446,6 +20456,7 @@ version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
+ "bald-eh-field",
  "bald-elf-abi",
  "bald-elf-i386",
  "bald-elf-types",
@@ -20470,6 +20481,7 @@ version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-eh-field",
  "bald-elf-abi",
  "bald-elf-loongarch",
  "bald-elf-types",
@@ -20491,6 +20503,7 @@ name = "bald-reloc-scan-loop"
 version = "13.0.0"
 dependencies = [
  "anyhow",
+ "bald-eh-field",
  "bald-eh-frame-policy",
  "bald-elf-abi",
  "bald-elf-types",
@@ -20502,6 +20515,7 @@ dependencies = [
  "bald-reloc-ifunc-address",
  "bald-reloc-records",
  "bald-reloc-scan",
+ "bald-resolve-types",
 ]
 
 [[package]]
@@ -20509,6 +20523,7 @@ name = "bald-reloc-scan-m68k"
 version = "12.0.0"
 dependencies = [
  "anyhow",
+ "bald-eh-field",
  "bald-elf-abi",
  "bald-elf-m68k",
  "bald-error",
@@ -20531,6 +20546,7 @@ dependencies = [
  "bald-binary-read",
  "bald-dso-aliases",
  "bald-dynamic",
+ "bald-eh-field",
  "bald-elf-abi",
  "bald-elf-ppc32",
  "bald-elf-types",
@@ -20554,6 +20570,7 @@ dependencies = [
  "anyhow",
  "bald-dso-aliases",
  "bald-dynamic",
+ "bald-eh-field",
  "bald-elf-abi",
  "bald-elf-ppc64",
  "bald-elf-ppc64-abi",
@@ -20587,6 +20604,7 @@ dependencies = [
  "anyhow",
  "bald-args-diagnostics",
  "bald-dynamic",
+ "bald-eh-field",
  "bald-elf-abi",
  "bald-elf-types",
  "bald-got-key",
@@ -20604,6 +20622,7 @@ name = "bald-reloc-scan-s390x"
 version = "12.0.0"
 dependencies = [
  "anyhow",
+ "bald-eh-field",
  "bald-elf-abi",
  "bald-elf-s390x",
  "bald-elf-types",
@@ -20622,6 +20641,7 @@ name = "bald-reloc-scan-sh4"
 version = "12.0.0"
 dependencies = [
  "anyhow",
+ "bald-eh-field",
  "bald-elf-abi",
  "bald-elf-sh4",
  "bald-error",
@@ -20638,6 +20658,7 @@ name = "bald-reloc-scan-sparc64"
 version = "12.0.0"
 dependencies = [
  "anyhow",
+ "bald-eh-field",
  "bald-elf-abi",
  "bald-elf-sparc64",
  "bald-error",

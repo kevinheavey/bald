@@ -9,6 +9,7 @@
 //! GOT pair says module 1. Anything outside the set is refused by name.
 
 use anyhow::Result;
+use bald_eh_field::EhField;
 use bald_elf_abi::Rela;
 use bald_elf_m68k::{GOT_SYMBOL, Op, R_68K_32, R_68K_NONE, R_68K_PC32, R_68K_TLS_LDO32, classify, rtype_name};
 use bald_got_key::GotEntry;
@@ -17,7 +18,7 @@ use bald_layout_placement::ScanTargets;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_UNDEFINED_WEAK, ScanInputs, ScanResult, pic_error};
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{EhField, FileCx, Ifunc, RelocScan, Site, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, Ifunc, RelocScan, Site, scan_eh_frame, scan_file};
 
 /// What each allocated m68k relocation needs from the link: a GOT slot, a
 /// PLT entry, a dynamic relocation. `pie` is a position-independent

@@ -12,6 +12,8 @@ use bald_layout_settle::SizeHints as Hints;
 use bald_layout_unwind::attach_eh_frame;
 use bald_resolve_types::Resolution;
 
+mod deferred;
+
 /// The link's storage, objects, shared objects and section folds.
 pub type ObjectInputs<'a, 'link> =
     (&'link LinkStorage, &'a [FileRef<'link>], &'a [bald_dynamic::SharedObject<'link>], &'a [SectionFold]);
@@ -43,6 +45,10 @@ pub fn prepare_shape<'d, 'link>(
         output.interp = arm.interpreter(output.interp, output.policy.interp_given, lld);
     }
     dynamic_options.info.diagnostics = Some(diagnostics);
+    let unresolved = dynamic_options.selection.unresolved;
+    if dynamic_options.selection.lld && unresolved.undef_action == bald_args_elf::UndefAction::Warn {
+        deferred::settle_surviving(diagnostics, files, resolution, &bin.placements, &scanned.per_file_got);
+    }
     let shape_pre = Some(scanned);
     if let Some(bases) = hints.absolute.as_deref() {
         bald_layout_settle::relocations::seed_bases(&mut bin, bases)?;

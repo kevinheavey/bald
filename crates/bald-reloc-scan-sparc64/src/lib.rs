@@ -12,6 +12,7 @@
 //! predicates (`bald_reloc_scan::tls_form`, `gotdata_form`).
 
 use anyhow::Result;
+use bald_eh_field::EhField;
 use bald_elf_abi::Rela;
 use bald_elf_sparc64::{
     R_SPARC_5, R_SPARC_6, R_SPARC_7, R_SPARC_8, R_SPARC_10, R_SPARC_11, R_SPARC_13, R_SPARC_16, R_SPARC_22, R_SPARC_32,
@@ -35,7 +36,7 @@ use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_INTERPOSABLE, ScanInputs, ScanResult, TlsForm, pic_error};
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{EhField, FileCx, RelocScan, Site, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_eh_frame, scan_file};
 
 /// What an `R_SPARC_GOTDATA_OP*` load of a symbol's GOT slot becomes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

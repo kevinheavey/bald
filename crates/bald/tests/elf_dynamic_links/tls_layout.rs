@@ -197,3 +197,18 @@ fn lld_warn_unresolved_symbols_ignores_a_relaxed_away_tls_get_addr() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success() && !stderr.contains("__tls_get_addr"), "{stderr}");
 }
+
+/// A call to `__tls_get_addr` no TLS sequence consumes survives relaxation:
+/// LLD warns there under `--warn-unresolved-symbols`, settles the call to
+/// zero, and fails only with `--fatal-warnings`.
+#[test]
+fn lld_warn_unresolved_symbols_reports_a_surviving_tls_get_addr_call() {
+    let t = bald_test_support_host_tools::asm_links::AsmLinks::new();
+    let object = t.obj("call", ".text\n.globl _start\n_start:\n  call __tls_get_addr@PLT\n  ret\n");
+    let output = t.link(&t.bald("ld.lld"), &["-static", "--warn-unresolved-symbols", &object]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains("warning: undefined symbol: __tls_get_addr\n>>> referenced by"), "{stderr}");
+    let output = t.link(&t.bald("ld.lld"), &["-static", "--warn-unresolved-symbols", "--fatal-warnings", &object]);
+    assert!(!output.status.success());
+}

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-eh-field.workspace = true
 bald-dynamic.workspace = true
 bald-dso-aliases.workspace = true
 bald-got-key.workspace = true

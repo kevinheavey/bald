@@ -25,10 +25,13 @@ pub struct Demands {
     pub toc_base: bool,
     /// Imports a relaxation consumed (`ScanResult::relaxed_imports`).
     pub relaxed_imports: Vec<GlobalId>,
+    /// Consumed references to a deferred `__tls_get_addr`
+    /// (`ScanResult::consumed_deferred`).
+    pub consumed_deferred: Option<Box<Vec<(usize, u64)>>>,
     filter: ImportFilter,
 }
 #[cfg(target_pointer_width = "64")]
-const _: [(); 1184] = [(); std::mem::size_of::<Demands>()];
+const _: [(); 1192] = [(); std::mem::size_of::<Demands>()];
 impl Default for Demands {
     fn default() -> Self {
         Self::new()
@@ -52,6 +55,7 @@ impl Demands {
             notoc_plt: false,
             toc_base: false,
             relaxed_imports: Vec::new(),
+            consumed_deferred: None,
             filter: ImportFilter::off(),
         }
     }
@@ -78,6 +82,9 @@ impl Demands {
         self.notoc_plt |= other.notoc_plt;
         self.toc_base |= other.toc_base;
         self.relaxed_imports.extend(other.relaxed_imports);
+        if let Some(sites) = other.consumed_deferred {
+            self.consumed_deferred.get_or_insert_with(Default::default).extend(*sites);
+        }
         if let Some(calls) = other.gnu_hidden_calls {
             self.gnu_hidden_calls.get_or_insert_with(Default::default).extend(*calls);
         }
@@ -102,6 +109,7 @@ impl Demands {
             notoc_plt: self.notoc_plt,
             toc_base: self.toc_base,
             relaxed_imports: self.relaxed_imports,
+            consumed_deferred: self.consumed_deferred,
         }
         .deduped()
     }

@@ -21,6 +21,7 @@ fn scan(got: Vec<GotEntry>) -> Vec<GotEntry> {
         notoc_plt: false,
         toc_base: false,
         relaxed_imports: Vec::new(),
+        consumed_deferred: None,
     }
     .deduped()
     .got

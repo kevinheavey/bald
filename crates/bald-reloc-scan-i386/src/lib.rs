@@ -570,9 +570,9 @@ impl RelocScan for I386<'_, '_> {
                 out,
                 bald_elf_i386::rtype_name,
                 |rtype| match rtype {
-                    R_386_32 => bald_reloc_scan_loop::EhField::Absolute,
-                    R_386_PC32 => bald_reloc_scan_loop::EhField::PcRelative,
-                    _ => bald_reloc_scan_loop::EhField::Other,
+                    R_386_32 => bald_eh_field::EhField::Absolute,
+                    R_386_PC32 => bald_eh_field::EhField::PcRelative,
+                    _ => bald_eh_field::EhField::Other,
                 },
             );
         }

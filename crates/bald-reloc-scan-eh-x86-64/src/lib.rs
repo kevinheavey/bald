@@ -1,5 +1,6 @@
 //! x86-64 unwind demands, including GOT references to local symbols.
 use anyhow::Result;
+use bald_eh_field::EhField;
 use bald_elf_types::{
     R_X86_64_16, R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_GOTPCREL, R_X86_64_PC16, R_X86_64_PC32,
     R_X86_64_PC64, R_X86_64_PLT32,
@@ -8,7 +9,7 @@ use bald_elf_x86_64::rtype_name;
 use bald_error::implementation::message;
 use bald_reloc_scan::{GF_BASE_REL, GF_DYNAMIC, GF_INTERPOSABLE, GF_UNDEFINED_WEAK};
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{EhField, EhSection, FileCx, Site};
+use bald_reloc_scan_loop::{EhSection, FileCx, Site};
 
 // Preserve the batched local-symbol fast path. A GOT relocation, unlike a
 // direct FDE pointer, requires a slot even when its target is a local symbol.

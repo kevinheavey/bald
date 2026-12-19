@@ -7,6 +7,7 @@
 use bald_got_key::{GotEntry, GotTarget};
 pub mod demands;
 use anyhow::Result;
+use bald_eh_field::EhField;
 use bald_elf_abi::Rela;
 use bald_elf_types::SHF_ALLOC;
 use bald_input_types::{FileId, GlobalId, InputSymbolId, ObjectFile, SectionRelocationId, SymbolId};
@@ -341,22 +342,6 @@ fn preemptible_error(name: fn(u32) -> String, obj: &ObjectFile, rtype: u32, symb
     pic_error(name, obj, rtype, symbol.index(), "cannot bind to a preemptible symbol in a shared library")
 }
 
-/// What a relocation in `.eh_frame` does with its symbol, for
-/// [`scan_eh_frame`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum EhField {
-    /// An imported absolute personality rewritten through its GOT slot.
-    Indirect,
-    /// An absolute address: a personality routine or LSDA pointer encoded
-    /// `absptr`/`udata`/`sdata`, or a non-PIC object's `pc_begin`.
-    Absolute,
-    /// Relative to the field.
-    PcRelative,
-    /// Anything else (label-difference arithmetic, R_*_NONE): no symbol
-    /// address the link has to provide.
-    Other,
-}
-
 /// The [`RelocScan::eh_frame`] targets with a writable `.eh_frame`
 /// relocation set share. The frame writer applies these itself and
 /// `.eh_frame` is read-only, so none can become a dynamic relocation: as in
@@ -642,7 +627,7 @@ fn scan_relocations<'a, A: RelocScan, const IFUNCS: bool>(
         }
         let consumed = arch.scan(class, &site, section, out)?;
         if consumed != 0 {
-            note_consumed(cx, &relas.slice(index + 1..).slice(..consumed), out);
+            note_consumed(cx, shndx, &relas.slice(index + 1..).slice(..consumed), out);
         }
         index += 1 + consumed;
     }
@@ -676,12 +661,15 @@ fn direct_ifunc_word(site: Site<'_>) -> Result<bool> {
 /// LLD marks it used before relaxing and GNU ld keeps it too.
 #[cold]
 #[inline(never)]
-pub fn note_consumed(cx: &FileCx<'_>, relas: &Relocations<'_>, out: &mut Demands) {
+pub fn note_consumed(cx: &FileCx<'_>, shndx: usize, relas: &Relocations<'_>, out: &mut Demands) {
     for rela in relas {
-        if let Some(global) = cx.global(rela.sym() as usize)
-            && cx.global_flags[global.index()] & bald_reloc_scan::GF_DYNAMIC != 0
-        {
+        let Some(global) = cx.global(rela.sym() as usize) else { continue };
+        if cx.global_flags[global.index()] & bald_reloc_scan::GF_DYNAMIC != 0 {
             out.relaxed_imports.push(global);
+        }
+        // A deferred `__tls_get_addr` is reported only where a reference survives.
+        if matches!(cx.common.resolution.globals[global.index()].def, bald_resolve_types::Definition::DeferredUndef) {
+            out.consumed_deferred.get_or_insert_with(Default::default).push((shndx, rela.r_offset));
         }
     }
 }

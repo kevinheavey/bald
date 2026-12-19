@@ -1,6 +1,7 @@
 pub mod tls_models;
 
 use anyhow::{Result, bail};
+use bald_eh_field::EhField;
 use bald_elf_abi::Rela;
 use bald_elf_types::{
     R_AARCH64_ABS16, R_AARCH64_ABS32, R_AARCH64_ABS64, R_AARCH64_ADD_ABS_LO12_NC, R_AARCH64_ADR_GOT_PAGE,
@@ -31,7 +32,7 @@ use bald_reloc_scan::{
     absolute_global, check_narrow_field, nocopy_object_word, pic_error, symbol_name, target_is_absolute,
 };
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{EhField, FileCx, RelocScan, Site, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_eh_frame, scan_file};
 use rustc_hash::FxHashSet;
 use std::cell::Cell;
 

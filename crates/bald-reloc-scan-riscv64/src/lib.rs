@@ -1,4 +1,5 @@
 use anyhow::{Result, bail};
+use bald_eh_field::EhField;
 use bald_elf_abi::Rela;
 use bald_elf_types::{
     R_RISCV_32, R_RISCV_32_PCREL, R_RISCV_64, R_RISCV_ADD8, R_RISCV_ADD16, R_RISCV_ADD32, R_RISCV_ADD64, R_RISCV_ALIGN,
@@ -20,7 +21,7 @@ use bald_reloc_scan::{
     absolute_pc_error, check_narrow_field, pic_error, readonly_word_import,
 };
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{EhField, FileCx, RelocScan, Site, scan_eh_frame, scan_file};
+use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_eh_frame, scan_file};
 use bald_resolve_types::Definition;
 use std::cell::Cell;
 
