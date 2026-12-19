@@ -2,7 +2,7 @@
 """Build pinned Linux programs with Bald and LLD and run upstream output checks."""
 
 import argparse
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 import contextlib
 import hashlib
 import json
@@ -361,6 +361,22 @@ def build(package, archive, directory, linker, full, validator=None):
     return results, validation.check_records(records, PROGRAMS[package]) if validator else None
 
 
+def run_package_side(package, side, filename, archive, linker, driver, validator, full, build_jobs, prefix=""):
+    global BUILD_JOBS, LOG_PREFIX
+    BUILD_JOBS = build_jobs
+    LOG_PREFIX = prefix
+    print(f"{LOG_PREFIX}Testing {filename} ({side})", flush=True)
+    start = time.monotonic()
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work).resolve()
+        # CMake parses Clang's verbose output for an ld command to find
+        # the system library directories. Keep that basename on the driver.
+        (root / "ld").symlink_to(driver)
+        os.environ["UPSTREAM_DRIVER"] = str(root / "ld")
+        results, programs = build(package, archive, root / side, linker, full, validator)
+    return package, side, filename, results, programs, time.monotonic() - start
+
+
 def run_package(package, filename, archive, bald, reference, driver, validator, full, build_jobs, prefix=""):
     global BUILD_JOBS, LOG_PREFIX
     BUILD_JOBS = build_jobs
@@ -423,21 +439,29 @@ def main():
     for package, paths in PROGRAMS.items():
         if not paths or len(paths) != len(set(paths)):
             parser.error(f"empty or duplicate {package} program list")
-    driver, validator = build_tools()
-    report = validation.Report(args.report, require_verified=args.require_verified)
-    total = 0
     defaults = [p for p in sources if args.extended or p not in NIGHTLY]
     selected = list(dict.fromkeys(args.project or defaults))
     if shard is not None:
         selected = shard_packages(selected, shard[0], shard[1])
         if not selected:
             parser.error(f"no packages assigned to shard {args.shard}")
+
+    # Overlap parallel source archive downloads and checksum verification with
+    # building the Rust driver and validator tools.
     archives = {}
-    for package in selected:
-        digest, filename = sources[package]
-        archive = cache / filename
-        fetch(archive, digest)
-        archives[package] = (filename, archive)
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(selected)))) as fetch_pool:
+        fetch_futures = {}
+        for package in selected:
+            digest, filename = sources[package]
+            archive = cache / filename
+            archives[package] = (filename, archive)
+            fetch_futures[package] = fetch_pool.submit(fetch, archive, digest)
+        driver, validator = build_tools()
+        for package in selected:
+            fetch_futures[package].result()
+
+    report = validation.Report(args.report, require_verified=args.require_verified)
+    total = 0
 
     def record(package, filename, programs, elapsed):
         nonlocal total
@@ -447,7 +471,7 @@ def main():
         print(f"{filename}: {count} programs linked, upstream checks passed with both linkers in {elapsed:.1f}s",
               flush=True)
 
-    workers = min(args.jobs, len(selected))
+    workers = min(args.jobs, len(selected) * 2)
     if workers <= 1:
         for package in selected:
             filename, archive = archives[package]
@@ -455,25 +479,37 @@ def main():
     else:
         build_jobs = max(1, (os.cpu_count() or 4) // workers)
         ordered = sorted(selected, key=lambda name: (-PACKAGE_WEIGHTS.get(name, 10), name))
+        sides = {}
         completed = {}
         next_index = 0
         ctx = multiprocessing.get_context("spawn")
         with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
-            futures = {
-                pool.submit(
-                    run_package, package, archives[package][0], archives[package][1],
-                    bald, reference, driver, validator, args.full, build_jobs, f"[{package}] ",
-                ): package
-                for package in ordered
-            }
+            futures = {}
+            for package in ordered:
+                filename, archive = archives[package]
+                futures[pool.submit(
+                    run_package_side, package, "bald", filename, archive,
+                    bald, driver, validator, args.full, build_jobs, f"[{package}/bald] ",
+                )] = (package, "bald")
+                futures[pool.submit(
+                    run_package_side, package, "lld", filename, archive,
+                    reference, driver, None, args.full, build_jobs, f"[{package}/lld] ",
+                )] = (package, "lld")
             try:
                 for future in as_completed(futures):
-                    package, filename, programs, elapsed = future.result()
-                    completed[package] = (filename, programs, elapsed)
-                    while next_index < len(selected) and selected[next_index] in completed:
-                        ready = selected[next_index]
-                        record(ready, *completed.pop(ready))
-                        next_index += 1
+                    package, side, filename, results, programs, elapsed = future.result()
+                    pkg_sides = sides.setdefault(package, {})
+                    pkg_sides[side] = (filename, results, programs, elapsed)
+                    if "bald" in pkg_sides and "lld" in pkg_sides:
+                        fn, actual, bald_programs, bald_elapsed = pkg_sides["bald"]
+                        _, expected, _, lld_elapsed = pkg_sides["lld"]
+                        if actual != expected:
+                            raise SystemExit(f"{fn}: test outcomes differ from LLD")
+                        completed[package] = (fn, bald_programs, max(bald_elapsed, lld_elapsed))
+                        while next_index < len(selected) and selected[next_index] in completed:
+                            ready = selected[next_index]
+                            record(ready, *completed.pop(ready))
+                            next_index += 1
             finally:
                 for ready in selected[next_index:]:
                     if ready in completed:

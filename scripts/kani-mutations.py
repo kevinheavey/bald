@@ -277,11 +277,17 @@ def replay_parallel(root, cases):
     # Copy the pristine archive before any edits or builds. Each worker owns
     # its source files, target directory and verified baseline counts.
     with tempfile.TemporaryDirectory(prefix="kani-mutations-") as tmp:
-        roots = [root]
-        for index in range(1, workers):
-            roots.append(shutil.copytree(root, Path(tmp) / str(index), symlinks=True))
-        results = {}
+        tmp_path = Path(tmp)
         with ThreadPoolExecutor(max_workers=workers) as pool:
+            if workers > 1:
+                copies = list(pool.map(
+                    lambda idx: shutil.copytree(root, tmp_path / str(idx), symlinks=True),
+                    range(1, workers),
+                ))
+            else:
+                copies = []
+            roots = [root, *copies]
+            results = {}
             for batch in pool.map(consume, roots):
                 results.update(batch)
     results.update(replay_batch(root, serial))
@@ -327,10 +333,14 @@ def main():
     print(f"Checking {revision} with Kani {KANI_VERSION}", flush=True)
     with tempfile.TemporaryDirectory(prefix="kani-mutations-") as tmp:
         root = Path(tmp)
-        with tempfile.TemporaryFile() as archive:
-            subprocess.run(["git", "archive", revision], cwd=ROOT, stdout=archive, check=True)
-            archive.seek(0)
-            subprocess.run(["tar", "-xf", "-"], cwd=root, stdin=archive, check=True)
+        with subprocess.Popen(["git", "archive", revision], cwd=ROOT, stdout=subprocess.PIPE) as arch:
+            try:
+                subprocess.run(["tar", "-xf", "-"], cwd=root, stdin=arch.stdout, check=True)
+            finally:
+                if arch.stdout:
+                    arch.stdout.close()
+            if arch.wait():
+                raise subprocess.CalledProcessError(arch.returncode, arch.args)
         selected = select(catalog(root), args.selectors, args.exact, *shard)
         if not selected:
             print(f"No mutations assigned to shard {shard[0]} of {shard[1]}")

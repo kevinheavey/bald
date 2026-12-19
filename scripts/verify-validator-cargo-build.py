@@ -146,13 +146,16 @@ def proc_macro_controls(args, pin):
 
 
 def check(links, driver, programs, report, args):
+    from concurrent.futures import ThreadPoolExecutor
+
     report.update(planned_links=len(programs), verified_links=0, status="blocked")
     captures = {}
+    items = []
     for directory in sorted(links.iterdir()):
         report["current"] = dict(checker="capture", evidence=str(directory))
-        args.destination = directory / "image"
+        dest = directory / "image"
         pin = (directory / "pin").read_text().strip()
-        path = args.destination / "manifest.json"
+        path = dest / "manifest.json"
         require(sha256_file(path) == pin, f"bad pin {path}")
         manifest = json.loads(path.read_bytes())
         require(manifest["driver"] == str(driver) and manifest["driver_sha256"] == report["driver_sha256"],
@@ -162,27 +165,52 @@ def check(links, driver, programs, report, args):
         output = Path(argv[argv.index("-o") + 1])
         file = artifact_key(programs, output, args.package)
         expected = programs.pop(file)
-        stage = report["current"] = dict(checker="artifact", pin=pin, target=expected["target"],
-                                           package=expected["package"], kind=expected["kind"],
-                                           sha256=expected["sha256"])
-        captures[file] = (args.destination, pin)
+        stage = dict(checker="artifact", pin=pin, target=expected["target"],
+                     package=expected["package"], kind=expected["kind"],
+                     sha256=expected["sha256"])
+        report["current"] = stage
+        captures[file] = (dest, pin)
         require(expected["sha256"] == manifest["output_sha256"], f"artifact mismatch {output}")
+        items.append((dest, pin, expected, stage))
+    require(not programs, f"missing native links {list(programs)}")
+
+    def verify_one(item):
+        dest, pin, expected, stage = item
+        local_args = argparse.Namespace(**vars(args), destination=dest)
         stage["checker"] = "bald-validate"
-        row = capture.survey.replay(expected["package"], args.destination, pin, args)
-        row.update(expected)
-        report["links"].append(row)
-        print(row["package"], row["kind"], row.get("diagnostic") or row.get("error", row["status"]), flush=True)
-        if row["status"] == "verified" and not row["blockers"]:
-            controls = proc_macro_controls if row["kind"] == "proc-macro" else capture.rust_main_controls
-            stage["checker"] = controls.__name__
-            row["controls"] = controls(args, pin)
-            require(row["controls"], "no auxiliary controls checked")
+        row = None
+        try:
+            row = capture.survey.replay(expected["package"], dest, pin, local_args)
+            row.update(expected)
+            if row["status"] == "verified" and not row["blockers"]:
+                controls = proc_macro_controls if row["kind"] == "proc-macro" else capture.rust_main_controls
+                stage["checker"] = controls.__name__
+                row["controls"] = controls(local_args, pin)
+                require(row["controls"], "no auxiliary controls checked")
+                return row, stage, True, None
+            return row, stage, False, None
+        except Exception as exc:
+            return row, stage, False, exc
+
+    workers = min(4, os.cpu_count() or 4, len(items))
+    if workers <= 1:
+        results = [verify_one(item) for item in items]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(verify_one, items))
+    for row, stage, ok, exc in results:
+        report["current"] = stage
+        if row is not None:
+            report["links"].append(row)
+            print(row["package"], row["kind"], row.get("diagnostic") or row.get("error", row["status"]), flush=True)
+        if exc is not None:
+            raise exc
+        if ok:
             report["verified_links"] += 1
         else:
             report.setdefault("first_failure", dict(stage, reason=row.get("error") or row.get("diagnostic")
                                                     or str(row["blockers"])))
         del report["current"]
-    require(not programs, f"missing native links {list(programs)}")
     if "first_failure" not in report:
         report["status"] = "verified"
     return captures

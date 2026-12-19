@@ -1,5 +1,6 @@
 """Reuse Windows Cargo builds without carrying obsolete libraries and test binaries."""
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -7,6 +8,13 @@ from pathlib import Path
 import subprocess
 import sys
 from typing import TextIO
+
+
+def _hash_entry(path: Path) -> bytes:
+    if path.is_dir():
+        return b"d"
+    with path.open("rb") as f:
+        return b"f" + hashlib.file_digest(f, "sha256").digest()
 
 
 def prepare_sdk(profile: Path, sdk: Path) -> None:
@@ -24,14 +32,13 @@ def prepare_sdk(profile: Path, sdk: Path) -> None:
     tools = [bindir / name for name in ("llvm-config.exe", "clang++.exe", "lld-link.exe")]
     for pattern in ("LLVM*.dll", "libLLVM*.dll", "libclang*.dll"):
         tools.extend(sorted(bindir.glob(pattern)))
+    entries = watched + tools
+    with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 4)) as pool:
+        hashes = list(pool.map(_hash_entry, entries))
     digest = hashlib.sha256()
-    for path in watched + tools:
+    for path, entry_hash in zip(entries, hashes, strict=True):
         digest.update(path.relative_to(sdk).as_posix().encode() + b"\0")
-        if path.is_dir():
-            digest.update(b"d")
-        else:
-            with path.open("rb") as f:
-                digest.update(b"f" + hashlib.file_digest(f, "sha256").digest())
+        digest.update(entry_hash)
 
     stamp = profile / "llvm-sdk.sha256"
     stamp.parent.mkdir(parents=True, exist_ok=True)
