@@ -3365,6 +3365,14 @@ steps, incremental ÷ full 1.073):
   0.976, patches equal, outputs equal. Still slower under that pressure,
   in any incremental full link: `macho-symtab` (~85 against ~30 ms), the
   inputs' symbol tables read cold; ~10 ms in the series.
+- `macho-commands`, which waits for the link-edit writer (one thread's
+  `pwrite`s of ~144 MB on rust-analyzer), sometimes waits 50-340 ms at
+  under one CPU against ~17 ms. It does so in the full arm as often as in
+  the incremental arm, and after large builds: no step that compiled
+  fewer than 3 crates had such a wait, 5 of 49 that compiled 3-11 did,
+  and 10 of 27 that compiled more (December 19 series). That points at
+  the system throttling writers while the build's own writes drain, not
+  at a patch or a decline; left alone.
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about
