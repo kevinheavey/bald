@@ -11028,6 +11028,7 @@ dependencies = [
  "bald-macho-incr-imports",
  "bald-macho-incr-linkedit",
  "bald-macho-incr-place",
+ "bald-macho-incr-read-ahead",
  "bald-macho-incremental-fits",
  "bald-macho-input",
  "bald-macho-link",

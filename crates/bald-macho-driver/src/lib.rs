@@ -425,6 +425,8 @@ fn link_inner(
             }
             _ => {}
         }
+        #[cfg(unix)]
+        bald_macho_incr_read_ahead::cancel();
         settle(false);
     }
     bald_macho_driver_ld64::warn_ignored_options(diagnostics, macho_args, shared);

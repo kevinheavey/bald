@@ -3346,6 +3346,25 @@ steps, incremental ÷ full 1.073):
   until after the early symbol bound lost: patches slowed (10.8 s
   against 10.1 s over 71) and declined links were no faster (1.029).
   Late declines' parses still run at ~1.6-2.3 CPUs.
+- Late declines reproduced: `~/bald-bench.noindex/replay-ra/chain.py`
+  (outside Git) links captures in a chain (2 in full, 3 patched, then 2
+  again, which declines after `patch-selection`), and `REPLAY_PRESSURE=11`
+  touches 11 GB in another process first, which pushes the state and
+  output out of the cache as a large build does (on a 16 GB machine;
+  `purge` needs root). There the full link parsed in ~64 ms at 1.7 CPUs;
+  declining at the patch's start, ~40; without any read-ahead, ~28, but
+  `patch-load` took 112 ms against 35. The read-aheads (`F_RDADVISE` of
+  the state, the output's tables, the changed atoms) were still reading
+  when the patch declined, and advice cannot be withdrawn. They now give
+  advice 8 MB at a time, reading the previous chunk's last byte before
+  the next (so at most two chunks are in flight), and stop at
+  `bald_macho_incr_read_ahead::cancel`, which the driver calls on every
+  decline. Under the same pressure the parse took ~32 ms at 3.3 CPUs and
+  patches kept their time (~150 ms on 2→3). The series run found no
+  cold cache (late declines parsed at ~43 ms in both arms): incremental
+  0.976, patches equal, outputs equal. Still slower under that pressure,
+  in any incremental full link: `macho-symtab` (~85 against ~30 ms), the
+  inputs' symbol tables read cold; ~10 ms in the series.
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about
