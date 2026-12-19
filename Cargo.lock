@@ -934,7 +934,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-spelling"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-par",
 ]
@@ -20022,6 +20022,7 @@ dependencies = [
 name = "bald-relink-args"
 version = "2.2.0"
 dependencies = [
+ "bald-args-spelling",
  "bald-env",
  "bald-input-name",
  "bald-output-stage",

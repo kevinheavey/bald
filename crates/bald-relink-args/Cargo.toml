@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-spelling.workspace = true
 bald-env.workspace = true
 bald-running-build-id.workspace = true
 bald-input-name.workspace = true

@@ -72,9 +72,11 @@ pub struct ArgumentHashes {
 /// times, for `argument_hashes`.
 /// [`exe_identity`] with the invoked program's file name: the name selects
 /// the option grammar (ld64.lld, ld.lld, bald), so the same arguments under
-/// another name may mean another link.
+/// another name may mean another link. Names that select no grammar of
+/// their own (a copy or hard link of bald) count as bald.
 pub fn named_exe_identity(program: Option<&std::ffi::OsStr>) -> Option<[u64; 3]> {
     let mut identity = exe_identity()?;
+    let program = bald_args_spelling::program::grammar_name(program);
     let name = program.and_then(|path| std::path::Path::new(path).file_name()).unwrap_or_default();
     for &byte in name.as_encoded_bytes() {
         identity[2] = (identity[2] ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);

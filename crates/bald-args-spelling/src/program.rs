@@ -28,6 +28,21 @@ pub fn name(program: Option<&OsStr>) -> Option<&str> {
     })
 }
 
+/// The program name as far as it selects an option grammar: a name that
+/// selects none of its own (a copy or hard link of bald, as a restored build
+/// cache or perf makes) reads arguments as `bald` does.
+pub fn grammar_name(program: Option<&OsStr>) -> Option<&OsStr> {
+    let plain = name(program).is_none_or(|name| {
+        flavor(program).is_none()
+            && target(program).is_none()
+            && !matches!(name, "ld" | "ld.bfd" | "mold")
+            && !name.ends_with("ld.gold")
+            && !name.ends_with("ld.mold")
+            && !name.starts_with("bald-")
+    });
+    if plain { Some(OsStr::new("bald")) } else { program }
+}
+
 /// Whether `name` ends with `suffix`, ignoring ASCII case as Windows file
 /// names do (`LD.BFD.EXE`).
 pub fn ends_with_ignore_case(name: &str, suffix: &str) -> bool {
