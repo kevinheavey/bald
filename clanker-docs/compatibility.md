@@ -181,6 +181,23 @@ reference linkers and known limitations.
 
 ### Dynamic linking and symbols
 
+- Deliberate (decided 12-19, Wild suite): GNU ld 2.44 rejects an
+  `R_X86_64_32` word in writable data against a shared library's function or
+  object in a non-PIE executable ("can not be used when making a PDE
+  object"), having no 32-bit dynamic relocation to emit. Bald, like LLD 23,
+  links it with a canonical PLT entry or a copy relocation, and the program
+  runs.
+- Deliberate (decided 12-19, Wild suite): under `--gc-sections` a kept debug
+  section that refers to a COMDAT group's debug member does not keep the
+  group. GNU ld 2.44 marks the whole group, code included, so it keeps dead
+  code and fails on the group's undefined names; Bald, like LLD 23,
+  collects it. Debug information should not keep code alive or decide
+  whether a link succeeds.
+- Deliberate (decided 12-19, Wild suite): in `-shared`, a call to a name
+  defined only in a discarded COMDAT group imports the name (undefined
+  dynamic symbol, JUMP_SLOT), like LLD 23. GNU ld 2.44 resolves the call to
+  0, a jump to the image base. Executables are rejected by all three. See
+  also the `--unresolved-symbols` entry (GNU ld PR 22126).
 - Accepted difference: a word in writable data that points at a
   copy-relocated symbol (or a canonical PLT entry) gets `R_X86_64_RELATIVE`;
   GNU ld 2.44 and LLD 18 keep it symbolic (`R_X86_64_64` against the
