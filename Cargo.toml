@@ -1402,7 +1402,6 @@ bald-temporal-profile = { path = "crates/bald-temporal-profile", version = "1.0.
 bald-temporal-text = { path = "crates/bald-temporal-text", version = "1.0.0" }
 bald-test-support-alloc = { path = "crates/bald-test-support-alloc" }
 bald-test-support-base = { path = "crates/bald-test-support-base", version = "1.0.0" }
-bald-test-support-dyn-info = { path = "crates/bald-test-support-dyn-info", version = "1.0.0" }
 bald-test-support-par = { path = "crates/bald-test-support-par" }
 bald-test-support-python = { path = "crates/bald-test-support-python", version = "1.0.0" }
 bald-test-support-cli-audit-contracts = { path = "crates/bald-test-support-cli-audit-contracts", version = "1.0.0" }

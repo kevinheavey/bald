@@ -52,7 +52,7 @@ bald-output-dyn-symbols.workspace = true
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }
 bytemuck.workspace = true
 bald-test-support-par.workspace = true
-bald-test-support-dyn-info.workspace = true
+bald-test-support-dyn-info = { path = "../bald-test-support-dyn-info" }
 bald-bumpalloc = { path = "../bald-bumpalloc" }
 bald-input-name = { path = "../bald-input-name" }
 bald-test-support-resolution = { path = "../bald-test-support-resolution" }
