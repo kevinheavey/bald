@@ -74,6 +74,22 @@ pub fn patch(
     let state_map = unsafe { memmap2::Mmap::map(&state_file) }.map_err(|_| "no incremental state")?;
     // A plain-byte patch reads only object names here, and renames them in
     // a checked copy after the link; the general placer checks it first.
+    #[cfg(unix)]
+    {
+        use bald_macho_incr_state::ObjectNames;
+        // Read, not advised: `madvise` faulted them in one at a time (9.5
+        // against 5-6 ms, evicted).
+        let read = |range: Option<(usize, usize)>| {
+            if let Some((at, len)) =
+                range.filter(|&(at, len)| at.checked_add(len).is_some_and(|end| end <= state_map.len()))
+            {
+                let mut buffer = vec![0u8; len];
+                let _ = std::os::unix::fs::FileExt::read_exact_at(&state_file, &mut buffer, at as u64);
+            }
+        };
+        read(ObjectNames::records(&state_map));
+        read(ObjectNames::names_span(&state_map));
+    }
     let state = bald_macho_incr_state::ObjectNames::read(&state_map).ok_or("the incremental state is unreadable")?;
     let file = std::fs::OpenOptions::new()
         .read(true)
@@ -301,6 +317,9 @@ pub fn patch(
         let (mut changed, objects) = match round {
             Round::Ready(changed, objects) => (changed, objects),
             Round::Retry(changed) => {
+                // As for the first round: what the pulled objects' symbol
+                // tables hold can refuse them before they are parsed.
+                pays_symbols(changed.iter().map(|object| symbol_count(object.data)).sum())?;
                 let objects = parse(&changed)?;
                 (changed, objects)
             }

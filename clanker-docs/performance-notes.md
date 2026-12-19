@@ -3423,6 +3423,28 @@ steps, incremental ÷ full 1.073):
   (`bald-macho-patch-snapshot-ahead`), and the plain proof and the
   placer take it. Replay pairs 2-3 and 3-2: patch-load 16-21 to 11-12
   ms, patches 139 to 135 and 150 to 147 ms; relink-check unchanged.
+- Size declines, measured (rust-analyzer replay 0-1, declined on the
+  symbol bound): 298 ms against a plain full link's 230. Of the 68 ms,
+  relink-check (30) is no loss: a patch that is made pays it too (pair
+  2-3 changes as much, 550 MB in 146 files), and the full link records
+  the hashes it made. A link with the cache but no incremental layout
+  costs as much as one with it (282 against 277 ms, fresh cache): the
+  cost is the cache's. What only a decline pays is ~20 ms: patch-load (~9)
+  and finding the changed objects (~8-11). Tried: parsing the state
+  without its checksum (5-6 ms) and checking it only once the bounds
+  pass. Declines took as long and patches longer: the checksum's threads
+  were what faulted the state in, and the work after it faulted it
+  serially instead. Dropped. A retried closure's pulled objects are now
+  costed from their symbol tables' load commands before they are parsed,
+  as the first round's are.
+- Cold rounds: in about one replay round in three the state had been
+  pushed out of memory (7,500 major faults by its checksum) and
+  `ObjectNames::read` took 16-27 ms in ~100 faults. The object records
+  (392 KB) and the span of names they use (1.2 of 89 MB, at the end) are
+  now read with `pread` first: 5-6 ms. `madvise(WILLNEED)` faulted them
+  one at a time (9.5 ms); advising the whole names table read 87 MB.
+  The plain proof also stalls in such rounds (15-17 against 2.5 ms),
+  on the output's pages.
 - The series' wall times exceed a patch's last phase by ~15 ms, in full
   links too. It comes before `main`: after even 0.5 s idle, exec to main
   took bald ~14 ms and a tiny C program ~8, against 2 ms back to back.

@@ -467,18 +467,45 @@ pub struct ObjectNames<'a> {
 }
 
 impl<'a> ObjectNames<'a> {
-    pub fn read(bytes: &'a [u8]) -> Option<Self> {
+    /// The object records [`ObjectNames::read`] reads, as (offset,
+    /// length), from the header alone; then [`ObjectNames::names_span`].
+    /// A build pushes them out of memory between links, and read a page at
+    /// a time they took rust-analyzer's patch 16-27 ms (about a hundred
+    /// faults); asked for together, the system reads them at once.
+    pub fn records(bytes: &[u8]) -> Option<(usize, usize)> {
+        let ((objects, count), _) = Self::tables(bytes)?;
+        Some((objects, count.checked_mul(OBJECT)?))
+    }
+
+    /// The span of the names table that holds the objects' names, read
+    /// from their records (rust-analyzer's: 1.2 of its 89 MB, at the end).
+    pub fn names_span(bytes: &[u8]) -> Option<(usize, usize)> {
+        let ((objects, count), (names, _)) = Self::tables(bytes)?;
+        let records = bytes.get(objects..objects.checked_add(count.checked_mul(OBJECT)?)?)?;
+        let spans = records.as_chunks::<OBJECT>().0.iter().map(|record| {
+            let offset = u32_at(record, 0) as usize;
+            (offset, offset + u32_at(record, 4) as usize)
+        });
+        let (low, high) = spans.fold((usize::MAX, 0), |(low, high), (start, end)| (low.min(start), high.max(end)));
+        (low < high).then(|| (names + low, high - low))
+    }
+
+    fn tables(bytes: &[u8]) -> Option<((usize, usize), (usize, usize))> {
         if bytes.len() < HEADER + CHECKSUM || &bytes[..8] != MAGIC {
             return None;
         }
-        let bytes = &bytes[..bytes.len() - CHECKSUM];
         let table = |index: usize| -> Option<(usize, usize)> {
             Some((
                 usize::try_from(u64_at(bytes, 48 + index * 16)).ok()?,
                 usize::try_from(u64_at(bytes, 56 + index * 16)).ok()?,
             ))
         };
-        let ((objects, count), (names, len)) = (table(4)?, table(TABLES)?);
+        Some((table(4)?, table(TABLES)?))
+    }
+
+    pub fn read(bytes: &'a [u8]) -> Option<Self> {
+        let ((objects, count), (names, len)) = Self::tables(bytes)?;
+        let bytes = &bytes[..bytes.len() - CHECKSUM];
         let names = bytes.get(names..names.checked_add(len)?)?;
         let records = bytes.get(objects..objects.checked_add(count.checked_mul(OBJECT)?)?)?;
         let names = (records.as_chunks::<OBJECT>().0.iter())
