@@ -18,6 +18,7 @@ mod gnu_empty_bss_start_lrodata;
 mod gnu_nobits_orphan_lma_alignment;
 mod gnu_norelro_page_saving;
 mod gnu_orphan_after_created_empty_section;
+mod gnu_property_note_orphan;
 mod gnu_orphan_discard_referenced;
 mod gnu_stack_alignment;
 mod hosted_default_script_fuzzing;

@@ -272,31 +272,44 @@ pub fn default_discard(
         .collect()
 }
 #[cold]
+///
+/// `property_note` is where GNU ld keeps the merged `.note.gnu.property`,
+/// when the output has one: the first input's note that has one (the merge
+/// drops the others), or with no such input a section it makes in the last
+/// input (`None`). Its default script spells the name `.note.gnu-property`,
+/// so that one note is an orphan.
 pub fn report_default(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     files: &[bald_input_types::FileRef<'_>],
     placements: &[&mut [bald_layout_placement::Placement]],
-    handling: OrphanHandling,
-    relocatable: bool,
+    (handling, relocatable): (OrphanHandling, bool),
+    property_note: Option<(usize, Option<usize>)>,
 ) -> anyhow::Result<()> {
     if !matches!(handling, OrphanHandling::Warn | OrphanHandling::Error) {
         return Ok(());
     }
     let mut count = 0;
-    for (file, placed) in files.iter().zip(placements) {
+    let mut report = |file: &bald_input_types::FileRef<'_>, name: &[u8]| {
+        count += 1;
+        let name = String::from_utf8_lossy(name);
+        if handling == OrphanHandling::Error {
+            eprintln!("bald: error: unplaced orphan section `{name}' from `{}`", file.name);
+        } else {
+            diagnostics.warn(format_args!("orphan section `{name}' from `{}`", file.name));
+        }
+    };
+    for (fi, (file, placed)) in files.iter().zip(placements).enumerate() {
         for (index, section) in file.sections.iter().enumerate().skip(1) {
-            if placed[index].out_sec == bald_layout_placement::DROPPED
-                || default_named(file.section_name(section), relocatable, file.e_machine)
+            let name = file.section_name(section);
+            if property_note == Some((fi, Some(index)))
+                || placed[index].out_sec != bald_layout_placement::DROPPED
+                    && !default_named(name, relocatable, file.e_machine)
             {
-                continue;
+                report(file, name);
             }
-            count += 1;
-            let name = String::from_utf8_lossy(file.section_name(section));
-            if handling == OrphanHandling::Error {
-                eprintln!("bald: error: unplaced orphan section `{name}' from `{}`", file.name);
-            } else {
-                diagnostics.warn(format_args!("orphan section `{name}' from `{}`", file.name));
-            }
+        }
+        if property_note == Some((fi, None)) {
+            report(file, b".note.gnu.property");
         }
     }
     if handling == OrphanHandling::Error && count != 0 && !diagnostics.recovering_errors() {

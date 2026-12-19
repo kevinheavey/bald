@@ -121,18 +121,6 @@ pub fn bin_finish<'link>(
         gnu_text_groups,
         prescanned,
     } = core;
-    if !opts.lld
-        && opts.script.is_none()
-        && matches!(opts.orphan_handling, bald_args_elf::OrphanHandling::Warn | bald_args_elf::OrphanHandling::Error)
-    {
-        bald_layout_orphan_diagnostics::report_default(
-            diagnostics,
-            files,
-            &placements,
-            opts.orphan_handling,
-            opts.relocatable,
-        )?;
-    }
     let relocatable = opts.relocatable;
     let scripted = opts.script.is_some();
     let build_id = opts.build_id;
@@ -581,6 +569,22 @@ pub fn bin_finish<'link>(
         osec.size = 16 + size;
         Some(MetadataSection::new(s, gnu_properties))
     };
+    if !opts.lld
+        && opts.script.is_none()
+        && matches!(opts.orphan_handling, bald_args_elf::OrphanHandling::Warn | bald_args_elf::OrphanHandling::Error)
+    {
+        let property_note = gnu_property.is_some().then(|| match property_inputs.first() {
+            Some(first) => Some((first.file().index(), Some(first.section().index()))),
+            None => files.iter().rposition(|file| file.common_storage.is_none()).map(|file| (file, None)),
+        });
+        bald_layout_orphan_diagnostics::report_default(
+            diagnostics,
+            files,
+            &placements,
+            (opts.orphan_handling, opts.relocatable),
+            property_note.flatten(),
+        )?;
+    }
     let sframe = bald_layout_bin_sframe::merge(par, files, &mut placements, &mut outsecs, opts.sframe_relocation)?;
     let discarded = |name: &[u8]| {
         opts.script.and_then(|sc| sc.claim_linker_made(name)) == Some(bald_script_sections::Place::Discard)
