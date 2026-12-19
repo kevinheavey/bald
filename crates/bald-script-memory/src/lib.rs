@@ -176,17 +176,15 @@ impl BaseEnv for MemoryEnv<'_> {
         BaseEnv::dot(&self.constants)
     }
     fn symbol(&self, name: &[u8]) -> Option<u64> {
-        // A script assignment overrides an input definition, which in turn
-        // keeps a PROVIDE from applying.
-        let entry = self.assignments.get_key_value(name);
-        let assigned = entry.and_then(|(_, list)| list.iter().rposition(|&(_, _, provide)| !provide));
-        if assigned.is_none()
-            && let Some(value) = (self.symbols)(name)
-        {
+        // An input definition comes first here (GNU ld 2.44 reads an object's
+        // value for `ORIGIN = sym` even when the script assigns sym), and an
+        // assignment of the symbol keeps a PROVIDE from applying.
+        if let Some(value) = (self.symbols)(name) {
             return Some(value);
         }
         {
-            let (&name, list) = entry?;
+            let (&name, list) = self.assignments.get_key_value(name)?;
+            let assigned = list.iter().rposition(|&(_, _, provide)| !provide);
             // A self-read sees the symbol's previous assignment, or none.
             let ordinal = match self.evaluating.get() {
                 Some((current, ordinal)) if current == name => ordinal.checked_sub(1)?,
