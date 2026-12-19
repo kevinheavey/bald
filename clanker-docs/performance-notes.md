@@ -4232,3 +4232,42 @@ Not landed, and why:
   patch, re-place and full counts. The inspection-byte and size refusals
   stop links before the new repair paths run.
 - `icf-refinement`: +1.5% on chrome-release `--icf=all`, otherwise level.
+
+## Mac-side work on Linux, and live-only pulls for ELF re-placements (Ryzen 9 7950X3D, 2026-12-19)
+
+The December 18-19 Mach-O commits, measured on Linux against d8ceab3720
+(main just before them):
+
+- Cross-built Mach-O full links (rust-analyzer arm64 captures, 41 paired
+  runs): debug wall 0.972, CPU 0.936; release wall 0.970, CPU 0.946;
+  release `--icf=all` wall 0.999, CPU 0.971.
+- ELF series (40 steps; outputs equal): incremental totals ruff 0.979,
+  typst 0.988, rust-analyzer 1.003; full links within ±0.6%. The shared
+  changes are the refusal-cost rule (`bald-elf-replace-spaced`) and the
+  inspection's parallel read of changed inputs.
+
+Which of them ELF lacked (code review): ELF's GC marker, one-pass
+relocation scan, island planning and archive member digests already do
+what the Mach-O commits added. Still open: the GNU-mode common-name scan
+(`common_names::potential`) walks every object's and member's globals on
+one thread, without the per-object `commons()` flag; ELF's state read
+(`Fetching`) starts before the churn proof and is not cancelled when the
+attempt declines; the archive retention proof reads every symbol table
+where the state could prove it first.
+
+Ported: only live sections of an edited object pull in definitions (as
+Mach-O's 88ab1beea4). An edited object's every undefined name counted as
+a reference, so dead code in a Rust codegen unit named functions the link
+had collected, pulled their objects in, and those objects' references
+more: every "the edit reaches N MiB of objects" refusal of the series
+came from these pulls. Under `--gc-sections`, in an executable that
+exports nothing by policy (`gc::Collection::Unknown`), `Reach::live_only`
+walks an edited object from the plan's roots (names the changed objects
+defined in the image, intrinsic roots) and through other changed objects'
+definitions. A name only unreached sections use no longer pulls an object
+the link holds; one an unloaded archive member defines still loads it, as
+a full link loads a member for any reference. Against main 3b8fd18d75:
+ruff 0.941, typst 0.924, rust-analyzer 0.983 (incremental totals, outputs
+equal). Typst's steps 25 and 28-30 re-placed in 117-169 ms instead of
+declining at ~380; rust-analyzer's 7 and 36 likewise (139 against 253 ms).
+The walk adds ~0.5-1 ms to `replace-scan` per re-place.

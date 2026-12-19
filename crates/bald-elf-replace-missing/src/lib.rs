@@ -15,15 +15,18 @@ pub fn tls_runtime(par: &bald_par::Par, image: &Image<'_>, object: &Object<'_>, 
             (object.applied_relocations_of(par, section, image.tls_calls).iter()).any(|r| r.sym as usize == index)
         })
 }
-/// The names that go, those newly used, and those that move to another
-/// changed object's copy.
-pub type Missing = (Vec<Vec<u8>>, Vec<(Vec<u8>, bool)>, Vec<Vec<u8>>);
+/// The names that go, those newly used (whether weakly, and whether a live
+/// section uses them), and those that move to another changed object's copy.
+pub type Missing = (Vec<Vec<u8>>, Vec<(Vec<u8>, bool, bool)>, Vec<Vec<u8>>);
+/// `asked` holds the names already asked about, `asked_dead` those asked
+/// about while only sections no root reached named them: they are asked
+/// again once a live section does.
 pub fn missing<'a>(
     par: &bald_par::Par,
     image: &Image<'_>,
     changed: &[Changed<'a>],
     reach: &mut Reach<'a>,
-    asked: &FxHashSet<Vec<u8>>,
+    (asked, asked_dead): (&FxHashSet<Vec<u8>>, &FxHashSet<Vec<u8>>),
 ) -> Missing {
     reach.extend(par, image, changed);
     let defined = &reach.defined;
@@ -34,17 +37,22 @@ pub fn missing<'a>(
         .collect();
     dropped.sort_unstable();
     dropped.dedup();
-    let names: FxHashSet<_> =
-        reach.references.keys().copied().filter(|name| !defined.contains(name) && !asked.contains(*name)).collect();
+    let dead = (reach.dead.keys().copied())
+        .filter(|name| !reach.references.contains_key(name) && !asked_dead.contains(*name));
+    let names: FxHashSet<_> = (reach.references.keys().copied())
+        .chain(dead)
+        .filter(|name| !defined.contains(name) && !asked.contains(*name))
+        .collect();
     let globals = image.globals(par, &names);
     let imports = image.imports(par, &names);
     let mut needed: Vec<_> = names
         .into_iter()
         .filter_map(|name| {
-            let weak = reach.references[name];
+            let live = reach.references.get(name);
+            let weak = *live.or_else(|| reach.dead.get(name))?;
             ((dropped.binary_search_by(|old| old.as_slice().cmp(name)).is_ok() || !globals.contains_key(name))
                 && imports.get(name).is_none_or(|import| import.weak && !weak))
-            .then(|| (name.to_vec(), weak))
+            .then(|| (name.to_vec(), weak, live.is_some()))
         })
         .collect();
     needed.sort_unstable();
@@ -77,6 +85,15 @@ pub fn missing<'a>(
 #[derive(Default)]
 pub struct Reach<'a> {
     read: usize,
+    /// Whether an object laid out whole names only what its live sections
+    /// use ([`Reach::live_only`]).
+    live_only: bool,
+    /// What objects laid out whole name from sections no root reached yet,
+    /// and whether only weakly.
+    dead: FxHashMap<&'a [u8], bool>,
+    /// The names the changed objects defined in the image: their
+    /// definitions are roots, as `bald_elf_replace_plan` pins them.
+    pinned: FxHashSet<Vec<u8>>,
     defined: FxHashSet<&'a [u8]>,
     /// Those of `defined` a changed object defines strongly.
     strong: FxHashSet<&'a [u8]>,
@@ -98,6 +115,25 @@ fn present(c: &Changed<'_>, section: usize) -> bool {
 }
 
 impl<'a> Reach<'a> {
+    /// A `--gc-sections` executable's reach, which nothing exports by
+    /// policy: an object laid out whole names what the sections its roots
+    /// reach use, as the plan lays out only those. Its other references
+    /// still name what no object of the link holds (a full link extracts a
+    /// member for any reference), but not definitions the link has and
+    /// collected: a Rust edit's codegen units hold much dead code, whose
+    /// references to collected functions pulled their objects in, and
+    /// those objects' references more.
+    pub fn live_only() -> Self {
+        Self { live_only: true, ..Self::default() }
+    }
+
+    fn root(&mut self, at: usize, section: usize, grown: &mut Vec<usize>) {
+        if !self.roots[at].contains(&section) {
+            self.roots[at].push(section);
+            grown.push(at);
+        }
+    }
+
     fn reference(&mut self, name: &'a [u8], weak: bool, queue: &mut Vec<&'a [u8]>) {
         self.references.entry(name).and_modify(|weak_only| *weak_only &= weak).or_insert_with(|| {
             queue.push(name);
@@ -110,7 +146,9 @@ impl<'a> Reach<'a> {
         self.roots.resize(changed.len(), Vec::new());
         self.live.resize(changed.len(), Vec::new());
         let mut queue = Vec::new();
-        for c in changed[start..].iter().filter(|c| c.old.present.is_none()) {
+        let mut grown = Vec::new();
+        let whole = changed.iter().enumerate().skip(start).filter(|(_, c)| c.old.present.is_none());
+        for (at, c) in whole {
             for (i, symbol) in c.object.symbols.iter().enumerate() {
                 if symbol.binding() == STB_LOCAL {
                     continue;
@@ -121,12 +159,47 @@ impl<'a> Reach<'a> {
                     if strong_definition(&c.object, symbol) {
                         self.strong.insert(name);
                     }
+                    if self.live_only {
+                        let section = symbol.shndx as usize;
+                        self.definers.entry(name).or_default().push((at, section));
+                        if self.references.contains_key(name) || self.pinned.contains(name) {
+                            self.root(at, section, &mut grown);
+                        }
+                    }
                 } else if symbol.shndx == u32::from(SHN_UNDEF)
                     && !name.is_empty()
                     && !tls_runtime(par, image, &c.object, i)
                 {
-                    self.reference(name, symbol.binding() == STB_WEAK, &mut queue);
+                    let weak = symbol.binding() == STB_WEAK;
+                    if self.live_only {
+                        self.dead.entry(name).and_modify(|weak_only| *weak_only &= weak).or_insert(weak);
+                    } else {
+                        self.reference(name, weak, &mut queue);
+                    }
                 }
+            }
+            if self.live_only {
+                let object = &c.object;
+                let intrinsic = (0..object.elf.sections.len())
+                    .filter(|&i| !object.ignored_by_patch(i) && object.intrinsic_gc_root(i));
+                for section in intrinsic.collect::<Vec<_>>() {
+                    self.root(at, section, &mut grown);
+                }
+            }
+        }
+        if self.live_only {
+            let pinned: Vec<Vec<u8>> = (changed[start..].iter())
+                .flat_map(|c| c.old.globals.keys())
+                .filter(|name| !self.pinned.contains(name.as_slice()))
+                .cloned()
+                .collect();
+            for name in pinned {
+                for (at, section) in self.definers.get(name.as_slice()).cloned().into_iter().flatten() {
+                    if changed[at].old.present.is_none() {
+                        self.root(at, section, &mut grown);
+                    }
+                }
+                self.pinned.insert(name);
             }
         }
         type Read<'a> = (usize, Vec<&'a [u8]>, Vec<&'a [u8]>, Vec<(&'a [u8], usize)>);
@@ -150,15 +223,13 @@ impl<'a> Reach<'a> {
                 (start + at, defines, strong, absent)
             })
             .collect();
-        let mut grown = Vec::new();
         for (at, defines, strong, absent) in read {
             self.defined.extend(defines);
             self.strong.extend(strong);
             for (name, section) in absent {
                 self.definers.entry(name).or_default().push((at, section));
-                if self.references.contains_key(name) && !self.roots[at].contains(&section) {
-                    self.roots[at].push(section);
-                    grown.push(at);
+                if self.references.contains_key(name) {
+                    self.root(at, section, &mut grown);
                 }
             }
         }

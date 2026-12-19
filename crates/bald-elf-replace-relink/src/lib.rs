@@ -503,6 +503,7 @@ fn place(
         competitors(par, &parsed, &mut changed, &shelf)?;
     }
     let mut checked = complete::sooner::template(changed, &shelf)?;
+    let live_only = attempt.gc.enabled() && attempt.exports.is_none() && !shared;
     let (mut patched, bounds_unused) = 'round: loop {
         let grows = attempt.exports.as_ref().is_some_and(|policy| policy.grows);
         let mut exported = rustc_hash::FxHashSet::default();
@@ -518,7 +519,7 @@ fn place(
             attempt.lld,
         )?;
         let complete::Completed { changed: all, mut unused, wanted } =
-            complete::complete(par, &parsed, checked, &shelf, &tables, grows, &mut gc)?;
+            complete::complete(par, &parsed, checked, &shelf, &tables, grows, &mut gc, live_only)?;
         checked = all;
         let rebound = match &gc {
             complete::gc::Collection::Archive(s) => Some(s.rebound()),

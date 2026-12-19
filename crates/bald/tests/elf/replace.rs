@@ -4521,6 +4521,41 @@ fn asking_more_of_a_member_a_patch_has_placed_is_re_placed() {
     }
 }
 
+/// With `--gc-sections`, only what an edited object's kept sections use
+/// pulls in the objects that define it: a reference only a collected
+/// function makes leaves the definition the link collected where it was
+/// (a Rust edit's codegen units hold much dead code, whose references
+/// pulled objects in, and theirs more). One a kept function makes places
+/// it, and one to an archive member the link did not load loads it, as a
+/// full link loads a member for any reference.
+#[test]
+fn only_kept_sections_of_an_edited_object_pull_in_collected_definitions() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+    let mut t = TestDir::new();
+    let main = t.pie("main.c", MAIN);
+    let lib = |body: &str, dead: &str| {
+        format!(
+            "int helper(int), loaded(int);\nint value(int x) {{ return {body}; }}\n\
+             int unused(int x) {{ return {dead}; }}\n{GREET}"
+        )
+    };
+    let helper = t.pie("helper.c", "int helper(int x) { return x * 7; }\nint other(int x) { return x; }\n");
+    let member = "#include <stdio.h>\n__attribute__((constructor)) static void hello(void) { puts(\"loaded\"); }\n\
+                  int loaded(int x) { return x + 100; }\n";
+    let archive = pie_archive(&mut t, "loaded", member);
+    let inputs = initial_link([main, t.pie("lib.c", &lib("x + 1", "x")), helper, archive], &t);
+    t.pie("lib.c", &lib("x + 2", "helper(x)"));
+    relink_reporting(&t, &inputs, "replace", "1 objects changed, 0 added from unchanged inputs");
+    t.pie("lib.c", &lib("helper(x)", "helper(x)"));
+    relink_reporting(&t, &inputs, "replace", "1 objects changed, 1 added from unchanged inputs");
+    t.pie("lib.c", &lib("helper(x)", "loaded(x)"));
+    let (_, log) = link(&t, &inputs, false);
+    assert!(stdout(&t.path("out"), &[]).starts_with("loaded\n"), "{log}");
+    let (fresh, _) = link(&t, &inputs, true);
+    assert_eq!(stdout(&t.path("out"), &[]), stdout(&fresh, &[]), "{log}");
+    assert_loads_like(&t.path("out"), &fresh);
+}
+
 /// A function that moves takes the objects that call it with it, one a
 /// patch placed in part among them (an unchanged object given a section
 /// the link had collected), in an earlier patch or in this one: it is laid

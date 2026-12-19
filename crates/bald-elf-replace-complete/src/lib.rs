@@ -49,7 +49,9 @@ pub struct Completed<'a> {
     /// The names they use that no object of the link defines.
     pub wanted: FxHashSet<Vec<u8>>,
 }
-/// Add unchanged objects needed by new references.
+/// Add unchanged objects needed by new references: with `live_only`, those
+/// that sections the patch lays out use ([`bald_elf_replace_missing::Reach::live_only`]).
+#[expect(clippy::too_many_arguments, reason = "the attempt's inputs, its policy and the Par its work runs on")]
 pub fn complete<'a>(
     par: &bald_par::Par,
     image: &Image<'_>,
@@ -58,6 +60,7 @@ pub fn complete<'a>(
     tables: &std::cell::OnceCell<Tables<'a>>,
     unexports: bool,
     gc: &mut gc::Collection<'a>,
+    live_only: bool,
 ) -> Result<Completed<'a>, String> {
     let (loaded, state) = (shelf.loaded, shelf.state);
     sooner::check_arrays(image, &changed)?;
@@ -70,10 +73,17 @@ pub fn complete<'a>(
     let mut unused = FxHashSet::default();
     let mut wanted = FxHashSet::default();
     let mut asked: FxHashSet<Vec<u8>> = FxHashSet::default();
-    let mut reach = bald_elf_replace_missing::Reach::default();
+    let mut asked_dead: FxHashSet<Vec<u8>> = FxHashSet::default();
+    let mut reach = match gc {
+        gc::Collection::Unknown if live_only => bald_elf_replace_missing::Reach::live_only(),
+        gc::Collection::Unknown | gc::Collection::Direct(_) | gc::Collection::Archive(_) => {
+            bald_elf_replace_missing::Reach::default()
+        }
+    };
     loop {
-        let (dropped, needed, moved) = bald_elf_replace_missing::missing(par, image, &changed, &mut reach, &asked);
-        let fresh: FxHashSet<Vec<u8>> = (dropped.iter().chain(needed.iter().map(|(n, _)| n)).chain(&moved))
+        let (dropped, needed, moved) =
+            bald_elf_replace_missing::missing(par, image, &changed, &mut reach, (&asked, &asked_dead));
+        let fresh: FxHashSet<Vec<u8>> = (dropped.iter().chain(needed.iter().map(|(n, ..)| n)).chain(&moved))
             .filter(|name| !asked.contains(*name))
             .cloned()
             .collect();
@@ -93,7 +103,7 @@ pub fn complete<'a>(
         let keys: FxHashSet<String> = changed.iter().map(|c| c.key.clone()).collect();
         // Names that go which nothing else names, defined or not, are used
         // by nothing: the cache's records say so, with no input read.
-        if needed.iter().all(|(name, _)| !fresh.contains(name)) && shelf.named(par, &fresh, &keys).is_empty() {
+        if needed.iter().all(|(name, ..)| !fresh.contains(name)) && shelf.named(par, &fresh, &keys).is_empty() {
             unused.extend(fresh.into_iter().filter(|name| moved.binary_search(name).is_err()));
             continue;
         }
@@ -147,9 +157,17 @@ pub fn complete<'a>(
                 pulled.push(index);
             }
         }
-        for (name, weak) in needed.iter().filter(|(name, _)| fresh.contains(name)) {
+        for (name, weak, live) in needed.iter().filter(|(name, ..)| fresh.contains(name)) {
             if let Some(input) = &seen.incomplete {
                 return Err(format!("{} is newly used, and {input} is unreadable", lossy(name)));
+            }
+            // Only sections the patch does not lay out name it, and an
+            // object the link holds defines it: a full link collects that
+            // definition again. A live section that names it later asks again.
+            if !live && seen.defined.get(name).is_some_and(|&i| held[i].selected) {
+                asked.remove(name);
+                asked_dead.insert(name.clone());
+                continue;
             }
             // No object defines it: a shared library must, which
             // `transitions` finds out with the other binding changes.
