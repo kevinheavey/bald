@@ -284,6 +284,24 @@ def scrubbed_object(args, digest: str, size: int) -> tuple[str, int]:
     return _SCRUBBED[digest]
 
 
+def stored_scanned(args, path: Path) -> tuple[str, int]:
+    """store_file for an object first stored here (a runtime root's
+    binpkg), scanned for build-host details and recorded in the scan
+    directory like scan-host-details.py's own results."""
+    digest, size = store_file(args.store, path)
+    if digest not in HOST_SCANNED:
+        _, hits = HOST.scan_one(str(args.store / digest[:2] / f"{digest}.zst"))
+        with open(args.host_scan / "hits.tsv", "a") as hf:
+            for k, loc in sorted(hits):
+                hf.write(f"{digest}\t{k}\t{loc}\n")
+        with open(args.host_scan / "scanned.txt", "a") as sf:
+            sf.write(digest + "\n")
+        HOST_SCANNED.add(digest)
+        if hits:
+            HOST_HITS[digest] = set(hits)
+    return digest, size
+
+
 def load_smoke_check():
     spec = importlib.util.spec_from_file_location("smoke_check", Path(__file__).resolve().parent / "smoke-check.py")
     module = importlib.util.module_from_spec(spec)
@@ -520,8 +538,8 @@ def add_runtime(args, pkg_dirs, case_rows, exclusions, obj_users, obj_size, pkg_
             continue
         if base_digest is None:
             base_digest, base_size = base_object(args.store, args.work / "base", args.work / "scratch")
-        own = [store_file(args.store, g) for g in gpkgs]
-        dep_objs = [(cpv, *store_file(args.store, path)) for cpv, path in deps.items()]
+        own = [stored_scanned(args, g) for g in gpkgs]
+        dep_objs = [(cpv, *stored_scanned(args, path)) for cpv, path in deps.items()]
         host = [c for c, d in [*((done["cpv"], d) for d, _ in own), *((c, d) for c, d, _ in dep_objs)]
                 if d in HOST_HITS and not metadata_only(HOST_HITS[d])]
         if host:
