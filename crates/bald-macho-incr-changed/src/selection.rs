@@ -1,6 +1,7 @@
 //! Edits that may stop selecting an already linked archive member.
 
-use crate::Changed;
+use crate::{ArchiveMember, Changed};
+use bald_macho_incr_retention::{Archive, Member, Unit, slow::Inputs};
 use bald_id::NonMaxU32;
 use bald_macho_incr_state::StateView;
 use bald_macho_input::MachoObject;
@@ -17,7 +18,7 @@ pub fn check(
     changed: &[Changed],
     parsed: &[MachoObject<'_>],
     removed: &[usize],
-    inputs: crate::reachability::Inputs<'_, '_>,
+    (inputs, archives): (Inputs<'_, '_>, &[(String, Vec<ArchiveMember>)]),
     required: &[&str],
     candidates: bool,
 ) -> Result<bool, String> {
@@ -27,7 +28,7 @@ pub fn check(
     if result.is_err()
         && !weak
         && possibly_retained(state, changed, parsed, removed, required)
-        && crate::reachability::retained(par, state, inputs, required, &[], changed).is_some()
+        && prove(par, state, (inputs, archives), required, &[], changed).is_some()
     {
         return Ok(false);
     }
@@ -39,13 +40,34 @@ pub fn check(
 pub fn retained(
     par: &bald_par::Par,
     state: &StateView<'_>,
-    inputs: crate::reachability::Inputs<'_, '_>,
+    inputs: (Inputs<'_, '_>, &[(String, Vec<ArchiveMember>)]),
     required: &[&str],
     removed: &[usize],
     changed: &[Changed],
 ) -> Result<(), String> {
-    (crate::reachability::retained(par, state, inputs, required, removed, changed))
+    (prove(par, state, inputs, required, removed, changed))
         .ok_or_else(|| "an archive demand disappeared; selection must be replanned".into())
+}
+
+fn prove(
+    par: &bald_par::Par,
+    state: &StateView<'_>,
+    (inputs, archives): (Inputs<'_, '_>, &[(String, Vec<ArchiveMember>)]),
+    required: &[&str],
+    gone: &[usize],
+    changed: &[Changed],
+) -> Option<()> {
+    let archives: Vec<Archive<'_>> = (archives.iter())
+        .map(|(path, members)| Archive {
+            path,
+            members: (members.iter())
+                .map(|m| Member { name: &m.name, providers: m.providers.as_slice(), autolink: m.loading.autolink })
+                .collect(),
+        })
+        .collect();
+    let units: Vec<Unit<'_>> =
+        changed.iter().map(|object| Unit { index: object.index, name: &object.name, data: object.data }).collect();
+    bald_macho_incr_retention::retained(par, state, inputs, &archives, required, gone, &units)
 }
 
 fn unchanged(

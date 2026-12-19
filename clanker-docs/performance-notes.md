@@ -3273,6 +3273,26 @@ steps, incremental ÷ full 1.073):
   passes twice its length encoded whole. rust-analyzer replay 2→3 (13
   changed exports): patch-exports 57 to 7 ms, patch 235 to ~165 ms,
   exports equal to the whole encoding's (`dyld_info -exports`).
+- Next the reachability proof (`selection::check`, `retained`), which
+  read every archive's members' symbol tables and resolved a million
+  references (rust-analyzer 38 ms: mapping and parsing 7, scans 7, the
+  provider map 13, serial, edges 10). `bald-macho-incr-retention` now
+  proves it first from what the state and snapshot hold: the state's
+  resolved references and definers, the snapshot's hashes of what each
+  left-out member defines (`Changes.archives` for changed archives), and
+  the changed objects' symbol tables. It may prove less than the full
+  proof, which then decides, but never more: run beside the full proof
+  over the rust-analyzer series, the 35 proofs agreed. A gone member is
+  not in its archive any more (`changed_objects` calls a member gone
+  only then), so its names are not left out; counting them failed every
+  proof where rustc moved items between codegen units. Renames do not
+  matter to it. rust-analyzer replay: patch-selection 46 to ~17 ms (2→3),
+  patch-retained 46 to 11 ms (0→1).
+- `patch-linkedit` (~26 ms on rust-analyzer) walks the whole symbol
+  table serially; its loop over the locals took ~10 ms. Checking in
+  parallel first which entries could be stale (most lie in no changed
+  atom and need no name) did not change the phase's time, and was
+  dropped.
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about

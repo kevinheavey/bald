@@ -257,7 +257,7 @@ pub fn patch(
         &changed,
         &parsed,
         &removed,
-        (request.context, &snapshot, changes, &renamed),
+        ((request.context, &snapshot, changes, &renamed), &archives),
         &required,
         !candidates.is_empty(),
     )?;
@@ -398,7 +398,7 @@ pub fn patch(
     };
     phase("patch-closure");
     if reachability {
-        let inputs = (request.context, &snapshot, changes, &renamed[..]);
+        let inputs = ((request.context, &snapshot, changes, &renamed[..]), &archives[..]);
         bald_macho_incr_changed::selection::retained(par, &state, inputs, &required, &removed, &changed)?;
     }
     phase("patch-retained");

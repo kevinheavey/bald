@@ -11666,6 +11666,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-load",
  "bald-macho-driver-ld64",
+ "bald-macho-incr-retention",
  "bald-macho-incr-state",
  "bald-macho-input",
  "bald-macho-patch-snapshot",
@@ -12003,6 +12004,23 @@ dependencies = [
  "bald-macho-read",
  "bald-macho-reloc-target",
  "bald-macho-types",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-incr-retention"
+version = "1.0.0"
+dependencies = [
+ "bald-ar",
+ "bald-fast-relink-plan",
+ "bald-input-archive",
+ "bald-input-fingerprint",
+ "bald-input-load",
+ "bald-macho-incr-state",
+ "bald-macho-input",
+ "bald-macho-patch-snapshot",
+ "bald-par",
+ "bald-rayon",
  "rustc-hash",
 ]
 

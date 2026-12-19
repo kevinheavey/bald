@@ -7,7 +7,6 @@ use bald_macho_patch_snapshot::record::{member_name, selection_digest};
 use bald_macho_patch_snapshot::{MemberKind, Snapshot};
 
 mod churn;
-mod reachability;
 pub mod selection;
 
 /// A changed object: which recorded object it replaces, and its new name

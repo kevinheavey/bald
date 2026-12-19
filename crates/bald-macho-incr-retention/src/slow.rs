@@ -32,7 +32,7 @@ pub fn retained(
     (context, snapshot, changes, renamed): Inputs<'_, '_>,
     required: &[&str],
     gone: &[usize],
-    changed: &[crate::Changed],
+    changed: &[crate::Unit<'_>],
 ) -> Option<()> {
     // Membership alone cannot certify the winning copy if extraction order
     // could change which of several weak definitions is first.
@@ -47,7 +47,7 @@ pub fn retained(
     if indices.len() != named.count() {
         return None;
     }
-    indices.extend(changed.iter().map(|object| (object.name.as_str(), object.index)));
+    indices.extend(changed.iter().map(|object| (object.name, object.index)));
     let count = (changed.iter().map(|object| object.index + 1)).fold(state.object_count(), usize::max);
     let current: FxHashMap<_, _> = renamed.iter().map(|(old, new)| (old.as_str(), new.as_str())).collect();
     let previous: FxHashMap<_, _> = renamed.iter().map(|(old, new)| (new.as_str(), old.as_str())).collect();
