@@ -3,7 +3,7 @@ use bald_native_types::{CliFailure, Completion, Invocation, LinkRequest, NativeB
 
 /// Run one link, detecting its format when the invocation leaves it unspecified.
 pub fn link(argv: &[&str], invocation: Invocation) -> Result<Completion, CliFailure> {
-    bald_native_runtime::link(argv, invocation, None, &Universal)
+    bald_dso_gnu_hash::retrying_without_tables(|| bald_native_runtime::link(argv, invocation, None, &Universal))
 }
 
 struct Universal;

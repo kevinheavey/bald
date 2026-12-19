@@ -4,7 +4,9 @@ use bald_native_types::{CliFailure, Completion, Invocation, LinkRequest, NativeB
 
 /// Link ELF inputs through the shared invocation runtime.
 pub fn link(argv: &[&str], invocation: Invocation) -> Result<Completion, CliFailure> {
-    bald_native_runtime::link(argv, invocation, Some(InputFormat::Elf), &Backend)
+    bald_dso_gnu_hash::retrying_without_tables(|| {
+        bald_native_runtime::link(argv, invocation, Some(InputFormat::Elf), &Backend)
+    })
 }
 
 pub struct Backend;

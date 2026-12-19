@@ -545,7 +545,19 @@ pub fn run<'link>(
         ld_lld: resolve.symbols.ld_lld,
         debug: pre_layout.strip_debug,
     };
-    bald_resolve_run::diagnose_live_undefined(par, diag, &mut resolution, diagnostic_inputs)?;
+    if let Err(error) = bald_resolve_run::diagnose_live_undefined(par, diag, &mut resolution, diagnostic_inputs) {
+        // A library edited after linking can keep a stale `.gnu.hash`; GNU ld
+        // and LLD read `.dynsym` and bind the name, so the link runs again
+        // without the tables (`bald_dso_gnu_hash::retrying_without_tables`).
+        let undefined = (resolution.undefined.iter().map(|global| global.index()))
+            .chain(resolution.undefined_tail..resolution.globals.len())
+            .map(|index| &resolution.globals[index])
+            .filter(|global| global.rank == resolve_types::RANK_UNDEF);
+        if undefined.into_iter().any(|global| dsos.iter().any(|dso| dso.defs.table_misses(global.name()))) {
+            bald_dso_gnu_hash::distrust_tables();
+        }
+        return Err(error);
+    }
     if let Some(before) = before_gc {
         let file = gc.collected_sections_file.map(std::fs::File::create).transpose()?;
         // GNU ld reports through its error handler, so to stderr.

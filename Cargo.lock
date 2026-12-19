@@ -2786,6 +2786,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
+ "bald-dso-gnu-hash",
  "bald-dso-selection-policy",
  "bald-dynamic",
  "bald-elf-absolute-assignments",
@@ -2836,6 +2837,7 @@ dependencies = [
  "bald-args-native",
  "bald-args-script",
  "bald-driver-reports",
+ "bald-dso-gnu-hash",
  "bald-elf-driver",
  "bald-elf-driver-inputs",
  "bald-error",
@@ -13276,6 +13278,7 @@ dependencies = [
  "bald-args-spelling",
  "bald-bumpalloc",
  "bald-driver-options",
+ "bald-dso-gnu-hash",
  "bald-elf-frontend",
  "bald-error-core",
  "bald-input-format",

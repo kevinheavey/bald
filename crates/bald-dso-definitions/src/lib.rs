@@ -553,6 +553,14 @@ impl<'link> Definitions<'link> {
         Some(source.lookup.find(name))
     }
 
+    /// Whether the library's `.gnu.hash` misses `name` though its symbols
+    /// define it: a stale table. Builds the eager map, so only for a link
+    /// that is failing anyway.
+    pub fn table_misses(&self, name: &[u8]) -> bool {
+        self.source.as_deref().is_some_and(|source| source.lookup.hashed() && source.lookup.find(name).is_none())
+            && self.map().contains_key(name)
+    }
+
     /// [`Definitions::contains_key`] with `name`'s [`name_hash`], for a
     /// caller that asks many libraries about one name.
     pub fn contains_key_hashed(&self, name: &[u8], hash: u32) -> bool {

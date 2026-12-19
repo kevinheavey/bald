@@ -194,16 +194,15 @@ reference linkers and known limitations.
   can leave the headers out of every LOAD (wild's `linker-script.c` test
   starts SECTIONS at 0): GNU ld links that library without an interpreter,
   and keeping one failed the link.
-- Known difference: bald looks a shared library's definitions up through its
-  `.gnu.hash`, as the runtime loader does, when the table covers every
-  visible definition. A library whose names were edited after it was linked
-  keeps stale hashes, so bald reports the edited name undefined. GNU ld and
-  LLD scan `.dynsym` and bind it, though the loader would not find it at run
-  time. Go's `TestBadSymbol` (cmd/go) patches a cgo symbol name in `cbad.so`
-  this way. Its test still passes, since it expects the build to fail.
-  Checking every table would hash each library's names on every link. A
-  retry on the undefined-symbol path would be free on links that succeed,
-  but there is no such path yet.
+- A shared library's definitions are looked up through its `.gnu.hash`, as
+  the runtime loader does, when the table covers every visible definition. A
+  library whose names were edited after it was linked keeps stale hashes (Go's
+  cmd/go `TestBadSymbol` patches a cgo symbol name in `cbad.so`); GNU ld and
+  LLD scan `.dynsym` and bind the edited name. When a link is about to fail
+  on an undefined name that a library's `.dynsym` defines but its table
+  misses, bald stops trusting the tables for the process and runs the link
+  once more (`bald_dso_gnu_hash::retrying_without_tables`). Links that
+  succeed do no extra work; warnings from the failed attempt print twice.
 - Deliberate difference: a position-dependent executable with no
   shared-library inputs gets no `.interp` or PT_INTERP from
   `--dynamic-linker PATH` (also with `-static`, `-Bstatic` or

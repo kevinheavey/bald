@@ -45,6 +45,7 @@ mod relro_matrix;
 mod retpoline;
 mod script_symbols;
 mod size_got32;
+mod stale_gnu_hash;
 mod symbol_policy;
 mod symbol_versioning;
 mod textrel;

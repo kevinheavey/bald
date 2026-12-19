@@ -38,6 +38,7 @@ bald-gc-mark.workspace = true
 bald-gc-pre.workspace = true
 bald-gc-start-stop.workspace = true
 bald-dynamic.workspace = true
+bald-dso-gnu-hash.workspace = true
 bald-input-types.workspace = true
 bald-input-load.workspace = true
 bald-input-cache-state.workspace = true

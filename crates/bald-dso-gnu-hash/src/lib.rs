@@ -92,6 +92,26 @@ impl<'a> GnuHash<'a> {
     }
 }
 
+/// Whether this process still answers lookups through `.gnu.hash` tables: 0
+/// trusts them, 1 distrusts them with a link still to retry, 2 distrusts them
+/// after the retry began.
+static TABLES: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// A library's table missed a name its `.dynsym` defines (a name edited after
+/// linking leaves a stale hash): later lookups in this process scan instead.
+pub fn distrust_tables() {
+    let _ = TABLES.compare_exchange(0, 1, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Run `link`, and once more if it failed after [`distrust_tables`]: the
+/// retry scans each library's `.dynsym`, as GNU ld and LLD do.
+pub fn retrying_without_tables<T, E>(mut link: impl FnMut() -> Result<T, E>) -> Result<T, E> {
+    let result = link();
+    let retry =
+        || TABLES.compare_exchange(1, 2, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
+    if result.is_err() && retry().is_ok() { link() } else { result }
+}
+
 /// Lookups over one library's dynamic symbols.
 #[derive(Clone, Copy)]
 pub struct Lookup<'a> {
@@ -122,7 +142,8 @@ impl<'a> Lookup<'a> {
     ) -> Self {
         let mut lookup = Lookup { syms, strtab, versym, versions, first_global, sparc: machine == EM_SPARCV9, hash };
         lookup.hash = hash.filter(|hash| {
-            !(0..hash.symoffset().min(syms.len())).any(|index| lookup.visible(index).is_some())
+            TABLES.load(std::sync::atomic::Ordering::Relaxed) == 0
+                && !(0..hash.symoffset().min(syms.len())).any(|index| lookup.visible(index).is_some())
                 && memchr::memchr(b'@', strtab).is_none()
         });
         lookup
