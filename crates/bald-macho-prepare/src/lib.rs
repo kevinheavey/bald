@@ -315,13 +315,15 @@ pub fn prepare<'link>(
         if !forced_weak {
             weak_imports.remove(&target);
         }
-        if globals.contains_key(&id) || commons.contains_key(&id) || import_aliases.contains_key(&id) {
+        if globals.contains_key(&id) || commons.contains_key(&id) {
             continue;
         }
         if name.starts_with(b"___dtrace_") {
             continue;
         }
-        if let std::collections::hash_map::Entry::Vacant(slot) = dylib_plan.import_ordinal.entry(id) {
+        // An alias imports its base, which must itself be imported or allowed
+        // to stay undefined.
+        if let std::collections::hash_map::Entry::Vacant(slot) = dylib_plan.import_ordinal.entry(target) {
             if bald_macho_names::unreported_undefined(name) {
                 if args.undefined.dynamic() {
                     slot.insert(DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP)));
