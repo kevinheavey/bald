@@ -75,6 +75,7 @@ pub fn fold(par: &bald_par::Par, objects: &[MachoObject], candidates: Candidates
             },
         )
     };
+    folds.reserve(classes.iter().enumerate().filter(|&(i, &representative)| i != representative as usize).count());
     for (i, &representative) in classes.iter().enumerate() {
         if i != representative as usize {
             folds.insert(atoms[i], atoms[representative as usize]);

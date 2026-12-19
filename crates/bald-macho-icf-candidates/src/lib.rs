@@ -271,8 +271,8 @@ pub fn build(
         })
         .collect();
 
-    let metadata: Vec<_> = objects
-        .iter()
+    let metadata: Vec<_> = par
+        .iter(objects)
         .map(|object| {
             let mut present = false;
             let mut exceptions = false;
@@ -309,18 +309,24 @@ pub fn build(
     // A unique code hash cannot fold. Hash collisions only add work:
     // the final partition still compares code and metadata exactly.
     let unwind = if has_metadata {
-        let mut seen = FxHashSet::default();
-        let mut shared = FxHashSet::default();
+        // Whether each candidate's code hash repeats: found by sorting the
+        // hashes, on all threads, rather than through a set on one.
+        let mut shared = vec![false; prepared.len()];
         let uniform = prepared.windows(2).all(|pair| pair[0].0 == pair[1].0);
         if !uniform {
-            for &(seed, _) in &prepared {
-                if !seen.insert(seed) {
-                    shared.insert(seed);
+            let mut seeds: Vec<(u64, u32)> =
+                par.iter(&prepared).enumerate().map(|(index, &(seed, _))| (seed, index as u32)).collect();
+            par.sort_unstable(&mut seeds);
+            let mut any = false;
+            for run in seeds.chunk_by(|a, b| a.0 == b.0).filter(|run| run.len() > 1) {
+                any = true;
+                for &(_, index) in run {
+                    shared[index as usize] = true;
                 }
             }
             // Metadata can only split code classes. With no repeated code
             // hash, neither unwind scanning nor exact partitioning can fold.
-            if shared.is_empty() {
+            if !any {
                 return None;
             }
         }
@@ -328,7 +334,7 @@ pub fn build(
             .iter(objects)
             .enumerate()
             .map(|(oi, object)| {
-                if uniform || per_object[oi].iter().all(|&si| shared.contains(&prepared[ids[oi][si] as usize].0)) {
+                if uniform || per_object[oi].iter().all(|&si| shared[ids[oi][si] as usize]) {
                     return unwind::scan::<false>(
                         object,
                         &per_object[oi],
@@ -340,7 +346,7 @@ pub fn build(
                 let code: Vec<_> = per_object[oi]
                     .iter()
                     .copied()
-                    .filter(|&si| shared.contains(&prepared[ids[oi][si] as usize].0))
+                    .filter(|&si| shared[ids[oi][si] as usize])
                     .collect();
                 unwind::scan::<true>(object, &code, ObjectId::from_usize_unchecked(oi), bindings, &ids[oi])
             })

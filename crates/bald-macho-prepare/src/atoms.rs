@@ -145,6 +145,7 @@ pub fn plan(
                 literals.extend(folds);
                 literals
             } else {
+                folds.reserve(literals.len());
                 for (atom, representative) in literals {
                     folds.entry(atom).or_insert(representative);
                 }
