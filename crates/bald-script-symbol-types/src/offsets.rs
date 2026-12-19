@@ -95,9 +95,13 @@ impl DotSections {
         match self.finals.get_mut(&name) {
             Some(slot) if self.defer => *slot = owner,
             // A later assignment that already replaced the waiting `.` keeps
-            // its own section (`m = .; m = m + 0;` is absolute in GNU ld).
+            // its own section (`m = .; m = m + 0;` is absolute in GNU ld). A
+            // provisional dot owner, as in an empty body, still moves on.
             _ => {
-                if symbols.get(&name).is_none_or(|section| *section == SymbolSection::Dot) {
+                if symbols
+                    .get(&name)
+                    .is_none_or(|section| matches!(section, SymbolSection::Dot | SymbolSection::DotIn(_)))
+                {
                     symbols.insert(name, owner);
                 }
             }
