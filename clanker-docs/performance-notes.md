@@ -3305,6 +3305,17 @@ steps, incremental ÷ full 1.073):
   static bound is 6% (5k floor), checked first against the changed
   objects' symbol counts from their load commands, before they are
   parsed (a typst decline spent ~40 ms parsing and selecting).
+  Against the learned limit's build: rust-analyzer 0.990, typst 0.971,
+  ruff 0.979, full links unchanged, outputs equal; from before the
+  splice, about 0.885, 0.949 and 0.979.
+- A decline still adds 70-350 ms to rust-analyzer's full link when it
+  comes after `patch-load` has started work: that link's parse then ran
+  at 1.2-1.8 CPUs (50-160 ms against ~40 at 3.9), and sometimes
+  `macho-commands` waited 100+ ms at under one CPU. Declines before it
+  (the paused attempts) parsed in ~22 ms at 3.4-3.9 CPUs. What the patch
+  started is suspected: the APFS clone of the output it prepares
+  (`prepare_signed_patch`), which a decline waits for and deletes, and
+  the read-ahead of the output's ranges.
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about
