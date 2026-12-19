@@ -197,9 +197,9 @@ pub fn check<'link>(
     let loads: Vec<(u32, u64)> = match layout.script_phdrs {
         Some(phdrs) => (phdrs.iter())
             .filter(|phdr| phdr.p_type == bald_elf_types::PT_LOAD)
-            .map(|phdr| (phdr.p_flags, phdr.p_vaddr))
+            .map(|phdr| (phdr.p_flags, phdr.p_memsz))
             .collect(),
-        None => (layout.segments.iter()).map(|segment| (segment.flags, segment.vaddr)).collect(),
+        None => (layout.segments.iter()).map(|segment| (segment.flags, segment.memsz)).collect(),
     };
     check_rwx_segments(&loads, post_layout.rwx_segments, diagnostics)?;
     if let Some(phdrs) = layout.script_phdrs {
@@ -419,11 +419,10 @@ fn check_rwx_segments(loads: &[(u32, u64)], options: RwxSegmentOptions<'_>, diag
     if !options.warn {
         return Ok(());
     }
-    for &(flags, vaddr) in loads {
-        if flags & (bald_elf_types::PF_W | bald_elf_types::PF_X) != bald_elf_types::PF_W | bald_elf_types::PF_X {
-            continue;
-        }
-        let what = format!("{}: LOAD segment at {:#x} has RWX permissions", options.output.display(), vaddr);
+    // As BFD's elf.c: once, for a nonempty LOAD readable, writable and executable.
+    let rwx = bald_elf_types::PF_R | bald_elf_types::PF_W | bald_elf_types::PF_X;
+    if loads.iter().any(|&(flags, memsz)| memsz != 0 && flags & rwx == rwx) {
+        let what = format!("{} has a LOAD segment with RWX permissions", options.output.display());
         if options.error {
             anyhow::bail!("{what}");
         }
