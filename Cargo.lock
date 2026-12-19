@@ -1843,10 +1843,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-demangle-tables"
-version = "1.0.0"
-
-[[package]]
 name = "bald-driver-option-bounds"
 version = "1.0.0"
 
@@ -6946,9 +6942,6 @@ dependencies = [
 [[package]]
 name = "bald-itanium-demangle-ast"
 version = "3.0.0"
-dependencies = [
- "bald-demangle-tables",
-]
 
 [[package]]
 name = "bald-itanium-demangle-expr"
@@ -13373,9 +13366,6 @@ dependencies = [
 [[package]]
 name = "bald-msvc-syntax"
 version = "1.0.0"
-dependencies = [
- "bald-demangle-tables",
-]
 
 [[package]]
 name = "bald-name-routes"

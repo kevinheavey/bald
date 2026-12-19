@@ -179,7 +179,6 @@ bald-ctf-write = { path = "crates/bald-ctf-write", version = "1.0.0" }
 bald-debug-compress = { path = "crates/bald-debug-compress", version = "9.0.0" }
 bald-debug-probe = { path = "crates/bald-debug-probe", version = "1.0.0" }
 bald-demangle = { path = "crates/bald-demangle", version = "1.0.0" }
-bald-demangle-tables = { path = "crates/bald-demangle-tables", version = "1.0.0" }
 bald-driver-options = { path = "crates/bald-driver-options", version = "3.1.0" }
 bald-driver-option-bounds = { path = "crates/bald-driver-option-bounds", version = "1.0.0" }
 bald-driver-options-trie = { path = "crates/bald-driver-options-trie", version = "1.1.0" }

@@ -4,8 +4,11 @@
 
 pub mod filter;
 
-// Immutable built-in policies use one byte blob and integer spans.
-include!(concat!(env!("OUT_DIR"), "/exclusions.rs"));
+mod exclusions;
+use exclusions::{
+    EXCLUDED_I386_SYMBOLS, EXCLUDED_LIBRARIES, EXCLUDED_OBJECTS, EXCLUDED_PREFIXES, EXCLUDED_SUFFIXES,
+    EXCLUDED_SYMBOLS, NAMES, TEXT,
+};
 fn text((at, len): (u16, u8)) -> &'static str {
     &TEXT[usize::from(at)..usize::from(at) + usize::from(len)]
 }
