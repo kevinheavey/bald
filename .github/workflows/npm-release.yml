@@ -114,7 +114,7 @@ jobs:
         if: endsWith(matrix.platform, '-gnu')
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang-18 llvm-18-dev
+          sudo apt-get install -y -o Dpkg::Options::=--force-unsafe-io build-essential clang-18 llvm-18-dev
           echo 'LLVM_CONFIG=/usr/bin/llvm-config-18' >> "$GITHUB_ENV"
           echo 'CLANG=/usr/bin/clang-18' >> "$GITHUB_ENV"
       - name: macOS LLVM SDK
@@ -142,14 +142,47 @@ jobs:
           echo "LLVM_CONFIG=$prefix/bin/llvm-config.exe" >> "$GITHUB_ENV"
           echo "CLANG=$prefix/bin/clang.exe" >> "$GITHUB_ENV"
           echo "$prefix/bin" >> "$GITHUB_PATH"
+      - name: Install sccache
+        if: ${{ !endsWith(matrix.platform, '-musl') }}
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.16.0
+          disable_annotations: true
+      - name: Restore compiler cache
+        id: compiler-cache
+        if: ${{ !endsWith(matrix.platform, '-musl') }}
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/npm-release-sccache
+          key: npm-release-sccache-v1-${{ matrix.platform }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ needs.plan.outputs.sha }}
+          restore-keys: |
+            npm-release-sccache-v1-${{ matrix.platform }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start compiler cache
+        id: start-cache
+        if: ${{ !endsWith(matrix.platform, '-musl') }}
+        shell: bash
+        env:
+          SCCACHE_CACHE_SIZE: 2G
+          SCCACHE_IDLE_TIMEOUT: '0'
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/npm-release-sccache"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          echo "SCCACHE_CACHE_SIZE=2G" >> "$GITHUB_ENV"
+          echo "SCCACHE_IDLE_TIMEOUT=0" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Build native linkers and verify LTO
         if: ${{ !endsWith(matrix.platform, '-musl') }}
         shell: bash
         env:
           PLATFORM: ${{ matrix.platform }}
+          CARGO_INCREMENTAL: '0'
+          RUSTC_WRAPPER: sccache
         run: |
           if [ "$PLATFORM" = win32-arm64 ]; then
             rustup set default-host aarch64-pc-windows-msvc
+          fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            export CARGO_BUILD_BUILD_DIR=D:/b
           fi
           rustup toolchain install
           cargo build --locked -p bald-npm-release --target-dir target
@@ -158,6 +191,18 @@ jobs:
           else
             ./target/debug/bald-npm-release build "$PLATFORM"
           fi
+      - name: Stop compiler cache and report statistics
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        shell: bash
+        run: |
+          sccache --show-stats || true
+          sccache --stop-server || true
+      - name: Save compiler cache
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/npm-release-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
       - name: Build musl linkers and verify LTO natively in Alpine
         if: endsWith(matrix.platform, '-musl')
         env:

@@ -74,7 +74,16 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: bald-pe
-      - run: python -u scripts/windows-ltcg-projects.py bald-pe.exe ${{ matrix.project }}
+      - name: Cache compiled /GL build tree
+        if: matrix.project == 'llvm' || matrix.project == 'openssl'
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/ltcg-project-${{ matrix.project }}
+          key: ltcg-project-v1-${{ matrix.project }}-${{ env.VCToolsVersion }}-${{ hashFiles('.github/actions/pinned-windows/**', 'scripts/windows-ltcg-projects.py', 'scripts/msvc_ltcg_bench.py') }}
+      - if: matrix.project != 'llvm' && matrix.project != 'openssl'
+        run: python -u scripts/windows-ltcg-projects.py bald-pe.exe ${{ matrix.project }}
+      - if: matrix.project == 'llvm' || matrix.project == 'openssl'
+        run: python -u scripts/windows-ltcg-projects.py bald-pe.exe ${{ matrix.project }} --work-dir "${{ runner.temp }}/ltcg-project-${{ matrix.project }}"
 
   cross:
     needs: build

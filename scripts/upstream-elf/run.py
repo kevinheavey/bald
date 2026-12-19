@@ -2,9 +2,11 @@
 """Build pinned Linux programs with Bald and LLD and run upstream output checks."""
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor, as_completed
 import contextlib
 import hashlib
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import re
@@ -22,6 +24,19 @@ HERE = Path(__file__).resolve().parent
 SOURCES = HERE / "sources.sha256"
 PROGRAMS = json.loads((HERE / "programs.json").read_text())
 NIGHTLY = {"libsndfile", "libjpeg-turbo", "coreutils", "toybox"}
+# Start the longest suites first when running packages concurrently so they
+# overlap instead of leaving a single straggler at the end.
+SCHEDULE_ORDER = (
+    "netpbm-free", "coreutils", "toybox", "tiff", "cc65",
+    "libsndfile", "libjpeg-turbo", "nauty", "quickjs",
+    "brotli", "cmark", "giflib", "lzip", "bzip2",
+)
+BUILD_JOBS = 4
+LOG_PREFIX = ""
+
+
+def jflag():
+    return f"-j{BUILD_JOBS}"
 
 
 def build_tools():
@@ -63,7 +78,7 @@ def fetch(archive, digest):
 
 
 def run(*command, timeout=600):
-    print("+", *command, flush=True)
+    print(f"{LOG_PREFIX}+", *command, flush=True)
     timed_out = False
     with open("last-command.log", "w") as log:
         with subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, start_new_session=True) as result:
@@ -97,7 +112,7 @@ JASPERLIB = NONE
 JBIGLIB = NONE
 ZLIB = libz.so
 """)
-    run("make", "-j4")
+    run("make", jflag())
     order = Path("test/Test-Order")
     tests = [line for line in order.read_text().splitlines() if line.endswith(".test")]
     if not full:
@@ -124,7 +139,7 @@ def graph_tools():
     Path("fast-tests").write_text("".join(
         line for line in lines if not line.startswith(("runonetest ", "runonetestQ ")) or selected.search(line)
     ))
-    run("make", "-j4", f"CC={HERE}/cc", "CFLAGS=-O0", "-f", "makefile.basic", "gtoolsbits", "naucompare")
+    run("make", jflag(), f"CC={HERE}/cc", "CFLAGS=-O0", "-f", "makefile.basic", "gtoolsbits", "naucompare")
     output = run("sh", "./fast-tests")
     if output.count(" OK\n") != 26 or "PASSED ALL TESTS" not in output:
         raise SystemExit(f"Expected 26 nauty answer comparisons: {output[-1000:]}")
@@ -136,9 +151,9 @@ def coreutils():
     run("./configure", "CC=clang", "CFLAGS=-O0 -g0", f"LDFLAGS={link_flag()}",
         "--disable-nls", "--cache-file=../config.cache",
         "FORCE_UNSAFE_CONFIGURE=1")
-    run("make", "-j4")
+    run("make", jflag())
     tests = ["tests/" + path for path in (HERE / "coreutils.tests").read_text().split()]
-    output = run("make", "-j4", "check", "SUBDIRS=.", "TESTS=" + " ".join(tests))
+    output = run("make", jflag(), "check", "SUBDIRS=.", "TESTS=" + " ".join(tests))
     passed = re.findall(r"^PASS: (tests/\S+)$", output, re.M)
     if len(set(tests)) != 67 or sorted(passed) != sorted(tests):
         raise SystemExit(f"Missing Coreutils passes: {sorted(set(tests) - set(passed))}")
@@ -183,30 +198,30 @@ def make_project(package):
     elif package == "giflib":
         # Skip doc generation. Upstream uses several uninstalled utilities too.
         tools = "gif2rgb gifbuild gifclrmp giffix giftext giftool gifbg gifcolor gifecho giffilter gifhisto gifinto gifsponge gifwedge"
-        run("make", "-j4", cc, "OFLAGS=-O0", "libgif.so", "libutil.so", *tools.split())
+        run("make", jflag(), cc, "OFLAGS=-O0", "libgif.so", "libutil.so", *tools.split())
         # The shell loops in tests/makefile can mask an earlier cmp failure.
         output = run("make", "-C", "tests", ".SHELLFLAGS=-ec")
         if "No output is good news" not in output:
             raise SystemExit("GIFLIB regression checks did not finish")
     elif package == "cc65":
-        run("make", "-j4", cc, "USER_CFLAGS=-O0", "bin")
-        run("make", "-j4", "none")
+        run("make", jflag(), cc, "USER_CFLAGS=-O0", "bin")
+        run("make", jflag(), "none")
         for suite, comparisons in (("asm", 13), ("dasm", 1)):
             output = run("make", "-C", f"test/{suite}", "all")
             if output.count(f"\n../../testwrk/{suite}/bdiff ") != comparisons:
                 raise SystemExit(f"Missing cc65 {suite} byte comparisons")
     elif package == "quickjs":
         flags = [cc, "CONFIG_CLANG=y", "CFLAGS_OPT=$(CFLAGS) -O0"]
-        run("make", "-j4", *flags, "qjs", "tests/bjson.so", "examples/point.so")
+        run("make", jflag(), *flags, "qjs", "tests/bjson.so", "examples/point.so")
         if run("make", *flags, "test").count("./qjs ") != 10:
             raise SystemExit("Expected ten QuickJS script tests")
     elif package == "lzip":
         run("./configure", "CXX=clang++", "CXXFLAGS=-O0", f"LDFLAGS={link_flag()}")
-        run("make", "-j4")
+        run("make", jflag())
         if "tests completed successfully." not in run("make", "check"):
             raise SystemExit("lzip checks did not finish")
     elif package == "bzip2":
-        run("make", "-j4", cc, "CFLAGS=-O0", "bzip2", "bzip2recover")
+        run("make", jflag(), cc, "CFLAGS=-O0", "bzip2", "bzip2recover")
         if run("make", "check").count("\ncmp ") != 6:
             raise SystemExit("Expected six bzip2 byte comparisons")
     else:
@@ -266,9 +281,9 @@ def cmake_project(package):
         "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++",
         f"-DCMAKE_EXE_LINKER_FLAGS={link_flag()}",
         f"-DCMAKE_SHARED_LINKER_FLAGS={link_flag()}", *flags)
-    run("cmake", "--build", "build", "-j4")
+    run("cmake", "--build", "build", jflag())
     report = Path.cwd() / "ctest.xml"
-    run("ctest", "--test-dir", "build", "-j4", "--timeout", "120", "--no-tests=error",
+    run("ctest", "--test-dir", "build", jflag(), "--timeout", "120", "--no-tests=error",
         "--output-on-failure", "--output-junit", report)
     tests = ctest_results(report, CTEST_COUNTS[package])
     if package == "libsndfile":
@@ -322,6 +337,25 @@ def build(package, archive, directory, linker, full, validator=None):
     return results, validation.check_records(records, PROGRAMS[package]) if validator else None
 
 
+def run_package(package, filename, archive, bald, reference, driver, validator, full, build_jobs, prefix=""):
+    global BUILD_JOBS, LOG_PREFIX
+    BUILD_JOBS = build_jobs
+    LOG_PREFIX = prefix
+    print(f"{LOG_PREFIX}Testing {filename}", flush=True)
+    start = time.monotonic()
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work).resolve()
+        # CMake parses Clang's verbose output for an ld command to find
+        # the system library directories. Keep that basename on the driver.
+        (root / "ld").symlink_to(driver)
+        os.environ["UPSTREAM_DRIVER"] = str(root / "ld")
+        actual, programs = build(package, archive, root / "bald", bald, full, validator)
+        expected, _ = build(package, archive, root / "lld", reference, full)
+    if actual != expected:
+        raise SystemExit(f"{filename}: test outcomes differ from LLD")
+    return package, filename, programs, time.monotonic() - start
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bald", type=Path)
@@ -330,9 +364,13 @@ def main():
     parser.add_argument("--require-verified", action="store_true",
                         help="Fail after reporting if any selected Bald program is unsupported")
     parser.add_argument("--full", action="store_true", help="Run the full Netpbm suite")
+    parser.add_argument("--jobs", type=int, default=1,
+                        help="Number of upstream packages to build and test concurrently")
     parser.add_argument("--archives", type=Path, default=Path("target/upstream-sources"))
     parser.add_argument("--report", type=Path, default=Path("target/upstream-validation/packages.json"))
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     # Preserve the ld.lld driver name even when it is a symlink to lld.
     bald = args.bald.absolute()
     reference = shutil.which("ld.lld")
@@ -356,26 +394,54 @@ def main():
     report = validation.Report(args.report, require_verified=args.require_verified)
     total = 0
     defaults = [p for p in sources if args.extended or p not in NIGHTLY]
-    for package in dict.fromkeys(args.project or defaults):
+    selected = list(dict.fromkeys(args.project or defaults))
+    archives = {}
+    for package in selected:
         digest, filename = sources[package]
         archive = cache / filename
         fetch(archive, digest)
-        print(f"Testing {filename}", flush=True)
-        start = time.monotonic()
-        with tempfile.TemporaryDirectory() as work:
-            root = Path(work).resolve()
-            # CMake parses Clang's verbose output for an ld command to find
-            # the system library directories. Keep that basename on the driver.
-            (root / "ld").symlink_to(driver)
-            os.environ["UPSTREAM_DRIVER"] = str(root / "ld")
-            actual, programs = build(package, archive, root / "bald", bald, args.full, validator)
-            expected, _ = build(package, archive, root / "lld", reference, args.full)
-        if actual != expected:
-            raise SystemExit(f"{filename}: test outcomes differ from LLD")
+        archives[package] = (filename, archive)
+
+    def record(package, filename, programs, elapsed):
+        nonlocal total
         report.add(package, programs)
         count = len(PROGRAMS[package])
         total += count
-        print(f"{filename}: {count} programs linked, upstream checks passed with both linkers in {time.monotonic()-start:.1f}s")
+        print(f"{filename}: {count} programs linked, upstream checks passed with both linkers in {elapsed:.1f}s",
+              flush=True)
+
+    workers = min(args.jobs, len(selected))
+    if workers <= 1:
+        for package in selected:
+            filename, archive = archives[package]
+            record(*run_package(package, filename, archive, bald, reference, driver, validator, args.full, 4))
+    else:
+        build_jobs = max(1, (os.cpu_count() or 4) // workers)
+        rank = {name: i for i, name in enumerate(SCHEDULE_ORDER)}
+        ordered = sorted(selected, key=lambda name: rank.get(name, len(rank)))
+        completed = {}
+        next_index = 0
+        ctx = multiprocessing.get_context("spawn")
+        with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
+            futures = {
+                pool.submit(
+                    run_package, package, archives[package][0], archives[package][1],
+                    bald, reference, driver, validator, args.full, build_jobs, f"[{package}] ",
+                ): package
+                for package in ordered
+            }
+            try:
+                for future in as_completed(futures):
+                    package, filename, programs, elapsed = future.result()
+                    completed[package] = (filename, programs, elapsed)
+                    while next_index < len(selected) and selected[next_index] in completed:
+                        ready = selected[next_index]
+                        record(ready, *completed.pop(ready))
+                        next_index += 1
+            finally:
+                for ready in selected[next_index:]:
+                    if ready in completed:
+                        record(ready, *completed.pop(ready))
     print(f"Linked {total} programs per linker. All selected upstream checks passed.")
     report.finish()
 

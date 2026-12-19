@@ -142,7 +142,6 @@ jobs:
       static: ${{ steps.static.outcome }}
       archives: ${{ steps.archives.outcome }}
       hosted: ${{ steps.hosted.outcome }}
-      cargo: ${{ steps.cargo.outcome }}
       cross: ${{ steps.cross.outcome }}
     steps:
       - uses: actions/checkout@v7
@@ -222,6 +221,53 @@ jobs:
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
             python3 scripts/test_validator_corpus.py
           python3 scripts/test_validator_library_survey.py
+      - name: Check emulated targets, Wasm, library replay and generated edits
+        id: cross
+        run: |
+          probes="$(mktemp -d)"
+          trap 'rm -rf "$probes"' EXIT
+          # The test drivers use the usual qemu-user command names.
+          for cpu in aarch64 riscv64 i386 arm; do
+            emulator="$(command -v "qemu-$cpu-static")"
+            ln -s "$emulator" "$probes/qemu-$cpu"
+          done
+          PATH="$probes:$PATH" RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test \
+            -p bald-validate-aarch64 -p bald-validate-riscv64 -p bald-validate-elf32 --tests -- --ignored
+          BALD_TEST_LINKER="$PWD/target/release/bald" \
+            RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate-wasm --tests -- --ignored
+          python3 scripts/verify-static-gc-libraries.py "$BALD_INTERNAL_TEST_GC_LINKER" --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --capture "$probes/original"
+          mv "$probes/original" "$probes/moved"
+          python3 scripts/verify-static-gc-libraries.py --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --replay "$probes/moved"
+          BALD_INTERNAL_TEST_LIBRARY_SURVEY="$probes/moved" \
+            RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate --test inventory -- --ignored
+          RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental validate_generated_edits -- --ignored
+          RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental-dynamic -- --include-ignored
+      - &verify
+        name: Verify the candidate after testing
+        run: python3 scripts/verify-validator-candidate.py "$RUNNER_TEMP/candidate.json" --check
+      - *stop_sccache
+      - name: Save validation compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/deep-citest-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+
+  validation-cargo:
+    needs: release
+    runs-on: ubuntu-24.04
+    container: *container
+    defaults: *defaults
+    timeout-minutes: 60
+    env:
+      MANIFEST_SHA256: ${{ needs.release.outputs.digest }}
+    outputs:
+      cargo: ${{ steps.cargo.outcome }}
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - *download
+      - *restore
       - name: Validate Cargo links and edits
         id: cargo
         run: |
@@ -254,37 +300,7 @@ jobs:
           python3 scripts/verify-validator-cargo-workspace.py --targets 16 --jobs 2 \
             --linker "$BALD_INTERNAL_TEST_GC_LINKER" --snapshot "$PWD/target/release/examples/link_snapshot" \
             --validator "$BALD_INTERNAL_TEST_VALIDATOR"
-      - name: Check emulated targets, Wasm, library replay and generated edits
-        id: cross
-        run: |
-          probes="$(mktemp -d)"
-          trap 'rm -rf "$probes"' EXIT
-          # The test drivers use the usual qemu-user command names.
-          for cpu in aarch64 riscv64 i386 arm; do
-            emulator="$(command -v "qemu-$cpu-static")"
-            ln -s "$emulator" "$probes/qemu-$cpu"
-          done
-          PATH="$probes:$PATH" RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test \
-            -p bald-validate-aarch64 -p bald-validate-riscv64 -p bald-validate-elf32 --tests -- --ignored
-          BALD_TEST_LINKER="$PWD/target/release/bald" \
-            RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate-wasm --tests -- --ignored
-          python3 scripts/verify-static-gc-libraries.py "$BALD_INTERNAL_TEST_GC_LINKER" --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --capture "$probes/original"
-          mv "$probes/original" "$probes/moved"
-          python3 scripts/verify-static-gc-libraries.py --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --replay "$probes/moved"
-          BALD_INTERNAL_TEST_LIBRARY_SURVEY="$probes/moved" \
-            RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate --test inventory -- --ignored
-          RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental validate_generated_edits -- --ignored
-          RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental-dynamic -- --include-ignored
-      - &verify
-        name: Verify the candidate after testing
-        run: python3 scripts/verify-validator-candidate.py "$RUNNER_TEMP/candidate.json" --check
-      - *stop_sccache
-      - name: Save validation compiler cache
-        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ runner.temp }}/deep-citest-sccache
-          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+      - *verify
 
   histories:
     needs: release
@@ -408,12 +424,6 @@ jobs:
             --ninja "$(command -v ninja)" --source "$probes/ninja.tar.gz" --gtest "$probes/gtest.tar.gz" \
             --destination "$probes/ninja"
           test "$completed" -eq "${#planned[@]}"
-          RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test --no-default-features -p bald-pe -p bald-validate-pe
-          WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe.py --debug --wine wine \
-            --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"
-          curl -fsSL --retry 3 -o "$probes/mingw.deb" https://deb.debian.org/debian/pool/main/m/mingw-w64/mingw-w64-x86-64-dev_12.0.0-5_all.deb
-          WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe-app.py --wine wine --mingw "$probes/mingw.deb" \
-            --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"
       - *verify
       - *stop_sccache
       - name: Save histories compiler cache
@@ -421,6 +431,62 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/deep-histories-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+
+  histories-pe:
+    needs: release
+    runs-on: ubuntu-24.04
+    container: *container
+    defaults: *defaults
+    timeout-minutes: 60
+    env:
+      MANIFEST_SHA256: ${{ needs.release.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - *install_sccache
+      - name: Restore PE histories compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/deep-histories-pe-sccache
+          key: deep-histories-pe-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            deep-histories-pe-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start PE histories compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/deep-histories-pe-sccache"
+          export SCCACHE_CACHE_SIZE=1G
+          export SCCACHE_IDLE_TIMEOUT=0
+          {
+            echo "SCCACHE_DIR=$SCCACHE_DIR"
+            echo "SCCACHE_CACHE_SIZE=$SCCACHE_CACHE_SIZE"
+            echo "SCCACHE_IDLE_TIMEOUT=$SCCACHE_IDLE_TIMEOUT"
+            echo "CARGO_INCREMENTAL=0"
+          } >> "$GITHUB_ENV"
+          sccache --start-server
+      - *download
+      - *restore
+      - name: Check PE histories under Wine
+        run: |
+          probes="$(mktemp -d)"
+          trap 'rm -rf "$probes"' EXIT
+          RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test --no-default-features -p bald-pe -p bald-validate-pe
+          curl -fsSL --retry 3 -o "$probes/zlib.tar.gz" \
+            https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz
+          WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe.py --debug --wine wine \
+            --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"
+          curl -fsSL --retry 3 -o "$probes/mingw.deb" https://deb.debian.org/debian/pool/main/m/mingw-w64/mingw-w64-x86-64-dev_12.0.0-5_all.deb
+          WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe-app.py --wine wine --mingw "$probes/mingw.deb" \
+            --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"
+      - *verify
+      - *stop_sccache
+      - name: Save PE histories compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/deep-histories-pe-sccache
           key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   differential:
@@ -470,7 +536,7 @@ jobs:
       - *stop_sccache
 
   candidate:
-    needs: [release, validation, histories, differential]
+    needs: [release, validation, validation-cargo, histories, histories-pe, differential]
     if: always()
     runs-on: ubuntu-24.04
     container: *container
@@ -488,14 +554,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           KANI_RUN: ${{ inputs.kani_run }}
-          VALIDATION_JOB: ${{ needs.validation.result }}
+          VALIDATION_JOB: ${{ (needs.validation.result == 'success' && needs.validation-cargo.result == 'success') && 'success' || 'failure' }}
           PROFILE_RELEASE: ${{ needs.release.result }}
           PROFILE_STATIC: ${{ needs.validation.outputs.static }}
           PROFILE_ARCHIVES: ${{ needs.validation.outputs.archives }}
           PROFILE_HOSTED: ${{ needs.validation.outputs.hosted }}
-          PROFILE_CARGO: ${{ needs.validation.outputs.cargo }}
+          PROFILE_CARGO: ${{ needs.validation-cargo.outputs.cargo }}
           PROFILE_CROSS: ${{ needs.validation.outputs.cross }}
-          PROFILE_HISTORIES: ${{ needs.histories.result }}
+          PROFILE_HISTORIES: ${{ (needs.histories.result == 'success' && needs.histories-pe.result == 'success') && 'success' || 'failure' }}
           PROFILE_DIFFERENTIAL: ${{ needs.differential.result }}
         run: python3 scripts/verify-validator-candidate.py "$RUNNER_TEMP/candidate.json"
       - uses: actions/upload-artifact@v7

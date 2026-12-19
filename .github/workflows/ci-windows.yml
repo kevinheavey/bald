@@ -440,19 +440,27 @@ jobs:
         job: [windows-arm64, windows-arm64-clippy]
     runs-on: windows-11-arm
     timeout-minutes: 180
+    env:
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_DIR: ${{ github.workspace }}/target/arm64-workspace-sccache
+      SCCACHE_CACHE_SIZE: 2G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-windows
         with:
           arch: arm64
       - name: Install uv
+        if: matrix.job == 'windows-arm64'
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           resolution-strategy: lowest
           enable-cache: false
       - name: Install uv-managed Python
+        if: matrix.job == 'windows-arm64'
         run: uv python install
       - uses: ./.github/actions/nextest
+        if: matrix.job == 'windows-arm64'
       # The LTO helper must share LLVM's runtime with libLTO: a shared SDK,
       # which the image's static C:\Program Files\LLVM is not. As the npm
       # release's win32-arm64 build, use MSYS2's (it also brings clang and
@@ -497,25 +505,41 @@ jobs:
         shell: bash
         env:
           SUITE: arm64-workspace
-          CONFIG: ${{ steps.sdk.outputs.digest }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/actions/pinned-windows/**', 'scripts/ci/windows-test-inputs.py') }}
+          CONFIG: ${{ steps.sdk.outputs.digest }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/windows-native-tests.toml', '.github/actions/pinned-windows/**', 'scripts/ci/windows-test-inputs.py') }}
         run: *identify_windows_build
       - *find_windows_build
       - *read_windows_build
       - *download_windows_build
       - *prepare_windows_build
       - *check_llvm_inputs
+      - uses: ./.github/actions/windows-rust-cache
+        if: matrix.job == 'windows-arm64'
+        with:
+          key-prefix: bald-arm64-workspace-sccache-v1
+          transfer: ${{ steps.prepare.outputs.restored != 'true' }}
       - name: Workspace tests
         if: matrix.job == 'windows-arm64'
+        shell: pwsh
         env:
           CARGO_BUILD_BUILD_DIR: D:/b
           CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
           CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
-        run: cargo nextest run --cargo-profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast
+        run: |
+          $config = @()
+          if ('${{ steps.prepare.outputs.restored }}' -ne 'true') {
+            $config = @('--config', '.github/windows-native-tests.toml')
+          }
+          cargo nextest run @config --cargo-profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast
+          exit $LASTEXITCODE
       - *test_build_stats
       - *build_exclusions
       - *pack_windows_build
       - *publish_windows_build
       - *remember_windows_build
+      - name: Report compiler cache statistics
+        if: matrix.job == 'windows-arm64' && steps.prepare.outputs.restored != 'true'
+        shell: bash
+        run: sccache --stop-server || true
 
   windows-msys2-lto:
     # Use the prebuilt SDK with the ordinary MSVC Rust host. LLVM and the
@@ -585,16 +609,20 @@ jobs:
     # GNU-style command line used when Bald links a real Rust std application.
     runs-on: windows-2025
     timeout-minutes: 45
+    env:
+      CARGO_BUILD_BUILD_DIR: D:/b
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_DIR: ${{ github.workspace }}/target/gnullvm-sccache
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-windows
-      - name: Install uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - name: Cache LLVM-MinGW
+        uses: actions/cache@v5
         with:
-          resolution-strategy: lowest
-          enable-cache: false
-      - name: Install uv-managed Python
-        run: uv python install
+          path: ${{ runner.temp }}/llvm-mingw-20260616-ucrt-x86_64
+          key: llvm-mingw-20260616-ucrt-x86_64-v1
       - name: Install LLVM-MinGW
         # The gnullvm Rust host expects the target-prefixed clang driver and
         # MinGW CRT. Match the LLVM-MinGW release pinned by rustup's own CI.
@@ -605,23 +633,28 @@ jobs:
           $url = "https://github.com/mstorsjo/llvm-mingw/releases/download/$version/$archive"
           $destination = Join-Path $env:RUNNER_TEMP $archive
           $install = Join-Path $env:RUNNER_TEMP "llvm-mingw-$version-ucrt-x86_64"
-
-          & aria2c --max-connection-per-server=8 --split=8 `
-            --dir="$env:RUNNER_TEMP" --out="$archive" "$url"
-          if ($LASTEXITCODE -ne 0) {
-            throw "failed to download LLVM-MinGW $version"
-          }
-          & 7z x "$destination" "-o$env:RUNNER_TEMP" -y
-          if ($LASTEXITCODE -ne 0) {
-            throw "failed to extract LLVM-MinGW $version"
-          }
           $bin = Join-Path $install "bin"
+          if (-not (Test-Path (Join-Path $bin "x86_64-w64-mingw32-clang.exe"))) {
+            & aria2c --max-connection-per-server=8 --split=8 `
+              --dir="$env:RUNNER_TEMP" --out="$archive" "$url"
+            if ($LASTEXITCODE -ne 0) {
+              throw "failed to download LLVM-MinGW $version"
+            }
+            & 7z x "$destination" "-o$env:RUNNER_TEMP" -y
+            if ($LASTEXITCODE -ne 0) {
+              throw "failed to extract LLVM-MinGW $version"
+            }
+            Remove-Item -Force -ErrorAction SilentlyContinue $destination
+          }
           Add-Content -Path $env:GITHUB_PATH -Value $bin
           $env:PATH = "$bin;$env:PATH"
           Get-Command x86_64-w64-mingw32-clang -ErrorAction Stop
           x86_64-w64-mingw32-clang --version | Select-Object -First 1
       - name: Install GNU/LLVM Rust host
         run: rustup toolchain install 1.100.0-x86_64-pc-windows-gnullvm --profile minimal
+      - uses: ./.github/actions/windows-rust-cache
+        with:
+          key-prefix: bald-gnullvm-sccache-v1
       - name: Real gnullvm standard-library link
         env:
           CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
@@ -629,4 +662,9 @@ jobs:
           RUSTUP_TOOLCHAIN: 1.100.0-x86_64-pc-windows-gnullvm
         run: |
           rustc --version --verbose
-          cargo test --profile ci-test --locked -p bald --no-default-features --test pe_runtime rust_gnullvm_standard_library_program_links_and_runs -- --exact --nocapture
+          cargo test --profile ci-test --config 'build.rustc-wrapper="sccache"' --locked -p bald --no-default-features --test pe_runtime rust_gnullvm_standard_library_program_links_and_runs -- --exact --nocapture
+      - if: always()
+        shell: bash
+        run: |
+          sccache --show-stats || true
+          sccache --stop-server || true

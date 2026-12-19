@@ -1,6 +1,8 @@
 """Run upstream builds from an x64 Native Tools prompt with Bald staged as link.exe."""
 
 import argparse
+import contextlib
+import json
 import os
 import re
 import shutil
@@ -11,6 +13,52 @@ from statistics import median
 from time import perf_counter
 
 from msvc_ltcg_bench import fetch, fetch_zlib
+
+
+def _unlink_if_exists(path):
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def _clean_outputs(directory, stem):
+    for suffix in (".exe", ".pdb", ".ilk", ".iobj", ".ipdb", ".exe.manifest"):
+        _unlink_if_exists(directory / (stem + suffix))
+
+
+def _load_cached_source(root, project):
+    meta = root / ".cache-meta.json"
+    if not meta.is_file():
+        return None
+    try:
+        data = json.loads(meta.read_text(encoding="ascii"))
+    except (OSError, ValueError):
+        return None
+    if data.get("project") != project or data.get("root") != str(root):
+        return None
+    name = data.get("source")
+    if not isinstance(name, str) or not name or "/" in name or "\\" in name:
+        return None
+    source = root / name
+    return source if source.is_dir() else None
+
+
+def _write_cache_meta(root, project, source):
+    (root / ".cache-meta.json").write_text(
+        json.dumps({"project": project, "root": str(root), "source": source.name}),
+        encoding="ascii",
+    )
+
+
+def _reset_work_dir(root, linker):
+    for entry in root.iterdir():
+        if entry == linker:
+            continue
+        if entry.is_dir():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
 
 
 def run(directory, *args, env=None, timeout=900):
@@ -46,6 +94,7 @@ def check_link(output, linker, *, ltcg=True, target=""):
 
 def msbuild(directory, project, linker, *options):
     return run(directory, "msbuild", project, "/nologo", "/verbosity:normal",
+               "/m", "/p:MultiProcessorCompilation=true",
                "/p:Configuration=Release", "/p:Platform=x64", "/p:PlatformToolset=v143",
                "/p:VCToolsVersion=" + os.environ["VCToolsVersion"],
                "/p:WindowsTargetPlatformVersion=" + os.environ["WindowsSDKVersion"].rstrip("\\"),
@@ -112,19 +161,38 @@ def llvm(root, linker):
         return (path.startswith(("llvm/", "cmake/", "third-party/"))
                 and not path.startswith(("llvm/test/", "llvm/unittests/")))
 
-    source = fetch(root, "llvm/llvm-project", "19.1.7",
-                   "59abea1c22e64933fad4de1671a61cdb934098793c7a31b333ff58dc41bff36c",
-                   tag_prefix="llvmorg-", include=needed)
+    source = _load_cached_source(root, "llvm")
     build = root / "build"
-    run(source, "cmake", "-S", "llvm", "-B", build, "-G", "Ninja",
-        "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON",
-        f"-DCMAKE_LINKER:FILEPATH={linker.as_posix()}", "-DLLVM_TARGETS_TO_BUILD=X86",
-        "-DLLVM_INCLUDE_TESTS=OFF", "-DLLVM_INCLUDE_EXAMPLES=OFF", "-DLLVM_INCLUDE_BENCHMARKS=OFF",
-        # The runner has DIA but lacks the ATL headers its reader requires.
-        "-DLLVM_ENABLE_DIA_SDK=OFF", "-DLLVM_ENABLE_ZLIB=OFF", "-DLLVM_ENABLE_ZSTD=OFF", "-DLLVM_ENABLE_LIBXML2=OFF")
+    cached = (
+        source is not None
+        and (build / "build.ninja").is_file()
+        and (build / "CMakeCache.txt").is_file()
+        and f"CMAKE_LINKER:FILEPATH={linker.as_posix()}" in (build / "CMakeCache.txt").read_text(errors="replace")
+    )
+    if not cached:
+        _reset_work_dir(root, linker)
+        source = fetch(root, "llvm/llvm-project", "19.1.7",
+                       "59abea1c22e64933fad4de1671a61cdb934098793c7a31b333ff58dc41bff36c",
+                       tag_prefix="llvmorg-", include=needed)
+        _unlink_if_exists(root / "llvm-project.tar.gz")
+        run(source, "cmake", "-S", "llvm", "-B", build, "-G", "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON",
+            f"-DCMAKE_LINKER:FILEPATH={linker.as_posix()}", "-DLLVM_TARGETS_TO_BUILD=X86",
+            "-DLLVM_INCLUDE_TESTS=OFF", "-DLLVM_INCLUDE_EXAMPLES=OFF", "-DLLVM_INCLUDE_BENCHMARKS=OFF",
+            # The runner has DIA but lacks the ATL headers its reader requires.
+            "-DLLVM_ENABLE_DIA_SDK=OFF", "-DLLVM_ENABLE_ZLIB=OFF", "-DLLVM_ENABLE_ZSTD=OFF", "-DLLVM_ENABLE_LIBXML2=OFF")
+    else:
+        print("Reusing cached LLVM /GL build tree in", root, flush=True)
     # Build in stages so each tool's own link command is checked, even if
     # earlier stages already built table generators or support libraries.
     for tool in ("llvm-undname", "llvm-dis", "llvm-as"):
+        if cached:
+            # Force one /GL recompile and a fresh Bald /LTCG link for every tool.
+            _clean_outputs(build / "bin", tool)
+            tool_dir = build / "tools" / tool
+            if tool_dir.is_dir():
+                for obj in tool_dir.rglob("*.obj"):
+                    obj.unlink()
         log = run(build, "cmake", "--build", ".", "--target", tool, "--parallel", "3",
                   "--verbose", timeout=2400)
         check_link(log, linker, target=tool + ".exe")
@@ -137,6 +205,9 @@ def llvm(root, linker):
     output = run(build, build / "bin/llvm-dis.exe", "answer.bc", "-o", "-")
     if "define i32 @answer()" not in output or "ret i32 42" not in output:
         raise RuntimeError(f"LLVM bitcode round trip failed: {output}")
+    _unlink_if_exists(build / "answer.ll")
+    _unlink_if_exists(build / "answer.bc")
+    _write_cache_meta(root, "llvm", source)
 
 
 def cpython(root, linker):
@@ -158,11 +229,25 @@ def cpython(root, linker):
 
 
 def openssl(root, linker):
-    source = fetch(root, "openssl/openssl", "3.5.4",
-                   "758b69feed5787dc12d34b0eb29b60d3c9d73d5a64760c62d93a6d26b344d65d",
-                   tag_prefix="openssl-")
-    run(source, "perl", "Configure", "VC-WIN64A", "no-asm", "no-shared", "no-tests")
-    run(source, "nmake", "/nologo", "build_generated")
+    source = _load_cached_source(root, "openssl")
+    cached = (
+        source is not None
+        and (source / "makefile").is_file()
+        and (source / "libcrypto.lib").is_file()
+        and (source / "libssl.lib").is_file()
+    )
+    if not cached:
+        _reset_work_dir(root, linker)
+        source = fetch(root, "openssl/openssl", "3.5.4",
+                       "758b69feed5787dc12d34b0eb29b60d3c9d73d5a64760c62d93a6d26b344d65d",
+                       tag_prefix="openssl-")
+        _unlink_if_exists(root / "openssl.tar.gz")
+        run(source, "perl", "Configure", "VC-WIN64A", "no-asm", "no-shared", "no-tests")
+        run(source, "nmake", "/nologo", "build_generated")
+    else:
+        print("Reusing cached OpenSSL /GL build tree in", root, flush=True)
+    # Always relink apps\openssl.exe with the current Bald binary.
+    _clean_outputs(source / "apps", "openssl")
     # NMake command-line variables take precedence over the generated makefile.
     # OpenSSL normally uses /Zi. Use /Z7 to keep types in each object.
     log = run(source, "nmake", "/nologo", f'LD="{linker}"',
@@ -177,6 +262,8 @@ def openssl(root, linker):
     expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     if not run(source, exe, "dgst", "-sha256", "abc.txt").strip().endswith(expected):
         raise RuntimeError("Incorrect OpenSSL SHA-256 digest")
+    _unlink_if_exists(source / "abc.txt")
+    _write_cache_meta(root, "openssl", source)
 
 
 def main():
@@ -184,13 +271,20 @@ def main():
     parser.add_argument("bald", type=Path)
     parser.add_argument("project", choices=["cmake", "msbuild", "sqlite", "cpython", "openssl", "llvm", "vcpkg"])
     parser.add_argument("--rounds", type=int, default=4)
+    parser.add_argument("--work-dir", type=Path)
     args = parser.parse_args()
     if args.rounds < 1:
         parser.error("--rounds must be positive")
-    with tempfile.TemporaryDirectory(prefix="bald-project-") as temp:
-        root = Path(temp)
+    with contextlib.ExitStack() as stack:
+        if args.work_dir is not None:
+            root = args.work_dir.resolve()
+            root.mkdir(parents=True, exist_ok=True)
+        else:
+            root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="bald-project-")))
         linker = root / "link.exe"
         shutil.copyfile(args.bald, linker)
+        if args.work_dir is not None:
+            stack.callback(_unlink_if_exists, linker)
         if args.project == "sqlite":
             sqlite(root, linker, args.rounds)
         elif args.project == "llvm":
