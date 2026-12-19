@@ -495,7 +495,7 @@ fn test_tls_used_gc_s() {
 }
 
 #[test]
-#[ignore = "Step 2: expected success, got exit status: 1"]
+#[ignore = "Deliberate (Bald refuses): a TLS directory past its initialized section, which lld-link writes; see strict.rs"]
 fn test_tls_test() {
     let Some(mut test) = Case::start("COFF/tls.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
@@ -504,7 +504,7 @@ fn test_tls_test() {
 }
 
 #[test]
-#[ignore = "Step 2: expected success, got exit status: 1"]
+#[ignore = "Deliberate (Bald refuses): a TLS directory past its initialized section, which lld-link writes; see strict.rs"]
 fn test_tls32_test() {
     let Some(mut test) = Case::start("COFF/tls32.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);

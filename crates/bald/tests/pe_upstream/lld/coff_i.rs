@@ -2,7 +2,7 @@
 use crate::run::{Case, cmd};
 
 #[test]
-#[ignore = "Step 2: expected success, got exit status: 1; FileCheck CHECK at fixture line 9"]
+#[ignore = "Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs"]
 fn test_icf_assoc_order_s() {
     let Some(mut test) = Case::start("COFF/icf-assoc-order.s", &["x86"], &[]) else { return };
     test.mc(&["%s", "-filetype=obj", "-triple=x86_64-windows-msvc", "-o", "%t.obj"]);
@@ -227,7 +227,7 @@ fn test_icf_vtables_s() {
 }
 
 #[test]
-#[ignore = "Step 2: expected success, got exit status: 1; FileCheck CHECK at fixture line 10"]
+#[ignore = "Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs"]
 fn test_icf_xdata_last_s() {
     let Some(mut test) = Case::start("COFF/icf-xdata-last.s", &["x86"], &[]) else { return };
     test.mc(&["%s", "-filetype=obj", "-triple=x86_64-windows-msvc", "-o", "%t.obj"]);
@@ -519,7 +519,7 @@ fn test_imported_dllmain_test() {
 }
 
 #[test]
-#[ignore = "Step 6: expected success, got exit status: 1"]
+#[ignore = "Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs"]
 fn test_imports_gnu_autoexport_s() {
     let Some(mut test) = Case::start("COFF/imports-gnu-autoexport.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-gnu", "%p/Inputs/gnu-implib-head.s", "-filetype=obj", "-o", "%t-dabcdh.o"]);
@@ -541,7 +541,7 @@ fn test_imports_gnu_autoexport_s() {
 }
 
 #[test]
-#[ignore = "Step 7: expected success, got exit status: 1"]
+#[ignore = "Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs"]
 fn test_imports_gnu_only_s() {
     let Some(mut test) = Case::start("COFF/imports-gnu-only.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-gnu", "%p/Inputs/gnu-implib-head.s", "-filetype=obj", "-o", "%t-dabcdh.o"]);
@@ -555,7 +555,7 @@ fn test_imports_gnu_only_s() {
 }
 
 #[test]
-#[ignore = "Step 6: expected success, got exit status: 1"]
+#[ignore = "Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs"]
 fn test_imports_gnu_test() {
     let Some(mut test) = Case::start("COFF/imports-gnu.test", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-gnu", "%p/Inputs/gnu-implib-head.s", "-filetype=obj", "-o", "%t-dabcdh.o"]);

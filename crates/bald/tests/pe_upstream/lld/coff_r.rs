@@ -108,7 +108,7 @@ fn test_reloc_x64_add32_s() {
 }
 
 #[test]
-#[ignore = "Step 2: expected success, got exit status: 1"]
+#[ignore = "Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs"]
 fn test_reloc_x64_test() {
     let Some(mut test) = Case::start("COFF/reloc-x64.test", &["x86"], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);

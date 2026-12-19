@@ -585,7 +585,7 @@ fn test_stdcall_alias_s() {
 }
 
 #[test]
-#[ignore = "Step 2: expected success, got exit status: 1"]
+#[ignore = "Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs"]
 fn test_string_tail_merge_s() {
     let Some(mut test) = Case::start("COFF/string-tail-merge.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-msvc", "-filetype=obj", "-o", "%t.obj", "%s"]);

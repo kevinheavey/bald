@@ -26,3 +26,4 @@ mod coff_w;
 mod follow_up_repairs;
 mod mingw;
 mod repairs;
+mod strict;

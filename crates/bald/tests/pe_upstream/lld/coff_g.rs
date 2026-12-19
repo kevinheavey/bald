@@ -126,7 +126,7 @@ fn test_gfids_relocations32_s() {
 }
 
 #[test]
-#[ignore = "Step 2: expected success, got exit status: 1"]
+#[ignore = "Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs"]
 fn test_gfids_relocations64_s() {
     let Some(mut test) = Case::start("COFF/gfids-relocations64.s", &["x86"], &[]) else { return };
     test.mc(&["-triple", "x86_64-pc-win32", "%s", "-filetype=obj", "-o", "%t.obj"]);
@@ -309,7 +309,7 @@ fn test_guard_warnings_s() {
 }
 
 #[test]
-#[ignore = "Step 4: expected success, got exit status: 1"]
+#[ignore = "Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs"]
 fn test_guardcf_align_s() {
     let Some(mut test) = Case::start("COFF/guardcf-align.s", &["x86"], &[]) else { return };
     test.exec(&["mkdir", "-p", "%t.dir"]);

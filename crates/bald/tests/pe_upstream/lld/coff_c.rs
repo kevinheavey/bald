@@ -466,7 +466,7 @@ fn test_comdat_weak_test() {
 }
 
 #[test]
-#[ignore = "Step 2: expected success, got exit status: 1"]
+#[ignore = "Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs"]
 fn test_common_alignment_test() {
     let Some(mut test) = Case::start("COFF/common-alignment.test", &["x86"], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
@@ -499,7 +499,7 @@ fn test_common_replacement_s() {
 }
 
 #[test]
-#[ignore = "Step 2: expected success, got exit status: 1"]
+#[ignore = "Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs"]
 fn test_common_test() {
     let Some(mut test) = Case::start("COFF/common.test", &["x86"], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);

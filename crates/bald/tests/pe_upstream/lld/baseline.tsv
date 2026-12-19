@@ -117,10 +117,10 @@ COFF/comdat-jumptable.s	pass	-
 COFF/comdat-selection-associative-largest.s	pass	-
 COFF/comdat-selection.s	ignored	Step 27: expected success, got exit status: 1; FileCheck ONEONE at fixture line 31
 COFF/comdat-weak.test	pass	-
-COFF/common-alignment.test	ignored	Step 2: expected success, got exit status: 1
+COFF/common-alignment.test	ignored	Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs
 COFF/common-dedup.ll	pass	-
 COFF/common-replacement.s	ignored	FileCheck pipeline differs at step 4 (expected success, got exit status: 2)
-COFF/common.test	ignored	Step 2: expected success, got exit status: 1
+COFF/common.test	ignored	Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs
 COFF/conflict-mangled.test	ignored	FileCheck step 4: CHECK at fixture line 12
 COFF/conflict.test	ignored	Step 4: expected success, got exit status: 1; FileCheck OBJ at fixture line 10
 COFF/constant-export.test	pass	-
@@ -225,13 +225,13 @@ COFF/gfids-fallback.s	pass	-
 COFF/gfids-gc.s	pass	-
 COFF/gfids-icf.s	pass	-
 COFF/gfids-relocations32.s	pass	-
-COFF/gfids-relocations64.s	ignored	Step 2: expected success, got exit status: 1
+COFF/gfids-relocations64.s	ignored	Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs
 COFF/giats.s	ignored	FileCheck step 9: DELAY-CHECK at fixture line 40
 COFF/gnu-weak.test	ignored	Step 4: expected success, got exit status: 1; FileCheck DEFAULT-ERROR at fixture line 5
 COFF/guard-ehcont.s	pass	-
 COFF/guard-longjmp.s	pass	-
 COFF/guard-warnings.s	ignored	Step 24: expected success, got exit status: 1; FileCheck WARN_ALIGN2 at fixture line 41
-COFF/guardcf-align.s	ignored	Step 4: expected success, got exit status: 1
+COFF/guardcf-align.s	ignored	Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs
 COFF/guardcf-lto.ll	pass	-
 COFF/guardcf-thunk.s	pass	-
 COFF/guardcf.test	pass	-
@@ -239,7 +239,7 @@ COFF/header-size.s	pass	-
 COFF/heap.test	pass	-
 COFF/hello32.test	pass	-
 COFF/help.test	ignored	Step 2: expected success, got exit status: 1; FileCheck CHECK at fixture line 3
-COFF/icf-assoc-order.s	ignored	Step 2: expected success, got exit status: 1; FileCheck CHECK at fixture line 9
+COFF/icf-assoc-order.s	ignored	Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs
 COFF/icf-associative.test	ignored	FileCheck step 3: CHECK at fixture line 6
 COFF/icf-circular.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
 COFF/icf-circular2.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
@@ -253,7 +253,7 @@ COFF/icf-simple.test	ignored	FileCheck pipeline differs at step 3 (expected succ
 COFF/icf-vtables-itanium-i386.s	ignored	FileCheck step 4: CHECK-NEXT at fixture line 9
 COFF/icf-vtables-itanium.s	pass	-
 COFF/icf-vtables.s	pass	-
-COFF/icf-xdata-last.s	ignored	Step 2: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
+COFF/icf-xdata-last.s	ignored	Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs
 COFF/icf-xdata.s	pass	-
 COFF/ignore-many.test	ignored	Step 5: expected success, got exit status: 1; FileCheck WARNINGS at fixture line 11
 COFF/ignore4217.yaml	pass	-
@@ -263,9 +263,9 @@ COFF/implib-name.test	pass	-
 COFF/import_weak_alias.test	pass	-
 COFF/imported-dllmain-i386.test	ignored	Step 7: expected success, got exit status: 1
 COFF/imported-dllmain.test	ignored	Step 7: expected success, got exit status: 1
-COFF/imports-gnu-autoexport.s	ignored	Step 6: expected success, got exit status: 1
-COFF/imports-gnu-only.s	ignored	Step 7: expected success, got exit status: 1
-COFF/imports-gnu.test	ignored	Step 6: expected success, got exit status: 1
+COFF/imports-gnu-autoexport.s	ignored	Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs
+COFF/imports-gnu-only.s	ignored	Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs
+COFF/imports-gnu.test	ignored	Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs
 COFF/imports-mangle.test	pass	-
 COFF/imports-ordinal-only.s	pass	-
 COFF/imports-static-lib-indirect.test	pass	-
@@ -459,7 +459,7 @@ COFF/reloc-discarded.s	ignored	Step 5: expected success, got exit status: 1; Fil
 COFF/reloc-oob.yaml	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 6
 COFF/reloc-undefined-weak.s	ignored	Step 8: expected success, got exit status: 1
 COFF/reloc-x64-add32.s	pass	-
-COFF/reloc-x64.test	ignored	Step 2: expected success, got exit status: 1
+COFF/reloc-x64.test	ignored	Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs
 COFF/reloc-x86.test	pass	-
 COFF/resource-objs.test	pass	-
 COFF/resource.test	ignored	FileCheck step 5: RESOURCE_INFO-NEXT at fixture line 17
@@ -488,7 +488,7 @@ COFF/stack.test	pass	-
 COFF/start-lib-cmd-diagnostics.ll	pass	-
 COFF/start-lib.ll	pass	-
 COFF/stdcall-alias.s	pass	-
-COFF/string-tail-merge.s	ignored	Step 2: expected success, got exit status: 1
+COFF/string-tail-merge.s	ignored	Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs
 COFF/strtab-size.s	pass	-
 COFF/strtab.s	ignored	FileCheck step 5: CHECK-NEXT at fixture line 14
 COFF/stub.test	ignored	Step 6: expected success, got exit status: 1; FileCheck CHECK2 at fixture line 27
@@ -523,8 +523,8 @@ COFF/timestamp.test	ignored	FileCheck ERROR expects the LLD diagnostic spelling 
 COFF/tls-alignment-32.ll	pass	-
 COFF/tls-alignment-64.ll	pass	-
 COFF/tls-used-gc.s	pass	-
-COFF/tls.test	ignored	Step 2: expected success, got exit status: 1
-COFF/tls32.test	ignored	Step 2: expected success, got exit status: 1
+COFF/tls.test	ignored	Deliberate (Bald refuses): a TLS directory past its initialized section, which lld-link writes; see strict.rs
+COFF/tls32.test	ignored	Deliberate (Bald refuses): a TLS directory past its initialized section, which lld-link writes; see strict.rs
 COFF/tls_suffix_sorting.s	pass	-
 COFF/undefined-symbol-cv.s	ignored	Step 6: expected success, got exit status: 1; FileCheck CHECK at fixture line 13
 COFF/undefined-symbol-dwarf.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 5
