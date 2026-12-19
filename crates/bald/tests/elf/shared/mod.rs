@@ -25,6 +25,7 @@ mod crel;
 mod dyn_layout;
 mod exports;
 mod gc_imports;
+mod gcc_lto_exports;
 mod gnu_ld_bugzilla;
 mod gnu_ld_semantics;
 mod ifunc_exports;

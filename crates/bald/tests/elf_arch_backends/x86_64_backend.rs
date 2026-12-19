@@ -139,3 +139,99 @@ fn a34_x86_64_06_gnu_gotpcrel_to_an_expression_symbol_links() {
     let code = function_bytes(&dir.join("out"), "_start");
     assert_eq!(code[0], "48 c7 c0 10 10 40 00", "{code:?}");
 }
+
+/// A non-PIC `mov sym@GOTPCREL(%rip), %rax` (`R_X86_64_REX_GOTPCRELX`) may
+/// become `mov $sym, %rax` only when the address fits the sign-extended
+/// 32-bit immediate. With `-Ttext=0x80000000` the hidden `target` lies above
+/// 2 GiB: LLD 23 writes `lea target(%rip), %rax`, and GNU ld 2.44 refuses the
+/// link ("failed to convert GOTPCREL relocation; relink with --no-relax"),
+/// so LLD and the program's own check (the load must equal
+/// `movabs $target`) are the reference. From Wild's
+/// `gotpcrelx-immediate-range/high-address`.
+#[test]
+fn a34_x86_64_07_gotpcrelx_mov_above_2gib_is_not_a_sign_extended_immediate() {
+    let dir = &scratch_dir();
+    let source = ".globl _start\n_start:\n movabs $target, %rdx\n mov target@GOTPCREL(%rip), %rax\n cmp %rdx, %rax\n \
+                  jne failed\n mov $42, %edi\n jmp exit\nfailed:\n mov $43, %edi\nexit:\n mov $60, %eax\n syscall\n\
+                  .hidden target\n.data\ntarget: .quad 42\n";
+    assemble(dir, "a", source);
+    let mut linkers: Vec<(&str, Option<&str>)> = vec![("ld", None), ("ld.lld", None)];
+    if bald_test_support_base::tool_runs("ld.lld") {
+        linkers.push(("LLD", Some("ld.lld")));
+    }
+    for (name, reference) in linkers {
+        let output = format!("out-{name}");
+        let args = ["-static", "-Ttext=0x80000000", "a.o", "-o", &output];
+        match reference {
+            Some(lld) => {
+                Command::new(lld).current_dir(dir).args(args).checked_output();
+            }
+            None => {
+                linked_as(dir, name, &args);
+            }
+        }
+        let image = dir.join(&output);
+        let load = &function_bytes(&image, "_start")[1];
+        assert!(load.starts_with("48 8d 05") || load.starts_with("48 8b 05"), "{name}: the load became {load}");
+        let status = Command::new(&image).status().unwrap();
+        assert_eq!(status.code(), Some(42), "{name}: the load does not give target's address");
+    }
+}
+
+/// An APX `lea sym@TLSDESC(%rip), %r16` (`R_X86_64_CODE_4_GOTPC32_TLSDESC`)
+/// and its `call *sym@TLSCALL(%rax)`, as GNU ld 2.44 links them: in an
+/// executable a shared library's variable becomes initial-exec (`mov
+/// disp(%rip), %r16` from a `R_X86_64_TPOFF64` slot, the call a two-byte
+/// nop), the executable's own one local-exec (`mov $-8, %r16`), and a shared
+/// library keeps the descriptor (`R_X86_64_TLSDESC`). From Wild's
+/// `tlsdesc-apx-initial-exec`.
+#[test]
+fn a34_x86_64_08_apx_tlsdesc_relaxes_as_gnu_ld_does() {
+    let dir = &scratch_dir();
+    let code =
+        ".globl _start\n_start:\n lea tlsvar@TLSDESC(%rip), %r16\n mov %r16, %rax\n call *tlsvar@TLSCALL(%rax)\n ret\n";
+    let data = ".section .tdata,\"awT\",@progbits\n.globl tlsvar\n.type tlsvar, @tls_object\ntlsvar: .quad 42\n";
+    let source = dir.join("probe.s");
+    std::fs::write(&source, code).unwrap();
+    if !Command::new("as").arg("--64").arg(&source).arg("-o").arg(dir.join("probe.o")).status().unwrap().success() {
+        eprintln!("skipping: the assembler has no APX");
+        return;
+    }
+    assemble(dir, "code", code);
+    assemble(dir, "data", data);
+    linked_as(dir, "ld", &["-shared", "data.o", "-o", "libdata.so"]);
+    let gnu = bald_test_support_host_tools::gnu_ld();
+    let links: [(&str, &[&str]); 3] = [
+        ("initial-exec", &["-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "code.o", "libdata.so"]),
+        ("local-exec", &["-static", "code.o", "data.o"]),
+        ("shared", &["-shared", "code.o"]),
+    ];
+    for (kind, args) in links {
+        let bald = format!("{kind}.bald");
+        linked_as(dir, "ld", &[args, &["-o", &bald]].concat());
+        let bald_code = function_bytes(&dir.join(&bald), "_start");
+        let bald_relocs = tool("readelf", &["-rW"], &dir.join(&bald));
+        let expected = match kind {
+            "initial-exec" => ["d5 48 8b 05", "d5 48 89 c0", "66 90"],
+            "local-exec" => ["d5 18 c7 c0 f8 ff ff ff", "d5 48 89 c0", "66 90"],
+            _ => ["d5 48 8d 05", "d5 48 89 c0", "ff 10"],
+        };
+        for (got, want) in bald_code.iter().zip(expected) {
+            assert!(got.starts_with(want), "{kind}: {bald_code:?}");
+        }
+        let record = match kind {
+            "initial-exec" => "R_X86_64_TPOFF64",
+            "shared" => "R_X86_64_TLSDESC",
+            _ => "",
+        };
+        assert!(bald_relocs.contains(record) && !bald_relocs.contains("R_X86_64_DTPMOD64"), "{kind}:\n{bald_relocs}");
+        if gnu.exists() {
+            let reference = format!("{kind}.gnu");
+            Command::new(&gnu).current_dir(dir).args(args).args(["-o", &reference]).checked_output();
+            let gnu_code = function_bytes(&dir.join(&reference), "_start");
+            let shape =
+                |code: &[String]| code.iter().map(|bytes| bytes[..11.min(bytes.len())].to_owned()).collect::<Vec<_>>();
+            assert_eq!(shape(&bald_code), shape(&gnu_code), "{kind}: Bald and GNU ld 2.44 differ");
+        }
+    }
+}

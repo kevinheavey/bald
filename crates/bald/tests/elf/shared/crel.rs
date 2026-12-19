@@ -83,3 +83,65 @@ fn deferred_debug_crel_is_not_an_empty_relocation_table() {
         }
     }
 }
+
+/// A C++ program a newer clang assembles with CREL (`--crel`): exceptions,
+/// virtual dispatch, a template COMDAT and a static initializer, linked by
+/// Bald in both personalities as a PIE and through `-r`. GNU ld 2.44 cannot
+/// read CREL, so the newer LLVM's LLD and the program's output are the
+/// reference. From Wild's `cpp-integration/clang-crel`.
+#[test]
+fn clang_crel_cpp_program_links_and_runs() {
+    let Some(llvm) = bald_test_support_lto::newer::NewerLlvm::find() else { return };
+    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let source = t.path("crel.cc");
+    std::fs::write(
+        &source,
+        r#"#include <cstdio>
+#include <stdexcept>
+#include <string>
+#include <vector>
+struct Shape { virtual ~Shape() = default; virtual int area() const = 0; };
+struct Square : Shape { int side; explicit Square(int s) : side(s) {} int area() const override { return side * side; } };
+template <typename T> T twice(T value) { return value + value; }
+static std::vector<std::string> lines{"start"};
+int check(int value) {
+  if (value < 0) throw std::runtime_error("negative " + std::to_string(value));
+  return twice(value);
+}
+int main() {
+  Square square(3);
+  const Shape &shape = square;
+  int caught = 0;
+  try { check(-2); } catch (const std::runtime_error &error) { caught = error.what()[0] == 'n'; }
+  std::printf("%s %d %d %d\n", lines[0].c_str(), shape.area(), check(4), caught);
+}
+"#,
+    )
+    .unwrap();
+    let clang = llvm.tool("clang++");
+    let object = t.path("crel.o");
+    Command::new(&clang)
+        .args(["-O1", "-fPIE", "-Wa,--crel,--allow-experimental-crel", "-c"])
+        .arg(&source)
+        .arg("-o")
+        .arg(&object)
+        .checked_output();
+    assert!(readelf_stdout(&["-SW"], &object).contains(".crel.text"), "no CREL sections");
+    let mut linkers = vec![("ld.bfd", bald_as(t.dir.path(), "ld.bfd")), ("ld.lld", bald_as(t.dir.path(), "ld.lld"))];
+    if llvm.tool("ld.lld").exists() {
+        linkers.push(("LLD", llvm.tool("ld.lld")));
+    }
+    for (name, linker) in &linkers {
+        let ld_path = format!("--ld-path={}", linker.display());
+        let exe = t.path(&format!("crel-{name}"));
+        Command::new(&clang).arg("-pie").arg(&ld_path).arg(&object).arg("-o").arg(&exe).checked_output();
+        assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "start 9 8 1\n", "{name}");
+        if *name != "LLD" {
+            let partial = t.path(&format!("partial-{name}.o"));
+            Command::new(linker).arg("-r").arg(&object).arg("-o").arg(&partial).checked_output();
+            let exe = t.path(&format!("crel-r-{name}"));
+            Command::new(&clang).arg("-pie").arg(&ld_path).arg(&partial).arg("-o").arg(&exe).checked_output();
+            assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "start 9 8 1\n", "{name} -r");
+        }
+    }
+}
