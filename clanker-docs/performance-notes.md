@@ -3400,6 +3400,36 @@ steps, incremental ÷ full 1.073):
   pace, and reshaping ours moves where the link waits. Nor are there
   bytes to leave out: 4 MB of the incremental image's 137 MB of link-edit
   data are zero pages (its image padding is already skipped). Left alone.
+- Declines of the 12-19 series, by cause. "The command line changed in
+  more than its codegen units" (ruff 8, rust-analyzer 7) is always a
+  dependency-graph change: the binary's own metadata hash (its output
+  path) changes, and the renamed rlibs hold 16-80% of the input bytes
+  (3% once). Every symbol of those crates is renamed, past the 6% bound;
+  nothing to gain. Symbol-bound declines pay relink-check, patch-load and
+  usually patch-selection (the closure rounds exceed the bound): 70-150
+  ms over the link in full on rust-analyzer. Tried: keeping whether a
+  re-placing patch was ever made, and counting "foreseen" (size)
+  refusals as any others once one was, so that typst's two large edits in
+  a row would not rest 16 links (its edits before and after patched).
+  typst incremental went from 12.41 to 13.40 s (1.079): the links after
+  each pair were large too (steps 11-22: 630 of 1,560 MB of objects
+  changed), each now tried and refused, and the links skipped by ordinary
+  backoff keep the incremental layout where resting ones do not. The
+  rest was right; dropped.
+- Every Mach-O patch decodes the patch snapshot first (rust-analyzer's
+  15 MB: 6-8 ms on one thread, checksum and many small vectors), after
+  the input proof, which used x3-6 of twelve cores. It is now read and
+  decoded on another thread from `ResizeProof::output_proven`
+  (`bald-macho-patch-snapshot-ahead`), and the plain proof and the
+  placer take it. Replay pairs 2-3 and 3-2: patch-load 16-21 to 11-12
+  ms, patches 139 to 135 and 150 to 147 ms; relink-check unchanged.
+- The series' wall times exceed a patch's last phase by ~15 ms, in full
+  links too. It comes before `main`: after even 0.5 s idle, exec to main
+  took bald ~14 ms and a tiny C program ~8, against 2 ms back to back.
+  bald's extra is dyld's 88k rebase fixups over `__DATA_CONST` at idle
+  clocks; under a build the CPU is busy and it is ~1 ms. A harness
+  artifact both arms pay; the release to the build after the output is
+  written takes 0.5 ms.
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about

@@ -98,9 +98,7 @@ pub fn prove_or_return<'link, const RETAIN_MEMBER_HASHES: bool, T>(
     changes: &ForeignChanges,
     early: Option<&EarlyBody<'_, T>>,
 ) -> Result<Plan<'link, T>, (String, Option<Box<Snapshot>>)> {
-    let mut snapshot = bald_input_cache_io::read_regular(&path_beside(cache_path))
-        .ok()
-        .and_then(|bytes| Snapshot::decode(&bytes))
+    let mut snapshot = bald_macho_patch_snapshot_ahead::read(&path_beside(cache_path))
         .ok_or_else(|| (String::from("no patch snapshot"), None))?;
     let mut trial = Some(Saved::new(&mut snapshot));
     let proved = prove_with(par, context, output, changes, (RETAIN_MEMBER_HASHES, early), &mut trial);

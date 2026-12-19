@@ -37,6 +37,7 @@ bald-macho-incr-image.workspace = true
 bald-macho-patch-saved.workspace = true
 bald-input-load.workspace = true
 bald-macho-patch-snapshot.workspace = true
+bald-macho-patch-snapshot-ahead.workspace = true
 bald-execution.workspace = true
 bald-macho-debug.workspace = true
 bald-output-stat.workspace = true

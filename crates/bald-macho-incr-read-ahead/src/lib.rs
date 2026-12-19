@@ -83,7 +83,9 @@ pub fn read_ahead_apart(state: &std::fs::File, state_len: u64, output: &std::pat
 /// following it (typst's 56 MB state took 18 ms to parse there, 3.5 ms
 /// when cached).
 pub fn read_patch_files_ahead(cache: &std::path::Path) {
-    let files = [bald_macho_incr_state::path_beside(cache), bald_macho_patch_snapshot::path_beside(cache)];
+    // (The snapshot is read whole as it is decoded ahead: see
+    // `bald_macho_patch_snapshot_ahead`.)
+    let files = [bald_macho_incr_state::path_beside(cache)];
     let _ = std::thread::Builder::new().name("bald-read-ahead".into()).spawn(move || {
         for path in files {
             if let Ok(file) = std::fs::File::open(&path)

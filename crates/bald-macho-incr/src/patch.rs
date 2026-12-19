@@ -128,10 +128,7 @@ pub fn patch(
     let state = StateView::parse(par, &state_map).ok_or("the incremental state is unreadable")?;
     let mut snapshot = match declined {
         Some(snapshot) => *snapshot,
-        None => bald_input_cache_io::read_regular(&snapshot_path)
-            .ok()
-            .and_then(|bytes| Snapshot::decode(&bytes))
-            .ok_or("no patch snapshot")?,
+        None => bald_macho_patch_snapshot_ahead::read(&snapshot_path).ok_or("no patch snapshot")?,
     };
     if snapshot.generation != loaded.generation {
         return Err("the patch snapshot describes another cache generation".into());

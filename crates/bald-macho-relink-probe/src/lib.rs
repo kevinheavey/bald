@@ -66,6 +66,7 @@ impl ResizeProof for Check<'_> {
             && let Some(cache) = self.cache.cache_path()
         {
             bald_macho_incr_read_ahead::read_patch_files_ahead(cache);
+            bald_macho_patch_snapshot_ahead::decode_ahead(bald_macho_patch_snapshot::path_beside(cache));
         }
     }
 }
