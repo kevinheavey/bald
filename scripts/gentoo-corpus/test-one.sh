@@ -15,6 +15,7 @@
 #   build.log, test.log     the phases' output (test.log truncated to 2 MB)
 #   results/                test result files found under the work tree
 #   links/                  link records, as in the full run
+#   installed.json          reference arm: installed packages, input owners
 set -u
 cpv=$1
 mode=$2
@@ -57,6 +58,12 @@ if [ "$(cat "$rec/build.exit")" = 0 ]; then
 fi
 rm -f /etc/corpus/mode
 mv "$rec/links" "$rec/links-$mode"
+# The reference arm's links are corpus cases: record the installed packages
+# and each input's owner, as the full run does (build-dataset.py withholds
+# inputs of packages that restrict redistribution).
+case $mode in
+lld | bfd) python3 /usr/lib/corpus/collect.py "$cpv" > "$rec/installed.json" 2> "$rec/collect.err" ;;
+esac
 # Result files of the common harnesses: Meson, CTest, Automake, pytest's
 # JUnit XML (epytest's temp/pytest-xml), and any other JUnit.
 work=/var/tmp/portage/$cpv
