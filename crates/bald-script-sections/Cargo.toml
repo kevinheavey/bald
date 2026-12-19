@@ -29,7 +29,7 @@ bald-script-decls.workspace = true
 bald-symbol-pattern.workspace = true
 
 [dev-dependencies]
-bald-script-claim.workspace = true
+bald-script-claim = { path = "../bald-script-claim" }
 
 [lints]
 workspace = true
