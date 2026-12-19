@@ -315,6 +315,28 @@ Decisions and fixes from the pilot:
   purpose (`clanker-docs/compatibility.md`) while ld.lld reports `undefined
   symbol: main`. 3 aflplusplus links need LLVM 21's LLVMgold, which the replay
   root lacks; the reference replay fails too.
+- **Passes 8-11 (2026-12-18).** With the overlay pool and the quarantine,
+  all 23 blocked KDE packages built (723 links), then 124 of 153 Qt/KDE
+  packages that had failed on the polluted pool (about 3,500 links) and
+  stockfish, whose GNU ld links now include the `.incbin`ed network. Portage
+  does not rescan the pool: after removing binpkgs run `emaint --fix
+  binhost` in the build root, or jobs fail emerging an indexed binary that
+  is gone. `install-deps.py` now applies autounmask's "USE changes are
+  necessary" block (autounmask writes into a CONFIG_PROTECTed file the
+  corpus never applies), and feeds "violates REQUIRED_USE" and "has unmet
+  requirements" to `resolve-deps.py`'s solver, which tries `systemd` last
+  (OpenRC root). `dev-qt/* opengl` avoids a qttools binpkg conflict. Left:
+  rtabmap (fails with both linkers), krita, tokodon, marknote, fceux, and a
+  tail whose dependencies are masked or keyword-only (getdata, spyder,
+  pyqt6 targets, mythtv).
+- **Gentoo's LLVM layout (2026-12-19).** A dotnet-sdk CMake probe in LLD mode
+  with LLVM 23 bitcode failed in Bald: LLD reads bitcode itself, so the
+  record has no plugin and the replay sandbox no LLVMgold, and Bald did not
+  know Gentoo's `/usr/lib/llvm/<major>/lib64/LLVMgold.so` either (no clang on
+  `PATH`, no resource directory under the prefix). `bald-llvm-locate` now
+  searches `/usr/lib/llvm` slots and the fallback accepts `lib64`; inside the
+  replay root the probe links. Replays of LLVM bitcode in LLD mode still
+  lack the plugin in the sandbox; treat those mismatches as environment.
 - **Linker.** LLD is the system linker through a shim; a package that fails is
   rebuilt with GNU ld, and both attempts' links are kept. LLD stops when
   `-L/usr/lib` (32-bit multilib) comes before the 64-bit directory, where GNU
