@@ -101,7 +101,7 @@ pub fn configure_dynamic_sections(
     }
     let interp = configure_interpreter(outsecs, wanted && !discarded(), opts.interp);
     let symbols = configure_symbol_tables(&metadata, outsecs, nsym, opts);
-    let versions = configure_version_sections(&metadata, outsecs, nsym, class);
+    let versions = configure_version_sections(&metadata, outsecs, nsym, class, lld);
     let loader = interp.is_some() || opts.shared;
     let tls_reloc_count = bald_layout_dyn_got::count_tls_relocations(
         got,
@@ -313,6 +313,7 @@ fn configure_version_sections(
     outsecs: &mut OutSecs,
     nsym: u64,
     class: ElfClass,
+    lld: bool,
 ) -> VersionSections {
     let symbol_versions = if !metadata.verneeds.is_empty() || !metadata.verdefs.is_empty() {
         let versym = outsecs.get_sec(b".gnu.version", SHF_ALLOC, SHT_GNU_VERSYM);
@@ -339,7 +340,9 @@ fn configure_version_sections(
         let verdef = outsecs.get_sec(b".gnu.version_d", SHF_ALLOC, SHT_GNU_VERDEF);
         let size = metadata.verdefs.iter().map(|version| 20 + 8 + version.parent_name_offsets.len() as u64 * 8).sum();
         let section = &mut outsecs.secs[verdef];
-        let payload_alignment = 4;
+        // ld.lld aligns the definitions to their 32-bit words; BFD gives
+        // them the class's file alignment (8 bytes in ELF64).
+        let payload_alignment = if lld { 4 } else { class.word_size() };
         section.size = size;
         section.set_generated_alignment(payload_alignment);
         Some(verdef)

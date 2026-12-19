@@ -244,3 +244,23 @@ fn gnu_shared_defsym_to_a_library_symbol_is_refused_even_with_a_plt_slot() {
     let out = link(dir, "ld", &["-shared", "c.o", "l.so", "--defsym=bar=baz", "-o", "c.so"]);
     assert!(!out.status.success(), "GNU ld 2.42: unresolvable symbol `baz' referenced in expression");
 }
+
+/// `.gnu.version_d`'s alignment: GNU ld gives it the class's file alignment
+/// (8 in ELF64, `log_file_align`), lld its 32-bit words' 4.
+#[test]
+fn verdef_alignment_follows_the_selected_linker() {
+    let Some(ref dir) = setup() else { return };
+    x86_64_assemble(dir, "a", ".text\n.globl foo\n.type foo,@function\nfoo:\n ret\n");
+    std::fs::write(dir.join("v.map"), "V1 { global: foo; local: *; };\n").unwrap();
+    let alignment = |image: &str| {
+        let out = Command::new("llvm-readelf").args(["-S", "-W"]).arg(dir.join(image)).checked_output();
+        let listing = String::from_utf8_lossy(&out.stdout).into_owned();
+        let line = listing.lines().find(|line| line.contains(".gnu.version_d")).unwrap().to_owned();
+        line.split_whitespace().last().unwrap().to_owned()
+    };
+    for (flavor, expected) in [("ld.bfd", "8"), ("ld.lld", "4")] {
+        let image = format!("{flavor}.so");
+        linked(dir, flavor, &["-shared", "a.o", "--version-script=v.map", "-o", &image]);
+        assert_eq!(alignment(&image), expected, "{flavor}");
+    }
+}
