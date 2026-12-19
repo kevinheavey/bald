@@ -228,22 +228,26 @@ fn relocatable_merge_drops_labels_of_a_pruned_eh_frame() {
     }
 }
 
-/// `__unwind_info`'s size, and the bytes its regular pages encode.
+/// `__unwind_info`'s size, and the bytes its pages encode.
 fn unwind_info_use(image: &std::path::Path) -> (usize, usize) {
     let bytes = std::fs::read(image).unwrap();
     let section = macho_sections(&bytes).1.into_iter().find(|s| s.name == "__unwind_info").unwrap();
     let info = &bytes[section.file_offset as usize..][..section.size as usize];
     let word = |at: usize| Le::get_at::<u32>(info, at) as usize;
-    let (personalities, index, index_count) = (word(16), word(20), word(24));
+    let half = |at: usize| usize::from(Le::get_at::<u16>(info, at));
+    let (common, personalities, index, index_count) = (word(8), word(16), word(20), word(24));
     let lsdas = (word(index + 12 * (index_count - 1) + 8) - word(index + 8)) / 8;
     let pages: usize = (0..index_count - 1)
         .map(|page| {
             let at = word(index + 12 * page + 4);
-            assert_eq!(word(at), 2, "a regular page");
-            8 + 8 * usize::from(Le::get_at::<u16>(info, at + 6))
+            match word(at) {
+                2 => 8 + 8 * half(at + 6),
+                3 => 12 + 4 * half(at + 6) + 4 * half(at + 10),
+                kind => panic!("page kind {kind}"),
+            }
         })
         .sum();
-    (section.size as usize, 28 + 4 * personalities + 12 * index_count + 8 * lsdas + pages)
+    (section.size as usize, 28 + 4 * common + 4 * personalities + 12 * index_count + 8 * lsdas + pages)
 }
 
 /// Every function rustc emits has a compact-unwind record and an FDE, and

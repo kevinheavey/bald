@@ -163,6 +163,7 @@ pub fn rewrite(
         fde_offsets: &fde_offsets,
         base,
         folds: None,
+        compressed: false,
     };
     let (mut added, mut end) = (Vec::new(), end_off);
     for object in 0..mini.objects.len() {

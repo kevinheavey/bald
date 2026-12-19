@@ -363,5 +363,9 @@ fn static_executables_keep_local_personalities_in_compact_unwind() {
     assert_success(&result, "bald -static with a local personality");
     let unwind = objdump(&["--macho", "--unwind-info"], &out);
     assert!(unwind.contains("Number of personality functions in array:  0x1"), "{unwind}");
-    assert!(unwind.contains("encoding=0x52000000"), "{unwind}");
+    // Regular pages print `encoding=`, compressed ones `encoding[i]=`.
+    assert!(
+        unwind.lines().any(|line| line.contains("function offset=") && line.trim_end().ends_with("=0x52000000")),
+        "{unwind}"
+    );
 }

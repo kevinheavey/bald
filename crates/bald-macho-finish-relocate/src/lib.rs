@@ -283,6 +283,8 @@ pub struct UnwindInput<'a> {
     pub section: OutputSectionId,
     pub personality_indices: &'a FxHashMap<SymbolKey, PersonalityId>,
     pub base: u64,
+    /// Compressed pages, which only a link that will not be patched takes.
+    pub compressed: bool,
 }
 
 /// Each FDE in the output `__eh_frame`, by function address, the last FDE
@@ -315,7 +317,7 @@ fn fde_offsets(par: &bald_par::Par, bytes: &[u8], section: &OutSec) -> Vec<Fde> 
 }
 
 fn write_unwind(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
-    let Some(UnwindInput { section, personality_indices, base }) = input.unwind else {
+    let Some(UnwindInput { section, personality_indices, base, compressed }) = input.unwind else {
         return Ok(());
     };
     // An incremental image leaves slack after each object's frames: pad it
@@ -364,6 +366,7 @@ fn write_unwind(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
             fde_offsets: &fde_offsets,
             base,
             folds: Some(input.folds),
+            compressed,
         },
     )
 }

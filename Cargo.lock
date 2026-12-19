@@ -12277,8 +12277,8 @@ dependencies = [
  "bald-macho-reloc-target",
  "bald-macho-thunks",
  "bald-macho-types",
- "bald-macho-unwind",
- "bald-macho-unwind-write",
+ "bald-macho-unwind-bound",
+ "bald-macho-unwind-compressed",
  "bald-par",
  "bald-process-lifetime",
  "bald-symbol-pattern",
@@ -13048,6 +13048,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-unwind-bound"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-eh-frame-read",
+ "bald-macho-core",
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-names",
+ "bald-macho-types",
+ "bald-macho-unwind-compressed",
+ "bald-par",
+ "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-unwind-compressed"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-macho-types",
+ "bald-macho-unwind",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-macho-unwind-graph"
 version = "7.0.0"
 dependencies = [
@@ -13070,7 +13097,6 @@ version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
- "bald-eh-frame-read",
  "bald-error",
  "bald-macho-core",
  "bald-macho-ids",
@@ -13079,6 +13105,7 @@ dependencies = [
  "bald-macho-reloc-target",
  "bald-macho-types",
  "bald-macho-unwind",
+ "bald-macho-unwind-compressed",
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",

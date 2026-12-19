@@ -416,10 +416,11 @@ pub fn link<'link>(
     }
     let mut islands = bald_macho_thunks::Planner::default();
     // Discovery reserved __unwind_info for every live record and every FDE
-    // and an end for each. With atoms placed, the entries are known by
-    // place, as relocation encodes them; patch links keep the reserve. An
-    // island between two functions keeps the first one's end: count again
-    // once islands are placed.
+    // and an end for each, in regular pages. With atoms placed, the entries
+    // are known by place and by encoding, as relocation encodes and folds
+    // them into compressed pages; patch links keep regular pages and the
+    // reserve. An island between two functions keeps the first one's end:
+    // count again once islands are placed.
     let unwind_reserve = (synthetic.unwind.filter(|_| !opts.header.incremental))
         .zip(arch.as_64())
         .map(|(section, arch)| (section, out_secs[section.index()].extent, arch));
@@ -427,9 +428,22 @@ pub fn link<'link>(
                        placements: &bald_macho_core::MachoPlacements|
      -> Result<()> {
         let Some((section, reserve, arch)) = unwind_reserve else { return Ok(()) };
-        let (entries, lsdas) = bald_macho_unwind_write::bound::entry_bound(par, arch, &objects, placements, &folds);
-        let size = u64::try_from(bald_macho_unwind::section_size(entries, lsdas, pers_names.len())?)?;
-        out_secs[section.index()].extent = if size > 0 && size < reserve.allocated() { size.into() } else { reserve };
+        // No entry lies further from the first than the whole image,
+        // aligned.
+        let span = (out_secs.iter()).map(|section| section.extent.allocated().saturating_add(1 << 16)).sum();
+        let inputs = bald_macho_unwind_bound::Inputs {
+            arch,
+            objects: &objects,
+            placements,
+            folds: &folds,
+            object_names: &object_names,
+            personality_indices: &pers_idx,
+        };
+        let counts = bald_macho_unwind_bound::counts(par, &inputs, span, pers_names.len());
+        let size = u64::try_from(bald_macho_unwind_compressed::size_bound(counts))?;
+        // The bound covers compressed pages, which can outgrow a regular
+        // reserve of one or two entries by their table.
+        out_secs[section.index()].extent = if size > 0 { size.into() } else { reserve };
         Ok(())
     };
     size_unwind(&mut out_secs, &placements)?;

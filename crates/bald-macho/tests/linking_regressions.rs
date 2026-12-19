@@ -489,9 +489,21 @@ fn islands_between_unwound_functions_keep_their_unwind_entries() {
     let far = section(&bytes, "__far").unwrap();
     assert!(far.size > 6 * 8, "islands: {far:?}");
     let info = objdump(&["--macho", "--unwind-info"], &image);
+    // Every entry of the second-level pages, regular (`encoding=`) or
+    // compressed (`encoding[i]=`): equal neighbours fold into one.
+    let mut entries: Vec<(u64, u32)> = (info.lines())
+        .filter(|line| line.contains("encoding") && !line.contains("LSDA"))
+        .filter_map(|line| {
+            let offset = line.split("function offset=0x").nth(1)?.get(..8)?;
+            let encoding = line.rsplit("=0x").next()?.trim();
+            Some((u64::from_str_radix(offset, 16).ok()?, u32::from_str_radix(encoding, 16).ok()?))
+        })
+        .collect();
+    entries.sort_unstable();
     for i in 0..6 {
         let at = sym_addr(&image, &format!("_far{i}")) - 0x1_0000_0000;
-        assert!(info.contains(&format!("function offset=0x{at:08x}")), "_far{i} at {at:#x}: {info}");
+        let covering = entries.iter().rev().find(|&&(offset, _)| offset <= at);
+        assert!(covering.is_some_and(|&(_, encoding)| encoding != 0), "_far{i} at {at:#x}: {info}");
     }
 }
 

@@ -17,8 +17,6 @@ use bald_macho_types::{
 };
 use bald_macho_unwind::{Fde, UnwindEntry};
 
-pub mod bound;
-
 struct CuResolver<'a> {
     out_secs: &'a [OutSec],
     placements: &'a MachoPlacements,
@@ -93,6 +91,9 @@ pub struct UnwindInfoInputs<'a> {
     /// Atoms placed at another's address: a losing weak copy, or an
     /// identical function. The atom they fold into brings its own record.
     pub folds: Option<&'a FxHashMap<bald_macho_ids::AtomId, bald_macho_ids::AtomId>>,
+    /// Fold runs and write compressed pages, as `bald_macho_unwind_bound::counts` sizes the
+    /// section for; regular pages otherwise, which a patch can read back.
+    pub compressed: bool,
 }
 
 /// Build and write the `__unwind_info` section from every object's
@@ -108,7 +109,11 @@ pub fn write_unwind_info(par: &bald_par::Par, out: &mut [u8], inputs: &UnwindInf
     let end_off = per_object.iter().map(|(_, end)| *end).max().unwrap_or(0);
     let entries: Vec<UnwindEntry> = per_object.into_iter().flat_map(|(entries, _)| entries).collect();
     let (entries, end_off) = complete_entries(par, inputs, entries, end_off);
-    let blob = encode(&entries, &personalities, end_off)?;
+    let blob = if inputs.compressed {
+        bald_macho_unwind_compressed::encode(&entries, &personalities, end_off, inputs.arch == Arch64::X86_64)?
+    } else {
+        encode(&entries, &personalities, end_off)?
+    };
     let section = out_secs.get(unwind_sec.index()).context("Mach-O unwind output-section index is out of range")?;
     let off =
         usize::try_from(section.offset).map_err(|e| int_context(e, "Mach-O unwind output offset exceeds usize"))?;

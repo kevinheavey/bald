@@ -826,6 +826,8 @@ bald-macho-thunks = { path = "crates/bald-macho-thunks", version = "4.0.0" }
 bald-macho-types = { path = "crates/bald-macho-types", version = "3.0.0" }
 bald-macho-unwind = { path = "crates/bald-macho-unwind", version = "3.0.0" }
 bald-macho-unwind-graph = { path = "crates/bald-macho-unwind-graph", version = "7.0.0" }
+bald-macho-unwind-bound = { path = "crates/bald-macho-unwind-bound", version = "1.0.0" }
+bald-macho-unwind-compressed = { path = "crates/bald-macho-unwind-compressed", version = "1.0.0" }
 bald-macho-unwind-write = { path = "crates/bald-macho-unwind-write", version = "5.0.0" }
 bald-macho-why-live = { path = "crates/bald-macho-why-live", version = "5.0.0" }
 bald-macho-write = { path = "crates/bald-macho-write", version = "3.0.0" }

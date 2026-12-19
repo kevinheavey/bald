@@ -175,6 +175,7 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
                                 section,
                                 personality_indices: dynamic.pers_idx,
                                 base,
+                                compressed: !slotted,
                             }),
                         },
                     )
