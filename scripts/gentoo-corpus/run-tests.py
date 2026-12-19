@@ -426,6 +426,15 @@ def main() -> int:
                                        for r in todo))
     setup_test_linker(args)
     rb.install_scripts(args.root / rb.BASE_DIR)
+    # Layers hold files owned as in the root they were built on: layers from
+    # another base (part 2's first run used one without the uid shift) look
+    # unowned inside the container and break Portage.
+    base = args.root / rb.BASE_DIR
+    marker, ident = args.layers / "base", f"{base.resolve()} uid={base.stat().st_uid}\n"
+    if args.layers.exists() and any(args.layers.iterdir()) and (not marker.exists() or marker.read_text() != ident):
+        raise SystemExit(f"{args.layers}: layers from another base root; delete the directory")
+    args.layers.mkdir(parents=True, exist_ok=True)
+    marker.write_text(ident)
     rb.STORE = dep_layers.Store(args.layers, args.layers_budget_gb << 30)
     rb.BASE_KEYS = dep_layers.vdb_keys(args.root / rb.BASE_DIR, set())
     rb.log(args.results, f"run: {len(todo)} packages, {args.workers} workers, -j{args.jobs}")
