@@ -47,12 +47,14 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_BUILD_JOBS: '2'
       KERNEL_BUILD_JOBS: '2'
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
         if: matrix.runner == 'ubuntu-24.04'
         with:
-          packages: binutils clang llvm-dev lld bison flex texinfo
+          packages: binutils clang llvm-dev lld sccache
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -64,7 +66,22 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04-arm'
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y build-essential binutils clang llvm-dev lld
+          sudo apt-get -o Dpkg::Options::=--force-unsafe-io install --no-install-recommends -y build-essential binutils clang llvm-dev lld sccache
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/relro-runtime-sccache
+          key: relro-runtime-sccache-v1-${{ matrix.runner }}-${{ env.BALD_UBUNTU_SNAPSHOT || 'host' }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            relro-runtime-sccache-v1-${{ matrix.runner }}-${{ env.BALD_UBUNTU_SNAPSHOT || 'host' }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/relro-runtime-sccache"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Loader test prerequisites
         run: |
           command -v gcc
@@ -95,25 +112,19 @@ jobs:
           fi
           cargo test --profile ci-test --locked -p bald --test elf_shared relro \
             -- --skip relro:: --skip relro_matrix:: --nocapture --test-threads=1 2>&1 | tee -a relro-tests.log
-      - name: Cache pinned GNU binutils
+      - uses: ./.github/actions/gnu-binutils
         if: matrix.runner == 'ubuntu-24.04'
-        uses: actions/cache@v5
-        with:
-          path: ${{ runner.temp }}/bald-test
-          key: binutils-2.44-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-gnu-ld.sh') }}
       - name: Linker-script semantic regressions with GNU ld 2.44
         if: matrix.runner == 'ubuntu-24.04'
         shell: bash
         run: |
-          scripts/build-gnu-ld.sh "$RUNNER_TEMP/bald-test" > "$RUNNER_TEMP/binutils-paths"
-          mapfile -t built < "$RUNNER_TEMP/binutils-paths"
           cargo test --profile ci-test --locked -p bald-script -p bald-script-expr -p bald-layout-script-state
-          BALD_REFERENCE_GNU_LD="${built[0]}" cargo test --profile ci-test --locked -p bald \
+          cargo test --profile ci-test --locked -p bald \
             --test elf_linker_scripts --test elf_linker_script_semantics
       - name: System VM prerequisites
         if: matrix.runner == 'ubuntu-24.04-arm'
         run: |
-          sudo apt-get install --no-install-recommends -y qemu-system-arm busybox-static flex bison bc libelf-dev cpio
+          sudo apt-get -o Dpkg::Options::=--force-unsafe-io install --no-install-recommends -y qemu-system-arm busybox-static flex bison bc libelf-dev cpio
       - name: Cache RELRO guest kernels
         if: matrix.runner == 'ubuntu-24.04-arm'
         uses: actions/cache@v5
@@ -154,3 +165,20 @@ jobs:
             ${{ runner.temp }}/relro-kernels/binaries.sha256
           retention-days: 14
           include-hidden-files: true
+      - name: Stop compiler cache and report statistics
+        id: compiler-stats
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 30)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/relro-runtime-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}

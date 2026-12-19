@@ -29,14 +29,27 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: '0'
+      SCCACHE_DIR: ${{ github.workspace }}/target/validator-windows-sccache
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-windows
+      - uses: ./.github/actions/windows-rust-cache
+        with:
+          key-prefix: bald-validator-windows-sccache-v1
       - name: Install the Windows acceptance suite's LLVM toolchain
         shell: pwsh
         run: ./scripts/ci-install-windows-llvm.ps1
       - name: Build the PE linker and independent checker
+        env:
+          RUSTC_WRAPPER: sccache
         run: cargo build --locked --no-default-features -p bald-pe -p bald-validate-pe
+      - if: always()
+        shell: bash
+        run: |
+          sccache --show-stats || true
+          sccache --stop-server || true
       - name: Validate and run every application revision
         shell: pwsh
         run: |

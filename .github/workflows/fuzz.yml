@@ -52,11 +52,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
+        with:
+          rust-toolchain: 'false'
+      - name: Cache cargo-fuzz binary
+        id: cargo-fuzz-cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.CARGO_HOME }}/bin/cargo-fuzz
+          key: cargo-fuzz-0.13.2-v1-${{ runner.os }}-${{ runner.arch }}
       - name: Install nightly and cargo-fuzz
         id: nightly
         run: |
           rustup toolchain install nightly --profile minimal
-          cargo +nightly install cargo-fuzz --version 0.13.2 --locked
+          if [[ "${{ steps.cargo-fuzz-cache.outputs.cache-hit }}" != true ]]; then
+            cargo +nightly install cargo-fuzz --version 0.13.2 --locked
+          fi
           echo "rustc=$(rustc +nightly -V | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Check the fuzz lockfile
         # cargo fuzz has no --locked; a stale lockfile also breaks test-all.sh.

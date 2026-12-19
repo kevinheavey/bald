@@ -32,9 +32,24 @@ env:
 
 jobs:
   native-fuzz:
-    name: PE native fuzzing (x64)
+    name: PE native fuzzing (x64, ${{ matrix.fuzzer }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - fuzzer: unwind
+            example: fuzz-unwind-semantic-pe
+            label: C++ exceptions through the MSVC runtime
+          - fuzzer: tls
+            example: fuzz-tls-semantic-pe
+            label: Thread-local storage with a second thread
     runs-on: windows-2025
-    timeout-minutes: 120
+    timeout-minutes: 75
+    env:
+      CARGO_BUILD_BUILD_DIR: D:/b
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-windows
@@ -45,6 +60,18 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.16.0
+          disable_annotations: true
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/pe-native-fuzz-sccache
+          key: pe-native-fuzz-sccache-v1-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            pe-native-fuzz-sccache-v1-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
       - name: Install LLVM 22 tools
         shell: pwsh
         run: |
@@ -56,33 +83,47 @@ jobs:
           [Environment]::SetEnvironmentVariable('BALD_NATIVE_LLVM', $env:BALD_NATIVE_LLVM, 'User')
       - name: Build the debug linker
         # Neither fuzzer links LTO objects: no LLVM build for the LTO feature.
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/pe-native-fuzz-sccache
+          RUSTC_WRAPPER: sccache
         run: cargo build --locked -p bald --no-default-features
       - name: Fetch the reference lld-link
         run: uv run --managed-python --script scripts/reference_lld.py lld-link
-      - name: C++ exceptions through the MSVC runtime
+      - name: ${{ matrix.label }}
         shell: powershell
         env:
           FUZZ_SECONDS: ${{ inputs.seconds || '1200' }}
+          SCCACHE_DIR: ${{ runner.temp }}/pe-native-fuzz-sccache
+          RUSTC_WRAPPER: sccache
         run: |
           . .\scripts\windows-env.ps1 -Quiet
-          cargo run --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-unwind-semantic-pe -- $env:FUZZ_SECONDS `
+          cargo run --locked --profile ci-test -p bald-test-support-fuzz --example ${{ matrix.example }} -- $env:FUZZ_SECONDS `
             --native --arch x64 --bald target\debug\bald.exe --work "$env:RUNNER_TEMP\fuzz"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Thread-local storage with a second thread
-        if: success() || failure()
-        shell: powershell
+      - name: Stop compiler cache and report statistics
+        id: compiler-stats
+        if: ${{ !cancelled() }}
+        shell: bash
         env:
-          FUZZ_SECONDS: ${{ inputs.seconds || '1200' }}
+          SCCACHE_DIR: ${{ runner.temp }}/pe-native-fuzz-sccache
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
         run: |
-          . .\scripts\windows-env.ps1 -Quiet
-          cargo run --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-tls-semantic-pe -- $env:FUZZ_SECONDS `
-            --native --arch x64 --bald target\debug\bald.exe --work "$env:RUNNER_TEMP\fuzz"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 60)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save compiler cache
+        if: ${{ !cancelled() && matrix.fuzzer == 'unwind' && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/pe-native-fuzz-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
       - name: Preserve disagreeing cases
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: pe-native-fuzz-cases
+          name: pe-native-fuzz-cases-${{ matrix.fuzzer }}
           path: ${{ runner.temp }}/fuzz
           if-no-files-found: ignore
           retention-days: 14

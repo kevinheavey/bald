@@ -52,15 +52,50 @@ jobs:
       run:
         shell: bash
     timeout-minutes: 30
+    env:
+      SCCACHE_CACHE_SIZE: 512M
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
         with:
-          packages: clang llvm llvm-dev
+          packages: clang llvm llvm-dev sccache
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/reloc-grid-sccache
+          key: reloc-grid-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'scripts/reloc-grid/linker-profile.toml') }}-${{ github.sha }}
+          restore-keys: |
+            reloc-grid-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'scripts/reloc-grid/linker-profile.toml') }}-
+      - name: Start compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/reloc-grid-sccache"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Build the debug linker
         # Each cell launches bald twice. Fix the test binary's load address so
         # the ELF loader can reuse its pointer tables across those processes.
         run: &build-grid-linker cargo rustc --config scripts/reloc-grid/linker-profile.toml --locked -p bald --bin bald -- -C link-arg=-no-pie
+      - name: Stop compiler cache and report statistics
+        id: compiler-stats
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 30)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/reloc-grid-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
       - name: Archive bald and the pinned reference LLD
         run: |
           debug="$PWD/target/debug"

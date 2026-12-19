@@ -27,6 +27,31 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.16.0
+          disable_annotations: true
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/ci-duplicates-sccache
+          key: ci-duplicates-sccache-v1-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            ci-duplicates-sccache-v1-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/ci-duplicates-sccache"
+          export SCCACHE_CACHE_SIZE=1G
+          export SCCACHE_IDLE_TIMEOUT=0
+          {
+            echo "SCCACHE_DIR=$SCCACHE_DIR"
+            echo "SCCACHE_CACHE_SIZE=$SCCACHE_CACHE_SIZE"
+            echo "SCCACHE_IDLE_TIMEOUT=$SCCACHE_IDLE_TIMEOUT"
+            echo "RUSTC_WRAPPER=sccache"
+          } >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -75,6 +100,23 @@ jobs:
       - name: Source guards and release harness tests
         if: ${{ !cancelled() }}
         run: scripts/test-all.sh --release-checks harnesses
+      - name: Stop compiler cache and report statistics
+        id: compiler-stats
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 30)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/ci-duplicates-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   check:
     env: *check_build_env
@@ -95,6 +137,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
+        with:
+          packages: clang-18 llvm-18-dev lld-18
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -104,6 +148,7 @@ jobs:
         run: uv python install
       - name: Toolchain
         run: |
+          llvm-config-18 --bindir >> "$GITHUB_PATH"
           rustup show active-toolchain
           "$(uv run --managed-python --script scripts/reference_lld.py ld.lld)" --version
       - name: Format
@@ -111,9 +156,6 @@ jobs:
           cargo fmt --all -- --check
           cargo fmt --manifest-path fuzz/Cargo.toml -- --check
           cargo fmt --manifest-path third-party/rayon-core/Cargo.toml -- --check
-      - name: Native LTO build prerequisites
-        if: ${{ !cancelled() }}
-        uses: ./.github/actions/linux-llvm
       - name: Apple-target Rust compilation (no Apple linker or SDK required)
         run: |
           rustup target add aarch64-apple-darwin

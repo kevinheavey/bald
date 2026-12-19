@@ -26,7 +26,7 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_CI_TEST_DEBUG: '0'
       CARGO_PROFILE_CI_TEST_OPT_LEVEL: '2'
-      SCCACHE_DIR: ${{ runner.temp }}\msvc-ltcg-sccache
+      SCCACHE_DIR: ${{ github.workspace }}/target/msvc-ltcg-sccache
       SCCACHE_CACHE_SIZE: 1G
       SCCACHE_IDLE_TIMEOUT: '0'
     steps:
@@ -151,7 +151,7 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_CI_TEST_DEBUG: '0'
       CARGO_PROFILE_CI_TEST_OPT_LEVEL: '2'
-      SCCACHE_DIR: ${{ runner.temp }}\msvc-ltcg-sccache
+      SCCACHE_DIR: ${{ github.workspace }}/target/msvc-ltcg-sccache
       SCCACHE_CACHE_SIZE: 1G
       SCCACHE_IDLE_TIMEOUT: '0'
     steps:

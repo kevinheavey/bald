@@ -34,9 +34,15 @@ jobs:
       run:
         shell: bash
     timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
+        with:
+          packages: clang lld llvm llvm-dev patchelf nodejs wasi-libc libclang-rt-18-dev-wasm32 sccache
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -47,15 +53,29 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24.19.0'
-      - name: Install WebAssembly test tools
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/wasm-sccache
+          key: wasm-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            wasm-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start compiler cache
+        id: start-cache
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y clang lld llvm llvm-dev patchelf nodejs wasi-libc libclang-rt-18-dev-wasm32
+          export SCCACHE_DIR="$RUNNER_TEMP/wasm-sccache"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Build wasm32 linker
+        env:
+          RUSTC_WRAPPER: sccache
         run: cargo build --profile ci-test --locked -p bald-wasm -p bald
       - name: Build LLVM resolution worker
         run: cargo run --quiet --locked -p bald-lto-build --
       - name: Parser contracts
+        env:
+          RUSTC_WRAPPER: sccache
         run: |
           cargo test --profile ci-test --locked -p bald-wasm -p bald-wasm-dso -p bald-wasm-sections -p bald-wasm-value-types -p bald-wasm-const-expr -p bald-wasm-instructions -p bald-wasm-archive -p bald-wasm-parse -p bald-wasm-types -p bald-wasm-rec-types -p bald-wasm-type-check
           cargo test --locked -p bald-test-support-python --test tooling wasm_validation:: -- --ignored
@@ -63,7 +83,6 @@ jobs:
             platform_benchmarks::riscv platform_benchmarks::many_core
       - name: Benchmark corpus and runtime contracts (no performance gate)
         run: |
-          sudo apt-get install --no-install-recommends -y strace
           uv run --managed-python --script scripts/prepare-wasm-benchmarks.py --directory "$RUNNER_TEMP/wasm-bench-core" \
             --bald "$PWD/target/ci-test/bald-wasm"
           uv run --managed-python --script scripts/bench-wasm-scorecard.py \
@@ -71,16 +90,23 @@ jobs:
             --directory "$RUNNER_TEMP/wasm-bench-preflight" --readobj /usr/bin/llvm-readobj-18 \
             --smoke
       - name: Differential links and runtime tests
+        env:
+          RUSTC_WRAPPER: sccache
         run: |
           BALD_TEST_WASM_BINARY="$PWD/target/ci-test/bald-wasm" \
             cargo test --locked -p bald-test-support-drivers --test wasm_lto_companion -- --ignored --nocapture
           cargo test --profile ci-test --locked -p bald-test-support-relink --test wasm_relink -- --ignored --nocapture
       - name: Package and relocate WebAssembly LTO toolchain
+        env:
+          RUSTC_WRAPPER: sccache
         run: |
-          uv run --managed-python --script scripts/package-wasm-toolchain.py --profile ci-test --output "$RUNNER_TEMP/bald-wasm-package"
+          uv run --managed-python --script scripts/package-wasm-toolchain.py --profile ci-test --jobs 4 \
+            --binaries-dir "$PWD/target/ci-test" --output "$RUNNER_TEMP/bald-wasm-package"
           BALD_THREADS=2 BALD_TEST_WASM_PACKAGE="$RUNNER_TEMP/bald-wasm-package" \
             cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
       - name: WebAssembly LTO without host LLVM
+        env:
+          RUSTC_WRAPPER: sccache
         run: |
           set -o pipefail
           harness=$(cargo test --locked -p bald-test-support-python --test wasm_package_isolated --no-run --message-format=json |
@@ -100,21 +126,49 @@ jobs:
           rustup toolchain install 1.96.0 --profile minimal --target wasm32-wasip1 --target wasm32-unknown-unknown
           BALD_TEST_WASM_RUST_TOOLCHAIN=1.96.0 BALD_TEST_WASM_BINARY="$PWD/target/ci-test/bald-wasm" BALD_TEST_WASI_SYSROOT=/usr \
             cargo test --locked -p bald-test-support-drivers --test wasm_toolchains -- --ignored
+      - &cache_emsdk
+        name: Cache pinned Emscripten SDK
+        id: emsdk-cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/emsdk
+          key: emsdk-4.0.14-v1-${{ runner.os }}-${{ runner.arch }}
+      - name: Install pinned Emscripten SDK
+        if: steps.emsdk-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 4.0.14
+          "$RUNNER_TEMP/emsdk/emsdk" activate 4.0.14
       - name: Emscripten C, C++ and exception runtime tests
         run: |
-          git clone --depth 1 https://github.com/emscripten-core/emsdk.git /tmp/bald-emsdk
-          /tmp/bald-emsdk/emsdk install 4.0.14
-          /tmp/bald-emsdk/emsdk activate 4.0.14
-          export BALD_TEST_EMSDK=/tmp/bald-emsdk
+          export BALD_TEST_EMSDK="$RUNNER_TEMP/emsdk"
           export BALD_TEST_WASM_LINKERS="$PWD/target/ci-test/bald-wasm:$PWD/target/ci-test/bald"
           cargo test --locked -p bald-test-support-python --test wasm_acceptance static_runtime -- --ignored
           cargo test --locked -p bald-test-support-python --test wasm_acceptance dynamic_linking -- --ignored
       - name: Dynamic WebAssembly TLS and pthreads
         env:
-          BALD_TEST_EMSDK: /tmp/bald-emsdk
+          BALD_TEST_EMSDK: ${{ runner.temp }}/emsdk
         run: |
           BALD_TEST_WASM_LINKERS="$PWD/target/ci-test/bald-wasm:$PWD/target/ci-test/bald" \
             cargo test --locked -p bald-test-support-python --test wasm_acceptance dynamic_tls -- --ignored
+      - &stop_sccache
+        name: Stop compiler cache and report statistics
+        id: compiler-stats
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 60)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/wasm-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   sdk-lto:
     runs-on: ubuntu-24.04
@@ -136,9 +190,15 @@ jobs:
       EMCC_CORES: "2"
       BINARYEN_CORES: "2"
       EMCC_SKIP_SANITY_CHECK: "1"
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
+        with:
+          # nodejs runs the linked modules; the runner image used to supply it.
+          packages: clang-18 cmake ninja-build patchelf nodejs sccache
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -149,11 +209,21 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24.19.0'
-      - name: Build dependencies
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/wasm-sdk-sccache
+          key: wasm-sdk-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            wasm-sdk-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+            wasm-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start compiler cache
+        id: start-cache
         run: |
-          sudo apt-get update
-          # nodejs runs the linked modules; the runner image used to supply it.
-          sudo apt-get install --no-install-recommends -y clang-18 cmake ninja-build patchelf nodejs
+          export SCCACHE_DIR="$RUNNER_TEMP/wasm-sdk-sccache"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Restore matching LLVM development runtime
         id: llvm-cache
         uses: actions/cache/restore@v5
@@ -161,21 +231,25 @@ jobs:
           path: ${{ runner.temp }}/wasm-llvm/install
           key: wasm-llvm22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-wasm-llvm-sdk.py') }}
       - name: Build matching LLVM runtime
-        run: uv run --managed-python --script scripts/build-wasm-llvm-sdk.py --directory "$RUNNER_TEMP/wasm-llvm" --cc clang-18 --cxx clang++-18 --jobs 2
+        run: uv run --managed-python --script scripts/build-wasm-llvm-sdk.py --directory "$RUNNER_TEMP/wasm-llvm" --cc clang-18 --cxx clang++-18 --jobs 3
       - name: Save matching LLVM development runtime
         if: steps.llvm-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/wasm-llvm/install
           key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
+      - *cache_emsdk
       - name: Install pinned Emscripten SDK
+        if: steps.emsdk-cache.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
           "$RUNNER_TEMP/emsdk/emsdk" install 4.0.14
           "$RUNNER_TEMP/emsdk/emsdk" activate 4.0.14
       - name: Package paired linker and LLVM backend
+        env:
+          RUSTC_WRAPPER: sccache
         run: |
-          uv run --managed-python --script scripts/package-wasm-toolchain.py --profile ci-test --jobs 2 \
+          uv run --managed-python --script scripts/package-wasm-toolchain.py --profile ci-test --jobs 4 \
             --llvm-config "$RUNNER_TEMP/wasm-llvm/install/bin/llvm-config" \
             --llvm-license "$RUNNER_TEMP/wasm-llvm/install/LLVM-NOTICES" \
             --clang "$RUNNER_TEMP/emsdk/upstream/bin/clang" --cxx clang++-18 \
@@ -184,6 +258,7 @@ jobs:
         env:
           LLVM_CONFIG: ${{ runner.temp }}/wasm-llvm/install/bin/llvm-config
           CXX: clang++-18
+          RUSTC_WRAPPER: sccache
         run: |
           BALD_TEST_WASM_METADATA_BACKEND="$RUNNER_TEMP/wasm-package/lib/bald/wasm-lto" \
             BALD_TEST_CLANG="$RUNNER_TEMP/emsdk/upstream/bin/clang" \
@@ -217,6 +292,13 @@ jobs:
             ${{ runner.temp }}/wasm-package/package.json
             ${{ runner.temp }}/wasm-isolated.json
             ${{ runner.temp }}/sqlite-acceptance/acceptance.json
+      - *stop_sccache
+      - name: Save compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/wasm-sdk-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   native-packages:
     strategy:
@@ -231,6 +313,9 @@ jobs:
       BINARYEN_CORES: "2"
       EMCC_SKIP_SANITY_CHECK: "1"
       MACOSX_DEPLOYMENT_TARGET: "14.0"
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-windows
@@ -244,6 +329,18 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.16.0
+          disable_annotations: true
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/wasm-native-sccache
+          key: wasm-native-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            wasm-native-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
       - name: Restore native LLVM development runtime
         id: llvm-cache
         uses: actions/cache/restore@v5
@@ -254,8 +351,10 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          brew install ninja
-          uv run --managed-python --script scripts/build-wasm-llvm-sdk.py --directory "$RUNNER_TEMP/wasm-llvm" --jobs 2
+          if [[ "${{ steps.llvm-cache.outputs.cache-hit }}" != true ]]; then
+            brew install ninja
+          fi
+          uv run --managed-python --script scripts/build-wasm-llvm-sdk.py --directory "$RUNNER_TEMP/wasm-llvm" --jobs 3
       - name: Install Windows LLVM 22 tools
         if: runner.os == 'Windows'
         shell: pwsh
@@ -266,7 +365,7 @@ jobs:
         run: |
           . .\scripts\windows-env.ps1 -Quiet
           $llvmTools = Join-Path $env:BALD_NATIVE_LLVM 'bin'
-          uv run --managed-python --script scripts/build-wasm-llvm-sdk.py --directory "$env:RUNNER_TEMP/wasm-llvm" --jobs 2 --cc "$llvmTools/clang-cl.exe" --cxx "$llvmTools/clang-cl.exe"
+          uv run --managed-python --script scripts/build-wasm-llvm-sdk.py --directory "$env:RUNNER_TEMP/wasm-llvm" --jobs 3 --cc "$llvmTools/clang-cl.exe" --cxx "$llvmTools/clang-cl.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Save native LLVM development runtime
         if: steps.llvm-cache.outputs.cache-hit != 'true'
@@ -274,14 +373,20 @@ jobs:
         with:
           path: ${{ runner.temp }}/wasm-llvm/install
           key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
+      - *cache_emsdk
       - name: Build and test macOS package
         if: runner.os == 'macOS'
         shell: bash
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/wasm-native-sccache
+          RUSTC_WRAPPER: sccache
         run: |
-          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
-          "$RUNNER_TEMP/emsdk/emsdk" install 4.0.14
-          "$RUNNER_TEMP/emsdk/emsdk" activate 4.0.14
-          uv run --managed-python --script scripts/package-wasm-toolchain.py --profile ci-test --jobs 2 \
+          if [[ "${{ steps.emsdk-cache.outputs.cache-hit }}" != true ]]; then
+            git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+            "$RUNNER_TEMP/emsdk/emsdk" install 4.0.14
+            "$RUNNER_TEMP/emsdk/emsdk" activate 4.0.14
+          fi
+          uv run --managed-python --script scripts/package-wasm-toolchain.py --profile ci-test --jobs 3 \
             --llvm-config "$RUNNER_TEMP/wasm-llvm/install/bin/llvm-config" \
             --llvm-license "$RUNNER_TEMP/wasm-llvm/install/LLVM-NOTICES" --cxx clang++ \
             --clang "$RUNNER_TEMP/emsdk/upstream/bin/clang" --output "$RUNNER_TEMP/wasm-package"
@@ -290,23 +395,48 @@ jobs:
       - name: Build and test Windows package
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/wasm-native-sccache
+          RUSTC_WRAPPER: sccache
+          CARGO_BUILD_BUILD_DIR: D:/b
         run: |
           . .\scripts\windows-env.ps1 -Quiet
           $llvmTools = Join-Path $env:BALD_NATIVE_LLVM 'bin'
           # Packaging inspects DLL imports with this llvm-readobj.
           $env:PATH = "$llvmTools;$env:PATH"
-          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$env:RUNNER_TEMP/emsdk"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "$env:RUNNER_TEMP/emsdk/emsdk.bat" install 4.0.14
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "$env:RUNNER_TEMP/emsdk/emsdk.bat" activate 4.0.14
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          uv run --managed-python --script scripts/package-wasm-toolchain.py --profile ci-test --jobs 2 --llvm-config "$env:RUNNER_TEMP/wasm-llvm/install/bin/llvm-config.exe" --llvm-license "$env:RUNNER_TEMP/wasm-llvm/install/LLVM-NOTICES" --cxx "$llvmTools/clang++.exe" --clang "$env:RUNNER_TEMP/emsdk/upstream/bin/clang.exe" --output "$env:RUNNER_TEMP/wasm-package"
+          if ('${{ steps.emsdk-cache.outputs.cache-hit }}' -ne 'true') {
+            git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$env:RUNNER_TEMP/emsdk"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & "$env:RUNNER_TEMP/emsdk/emsdk.bat" install 4.0.14
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & "$env:RUNNER_TEMP/emsdk/emsdk.bat" activate 4.0.14
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          uv run --managed-python --script scripts/package-wasm-toolchain.py --profile ci-test --jobs 4 --llvm-config "$env:RUNNER_TEMP/wasm-llvm/install/bin/llvm-config.exe" --llvm-license "$env:RUNNER_TEMP/wasm-llvm/install/LLVM-NOTICES" --cxx "$llvmTools/clang++.exe" --clang "$env:RUNNER_TEMP/emsdk/upstream/bin/clang.exe" --output "$env:RUNNER_TEMP/wasm-package"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:BALD_TEST_WASM_PACKAGE = "$env:RUNNER_TEMP/wasm-package"
           $env:CLANG = "$env:RUNNER_TEMP/emsdk/upstream/bin/clang.exe"
           cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Stop native compiler cache
+        id: compiler-stats
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/wasm-native-sccache
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 60)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save native compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/wasm-native-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
       - name: Upload package identity
         if: always()
         uses: actions/upload-artifact@v7

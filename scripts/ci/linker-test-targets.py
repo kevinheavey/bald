@@ -8,17 +8,18 @@ import subprocess
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--windows", action="store_true", help="use the three-way Windows split")
+    parser.add_argument("--windows", "--three-way", dest="three_way", action="store_true",
+                        help="use the three-way linker shard split")
     parser.add_argument("shard", choices=("1", "2", "3"))
     args = parser.parse_args()
-    if args.shard == "3" and not args.windows:
-        parser.error("shard 3 requires --windows")
+    if args.shard == "3" and not args.three_way:
+        parser.error("shard 3 requires --three-way (or --windows)")
     metadata = subprocess.check_output(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"])
     package = next(package for package in json.loads(metadata)["packages"] if package["name"] == "bald")
     first_shard = set(Path(".github/linker-test-shard-1.txt").read_text().splitlines())
-    # On Windows, move about three minutes from each of the two shards.
+    # Move heavy targets from shards 1 and 2 into shard 3.
     # Keep new targets in shard 2 until the timings warrant moving them.
-    third_shard = set(Path(".github/windows-linker-test-shard-3.txt").read_text().splitlines()) if args.windows else set()
+    third_shard = set(Path(".github/windows-linker-test-shard-3.txt").read_text().splitlines()) if args.three_way else set()
     arguments = []
     for target in package["targets"]:
         kind = target["kind"]

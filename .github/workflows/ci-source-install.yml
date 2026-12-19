@@ -32,12 +32,15 @@ jobs:
     timeout-minutes: 120
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/../install-target
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - name: GCC, binutils and rustup only
         run: |
           apt-get update
-          apt-get install --no-install-recommends -y ca-certificates curl git \
-            gcc libc6-dev binutils binutils-mingw-w64-x86-64 file
+          apt-get -o Dpkg::Options::=--force-unsafe-io install --no-install-recommends -y \
+            ca-certificates curl git gcc libc6-dev binutils binutils-mingw-w64-x86-64 file jq
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
             | sh -s -- -y --profile minimal --default-toolchain none
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
@@ -49,6 +52,26 @@ jobs:
             if command -v "$tool"; then echo "$tool is installed" >&2; exit 1; fi
           done
           if ls -d /usr/lib/llvm-*; then exit 1; fi
+      - &install_sccache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.16.0
+          disable_annotations: true
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/source-install-nolto-sccache
+          key: source-install-nolto-sccache-v1-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            source-install-nolto-sccache-v1-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - name: Start compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/source-install-nolto-sccache"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: ELF plugin support needs no LLVM SDK
         run: cargo check --locked -p bald-elf
       - name: Default universal build requires an LLVM SDK
@@ -85,6 +108,24 @@ jobs:
           fi
           cat lto.log
           grep -q "built without LTO support" lto.log
+      - &stop_sccache
+        name: Stop compiler cache and report statistics
+        id: compiler-stats
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 60)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/source-install-nolto-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   install-with-llvm:
     name: ${{ matrix.check == 'install' && 'install-with-llvm' || 'lto-opt-out-with-llvm' }}
@@ -94,13 +135,34 @@ jobs:
         check: [install, opt-out]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - name: LLVM SDK and MinGW binutils
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y clang llvm-dev \
+          sudo apt-get -o Dpkg::Options::=--force-unsafe-io install --no-install-recommends -y clang llvm-dev \
             llvm-18-linker-tools binutils-mingw-w64-x86-64
+      - *install_sccache
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/source-install-${{ matrix.check }}-sccache
+          key: source-install-${{ matrix.check }}-sccache-v1-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            source-install-${{ matrix.check }}-sccache-v1-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+            ${{ matrix.check == 'opt-out' && format('source-install-nolto-sccache-v1-{0}-{1}-', runner.arch, hashFiles('rust-toolchain.toml', '.cargo/config.toml')) || '' }}
+      - name: Start compiler cache
+        id: start-cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/source-install-${{ matrix.check }}-sccache"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: A failed helper build is an installation error
         if: matrix.check == 'install'
         run: |
@@ -150,3 +212,10 @@ jobs:
           BALD_TEST_INSTALLED_LINKERS="$RUNNER_TEMP/bald/bin" BALD_TEST_INSTALLED_LTO=llvm \
             cargo test --locked -p bald-test-support-drivers \
               --test installed_linkers -- --ignored
+      - *stop_sccache
+      - name: Save compiler cache
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/source-install-${{ matrix.check }}-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
