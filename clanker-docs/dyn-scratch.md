@@ -1,6 +1,6 @@
 # PLT sections without file storage
 
-A linker script can keep a section's virtual address and mark it `NOLOAD`. In the resulting ELF file the section has type `SHT_NOBITS`. Bald uses the virtual address when computing PLT instructions, GOT slots and relocations. The omitted stream has no bytes to copy into the file. Its nominal file offset can even coincide with a live stream.
+In LLD mode a script can assign a PLT section a virtual address and mark it `NOLOAD`. In the resulting ELF file the section has type `SHT_NOBITS`. Bald uses the virtual address when computing PLT instructions, GOT slots and relocations. The omitted stream has no bytes to copy into the file. Its nominal file offset can even coincide with a live stream. In GNU mode the [script validator](../crates/bald-layout-script-replay/src/validation.rs) rejects a `NOLOAD` host for these tables before emission.
 
 ## Checked claims
 
@@ -28,6 +28,6 @@ scripts/check-aeneas.sh /path/to/aeneas
 python3 verification/dyn_scratch_native.py --linker "$PWD/target/debug/bald-elf"
 ```
 
-The Rust probe calls the public PLT writer on 240 cases spanning all five identity partitions, all eight omission masks, three symbol counts and both marking choices. It gives omitted sections large virtual sizes and out-of-file offsets, fills live spans with nonuniform bytes and compares all 99,840 result bytes with the Lean copy and payload queues. Thirty-six deliberately truncated files also check the invalid-range diagnostic and unchanged original bytes.
+The Rust probe calls the public PLT writer on 240 classic cases spanning all five identity partitions and eight omission masks, plus 96 split IBT cases covering all sixteen masks. Both use three symbol counts and both marking choices. The probe gives omitted sections large virtual sizes and out-of-file offsets, fills live spans with nonuniform bytes and compares all 152,064 result bytes with the Lean copy and payload queues. It rejects 704 edits to enabled split IBT writes. Thirty-six deliberately truncated files also check the invalid-range diagnostic and unchanged original bytes.
 
-A second check links 48 shared libraries using real scripts, covering all eight classic and sixteen split IBT omission masks with and without marking. It reads the section types, extents, virtual addresses and symbol indices from the output, then compares the retained writes against the predicted bytes. All 368 tested edits to backed bytes are rejected. These comparisons exercise the specific linked fixtures. They do not extend the classic instruction proof to other architectures or to omitted retpoline and combined IBT instruction encodings.
+A second check exercises 56 real scripts and option combinations. In GNU mode all 44 cases with missing streams must reject the first omitted table by name and leave no output. The four fully backed GNU cases include split IBT and marking. In LLD mode all eight classic omission masks link. The replay reads section types, extents, virtual addresses and symbol indices from the twelve outputs, compares retained writes against the predicted bytes and rejects 76 edits. These comparisons exercise the specific linked fixtures. They do not extend the classic instruction proof to other architectures or to omitted retpoline and combined IBT instruction encodings.
