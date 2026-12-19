@@ -319,3 +319,59 @@ fn weak_alias_comdat_duplicate_fallback() {
         assert_eq!(u64::from(Le::get_at::<u32>(&pe_section_bytes(&path, b".text"), 3)), target);
     }
 }
+
+/// RAD `export_alt_name`: compiler-rt's weak-interface export can be the only
+/// reference to an /ALTERNATENAME source, from an object or an archive
+/// member pulled in through an unrelated symbol. The export must bind the
+/// fallback, with or without /OPT:REF.
+#[test]
+fn export_alt_name() {
+    use super::coff::{COMDAT, archive, link, object};
+    use bald_test_support_pe::pe::export_rva;
+
+    let t = P::new();
+    let directives = "/alternatename:__sanitizer_cov_trace_pc_guard=__sanitizer_cov_trace_pc_guard_default \
+                      /export:__sanitizer_cov_trace_pc_guard_dll=__sanitizer_cov_trace_pc_guard";
+    let runtime = object(
+        X64,
+        &[
+            Section::new(".anchor", b"\xc3", CODE),
+            Section::new(".target", b"\xcc\xcc\xcc\xcc\xc3", CODE | COMDAT),
+            Section::new(".dead", b"\xcc", CODE | COMDAT),
+            Section::new(".drectve", directives.as_bytes(), 0x0010_0a00),
+        ],
+        &[
+            Symbol::external("coverage_anchor", 1, 0),
+            Symbol::definition(".target", 2, 5, 2, 0),
+            Symbol::external("coverage_target_key", 2, 0),
+            Symbol::external("__sanitizer_cov_trace_pc_guard_default", 2, 4),
+            Symbol::definition(".dead", 3, 1, 2, 0),
+            Symbol::external("coverage_dead", 3, 0),
+        ],
+    );
+    std::fs::write(t.path("runtime.obj"), &runtime).unwrap();
+    let names: &[&str] =
+        &["coverage_anchor", "coverage_target_key", "__sanitizer_cov_trace_pc_guard_default", "coverage_dead"];
+    archive(&t, "clang_rt.ubsan_standalone.lib", &[("runtime.obj", &runtime, names)], true);
+    for input in ["clang_rt.ubsan_standalone.lib", "runtime.obj"] {
+        for opt in ["ref", "noref"] {
+            let out = format!("{input}.{opt}.dll");
+            bald_test_support_pe::pe::run(link(&t, &out).args([
+                "/dll",
+                "/noentry",
+                "/machine:x64",
+                "/nodefaultlib",
+                &format!("/opt:{opt},noicf"),
+                "/include:coverage_anchor",
+                input,
+            ]));
+            let image = t.path(&out);
+            let (target, _) = pe_section(&image, b".target");
+            assert_eq!(export_rva(&image, "__sanitizer_cov_trace_pc_guard_dll"), target + 4, "{out}");
+            let exports = bald_test_support_pe::pe::readobj(&["--coff-exports"], &image);
+            assert_eq!(exports.matches("Export {").count(), 1, "{out}: {exports}");
+            let dead = bald_test_support_pe::pe::readobj(&["--sections"], &image).contains("Name: .dead ");
+            assert_eq!(dead, opt == "noref", "{out}");
+        }
+    }
+}

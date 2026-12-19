@@ -9,6 +9,7 @@ linker/abs_vs_common	2104	-	Rust fixture	pe/rad/weak.rs:214	-
 linker/abs_vs_regular	2051	-	Rust fixture	pe/rad/weak.rs:99	Checks lld-link mode selecting the regular definition where RAD reports a duplicate.
 linker/abs_vs_weak	1994	-	Rust fixture	pe/rad/weak.rs:70	-
 linker/alt_name	5004	-	Rust fixture	pe/rad/weak.rs:187	-
+linker/export_alt_name	5310	-	Rust fixture	pe/rad/weak.rs:328	-
 linker/ambiguous_export	11202	-	Rust fixture	pe/rad/imports/exports.rs:85	Checks all 23 pairs using Bald diagnostics and merge rules, plus a successful NONAME merge. Verifies the export table and short imports.
 linker/asan_discarded_associative_metadata	11024	-	Rust fixture	pe/rad/sections.rs:188	-
 linker/base_relocs	2902	-	Rust fixture	pe/rad/image.rs:321	-
