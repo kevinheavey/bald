@@ -9,8 +9,6 @@
 canonical-plt-abs32/default  GNU ld rejects R_X86_64_32 against a shared library's function in a non-PIE executable ("can not be used when making a PDE object"); Bald links it with a canonical PLT entry.
 copy-relocation-abs32/default  GNU ld rejects R_X86_64_32 against a shared library's object in a non-PIE executable ("can not be used when making a PDE object"); Bald links it with a copy relocation.
 pie-pc32-dso-code-ref-data/default  GNU ld rejects R_X86_64_PC32 against a shared library's function in a PIE ("recompile with -fPIE"); Bald links it with a canonical PLT entry.
-linker-script-phdrs/no-load  GNU ld rejects a PT_DYNAMIC whose first section is not .dynamic; Bald links it.
-linker-script-phdrs/non-load-with-headers  GNU ld rejects a non-PT_LOAD PHDRS entry with FILEHDR/PHDRS ("non-load segment 2 includes file header and/or program header"); Bald links it.
 orphan-handling/no-orphans-error  --orphan-handling=error: GNU ld reports the unplaced .note.gnu.property input as an orphan; Bald reports nothing.
 comdat-debug-gc/debug-reference  --gc-sections: GNU ld keeps a COMDAT group whose debug member a kept debug section references, and so fails on the group's undefined `missing`; Bald collects the group and links.
 
