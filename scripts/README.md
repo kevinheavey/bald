@@ -981,6 +981,36 @@ path; a check's `stdin` or argument after `@` names a file under
 A ruff step takes about 10 s on a 32-thread host. The report (`report.json`
 in the directory) keeps every link's time, outcome and `--stats` lines.
 
+## Crate-size build experiments
+
+`scripts/crate-merge/` measures how the crate line limit affects build
+times by merging crates into modules of other crates in throwaway
+worktrees. Results are in `clanker-docs/crate-size-builds.md`.
+
+```bash
+work=/path/to/scratch
+git worktree add --detach "$work/base" HEAD
+git worktree add --detach "$work/absorb-5000" HEAD
+scripts/crate-merge/merge_crates.py plan --repo . --limit 5000 --mode absorb-only --out "$work/plan.json"
+scripts/crate-merge/merge_crates.py apply --repo "$work/absorb-5000" --plan "$work/plan.json"
+scripts/crate-merge/fixups.sh "$work/absorb-5000"
+(cd "$work/absorb-5000" && cargo check --workspace --all-targets --offline)
+scripts/crate-merge/time_builds.py clean --root "$work" --trees base,absorb-5000 --rounds 3 --out "$work/clean.tsv"
+scripts/crate-merge/time_builds.py incr --root "$work" --trees base,absorb-5000 --reps 3 --out "$work/incr.tsv"
+```
+
+`absorb-only` folds a crate into its only dependent while the result
+stays under the limit; `greedy` also folds crates with several
+dependents. Crates the tool cannot move mechanically (features, build
+scripts, binaries, `CARGO_*` reads, path reads, `$m:ident` macro
+arguments) stay put; `plan` lists them with reasons. Merged trees
+compile, but tests that open fixtures by path are not fixed. Each tree's
+target directory takes about 30 GB; `time_builds.py` keeps one at a time
+and stops a build when free disk falls under `--min-free` GB. With no
+limit, `cargo test --no-run` of a crate that absorbed hundreds of others
+builds hundreds of test binaries (150 GB once); set `NOTEST=<tree>` for
+`incr` to skip those test builds.
+
 ## Native Windows bootstrap
 
 Start from x64 Windows Server 2025 (Server Core is enough). The repository is
