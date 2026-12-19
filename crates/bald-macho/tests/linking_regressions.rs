@@ -468,3 +468,29 @@ fn a_large_bss_only_requires_islands_for_distant_destinations() {
         }
     }
 }
+
+/// Functions beyond branch range keep their unwind entries next to the
+/// islands that reach their callees: `__unwind_info` is sized from placed
+/// atoms, and again once islands are placed.
+#[test]
+fn islands_between_unwound_functions_keep_their_unwind_entries() {
+    let Some(t) = Md::with_tools_quiet() else { return };
+    let calls: String = (0..6).map(|i| format!(".globl _near{i}\n_near{i}: ret\n")).collect();
+    let near = t.cc("near-unwind.s", &format!(".text\n.globl _main\n_main: ret\n{calls}.zerofill __DATA,__bss,_gap,0xa000000\n"));
+    let far: String = (0..6)
+        .map(|i| format!(".globl _far{i}\n.p2align 2\n_far{i}:\n.cfi_startproc\nbl _near{i}\nret\n.cfi_endproc\n"))
+        .collect();
+    let far = t.cc(
+        "far-unwind.s",
+        &format!(".section __FAR,__far,regular,pure_instructions\n{far}.subsections_via_symbols\n"),
+    );
+    let image = linked(&t, "islands-unwind", "arm64", &[&near, &far], &["-static", "-e", "_main", "--no-incremental"]);
+    let bytes = std::fs::read(&image).unwrap();
+    let far = section(&bytes, "__far").unwrap();
+    assert!(far.size > 6 * 8, "islands: {far:?}");
+    let info = objdump(&["--macho", "--unwind-info"], &image);
+    for i in 0..6 {
+        let at = sym_addr(&image, &format!("_far{i}")) - 0x1_0000_0000;
+        assert!(info.contains(&format!("function offset=0x{at:08x}")), "_far{i} at {at:#x}: {info}");
+    }
+}
