@@ -353,6 +353,21 @@ Decisions and fixes from the pilot:
   made every dependency install fail at Portage's `/var/lib/portage` chown.
   `build-sources.py`'s chroot into the base changed `/tmp`'s time, which the
   published base object includes; it restores it now.
+- **Third test run (2026-12-19).** Packages whose full-run build took
+  60-180 s: 1,102, Bald 827c2f1e7b, plus the 26 second-run packages the
+  REQUIRED_USE solver had skipped by turning `test` off (it no longer
+  toggles `test`; rows carry `rerun_of`). 1,059 `same`, 43 skipped, 24 timed
+  out in both arms, roctracer's Bald build fails on purpose (AMDGPU code
+  objects), and one Bald failure: wild's `linker-script.c` test links
+  `-shared --dynamic-linker` under a `-T` script that leaves the headers out
+  of every LOAD. Bald kept the interpreter and failed ("PHDR segment not
+  covered"); GNU mode now drops it as GNU ld does (Bald 64e698ef50), and
+  wild's 156 tests then pass in both arms. v6 adds these links: 58,989
+  test-build cases. Replaying all 3,460 packages' test-build links with Bald
+  gives 59 exit mismatches, all explained: roctracer, GCC-LTO-plugin links in
+  LLD mode that LLD cannot finish, wild (fixed), and Go's `TestBadSymbol`,
+  whose `cbad.so` has a symbol name patched after linking and so a stale
+  `.gnu.hash` that Bald trusts (`clanker-docs/compatibility.md` in Bald).
 - **Linker.** LLD is the system linker through a shim; a package that fails is
   rebuilt with GNU ld, and both attempts' links are kept. LLD stops when
   `-L/usr/lib` (32-bit multilib) comes before the 64-bit directory, where GNU
