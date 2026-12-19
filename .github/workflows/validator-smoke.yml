@@ -50,7 +50,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
-      SCCACHE_CACHE_SIZE: 384M
+      SCCACHE_CACHE_SIZE: 512M
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
@@ -128,20 +128,44 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: '0'
           BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: '0'
         run: |
+          set -o pipefail
           cargo build --locked --no-default-features -p bald-elf -p bald-validate
           python3 scripts/check-validator-dependencies.py --built target/debug/bald-validate target/debug/bald-elf
           export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf"
           cargo build --locked -p bald-validate-capture --example link_snapshot -p bald-validate --example reduce_capture
-          cargo test --locked --no-run -p bald-validate \
+          smoke_bins=$(cargo test --locked --no-run --message-format=json -p bald-validate \
             --test client \
             --test hosted_winner --test hosted_versions --test hosted_order --test hosted_archive_graph \
             --test command_options --test groups --test relocatable --test retained_modes \
-            --test static_capture --test dynamic_history --test mixed --test got --test shared
-          cargo test --locked -p bald-validate --test client composition
+            --test static_capture --test dynamic_history --test mixed --test got --test shared |
+            jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable) | "\(.target.name)\t\(.executable)"')
           cargo test --locked -p bald-validate-history -p bald-validate-placement -p bald-validate-slots -p bald-validate-report -p bald-validate-application
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/debug/examples/link_snapshot" \
-            cargo test --locked -p bald-validate --test hosted_winner --test hosted_versions --test hosted_order --test hosted_archive_graph -- --ignored
-          cargo test --locked -p bald-validate --test command_options --test groups --test relocatable --test retained_modes --test static_capture --test dynamic_history --test mixed --test got --test shared
+            python3 - "$smoke_bins" <<'PY'
+          from concurrent.futures import ThreadPoolExecutor, as_completed
+          import subprocess, sys
+          bins = dict(line.split("\t", 1) for line in sys.argv[1].splitlines() if line)
+          hosted = ("hosted_winner", "hosted_versions", "hosted_order", "hosted_archive_graph")
+          regular = ("command_options", "groups", "relocatable", "retained_modes",
+                     "static_capture", "dynamic_history", "mixed", "got", "shared")
+          expected = {"client", *hosted, *regular}
+          assert set(bins) == expected, f"unexpected binaries: {sorted(bins)}"
+          tasks = [("client", [bins["client"], "composition"])]
+          tasks.extend((name, [bins[name], "--ignored", "--test-threads=1"]) for name in hosted)
+          tasks.extend((name, [bins[name]]) for name in regular)
+          def run_one(item):
+              name, cmd = item
+              proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+              return name, proc.returncode, proc.stdout
+          failed = 0
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              for future in as_completed([pool.submit(run_one, item) for item in tasks]):
+                  name, rc, out = future.result()
+                  print(f"=== {name} (exit {rc}) ===\n{out}", end="", flush=True)
+                  if rc != 0:
+                      failed = rc
+          sys.exit(failed)
+          PY
           verify_dir="$(mktemp -d)"
           trap 'rm -rf "$verify_dir"' EXIT
           python3 scripts/verify-validator-archive-alias.py \
@@ -208,7 +232,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
-      SCCACHE_CACHE_SIZE: 384M
+      SCCACHE_CACHE_SIZE: 512M
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu

@@ -40,19 +40,28 @@ extern "C" { fn hello(); }
 pub extern "C" fn _start() { unsafe { hello() } }
 RS
 
-export snapshot destination flavor
+export snapshot
+pids=()
 for compiler in gcc clang rustc; do
-    destination="$root/saved/$compiler"
-    flavor=ld.bfd
-    if [[ $compiler = clang ]]; then flavor=ld.lld; fi
-    args=(-B"$PWD/shim/" -fuse-ld="${flavor#ld.}" -static -nostdlib --sysroot="$PWD/sdk" '-Wl,@rsp dir/outer')
-    if [[ $compiler = rustc ]]; then
-        rustc start.rs -Cpanic=abort -Crelocation-model=static -Clinker=cc -Clink-self-contained=-linker \
-            -Clink-arg=-fno-use-linker-plugin "${args[@]/#/-Clink-arg=}" -o 'rust output'
-    else
-        "$compiler" 'start c.c' "${args[@]}" -o "$compiler output"
-    fi
+    (
+        export destination="$root/saved/$compiler"
+        export flavor=ld.bfd
+        if [[ $compiler = clang ]]; then flavor=ld.lld; fi
+        args=(-B"$PWD/shim/" -fuse-ld="${flavor#ld.}" -static -nostdlib --sysroot="$PWD/sdk" '-Wl,@rsp dir/outer')
+        if [[ $compiler = rustc ]]; then
+            rustc start.rs -Cpanic=abort -Crelocation-model=static -Clinker=cc -Clink-self-contained=-linker \
+                -Clink-arg=-fno-use-linker-plugin "${args[@]/#/-Clink-arg=}" -o 'rust output'
+        else
+            "$compiler" 'start c.c' "${args[@]}" -o "$compiler output"
+        fi
+    ) &
+    pids+=($!)
 done
+rc=0
+for pid in "${pids[@]}"; do
+    wait "$pid" || rc=$?
+done
+if [[ $rc != 0 ]]; then exit "$rc"; fi
 
 # Invalid byte spellings must fail before starting the linker.
 odd=$'bad-\xff.o'
@@ -78,11 +87,23 @@ if [[ -n $bundle ]]; then
     cp gcc.pin clang.pin rustc.pin "$bundle/"
     exit 0
 fi
-for compiler in gcc clang rustc; do
-    echo "$compiler"
+compilers=(gcc clang rustc)
+pids=()
+for compiler in "${compilers[@]}"; do
     bwrap --clearenv --ro-bind "$validator" /check --ro-bind "$transfer/saved/$compiler" /capture \
         --ro-bind /lib64/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2 \
         --ro-bind /lib/x86_64-linux-gnu/libc.so.6 /lib/x86_64-linux-gnu/libc.so.6 \
         --ro-bind /lib/x86_64-linux-gnu/libgcc_s.so.1 /lib/x86_64-linux-gnu/libgcc_s.so.1 \
-        -- /check --replay-capture /capture "$(cat "$compiler.pin")"
+        -- /check --replay-capture /capture "$(cat "$compiler.pin")" >"$root/$compiler.replay.log" 2>&1 &
+    pids+=($!)
 done
+rc=0
+for i in "${!compilers[@]}"; do
+    compiler=${compilers[$i]}
+    r=0
+    wait "${pids[$i]}" || r=$?
+    echo "$compiler"
+    cat "$root/$compiler.replay.log"
+    if [[ $r != 0 ]]; then rc=$r; fi
+done
+if [[ $rc != 0 ]]; then exit "$rc"; fi

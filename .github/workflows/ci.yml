@@ -170,7 +170,7 @@ jobs:
         id: start-cache
         run: |
           export SCCACHE_DIR="$RUNNER_TEMP/ci-check-sccache"
-          export SCCACHE_CACHE_SIZE=1G
+          export SCCACHE_CACHE_SIZE=2G
           export SCCACHE_IDLE_TIMEOUT=0
           {
             echo "SCCACHE_DIR=$SCCACHE_DIR"
@@ -179,22 +179,17 @@ jobs:
             echo "RUSTC_WRAPPER=sccache"
           } >> "$GITHUB_ENV"
           sccache --start-server
-      - name: Install uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
-        with:
-          resolution-strategy: lowest
-          enable-cache: false
-      - name: Install uv-managed Python
-        run: uv python install
       - name: Toolchain
         run: |
           llvm-config-18 --bindir >> "$GITHUB_PATH"
           rustup show active-toolchain
-          "$(uv run --managed-python --script scripts/reference_lld.py ld.lld)" --version
-      - name: Format
+          "$(python3 scripts/reference_lld.py ld.lld)" --version
+      - name: Format and Apple-target setup
         run: |
           fmt_dir=$(mktemp -d)
           trap 'rm -rf "$fmt_dir"' EXIT
+          rustup target add aarch64-apple-darwin >"$fmt_dir/target.log" 2>&1 &
+          p_target=$!
           cargo fmt --all -- --check >"$fmt_dir/0.log" 2>&1 &
           p0=$!
           cargo fmt --manifest-path fuzz/Cargo.toml -- --check >"$fmt_dir/1.log" 2>&1 &
@@ -202,7 +197,7 @@ jobs:
           cargo fmt --manifest-path third-party/rayon-core/Cargo.toml -- --check >"$fmt_dir/2.log" 2>&1 &
           p2=$!
           rc=0
-          for pair in "0:$p0" "1:$p1" "2:$p2"; do
+          for pair in "0:$p0" "1:$p1" "2:$p2" "target:$p_target"; do
             idx=${pair%%:*}
             pid=${pair##*:}
             r=0
@@ -212,9 +207,7 @@ jobs:
           done
           exit "$rc"
       - name: Apple-target Rust compilation (no Apple linker or SDK required)
-        run: |
-          rustup target add aarch64-apple-darwin
-          cargo check --locked --target aarch64-apple-darwin -p bald-lto
+        run: cargo check --locked --target aarch64-apple-darwin -p bald-lto
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Stop compiler cache and report statistics

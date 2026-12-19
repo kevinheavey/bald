@@ -33,7 +33,7 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/../install-target
       CARGO_INCREMENTAL: '0'
-      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_CACHE_SIZE: 2G
       SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - name: GCC, binutils and rustup only
@@ -103,7 +103,7 @@ jobs:
           (
             cd "$GITHUB_WORKSPACE"
             BALD_TEST_INSTALLED_LINKERS="$RUNNER_TEMP/bald/bin" BALD_TEST_INSTALLED_LTO=disabled \
-              cargo test --locked -p bald-test-support-drivers \
+              cargo test --locked --profile ci-test -p bald-test-support-drivers \
                 --test installed_linkers -- --ignored
           )
           printf 'BC\300\336' >bitcode.o
@@ -141,7 +141,7 @@ jobs:
     timeout-minutes: 90
     env:
       CARGO_INCREMENTAL: '0'
-      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_CACHE_SIZE: 2G
       SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
@@ -217,7 +217,7 @@ jobs:
         if: matrix.check == 'install'
         run: |
           BALD_TEST_INSTALLED_LINKERS="$RUNNER_TEMP/bald/bin" BALD_TEST_INSTALLED_LTO=llvm \
-            cargo test --locked -p bald-test-support-drivers \
+            cargo test --locked --profile ci-test -p bald-test-support-drivers \
               --test installed_linkers -- --ignored
       - *stop_sccache
       - name: Save compiler cache

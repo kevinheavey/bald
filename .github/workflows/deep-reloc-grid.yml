@@ -270,20 +270,10 @@ jobs:
       matrix:
         family: ${{ fromJSON(inputs.shard == 'all' && '["x86","arm","powerpc","riscv","sparc"]' || format('[{0}]', toJSON(inputs.shard))) }}
     runs-on: ubuntu-24.04
-    # Report generation reads the collected JSON with Python's standard
-    # library: the snapshot's python3 (3.12), pinned with everything else.
-    # Pinned: see .github/actions/pinned-ubuntu.
-    container:
-      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
-      options: --init --privileged -v /tmp:/tmp --ulimit core=0
-    defaults:
-      run:
-        shell: bash
+    # Report generation merges the collected JSON artifacts with Python's
+    # standard library; only the pinned grid jobs run toolchains.
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/pinned-ubuntu
-        with:
-          rust: 'false'
       - uses: actions/download-artifact@v8
         with:
           pattern: reloc-grid-${{ matrix.family }}-*

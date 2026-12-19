@@ -47,11 +47,14 @@ jobs:
         uses: ./.github/actions/linux-release-linker
         with:
           build-image: *release_image
-      - name: Cache Wild's test harness build
+      - name: Cache Wild's test harness build and baseline
         uses: actions/cache@v5
         with:
-          path: ${{ runner.temp }}/wild-suite/wild/target
-          key: wild-suite-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('scripts/difftest-wild-testsuite.py') }}
+          path: |
+            ${{ runner.temp }}/wild-suite/wild/target
+            ${{ runner.temp }}/wild-suite/results-wild-x86_64.txt
+            ${{ runner.temp }}/wild-suite/results-wild-x86_64.version
+          key: wild-suite-v2-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('scripts/difftest-wild-testsuite.py') }}
       - name: Wild upstream suite
         run: |
           python3 scripts/difftest-wild-testsuite.py "$RUNNER_TEMP/wild-suite" \

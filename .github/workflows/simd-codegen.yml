@@ -46,7 +46,8 @@ jobs:
         shell: bash
     env:
       CARGO_INCREMENTAL: '0'
-      SCCACHE_CACHE_SIZE: 1G
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      SCCACHE_CACHE_SIZE: 2G
       SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
@@ -107,7 +108,7 @@ jobs:
         shell: bash
     env:
       CARGO_INCREMENTAL: '0'
-      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_CACHE_SIZE: 512M
       SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
@@ -119,14 +120,14 @@ jobs:
         id: compiler-cache
         uses: actions/cache/restore@v5
         with:
-          path: ${{ runner.temp }}/simd-codegen-sccache
-          key: simd-codegen-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          path: ${{ runner.temp }}/simd-codegen-tests-sccache
+          key: simd-codegen-tests-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
           restore-keys: |
-            simd-codegen-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+            simd-codegen-tests-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
       - name: Start compiler cache
         id: start-cache
         run: |
-          export SCCACHE_DIR="$RUNNER_TEMP/simd-codegen-sccache"
+          export SCCACHE_DIR="$RUNNER_TEMP/simd-codegen-tests-sccache"
           echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
           echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
           sccache --start-server
@@ -134,11 +135,23 @@ jobs:
         run: |
           cargo test --locked --release -p bald-input-copy-hash -p bald-gc-pre -p bald-output-digest \
             -p bald-sha256 -p bald-output-bytes -p bald-output-strtab -p bald-input-name -p bald-output-gdb-hash
-      - name: Stop compiler cache
+      - name: Stop compiler cache and report statistics
+        id: compiler-stats
         if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
         run: |
-          sccache --show-stats || true
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 60)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
           sccache --stop-server || true
+      - name: Save compiler cache
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/simd-codegen-tests-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   linux-arm64:
     runs-on: ubuntu-24.04-arm
