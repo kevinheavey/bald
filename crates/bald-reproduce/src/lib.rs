@@ -31,11 +31,6 @@ pub fn replay_response(argv: &[&str], incremental: Option<bool>, msvc: bool) -> 
     }
 }
 
-#[cfg(kani)]
-mod layout_proofs {
-    include!("../tests/kani/layout.rs");
-}
-
 /// What a command-line path is relative to: the working directory, and the
 /// link's `--chroot` root, if any.
 struct Base<'a> {

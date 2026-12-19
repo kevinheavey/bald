@@ -212,11 +212,6 @@ macro_rules! mapped_write {
     }};
 }
 
-#[cfg(kani)]
-mod write_proofs {
-    include!("../tests/kani/writes.rs");
-}
-
 impl Writes {
     pub fn put(&mut self, offset: u64, bytes: Vec<u8>) {
         if !bytes.is_empty() {

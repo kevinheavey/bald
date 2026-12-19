@@ -179,8 +179,3 @@ fn backward_branch_survives_group_insertion() {
     let gap = 4 + 4 * u64::from(kani::any::<u8>() % 15);
     check(first, gap, u64::from(kani::any::<u8>() % 16) * 4, kani::any());
 }
-
-#[cfg(kani)]
-mod emission {
-    include!("emission.rs");
-}

@@ -749,5 +749,3 @@ fn field_repair(write: &bald_input_cache_patch::FieldWrite, limit: usize) -> Res
 
 #[cfg(kani)]
 mod proofs;
-#[cfg(kani)]
-include!("../tests/kani/field.rs");

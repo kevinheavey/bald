@@ -38,10 +38,9 @@ EXPLICIT_ARRAYS = (*MINISAT, "--arrays-uf-never")
 # Use the same MiniSat settings in both full proofs and fault replays.
 MINISAT_CRATES = {
     "bald-aarch64-memtag", "bald-args-diagnostics", "bald-args-parse-a", "bald-args-parse-b", "bald-args-values",
-    "bald-elf-incr-endbr", "bald-layout-merge-types", "bald-layout-veneer", "bald-pdb-type-index",
-    "bald-resolve-extract-onepass", "bald-response", "bald-veneer-bins", "bald-wasm-tables", "bald-wasm-types",
+    "bald-elf-incr-endbr", "bald-layout-veneer", "bald-response",
 }
-ARRAY_CRATES = {"bald-output-patch", "bald-pe-range-thunks", "bald-relink-lazy-layout"}
+ARRAY_CRATES = {"bald-output-patch"}
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -88,11 +87,11 @@ SHARED_RUN = {
     "bald-input-cache-merge-scan", "bald-input-dedup", "bald-input-facts", "bald-input-file-name",
     "bald-input-patch-compare", "bald-input-patch-relocs", "bald-input-rank", "bald-layout-bin-chunks",
     "bald-layout-relax-drift", "bald-lld-lto-options", "bald-llvm-lto-types", "bald-macho-chain-encoding",
-    "bald-macho-incr-imports", "bald-macho-incr-live", "bald-macho-incr-slots", "bald-macho-stubs",
+    "bald-macho-incr-slots", "bald-macho-stubs",
     "bald-macho-unwind-write", "bald-memory-advice", "bald-output-apply-util", "bald-pe-directory-merge",
-    "bald-pe-gnu-reach", "bald-pe-incr-reserve", "bald-pe-incr-weak-frontier", "bald-pe-lto-support",
-    "bald-pe-write-types", "bald-performance-policy", "bald-pool-topology", "bald-range-index",
-    "bald-reloc-scan", "bald-resolve-binding", "bald-riscv-encoding", "bald-validate-bindings",
+    "bald-pe-gnu-reach", "bald-pe-incr-weak-frontier", "bald-pe-lto-support",
+    "bald-pe-write-types", "bald-performance-policy", "bald-range-index",
+    "bald-resolve-binding", "bald-riscv-encoding", "bald-validate-bindings",
     "bald-validate-dispatch", "bald-validate-merge", "bald-validate-pool", "bald-validate-provider",
     "bald-validate-replacement", "bald-validate-slots", "bald-validate-startup", "bald-validate-tls-slots",
     "bald-veneer-ranges", "bald-wasm-data-order", "bald-wasm-select", "bald-x86-retpoline",
@@ -100,10 +99,6 @@ SHARED_RUN = {
 
 
 def minisat_options(crate):
-    # Compare all 25 bytes of __indirect_function_table without
-    # increasing the unwind limit of every table layout loop.
-    if crate == "bald-wasm-types":
-        return (*MINISAT, "--unwindset", "memcmp.0:26")
     return MINISAT
 
 
@@ -167,16 +162,6 @@ LOOPS = re.compile(r"^Loop (\S+):\n  [^\n]+ function ([^\n]+)$", re.MULTILINE)
 def harness_options(harness, report, cbmc_args):
     """Use the same compiler-specific loop bounds on clean and mutated code."""
     backend = ["-Z", "unstable-options"]
-    if harness == "proofs::long::long_name_placement":
-        return list(EXPLICIT_ARRAYS), 0
-    # The placement and name proofs share the default array encoding
-    # used in their mutation replays. Keep whole arrays for span edits.
-    if cbmc_args == ("--no-array-field-sensitivity",) and harness not in {
-        "final_placement::final_grown_placement_preserves_both_markers",
-        "proofs::replacement_respects_whole_name_order",
-        "proofs::short_name_recovers_every_suffix_byte",
-    }:
-        return [*backend, "--cbmc-args", *cbmc_args], 0
     args = []
     lookup = harness in ("lookup::reordered_exports_resolve_to_original_definitions",
                          "lookup::colliding_exports_resolve_to_original_definitions")
@@ -407,7 +392,7 @@ def main() -> int:
             # use several GiB and response mutations still run alone.
             workers = {
                 "bald-args-diagnostics": "4", "bald-args-parse-a": "4",
-                "bald-args-parse-b": "3", "bald-pdb-type-index": "3",
+                "bald-args-parse-b": "3",
             }.get(crate, "2")
             jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, *minisat_options(crate)], ROOT, env, expected)
@@ -415,11 +400,6 @@ def main() -> int:
             rc = verify([*command, *flags, *EXPLICIT_ARRAYS], ROOT, env, expected)
         elif crate == "bald-pe-driver-lld-options":
             rc = verify([*command, *flags, *PE_PADDING_BOUNDS], ROOT, env, expected)
-        elif crate == "bald-pe-incr-suffix-order":
-            # CBMC 6.11 loses the moved span when Vec::retain removes
-            # the first of two owners with array field splitting.
-            rc = verify_with_loop_bounds(command, env, expected=expected, parallel=args.parallel,
-                                         workers=3, cbmc_args=("--no-array-field-sensitivity",))
         elif crate == "bald-args-pe-options":
             rc = verify_pe_options([*command, "-Z", "restrict-vtable", "--solver", "minisat"],
                                    dict(env, CARGO_BUILD_JOBS="4" if args.parallel else "1"), expected, args.parallel)
@@ -447,7 +427,7 @@ def main() -> int:
                 print(error, file=sys.stderr)
                 rc = 1
         elif args.parallel and crate in {
-            "bald-layout-bin-merge-scan", "bald-output-record-copy", "bald-validate-history",
+            "bald-output-record-copy", "bald-validate-history",
         }:
             # Merge decoder checks peak near 2.2 GiB and the record
             # queue harness alone needs more than 4 GiB. Keep the eight

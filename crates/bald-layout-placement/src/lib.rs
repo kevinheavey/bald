@@ -802,13 +802,3 @@ pub fn candidates_cover(placements: &[Placement], candidates: Option<&[u32]>) ->
         placement.out_sec.output_section().is_none()
     })
 }
-
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/kani/cursor.rs");
-}
-
-#[cfg(kani)]
-mod boundary_proof {
-    include!("../tests/kani/boundary.rs");
-}

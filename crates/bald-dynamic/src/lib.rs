@@ -905,6 +905,4 @@ impl DynsymPart<'_> {
 #[cfg(test)]
 mod string_tests {
     include!("../tests/headers/strings.rs");
-    #[cfg(kani)]
-    include!("../tests/headers/lookup.rs");
 }

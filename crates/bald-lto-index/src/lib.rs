@@ -391,6 +391,3 @@ pub fn maybe_run_worker(argv: &[&str]) -> Option<Result<()>> {
 pub fn serve_session(channel: std::fs::File) -> Result<()> {
     remote::serve_file(channel)
 }
-
-#[cfg(kani)]
-include!("../tests/kani/index.rs");

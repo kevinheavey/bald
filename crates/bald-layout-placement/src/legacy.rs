@@ -66,8 +66,3 @@ pub fn offset(obj: &ObjectFile<'_>, index: SectionId, output: &OutputSection, of
 mod tests {
     include!("../tests/unit/legacy.rs");
 }
-
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/kani/legacy.rs");
-}

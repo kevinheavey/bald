@@ -62,3 +62,16 @@ that isn't listed counts as zero), and also when a file has fewer. In that
 case run `scripts/check-include-macros.py --update`, which only lowers counts
 and drops files, and commit the smaller baseline. The goal is an empty
 baseline. Start with the uses that cross crate boundaries.
+
+## Kani proofs built with `include!` were deleted
+
+Kani work had stopped, so on 2026-12-19 the user chose to delete every proof
+that reached production code through `include!` instead of rebuilding it
+behind interfaces. That removed 213 uses and 234 harnesses (86 crates have no
+Kani proofs left; see the accounting note in `kani-roadmap.md`). Each file
+that had been shared only with a deleted proof was pasted back into its one
+remaining user, which removed another 115 uses. After that, 93 uses remain in
+69 files. A third of them (24 uses) are in `verification/` probes; the rest
+are unit and integration tests reaching into `src/`, and production files
+split into fragments. Git history keeps the deleted proofs if Kani work
+resumes.

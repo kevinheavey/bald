@@ -740,8 +740,3 @@ mod tests {
         assert!(parse(&bytes[..HEADER + 17]).is_err());
     }
 }
-
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/kani/lib.rs");
-}

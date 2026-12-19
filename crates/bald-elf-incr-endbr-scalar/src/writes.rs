@@ -88,10 +88,5 @@ fn emit_fragments(
     Some(())
 }
 
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/proofs/writes.rs");
-}
-
 #[cfg(test)]
 mod replay;

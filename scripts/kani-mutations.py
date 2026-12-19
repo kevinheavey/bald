@@ -89,13 +89,17 @@ def catalog(root):
         rows = csv.reader(stream, delimiter="\t", quoting=csv.QUOTE_NONE)
         if next(rows) != ["case", "source", "proof", "harness", "before", "after", "expected assertion", "covers"]:
             raise ValueError("Unexpected composition catalog format")
+        # Numbers are stable IDs: cases removed with their proofs leave gaps.
         targets = set()
-        for i, (name, location, proof, harness, before, after, assertion, covers) in enumerate(rows, 1):
-            if name != f"X{i:02}" or (proof, harness) in targets or int(covers) < 1:
+        previous = 0
+        for name, location, proof, harness, before, after, assertion, covers in rows:
+            number = int(name[1:]) if re.fullmatch(r"X\d{2,}", name) else 0
+            if number <= previous or (proof, harness) in targets or int(covers) < 1:
                 raise ValueError(f"{name} missing or duplicate composition")
+            previous = number
             targets.add((proof, harness))
             add(name, location, Path(proof), harness, before, after, assertion, int(covers))
-        if len(targets) != 213:
+        if len(targets) != 136:
             raise ValueError("Incomplete composition catalog")
     return cases
 
@@ -187,8 +191,8 @@ def replay(root, case, verified):
     test_crates = {
         "bald-elf-relr", "bald-elf-replace-image", "bald-elf-replace-relr",
         "bald-input-cache-index", "bald-input-cache-merge-scan",
-        "bald-parallel-write", "bald-pool-topology", "bald-response",
-        "bald-dynamic", "bald-elf-replace-imports-kept", "bald-gc-mark", "bald-layout-settle",
+        "bald-parallel-write", "bald-response",
+        "bald-elf-replace-imports-kept", "bald-gc-mark", "bald-layout-settle",
         "bald-layout-script-segments", "bald-layout-veneer", "bald-output-dyn-relocs", "bald-output-patch", "bald-pauth-relr",
         "bald-pdb-msf", "bald-reloc",
     }
@@ -244,8 +248,7 @@ def replay_batch(root, cases):
 
 
 def parallel_batches(cases):
-    # Keep the largest solver jobs isolated. The two-slot Wasm fixture
-    # now fits alongside other replays (1.1 GiB locally for X196).
+    # Keep the largest solver jobs isolated.
     exclusive = {
         "bald-response", "bald-pdb-msf", "bald-layout-dyn-gnu-order", "bald-args-parse-b",
     }

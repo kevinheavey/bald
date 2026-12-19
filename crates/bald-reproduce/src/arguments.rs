@@ -93,11 +93,6 @@ impl Group<'_, '_> {
     }
 }
 
-#[cfg(kani)]
-mod cache {
-    include!("../tests/kani/cache.rs");
-}
-
 #[cfg(test)]
 mod tests {
     use super::MachOOperands;

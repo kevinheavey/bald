@@ -538,6 +538,3 @@ impl FeaturePolicy {
         }
     }
 }
-
-#[cfg(kani)]
-include!("../tests/kani/imports.rs");

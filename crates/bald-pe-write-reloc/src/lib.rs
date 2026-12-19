@@ -761,8 +761,3 @@ fn next_block(sorted: &[(u64, u16)], cursor: &mut usize, mut emit: impl FnMut(u1
     *cursor = i;
     Ok((page, block_size))
 }
-
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/kani/lib.rs");
-}

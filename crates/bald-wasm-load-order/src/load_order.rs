@@ -660,6 +660,3 @@ fn unreached(input: &Input<'_>, providers: &[Member], state: &[Name]) -> Vec<usi
 mod tests {
     include!("../tests/unit/load_order.rs");
 }
-
-#[cfg(kani)]
-mod proofs;

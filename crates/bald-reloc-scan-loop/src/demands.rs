@@ -307,7 +307,3 @@ impl Demands {
         form
     }
 }
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/kani/imports.rs");
-}

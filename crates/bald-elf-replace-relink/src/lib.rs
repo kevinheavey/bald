@@ -9,7 +9,32 @@ use bald_elf_replace_population::DefaultHooks;
 use std::io::Write as _;
 mod calls {
     use bald_elf_replace_state::calls::{Session, Update};
-    include!("calls.rs");
+    /// Preserve the original admission/error order, including state-only edits.
+    #[inline(always)]
+    pub(super) fn initial<'a>(
+        enabled: bool,
+        has_inputs: bool,
+        empty: &'a Session,
+        load: impl FnOnce() -> &'a Result<Session, String>,
+    ) -> Result<&'a Session, String> {
+        if enabled && has_inputs { load().as_ref().map_err(Clone::clone) } else { Ok(empty) }
+    }
+
+    /// Archive replay can admit owners after an initially empty change set.
+    #[inline(always)]
+    pub(super) fn replayed<'a>(
+        enabled: bool,
+        named: usize,
+        initial: &'a Session,
+        load: impl FnOnce() -> &'a Result<Session, String>,
+    ) -> Result<&'a Session, String> {
+        if enabled && named == 0 { load().as_ref().map_err(Clone::clone) } else { Ok(initial) }
+    }
+
+    #[inline(always)]
+    pub(super) fn finish(loaded: Option<Result<Session, String>>, empty: Session) -> Result<Option<Update>, String> {
+        Ok(loaded.transpose()?.unwrap_or(empty).finish())
+    }
 }
 mod exports;
 use bald_args_elf::{LinkArgs, OutputKind};
@@ -258,7 +283,15 @@ pub fn run(
     let placed = if serial { run(par) } else { bald_elf_replace_again::schedule::sized(par, output, run) };
     // Read now: the attempt may have noted something beside it.
     let spaced = bald_elf_replace_spaced::Record::of(context.cache_read().cache_path());
-    include!("outcome.rs");
+    match &placed {
+        Ok(()) => {
+            spaced.placed(attempt.began.elapsed());
+            for warning in &attempt.changes.cache.warnings {
+                diagnostics.replay_warning(warning);
+            }
+        }
+        Err(reason) => spaced.refused_for(attempt.began.elapsed(), reason),
+    };
     placed
 }
 
@@ -830,6 +863,3 @@ fn competitors<'a>(
     }
     Ok(())
 }
-
-#[cfg(kani)]
-include!("../tests/kani/outcome.rs");

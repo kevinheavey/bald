@@ -467,8 +467,3 @@ mod tests {
         }
     }
 }
-
-#[cfg(kani)]
-mod proofs {
-    include!("../tests/kani/lib.rs");
-}
