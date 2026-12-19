@@ -118,6 +118,11 @@ def required_use_fix(cpv: str, wanted: dict[str, bool]) -> dict[str, bool] | Non
     order: list[str] = []
     for token in required.replace("(", " ").replace(")", " ").split():
         flag = token.lstrip("!").rstrip("?")
+        # `test` is the corpus's choice (run-tests.py turns it on for the
+        # target, in a package.use file read after this fix's): satisfy
+        # `test? ( lzo )` with lzo, never by dropping the tests.
+        if flag == "test":
+            continue
         if flag in iuse and flag not in wanted and flag not in order:
             if (flag in use and flag in forced) or (flag not in use and flag in masked):
                 continue
