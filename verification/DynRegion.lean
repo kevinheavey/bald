@@ -9,7 +9,7 @@ inductive Op where
   | args | start | nop | disc | reject | endRange | range | contains | outsideEnd | cursor | zero | endAddr | higher | store | tbmax | storeTb | check | ok
   deriving Repr, DecidableEq
 
-def signature := "fn <impl at crates/bald-layout-script-regions/src/checks.rs:6:1: 6:18>::place(_1: &mut RegionChecks, _2: &mut Region, _3: usize, _4: &[u8], _5: (u64, u64), _6: (bool, bool, bool)) -> Result<(), anyhow::Error>"
+def signature := "fn <impl at crates/bald-layout-script-regions/src/lib.rs:12:1: 12:18>::place(_1: &mut RegionChecks, _2: &mut Region, _3: usize, _4: &[u8], _5: (u64, u64), _6: (bool, bool, bool)) -> Result<(), anyhow::Error>"
 
 def dictionary : Dictionary Op := [
   (["_7 = copy (_5.0: u64)",

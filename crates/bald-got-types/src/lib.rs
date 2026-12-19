@@ -1,8 +1,6 @@
 //! GOT keys and tables, with rare PPC64 addends kept off ordinary slot storage.
 #[cfg(test)]
-mod dense_tests {
-    include!("../tests/unit/dense.rs");
-}
+mod dense_tests;
 mod local;
 pub mod tls;
 use bald_elf_types::Arch;

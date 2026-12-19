@@ -530,6 +530,4 @@ fn thunk_bytes<'f>(
 }
 
 #[cfg(test)]
-mod tests {
-    include!("../tests/unit/sites.rs");
-}
+mod tests;

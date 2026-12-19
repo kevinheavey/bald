@@ -813,6 +813,4 @@ pub fn checked_align(n: u64, power: u32) -> Result<u64, &'static str> {
 }
 
 #[cfg(test)]
-mod tests {
-    include!("../tests/unit/select.rs");
-}
+mod tests;

@@ -272,16 +272,10 @@ impl<const W: u64> super::Encoding<W> {
 }
 
 #[cfg(all(kani, test))]
-mod traversal {
-    include!("../tests/kani/traversal.rs");
-}
+mod traversal;
 
 #[cfg(all(kani, test))]
-mod scans {
-    include!("../tests/kani/scans.rs");
-}
+mod scans;
 
 #[cfg(all(kani, test))]
-mod loader {
-    include!("../tests/kani/loader.rs");
-}
+mod loader;

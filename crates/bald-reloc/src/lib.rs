@@ -928,6 +928,4 @@ pub fn imports_ignored_strong(shared: bool, lld: bool, loader: bool) -> bool {
 }
 
 #[cfg(test)]
-mod packing {
-    include!("../tests/packing/check.rs");
-}
+mod packing;

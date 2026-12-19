@@ -889,6 +889,4 @@ fn finish_tail(
 }
 
 #[cfg(test)]
-mod tests {
-    include!("../tests/unit/sections.rs");
-}
+mod tests;

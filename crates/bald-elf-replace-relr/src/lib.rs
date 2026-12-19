@@ -317,6 +317,4 @@ pub mod observation {
 }
 
 #[cfg(all(kani, test))]
-mod published {
-    include!("../tests/kani/relr_loaded.rs");
-}
+mod published;

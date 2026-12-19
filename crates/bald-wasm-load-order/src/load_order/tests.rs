@@ -274,7 +274,6 @@ fn a_weak_definition_meeting_another_variant_leaves_the_name_undefined() {
     assert_eq!(unselected(&variants), [(2, 0)]);
 }
 
-
 #[test]
 fn signature_miss_extracts_a_provider_without_a_pending_reference() {
     // The main file needs names 1 and 0. Member 0 satisfies 1 and

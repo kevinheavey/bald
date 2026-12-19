@@ -325,6 +325,4 @@ mod tests {
 }
 
 #[cfg(all(test, not(kani)))]
-mod lookup {
-    include!("../tests/lookup/elf.rs");
-}
+mod lookup;
