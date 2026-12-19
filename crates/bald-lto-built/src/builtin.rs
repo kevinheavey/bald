@@ -96,13 +96,18 @@ pub fn create_private(path: &Path) -> Result<()> {
             return Err(error).with_context(|| format!("creating LTO helper cache {}", path.display()));
         }
     }
-    let metadata = std::fs::symlink_metadata(path)?;
+    // A symlink is followed only if this user owns it: the directory it
+    // names must then pass the same checks a real one does (a cache moved
+    // to a `.noindex` directory, say, to keep Spotlight out of it).
+    let link = std::fs::symlink_metadata(path)?;
+    let metadata = if link.file_type().is_symlink() { std::fs::metadata(path)? } else { link.clone() };
     ensure!(metadata.is_dir(), "LTO helper cache {} is not a directory", path.display());
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
+        let user = nix::unistd::getuid().as_raw();
         ensure!(
-            metadata.uid() == nix::unistd::getuid().as_raw() && metadata.mode() & 0o022 == 0,
+            link.uid() == user && metadata.uid() == user && metadata.mode() & 0o022 == 0,
             "LTO helper cache {} must be private to this user",
             path.display()
         );
@@ -146,7 +151,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn rejects_writable_or_symlinked_cache_directories() {
+    fn rejects_writable_cache_directories_and_symlinks_to_them() {
         use super::create_private;
         use std::os::unix::fs::{PermissionsExt, symlink};
         let root = tempfile::tempdir().unwrap();
@@ -155,7 +160,18 @@ mod tests {
         std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o777)).unwrap();
         assert!(create_private(&shared).unwrap_err().to_string().contains("private"));
         let link = root.path().join("link");
-        symlink(root.path(), &link).unwrap();
-        assert!(create_private(&link).unwrap_err().to_string().contains("not a directory"));
+        symlink(&shared, &link).unwrap();
+        assert!(create_private(&link).unwrap_err().to_string().contains("private"));
+        std::fs::write(root.path().join("file"), b"").unwrap();
+        symlink(root.path().join("file"), root.path().join("to-file")).unwrap();
+        assert!(create_private(&root.path().join("to-file")).unwrap_err().to_string().contains("not a directory"));
+        // A cache moved elsewhere (`~/.cache/bald` -> `bald.noindex`) works
+        // through the link while the directory it names is private.
+        let private = root.path().join("private.noindex");
+        create_private(&private).unwrap();
+        symlink(&private, root.path().join("bald")).unwrap();
+        create_private(&root.path().join("bald")).unwrap();
+        create_private(&root.path().join("bald/lto")).unwrap();
+        assert!(private.join("lto").is_dir());
     }
 }
