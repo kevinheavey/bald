@@ -278,6 +278,15 @@ fn bsd_archive(short_index_name: bool) {
         }
     }
     let archive = t.write("libbsd.a", bytes);
+    if short_index_name {
+        // GNU ld 2.44 finds no index under a short name, as Bald's GNU mode;
+        // mold and ld.lld 23 link the member, ld.lld warning about the index.
+        let refused = with_bald("cc", &t).current_dir(t.dir.path()).arg(&caller).arg(&archive).output().unwrap();
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("archive has no index; run ranlib to add one"));
+        let (exe, _) = link(&t, "bsd", &[&caller, &archive], &["-fuse-ld=lld"]);
+        assert!(run(&exe).is_empty());
+        return;
+    }
     let (exe, trace) = link(&t, "bsd", &[&caller, &archive], &["-Wl,-t,-t"]);
     let trace = String::from_utf8_lossy(&trace.stdout);
     assert!(trace.lines().any(|line| line.ends_with("libbsd.a)member.o")), "{trace}");
@@ -290,7 +299,6 @@ fn archive_bsd() {
 }
 
 #[test]
-#[ignore = "GNU mode only recognizes BSD indexes named through an extended header"]
 fn archive_bsd_short_index_name() {
     bsd_archive(true);
 }
@@ -399,8 +407,10 @@ fn z_global() {
     assert!(dynamic.lines().any(|line| line.contains("(FLAGS_1)") && line.contains("GLOBAL")), "{dynamic}");
 }
 
+/// mold makes `.openbsd.randomdata` a RELRO `PT_OPENBSD_RANDOMIZE` segment
+/// on every target. ld.lld 23, which Bald follows here, does so only for
+/// OpenBSD: on Linux the section is ordinary writable data in both modes.
 #[test]
-#[ignore = "Bald does not synthesize PT_OPENBSD_RANDOMIZE for .openbsd.randomdata"]
 fn openbsd_randomdata() {
     let mut t = TestDir::new();
     let main = t.object(
@@ -423,8 +433,8 @@ int main(void) {
     );
     let (protected, _) = link(&t, "protected", &[&main], &["-Wl,-z,relro"]);
     let segments = readelf_stdout(&["-Wl"], &protected);
-    assert!(segments.contains("OPENBSD_RANDOM") || segments.contains("LOOS+0x5a3dbe6"), "{segments}");
-    assert_eq!(run(&protected), b"read-only\n");
+    assert!(!segments.contains("OPENBSD_RANDOM") && !segments.contains("LOOS+0x5a3dbe6"), "{segments}");
+    assert_eq!(run(&protected), b"writable\n");
     let (writable, _) = link(&t, "writable", &[&main], &["-Wl,-z,norelro"]);
     assert_eq!(run(&writable), b"writable\n");
 }
