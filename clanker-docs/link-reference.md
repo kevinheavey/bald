@@ -1,7 +1,7 @@
 # An executable static linker in Lean
 
 [LinkReference.link](../verification/LinkReferenceInput.lean) takes ordered
-object bytes, an optional archive and two options. It returns bytes of a
+object bytes, an optional archive and link options. It returns bytes of a
 Linux x86-64 ELF executable or an error. It constructs the file from
 scratch, including the entry point, program headers, symbol and string
 tables, and section headers. No other linker, output file or placement
@@ -22,12 +22,22 @@ cargo build --locked -p bald-elf --no-default-features
 python3 verification/link_reference.py "$ref" --bald target/debug/bald-elf
 ```
 
-For a direct link, supply a new output filename. Put the optional
-`--gc-sections` then `--defsym=setting=N` before the objects. Only a
-final GNU archive is accepted.
+For a direct link, supply a new output filename. Options may appear
+among the input files. Use `--` to end option processing. A single GNU
+archive may appear as the last input.
+
+* `-e NAME` or `--entry=NAME` selects the entry point, defaulting to `_start`.
+* Each `-u NAME` or `--undefined=NAME` requires a definition. The entry
+  and all required names participate in archive extraction and survive GC.
+* Each `--defsym=NAME=VALUE` defines an absolute symbol. Values are unsigned
+  ELF64 integers in decimal (no leading zeros) or hexadecimal with a `0x`
+  prefix. Duplicate strong definitions fail.
+* `--gc-sections` enables collection. `--no-gc-sections` disables it.
+  The last such option takes effect. The default retains all sections.
 
 ```sh
 "$ref" -o fresh start.o functions.o
+"$ref" -o custom -e boot -u hook --gc-sections --defsym=limit=0x80 start.o libhelpers.a
 "$ref" --check fresh start.o functions.o
 ld.bfd -static -o other start.o functions.o
 "$ref" --audit other start.o functions.o
@@ -107,6 +117,12 @@ explicit placement witness, independently of symbol table recovery.
   archive member, or a command-line assignment. The input order and
   extraction order may differ. `size_origin` relates the loaded SIZE
   field to the actual eight-byte `st_size` of that winner.
+* [command_root and command_row](../verification/LinkReferenceCommands.lean)
+  prove that every required name selects a definition, keeps its section
+  or absolute value and has a corresponding output row. `entry_origin`
+  traces the ELF entry address to the selected name and offset in an
+  executable input section. The result holds for both constructed and
+  audited images, including links whose entry comes from an archive.
 * [local_origin](../verification/LinkReferenceLocal.lean) recovers the
   definition at the relocation's own symbol index. File and slot
   identity distinguish even unnamed section symbols. The proof finds
@@ -334,7 +350,7 @@ nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 `.bss` NOBITS and dotted subsections, local and section-symbol references,
 default-visible global and weak references, absolute definitions,
 COMDAT, optional section GC, and x86-64 RELA types 64, PC32, PLT32,
-PC64, 32, 32S, SIZE32 and SIZE64. It requires a defined `_start`, resolved strong
+PC64, 32, 32S, SIZE32 and SIZE64. It requires a defined entry, resolved strong
 references, alignment dividing 4096 and an ELF program table fitting
 in 65536 bytes. The optional archive uses the checked
 [GNU index reader](../verification/LinkAr.lean).

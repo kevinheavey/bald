@@ -50,19 +50,13 @@ private theorem constant_rows {inputs : List ByteArray} {units : List UnitFile}
     · simpa using row
     · simp [abs,kind,← eq]
 
-theorem parse_constants {reg arc gc setting j}
-    (ok : parseInputs reg arc gc setting .reference = .ok j) (a : Absolute) :
+theorem parse_constants {reg arc gc opt j}
+    (ok : parseWith reg arc gc opt .reference = .ok j) (a : Absolute) :
     a ∈ j.absolute ↔ ConstantRow (reg ++ arc) a ∧ lookup j.source.input a.defn.key = some a.defn := by
-  obtain ⟨⟨i,parts,absolute⟩,read,rest⟩ := bind_read ok
+  obtain ⟨parts,read⟩ := (parsed_plan ok).inputs
   obtain ⟨units,mapped,more⟩ := bind_read read
   obtain ⟨_,_,assembled⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
-  obtain ⟨_,_,next⟩ := bind_read rest
-  split at next <;> try contradiction
-  obtain ⟨_,_,h⟩ := bind_read next
-  simp only [pure,Except.pure,Except.ok.injEq] at h
-  subst j
-  dsimp only
   rw [← assembled.2.2,← assembled.1,List.mem_filter,constant_rows mapped,decide_eq_true_eq]
 
 end LinkObjects

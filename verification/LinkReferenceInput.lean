@@ -11,7 +11,7 @@ structure Request where
   regular : List ByteArray
   archive : Option ByteArray := none
   gc : Bool := false
-  setting : Option Nat := none
+  options : LinkOptions := {}
 
 private def ordinary (n : List Nat) (flags kind : Nat) : Bool :=
   let name := String.ofList (n.map Char.ofNat)
@@ -82,10 +82,10 @@ def Request.members (r : Request) : ResultOf (List ByteArray) :=
   | some b => archiveMembers b r.regular.length .reference
 
 private def decode (r : Request) : ResultOf Job := do
-  need (!r.regular.isEmpty) "missing input objects"
+  need (r.options.definitions.all fun a => a.value < 2^64) "assignment outside ELF64"
   let members ← r.members
   for b in r.regular ++ members do inspect b
-  parseInputs r.regular members r.gc r.setting .reference
+  parseWith r.regular members r.gc r.options .reference
 
 def prepare (r : Request) : ResultOf Job := do
   let j ← decode r
@@ -103,7 +103,7 @@ theorem supported {r : Request} {j : Job} (ok : prepare r = .ok j) : Supported j
     · contradiction
 
 theorem prepared_inputs {r : Request} {j : Job} (ok : prepare r = .ok j) :
-    ∃ ms, r.members = .ok ms ∧ parseInputs r.regular ms r.gc r.setting .reference = .ok j := by
+    ∃ ms, r.members = .ok ms ∧ parseWith r.regular ms r.gc r.options .reference = .ok j := by
   obtain ⟨job,parsed,next⟩ := bind_read ok
   split at next
   · simp only [pure,Except.pure,Except.ok.injEq] at next

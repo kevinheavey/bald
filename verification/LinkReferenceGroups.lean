@@ -55,14 +55,14 @@ theorem Declarations.group_rows (h : Declarations file b f o) (ok : readInfoAs 8
   obtain ⟨g,atRow,read⟩ := rows i s row
   exact ⟨g,atRow,group_row ok m (beq_iff_eq.mp kind) read⟩
 
-theorem Sources.group {reg arc setting i os g} (h : Sources reg arc setting i)
+theorem Sources.group {reg arc opt i os g} (h : Sources reg arc opt i)
     (trace : Trace i.regular i.archive os) (member : g ∈ os.flatMap Object.groups) :
     ∃ (idx : Nat) (src : ByteArray) (info : FileInfo) (sec : Section),
       (reg ++ arc)[idx]? = some src ∧ readInfoAs 8 1 src = .ok info ∧ Tables src info ∧
       info.sections[sec.index]? = some sec ∧ GroupRow idx src info sec g := by
   obtain ⟨obj,selected,mem⟩ := List.mem_flatMap.mp member
   rcases h.member trace selected with assigned | ⟨idx,src,info,slot,read,raw,table⟩
-  · cases setting <;> simp [assignments] at assigned
+  · simp [LinkOptions.extra] at assigned
     subst obj
     contradiction
   obtain ⟨sec,active,parsed⟩ := (read_map table.groups g).mp mem
@@ -125,7 +125,7 @@ theorem constant_live (ok : prepare r = .ok j) (idx : Nat) :
     unfold shnAbs at bad
     omega
 
-private theorem regular_prefix {live arc os} (trace : Trace live arc os) :
+theorem regular_prefix {live arc os} (trace : Trace live arc os) :
     ∃ rest, os = live ++ rest := by
   induction trace with
   | stop => exact ⟨[],by simp⟩
@@ -133,12 +133,28 @@ private theorem regular_prefix {live arc os} (trace : Trace live arc os) :
     obtain ⟨rest,eq⟩ := ih
     exact ⟨o :: rest,by simp [eq]⟩
 
-theorem setting_wins (ok : prepare r = .ok j) {v : Nat} (h : r.setting = some v) :
-    lookup j.source.input (key settingName) = some ⟨key settingName,0,v,false,0⟩ := by
+theorem assignment_wins (ok : prepare r = .ok j) {a : Assignment} (h : a ∈ r.options.definitions) :
+    lookup j.source.input (key a.name.bytes) = some a.defn := by
   obtain ⟨_,_,_,left,_⟩ := input_declarations ok
+  obtain ⟨_,_,parse⟩ := prepared_inputs ok
   obtain ⟨rest,prefix'⟩ := regular_prefix ((select_exact j.source.input _).mp rfl)
   have keep := (constant_live ok 0).1
-  rw [lookup_exact,candidates,surviving,prefix',left,h]
-  simp [assignments,keep,strong]
+  have mem : a.defn ∈ (select j.source.input).flatMap Object.defs := by
+    rw [prefix',left]
+    exact List.mem_flatMap.mpr ⟨_,List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton_self _)),
+      List.mem_map_of_mem h⟩
+  have hit : a.defn ∈ strong (candidates j.source.input (key a.name.bytes)) := by
+    refine List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨mem,?_⟩,?_⟩,rfl⟩
+    · simp [Assignment.defn,keep]
+    · simp [Assignment.defn]
+  have unique := (parsed_plan parse).sound.1 (key a.name.bytes)
+  rw [lookup_exact]
+  cases eq : strong (candidates j.source.input (key a.name.bytes)) with
+  | nil => rw [eq] at hit; contradiction
+  | cons x xs =>
+    rw [eq] at unique hit
+    cases xs with
+    | cons => simp at unique
+    | nil => simp only [List.mem_singleton] at hit; rw [hit]; rfl
 
 end LinkReference

@@ -44,8 +44,8 @@ theorem read_all {α β : Type} {xs : List α} {f : α → ResultOf β} {ys : Li
     obtain ⟨b,mh,read⟩ := ih tail a m
     exact ⟨b,List.mem_cons_of_mem _ mh,read⟩
 
-theorem extent {b f} (ok : readInfoAs 8 1 b = .ok f) {s} (sec : s ∈ f.sections.toList)
-    (kind : s.kind = 1 ∨ s.kind = 4 ∨ s.kind = 17) : s.start + s.size ≤ b.size := by
+theorem input_extent {b f} (ok : readInfoAs 8 1 b = .ok f) {s} (sec : s ∈ f.sections.toList)
+    (kind : s.kind ≠ 0) : 0 < s.index ∧ (s.kind = 8 ∨ s.start + s.size ≤ b.size) := by
   obtain ⟨_,_,more⟩ := bind_read ok
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,bounds,more⟩ := bind_read more
@@ -57,7 +57,16 @@ theorem extent {b f} (ok : readInfoAs 8 1 b = .ok f) {s} (sec : s ∈ f.sections
   simp only [pure,Except.pure,Except.ok.injEq] at final
   subst f
   have test := List.all_eq_true.mp h s sec
-  split at test <;> simp at test <;> omega
+  split at test
+  · simp [kind] at test
+  · rename_i pos
+    simp at pos test
+    exact ⟨Nat.pos_of_ne_zero pos,test.2⟩
+
+theorem extent {b f} (ok : readInfoAs 8 1 b = .ok f) {s} (sec : s ∈ f.sections.toList)
+    (kind : s.kind = 1 ∨ s.kind = 4 ∨ s.kind = 17) : s.start + s.size ≤ b.size := by
+  have h := (input_extent ok sec (by omega)).2
+  omega
 
 def Origin (inputs : List ByteArray) (p : Part) (idx : Nat) (b : ByteArray)
     (f : FileInfo) (s : Section) :=
@@ -152,8 +161,8 @@ def Accounted (inputs : List ByteArray) (j : Job) :=
         ∃ p, Origin inputs p idx b f s ∧ p.block ∈ j.source.blocks ∧
           (p ∈ j.parts ↔ p.block ∈ kept j.source (oracle j.source.input))
 
-theorem parse_origin {reg arc gc setting j}
-    (ok : parseInputs reg arc gc setting .reference = .ok j) :
+theorem parse_origin {reg arc gc opt j}
+    (ok : parseWith reg arc gc opt .reference = .ok j) :
     j.parts.map Part.block = kept j.source (oracle j.source.input) ∧
     Accounted (reg ++ arc) j ∧
     ∀ p ∈ j.parts, ∃ idx b f s, Origin (reg ++ arc) p idx b f s := by
@@ -163,8 +172,9 @@ theorem parse_origin {reg arc gc setting j}
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
   have eq := assembled.2.1
   subst parts
+  dsimp only at rest
+  split at rest <;> try contradiction
   obtain ⟨_,_,next⟩ := bind_read rest
-  split at next <;> try contradiction
   obtain ⟨_,_,h⟩ := bind_read next
   simp only [pure,Except.pure,Except.ok.injEq] at h
   subst j
@@ -185,5 +195,35 @@ theorem parse_origin {reg arc gc setting j}
     obtain ⟨f,md,file,metadataOk,_,sound,_⟩ := unit_parts parsed
     obtain ⟨s,sm,raw⟩ := sound p present
     exact ⟨idx,b,f,s,List.mk_mem_indexed_iff_getElem?.mp orig,file,sm,part_origin metadataOk raw⟩
+
+/-- The command, selected entry and GC roots are all recoverable from
+the successful parse, before any output bytes are constructed. -/
+structure Plan (reg arc : List ByteArray) (opt : LinkOptions) (gc : Bool) (j : Job) : Prop where
+  inputs : ∃ parts, decodeWith reg arc opt .reference = .ok (j.source.input, parts, j.absolute)
+  options : j.options = opt
+  sound : Sound j.source.input
+  entry : lookup j.source.input (key opt.start.bytes) = some j.start
+  gcMode : j.source.gc = gc
+  roots : j.source.roots = opt.roots j.source.input j.start
+  placed : ∀ id ∈ j.source.roots, id = 0 ∨
+    id ∈ (kept j.source (lookup j.source.input)).map Block.id ∨
+    ∃ c ∈ j.absolute, c.defn.sectionId = id
+
+theorem parsed_plan {reg arc gc opt j} (ok : parseWith reg arc gc opt .reference = .ok j) :
+    Plan reg arc opt gc j := by
+  obtain ⟨⟨i,parts,absolute⟩,read,rest⟩ := bind_read ok
+  dsimp only at rest
+  split at rest <;> try contradiction
+  rename_i d entry
+  obtain ⟨_,valid,next⟩ := bind_read rest
+  obtain ⟨_,placed,h⟩ := bind_read next
+  simp only [pure,Except.pure,Except.ok.injEq] at h
+  subst j
+  refine ⟨⟨parts,read⟩,rfl,(valid_exact i).mp (checked valid),entry,rfl,rfl,?_⟩
+  have tests := checked placed
+  simp only [Bool.and_eq_true] at tests
+  intro id mem
+  simpa only [Bool.or_eq_true,beq_iff_eq,List.contains_iff_mem,List.any_eq_true,or_assoc]
+    using List.all_eq_true.mp tests.1.2 id mem
 
 end LinkObjects

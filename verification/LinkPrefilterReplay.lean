@@ -29,7 +29,7 @@ private def frame (dir : System.FilePath) (args : List String) (path : String) :
     | .ok out => pure (out,false)
     | .error _ => do pure (← IO.ofExcept (forward job file),true)
   let i := job.source.input
-  let regular := i.regular.drop job.setting.toList.length
+  let regular := i.regular.drop (job.options.extra .certificate).length
   let mut units := []
   for (p,o,b) in cmd.regular.zip (regular.zip inputs.regular) do
     units := UnitInfo.mk p p b o true :: units

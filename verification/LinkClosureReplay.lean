@@ -19,7 +19,7 @@ private def frame (dir : System.FilePath) (args : List String) (path : String) :
   let job ← IO.ofExcept inputs.read
   let file ← IO.FS.readBinFile path
   -- Exclude the synthetic command-line definition from the file indices.
-  let regular := job.source.input.regular.drop job.setting.toList.length
+  let regular := job.source.input.regular.drop (job.options.extra .certificate).length
   let objects := regular ++ job.source.input.archive
   let files := inputs.regular ++ inputs.archive
   match audit job [] file with

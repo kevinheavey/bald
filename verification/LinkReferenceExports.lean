@@ -9,31 +9,28 @@ set_option maxHeartbeats 1200000
 
 variable {r : Request} {j : Job} {out : ByteArray} {a : Site} {k : Nat} {d : Defn}
 
-theorem assignment (ok : prepare r = .ok j) : j.setting = r.setting := by
+theorem options_eq (ok : prepare r = .ok j) : j.options = r.options := by
   obtain ⟨_,_,input⟩ := prepared_inputs ok
-  obtain ⟨⟨i,ps,abs⟩,_,rest⟩ := bind_read input
-  obtain ⟨_,_,next⟩ := bind_read rest
-  split at next <;> try contradiction
-  obtain ⟨_,_,h⟩ := bind_read next
-  simp only [pure,Except.pure,Except.ok.injEq] at h
-  subst j
-  rfl
+  exact (parsed_plan input).options
+
+theorem assignment_base {v : Assignment} (h : v ∈ j.options.definitions) : 0 ∈ j.absoluteIds := by
+  rw [Job.absoluteIds,List.mem_eraseDups]
+  exact List.mem_append_left _ (List.mem_map.mpr ⟨v,h,rfl⟩)
 
 theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
-    (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
-    (ext : external k) (win : lookup j.source.input k = some d) :
+    (retained : Retained j d.sectionId) (ext : external k) (win : lookup j.source.input k = some d) :
     ∃ s ∈ labels j, key s.name = k ∧ s.decoded.binding ≠ 0 ∧ s.decoded.kind ≤ 2 ∧
       s.value = target (layout j) d ∧ s.size = d.size := by
   have model := implements file (supported ok)
   obtain ⟨id,origin⟩ := winner_origin ok win
-  rcases origin with ⟨v,setting,rfl⟩ | ⟨ms,archive,idx,b,f,i,sym,pos,read,raw,row,
+  rcases origin with ⟨v,assigned,rfl⟩ | ⟨ms,archive,idx,b,f,i,sym,pos,read,raw,row,
       _,yes,bounds,span,rfl⟩
-  · have assign := (assignment ok).trans setting
-    have zero : 0 ∈ j.absoluteIds := by simp [Job.absoluteIds,assign]
-    refine ⟨⟨settingName,16,shnAbs,v,0⟩,List.mem_append_right _ ?_,id,by change (16:Nat) / 16 ≠ 0; decide,by change (16:Nat) % 16 ≤ 2; decide,?_,rfl⟩
-    · simp [assign]
-    · change v = (atId (layout j) 0).address + v
-      rw [model.1.2.1.1 _ zero,Nat.zero_add]
+  · have assign : v ∈ j.options.definitions := by rwa [options_eq ok]
+    have zero := assignment_base assign
+    refine ⟨assignedLabel v,List.mem_append_right _ (List.mem_map_of_mem assign),id,
+      by change (16:Nat) / 16 ≠ 0; decide,by change (16:Nat) % 16 ≤ 2; decide,?_,rfl⟩
+    change v.value = (atId (layout j) 0).address + v.value
+    rw [model.1.2.1.1 _ zero,Nat.zero_add]
   have global : sym.binding ≠ 0 := by
     intro loc
     simp only [fromSymbol,loc,ite_true] at id
@@ -57,8 +54,8 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
   have lim := Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose raw.2.1
   have ordinarySec : sym.sect ≠ shnAbs := by unfold shnAbs; omega
   simp only [defines,beq_iff_eq,ite_eq_right ordinarySec,Bool.and_eq_true,bne_iff_ne] at yes
-  obtain ⟨_,p,mem,src,part,_⟩ := section_target ok model live named archive pos read atSec
-    (Nat.pos_of_ne_zero yes.1) range win
+  obtain ⟨_,p,mem,src,part,_⟩ := section_target ok model archive pos read atSec
+    (Nat.pos_of_ne_zero yes.1) range retained
   rw [← (layout_exact j).1] at mem
   obtain ⟨t,slot,rfl⟩ := List.mem_map.mp mem
   obtain ⟨n,atSlot⟩ := List.mem_iff_getElem?.mp slot
@@ -76,12 +73,11 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
     rw [← part,address file.2.placed slot]
 
 theorem winner_row (ok : prepare r = .ok j) (file : Executable j out)
-    (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
-    (ext : external k) (win : lookup j.source.input k = some d) :
+    (retained : Retained j d.sectionId) (ext : external k) (win : lookup j.source.input k = some d) :
     ∃ i sym, let t := outputTables j
       t.decoded.symbols[i]? = some sym ∧ t.firstGlobal ≤ i ∧ key sym.name = k ∧
       sym.binding ≠ 0 ∧ sym.kind ≤ 2 ∧ sym.value = target (layout j) d ∧ sym.size = d.size := by
-  obtain ⟨s,m,name,global,kind,addr,size⟩ := winner_label ok file live named ext win
+  obtain ⟨s,m,name,global,kind,addr,size⟩ := winner_label ok file retained ext win
   have inTail := (output_labels j).mem_iff.mpr m
   obtain ⟨i,atRow⟩ := List.mem_iff_getElem?.mp (List.mem_of_mem_tail inTail)
   have raw := (directory_correct ok file).2.2.2.2.1 i _ atRow
@@ -112,7 +108,7 @@ theorem external_origin (ok : prepare r = .ok j) (file : Executable j out)
     rw [nm,local_key] at ext
     contradiction
   rw [named,ite_eq_right global,Option.some.injEq] at nm
-  obtain ⟨i,exported,slot,first,keyed,binding,ty,addr,size⟩ := winner_row ok file live named ext win
+  obtain ⟨i,exported,slot,first,keyed,binding,ty,addr,size⟩ := winner_row ok file (retains_target ok live named win) ext win
   refine ⟨ms,p,idx,b,f,sec,pos,sym,i,exported,archive,mem,src,table,real,row,
     global,(bounds.1.resolve_left global).2,?_,owner,add,nm.symm,slot,first,?_,binding,ty,addr,size⟩
   · by_cases zero : sym.sect = 0

@@ -6,17 +6,17 @@ object, including no declarations at all. -/
 namespace LinkObjects
 open LinkResolve
 
-theorem Sources.position {reg arc setting i} (h : Sources reg arc setting i)
+theorem Sources.position {reg arc opt i} (h : Sources reg arc opt i)
     {n : Nat} {o : Object} (atRow : (i.regular ++ i.archive)[n]? = some o) :
-    (n < (assignments setting).length ∧ o.fileSlot = none) ∨
-      ((assignments setting).length ≤ n ∧ o.fileSlot = some (n - (assignments setting).length)) := by
+    (n < (opt.extra .reference).length ∧ o.fileSlot = none) ∨
+      ((opt.extra .reference).length ≤ n ∧ o.fileSlot = some (n - (opt.extra .reference).length)) := by
   obtain ⟨os,left,right,len,rows⟩ := h
   rw [left,right,List.append_assoc,List.take_append_drop] at atRow
-  by_cases before : n < (assignments setting).length
+  by_cases before : n < (opt.extra .reference).length
   · rw [List.getElem?_append_left before] at atRow
     refine .inl ⟨before,?_⟩
     have m := List.mem_of_getElem? atRow
-    cases setting <;> simp [assignments] at m
+    simp [LinkOptions.extra] at m
     subst o
     rfl
   have le := Nat.le_of_not_lt before
@@ -28,14 +28,14 @@ theorem Sources.position {reg arc setting i} (h : Sources reg arc setting i)
   cases yes
   exact .inr ⟨le,decl.fileSlot⟩
 
-theorem Sources.unique {reg arc setting i} (h : Sources reg arc setting i)
+theorem Sources.unique {reg arc opt i} (h : Sources reg arc opt i)
     {n m : Nat} {x y : Object} (a : (i.regular ++ i.archive)[n]? = some x)
     (b : (i.regular ++ i.archive)[m]? = some y) (eq : x.fileSlot = y.fileSlot) : n = m := by
-  have size : (assignments setting).length ≤ 1 := by cases setting <;> simp [assignments]
+  have size : (opt.extra .reference).length ≤ 1 := by simp [LinkOptions.extra]
   rcases h.position a with ⟨l,e⟩ | ⟨l,e⟩ <;> rcases h.position b with ⟨r,f⟩ | ⟨r,f⟩ <;>
     simp [e,f] at eq <;> omega
 
-theorem Sources.disjoint {reg arc setting i} (h : Sources reg arc setting i)
+theorem Sources.disjoint {reg arc opt i} (h : Sources reg arc opt i)
     {o : Object} (member : o ∈ i.archive) : o ∉ i.regular := by
   intro present
   obtain ⟨n,a⟩ := List.mem_iff_getElem?.mp present
@@ -60,7 +60,7 @@ theorem extracted {reg arc os : List Object} {o : Object}
       exact ⟨r.key,provides⟩
     exact ih mem (by simp [absent,eq])
 
-theorem Sources.unprovided {reg arc setting i} (h : Sources reg arc setting i)
+theorem Sources.unprovided {reg arc opt i} (h : Sources reg arc opt i)
     {o : Object} (member : o ∈ i.archive) (empty : o.defs = []) : o ∉ select i := by
   intro selected
   obtain ⟨_,d,mem,_⟩ := extracted ((select_exact i _).mp rfl) selected (h.disjoint member)

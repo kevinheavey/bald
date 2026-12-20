@@ -61,13 +61,12 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
       rw [nm] at win
       exact win
     · rw [defn]; rfl
-  split at assign <;> try contradiction
-  rename_i v assigned
-  simp only [List.mem_singleton] at assign
-  subst s
-  have zero : 0 ∈ j.absoluteIds := by simp [Job.absoluteIds,assigned]
-  refine ⟨_,setting_wins ok ((assignment ok).symm.trans assigned),?_,rfl,by change (16 / 16 == (2:Nat)) = false; decide,?_,by change shnAbs ≠ 0; decide⟩
-  · change v = (atId (layout j) 0).address + v
+  obtain ⟨v,assigned,rfl⟩ := List.mem_map.mp assign
+  have zero := assignment_base assigned
+  rw [options_eq ok] at assigned
+  refine ⟨_,assignment_wins ok assigned,?_,rfl,by change (16 / 16 == (2:Nat)) = false; decide,
+    ?_,by change shnAbs ≠ 0; decide⟩
+  · change v.value = (atId (layout j) 0).address + v.value
     rw [model.1.2.1.1 _ zero,Nat.zero_add]
   · change (16:Nat) % 16 ≤ 2
     decide
@@ -106,7 +105,7 @@ theorem lookup_image (ok : prepare r = .ok j) (file : Executable j out)
   constructor
   · intro bound
     obtain ⟨d,win⟩ := Option.isSome_iff_exists.mp bound
-    obtain ⟨i,sym,row,first,nm,_⟩ := winner_row ok file live named ext win
+    obtain ⟨i,sym,row,first,nm,_⟩ := winner_row ok file (retains_target ok live named win) ext win
     exact ⟨i,sym,row,first,nm⟩
   rintro ⟨i,sym,row,first,rfl⟩
   obtain ⟨d,win,_⟩ := published_global ok file row first

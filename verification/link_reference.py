@@ -386,7 +386,57 @@ def check(ref, producers):
         .global anchor
         anchor: .long 11
     """)
+    archived = assemble("archived", """
+        .global _start
+        _start: mov $60,%eax; mov $41,%edi; syscall
+    """)
+    run("ar", "rcs", "default.a", archived)
+    boot = assemble("boot", """
+        .global boot
+        boot: mov $60,%eax; mov $45,%edi; syscall
+    """)
+    run("ar", "rcs", "boot.a", boot)
+    custom = assemble("custom", """
+        .global _start
+        _start: mov $60,%eax; mov $71,%edi; syscall
+        .section .text.launch,"ax",@progbits
+        .global jump_in
+        jump_in: mov $60,%eax; mov $83,%edi; syscall
+    """)
+    accented = assemble("accented", """
+        .global "début"
+        "début": mov $60,%eax; mov $44,%edi; syscall
+    """)
+    forced = assemble("forced", """
+        .section .data.extra,"aw",@progbits
+        .global invited
+        invited: .quad hook
+        .section .rodata.hook,"a",@progbits
+        .global hook
+        hook: .quad 31337
+        .section .data.orphan,"aw",@progbits
+        .global unused
+        unused: .quad 11
+    """)
+    run("ar", "rcs", "forced.a", forced)
+    constants = assemble("constants", """
+        .global _start
+        _start: mov $60,%eax; mov $base,%edi; add $increment,%edi; syscall
+        .data
+        .global limits
+        limits: .quad ceiling; .quad base@SIZE+4
+    """)
+    definitions = ["--defsym=base=0x1e", "--defsym=increment=22", "--defsym=ceiling=0xffffffffffffffff"]
+    entry_names = {"boot-archive": "boot", "custom-entry": "jump_in", "accented-entry": "début"}
     cases = [
+        ("default-entry", 41, ["default.a"], []),
+        ("boot-archive", 45, ["boot.a"], ["--gc-sections", "--entry=boot"]),
+        ("custom-entry", 83, [custom], ["--gc-sections", "-e", "jump_in", "--no-gc-sections"]),
+        ("accented-entry", 44, [accented], ["-e", "début"]),
+        ("forced-archive", 41, [archived, "forced.a"], ["-u", "invited", "--gc-sections"]),
+        ("forced-regular", 41, [archived, forced], ["--gc-sections", "--undefined=invited"]),
+        ("unrequested-member", 41, [archived, "forced.a"], []),
+        ("assignments", 52, [constants], definitions),
         ("weak-twins", 41, [start, twins, shadow], []),
         ("nearby", 23, [start, nearby], []),
         ("defined-marker", 29, [start, marker, supplied], ["--gc-sections"]),
@@ -438,12 +488,32 @@ def check(ref, producers):
         run(ref, "-o", repeat, *inputs)
         data = path.read_bytes()
         require(data == repeat.read_bytes(), f"unstable link in {case}")
-        lint = subprocess.run(["readelf", "--wide", "--all", "--lint", path], text=True,
-                              capture_output=True, timeout=10)
+        lint = subprocess.run(["readelf", "--wide", "--all", "--lint", path],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
         require(lint.returncode == 0 and not lint.stderr, (case, lint.stderr))
         table = symbols(path)
         require("unused" not in table, "archive extraction or GC retained a dead definition")
         run(ref, "--audit", path, *inputs)
+        entry_name = entry_names.get(case, "_start")
+        require(struct.unpack_from("<Q", data, 24)[0] == table[entry_name][0], "wrong entry point")
+        if case.startswith("forced-"):
+            offset = at(data, table["invited"][0])
+            require(struct.unpack_from("<Q", data, offset)[0] == table["hook"][0], "lost forced dependency")
+        if case == "unrequested-member":
+            require("invited" not in table and "hook" not in table, "unexpected forced member")
+        if case == "custom-entry":
+            require("_start" in table, "did not turn off GC")
+            run(ref, "--audit", path, custom, failure="wrong entry point")
+            run(ref, "--check", path, custom, failure="image does not satisfy")
+            rejected += 2
+        if case == "assignments":
+            require(table["ceiling"] == (2**64 - 1, "A"), "wrong high constant")
+            offset = at(data, table["limits"][0])
+            require(struct.unpack_from("<QQ", data, offset) == (2**64 - 1, 4), "bad constant value or size")
+            changed = [definitions[0], "--defsym=increment=23", definitions[2], constants]
+            run(ref, "--audit", path, *changed, failure="stale absolute assignment")
+            run(ref, "--check", path, *changed, failure="image does not satisfy")
+            rejected += 2
         if case == "weak-twins":
             rows = [row.split() for row in run("nm", "-n", path).splitlines() if row.endswith(" choose")]
             require(len(rows) == 2 and {row[1] for row in rows} == {"d", "W"}, "spurious weak symbol")
@@ -607,11 +677,11 @@ def check(ref, producers):
         for i, linker in enumerate(producers):
             alt = path.with_suffix(f".alt{i}")
             mode = [] if linker == "ld.bfd" else ["--no-incremental"]
-            run(linker, *mode, "-static", "--build-id=none", "-e", "_start", "-o", alt, *inputs)
+            run(linker, *mode, "-static", "--build-id=none", "-o", alt, *inputs)
             execute(alt, code)
             run(ref, "--audit", alt, *inputs)
             blob = bytearray(alt.read_bytes())
-            blob[at(blob, symbols(alt)["_start"][0])+1] ^= 1
+            blob[at(blob, symbols(alt)[entry_name][0])+1] ^= 1
             Path("stale").write_bytes(blob)
             run(ref, "--audit", "stale", *inputs, failure="observed bytes")
             rejected += 1
@@ -727,6 +797,18 @@ def check(ref, producers):
         ([start, strong, alignment], "alignment exceeds one page"),
         ([start], "unresolved symbol"),
         ([start, strong, strong], "duplicate definition"),
+        (["-e", "absent", archived], "entry missing"),
+        (["--entry=", archived], "invalid symbol name"),
+        (["--defsym==9", archived], "invalid symbol name"),
+        (["--defsym=ceiling=0xfffffffffffffffff", archived], "assignment outside ELF64"),
+        (["--defsym=increment=0x", archived], "usage"),
+        (["--defsym=base=010", archived], "usage"),
+        (["--defsym=base=23", *definitions, constants], "duplicate definition"),
+        (["--defsym=_start=1", archived], "duplicate definition"),
+        (["--defsym=boot=2", "-e", "boot", archived], "missing live target"),
+        (["-u", "absent", archived], "unresolved symbol"),
+        (["--undefined=", archived], "invalid symbol name"),
+        ([archived, "-e"], "usage"),
         ([strong], "entry missing"),
         ([start, "bad.a"], "archive index mismatch"),
         ([start, "suffix.a"], "bad archive name offset"),

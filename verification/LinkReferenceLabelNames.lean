@@ -65,10 +65,7 @@ theorem label_names {r : Request} {j : Job} (ok : prepare r = .ok j)
     obtain ⟨_,_,_,_,_,file,row,_⟩ := ((parse_constants parsed a).mp mem).1
     obtain ⟨_,_,_,_,_,_,_,raw,_⟩ := (tables file).symbol row
     exact no_nul raw.2.1
-  split at assign <;> try contradiction
-  simp only [List.mem_singleton] at assign
-  subst sym
-  change 0 ∉ settingName
-  decide
+  obtain ⟨a,_,rfl⟩ := List.mem_map.mp assign
+  exact a.name.clean
 
 end LinkReference

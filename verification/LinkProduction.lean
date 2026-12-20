@@ -200,7 +200,7 @@ cache placements and the checked reverse-index answer. No logical copy
 of the old file and no premise about untouched padding is needed. -/
 theorem transition (old : Physical c) (now : Physical d) (users changed : List Nat)
     (ok : LinkClosure.check (movement old now)
-      (d.job.source.input.regular.drop d.job.setting.toList.length ++ d.job.source.input.archive)
+      (d.job.source.input.regular.drop (d.job.options.extra .certificate).length ++ d.job.source.input.archive)
       users) :
     let selected := writes (LinkClosure.keep (movement old now) changed users) now.image.fields
     ∀ f ∈ now.image.fields, read (queue (bytes a.file) selected) f.file f.width =

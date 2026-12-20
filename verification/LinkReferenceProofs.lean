@@ -1,3 +1,4 @@
+import LinkReferenceCommands
 import LinkReferencePublished
 import LinkReferenceExports
 import LinkReferenceLocal
@@ -20,10 +21,11 @@ run_cmd do
       ``pool_read, ``output_symbol, ``OutputTables.read_sections,
       ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
-      ``row_binding, ``lookup_image, ``setting_wins, ``published_label, ``published_global, ``external_origin, ``winner_label, ``winner_row, ``part_unique, ``local_origin, ``local_winner, ``section_target, ``retains_target,
+      ``row_binding, ``lookup_image, ``assignment_wins, ``published_label, ``published_global, ``external_origin, ``winner_label, ``winner_row, ``part_unique, ``local_origin, ``local_winner, ``section_target, ``retains_target,
       ``live_binding, ``site_origin, ``missing_weak,
       ``absolute_target, ``absolute_bytes, ``absolute_directory, ``LinkObjects.parse_constants,
       ``LinkObjects.Sources.unique, ``LinkObjects.Sources.disjoint, ``absent_parts,
+      ``LinkObjects.parsed_plan, ``command_root, ``command_row, ``entry_origin,
       ``input_declarations, ``winner_origin, ``size_origin, ``LinkObjects.Declarations.definition,
       ``LinkObjects.Declarations.reference, ``LinkObjects.Sources.candidate, ``LinkObjects.Sources.demand,
       ``input_tables, ``LinkObjects.same_name, ``LinkObjects.tables,

@@ -23,13 +23,13 @@ def decode (files : List ByteArray) : ResultOf Decoded := do
   let us ← files.indexed.mapM fun (i,b) => readUnit i b
   let input : Input := ⟨us.map fun x => x.1.object,[]⟩
   need (valid input) "unresolved symbol or duplicate definition"
-  let some start := lookup input entry | throw "entry missing"
+  let some start := lookup input (key defaultEntry.bytes) | throw "entry missing"
   let parts := us.flatMap fun x => x.1.parts
   let s : Source := ⟨input,parts.map Part.block,[start.sectionId],false⟩
   let ids := (kept s (lookup input)).map Block.id
   need (ids.contains start.sectionId) "entry section missing"
   let live := parts.filter fun p => ids.contains p.block.id
-  return ⟨⟨s,live,start,none,[]⟩,us.map Prod.snd⟩
+  return ⟨⟨s,live,start,{},[]⟩,us.map Prod.snd⟩
 
 def unique {α : Type} : List α → Option α
   | [x] => some x

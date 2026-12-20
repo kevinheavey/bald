@@ -79,10 +79,11 @@ def absolutes (j : Job) : List Symbol :=
     if a.symbol.name.isEmpty then none
     else some (Symbol.mk a.symbol.name a.symbol.info shnAbs a.symbol.value a.symbol.size)
 
+def assignedLabel (a : Assignment) : Symbol :=
+  ⟨a.name.bytes,16,shnAbs,a.value,0⟩
+
 def labels (j : Job) : List Symbol :=
-  sectionLabels j ++ absolutes j ++ match j.setting with
-    | some x => [⟨settingName,16,shnAbs,x,0⟩]
-    | none => []
+  sectionLabels j ++ absolutes j ++ j.options.definitions.map assignedLabel
 
 /-- Only cells before the first load contribution or after the last
 contribution belong to the directory. The null rows are also required to be zero. -/

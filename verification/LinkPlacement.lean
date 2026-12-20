@@ -276,7 +276,7 @@ def decode (v : Invocation) (b cache side : ByteArray) : ResultOf Metadata := do
 An absolute assignment consumes no copied storage. -/
 def layout (j : Job) (m : Metadata) : Layout :=
   let bases := m.pieces.map Piece.base
-  let initial := if j.setting.isSome then [Base.mk 0 0 0] else []
+  let initial := j.absoluteBases
   j.parts.foldl (fun l p => atId bases p.block.id :: l) initial
 
 def definitions (b : ByteArray) (j : Job) (l : Layout) (r : Replacement) : Bool :=

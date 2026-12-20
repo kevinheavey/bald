@@ -12,9 +12,6 @@ open LinkPlan LinkResolve LinkLayout Relr.Elf Relr.Elf.Objects
 abbrev ResultOf := Except String
 
 def key (name : List Nat) := name.foldl (fun n b => n * 257 + b + 1) 0
-def settingName := "setting".toList.map Char.toNat
-def entry := key ("_start".toList.map Char.toNat)
-
 inductive ReadMode where
   | certificate
   | reference
@@ -237,28 +234,60 @@ def unitFile (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) : Res
   need sizes.isEmpty "unsupported x86-64 relocation"
   return u
 
+/-- Command-line names have the same domain as named ELF symbols. -/
+structure SymbolName where
+  bytes : List Nat
+  named : bytes ≠ []
+  clean : 0 ∉ bytes
+  small : ∀ x ∈ bytes, x < 256
+
+def defaultEntry : SymbolName :=
+  ⟨"_start".toList.map Char.toNat,by decide,by decide,by decide⟩
+
+structure Assignment where
+  name : SymbolName
+  value : Nat
+
+def Assignment.defn (a : Assignment) : Defn :=
+  ⟨key a.name.bytes,0,a.value,false,0⟩
+
+structure LinkOptions where
+  start : SymbolName := defaultEntry
+  forced : List SymbolName := []
+  definitions : List Assignment := []
+
+def LinkOptions.legacy (setting : Option Nat) : LinkOptions :=
+  let name : SymbolName := ⟨"setting".toList.map Char.toNat,by decide,by decide,by decide⟩
+  { definitions := setting.toList.map fun v => ⟨name,v⟩ }
+
+/-- Model assignments and required names before archive extraction.
+The history checker has its own fixed input profile and file numbering. -/
+def LinkOptions.extra (opt : LinkOptions) (mode : ReadMode) : List Object :=
+  let defs := opt.definitions.map Assignment.defn
+  match mode with
+  | .reference =>
+    let refs := (opt.start :: opt.forced).map fun n => Ref.mk (key n.bytes) false
+    [⟨[],defs,refs,none⟩]
+  | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none⟩]
+
 structure Job where
   source : Source
   parts : List Part
   start : Defn
-  setting : Option Nat
+  options : LinkOptions
   absolute : List Absolute
 
 def Job.absoluteIds (j : Job) :=
-  (j.setting.toList.map (fun _ => 0) ++ j.absolute.map (fun a : Absolute => a.defn.sectionId)).eraseDups
+  (j.options.definitions.map (fun _ => 0) ++ j.absolute.map (fun a : Absolute => a.defn.sectionId)).eraseDups
 
 def Job.absoluteBases (j : Job) : Layout :=
   j.absoluteIds.map (fun id => ⟨id,0,0⟩)
 
-def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode := .certificate) :
+def decodeWith (reg arc : List ByteArray) (opt : LinkOptions) (mode : ReadMode) :
     ResultOf (Input × List Part × List Absolute) := do
   let units ← (reg ++ arc).indexed.mapM fun (j,b) => unitFile j b mode
   let objs := units.map UnitFile.object
-  -- Section zero is reserved for optional absolute assignments.
-  let extra : List Object := match setting with
-    | none => []
-    | some value => [⟨[],[⟨key settingName,0,value,false,0⟩],[],none⟩]
-  let i : Input := ⟨extra ++ objs.take reg.length, objs.drop reg.length⟩
+  let i : Input := ⟨opt.extra mode ++ objs.take reg.length, objs.drop reg.length⟩
   -- The history profile requires an indexed provider from each member.
   -- File slots identify unindexed members in the reference profile.
   need (mode == .reference || i.archive.all fun o => !o.defs.isEmpty) "empty archive index member"
@@ -266,22 +295,31 @@ def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode :=
     decide (lookup i a.defn.key = some a.defn)
   return (i, units.flatMap UnitFile.parts, absolute)
 
-def parseInputs (reg arc : List ByteArray) (gc : Bool) (setting : Option Nat)
-    (mode : ReadMode := .certificate) : ResultOf Job := do
-  let (i, parts, absolute) ← decode reg arc setting mode
+def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode := .certificate) :=
+  decodeWith reg arc (.legacy setting) mode
+
+def LinkOptions.roots (opt : LinkOptions) (i : Input) (d : Defn) :=
+  d.sectionId :: opt.forced.filterMap fun n => (lookup i (key n.bytes)).map Defn.sectionId
+
+def parseWith (reg arc : List ByteArray) (gc : Bool) (opt : LinkOptions)
+    (mode : ReadMode) : ResultOf Job := do
+  let (i, parts, absolute) ← decodeWith reg arc opt mode
+  let some d := lookup i (key opt.start.bytes) | throw "entry missing"
   need (valid i) "unresolved symbol or duplicate definition"
-  let some d := lookup i entry | throw "entry missing"
-  let s : Source := ⟨i, parts.map Part.block, [d.sectionId], gc⟩
+  let s : Source := ⟨i, parts.map Part.block, opt.roots i d, gc⟩
   let ids := (kept s (lookup i)).map Block.id
+  let placed := fun id => id == 0 || ids.contains id || absolute.any (fun sym => sym.defn.sectionId == id)
   let active := (parts.filter (belongs s ∘ Part.block)).filter (reachable s (lookup i) ∘ Part.block)
-  need (ids.contains d.sectionId && !active.isEmpty &&
+  need (ids.contains d.sectionId && !active.isEmpty && s.roots.all placed &&
     active.all (fun p => p.block.sites.all fun a =>
       match a.key with
       | none => true
       | some k => match lookup i k with
-        | some t => t.sectionId == 0 || ids.contains t.sectionId ||
-            absolute.any (fun sym => sym.defn.sectionId == t.sectionId)
+        | some t => placed t.sectionId
         | none => mode == .reference && a.weakUndef)) "missing live target"
-  return ⟨s,active,d,setting,absolute⟩
+  return ⟨s,active,d,opt,absolute⟩
+
+def parseInputs (reg arc : List ByteArray) (gc : Bool) (setting : Option Nat)
+    (mode : ReadMode := .certificate) := parseWith reg arc gc (.legacy setting) mode
 
 end LinkObjects

@@ -12,19 +12,21 @@ set_option maxHeartbeats 800000
 variable {r : Request} {j : Job} {l : Layout} {out : ByteArray}
     {a : Site} {k : Nat} {d : Defn}
 
+def Retained (j : Job) (id : Nat) :=
+  id = 0 ∨ (∃ p ∈ j.parts, p.block.id = id) ∨ (∃ c ∈ j.absolute, c.defn.sectionId = id)
+
 theorem retains_target (ok : prepare r = .ok j)
     (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
-    (win : lookup j.source.input k = some d) :
-    d.sectionId = 0 ∨ (∃ p ∈ j.parts, p.block.id = d.sectionId) ∨
-      (∃ c ∈ j.absolute, c.defn.sectionId = d.sectionId) := by
+    (win : lookup j.source.input k = some d) : Retained j d.sectionId := by
   obtain ⟨ms,_,input⟩ := prepared_inputs ok
   have parts := (parse_origin input).1
   rw [sites,← parts] at live
   obtain ⟨block,member,slot⟩ := List.mem_flatMap.mp live
   obtain ⟨p,mem,rfl⟩ := List.mem_map.mp member
   obtain ⟨⟨i,ps,abs⟩,_,rest⟩ := bind_read input
+  dsimp only at rest
+  split at rest <;> try contradiction
   obtain ⟨_,_,next⟩ := bind_read rest
-  split at next <;> try contradiction
   obtain ⟨_,checkedTargets,h⟩ := bind_read next
   simp only [pure,Except.pure,Except.ok.injEq] at h
   subst j
@@ -57,7 +59,7 @@ theorem local_winner (ok : prepare r = .ok j) {ms : List ByteArray} {idx i : Nat
   obtain ⟨identity,origin⟩ := winner_origin ok win
   rcases origin with ⟨v,_,eq⟩ | ⟨ms',archive',n,bytes,g,m,s,origin,parsed,table,row,limit,yes,bounds,_,eq⟩
   · subst d
-    exact False.elim (separate_names (xs := settingName) (by decide) idx i identity)
+    exact False.elim (separate_names v.name.small idx i identity)
   rw [archive] at archive'
   cases archive'
   subst d
@@ -76,23 +78,21 @@ theorem local_winner (ok : prepare r = .ok j) {ms : List ByteArray} {idx i : Nat
     exact False.elim (separate_names short idx i identity)
 
 theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
-    (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
-    {ms : List ByteArray} {idx i : Nat} {b : ByteArray} {f : FileInfo}
+    {ms : List ByteArray} {idx : Nat} {b : ByteArray} {f : FileInfo}
     {sym : Objects.Symbol} {sec : Section}
     (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
     (read : readInfoAs 8 1 b = .ok f)
     (sectionAt : f.sections[sym.sect]? = some sec) (positive : 0 < sym.sect)
     (range : sym.value + sym.size ≤ sec.size)
-    (win : lookup j.source.input k = some (fromSymbol idx i sym)) :
+    (retained : Retained j (idx * 65536 + sym.sect)) :
     sym.sect < 0xff00 ∧ ∃ p ∈ j.parts, Origin (r.regular ++ ms) p idx b f sec ∧
       p.block.id = idx*65536+sym.sect ∧
       (atId l p.block.id).address + sym.value + sym.size < 2^47 := by
   have raw := tables read
   have limit := Nat.lt_trans (Array.getElem?_eq_some_iff.mp sectionAt).choose raw.2.1
   refine ⟨limit,?_⟩
-  rcases retains_target ok live named win with unused | ⟨p,m,id⟩ | ⟨c,m,id⟩
-  · simp only [fromSymbol] at unused
-    omega
+  rcases retained with unused | ⟨p,m,id⟩ | ⟨c,m,id⟩
+  · omega
   · obtain ⟨_,loaded,_,_,parts⟩ := prepared ok
     rw [archive] at loaded
     cases loaded
@@ -103,7 +103,6 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
     have idxEq := (table.2.2.1 _ _ sectionSlot).2.1
     have lt := Nat.lt_trans (Array.getElem?_eq_some_iff.mp sectionSlot).choose table.2.1
     have actual := origin.2.2.2.1
-    simp only [fromSymbol] at id
     have obj : idx = n := by omega
     have row : sym.sect = si := by omega
     rw [← row] at sectionSlot
@@ -174,7 +173,8 @@ theorem local_origin (ok : prepare r = .ok j) (file : Implements j l out)
       have ordinary : sym.sect ≠ shnAbs := by unfold shnAbs; omega
       simp only [defines,beq_iff_eq,ite_eq_right ordinary,Bool.and_eq_true,bne_iff_ne] at defn
       have positive := Nat.pos_of_ne_zero defn.1
-      obtain ⟨_,t,_,_,eq,lt⟩ := section_target ok file live named archive src.1 src.2.1 atSec positive range win
+      obtain ⟨_,t,_,_,eq,lt⟩ := section_target ok file archive src.1 src.2.1 atSec positive range
+        (retains_target ok live named win)
       rw [eq] at lt
       exact .inr ⟨positive,lim,lt⟩
 

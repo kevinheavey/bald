@@ -48,10 +48,10 @@ def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Jo
   need (layoutOk ps b.size && ps.all (fun seg => seg.kind != 2 && seg.kind != 3))
     "expected static PT_LOAD layout"
   let mut layout := j.absoluteBases
-  if let some value := j.setting then
-    let [a] := f.symbols.toList.filter (fun s => s.name == settingName && s.binding != 0)
+  for defn in j.options.definitions do
+    let [a] := f.symbols.toList.filter (fun s => s.name == defn.name.bytes && s.binding != 0)
       | throw "missing absolute assignment"
-    need (a.sect == 0xfff1 && a.binding == 1 && a.value == value) "stale absolute assignment"
+    need (a.sect == 0xfff1 && a.binding == 1 && a.value == defn.value && a.size == 0) "stale absolute assignment"
   for a in j.absolute do
     let sym := a.symbol
     if sym.name.isEmpty then continue
