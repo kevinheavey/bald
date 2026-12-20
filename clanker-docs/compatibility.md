@@ -80,8 +80,10 @@ reference linkers and known limitations.
   refused as by lld (m68k and SH-4 keep GNU ld's behaviour).
 - An input `.eh_frame` relocation outside every CIE and FDE (in or after a
   zero terminator) is refused in LLD mode, as LLD 23 does ("relocation is
-  not in any piece"): a terminator holds no record to relocate, and GNU ld
-  cannot parse such a section either. GNU mode reads the section up to the
+  not in any piece"). This check applies with and without `--eh-frame-hdr`.
+  Without a header, an unknown CIE augmentation such as g++ 2.95's `eh`
+  leaves the FDE encoding unknown. Bald still checks record boundaries and
+  relocation ownership throughout the section. GNU mode reads the section up to the
   terminator and drops the relocation, so the output table stays valid and
   `--gc-sections` collects its target. GNU ld (2.42 to 2.47) instead warns
   that it cannot parse the section, keeps it and its targets, and writes the

@@ -487,14 +487,18 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
                 .ok_or_else(|| missing("FDE CIE pointer exceeds its 32-bit field"))?;
             write32(out, dst_off + 4, delta);
 
-            let (pc, covers_nothing) = bald_eh_frame_pc_begin::decode_pc_begin_in(
-                &out[dst_off + 8..dst_off + bytes.len()],
-                pc_enc,
-                frag_addr + 8,
-                layout.arch.word_size() as usize,
-                BE,
-            )
-            .map_err(|e| context_error(e, format!("{}: bad FDE", obj.name)))?;
+            // LLD only needs pc_begin for the header. Without it the CIE may
+            // have an unknown augmentation. Keep GNU's validation unchanged.
+            let location = if collect_fdes || !layout.lld {
+                let fields = &out[dst_off + 8..dst_off + bytes.len()];
+                let word = layout.arch.word_size() as usize;
+                Some(
+                    bald_eh_frame_pc_begin::decode_pc_begin_in(fields, pc_enc, frag_addr + 8, word, BE)
+                        .map_err(|e| context_error(e, format!("{}: bad FDE", obj.name)))?,
+                )
+            } else {
+                None
+            };
             let mut empty_fde = false;
             // x86 basic-block relaxation removes only a tail jump. Its FDE
             // range is a constant (unlike RISC-V label-difference relocations).
@@ -532,7 +536,11 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
                 }
             }
             // Omit deletion-empty programs; GNU also omits original empty ranges.
-            if collect_fdes && !empty_fde && (!covers_nothing || layout.eh.input == bald_eh_frame_policy::Input::Lld) {
+            if collect_fdes
+                && !empty_fde
+                && let Some((pc, covers_nothing)) = location
+                && (!covers_nothing || layout.eh.input == bald_eh_frame_policy::Input::Lld)
+            {
                 written.fdes.push((pc, frag_addr));
                 if REPLAY && !layout.lld {
                     let width = match pc_enc & 15 {

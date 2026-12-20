@@ -123,9 +123,7 @@ pub fn collect_with_policy<'link>(
                 parse_section::<false>(files, resolution, placements, section, obj, policy)
             };
             match parsed {
-                // ld.lld reads the augmentation only for `.eh_frame_hdr`, so
-                // without one it links a CIE it cannot parse (g++ 2.95's "eh").
-                Err(_) if !policy.lld || !policy.header => {
+                Err(_) if !policy.lld => {
                     if policy.header {
                         diagnostics.warn(format_args!(
                             "error in {}(.eh_frame); no .eh_frame_hdr table will be created",
@@ -555,7 +553,13 @@ fn parse_records<'link, const HEADER: bool>(
         if cie_ptr == 0 {
             let absptr = if obj.elf32 { 4 } else { 8 };
             let scan = if policy.lld { AugmentationScan::UntilFirstR } else { AugmentationScan::All };
-            let raw = fde_encoding(bytes, absptr, scan).map_err(cie_error)?;
+            let raw = match fde_encoding(bytes, absptr, scan) {
+                Ok(encoding) => encoding,
+                // Without a header ld.lld accepts unknown augmentations (g++ 2.95's "eh").
+                // Leave the range unknown and keep checking record boundaries and relocations.
+                Err(_) if policy.lld && !policy.header => bald_eh_frame_pc_begin::DW_EH_PE_OMIT,
+                Err(e) => return Err(cie_error(e)),
+            };
             let native = matches!(raw & 15, 0 | 8)
                 || if obj.elf32 { matches!(raw & 15, 3 | 11) } else { matches!(raw & 15, 4 | 12) };
             let relative = policy.pic && !policy.lld && raw & 0x70 == 0 && native;

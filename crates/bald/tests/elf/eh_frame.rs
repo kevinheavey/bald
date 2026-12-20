@@ -279,7 +279,7 @@ const GCC_EH_GC_PROBE: &str = "\t.section .text\n.globl _start\n\t.type _start, 
 fn lld_mode_rejects_relocations_outside_eh_frame_records() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("conftest.s", GCC_EH_GC_PROBE);
-    for extra in [&["--gc-sections"][..], &[]] {
+    for extra in [&["--gc-sections"][..], &[], &["--eh-frame-hdr"], &["--eh-frame-hdr", "--gc-sections"]] {
         let args = [&["-flavor", "ld.lld", "--entry=_start"][..], extra].concat();
         let (_, out) = t.link(&args);
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -297,6 +297,21 @@ fn lld_mode_rejects_relocations_outside_eh_frame_records() {
         "\t.section .eh_frame,\"a\",@unwind\n\t.long 0\n\t.text\n\t.globl _start\n\
          _start:\n\t.cfi_startproc\n\tmov $60, %eax\n\txor %edi, %edi\n\tsyscall\n\
          \t.cfi_endproc\n",
+    );
+    let (_, out) = t.link(&["-flavor", "ld.lld"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && stderr.contains("relocation is not in any piece"), "{stderr}");
+}
+
+/// An old g++ "eh" CIE needs no decoding without a header (gold PR 6048),
+/// but the relocation in the following terminator still has no owner.
+#[test]
+fn lld_mode_checks_relocations_after_an_unknown_augmentation() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "old.s",
+        ".text\n.globl _start\n_start: ret\n.section .eh_frame,\"a\",@progbits\n\
+         .long 20\n.long 0\n.byte 1\n.string \"eh\"\n.quad 0\n.byte 1, 0x78, 16, 0\n.long _start\n",
     );
     let (_, out) = t.link(&["-flavor", "ld.lld"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
