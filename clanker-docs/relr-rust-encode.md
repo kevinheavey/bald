@@ -181,15 +181,20 @@ Lean 4.12 proofs above.
   and through a query. Those counts in the original slice determine the
   relation of every sorted element to the query, including duplicates.
 
-After checking the clean proofs, the script replays the ten original
+After checking the clean proofs, the script replays the fourteen
 [Rust edits](../scripts/relr-aeneas-mutations.tsv) in isolated temporary
-directories. [Concrete observations](../verification/aeneas/RelrFaults.lean)
-check both the baseline and each expected wrong result. Each mutant must
+directories. [Encoder and reader cases](../verification/aeneas/RelrFaults.lean)
+and [RELA cases](../verification/aeneas/RelrRowFaults.lean) check both
+the baseline and each expected wrong result. Each mutant must
 translate, compile and leave a goal unsolved in the targeted proof.
 X76 clears a field, X77 uses a four-byte stride in the ELF64 reader and
 X80 overwrites the first sorted site. ELF1 gives a bitmap an extra slot and produces
 a word that exceeds 32 bits. ELF2 removes the divisibility test and loses
-address 10 from `[0, 8, 10]`. Both overflow modes run the entire check.
+address 10 from `[0, 8, 10]`. X129–X132 negate the projected addend,
+clear the low byte of a queued write, pack a symbolic relocation and
+reject an exact fit. These break the corresponding
+[row proofs](../verification/aeneas/RelrRowPrimitives.lean).
+Both overflow modes run the entire check.
 
 The script adds the ELF64 reader and editor to a temporary copy of the
 encoder crate. Extracting them together links the editor's call to

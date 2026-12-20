@@ -35,7 +35,10 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 The [RELR suite](relr-rust-encode.md) runs with
 `scripts/check-relr-aeneas.sh /path/to/aeneas`. It carries ELF1 and ELF2
 from the [roadmap](kani-roadmap.md) and X01, X02, X04, X05, X68, X76,
-X77 and X80 from the composition catalog. Both Rust encoders have loader
+X77, X80 and X129–X132 from the composition catalog. The
+[RELA exchange proof](../verification/aeneas/RelrRowHistory.lean)
+tracks the loaded word after a common prefix of edits.
+Both Rust encoders have loader
 proofs for arbitrary input lengths. The ordinary encoder proof follows
 the written section through the optional target byte swap.
 The [mutation cases](../scripts/relr-aeneas-mutations.tsv)

@@ -236,5 +236,3 @@ fn elf64_history_loads_the_last_published_value() {
 fn elf32_history_loads_the_last_published_value() {
     history::<4>();
 }
-
-mod records;

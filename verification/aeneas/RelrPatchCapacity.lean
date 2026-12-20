@@ -6,10 +6,6 @@ open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted.Edit
 open decode History
 
-theorem capacity (a : Area) (used : Std.U64) :
-    a.with_used used = ok (if used.val ≤ a.capacity.val then some { a with used } else none) := by
-  simp [Area.with_used, core.bool.Bool.then_some]
-
 structure Site where
   live : Bool
   value : Nat
@@ -21,7 +17,7 @@ def loadSite (bias : Nat) (s : Site) :=
 def select (old candidate : Site) (mapped : Bool) (room : Option Area) :=
   if !old.unreadable && mapped && room.isSome then candidate else old
 
-private theorem cancelBias (x y b : Nat) (hx : x < modulus 8) (hy : y < modulus 8)
+theorem cancelBias (x y b : Nat) (hx : x < modulus 8) (hy : y < modulus 8)
     (diff : x ≠ y) :
     let left := (x + b) % modulus 8
     let right := (y + b) % modulus 8

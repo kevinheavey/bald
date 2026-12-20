@@ -47,7 +47,7 @@ namespace Edit
 def record (k : Std.U32) (r : Rela) : History.Record :=
   ⟨r.offset.val, r.addend.bv.toNat, decide (r.kind = k), r.sym.val⟩
 
-private theorem eligibleRecord (k : Std.U32) (r : Rela) :
+theorem eligibleRecord (k : Std.U32) (r : Rela) :
     History.packed (record k r) = decide (packs k r) := by
   have zero : r.sym.val = 0 ↔ r.sym = 0#u32 := by scalar_tac
   apply Bool.eq_iff_iff.mpr

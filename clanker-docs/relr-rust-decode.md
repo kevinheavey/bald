@@ -282,8 +282,24 @@ request. A failed Rust call can still have writes in its temporary queue.
   `Area::with_used` including exact fit. Given the prior read status,
   mapping result and candidate site, the publication model preserves
   the old observation on rejection. On success a common load bias
-  preserves the difference modulo 2⁶⁴. X129–X132 remain in Kani while
-  the Lean publication model is linked to the full edit history.
+  preserves the difference modulo 2⁶⁴.
+* [exchangeHistory](../verification/aeneas/RelrRowHistory.lean)
+  completes X129–X132 over the extracted editor. After any admissible
+  prefix, compare two final requests that exchange adjacent rows.
+  The old image must have a readable packed table. The application
+  word must fit, stay clear of tag and table writes, and overlap only
+  packed writes to the query. The starting addend includes the prior
+  queue. No separation is required between unused addresses in the
+  same load segment.
+  [publicationResult](../verification/aeneas/RelrRowPublish.lean)
+  proves that both requests commit exactly when all eligible rows
+  map and the canonical table fits. A refusal restores the entire
+  snapshot. A malformed old table separately forces refusal.
+  [savedTable and savedAddend](../verification/aeneas/RelrRowStore.lean)
+  recover the bytes from the saved file at the returned extent and
+  the watched file offset. The loader visits a surviving collision
+  once. This does not require the next incremental read to succeed.
+  The comparison stops before applying residual RELA records.
 * [lookupEq](../verification/aeneas/RelrRelaTags.lean) finds the first
   address, size and optional count tags. The sparse path uses the
   reservation's file offset. Only a whole-table retry calls

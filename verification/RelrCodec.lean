@@ -201,7 +201,7 @@ def value : List Nat → Nat
   | [] => 0
   | b :: bs => b + 256 * value bs
 
-private theorem octetsValue (w x : Nat) (fit : x < 256 ^ w) : value (octets w x) = x := by
+theorem octetsValue (w x : Nat) (fit : x < 256 ^ w) : value (octets w x) = x := by
   induction w generalizing x with
   | zero => simp at fit; simp [octets, value]; omega
   | succ w ih =>
@@ -265,7 +265,7 @@ theorem wireRoundTrip (w : Nat) (hw : w = 4 ∨ w = 8) (be : Bool) (xs : List Na
     rcases hw with rfl | rfl <;> decide
 
 
-private theorem validOctets (w x : Nat) : ∀ b ∈ octets w x, b < 256 := by
+theorem validOctets (w x : Nat) : ∀ b ∈ octets w x, b < 256 := by
   induction w generalizing x with
   | zero => simp [octets]
   | succ n ih =>

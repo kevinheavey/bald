@@ -1,43 +1,12 @@
 import RelrFile
 import RelrEncode
+import RelrRowPrimitives
 
 /-! The edit queue stores signed addends as raw bits, followed on success
 by two tag values and the (possibly empty) encoded table. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_elf_relr
 namespace Relr.Extracted.Edit
 open decode alloc.vec
-
-theorem returned {α : Type} {m : Result α} {P : α → Prop} (h : WP.spec m P) :
-    ∃ r, m = ok r ∧ P r := by
-  cases m <;> simp_all
-
-abbrev Queue := List (Nat × List Nat)
-abbrev bytes (v : Vec Std.U8) := v.val.map UScalar.val
-def queue (w : Writes) : Queue := w.bytes.val.map fun (p, v) => (p.val, bytes v)
-
-@[simp] theorem queueLength (w : Writes) : (queue w).length = w.bytes.val.length := by
-  simp [queue]
-
-def put (p : Nat) (data : List Nat) : Queue :=
-  if data = [] then [] else [(p, data)]
-
-theorem enqueue (w : Writes) (p : Std.U64) (v : Vec Std.U8)
-    (room : w.bytes.val.length < Std.Usize.max) :
-    w.put p v ⦃ out => queue out = queue w ++ put p.val (bytes v) ⦄ := by
-  simp only [Writes.put, Vec.is_empty, bind_ok]
-  split
-  · rename_i h
-    simp [put, show v.val = [] by simpa [Vec.length] using h]
-  · rename_i h
-    apply WP.spec_bind (Vec.push_spec _ _ room)
-    intro r eq
-    simp [queue, eq, put, show v.val ≠ [] by simpa [Vec.length] using h]
-
-theorem copyWord (a : Std.Array Std.U8 8#usize) :
-    alloc.slice.Slice.to_vec core.clone.CloneU8 a.to_slice ⦃ v => v.val = a.val ⦄ := by
-  apply WP.spec_mono (alloc.slice.Slice.to_vec_spec _ _ (by intros; rfl))
-  intro v eq
-  simpa [Array.to_slice, Vec.val] using congrArg Slice.val eq.symm
 
 private theorem extend (v : Vec Std.U8) (x : Std.U64)
     (room : v.val.length + 8 ≤ Std.Usize.max) :

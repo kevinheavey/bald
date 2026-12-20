@@ -1,4 +1,5 @@
 import RelrMixed
+import RelrRowHistory
 
 /-! Concrete histories matching the production caller tests in
 bald-elf-replace-tables. These exercise the executable forecast. -/
@@ -148,5 +149,44 @@ private def unmapped : Snapshot :=
 private def failed := { update [packable] with
   settings := { (update []).settings with refills := refusedSlots, template := true } }
 #guard results missing [failed, update [packable]] == [("plan", []), ("packed", [576, 264, 280, 512])]
+
+-- X129–X132. The watched site is inside a contiguous load segment.
+-- Bias one wraps the all-ones addend. Only a packed suffix overwrites it.
+private def negative : Rela := { packable with addend := odd.addend }
+private def symbolic : Rela := { packable with sym := 1#u32 }
+private def watched (room : Nat) (batches : List (List Rela)) :=
+  let b := (snapshot input).packed
+  let layout := { b.layout with relr := { b.layout.relr with capacity := scalar room } }
+  let after := (Replay.forecast { b with layout } (batches.map fun rs => (update rs).toRequest)).2
+  (tableBytes after, loaded after (base+576) 576 1)
+
+private def single := octets 8 (base+576)
+#guard watched 8 [[packable, negative, symbolic]] == (single, 0)
+#guard watched 8 [[negative, packable, symbolic]] == (single, 2^63 + 1)
+#guard watched 8 [[negative, packable, negative]] == (single, 0)
+#guard watched 8 [[packable, negative, negative]] == (single, 0)
+#guard watched 7 [[negative]] == watched 7 []
+#guard watched 8 [[negative], [packable, { packable with offset := scalar (base+584) }]] == (single, 0)
+#guard watched 8 [[negative], [packable, { packable with offset := scalar (base+640) }]] == (single, 0)
+
+-- Both application words fit in the final page. Their bitmap's next
+-- cursor does not. The loader sees the committed word even though a
+-- subsequent well-mapped request must roll back.
+private def top := 2^64 - 32
+private def high (a b : Rela) (again : Bool) :=
+  let img := (snapshot input).packed
+  let area : Area := ⟨scalar top, 576#u64, 16#u64, 16#u64⟩
+  let layout := { img.layout with data := area }
+  let rows := [{ a with offset := scalar top }, { b with offset := scalar top },
+    { packable with offset := scalar (top+8) }]
+  let retry := (update [{ packable with offset := scalar top }]).toRequest
+  let steps := [(update rows).toRequest] ++ if again then [retry] else []
+  let after := (Replay.forecast { img with layout } steps).2
+  (tableBytes after, loaded after top 576 1)
+
+#guard high packable negative false == (octets 8 top ++ octets 8 3, 0)
+#guard high negative packable false == (octets 8 top ++ octets 8 3, 2^63 + 1)
+#guard (readIncremental (high packable negative false).1).isNone
+#guard high packable negative true == high packable negative false
 
 end Relr.Extracted.Mixed.Tests

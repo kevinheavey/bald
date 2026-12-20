@@ -12,13 +12,13 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 78 harnesses with 364 goals. Native
+goals. The current Kani catalog covers 74 harnesses with 344 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
 
-X01, X02, X04, X05, X68, X76, X77 and X80 moved to
-[Lean over Rust extracted by Aeneas](relr-rust-encode.md). Their IDs and eight Rust
+X01, X02, X04, X05, X68, X76, X77, X80 and X129–X132 moved to
+[Lean over Rust extracted by Aeneas](relr-rust-encode.md). Their IDs and twelve Rust
 edits live in the [RELR mutation catalog](../scripts/relr-aeneas-mutations.tsv).
 Run `scripts/check-relr-aeneas.sh /path/to/aeneas` for both overflow
 modes. The native replays still exercise the original Rust interfaces.
@@ -119,7 +119,7 @@ visits and bias addition. It checks the incremental reader on ELF64
 little-endian data, including refusals in long padding runs. The
 mutation moves a decoded slot back by one.
 
-[X129 through X132](../crates/bald-output-dyn-relocs/tests/wire/history/records.rs)
+[X129 through X132](../verification/aeneas/RelrRowHistory.lean)
 check a little-endian RELA row and when swapping two rows changes a
 loaded word. Two different addends must target the same mapped word,
 survive all later writes and reach publication. The faults negate an
