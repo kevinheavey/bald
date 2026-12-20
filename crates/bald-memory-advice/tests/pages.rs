@@ -1,4 +1,5 @@
-use super::*;
+#![cfg(all(target_os = "linux", target_pointer_width = "64"))]
+use bald_memory_advice::pages::{input_discard_chunks, page_size, populate_read};
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 

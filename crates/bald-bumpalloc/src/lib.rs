@@ -114,7 +114,7 @@ pub fn prefer_huge_pages() {
         // page-aligned reservation. It is retained for the process lifetime.
         // MADV_HUGEPAGE changes backing-page policy without touching contents.
         unsafe {
-            bald_memory_advice::heap(base as *mut libc::c_void, bytes);
+            bald_memory_advice::heap(base as *mut _, bytes);
         }
         bald_memory_advice::pressure::on_exhausted(withdraw_untouched_advice);
         if !already_preferred {
@@ -145,9 +145,7 @@ fn withdraw_untouched_advice() {
         // SAFETY: a page-aligned tail of this allocator's own reservation
         // (the base and every chunk are page-aligned). The advice changes
         // only how untouched pages are backed.
-        unsafe {
-            libc::madvise(top as *mut libc::c_void, end - top, libc::MADV_NOHUGEPAGE);
-        }
+        unsafe { bald_memory_advice::huge::Pages::from_raw(top as *mut _, end - top) }.prefer_small();
     }
 }
 
@@ -160,17 +158,9 @@ fn retire_current_magazine() {
 #[cfg(unix)]
 #[inline]
 fn reserve_region(size: usize) -> usize {
-    let p = unsafe {
-        libc::mmap(
-            std::ptr::null_mut(),
-            size,
-            libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
-            -1,
-            0,
-        )
-    };
-    if p == libc::MAP_FAILED { 0 } else { p as usize }
+    // Publish the reservation once. Magazines retain it until process exit.
+    bald_memory_advice::reservation::Reservation::anonymous_noreserve(size)
+        .map_or(0, |region| region.into_raw() as usize)
 }
 
 // Medium buffers are frequently built on workers and dropped by the ordered
@@ -583,7 +573,7 @@ mod tests {
     fn finite_address_space_leaves_room_for_worker_heaps() {
         const CHILD: &str = "BALD_BUMPALLOC_LIMIT_TEST";
         if let Ok(mib) = std::env::var(CHILD) {
-            let bytes: libc::rlim_t = mib.parse::<u64>().unwrap() * 1024 * 1024;
+            let bytes = mib.parse::<nix::sys::resource::rlim_t>().unwrap() * 1024 * 1024;
             use nix::sys::resource::{Resource, setrlimit};
             setrlimit(Resource::RLIMIT_AS, bytes, bytes).unwrap();
             let layout = Layout::from_size_align(4096, 16).unwrap();

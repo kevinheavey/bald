@@ -2,6 +2,7 @@
 
 #[cfg(target_os = "linux")]
 mod available;
+pub mod huge;
 pub mod pages;
 #[cfg(target_os = "linux")]
 pub mod pressure;
@@ -235,9 +236,8 @@ fn claim(budget: &AtomicUsize, bytes: usize) -> usize {
 /// # Safety
 /// The range must be a retained page-aligned anonymous mapping.
 pub unsafe fn heap(address: *mut libc::c_void, bytes: usize) {
-    unsafe {
-        advise(address, bytes, &HEAP);
-    }
+    // SAFETY: the caller retains these pages for the duration of the advice.
+    unsafe { huge::Pages::from_raw(address, bytes) }.advise(&HEAP);
 }
 
 /// # Safety
@@ -246,9 +246,8 @@ pub unsafe fn heap(address: *mut libc::c_void, bytes: usize) {
 pub unsafe fn large_heap(address: *mut libc::c_void, bytes: usize) {
     #[cfg(target_os = "linux")]
     pressure::poll();
-    unsafe {
-        advise(address, bytes, &LARGE);
-    }
+    // SAFETY: the caller retains these pages for the duration of the advice.
+    unsafe { huge::Pages::from_raw(address, bytes) }.advise(&LARGE);
 }
 
 /// `large_heap` for the whole `granule`-aligned pages inside an allocation,
@@ -288,14 +287,8 @@ const ARENA_HUGE_PAGES: bool = !cfg!(target_arch = "x86_64");
 /// # Safety
 /// The range must be a retained page-aligned anonymous mapping.
 pub unsafe fn arena(address: *mut libc::c_void, bytes: usize) {
-    if !ARENA_HUGE_PAGES {
-        return;
-    }
-    #[cfg(target_os = "linux")]
-    pressure::poll();
-    unsafe {
-        advise(address, bytes, &ARENA);
-    }
+    // SAFETY: the caller retains this arena throughout the advice.
+    unsafe { huge::Pages::from_raw(address, bytes) }.advise_arena();
 }
 
 /// Grant no more huge-page advice from any budget.
@@ -309,30 +302,6 @@ fn withdraw_budgets() {
 #[cfg(all(test, target_os = "linux"))]
 fn granted_after_withdrawal() -> usize {
     claim(&HEAP, HUGE) + claim(&ARENA, HUGE) + claim(&LARGE, HUGE)
-}
-
-unsafe fn advise(address: *mut libc::c_void, bytes: usize, budget: &AtomicUsize) {
-    #[cfg(target_os = "linux")]
-    {
-        // Each call takes the mmap lock for writing; with THP off it changes nothing.
-        if THP_OFF.load(Ordering::Relaxed) {
-            return;
-        }
-        let granted = claim(budget, bytes);
-        if granted > 0 {
-            unsafe {
-                libc::madvise(address, granted, libc::MADV_HUGEPAGE);
-            }
-        }
-        if granted < bytes {
-            // Advice changes page policy only; it never discards live bytes.
-            unsafe {
-                libc::madvise(address.cast::<u8>().add(granted).cast(), bytes - granted, libc::MADV_NOHUGEPAGE);
-            }
-        }
-    }
-    #[cfg(not(target_os = "linux"))]
-    let _ = (address, bytes, budget);
 }
 
 /// Whether the ARM seed policy's 2-MiB huge-page geometry applies.

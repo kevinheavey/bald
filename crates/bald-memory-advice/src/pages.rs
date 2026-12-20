@@ -86,8 +86,5 @@ pub fn populate_read(bytes: &[u8]) {
     let _ = bytes;
 }
 
-#[cfg(all(test, target_os = "linux", target_pointer_width = "64"))]
-mod tests;
-
 #[cfg(kani)]
 mod proofs;

@@ -1367,7 +1367,6 @@ dependencies = [
  "bald-memory-advice",
  "bald-par",
  "bald-test-support-alloc",
- "libc",
  "nix",
  "windows-sys",
 ]
