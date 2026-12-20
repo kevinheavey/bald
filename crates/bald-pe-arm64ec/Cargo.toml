@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-arm64ec-names.workspace = true
+bald-pe-arm64ec-thunks.workspace = true
 anyhow.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
@@ -18,6 +20,11 @@ bald-pe-image-layout.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-prepare.workspace = true
 bald-pe-write-types.workspace = true
+bstr.workspace = true
+bald-pe-arm64ec-imports.workspace = true
+rustc-hash.workspace = true
+bald-coff-archive.workspace = true
+bald-pe-arm64ec-import-layout.workspace = true
 
 [lints]
 workspace = true

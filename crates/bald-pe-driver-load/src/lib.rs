@@ -239,7 +239,7 @@ pub fn load<'link>(
             resource_paths.push((path, data));
         } else if (!pe_args.lld_link || pe_args.lld_mingw) && bald_pe_dll_import::is_dll(data) {
             // GNU reads direct DLL providers after ordinary archives; repeated DLLs add nothing.
-            let imports = bald_pe_dll_import::import_library(data)
+            let imports = bald_pe_dll_import::import_library_for(data, pe_args.machine)
                 .map_err(|e| ctx(e, format!("cannot import from {}", path.display())))?;
             if let Some(imports) = imports
                 && !dlls.iter().any(|(name, _, _)| *name == imports.name)
@@ -529,6 +529,7 @@ pub fn load<'link>(
     extraction_cache.archive_origins = archive_origins;
     extraction_cache.same_bytes = same_bytes.clone();
     extraction_cache.rewrite_member = rewrite_member;
+    extraction_cache.arm64ec = pe_args.machine == Some(bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC);
     extraction_cache.eager_imports = whole_imports.clone();
     extraction_cache.optional_gc_roots.extend(ltcg.optional.iter().cloned());
     late_includes.extend(ltcg.optional);
@@ -547,7 +548,7 @@ pub fn load<'link>(
     let read_library = |path: &std::path::Path| {
         let data = mmap_input(par, input_context, path)?;
         msvc::detect_thin(input_context, request, implicit_ltcg || ltcg.direct, path, data)?;
-        Ok(data)
+        Ok(bald_pe_driver_paths::binary::library(pe_args.machine, data, input_context))
     };
     if pe_args.lld_link && !pe_args.lld_mingw {
         bald_pe_driver_extract::add_eager_default_libraries(
@@ -814,8 +815,7 @@ pub fn load<'link>(
         None
     };
     let auto_export_exclusions = if (dll || pe_args.export_all_symbols) && lld {
-        // The interner lists its `__imp_` spellings: walking every name
-        // for them took 33 ms of Chromium's link.
+        // The interner lists its `__imp_` spellings: walking every name for them took 33 ms of Chromium's link.
         (extraction_cache.names.import_names())
             .filter_map(|(_, name)| name.strip_prefix(b"__imp_").map(<[u8]>::to_vec))
             .chain(lto.locally_imported_definitions().map(<[u8]>::to_vec))

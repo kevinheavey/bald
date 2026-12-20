@@ -68,6 +68,9 @@ pub struct Prepared<'a> {
     pub delay_layout: Option<DelayLayout>,
     pub idata_section: Option<IdataSection>,
     pub export_requests: Vec<AssignedExport>,
+    /// An ARM64EC image's function exports' thunks' `EXP+` names, in the
+    /// order the link met them (their thunks' order); empty elsewhere.
+    pub export_order: Vec<BString>,
     /// lld-link's: the export requests merging ignored whose other targets must resolve too (`bald_pe_write_exports::ExportPlan::dropped`).
     pub dropped_exports: Vec<(BString, BString)>,
     pub edata_plan: Option<export::Edata>,
@@ -237,8 +240,16 @@ pub fn prepare_timed<'a>(
     thunk_size = bald_arithmetic::align_up_pow2(thunk_size + u64::from(opts.function_pad_min), thunk_alignment);
     let i386 = image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
     // GC and safe ICF must see the same COFF targets as the export table, including decorated names that resolve through weak/alternate aliases.
-    let export_requests =
+    let mut export_requests =
         bald_pe_write_exports::collect(objects, source_imports, export_options, export_options.filter.i386)?;
+    if image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC {
+        bald_pe_arm64ec_imports::exports::fix_up(objects, &mut export_requests);
+    }
+    let export_order = if image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC {
+        bald_pe_arm64ec_imports::exports::thunk_order(&export_requests)
+    } else {
+        Vec::new()
+    };
     // lld-link takes an i386 `/ORDER` file's undecorated names as C names.
     let mingw = opts.stdcall.mingw;
     let order: Vec<bstr::BString> = (opts.order.iter())
@@ -264,6 +275,7 @@ pub fn prepare_timed<'a>(
         force_multiple: opts.force_multiple || opts.allow_multiple_definition,
         warn_multiple: opts.force_multiple,
         arm64ec: image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC,
+        verbose: opts.verbose,
     };
     let script_sections = opts.script_sections.as_ref();
     let entry = image.entry.as_str();
@@ -286,6 +298,7 @@ pub fn prepare_timed<'a>(
             filter: export_options.filter,
             imports: source_imports,
             names,
+            arm64ec: image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC,
         }),
         IcfOptions {
             command_absolute_values: &opts.command_absolute_values,
@@ -316,8 +329,20 @@ pub fn prepare_timed<'a>(
         )?);
     }
     symbols::constant_import_aliases(source_imports, &symbols.defined, &mut symbols.alternate_by_source);
+    if image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC {
+        bald_pe_arm64ec_imports::drop_shadowed_aliases(
+            source_imports.iter().map(|import| (import.name.as_slice(), import.import_type)),
+            &mut symbols.coff_weak_by_source,
+            &mut symbols.weak_aliases,
+        );
+        for (plain, mangled) in bald_pe_arm64ec_imports::exports::aliases(objects, &export_requests) {
+            if !symbols.defined.contains_key(plain) && !symbols.coff_weak_by_source.contains_key(plain) {
+                symbols.alternate_by_source.entry(plain).or_insert(mangled);
+            }
+        }
+    }
     phase("pe-symbol-plan");
-    let imports = imports::plan(
+    let mut imports = imports::plan(
         par,
         objects,
         (
@@ -336,6 +361,13 @@ pub fn prepare_timed<'a>(
         &symbols.coff_weak_by_source,
         &roots,
     )?;
+    if image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC
+        && imports.idata.size != 0
+        && imports.mixed_out.is_none()
+    {
+        imports.idata.detach_iat();
+        reserve_ec_iat(&mut sections, imports.idata.iat_size);
+    }
     phase("pe-import-plan");
     let input_edata = objects.iter().enumerate().any(|(oi, o)| {
         o.sections.iter().enumerate().any(|(si, h)| {
@@ -449,6 +481,7 @@ pub fn prepare_timed<'a>(
         delay_layout: synthetics.delay_layout,
         idata_section: synthetics.idata_section,
         export_requests: exports.requests,
+        export_order,
         dropped_exports: exports.dropped,
         edata_plan: exports.edata,
         thunk_base: synthetics.thunk_base,
@@ -462,6 +495,26 @@ pub fn prepare_timed<'a>(
         reserves: Vec::new(),
     })
 }
+/// An ARM64EC image's import address tables, which start `.rdata`, its other
+/// contents starting the next page (lld-link's `appendECImportTables`).
+fn reserve_ec_iat(sections: &mut bald_pe_section_plan::SectionPlan<'_>, size: u64) {
+    let page = bald_arithmetic::align_up_pow2(size, 4096);
+    let Some(&rdata) = sections.out_index.get(b".rdata".as_slice()) else {
+        let index = OutputSectionId::from_usize_unchecked(sections.outsecs.len());
+        sections.outsecs.push(OutSec::unplaced(b".rdata", 0x4000_0040, 8, page, true));
+        sections.out_index.insert(b".rdata", index);
+        return;
+    };
+    for placement in sections.placements.iter_mut().flatten().filter(|p| !p.dropped() && p.out == rdata) {
+        placement.off += page;
+    }
+    let section = &mut sections.outsecs[rdata.index()];
+    section.size += page;
+    section.align = section.align.max(8);
+    section.has_raw = true;
+    section.initialized_size = None;
+}
+
 /// Append a linker-generated table to the read-only data section before layout.
 pub fn reserve_rdata(prepared: &mut Prepared<'_>, size: u64) -> Result<(OutputSectionId, u64)> {
     let index = if let Some(&index) = prepared.out_index.get(b".rdata".as_slice()) {

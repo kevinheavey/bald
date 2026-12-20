@@ -450,8 +450,9 @@ fn walk<'a, const LEADING: bool>(
                 *long_names = body;
             }
             // `/<ECSYMBOLS>/`: an ARM64X library's index of its ARM64EC
-            // symbols. Bald reads only the native index, as lld-link does
-            // for an ARM64 image: its ARM64EC images take no EC library members yet.
+            // symbols. This reads the native index, as lld-link does for an
+            // ARM64 image; an ARM64EC link reads the library through
+            // `bald_pe_arm64ec_archive::ec_view`, whose one index is the EC one.
             Member::Meta
         } else if external {
             let path = if let Some(offset) = name.strip_prefix('/') {
@@ -472,12 +473,7 @@ fn walk<'a, const LEADING: bool>(
             && FixedRecord::<4>::at(body, 0)
                 .is_some_and(|prefix| prefix.u16_le::<0>() == 0 && prefix.u16_le::<2>() == 0xffff)
         {
-            if matches!(
-                FixedRecord::<8>::at(body, 0).map(|header| header.u16_le::<6>()),
-                Some(IMAGE_FILE_MACHINE_ARM64EC | IMAGE_FILE_MACHINE_ARM64X)
-            ) {
-                // An ARM64X library's ARM64EC import, which only the
-                // ARM64EC index names.
+            if FixedRecord::<8>::at(body, 0).map(|header| header.u16_le::<6>()) == Some(IMAGE_FILE_MACHINE_ARM64X) {
                 Member::Meta
             } else if FixedRecord::<6>::at(body, 0).is_some_and(|h| h.u16_le::<4>() != 0) {
                 // An anonymous object, not an import (version 0): MSVC's
@@ -520,7 +516,7 @@ pub fn is_short_import(body: &[u8]) -> bool {
             header.u16_le::<0>() == 0
                 && header.u16_le::<2>() == 0xffff
                 && header.u16_le::<4>() == 0
-                && !matches!(header.u16_le::<6>(), IMAGE_FILE_MACHINE_ARM64EC | IMAGE_FILE_MACHINE_ARM64X)
+                && header.u16_le::<6>() != IMAGE_FILE_MACHINE_ARM64X
         })
 }
 
@@ -683,10 +679,14 @@ pub fn is_bigobj(body: &[u8]) -> bool {
 #[doc(hidden)]
 pub fn parse_short_import(body: &[u8]) -> Result<ShortImport> {
     let import = parse_short_import_ref(body)?;
+    // An ARM64EC import names a function by its ARM64EC spelling: the
+    // import is of its plain name, as lld-link reads it.
+    let demangled =
+        (import.machine == IMAGE_FILE_MACHINE_ARM64EC).then(|| bald_pe_arm64ec_names::demangled(import.name)).flatten();
     Ok(ShortImport {
         machine: import.machine,
         dll: import.dll.to_owned(),
-        name: import.name.to_owned(),
+        name: demangled.map_or_else(|| import.name.to_owned(), BString::from),
         import_name: import.import_name.to_owned(),
         import_type: import.import_type,
         name_type: import.name_type as u8,
@@ -713,7 +713,10 @@ fn parse_short_import_ref(body: &[u8]) -> Result<ShortImportRef<'_>> {
         bail!("invalid short-import signature");
     }
     let machine = header.u16_le::<6>();
-    if !matches!(machine, IMAGE_FILE_MACHINE_AMD64 | IMAGE_FILE_MACHINE_ARM64 | IMAGE_FILE_MACHINE_I386) {
+    if !matches!(
+        machine,
+        IMAGE_FILE_MACHINE_AMD64 | IMAGE_FILE_MACHINE_ARM64 | IMAGE_FILE_MACHINE_ARM64EC | IMAGE_FILE_MACHINE_I386
+    ) {
         return Err(bald_error::unsupported(format!("unsupported short-import machine {machine:#06x}")));
     }
     let size_of_data = header.u32_le::<12>() as usize;

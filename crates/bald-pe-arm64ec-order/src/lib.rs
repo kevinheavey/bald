@@ -133,6 +133,57 @@ impl CodeRanges {
     }
 }
 
+/// Keep each code range on a page of its own once range-extension thunk
+/// islands moved code: a contribution starting another range than the one
+/// before it moves, with what follows it, to the next page. `thunks` are
+/// the islands' slots, which move with the code they follow.
+pub fn realign(
+    objects: &[CoffObject<'_>],
+    placements: &mut [Vec<bald_pe_write_plan::Placement>],
+    outsecs: &mut [OutSec],
+    thunks: &mut rustc_hash::FxHashMap<bald_pe_write_types::RelocationSite, bald_pe_write_types::RangeThunk>,
+) {
+    let mut outs: Vec<OutputSectionId> = thunks.values().map(|thunk| thunk.out).collect();
+    outs.sort_unstable();
+    outs.dedup();
+    outs.retain(|out| is_code_section(outsecs[out.index()].chars));
+    for out in outs {
+        // The contributions that start code, by offset: (offset, range).
+        let mut starts: Vec<(u64, Range)> = Vec::new();
+        for (object, placements) in objects.iter().zip(placements.iter()) {
+            for (si, placement) in placements.iter().enumerate() {
+                if !placement.dropped() && placement.out == out && object.sections[si].contribution_size() != 0 {
+                    starts.push((placement.off, Range::of_section(object, si)));
+                }
+            }
+        }
+        starts.sort_unstable();
+        // Each start's offset and the distance what starts there moves.
+        let (mut breaks, mut delta, mut previous) = (Vec::new(), 0, Range::Data);
+        for (offset, range) in starts {
+            if range != previous {
+                delta += (offset + delta).next_multiple_of(RANGE_ALIGNMENT) - (offset + delta);
+                previous = range;
+            }
+            breaks.push((offset, delta));
+        }
+        if delta == 0 {
+            continue;
+        }
+        let moved = |offset: u64| {
+            let at = breaks.partition_point(|&(start, _)| start <= offset);
+            offset + at.checked_sub(1).map_or(0, |at| breaks[at].1)
+        };
+        for placement in placements.iter_mut().flatten().filter(|p| !p.dropped() && p.out == out) {
+            placement.off = moved(placement.off);
+        }
+        for thunk in thunks.values_mut().filter(|thunk| thunk.out == out) {
+            thunk.off = moved(thunk.off);
+        }
+        outsecs[out.index()].size += delta;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -64,7 +64,8 @@ pub fn write_exports(
     imports: &ImportAddresses,
     image_base: u64,
     export_timestamp: Option<u32>,
-    reuse: Option<&bald_relink_reuse::Session>,
+    // A relink's reuse, and an ARM64EC image's export thunks' RVAs.
+    (reuse, thunks): (Option<&bald_relink_reuse::Session>, &FxHashMap<bstr::BString, u64>),
 ) -> Result<[u64; 2]> {
     let (Some(section_index), Some(plan)) = (prepared.edata_idx, &prepared.edata_plan) else {
         return Ok(input_edata(prepared));
@@ -99,6 +100,8 @@ pub fn write_exports(
             Err(_) => bail!("{which} is undefined"),
         }
     }
+    // An ARM64EC image's exported functions' entries are export thunks.
+    rvas.extend(thunks.iter().map(|(key, &rva)| (key.clone(), rva)));
     for (name, target) in &prepared.dropped_exports {
         if resolve_name(target.as_slice(), &context, || None).is_err() {
             bail!(
@@ -484,6 +487,7 @@ pub fn pdb<'a>(
             prepared,
             imports: short_imports,
             thunks: &imports.thunks,
+            chunks: &imports.chunks,
             image,
             inputs: &contributions,
             library: &library,
@@ -635,7 +639,9 @@ fn import_publics(
         let name = [b"__imp_".as_slice(), name.as_slice()].concat();
         (name, rva, false)
     });
-    let thunks = imports.thunks.iter().map(|(name, &rva)| (name.as_slice().to_vec(), rva, true));
+    // An ARM64EC image's auxiliary table copy's entries are no functions.
+    let thunks = (imports.thunks.iter())
+        .map(|(name, &rva)| (name.as_slice().to_vec(), rva, !(prepared.arm64ec && name.starts_with(b"__auximpcopy_"))));
     // lld-link's synthetic symbols of the delay-load code, which its PDB
     // lists as publics that are no functions.
     let delay = prepared.delay_layout.map(|layout| {

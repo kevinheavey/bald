@@ -329,6 +329,10 @@ fn append_c13_records<'s>(
     sources: &mut rustc_hash::FxHashSet<std::borrow::Cow<'s, str>>,
 ) -> Result<()> {
     if debug.get(..4) != Some(&4u32.to_le_bytes()) {
+        if let Some(&signature) = debug.first_chunk::<4>() {
+            let signature = u32::from_le_bytes(signature);
+            module.warnings.push(format!("ignoring a .debug$S section of unknown signature {signature:#x}"));
+        }
         return Ok(());
     }
     if debug.len() < PARALLEL_C13_BYTES || rayon::current_num_threads() < 2 {
@@ -382,6 +386,7 @@ fn append_c13_records<'s>(
         module.inlinee_indices.extend(part.inlinee_indices.into_iter().map(|at| at + c13));
         module.checksum_names.extend(part.checksum_names.into_iter().map(|(at, name)| (at + c13, name)));
         module.frame_data.extend(part.frame_data);
+        module.warnings.extend(part.warnings);
         for source in part.sources {
             if sources.insert(std::borrow::Cow::Owned(source.clone())) {
                 module.sources.push(source);
@@ -410,6 +415,14 @@ fn append_c13_range<'s>(
         let (kind, data, next) = c13_subsection_at(debug, at)?;
         let input = at + 8;
         at = next;
+        // lld-link knows 0xf1 to 0xfd and the XFG hashes, 0xff and 0x100,
+        // and skips subsections whose kind has its top bit set.
+        if !matches!(kind, 0xf1..=0xfd | 0xff | 0x100) && kind & 0x8000_0000 == 0 {
+            module.warnings.push(format!("ignoring a CodeView subsection of unknown kind {kind:#x}"));
+        }
+        if kind == 0xf1 && data.is_empty() {
+            module.warnings.push("ignoring an empty CodeView symbols subsection".into());
+        }
         if kind == 0xf1 {
             append_symbols(data, strings, module)?;
             continue;

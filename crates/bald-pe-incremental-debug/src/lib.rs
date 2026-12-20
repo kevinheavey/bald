@@ -421,6 +421,7 @@ pub fn record(
         placements: &p.placements[oi],
         import_slot_rvas: &imports.slots,
         thunk_rvas: &imports.thunks,
+        x64_import_slots: imports.x64_slots(),
     };
     if has_pdb {
         bald_pe_debug_relocations::record_missing(o, &targets, &p.outsecs, &mut c.defs)?;

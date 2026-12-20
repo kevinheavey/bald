@@ -77,3 +77,33 @@ fn plugin_metadata_does_not_require_embedded_codegen_support() {
     let reopened = Lib::open_for_metadata(&library).unwrap();
     assert!(Module::parse_metadata(&reopened, &bytes).is_ok());
 }
+
+#[cfg(all(target_os = "linux", not(target_feature = "crt-static")))]
+#[test]
+fn runtime_strings_preserve_bytes_and_report_missing_or_null_results() {
+    use bald_dynamic_library::library::DynamicLibrary;
+    use bald_llvm_lto_core::runtime::RuntimeString;
+
+    let scratch = Scratch::new();
+    let source = scratch.0.join("versions.c");
+    let path = scratch.0.join("versions.so");
+    std::fs::write(
+        &source,
+        r#"
+        const char *lto_get_version(void) { return "LLVM version 20"; }
+        const char *bald_lto_version(void) { return 0; }
+        const char *bald_wasm_metadata_producer(void) { return "\xff"; }
+        "#,
+    )
+    .unwrap();
+    let build = Command::new("cc").args(["-shared", "-fPIC"]).arg(source).arg("-o").arg(&path).output().unwrap();
+    assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
+    let library = DynamicLibrary::open(&path).unwrap();
+    assert_eq!(RuntimeString::LtoVersion.read(&library).unwrap(), c"LLVM version 20");
+    assert_eq!(RuntimeString::WasmProducer.read(&library).unwrap().to_bytes(), b"\xff");
+    assert_eq!(RuntimeString::HelperVersion.read(&library).unwrap_err().to_string(), "null LLVM helper version");
+    assert_eq!(
+        RuntimeString::WasmVersion.read(&library).unwrap_err().to_string(),
+        "libLTO has no bald_wasm_metadata_version"
+    );
+}

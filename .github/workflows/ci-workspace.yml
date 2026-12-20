@@ -29,8 +29,8 @@ jobs:
         include:
           - {os: ubuntu-24.04, suite: workspace, shard: '1'}
           - {os: ubuntu-24.04, suite: workspace, shard: '2'}
-          - {os: macos-15, suite: workspace, shard: '1'}
-          - {os: macos-15, suite: workspace, shard: '2'}
+          # GitHub Actions caps concurrent macOS runners at 5; keep 1 workspace + 4 linker jobs so none queues.
+          - {os: macos-15, suite: workspace}
           - {os: macos-15, suite: linker, shard: '1'}
           - {os: macos-15, suite: linker, shard: '2'}
           - {os: macos-15, suite: linker, shard: '3'}
@@ -62,7 +62,7 @@ jobs:
       TEST_SUITE: ${{ matrix.suite }}
       SUITE_SHARD: ${{ matrix.shard }}
       LINKER_SHARD: ${{ matrix.suite == 'linker' && matrix.shard || '' }}
-      SCCACHE_CACHE_SIZE: 2G
+      SCCACHE_CACHE_SIZE: 1200M
       SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
@@ -353,7 +353,11 @@ jobs:
     timeout-minutes: 30
     env:
       CARGO_INCREMENTAL: '0'
-      SCCACHE_CACHE_SIZE: 2G
+      # Match Ubuntu linker builds so portability reuses bald-linker-sccache-v1 entries.
+      CARGO_PROFILE_CI_TEST_OPT_LEVEL: '1'
+      CARGO_PROFILE_CI_TEST_DEBUG: '0'
+      CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
+      SCCACHE_CACHE_SIZE: 1G
       SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7

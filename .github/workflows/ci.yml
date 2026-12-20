@@ -170,7 +170,7 @@ jobs:
         id: start-cache
         run: |
           export SCCACHE_DIR="$RUNNER_TEMP/ci-check-sccache"
-          export SCCACHE_CACHE_SIZE=2G
+          export SCCACHE_CACHE_SIZE=1G
           export SCCACHE_IDLE_TIMEOUT=0
           {
             echo "SCCACHE_DIR=$SCCACHE_DIR"

@@ -27,6 +27,7 @@ bald-input-load.workspace = true
 bald-coff.workspace = true
 bald-coff-archive.workspace = true
 bald-coff-types.workspace = true
+bald-pe-arm64ec-archive.workspace = true
 bald-input-probe.workspace = true
 bald-pe-extract-types.workspace = true
 bald-pe-driver-inputs.workspace = true

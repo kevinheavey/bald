@@ -2,7 +2,6 @@
 use crate::run::{Case, cmd};
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
 fn test_alias_implib_s() {
     let Some(mut test) = Case::start("COFF/alias-implib.s", &["x86"], &[]) else { return };
     test.mc(&["-filetype=obj", "-triple=x86_64-mingw32", "-o", "%t.o", "%s"]);
@@ -30,7 +29,7 @@ fn test_align_s() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
+#[ignore = "Warning: Bald reports this in its own words (see verbose.rs: skipped_codeview_warns)"]
 fn test_allow_unknown_debug_info_test() {
     let Some(mut test) = Case::start("COFF/allow-unknown-debug-info.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
@@ -278,7 +277,6 @@ fn test_arm64_thunks_s() {
 }
 
 #[test]
-#[ignore = "Step 7: expected success, got exit status: 1"]
 fn test_arm64ec_altnames_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-altnames.s", &["aarch64"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -321,7 +319,7 @@ fn test_arm64ec_altnames_s() {
 }
 
 #[test]
-#[ignore = "ARM64EC stage 1 covers plain EC images; this also needs ARM64X images, entry thunks (.hybmp$x) and linker tables ahead of the code merged into a code section; see arm64ec.rs"]
+#[ignore = "ARM64EC runs pass but the one with linker tables ahead of the code merged into a code section; this also needs ARM64X images; see arm64ec.rs"]
 fn test_arm64ec_codemap_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-codemap.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -448,7 +446,6 @@ fn test_arm64ec_codemap_test() {
 }
 
 #[test]
-#[ignore = "Step 6: expected success, got exit status: 1"]
 fn test_arm64ec_cust_export_thunk_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-cust-export-thunk.s", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -484,7 +481,6 @@ fn test_arm64ec_cust_export_thunk_s() {
 }
 
 #[test]
-#[ignore = "Step 8: expected success, got exit status: 1"]
 fn test_arm64ec_delayimport_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-delayimport.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -521,7 +517,7 @@ fn test_arm64ec_delayimport_test() {
 }
 
 #[test]
-#[ignore = "Step 13: expected success, got exit status: 1"]
+#[ignore = "every ARM64EC run passes (arm64ec.rs) but the two that fail, where Bald words its undefined-symbol error itself"]
 fn test_arm64ec_entry_mangle_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-entry-mangle.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -615,7 +611,7 @@ fn test_arm64ec_entry_mangle_test() {
 }
 
 #[test]
-#[ignore = "Step 5: expected success, got exit status: 1"]
+#[ignore = "the ARM64EC runs pass (arm64ec.rs); the rest needs ARM64X images"]
 fn test_arm64ec_entry_thunk_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-entry-thunk.s", &["aarch64"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -656,7 +652,6 @@ fn test_arm64ec_entry_thunk_s() {
 }
 
 #[test]
-#[ignore = "Step 8: expected success, got exit status: 1"]
 fn test_arm64ec_export_thunks_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-export-thunks.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -740,7 +735,6 @@ fn test_arm64ec_export_thunks_test() {
 }
 
 #[test]
-#[ignore = "Step 5: expected success, got exit status: 1"]
 fn test_arm64ec_exports_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-exports.s", &["aarch64"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -778,7 +772,7 @@ fn test_arm64ec_exports_s() {
 }
 
 #[test]
-#[ignore = "Step 4: expected success, got exit status: 1; FileCheck FUNC-NON-COMDAT at fixture line 25"]
+#[ignore = "Bald words its .hybmp$x diagnostics itself; arm64ec.rs checks every run"]
 fn test_arm64ec_hybmp_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-hybmp.s", &["aarch64"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -816,7 +810,6 @@ fn test_arm64ec_hybmp_s() {
 }
 
 #[test]
-#[ignore = "Step 5: expected success, got exit status: 1"]
 fn test_arm64ec_import_range_ext_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-import-range-ext.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -829,7 +822,6 @@ fn test_arm64ec_import_range_ext_test() {
 }
 
 #[test]
-#[ignore = "Step 10: expected success, got exit status: 1"]
 fn test_arm64ec_import_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-import.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -886,7 +878,7 @@ fn test_arm64ec_import_test() {
 }
 
 #[test]
-#[ignore = "Step 4: expected success, got exit status: 1; FileCheck CHECK at fixture line 7"]
+#[ignore = "Bald words its invalid ARM64EC function name error itself; arm64ec.rs checks both runs"]
 fn test_arm64ec_invalid_name_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-invalid-name.s", &["aarch64"], &[]) else { return };
     test.assemble("-triple=arm64ec-windows", "%s", "%t.obj");
@@ -900,7 +892,7 @@ fn test_arm64ec_invalid_name_s() {
 }
 
 #[test]
-#[ignore = "Step 19: expected success, got exit status: 1"]
+#[ignore = "ARM64EC stage 2 reads EC library indexes; this also needs ARM64X images and a native namespace for ARM64 objects in an ARM64EC link; see arm64ec.rs"]
 fn test_arm64ec_lib_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-lib.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -1037,7 +1029,7 @@ fn test_arm64ec_loadcfg_s() {
 }
 
 #[test]
-#[ignore = "Step 7: expected success, got exit status: 1"]
+#[ignore = "the ARM64EC runs pass (arm64ec.rs) but the one where Bald words its undefined-symbol error itself; the rest needs ARM64X images"]
 fn test_arm64ec_patchable_thunks_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-patchable-thunks.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -1114,7 +1106,7 @@ fn test_arm64ec_patchable_thunks_test() {
 }
 
 #[test]
-#[ignore = "Step 6: expected success, got exit status: 1"]
+#[ignore = "the image links as lld-link's does (arm64ec.rs); Bald's PDB writes module streams of objects without debug information and lays out its streams itself"]
 fn test_arm64ec_pdb_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-pdb.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -1138,7 +1130,7 @@ fn test_arm64ec_pdb_test() {
 }
 
 #[test]
-#[ignore = "Step 8: expected success, got exit status: 1; FileCheck VERBOSE at fixture line 17"]
+#[ignore = "the ARM64EC run's thunks and code map are checked in arm64ec.rs (Bald pads an island to its section's alignment and does not log lld-link's thunk count); the rest needs ARM64X images and a native namespace for ARM64 objects"]
 fn test_arm64ec_range_thunks_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-range-thunks.s", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -1234,7 +1226,7 @@ fn test_arm64ec_reloc_test() {
 }
 
 #[test]
-#[ignore = "Step 12: expected success, got exit status: 1"]
+#[ignore = "the ARM64EC run passes; the rest needs ARM64X images"]
 fn test_arm64ec_thin_lib_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-thin-lib.s", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -2917,7 +2909,7 @@ fn test_autoimport_arm64_data_s() {
 }
 
 #[test]
-#[ignore = "Step 5: expected success, got exit status: 1"]
+#[ignore = "lld-link writes its MinGW constructor lists twice in an ARM64EC image, which moves its later tables; arm64ec.rs checks the pseudo-relocations and exports"]
 fn test_autoimport_arm64ec_data_test() {
     let Some(mut test) = Case::start("COFF/autoimport-arm64ec-data.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);

@@ -83,6 +83,44 @@ impl<'a> Selection<'a> {
         self.stop_anti_chains_and_report(alternates, resolved, |_, _| {});
     }
 
+    /// An ARM64EC link's `/ALTERNATENAME`s replace anti-dependencies, as
+    /// lld-link's `resolveAlternateNames` does there: an alias of a plain
+    /// name to an undefined one (a call through a guest exit thunk), or of an
+    /// ARM64EC name, becomes an ordinary alias of the alternate name when
+    /// that is defined or an ordinary alias. Call it before
+    /// [`Self::stop_anti_chains`]; other links have no anti-dependency to
+    /// replace or no ARM64EC object, and return at once.
+    pub fn ec_alternates(
+        &mut self,
+        objects: &[CoffObject<'_>],
+        alternates: &[(&'a [u8], &'a [u8])],
+        resolved: impl Fn(&[u8]) -> bool,
+    ) {
+        if self.anti.is_empty()
+            || alternates.is_empty()
+            || !objects.iter().any(|object| bald_coff_types::is_arm64ec(object.header.machine))
+        {
+            return;
+        }
+        let mut alternates = alternates.to_vec();
+        // lld-link's map visits them by name.
+        alternates.sort_unstable();
+        for (from, to) in alternates {
+            let Some(&target) = self.names.get(from).filter(|_| self.anti.contains_key(from)) else { continue };
+            if resolved(target) && !bald_pe_arm64ec_names::is_mangled(from) {
+                continue;
+            }
+            if !resolved(to) && (!self.names.contains_key(to) || self.anti.contains_key(to)) {
+                continue;
+            }
+            self.names.insert(from, to);
+            self.anti.remove(from);
+        }
+        for (name, target) in &mut self.ordered {
+            *target = self.names[*name];
+        }
+    }
+
     pub fn stop_anti_chains_and_report(
         &mut self,
         alternates: &mut Vec<(&[u8], &[u8])>,

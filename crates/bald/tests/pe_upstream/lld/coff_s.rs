@@ -222,7 +222,6 @@ fn test_secrel_common_s() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 8 (expected success, got exit status: 2)"]
 fn test_section_order_test() {
     let Some(mut test) = Case::start("COFF/section-order.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%p/Inputs/include1a.yaml", "-o", "%t1.obj"]);

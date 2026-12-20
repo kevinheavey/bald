@@ -136,16 +136,16 @@ pub fn plan<'a>(
                 .flatten()
                 .collect::<FxHashSet<Vec<u8>>>()
         };
-        choices.stop_anti_chains_and_report(
-            &mut directive_aliases,
-            |name| {
-                defined.contains_key(name)
-                    || absolute_names.contains(name)
-                    || name == b"__ImageBase"
-                    || imported.get_or_init(imported_names).contains(name)
-            },
-            |name, target| blocked_anti_aliases.push((name, target)),
-        );
+        let resolved = |name: &[u8]| {
+            defined.contains_key(name)
+                || absolute_names.contains(name)
+                || name == b"__ImageBase"
+                || imported.get_or_init(imported_names).contains(name)
+        };
+        choices.ec_alternates(objects, &directive_aliases, resolved);
+        choices.stop_anti_chains_and_report(&mut directive_aliases, resolved, |name, target| {
+            blocked_anti_aliases.push((name, target))
+        });
         // An import library defines its names, so no alias of one applies.
         if !directive_aliases.is_empty() && !imports.is_empty() {
             let imported = imported.get_or_init(imported_names);
@@ -154,7 +154,10 @@ pub fn plan<'a>(
     }
     let weak_aliases = choices.ordered;
     let local_weak = choices.local;
-    let coff_weak_by_source = choices.names;
+    let mut coff_weak_by_source = choices.names;
+    for (name, function) in bald_pe_arm64ec_aliases::x64_aliases(objects) {
+        coff_weak_by_source.entry(name).or_insert(function);
+    }
     if header_refs & 1 != 0 {
         directive_aliases.push((b"__image_base__", b"__ImageBase"));
     }

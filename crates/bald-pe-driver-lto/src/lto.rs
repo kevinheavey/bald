@@ -46,6 +46,8 @@ pub struct Lto<'ctx, 'link> {
     thin_deferred: FxHashMap<PathBuf, Vec<PathBuf>>,
     /// Thin members selected and read, by archive slot and member offset.
     thin_selected: rustc_hash::FxHashSet<(usize, u64)>,
+    /// Members `/verbose` reported loading: each round selects them again.
+    reported_loads: rustc_hash::FxHashSet<(usize, u64)>,
     /// The link's inputs, whose bitcode decides which libLTO bald picks.
     link_inputs: Vec<&'link [u8]>,
     whole_bitcode: bald_coff_archive::BitcodeMembers,
@@ -235,6 +237,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             thin_datas: FxHashMap::default(),
             thin_deferred: FxHashMap::default(),
             thin_selected: Default::default(),
+            reported_loads: Default::default(),
             link_inputs: Vec::new(),
             whole_bitcode: Default::default(),
             wrap: Wrap::default(),
@@ -279,6 +282,10 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
     /// it is from now on. Its later selections need not read it again.
     pub fn thin_selected_before(&mut self, member: (usize, u64)) -> bool {
         !self.thin_selected.insert(member)
+    }
+    /// Whether `/verbose` has yet to report loading `member`; it has from now on.
+    pub fn first_report(&mut self, member: (usize, u64)) -> bool {
+        self.reported_loads.insert(member)
     }
     pub fn load_thin(&mut self, par: &bald_par::Par, path: &Path) -> Result<&'link [u8]> {
         if let Some(&bytes) = self.thin_datas.get(path) {

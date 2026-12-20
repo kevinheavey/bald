@@ -194,7 +194,12 @@ pub fn reserve<'a>(
                     reloc.rtype,
                     bald_coff_types::IMAGE_REL_I386_DIR32 | bald_coff_types::IMAGE_REL_I386_REL32
                 );
-                let bits = match (prepared.arm64, reloc.rtype) {
+                // An ARM64EC image's x64 code relocates as x64.
+                let arm64 = prepared.arm64
+                    || prepared.arm64ec
+                        && bald_coff_types::section_machine(object.header.machine, section.characteristics)
+                            != bald_coff_types::IMAGE_FILE_MACHINE_AMD64;
+                let bits = match (arm64, reloc.rtype) {
                     (_, 0) => continue,
                     _ if prepared.i386 && i386 => 32,
                     _ if prepared.i386 => bail!(

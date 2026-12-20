@@ -76,7 +76,7 @@ fn test_manifest_test() {
 }
 
 #[test]
-#[ignore = "Step 2: expected failure, got exit status: 0"]
+#[ignore = "Deliberate: Bald merges /MANIFESTINPUT itself, so it needs no mt.exe where lld-link built without libxml2 fails"]
 fn test_manifestinput_error_test() {
     let Some(mut test) = Case::start("COFF/manifestinput-error.test", &[], &["manifest_tool", "libxml2"]) else {
         return;

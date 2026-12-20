@@ -120,8 +120,23 @@ fn unresolved<'a>(
                 if import.import_type == IMPORT_TYPE_CODE {
                     thunks.entry(import.name.clone()).or_insert(0);
                 }
+                // And an ARM64EC image's import's other names.
+                for name in prepared
+                    .arm64ec
+                    .then(|| bald_pe_arm64ec_imports::defined_names(&import.name, import.import_type))
+                    .into_iter()
+                    .flatten()
+                {
+                    thunks.entry(name.into()).or_insert(0);
+                }
             }
-            ImportAddresses { idata_rva: imports.idata_rva, slots, thunks }
+            ImportAddresses {
+                idata_rva: imports.idata_rva,
+                slots,
+                thunks,
+                x64_slots: imports.x64_slots.clone(),
+                chunks: Vec::new(),
+            }
         })
     };
     let collected_names: FxHashSet<&[u8]> = par
@@ -276,6 +291,11 @@ fn reaches_collected(original: &[u8], prepared: &Prepared<'_>, collected_names: 
     let mut name = original;
     for _ in 0..=prepared.coff_weak_by_source.len() + prepared.alternate_by_source.len() {
         if defined(name) {
+            return true;
+        }
+        // An anti-dependency chain stops at a target nothing live defines;
+        // a collected COMDAT's definition of it still resolves it.
+        if prepared.blocked_anti_aliases.iter().any(|&(from, target)| from == name && defined(target)) {
             return true;
         }
         match (prepared.coff_weak_by_source.get(name)).or_else(|| prepared.alternate_by_source.get(name)) {

@@ -1076,7 +1076,7 @@ fn test_pdb_type_server_simple_test() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
+#[ignore = "Warning: Bald reports this in its own words (see verbose.rs: skipped_codeview_warns)"]
 fn test_pdb_unknown_subsection_s() {
     let Some(mut test) = Case::start("COFF/pdb-unknown-subsection.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=i386-pc-win32", "-filetype=obj", "-o", "%t.obj", "%s"]);
@@ -1097,7 +1097,6 @@ fn test_pdb_unknown_subsection_s() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
 fn test_pdb_xfg_section_s() {
     let Some(mut test) = Case::start("COFF/pdb-xfg-section.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=i386-pc-win32", "-filetype=obj", "-o", "%t.obj", "%s"]);

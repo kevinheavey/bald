@@ -117,6 +117,8 @@ fn runtime_table_and_snapshot_follow_individually_repacked_native_contributions(
             idata_rva: 0x3000,
             slots: [(b"values".to_vec().into(), 0x3080)].into_iter().collect(),
             thunks: Default::default(),
+            x64_slots: Default::default(),
+            chunks: Default::default(),
         };
         let mut image = vec![0u8; prepared.outsecs[1].size as usize];
         table.write(&mut image, &prepared, &symbols, &imports).unwrap();

@@ -13,6 +13,7 @@ bald-coff.workspace = true
 bald-coff-types.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-types.workspace = true
+rustc-hash.workspace = true
 
 [lints]
 workspace = true

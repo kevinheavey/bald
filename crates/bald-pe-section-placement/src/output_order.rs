@@ -33,6 +33,9 @@ pub fn order_gnu_sections(outsecs: &[OutSec], order: &mut [OutputSectionId]) {
     });
 }
 
+/// The rank of a section name lld-link does not create.
+const UNKNOWN: u8 = 15;
+
 pub fn output_order_with_text(outsecs: &[OutSec], text: Option<OutputSectionId>) -> Vec<OutputSectionId> {
     // A rename preserves textSec's position; a merge's shadow .text uses destination order.
     let renamed_text = text
@@ -40,19 +43,22 @@ pub fn output_order_with_text(outsecs: &[OutSec], text: Option<OutputSectionId>)
         .filter(|_| !outsecs.iter().any(|section| section.name == b".text"));
     let order_key = |name: &[u8]| match name {
         b".text" => 0,
-        b".bss" => 1,
-        b".rdata" | b".cvinfo" => 2,
-        b".buildid" => 3,
-        b".data" => 4,
-        b".pdata" => 5,
-        b".idata" => 6,
-        b".edata" => 7,
-        b".didat" => 8,
-        b".rsrc" => 9,
-        b".reloc" => 10,
-        b".ctors" => 11,
-        b".dtors" => 12,
-        _ => 13,
+        // An ARM64EC image's export thunks and redirection metadata.
+        b".hexpthk" => 1,
+        b".bss" => 2,
+        b".rdata" | b".cvinfo" => 3,
+        b".buildid" => 4,
+        b".data" => 5,
+        b".pdata" => 6,
+        b".idata" => 7,
+        b".edata" => 8,
+        b".didat" => 9,
+        b".a64xrm" => 10,
+        b".rsrc" => 11,
+        b".reloc" => 12,
+        b".ctors" => 13,
+        b".dtors" => 14,
+        _ => UNKNOWN,
     };
     let mut order: Vec<_> = (0..outsecs.len())
         .map(OutputSectionId::from_usize_unchecked)
@@ -68,11 +74,11 @@ pub fn output_order_with_text(outsecs: &[OutSec], text: Option<OutputSectionId>)
                 0
             } else {
                 let rank = order_key(name);
-                if rank < 13
+                if rank < UNKNOWN
                     && bald_pe_section_plan::attributes::standard_characteristics(name)
                         .is_some_and(|chars| chars != section.chars & bald_coff_types::OUTPUT_CHARACTERISTICS_MASK)
                 {
-                    13
+                    UNKNOWN
                 } else {
                     rank
                 }

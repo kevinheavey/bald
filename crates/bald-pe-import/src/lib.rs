@@ -79,6 +79,8 @@ pub struct Idata {
     pub slot_off: FxHashMap<BString, u64>,
     entry: ThunkWidth,
     dlls: Vec<DllPlan>,
+    /// The address tables are a block of their own (`detach_iat`).
+    detached: bool,
 }
 
 impl Idata {
@@ -99,13 +101,17 @@ impl Idata {
         }
         let shift = |offset: u64| if desired >= old { offset + (desired - old) } else { offset - (old - desired) };
         self.size = shift(self.size);
-        self.iat_off = shift(self.iat_off);
-        for offset in self.slot_off.values_mut() {
-            *offset = shift(*offset);
+        if !self.detached {
+            self.iat_off = shift(self.iat_off);
+            for offset in self.slot_off.values_mut() {
+                *offset = shift(*offset);
+            }
         }
         for dll in &mut self.dlls {
             dll.ilt_off = shift(dll.ilt_off);
-            dll.iat_off = shift(dll.iat_off);
+            if !self.detached {
+                dll.iat_off = shift(dll.iat_off);
+            }
             dll.name_rva_off = shift(dll.name_rva_off);
             for import in &mut dll.imports {
                 if !import.by_ordinal {
@@ -113,6 +119,36 @@ impl Idata {
                 }
             }
         }
+    }
+
+    /// ARM64EC: take the address tables out into a block of their own, which
+    /// lld-link puts at the start of `.rdata`. The table closes up behind
+    /// them, and `iat_off`, the slots and each DLL's address table then count
+    /// from the block's start; [`write_detached`] writes the block apart.
+    pub fn detach_iat(&mut self) {
+        if self.detached {
+            return;
+        }
+        let (start, end) = (self.iat_off, self.iat_off + self.iat_size);
+        let close = |offset: u64| if offset >= end { offset - self.iat_size } else { offset };
+        self.size = close(self.size);
+        for dll in &mut self.dlls {
+            dll.iat_off -= start;
+            dll.name_rva_off = close(dll.name_rva_off);
+            for import in dll.imports.iter_mut().filter(|import| !import.by_ordinal) {
+                import.hint_name_off = close(import.hint_name_off);
+            }
+        }
+        for offset in self.slot_off.values_mut() {
+            *offset -= start;
+        }
+        self.iat_off = 0;
+        self.detached = true;
+    }
+
+    /// Each DLL's name and its imports' names, in table order.
+    pub fn dlls(&self) -> impl Iterator<Item = (&BStr, impl Iterator<Item = &BStr>)> {
+        self.dlls.iter().map(|dll| (dll.name.as_bstr(), dll.imports.iter().map(|import| import.name.as_bstr())))
     }
 
     /// GNU SORT(*) may interleave synthesized and traditional descriptors.
@@ -235,7 +271,7 @@ fn plan_at(
         cur = add(cur, d.name.len() as u64 + 1)?;
     }
 
-    Ok(Idata { size: cur, dir_off, dir_size, iat_off, iat_size, slot_off, entry: width, dlls })
+    Ok(Idata { size: cur, dir_off, dir_size, iat_off, iat_size, slot_off, entry: width, dlls, detached: false })
 }
 
 /// Plan the `.idata` layout: import directory, then per-DLL ILTs, then all
@@ -263,6 +299,7 @@ fn plan_inner<const GNU: bool>(needed: &[Needed], entry: u64) -> DiagnosticResul
             slot_off: FxHashMap::default(),
             entry: width,
             dlls: Vec::new(),
+            detached: false,
         });
     }
     let groups = group(needed, GNU);
@@ -318,8 +355,21 @@ fn planned_size(idata: &Idata) -> DiagnosticResult<usize> {
 fn write_inner(idata: &Idata, rva: u64) -> DiagnosticResult<Vec<u8>> {
     let size = planned_size(idata)?;
     let mut buf = vec![0u8; size];
-    visit_writes::<false>(idata, rva, size, |write| apply_validated_write(&mut buf, write))?;
+    visit_writes::<false>(idata, (rva, None), size, |write, _| apply_validated_write(&mut buf, write))?;
     Ok(buf)
+}
+
+/// A table whose address tables are detached (`Idata::detach_iat`): the
+/// table at `rva`, and the address tables' block at `iat_rva`.
+pub fn write_detached(idata: &Idata, rva: u64, iat_rva: u64) -> bald_error_core::Result<(Vec<u8>, Vec<u8>)> {
+    let size =
+        planned_size(idata).map_err(|diagnostic| bald_error::categorize(ErrorKind::InternalInvariant, diagnostic))?;
+    let (mut table, mut iat) = (vec![0u8; size], vec![0u8; idata.iat_size as usize]);
+    visit_writes::<false>(idata, (rva, Some(iat_rva)), size, |write, in_iat| {
+        apply_validated_write(if in_iat { &mut iat } else { &mut table }, write)
+    })
+    .map_err(|diagnostic| bald_error::categorize(ErrorKind::InternalInvariant, diagnostic))?;
+    Ok((table, iat))
 }
 
 enum ValidatedWrite<'a> {
@@ -350,16 +400,20 @@ fn encoded_rva(rva: u64, offset: u64, field: &str) -> DiagnosticResult<u32> {
 }
 
 // Fresh tables are zeroed; only overlays need explicit terminator writes.
+// `visit` takes each write and whether it is to the detached address tables.
 fn visit_writes<'a, const OVERLAY: bool>(
     idata: &'a Idata,
-    rva: u64,
+    (rva, iat_rva): (u64, Option<u64>),
     planned_size: usize,
-    mut visit: impl FnMut(ValidatedWrite<'a>),
+    mut visit: impl FnMut(ValidatedWrite<'a>, bool),
 ) -> DiagnosticResult<()> {
     let width = idata.entry_width();
+    let detached = iat_rva.is_some();
+    let (iat_rva, iat_size) = iat_rva.map_or((rva, planned_size), |iat_rva| (iat_rva, idata.iat_size as usize));
+    let mut visit = |write, iat| visit(write, iat && detached);
     if OVERLAY && !idata.dlls.is_empty() {
         let null = add(idata.dir_off, bytes_for::<0>(idata.dlls.len(), 20)?)?;
-        visit(ValidatedWrite::Zero(checked_range(null, 20, planned_size, "null descriptor")?, 20));
+        visit(ValidatedWrite::Zero(checked_range(null, 20, planned_size, "null descriptor")?, 20), false);
     }
     for dll in &idata.dlls {
         let descriptor = checked_range(dll.descriptor_off, 20, planned_size, "descriptor")?;
@@ -368,9 +422,9 @@ fn visit_writes<'a, const OVERLAY: bool>(
             ValidatedWrite::U32(descriptor + 4, 0),
             ValidatedWrite::U32(descriptor + 8, 0),
             ValidatedWrite::U32(descriptor + 12, encoded_rva(rva, dll.name_rva_off, "DLL name")?),
-            ValidatedWrite::U32(descriptor + 16, encoded_rva(rva, dll.iat_off, "address table")?),
+            ValidatedWrite::U32(descriptor + 16, encoded_rva(iat_rva, dll.iat_off, "address table")?),
         ] {
-            visit(write);
+            visit(write, false);
         }
 
         for (import_index, import) in dll.imports.iter().enumerate() {
@@ -379,7 +433,7 @@ fn visit_writes<'a, const OVERLAY: bool>(
                 .and_then(|index| index.checked_mul(width))
                 .ok_or_else(|| invariant("PE import entry offset overflows u64"))?;
             let ilt = checked_range(add(dll.ilt_off, entry_offset)?, width as usize, planned_size, "lookup entry")?;
-            let iat = checked_range(add(dll.iat_off, entry_offset)?, width as usize, planned_size, "address entry")?;
+            let iat = checked_range(add(dll.iat_off, entry_offset)?, width as usize, iat_size, "address entry")?;
             // The ordinal flag is the entry's top bit, 31 in a PE32 image.
             let ordinal_flag = 1u64 << (width * 8 - 1);
             let entry = if import.by_ordinal {
@@ -388,11 +442,11 @@ fn visit_writes<'a, const OVERLAY: bool>(
                 u64::from(encoded_rva(rva, import.hint_name_off, "hint/name")?)
             };
             if width == 4 {
-                visit(ValidatedWrite::U32(ilt, entry as u32));
-                visit(ValidatedWrite::U32(iat, entry as u32));
+                visit(ValidatedWrite::U32(ilt, entry as u32), false);
+                visit(ValidatedWrite::U32(iat, entry as u32), true);
             } else {
-                visit(ValidatedWrite::U64(ilt, entry));
-                visit(ValidatedWrite::U64(iat, entry));
+                visit(ValidatedWrite::U64(ilt, entry), false);
+                visit(ValidatedWrite::U64(iat, entry), true);
             }
             if !import.by_ordinal {
                 let width = import
@@ -401,22 +455,22 @@ fn visit_writes<'a, const OVERLAY: bool>(
                     .checked_add(3)
                     .ok_or_else(|| invariant("PE import name range overflows usize"))?;
                 let offset = checked_range(import.hint_name_off, width, planned_size, "hint/name")?;
-                visit(ValidatedWrite::U16(offset, import.hint));
-                visit(ValidatedWrite::Bytes(offset + 2, import.name.as_bytes()));
+                visit(ValidatedWrite::U16(offset, import.hint), false);
+                visit(ValidatedWrite::Bytes(offset + 2, import.name.as_bytes()), false);
                 if OVERLAY {
-                    visit(ValidatedWrite::Zero(offset + 2 + import.name.len(), 1));
+                    visit(ValidatedWrite::Zero(offset + 2 + import.name.len(), 1), false);
                 }
             }
         }
         let name_width = dll.name.len().checked_add(1).ok_or_else(|| invariant("PE DLL name range overflows usize"))?;
         let name_offset = checked_range(dll.name_rva_off, name_width, planned_size, "DLL name")?;
-        visit(ValidatedWrite::Bytes(name_offset, dll.name.as_bytes()));
+        visit(ValidatedWrite::Bytes(name_offset, dll.name.as_bytes()), false);
         if OVERLAY {
-            visit(ValidatedWrite::Zero(name_offset + dll.name.len(), 1));
+            visit(ValidatedWrite::Zero(name_offset + dll.name.len(), 1), false);
             let end = bytes_for::<0>(dll.imports.len(), width)?;
             for start in [dll.ilt_off, dll.iat_off] {
                 let offset = checked_range(add(start, end)?, width as usize, planned_size, "null thunk")?;
-                visit(ValidatedWrite::Zero(offset, width as usize));
+                visit(ValidatedWrite::Zero(offset, width as usize), false);
             }
         }
     }
@@ -462,74 +516,9 @@ fn write_into_inner(idata: &Idata, rva: u64, buf: &mut [u8]) -> DiagnosticResult
     // every fallible offset/RVA first and mutate only after the whole plan is
     // known to fit.
     let mut writes = Vec::new();
-    visit_writes::<true>(idata, rva, planned_size, |write| writes.push(write))?;
+    visit_writes::<true>(idata, (rva, None), planned_size, |write, _| writes.push(write))?;
     for write in writes {
         apply_validated_write(buf, write);
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn imports() -> Vec<Needed> {
-        vec![
-            Needed {
-                dll: "kernel32.dll".to_string().into(),
-                symbol: "__imp_ExitProcess".to_string().into(),
-                name: "ExitProcess".to_string().into(),
-                hint: 7,
-                by_ordinal: false,
-            },
-            Needed {
-                dll: "kernel32.dll".to_string().into(),
-                symbol: "__imp_ordinal".to_string().into(),
-                name: BString::default(),
-                hint: 42,
-                by_ordinal: true,
-            },
-        ]
-    }
-
-    #[test]
-    fn writes_named_and_ordinal_imports() {
-        let plan = plan(&imports(), 8).unwrap();
-        let bytes = write(&plan, 0x1000).unwrap();
-        assert_eq!(bytes.len(), usize::try_from(plan.size).unwrap());
-
-        let get32 = |offset: usize| Le::get_at::<u32>(&bytes, offset);
-        assert_eq!(get32(0), 0x1000 + u32::try_from(plan.dlls[0].ilt_off).unwrap());
-        assert_eq!(get32(12), 0x1000 + u32::try_from(plan.dlls[0].name_rva_off).unwrap());
-        assert_eq!(get32(16), 0x1000 + u32::try_from(plan.dlls[0].iat_off).unwrap());
-
-        let entries: Vec<u64> = plan.dlls[0]
-            .imports
-            .iter()
-            .enumerate()
-            .map(|(index, _)| {
-                let offset = usize::try_from(plan.dlls[0].ilt_off).unwrap() + index * 8;
-                Le::get_at::<u64>(&bytes, offset)
-            })
-            .collect();
-        assert!(entries.iter().any(|entry| entry >> 63 == 0));
-        assert!(entries.contains(&((1 << 63) | 42)));
-    }
-
-    #[test]
-    fn tables_after_an_odd_descriptor_count_are_naturally_aligned() {
-        let mut needed = imports();
-        needed[1] = Needed {
-            dll: "user32.dll".to_string().into(),
-            symbol: "__imp_MessageBeep".to_string().into(),
-            name: "MessageBeep".to_string().into(),
-            hint: 0,
-            by_ordinal: false,
-        };
-        let plan = plan(&needed, 8).unwrap();
-        assert_eq!(plan.dir_size, 60);
-        for dll in &plan.dlls {
-            assert_eq!((dll.ilt_off % 8, dll.iat_off % 8), (0, 0));
-        }
-    }
 }

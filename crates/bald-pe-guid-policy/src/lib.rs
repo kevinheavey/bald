@@ -126,6 +126,7 @@ pub fn fingerprint(opts: &PeOptions) -> PolicyDigest {
         error_limit: _,
         gc_sections,
         icf,
+        verbose: _,
         entry_fallback,
         gnu_dll_only,
         pdb_path,

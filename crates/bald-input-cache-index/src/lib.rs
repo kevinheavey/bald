@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! A loaded relink cache's entries by input path, built on several threads.
 //!
 //! Every relink loads the index before anything else can be decided. As a
@@ -24,8 +26,6 @@ pub struct Index<'k, V> {
 }
 
 type Slot<'a, 'k, V> = &'a Option<(&'k [u8], V)>;
-/// An entry's place while it is decoded.
-type Unset<'k, V> = std::mem::MaybeUninit<Option<(&'k [u8], V)>>;
 /// A shard's places, and the earlier and later places of each path seen twice.
 type Shard = Option<(HashTable<(u64, u32)>, Vec<(usize, usize)>)>;
 pub type Iter<'a, 'k, V> = std::iter::FilterMap<
@@ -63,32 +63,41 @@ fn decode_rows<'k, V: Send>(
     threads: usize,
     decode: impl Fn(usize) -> Decision<(&'k [u8], V)> + Sync,
 ) -> Option<(Vec<Entry<'k, V>>, Vec<u64>)> {
-    let mut entries: Vec<Option<(&'k [u8], V)>> = Vec::with_capacity(count);
     let mut hashes = vec![0u64; count];
-    let per = count.div_ceil(threads).max(1);
     let failed = std::sync::atomic::AtomicBool::new(false);
+    let row = |(at, hash_slot): (usize, &mut u64)| match decode(at) {
+        Decision::Index(entry) => {
+            *hash_slot = hash(entry.0);
+            Some(entry)
+        }
+        Decision::Skip => None,
+        Decision::Invalid => {
+            failed.store(true, std::sync::atomic::Ordering::Relaxed);
+            None
+        }
+    };
+    // One worker can collect directly. Parallel workers need disjoint,
+    // initialized slices so a partial decode always drops its live values.
+    if threads == 1 {
+        let entries = hashes.iter_mut().enumerate().map(row).collect();
+        return (!failed.into_inner()).then_some((entries, hashes));
+    }
+    let mut entries = Vec::with_capacity(count);
+    entries.resize_with(count, || None);
+    let per = count.div_ceil(threads).max(1);
     {
-        let slots = &mut entries.spare_capacity_mut()[..count];
+        let slots = &mut entries[..];
         #[cfg(all(test, kani))]
         let trace = proofs::Trace::new(slots);
         #[cfg(all(test, kani))]
         let written = &trace;
-        let decode = &decode;
-        let failed = &failed;
-        let fill = move |first: usize, slots: &mut [Unset<'k, V>], hashes: &mut [u64]| {
+        let row = &row;
+        let fill = move |first: usize, slots: &mut [Entry<'k, V>], hashes: &mut [u64]| {
             for (at, (slot, hash_slot)) in slots.iter_mut().zip(hashes.iter_mut()).enumerate() {
-                let entry = match decode(first + at) {
-                    Decision::Index(entry) => Some(entry),
-                    Decision::Skip => None,
-                    Decision::Invalid => {
-                        failed.store(true, std::sync::atomic::Ordering::Relaxed);
-                        None
-                    }
-                };
-                *hash_slot = entry.as_ref().map_or(0, |(path, _)| hash(path));
+                let entry = row((first + at, hash_slot));
                 #[cfg(all(test, kani))]
                 written.record(slot);
-                slot.write(entry);
+                *slot = entry;
             }
         };
         let mut pieces = slots.chunks_mut(per).zip(hashes.chunks_mut(per)).enumerate();
@@ -114,8 +123,6 @@ fn decode_rows<'k, V: Send>(
             written.check();
         }
     }
-    // SAFETY: every slot of the first `count` was written above, once.
-    unsafe { entries.set_len(count) };
     if failed.into_inner() {
         return None;
     }
@@ -150,8 +157,16 @@ fn shard_order(hashes: &[u64]) -> (Vec<usize>, [usize; SHARDS]) {
 macro_rules! index_row {
     ($entries:ident, $hashes:ident, $at:ident, $table:ident, $replaced:ident) => {{
         let hash = $hashes[$at];
-        let Some((path, _)) = $entries[$at].as_ref() else { continue };
-        let same = |&(_, place): &(u64, u32)| $entries[place as usize].as_ref().is_some_and(|(p, _)| p == path);
+        // Only a zero hash can be a skipped row. Sharding already
+        // selects by high hash bits, as does the table's tag. Check the
+        // full hash before fetching either large row to compare paths.
+        if hash == 0 && $entries[$at].is_none() {
+            continue;
+        }
+        let same = |&(other, place): &(u64, u32)| {
+            other == hash
+                && $entries[place as usize].as_ref().zip($entries[$at].as_ref()).is_some_and(|(a, b)| a.0 == b.0)
+        };
         let place = u32::try_from($at).ok()?;
         match $table.find_mut(hash, same) {
             Some(slot) => {
@@ -248,7 +263,9 @@ impl<'k, V> Index<'k, V> {
     pub fn get<Q: AsRef<[u8]> + ?Sized>(&self, key: &Q) -> Option<&V> {
         let key = key.as_ref();
         let hash = hash(key);
-        let same = |&(_, place): &(u64, u32)| self.entries[place as usize].as_ref().is_some_and(|(p, _)| *p == key);
+        let same = |&(other, place): &(u64, u32)| {
+            other == hash && self.entries[place as usize].as_ref().is_some_and(|(p, _)| *p == key)
+        };
         let &(_, place) = self.shards[shard_of(hash)].find(hash, same)?;
         self.entries[place as usize].as_ref().map(|(_, value)| value)
     }
@@ -296,6 +313,7 @@ impl<'a, 'k, V> IntoIterator for &'a Index<'k, V> {
 #[cfg(test)]
 mod tests {
     use super::{Decision, Index};
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn check(count: usize) {
         // Every fifth entry repeats the path of the one five before it; every seventh is skipped.
@@ -330,6 +348,8 @@ mod tests {
         check(1);
         check(16);
         check(1_000);
+        check(16_383);
+        check(16_384);
         check(40_000);
     }
 
@@ -350,6 +370,47 @@ mod tests {
             .unwrap();
             assert_eq!(index.len(), 1);
             assert_eq!(index.get("duplicate.o"), Some(&(count - 1, true)));
+        }
+    }
+
+    struct Count<'a>(&'a AtomicUsize);
+    impl Drop for Count<'_> {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    #[cfg(panic = "unwind")]
+    #[test]
+    fn a_panicking_decoder_drops_the_rows_it_finished() {
+        for threads in [1, 2] {
+            let dropped = AtomicUsize::new(0);
+            let result = std::panic::catch_unwind(|| {
+                super::decode_rows(16, threads, |at| {
+                    assert_ne!(at, 13);
+                    Decision::Index((&b"value"[..], Count(&dropped)))
+                })
+            });
+            assert!(result.is_err());
+            assert_eq!(dropped.load(Ordering::Relaxed), 13);
+        }
+    }
+
+    #[test]
+    fn invalidating_the_index_drops_every_decoded_value() {
+        for count in [12, 16_385] {
+            let dropped = AtomicUsize::new(0);
+            let index = Index::decoded(
+                count,
+                |i| match i {
+                    1 => Decision::Skip,
+                    4 => Decision::Invalid,
+                    _ => Decision::Index((&b"value"[..], Count(&dropped))),
+                },
+                |_| (),
+            );
+            assert!(index.is_none());
+            assert_eq!(dropped.load(Ordering::Relaxed), count - 2);
         }
     }
 

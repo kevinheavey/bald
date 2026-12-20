@@ -78,7 +78,7 @@ runs:
         RELEASE_GROUP: ${{ inputs.group }}
         RUSTC_WRAPPER: sccache
         SCCACHE_DIR: ${{ runner.temp }}/bald-release-sccache
-        SCCACHE_CACHE_SIZE: 2G
+        SCCACHE_CACHE_SIZE: 768M
         SCCACHE_IDLE_TIMEOUT: '0'
       run: |
         sccache --start-server

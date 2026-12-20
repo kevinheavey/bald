@@ -222,8 +222,7 @@ pub struct PeOptions {
     /// recording of the next patch's state to one ([`LinkOutput::recording`]).
     pub defer_incremental_record: bool,
     pub incremental_generation: bald_input_cache_format::Generation,
-    /// Objects eligible for changed-object patches, by name: loose inputs
-    /// and archive members (`archive(member)`).
+    /// Objects eligible for changed-object patches, by name: loose inputs and archive members (`archive(member)`).
     pub incremental_inputs: Option<FxHashSet<String>>,
     /// What incremental patches record of the input archives, computed
     /// alongside the link and received when the link records its state.
@@ -292,8 +291,7 @@ pub struct PeOptions {
     pub retain_symbols: Option<Vec<Vec<u8>>>,
     /// GNU `-N`: `.text` writable.
     pub writable_text: bool,
-    /// Define GNU ld's PE script and emulation symbols (see
-    /// `bald_pe_gnu_symbols`).
+    /// Define GNU ld's PE script and emulation symbols (see `bald_pe_gnu_symbols`).
     pub gnu_symbols: bool,
     pub gnu_dll: bool,
     /// GNU ld's driver (`ld`, not ld.lld's MinGW driver or lld-link):
@@ -325,6 +323,8 @@ pub struct PeOptions {
     pub gc_sections: bool,
     /// Fold identical code and compatible COMDAT metadata.
     pub icf: IcfMode,
+    /// lld-link's `/VERBOSE`: report the sections collection and folding remove.
+    pub verbose: bool,
     /// GNU ld: no entry symbol starts at `.text`; warns (`true`) when `-e` named it.
     pub entry_fallback: Option<bool>,
     pub gnu_dll_only: bool,

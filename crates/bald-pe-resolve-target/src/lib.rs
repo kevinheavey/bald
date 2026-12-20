@@ -51,6 +51,9 @@ pub struct RelocTargetContext<'a, 'data> {
     pub placements: &'a [Placement],
     pub import_slot_rvas: &'a FxHashMap<BString, u64>,
     pub thunk_rvas: &'a FxHashMap<BString, u64>,
+    /// An ARM64EC image's slots for x64 code's `__imp_` names, where those
+    /// differ (`bald_pe_arm64ec_imports`): `None` elsewhere.
+    pub x64_import_slots: Option<&'a FxHashMap<BString, u64>>,
 }
 
 /// Resolve a relocation's target symbol to an image RVA and, when applicable,
@@ -124,6 +127,13 @@ pub fn resolve_target(
         && let Some(d) = context.definitions.get_at(Some(id as usize), o.symbol_name(sym))
     {
         return Ok(RelocTarget::image(d.rva, Some(d.out)));
+    }
+    if let Some(slots) = context.x64_import_slots
+        && o.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64
+        && let Some(&slot) = o.symbol_name(sym).strip_prefix(b"__imp_").and_then(|import| slots.get(import))
+        && context.definitions.get(o.symbol_name(sym)).is_none()
+    {
+        return Ok(RelocTarget::image(slot, None));
     }
     let resolved = resolve_name(o.symbol_name(sym), context, absolute_fallback);
     if resolved.is_err()

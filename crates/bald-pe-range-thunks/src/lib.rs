@@ -119,7 +119,12 @@ pub fn sites<'a>(
     for (object_index, object) in objects.iter().enumerate() {
         for (section_index, header) in object.sections.iter().enumerate() {
             let placement = sections.placements[object_index][section_index];
-            if placement.dropped() || placement.folded {
+            // An ARM64EC image's x64 code has no ARM64 branches.
+            if placement.dropped()
+                || placement.folded
+                || bald_coff_types::section_machine(object.header.machine, header.characteristics)
+                    == bald_coff_types::IMAGE_FILE_MACHINE_AMD64
+            {
                 continue;
             }
             let data = object.section_data(header);

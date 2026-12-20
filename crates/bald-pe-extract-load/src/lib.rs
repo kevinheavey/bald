@@ -41,6 +41,7 @@ pub fn prepare<'a>(
         same_bytes,
         provider_entries: (entries, last_entry, provider_repeats),
         deferred_libraries,
+        arm64ec,
         ..
     } = cache;
     anyhow::ensure!(paths.len() == datas.len(), "PE extraction needs one path per input");
@@ -159,7 +160,10 @@ pub fn prepare<'a>(
         if let Some(at) = repeat {
             provider_repeats.entry(firsts[*at]).or_default().push(i);
         }
-        for (rank, (&(_, off), &id)) in index.iter().zip(index_ids.iter()).enumerate() {
+        for (rank, (&(name, off), &id)) in index.iter().zip(index_ids.iter()).enumerate() {
+            if *arm64ec && pair_offered_elsewhere(name, i, names, providers.members) {
+                continue;
+            }
             if providers.insert(id, (i, off), rank) {
                 unchanged = unchanged && !missing_definers.contains(&id);
             } else if lto.gnu_ld() {
@@ -257,6 +261,24 @@ pub fn prepare<'a>(
         return Ok(Prepared::Complete(objects, cache.eager_imports.clone()));
     }
     Ok(Prepared::Eager(objects))
+}
+
+/// Whether an ARM64EC link's library at `slot` does not offer function
+/// `name`, as lld-link's `checkLazyECPair`: a library read earlier offers
+/// its other spelling (`#f` for `f`, `f` for `#f`), so one function never
+/// comes from two libraries depending on how it is referenced.
+#[cold]
+fn pair_offered_elsewhere(
+    name: &[u8],
+    slot: usize,
+    names: &bald_pe_extract_types::names::ArchiveNames<'_>,
+    providers: &[Option<(usize, u64)>],
+) -> bool {
+    if name.starts_with(b"__imp_") {
+        return false;
+    }
+    let Some(pair) = bald_pe_arm64ec_names::pair(name) else { return false };
+    names.lookup(&pair).and_then(|id| providers.get(id).copied().flatten()).is_some_and(|(other, _)| other != slot)
 }
 
 /// An archive's symbol index, whether a sorted second linker member follows,

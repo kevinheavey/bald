@@ -138,6 +138,8 @@ pub struct Module<'a> {
     /// table, so the four-byte ID at each offset is rewritten by the writer.
     pub checksum_names: Vec<(usize, String)>,
     pub sources: Vec<String>,
+    /// What reading its CodeView skipped, to report as warnings.
+    pub warnings: Vec<String>,
 }
 
 impl Module<'_> {

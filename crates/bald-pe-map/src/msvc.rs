@@ -125,7 +125,10 @@ pub(crate) fn write(
     let mut ordered: Vec<&ShortImport> = imports.iter().collect();
     ordered.sort_by_key(|import| import.member);
     for import in ordered {
-        for name in [BString::from([b"__imp_".as_slice(), import.name.as_slice()].concat()), import.name.clone()] {
+        // And in an ARM64EC image, the other names the import defines.
+        let ec = prepared.arm64ec.then(|| bald_pe_arm64ec_imports::defined_names(&import.name, import.import_type));
+        let names = [BString::from([b"__imp_".as_slice(), import.name.as_slice()].concat()), import.name.clone()];
+        for name in names.into_iter().chain(ec.into_iter().flatten().map(BString::from)) {
             let Some((rva, out)) = import_address(prepared, import_addresses, name.as_bytes()) else {
                 continue;
             };
@@ -245,7 +248,13 @@ fn global(
     let Some(definition) = symbols.definitions.get(name) else {
         if let Some((rva, out)) = import_address(prepared, import_addresses, name) {
             let key = name.strip_prefix(b"__imp_").unwrap_or(name);
-            let import = imports.iter().find(|import| import.name.as_bytes() == key);
+            let find = |key: &[u8]| imports.iter().find(|import| import.name.as_bytes() == key);
+            // An ARM64EC image's import's other names (`bald_pe_arm64ec_imports`).
+            let import = find(key).or_else(|| {
+                let (key, _) = bald_pe_arm64ec_imports::classify(name, |n| find(n).map(|import| import.import_type))
+                    .filter(|_| prepared.arm64ec)?;
+                find(&key)
+            });
             let file = import.map_or_else(String::new, import_file);
             return Some((rva, out, Kind::Import(file)));
         }

@@ -7,11 +7,12 @@ use bald_llvm_lto_policy::{native, resolution};
 mod orchestration;
 use anyhow::{Result, ensure};
 use bald_dynamic_library::library::DynamicLibrary;
+use bald_llvm_lto_core::runtime::RuntimeString;
 use bald_llvm_lto_output as outputs;
 use bald_llvm_lto_types::Module;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    ffi::{CStr, c_char, c_void},
+    ffi::{c_char, c_void},
     io::Write,
     path::{Path, PathBuf},
 };
@@ -101,12 +102,7 @@ impl Compiler {
         let _operation = bald_llvm_lto_core::runtime::operation();
         let version = runtime.version();
         let library = DynamicLibrary::open(path)?;
-        type Version = unsafe extern "C" fn() -> *const c_char;
-        let get = bald_dynamic_library::symbol!(&library, "bald_lto_version", Version);
-        // SAFETY: this ABI returns a static C string owned by the live library.
-        let actual = unsafe { get() };
-        ensure!(!actual.is_null(), "null LLVM helper version");
-        let actual = unsafe { CStr::from_ptr(actual) }.to_str()?;
+        let actual = RuntimeString::HelperVersion.read(&library)?.to_str()?;
         if version != format!("LLVM version {actual}") {
             return Err(bald_llvm_lto_core::runtime::HelperMismatch(format!(
                 "LLVM helper {actual} does not match libLTO ({version})"

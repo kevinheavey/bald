@@ -12,19 +12,40 @@ pub struct State {
 }
 impl State {
     pub fn parse<'a>(&'a mut self, input: &'a [u8]) -> Result<&'a str> {
+        if input.len() > 16384 {
+            return None;
+        }
+        let (valid, mut p) = self.reader(input)?;
+        let name = p.symbol()?;
+        if p.error || name.len() > 65536 || input[..p.pos].iter().any(|c| *c < 32 || *c == 127) {
+            return None;
+        }
+        let state = p.state;
+        Some(state.arena.name(valid, name))
+    }
+    /// Where an ARM64EC function's name inserts `$$h`: the length of
+    /// `input`'s leading `?` and fully qualified name, as LLVM's
+    /// `getArm64ECInsertionPointInMangledName` finds it.
+    pub fn qualified_name_end(&mut self, input: &[u8]) -> Option<usize> {
+        if input.len() > 16384 || !input.starts_with(b"?") {
+            return None;
+        }
+        let (_, mut p) = self.reader(input)?;
+        p.pos = 1;
+        p.qname(true)?;
+        (!p.error).then_some(p.pos)
+    }
+    fn reader<'a>(&'a mut self, input: &'a [u8]) -> Option<(&'a str, Reader<'a, 'a>)> {
         self.arena.clear();
         self.parts.clear();
         self.params.clear();
         self.scratch.clear();
         self.bytes.clear();
-        if input.len() > 16384 {
-            return None;
-        }
         let valid = match std::str::from_utf8(input) {
             Ok(s) => s,
             Err(e) => std::str::from_utf8(&input[..e.valid_up_to()]).ok()?,
         };
-        let mut p = Reader {
+        let reader = Reader {
             input: valid,
             full_len: input.len(),
             pos: 0,
@@ -38,12 +59,7 @@ impl State {
             error: false,
             unqualified: EMPTY,
         };
-        let name = p.symbol()?;
-        if p.error || name.len() > 65536 || input[..p.pos].iter().any(|c| *c < 32 || *c == 127) {
-            return None;
-        }
-        let state = p.state;
-        Some(state.arena.name(valid, name))
+        Some((valid, reader))
     }
 }
 struct Extensions {

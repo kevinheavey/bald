@@ -11,6 +11,11 @@ pub fn prepare<'a>(
     machine: Option<u16>,
     context: &InputContext<'a>,
 ) -> Result<()> {
+    if machine == Some(bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC) {
+        for data in datas.iter_mut() {
+            *data = library(machine, data, context);
+        }
+    }
     if !modes.iter().any(|mode| mode.binary) {
         return Ok(());
     }
@@ -27,4 +32,11 @@ pub fn prepare<'a>(
         }
     }
     Ok(())
+}
+
+/// The bytes a link for `machine` reads of library `data`: an ARM64EC link
+/// reads a library's EC symbol index (`bald_pe_arm64ec_archive`).
+#[inline]
+pub fn library<'a>(machine: Option<u16>, data: &'a [u8], context: &InputContext<'a>) -> &'a [u8] {
+    bald_pe_arm64ec_archive::for_link(machine, data, |bytes| context.storage().retain(bytes).as_slice())
 }

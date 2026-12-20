@@ -10,15 +10,18 @@ use bald_pe_arm64ec_order::{Range, chunk_machine, is_code_section};
 use bald_pe_image_layout::symbols::Symbols;
 use bald_pe_write_plan::{Def, OutSec};
 use bald_pe_write_prepare::Prepared;
-use bald_pe_write_types::OutputSectionId;
+use bald_pe_write_types::{InputSectionRef, OutputSectionId};
+mod export;
 
 const REDIRECTION_SECTION: &[u8] = b".a64xrm";
 /// One `chpe_range_entry`: the range's start RVA with its type in the low
 /// bits, and its length.
 const CODE_MAP_ENTRY: u64 = 8;
-/// The redirection metadata's terminating entry, the only one without
-/// export thunks.
-const REDIRECTION_TERMINATOR: u64 = 8;
+/// One `chpe_code_range_entry`: an x64 range's start and end, and its entry.
+const CODE_RANGE_ENTRY: u64 = 12;
+/// One `chpe_redirection_entry`, an export thunk's and its function's RVAs;
+/// a zero one ends the table.
+const REDIRECTION_ENTRY: u64 = 8;
 
 /// Symbols lld-link defines as linker-made addresses with no chunk (RVA 0).
 const NULL_ADDRESSES: [&[u8]; 6] = [
@@ -38,6 +41,12 @@ pub struct Image {
     /// `.pdata`'s ARM64 and x64 records: (output, start, end) offsets.
     arm_pdata: Option<(OutputSectionId, u64, u64)>,
     x64_pdata: Option<(OutputSectionId, u64, u64)>,
+    /// Each function with an entry thunk, and the thunk's section and offset.
+    entry_thunks: Vec<(InputSectionRef, (InputSectionRef, u32))>,
+    /// The export thunks, in `.hexpthk`'s order, and that section.
+    export_thunks: Vec<export::Thunk>,
+    hexpthk: Option<OutputSectionId>,
+    imports: Option<bald_pe_arm64ec_import_layout::Imports>,
 }
 
 /// A non-empty contribution or a data output section, in image order:
@@ -47,17 +56,41 @@ type Item = (usize, u64, u64, Range);
 impl Image {
     /// Reserve the code map at the end of `.rdata` and add the redirection
     /// section, once placement and the output order are final.
-    pub fn reserve(objects: &[CoffObject<'_>], prepared: &mut Prepared<'_>) -> Result<Self> {
-        ensure!(
-            prepared.idata_section.is_none()
-                && prepared.traditional_import.is_none()
-                && prepared.delay_layout.is_none()
-                && prepared.thunk_syms.is_empty(),
-            bald_error::unsupported("an ARM64EC image that imports from DLLs is not supported yet")
-        );
-        entry_thunks(objects, prepared)?;
+    pub fn reserve(
+        objects: &[CoffObject<'_>],
+        prepared: &mut Prepared<'_>,
+        entry: &[u8],
+        library: &[bald_coff_archive::ShortImport],
+    ) -> Result<Self> {
+        let entry_thunks = entry_thunks(objects, prepared)?;
+        let padded = entry_thunks.iter().map(|&(function, _)| function).collect();
+        let imports = bald_pe_arm64ec_import_layout::Imports::reserve(objects, prepared, library, &padded)?;
+        let export_thunks = export::thunks(objects, prepared, entry);
+        // The export table lists an exported function's export thunk.
+        if let Some(plan) = &mut prepared.edata_plan {
+            for (at, thunk) in export_thunks.iter().enumerate() {
+                for name in &thunk.exports {
+                    plan.rekey(name, &export_key(at));
+                }
+            }
+        }
+        let thunk_count = export_thunks.len() as u64;
+        let generated = export_thunks.iter().filter(|thunk| thunk.custom.is_none()).count() as u64;
+        let hexpthk = (generated != 0).then(|| {
+            let id = OutputSectionId::from_usize_unchecked(prepared.outsecs.len());
+            let size = generated * export::SIZE;
+            prepared.outsecs.push(OutSec::unplaced(export::SECTION, export::CHARACTERISTICS, 4, size, true));
+            // After `.text`, as lld-link orders its sections.
+            let text = prepared.order.iter().position(|out| prepared.outsecs[out.index()].name == b".text");
+            prepared.order.insert(text.map_or(0, |at| at + 1), id);
+            if !prepared.reserves.is_empty() {
+                prepared.reserves.push((0, 0));
+            }
+            id
+        });
         let redirection = OutputSectionId::from_usize_unchecked(prepared.outsecs.len());
-        prepared.outsecs.push(OutSec::unplaced(REDIRECTION_SECTION, 0x4000_0040, 4, REDIRECTION_TERMINATOR, true));
+        let size = (thunk_count + 1) * REDIRECTION_ENTRY;
+        prepared.outsecs.push(OutSec::unplaced(REDIRECTION_SECTION, 0x4000_0040, 4, size, true));
         prepared.out_index.insert(REDIRECTION_SECTION, redirection);
         // lld-link's place for it: after the standard data sections, before
         // `.rsrc`, `.reloc` and the sections it does not know.
@@ -65,6 +98,7 @@ impl Image {
             matches!(
                 out.name.as_slice(),
                 b".text"
+                    | b".hexpthk"
                     | b".bss"
                     | b".rdata"
                     | b".cvinfo"
@@ -82,11 +116,69 @@ impl Image {
             prepared.reserves.push((0, 0));
         }
         // Counted with the redirection section, a data section, in the order, as the writer counts.
-        let entries = runs(&items(objects, prepared)).count();
-        let size = u64::try_from(entries).context("ARM64EC code map size overflows")? * CODE_MAP_ENTRY;
-        let code_map = bald_pe_write_prepare::reserve_rdata(prepared, size)?;
+        let entries = runs(&items(objects, prepared, hexpthk, imports.as_ref())).count();
+        let size = u64::try_from(entries).context("ARM64EC code map size overflows")? * CODE_MAP_ENTRY
+            + thunk_count * CODE_RANGE_ENTRY;
+        // Unaligned, as lld-link's code map chunks are.
+        let code_map = match prepared.out_index.get(b".rdata".as_slice()).copied() {
+            Some(rdata) => {
+                let section = &mut prepared.outsecs[rdata.index()];
+                section.size += size;
+                section.has_raw = true;
+                section.initialized_size = None;
+                (rdata, section.size - size)
+            }
+            None => bald_pe_write_prepare::reserve_rdata(prepared, size)?,
+        };
         let (arm_pdata, x64_pdata) = pdata(objects, prepared);
-        Ok(Self { code_map, entries, redirection, arm_pdata, x64_pdata })
+        Ok(Self { code_map, entries, redirection, arm_pdata, x64_pdata, entry_thunks, export_thunks, hexpthk, imports })
+    }
+
+    /// The addresses of the imports' names, in an image that imports.
+    pub fn import_addresses(&self, prepared: &Prepared<'_>) -> Option<bald_pe_image_layout::symbols::ImportAddresses> {
+        Some(self.imports.as_ref()?.addresses(prepared))
+    }
+
+    /// The import address tables' directory entry, in an image that imports.
+    pub fn iat_directory(&self, prepared: &Prepared<'_>) -> Option<[u64; 2]> {
+        self.imports.as_ref()?.iat_directory(prepared)
+    }
+
+    /// Write the import tables and thunks, returning their base relocations.
+    pub fn write_imports(
+        &self,
+        file: &mut [u8],
+        prepared: &Prepared<'_>,
+        symbols: &Symbols<'_>,
+        image_base: u64,
+    ) -> Result<Vec<(u64, u16)>> {
+        self.imports.as_ref().map_or(Ok(Vec::new()), |imports| imports.write(file, prepared, symbols, image_base))
+    }
+
+    /// Export thunk `at`'s RVA: `.hexpthk` holds those the link makes, which
+    /// come first, in order.
+    fn thunk_rva(&self, prepared: &Prepared<'_>, at: usize) -> u64 {
+        if let Some((section, _)) = self.export_thunks[at].custom {
+            let (out, offset) = position(prepared, section);
+            return prepared.outsecs[out.index()].rva + offset;
+        }
+        self.hexpthk.map_or(0, |out| prepared.outsecs[out.index()].rva) + at as u64 * export::SIZE
+    }
+
+    /// The RVAs of the export table's entries that are export thunks, by
+    /// the key `reserve` gave them.
+    pub fn export_rvas(&self, prepared: &Prepared<'_>) -> rustc_hash::FxHashMap<bstr::BString, u64> {
+        (self.export_thunks.iter().enumerate())
+            .filter(|(_, thunk)| !thunk.exports.is_empty())
+            .map(|(at, _)| (export_key(at), self.thunk_rva(prepared, at)))
+            .collect()
+    }
+
+    /// The entry point's export thunk's RVA, when the entry point is
+    /// ARM64EC code: the loader calls it as x64 code.
+    pub fn entry_rva(&self, prepared: &Prepared<'_>) -> Option<u64> {
+        let at = self.export_thunks.iter().position(|thunk| thunk.entry)?;
+        Some(self.thunk_rva(prepared, at))
     }
 
     fn code_map_rva(&self, prepared: &Prepared<'_>) -> u64 {
@@ -96,22 +188,16 @@ impl Image {
     /// Define the CHPE metadata's symbols once layout assigned addresses.
     pub fn define<'a>(
         &self,
-        objects: &[CoffObject<'_>],
+        objects: &'a [CoffObject<'a>],
         prepared: &Prepared<'a>,
         symbols: &mut Symbols<'a>,
     ) -> Result<()> {
-        // x64 callers reach an exported ARM64EC function through an export
-        // thunk lld-link makes, which Bald does not make yet.
-        for export in prepared.export_requests.iter().filter(|export| !export.is_forwarder()) {
-            let source = symbols.definitions.get(export.target_name()).and_then(|def| def.source());
-            if let Some((object, symbol)) = source
-                && let Some(section) = section_index(objects[object].symbols[symbol].section_number)
-                && Range::of_section(&objects[object], section) == Range::Arm64Ec
-            {
-                return Err(bald_error::unsupported(format!(
-                    "exporting ARM64EC function `{}` is not supported yet: it needs an export thunk",
-                    export.target_name()
-                )));
+        if let Some(out) = self.hexpthk {
+            for (at, thunk) in self.export_thunks.iter().enumerate() {
+                if let Some((object, symbol)) = thunk.name {
+                    let name = objects[object].symbol_name(&objects[object].symbols[symbol]);
+                    symbols.replace_definition(name, Def::synthetic(self.thunk_rva(prepared, at), out));
+                }
             }
         }
         if symbols.definitions.get(b"_load_config_used").is_none() {
@@ -125,7 +211,7 @@ impl Image {
         let (rfe_rva, rfe_size, rfe_out) = section(self.arm_pdata).unwrap_or((0, 0, rdata));
         let synthetic = [
             (b"__hybrid_code_map".as_slice(), Def::synthetic(code_map, rdata)),
-            // Without export thunks the table of their ranges is empty.
+            // The export thunks' x64 code ranges follow the code map.
             (b"__x64_code_ranges_to_entry_points", Def::synthetic(code_map + self.entries as u64 * 8, rdata)),
             (
                 b"__arm64x_redirection_metadata",
@@ -137,10 +223,13 @@ impl Image {
             symbols.absolutes.remove(name);
             symbols.replace_definition(name, def);
         }
+        if let Some(imports) = &self.imports {
+            imports.define(prepared, symbols);
+        }
         for (name, value) in [
             (b"__hybrid_code_map_count".as_slice(), self.entries as u64),
-            (b"__x64_code_ranges_to_entry_points_count", 0),
-            (b"__arm64x_redirection_metadata_count", 0),
+            (b"__x64_code_ranges_to_entry_points_count", self.export_thunks.len() as u64),
+            (b"__arm64x_redirection_metadata_count", self.export_thunks.len() as u64),
             (b"__arm64x_extra_rfe_table_size", rfe_size),
             (b"__hybrid_image_info_bitfield", 0),
         ] {
@@ -152,7 +241,7 @@ impl Image {
     /// Write the code map and the redirection terminator, sort each half of
     /// `.pdata`, and return the exception directory: the x64 records.
     pub fn write(&self, file: &mut [u8], objects: &[CoffObject<'_>], prepared: &Prepared<'_>) -> Result<[u64; 2]> {
-        let items = items(objects, prepared);
+        let items = items(objects, prepared, self.hexpthk, self.imports.as_ref());
         let rva = |&(position, offset, ..): &Item| prepared.outsecs[prepared.order[position].index()].rva + offset;
         let mut table = Vec::with_capacity(self.entries * 8);
         for (first, last) in runs(&items) {
@@ -166,13 +255,54 @@ impl Image {
             table.extend_from_slice(&length.to_le_bytes());
         }
         ensure!(table.len() == self.entries * 8, "ARM64EC code map changed size after layout");
+        // Each export thunk: the link's own's code; then, by address, each
+        // one's x64 code range (entered at its start) and its redirection to
+        // its function.
+        let mut entries = Vec::with_capacity(self.export_thunks.len());
+        for (at, thunk) in self.export_thunks.iter().enumerate() {
+            let rva = self.thunk_rva(prepared, at);
+            let (out, offset) = position(prepared, thunk.target.0);
+            let target = prepared.outsecs[out.index()].rva + offset + u64::from(thunk.target.1);
+            let size = thunk.custom.map_or(export::SIZE, |(_, size)| size);
+            entries.push((rva, size, target));
+            if thunk.custom.is_some() {
+                continue;
+            }
+            let section = &prepared.outsecs[self.hexpthk.context("ARM64EC export thunks lost their section")?.index()];
+            let place = usize::try_from(section.file_off + at as u64 * export::SIZE)?;
+            let code = export::code(rva, target);
+            file.get_mut(place..place + code.len())
+                .context("ARM64EC export thunk lies past the image")?
+                .copy_from_slice(&code);
+        }
+        entries.sort_by_key(|&(rva, ..)| rva);
+        let mut redirections = Vec::with_capacity((entries.len() + 1) * 8);
+        for (rva, size, target) in entries {
+            let word = |value: u64| u32::try_from(value).context("ARM64EC export thunk RVA exceeds 32 bits");
+            let (rva, end, target) = (word(rva)?, word(rva + size)?, word(target)?);
+            table.extend([rva, end, rva].iter().flat_map(|word| word.to_le_bytes()));
+            redirections.extend([rva, target].iter().flat_map(|word| word.to_le_bytes()));
+        }
+        redirections.extend_from_slice(&[0; REDIRECTION_ENTRY as usize]);
         let at = usize::try_from(prepared.outsecs[self.code_map.0.index()].file_off + self.code_map.1)?;
         file.get_mut(at..at + table.len()).context("ARM64EC code map lies past the image")?.copy_from_slice(&table);
         let redirection = &prepared.outsecs[self.redirection.index()];
         let at = usize::try_from(redirection.file_off)?;
-        file.get_mut(at..at + REDIRECTION_TERMINATOR as usize)
+        file.get_mut(at..at + redirections.len())
             .context("ARM64EC redirection metadata lies past the image")?
-            .fill(0);
+            .copy_from_slice(&redirections);
+        // Each entry thunk's offset from the last byte of the four ahead of
+        // its function (the low bit set), as lld-link writes it.
+        for &(function, (thunk, value)) in &self.entry_thunks {
+            let (out, offset) = position(prepared, function);
+            let section = &prepared.outsecs[out.index()];
+            let (thunk_out, thunk_offset) = position(prepared, thunk);
+            let target = prepared.outsecs[thunk_out.index()].rva + thunk_offset + u64::from(value);
+            let delta = target.wrapping_sub(section.rva + offset).wrapping_add(1) as u32;
+            let at = usize::try_from(section.file_off + offset - bald_pe_arm64ec_thunks::OFFSET_SIZE)?;
+            let slot = file.get_mut(at..at + 4).context("ARM64EC entry thunk offset lies past the image")?;
+            slot.copy_from_slice(&delta.to_le_bytes());
+        }
         sort_records::<8>(file, prepared, self.arm_pdata)?;
         sort_records::<12>(file, prepared, self.x64_pdata)?;
         Ok(self.x64_pdata.map_or([0, 0], |(out, start, end)| [prepared.outsecs[out.index()].rva + start, end - start]))
@@ -196,7 +326,12 @@ fn sort_records<const N: usize>(
 
 /// The image's non-empty contributions, and a data marker at the start of
 /// each data section, in image order.
-fn items(objects: &[CoffObject<'_>], prepared: &Prepared<'_>) -> Vec<Item> {
+fn items(
+    objects: &[CoffObject<'_>],
+    prepared: &Prepared<'_>,
+    hexpthk: Option<OutputSectionId>,
+    imports: Option<&bald_pe_arm64ec_import_layout::Imports>,
+) -> Vec<Item> {
     let mut position = vec![None; prepared.outsecs.len()];
     for (at, out) in prepared.order.iter().enumerate() {
         position[out.index()] = Some(at);
@@ -221,6 +356,31 @@ fn items(objects: &[CoffObject<'_>], prepared: &Prepared<'_>) -> Vec<Item> {
                 items.push((at, base + placement.off, size, Range::of_section(object, section)));
             }
         }
+    }
+    if let Some(out) = hexpthk
+        && let Some(at) = position[out.index()]
+    {
+        items.push((at, 0, prepared.outsecs[out.index()].size, Range::Amd64));
+    }
+    for (out, offset, size, range) in imports.into_iter().flat_map(bald_pe_arm64ec_import_layout::Imports::items) {
+        if let Some(at) = position[out.index()] {
+            items.push((at, offset, size, range));
+        }
+    }
+    items.sort_unstable_by_key(|&(at, offset, size, range)| (at, offset, size != 0, range));
+    // A range-extension thunk island is code of the range it follows.
+    let mut islands: Vec<(usize, u64)> = (prepared.arm64_range_thunks.values())
+        .filter_map(|thunk| Some((position[thunk.out.index()]?, thunk.off)))
+        .collect();
+    if islands.is_empty() {
+        return items;
+    }
+    islands.sort_unstable();
+    islands.dedup();
+    for (at, offset) in islands {
+        let before = items.partition_point(|&(item_at, item_offset, ..)| (item_at, item_offset) <= (at, offset));
+        let range = before.checked_sub(1).map(|before| items[before]).filter(|item| item.0 == at).map(|item| item.3);
+        items.push((at, offset, 12, range.filter(|&range| range != Range::Data).unwrap_or(Range::Arm64)));
     }
     items.sort_unstable_by_key(|&(at, offset, size, range)| (at, offset, size != 0, range));
     items
@@ -263,39 +423,43 @@ fn pdata(objects: &[CoffObject<'_>], prepared: &Prepared<'_>) -> (Half, Half) {
             *half = Some(half.map_or((out, start, end), |(out, s, e)| (out, s.min(start), e.max(end))));
         }
     }
+    // The delay-load code's records are x64 ones, after the inputs'.
+    if let Some(layout) = prepared.delay_layout.filter(|layout| layout.pdata == out) {
+        let (start, end) = (layout.pdata_off, layout.pdata_off + prepared.delay_plan.dlls.len() as u64 * 12);
+        let half = &mut halves[1];
+        *half = Some(half.map_or((out, start, end), |(out, s, e)| (out, s.min(start), e.max(end))));
+    }
     (halves[0], halves[1])
 }
 
 /// x64 code calls an ARM64EC function through the entry thunk its object's
-/// `.hybmp$x` names, at an offset the linker writes ahead of the function.
-/// Bald does not write it yet: refuse an image whose live functions need one.
-fn entry_thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>) -> Result<()> {
-    const ENTRY_THUNK: u32 = 1;
-    for (object, placements) in objects.iter().zip(&prepared.placements) {
-        if !bald_coff_types::is_arm64ec(object.header.machine) {
-            continue;
-        }
-        for section in (0..object.sections.len()).filter(|&at| object.section_name_at(at) == b".hybmp$x") {
-            for entry in object.section_data(&object.sections[section]).as_chunks::<12>().0 {
-                let word = |at: usize| u32::from_le_bytes(entry[at..at + 4].try_into().unwrap());
-                let live = object.symbols.get(word(0) as usize).is_some_and(|symbol| {
-                    section_index(symbol.section_number)
-                        .is_some_and(|at| placements.get(at).is_some_and(|placement| !placement.dropped()))
-                });
-                ensure!(
-                    word(8) != ENTRY_THUNK || !live,
-                    bald_error::unsupported(format!(
-                        "{}: ARM64EC entry thunks (.hybmp$x) are not supported yet",
-                        object.name
-                    ))
-                );
-            }
-        }
-    }
-    Ok(())
+/// `.hybmp$x` names, at an offset the linker writes ahead of the function,
+/// where placement left room (`bald_pe_arm64ec_thunks`).
+fn entry_thunks(
+    objects: &[CoffObject<'_>],
+    prepared: &Prepared<'_>,
+) -> Result<Vec<(InputSectionRef, (InputSectionRef, u32))>> {
+    let (thunks, _) = bald_pe_arm64ec_thunks::entry_thunks(objects)?;
+    let padded = bald_pe_arm64ec_thunks::padded_functions(objects, &prepared.placements, &thunks)?;
+    let defined = bald_pe_arm64ec_thunks::definitions(objects, &prepared.placements, padded.values().copied());
+    let mut functions: Vec<_> = padded
+        .into_iter()
+        .filter_map(|(function, thunk)| defined.get(thunk).map(|&(at, value, _)| (function, (at, value))))
+        .collect();
+    functions.sort_unstable();
+    Ok(functions)
 }
 
-/// The index of a symbol's defining section, if it names one.
-fn section_index(section_number: i32) -> Option<usize> {
-    usize::try_from(section_number).ok()?.checked_sub(1)
+/// Where an input section lies: its output section (a merge's target) and
+/// offset there.
+fn position(prepared: &Prepared<'_>, input: InputSectionRef) -> (OutputSectionId, u64) {
+    let placement = &prepared.placements[input.object().index()][input.section().index()];
+    let merged = prepared.merged.get(placement.out.index()).copied().flatten();
+    let (out, base) = merged.map_or((placement.out, 0), |merged| (merged.target, merged.offset));
+    (out, base + placement.off)
+}
+
+/// The export table's key of export thunk `at`, no symbol's name.
+fn export_key(at: usize) -> bstr::BString {
+    format!("\0ec-export-thunk-{at}").into()
 }

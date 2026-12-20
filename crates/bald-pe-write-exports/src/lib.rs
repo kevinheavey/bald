@@ -167,6 +167,14 @@ pub fn plan(
             replace_directives.remove(&request.name);
         }
     }
+    // lld-link warns of exporting a deleting destructor (`??_G`, `??_E`).
+    let mut destructors = rustc_hash::FxHashSet::default();
+    for name in requests.iter().map(ExportRequest::target_name).filter(|_| opts.stdcall.msvc) {
+        if (name.starts_with(b"??_G") || name.starts_with(b"??_E")) && destructors.insert(name) {
+            let shown = bald_msvc_demangle::demangle(name).unwrap_or_else(|| name.to_string());
+            warnings.push(format!("exporting the deleting destructor {shown} ({name})").into());
+        }
+    }
     let mut dropped = Vec::new();
     let mut requests = if opts.stdcall.msvc {
         merge_requests(requests, directives, &mut warnings, &mut dropped)?
@@ -494,7 +502,11 @@ fn add_all_symbols<const ELIGIBLE_COMDATS: bool>(
             }
             let c_name = c_name(symbol_name, i386);
             let target = BString::from(symbol_name);
-            let name = BString::from(c_name);
+            // An ARM64EC function exports by its plain name (`#f` as `f`).
+            let plain = (!data && bald_coff_types::is_arm64ec(object.header.machine))
+                .then(|| bald_pe_arm64ec_names::demangled(c_name))
+                .flatten();
+            let name = plain.map_or_else(|| BString::from(c_name), BString::from);
             if replace_directives.remove(&name) {
                 requests.remove(&name);
             }

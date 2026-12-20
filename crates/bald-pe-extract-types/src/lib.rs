@@ -186,8 +186,7 @@ impl<'a> CachedArchive<'a> {
     pub fn member(&self, offset: u64) -> Option<coff_archive::Member<'a>> {
         self.members.get(offset).map(|(member, _)| member)
     }
-    /// A thin archive's member at `offset`: its file, beside `archive`, and
-    /// the object name a link gives it.
+    /// A thin archive's member at `offset`: its file, beside `archive`, and the object name a link gives it.
     pub fn thin_member(&self, archive: &std::path::Path, offset: u64) -> Option<(std::path::PathBuf, String)> {
         let coff_archive::Member::Thin(name) = self.member(offset)? else {
             return None;
@@ -284,9 +283,10 @@ pub struct ExtractionCache<'a> {
     pub active_alias_targets: rustc_hash::FxHashSet<usize>,
     pub aliases: aliases::ScannedAliases,
     pub completed: Option<CompletedExtraction<'a>>,
-    /// `--wrap`: each archive member's bytes with its references renamed,
-    /// or `None` to keep them.
+    /// `--wrap`: each archive member's bytes with its references renamed, or `None` to keep them.
     pub rewrite_member: Option<&'a MemberRewrite<'a>>,
+    /// An ARM64EC link: a library name whose other ARM64EC spelling another library offers is not offered.
+    pub arm64ec: bool,
     /// The last round's GNU provider candidates and auto-import aliases, with the archive and `__imp_` name counts.
     pub provider_candidates: Option<(usize, Arc<ProviderCandidates>)>,
     pub provider_entries: ProviderEntries,
@@ -316,6 +316,7 @@ impl<'a> ExtractionCache<'a> {
             optional_gc_roots: take(&mut self.optional_gc_roots),
             retained_native_members: take(&mut self.retained_native_members),
             rewrite_member: self.rewrite_member,
+            arm64ec: self.arm64ec,
             ..Self::default()
         };
     }
@@ -480,8 +481,7 @@ pub struct PlannedSymbols<'a> {
     plan: SymbolPlan<'a>,
     hashes: Vec<u64>,
     known: Vec<Option<usize>>,
-    /// A replayed member's weak aliases' names (its plan has no indices),
-    /// with the IDs its record gave.
+    /// A replayed member's weak aliases' names (its plan has no indices), with the IDs its record gave.
     weak: Vec<(&'a [u8], Option<usize>)>,
 }
 impl<'a> PlannedSymbols<'a> {

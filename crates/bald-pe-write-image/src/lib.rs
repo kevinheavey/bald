@@ -182,7 +182,8 @@ pub fn write_imports(
             write_import_thunk(&mut file[range], prepared.arm64, thunk_rva, *slot_rva)?;
         }
     }
-    if let Some(idata_section) = prepared.idata_section {
+    // An ARM64EC image's tables are `bald_pe_arm64ec`'s to write.
+    if let Some(idata_section) = prepared.idata_section.filter(|_| !prepared.arm64ec) {
         let idata = idata_section.id().index();
         let at = usize::try_from(prepared.outsecs[idata].file_off)
             .map_err(|e| int_context(e, "PE import-table file offset exceeds usize"))?;

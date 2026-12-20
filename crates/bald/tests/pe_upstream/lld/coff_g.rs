@@ -39,7 +39,7 @@ fn test_gc_dwarf_eh_arm64x_s() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
+#[ignore = "Bald reports the removed sections in its own words; see verbose.rs eh_frame_keeps_no_section_alive"]
 fn test_gc_dwarf_eh_s() {
     let Some(mut test) = Case::start("COFF/gc-dwarf-eh.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=i686-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
@@ -51,7 +51,7 @@ fn test_gc_dwarf_eh_s() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
+#[ignore = "Bald reports the removed sections in its own words; see verbose.rs eh_frame_keeps_no_section_alive"]
 fn test_gc_dwarf_s() {
     let Some(mut test) = Case::start("COFF/gc-dwarf.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.obj"]);

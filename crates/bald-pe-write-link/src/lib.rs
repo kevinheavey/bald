@@ -269,6 +269,15 @@ where
     bald_pe_guid_policy::apply(prepared.debug_plan.as_mut(), opts);
     bald_pe_gnu_symbols::reserve(&mut prepared, objects, opts);
     let mut security = security::reserve(par, objects, &mut prepared, opts)?;
+    // An ARM64EC image's `.rdata` holds, as lld-link's, its local imports,
+    // then its code map, then its pseudo-relocations.
+    let ec = opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC;
+    let early_local = (ec
+        .then(|| bald_pe_local_imports::reserve(par, objects, &mut prepared, imports, !opts.gnu_symbols)))
+    .transpose()?;
+    let arm64ec = (ec
+        .then(|| bald_pe_arm64ec::Image::reserve(objects, &mut prepared, opts.image.entry.as_bytes(), imports)))
+    .transpose()?;
     // A patch can introduce new output sections, which would have to consult
     // the original directives. Exact relinks still reuse the output.
     let reserve = !section_overrides.has_alignment() && prepared.native_candidate(opts, objects);
@@ -276,7 +285,10 @@ where
     let candidate = reserve
         .then(|| RecordCandidate::check(pseudo_relocs.loader(), objects.iter().map(|o| o.name.as_str())))
         .flatten();
-    let local_imports = bald_pe_local_imports::reserve(par, objects, &mut prepared, imports, !opts.gnu_symbols)?;
+    let local_imports = match early_local {
+        Some(local_imports) => local_imports,
+        None => bald_pe_local_imports::reserve(par, objects, &mut prepared, imports, !opts.gnu_symbols)?,
+    };
     if let Some(slotted) = opts.slotted_inputs() {
         bald_pe_incr_reserve::reserve(par, objects, &mut prepared, slotted, &opts.incremental_reserve_scales);
     }
@@ -289,9 +301,6 @@ where
         }
         prepared.deferred_merges.push((b".fini", b".text"));
     }
-    let arm64ec = (opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC)
-        .then(|| bald_pe_arm64ec::Image::reserve(objects, &mut prepared))
-        .transpose()?;
     bald_pe_directory_merge::apply_objects(
         par,
         &mut prepared,
@@ -363,7 +372,8 @@ where
         )
         .into_boxed_slice(),
     );
-    let import_addresses = symbols::import_addresses(&prepared);
+    let import_addresses = (arm64ec.as_ref().and_then(|image| image.import_addresses(&prepared)))
+        .unwrap_or_else(|| symbols::import_addresses(&prepared));
     let mut pseudo_owned = None;
     let mut symbols = symbols::resolve_with_synthetics(par, objects, opts, &prepared, |symbols| {
         pseudo_owned = pseudo_relocs.ownership(symbols, opts.gnu_symbols);
@@ -465,6 +475,9 @@ where
     let i386 = opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
     let i386_base = i386.then_some(opts.image.base);
     base_relocations.extend(image::write_imports(&mut file, &prepared, &import_addresses, i386_base)?);
+    if let Some(image) = &arm64ec {
+        base_relocations.extend(image.write_imports(&mut file, &prepared, &symbols, opts.image.base)?);
+    }
     base_relocations.extend(metadata::write_delay_imports(
         &mut file,
         &prepared,
@@ -508,6 +521,10 @@ where
         &import_addresses,
         metadata::import_directories(&prepared, &import_addresses),
     )?;
+    let import_directories = match arm64ec.as_ref().and_then(|image| image.iat_directory(&prepared)) {
+        Some([rva, size]) => [import_directories[0], import_directories[1], rva, size],
+        None => import_directories,
+    };
     let load_config = if opts.gnu_ld { [0, 0] } else { security::load_config(&file, objects, &prepared, &symbols)? };
     let export_directory = metadata::write_exports(
         &mut file,
@@ -516,7 +533,7 @@ where
         &import_addresses,
         opts.image.base,
         opts.gnu_ld.then_some(opts.timestamp),
-        opts.replan.as_deref(),
+        (opts.replan.as_deref(), &arm64ec.as_ref().map(|image| image.export_rvas(&prepared)).unwrap_or_default()),
     )?;
     let base_file = opts.base_file.then(|| {
         let mut rvas: Vec<u64> = base_relocations.iter().map(|&(rva, _)| rva).collect();
@@ -534,8 +551,9 @@ where
     section_overrides.apply_permissions(&mut prepared.outsecs);
     let (tls_directory, tls_alignments) = metadata::tls(par, &mut file, objects, &prepared, &symbols, i386, record)?;
     let entry_definition = symbols.definitions.get(opts.image.entry.as_bytes());
-    let entry_rva = match entry_definition
-        .map(|definition| definition.rva)
+    // An ARM64EC entry point's export thunk is the loader's x64 entry.
+    let entry_rva = match (arm64ec.as_ref().and_then(|image| image.entry_rva(&prepared)))
+        .or_else(|| entry_definition.map(|definition| definition.rva))
         .or_else(|| relocations::entry_rva(&opts.image.entry, opts.image.base, &prepared, &symbols, &import_addresses))
     {
         Some(rva) => rva,

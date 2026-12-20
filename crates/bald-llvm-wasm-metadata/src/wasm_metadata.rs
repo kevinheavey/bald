@@ -2,10 +2,11 @@
 //! No LLVM handles cross this boundary; reader and session remain thread-local.
 use anyhow::{Result, ensure};
 use bald_dynamic_library::library::DynamicLibrary;
+use bald_llvm_lto_core::runtime::RuntimeString;
 use bald_llvm_lto_types::ModuleMetadata;
 use std::{
     borrow::Cow,
-    ffi::{CStr, c_char, c_void},
+    ffi::{c_char, c_void},
     path::Path,
 };
 
@@ -32,22 +33,12 @@ impl Reader {
         let library = DynamicLibrary::open(path)?;
         runtime.check_helper(&library)?;
         bald_llvm_lto_core::runtime::keep_loaded(path)?;
-        type Version = unsafe extern "C" fn() -> *const c_char;
-        let version = bald_dynamic_library::symbol!(&library, "bald_wasm_metadata_version", Version);
-        // SAFETY: this ABI returns a static NUL-terminated string
-        // owned by the live library. Check null before reading it.
-        let version = unsafe { version() };
-        ensure!(!version.is_null(), "null Wasm metadata reader version");
-        let version = unsafe { CStr::from_ptr(version) }.to_str()?;
+        let version = RuntimeString::WasmVersion.read(&library)?.to_str()?;
         ensure!(
             llvm_version == format!("LLVM version {version}"),
             "Wasm metadata reader LLVM {version} does not match libLTO ({llvm_version})"
         );
-        let producer = bald_dynamic_library::symbol!(&library, "bald_wasm_metadata_producer", Version);
-        // SAFETY: the helper returns a static terminated string, copied while loaded.
-        let producer = unsafe { producer() };
-        ensure!(!producer.is_null(), "null LLVM metadata producer");
-        let producer = unsafe { CStr::from_ptr(producer) }.to_bytes().to_vec();
+        let producer = RuntimeString::WasmProducer.read(&library)?.to_bytes().to_vec();
         let runtime = crate::runtime::Runtime::open(&library)?;
         Ok(Self { _library: library, producer, runtime })
     }

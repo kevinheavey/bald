@@ -27,6 +27,22 @@ struct Reservation<'a> {
 
 type Names<'a> = Vec<&'a [u8]>;
 
+/// The names `__imp_` name `name` may point at, the first the link defines:
+/// X, and in an ARM64EC image X's ARM64EC name, then the same without an
+/// `aux_` (lld-link's `SymbolTable::resolveRemainingUndefines`).
+fn targets(name: &[u8], arm64ec: bool) -> Vec<std::borrow::Cow<'_, [u8]>> {
+    let target = &name[b"__imp_".len()..];
+    let mut targets = vec![target.into()];
+    if arm64ec {
+        targets.extend(bald_pe_arm64ec_names::mangled(target).map(Into::into));
+        if let Some(plain) = target.strip_prefix(b"aux_") {
+            targets.push(plain.into());
+            targets.extend(bald_pe_arm64ec_names::mangled(plain).map(Into::into));
+        }
+    }
+    targets
+}
+
 /// Each undefined `__imp_X` an `/INCLUDE` or an input's symbol table names,
 /// that no import, alias or definition supplies while the link defines X
 /// (or X is an alias). lld-link makes such a pointer for every one, before
@@ -43,8 +59,16 @@ fn local_imports<'a>(
     let aliased = |name: &[u8]| {
         prepared.coff_weak_by_source.contains_key(name) || prepared.alternate_by_source.contains_key(name)
     };
-    let local =
-        |name: &[u8]| name.strip_prefix(b"__imp_").is_some_and(|target| !aliased(name) && !imported.contains(target));
+    let kinds = || imports.iter().map(|import| (import.name.as_slice(), import.import_type));
+    let kinds: rustc_hash::FxHashMap<&[u8], u16> =
+        if prepared.arm64ec { kinds().collect() } else { Default::default() };
+    // An ARM64EC image's import defines `__imp_aux_X` too.
+    let ec_import =
+        |name: &[u8]| prepared.arm64ec && bald_pe_arm64ec_imports::classify(name, |n| kinds.get(n).copied()).is_some();
+    let local = |name: &[u8]| {
+        name.strip_prefix(b"__imp_").is_some_and(|target| !aliased(name) && !imported.contains(target))
+            && !ec_import(name)
+    };
     // Every undefined reference is read: per object in parallel, then merged
     // in input order.
     let undefined: Vec<Vec<&[u8]>> = par
@@ -68,7 +92,9 @@ fn local_imports<'a>(
         return candidates;
     }
     // Which of the candidates and their targets the inputs define.
-    let wanted: FxHashSet<&[u8]> = (candidates.iter()).flat_map(|&name| [name, &name[b"__imp_".len()..]]).collect();
+    let targets: Vec<_> = candidates.iter().map(|&name| targets(name, prepared.arm64ec)).collect();
+    let wanted: FxHashSet<&[u8]> =
+        (candidates.iter().copied()).chain(targets.iter().flatten().map(|target| target.as_ref())).collect();
     let lengths = bald_name_table::Lengths::of(wanted.iter().copied());
     let mut defined: FxHashSet<&[u8]> = FxHashSet::default();
     // The names lld-link's symbol table holds as undefined references; only
@@ -124,7 +150,9 @@ fn local_imports<'a>(
         referenced.extend(more_referenced);
         defined.extend(more_defined);
     }
+    let mut targets = targets.iter();
     candidates.retain(|&name| {
+        let all = targets.next().map_or(&[][..], Vec::as_slice);
         let target = &name[b"__imp_".len()..];
         let alias = prepared.coff_weak_by_source.contains_key(target)
             || (prepared.alternate_by_source.contains_key(target) && referenced.contains(target));
@@ -152,7 +180,7 @@ fn local_imports<'a>(
                 | b"__guard_eh_cont_count"
                 | b"__enclave_config"
         );
-        !defined.contains(name) && (defined.contains(target) || alias || synthetic)
+        !defined.contains(name) && (all.iter().any(|target| defined.contains(target.as_ref())) || alias || synthetic)
     });
     candidates
 }
@@ -200,7 +228,9 @@ impl<'a> LocalImports<'a> {
         let rva = prepared.outsecs[out.index()].rva;
         let names: FxHashSet<&[u8]> = slots.iter().map(|&(name, _)| name).collect();
         let warn = |warnings: &mut Vec<bald_pe_warning::Warning>, file: &str, name: &[u8]| {
-            let target = &name[b"__imp_".len()..];
+            let all = targets(name, prepared.arm64ec);
+            let target = (all.iter().find(|target| symbols.definitions.get(target).is_some()))
+                .map_or(&name[b"__imp_".len()..], |target| target.as_ref());
             // lld-link names an alias's target, and a common's object.
             let source = (symbols.definitions.get(target)).and_then(|definition| definition.source());
             let (target, definer) = match source {
@@ -267,12 +297,16 @@ impl<'a> LocalImports<'a> {
             placements: &[],
             import_slot_rvas: &imports.slots,
             thunk_rvas: &imports.thunks,
+            x64_import_slots: imports.x64_slots(),
         };
         let section = &prepared.outsecs[out.index()];
         let mut base_relocations = Vec::with_capacity(slots.len());
         for &(name, offset) in slots {
-            let target = &name[b"__imp_".len()..];
-            let Ok(target) = resolve_name(target, &context, || None) else {
+            let target = targets(name, prepared.arm64ec)
+                .iter()
+                .find_map(|target| resolve_name(target, &context, || None).ok())
+                .ok_or(());
+            let Ok(target) = target else {
                 return Err(bald_error::resolution(format!("undefined symbol `{}`", String::from_utf8_lossy(name))));
             };
             let address = if target.absolute() { target.rva } else { image_base + target.rva };

@@ -3,6 +3,7 @@ use bald_coff_types::IMAGE_FILE_MACHINE_I386;
 use bald_pe_write_types::{ExportSymbol, kill_at_bytes as kill_at, lld_decorated};
 use bstr::{BString, ByteSlice};
 use std::collections::HashSet;
+pub mod ec;
 pub mod renames;
 
 /// The symbol GNU ld's import library offers for `export`: on i386 the C

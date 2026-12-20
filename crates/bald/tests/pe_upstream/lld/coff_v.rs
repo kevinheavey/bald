@@ -57,7 +57,7 @@ fn test_vfsoverlay_test() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 6 (expected success, got exit status: 2)"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_searched_libraries)"]
 fn test_visitedlibs_test() {
     let Some(mut test) = Case::start("COFF/visitedlibs.test", &[], &[]) else { return };
     test.exec(&["rm", "-rf", "%t"]);

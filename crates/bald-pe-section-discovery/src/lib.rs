@@ -52,6 +52,8 @@ pub struct DiscoveryOptions {
     pub warn_multiple: bool,
     /// An ARM64EC image: code sections keep each machine's code apart.
     pub arm64ec: bool,
+    /// lld-link's `/VERBOSE`: report the sections collection and folding remove.
+    pub verbose: bool,
 }
 
 pub fn discover<'a>(

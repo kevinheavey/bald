@@ -1,7 +1,7 @@
 case	outcome	reason
-COFF/alias-implib.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/alias-implib.s	pass	-
 COFF/align.s	pass	-
-COFF/allow-unknown-debug-info.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/allow-unknown-debug-info.test	ignored	Warning: Bald reports this in its own words (see verbose.rs: skipped_codeview_warns)
 COFF/alternatename-alias.s	pass	-
 COFF/alternatename-antidep.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 6
 COFF/alternatename-lib.s	pass	-
@@ -19,25 +19,25 @@ COFF/arm64-localimport-align.s	pass	-
 COFF/arm64-magic.yaml	pass	-
 COFF/arm64-relocs-imports.test	pass	-
 COFF/arm64-thunks.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
-COFF/arm64ec-altnames.s	ignored	Step 7: expected success, got exit status: 1
-COFF/arm64ec-codemap.test	ignored	ARM64EC stage 1 covers plain EC images; this also needs ARM64X images, entry thunks (.hybmp$x) and linker tables ahead of the code merged into a code section; see arm64ec.rs
-COFF/arm64ec-cust-export-thunk.s	ignored	Step 6: expected success, got exit status: 1
-COFF/arm64ec-delayimport.test	ignored	Step 8: expected success, got exit status: 1
-COFF/arm64ec-entry-mangle.test	ignored	Step 13: expected success, got exit status: 1
-COFF/arm64ec-entry-thunk.s	ignored	Step 5: expected success, got exit status: 1
-COFF/arm64ec-export-thunks.test	ignored	Step 8: expected success, got exit status: 1
-COFF/arm64ec-exports.s	ignored	Step 5: expected success, got exit status: 1
-COFF/arm64ec-hybmp.s	ignored	Step 4: expected success, got exit status: 1; FileCheck FUNC-NON-COMDAT at fixture line 25
-COFF/arm64ec-import-range-ext.test	ignored	Step 5: expected success, got exit status: 1
-COFF/arm64ec-import.test	ignored	Step 10: expected success, got exit status: 1
-COFF/arm64ec-invalid-name.s	ignored	Step 4: expected success, got exit status: 1; FileCheck CHECK at fixture line 7
-COFF/arm64ec-lib.test	ignored	Step 19: expected success, got exit status: 1
+COFF/arm64ec-altnames.s	pass	-
+COFF/arm64ec-codemap.test	ignored	ARM64EC runs pass but the one with linker tables ahead of the code merged into a code section; this also needs ARM64X images; see arm64ec.rs
+COFF/arm64ec-cust-export-thunk.s	pass	-
+COFF/arm64ec-delayimport.test	pass	-
+COFF/arm64ec-entry-mangle.test	ignored	every ARM64EC run passes (arm64ec.rs) but the two that fail, where Bald words its undefined-symbol error itself
+COFF/arm64ec-entry-thunk.s	ignored	the ARM64EC runs pass (arm64ec.rs); the rest needs ARM64X images
+COFF/arm64ec-export-thunks.test	pass	-
+COFF/arm64ec-exports.s	pass	-
+COFF/arm64ec-hybmp.s	ignored	Bald words its .hybmp$x diagnostics itself; arm64ec.rs checks every run
+COFF/arm64ec-import-range-ext.test	pass	-
+COFF/arm64ec-import.test	pass	-
+COFF/arm64ec-invalid-name.s	ignored	Bald words its invalid ARM64EC function name error itself; arm64ec.rs checks both runs
+COFF/arm64ec-lib.test	ignored	ARM64EC stage 2 reads EC library indexes; this also needs ARM64X images and a native namespace for ARM64 objects in an ARM64EC link; see arm64ec.rs
 COFF/arm64ec-loadcfg.s	pass	-
-COFF/arm64ec-patchable-thunks.test	ignored	Step 7: expected success, got exit status: 1
-COFF/arm64ec-pdb.test	ignored	Step 6: expected success, got exit status: 1
-COFF/arm64ec-range-thunks.s	ignored	Step 8: expected success, got exit status: 1; FileCheck VERBOSE at fixture line 17
+COFF/arm64ec-patchable-thunks.test	ignored	the ARM64EC runs pass (arm64ec.rs) but the one where Bald words its undefined-symbol error itself; the rest needs ARM64X images
+COFF/arm64ec-pdb.test	ignored	the image links as lld-link's does (arm64ec.rs); Bald's PDB writes module streams of objects without debug information and lays out its streams itself
+COFF/arm64ec-range-thunks.s	ignored	the ARM64EC run's thunks and code map are checked in arm64ec.rs (Bald pads an island to its section's alignment and does not log lld-link's thunk count); the rest needs ARM64X images and a native namespace for ARM64 objects
 COFF/arm64ec-reloc.test	pass	-
-COFF/arm64ec-thin-lib.s	ignored	Step 12: expected success, got exit status: 1
+COFF/arm64ec-thin-lib.s	ignored	the ARM64EC run passes; the rest needs ARM64X images
 COFF/arm64ec-x86-sec.yaml	pass	-
 COFF/arm64ec.test	ignored	ARM64EC stage 1 covers plain EC images; this also needs ARM64X images, and Bald words its /MACHINE:ARM64EC error itself; see arm64ec.rs
 COFF/arm64x-altnames.s	ignored	Step 7: expected success, got exit status: 1; FileCheck ERR-NATIVE at fixture line 17
@@ -79,7 +79,7 @@ COFF/autoimport-arm-code.s	ignored	Step 3: expected success, got exit status: 1
 COFF/autoimport-arm-data.s	ignored	Step 3: expected success, got exit status: 1
 COFF/autoimport-arm64-code.s	ignored	Step 6: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
 COFF/autoimport-arm64-data.s	pass	-
-COFF/autoimport-arm64ec-data.test	ignored	Step 5: expected success, got exit status: 1
+COFF/autoimport-arm64ec-data.test	ignored	lld-link writes its MinGW constructor lists twice in an ARM64EC image, which moves its later tables; arm64ec.rs checks the pseudo-relocations and exports
 COFF/autoimport-arm64x-data.test	ignored	Step 7: expected success, got exit status: 1
 COFF/autoimport-debug.s	pass	-
 COFF/autoimport-gc.s	pass	-
@@ -119,7 +119,7 @@ COFF/comdat-selection.s	ignored	Step 27: expected success, got exit status: 1; F
 COFF/comdat-weak.test	pass	-
 COFF/common-alignment.test	ignored	Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs
 COFF/common-dedup.ll	pass	-
-COFF/common-replacement.s	ignored	FileCheck pipeline differs at step 4 (expected success, got exit status: 2)
+COFF/common-replacement.s	pass	-
 COFF/common.test	ignored	Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs
 COFF/conflict-mangled.test	ignored	FileCheck step 4: CHECK at fixture line 12
 COFF/conflict.test	ignored	Step 4: expected success, got exit status: 1; FileCheck OBJ at fixture line 10
@@ -169,15 +169,15 @@ COFF/edata.s	pass	-
 COFF/eh_frame_suffix_sorting.s	pass	-
 COFF/eh_frame_terminator.s	pass	-
 COFF/empty-section-decl.yaml	ignored	FileCheck MAP differs after the section bytes match
-COFF/empty-subsection.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/empty-subsection.s	ignored	Warning: Bald reports this in its own words (see verbose.rs: skipped_codeview_warns)
 COFF/entry-drectve.test	pass	-
 COFF/entry-inference-mingw.s	pass	-
-COFF/entry-inference.test	ignored	FileCheck step 4: MAIN at fixture line 30
-COFF/entry-inference2.test	ignored	FileCheck step 3: CHECK at fixture line 5
-COFF/entry-inference3.test	ignored	FileCheck pipeline differs at step 4 (expected success, got exit status: 2)
-COFF/entry-inference32.test	ignored	FileCheck step 3: CHECK at fixture line 5
-COFF/entry-inference332.test	ignored	FileCheck pipeline differs at step 4 (expected success, got exit status: 2)
-COFF/entry-inference4.test	ignored	FileCheck step 4: WINMAIN at fixture line 29
+COFF/entry-inference.test	ignored	Wording: Bald's error names the undefined CRT entry it inferred (undefined entry symbol)
+COFF/entry-inference2.test	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_inferred_entry_point); its error names the entry too
+COFF/entry-inference3.test	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_inferred_entry_point)
+COFF/entry-inference32.test	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_inferred_entry_point); its error names the entry too
+COFF/entry-inference332.test	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_inferred_entry_point)
+COFF/entry-inference4.test	ignored	Wording: Bald's error names the undefined CRT entry it inferred (undefined entry symbol)
 COFF/entry-mangled.test	pass	-
 COFF/entry-weak-external.s	pass	-
 COFF/entrylib.ll	pass	-
@@ -192,7 +192,7 @@ COFF/export-all-lto.ll	pass	-
 COFF/export-all.s	pass	-
 COFF/export-arm64.yaml	pass	-
 COFF/export-armnt.yaml	ignored	Step 2: expected success, got exit status: 1
-COFF/export-deleting-dtor.s	ignored	FileCheck pipeline differs at step 4 (expected success, got exit status: 2)
+COFF/export-deleting-dtor.s	ignored	Warning: Bald reports this in its own words (see verbose.rs: exported_deleting_destructor_warns)
 COFF/export-exe.test	pass	-
 COFF/export-imp.test	pass	-
 COFF/export-limit.s	ignored	Step 6: expected success, got exit status: 1; FileCheck CHECK at fixture line 8
@@ -217,8 +217,8 @@ COFF/force.test	ignored	FileCheck step 3: ERROR at fixture line 7
 COFF/functionpadmin.test	ignored	Step 17: expected success, got exit status: 1; FileCheck FAIL at fixture line 74
 COFF/gaps-fill.test	ignored	FileCheck step 6: CHECK-ARM64 at fixture line 11
 COFF/gc-dwarf-eh-arm64x.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 6
-COFF/gc-dwarf-eh.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
-COFF/gc-dwarf.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/gc-dwarf-eh.s	ignored	Bald reports the removed sections in its own words; see verbose.rs eh_frame_keeps_no_section_alive
+COFF/gc-dwarf.s	ignored	Bald reports the removed sections in its own words; see verbose.rs eh_frame_keeps_no_section_alive
 COFF/gfids-corrupt.s	ignored	Step 3: expected success, got exit status: 1; FileCheck ERRS at fixture line 6
 COFF/gfids-export.s	pass	-
 COFF/gfids-fallback.s	pass	-
@@ -240,16 +240,16 @@ COFF/heap.test	pass	-
 COFF/hello32.test	pass	-
 COFF/help.test	ignored	Step 2: expected success, got exit status: 1; FileCheck CHECK at fixture line 3
 COFF/icf-assoc-order.s	ignored	Deliberate (Bald refuses, as link.exe does): an x64 ADDR32 relocation above 4 GiB, which lld-link truncates; see strict.rs
-COFF/icf-associative.test	ignored	FileCheck step 3: CHECK at fixture line 6
-COFF/icf-circular.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
-COFF/icf-circular2.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
-COFF/icf-data.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
-COFF/icf-different-align.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
-COFF/icf-executable.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
-COFF/icf-local.test	ignored	FileCheck pipeline differs at step 5 (expected success, got exit status: 2)
+COFF/icf-associative.test	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_what_folding_covers)
+COFF/icf-circular.test	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_what_folding_covers)
+COFF/icf-circular2.test	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_what_folding_covers)
+COFF/icf-data.test	pass	-
+COFF/icf-different-align.test	ignored	/verbose: Bald keeps the more aligned copy (bar) and folds foo into it, reported in its own words (see verbose.rs: verbose_reports_folded_sections); the image is lld-link's
+COFF/icf-executable.s	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_what_folding_covers)
+COFF/icf-local.test	pass	-
 COFF/icf-pdata.s	pass	-
-COFF/icf-safe.s	ignored	FileCheck pipeline differs at step 4 (expected success, got exit status: 2)
-COFF/icf-simple.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/icf-safe.s	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_safe_folding_groups)
+COFF/icf-simple.test	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_folded_sections)
 COFF/icf-vtables-itanium-i386.s	ignored	FileCheck step 4: CHECK-NEXT at fixture line 9
 COFF/icf-vtables-itanium.s	pass	-
 COFF/icf-vtables.s	pass	-
@@ -272,10 +272,10 @@ COFF/imports-static-lib-indirect.test	pass	-
 COFF/imports-static-lib.test	ignored	Step 6: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
 COFF/imports.test	ignored	FileCheck step 3: TEXT-NEXT at fixture line 22
 COFF/include-lto.ll	pass	-
-COFF/include.test	ignored	FileCheck step 4: CHECK1 at fixture line 16
-COFF/include2.test	ignored	FileCheck pipeline differs at step 10 (expected success, got exit status: 2)
+COFF/include.test	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_unused_sections)
+COFF/include2.test	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_inputs_members_and_directives), member loads after the opens
 COFF/includeoptional-export.s	pass	-
-COFF/includeoptional.yaml	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
+COFF/includeoptional.yaml	pass	-
 COFF/includeoptional2.yaml	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
 COFF/incremental.test	ignored	Step 9: expected success, got exit status: 1; FileCheck WARN-REF at fixture line 96
 COFF/inferasanlibs-drectve.s	pass	-
@@ -292,14 +292,14 @@ COFF/largeaddressaware.test	pass	-
 COFF/lib-module-asm.ll	ignored	Step 3: expected success, got exit status: 1
 COFF/lib.test	pass	-
 COFF/libcall-archive.ll	pass	-
-COFF/libname-mingw.test	ignored	FileCheck pipeline differs at step 4 (expected success, got exit status: 2)
-COFF/libpath.test	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
+COFF/libname-mingw.test	pass	-
+COFF/libpath.test	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_searched_libraries)
 COFF/line-error.yaml	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
-COFF/link-dll-arm64ec.s	ignored	ARM64EC stage 1 covers plain EC images; this needs ARM64EC imports (auxiliary IAT, EC import thunks) and export thunks
+COFF/link-dll-arm64ec.s	ignored	a directly linked DLL's imports take GNU ld's hints (their name table index), where lld-link's are zero; arm64ec.rs checks the imports
 COFF/link-dll-arm64x.s	ignored	Step 8: expected success, got exit status: 1
 COFF/link-dll-i386.s	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
 COFF/link-dll-stdcall.s	ignored	Step 10: expected success, got exit status: 1; FileCheck ERROR-DAG at fixture line 86
-COFF/link-dll.s	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
+COFF/link-dll.s	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_automatic_imports)
 COFF/linkenv.test	ignored	Step 2: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
 COFF/linkrepro-manifest.test	gated	requires manifest_tool (passes when enabled)
 COFF/linkrepro-pdb.test	ignored	FileCheck LIST expects LLD tar entry order
@@ -314,14 +314,14 @@ COFF/loadcfg.ll	pass	-
 COFF/loadcfg.test	pass	-
 COFF/loadcfg32.test	pass	-
 COFF/locally-imported-arm64.test	ignored	Step 2: expected success, got exit status: 1
-COFF/locally-imported-arm64ec.test	ignored	Step 6: expected success, got exit status: 1
+COFF/locally-imported-arm64ec.test	pass	-
 COFF/locally-imported-arm64x.s	ignored	Step 3: expected success, got exit status: 1; FileCheck WARN at fixture line 7
 COFF/locally-imported-warn-multiple.s	pass	-
 COFF/locally-imported.test	ignored	Step 2: expected success, got exit status: 1; FileCheck WARN at fixture line 6
 COFF/locally-imported32.test	ignored	Step 2: expected success, got exit status: 1
 COFF/long-section-name.test	pass	-
 COFF/lto-arm.ll	ignored	Step 2: expected success, got exit status: 1
-COFF/lto-arm64ec.ll	ignored	Step 3: expected success, got exit status: 1
+COFF/lto-arm64ec.ll	ignored	needs ARM64EC LTO code generation (the arm64ec triple)
 COFF/lto-arm64x.ll	ignored	Step 6: expected success, got exit status: 1
 COFF/lto-cache-errors.ll	ignored	Step 6: expected crash, got exit status: 1; FileCheck CHECK at fixture line 12
 COFF/lto-cache-warnings.ll	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
@@ -353,11 +353,11 @@ COFF/lto-reloc-model.ll	pass	-
 COFF/lto-sample-profile.ll	pass	-
 COFF/lto-slp-vectorize-pm.ll	ignored	Step 2: expected success, got exit status: 1
 COFF/lto-weak-undefined.ll	pass	-
-COFF/lto.ll	ignored	FileCheck pipeline differs at step 16 (expected success, got exit status: 2)
+COFF/lto.ll	pass	-
 COFF/machine.test	ignored	FileCheck step 17: INCOMPAT at fixture line 30
 COFF/manifest-uac.test	gated	requires libxml2 (passes when enabled)
 COFF/manifest.test	pass	-
-COFF/manifestinput-error.test	ignored	Step 2: expected failure, got exit status: 0
+COFF/manifestinput-error.test	ignored	Deliberate: Bald merges /MANIFESTINPUT itself, so it needs no mt.exe where lld-link built without libxml2 fails
 COFF/manifestinput-nowarning.test	gated	requires manifest_tool
 COFF/manifestinput.test	gated	requires manifest_tool (passes with libxml2)
 COFF/map.test	pass	-
@@ -376,7 +376,7 @@ COFF/nodefaultlib.test	ignored	FileCheck step 5: CHECK1 at fixture line 23
 COFF/noentry.test	pass	-
 COFF/noimplib.test	pass	-
 COFF/noseh.s	pass	-
-COFF/opt.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/opt.test	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_unused_sections)
 COFF/options.test	pass	-
 COFF/order-i386.test	pass	-
 COFF/order.test	pass	-
@@ -433,8 +433,8 @@ COFF/pdb-type-server-invalid-signature.yaml	ignored	Step 3: FileCheck expects LL
 COFF/pdb-type-server-missing.yaml	ignored	Step 4: expected success, got exit status: 1; FileCheck WARN at fixture line 13
 COFF/pdb-type-server-native-errors.yaml	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 7
 COFF/pdb-type-server-simple.test	ignored	FileCheck pipeline differs at step 7 (expected success, got exit status: 2)
-COFF/pdb-unknown-subsection.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
-COFF/pdb-xfg-section.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
+COFF/pdb-unknown-subsection.s	ignored	Warning: Bald reports this in its own words (see verbose.rs: skipped_codeview_warns)
+COFF/pdb-xfg-section.s	pass	-
 COFF/pdb.test	ignored	FileCheck step 8: RAW-NEXT at fixture line 127
 COFF/pdb_char8_t.ll	pass	-
 COFF/pdbaltpath.test	pass	-
@@ -476,7 +476,7 @@ COFF/savetemps.ll	ignored	FileCheck step 12: CHECK at fixture line 21
 COFF/secidx-absolute.s	pass	-
 COFF/secrel-absolute.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 7
 COFF/secrel-common.s	pass	-
-COFF/section-order.test	ignored	FileCheck pipeline differs at step 8 (expected success, got exit status: 2)
+COFF/section-order.test	pass	-
 COFF/section-size.s	ignored	Step 8: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
 COFF/section.test	pass	-
 COFF/sectionlayout.test	pass	-
@@ -539,7 +539,7 @@ COFF/unwind.test	pass	-
 COFF/used-lto.ll	pass	-
 COFF/version.test	pass	-
 COFF/vfsoverlay.test	ignored	Step 7: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
-COFF/visitedlibs.test	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
+COFF/visitedlibs.test	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_searched_libraries)
 COFF/weak-antidep-chain.test	ignored	Step 11: FileCheck expects LLD undefined symbol diagnostic
 COFF/weak-antidep.test	pass	-
 COFF/weak-external-cycle.test	ignored	Step 6: expected success, got exit status: 1; FileCheck ERR at fixture line 10

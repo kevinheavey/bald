@@ -1,0 +1,24 @@
+[package]
+name = "bald-pe-arm64ec-thunks"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-coff.workspace = true
+bald-coff-types.workspace = true
+bald-pe-export-request.workspace = true
+bald-pe-arm64ec-names.workspace = true
+bald-pe-arm64ec-imports.workspace = true
+anyhow.workspace = true
+bald-error.workspace = true
+bald-pe-write-plan.workspace = true
+bald-pe-write-types.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true
