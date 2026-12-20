@@ -117,6 +117,21 @@ Lean 4.12 proofs above.
   public encoder sorts the caller's slice and returns the canonical
   words for even addresses, including duplicates. Any odd address
   causes a panic, even after a wrapping bitmap scan.
+* [RelrAuthWindow](../verification/aeneas/RelrAuthWindow.lean) and
+  [RelrAuth](../verification/aeneas/RelrAuth.lean) prove the same canonical
+  result for `encode_auth` on arbitrary even addresses. A changed residue
+  ends the current bitmap without consuming the address. If a checked
+  cursor advance overflows, every remaining address is below the next
+  mathematical window. Returning to the literal loop preserves the stream.
+* [RelrLoader](../verification/aeneas/RelrLoader.lean) proves ELF1 and ELF2.
+  For any number of even, in-width addresses, the independent loader visits
+  the sorted distinct sites exactly once. Each word fits the target. The
+  first word is the smallest site, the encoder emits no empty bitmap and
+  the word count is bounded by the number of distinct sites.
+  [RelrShape](../verification/aeneas/RelrShape.lean) also proves the exact
+  two-address ELF64 result and all pairs of slots in adjacent windows.
+  [Rust tests](../crates/bald-elf-relr/tests/loader.rs) exercise the former
+  cover cases at the ELF32 and ELF64 boundaries.
 * [RelrLayout](../verification/aeneas/RelrLayout.lean) proves the retry
   hint and payload decision for the generic settler on vectors and
   borrowed slices. [RelrSettlement](../verification/aeneas/RelrSettlement.lean)
@@ -150,12 +165,14 @@ Lean 4.12 proofs above.
   visits each distinct site once and agrees with fresh relocation.
   Both four- and eight-byte output are little-endian.
 
-After checking the clean proofs, the script replays the five original
+After checking the clean proofs, the script replays the seven original
 [Rust edits](../scripts/relr-aeneas-mutations.tsv) in isolated temporary
 directories. [Concrete observations](../verification/aeneas/RelrFaults.lean)
 check both the baseline and each expected wrong result. Each mutant must
-translate, compile and leave a goal unsolved in the corresponding writer
-or settlement proof. Both overflow modes run the entire check.
+translate, compile and leave a goal unsolved in the corresponding encoder,
+writer or settlement proof. ELF1 gives a bitmap an extra slot and produces
+a word that exceeds 32 bits. ELF2 removes the divisibility test and loses
+address 10 from `[0, 8, 10]`. Both overflow modes run the entire check.
 
 The script adds the ELF64 reader and editor to a temporary copy of the
 encoder crate. Extracting them together links the editor's call to

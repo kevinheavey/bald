@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+import csv
 from pathlib import Path
 import re
 import subprocess
@@ -9,7 +10,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "clanker-docs/kani-roadmap.md"
-STATES = ("Open", "Partial", "Sufficient", "Unsuitable")
+STATES = ("Open", "Partial", "Sufficient", "Lean", "Unsuitable")
+CLOSED = {"Sufficient", "Lean"}
+LEAN_LINK = re.compile(r"\[(\w+)\]\(\.\./verification/aeneas/(\w+)\.lean#L(\d+)\)")
 LINK = re.compile(r"\[([\w:-]+)\]\(\.\./(crates/[\w./-]+\.rs)#L(\d+)\)")
 # Changing this inventory is a milestone change. Splitting a proof does not add a row.
 FAMILIES = {
@@ -44,10 +47,42 @@ def check_source(link, proof):
         raise ValueError(f"{label} has no proof annotation")
 
 
+def check_lean(link, runner):
+    match = LEAN_LINK.fullmatch(link)
+    if not match:
+        raise ValueError(f"invalid Lean proof link {link}")
+    name, module, number = match.groups()
+    lines = (ROOT / "verification/aeneas" / f"{module}.lean").read_text().splitlines()
+    index = int(number) - 1
+    if not 0 <= index < len(lines) or not re.match(rf"theorem {name}\b", lines[index]):
+        raise ValueError(f"stale Lean theorem {name} at {module}.lean line {number}")
+    if module not in runner or name not in runner or f"#print axioms {name}" not in lines:
+        raise ValueError(f"{module}.{name} is missing from the RELR axiom checks")
+
+
+def lean_replays():
+    # The same catalog holds X-series compositions outside the fixed milestone.
+    cases = set()
+    with (ROOT / "scripts/relr-aeneas-mutations.tsv").open(newline="") as stream:
+        for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE):
+            key = row["case"]
+            if key.startswith("X"):
+                continue
+            file = re.fullmatch(r"encoder/(\w+\.rs)", row["crate"])
+            if not file or key in cases or row["before"] == row["after"] or row["clean"] == row["mutant"]:
+                raise SystemExit(f"invalid Lean replay for {key}")
+            source = ROOT / "crates/bald-elf-relr/src" / file[1]
+            if source.read_text().count(row["before"]) != 1:
+                raise SystemExit(f"stale Lean mutation for {key}")
+            cases.add(key)
+    return cases
+
+
 def audit():
     expected = {f"{prefix}{i}" for prefix, size in FAMILIES.items() for i in range(1, size + 1)}
     expected -= RETIRED
     rows = {}
+    runner = set((ROOT / "scripts/check-relr-aeneas.sh").read_text().split())
     text = DOC.read_text()
     for number, line in enumerate(text.splitlines(), 1):
         if not line.startswith("|") or line.startswith(("| ID ", "| ---")):
@@ -60,7 +95,10 @@ def audit():
             if tier not in allowed or state not in STATES:
                 raise ValueError(f"invalid tier or state for {key}")
             check_source(target, False)
-            if evidence == "—":
+            if state == "Lean":
+                for link in evidence.split(" · "):
+                    check_lean(link, runner)
+            elif evidence == "—":
                 if state in {"Partial", "Sufficient"}:
                     raise ValueError(f"missing Kani evidence for {key}")
             else:
@@ -71,6 +109,9 @@ def audit():
             raise SystemExit(f"{DOC.name} line {number} — {error}") from error
     if missing := expected - rows.keys():
         raise SystemExit(f"missing IDs {sorted(missing)}")
+    lean = {key for key, (_, state, _) in rows.items() if state == "Lean"}
+    if mismatch := lean ^ lean_replays():
+        raise SystemExit(f"Lean evidence and mutation cases disagree for {sorted(mismatch)}")
     first = text.split("## Original work order", 1)[1].split("## Accounting", 1)[0]
     priority = re.findall(r"\b[A-Z]+[0-9]+\b", first)
     if len(priority) != len(set(priority)) or set(priority) - expected:
@@ -95,12 +136,12 @@ def main():
         counts = Counter(state for t, state, _ in rows.values() if t == tier)
         print(tier, counts.total(), " · ".join(f"{state} {counts[state]}" for state in STATES))
     core = [(key, *row) for key, row in rows.items() if row[0] in {"S", "A"}]
-    done = sum(state == "Sufficient" for _, _, state, _ in core)
+    done = sum(state in CLOSED for _, _, state, _ in core)
     print(f"Core {done}/{len(core)} sufficient, {len(core) - done} outstanding")
     print("Retired " + ", ".join(sorted(RETIRED)))
     if args.open:
         for key, tier, state, target in core:
-            if state != "Sufficient":
+            if state not in CLOSED:
                 print(key, tier, state, target)
 
 

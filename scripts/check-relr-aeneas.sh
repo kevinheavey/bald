@@ -493,6 +493,17 @@ extract() {
     "$lean" -DwarningAsError=true -o "$module.olean" "$module.lean"
 }
 
+translate_encoder() {
+    local source=$1
+    shift
+    mkdir BaldElfRelr
+    "$fork/charon/bin/charon" rustc --preset=aeneas "$@" --dest-file "$PWD/bald_elf_relr.llbc" -- \
+        --crate-name bald_elf_relr --crate-type lib --edition 2024 -C overflow-checks="$mode" \
+        -A dead_code "$source/lib.rs"
+    "$fork/bin/aeneas" -backend lean -split-files -sequential -no-progress-bar -abort-on-error \
+        -filter-trait-methods -checks -dest BaldElfRelr bald_elf_relr.llbc
+}
+
 check_axioms() {
     local name="$1"
     grep -Fxq "'$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log || {
@@ -505,9 +516,9 @@ check_axioms() {
 # proof that passed on the clean translation. Never edit the working tree.
 check_faults() {
     local catalog="$root/scripts/relr-aeneas-mutations.tsv" baseline=$PWD
-    local id crate before after clean mutant module proof lemma lines ids
+    local id crate before after clean mutant module proof lemma lines ids source
     ids=$(awk -F '\t' 'NR > 1 { if (NF != 6 || $5 == $6) exit 1; print $1 }' "$catalog")
-    if [[ $ids != $'X01\nX02\nX04\nX05\nX68' ]]; then
+    if [[ $ids != $'X01\nX02\nX04\nX05\nX68\nELF1\nELF2' ]]; then
         echo "Missing or unexpected RELR mutation in $catalog" >&2
         exit 1
     fi
@@ -518,22 +529,44 @@ check_faults() {
         case "$crate" in
             layout) module=Layout; proof=RelrLayout; lemma=settlePayload ;;
             relr_writer) module=RelrWriter; proof=RelrWrite; lemma=emitBytes ;;
+            encoder/window.rs) proof=RelrWindow; lemma=bitmap ;;
+            encoder/lib.rs) proof=RelrAuthWindow; lemma=accept ;;
             *) echo "Unknown mutation target $crate" >&2; exit 1 ;;
         esac
         echo "Checking $id (overflow-checks=$mode)"
         mkdir "$baseline/$id"
         cd "$baseline/$id"
         export LEAN_PATH="$PWD:$baseline:$out:$libs"
-        python3 - "$out/$crate.rs" "$before" "$after" <<'PYTHON'
+        if [[ $crate == encoder/* ]]; then
+            cp -R "$root/crates/bald-elf-relr/src" encoder
+            source="$PWD/$crate"
+        else
+            cp "$out/$crate.rs" .
+            source="$PWD/$crate.rs"
+        fi
+        python3 - "$source" "$before" "$after" <<'PYTHON'
 from pathlib import Path
 import sys
 source, before, after = sys.argv[1:]
 text = Path(source).read_text()
 if text.count(before) != 1 or before == after:
     sys.exit(f"Stale or ambiguous edit in {source}: {before}")
-Path(Path(source).name).write_text(text.replace(before, after))
+Path(source).write_text(text.replace(before, after))
 PYTHON
-        extract "$crate" "$module" "$PWD"
+        if [[ $crate == encoder/* ]]; then
+            # Extract the same two public entry points without the unrelated
+            # incremental reader. Neither encoder needs external declarations.
+            translate_encoder "$PWD/encoder" --start-from crate::encode --start-from crate::encode_auth
+            for module in Types Funs; do
+                "$lean" -DwarningAsError=true -o "BaldElfRelr/$module.olean" "BaldElfRelr/$module.lean"
+            done
+            if [[ $proof == RelrAuthWindow ]]; then
+                cp "$baseline/RelrEncoderCommon.lean" .
+                "$lean" -DwarningAsError=true -o RelrEncoderCommon.olean RelrEncoderCommon.lean
+            fi
+        else
+            extract "$crate" "$module" "$PWD"
+        fi
         cp "$root/verification/aeneas/RelrFaults.lean" Counterexample.lean
         echo "#guard $id == $mutant && $id != $clean" >> Counterexample.lean
         "$lean" -DwarningAsError=true Counterexample.lean
@@ -552,7 +585,7 @@ PYTHON
 check_mode() {
     local mode=$1
     echo "Checking RELR with overflow-checks=$mode"
-    mkdir -p "$out/$mode/BaldElfRelr"
+    mkdir "$out/$mode"
     cd "$out/$mode"
     export LEAN_PATH="$PWD:$out:$libs"
     # layout and relr_writer are independent of BaldElfRelr; extract and compile them
@@ -562,11 +595,7 @@ check_mode() {
         extract relr_writer RelrWriter
     ) &
     aux_pid=$!
-    "$fork/charon/bin/charon" rustc --preset=aeneas --dest-file "$PWD/bald_elf_relr.llbc" -- \
-        --crate-name bald_elf_relr --crate-type lib --edition 2024 -C overflow-checks="$mode" \
-        -A dead_code "$out/encoder/lib.rs"
-    "$fork/bin/aeneas" -backend lean -split-files -sequential -no-progress-bar -abort-on-error \
-        -filter-trait-methods -checks -dest BaldElfRelr bald_elf_relr.llbc
+    translate_encoder "$out/encoder"
 
     # The crate also has unrelated formatting and hashing declarations.
     # Check below that none of these externals enter the proofs.
@@ -592,7 +621,8 @@ check_mode() {
     wait "$aux_pid"
     : > audit.log
     local -a relr_mods=(
-        RelrWindow RelrEncode RelrLayout RelrSettlement RelrWrite RelrOctets RelrFile RelrPublish RelrPairs RelrLoad
+        RelrWindow RelrEncoderCommon RelrEncode RelrAuthWindow RelrAuth RelrLoader RelrShape
+        RelrLayout RelrSettlement RelrWrite RelrOctets RelrFile RelrPublish RelrPairs RelrLoad
         RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen
         RelrLookup RelrImage RelrCollect RelrRelatives
         RelrFields RelrHeaders RelrProgramBounds RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint
@@ -613,7 +643,8 @@ check_mode() {
     # Two check_mode processes run concurrently; two workers each use a four-core runner.
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs 2 --log audit.log \
         --flag=-DwarningAsError=true "${relr_mods[@]}"
-    for name in pending sort bitmap fillPairs fill encodeSites rejectOdd settleTable \
+    for name in pending sort bitmap fillPairs fill encodeSites rejectOdd elf64Pair elf64Windows \
+        Auth.accept Auth.fill Auth.advance Auth.encodeSites ordinaryLoader authLoader settleTable \
         settleAbsent settleReservation borrowedTable maximumTable emptyAfterRetry retryBitmap pairSection \
         writeStep writeAll admission skipped writeFile onePass publication readPublished settledLoader \
         decodeTotal decodeExact decodeSpec decodeBudget decodePeakAttained decodePublished \

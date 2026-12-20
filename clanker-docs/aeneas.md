@@ -33,10 +33,10 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 ## Moving Kani properties to Lean
 
 The [RELR suite](relr-rust-encode.md) runs with
-`scripts/check-relr-aeneas.sh /path/to/aeneas`. It carries X01, X02,
-X04, X05 and X68 from the Kani composition catalog. The new theorems
-use the translated Rust functions and check the original observable
-results. The [mutation cases](../scripts/relr-aeneas-mutations.tsv)
+`scripts/check-relr-aeneas.sh /path/to/aeneas`. It carries ELF1 and ELF2
+from the [roadmap](kani-roadmap.md) and X01, X02, X04, X05 and X68 from
+the composition catalog. Both Rust encoders now have loader proofs for
+arbitrary input lengths. The [mutation cases](../scripts/relr-aeneas-mutations.tsv)
 keep their IDs and Rust edits. A failed translation or an unrelated
 compiler error does not count as detecting the intended fault. Native
 tests continue to exercise the surrounding Rust interfaces.

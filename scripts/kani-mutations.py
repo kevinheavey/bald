@@ -179,7 +179,7 @@ def replay(root, case, verified):
     crate = case.proof.parts[1]
     # These proofs need integration tests or cfg(test) helpers.
     test_crates = {
-        "bald-elf-relr", "bald-elf-replace-image",
+        "bald-elf-replace-image",
         "bald-input-cache-index", "bald-input-cache-merge-scan",
         "bald-parallel-write",
         "bald-elf-replace-imports-kept",
@@ -187,7 +187,7 @@ def replay(root, case, verified):
     }
     target = "--tests" if crate in test_crates else "--lib"
     command = ["cargo", "kani", target, "-Z", "stubbing", "-p", crate, "--harness", case.harness]
-    if crate in {"bald-elf-relr", "bald-output-dyn-relocs"}:
+    if crate == "bald-output-dyn-relocs":
         command.extend(["-Z", "loop-contracts"])
     env = kani_environment()
     env.update(CARGO_INCREMENTAL="0", CARGO_TARGET_DIR=str(root / "target"))

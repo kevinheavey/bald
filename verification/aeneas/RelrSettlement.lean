@@ -1,5 +1,5 @@
 import RelrLayout
-import RelrEncode
+import RelrShape
 
 /-! Settlement from the ELF architecture through the exact table a caller sees.
 The allocation bound is Rust's isize::MAX bytes on the 64-bit host. -/
@@ -138,38 +138,6 @@ theorem emptyAfterRetry (arch : Arch) (prior available : Std.U64) (v : Table)
       settleReservation arch h available (alloc.vec.Vec.new Std.U64) true (by simp [alloc.vec.Vec.new])
     have eq : k = available := UScalar.eq_of_val_eq (by simpa [alloc.vec.Vec.new] using amount)
     simpa [alloc.vec.Vec.new, eq] using next
-
-def pairOrder (a b : Nat) := if a = b then [a] else [min a b, max a b]
-
-theorem orderedPair (a b : Nat) : canonical [a,b] = pairOrder a b := by
-  change (if a < b then [a,b] else if a = b then [b] else [b,a]) = _
-  unfold pairOrder
-  split <;> split <;> simp <;> omega
-
-private theorem singleSlot (n cursor i : Nat) (h : i < n) :
-    window 8 n cursor [cursor + 8 * i] = (2 ^ i, []) := by
-  induction n generalizing cursor i with
-  | zero => omega
-  | succ n ih =>
-    cases i with
-    | zero => cases n <;> simp [window]
-    | succ i =>
-      have next := ih (cursor + 8) i (by omega)
-      rw [show cursor + 8 * (i + 1) = cursor + 8 + 8 * i by omega]
-      have miss : cursor + 8 + 8 * i ≠ cursor := by omega
-      rw [window]
-      simp [miss, next, Nat.pow_succ, Nat.mul_comm (2 ^ i) 2]
-
-private theorem bitmapPair (base i : Nat) (h : i < 63) :
-    Relr.encode 8 (canonical [base, base + 8 * (i + 1)]) =
-      [base, 2 ^ (i + 1) + 1] := by
-  have ordered : canonical [base, base + 8 * (i + 1)] = [base, base + 8 * (i + 1)] := by
-    rw [orderedPair, pairOrder, ite_eq_right (by omega),
-      Nat.min_eq_left (by omega), Nat.max_eq_right (by omega)]
-  rw [ordered, show base + 8 * (i + 1) = base + 8 + 8 * i by omega]
-  have hit := singleSlot (slots 8) (base + 8) i h
-  simp only [Relr.encode, List.length_cons, List.length_nil, pack, hit]
-  simp [Nat.pow_succ, Nat.mul_comm]
 
 private def pairSites (i : Fin 63) : Slice Std.U64 :=
   Slice.from [4096#u64, ⟨BitVec.ofNat 64 (4096 + 8 * (i.val + 1))⟩] (by scalar_tac)

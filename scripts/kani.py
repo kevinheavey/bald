@@ -354,7 +354,7 @@ def main() -> int:
         for package in group:
             command.extend(["-p", package])
         crate = group[0] if len(group) == 1 else None
-        if crate in {"bald-elf-relr", "bald-output-dyn-relocs"}:
+        if crate == "bald-output-dyn-relocs":
             command.extend(["-Z", "loop-contracts"])
         expected = REQUIRED.get(crate, {})
         if crate == "bald-args-parse-macho":

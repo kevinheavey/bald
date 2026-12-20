@@ -80,11 +80,27 @@ class Mutations(unittest.TestCase):
         with (root / "scripts/relr-aeneas-mutations.tsv").open(newline="") as stream:
             rows = list(csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE))
         names = [row["case"] for row in rows]
-        self.assertEqual(names, ["X01", "X02", "X04", "X05", "X68"])
+        self.assertEqual(names, ["X01", "X02", "X04", "X05", "X68", "ELF1", "ELF2"])
         self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
         for row in rows:
             self.assertNotEqual(row["clean"], row["mutant"])
             self.assertNotEqual(row["before"], row["after"])
+
+    def test_lean_roadmap_requires_audited_theorems_and_mutations(self):
+        roadmap = runpy.run_path(str(Path(__file__).with_name("check-kani-roadmap.py")))
+        root = roadmap["ROOT"]
+        runner_words = set((root / "scripts/check-relr-aeneas.sh").read_text().split())
+        self.assertEqual(roadmap["lean_replays"](), {"ELF1", "ELF2"})
+        for key, theorem in (("ELF1", "ordinaryLoader"), ("ELF2", "authLoader")):
+            row = next(line for line in roadmap["DOC"].read_text().splitlines() if line.startswith(f"| {key} |"))
+            self.assertIn("| Lean |", row)
+            link = row.split("|")[5].strip().split(" · ")[0]
+            self.assertTrue(link.startswith(f"[{theorem}]"))
+            roadmap["check_lean"](link, runner_words)
+            with self.assertRaisesRegex(ValueError, "axiom checks"):
+                roadmap["check_lean"](link, runner_words - {theorem})
+            with self.assertRaisesRegex(ValueError, "stale Lean theorem"):
+                roadmap["check_lean"](link.split("#")[0] + "#L1)", runner_words)
 
     def test_codeview_comparison_has_its_own_bound(self):
         cases = runner["catalog"](runner["ROOT"])

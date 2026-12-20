@@ -50,8 +50,11 @@ with offline validation of actual incremental and fresh executables.
 
 Run `python3 scripts/check-kani-roadmap.py` to check references and count
 the rows in the working tree. Add `--open` to list outstanding S and A
-rows. Run the actual proofs separately with
-`python3 scripts/kani.py bald-CRATE` and the pinned Kani toolchain.
+rows. For Rust harnesses run `python3 scripts/kani.py bald-CRATE` with
+the pinned Kani toolchain. ELF1 and ELF2 now run with
+[`scripts/check-relr-aeneas.sh PATH_TO_FORK`](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
+They retain their IDs, [original faults](../scripts/relr-aeneas-mutations.tsv)
+and [concrete boundary cases](../crates/bald-elf-relr/tests/loader.rs).
 
 - **S** covers silent output errors, invalid ownership, incomplete
   initialization and publication of stale state. **A** covers important
@@ -61,8 +64,10 @@ rows. Run the actual proofs separately with
 - **Open** means no matching check was identified for the stated claim.
   A link can document related work that checks a different path.
   **Partial** means some part, smaller case or helper has evidence.
-  **Sufficient** means the named bounded claim has passed. **Unsuitable**
-  means Kani would have to assume the behavior of interest.
+  **Sufficient** records a passing bounded Kani claim. **Lean** records
+  a replacement proved on extracted Rust with its fault replayed. Both
+  count toward the milestone. **Unsuitable** means Kani would have to
+  assume the behavior of interest.
 - At the original `5a16c1fbb6` snapshot, S had 1 sufficient, 25 partial
   and 41 open properties. A had 13 sufficient, 13 partial and 12 open.
   That gave **14 of 105 core properties**. The checker reports current
@@ -94,7 +99,8 @@ rows. Run the actual proofs separately with
   `bald-args-parse-pe`.
 - Close a row only with a linked production path, an independent oracle,
   stated bounds and assumptions, reachable witnesses for the material
-  branches and a passing Kani run with unwind checks enabled. Record the
+  branches and a passing Kani run with unwind checks enabled or a Lean
+  proof with audited axioms in both overflow modes. Record the
   revision and the remaining exclusions. If wider inputs change the result,
   keep the original bounded result and reopen the broader obligation.
 - Before closing a property, run the unchanged harness and then make a
@@ -1360,8 +1366,8 @@ the fraction of all bugs ruled out.
 | LAY5 | A | Sufficient | [script-number::scan_for](../crates/bald-script-number/src/lib.rs#L16) | [decimal_scales](../crates/bald-script-number/src/proofs.rs#L25) · [lld_literal_boundaries](../crates/bald-script-number/src/proofs.rs#L6) · [gnu_longest_token_and_value](../crates/bald-script-number/src/proofs.rs#L88) | LLD spellings leave GNU longest-match decisions open. Enumerate short ambiguous prefixes with a radix suffix, dollar symbol continuation and a multiplier. Compare value and exact consumed length with an independent token-choice table. |
 | LAY6 | A | Open | [script-file-match::matches_for](../crates/bald-script-file-match/src/lib.rs#L173) | — | An archive member, its containing file and a stand-alone file can share a basename. Compare selection with a table of explicit selectors and exclusions in both dialects. Include an unbound registration and a second matching pattern. |
 | LAY7 | A | Sufficient | [input-rank::place](../crates/bald-input-rank/src/lib.rs#L67) | [least_monotone_shift](../crates/bald-input-rank/src/proofs.rs#L3) | For three arbitrary u32 rank and last-position pairs, a wider cursor checks minimal shifts, repeated ranks and exhaustion. No claim about arbitrary script length. |
-| ELF1 | S | Sufficient | [elf-relr::encode_words](../crates/bald-elf-relr/src/lib.rs#L109) | [two_elf64_places_are_encoded_once_in_loader_order](../crates/bald-elf-relr/tests/loader_proofs.rs#L8) · [adjacent_bitmaps_use_consecutive_63_word_windows](../crates/bald-elf-relr/tests/loader_proofs.rs#L41) · [elf32_loader_recovers_exactly_three_sites](../crates/bald-elf-relr/tests/loader_proofs.rs#L60) | Cover the ELF32 path. Decode three distinct aligned sites with an independent loader walk, spanning bitmap slots 30, 31 and 32 and a forced new base. Check order, width and absence of invented sites. The three-site proofs use checked pushes into three reserved slots, excluding allocator growth. |
-| ELF2 | S | Sufficient | [elf-relr::encode_auth](../crates/bald-elf-relr/src/lib.rs#L43) | [authenticated_loader_recovers_unique_sites](../crates/bald-elf-relr/tests/loader_proofs.rs#L115) | Three even addresses with duplicates and unequal residues modulo eight. Decode the stream with eight-byte bitmap steps. The emitted site set must equal the sorted unique input, including a residue change immediately after a bitmap. |
+| ELF1 | S | Lean | [elf-relr::encode_words](../crates/bald-elf-relr/src/lib.rs#L109) | [ordinaryLoader](../verification/aeneas/RelrLoader.lean#L30) · [elf64Pair](../verification/aeneas/RelrShape.lean#L48) · [elf64Windows](../verification/aeneas/RelrShape.lean#L79) | For either ELF class, decode arbitrary even, in-width inputs to exactly the sorted distinct sites. Check the first literal, word width, no empty bitmap and the output length bound. Check exact ELF64 pairs and two consecutive windows. |
+| ELF2 | S | Lean | [elf-relr::encode_auth](../crates/bald-elf-relr/src/lib.rs#L43) | [authLoader](../verification/aeneas/RelrLoader.lean#L42) | Decode authenticated RELR for arbitrary even u64 addresses, including duplicate, unsorted and mixed-residue inputs. Check the first literal, nonempty bitmaps, output length bound and checked cursor overflow. |
 | ELF3 | S | Sufficient | [riscv-encoding::set_branch](../crates/bald-riscv-encoding/src/lib.rs#L93) | [encode_every_reachable_displacement](../crates/bald-riscv-encoding/tests/stub_reach_proof.rs#L39) · [branch_fields_and_reach_match_the_isa](../crates/bald-riscv-encoding/src/proofs.rs#L22) | Stub displacement evidence leaves branch fields open. Decode the production branch, JAL and compressed forms for every representable even displacement. Check opcode and register bits, and compare reach guards with signed limits including adjacent failures. |
 | ELF4 | S | Sufficient | [aarch64-memtag::encode_descriptor](../crates/bald-aarch64-memtag/src/lib.rs#L138) | [descriptor_fields_round_trip](../crates/bald-aarch64-memtag/src/proofs.rs#L3) · [all_descriptor_widths_match_wide_endpoints](../crates/bald-aarch64-memtag/src/proofs.rs#L120) | Remove the byte-sized gap and length restriction. Split by ULEB width with aligned u64 cursors. A wide decoder must recover valid ranges and reject impossible ends. Include a multibyte gap, an extended size and a failed update with unchanged cursor. |
 | ELF5 | S | Sufficient | [aarch64-memtag::encode_descriptors](../crates/bald-aarch64-memtag/src/lib.rs#L106) | [restart_discards_partial_fast_path](../crates/bald-aarch64-memtag/src/proofs.rs#L66) · [late_restart_with_extended_fields_matches_fresh_bytes](../crates/bald-aarch64-memtag/src/proofs.rs#L173) | The restart harness substitutes a one-byte encoder. Repeat a late restart using actual multibyte descriptors, one duplicate and a distinct overlap. Compare bytes with a fresh sorted stream and reject overlaps. |
@@ -1756,7 +1762,7 @@ still exercise the platform primitives.
 | INIT3 | S | Partial | [bucket-sort::serial_ranges](../crates/bald-bucket-sort/src/lib.rs#L45) | [scatter_visits_every_slot_once](../crates/bald-bucket-sort/src/lib.rs#L298) | Exercise serial high-bit bucketing with four keys. Vary placement after counting, including mismatches that stay within the allocation. Last-bucket overfill panics before the cursor guard. No partially initialized vector may be read as sorted values. Check the final cursor guard. |
 | INIT4 | S | Partial | [bucket-sort::scatter](../crates/bald-bucket-sort/src/lib.rs#L239) | [scatter_regions](../crates/bald-bucket-sort/src/lib.rs#L283) · [scatter_visits_every_slot_once](../crates/bald-bucket-sort/src/lib.rs#L298) | Carry the region and visitation lemmas through final publication for two nonempty runs and one empty run. Check that every written index stays in its assigned bucket and the exposed prefix is a permutation. |
 | INIT5 | S | Open | [dso-definitions::finish](../crates/bald-dso-definitions/src/lib.rs#L189) | — | Three lists including an empty middle list. Check exact partition of the two output arrays and row-wise key to symbol association under arbitrary part completion order. |
-| INIT6 | S | Open | [eh-frame::collect_parallel](../crates/bald-eh-frame/src/lib.rs#L246) | — | Two input sections and one filtered fragment. Compare the count pass with emitted slices, including a final parsed FDE that names a missing CIE. A failed pass must not expose fragments. A successful one must match the serial prefix order. |
+| INIT6 | S | Open | [eh-frame::collect_parallel](../crates/bald-eh-frame/src/lib.rs#L244) | — | Two input sections and one filtered fragment. Compare the count pass with emitted slices, including a final parsed FDE that names a missing CIE. A failed pass must not expose fragments. A successful one must match the serial prefix order. |
 | INIT7 | S | Partial | [elf-replace-index::named](../crates/bald-elf-replace-index/src/lib.rs#L71) | [sorted_hash_lookup_preserves_each_collision](../crates/bald-elf-replace-index/src/proofs.rs#L57) | Check construction before lookup. Two tables with duplicate hashes and one empty table must initialize every slot with the correct owner and row before sorting. Compare the multiset to the input. |
 | INIT8 | S | Partial | [elf-replace-symtab::rewrite](../crates/bald-elf-replace-symtab/src/lib.rs#L53) | [live_owners_publish_the_winning_body_and_pin](../crates/bald-elf-replace-symtab/src/definition/proofs.rs#L9) | For three shares with deletions and a winner change, compare every retained symbol position with serial filtering. Verify there is no gap or double write when a share becomes empty. |
 | INIT9 | S | Sufficient | [input-cache-io::read_candidate_bytes](../crates/bald-input-cache-io/src/read_candidate.rs#L3) | [only_a_complete_candidate_read_is_published](../crates/bald-input-cache-io/src/read_proofs.rs#L3) | For up to three short reads, model rustix appending exactly the bytes returned to the vector. Check length changes, retryable errors, early EOF and failure. Only a complete read may return the expected byte vector. Retain OS integration tests. |

@@ -149,8 +149,8 @@ A failed read leaves the prior image intact up to the point of fallback.
 
 ## Where the Rust implementation enters
 
-[Aeneas](relr-rust-encode.md) extracts the production encoder, settlement
-and writer for the Lean proofs. X01, X02, X04, X05 and X68 use the
+[Aeneas](relr-rust-encode.md) extracts both production encoders, settlement
+and writer for the Lean proofs. ELF1, ELF2, X01, X02, X04, X05 and X68 use the
 [RELR mutation catalog](../scripts/relr-aeneas-mutations.tsv). The
 [Kani catalog](../scripts/kani-compositions.tsv) lists the remaining
 symbolic checks and their minimum cover counts. The table includes
@@ -158,6 +158,7 @@ symbolic checks and their minimum cover counts. The table includes
 
 | Proof | Rust boundary and assumptions |
 | --- | --- |
+| [ELF1 and ELF2](../verification/aeneas/RelrLoader.lean) | Arbitrary even addresses that fit the target. Ordinary ELF32 and ELF64 and authenticated ELF64 decode to the sorted distinct input. The [ELF64 shape proofs](../verification/aeneas/RelrShape.lean) also check exact direct and bitmap words. |
 | [X01–X02](../verification/aeneas/RelrPairs.lean) | Both ELF widths, two even in-width addresses, exact borrowed reservation, optional padding, full output bytes and ordered loader visits. |
 | [X04–X05](../verification/aeneas/RelrSettlement.lean) | Retry with independent old and new ELF64 bitmap slots. A subsequent empty table stays present, while a removed section has no words. |
 | [X63](../crates/bald-relr-collect/src/packing.rs) | Given a resolved base-relative site, the collector and dynamic writer agree on packed, ordinary, unaligned and typed fields across 21 architecture variants. Varies GNU and LLD modes, tags, relocation number, alignment, optional caps of 1, 2 or 4, and one deletion with representable coordinates. The oracle uses ABI numbers. Building a prefix of many deletions is outside this proof. |

@@ -72,7 +72,6 @@ bald-elf-incr-endbr-scalar = 65
 bald-macho-patch-saved = 55
 bald-pdb-msf-write = 90
 # Includes the scans, traversal and loader induction (X81, X100, X104–X105, X126–X127).
-bald-elf-relr = 165
 bald-output-build = 50
 bald-args-parse-a = 285
 # Scale the mean of runs 49621559645, 49626612068 and 49640437227
@@ -379,7 +378,6 @@ all_consumers_receive_one_aligned_shift = 20
 all_descriptor_widths_match_wide_endpoints = 15
 an_inactive_byte_cannot_acquire_a_new_value = 15
 auth_partition_survives_equal_size_relayout = 55
-authenticated_loader_recovers_unique_sites = 30
 between_returns_every_overlapping_bin = 10
 both_chunks_initialize_even_skipped_and_invalid_rows = 10
 both_scatter_passes_preserve_stable_ranks = 25
@@ -413,7 +411,6 @@ disjoint_repairs_agree_with_ownership = 80
 disp32_wraps_before_addend_but_addr32nb_checks_both = 10
 each_archive_save_preserves_the_prior_record_and_earlier_log = 20
 earliest_numbered_section = 15
-elf32_loader_recovers_exactly_three_sites = 70
 elf32_stream_visits_exactly_the_input_sites = 25
 elf64_history_loads_the_last_published_value = 90
 empty_first_matches_the_wire_image = 10
