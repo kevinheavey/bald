@@ -48,7 +48,7 @@ fn main() {
         let script = common.aux_files.first().map_or("-", |p| p.to_str().unwrap());
         let value = values.first().map_or_else(|| "-".to_owned(), u64::to_string);
         let storage = LinkStorage::new();
-        storage.classify_gc_names(elf.layout.gc_sections);
+        storage.set_section_policy(elf.layout.gc_sections, common.strip_debug || common.strip_all);
         storage.validate_lld_inputs(elf.linking.ld_lld);
         let context = InputContext::new(&storage, Default::default(), false, false, None).with_lld(elf.linking.ld_lld);
         let expanded =
