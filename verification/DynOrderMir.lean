@@ -30,6 +30,13 @@ def full (relative irel auth : Nat) (lld : Bool) (syms : List (Nat × Nat))
 def usable (lld combine : Bool) (key : Nat × Nat × Nat) :=
   (key.1, rest lld combine key.2.1 key.2.2)
 
+def consultGot (lld noCombine x86 noInputLayout : Bool) :=
+  !lld && noCombine && x86 && noInputLayout
+
+/-- Physical order before any stable category sort. -/
+def relativeRuns {α : Type} (inputOnly gotFirst : Bool) (files got : List α) :=
+  if inputOnly then files else if gotFirst then got ++ files else files ++ got
+
 def countStep : Nat := 1
 
 def scatterStep : Nat := 1

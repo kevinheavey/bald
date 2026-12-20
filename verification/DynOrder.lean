@@ -168,9 +168,16 @@ structure Pool where
   authResolvers : List Record := []
   authDataResolvers : List Record := []
   inputOnly : Bool := false
+  gotFirst : Bool := false
 
 def Pool.relatives (p : Pool) :=
-  inLane .relative p.files ++ (if p.inputOnly then [] else p.got)
+  Mir.relativeRuns p.inputOnly p.gotFirst (inLane .relative p.files) p.got
+
+theorem relative_contents (p : Pool) :
+    p.relatives.Perm (inLane .relative p.files ++ (if p.inputOnly then [] else p.got)) := by
+  cases i : p.inputOnly <;> cases g : p.gotFirst <;>
+    simp [Pool.relatives,Mir.relativeRuns,i,g]
+  exact List.perm_append_comm
 
 def Pool.symbolic (p : Pool) :=
   (if p.inputOnly then [] else p.imports ++ p.tls ++ p.authGot) ++
@@ -297,12 +304,12 @@ with its original multiplicity, for either input-claim policy. -/
 theorem exact_pool (a : Arch) (p : Pool) (m : Mode) (syms : Symbols) :
     (reorder a m syms p.records).Perm (p.files.flatten.map Prod.snd ++ p.additional) := by
   refine (preserved ..).trans (List.Perm.trans ?_ ((files_complete p.files).append_right _))
+  refine ((relative_contents p).append_right p.symbolic).trans ?_
   have h := interleaved (inLane .relative p.files)
     (if p.inputOnly then [] else p.got ++ p.imports ++ p.tls ++ p.authGot)
     (inLane .symbolic p.files) (inLane .tp p.files) p.authData (inLane .irelative p.files)
     ((if p.inputOnly then [] else p.ifuncs ++ p.authResolvers) ++ p.authDataResolvers)
-  cases b : p.inputOnly <;> simpa [Pool.records,Pool.additional,Pool.symbolic,
-    Pool.relatives,b,List.append_assoc] using h
+  cases b : p.inputOnly <;> simpa [Pool.additional,Pool.symbolic,b,List.append_assoc] using h
 
 
 /-- Under the lane contract the reservation is the exact prefix, even

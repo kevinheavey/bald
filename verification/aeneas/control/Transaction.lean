@@ -30,16 +30,16 @@ open Control_bald_native_runtime Control_bald_link_outcome in
 private def completion : IO Unit := do
   -- A failed complete_link constructs Err. The success arm forwards
   -- the discriminant returned by commit through map and map_err.
-  require fn_runtime [(393, "::map"), (394, "::map_err"), (409, "_581 = core::result::Result::Err")]
+  require fn_runtime [(411, "::map"), (412, "::map_err"), (427, "_600 = core::result::Result::Err")]
   verify "runtime" fn_runtime Mir.runtime
-    [(831, "::from_residual", .earlyError), (377, "::record_cached_dependencies", .dependencies),
-     (389, "::complete_link", .complete), (392, "::commit", .commit),
-     (603, "::rollback_output_reporting", .rollback), (605, "::disown_failed_commit", .abandon),
-     (607, "Result::Err", .failure), (497, "::finish", .finish), (554, "Result::Ok", .success),
-     (645, "::rollback_output_reporting", .rollback), (647, "::disown_failed_commit", .abandon),
-     (659, "Result::Err", .failure), (720, "Result::Err", .failure)]
-    [result 371 .linked .backendError, result 391 .ok .err, result 412 .accepted .refused]
-    { choices := [[(391, "Ok")], [(391, "Err"), (412, "Err")]] } [371, 391, 412]
+    [(849, "::from_residual", .earlyError), (395, "::record_cached_dependencies", .dependencies),
+     (407, "::complete_link", .complete), (410, "::commit", .commit),
+     (621, "::rollback_output_reporting", .rollback), (623, "::disown_failed_commit", .abandon),
+     (625, "Result::Err", .failure), (515, "::finish", .finish), (572, "Result::Ok", .success),
+     (663, "::rollback_output_reporting", .rollback), (665, "::disown_failed_commit", .abandon),
+     (677, "Result::Err", .failure), (738, "Result::Err", .failure)]
+    [result 389 .linked .backendError, result 409 .ok .err, result 430 .accepted .refused]
+    { choices := [[(409, "Ok")], [(409, "Err"), (430, "Err")]] } [389, 409, 430]
   verify "complete" fn_complete Mir.complete
     ([(0, "::validate_recording", .validate), (5, "::write_side_reports", .reports),
       (13, "::write_dependency_file", .dependency), (44, "Result::Err", .failure),
