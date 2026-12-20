@@ -21044,6 +21044,7 @@ dependencies = [
 name = "bald-resolve-binding"
 version = "14.0.0"
 dependencies = [
+ "bald-arithmetic",
  "bald-elf-types",
  "bald-input-types",
  "bald-resolve-shard-state",
@@ -21929,7 +21930,6 @@ version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
- "bald-arithmetic",
  "bald-cardinality",
  "bald-elf-error-policy",
  "bald-elf-types",

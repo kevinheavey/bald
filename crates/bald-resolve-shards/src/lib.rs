@@ -1,6 +1,5 @@
 //! Parallel final ELF symbol resolution.
 use anyhow::{Result, bail};
-use bald_arithmetic::Pow2Alignment;
 use bald_cardinality::AtomicSketches;
 use bald_elf_types::{STB_WEAK, STT_NOTYPE, STT_TLS};
 use bald_error::implementation::integer_context_message as int_context_message;
@@ -13,8 +12,8 @@ use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_shard_state::{LOCAL_MASK, ShardGlobalId, ShardOut, UnrebasedPositionalHistory};
 use bald_resolve_types::{
-    Definition, Global, NSHARDS, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, Shard, ShardEntry, StrongReference,
-    TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState, merge_visibility, name_confirm, name_hash, shard_of_hash,
+    Definition, Global, NSHARDS, RANK_STRONG, RANK_UNDEF, Shard, ShardEntry, StrongReference, TLS_PLAIN_REFERENCE,
+    TLS_REFERENCE, merge_visibility, name_confirm, name_hash, shard_of_hash,
 };
 use bald_wrap_rename::build_wrap_rename_mode;
 use rayon::prelude::*;
@@ -746,31 +745,15 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 }
                 if sym.is_common() {
                     saw_common = true;
-                    match g.rank {
-                        RANK_STRONG => {} // real definition wins
-                        RANK_WEAK if g.unique == UniqueState::SELECTED => {}
-                        RANK_COMMON => {
-                            // Merge tentative definitions: largest size, strictest alignment.
-                            if let Definition::Common { size, align } = &mut g.def {
-                                *size = (*size).max(sym.st_size);
-                                *align = (*align).max(Pow2Alignment::round_up_saturating(sym.st_value).get());
-                            }
-                        }
-                        _ => {
-                            if let Some(event) = Displaced::previous(g) {
-                                record_displaced(&mut positional_history, event, gidx);
-                            }
-                            g.def = Definition::Common {
-                                size: sym.st_size,
-                                align: Pow2Alignment::round_up_saturating(sym.st_value).get(),
-                            };
-                            if let Some(slot) = sections.get_mut(gidx.index()) {
-                                *slot = 0;
-                            }
-                            g.set_unresolved_type(sym.sym_type());
-                            g.rank = RANK_COMMON;
-                        }
-                    }
+                    bald_resolve_binding::select_common(
+                        g,
+                        sym.st_size,
+                        sym.st_value,
+                        sym.sym_type(),
+                        sections,
+                        gidx.index(),
+                        |old| record_displaced(&mut positional_history, old, gidx),
+                    );
                     continue;
                 }
 
