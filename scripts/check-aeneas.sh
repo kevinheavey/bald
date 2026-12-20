@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=5548d6ce997b80408d70b9b0802510719fcf0ce8
+pin=86341b020f764be1e64553426b91b48f836ee6a4
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -317,7 +317,7 @@ target_lookup() {
     frontend --no-code-duplication --start-from crate::Bindings::target \
         --include bald_elf_replace_elf --include bald_elf_replace_reloc --include bald_elf_replace_copies \
         --include bald_elf_types --include bald_elf_reserved_symbols::is_linker_defined \
-        --opaque crate::bounds::data_bound --dest-file "$out/resolve_target.llbc" \
+        --include bald_elf_replace_plan::DATA_BOUNDS --dest-file "$out/resolve_target.llbc" \
         -- --locked -p bald-elf-replace-resolve --lib --no-default-features
     mkdir ResolveTarget
     # Let the translator emit both continuations of the short-circuit
@@ -325,7 +325,6 @@ target_lookup() {
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -impl-namespace -split-files -dest ResolveTarget resolve_target.llbc
     cp "$src/ResolveTarget/FunsExternal.lean" ResolveTarget/
-    python3 "$src/check_bounds.py" "$root" ResolveTarget/FunsExternal.lean
     local m
     for m in ResolveTarget/{Types,FunsExternal,Funs}; do compile "$m.lean"; done
 }
@@ -337,7 +336,7 @@ target_check() (
     export LEAN_PATH="$PWD:$out:$out/reference:$libs"
     cp "$src"/LinkTarget*.lean .
     local modules=(LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
-        LinkTargetReserved LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
+        LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports LinkTargetProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,ResolveTarget}/{Types,FunsExternal,Funs}.lean \

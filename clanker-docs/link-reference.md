@@ -271,10 +271,11 @@ The Lean composition supplies the section, arguments, lookup operations
 and escape callback. It copies the returned fields between the separately
 translated crates. It does not prove construction of the runtime maps,
 intervening stub or GOT edits, or the surrounding object traversal.
-Library models cover `memchr` and Option operations. Aeneas cannot yet
-translate the array of static byte-slice references in `DATA_BOUNDS`.
-[The check](../verification/aeneas/check_bounds.py) compares the membership
-test and the nine names with the [Lean model](../verification/aeneas/ResolveTarget/FunsExternal.lean).
+Library models cover `memchr` and Option operations. Aeneas translates
+the static array of byte slices used for data bounds. The
+[data_bound proof](../verification/aeneas/LinkTargetBounds.lean) checks
+all nine spellings against the generated array and proves how the test
+controls the escape callback for arbitrary input bytes.
 The kernel [dependency audit](../verification/aeneas/LinkTargetProofs.lean)
 runs in the focused and full jobs.
 
