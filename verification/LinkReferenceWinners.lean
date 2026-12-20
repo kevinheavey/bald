@@ -22,7 +22,7 @@ def Sources (reg arc : List ByteArray) (setting : Option Nat) (i : Input) : Prop
 theorem sources {reg arc gc setting j}
     (ok : parseInputs reg arc gc setting .reference = .ok j) :
     Sources reg arc setting j.source.input := by
-  obtain ⟨⟨i,parts⟩,read,rest⟩ := bind_read ok
+  obtain ⟨⟨i,parts,absolute⟩,read,rest⟩ := bind_read ok
   obtain ⟨units,mapped,more⟩ := bind_read read
   obtain ⟨_,_,assembled⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
@@ -79,11 +79,12 @@ theorem Sources.member {reg arc setting i os o} (h : Sources reg arc setting i)
   exact .inr ⟨idx,_,f,file,read,raw,decl⟩
 
 def OriginDef (inputs : List ByteArray) (d : Defn) : Prop :=
-  ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (i : Nat) (sym : Symbol) (sec : Section),
+  ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (i : Nat) (sym : Symbol),
     inputs[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ Tables b f ∧
     f.symbols[i]? = some sym ∧ i < 2^32 ∧
-    f.sections[sym.sect]? = some sec ∧ SectionRow b sym.sect sec ∧
-    defines f sym ∧ Bounds f sym ∧ sym.value + sym.size ≤ sec.size ∧
+    defines f sym ∧ Bounds f sym ∧
+    (sym.sect = shnAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧
+      SectionRow b sym.sect sec ∧ sym.value + sym.size ≤ sec.size) ∧
     d = fromSymbol idx i sym
 
 theorem Sources.candidate {reg arc setting i os k d} (h : Sources reg arc setting i)
@@ -104,9 +105,10 @@ theorem Sources.candidate {reg arc setting i os k d} (h : Sources reg arc settin
   obtain ⟨index,sym,pos,yes,eq⟩ := (table.definition d).mp decl
   have limit := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp pos).choose table.2.2.2.1
   have bounds := table.2.2.2.2 index sym pos
-  obtain ⟨sec,atRow,fits⟩ := bounds.2 yes
-  exact .inr ⟨idx,b,f,index,sym,sec,slot,read,raw,pos,limit,atRow,raw.2.2.1 _ _ atRow,
-    yes,bounds,fits,eq.symm⟩
+  refine .inr ⟨idx,b,f,index,sym,slot,read,raw,pos,limit,yes,bounds,?_,eq.symm⟩
+  rcases (bounds.2 yes).2 with absolute | ⟨sec,atRow,fits⟩
+  · exact .inl absolute
+  exact .inr ⟨sec,atRow,raw.2.2.1 _ _ atRow,fits⟩
 
 theorem Sources.demand {reg arc setting i os r} (h : Sources reg arc setting i)
     (trace : Trace i.regular i.archive os) (m : r ∈ os.flatMap Object.refs) :
@@ -169,12 +171,12 @@ theorem size_origin {r : Request} {j : Job} {b : ByteArray} {l : Layout}
   change reads d.size at content
   obtain ⟨name,src⟩ := winner_origin ok win
   refine ⟨name,?_⟩
-  rcases src with ⟨v,assign,rfl⟩ | ⟨ms,archive,idx,src,f,i,sym,_,pos,read,raw,row,_,_,_,_,_,_,eq⟩
+  rcases src with ⟨v,assign,rfl⟩ | ⟨ms,archive,idx,src,f,i,sym,pos,read,raw,row,_,_,_,_,eq⟩
   · exact .inl ⟨assign,rfl,content⟩
   obtain ⟨st,strings,s,ty,span,ss,str,symbol,_⟩ := raw.symbol row
   refine .inr ⟨ms,idx,src,f,st,strings,i,sym,archive,pos,read,s,ty,span,ss,str,row,symbol,eq,?_⟩
   rw [eq] at content
   change reads sym.size at content
-  rwa [symbol.2.2.2.2.2] at content
+  rwa [symbol.2.2.2.2.2.2] at content
 
 end LinkReference

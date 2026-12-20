@@ -107,6 +107,14 @@ explicit placement witness, independently of symbol table recovery.
   archive member, or a command-line assignment. The input order and
   extraction order may differ. `size_origin` relates the loaded SIZE
   field to the actual eight-byte `st_size` of that winner.
+* [absolute_target](../verification/LinkReferenceAbsolute.lean)
+  traces each selected `SHN_ABS` definition to its input symbol. Its
+  address is the unmodified value in every placement. The loader reads
+  that value or the declared size with the relocation's addend and
+  place adjustment. Named absolute definitions survive in the output
+  directory. File markers (`STT_FILE`) never become addressable symbols.
+  GNU ld can omit local absolute labels under section GC. The external
+  audit permits that omission and checks all live bytes.
 * [size_bytes](../verification/LinkReferenceRuntime.lean) identifies the
   little-endian encoding of the winner's declared size plus the addend.
   `same_size_bytes` proves that these fields agree across placements,
@@ -228,7 +236,7 @@ formatting, inspection mode or the side effects of external lookups.
 The input profile covers regular ELF64 little-endian relocatables,
 nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 `.bss` NOBITS and dotted subsections, local and section-symbol references,
-default-visible global and weak references,
+default-visible global and weak references, absolute definitions,
 COMDAT, optional section GC, and x86-64 RELA types 64, PC32, PLT32,
 PC64, 32, 32S, SIZE32 and SIZE64. It requires a defined `_start`, resolved strong
 references, alignment dividing 4096 and an ELF program table fitting

@@ -8,12 +8,9 @@ set_option maxRecDepth 4096
 set_option maxHeartbeats 800000
 
 def defines (f : FileInfo) (sym : Symbol) : Bool :=
-  sym.sect != 0 && (sym.binding != 0 ||
+  if sym.sect == shnAbs then sym.binding != 0 || sym.kind != 4
+  else sym.sect != 0 && (sym.binding != 0 ||
     f.sections[sym.sect]?.any (fun sec => sec.flags &&& 2 != 0))
-
-def fromSymbol (file i : Nat) (sym : Symbol) : Defn :=
-  let k := if sym.binding = 0 then localKey file i else key sym.name
-  ⟨k,file*65536+sym.sect,sym.value,sym.binding == 2,sym.size⟩
 
 def demands (sym : Symbol) : Bool := sym.sect == 0 && sym.binding != 0
 
@@ -24,15 +21,30 @@ def declaration (file : Nat) (f : FileInfo) (row : Nat × Symbol) : Declaration 
 
 def Bounds (f : FileInfo) (sym : Symbol) : Prop :=
   (sym.binding = 0 ∨ (sym.binding = 1 ∨ sym.binding = 2) ∧ sym.name ≠ []) ∧
-  (defines f sym → ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size)
+  (defines f sym → sym.other = 0 ∧ (sym.sect = shnAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size))
 
-private theorem row_exact {file b f st i sym d}
-    (ok : readDeclaration file b .reference f st (i,sym) = .ok d) :
+private theorem row_exact {file f i sym d}
+    (ok : readDeclaration file .reference f (i,sym) = .ok d) :
     declaration file f (i,sym) = d ∧ Bounds f sym := by
   dsimp only [readDeclaration] at ok
+  have mode : (ReadMode.reference == .reference) = true := rfl
   split at ok
   · rename_i loc
     have local' := beq_iff_eq.mp loc
+    split at ok
+    · rename_i absolute
+      have sh : sym.sect = shnAbs := by simpa [mode] using absolute
+      split at ok
+      · rename_i label
+        simp [pure,Except.pure] at ok
+        simp [declaration,defines,demands,Bounds,local',sh,beq_iff_eq.mp label,ok.symm]
+      · rename_i constant
+        obtain ⟨_,check,last⟩ := bind_read ok
+        have other := beq_iff_eq.mp ((Bool.and_eq_true _ _).mp (checked check)).2
+        simp [pure,Except.pure] at last
+        simp [declaration,defines,demands,Bounds,local',sh,other,show sym.kind ≠ 4 by simpa using constant,last.symm]
+    rename_i ordinary
+    have nonabs : sym.sect ≠ shnAbs := by simpa [mode] using ordinary
     split at ok
     · rename_i positive
       have nonzero := bne_iff_ne.mp ((Bool.and_eq_true _ _).mp positive).2
@@ -44,23 +56,22 @@ private theorem row_exact {file b f st i sym d}
           have fit := checked test
           simp only [Bool.and_eq_true,decide_eq_true_eq] at fit
           simp only [pure,Except.pure,Except.ok.injEq] at last
-          refine ⟨?_,.inl local',fun _ => ⟨sec,member,fit.1.1.2⟩⟩
-          simp [declaration,defines,demands,fromSymbol,local',nonzero,member,alloc,last]
+          refine ⟨?_,.inl local',fun _ => ⟨beq_iff_eq.mp fit.2,.inr ⟨sec,member,fit.1.1.2⟩⟩⟩
+          simp [declaration,defines,demands,local',nonzero,nonabs,member,alloc,last]
         · rename_i skip
           simp [pure,Except.pure] at ok
-          simp [declaration,defines,demands,Bounds,local',member,skip,ok.symm]
+          simp [declaration,defines,demands,Bounds,local',nonabs,member,skip,ok.symm]
       · rename_i miss
         have absent : f.sections[sym.sect]? = none := by
           cases h : f.sections[sym.sect]? with
           | none => rfl
           | some sec => exact False.elim (miss sec h)
         simp [pure,Except.pure] at ok
-        simp [declaration,defines,demands,Bounds,local',absent,ok.symm]
+        simp [declaration,defines,demands,Bounds,local',nonabs,absent,ok.symm]
     · rename_i zero
-      have empty : sym.sect = 0 := by
-        simpa [show (ReadMode.reference == .reference) = true by rfl] using zero
+      have empty : sym.sect = 0 := by simpa [mode] using zero
       simp [pure,Except.pure] at ok
-      simp [declaration,defines,demands,Bounds,local',empty,ok.symm]
+      simp [declaration,defines,demands,Bounds,local',empty,shnAbs,ok.symm]
   · rename_i notLoc
     have global : sym.binding ≠ 0 := by simpa using notLoc
     obtain ⟨_,check,next⟩ := bind_read ok
@@ -71,20 +82,28 @@ private theorem row_exact {file b f st i sym d}
     · rename_i undef
       have idx := beq_iff_eq.mp undef
       simp [pure,Except.pure] at next
-      refine ⟨?_,.inr binding,by simp [defines,idx]⟩
-      simp [declaration,defines,demands,global,idx,next.symm]
+      refine ⟨?_,.inr binding,by simp [defines,idx,shnAbs]⟩
+      simp [declaration,defines,demands,global,idx,shnAbs,next.symm]
     · rename_i nonzero
+      have idx : sym.sect ≠ 0 := by simpa using nonzero
+      split at next
+      · rename_i constant
+        have sh : sym.sect = shnAbs := by simpa [mode] using constant
+        simp [pure,Except.pure] at next
+        refine ⟨?_,.inr binding,fun _ => ⟨ordinary.1.2,.inl sh⟩⟩
+        simp [declaration,defines,demands,global,sh,shnAbs,next.symm]
+      rename_i sect
+      have nonabs : sym.sect ≠ shnAbs := by simpa [mode] using sect
       split at next <;> try contradiction
       rename_i sec member
       obtain ⟨_,test,last⟩ := bind_read next
       have fit := of_decide_eq_true (checked test)
       simp [pure,Except.pure] at last
-      refine ⟨?_,.inr binding,fun _ => ⟨sec,member,fit⟩⟩
-      have idx : sym.sect ≠ 0 := by simpa using nonzero
-      simp [declaration,defines,demands,fromSymbol,global,idx,last.symm]
+      refine ⟨?_,.inr binding,fun _ => ⟨ordinary.1.2,.inr ⟨sec,member,fit⟩⟩⟩
+      simp [declaration,defines,demands,global,idx,nonabs,last.symm]
 
-private theorem read_declarations {file b f st rows} {xs : List (Nat × Symbol)}
-    (ok : xs.mapM (readDeclaration file b .reference f st) = .ok rows) :
+private theorem read_declarations {file f rows} {xs : List (Nat × Symbol)}
+    (ok : xs.mapM (readDeclaration file .reference f) = .ok rows) :
     rows = xs.map (declaration file f) ∧ ∀ row ∈ xs, Bounds f row.2 := by
   induction xs generalizing rows with
   | nil => simp [pure,Except.pure] at ok; simp [ok]

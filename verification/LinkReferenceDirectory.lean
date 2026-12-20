@@ -11,7 +11,7 @@ def SectionHeader.sectionAt (h : SectionHeader) (i : Nat) : Section :=
   ⟨i,h.kind,h.flags,h.start,h.size,h.link,h.info,h.stride⟩
 
 def Symbol.decoded (s : Symbol) : Objects.Symbol :=
-  ⟨s.name,s.shndx,s.info/16,s.value,s.size⟩
+  ⟨s.name,s.shndx,s.info,0,s.value,s.size⟩
 
 namespace OutputTables
 variable {b : ByteArray} {t : OutputTables}
@@ -113,9 +113,9 @@ theorem symbol_row {i : Nat} {s : Symbol} (ok : Present b t.cells) (space : t.sh
   change (do
     let n ← nameAt b t.strings (number b (t.symoff+i*24) 4)
     pure (Objects.Symbol.mk n (number b (t.symoff+i*24+6) 2)
-      (number b (t.symoff+i*24+4) 1 / 16)
+      (number b (t.symoff+i*24+4) 1) (number b (t.symoff+i*24+5) 1)
       (number b (t.symoff+i*24+8) 8) (number b (t.symoff+i*24+16) 8))) = _
-  rw [name,text,shndx,info,addr,size]
+  rw [name,text,shndx,info,other,addr,size]
   rfl
 
 theorem section_name {i : Nat} {h : SectionHeader} (ok : Present b t.cells)

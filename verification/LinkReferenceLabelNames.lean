@@ -1,3 +1,4 @@
+import LinkReferenceConstants
 import LinkReferenceTables
 import LinkReferencePool
 
@@ -51,12 +52,20 @@ theorem slot_names {r : Request} {j : Job} (ok : prepare r = .ok j) {s : Slot}
 theorem label_names {r : Request} {j : Job} (ok : prepare r = .ok j)
     {sym : Symbol} (m : sym ∈ labels j) : 0 ∉ sym.name := by
   rcases List.mem_append.mp m with m | assign
-  · obtain ⟨⟨i,s⟩,slot,label⟩ := List.mem_flatMap.mp m
-    obtain ⟨⟨raw,info⟩,mem,eq⟩ := List.mem_filterMap.mp label
-    dsimp only at eq
+  · rcases List.mem_append.mp m with m | constant
+    · obtain ⟨⟨i,s⟩,slot,label⟩ := List.mem_flatMap.mp m
+      obtain ⟨⟨raw,info⟩,mem,eq⟩ := List.mem_filterMap.mp label
+      dsimp only at eq
+      split at eq <;> try contradiction
+      cases eq
+      exact (slot_names ok (List.snd_mem_of_mem_indexed slot)).2 _ mem
+    obtain ⟨a,mem,eq⟩ := List.mem_filterMap.mp constant
     split at eq <;> try contradiction
     cases eq
-    exact (slot_names ok (List.snd_mem_of_mem_indexed slot)).2 _ mem
+    obtain ⟨_,_,parsed⟩ := prepared_inputs ok
+    obtain ⟨_,_,_,_,_,file,row,_⟩ := ((parse_constants parsed a).mp mem).1
+    obtain ⟨_,_,_,_,_,_,_,raw,_⟩ := (tables file).symbol row
+    exact no_nul raw.2.1
   split at assign <;> try contradiction
   simp only [List.mem_singleton] at assign
   subst sym

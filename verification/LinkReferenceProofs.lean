@@ -1,3 +1,4 @@
+import LinkReferenceAbsolute
 import Lean
 import LinkReferenceBytes
 import LinkReferenceRefinement
@@ -16,6 +17,7 @@ run_cmd do
       ``pool_read, ``output_symbol, ``OutputTables.read_sections,
       ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
       ``live_binding, ``site_origin, ``missing_weak,
+      ``absolute_target, ``absolute_bytes, ``absolute_directory, ``LinkObjects.parse_constants,
       ``LinkObjects.Sources.unique, ``LinkObjects.Sources.disjoint, ``absent_parts,
       ``input_declarations, ``winner_origin, ``size_origin, ``LinkObjects.Declarations.definition,
       ``LinkObjects.Declarations.reference, ``LinkObjects.Sources.candidate, ``LinkObjects.Sources.demand,

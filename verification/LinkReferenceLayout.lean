@@ -92,7 +92,7 @@ def slots (j : Job) := assign (beginAt j) (beginAt j) j.parts
 def endAt (j : Job) := extent Part.size (beginAt j) j.parts
 def fileEnd (j : Job) := extent fileSize (beginAt j) j.parts
 def layout (j : Job) : Layout :=
-  (slots j).map Slot.base ++ if j.setting.isSome then [⟨0,0,0⟩] else []
+  (slots j).map Slot.base ++ j.absoluteBases
 
 theorem layout_exact (j : Job) :
     (slots j).map Slot.part = j.parts ∧
@@ -137,7 +137,7 @@ instance (l : Layout) (p q : Part) : Decidable (Apart l p q) := by
 /-- Distinct zero-initialized objects must keep distinct identities, even
 when they contain no file-backed sites. Absolute symbols use base zero. -/
 def Positioned (j : Job) (l : Layout) :=
-  (j.setting.isSome → atId l 0 = ⟨0,0,0⟩) ∧
+  (∀ id ∈ j.absoluteIds, atId l id = ⟨id,0,0⟩) ∧
   (∀ p ∈ j.parts, atId l p.block.id ∈ l) ∧ j.parts.Pairwise (Apart l)
 
 instance (j : Job) (l : Layout) : Decidable (Positioned j l) := by
@@ -147,10 +147,10 @@ instance (j : Job) (l : Layout) : Decidable (Positioned j l) := by
 theorem positioned {j : Job} (placed : covered j.source (layout j)) :
     Positioned j (layout j) := by
   refine ⟨?_,?_,?_⟩
-  · intro abs
+  · intro id abs
     have distinct := of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1
-    apply lookup_base (b := ⟨0,0,0⟩) distinct
-    exact List.mem_append_right _ (by simp [abs])
+    apply lookup_base (b := ⟨id,0,0⟩) distinct
+    exact List.mem_append_right _ (List.mem_map_of_mem abs)
   · intro p part
     rw [← (layout_exact j).1] at part
     obtain ⟨s,m,rfl⟩ := List.mem_map.mp part

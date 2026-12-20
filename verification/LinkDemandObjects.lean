@@ -29,7 +29,7 @@ def decode (files : List ByteArray) : ResultOf Decoded := do
   let ids := (kept s (lookup input)).map Block.id
   need (ids.contains start.sectionId) "entry section missing"
   let live := parts.filter fun p => ids.contains p.block.id
-  return ⟨⟨s,live,start,none⟩,us.map Prod.snd⟩
+  return ⟨⟨s,live,start,none,[]⟩,us.map Prod.snd⟩
 
 def unique {α : Type} : List α → Option α
   | [x] => some x

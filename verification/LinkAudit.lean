@@ -42,12 +42,21 @@ def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Jo
   let ps := (List.range n).map (fun i => header b 8 (start + i*56))
   need (layoutOk ps b.size && ps.all (fun seg => seg.kind != 2 && seg.kind != 3))
     "expected static PT_LOAD layout"
-  let mut layout := []
+  let mut layout := j.absoluteBases
   if let some value := j.setting then
     let [a] := f.symbols.toList.filter (fun s => s.name == settingName)
       | throw "missing absolute assignment"
     need (a.sect == 0xfff1 && a.binding == 1 && a.value == value) "stale absolute assignment"
-    layout := [Base.mk 0 0 0]
+  for a in j.absolute do
+    let sym := a.symbol
+    if sym.name.isEmpty then continue
+    let choices := f.symbols.toList.filter (fun s =>
+      s.name == sym.name && s.sect == shnAbs && s.binding == sym.binding)
+    -- GNU ld may discard local absolute labels along with their file's last section.
+    if j.source.gc && sym.binding == 0 && choices.isEmpty then continue
+    need ((sym.binding == 0 || choices.length == 1) &&
+      choices.any (fun s => s.value == sym.value && s.size == sym.size))
+      "stale absolute definition"
   for p in j.parts do
     let a ← locate j p f
     let some idx := ps.findIdx? (resident a) | throw "missing load segment"

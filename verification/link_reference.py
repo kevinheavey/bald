@@ -303,7 +303,45 @@ def check(ref, producers):
     run("ar", "rcs", "long-members.a", long_leaf, local_only, long_caller, dead)
     run("ar", "rcs", "empty.a")
     run("ar", "rcs", "locals-only.a", local_only)
+    prices = assemble("prices", """
+        .globl choose
+        choose: mov $price,%eax
+          movabs $absolute_fields,%rdx
+          ret
+        .data
+        .global absolute_fields
+        absolute_fields:
+          .quad price + 2
+          .long price - .
+          .reloc .,R_X86_64_SIZE32,price+6
+          .long 0
+          .reloc .,R_X86_64_SIZE64,price+7
+          .quad 0
+    """)
+
+    def absolute(file, binding, value, length):
+        return assemble(file, f"""
+            .file "{file}.s"
+            {binding} price
+            .type price,@object
+            .set price,{value}
+            .size price,{length}
+            .local adjustment_{file}
+            .set adjustment_{file},{value}-3
+            .type adjustment_{file},@object
+            .size adjustment_{file},6
+        """)
+
+    quotation = absolute("quote", ".global", 87, 13)
+    estimate = absolute("estimate", ".weak", 59, 27)
+    rejected_quote = absolute("rejected_quote", ".global", 99, 7)
+    run("ar", "rcs", "quotes.a", quotation, rejected_quote)
     cases = [
+        ("absolute", 87, [start, prices, quotation], []),
+        ("absolute-weak", 59, [start, prices, estimate], []),
+        ("absolute-override", 87, [start, prices, estimate, quotation], []),
+        ("absolute-archive", 87, [start, prices, "quotes.a"], ["--gc-sections"]),
+        ("absolute-lazy", 59, [start, prices, estimate, "quotes.a"], []),
         ("extended", 29, [start, "long-members.a"], []),
         ("no-members", 17, [start, strong, "empty.a"], []),
         ("no-exports", 17, [start, strong, "locals-only.a"], []),
@@ -353,6 +391,30 @@ def check(ref, producers):
         table = symbols(path)
         require("unused" not in table, "archive extraction or GC retained a dead definition")
         run(ref, "--audit", path, *inputs)
+        if case.startswith("absolute"):
+            require(table["price"][0] == code and "adjustment_rejected_quote" not in table,
+                    "wrong absolute binding or archive membership")
+            require(("adjustment_quote" in table) == (quotation in inputs or case == "absolute-archive"),
+                    "missing or unselected local absolute")
+            require(("adjustment_estimate" in table) == (estimate in inputs), "wrong local absolute symbols")
+            length = 13 if code == 87 else 27
+            site = table["absolute_fields"][0]
+            offset = at(data, site)
+            expected = struct.pack("<QiIQ", code+2, code-(site+8), length+6, length+7)
+            require(data[offset:offset+len(expected)] == expected, "wrong absolute operands")
+            changed = bytearray(data)
+            redirect_symbol(changed, "price", code+1)
+            Path("bad").write_bytes(changed)
+            run(ref, "--check", "bad", *inputs, failure="image does not satisfy")
+            run(ref, "--audit", "bad", *inputs, failure="stale absolute definition")
+            rejected += 2
+            for i in [0, 8, 12, 16]:
+                damaged = bytearray(data)
+                damaged[offset+i] ^= 1
+                Path("bad").write_bytes(damaged)
+                run(ref, "--check", "bad", *inputs, failure="image does not satisfy")
+                run(ref, "--audit", "bad", *inputs, failure="observed bytes")
+                rejected += 2
         if case.startswith("optional-"):
             resolved = code == 30
             require(("maybe" in table) == resolved, "wrong weak binding")
@@ -579,6 +641,7 @@ def check(ref, producers):
     truncated[base+size-1] = 65
     Path("no-terminator.o").write_bytes(truncated)
     for args, reason in [
+        ([start, prices, quotation, rejected_quote], "duplicate definition"),
         ([start, optional, missing], "unresolved symbol"),
         ([start, ask, "no-terminator.o"], "unterminated symbol name"),
         ([start, too_big, small], "unrepresentable"),

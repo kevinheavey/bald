@@ -28,9 +28,13 @@ structure Section where
 structure Symbol where
   name : List Nat
   sect : Nat
-  binding : Nat
+  info : Nat
+  other : Nat
   value : Nat
   size : Nat
+
+def Symbol.binding (s : Symbol) := s.info / 16
+def Symbol.kind (s : Symbol) := s.info % 16
 
 structure FileInfo where
   sections : Array Section
@@ -61,7 +65,7 @@ def readSymbol (b : ByteArray) (w : Nat) (st strings : Section) (i : Nat) : Chec
   let p := st.start + i*(if w == 4 then 16 else 24)
   let info := if w == 4 then p+12 else p+4
   let name ← nameAt b strings (number b p 4)
-  return ⟨name,number b (info+2) 2,number b info 1 / 16,
+  return ⟨name,number b (info+2) 2,number b info 1,number b (info+1) 1,
     number b (p+w) w,number b (p+2*w) w⟩
 
 def readInfoAs (w : Nat) (kind : Nat) (b : ByteArray) : Except String FileInfo := do

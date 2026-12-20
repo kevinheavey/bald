@@ -37,9 +37,27 @@ structure Part where
 
 def Part.labels (p : Part) := p.symbols.map Prod.fst
 
+def shnAbs := 0xfff1
+
+def fromSymbol (file i : Nat) (sym : Symbol) : Defn :=
+  let k := if sym.binding = 0 then localKey file i else key sym.name
+  ⟨k,file*65536+sym.sect,sym.value,sym.binding == 2,sym.size⟩
+
+/-- A non-file SHN_ABS symbol retains a file-qualified identity for
+winner selection and a zero base for address arithmetic. -/
+structure Absolute where
+  defn : Defn
+  symbol : Symbol
+
+def constants (file : Nat) (f : FileInfo) :=
+  f.symbols.toList.indexed.filterMap fun (i,s) =>
+    if s.sect == shnAbs && s.kind != 4 then some (Absolute.mk (fromSymbol file i s) s)
+    else none
+
 structure UnitFile where
   object : Object
   parts : List Part
+  absolute : List Absolute
 
 def kindOf : Nat → ResultOf Kind
   | 1 => return .abs64
@@ -89,7 +107,8 @@ theorem classify_exact (mode id off kind k addend weakUndef) :
 def rowKey (mode : ReadMode) (idx : Nat) (file : FileInfo) (index : Nat) (sym : Symbol) :
     ResultOf Nat :=
   if sym.binding == 0 && mode == .reference then do
-    need (index != 0 && index < 2^32 && sym.sect > 0 && sym.sect < file.sections.size)
+    need (index != 0 && index < 2^32 && sym.sect > 0 && (sym.sect < file.sections.size ||
+      (sym.sect == shnAbs && sym.kind != 4)))
       "invalid local target"
     pure (localKey idx index)
   else do
@@ -141,29 +160,32 @@ structure Metadata where
 
 abbrev Declaration := Option Defn × Option Ref
 
-def readDeclaration (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
-    (table : Section) (row : Nat × Symbol) : ResultOf Declaration := do
+def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × Symbol) : ResultOf Declaration := do
   let (i,sym) := row
-  let info := table.start + i*24
-  let id := idx * 65536 + sym.sect
+  let defn := fromSymbol idx i sym
   if sym.binding == 0 then
+    if mode == .reference && sym.sect == shnAbs then
+      if sym.kind == 4 then return (none,none)
+      need (i > 0 && sym.kind ≤ 2 && sym.other == 0) "unsupported local absolute"
+      return (some defn,none)
     if mode == .reference && sym.sect != 0 then
       if let some sec := f.sections[sym.sect]? then
         if sec.flags &&& 2 != 0 then
           need (i > 0 && sym.value + sym.size ≤ sec.size &&
-            number b (info+4) 1 % 16 ≤ 3 && number b (info+5) 1 == 0)
+            sym.kind ≤ 3 && sym.other == 0)
             "unsupported local symbol"
-          return (some ⟨localKey idx i,id,sym.value,false,sym.size⟩,none)
+          return (some defn,none)
     return (none,none)
   need ((sym.binding == 1 || sym.binding == 2) && !sym.name.isEmpty &&
-    number b (info+5) 1 == 0 && number b (info+4) 1 % 16 ≤ 2)
+    sym.other == 0 && sym.kind ≤ 2)
     "expected ordinary default-visible name"
   let k := key sym.name
   let weak := sym.binding == 2
   if sym.sect == 0 then return (none,some ⟨k,weak⟩)
+  if mode == .reference && sym.sect == shnAbs then return (some defn,none)
   let some sec := f.sections[sym.sect]? | throw "bad definition section"
   need (sym.value + sym.size ≤ sec.size) "out-of-section symbol"
-  return (some ⟨k,id,sym.value,weak,sym.size⟩,none)
+  return (some defn,none)
 
 def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : ResultOf Metadata := do
   let some strings := f.sections[number b 62 2]? | throw "missing section names"
@@ -182,7 +204,7 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : Resu
     groups := Group.mk (key sym.name) ids :: groups
   let some table := f.sections[f.table]? | throw "missing symtab"
   need (f.symbols.size ≤ 2^32) "symbol table too large"
-  let rows ← f.symbols.toList.indexed.mapM (readDeclaration idx b mode f table)
+  let rows ← f.symbols.toList.indexed.mapM (readDeclaration idx mode f)
   let obj : Object := ⟨groups.reverse,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx⟩
   return ⟨obj,strings,table⟩
 
@@ -211,7 +233,7 @@ def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) :
   let md ← metadata idx b mode f
   let rows ← f.sections.toList.mapM (readPart idx b mode f md)
   let pairs := rows.filterMap id
-  return (⟨md.object,pairs.map Prod.fst⟩, pairs.flatMap Prod.snd)
+  return (⟨md.object,pairs.map Prod.fst,constants idx f⟩, pairs.flatMap Prod.snd)
 
 /-- The ordinary certificate has no size oracle. Keep rejecting these
 inputs unless the caller uses both results of readUnit. -/
@@ -225,9 +247,16 @@ structure Job where
   parts : List Part
   start : Defn
   setting : Option Nat
+  absolute : List Absolute
+
+def Job.absoluteIds (j : Job) :=
+  (j.setting.toList.map (fun _ => 0) ++ j.absolute.map (fun a : Absolute => a.defn.sectionId)).eraseDups
+
+def Job.absoluteBases (j : Job) : Layout :=
+  j.absoluteIds.map (fun id => ⟨id,0,0⟩)
 
 def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode := .certificate) :
-    ResultOf (Input × List Part) := do
+    ResultOf (Input × List Part × List Absolute) := do
   let units ← (reg ++ arc).indexed.mapM fun (j,b) => unitFile j b mode
   let objs := units.map UnitFile.object
   -- Section zero is reserved for optional absolute assignments.
@@ -238,11 +267,13 @@ def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode :=
   -- The history profile requires an indexed provider from each member.
   -- File slots identify unindexed members in the reference profile.
   need (mode == .reference || i.archive.all fun o => !o.defs.isEmpty) "empty archive index member"
-  return (i, units.flatMap UnitFile.parts)
+  let absolute := (units.flatMap UnitFile.absolute).filter fun a =>
+    decide (lookup i a.defn.key = some a.defn)
+  return (i, units.flatMap UnitFile.parts, absolute)
 
 def parseInputs (reg arc : List ByteArray) (gc : Bool) (setting : Option Nat)
     (mode : ReadMode := .certificate) : ResultOf Job := do
-  let (i, parts) ← decode reg arc setting mode
+  let (i, parts, absolute) ← decode reg arc setting mode
   need (valid i) "unresolved symbol or duplicate definition"
   let some d := lookup i entry | throw "entry missing"
   let s : Source := ⟨i, parts.map Part.block, [d.sectionId], gc⟩
@@ -253,8 +284,9 @@ def parseInputs (reg arc : List ByteArray) (gc : Bool) (setting : Option Nat)
       match a.key with
       | none => true
       | some k => match lookup i k with
-        | some t => t.sectionId == 0 || ids.contains t.sectionId
+        | some t => t.sectionId == 0 || ids.contains t.sectionId ||
+            absolute.any (fun sym => sym.defn.sectionId == t.sectionId)
         | none => mode == .reference && a.weakUndef)) "missing live target"
-  return ⟨s,active,d,setting⟩
+  return ⟨s,active,d,setting,absolute⟩
 
 end LinkObjects

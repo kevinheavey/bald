@@ -157,11 +157,11 @@ theorem parse_origin {reg arc gc setting j}
     j.parts.map Part.block = kept j.source (oracle j.source.input) ∧
     Accounted (reg ++ arc) j ∧
     ∀ p ∈ j.parts, ∃ idx b f s, Origin (reg ++ arc) p idx b f s := by
-  obtain ⟨⟨i,parts⟩,read,rest⟩ := bind_read ok
+  obtain ⟨⟨i,parts,absolute⟩,read,rest⟩ := bind_read ok
   obtain ⟨units,mapped,more⟩ := bind_read read
   obtain ⟨_,_,assembled⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
-  have eq := assembled.2
+  have eq := assembled.2.1
   subst parts
   obtain ⟨_,_,next⟩ := bind_read rest
   split at next <;> try contradiction

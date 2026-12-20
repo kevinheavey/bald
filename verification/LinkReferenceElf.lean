@@ -74,9 +74,14 @@ def sectionLabels (j : Job) : List Symbol :=
         some (Symbol.mk sym.name info (i+1) (s.base.address+sym.value) sym.size)
       else none
 
+def absolutes (j : Job) : List Symbol :=
+  j.absolute.filterMap fun a =>
+    if a.symbol.name.isEmpty then none
+    else some (Symbol.mk a.symbol.name a.symbol.info shnAbs a.symbol.value a.symbol.size)
+
 def labels (j : Job) : List Symbol :=
-  sectionLabels j ++ match j.setting with
-    | some x => [⟨settingName,16,0xfff1,x,0⟩]
+  sectionLabels j ++ absolutes j ++ match j.setting with
+    | some x => [⟨settingName,16,shnAbs,x,0⟩]
     | none => []
 
 /-- Only cells before the first load contribution or after the last

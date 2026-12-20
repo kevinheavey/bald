@@ -39,7 +39,7 @@ def SymbolRow (b : ByteArray) (st strings : Section) (i : Nat) (sym : Symbol) : 
   let p := st.start + i*24
   p+24 ≤ st.start+st.size ∧
     StringBytes b (strings.start + number b p 4) (strings.start + strings.size) sym.name ∧
-    sym.sect = number b (p+6) 2 ∧ sym.binding = number b (p+4) 1 / 16 ∧
+    sym.sect = number b (p+6) 2 ∧ sym.info = number b (p+4) 1 ∧ sym.other = number b (p+5) 1 ∧
     sym.value = number b (p+8) 8 ∧ sym.size = number b (p+16) 8
 
 def Tables (b : ByteArray) (f : FileInfo) : Prop :=
@@ -57,7 +57,7 @@ private theorem symbol_row {b st strings i sym}
   obtain ⟨name,read,eq⟩ := bind_read ok
   simp only [pure,Except.pure,Except.ok.injEq] at eq
   subst sym
-  exact ⟨by omega,string_iff.mp read,rfl,rfl,rfl,rfl⟩
+  exact ⟨by omega,string_iff.mp read,rfl,rfl,rfl,rfl,rfl⟩
 
 private def directory (b : ByteArray) :=
   (List.range (number b 60 2)).toArray.map fun i =>
