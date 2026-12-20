@@ -384,10 +384,11 @@ impl NameHashContext {
 fn os_random(buf: &mut [u8]) -> bool {
     #[cfg(target_os = "linux")]
     {
-        // Keep glibc's vDSO fast path without a first-call symbol probe.
-        // SAFETY: the slice is writable for its length. Reject short reads
-        // just like errors, so no partially initialized key is accepted.
-        unsafe { libc::getrandom(buf.as_mut_ptr().cast(), buf.len(), 0) == buf.len() as isize }
+        use rustix::rand::{GetRandomFlags, getrandom};
+        // Use one request. A short read leaves the confirmation keys
+        // incomplete, so the caller must take the same fallback as on error.
+        let len = buf.len();
+        getrandom(buf, GetRandomFlags::empty()) == Ok(len)
     }
     #[cfg(not(target_os = "linux"))]
     {

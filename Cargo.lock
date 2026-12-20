@@ -6515,6 +6515,7 @@ dependencies = [
  "fearless_simd",
  "getrandom",
  "libc",
+ "rustix",
  "windows-sys",
 ]
 
