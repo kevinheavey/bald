@@ -389,11 +389,11 @@ theorem independent (gnu : Bool) (input a b left right : ByteArray) (o : Object)
     (size : a.size = b.size)
     (rest : ∀ i, (∀ s ∈ areas l, i < s.off ∨ s.off+s.size ≤ i) →
       bytes a i = bytes b i)
-    (ha : Flow.batch a (job gnu input a o l us).ops = some left)
-    (hb : Flow.batch b (job gnu input b o l us).ops = some right) :
+    (ha : Relr.ByteStore.batch a (job gnu input a o l us).ops = some left)
+    (hb : Relr.ByteStore.batch b (job gnu input b o l us).ops = some right) :
     left.size = right.size ∧ bytes left = bytes right := by
-  obtain ⟨ls,le⟩ := batchExact _ _ _ ha
-  obtain ⟨rs,re⟩ := batchExact _ _ _ hb
+  obtain ⟨ls,le⟩ := Relr.ByteStore.batchExact _ _ _ ha
+  obtain ⟨rs,re⟩ := Relr.ByteStore.batchExact _ _ _ hb
   have ops : (job gnu input a o l us).ops = (job gnu input b o l us).ops := by
     simp only [Job.ops,Job.actual,job,size]
   refine ⟨ls.trans (size.trans rs.symm),?_⟩

@@ -444,11 +444,11 @@ theorem independent (input a b left right : ByteArray) (o : Object) (l : Layout)
     (size : a.size = b.size)
     (rest : ∀ i, (∀ s ∈ [l.text,l.rela,l.got,l.dataSec,l.imports,l.strings], i < s.off ∨ s.off+s.size ≤ i) →
       bytes a i = bytes b i)
-    (ha : Flow.batch a (job input a o l us).ops = some left)
-    (hb : Flow.batch b (job input b o l us).ops = some right) :
+    (ha : Relr.ByteStore.batch a (job input a o l us).ops = some left)
+    (hb : Relr.ByteStore.batch b (job input b o l us).ops = some right) :
     left.size = right.size ∧ bytes left = bytes right := by
-  obtain ⟨ls,le⟩ := batchExact _ _ _ ha
-  obtain ⟨rs,re⟩ := batchExact _ _ _ hb
+  obtain ⟨ls,le⟩ := Relr.ByteStore.batchExact _ _ _ ha
+  obtain ⟨rs,re⟩ := Relr.ByteStore.batchExact _ _ _ hb
   have ops : (job input a o l us).ops = (job input b o l us).ops := by
     simp only [Job.ops,Job.actual,job,size]
   refine ⟨ls.trans (size.trans rs.symm),?_⟩

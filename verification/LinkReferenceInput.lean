@@ -1,0 +1,137 @@
+import LinkReferenceLoad
+import LinkAr
+
+/-! Closed, ordered inputs to the Linux x86-64 reference link. Reject
+unsupported semantics rather than silently omit a live contribution. -/
+namespace LinkReference
+open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
+
+structure Request where
+  regular : List ByteArray
+  archive : Option ByteArray := none
+  gc : Bool := false
+  setting : Option Nat := none
+
+private def ordinary (n : List Nat) (flags kind : Nat) : Bool :=
+  let name := String.mk (n.map Char.ofNat)
+  let family := fun (base : String) => name == base || name.startsWith (base ++ ".")
+  match flags &&& 7, kind with
+  | 6, 1 => family ".text"
+  | 2, 1 => family ".rodata"
+  | 3, 1 => family ".data"
+  | 3, 8 => family ".bss"
+  | _, _ => false
+
+/-- The older reader allows unwind data checked by a separate pass.
+This producer supports only ordinary loadable sections. Even a request
+for an executable stack in an unselected input is outside this profile. -/
+private def inspect (b : ByteArray) (gc : Bool) : ResultOf Unit := do
+  let f ← readInfoAs 8 1 b
+  let some strings := f.sections[number b 62 2]? | throw "no section names"
+  need (strings.kind == 3 && strings.start + strings.size ≤ b.size) "bad section names"
+  for s in f.sections do
+    let atHeader := number b 40 8 + s.index*64
+    let name ← nameAt b strings (number b atHeader 4)
+    if name == ".note.GNU-stack".toList.map Char.toNat then
+      need (s.flags == 0 && s.size == 0) "unsupported stack request"
+    if s.kind == 17 && gc then
+      -- Whole-group GC requires keeping every sibling, even without
+      -- a relocation edge. Here only one allocated member may be live.
+      let mut n := 0
+      for i in [1:s.size/4] do
+        let some t := f.sections[number b (s.start+i*4) 4]? | throw "bad member"
+        if t.flags &&& 2 != 0 && t.size > 0 then n := n+1
+      need (n ≤ 1) "multi-section COMDAT with GC"
+    if s.flags &&& 2 != 0 && s.size > 0 then
+      let a := number b (atHeader+48) 8
+      need ((s.flags &&& 0x207) == s.flags && ordinary name s.flags s.kind)
+        "expected ordinary .text, .rodata, .data or zero-fill .bss"
+      need (a == 0 || page % a == 0) "alignment exceeds one page"
+    if s.kind == 4 || s.kind == 9 then
+      need (s.info > 0 && s.info < f.sections.size) "bad relocation target"
+
+def Contained (j : Job) :=
+  ∀ a ∈ sites j.source (oracle j.source.input),
+    ∃ p ∈ j.parts, p.block.id = a.owner ∧ p.zeroFill = false ∧ a.offset + a.kind.form.width ≤ p.size
+
+instance (j : Job) : Decidable (Contained j) := by
+  unfold Contained
+  infer_instance
+
+/-- A condition on the decoded source, checked before allocating an image. -/
+def Supported (j : Job) :=
+  origin + endAt j < 2^47 ∧
+  56 * (j.parts.length + 2) ≤ 65536 ∧
+  (∃ p ∈ j.parts, p.block.id = j.start.sectionId ∧
+    partPermissions p = 5 ∧ p.zeroFill = false ∧ j.start.value < p.size) ∧
+  (∀ p ∈ j.parts, (partPermissions p = 4 ∨ partPermissions p = 5 ∨ partPermissions p = 6) ∧
+    max 1 p.alignment ∣ page) ∧
+  (directory j).size ≤ Relr.Mapping.limit ∧ Contained j
+
+instance (j : Job) : Decidable (Supported j) := by
+  unfold Supported
+  infer_instance
+
+private def decode (r : Request) : ResultOf Job := do
+  need (!r.regular.isEmpty) "missing input objects"
+  let members ← match r.archive with
+    | none => pure []
+    | some b => archiveMembers b r.regular.length .reference
+  for b in r.regular ++ members do inspect b r.gc
+  parseInputs r.regular members r.gc r.setting .reference
+
+def prepare (r : Request) : ResultOf Job := do
+  let j ← decode r
+  if Supported j then return j
+  else throw "invalid executable entry or load limit"
+
+theorem supported {r : Request} {j : Job} (ok : prepare r = .ok j) : Supported j := by
+  cases h : decode r with
+  | error => simp [prepare,h,Bind.bind,Except.bind] at ok
+  | ok job =>
+    simp only [prepare,h,Bind.bind,Except.bind,pure,Except.pure] at ok
+    split at ok
+    · cases ok
+      assumption
+    · contradiction
+
+def link (r : Request) : ResultOf ByteArray := do
+  let j ← prepare r
+  let some b := build j | throw "unrepresentable layout or relocation"
+  return b
+
+def check (r : Request) (b : ByteArray) : Bool :=
+  match prepare r with
+  | .error _ => false
+  | .ok j => validate j b
+
+def ValidLink (r : Request) (b : ByteArray) :=
+  ∃ j, prepare r = .ok j ∧ Executable j b
+
+theorem check_iff (r : Request) (b : ByteArray) :
+    check r b = true ↔ ValidLink r b := by
+  cases h : prepare r <;> simp [check,ValidLink,h,validate_iff]
+
+theorem link_iff (r : Request) (b : ByteArray) :
+    link r = .ok b ↔ ∃ j, prepare r = .ok j ∧ build j = some b := by
+  cases h : prepare r with
+  | error => simp [link,h,Bind.bind,Except.bind]
+  | ok j =>
+    cases e : build j <;> simp [link,h,Bind.bind,Except.bind,e,pure,Except.pure]
+    all_goals rfl
+
+theorem link_correct {r : Request} {b : ByteArray} (ok : link r = .ok b) : ValidLink r b := by
+  obtain ⟨j,h,w⟩ := (link_iff ..).mp ok
+  exact ⟨j,h,build_correct w⟩
+
+theorem link_complete (r : Request) :
+    (∃ b, link r = .ok b) ↔ ∃ j, prepare r = .ok j ∧ Buildable j := by
+  constructor
+  · rintro ⟨b,h⟩
+    obtain ⟨j,h,w⟩ := (link_iff ..).mp h
+    exact ⟨j,h,(build_iff j).mp ⟨b,w⟩⟩
+  · rintro ⟨j,h,legal⟩
+    obtain ⟨b,w⟩ := (build_iff j).mpr legal
+    exact ⟨b,(link_iff ..).mpr ⟨j,h,w⟩⟩
+
+end LinkReference

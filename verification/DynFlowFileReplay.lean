@@ -32,7 +32,7 @@ private def replay (path : String) : IO Unit := do
   let before := [Store.Write.mk 0 (Store.read (Elf.bytes raw) 0 start),
     ⟨start,List.replicate n 165⟩]
   let after := [Store.Write.mk (start+n) (Store.read (Elf.bytes raw) (start+n) (size-(start+n)))]
-  let some skeleton := Flow.batch src.bytes (before ++ after)
+  let some skeleton := Relr.ByteStore.batch src.bytes (before ++ after)
     | throw (IO.userError "invalid surrounding file")
   let template ← IO.ofExcept (Mixed.image {src with bytes := skeleton})
   let entries ← rows.mapM (makeEntry template got)

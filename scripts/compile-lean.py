@@ -28,16 +28,27 @@ def compile_object(source):
     subprocess.run(["leanc", "-O0", "-c", source, "-o", source.with_suffix(".o")], check=True)
 
 
-def build(modules, executables):
+def local_imports(name):
+    source = Path(f"{name}.lean").read_text()
+    return set(re.findall(r"^\s*import\s+(\w+)", source, re.MULTILINE))
+
+
+def build(modules, executables, dependencies=False):
     out = Path(os.environ["LEAN_PATH"])
     # Local imports use one unqualified module per line. Lean itself
     # resolves library imports and rejects any missing prerequisites.
-    modules = modules + executables
-    names = set(modules)
+    pending = list(dict.fromkeys(modules + executables))
+    names = set(pending)
     imports = {}
-    for name in modules:
-        source = Path(f"{name}.lean").read_text()
-        imports[name] = names.intersection(re.findall(r"^\s*import\s+(\w+)", source, re.MULTILINE))
+    while pending:
+        name = pending.pop()
+        found = local_imports(name)
+        if dependencies:
+            for dep in sorted(found - names):
+                if Path(f"{dep}.lean").is_file():
+                    pending.append(dep)
+                    names.add(dep)
+        imports[name] = names.intersection(found)
     graph = TopologicalSorter(imports)
     graph.prepare()
 
@@ -86,5 +97,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("modules", nargs="+")
     parser.add_argument("--exe", action="append", default=[])
+    parser.add_argument("--deps", action="store_true", help="also build transitive local imports")
     args = parser.parse_args()
-    build(args.modules, args.exe)
+    build(args.modules, args.exe, args.deps)

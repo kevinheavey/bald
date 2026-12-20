@@ -20,6 +20,11 @@ complete snapshots to the last published executable, even across consecutive
 failures. Replay starts with no previous file, so a rejection cannot be
 the first event in the command manifest.
 
+The [executable Lean linker](link-reference.md) also constructs a
+fresh ELF file from the inputs for a static subset. It shares the
+definition of correct live fields with this checker. The two files
+can use different addresses and offsets.
+
 The theorem quantifies over all histories accepted by this offline
 checker. An [opt-in driver](link-driver.md) also checks each candidate
 before publication. It retries with a fresh link if the incremental

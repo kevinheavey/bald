@@ -1,0 +1,309 @@
+"""Link real x86-64 objects from scratch and check alternate ELF layouts and damage."""
+
+import argparse
+from contextlib import chdir
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+
+def require(ok, reason):
+    if not ok:
+        raise AssertionError(reason)
+
+
+def run(*args, source=None, failure=None):
+    p = subprocess.run(args, input=source, text=True, capture_output=True, timeout=60)
+    if failure is not None:
+        require(p.returncode > 0 and failure in p.stderr, (args, p.returncode, p.stdout, p.stderr))
+    else:
+        require(p.returncode == 0, (args, p.returncode, p.stdout, p.stderr))
+    return p.stdout
+
+
+def assemble(name, source):
+    path = name + ".o"
+    run("as", "--64", "-o", path, source=source + '\n.section .note.GNU-stack,"",@progbits\n')
+    return path
+
+
+def symbols(path):
+    result = {}
+    for row in run("nm", "-n", path).splitlines():
+        value, kind, name = row.split()
+        result[name] = (int(value, 16), kind)
+    return result
+
+
+def execute(path, expected):
+    p = subprocess.run([path.absolute()], capture_output=True, timeout=5)
+    require((p.returncode, p.stdout, p.stderr) == (expected, b"", b""), (path, p))
+
+
+def at(data, addr):
+    def unpack(p):
+        return struct.unpack_from("<Q", data, p)[0]
+
+    for i in range(struct.unpack_from("<H", data, 56)[0]):
+        p = unpack(32) + 56*i
+        base = unpack(p+16)
+        if struct.unpack_from("<I", data, p)[0] == 1 and base <= addr < base + unpack(p+32):
+            return unpack(p+8) + addr - base
+    raise AssertionError(f"address {addr:#x} has no load")
+
+
+def redirect_symbol(data, name, address):
+    """Change only one symbol-table value in an ELF64 file."""
+    table = struct.unpack_from("<Q", data, 40)[0]
+    count = struct.unpack_from("<H", data, 60)[0]
+    rows = [table+64*i for i in range(count)]
+    [symtab] = [r for r in rows if struct.unpack_from("<I", data, r+4)[0] == 2]
+    offset, length, link = struct.unpack_from("<QQI", data, symtab+24)
+    names = struct.unpack_from("<Q", data, rows[link]+24)[0]
+    for pos in range(offset, offset+length, 24):
+        start = names + struct.unpack_from("<I", data, pos)[0]
+        if data[start:data.index(0, start)] == name.encode():
+            struct.pack_into("<Q", data, pos+8, address)
+            return
+    raise AssertionError(f"missing {name}")
+
+
+def check(ref, producers):
+    start = assemble("start", """
+        .global _start
+        _start: call choose
+          mov %eax,%edi
+          mov $60,%eax
+          syscall
+    """)
+
+    def provider(name, n, binding=".global", sect=".text"):
+        return assemble(name, f"""
+            {sect}
+            {binding} choose
+            .local provider_{name}
+            provider_{name}:
+            .type choose,@function
+            choose: mov ${n},%eax
+                    ret
+            .size choose,.-choose
+        """)
+
+    weak = provider("weak", 11, ".weak")
+    other = provider("other", 13, ".weak")
+    strong = provider("strong", 17)
+    group = '.section .text.choose,"axG",@progbits,choose,comdat'
+    first = provider("first", 19, sect=group)
+    second = provider("second", 23, sect=group)
+    fields = assemble("fields", """
+        .section .text.pick,"ax",@progbits
+        .global choose
+        choose: mov $answer,%rdx
+          mov answer(%rip),%eax
+          ret
+        .section .rodata.ans,"a",@progbits
+        .balign 64
+        .global answer
+        answer: .long 42
+        .data
+        .global saved
+        saved: .quad choose
+          .quad answer - .
+          .long choose
+    """)
+    dead = assemble("dead", ".global unused\nunused: ud2")
+    run("ar", "rcs", "lib.a", dead, fields)
+    caller = assemble("caller", ".global choose\nchoose: jmp leaf")
+    leaf = assemble("leaf", ".global leaf\nleaf: mov $29,%eax; ret")
+    run("ar", "rcs", "nested.a", leaf, caller, dead)
+    assign = assemble("assign", ".global choose\nchoose: mov $setting,%eax; ret")
+    run("gcc", "-c", "-O2", "-ffreestanding", "-fno-stack-protector", "-fno-pie",
+        "-fno-asynchronous-unwind-tables", "-x", "c", "-", "-o", "unit.o",
+        source="int choose(void) {return 31;}\n")
+    zero = assemble("zero", """
+        .section .bss.cache,"aw",@nobits
+        .balign 64
+        .global storage
+        .type storage,@object
+        storage: .zero 2097152
+        .size storage,.-storage
+        .section .text.read,"ax",@progbits
+        .global choose
+        choose:
+          mov storage(%rip),%eax
+          add storage+2097148(%rip),%eax
+          movl $43,storage+2097148(%rip)
+          add storage+2097148(%rip),%eax
+          ret
+    """)
+    auxiliary = assemble("aux", """
+        .bss
+        .global auxiliary
+        auxiliary: .zero 4
+    """)
+    local = assemble("local", """
+        .global choose
+        choose:
+          call next
+          add same(%rip),%eax
+          ret
+        .data
+        .local same, left_value
+        left_value:
+        same: .long 14
+    """)
+    sibling = assemble("sibling", """
+        .global next
+        next: mov same(%rip),%eax
+              ret
+        .data
+        .local same, right_value
+        right_value: .long 123
+        same: .long 33
+    """)
+    run("ar", "rcs", "locals.a", sibling, local)
+    run("gcc", "-c", "-O2", "-ffreestanding", "-fno-stack-protector", "-fno-pie",
+        "-ffunction-sections", "-fdata-sections", "-fno-asynchronous-unwind-tables",
+        "-x", "c", "-", "-o", "state.o",
+        source="static volatile int x=53, y; int choose(void) { y += x; return y; }")
+    cases = [
+        ("distinct-zeros", 43, [start, zero, auxiliary], []),
+        ("zero-fill", 43, [start, zero], ["--gc-sections"]),
+        ("local-names", 47, [start, local, sibling], []),
+        ("local-archive", 47, [start, "locals.a"], ["--gc-sections"]),
+        ("state", 53, [start, "state.o"], ["--gc-sections"]),
+        ("fields", 42, [start, fields], []),
+        ("weak", 11, [start, weak, other], []),
+        ("reverse", 13, [start, other, weak], []),
+        ("override", 17, [start, weak, strong], []),
+        ("comdat", 19, [start, first, second], []),
+        ("reverse-comdat", 23, [start, second, first], ["--gc-sections"]),
+        ("collect", 17, [start, strong, dead], ["--gc-sections"]),
+        ("archive", 42, [start, "lib.a"], []),
+        ("nested", 29, [start, "nested.a"], []),
+        ("setting", 37, [start, assign], ["--defsym=setting=37"]),
+        ("compiler", 31, [start, "unit.o"], []),
+    ]
+    rejected = 0
+    for case, code, objs, flags in cases:
+        path = Path(case)
+        inputs = flags + objs
+        run(ref, "-o", path, *inputs)
+        run(ref, "--check", path, *inputs)
+        execute(path, code)
+        repeat = path.with_suffix(".repeat")
+        run(ref, "-o", repeat, *inputs)
+        data = path.read_bytes()
+        require(data == repeat.read_bytes(), f"unstable link in {case}")
+        table = symbols(path)
+        require("unused" not in table, "archive extraction or GC retained a dead definition")
+        run(ref, "--audit", path, *inputs)
+        if case == "local-names":
+            aliased = bytearray(data)
+            redirect_symbol(aliased, "same", table["right_value"][0]+4)
+            Path("bad").write_bytes(aliased)
+            run(ref, "--audit", "bad", *inputs, failure="misplaced local")
+            rejected += 1
+        if case == "distinct-zeros":
+            aliased = bytearray(data)
+            redirect_symbol(aliased, "auxiliary", table["storage"][0])
+            Path("bad").write_bytes(aliased)
+            run(ref, "--audit", "bad", *inputs, failure="load map")
+            rejected += 1
+        if case == "zero-fill":
+            require(len(data) < 65536, "NOBITS occupied space in the file")
+            addr = table["storage"][0]
+            require(addr % 64 == 0, "unaligned BSS")
+            ph = struct.unpack_from("<Q", data, 32)[0]
+            count = struct.unpack_from("<H", data, 56)[0]
+            rows = [ph+56*i for i in range(count)]
+            [row] = [p for p in rows if struct.unpack_from("<Q", data, p+16)[0] == addr]
+            require(struct.unpack_from("<QQ", data, row+32) == (0, 2097152), "bad BSS sizes")
+            for pos, value in [(row+32, 1), (row+40, 2097151)]:
+                damaged = bytearray(data)
+                struct.pack_into("<Q", damaged, pos, value)
+                Path("bad").write_bytes(damaged)
+                run(ref, "--check", "bad", *inputs, failure="image does not satisfy")
+                reason = "static PT_LOAD" if pos == row+32 else "unmapped zero-fill"
+                run(ref, "--audit", "bad", *inputs, failure=reason)
+                rejected += 2
+        if case == "fields":
+            require(table["answer"][0] % 64 == 0, "unaligned rodata")
+            for offset, value in [(64+48, 4097), (64+56+48, 3), (64+56+4, 7)]:
+                damaged = bytearray(data)
+                struct.pack_into("<I", damaged, offset, value)
+                Path("bad").write_bytes(damaged)
+                reason = "load permissions" if offset == 64+56+4 else "load map"
+                run(ref, "--audit", "bad", *inputs, failure=reason)
+                rejected += 1
+            offsets = [0, 24, 56, 64+56+4, 64+56+16, at(data, table["_start"][0])+1,
+                       at(data, table["answer"][0]), at(data, table["saved"][0]),
+                       at(data, table["saved"][0])+8, at(data, table["saved"][0])+16,
+                       struct.unpack_from("<Q", data, 40)[0]+64+8]
+            for offset in offsets:
+                damaged = bytearray(data)
+                damaged[offset] ^= 1
+                Path("bad").write_bytes(damaged)
+                run(ref, "--check", "bad", *inputs, failure="image does not satisfy")
+                rejected += 1
+            Path("short").write_bytes(data[:-1])
+            run(ref, "--check", "short", *inputs, failure="image does not satisfy")
+            rejected += 1
+        for i, linker in enumerate(producers):
+            alt = path.with_suffix(f".alt{i}")
+            mode = [] if linker == "ld.bfd" else ["--no-incremental"]
+            run(linker, *mode, "-static", "--build-id=none", "-e", "_start", "-o", alt, *inputs)
+            execute(alt, code)
+            run(ref, "--audit", alt, *inputs)
+            blob = bytearray(alt.read_bytes())
+            blob[at(blob, symbols(alt)["_start"][0])+1] ^= 1
+            Path("stale").write_bytes(blob)
+            run(ref, "--audit", "stale", *inputs, failure="observed bytes")
+            rejected += 1
+    run(ref, "--check", "weak", start, other, weak, failure="image does not satisfy")
+    rejected += 1
+    malformed = bytearray(Path("lib.a").read_bytes())
+    malformed[72] ^= 1
+    Path("bad.a").write_bytes(malformed)
+    writable_code = assemble("writable", '.section .text.mixed,"awx",@progbits\n.globl mixed\nmixed: .byte 0')
+    tls = assemble("tls", '.section .tdata,"awT",@progbits\n.globl thread_var\nthread_var: .long 7')
+    alignment = assemble("alignment", ".data\n.balign 8192\n.globl big\nbig: .long 9")
+    for args, reason in [
+        ([start, strong, writable_code], "expected ordinary"),
+        ([start, strong, tls], "expected ordinary"),
+        ([start, strong, alignment], "alignment exceeds one page"),
+        ([start], "unresolved symbol"),
+        ([start, strong, strong], "duplicate definition"),
+        ([strong], "entry missing"),
+        ([start, "bad.a"], "archive index mismatch"),
+        (["--defsym=setting=4294967296", start, assign], "unrepresentable"),
+    ]:
+        run(ref, "-o", "rejected", *args, failure=reason)
+        require(not Path("rejected").exists(), "a refusal left an image")
+        rejected += 1
+    print(f"Lean reference: {len(cases)} deterministic links, "
+          f"{len(producers)*len(cases)} external links, {rejected} rejected controls")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("--bald", type=Path)
+    args = parser.parse_args()
+    ref = args.reference.resolve(strict=True)
+    bald = args.bald.resolve(strict=True) if args.bald else None
+    with tempfile.TemporaryDirectory() as directory:
+        with chdir(directory):
+            producers = ["ld.bfd"]
+            if bald:
+                lld = Path("ld.lld").absolute()
+                lld.symlink_to(bald)
+                producers.append(lld)
+                os.environ["BALD_CACHE"] = "0"
+            check(ref, producers)
+
+
+if __name__ == "__main__":
+    main()

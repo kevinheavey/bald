@@ -58,7 +58,7 @@ compile_modules() {
         DynKernelBase DynKernelC DynKernel DynKernelGroup DynAlloc \
         DynParity DynParityGroup DynParityProof DynMachine DynMachineRun DynMachineEager DynMachineThreads \
         DynUnified DynUnifiedAlloc DynUnifiedElf DynGlibcCode DynGlibcImage DynGlibc \
-        DynGlibcLookup DynFutex DynFlowMir DynFlow DynFlowFile DynFlowInput \
+        DynGlibcLookup DynFutex DynFlowMir DynFlow RelrByteStore DynFlowFile DynFlowInput \
         DynSelectMir DynSelect DynSelectImage DynSelectInput DynIndexMir DynIndex DynWireMir DynWire \
         DynPltX86Mir DynPltX86 DynPltX86Image DynPltExtra DynPltArchRust DynPltArch \
         DynTlsLayoutMir DynTlsLayout \
@@ -277,7 +277,7 @@ fi
     replays=()
     if [[ "${1:-}" == --images ]]; then
         replays=(--exe RelrImages --exe RelrRawCheck --exe LinkInputsReplay
-                 --exe LinkClosureReplay --exe LinkDemandReplay --exe LinkReplay)
+                 --exe LinkClosureReplay --exe LinkDemandReplay --exe LinkReplay --exe LinkReferenceMain)
     fi
     compile_modules "${replays[@]}" RelrCodec RelrHistory RelrPublished RelrScan RelrRefinement RelrDecisions RelrOrder \
         RelrConvergence RelrStoreCore RelrStoreReads RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
@@ -301,6 +301,8 @@ fi
         LinkResolve LinkResolveArchive LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
         LinkResolveContract LinkResolveExamples LinkLayoutCore LinkLayout LinkLayoutClosure LinkLayoutThunk \
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
+        LinkReference LinkReferenceNames LinkReferenceLayout LinkReferenceStore LinkReferenceElf LinkReferenceBuild \
+        LinkReferenceLoad LinkReferenceInput LinkReferenceAgreement LinkReferenceSpec LinkReferenceRuntime LinkReferenceProofs \
         LinkAr LinkConfig LinkInvocation LinkInputs LinkDependencies LinkSnapshot LinkDiscovery LinkPlacement LinkFold LinkUnwind \
         LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair \
         LinkComdatMir LinkComdat LinkClosureMir LinkClosure \
@@ -415,6 +417,7 @@ check_static_images() (
     images=$!
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean |
         python3 verification/link_resolve_cases.py --linker "$linker"
+    python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_history.py --linker "$linker" --lean --manifest "$out/links"
     # Both consumers read the completed history and work in private directories.
     python3 verification/link_driver.py --linker "$linker" "$out/links" &
