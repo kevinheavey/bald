@@ -356,6 +356,12 @@ reference linkers and known limitations.
 
 ### Linker scripts
 
+- GNU mode tracks `HIDDEN` and `PROVIDE_HIDDEN` separately from ELF
+  visibility. These directives make a script definition local. A plain
+  assignment or `PROVIDE` can inherit hidden visibility from an object
+  reference or an alias target and keep global binding. This matters for
+  x86 Linux's `__pi__text` and entry-point aliases in `System.map`.
+  Dynamic exports and version scripts still apply their own binding rules.
 - A difference between two script locations is a length, including when
   one location is inside an output section and the other is between
   sections. Linux uses `text_size = _etext - _stext` in the expression

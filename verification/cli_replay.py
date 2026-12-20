@@ -1,0 +1,121 @@
+"""Check the Lean ELF argument rules against the parser, without linking."""
+from itertools import product
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+from link_probe import build_probe
+
+HERE = Path(__file__).resolve().parent
+MODES = ("-r", "-pie", "-shared", "-no-pie")
+LOCAL = ("-Bstatic", "-Bdynamic", "--as-needed", "--no-as-needed",
+         "--whole-archive", "--no-whole-archive")
+BRACKETS = ("--push-state", "--pop-state")
+
+
+def cases():
+    yield ()
+    policy = ("--unresolved-symbols=report-all", "--unresolved-symbols=ignore-all",
+              "--unresolved-symbols=ignore-in-object-files", "--unresolved-symbols=ignore-in-shared-libs",
+              "-z defs", "-z undefs", "--allow-shlib-undefined", "--no-allow-shlib-undefined",
+              "--warn-unresolved-symbols", "--error-unresolved-symbols", "--noinhibit-exec",
+              "--fatal-warnings", "--no-fatal-warnings", "-w")
+    for triple in product((*MODES, *policy), repeat=3):
+        yield tuple(" ".join(triple).split())
+    for a, b in product(policy, repeat=2):
+        yield tuple(f"{a} -shared --push-state {b} -no-pie --pop-state".split())
+    for size in range(1, 6):
+        yield from product(MODES, repeat=size)
+    for key in ("-l", "-o"):
+        yield (key,)
+        for w in (*MODES, *LOCAL, *BRACKETS, "-l", "-o", "--", "-mi386pep", "λ"):
+            yield (key, w, "-l", "after")
+            yield ("--push-state", key, w, "--pop-state", "-l", "x")
+    for a, b, c in product((*MODES, *LOCAL, *BRACKETS), repeat=3):
+        yield (a, "-l", "one", b, "-l", "two", c, "-l", "one")
+        yield (a, "--push-state", b, "--push-state", c, "-l", "in",
+               "--pop-state", "-l", "mid", "--pop-state", "-l", "out")
+    yield (*(["--push-state", "--whole-archive"] * 64), *(["--pop-state"] * 64), "-l", "last")
+
+
+def driver_cases():
+    words = ("-m", "-o", "-L", "--threads", "--", "i386pe", "i386pep",
+             "elf_x86_64", "-mi386pep", "-melf_x86_64", "2")
+    yield ()
+    for size in range(1, 4):
+        yield from product(words, repeat=size)
+    names = ("i386pe", "i386pep", "gldi386pe", "arm64pe", "thumb2pe", "elf_x86_64")
+    for a, b in product(names, repeat=2):
+        yield ("-m", a, "-m", b)
+        yield ("-m", a, "-o", "-m", b)
+        yield ("-m", a, "--", "-m", b)
+    for n in ("", "0", "0Xff", "0x", "0b22", "0o8", "0O7", "123abc", "-123", "10"):
+        yield ("--threads", n, "-m", "i386pep")
+
+
+def probes(root):
+    events = subprocess.run(
+        ["cargo", "build", "--locked", "--no-default-features", "-p", "bald-args",
+         "--message-format=json-render-diagnostics"],
+        cwd=HERE.parent, check=True, text=True, stdout=subprocess.PIPE,
+    ).stdout
+    artifacts = [e for e in map(json.loads, events.splitlines()) if e["reason"] == "compiler-artifact"]
+    exe = root / "cli_probe"
+    build_probe(HERE / "cli_probe.rs", exe, {"bald_args", "bald_args_common", "bald_par"},
+                events=artifacts)
+    rsp = root / "cli_response_probe"
+    build_probe(HERE / "cli_response_probe.rs", rsp, {"bald_response_bytes"}, events=artifacts)
+    driver = root / "cli_driver_probe"
+    build_probe(HERE / "cli_driver_probe.rs", driver, {"bald_args_pe_gnu", "bald_driver_options"},
+                events=artifacts)
+    return exe, rsp, driver
+
+
+def compare(env, lean, model, exe, inputs):
+    data = "\n".join(inputs) + "\n"
+
+    def run(cmd):
+        return subprocess.run(cmd, cwd=HERE, env=env, input=data, text=True,
+                              stdout=subprocess.PIPE, check=True).stdout.splitlines()
+
+    expected = run([*lean, "--run", model])
+    observed = run([exe])
+    for argv, want, got in zip(inputs, expected, observed, strict=True):
+        if got != want:
+            raise SystemExit(f"{argv!r}\nLean: {want}\nBald: {got}")
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        env = dict(os.environ, LEAN_PATH=str(root))
+        lean = ["lean", "-DwarningAsError=true"]
+        for module in ("CliMode", "CliPolicy", "CliArgs", "CliHistory", "CliDeferred",
+                       "CliSlots", "CliGroups", "CliDriver", "CliResponse"):
+            subprocess.run([*lean, "-o", root / f"{module}.olean", f"{module}.lean"],
+                           check=True, cwd=HERE, env=env)
+        inputs = ["\t".join((driver, *args))
+                  for driver in ("ld.bfd", "ld.lld") for args in cases()]
+        tuning = ("--threads=x", "--threads=2", "--threads=4097", "--threads=4096", "--threads=0",
+                  "--error-limit=x", "--error-limit=0", "--error-limit=13",
+                  "--hash-style=bad", "--hash-style=sysv", "--hash-style=gnu")
+        for size in range(1, 5):
+            inputs.extend("\t".join(("ld.lld", *args)) for args in product(tuning, repeat=size))
+        exe, rsp, driver = probes(root)
+        compare(env, lean, "CliReplay.lean", exe, inputs)
+        print(f"ELF CLI: {len(inputs)} invocations agree")
+        drivers = ["\t".join((program, front, env_name, *args))
+                   for program in ("ld", "ld.bfd", "ld.lld", "bald", "x86_64-linux-gnu-LD.BFD.EXE")
+                   for front, env_name in (("0", ""), ("1", ""), ("0", "gldi386pe"), ("1", "elf_x86_64"))
+                   for args in driver_cases()]
+        compare(env, lean, "CliDriverReplay.lean", driver, drivers)
+        print(f"Driver: {len(drivers)} selections and operand partitions agree")
+        rows = subprocess.run([*lean, "--run", "CliResponseReplay.lean"], cwd=HERE,
+                              env=env, check=True, stdout=subprocess.PIPE).stdout
+        subprocess.run([rsp], input=rows, check=True)
+
+
+if __name__ == "__main__":
+    main()

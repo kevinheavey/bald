@@ -621,6 +621,8 @@ pub struct Resolution<'link> {
     /// Actual PROVIDE activation where another assignment obscures the final definition.
     /// Ordinary conditional declarations need no side table or hot Global growth.
     pub active_script_provides: ProvideActivation<'link>,
+    /// GNU HIDDEN and PROVIDE_HIDDEN force local binding independently of inherited ELF visibility.
+    pub script_locals: rustc_hash::FxHashSet<GlobalId>,
     /// Late GNU nodes are restored before a full layout rescan, not retained-shape reuse.
     pub inherited_version_nodes: Option<Box<InheritedVersionNodes>>,
     /// Definitions shadowed by script assignments, for their preceding reads and DEFINED tests.
