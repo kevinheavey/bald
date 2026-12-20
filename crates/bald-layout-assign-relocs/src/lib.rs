@@ -617,25 +617,29 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                     Ok(())
                 };
                 const CHUNK: usize = 16 * 1024;
-                if independent
-                    && relas.len() >= 4 * CHUNK
-                    && buckets[slot].is_empty()
-                    && rayon::current_num_threads() > 1
-                {
-                    // Collect by index, including errors. A malformed table must
-                    // report the first invalid record regardless of scheduling.
-                    let parts: Vec<_> = par
-                        .into_iter(0..relas.len().div_ceil(CHUNK))
-                        .map(|i| {
-                            let range = i * CHUNK..((i + 1) * CHUNK).min(relas.len());
-                            let mut part = Vec::with_capacity(range.len());
-                            emit(range, &mut part).map(|()| part)
-                        })
-                        .collect();
-                    buckets[slot] = bald_parallel_write::par_flatten(par, parts.into_iter().collect::<Result<_>>()?);
-                } else {
-                    emit(0..relas.len(), &mut buckets[slot])?;
+                let entries = &mut buckets[slot];
+                if independent && relas.len() >= 4 * CHUNK && entries.is_empty() {
+                    // Appending even one later record could move the entire table.
+                    // Reserve its full size only for a majority contributor.
+                    let count = emit_reloc_secs[slot].count;
+                    let capacity = if relas.len() > count / 2 { count } else { relas.len() };
+                    if rayon::current_num_threads() > 1 {
+                        // Collect by index so the first invalid record still wins.
+                        let parts: Vec<_> = par
+                            .into_iter(0..relas.len().div_ceil(CHUNK))
+                            .map(|i| {
+                                let range = i * CHUNK..((i + 1) * CHUNK).min(relas.len());
+                                let mut part = Vec::with_capacity(range.len());
+                                emit(range, &mut part).map(|()| part)
+                            })
+                            .collect();
+                        let parts = parts.into_iter().collect::<Result<_>>()?;
+                        *entries = bald_parallel_write::par_flatten_with_capacity(par, parts, capacity);
+                        continue;
+                    }
+                    entries.reserve_exact(capacity);
                 }
+                emit(0..relas.len(), entries)?;
             }
             Ok(())
         },

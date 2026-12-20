@@ -163,6 +163,47 @@ on both clocks after Holm correction in both directions. The default
 cache-off zlib link cleared it for completion only. All images matched
 byte for byte and passed section checks.
 
+### Leaving room for tail relocations (Ryzen 9 7950X3D, 2026-12-21)
+
+The kernel's `vmlinux.o` contributes 14,968,690 records to
+`.rela.debug_info`. Two later objects add just 18 and 794. The first
+input's parallel concatenation allocated exactly its own length.
+Appending 812 more records could then double the allocation and copy
+359 MB on one worker. The layout already knows the final count. Use
+that capacity for a large independent table contributing over half
+the records. Smaller inputs cannot each reserve the whole output.
+A single worker can also reserve up front as it emits the records.
+
+Same method and kernel as above, including the output preparation
+change. Four balanced pairs with a fresh ext4 output and cache off.
+The raw kernel variant still reads compressed DWARF. The Mold capture
+adds `--emit-relocs`.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Kernel, zlib | 1,635 | 1,473 | -10.3% |
+| Kernel, no output compression | 1,298 | 1,137 | -12.6% |
+| Kernel, zlib, one worker | 4,993 | 4,911 | -1.7% |
+| Kernel, zlib, two workers | 3,185 | 2,965 | -6.8% |
+| Stripped kernel intermediate | 135 | 136 | -0.1% |
+| Mold, retained relocations | 355 | 353 | -0.1% |
+
+Both full kernel links at automatic workers and zlib with two
+workers cleared the 1% margin on both clocks with Holm correction
+in both directions over all six comparisons. In two separate profile
+pairs the zlib kernel's layout fell from 571 to 413 ms and layout
+faults from 394,215 to 305,660.
+An alternative that filled chunks of a pre-sized array directly
+saved about 196 MiB peak RSS on the raw kernel link in two no-fork
+pairs. It showed no clear elapsed time gain over reserving the
+tail and added an indirect call to the common emitter. Kept the
+existing per-chunk vectors and input-order error collection.
+
+All links matched byte for byte. Additional one- and four-worker
+fixtures matched for GNU and LLD with uncompressed, zlib and zstd
+sections on x86-64, x32, i386, AArch64, RISC-V 64 and big-endian
+PowerPC64. Both codecs decoded to the raw relocated bytes.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |
