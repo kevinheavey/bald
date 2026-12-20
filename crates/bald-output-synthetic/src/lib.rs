@@ -715,7 +715,7 @@ pub fn write_auxiliary_remapped(
         };
         if start + bytes.len() <= out.len() {
             let table = &mut out[start..start + bytes.len()];
-            table.copy_from_slice(bytes);
+            bald_output_build::copy_section_bytes(par, table, bytes);
             if arch.big_endian() {
                 swap_records(par, table, reloc_fields(arch));
             }

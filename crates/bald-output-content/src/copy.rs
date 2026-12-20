@@ -98,15 +98,7 @@ fn copy_section_bytes(par: &Par, destination: &mut [u8], source: &[u8], cache: c
     if bald_output_content_tables::input_hash::copy(cache, source, destination) {
         return;
     }
-    let Some(chunk) =
-        bald_output_policy::output::PRODUCTION.large_section_copy_chunk(source.len(), rayon::current_num_threads)
-    else {
-        copy_bytes(destination, source);
-        return;
-    };
-    par.chunks(source, chunk)
-        .zip(par.chunks_mut(destination, chunk))
-        .for_each(|(source, destination)| destination.copy_from_slice(source));
+    bald_output_build::copy_section_bytes(par, destination, source);
 }
 #[derive(Clone, Copy)]
 struct MergeWriter<'a> {

@@ -242,6 +242,41 @@ Treat the kernel zstd result as descriptive. In two further no-fork
 pairs, median peak RSS fell from 3,316 to 2,893 MiB on the full kernel
 and from 2,817 to 2,718 MiB on Mold with zlib and retained relocations.
 
+### Copying large retained relocation tables (Ryzen 9 7950X3D, 2026-12-21)
+
+With `--emit-relocs`, one final copy still put a 359 MB relocation
+table into the image on one worker. Share that copy using the existing
+input-section policy. At 4 MiB and above, multiple workers copy disjoint
+chunks of at least 1 MiB apart from the last. Finish copying before
+swapping byte order. A copy boundary can split a record.
+
+Added to the preceding ELF changes. Same captures and four balanced
+pairs per row. Foreground medians in ms on fresh ext4 files. Cache off.
+All rows use `--emit-relocs` except the original Mold command.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Kernel, zlib | 1,374 | 1,211 | -12.1% |
+| Kernel, zlib, two workers | 2,782 | 2,707 | -2.9% |
+| Kernel, zstd | 1,531 | 1,410 | -7.6% |
+| Kernel, uncompressed | 1,135 | 1,000 | -12.0% |
+| Mold, zlib | 489 | 491 | +1.5% |
+| Mold, uncompressed | 360 | 281 | -21.4% |
+| Mold, original command | 163 | 160 | -1.6% |
+
+The three automatic-width kernel cases and uncompressed Mold with
+retained relocations cleared the 1% margin on both clocks after Holm
+correction over both directions of all seven comparisons. In two
+separate profile pairs, write time fell from 290 to 113 ms on the
+full kernel and 367 to 217 ms with compression off. All outputs
+matched byte for byte.
+
+Two separate no-fork pairs with performance counters showed a CPU
+cost for this wall-time gain. Task clock rose 3.5% on the full kernel
+and 3.2% on uncompressed Mold with retained relocations.
+Four follow-up pairs on fresh tmpfs kept the gains on both links
+(12.1% and 17.7% respectively).
+
 ### Other experiments
 
 | Candidate | Observation | Decision |
