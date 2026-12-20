@@ -14,6 +14,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 pub struct Injected<'link> {
     pub originals: FxHashMap<GlobalId, Definition>,
     pub provides: ProvideActivation<'link>,
+    pub locals: FxHashSet<GlobalId>,
 }
 
 /// Preserve PROVIDE demand before unconditional assignments create names.
@@ -179,6 +180,8 @@ pub fn inject<'link>(
     errors: &mut Vec<bald_args_diagnostics::ResolveError>,
     tls_candidates: &mut Vec<GlobalId>,
 ) -> Injected<'link> {
+    let mut originals = FxHashMap::default();
+    let mut locals = FxHashSet::default();
     if inputs.defsyms.is_empty()
         && inputs.aliases.is_empty()
         && inputs.script_reads.always().is_empty()
@@ -188,11 +191,10 @@ pub fn inject<'link>(
         && inputs.undefined.is_empty()
         && inputs.version_nodes.is_empty()
     {
-        return Injected { originals: FxHashMap::default(), provides: ProvideActivation::Resolved };
+        return Injected { originals, provides: ProvideActivation::Resolved, locals };
     }
     intern_default_provide_demand(&inputs, shards, globals, name_hash_keys);
     let provides = capture_provides(&inputs, globals, shards, name_hash_keys);
-    let mut originals = FxHashMap::default();
     inputs.storage.with_arena(|arena| {
         // Capture displaced DSO metadata before installing assignments. Walk only
         // the sparse assignment names, never the full global table.
@@ -409,8 +411,7 @@ pub fn inject<'link>(
             }
         }
 
-        // Inspect the syntax once before growing the existing value-pass set.
-        // Keep lookahead bookkeeping out of the per-assignment visibility loop.
+        // Check for hidden PROVIDEs once before growing the value-pass set.
         let script = inputs.script.filter(|script| hidden_provides(Some(*script)).next().is_some());
         if script.is_some() {
             assigned.extend(
@@ -431,6 +432,9 @@ pub fn inject<'link>(
                     || inputs.lld && provides.as_ref().is_some_and(|names| names.contains(name))
                     || !inputs.lld && globals[index.index()].rank != RANK_UNDEF)
             {
+                if !inputs.lld {
+                    locals.insert(index);
+                }
                 let visibility = &mut globals[index.index()].visibility;
                 *visibility = if *visibility == 0 { 2 } else { (*visibility).min(2) };
             }
@@ -519,7 +523,7 @@ pub fn inject<'link>(
     } else {
         ProvideActivation::Overrides(Box::new(decisions))
     };
-    Injected { originals, provides }
+    Injected { originals, provides, locals }
 }
 
 /// Raw hidden nodes, including PROVIDEs ignored by effective value selection.

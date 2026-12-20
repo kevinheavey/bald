@@ -325,6 +325,7 @@ pub fn assign_addresses<'link>(
             headers,
             script_metadata: bald_script_rejected::metadata::redefined(files, resolution, options.sections.lld),
             rejected: &resolution.rejected_symbols,
+            script_locals: &resolution.script_locals,
             shared: image.shared,
             lld: options.sections.lld,
             gc_sections: options.sections.gc_sections,
