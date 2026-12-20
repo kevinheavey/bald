@@ -164,9 +164,9 @@ pub fn forget(working: &Path) {
     let _ = working;
 }
 
-/// Optional rollback for an output moved into place. Installed before the
-/// move, called after all WorkingFileGuards finish. The callback must use
-/// only async-signal-safe operations.
+/// Optional rollback for a moved output. Register it after the rename succeeds
+/// and before dropping the [`WorkingFileGuard`]. The signal handler waits for
+/// all guards to finish. The callback must be async-signal-safe.
 #[cfg(unix)]
 pub static ROLLBACK: bald_par::Once<fn(Option<&std::ffi::CStr>)> = bald_par::Once::new();
 
