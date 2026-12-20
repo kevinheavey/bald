@@ -27,8 +27,12 @@ impl<T> ProcessLifetime<T> {
 /// embedder, or several links in one process) it is dropped at the end of
 /// its scope, so nothing a link built outlives it.
 pub struct LinkLifetime<T> {
-    value: ManuallyDrop<T>,
-    scoped: bool,
+    value: Storage<T>,
+}
+
+enum Storage<T> {
+    Scoped(T),
+    OneShot(ProcessLifetime<T>),
 }
 
 impl<T> LinkLifetime<T> {
@@ -36,20 +40,14 @@ impl<T> LinkLifetime<T> {
     /// (`StorageOwner::is_one_shot`).
     #[inline]
     pub const fn new(value: T, one_shot: bool) -> Self {
-        Self { value: ManuallyDrop::new(value), scoped: !one_shot }
+        Self { value: if one_shot { Storage::OneShot(ProcessLifetime::new(value)) } else { Storage::Scoped(value) } }
     }
 
     #[inline]
     pub fn value(&self) -> &T {
-        &self.value
-    }
-}
-
-impl<T> Drop for LinkLifetime<T> {
-    fn drop(&mut self) {
-        if self.scoped {
-            // SAFETY: the value is dropped once, here, and never read again.
-            unsafe { ManuallyDrop::drop(&mut self.value) };
+        match &self.value {
+            Storage::Scoped(value) => value,
+            Storage::OneShot(value) => value.value(),
         }
     }
 }
@@ -63,7 +61,7 @@ mod tests {
 
     impl Drop for SetsOnDrop<'_> {
         fn drop(&mut self) {
-            self.0.store(true, Ordering::Relaxed);
+            assert!(!self.0.swap(true, Ordering::Relaxed), "ran the destructor twice");
         }
     }
 
@@ -71,8 +69,10 @@ mod tests {
     fn only_a_one_shot_link_leaves_its_resources_to_exit() {
         let (kept, dropped) = (AtomicBool::new(false), AtomicBool::new(false));
         {
-            let _one_shot = LinkLifetime::new(SetsOnDrop(&kept), true);
-            let _scoped = LinkLifetime::new(SetsOnDrop(&dropped), false);
+            let one_shot = LinkLifetime::new(SetsOnDrop(&kept), true);
+            let scoped = LinkLifetime::new(SetsOnDrop(&dropped), false);
+            assert!(std::ptr::eq(one_shot.value().0, &kept));
+            assert!(std::ptr::eq(scoped.value().0, &dropped));
         }
         assert!(!kept.load(Ordering::Relaxed));
         assert!(dropped.load(Ordering::Relaxed));
