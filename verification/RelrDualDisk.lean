@@ -76,9 +76,9 @@ theorem scan_exact (r : Ready d p f) :
     fetch 8 false f d.right.sizeTag ≤ d.relr.size at fit
   change Directory.parse d.region d.relr.segments d.relr.size d.relr.fields f = some (d.left, reopen 8 false d.left (disk f)) at tags
   have data := r.explicit
-  simp only [reopen, disk, if_true] at data
-  simp only [scan, cold, tags, Option.bind_eq_bind, Option.some_bind, r.tags.addr, r.tags.size,
-    offset, if_pos fit, data, rela_roundtrip r.valid.bounded, r.packed]
+  simp only [reopen, disk, ite_true] at data
+  simp only [scan, cold, tags, Option.bind_eq_bind, Option.bind_some, r.tags.addr, r.tags.size,
+    offset, ite_eq_left fit, data, rela_roundtrip r.valid.bounded, r.packed]
   rfl
 
 /-- Reason about the value slots as rows, independently of tag key
@@ -112,7 +112,7 @@ theorem distinct {z : Region} {k t a b : Nat}
     rw [slot] at h i
     by_cases zero : fetch 8 false f o = 0
     · simp [zero] at h
-    rw [if_neg zero] at h i
+    rw [ite_eq_right zero] at h i
     split at h <;> split at i
     · exact False.elim (ne (by omega))
     · have eq := Option.some.inj h
@@ -233,7 +233,7 @@ theorem install_rela (static : Static d) (ok : Allowed d e) (tags : Tags d f)
     rw [h₁, h₂]
     exact vis rfl
   · rw [← opened]
-    simp only [reopen, disk, if_true, h₁, h₂, addr, h₃, words]
+    simp only [reopen, disk, ite_true, h₁, h₂, addr, h₃, words]
 
 def packedStep (d : Layouts) (f : File) (e : Edit) :=
   FileHistory.step 8 false d.left (disk f) e.request
@@ -294,8 +294,8 @@ theorem combined_bound (static : Static d) (ok : Allowed d e) {rows : Rows}
     simp only [InBounds, extra, publication, List.forall_mem_cons, List.not_mem_nil,
       false_implies, implies_true, and_true]
     refine ⟨⟨?_, word_bytes _ _⟩, ⟨?_, word_bytes _ _⟩, ?_, validBytes _ _ _⟩
-    · simpa only [word, word_size] using safe.addrFits
-    · simpa only [word, word_size] using safe.sizeFits
+    · simpa only [word, word_size] using! safe.addrFits
+    · simpa only [word, word_size] using! safe.sizeFits
     · exact Nat.le_trans (Nat.add_le_add_left fit _) room.file
   intro w hw
   rcases List.mem_append.mp hw with h | h

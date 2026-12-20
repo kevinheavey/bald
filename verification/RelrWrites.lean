@@ -60,7 +60,7 @@ def main : IO Unit := do
   let mut failures := 0
   for i in [:small + large] do
     let line ← input.getLine
-    let [length, raw, status, bytes] := line.trim.splitOn "|"
+    let [length, raw, status, bytes] := line.trimAscii.toString.splitOn "|"
       | throw (IO.userError s!"missing or malformed queue {i+1}")
     let some size := length.toNat? | throw (IO.userError "bad file size")
     let as := (← requests raw).filter (fun a => a.len != 0)

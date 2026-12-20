@@ -101,7 +101,8 @@ private theorem layout_step (w : Nat) (be : Bool) (s : Plan) (h : Valid w s)
   simp only [place, placement, canonicalEncoder]
   split
   · rename_i ok
-    split
+    by_cases fit : (encode w (canonical xs)).length ≤ n ∧ other = true <;>
+      simp only [fit, ite_false]
     · exact ⟨rfl, by simpa [Valid, List.all_eq_true] using ok⟩
     · exact ⟨rfl, h⟩
   · exact ⟨rfl, h⟩
@@ -132,7 +133,7 @@ private theorem patch_step (s : Plan) (h : Valid 8 s)
   · cases readable none (entries 8 s) with
     | false => exact ⟨rfl, h⟩
     | true =>
-      simp only [if_true, canonicalEncoder, byteSize, size]
+      simp only [ite_true, canonicalEncoder, byteSize, size]
       split
       · rename_i ok
         split

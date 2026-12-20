@@ -16,7 +16,7 @@ def main : IO Unit := do
   repeat
     let line ← input.getLine
     if line.isEmpty then break
-    match line.trim.splitOn " " with
+    match line.trimAscii.toString.splitOn " " with
     | ["reset",x,y] =>
       lanes := [empty,empty]
       cursor := ⟨← nat x,← nat y⟩
@@ -31,7 +31,7 @@ def main : IO Unit := do
       let (found,next) := allocate (bytes == "1") q ordered cursor
       unless (found.map toString).getD "-" == addr && next.next == (← nat pos) &&
           next.stop == cursor.stop do
-        throw (IO.userError s!"expected {line.trim}, got {found} and {next.next}")
+        throw (IO.userError s!"expected {line.trimAscii.toString}, got {found} and {next.next}")
       lanes := if rev == "1" then after.reverse else after
       cursor := next
       if cut.isSome then rooms := rooms + 1

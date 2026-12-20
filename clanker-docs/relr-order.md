@@ -47,7 +47,7 @@ Rust's library implementation to satisfy its documented contract.
 to the sort, split and prefix methods in the production graphs.
 
 [The standalone contract](../verification/RelrOrderMir.lean) keeps the
-search loop used in the Lean 4.12 history.
+search loop used in the standalone Lean history.
 
 For a partitioned input, `RustOrder.search_exact` proves the search can
 neither fail an indexed read nor exhaust its fuel. The invariant keeps

@@ -1,103 +1,11 @@
+import IndexedList
+import RelrByteStore
 import DynFlow
 
 /-! Physical byte-array writes for the x86-64 dynamic relocation pass.
 Reopen the finished file with the ordinary mixed ELF reader. -/
 namespace Relr.Dynamic.Flow
-open Store Elf Emit Runtime
-
-def blit : ByteArray → Nat → List Nat → Option ByteArray
-  | b, _, [] => some b
-  | b, p, x :: xs =>
-    if h : p < b.size then
-      if x < 256 then blit (b.set ⟨p,h⟩ (.ofNat x)) (p+1) xs else none
-    else none
-
-def batch : ByteArray → List Write → Option ByteArray
-  | b, [] => some b
-  | b, w :: ws => (blit b w.offset w.bytes).bind fun b' => batch b' ws
-
-private theorem setSize (b : ByteArray) (i : Fin b.size) (x : UInt8) :
-    (b.set i x).size = b.size := by
-  cases b
-  exact Array.size_set ..
-
-private theorem setAt (b : ByteArray) (p x : Nat) (h : p < b.size) (hx : x < 256) (i : Nat) :
-    bytes (b.set ⟨p,h⟩ (.ofNat x)) i = if p = i then x else bytes b i := by
-  unfold bytes
-  by_cases hi : i < b.size
-  · rw [dif_pos (by rw [setSize]; exact hi),dif_pos hi]
-    cases b with
-    | mk a =>
-      change ((a.set ⟨p,h⟩ (UInt8.ofNat x))[i]'(by rw [Array.size_set]; exact hi)).toNat = if p = i then x else (a[i]'hi).toNat
-      rw [Array.getElem_set]
-      split
-      · exact UInt8.toNat_ofNat_of_lt hx
-      · rfl
-  · rw [dif_neg (by rw [setSize]; exact hi),dif_neg hi,if_neg (by omega)]
-
-private theorem blitExact (b : ByteArray) (p : Nat) (xs : List Nat) (c : ByteArray)
-    (ok : blit b p xs = some c) :
-    c.size = b.size ∧ bytes c = applyWrite (bytes b) ⟨p,xs⟩ := by
-  induction xs generalizing b p with
-  | nil =>
-    rw [blit] at ok
-    cases ok
-    refine ⟨rfl,?_⟩
-    funext i
-    exact (unchanged _ _ _ (by dsimp; omega)).symm
-  | cons x xs ih =>
-    rw [blit] at ok
-    split at ok <;> try contradiction
-    split at ok <;> try contradiction
-    rename_i range width
-    obtain ⟨size,eq⟩ := ih _ _ ok
-    refine ⟨size.trans (setSize ..),?_⟩
-    rw [eq]
-    funext i
-    simp only [applyWrite,setAt _ _ _ range width]
-    by_cases lt : i < p
-    · simp [show ¬ p ≤ i by omega,show ¬ p+1 ≤ i by omega,show p ≠ i by omega]
-    by_cases atP : i = p
-    · subst i; simp [show ¬ p+1 ≤ p by omega]
-    rw [if_pos (show p+1 ≤ i by omega),if_pos (show p ≤ i by omega),if_neg (show p ≠ i by omega),
-      show i-p = (i-(p+1))+1 by omega]
-    simp
-
-theorem batchExact (b : ByteArray) (ws : List Write) (c : ByteArray)
-    (ok : batch b ws = some c) : c.size = b.size ∧ bytes c = queue (bytes b) ws := by
-  induction ws generalizing b with
-  | nil => cases ok; exact ⟨rfl,rfl⟩
-  | cons w ws ih =>
-    rw [batch,Option.bind_eq_some] at ok
-    obtain ⟨d,first,tail⟩ := ok
-    obtain ⟨sd,ed⟩ := blitExact _ _ _ _ first
-    obtain ⟨sc,ec⟩ := ih _ tail
-    refine ⟨sc.trans sd,?_⟩
-    rw [ec,ed]
-    rfl
-
-private theorem blitTotal (b : ByteArray) (p : Nat) (xs : List Nat)
-    (room : p + xs.length ≤ b.size) (width : ∀ x ∈ xs, x < 256) :
-    ∃ c, blit b p xs = some c := by
-  induction xs generalizing b p with
-  | nil => exact ⟨b,rfl⟩
-  | cons x xs ih =>
-    rw [List.length_cons] at room
-    have h : p < b.size := by omega
-    rw [blit,dif_pos h,if_pos (width x (by simp))]
-    exact ih _ _ (by rw [setSize]; omega) (fun y hy => width y (by simp [hy]))
-
-theorem batchTotal (b : ByteArray) (ws : List Write)
-    (ready : ∀ w ∈ ws, w.offset + w.bytes.length ≤ b.size ∧ ∀ x ∈ w.bytes, x < 256) :
-    ∃ c, batch b ws = some c := by
-  induction ws generalizing b with
-  | nil => exact ⟨b,rfl⟩
-  | cons w ws ih =>
-    obtain ⟨space,width⟩ := ready w (by simp)
-    obtain ⟨d,first⟩ := blitTotal b w.offset w.bytes space width
-    have sd := (blitExact _ _ _ _ first).1
-    rw [batch,first,Option.some_bind]
-    exact ih d (by rw [sd]; exact fun x hx => ready x (by simp [hx]))
+open Store Elf Emit Relr.Dynamic.Runtime
 
 private theorem opened (s : Source) (o : Mixed.Image) (ok : Mixed.image s = .ok o) :
     o.src = s := by
@@ -143,7 +51,7 @@ def Job.valid (j : Job) : Bool :=
 
 def link (j : Job) : Except String Mixed.Image := do
   need j.valid "invalid relocation input or overlapping later write"
-  let some out := batch j.src.bytes j.ops | throw "write outside output file"
+  let some out := Relr.ByteStore.batch j.src.bytes j.ops | throw "write outside output file"
   let o ← Mixed.image { j.src with bytes := out }
   let some t ← directoryTable o j.cfg.plt | throw "missing relocation table"
   need (j.start == t.offset + 24*j.first && 24*(j.first+j.rows.length) ≤ t.size)
@@ -166,7 +74,7 @@ theorem linkedPublication {cfg : Config} {root : Mixed.Image} {files : List Mixe
       ∀ (i : Nat) x, j.rows[i]? = some x → ∃ cell, cs[base+i]? = some cell ∧
       lower cfg g.os g.tlsRows.reduceOption o (requested x j.cfg.plt) = .ok cell.action ∧
       cell.site = o.src.bias + (expected x).site ∧
-      ∀ h, read (g.mem h) cell.site cell.size = content (relocated (mapped g.os) g.batches.join)
+      ∀ h, read (g.mem h) cell.site cell.size = content (relocated (mapped g.os) g.batches.flatten)
         (if cfg.policy == .noCache then [] else h) cell := by
   unfold link at built
   obtain ⟨_,test,built⟩ := Dir.bound built
@@ -186,7 +94,7 @@ theorem linkedPublication {cfg : Config} {root : Mixed.Image} {files : List Mixe
   simp only [Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at layout
   have loc := layout.1
   have source := opened _ _ parse
-  have final := (batchExact _ _ _ wrote).2
+  have final := (Relr.ByteStore.batchExact _ _ _ wrote).2
   rw [Job.ops,queue_append] at final
   have file : bytes o.src.bytes =
       queue (queue (bytes j.src.bytes) j.before)
@@ -228,7 +136,7 @@ theorem certifiedFile (j : Job) (disk : ByteArray) (cfg : Config) (libs : List S
       lower cfg d.group.os d.group.tlsRows.reduceOption d.root (requested x j.cfg.plt) = .ok cell.action ∧
       cell.site = d.root.src.bias + (expected x).site ∧
       ∀ h, read (d.group.mem h) cell.site cell.size =
-        content (relocated (mapped d.group.os) d.group.batches.join)
+        content (relocated (mapped d.group.os) d.group.batches.flatten)
           (if cfg.policy == .noCache then [] else h) cell := by
   unfold certifyFile at ok
   obtain ⟨root,built,ok⟩ := Dir.bound ok
@@ -238,14 +146,14 @@ theorem certifiedFile (j : Job) (disk : ByteArray) (cfg : Config) (libs : List S
   cases ok
   have member : root ∈ g.os := by
     rw [g.objects]
-    apply List.mem_bind.mpr
+    apply List.mem_flatMap.mpr
     exact ⟨root.dir.soname, ((discover_sound g.discovery).exact _).mpr .start, by simp⟩
   exact ⟨congrArg ByteArray.mk (of_decide_eq_true (passed test)),linkedPublication g root member j built⟩
 
 /-- Recover the dynamic index of an undefined global TLS name.
 Reject ambiguous names, definitions and other symbol classes. -/
 def tlsIndex (o : Mixed.Image) (name : NameBytes) : Option Nat :=
-  match o.raw.enum.filter (fun p => p.2.name == name) with
+  match o.raw.indexed.filter (fun p => p.2.name == name) with
   | [(i,s)] => if i > 0 && s.info == 22 && s.visibility == 0 && s.shndx == 0 then some i else none
   | _ => none
 
@@ -264,18 +172,18 @@ theorem tlsIndexSound (o : Mixed.Image) (name : NameBytes) (i : Nat)
   rename_i valid
   cases ok
   simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at valid
-  have selected : (i,s) ∈ o.raw.enum.filter (fun p => p.2.name == name) := by simp [rows]
+  have selected : (i,s) ∈ o.raw.indexed.filter (fun p => p.2.name == name) := by simp [rows]
   obtain ⟨member,hn⟩ := List.mem_filter.mp selected
-  have hit : o.raw[i]? = some s := List.mem_enum_iff_getElem?.mp member
-  obtain ⟨h,_⟩ := List.mem_enum member
+  have hit : o.raw[i]? = some s := List.mem_indexed_iff_getElem?.mp member
+  obtain ⟨h,_⟩ := List.mem_indexed member
   obtain ⟨addr,off,tag,mapped,_,physical⟩ := (readSymbols_sound o.symbols).rows
   obtain ⟨t,ht,fields⟩ := physical i h
   rw [hit] at ht
   cases ht
   refine ⟨valid.1.1.1,?_,addr,off,tag,mapped,?_⟩
   · intro k t hk eq
-    have found : (k,t) ∈ o.raw.enum.filter (fun p => p.2.name == name) :=
-      List.mem_filter.mpr ⟨List.mem_enum_iff_getElem?.mpr hk,by simp [eq]⟩
+    have found : (k,t) ∈ o.raw.indexed.filter (fun p => p.2.name == name) :=
+      List.mem_filter.mpr ⟨List.mem_indexed_iff_getElem?.mpr hk,by simp [eq]⟩
     rw [rows] at found
     exact congrArg Prod.fst (List.mem_singleton.mp found)
   · rw [← show s.name = name from eq_of_beq hn]
@@ -304,7 +212,7 @@ theorem referenceSound (o : Mixed.Image) (got pc : Nat) (name : NameBytes) (e : 
       ((number o.src.bytes p 3 = 0x058b48 ∧ e.kind = .tp) ∨
        (number o.src.bytes p 3 = 0x058d48 ∧ e.kind = .desc)) := by
   unfold reference at ok
-  simp only [Option.bind_eq_bind,Option.bind_eq_some] at ok
+  simp only [Option.bind_eq_bind,Option.bind_eq_some_iff] at ok
   obtain ⟨sym,hs,p,hp,ok⟩ := ok
   split at ok <;> try contradiction
   rename_i guard

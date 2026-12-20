@@ -1,5 +1,5 @@
 use super::{CommonState, Input, InputKind, InputState, MachoArgs, PathBuf, Result, bail, check_input_format};
-use bald_args_state::{ParseAction, PrintRequest};
+use bald_args_state::ParseAction;
 use bald_args_threads::{Grammar, Threads};
 pub(super) struct State<'state, 'arg> {
     pub input: &'state mut InputState<'arg>,
@@ -123,19 +123,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             }
         }
         s if s.starts_with("--threads=") => set_threads(state.common, &s["--threads=".len()..])?,
-        "--version" if state.common.mode.lld() => {
-            state.common.deferred_print.get_or_insert(PrintRequest::Version);
-        }
-        "--version" => return Ok(ParseAction::Print(PrintRequest::Version)),
-        // GNU ld's -v and -V print the version and go on to link; only a
-        // command line without inputs stops there.
-        "-v" | "-V" => state.common.print_version = true,
-        "--help" if state.common.mode.lld() => {
-            state.common.deferred_print = Some(PrintRequest::Help);
-        }
-        "--help" => {
-            return Ok(ParseAction::Print(PrintRequest::Help));
-        }
         // Not positional: ld64 loads every archive in full, wherever the
         // flag appears.
         "-all_load" if macho => state.macho.all_load = true,
@@ -233,7 +220,14 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             };
             state.input.inputs.push(Input { whole_archive: true, ..state.input.input::<false>(kind) });
         }
-        _ => return Ok(ParseAction::Unrecognized),
+        _ => {
+            return Ok(ParseAction::information(
+                arg,
+                state.common.mode.lld(),
+                &mut state.common.print_version,
+                &mut state.common.deferred_print,
+            ));
+        }
     }
     Ok(ParseAction::Handled)
 }

@@ -1,3 +1,4 @@
+import IndexedList
 import DynExportIndex
 import DynDirectory
 
@@ -34,7 +35,7 @@ private def comparePair (n : Nat) (plain b : ByteArray) : Except String Unit := 
   -- input sequence of these fixtures before computing the GNU bucket order.
   let before := before.filter (fun s => s.name == raw "mydata") ++
     before.filter (fun s => s.name != raw "mydata")
-  let xs : List Row := before.enum.map fun p =>
+  let xs : List Row := before.indexed.map fun p =>
     ⟨p.2.name.map (BitVec.ofNat 8),p.1,isAlias p.2,0,0⟩
   let ys := order xs
   let names := ys.map Row.spelling

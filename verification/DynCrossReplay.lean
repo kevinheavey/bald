@@ -9,7 +9,7 @@ private def num (s : String) : IO Nat := do
 private def loadCase (dir : String) : IO (Source × Source) := do
   let live : System.FilePath := dir ++ "/live"
   let data ← if ← live.pathExists then
-      (← IO.FS.readFile live).trim.splitOn " " |>.mapM num
+      (← IO.FS.readFile live).trimAscii.toString.splitOn " " |>.mapM num
     else pure [0x20000000,0x40000000]
   let a :: b :: expected := data | throw (IO.userError "missing load biases")
   if (← live.pathExists) && expected.length != 5 then throw (IO.userError "incomplete live observation")

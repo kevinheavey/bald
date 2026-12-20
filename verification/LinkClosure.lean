@@ -1,3 +1,4 @@
+import IndexedList
 import LinkClosureMir
 import LinkBindingRepair
 import LinkLayoutClosure
@@ -24,16 +25,16 @@ private theorem run_eq {rs : List Mir.Row} {h : Nat}
     rw [Sorted,List.pairwise_cons] at order
     rw [List.forall_mem_cons] at low
     by_cases same : r.1 = h
-    · simp [List.takeWhile_cons,List.filter_cons,same,ih order.2 low.2]
+    · simp [same,ih order.2 low.2]
     · have empty : rs.filter (fun a => decide (a.1 = h)) = [] := by
         cases eq : rs.filter (fun a => decide (a.1 = h)) with
         | nil => rfl
         | cons a tail =>
-          have mem := List.mem_filter.mp (eq.symm ▸ List.mem_cons_self a tail)
+          have mem := List.mem_filter.mp (eq.symm ▸ List.mem_cons_self (a := a) (l := tail))
           have next := order.1 a mem.1
           have stop := of_decide_eq_true mem.2
           omega
-      simp [List.takeWhile_cons,List.filter_cons,same,empty]
+      simp [same,empty]
 
 theorem matching_eq {rs : List Mir.Row} (order : Sorted rs) (h : Nat) :
     Mir.matching rs h = (rs.filter (fun r => decide (r.1 = h))).map Prod.snd := by
@@ -48,7 +49,7 @@ theorem matching_eq {rs : List Mir.Row} (order : Sorted rs) (h : Nat) :
     · have lower : ∀ a ∈ r :: rs, h ≤ a.1 := by
         rw [List.forall_mem_cons]
         exact ⟨by omega,fun a m => Nat.le_trans (by omega : h ≤ r.1) (s.1 a m)⟩
-      simp only [List.dropWhile_cons,decide_eq_true_eq,if_neg before,run_eq order lower]
+      simp only [List.dropWhile_cons,decide_eq_true_eq,ite_eq_right before,run_eq order lower]
 
 structure Edit where
   prior : Source
@@ -75,13 +76,13 @@ def requested (e : Edit) :=
 def names (o : Object) := o.defs.map Defn.key ++ o.refs.map Ref.key
 
 def expected (os : List Object) (ks : List Nat) :=
-  (os.enum.filter fun p => (names p.2).any (fun k => ks.contains k)).map Prod.fst
+  (os.indexed.filter fun p => (names p.2).any (fun k => ks.contains k)).map Prod.fst
 
 /-- Check the association between each named use and its owner's symbol
 table independently of which names have changed on this revision. -/
 def indexed (e : Edit) (os : List Object) : Bool :=
   (liveSites e.next).all fun a => a.key.toList.all fun k =>
-    os.enum.any fun p => p.1 == owner a && (names p.2).contains k
+    os.indexed.any fun p => p.1 == owner a && (names p.2).contains k
 
 def check (e : Edit) (os : List Object) (users : List Nat) : Bool :=
   indexed e os && decide (users = expected os (requested e))
@@ -109,7 +110,7 @@ theorem indexed_hit (ok : check e os users) (mem : a ∈ liveSites e.next)
     (key : a.key = some k) (move : moved e k)
     (hash : Nat → Nat) (spelling : Nat → Nat → Option Nat) {rs : List Mir.Row}
     (sorted : Sorted rs)
-    (complete : ∀ p ∈ os.enum, ∀ name ∈ names p.2,
+    (complete : ∀ p ∈ os.indexed, ∀ name ∈ names p.2,
       ∃ i, (hash name,p.1,i) ∈ rs ∧ spelling p.1 i = some name) :
     owner a ∈ users ∧ ∃ i, (owner a,i) ∈ Mir.matching rs (hash k) ∧ spelling (owner a) i = some k := by
   have row := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp ok).1 a mem
@@ -171,7 +172,7 @@ theorem unchanged (ok : check e os users) {f : Field} (yes : keep e changed user
   have skip : owner a ∉ adopt e changed users := by simpa using selected.2
   obtain ⟨prior,eq⟩ := retained ok selected.1 skip
   rw [eq]
-  exact List.mem_map_of_mem _ prior
+  exact List.mem_map_of_mem prior
 
 /-- The primary result. Write the fields in adopted objects, omitting
 the others without looking at the old bytes. This gives the same entire
@@ -189,7 +190,7 @@ theorem closure_eq {prior : Source} {st : State} {j : Revision} {out : Output}
   cases h : covered j.source j.proposed with
   | false => simp [patch,h,guard, failure] at patched
   | true =>
-    simp [patch,cache_independent,h,guard, failure] at patched
+    simp [patch,cache_independent,h,guard] at patched
     cases r : repair st.out.image j.size _plan with
     | none => simp [_plan] at r; simp [r] at patched
     | some image =>
@@ -233,7 +234,7 @@ theorem thunk_prior {j : Job} {b : ByteArray} {w : Forward.Thunk}
     intro named
     exact free _ (by simp [named]) ask
   have here := Forward.member (j := j) e.before b w mem
-  simp only [Forward.field, if_neg other] at here
+  simp only [Forward.field, ite_eq_right other] at here
   exact here
 
 /-- This includes transitions into, out of and between forwarding layouts.
@@ -263,7 +264,7 @@ theorem physical_eq {old now : Image} (prior : Prior e old) (current : Valid now
     have member := discovered ok selected.1 use (decide_eq_true (Or.inr (Or.inr force)))
     exact skip (by simp [adopt,member])
   constructor
-  · rw [LinkRepair.repairs_eq,repair,publish,if_pos current.1]
+  · rw [LinkRepair.repairs_eq,repair,publish,ite_eq_left current.1]
     have same := full_bytes _ current.1.2 safe
     have minimal := full_bytes (keep := reuse old) old.bytes current.1.2
       (fun _ _ h => (of_decide_eq_true h).2)

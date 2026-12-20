@@ -32,5 +32,5 @@ self-edge, missing names and identity collisions.
 This step starts after locating objects. It assumes a single global scope
 with one canonical name per object. [Path search](dyn-search.md) supplies
 these identities using aliases and a per-namespace inventory. Preloads
-are outside this model. The module uses Lean 4.12.0 and imports
+are outside this model. The module uses Lean 4.36.0 and imports
 `RelrDynamic`.

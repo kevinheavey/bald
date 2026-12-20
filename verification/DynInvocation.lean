@@ -28,10 +28,10 @@ def leaf (s : String) :=
     s != "." && s != ".." && !s.contains (Char.ofNat 0)
 
 private def address (s : String) : Except String Nat := do
-  let digits := s.drop "--section-start=.data=0x".length
+  let digits := (s.drop "--section-start=.data=0x".length).toString
   need (!digits.isEmpty && digits.length ≤ 16) "bad data address"
   digits.toList.foldlM (fun n c => do
-    let some d := "0123456789abcdef".toList.indexOf? c | throw "bad hex digit"
+    let some d := "0123456789abcdef".toList.idxOf? c | throw "bad hex digit"
     return 16*n+d) 0
 
 private def operand (fs : Files) (s : Scan) (name : String) : Except String Scan := do
@@ -113,7 +113,7 @@ theorem inputs {r name b e} (ok : check r name b = .ok e) :
   obtain ⟨e',h,ok⟩ := Dir.bound ok
   obtain ⟨_,hs,ok⟩ := Dir.bound ok
   cases ok
-  exact ⟨c,hc,(beq_iff_eq _ _).mp (Thin.passed hn),h,(beq_iff_eq _ _).mp (Thin.passed hs)⟩
+  exact ⟨c,hc,beq_iff_eq.mp (Thin.passed hn),h,beq_iff_eq.mp (Thin.passed hs)⟩
 
 private theorem sourcePlan {j b e} (ok : ProofInput.check j b = .ok e) :
     j.archives.mapM (readGroup j.opts.cmd.lld) = .ok e.groups ∧
@@ -188,7 +188,7 @@ theorem publication {r name b e} (ok : check r name b = .ok e)
       let xs := Link.slots c os
       (∃ ids, MirExec.execute text ds.length (MirExec.usage seq) (MirExec.keys seq) = some ids ∧
         MirExec.namesAt seq ids = some e.result.mixed.dir.needed) ∧
-      e.result.records.length = (os.bind (Link.references xs)).length ∧
+      e.result.records.length = (os.flatMap (Link.references xs)).length ∧
       ∀ i q, e.result.records[i]? = some q →
         ∃ f ∈ (Link.extract c e.inputs).chosen, ∃ (a : Occurrence) (o : Gc.UnitFile),
           (occurrences j e.groups)[f.id-1]? = some a ∧ o ∈ os ∧

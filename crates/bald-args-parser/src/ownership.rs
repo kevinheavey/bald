@@ -156,3 +156,23 @@ fn transported_native_options_reach_the_driver_validator() {
     let dirs = parse(Driver::Elf, b"-Llibrary-\xff".to_vec()).unwrap();
     assert_eq!(dirs[0].as_os_str().as_encoded_bytes(), b"library-\xff");
 }
+
+#[test]
+fn driver_validation_leaves_coff_words_to_the_shared_handler() {
+    use bald_args_last_wins::Grammar::{Coff, ElfLld, MingwLld};
+    use bald_args_pe_gnu::ParserDriver as DriverMode;
+    for (selected, long) in [
+        (DriverMode::Coff { pe_emulation: false }, Some(Coff)),
+        (DriverMode::Mingw, Some(MingwLld)),
+        (DriverMode::Elf { bfd_semantics: false }, Some(ElfLld)),
+        (DriverMode::Elf { bfd_semantics: true }, None),
+        (DriverMode::Macho { pe_emulation: true }, None),
+        (DriverMode::Gnu, None),
+        (DriverMode::Native, Some(ElfLld)),
+    ] {
+        let grammar = super::last_wins_grammar(selected);
+        assert_eq!(grammar("--rsp-quoting=windows"), long);
+        assert_eq!(grammar("/subsystem:console"), None);
+        assert_eq!(grammar("-threads:2"), long.filter(|g| *g != Coff));
+    }
+}

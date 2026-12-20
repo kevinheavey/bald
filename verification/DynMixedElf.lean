@@ -1,3 +1,4 @@
+import IndexedList
 import DynMixed
 
 /-! A mixed x86-64 startup certificate. All three requests share one
@@ -70,7 +71,7 @@ theorem evidence (o : Image) :
   exact ⟨hd,readSymbols_sound o.symbols,versions_physical hd.loads o.versionsRead,HashIndex.count_exact h⟩
 
 private def permit (o : Image) (a size bit : Nat) : Bool :=
-  o.dir.ss.enum.any fun (i,s) => s.kind == 1 && s.vaddr ≤ a && a+size ≤ s.vaddr+s.memsz &&
+  o.dir.ss.indexed.any fun (i,s) => s.kind == 1 && s.vaddr ≤ a && a+size ≤ s.vaddr+s.memsz &&
     (number o.src.bytes (number o.src.bytes 32 8+i*56+4) 4).testBit bit
 
 private def mapped (o : Image) (a n : Nat) : Except String Nat := do
@@ -147,7 +148,7 @@ def inspect (exe lib : ByteArray) (bias tp : Nat) : Except String Run := do
     e.dir.ss.any (fun s => s.kind == 1 && s.vaddr+s.filesz ≤ cp.site && cp.site+cap ≤ s.vaddr+s.memsz))
     "wrong copy reservation or jump slot"
   let _ ← mapped d cp.source.value supplied
-  let [(i,seg)] := d.dir.ss.enum.filter (fun x => x.2.kind == 7) | throw "missing PT_TLS"
+  let [(i,seg)] := d.dir.ss.indexed.filter (fun x => x.2.kind == 7) | throw "missing PT_TLS"
   need (seg.memsz == 8 && seg.filesz == 8 && tls.source.value == 0 && d.size tls.providerIndex == 8 &&
     number lib (number lib 32 8+i*56+48) 8 == 8 && (← mapped d seg.vaddr 8) == seg.offset)
     "wrong TLS template"

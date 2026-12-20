@@ -34,14 +34,14 @@ theorem dense (n cur : Nat) (fit : cur + n * 504 < 2^64) :
       | succ k ih =>
         intro x
         have positive := Nat.two_pow_pos k
-        rw [Nat.pow_succ, expand, if_pos (by omega), List.length_cons,
+        rw [Nat.pow_succ, expand, ite_eq_left (by omega), List.length_cons,
             show (2^k*2 - 1)/2 = 2^k-1 by omega, ih]
     have cardinal := full 63 cur
     change (expand 8 (slots 8) cur ((2^64-1)/2)).length = 63 at cardinal
     have next : cur + 504 < 2^64 := by omega
     refine ⟨?_, ?_⟩
     · simp [readable, List.replicate_succ, next, ok]
-    · rw [List.replicate_succ, load, if_neg (by decide), List.length_append, cardinal]
+    · rw [List.replicate_succ, load, ite_eq_right (by decide), List.length_append, cardinal]
       change 63 + (load 8 (cur+504) _).length = _
       rw [len]
       omega

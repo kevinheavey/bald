@@ -35,7 +35,7 @@ private theorem parsed (z : Region) (d : Map) (f : File) (s : State)
       o + fetch 8 false f (layout d).sizeTag ≤ d.size ∧
       s.image.table = read f o (fetch 8 false f (layout d).sizeTag)) ∧
     s.image.words = memory 8 false (layout d) f := by
-  simp [Directory.parse, Option.bind_eq_some] at found
+  simp [Directory.parse, Option.bind_eq_some_iff] at found
   obtain ⟨a, ha, b, hb, o, addr, bound, lay, rfl⟩ := found
   have first : a = (layout d).addrTag := congrArg Layout.addrTag lay
   have second : b = (layout d).sizeTag := congrArg Layout.sizeTag lay
@@ -82,7 +82,7 @@ private theorem records_at (z : Region) (d : Map) (f : File) (kind : Nat) (sites
   | cons p ps ih =>
     rw [List.forall_mem_cons] at covered
     simp only [List.filterMap_cons, recordMir, value_at _ _ _ ok p covered.1,
-      Option.bind_eq_bind, Option.some_bind]
+      Option.bind_eq_bind, Option.bind_some]
     exact congrArg (fun xs => _ :: xs) (ih covered.2)
 
 /-- Reopening yields exactly the decoded records, preserving multiplicity
@@ -112,6 +112,7 @@ def inspect (z : Region) (d : Map) (f : File) : Result :=
     | none => .malformed
     | some sites => .found (l.addrTag - 8, l.sizeTag - 8) sites
 
+set_option maxHeartbeats 800000 in
 /-- Every byte slice, including malformed tables and missing keys. No
 ordering or separation of the load segments is needed for this result. -/
 theorem inspect_exact (z : Region) (d : Map) (f : File)
@@ -137,10 +138,12 @@ theorem inspect_exact (z : Region) (d : Map) (f : File)
             simp only [Store.read, List.length_map, List.length_range]
             omega
           have agree := RustDecode.decode_exact _ valid small
+          dsimp [n] at space agree
           simp [inspect, Directory.parse, tableMir, raw, tagsMir, ha, hb, h,
             space, agree]
           cases readIncremental (Store.read f o (fetch 8 false f b)) <;> rfl
-        · simp [inspect, Directory.parse, tableMir, raw, tagsMir, ha, hb, h, space]
+        · dsimp [n] at space
+          simp [inspect, Directory.parse, tableMir, raw, tagsMir, ha, hb, h, space]
 
 /-- A place that is not file-backed or whose word runs off the end
 is skipped. This condition is weaker than mapRange. Only the first
@@ -186,11 +189,11 @@ theorem checkpoint_records (z : Region) (d : Map) (f : File) (kind : Nat)
   have prior := Decisions.checked_read plan valid
   cases h : readable none (Decisions.entries 8 plan) with
   | true =>
-    rw [if_pos h] at prior
+    rw [ite_eq_left h] at prior
     exact parsed_records z d f _ kind _ ok size found bytes prior
       (fun p hp => covered p ((canonical_mem p _).mp hp))
   | false =>
-    rw [if_neg (by simpa using h)] at prior
+    rw [ite_eq_right (by simpa using h)] at prior
     have bad := table_exact z d f _ size found bytes
     rw [prior] at bad
     exact ⟨bad, by rw [relativesMir, bad]; rfl⟩

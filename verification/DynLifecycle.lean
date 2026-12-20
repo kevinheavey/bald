@@ -1,3 +1,4 @@
+import IndexedList
 import DynGroup
 
 /-! Startup and teardown for a closed group. Read relocated callback
@@ -114,7 +115,7 @@ theorem order_exact {fuel : Nat} {done : List NameBytes} {pending os : List Item
       cases hit : (a::as).find? (ready done) with
       | none => rw [hit] at ok; cases ok
       | some x =>
-        simp only [hit, Option.bind_eq_bind, Option.some_bind] at ok
+        simp only [hit, Option.bind_eq_bind, Option.bind_some] at ok
         cases tail : order fuel (x.node.soname :: done) ((a::as).erase x) with
         | none => rw [tail] at ok; cases ok
         | some xs =>
@@ -139,7 +140,7 @@ theorem order_exact {fuel : Nat} {done : List NameBytes} {pending os : List Item
 
 def executable (o : Dso) (target : Nat) : Bool :=
   target < 2^64 && target ≥ o.src.bias &&
-    o.dir.ss.enum.any fun (i,s) => Mapping.hit (target-o.src.bias) s &&
+    o.dir.ss.indexed.any fun (i,s) => Mapping.hit (target-o.src.bias) s &&
       (number o.src.bytes (number o.src.bytes 32 8 + i*56+4) 4).testBit 0
 
 variable {root : Source} {libs : List Source} {dw : Bool}
@@ -165,10 +166,10 @@ def schedule (p : Program root libs dw) (startup : Bool) : Except String Schedul
   return ⟨os⟩
 
 def Schedule.start (s : Schedule) : List Nat :=
-  (s.items.bind (fun i => i.hooks.pre)) ++ s.items.bind (fun i => i.hooks.init)
+  (s.items.flatMap (fun i => i.hooks.pre)) ++ s.items.flatMap (fun i => i.hooks.init)
 
 def Schedule.stop (s : Schedule) : List Nat :=
-  s.items.reverse.bind (fun i => i.hooks.fini)
+  s.items.reverse.flatMap (fun i => i.hooks.fini)
 
 private theorem mapped {p : Program root libs dw} {startup : Bool} {objs : List Dso} {xs : List Item}
     (ok : objs.mapM (decode p startup) = .ok xs) :
@@ -286,7 +287,7 @@ theorem history_exact {s : Schedule} {n final : Nat} {ops : List Change} {calls 
         cases ok
         obtain ⟨count,k,eq⟩ := ih h
         refine ⟨?_,k,?_⟩
-        · simp [List.count_cons] at *; omega
+        · simp at *; omega
         · cases n <;> simpa [active] using eq
     | release =>
       cases n with
@@ -301,7 +302,7 @@ theorem history_exact {s : Schedule} {n final : Nat} {ops : List Change} {calls 
           cases ok
           obtain ⟨count,k,eq⟩ := ih h
           constructor
-          · simp [List.count_cons] at *; omega
+          · simp at *; omega
           · cases n with
             | zero =>
               refine ⟨k+1,?_⟩
@@ -330,7 +331,7 @@ private theorem push_safe (n : Nat) (ops : List Change) :
   constructor
   · intro ok pre post eq
     have h := ok (.acquire::pre) post (by simp [eq])
-    simp [List.count_cons] at h
+    simp at h
     omega
   · intro ok pre post eq
     cases pre with
@@ -338,7 +339,7 @@ private theorem push_safe (n : Nat) (ops : List Change) :
     | cons x xs =>
       obtain ⟨rfl,e⟩ := List.cons.inj eq
       have h := ok xs post e
-      simp [List.count_cons]
+      simp
       omega
 
 private theorem pop_safe (n : Nat) (ops : List Change) :
@@ -346,7 +347,7 @@ private theorem pop_safe (n : Nat) (ops : List Change) :
   constructor
   · intro ok pre post eq
     have h := ok (.release::pre) post (by simp [eq])
-    simp [List.count_cons] at h
+    simp at h
     omega
   · intro ok pre post eq
     cases pre with
@@ -354,7 +355,7 @@ private theorem pop_safe (n : Nat) (ops : List Change) :
     | cons x xs =>
       obtain ⟨rfl,e⟩ := List.cons.inj eq
       have h := ok xs post e
-      simp [List.count_cons]
+      simp
       omega
 
 theorem run_iff (s : Schedule) (ops : List Change) (n : Nat) :

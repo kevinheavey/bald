@@ -76,7 +76,7 @@ theorem loop {ids used n} (fits : n ≤ 2^32) (remaining : Nat)
     · have go := exhausted r (by omega) (by omega)
       obtain ⟨extra,e⟩ := Nat.exists_eq_add_of_le (show 3 ≤ fuel by omega)
       unfold runFrom at *
-      rw [e,compose,go,dead,if_neg (by omega)]
+      rw [e,compose,go,dead,ite_eq_right (by omega)]
       rfl
 
 theorem total (n : Nat) (used : Nat → Bool) (ids : List Nat) (fits : n ≤ 2^32) :

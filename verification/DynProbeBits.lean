@@ -28,7 +28,7 @@ theorem mask (w i : Nat) :
       by_cases eq : i%64 = j
       · subst j
         simp [Nat.testBit_and,h]
-      · simp [bit,Nat.shiftLeft_eq,Nat.testBit_and,Nat.testBit_two_pow,eq]
+      · simp [bit,Nat.shiftLeft_eq,Nat.testBit_and,eq]
   cases e : w.testBit (i%64) <;> simp [zero,e]
 
 def publish (s : Storage) (i : Nat) (r : Entry) : Storage :=
@@ -45,12 +45,12 @@ theorem publication (s : Storage) (i j : Nat) (r : Entry) :
     live (publish s i r) j = if j = i then true else live s j := by
   simp only [live,mask,publish]
   by_cases w : j/64 = i/64
-  · rw [if_pos w,Nat.testBit_or]
+  · rw [ite_eq_left w,Nat.testBit_or]
     by_cases eq : j = i
     · subst j
-      simp [bit,Nat.shiftLeft_eq,Nat.testBit_two_pow]
+      simp [bit,Nat.shiftLeft_eq]
     · have diff : i%64 ≠ j%64 := by omega
-      simp [bit,Nat.shiftLeft_eq,Nat.testBit_two_pow,eq,diff]
+      simp [bit,Nat.shiftLeft_eq,eq,diff]
   · simp [w,show j ≠ i by omega]
 
 def Valid (s : Storage) :=

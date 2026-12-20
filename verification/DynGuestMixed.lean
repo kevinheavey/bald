@@ -75,7 +75,7 @@ private def compareGuest (probe obs : List Nat) (exe dso : Source) (policy : Mix
 def main (args : List String) : IO Unit := do
   let [root,style] := args | throw (IO.userError "expected guest path and hash style")
   let path := System.FilePath.mk root
-  let records := (← IO.FS.readFile (path / "records")).trim.splitOn "\n"
+  let records := (← IO.FS.readFile (path / "records")).trimAscii.toString.splitOn "\n"
   let names := records.map (fun r => (r.splitOn " ").head!)
   unless names.length == 5 &&
       ["LoongArch32","Riscv32Be","Riscv64Be","Riscv32","Riscv64"].all names.contains do
@@ -88,7 +88,7 @@ def main (args : List String) : IO Unit := do
     let dso := Source.mk (← IO.FS.readBinFile (dir / "provider.so")) 0 none
     for (mode,p) in [("lazy",Mixed.Policy.lazy),("now",.now),("nocache",.noCache)] do
       let report ← IO.FS.readFile (dir / (mode ++ ".live"))
-      let some obs := (report.trim.splitOn " ").mapM String.toNat? | throw (IO.userError "bad word")
+      let some obs := (report.trimAscii.toString.splitOn " ").mapM String.toNat? | throw (IO.userError "bad word")
       if let .error e := compareGuest probe obs exe dso p then
         throw (IO.userError s!"{name}/{mode} {e}")
   IO.println s!"Lean and bare-metal mixed loaders agree on 15 {style} guest runs across 5 targets"

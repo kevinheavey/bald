@@ -114,6 +114,9 @@ pub fn expand<'link>(
                 return Ok(RawInput::Dso(dso));
             }
         }
+        if input_context.lld() && !whole_archive {
+            input_context.member_targets.observe(member.data);
+        }
         let foreign = nonrel || (!member.data.starts_with(b"\x7fELF") && !is_bitcode(member.data));
         let missing = names.filter(|_| thin && bald_input_storage::is_missing_thin_member(member.data));
         if foreign && missing.is_none() && input_context.lld() && !(rlib && member.name.ends_with("(lib.rmeta)")) {

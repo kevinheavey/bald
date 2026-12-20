@@ -38,15 +38,14 @@ theorem file_range (e : Env) (s : Segment) (hint total : Nat)
     intro n hn
     unfold base at *
     simp only [applyEvent,covers,decide_eq_true_eq]
-    rw [if_pos (by omega),show s.offset-offset s.vaddr+(e.returned+offset s.vaddr+i-e.returned)
+    rw [ite_eq_left (by omega),show s.offset-offset s.vaddr+(e.returned+offset s.vaddr+i-e.returned)
       = s.offset+i by omega]
   have good : bad e e.returned = false := by simp [bad,ok]
   unfold elf_map
   dsimp only
   split
   · rename_i h; exact False.elim (h (positive s live))
-  simp only [good,Bool.false_eq_true,not_false_eq_true,
-    if_true,List.nil_append,and_true,true_and]
+  simp only [good,Bool.false_eq_true,not_false_eq_true,and_true,true_and]
   split
   · rename_i nz
     have no : covers (e.returned+extent s) (up total-extent s) (base e s+i) = false := by
@@ -61,7 +60,7 @@ theorem map_error (e : Env) (s : Segment) (hint total : Nat)
     (live : s.filesz ≠ 0) (err : e.taskSize ≤ e.returned) :
     elf_load e s hint total = (e.returned,
       [.file (down hint) (if total = 0 then extent s else up total) (s.offset-offset s.vaddr)]) := by
-  by_cases h : total = 0 <;> simp [elf_load,extend,elf_map,live,positive s live,bad,err,h,extent]
+  by_cases h : total = 0 <;> simp [elf_load,elf_map,live,positive s live,bad,err,h,extent]
 
 theorem clear_error (e : Env) (s : Segment) (hint total : Nat)
     (live : s.filesz ≠ 0) (ok : e.returned < e.taskSize) (tail : s.memsz > s.filesz)
@@ -73,9 +72,9 @@ theorem clear_error (e : Env) (s : Segment) (hint total : Nat)
   have nz : fault ≠ 0 := by decide
   have good : bad e e.returned = false := by simp [bad,ok]
   unfold base at partialPage
-  simp only [elf_load,extend,if_pos live,if_true,hm,good,Bool.false_eq_true,if_false,tail,padzero,
-    if_pos partialPage,fail,List.nil_append,if_pos nz,true_and]
-  by_cases hw : e.write <;> by_cases be : e.brkError = 0 <;> simp [hw,be,nz,live,partialPage]
+  simp only [elf_load,extend,ite_eq_left live,ite_true,hm,good,Bool.false_eq_true,ite_false,tail,padzero,
+    ite_eq_left partialPage,fail,List.nil_append]
+  by_cases hw : e.write <;> by_cases be : e.brkError = 0 <;> simp [hw,be,nz]
 
 theorem brk_error (e : Env) (s : Segment) (hint total : Nat)
     (ok : e.returned < e.taskSize) (tail : s.memsz > s.filesz)
@@ -85,8 +84,8 @@ theorem brk_error (e : Env) (s : Segment) (hint total : Nat)
   · have hm : (elf_map e s hint total).1 = e.returned := by
       by_cases h : total = 0 <;> simp [elf_map,positive s live,h,bad,ok]
     have good : bad e e.returned = false := by simp [bad,ok]
-    simp only [elf_load,extend,if_pos live,if_true,hm,good,Bool.false_eq_true,if_false,tail,padzero,clear]
-    split <;> simp [fail]
+    simp only [elf_load,extend,ite_eq_left live,ite_true,hm,good,Bool.false_eq_true,ite_false,tail,padzero,clear]
+    split <;> simp
   · simp [elf_load,extend,live,tail,fail]
 
 private theorem zeroTail (e : Env) (ok : e.clearFails = false)
@@ -95,12 +94,12 @@ private theorem zeroTail (e : Env) (ok : e.clearFails = false)
     run e f m ((padzero e a).2 ++ [.anon (up a) (up b-up a) (if e.execute then 1 else 0)]) p =
       if p < a then m p else some 0 := by
   by_cases h : offset a = 0
-  · simp only [padzero,h,ne_eq,not_true,if_false,List.nil_append,run,List.foldl_cons,
+  · simp only [padzero,h,ne_eq,not_true,ite_false,List.nil_append,run,List.foldl_cons,
       List.foldl_nil,applyEvent,covers,decide_eq_true_eq,true_and]
     unfold offset at h
     unfold up
     split <;> split <;> first | rfl | omega
-  · simp only [padzero,h,ne_eq,not_false_eq_true,if_true,ok,Bool.false_eq_true,if_false,
+  · simp only [padzero,h,ne_eq,not_false_eq_true,ite_true,ok,Bool.false_eq_true,ite_false,
       List.nil_append,List.cons_append,run,List.foldl_cons,List.foldl_nil,applyEvent,covers,
       decide_eq_true_eq,true_and]
     unfold offset up
@@ -123,25 +122,25 @@ theorem segment (e : Env) (s : Segment) (hint total : Nat)
     have mapped := file_range e s hint total live ok enough congruent f m
     have hm := (mapped 0 (by omega)).1
     unfold elf_load extend
-    rw [if_pos live]
-    simp only [if_true,hm,good,Bool.false_eq_true,if_false,List.nil_append]
+    rw [ite_eq_left live]
+    simp only [hm,good,Bool.false_eq_true,ite_false]
     split
     · have tail := zeroTail e clear f (run e f m (elf_map e s hint total).2)
         (base e s+s.filesz) (base e s+s.memsz) (base e s+i) (by omega)
       simp only [base,run,List.foldl_append] at tail
-      simp only [base,tail.1,brk,ne_eq,not_true,false_and,if_false,run,List.foldl_append,tail.2,
+      simp only [base,tail.1,brk,ne_eq,not_true,false_and,ite_false,run,List.foldl_append,tail.2,
         Nat.add_lt_add_iff_left,true_and]
       split
       · exact (mapped i (by assumption)).2
       · rfl
-    · exact ⟨rfl,by rw [if_pos (by omega)]; exact (mapped i (by omega)).2⟩
+    · exact ⟨rfl,by rw [ite_eq_left (by omega)]; exact (mapped i (by omega)).2⟩
   · have emp := Nat.eq_zero_of_not_pos (by omega : ¬0 < s.filesz)
     have hu : up e.returned = e.returned := by unfold up; unfold offset at alignedBase; omega
-    simp only [elf_load,extend,emp,ne_eq,not_true,if_false,fixed emp,show s.memsz > 0 by omega,
-      if_true,hu,brk,List.nil_append,run,List.foldl_cons,List.foldl_nil,applyEvent,covers,
+    simp only [elf_load,extend,emp,ne_eq,not_true,ite_false,fixed emp,show s.memsz > 0 by omega,
+      ite_true,hu,brk,List.nil_append,run,List.foldl_cons,List.foldl_nil,applyEvent,covers,
       decide_eq_true_eq,true_and]
     unfold base up
-    rw [if_pos (by omega),if_neg (by omega)]
+    rw [ite_eq_left (by omega),ite_eq_right (by omega)]
 
 
 /-- No natural-number saturation or unsigned wrap in placement arithmetic.
@@ -207,16 +206,16 @@ theorem realized {ss : List Segment} {bias : Nat} (h : admitted ss bias)
     rw [spec]
     simp only [show p-s.vaddr < s.filesz ↔ p < s.vaddr+s.filesz by omega]
 
-open Mixed Runtime in
+open Relr.Dynamic.Mixed Relr.Dynamic.Runtime in
 def kernelMap (os : List Image) (m : Space) : File := fun p =>
   ((os.find? fun o => o.src.bias ≤ p && holds o (p-o.src.bias) 1).map fun o =>
     (initial o.dir.ss (Elf.bytes o.src.bytes) o.src.bias m (p-o.src.bias)).getD 0).getD 0
 
-open Mixed Runtime in
+open Relr.Dynamic.Mixed Relr.Dynamic.Runtime in
 theorem mixed {cfg : Config} {root : Image} {files : List Image}
     (g : Group cfg root files) (m : Space)
     (ok : ∀ o ∈ g.os, admitted o.dir.ss o.src.bias) (h : List Call) :
-    loaded (kernelMap g.os m) g.batches.join (if cfg.policy == .noCache then [] else h) =
+    loaded (kernelMap g.os m) g.batches.flatten (if cfg.policy == .noCache then [] else h) =
       g.mem h := by
   have eq : kernelMap g.os m = mapped g.os := by
     funext p
@@ -263,8 +262,10 @@ private theorem later (bias : Nat) (f : File) (s : Segment) (p : Nat)
       obtain ⟨head,tail⟩ := List.forall_mem_cons.mp protectedRange
       change run _ _ _ rest _ = _
       rw [ih _ tail]
-      cases ev <;> simp only [boundsOf,decide_eq_true_eq,applyEvent,covers] at head ⊢ <;>
-        rw [if_neg (by simp; omega)]
+      cases ev <;> simp only [boundsOf,applyEvent,covers] at head ⊢
+      all_goals
+        have disjoint := of_decide_eq_true head
+        erw [ite_eq_right (by simp; omega)]
 
 def noAlias (ss : List Segment) (bias : Nat) :=
   (loads ss).all fun s => (loads ss).all fun t => s == t || away bias s t

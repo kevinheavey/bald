@@ -5,9 +5,9 @@ mod registers;
 
 use anyhow::{Result, bail};
 use bald_args_elf::{LinkArgs, OutputKind as ElfOutputKind};
+use bald_elf_archive_prepare::targets;
 use bald_elf_driver_state::PreparedLink;
 use bald_elf_reports::ExtractionReports;
-use bald_elf_types::Arch;
 use bald_input_load::InputContext;
 use bald_input_materialize as input_materialize;
 use bald_input_types as input_types;
@@ -36,11 +36,24 @@ pub fn prepare_link_expanded<'link>(
         bail!("no sections assigned to phdrs");
     }
     let cross_ref_original = positions::capture(&raw, args.elf.linking.no_cross_refs_from.is_some());
-    let (raw, shifted_positions) =
+    let (mut raw, mut shifted_positions) =
         bald_elf_driver_inputs::donors::insert(par, input_context, args, raw, input_positions)?;
+    let linking = &args.elf.linking;
+    let recover = linking.ld_lld && linking.noinhibit_exec;
+    let forced = || {
+        args.elf
+            .script
+            .script_targets
+            .first()
+            .and_then(|name| bald_script_targets::format_arch(name))
+            .or(args.elf.optimization.emulation)
+    };
+    // Drop incompatible files before they can request dependent libraries,
+    // contribute symbols, or change the positions of script expressions.
+    let mut recovered_target =
+        if recover { targets::recover(&mut raw, Some(&mut shifted_positions), forced(), diagnostics) } else { None };
     let input_positions = shifted_positions.as_ref();
     // No archive member upgrades a common: lld's default, or asked for.
-    let linking = &args.elf.linking;
     let skip_backward = linking.undef_action != bald_args_elf::UndefAction::Fail
         || !linking.unresolved.checks_object_undefined(args.elf.output_kind, linking.no_undefined);
     // Output --no-undefined does not require definitions of a linked DSO's own references.
@@ -86,7 +99,6 @@ pub fn prepare_link_expanded<'link>(
     } else {
         Default::default()
     };
-    let mut raw = raw;
     let mut dependent_libraries = bald_elf_driver_inputs::DependentLibraries::default();
     let roots = bald_resolve_extract_types::Roots {
         record_load_order: args.elf.linking.no_cross_refs_from.is_some(),
@@ -102,17 +114,33 @@ pub fn prepare_link_expanded<'link>(
         skip_backward_from_dsos,
         lto: Default::default(),
     };
-    dependent_libraries.append(par, input_context, args, roots, &mut raw, None)?;
+    let appended = dependent_libraries.append(par, input_context, args, roots, &mut raw, None)?;
+    if recover && appended != 0 {
+        recovered_target = targets::recover(&mut raw, None, forced(), diagnostics);
+    }
     let mut raw = copy_needed(par, input_context, args, raw, &expression_plan)?;
     // Load DT_NEEDED before codegen: its references keep IR definitions exported.
-    let (mut line, mut has_original_ir) = (Vec::new(), false);
+    let (mut line, mut has_original_ir, mut lazy) = (Vec::new(), false, false);
     for unit in &raw {
         match unit {
             input_types::RawInput::Dso(dso) => line.push(&**dso),
-            input_types::RawInput::Lto(_) => has_original_ir = true,
-            input_types::RawInput::Object(_) | input_types::RawInput::Member(_) => {}
+            input_types::RawInput::Lto(unit) => {
+                has_original_ir = true;
+                lazy |= unit.lazy;
+            }
+            input_types::RawInput::Member(_) => lazy = true,
+            input_types::RawInput::Object(_) => {}
         }
     }
+    // Lazy IR can disappear during plugin selection. Check the original inputs.
+    let lazy_target = if recover {
+        recovered_target
+    } else if linking.ld_lld && lazy {
+        let uniform = if has_original_ir { None } else { input_context.member_targets.uniform() };
+        targets::lld(par, &raw, uniform)?
+    } else {
+        None
+    };
     let mut needed = bald_elf_needed::load(par, input_context, args, &line)?;
     drop(line);
     if !needed.line.is_empty() {
@@ -214,7 +242,7 @@ pub fn prepare_link_expanded<'link>(
                 raw,
                 lto::RunOptions {
                     diagnostics,
-                    check_targets: check_bitcode_targets,
+                    check_targets: targets::bitcode,
                     plugin: bald_link_lto_plugin::PluginOptions {
                         path: args.elf.linking.plugin.as_deref(),
                         previous: &args.elf.linking.plugins,
@@ -288,6 +316,11 @@ pub fn prepare_link_expanded<'link>(
                     Some(&result.raw_inputs),
                 )?;
                 if added != 0 {
+                    if recover {
+                        targets::recover(&mut original, None, forced(), diagnostics);
+                    } else if linking.ld_lld {
+                        targets::lld(par, &original, None)?;
+                    }
                     if input_context.verbose() {
                         let _ = writeln!(
                             std::io::stderr(),
@@ -387,6 +420,7 @@ pub fn prepare_link_expanded<'link>(
     timer.phase("lto");
     let trace_inputs = input_context.trace_inputs();
     let archive_options = bald_elf_archive_prepare::PreparationOptions {
+        lazy_target,
         provenance,
         trace_symbols: &args.elf.diagnostics.trace_symbols,
         trace_inputs: lto.as_ref().map(|_| (lto_objects.start, lto_objects.count)),
@@ -630,47 +664,6 @@ fn secure_gateway_veneers<'link>(
     prepared.merge_pipeline = None;
     prepared.gc_pipeline = None;
     Ok(prepared)
-}
-
-/// Refuse LLVM bitcode compiled for another target before the plugin compiles it, as ld.lld does. The link's target is its first object's, else its first shared library's, else the first bitcode's.
-fn check_bitcode_targets(raw: &[input_types::RawInput<'_>], live: Option<&[bool]>) -> Result<()> {
-    use input_types::RawInput;
-    let mut target = raw.iter().find_map(|unit| match unit {
-        RawInput::Object(object) => {
-            Some((object.name, Arch::from_header(object.e_machine, object.elf32, object.big_endian, object.e_flags)?))
-        }
-        RawInput::Dso(dso) => {
-            Some((dso.name.as_str(), Arch::from_header(dso.e_machine, dso.elf32, dso.big_endian, dso.e_flags)?))
-        }
-        RawInput::Lto(_) | RawInput::Member(_) => None,
-    });
-    for (index, unit) in raw.iter().enumerate() {
-        let RawInput::Lto(unit) = unit else {
-            continue;
-        };
-        // A lazy unit (an archive member, or --start-lib's) is compiled
-        // only once extracted, and only then checked, as ld.lld checks it.
-        let extracted = live.is_some_and(|live| live.get(index) == Some(&true));
-        let Some(triple) = (!unit.lazy || extracted).then(|| bald_llvm_irsymtab::target_triple(unit.data)).flatten()
-        else {
-            continue;
-        };
-        let triple = String::from_utf8_lossy(triple);
-        let Some(arch) = Arch::from_triple(&triple) else {
-            continue;
-        };
-        match target {
-            None => target = Some((unit.name, arch)),
-            Some((name, expected))
-                if expected != arch
-                    && !(expected.is_ppc64() && arch.is_ppc64() && expected.big_endian() == arch.big_endian()) =>
-            {
-                bail!("{}: LLVM bitcode for {triple} is incompatible with {name} ({expected:?})", unit.name)
-            }
-            Some(_) => {}
-        }
-    }
-    Ok(())
 }
 
 /// The entry root is independent of positional expression demands. GNU's default entry comes from its implicit default script only.

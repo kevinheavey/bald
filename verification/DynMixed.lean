@@ -63,10 +63,10 @@ theorem cached (ok : valid p) (ans : Ifunc.Returns) :
   have read : peek 8 (p.after ans).mem p.slot = ans p.slot p.resolver % 2^64 :=
     read_word p.start.mem p.slot 8 _ false (Nat.mod_lt _ (by decide))
   refine ⟨Ifunc.dispatch_sound chosen,?_,read,?_⟩
-  · rw [call,if_pos (show p.start.pending p.slot by rfl),chosen]
+  · rw [call,ite_eq_left (show p.start.pending p.slot by rfl),chosen]
     rfl
   · intro other
-    rw [call,if_neg (by simp [Plan.after,Lazy.patch]),read]
+    rw [call,ite_eq_right (by simp [Plan.after,Lazy.patch]),read]
 
 theorem history (ok : valid p) (ans : Ifunc.Returns) (rest : List Ifunc.Returns) :
     rest.foldl (fun s a => (call p s a).2) (call p p.start ans).2 = p.after ans := by

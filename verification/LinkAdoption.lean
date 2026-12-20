@@ -71,7 +71,7 @@ theorem budget_exact (c : Env) (o : Objects) (us : List Nat) :
     budget c o us = .iterate ↔
       (o.held ++ fresh o us).length ≤ Mir.objects c.image c.rust ∧
       cost c (o.held ++ fresh o us) ≤ Mir.bytes c.image c.rust := by
-  simp only [Bool.false_eq_true, if_false,budget,Mir.budget,Mir.tooLarge,decide_eq_true_eq,cost_append,List.length_append]
+  simp only [Bool.false_eq_true, ite_false,budget,Mir.budget,Mir.tooLarge,decide_eq_true_eq,cost_append,List.length_append]
   split <;> simp <;> try omega
 
 theorem object_ceiling (image : Nat) (rust : Bool) :
@@ -109,7 +109,7 @@ theorem one_success (ok : one r o x = some p) :
   · by_cases done : x ∈ o.whole
     · simp [one,Mir.action,member,done] at ok
       cases ok
-      simp only [member,if_true,true_and]
+      simp only [member,ite_true,true_and]
       exact fun _ => ⟨Or.inr,fun h => h.elim (fun eq => eq.symm ▸ done) id⟩
     · cases h : r.oldError x <;> simp [one,Mir.action,member,done,h] at ok
       cases ok
@@ -228,7 +228,7 @@ theorem reached (ok : advance c s r = some t) (distinct : Distinct c) :
   exact ⟨⟨bound.1,bound.2⟩,us,keys.symm ▸ lookup,held,whole⟩
 
 inductive Steps (c : Env) : State → List Round → State → Prop
-  | nil (s) : Steps c s [] s
+  | nil (s : State) : Steps c s [] s
   | cons {s t u r rs} : advance c s r = some t → Fits c t →
       Steps c t rs u → Steps c s (r :: rs) u
 
@@ -248,7 +248,7 @@ theorem all_rounds (ok : run c s rs = some t) (distinct : Distinct c) :
 sizes of the incoming requests or which users were already placed. -/
 theorem length_bound (ok : run c s rs = some t) (start : s.rounds ≤ 3) :
     t.rounds = s.rounds + rs.length ∧ t.rounds ≤ 3 ∧
-    t.names = s.names ++ rs.bind (fun q => q.move.keys) := by
+    t.names = s.names ++ rs.flatMap (fun q => q.move.keys) := by
   induction rs generalizing s with
   | nil => cases ok; simp [start]
   | cons r rs ih =>
@@ -368,7 +368,7 @@ private theorem consume_iff (room : (o.held ++ fresh o us).length ≤ 2048)
   | cons x xs ih =>
     have enough : x ∉ o.held → o.held.length + 1 ≤ 2048 := by
       intro absent
-      simp [fresh,List.filter_cons,absent] at room
+      simp [fresh,absent] at room
       omega
     rw [List.forall_mem_cons,← one_iff enough,consume_cons]
     cases h : one r o x with
@@ -386,7 +386,7 @@ private theorem consume_iff (room : (o.held ++ fresh o us).length ≤ 2048)
           List.filter_congr (fun k m => decide_eq_decide.mpr (not_congr (same k m)))
         rw [eq,held]
         by_cases old : x ∈ o.held <;>
-          simp [fresh,List.filter_cons,old] at room ⊢ <;> omega
+          simp [fresh,old] at room ⊢ <;> omega
       simp only [Option.bind_some,Option.isSome_some,true_and]
       change (consume r p xs).isSome ↔ _
       rw [ih tail disjoint]
@@ -431,7 +431,7 @@ theorem no_alias (ok : run c s rs = some t) (distinct : Distinct c) (start : s.h
     obtain ⟨_,us,lookup,held,_⟩ := reached step distinct
     rw [held]
     apply List.pairwise_append.mpr
-    refine ⟨start,(distinct _ _ lookup).sublist (List.filter_sublist us),?_⟩
+    refine ⟨start,(distinct _ _ lookup).sublist List.filter_sublist,?_⟩
     intro a ma b mb eq
     exact (of_decide_eq_true (List.mem_filter.mp mb).2) (eq ▸ ma)
 end LinkAdoption

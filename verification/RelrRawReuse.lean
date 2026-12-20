@@ -165,9 +165,9 @@ theorem reuse_domain :
     obtain ⟨origin,slots⟩ := pair
     simp only [Except.ok.injEq, Prod.mk.injEq]
     by_cases h : origin = v.anchor ∧ slots.map Slot.site = v.fields.map Field.site
-    · rw [if_pos h]
+    · rw [ite_eq_left h]
       exact ⟨fun _ => ⟨slots, ⟨h.1,rfl⟩,h.2⟩, fun _ => ⟨_,rfl⟩⟩
-    · rw [if_neg h]
+    · rw [ite_eq_right h]
       constructor
       · rintro ⟨_,he⟩; contradiction
       · rintro ⟨_,⟨eq,rfl⟩,pos⟩

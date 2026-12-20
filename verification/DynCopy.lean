@@ -1,3 +1,4 @@
+import IndexedList
 import DynGroup
 
 /-! An x86-64 executable with a COPY slot and one direct leaf DSO.
@@ -19,9 +20,9 @@ theorem transfer_exact (dst src : File) (p q size supplied : Nat) :
   constructor
   · intro i hi
     by_cases avail : i < supplied
-    · rw [if_pos avail,transfer,changed _ _ _ (by simp; omega),read_at]
+    · rw [ite_eq_left avail,transfer,changed _ _ _ (by simp; omega),read_at]
       simp [Nat.add_sub_cancel_left]
-    · rw [if_neg avail]
+    · rw [ite_eq_right avail]
       apply unchanged
       simp only [read_length]
       omega
@@ -33,7 +34,7 @@ theorem transfer_exact (dst src : File) (p q size supplied : Nat) :
 private def fallback := some ("<exe>".toUTF8.data.toList.map UInt8.toNat)
 
 private def copyRegion (exe : ByteArray) (d : DynDir) (site cap : Nat) : Bool :=
-  d.ss.enum.any fun (k,h) => h.kind == 1 && h.vaddr+h.filesz ≤ site &&
+  d.ss.indexed.any fun (k,h) => h.kind == 1 && h.vaddr+h.filesz ≤ site &&
     site+cap ≤ h.vaddr+h.memsz && (number exe (number exe 32 8+k*56+4) 4).testBit 1
 
 structure Plan where
@@ -107,7 +108,7 @@ theorem self_pointer {p : Plan} (ok : Bound p) {ops : List Op}
     apply List.map_congr_left
     intro i hi
     have bound := List.mem_range.mp hi
-    rw [copied i (by omega),if_pos (by omega)]
+    rw [copied i (by omega),ite_eq_left (by omega)]
   exact same.trans word
 
 /-- The BSS tail of a copy from a smaller provider remains zero,
@@ -116,11 +117,11 @@ theorem bss_tail (p : Plan) (ops : List Op) {i : Nat} (short : p.supplied ≤ i)
     (inside : i < p.capacity) : p.result ops (p.dst.addr+i) = 0 := by
   have copied := (transfer_exact p.initial (p.loaded ops) p.dst.addr
     (p.src.addr-p.lib.src.bias) p.capacity p.supplied).1 i inside
-  rw [if_neg (by omega)] at copied
+  rw [ite_eq_right (by omega)] at copied
   obtain ⟨⟨_,s⟩,mem,region⟩ := List.any_eq_true.mp p.bssRegion
   simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at region
   have mapped := (Mapping.bss (s := s) (p := p.dst.addr+i) (readDirExe_sound p.directory).loads
-    (List.snd_mem_of_mem_enum mem) region.1.1.1 (by omega) (by omega) (bytes p.exe)).2
+    (List.snd_mem_of_mem_indexed mem) region.1.1.1 (by omega) (by omega) (bytes p.exe)).2
   change transfer _ _ _ _ _ _ _ = _
   rw [copied]
   simp [Plan.initial,memory,mapped]
@@ -196,7 +197,7 @@ def inspect (exe : ByteArray) (provider : Source) : Except String Plan := do
 
 def verify (exe : ByteArray) (provider : Source) :
     Except String {p : Plan // inspect exe provider = .ok p ∧ Bound p} := do
-  match _h : inspect exe provider with
+  match parsed : inspect exe provider with
   | .error e => throw e
   | .ok p =>
     if ok : search false p.lib.search p.dst = some p.src ∧
@@ -204,7 +205,7 @@ def verify (exe : ByteArray) (provider : Source) :
         (p.lib.rs.any fun r => r.site == p.got && match r.expr with
           | .glob s => s == p.src
           | _ => false) ∧ applies p.scope p.lib.mem p.lib.rs then
-      return ⟨p,rfl,ok.1,ok.2.1,ok.2.2.1,by
+      return ⟨p,parsed,ok.1,ok.2.1,ok.2.2.1,by
         obtain ⟨⟨site,e⟩,mem,hit⟩ := List.any_eq_true.mp ok.2.2.2.1
         cases e <;> simp at hit
         obtain ⟨rfl,rfl⟩ := hit

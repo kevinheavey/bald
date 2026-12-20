@@ -2,7 +2,7 @@ import DynRuntimeElf
 
 /-! Observable effects of COPY reservations and PLT demands. -/
 namespace Relr.Dynamic.Runtime
-open Mixed Store
+open Relr.Dynamic.Mixed Store
 
 variable {cfg : Config} {root : Image} {files : List Image}
 
@@ -17,9 +17,7 @@ private theorem copy_lower {os : List Image} {mods : Modules} {o : Image} {r : R
   obtain ⟨_,_,ok⟩ := Dir.bound ok
   simp only [kind,show (5 == 8 || 5 == 37) = false from rfl,
     show ([16,17,18,36] : List Nat).contains 5 = false from rfl,Bool.and_false,
-    Bool.false_eq_true,if_false,beq_self_eq_true,if_true] at ok
-  obtain ⟨_,_,ok⟩ := Dir.bound ok
-  obtain ⟨_,_,ok⟩ := Dir.bound ok
+    Bool.false_eq_true,ite_false,beq_self_eq_true,ite_true] at ok
   split at ok
   · rename_i ref href
     obtain ⟨_,_,ok⟩ := Dir.bound ok
@@ -43,7 +41,7 @@ private theorem size_le (c : Cell) : c.size ≤ reservation c := by
   cases eq : c.action <;> simp [Cell.size,eq] <;> omega
 
 theorem suffix (g : Group cfg root files) {dst src n k : Nat}
-    (cp : Cell.mk dst (.copy src n k) ∈ g.batches.join)
+    (cp : Cell.mk dst (.copy src n k) ∈ g.batches.flatten)
     (h : List Call) (i : Nat) (lo : k ≤ i) (hi : i < n) :
     g.mem h (dst+i) = mapped g.os (dst+i) := by
   apply preserved
@@ -51,7 +49,8 @@ theorem suffix (g : Group cfg root files) {dst src n k : Nat}
   have nd := of_decide_eq_true (Bool.and_eq_true _ _ |>.mp g.safe).1
   have other := (Bool.and_eq_true _ _ |>.mp (List.all_eq_true.mp g.reserved _ cp)).1
   have sep := List.all_eq_true.mp other _ hd
-  simp only [reservation,Bool.or_eq_true,beq_iff_eq,decide_eq_true_eq] at sep
+  simp only [Bool.or_eq_true,beq_iff_eq,decide_eq_true_eq] at sep
+  simp only [reservation] at sep
   rcases sep with (same|before)|after
   · have eq := uniqueCell nd cp hd same
     subst d
@@ -70,7 +69,7 @@ theorem copy_record (g : Group cfg root files) {o : Image} (ho : o ∈ g.os)
       ref.raw.value = r.offset ∧ x ∈ entries g.os.tail ∧
       SelectedWith cfg.dynamicWeak ((entries g.os.tail).map Entry.sym) ref.sym x.sym ∧
       ∀ h i, i < ref.size → g.mem h (o.src.bias+r.offset+i) =
-        if i < x.size then relocated (mapped g.os) g.batches.join (x.sym.addr+i)
+        if i < x.size then relocated (mapped g.os) g.batches.flatten (x.sym.addr+i)
         else mapped g.os (o.src.bias+r.offset+i) := by
   obtain ⟨_,cs,got,hm,_,each⟩ := complete g o ho
   rw [raw] at got
@@ -89,10 +88,10 @@ theorem copy_record (g : Group cfg root files) {o : Image} (ho : o ∈ g.os)
     have p := congrArg (fun xs => xs[i]?) readback
     simp only [List.getElem?_eq_getElem (show i < (read (g.mem h) (o.src.bias+r.offset)
       (min ref.size x.size)).length by rw [read_length]; omega),List.getElem?_eq_getElem
-      (show i < (read (relocated (mapped g.os) g.batches.join) x.sym.addr
+      (show i < (read (relocated (mapped g.os) g.batches.flatten) x.sym.addr
       (min ref.size x.size)).length by rw [read_length]; omega),read_at,Option.some.injEq] at p
     exact p
-  · exact suffix g (List.mem_join.mpr ⟨cs,hm,List.mem_iff_getElem?.mpr ⟨j,hc⟩⟩) h i (by omega) hi
+  · exact suffix g (List.mem_flatten.mpr ⟨cs,hm,List.mem_iff_getElem?.mpr ⟨j,hc⟩⟩) h i (by omega) hi
 
 def route (r : Record) (x : Entry) : Ifunc.Plan :=
   ⟨if x.raw.info % 16 == 10 then .invoke x.sym.addr else .direct x.sym.addr,
@@ -118,15 +117,11 @@ private theorem symbol_lower {os : List Image} {mods : Modules} {o : Image}
   have nc : (r.kind == 5) = false := by simp; omega
   unfold lower at ok
   obtain ⟨_,_,ok⟩ := Dir.bound ok
-  simp only [plain,nt,nc,Bool.and_false,Bool.false_eq_true,if_false,index,
+  simp only [plain,nt,nc,Bool.and_false,Bool.false_eq_true,ite_false,index,
     global,vis,bne_self_eq_false,Bool.or_self,found] at ok
-  obtain ⟨_,_,ok⟩ := Dir.bound ok
-  obtain ⟨_,_,ok⟩ := Dir.bound ok
-  obtain ⟨_,_,ok⟩ := Dir.bound ok
   obtain ⟨_,_,ok⟩ := Dir.bound ok
   obtain ⟨winner,h,ok⟩ := Dir.bound ok
   cases h
-  obtain ⟨_,_,ok⟩ := Dir.bound ok
   obtain ⟨_,_,ok⟩ := Dir.bound ok
   obtain ⟨_,_,ok⟩ := Dir.bound ok
   obtain ⟨_,h,ok⟩ := Dir.bound ok
@@ -134,15 +129,14 @@ private theorem symbol_lower {os : List Image} {mods : Modules} {o : Image}
   unfold delay
   split at ok
   · rename_i test
-    rw [if_pos test]
+    rw [ite_eq_left test]
     split at ok
     · obtain ⟨_,_,ok⟩ := Dir.bound ok
       cases ok
       rfl
     · cases ok
   · rename_i test
-    rw [if_neg test]
-    obtain ⟨_,_,ok⟩ := Dir.bound ok
+    rw [ite_eq_right test]
     cases ok
     rfl
 
@@ -174,9 +168,9 @@ theorem symbol_record (g : Group cfg root files) {o : Image} (ho : o ∈ g.os)
   refine ⟨(chosen found).1,(chosen found).2,?_⟩
   intro h
   cases lazy : delay cfg o r
-  · simpa only [result,lazy,eq,ha,content,Cell.size,Bool.false_eq_true,if_false,width] using stored h
+  · simpa only [result,lazy,eq,ha,content,Cell.size,Bool.false_eq_true,ite_false,width] using stored h
   · cases hit : first (o.src.bias+r.offset) (if cfg.policy == .noCache then [] else h) <;>
-      simpa only [result,lazy,eq,ha,content,Cell.size,if_true,hit] using stored h
+      simpa only [result,lazy,eq,ha,content,Cell.size,ite_true,hit] using stored h
 
 
 /-- Invert a complete row traversal to recover the source of a write. -/
@@ -217,7 +211,7 @@ private theorem raw_record {o : Image} {rs : List Record} {r : Record}
         (ok : (if flag then pltTable o.src o.dir else
           table o.src.bytes o.dir.ss o.dir.ts 7 8 9 24) = .ok t)
         (h : r ∈ recordsAt o.src.bytes t flag) : PhysicalRecord o r := by
-      obtain ⟨a,ha,h⟩ := List.mem_bind.mp h
+      obtain ⟨a,ha,h⟩ := List.mem_flatMap.mp h
       obtain ⟨i,hi,rfl⟩ := List.mem_map.mp h
       cases t with
       | none => cases ha
@@ -240,11 +234,11 @@ private theorem raw_record {o : Image} {rs : List Record} {r : Record}
 
 /-- Reverse direction of complete. No cell can be introduced without
 a reachable image and an actual packed site or ELF64 relocation row. -/
-theorem provenance (g : Group cfg root files) {c : Cell} (hc : c ∈ g.batches.join) :
+theorem provenance (g : Group cfg root files) {c : Cell} (hc : c ∈ g.batches.flatten) :
     ∃ o ∈ g.os, Reach (node root) (files.map node) o.dir.soname ∧
     ∃ r, PhysicalRecord o r ∧ c.site = o.src.bias + r.offset ∧
       lower cfg g.os g.tlsRows.reduceOption o r = .ok c.action := by
-  obtain ⟨cs,hm,h⟩ := List.mem_join.mp hc
+  obtain ⟨cs,hm,h⟩ := List.mem_flatten.mp hc
   obtain ⟨o,ho,hb⟩ := origin g.plans hm
   unfold batch at hb
   obtain ⟨_,_,hb⟩ := Dir.bound hb

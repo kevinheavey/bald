@@ -5,7 +5,7 @@ addresses and word values come from the independent native fixture. -/
 open Relr Relr.Dynamic
 
 private def name (xs : NameBytes) : String :=
-  String.mk (xs.map Char.ofNat)
+  String.ofList (xs.map Char.ofNat)
 
 private def formatWord (owner : NameBytes) (r : Request) (v : Nat) : String :=
   let (kind,addend) := match r.expr with
@@ -34,7 +34,7 @@ private def compare (compat : Bool) (root : Source) (libs : List Source) (expect
   if order != String.intercalate " " ("order" :: p.order.map name) then throw "scope mismatch"
   let symbols := scopeOf p.objects
   for rev in [false,true] do
-    let actual := p.objects.bind fun o => observe symbols o rev
+    let actual := p.objects.flatMap fun o => observe symbols o rev
     if actual.mergeSort (· ≤ ·) != words.mergeSort (· ≤ ·) then
       throw s!"word mismatch {actual.filter fun w => !words.contains w}"
 

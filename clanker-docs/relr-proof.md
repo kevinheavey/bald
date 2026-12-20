@@ -151,7 +151,7 @@ A failed read leaves the prior image intact up to the point of fallback.
 
 [Aeneas](relr-rust-encode.md) extracts both production encoders, settlement
 and writer, the byte swap and the ELF64 reader. ELF1, ELF2, X01, X02,
-X04, X05, X68, X76, X77 and X80 use the
+X04, X05, X68, X76, X77, X80 and X129–X132 use the
 [RELR mutation catalog](../scripts/relr-aeneas-mutations.tsv). The
 [Kani catalog](../scripts/kani-compositions.tsv) lists the remaining
 symbolic checks and their minimum cover counts. The table includes
@@ -180,7 +180,7 @@ symbolic checks and their minimum cover counts. The table includes
 | X105 | The paired scan consumes the longest encodable prefix, marks exactly its slots and leaves the first refused site pending. The flush emits a word exactly when the prefix is nonempty. |
 | X126–X127 | For either width, all four production encoder loops preserve exact loader membership at any address. Inputs are sorted, even, in-width sites. The loader observes pushes directly. |
 | [X128](../crates/bald-output-dyn-relocs/tests/kani/emission.rs) | Connect a selected wire word to its cursor, visit, biased value and checked incremental read, including arbitrary padding. |
-| [X129–X132](../crates/bald-output-dyn-relocs/tests/wire/history/records.rs) | Check a RELA row from bytes through routing, then the effect of an adjacent exchange, a common suffix and publication on the loaded value. |
+| [X129–X132](../verification/aeneas/RelrRowHistory.lean) | Check a RELA row from bytes through routing, then the effect of an adjacent exchange, a common suffix and publication on the loaded value. |
 
 Full links and incremental rewrites borrow the same `SortedSites` view.
 The encoder consumes duplicate literals and sets repeated bitmap bits
@@ -411,16 +411,17 @@ mapping, fit check or layout retry leaves the previous observation
 unchanged. Kani checks the resulting visit count and value modulo the
 target width for every load bias.
 
-X129–X132 compare two orderings of the same edit at an arbitrary
-application word. They start with the checked little-endian RELA row
-and the actual routing and append operations. An adjacent exchange
-preserves both input ranks, liveness and failure state. It changes a
-staged value exactly when two mapped packed writes to the query carry
-different addends. A later matching write erases the difference.
-With a common sealed stream the difference reaches the loader exactly
-when the edit publishes, and adding the same bias preserves it modulo
-the word size. This result assumes fixed disjoint mappings and does
-not authorize reordering residual RELA records.
+X129–X132 use [Lean over the extracted Rust](relr-rust-decode.md).
+The little-endian reader and routing proof covers partial and unaligned
+rows. After an arbitrary edit history, exchanging adjacent rows of
+the next request preserves the input ranks, mapping status and packed
+table. The loaded word changes exactly when the edit publishes, both
+rows write different addends to that word and no later row overwrites
+it. The difference survives a common load bias modulo 2⁶⁴.
+This compares the table and application bytes in the saved snapshot.
+It assumes disjoint writes to distinct application words and separation
+from the table and tags. The result gives no permission to reorder
+residual RELA records.
 
 **Remaining boundary.** The general argument uses the standard library
 contract that sorting yields a nondecreasing permutation. Lean checks
@@ -507,7 +508,7 @@ addend with packing enabled or disabled.
 
 ## Reproduction
 
-Use Lean 4.12.0 with its bundled standard library, Rust and Kani 0.68.0.
+Use Lean 4.36.0 with its bundled standard library, Rust and Kani 0.68.0.
 The [Kani workflow](../.github/workflows/kani.yml) pins the Lean archive
 by checksum. The history test requires an executable scratch filesystem
 supporting incremental replacement. In an overlay workspace on Linux,
@@ -517,7 +518,7 @@ set `TMPDIR` to a suitable tmpfs.
 scripts/check-relr-proof.sh
 scripts/check-relr-aeneas.sh /path/to/aeneas
 python3 scripts/kani.py --parallel bald-layout-placement bald-output-dyn-relocs
-python3 scripts/kani-mutations.py --exact X78 X79 X129 X130 X131 X132
+python3 scripts/kani-mutations.py --exact X78 X79
 cargo test -p bald-elf-relr -p bald-layout-settle -p bald-layout-records
 cargo test -p bald-output-dyn-relocs --test relr --test relr_publication
 cargo test -p bald --test elf_dynamic_links --test incremental_relinks -- packed_dynamic_relocations relr_history

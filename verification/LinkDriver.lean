@@ -91,7 +91,7 @@ theorem fallback (r : Request) :
   unfold proposal choose
   cases hw : r.warm.bind (check r.invocation) <;>
     cases hf : r.fresh.bind (check r.invocation) <;>
-    simp [hw,hf,Bind.bind,pure]
+    simp [hf,Bind.bind,pure]
 
 /-- The filesystem contract supplies one atomic outcome. Before that
 point staging may fail without changing the public file. -/
@@ -109,7 +109,7 @@ theorem publication_exact (r : Request) (a : Route × Approval r.invocation) :
     run r = .ok a ↔ proposal r = .ok a ∧ r.renameSucceeded := by
   unfold run
   cases h : proposal r <;> cases e : r.renameSucceeded <;>
-    simp [h,e,Bind.bind,Except.bind,pure,Except.pure]
+    simp [Bind.bind,Except.bind,pure,Except.pure]
 
 theorem publish_or_preserve (old : Option ByteArray) (r : Request) :
     match run r with

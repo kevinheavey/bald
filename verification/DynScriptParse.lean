@@ -1,3 +1,4 @@
+import IndexedList
 import DynPlaceScript
 import DynScriptTable
 
@@ -19,7 +20,7 @@ def width (c : Char) (xs : List Char) : Option (Bool × Nat) := do
   if c == '/' && xs.head? == some '*' then return (false,1+(← closeComment xs.tail))
   if ident c then return (true,(xs.takeWhile ident).length)
   if let x::_ := xs then
-    let duo := String.mk [c,x]
+    let duo := String.ofList [c,x]
     if (operator duo).isSome || ["+=","-=","*=","/=","&=","|="].contains duo then
       return (true,1)
   return (true,0)
@@ -38,7 +39,7 @@ theorem bind_ok {x : Option α} {f : α → Option β} {z : β} :
 
 
 theorem partition (k : Nat) (cs : List Char) (ps : List Piece)
-    (ok : lex k cs = some ps) : ps.bind Prod.snd = cs ∧ ∀ p ∈ ps, p.2 ≠ [] := by
+    (ok : lex k cs = some ps) : ps.flatMap Prod.snd = cs ∧ ∀ p ∈ ps, p.2 ≠ [] := by
   induction k generalizing cs ps with
   | zero => cases cs <;> simp [lex] at ok <;> subst ps <;> simp
   | succ k ih =>
@@ -48,16 +49,16 @@ theorem partition (k : Nat) (cs : List Char) (ps : List Piece)
       simp only [lex,bind_ok,Option.pure_def,Option.some.injEq] at ok
       obtain ⟨⟨b,n⟩,_,rs,hr,rfl⟩ := ok
       obtain ⟨eq,ne⟩ := ih _ _ hr
-      simp [eq,ne]
+      simp [eq]
       exact ⟨fun z h => ne (false,z) h,fun z h => ne (true,z) h⟩
 
 def tokens (src : String) : Option (List String) := do
   let ps ← lex src.length src.toList
-  return (ps.filter Prod.fst).map fun p => String.mk p.2
+  return (ps.filter Prod.fst).map fun p => String.ofList p.2
 
 theorem source (src : String) (ts : List String) (ok : tokens src = some ts) :
-    ∃ ps : List Piece, ps.bind Prod.snd = src.toList ∧
-      (∀ p ∈ ps, p.2 ≠ []) ∧ ts = (ps.filter Prod.fst).map (fun p => String.mk p.2) := by
+    ∃ ps : List Piece, ps.flatMap Prod.snd = src.toList ∧
+      (∀ p ∈ ps, p.2 ≠ []) ∧ ts = (ps.filter Prod.fst).map (fun p => String.ofList p.2) := by
   simp only [tokens,bind_ok,Option.pure_def,Option.some.injEq] at ok
   obtain ⟨ps,h,eq⟩ := ok
   exact ⟨ps,(partition _ _ _ h).1,(partition _ _ _ h).2,eq.symm⟩
@@ -81,7 +82,7 @@ theorem cut_join {ts : Words} {i : Nat} {s : Slice} (h : cut ts i = some s) :
     simp [e] at h
     subst s
     have eq := List.take_append_drop (i+1) ts
-    rw [List.take_succ,e] at eq
+    rw [List.take_add_one,e] at eq
     simpa using eq
 
 structure Scan where
@@ -114,7 +115,7 @@ def scan (s : Scan) (w : Nat × String) : Scan :=
     | some (_,p) => {s with operand := false, weakest := if s.operand then update s.weakest i p else s.weakest}
     | none => {s with operand := !["~","!"].contains t}
 
-def inspect (ts : Words) := ts.enum.foldl scan {}
+def inspect (ts : Words) := ts.indexed.foldl scan {}
 
 inductive Tree where
   | atom (s : String)
@@ -225,7 +226,7 @@ theorem faithful (k : Nat) {ts : Words} {e : Tree} (h : parse k ts = some e) :
           rw [Tree.render,ih a]
         · obtain ⟨_,ok,h⟩ := bind_ok.mp h
           have tag := guard_ok ok
-          simp only [Bool.and_eq_true,Bool.not_eq_true] at tag
+          simp only [Bool.and_eq_true] at tag
           split at h
           · obtain ⟨_,hc,h⟩ := bind_ok.mp h
             split at h

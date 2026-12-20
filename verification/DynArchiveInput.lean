@@ -87,7 +87,7 @@ theorem global_table (b : ByteArray) (rel : Bool) (xs : List Sym) (ok : symbols 
 
 def field (b : ByteArray) (p n : Nat) : Except String String := do
   let some text := String.fromUTF8? (b.extract p (p+n)) | throw "non-UTF8 archive field"
-  return text.trim
+  return text.trimAscii.toString
 
 structure Member where
   name : String
@@ -157,7 +157,7 @@ def witnessed (x : File) (out : List Sym) : Bool :=
 
 def validate (p : Policy) (roots : List Bytes) (xs : List File) (out : List Sym) : Bool :=
   let r := run p xs.length (initial roots) xs
-  let labels := xs.bind (fun x => namesOf x.syms)
+  let labels := xs.flatMap (fun x => namesOf x.syms)
   decide (xs.map File.id).Nodup && decide labels.Nodup &&
     decide (namesOf out).Nodup && (namesOf out).all labels.contains &&
     xs.all fun x => (namesOf x.syms).length == 1 &&
@@ -212,11 +212,7 @@ theorem verified {p : Policy} {roots : List Bytes} {xs : List File} {file : Byte
     exact (exact_trace _ _ _ _ ord).mpr hz
   · intro x hx
     rw [← present x hx]
-    simp [witnessed,List.any_eq_true,namesOf]
-    constructor
-    · rintro ⟨k,hk,b,mem,mark⟩
-      exact ⟨k,hk,k,b,mem,mark,rfl⟩
-    · rintro ⟨k,hk,a,b,mem,mark,rfl⟩
-      exact ⟨a,hk,b,mem,mark⟩
+    simp only [witnessed,List.any_eq_true,List.contains_iff_mem,namesOf,List.mem_map,
+      List.mem_filter,and_assoc]
 
 end Relr.Dynamic.Archive

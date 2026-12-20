@@ -15,7 +15,7 @@ theorem row (v : Bases) (i sym : Nat) (ibt marked : Bool) :
       [slot v i, sym * 2^32 + 7, if marked then mark v i ibt else 0] ∧
     Mir.cold v i ibt = landing v i ibt := by
   have pack : (sym <<< 32 ||| 7) = sym * 2^32 + 7 := by
-    rw [Nat.shiftLeft_eq,Nat.mul_comm sym,← Nat.mul_add_lt_is_or (by decide : 7 < 2^32)]
+    rw [Nat.shiftLeft_eq,Nat.mul_comm sym,← Nat.two_pow_add_eq_or_of_lt (by decide : 7 < 2^32)]
   cases ibt <;> cases marked <;>
     simp [Mir.fields,Emit.Mir.fields,Mir.cold,pack,slot,mark,landing,entryPC] <;> omega
 
@@ -140,7 +140,7 @@ theorem jump (h : Layout v n ibt) (hi : i < n) (bias : Nat) :
       some (bias+slot v i,continuation v i ibt) := by
   have hd := displacement (reach h hi).2.2.1 bias
   cases ibt <;>
-    simp [slot,mark,entryPC,Nat.add_assoc,Nat.add_mul,Nat.mul_comm i] at hd <;>
+    simp [slot,mark,entryPC,Nat.add_assoc] at hd <;>
     simp [callable,indirect,Mir.entry,continuation,slot,mark,entryPC,
       List.append_assoc,Nat.add_assoc,Nat.add_mul,Nat.mul_comm i,hd]
 

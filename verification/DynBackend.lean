@@ -157,7 +157,7 @@ theorem symbolic_policy (a : Arch) (o : Options) (s : Site) :
     symbolic a o s = (f.isGlobal && (f.dynamic || f.preemptible ||
       (f.ifunc && f.interpose && !(f.relax && power a && f.v2)) ||
       ((o.pie || Mir.nopie_weak_words a o.lld) && f.weak && f.interpose && (s.writable || f.noText)))) := by
-  simp only [symbolic,Mir.symbolicWord,Bool.false_eq_true,if_false]
+  simp only [symbolic,Mir.symbolicWord,Bool.false_eq_true,ite_false]
   cases s.sym.isGlobal <;> cases s.sym.dynamic <;> cases s.sym.preemptible <;>
     simp <;> cases s.sym.ifunc <;> cases s.sym.interpose <;> simp <;>
     cases s.sym.relax <;> cases power a <;> cases s.sym.v2 <;> simp [Bool.and_assoc]
@@ -265,7 +265,7 @@ theorem lld_symbolic (a : Arch) (o : Options) (s : Site)
       (if a == .Sparc64 && p % 8 != 0 && k == 32 then 54 else k) := by
     cases a <;> simp [Mir.unaligned_type,layout]
     split <;> simp_all
-  simp only [emit,plain,Bool.and_false,Bool.false_eq_true,if_false,chosen,lld,adjust]
+  simp only [emit,plain,Bool.and_false,Bool.false_eq_true,ite_false,chosen,lld,adjust]
   rfl
 
 theorem signed64 (z : Int) : -(2^63) ≤ signed z ∧ signed z < 2^63 ∧
@@ -274,7 +274,7 @@ theorem signed64 (z : Int) : -(2^63) ≤ signed z ∧ signed z < 2^63 ∧
 theorem fields (r : Request) (op : r.kind < 2^32) :
     r.record.info / 2^32 = r.index ∧ r.record.info % 2^32 = r.kind ∧
     r.record.site = r.site ∧ r.record.addend % 2^64 = r.addend % 2^64 := by
-  simp only [Request.record,Nat.shiftLeft_eq,Nat.mul_comm r.index,← Nat.mul_add_lt_is_or op]
+  simp only [Request.record,Nat.shiftLeft_eq,Nat.mul_comm r.index,← Nat.two_pow_add_eq_or_of_lt op]
   exact ⟨by omega,by omega,trivial,(signed64 _).2.2⟩
 
 theorem narrow (a : Arch) (r : Request) (op : r.kind < 2^32)
@@ -293,7 +293,7 @@ theorem selected (a : Arch) (o : Options) (fs : List (List Site)) (k : Lane) (r 
   unfold inLane runs
   constructor
   · intro h
-    obtain ⟨_,hm,hh⟩ := List.mem_bind.mp h
+    obtain ⟨_,hm,hh⟩ := List.mem_flatMap.mp h
     obtain ⟨f,hf,rfl⟩ := List.mem_map.mp hm
     obtain ⟨_,hw,hr⟩ := List.mem_map.mp hh
     obtain ⟨hu,hk⟩ := List.mem_filter.mp hw
@@ -305,7 +305,7 @@ theorem selected (a : Arch) (o : Options) (fs : List (List Site)) (k : Lane) (r 
       exact ⟨f,hf,s,hs,req,eq,eq_of_beq hk,hr⟩
     | _ => simp [eq,Decision.row] at e
   · rintro ⟨f,hf,s,hs,req,e,hk,hr⟩
-    refine List.mem_bind.mpr ⟨_,List.mem_map.mpr ⟨f,hf,rfl⟩,?_⟩
+    refine List.mem_flatMap.mpr ⟨_,List.mem_map.mpr ⟨f,hf,rfl⟩,?_⟩
     refine List.mem_map.mpr ⟨(req.lane,req.record),List.mem_filter.mpr ⟨?_,by simp [hk]⟩,hr⟩
     exact List.mem_filterMap.mpr ⟨s,hs,by rw [e]; rfl⟩
 
@@ -375,9 +375,9 @@ theorem tls_pair (a : Arch) (o : Options) (c : Context) (s : Site)
       [⟨s.address,sym*2^32+cod.moduleId,0⟩,⟨s.address+(layout a).t.width,sym*2^32+cod.dtpoff,0⟩] := by
   have u : (layout a).codes.moduleId < 2^32 := by cases a <;> decide
   have v : (layout a).codes.dtpoff < 2^32 := by cases a <;> decide
-  simp only [tls,Bool.false_and,Bool.false_eq_true,if_false,d,Mir.indexSlots,if_true]
+  simp only [tls,Bool.false_and,Bool.false_eq_true,ite_false,d,Mir.indexSlots,ite_true]
   simp only [Request.record,Nat.shiftLeft_eq,Nat.mul_comm s.sym.index,
-    ← Nat.mul_add_lt_is_or u,← Nat.mul_add_lt_is_or v]
+    ← Nat.two_pow_add_eq_or_of_lt u,← Nat.two_pow_add_eq_or_of_lt v]
   rfl
 
 theorem tls_local (a : Arch) (o : Options) (c : Context) (s : Site)
@@ -385,7 +385,7 @@ theorem tls_local (a : Arch) (o : Options) (c : Context) (s : Site)
     tls a o c s false .index = tls a o c s false .ld ∧
     (tls a o c s false .ld).length =
       (if c.loader && Mir.own_module_dynamic a o.lld c.shared o.pie then 1 else 0) := by
-  simp only [tls,Bool.false_and,Bool.false_eq_true,if_false,d,Mir.indexSlots,Mir.ldSlot]
+  simp only [tls,Bool.false_and,Bool.false_eq_true,ite_false,d,Mir.indexSlots,Mir.ldSlot]
   cases c.loader <;> cases Mir.own_module_dynamic a o.lld c.shared o.pie <;> exact ⟨rfl,rfl⟩
 
 theorem tls_descriptor (a : Arch) (o : Options) (c : Context) (s : Site) :
@@ -404,7 +404,7 @@ theorem tls_local_tp (a : Arch) (o : Options) (c : Context) (s : Site) (neg : Bo
           signed (if neg then (Int.ofNat o.tlsBase - Int.ofNat s.sym.value)
                   else Int.ofNat s.sym.value + s.addend - Int.ofNat o.tlsBase)⟩]
       else [] := by
-  simp only [tls,Bool.false_and,Bool.false_eq_true,if_false,d,Mir.tpSlot,Bool.false_or,
+  simp only [tls,Bool.false_and,Bool.false_eq_true,ite_false,d,Mir.tpSlot,Bool.false_or,
     Request.record,Nat.zero_shiftLeft,Nat.zero_or]
   cases c.shared <;> cases neg <;> simp <;> congr 1 <;> omega
 
@@ -428,7 +428,7 @@ def preserves (a : Arch) (k : Nat) : Bool :=
 set_option maxHeartbeats 800000 in
 theorem opcode (a : Arch) (k : Nat) :
     Mir.symbolic_type a k = if preserves a k then k else (layout a).t.absolute := by
-  have mask : k &&& 255 = k%256 := Nat.and_pow_two_is_mod k 8
+  have mask : k &&& 255 = k%256 := Nat.and_two_pow_sub_one_eq_mod k 8
   cases a <;> simp [Mir.symbolic_type,Mir.loader_type_site,Mir.loader_type_word,Mir.size_site,
     Mir.is_ppc64,Mir.is_loongarch,Mir.r_type,mask,preserves,or_assoc]
 
@@ -440,7 +440,7 @@ theorem typed_relative (a : Arch) (lld : Bool) (k : Nat) :
         (!lld && [.Ppc64,.Ppc64Be,.Ppc64V1].contains a &&
           ([1,110,111,56,57].contains k || decide ((3 ≤ k ∧ k ≤ 6) ∨ (39 ≤ k ∧ k ≤ 42) ∨
              (128 ≤ k ∧ k ≤ 131) ∨ (136 ≤ k ∧ k ≤ 139))))) := by
-  have mask : k &&& 255 = k%256 := Nat.and_pow_two_is_mod k 8
+  have mask : k &&& 255 = k%256 := Nat.and_two_pow_sub_one_eq_mod k 8
   cases a <;> simp [Mir.typed_relative_site,Mir.is_ppc64,Mir.r_type,mask]
   all_goals cases lld <;> simp [Mir.absolute_field,Mir.absolute34]
   all_goals apply Bool.eq_iff_iff.mpr; by_cases h : 3 ≤ k <;> by_cases m : 128 ≤ k <;> simp [h,m] <;> omega

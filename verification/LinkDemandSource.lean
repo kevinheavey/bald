@@ -99,7 +99,7 @@ theorem run_correct {r : Request} {i : Image} (ok : run r = some i) :
       (∀ l len c, build y l r.lld len [] = some c →
         Separated y r.after.layout → Separated y l → Allowed c.length c.fields →
         ∃ clean, fresh c.length c.fields = some clean ∧ Equivalent y b c i clean) := by
-  simp only [run,Option.bind_eq_bind,Option.bind_eq_some] at ok
+  simp only [run,Option.bind_eq_bind,Option.bind_eq_some_iff] at ok
   obtain ⟨flag,bit,rows,old,x,before,a,first,y,after,b,last,h⟩ := ok
   split at h
   · rename_i checked

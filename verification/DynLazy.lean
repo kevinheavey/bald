@@ -62,7 +62,7 @@ theorem initial (ok : ready policy symbols o) : Valid policy symbols o (start po
   have h := apply_sound (Bool.and_eq_true _ _ |>.mp ok).2 o.src.bias (List.Perm.refl _)
   constructor
   · intro r hr
-    have res := (h.1 _ (List.mem_map_of_mem (startup (!eager policy o.dir.ts) o.mem) hr)).2
+    have res := (h.1 _ (List.mem_map_of_mem (f := (startup (!eager policy o.dir.ts) o.mem)) hr)).2
     rw [startup_site] at res
     exact res
   · intro p away
@@ -116,7 +116,7 @@ private theorem settled {p : Nat} {s : Symbol}
     (valid : Valid policy symbols o st) (hr : ⟨p,.jump s⟩ ∈ o.rs)
     (hit : st.pending p = false) :
     ∃ v, resolveWith policy.dynamicWeak symbols s = some v ∧ peek 8 st.mem p = v % 2^64 := by
-  simpa only [startup,hit,Bool.false_eq_true,if_false,Value,← resolveWith_iff] using
+  simpa only [startup,hit,Bool.false_eq_true,ite_false,Value,← resolveWith_iff] using
     valid.rows ⟨p,.jump s⟩ hr
 
 theorem unresolved {p : Nat} {s : Symbol}
@@ -149,7 +149,7 @@ private theorem changed {p v : Nat} {s : Symbol}
       have same : peek 8 (patch st p v).mem r.site = peek 8 st.mem r.site := by
         unfold patch peek
         rw [read_disjoint _ _ _ _ (by simp only [word_size]; exact gap)]
-      have eq : (patch st p v).pending r.site = st.pending r.site := if_neg ne
+      have eq : (patch st p v).pending r.site = st.pending r.site := ite_eq_right ne
       rw [same,eq]
       exact valid.rows r h
   · intro q h

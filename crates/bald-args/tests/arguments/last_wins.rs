@@ -374,3 +374,119 @@ fn lldmingw_supplies_only_the_default_for_data_auto_import() {
         assert_eq!(args.pe.auto_import, expected, "{flags:?}");
     }
 }
+
+/// Every last-argument destination in the spelling inventories needs a
+/// bad/good pair. Check both orders and a good but unrelated option,
+/// including aliases and all four COFF prefixes when forwarded by MinGW.
+#[test]
+fn every_deferred_option_validates_only_the_winning_occurrence() {
+    use crate::support::checked::checked;
+    use bald_args_last_wins::{Grammar, slot};
+    use std::collections::BTreeSet;
+    let elf = [
+        ("-Obad", "-O1"),
+        ("--color-diagnostics=bad", "--color-diagnostics=never"),
+        ("--compress-debug-sections=bad", "--compress-debug-sections=none"),
+        ("--error-limit=bad", "--error-limit=20"),
+        ("-hash-style=bad", "--hash-style=gnu"),
+        ("--image-base=bad", "--image-base=0x400000"),
+        ("--lto-CGObad", "--lto-CGO2"),
+        ("--lto-Obad", "--lto-O2"),
+        ("--lto-partitions=bad", "--lto-partitions=1"),
+        ("--opt-remarks-hotness-threshold=bad", "--opt-remarks-hotness-threshold=12"),
+        ("--orphan-handling=bad", "--orphan-handling=place"),
+        ("--package-metadata=%", "--package-metadata={}"),
+        ("--rsp-quoting=bad", "--rsp-quoting=windows"),
+        ("--sort-section=bad", "-sort-section=name"),
+        ("--target2=bad", "--target2=abs"),
+        ("--thinlto-jobs=bad", "--thinlto-jobs=2"),
+        ("--threads=bad", "--threads=2"),
+        ("--time-trace-granularity=bad", "--time-trace-granularity=1"),
+    ];
+    let mingw = [
+        // Bald also uses a numeric -O as an incremental-build hint.
+        ("-Obad", "-O1"),
+        ("--error-limit=bad", "--error-limit=1"),
+        ("--file-alignment=bad", "--file-alignment=512"),
+        ("--icf=bad", "--icf=none"),
+        ("--image-base=bad", "--image-base=0x140000000"),
+        ("--lto-CGObad", "--lto-CGO2"),
+        ("--lto-Obad", "--lto-O2"),
+        ("--section-alignment=bad", "--section-alignment=4096"),
+        ("--subsystem=bad", "--subsystem=console"),
+        ("--threads=bad", "--threads=1"),
+    ];
+    let coff = [
+        ("--rsp-quoting=bad", "--rsp-quoting=windows"),
+        ("/align:bad", "/align:4096"),
+        ("/base:bad", "/base:0x140000000"),
+        ("/filealign:bad", "/filealign:512"),
+        ("/guard:bad", "/guard:no"),
+        ("/lldemit:bad", "/lldemit:obj"),
+        ("/lldltocachepolicy:bad", "/lldltocachepolicy:cache_size=20%"),
+        ("/machine:bad", "/machine:x64"),
+        ("/manifest:bad", "/manifest:no"),
+        ("/manifestuac:bad", "/manifestuac:no"),
+        ("/osversion:bad", "/osversion:6.3"),
+        ("/pdbpagesize:bad", "/pdbpagesize:4096"),
+        ("/subsystem:bad", "/subsystem:console"),
+        ("/threads:bad", "/threads:2"),
+        ("/timestamp:bad", "/brepro"),
+        ("/version:bad", "/version:1.2"),
+    ];
+    let elf_inventory = include_str!("../../../bald-driver-options/tests/data/elf-option-effects.txt");
+    let mingw_inventory = include_str!("../../../bald-driver-options/tests/data/mingw-option-effects.txt");
+    let coff_inventory = include_str!("../../../bald-driver-options/tests/data/coff-option-effects.txt");
+    for (grammar, inventory, pairs) in [
+        (Grammar::ElfLld, elf_inventory, &elf[..]),
+        (Grammar::MingwLld, mingw_inventory, &mingw[..]),
+        (Grammar::Coff, coff_inventory, &coff[..]),
+    ] {
+        let registered: BTreeSet<_> = inventory
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .flat_map(str::split_whitespace)
+            .filter_map(|word| slot(word, grammar))
+            .collect();
+        let tested: BTreeSet<_> = pairs.iter().map(|(bad, _)| slot(bad, grammar).unwrap()).collect();
+        assert_eq!(registered, tested, "{grammar:?}");
+        for (index, &(bad, good)) in pairs.iter().enumerate() {
+            let unrelated = pairs[(index + 1) % pairs.len()].1;
+            assert_eq!(slot(bad, grammar), slot(good, grammar));
+            assert_ne!(slot(bad, grammar), slot(unrelated, grammar));
+            for (first, last, ok) in [(bad, good, true), (good, bad, false), (bad, unrelated, false)] {
+                let direct = match grammar {
+                    Grammar::ElfLld => checked("ld.lld", &["a.o", first, last]),
+                    Grammar::MingwLld => checked("ld.lld", &["-m", "i386pep", "a.obj", first, last]),
+                    Grammar::Coff => checked("lld-link", &["a.obj", "/debug", first, last]),
+                };
+                assert_eq!(direct.is_ok(), ok, "{grammar:?} {first} {last}: {direct:?}");
+                if first.starts_with('/')
+                    && let Some(key) = last.strip_prefix('/')
+                {
+                    for prefix in ["/", "-", "/?", "-?"] {
+                        let joined = format!("--Xlink={prefix}{key}");
+                        let forwarded =
+                            checked("ld.lld", &["-m", "i386pep", "a.obj", "--Xlink=/debug", "-Xlink", first, &joined]);
+                        assert_eq!(forwarded.is_ok(), ok, "{first} {joined}: {forwarded:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn mingw_codegen_level_takes_only_its_joined_suffix() {
+    let args = lld(&["-m", "i386pep", "--lto-CGO", "--lto-CGO02", "a.o"]);
+    assert_eq!(args.pe.lto_tuning.codegen_level, Some(2));
+    let args = lld(&["-m", "i386pep", "--lto-CGO", "2", "--lto-CGO1"]);
+    assert_eq!(args.pe.lto_tuning.codegen_level, Some(1));
+    assert!(matches!(&args.common.inputs[0].kind, bald_args_common::InputKind::File(name) if name == "2"));
+    for flags in [&["--lto-CGO", "2"][..], &["--lto-CGO=2"], &["--lto-CGO1", "--lto-CGO"], &["--lto-CGO+2"]] {
+        let mut argv = vec!["-m", "i386pep", "a.o"];
+        argv.extend_from_slice(flags);
+        let error = parse_as("ld.lld", &argv).err().unwrap().to_string();
+        assert!(error.contains("invalid codegen optimization level"), "{flags:?} {error}");
+    }
+}

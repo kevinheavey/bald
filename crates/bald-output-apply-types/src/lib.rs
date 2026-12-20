@@ -542,7 +542,8 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             })
     }
 
-    /// Applied x86-64 symbolic RELA words hold A, while relative words hold S+A.
+    /// Applied x86-64 symbolic RELA words hold zero (GNU) or A (LLD).
+    /// Base-relative words still hold S+A, including those packed in RELR.
     #[inline(always)]
     pub fn applied_symbolic_word(
         &self,

@@ -38,12 +38,12 @@ private theorem iterate (b : ByteArray) (t : Table) (xs : Rows) (i n : Nat)
     (a : List Action) (endAt : i+xs.length=n)
     (data : read (bytes b) (t.offset+i*24) (24*xs.length) = encodeRela xs)
     (bounded : Representable xs) :
-    Std.Range.forIn.loop (readRow b t) xs.length i n 1 a =
+    forIn (List.range' i xs.length) a (readRow b t) =
       .ok ((xs.map explicitAction).reverse ++ a) := by
   induction xs generalizing i a with
   | nil =>
     simp only [List.length_nil,Nat.add_zero] at endAt
-    rw [List.length_nil,Std.Range.forIn.loop.eq_1,if_pos (by omega)]
+    rw [List.length_nil,List.range'_zero,List.forIn_nil]
     rfl
   | cons x xs ih =>
     have valid := List.forall_mem_cons.mp bounded
@@ -61,7 +61,7 @@ private theorem iterate (b : ByteArray) (t : Table) (xs : Rows) (i n : Nat)
       simp only [readRow,place,kind,value]
       rfl
     rw [List.length_cons] at endAt ⊢
-    rw [Std.Range.forIn.loop.eq_2,if_neg (by omega),step]
+    rw [List.range'_succ,List.forIn_cons,step]
     simp only [List.map_cons,List.reverse_cons,List.append_assoc,List.singleton_append]
     exact ih (i+1) _ (by omega) tail valid.2
 
@@ -73,9 +73,9 @@ theorem unpacked_exact {b : ByteArray} {t : Table} {xs : Rows}
   have loop := iterate b t xs 0 xs.length [] (Nat.zero_add _) (by
     simp only [Nat.zero_mul,Nat.add_zero,← size];exact data) bounded
   have len : t.size / 24 = xs.length := by omega
-  change (Std.Range.forIn.loop (readRow b t) (t.size/24) 0 (t.size/24) 1 [] >>= fun ys =>
+  change (forIn [:(t.size/24)] [] (readRow b t) >>= fun ys =>
     pure ys.reverse) = _
-  rw [len,loop,List.append_nil]
+  rw [Metadata.scanRange,len,loop,List.append_nil]
   change Except.ok ((xs.map explicitAction).reverse.reverse) = _
   rw [List.reverse_reverse]
   rfl

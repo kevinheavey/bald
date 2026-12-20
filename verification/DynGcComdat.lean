@@ -1,3 +1,4 @@
+import IndexedList
 import DynGcElf
 
 /-! GRP_COMDAT selection before GC. The input sequence is the selected
@@ -17,13 +18,13 @@ def claim (o : UnitFile) (s : Section) : Option Claim := do
   guard (!sym.name.isEmpty)
   return ⟨sym.name,node o.id s.idx,(members o s).map (node o.id)⟩
 
-def claims (os : List UnitFile) := os.bind fun o => o.headers.filterMap (claim o)
+def claims (os : List UnitFile) := os.flatMap fun o => o.headers.filterMap (claim o)
 
 theorem extracted {os : List UnitFile} {c : Claim} (h : c ∈ claims os) :
     ∃ o ∈ os, ∃ s ∈ o.headers, s.kind = 17 ∧ (number o.b s.off 4).testBit 0 ∧
       ∃ sym, o.symbols[s.info]? = some sym ∧ sym.name = c.key ∧ c.group = node o.id s.idx ∧
         c.parts = (members o s).map (node o.id) := by
-  obtain ⟨o,ho,h⟩ := List.mem_bind.mp h
+  obtain ⟨o,ho,h⟩ := List.mem_flatMap.mp h
   obtain ⟨s,hs,h⟩ := List.mem_filterMap.mp h
   unfold claim at h
   simp [guard] at h
@@ -83,7 +84,7 @@ section order. The final GC sweep performs full dependency closure. -/
 def inheritLoss (xs : List Nat) (edge : Nat × Nat) :=
   if xs.contains edge.1 then edge.2::xs else xs
 
-def prior (os : List UnitFile) := (os.bind links).foldl inheritLoss (lost [] (claims os))
+def prior (os : List UnitFile) := (os.flatMap links).foldl inheritLoss (lost [] (claims os))
 
 theorem preserved (es : List (Nat × Nat)) (xs : List Nat) :
     xs ⊆ es.foldl inheritLoss xs := by
@@ -130,12 +131,12 @@ def graph (os : List UnitFile) (p : Policy) : Graph :=
   let bad := prior os
   let pins := (entries os (pin p.lld)).filter fun x => !bad.contains x
   ⟨pins ++ requested ds p ++ publicDefs ds p,
-    os.bind fun o => (o.headers.bind (relocations ds o)) ++ (o.headers.bind (ring o)) ++
-      links o ++ (o.headers.bind (frameEdges ds o)) ++ (o.headers.bind (markerEdges os p o))⟩
+    os.flatMap fun o => (o.headers.flatMap (relocations ds o)) ++ (o.headers.flatMap (ring o)) ++
+      links o ++ (o.headers.flatMap (frameEdges ds o)) ++ (o.headers.flatMap (markerEdges os p o))⟩
 
 def dead (os : List UnitFile) (p : Policy) : Graph :=
   let live := mark (graph os p)
-  ⟨prior os ++ (entries os eligible).filter (fun x => !live.contains x),os.bind links⟩
+  ⟨prior os ++ (entries os eligible).filter (fun x => !live.contains x),os.flatMap links⟩
 
 def names (os : List UnitFile) :=
   let candidates := entries os eligible
@@ -149,7 +150,7 @@ def conforms (os : List UnitFile) (p : Policy) (before : List Nat)
   let g := graph os p
   accept s && same (prior os) before && same s.prior before &&
     same s.nodes (entries os fun _ _ => true) &&
-    same s.eligible (entries os eligible) && same s.links (os.bind links) &&
+    same s.eligible (entries os eligible) && same s.links (os.flatMap links) &&
     same (s.early.roots ++ s.late.roots) g.roots &&
     same (s.early.edges ++ s.late.edges) g.edges && same s.late.edges g.edges &&
     justified g s.transitions.reverse && same s.live (mark g) &&
@@ -180,7 +181,7 @@ theorem noResurrection {os : List UnitFile} {p : Policy} {before : List Nat}
 
 /-- Resolve a named static output symbol to its st_value and backed offset. -/
 def location (out : UnitFile) (n : NameBytes) : Option (Nat × Nat) := do
-  let (i,s) ← out.symbols.enum.find? fun x => x.2.name == n && x.2.shndx > 0
+  let (i,s) ← out.symbols.indexed.find? fun x => x.2.name == n && x.2.shndx > 0
   let table ← (find out.headers ".symtab" 2).toOption
   let sh ← out.headers[s.shndx]?
   let addr := number out.b (table.off + i*24 + 8) 8

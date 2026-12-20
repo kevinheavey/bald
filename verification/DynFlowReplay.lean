@@ -38,12 +38,12 @@ private def other (mode : Nat) : List Nat :=
       (if CfgMir.dyn false true inDyn then [.ifunc 0 0 123,.ifunc 0 1 456] else [])
   let imports := if plt ∨ dispatch.isEmpty then []
     else if CfgMir.importAction true false false = .emit then [CfgMir.glob 4096 24 7 0] else []
-  let data := (imports ++ rows.map Emit.Mir.fields).bind (Relr.serialize 8 false)
+  let data := (imports ++ rows.map Emit.Mir.fields).flatMap (Relr.serialize 8 false)
   let start := if plt then 24 else 0
   List.replicate start 165 ++ data ++ List.replicate (2048-start-data.length) 165
 
 private def dense (mode : Nat) : List Offer :=
-  let indexed := (List.range 65).bind fun i =>
+  let indexed := (List.range 65).flatMap fun i =>
     let kind := if mode == 19 then Kind.tp else Kind.addr
     let e : Entry := ⟨kind,24+8*i,true,3,7+i,32+i,0,false,false⟩
     [Offer.mk e true true false true,Offer.mk e true true true false]
@@ -62,12 +62,12 @@ private def result (mode bits : Nat) : String :=
      else if mode ≥ 17 then allocated storage (dense mode) else table mode)
   let rows := copied cap start t.rows
   let status := if rows.length < t.rows.length then 2 else if t.failed then 1 else 0
-  let data := (Emit.Mir.stores start rows).bind Writer.Copy.bytes
+  let data := (Emit.Mir.stores start rows).flatMap Writer.Copy.bytes
   let combined := mode ≥ 12 && mode < 17
   let offset := if cfg.plt || combined then start else start + data.length
   let out := if combined then other mode else
     List.replicate (min start cap) 165 ++ data ++ List.replicate (cap-start-data.length) 165
-  let hex := String.mk (out.bind fun b => [hexDigit (b/16),hexDigit (b%16)])
+  let hex := String.ofList (out.flatMap fun b => [hexDigit (b/16),hexDigit (b%16)])
   s!"{mode} {bits} {status} {offset} {if indexed then 1 else 0} {hex}"
 
 def main : IO Unit := do

@@ -1,3 +1,4 @@
+import IndexedList
 import DynAbi
 import DynApply
 import DynDirectory
@@ -35,7 +36,7 @@ def Source.header (src : Source) (path : Option NameBytes) : Except String DynDi
   readDirTarget src.elfType src.machine src.bytes path
 
 structure HeaderSound (src : Source) (path : Option NameBytes) (d : DynDir)
-    extends DirectoryFor src.elfType src.machine src.bytes path d : Prop where
+    : Prop extends DirectoryFor src.elfType src.machine src.bytes path d where
   kind : src.elfType = 3 ∨ (src.elfType = 2 ∧ src.bias = 0)
   supported : ∃ arch, src.abi = some arch ∧ arch.rel = false ∧ arch.wordJump = true ∧
     arch.be = false ∧ arch.width = 8
@@ -72,7 +73,7 @@ def validTags (machine : Nat) (allowLazy : Bool) (ts : Tags) (staticTls := false
 def publicRow (s : Symbol) : Bool := s.defined && !s.bindLocal && (s.visibility == 0 || s.visibility == 3)
 
 def publicIndices (syms : List Symbol) : List Nat :=
-  syms.enum.filterMap fun (i,s) => if publicRow s then some i else none
+  syms.indexed.filterMap fun (i,s) => if publicRow s then some i else none
 
 def interpret (src : Source) (d : DynDir) (v : Versions) (i : Nat) (s : DynSym) : Symbol :=
   let ver := v.entries[i]?.join
@@ -135,9 +136,9 @@ String bytes, the dynamic directory and relocation tables are separately
 protected against every site in requests. -/
 def immutableLookup (src : Source) (d : DynDir) (count : Nat) : Except String Unit := do
   let b := src.bytes
-  let ro := d.ss.enum.filterMap fun (i,s) =>
+  let ro := d.ss.indexed.filterMap fun (i,s) =>
     if writable b i then none else some s
-  need (d.ss.enum.all fun (i,s) => s.kind != 1 || d.ss.enum.all fun (j,t) =>
+  need (d.ss.indexed.all fun (i,s) => s.kind != 1 || d.ss.indexed.all fun (j,t) =>
     s != t || writable b i == writable b j) "inconsistent duplicate load permissions"
   let some sym := d.ts.lookup 6 | throw "missing symbol table"
   need ((mapRange ro b.size sym (24*count)).isSome) "writable symbol table"
@@ -159,11 +160,11 @@ def requests (src : Source) (d : DynDir) (syms : List Symbol) : Except String (L
   for r in rs do
     let some off := mapRange d.ss b.size r.site 8 | throw "unmapped relocation"
     need (metadata.all (away off 8)) "relocation overlaps dynamic metadata"
-    need (d.ss.enum.any fun (i,s) => Mapping.hit r.site s && writable b i) "non-writable relocation"
+    need (d.ss.indexed.any fun (i,s) => Mapping.hit r.site s && writable b i) "non-writable relocation"
   return rs
 
 def symbolsOf (src : Source) (d : DynDir) (v : Versions) (raw : List DynSym) :=
-  raw.enum.map fun (i,s) => interpret src d v i s
+  raw.indexed.map fun (i,s) => interpret src d v i s
 
 /-- The parser returns witnesses for the exact source and the same rows
 used by both lookup and relocation. -/
@@ -199,7 +200,7 @@ def readWithPolicy (allowLazy : Bool) (src : Source) : Except String {o : Dso //
         match hv : versions b d.ss d.ts d.strs count with
         | .error e => throw e
         | .ok v =>
-          need (raw.enum.all fun (i,s) => validRow src d v i s) "unsupported dynamic symbol"
+          need (raw.indexed.all fun (i,s) => validRow src d v i s) "unsupported dynamic symbol"
           let syms := symbolsOf src d v raw
           if hh : checkHashes b d.ss d.ts (raw.map DynSym.name) (publicIndices syms) then
             match hr : requests src d syms with

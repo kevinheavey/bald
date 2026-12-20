@@ -15,7 +15,7 @@ theorem span_exact (size : Nat) (f : File) (o n : Nat) (small : size < 2^64) :
     spanMir size f o n = if o + n ≤ size then some (Store.read f o n) else none := by
   unfold spanMir
   by_cases space : o+n ≤ size
-  · rw [if_pos (by omega), if_pos (by omega), if_pos (by omega)]
+  · rw [ite_eq_left (by omega), ite_eq_left (by omega), ite_eq_left (by omega)]
   · simp [space]
 
 private theorem word (n size : Nat) (f : File) (o : Nat)
@@ -33,13 +33,15 @@ theorem segment_exact (b : ByteArray) (o : Nat) (size : b.size < 2^64)
   simp only [segmentMir, u32Mir, u64Mir, w 4 o (by omega), w 4 (o+4) (by omega),
     w 8 (o+8) (by omega), w 8 (o+16) (by omega), w 8 (o+32) (by omega),
     w 8 (o+40) (by omega), w 8 (o+48) (by omega), Option.bind_eq_bind,
-    Option.some_bind]
+    Option.bind_some]
   simp [Elf.header, Nat.add_assoc, Elf.number, fetch, Relr.order]
 
 private theorem matches_eq (p : Nat) : matchesMir p = Mapping.hit p := by
   funext s
   apply Bool.eq_iff_iff.mpr
-  simp [matchesMir, Mapping.hit, Mapping.limit, and_assoc]
+  unfold Mapping.hit
+  rw [decide_eq_true_eq]
+  simp [matchesMir, Mapping.limit, and_assoc]
 
 /-- The successful first match makes the subtraction safe. The segment's
 file extent proves the addition cannot wrap. Neither address ordering nor
@@ -54,7 +56,9 @@ theorem offset_exact (ss : List Segment) (size p : Nat) (ok : layoutOk ss size) 
     have mem := List.mem_of_find?_eq_some h
     simp only [Mapping.hit, decide_eq_true_eq] at selected
     have good := List.all_eq_true.mp ok s mem
-    simp [selected.1, well, Mapping.limit] at good
+    simp only [selected.1, bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at good
+    have bounds := of_decide_eq_true (show well size s from good.1)
+    unfold Mapping.limit at bounds selected
     have fit : s.offset + (p - s.vaddr) < 2^64 := by omega
     have same : translate s p % (Mapping.limit + 1) = s.offset + (p - s.vaddr) :=
       Nat.mod_eq_of_lt fit
@@ -73,13 +77,13 @@ private theorem scan (size : Nat) (f : File) (stop n o : Nat) (acc : List Row)
     scanMir size f stop (n+1) o acc = some (some (acc ++ rows f o n)) := by
   induction n generalizing o acc with
   | zero =>
-    rw [scanMir, if_pos (by omega), if_neg (by omega)]
+    rw [scanMir, ite_eq_left (by omega), ite_eq_right (by omega)]
     simp [rows]
   | succ n ih =>
     have key := word 8 size f o (by omega) (by omega)
     have data := word 8 size f (o+8) (by omega) (by omega)
-    rw [scanMir, if_pos (by omega), if_pos (by omega), if_pos (by omega)]
-    simp only [u64Mir, key, data, if_pos (show o + 8 < 2^64 by omega), rows]
+    rw [scanMir, ite_eq_left (by omega), ite_eq_left (by omega), ite_eq_left (by omega)]
+    simp only [u64Mir, key, data, ite_eq_left (show o + 8 < 2^64 by omega), rows]
     split
     · simp
     · rw [ih _ _ (by omega) (by omega)]

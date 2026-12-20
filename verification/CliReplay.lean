@@ -12,6 +12,7 @@ private def diagnostic : Conflict → String
 private def message : CliArgs.Error → String
   | .missing w => s!"{w} requires an argument"
   | .outside w => s!"unsupported replay word {w}"
+  | .unsupportedCopy => "unknown argument: --copy-dt-needed-entries"
   | .underflow => "--pop-state has no matching --push-state"
   | .conflict c => diagnostic c
 
@@ -33,7 +34,7 @@ private def predict (lld : Bool) (ws : List String) : Except CliArgs.Error Strin
       | _ => throw (.conflict .relocPie)
     | .error c => throw (.conflict c)
   let libs := (effective k s).map fun (n, f) =>
-    s!"{n}:{f.archive.toNat}{f.whole.toNat}{f.needed.toNat}"
+    s!"{n}:{f.archive.toNat}{f.whole.toNat}{f.needed.toNat}{f.copy.toNat}"
   let left := match s.mode with
     | .gnu _ seen => seen && k != .shared
     | _ => false

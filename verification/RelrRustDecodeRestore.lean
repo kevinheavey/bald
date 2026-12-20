@@ -40,7 +40,7 @@ theorem headers_exact (b : ByteArray) (size : b.size < 2^64) (eh : 64 ≤ b.size
   have num : u16Mir b.size (Elf.bytes b) 56 = some (count b 8) := by
     have small : 56 + 2 < 2^64 := by decide
     simp [u16Mir, readAt, small, show 56 + 2 ≤ b.size by omega, count, ehSize, Elf.number, Store.read]
-  simp only [loadHeaders, off, num, Option.bind_eq_bind, Option.some_bind]
+  simp only [loadHeaders, off, num, Option.bind_eq_bind, Option.bind_some]
   apply map_all
   intro i hi
   have := List.mem_range.mp hi
@@ -70,7 +70,7 @@ theorem restore_exact {b : ByteArray} {e : Elf.Parsed} (ok : Elf.parse b = .ok e
   let d : MappedHistory.Map := ⟨e.segments,b.size,0,0,[]⟩
   have found := first_dynamic e.segments e.dynamic s.dynamic
   have opened := image_exact (region e) d (Elf.bytes b) s.ok size s.room.2
-  simp only [restore, headersRead, Option.bind_eq_bind, Option.some_bind, found]
+  simp only [restore, headersRead, Option.bind_eq_bind, Option.bind_some, found]
   exact congrArg Option.join opened
 
 theorem restored_records {b : ByteArray} {e : Elf.Parsed} {fs : List Mixed.Field}

@@ -277,7 +277,6 @@ dependencies = [
  "bald-execution",
  "bald-memory-advice",
  "bald-par",
- "libc",
 ]
 
 [[package]]
@@ -296,6 +295,7 @@ dependencies = [
  "bald-args-gnu-defaults",
  "bald-args-implicit-directives",
  "bald-args-incremental",
+ "bald-args-last-wins",
  "bald-args-lto",
  "bald-args-native",
  "bald-args-ordering-fragment",
@@ -790,6 +790,7 @@ dependencies = [
  "bald-args-lto",
  "bald-args-pe-compat",
  "bald-args-pe-options",
+ "bald-args-pe-values",
  "bald-args-state",
  "bald-driver-options",
  "bald-response",
@@ -820,6 +821,7 @@ dependencies = [
  "bald-args-spelling",
  "bald-args-state",
  "bald-args-threads",
+ "bald-args-values",
  "bald-call-graph-types",
  "bald-chroot",
  "bald-env",
@@ -1368,7 +1370,6 @@ dependencies = [
  "bald-memory-advice",
  "bald-par",
  "bald-test-support-alloc",
- "libc",
  "nix",
  "windows-sys",
 ]
@@ -2254,12 +2255,14 @@ name = "bald-elf-archive-prepare"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-diagnostics",
  "bald-elf-archive-patch",
  "bald-elf-archive-reuse",
  "bald-elf-driver-inputs",
  "bald-elf-driver-state",
  "bald-elf-gc-backrefs",
  "bald-elf-reports",
+ "bald-elf-types",
  "bald-gc-pre",
  "bald-input-cache-state",
  "bald-input-materialize",
@@ -2270,6 +2273,7 @@ dependencies = [
  "bald-layout-bin-names",
  "bald-link-lto",
  "bald-link-lto-plugin",
+ "bald-llvm-irsymtab",
  "bald-lto-extraction-history",
  "bald-output-io",
  "bald-output-prepopulate",
@@ -3440,7 +3444,6 @@ dependencies = [
  "bald-link-lto-generated",
  "bald-link-lto-plugin",
  "bald-link-lto-summaries",
- "bald-llvm-irsymtab",
  "bald-lto-abi",
  "bald-output-io",
  "bald-output-prepopulate",
@@ -3455,6 +3458,7 @@ dependencies = [
  "bald-script-expr",
  "bald-script-name",
  "bald-script-sections",
+ "bald-script-targets",
  "bald-symbol-insertion-names",
  "bald-timing",
  "rustc-hash",
@@ -6934,6 +6938,7 @@ dependencies = [
  "bald-input-relocations",
  "bald-input-script",
  "bald-input-storage",
+ "bald-par",
  "bald-parallel-write",
  "bald-reloc-records",
  "bald-section-class",
@@ -13565,6 +13570,7 @@ dependencies = [
  "bald-par",
  "bald-performance-policy",
  "bald-pool",
+ "bald-pool-topology",
  "bald-priced-inputs",
  "bald-process-lifetime",
  "bald-rayon",
@@ -20090,7 +20096,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool-topology"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-cache-domain",
  "bald-execution",

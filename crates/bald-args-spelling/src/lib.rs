@@ -1,3 +1,4 @@
+pub mod link_mode;
 pub mod program;
 
 pub mod numbers;
@@ -331,17 +332,13 @@ pub fn lld_only_option(arg: &str) -> bool {
 /// Split LLVM's auto-sensed integer radix from its digits. Sign validation and
 /// numeric width belong to the caller; a leading zero selects octal.
 pub fn auto_radix_digits(text: &str) -> (u32, &str) {
-    for (prefix, radix) in [("0x", 16), ("0X", 16), ("0b", 2), ("0B", 2), ("0o", 8)] {
-        if let Some(digits) = text.strip_prefix(prefix) {
-            return (radix, digits);
-        }
-    }
-    if text.len() > 1
-        && let Some(digits) = text.strip_prefix('0')
-    {
-        (8, digits)
-    } else {
-        (10, text)
+    // Each split follows one or two ASCII bytes, hence a UTF-8 boundary.
+    match text.as_bytes() {
+        [b'0', b'x' | b'X', ..] => (16, text.split_at(2).1),
+        [b'0', b'b' | b'B', ..] => (2, text.split_at(2).1),
+        [b'0', b'o', ..] => (8, text.split_at(2).1),
+        [b'0', _, ..] => (8, text.split_at(1).1),
+        _ => (10, text),
     }
 }
 

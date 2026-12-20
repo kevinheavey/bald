@@ -35,7 +35,7 @@ structure Program (src : Source) : Prop where
   identities : Valid src IdentityOp.body
   prior : Valid src PriorOp.body
   retain : Valid src RetainOp.body
-  meta : Valid src MetaOp.body
+  «meta» : Valid src MetaOp.body
 
 theorem compiled : Program none := by constructor <;> intro _ h <;> contradiction
 

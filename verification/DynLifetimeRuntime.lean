@@ -3,7 +3,7 @@ import DynLifetime
 
 /-! Lift the cycle-aware scheduler to the absolute memory of a mixed load. -/
 namespace Relr.Dynamic.Runtime
-open Elf Mapping Store Mixed Lifetime
+open Elf Mapping Store Relr.Dynamic.Mixed Lifetime
 
 variable {cfg : Config} {root : Image} {files : List Image}
 

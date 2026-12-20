@@ -6,7 +6,7 @@ inputs and flags are partial, so no path can consume an unknown value.
 Private CALL/RET storage is abstracted by a stack of return PCs. -/
 namespace Relr.Dynamic.Machine
 
-open Store Elf Mixed Mapping
+open Store Elf Relr.Dynamic.Mixed Mapping
 
 abbrev modulus : Nat := 0x10000000000000000
 
@@ -386,7 +386,6 @@ theorem trace_iff (start : s.pc ≠ none) :
         cases ok
         exact ⟨.step tr (.stop (by simpa using last)),by simp⟩
       · rename_i more
-        obtain ⟨_,_,ok⟩ := bound ok
         obtain ⟨⟨xs,z⟩,tail,ok⟩ := bound ok
         cases ok
         obtain ⟨path,len⟩ := (ih (s := y) (by simpa using more)).mp tail
@@ -397,15 +396,15 @@ theorem trace_iff (start : s.pc ≠ none) :
       | @step _ y _ x xs first tail =>
         have h := step_iff.mpr first
         rw [execute]
-        simp only [h,Option.bind_eq_bind,Option.some_bind]
+        simp only [h,Option.bind_eq_bind,Option.bind_some]
         cases eq : y.pc with
         | none =>
           cases tail with
-          | stop => simp [eq]
+          | stop => simp
           | step k _ => exact absurd k.1 (by simp [eq])
         | some a =>
           have done := (ih (s := y) (by simp [eq])).mpr ⟨tail,by simpa using len⟩
-          simp [eq,done]
+          simp [done]
 
 
 theorem deterministic {ys : List Event} (a : Path d s es t) (b : Path d s ys u) :
@@ -466,13 +465,13 @@ def control : Option Nat × List Nat → List Event → Option (List Nat)
 including the order when a callback writes the same address repeatedly. -/
 theorem effects (path : Path d s es t) :
     control (s.pc,s.stack) es = some t.stack ∧
-    t.mem = queue s.mem (es.bind Event.stores) ∧
-    ∀ w ∈ es.bind Event.stores, w.bytes.length = 8 ∧ writable d w.offset := by
+    t.mem = queue s.mem (es.flatMap Event.stores) ∧
+    ∀ w ∈ es.flatMap Event.stores, w.bytes.length = 8 ∧ writable d w.offset := by
   induction path with
   | stop halt => simp [control,halt]
   | @step s t u e rest first _ ih =>
     obtain ⟨transfer,stores,ok⟩ := next first
-    rw [control,first.1,if_pos (by simp),← transfer,List.bind_cons]
+    rw [control,first.1,ite_eq_left (by simp),← transfer,List.flatMap_cons]
     refine ⟨ih.1,?_,?_⟩
     · rw [queue_append,← stores,ih.2.1]
     · intro w hw
@@ -481,7 +480,7 @@ theorem effects (path : Path d s es t) :
       · exact ih.2.2 _ h
 
 theorem outside (path : Path d s es t) (p : Nat)
-    (h : ∀ w ∈ es.bind Event.stores, p < w.offset ∨ w.offset+8 ≤ p) : t.mem p = s.mem p := by
+    (h : ∀ w ∈ es.flatMap Event.stores, p < w.offset ∨ w.offset+8 ≤ p) : t.mem p = s.mem p := by
   rw [(effects path).2.1]
   apply Store.frame
   intro w hw
@@ -502,7 +501,7 @@ theorem reserved (path : Path d s es t) (c : Runtime.Cell) (mem : c ∈ d.cells)
 /-- Recover the exact instruction at any step of a completed trace
 from the entry memory and the writes before this step. -/
 theorem prefix_fetch {pre post : List Event} (path : Path d s (pre ++ e::post) t) :
-    let m := queue s.mem (pre.bind Event.stores)
+    let m := queue s.mem (pre.flatMap Event.stores)
     decode m e.pc = some e.ins ∧ executable d m e.pc e.ins.size := by
   induction pre generalizing s with
   | nil =>
@@ -511,7 +510,7 @@ theorem prefix_fetch {pre post : List Event} (path : Path d s (pre ++ e::post) t
   | cons x xs ih =>
     cases path with
     | step first tail =>
-      simp only [List.bind_cons,queue_append,← (next first).2.1]
+      simp only [List.flatMap_cons,queue_append,← (next first).2.1]
       exact ih tail
 
 end Relr.Dynamic.Machine

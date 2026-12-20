@@ -1,3 +1,4 @@
+import IndexedList
 import DynOrder
 open Relr Relr.Dynamic Relr.Dynamic.Order Relr.Dynamic.Wire Relr.Dynamic.Portable Relr.Elf
 
@@ -39,7 +40,7 @@ private def rust (b : ByteArray) : Except String Unit := do
   need (atByte == b.size) "missing or trailing observations"
 
 private def lookup (o : Image) (s : String) : Except String (Nat × DynSym) := do
-  let [hit] := o.raw.enum.filter (fun e => e.2.name == s.toUTF8.data.toList.map UInt8.toNat)
+  let [hit] := o.raw.indexed.filter (fun e => e.2.name == s.toUTF8.data.toList.map UInt8.toNat)
     | throw s!"nonunique fixture symbol {s}"
   return hit
 
@@ -47,7 +48,7 @@ private def build (a : Arch) (o : Image) : Except String Pool := do
   let t := (layout a).t
   let w := t.width
   let mut fs : Runs := []
-  for (i,ext) in ["c","a","b","a","c","b"].enum do
+  for (i,ext) in ["c","a","b","a","c","b"].indexed do
     let (_,sym) ← lookup o s!"slot{i}"
     let (d,imported) ← lookup o s!"extern_{ext}"
     need (sym.shndx != 0 && imported.shndx == 0 && d != 0) "wrong symbol role"
@@ -71,7 +72,7 @@ private def linked (a : Arch) (m : Mode) (b : ByteArray) : Except String Unit :=
   need (accepts b) "ordered dynamic records differ"
   let requests ← Parity.requests o false
   need (requests.length == result.length) "missing request"
-  for (i,r) in result.enum do
+  for (i,r) in result.indexed do
     let some q := requests[i]? | throw "missing dynamic request"
     need (q.ordinal == i && q.row.site == r.site && q.index == r.info / 2^32 &&
       q.row.raw == r.info % 2^32) "decoded order"
@@ -90,7 +91,7 @@ private def choices (b : ByteArray) (lld : Bool) : Except String Unit := do
   let (_,choose) ← lookup o "choose"
   let syms := o.raw.map (fun s => (s.info%16,s.shndx))
   let base := ptrs.value
-  let inputs ← ["choose","external","second","external2","pointers"].enum.mapM fun (i,n) => do
+  let inputs ← ["choose","external","second","external2","pointers"].indexed.mapM fun (i,n) => do
     let (sym,_) ← lookup o n
     return (Lane.symbolic,Record.mk (base+8*(i+1)) (sym*2^32+1) 0)
   let localWord := (Lane.relative,Record.mk (base+48) 8 (Int.ofNat (base+56)))

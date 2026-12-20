@@ -52,7 +52,7 @@ private theorem fetch_other {w o p : Nat} (be : Bool) (f : File) (x : Nat)
     fetch w be (applyWrite f (word w be o x)) p = fetch w be f p := by
   unfold fetch
   rw [read_disjoint]
-  simpa only [word, word_size] using h
+  simpa only [word, word_size, Apart] using h
 
 def memory (w : Nat) (be : Bool) (d : Layout) (f : File) : Memory :=
   fun p => if p ∈ d.fields then fetch w be f (d.offset p) else 0
@@ -78,7 +78,7 @@ def put (w : Nat) (be : Bool) (d : Layout) (p x : Nat) : Write :=
 private theorem put_self {w : Nat} {d : Layout} (be : Bool)
     (f : File) {p : Nat} (hp : p ∈ d.fields) (x : Nat) :
     memory w be d (applyWrite f (put w be d p x)) p = x % modulus w := by
-  rw [memory, if_pos hp]
+  rw [memory, ite_eq_left hp]
   exact read_word f _ _ _ _ (Nat.mod_lt _ (Nat.pow_pos (by decide)))
 
 private theorem put_other {w : Nat} {d : Layout} (safe : Safe w d) (be : Bool)
@@ -133,18 +133,18 @@ theorem addends_exact {w : Nat} {d : Layout} (safe : Safe w d) (be : Bool)
     simp only [targets, List.filter_cons] at hp
     simp only [addends, List.filter_cons, List.foldl_cons]
     by_cases ok : packed r = true
-    · simp only [ok, if_true, List.map_cons, List.forall_mem_cons] at hp
-      rw [if_pos ok, List.map_cons, queue_cons]
+    · simp only [ok, ite_true, List.map_cons, List.forall_mem_cons] at hp
+      rw [ite_eq_left ok, List.map_cons, queue_cons]
       rw [show (List.map _ (rs.filter packed)) = addends w be d rs from rfl, ih _ hp.2]
       congr 1
       funext q
-      rw [write, if_pos ok]
+      rw [write, ite_eq_left ok]
       by_cases e : q = r.site
       · subst q
-        exact (put_self be f hp.1 _).trans (if_pos rfl).symm
-      · exact (put_other safe be f hp.1 _ q e).trans (if_neg e).symm
-    · rw [if_neg ok] at hp
-      rw [if_neg ok, write, if_neg ok]
+        exact (put_self be f hp.1 _).trans (ite_eq_left rfl).symm
+      · exact (put_other safe be f hp.1 _ q e).trans (ite_eq_right e).symm
+    · rw [ite_eq_right ok] at hp
+      rw [ite_eq_right ok, write, ite_eq_right ok]
       exact ih f hp
 
 /-- Publish only after staging all field updates. These are the final
@@ -175,7 +175,7 @@ theorem publish_exact {w a cap : Nat} {d : Layout} (safe : Safe w d) (be : Bool)
     reopen w be d (publish w be d f a table) = ⟨⟨table, memory w be d f⟩, true⟩ := by
   obtain ⟨addr, len⟩ := publish_tags safe be f table room le
   simp only [reopen, addr, len]
-  simp only [publish, publication, queue_cons, queue_nil, if_true]
+  simp only [publish, publication, queue_cons, queue_nil, ite_true]
   rw [read_write _ ⟨d.offset a, table⟩]
   congr 2
   funext p
@@ -383,7 +383,7 @@ theorem relocate_exact {w : Nat} {d : Layout} (safe : Safe w d) (be : Bool)
   split
   · rename_i eq
     subst q
-    rw [put_self be f hp, memory, if_pos hp]
+    rw [put_self be f hp, memory, ite_eq_left hp]
   · rename_i ne
     exact put_other safe be f hp _ _ ne
 
@@ -446,7 +446,7 @@ theorem history_loader {w : Nat} (hw : w = 4 ∨ w = 8) {d : Layout}
   refine ⟨congrArg Prod.snd eq, congrArg Prod.fst eq, ?_, counts⟩
   rw [load_exact safe be bias _ _, load]
   intro p hp
-  have positive := List.count_pos_iff_mem.mpr hp
+  have positive := List.count_pos_iff.mpr hp
   unfold visits at positive
   rw [counts] at positive
   split at positive
@@ -621,7 +621,7 @@ def defaultSchedule (stride : Nat) (ws : List Write) : Schedule ws :=
     workers := fast ws ids stride
     perm := List.mergeSort_perm _ _
     sorted := by
-      have ok := List.mergeSort_sorted (le := byOffset)
+      have ok := List.pairwise_mergeSort (le := byOffset)
         (by intro i j k; simp [byOffset]; omega) (by intro i j; simp [byOffset]; omega)
         (List.range ws.length)
       simpa only [Sorted, byOffset, decide_eq_true_eq] using ok
@@ -661,7 +661,7 @@ theorem scheduled_exact {w : Nat} {d : Layout} (safe : Safe w d) (be : Bool)
   | cons r rs ih =>
     rw [List.forall_mem_cons] at ready
     simp only [scheduledRun, dispatch_exact safe be s r ready.1, Bool.not_true, Bool.false_eq_true,
-      if_false, ih _ _ ready.2]
+      ite_false, ih _ _ ready.2]
     rfl
 
 /-- Forecast even the bytes of obsolete tables and guard regions. This
@@ -777,7 +777,7 @@ def asFile (bytes : Array Nat) : File := fun i => bytes[i]?.getD 0
 
 private def copyBytes (bytes : Array Nat) (o : Nat) : List Nat → Array Nat
   | [] => bytes
-  | b :: bs => (copyBytes bytes (o+1) bs).setD o b
+  | b :: bs => (copyBytes bytes (o+1) bs).setIfInBounds o b
 
 private theorem copy_size (bytes : Array Nat) (o : Nat) (bs : List Nat) :
     (copyBytes bytes o bs).size = bytes.size := by
@@ -786,12 +786,12 @@ private theorem copy_size (bytes : Array Nat) (o : Nat) (bs : List Nat) :
   | cons b bs ih => simp [copyBytes, ih]
 
 private theorem set_at (bytes : Array Nat) (o b i : Nat) (ok : o < bytes.size) :
-    asFile (bytes.setD o b) i = if i = o then b else asFile bytes i := by
+    asFile (bytes.setIfInBounds o b) i = if i = o then b else asFile bytes i := by
   by_cases h : i = o
   · subst i
-    rw [asFile, Array.getElem?_setD_eq bytes ok b]
+    rw [asFile, Array.getElem?_setIfInBounds_self_of_lt ok]
     simp
-  · simp [asFile, Array.setD, ok, h, Ne.symm h]
+  · simp [asFile, h, Ne.symm h]
 
 private theorem copy_exact (bytes : Array Nat) (o : Nat) (bs : List Nat)
     (ok : o + bs.length ≤ bytes.size) :
@@ -809,10 +809,10 @@ private theorem copy_exact (bytes : Array Nat) (o : Nat) (bs : List Nat)
     · subst i
       simp [applyWrite]
     · by_cases h : i < o
-      · rw [if_neg e, unchanged _ _ _ (.inl (by simp; omega)), unchanged _ _ _ (.inl h)]
+      · rw [ite_eq_right e, unchanged _ _ _ (.inl (by simp; omega)), unchanged _ _ _ (.inl h)]
       · have k : i - o = (i - (o+1)) + 1 := by omega
-        simp only [if_neg e, applyWrite, if_pos (show o ≤ i by omega),
-          if_pos (show o+1 ≤ i by omega), k, List.getElem?_cons_succ]
+        simp only [ite_eq_right e, applyWrite, ite_eq_left (show o ≤ i by omega),
+          ite_eq_left (show o+1 ≤ i by omega), k, List.getElem?_cons_succ]
 
 def materialize (bytes : Array Nat) (ws : List Write) :=
   ws.foldl (fun f a => copyBytes f a.offset a.bytes) bytes

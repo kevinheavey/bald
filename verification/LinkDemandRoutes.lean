@@ -34,7 +34,7 @@ private theorem jump_read (v : CorrectImage b flag i) {q : Jump} (used : q ∈ b
       (Relr.value (read i.bytes (q.file+1) 4))) % modulus = q.body := by
   have present (f) (m : f ∈ q.fields) : f ∈ i.fields := by
     rw [v.fields,Snapshot.fields]
-    exact List.mem_append_right _ (List.mem_append_right _ (List.mem_bind.mpr ⟨q,used,m⟩))
+    exact List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨q,used,m⟩))
   simp only [Jump.fields,List.forall_mem_cons] at present
   have op := literal_ok v.valid present.1 rfl
   have disp := call_ok v.valid present.2.1 (.inl rfl) rfl
@@ -47,7 +47,7 @@ theorem observed (v : CorrectImage b flag i) (live : s ∈ liveSites b.source)
     recover i (b.reloc s) = b.public body := by
   have field : b.reloc s ∈ i.fields := by
     rw [v.fields,Snapshot.fields]
-    exact List.mem_append_left _ (List.mem_map_of_mem _ live)
+    exact List.mem_append_left _ (List.mem_map_of_mem live)
   rw [recovered v.valid field]
   simp [Snapshot.reloc,key,Snapshot.point,win]
 
@@ -95,7 +95,7 @@ theorem observations (prior : History a flag old) (ok : execute a b flag w old =
   intro s m
   have field : b.field s ∈ i.fields := by
     rw [v.fields,Snapshot.fields]
-    exact List.mem_append_right _ (List.mem_append_left _ (List.mem_map_of_mem _ m))
+    exact List.mem_append_right _ (List.mem_append_left _ (List.mem_map_of_mem m))
   rw [recovered v.valid field]
   rfl
 

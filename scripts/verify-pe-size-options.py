@@ -260,6 +260,12 @@ def check_size_conflicts(bald, gnu, work):
             def forwarded(words):
                 return words if coff else ["--Xlink=" + word for word in words]
 
+            # A winning malformed size must stop the link before order-file
+            # syntax or a failed open can mask the number diagnostic.
+            for invalid in ("/stack:bad", "/heap:bad"):
+                for order in ("/order:@missing.txt", "/order:missing-at"):
+                    for pair in ([invalid, order], [order, invalid]):
+                        count += compare(forwarded(pair), (1, ("invalid number: bad",)))
             for relocations in ([], reloc, [*reloc, "/fixed:no"]):
                 for order in ([], ordering):
                     for stack, heap in (("9", "8"), ("S", "8"), ("9", "H"), ("S", "H")):
@@ -337,6 +343,43 @@ def check_limit_operands(bald, gnu, work):
     return count
 
 
+def check_forwarded_assignments(bald, gnu, work):
+    """A forwarded assignment may recover only its own translated value."""
+    count = 0
+    for bits in (32, 64):
+        obj = entry_object(work, bits)
+        _, reference, candidates = next(row for row in drivers(bald, gnu, work) if row[0] == "mingw")
+        families = [("image-base", "0x41000000" if bits == 32 else "0x150000000"),
+                    ("section-alignment", "8192"), ("file-alignment", "1024"),
+                    ("threads", "2"), ("subsystem", "windows,5.3")]
+
+        def observe(command, flags, succeeds):
+            result, image = link(command, flags, obj, work, bits, False)
+            if result.returncode != (0 if succeeds else 1) or image.exists() != succeeds:
+                raise ValueError((command, flags, result.returncode, result.stderr))
+            if succeeds:
+                header = optional_header(image, bits)
+                base, = struct.unpack_from("<I", header, 28) if bits == 32 else struct.unpack_from("<Q", header, 24)
+                alignments = struct.unpack_from("<II", header, 32)
+                version = struct.unpack_from("<HH", header, 48)
+                subsystem, = struct.unpack_from("<H", header, 68)
+                return base, alignments, version, subsystem
+
+        for i, (family, value) in enumerate(families):
+            bad = f"--{family}=bad"
+            unrelated = f"--{families[i - 1][0]}=bad"
+            for word, in inventory_operands("coff", {family: value}):
+                forward = "--Xlink=" + word
+                for flags, succeeds in [([bad, forward], True), ([forward, bad], True), ([unrelated, forward], False)]:
+                    expected = observe(reference, flags, succeeds)
+                    for command in candidates:
+                        actual = observe(command, flags, succeeds)
+                        if actual != expected:
+                            raise ValueError((command, flags, actual, expected))
+                        count += 1
+    return count
+
+
 def check_forwarded_limits(bald, gnu, work):
     count = 0
     for bits in (32, 64):
@@ -374,4 +417,5 @@ if __name__ == "__main__":
         print(f"Verified {check_invalid_operands(bald, gnu, work)} PE malformed-size cases.")
         print(f"Verified {check_size_conflicts(bald, gnu, work)} combined PE diagnostic cases.")
         print(f"Verified {check_limit_operands(bald, gnu, work)} COFF error-limit comparisons.")
+        print(f"Verified {check_forwarded_assignments(bald, gnu, work)} translated MinGW assignment comparisons.")
         print(f"Verified {check_forwarded_limits(bald, gnu, work)} MinGW forwarding comparisons.")

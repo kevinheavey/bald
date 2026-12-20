@@ -13,6 +13,7 @@ inductive Event where
   | search (archive : Bool)
   | whole (on : Bool)
   | needed (on : Bool)
+  | copy (on : Bool)
   | policy (flag : CliPolicy.Flag)
   | push | pop
   | lib (name : String)
@@ -30,6 +31,8 @@ def words : Event → List String
   | .whole false => ["--no-whole-archive"]
   | .needed true => ["--as-needed"]
   | .needed false => ["--no-as-needed"]
+  | .copy true => ["--copy-dt-needed-entries"]
+  | .copy false => ["--no-copy-dt-needed-entries"]
   | .policy f => CliPolicy.words f
   | .push => ["--push-state"]
   | .pop => ["--pop-state"]
@@ -39,23 +42,26 @@ def words : Event → List String
 inductive Error where
   | missing (option : String)
   | outside (word : String)
+  | unsupportedCopy
   | underflow
   | conflict (reason : Conflict)
   deriving Repr, DecidableEq
 
 def plain : String → Option Event
-  | "-r" => some (.mode .reloc)
-  | "-shared" => some (.mode .shared)
-  | "-pie" => some (.mode .pie)
-  | "-no-pie" => some (.mode .exe)
+  | "-r" | "--relocatable" => some (.mode .reloc)
+  | "-shared" | "--shared" | "-Bshareable" => some (.mode .shared)
+  | "-pie" | "--pic-executable" => some (.mode .pie)
+  | "-no-pie" | "--no-pie" => some (.mode .exe)
   | "--push-state" => some .push
   | "--pop-state" => some .pop
   | "--whole-archive" => some (.whole true)
   | "--no-whole-archive" => some (.whole false)
+  | "--copy-dt-needed-entries" => some (.copy true)
+  | "--no-copy-dt-needed-entries" => some (.copy false)
   | "--as-needed" => some (.needed true)
   | "--no-as-needed" => some (.needed false)
-  | "-Bstatic" => some (.search true)
-  | "-Bdynamic" => some (.search false)
+  | "-Bstatic" | "-dn" | "-non_shared" => some (.search true)
+  | "-Bdynamic" | "-dy" | "-call_shared" => some (.search false)
   | "--unresolved-symbols=ignore-all" => some (.policy (.report false false))
   | "--unresolved-symbols=ignore-in-object-files" => some (.policy (.report false true))
   | "--unresolved-symbols=ignore-in-shared-libs" => some (.policy (.report true false))
@@ -98,8 +104,21 @@ theorem ownership (e : Event) (ws : List String) :
     | defs b | allow b | warn b | fatal b => cases b <;> cases ws <;> rfl
     | _ => cases ws <;> rfl
   | mode k => cases k <;> (cases ws <;> rfl)
-  | search b | whole b | needed b => cases b <;> (cases ws <;> rfl)
+  | search b | whole b | needed b | copy b => cases b <;> (cases ws <;> rfl)
   | _ => (cases ws <;> rfl)
+
+/-- Substitutions apply to option heads, including in front of a malformed suffix. -/
+theorem aliases (ws : List String) :
+    read ("--relocatable" :: ws) = read ("-r" :: ws) ∧
+    read ("--shared" :: ws) = read ("-shared" :: ws) ∧
+    read ("-Bshareable" :: ws) = read ("-shared" :: ws) ∧
+    read ("--pic-executable" :: ws) = read ("-pie" :: ws) ∧
+    read ("--no-pie" :: ws) = read ("-no-pie" :: ws) ∧
+    read ("-dn" :: ws) = read ("-Bstatic" :: ws) ∧
+    read ("-non_shared" :: ws) = read ("-Bstatic" :: ws) ∧
+    read ("-dy" :: ws) = read ("-Bdynamic" :: ws) ∧
+    read ("-call_shared" :: ws) = read ("-Bdynamic" :: ws) := by
+  cases ws <;> exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
 theorem decode (es : List Event) : read (es.flatMap words) = .ok es := by
   induction es with
@@ -114,6 +133,7 @@ structure Settings where
   archive : Bool := false
   whole : Bool := false
   needed : Bool := false
+  copy : Bool := false
   deriving Repr, DecidableEq
 
 structure State where
@@ -141,6 +161,9 @@ def apply (s : State) : Event → Except Error State
   | .search b => .ok { s with localFlags.archive := b }
   | .whole b => .ok { s with localFlags.whole := b }
   | .needed b => .ok { s with localFlags.needed := b }
+  | .copy b =>
+    if isLld s.mode && b then .error .unsupportedCopy
+    else .ok { s with localFlags.copy := b }
   | .push => .ok { s with stack := s.localFlags :: s.stack }
   | .pop => match s.stack with
     | [] => .error .underflow

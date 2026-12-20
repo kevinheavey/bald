@@ -18,9 +18,9 @@ def main (args : List String) : IO Unit := do
   repeat
     let line ← input.getLine
     if line.isEmpty then break
-    let mut rows := [line.trim.splitOn " "]
+    let mut rows := [line.trimAscii.toString.splitOn " "]
     for _ in [:10] do
-      rows := (← input.getLine).trim.splitOn " " :: rows
+      rows := (← input.getLine).trimAscii.toString.splitOn " " :: rows
     rows := rows.reverse
     let current ← IO.ofExcept (step f last rows)
     -- A removed reader must fail the independent ELF comparison.

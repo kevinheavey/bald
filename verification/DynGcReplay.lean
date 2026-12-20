@@ -5,7 +5,7 @@ private def check (ok : Bool) (msg : String) : IO Unit :=
   unless ok do throw (IO.userError msg)
 
 private def rows (file : String) : IO Snapshot := do
-  let lines := (← IO.FS.readFile file).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile file).trimAscii.toString.splitOn "\n"
   let raw ← lines.mapM fun line => do
     let "GC"::fields := line.splitOn " " | throw (IO.userError "missing GC label")
     let some nums := fields.mapM String.toNat? | throw (IO.userError "bad GC field")
@@ -35,7 +35,7 @@ private def verify (path : String) : IO (List Nat) := do
     {s with swept := s.swept.erase y},{s with discarded := s.discarded.erase y},
     {s with late := {s.late with roots := s.nodes ++ [2^64]}},{s with nodes := s.nodes.erase x}]
   for bad in invalid do check (!accept bad) "accepted invalid GC observation"
-  let opts := (← IO.FS.readFile (path ++ "/policy")).trim.splitOn " "
+  let opts := (← IO.FS.readFile (path ++ "/policy")).trimAscii.toString.splitOn " "
   let lld := opts.contains "ld.lld"
   let named := (opts.zip (opts.drop 1)).filterMap fun (flag,n) =>
     if flag == "-e" || flag == "-u" then some n else none

@@ -18,7 +18,7 @@ private def replay (line : String) : IO Unit := do
     | _ => throw (IO.userError s!"{label} invalid weak mode")
   let .ok program := verifyGlibc root libs dw
     | throw (IO.userError s!"{label} rejected by ELF checker")
-  let [(owner,req)] := program.objects.bind (fun o => o.rs.map (fun r => (o,r)))
+  let [(owner,req)] := program.objects.flatMap (fun o => o.rs.map (fun r => (o,r)))
     | throw (IO.userError s!"{label} expected one field")
   let .absolute _ 0 := req.expr | throw (IO.userError s!"{label} expected ABS64")
   let addr := Relr.Elf.peek 8 (program.loaded owner) req.site
@@ -30,4 +30,4 @@ def main : IO Unit := do
   repeat
     let line ← input.getLine
     if line.isEmpty then break
-    replay line.trim
+    replay line.trimAscii.toString

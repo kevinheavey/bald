@@ -60,7 +60,7 @@ theorem arrange_exact {graph : List Node} {fuel : Nat} {done : List NameBytes} {
       cases hit : (a::as).find? (eligible graph done) with
       | none => rw [hit] at ok; cases ok
       | some x =>
-        simp only [hit, Option.bind_eq_bind, Option.some_bind] at ok
+        simp only [hit, Option.bind_eq_bind, Option.bind_some] at ok
         cases tail : arrange graph fuel (x.node.soname :: done) ((a::as).erase x) with
         | none => rw [tail] at ok; cases ok
         | some xs =>
@@ -350,7 +350,7 @@ theorem step_safe {c : Catalog} {s t : State} {op : Op} {e : Event}
       simp only at ok
       split at ok
       · rename_i test
-        simp [retained_exact] at test
+        simp at test
         cases ok
         exact ⟨unique.erase _,rfl,(fun h => by have := retained_exact.mpr h; simp [test.1] at this),
           test.2,rfl,rfl,tail,heq,rfl⟩
@@ -436,7 +436,7 @@ private theorem teardown_includes (c : Catalog) (k : NameBytes) (hs : Names)
         fun _ h => List.mem_cons_of_mem _ (mem_defer.mpr (.inl h))⟩
     · exact ⟨fun _ h => List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h)),
         fun _ h => List.mem_append_left _ h⟩
-  refine ⟨includes.1,fun i hi free => includes.2 (List.mem_map_of_mem _ ?_)⟩
+  refine ⟨includes.1,fun i hi free => includes.2 (List.mem_map_of_mem ?_)⟩
   exact List.mem_filter.mpr ⟨(closeOrder_exact k os).mem_iff.mpr (List.mem_reverse.mpr hi),
     by simpa using (fun test => free (retained_exact.mp test))⟩
 
@@ -456,7 +456,7 @@ private theorem acquire_synced {c : Catalog} {s : State} {h : NameBytes} {os : L
     · exact already yes
     · obtain rfl := (List.mem_cons.mp hx).resolve_right yes
       obtain rfl := Option.some.inj (got.symm.trans read)
-      exact .inr ⟨i,eq,new yes (List.mem_map_of_mem _ hi)⟩
+      exact .inr ⟨i,eq,new yes (List.mem_map_of_mem hi)⟩
   · exact fun hk => ((inv k).2 hk).imp more (waiting_more old)
 
 private theorem release_synced {c : Catalog} {s : State} {h : NameBytes} {os : List Item}
@@ -710,7 +710,7 @@ theorem unwind_exact (pending chronological : Stack) (which : Target) :
   rw [pushed]
   constructor
   · simp [unwind]
-  · simp [unwind,List.filter_filter,Function.comp_def]
+  · simp [unwind,List.filter_filter]
 
 def pins (sticky : List NameBytes) (pending : Stack) :=
   sticky ++ pending.filterMap fun r =>
@@ -765,8 +765,8 @@ theorem pin_live {c : Catalog} {s : State} {ops : List Op} {es : List Event}
     {os : List Lifecycle.Item} (plan : c k = some os) {i : Lifecycle.Item} (hi : i ∈ os) :
     i.node.soname ∈ s.active := by
   apply ((quiescent_exact ok quiet).2 _).mpr
-  refine ⟨k,List.count_pos_iff_mem.mp (Nat.lt_of_lt_of_le ?_ (kept k)),os,plan,i,hi,rfl⟩
-  apply List.count_pos_iff_mem.mpr
+  refine ⟨k,List.count_pos_iff.mp (Nat.lt_of_lt_of_le ?_ (kept k)),os,plan,i,hi,rfl⟩
+  apply List.count_pos_iff.mpr
   rcases protectedBy with stickyKey|⟨t,a,registered⟩
   · exact List.mem_append_left _ stickyKey
   · exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_,registered,rfl⟩)

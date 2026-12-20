@@ -75,7 +75,7 @@ private theorem entry (m : Map) (new : DirectoryRows c z ys) (size : m.size = c.
 private theorem payload_eq (b : ByteArray) (m : Map) :
     payload b (some (descriptor b m)) =
     (reopen 8 false (layout m) (Dual.disk (bytes b))).image.table := by
-  simp only [payload,descriptor,reopen,Dual.disk,if_true]
+  simp only [payload,descriptor,reopen,Dual.disk,ite_true]
 
 private theorem count_ok (new : DirectoryRows c d.region ys)
     (cnt : Dual.Rebuild.Counter d (bytes c) idx p.rela) :
@@ -111,7 +111,7 @@ theorem tables (s : Metadata.Sound b e ts) (wide : e.width = 8)
   have a := s.packed
   have n := s.other
   rw [wide] at a
-  rw [wide,Metadata.otherSpec,if_neg (by decide)] at n
+  rw [wide,Metadata.otherSpec,ite_eq_right (by decide)] at n
   have l := unit h opened frame a old.left.1 (by simp [dynamicKeys,countKey])
   have r := unit h opened frame n old.addr (by simp [dynamicKeys,countKey])
   have x : payload c (some (descriptor c d.relr)) =

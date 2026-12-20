@@ -19,11 +19,11 @@ theorem bounds {xs : List α} {n j : Nat} (h : j ∈ holes gone n xs) :
     rw [holes] at h
     rw [List.length_cons]
     by_cases g : gone x
-    · simp only [g, if_true, List.mem_cons] at h
+    · simp only [g, ite_true, List.mem_cons] at h
       rcases h with rfl | h
       · omega
       · have := ih h; omega
-    · simp only [if_neg g] at h
+    · simp only [ite_eq_right g] at h
       have := ih h; omega
 
 /-- Precondition of the binary search used by the donor iterator. -/

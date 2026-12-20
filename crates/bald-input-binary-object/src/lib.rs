@@ -20,9 +20,17 @@ pub fn mapped_binary_object<'link>(
     path: &std::path::Path,
     data: &[u8],
 ) -> Option<&'link [u8]> {
-    let (head, data_off) = headers::<true>(path, data.len() as u64);
-    let mapping = mapping::Mapping::new(&head, data_off, data)?;
-    Some(storage.retain(mapping).bytes())
+    #[cfg(target_os = "linux")]
+    {
+        let (head, data_off) = headers::<true>(path, data.len() as u64);
+        let mapping = mapping::Mapping::new(&head, data_off, data)?;
+        Some(storage.retain(mapping).bytes())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (storage, path, data);
+        None
+    }
 }
 
 /// The object's headers and tables, and where its `.data` bytes go: after

@@ -253,7 +253,7 @@ Three alternating Callgrind pairs compared optimized public parsers built from t
 ```sh
 cargo kani --tests -p bald-args-pe --harness first_incompatible_gnu_pe_spelling_depends_on_the_selected_emulation
 cargo kani --tests -Z stubbing -p bald-driver-options --harness only_an_owned_selector_can_change_the_pe_option_table
-cargo test -p bald-args --test pe_numeric_policies
+cargo test -p bald-args --test arguments -- pe_numeric_policies
 python3 scripts/verify-pe-image-base.py --linker target/debug/bald
 ```
 
@@ -694,7 +694,8 @@ The survey passed 2,621 link invocations, including 1,041 GNU loader-flag cases,
 
 ```sh
 python3 scripts/check-elf-z-pairs.py "$llvm_source/lld/ELF/Driver.cpp"
-cargo test --locked -p bald-args --test elf_z_pairs --test last_wins
+cargo test --locked -p bald-args --test elf_z_pairs
+cargo test --locked -p bald-args --test arguments -- last_wins
 cargo kani --tests -Z stubbing -p bald-args-parse-b --harness a_loader_keyword_changes_only_its_requested_bits
 cargo kani --tests -p bald-layout-dyn-init --harness dynamic_flags_preserve_requests_and_apply_driver_and_tls_policy
 python3 scripts/verify-elf-loader-flags.py --bald target/debug/bald
@@ -716,6 +717,8 @@ python3 scripts/verify-elf-text-prefixes.py --bald target/debug/bald
 
 ## PE version fields and MinGW subsystem precedence
 
+The [CLI precedence review](cli-option-precedence.md) covers how invalid earlier values, forwarded arguments and conditional outputs interact. The current LLVM MinGW path selects borrowed components in `bald-args-pe-lld::versions` and sends up to two winning options to the shared COFF handler. The earlier parser proof below exercises the numeric setters in `bald-args-pe-values`. Its result does not establish the new selection step. The public parser tests and the expanded reference survey cover that step.
+
 The MinGW driver accepts both standalone version components and versions attached to subsystem names. In LLVM's MinGW driver, any standalone OS or subsystem component switches the whole command to component-wise resolution. In that mode a bare subsystem name preserves both earlier components, and a major-only name preserves the earlier minor. Without such a switch, the last subsystem name supplies the whole version, with a missing minor defaulting to zero or a bare name selecting 6.0. Forwarded COFF options take effect after this translation even when they occur earlier in the original argument list.
 
 The first reference mismatch came from `--major-os-version=12 --subsystem=windows:7.9 --subsystem=console:8`. Bald wrote subsystem version 8.0 and pinned LLVM wrote 8.9. Before the fix, 96 of 808 header comparisons differed. Running the parser proof against the previous implementation independently failed the assertion on the final subsystem version. The production regression tests also cover forwarding, including both argument orders.
@@ -725,7 +728,7 @@ The parser proof starts from the state produced by a full subsystem name with an
 A second proof assigns seven independent 16-bit values to the OS, image and subsystem version pairs and the subsystem ID. It runs the production header builder and writer for x86 PE32 and x86-64 PE32+, with both native and GNU layouts. It follows the DOS header pointer and checks image magic and the seven fields at their specified offsets. The fixture uses a 512-byte buffer, empty section lists and no custom DOS stub. The proof uses unwind 8. All 1,576 checks passed (36 unreachable), and the coverage probe was reached. A scratch writer that stored the subsystem minor in the image-minor slot failed exactly the assertion at offset 46. The existing protection and relocation header proof also passed all 1,630 checks with both coverage probes reached.
 
 ```sh
-cargo test --locked -p bald-args --test next_batch50_pe --test pe_numeric_policies
+cargo test --locked -p bald-args --test arguments -- next_batch50_pe pe_numeric_policies mingw_forwarded
 cargo kani --tests -Z stubbing -p bald-args-pe-options --harness mingw_version_components_survive_a_later_subsystem_name
 cargo kani --tests -Z stubbing -p bald-driver-options --harness only_the_coff_grammars_normalize_question_prefixes
 cargo kani --tests -Z stubbing -p bald-pe-write-headers
@@ -776,7 +779,7 @@ The diagnostic harness starts with an independently valid or invalid request for
 The 352 additional executable comparisons check overwritten and winning malformed operands in both widths and on both Bald routes for all three grammars. For successful links they compare all four encoded sizes. For LLVM failures they compare the invalid-number operand, the exit status and the absence of an output image. For GNU failures they check exit status and absence of an image. The help fixtures check successful exit, text on stdout and absence of an image.
 
 ```sh
-cargo test --locked -p bald-args --test pe_numeric_policies
+cargo test --locked -p bald-args --test arguments -- pe_numeric_policies
 cargo kani --tests -Z stubbing -p bald-args-state --harness only_the_winning_stack_and_heap_errors_reach_llvm_diagnostics
 python3 scripts/verify-pe-size-options.py --bald target/debug/bald --gnu-ld ld.bfd
 ```
@@ -791,14 +794,15 @@ Against the immediately preceding production binary (`28401a6a4c`), six complete
 
 Pinned lld-link reports the `/FIXED /DYNAMICBASE` conflict and continues to size validation. If both sizes are invalid it stops at the stack operand, even when the heap operand occurred first. An error limit of one replaces that second error with a truncation notice. Zero and values greater than one retain the numeric error. MinGW recommends its own spelling of the unlimited setting in the notice. An invalid size also takes precedence over the conflict between `/ORDER` and `/CALL-GRAPH-ORDERING-FILE`. MinGW help and version return before the forwarded options reach the COFF linker.
 
-The executable survey compares 648 more named and automatic COFF or named and explicit MinGW invocations against pinned LLD on x86 and x86-64. Cases vary the two size operands, relocation overrides, ordering requests, diagnostic limits, and the placement of an information request. It compares the error lines in order, including the driver's limit hint, and requires a failed invocation to leave no image. Successful links compare all four size fields. The inventories supply the four COFF prefixes for the repeated limit cases.
+A malformed size takes precedence over a malformed or missing order file in either argument order. The executable survey compares 712 more named and automatic COFF or named and explicit MinGW invocations against pinned LLD on x86 and x86-64. Cases vary the two size operands, relocation overrides, ordering requests, diagnostic limits, and the placement of an information request. It compares the error lines in order, including the driver's limit hint, and requires a failed invocation to leave no image. Successful links compare all four size fields. The inventories supply the four COFF prefixes for the repeated limit cases.
 
 The public parser regression exercises the original command and recovery by later flags. The reference survey also caught automatic COFF rejecting `-ERRORLIMIT:1` after slash options had selected the driver. Ordering among unrelated backend errors remains open.
 
 The Kani harness calls the production diagnostic selector with both conflict kinds, independent stack and heap error presence, either driver hint and every 64-bit error-limit value. It checks whether a second diagnostic is present, the winning operand, and each byte of the selected literal or hint. The numeric error payloads are two distinct fixtures. Error destruction and host backtraces are stubbed. The executable comparisons exercise formatting and delivery to stderr. A separate finalizer harness checks which conflict wins when both relocation and ordering requests are incompatible. Changing the truncation condition from `limit == 1` to `limit <= 1` failed the diagnostic assertion for an unlimited invocation.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-args-pe-options --harness coff_size_errors_respect_conflict_priority_and_the_selected_driver_limit --harness relocation_conflict_precedes_incompatible_ordering_requests
+cargo kani --tests -Z stubbing -p bald-args-pe-conflicts --harness coff_size_errors_respect_conflict_priority_and_the_selected_driver_limit
+cargo kani --tests -Z stubbing -p bald-args-pe-options --harness relocation_conflict_precedes_incompatible_ordering_requests
 python3 scripts/verify-pe-size-options.py --bald target/debug/bald
 ```
 
@@ -810,14 +814,17 @@ With `/subsystem:console /errorlimit:bad /errorlimit:0` and a valid entry object
 
 The limit harness exercises two successive words drawn independently from seven fixtures. It varies named versus automatic COFF handling, the prior COFF selection bit and every prior numeric limit. At each step it checks ownership, the updated selection bit, the effective limit and the exact winning malformed word. The choices cover both question prefixes, an unclaimed input, a dash option before COFF selection, two distinct invalid operands, zero, one, two and negative one. A mutation that kept an earlier invalid operand after a valid replacement failed the saved-error assertion. A separate Kani run on the unchanged COFF handler from `48434426f4` reproduced the original rejection for `/errorlimit:bad /errorlimit:0`. It chained both handler calls with the parser’s error propagation and asserted success and a final limit of zero. Diagnostic formatting returned an empty string and host backtraces were disabled. Neither result is inspected by that assertion.
 
+A [separate precedence check](cli-option-precedence.md) starts with a failed MinGW `--image-base` and passes `/BASE:2` or `/align:2` to the production error selector. The handler verdict varies independently over success, rejection and an unclaimed word. The proof checks the surviving errors and their order. It uses distinct numeric error payloads and stubs backtraces and error destruction. The 240 link comparisons check actual conversions of the image base, section and file alignments, thread count and subsystem, including unrelated assignments, both matching orders and all four COFF prefixes.
+
 The executable suite adds 992 comparisons on x86 and x86-64, with two Bald routes for each driver. These include empty and plus-prefixed operands, signed 32-bit endpoints and overflow, recovery in either direction, exact diagnostic lines, and the presence and kind of stdout for help and version. Failed invocations must leave no image. Successful links compare all four PE size fields. Arbitrary malformed option bytes, byte-for-byte banner text and diagnostics from unrelated backend phases are outside these bounds.
 
-Two forwarding harnesses call the production MinGW translator. For both separate spellings, a three-byte operand starts with either option prefix, followed by a question mark and any nonzero ASCII byte. For the joined spellings, the embedded operands are fixed dash and slash fixtures and the next word can be an input or another option. Each harness checks operand consumption, the one-word result, its length and an arbitrary byte position. The fixture preselects the diagnostic name and treats string formatting as unreachable. Changing the translator to rewrite a leading dash to a slash failed the byte-position assertion. The 256 forwarding comparisons exercise all four inventory spellings with direct and response-file operands. They cover a malformed option whose literal spelling appears in the diagnostic, valid limits that change the following error report, and an unknown dash option which emits a warning and permits a successful link.
+Two forwarding harnesses call the production MinGW translator. For both separate spellings, a three-byte operand starts with either option prefix, followed by a question mark and any nonzero ASCII byte. For the joined spellings, the embedded operands are fixed dash and slash fixtures and the next word can be an input or another option. Each harness checks operand consumption, the `MingwAction::Xlink` variant, the word length and an arbitrary byte position. The fixture preselects the diagnostic name and treats string formatting as unreachable. Changing the translator to rewrite a leading dash to a slash failed the byte-position assertion. The 256 forwarding comparisons exercise all four inventory spellings with direct and response-file operands. They cover a malformed option whose literal spelling appears in the diagnostic, valid limits that change the following error report, and an unknown dash option which emits a warning and permits a successful link.
 
 ```sh
 cargo kani --tests -p bald-args-parser --harness only_owned_error_limits_replace_the_winning_value_and_error
 cargo kani --tests -Z stubbing -p bald-args-pe-compat --harness mingw_xlink_forwards_the_selected_operand_verbatim --harness mingw_joined_xlink_leaves_the_following_word_unclaimed
-cargo test --locked -p bald-args --test pe_numeric_policies
+cargo kani --tests -Z stubbing -p bald-args-last-wins --harness forwarded_assignment_only_replaces_a_translated_base_when_claimed_and_matching
+cargo test --locked -p bald-args --test arguments -- pe_numeric_policies
 python3 scripts/verify-pe-size-options.py --bald target/debug/bald
 ```
 
@@ -840,7 +847,7 @@ Changing the production collector to retain the first occurrence with `get_or_in
 
 ```sh
 cargo kani --tests -Z stubbing -Z restrict-vtable -p bald-args-parse-macho --harness dylib_version_aliases_replace_only_their_own_field_before_validation --harness only_a_missing_operand_discards_the_previous_version_requests --harness macho_help_is_scheduled_only_when_it_is_a_separate_option --harness numeric_summary_agrees_for_every_dylib_version_fixture
-cargo test --locked -p bald-args --test last_wins
+cargo test --locked -p bald-args --test arguments -- last_wins
 python3 scripts/verify-macho-platform-versions.py --linker target/debug/bald
 ```
 

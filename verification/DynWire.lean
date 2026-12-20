@@ -32,12 +32,12 @@ def Fits (t : Target) (r : Record) :=
 theorem acceptance (t : Target) (r : Record) :
     Mir.issue t r = none ↔ Fits t r := by
   unfold Mir.issue Fits Mir.sym Mir.kind
-  cases h : t.rel <;> simp [h] <;>
+  cases h : t.rel <;> simp <;>
     (repeat' first | split | simp_all | omega)
 
 private theorem pack (s k n : Nat) (h : k < 2^n) :
     (s <<< n ||| k) = s * 2^n + k := by
-  rw [Nat.shiftLeft_eq, Nat.mul_comm s, ← Nat.mul_add_lt_is_or h]
+  rw [Nat.shiftLeft_eq, Nat.mul_comm s, ← Nat.two_pow_add_eq_or_of_lt h]
 
 theorem jump (a : Arch) (p s : Nat) (x : Int) :
     let r := Mir.jumpSlot a p s x
@@ -61,7 +61,7 @@ theorem encoding {t : Target} (ok : Shape t) (r : Record) (fit : Fits t r) :
   · have k := (fit h).2.2.1
     unfold Mir.words fields packed radix bits Mir.sym Mir.kind
     rw [pack _ _ _ k]
-    cases hr : t.rel <;> simp only [h,hr] <;> rfl
+    cases hr : t.rel <;> simp only [h] <;> rfl
   · have eq : r.info / 2^32 * 2^32 + r.info % 2^32 = r.info := by omega
     simp [Mir.words,fields,packed,radix,bits,h,b,eq]
 
@@ -94,7 +94,7 @@ theorem bounded {t : Target} (ok : Shape t) {r : Record} (ty : Typed r) (fit : F
     unfold packed radix limit
     rcases ok with h|⟨h,_⟩
     · have := fit h
-      simp only [h,beq_self_eq_true,if_true]
+      simp only [h,beq_self_eq_true,ite_true]
       omega
     · have := ty.2.1
       simp [h]
@@ -104,7 +104,7 @@ theorem bounded {t : Target} (ok : Shape t) {r : Record} (ty : Typed r) (fit : F
   · exact List.mem_singleton.mp rest ▸ hb
 
 def data (a : Arch) (rs : List Record) :=
-  rs.bind fun r => serialize (layout a).t.width (layout a).t.be (fields (layout a).t r)
+  rs.flatMap fun r => serialize (layout a).t.width (layout a).t.be (fields (layout a).t r)
 
 def stores (a : Arch) (p : Nat) : List Record → List Writer.Copy
   | [] => []
@@ -371,13 +371,13 @@ theorem implicit (a : Arch) (capacity : Nat) (m : File) (r : Record) (p q v : Na
   cases emitted
   constructor
   · intro room
-    rw [patch,if_pos room]
+    rw [patch,ite_eq_left room]
     apply read_word
     have pos : (0:Int) < 2^32 := by decide
     have small := Int.emod_lt_of_pos r.addend pos
     rw [← Int.ofNat_lt,Int.toNat_of_nonneg (Int.emod_nonneg _ (by omega))]
     exact small
   · intro short
-    exact if_neg (by omega)
+    exact ite_eq_right (by omega)
 
 end Relr.Dynamic.Wire

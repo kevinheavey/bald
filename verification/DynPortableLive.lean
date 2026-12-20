@@ -37,7 +37,7 @@ def main (args : List String) : IO Unit := do
     | [root,style,"rtld"] => pure (root,style,5,"glibc startup loaders")
     | _ => throw (IO.userError "expected results directory, hash style and optional guest or rtld mode")
   let path := System.FilePath.mk root
-  let records := (← IO.FS.readFile (path / "records")).trim.splitOn "\n"
+  let records := (← IO.FS.readFile (path / "records")).trimAscii.toString.splitOn "\n"
   let names := records.map (fun r => (r.splitOn " ").head!)
   unless names.length == targets && names.eraseDups.length == targets do
     throw (IO.userError "incomplete or duplicate live target matrix")
@@ -45,7 +45,7 @@ def main (args : List String) : IO Unit := do
     let name :: _ := line.splitOn " " | throw (IO.userError "missing architecture")
     let dir := path / name
     for order in ["ab","ba"] do
-      let live := (← IO.FS.readFile (dir / (order ++ ".live"))).trim.splitOn " "
+      let live := (← IO.FS.readFile (dir / (order ++ ".live"))).trimAscii.toString.splitOn " "
       let some (r::a::b::l::words) := live.mapM String.toNat?
         | throw (IO.userError "invalid live addresses")
       let check := compareLive (← source dir order r) (← source dir "a" a)

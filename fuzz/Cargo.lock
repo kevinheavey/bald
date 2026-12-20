@@ -136,7 +136,6 @@ dependencies = [
  "bald-execution",
  "bald-memory-advice",
  "bald-par",
- "libc",
 ]
 
 [[package]]
@@ -633,6 +632,7 @@ dependencies = [
  "bald-args-lto",
  "bald-args-pe-compat",
  "bald-args-pe-options",
+ "bald-args-pe-values",
  "bald-args-state",
  "bald-driver-options",
  "bald-response",
@@ -663,6 +663,7 @@ dependencies = [
  "bald-args-spelling",
  "bald-args-state",
  "bald-args-threads",
+ "bald-args-values",
  "bald-call-graph-types",
  "bald-chroot",
  "bald-env",
@@ -933,7 +934,6 @@ dependencies = [
  "bald-bumpalloc-classes",
  "bald-memory-advice",
  "bald-par",
- "libc",
  "nix",
  "windows-sys",
 ]
@@ -2857,6 +2857,7 @@ dependencies = [
  "bald-input-relocations",
  "bald-input-script",
  "bald-input-storage",
+ "bald-par",
  "bald-parallel-write",
  "bald-reloc-records",
  "bald-section-class",
@@ -4311,7 +4312,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool-topology"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-cache-domain",
  "bald-execution",

@@ -82,7 +82,7 @@ def selected (s : Source) : List Block :=
     decide (b.object ∈ select s.input ∧ b.id ∉ discarded s.input)
 
 def edges (s : Source) (r : Resolve) : List (Nat × Nat) :=
-  ((selected s).bind Block.sites).filterMap fun a => do
+  ((selected s).flatMap Block.sites).filterMap fun a => do
     let d ← a.key.bind r
     return (a.owner, d.sectionId)
 
@@ -115,7 +115,7 @@ def place (l : Layout) (r : Resolve) (a : Site) : Field :=
   ⟨a.kind, b.file + a.offset, b.address + a.offset,
     ((a.key.bind r).map (target l)).getD 0, a.addend⟩
 
-def sites (s : Source) (r : Resolve) := (kept s r).bind Block.sites
+def sites (s : Source) (r : Resolve) := (kept s r).flatMap Block.sites
 
 def plan (s : Source) (l : Layout) (r : Resolve) :=
   (sites s r).map (place l r)

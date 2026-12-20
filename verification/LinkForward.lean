@@ -136,7 +136,7 @@ def followEntry (b : ByteArray) (addr : Nat) : Option Int := do
 
 theorem member (l : Layout) (b : ByteArray) (w : Thunk) (mem : a ∈ usesOf j) :
     field j l w a ∈ (physical j l b w).fields := by
-  exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_map_of_mem _ mem))
+  exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_map_of_mem mem))
 
 private theorem read_public (f : Field) (s : supported b f)
     (v : Valid (physical j l b w))
@@ -160,7 +160,7 @@ theorem Checked.public (h : Checked j l b w) (mem : a ∈ usesOf j)
     (useTarget : a.key = some name) :
     publicAddress b (directField j l a) = some w.addr := by
   have m := member l b w mem
-  simp only [field, useTarget, if_true] at m
+  simp only [field, useTarget, ite_true] at m
   have v := h.1
   have s := h.2.2.2.1 a mem useTarget
   exact read_public _ s v m
@@ -169,8 +169,8 @@ theorem Checked.follow (h : Checked j l b w) :
     followEntry b w.addr = some (target l w.winner : Int) := by
   have v := h.1
   have op : (bytes b w.off : Int) = 0xe9 :=
-    literal_ok v (List.mem_cons_self _ _) rfl
-  have d := call_ok v (List.mem_cons_of_mem _ (List.mem_cons_self _ _)) (.inl rfl) rfl
+    literal_ok v (List.mem_cons_self) rfl
+  have d := call_ok v (List.mem_cons_of_mem _ (List.mem_cons_self)) (.inl rfl) rfl
   simp only [destination, physical, Int.natCast_add, Int.natCast_one] at d
   have opcode : bytes b w.off = 0xe9 := by omega
   simp [followEntry, h.2.2.1, opcode, guard]
@@ -197,7 +197,7 @@ theorem Checked.unchanged {o : Output} (ok : Correct j.source o)
     let f := directField j o.layout a
     read (bytes b) f.file f.width = read o.image.bytes f.file f.width := by
   have m := member o.layout b w mem
-  simp only [field, if_neg other] at m
+  simp only [field, ite_eq_right other] at m
   exact (h.1.2 _ m).trans (ok.valid.2 _ (ok.field mem)).symm
 
 /-- The normalized observations come from physical bytes in input order,

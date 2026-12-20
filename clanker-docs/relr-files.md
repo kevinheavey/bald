@@ -150,7 +150,7 @@ sections open.
 
 ## Reproduction and evidence
 
-Use Lean 4.12.0, the pinned Rust compiler and Kani 0.68.0. The image run
+Use Lean 4.36.0, the pinned Rust compiler and Kani 0.68.0. The image run
 needs x86-64 Linux with GNU as, GNU ld.bfd with i386 support, Python 3.10
 or newer, glibc's system interpreter and executable temporary storage
 supporting file leases. Set TMPDIR to a suitable filesystem when working

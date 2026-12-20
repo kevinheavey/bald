@@ -90,7 +90,7 @@ def stubs (m : Mode) (us : List Use) (l : Maps) : List Write :=
 def rebuild (m : Mode) (us : List Use) (l : Maps) (o : Object) (input : ByteArray) :=
   let syms := symList (pass us)
   let erased := (blocks l).map fun s => Write.mk s.off (List.replicate s.size 165)
-  let patches := us.bind fun u =>
+  let patches := us.flatMap fun u =>
     let x := assign m us (resolved us u)
     patch x.desc l.base.text (l.chosen m x.desc).got {x with use := u}
   erased ++ [Write.mk l.base.imports.off (dynsyms syms),Write.mk l.base.strings.off (names syms)] ++
@@ -147,7 +147,7 @@ theorem verified {m : Mode} {input disk : ByteArray} {cfg : Runtime.Config} {lib
   cases ok
   exact ⟨ho,hu,hl,hf,List.all_eq_true.mp (passed test)⟩
 
-open Runtime Emit
+open Relr.Dynamic.Runtime Emit
 
 /-- Both mapped tables are reconstructed, and every source use in the
 selected lane has the correct dynamic index, PC-relative encoding and
@@ -155,7 +155,7 @@ lowered runtime cell, also after a sequence of lazy bindings. -/
 theorem publication {m : Mode} {input disk : ByteArray} {cfg : Runtime.Config} {libs : List Source}
     {desc : Bool} {r : Result cfg} (ok : verify m input disk cfg libs desc = .ok r) :
     (List.range (r.obj.rela.size/24)).map (relAt input r.obj.rela) =
-        r.uses.bind Use.records ∧
+        r.uses.flatMap Use.records ∧
     r.file.root.src.bytes = disk ∧
     ∃ (base : Nat) (cs : List Cell), cs ∈ r.file.group.batches ∧
       ∀ u ∈ r.uses, (resolved r.uses u).2 = desc →
@@ -164,17 +164,17 @@ theorem publication {m : Mode} {input disk : ByteArray} {cfg : Runtime.Config} {
         let l := r.maps.chosen m desc
         let pc := l.text.addr + u.field - 3
         let addr := l.got.addr + x.slot
-        tlsIndex r.file.root u.name = some ((pass r.uses).imports.indexOf u.name+1) ∧
+        tlsIndex r.file.root u.name = some ((pass r.uses).imports.idxOf u.name+1) ∧
         (u.desc → number disk (l.text.off+u.field+8) 2 = (if desc then 0x10ff else 0x9066)) ∧
         (∃ p, Mapping.offsetOf r.file.root.dir.ss pc = some p ∧
           addr = ripTarget pc (number disk (p+3) 4) ∧
           number disk p 3 = (if desc then 0x058d48 else 0x058b48)) ∧
-        ∃ cell, cs[base+(lane r.uses desc).indexOf k]? = some cell ∧
+        ∃ cell, cs[base+(lane r.uses desc).idxOf k]? = some cell ∧
           lower cfg r.file.group.os r.file.group.tlsRows.reduceOption r.file.root
             (requested (x.request l.got.addr) desc) = .ok cell.action ∧
           cell.site = r.file.root.src.bias + addr ∧
           ∀ h, read (r.file.group.mem h) cell.site cell.size =
-            content (relocated (mapped r.file.group.os) r.file.group.batches.join)
+            content (relocated (mapped r.file.group.os) r.file.group.batches.flatten)
               (if cfg.policy == .noCache then [] else h) cell := by
   obtain ⟨_,decoded,_,file,all⟩ := verified ok
   obtain ⟨same,base,cs,member,lookup⟩ := certifiedFile _ _ _ _ _ file
@@ -182,7 +182,7 @@ theorem publication {m : Mode} {input disk : ByteArray} {cfg : Runtime.Config} {
   intro u hit hk k x l pc addr
   have he : x.desc = desc := hk
   have mbr := (allocated m r.uses u hit).1
-  change (lane r.uses (resolved r.uses u).2)[(lane r.uses (resolved r.uses u).2).indexOf k]? = some k at mbr
+  change (lane r.uses (resolved r.uses u).2)[(lane r.uses (resolved r.uses u).2).idxOf k]? = some k at mbr
   rw [hk] at mbr
   have h := all u hit
   change matchesSite r.file.root (r.maps.chosen m x.desc) {x with use := u} at h
@@ -200,7 +200,7 @@ theorem publication {m : Mode} {input disk : ByteArray} {cfg : Runtime.Config} {
     unfold Binding.request
     split <;> simp [expected,Nat.mod_eq_of_lt safe,addr]
   obtain ⟨cell,mem,lowered,placed,eff⟩ :=
-    lookup ((lane r.uses desc).indexOf k) (x.request l.got.addr) (by
+    lookup ((lane r.uses desc).idxOf k) (x.request l.got.addr) (by
       simp only [Job.rows,job,rawJob,selected,List.getElem?_map,k,mbr]
       rfl)
   rw [location] at placed

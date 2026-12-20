@@ -84,7 +84,7 @@ theorem Accepted.field (h : Accepted j o) {a : Site}
     (m : a ∈ sites j.source (oracle j.source.input)) :
     place o.layout (oracle j.source.input) a ∈ o.image.fields := by
   rw [h.2.2.2,mem_canonical]
-  exact List.mem_map_of_mem _ m
+  exact List.mem_map_of_mem m
 
 def logical (j : Job) (o : Output) := (claims j o.layout).map (observe o.image)
 
@@ -148,7 +148,7 @@ theorem inventory_exact {initial first ranges} (h : inventory initial first rang
   · obtain ⟨x,hx,e⟩ := List.mem_map.mp (ok.2.1 r m)
     exact ⟨x,hx,e.symm⟩
   · obtain ⟨x,hx,rfl⟩ := m
-    exact ok.2.2 _ (List.mem_map_of_mem _ hx)
+    exact ok.2.2 _ (List.mem_map_of_mem hx)
 
 /-- A representative can lose an alias on a later link. Its extent must
 still have a live executable owner and its original contents. -/

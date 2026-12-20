@@ -1,0 +1,108 @@
+import LinkReferenceSpec
+
+/-! Connect the independently decoded ELF load map and the byte-level
+loader model to every live field of a successful or validated image. -/
+namespace LinkReference
+open LinkPlan LinkLayout Relr.Mapping Relr.Elf
+
+def segments (b : ByteArray) := (loads b).map Program.segment
+
+variable {j : LinkObjects.Job} {b : ByteArray} {l : Layout}
+
+private theorem related {xs : List Program} {x y : Program}
+    (order : xs.Pairwise NextLoad) (left : x ∈ xs) (right : y ∈ xs) :
+    x = y ∨ NextLoad x y ∨ NextLoad y x := by
+  obtain ⟨i,hi,rfl⟩ := List.getElem_of_mem left
+  obtain ⟨k,hk,rfl⟩ := List.getElem_of_mem right
+  have before := List.pairwise_iff_getElem.mp order
+  rcases Nat.lt_or_ge i k with a | a
+  · exact .inr (.inl (before i k hi hk a))
+  rcases Nat.eq_or_lt_of_le a with rfl | lt
+  · exact .inl rfl
+  exact .inr (.inr (before k i hk hi lt))
+
+theorem mapped (ok : Mapping j l b) : layoutOk (segments b) b.size := by
+  obtain ⟨⟨_,_,_,_,_,_,_,_,_,_,_,sz⟩,_,static,order,_⟩ := ok
+  apply List.all_eq_true.mpr
+  intro s m
+  obtain ⟨h,mem,rfl⟩ := List.mem_map.mp m
+  by_cases file : h.segment.kind = 1
+  · apply Bool.or_eq_true _ _ |>.mpr
+    right
+    apply Bool.and_eq_true _ _ |>.mpr
+    constructor
+    · obtain ⟨endPos,size,top,_⟩ := (static h mem).2.2.2 file
+      exact decide_eq_true ⟨size,Nat.le_trans (Nat.le_of_lt top) (by decide),endPos,sz⟩
+    · apply List.all_eq_true.mpr
+      intro t mt
+      obtain ⟨k,mk,rfl⟩ := List.mem_map.mp mt
+      apply decide_eq_true
+      by_cases load : k.segment.kind = 1
+      · right
+        rcases related order mem mk with rfl | ab | ba
+        · exact .inl rfl
+        · obtain ⟨a,f⟩ := ab file load
+          exact .inr ⟨.inl (Nat.le_trans (up_spec _).1 a),f⟩
+        · obtain ⟨a,f⟩ := ba load file
+          exact .inr ⟨.inr (Nat.le_trans (up_spec _).1 a),f.symm⟩
+      exact .inl load
+  · simp [file]
+
+def memory (b : ByteArray) (address len : Nat) : List (Option Nat) :=
+  (List.range len).map fun i => loadedByte (segments b) (bytes b) (address+i)
+
+theorem memory_range {address len file : Nat} (ok : Mapping j l b)
+    (range : mapRange (segments b) b.size address len = some file) :
+    memory b address len = (Relr.Store.read (bytes b) file len).map some := by
+  unfold memory Relr.Store.read
+  rw [List.map_map]
+  apply List.map_congr_left
+  intro i inside
+  exact (loaded_range (mapped ok) range (bytes b) i (List.mem_range.mp inside)).2
+
+/-- No assumption that the bytes appear at the intended virtual address.
+Read them back from the image using the first resident PT_LOAD. -/
+theorem loaded (ok : Implements j l b) (scope : Supported j)
+    {a : Site} (site : a ∈ sites j.source (oracle j.source.input)) :
+    let f := place l (oracle j.source.input) a
+    mapRange (segments b) b.size f.place f.width = some f.file ∧
+    memory b f.place f.width = f.write.bytes.map some := by
+  intro f
+  obtain ⟨p,m,id,file,fit⟩ := scope.2.2.2.2.2 a site
+  obtain ⟨_,_,_,_,houses⟩ := ok.1
+  obtain ⟨h,mem,kind,_,lo,span,_⟩ := houses p m
+  simp only [file,Bool.false_eq_true,ite_false] at span
+  obtain ⟨hi,off⟩ := span
+  rw [id] at lo hi off
+  have pos : 0 < a.kind.form.width := by cases a.kind.form <;> decide
+  have range : mapRange (segments b) b.size f.place f.width = some f.file := by
+    apply (certified_iff (mapped ok.1)).mpr
+    refine ⟨h.segment,List.mem_map_of_mem mem,kind,?_,?_,?_,?_⟩
+    all_goals simp only [f,place,Field.width,translate]
+    all_goals omega
+  have content : Relr.Store.read (bytes b) f.file f.width = f.write.bytes :=
+    ok.2.valid.2 _ (ok.2.field site)
+  exact ⟨range,by rw [memory_range ok.1 range,content]⟩
+
+/-- A NOBITS contribution reserves virtual memory without file bytes.
+This rules out an image that supplies nonzero initialized data there. -/
+theorem zero_loaded (ok : Implements j l b) {p : LinkObjects.Part}
+    (part : p ∈ j.parts) (zero : p.zeroFill = true) {i : Nat} (inside : i < p.size) :
+    let addr := (atId l p.block.id).address + i
+    offsetOf (segments b) addr = none ∧ loadedByte (segments b) (bytes b) addr = some 0 := by
+  obtain ⟨_,_,_,_,houses⟩ := ok.1
+  obtain ⟨h,mem,load,_,_,span,_⟩ := houses p part
+  simp only [zero,ite_true] at span
+  exact bss (mapped ok.1) (List.mem_map_of_mem mem) load
+    (Nat.le_trans span.1 (Nat.le_add_right ..))
+    (Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) span.2) _
+
+theorem link_loaded {r : Request} (built : link r = .ok b) :
+    ∃ job, prepare r = .ok job ∧
+      ∀ a ∈ sites job.source (oracle job.source.input),
+        let f := place (layout job) (oracle job.source.input) a
+        memory b f.place f.width = f.write.bytes.map some := by
+  obtain ⟨job,parsed,ok⟩ := linked built
+  exact ⟨job,parsed,fun _ m => (loaded ok (supported parsed) m).2⟩
+
+end LinkReference

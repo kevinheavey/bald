@@ -19,7 +19,7 @@ It recovers the RELR directory, decoded sites and signed addends. It
 also checks [one edit](#editing-the-reopened-table), [repeated RELR
 edits](#repeated-relr-edits) and [mixed edits with sparse or whole-table
 RELA publication](#mixed-edits) in Lean 4.36 without the Python translators.
-The Lean 4.12 checks cover the independent history and schedules.
+The standalone checks cover the independent history and schedules.
 
 ## What is compiled
 
@@ -79,8 +79,9 @@ It checks both overflow modes in parallel. Each mode has its own
 translations, compiled modules and audit of theorems and translated entry
 points for extra axioms. The fork implements `Iterator::position`
 and proves how it searches a fresh slice for a pure predicate.
-The script supplies local Lean definitions for
-[flat_map and partition](../verification/aeneas/RelrRelaStd.lean).
+Its `flat_map` model retains the mutable callback and current inner
+iterator and stops polling the outer iterator at the first `None`.
+The script supplies the [partition model](../verification/aeneas/RelrRelaStd.lean).
 This path trusts the compiler, Charon, Aeneas and its standard library
 models. It imports the shared codec and [size bounds](../verification/RelrDecodeBounds.lean)
 directly from the standalone proofs.
@@ -281,8 +282,24 @@ request. A failed Rust call can still have writes in its temporary queue.
   `Area::with_used` including exact fit. Given the prior read status,
   mapping result and candidate site, the publication model preserves
   the old observation on rejection. On success a common load bias
-  preserves the difference modulo 2⁶⁴. X129–X132 remain in Kani while
-  the Lean publication model is linked to the full edit history.
+  preserves the difference modulo 2⁶⁴.
+* [exchangeHistory](../verification/aeneas/RelrRowHistory.lean)
+  completes X129–X132 over the extracted editor. After any admissible
+  prefix, compare two final requests that exchange adjacent rows.
+  The old image must have a readable packed table. The application
+  word must fit, stay clear of tag and table writes, and overlap only
+  packed writes to the query. The starting addend includes the prior
+  queue. No separation is required between unused addresses in the
+  same load segment.
+  [publicationResult](../verification/aeneas/RelrRowPublish.lean)
+  proves that both requests commit exactly when all eligible rows
+  map and the canonical table fits. A refusal restores the entire
+  snapshot. A malformed old table separately forces refusal.
+  [savedTable and savedAddend](../verification/aeneas/RelrRowStore.lean)
+  recover the bytes from the saved file at the returned extent and
+  the watched file offset. The loader visits a surviving collision
+  once. This does not require the next incremental read to succeed.
+  The comparison stops before applying residual RELA records.
 * [lookupEq](../verification/aeneas/RelrRelaTags.lean) finds the first
   address, size and optional count tags. The sparse path uses the
   reservation's file offset. Only a whole-table retry calls
@@ -523,16 +540,15 @@ compares the complete mapped file with sequential writes after every
 transition. The [older pipeline](relr-pipeline.md) still runs its own
 checks of the caller and sparse iterator graph.
 
-## Connecting the two Lean versions
+## Shared reader contract
 
 [RelrReaderSpec](../verification/RelrReaderSpec.lean) defines a table
 result from the file length and byte function. Its successful result
-contains both row offsets and the ordered sites. Both toolchains also compile
-the same compaction, scatter and byte-store proofs. The Aeneas script
-updates the names of the mapping lemma and list flat-map operations in
-temporary copies for Lean 4.36.
+contains both row offsets and the ordered sites. The standalone and
+Aeneas proof runners use the same Lean compiler and the same source
+for the reader, compaction, scatter and byte-store proofs.
 
-* Under Lean 4.36, [RelrReaderBytes](../verification/aeneas/RelrReaderBytes.lean)
+* [RelrReaderBytes](../verification/aeneas/RelrReaderBytes.lean)
   and [RelrReaderTags](../verification/aeneas/RelrReaderTags.lean) relate
   Rust's bounded integers, segment lookup and tag selection to that contract.
   [restartTable and restartRecords](../verification/aeneas/RelrRestart.lean)
@@ -541,17 +557,16 @@ temporary copies for Lean 4.36.
   the shared `Safe` conditions and `peak (fileLength / 8) ≤ usize::MAX`.
   This conservative budget can be weakened to the actual payload bound
   when using `restartTable` directly.
-* Under Lean 4.12, [ReaderAfter](../verification/RelrRustDecodeRestart.lean)
+* [ReaderAfter](../verification/RelrRustDecodeRestart.lean)
   proves that the final file satisfies `Safe` and that passing the shared
   table result to the existing edit code gives the forecast for every
   next patch. [Continuations](../verification/RelrPipeline.lean) and
   [Cold.Post](../verification/RelrCold.lean) carry this result for the
   same final file as the existing MIR proof, including adaptive updates.
 
-Run both proof scripts to check both sides. Each Lean kernel checks its
-own theorem. The connection relies on the shared definitions having the
-same meaning in both versions. The old reader remains in the historical
-simulation and gives an independent comparison.
+Run both scripts to check the extracted Rust and the history proofs.
+The old reader remains in the historical simulation and gives an
+independent comparison.
 
 ## Reading physical records
 
@@ -604,5 +619,5 @@ hypotheses matter for the arithmetic assertions.
 
 Run `scripts/check-aeneas.sh ../aeneas` and `scripts/check-relr-aeneas.sh ../aeneas`
 with the [pinned fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
-Run `scripts/check-relr-proof.sh` with the workspace compiler and Lean 4.12.0
+Run `scripts/check-relr-proof.sh` with the workspace compiler and Lean 4.36.0
 for the independent history, kernel certificates and native witnesses.

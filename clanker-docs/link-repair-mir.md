@@ -59,8 +59,10 @@ diagnostic formatting. [Unmodeled calls](../verification/aeneas/ElfReplaceReloc/
 return an Aeneas failure. The theorem requires a normal Aeneas return,
 so those calls must be unreachable under its hypotheses. The proof
 trusts Charon, Aeneas, the standard library models and the compiler.
-It starts after symbol selection and does not cover OS writes or the
-other relocation kinds.
+The writer proof starts after symbol selection. The [reference
+linker proof](link-reference.md#from-translated-rust-to-loaded-bytes)
+composes the selector and the writer for ordinary definitions. OS
+writes and other relocation kinds remain outside that result.
 
 ## Reproduction
 

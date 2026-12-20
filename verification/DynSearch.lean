@@ -26,7 +26,7 @@ structure Space where
 
 def Space.coherent (s : Space) : Bool :=
   decide (s.files.map Entry.key).Nodup &&
-  decide (s.files.bind Entry.paths).Nodup &&
+  decide (s.files.flatMap Entry.paths).Nodup &&
   s.cwd.head? == some 47
 
 def joinDir (base name : NameBytes) : NameBytes :=
@@ -47,7 +47,7 @@ private def expandAux (s : Space) (dir : NameBytes) : Nat → NameBytes → Exce
   | _, [] => pure []
   | 0, _ :: _ => throw "dynamic string expansion exhausted"
   | n+1, 36 :: rest => do
-    let table := [("ORIGIN",dir),("LIB",s.lib),("PLATFORM",s.platform)].bind fun (k,v) =>
+    let table := [("ORIGIN",dir),("LIB",s.lib),("PLATFORM",s.platform)].flatMap fun (k,v) =>
       [(ascii ("{" ++ k ++ "}"),v),(ascii k,v)]
     let some (key,value) := table.find? (fun (k,_) => k.isPrefixOf rest &&
       (k.getLast? == some 125 || !((rest.drop k.length).head?.any tokenChar)))
@@ -129,7 +129,7 @@ def Opened.chain (o : Opened) : Paths :=
   if o.runpath.isSome then o.inherited else o.rpath.getD [] ++ o.inherited
 
 def candidates (s : Space) (o : Opened) (needed : NameBytes) : Paths :=
-  let files := fun (ds : Paths) => ds.bind fun d =>
+  let files := fun (ds : Paths) => ds.flatMap fun d =>
     (s.hwcaps.map fun h => joinDir (joinDir d h) needed) ++ [joinDir d needed]
   if needed.contains 47 then [absolute s needed]
   else
@@ -157,11 +157,11 @@ theorem locate_sound {s : Space} {paths : Paths} {p : NameBytes} {e : Entry}
   | some x =>
     rw [hit] at ok
     cases found : s.files.find? (fun f => f.paths.contains x) with
-    | none => simp only [Option.bind_eq_bind, Option.some_bind,found] at ok; cases ok
+    | none => simp only [Option.bind_eq_bind, Option.bind_some,found] at ok; cases ok
     | some f =>
-      simp only [Option.bind_eq_bind, Option.some_bind,found] at ok
+      simp only [Option.bind_eq_bind, Option.bind_some,found] at ok
       cases ok
-      obtain ⟨_,pre,post,eq,miss⟩ := List.find?_eq_some.mp hit
+      obtain ⟨_,pre,post,eq,miss⟩ := List.find?_eq_some_iff_append.mp hit
       refine ⟨List.mem_of_find?_eq_some found,by simpa using List.find?_some found,pre,post,eq,?_⟩
       intro y hy g hg hm
       have a := miss y hy
@@ -181,7 +181,7 @@ theorem locate_missing (s : Space) (paths : Paths) :
     cases found : s.files.find? fun e => e.paths.contains x with
     | none => exact False.elim ((List.find?_eq_none.mp found) f hf yes)
     | some e =>
-      simp only [Option.bind_eq_bind, Option.some_bind,found]
+      simp only [Option.bind_eq_bind, Option.bind_some,found]
       simp
       exact ⟨x,List.mem_of_find?_eq_some h,f,hf,by simpa using yes⟩
 
@@ -226,7 +226,7 @@ structure Decision (s : Space) (owner : Opened) (st : State) (n : NameBytes) whe
 def choose (s : Space) (o : Opened) (st : State) (n : NameBytes) :
     Except String (Decision s o st n) := do
   match hx : st.loaded.find? (hasName st n) with
-  | some f => return ⟨_,_,.prior (List.find?_eq_some.mp hx)⟩
+  | some f => return ⟨_,_,.prior (List.find?_eq_some_iff_append.mp hx)⟩
   | none =>
     have miss : Absent st n := List.find?_eq_none.mp hx
     match hr : locate s (candidates s o n) with
@@ -369,7 +369,7 @@ theorem rewrite_sound (h : History s i st rw last)
   obtain ⟨owner,known,named,a,b,batch,pre⟩ := h.rows.2.2 _ _ member
   obtain ⟨len,all⟩ := batch_exact batch
   obtain ⟨f,hf,eq⟩ := batch.extendsQueue.2 _ (List.mem_iff_getElem?.mpr ⟨_,atSlot⟩)
-  obtain ⟨inside,_⟩ := List.getElem?_eq_some.mp atSlot
+  obtain ⟨inside,_⟩ := List.getElem?_eq_some_iff.mp atSlot
   have inParent : j < owner.dir.needed.length := by rw [len]; exact inside
   obtain ⟨n,y,before,after,ex,hy,ch⟩ := all _ _ (List.getElem?_eq_getElem inParent)
   rw [atSlot] at hy

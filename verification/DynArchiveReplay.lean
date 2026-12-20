@@ -1,3 +1,4 @@
+import IndexedList
 import DynArchiveInput
 open Relr Relr.Dynamic Relr.Dynamic.Archive Flow.Input
 
@@ -16,11 +17,11 @@ private def loadInput (dir name : String) : IO (List (String × List Sym)) := do
   for m in objects do
     require (m.name.endsWith ".o/") "expected short name"
     let syms ← IO.ofExcept (symbols m.bytes true)
-    result := (s!"{name}({m.name.dropRight 1})",syms)::result
+    result := (s!"{name}({m.name.dropEnd 1 |>.toString})",syms)::result
   return result.reverse
 
 private def lines (path : String) : IO (List String) := do
-  return (← IO.FS.readFile path).trim.splitOn "\n"
+  return (← IO.FS.readFile path).trimAscii.toString.splitOn "\n"
 
 private def production (dir : String) : IO Nat := do
   let records ← lines (dir ++ "/records")
@@ -108,7 +109,7 @@ private def one (dir : String) (index : Nat) (line : String) : IO (Nat × Nat) :
     if !x.eager then
       let some row := x.syms.find? (offers policy state x)
         | throw (IO.userError "no extraction witness")
-      let sym := String.mk (row.1.map Char.ofNat)
+      let sym := String.ofList (row.1.map Char.ofNat)
       let source := before.find? fun prior => prior.syms.any fun y =>
         y.1 == row.1 && (y.2 == .strongRef || y.2 == .common)
       let caller := if roots.contains row.1 then "<internal>" else (source.map label).getD ""
@@ -134,7 +135,7 @@ def main (args : List String) : IO Unit := do
   let cases ← lines (dir ++ "/cases")
   let mut pulls := 0
   let mut rescans := 0
-  for (i,line) in cases.enum do
+  for (i,line) in cases.indexed do
     let (p,r) ← one dir i line
     pulls := pulls+p
     rescans := rescans+r

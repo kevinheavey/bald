@@ -1,3 +1,4 @@
+import IndexedList
 import DynFlowMir
 import DynEmitRuntime
 
@@ -6,7 +7,7 @@ A target is represented by its linked GOT offset, resolved symbol/value, and
 the flag byte at its global index. An At entry also carries the result of the
 addends map lookup. The writer chooses the relocation requests. -/
 namespace Relr.Dynamic.Flow
-open Emit Store Elf Runtime
+open Emit Store Elf Relr.Dynamic.Runtime
 
 def external (e : Entry) := e.globalTarget && ((e.flags &&& 1) != 0)
 def needsId (c : Cfg) := c.loader && (!c.lld || c.shared)
@@ -76,8 +77,14 @@ theorem span_exact (word : Nat) (xs : List Entry) :
     CfgMir.span word xs = true ↔
     word = 8 ∧ xs ≠ [] ∧ ∀ i e, xs[i]? = some e →
       e.kind = .tp ∧ external e = true ∧ e.slot = ((xs.headD e).slot + i*8) % 2^64 := by
-  simp [CfgMir.span,← List.enum_eq_zip_range,List.all_eq_true,Prod.forall,List.mem_enum_iff_getElem?,CfgMir.spanSlot,
-    (target _).2,and_assoc]
+  have gate (q : Bool) : (if q then false else true) = true ↔ q = false := by cases q <;> decide
+  by_cases good : word = 8
+  · subst word
+    unfold CfgMir.span
+    rw [ite_eq_right (by decide),gate,← List.indexed_eq_zip_range]
+    simp [List.all_eq_true,Prod.forall,List.mem_indexed_iff_getElem?,CfgMir.spanSlot,
+      (target _).2]
+  · simp [CfgMir.span,good]
 
 def fastRows (c : Cfg) (xs : List Entry) : List Emit.Request :=
   xs.map fun e => .fast c.got e.slot e.sym
@@ -95,7 +102,7 @@ private theorem fast_same (c : Cfg) (xs : List Entry) (p : Nat)
     obtain ⟨ok,stores⟩ := ih (p+24) (fun x hx => eligible x (by simp [hx]))
       (fun x hx => fits x (by simp [hx]))
     have head : spec c e = one (.tp c.got e.slot e.sym 0) := by simp [spec,data,k,ext]
-    simp only [plan,head,one,Bool.false_eq_true,if_false,ok,List.singleton_append]
+    simp only [plan,head,one,Bool.false_eq_true,ite_false,ok,List.singleton_append]
     refine ⟨trivial,?_⟩
     change Mir.stores p (.fast c.got e.slot e.sym :: fastRows c es) = _
     rw [Mir.stores,Mir.stores,stores]
@@ -156,13 +163,13 @@ theorem preflight (c : Cfg) (word p cap : Nat) (xs : List Entry)
   unfold run
   rw [routing]
   by_cases size : 2^64 ≤ xs.length*24
-  · simp only [data,large,span,size,decide_eq_true (show True from trivial),Bool.not_false,Bool.and_self,if_pos,
-      Bool.false_eq_true,if_false]
+  · simp only [data,large,span,size,decide_eq_true (show True from trivial),Bool.not_false,Bool.and_self,ite_eq_left,
+      Bool.false_eq_true,ite_false]
   by_cases offset : 2^64 ≤ p + xs.length*24
-  · simp only [data,large,span,size,offset,decide_eq_true (show True from trivial),Bool.not_false,Bool.and_self,if_pos,
-      Bool.false_eq_true,if_false]
+  · simp only [data,large,span,size,offset,decide_eq_true (show True from trivial),Bool.not_false,Bool.and_self,ite_eq_left,
+      Bool.false_eq_true,ite_false]
   simp only [data,large,span,size,offset,bad.resolve_left offset,decide_eq_true (show True from trivial),Bool.not_false,
-    Bool.and_self,if_pos,Bool.false_eq_true,if_false]
+    Bool.and_self,ite_eq_left,Bool.false_eq_true,ite_false]
 
 private theorem noTLS (c : Cfg) (xs : List Entry)
     (h : ∀ e ∈ xs, e.kind = .addr ∨ e.kind = .addrAt) :
@@ -187,28 +194,28 @@ theorem refines (c : Cfg) (onlyAddr : Bool) (word p cap : Nat) (xs : List Entry)
   unfold run at ok ⊢
   rw [routing] at ok ⊢
   by_cases h : onlyAddr = true
-  · rw [if_pos h,noTLS c xs (indexed h)]
+  · rw [ite_eq_left h,noTLS c xs (indexed h)]
     exact ⟨rfl,fun _ => rfl⟩
-  rw [if_neg h] at ok ⊢
+  rw [ite_eq_right h] at ok ⊢
   by_cases test : (!c.plt && decide (64 ≤ xs.length) && CfgMir.span word xs) = true
-  · rw [if_pos test] at ok ⊢
+  · rw [ite_eq_left test] at ok ⊢
     by_cases size : 2^64 ≤ xs.length*24
-    · rw [if_pos size] at ok
+    · rw [ite_eq_left size] at ok
       contradiction
-    rw [if_neg size] at ok ⊢
+    rw [ite_eq_right size] at ok ⊢
     by_cases offset : 2^64 ≤ p + xs.length*24
-    · rw [if_pos offset] at ok
+    · rw [ite_eq_left offset] at ok
       contradiction
-    rw [if_neg offset] at ok ⊢
+    rw [ite_eq_right offset] at ok ⊢
     by_cases bounds : cap < p + xs.length*24
-    · rw [if_pos bounds] at ok
+    · rw [ite_eq_left bounds] at ok
       contradiction
-    rw [if_neg bounds]
+    rw [ite_eq_right bounds]
     simp only [Bool.and_eq_true,Bool.not_eq_true'] at test
     have selectedFast (q : Nat) := fast_exact c word q xs test.1.1 test.2 fits
     simp only [stream] at selectedFast
     exact ⟨(selectedFast p).1,fun q => (selectedFast q).2⟩
-  · simp only [if_neg test,stream] at ok ⊢
+  · simp only [ite_eq_right test,stream] at ok ⊢
     exact ⟨ok,fun _ => trivial⟩
 
 /-- Start at the chosen Rust control path and finish at every lowered loader
@@ -233,7 +240,7 @@ theorem publication {cfg : Config} {root : Mixed.Image} {files : List Mixed.Imag
       ∀ (i : Nat) x, (plan c entries).rows[i]? = some x → ∃ cell, cs[base+i]? = some cell ∧
       lower cfg g.os g.tlsRows.reduceOption o (requested x c.plt) = .ok cell.action ∧
       cell.site = o.src.bias + (expected x).site ∧
-      ∀ h, read (g.mem h) cell.site cell.size = content (relocated (mapped g.os) g.batches.join)
+      ∀ h, read (g.mem h) cell.site cell.size = content (relocated (mapped g.os) g.batches.flatten)
         (if cfg.policy == .noCache then [] else h) cell := by
   have same := (refines c onlyAddr word _ cap entries indexed fits ok).2 (t.offset + 24*first)
   rw [same] at written
@@ -272,18 +279,18 @@ theorem importFields (got slot site sym kind add : Nat) (small : kind < 2^32) :
     CfgMir.glob got slot sym add = [got+slot,sym*2^32+6,add] ∧
     CfgMir.symbolic site sym kind add = [site,sym*2^32+kind,add] := by
   unfold CfgMir.glob CfgMir.symbolic
-  rw [Nat.shiftLeft_eq,Nat.mul_comm sym,← Nat.mul_add_lt_is_or small,
-    ← Nat.mul_add_lt_is_or (show 6 < 2^32 by decide)]
+  rw [Nat.shiftLeft_eq,Nat.mul_comm sym,← Nat.two_pow_add_eq_or_of_lt small,
+    ← Nat.two_pow_add_eq_or_of_lt (show 6 < 2^32 by decide)]
   exact ⟨rfl,rfl⟩
 
 def copyRows (ps : List Primary) (aliases : List (Alias ps)) : List Emit.Request :=
-  ps.bind CfgMir.primary ++ aliases.bind (CfgMir.aliasRow ps)
+  ps.flatMap CfgMir.primary ++ aliases.flatMap (CfgMir.aliasRow ps)
 
 private theorem filterMap {α : Type} (xs : List α) (accept : α → Bool) (f : α → Emit.Request) :
-    xs.bind (fun x => if accept x then [f x] else []) = (xs.filter accept).map f := by
+    xs.flatMap (fun x => if accept x then [f x] else []) = (xs.filter accept).map f := by
   induction xs with
   | nil => rfl
-  | cons x xs ih => unfold List.bind at ih; cases h : accept x <;> simp [List.bind,h,ih]
+  | cons x xs ih => unfold List.flatMap at ih; cases h : accept x <;> simp [List.flatMap,h,ih]
 
 theorem copyOrder (ps : List Primary) (aliases : List (Alias ps)) :
     copyRows ps aliases =
@@ -348,7 +355,7 @@ theorem destination (cap p : Nat) (xs : List Emit.Request) (size : cap < 2^64) :
     by_cases space : p+24 ≤ cap
     · have width : (cap-p)/24 = (cap-(p+24))/24 + 1 := by omega
       have fits : ¬ 2^64 ≤ p+24 := by omega
-      rw [copied,CfgMir.nextOffset,if_neg fits,if_pos space,width]
+      rw [copied,CfgMir.nextOffset,ite_eq_right fits,ite_eq_left space,width]
       simp [ih]
     · have width : (cap-p)/24 = 0 := by omega
       simp [copied,CfgMir.nextOffset,space,width]

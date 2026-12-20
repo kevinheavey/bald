@@ -91,7 +91,7 @@ theorem walk (fuel time : Nat) (pool : List Archive.File)
             · exact ⟨reason,absent⟩
             · exact pending i h
           · rename_i f found
-            exact ih _ _ (.load valid (.inr ⟨k,reason,absent,(List.find?_eq_some.mp found).1⟩))
+            exact ih _ _ (.load valid (.inr ⟨k,reason,absent,(List.find?_eq_some_iff_append.mp found).1⟩))
               (removed _ _ pending) (queue _ _ tail)
 
 theorem ordered (c : Cmd) (x : Input) : Justified c.forced (schedule c x).reverse := by
@@ -148,7 +148,7 @@ theorem freshRefs (f : Archive.File) (es : List Link.Event) :
   unfold incoming at *
   rw [List.filterMap_append,none,List.nil_append]
 
-def weight (fs : List Archive.File) := (fs.bind Archive.File.syms).length
+def weight (fs : List Archive.File) := (fs.flatMap Archive.File.syms).length
 
 theorem sameWeight {fs gs : List Archive.File} (h : fs.Perm gs) : weight fs = weight gs := by
   induction h with
@@ -186,7 +186,7 @@ theorem drain (fuel time : Nat) (pool : List Archive.File)
     Final r (incoming es ++ (pool ++ a.map Prod.snd)) (visit fuel time pool p a es) := by
   induction fuel generalizing time pool p a es with
   | zero =>
-    have nil : es = [] := List.length_eq_zero.mp (by omega)
+    have nil : es = [] := List.length_eq_zero_iff.mp (by omega)
     subst es
     exact idle pool d c
   | succ fuel ih =>
@@ -252,7 +252,7 @@ theorem drain (fuel time : Nat) (pool : List Archive.File)
               intro n reason absent
               have ne : n ≠ k := by
                 rintro rfl
-                exact absent (time,f) (.head _) (List.find?_eq_some.mp found).1
+                exact absent (time,f) (.head _) (List.find?_eq_some_iff_append.mp found).1
               simpa [ne] using c.extend time f n reason absent
             have stay : Dormant (p.filter fun n => !(provides f n)) (pool.erase f) := by
               intro g hg

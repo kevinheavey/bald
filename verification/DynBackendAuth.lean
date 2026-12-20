@@ -37,7 +37,7 @@ theorem precedence (b : Binding) :
     (!b.zero → b.global → !b.preempt → b.defn = .weak →
       classify b = if b.bound then .symbolic else .null) := by
   simp only [classify,Mir.priority]
-  refine ⟨fun h => by rw [if_pos h],?_,?_⟩
+  refine ⟨fun h => by rw [ite_eq_left h],?_,?_⟩
   · rintro hz hg (hd|hp)
     · simp_all
     · simp_all
@@ -152,7 +152,7 @@ private theorem mask (s : Nat) (h : s < 2^64) :
   intro i
   simp only [Nat.testBit_and,Nat.testBit_shiftLeft,Nat.testBit_shiftRight,Nat.testBit_two_pow_sub_one]
   by_cases lo : i < 32
-  · simp [Nat.testBit_shiftLeft,show ¬32 ≤ i by omega]
+  · simp [show ¬32 ≤ i by omega]
   · have e : 32+(i-32) = i := by omega
     by_cases hi : i < 64
     · simp [show 32 ≤ i by omega,show i-32 < 32 by omega,e]
@@ -164,8 +164,8 @@ theorem schema (active : Bool) (r : Candidate) (range : r.schema < 2^64)
     word active r / 2^32 = r.schema / 2^32 ∧
     word active r % 2^32 = (r.add % 2^32).toNat ∧
     word active r < 2^64 := by
-  rw [word,if_pos chosen,Mir.patch,mask _ range,
-    ← Nat.mul_add_lt_is_or (Nat.mod_lt _ (by decide : 0 < 2^32))]
+  rw [word,ite_eq_left chosen,Mir.patch,mask _ range,
+    ← Nat.two_pow_add_eq_or_of_lt (Nat.mod_lt _ (by decide : 0 < 2^32))]
   have a := Int.toNat_of_nonneg (Int.emod_nonneg r.add (by decide : (2:Int)^32 ≠ 0))
   have b := Int.toNat_of_nonneg (Int.emod_nonneg r.add (by decide : (2:Int)^64 ≠ 0))
   omega

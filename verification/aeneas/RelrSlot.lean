@@ -22,14 +22,10 @@ theorem sameEq (s : Std.U64) (k : Std.U32) (r : Rela) :
 private abbrev kept := edit_slot.closure.Insts.CoreOpsFunctionFnMutTupleShared3RelaBool
 private abbrev found := edit_slot.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1RelaBool
 
-private theorem filterEq (s : Std.U64) (k : Std.U32) :
-    relrPure kept (s,k) ∧ relrKey kept (s,k) = fun r => !same s k r := by
-  have eq : relrKey kept (s,k) = fun r => !same s k r := by
-    funext r
-    simp [relrKey, edit_slot.closure, edit_slot.closure.Insts.CoreOpsFunctionFnMutTupleShared3RelaBool.call_mut, sameEq]
-  refine ⟨?_,eq⟩
-  unfold relrPure
-  rw [eq]
+private theorem retainEq (v : Vec Rela) (s : Std.U64) (k : Std.U32) :
+    Vec.retain kept v (s,k) = ok (Vec.from (v.val.filter fun r => !same s k r)
+      ((List.length_filter_le _ _).trans v.property)) := by
+  apply Vec.retain_filter
   intro r
   simp [edit_slot.closure.Insts.CoreOpsFunctionFnMutTupleShared3RelaBool.call_mut, sameEq]
 
@@ -94,9 +90,8 @@ theorem localEditEq (m : Machine) (o : Own) (rs xs : List Rela)
   obtain ⟨kinds, run, moduleEq, offsetEq⟩ := kindsEq m
   obtain ⟨s,kind,c⟩ := o
   let k := slotKind m kind
-  obtain ⟨pureK, keyK⟩ := filterEq s k
   obtain ⟨pureF, keyF⟩ := findEq s k
-  unfold k at pureK keyK pureF keyF
+  unfold k at pureF keyF
   have bounds : rs.length ≤ Std.Usize.max ∧ xs.length ≤ Std.Usize.max := by omega
   simp only [localEdit, bounds, run, bind_ok, moduleEq, offsetEq, localPlan, edit_slot,
     Own.created, pairEq, kindEq]
@@ -104,10 +99,9 @@ theorem localEditEq (m : Machine) (o : Own) (rs xs : List Rela)
   | Created =>
     simp [Vec.Insts.CoreIterTraitsCollectExtend.extend, fit]
   | Removed =>
-    unfold kept at pureK keyK
     have eqv (x y : Std.Usize) : x = y ↔ x.val = y.val := ⟨congrArg UScalar.val, UScalar.eq_of_val_eq⟩
     simp [Own.removed, Change.Insts.CoreCmpPartialEqChange.eq, Discriminant.read_discriminant,
-        Change.read_discriminant, Vec.retain, pureK, keyK, eqv]
+        Change.read_discriminant, retainEq, eqv]
     split <;> simp_all
   | Existing a =>
     unfold found at pureF keyF

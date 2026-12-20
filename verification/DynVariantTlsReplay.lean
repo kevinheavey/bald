@@ -85,7 +85,7 @@ private def replay (dir line : String) : IO (List Nat) := do
 
 def main (args : List String) : IO Unit := do
   let dir::rest := args | throw (IO.userError "missing directory")
-  let lines := (← IO.FS.readFile (dir++"/tls")).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile (dir++"/tls")).trimAscii.toString.splitOn "\n"
   let rows ← lines.mapM (replay dir)
   let total := fun (i : Nat) => rows.foldl (fun n row => n + row[i]?.getD 0) 0
   let counts := if rest == ["stress"] then [976,584,104,188] else [336,200,40,60]

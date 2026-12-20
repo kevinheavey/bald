@@ -27,15 +27,22 @@ proof groups and Lean modules compile in parallel (respecting `import`
 edges via `scripts/aeneas-lean-parallel.py`).
 
 The generated modules stay out of Git.
-The standalone proofs and image probes use Lean 4.12 and
-the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
+The [Lean pin](../lean-toolchain) is shared by the extracted proofs,
+standalone proofs and image probes. Run `elan toolchain install "$(cat lean-toolchain)"`
+from the checkout. The three extraction scripts check this pin against
+the fork and the running compiler. The standalone suite uses the
+workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
+Lean imports the same checked-in contracts in both suites.
 
 ## Moving Kani properties to Lean
 
 The [RELR suite](relr-rust-encode.md) runs with
 `scripts/check-relr-aeneas.sh /path/to/aeneas`. It carries ELF1 and ELF2
 from the [roadmap](kani-roadmap.md) and X01, X02, X04, X05, X68, X76,
-X77 and X80 from the composition catalog. Both Rust encoders have loader
+X77, X80 and X129–X132 from the composition catalog. The
+[RELA exchange proof](../verification/aeneas/RelrRowHistory.lean)
+tracks the loaded word after a common prefix of edits.
+Both Rust encoders have loader
 proofs for arbitrary input lengths. The ordinary encoder proof follows
 the written section through the optional target byte swap.
 The [mutation cases](../scripts/relr-aeneas-mutations.tsv)
@@ -49,6 +56,10 @@ tests continue to exercise the surrounding Rust interfaces.
   backend translates the production function and its dependencies
   into Lean. A refinement theorem connects its return value, callbacks
   and state update to the contract used in the standalone proofs.
+* The [executable reference linker](link-reference.md#from-translated-rust-to-loaded-bytes)
+  connects a fold of the generated selector to the generated replacement
+  writer and the loader's byte reads. Run the focused check with
+  `scripts/check-aeneas.sh /path/to/aeneas --reference`.
 * [Sorted index lookup](link-closure-mir.md) and both
   [movement thresholds](link-adoption.md) have functional proofs too.
   The movement caller uses the control checks below.

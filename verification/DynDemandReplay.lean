@@ -13,7 +13,7 @@ def main (args : List String) : IO Unit := do
   let providers ← "whfdcuty".toList.mapM fun k => do
     let img ← read (path (String.singleton k ++ ".so"))
     pure (k,Select.library img k.toNat false)
-  let lines := (← IO.FS.readFile (path "manifest")).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile (path "manifest")).trimAscii.toString.splitOn "\n"
   unless lines.length == 96 do throw (IO.userError "missing links")
   let mut checked := 0
   for line in lines do

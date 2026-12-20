@@ -40,7 +40,7 @@ theorem swap_exact (old : Option α) (new : α) (undo : Bool) :
       swap old new undo w =
         if installed w then ⟨some new,old⟩ else ⟨old,none⟩ := by
   cases old <;> cases undo <;>
-    simp [Mir.swap, Stable, swap, operate, installed, List.contains, List.elem, List.foldl]
+    simp [Mir.swap, Stable, swap, operate, installed, List.foldl]
 
 /-- In the two-rename fallback, the old file can still be present at
 the backup path after two consecutive rename failures. No displaced

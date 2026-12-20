@@ -1,3 +1,4 @@
+import IndexedList
 import LinkAdoption
 import LinkPrefilter
 
@@ -18,7 +19,7 @@ structure Index where
 /-- A populated cache entry describes the names of that file unless it
 is re-placed. This is independent of any particular query or edit. -/
 def Coherent (d : Index) :=
-  ∀ p ∈ d.objects.enum, ∀ k ∈ names p.2,
+  ∀ p ∈ d.objects.indexed, ∀ k ∈ names p.2,
     d.metadata p.1 = [] ∨ d.fingerprint k ∈ d.metadata p.1 ∨ d.placed p.1 = true
 
 def keep (d : Index) (ks : List Nat) (i : Nat) :=
@@ -26,18 +27,18 @@ def keep (d : Index) (ks : List Nat) (i : Nat) :=
     ((d.metadata i).any (ks.map d.fingerprint).contains) (d.placed i)
 
 def rows (d : Index) (ks : List Nat) : List Mir.Row :=
-  ((d.objects.enum.filter fun p => keep d ks p.1).bind fun p =>
-    (names p.2).enum.map fun s => (d.hash s.2,p.1,s.1)).mergeSort
+  ((d.objects.indexed.filter fun p => keep d ks p.1).flatMap fun p =>
+    (names p.2).indexed.map fun s => (d.hash s.2,p.1,s.1)).mergeSort
       (fun a b => decide (a.1 ≤ b.1))
 
 theorem sorted (d : Index) (ks : List Nat) : Sorted (rows d ks) := by
   unfold Sorted rows
-  simpa only [decide_eq_true_eq] using List.mergeSort_sorted
+  simpa only [decide_eq_true_eq] using List.pairwise_mergeSort
     (le := fun a b : Mir.Row => decide (a.1 ≤ b.1))
     (by simp only [decide_eq_true_eq]; exact fun _ _ _ => Nat.le_trans)
     (by simp; intros; omega)
-    ((d.objects.enum.filter fun p => keep d ks p.1).bind fun p =>
-      (names p.2).enum.map fun s => (d.hash s.2,p.1,s.1))
+    ((d.objects.indexed.filter fun p => keep d ks p.1).flatMap fun p =>
+      (names p.2).indexed.map fun s => (d.hash s.2,p.1,s.1))
 
 def spelling (d : Index) (i j : Nat) :=
   d.objects[i]?.bind fun o => (names o)[j]?
@@ -45,7 +46,7 @@ def spelling (d : Index) (i j : Nat) :=
 /-- Project the map keyed by file ordinal after re-reading exact names.
 A failed table or name read has no successful answer. -/
 def hits (d : Index) (ks : List Nat) :=
-  ks.bind fun k =>
+  ks.flatMap fun k =>
     (Mir.matching (rows d ks) (d.hash k)).filterMap fun ij =>
       if spelling d ij.1 ij.2 = some k then some ij.1 else none
 
@@ -55,7 +56,7 @@ def select (d : Index) (ks : List Nat) :=
 theorem exact_users {d : Index} (ok : Coherent d) (ks : List Nat) (i : Nat) :
     i ∈ select d ks ↔ i ∈ expected d.objects ks := by
   simp only [select, List.mem_filter, List.mem_range, show ∀ xs : List Nat, xs.contains i = true ↔ i ∈ xs from by simp, hits,
-    List.mem_bind, List.mem_filterMap, expected, List.mem_map, List.any_eq_true]
+    List.mem_flatMap, List.mem_filterMap, expected, List.mem_map, List.any_eq_true]
   constructor
   · rintro ⟨_,k,asked,⟨f,j⟩,_,hit⟩
     change (if spelling d f j = some k then some f else none) = some i at hit
@@ -67,23 +68,23 @@ theorem exact_users {d : Index} (ok : Coherent d) (ks : List Nat) (i : Nat) :
       | none => simp [get] at same
       | some o =>
         simp only [get, Option.bind_some] at same
-        exact ⟨(i,o),⟨List.mem_enum_iff_getElem?.mpr get,k,List.getElem?_mem same,
+        exact ⟨(i,o),⟨List.mem_indexed_iff_getElem?.mpr get,k,List.mem_of_getElem? same,
           by simpa using asked⟩,rfl⟩
     · contradiction
   · rintro ⟨⟨f,o⟩,⟨mem,k,used,ask⟩,rfl⟩
     have asked : k ∈ ks := by simpa using ask
     obtain ⟨j,get⟩ := List.mem_iff_getElem?.mp used
     have kept : keep d ks f := LinkPrefilter.candidate _ _ _ _
-      (List.mem_map_of_mem d.fingerprint asked) (ok _ mem k used)
+      (List.mem_map_of_mem (f := d.fingerprint) asked) (ok _ mem k used)
     have entry : (d.hash k,f,j) ∈ rows d ks := by
       unfold rows
       apply List.mem_mergeSort.mpr
-      exact List.mem_bind.mpr ⟨(f,o),List.mem_filter.mpr ⟨mem,kept⟩,
-        List.mem_map.mpr ⟨(j,k),List.mem_enum_iff_getElem?.mpr get,rfl⟩⟩
-    refine ⟨(List.mem_enum mem).1,k,asked,(f,j),?_,?_⟩
+      exact List.mem_flatMap.mpr ⟨(f,o),List.mem_filter.mpr ⟨mem,kept⟩,
+        List.mem_map.mpr ⟨(j,k),List.mem_indexed_iff_getElem?.mpr get,rfl⟩⟩
+    refine ⟨(List.mem_indexed mem).1,k,asked,(f,j),?_,?_⟩
     · rw [matching_eq (sorted d ks)]
       exact List.mem_map.mpr ⟨(d.hash k,f,j),List.mem_filter.mpr ⟨entry,by simp⟩,rfl⟩
-    · have atFile : d.objects[f]? = some o := List.mem_enum_iff_getElem?.mp mem
+    · have atFile : d.objects[f]? = some o := List.mem_indexed_iff_getElem?.mp mem
       simp [spelling,atFile,get]
 
 /-- The direct shelf may omit all inputs already held whole at the
@@ -110,7 +111,7 @@ theorem distinct (c : LinkAdoption.Env) (d : Index) (o : LinkAdoption.Objects) :
   split at h
   · contradiction
   cases h
-  exact List.Pairwise.filter _ (List.Pairwise.filter _ (List.nodup_range _))
+  exact List.Pairwise.filter _ (List.Pairwise.filter _ (List.nodup_range))
 
 end LinkReaders
 
@@ -119,7 +120,7 @@ open LinkAdoption LinkClosure LinkResolve
 
 /-- Connection of a named site to its owner's decoded symbol table. -/
 def Uses (d : Index) (i k : Nat) :=
-  ∃ p ∈ d.objects.enum, p.1 = i ∧ k ∈ names p.2
+  ∃ p ∈ d.objects.indexed, p.1 = i ∧ k ∈ names p.2
 
 variable {d : Index} {c : Env} {o : Objects} {rs : List Round} {t : State}
 

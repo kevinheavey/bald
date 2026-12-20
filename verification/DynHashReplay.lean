@@ -1,3 +1,4 @@
+import IndexedList
 import DynDirectory
 import DynHash
 
@@ -12,7 +13,7 @@ private def probe (path : System.FilePath) (expected defined : Nat) (valid : Boo
   unless n == expected do throw (IO.userError s!"{path}: count {n}, expected {expected}")
   let syms ← IO.ofExcept (readSymbols b d n)
   let names := syms.map DynSym.name
-  let exports := (syms.enum.filter fun e => e.2.shndx != 0).map Prod.fst
+  let exports := (syms.indexed.filter fun e => e.2.shndx != 0).map Prod.fst
   unless exports.length == defined do
     throw (IO.userError s!"{path}: unexpected export count")
   unless checkHashes b d.ss d.ts names exports == valid do

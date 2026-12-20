@@ -16,7 +16,7 @@ theorem arrayOf_exact (b : ByteArray) : asFile (arrayOf b) = bytes b := by
   funext i
   by_cases good : i < b.size
   · have bound : i < (arrayOf b).size := by simpa [arrayOf]
-    simp only [asFile,Array.getElem?_eq_getElem _ _ bound,Option.getD_some,bytes,dif_pos good]
+    simp only [asFile,Array.getElem?_eq_getElem bound,Option.getD_some,bytes,dite_eq_left good]
     simp only [arrayOf, Array.getElem_ofFn]
   · have bound : (arrayOf b).size ≤ i := by simp [arrayOf, Nat.le_of_not_lt good]
     simp [asFile,getElem?,decidableGetElem?,Nat.not_lt.mpr bound,bytes,good]
@@ -59,7 +59,7 @@ theorem arrayStep_exact : arrayStep = advance := by
     cases hp : prepare b z.1 z.2 x with
     | none => simp [hp]
     | some pair =>
-      simp only [Option.bind_eq_bind, Option.some_bind,hp]
+      simp only [Option.bind_eq_bind, Option.bind_some,hp]
       split <;> rfl
 
 def arrayRun (slots : List Nat) (policy : Policy) (choose : FileHistory.Scheduler) :

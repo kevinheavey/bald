@@ -23,9 +23,9 @@ theorem bitmap_exact (w : Nat) (hw : w = 4 ∨ w = 8) (c x m : Nat) :
   by_cases hk : k < slots w
   · have lt : k < 64 := by rcases hw with rfl | rfl <;> simp [slots] at hk <;> omega
     have small : 2^k < 2^64 := Nat.pow_lt_pow_of_lt (by decide) lt
-    rw [if_neg (Nat.not_le.mpr hk), if_pos hk, Nat.mod_eq_of_lt lt,
+    rw [ite_eq_right (Nat.not_le.mpr hk), ite_eq_left hk, Nat.mod_eq_of_lt lt,
       Nat.one_shiftLeft, Nat.mod_eq_of_lt small]
-  · rw [if_pos (Nat.le_of_not_lt hk), if_neg hk]
+  · rw [ite_eq_left (Nat.le_of_not_lt hk), ite_eq_right hk]
 
 private theorem marked {w c x bit : Nat} (hw : w = 4 ∨ w = 8)
     (h : rotateMark w c x = some bit) (m : Nat) (hm : m < 2^63) :
@@ -60,7 +60,7 @@ theorem flush_exact (w : Nat) (hw : w = 4 ∨ w = 8) (c m : Nat) (hm : m < 2^63)
   have value : word m = 2*m+1 := by
     change (m <<< 1) % 2^64 ||| 1 = _
     rw [Nat.shiftLeft_eq, Nat.mul_comm, Nat.mod_eq_of_lt (show 2^1*m < 2^64 by omega)]
-    exact (Nat.mul_add_lt_is_or (i := 1) (by decide) m).symm
+    exact (Nat.two_pow_add_eq_or_of_lt (i := 1) (by decide) m).symm
   by_cases zero : m = 0 <;>
     simp [flush, pending, zero, fresh, advance, value, slots_eq, Nat.add_mod_mod, limit]
 
@@ -70,7 +70,7 @@ private theorem here {xs ys : List Nat} {i x : Nat} (h : xs.drop i = x :: ys) :
   simp only [List.length_drop, List.length_cons] at size
   refine ⟨?_, ?_, by omega⟩
   · simp [Mir.read, addresses, ← List.head?_drop, h]
-  · rw [Nat.add_comm, ← List.drop_drop, h, List.drop_succ_cons, List.drop_zero]
+  · rw [← List.drop_drop, h, List.drop_succ_cons, List.drop_zero]
 
 private theorem end_read {xs : List Nat} {i : Nat} (h : xs.drop i = []) :
     Mir.read xs i = none := by simp [Mir.read, addresses, ← List.head?_drop, h]
@@ -93,8 +93,8 @@ theorem skip_exact (xs : List Nat) (len : xs.length < limit) (x fuel i : Nat)
         obtain ⟨j, ok, drop, le⟩ := ih (i+1) (by rw [d]; simp at enough; omega)
         refine ⟨j, ?_, ?_, by omega⟩
         · simpa [same, duplicate, Mir.get, increment, Nat.mod_eq_of_lt hi] using ok
-        · rw [skip, if_pos same, ← d, ← drop]
-      · exact ⟨i, by simp [duplicate, Mir.get, Ne.symm same], by rw [skip, if_neg same, h], Nat.le_refl _⟩
+        · rw [skip, ite_eq_left same, ← d, ← drop]
+      · exact ⟨i, by simp [duplicate, Mir.get, Ne.symm same], by rw [skip, ite_eq_right same, h], Nat.le_refl _⟩
 
 /-- Both exits at the first site and both exits at its partner are
 observable. A failed attempt leaves the index at the offending site. -/
@@ -126,7 +126,7 @@ theorem paired (w : Nat) (hw : w = 4 ∨ w = 8) (xs : List Nat) (len : xs.length
           simp [pairScan, fst, d]
         | cons y ys =>
           obtain ⟨r', d', lt'⟩ := here d
-          simp only [if_true, r', insert_exact w hw c y (m ||| a) (i+1) (by omega)]
+          simp only [ite_true, r', insert_exact w hw c y (m ||| a) (i+1) (by omega)]
           cases snd : rotateMark w c y with
           | none =>
             refine ⟨m ||| a, i+1, by simp, ?_, ma, by omega, by omega, by omega⟩
@@ -153,14 +153,15 @@ private theorem outer_step (w : Nat) (xs : List Nat) (len : xs.length < limit)
     (by rw [List.length_drop]; omega)
   refine ⟨j, ?_, by rw [drop, d], by omega⟩
   simp only [Mir.read, addresses] at r
+  obtain ⟨_,value⟩ := List.getElem?_eq_some_iff.mp r
   have hi : i+1 < limit := by omega
-  simp [outer, takeLiteral, size, addresses, Nat.not_le.mpr lt, literal, Mir.index, lt, r,
+  simp [outer, takeLiteral, size, addresses, Nat.not_le.mpr lt, literal, Mir.index, lt, value,
     Mir.even, Nat.and_one_is_mod, even, assertValue, afterLiteral, Nat.mod_eq_of_lt hi, ok, fresh,
     advance, Nat.add_mod_mod, Mir.get, limit]
 
 private theorem outer_eof (w : Nat) (xs : List Nat) (i : Nat) (acc : List Nat)
     (h : xs.drop i = []) : outer w xs i acc = some (.done acc.reverse) := by
-  simp [outer, takeLiteral, size, addresses, List.drop_eq_nil_iff_le.mp h]
+  simp [outer, takeLiteral, size, addresses, List.drop_eq_nil_iff.mp h]
 
 private theorem inner_eof (w : Nat) (xs : List Nat) (c i : Nat) (acc : List Nat)
     (h : xs.drop i = []) : inner w xs c 0 i acc = some (.done acc.reverse) := by
@@ -180,7 +181,7 @@ private theorem inner_step (w : Nat) (hw : w = 4 ∨ w = 8)
   by_cases zero : n = 0
   · have same := (nz zero).2
     simp [inner, fill, ok, flush, pending, zero, same]
-  · rw [if_neg zero]
+  · rw [ite_eq_right zero]
     exact ⟨j, by simp [inner, fill, ok, flush_exact w hw c n cap, zero], rfl, by omega⟩
 
 /-- At every output boundary the two loops agree on the entire remaining
@@ -200,7 +201,7 @@ theorem simulate (w : Nat) (hw : w = 4 ∨ w = 8) (xs : List Nat) (len : xs.leng
     | nil =>
       cases cur <;> simp [outer_eof w xs i acc h, inner_eof w xs _ i acc h, scanPack]
     | cons x ys =>
-      have ex := even x (List.mem_of_mem_drop (n := i) (by rw [h]; simp))
+      have ex := even x (List.mem_of_mem_drop (i := i) (by rw [h]; simp))
       have hi : i < xs.length := (here h).2.2
       have next (j : Nat) (hj : i < j) : (xs.drop j).length ≤ fuel := by
         simp only [List.length_drop] at enough ⊢
@@ -217,13 +218,13 @@ theorem simulate (w : Nat) (hw : w = 4 ∨ w = 8) (xs : List Nat) (len : xs.leng
         dsimp only at innerRule
         split at innerRule
         · rename_i zero
-          simpa only [scanPack, Option.map, innerRule, out, if_pos zero] using lit
+          simpa only [scanPack, Option.map, innerRule, out, ite_eq_left zero] using lit
         · rename_i nz
           obtain ⟨k, step, rest, p⟩ := innerRule
           have stepIH := ih k (some ((c + slots w * w) % limit))
             ((2 * (pairScan (rotateMark w c) 0 (x :: ys)).1 + 1) :: acc) (next k p)
           rw [rest] at stepIH
-          simpa only [scanPack, Option.map, step, if_neg nz] using stepIH
+          simpa only [scanPack, Option.map, step, ite_eq_right nz] using stepIH
 
 theorem run_exact (w : Nat) (hw : w = 4 ∨ w = 8) (xs : List Nat)
     (hlen : xs.length < 2 ^ 64) (hx : ∀ x ∈ xs, x % 2 = 0) :
@@ -268,8 +269,9 @@ private theorem accepts_even (w : Nat) (hw : w = 4 ∨ w = 8) (xs : List Nat)
           exact (evenCons _ _).mpr ⟨even, evenSkip even ys tail⟩
         · obtain ⟨r, _, lt⟩ := here h
           simp only [Mir.read, addresses] at r
+          obtain ⟨_,value⟩ := List.getElem?_eq_some_iff.mp r
           simp [outer, takeLiteral, size, addresses, Nat.not_le.mpr lt, literal, Mir.index,
-            lt, r, Mir.even, Nat.and_one_is_mod, even, assertValue] at success
+            lt, value, Mir.even, Nat.and_one_is_mod, even, assertValue] at success
       cases cur with
       | none => exact fromOuter ok
       | some c =>
@@ -297,7 +299,7 @@ def Sorts (sort : List Nat → List Nat) :=
 input the mutated slice and word stream are determined independently
 of the sorting implementation. Odd input fails the literal assertion.
 ELF32 representability is a separate obligation at serialization. -/
-theorem public (w : Nat) (hw : w = 4 ∨ w = 8) (sort : List Nat → List Nat)
+theorem «public» (w : Nat) (hw : w = 4 ∨ w = 8) (sort : List Nat → List Nat)
     (hs : Sorts sort) (xs : List Nat) (len : xs.length < 2^64) (fits : ∀ x ∈ xs, x < 2^64) :
     Mir.encode sort w xs =
       (sort xs, if xs.all (fun x => x % 2 == 0) then some (Relr.encode w (canonical xs)) else none) := by

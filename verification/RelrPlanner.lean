@@ -18,7 +18,7 @@ structure Object where
   fields : List Field
 
 def incoming (os : List Object) : List Record :=
-  os.bind fun o => (o.fields.filter (fun f => decide (f.kind ≠ .fixed))).map fun f =>
+  os.flatMap fun o => (o.fields.filter (fun f => decide (f.kind ≠ .fixed))).map fun f =>
     dynamic f.site f.addend
 
 def gone (os : List Object) : Nat → Bool := contains (index (os.map Object.old))
@@ -77,7 +77,7 @@ theorem targets_exact (h : Checked os p x) :
   have perm := (h.issued.filter packed).map Record.site
   rw [Request.sites, targets, targets, List.filter_map]
   simp only [List.filter_filter,Function.comp_def] at perm ⊢
-  simpa only [targets, and_comm] using perm
+  simpa only [targets, Bool.and_comm] using perm
 
 theorem feasible (ok : Suitable d x) (h : Checked os p x) :
     RustEdit.Feasible d (plan os x) := by
@@ -124,7 +124,7 @@ theorem same_rows (v : Dual.Valid d p) (h : Checked os p x) :
   have rows := (h.issued.filter (fun r => !packed r)).map (fun r => (r.site,r.addend % modulus 8))
   rw [Request.rows, List.filter_map]
   simp only [List.filter_filter, Function.comp_def] at rows ⊢
-  simpa only [and_comm] using rows
+  simpa only [Bool.and_comm] using rows
 
 theorem same_words (ok : Suitable d x) (h : Checked os p x) (a : Nat) :
     (latest 8 a (incoming os)).getD (p.relr.words a) = (x.proposal p).relr.words a := by
@@ -132,7 +132,7 @@ theorem same_words (ok : Suitable d x) (h : Checked os p x) (a : Nat) :
   · obtain ⟨r,hr,rfl⟩ := List.mem_map.mp mem
     obtain ⟨inc,hp⟩ := List.mem_filter.mp hr
     have nd := (h.issued.map Record.site).nodup_iff.mpr
-      ((records_distinct ok).sublist ((List.filter_sublist _).map Record.site))
+      ((records_distinct ok).sublist (List.filter_sublist.map Record.site))
     have fresh := (List.mem_filter.mp (h.issued.mem_iff.mp inc)).1
     simp only [Request.proposal, latest_packed nd inc hp, latest_packed (records_distinct ok) fresh hp]
   · rw [Delta.no_packed mem]
@@ -190,7 +190,7 @@ private theorem candidate (v : Dual.Valid d p) (ok : Suitable d x) (h : Checked 
   have word :
       (fun a => (latest 8 a (incoming os)).getD (p.relr.words a)) = (x.proposal p).relr.words :=
     funext (same_words ok h)
-  simp only [Dual.candidate, plan, FileHistory.command, Decisions.predict, and_self, if_true,
+  simp only [Dual.candidate, plan, FileHistory.command, Decisions.predict, and_self, ite_true,
     Decisions.patch, h.present, fit, mapped, canon, capacity, word]
   split
   · split <;> rfl
@@ -199,7 +199,7 @@ private theorem candidate (v : Dual.Valid d p) (ok : Suitable d x) (h : Checked 
 theorem admission (v : Dual.Valid d p) (ok : Suitable d x) (h : Checked os p x) :
     Dual.predict d p (plan os x) =
       (if (x.report p).ok then proposal os p x else p, x.report p) := by
-  rw [Dual.predict, candidate v ok h, Request.report, if_pos h.present]
+  rw [Dual.predict, candidate v ok h, Request.report, ite_eq_left h.present]
   split
   · split
     · simp only [Dual.assess, Dual.verdict, proposal, screen v ok h, decide_eq_true_eq,
@@ -215,7 +215,7 @@ theorem refused (d : Dual.Layouts) (os : List Object) (p : Dual.Plan) (x : Reque
     (fail : (Dual.predict d p (plan os x)).2.ok = false) :
     (Dual.predict d p (plan os x)).1 = p := by
   simp only [Dual.predict] at fail ⊢
-  rw [fail, if_neg (by decide)]
+  rw [fail, ite_eq_right (by decide)]
 
 theorem signature (v : Dual.Valid d p) (ok : Suitable d x) (fixed : Compatible p x)
     (h : Checked os p x) (pass : (Dual.predict d p (plan os x)).2.ok) (anchor : Nat) :
@@ -223,11 +223,11 @@ theorem signature (v : Dual.Valid d p) (ok : Suitable d x) (fixed : Compatible p
       Elf.signature 8 anchor x.fields := by
   have good : (x.report p).ok := by rwa [decision v ok h] at pass
   have equal : (Dual.predict d p (plan os x)).1.actions.Perm (Dual.predict d p x.edit).1.actions := by
-    rw [admission v ok h, SourceEdit.admission ok p, if_pos good, if_pos good]
+    rw [admission v ok h, SourceEdit.admission ok p, ite_eq_left good, ite_eq_left good]
     simp only [Dual.Plan.actions, proposal, Request.proposal, same_sites v h]
     exact ((same_rows v h).map _).append_left _
   have words : (Dual.predict d p (plan os x)).1.relr.words = (Dual.predict d p x.edit).1.relr.words := by
-    rw [admission v ok h, SourceEdit.admission ok p, if_pos good, if_pos good]
+    rw [admission v ok h, SourceEdit.admission ok p, ite_eq_left good, ite_eq_left good]
     rfl
   rw [Delta.expected_perm (Delta.valid v x.edit) equal words]
   apply SourceEdit.signature ok fixed
@@ -288,7 +288,7 @@ theorem excess (ok : Suitable d x) (h : Checked os p x) :
     have same : ((incoming os).filter (fun r => !Delta.keep p x r.site)).Perm
         (Delta.incoming p x) := by
       rw [← sub]
-      simpa only [and_comm] using tail
+      simpa only [Bool.and_comm] using tail
     exact (List.filter_append_perm (fun r : Record => Delta.keep p x r.site) (incoming os)).symm.trans
       ((List.Perm.refl _).append same)
   · intro r hr

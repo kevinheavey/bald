@@ -89,7 +89,7 @@ structure Def where
   deriving Repr, DecidableEq
 
 def defs (os : List UnitFile) : List Def :=
-  os.bind fun o => o.symbols.filterMap fun s =>
+  os.flatMap fun o => o.symbols.filterMap fun s =>
     if s.bind != 0 && s.shndx != 0 && s.shndx < o.headers.length then
       some ⟨s,node o.id s.shndx⟩ else none
 
@@ -110,7 +110,7 @@ theorem preferred {ds : List Def} {n : NameBytes} {d : Def}
   | some a =>
     simp [h,Option.orElse] at hit
     subst d
-    obtain ⟨f,pre,post,e,p⟩ := List.find?_eq_some.mp h
+    obtain ⟨f,pre,post,e,p⟩ := List.find?_eq_some_iff_append.mp h
     simp at f p
     exact ⟨f.1,f.2,pre,post,e,fun x hx eq => (p x hx).resolve_left (not_not_intro eq)⟩
 
@@ -145,7 +145,7 @@ def frameEdges (ds : List Def) (o : UnitFile) (r : Section) : List (Nat × Nat) 
     let fs := frames o s (s.size/8+1) 0
     let rs := ((List.range (r.size/24)).map (relAt o.b r)).mergeSort (fun a b => a.offset ≤ b.offset)
     let between := fun (lo hi : Nat) => rs.filter fun e => lo ≤ e.offset && e.offset < hi
-    fs.bind fun (lo,hi,id) =>
+    fs.flatMap fun (lo,hi,id) =>
       if id == 0 then [] else
       match between lo hi with
       | [] => []
@@ -154,7 +154,7 @@ def frameEdges (ds : List Def) (o : UnitFile) (r : Section) : List (Nat × Nat) 
         | none => []
         | some func =>
           let cie := fs.find? fun (p,_,tag) => tag == 0 && p + id == lo+4
-          let more := cie.toList.bind fun (p,q,_) => between p q
+          let more := cie.toList.flatMap fun (p,q,_) => between p q
           (rest ++ more).filterMap fun e => (resolve ds o e.sym).map fun dst => (func,dst)
 
 def relocations (ds : List Def) (o : UnitFile) (r : Section) : List (Nat × Nat) :=
@@ -181,7 +181,7 @@ theorem physicalEdge {ds : List Def} {o : UnitFile} {r : Section} {x y : Nat}
   | none => simp [hr] at h
   | some s =>
     by_cases hs : ordinary o s
-    · simp only [hr,hs,Bool.not_true,Bool.false_eq_true,if_false,List.mem_filterMap,
+    · simp only [hr,hs,Bool.not_true,Bool.false_eq_true,ite_false,List.mem_filterMap,
         List.mem_range] at h
       obtain ⟨i,hi,k⟩ := h
       split at k
@@ -201,7 +201,7 @@ def links (o : UnitFile) : List (Nat × Nat) :=
       some (node o.id s.link,node o.id s.idx) else none
 
 def entries (os : List UnitFile) (p : UnitFile → Section → Bool) : List Nat :=
-  os.bind fun o => o.headers.filterMap fun s => if p o s then some (node o.id s.idx) else none
+  os.flatMap fun o => o.headers.filterMap fun s => if p o s then some (node o.id s.idx) else none
 
 structure Policy where
   lld : Bool
@@ -216,7 +216,7 @@ def markerEdges (os : List UnitFile) (p : Policy) (o : UnitFile) (r : Section) :
   | none => []
   | some s =>
     if !ordinary o s then [] else
-    (List.range (r.size/24)).bind fun i =>
+    (List.range (r.size/24)).flatMap fun i =>
       let rel := relAt o.b r i
       match o.symbols[rel.sym]? with
       | none => []
@@ -238,8 +238,8 @@ def publicDefs (ds : List Def) (p : Policy) :=
 def derive (os : List UnitFile) (p : Policy) : Graph :=
   let ds := defs os
   ⟨entries os (pin p.lld) ++ requested ds p ++ publicDefs ds p,
-    os.bind fun o => (o.headers.bind (relocations ds o)) ++ (o.headers.bind (ring o)) ++
-      links o ++ (o.headers.bind (frameEdges ds o)) ++ (o.headers.bind (markerEdges os p o))⟩
+    os.flatMap fun o => (o.headers.flatMap (relocations ds o)) ++ (o.headers.flatMap (ring o)) ++
+      links o ++ (o.headers.flatMap (frameEdges ds o)) ++ (o.headers.flatMap (markerEdges os p o))⟩
 
 theorem namedRoot {os : List UnitFile} {p : Policy} {n : NameBytes}
     (h : n ∈ p.named) {d : Def} (found : lookup (defs os) n = some d) :
@@ -260,7 +260,7 @@ def matchesInput (os : List UnitFile) (p : Policy) (s : Snapshot) :=
   let g := derive os p
   same s.nodes (entries os fun _ _ => true) &&
   same s.eligible (entries os eligible) && s.prior.isEmpty &&
-  same s.links (os.bind links) &&
+  same s.links (os.flatMap links) &&
   same (s.early.roots ++ s.late.roots) g.roots &&
   same (s.early.edges ++ s.late.edges) g.edges &&
   same s.late.edges g.edges
@@ -290,7 +290,7 @@ theorem agrees {os : List UnitFile} {p : Policy} {s : Snapshot}
 
 def deadGraph (os : List UnitFile) (p : Policy) : Graph :=
   let live := mark (derive os p)
-  ⟨(entries os eligible).filter (fun x => !live.contains x),os.bind links⟩
+  ⟨(entries os eligible).filter (fun x => !live.contains x),os.flatMap links⟩
 
 theorem masks {os : List UnitFile} {p : Policy} {s : Snapshot}
     (cert : accept s) (ok : matchesInput os p s) (x : Nat) :

@@ -1,3 +1,4 @@
+import IndexedList
 import LinkPipeline
 namespace LinkRollback.Recovery
 
@@ -12,7 +13,7 @@ theorem stages (old : Option α) (new : α) (undo : Bool) :
       else if w.contains .undo && !undo then ⟨none,old⟩
       else ⟨old,none⟩ := by
   cases undo <;>
-    simp [Mir.swap, swap, operate, installed, List.contains, List.elem, List.foldl]
+    simp [Mir.swap, swap, operate, installed, List.foldl]
 
 /-- The rollback error flag alone cannot identify who owns the pathname.
 Keep the explanation separate from the value even for equal byte strings. -/
@@ -124,12 +125,19 @@ theorem committed {old : Option ByteArray} {xs : List Attempt} {file : ByteArray
   have yes : a.success ∧ a.candidate = file := by
     change Recovery.cause (a.request,a.change) = _ at e
     simp only [Recovery.cause,Attempt.request] at e
-    split at e
-    · split at e
-      · rename_i h
-        exact ⟨h,by simpa using e⟩
-      · split at e <;> first | (solve | simp at e) | (split at e <;> simp at e)
-    · split at e <;> simp at e
+    by_cases done : installed a.swap = true
+    · erw [ite_eq_left done] at e
+      by_cases success : a.success = true
+      · erw [ite_eq_left success] at e
+        exact ⟨success,by simpa using e⟩
+      · erw [ite_eq_right success] at e
+        cases change : a.change <;> simp [change] at e <;> split at e <;> simp at e
+    · erw [ite_eq_right done] at e
+      by_cases stopped : (a.consumed || a.swap.contains .vanished || a.swap.contains .undo && !a.undo) = true
+      · erw [ite_eq_left stopped] at e
+        cases e
+      · erw [ite_eq_right stopped] at e
+        cases e
   exact ⟨a,mem,yes.1,yes.2,checks a mem yes.1⟩
 
 end LinkObjects.Production.Pipeline.Native
@@ -144,8 +152,8 @@ follow on independent names, with and without existing output bytes. -/
 private def histories (permissions : Bool) : List (List (Bool × Nat)) :=
   let triples := (List.range 1000).map fun n =>
     [digit (n / 100), digit (n / 10 % 10), digit (n % 10)]
-  triples ++ [false,true].bind fun old =>
-    [false,true].bind fun reuse =>
+  triples ++ [false,true].flatMap fun old =>
+    [false,true].flatMap fun reuse =>
       (List.range (if permissions then 6 else 5)).filterMap fun i =>
         let k := i + 5
         if k == 7 && (!old || reuse) then none
@@ -195,7 +203,7 @@ private def combinations : IO Unit := do
 def main : IO Unit := do
   combinations
   let input ← IO.getStdin
-  let mode := (← input.getLine).trim
+  let mode := (← input.getLine).trimAscii.toString
   unless mode == "permissions 0" || mode == "permissions 1" do
     throw (IO.userError "expected restore_absent controls")
   let permissions := mode == "permissions 1"
@@ -206,7 +214,7 @@ def main : IO Unit := do
   for history in tests do
     let mut old := none
     let mut steps := []
-    for (index,(reuse,k)) in history.enum do
+    for (index,(reuse,k)) in history.indexed do
       let prior := if reuse then none else old
       let t := path prior k
       let r : Request Nat := ⟨index + 1,reuse,t,true,k == 0⟩
@@ -215,7 +223,7 @@ def main : IO Unit := do
       let callbacks := if r.commit then 1 else if installed t && k != 4 then 2 else 0
       let expected := [prior.getD 0,(staged old r).visible.getD 0,
         after.visible.getD 0,after.saved.getD 0,after.failed.toNat,callbacks]
-      let observed := (← input.getLine).trim
+      let observed := (← input.getLine).trimAscii.toString
       let row := String.intercalate " " (expected.map toString)
       unless observed == row do
         throw (IO.userError s!"row {total}, request {k}, expected {row}, got {observed}")

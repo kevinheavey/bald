@@ -11,12 +11,18 @@ from link_probe import build_probe
 HERE = Path(__file__).resolve().parent
 MODES = ("-r", "-pie", "-shared", "-no-pie")
 LOCAL = ("-Bstatic", "-Bdynamic", "--as-needed", "--no-as-needed",
-         "--whole-archive", "--no-whole-archive")
+         "--whole-archive", "--no-whole-archive",
+         "--copy-dt-needed-entries", "--no-copy-dt-needed-entries")
 BRACKETS = ("--push-state", "--pop-state")
 
 
 def cases():
     yield ()
+    aliases = ("--relocatable", "--shared", "-Bshareable", "--pic-executable", "--no-pie",
+               "-dn", "-non_shared", "-dy", "-call_shared")
+    for a, b in product(aliases, (*MODES, *LOCAL, *aliases)):
+        yield (a, "-l", "one", b, "-l", "two")
+        yield ("-o", a, "-l", b)
     policy = ("--unresolved-symbols=report-all", "--unresolved-symbols=ignore-all",
               "--unresolved-symbols=ignore-in-object-files", "--unresolved-symbols=ignore-in-shared-libs",
               "-z defs", "-z undefs", "--allow-shlib-undefined", "--no-allow-shlib-undefined",
@@ -51,8 +57,58 @@ def driver_cases():
         yield ("-m", a, "-m", b)
         yield ("-m", a, "-o", "-m", b)
         yield ("-m", a, "--", "-m", b)
-    for n in ("", "0", "0Xff", "0x", "0b22", "0o8", "0O7", "123abc", "-123", "10"):
-        yield ("--threads", n, "-m", "i386pep")
+    for name in ("gldi386pe", "gldi386pep", "gldarm64pe", "gldthumb2pe", "gldgldi386pep", "gld"):
+        for group in (("-m", name), ("-m" + name,)):
+            yield group
+            yield ("-o", *group)
+            yield ("--", *group)
+            yield ("-m", "i386pe", *group)
+            yield (*group, "-m", "elf_x86_64")
+    for head in ("--threads", "-threads", "-G"):
+        yield (head,)
+        for n in ("", "0", "0Xff", "0x", "0b22", "0o8", "0O7", "123abc", "-123", "10",
+                  "λ", "0λ", "0xλ", "１", "0B", "0xFa", "09", "0b", "0o", "0XFz", "-m", "--"):
+            yield (head, n, "-m", "i386pep")
+
+    cpu = ("-m486", *(f"-mips{n}" for n in range(1, 6)),
+           *(f"-mips{bits}{rev}" for bits in (32, 64) for rev in ("", "r2", "r3", "r5", "r6")))
+    for word in (*cpu, "-mips32r4", "-mips64r1", "-mips6", "-mλ", "-m😀", "-m=gldi386pe"):
+        yield (word,)
+        yield ("-m", "i386pep", word)
+        yield ("-m", "i386pe", "-o", word)
+        yield ("-m", "i386pep", "--", word)
+        yield ("-m", "i386pe", word, "-heap", "--rsp-quoting=windows")
+
+    varying = ("-heap", "--heap", "--stack", "--shuffle-sections", "-shuffle-sections",
+               "-G", "-mllvm", "-m486")
+    targets = ("i386pe", "gldi386pep", "elf_x86_64")
+    windows = "--rsp-quoting=windows"
+    for head, a, b in product(varying, targets, targets):
+        yield (head, "-m", a, "-m", b)
+        yield ("-m", a, head, "-m", b)
+        yield ("-m", a, head, "--", "-m", b)
+        yield (head, "-m" + a, "-m" + b)
+        yield ("-m", a, head, windows, "-m", b)
+        yield ("-m", a, head, "--rsp-quoting", "windows")
+        yield ("-m" + a, head, windows)
+        yield ("-m", a, head, "-m", b, head, "-m", a, head, windows)
+    for flag in (windows, "--rsp-quoting=posix", "-rsp-quoting=windows", "-rsp-quoting=posix"):
+        for value in ("windows", "posix", "bad", windows):
+            yield (flag, "--rsp-quoting", value)
+            yield ("--", flag, "-rsp-quoting", value)
+            yield ("-o", flag, "-rsp-quoting", value)
+    for name in targets:
+        yield ("-m", name, "-heap", windows)
+        yield ("-m", name, "-heap", "--rsp-quoting", "windows")
+        yield ("-m", name, "--rsp-quoting=posix", "-heap", windows)
+
+
+def info_cases():
+    groups = (("--help",), ("--version",), ("-v",), ("-V",), ("entry.o",), ("-l", "core"),
+              ("-o", "--help"), ("-o", "-v"), ("-l", "--version"), ("--bad-info-option",))
+    for size in range(4):
+        for selected in product(groups, repeat=size):
+            yield tuple(word for group in selected for word in group)
 
 
 def probes(root):
@@ -70,7 +126,10 @@ def probes(root):
     driver = root / "cli_driver_probe"
     build_probe(HERE / "cli_driver_probe.rs", driver, {"bald_args_pe_gnu", "bald_driver_options"},
                 events=artifacts)
-    return exe, rsp, driver
+    info = root / "cli_info_probe"
+    build_probe(HERE / "cli_info_probe.rs", info,
+                {"bald_args", "bald_args_native", "bald_input_format", "bald_par"}, events=artifacts)
+    return exe, rsp, driver, info
 
 
 def compare(env, lean, model, exe, inputs):
@@ -91,9 +150,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
         env = dict(os.environ, LEAN_PATH=str(root))
+        env.pop("LDEMULATION", None)
         lean = ["lean", "-DwarningAsError=true"]
         for module in ("CliMode", "CliPolicy", "CliArgs", "CliHistory", "CliDeferred",
-                       "CliSlots", "CliGroups", "CliDriver", "CliResponse"):
+                       "CliSlots", "CliGroups", "CliInfo", "CliQuote", "CliDriver", "CliChoice", "CliOffers", "CliSource", "CliResponse"):
             subprocess.run([*lean, "-o", root / f"{module}.olean", f"{module}.lean"],
                            check=True, cwd=HERE, env=env)
         inputs = ["\t".join((driver, *args))
@@ -103,9 +163,12 @@ def main():
                   "--hash-style=bad", "--hash-style=sysv", "--hash-style=gnu")
         for size in range(1, 5):
             inputs.extend("\t".join(("ld.lld", *args)) for args in product(tuning, repeat=size))
-        exe, rsp, driver = probes(root)
+        exe, rsp, driver, info = probes(root)
         compare(env, lean, "CliReplay.lean", exe, inputs)
         print(f"ELF CLI: {len(inputs)} invocations agree")
+        queries = ["\t".join((program, *args)) for program in ("ld.bfd", "ld.lld") for args in info_cases()]
+        compare(env, lean, "CliInfoReplay.lean", info, queries)
+        print(f"Information requests: {len(queries)} parser outcomes agree")
         drivers = ["\t".join((program, front, env_name, *args))
                    for program in ("ld", "ld.bfd", "ld.lld", "bald", "x86_64-linux-gnu-LD.BFD.EXE")
                    for front, env_name in (("0", ""), ("1", ""), ("0", "gldi386pe"), ("1", "elf_x86_64"))

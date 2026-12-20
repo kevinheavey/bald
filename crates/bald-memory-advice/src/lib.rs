@@ -2,10 +2,13 @@
 
 #[cfg(target_os = "linux")]
 mod available;
+pub mod huge;
 pub mod pages;
 #[cfg(target_os = "linux")]
 pub mod pressure;
 pub mod process_heap;
+#[cfg(unix)]
+pub mod reservation;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static HEAP: AtomicUsize = AtomicUsize::new(usize::MAX);
@@ -13,7 +16,7 @@ static ARENA: AtomicUsize = AtomicUsize::new(usize::MAX);
 /// Large one-off heap buffers: bounded by all observed free huge memory.
 static LARGE: AtomicUsize = AtomicUsize::new(usize::MAX);
 static SMALL_METADATA_BUDGET: AtomicUsize = AtomicUsize::new(0);
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(unix, test))]
 const HUGE: usize = 2 << 20;
 
 /// Set by [`keep_thp_off`].
@@ -27,21 +30,10 @@ pub fn keep_thp_off() {
     THP_OFF.store(true, Ordering::Relaxed);
 }
 
-/// While an ELF link reads and resolves its inputs (from the end of startup
-/// to the end of symbol resolution), the allocator's own huge-page advice
-/// takes effect: `on` lifts the `PR_SET_THP_DISABLE` of [`keep_thp_off`],
-/// and `!on` sets it again. Bald's advice below stays off.
-///
-/// Those phases fill dense metadata, often on a few threads, and a 2 MiB
-/// fault saves 511 faults there. Startup, layout and write lost to them
-/// on the Ryzen (see also the ext4 exception in `output_folios_if`):
-/// one thread zeroes 2 MiB at once, cache-cold, while others wait, and
-/// partly freed huge pages split. On the Ryzen 7950X3D (2026-12-17,
-/// against huge pages off throughout): custom-sections (thousands of
-/// sections) 1.13x, bevy-dylib and the archive rows 1.01-1.02x, every
-/// other scorecard row and the 21 README links level or faster. Huge pages
-/// throughout made w10-rust-dbg 27% slower; from startup to the end of
-/// layout, 3% slower.
+/// Pass `true` while ELF reads and resolves inputs to let the allocator
+/// use huge pages for dense metadata. Bald's own advice stays off.
+/// Pass `false` to restore the restriction from [`keep_thp_off`].
+/// See `clanker-docs/performance-notes.md` for the policy measurements.
 pub fn metadata_pages(on: bool) {
     #[cfg(target_os = "linux")]
     if THP_OFF.load(Ordering::Relaxed) {
@@ -76,24 +68,9 @@ pub fn output_folios_if(eligible: impl FnOnce() -> bool) -> impl Drop {
     )
 }
 
-/// A Wasm or PE link takes transparent huge pages throughout, Bald's advice
-/// included: undo [`keep_thp_off`] before the link advises its heap. Mach-O
-/// links keep them off: small ones (most Apple-target links) were 5-20%
-/// faster without them, and no phase window or input size kept that while
-/// recovering the 5-10% they saved larger real links (2026-12-18).
-///
-/// A PE link lifts them on its pool: lifted before the workers start, tiny
-/// DLLs took 5-7% longer. Against huge pages off on the Ryzen 7950X3D
-/// (2026-12-18): MinGW ripgrep 0.72x the time, MSVC-target SQLite 0.82x and
-/// zstd 0.85x, synthetic 500-, 2000- and 8000-object DLLs 0.97x, 0.90x and
-/// 0.90x.
-///
-/// Wasm links fill Bald's bump heap from start to finish, and every phase
-/// faulted 4 KiB pages without the advice. Against huge pages off
-/// throughout, on the Ryzen 7950X3D (2026-12-18): large-code cases
-/// 1.26-1.54x, ripgrep 1.11-1.25x, the scaled core cases up to 1.49x, tiny
-/// links level. Lifting them only up to the end of input loading,
-/// resolution or layout kept 5-50% of those losses.
+/// Allow transparent huge pages and heap advice throughout Wasm and PE
+/// links. PE calls this on its worker pool to avoid slowing tiny DLLs.
+/// Mach-O keeps huge pages off for faster small links.
 pub fn allow_thp_for_link() {
     #[cfg(target_os = "linux")]
     if THP_OFF.swap(false, Ordering::Relaxed) {
@@ -197,11 +174,8 @@ pub fn arena_huge_min(workers: Option<usize>) -> usize {
     if workers.is_some_and(|workers| workers >= 4 && !early_arena_huge_pages(workers)) { 16 << 20 } else { 2 << 20 }
 }
 
-/// Whether buffers filled as soon as they are allocated take huge pages.
-/// A huge-page fault zeroes 2 MiB on one worker; a wide pool spreads small
-/// faults over more cores instead. Linking CMake's debug build for s390x,
-/// whose 1.3 GB of objects are transcoded into such buffers, took 9% less
-/// time with them at 8 workers and 3-6% more at 16-24 (2026-12-11, i9).
+/// Use huge pages for immediately filled buffers in narrow pools.
+/// Wider pools spread the cost of zeroing 4 KiB pages across more cores.
 pub fn filled_huge_pages(workers: Option<usize>) -> bool {
     workers.is_none_or(|workers| workers <= 8)
 }
@@ -259,9 +233,8 @@ fn claim(budget: &AtomicUsize, bytes: usize) -> usize {
 /// # Safety
 /// The range must be a retained page-aligned anonymous mapping.
 pub unsafe fn heap(address: *mut libc::c_void, bytes: usize) {
-    unsafe {
-        advise(address, bytes, &HEAP);
-    }
+    // SAFETY: the caller retains these pages for the duration of the advice.
+    unsafe { huge::Pages::from_raw(address, bytes) }.advise(&HEAP);
 }
 
 /// # Safety
@@ -270,9 +243,8 @@ pub unsafe fn heap(address: *mut libc::c_void, bytes: usize) {
 pub unsafe fn large_heap(address: *mut libc::c_void, bytes: usize) {
     #[cfg(target_os = "linux")]
     pressure::poll();
-    unsafe {
-        advise(address, bytes, &LARGE);
-    }
+    // SAFETY: the caller retains these pages for the duration of the advice.
+    unsafe { huge::Pages::from_raw(address, bytes) }.advise(&LARGE);
 }
 
 /// `large_heap` for the whole `granule`-aligned pages inside an allocation,
@@ -301,25 +273,14 @@ pub unsafe fn large_heap_within(address: *mut u8, bytes: usize, granule: usize) 
     }
 }
 
-/// Link arenas stay on small pages on x86-64. Their per-worker blocks are
-/// partly used and each huge-page fault zeroes 2 MiB synchronously; with
-/// no arena advice (heap and large-buffer advice unchanged), on a 16-core
-/// Zen 4 host with free huge memory, Zed's debug link took 29 ms less (-3.2%),
-/// Bevy's dylib 13 ms, Chrome debug 85 ms, Clang debug 143 ms (-6.4%), and
-/// no scorecard workload got slower.
+/// Partly used worker arenas on x86-64 waste work zeroing 2 MiB per fault.
 const ARENA_HUGE_PAGES: bool = !cfg!(target_arch = "x86_64");
 
 /// # Safety
 /// The range must be a retained page-aligned anonymous mapping.
 pub unsafe fn arena(address: *mut libc::c_void, bytes: usize) {
-    if !ARENA_HUGE_PAGES {
-        return;
-    }
-    #[cfg(target_os = "linux")]
-    pressure::poll();
-    unsafe {
-        advise(address, bytes, &ARENA);
-    }
+    // SAFETY: the caller retains this arena throughout the advice.
+    unsafe { huge::Pages::from_raw(address, bytes) }.advise_arena();
 }
 
 /// Grant no more huge-page advice from any budget.
@@ -333,30 +294,6 @@ fn withdraw_budgets() {
 #[cfg(all(test, target_os = "linux"))]
 fn granted_after_withdrawal() -> usize {
     claim(&HEAP, HUGE) + claim(&ARENA, HUGE) + claim(&LARGE, HUGE)
-}
-
-unsafe fn advise(address: *mut libc::c_void, bytes: usize, budget: &AtomicUsize) {
-    #[cfg(target_os = "linux")]
-    {
-        // Each call takes the mmap lock for writing; with THP off it changes nothing.
-        if THP_OFF.load(Ordering::Relaxed) {
-            return;
-        }
-        let granted = claim(budget, bytes);
-        if granted > 0 {
-            unsafe {
-                libc::madvise(address, granted, libc::MADV_HUGEPAGE);
-            }
-        }
-        if granted < bytes {
-            // Advice changes page policy only; it never discards live bytes.
-            unsafe {
-                libc::madvise(address.cast::<u8>().add(granted).cast(), bytes - granted, libc::MADV_NOHUGEPAGE);
-            }
-        }
-    }
-    #[cfg(not(target_os = "linux"))]
-    let _ = (address, bytes, budget);
 }
 
 /// Whether the ARM seed policy's 2-MiB huge-page geometry applies.

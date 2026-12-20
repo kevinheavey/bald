@@ -9,10 +9,37 @@ pub fn parsed_long_alias(arg: &str) -> bool {
 
 /// A joined GNU emulation selector, excluding long options such as -mllvm.
 pub fn joined_emulation(arg: &str) -> Option<&str> {
-    let value = arg.strip_prefix("-m")?;
+    let [b'-', b'm', ..] = arg.as_bytes() else { return None };
+    (!reserved_m_option(arg)).then_some(arg.split_at(2).1)
+}
+
+fn reserved_m_option(arg: &str) -> bool {
     let option = arg.split('=').next().unwrap_or(arg);
     let name = &option[1..];
-    (!super::m_single_or_prefix(name) && !(super::m_long(name) && !super::short_with_one_dash(name))).then_some(value)
+    super::m_single_or_prefix(name) || super::m_long(name) && !super::short_with_one_dash(name)
+}
+
+/// CPU switches skipped by binutils 2.44's get_emulation before option parsing.
+pub fn gnu_cpu_hint(word: &str) -> bool {
+    matches!(
+        word,
+        "-m486"
+            | "-mips1"
+            | "-mips2"
+            | "-mips3"
+            | "-mips4"
+            | "-mips5"
+            | "-mips32"
+            | "-mips32r2"
+            | "-mips32r3"
+            | "-mips32r5"
+            | "-mips32r6"
+            | "-mips64"
+            | "-mips64r2"
+            | "-mips64r3"
+            | "-mips64r5"
+            | "-mips64r6"
+    )
 }
 
 /// Claim numeric-looking GNU thread counts, including invalid counts that need a diagnostic.
@@ -57,4 +84,115 @@ pub fn gnu_operands(arg: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// Shared startup options are recognized before driver-specific table
+/// lookup. Native and GNU modes have two optional numeric operands.
+pub enum CommonOperand {
+    Flag,
+    Required,
+    Threads,
+    G,
+}
+
+impl CommonOperand {
+    #[inline]
+    pub fn parse(arg: &str, numeric: bool) -> Option<Self> {
+        match arg {
+            "--no-fork"
+            | "-no-fork"
+            | "--fork"
+            | "-fork"
+            | "--incremental"
+            | "--no-incremental"
+            | "--incremental-full"
+            | "--incremental-record"
+            | "--stats"
+            | "-stats"
+            | "--perf"
+            | "-perf"
+            | "--detach"
+            | "-detach"
+            | "--no-detach"
+            | "-no-detach"
+            | "--quick-exit"
+            | "-quick-exit"
+            | "--no-quick-exit"
+            | "-no-quick-exit"
+            | "--no-threads"
+            | "--mmap-output-file"
+            | "--no-mmap-output-file"
+            | "--lto-worker"
+            | "--help-all"
+            | "--help-hidden" => Some(Self::Flag),
+            "--threads" | "-threads" if numeric => Some(Self::Threads),
+            "-G" if numeric => Some(Self::G),
+            "--cache"
+            | "--chroot"
+            | "-chroot"
+            | "--lto-adapter"
+            | "--lto-library"
+            | "--rsp-quoting"
+            | "-rsp-quoting"
+            | "--threads"
+            | "--dependency-file"
+            | "--reproduce"
+            | "--filler"
+            | "--discard-section"
+            | "--no-discard-section"
+            | "--physical-image-base"
+            | "--section-align"
+            | "--section-order"
+            | "--print-symbol-counts"
+            | "--flavor"
+            | "-flavor" => Some(Self::Required),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub fn count(self, next: Option<&str>) -> usize {
+        match self {
+            Self::Flag => 0,
+            Self::Required => 1,
+            Self::Threads => usize::from(matches!(next, Some(word) if thread_count_operand(word).is_some())),
+            Self::G => usize::from(matches!(next, Some(word) if g_operand(word).is_some())),
+        }
+    }
+}
+
+/// An explicit response quoting request. lld-link accepts only a joined
+/// value with the double-dash spelling.
+pub enum ResponseQuoting {
+    Separate,
+    Joined(bool),
+}
+
+impl ResponseQuoting {
+    #[inline]
+    pub fn parse(arg: &str, coff: bool) -> Option<Self> {
+        match arg {
+            "--rsp-quoting=posix" => Some(Self::Joined(false)),
+            "--rsp-quoting=windows" => Some(Self::Joined(true)),
+            _ if coff => None,
+            "-rsp-quoting=posix" => Some(Self::Joined(false)),
+            "-rsp-quoting=windows" => Some(Self::Joined(true)),
+            "--rsp-quoting" | "-rsp-quoting" => Some(Self::Separate),
+            _ => None,
+        }
+    }
+
+    /// An invalid or missing value leaves the previous request in force
+    /// during response expansion.
+    #[inline]
+    pub fn update(self, previous: Option<bool>, next: Option<&str>) -> Option<bool> {
+        match self {
+            Self::Joined(windows) => Some(windows),
+            Self::Separate => match next {
+                Some("posix") => Some(false),
+                Some("windows") => Some(true),
+                _ => previous,
+            },
+        }
+    }
 }

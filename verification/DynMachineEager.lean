@@ -5,7 +5,7 @@ ordinary relocations first. Restore each pending word from the original
 mapping, run resolvers with their shared effects, then recheck every
 relocation against the runtime model with the derived answer table. -/
 namespace Relr.Dynamic.Machine.Eager
-open Store Elf Mixed
+open Store Elf Relr.Dynamic.Mixed
 
 structure Job where
   site : Nat
@@ -43,7 +43,7 @@ theorem named {ref x : Runtime.Entry} (kind : r.kind = 1 ∨ r.kind = 6 ∨ r.ki
   rcases kind with k|k|k <;> simp [plan,k,immediate,index,global,visible,found,ty,guard,Except.toOption]
 
 def jobs (g : Runtime.Group cfg root files) :=
-  g.os.reverse.bind fun x =>
+  g.os.reverse.flatMap fun x =>
     ((Runtime.records x).toOption.getD []).filterMap (plan cfg g.os x)
 
 /-- Each eager job comes from a record, and each such record contributes
@@ -53,13 +53,13 @@ theorem records (g : Runtime.Group cfg root files) :
       ∃ r ∈ rs, plan cfg g.os o r = some j := by
   constructor
   · intro h
-    obtain ⟨x,hx,hj⟩ := List.mem_bind.mp h
+    obtain ⟨x,hx,hj⟩ := List.mem_flatMap.mp h
     rw [List.mem_reverse] at hx
     obtain ⟨rs,_,hr,_⟩ := Runtime.complete g x hx
     rw [hr] at hj
     exact ⟨_,hx,_,hr,List.mem_filterMap.mp hj⟩
   · rintro ⟨x,hx,rs,hr,hj⟩
-    apply List.mem_bind.mpr
+    apply List.mem_flatMap.mpr
     refine ⟨x,List.mem_reverse.mpr hx,?_⟩
     rw [hr]
     exact List.mem_filterMap.mpr hj
@@ -119,7 +119,7 @@ theorem executed (ok : install d fuel m xs = some (ys,u)) :
         exact ⟨.step path len ret rest,by simp [eq]⟩
 
 def agrees (g : Runtime.Group cfg root files) (m : File) :=
-  g.batches.join.all fun c => read m c.site c.size == read (g.mem []) c.site c.size
+  g.batches.flatten.all fun c => read m c.site c.size == read (g.mem []) c.site c.size
 
 def check (g : Runtime.Group cfg root files) (fuel : Nat) : Option (List Answer × File) := do
   let (ys,u) ← install (domain g) fuel (queue (g.mem []) (pending g)) (jobs g)
@@ -134,8 +134,8 @@ theorem checked (g : Runtime.Group cfg root files) (ok : check g fuel = some (ys
     Runs (domain g) fuel (queue (g.mem []) (pending g)) (jobs g) ys u ∧ ys.map Answer.job = jobs g ∧
     ∃ final : Runtime.Group {cfg with answer := answers ys} root files,
       Runtime.check {cfg with answer := answers ys} root files = .ok final ∧
-      ∀ c ∈ final.batches.join, read u c.site c.size =
-        Runtime.content (Runtime.relocated (Runtime.mapped final.os) final.batches.join) [] c := by
+      ∀ c ∈ final.batches.flatten, read u c.site c.size =
+        Runtime.content (Runtime.relocated (Runtime.mapped final.os) final.batches.flatten) [] c := by
   unfold check at ok
   cases h : install (domain g) fuel (queue (g.mem []) (pending g)) (jobs g) with
   | none => rw [h] at ok; cases ok

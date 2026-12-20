@@ -1,7 +1,8 @@
+import IndexedList
 import RelrDualScatter
 import RelrSparsePlan
 
--- Standalone contract for the Lean 4.12 history proofs. See scripts/check-relr-aeneas.sh.
+-- Standalone contract for the history proofs. See scripts/check-relr-aeneas.sh.
 -- The cut is after the dynamic lookup, span and count conversion.
 namespace Relr.Sparse.Mir
 open Store Dual.Compact
@@ -18,7 +19,7 @@ def fill (gone : α → Bool) (old coming : List α) :
   let n := splitAt - hs.length + coming.length
   let filled := min hs.length coming.length
   let put := hs.zip coming
-  let extra := (coming.drop filled).enumFrom splitAt
+  let extra := (coming.drop filled).indexedFrom splitAt
   let last := (List.range' n (splitAt-n)).reverse.filter fun i => !decide (i ∈ hs)
   let remaining := (hs.drop filled).filter fun i => decide (i < n)
   let rest ← donate (fun i => old[i]?) remaining last
@@ -39,7 +40,7 @@ def stage (gone relative : α → Bool) (wire : α → List Nat)
   let tail := other.filter (fun r => !gone r) ++ others
   let bytes := (n + tail.length) * 24
   let prefixWrites := puts.map fun p => Write.mk (offset + p.1 * 24) (wire p.2)
-  let writes := prefixWrites ++ putAll [⟨offset + n * 24, tail.bind wire⟩]
+  let writes := prefixWrites ++ putAll [⟨offset + n * 24, tail.flatMap wire⟩]
   return ⟨writes, if bytes ≤ capacity then some (bytes, n) else none⟩
 
 end Relr.Sparse.Mir

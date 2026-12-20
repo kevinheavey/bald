@@ -19,7 +19,7 @@ versioned provider lookup and runtime effects in one virtual memory.
 
 ## Running the checks
 
-On glibc Linux x86-64 with Lean 4.12.0, the pinned Rust toolchain, GNU
+On glibc Linux x86-64 with Lean 4.36.0, the pinned Rust toolchain, GNU
 binutils, multi-target Clang, llvm-mc and Python 3, run the focused suite from the repository root.
 
 ```sh

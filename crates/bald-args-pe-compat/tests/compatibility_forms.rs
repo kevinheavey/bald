@@ -92,3 +92,28 @@ fn ignored_native_linker_switches_keep_their_bare_and_joined_forms_distinct() {
     kani::cover!(name == "errorreport" && value.is_none());
     kani::cover!(name == "assemblydebug" && value == Some(""));
 }
+
+#[test]
+fn mingw_action_distinguishes_a_translation_from_the_same_forwarded_word() {
+    use bald_args_pe_compat::{MingwAction, mingw_action};
+    let mut pe = bald_args_pe::PeArgs::default();
+    let word = "/delayload:user32.dll";
+    for (arg, next, expected) in [
+        ("--delayload=user32.dll", None, MingwAction::Translated(word.into())),
+        ("-delayload", Some("user32.dll"), MingwAction::Translated(word.into())),
+        ("--Xlink=/delayload:user32.dll", None, MingwAction::Xlink(word.into())),
+        ("-Xlink", Some(word), MingwAction::Xlink(word.into())),
+        ("--Xlink=", None, MingwAction::Handled),
+        ("--guard-cf", None, MingwAction::Handled),
+        ("--no-guard-longjmp", None, MingwAction::Handled),
+        ("--functionpadmin", None, MingwAction::Translated("/functionpadmin".into())),
+    ] {
+        let mut operands = next.into_iter();
+        let action = mingw_action(arg, true, || Some(operands.next().expect("unexpected read")), &mut pe).unwrap();
+        assert_eq!(action, Some(expected), "{arg}");
+        assert_eq!(operands.next(), None, "{arg}");
+    }
+    assert_eq!(pe.mingw_guard, (Some(true), Some(false)));
+    assert!(mingw_action("--Xlink", true, || None, &mut pe).is_err());
+    assert_eq!(mingw_action("-Xlink", false, || panic!(), &mut pe).unwrap(), None);
+}

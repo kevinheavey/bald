@@ -10,17 +10,28 @@ def labelMatches (j : Job) (p : Part) (sym : Symbol) : Bool :=
 
 def baseOf (j : Job) (p : Part) (out : FileInfo) : ResultOf Nat := do
   let mut addr := none
+  -- Local names may repeat in other files. Recover the base from
+  -- unambiguous labels first, then require one match at each offset.
+  let mut deferred : List (Symbol × List Symbol) := []
   for sym in p.labels do
     if !labelMatches j p sym then continue
-    let [found] := out.symbols.toList.filter (fun s =>
+    let matchesName := out.symbols.toList.filter (fun s =>
       s.name == sym.name && s.sect > 0 && s.sect < out.sections.size)
-      | throw s!"ambiguous or missing {String.mk (sym.name.map Char.ofNat)}"
+    if sym.binding == 0 && matchesName.length > 1 then
+      deferred := (sym,matchesName) :: deferred
+      continue
+    let [found] := matchesName
+      | throw s!"ambiguous or missing {String.ofList (sym.name.map Char.ofNat)}"
     need (found.binding == sym.binding && found.value ≥ sym.value &&
       found.size == sym.size) "binding, size or address mismatch"
     let a := found.value - sym.value
     need (addr.isNone || addr == some a) "inconsistent input placement"
     addr := some a
-  let some a := addr | throw "no surviving section label"
+  let some a := addr | throw "no unambiguous section label"
+  for (sym,choices) in deferred do
+    need ((choices.filter fun s =>
+      s.binding == 0 && s.value == a + sym.value && s.size == sym.size).length == 1)
+      "ambiguous or misplaced local symbol"
   return a
 
 def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Job) (b : ByteArray) : ResultOf Layout := do
@@ -39,8 +50,15 @@ def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Jo
     layout := [Base.mk 0 0 0]
   for p in j.parts do
     let a ← locate j p f
-    let some off := mapRange ps b.size a p.size | throw "unmapped contribution"
-    let some idx := ps.findIdx? (hit a) | throw "missing load segment"
+    let some idx := ps.findIdx? (resident a) | throw "missing load segment"
+    let some seg := ps[idx]? | throw "missing load segment"
+    let off ← if p.zeroFill then do
+        need (seg.vaddr + seg.filesz ≤ a && a + p.size ≤ seg.vaddr + seg.memsz)
+          "unmapped zero-fill contribution"
+        pure (seg.offset + seg.filesz)
+      else do
+        let some off := mapRange ps b.size a p.size | throw "unmapped contribution"
+        pure off
     let flags := number b (start + idx*56 + 4) 4
     need (flags &&& 4 == 4 && (flags &&& 1 == 1) == (p.flags &&& 4 == 4) &&
       (flags &&& 2 == 2) == (p.flags &&& 1 == 1)) "load permissions"

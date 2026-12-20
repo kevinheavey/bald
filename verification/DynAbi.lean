@@ -104,13 +104,13 @@ private theorem calculated (t : Target) (dw : Bool) (scope : List Symbol) (bias 
   · split at ok
     · simp_all [Nat.add_comm]
     · contradiction
-  · obtain ⟨x,h,rfl⟩ := Option.map_eq_some'.mp ok
-    obtain ⟨s,ref,hit⟩ := Option.bind_eq_some.mp h
+  · obtain ⟨x,h,rfl⟩ := Option.map_eq_some_iff.mp ok
+    obtain ⟨s,ref,hit⟩ := Option.bind_eq_some_iff.mp h
     exact ⟨s,x,ref,hit,rfl⟩
   all_goals
     split at ok
     · rename_i admitted
-      obtain ⟨s,ref,hit⟩ := Option.bind_eq_some.mp ok
+      obtain ⟨s,ref,hit⟩ := Option.bind_eq_some_iff.mp ok
       exact ⟨by simpa using admitted,s,v,ref,hit,rfl⟩
     · contradiction
 
@@ -123,8 +123,8 @@ theorem word_exact {t : Target} {dw : Bool} {scope : List Symbol} {bias : Nat}
       Equation t dw scope bias m r (word t out r.site) k) ∧
     (∀ p, p < r.site ∨ r.site + t.width ≤ p → out p = m p) := by
   unfold applyRow at ok
-  obtain ⟨k,found,h⟩ := Option.bind_eq_some.mp ok
-  obtain ⟨v,hc,hv⟩ := Option.bind_eq_some.mp h
+  obtain ⟨k,found,h⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨v,hc,hv⟩ := Option.bind_eq_some_iff.mp h
   cases hv
   constructor
   · refine ⟨k,(classify_iff _ _ _).mp found,?_,?_⟩
@@ -159,7 +159,7 @@ theorem table_exact {t : Target} {dw : Bool} {scope : List Symbol} {bias : Nat}
     simp
   | cons r rows ih =>
     rw [List.foldlM_cons] at ok
-    obtain ⟨mid,head,rest⟩ := Option.bind_eq_some.mp ok
+    obtain ⟨mid,head,rest⟩ := Option.bind_eq_some_iff.mp ok
     obtain ⟨away,tail⟩ := List.pairwise_cons.mp disjoint
     obtain ⟨⟨k,code,_,eq⟩,frame⟩ := word_exact head
     obtain ⟨later,keep⟩ := ih tail rest

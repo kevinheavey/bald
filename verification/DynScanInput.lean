@@ -1,3 +1,4 @@
+import IndexedList
 import DynScan
 
 /-! Target-endian data relocations. Discover sections using sh_type,
@@ -105,7 +106,7 @@ def rowAt (o : UnitFile) (t : Section) (i : Nat) :=
   Row.mk p offset (info/radix l.t) (info%radix l.t) ap v
 
 def rows (o : UnitFile) :=
-  o.relocs.bind fun t => (List.range (t.len/t.stride)).map (rowAt o t)
+  o.relocs.flatMap fun t => (List.range (t.len/t.stride)).map (rowAt o t)
 
 theorem source (o : UnitFile) (r : Row) :
     r ∈ rows o ↔ ∃ t ∈ o.relocs, ∃ i < t.len/t.stride, rowAt o t i = r := by
@@ -142,7 +143,7 @@ def resolve (o : UnitFile) (base : Nat) (s : Symbol) : Except String Backend.Ref
     need (s.shndx == o.data.id && s.value ≤ o.data.len) "local outside contribution"
     return {isGlobal := s.info / 16 != 0, moving := true, value := base+s.value}
   else
-    let some (i,_) := (dynsyms o).enum.find? (fun e => e.2.name == s.name)
+    let some (i,_) := (dynsyms o).indexed.find? (fun e => e.2.name == s.name)
       | throw "missing dynamic index"
     need (!s.name.isEmpty && (s.shndx == 0 || s.shndx == o.data.id)) "unexpected target"
     return {isGlobal := true, dynamic := s.shndx == 0, undef := s.shndx == 0, preemptible := s.shndx != 0, interpose := true, index := i+1}

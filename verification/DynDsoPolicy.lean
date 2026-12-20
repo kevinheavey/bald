@@ -162,7 +162,7 @@ theorem precedence (f : Flags) (provider : Option Nat) (available : Lib → Bool
        (f.dso ∧ available d = false) ∨ (f.common ∧ displaces d s) ∨ (f.archive ∧ d.archive))) ∧
     ∃ pre post, ds = pre ++ d :: post ∧ ∀ x ∈ pre, ∀ s, definition x.lib n = some s →
       answers f provider (available x) x s = false := by
-  obtain ⟨hd,pre,post,eq,miss⟩ := List.find?_eq_some.mp hit
+  obtain ⟨hd,pre,post,eq,miss⟩ := List.find?_eq_some_iff_append.mp hit
   constructor
   · cases h : definition d.lib n with
     | none => simp [h] at hd
@@ -222,7 +222,7 @@ theorem ordinary (ds : List Lib) (q : Query) (available : Lib → Bool) :
   | cons d ds ih =>
     unfold firstAnswer Select.resolve at ih ⊢
     cases h : definition d.lib q.name <;>
-      simp [List.find?_cons,List.findSome?_cons,h,answers,ih]
+      simp [h,answers,ih]
 
 theorem physicalWinner (f : Flags) (provider : Option Nat) (available : Lib → Bool)
     (n : NameBytes) (ds : List Lib) (d : Lib) (hit : firstAnswer f provider available n ds = some d)
@@ -262,7 +262,7 @@ theorem single (d : Lib) (f : Flags) (n : NameBytes) :
       ∃ s, definition d.lib n = some s ∧
        (f.regular ∨ f.dso ∨ (f.common ∧ displaces d s) ∨ (f.archive ∧ d.archive)) := by
   cases h : definition d.lib n <;>
-    simp [firstAnswer,List.find?_cons,h,answers,or_assoc]
+    simp [firstAnswer,List.find?_cons,h,answers]
   split <;> rename_i test <;> simp [or_assoc,and_assoc] at test ⊢ <;> exact test
 
 theorem forcedSection (d : Lib) (n : NameBytes) (after : Bool) :

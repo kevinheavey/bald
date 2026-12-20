@@ -41,10 +41,11 @@ fn main() {
             for lib in libs {
                 let InputKind::Lib(name) = &lib.kind else { panic!("unexpected input: {line}") };
                 print!(
-                    " {name}:{}{}{}",
+                    " {name}:{}{}{}{}",
                     u8::from(lib.link_static),
                     u8::from(lib.whole_archive),
-                    u8::from(lib.as_needed)
+                    u8::from(lib.as_needed),
+                    u8::from(lib.copy_needed)
                 );
             }
             println!();

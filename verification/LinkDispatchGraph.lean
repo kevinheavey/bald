@@ -78,7 +78,7 @@ omit [DecidableEq E] in
 def Returns (gs : List (Code E)) (w : List E) : Prop :=
   ∃ g ∈ gs, ∃ s, Reach g s ∧ w ∈ finish g s
 
-def words (gs : List (Code E)) := gs.bind fun g => (states g).bind (finish g)
+def words (gs : List (Code E)) := gs.flatMap fun g => (states g).flatMap (finish g)
 
 def check (gs : List (Code E)) (table : List (List E)) : Bool :=
   let ws := words gs
@@ -90,7 +90,7 @@ theorem exact_table {gs : List (Code E)} {table : List (List E)} (h : check gs t
   simp only [check, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
   have eq : w ∈ words gs ↔ w ∈ table := ⟨h.1.2 w, h.2 w⟩
   rw [← eq]
-  simp only [Returns, words, List.mem_bind]
+  simp only [Returns, words, List.mem_flatMap]
   exact exists_congr fun g => and_congr_right fun hg =>
     exists_congr fun s => and_congr_left fun _ => reach_iff (h.1.1 g hg) s
 

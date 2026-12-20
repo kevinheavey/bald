@@ -17,8 +17,14 @@ the joint input once.
 
 [DynOrder](../verification/DynOrder.lean) models the two cursors in
 [write_dynamic_impl](../crates/bald-output-dyn-relocs/src/lib.rs).
-The relative run contains the files' relative sites followed by the GOT
-relative sites. The symbolic run starts with imports, TLS and authenticated
+The relative run normally puts the files' relative sites before the GOT.
+In GNU x86-64 and x32 modes, a scripted GOT goes first with `-z nocombreloc`
+and no input relocation layout. Input-only claims skip the GOT.
+[OrderSort](../verification/aeneas/control/OrderSort.lean) checks the
+selection conditions and both write orders against the extracted control
+graph. It uses the same `relativeRuns` as the pool model. The pool takes
+the computed GOT-first flag as an input. The symbolic run starts with
+imports, TLS and authenticated
 GOT records. File symbolic and thread-pointer sites follow, then
 authenticated data, indirect relatives, IFUNC and authenticated resolver
 records. Input-only script claims omit the appropriate global streams.

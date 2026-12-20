@@ -17,7 +17,7 @@ theorem Rows.missing (r : Rows b 8 o n ts) (missing : ts.lookup k = none) :
     Directory.slot (bytes b) k o n = none := by
   induction r with
   | stop h =>
-    rw [Directory.slot,if_pos (show fetch 8 false (bytes b) _ = 0 from h)]
+    rw [Directory.slot,ite_eq_left (show fetch 8 false (bytes b) _ = 0 from h)]
   | @next a n xs live _ _ ih =>
     have no : ∀ (y x : Nat), ((x,y)::xs).lookup k = none → x ≠ k ∧ xs.lookup k = none := by
       intro y x h
@@ -30,7 +30,7 @@ theorem Rows.missing (r : Rows b 8 o n ts) (missing : ts.lookup k = none) :
     obtain ⟨ne,rest⟩ := no _ _ missing
     have neq : fetch 8 false (bytes b) a ≠ k := ne
     have nz : fetch 8 false (bytes b) a ≠ 0 := live
-    rw [Directory.slot,if_neg nz,if_neg neq]
+    rw [Directory.slot,ite_eq_right nz,ite_eq_right neq]
     exact ih rest
 
 def rawReader (b : ByteArray) (e : Parsed) :=
@@ -45,7 +45,7 @@ theorem absent (ok : parse b = .ok e) (w : e.width = 8) (abs : e.relr = none) (k
   rw [abs,TableSpec] at spec
   have miss : (region e).locate (bytes b) 36 = none := rs.missing spec.1
   have h : tableMir (rawReader b e) = some .missing := by
-    simp only [tableMir, rawReader, raw, Option.bind_eq_bind, Option.some_bind, tagsMir, miss]
+    simp only [tableMir, rawReader, raw, Option.bind_eq_bind, Option.bind_some, tagsMir, miss]
     rfl
   exact ⟨h,by rw [relativesMir,h]; rfl⟩
 
@@ -97,7 +97,7 @@ private theorem actual (m : Manifest b e fs) {f : Mixed.Field} (hf : f ∈ impli
   rw [readField] at signedValue
   have isImplicit : f.kind = .implicit := eq_of_beq implicit
   have v : number b off 8 = f.addend := by simpa [isImplicit] using signedValue
-  simp only [memory,toMap,layout,if_pos site,offset,(mapRange_sound eq).1,Option.getD_some]
+  simp only [memory,toMap,layout,ite_eq_left site,offset,(mapRange_sound eq).1,Option.getD_some]
   exact v
 
 theorem signed_records (ok : audit b fs true true anchor = .ok (e,out))

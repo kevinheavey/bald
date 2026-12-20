@@ -26,7 +26,7 @@ def auditHistory : IO Unit := do
   repeat
     let line ← stdin.getLine
     if line.isEmpty then break
-    let route :: out :: freshPath :: dir :: args := line.trim.splitOn " "
+    let route :: out :: freshPath :: dir :: args := line.trimAscii.toString.splitOn " "
       | throw (IO.userError "missing output")
     let invocation ← snapshot dir args
     let b ← IO.FS.readBinFile out

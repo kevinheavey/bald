@@ -1,3 +1,4 @@
+import IndexedList
 import DynBackend
 open Relr Relr.Elf Relr.Dynamic Portable Backend Wire
 
@@ -85,7 +86,7 @@ private def compareLink (a : Arch) (obj disk : ByteArray) : Except String (List 
   need (rs.length == 2 && expected.length == span.size &&
     Store.read (bytes disk) span.base span.size == expected) "output records"
   let mut edits := []
-  for (i,r) in rs.enum do
+  for (i,r) in rs.indexed do
     let implicitByte := if t.rel then
         (Mapping.mapRange image.hdr.dir.ss disk.size r.site w).getD disk.size
       else span.base+i*(layout a).step+2*w

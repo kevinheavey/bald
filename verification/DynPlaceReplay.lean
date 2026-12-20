@@ -1,3 +1,4 @@
+import IndexedList
 import DynPlaceImage
 import DynFlowInput
 
@@ -58,7 +59,7 @@ private def plans (b : ByteArray) (lld relro : Bool) (policy : Nat) :
   let cur : Cursor := if policy == 3 then ⟨0,head⟩ else ⟨q,0⟩
   let some ls := loads 4096 cur groups | throw "plan rejected"
   let ls := if policy == 2 then physical 4096 0x500000 ls else ls
-  let fields := (names.map Flow.Input.string).zip (groups.bind Group.sections)
+  let fields := (names.map Flow.Input.string).zip (groups.flatMap Group.sections)
   let exported := fields.map fun (n,s) => (n,if lld && n == Flow.Input.string ".tdata" then original else s)
   return (ls,exported,count)
 
@@ -76,7 +77,7 @@ private def matchesPlan (b : ByteArray) (ls : List Load) (xs : List (NameBytes �
     let want := [l.flags,l.f,l.v,l.p,l.bytes,l.mem,4096]
     need (got == want) s!"LOAD {got} expected {want}"
     edits := [p+8,p+16,p+24,p+32,p+40] ++ edits
-  let rows := ls.bind Load.rows
+  let rows := ls.flatMap Load.rows
   let tls := ((xs.map Prod.snd).zip rows).map view
   let some h := TlsLayout.Mir.layout lld tls | throw "missing TLS"
   let [header] := ((List.range count).map fun i => 64+i*56).filter fun p => u p 4 == 7
@@ -104,9 +105,9 @@ private def matchesPlan (b : ByteArray) (ls : List Load) (xs : List (NameBytes �
 
 def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "missing fixture directory")
-  let lines := (← IO.FS.readFile (dir ++ "/probe")).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile (dir ++ "/probe")).trimAscii.toString.splitOn "\n"
   if lines.length != 16384 then throw (IO.userError "missing cases")
-  for (i,line) in lines.enum do
+  for (i,line) in lines.indexed do
     let some (bits::k::result) := (line.splitOn " ").mapM String.toNat?
       | throw (IO.userError "bad result line")
     if bits*4+k != i || k ≥ 4 || result != probe bits k then

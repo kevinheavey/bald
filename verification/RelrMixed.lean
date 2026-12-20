@@ -124,7 +124,7 @@ private theorem no_visit (w bias p : Nat) (ops : List Action) (m : Memory)
     simp only [List.map_cons, List.mem_cons, not_or] at h
     obtain ⟨a,b⟩ := ih (eval w bias m x) h.2
     simp only [visits] at a
-    simp [visits, List.count_cons, h.1, Ne.symm h.1, a, b, eval]
+    simp [visits, h.1, Ne.symm h.1, a, b, eval]
 
 private theorem one_visit (w bias : Nat) (ops : List Action) (m : Memory) (a : Action)
     (distinct : (ops.map Action.site).Nodup) (h : a ∈ ops) :
@@ -137,13 +137,13 @@ private theorem one_visit (w bias : Nat) (ops : List Action) (m : Memory) (a : A
     rcases List.mem_cons.mp h with rfl | h
     · obtain ⟨c,v⟩ := no_visit w bias a.site xs (eval w bias m a) miss
       simp only [visits] at c
-      simp [visits, List.count_cons, c, v, eval]
+      simp [visits, c, v, eval]
     · have ne : a.site ≠ x.site := by
         intro same
         exact miss (List.mem_map.mpr ⟨a, h, same⟩)
       obtain ⟨c,v⟩ := ih (eval w bias m x) tail h
       simp only [visits] at c
-      simp [visits, List.count_cons, c, v, eval, ne, Ne.symm ne]
+      simp [visits, c, v, eval, ne, Ne.symm ne]
 
 def Exact (w bias : Nat) (read : Nat → Option Nat) (fs : List Field) (ops : List Action) : Prop :=
   let m := fun p => (read p).getD 0
@@ -186,7 +186,7 @@ theorem exact (w : Nat) (hw : 0 < w) (read : Nat → Option Nat) (fs : List Fiel
         have val := b.resolve_left (by simp [k])
         have result := no_visit w bias f.site schedule m miss
         rw [init, val] at result
-        simpa only [intended, k, if_true] using result
+        simpa only [intended, k, ite_true] using result
       | implicit =>
         simp only [k] at a
         have val := b.resolve_left (by simp [k])

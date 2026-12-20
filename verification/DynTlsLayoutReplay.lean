@@ -76,7 +76,7 @@ def main (args : List String) : IO Unit := do
     let .ok sites := inspect b | throw (IO.userError s!"{label}: {repr (inspect b)}")
     for p in sites do
       if hi : p < b.size then
-        let bad := b.set ⟨p,hi⟩ (b[p] ^^^ 1)
+        let bad := b.set p (b[p] ^^^ 1) hi
         if let .ok _ := inspect bad then throw (IO.userError s!"accepted mutated {label} at {p}")
         count := count+1
       else throw (IO.userError "control outside output")

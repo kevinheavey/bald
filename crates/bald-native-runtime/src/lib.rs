@@ -425,6 +425,18 @@ fn run(
                 || pool::threads(worker_environment, parsed.common.threads) <= 4);
         let allow_automatic_route =
             elf_input && pool::allows_automatic_route(worker_environment, parsed.common.threads);
+        // Register before pricing. Otherwise the quicker census can
+        // miss a link that started alongside it and take the performance CPUs.
+        #[cfg(target_os = "linux")]
+        let hybrid_pool = allow_automatic_route
+            && one_shot
+            && parsed.common.inputs.len() >= 64
+            && parsed.elf.optimization.emulation.or(elf_arch) == Some(ElfArch::X86_64)
+            && bald_pool_topology::linux_hybrid_host();
+        #[cfg(target_os = "linux")]
+        if hybrid_pool {
+            bald_exiting::register_linking();
+        }
         let workers = parsed.common.threads.or(worker_environment.threads());
         let mut pricing =
             pool::StartupPricing::new(&parsed.common.inputs, workers.filter(|_| one_shot && elf_input && !defer_pool));
@@ -472,20 +484,13 @@ fn run(
         let sizes =
             estimate::placement_sizes_known(&parsed.common.inputs, full_input_bytes, input_estimate, pe, priced);
         bald_jobserver::JobSlots::place(one_shot && automatic_width, sizes);
+        let count = parsed.common.inputs.len();
+        let output = &parsed.common.output;
         if allow_automatic_route && one_shot && parsed.elf.output_kind.is_shared() && parsed.elf.layout.gc_sections {
-            parsed.common.threads = pool::fresh_hybrid_gc_shared_workers(
-                parsed.common.inputs.len(),
-                full_input_bytes,
-                &parsed.common.output,
-            );
+            parsed.common.threads = pool::fresh_hybrid_gc_shared_workers(count, full_input_bytes, output);
         }
         let sized_threads = parsed.common.threads.or_else(|| {
-            pool::full_input_single_workers_for_output(
-                worker_environment,
-                full_input_bytes,
-                parsed.common.inputs.len(),
-                &parsed.common.output,
-            )
+            pool::full_input_single_workers_for_output(worker_environment, full_input_bytes, count, output)
         });
         if one_shot && elf_input && full_input_bytes.is_none() {
             pricing.advise_serial(sized_threads.or(worker_environment.threads()));
@@ -495,23 +500,10 @@ fn run(
                 .then(|| {
                     (allow_automatic_route && !estimate.small_dynamic_link)
                         .then(|| {
-                            pool::automatic_route(
-                                worker_environment,
-                                sized_threads,
-                                parsed.common.inputs.len(),
-                                estimate.bytes,
-                                &parsed.common.output,
-                            )
+                            pool::automatic_route(worker_environment, sized_threads, count, estimate.bytes, output)
                         })
                         .flatten()
-                        .or_else(|| {
-                            pool::explicit_wide_route(
-                                worker_environment,
-                                sized_threads,
-                                parsed.common.inputs.len(),
-                                estimate.bytes,
-                            )
-                        })
+                        .or_else(|| pool::explicit_wide_route(worker_environment, sized_threads, count, estimate.bytes))
                 })
                 .flatten()
         });
@@ -529,6 +521,10 @@ fn run(
         );
         let link_storage = link_storage.value();
         let job_slots = (one_shot && automatic_width).then(|| bald_jobserver::JobSlots::join_build(sizes)).flatten();
+        #[cfg(target_os = "linux")]
+        if hybrid_pool && let Some(workers) = sized_threads {
+            bald_pool_topology::TopologySnapshot::prefer_performance_cores_for_pool(workers);
+        }
         let initial_pool = if let Some(route) = pe_route {
             pool::build(worker_environment, Some(route.bootstrap_workers)).map(Some)
         } else if fixed_macho_pool && !defer_pool {

@@ -1,3 +1,4 @@
+import IndexedList
 import LinkPipeline
 
 /-! Recognize the complete ordered observation stream for a static invocation.
@@ -80,7 +81,7 @@ def header (v : Invocation) (r : LinkInputs.Report) : List String :=
 The file table has input order, which can differ from archive demand order. -/
 def ordinals (i : LinkResolve.Input) (skip : Nat) : List Nat :=
   let files := i.regular.drop skip ++ i.archive
-  (files.enum.filter (fun p => (LinkResolve.select i).contains p.2)).map Prod.fst
+  (files.indexed.filter (fun p => (LinkResolve.select i).contains p.2)).map Prod.fst
 
 def units (r : LinkInputs.Report) (i : LinkResolve.Input) : List String :=
   let selected := ordinals i r.source.setting.toList.length

@@ -14,7 +14,7 @@ private def acceptCommit : Trace := [.accepted, .finish, .success]
 failures. A committed invocation never asks to roll back. -/
 theorem runtime_exact :
     Mir.runtime = [[.backendError, .rollback, .abandon, .failure], [.earlyError]] ++
-      [[Event.linked], [.linked, .dependencies]].bind (fun p =>
+      [[Event.linked], [.linked, .dependencies]].flatMap (fun p =>
         [p ++ [.complete, .err] ++ reject,
          p ++ [.complete, .ok, .commit] ++ acceptCommit,
          p ++ [.complete, .ok, .commit] ++ reject]) := by
@@ -30,7 +30,7 @@ theorem complete_before_commit :
 /-- Compose the dependency write error with the runtime via the returned
 Result. Both ways of reaching completion give the same recovery suffix. -/
 def dependencyFailures : List Trace :=
-  (Mir.complete.filter (·.contains .dependencyError)).bind fun c =>
+  (Mir.complete.filter (·.contains .dependencyError)).flatMap fun c =>
     (Mir.runtime.filter fun w => w.contains .complete &&
       w.contains (if c.getLast? == some .failure then .err else .ok)).map fun w =>
         c ++ w.dropWhile (· != .complete)
@@ -84,7 +84,7 @@ place. The same visible removal step can yield either outcome. -/
 theorem rollback_effect {α : Type} (old new : α) :
     (Mir.remove.filter (·.contains .staged)).map (applyRollback (some old) none) = [some old] ∧
     (Mir.remove.filter (·.contains .removeOutput)).map (applyRollback (some new) none) = [none] ∧
-    ((Mir.restore.filter (·.contains .restore)).bind fun restore =>
+    ((Mir.restore.filter (·.contains .restore)).flatMap fun restore =>
       (Mir.remove.filter (·.contains .removeOutput)).map
         (applyRollback (some new) (some (old, restore)))) = [some old] := by
   rw [rollback_guards.1, rollback_guards.2.1, rollback_guards.2.2]
@@ -110,11 +110,11 @@ theorem distinct_writes :
 /-- Compose a successful patch preparation with the identity publication
 step. The only legal input to seal is a settled, prepared transaction. -/
 def markerPaths : List Trace :=
-  Mir.prepare.bind fun prep =>
+  Mir.prepare.flatMap fun prep =>
     (Mir.patch.filter fun p => p.contains .prepareIfOpen &&
-      p.contains (if prep.getLast? == some .ready then .ready else .failed)).bind fun patch =>
+      p.contains (if prep.getLast? == some .ready then .ready else .failed)).flatMap fun patch =>
         if patch.contains .seal then
-          (Mir.sealPatch.filter (·.contains .writeMarker)).bind fun s =>
+          (Mir.sealPatch.filter (·.contains .writeMarker)).flatMap fun s =>
             Mir.marker.map (fun m => prep ++ patch.drop 4 ++ s ++ m)
         else []
 
@@ -156,9 +156,9 @@ theorem withdrawal (cache partialValue : Nat → Nat) (written : Nat → Bool) :
 /-- Inline the rollback and key withdrawal calls on a dependency failure,
 specializing to fast completion and an opened cache file. -/
 def fastRecovery (w rollback : Trace) : List Trace :=
-  (Mir.abandon.filter (·.contains .fast)).bind fun a =>
+  (Mir.abandon.filter (·.contains .fast)).flatMap fun a =>
     (Mir.disown.filter (·.contains .ok)).map fun disown =>
-      w.bind fun e => match e with
+      w.flatMap fun e => match e with
         | .rollback => rollback
         | .abandon => a ++ (if a.contains .withdraw then disown else [])
         | _ => [e]

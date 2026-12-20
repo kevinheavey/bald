@@ -10,12 +10,12 @@ theorem predicate (ids : List Nat) (key i : Nat) :
   cases h : ids[i]? with
   | none =>
     have le := List.getElem?_eq_none_iff.mp h
-    simp [invoke,steps,tick,machine,prior,applyAll,stmt,set,blank,take,copy,getSize,jump,List.lookup_cons,List.lookup_nil,
+    simp [invoke,steps,tick,machine,prior,applyAll,stmt,set,take,copy,getSize,jump,
       Nat.not_lt.mpr le]
   | some d =>
-    have lt := (List.getElem?_eq_some.mp h).1
-    simp [invoke,steps,tick,machine,prior,applyAll,stmt,set,blank,take,copy,getSize,jump,List.lookup_cons,List.lookup_nil,
-      lt,h]
+    obtain ⟨lt,rfl⟩ := List.getElem?_eq_some_iff.mp h
+    simp [invoke,steps,tick,machine,prior,applyAll,stmt,set,take,copy,getSize,jump,
+      lt]
 
 def seen (ids : List Nat) (key : Nat) (acc : List Nat) :=
   acc.any fun j => ids[j]? == some key
@@ -55,21 +55,21 @@ theorem begin_loop (ids : List Nat) (used : Nat → Bool) (n : Nat) :
 
 theorem finish {ids used n acc f} (r : Ready ids used n n acc f) :
     ∃ g, runFrom 3 3 f = .stopped g ∧ g 0 = .ids acc := by
-  simp [runFrom,steps,tick,vm,machine,retain,applyAll,stmt,set,take,copy,getSize,jump,List.lookup_cons,List.lookup_nil,
+  simp [runFrom,steps,tick,vm,machine,retain,applyAll,stmt,set,take,copy,jump,
     r.cur,r.vec]
 
 theorem enter {ids used n i acc f key} (r : Ready ids used n i acc f)
     (lt : i < n) (fits : i < 2^32) (hit : ids[i]? = some key) :
     ∃ g, runFrom 5 3 f = .pending 10 g ∧ Ready ids used n (i+1) acc g ∧
       g 13 = .size key ∧ g 16 = .size i ∧ g 17 = .flag (used i) := by
-  have ok := (List.getElem?_eq_some.mp hit).1
-  simp [runFrom,steps,tick,vm,machine,retain,applyAll,stmt,set,take,copy,getSize,jump,List.lookup_cons,List.lookup_nil,
-    r.cur,r.vec,r.idsEq,r.uses,lt,fits,hit,ok,guard,Nat.mod_eq_of_lt fits]
+  obtain ⟨ok,rfl⟩ := List.getElem?_eq_some_iff.mp hit
+  simp [runFrom,steps,tick,vm,machine,retain,applyAll,stmt,set,copy,getSize,jump,List.lookup_cons,
+    r.cur,r.idsEq,r.uses,lt,fits,ok,guard,Nat.mod_eq_of_lt fits]
   constructor <;> simp [set,r.uses,r.idsEq,r.vec]
 
 theorem exhausted {ids used n i acc f} (r : Ready ids used n i acc f)
     (lt : i < n) (endIds : ids.length ≤ i) : runFrom 3 3 f = .fault := by
-  simp [runFrom,steps,tick,vm,machine,retain,applyAll,stmt,set,take,copy,getSize,jump,List.lookup_cons,List.lookup_nil,
+  simp [runFrom,steps,tick,vm,machine,retain,applyAll,stmt,set,getSize,jump,List.lookup_cons,
     r.cur,r.idsEq,lt,Nat.not_lt.mpr endIds]
 
 theorem test_used {ids used n i acc f key} (r : Ready ids used n (i+1) acc f)
@@ -77,14 +77,13 @@ theorem test_used {ids used n i acc f key} (r : Ready ids used n (i+1) acc f)
     (valid : ∀ j ∈ acc, j < ids.length) :
     ∃ g, runFrom 4 10 f = .pending 14 g ∧ Ready ids used n (i+1) acc g ∧
       g 16 = .size i ∧ g 19 = .flag (seen ids key acc) := by
-  simp [runFrom,steps,tick,vm,machine,retain,applyAll,stmt,set,take,copy,getSize,jump,List.lookup_cons,List.lookup_nil,
-    r.cur,r.vec,r.idsEq,r.uses,k,d,yes,prior_checked key valid]
+  simp [runFrom,steps,tick,vm,machine,retain,applyAll,stmt,set,take,copy,jump,List.lookup_cons,List.lookup_nil,r.vec,r.idsEq,k,d,yes,prior_checked key valid]
   constructor <;> simp [set,r.uses,r.idsEq,r.vec,r.cur]
 
 theorem push {ids used n i acc f} (r : Ready ids used n (i+1) acc f)
     (d : f 16 = .size i) (no : f 19 = .flag false) :
     ∃ g, runFrom 3 14 f = .pending 3 g ∧ Ready ids used n (i+1) (acc ++ [i]) g := by
-  simp [runFrom,steps,tick,vm,machine,retain,applyAll,stmt,set,take,copy,getSize,jump,List.lookup_cons,List.lookup_nil,
+  simp [runFrom,steps,tick,vm,machine,retain,applyAll,stmt,set,jump,
     r.vec,d,no]
   constructor <;> simp [set,r.uses,r.idsEq,r.cur]
 

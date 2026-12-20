@@ -87,45 +87,84 @@ private def sortArgs (pc : Nat) (p : String) (lld combine : Arg) := Id.run do
     | return false
   return x == lld && y == combine
 
+private def gotFields := Id.run do
+  let some (.construct ty none [.move "_203" .other]) := at? data_fn_writeDynamic 56 "_202"
+    | return false
+  let some (.construct info none (.move "_194" .bool :: _)) := at? data_fn_writeDynamic 75 "_193"
+    | return false
+  return ty.startsWith "bald_output_dyn::write_dynamic::{closure#7}<" &&
+    info.startsWith "bald_output_dyn_records::context::RelocationInfo<"
+
+theorem gotOrder :
+    gotFields &&
+    writes data_fn_writeDynamic [
+      (50,"_195",.use (.copy "(*_48).lld" .bool)), (51,"_196",.use (.copy "(*_48).no_combreloc" .bool)),
+      (52,"_198",.use (.copy "_12" .other)),
+      (52,"_197",.call "bald_elf_types::{bald_elf_types::Arch}::is_x86_64" [.move "_198" .other]),
+      (54,"_200",.other "&(*_49).input_relocations"),
+      (54,"_199",.call "core::option::{core::option::Option<T>}::is_none" [.move "_200" .other]),
+      (56,"_201",.use (.copy "(*_8).synthetic.got_sec" .other)),
+      (56,"_194",.call "core::option::{core::option::Option<T>}::is_some_and"
+        [.move "_201" .other,.move "_202" .other]),
+      (60,"_194",.use (.bool false))] &&
+    writes data_fn_relative [(27,"_50",.use (.constant "const INPUT_ONLY")),
+      (28,"_51",.use (.copy "_6.got_first" .bool)),(67,"_112",.use (.constant "const INPUT_ONLY")),
+      (68,"_113",.use (.copy "_6.got_first" .bool))] := by
+  decide +kernel
+
 theorem callers :
-    sortArgs 143 "_325" (.bool false) (.bool true) &&
-    sortArgs 172 "_374" (.move "_395" .bool) (.move "_396" .bool) &&
-    sortArgs 192 "_439" (.bool false) (.bool true) &&
-    sortArgs 212 "_472" (.bool false) (.move "_494" .bool) &&
-    writes data_fn_writeDynamic [(172,"_395",.use (.copy "(*_48).lld" .bool)),
-      (172,"_397",.use (.copy "(*_48).no_combreloc" .bool)),(172,"_396",.not (.move "_397" .bool)),
-      (212,"_495",.use (.copy "(*_48).no_combreloc" .bool)),(212,"_494",.not (.move "_495" .bool))] := by
+    sortArgs 154 "_335" (.bool false) (.bool true) &&
+    sortArgs 183 "_384" (.move "_405" .bool) (.move "_406" .bool) &&
+    sortArgs 203 "_449" (.bool false) (.bool true) &&
+    sortArgs 223 "_482" (.bool false) (.move "_504" .bool) &&
+    writes data_fn_writeDynamic [(183,"_405",.use (.copy "(*_48).lld" .bool)),
+      (183,"_407",.use (.copy "(*_48).no_combreloc" .bool)),(183,"_406",.not (.move "_407" .bool)),
+      (223,"_505",.use (.copy "(*_48).no_combreloc" .bool)),(223,"_504",.not (.move "_505" .bool))] := by
   decide +kernel
 
 def regions : IO Unit := do
   require fn_dynamic [(31,"::write_pie_relative"),(49,"::write_pie_relative"),(83,"::check_end"),
     (392,"::write_pie_relative")]
-  require fn_relative [(28,"::put_relocation_runs")]
+  require fn_relative [(29,"::write_relative"),(47,"::put_relocation_runs"),(69,"::write_relative")]
+  require fn_writeDynamic7Once [(1,".script_command"),(1,"::is_some")]
+  -- GOT-first applies only to GNU, -z nocombreloc, x86-64, no
+  -- input relocation layout and a scripted GOT. Check the preconditions
+  -- for consulting the section, then both orders and the input-only case.
+  decisions "scripted GOT" fn_writeDynamic 4
+    (fun b => [(50,bit (b 0)),(51,bit (b 1)),(53,bit (b 2)),(55,bit (b 3))])
+    (fun b => Mir.consultGot (b 0) (b 1) (b 2) (b 3))
+    [(56,"::is_some_and",true),(60,"false",false)] {entry := 50,stop := [61]} [50,51,53,55]
+  sequences "relative GOT" fn_relative 2
+    (fun b => [(27,bit (b 0)),(28,bit (b 1)),(31,"Continue"),(49,"Continue"),
+      (67,bit (b 0)),(68,bit (b 1)),(71,"Continue")])
+    (fun b => Mir.relativeRuns (b 0) (b 1) [false] [true])
+    [(29,"::write_relative",true),(47,"::put_relocation_runs",false),(69,"::write_relative",true)]
+    {entry := 27,stop := [74]} [27,28,67,68]
   require fn_runs [(33,"::write_runs")]
   require fn_checkEnd [(0,"::expected_end"),(5,"::not")]
   decisions "check prefix" fn_checkEnd 2
     (fun b => [(3,residual (b 0)),(6,bit (b 1))])
     (fun b => !b 0 && !b 1)
     [(12,"::Err",false),(14,"::Ok",true),(15,"::from_residual",false)] {} [3,6]
-  require fn_writeDynamic [(130,".no_combreloc"),(156,".lld"),(181,"::span"),
-    (205,"::filter"),(212,"::sort"),(273,"::swap_tables")]
-  require fn_writeDynamic12Once [(2,"::joined")]
-  require fn_writeDynamic15Mut [(0,"::has_ifunc")]
-  require fn_writeDynamic17Mut [(0,"::has_ifunc")]
-  require fn_writeDynamic18Once [(1,"::is_nobits")]
+  require fn_writeDynamic [(141,".no_combreloc"),(167,".lld"),(192,"::span"),
+    (216,"::filter"),(223,"::sort"),(284,"::swap_tables")]
+  require fn_writeDynamic13Once [(2,"::joined")]
+  require fn_writeDynamic16Mut [(0,"::has_ifunc")]
+  require fn_writeDynamic18Mut [(0,"::has_ifunc")]
+  require fn_writeDynamic19Once [(1,"::is_nobits")]
   sequences "join" fn_writeDynamic 2
-    (fun b => [(130,bit (!b 0)),(133,arm (b 1) "Some" "*"),(136,"Continue"),(139,"Continue")])
-    (fun b => if b 0 && b 1 then [true] else []) [(143,"::sort",true)]
-    {entry := 130,stop := [151]} [130,133]
+    (fun b => [(141,bit (!b 0)),(144,arm (b 1) "Some" "*"),(147,"Continue"),(150,"Continue")])
+    (fun b => if b 0 && b 1 then [true] else []) [(154,"::sort",true)]
+    {entry := 141,stop := [162]} [141,144]
   sequences "pool" fn_writeDynamic 3
-    (fun b => [(155,arm (b 0) "Some" "*"),(156,bit (b 1)),(159,bit (b 2))])
-    (fun b => if b 0 && (b 1 || b 2) then [true] else []) [(172,"::sort",true)]
-    {entry := 155,stop := [175]} [155,156,159]
+    (fun b => [(166,arm (b 0) "Some" "*"),(167,bit (b 1)),(170,bit (b 2))])
+    (fun b => if b 0 && (b 1 || b 2) then [true] else []) [(183,"::sort",true)]
+    {entry := 166,stop := [186]} [166,167,170]
   sequences "span and section" fn_writeDynamic 3
-    (fun b => [(175,arm (b 0) "Some" "*"),(178,bit (b 1)),(182,arm (b 2) "Some" "*"),
-      (185,"Continue"),(188,"Continue")])
+    (fun b => [(186,arm (b 0) "Some" "*"),(189,bit (b 1)),(193,arm (b 2) "Some" "*"),
+      (196,"Continue"),(199,"Continue")])
     (fun b => if b 0 && b 1 then (if b 2 then [true,false] else [false]) else [])
-    [(192,"::sort",true),(200,"::into_iter",false)] {entry := 175,stop := [200,217]} [175,178,182]
+    [(203,"::sort",true),(211,"::into_iter",false)] {entry := 186,stop := [211,228]} [186,189,193]
 
 end OrderSort
 
@@ -133,4 +172,4 @@ def main : IO Unit := do
   OrderSort.partition
   OrderSort.runs
   OrderSort.regions
-  IO.println "Checked stable relocation sort paths, count/scatter steps, prefix checks and callers."
+  IO.println "Checked stable relocation sort paths, count/scatter steps, prefix checks, GOT order and callers."

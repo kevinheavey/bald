@@ -30,7 +30,7 @@ theorem padding_first (x : Nat) (q : Request) (small : x < bound) :
     obtain ⟨eq,log⟩ := of_decide_eq_true pow
     have dvd : q.a ∣ bound := by rw [eq]; exact Nat.pow_dvd_pow 2 (by omega)
     have mod : ((bound - x) % bound) &&& (q.a - 1) = (bound - x) % q.a := by
-      rw [← Nat.mod_mod_of_dvd (bound - x) dvd,eq,Nat.and_pow_two_is_mod]
+      rw [← Nat.mod_mod_of_dvd (bound - x) dvd,eq,Nat.and_two_pow_sub_one_eq_mod]
     rw [mod]
     apply first_of_close (by omega)
     · rw [Nat.add_comm,Nat.mod_add_mod,Nat.sub_add_cancel (Nat.le_of_lt small),Nat.mod_eq_zero_of_dvd dvd]
@@ -52,16 +52,16 @@ remainder bits. The operand reaching this block passed checked_add. -/
 theorem mask_down {x a : Nat} (small : x < bound) (pow : power a) :
     x &&& ((bound - 1) ^^^ (a - 1)) = x - x % a := by
   obtain ⟨eq,_⟩ := of_decide_eq_true pow
-  rw [bound,Nat.and_xor_distrib_left,Nat.and_pow_two_identity small,eq,Nat.and_pow_two_is_mod]
+  rw [bound,Nat.and_xor_distrib_left,Nat.and_two_pow_sub_one_of_lt_two_pow small,eq,Nat.and_two_pow_sub_one_eq_mod]
   let n := a.log2
   have decomp : 2 ^ n * (x / 2 ^ n) + x % 2 ^ n = x := Nat.div_add_mod _ _
   have high : x - x % 2 ^ n = 2 ^ n * (x / 2 ^ n) := by omega
   rw [high]
   apply Nat.eq_of_testBit_eq
   intro i
-  have h := Nat.testBit_mul_pow_two_add (x / 2 ^ n) (Nat.mod_lt x (Nat.two_pow_pos n)) i
+  have h := Nat.testBit_two_pow_mul_add (x / 2 ^ n) (Nat.mod_lt x (Nat.two_pow_pos n)) i
   rw [decomp] at h
-  rw [Nat.testBit_xor,Nat.testBit_mul_pow_two,h]
+  rw [Nat.testBit_xor,Nat.testBit_two_pow_mul,h]
   by_cases low : i < n
   · simp [low,Nat.not_le_of_lt low,n]
   · have top := Nat.le_of_not_lt low
@@ -87,7 +87,7 @@ theorem aligned_exact (x : Nat) (q : Request) (small : x < bound) :
     rw [← h]
     split
     · rename_i low
-      rw [if_pos (by omega), mask_down low pow]
+      rw [ite_eq_left (by omega), mask_down low pow]
     · rename_i high
       have ge : bound ≤ y - y % q.a := by
         by_cases g : bound ≤ y - y % q.a
@@ -96,11 +96,11 @@ theorem aligned_exact (x : Nat) (q : Request) (small : x < bound) :
           (Nat.mod_eq_zero_of_dvd dvd) (by omega)
         have := d.2.2 _ (Nat.le_refl _) (floor_aligned y q.a)
         omega
-      rw [if_neg (by omega)]
+      rw [ite_eq_right (by omega)]
   · split
     · rename_i zero
       subst x
-      rw [← uniq 0 (first_of_close (by omega) (by simp) (by omega)),if_pos small]
+      rw [← uniq 0 (first_of_close (by omega) (by simp) (by omega)),ite_eq_left small]
     · have lt := Nat.mod_lt (x-1) pos
       have h := uniq _ (first_of_close (x := x) (a := q.a) (p := x-1-(x-1)%q.a+q.a)
         (by omega) (by rw [Nat.add_mod_right,floor_aligned]) (by omega))
@@ -115,14 +115,14 @@ theorem cursor_exact (q : Request) (c : Cursor) (ok : c.next ≤ c.stop) (endOK 
   constructor
   · rintro no ⟨p,low,aligned,hi⟩
     have := first p low aligned
-    rw [if_pos (by omega),advance,if_pos (by omega)] at no
+    rw [ite_eq_left (by omega),advance,ite_eq_left (by omega)] at no
     contradiction
   · intro no
     have high : c.stop < c.next + padding c.next q.a + q.size := by
       apply Nat.lt_of_not_ge; intro h
       exact no ⟨_,lo,d,by omega⟩
     split
-    · rw [advance,if_neg (by omega)]
+    · rw [advance,ite_eq_right (by omega)]
     · rfl
 
 theorem cursor_safe (q : Request) (c : Cursor) (ok : c.next ≤ c.stop) (endOK : c.stop < bound) :
@@ -133,12 +133,12 @@ theorem cursor_safe (q : Request) (c : Cursor) (ok : c.next ≤ c.stop) (endOK :
   have small : c.next < bound := by omega
   rw [Mir.append,aligned_exact _ _ small]
   by_cases h : c.next + padding c.next q.a < bound
-  · rw [if_pos h,advance]
+  · rw [ite_eq_left h,advance]
     by_cases hi : c.next + padding c.next q.a + q.size ≤ c.stop
-    · rw [if_pos (by omega)]
+    · rw [ite_eq_left (by omega)]
       exact ⟨padding_first _ q small,rfl,hi,rfl⟩
-    · rw [if_neg (by omega)]
-  · rw [if_neg h]
+    · rw [ite_eq_right (by omega)]
+  · rw [ite_eq_right h]
     rfl
 
 def Safe (q : Request) (r : Room) (s : Cut) :=
@@ -162,7 +162,7 @@ theorem room_exact (q : Request) (r : Room) (ok : r.start + r.size < bound) :
   constructor
   · rintro no ⟨p,l,a,h⟩
     have := first p l a
-    rw [place,if_neg (by omega),split,if_neg (by omega),if_neg (by omega)] at no
+    rw [place,ite_eq_right (by omega),split,ite_eq_right (by omega),ite_eq_right (by omega)] at no
     contradiction
   · intro no
     cases cut : place q r with
@@ -249,7 +249,7 @@ theorem search_eq (q : Request) (xs : List Room) : search q xs = scan q xs := by
         split at h
         · contradiction
         simp [eligible]; omega
-      simp [scan,candidates,List.filter_cons,yes,limit,List.findSome?,h]
+      simp [scan,candidates,yes,limit,h]
 
 def take (b : Bucket) (q : Request) : Option Cut × Bucket :=
   if b.miss = some q then (none,b)
@@ -300,7 +300,7 @@ private theorem find_append (q : Request) (xs ys : List Room) :
     cases h : place q x <;> simp [List.findSome?,h,ih]
 
 theorem own_eq (q : Request) (bs : List Bucket) (ok : ∀ b ∈ bs, Valid b) :
-    (own q bs).1 = (bs.bind fun b => candidates q b.rooms).findSome? (place q) ∧
+    (own q bs).1 = (bs.flatMap fun b => candidates q b.rooms).findSome? (place q) ∧
     ∀ b ∈ (own q bs).2, Valid b := by
   induction bs with
   | nil => simp [own]
@@ -308,7 +308,7 @@ theorem own_eq (q : Request) (bs : List Bucket) (ok : ∀ b ∈ bs, Valid b) :
     rw [List.forall_mem_cons] at ok
     obtain ⟨chosen,valid⟩ := take_exact ok.1 q
     obtain ⟨rest,validRest⟩ := ih ok.2
-    rw [own,List.bind_cons,find_append]
+    rw [own,List.flatMap_cons,find_append]
     unfold scan at chosen
     rw [← chosen]
     cases h : take b q with
@@ -319,7 +319,7 @@ theorem own_eq (q : Request) (bs : List Bucket) (ok : ∀ b ∈ bs, Valid b) :
       · exact ⟨rfl,List.forall_mem_cons.mpr ⟨valid,ok.2⟩⟩
 
 def pool (bytes : Bool) (q : Request) (bs : List Bucket) :=
-  if bypass bytes q.size then [] else bs.bind fun b => candidates q b.rooms
+  if bypass bytes q.size then [] else bs.flatMap fun b => candidates q b.rooms
 
 def attempt (bytes : Bool) (q : Request) (bs : List Bucket) :=
   if bypass bytes q.size then (none,bs) else own q bs
@@ -369,10 +369,10 @@ theorem choice (bytes : Bool) (q : Request) (bs : List Bucket) (ok : Ready bs) :
   unfold attempt pool
   by_cases skip : bypass bytes q.size = true
   · simp [skip,Miss]
-  rw [if_neg skip,if_neg skip,(own_eq q bs (fun b m => (ok b m).1)).1]
+  rw [ite_eq_right skip,ite_eq_right skip,(own_eq q bs (fun b m => (ok b m).1)).1]
   apply first_cut
   intro r mem
-  obtain ⟨b,bm,rm⟩ := List.mem_bind.mp mem
+  obtain ⟨b,bm,rm⟩ := List.mem_flatMap.mp mem
   exact (ok b bm).2 r (List.mem_filter.mp (List.mem_of_mem_take rm)).1
 
 /-- Refusal means no allowed old room and no aligned reservation in
@@ -386,7 +386,7 @@ theorem refusal (bytes : Bool) (q : Request) (bs : List Bucket) (ok : Ready bs)
   unfold allocate
   cases h : (attempt bytes q bs).1 <;> rw [h] at witness
   · change Miss q (pool bytes q bs) at witness
-    simp only [cursor_exact q c valid endOK,witness,true_and,true_iff,iff_self]
+    simp only [cursor_exact q c valid endOK,witness,true_and,iff_self]
     intro no
     have safe := cursor_safe q c valid endOK
     have bad := (cursor_exact q c valid endOK).mpr no

@@ -78,10 +78,10 @@ theorem placement {k : Key} {a n p : Nat} {c : Chunk}
   subst c
   simp only [Safe,true_and] at fit ⊢
   by_cases d : direct a
-  · simp only [d,if_true] at fit ⊢
+  · simp only [d,ite_true] at fit ⊢
     exact ⟨by omega,Nat.le_refl _,Nat.mod_eq_zero_of_dvd
       (Nat.dvd_trans (divisor ha d) (Nat.dvd_of_mod_eq_zero align)),Nat.le_refl _,fit⟩
-  · simp only [d,Bool.false_eq_true,if_false] at fit ⊢
+  · simp only [d,Bool.false_eq_true,ite_false] at fit ⊢
     obtain ⟨lo,hi,ali⟩ := aligned a p ha
     exact ⟨by omega,lo,ali,by omega,fit⟩
 
@@ -124,7 +124,7 @@ theorem isolation {xs : Heap} (h : Reachable xs) :
     cases found : entry k a n p with
     | none => simp [found] at op
     | some c =>
-      simp only [found,Option.bind_eq_bind,Option.some_bind] at op
+      simp only [found,Option.bind_eq_bind,Option.bind_some] at op
       split at op
       · rename_i ok
         obtain ⟨ha,wa,wn,align,fit,other⟩ := ok

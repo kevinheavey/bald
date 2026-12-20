@@ -54,7 +54,7 @@ private theorem ordered_get {ss : List Span} (pw : ss.Pairwise Gap)
   obtain rfl | lt := Nat.eq_or_lt_of_le ij
   · exact Nat.le_refl _
   have g := List.pairwise_iff_getElem.mp pw i j (by omega) hj lt
-  have v := valid _ (List.getElem_mem ss i (by omega))
+  have v := valid _ (List.getElem_mem (n := i) (by omega))
   unfold Gap at g
   omega
 
@@ -98,7 +98,7 @@ private theorem search_exact (a fuel : Nat) (ss : List Span) (pw : ss.Pairwise G
         change ¬ss[k].first ≤ a at left
         let n := ss.length - k
         have plen : 0 < (ss.take n).length := by simp [n]; omega
-        have start : (ss.take n)[0].first ≤ a := by rw [← List.getElem_take ss positive (show 0 < n by omega)]; exact entry
+        have start : (ss.take n)[0].first ≤ a := by rw [List.getElem_take]; exact entry
         rw [ih (ss.take n) (pw.sublist (List.take_sublist _ _))
             (fun s hs => valid s (List.mem_of_mem_take hs)) (by simp [n]; omega) plen start]
         constructor
@@ -112,7 +112,7 @@ private theorem search_exact (a fuel : Nat) (ss : List Span) (pw : ss.Pairwise G
             unfold Hit at hit
             omega
           refine ⟨_, List.mem_iff_getElem.mpr ⟨i, by simp [n]; omega, ?_⟩, hit⟩
-          exact (List.getElem_take ss hi (show i < n by omega)).symm
+          rw [List.getElem_take]
     · cases ss with
       | nil => contradiction
       | cons s tail =>
@@ -157,13 +157,13 @@ theorem retirement_of_sorted (os : List Old) (a : Nat) (fits : a < 2^64)
     (perm : sorted.Perm (inputSpans os)) :
     contains (compact sorted) a ↔
       ∃ o ∈ os, o.present = false ∧ ∃ r ∈ o.ranges, r.start ≤ a ∧ a < r.start + r.size := by
-  have flatten : os.foldr (fun o acc => ranges o ++ acc) [] = os.bind ranges := by
+  have flatten : os.foldr (fun o acc => ranges o ++ acc) [] = os.flatMap ranges := by
     clear perm bound
-    induction os <;> simp_all [List.bind]
+    induction os <;> simp_all [List.flatMap]
   have mem (s : Span) : s ∈ sorted ↔ ∃ o ∈ os, o.present = false ∧
       ∃ r ∈ o.ranges, occupied r = some s := by
     rw [perm.mem_iff, inputSpans, flatten]
-    simp only [List.mem_filterMap, List.mem_bind, ranges]
+    simp only [List.mem_filterMap, List.mem_flatMap, ranges]
     constructor
     · rintro ⟨r,⟨o,ho,h⟩,e⟩
       cases present : o.present <;> simp [present] at h
@@ -202,7 +202,7 @@ theorem retirement_of_sorted (os : List Old) (a : Nat) (fits : a < 2^64)
     omega
   · rintro ⟨o,ho,h,r,hr,lo,hi⟩
     have ne : ¬r.size < 1 := by omega
-    refine ⟨_, (mem _).mpr ⟨o,ho,h,r,hr,by rw [occupied, if_neg ne]⟩, ?_⟩
+    refine ⟨_, (mem _).mpr ⟨o,ho,h,r,hr,by rw [occupied, ite_eq_right ne]⟩, ?_⟩
     simp only [Hit]
     omega
 
@@ -211,7 +211,7 @@ theorem retirement (os : List Old) (a : Nat) (fits : a < 2^64)
     contains (index os) a ↔
       ∃ o ∈ os, o.present = false ∧ ∃ r ∈ o.ranges, r.start ≤ a ∧ a < r.start + r.size := by
   apply retirement_of_sorted os a fits bound ((inputSpans os).mergeSort (fun x y => decide (x.first ≤ y.first)))
-  · have h := List.mergeSort_sorted (le := fun x y : Span => decide (x.first ≤ y.first))
+  · have h := List.pairwise_mergeSort (le := fun x y : Span => decide (x.first ≤ y.first))
       (by intro x y z; simp; omega) (by intro x y; simp; omega) (inputSpans os)
     simpa [Ordered] using h
   · exact List.mergeSort_perm _ _

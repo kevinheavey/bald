@@ -1,3 +1,4 @@
+import IndexedList
 import DynPhysicalProbe
 import DynFlowInput
 
@@ -9,13 +10,13 @@ private def numbers (line : String) : IO (List Nat) := do
   return xs
 
 private def probe (root : String) (exactMode : Bool) : IO (Array Pool.Fragment) := do
-  let lines := (← IO.FS.readFile (root ++ (if exactMode then "/exact" else "/fast"))).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile (root ++ (if exactMode then "/exact" else "/fast"))).trimAscii.toString.splitOn "\n"
   let flag::lines := lines | throw (IO.userError "missing merge mode")
   unless flag == (if exactMode then "exact 1" else "exact 0") do
     throw (IO.userError "wrong merge feature selection")
   unless lines.length == 91+3*596+1 do throw (IO.userError "missing Rust cases")
   let mut values := #[]
-  for (i,line) in (lines.take 91).enum do
+  for (i,line) in (lines.take 91).indexed do
     let [k,h,h2,a,b] ← numbers line | throw (IO.userError "bad hash record")
     let x : Pool.Fragment := ⟨[k,0,0,0],2,h,h2⟩
     unless k == i+1 && Pool.shard 16 x == a && Pool.shard 32 x == b do
@@ -29,7 +30,7 @@ private def probe (root : String) (exactMode : Bool) : IO (Array Pool.Fragment) 
     let mut table := Probe.blank 16
     let mut cursor := 0
     let mut state := Pool.empty
-    for (i,line) in ((lines.drop (91+scenario*596)).take 596).enum do
+    for (i,line) in ((lines.drop (91+scenario*596)).take 596).indexed do
       let [mode,k,exp,h,h2,out,own,stop] ← numbers line | throw (IO.userError "bad probe record")
       let x : Pool.Fragment := ⟨List.replicate (k%7+1) k,exp,h,h2⟩
       if mode != scenario || k != i*73%149 || own > 1 then throw (IO.userError "bad input sequence")
@@ -101,11 +102,11 @@ private def verify (b : ByteArray) (chunks : List Chunk)
     let n := string name
     unless symbols.find? (fun r => r.1 == n) == some (n,s.idx,s.addr+off) do
       throw s!"symbol {name} expected at {s.addr+off}"
-  let files := if size == 0 then [chunks.join] else chunks
+  let files := if size == 0 then [chunks.flatten] else chunks
   let data ← Flow.Input.find ss ".data" 1
   unless fits false 0 files && last false 0 files == data.size do
     throw s!"bad packed size {data.size}, expected {last false 0 files}"
-  let mut expected := Array.mkArray data.size 0
+  let mut expected := Array.replicate data.size 0
   for r in place false 0 files do
     let i := r.claim.input.file
     let j := r.claim.input.index
@@ -129,7 +130,7 @@ def main (args : List String) : IO Unit := do
   let exactValues ← probe root true
   unless values == exactValues do throw (IO.userError "scan hash disagreement")
   let (chunks,constants) ← input root values
-  let lines := (← IO.FS.readFile (root ++ "/cases")).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile (root ++ "/cases")).trimAscii.toString.splitOn "\n"
   unless lines.length == 16 do throw (IO.userError "missing shard links")
   for line in lines do
     let [name,mode] := line.splitOn " " | throw (IO.userError "bad case")

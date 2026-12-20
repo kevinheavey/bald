@@ -24,6 +24,7 @@ pub type Remap<'a> = Box<dyn Fn(&Path, usize) -> Option<PathBuf> + Send + Sync +
 type TraceInputs<'a> = Mutex<Vec<(bald_input_origin::Source<'a>, bool)>>;
 /// Per-invocation state needed specifically while opening inputs.
 pub struct InputContext<'a> {
+    pub member_targets: bald_input_types::member_target::NativeTargets,
     opened: OpenedInputs<'a>,
     lld: bool,
     no_standard_libraries: bool,
@@ -82,6 +83,7 @@ impl<'a> InputContext<'a> {
     ) -> Self {
         bald_input_io::new_link();
         Self {
+            member_targets: Default::default(),
             opened: Default::default(),
             lld: false,
             wrap: None,

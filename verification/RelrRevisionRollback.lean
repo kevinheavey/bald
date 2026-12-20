@@ -16,15 +16,13 @@ theorem material_bytes (b : ByteArray) : Restart.material b.size (bytes b) = b :
   cases b with | mk bs =>
   cases c with | mk cs =>
   congr 1
-  apply Array.ext _ _ size
+  apply Array.ext size
   intro i hi hj
   have eq := congrFun back i
-  simp only [bytes, dif_pos (show i < (ByteArray.mk cs).size from hi),
-    dif_pos (show i < (ByteArray.mk bs).size from hj)] at eq
+  simp only [bytes, dite_eq_left (show i < (ByteArray.mk cs).size from hi),
+    dite_eq_left (show i < (ByteArray.mk bs).size from hj)] at eq
   change cs[i].toNat = bs[i].toNat at eq
-  generalize cs[i] = x at *
-  generalize bs[i] = y at *
-  cases x; cases y; congr 1; exact Fin.ext eq
+  exact UInt8.toNat_inj.mp eq
 
 private theorem discarded {b : ByteArray} {d : Layouts} {s : Snapshot}
     {e : Dual.Edit} {ws : List Write} {r : Report}
@@ -34,15 +32,15 @@ private theorem discarded {b : ByteArray} {d : Layouts} {s : Snapshot}
   cases h : RustImage.restore b.size (bytes b) with
   | none => simp [h] at ok
   | some img =>
-    simp only [h,Option.some_bind] at ok
+    simp only [h,Option.bind_some] at ok
     split at ok <;> try contradiction
     rename_i gone rs mapped cap _
     cases v : RustEdit.fileTransaction img s.left e.request.destination cap gone rs mapped [] with
     | none => simp [v] at ok
     | some out =>
-      simp only [v,Option.some_bind,RustOrder.complete_exact RustOrder.stable_reference,
+      simp only [v,Option.bind_some,RustOrder.complete_exact RustOrder.stable_reference,
         Option.some.injEq,RustEdit.complete] at ok
-      split at ok <;> cases ok <;> first | rfl | exact if_neg (by rw [no]; decide)
+      split at ok <;> cases ok <;> first | rfl | exact ite_eq_right (by rw [no]; decide)
 
 private theorem empty (l : Layout) (f : File) (scheduler : Schedule []) :
     dispatch l f scheduler = (f,true) := by
@@ -59,19 +57,19 @@ theorem rollback {slots : List Nat} {flag : Bool} {choose : Scheduler} {i : Nat}
   | none => simp [h] at ok
   | some pair =>
     obtain ⟨d,s⟩ := pair
-    simp only [h,Option.some_bind] at ok
+    simp only [h,Option.bind_some] at ok
     cases p : prepare b d s x with
     | none => simp [p] at ok
     | some pair =>
       obtain ⟨ws,report⟩ := pair
-      simp only [p,Option.some_bind] at ok
+      simp only [p,Option.bind_some] at ok
       have same : report = r := by split at ok <;> simp_all only [Option.some.injEq,Prod.mk.injEq,reduceCtorEq]
       subst report
       have nil := discarded p no
       have skipped : Dual.Rust.select d x (bytes b) s flag r ws = [] := by
         simp [Dual.Rust.select,Strategy.use,no,nil]
       rw [skipped,empty] at ok
-      simp only [if_true,material_bytes,Option.some.injEq,Prod.mk.injEq] at ok
+      simp only [ite_true,material_bytes,Option.some.injEq,Prod.mk.injEq] at ok
       exact ok.1.symm
 
 theorem refused_history {slots : List Nat} {policy : Policy} {choose : Scheduler} {i : Nat}
@@ -86,7 +84,7 @@ theorem refused_history {slots : List Nat} {policy : Policy} {choose : Scheduler
     | none => simp [step] at ok
     | some pair =>
       obtain ⟨mid,r⟩ := pair
-      simp only [step,Option.bind_eq_bind,Option.some_bind] at ok
+      simp only [step,Option.bind_eq_bind,Option.bind_some] at ok
       cases later : run slots policy choose (i+1) mid xs with
       | none => simp [later] at ok
       | some pair =>
@@ -139,12 +137,12 @@ theorem from_bytes {b : ByteArray} {inputs : List ByteArray} {s : Start}
   rw [execute_eq init clear] at raw
   refine ⟨final,e,?_,?_,size,cert,Cold.refused_history raw⟩
   · have eq := decisions b choice 0 (start_sound init).ready.valid (q := s.plan) ⟨rfl,rfl,rfl⟩ js
-    simp only [relink,init,Option.bind_eq_bind,Option.some_bind,clear,Bool.not_true,
-      Bool.false_eq_true,if_false,Cold.arrayRun_exact]
+    simp only [relink,init,Option.bind_eq_bind,Option.bind_some,clear,Bool.not_true,
+      Bool.false_eq_true,ite_false,Cold.arrayRun_exact]
     change (Cold.run s.layout.relr.fields policy choose 0 b (build b s.layout choice 0 s.plan js).edits
       >>= _) = _
     rw [raw]
-    simp only [Option.some_bind, Option.pure_def]
+    simp only [Option.pure_def]
     exact congrArg (fun es : List Event => some (final,es.map (fun ev => ev.map Prod.snd))) eq
   · simp only [List.length_map,length]
 

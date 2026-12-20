@@ -26,7 +26,7 @@ inductive Justifies (name : Names) :
     List Object → List Object → List Object → List Event → Prop
   | stop {live pool} : Closed live pool → Justifies name live pool live []
   | step {live pool src r obj result rest} :
-      First (Eligible live pool) (live.bind Object.refs) r →
+      First (Eligible live pool) (live.flatMap Object.refs) r →
       First (fun o => r ∈ o.refs) live src →
       First (Provides r.key) pool obj →
       Justifies name (live ++ [obj]) (pool.erase obj) result rest →
@@ -55,7 +55,7 @@ def explain (name : Names) : Nat → List Object → List Object → List Event
 private theorem first_of_find {α : Type} {p : α → Bool} {P : α → Prop}
     (hp : ∀ a, p a = true ↔ P a) {xs : List α} {x : α} (h : xs.find? p = some x) :
     First P xs x := by
-  simpa only [List.find?_eq_some, First, hp, Bool.not_eq_true', ← Bool.not_eq_true, hp] using h
+  simpa only [List.find?_eq_some_iff_append, First, hp, Bool.not_eq_true', ← Bool.not_eq_true, hp] using h
 
 theorem justify (name : Names) (n : Nat) (live pool : List Object) (fuel : pool.length ≤ n) :
     Justifies name live pool (drain n live pool) (explain name n live pool) := by
@@ -73,8 +73,8 @@ theorem justify (name : Names) (n : Nat) (live pool : List Object) (fuel : pool.
     | some r =>
       have first := first_of_find (pending_iff live pool) demand
       obtain ⟨_,before,after,seq,_⟩ := first
-      have member : r ∈ live.bind Object.refs := by simp [seq]
-      obtain ⟨source,mem,has⟩ := List.mem_bind.mp member
+      have member : r ∈ live.flatMap Object.refs := by simp [seq]
+      obtain ⟨source,mem,has⟩ := List.mem_flatMap.mp member
       cases owner : live.find? (fun o => o.refs.contains r) with
       | none => exact False.elim ((List.find?_eq_none.mp owner source mem) (by simpa using has))
       | some src =>
@@ -113,7 +113,7 @@ theorem accept_sound {i : Input} {name : Names} {r : Report}
 /-- The private build records the ordered list at the extraction callback,
 before diagnostics reorder records. File ordinals count all regular files
 and all archive members, including unselected members. -/
-def ordinal (i : Input) : Names := fun o => toString ((i.regular ++ i.archive).indexOf o)
+def ordinal (i : Input) : Names := fun o => toString ((i.regular ++ i.archive).idxOf o)
 
 def chronology (i : Input) (es : List Event) : Bool :=
   decide ((i.regular ++ i.archive).Nodup ∧
@@ -139,7 +139,7 @@ def catalog (v : Invocation) (cmd : LinkConfig.Command) (i : Input) : ResultOf N
   let mut labels := []
   for m in ms do
     let raw := (b.extract m.offset (m.offset+16)).toList.takeWhile (· != 47)
-    let label := String.mk (raw.map (fun c => Char.ofNat c.toNat))
+    let label := String.ofList (raw.map (fun c => Char.ofNat c.toNat))
     need (label.toList.all (fun c => c.isAlphanum || ['.', '_', '-'].contains c))
       "ambiguous member label"
     labels := s!"{path}({label})" :: labels

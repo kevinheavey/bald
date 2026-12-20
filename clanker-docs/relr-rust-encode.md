@@ -33,7 +33,7 @@ construction of the placements and the rest of layout outside the claim.
 
 ## What the extraction covers
 
-| Rust input | Lean 4.12 contract | Kernel proof |
+| Rust input | Standalone Lean contract | Kernel proof |
 | --- | --- | --- |
 | [Public encoder and driver](../crates/bald-elf-relr/src/lib.rs), [bitmap and scans](../crates/bald-elf-relr/src/window.rs), [sorted view](../crates/bald-elf-relr/src/sites.rs) | [RelrRustEncodeMir](../verification/RelrRustEncodeMir.lean) | [RelrRustEncode](../verification/RelrRustEncode.lean) |
 | [Layout decision and settled payload](../crates/bald-layout-records/src/relr.rs) | [RelrRustSettleMir](../verification/RelrRustSettleMir.lean) | [RelrRustSettle](../verification/RelrRustSettle.lean) |
@@ -82,7 +82,7 @@ big-endian target. The loader theorem uses little-endian data.
 ## Reproduction and trust boundary
 
 Run `scripts/check-relr-proof.sh` with the pinned 64-bit Rust toolchain,
-Lean 4.12.0 and executable temporary storage. It compiles the checked-in
+Lean 4.36.0 and executable temporary storage. It compiles the checked-in
 contracts and proofs and rejects unexpected axioms. [The native checks](../verification/relr_native.py)
 compare compiled Rust against [the Lean contracts](../verification/RelrNative.lean).
 The encoder checks 15 mutations including dispatch, parity, the two paired
@@ -110,7 +110,7 @@ The [Aeneas check](../scripts/check-relr-aeneas.sh) builds an independent
 proof from Rust without calling any Python MIR translator. It shares the
 [codec](../verification/RelrCodec.lean), [scan](../verification/RelrScan.lean)
 and [loader](../verification/RelrHistory.lean) specifications with the
-Lean 4.12 proofs above.
+standalone proofs above.
 
 * [RelrWindow](../verification/aeneas/RelrWindow.lean) and
   [RelrEncode](../verification/aeneas/RelrEncode.lean) prove that the
@@ -181,15 +181,20 @@ Lean 4.12 proofs above.
   and through a query. Those counts in the original slice determine the
   relation of every sorted element to the query, including duplicates.
 
-After checking the clean proofs, the script replays the ten original
+After checking the clean proofs, the script replays the fourteen
 [Rust edits](../scripts/relr-aeneas-mutations.tsv) in isolated temporary
-directories. [Concrete observations](../verification/aeneas/RelrFaults.lean)
-check both the baseline and each expected wrong result. Each mutant must
+directories. [Encoder and reader cases](../verification/aeneas/RelrFaults.lean)
+and [RELA cases](../verification/aeneas/RelrRowFaults.lean) check both
+the baseline and each expected wrong result. Each mutant must
 translate, compile and leave a goal unsolved in the targeted proof.
 X76 clears a field, X77 uses a four-byte stride in the ELF64 reader and
 X80 overwrites the first sorted site. ELF1 gives a bitmap an extra slot and produces
 a word that exceeds 32 bits. ELF2 removes the divisibility test and loses
-address 10 from `[0, 8, 10]`. Both overflow modes run the entire check.
+address 10 from `[0, 8, 10]`. X129–X132 negate the projected addend,
+clear the low byte of a queued write, pack a symbolic relocation and
+reject an exact fit. These break the corresponding
+[row proofs](../verification/aeneas/RelrRowPrimitives.lean).
+Both overflow modes run the entire check.
 
 The script adds the ELF64 reader and editor to a temporary copy of the
 encoder crate. Extracting them together links the editor's call to
@@ -219,7 +224,7 @@ Build the pinned fork once, then run the last command from Bald.
 
 ```sh
 git clone --branch lean-fixes https://github.com/kevinheavey/aeneas.git ../aeneas
-git -C ../aeneas checkout --detach 70ec05896d99818cbc06ab474f71cd044615a53f
+git -C ../aeneas checkout --detach 9ed395e36a5a518f39f97bfd4bfcfa6921e64ed5
 (
   set -e
   cd ../aeneas

@@ -1,3 +1,4 @@
+import IndexedList
 import DynScriptClaims
 open Relr Relr.Dynamic Relr.Dynamic.Script
 
@@ -8,7 +9,7 @@ private def env (lld body : Bool) : Env :=
     symbols := [("foo",0x4017,some ".data"),("bar",0x2033,some ".text"),("constant",14,none)] }
 
 private def expressions (dir : String) : IO Nat := do
-  let lines := (← IO.FS.readFile (dir ++ "/expressions")).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile (dir ++ "/expressions")).trimAscii.toString.splitOn "\n"
   for line in lines do
     let lld::body::number::kind::ts := line.splitOn " " | throw (IO.userError line)
     let src := String.intercalate " " ts
@@ -44,7 +45,7 @@ private def test (dir line : String) : IO (Nat × Nat × Nat) := do
     edits := (hd+x.idx*64+16)::(hd+x.idx*64+32)::edits
     if x.kind == 1 then edits := x.off::edits
   for sym in s.env.symbols do
-    let some (i,_) := u.symbols.enum.find? (fun x => x.2.name == Flow.Input.string sym.1 && x.2.bind == 1)
+    let some (i,_) := u.symbols.indexed.find? (fun x => x.2.name == Flow.Input.string sym.1 && x.2.bind == 1)
       | throw (IO.userError "missing assignment")
     edits := (table.off+i*24+6)::(table.off+i*24+8)::edits
   for off in edits do
@@ -66,7 +67,7 @@ private def test (dir line : String) : IO (Nat × Nat × Nat) := do
 def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "directory")
   let count ← expressions dir
-  let lines := (← IO.FS.readFile (dir ++ "/manifest")).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile (dir ++ "/manifest")).trimAscii.toString.splitOn "\n"
   unless count == 2824 && lines.length == 48 do throw (IO.userError "incomplete matrix")
   let mut rows := 0
   let mut syms := 0

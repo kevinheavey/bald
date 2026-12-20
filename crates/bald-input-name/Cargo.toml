@@ -13,7 +13,6 @@ bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-rustc-unit-name.workspace = true
 bytemuck.workspace = true
-libc.workspace = true
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 getrandom = "0.4.3"
@@ -33,6 +32,9 @@ workspace = true
 bald-x86-features.workspace = true
 fearless_simd.workspace = true
 crossbeam-utils = "0.8.21"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 bald-test-support-base = { path = "../bald-test-support-base" }

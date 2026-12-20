@@ -1,3 +1,4 @@
+import IndexedList
 import DynLazyGroup
 
 /-! Compare the native x86-64 PLT slot bytes with startup and every
@@ -39,7 +40,7 @@ private def replay (path : System.FilePath) : IO Unit := do
   let o := g.main
   let some got := o.dir.ts.lookup 3 | throw (IO.userError "missing PLTGOT")
   let jumps := o.rs.filter fun r => match r.expr with | .jump _ => true | _ => false
-  unless jumps.length == 2 && jumps.enum.all (fun (i,r) =>
+  unless jumps.length == 2 && jumps.indexed.all (fun (i,r) =>
     r.site == got + 24 + 8*i && classic o got i r) do
     throw (IO.userError "bad PLT stub, relocation ordinal or resolver target")
   let mut st := start policy symbols o

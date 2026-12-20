@@ -57,7 +57,6 @@ theorem tls_index (f : Features) (n : Nat) (ok : policy f) (tls : f.tls) :
   refine ⟨?_,?_,?_⟩
   · simp [ordered,tls,opt,bit]
   · simp [ordered,opt,tls,bit,List.append_assoc]
-    rw [List.getElem_append_right _ _ (by omega)] <;> simp
   · cases h : f.lld <;> simp [beforeTls,h,initial,opt] <;> omega
 
 def tlsSlot (f : Features) (n : Nat) := offset false (beforeTls f n).length
@@ -130,13 +129,13 @@ theorem seeded {page base bytes flags : Nat} {inputs : List Input} {l : Load}
       return (⟨base,0,base,flags,finish-base,t.f-0,rs.map (asPhysical base base)⟩ : Load)) := rfl
   rw [eq] at ok
   cases a : (valid page && (base%page == 0%page) && st.v < bound && st.f < bound) with
-  | false => simp only [a,guard,Bool.false_eq_true,if_false] at ok; contradiction
+  | false => simp only [a,guard,Bool.false_eq_true,ite_false] at ok; contradiction
   | true =>
     cases b : walk cfg st inputs with
-    | none => simp [a,b,guard] at ok
+    | none => simp [b,guard] at ok
     | some pair =>
       obtain ⟨rs,t⟩ := pair
-      simp only [a,b,guard,if_true,pure_bind,Option.bind_eq_bind,Option.some_bind] at ok
+      simp only [a,b,guard,ite_true,pure_bind,Option.bind_eq_bind,Option.bind_some] at ok
       generalize (if t.prev then Mir.up t.v page else t.v) = fin at ok
       split at ok
       · cases ok

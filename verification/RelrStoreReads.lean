@@ -21,7 +21,7 @@ theorem unchanged (f : File) (a : Write) (p : Nat)
 theorem changed (f : File) (a : Write) (p : Nat)
     (h : a.offset ≤ p ∧ p < a.offset + a.bytes.length) :
     applyWrite f a p = a.bytes[p - a.offset]'(by omega) := by
-  rw [applyWrite, if_pos h.1, List.getElem?_eq_getElem (by omega)]
+  rw [applyWrite, ite_eq_left h.1, List.getElem?_eq_getElem (by omega)]
   rfl
 
 @[simp] theorem read_length (f : File) (o n : Nat) : (read f o n).length = n := by

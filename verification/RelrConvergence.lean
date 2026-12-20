@@ -88,13 +88,14 @@ theorem execution (w : Nat) (hw : w = 4 ∨ w = 8) (be : Bool) (i : State)
     have ok : p.sites.all (fun x => x % 2 == 0 && decide (x < 256 ^ w)) := by
       simpa [List.all_eq_true] using valid.1.2
     have test : fits w slots p ↔ (canonicalEncoder w p.sites).length ≤ slots ∧ p.otherFit := by
-      simp [fits, size]
+      rw [fits, Bool.and_eq_true]
+      exact and_congr decide_eq_true_iff Iff.rfl
     by_cases yes : fits w slots p
-    · simp only [requests, winner, reports, if_pos yes, run, cmd, attempt, place, if_pos ok,
-        if_pos (test.mp yes)]
+    · simp only [requests, winner, reports, ite_eq_left yes, run, cmd, attempt, place, ite_eq_left ok,
+        ite_eq_left (test.mp yes)]
       rfl
-    · simp only [requests, winner, reports, if_neg yes, run, cmd, attempt, place, if_pos ok,
-        if_neg (mt test.mpr yes), ih _ valid.2]
+    · simp only [requests, winner, reports, ite_eq_right yes, run, cmd, attempt, place, ite_eq_left ok,
+        ite_eq_right (mt test.mpr yes), ih _ valid.2]
       rfl
 
 theorem winner_valid (w cap slots : Nat) (ps : List Placement)

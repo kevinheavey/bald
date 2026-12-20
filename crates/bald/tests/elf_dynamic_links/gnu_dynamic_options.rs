@@ -3,7 +3,10 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{uncached_in, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, llvm_mc_file, uncached_in, write_fixture};
+use bald_test_support_elf::elf_harness::bald_ld;
+use bald_test_support_host_tools::asm_links::AsmLinks;
+use bald_test_support_host_tools::gnu_ld;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -57,6 +60,117 @@ fn dynamic_tag(image: &Path, tag: &str) -> u64 {
         .unwrap_or_else(|| panic!("no DT_{tag} in {}:\n{out}", image.display()));
     let value = line.split(')').nth(1).unwrap().split_whitespace().next().unwrap();
     if value.starts_with("0x") { hex(value) } else { value.parse().unwrap() }
+}
+
+#[test]
+fn syslinux_loaders_see_the_plt_relocation_address_last() {
+    let dir = tempfile::tempdir().unwrap();
+    let source =
+        ".text\n.globl boot\nboot: call get_derivative_info@PLT\nret\n.section .note.GNU-stack,\"\",@progbits\n";
+    for (triple, emulation, name, form) in
+        [("i386-linux-gnu", "elf_i386", ".rel.plt", "REL"), ("x86_64-linux-gnu", "elf_x86_64", ".rela.plt", "RELA")]
+    {
+        let obj = llvm_mc_file(dir.path(), triple, &[], emulation, source);
+        for flavor in ["ld.bfd", "ld.lld"] {
+            let image = dir.path().join(format!("{emulation}-{flavor}.so"));
+            bald_ld()
+                .args(["-flavor", flavor, "-m", emulation, "-shared", "-z", "notext", "--hash-style=gnu", "-o"])
+                .arg(&image)
+                .arg(&obj)
+                .checked_output();
+            let tags = readelf(&["-dW"], &image);
+            let kind = tags.lines().find(|line| line.contains("(PLTREL)")).unwrap();
+            assert_eq!(kind.split_whitespace().last(), Some(form));
+            // Syslinux stores both values in the same pointer while scanning .dynamic.
+            assert!(tags.find("(PLTREL)").unwrap() < tags.find("(JMPREL)").unwrap(), "{flavor} {triple}:\n{tags}");
+            assert_eq!(section(&image, name), Some((dynamic_tag(&image, "JMPREL"), dynamic_tag(&image, "PLTRELSZ"))));
+        }
+    }
+}
+
+#[test]
+fn gnu_symbolic_x86_64_words_and_got_entries_start_at_zero() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf", "llvm-objcopy"], true) else { return };
+    for (target, emulation) in [("x86_64-linux-gnu", "elf_x86_64"), ("x86_64-linux-gnux32", "elf32_x86_64")] {
+        let obj = t.obj_for(
+            "pointers",
+            target,
+            &[],
+            r#"
+            .text
+            movq public@GOTPCREL(%rip), %rax
+            .data
+            .globl public
+            .type public,@object
+            public: .quad 42
+            .quad public, public + 7, public - 4, imported + 8, imported - 4
+            .quad local + 7
+            local: .quad 3
+            "#,
+        );
+        let args = ["-m", emulation, "-shared", "--no-relax", &obj];
+        for ld in [gnu_ld(), t.bald("ld.bfd")] {
+            t.link_ok(&ld, &args);
+            let data = t.dump(".data");
+            assert_eq!(data[8..48], [0; 40]);
+            assert_eq!(data[48..56], (t.symbol_value("local") + 7).to_le_bytes());
+            assert_eq!(t.dump(".got"), [0; 8]);
+            let relocs = t.readelf("-rW");
+            for name in ["public + 7", "public - 4", "imported + 8", "imported - 4"] {
+                assert!(relocs.lines().any(|r| r.contains("R_X86_64_64") && r.ends_with(name)), "{relocs}");
+            }
+        }
+        t.link_ok(&t.bald("ld.bfd"), &[&args[..], &["--no-apply-dynamic-relocs"]].concat());
+        assert_eq!(t.dump(".data")[8..56], [0; 48]);
+        t.link_ok(&t.bald("ld.lld"), &[&args[..], &["--apply-dynamic-relocs"]].concat());
+        assert_eq!(t.dump(".data")[24..32], (-4_i64).to_le_bytes());
+    }
+}
+
+#[test]
+fn gnu_nocombreloc_keeps_scripted_got_relocations_ahead_of_orphan_data() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let obj = t.obj(
+        "efi",
+        r#"
+        .text
+        .globl _start
+        _start: movq hidden@GOTPCREL(%rip), %rax
+        ret
+        .data
+        .hidden hidden
+        .globl hidden
+        hidden: .quad _start
+        .section .data.rel.ro,"aw",@progbits
+        .quad hidden
+        "#,
+    );
+    t.write(
+        "efi.ld",
+        r#"
+        SECTIONS {
+          . = SIZEOF_HEADERS;
+          .text : { *(.text*) }
+          .dynsym : { *(.dynsym) } .dynstr : { *(.dynstr) }
+          .got : { got_start = .; *(.got.plt) *(.got) got_end = .; }
+          .dynamic : { *(.dynamic) }
+          .data : { *(.data*) }
+        }
+        "#,
+    );
+    for ld in [gnu_ld(), t.bald("ld.bfd")] {
+        t.link_ok(&ld, &["-pie", "-Bsymbolic", "-E", "--no-relax", "-z", "nocombreloc", "-T", "efi.ld", &obj]);
+        let got = t.symbol_value("got_start")..t.symbol_value("got_end");
+        let relocs = t.readelf("-rW");
+        let places: Vec<_> = relocs
+            .lines()
+            .filter(|r| r.contains("R_X86_64_RELATIVE"))
+            .map(|r| hex(r.split_whitespace().next().unwrap()))
+            .collect();
+        assert_eq!(places.len(), 3, "{relocs}");
+        assert!(got.contains(&places[0]), "{got:x?}\n{relocs}");
+        assert!(places[1..].iter().all(|p| !got.contains(p)), "{relocs}");
+    }
 }
 
 /// Fedora's package-notes linker script (redhat-rpm-config, passed to every

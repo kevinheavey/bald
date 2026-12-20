@@ -11,8 +11,8 @@ compare unordered sets of definitions: their order and multiplicity matter.
 
 open Classical in
 noncomputable def ordered (os : List Object) (k : Nat) : List Defn :=
-  (os.bind Object.defs).filter fun d =>
-    decide (¬Masked [] (os.bind Object.groups) d.sectionId ∧ d.key = k)
+  (os.flatMap Object.defs).filter fun d =>
+    decide (¬Masked [] (os.flatMap Object.groups) d.sectionId ∧ d.key = k)
 
 def Chosen (ds : List Defn) (d : Defn) : Prop :=
   First (fun x => x.weak = false) ds d ∨
@@ -31,9 +31,9 @@ theorem ordered_eq {i : Input} {os : List Object} (h : Trace i.regular i.archive
 theorem winner_exact (ds : List Defn) (d : Defn) :
     (spec ds).winner = some d ↔ Chosen ds d := by
   have first : (strong ds).head? = some d ↔ First (fun x => x.weak = false) ds d := by
-    simp [strong, List.filter_head?, List.find?_eq_some, First]
+    simp [strong, List.head?_filter, List.find?_eq_some_iff_append, First]
   have allWeak : (strong ds).head? = none ↔ ∀ x ∈ ds, x.weak = true := by
-    simp [strong, List.filter_head?, List.find?_eq_none]
+    simp [strong, List.head?_filter, List.find?_eq_none]
   simp only [Chosen, ← first, ← allWeak, ← List.head?_eq_some_iff, spec]
   cases (strong ds).head? <;> simp
 
@@ -45,7 +45,7 @@ theorem lookup_ordered {i : Input} {os : List Object}
 /-- Multiplicity includes two strong definitions in the same object. -/
 def Admissible (os : List Object) : Prop :=
   (∀ k, ((ordered os k).filter (fun d => !d.weak)).length ≤ 1) ∧
-  (∀ r ∈ os.bind Object.refs, r.weak = false → ordered os r.key ≠ [])
+  (∀ r ∈ os.flatMap Object.refs, r.weak = false → ordered os r.key ≠ [])
 
 theorem accepted_exact (i : Input) :
     valid i = true ↔ ∃ os, Trace i.regular i.archive os ∧ Admissible os := by

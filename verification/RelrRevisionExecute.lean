@@ -109,14 +109,14 @@ theorem restart (init : start b inputs = some s) (clear : headers b s.layout)
   have z := whole schedule
   rw [execute_eq init clear] at a
   rw [execute_eq init clear,eq,Cold.resume,a] at z
-  simp only [Option.bind_eq_bind,Option.some_bind,Nat.zero_add] at z
+  simp only [Option.bind_eq_bind,Option.bind_some,Nat.zero_add] at z
   rw [Cold.arrayRun_exact]
   generalize res : Cold.run _ _ _ _ _ _ = result at z ⊢
   cases result with
   | none => contradiction
   | some pair =>
     obtain ⟨out,log⟩ := pair
-    simp only [Option.some_bind, Option.pure_def,Option.some.injEq,Prod.mk.injEq] at z
+    simp only [Option.bind_some, Option.pure_def,Option.some.injEq,Prod.mk.injEq] at z
     rw [← z.2,z.1,List.drop_left]
 
 end Relr.Revision

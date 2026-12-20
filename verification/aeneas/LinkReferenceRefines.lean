@@ -1,0 +1,240 @@
+import LinkReferenceRefinement
+import LinkBindingRefines
+import LinkRepairRefines
+
+/-! A strict ordinary binding fold followed by one static relocation.
+The fold threads the *returned Rust Global* through every call. The
+target table is indexed by the symbol ID in the final Global. Neither
+the definition nor its rank comes from the reference selector. -/
+open Aeneas Aeneas.Std Result
+open bald_resolve_binding bald_resolve_binding.bald_resolve_types
+open bald_resolve_binding.bald_input_types
+open bald_elf_replace_reloc
+open LinkResolve LinkLayout LinkRepair.Extracted
+
+namespace LinkReference.Extracted
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
+
+structure Inputs where
+  symbol : Defn → InputSymbolId
+  extracted : Defn → Bool
+  initial : Global
+
+abbrev State := Bool × Global
+
+def start (g : Global) : Global := { g with rank := 0#u8, unique := 0#u8 }
+
+/-- Surviving definitions are already in effective load order. Earlier
+weak definitions win ties. Displacement bookkeeping is outside this result. -/
+def step (p : Inputs) (state : State) (d : Defn) : Result State := do
+  let (collision,next) ← bald_resolve_binding.select (BuiltinFn ..) (BuiltinFnOnce ..)
+    state.2 (p.symbol d) (if d.weak then 2#u8 else 1#u8) ⟨true,false⟩
+    (p.extracted d) (fun _ => ok false) (fun _ => ok ())
+  ok (state.1 || collision.isSome,next)
+
+def fold (p : Inputs) : List Defn → State → Result State
+  | [], s => ok s
+  | d :: ds, s => do
+    let next ← step p s d
+    fold p ds next
+
+def image (p : Inputs) (b : Binding) : State :=
+  (b.collision, match b.winner with
+  | none => start p.initial
+  | some d => { p.initial with
+      «def» := .Section (p.symbol d)
+      rank := if d.weak then 1#u8 else 3#u8
+      unique := 0#u8 })
+
+private theorem strongRef (g : Global) : ∃ ref, g.strong_ref = ok ref := by
+  unfold Global.strong_ref
+  split <;> try exact ⟨_,rfl⟩
+  rename_i _ h0 h1 h2
+  have bound : StrongReference.FILE_BASE.val ≤ g.strong.val := by
+    have a : g.strong ≠ 0#u32 := h0
+    have b : g.strong ≠ 1#u32 := h1
+    have c : g.strong ≠ 2#u32 := h2
+    simp [StrongReference.FILE_BASE] at a b c ⊢
+    omega
+  obtain ⟨d,eq,_⟩ := LinkRepair.Extracted.returns (UScalar.sub_spec bound)
+  simp [eq,FileId.from_u32]
+
+open LinkBinding.Extracted in
+theorem step_refines (p : Inputs) (b : Binding) (d : Defn) :
+    step p (image p b) d = ok (image p (LinkResolve.bind b d)) := by
+  obtain ⟨old,seen⟩ := b
+  cases old with
+  | none =>
+    change (do
+      let (c,next) ← run p.initial (p.symbol d) (p.symbol d) .undef d.weak true false
+        (p.extracted d) (fun _ => ok false) (fun _ => ok ())
+      ok (seen || c.isSome,next)) = _
+    rw [ordinary]
+    have initialEq : initial p.initial (p.symbol d) .undef = start p.initial := rfl
+    obtain ⟨ref,init⟩ := strongRef (start p.initial)
+    simp only [projected,initialEq,ite_true,init,bind_ok]
+    match ref with
+    | none | some .Forced | some .Expression | some (.File _) =>
+      cases h : d.weak <;>
+        simp [LinkBinding.Mir.select,applyUpdate,LinkResolve.bind,
+          image,h,start,demand] <;> exact ⟨rfl,rfl⟩
+  | some x =>
+    let prior := if x.weak then LinkBinding.Mir.Rank.weak else .strong
+    let g := (image p ⟨some x,seen⟩).2
+    have fixed : initial g (p.symbol x) prior = g := by
+      cases old : x.weak <;> simp [prior,old,initial,g,image]
+    unfold step
+    change (do
+      let (c,next) ← bald_resolve_binding.select (BuiltinFn ..) (BuiltinFnOnce ..) g
+        (p.symbol d) (if d.weak then 2#u8 else 1#u8) ⟨true,false⟩ (p.extracted d)
+        (fun _ => ok false) (fun _ => ok ())
+      ok (seen || c.isSome,next)) = _
+    have actual := ordinary g (p.symbol x) (p.symbol d) prior d.weak true false
+      (p.extracted d) (fun _ => ok false) (fun _ => ok ())
+    rw [run,fixed] at actual
+    rw [actual,projected,fixed]
+    cases old : x.weak <;> cases h : d.weak <;>
+      simp [prior,old,h,LinkBinding.Mir.select,applyUpdate,LinkResolve.bind,g,image] <;> exact ⟨rfl,rfl⟩
+
+theorem fold_refines (p : Inputs) (ds : List Defn) :
+    fold p ds (false,start p.initial) = ok (image p (spec ds)) := by
+  have exactFold (xs : List Defn) (b : Binding) :
+      fold p xs (image p b) = ok (image p (xs.foldl LinkResolve.bind b)) := by
+    induction xs generalizing b with
+    | nil => rfl
+    | cons d xs ih =>
+      rw [fold,step_refines p,bind_ok,List.foldl_cons]
+      exact ih _
+  rw [← resolve_exact]
+  exact exactFold ds ⟨none,false⟩
+
+structure Use where
+  kind : Kind
+  file : Nat
+  buffer : Buffer
+  base : Std.U64
+  offset : Std.U64
+  addend : Std.I64
+  exec : Bool
+  target : InputSymbolId → Target
+  context : Context
+
+def Use.operand (u : Use) : Operand :=
+  ⟨u.kind,u.file,u.buffer.val.length,u.base.val,u.offset.val,u.addend.val⟩
+
+def execute (p : Inputs) (ds : List Defn) (u : Use) : Result (Resolution Reply) := do
+  let (collision,g) ← fold p ds (false,start p.initial)
+  if collision then ok .duplicate
+  else if g.rank.val = 0 then ok .missing
+  else match g.def with
+    | .Section id => do
+      let reply ← bald_elf_replace_reloc.apply u.buffer u.base u.exec
+        (code u.kind,u.offset,u.addend) (u.target id) u.context
+      ok (.resolved reply)
+    | _ => ok .missing
+
+def conforms (u : Use) : Resolution (Option Relr.Store.Write) → Resolution Reply → Prop
+  | .missing, .missing => True
+  | .duplicate, .duplicate => True
+  | .resolved w, .resolved r => effect u.buffer u.file u.offset.val w r
+  | _, _ => False
+
+/-- The projection concerns the entire input table. There is no hypothesis
+about a chosen definition or the contents of the result buffer. -/
+theorem relocate (p : Inputs) (ds : List Defn) (u : Use) (address : Defn → Nat)
+    (ordinary : u.kind ≠ .literal) (fixed : u.context.pie = false)
+    (host : u.offset.val ≤ Std.Usize.max)
+    (table : ∀ d ∈ ds, let t := u.target (p.symbol d)
+      t.weak_undefined = false ∧ t.import = none ∧ t.address.val = address d) :
+    ∃ r, execute p ds u = ok r ∧ conforms u (u.operand.relocate ds address) r := by
+  rw [execute,fold_refines p,Operand.relocate]
+  cases collision : (spec ds).collision with
+  | true => exact ⟨.duplicate,by simp [image,collision],by simp [conforms]⟩
+  | false =>
+    cases winner : (spec ds).winner with
+    | none => exact ⟨.missing,by simp [image,collision,winner,start],by simp [conforms]⟩
+    | some d =>
+      have projection := table d (selected_member winner)
+      obtain ⟨reply,run,post⟩ := returns (writer u.kind ordinary u.file u.buffer u.base
+        u.offset u.exec u.addend (u.target (p.symbol d)) u.context projection.1
+        projection.2.1 fixed host)
+      refine ⟨.resolved reply,?_,?_⟩
+      · cases weak : d.weak <;> simp [image,collision,winner,weak,run]
+      · rw [projection.2.2] at post
+        simp only [Bool.false_eq_true,ite_false,conforms]
+        rw [← Operand.writer _ ordinary]
+        exact post
+
+open LinkPlan LinkObjects
+
+def SiteAgrees (b : ByteArray) (l : Layout) (os : List Object)
+    (a : Site) (k : Nat) (part : Part) : Prop :=
+  ∀ (p : Inputs) (u : Use),
+    u.operand = operand l part.size a → u.context.pie = false →
+    (∀ d ∈ ordered os k, let t := u.target (p.symbol d)
+      t.weak_undefined = false ∧ t.import = none ∧ t.address.val = target l d) →
+    ∃ (bytes : List Nat) (r : Reply),
+      execute p (ordered os k) u = Result.ok (.resolved r) ∧ r.1 = .Ok none ∧
+      bytes.length = a.kind.form.width ∧
+      memory b ((atId l a.owner).address + a.offset) bytes.length = bytes.map some ∧
+      r.2.val.map UScalar.val = (u.buffer.val.take a.offset).map UScalar.val ++ bytes ++
+        (u.buffer.val.drop (a.offset + bytes.length)).map UScalar.val
+
+/-- Connect the returned Rust slice to the bytes a loader observes at
+the relocation's virtual address. The surrounding bytes of the input
+slice may be arbitrary. This also applies to a noncanonical placement
+when a candidate image passes the independent validator. -/
+theorem loaded_site {j : Job} {l : Layout} {b : ByteArray}
+    (ok : Implements j l b) (scope : Supported j)
+    {os : List Object} (trace : Trace j.source.input.regular j.source.input.archive os)
+    {a : Site} {k : Nat} (live : Active j.source os a) (named : a.key = some k) :
+    ∃ part ∈ j.parts, part.block.id = a.owner ∧
+      SiteAgrees b l os a k part := by
+  obtain ⟨ordinary,part,m,id,fit,w,store,_,width,read⟩ := relocation ok scope trace live named
+  refine ⟨part,m,id,?_⟩
+  intro p u args fixed table
+  have kind : u.kind = a.kind := congrArg Operand.kind args
+  have off : u.offset.val = a.offset := congrArg Operand.offset args
+  have host : u.offset.val ≤ Std.Usize.max := by
+    apply Nat.le_trans _ u.buffer.length_ineq
+    change u.operand.offset ≤ u.operand.size
+    rw [args]
+    exact Nat.le_trans (Nat.le_add_right ..) fit
+  obtain ⟨r,run,post⟩ := relocate p (ordered os k) u (target l)
+    (by rw [kind]; exact ordinary) fixed host table
+  rw [args,store] at post
+  cases r with
+  | duplicate | missing => contradiction
+  | resolved reply =>
+    change effect u.buffer u.file u.offset.val (some w) reply at post
+    rw [off] at post
+    exact ⟨w.bytes,reply,run,post.1,width,read,post.2.2⟩
+
+/-- A single archive extraction trace works for all symbolic uses. -/
+def Agrees (j : Job) (l : Layout) (b : ByteArray) : Prop :=
+  ∃ os, Trace j.source.input.regular j.source.input.archive os ∧ Admissible os ∧
+    ∀ a k, Active j.source os a → a.key = some k →
+      ∃ part ∈ j.parts, part.block.id = a.owner ∧ SiteAgrees b l os a k part
+
+theorem image_agrees {j : Job} {l : Layout} {b : ByteArray} (ok : Implements j l b)
+    (scope : Supported j) : Agrees j l b := by
+  obtain ⟨os,trace,legal⟩ := (accepted_exact _).mp ((valid_exact _).mpr ok.2.resolved)
+  exact ⟨os,trace,legal,fun _ _ live named => loaded_site ok scope trace live named⟩
+
+theorem link_agrees {q : Request} {b : ByteArray} (ok : link q = .ok b) :
+    ∃ j, prepare q = .ok j ∧ Agrees j (layout j) b := by
+  obtain ⟨j,h,cert⟩ := linked ok
+  exact ⟨j,h,image_agrees cert (supported h)⟩
+
+theorem audit_agrees {q : Request} {j : Job} {b : ByteArray} {l : Layout}
+    (read : prepare q = .ok j) (ok : auditImage j b = .ok l) : Agrees j l b :=
+  image_agrees ((auditImage_iff ..).mp ok).2 (supported read)
+
+end LinkReference.Extracted
+
+#print axioms LinkReference.Extracted.fold_refines
+#print axioms LinkReference.Extracted.relocate
+#print axioms LinkReference.Extracted.loaded_site
+#print axioms LinkReference.Extracted.link_agrees
+#print axioms LinkReference.Extracted.audit_agrees

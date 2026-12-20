@@ -1,3 +1,4 @@
+import IndexedList
 import DynPlaceScript
 import DynPlaceImage
 import DynFlowInput
@@ -31,7 +32,7 @@ private def compareLayout (b : ByteArray) (p : Program) (r : Result) :
   let u := number b
   need (u 32 8 == 64 && u 54 2 == 56 && u 56 2 == 3 && p.headers == 232) "wrong header geometry"
   let mut edits := []
-  for (i,l) in r.image.enum do
+  for (i,l) in r.image.indexed do
     let off := 64 + i*56
     need (Store.read (bytes b) off 56 == loadBytes l p.page)
       s!"bad LOAD {i}, expected {repr l}"
@@ -39,8 +40,8 @@ private def compareLayout (b : ByteArray) (p : Program) (r : Result) :
   let ss ← Flow.Input.sections b false
   let alloc := ss.filter fun s => (u (u 40 8 + 64*s.idx + 8) 8).testBit 1
   need (alloc.map Flow.Input.Section.name == aliases.map Flow.Input.string) "wrong script order"
-  let sections := r.groups.bind Group.sections
-  let rows := r.image.bind Load.rows
+  let sections := r.groups.flatMap Group.sections
+  let rows := r.image.flatMap Load.rows
   need (rows.length == alloc.length && sections.length == rows.length) "wrong output count"
   for (s,(x,row)) in alloc.zip (sections.zip rows) do
     let off := u 40 8 + 64*s.idx
@@ -54,7 +55,7 @@ private def ensure (x : Bool) (m : String) : IO Unit :=
 
 def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "expected test directory")
-  let lines := (← IO.FS.readFile (dir ++ "/operators")).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile (dir ++ "/operators")).trimAscii.toString.splitOn "\n"
   ensure (lines.length == 200) "missing arithmetic probes"
   for line in lines do
     let mode::a::b::v::legal::outputs := line.splitOn " " | throw (IO.userError line)
@@ -63,7 +64,7 @@ def main (args : List String) : IO Unit := do
     let some y := b.toNat? | throw (IO.userError line)
     ensure (v.toNat? == some (Script.Mir.align x y) &&
       (legal == "1") == Script.Mir.legal lld y && outputs.length == 18) line
-    for (i,s) in outputs.enum do
+    for (i,s) in outputs.indexed do
       let expected := Script.Mir.binary lld x y i
       ensure (s == ((expected.map toString).getD "err")) s!"bad operator {i}: {line}"
   let mut changes := 0

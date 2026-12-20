@@ -56,7 +56,7 @@ cover the encoder, settlement, reader, editor and both RELA strategies.
 follow the calls around the extracted slices. They include both rollback
 paths, iterator back edges, table selection and the count tests.
 
-Lean 4.12 still checks the history contracts independently. For example,
+The standalone suite checks the history contracts independently. For example,
 [the editor contract](../verification/RelrRustEditMir.lean) represents
 the comparison with the machine's relative kind as a Boolean, stores
 signed addends modulo 2⁶⁴ and keeps residual records in order. The second
@@ -95,7 +95,7 @@ of the main results against Lean's standard three logical axioms.
 
 Run `scripts/check-aeneas.sh ../aeneas` and `scripts/check-relr-aeneas.sh ../aeneas`
 with the [built fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
-Run `scripts/check-relr-proof.sh` with Lean 4.12.0 and the workspace
+Run `scripts/check-relr-proof.sh` with Lean 4.36.0 and the workspace
 toolchain. Add `--images` on [Linux x86-64](relr-files.md#reproduction-and-evidence)
 to build the linker and check both file suites. Run
 `python3 scripts/kani.py bald-elf-replace-tables` separately for Kani.

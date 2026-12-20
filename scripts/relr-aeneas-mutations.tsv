@@ -7,5 +7,9 @@ X68	layout	if other_sizes_fit { RelrPass::Ready(words) }	if true || other_sizes_
 X76	flip	field[..N].copy_from_slice(&word);	field[..N].copy_from_slice(&[0; N]);	some [4,3,2,1,5]	some [0,0,0,0,5]
 X77	encoder/decode.rs	Some(self.base + 8 * u64::from(slot))	Some(self.base + 4 * u64::from(slot))	some 4104	some 4100
 X80	encoder/sites.rs	addrs.sort_unstable();	addrs.sort_unstable(); if addrs.len() > 1 { addrs[0] = addrs[1]; }	some [8,16]	some [16,16]
+X129	encoder/decode.rs	r_addend: i64::from_le(row.r_addend),	r_addend: i64::from_le(row.r_addend).wrapping_neg(),	some 1	some (-1)
+X130	encoder/decode.rs	record.addend.to_le_bytes().to_vec()	(record.addend & !255).to_le_bytes().to_vec()	some [1,0,0,0,0,0,0,0]	some [0,0,0,0,0,0,0,0]
+X131	encoder/decode.rs	record.kind == relative && record.sym == 0 && record.offset & 1 == 0	record.kind == relative && record.offset & 1 == 0	some false	some true
+X132	encoder/decode.rs	(used <= self.capacity).then_some(Self { used, ..self })	(used < self.capacity).then_some(Self { used, ..self })	some true	some false
 ELF1	encoder/window.rs	const SLOTS: u64 = WORD * 8 - 1;	const SLOTS: u64 = WORD * 8;	some [0,3,3]	some [0,4294967299]
 ELF2	encoder/lib.rs	distance >= 63 * 8 || !distance.is_multiple_of(8)	distance >= 63 * 8	some [0,3,10]	some [0,3]

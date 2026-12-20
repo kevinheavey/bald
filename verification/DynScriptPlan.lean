@@ -1,3 +1,4 @@
+import IndexedList
 import DynScriptOrder
 
 namespace Relr.Dynamic.Script
@@ -13,7 +14,7 @@ def closing (acc : Nat × Option Nat) (t : Nat × String) : Nat × Option Nat :=
   else if t.2 == "(" then (acc.1+1,none) else acc
 
 def argument (ts : Words) : Option Slice := do
-  let i ← (ts.enum.foldl closing (0,none)).2
+  let i ← (ts.indexed.foldl closing (0,none)).2
   cut ts i
 
 def storeWidth : String → Option Nat
@@ -116,7 +117,7 @@ theorem binding {e f : Env} {n : String} (ne : n ≠ ".") {t : Tree}
       ∀ m, m ≠ n → f.symbols.lookup m = e.symbols.lookup m := by
   unfold assign at ok
   obtain ⟨p,h,ok⟩ := bind_ok.mp ok
-  rw [if_neg (by simpa using ne)] at ok
+  rw [ite_eq_right (by simpa using ne)] at ok
   cases ok
   simp [resolve] at h
   obtain ⟨v,hit,rfl⟩ := h
@@ -165,7 +166,7 @@ theorem assertion (objs : List ByteArray) (w : Work) (t : Tree) :
   rw [act]
   cases eval w.env t with
   | none => simp
-  | some x => by_cases eq : x.n = 0 <;> simp [eq,guard] <;> exact Option.noConfusion
+  | some x => by_cases eq : x.n = 0 <;> simp [eq,guard] <;> intro h <;> cases h
 
 structure Row where
   name : String
@@ -211,7 +212,7 @@ theorem moved {e f : Env} {n : String} {t : Tree} (ok : assign e n t = some f)
   · subst n
     unfold assign at ok
     obtain ⟨_,_,ok⟩ := bind_ok.mp ok
-    simp only [beq_self_eq_true,if_true] at ok
+    simp only [beq_self_eq_true,ite_true] at ok
     obtain ⟨_,check,ok⟩ := bind_ok.mp ok
     cases ok
     simpa using guard_ok check

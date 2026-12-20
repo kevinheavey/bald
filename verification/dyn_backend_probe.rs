@@ -8,6 +8,13 @@ use std::io::Write;
 // PRIVATE_WRITERS
 
 fn main() {
+    // x32 is outside the 21-target matrix. Check the narrowing boundary
+    // and ensure a nonzero addend cannot widen an actual four-byte field.
+    for addend in [i64::MIN, -1, 0, 1, i64::MAX] {
+        let wide = symbolic_site_type(Arch::X32, bald_elf_types::R_X86_64_64, addend);
+        assert_eq!(wide, if addend == 0 { 10 } else { 1 });
+        assert_eq!(symbolic_site_type(Arch::X32, bald_elf_types::R_X86_64_32, addend), 10);
+    }
     let mut results = Vec::new();
     for a in [
         Arch::X86_64,
@@ -76,7 +83,8 @@ fn main() {
                         RelativeRecord::Ordinary => 2,
                         RelativeRecord::Packed => 3,
                     });
-                    results.extend_from_slice(&unaligned_type(a, lld, addr, symbolic_type(a, k)).to_le_bytes());
+                    let symbolic = symbolic_site_type(a, k, i as i64 - 4);
+                    results.extend_from_slice(&unaligned_type(a, lld, addr, symbolic).to_le_bytes());
                     results.extend_from_slice(&unaligned_type(a, lld, addr, k).to_le_bytes());
                 }
             }

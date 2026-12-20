@@ -1,3 +1,4 @@
+import IndexedList
 import DynRegionOverlay
 
 /-! Replace the implicit ELF header sequence by PHDRS declarations.
@@ -117,7 +118,6 @@ theorem monotone (a : Nat) (os : List Output) : a ≤ physicalEnd a os := by
   | cons o os ih =>
     rw [physicalEnd]
     refine Nat.le_trans ?_ (ih _)
-    dsimp only
     split <;> omega
 
 theorem physicalMember (a : Nat) (os : List Output) (x : Output) (h : x ∈ os)
@@ -175,7 +175,7 @@ def tableHeader (base count : Nat) (d : Decl) : Header :=
   ⟨d.kind,d.flags,64,base+64,base+64,56*count,56*count,8⟩
 
 def headers (lld : Bool) (initial : List String) (ds : List Decl) (os : List Output) : List Header :=
-  let bundle := ds.enum.map (fun (i,d) => (d,members lld ds i d initial os))
+  let bundle := ds.indexed.map (fun (i,d) => (d,members lld ds i d initial os))
   let hs := bundle.map (fun e => segment lld 4096 8 e.1 e.2)
   let base := (hs.find? (fun h => h.kind == 1 && h.f == 0)).map (·.v)
   bundle.zipWith (fun e h => if e.1.kind == 6 && e.1.table && e.2.isEmpty then

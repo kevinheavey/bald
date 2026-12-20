@@ -92,7 +92,7 @@ theorem confined_step (static : Dual.Static d) (ok : Dual.Allowed d x)
     rw [status] at h
     cases style with
     | normalized =>
-      simp only [changes,Dual.expected,pass,if_true,Dual.listWrites,h,List.forall_mem_append]
+      simp only [changes,Dual.expected,pass,ite_true,Dual.listWrites,h,List.forall_mem_append]
       refine ⟨fun a ha => left a (List.mem_filter.mp ha).1,?_⟩
       intro a ha
       rcases List.mem_cons.mp (List.mem_filter.mp ha).1 with rfl | mem
@@ -102,7 +102,7 @@ theorem confined_step (static : Dual.Static d) (ok : Dual.Allowed d x)
       obtain rfl := List.mem_singleton.mp mem
       exact payload
     | rebuild =>
-      simp only [changes,Dual.Rebuild.records,pass,if_true,h,List.forall_mem_append]
+      simp only [changes,Dual.Rebuild.records,pass,ite_true,h,List.forall_mem_append]
       refine ⟨fun a ha => left a (List.mem_filter.mp ha).1,?_⟩
       intro a ha
       rcases List.mem_append.mp (List.mem_filter.mp ha).1 with first | counter

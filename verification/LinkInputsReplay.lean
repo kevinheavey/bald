@@ -12,7 +12,7 @@ private def probe (exe dir output : FilePath) (argv : List String) : IO Report :
     cmd := exe.toString, args := argv.toArray, cwd := some dir,
     env := #[("INPUT_REPORT",some output.toString),("RAYON_NUM_THREADS",some "1")] }
   unless result.exitCode == 0 do throw (IO.userError s!"{dir}: {result.stderr}")
-  let gc :: value :: script :: archive :: count :: paths := result.stdout.trim.splitOn " "
+  let gc :: value :: script :: archive :: count :: paths := result.stdout.trimAscii.toString.splitOn " "
     | throw (IO.userError "missing input report")
   let some n := count.toNat? | throw (IO.userError "invalid member count")
   unless gc == "1" || gc == "0" do throw (IO.userError "invalid GC mode")
@@ -46,7 +46,7 @@ def main (args : List String) : IO Unit := do
   repeat
     let line ← stdin.getLine
     if line.isEmpty then break
-    let route :: out :: _ :: dir :: argv := line.trim.splitOn " "
+    let route :: out :: _ :: dir :: argv := line.trimAscii.toString.splitOn " "
       | throw (IO.userError "missing invocation")
     let v ← snapshot dir argv
     let r ← probe exe dir (FilePath.mk root / toString count) argv

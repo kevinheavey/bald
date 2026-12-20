@@ -11,7 +11,7 @@ def main (args : List String) : IO Unit := do
     let b ← IO.FS.readBinFile (path (String.singleton k ++ ".so"))
     let img ← IO.ofExcept (Mixed.image ⟨b,0,none⟩)
     pure (k,Select.library img k.toNat false)
-  let lines := (← IO.FS.readFile (path "manifest")).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile (path "manifest")).trimAscii.toString.splitOn "\n"
   unless lines.length == 64 do throw (IO.userError "missing links")
   let mut total := 0
   let mut rejected := 0
@@ -27,8 +27,8 @@ def main (args : List String) : IO Unit := do
     let ds := order.toList.filterMap (fun k => providers.lookup k)
     let b ← IO.FS.readBinFile (path name)
     let res ← IO.ofExcept ((verify c x ds b).mapError (fun e => line ++ ": " ++ e))
-    unless res.records.length == 9 && res.plan.files.join.length == 9 &&
-        (res.plan.files.join.filter (·.sym.dynamic)).length == 5 do
+    unless res.records.length == 9 && res.plan.files.flatten.length == 9 &&
+        (res.plan.files.flatten.filter (·.sym.dynamic)).length == 5 do
       throw (IO.userError "expected five external and four relative words")
     total := total + res.records.length
     let tab ← IO.ofExcept (Portable.span res.image.src res.image.hdr false)

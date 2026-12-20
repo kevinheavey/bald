@@ -25,7 +25,7 @@ def Valid (tag : Tag) (t : Table) (history : List Entry) :=
   ∀ k, (cluster (home k t)).filter (keep tag k) = history.filter (keep tag k) ∧
        (allRows (home k t)).filter (keep tag k) = history.filter (keep tag k)
 
-theorem index (k n : Nat) : k &&& (2^n-1) = k % 2^n := Nat.and_pow_two_is_mod _ _
+theorem index (k n : Nat) : k &&& (2^n-1) = k % 2^n := Nat.and_two_pow_sub_one_eq_mod _ _
 
 @[simp] theorem turn_len (i : Nat) (t : Table) : (turn i t).length = t.length := by
   simp [turn]; omega
@@ -39,7 +39,7 @@ theorem flip (i : Nat) (t : Table) :
     turn (t.length-i) (turn i t) = t := by
   have a : turn (t.length-i) (turn i t) = t.take i ++ t.drop i := by
     change turn (t.length-i) (t.drop i ++ t.take i) = _
-    rw [← List.length_drop i t]
+    rw [← List.length_drop (i := i) (l := t)]
     simp [turn]
   rw [a,List.take_append_drop]
 
@@ -47,12 +47,12 @@ private theorem splitAt (i j : Nat) (t : Table) (h : i ≤ j) :
     turn i t = (t.drop i).take (j-i) ++ (t.drop j ++ t.take i) ∧
     turn j t = (t.drop j ++ t.take i) ++ (t.drop i).take (j-i) := by
   have dr := List.take_append_drop (j-i) (t.drop i)
-  rw [List.drop_drop, Nat.add_comm (j-i), Nat.add_sub_of_le h] at dr
-  have tk := List.take_add t i (j-i)
+  rw [List.drop_drop, Nat.add_sub_of_le h] at dr
+  have tk := List.take_add (l := t) (i := i) (j := j-i)
   rw [Nat.add_sub_of_le h] at tk
   exact ⟨by rw [← List.append_assoc,dr]; rfl,by rw [List.append_assoc,← tk]; rfl⟩
 
-private theorem cut (i j : Nat) (t : Table) (hi : i < t.length) (hj : j < t.length) :
+private theorem cut (i j : Nat) (t : Table) (_hi : i < t.length) (hj : j < t.length) :
     ∃ a b, turn i t = a ++ b ∧ turn j t = b ++ a ∧ b ≠ [] := by
   by_cases h : i ≤ j
   · obtain ⟨l,r⟩ := splitAt i j t h
@@ -126,12 +126,12 @@ private theorem other {r : Entry} {t u : Table} (e : Extension r t u)
     | some a =>
       obtain ⟨q,tail,w⟩ := ih
       unfold allRows at *
-      refine ⟨by simp [List.filterMap_cons,List.filter_cons,q],tail,?_⟩
+      refine ⟨by simp [List.filter_cons,q],tail,?_⟩
       simp [cluster,List.filter_cons,w]; split <;> simp
   | add _ ih =>
     obtain ⟨q,_⟩ := ih
     unfold allRows at *
-    exact ⟨by simp [List.filterMap_cons,List.filter_cons,ne,q],_,rfl⟩
+    exact ⟨by simp [ne,q],_,rfl⟩
 
 private theorem filled (r : Entry) (t : Table) (space : (allRows t).length < t.length) :
     Extension r t (fill r t) ∧ (fill r t).length = t.length ∧
@@ -203,16 +203,18 @@ theorem insert {tag : Tag} {t : Table} {xs : List Entry} (v : Valid tag t xs)
     change (cluster (home k y)).filter _ = _ ∧ (allRows (home k y)).filter _ = _
     rw [back]
     have all : (allRows (fill r u)).filter (keep tag k) = (xs ++ [r]).filter (keep tag k) := by
-      simp [new,List.filter_cons,hit,q,nil]
+      simp [new,hit,q,nil]
     refine ⟨squeeze all ⟨more.filter (keep tag k),?_⟩,all⟩
-    simp [seq,List.filter_cons,hit,q]
+    simp [seq,hit,q]
   · have miss : keep tag j r = false := by simp [keep]; exact eq
     have rot : Extension r (home j t) (home j y) := by rw [home,home,size]; exact ex.rotate _
     obtain ⟨a,tail,more⟩ := other rot _ miss
     have all : (allRows (home j y)).filter (keep tag j) = (xs ++ [r]).filter (keep tag j) := by
-      simp [a,h,List.filter_cons,miss]
+      simp [a,h,miss]
     refine ⟨squeeze all ⟨tail,?_⟩,all⟩
-    simp [more,q,List.filter_cons,miss]
+    change (cluster (home j y)).filter _ = _
+    rw [more]
+    simp [q,miss]
 
 private theorem breakAt (a b : Table) :
     cluster (a ++ none::b) = cluster a := by
@@ -292,7 +294,7 @@ theorem growth {tag : Tag} {t : Table} {xs : List Entry} (v : Valid tag t xs)
     (grow tag start t).length = 2*t.length ∧
     (allRows (grow tag start t)).length = (allRows t).length ∧
     Valid tag (grow tag start t) xs := by
-  have cap : (blank (2*t.length)).length = 2*t.length := List.length_replicate _ _
+  have cap : (blank (2*t.length)).length = 2*t.length := List.length_replicate
   have size : (allRows t).length ≤ t.length := List.length_filterMap_le _ _
   have space : (allRows (blank (2*t.length))).length +
       (allRows (turn start t)).length ≤ (blank (2*t.length)).length := by
@@ -333,7 +335,7 @@ private theorem select (tag : Tag) (x : Fragment) (strict : Bool) (rs : List Ent
     rw [List.find?_cons,List.filter_cons]
     cases eq : keep tag (tag x.bytes) a
     · simpa [Mir.hit,eq] using ih
-    · simp only [if_true,List.find?_cons,ih]
+    · simp only [ite_true,List.find?_cons,ih]
 
 def owners (s : Store) := s.entries.filter Entry.owned
 
@@ -349,16 +351,16 @@ theorem first {tag : Tag} {t : Table} {s : Store} (v : Valid tag t (owners s))
   | cons r es ih =>
     rw [List.filter_cons,List.find?_cons]
     by_cases own : r.owned = true
-    · rw [if_pos own,List.filter_cons]
+    · rw [ite_eq_left own,List.filter_cons]
       by_cases same : keep tag (tag x.bytes) r = true
-      · rw [if_pos same,List.find?_cons,probe_hit x r own _ _ unchecked]
+      · rw [ite_eq_left same,List.find?_cons,probe_hit x r own _ _ unchecked]
         rw [Bool.true_and,ih]
       · have diff : r.fragment.bytes ≠ x.bytes := by
           intro h
           exact same (by simp [keep,key,h])
-        rw [if_neg same]
+        rw [ite_eq_right same]
         rw [ih,show accept x r = false by simp [accept,diff]]
-    · rw [if_neg own]
+    · rw [ite_eq_right own]
       simpa [accept,own] using ih
 
 theorem safe {tag : Tag} {t : Table} {s : Store} (v : Valid tag t (owners s))
@@ -392,7 +394,7 @@ theorem advance {tag : Tag} {t : Table} {s : Store} (inv : Ready tag t s)
   | some r =>
     refine ⟨size,space,?_⟩
     change Valid tag t (owners ⟨s.data,s.entries ++ [⟨x,r.pos,false⟩]⟩)
-    simpa only [owners,List.filter_append,List.filter_cons,if_neg (by decide : ¬false = true),
+    simpa only [owners,List.filter_append,List.filter_cons,ite_eq_right (by decide : ¬false = true),
       List.filter_nil,List.append_nil] using v
   | none =>
     let u := reserve tag t
@@ -425,7 +427,7 @@ theorem ready {cap : Nat} (initial : 16 ≤ cap) (tag : Tag) (xs : List Fragment
     | nil => exact ok
     | cons f _ ih => exact ih _ _ (advance ok f)
   have init : Ready tag (blank cap) Pool.empty := by
-    have len : (blank cap).length = cap := List.length_replicate _ _
+    have len : (blank cap).length = cap := List.length_replicate
     refine ⟨by omega,?_,fresh tag cap⟩
     rw [(vacant cap).1,List.length_nil]; omega
   exact walk _ _ init
@@ -475,7 +477,7 @@ theorem mask (tag : Tag) (xs : List Fragment) (n i : Nat) :
         · obtain ⟨j,e⟩ := h
           exact ⟨j+1,by rw [grow_len,e,Nat.pow_succ,Nat.mul_comm]⟩
         · exact h
-  obtain ⟨j,e⟩ := pow (blank (2^n)) Pool.empty ⟨n,List.length_replicate _ _⟩
+  obtain ⟨j,e⟩ := pow (blank (2^n)) Pool.empty ⟨n,List.length_replicate⟩
   dsimp only [run]
   rw [e,index]
 

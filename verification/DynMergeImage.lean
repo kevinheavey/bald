@@ -1,3 +1,4 @@
+import IndexedList
 import DynMerge
 import DynFlowInput
 import DynPlace
@@ -20,10 +21,10 @@ def ordinary (x : Input) : Bool :=
   x.size != 0 && x.flags &&& 2 != 0 && [1,8].contains x.kind && x.flags &&& 0x80000010 == 0
 
 def inputs (bs : List ByteArray) : Except String (List Input) := do
-  let chunks ← bs.enum.mapM fun (f,b) => do
+  let chunks ← bs.indexed.mapM fun (f,b) => do
     let ss ← sections b true
     return (ss.map (source f b)).filter ordinary
-  return chunks.join
+  return chunks.flatten
 
 def outputs (rs : List Rule) (xs : List Claim) := (bins rs xs).map (bucket xs)
 
@@ -106,15 +107,15 @@ def nop (n : Nat) := if n == 0 then [] else Rust.nops.getD (n-1) []
 def fill (code trap : Bool) (len : Nat) : Name :=
   if !code then List.replicate len 0
   else if trap then List.replicate len 204
-  else (List.replicate (len/10) (nop 10)).join ++ nop (len%10)
+  else (List.replicate (len/10) (nop 10)).flatten ++ nop (len%10)
 
 theorem fill_length (code trap : Bool) (len : Nat) : (fill code trap len).length = len := by
   have table : ∀ k : Fin 10, (nop k.val).length = k.val := by decide
-  have copies (n : Nat) : (List.replicate n (nop 10)).join.length = 10*n := by
+  have copies (n : Nat) : (List.replicate n (nop 10)).flatten.length = 10*n := by
     induction n with
     | zero => rfl
     | succ n ih =>
-      rw [List.replicate_succ,List.join_cons,List.length_append,ih]
+      rw [List.replicate_succ,List.flatten_cons,List.length_append,ih]
       change 10 + 10*n = 10*(n+1)
       omega
   have rest : (nop (len%10)).length = len%10 := table ⟨_,by omega⟩
@@ -198,7 +199,7 @@ theorem publication {lld : Bool} {rs : List Rule} {bs : List ByteArray} {b : Byt
   | none => simp [sameBytes,Id.run,backed,e] at eq
   | some src =>
     refine ⟨src,rfl,?_⟩
-    simp [sameBytes,Id.run,backed,e,List.all_eq_true] at eq
+    simp [sameBytes,Id.run,pure,backed,e,List.all_eq_true] at eq
     exact eq.2
 
 /-- The output need not have a section for every ELF header such as SYMTAB,
@@ -225,7 +226,7 @@ theorem verified {lld inc : Bool} {rs : List Rule} {bs : List ByteArray} {b : By
       (let user := ss.filter (fun s => ordinary (source 0 b s))
        user.map Section.name = bins rs xs ∧
        (∀ s ∈ user, matchesBin lld rs bs b inc s.name xs s) ∧
-       ((bins rs xs).bind fun k => (pack inc 0 (bucket xs k)).map Slot.claim).Perm xs) := by
+       ((bins rs xs).flatMap fun k => (pack inc 0 (bucket xs k)).map Slot.claim).Perm xs) := by
   unfold verify at ok
   obtain ⟨xs,planOk,ok⟩ := Dir.bound ok
   obtain ⟨ss,outOk,ok⟩ := Dir.bound ok

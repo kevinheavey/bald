@@ -11,7 +11,7 @@ namespace LinkRepair
 open LinkLayout Relr.Store LinkPlan
 
 private theorem signed_mod (x : Int) : signed64 (x % modulus) = signed64 x := by
-  simp [signed64, Int.emod_emod]
+  simp only [signed64, Int.emod_emod]
 
 private theorem unsigned (x : Int) :
     Mir.fitsUnsigned (x % modulus) = Form.unsigned.admit x := by
@@ -48,6 +48,7 @@ theorem writer (k : Kind) (other : k ≠ .literal) (loc len base offset symbol :
       Form.bits, Form.width, Int.natCast_add, Int.sub_zero, diff, signed, unsigned]
   all_goals simp only [show (256 : Int)^4 = 4294967296 by decide,
     show (256 : Int)^8 = modulus by decide, trunc, Int.emod_emod, Form.admit]
+  all_goals rfl
 
 /-- Use the suffix of the file starting at the field as the writable
 slice. The section-relative version is given by writer. The literals and
@@ -79,7 +80,7 @@ theorem encode_eq (size : Nat) (f : Field) :
     · rename_i valid
       simp only [valid, and_true, true_and, and_comm]
     · rename_i invalid
-      simp only [invalid, and_false, false_and, if_false]
+      simp only [invalid, and_false, false_and, ite_false]
 
 def repairs (old : Image) (size : Nat) (fs : List Field) : Option Image :=
   if (∀ f ∈ fs, (encode size f).isSome = true) ∧ fs.Pairwise Field.apart then
@@ -93,7 +94,7 @@ private theorem exact_writes (size : Nat) (fs : List Field) (ok : ∀ f ∈ fs, 
   | nil => rfl
   | cons f fs ih =>
     rw [List.forall_mem_cons] at ok
-    simp [List.filterMap_cons, encode_eq size f, ok.1, ih ok.2]
+    simp [encode_eq size f, ok.1, ih ok.2]
 
 theorem repairs_eq (old : Image) (size : Nat) (fs : List Field) :
     repairs old size fs = repair old size fs := by

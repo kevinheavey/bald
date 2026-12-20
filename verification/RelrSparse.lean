@@ -1,3 +1,4 @@
+import IndexedList
 import RelrSparseMir
 import RelrSparseIndices
 import RelrDualInPlace
@@ -23,7 +24,7 @@ theorem fill_exact (old coming : List α) :
   have h := transfer_exact gone old coming
   simp only [transfer, Option.bind_eq_bind] at h
   dsimp only [Mir.fill]
-  rw [indices, ← (hole_balance gone old coming).1, List.enumFrom_eq_zip_range', List.length_drop]
+  rw [indices, ← (hole_balance gone old coming).1, List.indexedFrom_eq_zip_range', List.length_drop]
   generalize e : donate _ _ _ = out at h ⊢
   cases out <;> simp_all
 
@@ -52,7 +53,7 @@ theorem arithmetic (old other new : List α) (offset : Nat)
   have h : hs.length ≤ old.length := Nat.le.intro (holes_length gone old 0)
   have bound : (survivors gone other).length ≤ other.length := List.length_filter_le _ _
   have total : coming.length + (new.filter (fun r => !relative r)).length = new.length :=
-    (List.length_append _ _).symm.trans (List.filter_append_perm relative new).length_eq
+    (List.length_append).symm.trans (List.filter_append_perm relative new).length_eq
   have eq : n = old.length - hs.length + coming.length := (hole_balance gone old coming).1
   have addr : offset + n * 24 < 2^64 := by omega
   dsimp only
@@ -94,8 +95,9 @@ theorem stage_exact (offset capacity : Nat) (old other new : List α) :
         if bytes ≤ capacity then some (bytes,n) else none⟩ := by
   dsimp only [Mir.stage]
   rw [fill_exact]
-  simp only [Option.bind_eq_bind, Option.some_bind, Option.pure_def,
+  simp only [Option.bind_eq_bind, Option.bind_some, Option.pure_def,
     Nat.mul_comm _ 24, rewrite, patches, address, raw, survivors]
+  rfl
 
 /-- A late refusal can leave writes staged. Truncation at the saved
 checkpoint restores the exact prior queue, independently of the payload. -/
@@ -104,8 +106,8 @@ theorem rollback (offset capacity : Nat) (old other new : List α) (prior : List
       (survivors gone other ++ new.filter (fun r => !relative r)).length)) :
     ∃ v, Mir.stage gone relative wire offset capacity old other new = some v ∧
       v.used = none ∧ (prior ++ v.writes).take prior.length = prior := by
-  refine ⟨_, stage_exact _ _ _ _ _ _ _ _, ?_, List.take_left _ _⟩
-  exact if_neg (Nat.not_le_of_lt short)
+  refine ⟨_, stage_exact _ _ _ _ _ _ _ _, ?_, List.take_left⟩
+  exact ite_eq_right (Nat.not_le_of_lt short)
 
 theorem publication (w : ∀ r, (wire r).length = 24)
     (offset capacity size : Nat) (old other new : List α)
@@ -127,7 +129,7 @@ theorem publication (w : ∀ r, (wire r).length = 24)
   rw [List.length_append, n] at len
   refine ⟨_,_,_,stage_exact _ _ _ _ _ _ _ _,?_,perm,yes,same.symm,?_⟩
   · dsimp only
-    rw [len, if_pos fit, n]
+    rw [len, ite_eq_left fit, n]
   · intro s
     rw [← len] at fit ⊢
     exact placed gone w old (new.filter relative)
@@ -152,7 +154,7 @@ theorem plan_exact (d : Layouts) (e : Edit) (o : Nat) (rows : Rows)
   rw [← (order_perm e rows).length_eq, len] at fit
   rw [plan, stage_exact]
   have yes : (incoming e).filter (fun _ => true) = incoming e := List.filter_eq_self.mpr (by simp)
-  have no : (incoming e).filter (fun _ => false) = [] := List.filter_eq_nil.mpr (by simp)
+  have no : (incoming e).filter (fun _ => false) = [] := List.filter_eq_nil_iff.mpr (by simp)
   simp [changes, yes, no, len, fit, rewrite, survivors, raw, putAll]
 
 end Relr.Sparse

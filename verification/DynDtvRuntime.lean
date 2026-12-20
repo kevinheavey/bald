@@ -44,7 +44,7 @@ private theorem fetched (safe : Runtime.valid cs) (f : File) (h : List Runtime.C
   unfold fetch
   rw [wr,Runtime.word,Nat.mod_eq_of_lt fit]
   simpa [serialize,readWords,List.take_of_length_le
-    (show (order false (octets 8 x)).length ≤ 8 by simp),order] using inv
+    (show (order false (octets 8 x)).length ≤ 8 by simp),order] using! inv
 
 /-- The GD pair, resolver identity, argument pointer and its three
 indirect words survive arbitrary calls through other lazy PLT slots. -/

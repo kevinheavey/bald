@@ -23,31 +23,38 @@ def hits (loc : Locate) (k : Std.U32) (q : Nat) (r : Rela) :=
 def update (loc : Locate) (k : Std.U32) (q old : Nat) (r : Rela) :=
   if hits loc k q r then r.addend.bv.toNat else old
 
-def Separated (loc : Locate) (q pos : Nat) : Prop :=
-  ∀ x p, loc x = some p →
-    (x.val = q → p.val = pos) ∧ (x.val ≠ q → p.val + 8 ≤ pos ∨ pos + 8 ≤ p.val)
+/-- Only packed rows in this edit can write an addend. Adjacent bytes
+in a load segment need not map to disjoint eight-byte words. -/
+def Separated (loc : Locate) (k : Std.U32) (rs : List Rela) (q pos : Nat) : Prop :=
+  ∀ r ∈ rs, packs k r → ∀ p, loc r.offset = some p →
+    (r.offset.val = q → p.val = pos) ∧
+    (r.offset.val ≠ q → p.val + 8 ≤ pos ∨ pos + 8 ≤ p.val)
 
 /-- All eight bytes agree after every prefix, including writes past an
 unmapped record in a speculative plan. Publication handles rollback. -/
-theorem stagedBytes (loc : Locate) (k : Std.U32) (q pos : Nat) (disjoint : Separated loc q pos)
-    (rs : List Rela) (f : Store.File) (old : Nat) (before : Store.read f pos 8 = octets 8 old) :
+theorem stagedBytes (loc : Locate) (k : Std.U32) (q pos : Nat) (rs : List Rela)
+    (disjoint : Separated loc k rs q pos) (f : Store.File) (old : Nat) (before : Store.read f pos 8 = octets 8 old) :
     Store.read (Store.queue f (writes (adds loc k rs))) pos 8 =
       octets 8 (rs.foldl (update loc k q) old) := by
+  revert disjoint
   induction rs generalizing old f with
-  | nil => exact before
+  | nil => exact fun _ => before
   | cons r rs ih =>
+    intro disjoint
+    have tail : Separated loc k rs q pos :=
+      fun s hs => disjoint s (List.mem_cons_of_mem _ hs)
     by_cases pack : packs k r
     · cases eq : loc r.offset with
       | none =>
-        simpa [adds, writes, pack, eq, update, hits] using ih f old before
+        simpa [adds, writes, pack, eq, update, hits] using ih f old before tail
       | some dest =>
         let a : Store.Write := ⟨dest.val, octets 8 r.addend.bv.toNat⟩
         have len : a.bytes.length = 8 := rfl
         have step : writes (adds loc k (r :: rs)) = a :: writes (adds loc k rs) := by
           simp [adds, pack, eq, writes, a]
         rw [step, Store.queue_cons, List.foldl_cons]
-        apply ih
-        obtain ⟨here, away⟩ := disjoint _ _ eq
+        apply ih _ _ _ tail
+        obtain ⟨here, away⟩ := disjoint r (by simp) pack _ eq
         by_cases hit : r.offset.val = q
         · have addr : a.offset = pos := here hit
           have wrote := Store.read_write f a
@@ -59,7 +66,7 @@ theorem stagedBytes (loc : Locate) (k : Std.U32) (q pos : Nat) (disjoint : Separ
             exact away hit
           rw [Store.read_disjoint _ _ _ _ outside]
           simpa [update, hits, hit] using before
-    · simpa [adds, writes, pack, update, hits] using ih f old before
+    · simpa [adds, writes, pack, update, hits] using ih f old before tail
 
 def stage {F : Type} (fn : MapFn F) (f : F) (k : Std.U32) (r : Rela)
     (p : EditPlan) (w : Writes) : Result (Option (EditPlan × Writes)) := do

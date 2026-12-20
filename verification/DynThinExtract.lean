@@ -1,3 +1,4 @@
+import IndexedList
 import DynThin
 
 /-! The archive map does not distinguish weak and strong definitions.
@@ -47,8 +48,8 @@ theorem loaded {a : Input} {pool : NameBytes} {h : Span} {o : Object}
   cases ok
   unfold supplied at read
   refine ⟨rfl,name,fun t => ?_,fun t => ?_,table⟩
-  · simpa only [t,if_true] using read
-  · simp only [t,Bool.false_eq_true,if_false,Except.ok.injEq] at read
+  · simpa only [t,ite_true] using read
+  · simp only [t,Bool.false_eq_true,ite_false,Except.ok.injEq] at read
     exact read.symm
 
 def definitions (o : Object) : List Row :=
@@ -86,7 +87,7 @@ def prepare (a : Input) (lld : Bool) : Except String ArchiveView := do
   let dir ← index a.ar hs
   let os ← (hs.filter (fun h => role h.name == .object)).mapM (loadOne a (longNames a.ar hs))
   need (dir.isSome || lld || os.isEmpty) "GNU mode needs a map"
-  need (dir.all (fun rs => decide (rs.Perm (os.bind definitions)))) "incorrect index coverage"
+  need (dir.all (fun rs => decide (rs.Perm (os.flatMap definitions)))) "incorrect index coverage"
   return ⟨hs,os,dir⟩
 
 inductive Pairs (a : Input) (pool : NameBytes) : List Span → List Object → Prop where
@@ -122,7 +123,7 @@ structure Prepared (a : Input) (lld : Bool) (v : ArchiveView) : Prop where
   directory : index a.ar v.headers = .ok v.directory
   members : Pairs a (longNames a.ar v.headers) (v.headers.filter (fun h => role h.name == .object)) v.objects
   required : v.directory = none → lld ∨ v.objects = []
-  complete : ∀ rs, v.directory = some rs → rs.Perm (v.objects.bind definitions)
+  complete : ∀ rs, v.directory = some rs → rs.Perm (v.objects.flatMap definitions)
 
 theorem prepared {a : Input} {lld : Bool} {v : ArchiveView} (ok : prepare a lld = .ok v) :
     Prepared a lld v := by
@@ -159,7 +160,7 @@ theorem providers {a : Input} {lld : Bool} {v : ArchiveView} (h : Prepared a lld
     k ∈ atHeader rs pos ↔ ∃ o ∈ v.objects, o.h.pos = pos ∧
       ∃ s ∈ o.syms, s.2 ≠ .strongRef ∧ s.2 ≠ .weakRef ∧ s.1 = k := by
   rw [Thin.lookup,(h.complete rs has).mem_iff]
-  simp only [List.mem_bind,definitions,List.mem_map,List.mem_filter,Bool.and_eq_true,
+  simp only [List.mem_flatMap,definitions,List.mem_map,List.mem_filter,Bool.and_eq_true,
     bne_iff_ne,Prod.mk.injEq]
   constructor
   · rintro ⟨o,ho,s,⟨mem,str,weak⟩,atPos,n⟩
@@ -168,7 +169,7 @@ theorem providers {a : Input} {lld : Bool} {v : ArchiveView} (h : Prepared a lld
     exact ⟨o,ho,s,⟨mem,str,weak⟩,atPos,n⟩
 
 def candidates (os : List Object) (whole : Bool) : List File :=
-  os.enum.map (fun (i,o) => ⟨i+1,1,1,whole,o.syms⟩)
+  os.indexed.map (fun (i,o) => ⟨i+1,1,1,whole,o.syms⟩)
 
 def verify (a : Input) (p : Policy) (roots : List Bytes) (whole : Bool) (out : ByteArray) :
     Except String ArchiveView := do

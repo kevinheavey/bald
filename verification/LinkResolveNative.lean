@@ -1,3 +1,4 @@
+import IndexedList
 import LinkResolveSections
 import LinkResolveVisibility
 
@@ -65,7 +66,7 @@ def statics : IO Unit := do
 def graphs : IO Unit := do
   let all := [(0,1), (0,2), (1,0), (1,2), (2,0), (2,1)]
   for bits in [:64] do
-    let edges := (all.enum.filter (fun x => bits.testBit x.1)).map Prod.snd
+    let edges := (all.indexed.filter (fun x => bits.testBit x.1)).map Prod.snd
     IO.println "@obj regular"
     for k in [:3] do
       IO.println s!".section .text.n{k},\"ax\",@progbits"

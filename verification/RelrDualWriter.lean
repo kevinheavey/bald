@@ -141,7 +141,7 @@ private theorem updated (static : Static d) (ok : Allowed d e) (tags : Tags d f)
     exact vis rfl
   · rw [← opened]
     change reopen 8 false d.left (disk g) = _
-    simp only [reopen, disk, if_true, h₁, h₂, addr, h₃, words]
+    simp only [reopen, disk, ite_true, h₁, h₂, addr, h₃, words]
 
 private theorem right (static : Static d) (ok : Allowed d e) (tags : Tags d f)
     (vis : Visible 8 false d.relr (disk f))
@@ -197,8 +197,8 @@ theorem right_bound (static : Static d) (ok : Allowed d e)
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at writes
     rcases writes with rfl | rfl | rfl
     · exact ⟨Nat.le_trans (Nat.add_le_add_left fit _) room.file, validBytes _ _ _⟩
-    · exact ⟨by simpa only [word, word_size] using safe.addrFits, word_bytes _ _⟩
-    · exact ⟨by simpa only [word, word_size] using safe.sizeFits, word_bytes _ _⟩
+    · exact ⟨by simpa only [word, word_size] using! safe.addrFits, word_bytes _ _⟩
+    · exact ⟨by simpa only [word, word_size] using! safe.sizeFits, word_bytes _ _⟩
   · exact right _ count
 
 def records (d : Layouts) (idx : Option Nat) (p : Plan) (e : Edit) :=
@@ -260,10 +260,10 @@ theorem advances (static : Static d) (ok : Allowed d e) (r : Ready d p f)
     let next := (candidate d p e).1
     obtain ⟨v, fit⟩ := screened (p := next) valid checked
     have queue_eq : putAll (batch 8 false d.left e.request
-        (Decisions.render 8 false next.relr).image.table (candidate d p e).2) =
+        (Decisions.render 8 false (candidate d p e).1.relr).image.table (candidate d p e).2) =
         issued 8 false d.left (disk f) e.request := by
       simp only [issued, r.packed, eq]
-    simp only [records, predict, pass, if_true, queue_eq]
+    simp only [records, predict, pass, ite_true, queue_eq]
     refine ⟨?_, ?_⟩
     · intro w hw
       rcases List.mem_append.mp hw with left | last
@@ -272,7 +272,7 @@ theorem advances (static : Static d) (ok : Allowed d e) (r : Ready d p f)
       · rw [← cnt.1] at last
         exact right_bound static ok fit w last
     · exact commit_both static ok r cnt success (q := next) opened v fit
-  · simp only [records, predict, if_neg pass, queue_nil]
+  · simp only [records, predict, ite_eq_right pass, queue_nil]
     exact ⟨by simp [InBounds], r, cnt⟩
 
 def log (d : Layouts) (idx : Option Nat) : Plan → List Edit → List Write
@@ -315,11 +315,11 @@ theorem publication (static : Static d) (r : Ready d p f) (cnt : Counter d f idx
     simp only [forecast, log, queue_append]
     refine ⟨?_, final, count, fun a ha => (List.mem_append.mp ha).elim (bound a) (fits a)⟩
     rw [execute, scan_exact r]
-    simp only [Option.bind_eq_bind, Option.some_bind]
+    simp only [Option.bind_eq_bind, Option.bind_some]
     rw [stage_exact r cnt]
     dsimp only [plan, ws] at dispatches ⊢
     rw [dispatches]
-    simp only [Bool.not_true, Bool.false_eq_true, if_false, later, Option.some_bind]
+    simp only [Bool.not_true, Bool.false_eq_true, ite_false, later, Option.bind_some]
     rfl
 
 end Relr.Dual.Rebuild

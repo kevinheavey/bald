@@ -111,7 +111,7 @@ theorem start_sound (ok : start b inputs = some s) : Ready b inputs s := by
         intro o found
         unfold exactCount at cnt
         rw [found] at cnt
-        exact (beq_iff_eq _ _).mp cnt
+        exact beq_iff_eq.mp cnt
     · contradiction
 
 end Relr.Revision

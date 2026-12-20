@@ -93,7 +93,7 @@ theorem eager_resolved (g : Group root libs policy rw) (o : Dso) (ho : o ∈ g.o
   have row := ((group_sound g).2.2 o ho).2.2.2.2 []
   have got := row.1.rows _ hr
   have wait : (g.after o []).pending p = false := by simp [Group.after,start,now]
-  simpa only [startup,wait,Bool.false_eq_true,if_false,Value] using got
+  simpa only [startup,wait,Bool.false_eq_true,ite_false,Value] using got
 
 /-- Exact address stored at any PLT slot after any finite call history.
 Pending uses the rebased initial GOT word. A successfully resolved
@@ -115,9 +115,9 @@ theorem slot_word (g : Group root libs policy rw) (o : Dso) (ho : o ∈ g.object
   simp only [← wait]
   cases h : (g.after o calls).pending p with
   | true =>
-    simpa only [startup,h,if_true,Value] using got
+    simpa only [startup,h,ite_true,Value] using got
   | false =>
-    simp only [startup,h,Bool.false_eq_true,if_false,Value,← resolveWith_iff] at got
+    simp only [startup,h,Bool.false_eq_true,ite_false,Value,← resolveWith_iff] at got
     obtain ⟨v,hv,eq⟩ := got
     simpa [hv] using eq
 

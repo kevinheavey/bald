@@ -31,7 +31,7 @@ theorem rebuilt {h t s} (tr : Tracks h t s) :
   obtain ⟨size,space,order,v,same⟩ := tr
   dsimp only [reserveZero]
   split
-  · have cap : (blank (2*t.length)).length = 2*t.length := List.length_replicate _ _
+  · have cap : (blank (2*t.length)).length = 2*t.length := List.length_replicate
     have zero : allRows (blank (2*t.length)) = [] := by
       generalize 2*t.length = n
       clear cap

@@ -11,9 +11,6 @@ theorem contribution (active pass : Bool) (xs : List Candidate) (row : Record) :
     row ∈ phase active pass xs ↔
       ∃ r ∈ xs, (r.kind == .ifunc) = pass ∧ remaining active r = some row := by
   simp [phase,List.mem_filterMap]
-  apply exists_congr
-  intro c
-  split <;> simp_all
 
 theorem accounting (active : Bool) (xs : List Candidate) :
     (phase active false xs).length + (phase active true xs).length +
@@ -25,7 +22,7 @@ theorem accounting (active : Bool) (xs : List Candidate) :
     have null := (exclusive active r).2
     cases k : r.kind <;> cases h : compress active r <;>
       simp [k,h] at null <;>
-      simp [List.filterMap_cons,List.filter_cons,k,h,remaining] at * <;> omega
+      simp [k,h,remaining] at * <;> omega
 
 def install (p : Pool) (active : Bool) (data got : List Candidate) : Pool :=
   {p with authGot := phase active false got, authResolvers := phase active true got,

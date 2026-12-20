@@ -1,14 +1,16 @@
 use super::State;
 use bald_args_elf::OutputKind;
+use bald_args_spelling::link_mode::LinkMode;
 
 /// Apply a canonical output-kind or library-search option after driver spelling resolution.
 pub fn apply(state: &mut State<'_, '_>, arg: &str) -> Result<bool, &'static str> {
+    let Some(mode) = LinkMode::parse(arg) else { return Ok(false) };
     let macho = state.macho.ld64_syntax || state.macho.output_option.is_some();
-    match arg {
+    match mode {
         // GNU ld's -static ahead of every input makes the whole link static:
         // no shared library links, even after a -Bdynamic. After an input
         // it is a positional -Bstatic, which a later -Bdynamic ends.
-        "-static" | "--static" => {
+        LinkMode::Static => {
             state.elf_layout.static_mode |= state.input.inputs.is_empty();
             state.input.link_static = true;
             state.macho.static_executable = !state.common.mode.relocatable();
@@ -20,29 +22,29 @@ pub fn apply(state: &mut State<'_, '_>, arg: &str) -> Result<bool, &'static str>
         // Positional library-search toggles (GNU ld / Solaris ld spellings):
         // they steer the inputs after them between lib<name>.a and
         // lib<name>.so, and refuse a shared library named under -Bstatic.
-        "-Bstatic" | "-dn" | "-non_shared" => {
+        LinkMode::Archive => {
             if !state.common.mode.lld() {
                 state.elf_layout.static_mode |= state.input.inputs.is_empty();
             }
             state.input.link_static = true;
         }
-        "-Bdynamic" | "-dy" | "-call_shared" => state.input.link_static = false,
+        LinkMode::Dynamic => state.input.link_static = false,
         // GNU ELF takes the last of -pie, -no-pie and -shared. LLD rejects
         // -shared -pie and treats -no-pie beside -shared as redundant.
         // ld64.lld takes the last of -pie and -no_pie.
-        "-pie" | "--pic-executable" => {
+        LinkMode::Pie => {
             state.common.mode.select(OutputKind::Pie, macho)?;
             (state.macho.no_pie, state.macho.pie) = (state.macho.no_pie && !macho, true);
         }
-        "-no-pie" | "--no-pie" | "-nopie" | "--nopie" => state.common.mode.select(OutputKind::Executable, macho)?,
-        "-shared" | "--shared" | "-Bshareable" | "--dll" => {
-            if arg == "--dll" {
+        LinkMode::Executable => state.common.mode.select(OutputKind::Executable, macho)?,
+        LinkMode::Shared { dll } => {
+            if dll {
                 state.common.args.pe_dll_option = Some("--dll");
             }
             state.common.mode.select(OutputKind::Shared, macho)?;
         }
         // GNU -Ur also binds start/stop symbols within this partial output.
-        "-r" | "--relocatable" | "-i" | "-Ur" => {
+        LinkMode::Relocatable { constructors } => {
             state.common.mode.select(OutputKind::Relocatable, macho)?;
             state.macho.bundle &= !macho;
             // GNU's -r also does what -Bstatic and -N do, which shows if -no-pie or
@@ -58,9 +60,8 @@ pub fn apply(state: &mut State<'_, '_>, arg: &str) -> Result<bool, &'static str>
                 }
             }
             state.macho.static_executable = false;
-            state.elf_link.args.relocatable_constructors |= arg == "-Ur";
+            state.elf_link.args.relocatable_constructors |= constructors;
         }
-        _ => return Ok(false),
     }
     Ok(true)
 }

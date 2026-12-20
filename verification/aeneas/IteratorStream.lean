@@ -62,29 +62,38 @@ theorem filter (it : Iterator I T) (pred : core.ops.function.FnMut P T Bool)
         simp [h, test, accept]
       exact ih.rewind eq
 
+/-- The predicate's behavior need only be known on elements of the traversal. -/
+theorem findOn {I T P : Type} (it : Iterator I T) (test : core.ops.function.FnMut P T Bool)
+    (p : P) (keep : T → Bool) {i : I} {xs : List T}
+    (read : IteratorStream.Reads it.next i xs)
+    (valid : ∀ x ∈ xs, test.call_mut p x = ok (keep x, p)) :
+    ∃ j, Iterator.find.default it test i p = ok (xs.find? keep, j) := by
+  induction read with
+  | @nil i j stop =>
+    refine ⟨j, ?_⟩
+    unfold Iterator.find.default
+    rw [loop.eq_def]
+    simp [stop]
+  | @cons i j x xs step _ ih =>
+    have first := valid x (by simp)
+    by_cases yes : keep x
+    · refine ⟨j, ?_⟩
+      unfold Iterator.find.default
+      rw [loop.eq_def]
+      simp [step, first, yes]
+    · obtain ⟨k, hk⟩ := ih fun s mem => valid s (List.mem_cons_of_mem _ mem)
+      refine ⟨k, ?_⟩
+      unfold Iterator.find.default
+      rw [loop.eq_def]
+      simp [step, first, yes]
+      exact hk
+
 theorem find (it : Iterator I T) (pred : core.ops.function.FnMut P T Bool)
     (p : P) (keep : T → Bool)
     (test : ∀ a, pred.call_mut p a = ok (keep a,p)) {i xs}
     (read : Reads it.next i xs) :
     ∃ j, Iterator.find.default it pred i p = ok (xs.find? keep,j) := by
-  induction read with
-  | @nil i j h =>
-    refine ⟨j, ?_⟩
-    unfold Iterator.find.default
-    rw [loop.eq_def]
-    simp [h]
-  | @cons i j x xs h _ ih =>
-    by_cases accept : keep x
-    · refine ⟨j, ?_⟩
-      unfold Iterator.find.default
-      rw [loop.eq_def]
-      simp [h, test, accept]
-    · obtain ⟨k,hk⟩ := ih
-      refine ⟨k, ?_⟩
-      unfold Iterator.find.default
-      rw [loop.eq_def]
-      simp [h, test, accept]
-      exact hk
+  exact findOn it pred p keep read (fun x _ => test x)
 
 theorem any (it : Iterator I T) (pred : core.ops.function.FnMut P T Bool)
     (p : P) (keep : T → Bool)

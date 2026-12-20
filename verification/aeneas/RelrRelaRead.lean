@@ -131,7 +131,7 @@ private theorem rawEq (s : Bytes) (len : s.val.length = 24) :
   refine ⟨⟨off, bits, UScalar.hcast .I64 add⟩, ?_, ?_⟩
   · have native (i : Std.Usize) : native_at s i = u64_at s i := by rfl
     simp [read_unaligned, native, ro, ri, ra, core.option.Option.unwrap, lift]
-  · simp only [Rela.from_le, core.num.U64.native_identity, core.num.I64.native_identity, lift,
+  · simp only [nativeRow,
       Rela.Insts.CoreConvertFromRawRela.from, symEq, typeEq, bind_ok, kind, sym,
       readRow, Nat.zero_add, ← ho, ← ha, asScalar]
     simp [UScalar.hcast]

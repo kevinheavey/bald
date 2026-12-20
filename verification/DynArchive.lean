@@ -243,7 +243,7 @@ theorem priority (p : Policy) (s : State) (xs : List File) (x : File)
   | nil => contradiction
   | cons a xs ih =>
     cases e : eligible p s a
-    · simp only [best,e,Bool.not_false,if_true] at h
+    · simp only [best,e,Bool.not_false,ite_true] at h
       obtain ⟨hm,he,hl⟩ := ih x h
       refine ⟨by simp [hm],he,?_⟩
       simpa [e] using hl
@@ -258,7 +258,7 @@ theorem priority (p : Policy) (s : State) (xs : List File) (x : File)
           · exact False.elim ((exhausted p s xs).mp k y f ey)⟩
       | some z =>
         obtain ⟨hm,he,hl⟩ := ih z k
-        simp only [best,e,Bool.not_true,Bool.false_eq_true,if_false,k] at h
+        simp only [best,e,Bool.not_true,Bool.false_eq_true,ite_false,k] at h
         split at h
         · rename_i smaller
           cases h

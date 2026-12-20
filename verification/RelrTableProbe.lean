@@ -58,7 +58,7 @@ private def readEdit : IO Unit := do
     for incoming in [rows, rows.tail.take 3] do
       IO.println (!(asked && incoming.any RustEdit.Mir.packable))
   for (cap, bound) in [(64, 301), (8, 301), (64, 300)] do
-    let enc := fun xs => (RustEncode.Mir.encode (List.mergeSort fun a b => decide (a ≤ b)) 8 xs).2
+    let enc := fun xs => (RustEncode.Mir.encode (fun ys => ys.mergeSort fun a b => decide (a ≤ b)) 8 xs).2
     let some run := RustEdit.Mir.rewrite enc 32 48 4096 256 cap [0,4,12] (· == 4) rows
         (fun x => if x < bound then some (x + 512) else none) [⟨9, [17]⟩]
       | throw (IO.userError "edit trapped")

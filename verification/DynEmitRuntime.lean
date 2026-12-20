@@ -4,7 +4,7 @@ import DynRuntimeElf
 /-! Connect the physical writer to the mixed loader. The input identifies
 a table by the object's own DT_RELA or DT_JMPREL mapping. -/
 namespace Relr.Dynamic.Emit
-open Store Elf Runtime
+open Store Elf Relr.Dynamic.Runtime
 
 def requested (x : Request) (plt : Bool) : Record :=
   let r := expected x
@@ -14,7 +14,7 @@ private theorem lowBound (b : ByteArray) (p : Nat) : number b p 4 < 2^32 := by
   have small (i : Nat) : bytes b i < 256 := by
     unfold bytes
     split
-    · exact (b.get ⟨_,by assumption⟩).val.isLt
+    · exact (b.get i (by assumption)).toNat_lt_size
     · decide
   have e : number b p 4 = value [bytes b p,bytes b (p+1),bytes b (p+2),bytes b (p+3)] := rfl
   rw [e]
@@ -33,7 +33,7 @@ private theorem decoded (b : ByteArray) (p : Nat) (x : Request) (plt : Bool)
   have small : (expected x).kind < 2^32 := by cases x <;> simp only [expected] <;> decide
   have lo := lowBound b (p+8)
   have split : number b (p+8) 8 = number b (p+8) 4 + 2^32*number b (p+12) 4 := by
-    simp [number,Store.read,List.range_succ,List.map_append,value,Nat.add_assoc]
+    simp [number,Store.read,List.range_succ,value,Nat.add_assoc]
     omega
   unfold record requested
   rw [s,a,show number b (p+8) 4 = (expected x).kind by omega,
@@ -82,7 +82,7 @@ theorem emittedEffects {cfg : Config} {root : Mixed.Image} {files : List Mixed.I
     ∃ (base : Nat) (cs : List Cell), cs ∈ g.batches ∧ ∀ (i : Nat) x, xs[i]? = some x → ∃ c, cs[base+i]? = some c ∧
       lower cfg g.os g.tlsRows.reduceOption o (requested x plt) = .ok c.action ∧
       c.site = o.src.bias + (expected x).site ∧
-      ∀ h, read (g.mem h) c.site c.size = content (relocated (mapped g.os) g.batches.join)
+      ∀ h, read (g.mem h) c.site c.size = content (relocated (mapped g.os) g.batches.flatten)
         (if cfg.policy == .noCache then [] else h) c := by
   obtain ⟨rs,cs,hr,memberCs,_,effects⟩ := complete g o member
   obtain ⟨pre,post,split⟩ := included o plt t rs source hr
@@ -97,7 +97,7 @@ theorem emittedEffects {cfg : Config} {root : Mixed.Image} {files : List Mixed.I
   have h := relocations o.src.bytes (t.offset + 24*first) xs f after apart written fit i x hit
   apply effects (pre.length+first+i) (requested x plt)
   rw [Nat.add_assoc pre.length,split,List.append_assoc,List.getElem?_append_right (by omega),Nat.add_sub_cancel_left]
-  simp only [recordsAt,Option.toList_some,List.bind_cons,List.bind_nil,List.append_nil]
+  simp only [recordsAt,Option.toList_some,List.flatMap_cons,List.flatMap_nil,List.append_nil]
   rw [List.getElem?_append_left (by simpa using count),List.getElem?_map,
     List.getElem?_range count]
   rw [show t.offset + 24*first + 24*i = t.offset + 24*(first+i) by omega] at h

@@ -1,3 +1,4 @@
+import IndexedList
 import DynScanFlow
 
 /-! Scan, generate, order, publish and recover data/GOT relocation bytes.
@@ -28,7 +29,7 @@ def plan (c : Command) (src : ByteArray) : Except String Plan := do
 
 def namesMatch (p : Plan) (c : Command) (img : Image) :=
   let dyn := dynsyms p.obj
-  img.raw.length == dyn.length+1 && dyn.enum.all fun z =>
+  img.raw.length == dyn.length+1 && dyn.indexed.all fun z =>
     let s := z.2
     img.raw[z.1+1]?.any fun t => t.name == s.name && t.info == s.info &&
       (if s.shndx == 0 then t.shndx == 0 else t.shndx != 0 && t.value == c.data+s.value)
@@ -74,14 +75,14 @@ theorem publication {a : Arch} {m : Mode} {img : Image} {p : Pool} {qs : List Pa
     (∃ tab, span img.src img.hdr false = .ok tab ∧
       tab.size = p.records.length * (layout a).step ∧
       Store.read (bytes img.src.bytes) tab.base (data a rs).length = data a rs) ∧
-    rs.Perm (p.files.join.map Prod.snd ++ p.additional) ∧ qs.length = rs.length ∧
+    rs.Perm (p.files.flatten.map Prod.snd ++ p.additional) ∧ qs.length = rs.length ∧
     ∀ i r, rs[i]? = some r → ∃ q, qs[i]? = some q ∧ q.ordinal = i ∧ q.plt = false ∧
       Decoded t r q ∧ (t.rel → readImplicit img r = some (bits t r)) := by
   unfold compareTable at ok
   obtain ⟨tab,ht,ok⟩ := Dir.bound ok
   obtain ⟨_,h,ok⟩ := Dir.bound ok
   have tests := passed h
-  simp only [Bool.and_eq_true,Bool.or_eq_true,Bool.not_eq_true,beq_iff_eq,List.all_eq_true] at tests
+  simp only [Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,List.all_eq_true] at tests
   obtain ⟨⟨⟨⟨arch,fit⟩,sz⟩,disk⟩,implicit⟩ := tests
   have valid : ∀ r ∈ p.records, Typed r ∧ Fits (layout a).t r := by
     intro r hr
@@ -111,7 +112,7 @@ theorem verified {c : Command} {src disk : ByteArray} {p : Plan} {img : Image} {
     p.groups.map Group.lead = rows p.obj ∧
     qs.length + (gotUses p.groups).length =
       (rows p.obj).length + (distinct (gotUses p.groups)).length ∧
-    rs.Perm (p.files.join.map Prod.snd ++ p.table.additional) ∧
+    rs.Perm (p.files.flatten.map Prod.snd ++ p.table.additional) ∧
     ∀ i r, rs[i]? = some r → ∃ q, qs[i]? = some q ∧ q.ordinal = i ∧ q.plt = false ∧
       Decoded (layout p.obj.arch).t r q ∧
       ((layout p.obj.arch).t.rel → readImplicit img r = some (bits (layout p.obj.arch).t r)) := by
@@ -134,7 +135,7 @@ theorem verified {c : Command} {src disk : ByteArray} {p : Plan} {img : Image} {
   obtain ⟨arch,input,_⟩ := origin ho
   refine ⟨ho,arch,input,outOk,diskOk,table,walk,all,passed symbols,rfl,rfl,(prepared ..).1,leads,?_,perm,rowsOk⟩
   rw [count]
-  simp only [Plan.table,files,generated refs]
+  simp only [Plan.table,generated refs]
   simp only [pool,files]
   omega
 

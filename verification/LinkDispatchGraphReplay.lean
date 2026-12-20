@@ -14,10 +14,10 @@ private def bb (s : String) : Result Nat := do
 private def successors (term : String) : Result (List (String × Nat)) := do
   if term == "return;" || term == "unreachable;" then return []
   if term.startsWith "goto -> " && term.endsWith ";" then
-    return [("", ← bb ((term.drop 8).dropRight 1))]
+    return [("", ← bb ((term.drop 8).dropEnd 1 |>.toString))]
   let [op, tail] := term.splitOn " -> [" | throw term
   unless tail.endsWith "];" do throw term
-  let targets := (tail.dropRight 2).splitOn ", "
+  let targets := (tail.dropEnd 2 |>.toString).splitOn ", "
   if op.startsWith "switchInt(" then
     targets.mapM fun arm => do
       let [key, dest] := arm.splitOn ": " | throw arm
@@ -57,7 +57,7 @@ private def parseRegion {E : Type} (mir name : String) (receiver : Option String
       unless (chunk.splitOn snippet).length > 1 do throw s!"missing {name} block {pc}: {snippet}"
       events := [event]
     let mut edges := []
-    for (arm, dest) in ← successors term.trim do
+    for (arm, dest) in ← successors term.trimAscii.toString do
       choices := (pc, arm) :: choices
       if !stop.contains pc && (forced.lookup pc).getD arm == arm then
         let es := arms.filterMap fun (n, key, e) =>
@@ -66,7 +66,7 @@ private def parseRegion {E : Type} (mir name : String) (receiver : Option String
         -- it would enter the same header a second time.
         let target := if iteration && dest == start then 1 else dest+2
         edges := (target, es) :: edges
-    code := (pc+2, ⟨events, stop.contains pc || term.trim == "return;", edges⟩) :: code
+    code := (pc+2, ⟨events, stop.contains pc || term.trimAscii.toString == "return;", edges⟩) :: code
   unless (code.lookup (start+2)).isSome && stop.all (fun n => (code.lookup (n+2)).isSome) &&
       sites.all (fun s => (code.lookup (s.1+2)).isSome) &&
       arms.all (fun (n, k, _) => choices.contains (n, k)) &&

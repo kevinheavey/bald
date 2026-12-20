@@ -71,7 +71,7 @@ private def readIndex (b : ByteArray) : ResultOf (List Entry) := do
     "extra archive index data"
   return entries.reverse
 
-def read (b : ByteArray) (base : Nat) : ResultOf (List Entry × List Member) := do
+def read (b : ByteArray) (base : Nat) (mode : ReadMode := .certificate) : ResultOf (List Entry × List Member) := do
   need ((b.extract 0 8).data == "!<arch>\n".toUTF8.data) "bad archive magic"
   let (table, start) ← headerAt b 8 true
   let index ← readIndex table
@@ -80,15 +80,18 @@ def read (b : ByteArray) (base : Nat) : ResultOf (List Entry × List Member) := 
   for j in [:(b.size-start)/60] do
     if pos == b.size then break
     let (data, nextPos) ← headerAt b pos false
-    let u ← unitFile (base+j) data
-    need (!u.object.defs.isEmpty) "empty archive index member"
-    members := Member.mk pos data u.object :: members
+    let u ← unitFile (base+j) data mode
+    let published := match mode with
+      | .certificate => u.object
+      | .reference => { u.object with defs := u.object.defs.filter (·.key < firstLocal) }
+    need (!published.defs.isEmpty) "empty archive index member"
+    members := Member.mk pos data published :: members
     pos := nextPos
   need (pos == b.size) "trailing archive data"
   return (index, members.reverse)
 
 def expected (ms : List Member) : List Entry :=
-  ms.bind fun m => m.object.defs.map fun d => ⟨m.offset, d.key⟩
+  ms.flatMap fun m => m.object.defs.map fun d => ⟨m.offset, d.key⟩
 
 private theorem within_member (pool : Nat → Bool) (k off : Nat) (ds : List Defn) :
     (ds.map (fun d => Entry.mk off d.key)).find? (fun e => pool e.offset && e.name == k) =
@@ -97,7 +100,7 @@ private theorem within_member (pool : Nat → Bool) (k off : Nat) (ds : List Def
   | nil => simp
   | cons d ds ih =>
     cases h : pool off <;> by_cases eq : d.key = k <;>
-      simp [List.find?_cons, ih, h, eq]
+      simp [ih, h, eq]
 
 theorem first_provider (ms : List Member) (pool : Nat → Bool) (k : Nat) :
     ((expected ms).find? (fun e => pool e.offset && e.name == k)).map Entry.offset =
@@ -106,10 +109,10 @@ theorem first_provider (ms : List Member) (pool : Nat → Bool) (k : Nat) :
   | nil => rfl
   | cons m ms ih =>
     unfold expected at *
-    rw [List.bind_cons, List.find?_append, within_member, List.find?_cons]
+    rw [List.flatMap_cons, List.find?_append, within_member, List.find?_cons]
     unfold provides at *
     cases pool m.offset && m.object.defs.any (fun d => d.key == k)
-    · rw [if_neg (by decide)]
+    · rw [ite_eq_right (by decide)]
       exact ih
     · rfl
 
@@ -130,22 +133,22 @@ private def shortMember := "x.o/            0           0     0     644     1   
 
 end Ar
 
-def archiveMembers (b : ByteArray) (base : Nat := 0) : ResultOf (List ByteArray) := do
-  let (index, members) ← Ar.read b base
+def archiveMembers (b : ByteArray) (base : Nat := 0) (mode : ReadMode := .certificate) : ResultOf (List ByteArray) := do
+  let (index, members) ← Ar.read b base mode
   need (decide (index = Ar.expected members)) "archive index mismatch"
   return members.map Ar.Member.data
 
 /-- For any remaining pool of member offsets, the first index hit and the
 resolver's first matching member agree, including for repeated names. -/
-theorem archive_exact {b : ByteArray} {base : Nat} {data : List ByteArray}
-    (ok : archiveMembers b base = .ok data) :
-    ∃ index members, Ar.read b base = .ok (index, members) ∧
+theorem archive_exact {mode : ReadMode} {b : ByteArray} {base : Nat} {data : List ByteArray}
+    (ok : archiveMembers b base mode = .ok data) :
+    ∃ index members, Ar.read b base mode = .ok (index, members) ∧
       data = members.map Ar.Member.data ∧ index = Ar.expected members ∧
       ∀ (pool : Nat → Bool) k,
         (index.find? (fun e => pool e.offset && e.name == k)).map Ar.Entry.offset =
           (members.find? (fun m => pool m.offset && provides k m.object)).map Ar.Member.offset := by
   unfold archiveMembers at ok
-  cases h : Ar.read b base with
+  cases h : Ar.read b base mode with
   | error e => simp [h, Bind.bind, Except.bind] at ok
   | ok pair =>
     obtain ⟨index, members⟩ := pair

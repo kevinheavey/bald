@@ -64,20 +64,41 @@ def fallback (front : Bool) (env : Option String) : Target :=
   let configured := env.map (target true) |>.getD .other
   if front && !configured.isPe then .pe else configured
 
+/-- The five explicit prefixes, the implicit octal prefix and decimal.
+A lone zero still has a digit. Uppercase O is not a recognized prefix. -/
+def radix : List Nat → Nat × List Nat
+  | a :: b :: bs =>
+    if a ≠ 48 then (10, a :: b :: bs)
+    else if b = 120 ∨ b = 88 then (16, bs)
+    else if b = 98 ∨ b = 66 then (2, bs)
+    else if b = 111 then (8, bs)
+    else (8, b :: bs)
+  | bs => (10, bs)
+
+def decimal (b : Nat) := decide (48 ≤ b ∧ b ≤ 57)
+
+def digit (base b : Nat) : Bool :=
+  decimal b || (base == 16 && decide (65 ≤ b ∧ b ≤ 70 ∨ 97 ≤ b ∧ b ≤ 102))
+
 /-- An optional count includes malformed octal/binary digits. Validation
 happens after the scanner has assigned the numeric-looking word. -/
-def numeric (s : String) : Bool :=
-  let hex := s.startsWith "0x" || s.startsWith "0X"
-  let prefixed := hex || s.startsWith "0b" || s.startsWith "0B" || s.startsWith "0o"
-  let digits := if prefixed then s.toList.drop 2 else s.toList
-  !digits.isEmpty && digits.all (fun c => c.isDigit ||
-    (hex && 'a' ≤ c.toLower && c.toLower ≤ 'f'))
+def numericBytes (bs : List Nat) : Bool :=
+  let (base, digits) := radix bs
+  !digits.isEmpty && digits.all (digit base)
 
-/-- Canonical -m, -o, -L, --threads and zero-arity words only.
-The optional count differs between the GNU and LLVM grammars. -/
+def bytes (s : String) := s.toByteArray.toList.map UInt8.toNat
+
+def numeric (s : String) : Bool := numericBytes (bytes s)
+
+def smallData (s : String) : Bool := (bytes s).head?.any decimal
+
+/-- Canonical -m, -o, -L, --threads, -threads and zero-arity words,
+plus -G for the GNU and native drivers. -/
 def arity (elf : Bool) (w : String) (next : Option String) : Nat :=
   if w == "-m" || w == "-L" || w == "-o" then 1
   else if w == "--threads" && (elf || next.any numeric) then 1
+  else if !elf && w == "-threads" && next.any numeric then 1
+  else if !elf && w == "-G" && next.any smallData then 1
   else 0
 
 def selector (elf : Bool) (g : CliGroups.Group) : Option (Option String) :=

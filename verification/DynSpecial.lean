@@ -201,41 +201,66 @@ def transfer (pc : Nat) : List Nat → Option Nat
     else none
   | _ => none
 
+/-- Bounds and decoded target of the instruction sequence. -/
+def CorrectPatch (site target : Nat) (r : Nat × List Nat) : Prop :=
+  site ≤ r.1 ∧ r.1 + r.2.length * 4 ≤ site + 28 ∧
+    (∀ x ∈ r.2, x < 0x100000000) ∧ transfer r.1 r.2 = some target
+
+private theorem patchCases {site target : Nat} {q : Prop} [Decidable q]
+    {yes no : Nat × List Nat} (left : q → CorrectPatch site target yes)
+    (right : ¬q → CorrectPatch site target no) :
+    CorrectPatch site target (if q then yes else no) := by
+  split
+  · exact left ‹_›
+  · exact right ‹_›
+
+private theorem transfer_if {q : Prop} [Decidable q] (x y : Option Nat) (t : Nat) :
+    (if q then x else y) = some t ↔ (q → x = some t) ∧ (¬q → y = some t) := by
+  by_cases h : q <;> simp [h]
+
+private theorem relative_eq (pc field sign t : Nat) :
+    relative pc field sign = t ↔
+      (field < sign → (pc + modulus + 4 * field) % modulus = t) ∧
+      (¬field < sign → (pc + modulus + 4 * field - 8*sign) % modulus = t) := by
+  unfold relative
+  by_cases h : field < sign <;> simp [h]
+
 set_option maxRecDepth 4096 in
-set_option maxHeartbeats 3000000 in
+set_option maxHeartbeats 1000000 in
 theorem patch_exact (site target : Nat) (live : Bool) (h : target < modulus)
     (hs : site+32 ≤ modulus) (hp : site % 4 = 0) (ht : target % 4 = 0) :
-    let (pc, code) := patch site target live
-    site ≤ pc ∧ pc + code.length * 4 ≤ site + 28 ∧
-    (∀ x ∈ code, x < 0x100000000) ∧ transfer pc code = some target := by
+    CorrectPatch site target (patch site target live) := by
   let p := if live then site+4 else site
   have place : p = site ∨ p = site + 4 := by dsimp only [p]; split <;> simp
   have align : p % 4 = 0 := by omega
   have range : site ≤ p ∧ p ≤ site + 4 := by omega
   clear place
-  simp only [patch, disp, modulus] at *
+  simp +instances only [patch, disp, modulus] at *
   change (if live = true then site+4 else site) % 4 = 0 at align
   change site ≤ (if live = true then site+4 else site) ∧ (if live = true then site+4 else site) ≤ site+4 at range
   generalize (if live = true then site+4 else site) = start at *
   clear p
-  repeat' split
+  iterate 5
+    apply patchCases <;> intro
+    rotate_left
   all_goals
-    simp only [List.length_cons, List.length_nil, List.mem_cons, List.not_mem_nil, or_false,
-      forall_eq_or_imp, forall_eq, transfer, relative, modulus, and_true, true_and] <;>
-    (repeat' first | apply And.intro | split | simp only [Option.some.injEq] | omega)
+    simp +instances only [CorrectPatch, List.length_cons, List.length_nil, List.mem_cons, List.not_mem_nil, or_false,
+      forall_eq_or_imp, forall_eq, transfer, relative_eq, modulus, and_true, true_and,
+      transfer_if, Option.some.injEq, reduceCtorEq]
+  all_goals omega
 
 def small (m : File) (site target : Nat) (live : Bool) : File :=
-  let (pc, code) := patch site target live
-  queue m (writes pc 4 code)
+  let r := patch site target live
+  queue m (writes r.1 4 r.2)
 
 theorem small_exact (m : File) (site target : Nat) (live : Bool) (h : target < modulus)
     (hs : site+32 ≤ modulus) (hp : site % 4 = 0) (ht : target % 4 = 0) :
-    let (pc, code) := patch site target live
+    let r := patch site target live
     let out := small m site target live
-    transfer pc (fetch out pc 4 code.length) = some target ∧
+    transfer r.1 (fetch out r.1 4 r.2.length) = some target ∧
     ∀ q, q < site ∨ site + 28 ≤ q → out q = m q := by
   have prop := patch_exact site target live h hs hp ht
-  dsimp only [small] at *
+  dsimp only [small]
   generalize patch site target live = z at *
   obtain ⟨lo,hi,fit,correct⟩ := prop
   constructor

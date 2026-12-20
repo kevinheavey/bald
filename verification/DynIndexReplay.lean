@@ -1,3 +1,4 @@
+import IndexedList
 import DynDirectory
 import DynIndex
 
@@ -8,7 +9,7 @@ private def compareImage (b : ByteArray) (expected : Nat) : Except String Unit :
   let n ← hashCount b d.ss d.ts
   let syms ← readSymbols b d n
   let names := syms.map DynSym.name
-  let exports := (syms.enum.filter fun e => e.2.shndx != 0).map Prod.fst
+  let exports := (syms.indexed.filter fun e => e.2.shndx != 0).map Prod.fst
   need (exports.length == expected && exports == List.range' (n-expected) expected)
     "export suffix mismatch"
   let s := shape (n-expected) expected 64

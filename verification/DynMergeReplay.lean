@@ -5,7 +5,7 @@ open Relr Relr.Dynamic Merge Flow.Input
 private def rules (dir : String) (custom : Bool) : IO (List Rule) := do
   if !custom then return []
   let text ← IO.FS.readFile (dir++"/rules")
-  (text.trim.splitOn "\n").mapM fun line => do
+  (text.trimAscii.toString.splitOn "\n").mapM fun line => do
     let [out,n,k] := line.splitOn " " | throw (IO.userError "missing claim")
     let order ← match k with
       | "keep" => pure Order.keep
@@ -14,7 +14,7 @@ private def rules (dir : String) (custom : Bool) : IO (List Rule) := do
       | "byNameAlign" => pure Order.byNameAlign
       | "byAlignName" => pure Order.byAlignName
       | _ => throw (IO.userError "unknown comparator")
-    return ⟨str (n.dropRight 1),false,if out == "/DISCARD/" then none else some (str out),order⟩
+    return ⟨str (n.dropEnd 1 |>.toString),false,if out == "/DISCARD/" then none else some (str out),order⟩
 
 private def changeByte (b : ByteArray) (p : Nat) := b.set! p (b[p]! ^^^ 1)
 
@@ -80,14 +80,14 @@ private def entries (b : ByteArray) (strings : Bool) :
 
 private def pool (files : List ByteArray) (b : ByteArray) (strings tails : Bool) :
     Except String (Nat × List Nat) := do
-  let inputs := (← files.mapM (fun f => entries f strings)).join
+  let inputs := (← files.mapM (fun f => entries f strings)).flatten
   let data := inputs.map Prod.snd
   let owners := Pool.kept tails data
   let ss ← sections b false
   let dest ← find ss (if strings then ".pool" else ".const") 1
   let syms ← symtab b ss dest.idx
   let actual := (List.range dest.size).map (fun i => Elf.number b (dest.off+i) 1)
-  Elf.need (actual == owners.join && syms.length == inputs.length) "deduplicated bytes differ"
+  Elf.need (actual == owners.flatten && syms.length == inputs.length) "deduplicated bytes differ"
   for (n,x) in inputs do
     let some off := Pool.locate tails data x | throw "missing owner"
     Elf.need (syms.lookup n == some (dest.addr+off) &&
@@ -134,7 +134,7 @@ private def compareRust (row : List Nat) : Bool :=
 
 private def runProbe (root : String) : IO Unit := do
   let text ← IO.FS.readFile (root ++ "/probe.txt")
-  let lines := text.trim.splitOn "\n"
+  let lines := text.trimAscii.toString.splitOn "\n"
   unless lines.length == 1284 do throw (IO.userError s!"missing probe rows {lines.length}")
   for line in lines do
     let some row := (line.splitOn " ").mapM String.toNat? | throw (IO.userError "probe syntax")

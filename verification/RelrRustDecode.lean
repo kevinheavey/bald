@@ -26,18 +26,13 @@ private theorem first_set (n base x width : Nat) (room : n ≤ width)
     | succ k =>
       rw [Nat.pow_succ] at fit
       rw [ctz, expand, expand,
-          if_neg (clear_low x pos), Nat.and_div_two]
+          ite_eq_right (clear_low x pos), Nat.and_div_two]
       by_cases odd : x % 2 = 1
       · have div : (x-1)/2 = x/2 := by omega
         simp [odd, div]
-        have idem : x / 2 &&& x / 2 = x / 2 := by
-          apply Nat.eq_of_testBit_eq
-          intro i
-          simp
-        rw [idem]
       · have div : (x-1)/2 = x/2 - 1 := by omega
         obtain ⟨lt, eq⟩ := ih (base+8) (x/2) k (by omega) (by omega) (by omega)
-        rw [if_neg odd, if_neg odd, div, eq]
+        rw [ite_eq_right odd, ite_eq_right odd, div, eq]
         exact ⟨by omega, by congr 1; omega⟩
 
 /-- From a successful literal or bitmap read, all pushes fit and the
@@ -58,7 +53,7 @@ theorem push_exact (n base bits : Nat) (acc : List Nat) (width : n ≤ 63)
     · simp [nextMir, empty]
     obtain ⟨lt, head⟩ := first_set n base x 64 (by omega) (by omega) fits
     have safe : nextMir base x = some (some (base + 8 * ctz 64 x, base, x &&& (x - 1))) := by
-      rw [nextMir, if_neg empty, if_pos (by omega), if_pos (by omega), if_pos (by omega)]
+      rw [nextMir, ite_eq_right empty, ite_eq_left (by omega), ite_eq_left (by omega), ite_eq_left (by omega)]
     rw [head] at enough
     rw [head, safe]
     have smaller : x &&& (x - 1) < 2^n := Nat.lt_of_le_of_lt Nat.and_le_left fits
@@ -86,13 +81,13 @@ theorem words_exact (ws : List Nat) (cursor : Option Nat) (acc : List Nat)
     rw [List.forall_mem_cons] at valid
     simp only [wordsLoop, checked]
     by_cases lit : x % 2 = 0
-    · rw [direct cursor x lit, if_pos lit]
+    · rw [direct cursor x lit, ite_eq_left lit]
       by_cases yes : x + 8 < 2^64
       · have pushes := push_exact 1 x 1 acc (by decide) yes (by decide)
-        simp only [if_pos yes, pushes, ih _ _ valid.2]
+        simp only [ite_eq_left yes, pushes, ih _ _ valid.2]
         simp [expand, List.append_assoc, Function.comp_def]
       · simp [yes]
-    · rw [if_neg lit]
+    · rw [ite_eq_right lit]
       cases cursor with
       | none => simp [readMir, lit]
       | some c =>
@@ -100,7 +95,7 @@ theorem words_exact (ws : List Nat) (cursor : Option Nat) (acc : List Nat)
         by_cases yes : c + 504 < 2^64
         · have pushes := push_exact 63 c (x / 2) acc (by decide) yes
             (by have := valid.1; omega)
-          simp only [if_pos yes, pushes, ih _ _ valid.2]
+          simp only [ite_eq_left yes, pushes, ih _ _ valid.2]
           simp [List.append_assoc, Function.comp_def]
         · simp [yes]
 
@@ -135,7 +130,7 @@ theorem decode_exact (bs : List Nat) (valid : ∀ b ∈ bs, b < 256) (size : bs.
     decodeMir bs = some (readIncremental bs) := by
   simp only [decodeMir, readIncremental]
   by_cases aligned : bs.length % 8 = 0
-  · rw [if_pos aligned, if_pos aligned]
+  · rw [ite_eq_left aligned, ite_eq_left aligned]
     have fit := words_fit bs (bs.length / 8) valid
     cases h : readWords 8 false (bs.length / 8) bs with
     | nil => rfl
@@ -187,7 +182,7 @@ theorem peak_bound (ws : List Nat) (out : List Nat)
         by_cases h : w % 2 = 0
         · exact h
         simp [readable, h] at good
-      simp only [load, if_pos lit, List.length_cons]
+      simp only [load, ite_eq_left lit, List.length_cons]
       have := load_bound (w+8) ws
       simp [peak]
       omega
@@ -243,7 +238,7 @@ theorem decoder_peak_attained (n : Nat) (room : 8 + n * 504 < 2^64) :
   rw [words_exact _ _ _ fit] at accepted
   have small : bs.length < 2^64 := by omega
   rw [decode_exact bs valid small, readIncremental, len,
-    if_pos (by omega), Nat.mul_div_cancel_left _ (by decide : 0 < 8), readSerialized 8 false ws fit]
+    ite_eq_left (by omega), Nat.mul_div_cancel_left _ (by decide : 0 < 8), readSerialized 8 false ws fit]
   simpa using accepted
 
 end Relr.RustDecode

@@ -1,6 +1,6 @@
 import RelrFileHistory
 
--- Standalone contract for the Lean 4.12 history proofs. See scripts/check-relr-aeneas.sh.
+-- Standalone contract for the history proofs. See scripts/check-relr-aeneas.sh.
 -- Record.relative represents comparison
 -- of the source kind with the supplied relative kind.
 namespace Relr.RustEdit.Mir
@@ -49,7 +49,7 @@ def finish (enc : List Nat → Option (List Nat)) (addr size a offset cap checkp
     (s : Stage) : Option Result := do
   let words ← enc s.places
   if words.length * 8 < 2^64 then
-    let bytes := words.bind (octets 8)
+    let bytes := words.flatMap (octets 8)
     if bytes.length ≤ cap then publish addr size a offset bytes s
     else some ⟨.tooLarge, s.writes.take checkpoint, none⟩
   else none

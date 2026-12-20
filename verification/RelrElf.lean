@@ -14,7 +14,7 @@ namespace Relr.Elf
 open Mapping Mixed
 
 def bytes (b : ByteArray) (p : Nat) : Nat :=
-  if h : p < b.size then (b.get ⟨p, h⟩).toNat else 0
+  if h : p < b.size then (b.get p h).toNat else 0
 
 def number (b : ByteArray) (p n : Nat) : Nat := value (Store.read (bytes b) p n)
 

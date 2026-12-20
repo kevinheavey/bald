@@ -39,19 +39,19 @@ private theorem selected_eq (apart : (tasks.map Prod.snd).Pairwise Field.apart)
     have next := fun g m => safe g (List.mem_cons_of_mem _ m)
     cases write with
     | false =>
-      obtain ⟨valid,held⟩ := safe f (List.mem_cons_self _ _)
+      obtain ⟨valid,held⟩ := safe f (List.mem_cons_self)
       have fits : f.fits size = true ↔ f.file + f.width ≤ size := by
         simp only [Field.fits,Bool.and_eq_true,decide_eq_true_eq] at valid ⊢
         exact ⟨fun h => h.1.1,fun h => ⟨⟨h,valid.1.2⟩,valid.2⟩⟩
       rw [writeSelected,(no_effect bytes f).mpr held,ih apart.2 next]
       by_cases cap : f.file + f.width ≤ size
-      · rw [if_pos cap]
+      · rw [ite_eq_left cap]
         split
         · rename_i more
-          rw [if_pos ⟨fits.mpr cap,more⟩]
+          rw [ite_eq_left ⟨fits.mpr cap,more⟩]
         · rename_i stop
-          rw [if_neg (fun h => stop h.2)]
-      · rw [if_neg cap,if_neg (fun h => cap (fits.mp h.1))]
+          rw [ite_eq_right (fun h => stop h.2)]
+      · rw [ite_eq_right cap,ite_eq_right (fun h => cap (fits.mp h.1))]
     | true =>
       have framed : ∀ g, (false,g) ∈ rest → g.fits prior ∧ Holds (applyWrite bytes f.write) g := by
         intro g m
@@ -62,13 +62,13 @@ private theorem selected_eq (apart : (tasks.map Prod.snd).Pairwise Field.apart)
         exact (next g m).2
       rw [writeSelected,LinkRepair.encode_eq]
       by_cases fit : f.fits size = true
-      · rw [if_pos fit]
+      · rw [ite_eq_left fit]
         simp only [Option.bind_eq_bind,Option.bind,ih apart.2 framed]
         split
         · rename_i more
-          rw [if_pos ⟨fit,more⟩]
+          rw [ite_eq_left ⟨fit,more⟩]
         · rename_i stop
-          rw [if_neg (fun h => stop h.2)]
+          rw [ite_eq_right (fun h => stop h.2)]
       · simp [fit]
 
 /-- Safety of the skipped fields suffices even for a shrinking file.
@@ -85,8 +85,8 @@ theorem sparse_eq {old : Image} (valid : Valid old)
       (fun _ _ h => (of_decide_eq_true h).2)
     simp only [sep,guard,↓reduceIte,pure,Bind.bind,Option.bind,run,and_true,all]
     by_cases fits : ∀ f ∈ tasks.map Prod.snd, f.fits size = true
-    · rw [if_pos fits, if_pos fits]
-    · rw [if_neg fits, if_neg fits]
+    · rw [ite_eq_left fits, ite_eq_left fits]
+    · rw [ite_eq_right fits, ite_eq_right fits]
   · simp [sep,guard,failure]
 
 end LinkDemand

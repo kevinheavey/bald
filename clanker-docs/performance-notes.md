@@ -78,6 +78,23 @@ With both changes against stock multi-format `bald`, four separate
 186 to 136 ms and layout at 331 to 209 ms. Resolution itself rose from
 92 to 104 ms. Writing still took 337 ms, down from 528 ms.
 
+### Separating the Bevy gains on the release source
+
+43ea6f4848 replaced full file ranks with sparse lookups to spare links
+like Zed a full table. On Bevy it cost 4.7% (95% interval +3.6 to
++5.9%), 1,129 ms on its parent 391e6f4eb8 and 1,182 ms on the commit.
+Neither Zed nor rustc-driver moved conclusively in this comparison.
+
+To isolate the two parts of 6a10536a84, I applied just its production
+edits to the `v1.1.0` source (52edc58b9e), with the earlier file and
+type paths. Bevy took 1,180 ms unmodified, 1,114 ms with dense ordering
+alone, 963 ms with the scan and diagnostic changes alone, and 897 ms
+with both. The scans and diagnostics saved 18.5% (17.1–19.8%) even
+with the release's sorting code. Dense ordering recovered a separate
+loss. Both experiments used multi-format `bald`, 12 balanced rounds
+under the same full-link conditions as above, with identical Bevy
+output. The percentages use paired log ratios and 95% intervals.
+
 ## Merge-fragment lookup windows
 
 `FRAG_BUCKET_SHIFT`, one-worker total link instructions:
@@ -93,6 +110,53 @@ With both changes against stock multi-format `bald`, four separate
 Six favored the most merge-heavy workload; the others were flat. Retuning
 needs more than one workload.
 
+## First ELF link with an empty cache (i9-14900K, 2026-12-20)
+
+The default first link defers cache preparation. At 129 or more inputs
+it used to record the input ledger and request a final output digest
+for a compact unchanged-link proof. That proof needs a loaded primary
+cache whose reuse keys the link withdrew. With no primary,
+`bald_relink_null::prefer` cannot select it. A link of 129 small inputs
+left a 17,584-byte `.null` file that the next link ignored.
+
+In that case keep the `.linked` marker and skip the recording. A
+subsequent full link still prepares the primary, and a link after an
+output deletion can still leave a usable proof beside a disowned
+primary. A named cache and explicit `--incremental` keep their routes.
+
+Leaving the recorder off also avoids preparing archive closure keys.
+The next full link could only read that plan with a primary already
+loaded (`Session::open_derived`). Build-ID chunk digests for patching
+can likewise wait until there is an output the linker can patch.
+The requested build ID itself is still written.
+
+Release `bald` against 5cf80d58d8, warm files on ext4, new outputs.
+Median foreground milliseconds and changes in paired geometric means.
+Each default run starts with an empty private cache (16 pairs). The
+control uses scorecard layout with caching disabled (12 pairs).
+
+| Input | Default | Change | Control | Change |
+| --- | ---: | ---: | ---: | ---: |
+| Ripgrep debug | 38.2 → 32.7 | -11.7% | 32.6 → 30.2 | -4.4% |
+| rustc-driver | 104.0 → 97.4 | -6.2% | 93.5 → 96.4 | +1.6% |
+| Bevy dylib | 941.4 → 884.2 | -5.7% | 872.4 → 875.6 | +0.2% |
+| Zed debug | 637.2 → 621.6 | -2.1% | 614.9 → 608.7 | -0.5% |
+| LibreOffice debug | 367.2 → 357.0 | -3.4% | 352.9 → 348.5 | -1.7% |
+| Mold debug | 129.9 → 128.7 | -1.0% | 127.3 → 128.5 | +0.7% |
+
+Only Bevy and rustc-driver consistently improved beyond 1% in the
+default, standalone and `--no-fork` runs (Holm at 5% across both
+directions for 42 comparisons). The short Ripgrep runs were especially
+variable. The controls showed no clear change.
+
+Ten more pairs timed the first two links together. Combined foreground
+time fell 2.5% on Bevy and 2.6% on rustc-driver. The second link alone
+was 1.3% slower on each, within the noise. Including all background
+work there was no clear change over both links.
+
+Compare corresponding outputs. A first link can omit relink space,
+so its bytes can differ from the next full link's within either build.
+
 ## Worker counts and allocation
 
 - On an i9-14900K, 16 workers instead of 32 reduced wall time on six
@@ -104,6 +168,102 @@ needs more than one workload.
 - A pure bump allocator reduced allocation instructions but lost reuse and
   touched more cold pages; the magazine allocator combines bump allocation
   with size-class free lists. Compare end-to-end links when changing it.
+
+### CPU placement and worker count on an i9-14900K (2026-12-20)
+
+An explicit `--threads=16` skips automatic pool selection and placement.
+It does not specify which CPUs run the link. Compare against automatic
+selection when tuning either setting. On this host CPUs 0–15 are the
+eight performance cores with SMT, CPUs 16–31 the efficiency cores.
+
+Multi-format `bald` at 6a10536a84, plain release, Linux 6.17, fresh
+ext4 outputs, warm inputs, normal layout and a new private cache per link.
+Median foreground milliseconds over 12 balanced four-way rounds. “All”
+starts the linker with all CPUs available. “P” includes `taskset -c 0-15`
+on the linker alone. Automatic width can change with the mask.
+
+| Input | All, auto | All, 16 | P, auto | P, 16 |
+| --- | ---: | ---: | ---: | ---: |
+| Mold debug | 151 | 155 | 125 | 126 |
+| rustc-driver | 104 | 135 | 95 | 96 |
+| ripgrep debug | 38 | 61 | 35 | 36 |
+| PyTorch release | 137 | 137 | 113 | 113 |
+| Firefox release | 180 | 201 | 169 | 167 |
+| Bevy dylib | 937 | 963 | 1,140 | 1,144 |
+| Zed debug | 629 | 672 | 823 | 830 |
+
+With automatic workers the P mask helped Mold, rustc-driver and
+PyTorch and hurt Bevy and Zed, here and in eight further rounds with
+the cache off and scorecard layout. Those directions cleared the 1%
+margin with Holm correction across 70 paired comparisons, both
+directions tested together. Keep the setting per target. Pinning Cargo
+would affect the compilers as well.
+
+In two separate CPU-clock profiles per setting, efficiency cores
+accounted for 12 of 1,982 samples on rustc-driver with automatic
+placement and 1,591 of 2,317 with 16 workers requested. Both started
+with all CPUs available. No samples landed on efficiency cores in
+any of the seven P-mask cases profiled at automatic width.
+
+### Automatic placement after counting ELF inputs (i9-14900K, 2026-12-20)
+
+The manual affinity measurements above predate this change. A full
+input census can select a single pool before the builder runs. The
+builder treated those 16 workers (12 for a fresh shared library like
+Firefox) like an explicit request and skipped performance-core placement.
+
+On Linux, automatic one-shot x86-64 ELF links now prefer performance
+CPUs for those pools when the inherited mask allows at least one logical
+CPU per worker. A busy machine, another registered link or a route that
+uses both core types keeps the wider mask. Explicit limits still choose
+their own width and leave placement to the caller. As before, requests
+for the full host capacity normalize to automatic sizing.
+
+Plain release `bald` with warm inputs on ext4. Median foreground
+milliseconds in balanced interleaved rounds. Against 08427f6188, the
+default column uses a new output and empty private cache (14 pairs).
+Fresh uses scorecard layout and cache off (12 pairs). Rewrite uses
+the same settings with an existing output (12 pairs at 8762bedbbf).
+
+| Input | Default | Fresh | Rewrite |
+| --- | ---: | ---: | ---: |
+| Clang release | 117.4 → 88.5 | 109.4 → 85.0 | 111.6 → 79.8 |
+| Mold debug | 155.1 → 129.3 | 149.4 → 128.7 | 114.5 → 99.6 |
+| PyTorch release | 138.5 → 113.0 | 130.5 → 109.8 | 124.9 → 103.0 |
+| Firefox release | 184.5 → 172.1 | 176.2 → 166.8 | 191.0 → 161.8 |
+
+All four also improved on fresh outputs in 18 rounds at 8762bedbbf
+with an identical baseline copy. Firefox was the smallest and most
+variable fresh gain. Bevy, Zed and Chrome kept both core types.
+
+Register before counting inputs. Preferring the same CPUs unconditionally
+cost a simultaneous Clang and PyTorch pair 19% to finish (10 rounds at
+ea0985b781). Registering only after pricing let Clang take those CPUs in
+11 of 12 simultaneous starts. At 08427f6188, early registration left both
+on the full mask in 10 of 12 starts with defaults and 10 of 12 with
+`BALD_THREADS=32`. Clang can still choose first while the other process
+parses arguments. A separate 36-round timing on defaults at 8762bedbbf
+gave 159.9 → 159.9 ms for the pair.
+
+## Updating the x86-64 hot-function order (i9, 2026-12-20)
+
+At 6a10536a84, five runs per personality of `scripts/symbol-order.py`
+sampled 3,243 names. `scripts/link-ordered.sh` matched 3,012 for
+`bald` and 2,990 for `bald-elf`, down from 3,778 and 3,714 with the
+repository list. Appending the 191 missing names to the repository
+order placed 3,968 and 3,902. For archive-01 that cut median minor
+faults in the linker's executable mapping from 137 to 111 and 135
+to 118 respectively (10 traces, one worker, no fork, CPU 2).
+
+I relinked the same compiled objects with five lists and measured
+eight inputs outside the training set (archive-01/25/100, shared-dso,
+cxx-release, w7-fsections, rust-release and custom-sections). With
+fresh ext4 outputs, warm inputs, cache off and automatic workers, the
+191 additions changed geometric mean foreground time by +1.2% for
+`bald` and +2.9% for `bald-elf` over 20 interleaved rounds. Timing
+the eight links back to back with `--no-fork` gave −1.0% and +0.9%
+over 80 rounds. All four 95% intervals included no change. Keep the
+current list until fewer code faults translate into faster links.
 
 ## Chrome-scale links
 
@@ -290,6 +450,45 @@ blocks at all, Chrome release takes about 1.05 s instead of 0.75 s (its 2 GiB
 of input copies fault 600,000 small pages); smaller read cutoffs did not help
 (64, 16, 4 KiB: 1.33, 1.05, 1.14).
 
+## Measurements behind the transparent huge-page policy
+
+These results come from the original policy changes in
+[`bald-memory-advice`](../crates/bald-memory-advice/src/lib.rs).
+A 2 MiB fault saves up to 511 small faults. One thread has to clear the
+whole page while other workers can be waiting. Partly freed pages can split.
+
+* **ELF metadata (1722ad9a5c, Ryzen 7950X3D, 2026-12-17).** Lifting the
+  process restriction from the end of startup through symbol resolution
+  gave a 1.13× speedup for custom-sections and 1.01–1.02× for bevy-dylib
+  and the archive cases compared with keeping it set. Every other
+  scorecard row and all 21 README links were level or faster. Huge pages
+  throughout made w10-rust-dbg 27% slower. Keeping them enabled from
+  startup through layout made it 3% slower. The ext4 write window below
+  addresses a separate effect on shared output files.
+* **PE (7b7cdacebb, Ryzen 7950X3D, 2026-12-18).** Restoring huge pages
+  before worker startup cost tiny DLLs 5–7% compared with restoring them
+  on the pool. Against disabling them throughout, the pool policy took
+  0.72× the time on MinGW ripgrep, 0.82× on MSVC SQLite and 0.85× on
+  MSVC zstd. Synthetic DLLs with 500, 2,000 and 8,000 objects took
+  0.97×, 0.90× and 0.90× as long, respectively.
+* **Wasm (3f33db8348, Ryzen 7950X3D, 2026-12-18).** The bump heap fills
+  throughout the link. Restoring huge pages throughout gave 1.26–1.54×
+  speedups on large-code cases, 1.11–1.25× on ripgrep and up to 1.49×
+  on scaled core cases. Tiny links were level. Restoring them only through
+  input loading, resolution or layout left 5–50% of the losses in place.
+* **Mach-O (2026-12-18).** Small links, the majority on Apple targets,
+  were 5–20% faster with huge pages disabled. None of the tested phase
+  windows or size thresholds kept that gain while recovering the 5–10%
+  benefit on larger links.
+* **Immediately filled buffers (a7cae29b80, i9, 2026-12-11).** The s390x
+  CMake debug link transcoded 1.3 GB of objects. Huge pages saved 9% at
+  eight workers and cost 3–6% at 16–24.
+* **Worker arenas (f325b09832, 16-core Zen 4, free huge pages available).**
+  Leaving heap and large-buffer advice unchanged and turning off arena
+  advice saved 29 ms on Zed debug (3.2%), 13 ms on Bevy's dylib, 85 ms
+  on Chrome debug and 143 ms on Clang debug (6.4%). No scorecard case
+  slowed down.
+
 ## Let the ELF output use ext4 large folios (i9, 6.17, 2026-12-20)
 
 The x86-64 `bald` launcher disables transparent huge pages for the heap.
@@ -327,6 +526,38 @@ Mold debug inode, stock and the fresh-only prototype took 300 and 302 ms.
 Extending the scope to retained outputs gave 122 ms. Over a retained
 rustc-driver output the difference was within noise. Do not infer an
 unchanged-cache speedup or skip preparation of very large outputs.
+
+### Historical baselines for the ELF write and symbol changes
+
+Most of the fresh-file speedup here recovered a regression in
+bc3f858384 (same tree as 628743b67b in the Ryzen notes). The x86-64
+heap policy also disabled large file pages. The older `v1.1.0` tag
+still lifted the restriction after startup. All six builds below
+report 1.1.0, so identify them by revision.
+
+Multi-format `bald`, same i9 and kernel, medians in ms over 12 balanced
+six-way rounds per input. Plain release builds, automatic workers,
+fork mode, warm inputs, new ext4 files, scorecard layout and cache
+off. Compare 59f73343c0 → bc3f858384 for the regression and
+062476bd0b → d709f8b13f → 6a10536a84 for the two fixes.
+
+| Input | v1.1.0 | Before policy | With policy | Before fixes | Output fix | Both |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mold debug | 159 | 157 | 1,058 | 1,047 | 152 | 151 |
+| rustc-driver | 103 | 103 | 286 | 279 | 99 | 96 |
+| ripgrep debug | 31.8 | 30.5 | 77.9 | 79.1 | 32.8 | 30.9 |
+| PyTorch release | 137 | 138 | 610 | 612 | 135 | 132 |
+| Bevy dylib | 1,176 | 1,167 | 1,330 | 1,317 | 1,173 | 895 |
+| Zed debug | 641 | 637 | 635 | 617 | 610 | 623 |
+
+The ELF bytes matched within each chain. Only ripgrep and Zed differed
+between chains, entirely in the TLS instruction bytes changed by
+564e36a53f and the resulting build IDs.
+Three separate `--stats` runs per build put rustc-driver's write at
+27 → 216 ms across the regression and 214 → 26 ms across the fix.
+A fresh ext4 output on a kernel with large folios makes a useful check
+for changes to process memory policy, even if those changes save heap
+work elsewhere.
 
 ## Fresh output preparation against large folios (i9, 6.17, 2026-12-10)
 

@@ -99,10 +99,10 @@ private theorem refreshed (ok : Valid w) (tp : Nat) : Valid (refresh w tp) := by
   · simp only [refresh] at hx ⊢
     split at hx
     · rename_i h
-      rw [if_pos h]
+      rw [ite_eq_left h]
       exact Nat.le_trans (ok.2.2 _ _ _ (present hx)) (ok.2.1 _)
     · rename_i h
-      rw [if_neg h]
+      rw [ite_eq_right h]
       exact ok.2.2 _ _ _ hx
 
 private theorem stored (ok : Valid w) (h : c.generation ≤ w.seen tp) (i : Nat) :
@@ -159,7 +159,7 @@ theorem progress (h : Reachable w) : Valid w := by
       split at hx
       · contradiction
       · rename_i he
-        rw [if_neg he]
+        rw [ite_eq_right he]
         exact ih.2.2 _ _ _ hx
   | resolve _ op ih =>
     unfold access at op
@@ -173,7 +173,7 @@ theorem progress (h : Reachable w) : Valid w := by
       · split at op
         · cases op
           apply stored (refreshed ih _)
-          simp only [refresh,if_true,hg.1]
+          simp only [refresh,ite_true,hg.1]
           exact ih.1 _ _ hx
         · contradiction
     · contradiction
@@ -208,7 +208,7 @@ theorem reused (h : Reachable w) (op : load (unload w id) id m = some v)
     have fresh : w.epoch+1 < m.generation := he.2
     have neq : gen ≠ m.generation := by omega
     cases op
-    simp only [unload,visible,access,if_true]
+    simp only [unload,visible,access,ite_true]
     cases hx : w.slot t id with
     | none => simp [neq,bound,place]
     | some x =>
@@ -293,7 +293,7 @@ private theorem refresh_coherent (h : Coherent w) (tp : Nat) : Coherent (refresh
   split at hs
   · exact visible_generation hl hs
   · rename_i ne
-    rw [if_neg ne] at hg
+    rw [ite_eq_right ne] at hg
     exact h t i x a hl hg hs
 
 private theorem put_coherent (h : Coherent w) (hl : w.live id = some m)
@@ -336,7 +336,7 @@ theorem coherent (ok : Reachable w) : Coherent w := by
     split at hs
     · contradiction
     · rename_i ne
-      rw [if_neg ne] at hg
+      rw [ite_eq_right ne] at hg
       exact ih t i x a hl hg hs
   | resolve _ op ih =>
     unfold access at op
@@ -568,7 +568,7 @@ theorem decodedAt {idx site a : Nat} {b : ByteArray} {refs defs : List DynSym} {
     cases h
     simp only [Bool.and_eq_true,beq_iff_eq] at valid
     obtain ⟨⟨⟨⟨⟨info,und⟩,vis⟩,a⟩,b'⟩,c'⟩ := valid
-    obtain ⟨eq,pre,post,ord,_⟩ := List.find?_eq_some.mp hs
+    obtain ⟨eq,pre,post,ord,_⟩ := List.find?_eq_some_iff_append.mp hs
     exact ⟨by rw [ord]; simp,eq_of_beq eq,info,und,vis,_,hr,a,b',c'⟩
   · contradiction
 

@@ -58,7 +58,7 @@ through `SHF_LINK_ORDER` are outside the certificate.
 
 Run `scripts/check-aeneas.sh PATH_TO_BUILT_FORK` for the Rust correspondence.
 Run `python3 verification/link_comdat.py` with the pinned
-Rust toolchain and Lean 4.12. The [native probe](../verification/link_comdat_probe.rs)
+Rust toolchain and Lean 4.36.0. The [native probe](../verification/link_comdat_probe.rs)
 calls the production parallel implementation. The [Lean probe](../verification/LinkComdatProbe.lean)
 compares the masks or refusal for four groups in two files, with six
 descriptors per group and both file orders. Descriptors vary confirmation,

@@ -109,21 +109,24 @@ jobs:
           loader=glibc/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
           echo "c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307  $loader" | sha256sum --check
           echo "BALD_FREESTANDING_LOADER=$RUNNER_TEMP/$loader" >> "$GITHUB_ENV"
-      - name: Cache Lean 4.12.0
+      - name: Cache the pinned Lean compiler
         uses: actions/cache@v5
         with:
-          path: ${{ runner.temp }}/lean-4.12.0-linux
-          key: lean-4.12.0-linux-${{ runner.arch }}-v1
-      - name: Install Lean 4.12.0
+          path: ${{ runner.temp }}/bald-lean
+          key: lean-linux-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+      - name: Install the pinned Lean compiler
         run: |
-          if [[ ! -x "$RUNNER_TEMP/lean-4.12.0-linux/bin/lean" ]]; then
+          if [[ ! -x "$RUNNER_TEMP/bald-lean/bin/lean" ]]; then
+            pin=$(cat lean-toolchain)
+            v=${pin#leanprover/lean4:v}
             cd "$RUNNER_TEMP"
-            curl -fLsS --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.12.0/lean-4.12.0-linux.tar.zst
-            echo '2659fc3bfb3955c118e727346c4d894799c69cfbbc2238f6d625fd4f5ad2d929  lean.tar.zst' | sha256sum --check
-            tar --zstd -xf lean.tar.zst
+            curl -fLsS --retry 3 -o lean.tar.zst "https://github.com/leanprover/lean4/releases/download/v$v/lean-$v-linux.tar.zst"
+            echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
+            mkdir -p bald-lean
+            tar --zstd -xf lean.tar.zst --strip-components=1 -C bald-lean
             rm -f lean.tar.zst
           fi
-          echo "$RUNNER_TEMP/lean-4.12.0-linux/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/bald-lean/bin" >> "$GITHUB_PATH"
       - name: Prove ELF publication, resolution and incremental repair against linked files
         env:
           CLANG: /usr/bin/clang

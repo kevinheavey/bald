@@ -3,6 +3,8 @@ name: SIMD proofs
 on:
   pull_request:
     paths: &paths
+      - 'lean-toolchain'
+      - 'scripts/check-lean-version.sh'
       - '.github/workflows/simd-aeneas.yml'
       - '.github/actions/aeneas/**'
       - 'scripts/*simd-aeneas.*'

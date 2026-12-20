@@ -1,3 +1,4 @@
+import IndexedList
 import DynScratchSplit
 import DynPltExtra
 
@@ -53,7 +54,7 @@ theorem geometry (v : Bases) (s : Style) (i sym : Nat) (mark : Bool) :
     fields v s i sym mark = [slot v i,sym * 2^32 + 7,
       if s == .combined && mark then entryAt v s i+4 else 0] := by
   have pack : (sym <<< 32 ||| 7) = sym * 2^32 + 7 := by
-    rw [Nat.shiftLeft_eq,Nat.mul_comm sym,← Nat.mul_add_lt_is_or (by decide : 7 < 2^32)]
+    rw [Nat.shiftLeft_eq,Nat.mul_comm sym,← Nat.two_pow_add_eq_or_of_lt (by decide : 7 < 2^32)]
   refine ⟨by cases s <;> rfl,by cases s <;> rfl,rfl,by cases s <;> cases mark <;> rfl,?_⟩
   cases s <;> cases mark <;>
     simp [fields,Emit.Mir.fields,slot,entryAt,headerSize,stride,pack] <;> omega
@@ -96,7 +97,7 @@ theorem combined (v : Bases) (bias i : Nat) (mem : Nat → Nat) (stack : List Na
 
 def writes (p : Scratch.Plan) (v : Bases) (s : Style) (dyn : Nat) (marked : Bool) (syms : List Nat) :=
   Write.mk (p.pos p.got) (octets 8 dyn) :: Write.mk (p.pos p.code) (header v s) ::
-  syms.enum.bind fun (i,sym) =>
+  syms.indexed.flatMap fun (i,sym) =>
     [Write.mk (entryAt p.bases s i) (code v s i),
      Write.mk (p.pos p.got + (24+8*i)) (octets 8 (cold v i s)),
      Write.mk (p.pos p.rel + 24*i) (serialize 8 false (fields v s i sym marked))]
@@ -138,10 +139,10 @@ private theorem ranges (p : Scratch.Plan) (v : Bases) (s : Style) (dyn : Nat) (m
   rcases mem with rfl|rfl|h
   · exact .inl ⟨rfl,rfl⟩
   · exact .inr (.inl ⟨rfl,(geometry v s 0 0 marked).1⟩)
-  obtain ⟨⟨i,sym⟩,mem,store⟩ := List.mem_bind.mp h
-  have idx : syms[i]? = some sym := List.mem_enum_iff_getElem?.mp mem
+  obtain ⟨⟨i,sym⟩,mem,store⟩ := List.mem_flatMap.mp h
+  have idx : syms[i]? = some sym := List.mem_indexed_iff_getElem?.mp mem
   obtain ⟨_,hi,hw,hr,_⟩ := geometry v s i sym marked
-  refine .inr (.inr ⟨i,(List.mem_enum mem).1,?_⟩)
+  refine .inr (.inr ⟨i,(List.mem_indexed mem).1,?_⟩)
   rw [idx]
   simp only [List.mem_cons,List.not_mem_nil,or_false] at store
   rcases store with rfl|rfl|rfl
@@ -228,8 +229,8 @@ theorem stored (p : Scratch.Plan) (v : Bases) (s : Style) (dyn : Nat) (marked : 
     exact phys _ live 0 (octets 8 dyn) (by simp [writes])
       (by have h := room.2.1 live; change 0+8 ≤ _; omega)
   intro i sym index
-  have mem : (i,sym) ∈ syms.enum := List.mem_enum_iff_getElem?.mpr index
-  have lt := (List.mem_enum mem).1
+  have mem : (i,sym) ∈ syms.indexed := List.mem_indexed_iff_getElem?.mpr index
+  have lt := (List.mem_indexed mem).1
   obtain ⟨_,len,word,row,_⟩ := geometry v s i sym marked
   have scaled := Nat.mul_le_mul_left (stride s) lt
   rw [Nat.mul_succ] at scaled
@@ -238,21 +239,21 @@ theorem stored (p : Scratch.Plan) (v : Bases) (s : Style) (dyn : Nat) (marked : 
     conv => lhs; arg 3; rw [← len]
     apply phys _ live (headerSize s + stride s*i)
     · simp only [writes,List.mem_cons]
-      exact .inr (.inr (List.mem_bind.mpr ⟨(i,sym),mem,by simp [entryAt,Scratch.Plan.bases]⟩))
+      exact .inr (.inr (List.mem_flatMap.mpr ⟨(i,sym),mem,by simp [entryAt,Scratch.Plan.bases]⟩))
     · have h := room.1 live
       omega
   · intro live
     conv => lhs; arg 3; rw [← word]
     apply phys _ live
     · simp only [writes,List.mem_cons]
-      exact .inr (.inr (List.mem_bind.mpr ⟨(i,sym),mem,by simp⟩))
+      exact .inr (.inr (List.mem_flatMap.mpr ⟨(i,sym),mem,by simp⟩))
     · have h := room.2.1 live
       omega
   · intro live
     conv => lhs; arg 3; rw [← row]
     apply phys _ live
     · simp only [writes,List.mem_cons]
-      exact .inr (.inr (List.mem_bind.mpr ⟨(i,sym),mem,by simp⟩))
+      exact .inr (.inr (List.mem_flatMap.mpr ⟨(i,sym),mem,by simp⟩))
     · have h := room.2.2 live
       omega
 
@@ -286,7 +287,7 @@ theorem dispatch (p : Scratch.Plan) (v : Bases) (s : Style) (dyn : Nat) (marked 
   cases s with
   | lazy =>
     obtain ⟨a,b,c,d,hi,u,w⟩ := reach
-    simpa [code,header,cold,Nat.add_assoc] using PltExtra.lazyCall bias a b c d hi u w mem stk
+    simpa [code,header,cold,Nat.add_assoc] using! PltExtra.lazyCall bias a b c d hi u w mem stk
   | eager =>
     simpa [code,header] using PltExtra.eager i bias v.got reach.1 reach.2 mem stk
   | combined =>

@@ -61,7 +61,7 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 78)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 74)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases)["include"]
@@ -80,7 +80,10 @@ class Mutations(unittest.TestCase):
         with (root / "scripts/relr-aeneas-mutations.tsv").open(newline="") as stream:
             rows = list(csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE))
         names = [row["case"] for row in rows]
-        self.assertEqual(names, ["X01", "X02", "X04", "X05", "X68", "X76", "X77", "X80", "ELF1", "ELF2"])
+        self.assertEqual(names, [
+            "X01", "X02", "X04", "X05", "X68", "X76", "X77", "X80",
+            "X129", "X130", "X131", "X132", "ELF1", "ELF2",
+        ])
         self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
         for row in rows:
             self.assertNotEqual(row["clean"], row["mutant"])

@@ -92,7 +92,7 @@ theorem update_exact (t : Table) (ks : List Key) (ok : Valid t) :
     Valid (update t ks) ∧ (∀ k, k ∈ keys (update t ks) ↔ k ∈ ks) ∧
     (∀ e ∈ t, e.2 ∈ ks → e ∈ update t ks) := by
   obtain ⟨valid,stay,cover⟩ := extend_sound t ks ok
-  have sub : (update t ks).Sublist (extend t ks) := List.filter_sublist _
+  have sub : (update t ks).Sublist (extend t ks) := List.filter_sublist
   refine ⟨⟨fun e h => valid.1 e (sub.subset h), (sub.map _).nodup valid.2.1,
     (sub.map Prod.snd).nodup valid.2.2⟩,?_,?_⟩
   · intro k
@@ -229,7 +229,7 @@ theorem history_exact (p : Image) (ok : Valid p.table) (rs : List Revision) :
     have out := published p ok r
     exact .cons (agreement out (render_exact [] (by simp [Valid, keys]) r)) (ih _ out.valid)
 
-def indexOf (t : Table) (k : Key) := (t.map (fun e => (e.2,e.1))).lookup k
+def idxOf (t : Table) (k : Key) := (t.map (fun e => (e.2,e.1))).lookup k
 
 private theorem lookup_at {α β : Type} [BEq α] [LawfulBEq α] (xs : List (α × β)) (k : α) (v : β)
     (ok : (xs.map Prod.fst).Nodup) (h : (k,v) ∈ xs) : xs.lookup k = some v := by
@@ -240,16 +240,16 @@ private theorem lookup_at {α β : Type} [BEq α] [LawfulBEq α] (xs : List (α 
     rcases List.mem_cons.mp h with rfl | h
     · simp [List.lookup]
     · have ne : k ≠ a.1 := fun e => miss (List.mem_map.mpr ⟨(k,v),h,e⟩)
-      simp only [List.lookup,(beq_eq_false_iff_ne _ _).mpr ne]
+      simp only [List.lookup,beq_eq_false_iff_ne.mpr ne]
       exact ih rest h
 
 /-- Every active key has a representable non-reserved VERSYM index,
 and following that index yields the same provider and spelling. -/
 theorem index_exact {p : Image} {r : Revision} (valid : Valid p.table)
     (accepted : fast p r) {k : Key} (live : k ∈ r.keys) :
-    ∃ i, 2 ≤ i ∧ i < 0x8000 ∧ indexOf (publish p r).table k = some i ∧
+    ∃ i, 2 ≤ i ∧ i < 0x8000 ∧ idxOf (publish p r).table k = some i ∧
       (publish p r).table.lookup i = some k := by
-  rw [publish, if_pos accepted]
+  rw [publish, ite_eq_left accepted]
   obtain ⟨ok,cover,_⟩ := update_exact p.table r.keys valid
   obtain ⟨⟨i,k⟩,h,rfl⟩ := List.mem_map.mp ((cover k).mpr live)
   have top : next (extend p.table r.keys) < 0x8000 :=

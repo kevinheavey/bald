@@ -88,8 +88,8 @@ def Transition (prior : Option Snapshot) (ev : Event) (s : Snapshot) : Prop :=
   | .refuse b => prior = some s ∧ b = s.file
 
 inductive Trace : Option Snapshot → List Event → List Snapshot → Prop
-  | nil (prior) : Trace prior [] []
-  | cons {prior ev s es ss} : Transition prior ev s → s.sound → Trace (some s) es ss →
+  | nil (prior : Option Snapshot) : Trace prior [] []
+  | cons {prior : Option Snapshot} {ev : Event} {s : Snapshot} {es : List Event} {ss : List Snapshot} : Transition prior ev s → s.sound → Trace (some s) es ss →
       Trace prior (ev :: es) (s :: ss)
 
 /-- A streaming check with an explicit starting checkpoint has the
@@ -124,7 +124,7 @@ theorem split_run {left right : List Event} {before : List Snapshot}
         | cons x xs =>
           simp only [List.getLast?_cons_cons,List.cons_append]
           have last : ∃ v, (x :: xs).getLast? = some v := by
-            exact ⟨(x :: xs).getLast (by simp), List.getLast?_eq_getLast _ (by simp)⟩
+            exact ⟨(x :: xs).getLast (by simp), List.getLast?_eq_some_getLast (by simp)⟩
           obtain ⟨v,hv⟩ := last
           rw [hv]
           simp only [Option.or]

@@ -32,7 +32,7 @@ theorem file_octets (b : ByteArray) (a n : Nat) :
   unfold bytes
   split
   · rename_i h
-    exact (b.get ⟨_, h⟩).val.isLt
+    exact (b.get _ h).toNat_lt_size
   · decide
 
 theorem number_octets (b : ByteArray) (a n : Nat) :
@@ -87,7 +87,7 @@ private theorem rows_exact (b : ByteArray) (t : Table) (i n : Nat)
 theorem Sound.residual_bytes (s : Sound b e ts) (w : e.width = 8) (h : e.other = some t) :
     payload b e.other = Dual.encodeRela (pairs b t) := by
   have spec := s.other
-  rw [w, h, otherSpec, if_neg (by decide), TableSpec] at spec
+  rw [w, h, otherSpec, ite_eq_right (by decide), TableSpec] at spec
   have good := s.relative t h
   rw [w] at good
   rw [h,payload,pairs,List.range_eq_range',rows_exact _ _ _ _ (fun j _ hi => good j (by
@@ -143,7 +143,7 @@ theorem recovered (ok : audit b fs true true anchor = .ok (e,out)) (w : e.width 
   obtain ⟨m,has⟩ := manifest ok w
   have c := checkpoint_at s m has
   have spec := s.other
-  rw [w,ht,otherSpec,if_neg (by decide),TableSpec] at spec
+  rw [w,ht,otherSpec,ite_eq_right (by decide),TableSpec] at spec
   have a := readback (t := t) s m spec.1 spec.2.1 spec.2.2.2.2.1 (by decide)
   let d := layouts b e fs
   simp only [ht, Option.map_some, Option.getD_some]

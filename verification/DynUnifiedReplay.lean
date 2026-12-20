@@ -1,3 +1,4 @@
+import IndexedList
 import DynUnifiedElf
 
 /-! One live load interval, including a nested lifetime transition
@@ -50,7 +51,7 @@ private def prepare (files : Files) (header : List Nat) : Except String Fixture 
     outer.dir.soname == bridge && inner.dir.soname == side &&
     root.dir.needed == [owner,bridge] && inner.dir.needed == [bridge] &&
     !Lazy.eager {} root.dir.ts && id > 0 && gen > 0 && service > 0) "wrong ELF graph"
-  let [(i,seg)] := dep.dir.ss.enum.filter (fun x => x.2.kind == 7) | throw "missing PT_TLS"
+  let [(i,seg)] := dep.dir.ss.indexed.filter (fun x => x.2.kind == 7) | throw "missing PT_TLS"
   let align := number files.dep (number files.dep 32 8+i*56+48) 8
   need (seg.filesz == 16 && seg.memsz == 8216 && align == 16 &&
     Mapping.mapRange dep.dir.ss files.dep.size seg.vaddr seg.filesz == some seg.offset)
@@ -74,7 +75,7 @@ private def prepare (files : Files) (header : List Nat) : Except String Fixture 
   let catalog := [(client,rootPlan),(side,sidePlan),
     (bridge,← Runtime.lifetimePlan br [] false),(owner,← Runtime.lifetimePlan lib [] false)]
   let notify := (← hooks (g.mem []) rootPlan) ++ (← hooks (s.mem []) sidePlan)
-  let [u,v,w,global,gd,f,pointer] := g.batches.join | throw "wrong slot count"
+  let [u,v,w,global,gd,f,pointer] := g.batches.flatten | throw "wrong slot count"
   let .jump gdStub none := gd.action | throw "expected external GD service"
   let .jump _ (some ⟨.invoke resolver,0⟩) := f.action | throw "missing lazy IFUNC"
   need (u.site == p.site && v.site == p.site+8 && w.site == p.site+16 &&
@@ -110,7 +111,7 @@ private def prepare (files : Files) (header : List Nat) : Except String Fixture 
   let get := Dtv.RuntimePlan.fetch (Frame.cold pkg).machine.slot.mem
   need ([get p.site,get (p.site+8),get (p.site+16),get (p.site+24),
     get arg,get (arg+8),get (arg+16)] == [mid,off,entry,arg,idx,y,gen]) "wrong TLS words"
-  return ⟨pkg,catalog.lookup,bundle.plan,notify,f.site,even,odd,service⟩
+  return ⟨pkg,(fun k => catalog.lookup k),bundle.plan,notify,f.site,even,odd,service⟩
 
 private def readFixture (dir : System.FilePath) : IO (Files × List (List Nat)) := do
   let files : Files := ⟨← IO.FS.readBinFile (dir / "client.so"),← IO.FS.readBinFile (dir / "owner.so"),

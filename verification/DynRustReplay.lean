@@ -1,3 +1,4 @@
+import IndexedList
 import DynRustCode
 open Relr.Dynamic.Rust
 
@@ -6,13 +7,13 @@ private def checkBody {α : Type} [DecidableEq α] (root : String)
   let text ← IO.FS.readFile (root ++ "/" ++ b.file ++ ".mir")
   let some rows := extract text b.signature | throw (IO.userError s!"missing {b.signature}")
   unless b.accept text do
-    for (i,r) in rows.enum do
+    for (i,r) in rows.indexed do
       if decodeBlock b.dict r != b.code[i]? then
         throw (IO.userError s!"MIR drift in {b.signature} at bb{i}: {r}")
     throw (IO.userError s!"block count mismatch for {b.signature}")
   let mut tests := 0
-  for (i,r) in rows.enum do
-    for (j,s) in r.enum do
+  for (i,r) in rows.indexed do
+    for (j,s) in r.indexed do
       let changed := r.set j ("invalid " ++ s)
       if decodeBlock b.dict changed == b.code[i]? then
         throw (IO.userError s!"instruction change accepted in bb{i}")

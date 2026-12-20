@@ -41,6 +41,15 @@ reference linkers and known limitations.
 
 ### Core linking
 
+- LLD checks the machine, ELF class and byte order of archive members
+  and `--start-lib` inputs even when nothing extracts them. This includes
+  LLVM bitcode with a readable target triple. A multilib build passing a
+  32-bit `libm.a` by path to a 64-bit link fails this check, even if a
+  later `-lm` finds the right library. With `--noinhibit-exec`, LLD
+  warns and drops incompatible inputs before symbol resolution. A script
+  output format takes precedence over `-m`, followed by the first target
+  in input order, including unextracted members. GNU mode checks selected
+  members.
 - In GNU mode, where GNU ld's single archive pass would leave a symbol
   undefined, bald extracts lld's choice instead (`--warn-backrefs` reports
   these), so circular dependencies link without `--start-group`.
@@ -188,6 +197,18 @@ reference linkers and known limitations.
 
 ### Dynamic linking and symbols
 
+- For a symbolic `R_X86_64_64`, GNU mode leaves the field zero and
+  carries the addend in RELA. LLD mode with applied dynamic relocations
+  writes the addend in the field too. Both leave `GLOB_DAT` slots zero
+  and apply base-relative addends by default. Syslinux's x86-64 EFI
+  module loader adds the symbol address to the field, so seeding it
+  with the link-time address breaks calls to constructors.
+- For a scripted x86-64 GOT with `-z nocombreloc` in GNU mode, the
+  unclaimed table puts base-relative GOT records before input data
+  records, as GNU ld does for the Syslinux EFI core. Its PE wrapper
+  copies `p_filesz` bytes from file offset zero even when the first
+  LOAD starts at a positive offset. On Gentoo's Syslinux 6.04 build it
+  drops the final 128 bytes, including late GOT records if placed there.
 - Deliberate (decided 12-19, Wild suite): GNU ld 2.44 rejects an
   `R_X86_64_32` word in writable data against a shared library's function or
   object in a non-PIE executable ("can not be used when making a PDE
@@ -781,6 +802,9 @@ The x86-64 ILP32 ABI uses `EM_X86_64` with `ELFCLASS32`. Select it with
 It has four-byte pointers and 12-byte RELA records. Long-mode indirect
 branches still read eight-byte GOT and PLT slots. Wide base-relative
 fields use `R_X86_64_RELATIVE64` outside the 32-bit RELATIVE and RELR runs.
+A symbolic `.quad` with a nonzero addend keeps `R_X86_64_64` because
+addition can affect the upper word. GNU ld uses `R_X86_64_32` when the
+addend is zero.
 
 The Linux x32 vDSO places its data pages below the image. A script symbol
 set to `. - 4096` at address zero stays negative for RIP-relative arithmetic
@@ -835,6 +859,12 @@ prefix and takes three bytes when replaced by a NOP.
   (it is a PIE only for its dynamic symbols). An interposable or
   shared-library symbol stays refused in both modes.
   `R_386_32` in read-only sections of PIC output needs `-z notext`.
+- Both modes put `DT_JMPREL` after `DT_PLTREL`, following GNU ld. The i386
+  and x86-64 module loaders in Syslinux 6.04 fall through from `DT_PLTREL`
+  to `DT_JMPREL` and store both values as the PLT relocation address. In
+  the opposite order, ISOLINUX hangs on the first call through the PLT
+  in `ldlinux.c32`. This applies independently of the boot core's fixed
+  load address.
 
 ## Mach-O
 

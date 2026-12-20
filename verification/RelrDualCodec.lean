@@ -55,7 +55,7 @@ theorem rela_roundtrip {rows : Rows} (rep : Representable rows) :
   have ok : (encodeRela rows).length % 24 = 0 := by omega
   have n : (encodeRela rows).length / 8 = (triples rows).length := by
     rw [triples_length]; omega
-  rw [decodeRela, if_pos ok, n, encodeRela, readSerialized _ _ _ (triples_fit rep)]
+  rw [decodeRela, ite_eq_left ok, n, encodeRela, readSerialized _ _ _ (triples_fit rep)]
   clear rep size ok n
   induction rows with
   | nil => rfl

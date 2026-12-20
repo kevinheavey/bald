@@ -109,7 +109,7 @@ across client unload so finalizer writes remain observable.
   instruction. The replay also rejects early publication and reuse of
   an active caller. Mutated code is interpreted only in Lean.
 
-From the repository root on glibc Linux x86-64, use Lean 4.12.0, GNU
+From the repository root on glibc Linux x86-64, use Lean 4.36.0, GNU
 binutils, Python 3, the Rust toolchain and Clang with an x86-64 backend.
 The C case was tested with Clang 22 at -O2. A different compiler's
 instruction selection can require additional decoder cases.

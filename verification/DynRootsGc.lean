@@ -1,3 +1,4 @@
+import IndexedList
 import DynRoots
 import DynScriptPlan
 
@@ -67,7 +68,7 @@ def active (os : List UnitFile) (ds : List Def) (r : Rule) :=
   | _ => true
 
 def values (os : List UnitFile) (ds : List Def) (rs : List Rule) :=
-  (rs.filter (active os ds)).bind fun r =>
+  (rs.filter (active os ds)).flatMap fun r =>
     match r with
     | .assign _ rhs _ | .read rhs => (refs rhs).map string
     | .keep _ => []
@@ -78,11 +79,11 @@ theorem provide (os : List UnitFile) (ds : List Def) (n : String) (rhs : Script.
       ∃ o ∈ os, ∃ s ∈ o.symbols, s.bind = 1 ∧ s.shndx = 0 ∧ s.name = string n := by
   simp [active,and_assoc]
 
-def ascii (bs : NameBytes) := String.mk (bs.map Char.ofNat)
+def ascii (bs : NameBytes) := String.ofList (bs.map Char.ofNat)
 
 def inputValue (os : List UnitFile) (d : Def) : Option (String × Nat × Option String) := do
   let o ← os.find? fun o => node o.id d.sym.shndx == d.target
-  let (i,_) ← o.symbols.enum.find? fun x => x.2 == d.sym
+  let (i,_) ← o.symbols.indexed.find? fun x => x.2 == d.sym
   let table ← o.headers.find? fun s => s.kind == 2
   let name := ascii d.sym.name
   return (name,number o.b (table.off+i*24+8) 8,some name)
@@ -128,7 +129,7 @@ structure Config where
   cliAliases : List NameBytes := []
   dsos : List NameBytes := []
   exports : List Pattern := []
-  public : Option (List Pattern) := none
+  «public» : Option (List Pattern) := none
   executable : Bool := true
   interpreter : Bool := true
   hasDso : Bool := false
@@ -167,8 +168,8 @@ def graph (os : List UnitFile) (cfg : Config) : Graph :=
   let pins := entries os fun o s =>
     (pin p.lld o s || keep cfg.script s.name) && !mask.contains (node o.id s.idx)
   ⟨pins ++ requested targets {p with named := p.named ++ extra} ++ exported cfg ds,
-    os.bind fun o => (o.headers.bind (relocations targets o)) ++ (o.headers.bind (ring o)) ++
-      links o ++ (o.headers.bind (frameEdges ds o)) ++ (o.headers.bind (markerEdges os p o))⟩
+    os.flatMap fun o => (o.headers.flatMap (relocations targets o)) ++ (o.headers.flatMap (ring o)) ++
+      links o ++ (o.headers.flatMap (frameEdges ds o)) ++ (o.headers.flatMap (markerEdges os p o))⟩
 
 theorem kept {os : List UnitFile} {cfg : Config} {o : UnitFile} {s : Section}
     (ho : o ∈ os) (hs : s ∈ o.headers) (hk : keep cfg.script s.name)
@@ -177,7 +178,7 @@ theorem kept {os : List UnitFile} {cfg : Config} {o : UnitFile} {s : Section}
   apply Reach.root
   apply List.mem_append_left
   apply List.mem_append_left
-  exact List.mem_bind.mpr ⟨o,ho,List.mem_filterMap.mpr ⟨s,hs,by simp [hk,survives]⟩⟩
+  exact List.mem_flatMap.mpr ⟨o,ho,List.mem_filterMap.mpr ⟨s,hs,by simp [hk,survives]⟩⟩
 
 theorem scriptRoot {os : List UnitFile} {cfg : Config} {d : Def} {n : NameBytes}
     (lld : cfg.policy.lld) (ref : n ∈ values os (survivors os true) cfg.script)
@@ -230,7 +231,7 @@ def metadata (o : UnitFile) (s : Section) :=
   !allocated o s && !s.name.isEmpty && [1,8].contains s.kind
 
 def metaEdges (os : List UnitFile) (ds : List Def) (bad : List Nat) (dbg : Bool) :=
-  os.bind fun o => o.headers.bind fun r =>
+  os.flatMap fun o => o.headers.flatMap fun r =>
     if r.kind != 4 then [] else
     match o.headers[r.info]? with
     | none => []
@@ -287,7 +288,7 @@ def allNames (os : List UnitFile) :=
 
 def dead (os : List UnitFile) (p : Config) : Graph :=
   let live := mark (derive os p).graph
-  ⟨(derive os p).losses ++ (entries os eligible).filter (fun x => !live.contains x),os.bind links⟩
+  ⟨(derive os p).losses ++ (entries os eligible).filter (fun x => !live.contains x),os.flatMap links⟩
 
 def expected (ds : List Def) (gone : List Nat) (n : NameBytes) :=
   (lookup ds n).any fun d => !gone.contains d.target
@@ -300,7 +301,7 @@ def conforms (os : List UnitFile) (p : Config) (before : List Nat)
   let gone := mark (dead os p)
   accept s && same (prior os p.policy.lld) before && same s.prior run.losses &&
     same s.nodes (entries os fun _ _ => true) &&
-    same s.eligible (entries os eligible) && same s.links (os.bind links) &&
+    same s.eligible (entries os eligible) && same s.links (os.flatMap links) &&
     same (s.early.roots ++ s.late.roots) g.roots &&
     same (s.early.edges ++ s.late.edges) g.edges && same s.late.edges g.edges &&
     justified g s.transitions.reverse && same s.live (mark g) &&

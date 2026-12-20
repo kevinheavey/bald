@@ -16,12 +16,12 @@ theorem admission (w : Nat) (hw : w = 4 ∨ w = 8) (o bytes count limit : Nat)
       if bytes % w = 0 ∧ count ≤ bytes / w ∧ o + bytes ≤ limit
       then some ⟨o,w,count,bytes / w⟩ else none := by
   have ne : w ≠ 0 := by omega
-  simp only [Mir.checked, if_neg ne, add?]
+  simp only [Mir.checked, ite_eq_right ne, add?]
   by_cases d : o + bytes ≤ limit
   · have lt : o + bytes < 2^64 := by omega
     by_cases le : count ≤ bytes / w
     · simp [d, lt, le, Nat.not_lt.mpr le, Nat.not_lt.mpr d]
-    · simp [d, lt, le, Nat.lt_of_not_le le]
+    · simp [d, le, Nat.lt_of_not_le le]
   · by_cases lt : o + bytes < 2^64 <;> simp [d, lt, Nat.lt_of_not_le d]
 
 private theorem octetSize (w x : Nat) : (octets w x).length = w := by
@@ -40,7 +40,8 @@ private theorem issue_ok (w : Nat) (hw : w = 4 ∨ w = 8) (o atByte i x n : Nat)
   unfold padded at hx
   by_cases test : i < xs.length
   · rw [List.getElem?_append_left test] at hx
-    simp [issue, test, wordAt, hx, takeSize w hw, copyBytes, octetSize] <;> omega
+    have get : wordAt xs i = some x := by rw [wordAt, ite_eq_left test, hx]
+    simp [issue, test, get, takeSize w hw, copyBytes, octetSize] <;> omega
   · rw [List.getElem?_append_right (Nat.le_of_not_lt test), List.getElem?_replicate] at hx
     split at hx
     · cases hx
@@ -70,16 +71,16 @@ private theorem pieces_cons (w : Nat) (hw : w = 4 ∨ w = 8) (o x : Nat) (xs : L
     have a := congrArg List.length h
     simp [byteSize, Nat.mul_succ] at a
     omega
-  rw [pieces, if_neg (mt List.isEmpty_iff.mp ne)]
+  rw [pieces, ite_eq_right (mt List.isEmpty_iff.mp ne)]
   cases xs with
   | nil =>
-    rw [if_pos (Or.inr (by simp [byteSize]))]
+    rw [ite_eq_left (Or.inr (by simp [byteSize]))]
     simp [serialize, order, pieces]
   | cons y ys =>
     have big : w < (serialize w false (x::y::ys)).length := by
       simp [byteSize, Nat.mul_succ]
       omega
-    rw [if_neg (by omega), serialize, order, if_neg (by decide), List.take_left' width, List.drop_left' width]
+    rw [ite_eq_right (by omega), serialize, order, ite_eq_right (by decide), List.take_left' width, List.drop_left' width]
 
 /-- One traversal iteration per remaining word, including padding. No
 partial byte slice, arithmetic wrap, invalid read or exhausted fuel. -/
@@ -96,11 +97,11 @@ theorem traversal (w : Nat) (hw : w = 4 ∨ w = 8) (o n limit : Nat) (xs : List 
   | cons x ys ih =>
     have hx : (padded xs n)[i]? = some x := by rw [← List.head?_drop, drop]; rfl
     have tail : (padded xs n).drop (i+1) = ys := by
-      rw [Nat.add_comm, ← List.drop_drop, drop, List.drop_succ_cons, List.drop_zero]
+      rw [← List.drop_drop, drop, List.drop_succ_cons, List.drop_zero]
     simp only [List.length_cons] at len
     have next := ih (i+1) (⟨o+i*w, octets w x⟩ :: acc) (by omega) tail
     rw [loop, step_ok w hw o i x n limit xs acc hx (by omega) room bound]
-    simpa only [pieces_cons w hw, List.reverse_cons, List.append_assoc, List.singleton_append,
+    simpa only [List.length_cons, pieces_cons w hw, List.reverse_cons, List.append_assoc, List.singleton_append,
       Nat.succ_mul, Nat.add_assoc] using next
 
 theorem exact_write (w : Nat) (hw : w = 4 ∨ w = 8) (o n limit : Nat) (xs : List Nat)
@@ -123,13 +124,13 @@ theorem wrapper (w : Nat) (hw : w = 4 ∨ w = 8) (o bytes limit : Nat)
       if bytes % w = 0 ∧ xs.length ≤ bytes / w ∧ o + bytes ≤ limit
       then some (pieces w o (serialize w false (padded xs (bytes/w)))) else none := by
   refine ⟨rfl,rfl,rfl,?_⟩
-  simp only [writeRelr, Bool.false_eq_true, if_false, admission w hw o bytes xs.length limit bound]
+  simp only [writeRelr, Bool.false_eq_true, ite_false, admission w hw o bytes xs.length limit bound]
   by_cases ok : bytes % w = 0 ∧ xs.length ≤ bytes / w ∧ o + bytes ≤ limit
-  · rw [if_pos ok, if_pos ok]
+  · rw [ite_eq_left ok, ite_eq_left ok]
     have room : o + w * (bytes / w) ≤ limit :=
       Nat.le_trans (Nat.add_le_add_left (Nat.mul_div_le bytes w) o) ok.2.2
     exact exact_write w hw o _ limit xs room bound ok.2.1
-  · rw [if_neg ok, if_neg ok]
+  · rw [ite_eq_right ok, ite_eq_right ok]
 
 /-- Each physical byte receives the very same ordered events as a single
 copy of the wire representation. The statement covers offsets before and
@@ -256,7 +257,7 @@ theorem publication (sort : RustSettle.Sorter) (hs : RustEncode.Sorts sort)
         rfl
       simp [RustSettle.forecast, room, out, effects, data]
     · have fail : writeRelr w limit (some (false,o,w*n)) (some (canonicalEncoder w p.sites)) = none := by
-        rw [(wrapper w hw o (w*n) limit bound _).2.2.2, if_neg (fun h => room h.2.2)]
+        rw [(wrapper w hw o (w*n) limit bound _).2.2.2, ite_eq_right (fun h => room h.2.2)]
       simp [RustSettle.forecast, room, fail]
 
 end Relr.RustEmit

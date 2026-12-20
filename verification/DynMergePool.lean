@@ -44,7 +44,9 @@ private theorem self (tails : Bool) (xs : List Name) (e w : Name)
           have h := (ih x y (by simp [q])).1
           simpa [next,q] using h
       have ext : attach tails a (assign tails xs) = (a,next)::assign tails xs := by
-        simp only [attach,← show next = _ from rfl,if_pos share]
+        unfold attach
+        dsimp only
+        erw [ite_eq_left share]
       rw [ext,List.mem_cons] at member ⊢
       rcases member with eq | tail
       · obtain ⟨he,hw⟩ := Prod.mk.inj eq; subst e w; exact ⟨.inr existsW,List.isSuffixOf_iff_suffix.mp short⟩
@@ -52,7 +54,7 @@ private theorem self (tails : Bool) (xs : List Name) (e w : Name)
     · have ext : attach tails a (assign tails xs) = (a,a)::assign tails xs := by
         unfold attach
         dsimp only
-        rw [if_neg share]
+        rw [ite_eq_right share]
       rw [ext,List.mem_cons] at member ⊢
       rcases member with eq | tail
       · cases eq; exact ⟨.inl rfl,List.suffix_refl _⟩
@@ -68,23 +70,23 @@ theorem suffix (tails : Bool) (xs : List Name) (e w : Name)
     (pair : (e,w) ∈ scan tails xs) : w ∈ kept tails xs ∧ e <:+ w := by
   obtain ⟨own,suf⟩ := self tails _ e w pair
   have mem := (owners tails xs).2.mem_iff.mp (List.mem_map.mpr ⟨(w,w),own,rfl⟩)
-  exact ⟨List.mem_filter.mpr ⟨mem,by simpa using own⟩,suf⟩
+  exact ⟨List.mem_filter.mpr ⟨mem,by simpa using! own⟩,suf⟩
 
 def offset (e : Name) : List Name → Nat
   | [] => 0
   | x::xs => if e == x then 0 else x.length + offset e xs
 
 private theorem full (xs : List Name) (e : Name) (mem : e ∈ xs) :
-    ∃ rest, xs.join.drop (offset e xs) = e ++ rest := by
+    ∃ rest, xs.flatten.drop (offset e xs) = e ++ rest := by
   induction xs with
   | nil => contradiction
   | cons a xs ih =>
     by_cases eq : e = a
-    · subst a; exact ⟨xs.join,by simp [offset]⟩
+    · subst a; exact ⟨xs.flatten,by simp [offset]⟩
     · obtain ⟨r,h⟩ := ih ((List.mem_cons.mp mem).resolve_left eq)
       refine ⟨r,?_⟩
       have ne : (e == a) = false := by simp [eq]
-      rw [offset,ne,if_neg (by decide),List.join_cons,Nat.add_comm,← List.drop_drop,List.drop_left,h]
+      rw [offset,ne,ite_eq_right (by decide),List.flatten_cons,← List.drop_drop,List.drop_left,h]
 
 def locate (tails : Bool) (xs : List Name) (e : Name) : Option Nat := do
   let w ← (scan tails xs).lookup e
@@ -107,13 +109,13 @@ private theorem found {table : List (Name × Name)} {e : Name}
 deduplicated storage, including copies pointing into the middle of a string. -/
 theorem recovery (tails : Bool) (xs : List Name) (e : Name) (h : e ∈ xs) :
     ∃ p, locate tails xs e = some p ∧
-      (((kept tails xs).join.drop p).take e.length = e) := by
+      (((kept tails xs).flatten.drop p).take e.length = e) := by
   have mem := (owners tails xs).2.mem_iff.mpr ((keys xs).2 e |>.mpr h)
   obtain ⟨w,hit,pair⟩ := found mem
   obtain ⟨owner,suf⟩ := suffix tails xs e w pair
   obtain ⟨rest,hrest⟩ := full (kept tails xs) w owner
   refine ⟨offset w (kept tails xs) + (w.length-e.length),by simp [locate,hit],?_⟩
-  rw [Nat.add_comm,← List.drop_drop,hrest]
+  rw [← List.drop_drop,hrest]
   obtain ⟨pre,eq⟩ := suf
   rw [← eq,List.length_append,Nat.add_sub_cancel,List.append_assoc,List.drop_left,List.take_left]
 

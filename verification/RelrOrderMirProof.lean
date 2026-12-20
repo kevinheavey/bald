@@ -20,7 +20,7 @@ private theorem final_exact (part : Partitioned pred rows cut) (base : Nat)
     (read : base < rows.length) (lo : base ≤ cut) (hi : cut ≤ base + 1) :
     Mir.final pred rows base = some cut := by
   have fit := part.fit
-  simp only [Mir.final, List.getElem?_eq_getElem read, Option.bind_eq_bind, Option.some_bind,
+  simp only [Mir.final, List.getElem?_eq_getElem read, Option.bind_eq_bind, Option.bind_some,
     part.byIndex base read, decide_eq_true_eq]
   split <;> split <;> first | omega | congr 1; omega
 
@@ -33,12 +33,12 @@ private theorem loop_exact (part : Partitioned pred rows cut) (fuel size base : 
   | succ n ih =>
     have access : size / 2 + base < rows.length := by omega
     rw [Mir.loop]
-    simp only [List.getElem?_eq_getElem access, Option.bind_eq_bind, Option.some_bind,
+    simp only [List.getElem?_eq_getElem access, Option.bind_eq_bind, Option.bind_some,
       part.byIndex _ access, decide_eq_true_eq]
     by_cases more : size - size / 2 > 1
-    · rw [if_pos more]
+    · rw [ite_eq_left more]
       apply ih <;> first | omega | split <;> omega
-    · rw [if_neg more]
+    · rw [ite_eq_right more]
       apply final_exact part <;> first | omega | split <;> omega
 
 theorem search_exact (part : Partitioned pred rows cut) :
@@ -108,13 +108,13 @@ theorem partition (k : Nat) (xs : List Rela) :
   refine ⟨by simp, ?_⟩
   intro i h
   by_cases pos : i < (lead k xs).length
-  · rw [List.getElem_append_left _ _ pos, decide_eq_true pos]
-    exact (List.mem_filter.mp (List.getElem_mem _ _ pos)).2
+  · rw [List.getElem_append_left pos, decide_eq_true pos]
+    exact (List.mem_filter.mp (List.getElem_mem pos)).2
   · have idx : i - (lead k xs).length < (rest k xs).length := by
       rw [List.length_append] at h
       omega
-    rw [@List.getElem_append_right _ _ _ _ pos h idx, decide_eq_false pos]
-    have miss := (List.mem_filter.mp (List.getElem_mem _ _ idx)).2
+    rw [List.getElem_append_right (Nat.le_of_not_lt pos), decide_eq_false pos]
+    have miss := (List.mem_filter.mp (List.getElem_mem idx)).2
     simpa [bne,Mir.member] using miss
 
 theorem new_exact (stable : Stable sort) (k : Nat) (xs : List Rela) :
@@ -164,7 +164,7 @@ theorem stable_reference : Stable reference := by
     | cons x xs ih =>
       cases v <;> cases e : key x <;>
         simp only [List.filter_cons, e, Bool.not_true, Bool.not_false, Bool.false_eq_true,
-          if_true, if_false, List.cons_append, Bool.true_beq, Bool.false_beq] at * <;>
+          ite_true, ite_false, List.cons_append, Bool.true_beq, Bool.false_beq] at * <;>
         simp_all
 
 end Relr.RustOrder

@@ -165,12 +165,15 @@ pub(crate) fn eager_unit_at<'link>(
 /// A --start-lib object stays lazy; archives and DSOs retain their usual mode.
 pub fn lazy_object<'link>(
     par: &bald_par::Par,
-    storage: &'link LinkStorage,
+    input_context: &InputContext<'link>,
     path: &'link str,
     data: &'link [u8],
     rank: u32,
 ) -> Result<RawGroup<'link>> {
-    Ok(RawGroup::One(lazy_unit(par, storage, path, data, (0, rank))?, data.len() as u64))
+    if input_context.lld() {
+        input_context.member_targets.observe(data);
+    }
+    Ok(RawGroup::One(lazy_unit(par, input_context.storage(), path, data, (0, rank))?, data.len() as u64))
 }
 
 /// Wrap binary data as a machine-neutral object with _binary_<name> symbols.

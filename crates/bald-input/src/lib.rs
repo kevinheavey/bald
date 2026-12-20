@@ -930,7 +930,7 @@ fn expand_path<'link>(
     }
     let kind = detect_kind(data);
     match kind {
-        Kind::Object | Kind::Bitcode if lazy => lazy_object(par, context.input.storage(), path, data, rank),
+        Kind::Object | Kind::Bitcode if lazy => lazy_object(par, context.input, path, data, rank),
         Kind::Object => expand_object(par, context.input, path, data, time, rank, !file_path.native()),
         Kind::Archive | Kind::ThinArchive => bald_input_expansion_units::archive::expand(
             par,

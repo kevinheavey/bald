@@ -72,7 +72,7 @@ private def compareRun (probe obs : List Nat) (exe lib : Source) (policy : Mixed
 def main (args : List String) : IO Unit := do
   let [root] := args | throw (IO.userError "expected live fixture root")
   let path := System.FilePath.mk root
-  let records := (← IO.FS.readFile (path / "records")).trim.splitOn "\n"
+  let records := (← IO.FS.readFile (path / "records")).trimAscii.toString.splitOn "\n"
   unless [13,18].contains records.length &&
       (records.map (·.splitOn " " |>.head!)).eraseDups.length == records.length do
     throw (IO.userError "missing or duplicate glibc guest")
@@ -83,7 +83,7 @@ def main (args : List String) : IO Unit := do
     let lib := Source.mk (← IO.FS.readBinFile (path / name / "provider.so")) 0 none
     for mode in ["lazy","now","uncached"] do
       let report ← IO.FS.readFile (path / name / (mode ++ ".live"))
-      let some obs := (report.trim.splitOn " ").mapM String.toNat? | throw (IO.userError "bad word")
+      let some obs := (report.trimAscii.toString.splitOn " ").mapM String.toNat? | throw (IO.userError "bad word")
       let policy : Mixed.Policy := match mode with
         | "now" => .now
         | "lazy" => .lazy

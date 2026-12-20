@@ -1,3 +1,4 @@
+import IndexedList
 import DynSelect
 
 /-! Obtain provider candidates from mapped ELF symbol and version records. -/
@@ -18,8 +19,8 @@ def library (o : Mixed.Image) (id : Nat) (used : Bool) : Library where
   id := id
   soname := o.dir.soname
   used := used
-  defs := o.raw.enum.bind fun (i,r) => (keys o i r).map fun k => (k,exportAt o i r)
-  refs := (o.dir.needed.map fun n => ⟨true,n,0⟩) ++ o.raw.enum.filterMap fun (i,s) =>
+  defs := o.raw.indexed.flatMap fun (i,r) => (keys o i r).map fun k => (k,exportAt o i r)
+  refs := (o.dir.needed.map fun n => ⟨true,n,0⟩) ++ o.raw.indexed.filterMap fun (i,s) =>
     let row := interpret o.src o.dir o.ver i s
     let key := match row.versionName with
       | some v => s.name ++ [64] ++ v
@@ -53,7 +54,7 @@ theorem physical {o : Mixed.Image} {id : Nat} {used : Bool} {n : NameBytes} {s :
     · exact ⟨_,member hit⟩
     · exact ⟨_,member hit⟩
   obtain ⟨k,m⟩ := mem
-  obtain ⟨⟨i,r⟩,hi,map⟩ := List.mem_bind.mp m
+  obtain ⟨⟨i,r⟩,hi,map⟩ := List.mem_flatMap.mp m
   obtain ⟨key,hkey,eq⟩ := List.mem_map.mp map
   change (key,exportAt o i r) = (k,s) at eq
   cases eq
@@ -61,7 +62,7 @@ theorem physical {o : Mixed.Image} {id : Nat} {used : Bool} {n : NameBytes} {s :
     apply Classical.byContradiction; intro bad
     simp [keys,bad] at hkey
   obtain ⟨a,p,tag,offset,rows⟩ := Mixed.size_physical o
-  obtain ⟨lt,e⟩ := List.mem_enum hi
+  obtain ⟨lt,e⟩ := List.mem_indexed hi
   obtain ⟨_,_,_,size⟩ := rows i lt
   exact ⟨a,p,r,tag,offset,by simp [exportAt,e,lt],pub,rfl,rfl,size⟩
 

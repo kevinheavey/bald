@@ -33,7 +33,7 @@ variable {a b : Snapshot} {flag : Bool} {old now : Image}
 def tasks (b : Snapshot) (whole : List Nat) : List Task :=
   (liveSites b.source).map (fun s => (whole.contains (owner s),b.reloc s)) ++
     (b.sizes.map (fun s => (whole.contains s.fileId,b.field s)) ++
-      (b.jumps.bind Jump.fields).map (fun f => (true,f)))
+      (b.jumps.flatMap Jump.fields).map (fun f => (true,f)))
 
 theorem scheduled (b : Snapshot) (whole : List Nat) :
     (tasks b whole).map Prod.snd = b.fields := by
@@ -143,7 +143,7 @@ theorem from_prior (prior : CorrectImage a flag old) : History a flag old := by
   rw [prior.fields,prior.length] at fits
   let clean : Image :=
     ⟨a.length,a.fields,queue (fun _ => 0) (writes (fun _ => false) a.fields)⟩
-  have linked : fresh a.length a.fields = some clean := if_pos fits
+  have linked : fresh a.length a.fields = some clean := ite_eq_left fits
   have exactFlag : a.sizes ≠ [] → flag = true := by
     intro used
     obtain ⟨s,m⟩ := List.exists_mem_of_ne_nil _ used
@@ -174,7 +174,7 @@ theorem History.fresh_result (h : History b flag now) :
   rw [correct.fields,correct.length] at allowed
   have linked : fresh b.length b.fields =
       some ⟨b.length,b.fields,queue (fun _ => 0) (writes (fun _ => false) b.fields)⟩ :=
-    if_pos allowed
+    ite_eq_left allowed
   exact ⟨correct.tracked,_,linked,fresh_fields h linked⟩
 
 end LinkDemand

@@ -42,7 +42,7 @@ theorem Correct.observations_eq (h : Correct s x) :
 theorem Correct.field (h : Correct s x) {a : Site} (mem : a ∈ sites s (oracle s.input)) :
     place x.layout (oracle s.input) a ∈ x.image.fields := by
   rw [h.fields]
-  exact List.mem_map_of_mem _ mem
+  exact List.mem_map_of_mem mem
 
 /-- A caller observes the current winner, including when the containing
 object is unchanged. Check the machine destination, before normalization. -/
@@ -107,7 +107,7 @@ def step (st : State) (j : Revision) : Route × State :=
 theorem patch_exact (st : State) (j : Revision) :
     (patch st j).isSome = (rebuild j.source j.proposed j.size).isSome := by
   simp only [patch, rebuild, cache_independent, Option.bind_eq_bind, Option.pure_def]
-  cases h : covered j.source j.proposed <;> simp [h,guard, failure]
+  cases h : covered j.source j.proposed <;> simp [guard, failure]
   generalize plan _ _ _ = fs
   unfold repair LinkLayout.fresh publish
   split <;> rfl
@@ -117,7 +117,7 @@ theorem rebuild_correct {l : Layout} {n : Nat}
   cases h : covered s l with
   | false => simp [rebuild,h,guard, failure] at ok
   | true =>
-    simp [rebuild,h,guard, failure] at ok
+    simp [rebuild,h,guard] at ok
     cases e : LinkLayout.fresh n (plan s l (oracle s.input)) with
     | none => simp [e] at ok
     | some i =>
@@ -131,7 +131,7 @@ theorem patch_correct {st : State} {j : Revision}
   cases h : covered j.source j.proposed with
   | false => simp [patch,h,guard, failure] at ok
   | true =>
-    simp [patch,cache_independent,h,guard, failure] at ok
+    simp [patch,cache_independent,h,guard] at ok
     cases e : repair st.out.image j.size (plan j.source j.proposed (oracle j.source.input)) with
     | none => simp [e] at ok
     | some i =>

@@ -2,13 +2,21 @@ import RelrComparison
 import RelrEndToEnd
 
 /-!
-Structural soundness of the executable ELF reader. In particular the
-two loops below are the elaborated Range.forIn loops from the reader.
+Structural soundness of the executable ELF reader. The range
+iterator theorem exposes the indices visited by the actual reader.
 Their specifications use physical byte offsets and lists in file order.
 -/
 namespace Relr.Elf.Metadata
 
 open Mapping Mixed
+
+/-- Reason about the reader's for-loops without unfolding a private
+iterator or materializing an index list in the reader. -/
+theorem scanRange {α : Type} (n : Nat) (init : α)
+    (step : Nat → α → Except String (ForInStep α)) :
+    forIn [:n] init step = forIn (List.range' 0 n) init step := by
+  rw [Std.Legacy.Range.forIn_eq_forIn_range']
+  simp [Std.Legacy.Range.size]
 
 private theorem passed {β : Type} {cond : Bool} {msg : String}
     {k : Unit → Except String β} {y : β}
@@ -33,7 +41,7 @@ inductive Rows (b : ByteArray) (w : Nat) : Nat → Nat → Tags → Prop
       (rest : Rows b w (o+2*w) n xs) :
       Rows b w o (n+1) ((number b o w, number b (o+w) w) :: xs)
 
-private abbrev Acc := MProd (Option Tags) Tags
+private abbrev Acc := Option Tags × Tags
 
 private def nextRow (b : ByteArray) (w start i : Nat) (a : Acc) :
     Except String (ForInStep Acc) :=
@@ -44,41 +52,40 @@ private def nextRow (b : ByteArray) (w start i : Nat) (a : Acc) :
     need (!a.2.any (fun t : Nat × Nat => t.1 == key)) "duplicate dynamic tag"
     return .yield ⟨none, (key, number b (off+w) w) :: a.2⟩
 
-private theorem scan_tags (b : ByteArray) (w start fuel i n : Nat) (a : Tags)
+private theorem scan_tags (b : ByteArray) (w start fuel i : Nat) (a : Tags)
     (out : Tags) (last : Tags)
-    (room : i + fuel = n)
-    (h : Std.Range.forIn.loop (nextRow b w start) fuel i n 1 ⟨none, a⟩ =
+    (h : forIn (List.range' i fuel) ⟨none, a⟩ (nextRow b w start) =
       .ok ⟨some out, last⟩) :
     ∃ xs, Rows b w (start+2*w*i) fuel xs ∧ out = a.reverse ++ xs ∧
       ∀ k ∈ a.map Prod.fst, k ∉ xs.map Prod.fst := by
   induction fuel generalizing i a with
   | zero =>
-    rw [Std.Range.forIn.loop.eq_1, if_pos (by omega)] at h
+    rw [List.range'_zero, List.forIn_nil] at h
     cases h
   | succ fuel ih =>
-    rw [Std.Range.forIn.loop.eq_2, if_neg (by omega)] at h
+    rw [List.range'_succ, List.forIn_cons] at h
     obtain ⟨r, step, done⟩ := bound h
     unfold nextRow at step
     dsimp only at step
     split at step
     · rename_i null
       cases step
-      change Except.ok (MProd.mk _ _) = Except.ok (MProd.mk _ _) at done
+      change Except.ok (Prod.mk _ _) = Except.ok (Prod.mk _ _) at done
       cases done
       exact ⟨[], .stop (eq_of_beq null), by simp, by simp⟩
     · rename_i live
       obtain ⟨fresh, yielded⟩ := passed step
       cases yielded
-      obtain ⟨xs, rows, same, sep⟩ := ih (i+1) _ (by omega) done
+      obtain ⟨xs, rows, same, sep⟩ := ih (i+1) _ done
       rw [Nat.mul_add, Nat.mul_one, ← Nat.add_assoc] at rows
       simp only [List.map_cons, List.forall_mem_cons] at sep
-      refine ⟨_, .next (fun e => live ((beq_iff_eq _ _).mpr e)) sep.1 rows, ?_, ?_⟩
+      refine ⟨_, .next (fun e => live (beq_iff_eq.mpr e)) sep.1 rows, ?_, ?_⟩
       · simpa only [List.reverse_cons, List.append_assoc, List.singleton_append] using same
       · intro k hk
         rw [List.map_cons, List.mem_cons]
         refine fun bad => bad.elim (fun eq => ?_) (sep.2 k hk)
         obtain ⟨p,hp,rfl⟩ := List.mem_map.mp hk
-        have yes : a.any (fun t => t.1 == number b (start + 2*w*i) w) := List.any_eq_true.mpr ⟨p, hp, (beq_iff_eq _ _).mpr eq⟩
+        have yes : a.any (fun t => t.1 == number b (start + 2*w*i) w) := List.any_eq_true.mpr ⟨p, hp, beq_iff_eq.mpr eq⟩
         simp [yes] at fresh
 
 theorem tags_read {b : ByteArray} {w : Nat} {s : Segment} {ts : Tags}
@@ -89,13 +96,13 @@ theorem tags_read {b : ByteArray} {w : Nat} {s : Segment} {ts : Tags}
   obtain ⟨size, run⟩ := passed ok
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at size
   obtain ⟨⟨result, last⟩, loop, done⟩ := bound run
+  rw [scanRange] at loop
   cases result with
   | none => cases done
   | some xs =>
     change Except.ok xs = Except.ok ts at done
     cases done
-    obtain ⟨ys, rows, same, _⟩ := scan_tags b w s.offset (s.filesz / (2*w)) 0 _ [] ts last
-      (Nat.zero_add _) loop
+    obtain ⟨ys, rows, same, _⟩ := scan_tags b w s.offset (s.filesz / (2*w)) 0 [] ts last loop
     simp at rows same
     exact ⟨size.1,size.2,same.symm ▸ rows⟩
 
@@ -117,16 +124,16 @@ private def nextAction (b : ByteArray) (w : Nat) (t : Table) (i : Nat) (a : List
 
 private theorem scan_ops (b : ByteArray) (w : Nat) (t : Table) (fuel i n : Nat)
     (a out : List Action) (room : i + fuel = n)
-    (h : Std.Range.forIn.loop (nextAction b w t) fuel i n 1 a = .ok out) :
+    (h : forIn (List.range' i fuel) a (nextAction b w t) = .ok out) :
     out.reverse = a.reverse ++ (List.range' i fuel).map (action b w t) ∧
     ∀ j, i ≤ j → j < n → number b (atRow t w j + w) w = 8 := by
   induction fuel generalizing i a with
   | zero =>
-    rw [Std.Range.forIn.loop.eq_1, if_pos (by omega)] at h
+    rw [List.range'_zero, List.forIn_nil] at h
     cases h
     exact ⟨by simp, by intros; omega⟩
   | succ fuel ih =>
-    rw [Std.Range.forIn.loop.eq_2, if_neg (by omega)] at h
+    rw [List.range'_succ, List.forIn_cons] at h
     obtain ⟨r, step, done⟩ := bound h
     obtain ⟨typ, yield⟩ := passed step
     cases yield
@@ -144,6 +151,7 @@ theorem unpacked_read {b : ByteArray} {w : Nat} {t : Table} {ops : List Action}
     ops = actionsAt b w t ∧
     ∀ i < t.size / stride w, number b (atRow t w i+w) w = 8 := by
   obtain ⟨out, loop, done⟩ := bound h
+  rw [scanRange] at loop
   change Except.ok out.reverse = Except.ok ops at done
   cases done
   obtain ⟨same, typ⟩ := scan_ops b w t (t.size / stride w) 0 _ [] out (Nat.zero_add _) loop
@@ -243,9 +251,9 @@ private theorem other_read {b : ByteArray} {w : Nat} {ss : List Segment} {ts : T
     otherSpec b w ss ts o := by
   unfold otherSpec
   split at h
-  · rw [if_pos (by assumption)]
+  · rw [ite_eq_left (by assumption)]
     exact table_read h
-  · rw [if_neg (by assumption)]
+  · rw [ite_eq_right (by assumption)]
     exact table_read h
 
 set_option maxHeartbeats 250000 in
@@ -287,13 +295,13 @@ theorem parse_sound {b : ByteArray} {e : Parsed} (ok : parse b = .ok e) :
 
 private theorem run_rows {b : ByteArray} {w o n : Nat} {xs : Tags}
     (rows : Rows b w o n xs) (start i : Nat) (atRow : o = start + 2*w*i)
-    (stop : Nat) (limit : i+n = stop) (acc : Tags)
+    (acc : Tags)
     (distinct : ∀ k ∈ acc.map Prod.fst, k ∉ xs.map Prod.fst) :
-    ∃ last, Std.Range.forIn.loop (nextRow b w start) n i stop 1 ⟨none,acc⟩ =
+    ∃ last, forIn (List.range' i n) ⟨none,acc⟩ (nextRow b w start) =
       .ok ⟨some (acc.reverse ++ xs),last⟩ := by
   induction rows generalizing i acc with
   | @stop o n null =>
-    rw [Std.Range.forIn.loop.eq_2, if_neg (by omega)]
+    rw [List.range'_succ, List.forIn_cons]
     have step : nextRow b w start i ⟨none,acc⟩ =
         .ok (.done ⟨some acc.reverse,acc⟩) := by
       simp [nextRow,← atRow,null]
@@ -314,13 +322,13 @@ private theorem run_rows {b : ByteArray} {w o n : Nat} {xs : Tags}
     have step : nextRow b w start i ⟨none,acc⟩ = .ok (.yield ⟨none,row::acc⟩) := by
       unfold nextRow
       simp only [← atRow]
-      rw [if_neg (fun h => live (eq_of_beq h))]
+      rw [ite_eq_right (fun h => live (eq_of_beq h))]
       have fresh : acc.any (fun t => t.1 == number b o w) = false := by exact Bool.eq_false_iff.mpr no
       rw [fresh]
       rfl
-    rw [Std.Range.forIn.loop.eq_2, if_neg (by omega), step]
+    rw [List.range'_succ, List.forIn_cons, step]
     have shifted : o+2*w = start+2*w*(i+1) := by rw [atRow,Nat.mul_add,Nat.mul_one, Nat.add_assoc]
-    obtain ⟨last,done⟩ := ih (i+1) shifted (by omega) _ sep
+    obtain ⟨last,done⟩ := ih (i+1) shifted _ sep
     rw [List.reverse_cons,List.append_assoc,List.singleton_append] at done
     exact ⟨last,done⟩
 
@@ -330,14 +338,14 @@ theorem Rows.tags_exact {b : ByteArray} {w : Nat} {s : Segment} {ts : Tags}
     (rows : Rows b w s.offset (s.filesz / (2*w)) ts)
     (whole : s.filesz % (2*w) = 0) (fits : s.offset + s.filesz ≤ b.size) :
     tags b w s = .ok ts := by
-  obtain ⟨last,done⟩ := run_rows rows s.offset 0 (by simp) _ (Nat.zero_add _) [] (by simp)
+  obtain ⟨last,done⟩ := run_rows rows s.offset 0 (by simp) [] (by simp)
   have size : (s.filesz % (2*w) == 0 && decide (s.offset+s.filesz ≤ b.size)) = true :=
     by simp [whole,fits]
   unfold tags
   rw [size]
   simp only [List.reverse_nil,List.nil_append] at done
-  change (Std.Range.forIn.loop (nextRow b w s.offset) _ _ _ _ _).bind _ = _
-  rw [done]
+  change (forIn [:(s.filesz / (2*w))] ⟨none, []⟩ (nextRow b w s.offset)).bind _ = _
+  rw [scanRange, done]
   rfl
 
 theorem Rows.new_values {b c : ByteArray} {w o n : Nat} {ts : Tags}

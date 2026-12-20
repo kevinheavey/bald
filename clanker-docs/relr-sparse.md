@@ -97,7 +97,7 @@ to the file offset stays below 2⁶⁴, then the indices, products and
 offsets fit, even on late rejection. Rust allocation and slice validity
 remain separate requirements.
 
-Run `scripts/check-relr-proof.sh` with Lean 4.12.0 and the workspace
+Run `scripts/check-relr-proof.sh` with Lean 4.36.0 and the workspace
 toolchain for the history and native checks. Run `scripts/check-aeneas.sh ../aeneas`
 and `scripts/check-relr-aeneas.sh ../aeneas` with the [built fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork)
 for the production graphs and functional proofs.

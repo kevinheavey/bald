@@ -42,7 +42,7 @@ def strong (s : Gc.Sym) :=
   s.bind == 1 && s.visibility == 0 && (s.shndx == 0 || s.shndx == 0xfff2)
 
 def names (c : Options) (os : List Gc.UnitFile) :=
-  let refs := os.bind fun o => (o.symbols.filter strong).map Gc.Sym.name
+  let refs := os.flatMap fun o => (o.symbols.filter strong).map Gc.Sym.name
   (c.cmd.forced ++ refs.filter (fun n => !(c.cmd.lld && c.sweep) || alive os c.cmd.gc n)).filter
     (external c os)
 
@@ -53,10 +53,10 @@ def Wanted (c : Options) (os : List Gc.UnitFile) (n : NameBytes) : Prop :=
 
 theorem demand (c : Options) (os : List Gc.UnitFile) (n : NameBytes) :
     n ∈ names c os ↔ Wanted c os n := by
-  simp only [Wanted,names,external,List.mem_filter,List.mem_append,List.mem_bind,List.mem_map,
-    Bool.or_eq_true,Bool.not_eq_true,Bool.and_eq_true,Option.isNone_iff_eq_none,
+  simp only [Wanted,names,external,List.mem_filter,List.mem_append,List.mem_flatMap,List.mem_map,
+    Bool.or_eq_true,Bool.and_eq_true,Option.isNone_iff_eq_none,
     and_assoc,← exists_and_left]
-  cases h : c.cmd.lld <;> simp [h]
+  cases c.cmd.lld <;> simp
 
 def query (c : Options) (n : NameBytes) : Query := ⟨n,c.cmd.lld,true,0,none⟩
 
@@ -74,7 +74,7 @@ theorem use_iff (c : Options) (os : List Gc.UnitFile) (ds : List Library) (x : L
     obtain ⟨n,hn,rfl⟩ := List.mem_map.mp hq
     exact ⟨n,(demand ..).mp hn,h⟩
   · rintro ⟨n,hn,h⟩
-    exact ⟨_,List.mem_map_of_mem (query c) ((demand ..).mpr hn),h⟩
+    exact ⟨_,List.mem_map_of_mem (f := (query c)) ((demand ..).mpr hn),h⟩
 
 def scope (c : Options) (os : List Gc.UnitFile) (ds : List Library) :=
   retained (marked c os ds)
@@ -119,16 +119,16 @@ theorem verified {c : Options} {x : Link.Input} {ds : List Library} {img : Mixed
   obtain ⟨fs,hf,ok⟩ := Dir.bound ok
   obtain ⟨_,hd,ok⟩ := Dir.bound ok
   cases ok
-  have namesEq := (beq_iff_eq _ _).mp (passed hd)
+  have namesEq := beq_iff_eq.mp (passed hd)
   rw [namesEq]
   refine ⟨(Link.extraction ..).1,Link.population_perm _ _ (passed ha),hf,rfl,unique _,?_⟩
   intro k hk
   obtain ⟨w,hw,rfl⟩ := List.mem_map.mp hk
   have h : ((marked c os ds).find? (fun a => a.used && a.soname == w.soname)).isSome := by
     rw [← first]
-    exact (List.find?_isSome _ _).mpr ⟨w,hw,by simp⟩
+    exact List.find?_isSome.mpr ⟨w,hw,by simp⟩
   obtain ⟨u,hu⟩ := Option.isSome_iff_exists.mp h
-  obtain ⟨test,pre,post,order,_⟩ := List.find?_eq_some.mp hu
+  obtain ⟨test,pre,post,order,_⟩ := List.find?_eq_some_iff_append.mp hu
   have mem : u ∈ marked c os ds := by rw [order]; simp
   obtain ⟨d,hd,rfl⟩ := List.mem_map.mp mem
   simp only [Bool.and_eq_true,beq_iff_eq] at test

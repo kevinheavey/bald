@@ -94,8 +94,8 @@ def lookup (e : Env) (i : Nat) := e.current[i]?.orElse fun _ => e.prior[i]?
 theorem read_order (e : Env) (i : Nat) :
     lookup e i = if i < e.current.length then e.current[i]? else e.prior[i]? := by
   by_cases low : i < e.current.length
-  · simp [lookup,low,List.getElem?_eq_getElem low,Option.orElse]
-  · simp [lookup,low,List.getElem?_eq_none (Nat.le_of_not_lt low),Option.orElse]
+  · simp [lookup,low,Option.orElse]
+  · simp [lookup,low,Option.orElse]
 
 def evaluate (e : Env) : Expr → Option Nat
   | .num x => some (x%bound)
@@ -143,7 +143,7 @@ theorem align_min {x a : Nat} (pos : 0 < a) (fit : x+(a-1)<bound) :
         rw [Nat.mul_comm]; exact Nat.div_add_mod _ _
       have small := Nat.mod_lt top pos
       have exactVal : Mir.align x a = top / a * a := by
-        rw [Mir.align,if_neg single,Nat.mod_eq_of_lt fit]
+        rw [Mir.align,ite_eq_right single,Nat.mod_eq_of_lt fit]
         exact Nat.mod_eq_of_lt (by dsimp [top] at *; omega)
       rw [exactVal]
       obtain ⟨lo,md,_,minimal⟩ := best
@@ -152,7 +152,6 @@ theorem align_min {x a : Nat} (pos : 0 < a) (fit : x+(a-1)<bound) :
       have d : top / a * a - Place.Mir.skew x 0 a  < a := by dsimp [top] at *; omega
       have eq := Nat.add_sub_of_le base
       have mod := congrArg (· % a) eq
-      dsimp only at mod
       rw [← Nat.mod_add_mod,md,Nat.zero_mod,Nat.zero_add,Nat.mod_eq_of_lt d,
         Nat.mul_mod_left] at mod
       unfold Place.Mir.up
@@ -364,7 +363,7 @@ theorem replay {lld : Bool} {measure : Control → Option Measured} {n : Nat}
     · exact ih endState
 
 def snapshot (r : Result) : Snapshot :=
-  ⟨r.image.length,(r.image.bind Load.rows).map (fun row => (row.v,row.lma)),[],[],none⟩
+  ⟨r.image.length,(r.image.flatMap Load.rows).map (fun row => (row.v,row.lma)),[],[],none⟩
 
 theorem accepted {p : Program} {r : Result}
     (ok : settle p Mir.passes [] = some r) (count floor request : Nat) :

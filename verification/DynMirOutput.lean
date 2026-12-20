@@ -40,7 +40,7 @@ theorem published {c : Options} {x : Link.Input} {ds : List Library} {b : ByteAr
     ∃ out, execute text ds.length (usage libs) (keys libs) = some out ∧
       namesAt libs out = some r.mixed.dir.needed := by
   intro libs
-  have size : libs.length = ds.length := List.length_map _ _
+  have size : libs.length = ds.length := List.length_map _
   have index : Indexed libs := by
     rw [Indexed,size]
     dsimp only [libs,marked]

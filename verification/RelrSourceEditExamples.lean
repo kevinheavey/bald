@@ -24,7 +24,7 @@ private def start (old : Nat) : Dual.Plan :=
   let live := (List.range 4).filter fun i => trit old i != 0
   let packed := (live.filter fun i => i%2 == 0).map fun i => positions[i]!
   let rows := (live.filter fun i => i%2 == 1).map fun i => (positions[i]!, word (trit old i))
-  let initial := fun a => match positions.indexOf a with
+  let initial := fun a => match positions.idxOf a with
     | 0 => raw old 0 | 1 => raw old 1 | 2 => raw old 2 | 3 => raw old 3 | _ => 0
   ⟨⟨packed,0,initial,true⟩,rows⟩
 

@@ -56,9 +56,9 @@ private theorem skip_spec (x : Nat) (xs : List Nat) (hs : (x :: xs).Pairwise (·
     by_cases e : x = y
     · subst y
       obtain ⟨a,b,c,d⟩ := ih hys
-      rw [skip, if_pos rfl]
+      rw [skip, ite_eq_left rfl]
       exact ⟨a, by simp; omega, c, fun z => by rw [d]; simp⟩
-    rw [skip, if_neg e]
+    rw [skip, ite_eq_right e]
     have xy : x < y := by have := hx y (by simp); omega
     refine ⟨hys, Nat.le_refl _, ?_, fun _ => Iff.rfl⟩
     intro z hz
@@ -142,7 +142,7 @@ private theorem window_step (w : Nat) (hw : w = 4 ∨ w = 8) (n c x : Nat)
         | zero => simp <;> omega
         | succ i => simp [Nat.testBit_succ, Nat.or_div_two, show (2 * a + 1) / 2 = a by omega]
       simp [window, mark, lo]
-    rw [mark_next w hw n c x e, window, if_neg (by simp [e]), ih]
+    rw [mark_next w hw n c x e, window, ite_eq_right (by simp [e]), ih]
     cases hm : mark w n (c+w) x with
     | none => simp [e]
     | some bit =>
@@ -286,7 +286,7 @@ private abbrev modulus64 : Nat := 2 ^ 64
 private theorem or_split (k lo hi : Nat) (small : lo < 2 ^ k) :
     (lo ||| (hi * 2^k)) = lo + hi * 2^k := by
   rw [Nat.mul_comm hi, Nat.add_comm lo]
-  first | rw [Nat.two_pow_add_eq_or_of_lt small] | rw [Nat.mul_add_lt_is_or small]
+  first | rw [Nat.two_pow_add_eq_or_of_lt small] | rw [Nat.two_pow_add_eq_or_of_lt small]
   apply Nat.eq_of_testBit_eq
   intro i
   simp [Bool.or_comm]
@@ -340,12 +340,12 @@ theorem rotateMark_eq (w : Nat) (hw : w = 4 ∨ w = 8) (c x : Nat)
   · rename_i ok
     have valid : c ≤ x ∧ (x - c) % w = 0 ∧ (x - c) / w < slots w := by
       rcases hw with rfl | rfl <;> simp [slots, modulus64] at * <;> omega
-    rw [if_pos valid]
+    rw [ite_eq_left valid]
     have csmall := Nat.lt_of_le_of_lt valid.1 hf
     rw [Nat.mod_eq_of_lt csmall, show x + modulus64 - c = x - c + modulus64 by omega,
       Nat.add_mod_right, Nat.mod_eq_of_lt (show x - c < modulus64 by omega), valid.2.1]
     simp
-  · rw [if_neg (by rcases hw with rfl | rfl <;> simp [slots, modulus64] at * <;> omega)]
+  · rw [ite_eq_right (by rcases hw with rfl | rfl <;> simp [slots, modulus64] at * <;> omega)]
 
 /-- Carry the mask between attempts, the cursor between words and the
 reversed output prefix between encoder steps. The two implementations

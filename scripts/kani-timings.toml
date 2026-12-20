@@ -52,7 +52,7 @@ bald-input-format = 70
 bald-layout-dyn-gnu-order = 155
 # Follow-ups measured with Kani 0.68 on a shared four-core host.
 bald-pdb-msf = 80
-# Includes RELR publication and writer checks (X78–X79, X82, X94, X128–X132).
+# Includes the X78–X79 RELR history checks.
 # Mean of 49653928728, 49661498055 and 49670538548, scaled by the combined
 # local time ratio for four workers instead of two (379 / 632).
 bald-output-dyn-relocs = 155
@@ -257,7 +257,6 @@ default_insertion_reclassifies_cached_global_rows = 10
 discarded_input_keeps_its_definition_after_the_script = 10
 every_caller_closes_the_path_or_preserves_its_exact_next_section = 10
 every_certified_table_byte_maps_contiguously_and_excludes_bss = 60
-exchanging_rela_rows_changes_only_a_colliding_addend = 45
 explicit_cache_replacement_requires_a_complete_signature = 5
 failed_map_file_stops_both_linkers_before_stdout = 5
 full_width_fields_match_the_forward_expression = 5
@@ -472,9 +471,6 @@ resolved_import_precedes_the_implicit_table = 75
 retained_map_requires_both_generation_identities = 20
 retained_shares_follow_the_winning_owner = 80
 the_written_reservation_preserves_loader_effects = 95
-a_rela_row_updates_exactly_the_mapped_addend_bytes = 35
-a_common_suffix_erases_the_difference_at_its_first_matching_write = 40
-only_a_published_patch_exposes_a_staged_difference = 10
 scaled_chunks_keep_records_and_rebase_references = 50
 section_plans_publish_exactly_the_serial_fragments = 15
 section_switch_replaces_the_prepared_cache = 65

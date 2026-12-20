@@ -22,7 +22,7 @@ private theorem masked_cons (seen : List Nat) (g : Group) (gs : List Group) (s :
       simp only [List.cons_append, List.cons.injEq] at eq
       obtain ⟨rfl, rfl⟩ := eq
       refine .inr ⟨rest, h, after, rfl, member, ?_⟩
-      simp only [List.mem_cons, List.exists_mem_cons] at *
+      simp only [List.mem_cons] at *
       rcases prior with h | ⟨p, rfl | h, eq⟩
       · exact .inl (.inr h)
       · exact .inl (.inl eq.symm)
@@ -30,7 +30,7 @@ private theorem masked_cons (seen : List Nat) (g : Group) (gs : List Group) (s :
   · rintro (⟨member, prior⟩ | ⟨before, h, after, rfl, member, prior⟩)
     · exact ⟨[], g, gs, rfl, member, .inl prior⟩
     · refine ⟨g :: before, h, after, rfl, member, ?_⟩
-      simp only [List.mem_cons, List.exists_mem_cons] at *
+      simp only [List.mem_cons] at *
       rcases prior with (eq | h) | ⟨p, mem, eq⟩
       · exact .inr ⟨g, .inl rfl, eq.symm⟩
       · exact .inl h
@@ -56,8 +56,8 @@ theorem losers_exact (seen : List Nat) (gs : List Group) (s : Nat) :
 theorem candidates_exact (i : Input) (k : Nat) (d : Defn) :
     d ∈ candidates i k ↔
     (∃ o ∈ select i, d ∈ o.defs) ∧
-    ¬Masked [] ((select i).bind Object.groups) d.sectionId ∧ d.key = k := by
-  simp [candidates, surviving, discarded, losers_exact, and_assoc, and_comm, and_left_comm]
+    ¬Masked [] ((select i).flatMap Object.groups) d.sectionId ∧ d.key = k := by
+  simp [candidates, surviving, discarded, losers_exact, and_assoc, and_comm]
 
 /-! ## An independent, non-streaming specification of the binder -/
 
@@ -120,7 +120,7 @@ theorem lookup_member (i : Input) (k : Nat) (d : Defn) (h : lookup i k = some d)
 
 def Sound (i : Input) : Prop :=
   (∀ k, (strong (candidates i k)).length ≤ 1) ∧
-  (∀ r ∈ (select i).bind Object.refs, r.weak = false → candidates i r.key ≠ [])
+  (∀ r ∈ (select i).flatMap Object.refs, r.weak = false → candidates i r.key ≠ [])
 
 theorem valid_exact (i : Input) : valid i = true ↔ Sound i := by
   simp only [valid, Bool.and_eq_true, List.all_eq_true, resolve_exact, spec,

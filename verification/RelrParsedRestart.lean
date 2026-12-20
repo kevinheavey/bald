@@ -14,7 +14,7 @@ open Metadata Mapping History Refinement FileHistory MappedHistory Store
 def material (n : Nat) (f : File) : ByteArray := ⟨Array.ofFn (fun i : Fin n => UInt8.ofNat (f i))⟩
 
 @[simp] theorem material_size (n : Nat) (f : File) : (material n f).size = n :=
-  Array.size_ofFn _
+  Array.size_ofFn
 
 def FiniteFile (n : Nat) (f : File) : Prop :=
   ∀ i, f i < 256 ∧ (n ≤ i → f i = 0)
@@ -24,7 +24,7 @@ theorem finite_bytes (b : ByteArray) : FiniteFile b.size (bytes b) := by
   unfold bytes
   split
   · rename_i h
-    exact ⟨(b.get ⟨i,h⟩).val.isLt,by intro; omega⟩
+    exact ⟨(b.get i h).toNat_lt_size,by intro; omega⟩
   · exact ⟨by decide,fun _ => rfl⟩
 
 theorem restore {n : Nat} {f : File} (ok : FiniteFile n f) :
@@ -34,7 +34,7 @@ theorem restore {n : Nat} {f : File} (ok : FiniteFile n f) :
   split
   · rename_i h
     change (Array.ofFn (fun j : Fin n => UInt8.ofNat (f j)))[i].toNat = f i
-    rw [Array.getElem_ofFn]
+    erw [Array.getElem_ofFn]
     exact Nat.mod_eq_of_lt (ok i).1
   · rename_i h
     rw [material_size] at h
@@ -51,7 +51,7 @@ theorem queue_finite {l : Layout} {ws : List Write} {f : File}
     intro i
     by_cases inside : a.offset ≤ i ∧ i < a.offset + a.bytes.length
     · rw [changed f a i inside]
-      exact ⟨valid _ (List.getElem_mem _ _ _), by intro; omega⟩
+      exact ⟨valid _ (List.getElem_mem _), by intro; omega⟩
     · rw [unchanged f a i (by omega)]
       exact finite i
 
@@ -293,10 +293,10 @@ theorem run (s : Source b e d) (static : Dual.Static d) (r : Dual.Ready d p (byt
           commit_ok _ bound]
       rw [restart,boot_exact s static r]
       unfold snapshot at built
-      simp only [Option.bind_eq_bind, Option.some_bind,built,snapshot]
+      simp only [Option.bind_eq_bind, Option.bind_some,built,snapshot]
       dsimp only [plan,ws] at done
       rw [done]
-      simp only [Bool.not_true,Bool.false_eq_true,if_false]
+      simp only [Bool.not_true,Bool.false_eq_true,ite_false]
       have rest := rec choose
       rw [rest]
       rfl

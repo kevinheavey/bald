@@ -44,7 +44,7 @@ private def names (v : Invocation) (cmd : LinkConfig.Command) : ResultOf (List S
   let (_,ms) ← Ar.read b cmd.regular.length
   let keys := ms.map fun m =>
     let field := Relr.Store.read (bytes b) m.offset 16
-    let name := String.mk ((field.takeWhile (· != 47)).map Char.ofNat)
+    let name := String.ofList ((field.takeWhile (· != 47)).map Char.ofNat)
     s!"{path}({name})"
   return cmd.regular ++ keys
 
@@ -379,7 +379,7 @@ theorem stale_ignored (v : Invocation) (j : Job) (l : Layout) (b cache side : By
     funext keys
     have nonempty : side.size ≠ 0 := by omega
     have empty : ByteArray.empty.size = 0 := rfl
-    simp only [replacements, if_neg nonempty, if_pos empty, if_pos (And.intro size magic), stale, Bool.false_eq_true, if_false]
+    simp only [replacements, ite_eq_right nonempty, ite_eq_left empty, ite_eq_left (And.intro size magic), stale, Bool.false_eq_true, ite_false]
   unfold audit decode
   rw [ignored]
 

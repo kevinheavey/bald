@@ -5,7 +5,7 @@ private def check (ok : Bool) (msg : String) : IO Unit :=
   unless ok do throw (IO.userError msg)
 
 private def rows (file : String) : IO Snapshot := do
-  let lines := (← IO.FS.readFile file).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile file).trimAscii.toString.splitOn "\n"
   let raw ← lines.mapM fun line => do
     let "GC"::fields := line.splitOn " " | throw (IO.userError "missing GC label")
     let some nums := fields.mapM String.toNat? | throw (IO.userError "bad GC field")
@@ -28,9 +28,9 @@ private def rows (file : String) : IO Snapshot := do
 
 private def replay (path : String) : IO (List Nat) := do
   let s ← rows (path ++ "/log")
-  let some before := ((← IO.FS.readFile (path ++ "/prior")).trim.splitOn " ").mapM String.toNat?
+  let some before := ((← IO.FS.readFile (path ++ "/prior")).trimAscii.toString.splitOn " ").mapM String.toNat?
     | throw (IO.userError "invalid pre-GC mask")
-  let mode::shared::labels := (← IO.FS.readFile (path ++ "/options")).trim.splitOn " "
+  let mode::shared::labels := (← IO.FS.readFile (path ++ "/options")).trimAscii.toString.splitOn " "
     | throw (IO.userError "missing options")
   let p := Policy.mk (mode == "ld.lld") (shared == "1") [Flow.Input.string "_start"] false
   let os ← (List.range (labels.length+1)).mapM fun i => do

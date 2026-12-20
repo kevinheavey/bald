@@ -4,6 +4,8 @@ use bald_args_macho::MachoArgs;
 use bald_args_pe::PeArgs;
 use bald_layout_control::{InvalidSectionAddress, ShortSection};
 use std::path::PathBuf;
+mod information;
+pub mod ordering;
 pub mod pe_sizes;
 
 /// GCC's wrapper is an ignored plugin argument in ld.lld mode, including
@@ -26,6 +28,31 @@ pub enum PrintRequest {
     OutputFormat,
     Sysroot(PathBuf),
 }
+
+/// Action for -v and -V once all inputs are known.
+pub enum ShortVersion {
+    Silent,
+    Stderr,
+    Stop,
+    Continue,
+}
+
+impl ShortVersion {
+    pub fn select(requested: bool, ld64: bool, elf_lld: bool, inputs: &[Input<'_>]) -> Self {
+        if !requested {
+            return Self::Silent;
+        }
+        if ld64 {
+            return Self::Stderr;
+        }
+        // In ELF LLD mode a library alone does not keep the link running.
+        if elf_lld {
+            return if inputs.iter().any(|input| input.direct) { Self::Continue } else { Self::Stop };
+        }
+        if inputs.is_empty() { Self::Stop } else { Self::Continue }
+    }
+}
+
 /// Retain the spelling used by the driver and the start of its joined operand.
 /// A deferred diagnostic owns the argument only when parsing the limit failed.
 pub struct CoffLimit<T> {
@@ -89,22 +116,10 @@ impl<'state, 'arg> InputScope<'state, 'arg> {
         Self { input, stack }
     }
     pub fn push_state(&mut self) {
-        self.stack.push(SavedInputState {
-            as_needed: self.input.as_needed,
-            copy_needed: self.input.copy_needed,
-            whole_archive: self.input.whole_archive,
-            link_static: self.input.link_static,
-        });
+        self.input.push_state(self.stack);
     }
     pub fn pop_state(&mut self) -> bool {
-        let Some(saved) = self.stack.pop() else {
-            return false;
-        };
-        self.input.as_needed = saved.as_needed;
-        self.input.copy_needed = saved.copy_needed;
-        self.input.whole_archive = saved.whole_archive;
-        self.input.link_static = saved.link_static;
-        true
+        self.input.pop_state(self.stack)
     }
     pub fn set_as_needed<const ENABLED: bool>(&mut self) {
         self.input.as_needed = ENABLED;
@@ -133,6 +148,24 @@ pub struct InputState<'arg> {
     pub default_dirlist: Option<String>,
 }
 impl<'arg> InputState<'arg> {
+    fn push_state(&self, stack: &mut Vec<SavedInputState>) {
+        stack.push(SavedInputState {
+            as_needed: self.as_needed,
+            copy_needed: self.copy_needed,
+            whole_archive: self.whole_archive,
+            link_static: self.link_static,
+        });
+    }
+    fn pop_state(&mut self, stack: &mut Vec<SavedInputState>) -> bool {
+        let Some(saved) = stack.pop() else {
+            return false;
+        };
+        self.as_needed = saved.as_needed;
+        self.copy_needed = saved.copy_needed;
+        self.whole_archive = saved.whole_archive;
+        self.link_static = saved.link_static;
+        true
+    }
     pub fn group(&self) -> u32 {
         self.groups.group()
     }
@@ -206,6 +239,7 @@ pub struct CommonState<'arg> {
     pub icf: IcfRequest,
     pub mode: bald_args_output_mode::OutputMode,
     pub aux_hash: u64,
+    pub orders: ordering::Orders,
     pub time_trace: bald_args_common::side_output::SideOutput,
     pub repro: bool,
     /// `-v`/`-V`: print the version, then link any inputs named.
@@ -575,6 +609,7 @@ impl Default for CommonState<'_> {
             icf: IcfRequest::Mode(IcfArg::None),
             mode: Default::default(),
             aux_hash: 0,
+            orders: Default::default(),
             time_trace: Default::default(),
             repro: false,
             print_version: false,

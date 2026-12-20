@@ -11,6 +11,15 @@ def slash : UInt8 := 92
 def quote : UInt8 := 34
 def lf : UInt8 := 10
 
+inductive ByteKind where
+  | plain | space | syntax
+
+/-- Outside quotes, GNU also separates arguments on VT and FF. -/
+def byteKind (gnu : Bool) (n : Nat) : ByteKind :=
+  if n = 9 ∨ n = 10 ∨ n = 13 ∨ n = 32 ∨ (gnu ∧ (n = 11 ∨ n = 12)) then .space
+  else if n = 34 ∨ n = 39 ∨ n = 92 then .syntax
+  else .plain
+
 def emitPosix : Bytes → Bytes
   | [] => [quote, lf]
   | b :: bs =>

@@ -1,3 +1,4 @@
+import IndexedList
 import DynConcurrentGroup
 
 /-! Replay overlapping native IFUNC calls. Resolver and implementation
@@ -82,7 +83,7 @@ private def replay (path : System.FilePath) : IO Unit := do
   let mut released := 3
   ensure ((cache || mode == "0") && rows.length == 9 && pair ≤ 1 &&
     check c s [] site count word second) "unexpected startup"
-  for (i,line) in rows.enum do
+  for (i,line) in rows.indexed do
     let [op,index,n,got,got2,ret] ← fields line | throw (IO.userError line)
     let t := if op == 2 then index+3 else index
     let p := if pair == 1 && index != 0 then site+8 else site

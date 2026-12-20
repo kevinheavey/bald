@@ -17,7 +17,7 @@ private theorem evenBits (n c bits : Nat) (h : c % 2 = 0) : EvenSites (expand 8 
     · exact (evenCons _ _).mpr ⟨h, rest⟩
     · exact rest
 
-private theorem evenWords (ws : List Nat) (c : Nat) (h : c % 2 = 0) : EvenSites (load 8 c ws) := by
+theorem evenWords (ws : List Nat) (c : Nat) (h : c % 2 = 0) : EvenSites (load 8 c ws) := by
   induction ws generalizing c with
   | nil => simp [EvenSites, load]
   | cons x xs ih =>

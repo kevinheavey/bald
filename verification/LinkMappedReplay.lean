@@ -107,7 +107,7 @@ theorem partial_example (s : Services) :
 
 def check : IO Unit := do
   let input ← IO.getStdin
-  let mode := (← input.getLine).trim
+  let mode := (← input.getLine).trimAscii.toString
   unless mode == "permissions 0" || mode == "permissions 1" do
     throw (IO.userError "missing directory permission probe")
   let mut count := 0
@@ -131,7 +131,7 @@ def check : IO Unit := do
             let expected := [direct.toNat,parallel.toNat,required.toNat,block,len] ++ bits.map Bool.toNat ++
               read result.1 0 16
             let line ← input.getLine
-            unless line.trim == String.intercalate " " (expected.map toString) do
+            unless line.trimAscii.toString == String.intercalate " " (expected.map toString) do
               throw (IO.userError s!"mapped publication disagrees at trial {count}")
             if !result.2 then rejected := rejected + 1
             if install s result.2 && !success s result.2 then late := late + 1

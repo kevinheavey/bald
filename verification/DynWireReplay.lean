@@ -20,7 +20,7 @@ private def checkLine (line : String) : Option Bool := do
 
 def main (args : List String) : IO Unit := do
   let [path] := args | throw (IO.userError "expected record trace")
-  let lines := (← IO.FS.readFile path).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile path).trimAscii.toString.splitOn "\n"
   unless lines.length == 21*7*9 do throw (IO.userError "missing wire replay cases")
   for line in lines do
     unless checkLine line == some true do throw (IO.userError s!"production mismatch {line}")

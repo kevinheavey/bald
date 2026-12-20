@@ -29,24 +29,24 @@ abbrev Names := List NameBytes
 
 /-- Concatenate DT_NEEDED entries in parent order, then in file order. -/
 def requests (nodes : List Node) (parents : Names) : Names :=
-  (parents.map fun p => ((nodes.filter fun n => n.soname == p).map Node.needed).join).join
+  (parents.map fun p => ((nodes.filter fun n => n.soname == p).map Node.needed).flatten).flatten
 
 private theorem requests_mem {nodes : List Node} {ps : Names} {x : NameBytes} :
     x ∈ requests nodes ps ↔ ∃ n ∈ nodes, n.soname ∈ ps ∧ x ∈ n.needed := by
-  simp only [requests, List.mem_join, List.mem_map, List.mem_filter, beq_iff_eq]
+  simp only [requests, List.mem_flatten, List.mem_map]
   constructor
   · rintro ⟨_,⟨p,hp,rfl⟩,h⟩
-    simp only [List.mem_join, List.mem_map, List.mem_filter, beq_iff_eq] at h
+    simp only [List.mem_flatten, List.mem_map, List.mem_filter, beq_iff_eq] at h
     obtain ⟨_,⟨n,⟨hn,rfl⟩,rfl⟩,hx⟩ := h
     exact ⟨n,hn,hp,hx⟩
   · rintro ⟨n,hn,hp,hx⟩
     refine ⟨_,⟨_,hp,rfl⟩,?_⟩
-    simp only [List.mem_join, List.mem_map, List.mem_filter, beq_iff_eq]
+    simp only [List.mem_flatten, List.mem_map, List.mem_filter, beq_iff_eq]
     exact ⟨_,⟨n,⟨hn,rfl⟩,rfl⟩,hx⟩
 
 private theorem more (nodes : List Node) (ps qs : Names) :
     requests nodes (ps ++ qs) = requests nodes ps ++ requests nodes qs := by
-  simp only [requests, List.map_append, List.join_append]
+  simp only [requests, List.map_append, List.flatten_append]
 
 private def fresh : Names → Names → Names
   | _, [] => []
@@ -72,7 +72,7 @@ private theorem scan_mem {seen xs : Names} {p : NameBytes} :
   | cons x xs ih =>
     rw [scan_cons, ih, List.mem_cons]
     by_cases h : x ∈ seen
-    · rw [if_pos h]
+    · rw [ite_eq_left h]
       refine ⟨fun z => z.imp_right Or.inr, ?_⟩
       rintro (a | rfl | b)
       · exact .inl a
@@ -220,7 +220,7 @@ private theorem before {stream : Names} (fixed : scan [] stream = out)
     {pre post : Names} {x : NameBytes} (eq : stream = pre ++ x :: post) (h : x ∉ pre) :
     ∃ left right, out = left ++ x :: right ∧ ∀ y, y ∈ left ↔ y ∈ pre := by
   have miss : x ∉ scan [] pre := by simp [scan_mem, h]
-  rw [eq, scan_append, scan_cons, if_neg miss] at fixed
+  rw [eq, scan_append, scan_cons, ite_eq_right miss] at fixed
   refine ⟨scan [] pre, fresh (scan [] pre ++ [x]) post, ?_, ?_⟩
   · rw [← fixed]; simp [scan]
   · intro y; simp [scan_mem]
@@ -230,7 +230,7 @@ private theorem levels (fixed : scan [] (r.soname :: requests (r :: ls) out) = o
   induction k with
   | zero =>
     refine ⟨[r.soname], ?_, by simp [Within]⟩
-    rw [← fixed, scan_cons, if_neg (by simp)]
+    rw [← fixed, scan_cons, ite_eq_right (by simp)]
     exact List.prefix_append _ _
   | succ k ih =>
     obtain ⟨pre, ⟨tail,eq⟩, correct⟩ := ih
@@ -253,7 +253,7 @@ private theorem conclude (ident : ((r :: ls).map Node.soname).Nodup)
     conv => lhs; rw [← fixed]
     simp [scan_mem, requests_mem]
   refine ⟨hu, ?_, ident, supplied, ?_, ?_, levels fixed, ?_⟩
-  · rw [← fixed, scan_cons, if_neg (by simp)]
+  · rw [← fixed, scan_cons, ite_eq_right (by simp)]
     simp [scan]
   · intro n hn parent x needed
     exact (mem x).mpr (.inr ⟨n,hn,parent,needed⟩)
@@ -295,8 +295,8 @@ theorem discover_complete {root : Node} {libs : List Node}
   refine ⟨out,?_⟩
   unfold discover
   dsimp only
-  rw [if_pos ids, ok]
-  simp only [List.all_eq_true, decide_eq_true_eq, if_pos live]
+  rw [ite_eq_left ids, ok]
+  simp only [List.all_eq_true, decide_eq_true_eq, ite_eq_left live]
 
 end Relr.Dynamic
 

@@ -110,7 +110,7 @@ theorem certifies (hd : Coherent w.index) {t}
     · rename_i u h
       rw [hr] at h
       cases h
-      rw [dif_pos hc]
+      rw [dite_eq_left hc]
       obtain ⟨_,_,_,_,_,_,_,_,_,_,_⟩ := hc
       rfl
   · contradiction

@@ -54,8 +54,8 @@ theorem seed_filter (e : Entry) (f : Fact) :
     cases f.dso <;> cases f.lld <;> simp [Mir.seed,and_assoc]
 
 theorem seed_merge (runs : List (List Entry)) (facts : Entry → Fact) :
-    (runs.bind fun xs => xs.filter (fun e => keep e (facts e))) =
-      runs.join.filter (fun e => keep e (facts e)) := by
+    (runs.flatMap fun xs => xs.filter (fun e => keep e (facts e))) =
+      runs.flatten.filter (fun e => keep e (facts e)) := by
   induction runs with
   | nil => rfl
   | cons a runs ih => simp [List.filter_append,ih]
@@ -95,7 +95,7 @@ theorem no_loss (k : Key) (xs : List Event) (v d : Nat) :
   | nil => simp
   | cons a xs ih =>
     rw [List.foldl_cons,ih]
-    simp only [write,Mir.publish,List.exists_mem_cons]
+    simp only [write,Mir.publish]
     have mx : d ≤ max v a.2 ↔ d ≤ v ∨ d ≤ a.2 := by omega
     by_cases h : a.1 = k <;> simp [h,or_assoc,mx]
 
@@ -140,7 +140,7 @@ theorem gate (s : Snapshot) (e : Entry) (f : Fact) :
   unfold eligible
   rw [Archive.serial]
   cases e.upgrade <;> cases f.lld <;> cases late : e.late <;> cases x : e.expr <;>
-    simp [Mir.prior,settle,Mir.settled,and_assoc,or_imp,late,x]
+    simp [Mir.prior,settle,Mir.settled,and_assoc,late,x]
 
 /-- A granted claim records the winner of a contested key. Other
 provided names are installed only when vacant, as in claim_names. -/

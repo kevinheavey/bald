@@ -44,12 +44,12 @@ theorem transaction_exact {d : Layout} (safe : Safe 8 d) (tags : Tags d)
   have inRange : (targets rs).all (fun x => decide (x < 256^8)) := by
     rw [List.all_eq_true]
     exact fun x h => decide_eq_true (new x h)
-  simp only [transaction, RustDecode.decode_exact _ bytes length, Option.bind_eq_bind, Option.some_bind,
-    rewrite, ok, if_true, Decisions.checked_read p valid, if_pos inRange]
+  simp only [transaction, RustDecode.decode_exact _ bytes length, Option.bind_eq_bind, Option.bind_some,
+    rewrite, ok, ite_true, Decisions.checked_read p valid, ite_eq_left inRange]
   cases readable none (Decisions.entries 8 p) with
   | false => rfl
   | true =>
-    simp only [if_true, rewrite_exact safe tags a cap _ gone rs mapped prior hv new (by omega)]
+    simp only [ite_true, rewrite_exact safe tags a cap _ gone rs mapped prior hv new (by omega)]
     split
     · split <;> rfl
     · rfl
@@ -143,7 +143,7 @@ theorem checkpoint (r : Dual.Ready d p f) (limit : d.relr.size < 2^64) :
     exact r.valid.covered x (List.mem_append_left _ ((canonical_mem _ _).mpr hx))
   · have fit := (Mapping.mapRange_sound (r.left rfl)).2
     rw [← r.packed]
-    simp only [reopen, Dual.disk, if_true, read_length]
+    simp only [reopen, Dual.disk, ite_true, read_length]
     exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_left _ _) fit) limit
 
 /-- In the successful branch, the status supplies exactly the length of
@@ -166,7 +166,7 @@ private theorem join (style : Style) (f : File) (s : Dual.Snapshot) (a b cap roo
   simp only [reported, complete, accept, List.nil_append, Option.getD_some]
   have table := last_table s.left a [] rs i.image.table
   simp only [accept, List.nil_append] at table
-  rw [table]
+  simp +instances only [table]
   rfl
 
 theorem file_exact (r : Dual.Ready d p f) (limit : d.relr.size < 2^64)
@@ -182,7 +182,7 @@ theorem file_exact (r : Dual.Ready d p f) (limit : d.relr.size < 2^64)
   have h := RustTables.table_exact _ _ _ _ limit found valid
   have small := (checkpoint r limit).2.2.2
   simp only [fileTransaction, transaction, h, RustDecode.decode_exact _ valid small,
-    Option.bind_eq_bind, Option.some_bind]
+    Option.bind_eq_bind, Option.bind_some]
   cases readIncremental (Decisions.render 8 false p.relr).image.table with
   | none => rfl
   | some sites => exact Validate.file_rewrite _ _ _ _ _ sites _ _ 8 _ _
@@ -242,11 +242,11 @@ theorem run_exact (static : Dual.Static d) (r : Dual.Ready d p f) (es : List Dua
       rw [dispatch, store_scheduled _ _ _ _ plan.perm plan.sorted _ _ plan.parallel fit,
         commit_ok _ fit]
     rw [run, Dual.runCold, Dual.scan_exact r]
-    simp only [Option.bind_eq_bind, Option.some_bind, prepare_exact .normalized static r limit e allowed.1.2, model]
+    simp only [Option.bind_eq_bind, Option.bind_some, prepare_exact .normalized static r limit e allowed.1.2, model]
     rw [Dual.prepare_exact r.valid e]
     dsimp only [plan, ws] at dispatches
     rw [dispatches]
-    simp only [Bool.not_true, Bool.false_eq_true, if_false, ih next allowed.2]
+    simp only [Bool.not_true, Bool.false_eq_true, ite_false, ih next allowed.2]
 
 theorem publication (static : Dual.Static d) (r : Dual.Ready d p f) (es : List Dual.Edit)
     (allowed : ∀ e ∈ es, Dual.Allowed d e ∧ Feasible d e) (limit : d.relr.size < 2^64) :
@@ -291,11 +291,11 @@ theorem rebuilt {idx : Option Nat} (static : Dual.Static d) (r : Dual.Ready d p 
     simp only [Dual.forecast, Dual.Rebuild.log, queue_append]
     refine ⟨(plan.workers ++ serial ws plan.order) ++ trace, ?_, ?_⟩
     · rw [run, Dual.scan_exact r]
-      simp only [Option.bind_eq_bind, Option.some_bind, prepare_exact .rebuild static r limit e allowed.1.2, model]
+      simp only [Option.bind_eq_bind, Option.bind_some, prepare_exact .rebuild static r limit e allowed.1.2, model]
       rw [Dual.Rebuild.stage_exact r cnt]
       dsimp only [plan, ws] at dispatches
       rw [dispatches]
-      simp only [Bool.not_true, Bool.false_eq_true, if_false, tail, Option.some_bind]
+      simp only [Bool.not_true, Bool.false_eq_true, ite_false, tail, Option.bind_some]
       rfl
     · intro a
       rw [events_append, events_append a (Dual.Rebuild.records d idx p e), log,

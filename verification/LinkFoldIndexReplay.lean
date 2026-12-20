@@ -119,7 +119,7 @@ def main (paths : List String) : IO Unit := do
   let mut total := 0
   for path in paths do
     let dir := System.FilePath.mk path
-    let queries := (← IO.FS.readFile (dir / "queries")).trim.splitOn "\n"
+    let queries := (← IO.FS.readFile (dir / "queries")).trimAscii.toString.splitOn "\n"
     let n ← IO.ofExcept (LinkObjects.Fold.Index.check (← IO.FS.readBinFile (dir / "cache"))
       (← IO.FS.readBinFile (dir / "cache.elf-folds")) queries)
     if n < 100 then throw (IO.userError "insufficient overlap queries")

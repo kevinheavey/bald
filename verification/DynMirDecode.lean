@@ -6,7 +6,7 @@ namespace Relr.Dynamic.MirExec
 open Rust
 
 inductive Op where
-  | empty | meta | range | toRange | transfer | mutable
+  | empty | «meta» | range | toRange | transfer | mutable
   | advance | tag | unwrap | less | check | subscript
   | narrow | shared | contains | deref | iter | close
   | any | push | read | widen | captureSlice | fake
@@ -61,7 +61,7 @@ def lex (s : String) : String × List Nat := Id.run do
         shape := shape.push '#'
       shape := shape.push c
       after := c == '_'
-  return (shape.dropRight 1,ids.reverse)
+  return (shape.dropEnd 1 |>.toString,ids.reverse)
 
 def parse (line : String) : Option Statement := do
   let (form,regs) := lex line

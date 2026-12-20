@@ -11,12 +11,12 @@ rust-version.workspace = true
 [dependencies]
 bald-arena-counter.workspace = true
 bytemuck.workspace = true
-libc.workspace = true
 bald-input-name.workspace = true
 bald-par.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 allocator-api2.workspace = true
+libc.workspace = true
 bald-process-lifetime.workspace = true
 nix = { workspace = true, features = ["sched"] }
 bald-arena-stock.workspace = true

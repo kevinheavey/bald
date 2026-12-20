@@ -1,3 +1,4 @@
+import IndexedList
 import DynFlowFile
 
 /-! ELF64 input relocations, layout of imported TLS slots, signed RIP
@@ -102,7 +103,7 @@ def decode (b : ByteArray) (o : Object) (r : Rel) : Except String Use := do
 def uses (b : ByteArray) (o : Object) : Except String (List Use) := do
   let rs := (List.range (o.rela.size/24)).map (relAt b o.rela)
   let us ← (rs.filter fun r => r.kind != 35).mapM (decode b o)
-  need (rs == us.bind Use.records) "wrong TLS kind, addend or descriptor call pairing"
+  need (rs == us.flatMap Use.records) "wrong TLS kind, addend or descriptor call pairing"
   need (decide (us.map Use.name).Nodup && !us.isEmpty) "expected one use per TLS name"
   return us
 
@@ -133,7 +134,7 @@ theorem symbolInput (b : ByteArray) (o : Object) (r : Rel) (u : Use)
     c.1.1.1.1,c.1.1.1.2,by simpa using c.1.2⟩
 
 theorem exactInput (b : ByteArray) (o : Object) (us : List Use) (ok : uses b o = .ok us) :
-    (List.range (o.rela.size/24)).map (relAt b o.rela) = us.bind Use.records ∧
+    (List.range (o.rela.size/24)).map (relAt b o.rela) = us.flatMap Use.records ∧
     (us.map Use.name).Nodup := by
   unfold uses at ok
   obtain ⟨_,_,ok⟩ := Dir.bound ok
@@ -155,13 +156,13 @@ structure Binding where
   desc : Bool
 
 def assign (shared : Bool) (us : List Use) : List Binding :=
-  us.enum.map fun (i,u) => ⟨u,extent shared (us.take i),i+1,shared && u.desc⟩
+  us.indexed.map fun (i,u) => ⟨u,extent shared (us.take i),i+1,shared && u.desc⟩
 
 theorem allocated (shared : Bool) (us : List Use) (i : Nat) (u : Use)
     (h : us[i]? = some u) :
     (assign shared us)[i]? =
       some ⟨u,extent shared (us.take i),i+1,shared && u.desc⟩ := by
-  simp [assign,List.getElem?_enum,h]
+  simp [assign,List.indexed, List.getElem?_indexedFrom, Nat.zero_add,h]
 
 theorem bounded (shared : Bool) (us : List Use) (i : Nat) (u : Use)
     (h : us[i]? = some u) :
@@ -212,13 +213,13 @@ theorem displacement (text got slot field : Nat)
     ripTarget (text+field-3) d = got+slot := by
   dsimp only
   refine ⟨by omega,?_,?_⟩
-  · simpa [serialize,order] using
+  · simpa [serialize,Relr.order] using
       (readSerialized 4 false [got+slot-(text+field+4)] (by simp; omega))
   · unfold ripTarget
-    rw [if_pos (by omega),show text+field-3+7+(got+slot-(text+field+4)) + 2^64 - 0 =
+    rw [ite_eq_left (by omega),show text+field-3+7+(got+slot-(text+field+4)) + 2^64 - 0 =
       (got+slot) + 2^64 by omega,Nat.add_mod_right,Nat.mod_eq_of_lt endAddr]
 
-def names (us : List Use) : List Nat := 0 :: us.bind fun u => u.name ++ [0]
+def names (us : List Use) : List Nat := 0 :: us.flatMap fun u => u.name ++ [0]
 
 def symBytes (p : Nat) : List Use → List Nat
   | [] => []
@@ -295,7 +296,7 @@ def writes (input : ByteArray) (o : Object) (l : Layout) (xs : List Binding) : L
   let pre := if l.first == 1 then
     [Write.mk l.rela.off (serialize 8 false [l.dataSec.addr,8,l.dataSec.addr]),
       Write.mk l.dataSec.off (octets 8 l.dataSec.addr)] else []
-  [zero,code] ++ xs.bind (patch l.shared l.text l.got) ++ pre
+  [zero,code] ++ xs.flatMap (patch l.shared l.text l.got) ++ pre
 
 def job (input disk : ByteArray) (o : Object) (l : Layout) (us : List Use) : Job :=
   let xs := assign l.shared us
@@ -363,13 +364,13 @@ theorem actualReference (img : Mixed.Image) (l : Layout) (x : Binding) (ok : agr
     refine ⟨index,p,loc,target,?_⟩
     cases hx : x.desc <;> simp [Binding.entry,hx] at k <;> simp [k] at kind <;> exact kind
 
-open Runtime Emit in
+open Relr.Dynamic.Runtime Emit in
 /-- One accepted consumer gives an exact input relocation stream, a
 byte-identical output and the action and effect of every assigned slot. -/
 theorem publication (input disk : ByteArray) (cfg : Config) (libs : List Source)
     (r : Result cfg) (ok : verify input disk cfg libs = .ok r) :
     (List.range (r.source.rela.size/24)).map (relAt input r.source.rela) =
-        r.inputUses.bind Use.records ∧
+        r.inputUses.flatMap Use.records ∧
     r.file.root.src.bytes = disk ∧
     ∃ (base : Nat) (cs : List Cell), cs ∈ r.file.group.batches ∧
       ∀ (i : Nat) (u : Use), r.inputUses[i]? = some u →
@@ -381,7 +382,7 @@ theorem publication (input disk : ByteArray) (cfg : Config) (libs : List Source)
             (requested req false) = .ok cell.action ∧
           cell.site = r.file.root.src.bias + (expected req).site ∧
           ∀ h, read (r.file.group.mem h) cell.site cell.size =
-            content (relocated (mapped r.file.group.os) r.file.group.batches.join)
+            content (relocated (mapped r.file.group.os) r.file.group.batches.flatten)
               (if cfg.policy == .noCache then [] else h) cell := by
   obtain ⟨_,decoded,_,file,_⟩ := verified _ _ _ _ _ ok
   obtain ⟨same,base,cs,member,lookup⟩ := certifiedFile _ _ _ _ _ file
@@ -403,11 +404,11 @@ private theorem origin (b : ByteArray) (o : Object) (us : List Use)
   cases ok
   let rs := ((List.range (o.rela.size/24)).map (relAt b o.rela)).filter fun r => r.kind != 35
   obtain ⟨len,each⟩ := Dir.mapped mapped
-  have h : i < rs.length := len ▸ (List.getElem?_eq_some.mp hit).choose
+  have h : i < rs.length := len ▸ (List.getElem?_eq_some_iff.mp hit).choose
   obtain ⟨y,hy,f⟩ := each i _ (List.getElem?_eq_getElem h)
   rw [hit] at hy
   cases hy
-  have hx : rs[i] ∈ rs := List.getElem_mem rs i h
+  have hx : rs[i] ∈ rs := List.getElem_mem h
   obtain ⟨row,_⟩ := List.mem_filter.mp hx
   obtain ⟨k,hk,e⟩ := List.mem_map.mp row
   exact ⟨k,List.mem_range.mp hk,e.symm ▸ f⟩
@@ -444,11 +445,11 @@ theorem independent (input a b left right : ByteArray) (o : Object) (l : Layout)
     (size : a.size = b.size)
     (rest : ∀ i, (∀ s ∈ [l.text,l.rela,l.got,l.dataSec,l.imports,l.strings], i < s.off ∨ s.off+s.size ≤ i) →
       bytes a i = bytes b i)
-    (ha : Flow.batch a (job input a o l us).ops = some left)
-    (hb : Flow.batch b (job input b o l us).ops = some right) :
+    (ha : Relr.ByteStore.batch a (job input a o l us).ops = some left)
+    (hb : Relr.ByteStore.batch b (job input b o l us).ops = some right) :
     left.size = right.size ∧ bytes left = bytes right := by
-  obtain ⟨ls,le⟩ := batchExact _ _ _ ha
-  obtain ⟨rs,re⟩ := batchExact _ _ _ hb
+  obtain ⟨ls,le⟩ := Relr.ByteStore.batchExact _ _ _ ha
+  obtain ⟨rs,re⟩ := Relr.ByteStore.batchExact _ _ _ hb
   have ops : (job input a o l us).ops = (job input b o l us).ops := by
     simp only [Job.ops,Job.actual,job,size]
   refine ⟨ls.trans (size.trans rs.symm),?_⟩
@@ -459,7 +460,7 @@ theorem independent (input a b left right : ByteArray) (o : Object) (l : Layout)
   | some v => rfl
   | none =>
     have empty := List.getLast?_eq_none_iff.mp h
-    have misses := List.filterMap_eq_nil.mp empty
+    have misses := List.filterMap_eq_nil_iff.mp empty
     apply rest
     intro s hs
     have member : Write.mk s.off (List.replicate s.size 165) ∈ (job input b o l us).ops :=

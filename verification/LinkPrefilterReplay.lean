@@ -1,3 +1,4 @@
+import IndexedList
 import LinkPrefilter
 import LinkDiscovery
 
@@ -68,7 +69,7 @@ private def query (exe : String) (old now : Frame) (keys : List Nat) : IO Report
     cwd := some old.dir, env := #[("RAYON_NUM_THREADS",some "1")] }
   unless r.exitCode == 0 do throw (IO.userError r.stderr)
   let mut report : Report := {}
-  for line in r.stdout.trim.splitOn "\n" do
+  for line in r.stdout.trimAscii.toString.splitOn "\n" do
     match line.splitOn " " with
     | ["entry",k,empty,hit,placed] =>
       let bypass ← flag placed
@@ -106,7 +107,7 @@ private def replay (exe : String) (old now : Frame) (s : Stats) : IO Stats := do
   let mut rows : List Evidence := []
   let mut ids := []
   let mut unchanged := 0
-  for (i,u) in now.units.enum do
+  for (i,u) in now.units.indexed do
     let cached := previous.any fun p => p.key == u.key && p.bytes.data == u.bytes.data
     let row := {record report u with direct := !cached}
     rows := row :: rows
@@ -137,7 +138,7 @@ private def pins (exe : String) : IO Unit := do
           let (addr,retired) := Mir.publish old alias goes fresh 30
           let (atOld,room) := retired.getD (0,0)
           expected := s!"{addr} {atOld} {room}" :: expected
-  unless r.exitCode == 0 && r.stdout.trim.splitOn "\n" == expected.reverse do
+  unless r.exitCode == 0 && r.stdout.trimAscii.toString.splitOn "\n" == expected.reverse do
     throw (IO.userError "native public address or retirement differs")
   IO.println s!"Matched {expected.length} production pinned-entry decisions."
 
@@ -150,7 +151,7 @@ def main (args : List String) : IO Unit := do
   repeat
     let line ← input.getLine
     if line.isEmpty then break
-    let route :: path :: _ :: dir :: argv := line.trim.splitOn " "
+    let route :: path :: _ :: dir :: argv := line.trimAscii.toString.splitOn " "
       | throw (IO.userError "bad manifest")
     if route == "rejected" then continue
     let now ← frame dir argv path

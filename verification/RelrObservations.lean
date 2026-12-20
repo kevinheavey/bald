@@ -41,14 +41,14 @@ theorem sample_exact (static : Dual.Static d) (r : Dual.Ready d q f)
     have live : a.site ∈ p.sites := by
       rw [← Dual.action_sites]
       exact List.mem_map.mpr ⟨a, mem, rfl⟩
-    simp only [if_pos live, loaded.words a mem, Dual.intended]
+    simp only [ite_eq_left live, loaded.words a mem, Dual.intended]
     simp [Elf.displacement 8 (.inr rfl)]
   | none =>
     have absent : site ∉ p.sites := by
       rw [← Dual.action_sites]
       intro mem
       obtain ⟨a, ha, eq⟩ := List.mem_map.mp mem
-      exact List.find?_eq_none.mp h a ha ((beq_iff_eq _ _).mpr eq)
+      exact List.find?_eq_none.mp h a ha (beq_iff_eq.mpr eq)
     have same : read (Dual.applied d f bias ops) site 8 = read (virtual d.relr f) site 8 := by
       apply List.map_congr_left
       intro i hi
@@ -66,7 +66,7 @@ theorem sample_exact (static : Dual.Static d) (r : Dual.Ready d q f)
       congrArg (fun s : Refinement.State => s.image.words) r.packed
     have word := congrFun ((memory_virtual static.left false f).trans eq) site
     rw [rel.packed] at word
-    simp only [if_neg absent, if_true, Elf.peek, same, Prod.mk.injEq, true_and]
+    simp only [ite_eq_right absent, ite_true, Elf.peek, same, Prod.mk.injEq, true_and]
     simpa [memory, direct, field, fetch, order] using word
 
 end Relr.Pipeline

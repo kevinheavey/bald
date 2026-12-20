@@ -5,14 +5,12 @@ namespace LinkLayout
 open Relr Relr.Store
 
 theorem Form.bits_fit (k : Form) (x : Int) : k.bits x < 256 ^ k.width := by
-  cases k <;> simp [bits, width] <;> apply (Int.toNat_lt (Int.emod_nonneg _ (by decide))).mpr <;> omega
+  cases k <;> simp [bits, width] <;> omega
 
 theorem Form.extend_bits (k : Form) (x : Int) (ok : k.admit x) :
     k.extend (k.bits x) % modulus = x % modulus := by
   cases k <;> simp [extend, bits, width, admit, signed64, modulus] at *
-  all_goals try omega
-  have eq := Int.toNat_of_nonneg (Int.emod_nonneg x (by decide : (4294967296 : Int) ≠ 0))
-  split at ok <;> split <;> omega
+  all_goals omega
 
 theorem signed_exact (x : Int) :
     Form.signed.admit x ↔
@@ -131,7 +129,7 @@ theorem no_effect (b : File) (x : Field) : applyWrite b x.write = b ↔ Holds b 
       have hw : p - x.file < x.write.bytes.length := by rw [Field.length]; omega
       simp only [List.getElem?_eq_getElem h, List.getElem?_eq_getElem hw, Option.some.injEq] at eq
       rw [changed _ _ _ (by rw [Field.length]; exact inside)]
-      simpa only [Nat.add_sub_of_le inside.1] using eq.symm.trans e
+      simpa only [Nat.add_sub_of_le inside.1] using! eq.symm.trans e
     · apply unchanged
       rw [Field.length]
       change p < x.file ∨ x.file + _ ≤ p

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lean 4.12.0 with its bundled standard library, plus the workspace Rust compiler.
+# The pinned Lean compiler with its bundled standard library, plus the workspace Rust compiler.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( $# > 1 )) || [[ -n "${1:-}" && "$1" != --images && "$1" != --dynamic ]]; then
@@ -11,6 +11,9 @@ fi
 if [[ -n "${1:-}" && "$OSTYPE" == linux* && "${BALD_TEST_SUBREAPER:-}" != 1 ]]; then
     exec python3 scripts/test-subreaper.py bash scripts/check-relr-proof.sh "$@"
 fi
+scripts/check-lean-version.sh
+# Some probes run outside the checkout, beyond the reach of elan's project pin.
+export PATH="$(lean --print-prefix)/bin:$PATH"
 # Keep a partial run visible when external artifacts have not been supplied.
 sources=(BALD_LINUX_BINFMT BALD_GLIBC_TLS_SOURCE BALD_GLIBC_WAIT_SOURCE)
 if [[ -n "${1:-}" ]]; then
@@ -44,7 +47,7 @@ if [[ -n "${1:-}" ]]; then
 fi
 
 compile_modules() {
-    python3 ../scripts/compile-lean.py "${dynamic_replays[@]}" "$@" \
+    python3 ../scripts/compile-lean.py --deps "${dynamic_replays[@]}" "$@" \
         RelrDynamic RelrDynamicElf DynDirectory DynDependencies \
         DynHash DynVersionTypes DynVersion DynResolve DynTargets DynAbi DynApply DynObject DynGroup \
         DynLookup DynContract DynLoaded DynLazy DynLazyGroup DynLifecycle DynTls DynTlsElf \
@@ -58,7 +61,7 @@ compile_modules() {
         DynKernelBase DynKernelC DynKernel DynKernelGroup DynAlloc \
         DynParity DynParityGroup DynParityProof DynMachine DynMachineRun DynMachineEager DynMachineThreads \
         DynUnified DynUnifiedAlloc DynUnifiedElf DynGlibcCode DynGlibcImage DynGlibc \
-        DynGlibcLookup DynFutex DynFlowMir DynFlow DynFlowFile DynFlowInput \
+        DynGlibcLookup DynFutex DynFlowMir DynFlow RelrByteStore DynFlowFile DynFlowInput \
         DynSelectMir DynSelect DynSelectImage DynSelectInput DynIndexMir DynIndex DynWireMir DynWire \
         DynPltX86Mir DynPltX86 DynPltX86Image DynPltExtra DynPltArchRust DynPltArch \
         DynTlsLayoutMir DynTlsLayout \
@@ -277,9 +280,9 @@ fi
     replays=()
     if [[ "${1:-}" == --images ]]; then
         replays=(--exe RelrImages --exe RelrRawCheck --exe LinkInputsReplay
-                 --exe LinkClosureReplay --exe LinkDemandReplay --exe LinkReplay)
+                 --exe LinkClosureReplay --exe LinkDemandReplay --exe LinkReplay --exe LinkReferenceMain)
     fi
-    compile_modules "${replays[@]}" RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrOrder \
+    compile_modules "${replays[@]}" RelrCodec RelrHistory RelrPublished RelrScan RelrRefinement RelrDecisions RelrOrder \
         RelrConvergence RelrStoreCore RelrStoreReads RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
         RelrMixed RelrElf RelrChecked RelrComparison RelrCorpus RelrObjects \
         RelrRaw RelrRawHistory RelrRawTrace RelrRawReuse RelrRawEpoch \
@@ -301,6 +304,8 @@ fi
         LinkResolve LinkResolveArchive LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
         LinkResolveContract LinkResolveExamples LinkLayoutCore LinkLayout LinkLayoutClosure LinkLayoutThunk \
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
+        LinkReference LinkReferenceNames LinkReferenceLayout LinkReferenceStore LinkReferenceElf LinkReferenceBuild \
+        LinkReferenceLoad LinkReferenceInput LinkReferenceAgreement LinkReferenceSpec LinkReferenceRuntime LinkReferenceProofs \
         LinkAr LinkConfig LinkInvocation LinkInputs LinkDependencies LinkSnapshot LinkDiscovery LinkPlacement LinkFold LinkUnwind \
         LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair \
         LinkComdatMir LinkComdat LinkClosureMir LinkClosure \
@@ -415,6 +420,7 @@ check_static_images() (
     images=$!
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean |
         python3 verification/link_resolve_cases.py --linker "$linker"
+    python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_history.py --linker "$linker" --lean --manifest "$out/links"
     # Both consumers read the completed history and work in private directories.
     python3 verification/link_driver.py --linker "$linker" "$out/links" &

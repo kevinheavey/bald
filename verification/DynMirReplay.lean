@@ -1,3 +1,4 @@
+import IndexedList
 import DynMirOutput
 open Relr.Dynamic MirExec
 
@@ -16,7 +17,7 @@ private def mutations (text : String) (sig : String) : IO Nat := do
     for line in prev.reverse ++ call.toList do
       let (shape,regs) := lex line
       let some cmd := parse line | throw (IO.userError line)
-      for (i,_) in regs.enum do
+      for (i,_) in regs.indexed do
         let altered := regs.set i 901
         let fields := shape.splitOn "_#"
         let some head := fields.head? | throw (IO.userError shape)
@@ -31,7 +32,7 @@ def main (args : List String) : IO Unit := do
   let text ← IO.FS.readFile file
   unless validate text do throw (IO.userError "unrecognized MIR program")
   let changes ← [Rust.RetainOp.body.signature,Rust.PriorOp.body.signature].mapM (mutations text)
-  let lines := (← IO.FS.readFile trace).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile trace).trimAscii.toString.splitOn "\n"
   let mut failed := 0
   for line in lines do
     let [count,mask,keys,out] := line.splitOn " " | throw (IO.userError line)

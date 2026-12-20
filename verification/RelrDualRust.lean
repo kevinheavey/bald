@@ -57,7 +57,7 @@ theorem select_exact (r : Ready d p f) (cnt : Counter d f idx p.rela)
         exact ok.1.1.1.2
       · cases pass
     dsimp only
-    rw [Sparse.plan_exact d e o _ capacity, enabled.2, records, if_pos enabled.1]
+    rw [Sparse.plan_exact d e o _ capacity, enabled.2, records, ite_eq_left enabled.1]
     have issued_eq : issued 8 false d.left (disk f) e.request =
         putAll (batch 8 false d.left e.request
           (Decisions.render 8 false (candidate d p e).1.relr).image.table (candidate d p e).2) := by
@@ -80,7 +80,7 @@ theorem attempt_exact (static : Static d) (r : Ready d p f) (cnt : Counter d f i
     attempt d flag schedule i f e = Strategy.attempt d flag schedule i f e := by
   rw [attempt, Strategy.attempt, scan_exact r]
   simp only [RustOrder.prepare_exact RustOrder.stable_reference]
-  simp only [Option.bind_eq_bind, Option.some_bind, RustEdit.prepare_exact .rebuild static r size e feasible,
+  simp only [Option.bind_eq_bind, Option.bind_some, RustEdit.prepare_exact .rebuild static r size e feasible,
     RustEdit.model, stage_exact r cnt]
   rw [select_exact r cnt, stage_exact r cnt]
 
@@ -103,7 +103,7 @@ theorem run_exact (static : Static d) (r : Ready d p f) (cnt : Counter d f idx p
     rw [List.forall_mem_cons] at allowed
     obtain ⟨q,g,first,ready,count,_⟩ := Strategy.single static allowed.1.1 r cnt (strategy i f) schedule i
     rw [run, Strategy.run, attempt_exact static r cnt size allowed.1.2, first]
-    simp only [Option.bind_eq_bind, Option.some_bind, ih ready count allowed.2]
+    simp only [Option.bind_eq_bind, Option.bind_some, ih ready count allowed.2]
 
 theorem publication (static : Static d) (r : Ready d p f) (cnt : Counter d f idx p.rela)
     (size : d.relr.size < 2^64) (es : List Edit)

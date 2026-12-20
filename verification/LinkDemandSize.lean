@@ -73,7 +73,7 @@ def Snapshot.field (j : Snapshot) (s : SizeSite) :=
   s.field j.layout j.lld (j.symbolSize s.key)
 
 def Snapshot.fields (j : Snapshot) :=
-  (liveSites j.source).map j.reloc ++ (j.sizes.map j.field ++ j.jumps.bind Jump.fields)
+  (liveSites j.source).map j.reloc ++ (j.sizes.map j.field ++ j.jumps.flatMap Jump.fields)
 
 /-- A forwarding entry is private storage for a single jump. The
 virtual layout, like the file layout, must not alias a live write. -/
@@ -91,7 +91,7 @@ instance (b : Snapshot) : Decidable (Routes b) := by
 
 theorem direct (j : Snapshot) (none : j.jumps = []) :
     j.fields = plan j.source j.layout (oracle j.source.input) ++ j.sizes.map j.field := by
-  simp only [Snapshot.fields,none,List.bind_nil,List.append_nil,plan,liveSites]
+  simp only [Snapshot.fields,none,List.flatMap_nil,List.append_nil,plan,liveSites]
   congr 1
   apply List.map_congr_left
   intro s _

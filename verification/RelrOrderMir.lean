@@ -1,4 +1,4 @@
--- Standalone contract for the Lean 4.12 history proofs. See scripts/check-relr-aeneas.sh.
+-- Standalone contract for the history proofs. See scripts/check-relr-aeneas.sh.
 import RelrDualWriter
 import RelrRustDecodeTables
 
@@ -50,7 +50,7 @@ def info (r : Rela) := (r.sym <<< 32) ||| r.kind
 def encode (r : Rela) :=
   octets 8 r.offset ++ octets 8 (info r) ++ octets 8 (r.addend % 2^64).toNat
 
-def table (o : Ordered) := o.records.bind encode
+def table (o : Ordered) := o.records.flatMap encode
 
 def countKey : Nat := 0x6ffffff9
 

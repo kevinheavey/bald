@@ -20,7 +20,7 @@ def Definition.entry (r : Definition) :=
   LinkPrefilter.Mir.publish (some r.pin) r.alias r.goes false r.placed
 
 def retired (defs : List Definition) :=
-  defs.bind fun r => LinkPrefilter.Mir.record r.key r.entry
+  defs.flatMap fun r => LinkPrefilter.Mir.record r.key r.entry
 
 structure Attempt where
   defs : List Definition
@@ -45,7 +45,7 @@ theorem stable (done : settled p seen) (row : r ∈ p.defs) (skip : r.key ∉ se
     · apply False.elim
       apply skip
       apply (LinkPrefilter.settled _ _).mp done.1
-      exact List.mem_bind.mpr ⟨r,row,by
+      exact List.mem_flatMap.mpr ⟨r,row,by
         simp [Definition.entry,LinkPrefilter.pinned,goes,LinkPrefilter.Mir.record]⟩
     · simp [Definition.entry,LinkPrefilter.pinned,goes]
   · intro flag
@@ -103,10 +103,10 @@ theorem left_site (accepted : Accepted d c o rs p t)
     {a : Site} (mem : a ∈ liveSites e.next) (skip : owner a ∉ t.whole) :
     a ∈ liveSites e.prior ∧ atId e.before a.owner = atId e.after a.owner ∧
     ∀ k ∈ a.key.toList, k ∉ t.names ∧ k ∉ t.promotions := by
-  obtain ⟨b,keptNow,site⟩ := List.mem_bind.mp mem
+  obtain ⟨b,keptNow,site⟩ := List.mem_flatMap.mp mem
   obtain ⟨old,base⟩ := (fixed.blocks b keptNow a site).resolve_left
     (fun h => skip (grows accepted.ran _ h))
-  refine ⟨List.mem_bind.mpr ⟨b,old,site⟩,base,?_⟩
+  refine ⟨List.mem_flatMap.mpr ⟨b,old,site⟩,base,?_⟩
   intro k key
   have found := List.all_eq_true.mp (List.all_eq_true.mp ix a mem) k key
   obtain ⟨q,m,h⟩ := List.any_eq_true.mp found

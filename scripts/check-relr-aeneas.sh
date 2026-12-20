@@ -7,7 +7,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=70ec05896d99818cbc06ab474f71cd044615a53f
+pin=9ed395e36a5a518f39f97bfd4bfcfa6921e64ed5
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -21,30 +21,22 @@ fi
 # Resolve the fork's Lean environment before leaving the Lake project.
 cd "$fork/backends/lean"
 unset LEAN_PATH
+"$root/scripts/check-lean-version.sh" "$PWD/lean-toolchain"
 libs=$(lake env printenv LEAN_PATH)
 lean="$(lean --print-prefix)/bin/lean"
-"$lean" --version | grep -F 'version 4.36.0,'
 export RUSTUP_TOOLCHAIN=nightly-2026-11-25
 export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 out=$(mktemp -d)
 trap 'rm -r -- "$out"' EXIT
 cd "$out"
 export LEAN_PATH="$out"
-# These modules also build with Lean 4.12, which uses the older if_pos names.
 init_mods=(RelrCodec RelrStoreCore RelrHistory RelrScan RelrDecodeBounds RelrMapping RelrReaderSpec
     RelrStoreReads RelrDualCompact RelrSparseBytes RelrSparseIndices RelrSparsePlan)
 for mod in "${init_mods[@]}"; do
     cp "$root/verification/$mod.lean" .
-    if [[ $mod == RelrMapping ]]; then
-        # Lean 4.36 renamed this lemma. Only its two proof references change.
-        sed -i 's/List.find?_eq_some\./List.find?_eq_some_iff_append./g' RelrMapping.lean
-    elif [[ $mod == RelrSparseBytes ]]; then
-        # Lean 4.36 calls List.bind and its two lemmas flatMap.
-        sed -i 's/xs\.bind wire/xs.flatMap wire/;s/List\.bind_/List.flatMap_/g' RelrSparseBytes.lean
-    fi
 done
 python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "${LEAN_NUM_THREADS:-3}" \
-    --flag=-DwarningAsError=true --flag=-Dlinter.deprecated=false "${init_mods[@]}"
+    --flag=-DwarningAsError=true "${init_mods[@]}"
 
 # Keep the production code in each slice. The writer takes layout facts
 # from small stand-ins and keeps the distinction between success and error.
@@ -510,9 +502,22 @@ translate_encoder() {
         -filter-trait-methods -checks -dest BaldElfRelr bald_elf_relr.llbc
 }
 
+translate_rows() {
+    translate_encoder "$1" --start-from crate::decode::Rela::from_le \
+        --start-from crate::decode::EditPlan::push --start-from crate::decode::packable \
+        --start-from crate::decode::Area::with_used
+}
+
+compile_encoder() {
+    local module
+    for module in Types Funs; do
+        "$lean" -DwarningAsError=true -o "BaldElfRelr/$module.olean" "BaldElfRelr/$module.lean"
+    done
+}
+
 check_axioms() {
-    local name="$1"
-    grep -Fxq "'$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log || {
+    local name="$1" axioms=${2:-'propext, Classical.choice, Quot.sound'}
+    grep -Fxq "'$name' depends on axioms: [$axioms]" audit.log || {
         echo "Missing or unexpected axiom report for $name (overflow-checks=$mode)" >&2
         exit 1
     }
@@ -524,19 +529,43 @@ check_faults() {
     local catalog="$root/scripts/relr-aeneas-mutations.tsv" baseline=$PWD
     local id crate before after clean mutant module proof lemma lines ids source
     ids=$(awk -F '\t' 'NR > 1 { if (NF != 6 || $5 == $6) exit 1; print $1 }' "$catalog")
-    if [[ $ids != $'X01\nX02\nX04\nX05\nX68\nX76\nX77\nX80\nELF1\nELF2' ]]; then
+    if [[ $ids != $'X01\nX02\nX04\nX05\nX68\nX76\nX77\nX80\nX129\nX130\nX131\nX132\nELF1\nELF2' ]]; then
         echo "Missing or unexpected RELR mutation in $catalog" >&2
         exit 1
     fi
-    cp "$root/verification/aeneas/RelrFaults.lean" Baseline.lean
+    echo 'import RelrRowFaults' > Baseline.lean
+    cat "$root/verification/aeneas/RelrFaults.lean" >> Baseline.lean
     awk -F '\t' 'NR > 1 { print "#guard " $1 " == " $5 }' "$catalog" >> Baseline.lean
     "$lean" -DwarningAsError=true Baseline.lean
+    # Check the isolated row translation too. A missing definition or
+    # different generated name in this slice must fail on the clean Rust.
+    (
+        mkdir rows
+        cd rows
+        export LEAN_PATH="$PWD:$baseline:$out:$libs"
+        translate_rows "$out/encoder"
+        compile_encoder
+        "$lean" -DwarningAsError=true "$baseline/RelrRowPrimitives.lean"
+        cp "$baseline/RelrRowFaults.lean" Rows.lean
+        awk -F '\t' '$2 == "encoder/decode.rs" && $1 != "X77" { print "#guard " $1 " == " $5 }' \
+            "$catalog" >> Rows.lean
+        "$lean" -DwarningAsError=true Rows.lean
+    )
     awk 'NR > 1' "$catalog" | while IFS=$'\t' read -r id crate before after clean mutant; do
         case "$crate" in
             layout) module=Layout; proof=RelrLayout; lemma=settlePayload ;;
             relr_writer) module=RelrWriter; proof=RelrWrite; lemma=emitBytes ;;
             flip) module=Flip; proof=RelrEndian; lemma=flipWord ;;
-            encoder/decode.rs) proof=RelrBits; lemma=next ;;
+            encoder/decode.rs)
+                proof=RelrRowPrimitives
+                case "$id" in
+                    X77) proof=RelrBits; lemma=next ;;
+                    X129) lemma=nativeRow ;;
+                    X130) lemma=packed ;;
+                    X131) lemma=eligible ;;
+                    X132) lemma=capacity ;;
+                    *) echo "Unknown decoder mutation $id" >&2; exit 1 ;;
+                esac ;;
             encoder/sites.rs) proof=RelrWindow; lemma=sort ;;
             encoder/window.rs) proof=RelrWindow; lemma=bitmap ;;
             encoder/lib.rs) proof=RelrAuthWindow; lemma=accept ;;
@@ -563,12 +592,13 @@ if text.count(before) != 1 or before == after:
 Path(source).write_text(text.replace(before, after))
 PYTHON
         if [[ $crate == encoder/* ]]; then
-            # Limit re-extraction to the two encoders and the bitmap reader.
-            translate_encoder "$PWD/encoder" --start-from crate::encode --start-from crate::encode_auth \
-                --start-from crate::decode::decode
-            for module in Types Funs; do
-                "$lean" -DwarningAsError=true -o "BaldElfRelr/$module.olean" "BaldElfRelr/$module.lean"
-            done
+            if [[ $proof == RelrRowPrimitives ]]; then
+                translate_rows "$PWD/encoder"
+            else
+                translate_encoder "$PWD/encoder" --start-from crate::encode --start-from crate::encode_auth \
+                    --start-from crate::decode::decode
+            fi
+            compile_encoder
             if [[ $proof == RelrAuthWindow ]]; then
                 cp "$baseline/RelrEncoderCommon.lean" .
                 "$lean" -DwarningAsError=true -o RelrEncoderCommon.olean RelrEncoderCommon.lean
@@ -576,7 +606,11 @@ PYTHON
         else
             extract "$crate" "$module" "$PWD"
         fi
-        cp "$root/verification/aeneas/RelrFaults.lean" Counterexample.lean
+        if [[ $proof == RelrRowPrimitives ]]; then
+            cp "$root/verification/aeneas/RelrRowFaults.lean" Counterexample.lean
+        else
+            cp "$root/verification/aeneas/RelrFaults.lean" Counterexample.lean
+        fi
         echo "#guard $id == $mutant && $id != $clean" >> Counterexample.lean
         "$lean" -DwarningAsError=true Counterexample.lean
         # Only an unsolved goal in the targeted theorem counts. Locate it
@@ -618,11 +652,9 @@ check_mode() {
                 sed -n '1,/^open bald_elf_relr$/p; /^axiom Isize.Insts.CoreHashHash.hash/,+1p' "$template" > "BaldElfRelr/$mod.lean"
                 cat "$root/verification/aeneas/"Relr{Ordering,Plan,Rela}Std.lean >> "BaldElfRelr/$mod.lean"
             else
-                # The flat-map and array iterator states are concrete. Only
-                # the unrelated MaybeUninit placeholder remains opaque.
+                # Only the unrelated MaybeUninit placeholder remains opaque.
                 sed -n '1,/^set_option maxRecDepth /p; /^axiom core.mem.maybe_uninit.MaybeUninit /p' \
                     "$template" > "BaldElfRelr/$mod.lean"
-                cat "$root/verification/aeneas/RelrRelaIter.lean" >> "BaldElfRelr/$mod.lean"
             fi
         fi
         "$lean" -DwarningAsError=true -o "BaldElfRelr/$mod.olean" "BaldElfRelr/$mod.lean"
@@ -635,7 +667,7 @@ check_mode() {
         RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen RelrEndian RelrRanks
         RelrLookup RelrImage RelrCollect RelrRelatives
         RelrFields RelrHeaders RelrProgramBounds RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint
-        RelrEditBytes RelrEditPublish RelrEditFinish RelrEditRoute RelrEditLoop RelrEdit RelrEditRestart
+        RelrRowPrimitives RelrRowFaults RelrEditBytes RelrEditPublish RelrEditFinish RelrEditRoute RelrEditLoop RelrEdit RelrEditRestart
         RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay RelrBounds RelrIdentity
         RelrOrder RelrWire RelrRelaEncode RelrRelaTags RelrResidual RelrMapped RelrSections
         RelrSparseBounds RelrSparseIter RelrSparseLoops RelrSparseFill
@@ -646,6 +678,7 @@ check_mode() {
         RelrRelaRead RelrRelaDestination RelrRelaWhole RelrSparseCollect RelrSparseRoute
         RelrRelaStep RelrRelaOpen RelrMixed RelrRelaTests
         RelrRowBytes RelrRowEffect RelrRowOrder RelrPatchCapacity
+        RelrRowPlan RelrRowStore RelrRowPublish RelrRowHistory
     )
     for mod in "${relr_mods[@]}"; do
         cp "$root/verification/aeneas/$mod.lean" .
@@ -677,6 +710,9 @@ check_mode() {
         Changes.checkExportsEq Changes.readRequestEq Changes.resolveEq Residual.serializeEq \
         Mixed.lookupEq Mixed.tagRoom Mixed.setTag Mixed.setMissing Mixed.sparseTags Mixed.fullTable Mixed.wholeTags \
         Mixed.readBack Edit.readAndStage Edit.stagedBytes Edit.commonSuffix Edit.samePlan Edit.exchanged Edit.exposed \
+        Edit.nativeRow Edit.packed Edit.eligible \
+        Edit.planned Edit.visits Edit.savedAddend Edit.savedTable Edit.publicationResult Edit.lastEdit \
+        Edit.refusedHistory Edit.exchangeHistory \
         Mixed.readAt Mixed.readEncoded Mixed.roundTrip Mixed.readChunks Mixed.relaDynEq Mixed.fallbackEq \
         Mixed.pltRows Mixed.pltRoom Mixed.readLazyEq Mixed.wholeEq \
         InPlace.holesEq InPlace.incomingEq InPlace.othersEq Mixed.stageSliceEq Mixed.trySparseEq Mixed.routeEq \
@@ -684,6 +720,7 @@ check_mode() {
         Mixed.inspectEq Mixed.stepEq Mixed.replay; do
         check_axioms "Relr.Extracted.$name"
     done
+    check_axioms Relr.Extracted.Edit.capacity "propext, Quot.sound"
     for name in Relr.Extracted.Reader.coldRead Relr.Extracted.Reader.reopen; do
         check_axioms "$name"
     done

@@ -21,9 +21,9 @@ def rows (a : Arch) (o : Backend.Options) (m : Order.Mode) (img : Image)
 
 theorem multiplicity (a : Arch) (o : Backend.Options) (m : Order.Mode) (img : Image)
     (sites : List (List Backend.Site)) :
-    (rows a o m img sites).Perm ((Backend.runs a o sites).join.map Prod.snd) := by
+    (rows a o m img sites).Perm ((Backend.runs a o sites).flatten.map Prod.snd) := by
   have h := Order.exact_pool a (pool a o sites) m (symbols img)
-  change (rows a o m img sites).Perm ((Backend.runs a o sites).join.map Prod.snd ++ []) at h
+  change (rows a o m img sites).Perm ((Backend.runs a o sites).flatten.map Prod.snd ++ []) at h
   rwa [List.append_nil] at h
 
 def Origin (a : Arch) (o : Backend.Options) (sites : List (List Backend.Site)) (r : Record) :=
@@ -72,7 +72,7 @@ theorem publication {a : Arch} {o : Backend.Options} {m : Order.Mode} {img : Ima
     {sites : List (List Backend.Site)} {qs : List Parity.Request}
     (ok : accepts a o m img sites = .ok qs) :
     let rs := rows a o m img sites
-    rs.Perm ((Backend.runs a o sites).join.map Prod.snd) ∧ qs.length = rs.length ∧
+    rs.Perm ((Backend.runs a o sites).flatten.map Prod.snd) ∧ qs.length = rs.length ∧
       ∀ i r, rs[i]? = some r → Origin a o sites r ∧
         ∃ q, qs[i]? = some q ∧ q.ordinal = i ∧ q.plt = false ∧ Decoded (layout a).t r q := by
   unfold accepts at ok

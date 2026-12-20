@@ -79,7 +79,7 @@ theorem provenance {j : Job} {b : ByteArray} {e : Evidence} (ok : check j b = .o
   obtain ⟨r,hr,ord,plt,dec⟩ := every i _ pos
   rw [atIndex] at hr
   cases hr
-  obtain ⟨o,ho,raw⟩ := List.mem_bind.mp (perm.mem_iff.mp (List.mem_iff_getElem?.mpr ⟨i,pos⟩))
+  obtain ⟨o,ho,raw⟩ := List.mem_flatMap.mp (perm.mem_iff.mp (List.mem_iff_getElem?.mpr ⟨i,pos⟩))
   obtain ⟨f,hf,a,atFile,eq,bytes,read⟩ := object ha.index plan ho
   refine ⟨f,hf,a,o,atFile,ho,eq ▸ read,?_⟩
   obtain ⟨t,ht,h⟩ := List.mem_filterMap.mp raw

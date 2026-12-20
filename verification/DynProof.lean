@@ -1,3 +1,4 @@
+import IndexedList
 import DynProofInput
 
 /-! A single result from raw input bytes, archive groups, rustc text
@@ -35,7 +36,7 @@ theorem accepted {j : Job} {b : ByteArray} {e : Evidence}
   obtain ⟨_,hn,h⟩ := Dir.bound h
   obtain ⟨r,hr,h⟩ := Dir.bound h
   cases h
-  exact ⟨armap hg,hx,hi,by simpa [libs,List.enum_length] using Thin.passed hn,hr⟩
+  exact ⟨armap hg,hx,hi,by simpa [libs,List.indexed_length] using Thin.passed hn,hr⟩
 
 private theorem fromFold (xs acc : List Library) (d : Library)
     (hd : d ∈ xs.foldl keep acc) : d ∈ acc ∨ d ∈ xs := by
@@ -60,7 +61,7 @@ theorem source {c : Demand.Options} {os : List Gc.UnitFile} {images : List Mixed
   have sub := (fromFold _ [] d mem).resolve_left (by simp)
   obtain ⟨u,hu,rfl⟩ := List.mem_map.mp sub
   obtain ⟨⟨i,img⟩,hi,rfl⟩ := List.mem_map.mp hu
-  exact ⟨img,List.mem_enum_iff_getElem?.mp hi,rfl,physical (id := i) (used := false) defn⟩
+  exact ⟨img,List.mem_indexed_iff_getElem?.mp hi,rfl,physical (id := i) (used := false) defn⟩
 
 theorem publication {j : Job} {b : ByteArray} {e : Evidence} (ok : check j b = .ok e)
     {text : String} (mir : MirExec.validate text) :
@@ -73,8 +74,8 @@ theorem publication {j : Job} {b : ByteArray} {e : Evidence} (ok : check j b = .
     Accepted j b e ∧
     (∃ ids, MirExec.execute text ds.length (MirExec.usage seq) (MirExec.keys seq) = some ids ∧
       MirExec.namesAt seq ids = some e.result.mixed.dir.needed) ∧
-    rows.Perm (os.bind (raw cmd os slots e.result.plan.row)) ∧
-    e.result.records.length = (os.bind (Link.references slots)).length ∧
+    rows.Perm (os.flatMap (raw cmd os slots e.result.plan.row)) ∧
+    e.result.records.length = (os.flatMap (Link.references slots)).length ∧
     (∀ i r, rows[i]? = some r → ∃ q, e.result.records[i]? = some q ∧ q.ordinal = i ∧
       q.plt = false ∧ Wire.Decoded (Wire.layout .X86_64).t r q) ∧
     ∀ (i : Nat) n, cmd.imports[i]? = some n →
@@ -83,7 +84,7 @@ theorem publication {j : Job} {b : ByteArray} {e : Evidence} (ok : check j b = .
         Publish.Bound j.opts (Demand.scope j.opts os ds) e.result.mixed (i,n) := by
   intro os ds seq cmd slots rows
   have h := accepted ok
-  have ids : (ds.map Library.id).Nodup := by rw [numbered e.providers]; exact List.nodup_range _
+  have ids : (ds.map Library.id).Nodup := by rw [numbered e.providers]; exact List.nodup_range
   obtain ⟨perm,num,_,all⟩ := versioned h.verified Rust.Nested.compiled ids
   obtain ⟨_,_,_,_,_,_,_,_,decoded⟩ := Publish.verified h.verified
   refine ⟨h,MirExec.published h.verified (numbered _) h.bound mir,perm,num,

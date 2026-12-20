@@ -50,7 +50,7 @@ private theorem cleaned {xs : Heap} (ha : Alloc.Reachable a) (ok : clean w xs a 
         refine ⟨hb,fun c => ?_⟩
         by_cases same : c.owner = x.owner
         · simp [mem,(returned hr).2,same,hk]
-        · simp [mem,(returned hr).2,same,Ne.symm same,and_assoc]
+        · simp [mem,(returned hr).2,same,Ne.symm same]
 
 private theorem shrink (ha : Alloc.Reachable a) (h : Tracks w a)
     (sub : ∀ t i y, layout u t i = some y → layout w t i = some y)
@@ -85,7 +85,7 @@ private theorem fresh {t i g p n : Nat} {data : List Nat} {c : Chunk}
   · obtain ⟨rfl,rfl⟩ := eq
     simp [layout,put,vacant,size]
   · have disj : ¬(t = s ∧ i = j) := fun k => eq ⟨k.1.symm,k.2.symm⟩
-    simp [layout,put,eq,disj]
+    simp [layout,put,eq]
     intro left right; exact False.elim (disj ⟨left,right⟩)
 
 /-- The allocator supplies raw addresses on misses. A hit ignores this input. -/
@@ -108,7 +108,7 @@ private theorem allocated {k : Key} {m : Dtv.Image} {c : Chunk}
     b = c::a ∧ c.owner = k ∧ c.alignment = m.align ∧ c.size = m.data.length ∧
       c.raw = raw ∧ 0 < m.align := by
   unfold alloc at next
-  simp only [got,Option.bind_eq_bind,Option.some_bind] at next
+  simp only [got,Option.bind_eq_bind,Option.bind_some] at next
   split at next
   · rename_i ok
     obtain ⟨ha,wa,wn,align,fit,_⟩ := ok
@@ -184,7 +184,7 @@ def chunk (w : World) (d : Chunk) : Region :=
     | some x => Store.applyWrite (fun _ => 0) ⟨d.value,x.data⟩ p⟩
 
 def regions (z : State W) : List Region :=
-  (z.space.keys.bind fun i => match z.space.mapping i with
+  (z.space.keys.flatMap fun i => match z.space.mapping i with
     | none => []
     | some f => f.pkg.cells.map (span f)) ++ z.heap.map (chunk z.space.dtv)
 
@@ -455,13 +455,13 @@ private theorem unique {rs : List Region} {p : Nat} {r : Region}
   | cons s rs ih =>
     obtain ⟨head,tail⟩ := List.pairwise_cons.mp sep
     rcases List.mem_cons.mp hr with rfl | mem
-    · exact List.find?_cons_of_pos _ inside
+    · exact List.find?_cons_of_pos inside
     · have apart := head r mem
       have no : ¬contains p s := by
         simp only [contains,decide_eq_true_eq] at inside ⊢
         unfold Region.apart at apart
         omega
-      simp [List.find?_cons,no,ih tail mem]
+      simp [no,ih tail mem]
 
 theorem shared (hz : Invariant c z) {r : Region} (hr : r ∈ regions z)
     {base size : Nat} (bounds : r.base ≤ base ∧ base+size ≤ r.base+r.size) :
@@ -482,7 +482,7 @@ theorem cell_bytes (hz : Invariant c z) {i : Nat} {f : Frame W} (hf : z.space.ma
     Store.read (memory z) d.site d.size = Store.read f.machine.slot.mem d.site d.size := by
   have hr : span f d ∈ regions z := by
     apply List.mem_append_left
-    apply List.mem_bind.mpr
+    apply List.mem_flatMap.mpr
     exact ⟨i,hz.loader.space.listed i f hf,by rw [hf]; exact List.mem_map.mpr ⟨d,hd,rfl⟩⟩
   exact shared hz hr (base := d.site) (size := d.size) ⟨Nat.le_refl _,Nat.le_refl _⟩
 

@@ -1,3 +1,4 @@
+import IndexedList
 import DynScriptPlan
 import DynGcElf
 
@@ -19,7 +20,7 @@ def index (ss : List Shdr) : Option String → Option Nat
 
 def symbolAt (u : Gc.UnitFile) (table : Shdr) (sym : Symbol) :=
   let (name,value,owner) := sym
-  u.symbols.enum.any fun (i,s) =>
+  u.symbols.indexed.any fun (i,s) =>
     s.name == Flow.Input.string name && s.bind == 1 &&
     index (allocated u) owner == some s.shndx &&
     Elf.number u.b (table.off+24*i+8) 8 == value
@@ -45,7 +46,7 @@ theorem assigned {u : Gc.UnitFile} {table : Shdr} {sym : Symbol} (ok : symbolAt 
   simp only [symbolAt,List.any_eq_true] at ok
   obtain ⟨⟨i,s⟩,mem,h⟩ := ok
   simp only [Bool.and_eq_true,beq_iff_eq] at h
-  exact ⟨i,s,List.mem_enum_iff_getElem?.mp mem,h.1.1.1,h.1.1.2,h.1.2,h.2⟩
+  exact ⟨i,s,List.mem_indexed_iff_getElem?.mp mem,h.1.1.1,h.1.1.2,h.1.2,h.2⟩
 
 theorem payload {b : ByteArray} {r : Row} {x : Shdr} (h : rowAt b r x) :
     x.name = Flow.Input.string r.name ∧ x.addr = r.v ∧ x.size = r.data.length ∧

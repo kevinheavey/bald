@@ -1,3 +1,4 @@
+import IndexedList
 import DynRootsGc
 open Relr Relr.Dynamic Relr.Dynamic.Gc Relr.Dynamic.Gc.Roots
 
@@ -5,7 +6,7 @@ private def check (ok : Bool) (msg : String) : IO Unit :=
   unless ok do throw (IO.userError msg)
 
 private def rows (file : String) : IO Snapshot := do
-  let lines := (← IO.FS.readFile file).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile file).trimAscii.toString.splitOn "\n"
   let raw ← lines.mapM fun line => do
     let "GC"::fields := line.splitOn " " | throw (IO.userError "missing GC label")
     let some nums := fields.mapM String.toNat? | throw (IO.userError "bad GC field")
@@ -41,7 +42,7 @@ private def config (path : String) (flags : List String) : IO Config := do
   let mut prev := ""
   for arg in args do
     if prev == "-u" || arg.startsWith "--init=" || arg.startsWith "--fini=" then
-      let n := if prev == "-u" then arg else arg.drop 7
+      let n := if prev == "-u" then arg else (arg.drop 7).toString
       cfg := {cfg with policy := {cfg.policy with named := string n :: cfg.policy.named}}
     else if prev == "--defsym" then
       let [_,n] := arg.splitOn "=" | throw (IO.userError "invalid --defsym")
@@ -58,12 +59,12 @@ private def config (path : String) (flags : List String) : IO Config := do
       let some cut := Script.splitOn ts "local" | throw (IO.userError "missing local clause")
       check (cut.right == [":","*",";","}",";"]) "bad local clause"
       let some ps := patterns (cut.left ++ ["}",";"]) | throw (IO.userError "bad globals")
-      cfg := {cfg with public := some ps}
+      cfg := {cfg with «public» := some ps}
     else if arg.endsWith ".so" then
       let ns ← IO.ofExcept (dsoNames (← IO.FS.readBinFile (path ++ "/" ++ arg)))
       cfg := {cfg with dsos := ns ++ cfg.dsos, hasDso := true}
     else if arg.startsWith "--export-dynamic-symbol=" then
-      cfg := {cfg with exports := ⟨string (arg.drop "--export-dynamic-symbol=".length),false⟩::cfg.exports}
+      cfg := {cfg with exports := ⟨string (arg.drop "--export-dynamic-symbol=".length).toString,false⟩::cfg.exports}
     else if arg.startsWith "--dynamic-list=" then
       let src ← IO.FS.readFile (path ++ "/" ++ arg.drop "--dynamic-list=".length)
       let some ("{"::ts) := Script.tokens src | throw (IO.userError "missing dynamic list")
@@ -77,11 +78,11 @@ private def config (path : String) (flags : List String) : IO Config := do
 
 private def replay (path : String) : IO (List Nat) := do
   let s ← rows (path ++ "/log")
-  let mask := ((← IO.FS.readFile (path ++ "/prior")).trim.splitOn " ").filter (!·.isEmpty)
+  let mask := ((← IO.FS.readFile (path ++ "/prior")).trimAscii.toString.splitOn " ").filter (!·.isEmpty)
   let some before := mask.mapM String.toNat? | throw (IO.userError "invalid pre-GC mask")
-  let opts := (← IO.FS.readFile (path ++ "/options")).trim.splitOn " "
+  let opts := (← IO.FS.readFile (path ++ "/options")).trimAscii.toString.splitOn " "
   let p ← config path opts
-  let os ← ((opts.filter (·.endsWith ".o")).enum).mapM fun (i,name) => do
+  let os ← ((opts.filter (·.endsWith ".o")).indexed).mapM fun (i,name) => do
     IO.ofExcept (readUnit (← IO.FS.readBinFile (path ++ "/" ++ name)) i true)
   let out ← IO.ofExcept (readUnit (← IO.FS.readBinFile (path ++ "/elf")) 0 false)
   let g := (derive os p).graph

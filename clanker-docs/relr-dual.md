@@ -114,7 +114,7 @@ unrelated changes to the segment layout.
 
 ## Running the checks
 
-Run `scripts/check-relr-proof.sh` with Lean 4.12.0 and the workspace
+Run `scripts/check-relr-proof.sh` with Lean 4.36.0 and the workspace
 Rust toolchain. [The executable fixture](../verification/RelrDualExamples.lean)
 runs the translated patch logic with two mapped regions and a dynamic
 directory. Six edits include growth, shrinkage, shifts in row order,

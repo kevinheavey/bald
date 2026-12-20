@@ -130,14 +130,14 @@ theorem one_sound {page : Nat} {cur : Cursor} {g : Group} {l : Load}
       cases post : (decide (fin < bound) && decide (o.lma + (fin - o.v) < bound)) with
       | false =>
         simp only [one,show origin page cur g.start = o from rfl,
-          show seed o (reserve g.start) = s from rfl,pre,guard,if_true,pure_bind,
-          show Config.mk page o.v o.f false = c from rfl,h,Option.bind_eq_bind,Option.some_bind,
+          show seed o (reserve g.start) = s from rfl,pre,guard,ite_true,pure_bind,
+          show Config.mk page o.v o.f false = c from rfl,h,Option.bind_eq_bind,Option.bind_some,
           show (if t.prev then up t.v page else t.v) = fin from rfl,post] at ok
         contradiction
       | true =>
         simp only [one,show origin page cur g.start = o from rfl,
-          show seed o (reserve g.start) = s from rfl,pre,guard,if_true,pure_bind,
-          show Config.mk page o.v o.f false = c from rfl,h,Option.bind_eq_bind,Option.some_bind,
+          show seed o (reserve g.start) = s from rfl,pre,guard,ite_true,pure_bind,
+          show Config.mk page o.v o.f false = c from rfl,h,Option.bind_eq_bind,Option.bind_some,
           show (if t.prev then up t.v page else t.v) = fin from rfl,post] at ok
         cases ok
         simp only [Bool.and_eq_true,decide_eq_true_eq] at pre post
@@ -248,7 +248,7 @@ theorem packed (page : Nat) (sync : Bool) (cursor : Nat) (ls : List Load) :
     rw [pack]
     dsimp only
     rw [List.pairwise_cons,List.forall_mem_cons]
-    refine ⟨⟨m,pw⟩,by simp only [List.length_cons,len],ge,?_⟩
+    refine ⟨⟨m,pw⟩,congrArg (· + 1) len,ge,?_⟩
     intro a ha
     exact Nat.le_trans (Nat.le_trans ge (Nat.le_add_right ..)) (m a ha)
 

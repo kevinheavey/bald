@@ -40,7 +40,7 @@ theorem first {x : Attr} {lld : Bool} {bs : List (String × Bank)} {b : String �
     (h : pick x lld bs = some b) :
     accepts x lld b.1 = some true ∧ ∃ pre post, bs = pre ++ b :: post ∧
       ∀ y ∈ pre, accepts x lld y.1 ≠ some true := by
-  simpa [pick] using (List.find?_eq_some.mp h)
+  simpa [pick] using (List.find?_eq_some_iff_append.mp h)
 
 /-- A checked cursor is the least aligned address at or beyond the
 current position. The region end itself can exceed the address width. -/
@@ -62,7 +62,7 @@ theorem least (b : Bank) (cursor align size : Nat) :
     · contradiction
   · rintro ⟨pos,a,lo,m,le⟩
     have k := (Place.aligned cursor align pos).2.2 a lo m
-    exact ⟨_,if_pos ⟨pos,by omega⟩⟩
+    exact ⟨_,ite_eq_left ⟨pos,by omega⟩⟩
 
 def peak : List Nat → Nat
   | [] => 0

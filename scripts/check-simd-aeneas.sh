@@ -9,7 +9,7 @@ if [[ -n ${RUSTC_HASH_ARCHIVE:-} ]]; then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "${1:?usage: check-simd-aeneas.sh PATH_TO_BUILT_AENEAS_FORK}" && pwd)
-pin=70ec05896d99818cbc06ab474f71cd044615a53f
+pin=9ed395e36a5a518f39f97bfd4bfcfa6921e64ed5
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -17,9 +17,9 @@ if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
 fi
 cd "$fork/backends/lean"
 unset LEAN_PATH
+"$root/scripts/check-lean-version.sh" "$PWD/lean-toolchain"
 libs=$(lake env printenv LEAN_PATH)
 lean="$(lean --print-prefix)/bin/lean"
-"$lean" --version | grep -F 'version 4.36.0,'
 export RUSTUP_TOOLCHAIN=nightly-2026-11-25
 export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 rustc -vV | grep -Fx 'host: x86_64-unknown-linux-gnu'

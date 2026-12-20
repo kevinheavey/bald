@@ -34,7 +34,7 @@ theorem restored_after (ok : Elf.parse b = .ok e) (w : e.width = 8)
     change layoutOk e.segments c.size; rw [same]; exact s.ok) (by
     change c.size + 16 < 2^64; omega) (by
     change e.dynamic.offset + e.dynamic.filesz ≤ c.size; rw [same]; exact s.room.2)
-  simp only [restore, read, Option.bind_eq_bind, Option.some_bind, found]
+  simp only [restore, read, Option.bind_eq_bind, Option.bind_some, found]
   exact congrArg Option.join opened
 
 /-- After either type of history, all possible schedules return the same
@@ -117,12 +117,12 @@ private theorem resume_ready {d : Dual.Layouts} {p : Dual.Plan} {f : File}
   have bs : ReaderSpec.read f (d.left.offset (ReaderSpec.field f d.left.addrTag 8))
       (ReaderSpec.field f d.left.sizeTag 8) = (Decisions.render 8 false p.relr).image.table := by
     rw [← r.packed]
-    simp only [reopen, Dual.disk, if_true]
+    simp only [reopen, Dual.disk, ite_true]
     rfl
   have valid : ∀ b ∈ (Decisions.render 8 false p.relr).image.table, b < 256 := validBytes _ _ _
   have small := (checkpoint r limit).2.2.2
   simp only [ReaderSpec.table, ss, ReaderSpec.entry, first, key, len, Option.bind_eq_bind,
-    Option.some_bind, Option.pure_def, addr, if_pos fit, bs, transaction, RustDecode.decode_exact _ valid small]
+    Option.bind_some, Option.pure_def, addr, ite_eq_left fit, bs, transaction, RustDecode.decode_exact _ valid small]
   cases readIncremental (Decisions.render 8 false p.relr).image.table with
   | none => rfl
   | some sites => exact Validate.file_rewrite _ _ _ _ _ sites _ _ 8 _ _

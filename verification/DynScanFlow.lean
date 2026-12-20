@@ -31,21 +31,20 @@ theorem writes (a : Arch) (lld : Bool) (s : Site) (e : s.eh = false)
   have tp : Backend.Mir.tp_word a s.kind = false := by rw [k]; cases a <;> decide
   have tls : Backend.Mir.module_tls_word a s.kind = false := by rw [k]; cases a <;> decide
   have got : Backend.Mir.got_address_site a s.kind = false := by rw [k]; cases a <;> decide
-  simp only [contributes,Backend.emit,e,Bool.and_false,Bool.false_eq_true,if_false]
+  simp only [contributes,Backend.emit,e,Bool.and_false,Bool.false_eq_true,ite_false]
   rcases h with ⟨g,v,f⟩ | ⟨d,idx,f⟩
   · have b : base a s := by
       cases g <;> simp [base,Backend.Mir.useBase,Backend.Mir.baseGlobal,Backend.Mir.rejectGlobal,
         Backend.Mir.rejectLocal,tp,f]
-    simp only [Backend.action,if_true,Backend.Mir.piePath,b,route,Backend.Mir.route,
-      Bool.false_and,Bool.false_eq_true,if_false]
+    simp only [Backend.action,ite_true,Backend.Mir.piePath,b,route,Backend.Mir.route,
+      Bool.false_and,Bool.false_eq_true,ite_false]
     split <;> try exact ⟨_,rfl,rfl⟩
     rename_i h
     split at h <;> first | contradiction | split at h <;> contradiction
   · have b : base a s = false := by
-      simp [base,Backend.Mir.useBase,Backend.Mir.baseGlobal,Backend.Mir.rejectGlobal,
-        Backend.Mir.rejectLocal,tp,f,got]
+      simp [base,Backend.Mir.useBase,Backend.Mir.baseGlobal,Backend.Mir.rejectGlobal,tp,f,got]
     have sym : symbolic a {lld} s := by cases d <;> simp [symbolic_policy,f]
-    simp only [Backend.action,if_true,Backend.Mir.piePath,b,sym,tls,Bool.false_eq_true,if_false]
+    simp only [Backend.action,ite_true,Backend.Mir.piePath,b,sym,tls,Bool.false_eq_true,ite_false]
     exact ⟨_,rfl,rfl⟩
 
 def Routed (a : Arch) (p : Nat) (r : Row) (s : Step Use) :=
@@ -85,14 +84,14 @@ theorem coverage {o : UnitFile} {p : Nat} {rs : List Row} {gs : List (Group Row 
     (h : Trace (policy o p) rs gs) (lld : Bool) :
     gs.map Group.lead = rs ∧
     (dataSites gs).length + (gotUses gs).length = rs.length ∧
-    (Backend.runs o.arch {lld} [dataSites gs]).join.length = (dataSites gs).length ∧
+    (Backend.runs o.arch {lld} [dataSites gs]).flatten.length = (dataSites gs).length ∧
     ∀ d ∈ gotUses gs, Ordinary d.2 := by
   induction h with
   | nil => simp [dataSites,gotUses,Backend.runs]
   | @cons i s before after gs one span _ ih =>
     obtain ⟨none,cases⟩ := routed one
     have len := span.trans none
-    have emp := List.length_eq_zero.mp len
+    have emp := List.length_eq_zero_iff.mp len
     subst before
     obtain ⟨same,account,files,all⟩ := ih
     have count : ((dataSites gs).filterMap (fun x => (Backend.emit o.arch {lld} x).row)).length =
@@ -100,15 +99,15 @@ theorem coverage {o : UnitFile} {p : Nat} {rs : List Row} {gs : List (Group Row 
     rcases cases with ⟨t,k,_,_,_,ok⟩ | ⟨f,k,_,ok⟩
     · obtain ⟨r,hw,_⟩ := ok lld
 
-      have d : dataSites (⟨i,s,[]⟩::gs) = t::dataSites gs := by simp [dataSites,List.filterMap_cons,k]
-      have g : gotUses (⟨i,s,[]⟩::gs) = gotUses gs := by simp [gotUses,List.filterMap_cons,k]
+      have d : dataSites (⟨i,s,[]⟩::gs) = t::dataSites gs := by simp [dataSites,k]
+      have g : gotUses (⟨i,s,[]⟩::gs) = gotUses gs := by simp [gotUses,k]
       rw [d,g]
       refine ⟨by simp [same],by simp; omega,?_,all⟩
-      simp only [Backend.runs,List.map_cons,List.map_nil,List.join_cons,List.join_nil,
+      simp only [Backend.runs,List.map_cons,List.map_nil,List.flatten_cons,List.flatten_nil,
         List.append_nil,List.filterMap_cons,hw,Decision.row,List.length_cons]
       exact congrArg (· + 1) count
-    · have d : dataSites (⟨i,s,[]⟩::gs) = dataSites gs := by simp [dataSites,List.filterMap_cons,k]
-      have g : gotUses (⟨i,s,[]⟩::gs) = (i.index,f)::gotUses gs := by simp [gotUses,List.filterMap_cons,k]
+    · have d : dataSites (⟨i,s,[]⟩::gs) = dataSites gs := by simp [dataSites,k]
+      have g : gotUses (⟨i,s,[]⟩::gs) = (i.index,f)::gotUses gs := by simp [gotUses,k]
       rw [d,g]
       refine ⟨by simp [same],by simp [← Nat.add_assoc,account],files,?_⟩
       intro w hw
@@ -120,14 +119,14 @@ theorem allocated {a : Arch} {lld : Bool} {b i : Nat} {gs : List (Group Row Use)
     (h : (prepare a lld b gs).slots[i]? = some s) :
     s.pos = placed a lld b i ∧ s.atOffset = false ∧ s.addend = 0 ∧
     (gotUses gs).find? (fun d => d.1 == s.key) = some (s.key,s.ref) := by
-  simp only [prepare,List.getElem?_map,List.getElem?_enum,Option.map_map] at h
+  simp only [prepare,List.getElem?_map,List.indexed, List.getElem?_indexedFrom, Nat.zero_add,Option.map_map] at h
   cases hit : (allocate a b (gotUses gs))[i]? with
   | none => simp [hit] at h
   | some d =>
     simp [hit] at h
     subst s
     have sound := (position _ _ _ _ _ hit).2
-    simp only [allocate,List.getElem?_map,List.getElem?_enum,Option.map_map] at hit
+    simp only [allocate,List.getElem?_map,List.indexed, List.getElem?_indexedFrom, Nat.zero_add,Option.map_map] at hit
     cases eq : (distinct (gotUses gs))[i]? <;> simp [eq] at hit
     subst d
     exact ⟨rfl,rfl,rfl,sound⟩
@@ -140,16 +139,16 @@ theorem first {a : Arch} {lld : Bool} {b : Nat} {gs : List (Group Row Use)} {s :
   obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp h
   obtain ⟨_,off,_,_⟩ := allocated hi
   have found : (primary (prepare a lld b gs) s.key).isSome :=
-    (List.find?_isSome _ _).mpr ⟨s,h,by simp [off]⟩
+    List.find?_isSome.mpr ⟨s,h,by simp [off]⟩
   obtain ⟨w,hw⟩ := Option.isSome_iff_exists.mp found
-  obtain ⟨eq,pre,post,split,_⟩ := List.find?_eq_some.mp hw
+  obtain ⟨eq,pre,post,split,_⟩ := List.find?_eq_some_iff_append.mp hw
   have hm : w ∈ (prepare a lld b gs).slots := by rw [split]; simp
   obtain ⟨j,hj⟩ := List.mem_iff_getElem?.mp hm
   have same : w.key = s.key := eq_of_beq (Bool.and_eq_true _ _ |>.mp eq).1
   have get : ∀ (k : Nat) (z : Slot), (prepare a lld b gs).slots[k]? = some z →
       ((distinct (gotUses gs)).map Prod.fst)[k]? = some z.key := by
     intro k z hz
-    simp only [prepare,allocate,List.getElem?_map,List.getElem?_enum,Option.map_map] at hz
+    simp only [prepare,allocate,List.getElem?_map,List.indexed, List.getElem?_indexedFrom, Nat.zero_add,Option.map_map] at hz
     cases es : (distinct (gotUses gs))[k]? <;> simp [es] at hz
     subst z
     simp [es]
@@ -157,7 +156,7 @@ theorem first {a : Arch} {lld : Bool} {b : Nat} {gs : List (Group Row Use)} {s :
     have x := get i s hi
     have y := get j w hj
     rw [same] at y
-    exact List.getElem?_inj (List.getElem?_eq_some.mp x).choose (keys _) (x.trans y.symm)
+    exact (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp x).choose (keys _)).mp (x.trans y.symm)
   subst j
   rw [hi] at hj
   cases hj
@@ -199,7 +198,7 @@ private theorem complement (xs : List Slot) :
   induction xs with
   | nil => rfl
   | cons s ss ih =>
-    cases h : imported s <;> simp [List.filter_cons,h] <;> omega
+    cases h : imported s <;> simp [h] <;> omega
 
 theorem generated {a : Arch} {lld : Bool} {b : Nat} {gs : List (Group Row Use)}
     (h : ∀ d ∈ gotUses gs, Ordinary d.2) (files : Order.Runs) :
@@ -211,7 +210,7 @@ theorem generated {a : Arch} {lld : Bool} {b : Nat} {gs : List (Group Row Use)}
     intro s hs
     obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp hs
     obtain ⟨_,_,_,found⟩ := allocated hi
-    obtain ⟨_,pre,post,split,_⟩ := List.find?_eq_some.mp found
+    obtain ⟨_,pre,post,split,_⟩ := List.find?_eq_some_iff_append.mp found
     have ord : Ordinary s.ref := h (s.key,s.ref) (by rw [split]; simp)
     have load : f.loader.contains s.key = imported s := by
       have loader : f.loader = (f.slots.filter imported).map Slot.key := rfl
@@ -228,25 +227,25 @@ theorem generated {a : Arch} {lld : Bool} {b : Nat} {gs : List (Group Row Use)}
     have pack : f.pack = false := rfl
     simp only [localSlot,load]
     rcases ord with ⟨g,v,ref⟩ | ⟨d,idx,ref⟩
-    · cases g <;> simp [localSlot,pack,load,imported,ref]
-    · cases d <;> simp [localSlot,pack,load,imported,ref]
+    · cases g <;> simp [pack,imported,ref]
+    · cases d <;> simp [pack,imported,ref]
   have empty : extraAt a f = [] := by
     unfold extraAt
     simp only [show f.resolverWords = false from rfl,Scan.Mir.extra,Bool.not_false,
       Bool.not_true,Bool.and_false,Bool.or_false]
     split
-    · apply List.filterMap_eq_nil.mpr
+    · apply List.filterMap_eq_nil_iff.mpr
       intro s hs
       obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp hs
       obtain ⟨_,_,_,found⟩ := allocated hi
-      obtain ⟨_,pre,post,split,_⟩ := List.find?_eq_some.mp found
+      obtain ⟨_,pre,post,split,_⟩ := List.find?_eq_some_iff_append.mp found
       have ord : Ordinary s.ref := h (s.key,s.ref) (by rw [split]; simp)
       rcases ord with ⟨g,v,ref⟩ | ⟨d,idx,ref⟩ <;> simp [ref]
     · rfl
   have glob : globalsAt a f = (f.slots.filter imported).map (fun s =>
       symbolRow (layout a).t.glob s.pos s.ref.index 0) := (prepared a lld b gs).2
   change (pool a f files false).additional.length = _
-  simp only [Order.Pool.additional,pool,Bool.false_eq_true,if_false,glob,localAt,loc,empty,
+  simp only [Order.Pool.additional,pool,Bool.false_eq_true,ite_false,glob,localAt,loc,empty,
     show specialAt a f = [] from rfl,show copyAt a f = [] from rfl,
     show descriptors a f = [] from rfl,List.append_nil,List.length_append,List.length_map,complement]
   simp [f,prepare,allocate]

@@ -1,3 +1,4 @@
+import IndexedList
 import LinkCoverage
 import LinkSnapshot
 
@@ -34,7 +35,7 @@ private def clients (probe : String) (work : System.FilePath) (files : List Byte
     (keys : List Nat) : IO (List Nat) := do
   let mut paths := []
   let mut spellings := []
-  for (i,b) in files.enum do
+  for (i,b) in files.indexed do
     let path := work / toString i
     IO.FS.writeBinFile path b
     paths := path.toString :: paths
@@ -66,7 +67,7 @@ private def replay (probe : String) (work : System.FilePath) (old now : Frame) (
   let keys := requested e
   let users ← clients probe work now.files keys
   unless check e now.objects users do throw (IO.userError "incomplete movement index")
-  let changed := now.files.enum.filterMap fun (i,b) =>
+  let changed := now.files.indexed.filterMap fun (i,b) =>
     if (old.files[i]?).map ByteArray.data == some b.data then none else some i
   let size := now.out.image.size
   let rev : Revision := ⟨now.source,e.after,size,e.after,size,true,[]⟩
@@ -103,7 +104,7 @@ private def wholeAfter (dir : System.FilePath) (args : List String) : IO (List N
   fields.mapM fun word => do
     let [name,_,"1"] := word.splitOn ":" | throw (IO.userError "expected whole input")
     unless name ∈ cmd.regular do throw (IO.userError "missing adopted input")
-    return cmd.regular.indexOf name
+    return cmd.regular.idxOf name
 
 private def observed : IO Unit := do
   let input ← IO.getStdin
@@ -113,7 +114,7 @@ private def observed : IO Unit := do
   repeat
     let line ← input.getLine
     if line.isEmpty then break
-    let _ :: path :: _ :: dir :: rest := line.trim.splitOn " "
+    let _ :: path :: _ :: dir :: rest := line.trimAscii.toString.splitOn " "
       | throw (IO.userError "malformed growth history")
     let now ← frame dir rest path
     if now.forwarded then throw (IO.userError "unexpected forwarding in growth history")
@@ -139,7 +140,7 @@ def main (args : List String) : IO Unit := do
   repeat
     let line ← input.getLine
     if line.isEmpty then break
-    let route :: path :: _ :: dir :: rest := line.trim.splitOn " "
+    let route :: path :: _ :: dir :: rest := line.trimAscii.toString.splitOn " "
       | throw (IO.userError "malformed link history")
     if route == "rejected" then continue
     let current ← frame dir rest path

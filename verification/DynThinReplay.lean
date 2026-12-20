@@ -1,9 +1,10 @@
+import IndexedList
 import DynThinExtract
 open Relr Relr.Dynamic Thin Flow.Input
 
-private def label (name : NameBytes) := String.mk (name.map Char.ofNat)
+private def label (name : NameBytes) := String.ofList (name.map Char.ofNat)
 private def lines (path : String) : IO (List String) := do
-  return (← IO.FS.readFile path).trim.splitOn "\n"
+  return (← IO.FS.readFile path).trimAscii.toString.splitOn "\n"
 
 private def ensure (t : Bool) (reason : String) : IO Unit :=
   unless t do throw (IO.userError reason)
@@ -14,7 +15,7 @@ private def reject (a : Thin.Input) (lld : Bool) : IO Unit := do
 private def check (base : String) (a : Thin.Input) : IO (Nat × Nat × Nat) := do
   let v ← IO.ofExcept (prepare a true)
   let mut observed := ""
-  for (i,o) in v.objects.enum do
+  for (i,o) in v.objects.indexed do
     let buf ← IO.FS.readBinFile s!"{base}.{i}.data"
     ensure (buf.data == o.data.data) s!"member data {i} differs"
     let names := atHeader (v.directory.getD []) o.h.pos

@@ -1,3 +1,4 @@
+import IndexedList
 import DynRustNested
 open Relr Relr.Dynamic Select
 
@@ -15,7 +16,7 @@ private def code (ids : List Nat) := ids.foldl (fun n i => n * 10 + i + 1) 0
 private def compareProbe (inputs : List Mixed.Image) (lines : Array String) : IO Nat := do
   let mut line := 0
   for mask in [:2^inputs.length] do
-    let ds := inputs.enum.map fun (i,o) => library o i (mask.testBit i)
+    let ds := inputs.indexed.map fun (i,o) => library o i (mask.testBit i)
     let ids := ds.filterMap (identity ds)
     let scope := retained ds
     let .stopped cursor := Rust.Nested.load none ds | throw (IO.userError "MIR retention failed")
@@ -48,7 +49,7 @@ private def agrees (o : Mixed.Image) (ds : List Library) (qs : List Query)
   if ws != (List.range o.raw.length).map (fun i => Elf.number o.src.bytes (off+i*2) 2) then
     return false
   let mut reqs := []
-  for (i,q) in qs.enum do
+  for (i,q) in qs.indexed do
     let some (lib,s) := resolve scope q | return false
     let some v := s.version | return false
     let some r := o.raw[i+1]? | return false
@@ -64,7 +65,7 @@ def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "expected fixture directory")
   let inputs ← (List.range 4).mapM (fun i => readImage s!"{dir}/{i}.so")
   let lines ← IO.FS.readFile (dir ++ "/results")
-  let count ← compareProbe inputs (lines.trim.splitOn "\n").toArray
+  let count ← compareProbe inputs (lines.trimAscii.toString.splitOn "\n").toArray
   let client ← IO.FS.readBinFile (dir ++ "/client.o")
   let mut n := 0
   for mode in ["ld.bfd","ld.lld"] do
