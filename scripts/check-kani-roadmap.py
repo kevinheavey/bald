@@ -57,29 +57,35 @@ def check_lean(link, runner):
     if not 0 <= index < len(lines) or not re.match(rf"theorem {name}\b", lines[index]):
         raise ValueError(f"stale Lean theorem {name} at {module}.lean line {number}")
     if module not in runner or name not in runner or f"#print axioms {name}" not in lines:
-        raise ValueError(f"{module}.{name} is missing from the RELR axiom checks")
+        raise ValueError(f"{module}.{name} is missing from the axiom checks")
+
+
+def replay_source(suite, row):
+    if suite == "relr":
+        if file := re.fullmatch(r"encoder/(\w+\.rs)", row["crate"]):
+            return ROOT / "crates/bald-elf-relr/src" / file[1]
+        if row["crate"] == "auth":
+            return ROOT / "crates/bald-aarch64-auth-relr/src/lib.rs"
+    elif suite == "wasm" and row["file"] == "common":
+        return ROOT / "crates/bald-wasm-memory-layout/src/common.rs"
+    raise SystemExit(f"unknown Lean replay source for {row['case']}")
 
 
 def lean_replays():
-    # The same catalog holds X-series compositions outside the fixed milestone.
-    cases = set()
-    with (ROOT / "scripts/relr-aeneas-mutations.tsv").open(newline="") as stream:
-        for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE):
-            key = row["case"]
-            if key.startswith("X"):
-                continue
-            file = re.fullmatch(r"encoder/(\w+\.rs)", row["crate"])
-            if key in cases or row["before"] == row["after"] or row["clean"] == row["mutant"]:
-                raise SystemExit(f"invalid Lean replay for {key}")
-            if file:
-                source = ROOT / "crates/bald-elf-relr/src" / file[1]
-            elif row["crate"] == "auth":
-                source = ROOT / "crates/bald-aarch64-auth-relr/src/lib.rs"
-            else:
-                raise SystemExit(f"unknown Lean replay source for {key}")
-            if source.read_text().count(row["before"]) != 1:
-                raise SystemExit(f"stale Lean mutation for {key}")
-            cases.add(key)
+    # Record the suite as well as the ID. Its check script must audit
+    # the specific theorems cited in the corresponding roadmap entry.
+    cases = {}
+    for suite in ("relr", "wasm"):
+        with (ROOT / f"scripts/{suite}-aeneas-mutations.tsv").open(newline="") as stream:
+            for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE):
+                key = row["case"]
+                if key.startswith("X") or key in {"PaddedCode", "PaddedData", "RoomStep", "ExactFit"}:
+                    continue
+                if key in cases or row["before"] == row["after"] or row["clean"] == row["mutant"]:
+                    raise SystemExit(f"invalid Lean replay for {key}")
+                if replay_source(suite, row).read_text().count(row["before"]) != 1:
+                    raise SystemExit(f"stale Lean mutation for {key}")
+                cases[key] = suite
     return cases
 
 
@@ -87,7 +93,11 @@ def audit():
     expected = {f"{prefix}{i}" for prefix, size in FAMILIES.items() for i in range(1, size + 1)}
     expected -= RETIRED
     rows = {}
-    runner = set((ROOT / "scripts/check-relr-aeneas.sh").read_text().split())
+    replays = lean_replays()
+    runners = {
+        suite: set((ROOT / f"scripts/check-{suite}-aeneas.sh").read_text().split())
+        for suite in set(replays.values())
+    }
     text = DOC.read_text()
     for number, line in enumerate(text.splitlines(), 1):
         if not line.startswith("|") or line.startswith(("| ID ", "| ---")):
@@ -101,6 +111,9 @@ def audit():
                 raise ValueError(f"invalid tier or state for {key}")
             check_source(target, False)
             if state == "Lean":
+                if key not in replays:
+                    raise ValueError(f"no Lean replay for {key}")
+                runner = runners[replays[key]]
                 for link in evidence.split(" · "):
                     check_lean(link, runner)
             elif evidence == "—":
@@ -115,7 +128,7 @@ def audit():
     if missing := expected - rows.keys():
         raise SystemExit(f"missing IDs {sorted(missing)}")
     lean = {key for key, (_, state, _) in rows.items() if state == "Lean"}
-    if mismatch := lean ^ lean_replays():
+    if mismatch := lean ^ replays.keys():
         raise SystemExit(f"Lean evidence and mutation cases disagree for {sorted(mismatch)}")
     first = text.split("## Original work order", 1)[1].split("## Accounting", 1)[0]
     priority = re.findall(r"\b[A-Z]+[0-9]+\b", first)

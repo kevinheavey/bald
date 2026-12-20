@@ -28,16 +28,14 @@ bald-relink-args = 10
 # cost from args-spelling to args-threads. PE gap, ordered state and Mach-O
 # estimates use local Kani 0.68.0 timings. The new COFF, Wasm, SFrame
 # and CFI suites use rounded local estimates pending hosted timings.
-# Local Kani 0.68 estimates for suites with X83–X93. For the rewriter
+# Local Kani 0.68 estimates for suites with X86–X93. For the rewriter
 # add the new CIE check to the existing CFI suite estimate.
 bald-eh-frame-read = 90
 bald-eh-frame-rewrite = 120
-bald-wasm-room = 50
 bald-elf-i386 = 10
 bald-output-apply-i386 = 30
 bald-macho-eh-prune = 15
-# Local solver costs for the memory layout and unwind table checks.
-bald-wasm-memory-layout = 20
+# Local solver costs for unwind table checks.
 bald-arm-exidx = 45
 bald-layout-bin-sframe = 30
 # Mach-O signature sizing and the PE padding checks (local Kani 0.68).
@@ -235,7 +233,6 @@ bald-native-argv = 105
 # seconds per invocation, with a five-second minimum. Keep the separate
 # estimates for X159 and X196, which changed after the sample.
 a_listed_worker_never_closes_an_unrelated_handle = 10
-added_segment_stays_below_the_published_data_end = 5
 arbitrary_relr_slot_partitions_the_reserved_output = 10
 branch_modes_preserve_targets_and_link_intent = 5
 cached_short_page_accepts_only_complete_chunks = 10
@@ -330,16 +327,11 @@ section_symbol_assert_preserves_the_counter = 15
 rewritten_unwind_table_is_visible_in_full_and_reserve_is_zeroed = 20
 only_successfully_hashed_natvis_paths_omit_their_notes = 10
 only_dso_references_to_nonexportable_claims_are_removed = 25
-pic_stack_ignores_data_extent_and_preserves_size = 5
-heap_follows_both_ranges_and_aligns_only_when_needed = 5
 exidx_merge_respects_every_boundary_and_terminal = 35
 only_mapped_nonempty_tables_reach_the_planner = 25
 retiring_the_plan_only_changes_contributing_sections = 55
 explicit_padding_is_never_a_machine_default = 115
-# X83–X93 use local clean and fault runs until hosted timings are available.
-name_length_preserves_all_significant_bits_and_cursor = 10
-custom_name_cannot_borrow_length_or_data_from_the_next_section = 25
-every_declared_length_fits_exactly_the_remaining_payload = 5
+# X86–X93 use local clean and fault runs until hosted timings are available.
 got32_scan_and_retained_fields_agree = 5
 got32_branches_reach_the_target_after_loading = 15
 post_split_count_and_every_section_fit_the_ordinal_field = 5
@@ -479,5 +471,4 @@ two_section_layout = 15
 variable_gaps_follow_the_rank_of_surviving_bytes = 10
 visible_chain_prefers_first_strong_then_first_weak = 20
 wide_bounds_match_every_fragment_search = 60
-wide_common_sizes_and_alignment_obey_both_limits = 5
 wide_digits_determine_value_error_and_consumption = 20

@@ -77,8 +77,8 @@ pub fn custom_name(image: &[u8], section: Section) -> Option<(&[u8], usize)> {
     take_name(payload, section.payload, at, len)
 }
 
-// The bounds depend only on the element count. The proof uses zero-sized
-// elements to cover the full range of possible payload lengths.
+// The bounds depend only on the element count. The Lean proof
+// treats the payload length, cursor and declared size independently.
 #[inline(always)]
 fn take_name<T>(payload: &[T], base: usize, at: usize, len: u64) -> Option<(&[T], usize)> {
     let end = at.checked_add(usize::try_from(len).ok()?)?;
@@ -314,9 +314,6 @@ pub fn reserve(image: &[u8]) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(kani)]
-mod proofs;
 
 #[test]
 fn custom_names_cannot_consume_following_sections() {

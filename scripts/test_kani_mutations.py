@@ -61,7 +61,7 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 52)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 46)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases)["include"]
@@ -74,6 +74,23 @@ class Mutations(unittest.TestCase):
                     serial, shared = runner["parallel_batches"]([cases[name] for name in group])
                     batches = [serial, *shared]
                     self.assertCountEqual([case.name for batch in batches for case in batch], group)
+
+    def test_wasm_edits_moved_to_lean(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "X83", "X84", "X85", "PaddedCode", "PaddedData", "RoomStep",
+            "X95", "X96", "X145", "ExactFit", "WAS6",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                mutated = project["project"](row)
+                self.assertEqual(sum(clean[k] != v for k, v in mutated.items()), 1)
+                self.assertNotEqual(row["clean"], row["mutant"])
 
     def test_validator_edits_moved_to_lean(self):
         root = runner["ROOT"]
@@ -109,11 +126,13 @@ class Mutations(unittest.TestCase):
     def test_lean_roadmap_requires_audited_theorems_and_mutations(self):
         roadmap = runpy.run_path(str(Path(__file__).with_name("check-kani-roadmap.py")))
         root = roadmap["ROOT"]
-        runner_words = set((root / "scripts/check-relr-aeneas.sh").read_text().split())
-        self.assertEqual(roadmap["lean_replays"](), {"ELF1", "ELF2", "ELF8"})
+        replays = roadmap["lean_replays"]()
+        self.assertEqual(replays, {"ELF1": "relr", "ELF2": "relr", "ELF8": "relr", "WAS6": "wasm"})
         for key, theorem in (
-            ("ELF1", "ordinaryLoader"), ("ELF2", "authLoader"), ("ELF8", "reservationRebound")
+            ("ELF1", "ordinaryLoader"), ("ELF2", "authLoader"), ("ELF8", "reservationRebound"),
+            ("WAS6", "ranges"),
         ):
+            runner_words = set((root / f"scripts/check-{replays[key]}-aeneas.sh").read_text().split())
             row = next(line for line in roadmap["DOC"].read_text().splitlines() if line.startswith(f"| {key} |"))
             self.assertIn("| Lean |", row)
             link = row.split("|")[5].strip().split(" · ")[0]

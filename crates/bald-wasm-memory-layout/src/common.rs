@@ -67,6 +67,3 @@ mod tests {
         assert_eq!(end, 30);
     }
 }
-
-#[cfg(kani)]
-mod proofs;

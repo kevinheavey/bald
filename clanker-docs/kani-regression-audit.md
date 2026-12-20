@@ -1,5 +1,9 @@
 # What the linker proofs caught in 100 historical fixes
 
+The WebAssembly cases X83–X85, X95–X96 and X145 now run in
+[Lean](aeneas.md#webassembly-sections-and-memory-layout). The original
+Kani results below describe the historical checks.
+
 The Kani suite at [e838ba59dc](https://github.com/kevinheavey/bald/commit/e838ba59dcddf34fc9e2a62528884c66c9b95c7e)
 caught the selected fault in **10 of 100** cases. In 29 more, a related
 proof left out the relevant input, transition or observation. For 60 we

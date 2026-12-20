@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 52 harnesses with 268 goals. Native
+goals. The current Kani catalog covers 46 harnesses with 238 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -628,16 +628,16 @@ does not unwind the entire linker over an unbounded input.
 
 ### Section boundaries and mapped headers
 
-* [X83–X85](../crates/bald-wasm-room/src/proofs.rs) check the name of a
-  Wasm custom section given its payload and end offsets. X83 reconstructs
-  up to ten ULEB digits in reverse with a 128-bit accumulator, checking the
-  value and cursor even for truncated or overflowing lengths. X84 compares
-  the actual borrowed slice and absolute next offset for arbitrary bounds
-  in a 14-byte image. The next section cannot supply the terminator or any
-  name bytes. X85 runs the same range calculation on zero-sized elements
-  for every possible byte-slice extent, one to ten consumed bytes and any
-  64-bit declared size. It checks the absolute end and acceptance without
-  allocating a large image. Section discovery precedes these checks.
+* [X83](../verification/aeneas/WasmLength.lean) checks the ULEB value
+  and next cursor for arbitrary input and offset, including truncated
+  and overflowing lengths. [X84](../verification/aeneas/WasmCustom.lean)
+  compares the borrowed bytes and absolute next offset for any image
+  and section bounds. A following section cannot supply the terminator
+  or the name. Native [tests](../crates/bald-wasm-room/src/tests.rs)
+  check the pointer including an empty name.
+  [X85](../verification/aeneas/WasmNameRange.lean) characterizes the
+  accepted range for every u64 declared size. Section discovery
+  precedes these checks.
 * X86–X87
   start with one selected file-backed member. X86 selects either of two
   GNU LOADs. The other AT expression can be independent or absent.
@@ -696,15 +696,13 @@ does not unwind the entire linker over an unbounded input.
 
 ### Wasm memory and ARM unwind layout
 
-* [X95–X96](../crates/bald-wasm-memory-layout/src/proofs.rs) compare
-  stack placement and heap selection to 128-bit arithmetic. X95 checks
-  every 64-bit data end and stack size, both ordering and PIC flags,
-  alignment errors and overflow. X96 follows a successful placement
-  through the heap address limit. It covers either source of the
-  alignment request and a reserved end at or above the data end for
-  stack-first layouts. It assumes the resolved options, data extent
-  and synthetic symbol membership. Memory page selection follows the
-  checked operations.
+* [X95](../verification/aeneas/WasmPlace.lean) checks every u64 data
+  end and stack size, both ordering and PIC flags, alignment errors and
+  overflow against natural arithmetic. [X96](../verification/aeneas/WasmHeap.lean)
+  follows successful placement through the heap address limit. It models
+  either source of the alignment request and only needs the definition
+  lookup when no reference requested alignment. Data extent, options and
+  membership are inputs. Page selection follows these checks.
 * [X97](../crates/bald-arm-exidx/src/proofs.rs) checks the merge decision and
   successor state from an empty prefix or any prior description, varying the new
   32-bit word, external reference and merge flag. The writer check starts with
@@ -986,12 +984,11 @@ missing GNU bloom probe.
   recognition runs at all and the exact borrowed directory span for non-Mach-O
   joined `-L`.
 
-* [X145](../crates/bald-wasm-room/src/proofs.rs) checks the limit used by Wasm
-  symbol assignment between `DataExtent::for_image` and one `reserve_aligned` patch.
-  With a supplied stack-first reserve policy, arbitrary valid ranges, segment sizes
-  and alignment powers through 32, the published limit must cover growth and stay at
-  the heap base. This covers the growth part of the fix. Export of newly reached
-  archive members remains outside the proof.
+* [X145](../verification/aeneas/WasmPublish.lean) follows a successful
+  `DataExtent::for_image` through publication and `reserve_aligned` for
+  every size and alignment power. The proof checks exact fit, overflow,
+  unchanged state on refusal and the published limit for either policy.
+  Export of newly reached archive members remains outside the proof.
 
 * [X146](../crates/bald-pe-relink-artifact/tests/kani/drift.rs) checks
   `Proof::read` on up to two drifted PE side outputs with the lookup order
@@ -1399,14 +1396,13 @@ python3 scripts/kani-mutations.py --exact X192 X193 X194 X195 X196 X197 X198
 
 X139–X170 address 30 distinct fixes in the [original sample](kani-regression-audit.md).
 The page-mapping and RISC-V relocation fixes each have two proofs.
-The 32 clean harnesses require 172 named coverage goals. To repeat
-the clean checks and the 32 fault replays from a committed revision, run
+The current catalog retains four Kani checks in this range. Run
+the [WebAssembly proofs](aeneas.md#webassembly-sections-and-memory-layout)
+to replay X145 along with X83–X85, X95–X96 and WAS6.
 
 ```sh
-python3 scripts/kani-mutations.py --exact X139 X140 X141 X142 X143 X144 X145 X146
-python3 scripts/kani-mutations.py --exact X147 X148 X149 X150 X151 X152 X153 X154
-python3 scripts/kani-mutations.py --exact X155 X156 X157 X158 X159 X160 X161 X162
-python3 scripts/kani-mutations.py --exact X163 X164 X165 X166 X167 X168 X169 X170
+scripts/check-wasm-aeneas.sh /path/to/aeneas
+python3 scripts/kani-mutations.py --exact X139 X144 X151 X158
 ```
 
 X106–X125 each cover one historical decision. Together they require 114 named
@@ -1418,18 +1414,18 @@ python3 scripts/kani-mutations.py --exact X106 X107 X108 X109 X110 X111 X112 X11
 python3 scripts/kani-mutations.py --exact X116 X117 X118 X119 X120 X121 X122 X123 X124 X125
 ```
 
-To reproduce the five historical cases covered by X95–X99 and X101–X103, run
+For X97–X99 and X101–X103, run
 
 ```sh
-python3 scripts/kani.py --parallel bald-wasm-memory-layout bald-arm-exidx bald-layout-bin-sframe bald-macho-linkedit bald-args-pe-values bald-pe-driver-lld-options
-python3 scripts/kani-mutations.py --exact X95 X96 X97 X98 X99 X101 X102 X103
+python3 scripts/kani.py --parallel bald-arm-exidx bald-layout-bin-sframe bald-macho-linkedit bald-args-pe-values bald-pe-driver-lld-options
+python3 scripts/kani-mutations.py --exact X97 X98 X99 X101 X102 X103
 ```
 
-To reproduce the five historical cases covered by X83–X93, run
+For X88–X93, run
 
 ```sh
-python3 scripts/kani.py --parallel bald-wasm-room bald-layout-script-segments bald-elf-i386 bald-output-apply-i386 bald-macho-eh-prune bald-eh-frame-read bald-eh-frame-rewrite
-python3 scripts/kani-mutations.py --exact X83 X84 X85 X86 X87 X88 X89 X90 X91 X92 X93
+python3 scripts/kani.py --parallel bald-elf-i386 bald-output-apply-i386 bald-macho-eh-prune bald-eh-frame-read bald-eh-frame-rewrite
+python3 scripts/kani-mutations.py --exact X88 X89 X90 X91 X92 X93
 ```
 
 For X48–X62, run the symbolic checks, replay the five historical

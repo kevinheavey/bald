@@ -62,3 +62,23 @@ fn code_and_its_room_take_a_stepped_span() {
     // Growth within a step keeps the span.
     assert_eq!(super::code_span(10_285_985), super::code_span(10_285_985 + 1000));
 }
+
+// Lean observes the slice contents and the exact end offset. Also check
+// that Rust returns the original storage, including for an empty name.
+#[test]
+fn custom_names_borrow_the_exact_payload_range() {
+    for name in [b"".as_slice(), b"abc", b"abcabc"] {
+        let mut image = b"\0asm\x01\0\0\0".to_vec();
+        let mut payload = vec![name.len() as u8 | 0x80, 0];
+        payload.extend_from_slice(name);
+        payload.extend_from_slice(b"abcabc");
+        image.extend(section(0, &payload));
+        image.extend(section(1, &[0]));
+        let section = sections(&image).unwrap()[0];
+        let start = section.payload + 2;
+        let (actual, after) = custom_name(&image, section).unwrap();
+        assert_eq!(after, start + name.len());
+        assert_eq!(actual, name);
+        assert!(std::ptr::eq(actual, &image[start..after]));
+    }
+}

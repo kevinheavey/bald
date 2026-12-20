@@ -1,5 +1,9 @@
 # How general are the 96 historical Kani catches?
 
+The WebAssembly cases X83–X85, X95–X96 and X145 now run in
+[Lean](aeneas.md#webassembly-sections-and-memory-layout). The original
+Kani results below describe the historical checks.
+
 Reviewed [kevinheavey/bald at c51f8ed4cd](https://github.com/kevinheavey/bald/tree/c51f8ed4cdffb07653cec490336a210c57207091) against the [frozen sample of 100](https://github.com/kevinheavey/bald/blob/c51f8ed4cdffb07653cec490336a210c57207091/clanker-docs/kani-regression-audit.md). The unit here is one historical fix and its cited proof or group of proofs. The assessment describes the checked-in revision before the follow-up changes.
 
 **The 96 count measures sensitivity to selected past mistakes.** It gives little information about other faults in the same operation. Most proofs do establish useful properties for entire input families. In the largest group, the size or structure of that family is a material limit.

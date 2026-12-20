@@ -56,6 +56,11 @@ the pinned Kani toolchain. ELF1, ELF2 and ELF8 now run with
 They retain their IDs, [original faults](../scripts/relr-aeneas-mutations.tsv)
 and concrete boundary cases for the [loader](../crates/bald-elf-relr/tests/loader.rs)
 and [authenticated reservation](../verification/aeneas/RelrHintFaults.lean).
+WAS6 runs with
+[`scripts/check-wasm-aeneas.sh PATH_TO_FORK`](aeneas.md#webassembly-sections-and-memory-layout).
+Its [original fault](../scripts/wasm-aeneas-mutations.tsv) rejects the
+largest legal section. The [examples](../verification/aeneas/WasmExamples.lean)
+also distinguish the section, alignment and addition limits.
 
 - **S** covers silent output errors, invalid ownership, incomplete
   initialization and publication of stale state. **A** covers important
@@ -1411,7 +1416,7 @@ the fraction of all bugs ruled out.
 | WAS3 | S | Open | [wasm-segments::containing_or_end](../crates/bald-wasm-segments/src/segments.rs#L213) | — | Check the constructor and query on overlap, adjacent and gap layouts, each with an empty segment. For any address, earliest containment beats the last exact end. Check every end write and project the map onto the query key. Test the full map natively. |
 | WAS4 | S | Sufficient | [wasm-replace-check::claim](../crates/bald-wasm-replace-check/src/indices.rs#L160) | [predecessor_is_enough](../crates/bald-wasm-replace-check/src/indices.rs#L215) · [three_claims_preserve_the_exact_disjoint_set](../crates/bald-wasm-replace-check/src/indices.rs#L237) · [ordered_claims_respect_the_exclusive_end](../crates/bald-wasm-replace-check/src/indices.rs#L287) | The predecessor lemma assumes disjointness. Establish and preserve that premise across three claims from an empty map. Use wide arithmetic for the one-byte minimum, adjacency and overflow. A declined claim must leave all earlier claims unchanged. Check the concrete map after one insertion at every query bound. |
 | WAS5 | A | Open | [wasm-binary::i33_multibyte](../crates/bald-wasm-binary/src/binary.rs#L99) | — | Independently sign-extend one to five payload groups. Accept only in-range i33 values and check consumption at the fifth byte, every truncated prefix and an overlong continuation. Include the signed minimum and the largest unsigned index. |
-| WAS6 | A | Sufficient | [wasm-memory-layout::place_allocations](../crates/bald-wasm-memory-layout/src/common.rs#L35) | [independent_maxima_and_aligned_ranges](../crates/bald-wasm-memory-layout/src/common/proofs.rs#L3) · [wide_common_sizes_and_alignment_obey_both_limits](../crates/bald-wasm-memory-layout/src/common/proofs.rs#L41) | The current size inputs are u32. Vary one u64 size at and above the u32 limit and one alignment exponent above 31 within the supported domain. Require rejection of overlarge sizes and compare valid placements to a wide sum. |
+| WAS6 | A | Lean | [wasm-memory-layout::place_allocations](../crates/bald-wasm-memory-layout/src/common.rs#L35) | [ranges](../verification/aeneas/WasmLayout.lean#L62) · [wide](../verification/aeneas/WasmWide.lean#L8) · [includeMaxima](../verification/aeneas/WasmCommon.lean#L21) · [allSlots](../verification/aeneas/WasmSequence.lean#L53) | Combine alignment and size maxima independently. Prove minimal aligned placements and cursor bounds for arbitrary sequences, including the exact writeback on each error. Compare all u64 sizes and powers below 64 against both section and memory limits. |
 | WAS7 | A | Sufficient | [wasm-partial-patch::decode](../crates/bald-wasm-partial-patch/src/reuse.rs#L135) | [patch_body_and_row](../crates/bald-wasm-partial-patch/src/reuse/proofs.rs#L4) · [incomplete_or_miscounted_rows](../crates/bald-wasm-partial-patch/src/reuse/proofs.rs#L31) | One ten-byte body and one symbolic relocation row. Check kind-dependent width, offsets, all truncation points and the count cases represented in the harness. |
 
 ## Driver, metadata and shared algorithms

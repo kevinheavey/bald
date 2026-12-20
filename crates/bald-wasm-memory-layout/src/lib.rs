@@ -279,6 +279,3 @@ impl Stack {
         Ok(base)
     }
 }
-
-#[cfg(kani)]
-mod proofs;

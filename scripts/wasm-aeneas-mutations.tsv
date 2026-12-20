@@ -1,0 +1,12 @@
+case	file	before	after	clean	mutant
+X83	room	if shift == 63 && byte > 1 {	if shift == 63 && byte >= 128 {	some (false,10)	some (true,10)
+X84	room	let payload = image.get(section.payload..section.end)?;	let payload = image.get(section.payload..)?;	some false	some true
+X85	room	let end = at.checked_add(usize::try_from(len).ok()?)?;	let end = at.checked_add(len as u32 as usize)?;	some false	some true
+PaddedCode	room	out.push(s.id);	out.push(0);	some 10	some 0
+PaddedData	room	if COUNTED { 5 } else { 0 }	if COUNTED { 4 } else { 0 }	some 133	some 132
+RoomStep	room	.find(|&span| span >= wanted)	.find(|&span| span > wanted)	some 98304	some 114688
+X95	memory	if first || pic {	if first || pic && false {	some 0	some 16
+X96	memory	if referenced || defined() {	if referenced && false || defined() {	some 16	some 1
+X145	room	if reserves_room { heap_base } else { occupied }	let _ = (heap_base, reserves_room); occupied	some 16	some 1
+ExactFit	room	if size > self.reserved.checked_sub(start)? {	if size >= self.reserved.checked_sub(start)? {	some (true,20)	some (false,1)
+WAS6	common	if *size > u64::from(u32::MAX) {	if *size >= u64::from(u32::MAX) {	some true	some false

@@ -60,6 +60,42 @@ moved TLS templates, retired unwind rows, section gaps, jump forwarding
 and relocation fields. Both overflow modes require the theorem audits,
 clean evaluations and all [thirteen mutation checks](../scripts/validator-aeneas-mutations.tsv).
 
+### WebAssembly sections and memory layout
+
+Run `scripts/check-wasm-aeneas.sh /path/to/aeneas` on the same build.
+The [projection](../scripts/extract-aeneas-wasm.py) reads the Rust
+operations from the workspace. It specializes the iterator argument to
+a mutable slice, as in the original common-symbol tests. It also includes
+the production alignment routines. The runner translates the code with
+both overflow settings, audits the theorems and runs the
+[examples](../verification/aeneas/WasmExamples.lean). Each of the
+[eleven faults](../scripts/wasm-aeneas-mutations.tsv) must give the
+specified wrong result and break a particular theorem.
+
+* [Name lengths](../verification/aeneas/WasmLength.lean) and
+  [custom sections](../verification/aeneas/WasmCustom.lean) cover X83–X85.
+  The decoder tracks the next byte on success, truncation and overflow.
+  The name must fit entirely inside the selected payload.
+* The [writer](../verification/aeneas/WasmFrames.lean) preserves the
+  existing output and writes the section ID, five-byte length, optional
+  padded data count and remaining bytes. The proof assumes valid bounds
+  and enough capacity for a representable output length. The
+  [room calculation](../verification/aeneas/WasmRoom.lean) selects the
+  smallest candidate that fits and is monotone for u32 lengths on a
+  64-bit host.
+* [Stack placement](../verification/aeneas/WasmPlace.lean) and
+  [heap selection](../verification/aeneas/WasmHeap.lean) cover X95–X96.
+  [Published data](../verification/aeneas/WasmPublish.lean) covers X145
+  from an accepted extent through an aligned reservation.
+* [WAS6](kani-roadmap.md) checks independent maxima for common declarations.
+  [Placement](../verification/aeneas/WasmLayout.lean) uses the least aligned
+  address for every entry of an arbitrary sequence with valid sizes and powers.
+  [Single allocations](../verification/aeneas/WasmWide.lean) check the full
+  u64 size range. [Writeback](../verification/aeneas/WasmSequence.lean)
+  also describes the cursor, diagnostic and all slot values after failure.
+  It covers the mutable iterator in visit order. It assumes that the
+  caller selected the desired symbols and order.
+
 ## What connects the proofs to Rust
 
 * For [ordinary symbol binding](link-binding-mir.md) the functional
