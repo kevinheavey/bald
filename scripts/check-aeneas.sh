@@ -366,12 +366,13 @@ target_lookup() {
 target_check() (
     cd "$out/fresh"
     export LEAN_PATH="$PWD:$out:$out/reference:$libs"
-    cp "$src"/LinkTarget*.lean .
+    cp "$src"/LinkTarget*.lean "$src"/LinkBatch*.lean .
     local modules=(LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
-        LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs)
+        LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
+        LinkBatchRead LinkBatchLookup LinkBatchStep LinkBatchLoop LinkBatchRefines LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput,ResolveTarget}/{Types,FunsExternal,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
@@ -380,7 +381,7 @@ target_check() (
     fi
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
         --flag=-DwarningAsError=true "${modules[@]}"
-    echo "ELF symbol and RELA readers, image eligibility, replacement targets and static writes verified"
+    echo "ELF symbol and RELA readers, image eligibility, replacement targets and whole section writes verified"
 )
 
 # Compile the full reference contract with the standalone standard library.

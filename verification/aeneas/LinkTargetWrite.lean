@@ -34,31 +34,11 @@ theorem write_both {q : Query} {s : Sym} {l : Layout} {d : Option Defn}
       out.val.map UScalar.val = (u.buffer.val.take i.val).map UScalar.val ++ w.bytes ++
         (u.buffer.val.drop (i.val + w.bytes.length)).map UScalar.val := by
   obtain ⟨t,run,weak,plain,value⟩ := selected_value src u.kind
-  let sym := exportTarget t
-  have host : u.offset.val ≤ Std.Usize.max := by
-    rw [← idx,Std.Usize.max,Std.Usize.numBits]
-    have h := i.hmax
-    omega
-  have mir := Operand.writer u.operand ordinary (operandValue u.kind sym).val
-  rw [show (operandValue u.kind sym).val = _ from value,field,← value] at mir
-  change LinkRepair.Mir.run u.kind u.file u.buffer.val.length u.base.val
-    u.offset.val (operandValue u.kind sym).val u.addend.val = some w at mir
-  obtain ⟨reply,applied,post⟩ := returns (writer_all u.kind ordinary u.file u.buffer u.base
-    u.offset u.exec u.addend sym u.context weak plain fixed mode host)
-  have fresh := Fresh.writer _ ordinary u.file u.buffer i u.base u.offset sym u.addend idx small
-  rw [mir] at post fresh
-  obtain ⟨ack,_,unchanged⟩ := post
-  obtain ⟨out,action,_,frame⟩ := fresh
-  have same : out = reply.2 := (Slice.eq_iff ..).mpr
-    ((List.map_injective_iff.mpr (fun _ _ h => UScalar.eq_of_val_eq h)) (frame.trans unchanged.symm))
-  refine ⟨t,out,run,?_,action,by rw [idx]; exact frame⟩
-  rw [execute,run,bind_ok]
-  change (do
-    let result ← bald_elf_replace_reloc.apply u.buffer u.base u.exec
-      (code u.kind,u.offset,u.addend) sym u.context
-    ok (Except.ok result : Outcome)) = _
-  rw [applied,same,← ack]
-  simp only [Bind.bind,bind_ok]
+  rw [← value] at field
+  obtain ⟨out,applied,action,frame⟩ :=
+    Fresh.write_target (exportTarget t) weak plain u ordinary fixed mode i idx small field
+  refine ⟨t,out,run,?_,action,frame⟩
+  simp [execute,run,applied]
 
 /-- Rejection produces no writer call. -/
 theorem declined {q : Query} {s : Sym} {err} (refusal : q.run s = ok (.Err err)) (u : Use) :

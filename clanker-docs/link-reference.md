@@ -143,6 +143,11 @@ explicit placement witness, independently of symbol table recovery.
   zero-initialized memory at an address meeting every contributing
   request. GC can discard an unused allocation. SIZE relocations and
   the output symbol table use the winning size.
+* [Selector.effective](../verification/LinkReferenceFold.lean)
+  checks that a single pass over the original declarations gives the
+  same winner and collision flag as allocating COMMON before selection.
+  The running maxima need only two words, even when the largest size
+  and strictest alignment come from different files.
 * [command_root and command_row](../verification/LinkReferenceCommands.lean)
   prove that every required name selects a definition, keeps its section
   or absolute value and has a corresponding output row. `entry_origin`
@@ -286,6 +291,39 @@ returns success. The theorem leaves extraction in the Lean model and
 does not cover callback side effects or filesystem publication. The
 separate `relocate` theorem also covers missing symbols, duplicate
 definitions, overflow and short buffers.
+
+### Complete section buffers
+
+[Batch.link_agrees and audit_agrees](../verification/aeneas/LinkBatchRefines.lean)
+compare **every byte of every initialized section**. The two writers
+start separately from the original bytes of the object or archive
+member. They return the same complete buffer. Its length is the input
+section size and every byte equals the byte read at the corresponding
+virtual address in the constructed or audited image. NOBITS and
+synthesized COMMON storage instead have the zero-fill guarantee.
+
+1. [Decode](../verification/aeneas/LinkBatchRead.lean) reads the physical
+   offsets in table order, using the generated RELA, symbol and string
+   readers. It uses the file and symbol indices for local references,
+   the entire name for external references, and zero for slot zero.
+2. [Lookup](../verification/aeneas/LinkBatchLookup.lean) indexes the
+   surviving declarations using the two 32-bit halves of an input
+   symbol ID. Each successful translated selection returns the ID
+   used to read the address and size. The proof constructs the table
+   from the input and placement. It needs no assumption about a
+   caller-supplied target or a lookup result.
+3. [The loop](../verification/aeneas/LinkBatchLoop.lean) threads each
+   returned slice into the next call in that run. The
+   [invariant](../verification/LinkReferenceReplay.lean) tracks every
+   touched and untouched byte, including prefixes, gaps and suffixes.
+
+This composition uses the reference's extraction, normalized COMMON
+allocations and layout. Lean supplies the iteration and the temporary
+symbol IDs. The catalog can contain at most 2^64 entries and each file
+length plus eight must fit in the host's `usize`. The fresh path uses
+the control projection described below. The repair path runs the
+translated store on the selected target, even in cases where the
+production replacement resolver would decline the operation.
 
 ### Reading and resolving a replacement target
 

@@ -1,0 +1,80 @@
+import LinkBatchLoop
+
+/-! Starting with physical ELF input sections, both writers produce
+the complete memory image of every initialized contribution. -/
+open Aeneas Aeneas.Std Result Relr.Extracted.Reader
+open LinkRepair.Extracted LinkReference.Extracted Relr.Elf Relr.Elf.Objects
+open LinkLayout LinkObjects LinkPlan LinkResolve LinkReference.Binding
+
+namespace LinkReference.Batch
+set_option maxRecDepth 8192
+set_option maxHeartbeats 2000000
+open bald_resolve_binding.bald_input_types bald_resolve_binding.bald_resolve_types
+
+/-- Leave room for the fresh path's bounds check, even on a host
+whose usize is narrower than the addresses in the input. -/
+def InCore (r : Request) :=
+  ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, b.size + 8 ≤ Std.Usize.max
+
+def Agrees (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : ByteArray) :=
+  ∃ ms, r.members = .ok ms ∧
+    ∀ p ∈ j.parts, (p.zeroFill ∧ ZeroStorage l out p) ∨
+      ∃ idx b f sec, Origin (r.regular ++ ms) p idx b f sec ∧
+        p.zeroFill = false ∧ sec.kind = 1 ∧
+        ∃ (size : b.size ≤ Std.Usize.max) (fits : sec.size ≤ Std.Usize.max),
+          ∀ g, ∃ dst, (∀ w, run select w j l g p.block.id (sec.flags &&& 4 != 0) idx b f size
+              (rowOffsets f sec) (table b sec fits) = ok (some dst)) ∧
+            dst.val.length = p.size ∧
+            (contents dst).map some = memory out (atId l p.block.id).address p.size
+
+variable {r : Request} {j : Job} {l : Layout} {out : ByteArray}
+
+theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Implements j l out)
+    (host : InCore r) (pick : correct select j l) : Agrees select r j l out := by
+  obtain ⟨ms,archive,_,_,info⟩ := payload ready file
+  refine ⟨ms,archive,?_⟩
+  intro p mem
+  rcases info p mem with ⟨⟨_,_,rfl⟩,zero⟩ | ⟨idx,b,f,sec,src,part⟩
+  · exact .inl ⟨rfl,zero⟩
+  cases z : p.zeroFill with
+  | true =>
+    rw [ite_eq_left z] at part
+    exact .inl ⟨rfl,part.2⟩
+  | false =>
+    rw [ite_eq_right (by simp [z])] at part
+    obtain ⟨kind,extent,rs,rows,live,read⟩ := part
+    have bound := host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
+    have size : b.size ≤ Std.Usize.max := by omega
+    have fits : sec.size ≤ Std.Usize.max := by omega
+    have len := src.2.2.2.2.1
+    let input := table b sec fits
+    have bytesIn : (contents input).length = sec.size := by simp [contents,input,table_length]
+    have count : input.val.length = p.size := table_length.trans len.symm
+    refine .inr ⟨idx,b,f,sec,src,rfl,kind,size,fits,?_⟩
+    intro g
+    obtain ⟨dst,result,done⟩ := replay (size := size) ready file pick mem src.2.1 (by omega)
+      g (sec.flags &&& 4 != 0) (ordered rows) live input count
+    have length : dst.val.length = p.size := by simpa only [contents,List.length_map,count] using done.1
+    refine ⟨dst,result,length,?_⟩
+    rw [len]
+    refine Replays.complete (b := b) bytesIn ?_ ?_ done
+    · intro i hi
+      have hit : i < input.val.length := by rw [count,len]; exact hi
+      rw [contents,List.getElem?_map,List.getElem?_eq_getElem hit,Option.map_some,table_byte hit]
+    · intro i hi miss
+      obtain ⟨v,mapped,correctByte⟩ := read i (by rwa [len])
+      rw [miss] at correctByte
+      rw [mapped]
+      exact congrArg some correctByte
+
+theorem link_agrees (ok : link r = .ok out) (host : InCore r) :
+    ∃ j, prepare r = .ok j ∧ ((catalog j).length ≤ 2^64 → Agrees resolve r j (layout j) out) := by
+  obtain ⟨j,ready,file⟩ := linked ok
+  exact ⟨j,ready,fun small => all_parts ready file host (resolves file small)⟩
+
+theorem audit_agrees (ready : prepare r = .ok j) (ok : auditImage j out = .ok l)
+    (host : InCore r) (small : (catalog j).length ≤ 2^64) : Agrees resolve r j l out :=
+  let file := ((auditImage_iff ..).mp ok).2
+  all_parts ready file host (resolves file small)
+
+end LinkReference.Batch

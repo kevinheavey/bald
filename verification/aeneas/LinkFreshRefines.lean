@@ -89,6 +89,37 @@ def execute (p : Inputs) (ds : List Defn) (u : Use) (weakUndef : Bool) (i : Std.
     let out ← project u.kind u.buffer i u.base u.offset t u.addend
     ok (.resolved out)
 
+/-- Both writers receive the same resolved target, regardless of
+which lookup or binding pass produced it. -/
+theorem write_target (sym : bald_elf_replace_reloc.Target)
+    (weak : sym.weak_undefined → sym.address.val = 0) (plain : sym.import = none)
+    (u : Use) (ordinary : u.kind ≠ .literal)
+    (fixed : u.context.pie = false) (mode : u.kind = .size32 → u.context.lld = false)
+    (i : Std.Usize) (idx : i.val = u.offset.val) (small : u.buffer.val.length + 8 ≤ Std.Usize.max)
+    {w : Relr.Store.Write} (field : u.operand.encode (operandValue u.kind sym).val = some w) :
+    ∃ out, bald_elf_replace_reloc.apply u.buffer u.base u.exec (code u.kind,u.offset,u.addend)
+        sym u.context = ok (.Ok none,out) ∧
+      project u.kind u.buffer i u.base u.offset sym u.addend = ok (some out) ∧
+      out.val.map UScalar.val = (u.buffer.val.take i.val).map UScalar.val ++ w.bytes ++
+        (u.buffer.val.drop (i.val + w.bytes.length)).map UScalar.val := by
+  have host : u.offset.val ≤ Std.Usize.max := by
+    rw [← idx,Std.Usize.max,Std.Usize.numBits]
+    have h := i.hmax
+    omega
+  have mir := Operand.writer u.operand ordinary (operandValue u.kind sym).val
+  rw [field] at mir
+  change LinkRepair.Mir.run u.kind u.file u.buffer.val.length u.base.val
+    u.offset.val (operandValue u.kind sym).val u.addend.val = some w at mir
+  obtain ⟨reply,applied,post⟩ := returns (writer_all u.kind ordinary u.file u.buffer u.base
+    u.offset u.exec u.addend sym u.context weak plain fixed mode host)
+  have fresh := writer _ ordinary u.file u.buffer i u.base u.offset sym u.addend idx small
+  rw [mir] at post fresh
+  obtain ⟨ack,_,unchanged⟩ := post
+  obtain ⟨out,action,_,frame⟩ := fresh
+  have same : out = reply.2 := (Slice.eq_iff ..).mpr
+    ((List.map_injective_iff.mpr (fun _ _ h => UScalar.eq_of_val_eq h)) (frame.trans unchanged.symm))
+  exact ⟨out,by rw [applied,same,← ack],action,by rw [idx]; exact frame⟩
+
 /-- Both executions return the same slice, including all bytes outside
 the field. Its starting contents, even inside the field, are arbitrary. -/
 theorem same_buffer (p : Inputs) (ds : List Defn) (u : Use) (value : Defn → Nat)
@@ -103,31 +134,14 @@ theorem same_buffer (p : Inputs) (ds : List Defn) (u : Use) (value : Defn → Na
       Extracted.execute p ds u weakUndef = ok (.resolved (.Ok none,t)) ∧
       t.val.map UScalar.val = (u.buffer.val.take i.val).map UScalar.val ++ w.bytes ++
         (u.buffer.val.drop (i.val + w.bytes.length)).map UScalar.val := by
-  obtain ⟨r,run,post⟩ := relocate p ds u value weakUndef ordinary fixed mode
-    (by rw [← idx,Std.Usize.max,Std.Usize.numBits]; have h := i.hmax; omega) table
-  rw [store] at post
-  cases r with
-  | duplicate | missing => contradiction
-  | resolved reply =>
-    change effect u.buffer u.file u.offset.val (some w) reply at post
-    obtain ⟨okReply,_,unchanged⟩ := post
-    obtain ⟨target,action,correct⟩ := resolve_target p ds u value weakUndef table
-    rw [store] at correct
-    cases target with
-    | missing | duplicate => contradiction
-    | resolved sym =>
-      have writes := writer _ ordinary u.file u.buffer i u.base u.offset sym u.addend idx small
-      have mir := Operand.writer u.operand ordinary (operandValue u.kind sym).val
-      rw [correct.2.2] at mir
-      change LinkRepair.Mir.run u.kind u.file u.buffer.val.length u.base.val
-        u.offset.val (operandValue u.kind sym).val u.addend.val = some w at mir
-      rw [mir] at writes
-      obtain ⟨t,act,_,frame⟩ := writes
-      have same : t = reply.2 := (Slice.eq_iff ..).mpr
-        ((List.map_injective_iff.mpr (fun _ _ h => UScalar.eq_of_val_eq h)) (frame.trans unchanged.symm))
-      refine ⟨t,?_,?_,by rw [idx]; exact frame⟩
-      · simp [execute,action,act]
-      · rw [run,← okReply,same]
+  obtain ⟨target,action,correct⟩ := resolve_target p ds u value weakUndef table
+  rw [store] at correct
+  cases target with
+  | missing | duplicate => contradiction
+  | resolved sym =>
+    obtain ⟨t,repair,fresh,frame⟩ :=
+      write_target sym correct.1 correct.2.1 u ordinary fixed mode i idx small correct.2.2
+    exact ⟨t,by simp [execute,action,fresh],by simp [Extracted.execute,action,repair],frame⟩
 
 open LinkObjects LinkPlan
 

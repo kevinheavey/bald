@@ -30,6 +30,30 @@ theorem decode_code {n : Nat} {k : Kind}
   unfold kindOf at decoded
   split at decoded <;> cases decoded <;> rfl
 
+theorem row_values {b t} {limit : t.size ≤ Std.Usize.max} {off : Std.Usize}
+    (full : off.val + 24 ≤ t.size) :
+    let s := table b t limit
+    let pos := t.start + off.val
+    let r := rowValues s off.val
+    bald_elf_replace_elf.Rela.impl.read s off = ok (some r) ∧
+      r.sym.val = number b (pos+12) 4 ∧ r.kind = scalar (number b (pos+8) 4) ∧
+      r.offset.val = number b pos 8 ∧ r.addend.val = signed64 (number b (pos+16) 8) := by
+  intro s pos r
+  refine ⟨?_,?_⟩
+  · rw [read_rela,ite_eq_left (by rw [table_length]; exact full)]
+  have data (j n : Nat) (room : j + n ≤ 24) :
+      field s (off.val+j) n = number b (pos+j) n := by
+    rw [table_word (by omega),← Nat.add_assoc]
+  have sym : field s (off.val+12) 4 < 2^32 := fieldBound _ _ 4
+  have addr : field s off.val 8 < 2^64 := fieldBound _ _ 8
+  have add : field s (off.val+16) 8 < 2^64 := fieldBound _ _ 8
+  have offset := data 0 8 (by decide)
+  simp only [Nat.add_zero] at offset
+  rw [← data 8 4 (by decide),← data 12 4 (by decide),← data 16 8 (by decide),← offset]
+  refine ⟨?_,rfl,?_,signedWord _ add⟩
+  · exact (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt sym)
+  · exact (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt addr)
+
 theorem read_record {b f sec pos} (size : b.size ≤ Std.Usize.max)
     (file : readInfoAs 8 1 b = .ok f) (row : Rela b f sec pos) :
     ∃ r, ReadsRela b f sec pos r ∧ r.sym.val = number b (pos+12) 4 ∧
@@ -41,21 +65,10 @@ theorem read_record {b f sec pos} (size : b.size ≤ Std.Usize.max)
   let off := Std.Usize.ofNatCore (i*24) (by scalar_tac)
   have idx : off.val = i*24 := by simp [off]
   let s := table b t limit
-  have full : off.val + 24 ≤ s.val.length := by rw [idx,table_length];omega
-  refine ⟨rowValues s off.val,⟨t,mem,kind,link,info,stride,width,extent,limit,off,by rw [idx];omega,
-    by rw [idx,eq],?_⟩,?_⟩
-  · rw [read_rela,ite_eq_left full]
-  have data (j n : Nat) (room : j + n ≤ 24) :
-      field s (off.val+j) n = number b (pos+j) n := by
-    rw [table_word (by omega),← Nat.add_assoc,idx,← eq]
-  have sym : field s (off.val+12) 4 < 2^32 := fieldBound _ _ 4
-  have addr : field s off.val 8 < 2^64 := fieldBound _ _ 8
-  have add : field s (off.val+16) 8 < 2^64 := fieldBound _ _ 8
-  have offset := data 0 8 (by decide)
-  simp only [Nat.add_zero] at offset
-  rw [← data 8 4 (by decide),← data 12 4 (by decide),← data 16 8 (by decide),← offset]
-  refine ⟨?_,rfl,?_,signedWord _ add⟩
-  · exact (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt sym)
-  · exact (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt addr)
+  obtain ⟨run,read⟩ := row_values (b := b) (limit := limit) (off := off) (by rw [idx];omega)
+  have atPos : pos = t.start + off.val := by rw [idx,eq]
+  rw [atPos]
+  exact ⟨rowValues s off.val,⟨t,mem,kind,link,info,stride,width,extent,limit,off,by rw [idx];omega,
+    rfl,run⟩,read⟩
 
 end LinkReference.Binding

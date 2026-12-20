@@ -1,0 +1,12 @@
+import LinkBatchRefines
+import Lean
+
+/-! Check the full dependency closure, including both Rust writers. -/
+open LinkReference.Batch
+run_cmd do
+  for thm in [``LinkReference.Binding.row_values, ``decoded, ``lookupAt_numberOf,
+      ``actual, ``resolves, ``step_ok, ``replay, ``ordered, ``all_parts,
+      ``link_agrees, ``audit_agrees] do
+    for ax in ← Lean.collectAxioms thm do
+      unless [``propext,``Classical.choice,``Quot.sound].contains ax do
+        throwError "unexpected dependency {ax} in {thm}"
