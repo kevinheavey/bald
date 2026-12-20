@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! Archive (.a) file parsing: GNU format, including long-name tables and
 //! thin archives.
 //!
@@ -438,13 +440,11 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
             bald_ar::gnu_member_name(&hdr[..16], long_names)
                 .ok_or_else(|| msg(format!("{archive_name}: bad member name at offset {pos}")))?
         };
-        let name = field_str(raw_name);
-        let native_member = matches!(name, Cow::Owned(_));
         let body_start = body_start
             .checked_add(bsd_name_len)
             .ok_or_else(|| msg(format!("{archive_name}: member offset overflow")))?;
         let size = size.saturating_sub(bsd_name_len);
-        let (data, name, report_path) = if thin {
+        let (data, report_path) = if thin {
             // Thin archives store no member data; the name is a path
             // relative to the archive's directory. mmap_input_meta so the
             // member lands in the null-link ledger — thin members are real
@@ -471,13 +471,14 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
                 }
                 Err(error) => return Err(error.context(format!("{archive_name}: thin archive member"))),
             };
-            (data, name, report_thin.then_some(member_path))
+            (data, report_thin.then_some(member_path))
         } else {
             // Member bytes may be misaligned (ar guarantees only 2-byte
             // alignment); realignment happens in the parallel parse stage.
-            (member_body(data, body_start, size, archive_name)?, name, None)
+            (member_body(data, body_start, size, archive_name)?, None)
         };
-        let name = join_member_name(context.storage(), archive_name, &name, UNIQUE_NAMES.then_some(offset));
+        let (name, native_member) =
+            join_member_name(context.storage(), archive_name, raw_name, UNIQUE_NAMES.then_some(offset));
         if native_member || native_archive || report_path.is_some() {
             let mut bytes = Vec::with_capacity(archive_bytes.len() + raw_name.len() + 2);
             bytes.extend_from_slice(archive_bytes);
@@ -558,18 +559,44 @@ fn next_inline_member(data: &[u8], body_start: usize, size: usize, archive_name:
     bald_ar::next_member(body_start, size).ok_or_else(|| msg(format!("{archive_name}: member offset overflow")))
 }
 
-/// Build the `archive(member)` display name directly in one exactly-sized
-/// arena allocation.
+/// Return the retained name and whether the raw member needed native encoding.
+/// ASCII fields, including a leading NUL, pass through unchanged. Check the
+/// UTF-8 of the assembled name once in that common case.
 fn join_member_name<'link>(
     storage: &'link LinkStorage,
     archive: &str,
-    member: &str,
+    raw: &[u8],
+    offset: Option<HeaderOffset>,
+) -> (&'link str, bool) {
+    if raw.is_ascii() {
+        return (build_name(storage, archive, raw, offset), false);
+    }
+    join_non_ascii(storage, archive, raw, offset)
+}
+
+#[cold]
+fn join_non_ascii<'link>(
+    storage: &'link LinkStorage,
+    archive: &str,
+    raw: &[u8],
+    offset: Option<HeaderOffset>,
+) -> (&'link str, bool) {
+    let member = bald_input_file_name::encode(raw);
+    (build_name(storage, archive, member.as_bytes(), offset), matches!(member, Cow::Owned(_)))
+}
+
+/// Build the `archive(member)` display name directly in one exactly-sized
+/// arena allocation.
+fn build_name<'link>(
+    storage: &'link LinkStorage,
+    archive: &str,
+    member: &[u8],
     offset: Option<HeaderOffset>,
 ) -> &'link str {
     let a = archive.len();
     let m = member.len();
     let prefix = offset.map_or(0, |n| n.get().checked_ilog10().unwrap_or(0) as usize + 5);
-    let out = storage.with_arena(|arena| arena.slice_zeroed::<u8>(a + m + 2 + prefix));
+    let out = storage.with_arena(|arena| arena.alloc(a + m + 2 + prefix));
     out[..a].copy_from_slice(archive.as_bytes());
     out[a] = b'(';
     if let Some(HeaderOffset(offset)) = offset {
@@ -577,11 +604,9 @@ fn join_member_name<'link>(
         // Exactly sized ASCII prefix, written directly into retained storage.
         write!(&mut &mut out[a + 1..a + 1 + prefix], "at {offset}:").unwrap();
     }
-    out[a + 1 + prefix..a + 1 + prefix + m].copy_from_slice(member.as_bytes());
+    out[a + 1 + prefix..a + 1 + prefix + m].copy_from_slice(member);
     out[a + 1 + prefix + m] = b')';
-    // SAFETY: both inputs are valid UTF-8 and the only inserted bytes are
-    // ASCII punctuation. Arena storage is retained for the life of the link.
-    unsafe { std::str::from_utf8_unchecked(out) }
+    std::str::from_utf8(out).expect("archive and member names are UTF-8")
 }
 
 /// The name wasm-ld gives a member in diagnostics, `archive(member)`.
@@ -645,36 +670,34 @@ pub fn display_name_parts(name: &str) -> (&str, &str) {
     (name, "")
 }
 
-/// Bytes-to-str for member names: the overwhelmingly common ASCII case
-/// borrows without the `from_utf8_lossy` chunk machinery.
-fn field_str(bytes: &[u8]) -> Cow<'_, str> {
-    if bytes.is_ascii() {
-        // ASCII is valid UTF-8.
-        Cow::Borrowed(unsafe { std::str::from_utf8_unchecked(bytes) })
-    } else {
-        bald_input_file_name::encode(bytes)
-    }
-}
-
-#[cfg(test)]
-fn member_name<'a>(field: &'a [u8], long_names: &'a [u8]) -> Result<Cow<'a, str>> {
-    bald_ar::gnu_member_name(field, long_names).map(field_str).ok_or_else(|| anyhow!("bad long-name reference"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn member_identity_preserves_the_leading_nul_convention() {
+        let storage = LinkStorage::default();
+        for (raw, name, native) in [
+            (&b"\0abc"[..], "\0abc", false),
+            ("é".as_bytes(), "é", false),
+            ("\0é".as_bytes(), "\x0000c3a9", true),
+            (b"\xff", "\0ff", true),
+        ] {
+            let (joined, encoded) = join_member_name(&storage, "日本.a", raw, None);
+            assert_eq!(joined, format!("日本.a({name})"));
+            assert_eq!(encoded, native);
+        }
+    }
+
+    #[test]
     fn member_identity_preserves_name_and_distinguishes_offsets() {
         let storage = LinkStorage::default();
-        assert_eq!(join_member_name(&storage, "lib.a", "same.o", None), "lib.a(same.o)");
+        assert_eq!(join_member_name(&storage, "lib.a", b"same.o", None), ("lib.a(same.o)", false));
         for offset in [0, 9, 10, 999, usize::MAX] {
-            assert_eq!(
-                join_member_name(&storage, "lib.a", "日本.rmeta", Some(HeaderOffset(offset))),
-                format!("lib.a(at {offset}:日本.rmeta)")
-            );
-            let unique = join_member_name(&storage, "lib.a", "日本.rmeta", Some(HeaderOffset(offset)));
+            let (unique, native) =
+                join_member_name(&storage, "lib.a", "日本.rmeta".as_bytes(), Some(HeaderOffset(offset)));
+            assert_eq!(unique, format!("lib.a(at {offset}:日本.rmeta)"));
+            assert!(!native);
             assert_eq!(display_name(unique), "lib.a(日本.rmeta)");
         }
         for name in ["main.o", "lib.a(md.o)", "(at x:y)", "a(at 1:b", "(at :b)"] {
@@ -689,10 +712,10 @@ mod tests {
     #[test]
     fn long_name_reference_ignores_what_follows_the_digits() {
         let names = b"init/main.o/\ninit/version.o/\n";
-        assert_eq!(member_name(b"/0              ", names).unwrap(), "init/main.o");
-        assert_eq!(member_name(b"/13            /", names).unwrap(), "init/version.o");
+        assert_eq!(bald_ar::gnu_member_name(b"/0              ", names).unwrap(), &b"init/main.o"[..]);
+        assert_eq!(bald_ar::gnu_member_name(b"/13            /", names).unwrap(), &b"init/version.o"[..]);
         // A reference past the end of the table is still an error.
-        assert!(member_name(b"/9999           ", names).is_err());
+        assert!(bald_ar::gnu_member_name(b"/9999           ", names).is_none());
     }
 }
 
