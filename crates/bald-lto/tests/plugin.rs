@@ -38,6 +38,14 @@ fn independent_plugin_abi_descriptors_and_failure_cleanup() {
             &[],
             None,
         );
+        // Static musl has no dynamic loader. Repeated failures must release
+        // the session and leave the process descriptor count unchanged.
+        if cfg!(all(target_env = "musl", target_feature = "crt-static")) {
+            let error = result.err().expect("static musl cannot load a plugin");
+            assert!(error.to_string().starts_with(&format!("cannot dlopen LTO plugin {}:", library.display())));
+            assert_eq!(fd_count(), before);
+            continue;
+        }
         if mode == 5 {
             assert!(result.is_err());
             #[cfg(target_env = "gnu")]
