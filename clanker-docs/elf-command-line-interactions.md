@@ -874,8 +874,16 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   checks and numeric conversion happen later.
 * [The driver](../verification/aeneas/CliParserRefines.lean) separates PE
   selection from grammar, LLD semantics, ELF syntax, script lookup and
-  GNU PE word size. The scan proof checks the initial grammar and the
-  Darwin override given the program identity, PE bit and marker result.
+  GNU PE word size. Only an invocation as `ld` without a PE selection
+  can switch to Mach-O through the [Darwin scan](../verification/aeneas/CliDarwinRefines.lean).
+  [The spelling check](../verification/aeneas/CliDarwinMarker.lean)
+  recognizes eleven exact names and dashed names ending in `_version_min`.
+  The prefilter can skip the scan when there is no such spelling.
+  Otherwise [a marker must be an option head at the same index](../verification/aeneas/CliDarwinHeads.lean)
+  in both interpretations. For example, the three values of
+  `-sectcreate -arch -bundle -dylib` do not trigger the override.
+  An additional `-dead_strip` after them does. The cached Mach-O cursor
+  can skip over several candidate indices without missing a later head.
   [Emulation agreement](../verification/aeneas/CliEmulationRefines.lean)
   proves the two paths agree on PE for any normalized winner and
   default, including every non-PE name and a missing selector.
@@ -1026,10 +1034,10 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   and all three possible quoting requests. The model supplies the loop,
   reverse search and other startup controls.
   [The startup proof](../verification/aeneas/CliStartupRefines.lean)
-  puts the target choice and quoting scan on one argv. It supplies
+  puts the target choice, Darwin scan and quoting scan on one argv. It supplies
   the UTF-8 conversion and separator proof and uses the selected
   grammar to skip operands. It covers the inference path for a given
-  program, fallback and Darwin marker, with no Wasm override.
+  program and fallback, with no Wasm override.
 * [Response table verification](../verification/aeneas/CliTableRefines.lean) checks
   the initializer loop and lookup for every byte in both POSIX dialects.
   The native replay also compares all 512 entries. [Transition verification](../verification/aeneas/CliBytesRefines.lean)
@@ -1042,9 +1050,8 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
 
 These proofs cover individual decisions and specified compositions.
 The check preserves the translated Rust bodies and parameterizes external
-types for paths, input kinds, native argv and errors. It takes the Darwin
-marker scan and [table searches](../verification/aeneas/CliArity/FunsExternal.lean)
-as parameters. These supply five nonempty packed tables, native extensions,
+types for paths, input kinds, native argv and errors. It takes the
+[table searches](../verification/aeneas/CliArity/FunsExternal.lean) as parameters. These supply five nonempty packed tables, native extensions,
 GNU name membership and operand counts, PE arity and the result of a PE
 spelling or abbreviation search.
 The combined proof explicitly

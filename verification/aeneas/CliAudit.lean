@@ -74,6 +74,8 @@ run_cmd do
       ``CliWidths.unwrap, ``CliWidths.gnu, ``CliWidths.order, ``CliWidths.amount,
       ``CliWidths.early, ``CliWidths.hasEquals, ``CliWidths.look, ``CliWidths.dispatch,
       ``CliWidths.realizes, ``CliStartup.realizes, ``CliStartup.separate, ``CliVisibleModes.production,
+      ``CliDarwin.atCut, ``CliDarwin.visible, ``CliDarwin.silent, ``CliDarwin.spelling,
+      ``CliDarwin.walk, ``CliDarwin.classify, ``CliStartup.detected, ``CliStartup.detected_iff,
       ``CliStartup.represents, ``CliStartup.separator, ``CliStartup.edges, ``CliStartup.decide,
       ``CliNumeric.identical, ``CliNumeric.ascii_edges, ``CliNumeric.splitDigits, ``CliNumeric.lookahead,
       ``CliCommon.Extracted.classify, ``CliCommon.Extracted.count, ``CliCommon.Extracted.owned,

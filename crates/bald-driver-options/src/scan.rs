@@ -255,12 +255,6 @@ impl<'a, 'arg> Options<'a, 'arg> {
     }
 
     /// Advance a monotone lookahead cursor to a possible group boundary.
-    fn reaches(&mut self, target: usize) -> bool {
-        let (reached, end) = Self::seek(self.args, self.driver, self.at, target);
-        self.at = end;
-        reached
-    }
-
     fn seek(args: &'a [&'arg str], driver: Driver, mut at: usize, target: usize) -> (bool, usize) {
         while at < target {
             let mut cursor = Self { args, at, driver };
@@ -574,18 +568,23 @@ fn choose<T>(
 }
 
 pub fn macho_options(args: &[&str]) -> bool {
-    let marker = bald_args_spelling::program::macho_option;
+    use bald_args_spelling::program::macho_option as marker;
     if !args.iter().any(|arg| marker(arg)) {
         return false;
     }
-    let mut ld = Options::new(args, Driver::Ld);
-    let mut macho = Options::new(args, Driver::Macho);
-    while ld.at < args.len() {
-        let head = ld.at;
+    // Both cursors move forward. A marker must be a head in both grammars.
+    let (mut at, mut macho) = (0, 0);
+    while at < args.len() {
+        let mut ld = Options { args, at, driver: Driver::Ld };
         let Some((arg, _)) = ld.next() else { break };
-        if marker(arg) && macho.reaches(head) {
-            return true;
+        if marker(arg) {
+            let (reached, end) = Options::seek(args, Driver::Macho, macho, at);
+            if reached {
+                return true;
+            }
+            macho = end;
         }
+        at = ld.at;
     }
     false
 }

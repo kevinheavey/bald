@@ -3,7 +3,7 @@ import CliDriver
 
 /-! The scanner can be verified without enumerating the option tables.
 The arity function may inspect the head and one following word.
-The Darwin marker test is abstracted separately. -/
+The marker scan is discharged in CliDarwinRefines. -/
 open Aeneas Aeneas.Std Result bald_driver_options
 namespace CliDriver.Extracted
 
@@ -32,7 +32,7 @@ theorem base (o : Origin) (pe : Bool) :
 theorem llvm_syntax (g : Grammar) : (driver g).llvm = ok (llvm g) := by
   cases g <;> rfl
 
-theorem selection {σ : Type} [scan.Darwin σ] (o : Origin) (args : Slice Str) (pe marker : Bool)
+theorem selection {σ : Type} [scan.Arity σ] (o : Origin) (args : Slice Str) (pe marker : Bool)
     (detected : scan.macho_options args = ok marker) :
     scan.selected_driver (origin o) args pe = ok (driver (grammar o pe marker)) := by
   cases o <;> cases pe <;> cases marker <;>

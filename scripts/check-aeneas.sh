@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=77e70d275f963e4c414ac3896ef3002a476f5b96
+pin=4d90eaabc88dd2a14a4bd115a326ed89b6862600
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -723,12 +723,13 @@ cli() {
         CliFilterRefines CliResolveRefines CliQuoteRefines
         CliWordsRefines CliSpelling CliJoined CliLongRefines CliCanonical CliShortOperand CliNormalize CliPrepare
         CliTrieEdge CliTrieExact CliTrieChoice CliTrieLookup CliTriePolicy CliSchema CliNativeExact
-        CliArityTables CliArityOrder CliArityPrefix CliArityRefines CliStartupRefines CliInfoRefines
+        CliArityTables CliArityOrder CliArityPrefix CliArityRefines
+        CliDarwin CliDarwinHeads CliDarwinMarker CliDarwinRefines CliStartupRefines CliInfoRefines
         CliMultipleRefines CliBracketRefines CliGroupCount CliArchiveRefines CliFinishRefines CliVisibleModes
         CliHeadRefines CliOperandRefines CliRouteRefines CliDispatchRefines
         CliJoinedRoute CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
-        --opaque crate::scan::operand_count --opaque crate::scan::macho_options \
+        --opaque crate::scan::operand_count --include bald_args_spelling::program::macho_option \
         --start-from '{impl core::iter::traits::iterator::Iterator for crate::scan::Options}::next' \
         --start-from crate::scan::Options::new --start-from crate::ProgramDriver::grammar \
         --start-from crate::Driver::llvm --start-from crate::scan::selected_driver \
@@ -845,12 +846,9 @@ class Payload (model : outParam Type) where\n  error : Type\nvariable {σ : Type
         s/^axiom anyhow\.Error : Type$/abbrev anyhow.Error := Payload.error/
 ' CliErrors.lean
     grep -Fxq 'axiom scan.operand_count : Driver → Str → Option Str → Result Std.Usize' CliScan.lean
-    grep -Fxq 'axiom scan.macho_options : Slice Str → Result Bool' CliScan.lean
     sed -i '
         /^axiom scan\.operand_count /c\
 class scan.Arity (model : outParam Type) where\n  count : Driver → Str → Option Str → Result Std.Usize\nvariable {σ : Type} [scan.Arity σ]\ndef scan.operand_count : Driver → Str → Option Str → Result Std.Usize := scan.Arity.count
-        /^axiom scan\.macho_options /c\
-class scan.Darwin (model : outParam Type) where\n  detect : Slice Str → Result Bool\nvariable {σ : Type} [scan.Darwin σ]\ndef scan.macho_options : Slice Str → Result Bool := scan.Darwin.detect
 ' CliScan.lean
     grep -Fxq 'axiom scan.visible_override : ProgramDriver → Slice Str → Bool → Result (Option Str)' CliScan.lean
     sed -i '

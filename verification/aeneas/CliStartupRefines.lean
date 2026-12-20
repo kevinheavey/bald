@@ -1,10 +1,12 @@
 import CliResolveRefines
 import CliQuoteRefines
 import CliArityRefines
+import CliDarwinRefines
 
 /-! Put the selector, the driver's grammar choice and the quoting pass
-on the same argv. Supply the remaining table searches and the Darwin marker. The
-composition models the driver-inference path without Wasm overrides. -/
+on the same argv. The Darwin override follows from the two grammars
+on those words. Supply the remaining table searches. The proof covers
+the driver-inference path without Wasm overrides. -/
 open Aeneas Aeneas.Std Result bald_driver_options
 open CliChoice.Extracted CliDriver CliDriver.Extracted CliNumeric
 open CliQuote.Extracted bald_response
@@ -80,19 +82,40 @@ theorem separate (d : Driver) : owns (coff d) (width CliWidths.table d) := by
   simp only [width, CliWidths.table, quoting _ w _ sep]
   decide +kernel
 
+def darwin (ws : List String) :=
+  CliDarwin.detect word (width CliWidths.table .Ld) (width CliWidths.table .Macho) ws
+
+theorem detected (ws : List String) (fits : ws.length ≤ Std.Usize.max) :
+    let _ : scan.Arity Unit := CliWidths.implementation
+    scan.macho_options (argsOf ws fits) = ok (darwin ws) := by
+  let _ : scan.Arity Unit := CliWidths.implementation
+  exact CliDarwin.classify word _ _ separator
+    (fun x y => ⟨_, realizes .Ld x y, rfl⟩)
+    (fun x y => ⟨_, realizes .Macho x y, rfl⟩) _ ws (by simp [argsOf])
+
+open CliGroups CliDarwin in
+/-- Both interpretations must expose the same word as a head at the
+same position. An equal spelling elsewhere cannot witness this fact. -/
+theorem detected_iff (ws : List String) (fits : ws.length ≤ Std.Usize.max) :
+    let _ : scan.Arity Unit := CliWidths.implementation
+    scan.macho_options (argsOf ws fits) = ok true ↔
+      ∃ k x, (k,x) ∈ indexed 0 (split (width CliWidths.table .Ld) ws).options ∧
+        (k,x) ∈ indexed 0 (split (width CliWidths.table .Macho) ws).options ∧
+        marker (word x) = true := by
+  simp only [detected, ok.injEq, darwin, visible]
+
 /-- The selected target determines the grammar used to skip operands.
 In particular a GNU PE option can own a quoting word that the initial
 GNU grammar would have treated as a separate flag. -/
 theorem decide (o : Origin) (fallback : Target) (ws : List String)
     (fits : ws.length ≤ Std.Usize.max) (valid : ∀ s ∈ ws, s.toByteArray.size ≤ Std.U32.max)
-    (darwin hostWindows msvc explicit gnu : Bool) (extra : String → Bool) :
+    (hostWindows msvc explicit gnu : Bool) (extra : String → Bool) :
     let _ : scan.Arity Unit := CliWidths.implementation
-    let _ : scan.Darwin Unit := ⟨fun _ => ok darwin⟩
     let _ : scan.Emulation Unit := engine
     let _ : bald_args_pe_gnu.Resolve Unit := common
     let args := argsOf ws fits
     let t := outcome o fallback (win o fallback word ws (width CliWidths.table ∘ driver))
-    let d := driver (grammar o t.isPe darwin)
+    let d := driver (grammar o t.isPe (darwin ws))
     let mode := CliQuote.setting (coff d) (width CliWidths.table d) ws
     (personality fallback).overridden (program o) args = ok (personality t) ∧
       (do
@@ -105,7 +128,6 @@ theorem decide (o : Origin) (fallback : Target) (ws : List String)
         ok (selected, start)) =
         ok (d, (CliQuote.initial hostWindows msvc explicit gnu mode).map syntaxOf id) := by
   let _ : scan.Arity Unit := CliWidths.implementation
-  let _ : scan.Darwin Unit := ⟨fun _ => ok darwin⟩
   let _ : scan.Emulation Unit := engine
   let _ : bald_args_pe_gnu.Resolve Unit := common
   let args := argsOf ws fits
@@ -115,8 +137,8 @@ theorem decide (o : Origin) (fallback : Target) (ws : List String)
     (fun g x y => ⟨_, realizes (driver g) x y, rfl⟩) edges
   refine ⟨parsed, ?_⟩
   dsimp only
-  rw [pe, bind_ok, selection o args _ darwin rfl, bind_ok]
-  let d := driver (grammar o (outcome o fallback (win o fallback word ws (width CliWidths.table ∘ driver))).isPe darwin)
+  rw [pe, bind_ok, selection o args _ (darwin ws) (detected ws fits), bind_ok]
+  let d := driver (grammar o (outcome o fallback (win o fallback word ws (width CliWidths.table ∘ driver))).isPe (darwin ws))
   have ready := bounded (coff d) word (width CliWidths.table d) (separate d) hostWindows msvc explicit gnu ws fits all extra
   have paired := congrArg (fun result => result >>= fun a => ok (d, a)) ready
   simpa only [Bind.bind, Aeneas.Std.bind_assoc, bind_ok] using paired
