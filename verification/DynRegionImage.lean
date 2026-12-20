@@ -1,3 +1,4 @@
+import IndexedList
 import DynRegionPhdr
 import DynScriptParse
 import DynFlowInput
@@ -200,7 +201,7 @@ def matchesFile (lld : Bool) (ds : List Decl) (r : Running) (b : ByteArray) :=
   let hs := headers lld [] ds r.os
   number b 32 8 == 64 && number b 54 2 == 56 && number b 56 2 == n &&
   Headers.reserve false n ≤ b.size &&
-  hs.enum.all (fun e => readHeader b e.1 == e.2) &&
+  hs.indexed.all (fun e => readHeader b e.1 == e.2) &&
   (sections b false).toOption.any (fun ss => r.os.all (placed ss))
 
 def verify (lld : Bool) (source : String) (obj disk : ByteArray) : Option (Input × Running) := do
@@ -227,9 +228,9 @@ theorem verified {lld : Bool} {src : String} {obj disk : ByteArray} {s : Input} 
     obtain ⟨⟨⟨⟨⟨v,w⟩,n⟩,size⟩,hs⟩,ss⟩ := chk
     refine ⟨⟨_,t,p⟩,q,n,v,w,?_,?_⟩
     · intro i hh read
-      have lt := (List.getElem?_eq_some.mp read).1
+      have lt := (List.getElem?_eq_some_iff.mp read).1
       rw [count_headers] at lt
-      exact ⟨hs (i,hh) (List.mem_enum_iff_getElem?.mpr read),Nat.le_trans (Headers.slot false lt).2.2 size⟩
+      exact ⟨hs (i,hh) (List.mem_indexed_iff_getElem?.mpr read),Nat.le_trans (Headers.slot false lt).2.2 size⟩
     · cases dec : sections disk false with
       | error _ => simp [dec,Except.toOption] at ss
       | ok out => exact ⟨out,rfl,by simpa [dec,Except.toOption] using ss⟩

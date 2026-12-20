@@ -12,7 +12,7 @@ structure Agree (s : Source) (left right : Output) : Prop where
   normalized : observations left = observations right
   targets : ∀ os, Trace s.input.regular s.input.archive os →
     ∀ a k, Active s os a → a.key = some k →
-    (⟨k,false⟩ ∈ os.bind Object.refs ∨ ordered os k ≠ []) →
+    (⟨k,false⟩ ∈ os.flatMap Object.refs ∨ ordered os k ≠ []) →
     ∃ d, Chosen (ordered os k) d ∧ (∀ e, Chosen (ordered os k) e → e = d) ∧
       Targets s left a d ∧ Targets s right a d
   exact : left.layout = right.layout → ∀ f ∈ left.image.fields,

@@ -56,15 +56,15 @@ theorem complete {fs : List Field} {present : Bool} {anchor : Nat} {e : Parsed}
   have h := (source_sound linked).1
   simp only [auditSource, audit, h] at linked
   by_cases accepted : certify b e (physical fs) present strict
-  · rw [if_pos accepted] at linked
+  · rw [ite_eq_left accepted] at linked
     cases linked
     have tag : e.relr.isSome = present := by
       have checks := accepted
       simp only [certify, Bool.and_eq_true, beq_iff_eq] at checks
       exact checks.1.1.1.1.2
     refine ⟨tag, ?_⟩
-    simp only [inspect, h, resolved, tag, fields, if_pos accepted]
-  · rw [if_neg accepted] at linked
+    simp only [inspect, h, resolved, tag, fields, ite_eq_left accepted]
+  · rw [ite_eq_right accepted] at linked
     contradiction
 
 def prediction (inputs : List ByteArray) : Except String (List Observation) :=

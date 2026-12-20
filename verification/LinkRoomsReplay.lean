@@ -110,7 +110,7 @@ private def bucket (s : String) : Option (Nat × Bucket) := do
 private def buckets (s : String) : Option (List (Nat × Bucket)) := do
   if s == "_" then return []
   guard (s.endsWith ";")
-  ((s.dropRight 1).splitOn ";").mapM bucket
+  ((s.dropEnd 1 |>.toString).splitOn ";").mapM bucket
 
 private def interpret (args : List String) : Option Trace := do
   let [n,a,skip,x,y,old,h,addr,p,z,new] := args | none
@@ -194,7 +194,7 @@ def growth (paths : List String) : IO Unit := do
   let mut old : Option Area := none
   for path in paths do
     let a ← IO.ofExcept (area (← IO.FS.readBinFile path))
-    let some t := parse (← stdin.getLine).trim | throw (IO.userError "missing table reservation")
+    let some t := parse (← stdin.getLine).trimAscii.toString | throw (IO.userError "missing table reservation")
     unless connects old a t do throw (IO.userError s!"unexpected table placement in {path}")
     if connects old {a with used := a.used+1} t || connects old {a with stop := a.stop+1} t ||
        connects old {a with table := a.table+1} t ||
@@ -219,7 +219,7 @@ def main (args : List String) : IO Unit := do
   repeat
     let line ← input.getLine
     if line.isEmpty then break
-    let some t := parse line.trim | throw (IO.userError s!"invalid observation {line}")
+    let some t := parse line.trimAscii.toString | throw (IO.userError s!"invalid observation {line}")
     unless check t do throw (IO.userError s!"allocation mismatch {line}")
     let wrong := if t.address.isSome then none else some 0
     if check {t with hit := !t.hit} || check {t with address := wrong} ||

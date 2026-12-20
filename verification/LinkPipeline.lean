@@ -206,14 +206,14 @@ theorem attempted {old : Option ByteArray} {a : Attempt} (ok : a.Valid old) :
     · unfold Attempt.outcome
       rw [finish_ok good a.change finished,finish_exact good]
       cases h : a.success <;> simp [Attempt.request,initial,h]
-    · rw [if_pos yes,←same]
+    · rw [ite_eq_left yes,←same]
       simp [Attempt.outcome,finish,staged,swap,initial,Attempt.request,empty,kept,installed]
   split
   · rename_i success
-    rw [if_pos success] at step
+    rw [ite_eq_left success] at step
     exact ⟨step,cert success,(a.calls.success (of_decide_eq_true success)).2.2.2.2.2⟩
   · rename_i failed
-    rw [if_neg failed] at step
+    rw [ite_eq_right failed] at step
     have bad : a.calls.runtime.getLast? ≠ some .success := by
       simpa [Attempt.success] using failed
     have rollback := (a.calls.failure started bad).1

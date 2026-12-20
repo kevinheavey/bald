@@ -36,14 +36,14 @@ private def probes (fs : List Field) : List String → Option (List Probe)
   | _ => none
 
 private def load (line : String) : IO (Image × Nat) := do
-  let row::meta := line.trim.splitOn " | " | throw (IO.userError "missing row")
+  let row::metadata := line.trimAscii.toString.splitOn " | " | throw (IO.userError "missing row")
   let path::tokens := row.splitOn " " | throw (IO.userError "missing image")
   let some (f::fs) := fields tokens | throw (IO.userError s!"missing fields for {path}")
-  let some ps := probes (f::fs) meta | throw (IO.userError s!"invalid probes in {path}")
+  let some ps := probes (f::fs) metadata | throw (IO.userError s!"invalid probes in {path}")
   let data ← IO.FS.readBinFile path
   let img : Image := ⟨data.size, f::fs, fun i => if h : i < data.size then data[i].toNat else 0⟩
   unless Valid img do throw (IO.userError s!"invalid layout or stale fields in {path}")
-  let checked := {img with fields := img.fields ++ (ps.bind Probe.extra).eraseDups}
+  let checked := {img with fields := img.fields ++ (ps.flatMap Probe.extra).eraseDups}
   unless Coherent checked ps do throw (IO.userError s!"inconsistent entry or thunk in {path}")
   return (img, (ps.map Probe.jump |>.eraseDups.filter (· != 0)).length)
 

@@ -100,7 +100,7 @@ private theorem writes_away (tag : Tagged z d s.bytes) (space : Reserved z d)
   let res := attempt 8 false (production 8) (reopen 8 false d s) (command 8 d r)
   suffices bound : ∀ w ∈ batch 8 false d r res.1.image.table res.2, Apart w.offset w.bytes.length (z.start + 16*i) 8 from
     fun w hw => bound w (List.mem_filter.mp hw).1
-  cases h : res.2 <;> try exact fun _ hw => absurd hw (List.not_mem_nil _)
+  cases h : res.2 <;> try exact fun _ hw => absurd hw List.not_mem_nil
   have size : Atomic (reopen 8 false d s) res := atomic _ _ _ _ _
   rw [Atomic, h] at size
   have last := publication_away tag keep i hi
@@ -203,7 +203,7 @@ theorem runRaw_exact (ok : check 8 m) (vis : Visible 8 false m s)
     have eq : (⟨s.bytes, true⟩ : Disk) = s := by
       cases s with
       | mk f b => exact congrArg (Disk.mk f) present.symm
-    simp only [Option.bind_eq_bind, Option.some_bind, eq]
+    simp only [Option.bind_eq_bind, Option.bind_some, eq]
     exact congrArg (fun x : Option (File × List Status) =>
       x.bind fun y => some (y.1, (FileHistory.step 8 false (layout m) s r).2 :: y.2)) tail
 

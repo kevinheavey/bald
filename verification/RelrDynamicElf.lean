@@ -1,3 +1,4 @@
+import IndexedList
 import RelrDynamic
 
 /-! File-backed x86-64 DSOs with SysV symbol counts and eager binding.
@@ -92,7 +93,7 @@ def exports (b : ByteArray) (bias : Nat) : Except String Scope := do
 
 def searchScope (providers : List (ByteArray × Nat)) : Except String Scope := do
   let scopes ← providers.mapM fun (b,bias) => exports b bias
-  return scopes.join
+  return scopes.flatten
 
 private def rows (b : ByteArray) (syms strs t : Table) (plt : Bool) (count : Nat) :
     Except String (List Op) := do
@@ -143,7 +144,7 @@ def parse (b : ByteArray) : Except String Image := do
   for op in ops do
     let some off := mapRange ss b.size op.site 8 | throw "unmapped site"
     need (metadata.all fun t => away off 8 (some t)) "site overlaps metadata"
-    need (ss.enum.any fun (i,s) => hit op.site s &&
+    need (ss.indexed.any fun (i,s) => hit op.site s &&
       number b (ph+i*56+4) 4 / 2 % 2 == 1) "site outside writable load"
   return ⟨mem,ops⟩
 

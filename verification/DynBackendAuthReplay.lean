@@ -1,3 +1,4 @@
+import IndexedList
 import DynBackendAuth
 open Relr Relr.Dynamic Backend Backend.Auth Portable Elf
 
@@ -22,7 +23,7 @@ private def probe (b : ByteArray) : IO Unit := do
             throw (IO.userError s!"AUTH relayout {i}")
           i := i+4
   for mask in [:16] do
-    let pairs := [(7,17),(7,17),(7,20),(5,4)].enum.filterMap fun (j,p) =>
+    let pairs := [(7,17),(7,17),(7,20),(5,4)].indexed.filterMap fun (j,p) =>
       if mask.testBit j then some p else none
     if number b i 1 != (pointer pairs 7).getD 0 then throw (IO.userError "canonical resolver")
     i := i+1

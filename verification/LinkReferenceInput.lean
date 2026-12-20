@@ -13,7 +13,7 @@ structure Request where
   setting : Option Nat := none
 
 private def ordinary (n : List Nat) (flags kind : Nat) : Bool :=
-  let name := String.mk (n.map Char.ofNat)
+  let name := String.ofList (n.map Char.ofNat)
   let family := fun (base : String) => name == base || name.startsWith (base ++ ".")
   match flags &&& 7, kind with
   | 6, 1 => family ".text"
@@ -112,13 +112,16 @@ theorem check_iff (r : Request) (b : ByteArray) :
     check r b = true ↔ ValidLink r b := by
   cases h : prepare r <;> simp [check,ValidLink,h,validate_iff]
 
+set_option maxRecDepth 4096 in
 theorem link_iff (r : Request) (b : ByteArray) :
     link r = .ok b ↔ ∃ j, prepare r = .ok j ∧ build j = some b := by
-  cases h : prepare r with
-  | error => simp [link,h,Bind.bind,Except.bind]
+  unfold link
+  generalize prepare r = result
+  cases result with
+  | error => simp [Bind.bind,Except.bind]
   | ok j =>
-    cases e : build j <;> simp [link,h,Bind.bind,Except.bind,e,pure,Except.pure]
-    all_goals rfl
+    simp only [Bind.bind,Except.bind,Except.ok.injEq,exists_eq_left']
+    cases build j <;> simp [pure, Except.pure]
 
 theorem link_correct {r : Request} {b : ByteArray} (ok : link r = .ok b) : ValidLink r b := by
   obtain ⟨j,h,w⟩ := (link_iff ..).mp ok

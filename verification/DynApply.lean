@@ -69,9 +69,12 @@ private theorem entry (dw : Bool) {symbols : List Symbol} {rs : List Request}
           exact False.elim (miss (List.mem_map.mpr ⟨z,hz,found.1⟩))
     rcases List.mem_cons.mp hr with rfl | inside
     · unfold bindings at *
-      cases e : r.expr.ref.bind (resolveWith dw symbols) <;>
-        simp [List.filterMap_cons, e, List.lookup, notIn]
-    · have ne : ([r.site] == [x.site]) = false := (beq_eq_false_iff_ne _ _).mpr (by
+      cases e : r.expr.ref.bind (resolveWith dw symbols) with
+      | none =>
+        simp only [List.filterMap_cons, e, Option.map_none]
+        exact notIn
+      | some v => simp only [List.filterMap_cons, e, Option.map_some, List.lookup, BEq.rfl]
+    · have ne : ([r.site] == [x.site]) = false := beq_eq_false_iff_ne.mpr (by
         intro eq
         exact miss (List.mem_map.mpr ⟨r,inside,(List.cons.inj eq).1⟩))
       have recEq := ih tail inside

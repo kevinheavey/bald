@@ -61,14 +61,14 @@ theorem offsetOf_first :
     cases h : segments.find? (hit p) with
     | none => simp
     | some s =>
-      obtain ⟨ok, pre, post, eq, prior⟩ := List.find?_eq_some.mp h
+      obtain ⟨ok, pre, post, eq, prior⟩ := List.find?_eq_some_iff_append.mp h
       simp only [hit, decide_eq_true_eq, Nat.lt_min] at ok
       simp only [Bool.not_eq_true'] at prior
       intro e
       exact ⟨pre, s, post, eq, prior, ok.1, ok.2.1, ok.2.2.1, ok.2.2.2, Option.some.inj e⟩
   · rintro ⟨pre, s, post, eq, prior, load, lo, hi, fit, tag⟩
     have f : segments.find? (hit p) = some s := by
-      apply List.find?_eq_some.mpr
+      apply List.find?_eq_some_iff_append.mpr
       exact ⟨by simp [hit, Nat.lt_min, load, lo, hi, fit], pre, post, eq, by simpa using prior⟩
     simp [offsetOf, f, tag]
 

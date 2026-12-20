@@ -174,9 +174,9 @@ theorem memory_virtual (ok : check w d) (be : Bool) (f : File) :
     memory w be (direct d) (virtual d f) = memory w be (layout d) f := by
   funext x
   simp only [memory, layout, direct, id_eq]
-  split
-  · exact field_virtual ok be f (by assumption)
-  · rfl
+  by_cases h : x ∈ d.fields
+  · simp [h,field_virtual ok be f h]
+  · simp [h]
 
 /-- The old table must have a translatable extent when its tags exist.
 Its contents need not be well formed. -/
@@ -196,7 +196,7 @@ theorem reopen_virtual (ok : check w d) (be : Bool) {s : Disk} (vis : Visible w 
     congrArg (fun xs => value (order be xs)) (read_virtual c.ok c.length _)
   simp only [reopen, image, tagA, tagN, memory_virtual ok]
   by_cases present : s.present
-  · simp only [if_pos present]
+  · simp only [ite_eq_left present]
     exact congrArg (fun table => State.mk ⟨table, memory w be (layout d) s.bytes⟩ s.present)
       (read_virtual c.ok (vis present) s.bytes)
   · simp [present]
@@ -374,7 +374,7 @@ theorem history_loader (hw : w = 4 ∨ w = 8) (ok : check w d) (be : Bool) (s : 
     FileHistory.history_loader hw (safe_of_check ok) be s plan valid covered start rs ready bias
   have agree := load_virtual ok be bias visible (by
     intro p hp
-    have pos := List.count_pos_iff_mem.mpr hp
+    have pos := List.count_pos_iff.mpr hp
     rw [counts] at pos
     split at pos
     · rename_i mem

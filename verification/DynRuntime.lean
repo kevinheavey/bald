@@ -3,7 +3,7 @@ import DynMixedElf
 /-! One virtual address space for all objects. Compute provider words before
 reading COPY sources. A lazy binding changes exactly one reserved slot. -/
 namespace Relr.Dynamic.Runtime
-open Store Elf Mixed
+open Store Elf Relr.Dynamic.Mixed
 
 inductive Action where
   | data (bytes : List Nat)
@@ -104,7 +104,7 @@ theorem provider {cs : List Cell} (safe : valid cs) (m : File)
     read (relocated m cs) c.site c.size = content m [] c := by
   have hs : valid (cs.filter ordinary) := by
     simp only [valid,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at safe ⊢
-    exact ⟨safe.1.sublist ((List.filter_sublist _).map _),
+    exact ⟨safe.1.sublist (List.filter_sublist.map _),
       fun x hx y hy => safe.2 x (List.mem_filter.mp hx).1 y (List.mem_filter.mp hy).1⟩
   exact scheduled hs (List.Perm.refl _) _ _ _ _ (List.mem_filter.mpr ⟨hc,ho⟩)
 
@@ -170,8 +170,11 @@ theorem bind {cs : List Cell} (safe : valid cs) (m : File) (h : List Call)
       simp [content, first,List.find?_append,show h.find? (fun x => x.site == e.site) = none from fresh]
     · have sep := (List.all_eq_true.mp (List.all_eq_true.mp
         (Bool.and_eq_true _ _ |>.mp safe).2 c hm) _ hc)
-      simp [same,Cell.size] at sep
-      rw [unchanged _ _ _ (by simp; unfold Cell.size at hhi; omega),point,point]
+      have room : c.site + c.size ≤ e.site ∨ e.site + 8 ≤ c.site := by
+        rcases (Bool.or_eq_true ..).mp sep with eq | h
+        · exact False.elim (same (eq_of_beq eq))
+        · exact of_decide_eq_true h
+      rw [unchanged _ _ _ (by simp; omega),point,point]
       have eq : first c.site (h ++ [e]) = first c.site h := by
         simp [first,List.find?_append,Ne.symm same]
       simp only [content,eq]

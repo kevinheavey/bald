@@ -22,7 +22,7 @@ def scan (key : Nat → Mir.Key) : List Mir.Key → List Group → List Nat
 theorem hit_exact (a b : Mir.Key) : Mir.hit a b ↔ a = b := by
   cases a
   cases b
-  simp [Mir.hit, and_assoc]
+  simp [Mir.hit]
 
 /-- Equality of the routed confirmation and length has to distinguish
 only the signatures actually present in this link. -/
@@ -56,9 +56,9 @@ theorem scan_exact (key : Nat → Mir.Key) (seen : List Nat) (gs : List Group)
       exact fun a ha b hb => distinct a (sub _ ha) b (sub _ hb)
     rw [scan, losers]
     by_cases h : g.signature ∈ seen
-    · rw [if_pos h, found.mpr h]
+    · rw [ite_eq_left h, found.mpr h]
       exact congrArg (g.sections ++ ·) (ih seen (smaller _ (fun _ m => .inl m)))
-    · rw [if_neg h, Bool.eq_false_iff.mpr (mt found.mp h)]
+    · rw [ite_eq_right h, Bool.eq_false_iff.mpr (mt found.mp h)]
       exact ih (g.signature::seen) (smaller _ (by simp [or_comm]))
 
 /-- The union of independent shard masks equals a serial mask. A stable
@@ -70,7 +70,7 @@ theorem shard_union (route : Nat → Nat) (seen : List Nat) (gs : List Group) (s
   | nil => simp [losers]
   | cons g gs ih =>
     by_cases mem : g.signature ∈ seen
-    · rw [losers, if_pos mem, List.mem_append, ih]
+    · rw [losers, ite_eq_left mem, List.mem_append, ih]
       constructor
       · rintro (m|⟨sh,m⟩)
         · exact ⟨route g.signature, by simp [losers,mem,m]⟩
@@ -81,7 +81,7 @@ theorem shard_union (route : Nat → Nat) (seen : List Nat) (gs : List Group) (s
         · simp [losers,h,mem] at m
           exact m.imp_right (fun h => ⟨sh,h⟩)
         · exact .inr ⟨sh, by simpa [h] using m⟩
-    · rw [losers, if_neg mem, ih]
+    · rw [losers, ite_eq_right mem, ih]
       apply exists_congr
       intro sh
       by_cases h : route g.signature = sh <;> simp [losers,h,mem]
@@ -105,10 +105,10 @@ theorem paint_exact (size s : Nat) (members : List Nat) :
     · by_cases tail : ∀ x ∈ ms, x < size
       · by_cases h : m = s
         · subst s
-          simp [paint, Mir.mark, ih, tail, bound, Nat.not_le_of_lt bound]
-          rw [if_pos tail, if_pos tail]
+          simp [paint, Mir.mark, ih, bound, Nat.not_le_of_lt bound]
+          rw [ite_eq_left tail, ite_eq_left tail]
           rfl
-        · simp [paint, Mir.mark, ih, tail, bound, Nat.not_le_of_lt bound, h, Ne.symm h]
+        · simp [paint, Mir.mark, ih, bound, Nat.not_le_of_lt bound, h, Ne.symm h]
       · simp [paint, Mir.mark, ih, tail, bound, Nat.not_le_of_lt bound]
     · simp [paint, Mir.mark, ih, bound, Nat.le_of_not_gt bound]
 
@@ -142,7 +142,7 @@ theorem losing_union (key : Nat → Mir.Key) (gs : List Group)
   have sub (a : Nat) (m : a ∈ (stream key gs sh).map Group.signature) :
       a ∈ gs.map Group.signature := by
     obtain ⟨g,h,rfl⟩ := List.mem_map.mp m
-    exact List.mem_map_of_mem _ (List.mem_filter.mp h).1
+    exact List.mem_map_of_mem (List.mem_filter.mp h).1
   have e := scan_exact key [] (stream key gs sh)
     (fun a ha b hb => distinct a (sub _ ha) b (sub _ hb))
   unfold losing
@@ -153,7 +153,7 @@ theorem losing_union (key : Nat → Mir.Key) (gs : List Group)
 losing rows, for example by sorting them on file index. -/
 def fileMask (count : Nat) (sizes : Nat → Nat) (shards : Nat → List Nat) (s : Nat) :=
   paint (sizes (s / 65536)) (s % 65536)
-    (membersAt (s / 65536) ((List.range count).bind shards))
+    (membersAt (s / 65536) ((List.range count).flatMap shards))
 
 theorem mask_exact (key : Nat → Mir.Key) (gs : List Group)
     (distinct : Distinct key (gs.map Group.signature))
@@ -161,8 +161,8 @@ theorem mask_exact (key : Nat → Mir.Key) (gs : List Group)
     (sizes : Nat → Nat) (bounds : ∀ m, Masked [] gs m → m % 65536 < sizes (m / 65536))
     (shards : Nat → List Nat) (order : ∀ sh, (shards sh).Perm (losing key gs sh)) (s : Nat) :
     fileMask count sizes shards s = some (decide (s ∈ losers [] gs)) := by
-  have all (m : Nat) : m ∈ (List.range count).bind shards ↔ m ∈ losers [] gs := by
-    rw [List.mem_bind, losers_exact, ← losing_union key gs distinct]
+  have all (m : Nat) : m ∈ (List.range count).flatMap shards ↔ m ∈ losers [] gs := by
+    rw [List.mem_flatMap, losers_exact, ← losing_union key gs distinct]
     constructor
     · rintro ⟨sh,_,mem⟩
       exact ⟨sh,(order sh).mem_iff.mp mem⟩
@@ -173,22 +173,22 @@ theorem mask_exact (key : Nat → Mir.Key) (gs : List Group)
       | cons g tail =>
         have hit : g ∈ stream key gs sh := by simp [eq]
         obtain ⟨hgs, routed⟩ := List.mem_filter.mp hit
-        rw [← (beq_iff_eq _ _).mp routed]
+        rw [← beq_iff_eq.mp routed]
         exact route g hgs
-  have ok : ∀ x ∈ membersAt (s / 65536) ((List.range count).bind shards), x < sizes (s / 65536) := by
+  have ok : ∀ x ∈ membersAt (s / 65536) ((List.range count).flatMap shards), x < sizes (s / 65536) := by
     intro x hx
     obtain ⟨m,mem,rfl⟩ := List.mem_map.mp hx
     obtain ⟨msh,localId⟩ := List.mem_filter.mp mem
-    rw [← (beq_iff_eq _ _).mp localId]
+    rw [← beq_iff_eq.mp localId]
     exact bounds m ((losers_exact [] gs m).mp ((all m).mp msh))
-  rw [fileMask, paint_exact, if_pos ok]
+  rw [fileMask, paint_exact, ite_eq_left ok]
   simp only [member_local,all]
 
 -- A canonical representation of interned signatures for executable
 -- replay. scan_exact permits any non-aliasing actual key assignment.
 def intern (k : Nat) : Mir.Key := ⟨k % 16,k,0⟩
 
-def discardedMir (i : Input) := scan intern [] ((select i).bind Object.groups)
+def discardedMir (i : Input) := scan intern [] ((select i).flatMap Object.groups)
 
 theorem discarded_eq (i : Input) : discardedMir i = discarded i := by
   exact scan_exact intern [] _ (fun _ _ _ _ h => congrArg Mir.Key.confirm h)
@@ -196,17 +196,17 @@ theorem discarded_eq (i : Input) : discardedMir i = discarded i := by
 /-- The executable's discard predicate agrees with the sharded Rust
 mask under the routing, sort and index contracts. -/
 theorem discarded_mask (i : Input) (key : Nat → Mir.Key)
-    (distinct : Distinct key (((select i).bind Object.groups).map Group.signature))
-    (count : Nat) (route : ∀ g ∈ (select i).bind Object.groups, (key g.signature).shard < count)
-    (sizes : Nat → Nat) (bounds : ∀ m, Masked [] ((select i).bind Object.groups) m →
+    (distinct : Distinct key (((select i).flatMap Object.groups).map Group.signature))
+    (count : Nat) (route : ∀ g ∈ (select i).flatMap Object.groups, (key g.signature).shard < count)
+    (sizes : Nat → Nat) (bounds : ∀ m, Masked [] ((select i).flatMap Object.groups) m →
       m % 65536 < sizes (m / 65536))
     (shards : Nat → List Nat)
-    (order : ∀ sh, (shards sh).Perm (losing key ((select i).bind Object.groups) sh)) (s : Nat) :
+    (order : ∀ sh, (shards sh).Perm (losing key ((select i).flatMap Object.groups) sh)) (s : Nat) :
     fileMask count sizes shards s = some ((discardedMir i).contains s) := by
   rw [mask_exact key _ distinct count route sizes bounds shards order, discarded_eq]
   simp [discarded]
 
-def survivors (i : Input) := ((select i).bind Object.defs).filter fun d =>
+def survivors (i : Input) := ((select i).flatMap Object.defs).filter fun d =>
   !(discardedMir i).contains d.sectionId
 
 def rows (i : Input) (k : Nat) := (survivors i).filter fun d => d.key == k
@@ -225,7 +225,7 @@ theorem winner_exact (i : Input) : resolveMir i = lookup i := by
 def accepted (i : Input) : Bool :=
   (survivors i).all (fun d =>
     (LinkBinding.run LinkBindingRepair.policy (rows i d.key)).any fun s => !s.collision) &&
-  ((select i).bind Object.refs).all (fun r => r.weak || (resolveMir i r.key).isSome)
+  ((select i).flatMap Object.refs).all (fun r => r.weak || (resolveMir i r.key).isSome)
 
 theorem accepted_eq (i : Input) : accepted i = LinkBinding.accepted LinkBindingRepair.policy i := by
   simp only [accepted, LinkBinding.accepted, LinkBinding.winners, winner_exact, rows_eq,

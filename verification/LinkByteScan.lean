@@ -10,7 +10,7 @@ def scan (initial output : Nat → Nat) (touched : Nat → Bool) : Nat → Bool
 
 /-- Model zero extension when the output grows. -/
 private def byteAt (data : ByteArray) (p : Nat) : Nat :=
-  if h : p < data.size then (data.get ⟨p,h⟩).toNat else 0
+  if h : p < data.size then (data.get p h).toNat else 0
 
 def scanBytes (initial output : ByteArray) (touched : Nat → Bool) : Bool :=
   scan (byteAt initial) (byteAt output) touched output.size

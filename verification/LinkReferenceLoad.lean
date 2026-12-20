@@ -1,3 +1,4 @@
+import IndexedList
 import LinkReferenceBuild
 
 /-! Reopen the emitted ELF through the existing little-endian reader.
@@ -34,17 +35,18 @@ theorem programTable (cert : Executable j b) : loads b = programs j := by
   apply List.ext_getElem (by simp)
   intro i h hi
   let d := (programs j)[i]
-  have enum : (i,d) ∈ (programs j).enum := by
-    have ix : i < (programs j).enum.length := by simpa using hi
-    simpa only [List.getElem_enum] using List.getElem_mem _ _ ix
+  have enum : (i,d) ∈ (programs j).indexed := by
+    have ix : i < (programs j).indexed.length := by simpa using hi
+    simpa only [List.getElem_indexed] using List.getElem_mem ix
   have vals : ∀ c ∈ programCells (64+i*56) d, number b c.pos c.width = c.val := by
     intro c m
     refine cert.1.2 c (List.mem_append_left _ (List.mem_append_right _ ?_))
-    exact List.mem_bind.mpr ⟨(i,d),enum,m⟩
+    exact List.mem_flatMap.mpr ⟨(i,d),enum,m⟩
   simp only [programCells,List.forall_mem_cons] at vals
   obtain ⟨kind,flags,off,va,_,fs,ms,al,_⟩ := vals
   simp only [List.getElem_map,List.getElem_range,readProgram,start,stride,header,
     show 3*8 = 24 from rfl,kind,flags,off,va,fs,ms,al]
+  rfl
 
 theorem image_load (cert : Executable j b) (s : Slot) (mem : s ∈ slots j) :
     (⟨s.load,s.permissions,page⟩ : Program) ∈ loads b ∧
@@ -53,6 +55,6 @@ theorem image_load (cert : Executable j b) (s : Slot) (mem : s ∈ slots j) :
   obtain ⟨a,c,d⟩ := (layout_exact j).2.2 s mem
   refine ⟨?_,address cert.2.placed mem,c,a,d⟩
   rw [programTable cert]
-  exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem _ mem))
+  exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem mem))
 
 end LinkReference

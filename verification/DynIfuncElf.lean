@@ -1,3 +1,4 @@
+import IndexedList
 import DynIfunc
 import DynObject
 
@@ -26,7 +27,7 @@ def Image.entries (o : Image) : Exports :=
 def Image.mem (o : Image) := memory o.src o.dir
 
 private def access (b : ByteArray) (ss : List Segment) (addr bit : Nat) :=
-  ss.enum.any fun (i,s) => Mapping.hit addr s &&
+  ss.indexed.any fun (i,s) => Mapping.hit addr s &&
     (number b (number b 32 8 + i*56+4) 4).testBit bit
 
 private def valid (src : Source) (d : DynDir) (v : Versions) (i : Nat) (s : DynSym) :=
@@ -60,7 +61,7 @@ private def image (src : Source) : Except String {o : Image // o.src = src} := d
         match hv : versions b d.ss d.ts d.strs count with
         | .error e => throw e
         | .ok v =>
-          need (raw.enum.all fun (i,s) => valid src d v i s) "invalid IFUNC symbol"
+          need (raw.indexed.all fun (i,s) => valid src d v i s) "invalid IFUNC symbol"
           let syms := symbolsOf src d v raw
           need (decide (syms.map (fun s => (s.name,s.versionName,s.defined))).Nodup)
             "ambiguous symbol type"
@@ -125,7 +126,7 @@ private def group (root : Image) (libs : List Image) :=
       libs.any fun o => o.dir.soname == n && o.vers.definitions.contains v) &&
     root.vers.weakRequirements.all (fun (n,_) => root.dir.needed.contains n)
 
-def scope (root : Image) (libs : List Image) := (root::libs).bind Image.entries
+def scope (root : Image) (libs : List Image) := (root::libs).flatMap Image.entries
 
 structure Certificate (src : Source) (deps : List Source) (returns : Returns) where
   root : Image
@@ -165,7 +166,7 @@ theorem origin (c : Certificate src deps returns) {s : Symbol} {kind : Nat}
     (h : (s,kind) ∈ scope c.root c.libs) :
     ∃ o ∈ c.root::c.libs, ∃ i raw, o.raw[i]? = some raw ∧
       s = interpret o.src o.dir o.vers i raw ∧ kind = raw.info % 16 := by
-  obtain ⟨o,ho,hs⟩ := List.mem_bind.mp h
+  obtain ⟨o,ho,hs⟩ := List.mem_flatMap.mp h
   obtain ⟨i,_,hit⟩ := List.mem_filterMap.mp hs
   cases m : o.raw[i]? with
   | none => simp [m] at hit

@@ -50,7 +50,7 @@ theorem base (c : Nat) : (partition cat xs c).length = (lower cat xs c).length :
 
 theorem starts (cs : List (List α)) (c : Nat) :
     ((cs.map fun chunk => (bucket cat chunk c).length * Mir.countStep).foldr Nat.add 0) =
-      (bucket cat cs.join c).length := by
+      (bucket cat cs.flatten c).length := by
   induction cs with
   | nil => rfl
   | cons a cs ih =>
@@ -77,7 +77,7 @@ theorem chunk_position (all : List α) (prior : List (List α)) (within : List �
     (partition cat all c).length +
       (prior.map fun chunk => (bucket cat chunk c).length * Mir.countStep).foldr Nat.add 0 +
       (bucket cat within c).length * Mir.scatterStep =
-    position cat all (prior.join ++ within) c := by
+    position cat all (prior.flatten ++ within) c := by
   rw [starts,base]
   simp [Mir.scatterStep,position,bucket,Nat.add_assoc]
 

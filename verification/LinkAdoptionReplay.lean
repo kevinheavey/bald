@@ -39,7 +39,7 @@ def main : IO Unit := do
   repeat
     let line ← stream.getLine
     if line.isEmpty then break
-    let [some r,some image,some count,some bytes] := (line.trim.splitOn " ").map String.toNat?
+    let [some r,some image,some count,some bytes] := (line.trimAscii.toString.splitOn " ").map String.toNat?
       | throw (IO.userError "malformed movement budget record")
     unless r ≤ 1 && Mir.objects image (r == 1) == count && Mir.bytes image (r == 1) == bytes do
       throw (IO.userError s!"production movement limits differ at {image}")

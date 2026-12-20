@@ -21,7 +21,7 @@ def baseOf (j : Job) (p : Part) (out : FileInfo) : ResultOf Nat := do
       deferred := (sym,matchesName) :: deferred
       continue
     let [found] := matchesName
-      | throw s!"ambiguous or missing {String.mk (sym.name.map Char.ofNat)}"
+      | throw s!"ambiguous or missing {String.ofList (sym.name.map Char.ofNat)}"
     need (found.binding == sym.binding && found.value ≥ sym.value &&
       found.size == sym.size) "binding, size or address mismatch"
     let a := found.value - sym.value

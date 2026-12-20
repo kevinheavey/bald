@@ -44,7 +44,7 @@ private theorem ready {b : ByteArray} {fs : List Field} (ok : Allowed b.size fs)
   obtain ⟨f,mem,rfl⟩ := List.mem_map.mp hw
   have bound := (of_decide_eq_true (Bool.and_eq_true _ _ |>.mp (ok.1 f mem)).1).1
   refine ⟨by rw [Field.length]; exact bound,?_⟩
-  simpa only [serialize,List.append_nil] using
+  simpa only [Field.write,FileHistory.word,serialize,List.append_nil] using
     validBytes f.width false [f.kind.form.bits f.expression]
 
 variable {s : Source} {l : Layout} {base out : ByteArray}
@@ -59,7 +59,7 @@ theorem emission :
   · rw [Bool.and_eq_true] at legal
     simp only [Feasible,← valid_exact,← and_assoc]
     unfold emit
-    rw [guard,if_neg (fun h => legal ((Bool.and_eq_true _ _).mp h))]
+    rw [guard,ite_eq_right (fun h => legal ((Bool.and_eq_true _ _).mp h))]
     simp [legal, failure]
 
 /-- Complete for each feasible placement. This also characterizes refusal

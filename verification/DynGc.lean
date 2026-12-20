@@ -89,7 +89,7 @@ private theorem progress {g : Graph} {done q : List Nat} {x : Nat}
     rw [List.filter_filter]
     congr 1
     funext y
-    simp [fresh,Bool.and_comm]
+    by_cases h : y = x <;> simp [fresh,h]
   rw [eq,List.length_filter_lt_length_iff_exists]
   exact ⟨x,List.mem_filter.mpr ⟨seen (h.ready _ (List.mem_of_find?_eq_some next)),
     List.find?_some next⟩,by simp⟩
@@ -178,7 +178,7 @@ def probe (w bit : Nat) := (w &&& 2^bit) != 0
 
 theorem bitProbe (w i : Nat) : probe w i = w.testBit i := by
   by_cases h : w.testBit i
-  · have t : (w &&& 2^i).testBit i := by simp [Nat.testBit_and,h,Nat.testBit_two_pow]
+  · have t : (w &&& 2^i).testBit i := by simp [Nat.testBit_and,h]
     have nz : w &&& 2^i ≠ 0 := by intro hz; simp [hz] at t
     simp [probe,h,nz]
   · have zero : w &&& 2^i = 0 := by
@@ -186,7 +186,7 @@ theorem bitProbe (w i : Nat) : probe w i = w.testBit i := by
       intro j
       by_cases e : i = j
       · subst j; simp [Nat.testBit_and,h]
-      · simp [Nat.testBit_and,Nat.testBit_two_pow,e]
+      · simp [Nat.testBit_and,e]
     simp [probe,h,zero]
 
 def testSet (observed current bit : Nat) :=

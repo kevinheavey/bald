@@ -9,7 +9,7 @@ namespace Relr.Dynamic.Incremental
 def normalized (t : Table) : Table := t.map fun e => (e.1 % 32768,e.2)
 
 theorem masked (raw : Nat) : Mir.reuse raw = raw % 32768 :=
-  Nat.and_pow_two_is_mod raw 15
+  Nat.and_two_pow_sub_one_eq_mod raw 15
 
 private theorem scan (t : Table) (n : Nat) (base : 2 ≤ n) :
     (t.map Prod.fst).foldl Mir.scan n = max n (next (normalized t)) := by
@@ -88,7 +88,7 @@ including requirements that are pruned after the final allocation. -/
 theorem reserve_fast {p : Image} {r : Revision} (ok : fast p r) :
     ∃ t, reserve p.table r.keys = some t ∧
       t.filter (fun e => decide (e.2 ∈ r.keys)) = (publish p r).table := by
-  rw [publish,if_pos ok]
+  rw [publish,ite_eq_left ok]
   have top : next (extend p.table r.keys) < 32768 :=
     of_decide_eq_true (Bool.and_eq_true _ _ |>.mp ok).2
   refine ⟨extend p.table r.keys,?_,rfl⟩
@@ -100,7 +100,7 @@ theorem reserve_fast {p : Image} {r : Revision} (ok : fast p r) :
       have lt : next (require t k) < 32768 := Nat.lt_of_le_of_lt (monotone (require t k) ks) top
       by_cases h : k ∈ keys t
       · simp [appendKey,require,h]
-      · rw [require,if_neg h,advanced] at lt
+      · rw [require,ite_eq_right h,advanced] at lt
         have lim : next t + 1 < 32768 := Nat.lt_of_le_of_lt (Nat.le_max_right _ _) lt
         simp [appendKey,require,h,Mir.allocate,lim]
     rw [reserve,step]

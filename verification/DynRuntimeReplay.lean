@@ -1,3 +1,4 @@
+import IndexedList
 import DynKernelGroup
 import DynRuntimeTls
 import DynLifetimeRuntime
@@ -38,11 +39,11 @@ private def checkTrace (exe p1 p2 leaf trace : ByteArray) (mode : Policy) : Exce
   let tp := u 0
   let targets := [← implementation a 1,← implementation b 2]
   let answers := fun (_ : Nat) r => if targets.contains (r+8) then r+8 else 0
-  let place := fun name => let i := e.dir.needed.indexOf name; some (i+1,16*(i+1))
+  let place := fun name => let i := e.dir.needed.idxOf name; some (i+1,16*(i+1))
   let cfg : Config := ⟨mode,false,answers,tp,place,0⟩
   let g ← check cfg e [l,b,a]
   if g.names != [e.dir.soname] ++ e.dir.needed ++ [l.dir.soname] ||
-      g.batches.join.length != 15 then throw "incomplete diamond"
+      g.batches.flatten.length != 15 then throw "incomplete diamond"
   let tls := Tls.initialMemory (fun _ => 0) (← g.blocks)
   let initial := g.mem []
   let items ← lifetimePlan g [] true
@@ -56,11 +57,11 @@ private def checkTrace (exe p1 p2 leaf trace : ByteArray) (mode : Policy) : Exce
   let events := (calls ++ calls.reverse).map fun s => Call.mk s answers
   if !Kernel.accept g.os then throw "mixed mappings overlap or overflow"
   let vm := Kernel.project g.os (Kernel.plan g.os).reverse (fun _ => none)
-  let final := loaded vm g.batches.join (if cfg.policy == .noCache then [] else events)
+  let final := loaded vm g.batches.flatten (if cfg.policy == .noCache then [] else events)
   let mut leafBias := 0
   let mut pointers := []
   let mut expected := [tp,ctor,dtor,1]
-  for (i,d) in [a,b].enum do
+  for (i,d) in [a,b].indexed do
     let n := i+1
     let site ← one e s!"choose{n}" 7
     let cp ← one e s!"item{n}" 5
@@ -69,7 +70,7 @@ private def checkTrace (exe p1 p2 leaf trace : ByteArray) (mode : Policy) : Exce
     pointers := pointers ++ [Elf.peek 8 tls (addr+8)]
     let after := g.mem (events.take (if calls.head? == some site then 1 else 2))
     let target ← implementation d n
-    let some cell := g.batches.join.find? (fun c => c.site == site)
+    let some cell := g.batches.flatten.find? (fun c => c.site == site)
       | throw "missing jump slot"
     let actual ← match cell.action with
       | .jump _ (some p) => pure (p.value answers site)

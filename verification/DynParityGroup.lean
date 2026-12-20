@@ -1,3 +1,4 @@
+import IndexedList
 import DynParity
 
 /-! Whole graph linking. Every demand history produces a group memory
@@ -112,7 +113,7 @@ def batch (cfg : Config) (os : List Image) (mods : Modules) (h : List Runtime.Ca
   let rs ← inputRows o
   rs.mapM (build cfg os mods o h)
 
-def cells (batches : List (List Job)) := batches.join.map Job.cell
+def cells (batches : List (List Job)) := batches.flatten.map Job.cell
 
 def nonalias (cs : List Runtime.Cell) :=
   cs.all fun c => cs.all fun d =>
@@ -189,7 +190,7 @@ def dispatch (cfg : Config) (o : Image) (h : List Runtime.Call) (e : Runtime.Cal
 in no-cache mode, where the ELF slot is left pointing at the trampoline. -/
 def invoke (s : Snapshot g h) (e : Runtime.Call) :
     Except String (Nat × Snapshot g (h ++ [e])) := do
-  let candidates := (g.os.zip s.jobs).bind fun (o,js) =>
+  let candidates := (g.os.zip s.jobs).flatMap fun (o,js) =>
     js.filterMap fun j => match j.intent with
       | .call (some p) =>
         if j.cell.site == e.site then some (dispatch cfg o h e p) else none
@@ -227,7 +228,7 @@ def executable (o : Image) (address : Nat) : Bool :=
   let u := uint o.src.bytes o.hdr.arch.be
   let ph := u (24+w) w
   let a := if o.hdr.machine == 40 then address-address%2 else address
-  o.hdr.dir.ss.enum.any fun (i,x) =>
+  o.hdr.dir.ss.indexed.any fun (i,x) =>
     x.kind == 1 && o.src.bias+x.vaddr ≤ a && a < o.src.bias+x.vaddr+x.memsz &&
       (u (ph + (if w == 4 then i*32+24 else i*56+4)) 4).testBit 0
 

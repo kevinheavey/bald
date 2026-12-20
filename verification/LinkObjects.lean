@@ -1,3 +1,4 @@
+import IndexedList
 import LinkPlan
 import RelrObjects
 
@@ -155,7 +156,7 @@ def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) : Res
     let (sites,extra) ← sitesOf mode idx b f sec id
     sizes := extra.reverse ++ sizes
     -- Retain st_info, sh_name and sh_addralign for fresh construction.
-    let symbols := f.symbols.toList.enum.filterMap fun (k,sym) =>
+    let symbols := f.symbols.toList.indexed.filterMap fun (k,sym) =>
       if sym.sect == sec.index && !sym.name.isEmpty then
         some (sym,bytes b (table.start + k*24 + 4))
       else none
@@ -177,7 +178,7 @@ structure Job where
 
 def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode := .certificate) :
     ResultOf (Input × List Part) := do
-  let units ← (reg ++ arc).enum.mapM fun (j,b) => unitFile j b mode
+  let units ← (reg ++ arc).indexed.mapM fun (j,b) => unitFile j b mode
   let objs := units.map UnitFile.object
   -- Section zero is reserved for optional absolute assignments.
   let extra : List Object := match setting with
@@ -188,7 +189,7 @@ def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode :=
   -- identity. Without one, membership by Object equality could alias an
   -- unrelated regular file consisting solely of literals.
   need (i.archive.all fun o => !o.defs.isEmpty) "empty archive index member"
-  return (i, units.bind UnitFile.parts)
+  return (i, units.flatMap UnitFile.parts)
 
 def parseInputs (reg arc : List ByteArray) (gc : Bool) (setting : Option Nat)
     (mode : ReadMode := .certificate) : ResultOf Job := do

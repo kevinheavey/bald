@@ -149,12 +149,43 @@ def outcome (x : Visit) (b : Bank) (cur : Nat) (below inside : Bool) : Nat × Bo
 
 def place (b : Bank) (cur : Nat) (x : Visit) := outcome x b cur (x.below b) (x.inside b)
 
-set_option maxHeartbeats 2000000 in
+/-- From block 11, even the longest advancing path stops within 13 steps.
+The incoming diagnostic bit is independent of the cursor update. -/
+private theorem suffix (x : Visit) (b : Bank) (cur : Nat) (below inside reported : Bool)
+    (extra : Nat) :
+    let n := nextCursor x cur inside
+    observe (steps (machine x b below inside) program (13+extra)
+      (.pending 11 {cursor := cur,reported := reported})) =
+      some (n,reported || decide (b.stop < n)) := by
+  have done :
+      let n := nextCursor x cur inside
+      observe (steps (machine x b below inside) program 13
+        (.pending 11 {cursor := cur,reported := reported})) =
+        some (n,reported || decide (b.stop < n)) := by
+    obtain ⟨_,_,advance,ov,lld⟩ := x
+    cases advance
+    · cases lld <;> rfl
+    · cases lld
+      · cases ov <;> rfl
+      · cases inside
+        · rfl
+        · cases ov <;> rfl
+  rw [Rust.compose]
+  generalize steps _ _ 13 _ = r at done ⊢
+  cases r <;> simp only [observe,Rust.finished] at done ⊢ <;> first | contradiction | exact done
+
 theorem transition (x : Visit) (b : Bank) (cur : Nat) (below inside : Bool) :
     observe (steps (machine x b below inside) program 32 (.pending 0 {cursor := cur})) =
       some (outcome x b cur below inside) := by
-  obtain ⟨_,_,advance,ov,lld⟩ := x
-  cases lld <;> cases below <;> cases advance <;> cases ov <;> cases inside <;> rfl
+  obtain ⟨start,size,advance,ov,lld⟩ := x
+  cases lld
+  · cases below
+    · rw [Rust.compose _ _ 2 30]
+      exact suffix ⟨start,size,advance,ov,false⟩ b cur false inside false 17
+    · rw [Rust.compose _ _ 11 21]
+      exact suffix ⟨start,size,advance,ov,false⟩ b cur true inside true 8
+  · rw [Rust.compose _ _ 1 31]
+    exact suffix ⟨start,size,advance,ov,true⟩ b cur below inside false 18
 
 theorem compiled {src : String} (ok : Rust.decode src signature dictionary = some program)
     (b : Bank) (cur : Nat) (x : Visit) :
@@ -176,7 +207,7 @@ theorem fits {b : Bank} {cur : Nat} {x : Visit} {n : Nat}
     x.start+x.size ≤ b.stop ∧ (x.lld = false → b.origin ≤ x.start) := by
   obtain ⟨rfl,lo,bound⟩ := clean.mp h
   refine ⟨?_,lo⟩
-  simp only [nextCursor,advance,if_true,sat,Nat.min_eq_right endOk] at bound
+  simp only [nextCursor,advance,ite_true,sat,Nat.min_eq_right endOk] at bound
   split at bound <;> omega
 
 /-- Both kinds of diagnostic remain recorded even across a later rewind.

@@ -105,7 +105,7 @@ theorem refs (d : Library) (q : Query) :
   | cons x xs ih =>
     rw [List.findSome?_cons,List.find?_cons]
     unfold refResult at *
-    cases e : Select.Mir.accept x.needed (x.name == q.name) x.kind <;> simp [e,ih]
+    cases e : Select.Mir.accept x.needed (x.name == q.name) x.kind <;> simp [ih]
 
 structure VerState where
   pos : Option Nat := none

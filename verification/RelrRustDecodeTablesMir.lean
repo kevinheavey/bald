@@ -1,4 +1,4 @@
--- Standalone contract for the Lean 4.12 history proofs. See scripts/check-relr-aeneas.sh.
+-- Standalone contract for the history proofs. See scripts/check-relr-aeneas.sh.
 import RelrRustDecodeMir
 
 namespace Relr.RustTables

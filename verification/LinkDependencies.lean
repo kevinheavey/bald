@@ -84,7 +84,7 @@ theorem dependencies_required {v : Invocation} {cmd : LinkConfig.Command} {i : I
     | some path =>
       cases r : v.file path with
       | ok b => simp [r]
-      | error e => simp [sc,r,Option.mapM,Bind.bind,Except.bind] at read
+      | error e => simp [sc,r,Option.mapM,Functor.map,Except.map] at read
   simp only [List.forall_mem_append]
   cases arc : cmd.archive with
   | none =>

@@ -39,10 +39,10 @@ private def frame (data : List ByteArray) (out : ByteArray) (lines : Lines) (lld
 
 private def indexFor (f : Files) : Index :=
   let fp := fun n => (n % 3,0,0)
-  let meta := fun i => ((f.objects[i]?.map LinkClosure.names).getD []).map fp
+  let metadata := fun i => ((f.objects[i]?.map LinkClosure.names).getD []).map fp
   -- Every index hash collides. Exact name confirmation must still
   -- exclude the untouched third file.
-  ⟨f.objects,meta,fun i => f.edited.contains i,fp,fun _ => 0,fun _ => false⟩
+  ⟨f.objects,metadata,fun i => f.edited.contains i,fp,fun _ => 0,fun _ => false⟩
 
 private def scan (lines : Lines) (p : Attempt) (seen : List Nat) : ResultOf Unit := do
   let actual ← (rows lines "scan").mapM fun r => do
@@ -131,7 +131,7 @@ def main (args : List String) : IO Unit := do
   for n in [:5] do
     let out ← IO.FS.readBinFile (root / s!"{n}.elf")
     let data := [caller,← IO.FS.readBinFile (root / s!"{n}.o"),extra]
-    let lines := (← IO.FS.lines (root / s!"{n}.log")).toList.map fun s => s.trim.splitOn " "
+    let lines := (← IO.FS.lines (root / s!"{n}.log")).toList.map fun s => s.trimAscii.toString.splitOn " "
     let b ← IO.ofExcept (frame data out lines (driver == "ld.lld"))
     if let some (a,old,headerBytes,files) := prior then
       IO.ofExcept (check a b old out headerBytes files data lines)

@@ -98,7 +98,7 @@ private def observe (client provider : ByteArray) (a b : Nat)
   let first ← checkedSlot root d relocated "invokeA"
   let second ← checkedSlot root d relocated "invokeB"
   let sites := [first,second]
-  if second != first+8 || g.batches.join.length != (if race then 7 else 11) ||
+  if second != first+8 || g.batches.flatten.length != (if race then 7 else 11) ||
       lib.dir.needed != [] || !(← Runtime.records lib).isEmpty then throw "unexpected groups"
   if answers.length != (if race then 0 else 3) then throw "missing immediate jobs"
   let mut s := cold relocated
@@ -157,7 +157,7 @@ private def checkFile (dir : String) (line : String) : IO Unit := do
 
 def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "expected machine directory")
-  let cases := (← IO.FS.readFile s!"{dir}/cases").trim.splitOn "\n"
+  let cases := (← IO.FS.readFile s!"{dir}/cases").trimAscii.toString.splitOn "\n"
   if cases.length != 24 then throw (IO.userError "missing mode")
   for line in cases do checkFile dir line
   IO.println "Matched x86-64 instruction execution on 24 loads, 12 three-worker races, 96 init/fini callbacks, 120 calls and 96 controls"

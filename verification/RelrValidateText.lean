@@ -14,7 +14,7 @@ set_option maxRecDepth 6000
 private def layout (source decl fields : String) : IO Unit := do
   let [_, rest] := source.splitOn ("\n" ++ decl ++ " {\n") | throw (IO.userError decl)
   let body :: _ :: _ := rest.splitOn "\n}" | throw (IO.userError decl)
-  let actual := String.intercalate " " ((body.splitOn "\n").map String.trim)
+  let actual := String.intercalate " " ((body.splitOn "\n").map (·.trimAscii.toString))
   unless actual == fields do throw (IO.userError s!"unexpected fields in {decl}")
 
 run_cmd do
@@ -30,18 +30,18 @@ run_cmd do
 private def matchesName (expected name : String) : Bool := Id.run do
   let [pre, post] := expected.splitOn "@@" | return expected == name
   if !(name.startsWith pre && name.endsWith post) then return false
-  let coords := ((name.drop pre.length).dropRight post.length).splitOn ":"
-  return coords.length == 4 && coords.all fun s => s.trim.toNat?.isSome
+  let coords := ((name.drop pre.length).dropEnd post.length |>.toString).splitOn ":"
+  return coords.length == 4 && coords.all fun s => s.trimAscii.toString.toNat?.isSome
 
 private def declaration (s : String) : Bool := Id.run do
-  let x := s.trim
+  let x := s.trimAscii.toString
   if x == "}" then return true
   if x.startsWith "scope " && x.endsWith " {" then
-    return ((x.drop 6).dropRight 2).toNat?.isSome
+    return ((x.drop 6).dropEnd 2 |>.toString).toNat?.isSome
   if x.startsWith "debug " && x.endsWith ";" then return (x.splitOn " => ").length == 2
   if !(x.startsWith "let " && x.endsWith ";") then return false
-  let localName := ((x.drop (if x.startsWith "let mut " then 8 else 4)).splitOn ": ").head!
-  return localName.startsWith "_" && (localName.drop 1).toNat?.isSome
+  let localName := ((x.drop (if x.startsWith "let mut " then 8 else 4)).toString.splitOn ": ").head!
+  return localName.startsWith "_" && (localName.drop 1).toString.toNat?.isSome
 
 private def readBody (file name signature : String) : IO (List String) := do
   let text ← IO.FS.readFile file

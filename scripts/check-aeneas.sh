@@ -16,9 +16,9 @@ if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
 fi
 cd "$fork/backends/lean"
 unset LEAN_PATH
+"$root/scripts/check-lean-version.sh" "$PWD/lean-toolchain"
 libs=$(lake env printenv LEAN_PATH)
 lean="$(lean --print-prefix)/bin/lean"
-"$lean" --version | grep -F 'version 4.36.0,'
 export RUSTUP_TOOLCHAIN=nightly-2026-11-25
 export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 rustc -vV | grep -Fx 'host: x86_64-unknown-linux-gnu'
@@ -268,8 +268,7 @@ octets() {
         echo "Unexpected declaration in IteratorStream or IteratorIndex" >&2
         exit 1
     fi
-    # RelrCodec is shared with Lean 4.12 where if_pos still has its old name.
-    "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o RelrCodec.olean RelrCodec.lean
+    "$lean" -DwarningAsError=true -o RelrCodec.olean RelrCodec.lean
     compile RelrOctets.lean
     compile IteratorStream.lean
     compile IteratorIndex.lean
@@ -545,7 +544,7 @@ archive_selection() {
 
 planner() {
     cp "$v/RelrHistory.lean" .
-    "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o RelrHistory.olean RelrHistory.lean
+    "$lean" -DwarningAsError=true -o RelrHistory.olean RelrHistory.lean
     translate planner_spans elf-replace-spans --start-from crate::Occupied::new \
         --start-from crate::Occupied::join_if_connected --start-from crate::Spans::contains
     proof_namespace=Relr.Planner refines PlannerSpans RelrPlanner make join lookup

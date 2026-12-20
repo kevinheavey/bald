@@ -124,7 +124,7 @@ private def simulate (probe : List Nat) (exe lib : Source) : Except String Unit 
 def main (args : List String) : IO Unit := do
   let [root] := args | throw (IO.userError "expected fixture directory")
   let path := System.FilePath.mk root
-  let records := (← IO.FS.readFile (path / "records")).trim.splitOn "\n"
+  let records := (← IO.FS.readFile (path / "records")).trimAscii.toString.splitOn "\n"
   unless records.length == 21 && (records.map (·.splitOn " " |>.head!)).eraseDups.length == 21 do throw (IO.userError "incomplete mixed ABI matrix")
   for line in records do
     let name :: raw := line.splitOn " " | throw (IO.userError "missing target")

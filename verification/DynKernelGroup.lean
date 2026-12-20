@@ -5,14 +5,14 @@ The guard compares actual page events against other segments, including
 segments in other files. No ordering of the file list is required. -/
 namespace Relr.Dynamic.Kernel
 
-open Store Mapping Mixed Runtime
+open Store Mapping Relr.Dynamic.Mixed Relr.Dynamic.Runtime
 
 structure Region where
   o : Image
   seg : Segment
 
 def plan (os : List Image) :=
-  os.bind fun o => (loads o.dir.ss).map (fun s => Region.mk o s)
+  os.flatMap fun o => (loads o.dir.ss).map (fun s => Region.mk o s)
 
 def Region.quiet (s t : Region) :=
   (events t.o.src.bias t.seg).all fun ev =>
@@ -78,8 +78,10 @@ private theorem unaffected (s t : Region) (quiet : s.quiet t) (p : Nat)
     obtain ⟨head,tail⟩ := List.forall_mem_cons.mp protectedRange
     change run _ _ _ rest _ = _
     rw [ih _ tail]
-    cases ev <;> simp only [boundsOf,decide_eq_true_eq,applyEvent,covers] at head ⊢ <;>
-      rw [if_neg (by simp; omega)]
+    cases ev <;> simp only [boundsOf,applyEvent,covers] at head ⊢
+    all_goals
+      have disjoint := of_decide_eq_true head
+      erw [ite_eq_right (by simp; omega)]
 
 private theorem laterRegions (s : Region) (p : Nat) (post : List Region)
     (safe : ∀ t ∈ post, s.apart t)
@@ -113,7 +115,7 @@ theorem placement {os : List Image} {xs : List Region} (m : Space)
     have hl : t ∈ loads o.dir.ss := List.mem_filter.mpr
       ⟨List.mem_of_find?_eq_some hs',by simp [valid.1]; omega⟩
     have hm : Region.mk o t ∈ xs := pm.mem_iff.mpr
-      (List.mem_bind.mpr ⟨o,ho,List.mem_map.mpr ⟨t,hl,rfl⟩⟩)
+      (List.mem_flatMap.mpr ⟨o,ho,List.mem_map.mpr ⟨t,hl,rfl⟩⟩)
     have pair := pm.symm.pairwise safe (fun h => ⟨h.2,h.1⟩)
     obtain ⟨pre,post,eq⟩ := List.append_of_mem hm
     rw [eq] at pair ⊢
@@ -143,7 +145,7 @@ theorem execution {cfg : Config} {root : Image} {files : List Image} {xs : List 
     (g : Group cfg root files) (m : Space)
     (ok : ∀ o ∈ g.os, admitted o.dir.ss o.src.bias)
     (safe : (plan g.os).Pairwise Region.apart) (pm : xs.Perm (plan g.os)) (h : List Call) :
-    loaded (project g.os xs m) g.batches.join (if cfg.policy == .noCache then [] else h) =
+    loaded (project g.os xs m) g.batches.flatten (if cfg.policy == .noCache then [] else h) =
       g.mem h := by
   rw [memory_eq m ok safe pm]
   rfl

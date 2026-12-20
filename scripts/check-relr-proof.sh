@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lean 4.12.0 with its bundled standard library, plus the workspace Rust compiler.
+# The pinned Lean compiler with its bundled standard library, plus the workspace Rust compiler.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( $# > 1 )) || [[ -n "${1:-}" && "$1" != --images && "$1" != --dynamic ]]; then
@@ -11,6 +11,9 @@ fi
 if [[ -n "${1:-}" && "$OSTYPE" == linux* && "${BALD_TEST_SUBREAPER:-}" != 1 ]]; then
     exec python3 scripts/test-subreaper.py bash scripts/check-relr-proof.sh "$@"
 fi
+scripts/check-lean-version.sh
+# Some probes run outside the checkout, beyond the reach of elan's project pin.
+export PATH="$(lean --print-prefix)/bin:$PATH"
 # Keep a partial run visible when external artifacts have not been supplied.
 sources=(BALD_LINUX_BINFMT BALD_GLIBC_TLS_SOURCE BALD_GLIBC_WAIT_SOURCE)
 if [[ -n "${1:-}" ]]; then
@@ -44,7 +47,7 @@ if [[ -n "${1:-}" ]]; then
 fi
 
 compile_modules() {
-    python3 ../scripts/compile-lean.py "${dynamic_replays[@]}" "$@" \
+    python3 ../scripts/compile-lean.py --deps "${dynamic_replays[@]}" "$@" \
         RelrDynamic RelrDynamicElf DynDirectory DynDependencies \
         DynHash DynVersionTypes DynVersion DynResolve DynTargets DynAbi DynApply DynObject DynGroup \
         DynLookup DynContract DynLoaded DynLazy DynLazyGroup DynLifecycle DynTls DynTlsElf \

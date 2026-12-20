@@ -20,10 +20,10 @@ def main : IO Unit := do
   repeat
     let line ← stream.getLine
     if line.isEmpty then break
-    match line.trim.splitOn " " with
+    match line.trimAscii.toString.splitOn " " with
     | "encode" :: args =>
       let some (w :: xs) := nums args | throw (IO.userError line)
-      let (sites, words) := RustEncode.Mir.encode (List.mergeSort fun a b => decide (a ≤ b)) w xs
+      let (sites, words) := RustEncode.Mir.encode (fun ys => ys.mergeSort fun a b => decide (a ≤ b)) w xs
       IO.println s!"{sites} {report words}"
     | ["settle", available, fit] =>
       let some bytes := available.toNat? | throw (IO.userError line)

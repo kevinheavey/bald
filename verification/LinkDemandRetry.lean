@@ -84,7 +84,7 @@ theorem trace (ok : p.loop s n = some (rs,t)) :
       obtain ⟨rfl,rfl⟩ := ok
       exact ⟨rfl,ask⟩
     | some ks =>
-      simp only [ask,Option.bind_eq_bind,Option.bind_eq_some] at ok
+      simp only [ask,Option.bind_eq_bind,Option.bind_eq_some_iff] at ok
       obtain ⟨u,step,⟨tail,z⟩,rest,h⟩ := ok
       cases h
       obtain ⟨ran,done⟩ := ih rest
@@ -98,7 +98,7 @@ theorem finished (coherent : Coherent p.index)
 
 inductive Reached (p : Planner) : State → Prop
   | start : Reached p (initial p.start)
-  | step {s t ks} (before : Reached p s) (request : p.pending s = some ks)
+  | step {s t : State} {ks : List Nat} (before : Reached p s) (request : p.pending s = some ks)
       (advanced : advance p.context s (retry ks) = some t) : Reached p t
 
 def Room (p : Planner) : Prop :=
@@ -136,7 +136,7 @@ private theorem reaches_end {keys left : List Nat} (hits : p.Meets keys) (room :
     | some ks =>
       obtain ⟨k,known,m⟩ := hits s visited ks req
       have held := covers k known ((new_keys req).2 k m)
-      have nil : left = [] := List.length_eq_zero.mp (by omega)
+      have nil : left = [] := List.length_eq_zero_iff.mp (by omega)
       simp [nil] at held
   | succ n ih =>
     cases req : p.pending s with
@@ -184,7 +184,7 @@ theorem sound {a b : Snapshot} {old now : Image}
     History b p.flag now ∧ ∃ clean, LinkLayout.fresh b.length b.fields = some clean ∧
       ∀ f ∈ b.fields, Relr.Store.read now.bytes f.file f.width =
         Relr.Store.read clean.bytes f.file f.width := by
-  simp only [drive,Option.bind_eq_bind,Option.bind_eq_some] at ok
+  simp only [drive,Option.bind_eq_bind,Option.bind_eq_some_iff] at ok
   obtain ⟨⟨rs,t⟩,_,ran⟩ := ok
   exact ⟨commit prior ran,(no_stale prior ran).2⟩
 

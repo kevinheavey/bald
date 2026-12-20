@@ -85,7 +85,7 @@ theorem plt_layout {page : Nat} {cur : Cursor} {gs : List Group} {ls : List Load
     PltX86.Layout v n ibt := by
   obtain ⟨pair,len,sound,lo⟩ := loads_sound ok
   have member : code ∈ (gs.zip ls).map Prod.snd := by
-    rw [List.map_snd_zip _ _ (by omega)]; exact hc
+    rw [List.map_snd_zip (by omega)]; exact hc
   obtain ⟨⟨g,l⟩,m,eq⟩ := List.mem_map.mp member
   change l = code at eq
   subst l

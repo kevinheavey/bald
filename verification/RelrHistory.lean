@@ -33,16 +33,16 @@ private theorem sorted_insertSite (x : Nat) {xs : List Nat} (hs : xs.Pairwise (�
   | cons y ys ih =>
     obtain ⟨head, tail⟩ := List.pairwise_cons.mp hs
     by_cases h : x < y
-    · rw [insertSite, if_pos h]
+    · rw [insertSite, ite_eq_left h]
       refine List.pairwise_cons.mpr ⟨?_, hs⟩
       intro z hz
       rcases List.mem_cons.mp hz with rfl | hz
       · exact h
       · exact Nat.lt_trans h (head z hz)
     by_cases e : x = y
-    · rw [insertSite, if_neg h, if_pos e]
+    · rw [insertSite, ite_eq_right h, ite_eq_left e]
       exact hs
-    rw [insertSite, if_neg h, if_neg e]
+    rw [insertSite, ite_eq_right h, ite_eq_right e]
     refine List.pairwise_cons.mpr ⟨?_, ih tail⟩
     intro z hz
     rcases (mem_insertSite z x ys).mp hz with rfl | hz
@@ -105,14 +105,14 @@ theorem target_iff (w p : Nat) (rs : List Record) :
     change p ∈ ((r :: rs).filter packed).map Record.site ↔ _
     rw [List.filter_cons, latest]
     by_cases hp : packed r = true
-    · rw [if_pos hp, List.map_cons, List.mem_cons]
+    · rw [ite_eq_left hp, List.map_cons, List.mem_cons]
       rw [show (rs.filter packed).map Record.site = targets rs from rfl, ih]
       by_cases e : r.site = p
       · subst p
         simp [packed] at hp
         cases latest w r.site rs <;> simp [hp.1.1, hp.1.2, hp.2]
       · cases latest w p rs <;> simp [e, Ne.symm e]
-    rw [if_neg hp, show (rs.filter packed).map Record.site = targets rs from rfl, ih]
+    rw [ite_eq_right hp, show (rs.filter packed).map Record.site = targets rs from rfl, ih]
     have hn : ¬ (r.site = p ∧ r.relative ∧ r.symbol = 0 ∧ p % 2 = 0) := by
       rintro ⟨rfl, a, b, c⟩
       exact hp (by simp [packed, a, b, c])
@@ -381,19 +381,19 @@ private theorem replay_spec (i : Image) (es : List Edit) :
         ∀ a ∈ (replay i es).2, a ∈ e :: es :=
       ⟨(ih i).1, fun a h => List.mem_cons_of_mem e ((ih i).2 a h)⟩
     by_cases accepted : e.accepted = true
-    · rw [replay, if_pos accepted, incrementalSpec]
+    · rw [replay, ite_eq_left accepted, incrementalSpec]
       by_cases ok : i.table.length % 8 = 0 ∧ readable none (readWords 8 false (i.table.length / 8) i.table)
-      · rw [if_pos ok]
+      · rw [ite_eq_left ok]
         let next := step 8 (wireCodec 8 false) i e
         have h := ih next
-        simp only [next, step, if_pos accepted, wireCodec] at h
-        simp only [List.foldl_cons, step, if_pos accepted, wireCodec]
+        simp only [next, step, ite_eq_left accepted, wireCodec] at h
+        simp only [List.foldl_cons, step, ite_eq_left accepted, wireCodec]
         refine ⟨h.1, ?_⟩
         intro a ha
         exact List.mem_cons.mpr ((List.mem_cons.mp ha).imp_right (h.2 a))
-      · rw [if_neg ok]
+      · rw [ite_eq_right ok]
         exact skip
-    · rw [replay, if_neg accepted]
+    · rw [replay, ite_eq_right accepted]
       exact skip
 
 /-- Compare the result of checked incremental reads with a reference that

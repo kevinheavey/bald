@@ -50,7 +50,7 @@ def pending (live pool : List Object) (r : Ref) : Bool :=
   !r.weak && !(live.any (provides r.key)) && pool.any (provides r.key)
 
 def request (live pool : List Object) : Option Ref :=
-  (live.bind Object.refs).find? (pending live pool)
+  (live.flatMap Object.refs).find? (pending live pool)
 
 def next (live pool : List Object) : Option Object :=
   (request live pool).bind fun r => pool.find? (provides r.key)
@@ -74,11 +74,11 @@ def losers : List Nat → List Group → List Nat
     else losers (g.signature :: seen) rest
 
 def discarded (i : Input) : List Nat :=
-  losers [] ((select i).bind Object.groups)
+  losers [] ((select i).flatMap Object.groups)
 
 def surviving (i : Input) : List Defn :=
   let mask := discarded i
-  ((select i).bind Object.defs).filter fun d => !(mask.contains d.sectionId)
+  ((select i).flatMap Object.defs).filter fun d => !(mask.contains d.sectionId)
 
 def candidates (i : Input) (k : Nat) : List Defn :=
   (surviving i).filter fun d => d.key == k
@@ -113,6 +113,6 @@ def address (i : Input) (k : Nat) : Nat :=
 
 def valid (i : Input) : Bool :=
   (surviving i).all (fun d => !(resolve (candidates i d.key)).collision) &&
-    ((select i).bind Object.refs).all (fun r => r.weak || (lookup i r.key).isSome)
+    ((select i).flatMap Object.refs).all (fun r => r.weak || (lookup i r.key).isSome)
 
 end LinkResolve

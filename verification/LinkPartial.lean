@@ -40,11 +40,11 @@ theorem exact_prefix {src p len old n ok new}
   | done =>
     refine ⟨Nat.le_refl _,by simp,?_⟩
     funext i
-    simp [copy] <;> split <;> first | rfl | omega
+    simp [copy]; omega
   | fail more =>
-    refine ⟨Nat.zero_le _,by simp [Nat.ne_of_gt more,Ne.symm (Nat.ne_of_gt more)],?_⟩
+    refine ⟨Nat.zero_le _,by simp [Ne.symm (Nat.ne_of_gt more)],?_⟩
     funext i
-    simp [copy] <;> split <;> first | rfl | omega
+    simp [copy]; omega
   | interrupted _ _ ih => exact ih
   | wrote pos bound tail ih =>
     rw [ih.2.2,append,ih.2.1]
@@ -290,7 +290,7 @@ theorem size_miss {old src stat after : Bytes} {n ok}
   | false => rfl
   | true =>
     have eq := (ordinary_iff _ _).mp h 127 (by decide) (by decide)
-    rw [copy, if_pos (by omega),disowned] at eq
+    rw [copy, ite_eq_left (by omega),disowned] at eq
     exact False.elim (valid eq.symm)
 
 /-- The eager two-write operation has this boundary outcome when a

@@ -73,7 +73,7 @@ theorem size_read {flag} (made : build x l lld len js = some b)
   have mem : s ∈ b.sizes := ss.symm ▸ live
   have field : b.field s ∈ i.fields := by
     rw [valid.fields,Snapshot.fields]
-    exact List.mem_append_right _ (List.mem_append_left _ (List.mem_map_of_mem _ mem))
+    exact List.mem_append_right _ (List.mem_append_left _ (List.mem_map_of_mem mem))
   rw [recovered valid.valid field]
   change b.symbolSize s.key = _ ∧ ∃ d sym, _ ∧ _ ∧ b.symbolSize s.key = _
   obtain ⟨d,sym,chosen,lab,expr⟩ := expression made mem
@@ -95,7 +95,7 @@ private theorem copied {flag s} (made : build x l lld len js = some b)
   have field : b.reloc s ∈ i.fields := by
     rw [valid.fields,Snapshot.fields]
     apply List.mem_append_left
-    exact List.mem_map_of_mem _ ((built made).1.symm ▸ live)
+    exact List.mem_map_of_mem ((built made).1.symm ▸ live)
   exact literal_ok valid.valid field lit
 
 theorem total {flag flag' coldJumps s} (made : build x l lld len js = some b)
@@ -142,7 +142,7 @@ theorem different_layouts {a flag old w}
     (left : Separated x l) (right : Separated x m) (fits : Allowed c.length c.fields) :
     ∃ j, fresh c.length c.fields = some j ∧ Equivalent x b c i j := by
   let j : Image := ⟨c.length,c.fields,Relr.Store.queue (fun _ => 0) (writes (fun _ => false) c.fields)⟩
-  have linked : fresh c.length c.fields = some j := if_pos fits
+  have linked : fresh c.length c.fields = some j := ite_eq_left fits
   have cold := baseline (flag := true) linked (fun _ => rfl)
   have hot := history (commit prior ok)
   have seen := (LinkDemand.observations prior ok).1

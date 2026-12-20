@@ -5,7 +5,7 @@ namespace Relr.Store
 theorem commit_ok {size : Nat} (f : File) {as : List Write}
     (h : ∀ a ∈ as, a.offset + a.bytes.length ≤ size) :
     commit size f as = (queue f as, true) := by
-  simp [commit, List.all_eq_true, h]
+  simp [commit, List.all_eq_true]
   exact h
 
 theorem commit_error {size : Nat} (f : File) {as : List Write}
@@ -13,7 +13,7 @@ theorem commit_error {size : Nat} (f : File) {as : List Write}
     commit size f as = (f, false) := by
   obtain ⟨a, ha, bad⟩ := h
   simp only [commit, List.all_eq_true, decide_eq_true_eq]
-  exact if_neg (fun ok => Nat.not_le_of_gt bad (ok a ha))
+  exact ite_eq_right (fun ok => Nat.not_le_of_gt bad (ok a ha))
 
 @[simp] theorem word_size (w x : Nat) (be : Bool) : (order be (octets w x)).length = w := by
   simpa [serialize] using byteSize w be [x]
@@ -58,7 +58,7 @@ theorem frame (f : File) (as : List Write) (p : Nat)
     (h : ∀ a ∈ as, p < a.offset ∨ a.offset + a.bytes.length ≤ p) :
     queue f as p = f p := by
   have empty : events p as = [] :=
-    List.filterMap_eq_nil.mpr (fun a ha => (miss _ _).mpr (h a ha))
+    List.filterMap_eq_nil_iff.mpr (fun a ha => (miss _ _).mpr (h a ha))
   rw [last_byte, empty]
   rfl
 
@@ -135,7 +135,7 @@ private theorem advance (buf : Buffer) (s : Sweep) (i : Nat) (seen : List Nat)
       exact h.bound j hj
   · simp only [scan]
     split
-    · exact fun _ => ⟨List.mem_cons_self _ _, rfl⟩
+    · exact fun _ => ⟨List.mem_cons_self, rfl⟩
     · intro pos
       obtain ⟨past, eq⟩ := h.witness pos
       exact ⟨List.mem_cons_of_mem _ past, eq⟩
@@ -151,13 +151,13 @@ private theorem advance (buf : Buffer) (s : Sweep) (i : Nat) (seen : List Nat)
       · exact ne rfl
       have met : (buf j).offset < s.reach :=
         Nat.lt_of_le_of_lt tj.1 (Nat.lt_of_lt_of_le tk.2 (h.bound k hk))
-      rw [if_pos met] at free
-      exact free (List.mem_cons_self _ _)
+      rw [ite_eq_left met] at free
+      exact free (List.mem_cons_self)
     rcases hk with rfl | hk
     · have met : (buf k).offset < s.reach :=
         Nat.lt_of_le_of_lt tk.1 (Nat.lt_of_lt_of_le tj.2 (h.bound j hj))
       obtain ⟨past, eq⟩ := h.witness (Nat.zero_lt_of_lt met)
-      rw [if_pos met] at free
+      rw [ite_eq_left met] at free
       have distinct : j ≠ s.furthest := by
         intro e
         exact free (List.mem_cons_of_mem _ (List.mem_cons.mpr (.inl e)))
@@ -175,7 +175,7 @@ private theorem sweep_inv (buf : Buffer) (s : Sweep) (seen ids : List Nat)
   | cons i ids ih =>
     rw [List.foldl_cons, List.reverse_cons, List.append_assoc, List.singleton_append]
     obtain ⟨head, tail⟩ := List.pairwise_cons.mp sorted
-    apply ih _ _ (advance _ _ _ _ h (fun j hj => order j hj i (List.mem_cons_self _ _))) _ tail
+    apply ih _ _ (advance _ _ _ _ h (fun j hj => order j hj i (List.mem_cons_self))) _ tail
     intro j hj k hk
     rcases List.mem_cons.mp hj with rfl | past
     · exact head k hk
@@ -219,10 +219,10 @@ private theorem partition_events (buf : Buffer) (p : Nat) (ids blocked : List Na
     have tail : Isolated buf ids blocked :=
       fun j hj hj' k hk => safe j (later _ hj) hj' k (later _ hk)
     obtain ⟨count, eq⟩ := ih nodup tail
-    have here := List.mem_cons_self i ids
+    have here := List.mem_cons_self (a := i) (l := ids)
     have alone (active : touches (buf i) p) :
         events p ((apart ids blocked).map buf) = [] := by
-      rw [events, List.filterMap_map, List.filterMap_eq_nil]
+      rw [events, List.filterMap_map, List.filterMap_eq_nil_iff]
       intro j hj
       obtain ⟨mem, free⟩ := List.mem_filter.mp hj
       have ne : j ≠ i := by rintro rfl; contradiction
@@ -269,10 +269,10 @@ private theorem split_events (p o : Nat) (xs ys : List Nat) :
     events p [⟨o, xs⟩, ⟨o + xs.length, ys⟩] = events p [⟨o, xs ++ ys⟩] := by
   by_cases lo : o ≤ p
   · by_cases hi : o + xs.length ≤ p
-    · simp only [events, List.filterMap_cons, hit, if_pos lo, if_pos hi,
+    · simp only [events, List.filterMap_cons, hit, ite_eq_left lo, ite_eq_left hi,
         List.getElem?_append_right (show xs.length ≤ p - o by omega),
         List.getElem?_eq_none (show xs.length ≤ p - o by omega), Nat.sub_sub]
-    · simp only [events, List.filterMap_cons, hit, if_pos lo, if_neg hi,
+    · simp only [events, List.filterMap_cons, hit, ite_eq_left lo, ite_eq_right hi,
         List.getElem?_append_left (show p - o < xs.length by omega)]
   · simp [events, hit, lo, show ¬o + xs.length ≤ p by omega]
 
@@ -315,18 +315,18 @@ termination_by bs.length
 decreasing_by rw [List.length_drop]; omega
 
 def splitAll (stride : Nat) (as : List Write) :=
-  as.bind (fun a => pieces stride a.offset a.bytes)
+  as.flatMap (fun a => pieces stride a.offset a.bytes)
 
 theorem events_append (p : Nat) (xs ys : List Write) :
     events p (xs ++ ys) = events p xs ++ events p ys :=
-  List.filterMap_append _ _ _
+  List.filterMap_append
 
 theorem splitAll_events (p stride : Nat) (as : List Write) :
     events p (splitAll stride as) = events p as := by
   induction as with
   | nil => rfl
   | cons a as ih =>
-    rw [splitAll, List.bind_cons, events_append, pieces_events]
+    rw [splitAll, List.flatMap_cons, events_append, pieces_events]
     unfold splitAll at ih
     rw [ih]
     exact (events_append p [a] as).symm
@@ -357,7 +357,7 @@ theorem fast_isolated (ws : List Write) (byPlace : List Nat)
     (stride p : Nat) :
     (events p (fast ws byPlace stride)).length ≤ 1 := by
   rw [fast, splitAll_events]
-  exact (partition_events _ p _ _ (List.nodup_range _)
+  exact (partition_events _ p _ _ (List.nodup_range)
     (sweep_sound _ _ _ perm sorted)).1
 
 private theorem perm_short {xs ys : List Nat} (perm : xs.Perm ys)
@@ -377,7 +377,7 @@ theorem scheduled_events (ws : List Write) (byPlace : List Nat)
   have moved : events p schedule = events p (fast ws byPlace stride) :=
     perm_short (parallel.filterMap (hit p)) (fast_isolated ws byPlace perm sorted stride p)
   rw [events_append, moved, fast, serial, splitAll_events]
-  have same := (partition_events (buffer ws) p _ _ (List.nodup_range _)
+  have same := (partition_events (buffer ws) p _ _ (List.nodup_range)
     (sweep_sound _ _ _ perm sorted)).2
   rw [same, index_order]
 
@@ -436,7 +436,7 @@ theorem store_error (size : Nat) (f : File) (ws : List Write) (g : File) :
     | nil => simp [store, Nat.not_le_of_gt bad]
     | cons b bs ih =>
       obtain ⟨ok, rest⟩ := List.forall_mem_cons.mp good
-      rw [List.cons_append, store, if_pos ok, queue_cons]
+      rw [List.cons_append, store, ite_eq_left ok, queue_cons]
       exact ih _ rest
 
 /-- The end of every chunk and every serial write fits a file
@@ -447,12 +447,12 @@ theorem scheduled_bound {size : Nat} (ws : List Write) (byPlace : List Nat)
     ∀ a ∈ schedule ++ serial ws byPlace, stop a ≤ size := by
   have original (i) (hi : i ∈ List.range ws.length) : stop (buffer ws i) ≤ size := by
     apply fit
-    have h := List.mem_map_of_mem (buffer ws) hi
+    have h := List.mem_map_of_mem (f := (buffer ws)) hi
     rw [index_order] at h
     exact h
   intro a ha
   rcases List.mem_append.mp ha with left | right
-  · obtain ⟨b, hb, piece⟩ := List.mem_bind.mp (parallel.mem_iff.mp left)
+  · obtain ⟨b, hb, piece⟩ := List.mem_flatMap.mp (parallel.mem_iff.mp left)
     obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hb
     exact pieces_bound stride _ size _ (original i (List.mem_filter.mp hi).1) a piece
   · obtain ⟨i, hi, rfl⟩ := List.mem_map.mp right
@@ -500,7 +500,7 @@ private theorem same_color {lo hi : Nat} (as : List Fill) (ok : uniform lo hi as
       have cut := ok.1
       split
       · rw [changed _ _ _ (by simp only [Fill.write, List.length_replicate]; omega)]
-        exact List.getElem_replicate _ _
+        exact List.getElem_replicate _
       · exact unchanged _ _ _ (by simp only [Fill.write, List.length_replicate]; omega)
     rw [step]
     rfl
@@ -550,14 +550,14 @@ private theorem event_bound (size : Nat) (ws : List Write) (pos : ∀ a ∈ ws, 
     (∀ a ∈ ws, stop a ≤ size) ↔ ∀ p, size ≤ p → events p ws = [] := by
   constructor
   · intro fit p hp
-    apply List.filterMap_eq_nil.mpr
+    apply List.filterMap_eq_nil_iff.mpr
     intro a ha
     exact (miss p a).mpr (Or.inr (Nat.le_trans (fit a ha) hp))
   · intro empty a ha
     by_cases ok : stop a ≤ size
     · exact ok
-    have len := List.length_pos.mpr (pos a ha)
-    have last := List.filterMap_eq_nil.mp (empty (stop a - 1) (by omega)) a ha
+    have len := List.length_pos_iff.mpr (pos a ha)
+    have last := List.filterMap_eq_nil_iff.mp (empty (stop a - 1) (by omega)) a ha
     exfalso
     apply (idle _ _).mp last
     unfold touches stop
@@ -581,7 +581,7 @@ theorem admission (size : Nat) (f : File) (requests : List Write) (byPlace : Lis
     | nil => simp [store]
     | cons a ws ih =>
       rw [store, List.forall_mem_cons]
-      split <;> simp_all only [ih, true_and, false_and, Bool.false_eq_true]
+      split <;> simp_all only [true_and, false_and, Bool.false_eq_true]
   rw [success]
   constructor
   · intro good
@@ -589,7 +589,7 @@ theorem admission (size : Nat) (f : File) (requests : List Write) (byPlace : Lis
       apply (event_bound size _ pos).mpr
       intro p hp
       rw [← scheduled_events _ _ perm sorted _ _ parallel]
-      apply List.filterMap_eq_nil.mpr
+      apply List.filterMap_eq_nil_iff.mpr
       exact fun a ha => (miss p a).mpr (.inr (Nat.le_trans (good a ha) hp))
     exact fun a ha ne => fit a (List.mem_filter.mpr ⟨ha, by simpa using ne⟩)
   · intro good
@@ -603,7 +603,7 @@ def byOffset (ws : List Write) :=
   (List.range ws.length).mergeSort (fun i j => decide ((buffer ws i).offset ≤ (buffer ws j).offset))
 
 theorem offsets_sorted (ws : List Write) : Sorted ws (byOffset ws) := by
-  have h := List.mergeSort_sorted
+  have h := List.pairwise_mergeSort
     (le := fun i j => decide ((buffer ws i).offset ≤ (buffer ws j).offset))
     (by intro i j k; simp; omega) (by intro i j; simp; omega) (List.range ws.length)
   simpa [Sorted, byOffset] using h
@@ -636,9 +636,9 @@ theorem staged_replay (size stride : Nat) (f : File) (requests : List Write) :
       intro a ha
       obtain ⟨mem, ne⟩ := List.mem_filter.mp ha
       exact fit a mem (by simpa using ne)
-    rw [staged, if_neg fail]
+    rw [staged, ite_eq_right fail]
     simp only [commit, List.all_eq_true, decide_eq_true_eq]
-    exact (if_neg valid).symm
+    exact (ite_eq_right valid).symm
 
 /-- End-to-end statement for a full-file certificate. Verify a compressed
 output against the original requests and read back the complete bytes

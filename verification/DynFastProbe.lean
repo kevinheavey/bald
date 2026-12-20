@@ -179,8 +179,8 @@ theorem safe {input : List Fragment} {h g : Tag} (sep : separated h g input)
     have member := List.mem_filter.mpr ⟨List.mem_of_find?_eq_some e,primary⟩
     rw [(inv.2.2 _).1] at member
     have old := past r (List.mem_filter.mp (List.mem_filter.mp member).1).1
-    exact (beq_iff_eq _ _).mpr (sep _ old _ hx ((beq_iff_eq _ _).mp primary)
-      ((beq_iff_eq _ _).mp secondary) ((beq_iff_eq _ _).mp length))
+    exact beq_iff_eq.mpr (sep _ old _ hx (beq_iff_eq.mp primary)
+      (beq_iff_eq.mp secondary) (beq_iff_eq.mp length))
 
 theorem accepts {input : List Fragment} {h g : Tag} (sep : separated h g input)
     (xs : List Fragment) (future : ∀ x ∈ xs, x ∈ input)
@@ -202,7 +202,7 @@ theorem accepts {input : List Fragment} {h g : Tag} (sep : separated h g input)
     rw [audit]
     dsimp only
     unfold validHit at good
-    rw [if_pos good,(exact_iff h g t x).mp good]
+    rw [ite_eq_left good,(exact_iff h g t x).mp good]
     rw [update,Pool.step,← first inv.2.2 x (x.align != 1) (by simp)] at ok
     cases e : lookup h t x (x.align != 1) <;> rw [e] at ok <;> exact ok
 

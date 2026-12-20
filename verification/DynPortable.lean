@@ -1,3 +1,4 @@
+import IndexedList
 import DynObject
 
 /-! ELF32 and ELF64 data relocation for a graph of shared objects. Each
@@ -172,7 +173,7 @@ private def aliases (b : ByteArray) (h : Header) (defn : Bool) : Except String (
     else
       let provider ← nameAt (u (p+4) 4)
       let aux ← linked b h (addr+delta) (u (p+2) 2) 16
-      for (j,(_,a)) in aux.enum do
+      for (j,(_,a)) in aux.indexed do
         let name ← nameAt (u (a+8) 4)
         let k := u (a+6) 2
         let flags := u (a+4) 2
@@ -187,7 +188,7 @@ structure Slots where
   covered : words.all (allowed pool)
 
 def Slots.render (s : Slots) : Versions :=
-  let indices := fun (p : Nat → Bool) => (s.words.enum.filter fun a => p a.2).map Prod.fst
+  let indices := fun (p : Nat → Bool) => (s.words.indexed.filter fun a => p a.2).map Prod.fst
   ⟨s.words.map (VersionTable.binding s.pool),
     s.pool.filterMap (fun a => if a.provider.isNone then some a.name else none),
     needs s.pool false,indices (· == 0),needs s.pool true,
@@ -299,7 +300,7 @@ def readRows (s : Source) (h : Header) (symbols : List Symbol) (plt special : Bo
   let table ← span s h plt
   let rows := (List.range (table.size / stride t)).map fun i =>
     wire s t symbols (table.base + i*stride t)
-  need (rows.enum.all (fun (i,r) =>
+  need (rows.indexed.all (fun (i,r) =>
     let idx := uint s.bytes t.be (table.base+i*stride t+t.width) t.width /
       (if t.width == 4 then 256 else 2^32)
     match classify {t with wordJump := t.wordJump || (plt && special)} r.raw with
@@ -328,7 +329,7 @@ def Image.node (o : Image) : Node := ⟨o.hdr.dir.soname,o.hdr.dir.needed⟩
 def Image.symbols (o : Image) := symbolsOf o.src o.hdr.dir o.slots.render o.raw
 def Image.mem (o : Image) := memory o.src o.hdr.dir
 def Image.walk (o : Image) :=
-  (List.range o.index.heads.size).bind fun j => (o.index.path j).getD []
+  (List.range o.index.heads.size).flatMap fun j => (o.index.path j).getD []
 
 def Image.exports (o : Image) :=
   (o.walk.filter fun i => decide (i ∈ publicIndices o.symbols)).filterMap fun i => o.symbols[i]?
@@ -411,7 +412,7 @@ def parseWith (special : Bool) (s : Source) : Except String Image := do
   throw "invalid hash chain"
 
 def ordered (images : List Image) (names : List NameBytes) :=
-  names.bind fun id => images.filter fun o => o.node.soname == id
+  names.flatMap fun id => images.filter fun o => o.node.soname == id
 
 def provides (images : List Image) (req : NameBytes × NameBytes) :=
   images.any fun o => o.node.soname == req.1 && o.slots.render.definitions.contains req.2
@@ -440,7 +441,7 @@ def loadWith (special : Bool) (root : Source) (libs : List Source) : Except Stri
   let names ← discover r.node (pool.map Image.node)
   let xs := ordered (r::pool) names
   need (validGroup r xs names) "ABI, address range or version requirement mismatch"
-  xs.mapM (relocate (xs.bind Image.exports))
+  xs.mapM (relocate (xs.flatMap Image.exports))
 
 def Correct (scope : List Symbol) (o : Image) (out : File) : Prop :=
   let t := o.hdr.arch
@@ -489,7 +490,7 @@ theorem loadWith_sound {special : Bool} {root : Source} {libs : List Source} {ou
         (∀ p ∈ out.map Prod.fst, separate o p) ∧
         ∀ req ∈ o.slots.render.requirements, ∃ provider ∈ out.map Prod.fst,
           provider.node.soname = req.1 ∧ req.2 ∈ provider.slots.render.definitions) ∧
-      ∀ entry ∈ out, Correct ((out.map Prod.fst).bind Image.exports) entry.1 entry.2 := by
+      ∀ entry ∈ out, Correct ((out.map Prod.fst).flatMap Image.exports) entry.1 entry.2 := by
   unfold loadWith at ok
   obtain ⟨r,hr,ok⟩ := bound ok
   obtain ⟨pool,hp,ok⟩ := bound ok
@@ -522,7 +523,7 @@ theorem load_sound {root : Source} {libs : List Source} {out : List (Image × Fi
         (∀ p ∈ out.map Prod.fst, separate o p) ∧
         ∀ req ∈ o.slots.render.requirements, ∃ provider ∈ out.map Prod.fst,
           provider.node.soname = req.1 ∧ req.2 ∈ provider.slots.render.definitions) ∧
-      ∀ entry ∈ out, Correct ((out.map Prod.fst).bind Image.exports) entry.1 entry.2 :=
+      ∀ entry ∈ out, Correct ((out.map Prod.fst).flatMap Image.exports) entry.1 entry.2 :=
   loadWith_sound ok
 
 structure Origin (special : Bool) (s : Source) (o : Image) : Prop where
@@ -584,8 +585,8 @@ theorem load_origin {special : Bool} {root : Source} {libs : List Source}
   obtain ⟨r,pool,names,hr,hp,_,eq,_⟩ := loadWith_sound ok
   have mem : entry.1 ∈ ordered (r::pool) names := by
     rw [← eq]
-    exact List.mem_map_of_mem Prod.fst h
-  obtain ⟨_,_,belongs⟩ := List.mem_bind.mp mem
+    exact List.mem_map_of_mem (f := Prod.fst) h
+  obtain ⟨_,_,belongs⟩ := List.mem_flatMap.mp mem
   rcases List.mem_cons.mp (List.mem_filter.mp belongs).1 with e|tail
   · subst r
     exact ⟨root,by simp,parse_origin hr⟩

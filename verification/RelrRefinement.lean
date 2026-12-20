@@ -278,14 +278,14 @@ private theorem patch_canonical (i : State) (gone : Nat → Bool) (rs : List Rec
   · rename_i present
     by_cases ok : i.image.table.length % 8 = 0 ∧
         readable none (readWords 8 false (i.image.table.length / 8) i.image.table) = true
-    · simp only [if_pos ok, List.all_eq_true, decide_eq_true_eq, byteSize]
+    · simp only [ite_eq_left ok, List.all_eq_true, decide_eq_true_eq, byteSize]
       split
       · rename_i bound
         split
         · rename_i mappedAll
           have good : ∀ p ∈ targets rs, p < 256 ^ 8 ∧ mapped p = true :=
             fun p hp => ⟨bound p hp, mappedAll p hp⟩
-          simp only [present, ok.1, ok.2, good, and_self, true_and]
+          simp only [present, ok.1, ok.2, true_and]
           split <;> rename_i size <;> simp [size]
           exact good
         · rename_i unmapped
@@ -296,7 +296,7 @@ private theorem patch_canonical (i : State) (gone : Nat → Bool) (rs : List Rec
         simp [present, ok.1, ok.2]
         intro h
         exact False.elim (invalid (fun p hp => (h p hp).1))
-    · simp [if_neg ok, present]
+    · simp [ite_eq_right ok, present]
       intro ha hb
       exact False.elim (ok ⟨ha, hb⟩)
   · rename_i absent
@@ -305,7 +305,7 @@ private theorem patch_canonical (i : State) (gone : Nat → Bool) (rs : List Rec
 def sorted (xs : List Nat) := xs.mergeSort (fun a b => decide (a ≤ b))
 
 private theorem sorted_valid (xs : List Nat) : (sorted xs).Pairwise (· ≤ ·) := by
-  have h := List.mergeSort_sorted (le := fun a b : Nat => decide (a ≤ b))
+  have h := List.pairwise_mergeSort (le := fun a b : Nat => decide (a ≤ b))
     (by intro a b c; simp; omega) (by intro a b; simp; omega) xs
   simpa [sorted] using h
 
@@ -336,13 +336,13 @@ private theorem readable_bound (words : List Nat) (cur : Option Nat)
   | cons word words ih =>
     by_cases direct : word % 2 = 0
     · simp [readable, direct] at ok
-      simp only [load, if_pos direct, List.forall_mem_cons]
+      simp only [load, ite_eq_left direct, List.forall_mem_cons]
       exact ⟨by omega, ih _ ok.2⟩
     · cases cur with
       | none => simp [readable, direct] at ok
       | some base =>
         simp [readable, direct] at ok
-        simp only [load, if_neg direct, Option.getD_some]
+        simp only [load, ite_eq_right direct, Option.getD_some]
         intro x hx
         rcases List.mem_append.mp hx with hp | hp
         · have lt := expand_bound _ _ _ x hp
@@ -378,7 +378,7 @@ private theorem rewrite_ext (f g : List Nat → List Nat)
         · exact incremental_bound _ _ old x (List.mem_filter.mp h).1
         · exact bound x h
       simp only [eq _ fit]
-    · simp only [if_neg valid]
+    · simp only [ite_eq_right valid]
 
 private theorem place_ext (w : Nat) (hw : w = 4 ∨ w = 8) (be : Bool)
     (f g : List Nat → List Nat) (eq : ∀ xs, (∀ p ∈ xs, p < 2 ^ 64) → f xs = g xs)
@@ -392,7 +392,7 @@ private theorem place_ext (w : Nat) (hw : w = 4 ∨ w = 8) (be : Bool)
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       exact Nat.lt_of_lt_of_le h.2 limit
     simp only [place, eq sites fit]
-  · simp only [place, if_neg valid]
+  · simp only [place, ite_eq_right valid]
 
 /-- The wrapped-cursor scan sees the sorted input with duplicate multiplicity intact. -/
 def production (w : Nat) (xs : List Nat) : List Nat := machineEncode w (sorted xs)

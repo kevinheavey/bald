@@ -1,3 +1,4 @@
+import IndexedList
 import DynRestartOrder
 open Relr Relr.Dynamic Restart Flow.Input
 
@@ -16,19 +17,19 @@ private def predict (bits : Nat) : String × Bool :=
   let k := if retry == some .depth then 2 else if retry == some .scan then 3 else 0
   (s!"{m} {state.conflict.toNat} {abort.toNat} {k}",k != 0)
 
-private def labels (xs : List Archive.File) := xs.bind (fun x => Archive.namesOf x.syms)
+private def labels (xs : List Archive.File) := xs.flatMap (fun x => Archive.namesOf x.syms)
 
 def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "expected directory")
   let path := fun n => dir ++ "/" ++ n
-  let lines := (← IO.FS.readFile (path "results")).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile (path "results")).trimAscii.toString.splitOn "\n"
   unless lines.length == 4096 do throw (IO.userError "incomplete Rust probe")
   let mut retries := 0
-  for (i,s) in lines.enum do
+  for (i,s) in lines.indexed do
     let (pred,again) := predict i
     unless pred == s do throw (IO.userError s!"row {i}: predicted {pred}, found {s}")
     if again then retries := retries+1
-  let cases := (← IO.FS.readFile (path "cases")).trim.splitOn "\n"
+  let cases := (← IO.FS.readFile (path "cases")).trimAscii.toString.splitOn "\n"
   let mut rejected := 0
   let mut diverge := 0
   for line in cases do
@@ -51,7 +52,7 @@ def main (args : List String) : IO Unit := do
       if actual.isPerm expected.tail then throw (IO.userError "accepted missing member")
       if actual.isPerm (expected++expected) then throw (IO.userError "accepted duplicated members")
       rejected := rejected+2
-    let why := (← IO.FS.readFile (path s!"{id}.why")).trim.splitOn "\n"
+    let why := (← IO.FS.readFile (path s!"{id}.why")).trimAscii.toString.splitOn "\n"
     unless why.head? == some "reference\textracted\tsymbol" && why.length == expected.length+1 do
       throw (IO.userError s!"stale reasons {id}")
     let member := fun j : Nat => s!"{lib}({j}.o)"

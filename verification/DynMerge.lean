@@ -90,7 +90,7 @@ structure Claim where
 
 def route (lld : Bool) (rs : List Rule) (s : Input) : Option Claim :=
   match winner rs s with
-  | some r => r.out.map fun n => ⟨s,n,rs.indexOf r,r.order⟩
+  | some r => r.out.map fun n => ⟨s,n,rs.idxOf r,r.order⟩
   | none =>
     let name := if rs.isEmpty then builtin lld s.name else s.name
     some ⟨s,name,if rs.isEmpty && !lld then groupRank s.name else rs.length,.keep⟩
@@ -202,7 +202,7 @@ theorem members (xs : List Claim) (n : Name) (x : Claim) :
   simp [bucket,(permuted before _).mem_iff]
 
 theorem partition (xs : List Claim) (ns : List Name) (nodup : ns.Nodup)
-    (cover : ∀ x ∈ xs, x.out ∈ ns) : (ns.bind (bucket xs)).Perm xs := by
+    (cover : ∀ x ∈ xs, x.out ∈ ns) : (ns.flatMap (bucket xs)).Perm xs := by
   induction ns generalizing xs with
   | nil =>
     cases xs with
@@ -215,8 +215,8 @@ theorem partition (xs : List Claim) (ns : List Name) (nodup : ns.Nodup)
       intro x hx
       obtain ⟨m,ne⟩ := List.mem_filter.mp hx
       exact (List.mem_cons.mp (cover x m)).resolve_left (by simpa using ne)
-    have eq : ns.bind (bucket xs) = ns.bind (bucket rest) := by
-      unfold List.bind
+    have eq : ns.flatMap (bucket xs) = ns.flatMap (bucket rest) := by
+      unfold List.flatMap
       congr 1
       apply List.map_congr_left
       intro k hk
@@ -229,7 +229,7 @@ theorem partition (xs : List Claim) (ns : List Name) (nodup : ns.Nodup)
       · have ne : k ≠ n := by intro e; apply fresh; simpa [e] using hk
         simp [h,ne]
       · simp [h]
-    rw [List.bind_cons,eq]
+    rw [List.flatMap_cons,eq]
     exact ((permuted before _).append (ih _ nd c)).trans (List.filter_append_perm _ _)
 
 
@@ -331,7 +331,7 @@ theorem maximum (xs : List Claim) (a : Nat) :
 
 def classify (rs : List Rule) (name : Name) (xs : List Claim) :=
   match rs.find? (fun r => r.out == some name) with
-  | some rule => rs.indexOf rule
+  | some rule => rs.idxOf rule
   | none =>
     let flags := xs.foldl (fun (f : Nat) (x : Claim) => f ||| x.input.flags) 0
     let kind := if xs.all (·.input.kind == 8) then 8 else 1
@@ -353,7 +353,7 @@ theorem bins_ordered (rs : List Rule) (xs : List Claim) :
 
 /-- Every selected contribution, with its original occurrence count. -/
 theorem complete (inc : Bool) (rs : List Rule) (xs : List Claim) :
-    ((bins rs xs).bind fun n => (pack inc 0 (bucket xs n)).map Slot.claim).Perm xs := by
+    ((bins rs xs).flatMap fun n => (pack inc 0 (bucket xs n)).map Slot.claim).Perm xs := by
   simp only [origins]
   have hp : (bins rs xs).Perm (distinct (xs.map Claim.out)) := permuted _ _
   obtain ⟨nd,cover⟩ := keys (xs.map Claim.out)
@@ -382,7 +382,7 @@ theorem rebasing {inc : Bool} {xs : List Claim} {v p : Nat}
       · rw [Nat.max_eq_right lo]; exact tail.1
       · rw [Nat.max_eq_left hi]; exact ⟨_,e⟩
   have hx : r.claim ∈ xs := by
-    rw [← origins inc p xs]; exact List.mem_map_of_mem _ present
+    rw [← origins inc p xs]; exact List.mem_map_of_mem present
   have h := ((maximum xs _).mp (Nat.le_refl _)).2 r.claim hx
   obtain ⟨⟨n,a⟩,all⟩ := pow p xs ok
   have d : r.claim.input.align ∣ alignment xs := by

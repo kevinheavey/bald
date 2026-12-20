@@ -1,3 +1,4 @@
+import IndexedList
 import DynLoaded
 import DynIncrementalPhysical
 import DynIncrementalBare
@@ -6,7 +7,7 @@ open Relr.Dynamic.Incremental
 
 private def expected (code : Nat) : String := Id.run do
   let table : Table := [(2,[1],[88]),(5,[1],[89]),(9,[3],[88])]
-  let select (p : Nat → Bool) := table.enum.filterMap fun (j,e) => if p j then some e.1 else none
+  let select (p : Nat → Bool) := table.indexed.filterMap fun (j,e) => if p j then some e.1 else none
   let state (j : Nat) := code / (4^j) % 4
   let old := Image.mk table (select fun j => code.testBit (6+j)) [] []
   let out := Bare.apply old (select fun j => state j != 0) (select fun j => state j ≥ 2)

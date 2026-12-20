@@ -43,7 +43,7 @@ private def publish {v : Invocation} (root : FilePath) (a : Approval v) : IO Uni
   IO.FS.rename temp (root / "out")
 
 private def revision (linker : String) (root : FilePath) (line : String) : IO Route := do
-  let dir :: args := line.trim.splitOn " " | throw (IO.userError "missing snapshot")
+  let dir :: args := line.trimAscii.toString.splitOn " " | throw (IO.userError "missing snapshot")
   let v ← snapshot dir args
   -- Reject unsupported script syntax before invoking either producer.
   let cmd ← IO.ofExcept (LinkConfig.parse args)

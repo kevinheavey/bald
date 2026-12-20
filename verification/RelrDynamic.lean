@@ -42,7 +42,7 @@ theorem winner (scope : Scope) (name : NameBytes) (s : Nat) :
       · subst k
         simp [List.lookup] at h
         exact ⟨[], es, by simp [h], by simp⟩
-      · have miss := (beq_eq_false_iff_ne _ _).mpr (Ne.symm eq)
+      · have miss := beq_eq_false_iff_ne.mpr (Ne.symm eq)
         have rest : es.lookup name = some s := by simpa [List.lookup, miss] using h
         obtain ⟨a,b,rfl,none⟩ := ih.mp rest
         exact ⟨(k,v)::a, b, rfl, List.forall_mem_cons.mpr ⟨eq,none⟩⟩
@@ -55,7 +55,7 @@ theorem winner (scope : Scope) (name : NameBytes) (s : Nat) :
         obtain ⟨rfl,rfl⟩ := List.cons.inj h
         have ne : k ≠ name := none (k,v) (by simp)
         have rest := ih.mpr ⟨xs,b,rfl,fun y hy => none y (by simp [hy])⟩
-        simp [List.lookup, show (name == k) = false from (beq_eq_false_iff_ne _ _).mpr (Ne.symm ne)]
+        simp [List.lookup, show (name == k) = false from beq_eq_false_iff_ne.mpr (Ne.symm ne)]
         exact rest
 
 def ready (scope : Scope) (mem : File) (op : Op) : Bool :=
@@ -125,7 +125,7 @@ private theorem hit (ops : List Op) (hx : x ∈ ops) (unique : (ops.map Op.site)
     · have away (z : Op) (hz : z ∈ ys) : disjoint z x :=
         gap z (by simp [hz]) (fun eq => absent (List.mem_map.mpr ⟨z,hz,eq⟩))
       constructor
-      · simp [List.count_cons, List.count_eq_zero_of_not_mem absent]
+      · simp [List.count_eq_zero_of_not_mem absent]
       · rw [List.foldl_cons, skip ys x.site away]
         exact read_word mem x.site 8 _ false (Nat.mod_lt _ (by decide : 0 < History.modulus 8))
     · have ne : y.site ≠ x.site := fun eq => absent (List.mem_map.mpr ⟨x,hx,eq.symm⟩)
@@ -133,7 +133,7 @@ private theorem hit (ops : List Op) (hx : x ∈ ops) (unique : (ops.map Op.site)
       have same : peek 8 (step scope bias mem y) x.site = peek 8 mem x.site :=
         skip [y] x.site (by intro z hz; simp at hz; subst z; exact gap y (by simp) ne)
       constructor
-      · simp [List.count_cons, ne, Ne.symm ne, c]
+      · simp [ne, c]
       · rw [List.foldl_cons, v]
         simp only [compute, same]
 

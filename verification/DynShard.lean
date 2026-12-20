@@ -57,7 +57,7 @@ theorem file_order {inc : Bool} {x : Chunk} (ok : valid inc 0 x) (p : Nat) :
   exact Nat.add_le_add_left h _
 
 theorem exact_order (inc : Bool) (p : Nat) (xs : List Chunk) :
-    (place inc p xs).map Slot.claim = xs.join := by
+    (place inc p xs).map Slot.claim = xs.flatten := by
   induction xs generalizing p with
   | nil => rfl
   | cons x xs ih =>
@@ -90,7 +90,7 @@ theorem bounded {inc : Bool} {p : Nat} {xs : List Chunk} (ok : fits inc p xs) :
 
 theorem schedule {inc : Bool} {p : Nat} {xs : List Chunk} (ok : fits inc p xs)
     {writes : List Slot} (schedule : writes.Perm (place inc p xs)) :
-    (writes.map Slot.claim).Perm xs.join ∧
+    (writes.map Slot.claim).Perm xs.flatten ∧
     ∀ a ∈ writes, ∀ b ∈ writes, a ≠ b → ordered a b ∨ ordered b a := by
   refine ⟨by rw [← exact_order inc p xs]; exact schedule.map _,?_⟩
   intro a ha b hb ne

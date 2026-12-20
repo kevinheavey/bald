@@ -6,7 +6,7 @@ import DynRuntimeEffects
 memory. Effects of each callback are the next callback's input. -/
 namespace Relr.Dynamic.Machine
 
-open Mixed Store Elf
+open Relr.Dynamic.Mixed Store Elf
 
 def beginAt (pc : Nat) (m : File) : State :=
   ⟨some pc,{get := fun _ => none},[],m⟩
@@ -56,7 +56,7 @@ theorem hooks_reserved (ok : Executions d fuel pcs m m') (c : Runtime.Cell)
 
 variable {cfg : Runtime.Config} {root : Image} {files : List Image}
 
-def domain (g : Runtime.Group cfg root files) : Domain := ⟨g.os,g.batches.join⟩
+def domain (g : Runtime.Group cfg root files) : Domain := ⟨g.os,g.batches.flatten⟩
 
 def sameArrays (o : Image) (m n : File) :=
   [(32,33),(25,27),(26,28)].all fun (tag,size) =>
@@ -76,7 +76,7 @@ theorem lifecycle (g : Runtime.Group cfg root files) {h : List Runtime.Call}
       (∀ o ∈ g.os, sameArrays o (g.mem h) m) ∧
       Executions (domain g) fuel (if fini then (Lifecycle.Schedule.mk items).stop
         else (Lifecycle.Schedule.mk items).start) m m' ∧
-      ∀ c ∈ g.batches.join, read m' c.site (Runtime.reservation c) =
+      ∀ c ∈ g.batches.flatten, read m' c.site (Runtime.reservation c) =
         read m c.site (Runtime.reservation c) := by
   unfold runHooks at ok
   cases hp : Runtime.lifetimePlan g h startup with
@@ -86,7 +86,7 @@ theorem lifecycle (g : Runtime.Group cfg root files) {h : List Runtime.Call}
     have plan := Runtime.lifetime_exact hp
     cases ha : g.os.all (fun o => sameArrays o (g.mem h) m)
     · simp [Except.toOption,ha,guard] at ok; cases ok
-    simp only [Except.toOption,Option.bind_eq_bind,Option.some_bind,ha,guard,if_true,
+    simp only [Except.toOption,Option.bind_eq_bind,Option.bind_some,ha,guard,ite_true,
       pure] at ok
     have runs : Executions (domain g) fuel (if fini then (Lifecycle.Schedule.mk items).stop
         else (Lifecycle.Schedule.mk items).start) m m' := hooks_iff.mp ok
@@ -115,7 +115,7 @@ theorem resolver_cell (ok : resolver d site = some addr) :
     simp only at eq
     subst p
     rw [found] at ok
-    simp only [Option.bind_eq_bind,Option.some_bind] at ok
+    simp only [Option.bind_eq_bind,Option.bind_some] at ok
     split at ok
     · cases ok; exact ⟨_,hm⟩
     · cases ok
@@ -137,7 +137,7 @@ def call (d : Domain) (fuel pc : Nat) (m : File) : Option (Nat × File) := do
 theorem call_exact (ok : call d fuel addr m = some (v,m')) :
     ∃ es t, Path d (beginAt addr m) es t ∧ es.length ≤ fuel ∧
       t.regs.get 0 = some v ∧ m' = t.mem ∧
-      m' = queue m (es.bind Event.stores) ∧
+      m' = queue m (es.flatMap Event.stores) ∧
       ∀ c ∈ d.cells, read m' c.site (Runtime.reservation c) =
         read m c.site (Runtime.reservation c) := by
   unfold call at ok
@@ -188,7 +188,7 @@ theorem cache_miss (miss : s.cached site = false)
   cases hr : resolver d site with
   | none => rw [hr] at ok; cases ok
   | some pc =>
-    simp only [hr,miss,Bool.false_eq_true,if_false,Option.bind_eq_bind,Option.some_bind,
+    simp only [hr,miss,Bool.false_eq_true,ite_false,Option.bind_eq_bind,Option.bind_some,
       pure] at ok
     cases run : call d fuel pc s.mem with
     | none => rw [run] at ok; cases ok
@@ -233,7 +233,7 @@ theorem invoke_exact (ok : invoke d fuel cache s site = some (v,t)) :
 theorem patch (s : Session) (p x : Nat) (fit : x < modulus) :
     peek 8 (publish s true p x).mem p = x := by
   have hx : x < 256^8 := fit
-  simpa only [publish,Runtime.word,Nat.mod_eq_of_lt fit,modulus,if_true] using
+  simpa only [publish,Runtime.word,Nat.mod_eq_of_lt fit,modulus,ite_true] using
     (show peek 8 (applyWrite s.mem ⟨p,Runtime.word x⟩) p = x from by
       unfold Runtime.word
       rw [Nat.mod_eq_of_lt fit]

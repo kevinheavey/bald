@@ -33,7 +33,7 @@ theorem range_stable (p : α → Bool) (process : List α → List α)
     by_cases hit : ∃ x ∈ xs, p x ∧ cat x = n
     · obtain ⟨x,hx,px,eq⟩ := hit
       have miss : (lower cat xs n).filter p = [] := by
-        apply List.filter_eq_nil.mpr
+        apply List.filter_eq_nil_iff.mpr
         intro a ha pa
         obtain ⟨ma,h⟩ := List.mem_filter.mp ha
         have lt : cat a < n := of_decide_eq_true h
@@ -48,7 +48,7 @@ theorem range_stable (p : α → Bool) (process : List α → List α)
       · simp [pa,same a ha pa x hx px,eq]
       · simp [pa]
     · have miss : (bucket cat xs n).filter p = [] := by
-        apply List.filter_eq_nil.mpr
+        apply List.filter_eq_nil_iff.mpr
         intro a ha pa
         obtain ⟨ma,e⟩ := List.mem_filter.mp ha
         exact hit ⟨a,ma,pa,eq_of_beq e⟩
@@ -62,6 +62,12 @@ theorem range_stable (p : α → Bool) (process : List α → List α)
         simp [pa,show cat a < n+1 ↔ cat a < n by omega]
       · simp [pa]
 
+private theorem connected {cmp : α → α → Bool} (total : ∀ a b, (!cmp a b) → cmp b a)
+    (a b : α) : cmp a b || cmp b a := by
+  cases h : cmp a b with
+  | true => rfl
+  | false => exact total a b (by simp [h])
+
 theorem stable_sort (p : α → Bool) (cmp : α → α → Bool)
     (trans : ∀ a b c, cmp a b → cmp b c → cmp a c)
     (total : ∀ a b, (!cmp a b) → cmp b a)
@@ -71,9 +77,9 @@ theorem stable_sort (p : α → Bool) (cmp : α → α → Bool)
     have q : (xs.filter p).Pairwise (fun _ _ => True) :=
       List.pairwise_of_forall (fun _ _ => trivial)
     exact q.imp_of_mem fun ha hb _ => tie _ (List.mem_filter.mp ha).2 _ (List.mem_filter.mp hb).2
-  have sub := (List.mergeSort_stable trans total h (List.filter_sublist (p := p) xs)).filter p
+  have sub := (List.sublist_mergeSort (xs := xs) trans (connected total) h List.filter_sublist).filter p
   rw [List.filter_eq_self.mpr (fun a ha => (List.mem_filter.mp ha).2)] at sub
-  exact (sub.eq_of_length ((List.mergeSort_perm cmp xs).filter p).length_eq.symm).symm
+  exact (sub.eq_of_length ((List.mergeSort_perm xs cmp).filter p).length_eq.symm).symm
 
 abbrev Key := Nat × Nat × Nat
 def leKey (a b : Key) : Bool :=
@@ -104,7 +110,7 @@ theorem sorted (key : α → Key) :
     (arranged key xs).Pairwise (fun a b => compareBy key a b) := by
   apply range_sorted _ _ _ _ (fun _ => List.mergeSort_perm _ _)
   · intro c
-    have h := List.mergeSort_sorted (transitive (localKey key)) (total (localKey key))
+    have h := List.pairwise_mergeSort (transitive (localKey key)) (connected (total (localKey key)))
       (bucket (fun x => (key x).1) xs c)
     apply h.imp_of_mem
     intro a b ha hb rel
@@ -152,7 +158,7 @@ theorem bucket_sort (pivots : List Nat) (pos : α → Nat) :
     fun _ _ => Nat.lt_succ_of_le (List.length_filter_le ..)
   refine ⟨permutation cls xs _ (fun _ => List.mergeSort_perm _ _) bound,?_,?_⟩
   · have h := range_sorted cls xs (compareBy key) (finish key) (fun _ => List.mergeSort_perm _ _)
-      (fun _ => List.mergeSort_sorted (transitive key) (total key) _) (by
+      (fun _ => List.pairwise_mergeSort (transitive key) (connected (total key)) _) (by
         intro a _ b _ lt
         simp [compareBy,key,leKey]
         exact Nat.le_of_not_ge (fun e => Nat.not_le_of_lt lt (monotone pivots e))) (pivots.length+1)
@@ -167,7 +173,7 @@ theorem bucket_sort (pivots : List Nat) (pos : α → Nat) :
     · intro c
       exact stable_sort _ _ _ (transitive _) (total _) (by
         intro a ha b hb
-        simp [compareBy,leKey,key,eq_of_beq ha,eq_of_beq hb])
+        simp [compareBy,leKey,eq_of_beq ha,eq_of_beq hb])
 
 
 /-- Two stable sorted permutations are equal. This also justifies
@@ -187,11 +193,11 @@ theorem canonical (key : α → Key) {ys : List α}
       obtain ⟨headL,tailL⟩ := List.pairwise_cons.mp left
       obtain ⟨headR,tailR⟩ := List.pairwise_cons.mp right
       have xy : compareBy key x y := by
-        rcases List.mem_cons.mp (perm.mem_iff.mpr (List.mem_cons_self ..)) with eq|mem
+        rcases List.mem_cons.mp (perm.mem_iff.mpr (List.mem_cons_self)) with eq|mem
         · simp [eq,compareBy,leKey]
         · exact headL _ mem
       have yx : compareBy key y x := by
-        rcases List.mem_cons.mp (perm.mem_iff.mp (List.mem_cons_self ..)) with eq|mem
+        rcases List.mem_cons.mp (perm.mem_iff.mp (List.mem_cons_self)) with eq|mem
         · simp [eq,compareBy,leKey]
         · exact headR _ mem
       have same : key x = key y := by
@@ -221,23 +227,23 @@ theorem offset_only (pivots : List Nat) (pos : α → Nat) :
   let key := fun x => ((0,0,pos x) : Key)
   obtain ⟨perm,asc,keep⟩ := bucket_sort xs pivots pos
   apply canonical _ key (perm.trans (List.mergeSort_perm _ _).symm) _
-    (List.mergeSort_sorted (transitive _) (total _) _)
+    (List.pairwise_mergeSort (transitive _) (connected (total _)) _)
   · rintro ⟨c,s,p⟩
     have rhs := stable_sort xs (fun x => pos x == p) _ (transitive key) (total key) (by
       intro a ha b hb
       simp [compareBy,leKey,key,eq_of_beq ha,eq_of_beq hb])
     by_cases hc : c = 0
     · by_cases hs : s = 0
-      · simpa [key,finish,hc,hs] using (keep p).trans rhs.symm
-      · refine Eq.trans (List.filter_eq_nil.mpr ?_) (List.filter_eq_nil.mpr ?_).symm <;> simp [key,Ne.symm hs]
-    · refine Eq.trans (List.filter_eq_nil.mpr ?_) (List.filter_eq_nil.mpr ?_).symm <;> simp [key,Ne.symm hc]
+      · simpa [key,finish,hc,hs] using! (keep p).trans rhs.symm
+      · refine Eq.trans (List.filter_eq_nil_iff.mpr ?_) (List.filter_eq_nil_iff.mpr ?_).symm <;> simp [key,Ne.symm hs]
+    · refine Eq.trans (List.filter_eq_nil_iff.mpr ?_) (List.filter_eq_nil_iff.mpr ?_).symm <;> simp [key,Ne.symm hc]
   · simpa [compareBy,key,leKey] using asc
 
 theorem no_secondary (key : α → Key) (flat : ∀ x, (key x).2 = (0,0)) :
     arranged key xs = partition (fun x => (key x).1) xs 4 := by
   have eq : finish (localKey key) = id := by
     funext ys
-    exact List.mergeSort_of_sorted (List.pairwise_of_forall fun a b => by
+    exact List.mergeSort_of_pairwise (List.pairwise_of_forall fun a b => by
       simp [compareBy,leKey,localKey,flat])
   rw [arranged,eq]; rfl
 

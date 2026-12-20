@@ -17,21 +17,21 @@ private theorem mask (x : BitVec 32) :
     have point (i : Fin 32) (h : i.val = 7 ∨ i.val = 15 ∨ i.val = 23 ∨ i.val = 31) :
         x.getLsbD i = false := by
       have e := each i
-      dsimp only at e
       rw [BitVec.getLsbD_and,bits,decide_eq_true h] at e
       simpa using e
     exact ⟨point 7 (by decide),point 15 (by decide),point 23 (by decide),point 31 (by decide)⟩
   · rintro ⟨a,b,c,d⟩
+    simp at a b c d
     apply BitVec.eq_of_getLsbD_eq
-    intro i
-    rw [BitVec.getLsbD_and,bits]
-    by_cases hi : i.val = 7 ∨ i.val = 15 ∨ i.val = 23 ∨ i.val = 31
+    intro i inside
+    rw [BitVec.getLsbD_and,bits ⟨i,inside⟩]
+    by_cases hi : i = 7 ∨ i = 15 ∨ i = 23 ∨ i = 31
     · rcases hi with e|e|e|e <;> simp [e,a,b,c,d]
     · simp [hi]
 
 private theorem pack {n : Nat} (x : BitVec n) (a : Byte) :
     (x ++ a).toNat = 256*x.toNat + a.toNat := by
-  rw [BitVec.toNat_append,Nat.shiftLeft_eq,Nat.mul_comm,← Nat.mul_add_lt_is_or a.isLt]
+  rw [BitVec.toNat_append,Nat.shiftLeft_eq,Nat.mul_comm,← Nat.two_pow_add_eq_or_of_lt a.isLt]
 
 private theorem high (x : BitVec 32) (i : Nat) (lt : i < 32) :
     ((x-0x01010101) &&& ~~~x).getLsbD i = false ↔
@@ -39,7 +39,7 @@ private theorem high (x : BitVec 32) (i : Nat) (lt : i < 32) :
   rw [BitVec.getLsbD_and,BitVec.getLsbD_not]
   change (((x-0x01010101).toNat.testBit i && (decide (i < 32) && !x.toNat.testBit i)) = false) ↔ _
   rw [BitVec.toNat_sub,show 2^32 - (0x01010101 : BitVec 32).toNat = 4278124287 from rfl]
-  simp [Nat.testBit_to_div_mod,lt,or_comm]
+  simp [Nat.testBit_eq_decide_div_mod_eq,lt]
   omega
 
 theorem zero (a b c d : Byte) :
@@ -75,12 +75,12 @@ private theorem block (h : Nat) (xs : List Byte) : blocks h xs = tail h xs := by
     by_cases ha : a = 0
     · simp [ha,tail]
     by_cases hb : b = 0
-    · simp [ha,hb,tail]
+    · simp [hb,tail]
     by_cases hc : c = 0
-    · simp [ha,hb,hc,tail]
+    · simp [hc,tail]
     by_cases hd : d = 0
-    · simp [ha,hb,hc,hd,tail]
-    simp only [tail,Bool.or_eq_true,beq_iff_eq,ha,hb,hc,hd,or_self,if_false]
+    · simp [hd,tail]
+    simp only [tail,Bool.or_eq_true,beq_iff_eq,ha,hb,hc,hd,or_self,ite_false]
     rw [ih,four_bytes]
 
 private theorem append (xs ys : List Byte) (h : Nat) :
@@ -91,8 +91,7 @@ private theorem append (xs ys : List Byte) (h : Nat) :
   | cons a xs ih =>
     by_cases ha : a = 0
     · simp [ha,tail]
-    simp only [List.cons_append,tail,beq_iff_eq,ha,ih,List.contains_cons,Bool.or_eq_true,Ne.symm ha,false_or,if_false]
-    exact ih _
+    simp only [List.cons_append,tail,beq_iff_eq,ha,ih,List.contains_cons,Bool.or_eq_true,Ne.symm ha,false_or,ite_false]
 
 private theorem counted (xs : List Byte) (h : Nat) :
     direct h xs = xs.foldl one h := by
@@ -118,8 +117,7 @@ private theorem terminated (xs ys : List Byte) (h : Nat) (clean : 0 ∉ xs) :
   | nil => simp [tail]
   | cons x xs ih =>
     simp only [List.mem_cons,not_or] at clean
-    simp only [List.cons_append,tail,beq_iff_eq,Ne.symm clean.1,if_false,List.foldl_cons,ih _ clean.2]
-    exact ih _ clean.2
+    simp only [List.cons_append,tail,beq_iff_eq,Ne.symm clean.1,ite_false,List.foldl_cons,ih _ clean.2]
 
 theorem string_hash (xs ys : List Byte) (clean : 0 ∉ xs) :
     cstr (xs ++ 0 :: ys) = HashIndex.gnuHash (xs.map BitVec.toNat) := by
@@ -197,7 +195,7 @@ theorem ordered (s : Shape) (xs : List Nat) :
         cases prev : v.prev with
         | none => simp [descends,prev]
         | some p => simp [descends,prev,bound p prev x (by simp)]
-      rw [run,if_neg (by simp [first])]
+      rw [run,ite_eq_right (by simp [first])]
       apply (ih _ _).mpr
       simp only [advance,Option.some.injEq,forall_eq',List.pairwise_cons] at *
       exact pw
@@ -268,7 +266,7 @@ theorem chain (before after : List Nat) (h : Nat)
     have div : (h &&& (2^32-2))/2 = h/2 := by
       rw [Nat.and_div_two]
       change h/2 &&& (2^31-1) = _
-      rw [Nat.and_pow_two_is_mod,Nat.mod_eq_of_lt (by omega)]
+      rw [Nat.and_two_pow_sub_one_eq_mod,Nat.mod_eq_of_lt (by omega)]
     have even : (h &&& (2^32-2))%2 = 0 := by
       rcases Nat.mod_two_eq_zero_or_one (h &&& (2^32-2)) with eq|eq
       · exact eq
@@ -292,7 +290,7 @@ private theorem later {p b : Nat} (ok : run s k v xs = some out)
     simp only [advance,prev]
     split
     · rename_i test
-      simp only [Bool.and_eq_true,bne_iff_ne,Option.some.injEq,beq_iff_eq] at test
+      simp only [Bool.and_eq_true,bne_iff_ne,beq_iff_eq] at test
       exact False.elim (test.1 (congrArg some (by omega)))
     · rfl
 
@@ -330,7 +328,7 @@ def table (s : Shape) (v : State) (n : Nat) : HashIndex.Table :=
 
 private theorem chainRead (s : Shape) (v : State) (n i : Nat) (hi : i < n) :
     (table s v n).chains[i]? = some (v.chain i) := by
-  rw [Array.getElem?_eq_getElem _ _ (by simpa [table] using hi)]
+  rw [Array.getElem?_eq_getElem (by simpa [table] using hi)]
   simp [table]
 
 private theorem walkStep (s : Shape) (v : State) (n i fuel : Nat)
@@ -342,11 +340,11 @@ private theorem walkStep (s : Shape) (v : State) (n i fuel : Nat)
   rw [hj,HashIndex.Table.walk]
   have cond : ¬ j+1 < (table s v n).first := by simp only [table]; omega
   have sub : j+1-(table s v n).first = i := by simp only [table]; omega
-  rw [if_neg cond,sub,chainRead _ _ _ _ hi]
+  rw [ite_eq_right cond,sub,chainRead _ _ _ _ hi]
   have fmt : (table s v n).format = .gnu (Array.ofFn (fun i : Fin s.words => v.bloom i)) 26 := rfl
-  simp only [Option.bind_eq_bind,Option.some_bind,fmt]
+  simp only [Option.bind_eq_bind,Option.bind_some,fmt]
   have eq : j+1 = s.first+i := hj.symm
-  cases bit : v.chain i%2 == 1 <;> simp only [bit,if_true,Bool.false_eq_true,if_false,eq,HashIndex.Table.walk]
+  cases bit : v.chain i%2 == 1 <;> simp only [ite_true,Bool.false_eq_true,ite_false,eq,HashIndex.Table.walk]
   · rw [Nat.add_assoc]
     cases (table s v n).walk fuel (s.first+(i+1)) <;> simp [hj]
   · simp [hj]
@@ -445,7 +443,7 @@ private theorem pathMember (lo : 0 < s.first) (buckets : 0 < s.buckets)
   obtain ⟨rows,walk,find⟩ := reaches lo fit ok front x xs all.length total (by rw [total]; simp; omega)
   refine ⟨rows,?_,by simpa [e] using find rest h after hx.symm hit⟩
   have head : (table s out all.length).heads[bucketOf s h]? = some (s.first+front.length) := by
-    rw [Array.getElem?_eq_getElem _ _ (by simpa [table,bucketOf] using Nat.mod_lt h buckets)]
+    rw [Array.getElem?_eq_getElem (by simpa [table,bucketOf] using Nat.mod_lt h buckets)]
     simp [table,prehead]
   rw [HashIndex.Table.path,head]
   have len : (table s out all.length).chains.size = all.length := by simp [table]
@@ -455,8 +453,8 @@ private theorem pathMember (lo : 0 < s.first) (buckets : 0 < s.buckets)
 private theorem getWord (n i : Nat) (f : Nat → Nat) (hi : i < n) :
     (Array.ofFn (fun k : Fin n => f k)).getD i 0 = f i := by
   unfold Array.getD
-  rw [dif_pos (by simpa using hi)]
-  exact Array.getElem_ofFn _ _ _
+  rw [dite_eq_left (by simpa using hi)]
+  exact Array.getElem_ofFn _
 
 private theorem hashFits (n : NameBytes) : HashIndex.gnuHash n < 2^32 := by
   suffices ∀ h : Nat, h < 2^32 → n.foldl (fun v c => (33*v+c)%2^32) h < 2^32 from
@@ -505,7 +503,7 @@ theorem candidates (lo : 0 < s.first) (buckets : 0 < s.buckets)
       obtain ⟨x,_,rfl⟩ := List.mem_map.mp hh
       exact hashFits x
     obtain ⟨rows,path,found⟩ := pathMember lo buckets fit ok pre post _ layout
-    have len : hs.length = exports.length := List.length_map _ _
+    have len : hs.length = exports.length := List.length_map _
     rw [len] at path
     rw [count,← pos] at found
     have hash := (chain pre post (HashIndex.gnuHash name) (s := s) (v := blank) (k := 0)
@@ -524,12 +522,13 @@ theorem candidates (lo : 0 < s.first) (buckets : 0 < s.buckets)
       rw [getWord _ _ _ hj,hash,beq_self_eq_true]
     have isBucket : t.bucket name = bucketOf s (HashIndex.gnuHash name) := by
       simp [t,HashIndex.Table.bucket,table,bucketOf]
-    rw [HashIndex.Table.candidates,if_pos isBloom,isBucket,path]
+    rw [HashIndex.Table.candidates,ite_eq_left isBloom,isBucket,path]
     apply List.mem_filter.mpr
     have indexed : (initial++exports)[i]? = some name := by
       rw [List.getElem?_append_right (by omega : initial.length ≤ i),pos,start,Nat.add_sub_cancel_left]
       exact eq
-    exact ⟨found,by simp [isHash,indexed,mem]⟩
+    exact ⟨found,(Bool.and_eq_true ..).mpr ⟨(Bool.and_eq_true ..).mpr
+      ⟨isHash,decide_eq_true indexed⟩,decide_eq_true mem⟩⟩
 
 
 /-- The producer theorem requires only an initial unindexed part
@@ -556,7 +555,7 @@ theorem producer (initial : List NameBytes) (positive : 0 < initial.length)
   rw [hs] at ok
   intro name i
   have result := candidates (s := s) positive b rfl size initial names rfl ok name i
-  have len : names.length = exports.length := List.length_map _ _
+  have len : names.length = exports.length := List.length_map _
   rw [len] at result
   exact result
 

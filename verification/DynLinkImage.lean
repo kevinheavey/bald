@@ -70,7 +70,7 @@ theorem verified {c : Cmd} {x : Input} {disk : ByteArray} {p : Plan}
       d.addr = p.row.v ∧ d.off = p.row.f ∧ d.size = p.payload.length ∧
       Store.read (bytes disk) d.off d.size = p.payload) ∧
     Parity.parseObject ⟨disk,0,none⟩ = .ok img ∧
-    ordered.Perm ((Backend.runs .X86_64 c.options p.files).join.map Prod.snd) ∧
+    ordered.Perm ((Backend.runs .X86_64 c.options p.files).flatten.map Prod.snd) ∧
     qs.length = ordered.length ∧ ∀ i rec, ordered[i]? = some rec →
       Origin .X86_64 c.options p.files rec ∧
       ∃ q, qs[i]? = some q ∧ q.ordinal = i ∧ q.plt = false ∧

@@ -54,7 +54,7 @@ address result, with no guarantee that it can be called.
 ## Native checks
 
 On glibc Linux x86-64, build bald-elf and compile DynLazy and
-DynLazyGroup in order after DynGroup with Lean 4.12.0. Then run
+DynLazyGroup in order after DynGroup with Lean 4.36.0. Then run
 
 ```sh
 python3 verification/dyn_lazy.py --linker target/debug/bald-elf

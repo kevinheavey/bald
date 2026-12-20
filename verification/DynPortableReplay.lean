@@ -76,7 +76,7 @@ private def source (dir : System.FilePath) (name : String) (bias : Nat) : IO Sou
 
 def main (args : List String) : IO Unit := do
   let [root,style] := args | throw (IO.userError "expected graph directory")
-  let records := (← IO.FS.readFile (System.FilePath.mk root / "records")).trim.splitOn "\n"
+  let records := (← IO.FS.readFile (System.FilePath.mk root / "records")).trimAscii.toString.splitOn "\n"
   unless records.length == 21 do throw (IO.userError "incomplete architecture matrix")
   for line in records do
     let name :: values := line.splitOn " " | throw (IO.userError "missing architecture")

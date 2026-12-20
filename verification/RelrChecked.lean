@@ -88,12 +88,12 @@ private theorem simulate (w bias : Nat) (fs : List Field)
     by_cases eq : f.site = a.site
     · have init := h f hf
       rw [eq] at init
-      rw [eq, eval, if_pos rfl, update, init]
+      rw [eq, eval, ite_eq_left rfl, update, init]
       exact read_word mem a.site w _ false (Nat.mod_lt _ (Nat.pow_pos (by decide)))
     · have gap := apart sep hg hf (by rintro rfl; exact eq gp)
       unfold Gap at gap
       rw [gp] at gap
-      rw [eval, if_neg eq, ← h f hf]
+      rw [eval, ite_eq_right eq, ← h f hf]
       unfold update peek
       rw [read_disjoint _ _ _ _ (by simp only [word_size]; exact gap)]
 

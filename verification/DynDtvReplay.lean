@@ -1,3 +1,4 @@
+import IndexedList
 import DynDtvRuntime
 
 open Relr Relr.Dynamic Dtv Mapping Elf
@@ -11,7 +12,7 @@ private def bytesOf (s : String) := s.toUTF8.data.toList.map UInt8.toNat
 private def provider (b : ByteArray) (gen : Nat) :
     Except String (NameBytes × Image × List DynSym) := do
   let d ← readDir b
-  let [(i,s)] := d.ss.enum.filter (fun x => x.2.kind == 7) | throw "expected one PT_TLS"
+  let [(i,s)] := d.ss.indexed.filter (fun x => x.2.kind == 7) | throw "expected one PT_TLS"
   let align := number b (number b 32 8 + i*56 + 48) 8
   need (align == 16 && s.vaddr % align == 0 && s.offset % align == 0 &&
     s.filesz == 16 && s.memsz == 8216 && d.needed.isEmpty &&
@@ -41,7 +42,7 @@ private def consumer (b : ByteArray) (name : NameBytes) (defs : List DynSym) :
   let some z := decode b syms defs (t.offset+72) | throw "bad zero TLS relocations"
   need (a.site+32 == z.site && a.sym.name == bytesOf "baldtls_init" &&
     z.sym.name == bytesOf "baldtls_zero" && a.off == 8 && z.off == 16 &&
-    d.ss.enum.any fun (i,s) => Mapping.hit a.site s && z.site+32 ≤ s.vaddr+s.filesz &&
+    d.ss.indexed.any fun (i,s) => Mapping.hit a.site s && z.site+32 ≤ s.vaddr+s.filesz &&
       (number b (number b 32 8 + i*56+4) 4).testBit 1) "bad TLS slots"
   return [a,z]
 
@@ -56,7 +57,7 @@ private def checkWords (groups : List Group) (id gen bias : Nat) (slots : List (
     need (0 < p && p+24 ≤ 2^64 && p%8 == 0 && bias+g.site+32 ≤ 2^64)
       "invalid dynamic TLS pointer"
     plans := plans.push (RuntimePlan.lower g bias id resolver p gen)
-  let cs := plans.toList.bind RuntimePlan.cells
+  let cs := plans.toList.flatMap RuntimePlan.cells
   need (Runtime.valid cs) "overlapping dynamic TLS cells"
   let mem := Runtime.loaded (fun _ => 0) cs []
   let get := RuntimePlan.fetch mem
@@ -93,7 +94,7 @@ private def runRound (w : World) (i id : Nat) (prior : List Nat) (lib root : Byt
   let mut cur := loaded
   let mut tps : List Nat := []
   let mut bases : List Nat := []
-  for (t,row) in rows.enum do
+  for (t,row) in rows.indexed do
     let tp :: before :: base :: rest := row | throw "missing thread"
     need (0 < tp && tp < 2^64 && before == 0 && rest.length == 56 && !tps.contains tp &&
       (i == 0 || prior.contains tp) && bases.all fun y =>
@@ -113,7 +114,7 @@ private def runRound (w : World) (i id : Nat) (prior : List Nat) (lib root : Byt
     let changed := x.data.take 8 ++ octets 8 (100*i+t+1) ++ octets 8 (1000*i+t+20) ++ x.data.drop 24
     let some updated := Dtv.replace first tp id changed | throw "thread write failed"
     cur := updated
-  for (t,row) in rows.enum do
+  for (t,row) in rows.indexed do
     let tp :: _ :: base :: rest := row | throw "missing thread"
     -- A hit must not depend on a second allocation. Pass an invalid base.
     let (cached,observed) ← demand mem plans cur tp 0 t

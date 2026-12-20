@@ -66,20 +66,13 @@ In separate proof mutations, adding B to S + A and searching the
 reversed scope each failed at the ABI equation proof.
 
 Run `scripts/check-relr-proof.sh --images` for the integrated suite.
-For just this fixture, use Lean 4.12.0, the pinned Rust toolchain,
+For just this fixture, use Lean 4.36.0, the pinned Rust toolchain,
 GNU binutils and Python 3 on glibc Linux x86-64 from the repository root.
 
 ```sh
 set -e
 export LEAN_PATH="$(mktemp -d)"
-(
-    cd verification
-    for m in RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions \
-        RelrStoreCore RelrStoreReads RelrStore RelrMapping RelrMixed RelrElf RelrChecked RelrDynamic RelrDynamicElf
-    do
-        lean -DwarningAsError=true -o "$LEAN_PATH/$m.olean" "$m.lean"
-    done
-)
+(cd verification && python3 ../scripts/compile-lean.py --deps RelrDynamicElf)
 cargo build --locked -p bald-elf --no-default-features
 python3 verification/relr_dynamic.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
 ```

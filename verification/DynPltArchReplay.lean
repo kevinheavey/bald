@@ -152,7 +152,7 @@ private def checkWriter (name : String) (data : List Int) : Except String Unit :
 def main (args : List String) : IO Unit := do
   let [root] := args | throw (IO.userError "expected fixture path")
   let dir := System.FilePath.mk root
-  let rows := (← IO.FS.readFile (dir / "index")).trim.splitOn "\n"
+  let rows := (← IO.FS.readFile (dir / "index")).trimAscii.toString.splitOn "\n"
   unless rows.length == 24 && (rows.map (fun r => (r.splitOn " ").head!)).eraseDups.length == 24 do
     throw (IO.userError "incomplete PLT matrix")
   for row in rows do
@@ -163,7 +163,7 @@ def main (args : List String) : IO Unit := do
     if let .error e := compareEntry src plt size got gp sec then throw (IO.userError s!"{path} {e}")
     let bad := {src with bytes := bytes.set! changed (bytes[changed]! ^^^ 1)}
     if let .ok _ := compareEntry bad plt size got gp sec then throw (IO.userError s!"{path} accepted corrupt PLT")
-  let samples := (← IO.FS.readFile (dir / "writers")).trim.splitOn "\n"
+  let samples := (← IO.FS.readFile (dir / "writers")).trimAscii.toString.splitOn "\n"
   unless samples.length == 370 do throw (IO.userError "incomplete writer sample")
   for sample in samples do
     let name :: raw := sample.splitOn " " | throw (IO.userError "missing writer")

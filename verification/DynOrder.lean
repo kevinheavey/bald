@@ -116,7 +116,7 @@ theorem preserved (a : Arch) (m : Mode) (syms : Symbols) (xs : List Record) :
 
 theorem ordered (a : Arch) (m : Mode) (syms : Symbols) (xs : List Record) (h : enabled m) :
     (reorder a m syms xs).Pairwise (fun x y => compareBy (key a m syms) x y) := by
-  rw [reorder,if_pos h]
+  rw [reorder,ite_eq_left h]
   exact sorted _ _
 
 theorem ties (a : Arch) (m : Mode) (syms : Symbols) (xs : List Record) (k : Key) :
@@ -135,7 +135,7 @@ private theorem leading (p : Record → Bool) (ys : List Record)
   | cons y ys ih =>
     obtain ⟨f,pairs⟩ := List.pairwise_cons.mp h
     cases b : p y
-    · have miss : ys.filter p = [] := List.filter_eq_nil.mpr fun x hx px =>
+    · have miss : ys.filter p = [] := List.filter_eq_nil_iff.mpr fun x hx px =>
         Bool.false_ne_true (b.symm.trans (f x hx px))
       have rest := ih pairs
       rw [miss,List.nil_append] at rest
@@ -252,7 +252,7 @@ theorem bypass (a : Arch) (m : Mode) (syms : Symbols) (xs : List Record)
 theorem partition_only (a : Arch) (m : Mode) (syms : Symbols) (xs : List Record)
     (on : enabled m) (flat : lldSort m = false ∨ m.combine = false) :
     reorder a m syms xs = partition (fun r => (key a m syms r).1) xs 4 := by
-  rw [reorder,if_pos on]
+  rw [reorder,ite_eq_left on]
   apply no_secondary
   intro r
   rcases flat with h|h
@@ -267,11 +267,11 @@ private def laneNo : Lane × Record → Nat
 
 theorem files_complete (files : Runs) :
     (inLane .relative files ++ inLane .symbolic files ++ inLane .tp files ++
-      inLane .irelative files).Perm (files.join.map Prod.snd) := by
-  have h := (permutation laneNo files.join id (fun _ => .refl _) (n := 4)
+      inLane .irelative files).Perm (files.flatten.map Prod.snd) := by
+  have h := (permutation laneNo files.flatten id (fun _ => .refl _) (n := 4)
     (by rintro ⟨k,r⟩ _; cases k <;> simp [laneNo])).map Prod.snd
   have eq (k : Lane) (c : Nat) (hc : ∀ r, (laneNo r == c) = (r.1 == k)) :
-      (bucket laneNo files.join c).map Prod.snd = inLane k files := by
+      (bucket laneNo files.flatten c).map Prod.snd = inLane k files := by
     rw [file_order]; exact congrArg _ (List.filter_congr fun r _ => hc r)
   simp only [ranges,id,List.nil_append,List.map_append,
     eq .relative 0 (by rintro ⟨k,r⟩; cases k <;> rfl),
@@ -295,7 +295,7 @@ private theorem interleaved {α : Type} (a b c d e f g : List α) :
 /-- Every per-file row and global-pool record reaches the sorted output
 with its original multiplicity, for either input-claim policy. -/
 theorem exact_pool (a : Arch) (p : Pool) (m : Mode) (syms : Symbols) :
-    (reorder a m syms p.records).Perm (p.files.join.map Prod.snd ++ p.additional) := by
+    (reorder a m syms p.records).Perm (p.files.flatten.map Prod.snd ++ p.additional) := by
   refine (preserved ..).trans (List.Perm.trans ?_ ((files_complete p.files).append_right _))
   have h := interleaved (inLane .relative p.files)
     (if p.inputOnly then [] else p.got ++ p.imports ++ p.tls ++ p.authGot)
@@ -320,9 +320,9 @@ theorem count_prefix (a : Arch) (p : Pool) (m : Mode) (syms : Symbols)
   let test := fun r => (key a m syms r).1 == 0
   let out := reorder a m syms p.records
   have rel : p.relatives.filter test = p.relatives :=
-    List.filter_eq_self.mpr (fun r hr => (beq_iff_eq _ _).mpr (rels r hr))
+    List.filter_eq_self.mpr (fun r hr => beq_iff_eq.mpr (rels r hr))
   have sym : p.symbolic.filter test = [] :=
-    List.filter_eq_nil.mpr (fun r hr eq => others r hr (eq_of_beq eq))
+    List.filter_eq_nil_iff.mpr (fun r hr eq => others r hr (eq_of_beq eq))
   have same := ((reservation a start count p).mp endOk).1
   have size : (out.filter test).length = count := by
     rw [((preserved a m syms p.records).filter test).length_eq,Pool.records,
@@ -331,13 +331,12 @@ theorem count_prefix (a : Arch) (p : Pool) (m : Mode) (syms : Symbols)
     by_cases h : enabled m
     · exact (relative_run a m syms p.records h).1
     · have no : p.relatives.filter (fun r => !test r) = [] :=
-        List.filter_eq_nil.mpr (fun r hr => by simp [test,rels r hr])
+        List.filter_eq_nil_iff.mpr (fun r hr => by simp [test,rels r hr])
       have yes : p.symbolic.filter (fun r => !test r) = p.symbolic :=
         List.filter_eq_self.mpr (fun r hr => by simp [test,others r hr])
-      simp only [out,reorder,if_neg h,Pool.records,List.filter_append,rel,sym,no,yes,
+      simp only [out,reorder,ite_eq_right h,Pool.records,List.filter_append,rel,sym,no,yes,
         List.nil_append,List.append_nil]
   have lift := congrArg (fun x : List Record => (x.take count,x.drop count)) split
-  dsimp only at lift
   rw [List.take_left' size,List.drop_left' size] at lift
   exact Prod.mk.inj lift
 
@@ -352,7 +351,7 @@ theorem staged_file (a : Arch) (p : Pool) (m : Mode) (syms : Symbols) (on : enab
     (size : tab.size = p.records.length * (layout a).step)
     (qs : List Parity.Request) (accept : Parity.requests o false = .ok qs) :
     let ys := reorder a m syms p.records
-    ys.Perm (p.files.join.map Prod.snd ++ p.additional) ∧
+    ys.Perm (p.files.flatten.map Prod.snd ++ p.additional) ∧
     qs.length = p.records.length ∧ ∀ i r, ys[i]? = some r →
       ∃ q, qs[i]? = some q ∧ q.ordinal = i ∧ q.plt = false ∧ Decoded (layout a).t r q := by
   dsimp only at file

@@ -1,3 +1,4 @@
+import IndexedList
 import DynLto
 import DynArchiveInput
 
@@ -70,8 +71,7 @@ theorem coverage {b : ByteArray} {sec : Section} {fuel i : Nat} {rs : List Row}
     rw [readRows] at ok
     split at ok
     · rename_i eq; simp at eq; subst i; cases ok; exact .done
-    · obtain ⟨_,_,ok⟩ := Dir.bound ok
-      obtain ⟨⟨r,j⟩,hr,ok⟩ := Dir.bound ok
+    · obtain ⟨⟨r,j⟩,hr,ok⟩ := Dir.bound ok
       obtain ⟨tail,ht,ok⟩ := Dir.bound ok
       cases ok
       exact .step hr (ih ht)
@@ -113,9 +113,9 @@ def read (root ar : ByteArray) : Except String (List UnitInfo) := do
   let index::members ← Archive.members ar (ar.size/60+1) 8 | throw "empty archive"
   need (index.name == "/") "expected symbol index"
   let entry ← unitInfo 1 "entry.o" root
-  let files ← members.enum.mapM fun (i,m) => do
+  let files ← members.indexed.mapM fun (i,m) => do
     need (m.name.endsWith ".o/") "expected short name"
-    unitInfo (i+2) (m.name.dropRight 1) m.bytes
+    unitInfo (i+2) (m.name.dropEnd 1 |>.toString) m.bytes
   return entry::files
 
 structure Options where
@@ -143,7 +143,7 @@ theorem membership (c : Options) (us : List UnitInfo) (u : UnitInfo) :
   exact ⟨by simp [selected],h,Archive.partition h⟩
 
 def candidates (live : List UnitInfo) (n : NameBytes) :=
-  live.bind fun u => u.rows.filterMap fun r =>
+  live.flatMap fun u => u.rows.filterMap fun r =>
     if r.name == n && rank r.kind != 0 then
       some (Candidate.mk u.file.id ⟨u.file.id,0⟩ false (rank r.kind) r.size)
     else none
@@ -166,24 +166,24 @@ abbrev Response := String × Nat × NameBytes × Nat
 
 def replies (c : Options) (us : List UnitInfo) : List Response :=
   let live := selected c us
-  live.bind fun u => u.rows.map fun r =>
+  live.flatMap fun u => u.rows.map fun r =>
     (u.label,r.slot,r.name,answer (facts c live r) (choose live r.name) u.file.id r.kind)
 
 theorem provenance (c : Options) (us : List UnitInfo) (q : Response) :
     let live := selected c us
     q ∈ replies c us ↔ ∃ u ∈ us, u.file ∈ (extraction c us).chosen ∧ ∃ r ∈ u.rows,
       (u.label,r.slot,r.name,answer (facts c live r) (choose live r.name) u.file.id r.kind) = q := by
-  simp only [replies,List.mem_bind,List.mem_map,(membership ..).1,and_assoc]
+  simp only [replies,List.mem_flatMap,List.mem_map,(membership ..).1,and_assoc]
 
 def verify (c : Options) (us : List UnitInfo) (out : List Response) :=
   decide (out.Perm (replies c us))
 
 theorem complete {c : Options} {us : List UnitInfo} {out : List Response} (h : verify c us out) :
-    out.length = ((selected c us).bind UnitInfo.rows).length ∧
+    out.length = ((selected c us).flatMap UnitInfo.rows).length ∧
     (∀ q, q ∈ out ↔ q ∈ replies c us) := by
   have p := of_decide_eq_true h
   refine ⟨p.length_eq.trans ?_,fun _ => p.mem_iff⟩
-  simp only [replies,List.bind,List.length_join,List.map_map]
+  simp only [replies,List.flatMap,List.length_flatten,List.map_map]
   simp [Function.comp_def]
 
 end Relr.Dynamic.Lto

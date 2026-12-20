@@ -61,7 +61,7 @@ private theorem route {s : Source} {l : Layout} {n : Nat} {o : Output}
   rw [full] at patchable
   unfold step
   change LinkResolve.valid rev.source.input = true at valid
-  rw [if_pos valid]
+  rw [ite_eq_left valid]
   cases reuse
   · simp [rev,full]
   · cases h : patch old rev with

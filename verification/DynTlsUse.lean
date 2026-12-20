@@ -25,14 +25,14 @@ theorem distinct {α : Type} [DecidableEq α] (xs : List α) : (unique xs).Nodup
     exact ⟨by simp, List.Pairwise.filter _ ih⟩
 
 private theorem indexed {α : Type} [BEq α] [LawfulBEq α] (x : α) (xs : List α)
-    (mem : x ∈ xs) : xs[xs.indexOf x]? = some x := by
+    (mem : x ∈ xs) : xs[xs.idxOf x]? = some x := by
   induction xs with
   | nil => contradiction
   | cons y ys ih =>
     by_cases e : y = x
-    · simp [List.indexOf_cons,e]
+    · simp [e]
     · have m : x ∈ ys := (List.mem_cons.mp mem).resolve_left (Ne.symm e)
-      simp [List.indexOf_cons,(beq_eq_false_iff_ne _ _).mpr e,ih m]
+      simp [List.idxOf_cons,beq_eq_false_iff_ne.mpr e,ih m]
 
 abbrev Key := NameBytes × Bool
 
@@ -43,11 +43,11 @@ def key (gnu shared : Bool) (us : List Use) (u : Use) : Key :=
   (u.name,shared && u.desc && !(gnu && us.any fun v => v.name == u.name && !v.desc))
 
 def groupRows (ns : List NameBytes) (ks : List Key) : List Key :=
-  ns.bind fun n => ks.filter fun k => k.1 == n
+  ns.flatMap fun n => ks.filter fun k => k.1 == n
 
 private theorem grouped (ns : List NameBytes) (ks : List Key) (k : Key) :
     k ∈ groupRows ns ks ↔ k.1 ∈ ns ∧ k ∈ ks := by
-  simp [groupRows,List.mem_bind,and_assoc,and_comm,and_left_comm]
+  simp [groupRows,List.mem_flatMap,and_comm,and_left_comm]
 
 private theorem groupDistinct (ns : List NameBytes) (ks : List Key)
     (hn : ns.Nodup) (hk : ks.Nodup) : (groupRows ns ks).Nodup := by
@@ -96,7 +96,7 @@ def total : List Key → Nat
   | [] => 0
   | k :: ks => bytesFor k + total ks
 
-def offset (ks : List Key) (k : Key) := total (ks.take (ks.indexOf k))
+def offset (ks : List Key) (k : Key) := total (ks.take (ks.idxOf k))
 
 private theorem inside (ks : List Key) (k : Key) (mem : k ∈ ks) :
     offset ks k + bytesFor k ≤ total ks := by
@@ -104,9 +104,9 @@ private theorem inside (ks : List Key) (k : Key) (mem : k ∈ ks) :
   | nil => contradiction
   | cons j js ih =>
     by_cases e : j = k
-    · simp [offset,List.indexOf_cons,e,total]
+    · simp [offset,e,total]
     · have b := ih ((List.mem_cons.mp mem).resolve_left (Ne.symm e))
-      simp [offset,List.indexOf_cons,(beq_eq_false_iff_ne _ _).mpr e,total,Nat.add_assoc] at b ⊢
+      simp [offset,List.idxOf_cons,beq_eq_false_iff_ne.mpr e,total,Nat.add_assoc] at b ⊢
       exact b
 
 theorem separate (ks : List Key) (a b : Key) (ha : a ∈ ks) (hb : b ∈ ks) (ne : a ≠ b) :
@@ -115,15 +115,15 @@ theorem separate (ks : List Key) (a b : Key) (ha : a ∈ ks) (hb : b ∈ ks) (ne
   | nil => contradiction
   | cons k ks ih =>
     by_cases ea : k = a
-    · subst k; simp [offset,List.indexOf_cons,(beq_eq_false_iff_ne _ _).mpr ne,total]
+    · subst k; simp [offset,List.idxOf_cons,beq_eq_false_iff_ne.mpr ne,total]
     by_cases eb : k = b
-    · subst k; simp [offset,List.indexOf_cons,(beq_eq_false_iff_ne _ _).mpr ea,total]
+    · subst k; simp [offset,List.idxOf_cons,beq_eq_false_iff_ne.mpr ea,total]
     have sub := ih ((List.mem_cons.mp ha).resolve_left (Ne.symm ea))
       ((List.mem_cons.mp hb).resolve_left (Ne.symm eb))
-    simpa [offset,List.indexOf_cons,(beq_eq_false_iff_ne _ _).mpr ea,(beq_eq_false_iff_ne _ _).mpr eb,total,Nat.add_assoc] using sub
+    simpa [offset,List.idxOf_cons,beq_eq_false_iff_ne.mpr ea,beq_eq_false_iff_ne.mpr eb,total,Nat.add_assoc] using sub
 
 def row (p : Plan) (k : Key) : Binding :=
-  ⟨⟨0,0,k.1,k.2⟩,offset p.slots k,p.imports.indexOf k.1 + 1,k.2⟩
+  ⟨⟨0,0,k.1,k.2⟩,offset p.slots k,p.imports.idxOf k.1 + 1,k.2⟩
 
 def atUse (p : Plan) (k : Key) (u : Use) : Binding := {row p k with use := u}
 
@@ -132,9 +132,9 @@ physical relocation row. The row number depends only on the key. -/
 theorem allocatedUse (gnu shared : Bool) (us : List Use) (u : Use) (h : u ∈ us) :
     let p := arrange gnu shared us
     let k := key gnu shared us u
-    p.imports[p.imports.indexOf u.name]? = some u.name ∧
-    p.slots[p.slots.indexOf k]? = some k ∧
-    p.rows[p.rows.indexOf k]? = some k ∧
+    p.imports[p.imports.idxOf u.name]? = some u.name ∧
+    p.slots[p.slots.idxOf k]? = some k ∧
+    p.rows[p.rows.idxOf k]? = some k ∧
     offset p.slots k + bytesFor k ≤ total p.slots := by
   obtain ⟨_,_,_,ns,ks,rs⟩ := inventory gnu shared us
   have mem := (ks _).mpr ⟨u,h,rfl⟩
@@ -142,8 +142,8 @@ theorem allocatedUse (gnu shared : Bool) (us : List Use) (u : Use) (h : u ∈ us
     indexed _ _ ((rs _).mpr mem),inside _ _ mem⟩
 
 private theorem indexEqual {α : Type} [BEq α] (xs : List α) (x y : α)
-    (hx : xs[xs.indexOf x]? = some x) (hy : xs[xs.indexOf y]? = some y) :
-    xs.indexOf x = xs.indexOf y ↔ x = y := by
+    (hx : xs[xs.idxOf x]? = some x) (hy : xs[xs.idxOf y]? = some y) :
+    xs.idxOf x = xs.idxOf y ↔ x = y := by
   constructor
   · intro eq
     rw [eq,hy] at hx
@@ -157,7 +157,7 @@ theorem sharing (gnu shared : Bool) (us : List Use) (u v : Use) (hu : u ∈ us) 
     let a := key gnu shared us u
     let b := key gnu shared us v
     ((row p a).sym = (row p b).sym ↔ u.name = v.name) ∧
-    (p.rows.indexOf a = p.rows.indexOf b ↔ a = b) ∧
+    (p.rows.idxOf a = p.rows.idxOf b ↔ a = b) ∧
     ((row p a).slot = (row p b).slot ↔ a = b) := by
   let p := arrange gnu shared us
   let a := key gnu shared us u
@@ -181,7 +181,7 @@ theorem sharing (gnu shared : Bool) (us : List Use) (u v : Use) (hu : u ∈ us) 
 def uses (b : ByteArray) (o : Object) : Except String (List Use) := do
   let rs := (List.range (o.rela.size/24)).map (relAt b o.rela)
   let us ← (rs.filter fun r => r.kind != 35).mapM (decode b o)
-  need (rs == us.bind Use.records) "wrong TLS kind, addend or descriptor call pairing"
+  need (rs == us.flatMap Use.records) "wrong TLS kind, addend or descriptor call pairing"
   need (!us.isEmpty) "no TLS uses"
   return us
 
@@ -192,7 +192,7 @@ private theorem passed {test : Bool} {err : String} {x : Unit}
   · rfl
 
 theorem exactInput (b : ByteArray) (o : Object) (us : List Use) (ok : uses b o = .ok us) :
-    (List.range (o.rela.size/24)).map (relAt b o.rela) = us.bind Use.records := by
+    (List.range (o.rela.size/24)).map (relAt b o.rela) = us.flatMap Use.records := by
   unfold uses at ok
   obtain ⟨_,_,ok⟩ := Dir.bound ok
   obtain ⟨_,records,ok⟩ := Dir.bound ok
@@ -210,11 +210,11 @@ private theorem origin (b : ByteArray) (o : Object) (us : List Use)
   cases ok
   let rs := ((List.range (o.rela.size/24)).map (relAt b o.rela)).filter fun r => r.kind != 35
   obtain ⟨len,each⟩ := Dir.mapped mapped
-  have h : i < rs.length := len ▸ (List.getElem?_eq_some.mp hit).choose
+  have h : i < rs.length := len ▸ (List.getElem?_eq_some_iff.mp hit).choose
   obtain ⟨y,hy,f⟩ := each i _ (List.getElem?_eq_getElem h)
   rw [hit] at hy
   cases hy
-  have hx : rs[i] ∈ rs := List.getElem_mem rs i h
+  have hx : rs[i] ∈ rs := List.getElem_mem h
   obtain ⟨row,_⟩ := List.mem_filter.mp hx
   obtain ⟨k,hk,e⟩ := List.mem_map.mp row
   exact ⟨k,List.mem_range.mp hk,e.symm ▸ f⟩
@@ -275,7 +275,7 @@ def job (gnu : Bool) (input disk : ByteArray) (o : Object) (l : Layout) (us : Li
   let erase := (areas l).map fun s => Write.mk s.off (List.replicate s.size 165)
   let src : Source := ⟨disk,0,if l.shared then none else some [1]⟩
   let symbols := [Write.mk l.imports.off (dynsyms (symList p)),Write.mk l.strings.off (names (symList p))]
-  let patches := (sites gnu l.shared us).bind fun x => patch x.desc l.text l.got x
+  let patches := (sites gnu l.shared us).flatMap fun x => patch x.desc l.text l.got x
   let entries := (p.rows.map (row p)).map Binding.entry
   ⟨src,erase ++ (symbols ++ writes input o l [] ++ patches),[],config l.got.addr l.shared,false,8,
     l.rela.off+24*l.first,l.first,entries⟩
@@ -308,25 +308,25 @@ theorem verified (gnu : Bool) (input disk : ByteArray) (cfg : Runtime.Config) (l
   cases ok
   exact ⟨ho,hu,hl,hf,List.all_eq_true.mp (passed test)⟩
 
-open Runtime Emit in
+open Relr.Dynamic.Runtime Emit in
 /-- Arbitrarily many occurrences, including nonconsecutive repeats, share
 one published cell at the index of their effective key. -/
 theorem publication (gnu : Bool) (input disk : ByteArray) (cfg : Config) (libs : List Source)
     (r : Result cfg) (ok : verify gnu input disk cfg libs = .ok r) :
     (List.range (r.source.rela.size/24)).map (relAt input r.source.rela) =
-        r.inputUses.bind Use.records ∧
+        r.inputUses.flatMap Use.records ∧
     r.file.root.src.bytes = disk ∧
     ∃ (base : Nat) (cs : List Cell), cs ∈ r.file.group.batches ∧
       ∀ u ∈ r.inputUses,
         let p := arrange gnu r.layout.shared r.inputUses
         let k := key gnu r.layout.shared r.inputUses u
         let req := (row p k).request r.layout.got.addr
-        ∃ cell, cs[base+p.rows.indexOf k]? = some cell ∧
+        ∃ cell, cs[base+p.rows.idxOf k]? = some cell ∧
           lower cfg r.file.group.os r.file.group.tlsRows.reduceOption r.file.root
             (requested req false) = .ok cell.action ∧
           cell.site = r.file.root.src.bias + (r.layout.got.addr + offset p.slots k) ∧
           ∀ h, read (r.file.group.mem h) cell.site cell.size =
-            content (relocated (mapped r.file.group.os) r.file.group.batches.join)
+            content (relocated (mapped r.file.group.os) r.file.group.batches.flatten)
               (if cfg.policy == .noCache then [] else h) cell := by
   obtain ⟨_,decoded,_,file,all⟩ := verified _ _ _ _ _ _ ok
   obtain ⟨same,base,cs,member,lookup⟩ := certifiedFile _ _ _ _ _ file
@@ -344,9 +344,13 @@ theorem publication (gnu : Bool) (input disk : ByteArray) (cfg : Config) (libs :
   have same : (expected ((row p k).request r.layout.got.addr)).site =
       r.layout.got.addr + offset p.slots k := by
     simp only [Binding.request,row]
-    split <;> simp [expected,Nat.mod_eq_of_lt safe]
+    by_cases val : k.2 = true
+    · erw [ite_eq_left val]
+      simp [expected,Nat.mod_eq_of_lt safe]
+    · erw [ite_eq_right val]
+      simp [expected,Nat.mod_eq_of_lt safe]
   obtain ⟨cell,member,lowered,placed,eff⟩ :=
-    lookup (p.rows.indexOf k) ((row p k).request r.layout.got.addr) (by
+    lookup (p.rows.idxOf k) ((row p k).request r.layout.got.addr) (by
       simp only [Job.rows,job,chosen,List.getElem?_map,p,k,h]
       rfl)
   rw [same] at placed
@@ -364,7 +368,7 @@ theorem provenance (gnu : Bool) (input disk : ByteArray) (cfg : Runtime.Config) 
     Dir.StringAt input r.source.names.table (number input sym 4) u.name ∧
     number input (sym+4) 1 = 22 ∧ number input (sym+6) 2 = 0 ∧
     number input (r.source.text.off+u.field-3) 3 = (if u.desc then 0x058d48 else 0x058b48) ∧
-    tlsIndex r.file.root u.name = some (plan.imports.indexOf u.name+1) ∧
+    tlsIndex r.file.root u.name = some (plan.imports.idxOf u.name+1) ∧
     (u.desc → number disk (r.layout.text.off+u.field+8) 2 = (if k.2 then 0x10ff else 0x9066)) ∧
     ∃ p, Mapping.offsetOf r.file.root.dir.ss pc = some p ∧
       r.layout.got.addr + offset plan.slots k = ripTarget pc (number disk (p+3) 4) ∧
@@ -381,7 +385,7 @@ theorem provenance (gnu : Bool) (input disk : ByteArray) (cfg : Runtime.Config) 
   rw [same] at target kind call
   refine ⟨name,ty,undef,op,index,?_,q,address,target,kind⟩
   intro desc
-  simpa [atUse,row,desc] using call
+  simpa [atUse,row,desc] using! call
 
 /-- For fixed section boundaries the regenerated payloads supply
 no initial values to the writer, even for writes that overlap each other. -/
@@ -404,7 +408,7 @@ theorem independent (gnu : Bool) (input a b left right : ByteArray) (o : Object)
   | some v => rfl
   | none =>
     have empty := List.getLast?_eq_none_iff.mp h
-    have misses := List.filterMap_eq_nil.mp empty
+    have misses := List.filterMap_eq_nil_iff.mp empty
     apply rest
     intro s hs
     have member : Write.mk s.off (List.replicate s.size 165) ∈ (job gnu input b o l us).ops :=

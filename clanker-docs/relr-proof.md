@@ -508,7 +508,7 @@ addend with packing enabled or disabled.
 
 ## Reproduction
 
-Use Lean 4.12.0 with its bundled standard library, Rust and Kani 0.68.0.
+Use Lean 4.36.0 with its bundled standard library, Rust and Kani 0.68.0.
 The [Kani workflow](../.github/workflows/kani.yml) pins the Lean archive
 by checksum. The history test requires an executable scratch filesystem
 supporting incremental replacement. In an overlay workspace on Linux,

@@ -43,7 +43,7 @@ def main : IO Unit := do
   repeat
     let line ← stream.getLine
     if line.isEmpty then break
-    let [path,action,size,status,identity] := line.trim.splitOn " "
+    let [path,action,size,status,identity] := line.trimAscii.toString.splitOn " "
       | throw (IO.userError "bad cache record")
     let some n := size.toNat? | throw (IO.userError "bad limit")
     unless ["0","1"].contains status && ["0","1"].contains identity do

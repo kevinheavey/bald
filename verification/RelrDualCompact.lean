@@ -131,7 +131,7 @@ private theorem scatter_exact (xs supply : List α) (i : Nat)
       | cons y ys =>
         rw [List.length_cons] at ok
         obtain ⟨positions, values, perm⟩ := ih ys (i+1) (by omega)
-        simp only [skip, dense, scatter, holes, hx, if_true, List.map_cons, List.cons_append,
+        simp only [skip, dense, scatter, holes, hx, ite_true, List.map_cons, List.cons_append,
           positions, values, List.length_cons]
         refine ⟨?_, trivial, List.perm_cons_append_cons y perm⟩
         rw [show i + (xs.length + 1) = i + 1 + xs.length by omega,
@@ -143,7 +143,7 @@ private theorem scatter_exact (xs supply : List α) (i : Nat)
       obtain ⟨positions, values, perm⟩ := ih supply (i+1) (by omega)
       dsimp only
       rw [scatter.eq_def]
-      simp only [stay, dense, holes, hx, Bool.false_eq_true, if_false, List.cons_append,
+      simp only [stay, dense, holes, hx, Bool.false_eq_true, ite_false, List.cons_append,
         positions, values, List.length_cons]
       refine ⟨?_, trivial, .cons _ perm⟩
       rw [show i + (xs.length + 1) = i + 1 + xs.length by omega,

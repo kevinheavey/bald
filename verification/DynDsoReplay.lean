@@ -1,3 +1,4 @@
+import IndexedList
 import DynDsoPolicy
 open Relr Relr.Dynamic Dso Select Flow.Input
 
@@ -72,7 +73,7 @@ private def probe (ds : List Lib) (lines : Array String) : IO Nat := do
         count := count+1
   for mask in [:256] do
     let bit := mask.testBit
-    let names := (([x,header,lost].enum.filter (fun e => bit e.1)).map Prod.snd)
+    let names := (([x,header,lost].indexed.filter (fun e => bit e.1)).map Prod.snd)
     let definition := fun n => if n == x then Def.dynamic (some 0) else
       if n == header then .linker else .missing
     let (early,late,accepted,_) := checkNames (bit 3) (bit 4 || bit 5) (bit 7) ds
@@ -132,7 +133,7 @@ private def links (dir : String) : IO Unit := do
 def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "missing directory")
   let lib ← IO.ofExcept (readLib (← IO.FS.readBinFile (dir++"/source.so")) false)
-  let rows := ((← IO.FS.readFile (dir++"/results")).trim.splitOn "\n").toArray
+  let rows := ((← IO.FS.readFile (dir++"/results")).trimAscii.toString.splitOn "\n").toArray
   let count ← probe [lib] rows
   unless count == rows.size && count == 10240 do throw (IO.userError "policy count")
   IO.println s!"DSO policy: {count} Rust demand, diagnostic and COMMON cases"

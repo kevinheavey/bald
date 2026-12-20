@@ -152,7 +152,7 @@ theorem installed (hs : Consistent s) (h : s.mount i pkg = some v) :
     rw [hs.paired] at emptySlot
     simp at emptySlot
     cases h
-    refine ⟨⟨.openModule (idx := i) (m := pkg.tls) hs.reachable (by rw [Dtv.load,if_pos cond]),?_,?_⟩,by simp,emptySlot,?_,?_⟩
+    refine ⟨⟨.openModule (idx := i) (m := pkg.tls) hs.reachable (by rw [Dtv.load,ite_eq_left cond]),?_,?_⟩,by simp,emptySlot,?_,?_⟩
     · intro j
       simp only
       split <;> simp_all [Frame.cold, hs.paired]
@@ -164,7 +164,7 @@ theorem installed (hs : Consistent s) (h : s.mount i pkg = some v) :
         exact List.mem_cons_of_mem _ ((List.mem_erase_of_ne ne).mpr (hs.listed j f hf))
     · intro tp
       have bound := Dtv.progress hs.reachable
-      simp only [visible,if_true]
+      simp only [visible,ite_true]
       cases ht : s.dtv.slot tp i with
       | none => rfl
       | some x =>
@@ -271,7 +271,7 @@ theorem address (hs : Consistent s) {p : RuntimePlan} {e : RuntimePlan.Demand}
     | none => simp [ha,op,guard] at h
     | some w =>
       by_cases hk : (published p a && e.tp < 2^64) = true
-      · simp only [ha,op,hk,guard,if_true,Option.bind_eq_bind,Option.some_bind] at h
+      · simp only [ha,op,hk,guard,ite_true,Option.bind_eq_bind,Option.bind_some] at h
         simp at h
         subst v
         simp only [published,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at hk
@@ -284,7 +284,7 @@ theorem address (hs : Consistent s) {p : RuntimePlan} {e : RuntimePlan.Demand}
           he,resolved hs.reachable hk.2 he,fun t ne => (isolated he t ne).1⟩
         · exact fun j => by rw [show w.live = s.dtv.live from access_preserves he,hs.paired]
         · exact ⟨mi,y,r,arg,x,z,g⟩
-      · simp only [ha,guard,hk,if_false,Option.bind_eq_bind,Option.some_bind] at h
+      · simp only [ha,guard,hk,Option.bind_eq_bind,Option.bind_some] at h
         cases h
 
 open Lifetime

@@ -54,7 +54,7 @@ def Interposable (p : Policy) (a : Attributes) (d : Defn) : Prop :=
 theorem preemptible_exact (p : Policy) (a : Attributes) (d : Defn) :
     preemptible p a d = true ↔ Interposable p a d := by
   cases mode : p.mode <;> cases dyn : p.listSymbolic <;>
-    simp [preemptible, Interposable, mode, dyn, or_assoc, or_left_comm, or_comm, and_assoc]
+    simp [preemptible, Interposable, mode, dyn, or_left_comm, or_comm, and_assoc]
 
 structure Slot where
   localValue : Nat
@@ -82,7 +82,7 @@ theorem slot_reuse_exact (p q : Policy) (a b : Attributes) (d e : Defn) :
     cases u : preemptible p a d <;> cases v : preemptible q b e <;>
       simp [u, v] at localEq other ⊢ <;> omega
   · rintro ⟨h, eq⟩
-    cases u : preemptible p a d <;> cases v : preemptible q b e <;> simp_all
+    by_cases u : preemptible p a d = true <;> by_cases v : preemptible q b e = true <;> simp_all
 
 def bound (p : Policy) (a : Attributes) (i : Input) (k : Nat) (earlier : Option Nat) :
     Option Nat :=
@@ -94,9 +94,9 @@ theorem bound_exact (p : Policy) (a : Attributes) (i : Input) (k : Nat)
     ∃ d, ((strong (candidates i k)).head?.or (candidates i k).head?) = some d ∧
       ((Interposable p a d ∧ earlier.getD d.value = value) ∨
        (¬Interposable p a d ∧ d.value = value)) := by
-  simp only [bound, lookup_exact, Option.map_eq_some', slot, Slot.read, ← preemptible_exact]
+  simp only [bound, lookup_exact, Option.map_eq_some_iff, slot, Slot.read, ← preemptible_exact]
   apply exists_congr
   intro d
-  cases preemptible p a d <;> simp
+  by_cases h : preemptible p a d = true <;> simp [h]
 
 end LinkResolve

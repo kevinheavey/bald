@@ -21,7 +21,7 @@ theorem raw_eq (xs : Rows) : raw wire xs = encodeRela xs := by
   induction xs with
   | nil => rfl
   | cons x xs ih =>
-    rw [raw, List.bind_cons]
+    rw [raw, List.flatMap_cons]
     unfold raw at ih
     rw [ih]
     simp [wire, encodeRela, triples, serialize, List.append_assoc]
@@ -112,7 +112,7 @@ theorem sparse_bytes (static : Static d) (ok : Allowed d e) {rows : Rows}
   rw [changes, queue_append, same, rebuild, putAll_queue]
   change queue g _ = queue g (word 8 false d.right.addrTag e.address :: _)
   rw [queue_cons g (word 8 false d.right.addrTag e.address), addr]
-  simp only [rela_size, countWrite, List.append_nil, List.cons_append, List.nil_append]
+  simp only [rela_size, countWrite]
   rfl
 
 /-- The preceding RELR writes cannot change the retained relative
@@ -127,7 +127,7 @@ private theorem preserved (z : Region) (l : Layout) (s : Disk) (r : Request) (ke
     (command 8 l r)
   suffices h : ∀ w ∈ batch 8 false l r v.1.image.table v.2,
       Apart w.offset w.bytes.length a n from fun w hw => h w (List.mem_filter.mp hw).1
-  cases h : v.2 <;> try exact fun _ hw => absurd hw (List.not_mem_nil _)
+  cases h : v.2 <;> try exact fun _ hw => absurd hw List.not_mem_nil
   have size : Atomic (reopen 8 false l s) v := atomic _ _ _ _ _
   rw [Atomic, h] at size
   have fit := Nat.le_trans (Nat.le_of_eq size.1) (published_size 8 false l s r h)
@@ -211,7 +211,7 @@ theorem bounded (static : Static d) (ok : Allowed d e)
     have notNil (x : Nat) : order false (octets 8 x) ≠ [] := by
       intro eq; have sz := word_size 8 x false; rw [eq] at sz; contradiction
     rcases tags with rfl | rfl <;>
-      simp [countWrite, rela_size, word, List.isEmpty_iff, notNil]
+      simp [countWrite, rela_size, word, notNil]
 
 def alternate (p : Plan) (d : Layouts) (e : Edit) : Plan :=
   ⟨(candidate d p e).1.relr, packedOrder e p.rela⟩
@@ -250,7 +250,7 @@ theorem sparse_commit (static : Static d) (ok : Allowed d e) (r : Ready d p f)
     (perm.map (fun row => Mixed.Action.mk row.1 (some row.2))).append_left _
   dsimp only
   rw [dispatch, store_scheduled _ _ _ _ s.perm s.sorted _ _ s.parallel fits, commit_ok _ fits]
-  simp only [predict, pass, if_true]
+  simp only [predict, pass, ite_true]
   refine ⟨trivial, result static ready.1, ready.2, pm, ?_⟩
   intro bias ops order
   have actual := loaded static ready.1 bias (order.trans pm.symm)

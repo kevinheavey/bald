@@ -22,7 +22,7 @@ def main : IO Unit := do
   repeat
     let line ← stream.getLine
     if line.isEmpty then break
-    let [kind, input, left, wire] := line.trim.splitOn "|"
+    let [kind, input, left, wire] := line.trimAscii.toString.splitOn "|"
       | throw (IO.userError "malformed native output")
     let some relative := kind.toNat? | throw (IO.userError "invalid relative type")
     let some split := left.toNat? | throw (IO.userError "invalid count")

@@ -54,7 +54,7 @@ theorem phases : build j = some b ↔
     ∃ base, Cell.pack (directory j).size (directory j).cells = some base ∧
       emit j.source (layout j) base = some b := by
   by_cases ok : (directory j).Protected (plan j.source (layout j) (oracle j.source.input)) <;>
-    simp [build,lookup_oracle,ok,guard,failure,Option.bind_eq_some]
+    simp [build,lookup_oracle,ok,guard,failure,Option.bind_eq_some_iff]
 
 theorem build_iff (j : Job) : (∃ b, build j = some b) ↔ Buildable j := by
   constructor

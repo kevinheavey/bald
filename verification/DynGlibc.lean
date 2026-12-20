@@ -57,15 +57,15 @@ theorem publish (ok : check b) {s : State} (pc : s.pc = 0x1124d) (live : s.done 
   refine next ok 0x11253 (test dx false) rfl rfl (by decide) (by decide) rfl ?_
   cases hz : v == 0
   · refine cond ok 0x11255 false true 4 false rfl rfl (by decide) (by decide) rfl ?_ ?_
-    · simp only [Insn.next, simple, test, load, State.put, Address.ptr, beq_self_eq_true, if_true]; exact hz
+    · simp only [Insn.next, simple, test, load, State.put, Address.ptr, beq_self_eq_true, ite_true]; exact hz
     simp only [writeBack,bindingGate]
-    rw [if_neg (show ¬(v == 0) = true by simp [hz])]
+    erw [ite_eq_right (show ¬(v == 0) = true by simp [hz])]
     exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl,rfl⟩
   · refine cond ok 0x11255 false true 4 true rfl rfl (by decide) (by decide) rfl ?_ ?_
-    · simp only [Insn.next, simple, test, load, State.put, Address.ptr, beq_self_eq_true, if_true]; exact hz
+    · simp only [Insn.next, simple, test, load, State.put, Address.ptr, beq_self_eq_true, ite_true]; exact hz
     refine next ok 0x11257 (store (.base 13 0) ax) rfl rfl (by decide) (by decide) rfl ?_
     simp only [writeBack,bindingGate]
-    rw [if_pos hz]
+    erw [ite_eq_left hz]
     exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
 /-- The observed store is exactly the one used by concurrent
@@ -138,7 +138,7 @@ theorem release (ok : check b) {s : State} (pc : s.pc = 0x11270)
   cases hz : f == 2
   · refine cond ok 0x1127d false false (-0x98) false rfl rfl (by decide) (by decide) rfl ?_ ?_
     · simp [Insn.next,clear,simple,compareReg,exchange,State.put,State.log,Nat.mod_eq_of_lt fits,hz]
-    simp only [Bool.false_eq_true,if_false]
+    simp only [Bool.false_eq_true,ite_false]
     exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl,rfl⟩
   · refine cond ok 0x1127d false false (-0x98) true rfl rfl (by decide) (by decide) rfl ?_ ?_
     · simp [Insn.next,clear,simple,compareReg,exchange,State.put,State.log,Nat.mod_eq_of_lt fits,hz]
@@ -149,7 +149,7 @@ theorem release (ok : check b) {s : State} (pc : s.pc = 0x11270)
     issue ok 0x11299 (lea di (.base ax 0x1c))
     issue ok 0x1129d (constant ax 0xca)
     issue ok 0x112a2 syscall
-    simp only [if_true]
+    simp only [ite_true]
     exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
 
@@ -173,12 +173,12 @@ theorem dispatch (ok : check b) {s : State} (pc : s.pc = 0x11218)
   cases hz : info &&& 15 == 10
   · refine cond ok 0x11221 true false 0x131 false rfl rfl (by decide) (by decide) rfl ?_ ?_
     · simp only [Insn.next,load,cmpAL,simple,alu,mask,State.put,Address.ptr,
-        beq_self_eq_true,if_true,nibble]
+        beq_self_eq_true,ite_true,nibble]
       exact hz
     exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl,rfl⟩
   · refine cond ok 0x11221 true false 0x131 true rfl rfl (by decide) (by decide) rfl ?_ ?_
     · simp only [Insn.next,load,cmpAL,simple,alu,mask,State.put,Address.ptr,
-        beq_self_eq_true,if_true,nibble]
+        beq_self_eq_true,ite_true,nibble]
       exact hz
     exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
@@ -230,7 +230,7 @@ theorem indices (ok : check b) {s : State} (pc : s.pc = 0x110fc)
   exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
 
-open Runtime Mixed
+open Relr.Dynamic.Runtime Relr.Dynamic.Mixed
 
 private theorem other_byte {cfg : Config} {root : Image} {files : List Image}
     (g : Group cfg root files) (hist : List Call) (e : Call)
@@ -239,18 +239,18 @@ private theorem other_byte {cfg : Config} {root : Image} {files : List Image}
   unfold Group.mem
   split
   · rfl
-  by_cases inside : ∃ c ∈ g.batches.join, c.site ≤ p ∧ p < c.site + c.size
+  by_cases inside : ∃ c ∈ g.batches.flatten, c.site ≤ p ∧ p < c.site + c.size
   · obtain ⟨c,hc,lo,hi⟩ := inside
     have point (xs : List Call) :
-        loaded (mapped g.os) g.batches.join xs p =
-          (content (relocated (mapped g.os) g.batches.join) xs c)[p-c.site]'(by simp; omega) := by
-      have k := read_at (loaded (mapped g.os) g.batches.join xs) c.site c.size (p-c.site)
+        loaded (mapped g.os) g.batches.flatten xs p =
+          (content (relocated (mapped g.os) g.batches.flatten) xs c)[p-c.site]'(by simp; omega) := by
+      have k := read_at (loaded (mapped g.os) g.batches.flatten xs) c.site c.size (p-c.site)
         (by simp; omega)
       rw [Nat.add_sub_of_le lo] at k
       rw [← k]
       simp only [effect g.safe _ xs c hc]
-    have keep : content (relocated (mapped g.os) g.batches.join) (hist ++ [e]) c =
-        content (relocated (mapped g.os) g.batches.join) hist c := by
+    have keep : content (relocated (mapped g.os) g.batches.flatten) (hist ++ [e]) c =
+        content (relocated (mapped g.os) g.batches.flatten) hist c := by
       cases k : c.action with
       | jump val plan =>
         have size : c.size = 8 := by simp [Cell.size,k]
@@ -260,7 +260,7 @@ private theorem other_byte {cfg : Config} {root : Image} {files : List Image}
     rw [point,point]
     simp only [keep]
   · simp only [not_exists,not_and] at inside
-    have sep (c : Cell) (hc : c ∈ g.batches.join) : p < c.site ∨ c.site + c.size ≤ p := by
+    have sep (c : Cell) (hc : c ∈ g.batches.flatten) : p < c.site ∨ c.site + c.size ≤ p := by
       have := inside c hc
       omega
     rw [preserved _ _ _ _ sep,preserved _ _ _ _ sep]
@@ -297,7 +297,7 @@ theorem group_slot (ok : check b) {s : State} (pc : s.pc = 0x1124d)
   simp [result,lazy,no,← e,fst] at slot
   have written : u.mem = applyWrite s.mem ⟨ev.site,word (s.reg ax)⟩ := by
     rw [hm,writeBack,cache,site]
-    simp only [(beq_eq_false_iff_ne _ _).mpr no,Bool.not_false,if_true]
+    simp only [beq_eq_false_iff_ne.mpr no,Bool.not_false,ite_true]
     rfl
   have readback : read u.mem ev.site 8 = read (g.mem (hist ++ [ev])) ev.site 8 := by
     rw [written,slot,value]

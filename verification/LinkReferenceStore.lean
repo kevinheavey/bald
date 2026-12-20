@@ -68,7 +68,7 @@ theorem installed (file : File) {cs : List Cell} (bounds : ∀ c ∈ cs, c.fits)
     obtain ⟨d,m,rfl⟩ := List.mem_map.mp hw
     exact .inr (order.1 d m)
 
-def zero (n : Nat) : ByteArray := ⟨mkArray n 0⟩
+def zero (n : Nat) : ByteArray := ⟨Array.replicate n 0⟩
 
 @[simp] theorem size_zero (n : Nat) : (zero n).size = n := by
   simp [zero,ByteArray.size]
@@ -89,7 +89,7 @@ theorem pack_iff (n : Nat) (cs : List Cell) : (∃ b, pack n cs = some b) ↔ Fi
     intro w hw
     obtain ⟨c,m,rfl⟩ := List.mem_map.mp hw
     refine ⟨by rw [length,size_zero]; exact (ok.2.1 c m).2.2,?_⟩
-    simpa only [serialize,List.append_nil] using validBytes c.width false [c.val]
+    simpa only [write,FileHistory.word,serialize,List.append_nil] using validBytes c.width false [c.val]
   simpa [pack,guard,(ready_iff ..).mpr ok] using done
 
 theorem pack_correct {n : Nat} {cs : List Cell} {b : ByteArray} (ok : pack n cs = some b) :

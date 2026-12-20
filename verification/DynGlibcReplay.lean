@@ -1,10 +1,11 @@
+import IndexedList
 import DynGlibcLookup
 
 open Relr Relr.Dynamic Relr.Dynamic.Glibc Relr.Dynamic.Runtime Relr.Dynamic.Mixed
 open Relr.Elf
 
 private def reference : Except String ByteArray := do
-  let mut code := ByteArray.mk (Array.mkArray start 0)
+  let mut code := ByteArray.mk (Array.replicate start 0)
   let mut count := 0
   for pc in [start:stop] do
     let some i := listing pc | continue
@@ -17,7 +18,7 @@ private def reference : Except String ByteArray := do
   let mut n := 0
   for pc in [0xa2cf:0xb1cb] do
     let some i := Lookup.listing pc | continue
-    for (j,byte) in i.code.enum do
+    for (j,byte) in i.code.indexed do
       need (byte < 256) "unencodable lookup byte"
       code := code.set! (pc+j) (UInt8.ofNat byte)
     n := n+1
@@ -40,7 +41,7 @@ private def field (o : Image) (key : Nat) : Except String Nat := do
   return o.src.bias+v
 
 private def tagAddr (o : Image) (key : Nat) : Except String Nat := do
-  let some (idx,_) := o.dir.ts.enum.find? (fun x => x.2.1 == key) | throw "missing tag"
+  let some (idx,_) := o.dir.ts.indexed.find? (fun x => x.2.1 == key) | throw "missing tag"
   return o.src.bias+o.dir.dyn.vaddr+16*idx
 
 private def install (m : Store.File) (xs : List (Nat × Nat)) : Store.File :=

@@ -147,7 +147,7 @@ theorem ranges (fixed : Fixed b d) (static : Static d) (ok : Allowed d x)
       have head := packed fixed static ok r cnt space success
       simp only [issued, r.packed, (predict_correct r.valid x).1] at head
       rw [records]
-      simp only [pass, if_true, List.forall_mem_append]
+      simp only [pass, ite_true, List.forall_mem_append]
       refine ⟨head, ?_⟩
       intro a ha
       rcases List.mem_append.mp (List.mem_filter.mp ha).1 with data | num

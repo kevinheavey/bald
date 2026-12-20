@@ -229,7 +229,7 @@ private theorem pair (ok : check b) {s : State} (pc : s.pc = 0xaed0)
   subst p d
   have nz : (peek 1 m ((r cx+1)%modulus) % 2^32 == 0) = false := by
     rw [Nat.mod_eq_of_lt (by omega : r cx+1 < modulus),mem,Nat.mod_eq_of_lt (by omega)]
-    exact (beq_eq_false_iff_ne _ _).mpr (by omega)
+    exact beq_eq_false_iff_ne.mpr (by omega)
   hashStep ok 0xaed0 (load dx (.base cx 1) 1)
   hashStep ok 0xaed4 (test dx false)
   refine cond ok 0xaed6 true false 0x274 false rfl rfl (by decide) rfl nz ?_
@@ -307,7 +307,7 @@ private theorem loop (ok : check b) (s : State) (pc : s.pc = 0xaed0)
       obtain ⟨_,ez,pz,sz,tail⟩ := tl
       have e : v.reg ax = z := ax'.trans ez
       rw [e,Nat.mod_eq_of_lt (show z < u32 by unfold u32; omega),
-        (beq_eq_false_iff_ne _ _).mpr (by omega : z ≠ 0)] at zf'
+        beq_eq_false_iff_ne.mpr (by omega : z ≠ 0)] at zf'
       refine cond ok 0xaef6 false true (-0x28) false pc' live' (by decide) rfl zf' ?_
       have rem : cstr v.mem (v.reg cx+1) zs := by rw [mem',cx']; exact tail
       obtain ⟨u,hu,p,d,m,a⟩ := loop ok {v with pc := 0xaed0} rfl live' zs rem
@@ -337,7 +337,7 @@ theorem hash_name (ok : check b) {s : State} (pc : s.pc = 0xaeb8)
     have head : peek 1 m ((r 12+0)%modulus) = x := by rw [Nat.add_zero,Nat.mod_eq_of_lt ptr,e]
     have nz : (peek 1 m ((r 12+0)%modulus) % 2^32 == 0) = false := by
       rw [head,Nat.mod_eq_of_lt (by omega)]
-      exact (beq_eq_false_iff_ne _ _).mpr (by omega)
+      exact beq_eq_false_iff_ne.mpr (by omega)
     refine cond ok 0xaebf true false 0x2fb false rfl rfl (by decide) rfl nz ?_
     hashStep ok 0xaec5 (move cx 12)
     hashStep ok 0xaec8 (constant 15 5381)
@@ -528,7 +528,7 @@ private theorem hit (x h k : Nat) :
     rw [Nat.testBit_zero]
     rcases (show v%2 = 0 ∨ v%2 = 1 by omega) with hv|hv <;> rw [hv] <;> decide
   rw [zero]
-  simp [v,Nat.testBit_and,Nat.testBit_shiftRight,Bool.and_comm]
+  simp [v,Bool.and_comm]
 
 def bloomWord (s : State) :=
   let mask := peek 4 s.mem ((s.reg bx+0x330)%modulus)
@@ -586,7 +586,7 @@ theorem bloom (ok : check b) {s : State} (pc : s.pc = 0xa2cf)
       u.reg bx = s.reg bx ∧ u.mem = s.mem ∧
       u.pc = if t.bloomOK name then 0xa540 else 0xa304 := by
   have word : bloomWord s = words.getD (HashIndex.gnuHash name/64%words.size) 0 := by
-    simp only [bloomWord,mask,hash,size,Nat.and_pow_two_is_mod]
+    simp only [bloomWord,mask,hash,size,Nat.and_two_pow_sub_one_eq_mod]
     apply data
     rw [size]
     exact Nat.mod_lt _ (Nat.pow_pos (by decide))

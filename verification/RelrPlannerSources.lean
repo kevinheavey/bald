@@ -55,7 +55,7 @@ theorem from_objects {b : ByteArray} {inputs : List ByteArray} {s : Start}
     ∃ final e, final.size = b.size ∧
       (∀ schedule, execute b inputs js policy schedule = some (final, reports events)) ∧
       Certified final (active (s.binding inputs) events) e := by
-  simpa only [execute,init,Option.bind_eq_bind,Option.some_bind] using
+  simpa only [execute,init,Option.bind_eq_bind,Option.bind_some] using
     end_to_end init clear js (byObject b inputs s js) policy
 
 end Relr.Planner

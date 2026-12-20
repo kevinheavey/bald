@@ -111,9 +111,9 @@ theorem transition (static : Static d) (ok : Allowed d e) (r : Ready d p f) :
   · obtain ⟨status, opened, writes⟩ := candidate_exact static ok r
     obtain ⟨⟨_, status'⟩, checked⟩ := screened_success status pass
     obtain ⟨valid, fit⟩ := screened (p := (candidate d p e).1) (predict_correct r.valid e).2 checked
-    simp only [expected, predict, pass, if_true, Bool.true_eq_false, false_implies, and_true, writes]
+    simp only [expected, predict, pass, ite_true, Bool.true_eq_false, false_implies, and_true, writes]
     exact ⟨combined_bound static ok fit, combined_ready static ok r status' opened valid fit⟩
-  · simp only [expected, predict, if_neg pass, queue_nil]
+  · simp only [expected, predict, ite_eq_right pass, queue_nil]
     exact ⟨by simp [InBounds], r, fun _ => trivial⟩
 
 def forecast (d : Layouts) : Plan → List Edit → Plan × List Report
@@ -172,11 +172,11 @@ theorem scheduled (static : Static d) (r : Ready d p f) (es : List Edit)
     · intro a ha
       exact (List.mem_append.mp ha).elim (bound a) (later a)
     · rw [runCold, scan_exact r]
-      simp only [Option.bind_eq_bind, Option.some_bind]
+      simp only [Option.bind_eq_bind, Option.bind_some]
       rw [prepare_exact r.valid]
       dsimp only [plan, ws] at dispatches ⊢
       rw [dispatches]
-      simp only [Bool.not_true, Bool.false_eq_true, if_false, cold, Option.some_bind]
+      simp only [Bool.not_true, Bool.false_eq_true, ite_false, cold, Option.bind_some]
       rfl
     · intro a
       rw [events_append, events_append a (expected d p e), log,

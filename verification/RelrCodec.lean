@@ -105,7 +105,7 @@ private theorem invert (w k : Nat) (cur : Option Nat) (xs : List Nat)
         let r := window w (slots w) c (x :: xs)
         obtain ⟨shape, _, progress⟩ := windowSpec w (slots w) c (x :: xs)
         by_cases hz : (window w (slots w) c (x :: xs)).1 = 0
-        · simp only [pack, if_pos hz, List.cons_append, load, if_pos hx, next]
+        · simp only [pack, ite_eq_left hz, List.cons_append, load, ite_eq_left hx, next]
         · have rest := ih (some (c + slots w * w)) r.2
             (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le (progress hz) h)) (by
               intro y hy
@@ -113,7 +113,7 @@ private theorem invert (w k : Nat) (cur : Option Nat) (xs : List Nat)
               rw [← shape]
               exact List.mem_append_right _ hy)
           simp only [Option.getD_some, r] at rest
-          simp only [pack, if_neg hz, List.cons_append, load, oddTag, payload, Option.getD_some]
+          simp only [pack, ite_eq_right hz, List.cons_append, load, oddTag, payload, Option.getD_some]
           simp [rest, shape] at *
 
 /-- Literal addresses have a zero tag. The decoder recovers the exact
@@ -145,7 +145,7 @@ theorem packBounds (w : Nat) (hw : w = 4 ∨ w = 8) (k : Nat)
       | some c =>
         obtain ⟨shape, width, progress⟩ := windowSpec w (slots w) c (x :: xs)
         by_cases h : (window w (slots w) c (x :: xs)).1 = 0
-        · simp only [pack, if_pos h, List.length_cons, List.forall_mem_cons]
+        · simp only [pack, ite_eq_left h, List.length_cons, List.forall_mem_cons]
           exact ⟨by omega, hx, fit⟩
         · obtain ⟨lr, fr⟩ := ih (some (c + slots w * w)) (window w (slots w) c (x :: xs)).2 (by
             intro y hy
@@ -154,7 +154,7 @@ theorem packBounds (w : Nat) (hw : w = 4 ∨ w = 8) (k : Nat)
             exact List.mem_append_right _ hy)
           have step := progress h
           have power : 256 ^ w = 2 ^ slots w * 2 := by rcases hw with rfl | rfl <;> decide
-          simp only [pack, if_neg h, List.length_cons, List.forall_mem_cons]
+          simp only [pack, ite_eq_right h, List.length_cons, List.forall_mem_cons]
           simp only [List.length_cons] at step
           exact ⟨by omega, by omega, fr⟩
 

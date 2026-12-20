@@ -1,3 +1,4 @@
+import IndexedList
 import DynGcComdat
 
 /-! Ordered GNU and LLD linkonce election in the selected input order. -/
@@ -9,7 +10,7 @@ abbrev Descriptor := NameBytes × Nat × Nat
 def descriptors (o : UnitFile) (idx : Nat) : List Descriptor :=
   match o.headers.find? (fun s => s.kind == 2) with
   | none => []
-  | some table => o.symbols.enum.filterMap fun (i,s) =>
+  | some table => o.symbols.indexed.filterMap fun (i,s) =>
     let p := table.off + i*24
     let info := number o.b (p+4) 1
     if s.shndx == idx && info%16 != 3 then some (s.name,info,number o.b (p+5) 1)
@@ -45,9 +46,9 @@ def modern (keys : List NameBytes) (o : UnitFile) (s : Section) : Option Candida
   return ⟨node o.id idx,none,some c.key,member.kind,descriptors o idx⟩
 
 def candidates (os : List UnitFile) (lld : Bool) :=
-  let keys := if lld then [] else os.bind fun o => o.headers.filterMap fun s =>
+  let keys := if lld then [] else os.flatMap fun o => o.headers.filterMap fun s =>
     if legacyName false s.name then suffixKey s.name else none
-  os.bind fun o => o.headers.filterMap (modern keys o) ++ o.headers.filterMap (legacy lld o)
+  os.flatMap fun o => o.headers.filterMap (modern keys o) ++ o.headers.filterMap (legacy lld o)
 
 structure State where
   seen : List NameBytes
@@ -142,7 +143,7 @@ def orphaned (bad : List Nat) (o : UnitFile) (r : Section) :=
 
 def prior (os : List UnitFile) (lld : Bool) :=
   let bad := (election os lld).losses
-  (os.bind links).foldl Comdat.inheritLoss
+  (os.flatMap links).foldl Comdat.inheritLoss
     (bad ++ if lld then [] else entries os (orphaned bad))
 
 theorem masked {os : List UnitFile} {lld : Bool} {x : Nat}
@@ -157,7 +158,7 @@ theorem orphanLoss {os : List UnitFile} {o : UnitFile} {r t : Section}
     node o.id r.idx ∈ prior os false := by
   apply Comdat.preserved
   apply List.mem_append_right
-  apply List.mem_bind.mpr
+  apply List.mem_flatMap.mpr
   refine ⟨o,ho,List.mem_filterMap.mpr ⟨r,hr,?_⟩⟩
   have e : orphaned (election os false).losses o r := by
     simp [orphaned,ro]

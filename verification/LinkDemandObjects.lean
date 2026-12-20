@@ -1,3 +1,4 @@
+import IndexedList
 import LinkDemandCertificate
 import LinkDemandCache
 import LinkResolveContract
@@ -14,16 +15,16 @@ structure Decoded where
   records : List (List LinkObjects.SizeSite)
 
 def Decoded.sizes (x : Decoded) :=
-  (x.records.bind id).filter fun r => x.job.parts.any fun p => p.block.id == r.sectionId
+  (x.records.flatMap id).filter fun r => x.job.parts.any fun p => p.block.id == r.sectionId
 
 def Decoded.codes (x : Decoded) := x.records.map (List.map SizeSite.code)
 
 def decode (files : List ByteArray) : ResultOf Decoded := do
-  let us ← files.enum.mapM fun (i,b) => readUnit i b
+  let us ← files.indexed.mapM fun (i,b) => readUnit i b
   let input : Input := ⟨us.map fun x => x.1.object,[]⟩
   need (valid input) "unresolved symbol or duplicate definition"
   let some start := lookup input entry | throw "entry missing"
-  let parts := us.bind fun x => x.1.parts
+  let parts := us.flatMap fun x => x.1.parts
   let s : Source := ⟨input,parts.map Part.block,[start.sectionId],false⟩
   let ids := (kept s (lookup input)).map Block.id
   need (ids.contains start.sectionId) "entry section missing"
@@ -40,7 +41,7 @@ theorem unique_iff {α : Type} {xs : List α} {x : α} :
   | [] | [_] | _ :: _ :: _ => simp [unique]
 
 def labels (j : Job) (d : Defn) :=
-  ((j.parts.filter fun p => p.block.id == d.sectionId).bind Part.labels).filter fun s =>
+  ((j.parts.filter fun p => p.block.id == d.sectionId).flatMap Part.labels).filter fun s =>
     (s.binding == 1 || s.binding == 2) && (s.binding == 2) == d.weak &&
       key s.name == d.key && s.value == d.value
 
@@ -75,8 +76,8 @@ theorem cold_history {x : Decoded} {l lld len jumps b i}
   split at made
   · cases made
     intro s mem
-    obtain ⟨rs,m,hit⟩ := List.mem_bind.mp (List.mem_filter.mp mem).1
-    exact ⟨_,List.mem_map_of_mem _ m,List.mem_map_of_mem _ hit⟩
+    obtain ⟨rs,m,hit⟩ := List.mem_flatMap.mp (List.mem_filter.mp mem).1
+    exact ⟨_,List.mem_map_of_mem m,List.mem_map_of_mem hit⟩
   · contradiction
 
 /-- The addend applies to the unique label of the first surviving strong
@@ -110,7 +111,7 @@ def globals (b : ByteArray) : ResultOf (List (Nat × Nat)) := do
   let f ← readInfoAs 8 2 b
   let some table := f.sections[f.table]? | throw "missing symbol table"
   let mut rows := []
-  for (i,s) in f.symbols.toList.enum do
+  for (i,s) in f.symbols.toList.indexed do
     let visibility := number b (table.start + i*24 + 5) 1 % 4
     if Mir.eligible s.binding visibility s.sect then
       rows := (key s.name,s.size) :: rows

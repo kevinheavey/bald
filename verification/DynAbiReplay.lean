@@ -98,7 +98,7 @@ private def checkFile (b : ByteArray) (probe : List Nat) : Except String Unit :=
 
 def main (args : List String) : IO Unit := do
   let [root] := args | throw (IO.userError "expected fixture directory")
-  let records := (← IO.FS.readFile (System.FilePath.mk root / "records")).trim.splitOn "\n"
+  let records := (← IO.FS.readFile (System.FilePath.mk root / "records")).trimAscii.toString.splitOn "\n"
   unless records.length == 21 do throw (IO.userError "incomplete architecture matrix")
   for line in records do
     let name :: values := line.splitOn " " | throw (IO.userError "missing architecture")

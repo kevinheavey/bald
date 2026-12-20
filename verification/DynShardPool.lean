@@ -64,7 +64,7 @@ theorem probe_hit (x : Fragment) (r : Entry) (own : r.owned)
   cases strict with
   | false => cases same <;> simp [Mir.hit,accept,own,unchecked rfl,Nat.mod_one]
   | true =>
-    have mask : r.pos &&& (x.align-1) = r.pos % x.align := Nat.and_pow_two_is_mod _ _
+    have mask : r.pos &&& (x.align-1) = r.pos % x.align := Nat.and_two_pow_sub_one_eq_mod _ _
     cases same <;> simp [Mir.hit,accept,own,mask]
 
 
@@ -174,7 +174,7 @@ theorem paste {s t : Store} (hs : sound s) (ht : sound t) : sound (append s t) :
       exact (Place.aligned _ _ pos).2.1
   refine ⟨Nat.mod_eq_zero_of_dvd (Nat.dvd_add
     (Nat.dvd_trans (Nat.pow_dvd_pow 2 (dominates (x := x) hx)) a) (Nat.dvd_of_mod_eq_zero m)),
-    ?_,move start o,List.mem_append_right _ (List.mem_map_of_mem _ ho),w,?_,e⟩
+    ?_,move start o,List.mem_append_right _ (List.mem_map_of_mem ho),w,?_,e⟩
   · cases h : t.data with
     | nil =>
       simp [h] at b
@@ -191,11 +191,11 @@ def bucket (n : Nat) (xs : List Fragment) (i : Nat) :=
   xs.filter (fun x => shard n x == i)
 
 theorem stable_groups (n i : Nat) (gs : List (List Fragment)) :
-    bucket n gs.join i = (gs.map (fun g => bucket n g i)).join :=
-  List.filter_join _ _
+    bucket n gs.flatten i = (gs.map (fun g => bucket n g i)).flatten :=
+  List.filter_flatten
 
 theorem partition (n : Nat) (xs : List Fragment) (ns : List Nat) (nodup : ns.Nodup)
-    (cover : ∀ x ∈ xs, shard n x ∈ ns) : (ns.bind (bucket n xs)).Perm xs := by
+    (cover : ∀ x ∈ xs, shard n x ∈ ns) : (ns.flatMap (bucket n xs)).Perm xs := by
   induction ns generalizing xs with
   | nil =>
     cases xs with
@@ -208,8 +208,8 @@ theorem partition (n : Nat) (xs : List Fragment) (ns : List Nat) (nodup : ns.Nod
       intro x hx
       obtain ⟨m,ne⟩ := List.mem_filter.mp hx
       exact (List.mem_cons.mp (cover x m)).resolve_left (by simpa using ne)
-    have eq : ns.bind (bucket n xs) = ns.bind (bucket n rest) := by
-      unfold List.bind
+    have eq : ns.flatMap (bucket n xs) = ns.flatMap (bucket n rest) := by
+      unfold List.flatMap
       congr 1
       apply List.map_congr_left
       intro k hk
@@ -222,7 +222,7 @@ theorem partition (n : Nat) (xs : List Fragment) (ns : List Nat) (nodup : ns.Nod
       · have ne : k ≠ i := by intro e; apply fresh; simpa [e] using hk
         simp [h,ne]
       · simp [h]
-    rw [List.bind_cons,eq]
+    rw [List.flatMap_cons,eq]
     exact (List.Perm.append_left _ (ih _ nd c)).trans (List.filter_append_perm _ _)
 
 def combine (n : Nat) (xs : List Fragment) (s : Store) (i : Nat) :=
@@ -236,20 +236,20 @@ theorem complete (n : Nat) (hn : 0 < n) (xs : List Fragment) (pre : List Nat) :
   have run (ids : List Nat) (s : Store) (ok : sound s) :
       sound (ids.foldl (combine n xs) s) ∧
       (ids.foldl (combine n xs) s).entries.map Entry.fragment =
-        s.entries.map Entry.fragment ++ ids.bind (bucket n xs) := by
+        s.entries.map Entry.fragment ++ ids.flatMap (bucket n xs) := by
     induction ids generalizing s with
     | nil => simp [ok]
     | cons i ids ih =>
       obtain ⟨h,e⟩ := local_pool (bucket n xs i)
       obtain ⟨p,q⟩ := ih _ (paste ok h)
       refine ⟨p,?_⟩
-      rw [List.foldl_cons,combine,q,List.bind_cons]
+      rw [List.foldl_cons,combine,q,List.flatMap_cons]
       have lift (a : Nat) : Entry.fragment ∘ move a = Entry.fragment := rfl
       simp [append,lift,e]
   obtain ⟨p,q⟩ := run (List.range n) ⟨pre,[]⟩ (by simp [sound])
   refine ⟨p,?_⟩
   rw [finish,q]
-  apply partition n xs _ (List.nodup_range _)
+  apply partition n xs _ (List.nodup_range)
   intro x _
   apply List.mem_range.mpr
   exact Nat.lt_of_le_of_lt Nat.and_le_right (by omega)
@@ -260,7 +260,7 @@ theorem decode (off : Nat) (owner : Bool) (bound : off < 2^31) :
     Mir.word off owner &&& (2^31-1) = off ∧
     (Mir.word off owner &&& 2^31 != 0) = owner := by
   have packed : Mir.word off owner = 2^31*owner.toNat + off := by
-    rw [Nat.mul_add_lt_is_or bound]
+    rw [Nat.two_pow_add_eq_or_of_lt bound]
     apply Nat.eq_of_testBit_eq
     intro i
     cases owner <;> simp [Mir.word,Bool.or_comm]
@@ -274,9 +274,9 @@ theorem decode (off : Nat) (owner : Bool) (bound : off < 2^31) :
       simp
     · have ne := Ne.symm eq
       rw [Nat.testBit_two_pow_of_ne ne]
-      cases owner <;> simp only [Bool.and_false, Bool.false_eq_true, if_false, if_true,
+      cases owner <;> simp only [Bool.and_false, Bool.false_eq_true, ite_false, ite_true,
         Nat.zero_testBit, Nat.testBit_two_pow_of_ne ne]
-  rw [high,Nat.and_pow_two_is_mod,packed]
+  rw [high,Nat.and_two_pow_sub_one_eq_mod,packed]
   cases owner <;> simp <;> omega
 
 theorem expandable {s : Store} (ok : sound s) (bound : s.data.length ≤ 2^31)

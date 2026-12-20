@@ -85,7 +85,7 @@ private theorem separate (safe : Runtime.valid cs) {p q : Nat}
   obtain ⟨_,_,hb⟩ := b
   have gap := List.all_eq_true.mp (List.all_eq_true.mp
     (Bool.and_eq_true _ _ |>.mp safe).2 _ ha) _ hb
-  simpa [Runtime.Cell.size,ne] using gap
+  exact of_decide_eq_true (((Bool.or_eq_true ..).mp gap).resolve_left (fun h => ne (eq_of_beq h)))
 
 private theorem readAfter (s : Lazy.State) (p v : Nat) :
     read (Lazy.patch s p v).mem p 8 = Runtime.word (v % 2^64) := by
@@ -97,7 +97,7 @@ private theorem evolve (safe : Runtime.valid cs) (a : Image c cs h m w xs s)
     (e : GroupEvent) (legal : reserved c cs h e.site) :
     Image c cs h m w (xs ++ [e]) (progress c s e) := by
   obtain ⟨p,t,act⟩ := e
-  have self : project (xs ++ [⟨p,t,act⟩]) p = project xs p ++ [⟨t,act⟩] := by simp [project,List.filterMap_cons]
+  have self : project (xs ++ [⟨p,t,act⟩]) p = project xs p ++ [⟨t,act⟩] := by simp [project]
   have other : ∀ q, q ≠ p → project (xs ++ [⟨p,t,act⟩]) q = project xs q :=
     fun q ne => by simp [project,Ne.symm ne]
   constructor
@@ -246,7 +246,7 @@ theorem interleaved (c : GroupConfig W) (m : File) (safe : Runtime.valid cs)
   have sep := List.all_eq_true.mp (List.all_eq_true.mp
     (Bool.and_eq_true _ _ |>.mp safe).2 _ hd) _ placed
   have gap : d.site + d.size ≤ e.site ∨ e.site + 8 ≤ d.site := by
-    simpa [Runtime.Cell.size,no e he] using sep
+    exact of_decide_eq_true (((Bool.or_eq_true ..).mp sep).resolve_left (fun h => no e he (eq_of_beq h)))
   rw [read_length] at hi
   omega
 

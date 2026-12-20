@@ -1,3 +1,4 @@
+import IndexedList
 import DynKernelGroup
 import DynUnifiedAlloc
 import DynRuntimeTls
@@ -42,14 +43,14 @@ def plan (b : Tls.Block) (x : Dtv.Group) :=
   Dtv.RuntimePlan.lower x s.root.src.bias b.id s.cfg.descriptor s.arg s.generation
 
 def cells (b : Tls.Block) (x : Dtv.Group) :=
-  s.group.batches.join.bind (expand (s.plan b x) s.host)
+  s.group.batches.flatten.flatMap (expand (s.plan b x) s.host)
 
 def eligible (b : Tls.Block) (x : Dtv.Group) :=
   let p := s.plan b x
   let old := Runtime.Cell.mk (p.site+16) (.data (Runtime.word s.cfg.descriptor ++
     Runtime.word (Tls.tpoff b x.sym.value x.addend)))
   [Dtv.RuntimePlan.slot p.site p.modid,Dtv.RuntimePlan.slot (p.site+8) p.offset,old].all
-    (fun c => decide (c ∈ s.group.batches.join)) && p.offset < b.init.length &&
+    (fun c => decide (c ∈ s.group.batches.flatten)) && p.offset < b.init.length &&
     p.modid > 0 && p.entry > 0 && p.arg > 0 && p.arg%8 == 0 &&
     p.cells.all (fun c => decide (c ∈ s.cells b x)) &&
     decide (p.modid < 2^64 ∧ p.offset < 2^64 ∧ p.entry < 2^64 ∧ p.arg < 2^64 ∧
@@ -116,13 +117,13 @@ private structure Provider (s : Input W) where
 
 private def provider (s : Input W) : Option (Provider s) := do
   let o ← record (s.group.os.find? (fun o => o.dir.soname == s.owner))
-  let seg ← record (o.val.dir.ss.enum.find? (fun pair => pair.2.kind == 7))
+  let seg ← record (o.val.dir.ss.indexed.find? (fun pair => pair.2.kind == 7))
   let b ← record (s.group.tlsRows.reduceOption.lookup s.owner)
   let layout ← expect (seg.val.2.kind = 7 ∧ seg.val.2.filesz ≤ seg.val.2.memsz ∧
     seg.val.2.memsz = b.val.init.length ∧ seg.val.2.vaddr % Input.alignment o.val seg.val.1 = 0)
   return ⟨o.val,seg.val.1,seg.val.2,b.val,
     List.mem_of_find?_eq_some o.property,by simpa using List.find?_some o.property,
-    List.mem_enum_iff_getElem?.mp (List.mem_of_find?_eq_some seg.property),layout.down,b.property⟩
+    List.mem_indexed_iff_getElem?.mp (List.mem_of_find?_eq_some seg.property),layout.down,b.property⟩
 
 private structure Binding (s : Input W) (o : Mixed.Image) where
   r : Table
@@ -197,8 +198,8 @@ theorem complete (o : Mixed.Image) (ho : o ∈ b.input.group.os) :
   obtain ⟨rs,cs,h,m,len,all⟩ := Runtime.complete b.input.group o ho
   refine ⟨rs,cs,h,m,len,fun i r hr => ?_⟩
   obtain ⟨c,hc,act,atSite,_⟩ := all i r hr
-  have mem := List.mem_join.mpr ⟨cs,m,List.mem_iff_getElem?.mpr ⟨i,hc⟩⟩
-  exact ⟨c,hc,act,atSite,fun {_} hm => List.mem_bind.mpr ⟨c,mem,hm⟩⟩
+  have mem := List.mem_flatten.mpr ⟨cs,m,List.mem_iff_getElem?.mpr ⟨i,hc⟩⟩
+  exact ⟨c,hc,act,atSite,fun {_} hm => List.mem_flatMap.mpr ⟨c,mem,hm⟩⟩
 
 theorem mapping (m : Kernel.Space) {xs : List Kernel.Region}
     (pm : xs.Perm (Kernel.plan b.input.group.os)) :

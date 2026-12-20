@@ -4,7 +4,7 @@ open Relr.Dynamic.Alloc
 
 private def row : IO (List Nat) := do
   let line ← (← IO.getStdin).getLine
-  let some ns := (line.trim.splitOn " ").mapM String.toNat? | throw (IO.userError "bad allocation row")
+  let some ns := (line.trimAscii.toString.splitOn " ").mapM String.toNat? | throw (IO.userError "bad allocation row")
   return ns
 
 def main (args : List String) : IO Unit := do

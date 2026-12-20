@@ -40,7 +40,7 @@ def main : IO Unit := do
   repeat
     let line ← stdin.getLine
     if line.isEmpty then break
-    let route :: path :: reference :: root :: args := line.trim.splitOn " "
+    let route :: path :: reference :: root :: args := line.trimAscii.toString.splitOn " "
       | throw (IO.userError "incomplete invocation")
     let dir := FilePath.mk root
     let v ← snapshot dir args

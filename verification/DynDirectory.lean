@@ -206,7 +206,7 @@ private theorem terminated {raw : Tags} (h : (raw.find? fun t => t.1 == 0).isSom
     ∃ extra rest, raw = (raw.takeWhile fun t => t.1 != 0) ++ (0,extra) :: rest ∧
       ∀ t ∈ (raw.takeWhile fun t => t.1 != 0), t.1 ≠ 0 := by
   obtain ⟨⟨tag,extra⟩,found⟩ := Option.isSome_iff_exists.mp h
-  obtain ⟨z,pre,post,eq,part⟩ := List.find?_eq_some.mp found
+  obtain ⟨z,pre,post,eq,part⟩ := List.find?_eq_some_iff_append.mp found
   simp at z
   subst tag
   have nz (t) (ht : t ∈ pre) : t.1 ≠ 0 := by simpa using part t ht

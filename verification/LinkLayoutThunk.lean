@@ -45,20 +45,20 @@ instance (i : Image) (ps : List Probe) : Decidable (Coherent i ps) := by
   unfold Coherent
   infer_instance
 
-def public (i : Image) (p : Probe) := Relr.value (read i.bytes p.pointer 8)
+def «public» (i : Image) (p : Probe) := Relr.value (read i.bytes p.pointer 8)
 
 /-- Start at the target read from the function pointer. A supplied
 nonzero file offset maps that address to the expected forwarder. -/
 def follow (i : Image) (p : Probe) : Option Int :=
-  if p.jump = 0 then some (public i p : Int)
+  if p.jump = 0 then some («public» i p : Int)
   else if i.bytes p.jump = 0xe9 then
-    some (((public i p : Int) + 5 + Form.signed.extend
+    some (((«public» i p : Int) + 5 + Form.signed.extend
       (Relr.value (read i.bytes (p.jump+1) 4))) % modulus)
   else none
 
 variable {p q : Probe} {i : Image} {ps : List Probe}
 
-theorem public_ok (h : Valid i) (ok : p.Present i) : public i p = p.entry :=
+theorem public_ok (h : Valid i) (ok : p.Present i) : «public» i p = p.entry :=
   pointer_ok (f := p.ptr) h ok.2.1 rfl rfl
 
 theorem follow_ok (h : Valid i) (ok : p.Present i) : follow i p = some (p.body : Int) := by
@@ -69,19 +69,19 @@ theorem follow_ok (h : Valid i) (ok : p.Present i) : follow i p = some (p.body :
     rw [test.mp same]
   · rename_i diff
     have es := ok.2.2.2.1
-    simp only [Probe.extra, if_neg (mt test.mpr diff), List.forall_mem_cons] at es
+    simp only [Probe.extra, ite_eq_right (mt test.mpr diff), List.forall_mem_cons] at es
     have opcode : (i.bytes p.jump : Int) = 0xe9 := literal_ok h es.2.1 rfl
     have d := call_ok h es.2.2.1 (.inl rfl) rfl
     simp only [destination, Int.natCast_add, Int.natCast_one] at d
-    rw [if_pos (by omega), ← show (p.entry : Int) + 1 + 4 = (p.entry : Int) + 5 by omega]
+    rw [ite_eq_left (by omega), ← show (p.entry : Int) + 1 + 4 = (p.entry : Int) + 5 by omega]
     exact congrArg some d
 
 /-- The trusted input here is the proposed placement of each field and
 body. The certificate checks the bytes, identity and exact target. -/
 theorem coherent_ok (h : Coherent i ps) (hp : p ∈ ps) :
-    callAt i p.caller p.pc = some (public i p : Int) ∧
-    loaded i p.relative = public i p ∧
-    (∀ q ∈ ps, p.body = q.body → public i p = public i q) ∧
+    callAt i p.caller p.pc = some («public» i p : Int) ∧
+    loaded i p.relative = «public» i p ∧
+    (∀ q ∈ ps, p.body = q.body → «public» i p = «public» i q) ∧
     follow i p = some (p.body : Int) := by
   have ok := (h.2 p hp).1
   have e := public_ok h.1 ok

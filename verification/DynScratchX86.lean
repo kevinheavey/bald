@@ -36,9 +36,9 @@ private theorem cases_of (v : Bases) (dynamic : Nat) (mark : Bool) (syms : List 
   rcases h with rfl|rfl|h
   · exact .inl ⟨rfl,rfl⟩
   · exact .inr (.inl ⟨rfl,rfl⟩)
-  obtain ⟨⟨i,s⟩,mem,store⟩ := List.mem_bind.mp h
+  obtain ⟨⟨i,s⟩,mem,store⟩ := List.mem_flatMap.mp h
   obtain ⟨j,hj⟩ := List.mem_iff_getElem?.mp mem
-  simp [List.getElem?_enum] at hj
+  simp [List.indexed, List.getElem?_indexedFrom, Nat.zero_add] at hj
   obtain ⟨hj,rfl⟩ := hj
   have hi : j < syms.length := by by_cases k : j < syms.length; exact k; rw [List.getElem?_eq_none (by omega)] at hj; cases hj
   refine .inr (.inr ⟨j,hi,?_⟩)
@@ -127,15 +127,15 @@ theorem classic_image (v : Bases) (dynamic : Nat) (mark : Bool) (syms : List Nat
   have z := p.zeros _ f types (fun g => ⟨by have := (got g).1; omega,(got g).2⟩)
   have admin := emission (v := v) (symbols := syms) (p.safe_writes v dynamic mark syms types distinct) z
   have eq := physical admin.2.1 index
-  simp only [atFile,emitted,Bundle.mk.injEq,entryPC,slot,Bool.false_eq_true,if_false] at eq
+  simp only [atFile,emitted,Bundle.mk.injEq,entryPC,slot,Bool.false_eq_true,ite_false] at eq
   rw [p.success v dynamic mark syms limit size f valid]
   refine ⟨fun hc => ⟨?_,?_⟩,fun hg => ⟨?_,?_⟩,fun hr => ?_⟩
   · exact (p.restored _ _ sep hc 0 16 (by have := code hc; omega)).trans eq.1
   · rw [p.restored _ _ sep hc _ 16 (by have := code hc; omega)]
-    simpa only [bases,Nat.add_assoc,writes] using eq.2.1
+    simpa only [bases,Nat.add_assoc,writes] using! eq.2.1
   · exact (p.restored _ _ sep hg 0 24 (by have := (got hg).1; omega)).trans eq.2.2.2.2.2
   · rw [p.restored _ _ sep hg _ 8 (by have := (got hg).1; omega)]
-    simpa only [bases,Nat.add_assoc,writes] using eq.2.2.2.1
+    simpa only [bases,Nat.add_assoc,writes] using! eq.2.2.2.1
   · exact (p.restored _ _ sep hr _ 24 (by have := rel hr; omega)).trans eq.2.2.2.2.1
 
 end Relr.Dynamic.Scratch.Plan

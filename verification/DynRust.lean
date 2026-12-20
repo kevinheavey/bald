@@ -29,7 +29,7 @@ private def switch? (s : String) : Option Edge := do
   guard (lhs.startsWith "switchInt(move _" || lhs.startsWith "switchInt(copy _")
   guard (rhs.endsWith "]")
   let id ← (lhs.drop "switchInt(move _".length).toNat?
-  let last :: rev := ((rhs.dropRight 1).splitOn ", ").reverse | none
+  let last :: rev := ((rhs.dropEnd 1 |>.toString).splitOn ", ").reverse | none
   let ["otherwise",dst] := last.splitOn ": " | none
   let arms ← rev.reverse.mapM fun item => do
     let [key,d] := item.splitOn ": " | none
@@ -40,13 +40,13 @@ def exit? (s : String) : Option (Option String × Edge) := do
   if s == "unreachable" then return (none,.trap)
   if s == "return" then return (none,.done)
   if s.startsWith "switchInt(" then return (none,← switch? s)
-  if s.startsWith "goto -> " then return (none,.next (← pc? (s.drop 8)))
+  if s.startsWith "goto -> " then return (none,.next (← pc? (s.drop 8).toString))
   if s.endsWith " -> unwind continue" then return (some s,.trap)
   let [cmd,rest] := s.splitOn " -> [" | none
   let [link,unwind] := rest.splitOn ", " | none
   guard (unwind == "unwind continue]" ||
     (unwind.startsWith "unwind: bb" && unwind.endsWith "]" &&
-     (pc? ((unwind.drop 8).dropRight 1)).isSome))
+     (pc? ((unwind.drop 8).dropEnd 1 |>.toString)).isSome))
   let [kind,dst] := link.splitOn ": " | none
   guard (kind == "return" || kind == "success")
   return (some (cmd ++ " -> " ++ kind),.next (← pc? dst))
@@ -73,7 +73,7 @@ def extract (text signature : String) : Option (List (List String)) := do
       if line.isEmpty then continue
       let [label,"{"] := line.splitOn ": " | none
       cleanup := label.endsWith " (cleanup)"
-      let name := if cleanup then label.dropRight " (cleanup)".length else label
+      let name := if cleanup then label.dropEnd " (cleanup)".length |>.toString else label
       guard (name == "    bb" ++ toString rows.size)
       inside := true
       row := []
@@ -83,7 +83,7 @@ def extract (text signature : String) : Option (List (List String)) := do
       inside := false
     else
       guard (line.startsWith "        " && line.endsWith ";")
-      row := (line.drop 8 |>.dropRight 1) :: row
+      row := (line.drop 8 |>.dropEnd 1 |>.toString) :: row
   guard (!inside && !rows.isEmpty)
   return rows.toList
 

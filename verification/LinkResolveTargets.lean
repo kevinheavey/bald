@@ -11,7 +11,7 @@ the computed set of live sections as an input.
 -/
 
 def Survives (s : Source) (os : List Object) (b : Block) : Prop :=
-  b ∈ s.blocks ∧ b.object ∈ os ∧ ¬Masked [] (os.bind Object.groups) b.id
+  b ∈ s.blocks ∧ b.object ∈ os ∧ ¬Masked [] (os.flatMap Object.groups) b.id
 
 inductive Path (s : Source) (os : List Object) : Nat → Prop
   | root {x} : x ∈ s.roots → Path s os x
@@ -26,7 +26,8 @@ variable {s : Source} {os : List Object} {a : Site} {k : Nat}
 
 theorem survives_iff (t : Trace s.input.regular s.input.archive os) (b : Block) :
     b ∈ selected s ↔ Survives s os b := by
-  simp [Survives, selected, discarded, losers_exact, (select_exact s.input _).mpr t]
+  rw [selected, List.mem_filter, decide_eq_true_iff]
+  simp [Survives, discarded, losers_exact, (select_exact s.input _).mpr t]
 
 theorem edge_iff (t : Trace s.input.regular s.input.archive os) (x y : Nat) :
     (x, y) ∈ edges s (lookup s.input) ↔
@@ -35,7 +36,7 @@ theorem edge_iff (t : Trace s.input.regular s.input.archive os) (x y : Nat) :
   rw [edges, List.mem_filterMap]
   constructor
   · rintro ⟨a, m, e⟩
-    obtain ⟨b, mb, ma⟩ := List.mem_bind.mp m
+    obtain ⟨b, mb, ma⟩ := List.mem_flatMap.mp m
     cases key : a.key with
     | none => simp [key] at e
     | some k =>
@@ -47,7 +48,7 @@ theorem edge_iff (t : Trace s.input.regular s.input.archive os) (x y : Nat) :
         simpa [key, win] using e
   · rintro ⟨b, a, k, d, hb, ha, key, chosen, rfl, rfl⟩
     have win := (lookup_ordered (i := s.input) t k d).mpr chosen
-    exact ⟨a, List.mem_bind.mpr ⟨b, (survives_iff t b).mpr hb, ha⟩, by simp [key, win]⟩
+    exact ⟨a, List.mem_flatMap.mpr ⟨b, (survives_iff t b).mpr hb, ha⟩, by simp [key, win]⟩
 
 theorem path_iff (t : Trace s.input.regular s.input.archive os) (x : Nat) :
     Reach s.roots (edges s (lookup s.input)) x ↔ Path s os x := by
@@ -66,8 +67,8 @@ theorem path_iff (t : Trace s.input.regular s.input.archive os) (x : Nat) :
 
 theorem active_iff (t : Trace s.input.regular s.input.archive os) (site : Site) :
     site ∈ sites s (oracle s.input) ↔ Active s os site := by
-  simp [sites, ← lookup_oracle, List.mem_bind, kept, List.mem_filter,
-    survives_iff t, Bool.or_eq_true, Bool.not_eq_true',
+  simp [sites, ← lookup_oracle, List.mem_flatMap, kept, List.mem_filter,
+    survives_iff t, Bool.or_eq_true,
     live_exact, path_iff t, Active, and_assoc]
 
 /-- Observe both classes of reference at the actual output placement. -/
@@ -82,7 +83,7 @@ def Targets (s : Source) (o : Output) (a : Site) (d : Defn) : Prop :=
 theorem Correct.targets {o : Output} (h : Correct s o)
     (t : Trace s.input.regular s.input.archive os) (useSite : Active s os a)
     (name : a.key = some k)
-    (demand : ⟨k, false⟩ ∈ os.bind Object.refs ∨ ordered os k ≠ []) :
+    (demand : ⟨k, false⟩ ∈ os.flatMap Object.refs ∨ ordered os k ≠ []) :
     ∃ d, Chosen (ordered os k) d ∧
       (∀ e, Chosen (ordered os k) e → e = d) ∧ Targets s o a d := by
   have ok := (active_iff t a).mpr useSite
@@ -107,7 +108,7 @@ theorem step_targets (st : State) (j : Revision)
     (accepted : (step st j).1 ≠ .refused)
     (t : Trace j.source.input.regular j.source.input.archive os) (useSite : Active j.source os a)
     (name : a.key = some k)
-    (demand : ⟨k, false⟩ ∈ os.bind Object.refs ∨ ordered os k ≠ []) :
+    (demand : ⟨k, false⟩ ∈ os.flatMap Object.refs ∨ ordered os k ≠ []) :
     ∃ d, Chosen (ordered os k) d ∧
       (∀ e, Chosen (ordered os k) e → e = d) ∧ Targets j.source (step st j).2.out a d := by
   have h := step_exact st j

@@ -1,3 +1,4 @@
+import IndexedList
 import DynDemand
 import DynLinkImage
 
@@ -64,7 +65,7 @@ def verify (c : Options) (x : Link.Input) (ds : List Library) (b : ByteArray) :
   let os ← Demand.verify c x ds img
   let ns := imports c os
   need (c.sweep && !ns.isEmpty && img.raw.length == ns.length+2 &&
-    ns.enum.all (binding c (scope c os ds) img) && img.ver.weakRequirements.isEmpty &&
+    ns.indexed.all (binding c (scope c os ds) img) && img.ver.weakRequirements.isEmpty &&
     physical img == some (expected c os ds)) "version or provider differs"
   let (p,out,rs) ← Link.verify (command c os) x b
   return ⟨img,p,out,rs⟩
@@ -83,12 +84,12 @@ theorem verified {c : Options} {x : Link.Input} {ds : List Library} {b : ByteArr
     Demand.verify c x ds r.mixed = .ok os ∧
     r.mixed.dir.needed = (scope c os ds).map Library.soname ∧
     physical r.mixed = some (expected c os ds) ∧
-    (∀ e ∈ cmd.imports.enum, Bound c (scope c os ds) r.mixed e) ∧
+    (∀ e ∈ cmd.imports.indexed, Bound c (scope c os ds) r.mixed e) ∧
     Link.Planned cmd x r.plan ∧
     (∃ ss d, Flow.Input.sections b false = .ok ss ∧ Flow.Input.find ss ".data" 1 = .ok d ∧
       d.addr = r.plan.row.v ∧ d.off = r.plan.row.f ∧ d.size = r.plan.payload.length ∧
       Store.read (bytes b) d.off d.size = r.plan.payload) ∧
-    rows.Perm ((Backend.runs .X86_64 cmd.options r.plan.files).join.map Prod.snd) ∧
+    rows.Perm ((Backend.runs .X86_64 cmd.options r.plan.files).flatten.map Prod.snd) ∧
     r.records.length = rows.length ∧ ∀ i rec, rows[i]? = some rec →
       Link.Origin .X86_64 cmd.options r.plan.files rec ∧
       ∃ q, r.records[i]? = some q ∧ q.ordinal = i ∧ q.plt = false ∧

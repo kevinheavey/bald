@@ -22,16 +22,13 @@ run_cmd do
       ``LinkDemand.Elf.total, ``LinkDemand.Elf.different_layouts, ``LinkDemand.Elf.run_correct] do
     unless (env.find? k) matches some (.thmInfo _) do
       throwError "missing proof {k}"
-  let mut state : Lean.CollectAxioms.State := {}
   let mut count := 0
   for (k,v) in env.constants do
     if !(v matches .thmInfo ..) then continue
     let some idx := env.getModuleIdxFor? k | continue
     if !included env.header.moduleNames[idx.toNat]! then continue
     count := count + 1
-    let (_,next) := ((Lean.CollectAxioms.collect k).run env).run state
-    state := next
-    for ax in state.axioms do
+    for ax in ← Lean.collectAxioms k do
       unless [``propext,``Classical.choice,``Quot.sound].contains ax do
         throwError "unexpected axiom {ax} in {k}"
   if count = 0 then throwError "empty repair audit"

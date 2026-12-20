@@ -33,7 +33,7 @@ theorem operations_exact (static : Static d) (r : Ready d p f) :
       encodeRela p.rela :=
     (congrArg (fun s : State => s.image.table) (reopen_virtual static.right false r.right)).trans r.explicit
   simp only [operations, left, right, rela_roundtrip r.valid.bounded, Option.bind_eq_bind,
-    Option.some_bind, actions, rendered _ r.valid.packed]
+    Option.bind_some, actions, rendered _ r.valid.packed]
   rfl
 
 private theorem initial_word (static : Static d) (r : Ready d p f)
@@ -51,8 +51,8 @@ private theorem count_once {xs : List Nat} (unique : xs.Nodup) (q : Nat) :
   | cons x xs ih =>
     obtain ⟨no, rest⟩ := List.nodup_cons.mp unique
     by_cases eq : x = q
-    · subst x; simp [List.count_cons, ih rest, no]
-    · simp [List.count_cons, ih rest, eq, Ne.symm eq]
+    · subst x; simp [ih rest, no]
+    · simp [ih rest, eq, Ne.symm eq]
 
 theorem visits_exact (r : Ready d p f) {ops : List Action} (perm : ops.Perm p.actions)
     (q : Nat) :
@@ -127,7 +127,7 @@ theorem loaded (static : Static d) (r : Ready d p f) (bias : Nat)
     have fit : intended p bias a < 256^8 := Nat.mod_lt _ (Nat.pow_pos (by decide))
     have h := readSerialized 8 false [intended p bias a] (by simp [fit])
     simpa [serialize, readWords, List.take_of_length_le
-      (show (order false (octets 8 (intended p bias a))).length ≤ 8 by simp), order] using h
+      (show (order false (octets 8 (intended p bias a))).length ≤ 8 by simp), order] using! h
   · intro q away
     exact Elf.frame 8 bias _ _ q (fun a ha => away _ (site a (perm.mem_iff.mp ha)))
 

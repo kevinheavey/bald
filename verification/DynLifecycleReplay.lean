@@ -28,7 +28,7 @@ private def replay (path : String) : IO Unit := do
     unless why == expected do throw (IO.userError s!"{mode}: {why}")
   | .ok s =>
     let render := fun xs : List Nat =>
-      String.mk (xs.map (fun a => (names.lookup a).getD '?'))
+      String.ofList (xs.map (fun a => (names.lookup a).getD '?'))
     if mode == "startup" then
       unless render (s.start ++ s.stop) == expected do
         throw (IO.userError "startup differs from glibc")

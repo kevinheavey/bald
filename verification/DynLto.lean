@@ -60,7 +60,7 @@ theorem strongest (a : Candidate) (xs : List Candidate) :
   | nil => simp [reflexive]
   | cons b xs ih =>
     obtain ⟨mem,all⟩ := ih (step a b)
-    have h := all _ (List.mem_cons_self ..)
+    have h := all _ (List.mem_cons_self)
     simp only [List.foldl_cons,List.mem_cons] at mem ⊢
     constructor
     · rcases mem with eq|tail
@@ -262,6 +262,6 @@ theorem dispatch (f : Facts) (w : Option Winner) (id k : Nat) :
   · subst k; cases f.lld <;> cases f.rawChanged <;> cases f.absolute <;> rfl
   by_cases v : k = 3
   · subst k; cases f.lld <;> cases f.rawChanged <;> cases f.absolute <;> rfl
-  cases h' : f.lld <;> simp [h,i,j,u,v,h',Mir.LDPR_UNDEF]
+  cases h' : f.lld <;> simp [h,i,j,u,v,Mir.LDPR_UNDEF]
 
 end Relr.Dynamic.Lto

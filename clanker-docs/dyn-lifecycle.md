@@ -50,7 +50,7 @@ callback emissions across the two modes. In each mode the checker also
 rejects preinit in a non-startup group, a partial final array entry, an
 initializer in a non-executable load and an extra release. Run
 `python3 verification/dyn_lifecycle.py --linker target/debug/bald-elf`
-with Lean 4.12.0 and the compiled modules on LEAN_PATH.
+with Lean 4.36.0 and the compiled modules on LEAN_PATH.
 
 ## Scope
 

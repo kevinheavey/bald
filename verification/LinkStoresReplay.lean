@@ -129,7 +129,7 @@ def run : IO Unit := do
   repeat
     let line ← stdin.getLine
     if line.isEmpty then break
-    let [dir,path,prior] := line.trim.splitOn " " | throw (IO.userError "expected mapped output")
+    let [dir,path,prior] := line.trimAscii.toString.splitOn " " | throw (IO.userError "expected mapped output")
     let root := System.FilePath.mk dir
     let data ← IO.FS.readBinFile (root / "obs-stores-queue")
     let initial ← IO.FS.readBinFile prior

@@ -33,13 +33,13 @@ theorem Rows.located (rows : Rows b 8 o n ts) (found : ts.lookup key = some v) :
     rw [Directory.slot]
     change number b a 8 ≠ 0 at live
     change (fetch 8 false (bytes b) a) ≠ 0 at live
-    rw [if_neg live]
+    rw [ite_eq_right live]
     rcases lookup_at found with ⟨hit,val⟩ | ⟨eq,other⟩
     · have yes : fetch 8 false (bytes b) a = key := hit.symm
-      rw [if_pos yes]
+      rw [ite_eq_left yes]
       exact ⟨8, by omega, rfl, rfl, by rw [Nat.add_sub_cancel]; exact hit.symm, val⟩
     · have neq : fetch 8 false (bytes b) a ≠ key := Ne.symm eq
-      rw [if_neg neq]
+      rw [ite_eq_right neq]
       obtain ⟨j,fit,lo,pos,tag,val⟩ := ih other
       exact ⟨16+j,by omega,by omega,by rw [← Nat.add_assoc]; exact pos,
         by rw [← Nat.add_assoc]; exact tag,by rw [← Nat.add_assoc]; exact val⟩
@@ -99,7 +99,7 @@ private theorem scatter_checked (sep : Mixed.separated 8 fs) :
     scatter 8 ((fields fs).mergeSort (fun a b => decide (a ≤ b))) := by
   have gaps : (fields fs).Pairwise (fun x y => Apart x 8 y 8) :=
     List.pairwise_map.mpr ((Mixed.intervals 8 fs sep).imp fun h => Or.inl h)
-  have sorted := List.mergeSort_sorted (le := fun a b : Nat => decide (a ≤ b))
+  have sorted := List.pairwise_mergeSort (le := fun a b : Nat => decide (a ≤ b))
     (by intro a b c; simp; omega) (by intro a b; simp; omega) (fields fs)
   apply scatter_of_pairwise (by simpa using sorted)
   exact ((List.mergeSort_perm _ _).pairwise_iff (fun h => Or.symm h)).mpr gaps
@@ -234,12 +234,14 @@ theorem readback {t : Table} (s : Sound b e ts) (m : Manifest b e fs)
     simp only [Visible,disk,av,cv,atTable]
     exact fun _ => mapped
   · change (reopen 8 false (layout d) (disk b)).image.table = payload b (some t)
-    simp only [reopen,disk,av,cv,if_true,payload]
+    simp only [reopen,disk,av,cv,ite_true,payload]
     rw [show (layout d).offset t.address = t.offset from atTable]
 
 theorem Sound.small (s : Sound b e ts) : b.size < 2^64 := by
   obtain ⟨_,_,ok,_⟩ := mapRange_spec.mp s.mapped
-  simp only [well,limit,decide_eq_true_eq] at ok
+  unfold well at ok
+  replace ok := of_decide_eq_true ok
+  unfold limit at ok
   omega
 
 
@@ -281,7 +283,9 @@ theorem Manifest.valid (m : Manifest b e fs) :
   obtain ⟨o,mapped,_⟩ := m.fieldAt (manifest_covers _ p hp)
   obtain ⟨s,_,ok,fit,_⟩ := mapRange_spec.mp mapped
   rw [← m.sites] at hp
-  simp only [well,limit,decide_eq_true_eq] at ok
+  unfold well at ok
+  replace ok := of_decide_eq_true ok
+  unfold limit at ok
   exact ⟨load_even _ 0 rfl p hp, by omega⟩
 
 theorem Manifest.render (m : Manifest b e fs) (d : Map) :

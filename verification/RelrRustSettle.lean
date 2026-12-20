@@ -56,10 +56,13 @@ theorem attempted (sort : Sorter) (hs : RustEncode.Sorts sort) (w : Nat)
   have compare : w * size w p ≤ w * slots ↔ size w p ≤ slots := by
     rcases hw with rfl | rfl <;> omega
   unfold attempt
-  rw [RustEncode.public w hw sort hs _ (by omega) fit, if_pos parity]
+  rw [RustEncode.public w hw sort hs _ (by omega) fit, ite_eq_left parity]
   change some (settleBy (w*slots) (some (w*slots, canonicalEncoder w p.sites)) w p.otherFit count) = _
   rw [active w hw _ _ (canonicalEncoder w p.sites) count alloc, Nat.mul_max_mul_left]
-  simp [fits, size, count] at compare ⊢
+  have feasible : fits w slots p ↔ size w p ≤ slots ∧ p.otherFit := by
+    rw [fits, Bool.and_eq_true]
+    exact and_congr decide_eq_true_iff Iff.rfl
+  simp only [feasible, count, size] at compare ⊢
   simp [compare]
 
 abbrev Output := Nat × Placement × List Nat

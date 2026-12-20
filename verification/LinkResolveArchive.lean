@@ -22,11 +22,11 @@ def Eligible (live pool : List Object) (r : Ref) : Prop :=
   r.weak = false ∧ ¬Supplied live r.key ∧ Supplied pool r.key
 
 def Pull (live pool : List Object) (o : Object) : Prop :=
-  ∃ r, First (Eligible live pool) (live.bind Object.refs) r ∧
+  ∃ r, First (Eligible live pool) (live.flatMap Object.refs) r ∧
     First (Provides r.key) pool o
 
 def Closed (live pool : List Object) : Prop :=
-  ∀ r ∈ live.bind Object.refs, r.weak = false → Supplied pool r.key → Supplied live r.key
+  ∀ r ∈ live.flatMap Object.refs, r.weak = false → Supplied pool r.key → Supplied live r.key
 
 inductive Trace : List Object → List Object → List Object → Prop
   | stop {live pool} : Closed live pool → Trace live pool live
@@ -36,7 +36,7 @@ inductive Trace : List Object → List Object → List Object → Prop
 private theorem first_iff {α : Type} {p : α → Bool} {P : α → Prop}
     (hp : ∀ a, p a = true ↔ P a) (xs : List α) (x : α) :
     xs.find? p = some x ↔ First P xs x := by
-  simp only [List.find?_eq_some, First, hp, Bool.not_eq_true', ← Bool.not_eq_true, hp]
+  simp only [List.find?_eq_some_iff_append, First, Bool.not_eq_true', ← Bool.not_eq_true, hp]
 
 theorem provides_iff (k : Nat) (o : Object) : provides k o = true ↔ Provides k o := by
   simp [provides, Provides]
@@ -52,7 +52,7 @@ theorem pending_iff (live pool : List Object) (r : Ref) :
 
 theorem next_iff (live pool : List Object) (o : Object) :
     next live pool = some o ↔ Pull live pool o := by
-  simp only [next, request, Option.bind_eq_some, Pull,
+  simp only [next, request, Option.bind_eq_some_iff, Pull,
     first_iff (pending_iff live pool), first_iff (provides_iff _)]
 
 theorem stop_iff (live pool : List Object) : next live pool = none ↔ Closed live pool := by
@@ -63,7 +63,7 @@ theorem stop_iff (live pool : List Object) : next live pool = none ↔ Closed li
     | some r =>
       obtain ⟨o, mem, provides_o⟩ :=
         ((pending_iff _ _ _).mp (List.find?_some h)).2.2
-      simp only [Option.some_bind, List.find?_eq_none, reduceCtorEq, iff_false]
+      simp only [Option.bind_some, List.find?_eq_none, reduceCtorEq, iff_false]
       exact fun no => no o mem ((provides_iff _ _).mpr provides_o)
   rw [eq, request, List.find?_eq_none]
   simp only [pending_iff, Eligible, Closed]

@@ -1,3 +1,4 @@
+import IndexedList
 import LinkPlacement
 import LinkSnapshot
 
@@ -134,7 +135,7 @@ private def audit (prior now : Frame) (input : ByteArray) (line : String) : Resu
     | throw "missing pin observation"
   let i ← num sec
   let files := now.source.regular ++ now.source.archive
-  let [(idx,_)] := files.enum.filter (fun row => row.2.data == input.data)
+  let [(idx,_)] := files.indexed.filter (fun row => row.2.data == input.data)
     | throw "missing or ambiguous pinned input"
   let f ← readInfoAs 8 1 input
   let some hdr := f.sections[i]? | throw "bad pin section"
@@ -172,7 +173,7 @@ private def read (dir : System.FilePath) (path : String) (args : List String) : 
   let m ← IO.ofExcept (Placement.decode v b
     (← IO.FS.readBinFile (dir / "cache")) (← IO.FS.readBinFile (dir / "replace")))
   unless decide (Matches job (layout job m) m) do throw (IO.userError "unexpected pin layout")
-  return ⟨src,job,m.pieces,← IO.ofExcept (reservations b job m),m.replaced.bind Replacement.defs⟩
+  return ⟨src,job,m.pieces,← IO.ofExcept (reservations b job m),m.replaced.flatMap Replacement.defs⟩
 
 def replay : IO Unit := do
   let stdin ← IO.getStdin
@@ -182,7 +183,7 @@ def replay : IO Unit := do
   repeat
     let line ← stdin.getLine
     if line.isEmpty then break
-    let route :: path :: _ :: root :: args := line.trim.splitOn " " | throw (IO.userError "bad link")
+    let route :: path :: _ :: root :: args := line.trimAscii.toString.splitOn " " | throw (IO.userError "bad link")
     let dir := System.FilePath.mk root
     let events := (← IO.FS.lines (dir / "pins")).toList
     let captures := (← dir.readDir).toList.filter (·.fileName.startsWith "obs-pin-")
@@ -191,7 +192,7 @@ def replay : IO Unit := do
       unless events.isEmpty do throw (IO.userError "unverified pin on rejection")
       continue
     let now ← read dir path args
-    for (k,event) in events.enum do
+    for (k,event) in events.indexed do
       let some old := last | throw (IO.userError "pin without previous output")
       unless route == "replace" && event.startsWith s!"BALD_PIN {k} " do
         throw (IO.userError "unexpected pin sequence")

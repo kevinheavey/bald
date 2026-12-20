@@ -1,3 +1,4 @@
+import IndexedList
 import DynPltX86
 
 namespace Relr.Dynamic.PltX86
@@ -36,7 +37,7 @@ def dispatch (b : Bundle) (bias pc : Nat) (ibt : Bool) (mem : Nat → Nat)
 
 def accept (v f : Bases) (m : File) (dynamic : Nat) (ibt marked : Bool)
     (symbols : List Nat) : Bool :=
-  symbols.enum.all fun (i,sym) => decide (atFile f m i ibt = emitted v i sym dynamic ibt marked)
+  symbols.indexed.all fun (i,sym) => decide (atFile f m i ibt = emitted v i sym dynamic ibt marked)
 
 variable {v f : Bases} {i n sym dynamic : Nat} {ibt marked : Bool}
   {m : File} {symbols : List Nat}
@@ -44,8 +45,8 @@ variable {v f : Bases} {i n sym dynamic : Nat} {ibt marked : Bool}
 theorem physical (ok : accept v f m dynamic ibt marked symbols)
     (indexed : symbols[i]? = some sym) :
     atFile f m i ibt = emitted v i sym dynamic ibt marked := by
-  have h : (i,sym) ∈ symbols.enum := by
-    exact List.mem_iff_getElem?.mpr ⟨i,by simp [List.getElem?_enum,indexed]⟩
+  have h : (i,sym) ∈ symbols.indexed := by
+    exact List.mk_mem_indexed_iff_getElem?.mpr indexed
   exact of_decide_eq_true (List.all_eq_true.mp ok _ h)
 
 theorem initialWord (h : Layout v n ibt) (hi : i < n) :
@@ -58,6 +59,16 @@ theorem initialWord (h : Layout v n ibt) (hi : i < n) :
   have len : (octets 8 (landing v i ibt)).length = 8 := rfl
   simpa [serialize,order,readWords,List.take_of_length_le (Nat.le_of_eq len)] using r
 
+private theorem dispatch_known (b : Bundle) (bias pc p cold i back link resolve : Nat)
+    (ibt : Bool) (mem : Nat → Nat) (rest stack : List Nat)
+    (direct : callable pc b.entryBytes = some (p,rest))
+    (word : value b.lazyWord = cold)
+    (tail : lazyPath (bias+cold) (if ibt then b.tailBytes else rest) = some (i,back))
+    (base : header back b.headerBytes = some (link,resolve)) :
+    dispatch b bias pc ibt mem stack =
+      if mem p == bias+cold then some (mem resolve,mem link::i::stack) else some (mem p,stack) := by
+  by_cases hot : mem p = bias+cold <;> simp [dispatch,direct,word,hot,tail,base]
+
 theorem binding (h : Layout v n ibt) (hi : i < n) (bias : Nat) (mem : Nat → Nat)
     (stack : List Nat) :
     let target := mem (bias+slot v i)
@@ -65,15 +76,10 @@ theorem binding (h : Layout v n ibt) (hi : i < n) (bias : Nat) (mem : Nat → Na
       if target == bias+landing v i ibt then
         some (mem (bias+v.got+16), mem (bias+v.got+8) :: i :: stack)
       else some (target,stack) := by
-  have direct := (jump h hi bias).1
-  have base := plt0 h bias
+  refine dispatch_known _ _ _ _ _ _ (bias+v.plt) _ _ _ _ (continuation v i ibt) _
+    (jump h hi bias).1 (initialWord h hi) ?_ (plt0 h bias)
   have tail := push h hi bias
-  have word := initialWord (sym := sym) (dynamic := dynamic) (marked := marked) h hi
-  unfold dispatch
-  rw [word]
-  by_cases hot : mem (bias+slot v i) = bias+landing v i ibt
-  · cases ibt <;> simp [emitted,direct,hot] at tail ⊢ <;> simp [tail,base]
-  · simp [emitted,direct,hot]
+  cases ibt <;> exact tail
 
 /-- An arbitrary row in a verified physical image simultaneously
 determines both possible dispatch paths and the ELF64 Rela fields. -/
@@ -112,7 +118,7 @@ theorem offsets (v f : Bases) (i sym : Nat) (ibt marked : Bool) :
 def program (v f : Bases) (dynamic : Nat) (ibt marked : Bool) (symbols : List Nat) :
     List Write :=
   ⟨f.got,octets 8 dynamic⟩ :: ⟨f.plt,Mir.header v ibt⟩ ::
-    symbols.enum.bind (fun p => stores v f p.1 p.2 ibt marked)
+    symbols.indexed.flatMap (fun p => stores v f p.1 p.2 ibt marked)
 
 def safe (size got : Nat) (ws : List Write) :=
   ws.all fun a =>
@@ -177,7 +183,7 @@ theorem emission {size : Nat}
     intro a ha
     apply exactWord safeOut
     exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-      (List.mem_bind.mpr ⟨(k,s),member,ha⟩))
+      (List.mem_flatMap.mpr ⟨(k,s),member,ha⟩))
   have entry : read (queue m ws) (entryPC f k ibt) 16 = Mir.entry v k ibt := by
     have hw := wrote ⟨entryPC f k ibt,Mir.entry v k ibt⟩ (by simp [stores])
     cases ibt <;> exact hw
@@ -195,7 +201,7 @@ theorem emission {size : Nat}
   change atFile f (queue m ws) k ibt = emitted v k s dynamic ibt marked
   simp only [atFile,emitted,entry,hdr,word,rel,got]
   by_cases yes : ibt = true
-  · rw [if_pos yes,tail yes,if_pos yes]
-  · rw [if_neg yes,if_neg yes]
+  · rw [ite_eq_left yes,tail yes,ite_eq_left yes]
+  · rw [ite_eq_right yes,ite_eq_right yes]
 
 end Relr.Dynamic.PltX86

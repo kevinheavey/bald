@@ -44,7 +44,7 @@ private def replay (line : String) : IO Unit := do
 
 def main (args : List String) : IO Unit := do
   let [manifest] := args | throw (IO.userError "expected image manifest")
-  let lines := (← IO.FS.readFile manifest).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile manifest).trimAscii.toString.splitOn "\n"
   if lines.length != 16 then throw (IO.userError "missing cases")
   for line in lines do replay line
   IO.println "Matched 16 Bald PLT images, 1156 slots, 2312 dispatches and 192 rejection controls"

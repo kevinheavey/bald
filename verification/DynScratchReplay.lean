@@ -61,7 +61,7 @@ private def probes (results : ByteArray) : IO Unit := do
   IO.println s!"Matched {idx} bytes in {cases} Rust PLT writes including aliases, rejected {changes} split IBT edits"
 
 private def links (dir : String) : IO Unit := do
-  let lines := (← IO.FS.readFile (dir++"/cases")).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile (dir++"/cases")).trimAscii.toString.splitOn "\n"
   if lines.length != 12 then throw (IO.userError "missing PLT links")
   let mut changes := 0
   for line in lines do

@@ -32,7 +32,7 @@ private theorem header (v : VerNeed) (last : Bool) :
     Mir.header v last = octets 2 1 ++ octets 2 v.auxes.length ++ octets 4 v.file ++
       octets 4 16 ++ octets 4 (if last then 0 else 16 + (requirements v.auxes).length) := by
   have h : octets 2 (v.auxes.length % 2^16) = octets 2 v.auxes.length := narrow 2 _
-  cases last <;> simp only [Mir.header,serialize,order,if_false,if_true,Bool.false_eq_true,
+  cases last <;> simp only [Mir.header,serialize,order,ite_false,ite_true,Bool.false_eq_true,
     List.append_nil,List.append_assoc,h,size,link]
 
 private theorem versions (xs : List Aux) (buf : List Nat) :
@@ -74,11 +74,11 @@ private theorem bounded {xs : List Nat} (ys : List Nat) (distinct : xs.Nodup)
       exact (List.mem_erase_of_ne ne).mpr (within y (by simp [hy])))
     have hx := within x (by simp)
     rw [List.length_erase_of_mem hx] at h
-    have pos : 0 < ys.length := List.length_pos.mpr (by rintro rfl; contradiction)
+    have pos : 0 < ys.length := List.length_pos_iff.mpr (by rintro rfl; contradiction)
     simp only [List.length_cons]
     omega
 
-def indices (xs : List VerNeed) := ((xs.map VerNeed.auxes).join).map Aux.index
+def indices (xs : List VerNeed) := ((xs.map VerNeed.auxes).flatten).map Aux.index
 
 private theorem counts {xs : List VerNeed} (nonempty : ∀ x ∈ xs, x.auxes ≠ []) :
     xs.length ≤ (indices xs).length ∧ ∀ x ∈ xs, x.auxes.length ≤ (indices xs).length := by
@@ -88,8 +88,8 @@ private theorem counts {xs : List VerNeed} (nonempty : ∀ x ∈ xs, x.auxes ≠
   | nil => simp
   | cons x xs ih =>
     obtain ⟨a,b⟩ := ih (fun y hy => nonempty y (by simp [hy]))
-    have pos := List.length_pos.mpr (nonempty x (by simp))
-    simp only [List.length_cons,List.map_cons,List.join_cons,List.length_append,List.forall_mem_cons]
+    have pos := List.length_pos_iff.mpr (nonempty x (by simp))
+    simp only [List.length_cons,List.map_cons,List.flatten_cons,List.length_append,List.forall_mem_cons]
     exact ⟨by omega,by omega,fun y hy => by have := b y hy; omega⟩
 
 /-- In the ordinary shared 15-bit index space, distinct requirements

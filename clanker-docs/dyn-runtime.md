@@ -162,7 +162,7 @@ evidence about those binaries, separate from the general word proofs.
 
 ## Reproduction
 
-Run from the checkout with Lean 4.12.0, the pinned Rust toolchain, GNU
+Run from the checkout with Lean 4.36.0, the pinned Rust toolchain, GNU
 binutils and Python 3 on glibc Linux x86-64. The recorded tests used
 glibc 2.41, including its x86-64 marked PLT semantics. The cross fixture requires
 a Clang build containing all four targets. Set CLANG to its absolute

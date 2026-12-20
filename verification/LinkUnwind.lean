@@ -1,3 +1,4 @@
+import IndexedList
 import LinkAudit
 
 /-!
@@ -76,10 +77,10 @@ private def sourceSpan (j : Job) (l : Layout) (x : Nat × ByteArray) :
 /-- Only live sections contribute. In particular a discarded COMDAT
 copy does not transfer its FDE to the prevailing copy. -/
 def expected (objects : List ByteArray) (j : Job) (l : Layout) : ResultOf (List Span) := do
-  return (← objects.enum.mapM (sourceSpan j l)).filterMap id
+  return (← objects.indexed.mapM (sourceSpan j l)).filterMap id
 
 def Live (objects : List ByteArray) (j : Job) (l : Layout) (s : Span) : Prop :=
-  ∃ i b id size base, (i,b) ∈ objects.enum ∧ input i b = .ok (some (id,size)) ∧
+  ∃ i b id size base, (i,b) ∈ objects.indexed ∧ input i b = .ok (some (id,size)) ∧
     (∃ p ∈ j.parts, p.block.id = id) ∧ l.find? (fun x => x.id == id) = some base ∧
     s = ⟨base.address,size⟩
 
@@ -129,12 +130,12 @@ private theorem contributions {j l xs ys} (ok : List.mapM (sourceSpan j l) xs = 
 theorem expected_exact {objects j l wanted} (ok : expected objects j l = .ok wanted) (s : Span) :
     s ∈ wanted ↔ Live objects j l s := by
   unfold expected at ok
-  cases m : objects.enum.mapM (sourceSpan j l) <;>
+  cases m : objects.indexed.mapM (sourceSpan j l) <;>
     simp [m, Bind.bind, Except.bind, pure, Except.pure] at ok
   rw [← ok]
   simp only [List.mem_filterMap, id, exists_eq_right, contributions m, source_exact]
   unfold Live
-  simp only [Prod.exists, exists_and_left, and_assoc]
+  simp only [Prod.exists, exists_and_left]
 
 private def mapped (b : ByteArray) (f : FileInfo) (ps : List Segment) (name : String) :
     ResultOf Table := do

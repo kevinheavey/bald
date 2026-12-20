@@ -1,3 +1,4 @@
+import IndexedList
 import DynRegionImage
 open Relr Relr.Dynamic Relr.Dynamic.Region
 
@@ -7,8 +8,8 @@ private def check (dir : String) : IO Unit := do
   unless Rust.decode src signature dictionary == some program do
     throw (IO.userError "region MIR differs")
   let mut edits := 0
-  for (i,bb) in parts.enum do
-    for (j,s) in bb.enum do
+  for (i,bb) in parts.indexed do
+    for (j,s) in bb.indexed do
       if Rust.decodeBlock dictionary (bb.set j ("invalid " ++ s)) == program[i]? then
         throw (IO.userError "accepted instruction change")
       edits := edits+1
@@ -17,7 +18,7 @@ private def check (dir : String) : IO Unit := do
         if Rust.decodeBlock dictionary (bb.set (bb.length-1) (s.replace "otherwise: bb" "otherwise: bb93")) ==
             program[i]? then throw (IO.userError "accepted edge change")
         edits := edits+1
-  let lines := (← IO.FS.readFile (dir ++ "/expected")).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile (dir ++ "/expected")).trimAscii.toString.splitOn "\n"
   let mut nv := 0
   let mut no := 0
   for line in lines do
@@ -48,7 +49,7 @@ private def check (dir : String) : IO Unit := do
 private def flipAt (b : ByteArray) (off : Nat) := b.set! off (b.get! off ^^^ 1)
 
 private def images (dir : String) : IO Unit := do
-  let lines := (← IO.FS.readFile (dir ++ "/manifest")).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile (dir ++ "/manifest")).trimAscii.toString.splitOn "\n"
   let mut fields := 0
   let mut slots := 0
   let mut rows := 0
@@ -62,7 +63,7 @@ private def images (dir : String) : IO Unit := do
     let some input := parse ts | throw (IO.userError s!"parser {name}")
     let some state := plan lld b input | throw (IO.userError s!"plan {name}")
     unless (verify lld src b disk).isSome do
-      for (i,h) in (headers lld [] input.ph state.os).enum do
+      for (i,h) in (headers lld [] input.ph state.os).indexed do
         if h != readHeader disk i then IO.println s!"header {i} expected {repr h}, found {repr (readHeader disk i)}"
       let ss ← IO.ofExcept (Flow.Input.sections disk false)
       for o in state.os do

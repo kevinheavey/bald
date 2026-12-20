@@ -1,3 +1,4 @@
+import IndexedList
 import DynLink
 
 /-! A raw x86-64 object and GNU archive. Only the input reader and policy
@@ -35,7 +36,7 @@ def readFile (whole : Bool) (entry : Nat × ByteArray) : Except String Archive.F
   let (id,b) := entry
   let o ← Gc.readUnit b id true
   let table ← find o.headers ".symtab" 2
-  let global := o.symbols.enum.filter (fun e => e.2.bind != 0)
+  let global := o.symbols.indexed.filter (fun e => e.2.bind != 0)
   need (global.all fun (_,s) => [1,2].contains s.bind && !s.name.isEmpty &&
     (s.shndx < o.headers.length || s.shndx == 0xfff2)) "unsupported input symbol"
   let syms := global.map fun (i,s) => (s.name,Archive.classify (number b (table.off+24*i+4) 1) s.shndx)
@@ -46,7 +47,7 @@ def input (c : Cmd) (root ar : ByteArray) : Except String Input := do
   let index::ms ← Archive.members ar (ar.size/60+1) 8 | throw "empty archive"
   need (index.name == "/" && ms.all (fun m => m.name.endsWith ".o/")) "expected indexed archive"
   let bs := root :: ms.map Archive.Member.bytes
-  let fs ← bs.enum.mapM (readFile c.whole)
+  let fs ← bs.indexed.mapM (readFile c.whole)
   return ⟨bs,fs⟩
 
 def extract (c : Cmd) (x : Input) :=
@@ -113,7 +114,7 @@ theorem population_perm (c : Cmd) (x : Input) (ok : !c.lld || agreement c x) :
     dsimp only
     split
     · exact ok
-    · exact ((List.mergeSort_perm earlier _).map Prod.snd).trans ok
+    · exact ((List.mergeSort_perm _ earlier).map Prod.snd).trans ok
   · exact .refl _
 
 def units (c : Cmd) (x : Input) : Except String (List Gc.UnitFile) :=
@@ -124,7 +125,7 @@ def units (c : Cmd) (x : Input) : Except String (List Gc.UnitFile) :=
 def node (i : Merge.Input) := Gc.node i.file i.index
 
 def pieces (os : List Gc.UnitFile) :=
-  os.bind fun o => (o.headers.map (Merge.source o.id o.b)).filter Merge.ordinary
+  os.flatMap fun o => (o.headers.map (Merge.source o.id o.b)).filter Merge.ordinary
 
 def sectionName := string ".data"
 
@@ -169,7 +170,7 @@ def target (os : List Gc.UnitFile) (xs : List Merge.Slot) (name : NameBytes) :
   let some d := Gc.lookup (Gc.defs os) name | throw "unresolved data target"
   let some dst := slotAt xs d.target | throw "discarded data target"
   let some o := os.find? (·.id == dst.claim.input.file) | throw "no defining file"
-  let some (i,sym) := o.symbols.enum.find? (fun e => e.2 == d.sym)
+  let some (i,sym) := o.symbols.indexed.find? (fun e => e.2 == d.sym)
     | throw "no defining symbol"
   let table ← find o.headers ".symtab" 2
   let off := number o.b (table.off+24*i+8) 8
@@ -180,7 +181,7 @@ def site (imports : List NameBytes) (os : List Gc.UnitFile) (xs : List Merge.Slo
     (o : Gc.UnitFile) (src : Merge.Slot) (r : Rel) : Except String Backend.Site := do
   let some sym := o.symbols[r.sym]? | throw "bad symbol index"
   need (r.kind == 1 && r.offset+8 ≤ src.claim.len && sym.bind == 1) "unsupported data relocation"
-  if let some (i,_) := imports.enum.find? (fun e => e.2 == sym.name) then
+  if let some (i,_) := imports.indexed.find? (fun e => e.2 == sym.name) then
     need (sym.shndx == 0 && sym.visibility == 0 && (Gc.lookup (Gc.defs os) sym.name).isNone)
       "expected unshadowed import"
     let f : Backend.Ref := { isGlobal := true, dynamic := true, interpose := true, index := i+1 }
@@ -197,7 +198,7 @@ structure Source where
   index : Nat
 
 def references (xs : List Merge.Slot) (o : Gc.UnitFile) : List Source :=
-  o.headers.bind fun sec =>
+  o.headers.flatMap fun sec =>
     if sec.kind != 4 then [] else
     match slotAt xs (Gc.node o.id sec.info) with
     | none => []
@@ -219,7 +220,7 @@ structure Plan where
   payload : List Nat
 
 def writes (c : Cmd) (row : Place.Row) (files : List (List Backend.Site)) : List Store.Write :=
-  files.join.map fun s =>
+  files.flatten.map fun s =>
     let value := match Backend.action .X86_64 c.options s with
       | .symbolic => if c.lld then s.addend else 0
       | _ => s.sym.value + s.addend

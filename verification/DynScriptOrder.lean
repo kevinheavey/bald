@@ -1,3 +1,4 @@
+import IndexedList
 import DynScriptEval
 import DynMergeImage
 
@@ -34,7 +35,7 @@ structure Command where
   orphan : Bool := false
   deriving Repr
 
-def spelling (x : Merge.Input) := String.mk (x.name.map Char.ofNat)
+def spelling (x : Merge.Input) := String.ofList (x.name.map Char.ofNat)
 
 def accepts (x : Merge.Input) : Action → Bool
   | .select sel => sel.patterns.any fun (n,pre) =>
@@ -104,7 +105,7 @@ def nextCmd : List Command → Nat
 def after (i : Nat) (cs : List Command) := i+1+nextCmd (cs.drop (i+1))
 
 def gnuPos (cs : List Command) (c : Command) :=
-  let candidates := cs.enum
+  let candidates := cs.indexed
   let name := anchor c
   let prev := candidates.reverse.find? (fun x => x.2.orphan && anchor x.2 == name)
   let named := candidates.find? (fun x => x.2.name == name)
@@ -138,7 +139,7 @@ theorem closest (v : Nat) (xs : List (Nat × Nat)) (best : Nat × Nat)
       | some y =>
         have k := ih _ he
         simp only [chooseBest] at k
-        split at k <;> rename_i t <;> simp [List.forall_mem_cons] at k t ⊢
+        split at k <;> rename_i t <;> simp at k t ⊢
         · have sub : proximity v y.2 ≤ proximity v x.2 := by omega
           exact ⟨.inr k.1,Nat.le_trans sub k.2.1,k.2⟩
         · have sub : proximity v x.2 ≤ proximity v y.2 := by omega
@@ -146,7 +147,7 @@ theorem closest (v : Nat) (xs : List (Nat × Nat)) (best : Nat × Nat)
   exact go xs none h
 
 def lldPos (cs : List Command) (c : Command) :=
-  let ranked := cs.enum.filterMap fun (i,x) =>
+  let ranked := cs.indexed.filterMap fun (i,x) =>
     if x.flags == 0 then none else some (i,scored x)
   let v := scored c
   match ranked.foldl (chooseBest v) none with

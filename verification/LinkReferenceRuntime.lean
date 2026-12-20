@@ -71,13 +71,13 @@ theorem loaded (ok : Implements j l b) (scope : Supported j)
   obtain ⟨p,m,id,file,fit⟩ := scope.2.2.2.2.2 a site
   obtain ⟨_,_,_,_,houses⟩ := ok.1
   obtain ⟨h,mem,kind,_,lo,span,_⟩ := houses p m
-  simp only [file,Bool.false_eq_true,if_false] at span
+  simp only [file,Bool.false_eq_true,ite_false] at span
   obtain ⟨hi,off⟩ := span
   rw [id] at lo hi off
   have pos : 0 < a.kind.form.width := by cases a.kind.form <;> decide
   have range : mapRange (segments b) b.size f.place f.width = some f.file := by
     apply (certified_iff (mapped ok.1)).mpr
-    refine ⟨h.segment,List.mem_map_of_mem _ mem,kind,?_,?_,?_,?_⟩
+    refine ⟨h.segment,List.mem_map_of_mem mem,kind,?_,?_,?_,?_⟩
     all_goals simp only [f,place,Field.width,translate]
     all_goals omega
   have content : Relr.Store.read (bytes b) f.file f.width = f.write.bytes :=
@@ -92,8 +92,8 @@ theorem zero_loaded (ok : Implements j l b) {p : LinkObjects.Part}
     offsetOf (segments b) addr = none ∧ loadedByte (segments b) (bytes b) addr = some 0 := by
   obtain ⟨_,_,_,_,houses⟩ := ok.1
   obtain ⟨h,mem,load,_,_,span,_⟩ := houses p part
-  simp only [zero,if_true] at span
-  exact bss (mapped ok.1) (List.mem_map_of_mem _ mem) load
+  simp only [zero,ite_true] at span
+  exact bss (mapped ok.1) (List.mem_map_of_mem mem) load
     (Nat.le_trans span.1 (Nat.le_add_right ..))
     (Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) span.2) _
 

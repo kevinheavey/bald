@@ -1,3 +1,4 @@
+import IndexedList
 import DynVersionTypes
 
 /-! GNU symbol versions. A version index is private to one ELF image.
@@ -229,7 +230,7 @@ theorem aux_exact {b : ByteArray} {ss : List Segment} {width addr i off : Nat} :
       cases m : mapRange ss b.size addr width with
       | none => simp
       | some p =>
-        simp only [Option.bind_eq_bind, Option.some_bind]
+        simp only [Option.bind_eq_bind, Option.bind_some]
         split
         · simp
         · rename_i live
@@ -245,7 +246,7 @@ def IsDefinition (b : ByteArray) (ss : List Segment) (strs : Table) (a : Alias) 
   let names := a.name :: a.parents
   number b (p+4) 2 = a.index ∧ number b (p+8) 4 = hash a.name ∧
   number b (p+2) 2 = (if a.weak then 2 else 0) ∧ number b (p+6) 2 = names.length ∧
-  (names.enum.all fun (j,name) =>
+  (names.indexed.all fun (j,name) =>
     (auxAt b ss 8 (a.addr + number b (p+12) 4) j).any fun q =>
       decide (Named b strs (number b q 4) name ∧
         (number b (q+4) 4 = 0 ↔ j+1 = names.length))) = true
@@ -284,7 +285,7 @@ theorem vernaux {b : ByteArray} {ss : List Segment} {strs : Table} {a : Alias}
 
 private theorem verdaux_slot {b : ByteArray} {ss : List Segment} {strs : Table} {a : Alias}
     {p i : Nat} {name : NameBytes} (ok : IsDefinition b ss strs a p)
-    (slot : (i,name) ∈ (a.name :: a.parents).enum) :
+    (slot : (i,name) ∈ (a.name :: a.parents).indexed) :
     ∃ q, AuxPath b ss 8 (a.addr + number b (p+12) 4) i q ∧
       Named b strs (number b q 4) name ∧
       (number b (q+4) 4 = 0 ↔ i+1 = (a.name :: a.parents).length) := by
@@ -304,7 +305,7 @@ theorem verdaux {b : ByteArray} {ss : List Segment} {strs : Table} {a : Alias}
       (number b (q+4) 4 = 0 ↔ i+1 = number b (p+6) 2) := by
   rw [ok.2.2.2.1] at inside ⊢
   have h := List.getElem?_eq_getElem inside
-  obtain ⟨q,path⟩ := verdaux_slot ok (List.mk_mem_enum_iff_getElem?.mpr h)
+  obtain ⟨q,path⟩ := verdaux_slot ok (List.mk_mem_indexed_iff_getElem?.mpr h)
   exact ⟨_,q,h,path⟩
 
 def Origin (b : ByteArray) (ss : List Segment) (ts : Tags) (strs : Table) (a : Alias) : Prop :=
@@ -366,7 +367,7 @@ private theorem visited {b : ByteArray} {ss : List Segment} {ts : Tags}
   | next map live _ ih =>
     rw [walk,map]
     dsimp only
-    rw [if_neg (by simpa using live)]
+    rw [ite_eq_right (by simpa using live)]
     exact List.mem_cons_of_mem _ (ih mapped)
 
 private def complete (b : ByteArray) (ss : List Segment) (ts : Tags) (as : List Alias) : Bool :=
@@ -432,7 +433,7 @@ private def ancestry (as : List Alias) : Bool :=
   as.all (fun a => a.provider.isSome || (order.contains a.name &&
     a.parents.all fun parent =>
       as.any fun d => d.provider.isNone && d.name == parent &&
-        order.indexOf d.name < order.indexOf a.name))
+        order.idxOf d.name < order.idxOf a.name))
 
 /-- A rank strictly decreases along each inheritance edge, ruling out
 cycles without requiring physical order to be topological. -/
@@ -442,7 +443,7 @@ def Inheritance (as : List Alias) : Prop :=
       rank d.name < rank a.name
 
 private theorem inheritance {as : List Alias} (ok : ancestry as) : Inheritance as := by
-  refine ⟨fun n => (hierarchy as).indexOf n,?_⟩
+  refine ⟨fun n => (hierarchy as).idxOf n,?_⟩
   intro a ha defn parent hp
   have h := List.all_eq_true.mp ok a ha
   simp only [defn,Option.isSome_none,Bool.false_or,Bool.and_eq_true] at h
@@ -551,8 +552,8 @@ private theorem render_sound {b : ByteArray} {t : Pool} {count : Nat}
     have req (a : Alias) (w : Bool) :
         (if a.weak == w then a.provider.map (fun p => (p,a.name)) else none) = some (p,n) ↔
         a.weak = w ∧ a.provider = some p ∧ a.name = n := by
-      cases h : a.provider <;> by_cases hw : a.weak = w <;> simp [h,hw]
-    cases weak <;> simp only [render,needs,List.mem_filterMap,req, Bool.false_eq_true, if_false, if_true]
+      cases h : a.provider <;> by_cases hw : a.weak = w <;> simp [hw]
+    cases weak <;> simp only [render,needs,List.mem_filterMap,req, Bool.false_eq_true, ite_false, ite_true]
 
 end VersionTable
 
@@ -571,7 +572,7 @@ theorem versions_origin {b : ByteArray} {ss : List Segment} {ts : Tags}
     cases a : valid t.aliases <;>
       cases c : (List.range count).all (fun i => allowed t.aliases (raw b t i)) <;>
       cases d : (origins b ss ts strs t.aliases && complete b ss ts t.aliases) <;>
-      simp only [need,a,c,d,Bool.false_eq_true,if_false,if_true,bind,Except.bind,pure,
+      simp only [need,a,c,d,Bool.false_eq_true,ite_false,ite_true,bind,Except.bind,pure,
         Except.pure] at ok <;> cases ok
     obtain ⟨src,all⟩ := Bool.and_eq_true _ _ |>.mp d
     exact ⟨t,rfl,render_sound a c,origin_sound src,complete_sound all⟩

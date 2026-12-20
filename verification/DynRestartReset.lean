@@ -18,16 +18,16 @@ theorem cleared (t : Table n) (order : List (Cell n)) (k : Cell n) :
     rw [List.foldl_cons,ih]
     by_cases h : k ∈ order <;> simp [h,zero]
 
-def resetOrder (n : Nat) := ((List.range n).pmap (fun i hi => (⟨i,hi⟩ : Fin n)) (fun _ h => List.mem_range.mp h)).bind fun i => [(i,false),(i,true)]
+def resetOrder (n : Nat) := ((List.range n).pmap (fun i hi => (⟨i,hi⟩ : Fin n)) (fun _ h => List.mem_range.mp h)).flatMap fun i => [(i,false),(i,true)]
 
 theorem clearedBoth (t : Table n) (order : List (Cell n))
     (sched : order.Perm (resetOrder n)) :
     order.foldl zero t = fun _ => 0 := by
   funext k
-  rw [cleared,if_pos]
+  rw [cleared,ite_eq_left]
   apply sched.mem_iff.mpr
   obtain ⟨i,s⟩ := k
-  exact List.mem_bind.mpr ⟨i,List.mem_pmap.mpr ⟨i.val,List.mem_range.mpr i.isLt,rfl⟩,by cases s <;> simp⟩
+  exact List.mem_flatMap.mpr ⟨i,List.mem_pmap.mpr ⟨i.val,List.mem_range.mpr i.isLt,rfl⟩,by cases s <;> simp⟩
 
 structure State (n : Nat) where
   table : Table n

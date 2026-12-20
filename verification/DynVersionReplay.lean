@@ -1,3 +1,4 @@
+import IndexedList
 import DynDirectory
 import DynHash
 import DynVersion
@@ -20,7 +21,7 @@ private def replay (b : ByteArray) (gnu : Bool) : Except String Unit := do
     (5,name "EMPTY",gnu,[])]) "version flags or parent order"
   let [i] := v.hiddenGlobals | throw "missing hidden global"
   Elf.need (syms[i]?.map DynSym.name == some (name "bar")) "wrong hidden global"
-  let rows := syms.enum.filterMap fun (j,s) =>
+  let rows := syms.indexed.filterMap fun (j,s) =>
     if s.name == name "foo" then v.entries[j]?.join else none
   Elf.need (rows.length == 2 && rows.contains ⟨name "A",true,none⟩ &&
     rows.contains ⟨name "B",false,none⟩) "wrong versions for foo"

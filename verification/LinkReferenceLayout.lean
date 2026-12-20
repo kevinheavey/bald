@@ -116,14 +116,14 @@ private theorem lookup_base {l : Layout} (distinct : (l.map Base.id).Nodup)
   | cons x xs ih =>
     rw [List.map_cons,List.nodup_cons] at distinct
     rcases List.mem_cons.mp mem with rfl | tail
-    · simp [atId,List.find?_cons]
-    have neq : x.id ≠ b.id := fun h => distinct.1 (h.symm ▸ List.mem_map_of_mem Base.id tail)
+    · simp [atId]
+    have neq : x.id ≠ b.id := fun h => distinct.1 (h.symm ▸ List.mem_map_of_mem (f := Base.id) tail)
     simpa [atId,List.find?_cons,neq] using ih distinct.2 tail
 
 theorem address {j : Job} (placed : covered j.source (layout j)) {s : Slot} (m : s ∈ slots j) :
     atId (layout j) s.part.block.id = s.base := by
   have distinct := of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1
-  exact lookup_base distinct (List.mem_append_left _ (List.mem_map_of_mem Slot.base m))
+  exact lookup_base distinct (List.mem_append_left _ (List.mem_map_of_mem (f := Slot.base) m))
 
 def Apart (l : Layout) (p q : Part) : Prop :=
   let a := (atId l p.block.id).address
@@ -155,7 +155,7 @@ theorem positioned {j : Job} (placed : covered j.source (layout j)) :
     rw [← (layout_exact j).1] at part
     obtain ⟨s,m,rfl⟩ := List.mem_map.mp part
     rw [address placed m]
-    exact List.mem_append_left _ (List.mem_map_of_mem _ m)
+    exact List.mem_append_left _ (List.mem_map_of_mem m)
   · rw [← (layout_exact j).1,List.pairwise_map]
     apply List.Pairwise.imp_of_mem _ (layout_exact j).2.1
     intro s t es et h

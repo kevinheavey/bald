@@ -31,7 +31,7 @@ theorem linked (g : Group cfg exe libs) :
   refine ⟨?_,by simpa [List.all_eq_true,provides,List.any_eq_true,and_assoc]
     using List.all_eq_true.mp good o ho⟩
   rw [g.exact] at ho
-  obtain ⟨_,_,hmem⟩ := List.mem_bind.mp ho
+  obtain ⟨_,_,hmem⟩ := List.mem_flatMap.mp ho
   rcases List.mem_cons.mp (List.mem_filter.mp hmem).1 with eq | mem
   · subst o
     exact ⟨exe,by simp,g.source,(parsed g.source).1⟩
@@ -68,10 +68,10 @@ private theorem physical {o : Image} {j : Request} {rs : List Request} {p : Bool
 
 /-- Trace every write back to a reachable image, source file, complete
 REL or RELA entry, including its symbol ordinal, and lowering decision. -/
-theorem wire_exact (s : Snapshot g h) {j : Job} (mem : j ∈ s.jobs.join) :
+theorem wire_exact (s : Snapshot g h) {j : Job} (mem : j ∈ s.jobs.flatten) :
     ∃ o ∈ g.os, (∃ src ∈ exe :: libs, parseObject src = .ok o ∧ o.src = src) ∧
       Physical o j.source ∧ Lowered g h o j := by
-  obtain ⟨xs,hm,hj⟩ := List.mem_join.mp mem
+  obtain ⟨xs,hm,hj⟩ := List.mem_flatten.mp mem
   obtain ⟨o,ho,hb⟩ := inverse s.source hm
   unfold batch at hb
   obtain ⟨rs,hr,hb⟩ := Dir.bound hb
@@ -91,8 +91,8 @@ def Actual (s : Snapshot g h) (j : Job) :=
   read s.mem j.cell.site j.cell.size =
     Runtime.content s.provider [] j.cell
 
-theorem actual (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.join) : Actual s j :=
-  Runtime.scheduled s.disjoint (List.Perm.refl _) _ _ _ _ (List.mem_map_of_mem Job.cell hj)
+theorem actual (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.flatten) : Actual s j :=
+  Runtime.scheduled s.disjoint (List.Perm.refl _) _ _ _ _ (List.mem_map_of_mem (f := Job.cell) hj)
 
 /-- Conversely every physical relocation produces the corresponding
 job, including both sides of the ordinary/PLT table boundary. -/
@@ -110,10 +110,10 @@ theorem effects (s : Snapshot g h) (o : Image) (ho : o ∈ g.os) :
   intro i r hi
   obtain ⟨j,hj,build⟩ := each i r hi
   exact ⟨_,hj,(built build).1,(built build).2,actual s
-    (List.mem_join.mpr ⟨js,mem,List.mem_iff_getElem?.mpr ⟨i,hj⟩⟩)⟩
+    (List.mem_flatten.mpr ⟨js,mem,List.mem_iff_getElem?.mpr ⟨i,hj⟩⟩)⟩
 
 theorem frame (s : Snapshot g h) (q : Nat)
-    (outside : ∀ j ∈ s.jobs.join, q < j.cell.site ∨ j.cell.site+j.cell.size ≤ q) :
+    (outside : ∀ j ∈ s.jobs.flatten, q < j.cell.site ∨ j.cell.site+j.cell.size ≤ q) :
     s.mem q = mapped g.os q := by
   apply Store.frame
   intro w hw
@@ -167,7 +167,7 @@ private theorem copy_winner {o : Image} {ref x : Runtime.Entry} {r : Request}
     obtain ⟨_,_,sel⟩ := Dir.bound sel
     split at sel <;> cases sel
 
-theorem copy_exact (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.join)
+theorem copy_exact (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.flatten)
     {ref x : Runtime.Entry} (op : j.intent = .copy ref x) :
     (∃ o ∈ g.os, g.os.head?.map (·.node.soname) = some o.node.soname ∧
       entry o j.source.index = some ref ∧ ref.raw.value = j.source.row.site) ∧
@@ -195,14 +195,14 @@ theorem tls_exact (s : Snapshot g []) (ok : Runtime.valid (installed s))
   exact Runtime.effect ok s.mem [] ⟨m.place.base,.data (template s.mem m)⟩
     (List.mem_map.mpr ⟨(n,m),mem,rfl⟩)
 
-private theorem actual_word (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.join)
+private theorem actual_word (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.flatten)
     {t : Target} {v : Nat} (op : j.cell.action = .data (encode t v)) :
     word t s.mem j.cell.site = v % limit t := by
   have bytes := actual s hj
   simp only [Actual,Runtime.Cell.size,op,encoded_width,Runtime.content] at bytes
   rw [Abi.word,bytes,decoded_word]
 
-theorem tpoff_exact (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.join)
+theorem tpoff_exact (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.flatten)
     {c : Codes} {m : Module} {v : Nat} (op : j.intent = .tls c m v)
     (raw : j.source.row.raw = c.tpoff)
     (no : c.tpoff ≠ c.moduleId ∧ c.tpoff ≠ c.dtpoff) :
@@ -212,7 +212,7 @@ theorem tpoff_exact (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.join)
   obtain ⟨o,ho,_,_,_,low,_⟩ := wire_exact s hj
   rw [op,lower] at low
   obtain ⟨b,hb,low⟩ := Dir.bound low
-  simp only [tlsValues,raw,beq_iff_eq,no.1,no.2,if_false,if_true] at hb
+  simp only [tlsValues,raw,beq_iff_eq,no.1,no.2,ite_false,ite_true] at hb
   obtain ⟨_,valid,hb⟩ := Dir.bound hb
   cases hb
   refine ⟨o,ho,of_decide_eq_true (passed valid),?_⟩
@@ -229,7 +229,7 @@ theorem demand_exact (cfg : Config) (o : Image) (pre post : List Runtime.Call)
   unfold Runtime.first at no
   simp [demand,Runtime.first,List.find?_append,no]
 
-theorem jump_bound (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.join)
+theorem jump_bound (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.flatten)
     {o : Image} (decision : Lowered g h o j) (regular : o.hdr.arch.wordJump)
     {p : Ifunc.Plan} (op : j.intent = .call (some p))
     {answer : Ifunc.Returns} (bound : demand cfg o h j.cell.site = some answer) :
@@ -238,10 +238,9 @@ theorem jump_bound (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.join)
   rw [op,lower] at low
   unfold jump at low
   rw [site] at bound
-  simp only [bound,regular,Bool.not_true,Bool.false_eq_true,if_false] at low
+  simp only [bound,regular,Bool.not_true,Bool.false_eq_true,ite_false] at low
   obtain ⟨_,dest,low⟩ := Dir.bound low
   cases dest
-  obtain ⟨_,_,low⟩ := Dir.bound low
   obtain ⟨_,_,low⟩ := Dir.bound low
   simpa only [Nat.mod_mod,site] using actual_word s hj (Except.ok.inj low).symm
 
@@ -295,7 +294,7 @@ private theorem mapped_pair {α β : Type} {f : α → Except String β}
 
 theorem invoke_exact {s : Snapshot g h} {e : Runtime.Call} {v : Nat}
     {next : Snapshot g (h ++ [e])} (ok : invoke s e = .ok (v,next)) :
-    ∃ o ∈ g.os, ∃ j ∈ s.jobs.join, ∃ p, Lowered g h o j ∧ j.intent = .call (some p) ∧
+    ∃ o ∈ g.os, ∃ j ∈ s.jobs.flatten, ∃ p, Lowered g h o j ∧ j.intent = .call (some p) ∧
       j.cell.site = e.site ∧ dispatch cfg o h e p = v := by
   unfold invoke at ok
   dsimp only at ok
@@ -303,7 +302,7 @@ theorem invoke_exact {s : Snapshot g h} {e : Runtime.Call} {v : Nat}
   rename_i dest matchDest
   obtain ⟨_,_,ok⟩ := Dir.bound ok
   cases ok
-  have mem := List.mem_bind.mp (matchDest.symm ▸ List.mem_singleton_self v)
+  have mem := List.mem_flatMap.mp (matchDest.symm ▸ List.mem_singleton_self v)
   obtain ⟨⟨o,js⟩,pair,found⟩ := mem
   obtain ⟨j,hj,hit⟩ := List.mem_filterMap.mp found
   split at hit <;> try contradiction
@@ -315,7 +314,7 @@ theorem invoke_exact {s : Snapshot g h} {e : Runtime.Call} {v : Nat}
   unfold batch at hb
   obtain ⟨_,_,hb⟩ := Dir.bound hb
   obtain ⟨_,_,b⟩ := inverse hb hj
-  exact ⟨o,ho,j,List.mem_join.mpr ⟨js,hjs,hj⟩,p,(built b).2,intent,eq_of_beq (by assumption),rfl⟩
+  exact ⟨o,ho,j,List.mem_flatten.mpr ⟨js,hjs,hj⟩,p,(built b).2,intent,eq_of_beq (by assumption),rfl⟩
 
 theorem repeated (cfg : Config) (o : Image) (pre post : List Runtime.Call)
     (e other : Runtime.Call) (p : Ifunc.Plan)
@@ -331,11 +330,11 @@ variable {h' : List Runtime.Call}
 /-- An arbitrarily long trace on other sites cannot change a job, even
 a relocated provider's COPY payload, descriptor or executable PLT stub. -/
 theorem stable (s : Snapshot g h) (t : Snapshot g h') {j : Job}
-    (hj : j ∈ s.jobs.join)
+    (hj : j ∈ s.jobs.flatten)
     (same : ∀ o ∈ g.os, demand cfg o h j.cell.site = demand cfg o h' j.cell.site) :
-    j ∈ t.jobs.join ∧
+    j ∈ t.jobs.flatten ∧
     read s.mem j.cell.site j.cell.size = read t.mem j.cell.site j.cell.size := by
-  obtain ⟨xs,hx,hj'⟩ := List.mem_join.mp hj
+  obtain ⟨xs,hx,hj'⟩ := List.mem_flatten.mp hj
   obtain ⟨o,ho,hb⟩ := inverse s.source hx
   unfold batch at hb
   obtain ⟨rs,hr,hb⟩ := Dir.bound hb
@@ -349,7 +348,7 @@ theorem stable (s : Snapshot g h) (t : Snapshot g h') {j : Job}
       cases i <;> try rfl
       simp only [lower,jump,d]
     simpa only [build,step] using raw
-  have post : j ∈ t.jobs.join := by
+  have post : j ∈ t.jobs.flatten := by
     obtain ⟨k,hk⟩ := List.mem_iff_getElem?.mp ho
     obtain ⟨ys,hy,batch'⟩ := (Dir.mapped t.source).2 _ _ hk
     unfold batch at batch'
@@ -358,7 +357,7 @@ theorem stable (s : Snapshot g h) (t : Snapshot g h') {j : Job}
     obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp mem
     obtain ⟨j',hj',eq⟩ := (Dir.mapped jobs).2 _ _ hi
     cases Except.ok.inj (equal.symm.trans eq)
-    exact List.mem_join.mpr ⟨ys,List.mem_iff_getElem?.mpr ⟨k,hy⟩,List.mem_iff_getElem?.mpr ⟨i,hj'⟩⟩
+    exact List.mem_flatten.mpr ⟨ys,List.mem_iff_getElem?.mpr ⟨k,hy⟩,List.mem_iff_getElem?.mpr ⟨i,hj'⟩⟩
   refine ⟨post,?_⟩
   have a := actual s hj
   have b := actual t post
@@ -375,7 +374,7 @@ private theorem equal_at {f k : File} {p n q : Nat} (eq : read f p n = read k p 
   exact hit
 
 def Away (s : Snapshot g h) (e : Runtime.Call) (q : Nat) : Prop :=
-  ∀ j ∈ s.jobs.join, j.cell.site = e.site → q < e.site ∨ e.site+j.cell.size ≤ q
+  ∀ j ∈ s.jobs.flatten, j.cell.site = e.site → q < e.site ∨ e.site+j.cell.size ≤ q
 
 theorem demand_other (cfg : Config) (o : Image) (h : List Runtime.Call) (e : Runtime.Call)
     {p : Nat} (ne : p ≠ e.site) : demand cfg o h p = demand cfg o (h ++ [e]) p := by
@@ -385,10 +384,10 @@ theorem demand_other (cfg : Config) (o : Image) (h : List Runtime.Call) (e : Run
 have different lengths, in particular for special PLT entries. -/
 theorem call_frame (s : Snapshot g h) {e : Runtime.Call} (t : Snapshot g (h ++ [e]))
     {q : Nat} (before : Away s e q) (after : Away t e q) : s.mem q = t.mem q := by
-  by_cases a : ∀ j ∈ s.jobs.join, q < j.cell.site ∨ j.cell.site+j.cell.size ≤ q
-  · by_cases b : ∀ j ∈ t.jobs.join, q < j.cell.site ∨ j.cell.site+j.cell.size ≤ q
+  by_cases a : ∀ j ∈ s.jobs.flatten, q < j.cell.site ∨ j.cell.site+j.cell.size ≤ q
+  · by_cases b : ∀ j ∈ t.jobs.flatten, q < j.cell.site ∨ j.cell.site+j.cell.size ≤ q
     · rw [frame s q a,frame t q b]
-    · simp only [Classical.not_forall,Classical.not_imp,not_or] at b
+    · simp only [Classical.not_forall,not_or] at b
       obtain ⟨j,hj,lo,hi⟩ := b
       have ne : j.cell.site ≠ e.site := by
         intro eq
@@ -397,7 +396,7 @@ theorem call_frame (s : Snapshot g h) {e : Runtime.Call} (t : Snapshot g (h ++ [
       have mem := (stable t s hj (fun o _ => (demand_other cfg o h e ne).symm)).1
       have := a j mem
       omega
-  · simp only [Classical.not_forall,Classical.not_imp,not_or] at a
+  · simp only [Classical.not_forall,not_or] at a
     obtain ⟨j,hj,lo,hi⟩ := a
     have ne : j.cell.site ≠ e.site := by
       intro eq
@@ -405,7 +404,7 @@ theorem call_frame (s : Snapshot g h) {e : Runtime.Call} (t : Snapshot g (h ++ [
       omega
     exact equal_at (stable s t hj (fun o _ => demand_other cfg o h e ne)).2 (by omega) (by omega)
 
-theorem gd_pair (s : Snapshot g h) {i d : Job} (hi : i ∈ s.jobs.join) (hd : d ∈ s.jobs.join)
+theorem gd_pair (s : Snapshot g h) {i d : Job} (hi : i ∈ s.jobs.flatten) (hd : d ∈ s.jobs.flatten)
     {o : Image} (di : Lowered g h o i) (dd : Lowered g h o d)
     {c : Codes} {m : Module} {x y : Nat} (a : i.intent = .tls c m x)
     (b : d.intent = .tls c m y) (u : i.source.row.raw = c.moduleId)
@@ -419,8 +418,8 @@ theorem gd_pair (s : Snapshot g h) {i d : Job} (hi : i ∈ s.jobs.join) (hd : d 
   rw [b,lower] at right
   obtain ⟨_,iv,left⟩ := Dir.bound left
   obtain ⟨_,dv,right⟩ := Dir.bound right
-  simp only [u,tlsValues,beq_iff_eq,if_true] at iv
-  simp only [v,tlsValues,beq_iff_eq,ne,if_false,if_true] at dv
+  simp only [u,tlsValues,beq_iff_eq,ite_true] at iv
+  simp only [v,tlsValues,beq_iff_eq,ne,ite_false,ite_true] at dv
   obtain ⟨_,_,dv⟩ := Dir.bound dv
   cases iv
   cases dv
@@ -428,7 +427,7 @@ theorem gd_pair (s : Snapshot g h) {i d : Job} (hi : i ∈ s.jobs.join) (hd : d 
   rw [actual_word s hd (Except.ok.inj right).symm,Nat.add_mod_mod]
   exact displacement _ _ _ bias fit
 
-theorem tls_descriptor (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.join)
+theorem tls_descriptor (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.flatten)
     {o : Image} (decision : Lowered g h o j)
     {c : Codes} {m : Module} {v : Nat} (a : j.intent = .tls c m v)
     (raw : j.source.row.raw = c.descriptor)
@@ -438,7 +437,7 @@ theorem tls_descriptor (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.join)
   have low := decision.2.1
   rw [a,lower] at low
   obtain ⟨_,val,low⟩ := Dir.bound low
-  simp only [raw,tlsValues,beq_iff_eq,ne.1,ne.2.1,ne.2.2,if_false] at val
+  simp only [raw,tlsValues,beq_iff_eq,ne.1,ne.2.1,ne.2.2,ite_false] at val
   obtain ⟨_,_,val⟩ := Dir.bound val
   obtain ⟨_,_,val⟩ := Dir.bound val
   cases val
@@ -451,7 +450,7 @@ theorem tls_descriptor (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.join)
 constructor targets and repeated reference-counted activation histories. -/
 theorem prepared (p : Ready cfg exe libs) {ops : List Lifecycle.Change}
     {n final : Nat} {calls : List Nat} (ok : Lifecycle.run p.events ops n = some (final,calls)) :
-    (∀ j ∈ p.initial.jobs.join, Actual p.initial j ∧
+    (∀ j ∈ p.initial.jobs.flatten, Actual p.initial j ∧
       ∃ o ∈ p.graph.os, Physical o j.source ∧ Lowered p.graph [] o j) ∧
     (∀ pair ∈ p.graph.ts.reduceOption,
       read (tlsMemory p.initial) pair.2.place.base (template p.initial.mem pair.2).length =
@@ -468,17 +467,17 @@ theorem prepared (p : Ready cfg exe libs) {ops : List Lifecycle.Change}
   exact ⟨actual p.initial hj,o,ho,physical,low⟩
 
 
-theorem suffix (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.join)
+theorem suffix (s : Snapshot g h) {j : Job} (hj : j ∈ s.jobs.flatten)
     {ref x : Runtime.Entry} (op : j.intent = .copy ref x)
     {i : Nat} (lo : x.size ≤ i) (hi : i < ref.size) :
     s.mem (j.cell.site+i) = mapped g.os (j.cell.site+i) := by
   obtain ⟨_,_,_,_,_,low,_⟩ := wire_exact s hj
   rw [op] at low
   have act := (Except.ok.inj low).symm
-  have cp : j.cell ∈ cells s.jobs := List.mem_map_of_mem _ hj
+  have cp : j.cell ∈ cells s.jobs := List.mem_map_of_mem hj
   apply frame
   intro k hk
-  have other : k.cell ∈ cells s.jobs := List.mem_map_of_mem _ hk
+  have other : k.cell ∈ cells s.jobs := List.mem_map_of_mem hk
   have nd := of_decide_eq_true (Bool.and_eq_true _ _ |>.mp s.disjoint).1
   have sep := List.all_eq_true.mp (List.all_eq_true.mp s.reserves _ cp) _ other
   simp only [Bool.or_eq_true,beq_iff_eq,decide_eq_true_eq] at sep
@@ -545,7 +544,6 @@ theorem route {ref x : Runtime.Entry} {os : List Image}
     · obtain ⟨_,_,ok⟩ := Dir.bound ok
       cases ok
       exact .inl rfl
-    obtain ⟨_,_,ok⟩ := Dir.bound ok
     exact .inr (Runtime.chosen ok)
   · by_cases h : x.raw.info % 16 = 10 <;> simp [plan,Ifunc.Plan.value,h]
 

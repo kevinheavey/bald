@@ -50,7 +50,7 @@ theorem resume (slots : List Nat) (policy : Policy) (choose : Scheduler)
       return (last,first ++ second)) := by
   induction xs generalizing i b with
   | nil =>
-    simp only [run,List.nil_append,List.length_nil,Nat.add_zero,Option.bind_eq_bind,Option.some_bind]
+    simp only [run,List.nil_append,List.length_nil,Nat.add_zero,Option.bind_eq_bind,Option.bind_some]
     cases run slots policy choose i b ys <;> rfl
   | cons x xs ih =>
     rw [List.cons_append,run,run]
@@ -59,19 +59,19 @@ theorem resume (slots : List Nat) (policy : Policy) (choose : Scheduler)
     | none => rfl
     | some pair =>
       obtain ⟨mid,report⟩ := pair
-      simp only [Option.some_bind,ih]
+      simp only [Option.bind_some,ih]
       rw [show i+1+xs.length = i+(xs.length+1) by omega]
       cases run slots policy choose (i+1) mid xs with
       | none => rfl
       | some pair =>
         obtain ⟨next,more⟩ := pair
-        simp only [Option.bind_eq_bind,Option.some_bind,pure]
+        simp only [Option.bind_eq_bind,Option.bind_some,pure]
         cases run slots policy choose (i+(xs.length+1)) next ys <;> rfl
 
 variable {b c : ByteArray} {d : Layouts} {e : Parsed} {p : Plan} {idx : Option Nat}
   {x : Dual.Edit} {xs : List Dual.Edit}
 
-structure Headers (b : ByteArray) (e : Parsed) (d : Layouts) extends Source b e d : Prop where
+structure Headers (b : ByteArray) (e : Parsed) (d : Layouts) : Prop extends Source b e d where
   limit : b.size + 16 < 2^64
   head : 64 ≤ b.size
   array : Metadata.start b 8 + Metadata.count b 8 * 56 ≤ b.size
@@ -86,7 +86,7 @@ theorem Headers.read (h : Headers b e d) :
     (by change Mapping.layoutOk d.relr.segments b.size; rw [← h.size]; exact h.ok)
     h.limit (by change e.dynamic.offset+e.dynamic.filesz ≤ b.size
                 rw [← h.size]; exact (Mapping.mapRange_sound h.mapped).2)
-  simp only [RustImage.restore, read, Option.bind_eq_bind, Option.some_bind,found]
+  simp only [RustImage.restore, read, Option.bind_eq_bind, Option.bind_some,found]
   have same : RustTables.raw (Metadata.region e) m (bytes b) =
       RustTables.raw d.region d.relr (bytes b) := by
     simp only [RustTables.raw, h.reg, m, h.size]
@@ -148,12 +148,12 @@ private theorem execute (h : Headers b e d) (static : Static d) (r : Ready d p (
   constructor
   · rw [advance,Restart.boot_exact h.toSource static r]
     unfold snapshot at build
-    simp only [Option.bind_eq_bind, Option.some_bind, build, snapshot]
+    simp only [Option.bind_eq_bind, Option.bind_some, build, snapshot]
     dsimp only at pick
     rw [pick, stored]
     rfl
   · rw [Dual.Rust.attempt,scan_exact r]
-    simp only [RustOrder.prepare_exact RustOrder.stable_reference, Option.bind_eq_bind, Option.some_bind,compiled]
+    simp only [RustOrder.prepare_exact RustOrder.stable_reference, Option.bind_eq_bind, Option.bind_some,compiled]
     dsimp only at pick
     rw [pick,stored]
     rfl
@@ -222,14 +222,15 @@ theorem simulation (h : Headers b e d) (static : Static d) (r : Ready d p (bytes
       exact ⟨confined,tr.confined⟩
     · intro choose
       rw [run,(exec choose).1]
-      simp only [Option.bind_eq_bind, Option.some_bind, tr.raw choose, reports, forecast]
+      simp only [Option.bind_eq_bind, Option.bind_some,forecast]
+      erw [tr.raw choose,reports]
       rfl
     · intro choose
       have stored := (exec choose).2
       change Dual.Rust.attempt d flag choose i (bytes b) x = some (f,_) at stored
       rw [← written] at stored
       rw [Dual.Rust.run,stored]
-      simp only [Option.bind_eq_bind, Option.some_bind, tr.stored choose, reports, forecast]
+      simp only [Option.bind_eq_bind, Option.bind_some, tr.stored choose, reports, forecast]
       rfl
 
 end Relr.Elf.Cold

@@ -65,7 +65,7 @@ structure Driver where
 
 private def Driver.pop (d : Driver) (target : Target) : Driver :=
   let (calls,next) := unwind target d.pending
-  {d with pending := next, trace := d.trace ++ String.mk (calls.map Char.ofNat)}
+  {d with pending := next, trace := d.trace ++ String.ofList (calls.map Char.ofNat)}
 
 private def Driver.request (d : Driver) (op : Lifetime.Op)
     (guards : List NameBytes := []) : IO Driver := do

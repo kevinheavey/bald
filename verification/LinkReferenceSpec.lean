@@ -92,6 +92,10 @@ private theorem count (j : Job) : (programs j).length = j.parts.length + 2 := by
   simp only [List.length_map] at same
   simp [programs,same]
 
+private theorem translate_up (n : Nat) : up (origin + n) = origin + up n := by
+  unfold up origin
+  omega
+
 private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
   rw [programs,List.pairwise_append,List.singleton_append,List.pairwise_cons,List.pairwise_map]
   refine ⟨⟨?_,?_⟩,List.pairwise_singleton ..,?_⟩
@@ -101,7 +105,7 @@ private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
     have disk := (within mem).2.1
     have a : beginAt j % page = 0 := (up_spec _).2.2
     intro _ _
-    refine ⟨?_, .inl (by simpa using disk)⟩
+    refine ⟨?_, .inl (by simpa using! disk)⟩
     change up (origin + beginAt j) ≤ origin + s.pos
     unfold up origin
     unfold page at a
@@ -111,9 +115,8 @@ private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
     obtain ⟨h,disk⟩ := bounds
     refine ⟨?_, .inl (Nat.le_trans (up_spec _).1 disk)⟩
     change up (origin + a.pos + a.part.size) ≤ origin + b.pos
-    unfold Slot.next Slot.stop up at h
-    unfold up origin
-    omega
+    rw [Nat.add_assoc,translate_up]
+    exact Nat.add_le_add_left h origin
   · intro _ _ x h
     simp only [List.mem_singleton] at h
     subst x
@@ -155,7 +158,7 @@ theorem implements (ok : Executable j b) (scope : Supported j) : Implements j (l
       have cap := (layout_exact j).2.2 s ms
       have part : s.part ∈ j.parts := by
         rw [← (layout_exact j).1]
-        exact List.mem_map_of_mem _ ms
+        exact List.mem_map_of_mem ms
       have perms := (scope.2.2.2.1 s.part part).1
       obtain ⟨_,aligned,bound⟩ := file_exact ms
       have same : s.file % page = (origin + s.pos) % page := by
@@ -177,7 +180,7 @@ theorem implements (ok : Executable j b) (scope : Supported j) : Implements j (l
     rw [addr]
     have part : s.part ∈ j.parts := by
       rw [← (layout_exact j).1]
-      exact List.mem_map_of_mem _ mem
+      exact List.mem_map_of_mem mem
     have ap : page ∣ s.base.address := by
       apply Nat.dvd_of_mod_eq_zero
       change (origin+s.pos) % page = 0
@@ -198,7 +201,7 @@ theorem executable_entry {l : Layout} (ok : Implements j l b) (scope : Supported
   obtain ⟨p,m,id,exec,file,inside⟩ := scope.2.2.1
   obtain ⟨⟨_,_,_,_,start,_⟩,_,_,_,houses⟩ := ok.1
   obtain ⟨h,a,kind,perm,lo,span,_⟩ := houses p m
-  simp only [file,Bool.false_eq_true,if_false] at span
+  simp only [file,Bool.false_eq_true,ite_false] at span
   have hi := span.1
   rw [start]
   unfold target

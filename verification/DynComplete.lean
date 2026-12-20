@@ -1,3 +1,4 @@
+import IndexedList
 import DynPublish
 
 /-! Count and identify all live input references. On this path no
@@ -9,7 +10,7 @@ theorem present (xs : List Merge.Slot) (o : Gc.UnitFile) (e : Source) :
     e ∈ references xs o ↔ e.table ∈ o.headers ∧ e.table.kind = 4 ∧
       slotAt xs (Gc.node o.id e.table.info) = some e.slot ∧ e.index < e.table.size/24 := by
   obtain ⟨r,s,i⟩ := e
-  simp only [references,List.mem_bind]
+  simp only [references,List.mem_flatMap]
   constructor
   · rintro ⟨a,ha,m⟩
     split at m
@@ -53,7 +54,7 @@ private theorem branch (lld ext : Bool) (addr off align val idx : Nat) (add : In
       · cases lld <;> rfl
       · rfl
     rw [eq]
-    simp only [Backend.Decision.row,req,Backend.Request.record,Option.map,expected,s,f,if_false,Bool.false_eq_true]
+    simp only [Backend.Decision.row,req,Backend.Request.record,Option.map,expected,s,f,ite_false,Bool.false_eq_true]
     rfl
   · cases lld <;> simp only [s,f,expected,Backend.emit,Backend.action,Backend.base,
       Backend.Mir.unaligned_type] <;> generalize (add == 0) = e <;>
@@ -81,8 +82,7 @@ theorem emitted (c : Cmd) (os : List Gc.UnitFile) (xs : List Merge.Slot)
       constructor
       · rfl
       · exact branch c.lld true _ _ _ 0 (i+1) _
-    · obtain ⟨_,_,ok⟩ := Dir.bound ok
-      obtain ⟨⟨start,off⟩,_,ok⟩ := Dir.bound ok
+    · obtain ⟨⟨start,off⟩,_,ok⟩ := Dir.bound ok
       cases ok
       rw [kind]
       constructor
@@ -127,9 +127,9 @@ def raw (c : Cmd) (os : List Gc.UnitFile) (xs : List Merge.Slot) (row : Place.Ro
 theorem allFiles (c : Cmd) (os : List Gc.UnitFile) (xs : List Merge.Slot) (row : Place.Row)
     (fs : List Gc.UnitFile) (ss : List (List Backend.Site))
     (ok : fs.mapM (fun o => (references xs o).mapM (translate c.imports os xs row o)) = .ok ss) :
-    let emitted := (Backend.runs .X86_64 c.options ss).join
-    emitted.length = (fs.bind (references xs)).length ∧
-    emitted.map Prod.snd = fs.bind (raw c os xs row) := by
+    let emitted := (Backend.runs .X86_64 c.options ss).flatten
+    emitted.length = (fs.flatMap (references xs)).length ∧
+    emitted.map Prod.snd = fs.flatMap (raw c os xs row) := by
   induction fs generalizing ss with
   | nil => cases ok; exact ⟨rfl,rfl⟩
   | cons o fs ih =>
@@ -139,8 +139,8 @@ theorem allFiles (c : Cmd) (os : List Gc.UnitFile) (xs : List Merge.Slot) (row :
     cases ok
     obtain ⟨len,eq⟩ := file c os xs row o _ head hh
     obtain ⟨n,m⟩ := ih _ hr
-    change (outputs c head ++ (Backend.runs .X86_64 c.options rest).join).length = _ ∧
-      (outputs c head ++ (Backend.runs .X86_64 c.options rest).join).map Prod.snd = _
+    change (outputs c head ++ (Backend.runs .X86_64 c.options rest).flatten).length = _ ∧
+      (outputs c head ++ (Backend.runs .X86_64 c.options rest).flatten).map Prod.snd = _
     rw [List.length_append,len,n,List.map_append,eq,m]
     simp [raw]
 
@@ -149,8 +149,8 @@ theorem published {c : Cmd} {x : Input} {b : ByteArray} {p : Plan}
     (ok : verify c x b = .ok (p,img,qs)) :
     let rs := rows .X86_64 c.options c.mode img p.files
     let xs := slots c p.os
-    rs.Perm (p.os.bind (raw c p.os xs p.row)) ∧
-    qs.length = (p.os.bind (references xs)).length ∧
+    rs.Perm (p.os.flatMap (raw c p.os xs p.row)) ∧
+    qs.length = (p.os.flatMap (references xs)).length ∧
     ∀ i r, rs[i]? = some r → ∃ q, qs[i]? = some q ∧ q.ordinal = i ∧ q.plt = false ∧
       Decoded (layout .X86_64).t r q := by
   obtain ⟨_,hp,_,_,_,_,perm,count,read⟩ := verified ok
@@ -164,41 +164,25 @@ theorem published {c : Cmd} {x : Input} {b : ByteArray} {p : Plan}
 open Demand Select
 
 private theorem uniqueNames (xs acc : List NameBytes) (ha : acc.Nodup) :
-    (List.eraseDups.loop xs acc).Nodup ∧
-    ∀ n, n ∈ List.eraseDups.loop xs acc ↔ n ∈ xs ∨ n ∈ acc := by
+    (List.eraseDupsBy.loop (· == ·) xs acc).Nodup := by
   induction xs generalizing acc with
-  | nil => exact ⟨(List.reverse_perm acc).symm.nodup ha,by simp [List.eraseDups.loop]⟩
+  | nil => exact (List.reverse_perm acc).symm.nodup ha
   | cons x xs ih =>
-    have has : List.elem x acc = true ↔ x ∈ acc := by
-      change acc.contains x ↔ _
-      simp
-    rw [List.eraseDups.loop]
-    cases e : List.elem x acc with
-    | true =>
-      refine ⟨(ih acc ha).1,fun n => ?_⟩
-      rw [(ih acc ha).2,List.mem_cons]
-      constructor
-      · rintro (a|a)
-        · exact .inl (.inr a)
-        · exact .inr a
-      · rintro ((rfl|a)|a)
-        · exact .inr (has.mp e)
-        · exact .inl a
-        · exact .inr a
+    rw [List.eraseDupsBy.loop]
+    cases e : acc.any (x == ·) with
+    | true => exact ih _ ha
     | false =>
-      have fresh : (x::acc).Nodup := List.nodup_cons.mpr ⟨fun h => by
-        have bad := has.mpr h
-        rw [e] at bad
-        contradiction,ha⟩
-      refine ⟨(ih _ fresh).1,fun n => ?_⟩
-      rw [(ih _ fresh).2,List.mem_cons,List.mem_cons]
-      simp [or_assoc,or_left_comm]
+      apply ih
+      refine List.nodup_cons.mpr ⟨?_,ha⟩
+      intro h
+      have found : acc.any (x == ·) = true := List.any_eq_true.mpr ⟨x,h,by simp⟩
+      simp [e] at found
 
 theorem imports (c : Options) (os : List Gc.UnitFile) :
     (Publish.imports c os).Nodup ∧ ∀ n, n ∈ Publish.imports c os ↔
       Wanted c os n ∧ alive os c.cmd.gc n := by
-  have h := uniqueNames ((names c os).filter (alive os c.cmd.gc)) [] (by simp)
-  simpa [Publish.imports,List.eraseDups,Demand.demand] using h
+  refine ⟨uniqueNames ((names c os).filter (alive os c.cmd.gc)) [] (by simp),?_⟩
+  simp [Publish.imports,Demand.demand]
 
 theorem versioned {c : Options} {x : Input} {ds : List Library} {b : ByteArray}
     {r : Publish.Result} (ok : Publish.verify c x ds b = .ok r)
@@ -208,8 +192,8 @@ theorem versioned {c : Options} {x : Input} {ds : List Library} {b : ByteArray}
     let cmd := Publish.command c os
     let xs := slots cmd os
     let rs := rows .X86_64 cmd.options cmd.mode r.image r.plan.files
-    rs.Perm (os.bind (raw cmd os xs r.plan.row)) ∧
-    r.records.length = (os.bind (references xs)).length ∧
+    rs.Perm (os.flatMap (raw cmd os xs r.plan.row)) ∧
+    r.records.length = (os.flatMap (references xs)).length ∧
     (∀ n, (∃ i : Nat, cmd.imports[i]? = some n) ↔ Wanted c os n ∧ alive os c.cmd.gc n) ∧
     ∀ (i : Nat) n, cmd.imports[i]? = some n →
       Publish.Bound c (scope c os ds) r.mixed (i,n) ∧
@@ -224,7 +208,7 @@ theorem versioned {c : Options} {x : Input} {ds : List Library} {b : ByteArray}
   refine ⟨perm,count.trans h,fun n => ?_,fun i n hn => ?_⟩
   · rw [← (imports c os).2]
     exact List.mem_iff_getElem?.symm
-  · have hit := bind (i,n) (List.mem_enum_iff_getElem?.mpr hn)
+  · have hit := bind (i,n) (List.mem_indexed_iff_getElem?.mpr hn)
     refine ⟨hit,?_⟩
     obtain ⟨_,_,sym,_,_,_,row,nm,info,_⟩ := hit
     exact ⟨sym,_,row,nm,info,(selection c os ds ids prog (query c n) n).1⟩

@@ -69,7 +69,7 @@ theorem preserve (ok : Valid p.table) (hx : x ∈ p.table) (none : x.1 ∉ had) 
     x ∈ (apply p had used strong).table ∧
       (x.1 ∈ (apply p had used strong).must ↔ x.1 ∈ p.must) := by
   have stay : x ∈ keep p.table had used := keep_exact.mpr ⟨hx, .inr none⟩
-  exact ⟨stay, (weaken_exact ok stay).trans (by rw [if_neg none])⟩
+  exact ⟨stay, (weaken_exact ok stay).trans (by rw [ite_eq_right none])⟩
 
 /-- Reference construction in terms of the pre-retirement snapshot.
 A previously used requirement follows the final symbols. An independent
@@ -94,7 +94,7 @@ private theorem source (e : Entry) (d : Demand) :
 theorem fresh_exact (p : Image) (ok : Valid p.table) (had used strong : List Nat) :
     Equivalent (apply p had used strong) (fresh (revision p had used strong)) := by
   apply agreement _ (render_exact [] (by simp [Valid,keys]) (revision p had used strong))
-  have sub : (keep p.table had used).Sublist p.table := List.filter_sublist _
+  have sub : (keep p.table had used).Sublist p.table := List.filter_sublist
   refine ⟨⟨fun e h => ok.1 e (sub.subset h), (sub.map Prod.fst).nodup ok.2.1,
       (sub.map Prod.snd).nodup ok.2.2⟩,?_,rfl,rfl⟩
   let r := revision p had used strong
@@ -150,7 +150,7 @@ theorem persistent (p : Image) (ok : Valid p.table) (ss : List Scan) (hx : x ∈
   induction ss generalizing p with
   | nil => exact ⟨hx,Iff.rfl⟩
   | cons s ss ih =>
-    have sub : (keep p.table s.had s.used).Sublist p.table := List.filter_sublist _
+    have sub : (keep p.table s.had s.used).Sublist p.table := List.filter_sublist
     have valid : Valid (apply p s.had s.used s.strong).table :=
       ⟨fun e h => ok.1 e (sub.subset h), (sub.map Prod.fst).nodup ok.2.1,
        (sub.map Prod.snd).nodup ok.2.2⟩

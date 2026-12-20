@@ -80,7 +80,8 @@ theorem pack_exact (r : Row) (k : Nat) :
          else some (.flag false, empty)
        else some (.flag false, empty)) := by rfl
   simp only [pack, shape, Mir.packable, Row.record]
-  split <;> first | rfl | split <;> rfl
+  by_cases kind : (r.kind == k) = true <;> by_cases sym : (r.symbol == 0) = true <;>
+    simp [kind, sym]
 
 set_option maxRecDepth 6000 in
 theorem keep_exact (gone : Nat → Bool) (p : Nat) :

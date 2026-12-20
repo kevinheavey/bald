@@ -21,7 +21,7 @@ private theorem lead_perm {first tail all : List Rela} {k : Nat}
   have left : first.filter (RustOrder.Mir.member k) = first := List.filter_eq_self.mpr yes
   have right : tail.filter (RustOrder.Mir.member k) = [] := by
     rw [no]
-    apply List.filter_eq_nil.mpr
+    apply List.filter_eq_nil_iff.mpr
     intro r h
     simpa [RustOrder.Mir.member, bne] using (List.mem_filter.mp h).2
   rw [List.filter_append, left, right, List.append_nil] at same
@@ -64,8 +64,8 @@ theorem equivalent {sort : RustOrder.Mir.Sorter} (stable : RustOrder.Stable sort
     dsimp only [RustOrder.Mir.table]
     rw [RustOrder.extent, bytes, wire, List.drop_left, ← no']
     refine ⟨done, exactRows, ?_, frame⟩
-    simp only [Dual.Compact.raw, List.bind_append]
-    have cut : 24 * (RustOrder.lead k all).length = (first.bind RustOrder.Mir.encode).length :=
+    simp only [Dual.Compact.raw, List.flatMap_append]
+    have cut : 24 * (RustOrder.lead k all).length = (first.flatMap RustOrder.Mir.encode).length :=
       by rw [RustOrder.extent, front.length_eq]
     rw [cut, List.drop_left, ← cut, ← RustOrder.extent, List.drop_left]
 

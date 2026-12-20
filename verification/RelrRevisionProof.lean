@@ -44,10 +44,10 @@ theorem Checked.advance (h : Checked b d p j v) (valid : Dual.Valid d p)
       · exact SourceEdit.signature h.suitable h.fixed pass _
       · split at pass
         · rename_i cert
-          rw [if_pos cert]
+          rw [ite_eq_left cert]
           exact Planner.signature valid h.suitable h.fixed (Planner.certify_exact.mp cert) pass _
         · rename_i rejected
-          rw [if_neg rejected]
+          rw [ite_eq_right rejected]
           exact SourceEdit.signature h.suitable h.fixed pass _
     refine ⟨?_, h.prediction.trans (congrArg Except.ok sig.symm)⟩
     intro a ha
@@ -55,7 +55,7 @@ theorem Checked.advance (h : Checked b d p j v) (valid : Dual.Valid d p)
     exact h.suitable.covered f m
   · rename_i fail
     have unchanged : (Dual.predict d p (patch mode p v.request)).1 = p :=
-      if_neg fail
+      ite_eq_right fail
     rw [unchanged]
     exact prior
 

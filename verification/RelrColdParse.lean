@@ -53,7 +53,7 @@ private theorem start (s : Sound b e ts) (wide : e.width = 8)
                exact ⟨⟨front,(same _ _ (by decide)).trans s.ident.1⟩,(same _ _ (by decide)).trans s.ident.2⟩)]
   dsimp only
   rw [width]
-  simp only [show ((8:Nat) == 4) = false by decide, Bool.false_eq_true,if_false]
+  simp only [show ((8:Nat) == 4) = false by decide, Bool.false_eq_true,ite_false]
   rw [skip (by simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq]
                exact ⟨⟨⟨⟨⟨(same _ _ (by decide)).trans h.1,(same _ _ (by decide)).trans h.2.1⟩,
                  (same _ _ (by decide)).trans h.2.2.1⟩,(same _ _ (by decide)).trans h.2.2.2⟩,
@@ -66,7 +66,7 @@ private theorem start (s : Sound b e ts) (wide : e.width = 8)
     headers.trans ss.symm
   rw [seg, skip (by rw [size]; exact s.ok),s.dynamic]
   dsimp only
-  rw [skip (by rw [size];exact (beq_iff_eq _ _).mpr s.mapped),read]
+  rw [skip (by rw [size];exact beq_iff_eq.mpr s.mapped),read]
   rfl
 
 
@@ -97,7 +97,7 @@ private theorem parser (ok : ys.all (fun t => allowed.contains t.1)) {l r : Tabl
     (data : Tables c e.segments ys p l r) :
     body c e ys = .ok ⟨8,e.segments,e.dynamic,some l,some r,p.actions⟩ := by
   rw [body,data.left,data.right]
-  simp only [ok,need,if_true,bind,Except.bind,data.residual,List.length_map,
+  simp only [ok,need,ite_true,bind,Except.bind,data.residual,List.length_map,
     decide_eq_true data.count,data.bitmap]
   rfl
 
@@ -161,7 +161,7 @@ theorem observed (seg : d.relr.segments = e.segments) (l r : Table)
     funext x; simp only [MappedHistory.virtual,mapped,seg]
   apply List.map_congr_left
   intro a _
-  simp only [Elf.observe,Elf.loaded,Pipeline.sample,Dual.applied,same]
+  simp only [Elf.loaded,Pipeline.sample,Dual.applied,same]
 
 theorem observations (seg : d.relr.segments = e.segments)
     (post : Post b d idx p q c) (l r : Table)
@@ -205,7 +205,7 @@ theorem checkpoint (parsed : Elf.parse b = .ok e) (wide : e.width = 8)
   intro choose
   have done := whole.raw choose
   rw [resume,tr.raw choose,Nat.zero_add] at done
-  simp only [Option.bind_eq_bind,Option.some_bind] at done
+  simp only [Option.bind_eq_bind,Option.bind_some] at done
   cases h : run d.relr.fields policy choose xs.length mid ys with
   | none => rw [h] at done; cases done
   | some pair =>

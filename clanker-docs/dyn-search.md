@@ -61,7 +61,7 @@ non-inherited RUNPATH. Successful probes execute real GOT loads and PLT
 calls. [Replay](../verification/DynSearchReplay.lean) compares the entire
 observed link-map path order and all relocated words with the model.
 Run `python3 verification/dyn_search.py --linker target/debug/bald-elf`
-with Lean 4.12.0 and the compiled modules on LEAN_PATH.
+with Lean 4.36.0 and the compiled modules on LEAN_PATH.
 
 ## Assumptions
 

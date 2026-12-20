@@ -129,7 +129,7 @@ private def oracle (b : ByteArray) : Except String Unit := do
     let callSite := if live then 0x100effffc else 0x100f00000
     let cases := [(0x100000,0xffffc),(0x100000,0x200000),(0,0x1804080),
       (callSite,0x100000008),(0,0x40012345678),(0,0x40112345678)]
-    let emitted := cases.bind fun (site,target) => (patch site target live).2
+    let emitted := cases.flatMap fun (site,target) => (patch site target live).2
     need (emitted == fetch (bytes b) start 4 18) "SPARC patch differs from llvm-mc"
 
 def main (args : List String) : IO Unit := do

@@ -30,7 +30,7 @@ def updateMir (s : Source) (c : Cache) : Cache :=
     ⟨k,candidates s.input k,LinkBinding.winner policy s.input k⟩
 
 theorem update_eq (s : Source) (c : Cache) : updateMir s c = update s c := by
-  simp only [updateMir, update, record, cached_eq, LinkBinding.winners]
+  simp only [updateMir, update, cached_eq, LinkBinding.winners]
   rfl
 
 def covers (s : Source) (l : Layout) (r : Resolve) : Bool :=
@@ -106,7 +106,7 @@ theorem targets (st : State) (j : Revision)
     (accepted : (stepMir st j).1 ≠ .refused)
     (t : Trace j.source.input.regular j.source.input.archive os)
     (useSite : Active j.source os a) (name : a.key = some k)
-    (demand : ⟨k, false⟩ ∈ os.bind Object.refs ∨ ordered os k ≠ []) :
+    (demand : ⟨k, false⟩ ∈ os.flatMap Object.refs ∨ ordered os k ≠ []) :
     ∃ d, Chosen (ordered os k) d ∧
       (∀ e, Chosen (ordered os k) e → e = d) ∧ Targets j.source (stepMir st j).2.out a d := by
   rw [step_eq] at accepted ⊢

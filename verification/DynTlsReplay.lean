@@ -1,3 +1,4 @@
+import IndexedList
 import DynTlsElf
 
 open Relr Relr.Dynamic Tls Store
@@ -17,7 +18,7 @@ private def check (resolver : Nat) (ms : List Module) (gs : List Group)
       slot == g.site :: words resolver g) "loaded TLS words"
   let mut blocks : Array Block := #[]
   let mut writes : Array Change := #[]
-  for (i,row) in rows.enum do
+  for (i,row) in rows.indexed do
     let tp :: base :: rest := row | throw (IO.userError "missing thread addresses")
     let some m := ms[i%2]? | throw (IO.userError "missing provider")
     ensure (m.segment.memsz == 24 && rest.length == 54) "unexpected TLS size"
@@ -38,7 +39,7 @@ private def check (resolver : Nat) (ms : List Module) (gs : List Group)
       read final x.base 24 == row.drop 32) "thread bytes"
     let refs := gs.filter fun g => g.sym.id == x.id
     ensure (refs.length == 2) "missing TLS model"
-    for (i,g) in refs.enum do
+    for (i,g) in refs.indexed do
       let [a,b,c,d,e] := words resolver g | throw (IO.userError "wrong TLS word count")
       let [gdAddr,ieAddr,descAddr] := (row.drop (26+i*3)).take 3 | throw (IO.userError "missing access")
       ensure (b + 8 ≤ x.init.length && gd bs x.tp a b == some gdAddr &&

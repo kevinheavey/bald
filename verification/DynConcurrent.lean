@@ -118,7 +118,7 @@ private theorem permission (h : Matches c m w xs s) (e : Event) :
     enabled c s e ↔ Allowed c w xs e := by
   obtain ⟨t,a⟩ := e
   cases a <;> cases hb : binding c.cache xs <;>
-    simp [enabled,Allowed,h.localState,h.shared,h.deferred,h.word,hb,and_assoc]
+    simp [enabled,Allowed,h.localState,h.shared,h.deferred,h.word,hb]
   exact fun _ => eq_comm
 
 private theorem preserve (h : Matches c m w xs s) (e : Event) :
@@ -252,7 +252,7 @@ private theorem sitesSubset (symbols : Exports) (bias : Nat) (rows : List Row) :
       exact List.Sublist.cons _ ih
     | some plan =>
       obtain ⟨route,_⟩ := plan
-      cases route <;> simp [calls,List.filterMap_cons,h]
+      cases route <;> simp [calls,h]
       · exact List.Sublist.cons _ ih
       · exact ih
 
@@ -287,7 +287,7 @@ theorem eager_effects (f : Handler W) (w : W) (symbols : Exports) (bias : Nat)
   rw [split,List.map_append,List.map_cons] at h
   have clean := List.Nodup.sublist (List.suffix_append _ _).sublist h
   have absent : (p,r) ∉ post := fun bad =>
-    (List.nodup_cons.mp clean).1 (List.mem_map_of_mem Prod.fst bad)
+    (List.nodup_cons.mp clean).1 (List.mem_map_of_mem (f := Prod.fst) bad)
   change (collect f w (calls symbols bias rows)).2 p r = _
   rw [split,collect,List.foldl_append,List.foldl_cons,retained f _ post p r absent]
   simp [consume,sharedAfter]

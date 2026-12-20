@@ -316,7 +316,7 @@ private def bucketOK (t : Table) (names : List NameBytes) (j : Nat) : Bool :=
 full hashed range. Missing, repeated and misplaced rows all fail. -/
 def Table.valid (t : Table) (names : List NameBytes) (exports : List Nat) : Bool :=
   let buckets := List.range t.heads.size
-  let seen := buckets.bind fun j => (t.path j).getD []
+  let seen := buckets.flatMap fun j => (t.path j).getD []
   buckets.all (bucketOK t names) &&
     decide (seen.mergeSort (fun i j => decide (i ≤ j)) = List.range' t.first t.chains.size) &&
     exports.all (fun i => decide (t.first ≤ i ∧ i < t.limit))
@@ -339,18 +339,18 @@ namespace HashIndex
 range, including symbols which need not be public definitions. -/
 theorem walks {t : Table} {names : List NameBytes} {exports : List Nat}
     (ok : t.valid names exports) :
-    ((List.range t.heads.size).bind fun j => (t.path j).getD []).Perm
+    ((List.range t.heads.size).flatMap fun j => (t.path j).getD []).Perm
       (List.range' t.first t.chains.size) := by
   have eq := of_decide_eq_true ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ok).1).2
   rw [← eq]
   exact (List.mergeSort_perm _ _).symm
 
 private theorem bucket_sublist (paths : Nat → List Nat) (xs : List Nat) (j : Nat)
-    (h : j ∈ xs) : (paths j).Sublist (xs.bind paths) := by
+    (h : j ∈ xs) : (paths j).Sublist (xs.flatMap paths) := by
   induction xs with
   | nil => contradiction
   | cons x xs ih =>
-    rw [List.bind_cons]
+    rw [List.flatMap_cons]
     rcases List.mem_cons.mp h with rfl | tail
     · exact List.sublist_append_left _ _
     · exact (ih tail).trans (List.sublist_append_right _ _)
@@ -360,10 +360,10 @@ dynamic symbol index is visited twice. -/
 theorem candidates_nodup {t : Table} {names : List NameBytes} {exports : List Nat}
     (ok : t.valid names exports) (n : NameBytes) :
     (t.candidates names exports n).Nodup := by
-  have unique := (walks ok).nodup_iff.mpr (List.nodup_range' _ _)
+  have unique := (walks ok).nodup_iff.mpr (List.nodup_range')
   unfold Table.candidates
   split
-  · apply (List.filter_sublist _).nodup
+  · apply List.filter_sublist.nodup
     by_cases h : t.bucket n < t.heads.size
     · exact (bucket_sublist (fun j => (t.path j).getD []) (List.range t.heads.size)
         (t.bucket n) (List.mem_range.mpr h)).nodup unique
@@ -380,7 +380,7 @@ theorem reaches {t : Table} {names : List NameBytes} {exports : List Nat}
   simp only [Table.valid, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at ok
   have covered : i ∈ List.range' t.first t.chains.size :=
     List.mem_range'.mpr ⟨i - t.first, by unfold Table.limit at hi; omega, by omega⟩
-  obtain ⟨j, hj, found⟩ := List.mem_bind.mp (perm.mem_iff.mpr covered)
+  obtain ⟨j, hj, found⟩ := List.mem_flatMap.mp (perm.mem_iff.mpr covered)
   have bucket := ok.1.1 j hj
   unfold bucketOK at bucket
   cases path : t.path j with
@@ -421,16 +421,16 @@ def order (b : ByteArray) (ss : List Segment) (ts : Tags) : List Nat :=
   | .ok (_,tables) =>
     match tables.getLast? with
     | none => []
-    | some t => (List.range t.heads.size).bind fun j => (t.path j).getD []
+    | some t => (List.range t.heads.size).flatMap fun j => (t.path j).getD []
 
 private theorem one_bucket (xs : List Nat) (path : Nat → List Nat) (p : Nat → Bool) (j : Nat)
     (distinct : xs.Nodup) (only : ∀ k ∈ xs, k ≠ j → (path k).filter p = []) :
-    (xs.bind path).filter p = if j ∈ xs then (path j).filter p else [] := by
+    (xs.flatMap path).filter p = if j ∈ xs then (path j).filter p else [] := by
   induction xs with
   | nil => simp
   | cons k xs ih =>
     obtain ⟨miss,rest⟩ := List.nodup_cons.mp distinct
-    rw [List.bind_cons, List.filter_append, ih rest (fun u hu => only u (by simp [hu]))]
+    rw [List.flatMap_cons, List.filter_append, ih rest (fun u hu => only u (by simp [hu]))]
     by_cases same : k = j
     · subst k
       simp [miss]
@@ -441,7 +441,7 @@ private theorem one_bucket (xs : List Nat) (path : Nat → List Nat) (p : Nat �
 sequence of eligible aliases from the one bucket the loader visits. -/
 theorem chain_order {t : Table} {names : List NameBytes} {exports : List Nat}
     (ok : t.valid names exports) (n : NameBytes) :
-    ((List.range t.heads.size).bind fun j => (t.path j).getD []).filter
+    ((List.range t.heads.size).flatMap fun j => (t.path j).getD []).filter
       (fun i => decide (names[i]? = some n) && decide (i ∈ exports)) =
       t.candidates names exports n := by
   let p := fun i => decide (names[i]? = some n) && decide (i ∈ exports)
@@ -454,16 +454,16 @@ theorem chain_order {t : Table} {names : List NameBytes} {exports : List Nat}
     | none => simp
     | some rows =>
       simp only [h, List.all_eq_true] at good
-      apply List.filter_eq_nil.mpr
+      apply List.filter_eq_nil_iff.mpr
       intro i hi yes
       have actual := of_decide_eq_true ((Bool.and_eq_true _ _).mp yes).1
       have same := good i hi
       simp only [actual, Bool.and_eq_true, beq_iff_eq] at same
       exact ne same.1.1.symm
-  rw [one_bucket _ _ p (t.bucket n) (List.nodup_range _) only]
+  rw [one_bucket _ _ p (t.bucket n) (List.nodup_range) only]
   by_cases bloom : t.bloomOK n = true
   · unfold Table.candidates
-    rw [if_pos bloom]
+    rw [ite_eq_left bloom]
     split
     · apply List.filter_congr
       intro i _
@@ -471,7 +471,7 @@ theorem chain_order {t : Table} {names : List NameBytes} {exports : List Nat}
       · have row := (candidates_exact ok n i).mpr (by
           simp only [p, Bool.and_eq_true, decide_eq_true_eq] at hit
           exact hit.symm)
-        rw [Table.candidates, if_pos bloom] at row
+        rw [Table.candidates, ite_eq_left bloom] at row
         exact hit.trans (List.mem_filter.mp row).2.symm
       · simp only [p, Bool.and_eq_true, decide_eq_true_eq, not_and] at hit
         by_cases name : names[i]? = some n
@@ -485,9 +485,9 @@ theorem chain_order {t : Table} {names : List NameBytes} {exports : List Nat}
         simp only [p, Bool.and_eq_true, decide_eq_true_eq] at yes
         exact yes.symm)
       simp [Table.candidates, bloom] at row
-    rw [Table.candidates,if_neg bloom]
+    rw [Table.candidates,ite_eq_right bloom]
     split
-    · exact List.filter_eq_nil.mpr (fun i _ => miss i)
+    · exact List.filter_eq_nil_iff.mpr (fun i _ => miss i)
     · rfl
 
 end HashIndex
@@ -547,11 +547,11 @@ private def file (s g : List Nat) (size := 96) (link := 2)
       3*2^32,2,240,240,16,0,1,0]
   ⟨(data.map UInt8.ofNat).toArray⟩
 private def ss : List Mapping.Segment := [⟨1,0,0,256,256⟩]
-private def meta : Elf.Tags := [(6,144),(11,24),(5,240),(10,16)]
+private def metadata : Elf.Tags := [(6,144),(11,24),(5,240),(10,16)]
 private def ts : Elf.Tags := [(4,64),(0x6ffffef5,92)]
 private def names : List NameBytes := [[],[97],[98],[97]]
 private def valid (s g : List Nat) (tags := ts) :=
-  checkHashes (file s g) ss (tags ++ meta) names [1,2,3]
+  checkHashes (file s g) ss (tags ++ metadata) names [1,2,3]
 
 #guard valid sysv gnu ts
 #guard valid sysv gnu ts.tail
@@ -574,12 +574,12 @@ private def valid (s g : List Nat) (tags := ts) :=
 #guard valid [2,4,2,3,0,0,0,1] [] (ts.take 1)
 #guard !(valid [2,4,3,2,0,0,0,1] [] (ts.take 1))
 private def pair (a b : Nat) :=
-  checkHashes (file [] [2,1,1,6,mask,0,a,b,177670,177671,177671]) ss ((0x6ffffef5,64)::meta)
+  checkHashes (file [] [2,1,1,6,mask,0,a,b,177670,177671,177671]) ss ((0x6ffffef5,64)::metadata)
     [[],[97],[97],[98]] [1,2,3]
 #guard pair 1 3
 #guard !(pair 3 1)
 
-private def both : Bool := match decode (file sysv gnu) ss (ts ++ meta) with
+private def both : Bool := match decode (file sysv gnu) ss (ts ++ metadata) with
   | .ok (4,[s,g]) =>
     s.candidates names [1,2,3] [97] == [3,1] &&
     g.candidates names [1,2,3] [97] == [1,3] &&
@@ -591,7 +591,7 @@ private def both : Bool := match decode (file sysv gnu) ss (ts ++ meta) with
 
 -- When only GNU hash is present, neither omission of the last alias
 -- nor truncation of the symbol manifest may hide a physical row.
-private def onlyGnu := ts.tail ++ meta
+private def onlyGnu := ts.tail ++ metadata
 #guard !(valid sysv (gnu.set 8 177671) ts.tail)
 #guard !(checkHashes (file sysv (gnu.set 8 177671)) ss onlyGnu (names.take 3) [1,2])
 #guard !(valid sysv (gnu.set 6 0) ts.tail)
@@ -607,8 +607,8 @@ private def emptyGnu := file sysv [1,1,1,0,0,0,0]
 #guard checkHashes emptyGnu ss onlyGnu names []
 #guard (hashCount emptyGnu ss onlyGnu).toOption == some 4
 #guard !checkHashes emptyGnu ss onlyGnu names [3]
-#guard order (file sysv gnu) ss (ts ++ meta) == [1,2,3]
-#guard order (file sysv gnu) ss (ts.take 1 ++ meta) == [3,2,1]
+#guard order (file sysv gnu) ss (ts ++ metadata) == [1,2,3]
+#guard order (file sysv gnu) ss (ts.take 1 ++ metadata) == [3,2,1]
 
 -- Use the escape form even for a compact table. Check the full
 -- extended size before enumerating section headers.
@@ -620,9 +620,9 @@ private def stripped (short : Nat) : ByteArray :=
   let b := file sysv gnu 96 2 short
   b.set! 41 0
 
-#guard checkHashes (stripped 0) ss (ts ++ meta) names [1,2,3]
-#guard checkHashes (stripped 0) ss (ts.take 1 ++ meta) names [1,2,3]
+#guard checkHashes (stripped 0) ss (ts ++ metadata) names [1,2,3]
+#guard checkHashes (stripped 0) ss (ts.take 1 ++ metadata) names [1,2,3]
 #guard !checkHashes (stripped 0) ss onlyGnu names [1,2,3]
-#guard !checkHashes (stripped 3) ss (ts ++ meta) names [1,2,3]
+#guard !checkHashes (stripped 3) ss (ts ++ metadata) names [1,2,3]
 
 end Relr.Dynamic.HashIndex.Examples

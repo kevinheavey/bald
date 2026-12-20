@@ -1,3 +1,4 @@
+import IndexedList
 import DynScratchX86
 
 namespace Relr.Dynamic.Scratch
@@ -12,7 +13,7 @@ structure Missing where
 def guarded (v f : Bases) (dynamic : Nat) (marked : Bool) (syms : List Nat) (m : Missing) :=
   [(Mir.initial m.got,Write.mk f.got (octets 8 dynamic)),
    (Mir.header m.lazy,Write.mk f.plt (PltX86.Mir.header v true))] ++
-  syms.enum.bind fun (i,sym) =>
+  syms.indexed.flatMap fun (i,sym) =>
     [(Mir.bound m.bound,Write.mk (entryPC f i true) (PltX86.Mir.entry v i true)),
      (Mir.tail m.lazy,Write.mk (landing f i true) (PltX86.Mir.tailCode v i)),
      (Mir.slot m.got,Write.mk (slot f i) (octets 8 (PltX86.Mir.cold v i true))),
@@ -33,11 +34,11 @@ theorem gates (m : Missing) :
 theorem same_payload (v f : Bases) (dynamic : Nat) (marked : Bool) (syms : List Nat) (m : Missing) :
     (guarded v f dynamic marked syms m).map Prod.snd = program v f dynamic true marked syms := by
   unfold guarded program
-  generalize syms.enum = xs
+  generalize syms.indexed = xs
   induction xs with
   | nil => rfl
   | cons p xs ih =>
-    simp [List.bind,stores] at ih ⊢
+    simp [List.flatMap,stores] at ih ⊢
     exact ih
 
 theorem retained (pairs : List (Bool × Write)) (w : Write) :

@@ -91,7 +91,7 @@ def read (b : ByteArray) (base : Nat) (mode : ReadMode := .certificate) : Result
   return (index, members.reverse)
 
 def expected (ms : List Member) : List Entry :=
-  ms.bind fun m => m.object.defs.map fun d => ⟨m.offset, d.key⟩
+  ms.flatMap fun m => m.object.defs.map fun d => ⟨m.offset, d.key⟩
 
 private theorem within_member (pool : Nat → Bool) (k off : Nat) (ds : List Defn) :
     (ds.map (fun d => Entry.mk off d.key)).find? (fun e => pool e.offset && e.name == k) =
@@ -100,7 +100,7 @@ private theorem within_member (pool : Nat → Bool) (k off : Nat) (ds : List Def
   | nil => simp
   | cons d ds ih =>
     cases h : pool off <;> by_cases eq : d.key = k <;>
-      simp [List.find?_cons, ih, h, eq]
+      simp [ih, h, eq]
 
 theorem first_provider (ms : List Member) (pool : Nat → Bool) (k : Nat) :
     ((expected ms).find? (fun e => pool e.offset && e.name == k)).map Entry.offset =
@@ -109,10 +109,10 @@ theorem first_provider (ms : List Member) (pool : Nat → Bool) (k : Nat) :
   | nil => rfl
   | cons m ms ih =>
     unfold expected at *
-    rw [List.bind_cons, List.find?_append, within_member, List.find?_cons]
+    rw [List.flatMap_cons, List.find?_append, within_member, List.find?_cons]
     unfold provides at *
     cases pool m.offset && m.object.defs.any (fun d => d.key == k)
-    · rw [if_neg (by decide)]
+    · rw [ite_eq_right (by decide)]
       exact ih
     · rfl
 

@@ -17,7 +17,7 @@ def address (o i : Nat) := o + i*24
 def patches (wire : α → List Nat) (o : Nat) (edits : List (Nat × α)) : List Write :=
   edits.map fun r => ⟨address o r.1, wire r.2⟩
 
-def raw (wire : α → List Nat) (xs : List α) := xs.bind wire
+def raw (wire : α → List Nat) (xs : List α) := xs.flatMap wire
 
 def holds (wire : α → List Nat) (f : File) (o : Nat) (xs : List α) :=
   read f o (24 * xs.length) = raw wire xs
@@ -40,13 +40,13 @@ theorem raw_size (xs : List α) (w : ∀ a, (wire a).length = 24) :
   | nil => rfl
   | cons x xs ih =>
     unfold raw at *
-    rw [List.bind_cons, List.length_append, w, ih, List.length_cons]
+    rw [List.flatMap_cons, List.length_append, w, ih, List.length_cons]
     omega
 
 theorem divides (w : ∀ a, (wire a).length = 24) (f : File) (o : Nat) (xs ys : List α) :
     holds wire f o (xs ++ ys) ↔
       holds wire f o xs ∧ holds wire f (o + 24 * xs.length) ys := by
-  simp only [holds, raw, List.length_append, Nat.mul_add, concatenated, List.bind_append]
+  simp only [holds, raw, List.length_append, Nat.mul_add, concatenated, List.flatMap_append]
   constructor
   · intro h
     exact List.append_inj h ((read_length _ _ _).trans (raw_size _ w).symm)
@@ -123,7 +123,7 @@ private theorem realize (w : ∀ a, (wire a).length = 24) (o i : Nat)
           rw [holds, read_disjoint _ _ _ _ (by simp only [w]; exact .inl (by omega))]
           exact prior.2
         obtain ⟨tail,bound⟩ := ih (i+1) ys g same (by omega)
-        simp only [scatter, dense, goneX, if_true]
+        simp only [scatter, dense, goneX, ite_true]
         exact put w f _ _ _ _ _ tail bound
     | false =>
       have stay : survivors gone (x :: xs) = x :: survivors gone xs := by simp [survivors, goneX]
@@ -131,7 +131,7 @@ private theorem realize (w : ∀ a, (wire a).length = 24) (o i : Nat)
       obtain ⟨tail,bound⟩ := ih (i+1) supply f prior.2 (by omega)
       dsimp only
       rw [scatter.eq_def]
-      simp only [dense, goneX, Bool.false_eq_true, if_false, List.length_cons]
+      simp only [dense, goneX, Bool.false_eq_true, ite_false, List.length_cons]
       rw [one w]
       refine ⟨⟨?_,tail⟩, ?_⟩
       · rw [read_frame]

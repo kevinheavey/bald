@@ -1,3 +1,4 @@
+import IndexedList
 import LinkClosure
 import LinkPrefilterMir
 
@@ -66,7 +67,7 @@ private theorem fold_or (xs : List Bool) (a : Bool) :
   | nil => simp
   | cons b rest ih =>
     rw [List.foldl_cons,ih]
-    cases b <;> simp [or_assoc]
+    cases b <;> simp
 
 theorem keep_exact (own : Bool) (members : List Bool) :
     Mir.keep own members = true ↔ (members = [] ∧ own = true) ∨ true ∈ members := by
@@ -129,13 +130,13 @@ theorem query_exact {e : Edit} {seen : List Nat}
     · exact .inr ⟨h,mem⟩
 
 def narrowed (os : List Object) (ks : List Nat) (row : Nat → Evidence) :=
-  (os.enum.filter fun p =>
+  (os.indexed.filter fun p =>
     (row p.1).keep && (names p.2).any (fun k => ks.contains k)).map Prod.fst
 
 /-- Test coverage against spellings decoded from the actual objects,
 independently of the cache's hash function and of the filtered answer. -/
 def covered (os : List Object) (ks : List Nat) (row : Nat → Evidence) :=
-  os.enum.all fun p =>
+  os.indexed.all fun p =>
     !(names p.2).any (fun k => ks.contains k) || justified (row p.1)
 
 theorem complete {os : List Object} {e : Edit} {seen users : List Nat} {row : Nat → Evidence}

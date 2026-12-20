@@ -18,9 +18,8 @@ theorem computed {src : Rust.Nested.Source} (p : Rust.Nested.Program src) (ds : 
 theorem indexed {ds : List Library} (h : Indexed ds) {d : Library} (hd : d ∈ ds) :
     ds[d.id]? = some d := by
   obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp hd
-  have lt := (List.getElem?_eq_some.mp hi).1
+  have lt := (List.getElem?_eq_some_iff.mp hi).1
   have eq := congrArg (fun xs => xs[i]?) h
-  dsimp only at eq
   rw [List.getElem?_range lt,List.getElem?_map,hi] at eq
   have id : d.id = i := Option.some.inj eq
   rwa [id]
@@ -37,9 +36,9 @@ theorem seen_iff {ds acc : List Library} (h : Indexed ds) (valid : ∀ x ∈ acc
     {d : Library} (hd : d ∈ ds) :
     seen (keys ds) ((keys ds).getD d.id 0) (acc.map Library.id) =
       acc.any (fun a => a.soname == d.soname) := by
-  have nodup : (ds.map Library.id).Nodup := by rw [h]; exact List.nodup_range _
+  have nodup : (ds.map Library.id).Nodup := by rw [h]; exact List.nodup_range
   have get : some ((keys ds).getD d.id 0) = identity ds d := by
-    simp only [List.getD,List.get?_eq_getElem?,keys,List.getElem?_map,indexed h hd]
+    simp only [List.getD,keys,List.getElem?_map,indexed h hd]
     have eq := key h hd
     rw [keys,List.getElem?_map,indexed h hd] at eq
     exact eq
@@ -84,6 +83,6 @@ theorem correspondence {ds : List Library} (h : Indexed ds) :
 theorem retained_direct {ds : List Library} (h : Indexed ds) (fits : ds.length ≤ 2^32)
     {src : String} (ok : validate src) :
     execute src ds.length (usage ds) (keys ds) = some ((retained ds).map Library.id) := by
-  rw [exact_text ok _ _ _ fits,correspondence h,if_pos (by simp [keys])]
+  rw [exact_text ok _ _ _ fits,correspondence h,ite_eq_left (by simp [keys])]
 
 end Relr.Dynamic.MirExec

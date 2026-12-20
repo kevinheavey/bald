@@ -21,11 +21,11 @@ structure Command where
 def Command.argv (c : Command) : List String :=
   fixed ++ c.regular ++ c.archive.toList ++ (if c.gc then ["--gc-sections"] else []) ++
     c.setting.toList.map (fun n => s!"--defsym=setting={n}") ++
-    c.script.toList.bind (fun name => ["-T",name])
+    c.script.toList.flatMap (fun name => ["-T",name])
 
 -- Only simple basenames relative to the revision's snapshot directory.
 private def file (ext name : String) : Bool :=
-  let stem := name.dropRight ext.length
+  let stem := name.dropEnd ext.length |>.toString
   name.endsWith ext && !stem.isEmpty && stem.toList.all (fun c => c.isAlphanum || c == '_')
 
 private def decimal (s : String) : Option Nat := do
@@ -44,7 +44,7 @@ private def candidate (args : List String) : Option Command := do
   match (if gc then rest.drop 1 else rest) with
   | [] => return ⟨files,archive,gc,none,none⟩
   | [arg] =>
-    let n ← decimal (arg.drop "--defsym=setting=".length)
+    let n ← decimal (arg.drop "--defsym=setting=".length).toString
     return ⟨files,archive,gc,some n,none⟩
   | ["-T",name] =>
     guard (file ".ld" name)
@@ -72,7 +72,7 @@ def scriptBytes (n : Nat) : ByteArray := s!"setting = {n};\n".toUTF8
 private def scriptValue (b : ByteArray) : Option Nat := do
   guard (b.size ≤ "setting = ".length + 20 + 2)
   let s ← String.fromUTF8? b
-  decimal ((s.drop "setting = ".length).dropRight 2)
+  decimal ((s.drop "setting = ".length).dropEnd 2 |>.toString)
 
 def Command.resolve (c : Command) (bytes : Option ByteArray) : Except String (Option Nat) :=
   match c.script, bytes with

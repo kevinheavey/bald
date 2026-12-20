@@ -60,16 +60,16 @@ theorem unique : p.live.Nodup := by
   by_cases g : p.got = p.code <;> by_cases r : p.rel = p.code <;> by_cases j : p.rel = p.got <;>
     simp_all [live,jobs,passes,Mir.seed]
   all_goals cases hg : (p.sec p.got).omitted <;> cases hr : (p.sec p.rel).omitted <;>
-    cases hc : (p.sec p.code).omitted <;> simp_all [List.filterMap_cons,beq_iff_eq] <;> omega
+    cases hc : (p.sec p.code).omitted <;> simp_all <;> omega
 
 theorem room : p.needs.1 ≤ p.cap p.code ∧ p.needs.2.1 ≤ p.cap p.got ∧
     p.needs.2.2 ≤ p.cap p.rel := by
-  simp only [cap,Mir.space,if_true]
+  simp only [cap,Mir.space,ite_true]
   omega
 
 theorem omitted_size (i : Nat) (h : (p.sec i).omitted) :
     p.cap i ≤ max p.needs.1 (max p.needs.2.1 p.needs.2.2) := by
-  simp only [cap,Mir.space,h, Bool.not_true,Bool.false_eq_true,if_false]
+  simp only [cap,Mir.space,h, Bool.not_true,Bool.false_eq_true,ite_false]
   repeat' split
   all_goals omega
 

@@ -24,7 +24,7 @@ private def part (s : Frame) (name : String) : ResultOf Piece := do
 private def decision (prior now : Frame) (line : String) : ResultOf (Bool × Bool) := do
   let ["BALD_PLACE",route,sectionName,addr,len] := line.splitOn " " | throw "bad placement row"
   let name := if sectionName == ".text" then "_start" else
-    if sectionName == ".data" then "addresses" else sectionName.drop 6
+    if sectionName == ".data" then "addresses" else (sectionName.drop 6).toString
   need (sectionName == ".text" || sectionName == ".data" || sectionName.startsWith ".text.")
     "bad section name"
   let x ← part prior name

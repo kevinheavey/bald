@@ -32,7 +32,7 @@ theorem achieved (v : Dual.Valid d p) (ok : Suitable d x)
     satisfies (Dual.predict d p (edit p x)).1 x := by
   rw [admission v ok] at pass ⊢
   change (x.report p).ok at pass
-  rw [if_pos pass]
+  rw [ite_eq_left pass]
   intro r hr
   unfold resident
   split
@@ -60,7 +60,7 @@ theorem incoming_exact (ok : Suitable d x) (present : p.relr.present) (r : Recor
         have no : ¬∃ s ∈ p.rela, s.1 = r.site ∧ s ∈ x.rows := by
           rintro ⟨s, _, eq, hs⟩
           exact (List.pairwise_append.mp (unique_sites ok)).2.2 r.site
-            ((canonical_mem _ _).mpr mem) s.1 (List.mem_map_of_mem _ hs) eq.symm
+            ((canonical_mem _ _).mpr mem) s.1 (List.mem_map_of_mem hs) eq.symm
         simp only [mem, no, latest_packed (records_distinct ok) hr h, or_false, and_true,
           Option.some.injEq]
         simp only [eq_comm]
@@ -68,7 +68,7 @@ theorem incoming_exact (ok : Suitable d x) (present : p.relr.present) (r : Recor
         have row := in_residual hr h
         have no : r.site ∉ x.sites := fun mem =>
           (List.pairwise_append.mp (unique_sites ok)).2.2 r.site
-            ((canonical_mem _ _).mpr mem) _ (List.mem_map_of_mem _ row) rfl
+            ((canonical_mem _ _).mpr mem) _ (List.mem_map_of_mem row) rfl
         simp only [no, and_false, false_and, false_or]
         constructor
         · rintro ⟨s, hs, eq, new⟩
@@ -107,7 +107,7 @@ private theorem exact_patch (e : Alternative) (pass : (Dual.predict d p e.edit).
       (fun a => (latest 8 a e.records).getD (p.relr.words a)) ∧
     (Dual.predict d p e.edit).1.rela = e.edit.next p.rela := by
   change (Dual.assess d e.edit (Dual.candidate d p e.edit)).ok at pass
-  rw [Dual.predict, if_pos pass]
+  rw [Dual.predict, ite_eq_left pass]
   have published : ∃ n, (Dual.candidate d p e.edit).2 = .published n := by
     unfold Dual.assess Dual.verdict at pass
     split at pass
@@ -115,9 +115,9 @@ private theorem exact_patch (e : Alternative) (pass : (Dual.predict d p e.edit).
     · contradiction
   obtain ⟨n, h⟩ := published
   simp only [Dual.candidate, Alternative.edit, FileHistory.command, Decisions.predict, and_self,
-    if_true, Decisions.patch] at h ⊢
+    ite_true, Decisions.patch] at h ⊢
   repeat' split at h
-  all_goals simp_all only [if_true, if_false, and_true, true_and, reduceCtorEq]
+  all_goals simp_all only [ite_true, and_true, reduceCtorEq]
 
 private theorem length_bound {xs ys : List Nat} (nd : xs.Nodup)
     (sub : ∀ a ∈ xs, a ∈ ys) : xs.length ≤ ys.length := by
@@ -146,22 +146,22 @@ theorem required (ok : Suitable d x) (e : Alternative)
   unfold resident at wanted changed
   split
   · rename_i packedR
-    rw [if_pos packedR, words, sites, canonical_mem] at wanted
-    rw [if_pos packedR] at changed
+    rw [ite_eq_left packedR, words, sites, canonical_mem] at wanted
+    rw [ite_eq_left packedR] at changed
     rcases List.mem_append.mp wanted.1 with kept | added
     · apply Classical.byContradiction
       intro missing
       exact changed ⟨(List.mem_filter.mp kept).1, by simpa [no_packed missing] using wanted.2⟩
     · exact added
   · rename_i notPacked
-    rw [if_neg notPacked, rows, Alternative.edit, Dual.Edit.next] at wanted
-    rw [if_neg notPacked] at changed
+    rw [ite_eq_right notPacked, rows, Alternative.edit, Dual.Edit.next] at wanted
+    rw [ite_eq_right notPacked] at changed
     rcases List.mem_append.mp wanted with first | last
     · rcases List.mem_append.mp first with kept | added
       · exact False.elim (changed (List.mem_filter.mp kept).1)
       · obtain ⟨s, hs, eq⟩ := List.mem_map.mp added
         exact List.mem_append.mpr (.inl (List.mem_map.mpr ⟨s, hs, congrArg Prod.fst eq⟩))
-    · exact List.mem_append.mpr (.inr (List.mem_map_of_mem _ last))
+    · exact List.mem_append.mpr (.inr (List.mem_map_of_mem last))
 
 private theorem packed_count (d : Dual.Layouts) (rs : List Record) :
     (FileHistory.addends 8 false d.left rs).length = (targets rs).length := by
@@ -178,7 +178,7 @@ theorem minimal (ok : Suitable d x) (e : Alternative)
     (FileHistory.addends 8 false d.left (incoming p x)).length ≤
       (FileHistory.addends 8 false d.left e.records).length := by
   have nd : ((incoming p x).map Record.site).Nodup :=
-    (records_distinct ok).sublist ((List.filter_sublist _).map Record.site)
+    (records_distinct ok).sublist (List.filter_sublist.map Record.site)
   constructor
   · have sub : ∀ a ∈ (incoming p x).map Record.site, a ∈ e.sites := by
       intro a ha
@@ -194,11 +194,11 @@ theorem minimal (ok : Suitable d x) (e : Alternative)
         · exact .inr last
     simpa [Alternative.sites] using length_bound nd sub
   · rw [packed_count d, packed_count d]
-    apply length_bound (nd.sublist ((List.filter_sublist _).map Record.site))
+    apply length_bound (nd.sublist (List.filter_sublist.map Record.site))
     intro a ha
     obtain ⟨r, hr, rfl⟩ := List.mem_map.mp ha
     obtain ⟨mem, h⟩ := List.mem_filter.mp hr
-    exact (if_pos h).mp (required ok e pass goal mem)
+    exact (ite_eq_left h).mp (required ok e pass goal mem)
 
 end Relr.SourceEdit.Delta
 
@@ -216,7 +216,7 @@ theorem signature_iff {d : Dual.Layouts} {p : Dual.Plan} {x : Request}
   rw [accepted ok pass, List.map_map, Elf.signature, List.map_inj_left]
   intro eq f mem fixed
   have value := eq f mem
-  simpa only [Function.comp_apply, at_field ok p anchor mem, if_pos fixed,
+  simpa only [Function.comp_apply, at_field ok p anchor mem, ite_eq_left fixed,
     Prod.mk.injEq, true_and] using value
 
 theorem Delta.signature_iff {d : Dual.Layouts} {p : Dual.Plan} {x : Request}

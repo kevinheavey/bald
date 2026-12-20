@@ -1,3 +1,4 @@
+import IndexedList
 import DynThinExtract
 import DynMirOutput
 import DynComplete
@@ -25,8 +26,8 @@ structure Occurrence where
   b : ByteArray
 
 def occurrences (j : Job) (gs : Groups) :=
-  (j.roots.map (fun b => Occurrence.mk 1 1 true b)) ++ gs.enum.bind fun group =>
-    group.2.enum.bind fun a => a.2.objects.map fun o =>
+  (j.roots.map (fun b => Occurrence.mk 1 1 true b)) ++ gs.indexed.flatMap fun group =>
+    group.2.indexed.flatMap fun a => a.2.objects.map fun o =>
       Occurrence.mk (group.1+2) (a.1+2) j.opts.cmd.whole o.data
 
 def file (p : Nat × Occurrence) : Except String Archive.File := do
@@ -36,18 +37,18 @@ def file (p : Nat × Occurrence) : Except String Archive.File := do
 def input (j : Job) (gs : Groups) : Except String Link.Input := do
   let os := occurrences j gs
   need (!j.roots.isEmpty && os.length < 2^32) "expected a root and in-range input ordinals"
-  let fs ← os.enum.mapM file
+  let fs ← os.indexed.mapM file
   return ⟨os.map Occurrence.b,fs⟩
 
 def decode (b : ByteArray) := Mixed.image ⟨b,0,none⟩
 
 def libs (images : List Mixed.Image) : List Library :=
-  images.enum.map fun p => library p.2 p.1 false
+  images.indexed.map fun p => library p.2 p.1 false
 
 theorem numbered (images : List Mixed.Image) : MirExec.Indexed (libs images) := by
   unfold MirExec.Indexed libs
-  rw [List.map_map,List.length_map,List.enum_length]
-  exact List.enum_map_fst _
+  rw [List.map_map,List.length_map,List.indexed_length]
+  exact List.indexed_map_fst _
 
 theorem point {α β : Type} {f : α → Except String β} {xs : List α} {ys : List β}
     (ok : xs.mapM f = .ok ys) : xs.length = ys.length ∧
@@ -97,12 +98,12 @@ theorem ordinals {j : Job} {gs : Groups} {x : Link.Input}
   obtain ⟨fs,hf,ok⟩ := Dir.bound ok
   cases ok
   obtain ⟨len,each⟩ := point hf
-  rw [List.enum_length] at len
+  rw [List.indexed_length] at len
   have bounds := Thin.passed h
   simp only [Bool.and_eq_true,decide_eq_true_eq] at bounds
   refine ⟨bounds.2,rfl,len.symm,?_⟩
   intro i o ho
-  obtain ⟨f,found,row⟩ := each i (i,o) (by simp [ho])
+  obtain ⟨f,found,row⟩ := each i (i,o) (by simp [List.indexed,List.getElem?_indexedFrom,ho])
   unfold file Link.readFile at row
   obtain ⟨r,hr,row⟩ := Dir.bound row
   obtain ⟨_,_,hr⟩ := Dir.bound hr

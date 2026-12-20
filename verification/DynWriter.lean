@@ -70,10 +70,10 @@ theorem bytes_exact {p q ops data} (h : Exact p ops data q) (atByte : Nat) :
     rw [events_append, ih, ← events_append]
     by_cases lo : p ≤ atByte
     · by_cases hi : p + xs.length ≤ atByte
-      · simp only [events,List.singleton_append,List.filterMap_cons,hit,if_pos lo,if_pos hi,
+      · simp only [events,List.singleton_append,List.filterMap_cons,hit,ite_eq_left lo,ite_eq_left hi,
           List.getElem?_append_right (show xs.length ≤ atByte-p by omega),
           List.getElem?_eq_none (show xs.length ≤ atByte-p by omega),Nat.sub_sub]
-      · simp only [events,List.singleton_append,List.filterMap_cons,hit,if_pos lo,if_neg hi,
+      · simp only [events,List.singleton_append,List.filterMap_cons,hit,ite_eq_left lo,ite_eq_right hi,
           List.getElem?_append_left (show atByte-p < xs.length by omega)]
     · simp [events, hit, lo, show ¬p + xs.length ≤ atByte by omega]
 
@@ -102,7 +102,7 @@ private theorem syms_exact (p i : Nat) (xs : List Nat) :
   induction xs generalizing i with
   | nil => exact .nil _
   | cons x xs ih =>
-    rw [Mir.syms,symbols,serialize,order,if_neg (by decide)]
+    rw [Mir.syms,symbols,serialize,order,ite_eq_right (by decide)]
     apply Exact.step (by simp [width])
     have recursed := ih (i+1)
     simp only [Mir.symRequired, List.length_cons,Nat.add_mul,Nat.one_mul,Nat.add_assoc,

@@ -53,9 +53,9 @@ theorem join_exact (stable : Stable sort) (d : Dual.Layouts) (f : File)
   by_cases valid : (rows.all fun r => decide (r.1 < 256^8 ∧ r.2 < 256^8)) = true
   · have ok : Dual.Representable rows := by
       simpa only [Dual.Representable, List.all_eq_true, decide_eq_true_eq] using valid
-    simp only [valid, Bool.not_true, Bool.false_eq_true, if_false, rebuild_exact stable _ _ _ ok]
+    simp only [valid, Bool.not_true, Bool.false_eq_true, ite_false, rebuild_exact stable _ _ _ ok]
     by_cases fits : 24 * rows.length ≤ e.capacity
-    · rw [if_pos fits]
+    · rw [ite_eq_left fits]
       rfl
     · simp [fits, Dual.verdict, Dual.screen, Dual.Report.ok]
   · simp only [Bool.eq_false_iff.mpr valid, Dual.verdict, Dual.screen, Bool.and_false, Bool.false_and]

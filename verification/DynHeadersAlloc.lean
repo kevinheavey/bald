@@ -101,7 +101,7 @@ theorem tail (t : Tail) (e : Nat) :
     split
     · exact Nat.le_refl _
     · rename_i h
-      have c : t.namesAt e+t.nameBytes ≤ t.shoff e := by rw [Tail.shoff,if_neg h]; exact h2.1
+      have c : t.namesAt e+t.nameBytes ≤ t.shoff e := by rw [Tail.shoff,ite_eq_right h]; exact h2.1
       omega
   · intro h; simp [h,Tail.total,Tail.shnum,Tail.shoff]
   · intro h

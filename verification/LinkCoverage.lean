@@ -39,7 +39,7 @@ theorem covered_repair {e : Edit} {whole : List Nat} {old now : Image}
     rw [same]
     exact prior.includes a prev free
   constructor
-  · rw [LinkRepair.repairs_eq,repair,publish,if_pos current.1]
+  · rw [LinkRepair.repairs_eq,repair,publish,ite_eq_left current.1]
     have same := full_bytes _ current.1.2 safe
     have minimal := full_bytes (keep := reuse old) old.bytes current.1.2
       (fun _ _ h => (of_decide_eq_true h).2)

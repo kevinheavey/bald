@@ -21,30 +21,22 @@ fi
 # Resolve the fork's Lean environment before leaving the Lake project.
 cd "$fork/backends/lean"
 unset LEAN_PATH
+"$root/scripts/check-lean-version.sh" "$PWD/lean-toolchain"
 libs=$(lake env printenv LEAN_PATH)
 lean="$(lean --print-prefix)/bin/lean"
-"$lean" --version | grep -F 'version 4.36.0,'
 export RUSTUP_TOOLCHAIN=nightly-2026-11-25
 export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 out=$(mktemp -d)
 trap 'rm -r -- "$out"' EXIT
 cd "$out"
 export LEAN_PATH="$out"
-# These modules also build with Lean 4.12, which uses the older if_pos names.
 init_mods=(RelrCodec RelrStoreCore RelrHistory RelrScan RelrDecodeBounds RelrMapping RelrReaderSpec
     RelrStoreReads RelrDualCompact RelrSparseBytes RelrSparseIndices RelrSparsePlan)
 for mod in "${init_mods[@]}"; do
     cp "$root/verification/$mod.lean" .
-    if [[ $mod == RelrMapping ]]; then
-        # Lean 4.36 renamed this lemma. Only its two proof references change.
-        sed -i 's/List.find?_eq_some\./List.find?_eq_some_iff_append./g' RelrMapping.lean
-    elif [[ $mod == RelrSparseBytes ]]; then
-        # Lean 4.36 calls List.bind and its two lemmas flatMap.
-        sed -i 's/xs\.bind wire/xs.flatMap wire/;s/List\.bind_/List.flatMap_/g' RelrSparseBytes.lean
-    fi
 done
 python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "${LEAN_NUM_THREADS:-3}" \
-    --flag=-DwarningAsError=true --flag=-Dlinter.deprecated=false "${init_mods[@]}"
+    --flag=-DwarningAsError=true "${init_mods[@]}"
 
 # Keep the production code in each slice. The writer takes layout facts
 # from small stand-ins and keeps the distinction between success and error.

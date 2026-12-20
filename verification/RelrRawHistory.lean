@@ -41,10 +41,10 @@ theorem identical_iff (b c : ByteArray) : identical b c ↔ b = c := by
   cases b with | mk b =>
   cases c with | mk c =>
   congr 1
-  apply Array.ext b c size
+  apply Array.ext size
   intro i hi hj
   have eq := all i hi
-  simp only [ByteArray.get!, Array.get!, Array.getD, dif_pos hi, dif_pos hj] at eq
+  simp only [ByteArray.get!, getElem!_pos b i hi, getElem!_pos c i hj] at eq
   exact eq
 
 structure Candidate where

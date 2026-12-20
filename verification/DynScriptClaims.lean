@@ -1,3 +1,4 @@
+import IndexedList
 import DynScriptImage
 
 namespace Relr.Dynamic.Script
@@ -217,7 +218,7 @@ theorem keep_root {g : Gc.Graph} {cs : List Command} {xs : List Merge.Input} {x 
   exact List.mem_filter.mpr ⟨mem,List.any_eq_true.mpr ⟨.select sel,a,by simp [k,hit]⟩⟩
 
 def graph (objs : List ByteArray) (p : Gc.Policy) : Option Gc.Graph := do
-  let units ← objs.enum.mapM fun (i,b) => (Gc.readUnit b i true).toOption
+  let units ← objs.indexed.mapM fun (i,b) => (Gc.readUnit b i true).toOption
   return Gc.derive units p
 
 def gcPlan (p : Gc.Policy) (objs : List ByteArray) (src : String) : Option State := do

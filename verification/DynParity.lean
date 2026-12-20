@@ -1,3 +1,4 @@
+import IndexedList
 import DynTargets
 import DynRuntimeElf
 import DynSpecialGroup
@@ -73,7 +74,7 @@ def entry (o : Image) (i : Nat) : Option Runtime.Entry := do
   let size := uint o.src.bytes t.be (base+i*stride+2*t.width) t.width
   return ⟨← o.symbols[i]?,← o.raw[i]?,size⟩
 
-def exports (os : List Image) := os.bind fun o =>
+def exports (os : List Image) := os.flatMap fun o =>
   (o.walk.filter fun i => decide (i ∈ publicIndices o.symbols)).filterMap (entry o)
 
 def mapped (os : List Image) : File := fun p =>
@@ -123,7 +124,7 @@ structure Module where
   deriving DecidableEq
 
 def moduleOf (cfg : Config) (o : Image) : Except String (Option (NameBytes × Module)) := do
-  match o.hdr.dir.ss.enum.filter (fun x => x.2.kind == 7) with
+  match o.hdr.dir.ss.indexed.filter (fun x => x.2.kind == 7) with
   | [] => return none
   | [(i,s)] =>
     let some p := cfg.tls o.node.soname | throw "missing TLS placement"

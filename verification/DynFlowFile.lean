@@ -1,10 +1,11 @@
+import IndexedList
 import RelrByteStore
 import DynFlow
 
 /-! Physical byte-array writes for the x86-64 dynamic relocation pass.
 Reopen the finished file with the ordinary mixed ELF reader. -/
 namespace Relr.Dynamic.Flow
-open Store Elf Emit Runtime
+open Store Elf Emit Relr.Dynamic.Runtime
 
 private theorem opened (s : Source) (o : Mixed.Image) (ok : Mixed.image s = .ok o) :
     o.src = s := by
@@ -73,7 +74,7 @@ theorem linkedPublication {cfg : Config} {root : Mixed.Image} {files : List Mixe
       ∀ (i : Nat) x, j.rows[i]? = some x → ∃ cell, cs[base+i]? = some cell ∧
       lower cfg g.os g.tlsRows.reduceOption o (requested x j.cfg.plt) = .ok cell.action ∧
       cell.site = o.src.bias + (expected x).site ∧
-      ∀ h, read (g.mem h) cell.site cell.size = content (relocated (mapped g.os) g.batches.join)
+      ∀ h, read (g.mem h) cell.site cell.size = content (relocated (mapped g.os) g.batches.flatten)
         (if cfg.policy == .noCache then [] else h) cell := by
   unfold link at built
   obtain ⟨_,test,built⟩ := Dir.bound built
@@ -135,7 +136,7 @@ theorem certifiedFile (j : Job) (disk : ByteArray) (cfg : Config) (libs : List S
       lower cfg d.group.os d.group.tlsRows.reduceOption d.root (requested x j.cfg.plt) = .ok cell.action ∧
       cell.site = d.root.src.bias + (expected x).site ∧
       ∀ h, read (d.group.mem h) cell.site cell.size =
-        content (relocated (mapped d.group.os) d.group.batches.join)
+        content (relocated (mapped d.group.os) d.group.batches.flatten)
           (if cfg.policy == .noCache then [] else h) cell := by
   unfold certifyFile at ok
   obtain ⟨root,built,ok⟩ := Dir.bound ok
@@ -145,14 +146,14 @@ theorem certifiedFile (j : Job) (disk : ByteArray) (cfg : Config) (libs : List S
   cases ok
   have member : root ∈ g.os := by
     rw [g.objects]
-    apply List.mem_bind.mpr
+    apply List.mem_flatMap.mpr
     exact ⟨root.dir.soname, ((discover_sound g.discovery).exact _).mpr .start, by simp⟩
   exact ⟨congrArg ByteArray.mk (of_decide_eq_true (passed test)),linkedPublication g root member j built⟩
 
 /-- Recover the dynamic index of an undefined global TLS name.
 Reject ambiguous names, definitions and other symbol classes. -/
 def tlsIndex (o : Mixed.Image) (name : NameBytes) : Option Nat :=
-  match o.raw.enum.filter (fun p => p.2.name == name) with
+  match o.raw.indexed.filter (fun p => p.2.name == name) with
   | [(i,s)] => if i > 0 && s.info == 22 && s.visibility == 0 && s.shndx == 0 then some i else none
   | _ => none
 
@@ -171,18 +172,18 @@ theorem tlsIndexSound (o : Mixed.Image) (name : NameBytes) (i : Nat)
   rename_i valid
   cases ok
   simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at valid
-  have selected : (i,s) ∈ o.raw.enum.filter (fun p => p.2.name == name) := by simp [rows]
+  have selected : (i,s) ∈ o.raw.indexed.filter (fun p => p.2.name == name) := by simp [rows]
   obtain ⟨member,hn⟩ := List.mem_filter.mp selected
-  have hit : o.raw[i]? = some s := List.mem_enum_iff_getElem?.mp member
-  obtain ⟨h,_⟩ := List.mem_enum member
+  have hit : o.raw[i]? = some s := List.mem_indexed_iff_getElem?.mp member
+  obtain ⟨h,_⟩ := List.mem_indexed member
   obtain ⟨addr,off,tag,mapped,_,physical⟩ := (readSymbols_sound o.symbols).rows
   obtain ⟨t,ht,fields⟩ := physical i h
   rw [hit] at ht
   cases ht
   refine ⟨valid.1.1.1,?_,addr,off,tag,mapped,?_⟩
   · intro k t hk eq
-    have found : (k,t) ∈ o.raw.enum.filter (fun p => p.2.name == name) :=
-      List.mem_filter.mpr ⟨List.mem_enum_iff_getElem?.mpr hk,by simp [eq]⟩
+    have found : (k,t) ∈ o.raw.indexed.filter (fun p => p.2.name == name) :=
+      List.mem_filter.mpr ⟨List.mem_indexed_iff_getElem?.mpr hk,by simp [eq]⟩
     rw [rows] at found
     exact congrArg Prod.fst (List.mem_singleton.mp found)
   · rw [← show s.name = name from eq_of_beq hn]
@@ -211,7 +212,7 @@ theorem referenceSound (o : Mixed.Image) (got pc : Nat) (name : NameBytes) (e : 
       ((number o.src.bytes p 3 = 0x058b48 ∧ e.kind = .tp) ∨
        (number o.src.bytes p 3 = 0x058d48 ∧ e.kind = .desc)) := by
   unfold reference at ok
-  simp only [Option.bind_eq_bind,Option.bind_eq_some] at ok
+  simp only [Option.bind_eq_bind,Option.bind_eq_some_iff] at ok
   obtain ⟨sym,hs,p,hp,ok⟩ := ok
   split at ok <;> try contradiction
   rename_i guard

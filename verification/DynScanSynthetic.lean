@@ -1,3 +1,4 @@
+import IndexedList
 import DynScanInput
 
 /-! Production order of ordinary GOT, GLOB_DAT, COPY and resolver records.
@@ -45,7 +46,7 @@ theorem keys (ds : List Demand) : ((distinct ds).map Prod.fst).Nodup := by
       exact ih.filter _
 
 def allocate (a : Arch) (base : Nat) (ds : List Demand) :=
-  (distinct ds).enum.map fun (i,d) => Slot.mk d.1 (base+i*(layout a).t.width) d.2 0 false false
+  (distinct ds).indexed.map fun (i,d) => Slot.mk d.1 (base+i*(layout a).t.width) d.2 0 false false
 
 private theorem inj {xs : List Demand} (k : (xs.map Prod.fst).Nodup) {x y : Demand}
     (hx : x ∈ xs) (hy : y ∈ xs) (h : x.1 = y.1) : x = y := by
@@ -62,7 +63,7 @@ private theorem inj {xs : List Demand} (k : (xs.map Prod.fst).Nodup) {x y : Dema
 theorem position (a : Arch) (base i : Nat) (ds : List Demand) (s : Slot)
     (h : (allocate a base ds)[i]? = some s) :
     s.pos = base+i*(layout a).t.width ∧ ds.find? (fun d => d.1 == s.key) = some (s.key,s.ref) := by
-  simp only [allocate,List.getElem?_map,List.getElem?_enum,Option.map_map] at h
+  simp only [allocate,List.getElem?_map,List.indexed, List.getElem?_indexedFrom, Nat.zero_add,Option.map_map] at h
   cases hit : (distinct ds)[i]? with
   | none => simp [hit] at h
   | some d =>
@@ -71,12 +72,12 @@ theorem position (a : Arch) (base i : Nat) (ds : List Demand) (s : Slot)
     refine ⟨rfl,?_⟩
     rw [← firstSlot]
     have mem := List.mem_iff_getElem?.mpr ⟨_,hit⟩
-    have ex := (List.find?_isSome _ (fun t : Demand => t.1 == d.1)).mpr ⟨d,mem,by simp⟩
+    have ex := (List.find?_isSome (p := fun t : Demand => t.1 == d.1)).mpr ⟨d,mem,by simp⟩
     obtain ⟨w,hw⟩ := Option.isSome_iff_exists.mp ex
-    obtain ⟨eq,pre,post,split,_⟩ := List.find?_eq_some.mp hw
+    obtain ⟨eq,pre,post,split,_⟩ := List.find?_eq_some_iff_append.mp hw
     have wm : w ∈ distinct ds := by rw [split]; simp
     have unique := (keys ds)
-    have h' := inj unique wm mem ((beq_iff_eq _ _).mp eq)
+    have h' := inj unique wm mem (beq_iff_eq.mp eq)
     subst w; exact hw
 
 structure Copy where
@@ -113,7 +114,7 @@ theorem separated (a : Arch) (lld : Bool) (base i j : Nat) (h : i < j) :
   unfold placed
   split
   · rename_i mode
-    have eq := (beq_iff_eq _ _).mp (Bool.and_eq_true _ _ |>.mp mode).1
+    have eq := beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp mode).1
     subst a
     change _ + 4 ≤ _
     split <;> split <;> omega
@@ -123,7 +124,7 @@ theorem separated (a : Arch) (lld : Bool) (base i j : Nat) (h : i < j) :
     omega
 
 def prepare (a : Arch) (lld : Bool) (base : Nat) (gs : List (Group Row Use)) : Frame :=
-  let ss := (allocate a base (gotUses gs)).enum.map fun (i,s) => {s with pos := placed a lld base i}
+  let ss := (allocate a base (gotUses gs)).indexed.map fun (i,s) => {s with pos := placed a lld base i}
   { slots := ss, loader := (ss.filter fun s => s.ref.dynamic || s.ref.preemptible).map Slot.key }
 
 def symbolRow (kind site idx : Nat) (addend : Int) : Record :=
@@ -169,7 +170,7 @@ theorem special (a : Arch) (f : Frame) (r : Record) :
   unfold specialAt
   cases f.addends
   · simp
-  · simp only [if_true,List.mem_filterMap,true_and]
+  · simp only [ite_true,List.mem_filterMap,true_and]
     apply exists_congr
     intro s
     cases s.atOffset <;> cases s.ref.isGlobal <;> simp [Mir.special]
@@ -199,7 +200,7 @@ def width (a : Arch) := if a == .Ppc64V1 then 24 else (layout a).t.width
 
 def descriptors (a : Arch) (f : Frame) :=
   if Mir.descriptors f.resolvers.isEmpty f.inDyn then
-    f.resolvers.enum.map fun (i,v) => symbolRow (layout a).codes.irel (f.igot+i*width a) 0 v
+    f.resolvers.indexed.map fun (i,v) => symbolRow (layout a).codes.irel (f.igot+i*width a) 0 v
   else []
 
 theorem descriptor (a : Arch) (f : Frame) (i v : Nat) (live : f.inDyn)
@@ -209,7 +210,7 @@ theorem descriptor (a : Arch) (f : Frame) (i v : Nat) (live : f.inDyn)
     cases e : f.resolvers with
     | nil => simp [e] at h
     | cons => rfl
-  simp [descriptors,b,live,Mir.descriptors,List.getElem?_enum,h]
+  simp [descriptors,b,live,Mir.descriptors,List.indexed, List.getElem?_indexedFrom, Nat.zero_add,h]
 
 def extraAt (a : Arch) (f : Frame) :=
   if Mir.extra (a == .Ppc64V1) (a == .Ppc32) (!f.resolverWords) then
@@ -237,7 +238,7 @@ def pool (a : Arch) (f : Frame) (files : Order.Runs) (inputOnly : Bool) : Pool :
 
 theorem complete (a : Arch) (f : Frame) (files : Order.Runs) (m : Mode) (syms : Symbols) :
     (Order.reorder a m syms (pool a f files false).records).Perm
-      (files.join.map Prod.snd ++ (localAt a f ++ (globalsAt a f ++ specialAt a f ++ copyAt a f) ++
+      (files.flatten.map Prod.snd ++ (localAt a f ++ (globalsAt a f ++ specialAt a f ++ copyAt a f) ++
         (descriptors a f ++ extraAt a f))) := by
   simpa [pool,Pool.additional,List.append_assoc] using Order.exact_pool a (pool a f files false) m syms
 

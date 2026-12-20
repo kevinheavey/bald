@@ -1,3 +1,4 @@
+import IndexedList
 import DynLinkImage
 open Relr Relr.Dynamic Relr.Dynamic.Link
 
@@ -13,7 +14,7 @@ private def test (dir : String) (entry : ByteArray) (line : String) :
   let x ← IO.ofExcept (input c entry archive)
   let disk ← IO.FS.readBinFile (dir ++ "/" ++ name)
   let (p,img,qs) ← IO.ofExcept (verify c x disk)
-  unless qs.length == (if u == "1" then 12 else 11) && qs.length == p.files.join.length do
+  unless qs.length == (if u == "1" then 12 else 11) && qs.length == p.files.flatten.length do
     throw (IO.userError "missing selected site")
   let tab ← IO.ofExcept (Portable.span img.src img.hdr false)
   let bad := [p.row.f,p.row.f+16,p.row.f+p.payload.length-1,tab.base,tab.base+8,tab.base+16,
@@ -27,7 +28,7 @@ private def test (dir : String) (entry : ByteArray) (line : String) :
   let some member := ms.find? (fun m => m.name == "x1.o/") | throw (IO.userError "missing x1")
   let obj ← IO.ofExcept (Gc.readUnit member.bytes 0 true)
   let a ← IO.ofExcept (Flow.Input.find obj.headers ".symtab" 2)
-  let some (i,_) := obj.symbols.enum.find? (fun e => e.2.name == Flow.Input.string "s1")
+  let some (i,_) := obj.symbols.indexed.find? (fun e => e.2.name == Flow.Input.string "s1")
     | throw (IO.userError "missing s1")
   let badSrc := edit archive (member.offset+60+a.off+i*24+8)
   let badInputs := [← IO.ofExcept (input c (edit entry (r.off+16)) archive),
@@ -39,7 +40,7 @@ private def test (dir : String) (entry : ByteArray) (line : String) :
 def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "expected image directory")
   let entry ← IO.FS.readBinFile (dir ++ "/entry.o")
-  let lines := (← IO.FS.readFile (dir ++ "/manifest")).trim.splitOn "\n"
+  let lines := (← IO.FS.readFile (dir ++ "/manifest")).trimAscii.toString.splitOn "\n"
   unless lines.length == 72 do throw (IO.userError "incomplete matrix")
   let mut units := 0
   let mut records := 0

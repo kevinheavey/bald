@@ -53,7 +53,7 @@ private def report : Status → String
   | _ => "unexpected"
 
 private def flatten (ws : List Write) :=
-  ws.bind fun a => a.offset :: a.bytes.length :: a.bytes
+  ws.flatMap fun a => a.offset :: a.bytes.length :: a.bytes
 
 /-- Exercise several piece sizes with worker order reversed. -/
 private def reverseOrder (i : Nat) (ws : List Write) : Schedule ws :=
@@ -64,7 +64,7 @@ private def reverseOrder (i : Nat) (ws : List Write) : Schedule ws :=
 
 def main : IO Unit := do
   let input ← IO.getStdin
-  let mut bytes ← snapshot (← input.getLine).trim
+  let mut bytes ← snapshot (← input.getLine).trimAscii.toString
   let mut disk : Disk := ⟨asFile bytes, true⟩
   let mut plan : Decisions.Plan := ⟨[0x4000,0x4008,0x41f8], 2, memory 8 false layout disk.bytes, true⟩
   unless (reopen 8 false layout disk).image.table == (Decisions.render 8 false plan).image.table do
@@ -74,7 +74,7 @@ def main : IO Unit := do
   let mut published := 0
   for i in [:48] do
     let line ← input.getLine
-    let [args, gone, payload, outcome, queued, skipped, reopened, image] := line.trim.splitOn "|"
+    let [args, gone, payload, outcome, queued, skipped, reopened, image] := line.trimAscii.toString.splitOn "|"
       | throw (IO.userError s!"malformed request {i+1}")
     let [address, capacity] ← numbers args | throw (IO.userError "bad destination")
     let removed ← numbers gone
@@ -122,7 +122,7 @@ def main : IO Unit := do
       throw (IO.userError s!"scheduled table mismatch at edit {i+1}")
     plan := predicted
     let sites := visits 8 false layout disk
-    let live := sites.bind fun p => [p,8,0,memory 8 false layout disk.bytes p]
+    let live := sites.flatMap fun p => [p,8,0,memory 8 false layout disk.bytes p]
     unless sites == canonical plan.sites && live == (← numbers reopened) do
       throw (IO.userError s!"reopened records mismatch at edit {i+1}")
     let bias := 2^64 - 1

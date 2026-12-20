@@ -1,3 +1,4 @@
+import IndexedList
 import DynExport
 
 namespace Relr.Dynamic.Export
@@ -33,7 +34,7 @@ theorem unchanged (xs : List Row)
 theorem same_bucket (xs : List Row) (x : Row) :
     matching (Row.key xs.length) (order xs) (Row.key xs.length x) =
       matching (Row.key xs.length) xs (Row.key xs.length x) := by
-  rw [order,stable,if_pos (fits _ _)]
+  rw [order,stable,ite_eq_left (fits _ _)]
 
 theorem covers (xs : List Row) :
     let names := (order xs).map Row.name
@@ -43,7 +44,7 @@ theorem covers (xs : List Row) :
   rw [List.length_map,(permute xs).length_eq,List.pairwise_map,List.pairwise_map]
   exact sorted (Row.key xs.length) (buckets xs.length) xs
 
-def numbered (base : Nat) (xs : List Row) := (order xs).enumFrom base
+def numbered (base : Nat) (xs : List Row) := (order xs).indexedFrom base
 def select (base : Nat) (xs : List Row) (alias : Bool) :=
   (numbered base xs).filter (fun p => p.2.alias == alias)
 
@@ -51,8 +52,8 @@ theorem indices (base : Nat) (xs : List Row) :
     (numbered base xs).map Prod.fst = List.range' base xs.length ∧
     ((numbered base xs).map Prod.fst).Nodup ∧
     ((numbered base xs).map Prod.snd).Perm xs := by
-  simp only [numbered,List.enumFrom_map_fst,List.enumFrom_map_snd,(permute xs).length_eq]
-  exact ⟨True.intro,List.nodup_range' _ _,permute xs⟩
+  simp only [numbered,List.indexedFrom_map_fst,List.indexedFrom_map_snd,(permute xs).length_eq]
+  exact ⟨True.intro,List.nodup_range',permute xs⟩
 
 theorem divided (base : Nat) (xs : List Row) :
     (select base xs true ++ select base xs false).Perm (numbered base xs) ∧
@@ -74,11 +75,11 @@ theorem assigned (base : Nat) (xs : List Row) (b : Bool) (i : Nat) (x : Row) :
   rw [List.mem_filter,beq_iff_eq]
   constructor
   · rintro ⟨h,eq⟩
-    obtain ⟨first,last,row⟩ := List.mem_enumFrom h
+    obtain ⟨first,last,row⟩ := List.mem_indexedFrom h
     exact ⟨eq,first,by rw [List.getElem?_eq_getElem (by omega),← row]⟩
   · rintro ⟨eq,first,row⟩
     refine ⟨List.mem_iff_getElem?.mpr ⟨i-base,?_⟩,eq⟩
-    rw [List.getElem?_enumFrom,row,show base+(i-base) = i by omega]
+    rw [List.getElem?_indexedFrom,row,show base+(i-base) = i by omega]
     rfl
 
 theorem occurrence (base : Nat) (pre rest : List Row) (x : Row) :
@@ -134,7 +135,7 @@ theorem producer (unhashed : List NameBytes) (globals aliases : List Row) :
   · rintro ⟨x,mem,rfl⟩
     obtain ⟨_,lo,hit⟩ := (assigned ..).mp mem
     change ys[i-initial.length]? = some x at hit
-    obtain ⟨lt,_⟩ := List.getElem?_eq_some.mp hit
+    obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp hit
     refine ⟨⟨lo,by omega⟩,?_⟩
     rw [List.getElem?_append_right lo,List.getElem?_map,hit]
     rfl

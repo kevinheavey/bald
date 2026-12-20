@@ -136,10 +136,10 @@ theorem replay {p : Policy ι α} {is : List ι} {gs : List (Group ι α)}
       have len : ¬s.consume > (before ++ after).length := by simp [← span]
       have drop : (before ++ after).drop s.consume = after := by simp [← span]
       have take : (before ++ after).take s.consume = before := by simp [← span]
-      simp only [run,one,Bind.bind,Except.bind,if_neg len,drop,take,ih k (by simpa using enough)]
+      simp only [run,one,Bind.bind,Except.bind,ite_eq_right len,drop,take,ih k (by simpa using enough)]
       try rfl
 
-def flattened (gs : List (Group ι α)) := gs.bind fun g => g.lead :: g.rest
+def flattened (gs : List (Group ι α)) := gs.flatMap fun g => g.lead :: g.rest
 
 theorem partition {p : Policy ι α} {is : List ι} {gs : List (Group ι α)}
     (h : Trace p is gs) : flattened gs = is ∧ gs.length ≤ is.length := by
@@ -154,7 +154,7 @@ theorem unique {p : Policy ι α} {is : List ι} {a b : List (Group ι α)}
   Except.ok.inj ((replay h _ (partition h).2).symm.trans (replay k _ (partition k).2))
 
 def relaxed (p : Policy ι α) (gs : List (Group ι α)) :=
-  gs.bind fun g => g.rest.filter fun i => Mir.note (p.global i) (p.imported i)
+  gs.flatMap fun g => g.rest.filter fun i => Mir.note (p.global i) (p.imported i)
 
 theorem consumed (p : Policy ι α) (gs : List (Group ι α)) (i : ι) :
     i ∈ relaxed p gs ↔ (∃ g ∈ gs, i ∈ g.rest) ∧ p.global i ∧ p.imported i := by
@@ -172,7 +172,7 @@ structure DeferredFile (ι α : Type) where
   same : ι → Bool
 
 def DeferredFile.consumedSites (f : DeferredFile ι α) :=
-  f.groups.bind fun g =>
+  f.groups.flatMap fun g =>
     (g.rest.filter fun i => Mir.noteDeferred (f.policy.global i) (f.deferred i)).map f.site
 
 theorem recordedSite (f : DeferredFile ι α) (s : Nat × Nat) :
@@ -187,7 +187,7 @@ def DeferredFile.locations (f : DeferredFile ι α) :=
 /-- For arbitrary scan groups and eligible rows, a deferred reference
 survives exactly when its file lacks a matching consumed site. -/
 theorem warning (files : List (DeferredFile ι α)) :
-    Mir.warnDeferred (files.bind DeferredFile.locations).isEmpty = true ↔
+    Mir.warnDeferred (files.flatMap DeferredFile.locations).isEmpty = true ↔
       ∃ f ∈ files, ∃ i ∈ f.eligible, f.same i ∧
         ¬ ∃ g ∈ f.groups, ∃ j ∈ g.rest, f.policy.global j ∧ f.deferred j ∧ f.site j = f.site i := by
   have nonempty (xs : List ι) : Mir.warnDeferred xs.isEmpty = true ↔ ∃ i, i ∈ xs := by
@@ -196,7 +196,7 @@ theorem warning (files : List (DeferredFile ι α)) :
     rw [Bool.eq_false_iff,ne_eq,List.contains_iff_exists_mem_beq]
     simp
   rw [nonempty]
-  simp only [List.mem_bind,DeferredFile.locations,List.mem_filter,Mir.surviving,Bool.and_eq_true,
+  simp only [List.mem_flatMap,DeferredFile.locations,List.mem_filter,Mir.surviving,Bool.and_eq_true,
     Bool.not_eq_true',absent,recordedSite]
   constructor
   · rintro ⟨i,f,hf,hi,hm,hs⟩
@@ -241,7 +241,7 @@ def xClass (pie shared symbols noOverflow absolute : Bool) (k : Nat) :=
 theorem classBound (p s y n a : Bool) (k : Nat) (large : k ≥ 52) :
     xClass p s y n a k = 0 := by
   simp [xClass]
-  repeat rw [if_neg (by omega)]
+  repeat rw [ite_eq_right (by omega)]
 
 theorem overflow (shared symbols absolute : Bool) :
     xClass true shared symbols true absolute 10 = (if symbols then 163 else 35) ∧

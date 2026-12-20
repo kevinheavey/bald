@@ -133,8 +133,8 @@ theorem requirements (count : Nat) (ds : List Demand) (k : Key) :
         · simp [old,m] at ih
           cases w : d.weak <;> simp [insert,assign,Mir.intern,old,ih,strength,List.all_append,w]
         · simp [old,m] at ih
-    · simp only [insert, if_neg same, List.map_append, List.mem_append, List.map_singleton,
-        List.mem_singleton, same, or_false, ih]
+    · simp only [insert, List.map_append, List.mem_append, List.map_singleton,
+        List.mem_singleton, same, or_false]
       simpa [strength,List.all_append,Ne.symm same] using ih
 
 /-- Later uses can change strength, but never renumber a previous key. -/
@@ -193,7 +193,7 @@ theorem preflight (count : Nat) (ds : List Demand) (ks : List Key)
         · rw [List.mem_erase_of_ne same,covers]
           simp [same])
       rw [List.length_erase_of_mem hd] at prev
-      have pos := List.length_pos.mpr (show ks ≠ [] from by rintro rfl; contradiction)
+      have pos := List.length_pos_iff.mpr (show ks ≠ [] from by rintro rfl; contradiction)
       simp [seen] at here
       simp [insert,assign,Mir.intern,here]
       omega

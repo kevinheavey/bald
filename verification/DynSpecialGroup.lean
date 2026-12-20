@@ -1,3 +1,4 @@
+import IndexedList
 import DynPortable
 import DynSpecial
 
@@ -8,7 +9,7 @@ open Store Portable Abi
 
 abbrev Group := List (Image × File)
 
-def scope (g : Group) := (g.map Prod.fst).bind Image.exports
+def scope (g : Group) := (g.map Prod.fst).flatMap Image.exports
 
 structure Job where
   atByte : Nat
@@ -42,7 +43,10 @@ def bigStub (m : File) (site plt call : Nat) : Bool :=
       0xc25be000 + (site-call),0x83c3c001,0x9e100005] &&
     fetch m site 8 1 == [modulus + plt - call]
 
-def encode (g : Group) (o : Image) (live : Bool) (r : Row) (target : Nat) : Option Job := do
+/-- Only the small SPARC case needs instructions. Keep their construction
+lazy and prove the encoding for any sequence meeting CorrectPatch. -/
+private def encodeWith (g : Group) (o : Image) (r : Row) (target : Nat)
+    (instructions : Unit → Nat × List Nat) : Option Job := do
   let p := r.site
   let b := o.src.bias
   let a := r.explicitAddend
@@ -60,8 +64,11 @@ def encode (g : Group) (o : Image) (live : Bool) (r : Row) (target : Nat) : Opti
     else
       guard (b+p+32 ≤ modulus && resident o p 32 && p ≥ plt+128 && p < plt+0x100000 && (p-plt) % 32 == 0 &&
         smallStub o.mem p plt)
-      let code := patch (b+p) target live
+      let code := instructions ()
       return ⟨code.1-b,4,code.2⟩
+
+def encode (g : Group) (o : Image) (live : Bool) (r : Row) (target : Nat) : Option Job :=
+  encodeWith g o r target (fun _ => patch (o.src.bias+r.site) target live)
 
 def plan (g : Group) (o : Image) (live : Bool) (r : Row) : Option Job := do
   let ref ← r.ref
@@ -87,7 +94,7 @@ def geometry (o : Image) : Bool := Id.run do
   let size := if ppc64 then (n+1)*24 else (n+4)*32
   if !resident o base size then return false
   if !o.rows.all (fun r => r.site+8 ≤ base || base+size ≤ r.site) then return false
-  return o.plt.enum.all fun (i,r) =>
+  return o.plt.indexed.all fun (i,r) =>
     if ppc64 then r.site == base+(i+1)*24 && r.explicitAddend == 0
     else if i < 32764 then r.site == base+(i+4)*32 && r.explicitAddend == 0
     else
@@ -154,15 +161,19 @@ theorem jobs_exact (m : File) (js : List Job) (ok : js.Pairwise disjoint)
 
 /-- Observe the loaded entry using the consumer's addressing convention.
 SPARC small entries use the PC of the first patched instruction. -/
-def Destination (g : Group) (o : Image) (live : Bool) (r : Row) (v : Nat) (out : File) :=
+private def observes (g : Group) (o : Image) (r : Row) (v : Nat) (out : File)
+    (instructions : Unit → Nat × List Nat) : Prop :=
   if o.hdr.machine = 21 then
     ∃ xs, opd g v = some xs ∧ fetch out r.site 8 3 = xs.map (· % modulus)
   else if r.explicitAddend = 0 then
-    let (pc,code) := patch (o.src.bias+r.site) v live
-    transfer pc (fetch out (pc-o.src.bias) 4 code.length) = some v
+    let branch := instructions ()
+    transfer branch.1 (fetch out (branch.1-o.src.bias) 4 branch.2.length) = some v
   else
     (o.src.bias + (modulus-r.explicitAddend) +
       value (order true (read out r.site 8))) % modulus = v
+
+def Destination (g : Group) (o : Image) (live : Bool) (r : Row) (v : Nat) (out : File) : Prop :=
+  observes g o r v out (fun _ => patch (o.src.bias+r.site) v live)
 
 private theorem opd_size {g : Group} {addr : Nat} {xs : List Nat}
     (h : opd g addr = some xs) : xs.length = 3 := by
@@ -170,60 +181,71 @@ private theorem opd_size {g : Group} {addr : Nat} {xs : List Nat}
   split at h
   · cases h
     rfl
-  · obtain ⟨_,_,h⟩ := Option.bind_eq_some.mp h
+  · obtain ⟨_,_,h⟩ := Option.bind_eq_some_iff.mp h
     cases h
     rfl
 
-theorem destination_exact {g : Group} {o : Image} {live : Bool} {r : Row} {v : Nat}
-    {j : Job} {out : File} (h : encode g o live r v = some j)
+private theorem encodes {g : Group} {o : Image} {r : Row} {v : Nat}
+    (instructions : Unit → Nat × List Nat)
+    (patchOk : v < modulus → o.src.bias+r.site+32 ≤ modulus →
+      (o.src.bias+r.site) % 4 = 0 → v % 4 = 0 →
+      CorrectPatch (o.src.bias+r.site) v (instructions ()))
+    {j : Job} {out : File} (h : encodeWith g o r v instructions = some j)
     (readback : fetch out j.atByte j.width j.payload.length =
-      j.payload.map (· % (256^j.width))) : Destination g o live r v out := by
-  unfold encode at h
-  obtain ⟨plt,_,h⟩ := Option.bind_eq_some.mp h
-  obtain ⟨_,ok,h⟩ := Option.bind_eq_some.mp h
+      j.payload.map (· % (256^j.width))) : observes g o r v out instructions := by
+  unfold encodeWith at h
+  unfold observes
+  obtain ⟨plt,_,h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_,ok,h⟩ := Option.bind_eq_some_iff.mp h
   simp only [guard,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ok
   split at ok <;> try contradiction
   rename_i admitted
-  unfold Destination
   split at h
   · rename_i mach
-    obtain ⟨_,_,h⟩ := Option.bind_eq_some.mp h
-    obtain ⟨xs,desc,h⟩ := Option.bind_eq_some.mp h
+    obtain ⟨_,_,h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨xs,desc,h⟩ := Option.bind_eq_some_iff.mp h
     cases h
-    rw [if_pos ((beq_iff_eq _ _).mp mach)]
+    rw [ite_eq_left (beq_iff_eq.mp mach)]
     refine ⟨xs,desc,?_⟩
     dsimp only at readback
     rw [opd_size desc] at readback
     exact readback
   · rename_i mach
-    rw [if_neg (fun eq => mach ((beq_iff_eq _ _).mpr eq))]
-    obtain ⟨_,good,h⟩ := Option.bind_eq_some.mp h
-    simp only [guard,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at good
+    rw [ite_eq_right (fun eq => mach (beq_iff_eq.mpr eq))]
+    obtain ⟨_,good,h⟩ := Option.bind_eq_some_iff.mp h
+    simp only [guard,Bool.and_eq_true,beq_iff_eq] at good
     split at good <;> try contradiction
     split at h
     · rename_i add
-      obtain ⟨_,_,h⟩ := Option.bind_eq_some.mp h
+      obtain ⟨_,_,h⟩ := Option.bind_eq_some_iff.mp h
       cases h
-      rw [if_neg (by simpa using add)]
+      rw [ite_eq_right (by simpa using add)]
       simp only [List.length_cons, List.length_nil, fetch, List.map_cons,
         List.map_nil, List.cons.injEq, and_true] at readback
       rw [readback]
       change (o.src.bias + (modulus-r.explicitAddend) +
         (v+r.explicitAddend+modulus-o.src.bias)%modulus)%modulus = v
-      unfold modulus at *
+      unfold modulus at admitted ⊢
       omega
     · rename_i add
-      obtain ⟨_,fits,h⟩ := Option.bind_eq_some.mp h
+      obtain ⟨_,fits,h⟩ := Option.bind_eq_some_iff.mp h
       simp only [guard,Bool.and_eq_true,decide_eq_true_eq] at fits
       split at fits <;> try contradiction
-      cases h
-      rw [if_pos (by simpa using add)]
-      have facts := patch_exact (o.src.bias+r.site) v live (by omega) (by omega)
+      rw [ite_eq_left (by simpa using add)]
+      have facts := patchOk (by omega) (by omega)
         (by omega) (by omega)
-      dsimp only at facts readback ⊢
+      cases h
+      dsimp only at readback ⊢
       rw [readback, List.map_congr_left (f := fun x => x % (256^4)) (g := id)
         (fun x hx => Nat.mod_eq_of_lt (facts.2.2.1 x hx)), List.map_id]
       exact facts.2.2.2
+
+theorem destination_exact {g : Group} {o : Image} {live : Bool} {r : Row} {v : Nat}
+    {j : Job} {out : File} (h : encode g o live r v = some j)
+    (readback : fetch out j.atByte j.width j.payload.length =
+      j.payload.map (· % (256^j.width))) : Destination g o live r v out := by
+  exact encodes (fun _ => patch (o.src.bias+r.site) v live)
+    (patch_exact (o.src.bias+r.site) v live) h readback
 
 def Bound (g : Group) (live : Bool) (o : Image) (m out : File) : Prop :=
   ∃ js : List Job, o.plt.mapM (plan g o live) = some js ∧ js.Pairwise disjoint ∧
@@ -239,8 +261,8 @@ private theorem mapping {α β : Type} {f : α → Option β} {xs : List α} {ys
   | nil => contradiction
   | cons a xs ih =>
     rw [List.mapM_cons] at h
-    obtain ⟨b,hb,h⟩ := Option.bind_eq_some.mp h
-    obtain ⟨bs,hbs,h⟩ := Option.bind_eq_some.mp h
+    obtain ⟨b,hb,h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨bs,hbs,h⟩ := Option.bind_eq_some_iff.mp h
     cases h
     rcases List.mem_cons.mp hx with rfl | h
     · exact ⟨b,by simp,hb⟩
@@ -250,8 +272,8 @@ private theorem mapping {α β : Type} {f : α → Option β} {xs : List α} {ys
 private theorem finished {g : Group} {live : Bool} {e out : Image × File}
     (ok : finish g live e = some out) : out.1 = e.1 ∧ Bound g live e.1 e.2 out.2 := by
   unfold finish at ok
-  obtain ⟨js,hj,ok⟩ := Option.bind_eq_some.mp ok
-  obtain ⟨_,check,ok⟩ := Option.bind_eq_some.mp ok
+  obtain ⟨js,hj,ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨_,check,ok⟩ := Option.bind_eq_some_iff.mp ok
   cases ok
   simp only [guard, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at check
   split at check <;> try contradiction
@@ -260,8 +282,8 @@ private theorem finished {g : Group} {live : Bool} {e out : Image × File}
   · intro r hr
     obtain ⟨j,mem,h⟩ := mapping hj r hr
     unfold plan at h
-    obtain ⟨s,ref,h⟩ := Option.bind_eq_some.mp h
-    obtain ⟨v,hv,enc⟩ := Option.bind_eq_some.mp h
+    obtain ⟨s,ref,h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨v,hv,enc⟩ := Option.bind_eq_some_iff.mp h
     have readback := jobs_exact e.2 _ good.1 j mem
     exact ⟨s,v,j,ref,(resolveWith_iff _ _ _ _).mp hv,enc,mem,destination_exact enc readback,readback⟩
   · intro r hr
@@ -288,8 +310,8 @@ private theorem all_finished {g xs out : Group} {live : Bool}
     simp
   | cons x xs ih =>
     rw [List.mapM_cons] at ok
-    obtain ⟨z,hz,ok⟩ := Option.bind_eq_some.mp ok
-    obtain ⟨zs,hzs,ok⟩ := Option.bind_eq_some.mp ok
+    obtain ⟨z,hz,ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨zs,hzs,ok⟩ := Option.bind_eq_some_iff.mp ok
     cases ok
     obtain ⟨eq,done⟩ := finished hz
     obtain ⟨order,good⟩ := ih hzs

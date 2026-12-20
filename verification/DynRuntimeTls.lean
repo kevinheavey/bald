@@ -4,7 +4,7 @@ import DynRuntimeElf
 pointers in .tdata. Bytes beyond p_filesz come from zero-fill even when
 other file data or relocations follow the template. -/
 namespace Relr.Dynamic.Runtime
-open Mapping Elf Store Mixed
+open Mapping Elf Store Relr.Dynamic.Mixed
 
 def postTemplate (m : File) (bias : Nat) (s : Segment) : List Nat :=
   read m (bias+s.vaddr) s.filesz ++ List.replicate (s.memsz-s.filesz) 0
@@ -19,9 +19,9 @@ theorem post_byte (m : File) (bias : Nat) (s : Segment) (i : Nat) (hi : i < s.me
       some (if i < s.filesz then m (bias+s.vaddr+i) else 0) := by
   by_cases h : i < s.filesz
   · have len : i < (read m (bias+s.vaddr) s.filesz).length := by simpa
-    rw [postTemplate,List.getElem?_append_left len,List.getElem?_eq_getElem len,read_at,if_pos h]
+    rw [postTemplate,List.getElem?_append_left len,List.getElem?_eq_getElem len,read_at,ite_eq_left h]
   · rw [postTemplate,List.getElem?_append_right (by simp; omega),read_length,
-      List.getElem?_replicate,if_pos (by omega),if_neg h]
+      List.getElem?_replicate,ite_eq_left (by omega),ite_eq_right h]
 
 variable {cfg : Config} {root : Image} {files : List Image}
 
@@ -75,8 +75,8 @@ private theorem refreshed (ok : g.refreshBlock (owner,old) = .ok x) :
   split at ok
   · rename_i h
     cases ok
-    obtain ⟨name,pre,post,ord,_⟩ := List.find?_eq_some.mp ho
-    obtain ⟨kind,before,after,segs,_⟩ := List.find?_eq_some.mp hs
+    obtain ⟨name,pre,post,ord,_⟩ := List.find?_eq_some_iff_append.mp ho
+    obtain ⟨kind,before,after,segs,_⟩ := List.find?_eq_some_iff_append.mp hs
     have len := post_size (g.mem []) o.src.bias s h.1
     exact ⟨h.2.2.1,h.2.2.2,⟨rfl,rfl,rfl,len.trans h.2.1⟩,
       ⟨o,by rw [ord]; simp,eq_of_beq name,s,by rw [segs]; simp,eq_of_beq kind,h.1,len,rfl⟩⟩
@@ -92,7 +92,7 @@ theorem initialized (ok : g.blocks = .ok bs) (hx : x ∈ bs) (m : File) :
   obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp hx
   have h : i < g.tlsRows.reduceOption.length := by
     rw [← len]
-    exact (List.getElem?_eq_some.mp hi).choose
+    exact (List.getElem?_eq_some_iff.mp hi).choose
   obtain ⟨⟨name,y⟩,he⟩ : ∃ z, g.tlsRows.reduceOption[i]? = some z :=
     ⟨_,List.getElem?_eq_getElem h⟩
   obtain ⟨z,hz,actual⟩ := index _ _ he
@@ -106,7 +106,7 @@ theorem pointer (ok : g.blocks = .ok bs) (hx : x ∈ bs) (m : File)
     {bias off value : Nat} {s : Segment}
     (init : x.init = postTemplate (g.mem []) bias s)
     (fit : off+8 ≤ s.filesz)
-    (slot : Cell.mk (bias+s.vaddr+off) (.data (word value)) ∈ g.batches.join) :
+    (slot : Cell.mk (bias+s.vaddr+off) (.data (word value)) ∈ g.batches.flatten) :
     read (Tls.initialMemory m bs) (x.base+off) 8 = word value := by
   have wr := effect g.safe (mapped g.os) (if cfg.policy == .noCache then [] else []) _ slot
   simp only [Cell.size,width,content] at wr
@@ -121,7 +121,6 @@ theorem pointer (ok : g.blocks = .ok bs) (hx : x ∈ bs) (m : File)
   have pos' : off+i < (postTemplate (g.mem []) bias s).length := by
     simp only [postTemplate,List.length_append]; omega
   have h := congrArg (fun ys => ys[off+i]?) inst
-  dsimp only at h
   rw [List.getElem?_eq_getElem (by rw [read_length]; exact pos'),read_at,
     postTemplate,List.getElem?_append_left pos,List.getElem?_eq_getElem pos,read_at,
     Option.some.injEq] at h
@@ -174,7 +173,6 @@ private theorem action {mods : Modules} {r : Record} {v : Nat} {a : Action}
       cases h
       exact ⟨by simp [encoding,k],.inl (eq_of_beq k)⟩
     · rename_i k
-      obtain ⟨_,_,h⟩ := Dir.bound h
       obtain ⟨_,fit,h⟩ := Dir.bound h
       refine ⟨?_,.inr (of_decide_eq_true (need_ok fit))⟩
       split at h
@@ -182,13 +180,11 @@ private theorem action {mods : Modules} {r : Record} {v : Nat} {a : Action}
         cases h
         simp [encoding,k,b]
       · rename_i b
-        obtain ⟨_,_,h⟩ := Dir.bound h
         split at h
         · rename_i c
           cases h
           simp [encoding,k,b,c]
         · rename_i c
-          obtain ⟨_,_,h⟩ := Dir.bound h
           obtain ⟨_,_,h⟩ := Dir.bound h
           cases h
           simp [encoding,k,b,c]
@@ -202,32 +198,23 @@ private theorem tls_lower {os : List Image} {mods : Modules} {o : Image} {r : Re
   have noCopy : (r.kind == 5) = false := by simp; omega
   unfold lower at h
   obtain ⟨_,_,h⟩ := Dir.bound h
-  simp only [ne,noCopy,kind,Bool.false_eq_true,if_false,if_true] at h
-  obtain ⟨_,_,h⟩ := Dir.bound h
+  simp only [ne,noCopy,kind,Bool.false_eq_true,ite_false,ite_true] at h
   split at h
-  · obtain ⟨x,hx,h⟩ := Dir.bound h
-    cases h
-    exact ⟨_,_,hx⟩
-  · obtain ⟨_,_,h⟩ := Dir.bound h
-    split at h
+  · exact ⟨_,_,h⟩
+  · split at h
     · obtain ⟨_,_,h⟩ := Dir.bound h
-      obtain ⟨_,_,h⟩ := Dir.bound h
       split at h
       · obtain ⟨_,_,h⟩ := Dir.bound h
+        obtain ⟨winner,e,h⟩ := Dir.bound h
+        cases e
         obtain ⟨_,_,h⟩ := Dir.bound h
-        split at h
-        · obtain ⟨_,_,h⟩ := Dir.bound h
-          obtain ⟨x,hx,h⟩ := Dir.bound h
-          cases h
-          exact ⟨_,_,hx⟩
-        · cases h
-      · obtain ⟨_,_,h⟩ := Dir.bound h
-        split at h
-        · obtain ⟨_,_,h⟩ := Dir.bound h
-          obtain ⟨x,hx,h⟩ := Dir.bound h
-          cases h
-          exact ⟨_,_,hx⟩
-        · cases h
+        exact ⟨_,_,h⟩
+      · obtain ⟨winner,_,h⟩ := Dir.bound h
+        cases winner with
+        | none => cases h
+        | some x =>
+          obtain ⟨_,_,h⟩ := Dir.bound h
+          exact ⟨_,_,h⟩
     · cases h
 
 /-- At every physical TLS relocation in every object of the group, the

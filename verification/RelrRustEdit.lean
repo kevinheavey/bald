@@ -58,7 +58,7 @@ theorem consume_exact (d : Layout) (mapped : Nat → Bool) (rs : List Record) (s
       simp [Mir.consume, Mir.route, eligible, h, ih _ tail, Mir.push, targets, residual, addends]
     · have both : mapped r.site = true ∧ (targets rs).all mapped := by
         simpa [targets, h] using ok
-      simp only [Mir.consume, Mir.route, eligible, h, if_true, locate, both.1, Option.map_some,
+      simp only [Mir.consume, Mir.route, eligible, h, ite_true, locate, both.1, Option.map_some,
         ih _ both.2]
       simp [Mir.push, targets, residual, addends, put, word, order, h, putAll, modulus, octets]
 
@@ -66,7 +66,7 @@ theorem retained_exact (gone : Nat → Bool) (old : List Nat) :
     old.filterMap (Mir.retained gone) = old.filter (fun p => !gone p) := by
   induction old with
   | nil => rfl
-  | cons x xs ih => cases h : gone x <;> simp [List.filterMap_cons, Mir.retained, h, ih]
+  | cons x xs ih => cases h : gone x <;> simp [Mir.retained, h, ih]
 
 theorem distinct_bound (xs ys : List Nat) (h : xs.Pairwise (· < ·))
     (sub : ∀ x ∈ xs, x ∈ ys) : xs.length ≤ ys.length := by
@@ -100,10 +100,10 @@ theorem encode_exact (xs : List Nat) (valid : fits xs) (size : xs.length < 2^61)
     have := distinct_bound _ xs (canonical_sorted xs) (fun x => (canonical_mem x xs).mp)
     omega
 
-private theorem flatten (ws : List Nat) : ws.bind (octets 8) = serialize 8 false ws := by
+private theorem flatten (ws : List Nat) : ws.flatMap (octets 8) = serialize 8 false ws := by
   induction ws with
   | nil => rfl
-  | cons x xs ih => simp only [List.bind_cons, serialize, order, Bool.false_eq_true, if_false, ih]
+  | cons x xs ih => simp only [List.flatMap_cons, serialize, order, Bool.false_eq_true, ite_false, ih]
 
 structure Tags (d : Layout) : Prop where
   addr : 8 ≤ d.addrTag
@@ -130,8 +130,8 @@ theorem finish_exact {d : Layout} (safe : Safe 8 d) (tags : Tags d) (a cap : Nat
   have ha := safe.addrFits
   have hn := safe.sizeFits
   have adds : d.addrTag < 2^64 ∧ d.sizeTag < 2^64 := by omega
-  simp only [Mir.finish, op, Option.bind_eq_bind, Option.some_bind, if_pos bound,
-    flatten, Mir.publish, addr, sz, if_pos adds, List.take_left]
+  simp only [Mir.finish, op, Option.bind_eq_bind, Option.bind_some, ite_eq_left bound,
+    flatten, Mir.publish, addr, sz, ite_eq_left adds, List.take_left]
   split
   · simp only [accept, publication, putAll, List.filter_append, List.append_assoc]
     rfl
@@ -170,12 +170,12 @@ theorem rewrite_exact {d : Layout} (safe : Safe 8 d) (tags : Tags d) (a cap : Na
   let init := Mir.Stage.mk kept [] prior
   simp only [routed, Mir.rewrite, retained_exact]
   by_cases ok : (targets rs).all mapped
-  · simp only [consume_exact d mapped rs _ ok, if_pos ok, if_true, List.nil_append]
+  · simp only [consume_exact d mapped rs _ ok, ite_eq_left ok, ite_true, List.nil_append]
     exact finish_exact safe tags a cap prior rs _ bounds len
   · obtain ⟨suffix, eq⟩ := extends_queue (locate d mapped) rs init
     change (Mir.consume _ _ init).2.writes = prior ++ suffix at eq
     simp only [init, kept] at eq
-    simp only [consume_ok, if_neg ok, eq, List.take_left]
+    simp only [consume_ok, ite_eq_right ok, eq, List.take_left]
     rfl
 
 end Relr.RustEdit

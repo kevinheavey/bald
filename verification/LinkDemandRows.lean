@@ -36,7 +36,7 @@ private theorem emitted {lookup strings us table}
   induction us generalizing table with
   | nil => cases ok; simp at hit
   | cons u us ih =>
-    simp only [emit,Option.bind_eq_bind,Option.bind_eq_some] at ok
+    simp only [emit,Option.bind_eq_bind,Option.bind_eq_some_iff] at ok
     obtain ⟨⟨entry,exported⟩,out,rest,tail,eq⟩ := ok
     dsimp only [Rows.publish] at out
     split at out
@@ -85,7 +85,7 @@ theorem refresh {a b : Snapshot} {x : Decoded} {l lld len jumps}
       simp [win,← val]
     · contradiction
   | cons first rest =>
-    rw [keptHits,List.cons_append,List.cons.injEq,List.append_eq_nil] at one
+    rw [keptHits,List.cons_append,List.cons.injEq,List.append_eq_nil_iff] at one
     obtain ⟨rfl,rfl,_⟩ := one
     rcases retain with empty | ⟨same,prior,stable⟩
     · simp [empty] at keptHits

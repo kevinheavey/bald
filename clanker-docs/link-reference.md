@@ -9,7 +9,7 @@ witness participates in construction.
 
 ## Run it
 
-With Lean 4.12.0, Python 3.11+, GNU binutils and GCC on Linux x86-64,
+With Lean 4.36.0, Python 3.11+, GNU binutils and GCC on Linux x86-64,
 start at the repository root.
 
 ```sh

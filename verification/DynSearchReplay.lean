@@ -30,7 +30,7 @@ private def replay (manifest : String) : IO Unit := do
     unless paths == (order.splitOn " ").map ascii do
       throw (IO.userError s!"{manifest}: mismatched loader paths")
     let scope := scopeOf c.p.objects
-    let actual := c.p.objects.bind fun o =>
+    let actual := c.p.objects.flatMap fun o =>
       let mem := relocate scope o.mem o.rs o.src.bias (o.rs.map Request.lower)
       o.rs.map fun r => s!"word {o.src.bias} {r.site} {Elf.peek 8 mem r.site}"
     unless actual.mergeSort (· ≤ ·) == words.mergeSort (· ≤ ·) do

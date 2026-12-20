@@ -72,7 +72,7 @@ def names (words : List String) :=
 
 def index (paths : List String) (path : String) : ResultOf Nat := do
   unless path ∈ paths do throw s!"missing object {path}"
-  return paths.indexOf path
+  return paths.idxOf path
 
 private def row (f : Files) (path len : String) : ResultOf Nat := do
   let i ← index f.paths path

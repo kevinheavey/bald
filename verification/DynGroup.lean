@@ -10,13 +10,13 @@ namespace Relr.Dynamic
 open Elf
 
 def orderedObjects (files : List Dso) (order : List NameBytes) : List Dso :=
-  order.bind fun name => files.filter fun o => o.node.soname == name
+  order.flatMap fun name => files.filter fun o => o.node.soname == name
 
 /-- Hash chains determine the visit order within a library. -/
 def Dso.search (o : Dso) : List Symbol :=
   (HashIndex.order o.src.bytes o.dir.ss o.dir.ts).filterMap fun i => o.symbols[i]?
 
-def scopeOf (objs : List Dso) : List Symbol := objs.bind Dso.search
+def scopeOf (objs : List Dso) : List Symbol := objs.flatMap Dso.search
 
 abbrev Rewrites := List (NameBytes × List NameBytes)
 
@@ -115,7 +115,7 @@ theorem checked_policy {rw : Rewrites} {strict : Bool} {p : Program root libs dw
     p.strict = strict ∧ p.rewrites = rw := by
   unfold checkProgram at h
   cases m : readObject root <;> simp [m,bind,Except.bind] at h
-  cases f : readAll libs <;> simp [f,Except.bind] at h
+  cases f : readAll libs <;> simp [f] at h
   split at h <;> try contradiction
   split at h <;> try contradiction
   split at h <;> try contradiction
@@ -130,7 +130,7 @@ def Program.objects (p : Program root libs dw) := orderedObjects (p.main::p.file
 
 theorem same_machine (p : Program root libs dw) {o : Dso} (ho : o ∈ p.objects) :
     o.src.machine = root.machine ∧ (o = p.main ∨ o.src.elfType = 3) := by
-  obtain ⟨_,_,inside⟩ := List.mem_bind.mp ho
+  obtain ⟨_,_,inside⟩ := List.mem_flatMap.mp ho
   rw [← congrArg Source.machine p.rootRead]
   rcases List.mem_cons.mp (List.mem_filter.mp inside).1 with eq | mem
   · exact ⟨by rw [eq],.inl eq⟩
@@ -188,7 +188,7 @@ theorem program_sound (p : Program root libs dw) :
   refine ⟨discover_sound p.discovery,p.exactOrder,?_⟩
   intro o ho
   have valid : readyObject p.strict p.rewrites p.objects o dw := List.all_eq_true.mp p.valid o ho
-  simp only [readyObject, Bool.and_eq_true, List.all_eq_true, needs_exact] at valid
+  simp only [readyObject, Bool.and_eq_true, needs_exact] at valid
   exact ⟨indexed o,valid.1.1,valid.1.2,fun _ pm => apply_sound valid.2 _ pm⟩
 
 /-- Replay uses the mode of the certificate, including on dependency

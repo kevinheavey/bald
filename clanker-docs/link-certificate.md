@@ -238,7 +238,7 @@ outside the proof. The two ELF subsets have different placement and loader rules
 Combining their evidence does not establish a general dynamic linker.
 
 Run these commands on Linux x86-64 with the pinned Rust compiler, Kani
-0.68, Lean 4.12, GNU binutils, libxxhash.so.0 and a temporary filesystem supporting
+0.68, Lean 4.36.0, GNU binutils, libxxhash.so.0 and a temporary filesystem supporting
 execution and write leases. See [the native run](link-history.md) for
 the optional exhaustive triples and [the image suite](relr-files.md)
 for tool prerequisites.

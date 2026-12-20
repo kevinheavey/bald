@@ -105,15 +105,15 @@ theorem ranges (out : layout lld xs = some h) (mem : s ∈ xs) (yes : eligible l
 adds with wrapping semantics before clearing the alignment bits. -/
 private theorem mask {x n : Nat} (small : x < limit) :
     x &&& ((limit-1) ^^^ (2^n-1)) = x - x % 2^n := by
-  rw [limit,Nat.and_xor_distrib_left,Nat.and_pow_two_identity small,Nat.and_pow_two_is_mod]
+  rw [limit,Nat.and_xor_distrib_left,Nat.and_two_pow_sub_one_of_lt_two_pow small,Nat.and_two_pow_sub_one_eq_mod]
   have e := Nat.div_add_mod x (2^n)
   have high : x - x % 2^n = 2^n * (x / 2^n) := by omega
   rw [high]
   apply Nat.eq_of_testBit_eq
   intro i
-  have h := Nat.testBit_mul_pow_two_add (x / 2 ^ n) (Nat.mod_lt x (Nat.two_pow_pos n)) i
+  have h := Nat.testBit_two_pow_mul_add (x / 2 ^ n) (Nat.mod_lt x (Nat.two_pow_pos n)) i
   rw [e] at h
-  rw [Nat.testBit_xor,Nat.testBit_mul_pow_two,h]
+  rw [Nat.testBit_xor,Nat.testBit_two_pow_mul,h]
   by_cases low : i < n
   · simp [low,Nat.not_le_of_lt low]
   · simp [low,Nat.le_of_not_lt low]
@@ -179,9 +179,9 @@ theorem initialized (out : layout lld xs = some h) (mem : s ∈ xs) (yes : eligi
   have jm : j < (segment h).memsz := by simp only [segment,j]; omega
   have jf : j < (segment h).filesz := by simp only [segment,j]; omega
   refine ⟨jf,?_,?_⟩
-  · rw [Tls.template_exact file _ _ jm,if_pos jf]
+  · rw [Tls.template_exact file _ _ jm,ite_eq_left jf]
     simp only [segment,j,line,Nat.add_assoc]
-  · rw [Runtime.post_byte m bias _ _ jm,if_pos jf]
+  · rw [Runtime.post_byte m bias _ _ jm,ite_eq_left jf]
     simp only [segment,j]
     rw [show bias+h.vaddr+(s.addr-h.vaddr+i) = bias+s.addr+i by omega]
 
@@ -200,8 +200,8 @@ theorem zero_fill (out : layout lld xs = some h) (mem : s ∈ xs) (yes : eligibl
   · cases e : s.nobits
     · have := disk e; omega
     · rfl
-  · rw [Tls.template_exact file _ _ jm,if_neg jf]
-  · rw [Runtime.post_byte m bias _ _ jm,if_neg jf]
+  · rw [Tls.template_exact file _ _ jm,ite_eq_right jf]
+  · rw [Runtime.post_byte m bias _ _ jm,ite_eq_right jf]
 
 private theorem maximum (ns : List Nat) (start n : Nat) :
     ns.foldl max start ≤ n ↔ start ≤ n ∧ ∀ i ∈ ns, i ≤ n := by

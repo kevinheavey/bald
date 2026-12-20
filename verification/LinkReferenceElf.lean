@@ -1,3 +1,4 @@
+import IndexedList
 import LinkReferenceLayout
 import LinkReferenceStore
 import LinkAudit
@@ -42,14 +43,14 @@ def sectionCells (p name kind flags addr start size link info align stride : Nat
 
 abbrev Name := List Nat
 
-def pool (names : List Name) := 0 :: names.bind (fun n => n ++ [0])
+def pool (names : List Name) := 0 :: names.flatMap (fun n => n ++ [0])
 
 def offset (name : Name) : List Name → Nat
   | [] => 1
   | n :: ns => if n == name then 1 else n.length + 1 + offset name ns
 
 def literalCells (p : Nat) (xs : List Nat) :=
-  xs.enum.map fun (i,x) => Cell.mk (p+i) 1 x
+  xs.indexed.map fun (i,x) => Cell.mk (p+i) 1 x
 
 structure Symbol where
   name : Name
@@ -63,7 +64,7 @@ def symbolCells (names : List Name) (p : Nat) (s : Symbol) : List Cell :=
    ⟨p+8,8,s.value⟩,⟨p+16,8,s.size⟩]
 
 def labels (j : Job) : List Symbol :=
-  let placed := (slots j).enum.bind fun (i,s) =>
+  let placed := (slots j).indexed.flatMap fun (i,s) =>
     s.part.symbols.filterMap fun (sym,info) =>
       if labelMatches j s.part sym then
         some (Symbol.mk sym.name info (i+1) (s.base.address+sym.value) sym.size)
@@ -101,9 +102,9 @@ def directory (j : Job) : Directory :=
   let shoff := (sh + shstr.length + 7) / 8 * 8
   let count := secs.length + 4
   let hdr := elfHeader (target (layout j) j.start) (programs j).length shoff count
-  let ph := (programs j).enum.bind fun (i,d) => programCells (64+i*56) d
-  let rows := ordered.enum.bind fun (i,s) => symbolCells names (sy+(i+1)*24) s
-  let sections := secs.enum.bind fun (i,s) =>
+  let ph := (programs j).indexed.flatMap fun (i,d) => programCells (64+i*56) d
+  let rows := ordered.indexed.flatMap fun (i,s) => symbolCells names (sy+(i+1)*24) s
+  let sections := secs.indexed.flatMap fun (i,s) =>
     sectionCells (shoff+(i+1)*64) (offset s.part.name snames) (if s.part.zeroFill then 8 else 1)
       (s.part.flags &&& 7)
       s.base.address s.file s.part.size 0 0 (max 1 s.part.alignment) 0

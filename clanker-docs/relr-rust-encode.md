@@ -33,7 +33,7 @@ construction of the placements and the rest of layout outside the claim.
 
 ## What the extraction covers
 
-| Rust input | Lean 4.12 contract | Kernel proof |
+| Rust input | Standalone Lean contract | Kernel proof |
 | --- | --- | --- |
 | [Public encoder and driver](../crates/bald-elf-relr/src/lib.rs), [bitmap and scans](../crates/bald-elf-relr/src/window.rs), [sorted view](../crates/bald-elf-relr/src/sites.rs) | [RelrRustEncodeMir](../verification/RelrRustEncodeMir.lean) | [RelrRustEncode](../verification/RelrRustEncode.lean) |
 | [Layout decision and settled payload](../crates/bald-layout-records/src/relr.rs) | [RelrRustSettleMir](../verification/RelrRustSettleMir.lean) | [RelrRustSettle](../verification/RelrRustSettle.lean) |
@@ -82,7 +82,7 @@ big-endian target. The loader theorem uses little-endian data.
 ## Reproduction and trust boundary
 
 Run `scripts/check-relr-proof.sh` with the pinned 64-bit Rust toolchain,
-Lean 4.12.0 and executable temporary storage. It compiles the checked-in
+Lean 4.36.0 and executable temporary storage. It compiles the checked-in
 contracts and proofs and rejects unexpected axioms. [The native checks](../verification/relr_native.py)
 compare compiled Rust against [the Lean contracts](../verification/RelrNative.lean).
 The encoder checks 15 mutations including dispatch, parity, the two paired
@@ -110,7 +110,7 @@ The [Aeneas check](../scripts/check-relr-aeneas.sh) builds an independent
 proof from Rust without calling any Python MIR translator. It shares the
 [codec](../verification/RelrCodec.lean), [scan](../verification/RelrScan.lean)
 and [loader](../verification/RelrHistory.lean) specifications with the
-Lean 4.12 proofs above.
+standalone proofs above.
 
 * [RelrWindow](../verification/aeneas/RelrWindow.lean) and
   [RelrEncode](../verification/aeneas/RelrEncode.lean) prove that the

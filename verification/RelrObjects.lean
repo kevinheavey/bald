@@ -173,7 +173,7 @@ def plan (w : Nat) (inputs : List ByteArray) : Check Plan := do
   guardOk (ro.kind == 1 && ro.flags == 2 && ro.start + ro.size ≤ obj.size) "expected read-only definitions"
   for name in targets ++ contributions do
     let key := ascii name
-    let defs := files.bind fun info => info.symbols.toList.filter (fun s => s.name == key && s.sect != 0)
+    let defs := files.flatMap fun info => info.symbols.toList.filter (fun s => s.name == key && s.sect != 0)
     guardOk (defs.length == 1) "conflicting or missing definitions"
   let mut displacements := []
   for name in targets do
@@ -185,7 +185,7 @@ def plan (w : Nat) (inputs : List ByteArray) : Check Plan := do
   for input in inputs, info in files, label in contributions do
     let row ← slots w input info label displacements
     groups := row :: groups
-  return ⟨displacements, groups.reverse.join⟩
+  return ⟨displacements, groups.reverse.flatten⟩
 
 private def positions (w : Nat) (b : ByteArray) (p : Plan) : Check (Nat × (String → Nat)) := do
   let output ← readInfo w false b
@@ -290,9 +290,9 @@ theorem object_sound {b : ByteArray} {inputs : List ByteArray} {fs : List Field}
         have result := ((source_sound ha).2 bias ops perm).1
         have physicalOrder : (physical fs).Perm fs := List.mergeSort_perm _ _
         have member : s.request e.width present ∈ physical fs :=
-          physicalOrder.mem_iff.mpr (by rw [← eq]; exact List.mem_map_of_mem _ hs)
+          physicalOrder.mem_iff.mpr (by rw [← eq]; exact List.mem_map_of_mem hs)
         have norm : asRead e.width present s ∈ normalize e.width (physical fs) :=
-          List.mem_map_of_mem _ member
+          List.mem_map_of_mem member
         obtain ⟨site, count, value⟩ := slot_spec s e.width bias present
         have val := result.values _ norm
         have n := result.counts _ norm
@@ -323,7 +323,9 @@ theorem place_signature (w : Nat) (hw : w = 4 ∨ w = 8) (anchor : Nat)
       simp only [Nat.zero_add, Nat.zero_mod, Nat.sub_zero, Nat.add_mod_right] at eq
       rw [Nat.add_comm (d + addend) anchor, ← Nat.add_assoc] at eq
       simp only [Recipe.place, Slot.request, Recipe.sample, Option.map_some]
-      split <;> simp [eq]
+      have ne : (if packed && (base name + offset) % 2 == 0 then
+          Kind.implicit else Kind.explicit) ≠ Kind.fixed := by split <;> decide
+      erw [ite_eq_right ne,eq]
 
 /-- The entire comparison vector can be computed without any output
 file, using only the original input object bytes. -/

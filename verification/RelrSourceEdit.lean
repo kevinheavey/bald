@@ -64,7 +64,7 @@ private theorem make_record {f : Field} (member : f ∈ x.fields) (ptr : f.kind 
 
 theorem records_distinct (ok : Suitable d x) : (x.records.map Record.site).Nodup := by
   rw [Request.records, List.map_map]
-  exact ok.distinct.sublist ((List.filter_sublist _).map Field.site)
+  exact ok.distinct.sublist (List.filter_sublist.map Field.site)
 
 theorem target {a : Nat} (mem : a ∈ x.sites) :
     ∃ r ∈ x.records, packed r ∧ r.site = a := by
@@ -115,7 +115,7 @@ theorem unique_sites (ok : Suitable d x) :
     (canonical x.sites ++ x.rows.map Prod.fst).Nodup := by
   refine List.pairwise_append.mpr ⟨(canonical_sorted _).imp (fun h => Nat.ne_of_lt h), ?_, ?_⟩
   · rw [Request.rows, List.map_map]
-    exact (records_distinct ok).sublist ((List.filter_sublist _).map Record.site)
+    exact (records_distinct ok).sublist (List.filter_sublist.map Record.site)
   · intro a ha b hb eq
     obtain ⟨r, hr, pack, rfl⟩ := target ((canonical_mem _ _).mp ha)
     obtain ⟨row, mem, rfl⟩ := List.mem_map.mp hb
@@ -179,7 +179,7 @@ theorem candidate (ok : Suitable d x) (p : Dual.Plan) :
   have next : x.edit.next p.rela = x.rows := by
     simp [Request.edit, Dual.Edit.next, Request.rows]
   rw [Dual.candidate, next]
-  simp only [Request.edit, FileHistory.command, Decisions.predict, and_self, if_true, Decisions.patch,
+  simp only [Request.edit, FileHistory.command, Decisions.predict, and_self, ite_true, Decisions.patch,
     show targets x.records = x.sites from rfl, fit, mapped,
     show (canonical p.relr.sites).filter (fun _ => !true) = [] by simp, List.nil_append, capacity]
   split
@@ -211,12 +211,12 @@ theorem success (ok : Suitable d x) (p : Dual.Plan) :
 theorem accepted (ok : Suitable d x) (pass : (Dual.predict d p x.edit).2.ok) :
     (Dual.predict d p x.edit).1 = x.proposal p := by
   rw [admission ok p] at pass ⊢
-  exact if_pos pass
+  exact ite_eq_left pass
 
 theorem refused (ok : Suitable d x) (fail : (Dual.predict d p x.edit).2.ok = false) :
     (Dual.predict d p x.edit).1 = p := by
   rw [admission ok p] at fail ⊢
-  exact if_neg (by change (x.report p).ok = false at fail; simp [fail])
+  exact ite_eq_right (by change (x.report p).ok = false at fail; simp [fail])
 
 theorem latest_absent {rs : List Record} (a : Nat)
     (absent : a ∉ rs.map Record.site) : latest 8 a rs = none := by
@@ -244,7 +244,7 @@ private theorem action_record {a : Action} (mem : a ∈ (x.proposal p).actions) 
   rcases List.mem_append.mp mem with left | right
   · obtain ⟨v, hv, rfl⟩ := List.mem_map.mp left
     obtain ⟨r, hr, h, eq⟩ := target (x := x) ((canonical_mem _ _).mp hv)
-    exact ⟨r, hr, eq, by rw [if_pos h]⟩
+    exact ⟨r, hr, eq, by rw [ite_eq_left h]⟩
   · obtain ⟨row, member, rfl⟩ := List.mem_map.mp right
     obtain ⟨r, hr, h, rfl⟩ := residual (x := x) member
     exact ⟨r, hr, rfl, by simp [h]⟩
@@ -286,8 +286,8 @@ theorem at_field (ok : Suitable d x) (p : Dual.Plan) (anchor : Nat)
       apply Classical.byContradiction
       intro ptr
       obtain ⟨a, ha, eq⟩ := record_action (make_record hf ptr) p
-      exact List.find?_eq_none.mp h a ha ((beq_iff_eq _ _).mpr eq)
-    rw [if_pos fixed, fixed_word ok p hf fixed]
+      exact List.find?_eq_none.mp h a ha (beq_iff_eq.mpr eq)
+    rw [ite_eq_left fixed, fixed_word ok p hf fixed]
   | some a =>
     have eq : a.site = f.site := by simpa using List.find?_some h
     obtain ⟨r, hr, same, src⟩ := action_record (x := x) (p := p) (List.mem_of_find?_eq_some h)
@@ -295,7 +295,7 @@ theorem at_field (ok : Suitable d x) (p : Dual.Plan) (anchor : Nat)
     have unique : g = f := unique_at ok.distinct hg hf (same.trans eq)
     subst g
     have val : f.addend % modulus 8 = f.addend := Nat.mod_eq_of_lt (ok.bounds f hf).2
-    simp only [if_neg ptr, eq, src]
+    simp only [ite_eq_right ptr, eq, src]
     split
     · rename_i packed
       have last := latest_packed (records_distinct ok) hr packed

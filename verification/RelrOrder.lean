@@ -66,12 +66,15 @@ private theorem same_step (w : Nat) (be : Bool) {i j : State} (start : Aligned i
     Aligned a.1 b.1 ∧ a.2 = b.2 := by
   cases h with
   | absent => exact ⟨⟨rfl, rfl⟩, rfl⟩
-  | layout m n slots fit sites =>
-    simp only [attempt, place, same_all sites, canonicalEncoder, canonical_ext sites]
+  | @layout xs ys m n slots fit sites =>
+    have same : canonicalEncoder w xs = canonicalEncoder w ys :=
+      congrArg (encode w) (canonical_ext sites)
+    simp only [attempt, place, same_all sites, same]
     split
-    · split
+    · by_cases room : (canonicalEncoder w ys).length ≤ slots ∧ fit = true <;>
+        simp only [room, ite_false]
       · exact ⟨⟨rfl, rfl⟩, rfl⟩
-      · exact ⟨start, rfl⟩
+      · exact ⟨start, trivial⟩
     · exact ⟨start, rfl⟩
   | patch gone mapped cap sites =>
     simp only [attempt]

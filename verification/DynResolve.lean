@@ -92,18 +92,18 @@ private theorem singleton {α : Type} (p : α → Bool) (xs : List α) (s : α) 
       · rename_i hit
         intro eq
         obtain ⟨rfl,tail⟩ := List.cons.inj eq
-        exact ⟨hit,[],xs,rfl,by simp, List.filter_eq_nil.mp tail⟩
+        exact ⟨hit,[],xs,rfl,by simp, List.filter_eq_nil_iff.mp tail⟩
       · rename_i miss
         intro eq
         obtain ⟨hit,a,b,rfl,pre,post⟩ := ih eq
         exact ⟨hit,x::a,b,rfl,List.forall_mem_cons.mpr ⟨miss,pre⟩,post⟩
   · rintro ⟨hit,a,b,rfl,pre,post⟩
-    simp [List.filter_append, List.filter_eq_nil.mpr pre,
-      List.filter_eq_nil.mpr post, hit]
+    simp [List.filter_append, List.filter_eq_nil_iff.mpr pre,
+      List.filter_eq_nil_iff.mpr post, hit]
 
 theorem object_iff (scope : List Symbol) (ref : Symbol) (owner : NameBytes) (s : Symbol) :
     pick scope ref owner = some s ↔ ObjectWinner scope ref owner s := by
-  have direct := List.find?_eq_some (xs := scope) (p := immediate owner ref) (b := s)
+  have direct := List.find?_eq_some_iff_append (xs := scope) (p := immediate owner ref) (b := s)
   simp only [immediate_iff, Bool.not_eq_true', ← Bool.not_eq_true, immediate_iff] at direct
   have fallback := singleton (deferred owner ref) scope s
   simp only [deferred_iff] at fallback
@@ -148,16 +148,17 @@ abbrev Selected := SelectedWith false
 theorem selected_iff (dw : Bool) (scope : List Symbol) (ref s : Symbol) :
     search dw scope ref = some s ↔ SelectedWith dw scope ref s := by
   let rows := candidates scope ref
-  have hit := List.find?_eq_some (xs := rows) (p := fun s => !s.weak) (b := s)
+  have hit := List.find?_eq_some_iff_append (xs := rows) (p := fun s => !s.weak) (b := s)
   have miss := List.find?_eq_none (l := rows) (p := fun s => !s.weak)
   simp only [Bool.not_eq_true', Bool.not_not, Bool.not_eq_false] at hit miss
   cases dw with
   | false => simp [search, SelectedWith]
   | true =>
-    simp only [search, SelectedWith, if_true, Bool.true_eq_false, false_or, true_and]
+    simp only [search, SelectedWith, ite_true, Bool.true_eq_false, false_or, true_and]
     change ((rows.find? (fun s => !s.weak)).or rows.head? = some s) ↔ _
     rw [← hit, ← miss]
     cases rows.find? (fun s => !s.weak) <;> simp
+    rfl
 
 def resolveWith (dw : Bool) (scope : List Symbol) (ref : Symbol) : Option Nat :=
   if ref.bindLocal || ref.visibility != 0 then
@@ -186,14 +187,14 @@ theorem resolveWith_iff (dw : Bool) (scope : List Symbol) (ref : Symbol) (v : Na
   · have he : ¬ (ref.bindLocal = false ∧ ref.visibility = 0) := by
       rintro ⟨a,b⟩
       simp [a,b] at h
-    simp only [h, if_true, true_and, ← and_assoc, he, false_and, or_false]
+    simp only [h, ite_true, true_and, ← and_assoc, he, false_and, or_false]
     split
     · rename_i admit; simp [admit.1,admit.2]; exact eq_comm
     · rename_i fail; simp only [fail,false_and]; simp
   · obtain ⟨a,b⟩ := not_or.mp h
     have vis := Decidable.byContradiction b
-    simp only [a, vis, ne_eq, not_true_eq_false, or_self, if_false, false_and, false_or,
-      true_and, Bool.eq_false_iff.mpr a]
+    simp only [a, vis, ne_eq, not_true_eq_false,
+      true_and]
     cases search dw scope ref with
     | some s => simp; exact eq_comm
     | none => cases ref.weak <;> simp; exact eq_comm
@@ -279,7 +280,7 @@ private theorem first_provider {α β : Type} (f : α → Option β) (xs : List 
         intro eq
         exact ⟨x,[],xs,rfl,by rw [e,eq],by simp⟩
   · rintro ⟨a,b,c,rfl,sel,pre⟩
-    rw [List.filterMap_append, List.filterMap_eq_nil.mpr pre,List.filterMap_cons,sel]
+    rw [List.filterMap_append, List.filterMap_eq_nil_iff.mpr pre,List.filterMap_cons,sel]
     rfl
 
 def Offers (scope : List Symbol) (ref : Symbol) (owner : NameBytes) (s : Symbol) :=
@@ -293,10 +294,10 @@ theorem provider_iff (scope : List Symbol) (ref : Symbol) (owner : NameBytes) (s
   | none => simp
   | some t =>
     by_cases vis : externalRow t = true
-    · simp only [Option.filter,vis,if_true,Option.some.injEq]
+    · simp only [Option.filter,vis,ite_true,Option.some.injEq]
       simp [externalRow] at vis
       exact ⟨by rintro rfl; exact ⟨rfl,vis⟩, And.left⟩
-    · simp only [Option.filter,vis,if_false,reduceCtorEq,Option.some.injEq,false_iff]
+    · simp only [Option.filter,vis,ite_false,reduceCtorEq,Option.some.injEq,false_iff]
       rintro ⟨rfl,h⟩
       exact vis (by simpa [externalRow] using h)
 
@@ -320,7 +321,7 @@ theorem symbolic_priority (scope : List Symbol) (ref s : Symbol)
     Selected scope ref s := by
   apply (selected_objects _ _ _).mpr
   unfold owners
-  simp only [first, if_true]
+  simp only [first, ite_true]
   exact ⟨ref.owner,[],_,rfl,self,by simp⟩
 
 namespace ResolveExamples

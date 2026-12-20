@@ -89,7 +89,10 @@ structure Same (p q : Dual.Plan) : Prop where
 
 theorem Same.propose_eq (h : Same p q) (b : ByteArray) (d : Dual.Layouts) (j : Job) :
     propose b d p j = propose b d q j := by
-  simp only [propose,eligible,h.words]
+  have same : eligible d p = eligible d q :=
+    congrArg (fun w => eligible d {p with relr := {p.relr with words := w}}) h.words
+  unfold propose
+  rw [same]
 
 theorem Same.report_eq (h : Same p q) (x : Request) : x.report p = x.report q := by
   simp only [Request.report,h.present,h.entries]

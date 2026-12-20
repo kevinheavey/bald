@@ -93,13 +93,13 @@ theorem stream (count : Nat) (ds : List Demand) (xs : List Item) :
     | imported d =>
       obtain ⟨flags,h⟩ := stable count ds (demands xs) d
       have tail := ih (ds ++ [d])
-      rw [show run count (ds ++ [d]) = insert (run count ds) d by simp [run]] at tail
-      simp [List.filterMap_cons,emit,demands,demand,expected,tail,
+      rw [show run count (ds ++ [d]) = Layout.insert (run count ds) d by simp [run]] at tail
+      simp [emit,demands,demand,expected,tail,
         show (run count (ds ++ d::xs.filterMap demand)).rows d.key = _ from h]
     | bare k =>
       have tail := ih (ds ++ [⟨k,false⟩])
-      rw [show run count (ds ++ [⟨k,false⟩]) = insert (run count ds) ⟨k,false⟩ by simp [run]] at tail
-      simpa [emit,demands,demand,expected] using tail
+      rw [show run count (ds ++ [⟨k,false⟩]) = Layout.insert (run count ds) ⟨k,false⟩ by simp [run]] at tail
+      simpa [List.filterMap_cons,emit,demands,demand,expected] using tail
 
 variable {count : Nat} {xs : List Item}
 
@@ -118,7 +118,7 @@ private theorem fits_words (ok : ∀ x ∈ xs, admissible count x)
   obtain ⟨x,hx,h⟩ := List.mem_filterMap.mp hn
   have valid := indices count (demands xs)
   have lo := valid.lower
-  simp only [final,Mir.fits,decide_eq_true_eq] at fit
+  have limit : (run count (demands xs)).next ≤ 32768 := of_decide_eq_true fit
   cases x with
   | localSlot => simp [expected] at h; omega
   | bare => simp [expected] at h
@@ -166,7 +166,7 @@ theorem ordinal (base : Bool) (f : File) (p : Nat) (before after : List Item)
     (ok : ∀ y ∈ xs, admissible count y) (fit : Mir.fits (final count xs).next)
     (live : present count base xs) (value : expected (final count xs) x = some n) :
     (readbackAt f p (words count base xs))[1 + slots before]? = some n := by
-  rw [readback base f p ok fit,if_pos live,Nat.add_comm,List.getElem?_cons_succ]
+  rw [readback base f p ok fit,ite_eq_left live,Nat.add_comm,List.getElem?_cons_succ]
   subst xs
   rw [List.filterMap_append,
     List.getElem?_append_right (by rw [length_slots]; exact Nat.le_refl _),length_slots,
@@ -178,7 +178,7 @@ private theorem selected {d : Demand} (count : Nat) (base : Bool)
     present count base xs ∧ ∃ i, (final count xs).rows d.key =
       some (i,if strength (demands xs) d.key then 2 else 0) ∧ count + 2 ≤ i := by
   have eq := requirements count (demands xs) d.key
-  rw [if_pos (List.mem_map.mpr ⟨d,h,rfl⟩)] at eq
+  rw [ite_eq_left (List.mem_map.mpr ⟨d,h,rfl⟩)] at eq
   cases r : (run count (demands xs)).rows d.key with
   | none => simp [r] at eq
   | some pair =>
@@ -219,8 +219,8 @@ theorem bare (base : Bool) (f : File) (p : Nat) (before after : List Item)
     simp at this
   constructor
   · exact ⟨i,by simpa [strong] using row⟩
-  · rw [readback base f p ok fit,if_pos live,List.length_cons,length_slots]
-    simp [shape,slots,List.filterMap_cons,Nat.add_comm]
+  · rw [readback base f p ok fit,ite_eq_left live,List.length_cons,length_slots]
+    simp [shape,slots,Nat.add_comm]
 
 -- Two named definitions reserve indices 2 and 3. The bare demand for
 -- the first key clears its weak flag. The second bare demand is fresh

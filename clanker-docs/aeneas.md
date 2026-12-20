@@ -27,8 +27,12 @@ proof groups and Lean modules compile in parallel (respecting `import`
 edges via `scripts/aeneas-lean-parallel.py`).
 
 The generated modules stay out of Git.
-The standalone proofs and image probes use Lean 4.12 and
-the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
+The [Lean pin](../lean-toolchain) is shared by the extracted proofs,
+standalone proofs and image probes. Run `elan toolchain install "$(cat lean-toolchain)"`
+from the checkout. The three extraction scripts check this pin against
+the fork and the running compiler. The standalone suite uses the
+workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
+Lean imports the same checked-in contracts in both suites.
 
 ## Moving Kani properties to Lean
 

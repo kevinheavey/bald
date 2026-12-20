@@ -1,7 +1,7 @@
 import RelrSparseIndices
 
-/-! The iterator schedule of the sparse writer, shared by the two Lean
-versions. Keep the ordered destinations, including the reverse donor scan. -/
+/-! The iterator schedule of the sparse writer, shared by both proof suites.
+Keep the ordered destinations, including the reverse donor scan. -/
 namespace Relr.Sparse
 open Dual.Compact
 variable {α : Type}

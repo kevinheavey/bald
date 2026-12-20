@@ -42,10 +42,12 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        toolchain=$(cat lean-toolchain)
         cd "$RUNNER_TEMP/aeneas"
+        [[ $(cat backends/lean/lean-toolchain) == "$toolchain" ]]
         rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustc-dev,llvm-tools,rust-src &
         rust_pid=$!
-        elan toolchain install "$(cat backends/lean/lean-toolchain)" &
+        elan toolchain install "$toolchain" &
         lean_pid=$!
         status=0
         wait "$rust_pid" || status=$?

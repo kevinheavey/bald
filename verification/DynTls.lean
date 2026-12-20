@@ -23,9 +23,9 @@ theorem template_exact (b : ByteArray) (s : Segment) (i : Nat) (hi : i < s.memsz
     (template b s)[i]? = some (if i < s.filesz then bytes b (s.offset+i) else 0) := by
   by_cases h : i < s.filesz
   · have len : i < (read (bytes b) s.offset s.filesz).length := by simpa
-    rw [template,List.getElem?_append_left len,List.getElem?_eq_getElem len,read_at,if_pos h]
+    rw [template,List.getElem?_append_left len,List.getElem?_eq_getElem len,read_at,ite_eq_left h]
   · rw [template,List.getElem?_append_right (by simp; omega),read_length,
-      List.getElem?_replicate,if_pos (by omega),if_neg h]
+      List.getElem?_replicate,ite_eq_left (by omega),ite_eq_right h]
 
 structure Block where
   tp : Nat
@@ -71,8 +71,8 @@ private theorem found (ok : layout xs) (hx : x ∈ xs) : dtv xs x.tp x.id = some
   | cons y ys ih =>
     obtain ⟨miss,nd⟩ := List.nodup_cons.mp h
     rcases List.mem_cons.mp hx with rfl | hx
-    · simp [dtv,List.find?_cons,Block.key]
-    · have ne : (y.key == (x.tp,x.id)) = false := (beq_eq_false_iff_ne _ _).mpr fun eq =>
+    · simp [dtv,Block.key]
+    · have ne : (y.key == (x.tp,x.id)) = false := beq_eq_false_iff_ne.mpr fun eq =>
         miss (List.mem_map.mpr ⟨x,hx,eq.symm⟩)
       simp only [dtv,List.find?_cons,ne]
       exact ih hx nd
@@ -150,13 +150,13 @@ theorem isolation (ok : layout xs) (hx : x ∈ xs) (m : File) (writes : List Cha
     obtain ⟨hc,fit⟩ := valid c (by simp)
     have eq := ih (fun d hd => valid d (by simp [hd]))
     by_cases same : c.owner.key = x.key
-    · simp only [List.map_cons,List.filter_cons,same,beq_self_eq_true,if_true,List.filterMap_cons,eq]
+    · simp only [List.map_cons,List.filter_cons,same,beq_self_eq_true,ite_true,List.filterMap_cons,eq]
     · have off : Store.hit (x.base+i) c.write = none := by
         apply (miss _ _).mpr
         have := ((ok.2 c.owner hc).2 x hx).resolve_left same
         simp only [Change.write]
         omega
-      simp only [List.map_cons,List.filter_cons,(beq_eq_false_iff_ne _ _).mpr same,
-        Bool.false_eq_true,if_false,List.filterMap_cons,off,eq]
+      simp only [List.map_cons,List.filter_cons,beq_eq_false_iff_ne.mpr same,
+        Bool.false_eq_true,ite_false,List.filterMap_cons,off,eq]
 
 end Relr.Dynamic.Tls

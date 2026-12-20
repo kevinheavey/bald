@@ -52,7 +52,7 @@ private def history (input : IO.FS.Stream) (w : Nat) (big : Bool) (count : Nat) 
   for i in [:count] do
     let line ← input.getLine
     let context := s!"width {w}, big endian {big}, operation {i+1}"
-    let [op, args, payload, status, present, table, observations] := line.trim.splitOn "|"
+    let [op, args, payload, status, present, table, observations] := line.trimAscii.toString.splitOn "|"
       | throw (IO.userError s!"missing or malformed trace at {context}")
     let (cmd, touched) ← request w op (← numbers args) (← numbers payload)
     let (next, result) := attempt w big (production w) current cmd
@@ -78,7 +78,7 @@ private def history (input : IO.FS.Stream) (w : Nat) (big : Bool) (count : Nat) 
     for p in watched do
       unless plan.words p == current.image.words p && sites.count p == (if p ∈ plan.sites then 1 else 0) do
         throw (IO.userError s!"independent field prediction disagrees at {context}, site {p}")
-    let expected := watched.bind fun p => [plan.words p, sites.count p, loaded p]
+    let expected := watched.flatMap fun p => [plan.words p, sites.count p, loaded p]
     unless expected == (← numbers observations) do
       throw (IO.userError s!"different addend, visit count or loaded word at {context}")
 

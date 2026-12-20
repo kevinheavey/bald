@@ -43,7 +43,7 @@ def expected : Request → Row
 
 private theorem pack (s k : Nat) (h : k < 2^32) :
     (s <<< 32 ||| k) = s * 2^32 + k := by
-  rw [Nat.shiftLeft_eq, Nat.mul_comm s, ← Nat.mul_add_lt_is_or h]
+  rw [Nat.shiftLeft_eq, Nat.mul_comm s, ← Nat.two_pow_add_eq_or_of_lt h]
 
 theorem constructor (x : Request) :
     Mir.fields x = [(expected x).site,(expected x).info,(expected x).addend] := by
@@ -84,7 +84,7 @@ private theorem headWord {f : File} {p n v : Nat} {tail : List Nat}
   rw [List.drop_left' (read_length ..),List.drop_left' len] at rest
   rw [first]
   have hv := readSerialized 8 false [v] (by simpa using fit)
-  simp only [serialize,order, Bool.false_eq_true, if_false,List.append_nil,List.length_cons,
+  simp only [serialize,order, Bool.false_eq_true, ite_false,List.append_nil,List.length_cons,
     List.length_nil,readWords,List.take_of_length_le (Nat.le_of_eq len),List.cons.injEq] at hv
   exact ⟨hv.1,rest⟩
 
@@ -100,7 +100,7 @@ private theorem rows (b : ByteArray) (p : Nat) (xs : List Request)
     have small : (expected x).kind < 2^32 := by cases x <;> simp only [expected] <;> decide
     have info : (expected x).info < 256^8 := by unfold Row.info; omega
     rw [show 24*(x::xs).length = 8+(8+(8+24*xs.length)) by simp; omega] at physical
-    simp only [data,constructor,serialize,order,Bool.false_eq_true,if_false,
+    simp only [data,constructor,serialize,order,Bool.false_eq_true,ite_false,
       List.append_assoc,List.nil_append] at physical
     obtain ⟨h1,q⟩ := headWord physical pos
     obtain ⟨h2,q⟩ := headWord q info

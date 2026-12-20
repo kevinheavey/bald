@@ -31,7 +31,7 @@ private def named (b : ByteArray) (f : FileInfo) (sec : Section) : Except String
   let some names := f.sections[number b 62 2]? | throw "missing section names"
   need (names.kind == 3 && names.start+names.size ≤ b.size) "bad section names"
   let n ← nameAt b names (number b (number b 40 8 + 64*sec.index) 4)
-  return String.mk (n.map Char.ofNat)
+  return String.ofList (n.map Char.ofNat)
 
 private def table (f : FileInfo) : Except String Symbol := do
   let [sym] := f.symbols.toList.filter (fun s => s.name == "table".toList.map Char.toNat)
@@ -261,7 +261,7 @@ def main : IO Unit := do
   repeat
     let line ← stdin.getLine
     if line.isEmpty then break
-    let _ :: _ :: _ :: path :: args := line.trim.splitOn " " | throw (IO.userError "bad command")
+    let _ :: _ :: _ :: path :: args := line.trimAscii.toString.splitOn " " | throw (IO.userError "bad command")
     let dir : System.FilePath := path
     let v ← snapshot dir args
     match old with

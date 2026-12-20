@@ -1,3 +1,4 @@
+import IndexedList
 import Lean
 import RelrRustEditMir
 
@@ -199,7 +200,7 @@ def Block.render (i : Nat) (b : Block) : List String :=
   (b.stmts.map fun (d, op) => "        " ++ reg d ++ " = " ++ op.render ++ ";") ++
   ["        " ++ b.exit.render ++ ";", "    }"]
 
-def render (code : List Block) := (code.enum.bind fun (i, b) => b.render i)
+def render (code : List Block) := (code.indexed.flatMap fun (i, b) => b.render i)
 
 inductive Val where
   | num (x : Nat)

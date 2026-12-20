@@ -29,7 +29,7 @@ def main (options : List String) : IO Unit := do
   repeat
     let line ← input.getLine
     if line.isEmpty then break
-    let dir :: args := line.trim.splitOn " " | throw (IO.userError "missing snapshot")
+    let dir :: args := line.trimAscii.toString.splitOn " " | throw (IO.userError "missing snapshot")
     try
       pulls := pulls + (← inspect ordered dir args)
     catch e => throw (IO.userError s!"{dir}: {e}")

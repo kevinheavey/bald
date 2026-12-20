@@ -9,31 +9,31 @@ def blit : ByteArray → Nat → List Nat → Option ByteArray
   | b, _, [] => some b
   | b, p, x :: xs =>
     if h : p < b.size then
-      if x < 256 then blit (b.set ⟨p,h⟩ (.ofNat x)) (p+1) xs else none
+      if x < 256 then blit (b.set p (.ofNat x) h) (p+1) xs else none
     else none
 
 def batch : ByteArray → List Write → Option ByteArray
   | b, [] => some b
   | b, w :: ws => (blit b w.offset w.bytes).bind fun b' => batch b' ws
 
-private theorem setSize (b : ByteArray) (i : Fin b.size) (x : UInt8) :
-    (b.set i x).size = b.size := by
+private theorem setSize (b : ByteArray) (i : Nat) (x : UInt8) (h : i < b.size) :
+    (b.set i x h).size = b.size := by
   cases b
   exact Array.size_set ..
 
 private theorem setAt (b : ByteArray) (p x : Nat) (h : p < b.size) (hx : x < 256) (i : Nat) :
-    bytes (b.set ⟨p,h⟩ (.ofNat x)) i = if p = i then x else bytes b i := by
+    bytes (b.set p (.ofNat x) h) i = if p = i then x else bytes b i := by
   unfold bytes
   by_cases hi : i < b.size
-  · rw [dif_pos (by rw [setSize]; exact hi),dif_pos hi]
+  · rw [dite_eq_left (by rw [setSize]; exact hi),dite_eq_left hi]
     cases b with
     | mk a =>
-      change ((a.set ⟨p,h⟩ (UInt8.ofNat x))[i]'(by rw [Array.size_set]; exact hi)).toNat = if p = i then x else (a[i]'hi).toNat
+      change ((a.set p (UInt8.ofNat x) h)[i]'(by rw [Array.size_set]; exact hi)).toNat = if p = i then x else (a[i]'hi).toNat
       rw [Array.getElem_set]
       split
       · exact UInt8.toNat_ofNat_of_lt hx
       · rfl
-  · rw [dif_neg (by rw [setSize]; exact hi),dif_neg hi,if_neg (by omega)]
+  · rw [dite_eq_right (by rw [setSize]; exact hi),dite_eq_right hi,ite_eq_right (by omega)]
 
 private theorem blitExact (b : ByteArray) (p : Nat) (xs : List Nat) (c : ByteArray)
     (ok : blit b p xs = some c) :
@@ -59,7 +59,7 @@ private theorem blitExact (b : ByteArray) (p : Nat) (xs : List Nat) (c : ByteArr
     · simp [show ¬ p ≤ i by omega,show ¬ p+1 ≤ i by omega,show p ≠ i by omega]
     by_cases atP : i = p
     · subst i; simp [show ¬ p+1 ≤ p by omega]
-    rw [if_pos (show p+1 ≤ i by omega),if_pos (show p ≤ i by omega),if_neg (show p ≠ i by omega),
+    rw [ite_eq_left (show p+1 ≤ i by omega),ite_eq_left (show p ≤ i by omega),ite_eq_right (show p ≠ i by omega),
       show i-p = (i-(p+1))+1 by omega]
     simp
 
@@ -68,7 +68,7 @@ theorem batchExact (b : ByteArray) (ws : List Write) (c : ByteArray)
   induction ws generalizing b with
   | nil => cases ok; exact ⟨rfl,rfl⟩
   | cons w ws ih =>
-    rw [batch,Option.bind_eq_some] at ok
+    rw [batch,Option.bind_eq_some_iff] at ok
     obtain ⟨d,first,tail⟩ := ok
     obtain ⟨sd,ed⟩ := blitExact _ _ _ _ first
     obtain ⟨sc,ec⟩ := ih _ tail
@@ -84,7 +84,7 @@ private theorem blitTotal (b : ByteArray) (p : Nat) (xs : List Nat)
   | cons x xs ih =>
     rw [List.length_cons] at room
     have h : p < b.size := by omega
-    rw [blit,dif_pos h,if_pos (width x (by simp))]
+    rw [blit,dite_eq_left h,ite_eq_left (width x (by simp))]
     exact ih _ _ (by rw [setSize]; omega) (fun y hy => width y (by simp [hy]))
 
 theorem batchTotal (b : ByteArray) (ws : List Write)
@@ -96,7 +96,7 @@ theorem batchTotal (b : ByteArray) (ws : List Write)
     obtain ⟨space,width⟩ := ready w (by simp)
     obtain ⟨d,first⟩ := blitTotal b w.offset w.bytes space width
     have sd := (blitExact _ _ _ _ first).1
-    rw [batch,first,Option.some_bind]
+    rw [batch,first,Option.bind_some]
     exact ih d (by rw [sd]; exact fun x hx => ready x (by simp [hx]))
 
 end Relr.ByteStore

@@ -95,7 +95,7 @@ def publish (e : Env) (v : Val) : Nat × Option String :=
 theorem restored (e : Env) (k : String) (x : Nat) (valid : e.vma k < bound)
     (fit : x < bound) : publish e (relative e k x) = (x,some k) := by
   simp [publish,relative,owner]
-  cases h : e.lld <;> simp [h]
+  cases h : e.lld <;> simp
   unfold bound at *
   omega
 

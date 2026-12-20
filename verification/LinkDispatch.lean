@@ -96,8 +96,8 @@ theorem covered :
 /-- Compose the extracted traces. Only Some(Ok) runs the map closure.
 Some(Err) bypasses that closure by the Result::and_then contract. -/
 def run (l r : Attempt) (v : Verdict) (m : MapResult) : List (Option Event) :=
-  (Mir.mode.filter (modeMatch v)).bind fun ordinary =>
-    (Mir.complete.filter (completeMatch l r (ordinary.getLast? == some .decline))).bind fun outer =>
+  (Mir.mode.filter (modeMatch v)).flatMap fun ordinary =>
+    (Mir.complete.filter (completeMatch l r (ordinary.getLast? == some .decline))).flatMap fun outer =>
       if outer.getLast? == some .propagate then
         if ordinary.getLast? == some .success then
           (Mir.post.filter (mapMatch m)).map List.getLast?
@@ -119,8 +119,8 @@ def policy (l r : Attempt) (v : Verdict) (m : MapResult) : Event :=
 
 theorem fast_result (l r : Attempt) (v : Verdict) (m : MapResult) :
     run l r v m = [some (policy l r v m)] := by
-  simp only [run, (mode_exact v).2, complete_exact, map_exact, List.bind_singleton,
-    List.bind_cons, List.bind_nil, List.append_nil]
+  simp only [run, (mode_exact v).2, complete_exact, map_exact,
+    List.flatMap_cons, List.flatMap_nil, List.append_nil]
   cases l <;> cases r <;> cases v <;> cases m <;> decide
 
 -- Inline calls according to the FastRelinkCheck passed at each call site.
@@ -134,7 +134,7 @@ private def inlineStage : Trace → List Trace
 private def inlineExpanded (w : Trace) : List Trace :=
   if w.getLast? == some .expanded then Mir.expanded.map (w.dropLast ++ ·) else [w]
 
-def driver := (Mir.inner.bind inlineStage).bind inlineExpanded
+def driver := (Mir.inner.flatMap inlineStage).flatMap inlineExpanded
 
 def fallback : List Trace :=
   [[.fast, .none, .failure],

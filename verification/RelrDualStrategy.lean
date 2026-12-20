@@ -106,7 +106,7 @@ theorem single (static : Static d) (ok : Allowed d e) (r : Ready d p f)
     ∃ q g, attempt d flag schedule i f e = some (g,predicted.2) ∧
       Ready d q g ∧ Counter d g idx q.rela ∧ Related q predicted.1 := by
   rw [attempt, scan_exact r]
-  simp only [Option.bind_eq_bind, Option.some_bind]
+  simp only [Option.bind_eq_bind, Option.bind_some]
   rw [stage_exact r cnt]
   dsimp only
   unfold choose
@@ -129,7 +129,7 @@ theorem single (static : Static d) (ok : Allowed d e) (r : Ready d p f)
     refine ⟨_,_,?_,res.ready,count,?_⟩
     · dsimp only; rw [run]; rfl
     · change (assess d e (candidate d p e)).ok at pass
-      simp only [predict, pass, if_true]
+      simp only [predict, pass, ite_true]
       exact ⟨rfl, order_perm _ _⟩
 
 def run (d : Layouts) (strategy : Nat → File → Bool) (schedule : Scheduler) :
@@ -156,7 +156,7 @@ private theorem simulation (static : Static d) (r : Ready d p f) (cnt : Counter 
     refine ⟨u,h,?_,last,number,matchRest.packed.trans final.packed,
       matchRest.rows.trans final.rows⟩
     rw [run, first]
-    simp only [Option.bind_eq_bind, Option.some_bind, rest, reports, forecast]
+    simp only [Option.bind_eq_bind, Option.bind_some, rest, reports, forecast]
     rfl
 
 theorem Related.loaded (rel : Related q p) {bias : Nat} {ops : List Mixed.Action}

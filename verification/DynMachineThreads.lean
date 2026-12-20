@@ -236,11 +236,11 @@ theorem published (ok : Legal d cache p i cmd log u) :
   | _ => rfl
 
 theorem memory (ok : History d cache p cs es u) :
-    u.shared.mem = queue p.shared.mem (es.bind (stores cache)) := by
+    u.shared.mem = queue p.shared.mem (es.flatMap (stores cache)) := by
   induction ok with
   | done => rfl
   | more first _ ih =>
-    rw [List.bind_cons,queue_append,← published first,ih]
+    rw [List.flatMap_cons,queue_append,← published first,ih]
 
 def updates (site : Nat) (cache : Bool) (old : Bool × List Nat) :
     Log → Bool × List Nat
@@ -282,7 +282,9 @@ private theorem update (ok : Legal d cache p i cmd log u) (owned : Owned d p)
       · have sep := List.all_eq_true.mp
           (List.all_eq_true.mp (Bool.and_eq_true _ _ |>.mp safe).2 _ present) _ other
         have gap : dest+8 ≤ site ∨ site+8 ≤ dest := by
-          simpa [Runtime.Cell.size,eq,or_comm] using sep
+          have away : site+8 ≤ dest ∨ dest+8 ≤ site :=
+            of_decide_eq_true (((Bool.or_eq_true ..).mp sep).resolve_left (fun h => eq (eq_of_beq h)))
+          exact away.symm
         have h := read_disjoint p.shared.mem ⟨dest,Runtime.word x⟩ site 8 (by simpa using gap)
         simp [current,updates,launch,change,publish,eq,h]
   | _ => rfl
@@ -324,12 +326,12 @@ theorem xadd {q : Task} {e : Event} {a : Address} {r : Nat}
     | some addr =>
       cases hi : q.regs.get r with
       | none =>
-        simp only [ha,Option.bind_eq_bind,Option.some_bind] at fe
+        simp only [ha,Option.bind_eq_bind,Option.bind_some] at fe
         split at fe
         · simp [hi] at fe
         · cases fe
       | some inc =>
-        simp only [ha,Option.bind_eq_bind,Option.some_bind] at fe
+        simp only [ha,Option.bind_eq_bind,Option.bind_some] at fe
         split at fe
         · split at fe
           · simp [hi] at fe
@@ -349,12 +351,12 @@ The side conditions concern pre-step operands and write footprints.
 Neither the new value nor any thread's result is assumed. -/
 inductive Tracks (d : Domain) (cache : Bool) (addr : Nat) :
     Pool → List (Nat × Command) → List Log → Pool → Nat → Prop
-  | done (p) : Tracks d cache addr p [] [] p 0
-  | other {p t u i cmd log cs es n} (first : Legal d cache p i cmd log t)
+  | done (p : Pool) : Tracks d cache addr p [] [] p 0
+  | other {p t u : Pool} {i : Nat} {cmd : Command} {log : Log} {cs : List (Nat × Command)} {es : List Log} {n : Nat} (first : Legal d cache p i cmd log t)
       (away : ∀ w ∈ stores cache log, w.offset + w.bytes.length ≤ addr ∨ addr+8 ≤ w.offset)
       (rest : Tracks d cache addr t cs es u n) :
       Tracks d cache addr p ((i,cmd)::cs) (log::es) u n
-  | issue {p t u i e cs es n q a r} (first : Legal d cache p i .tick (.instruction e) t)
+  | issue {p t u : Pool} {i : Nat} {e} {cs : List (Nat × Command)} {es : List Log} {n q a r} (first : Legal d cache p i .tick (.instruction e) t)
       (active : p.tasks i = some q) (op : e.ins.op = .xadd a r)
       (loc : q.regs.location a = some addr) (one : q.regs.get r = some 1)
       (rest : Tracks d cache addr t cs es u n) :

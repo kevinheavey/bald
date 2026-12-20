@@ -1,3 +1,4 @@
+import IndexedList
 import DynTls
 import DynHash
 
@@ -22,7 +23,7 @@ def Module.block (m : Module) (tp : Nat) : Block :=
 def symbols (b : ByteArray) (d : DynDir) : Except String (List DynSym) := do
   let count ← hashCount b d.ss d.ts
   let syms ← readSymbols b d count
-  let ids := syms.enum.filterMap fun (i,s) => if s.shndx == 0 then none else some i
+  let ids := syms.indexed.filterMap fun (i,s) => if s.shndx == 0 then none else some i
   need (checkHashes b d.ss d.ts (syms.map DynSym.name) ids) "invalid TLS name index"
   return syms
 
@@ -31,7 +32,7 @@ private def permitted := [4,5,6,10,11,14,30,0x6ffffef5,0x6ffffffb]
 def provider (b : ByteArray) (id delta : Nat) : Except String Module := do
   let d ← readDir b
   need (d.ts.all fun t => permitted.contains t.1) "expected leaf TLS module"
-  let [(i,s)] := d.ss.enum.filter (fun x => x.2.kind == 7) | throw "expected one PT_TLS"
+  let [(i,s)] := d.ss.indexed.filter (fun x => x.2.kind == 7) | throw "expected one PT_TLS"
   let align := number b (number b 32 8 + i*56 + 48) 8
   need (align > 0 && 2^align.log2 == align &&
     s.vaddr % align == 0 && s.offset % align == 0) "unsupported TLS alignment"
@@ -51,7 +52,7 @@ structure Binding where
   deriving DecidableEq, Repr
 
 def exports (ms : List Module) : List Binding :=
-  ms.bind fun m => m.defs.map fun s => ⟨s.name,m.id,m.delta,s.value⟩
+  ms.flatMap fun m => m.defs.map fun s => ⟨s.name,m.id,m.delta,s.value⟩
 
 def lookup (ms : List Module) (n : NameBytes) :=
   (exports ms).find? fun x => x.name == n
@@ -60,10 +61,10 @@ theorem selected {ms : List Module} {n : NameBytes} {x : Binding}
     (h : lookup ms n = some x) :
     x.name = n ∧ (∃ pre post, exports ms = pre ++ x :: post ∧ ∀ e ∈ pre, e.name ≠ n) ∧
       ∃ m ∈ ms, ∃ s ∈ m.defs, s.name = n ∧ m.id = x.id ∧ m.delta = x.delta ∧ s.value = x.value := by
-  obtain ⟨eq,pre,post,ord,none⟩ := List.find?_eq_some.mp h
+  obtain ⟨eq,pre,post,ord,none⟩ := List.find?_eq_some_iff_append.mp h
   have hit := eq_of_beq eq
   have mem : x ∈ exports ms := by rw [ord]; simp
-  obtain ⟨m,hm,hm'⟩ := List.mem_bind.mp mem
+  obtain ⟨m,hm,hm'⟩ := List.mem_flatMap.mp mem
   obtain ⟨s,hs,rfl⟩ := List.mem_map.mp hm'
   exact ⟨hit,⟨pre,post,ord,by simpa using none⟩,⟨m,hm,s,hs,hit,rfl,rfl,rfl⟩⟩
 
@@ -97,7 +98,7 @@ def row (b : ByteArray) (p site index kind a : Nat) : Bool :=
   number b p 8 == site && number b (p+8) 8 == index * 2^32 + kind && number b (p+16) 8 == a
 
 private def writable (b : ByteArray) (d : DynDir) (site len : Nat) :=
-  d.ss.enum.any fun (i,s) => Mapping.hit site s && site + len ≤ s.vaddr + s.filesz &&
+  d.ss.indexed.any fun (i,s) => Mapping.hit site s && site + len ≤ s.vaddr + s.filesz &&
     (number b (number b 32 8 + i*56+4) 4).testBit 1
 
 def coherent (b : ByteArray) (p site idx a : Nat) (ref : DynSym) : Bool :=
@@ -138,13 +139,13 @@ theorem decodedAt {idx site a : Nat} {b : ByteArray} {ss : List DynSym} {ms : Li
     | some sym =>
       simp only [h,e] at ok
       by_cases valid : coherent b p site idx a ref
-      · rw [if_pos valid] at ok
+      · rw [ite_eq_left valid] at ok
         cases ok
         unfold coherent at valid
         simp only [Bool.and_eq_true,beq_iff_eq] at valid
         obtain ⟨⟨⟨⟨⟨⟨info,und⟩,vis⟩,a⟩,b'⟩,c⟩,d⟩ := valid
         exact ⟨_,ref,h,info,und,vis,e,a,b',c,d⟩
-      · rw [if_neg valid] at ok
+      · rw [ite_eq_right valid] at ok
         contradiction
 
 theorem decoded {b : ByteArray} {ss : List DynSym} {ms : List Module} {p : Nat} {g : Group}
@@ -234,7 +235,7 @@ def groups (b : ByteArray) (ms : List Module) : Except String (Checked b ms) := 
       (List.range gs.length).all (fun i => decode b syms ms (t.offset+96*i) == gs[i]?) then
     return ⟨d,syms,t,gs,hDir,hs,ht,h.1,h.2.1,by
       intro i g hg
-      have hi := List.mem_range.mpr (List.getElem?_eq_some.mp hg).choose
+      have hi := List.mem_range.mpr (List.getElem?_eq_some_iff.mp hg).choose
       exact (eq_of_beq (List.all_eq_true.mp h.2.2 i hi)).trans hg⟩
   else throw "inconsistent TLS plan"
 

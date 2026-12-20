@@ -1,3 +1,4 @@
+import IndexedList
 import DynFlowFile
 
 open Relr Relr.Dynamic Flow
@@ -26,7 +27,7 @@ private def replay (path : String) : IO Unit := do
   let provider ← IO.FS.readBinFile (path ++ "/data.so")
   let size := raw.size
   let n := rows.length*24
-  let src : Source := ⟨ByteArray.mk (Array.mkArray size 0),0,if shared == 1 then none else some [1]⟩
+  let src : Source := ⟨ByteArray.mk (Array.replicate size 0),0,if shared == 1 then none else some [1]⟩
   let cfg : Cfg := ⟨got,0,false,true,shared == 1,false,false⟩
   -- Neither surrounding region contains any TLS relocation bytes.
   let before := [Store.Write.mk 0 (Store.read (Elf.bytes raw) 0 start),
@@ -58,9 +59,9 @@ private def replay (path : String) : IO Unit := do
     let edited := raw.set! (dyn.offset+16*i+8) (UInt8.ofNat (flags+32))
     let bad ← IO.ofExcept (Mixed.image {obj.src with bytes := edited})
     ensure ((Runtime.check config bad checked.files).toOption.isNone) "accepted unknown flags"
-  ensure (group.batches.join.length == first + entries.length) "missing runtime rows"
-  for (i,e) in entries.enum do
-    let some c := group.batches.join[first+i]? | throw (IO.userError "missing runtime cell")
+  ensure (group.batches.flatten.length == first + entries.length) "missing runtime rows"
+  for (i,e) in entries.indexed do
+    let some c := group.batches.flatten[first+i]? | throw (IO.userError "missing runtime cell")
     ensure (c.site == got + e.slot) "wrong runtime site"
     let arg := 2^64 + 8*i - 4096
     let expected := (if e.kind == .desc then Runtime.word 888 else []) ++ Runtime.word arg

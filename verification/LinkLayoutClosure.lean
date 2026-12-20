@@ -102,9 +102,9 @@ private theorem fewer (p q : Field → Bool) (incl : ∀ g ∈ fs, p g = true �
     have tail := ih incl.2
     rw [List.filter_cons, List.filter_cons]
     by_cases hp : p x = true
-    · rw [if_pos hp, if_pos (incl.1 hp)]
-      exact tail.cons₂ x
-    · rw [if_neg hp]
+    · rw [ite_eq_left hp, ite_eq_left (incl.1 hp)]
+      exact tail.cons_cons x
+    · rw [ite_eq_right hp]
       split
       · exact tail.cons x
       · exact tail
@@ -136,7 +136,7 @@ private theorem count_bytes {xs ys : List Write} (sub : xs.Sublist ys) :
   induction sub with
   | slnil => exact Nat.le_refl _
   | cons _ _ ih => simp only [cost]; omega
-  | cons₂ _ _ ih => simp only [cost]; omega
+  | cons_cons _ _ ih => simp only [cost]; omega
 
 theorem minimal_cost (apart : fs.Pairwise Field.apart)
     (within : ∀ x ∈ fs, keep x = true → x.file + x.width ≤ old.size)
@@ -239,7 +239,7 @@ theorem callAt_ok (v : Valid i) {offset pc target : Nat}
     (mem : Field.mk kind (offset+1) (pc+1) target (-4) ∈ i.fields) :
     callAt i offset pc = some target := by
   have byte : (i.bytes offset : Int) = 0xe8 := literal_ok v op rfl
-  rw [callAt, if_pos (by omega)]
+  rw [callAt, ite_eq_left (by omega)]
   have d := call_ok v mem call rfl
   simp only [destination, Int.natCast_add, Int.natCast_one] at d
   rw [← show (pc : Int) + 1 + 4 = (pc : Int) + 5 by omega]

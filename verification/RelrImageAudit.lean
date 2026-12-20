@@ -60,7 +60,7 @@ private def compiler (b : ByteArray) (e : Parsed) (fs : List Field) : IO Unit :=
       throw (IO.userError "short reservation changed the checkpoint")
 
 private def verify (strict fromObjects : Bool) (line : String) : IO Snapshot := do
-  let path :: mode :: tag :: target :: data :: extra := line.trim.splitOn "|"
+  let path :: mode :: tag :: target :: data :: extra := line.trimAscii.toString.splitOn "|"
     | throw (IO.userError "malformed manifest line")
   unless ["fresh", "replaced", "initial", "fallback"].contains mode && ["0","1"].contains tag do
     throw (IO.userError s!"bad manifest at {path}")

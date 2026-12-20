@@ -91,11 +91,11 @@ theorem lookup (xs : List Row) (header : Nat) (n : NameBytes) :
   simp [atHeader]
 
 theorem shard (parts : List (List Row)) (header : Nat) :
-    atHeader parts.join header = parts.bind (fun part => atHeader part header) := by
+    atHeader parts.flatten header = parts.flatMap (fun part => atHeader part header) := by
   induction parts with
   | nil => rfl
   | cons x xs ih =>
-    simp only [List.join_cons,List.bind_cons]
+    simp only [List.flatten_cons,List.flatMap_cons]
     unfold atHeader at *
     rw [List.filter_append,List.map_append,ih]
 
@@ -104,13 +104,13 @@ names. Encountering the offset again later appends another run. -/
 def expand (run : Nat × List NameBytes) : List Row := run.2.map (run.1,·)
 
 theorem grouped (runs : List (Nat × List NameBytes)) (header : Nat) :
-    atHeader (runs.bind expand) header =
-      ((runs.filter (fun r => r.1 == header)).map Prod.snd).join := by
+    atHeader (runs.flatMap expand) header =
+      ((runs.filter (fun r => r.1 == header)).map Prod.snd).flatten := by
   induction runs with
   | nil => rfl
   | cons x xs ih =>
     obtain ⟨off,ns⟩ := x
-    rw [List.bind_cons,List.filter_cons]
+    rw [List.flatMap_cons,List.filter_cons]
     unfold atHeader at *
     rw [List.filter_append,List.map_append,ih]
     by_cases h : off = header

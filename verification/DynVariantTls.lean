@@ -51,21 +51,21 @@ theorem uniqueSlots (m : Mode) (us : List Use) (desc : Bool) :
   · exact (inventory true true us).2.1
 
 private theorem position (ks : List Key) (k : Key) (mem : k ∈ ks) :
-    ks[ks.indexOf k]? = some k ∧ offset ks k + bytesFor k ≤ total ks := by
+    ks[ks.idxOf k]? = some k ∧ offset ks k + bytesFor k ≤ total ks := by
   induction ks with
   | nil => contradiction
   | cons a as ih =>
     by_cases e : a = k
-    · simp [offset,List.indexOf_cons,e,total]
+    · simp [offset,e,total]
     · obtain ⟨idx,b⟩ := ih ((List.mem_cons.mp mem).resolve_left (Ne.symm e))
-      simp [offset,List.indexOf_cons,(beq_eq_false_iff_ne _ _).mpr e,total,Nat.add_assoc,idx] at b ⊢
+      simp [offset,List.idxOf_cons,beq_eq_false_iff_ne.mpr e,total,Nat.add_assoc,idx] at b ⊢
       exact b
 
 theorem allocated (m : Mode) (us : List Use) (u : Use) (h : u ∈ us) :
     let k := resolved us u
     let ks := cells m us k.2
     let rs := lane us k.2
-    rs[rs.indexOf k]? = some k ∧ k ∈ ks ∧
+    rs[rs.idxOf k]? = some k ∧ k ∈ ks ∧
     (assign m us k).slot + bytesFor k ≤ reserve m k.2 + total ks := by
   intro k ks rs
   have mem : k ∈ (pass us).slots := (inventory true true us).2.2.2.2.1 k |>.mpr ⟨u,h,rfl⟩

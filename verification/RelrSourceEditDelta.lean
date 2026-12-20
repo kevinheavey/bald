@@ -35,16 +35,16 @@ private theorem retained (p : Dual.Plan) (x : Request) (a : Nat) :
 
 private theorem disjoint {a : Nat} (v : Dual.Valid d p)
     (h : a ∈ canonical p.relr.sites) {r : Nat × Nat} (old : r ∈ p.rela) : a ≠ r.1 :=
-  (List.pairwise_append.mp v.unique).2.2 _ h _ (List.mem_map_of_mem _ old)
+  (List.pairwise_append.mp v.unique).2.2 _ h _ (List.mem_map_of_mem old)
 
 private theorem apart {a : Nat} (ok : Suitable d x)
     (h : a ∈ x.sites) {r : Nat × Nat} (new : r ∈ x.rows) : a ≠ r.1 :=
   (List.pairwise_append.mp (unique_sites ok)).2.2 _ ((canonical_mem _ _).mpr h) _
-    (List.mem_map_of_mem _ new)
+    (List.mem_map_of_mem new)
 
 private theorem interchange {α : Type} (a b : α → Bool) (xs : List α) :
     (xs.filter a).filter b = (xs.filter b).filter a := by
-  simp only [List.filter_filter, and_comm]
+  simp only [List.filter_filter, Bool.and_comm]
 
 theorem incoming_sites (p : Dual.Plan) (x : Request) :
     targets (incoming p x) = x.sites.filter (fun a => !keep p x a) := by
@@ -92,9 +92,9 @@ private theorem once {α : Type} [DecidableEq α] {key : α → Nat} {xs : List 
     rw [List.map_cons, List.nodup_cons] at nd
     by_cases eq : r = a
     · subst r
-      have no : a ∉ xs := fun mem => nd.1 (List.mem_map_of_mem _ mem)
-      simp [List.count_cons, ih nd.2, no]
-    · simp [List.count_cons, ih nd.2, eq, Ne.symm eq]
+      have no : a ∉ xs := fun mem => nd.1 (List.mem_map_of_mem mem)
+      simp [ih nd.2, no]
+    · simp [ih nd.2, eq, Ne.symm eq]
 
 private theorem survivors (v : Dual.Valid d p) (ok : Suitable d x) :
     (p.rela.filter (fun r => keep p x r.1)).Perm (x.rows.filter (fun r => keep p x r.1)) := by
@@ -102,8 +102,8 @@ private theorem survivors (v : Dual.Valid d p) (ok : Suitable d x) :
   have new : (x.rows.map Prod.fst).Nodup := (List.pairwise_append.mp (unique_sites ok)).2.1
   apply List.perm_iff_count.mpr
   intro row
-  rw [once (old.sublist ((List.filter_sublist _).map Prod.fst)),
-    once (new.sublist ((List.filter_sublist _).map Prod.fst))]
+  rw [once (old.sublist (List.filter_sublist.map Prod.fst)),
+    once (new.sublist (List.filter_sublist.map Prod.fst))]
   suffices eq : (row ∈ p.rela ∧ keep p x row.1) ↔ (row ∈ x.rows ∧ keep p x row.1) by
     simp only [List.mem_filter, eq]
   constructor
@@ -137,13 +137,13 @@ private theorem last_filter (k : Nat → Bool) (a : Nat) (rs : List Record) :
   | nil => simp [latest]
   | cons r rs ih =>
     cases hk : k r.site <;> cases ha : k a
-    · simp [List.filter_cons, hk, latest, ih, ha]
+    · simp [hk, latest, ih, ha]
     · have ne : r.site ≠ a := by intro eq; rw [eq, ha] at hk; contradiction
-      simp [List.filter_cons, hk, latest, ih, ha, ne]
+      simp [hk, latest, ih, ha, ne]
     · have ne : r.site ≠ a := by intro eq; rw [eq, ha] at hk; contradiction
-      simp [List.filter_cons, hk, latest, ih, ha, ne]
-      cases latest 8 a rs <;> simp [ne]
-    · simp [List.filter_cons, hk, ih, ha]
+      simp [hk, latest, ih, ha, ne]
+      cases latest 8 a rs <;> simp
+    · simp [hk, ih, ha]
 
 theorem no_packed {a : Nat} {rs : List Record} (missing : a ∉ targets rs) :
     latest 8 a rs = none := by
@@ -160,7 +160,7 @@ theorem no_packed {a : Nat} {rs : List Record} (missing : a ∉ targets rs) :
     · rename_i yes
       have packedR : packed r := by simp [packed, yes]
       exact False.elim (missing (List.mem_map.mpr
-        ⟨r, List.mem_filter.mpr ⟨List.mem_cons_self .., packedR⟩, yes.1⟩))
+        ⟨r, List.mem_filter.mpr ⟨List.mem_cons_self, packedR⟩, yes.1⟩))
     · rfl
 
 theorem same_words (ok : Suitable d x) (p : Dual.Plan) (a : Nat) :
@@ -240,7 +240,7 @@ private theorem candidate (v : Dual.Valid d p) (ok : Suitable d x) :
       (fun a => (latest 8 a (incoming p x)).getD (p.relr.words a)) = (x.proposal p).relr.words :=
     funext (same_words ok p)
   rw [Dual.candidate]
-  simp only [edit, FileHistory.command, Decisions.predict, and_self, if_true, Decisions.patch,
+  simp only [edit, FileHistory.command, Decisions.predict, and_self, ite_true, Decisions.patch,
     fit, mapped, canon, capacity, word]
   split
   · split
@@ -277,7 +277,7 @@ theorem refused (d : Dual.Layouts) (p : Dual.Plan) (x : Request)
     (fail : (Dual.predict d p (edit p x)).2.ok = false) :
     (Dual.predict d p (edit p x)).1 = p := by
   simp only [Dual.predict] at fail ⊢
-  rw [fail, if_neg (by decide)]
+  rw [fail, ite_eq_right (by decide)]
 
 theorem same (v : Dual.Valid d p) (ok : Suitable d x) :
     (Dual.predict d p (edit p x)).1.relr.words = (Dual.predict d p x.edit).1.relr.words ∧
@@ -311,7 +311,7 @@ theorem expected_perm {s t : Dual.Plan} (v : Dual.Valid d t)
       have mem := perm.mem_iff.mp (List.mem_of_find?_eq_some h)
       have site : r.site = a := by simpa using List.find?_some h
       cases k : t.actions.find? (fun r => r.site == a) with
-      | none => exact False.elim (List.find?_eq_none.mp k r mem ((beq_iff_eq _ _).mpr site))
+      | none => exact False.elim (List.find?_eq_none.mp k r mem (beq_iff_eq.mpr site))
       | some u =>
         have other : u.site = a := by simpa using List.find?_some k
         have nd : (t.actions.map Action.site).Nodup := by rw [Dual.action_sites]; exact v.unique

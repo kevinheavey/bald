@@ -170,14 +170,14 @@ theorem default_version (d : Library) (name : NameBytes) (s : Export) :
   | some v => simp
   | none =>
     cases m : marker name with
-    | none => simp [m]
+    | none => simp
     | some i =>
       cases k : d.defs.lookup (name.take i) with
-      | none => simp [m,k]
+      | none => simp [k]
       | some v =>
         by_cases e : v = s
-        · subst v; simp [m,k] <;> split <;> simp_all
-        · simp [m,k,e] <;> split <;> simp_all
+        · subst v; simp [k] <;> split <;> simp_all
+        · simp [k,e] <;> split <;> simp_all
 
 def resolve (ds : List Library) (q : Query) :=
   ds.findSome? fun d => (definition d q.name).map fun s => (d,s)
@@ -215,8 +215,8 @@ theorem lld_drops (ds : List Library) (q : Query) (m : Meta) (i : Nat)
     (weak : q.strong = false) (gone : i ∉ ds.map Library.id) :
     metadata ds q = ⟨none,q.undefType,0⟩ := by
   simp at gone
-  simp [metadata,route,Mir.route,old,policy,provider,weak,gone,missing]
-  rw [if_pos gone]
+  simp [metadata,route,Mir.route,old,policy,provider,weak,missing]
+  rw [ite_eq_left gone]
 
 theorem winner (ds : List Library) (q : Query) (d : Library) (s : Export) :
     resolve ds q = some (d,s) ↔ definition d q.name = some s ∧
@@ -271,25 +271,25 @@ def typed (q : Query) (r : Ref) :=
 theorem fallback (ds : List Library) (q : Query)
     (search : route ds q = .search) (miss : ∀ d ∈ ds, definition d q.name = none) :
     metadata ds q = ⟨none,if q.lld then q.undefType else
-      (((ds.bind Library.refs).find? (typed q)).map Ref.kind).getD q.undefType,0⟩ := by
+      (((ds.flatMap Library.refs).find? (typed q)).map Ref.kind).getD q.undefType,0⟩ := by
   have eq : (fun r : Ref => Mir.accept r.needed (r.name == q.name) r.kind) = typed q := by
     funext r
     apply Bool.eq_iff_iff.mpr; cases h : r.needed <;> simp [h,typed,Mir.accept]
   simp only [metadata,search,(absent ds q).mpr miss,Mir.hit,Option.isSome_none,
-    Bool.false_eq_true,if_false,refType,eq,Mir.refs]
+    Bool.false_eq_true,ite_false,refType,eq,Mir.refs]
   have filters (a : Bool) : ds.filter (fun _ => a) = if a then ds else [] := by
     clear search miss; induction ds with
     | nil => cases a <;> rfl
     | cons x xs ih => cases a <;> simp_all
   cases q.lld
-  · simp only [Bool.not_false,Bool.false_eq_true,if_false,if_true,filters]
+  · simp only [Bool.not_false,Bool.false_eq_true,ite_false,ite_true,filters]
     have flat : ds.findSome? (fun d => (d.refs.find? (typed q)).map Ref.kind) =
-        ((ds.bind Library.refs).find? (typed q)).map Ref.kind := by
+        ((ds.flatMap Library.refs).find? (typed q)).map Ref.kind := by
       clear search miss filters
       induction ds with
       | nil => rfl
       | cons x xs ih =>
-        rw [List.findSome?_cons,List.bind_cons,List.find?_append,ih]
+        rw [List.findSome?_cons,List.flatMap_cons,List.find?_append,ih]
         cases x.refs.find? (typed q) <;> rfl
     rw [flat]
   · simp [filters]
@@ -312,7 +312,7 @@ private theorem by_id (ds : List Library) (d : Library) (ids : (ds.map Library.i
     rcases List.mem_cons.mp mem with h | h
     · subst a; simp
     · have ne : a.id ≠ d.id := fun eq => notin (List.mem_map.mpr ⟨d,h,eq.symm⟩)
-      rw [List.find?_cons_of_neg _ (by simp [ne])]
+      rw [List.find?_cons_of_neg (by simp [ne])]
       exact ih tail h
 
 theorem requirement (ds : List Library) (q : Query) (d : Library) (s : Export)
@@ -326,7 +326,7 @@ theorem requirement (ds : List Library) (q : Query) (d : Library) (s : Export)
   have mem : d ∈ ds := by simp [order]
   have policy : Mir.version q.lld d.indirect d.copied = (q.lld || (!d.indirect && !d.copied)) := by
     cases q.lld <;> cases d.indirect <;> cases d.copied <;> rfl
-  simp only [demand,met,Option.bind_eq_bind,Option.some_bind,by_id ds d ids mem,
+  simp only [demand,met,Option.bind_eq_bind,Option.bind_some,by_id ds d ids mem,
     policy,found]
   cases s.version <;> cases q.lld <;> simp [Layout.Mir.weakImport]
 
@@ -350,7 +350,7 @@ theorem publication (ds : List Library) (q : Query) (d : Library) (s : Export)
       (readbackAt f p (words count base xs))[1+LayoutWriter.slots before]? = some i := by
   have eq : item ds q = .imported ⟨(d.id,v),q.lld && !q.strong⟩ := by
     unfold item
-    rw [requirement ds q d s ids search hit,if_pos allowed,version]
+    rw [requirement ds q d s ids search hit,ite_eq_left allowed,version]
     rfl
   exact imported base f p before after ⟨(d.id,v),q.lld && !q.strong⟩
     (by rw [eq]) ok fit
