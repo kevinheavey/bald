@@ -619,7 +619,7 @@ A fresh ext4 output on a kernel with large folios makes a useful check
 for changes to process memory policy, even if those changes save heap
 work elsewhere.
 
-## Preparing stripped ELF outputs (i9-14900K, 2026-12-20)
+## Preparing stripped ELF outputs (x86-64, 2026-12-20)
 
 A debug input can predict a multi-GiB image even with `--strip-debug`.
 Blender had 4.5 GiB of live copied sections, 4.2 GiB non-allocated.
@@ -628,7 +628,7 @@ pages for 195 ms in one trace. This ran beside the writes and often
 finished last. Skipping preparation outright slowed stripped PyTorch
 and TensorFlow by 17–19% in an exploratory six-pair run.
 
-On a hybrid x86-64 Linux host with large-folio ext4, reserve the blocks
+On x86-64 Linux with ext4, reserve the blocks
 as before but initially prepare at most 256 MiB of a fresh, stripped
 reservation of 2 GiB or more. Once COMDAT selection or GC identifies
 the live bytes, drop non-allocated sections from that estimate. Keep
@@ -677,6 +677,49 @@ relocations, both stripping modes and two AArch64 outputs. Blender,
 Clang, ClickHouse and Chromium ran their version commands, including
 ARM64 Chromium under QEMU. Clang also compiled and ran a C program.
 The shared libraries had structural and byte comparisons only.
+
+### Ordinary ext4 pages on a Ryzen 9 7950X3D
+
+The original policy required both hybrid cores and large ext4 folios.
+On Linux 6.8 the Ryzen has neither, yet it also pays to avoid faulting
+pages that the link will immediately discard. Use the existing filesystem
+probe to select the same stripped estimate on both hosts. Reused files
+still start from their previous length. The separate large-folio policy
+for faulting pages at write time is unchanged.
+
+Exploratory replay of the same C++ captures on `c26580ad43` with and
+without this change. Plain release, automatic workers, fork mode, warm
+inputs and fresh ext4 files. Each cell gives foreground medians in ms
+from four order-balanced pairs after warm-up. Changes are geometric
+means of paired time ratios with the cache off. Default uses a new
+private cache per link. All links used `--strip-debug` except the
+`--strip-all` row.
+
+| Input | Cache off | Change | Default |
+| --- | ---: | ---: | ---: |
+| Blender | 607 → 484 | -19.0% | 691 → 483 |
+| Clang | 564 → 477 | -16.2% | 541 → 489 |
+| Firefox | 979 → 717 | -25.1% | 967 → 725 |
+| ClickHouse | 943 → 763 | -17.9% | 977 → 744 |
+| PyTorch | 509 → 507 | +1.0% | 513 → 511 |
+| PyTorch, `--strip-all` | 450 → 385 | -13.0% | — |
+| Chrome | 2,225 → 2,218 | +0.7% | — |
+| TensorFlow | 2,491 → 2,409 | -3.1% | — |
+
+Blender, Clang, Firefox and ClickHouse were faster in all 32 pairs
+across the two modes. Only the cache-off Firefox and ClickHouse results
+cleared the 1% margin after Holm correction over both directions of
+the 13 comparisons. The same two cleared it when timing through exit
+of all descendants. In two separate pairs running `bald --no-fork`,
+`perf stat` counted 18%, 8%, 23% and 15% fewer minor faults. CPU time
+fell 17%, 6%, 14% and 13%. PyTorch with `--strip-debug` was within
+0.3% on both counters.
+
+All output bytes matched. Overwriting each file with 0xa5 and relinking
+restored the bytes on the same inode. This also passed on tmpfs with
+one worker for Blender, Clang and both PyTorch links. Executables ran
+their version probes and Clang compiled and ran a C program. The shared
+libraries had structural and byte checks only.
 
 ## Fresh output preparation against large folios (i9, 6.17, 2026-12-10)
 

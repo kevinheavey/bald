@@ -250,9 +250,9 @@ impl LayoutPrepopulate {
         // the file's page-cache lock: on a 96-thread EPYC that doubled
         // libmergedlo release's write (128 MiB estimates and up still gain).
         #[cfg(target_os = "linux")]
-        let streaming_supported = prepopulate_supported_on_file_system(&file);
+        let (streaming_supported, limit_stripped) = preparation_policy(&file);
         #[cfg(not(target_os = "linux"))]
-        let streaming_supported = true;
+        let (streaming_supported, limit_stripped) = (true, false);
         if !streaming_supported && (reused || !allow_tmpfs || len < 128 << 20) {
             cleanup();
             return Ok(None);
@@ -312,7 +312,7 @@ impl LayoutPrepopulate {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         let workers = compact_preparation_workers(workers, len, reused);
         // A reused output's length is already the previous image's.
-        let (limit, needs_stripped_estimate) = initial_limit(mode, reused, len, limit, || hybrid_large_folios(&file));
+        let (limit, needs_stripped_estimate) = initial_limit(mode, reused, len, limit, limit_stripped);
         let control = match grow {
             Some(file) => bald_output_populate::control::Control::growable(limit, len, file),
             None => bald_output_populate::control::Control::new(limit),
@@ -435,46 +435,36 @@ fn hold_reservation(staging: &Staging, working: &Path, file: std::fs::File, len:
 }
 
 #[cfg(target_os = "linux")]
-fn prepopulate_supported_for_type(file_system_type: FsType) -> bool {
-    file_system_type != TMPFS_MAGIC
+fn preparation_policy(file: &std::fs::File) -> (bool, bool) {
+    preparation_policy_for_type(fstatfs(file).ok().map(|fs| fs.filesystem_type()))
+}
+
+#[cfg(target_os = "linux")]
+fn preparation_policy_for_type(file_system: Option<FsType>) -> (bool, bool) {
+    // Only a known tmpfs excludes extent reservation. Limit speculative
+    // faults on ext4 with both ordinary pages (Ryzen) and large folios (i9).
+    let streaming = file_system != Some(TMPFS_MAGIC);
+    let limit_stripped = cfg!(target_arch = "x86_64") && file_system == Some(nix::sys::statfs::EXT4_SUPER_MAGIC);
+    (streaming, limit_stripped)
 }
 
 #[cfg(target_os = "linux")]
 /// Whether reserving output extents avoids eager RAM allocation and zeroing.
 pub fn prepopulate_supported_on_file_system(file: &std::fs::File) -> bool {
-    // Only a filesystem known to be tmpfs is excluded.
-    fstatfs(file).map_or(true, |fs| prepopulate_supported_for_type(fs.filesystem_type()))
+    preparation_policy(file).0
 }
 
 // Preparing 2 GiB for a stripped 530 MB image spends over 150 ms
 // truncating dirty pages on ext4. Keep the reservation, but start by
 // preparing at most the first 256 MiB. The link prices the rest after
 // COMDAT selection or section GC.
-fn initial_limit(
-    mode: StartMode,
-    reused: bool,
-    len: usize,
-    limit: usize,
-    hybrid_folios: impl FnOnce() -> bool,
-) -> (usize, bool) {
+fn initial_limit(mode: StartMode, reused: bool, len: usize, limit: usize, limit_stripped: bool) -> (usize, bool) {
     if reused {
         (len, false)
-    } else if matches!(mode, StartMode::Stripped) && len >= bald_output_populate::GROWABLE_MIN && hybrid_folios() {
+    } else if matches!(mode, StartMode::Stripped) && len >= bald_output_populate::GROWABLE_MIN && limit_stripped {
         (limit.min(256 << 20), true)
     } else {
         (limit, false)
-    }
-}
-
-fn hybrid_large_folios(file: &std::fs::File) -> bool {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
-        bald_pool_topology::linux_hybrid_host() && bald_large_folio_output::large_folios(file)
-    }
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-    {
-        let _ = file;
-        false
     }
 }
 
@@ -563,25 +553,27 @@ fn abandon(
 mod tests {
     use super::*;
     #[test]
-    fn stripped_limit_requires_a_large_fresh_reservation_on_the_measured_host() {
+    fn stripped_limit_requires_a_large_fresh_reservation() {
         let len = bald_output_populate::GROWABLE_MIN;
         let mode = StartMode::Stripped;
-        let skip = || panic!("unneeded host probe");
-        assert_eq!(initial_limit(mode, true, len, 0, skip), (len, false));
-        assert_eq!(initial_limit(mode, false, len - 1, len - 1, skip), (len - 1, false));
-        assert_eq!(initial_limit(mode, false, len, len, || false), (len, false));
-        assert_eq!(initial_limit(mode, false, len, len, || true), (256 << 20, true));
-        assert_eq!(initial_limit(mode, false, len, 0, || true), (0, true));
+        assert_eq!(initial_limit(mode, true, len, 0, true), (len, false));
+        assert_eq!(initial_limit(mode, false, len - 1, len - 1, true), (len - 1, false));
+        assert_eq!(initial_limit(mode, false, len, len, false), (len, false));
+        assert_eq!(initial_limit(mode, false, len, len, true), (256 << 20, true));
+        assert_eq!(initial_limit(mode, false, len, 0, true), (0, true));
+        assert_eq!(initial_limit(mode, false, len, 128 << 20, true), (128 << 20, true));
         for other in [StartMode::Reserved, StartMode::Deferred, StartMode::Sparse] {
-            assert_eq!(initial_limit(other, false, len, len, skip), (len, false));
+            assert_eq!(initial_limit(other, false, len, len, true), (len, false));
         }
     }
 
     #[test]
-    fn extent_reservation_skips_tmpfs() {
-        assert!(!prepopulate_supported_for_type(TMPFS_MAGIC));
-        assert!(prepopulate_supported_for_type(nix::sys::statfs::EXT4_SUPER_MAGIC)); // ext2/3/4
-        assert!(prepopulate_supported_for_type(nix::sys::statfs::XFS_SUPER_MAGIC)); // XFS
+    fn stripped_estimate_is_specific_to_ext4_on_x86_64() {
+        use nix::sys::statfs::{EXT4_SUPER_MAGIC, XFS_SUPER_MAGIC};
+        assert_eq!(preparation_policy_for_type(None), (true, false));
+        assert_eq!(preparation_policy_for_type(Some(TMPFS_MAGIC)), (false, false));
+        assert_eq!(preparation_policy_for_type(Some(XFS_SUPER_MAGIC)), (true, false));
+        assert_eq!(preparation_policy_for_type(Some(EXT4_SUPER_MAGIC)), (true, cfg!(target_arch = "x86_64")));
     }
 
     #[test]
