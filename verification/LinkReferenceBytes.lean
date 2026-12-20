@@ -93,14 +93,18 @@ theorem initialized {inputs p idx b f s} (ok : Implements j l out) (scope : Supp
     rw [show a = literal b s p.block.id i from rfl,literalByte b s _ i (by omega)] at byte
     exact ⟨v,read,by simpa [a,literal] using byte.symm⟩
 
+def ZeroStorage (l : Layout) (out : ByteArray) (p : Part) :=
+  ∀ i < p.size,
+    let addr := (atId l p.block.id).address + i
+    offsetOf (segments out) addr = none ∧ loadedByte (segments out) (bytes out) addr = some 0
+
 def Payload (r : Request) (j : Job) (l : Layout) (out : ByteArray) : Prop :=
   ∃ ms, r.members = .ok ms ∧ j.parts.map Part.block = kept j.source (oracle j.source.input) ∧
     Accounted (r.regular ++ ms) j ∧
-    ∀ p ∈ j.parts, ∃ idx b f s, Origin (r.regular ++ ms) p idx b f s ∧
+    ∀ p ∈ j.parts, (Allocated j p ∧ ZeroStorage l out p) ∨
+      ∃ idx b f s, Origin (r.regular ++ ms) p idx b f s ∧
       if p.zeroFill then
-        s.kind = 8 ∧ ∀ i < p.size,
-          let addr := (atId l p.block.id).address + i
-          offsetOf (segments out) addr = none ∧ loadedByte (segments out) (bytes out) addr = some 0
+        s.kind = 8 ∧ ZeroStorage l out p
       else Initialized j l out p idx b f s
 
 theorem payload {r : Request} (read : prepare r = .ok j)
@@ -108,7 +112,11 @@ theorem payload {r : Request} (read : prepare r = .ok j)
   obtain ⟨ms,archive,plan,complete,origin⟩ := prepared read
   refine ⟨ms,archive,plan,complete,?_⟩
   intro p m
-  obtain ⟨idx,b,f,s,src⟩ := origin p m
+  rcases origin p m with common | ⟨idx,b,f,s,src⟩
+  · refine .inl ⟨common,fun _ hi => zero_loaded ok m ?_ hi⟩
+    obtain ⟨_,_,rfl⟩ := common
+    rfl
+  right
   refine ⟨idx,b,f,s,src,?_⟩
   split
   · rename_i z

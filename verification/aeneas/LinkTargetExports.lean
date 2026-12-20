@@ -28,10 +28,10 @@ def Matches (q : Query) (s g : Sym) : Prop :=
 theorem from_image {s g : Sym} {q : Query} {spelling : Bytes} {sym row : Objects.Symbol}
     {d : Defn} {l : Layout} (input : SameSymbol s spelling sym)
     (global : sym.binding ≠ 0) (regular : sym.kind ≤ 2)
-    (sect : sym.sect = shnAbs ∨ sym.sect < 0xff00)
+    (sect : sym.sect = shnAbs ∨ sym.sect = shnCommon ∨ sym.sect < 0xff00)
     (image : SameSymbol g spelling row) (kind : row.kind ≤ 2)
     (addr : row.value = target l d) (size : row.size = d.size)
-    (match' : Matches q s g) : Source q s l (some d) := by
+    (storage : s.shndx ≠ 65522#u32) (match' : Matches q s g) : Source q s l (some d) := by
   have address := image.value.trans addr
   have length := image.size.trans size
   unfold Matches at match'
@@ -40,7 +40,8 @@ theorem from_image {s g : Sym} {q : Query} {spelling : Bytes} {sym row : Objects
     exact .absolute _ sh ((congrArg UScalar.val match'.1).trans address)
       ((congrArg UScalar.val match'.2).trans length)
   rename_i normal
-  have limit := sect.resolve_left (fun abs => normal (UScalar.eq_of_val_eq (input.sect.trans abs)))
+  have tagged := sect.resolve_left (fun abs => normal (UScalar.eq_of_val_eq (input.sect.trans abs)))
+  have limit := tagged.resolve_left (fun com => storage (UScalar.eq_of_val_eq (input.sect.trans com)))
   have ty := input.header.2.1.trans_le regular
   have external' : External s := by
     refine ⟨ordinary_of_bounds (input.sect.trans_lt limit) (by omega),?_,?_⟩
@@ -73,7 +74,7 @@ theorem global_bytes {r : Request} {j : Job} {out : ByteArray} {a : Site} {k : N
       t.firstGlobal ≤ i ∧ Reads out t.decoded i g spelling ∧
       g.value.val = target (layout j) d ∧ g.size.val = d.size ∧
       ∀ (bindings : Query) (u : Use), let q := { bindings with key := spelling }
-        Matches q s g → u.operand = operand (layout j) p.size a → u.context.pie = false →
+        s.shndx ≠ 65522#u32 → Matches q s g → u.operand = operand (layout j) p.size a → u.context.pie = false →
         (u.kind = .size32 → u.context.lld = false) → u.buffer.val.length + 8 ≤ Std.Usize.max →
         Stores out (layout j) a q s u := by
   obtain ⟨ms,p,idx,b,f,sec,pos,sym,i,row,archive,mem,src,table,real,slot,
@@ -93,7 +94,7 @@ theorem global_bytes {r : Request} {j : Job} {out : ByteArray} {a : Site} {k : N
   rw [win] at agree
   refine ⟨ms,p,idx,b,f,sec,pos,s,spelling,i,g,archive,mem,src,real,read,
     by rw [same.spelling,nm],owner,add,first,lookup',image.value.trans addr,image.size.trans size,?_⟩
-  intro bindings u q match' args fixed mode small
-  exact agree q s u (from_image same bind ty sect image kind addr size match') args fixed mode small
+  intro bindings u q storage match' args fixed mode small
+  exact agree q s u (from_image same bind ty sect image kind addr size storage match') args fixed mode small
 
 end LinkReference.Binding

@@ -41,16 +41,22 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
         rw [← (layout_exact j).1]
         exact List.mem_map_of_mem mem
       obtain ⟨_,_,_,_,parts⟩ := prepared ok
-      obtain ⟨_,_,_,_,_,read,_,_,_,_,_,⟨_,parsed,real⟩,_⟩ := parts _ part
-      rw [(part_labels (tables read) real).2] at atSym
-      obtain ⟨n,row⟩ := List.mem_iff_getElem?.mp (List.mem_filter.mp atSym).1
-      rw [Array.getElem?_toList] at row
-      have ordinary := ((declarations parsed).bounds n sym row).1.resolve_left global
+      have ordinary : (sym.binding = 1 ∨ sym.binding = 2) ∧ sym.kind ≤ 2 := by
+        rcases parts _ part with ⟨c,_,eq⟩ | ⟨_,_,_,_,_,read,_,_,_,_,_,⟨_,parsed,real⟩,_⟩
+        · rw [eq] at atSym
+          obtain rfl := List.mem_singleton.mp atSym
+          change (17 / 16 = 1 ∨ 17 / 16 = 2) ∧ 17 % 16 ≤ (2:Nat)
+          decide
+        rw [(part_labels (tables read) real).2] at atSym
+        obtain ⟨n,row⟩ := List.mem_iff_getElem?.mp (List.mem_filter.mp atSym).1
+        rw [Array.getElem?_toList] at row
+        have info := ((declarations parsed).bounds n sym row).1.resolve_left global
+        exact ⟨info.1.1,info.2⟩
       simp only [labelMatches,beq_iff_eq,ite_eq_right global,Option.any_eq_true,
         Bool.and_eq_true] at matched
       obtain ⟨d,win,⟨⟨⟨id,value⟩,size⟩,weak⟩,kind⟩ := matched
       refine ⟨d,win,?_,size.symm,weak.symm,ordinary.2,Nat.succ_ne_zero _,kind.symm,
-        ordinary.1.1,.inr ⟨i,?_,rfl⟩⟩
+        ordinary.1,.inr ⟨i,?_,rfl⟩⟩
       · change t.base.address + sym.value = _
         rw [target,id,address file.2.placed mem,value]
       · rw [List.getElem?_map,List.mk_mem_indexed_iff_getElem?.mp slot,id]

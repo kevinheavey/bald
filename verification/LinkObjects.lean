@@ -34,10 +34,12 @@ structure Part where
   labels : List Symbol
 
 def shnAbs := 0xfff1
+def shnCommon := 0xfff2
 
 def fromSymbol (file i : Nat) (sym : Symbol) : Defn :=
   let k := if sym.binding = 0 then localKey file i else key sym.name
-  ⟨k,file*65536+sym.sect,sym.value,sym.binding == 2,sym.size,sym.kind⟩
+  ⟨k,file*65536+sym.sect,sym.value,sym.binding == 2,sym.size,sym.kind,
+    if sym.sect == shnCommon then some sym.name else none⟩
 
 /-- A non-file SHN_ABS symbol retains a file-qualified identity for
 winner selection and a zero base for address arithmetic. -/
@@ -190,6 +192,10 @@ def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × S
   let weak := sym.binding == 2
   if sym.sect == 0 then return (none,some ⟨k,weak⟩)
   if mode == .reference && sym.sect == shnAbs then return (some defn,none)
+  if mode == .reference && sym.sect == shnCommon then
+    need (sym.binding == 1 && sym.kind == 1 && sym.size > 0 &&
+      sym.value > 0 && 4096 % sym.value == 0) "unsupported COMMON declaration"
+    return (some defn,none)
   let some sec := f.sections[sym.sect]? | throw "bad definition section"
   need (sym.value + sym.size ≤ sec.size) "out-of-section symbol"
   return (some defn,none)
@@ -276,7 +282,7 @@ structure Assignment where
   value : Nat
 
 def Assignment.defn (a : Assignment) : Defn :=
-  ⟨key a.name.bytes,0,a.value,false,0,0⟩
+  ⟨key a.name.bytes,0,a.value,false,0,0,none⟩
 
 structure LinkOptions where
   start : SymbolName := defaultEntry
@@ -289,13 +295,24 @@ def LinkOptions.legacy (setting : Option Nat) : LinkOptions :=
 
 /-- Model assignments and required names before archive extraction.
 The history checker has its own fixed input profile and file numbering. -/
+def LinkOptions.command (opt : LinkOptions) : Object :=
+  let defs := opt.definitions.map Assignment.defn
+  let refs := (opt.start :: opt.forced).map fun n => Ref.mk (key n.bytes) false
+  ⟨[],defs,refs,none⟩
+
 def LinkOptions.extra (opt : LinkOptions) (mode : ReadMode) : List Object :=
   let defs := opt.definitions.map Assignment.defn
   match mode with
-  | .reference =>
-    let refs := (opt.start :: opt.forced).map fun n => Ref.mk (key n.bytes) false
-    [⟨[],defs,refs,none⟩]
+  | .reference => [opt.command]
   | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none⟩]
+
+/-- The synthetic file containing the command roots owns separate BSS
+storage for each winning tentative definition. The reserved section
+index keeps these IDs distinct from input sections and absolute bases. -/
+def commonPart (opt : LinkOptions) (c : Common) : Part :=
+  let label : Symbol := ⟨c.name,shnCommon,17,0,0,c.size⟩
+  ⟨⟨opt.command,c.defn.sectionId,[],false⟩,c.size,3,true,
+    ".bss".toList.map Char.toNat,c.alignment,[label]⟩
 
 structure Job where
   source : Source
@@ -303,6 +320,9 @@ structure Job where
   start : Defn
   options : LinkOptions
   absolute : List Absolute
+
+def Allocated (j : Job) (p : Part) : Prop :=
+  ∃ c ∈ allocations (unmasked j.source.input), p = commonPart j.options c
 
 def Job.absoluteIds (j : Job) :=
   (j.options.definitions.map (fun _ => 0) ++ j.absolute.map (fun a : Absolute => a.defn.sectionId)).eraseDups
@@ -320,7 +340,8 @@ def decodeWith (reg arc : List ByteArray) (opt : LinkOptions) (mode : ReadMode) 
   need (mode == .reference || i.archive.all fun o => !o.defs.isEmpty) "empty archive index member"
   let absolute := (units.flatMap UnitFile.absolute).filter fun a =>
     decide (lookup i a.defn.key = some a.defn)
-  return (i, units.flatMap UnitFile.parts, absolute)
+  let storage := (allocations (unmasked i)).map (commonPart opt)
+  return (i, units.flatMap UnitFile.parts ++ storage, absolute)
 
 def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode := .certificate) :=
   decodeWith reg arc (.legacy setting) mode

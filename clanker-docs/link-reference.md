@@ -91,7 +91,8 @@ explicit placement witness, independently of symbol table recovery.
   account for **every byte** of every retained section. Both start
   with the request's input files, including physical archive members.
   [Origin](../verification/LinkReferenceOrigin.lean) relates each retained
-  part to an input section. In the other direction, every nonempty
+  part to an input section or a synthesized COMMON allocation. In the
+  other direction, every nonempty
   allocated section enters the plan before archive, COMDAT and GC
   selection. [Rows](../verification/LinkReferenceRows.lean) relates
   symbolic fields in order to 24-byte RELA records in that input file.
@@ -119,6 +120,15 @@ explicit placement witness, independently of symbol table recovery.
   archive member, or a command-line assignment. The input order and
   extraction order may differ. `size_origin` relates the loaded SIZE
   field to the actual eight-byte `st_size` of that winner.
+* [common_resolution and common_storage](../verification/LinkReferenceCommon.lean)
+  cover tentative definitions. A real strong definition wins, otherwise
+  COMMON takes precedence over weak definitions. After archive and COMDAT
+  selection, [maxima](../verification/LinkResolveCommon.lean) identifies
+  the largest size and strictest alignment separately. They can come
+  from different objects. Each live allocation occupies writable,
+  zero-initialized memory at an address meeting every contributing
+  request. GC can discard an unused allocation. SIZE relocations and
+  the output symbol table use the winning size.
 * [command_root and command_row](../verification/LinkReferenceCommands.lean)
   prove that every required name selects a definition, keeps its section
   or absolute value and has a corresponding output row. `entry_origin`
@@ -239,7 +249,9 @@ and gives its exact bytes at the virtual address.
 connect that result to two freshly generated Rust functions.
 
 1. Fold [select](../crates/bald-resolve-binding/src/lib.rs) over all the
-   surviving definitions of this name in effective load order. Each call
+   surviving definitions of this name in effective load order. Lean
+   first replaces surviving COMMON requests with their effective
+   allocation, if any. Each call
    receives the previous call's returned `Global`. The result agrees
    with first strong or first weak, including the duplicate diagnostic.
 2. Index the target table by the symbol ID in that final Rust state.
@@ -339,6 +351,9 @@ bytes on either side of the field.
   in the static case above, the store agrees with the mapped bytes and
   preserves the rest of an arbitrary section buffer. Lean supplies the
   table iteration and constructs the target array for one field.
+  An undefined reference can resolve to a retained COMMON allocation.
+  For a relocation against an input symbol still marked `SHN_COMMON`,
+  the generated resolver declines the repair before writing anything.
 * [Source](../verification/aeneas/LinkTargetSource.lean) states the
   remaining correspondence for ordinary successful uses. A local or
   section symbol needs its section base in the address array. For a
@@ -402,6 +417,7 @@ The input profile covers regular ELF64 little-endian relocatables,
 nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 `.bss` NOBITS and dotted subsections, local and section-symbol references,
 default-visible global and weak references, absolute definitions,
+nonempty global `STT_OBJECT` COMMON declarations,
 COMDAT, GNU section retention, optional section GC, and x86-64 RELA types 64, PC32, PLT32,
 PC64, 32, 32S, SIZE32 and SIZE64. It requires a defined entry, resolved strong
 references, alignment dividing 4096 and an ELF program table fitting
@@ -410,7 +426,8 @@ The reference accepts whole fixed-width units without relocations.
 String sequences must end in a zero code unit of width 1, 2, 4 or 8.
 The external audit requires these contributions to survive intact.
 The optional archive uses the checked
-[GNU index reader](../verification/LinkAr.lean).
+[GNU index reader](../verification/LinkAr.lean). By default a COMMON
+declaration supplies a name and does not request an archive upgrade.
 
 The proofs use the little-endian integer reader, ABI relocation
 codes and decoding of GNU index numbers and filenames. They check

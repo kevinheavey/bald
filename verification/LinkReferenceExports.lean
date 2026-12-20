@@ -17,6 +17,23 @@ theorem assignment_base {v : Assignment} (h : v ∈ j.options.definitions) : 0 �
   rw [Job.absoluteIds,List.mem_eraseDups]
   exact List.mem_append_left _ (List.mem_map.mpr ⟨v,h,rfl⟩)
 
+theorem common_part (ok : prepare r = .ok j) {l} (model : Implements j l out)
+    {c : Common} (live : c ∈ allocations (unmasked j.source.input)) (retained : Retained j c.defn.sectionId) :
+    commonPart j.options c ∈ j.parts := by
+  rcases retained with zero | ⟨p,m,id⟩ | ⟨a,m,id⟩
+  · simp [Common.defn] at zero
+  · obtain ⟨_,_,_,_,parts⟩ := prepared ok
+    rcases parts p m with ⟨x,alloc,rfl⟩ | ⟨_,_,_,_,src⟩
+    · rw [← common_unique ok alloc live id]
+      exact m
+    have range := ordinary_slot src
+    simp only [id,Common.defn] at range
+    omega
+  · obtain ⟨⟨_,_,_,_,_,_,_,_,_,abs,_,eq⟩,_⟩ := absolute_target ok model m
+    rw [eq] at id
+    simp only [fromSymbol,abs,shnAbs,Common.defn] at id
+    omega
+
 theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
     (retained : Retained j d.sectionId) (ext : external k) (win : lookup j.source.input k = some d) :
     ∃ s ∈ labels j, key s.name = k ∧ s.decoded.binding ≠ 0 ∧ s.decoded.kind ≤ 2 ∧
@@ -24,13 +41,36 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
   have model := implements file (supported ok)
   obtain ⟨id,origin⟩ := winner_origin ok win
   rcases origin with ⟨v,assigned,rfl⟩ | ⟨ms,archive,idx,b,f,i,sym,pos,read,raw,row,
-      _,yes,bounds,span,rfl⟩
+      _,yes,bounds,span,rfl⟩ | ⟨c,live,rfl⟩
   · have assign : v ∈ j.options.definitions := by rwa [options_eq ok]
     have zero := assignment_base assign
     refine ⟨assignedLabel v,List.mem_append_right _ (List.mem_map_of_mem assign),id,
       by change (16:Nat) / 16 ≠ 0; decide,by change (16:Nat) % 16 ≤ 2; decide,?_,rfl⟩
     change v.value = (atId (layout j) 0).address + v.value
     rw [model.1.2.1.1 _ zero,Nat.zero_add]
+  case inr.inr =>
+    have name := (common_name ok live).1
+    change c.key = k at id
+    have mem := common_part ok model live retained
+    rw [← (layout_exact j).1] at mem
+    obtain ⟨t,slot,same⟩ := List.mem_map.mp mem
+    obtain ⟨n,atSlot⟩ := List.mem_iff_getElem?.mp slot
+    let sym : Objects.Symbol := ⟨c.name,shnCommon,17,0,0,c.size⟩
+    have label : sym ∈ t.part.labels := by rw [same]; exact List.mem_singleton_self _
+    refine ⟨⟨c.name,17,n+1,t.base.address+0,c.size⟩,
+      List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
+        ⟨(n,t),List.mk_mem_indexed_iff_getElem?.mpr atSlot,List.mem_filterMap.mpr ⟨sym,label,?_⟩⟩)),
+      name.trans id,by change (17:Nat) / 16 ≠ 0; decide,by change (17:Nat) % 16 ≤ 2; decide,?_,rfl⟩
+    · have test : labelMatches j t.part sym := by
+        unfold labelMatches
+        rw [same]
+        simp [sym,Objects.Symbol.binding,Objects.Symbol.kind,name,id,win,commonPart,Common.defn]
+      simp only [test,ite_true]
+      rfl
+    · have placed := address file.2.placed slot
+      rw [same] at placed
+      change t.base.address+0 = (atId (layout j) (commonPart j.options c).block.id).address + 0
+      rw [placed]
   have global : sym.binding ≠ 0 := by
     intro loc
     simp only [fromSymbol,loc,ite_true] at id
@@ -92,7 +132,7 @@ theorem external_origin (ok : prepare r = .ok j) (file : Executable j out)
     ∃ ms p idx b f sec pos sym i exported, let t := outputTables j
       r.members = .ok ms ∧ p ∈ j.parts ∧ Origin (r.regular ++ ms) p idx b f sec ∧
       Tables b f ∧ Rela b f sec pos ∧ f.symbols[number b (pos+12) 4]? = some sym ∧
-      sym.binding ≠ 0 ∧ sym.kind ≤ 2 ∧ (sym.sect = shnAbs ∨ sym.sect < 0xff00) ∧
+      sym.binding ≠ 0 ∧ sym.kind ≤ 2 ∧ (sym.sect = shnAbs ∨ sym.sect = shnCommon ∨ sym.sect < 0xff00) ∧
       a.owner = p.block.id ∧ a.addend = signed64 (number b (pos+16) 8) ∧ key sym.name = k ∧
       t.decoded.symbols[i]? = some exported ∧ t.firstGlobal ≤ i ∧ sym.name = exported.name ∧
       exported.binding ≠ 0 ∧ exported.kind ≤ 2 ∧
@@ -112,11 +152,12 @@ theorem external_origin (ok : prepare r = .ok j) (file : Executable j out)
   refine ⟨ms,p,idx,b,f,sec,pos,sym,i,exported,archive,mem,src,table,real,row,
     global,(bounds.1.resolve_left global).2,?_,owner,add,nm.symm,slot,first,?_,binding,ty,addr,size⟩
   · by_cases zero : sym.sect = 0
-    · exact .inr (by rw [zero]; decide)
+    · exact .inr (.inr (by rw [zero]; decide))
     have defn : defines f sym := by simp [defines,global,zero]
-    rcases (bounds.2 defn).2.2 with abs | ⟨s,atSec,_⟩
+    rcases (bounds.2 defn).2.2 with abs | ⟨s,atSec,_⟩ | ⟨tag,_⟩
     · exact .inl abs
-    exact .inr (Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose table.2.1)
+    · exact .inr (.inr (Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose table.2.1))
+    exact .inr (.inl tag)
   · obtain ⟨_,_,_,_,_,_,_,_,small⟩ := table.symbol row
     obtain ⟨_,_,_,_,_,_,_,_,small'⟩ := (tables (readback ok file)).symbol slot
     exact key_unique small small' (nm.symm.trans keyed.symm)

@@ -57,9 +57,13 @@ theorem local_winner (ok : prepare r = .ok j) {ms : List ByteArray} {idx i : Nat
   cases sameFile
   have small := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp slot).choose defs.count
   obtain ⟨identity,origin⟩ := winner_origin ok win
-  rcases origin with ⟨v,_,eq⟩ | ⟨ms',archive',n,bytes,g,m,s,origin,parsed,table,row,limit,yes,bounds,_,eq⟩
+  rcases origin with ⟨v,_,eq⟩ | ⟨ms',archive',n,bytes,g,m,s,origin,parsed,table,row,limit,yes,bounds,span,eq⟩ |
+      ⟨c,live,rfl⟩
   · subst d
     exact False.elim (separate_names v.name.small idx i identity)
+  case inr.inr =>
+    obtain ⟨key,smallName⟩ := common_name ok live
+    exact False.elim (separate_names smallName idx i (key.trans identity))
   rw [archive] at archive'
   cases archive'
   subst d
@@ -73,7 +77,9 @@ theorem local_winner (ok : prepare r = .ok j) {ms : List ByteArray} {idx i : Nat
     cases read
     rw [row] at slot
     cases slot
-    exact ⟨rfl,loc,yes,(bounds.2 yes).2⟩
+    refine ⟨rfl,loc,yes,(bounds.2 yes).2.1,span.imp_right ?_⟩
+    rintro ⟨sec,atRow,_,within⟩
+    exact ⟨sec,atRow,within⟩
   · obtain ⟨_,_,_,_,_,_,_,_,short⟩ := table.symbol row
     exact False.elim (separate_names short idx i identity)
 
@@ -96,7 +102,9 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
   · obtain ⟨_,loaded,_,_,parts⟩ := prepared ok
     rw [archive] at loaded
     cases loaded
-    obtain ⟨n,src,g,s,origin⟩ := parts p m
+    rcases parts p m with ⟨c,_,rfl⟩ | ⟨n,src,g,s,origin⟩
+    · simp only [commonPart,Common.defn] at id
+      omega
     obtain ⟨si,sectionSlot⟩ := List.mem_iff_getElem?.mp origin.2.2.1
     rw [Array.getElem?_toList] at sectionSlot
     have table := tables origin.2.1
@@ -179,7 +187,7 @@ theorem local_origin (ok : prepare r = .ok j) (file : Implements j l out)
       exact .inr ⟨positive,lim,lt⟩
 
 private theorem original_slot {inputs p idx b f sec} (origin : Origin inputs p idx b f sec) :
-    sec.index < 65536 ∧ f.sections[sec.index]? = some sec := by
+    sec.index < 0xff00 ∧ f.sections[sec.index]? = some sec := by
   obtain ⟨i,row⟩ := List.mem_iff_getElem?.mp origin.2.2.1
   rw [Array.getElem?_toList] at row
   have raw := tables origin.2.1
@@ -188,11 +196,35 @@ private theorem original_slot {inputs p idx b f sec} (origin : Origin inputs p i
   rw [eq]
   exact ⟨by omega,row⟩
 
+theorem common_unique {c t : Common} (ok : prepare r = .ok j)
+    (left : c ∈ allocations (unmasked j.source.input))
+    (right : t ∈ allocations (unmasked j.source.input))
+    (same : c.defn.sectionId = t.defn.sectionId) : c = t := by
+  have keyEq : c.key = t.key := by simp only [Common.defn] at same; omega
+  obtain ⟨l,sl⟩ := common_name ok left
+  obtain ⟨r',sr⟩ := common_name ok right
+  have eq := key_unique sl sr (l.trans (keyEq.trans r'.symm))
+  exact (allocation_iff.mp left).2.2.trans
+    (by rw [keyEq,eq];exact (allocation_iff.mp right).2.2.symm)
+
+theorem ordinary_slot {inputs p idx b f sec} (origin : Origin inputs p idx b f sec) :
+    p.block.id % 65536 < 0xff00 := by
+  have bound := (original_slot origin).1
+  rw [origin.2.2.2.1]
+  omega
+
 theorem part_unique (ok : prepare r = .ok j) {p q : Part} (left : p ∈ j.parts)
     (right : q ∈ j.parts) (same : p.block.id = q.block.id) : p = q := by
   obtain ⟨_,_,_,_,parts⟩ := prepared ok
-  obtain ⟨i,b,f,s,one⟩ := parts _ left
-  obtain ⟨n,c,g,t,two⟩ := parts _ right
+  rcases parts _ left with ⟨x,l,rfl⟩ | ⟨i,b,f,s,one⟩ <;>
+    rcases parts _ right with ⟨y,r',rfl⟩ | ⟨n,c,g,t,two⟩
+  · rw [common_unique ok l r' same]
+  · have := ordinary_slot two
+    simp only [commonPart,Common.defn] at same
+    omega
+  · have := ordinary_slot one
+    simp only [commonPart,Common.defn] at same
+    omega
   obtain ⟨l,slot⟩ := original_slot one
   obtain ⟨r',slot'⟩ := original_slot two
   rw [one.2.2.2.1,two.2.2.2.1] at same

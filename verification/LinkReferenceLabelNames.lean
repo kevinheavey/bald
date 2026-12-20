@@ -1,4 +1,5 @@
 import LinkReferenceConstants
+import LinkReferenceWinners
 import LinkReferenceTables
 import LinkReferencePool
 
@@ -42,7 +43,15 @@ theorem part_names {r : Request} {j : Job} (ok : prepare r = .ok j) :
     ∀ p ∈ j.parts, PartNames p := by
   obtain ⟨_,_,_,_,parts⟩ := prepared ok
   intro p m
-  obtain ⟨_,_,_,_,_,file,_,_,_,_,_,⟨_,_,raw⟩,_⟩ := parts p m
+  rcases parts p m with ⟨c,mem,rfl⟩ | ⟨_,_,_,_,_,file,_,_,_,_,_,⟨_,_,raw⟩,_⟩
+  · obtain ⟨_,_,_,_,_,_,_,_,_,_,sym,_,_,raw,slot,_,_,_,_,_,_,_,name⟩ := common_origin ok mem
+    obtain ⟨_,_,_,_,_,_,_,row,_⟩ := raw.symbol slot
+    refine ⟨by change 0 ∉ ".bss".toList.map Char.toNat; decide,?_⟩
+    intro s label
+    obtain rfl := List.mem_singleton.mp label
+    change 0 ∉ c.name
+    rw [← name]
+    exact no_nul row.2.1
   exact (part_labels (tables file) raw).1
 
 theorem slot_names {r : Request} {j : Job} (ok : prepare r = .ok j) {s : Slot}

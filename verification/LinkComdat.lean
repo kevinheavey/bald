@@ -206,13 +206,13 @@ theorem discarded_mask (i : Input) (key : Nat → Mir.Key)
   rw [mask_exact key _ distinct count route sizes bounds shards order, discarded_eq]
   simp [discarded]
 
-def survivors (i : Input) := ((select i).flatMap Object.defs).filter fun d =>
+def survivors (i : Input) := normalizeDefs <| ((select i).flatMap Object.defs).filter fun d =>
   !(discardedMir i).contains d.sectionId
 
 def rows (i : Input) (k : Nat) := (survivors i).filter fun d => d.key == k
 
 theorem rows_eq (i : Input) (k : Nat) : rows i k = candidates i k := by
-  simp only [rows, survivors, discarded_eq, candidates, surviving]
+  simp only [rows, survivors, discarded_eq, candidates, surviving, unmasked]
 
 def resolveMir (i : Input) (k : Nat) :=
   (LinkBinding.run LinkBindingRepair.policy (rows i k)).bind LinkBinding.State.winner
@@ -229,7 +229,7 @@ def accepted (i : Input) : Bool :=
 
 theorem accepted_eq (i : Input) : accepted i = LinkBinding.accepted LinkBindingRepair.policy i := by
   simp only [accepted, LinkBinding.accepted, LinkBinding.winners, winner_exact, rows_eq,
-    survivors, surviving, discarded_eq]
+    survivors, surviving, unmasked, discarded_eq]
 
 def cachedMir (i : Input) (c : Cache) (k : Nat) :=
   match c.find? (usable i k) with

@@ -53,11 +53,20 @@ theorem losers_exact (seen : List Nat) (gs : List Group) (s : Nat) :
     · rename_i h
       simp [h, ih]
 
+theorem unmasked_exact (i : Input) (d : Defn) :
+    d ∈ unmasked i ↔
+    (∃ o ∈ select i, d ∈ o.defs) ∧
+    ¬Masked [] ((select i).flatMap Object.groups) d.sectionId := by
+  simp [unmasked, discarded, losers_exact]
+
 theorem candidates_exact (i : Input) (k : Nat) (d : Defn) :
     d ∈ candidates i k ↔
-    (∃ o ∈ select i, d ∈ o.defs) ∧
-    ¬Masked [] ((select i).flatMap Object.groups) d.sectionId ∧ d.key = k := by
-  simp [candidates, surviving, discarded, losers_exact, and_assoc, and_comm]
+    ((d.common = none ∧ (∃ o ∈ select i, d ∈ o.defs) ∧
+        ¬Masked [] ((select i).flatMap Object.groups) d.sectionId) ∨
+      ∃ c ∈ allocations (unmasked i), c.defn = d) ∧ d.key = k := by
+  simp only [candidates, surviving, normalizeDefs, ordinaryDefs, List.mem_filter, List.mem_append,
+    List.mem_map, unmasked_exact, Option.isNone_iff_eq_none, beq_iff_eq]
+  rw [and_comm (a := (_ ∧ _)) (b := d.common = none)]
 
 /-! ## An independent, non-streaming specification of the binder -/
 

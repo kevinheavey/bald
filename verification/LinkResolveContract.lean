@@ -10,23 +10,28 @@ compare unordered sets of definitions: their order and multiplicity matter.
 -/
 
 open Classical in
-noncomputable def ordered (os : List Object) (k : Nat) : List Defn :=
+noncomputable def available (os : List Object) : List Defn :=
   (os.flatMap Object.defs).filter fun d =>
-    decide (¬Masked [] (os.flatMap Object.groups) d.sectionId ∧ d.key = k)
+    decide (¬Masked [] (os.flatMap Object.groups) d.sectionId)
+
+noncomputable def ordered (os : List Object) (k : Nat) : List Defn :=
+  (normalizeDefs (available os)).filter fun d => d.key == k
 
 def Chosen (ds : List Defn) (d : Defn) : Prop :=
   First (fun x => x.weak = false) ds d ∨
     ((∀ x ∈ ds, x.weak = true) ∧ ∃ tail, ds = d :: tail)
 
-theorem ordered_eq {i : Input} {os : List Object} (h : Trace i.regular i.archive os)
-    (k : Nat) : candidates i k = ordered os k := by
+theorem available_eq {i : Input} {os : List Object} (h : Trace i.regular i.archive os) :
+    unmasked i = available os := by
   rw [← (select_exact i _).mpr h]
-  unfold ordered candidates surviving discarded
-  rw [List.filter_filter]
   apply List.filter_congr
   intro d _
   apply Bool.eq_iff_iff.mpr
-  simp [losers_exact, and_comm]
+  simp [discarded, losers_exact]
+
+theorem ordered_eq {i : Input} {os : List Object} (h : Trace i.regular i.archive os)
+    (k : Nat) : candidates i k = ordered os k := by
+  simp only [candidates, surviving, available_eq h, ordered]
 
 theorem winner_exact (ds : List Defn) (d : Defn) :
     (spec ds).winner = some d ↔ Chosen ds d := by

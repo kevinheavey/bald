@@ -165,12 +165,13 @@ theorem parse_origin {reg arc gc opt j}
     (ok : parseWith reg arc gc opt .reference = .ok j) :
     j.parts.map Part.block = kept j.source (oracle j.source.input) ∧
     Accounted (reg ++ arc) j ∧
-    ∀ p ∈ j.parts, ∃ idx b f s, Origin (reg ++ arc) p idx b f s := by
+    ∀ p ∈ j.parts, Allocated j p ∨ ∃ idx b f s, Origin (reg ++ arc) p idx b f s := by
   obtain ⟨⟨i,parts,absolute⟩,read,rest⟩ := bind_read ok
   obtain ⟨units,mapped,more⟩ := bind_read read
   obtain ⟨_,_,assembled⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
   have eq := assembled.2.1
+  rw [assembled.1] at eq
   subst parts
   dsimp only at rest
   split at rest <;> try contradiction
@@ -186,11 +187,17 @@ theorem parse_origin {reg arc gc opt j}
     intro s m len allocated
     obtain ⟨p,mem,raw⟩ := complete s m len allocated
     have all : p ∈ units.flatMap UnitFile.parts := List.mem_flatMap.mpr ⟨u,um,mem⟩
-    have block : p.block ∈ (units.flatMap UnitFile.parts).map Part.block := List.mem_map_of_mem all
+    have inPlan := List.mem_append_left ((allocations (unmasked i)).map (commonPart opt)) all
+    have block := List.mem_map_of_mem (f := Part.block) inPlan
     refine ⟨p,⟨member,file,m,part_origin metadataOk raw⟩,block,?_⟩
-    simp only [kept,selected,← lookup_oracle,List.mem_filter,Function.comp_apply,all,block]
+    simp only [kept,selected,← lookup_oracle,List.mem_filter,Function.comp_apply,inPlan,block]
   · intro p m
-    obtain ⟨u,um,present⟩ := List.mem_flatMap.mp (List.mem_filter.mp (List.mem_filter.mp m).1).1
+    rcases List.mem_append.mp (List.mem_filter.mp (List.mem_filter.mp m).1).1 with orig | common
+    case inr =>
+      obtain ⟨c,yes,rfl⟩ := List.mem_map.mp common
+      exact .inl ⟨c,yes,rfl⟩
+    right
+    obtain ⟨u,um,present⟩ := List.mem_flatMap.mp orig
     obtain ⟨⟨idx,b⟩,orig,parsed⟩ := (read_map mapped _).mp um
     obtain ⟨f,md,file,metadataOk,_,sound,_⟩ := unit_parts parsed
     obtain ⟨s,sm,raw⟩ := sound p present

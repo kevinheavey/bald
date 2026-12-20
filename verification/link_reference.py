@@ -570,8 +570,76 @@ def check(ref, producers):
         require(values == (47, 0x12345678, -2, -9-(base+16), 0x123-(base+20), 33, 3, -(base+40)),
                 "wrong STN_UNDEF addend or place")
 
+    tentative = assemble("tentative", """
+        .global _start
+        _start:
+            mov total(%rip),%edi
+            add counts(%rip),%edi
+            mov $60,%eax
+            syscall
+        .data
+        .global counts
+        counts: .long total@SIZE
+                .quad total@SIZE-3
+                .quad total
+    """)
+    common_large = assemble("common_large", ".comm total,31,8")
+    aligned = assemble("aligned", ".comm total,16,64")
+    dormant = assemble("dormant", ".comm total,43,64")
+    weak_data = assemble("weak-data", """
+        .data
+        .globl weak_anchor
+        .weak total
+        .type total,@object
+        weak_anchor:
+        total: .long 9
+        .size total,4
+    """)
+    initialized = assemble("initialized", """
+        .data
+        .globl total
+        .type total,@object
+        total: .long 15
+        .size total,4
+    """)
+    run("ar", "rcs", "tentative.a", aligned)
+    run("ar", "rcs", "larger.a", dormant)
+    garbage = assemble("unreferenced-common", ".comm garbage,32,16")
+    run("gcc", "-c", "-O2", "-ffreestanding", "-fno-stack-protector", "-fno-pie",
+        "-fcf-protection=none", "-ffunction-sections", "-fno-asynchronous-unwind-tables",
+        "-fcommon", "-x", "c", "-", "-o", "tentative-c.o",
+        source="int total; int work(void) { total += 3; return total; }")
+    call_total = assemble("call-total", """
+        .global _start
+        _start: call work; mov %eax,%edi; mov $60,%eax; syscall
+    """)
+
+    def check_common(image, case):
+        size, alignment, kind = {
+            "common-pulled": (16, 64, "B"),
+            "common-strong": (4, 1, "D"),
+            "common-first": (4, 1, "D"),
+            "common-dormant": (31, 8, "B"),
+        }.get(case, (31, 64, "B"))
+        names = symbols(image)
+        address, segment = names["total"]
+        raw = image.read_bytes()
+        require(segment == kind and address % alignment == 0, (case, image, segment, address))
+        position = at(raw, names["counts"][0])
+        require(struct.unpack_from("<IQQ", raw, position) == (size, size-3, address),
+                (case, "incorrect address or size of COMMON"))
+
     entry_names = {"boot-archive": "boot", "custom-entry": "jump_in", "accented-entry": "début"}
     cases = [
+        ("common-large", 31, [tentative, common_large, aligned, garbage], []),
+        ("common-aligned", 31, [tentative, aligned, common_large, garbage], ["--gc-sections"]),
+        ("common-pulled", 16, [tentative, "tentative.a"], []),
+        ("common-dormant", 31, [tentative, common_large, "larger.a"], []),
+        ("common-strong", 19, [tentative, common_large, initialized], []),
+        ("common-first", 19, [tentative, initialized, common_large], []),
+        ("common-weak", 31, [tentative, common_large, weak_data, aligned], []),
+        ("common-late", 31, [tentative, weak_data, common_large, aligned], []),
+        ("gcc-common", 3, [call_total, "tentative-c.o"], ["--gc-sections"]),
         ("chain", 54, [chain], ["--gc-sections"]),
         ("compiler-string", 102, [driver, "string.o"], ["--gc-sections"]),
         ("retained", 41, [archived, retained], ["--gc-sections"]),
@@ -648,6 +716,15 @@ def check(ref, producers):
         run(ref, "--audit", path, *inputs)
         entry_name = entry_names.get(case, "_start")
         require(struct.unpack_from("<Q", data, 24)[0] == table[entry_name][0], "wrong entry point")
+        if case.startswith("common-"):
+            check_common(path, case)
+            if case in {"common-aligned", "common-large"}:
+                require(("garbage" in table) == (case == "common-large"), "incorrect COMMON GC")
+                wrong = bytearray(data)
+                redirect_symbol(wrong, "total", table["total"][0]+1)
+                Path("bad").write_bytes(wrong)
+                run(ref, "--audit", "bad", *inputs, failure="unmapped zero-fill")
+                rejected += 1
         if case == "null-symbol":
             check_null(path)
         if case in {"retained", "retained-archive", "dormant-archive"}:
@@ -875,6 +952,8 @@ def check(ref, producers):
             run(linker, *mode, "-static", "--build-id=none", "-o", alt, *inputs)
             execute(alt, code)
             run(ref, "--audit", alt, *inputs)
+            if case.startswith("common-"):
+                check_common(alt, case)
             if case == "null-symbol":
                 check_null(alt)
             blob = bytearray(alt.read_bytes())
@@ -1012,6 +1091,26 @@ def check(ref, producers):
         bad[pos] = replacement
         Path("bad-merge.o").write_bytes(bad)
         run(ref, "-o", "rejected", "bad-merge.o", failure="unsupported allocated")
+        rejected += 1
+    # A COMMON symbol's value is an alignment, never a section offset.
+    good = Path(common_large).read_bytes()
+    start_common, length, _ = symbol_table(good)
+    require(length == 48, "expected a single COMMON declaration")
+    for pos, fmt, value, reason in [
+        (4, "B", 1, "expected global COMMON"),
+        (4, "B", 0x21, "expected global COMMON"),
+        (4, "B", 0x12, "unsupported COMMON"),
+        (8, "Q", 0, "unsupported COMMON"),
+        (8, "Q", 3, "unsupported COMMON"),
+        (8, "Q", 8192, "unsupported COMMON"),
+        (16, "Q", 0, "unsupported COMMON"),
+        (16, "Q", 1 << 48, "invalid executable entry or load limit"),
+    ]:
+        bad = bytearray(good)
+        struct.pack_into("<"+fmt, bad, start_common+24+pos, value)
+        Path("bad-common.o").write_bytes(bad)
+        run(ref, "-o", "rejected", tentative, "bad-common.o", failure=reason)
+        require(not Path("rejected").exists(), "malformed COMMON left an image")
         rejected += 1
     # Check all six fields of STN_UNDEF even when no row refers to it.
     for obj in [null, archived]:

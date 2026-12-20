@@ -133,28 +133,37 @@ theorem regular_prefix {live arc os} (trace : Trace live arc os) :
     obtain ⟨rest,eq⟩ := ih
     exact ⟨o :: rest,by simp [eq]⟩
 
-theorem assignment_wins (ok : prepare r = .ok j) {a : Assignment} (h : a ∈ r.options.definitions) :
-    lookup j.source.input (key a.name.bytes) = some a.defn := by
-  obtain ⟨_,_,_,left,_⟩ := input_declarations ok
+theorem strong_wins (ok : prepare r = .ok j) {k d}
+    (hit : d ∈ strong (candidates j.source.input k)) : lookup j.source.input k = some d := by
   obtain ⟨_,_,parse⟩ := prepared_inputs ok
-  obtain ⟨rest,prefix'⟩ := regular_prefix ((select_exact j.source.input _).mp rfl)
-  have keep := (constant_live ok 0).1
-  have mem : a.defn ∈ (select j.source.input).flatMap Object.defs := by
-    rw [prefix',left]
-    exact List.mem_flatMap.mpr ⟨_,List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton_self _)),
-      List.mem_map_of_mem h⟩
-  have hit : a.defn ∈ strong (candidates j.source.input (key a.name.bytes)) := by
-    refine List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨mem,?_⟩,?_⟩,rfl⟩
-    · simp [Assignment.defn,keep]
-    · simp [Assignment.defn]
-  have unique := (parsed_plan parse).sound.1 (key a.name.bytes)
+  have unique := (parsed_plan parse).sound.1 k
   rw [lookup_exact]
-  cases eq : strong (candidates j.source.input (key a.name.bytes)) with
+  cases eq : strong (candidates j.source.input k) with
   | nil => rw [eq] at hit; contradiction
   | cons x xs =>
     rw [eq] at unique hit
     cases xs with
     | cons => simp at unique
     | nil => simp only [List.mem_singleton] at hit; rw [hit]; rfl
+
+theorem assignment_wins (ok : prepare r = .ok j) {a : Assignment} (h : a ∈ r.options.definitions) :
+    lookup j.source.input (key a.name.bytes) = some a.defn := by
+  obtain ⟨_,_,_,left,_⟩ := input_declarations ok
+  obtain ⟨rest,prefix'⟩ := regular_prefix ((select_exact j.source.input _).mp rfl)
+  have keep := (constant_live ok 0).1
+  have mem : a.defn ∈ (select j.source.input).flatMap Object.defs := by
+    rw [prefix',left]
+    exact List.mem_flatMap.mpr ⟨_,List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton_self _)),
+      List.mem_map_of_mem h⟩
+  apply strong_wins ok
+  refine List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨?_,by simp [Assignment.defn]⟩,rfl⟩
+  exact List.mem_append_left _ (List.mem_filter.mpr
+    ⟨List.mem_filter.mpr ⟨mem,by simp [Assignment.defn,keep]⟩,rfl⟩)
+
+theorem common_wins (ok : prepare r = .ok j) {c : Common}
+    (allocated : c ∈ allocations (unmasked j.source.input)) :
+    lookup j.source.input c.key = some c.defn := by
+  apply strong_wins ok
+  exact List.mem_filter.mpr ⟨(candidates_exact ..).mpr ⟨.inr ⟨c,allocated,rfl⟩,rfl⟩,rfl⟩
 
 end LinkReference

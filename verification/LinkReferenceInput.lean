@@ -28,6 +28,8 @@ This producer supports only ordinary loadable sections. Even a request
 for an executable stack in an unselected input is outside this profile. -/
 private def inspect (b : ByteArray) : ResultOf Unit := do
   let f ← readInfoAs 8 1 b
+  need (f.symbols.toList.all fun sym => sym.sect != shnCommon || sym.binding == 1)
+    "expected global COMMON declaration"
   let some strings := f.sections[number b 62 2]? | throw "no section names"
   need (strings.kind == 3 && strings.start + strings.size ≤ b.size) "bad section names"
   let mut members : List Nat := []
@@ -117,7 +119,7 @@ theorem prepared_inputs {r : Request} {j : Job} (ok : prepare r = .ok j) :
 theorem prepared {r : Request} {j : Job} (ok : prepare r = .ok j) :
     ∃ ms, r.members = .ok ms ∧ j.parts.map Part.block = kept j.source (oracle j.source.input) ∧
       Accounted (r.regular ++ ms) j ∧
-      ∀ p ∈ j.parts, ∃ idx b f s, Origin (r.regular ++ ms) p idx b f s := by
+      ∀ p ∈ j.parts, Allocated j p ∨ ∃ idx b f s, Origin (r.regular ++ ms) p idx b f s := by
   obtain ⟨ms,read,input⟩ := prepared_inputs ok
   exact ⟨ms,read,parse_origin input⟩
 

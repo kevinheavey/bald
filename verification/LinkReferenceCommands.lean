@@ -61,7 +61,8 @@ private theorem entry_section (ok : prepare r = .ok j) :
     0 < j.start.sectionId % 65536 ∧ j.start.sectionId % 65536 < 0xff00 := by
   obtain ⟨p,m,id,_,init,_⟩ := (supported ok).2.2.1
   obtain ⟨_,_,_,_,parts⟩ := prepared ok
-  obtain ⟨idx,b,f,s,_,raw,atSec,slot,_,_,kind,_⟩ := parts p m
+  rcases parts p m with ⟨_,_,rfl⟩ | ⟨idx,b,f,s,_,raw,atSec,slot,_,_,kind,_⟩
+  · contradiction
   simp only [init,Bool.false_eq_true,ite_false] at kind
   have positive := (input_extent raw atSec (by omega)).1
   obtain ⟨i,pos⟩ := List.mem_iff_getElem?.mp atSec
@@ -85,8 +86,12 @@ theorem entry_origin (ok : prepare r = .ok j) {l : Layout} (file : Implements j 
   refine ⟨win,?_⟩
   have range := entry_section ok
   obtain ⟨id,source⟩ := winner_origin ok win
-  rcases source with ⟨v,_,eq⟩ | ⟨ms,archive,idx,b,f,i,sym,pos,read,raw,row,_,yes,bounds,span,eq⟩
+  rcases source with ⟨v,_,eq⟩ | ⟨ms,archive,idx,b,f,i,sym,pos,read,raw,row,_,yes,bounds,span,eq⟩ |
+      ⟨c,_,eq⟩
   · simp [eq,Assignment.defn] at range
+  case inr.inr =>
+    simp only [eq,Common.defn] at range
+    omega
   have global : sym.binding ≠ 0 := by
     intro loc
     simp [eq,fromSymbol,loc] at id

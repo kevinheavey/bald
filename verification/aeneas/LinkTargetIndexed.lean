@@ -42,7 +42,8 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
       a.offset = number b pos 8 ∧ kindOf (number b (pos+8) 4) = .ok a.kind ∧
       a.addend = signed64 (number b (pos+16) 8) ∧
       ∀ (bindings : Query) (u : Use), let q := { bindings with key := spelling }
-        s.shndx ≠ 65521#u32 → Unchanged j out q → u.operand = operand (layout j) p.size a →
+        s.shndx ≠ 65521#u32 → s.shndx ≠ 65522#u32 →
+        Unchanged j out q → u.operand = operand (layout j) p.size a →
         u.context.pie = false → (u.kind = .size32 → u.context.lld = false) →
         u.buffer.val.length + 8 ≤ Std.Usize.max → Stores out (layout j) a q s u := by
   obtain ⟨ms,p,idx,b,f,sec,pos,archive,mem,src,real,sym,row,owner,off,code,nm,add,flags⟩ :=
@@ -60,7 +61,7 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
     (host ms archive _ (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)) table row
   have query : k = key (spelling.val.map UScalar.val) := by rwa [same.spelling]
   refine ⟨ms,p,idx,b,f,sec,pos,s,spelling,archive,mem,src,real,read,query,owner,(Array.getElem?_eq_some_iff.mp row).choose,off,code,add,?_⟩
-  intro bindings u q ordinary state args fixed mode small
+  intro bindings u q ordinary storage state args fixed mode small
   have contract := implements file (supported ok)
   obtain ⟨part,m,id,agree⟩ := image_agrees contract (supported ok) a k live named
   have eq := part_unique ok m mem (id.trans owner)
@@ -92,9 +93,10 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
       by_cases zero : sym.sect = 0
       · rw [zero]; decide
       have defn : defines f sym := by simp [defines,global,zero]
-      rcases (bounds.2 defn).2.2 with abs | ⟨sec,atSec,_⟩
+      rcases (bounds.2 defn).2.2 with abs | ⟨sec,atSec,_⟩ | ⟨tag,_⟩
       · exact False.elim (ordinary (UScalar.eq_of_val_eq (same.sect.trans abs)))
-      exact Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose table.2.1
+      · exact Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose table.2.1
+      exact False.elim (storage (UScalar.eq_of_val_eq (same.sect.trans tag)))
     have ty := same.header.2.1.trans_le regular
     refine .retained _ ⟨ordinary_of_bounds (same.sect.trans_lt limit) (by omega),?_,?_⟩
       state.preempt state.own _ found state.bound normal addr size

@@ -52,8 +52,9 @@ theorem patch_bytes (ready : prepare r = .ok j) (file : Executable j out) (host 
       addr.val = (atId (layout j) a.owner).address ∧
       ∀ buffer : Buffer, s.shndx ≠ 65521#u32 → buffer.val.length = sec.size →
         buffer.val.length + 8 ≤ Std.Usize.max →
-        ∃ (dst : Buffer) (bytes : List Nat),
-          patchAt b f out (table b t h) off buffer addr (sec.flags &&& 4 != 0) =
+        let result := patchAt b f out (table b t h) off buffer addr (sec.flags &&& 4 != 0)
+        if s.shndx = 65522#u32 then result = ok none else
+        ∃ (dst : Buffer) (bytes : List Nat), result =
             ok (some (.Ok none,dst)) ∧
           bytes.length = a.kind.form.width ∧ memory out (addr.val + a.offset) bytes.length = bytes.map some ∧
           dst.val.map UScalar.val = (buffer.val.take a.offset).map UScalar.val ++ bytes ++
@@ -72,16 +73,21 @@ theorem patch_bytes (ready : prepare r = .ok j) (file : Executable j out) (host 
   refine ⟨ms,p,idx,b,f,sec,pos,s,spelling,t,h,off,addr,archive,mem,src,member,ty,link,info,
     atPos,align,read,nm.symm,addrEq,?_⟩
   intro buffer normal len room
+  obtain ⟨_,_,_,st,_,_,_,_,limit,_,_,_,count,_⟩ := tables src.2.1
+  have small : f.symbols.size ≤ Std.Usize.max := by omega
+  have valid : raw.sym.val < f.symbols.size := by
+    rwa [idxEq]
+  dsimp only
+  split
+  · rename_i sh
+    simp only [patchAt,run,bind_ok,idxEq,read.rowAt_ok,dite_eq_left small,patchRecord,common sh]
+  rename_i storage
   let u : Use := ⟨a.kind,(atId (layout j) a.owner).file,buffer,addr,raw.offset,raw.addend,
     sec.flags &&& 4 != 0,fun _ => weakTarget,staticMode⟩
   have args : u.operand = operand (layout j) p.size a := by
     simp only [Use.operand,u,operand,addrEq,len,src.2.2.2.2.1,offEq,offset,addEq,add]
   obtain ⟨i,bytes,computed,dst,_,selected,store,_,width,loaded,frame⟩ :=
-    agree u normal args rfl (fun _ => rfl) room
-  obtain ⟨_,_,_,st,_,_,_,_,limit,_,_,_,count,_⟩ := tables src.2.1
-  have small : f.symbols.size ≤ Std.Usize.max := by omega
-  have valid : raw.sym.val < f.symbols.size := by
-    rwa [idxEq]
+    agree u normal storage args rfl (fun _ => rfl) room
   refine ⟨dst,bytes,?_,width,by rw [addrEq];exact loaded,frame⟩
   simp only [patchAt,run,bind_ok,idxEq,read.rowAt_ok,dite_eq_left small]
   exact patch_slot (q := staticImage out spelling) (s := s) (row := raw) (u := u)

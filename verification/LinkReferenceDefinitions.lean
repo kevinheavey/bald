@@ -22,7 +22,9 @@ def declaration (file : Nat) (f : FileInfo) (row : Nat × Symbol) : Declaration 
 def Bounds (f : FileInfo) (sym : Symbol) : Prop :=
   (sym.binding = 0 ∨ ((sym.binding = 1 ∨ sym.binding = 2) ∧ sym.name ≠ []) ∧ sym.kind ≤ 2) ∧
   (defines f sym → sym.other = 0 ∧ sym.kind ≤ 3 ∧
-    (sym.sect = shnAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size))
+    (sym.sect = shnAbs ∨ (∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size) ∨
+      sym.sect = shnCommon ∧ sym.binding = 1 ∧ sym.kind = 1 ∧ sym.size > 0 ∧
+        sym.value > 0 ∧ 4096 % sym.value = 0))
 
 private theorem row_exact {file f i sym d}
     (ok : readDeclaration file .reference f (i,sym) = .ok d) :
@@ -61,7 +63,7 @@ private theorem row_exact {file f i sym d}
           have fit := checked test
           simp only [Bool.and_eq_true,decide_eq_true_eq] at fit
           simp only [pure,Except.pure,Except.ok.injEq] at last
-          refine ⟨?_,.inl local',fun _ => ⟨beq_iff_eq.mp fit.2,fit.1.2,.inr ⟨sec,member,fit.1.1.2⟩⟩⟩
+          refine ⟨?_,.inl local',fun _ => ⟨beq_iff_eq.mp fit.2,fit.1.2,.inr (.inl ⟨sec,member,fit.1.1.2⟩)⟩⟩
           simp [declaration,defines,demands,local',nonzero,nonabs,member,alloc,last]
         · rename_i skip
           simp [pure,Except.pure] at ok
@@ -99,12 +101,21 @@ private theorem row_exact {file f i sym d}
         simp [declaration,defines,demands,global,sh,shnAbs,next.symm]
       rename_i sect
       have nonabs : sym.sect ≠ shnAbs := by simpa [mode] using sect
+      split at next
+      · rename_i common
+        have sh : sym.sect = shnCommon := by simpa [mode] using common
+        obtain ⟨_,test,last⟩ := bind_read next
+        have fit := checked test
+        simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,and_assoc] at fit
+        simp [pure,Except.pure] at last
+        refine ⟨?_,.inr ⟨binding,ordinary.2⟩,fun _ => ⟨ordinary.1.2,by omega,.inr (.inr ⟨sh,fit⟩)⟩⟩
+        simp [declaration,defines,demands,global,idx,nonabs,last.symm]
       split at next <;> try contradiction
       rename_i sec member
       obtain ⟨_,test,last⟩ := bind_read next
       have fit := of_decide_eq_true (checked test)
       simp [pure,Except.pure] at last
-      refine ⟨?_,.inr ⟨binding,ordinary.2⟩,fun _ => ⟨ordinary.1.2,by omega,.inr ⟨sec,member,fit⟩⟩⟩
+      refine ⟨?_,.inr ⟨binding,ordinary.2⟩,fun _ => ⟨ordinary.1.2,by omega,.inr (.inl ⟨sec,member,fit⟩)⟩⟩
       simp [declaration,defines,demands,global,idx,nonabs,last.symm]
 
 private theorem read_declarations {file f rows} {xs : List (Nat × Symbol)}

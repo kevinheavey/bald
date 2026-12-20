@@ -18,7 +18,8 @@ theorem record_origin (ok : prepare r = .ok j) (live : a ∈ sites j.source (ora
   obtain ⟨block,retained,member⟩ := List.mem_flatMap.mp live
   rw [← plan] at retained
   obtain ⟨p,mem,rfl⟩ := List.mem_map.mp retained
-  obtain ⟨idx,b,f,s,src⟩ := origin p mem
+  rcases origin p mem with ⟨_,_,rfl⟩ | ⟨idx,b,f,s,src⟩
+  · exact False.elim (List.not_mem_nil member)
   have init : p.zeroFill = false := by
     apply Bool.eq_false_iff.mpr
     intro h

@@ -15,6 +15,9 @@ structure Defn where
   weak : Bool
   size : Nat
   kind : Nat
+  /-- Raw COMMON declarations carry a name and use value for alignment.
+  After allocation the winner is an ordinary object at offset zero. -/
+  common : Option (List Nat)
   deriving Repr, DecidableEq
 
 structure Ref where
@@ -81,9 +84,40 @@ def losers : List Nat → List Group → List Nat
 def discarded (i : Input) : List Nat :=
   losers [] ((select i).flatMap Object.groups)
 
-def surviving (i : Input) : List Defn :=
+def unmasked (i : Input) : List Defn :=
   let mask := discarded i
   ((select i).flatMap Object.defs).filter fun d => !(mask.contains d.sectionId)
+
+/-- Tentative definitions provide a name during lazy extraction.
+After group selection, merge requests for each name unless a strong
+definition supersedes them. A weak definition loses to allocated storage. -/
+structure Common where
+  key : Nat
+  name : List Nat
+  size : Nat
+  alignment : Nat
+  deriving Repr, DecidableEq
+
+def Common.defn (c : Common) : Defn :=
+  ⟨c.key, c.key * 65536 + 0xfff2, 0, false, c.size, 1, none⟩
+
+def ordinaryDefs (ds : List Defn) := ds.filter fun d => d.common.isNone
+
+def requests (ds : List Defn) (k : Nat) :=
+  ds.filter fun d => d.common.isSome && d.key == k
+
+def aggregate (ds : List Defn) (k : Nat) (name : List Nat) : Common :=
+  let rs := requests ds k
+  ⟨k,name,(rs.map Defn.size).foldl max 0,(rs.map Defn.value).foldl max 0⟩
+
+def allocations (ds : List Defn) :=
+  let names := (ds.filterMap fun d => d.common.map (d.key, ·)).eraseDups
+  let needed := names.filter fun (k,_) => !(ordinaryDefs ds).any fun d => !d.weak && d.key == k
+  needed.map fun (k,name) => aggregate ds k name
+
+def normalizeDefs (ds : List Defn) := ordinaryDefs ds ++ (allocations ds).map Common.defn
+
+def surviving (i : Input) := normalizeDefs (unmasked i)
 
 def candidates (i : Input) (k : Nat) : List Defn :=
   (surviving i).filter fun d => d.key == k
