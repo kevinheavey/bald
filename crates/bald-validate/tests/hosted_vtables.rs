@@ -92,15 +92,18 @@ fn check(compiler: &str, driver: &str, packed: bool) {
     let mut bad = saved.image.clone();
     bad.copy_within(base + 12..base + 16, derived + 12);
     reject(&bad, "wrong imported pointer relocation");
-    // Mutate the addend and initial word together. The input still requires +16.
+    // The input requires +16 in RELA. Only LLD applies it to the field.
     let mut bad = saved.image.clone();
-    for at in [derived + 16, initial] {
-        assert_eq!(bad[at..at + 8], 16u64.to_le_bytes());
-        bad[at] = 8;
+    assert_eq!(bad[derived + 16..derived + 24], 16u64.to_le_bytes());
+    assert_eq!(bad[initial..initial + 8], if driver == "lld" { 16u64 } else { 0 }.to_le_bytes());
+    bad[derived + 16] = 8;
+    if driver == "lld" {
+        bad[initial] = 8;
     }
     reject(&bad, "wrong imported pointer relocation");
     // Preserve the loader record, damage just the initial word.
     bad[derived + 16] = 16;
+    bad[initial] = 8;
     reject(&bad, "relocation type");
 
     // Redirect a local virtual method to the other valid implementation.

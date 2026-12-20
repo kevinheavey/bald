@@ -131,14 +131,14 @@ impl<'a> Client<'a> {
         self.imports[row - 1].plt
     }
 
-    /// Before the loader writes S + A, GNU mode seeds the word with
-    /// any existing PLT address plus A. LLD mode stores just A.
+    /// The field checker adds A. For an imported absolute pointer, GNU
+    /// leaves zero in the field and LLD writes A. The loader's symbol and
+    /// addend are checked separately against the input in rebases::check.
     pub fn pointer(&self, file: usize, r: &bald_validate_elf::Rela) -> Option<u64> {
-        if let Some(&(_, seed)) = self.published_pointers.get(&(file, r.section, r.offset)) {
-            return Some(seed);
+        if !self.published_pointers.contains_key(&(file, r.section, r.offset)) {
+            self.imported_pointers.get(&(file, r.symbol))?;
         }
-        let &row = self.imported_pointers.get(&(file, r.symbol))?;
-        Some(if self.lld { 0 } else { self.imports[row - 1].plt.unwrap_or(0) })
+        Some(if self.lld { 0 } else { 0u64.wrapping_sub_signed(r.addend) })
     }
 
     pub fn indirect(&self) -> &bald_validate_startup::ifunc::hosted::Plan {

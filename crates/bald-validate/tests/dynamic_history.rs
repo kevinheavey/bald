@@ -283,9 +283,18 @@ fn history(h: &Harness<'_>, now: bool) {
                 let mut bad = stage.image.clone();
                 let to = section(&bad, b".got").start;
                 let from = section(&old.image, b".got").start;
-                assert_ne!(bad[to..to + 8], old.image[from..from + 8]);
-                bad[to..to + 8].copy_from_slice(&old.image[from..from + 8]);
+                // Both imports now start at zero. The choice of symbol
+                // lives in the GLOB_DAT relocation.
+                assert_eq!(bad[to..to + 8], [0; 8]);
+                assert_eq!(old.image[from..from + 8], [0; 8]);
+                bad[to] = 1;
                 stage.reject(&bad, "initial value");
+                let mut stale = stage.image.clone();
+                let to = section(&stale, b".rela.dyn").start + 12;
+                let from = section(&old.image, b".rela.dyn").start + 12;
+                assert_ne!(stale[to..to + 4], old.image[from..from + 4]);
+                stale[to..to + 4].copy_from_slice(&old.image[from..from + 4]);
+                stage.reject(&stale, "wrong PLT or GOT use");
             } else if old.edit.use_b != edit.use_b {
                 stage.reject(&old.image, "import");
             } else if old.edit.reverse != edit.reverse {

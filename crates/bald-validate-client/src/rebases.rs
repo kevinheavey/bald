@@ -32,7 +32,7 @@ pub(super) fn check(
             if probe || folded.contains(&(file, r.section)) || client.indirect.relocated((file, r.symbol)) {
                 continue;
             }
-            let published = client.published_pointers.get(&(file, r.section, r.offset)).map(|(row, _)| row);
+            let published = client.published_pointers.get(&(file, r.section, r.offset));
             if let Some(&row) = client.imported_pointers.get(&(file, r.symbol)).or(published) {
                 bald_validate_pie::writes::import(&mut cells, source, &obj.symbols[r.symbol], base, r, row)?;
             } else if r.kind == elf::R_X86_64_64 {

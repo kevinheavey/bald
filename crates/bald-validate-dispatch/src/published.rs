@@ -67,9 +67,8 @@ pub fn check(
     Ok(references)
 }
 
-/// A named pointer associates an input site with the export's verified row
-/// and the seed for its initial word, before the loader applies S + A.
-pub type Pointers = BTreeMap<(usize, usize, u64), (usize, u64)>;
+/// Named pointer sites and the verified dynamic symbol rows that bind them.
+pub type Pointers = BTreeMap<(usize, usize, u64), usize>;
 
 pub fn pointers(
     objects: &[Elf<'_>],
@@ -86,7 +85,6 @@ pub fn pointers(
             exports.entry(name).and_modify(|row| *row = None).or_insert(Some(first + i));
         }
     }
-    let moved = image.sections.iter().any(|s| s.name == b".bald.text");
     let mut pointers = Pointers::default();
     for (file, object) in objects.iter().enumerate() {
         for r in object.relas.iter().filter(|r| r.kind == elf::R_X86_64_64) {
@@ -101,11 +99,8 @@ pub fn pointers(
             if source.flags & 3 != 3 || source.kind != elf::SHT_PROGBITS {
                 return Err(ReadError::Unsupported("named pointer outside writable data".into()));
             }
-            // The dynamic definition has already been verified, including
-            // any jump from a stable entry to the latest moved body.
-            let entry = u64::from_le_bytes(rows[row][8..16].try_into().unwrap());
             let place = base.checked_add(r.offset).ok_or("shared pointer overflow")?;
-            let initial = image
+            image
                 .sections
                 .iter()
                 .find_map(|s| {
@@ -116,10 +111,7 @@ pub fn pointers(
                     s.data.get(start..start.checked_add(8)?)
                 })
                 .ok_or("shared pointer outside writable data")?;
-            // During replacement, changed data can carry just the
-            // addend. The exact named loader write is mandatory either way.
-            let seed = if moved && initial == r.addend.to_le_bytes() { 0 } else { entry };
-            if pointers.insert((file, r.section, r.offset), (row, seed)).is_some() {
+            if pointers.insert((file, r.section, r.offset), row).is_some() {
                 return Err("duplicate shared pointer".into());
             }
         }

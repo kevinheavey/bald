@@ -262,6 +262,21 @@ int main(void){printf("%ld %ld %d\n",*self,*left,left==right);}
     let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
     assert!(matches!(&err,Error::Contradiction(s) if s.contains("wrong imported pointer")), "{err}");
 
+    // GNU mode carries +8 only in RELA. Reject both a stale in-place
+    // addend and a changed loader addend, independently of symbol identity.
+    let site = executable.symbols.iter().find(|s| s.name == b"left").unwrap().value;
+    let data = executable.sections.iter().find(|s| s.name == b".data").unwrap();
+    let at = (data.offset + site - data.addr) as usize;
+    assert_eq!(saved.image[at..at + 8], [0; 8]);
+    let mut bad = saved.image.clone();
+    bad[at..at + 8].copy_from_slice(&8u64.to_le_bytes());
+    let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+    assert!(matches!(&err,Error::Contradiction(s) if s.contains("expected target")), "{err}");
+    let mut bad = saved.image.clone();
+    bad[left + 4..left + 12].fill(0);
+    let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+    assert!(matches!(&err,Error::Contradiction(s) if s.contains("wrong imported pointer")), "{err}");
+
     let mut packed_sites = Vec::new();
     if packed {
         let section = |name: &[u8]| executable.sections.iter().find(|s| s.name == name).unwrap();
