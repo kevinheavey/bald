@@ -668,6 +668,26 @@ pub fn finish_link_expanded<'link>(
         if opts.sections.compress_debug == Default::default() && opts.sections.compress_sections.is_empty() {
             Vec::new()
         } else {
+            // A partial link can leave too few inputs for early preparation.
+            // Fault in the uncompressed part of a fresh image (including
+            // retained relocations) while compressing debug sections.
+            // Explicit rules can compress those other sections too.
+            if cfg!(target_os = "linux")
+                && layout_prepopulate.is_none()
+                && opts.sections.compress_sections.is_empty()
+                && layout.image.file_data_end >= 256 << 20
+                && !args.common.output.exists()
+            {
+                let sizes = layout.sections.order.iter().filter_map(|&id| {
+                    let section = &layout.sections.outsecs[id];
+                    let debug = section.flags & bald_elf_types::SHF_ALLOC == 0 && section.name.starts_with(b".debug");
+                    (!section.is_nobits()).then_some((debug, section.size))
+                });
+                if let Some(len) = PRODUCTION.compression_prepopulate_bytes(sizes) {
+                    layout_prepopulate =
+                        LayoutPrepopulate::start_sparse(output_transaction.staging(), &args.common.output, len, 1)?;
+                }
+            }
             let blobs = bald_output_compress::compress_sections(
                 par,
                 storage,

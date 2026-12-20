@@ -118,7 +118,9 @@ impl LayoutPrepopulate {
 
     /// Sparse preparation, guarded by a generous free-space check.
     pub fn start_sparse(staging: &Staging, path: &Path, len: usize, workers: usize) -> Result<Option<Self>> {
-        if !cfg!(target_os = "linux") {
+        // Sparse preparation reserves no blocks. With no helper to fault
+        // pages, it would only switch the writer to streaming on a cold map.
+        if !cfg!(target_os = "linux") || bald_execution::helpers(workers) == 0 {
             return Ok(None);
         }
         Self::start_impl(staging, path, (len, len), workers, StartMode::Sparse, true)

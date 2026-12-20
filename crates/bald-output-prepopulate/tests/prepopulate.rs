@@ -72,3 +72,13 @@ fn stripping_respects_the_existing_file_size() {
     assert_eq!(&*map, &bytes);
     bald_test_support_par::par(|par| transaction.commit(par)).unwrap();
 }
+
+#[test]
+fn sparse_preparation_without_helpers_does_not_stage_an_output() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("out");
+    let transaction = OutputTransaction::default();
+    let prepared = LayoutPrepopulate::start_sparse(transaction.staging(), &path, 128 << 20, 0).unwrap();
+    assert!(prepared.is_none());
+    assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
+}

@@ -149,6 +149,15 @@ impl MemoryPolicy {
         (unclamped > 192).then(|| (unclamped.next_multiple_of(64).min(2_048) as usize, 192))
     }
 
+    /// Prepare at most the bytes of sections that debug compression leaves
+    /// alone. Small images or short compression phases offer little overlap.
+    pub fn compression_prepopulate_bytes(self, sections: impl Iterator<Item = (bool, u64)>) -> Option<usize> {
+        let (debug, plain) = sections.fold((0u64, 0u64), |(debug, plain), (compressed, size)| {
+            if compressed { (debug.saturating_add(size), plain) } else { (debug, plain.saturating_add(size)) }
+        });
+        (debug >= 128 << 20 && plain >= 128 << 20).then_some(plain.min(2 << 30) as usize)
+    }
+
     #[inline]
     pub fn late_sparse_prepopulate_mib(
         self,

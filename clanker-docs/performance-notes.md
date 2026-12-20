@@ -125,6 +125,44 @@ conclusive. In separate profiles, kernel expansion fell from 515 to
 369 ms. Each output matched the baseline byte for byte. Mold passed
 its version probe. Kernel checks were structural.
 
+### Preparing fresh outputs during debug compression (Ryzen 9 7950X3D, 2026-12-21)
+
+A partial link leaves only a handful of input files. Their count misses
+the early output estimates even with hundreds of MB of retained
+relocations. On Linux, while compressing at least 128 MiB of debug
+sections, let one helper start preparing the bytes that stay plain if
+there are at least 128 MiB of those too. Cap the estimate at 2 GiB and
+keep the sparse path's free-space check. Skip existing outputs, earlier
+preparations and explicit section rules that can also shrink the rest.
+
+The first version selected streaming even when the worker budget allowed
+no helpers. On an untouched map, this cost 4.9% at one worker and 5.2%
+at two. Sparse preparation now requires a helper. With four, eight and
+sixteen workers the prototype reduced link times by 5.4%, 7.6% and 9.1%.
+
+Replayed the kernel command above on `1afd797598` with and without the
+change, four balanced pairs per row. Automatic workers, fresh ext4
+output and cache off except where indicated.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| zlib | 1,798 | 1,643 | -9.3% |
+| zstd | 2,065 | 1,900 | -8.1% |
+| zlib, empty default cache | 1,789 | 1,634 | -8.4% |
+| zlib, two workers | 3,192 | 3,157 | -1.2% |
+| zlib, existing output | 1,551 | 1,558 | -0.2% |
+| zlib, without `--emit-relocs` | 1,183 | 1,178 | -0.2% |
+| zlib, no fork | 1,867 | 1,740 | -6.0% |
+| zlib, tmpfs output | 1,728 | 1,658 | -4.4% |
+
+In separate profiles write time fell from 381 to 228 ms and write
+faults from 189,000 to 49,000. Some faults moved into compression.
+Two extra no-fork pairs measured 4% more CPU time overall. Of the
+eight comparisons, zstd and first-cache zlib cleared the 1% margin
+on both clocks after Holm correction in both directions. The default
+cache-off zlib link cleared it for completion only. All images matched
+byte for byte and passed section checks.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |
