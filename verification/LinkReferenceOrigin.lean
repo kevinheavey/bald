@@ -64,13 +64,19 @@ def Origin (inputs : List ByteArray) (p : Part) (idx : Nat) (b : ByteArray)
   inputs[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ s ∈ f.sections.toList ∧
   p.block.id = idx * 65536 + s.index ∧ p.size = s.size ∧ p.flags = s.flags ∧
   (if p.zeroFill then s.kind = 8 else s.kind = 1) ∧
+  (∃ md, metadata idx b .reference f = .ok md ∧
+    readPart idx b .reference f md s = .ok (some (p,[]))) ∧
   sitesOf .reference idx b f s p.block.id = .ok (p.block.sites,[])
 
 private theorem part_origin {idx b f md s p}
+    (parsed : metadata idx b .reference f = .ok md)
     (ok : readPart idx b .reference f md s = .ok (some (p,[]))) :
     p.block.id = idx * 65536 + s.index ∧ p.size = s.size ∧ p.flags = s.flags ∧
     (if p.zeroFill then s.kind = 8 else s.kind = 1) ∧
+    (∃ md, metadata idx b .reference f = .ok md ∧
+      readPart idx b .reference f md s = .ok (some (p,[]))) ∧
     sitesOf .reference idx b f s p.block.id = .ok (p.block.sites,[]) := by
+  have original := ok
   unfold readPart at ok
   split at ok
   · simp [pure,Except.pure] at ok
@@ -84,7 +90,7 @@ private theorem part_origin {idx b f md s p}
   obtain ⟨rfl,rfl⟩ := h
   have ht := checked types
   simp at ht
-  refine ⟨rfl,rfl,rfl,?_,read⟩
+  refine ⟨rfl,rfl,rfl,?_,⟨md,parsed,original⟩,read⟩
   simp
   omega
 
@@ -165,19 +171,19 @@ theorem parse_origin {reg arc gc setting j}
   refine ⟨by simp [kept,selected,← lookup_oracle,List.filter_map],?_,?_⟩
   · intro idx b member
     obtain ⟨u,um,parsed⟩ := read_all mapped (idx,b) (List.mk_mem_indexed_iff_getElem?.mpr member)
-    obtain ⟨f,md,file,_,_,_,complete⟩ := unit_parts parsed
+    obtain ⟨f,md,file,metadataOk,_,_,complete⟩ := unit_parts parsed
     refine ⟨f,file,?_⟩
     intro s m len allocated
     obtain ⟨p,mem,raw⟩ := complete s m len allocated
     have all : p ∈ units.flatMap UnitFile.parts := List.mem_flatMap.mpr ⟨u,um,mem⟩
     have block : p.block ∈ (units.flatMap UnitFile.parts).map Part.block := List.mem_map_of_mem all
-    refine ⟨p,⟨member,file,m,part_origin raw⟩,block,?_⟩
+    refine ⟨p,⟨member,file,m,part_origin metadataOk raw⟩,block,?_⟩
     simp only [kept,selected,← lookup_oracle,List.mem_filter,Function.comp_apply,all,block]
   · intro p m
     obtain ⟨u,um,present⟩ := List.mem_flatMap.mp (List.mem_filter.mp (List.mem_filter.mp m).1).1
     obtain ⟨⟨idx,b⟩,orig,parsed⟩ := (read_map mapped _).mp um
-    obtain ⟨f,md,file,_,_,sound,_⟩ := unit_parts parsed
+    obtain ⟨f,md,file,metadataOk,_,sound,_⟩ := unit_parts parsed
     obtain ⟨s,sm,raw⟩ := sound p present
-    exact ⟨idx,b,f,s,List.mk_mem_indexed_iff_getElem?.mp orig,file,sm,part_origin raw⟩
+    exact ⟨idx,b,f,s,List.mk_mem_indexed_iff_getElem?.mp orig,file,sm,part_origin metadataOk raw⟩
 
 end LinkObjects

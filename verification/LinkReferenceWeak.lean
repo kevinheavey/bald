@@ -22,7 +22,7 @@ theorem site_origin (ok : prepare r = .ok j) (live : a ∈ sites j.source (oracl
   have init : p.zeroFill = false := by
     apply Bool.eq_false_iff.mpr
     intro h
-    obtain ⟨_,_,_,_,_,_,ty,read⟩ := src
+    obtain ⟨_,_,_,_,_,_,ty,_,read⟩ := src
     simp only [h,ite_true] at ty
     simp only [sitesOf,ty,beq_self_eq_true,ite_true] at read
     obtain ⟨_,_,tail⟩ := bind_read read

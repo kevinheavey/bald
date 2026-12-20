@@ -37,7 +37,7 @@ structure FileInfo where
   table : Nat
   symbols : Array Symbol
 
-private def readSection (b : ByteArray) (w i p : Nat) : Section :=
+def readSection (b : ByteArray) (w i p : Nat) : Section :=
   let u := number b
   let k := p + 8 + 4*w
   ⟨i, u (p+4) 4, u (p+8) w, u (p+8+2*w) w, u (p+8+3*w) w,

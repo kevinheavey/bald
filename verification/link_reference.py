@@ -347,6 +347,9 @@ def check(ref, producers):
         run(ref, "-o", repeat, *inputs)
         data = path.read_bytes()
         require(data == repeat.read_bytes(), f"unstable link in {case}")
+        lint = subprocess.run(["readelf", "--wide", "--all", "--lint", path], text=True,
+                              capture_output=True, timeout=10)
+        require(lint.returncode == 0 and not lint.stderr, (case, lint.stderr))
         table = symbols(path)
         require("unused" not in table, "archive extraction or GC retained a dead definition")
         run(ref, "--audit", path, *inputs)
@@ -454,6 +457,25 @@ def check(ref, producers):
                        at(data, table["saved"][0])+8, at(data, table["saved"][0])+16,
                        struct.unpack_from("<Q", data, 40)[0]+64+8]
             for offset in offsets:
+                damaged = bytearray(data)
+                damaged[offset] ^= 1
+                Path("bad").write_bytes(damaged)
+                run(ref, "--check", "bad", *inputs, failure="image does not satisfy")
+                rejected += 1
+            # Directory fields not used to execute the code are still
+            # part of --check. Include both reserved null rows and names.
+            shoff = struct.unpack_from("<Q", data, 40)[0]
+            count, shstr = struct.unpack_from("<HH", data, 60)
+            headers = [shoff+64*i for i in range(count)]
+            [st] = [p for p in headers if struct.unpack_from("<I", data, p+4)[0] == 2]
+            symoff, symlen, strings, first = struct.unpack_from("<QQII", data, st+24)
+            require(0 < first < symlen//24, "bad local/global boundary")
+            require(data[shoff:shoff+64] == bytes(64), "nonzero null section header")
+            require(data[symoff:symoff+24] == bytes(24), "nonzero null symbol")
+            strtab = struct.unpack_from("<Q", data, headers[strings]+24)[0]
+            names = struct.unpack_from("<Q", data, headers[shstr]+24)[0]
+            for offset in [62, shoff, shoff+63, st+40, st+44, st+56, symoff, symoff+23,
+                           symoff+24*first+5, symoff+24*first+6, strtab+1, names+1]:
                 damaged = bytearray(data)
                 damaged[offset] ^= 1
                 Path("bad").write_bytes(damaged)

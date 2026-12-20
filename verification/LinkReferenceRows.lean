@@ -80,7 +80,7 @@ theorem exact_rows {inputs p idx b f s}
     (src : Origin inputs p idx b f s) (init : p.zeroFill = false) :
     s.kind = 1 ∧ s.start + s.size ≤ b.size ∧
     ∃ rs, p.block.sites = completeSites b s p.block.id rs [] ∧ Rows idx b f s p.block.id rs := by
-  obtain ⟨_,file,sec,_,_,_,ty,ok⟩ := src
+  obtain ⟨_,file,sec,_,_,_,ty,_,ok⟩ := src
   simp [init] at ty
   refine ⟨ty,extent file sec (.inl ty),?_⟩
   dsimp only [sitesOf] at ok

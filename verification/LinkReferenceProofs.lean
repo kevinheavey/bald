@@ -4,6 +4,7 @@ import LinkReferenceRefinement
 import LinkReferenceWeak
 import LinkReferenceArchive
 import LinkReferenceIdentity
+import LinkReferenceOutput
 
 /-! Check all dependencies of the exported reference results, including
 the agreement proofs for the replacement writer and the real ELF reader. -/
@@ -11,6 +12,8 @@ open LinkReference
 run_cmd do
   for name in [``link_correct, ``link_complete, ``check_iff, ``roundTrip,
       ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
+      ``link_directory, ``checked_directory, ``readback, ``global_boundary, ``read_header,
+      ``pool_read, ``output_symbol, ``OutputTables.read_sections,
       ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
       ``live_binding, ``site_origin, ``missing_weak,
       ``LinkObjects.Sources.unique, ``LinkObjects.Sources.disjoint, ``absent_parts,

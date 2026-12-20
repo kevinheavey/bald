@@ -59,6 +59,14 @@ explicit placement witness, independently of symbol table recovery.
   occupy distinct memory ranges, including uninitialized objects. The entry lies
   inside executable file bytes. The canonical layout has a read-only
   header load, one load per contribution and a non-executable stack.
+* [link_directory](../verification/LinkReferenceOutput.lean) reads
+  the resulting image back with the shared ELF decoder. Every section
+  and symbol is in its specified slot. The proof reads section names,
+  virtual addresses, alignment, string offsets and symbol information
+  from the file. The symbol rows after the null entry are a permutation
+  of the surviving labels. The index in `sh_info` separates locals from
+  globals. `checked_directory` gives the same result for a file accepted
+  by `--check`. The differential suite also runs GNU readelf's lint checks.
 * [link_loaded](../verification/LinkReferenceRuntime.lean) reads the
   bytes back by virtual address through the [loader model](../verification/RelrMapping.lean).
   Every live field maps to its prescribed bytes. The same conclusion

@@ -84,7 +84,7 @@ theorem verifyAt_iff (j : Job) (l : Layout) (b : ByteArray) :
 private theorem after_header (j : Job) : beginAt j ≤ endAt j := monotone ..
 
 private theorem fits (j : Job) : fileEnd j ≤ (directory j).size := by
-  simp only [Directory.size,directory]
+  simp only [Directory.size,directory,OutputTables.shoff,OutputTables.shstr,OutputTables.str,outputTables]
   omega
 
 private theorem count (j : Job) : (programs j).length = j.parts.length + 2 := by
