@@ -2172,3 +2172,64 @@ ret
         f.contradiction(words, &image);
     });
 }
+
+#[test]
+fn gc_debug_imports_follow_the_driver_and_retained_fields() {
+    both(|f| {
+        let words = "-shared --gc-sections --hash-style=both -soname libf.so a.o b.o";
+        let assemble = |reference: &str, declaration: &str| {
+            f.assemble(
+                "a.o",
+                &format!(
+                    "{declaration}\n.globl f\n.type f,@function\nf: ret\n.size f,.-f\n.weak optional\n\
+                     .section .debug_info,\"\",@progbits\n.quad {reference}\n.quad optional\n.quad g\n.zero 4096"
+                ),
+            );
+            f.assemble(
+                "b.o",
+                &format!(
+                    "{declaration}\n.globl g\n.type g,@function\ng: ret\n.size g,.-g\n\
+                     .section .debug_addr,\"\",@progbits\n.quad {reference}"
+                ),
+            );
+        };
+        assemble("elsewhere", "");
+        let kept = f.verified(words);
+        let elf = bald_validate_elf::parse_dynamic_debug(&kept, true).unwrap();
+        let debug = elf.sections.iter().find(|s| s.name == b".debug_info").unwrap();
+        let mut wrong = kept.clone();
+        // The definition in b.o supplies g's address, even with no runtime reference.
+        wrong[debug.offset as usize + 16..][..8].fill(0);
+        f.contradiction(words, &wrong);
+        f.verified(&format!("--compress-debug-sections=zlib {words}"));
+        let stripped = f.verified(&format!("--strip-all {words}"));
+        for (image, imports) in [(&kept, f.driver == "ld.bfd"), (&stripped, false)] {
+            let elf = bald_validate_elf::parse_dynamic_debug(image, true).unwrap();
+            let symbols = elf.sections.iter().find(|s| s.name == b".dynsym").unwrap();
+            // Null symbol, f, g and (GNU with retained DWARF only) elsewhere.
+            assert_eq!(symbols.size, (3 + u64::from(imports)) * 24);
+            if imports {
+                for offset in [4, 5, 6, 8, 16] {
+                    let mut wrong = image.clone();
+                    wrong[symbols.offset as usize + 24 + offset] ^= 1;
+                    f.contradiction(words, &wrong);
+                }
+            }
+        }
+        if f.driver == "ld.bfd" {
+            // The DWARF input profile allows untyped external symbols only.
+            for kind in ["function", "object"] {
+                assemble("elsewhere", &format!(".type elsewhere,@{kind}"));
+                assert!(matches!(validate_invocation(&f.capture(words), &kept), Err(Error::Unsupported(_))));
+            }
+            // The relocated words stay zero when the name changes.
+            assemble("different", "");
+            f.contradiction(words, &kept);
+            assemble("0", "");
+            let missing = f.verified(words);
+            f.contradiction(words, &kept);
+            assemble("elsewhere", "");
+            f.contradiction(words, &missing);
+        }
+    });
+}

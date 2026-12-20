@@ -335,7 +335,21 @@ pub fn check_with_dependencies<'a>(
     binding: Binding,
     dependencies: Dependencies<'_>,
 ) -> Result<Library<'a>, ReadError> {
-    let mut demands = dependencies::derive(objects, &location, request.soname, dependencies)?;
+    check_with_debug_imports(objects, image, location, request, binding, dependencies, BTreeSet::new())
+}
+
+/// Also check the undefined names independently recovered from retained
+/// debug fields after regular definitions have been resolved.
+pub fn check_with_debug_imports<'a, 'i>(
+    objects: &[Elf<'i>],
+    image: &Elf<'a>,
+    location: impl Fn(usize, usize) -> Option<(usize, u64)>,
+    request: Request<'_>,
+    binding: Binding,
+    dependencies: Dependencies<'_>,
+    debug_imports: BTreeSet<&'i [u8]>,
+) -> Result<Library<'a>, ReadError> {
+    let mut demands = dependencies::derive(objects, &location, request.soname, dependencies, debug_imports)?;
     let script = Script::for_output(request.version_script, request.version_symbols)?;
     let tls_base = image.segments.iter().find(|p| p.kind == elf::PT_TLS).map(|p| p.vaddr);
     let mut expected = definitions(objects, &location, &script, request.version_symbols, tls_base, &demands)?;

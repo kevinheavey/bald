@@ -29,6 +29,7 @@ pub(super) fn derive<'a>(
     location: impl Fn(usize, usize) -> Option<(usize, u64)>,
     soname: &[u8],
     deps: Dependencies<'a>,
+    debug_imports: BTreeSet<&'a [u8]>,
 ) -> Result<Expected<'a>, ReadError> {
     // Object definitions precede dependency imports. definitions()
     // separately rejects duplicate names, including weak ones.
@@ -141,6 +142,17 @@ pub(super) fn derive<'a>(
     }
     if symbols.len() != demands.len() {
         return Err(Unsupported("unresolved shared object import".into()));
+    }
+    // A debug-only reference has no PLT or GOT slot. Keep the ordinary
+    // provider and dispatch checks above for every runtime use.
+    for name in debug_imports {
+        if symbols.contains_key(name) {
+            continue;
+        }
+        if name.contains(&b'@') || deps.libraries.iter().any(|p| p.lookup(name, None).is_some()) {
+            return Err(Unsupported("versioned or provider-backed DWARF import".into()));
+        }
+        symbols.insert(name, Interface { kind: elf::STT_NOTYPE, size: 0, version: None });
     }
     Ok(Expected { symbols, dispatch, references, internal, needed, runpath: deps.runpath })
 }

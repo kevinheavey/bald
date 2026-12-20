@@ -33,6 +33,13 @@ extending the import list require section GC, a non-allocated input and
 nonempty candidates. The lookup receives the negated LLD flag. Its result,
 the presence of these inputs and the symbol classification are assumptions.
 
+The independent shared-library validator checks strong, untyped,
+unversioned undefined names from retained DWARF under GNU section GC.
+Stripping the debug sections or selecting LLD removes this source of
+imports. A definition in another object still supplies its address to the
+debug field. These references never keep runtime sections alive, and
+allocated imports still require a provider.
+
 ### Deferred TLS diagnostics
 
 [DeferredSites](../verification/aeneas/control/DeferredSites.lean) checks

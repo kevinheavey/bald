@@ -11,6 +11,8 @@ type Id = (usize, usize);
 #[derive(Default)]
 pub struct Fields {
     rows: Vec<(usize, Rela, u64)>,
+    // File and symbol indices stay stable when GC clears unused bindings.
+    undefined: BTreeMap<Id, u8>,
     tls: BTreeSet<usize>,
     /// Rows aimed into mergeable sections, by file: the pool places them.
     pub merged: BTreeMap<usize, Vec<Rela>>,
@@ -39,6 +41,9 @@ impl Pending {
             let obj = &objects[file];
             let sym = obj.symbols.get(r.symbol).ok_or("invalid DWARF symbol")?;
             let Some(target) = obj.sections.get(sym.section).filter(|s| is_debug(s)) else {
+                if sym.section == 0 {
+                    runtime.undefined.insert((file, r.symbol), sym.bind);
+                }
                 if matches!(r.kind, 17 | 21) {
                     runtime.tls.insert(file);
                 }
@@ -152,6 +157,27 @@ fn defined<'a>(obj: &Elf<'a>, section: usize) -> Vec<(&'a [u8], u8, u8, u8)> {
 }
 
 impl Fields {
+    /// GNU shared links with section GC keep strong undefined names from
+    /// retained DWARF without making the references runtime GC edges.
+    pub fn debug_imports<'a>(
+        &self,
+        objects: &[Elf<'a>],
+        bindings: &Bindings<'_>,
+    ) -> Result<BTreeSet<&'a [u8]>, ReadError> {
+        let mut names = BTreeSet::new();
+        for (&(file, row), &bind) in &self.undefined {
+            let s = objects[file].symbols[row];
+            if bind != 1 || bindings.defines(s.name) {
+                continue;
+            }
+            if (s.kind, s.vis, s.value, s.size) != (0, 0, 0, 0) || s.name == b"_GLOBAL_OFFSET_TABLE_" {
+                return Err(Unsupported("nonstandard undefined DWARF symbol".into()));
+            }
+            names.insert(s.name);
+        }
+        Ok(names)
+    }
+
     pub fn tls(&self, file: usize) -> bool {
         self.tls.contains(&file)
     }
@@ -169,7 +195,12 @@ impl Fields {
         let mut twins = Twins::new(objects);
         for (file, r, actual) in self.rows {
             let obj = &objects[file];
-            let sym = obj.symbols[r.symbol];
+            let mut sym = obj.symbols[r.symbol];
+            if sym.section == 0
+                && let Some(&bind) = self.undefined.get(&(file, r.symbol))
+            {
+                sym.bind = bind;
+            }
             // No regular definition: outside allocated sections S is 0, as LLD and
             // GNU ld write it, unless an executable may give the import a canonical PLT.
             let unbound = || library(out) || !imported(out, sym.name);
