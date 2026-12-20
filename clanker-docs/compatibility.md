@@ -96,6 +96,11 @@ reference linkers and known limitations.
 - `-r` writes each output relocation section in offset order even when a
   script places input sections out of file order (GNU ld PR 29259); each
   input section's records keep their own order.
+- With a GNU partial-link script that collects `SHF_LINK_ORDER` records
+  describing several text sections, the table follows the load addresses
+  of the described inputs. Ties keep input order. Linux's module script
+  does this for `__patchable_function_entries`, where the orphan text
+  sections all start at zero. The first linked input determines `sh_link`.
 - `-r` keeps a global defined only in a discarded COMDAT group copy as an
   undefined symbol of the same binding, as lld does, even when nothing
   references it; GNU ld drops it (ld-elf/undefweak-1). Final links drop it in

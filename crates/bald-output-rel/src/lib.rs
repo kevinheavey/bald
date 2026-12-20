@@ -12,8 +12,8 @@ use bald_elf_abi::{Ehdr, Ehdr32, Rela, Shdr, Shdr32, Sym32};
 use bald_elf_arm::{EXIDX_CANTUNWIND, R_ARM_PREL31};
 use bald_elf_types::{
     Arch, EI_OSABI, ELF_MAGIC, ELFCLASS32, ELFCLASS64, ELFDATA2LSB, ELFOSABI_GNU, ET_REL, EV_CURRENT, RelocFormat,
-    SHF_EXECINSTR, SHF_GROUP, SHF_INFO_LINK, SHF_LINK_ORDER, SHN_LORESERVE, SHN_XINDEX, SHT_GROUP,
-    SHT_LLVM_CALL_GRAPH_PROFILE, SHT_PROGBITS, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX,
+    SHF_EXECINSTR, SHF_GROUP, SHF_INFO_LINK, SHN_LORESERVE, SHN_XINDEX, SHT_GROUP, SHT_LLVM_CALL_GRAPH_PROFILE,
+    SHT_PROGBITS, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX,
 };
 use bald_error::implementation::{integer_context as integer, io_context_message as io_msg};
 use bald_input_storage::LinkStorage;
@@ -514,7 +514,6 @@ fn append_table_headers(plan: &RelPlan, layout: &OutputLayout, headers: &mut Vec
 }
 
 fn write_section_headers(
-    files: &[FileRef],
     bin: &Bin<'_>,
     plan: &RelPlan,
     layout: &OutputLayout,
@@ -522,17 +521,10 @@ fn write_section_headers(
     out: &mut Image,
 ) -> Result<()> {
     let mut headers = primary_section_headers(lld, plan, bin, layout)?;
-    // SHF_LINK_ORDER now names the described output section.
-    for (fi, obj) in files.iter().enumerate() {
-        for (si, section) in obj.sections.iter().enumerate() {
-            let placement = |index: usize| bin.placements[fi].get(index)?.out_sec.output_section();
-            if section.sh_flags & SHF_LINK_ORDER != 0
-                && let Some(out) = placement(si)
-                && let Some(target) = placement(section.sh_link as usize)
-            {
-                headers[plan.shndx_of[out.index()] as usize].sh_link = plan.shndx_of[target.index()];
-            }
-        }
+    // Binning already selected the header target (the first linked
+    // input in GNU mode). A mixed table's marker precedes its target.
+    for link in &bin.link_order_targets {
+        headers[plan.shndx_of[link.section.index()] as usize].sh_link = plan.shndx_of[link.target.index()];
     }
     append_relocation_headers(bin, plan, layout, &mut headers)?;
     append_table_headers(plan, layout, &mut headers)?;
@@ -750,7 +742,7 @@ pub fn write<'link>(
         osabi
     };
     write_elf_header(&layout, (output_machine, e_flags, osabi, abi_version), &mut output, entry)?;
-    write_section_headers(files, bin, &plan, &layout, options.lld, &mut output)?;
+    write_section_headers(bin, &plan, &layout, options.lld, &mut output)?;
     if arch.big_endian() {
         swap_tables(par, bin, &plan, &layout, &mut output)?;
     }

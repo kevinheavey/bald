@@ -97,3 +97,60 @@ fn lld_relocatable_overwrite_sections_gathers_inputs() {
         "LLD 23 gathers .text.* into the overwrite's .text under -r; bald: {names:?}"
     );
 }
+
+/// Linux's module script gathers patchable entries from several text
+/// sections. With -r the orphans all have address zero. GNU ld uses
+/// the first input for sh_link and orders data by target load address,
+/// keeping input order on a tie.
+#[test]
+fn gnu_partial_link_order_for_mixed_text_sections() {
+    use bald_test_support_host_tools::asm_links::AsmLinks;
+    use bald_test_support_host_tools::gnu_ld;
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-objcopy", "readelf"], true) else { return };
+    let obj = t.obj(
+        "patch",
+        r#"
+        .section .text.a,"ax",@progbits
+        .byte 0xaa
+        .section .text.b,"ax",@progbits
+        .byte 0xbb
+        .section .text.c,"ax",@progbits
+        .byte 0xcc
+        .section .patch,"ao",@progbits,.text.c
+        .byte 0xcc
+        .section .patch,"ao",@progbits,.text.a
+        .byte 0xaa
+        .section .patch,"ao",@progbits,.text.b
+        .byte 0xbb
+    "#,
+    );
+    let pre = t.obj(
+        "prefix",
+        r#"
+        .section .text.c,"ax",@progbits
+        .space 12
+        .section .text.a,"ax",@progbits
+        .space 25
+    "#,
+    );
+    for (script, prefix, target, bytes) in [
+        ("", false, ".text.c", [0xcc, 0xaa, 0xbb]),
+        ("", true, ".text.c", [0xbb, 0xcc, 0xaa]),
+        (".t 0 : { *(.text.b) *(.text.a) } .u 0 : AT(0x100) { *(.text.c) }", true, ".u", [0xbb, 0xaa, 0xcc]),
+    ] {
+        t.write("module.lds", &format!("SECTIONS {{ {script} .patch : {{ *(.patch) }} }}"));
+        let mut args = vec!["-r", "-T", "module.lds"];
+        if prefix {
+            args.push(&pre);
+        }
+        args.push(&obj);
+        for linker in [gnu_ld(), t.bald("ld.bfd")] {
+            t.link_ok(&linker, &args);
+            assert_eq!(t.dump(".patch"), bytes, "{}: {script}", linker.display());
+            let headers = t.readelf("-SW");
+            let row = |name| headers.lines().find(|line| line.split_whitespace().any(|field| field == name)).unwrap();
+            let index = row(target).split_once(']').unwrap().0.trim_start().trim_start_matches('[').trim();
+            assert_eq!(row(".patch").split_whitespace().rev().nth(2), Some(index), "{headers}");
+        }
+    }
+}
