@@ -21,7 +21,7 @@ const _: [(); 24] = [(); std::mem::size_of::<SectionSnapshot>()];
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn made_sections(arch: bald_elf_types::Arch) -> &'static [(&'static [u8], u64)] {
     match arch {
-        bald_elf_types::Arch::X86_64 => {
+        bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X32 => {
             &[(b".got", 8), (b".got.plt", 8), (b".igot.plt", 8), (b".iplt", 1), (b".rela.dyn", 8)]
         }
         bald_elf_types::Arch::X86 => {

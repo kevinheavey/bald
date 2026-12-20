@@ -352,12 +352,9 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
         )
     }
     pub fn script_ifunc_resolver(&self, name: &[u8]) -> Option<u64> {
-        (!self.lld
-            && (self.prep.arch.is_aarch64()
-                || self.prep.arch.is_riscv()
-                || matches!(self.prep.arch, Arch::X86_64 | Arch::X86)))
-        .then(|| self.symbols.script_syms.get(name).copied())
-        .flatten()
+        (!self.lld && (self.prep.arch.is_aarch64() || self.prep.arch.is_riscv() || self.prep.arch.is_x86_family()))
+            .then(|| self.symbols.script_syms.get(name).copied())
+            .flatten()
     }
     pub fn tls_vaddr(&self) -> u64 {
         self.prep.tls_vaddr
@@ -600,7 +597,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                         st_info: (STB_GLOBAL << 4) | sym_type,
                         st_other: global.visibility() | (u8::from(global.variant_cc) << 7),
                         st_shndx: SHN_ABS,
-                        st_value: value,
+                        st_value: if self.prep.arch == Arch::X32 { u64::from(value as u32) } else { value },
                         st_size: size,
                     },
                     name: global.name(),
@@ -871,8 +868,9 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 } else {
                     self.script_symbol_shndx(global.name(), value)
                 };
+                let raw = value;
                 let value = if self.prep.arch.is_32bit() { u64::from(value as u32) } else { value };
-                *assigned = SymbolValue::resolved(value);
+                *assigned = SymbolValue::resolved(if self.prep.arch == Arch::X32 { raw } else { value });
                 let gnu_local = !(self.lld || explicit || original.is_some())
                     && bald_elf_reserved_symbols::local_symbol(global.name());
                 let emit = shndx != SHN_UNDEF

@@ -95,4 +95,5 @@ mod target_defaults_against_references;
 mod thumb_only_data_addends;
 mod thumb_thunk_symbols;
 mod thumb_thunks_across_aligned_sections;
+mod x32;
 mod x86_64_backend;

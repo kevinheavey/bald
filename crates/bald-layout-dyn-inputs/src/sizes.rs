@@ -15,7 +15,7 @@ pub fn settle(
     sites: &mut [Vec<SectionRelocationId>],
 ) -> Result<()> {
     // Other targets use the high flag bits for their own ABI metadata.
-    if !matches!(arch, Arch::X86_64 | Arch::X86) || selection.effective_dynamic.is_empty() {
+    if !arch.is_x86_family() || selection.effective_dynamic.is_empty() {
         return Ok(());
     }
     let mut changed = false;
@@ -55,7 +55,7 @@ pub fn local_definitions(
     flags: &[u8],
     sites: &mut [Vec<SectionRelocationId>],
 ) -> Result<()> {
-    if !matches!(arch, Arch::X86_64 | Arch::X86 | Arch::S390x) {
+    if !matches!(arch, Arch::X86_64 | Arch::X86 | Arch::X32 | Arch::S390x) {
         return Ok(());
     }
     for (file, sites) in sites.iter_mut().enumerate() {
@@ -66,7 +66,7 @@ pub fn local_definitions(
             let relocation = object.relas_for(site.section().index())?.at(site.relocation().index());
             let local_size = (bald_reloc::size_site(arch, relocation.rtype())
                 || match arch {
-                    Arch::X86_64 => {
+                    Arch::X86_64 | Arch::X32 => {
                         matches!(relocation.rtype(), bald_elf_types::R_X86_64_PC32 | bald_elf_types::R_X86_64_PC64)
                     }
                     Arch::X86 => relocation.rtype() == bald_elf_types::R_386_PC32,

@@ -35,10 +35,10 @@ use bald_elf_loongarch::{
 };
 use bald_elf_types::{
     DT_RELAENT, DT_RELENT, DT_SYMENT, EI_OSABI, EI_TRANSCODED_MSB, EI_WIDENED_ELF32, ELF_MAGIC, ELFCLASS32, ELFCLASS64,
-    ELFDATA2LSB, ELFDATA2MSB, EM_68K, EM_386, EM_ARM, EM_LOONGARCH, EM_PPC, EM_RISCV, EM_SH, ET_DYN, ET_EXEC, ET_REL,
-    EV_CURRENT, SHF_ALLOC, SHF_COMPRESSED, SHN_LORESERVE, SHN_XINDEX, SHT_CREL, SHT_DYNAMIC, SHT_DYNSYM, SHT_GNU_HASH,
-    SHT_GNU_VERDEF, SHT_GNU_VERNEED, SHT_GNU_VERSYM, SHT_GROUP, SHT_HASH, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_NOBITS,
-    SHT_REL, SHT_RELA, SHT_SYMTAB, SHT_SYMTAB_SHNDX,
+    ELFDATA2LSB, ELFDATA2MSB, EM_68K, EM_386, EM_ARM, EM_LOONGARCH, EM_PPC, EM_RISCV, EM_SH, EM_X86_64, ET_DYN,
+    ET_EXEC, ET_REL, EV_CURRENT, SHF_ALLOC, SHF_COMPRESSED, SHN_LORESERVE, SHN_XINDEX, SHT_CREL, SHT_DYNAMIC,
+    SHT_DYNSYM, SHT_GNU_HASH, SHT_GNU_VERDEF, SHT_GNU_VERNEED, SHT_GNU_VERSYM, SHT_GROUP, SHT_HASH,
+    SHT_LLVM_CALL_GRAPH_PROFILE, SHT_NOBITS, SHT_REL, SHT_RELA, SHT_SYMTAB, SHT_SYMTAB_SHNDX,
 };
 use bald_input_be64::{Partial, Section, keeps};
 use bald_input_storage::LinkStorage;
@@ -219,10 +219,10 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
              (only m68k, ppc32, ARM, riscv32 and sh4)"
         )));
     }
-    if !matches!(e_machine, EM_386 | EM_RISCV | EM_ARM | EM_SH | EM_LOONGARCH | EM_68K | EM_PPC | 0) {
+    if !matches!(e_machine, EM_386 | EM_X86_64 | EM_RISCV | EM_ARM | EM_SH | EM_LOONGARCH | EM_68K | EM_PPC | 0) {
         return Err(bald_error::unsupported(format!(
             "{name}: unsupported 32-bit machine {e_machine} \
-             (only i386, riscv32, ARM, sh4, loongarch32, m68k and ppc32)"
+             (only i386, x32, riscv32, ARM, sh4, loongarch32, m68k and ppc32)"
         )));
     }
     let arm = e_machine == EM_ARM;

@@ -169,8 +169,8 @@ pub fn default_anchor(arch: Arch, name: &[u8]) -> bool {
         return small;
     }
     match name {
-        b".plt.got" | b".plt.sec" => matches!(arch, Arch::X86 | Arch::X86_64),
-        b".lrodata" | b".ldata" | b".lbss" => arch == Arch::X86_64,
+        b".plt.got" | b".plt.sec" => arch.is_x86_family(),
+        b".lrodata" | b".ldata" | b".lbss" => arch.is_x86_64(),
         b".ARM.extab" | b".ARM.exidx" | b".gnu.sgstubs" => arch.is_arm(),
         b".ARM.attributes" | b".note.gnu.arm.ident" => arch.is_arm() || arch.is_aarch64(),
         b".fixup" | b".got1" | b".got2" => arch == Arch::Ppc32,

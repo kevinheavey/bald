@@ -93,7 +93,7 @@ fn rewrite(
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<()> {
     let (pad, nop) = match layout.arch {
-        Arch::X86_64 => (ENDBR64, NOPL),
+        Arch::X86_64 | Arch::X32 => (ENDBR64, NOPL),
         Arch::Aarch64 | Arch::Aarch64Be => (BTI_C, NOP_A64),
         _ => bail!("-z rewrite-endbr is supported only on x86-64 and aarch64"),
     };

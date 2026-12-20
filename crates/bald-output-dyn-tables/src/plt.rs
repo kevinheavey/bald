@@ -54,7 +54,7 @@ pub fn write(out: &mut [u8], arch: Arch, outsecs: &[OutputSection], pic: bool, l
     let plt = &outsecs[sections.code];
     let got_plt = &outsecs[sections.got];
     let rela_plt = &outsecs[sections.relocations];
-    if arch == Arch::X86_64 {
+    if arch.is_x86_64() {
         check_x86_64_reach(plt, sections.lazy.map(|lazy| &outsecs[lazy]), got_plt)?;
     }
     if sections.tlsdesc {
@@ -132,7 +132,11 @@ fn ppc64_plt_reach(got_plt: &OutputSection, got_addr: u64) -> Result<()> {
 }
 
 #[inline]
-fn write_payloads(out: &mut [u8], [plt, got_plt, rela_plt]: [&OutputSection; 3], emission: Emission<'_>) -> Result<()> {
+fn write_payloads(
+    out: &mut [u8],
+    streams @ [plt, got_plt, rela_plt]: [&OutputSection; 3],
+    emission: Emission<'_>,
+) -> Result<()> {
     if rela_plt
         .offset
         .get()
@@ -203,7 +207,7 @@ fn write_payloads(out: &mut [u8], [plt, got_plt, rela_plt]: [&OutputSection; 3],
                 },
             );
         }
-        Arch::X86_64 | Arch::X86 if sections.retpoline => {
+        Arch::X86_64 | Arch::X32 | Arch::X86 if sections.retpoline => {
             write_word(out, arch, got_plt.offset.get() as usize, dynamic_addr);
             let tables = [plt, got_plt, rela_plt];
             write_retpoline(out, arch, symbols, tables, pic, sections.entry_size)?;
@@ -243,11 +247,8 @@ fn write_payloads(out: &mut [u8], [plt, got_plt, rela_plt]: [&OutputSection; 3],
                 write_plt_arm(out, symbols, plt, got_plt, rela_plt, big, long)?;
             }
         }
-        _ if sections.ibt => {
-            let mark = layout.mark_plt;
-            write_x86_64_ibt(out, symbols, plt, got_plt, rela_plt, dynamic_addr, mark);
-        }
-        Arch::X86_64 => write_x86_64(out, symbols, plt, got_plt, rela_plt, dynamic_addr, layout.mark_plt),
+        Arch::X86_64 => write_x86_64::<false>(out, symbols, streams, dynamic_addr, layout.mark_plt, sections.ibt)?,
+        Arch::X32 => write_x86_64::<true>(out, symbols, streams, dynamic_addr, layout.mark_plt, sections.ibt)?,
     }
     Ok(())
 }
@@ -268,7 +269,7 @@ fn write_retpoline(
         i386_lazy_slot, plt_geometry, write_i386_entry, write_i386_header, write_x86_64_entry, write_x86_64_header,
         x86_64_lazy_slot,
     };
-    let x86_64 = arch == Arch::X86_64;
+    let x86_64 = arch.is_x86_64();
     let now = x86_64 && entry_size == 16;
     let header = plt_geometry(x86_64, now).0;
     let code = &mut out[plt.offset.get() as usize..];
@@ -277,7 +278,7 @@ fn write_retpoline(
     } else {
         write_i386_header(code, got_plt.addr, pic);
     }
-    let word = arch.word_size();
+    let word = arch.got_entry_size();
     let mut at = rela_plt.offset.get() as usize;
     for (index, &global) in symbols.symbols.iter().enumerate() {
         let index = index as u64;
@@ -300,15 +301,19 @@ fn write_retpoline(
     Ok(())
 }
 
-fn write_x86_64(
+fn write_x86_64<const X32: bool>(
     out: &mut [u8],
     symbols: PltSymbols<'_>,
-    plt: &OutputSection,
-    got_plt: &OutputSection,
-    rela_plt: &OutputSection,
+    [plt, got_plt, rela_plt]: [&OutputSection; 3],
     dynamic_addr: u64,
     mark_plt: bool,
-) {
+    ibt: bool,
+) -> Result<()> {
+    if ibt {
+        return write_x86_64_ibt::<X32>(out, symbols, plt, got_plt, rela_plt, dynamic_addr, mark_plt);
+    }
+    let arch = if X32 { Arch::X32 } else { Arch::X86_64 };
+    let mut at = rela_plt.offset.get() as usize;
     Le::put_at::<u64>(out, got_plt.offset.get() as usize, dynamic_addr);
     // PLT0: push .got.plt[1]; jmp *.got.plt[2]; pad
     let plt0 = plt.offset.get() as usize;
@@ -335,17 +340,17 @@ fn write_x86_64(
         Le::put_at::<u64>(out, (got_plt.offset + (3 + index as u64) * 8).get() as usize, entry_addr + 6);
         // `-z mark-plt`: the entry the loader may rewrite, as GNU ld marks it.
         let addend = if mark_plt { entry_addr as i64 } else { 0 };
-        let relocation = symbols.jump_slot(Arch::X86_64, global_index, slot_addr, addend);
-        let offset = (rela_plt.offset + index as u64 * 24).get() as usize;
-        out[offset..offset + 24].copy_from_slice(bytemuck::bytes_of(&relocation));
+        let relocation = symbols.jump_slot(arch, global_index, slot_addr, addend);
+        put_reloc(out, arch, None, &mut at, relocation)?;
     }
+    Ok(())
 }
 
 /// The IBT PLT mold writes: every entry starts with `endbr64`, loads its
 /// relocation index into %r11 and jumps through its slot, and a lazy slot
 /// points at PLT0, which pushes %r11 and then the link map for the resolver.
 /// Entries stay 16 bytes; PLT0 grows to 32.
-fn write_x86_64_ibt(
+fn write_x86_64_ibt<const X32: bool>(
     out: &mut [u8],
     symbols: PltSymbols<'_>,
     plt: &OutputSection,
@@ -353,7 +358,9 @@ fn write_x86_64_ibt(
     rela_plt: &OutputSection,
     dynamic_addr: u64,
     mark_plt: bool,
-) {
+) -> Result<()> {
+    let arch = if X32 { Arch::X32 } else { Arch::X86_64 };
+    let mut at = rela_plt.offset.get() as usize;
     const ENDBR64: [u8; 4] = [0xf3, 0x0f, 0x1e, 0xfa];
     Le::put_at::<u64>(out, got_plt.offset.get() as usize, dynamic_addr);
     let plt0 = plt.offset.get() as usize;
@@ -377,10 +384,10 @@ fn write_x86_64_ibt(
         Le::put_at::<u64>(out, (got_plt.offset + (3 + index as u64) * 8).get() as usize, plt.addr);
         // `-z mark-plt`: past the `endbr64`, as GNU ld marks an IBT entry.
         let addend = if mark_plt { entry_addr as i64 + 4 } else { 0 };
-        let relocation = symbols.jump_slot(Arch::X86_64, global_index, slot_addr, addend);
-        let offset = (rela_plt.offset + index as u64 * 24).get() as usize;
-        out[offset..offset + 24].copy_from_slice(bytemuck::bytes_of(&relocation));
+        let relocation = symbols.jump_slot(arch, global_index, slot_addr, addend);
+        put_reloc(out, arch, None, &mut at, relocation)?;
     }
+    Ok(())
 }
 
 /// Address of GNU's descriptor resolver, after ordinary lazy PLT entries.

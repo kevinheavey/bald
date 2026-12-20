@@ -97,7 +97,7 @@ impl EhReloc {
 #[inline]
 pub fn kind<const EXTENDED: bool>(arch: Arch, rt: u32, lld: bool) -> Option<Field> {
     Some(Field::Value(match arch {
-        Arch::X86_64 => match rt {
+        Arch::X86_64 | Arch::X32 => match rt {
             R_X86_64_64 => EhReloc::Abs64,
             R_X86_64_GOTPCREL if EXTENDED && !lld => return Some(Field::GotPc32),
             R_X86_64_PC16 if EXTENDED => EhReloc::Pc16,

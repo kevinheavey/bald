@@ -40,7 +40,15 @@ pub fn canonical_plts(arch: Arch, metadata: Option<&DynamicMetadata>) -> FxHashM
 pub fn plain_plts(arch: Arch) -> bool {
     matches!(
         arch,
-        Arch::Ppc32 | Arch::Ppc64 | Arch::Ppc64Be | Arch::X86_64 | Arch::X86 | Arch::S390x | Arch::Sparc64 | Arch::M68k
+        Arch::Ppc32
+            | Arch::Ppc64
+            | Arch::Ppc64Be
+            | Arch::X86_64
+            | Arch::X86
+            | Arch::X32
+            | Arch::S390x
+            | Arch::Sparc64
+            | Arch::M68k
     ) || arch.is_aarch64()
         || arch.is_loongarch()
         || arch.is_riscv()
@@ -240,7 +248,7 @@ pub fn base_relative_site(
             || arch.is_aarch64()
             || arch.is_riscv()
             || arch.is_ppc64()
-            || matches!(arch, Arch::X86 | Arch::X86_64 | Arch::Ppc64V1));
+            || matches!(arch, Arch::X86 | Arch::X86_64 | Arch::X32 | Arch::Ppc64V1));
     let relative = if i >= obj.first_global {
         let gidx = resolution.file_globals[target.file.index()][i - obj.first_global];
         let flags = global_flags[gidx.index()];
@@ -471,7 +479,7 @@ pub fn relaxed_addend(object: &ObjectFile, deletions: &Deletions, target: InputS
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn size_site(arch: Arch, rtype: u32) -> bool {
     match arch {
-        Arch::X86_64 => matches!(rtype, R_X86_64_SIZE32 | R_X86_64_SIZE64),
+        Arch::X86_64 | Arch::X32 => matches!(rtype, R_X86_64_SIZE32 | R_X86_64_SIZE64),
         Arch::X86 => rtype == R_386_SIZE32,
         _ => false,
     }
@@ -482,7 +490,7 @@ pub fn size_site(arch: Arch, rtype: u32) -> bool {
 #[inline]
 pub fn loader_type_site(arch: Arch, rtype: u32) -> bool {
     size_site(arch, rtype)
-        || arch == Arch::X86_64
+        || arch.is_x86_64()
             && matches!(rtype, bald_elf_types::R_X86_64_32 | R_X86_64_PC32 | bald_elf_types::R_X86_64_PC64)
         || arch == Arch::Ppc32
             && matches!(
@@ -526,13 +534,14 @@ pub fn got_target(obj: &ObjectFile, resolution: &Resolution, target: InputSymbol
 #[inline]
 pub fn relr_word_site(arch: Arch, rtype: u32) -> bool {
     (rtype != bald_elf_types::R_X86_64_32 || arch != Arch::X86_64)
-        && (arch != Arch::Sparc64 || !bald_elf_arch_dynamic::typed_relative_site(arch, true, rtype))
+        && !bald_elf_arch_dynamic::typed_relative_site(arch, true, rtype)
 }
 
 /// How the dynamic writer represents a base-relative input relocation.
 #[derive(PartialEq, Eq)]
 pub enum RelativeRecord {
     Typed,
+    Wide,
     Unaligned,
     Ordinary,
     Packed,
@@ -548,7 +557,8 @@ pub fn relative_record(
     pack: bool,
 ) -> RelativeRecord {
     if bald_elf_arch_dynamic::typed_relative_site(arch, lld, rtype) {
-        RelativeRecord::Typed
+        // A wide x32 field cannot go into the ELF32 RELATIVE prefix or RELR.
+        if arch == Arch::X32 { RelativeRecord::Wide } else { RelativeRecord::Typed }
     } else if unaligned_dynamic_word(arch, lld, address) {
         RelativeRecord::Unaligned
     } else if pack && relr_word_site(arch, rtype) && relr_input_packable(output, natural, offset | address) {

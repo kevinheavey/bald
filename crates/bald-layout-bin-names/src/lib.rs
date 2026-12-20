@@ -600,7 +600,7 @@ impl SyntheticPolicy {
     pub fn new(arch: bald_elf_types::Arch, dynamic: bool, build_id: bool) -> Self {
         let machine = match arch {
             bald_elf_types::Arch::X86 => 1,
-            bald_elf_types::Arch::X86_64 => 2,
+            bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X32 => 2,
             _ => 0,
         };
         Self(machine | (u8::from(dynamic) << 2) | (u8::from(build_id) << 3))

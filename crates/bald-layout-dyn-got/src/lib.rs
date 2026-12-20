@@ -69,7 +69,7 @@ pub fn configure_ifunc_sections(
     }
 
     let count = iplt.keys.len() as u64;
-    let word = arch.word_size();
+    let word = arch.got_entry_size();
     let rel_bytes = arch.reloc_entry_size();
     // GNU PowerPC64 scripts place `.iplt` with loader-filled data, even inside
     // RELRO. Its executable IFUNC stubs belong with `.text.*`, separately
@@ -89,7 +89,9 @@ pub fn configure_ifunc_sections(
         Arch::Ppc32 => count * bald_elf_ppc32::PLT_ENTRY_SIZE,
         Arch::Aarch64 | Arch::Aarch64Be if pac => count * 24,
         // `-z retpolineplt`: the stubs jump to a thunk after them.
-        Arch::X86_64 | Arch::X86 if retpoline => count * IPLT_ENTRY_SIZE + bald_x86_retpoline::IPLT_THUNK_SIZE,
+        Arch::X86_64 | Arch::X32 | Arch::X86 if retpoline => {
+            count * IPLT_ENTRY_SIZE + bald_x86_retpoline::IPLT_THUNK_SIZE
+        }
         _ => count * IPLT_ENTRY_SIZE,
     };
 
@@ -114,7 +116,7 @@ pub fn configure_ifunc_sections(
         let section_index = outsecs.get_sec(name, SHF_ALLOC, section_type);
 
         outsecs.secs[section_index].size = count * rel_bytes;
-        outsecs.secs[section_index].set_generated_alignment(word);
+        outsecs.secs[section_index].set_generated_alignment(arch.word_size());
         Some(section_index)
     };
     Some(IfuncSections {
@@ -122,8 +124,8 @@ pub fn configure_ifunc_sections(
         igot: igot_section,
         rela_iplt,
         in_rela_dyn: routing.in_rela_dyn,
-        retpoline: retpoline && matches!(arch, Arch::X86_64 | Arch::X86),
-        ibt: ibt && matches!(arch, Arch::X86_64 | Arch::X86),
+        retpoline: retpoline && matches!(arch, Arch::X86_64 | Arch::X32 | Arch::X86),
+        ibt: ibt && matches!(arch, Arch::X86_64 | Arch::X32 | Arch::X86),
         pac: pac && arch.is_aarch64(),
     })
 }
@@ -219,7 +221,7 @@ pub fn tls_only_empty_got(
     use bald_elf_types::{
         R_386_GOTOFF, R_386_GOTPC, R_X86_64_GOTOFF64, R_X86_64_GOTPC32, R_X86_64_GOTPC64, R_X86_64_PLTOFF64,
     };
-    if !matches!(target, (Arch::X86_64 | Arch::X86, true))
+    if !matches!(target, (Arch::X86_64 | Arch::X32 | Arch::X86, true))
         || !got.entries.is_empty()
         || resolution.lookup(b"_GLOBAL_OFFSET_TABLE_").is_none()
     {

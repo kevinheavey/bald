@@ -383,8 +383,8 @@ reference linkers and known limitations.
   and lld do, but warns ("empty file treated as an empty linker script; was
   it truncated?") when its name ends in `.o`, `.obj`, `.a`, `.so` or
   `.so.N` (GNU ld PR 29284).
-- `OUTPUT_FORMAT` class conversions (including x32) and `OUTPUT_FORMAT` for
-  another machine are not supported. `TARGET(binary)` makes the script's
+- `OUTPUT_FORMAT` must match the input class and machine, including the
+  distinction between x32 and LP64. `TARGET(binary)` makes the script's
   later `INPUT`/`GROUP` entries and the later command-line inputs raw data.
 - As in GNU ld, a GNU-mode link whose `-T` or `-dT` script names no
   `OUTPUT_FORMAT`, without `--oformat`, writes a raw image when the input
@@ -757,6 +757,23 @@ IR input that no plugin claims. Plugins are never ignored silently:
   full LTO without a matching LLVM helper Bald runs the LTO once more in a
   worker that saves LLVM's stages and takes the pre-codegen one, so
   `--save-temps` keeps the stages ld.lld keeps and no `precodegen` stage.
+
+### x32
+
+The x86-64 ILP32 ABI uses `EM_X86_64` with `ELFCLASS32`. Select it with
+`-m elf32_x86_64`, `OUTPUT_FORMAT(elf32-x86-64)` or `OUTPUT_ARCH(i386:x64-32)`.
+It has four-byte pointers and 12-byte RELA records. Long-mode indirect
+branches still read eight-byte GOT and PLT slots. Wide base-relative
+fields use `R_X86_64_RELATIVE64` outside the 32-bit RELATIVE and RELR runs.
+
+The Linux x32 vDSO places its data pages below the image. A script symbol
+set to `. - 4096` at address zero stays negative for RIP-relative arithmetic
+and appears as `0xfffff000` in the ELF32 symbol table. An explicit positive
+`0xfffff000` still has to pass the signed displacement check.
+
+GCC's x32 general-dynamic sequence is 15 bytes. Its thread-pointer load
+uses `%eax`. A descriptor call through `(%eax)` includes an address-size
+prefix and takes three bytes when replaced by a NOP.
 
 ### 32-bit x86
 

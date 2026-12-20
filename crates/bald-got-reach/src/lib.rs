@@ -51,7 +51,7 @@ pub fn extend_far_targets(
     far: &mut FxHashSet<GotTarget>,
 ) -> Result<bool> {
     let reach = match layout.target.arch {
-        Arch::X86_64 => 1i64 << 31,
+        Arch::X86_64 | Arch::X32 => 1i64 << 31,
         Arch::Aarch64 | Arch::Aarch64Be => 1i64 << 32,
         _ => return Ok(false),
     };
@@ -67,9 +67,9 @@ pub fn extend_far_targets(
             })
         });
     if !relax
-        || layout.target.arch == Arch::X86_64 && layout.synthetic.got.no_relaxable_addresses
+        || layout.target.arch.is_x86_64() && layout.synthetic.got.no_relaxable_addresses
         || !long_image(layout, reach)
-            && !(layout.target.arch == Arch::X86_64
+            && !(layout.target.arch.is_x86_64()
                 && par.iter(&layout.symbols.symbol_flags).any(|flags| wide_addresses(flags)))
             // HWASan section aliases carry their tag in st_value, even in a
             // small image. Reuse parsing's per-object fact; ordinary A64
@@ -144,7 +144,7 @@ fn file_far_targets(
     obj: &FileRef,
     reach: i64,
 ) -> Result<Vec<GotTarget>> {
-    let aarch64 = layout.target.arch != Arch::X86_64;
+    let aarch64 = !layout.target.arch.is_x86_64();
     let relaxable = |rtype| {
         if aarch64 { rtype == R_AARCH64_ADR_GOT_PAGE } else { gotpcrel(rtype) }
     };

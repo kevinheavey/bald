@@ -213,8 +213,7 @@ pub fn positions(
         }
         if empty
             && (name == b".interp"
-                || matches!(arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64)
-                    && matches!(name, b".got" | b".iplt" | b".got.plt" | b".igot.plt"))
+                || arch.is_x86_family() && matches!(name, b".got" | b".iplt" | b".got.plt" | b".igot.plt"))
         {
             return Some(Statement {
                 flags: ALLOC

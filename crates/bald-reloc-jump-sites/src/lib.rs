@@ -15,7 +15,7 @@ impl JumpArch {
     #[expect(clippy::wildcard_enum_match_arm)]
     fn for_arch(arch: Arch) -> Option<Self> {
         match arch {
-            Arch::X86_64 => Some(Self::X86_64),
+            Arch::X86_64 | Arch::X32 => Some(Self::X86_64),
             Arch::Aarch64 | Arch::Aarch64Be => Some(Self::Aarch64),
             _ => None,
         }

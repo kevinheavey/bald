@@ -486,7 +486,7 @@ fn emulation_and_unknown_flags() {
     assert!(p(&["-m", "i386pep", "o.o"]).is_ok());
     // i386 dynamic linking is refused later, not at parse time.
     assert!(p(&["-m", "elf_i386", "o.o"]).is_ok());
-    assert!(p(&["-m", "elf32_x86_64", "o.o"]).is_err()); // x32, which bald has not
+    assert!(p(&["-m", "elf32_x86_64", "o.o"]).is_ok());
     assert!(p(&["--totally-unknown-flag", "o.o"]).is_err());
     // Cross-target emulations in the GCC driver's joined `-m<emu>` spelling.
     assert!(p(&["-maarch64linux", "o.o"]).is_ok());

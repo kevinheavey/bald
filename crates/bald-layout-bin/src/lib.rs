@@ -548,7 +548,7 @@ pub fn bin_finish<'link>(
             bald_aarch64_encoding::GNU_PROPERTY_AARCH64_FEATURE_1_AND,
             bald_aarch64_encoding::GNU_PROPERTY_AARCH64_FEATURE_1_BTI,
         ))
-    } else if matches!(opts.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86) {
+    } else if opts.arch.is_x86_family() {
         Some((bald_elf_types::GNU_PROPERTY_X86_FEATURE_1_AND, bald_elf_types::GNU_PROPERTY_X86_FEATURE_1_IBT))
     } else {
         None

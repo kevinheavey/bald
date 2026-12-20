@@ -10,8 +10,9 @@ use std::process::Output;
 
 /// Name, triple, `OUTPUT_FORMAT`, a wrong class's format, e_machine, class
 /// and data encoding.
-const FORMATS: [(&str, &str, &str, &str, u16, u8, u8); 8] = [
+const FORMATS: [(&str, &str, &str, &str, u16, u8, u8); 9] = [
     ("x86_64", "x86_64-linux-gnu", "elf64-x86-64", "elf32-x86-64", 62, 2, 1),
+    ("x32", "x86_64-linux-gnux32", "elf32-x86-64", "elf64-x86-64", 62, 1, 1),
     ("i386", "i386-linux-gnu", "elf32-i386", "elf64-x86-64", 3, 1, 1),
     ("aarch64", "aarch64-linux-gnu", "elf64-littleaarch64", "elf32-littleaarch64", 183, 2, 1),
     ("aarch64_be", "aarch64_be-linux-gnu", "elf64-bigaarch64", "elf32-bigaarch64", 183, 2, 2),
@@ -22,8 +23,9 @@ const FORMATS: [(&str, &str, &str, &str, u16, u8, u8); 8] = [
 ];
 
 /// Triple, emulation, e_machine, class and data encoding.
-const EMULATIONS: [(&str, &str, u16, u8, u8); 8] = [
+const EMULATIONS: [(&str, &str, u16, u8, u8); 9] = [
     ("x86_64-linux-gnu", "elf_x86_64", 62, 2, 1),
+    ("x86_64-linux-gnux32", "elf32_x86_64", 62, 1, 1),
     ("i386-linux-gnu", "elf_i386", 3, 1, 1),
     ("aarch64-linux-gnu", "aarch64linux", 183, 2, 1),
     ("aarch64_be-linux-gnu", "aarch64linuxb", 183, 2, 2),
@@ -136,8 +138,8 @@ fn explicit_output_formats_fix_class_machine_and_flags() {
             t.write("format.ld", &format!("OUTPUT_FORMAT({spec})\n"));
             for driver in [BaldGnu, BaldLld] {
                 let stderr = fails(&t, driver, &["-T", "format.ld", &object]);
-                // x32 and AArch64 ILP32 are outside the supported ABIs.
-                let wanted = if ["elf32-x86-64", "elf32-littleaarch64", "elf32-bigaarch64"].contains(&spec) {
+                // AArch64 ILP32 is outside the supported ABIs.
+                let wanted = if ["elf32-littleaarch64", "elf32-bigaarch64"].contains(&spec) {
                     format!("unknown output format `{spec}`")
                 } else {
                     "linker script is written for".to_owned()

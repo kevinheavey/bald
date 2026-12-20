@@ -506,7 +506,8 @@ fn assign(
                 segment.memsz = segment.memsz.max(bounds.region_end - segment.vaddr);
                 pass.image_end = pass.image_end.max(bounds.region_end);
             }
-            if arch.is_32bit() {
+            // Preserve negative script offsets for long-mode PC-relative relocations on x32.
+            if arch.is_32bit() && arch != bald_elf_types::Arch::X32 {
                 pass.symbols.values_mut().for_each(|v| *v &= u64::from(u32::MAX));
             }
             return Ok(Assigned {
@@ -739,7 +740,7 @@ pub fn symbols(
                         .push_once(format!("linker script assertion failed: {}", String::from_utf8_lossy(&message)));
                 }
             }
-            if arch.is_32bit() {
+            if arch.is_32bit() && arch != bald_elf_types::Arch::X32 {
                 pass.symbols.values_mut().for_each(|value| *value &= u64::from(u32::MAX));
             }
             return Ok(InsertSymbols {

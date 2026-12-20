@@ -81,7 +81,7 @@ fn report_with(
         }
     } else if !opts.relocatable {
         // Empty backend inputs depend on the target and output kind.
-        let x86 = matches!(opts.arch, Arch::X86 | Arch::X86_64);
+        let x86 = opts.arch.is_x86_family();
         let ppc64 = opts.arch.is_ppc64();
         let ppc32 = opts.arch == Arch::Ppc32;
         let pic_only = ppc64

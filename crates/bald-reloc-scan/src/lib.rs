@@ -355,7 +355,10 @@ pub fn nopie_weak_words(arch: Arch, lld: bool) -> bool {
     !lld && !arch.is_arm()
         && !matches!(arch, Arch::S390x | Arch::Sparc64)
         && arch != Arch::Aarch64
-        && !matches!(arch, Arch::X86 | Arch::X86_64 | Arch::Riscv64 | Arch::Riscv32 | Arch::Riscv64Be | Arch::Riscv32Be)
+        && !matches!(
+            arch,
+            Arch::X86 | Arch::X86_64 | Arch::X32 | Arch::Riscv64 | Arch::Riscv32 | Arch::Riscv64Be | Arch::Riscv32Be
+        )
         && !arch.is_loongarch()
 }
 
@@ -548,7 +551,7 @@ pub enum LdForm {
 /// The call-instruction form of a TLSGD sequence (determines rewrite length).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum GdForm {
-    /// The small model's 16-byte sequence, direct or indirect call.
+    /// The small model's 16-byte sequence (15 on x32), direct or indirect call.
     Small,
     /// The large model's 22-byte sequence (see [`large_model_call`]).
     Large,
@@ -572,19 +575,19 @@ fn large_model_call(sec: &[u8], off: usize) -> bool {
 /// Validate a TLSGD code sequence (psABI general-dynamic, small model):
 ///   66 48 8d 3d xx xx xx xx    data16 lea x@tlsgd(%rip), %rdi
 ///   66 66 48 e8 xx xx xx xx    data16 data16 rex64 call __tls_get_addr
-/// (or 66 48 ff 15 for the indirect-call variant). Both relax to the same
-/// 16-byte LE sequence. The large model's sequence is a plain
-/// `48 8d 3d` `lea` followed by [`large_model_call`].
-pub fn tlsgd_form(sec: &[u8], r_offset: u64) -> Option<GdForm> {
+/// The indirect call uses 66 48 ff 15. On x32 the initial 66 is absent
+/// and the TP load is one byte shorter. The large model uses a plain
+/// `48 8d 3d` followed by [`large_model_call`].
+pub fn tlsgd_form(sec: &[u8], r_offset: u64, x32: bool) -> Option<GdForm> {
     let off = r_offset as usize;
-    if off < 3 || off + 12 > sec.len() {
+    if off < 3 || off + 12 > sec.len() || sec[off - 3..off] != [0x48, 0x8d, 0x3d] {
         return None;
     }
-    if off >= 4 && sec[off - 4..off] == [0x66, 0x48, 0x8d, 0x3d] {
+    if x32 || off >= 4 && sec[off - 4] == 0x66 {
         let call = &sec[off + 4..off + 8];
         return (call == [0x66, 0x66, 0x48, 0xe8] || call == [0x66, 0x48, 0xff, 0x15]).then_some(GdForm::Small);
     }
-    (sec[off - 3..off] == [0x48, 0x8d, 0x3d] && large_model_call(sec, off)).then_some(GdForm::Large)
+    large_model_call(sec, off).then_some(GdForm::Large)
 }
 
 /// Validate a TLSDESC code sequence (-mtls-dialect=gnu2, small model):
@@ -593,7 +596,7 @@ pub fn tlsgd_form(sec: &[u8], r_offset: u64) -> Option<GdForm> {
 /// The `lea` may target any register, with a `mov` to %rax after it (GCC
 /// does this under register pressure, and GNU ld relaxes it); the rewrite
 /// preserves the register. With `apx` the prefix is REX2 (`d5`, W set).
-pub fn tlsdesc_relaxable(sec: &[u8], r_offset: u64, apx: bool) -> bool {
+pub fn tlsdesc_relaxable(sec: &[u8], r_offset: u64, apx: bool, x32: bool) -> bool {
     let off = r_offset as usize;
     if off < 3 + usize::from(apx) || off + 4 > sec.len() {
         return false;
@@ -601,7 +604,12 @@ pub fn tlsdesc_relaxable(sec: &[u8], r_offset: u64, apx: bool) -> bool {
     let (rex, opcode, modrm) = (sec[off - 3], sec[off - 2], sec[off - 1]);
     // REX.W, optionally REX.R for %r8-%r15; RIP-relative operand (mod 00,
     // rm 101) is what makes the displacement this relocation's field.
-    let prefix = if apx { sec[off - 4] == 0xd5 && rex & 0x08 != 0 } else { rex == 0x48 || rex == 0x4c };
+    // x32 can request a 32-bit destination with REX.W clear.
+    let prefix = if apx {
+        sec[off - 4] == 0xd5 && rex & 0x08 != 0
+    } else {
+        matches!(rex, 0x48 | 0x4c) || x32 && matches!(rex, 0x40 | 0x44)
+    };
     prefix && opcode == 0x8d && modrm & 0xc7 == 0x05
 }
 

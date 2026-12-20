@@ -230,7 +230,8 @@ pub fn finish_link_expanded<'link>(
     let e_flags = opts.target.e_flags;
     let defsyms: Vec<(String, u64)> = (args.elf.dynamic.defsyms.iter())
         .map(|(name, value)| {
-            let value = if arch.is_32bit() { value & u64::from(u32::MAX) } else { *value };
+            let value =
+                if arch.is_32bit() && arch != bald_elf_types::Arch::X32 { value & u64::from(u32::MAX) } else { *value };
             (name.clone(), value)
         })
         .collect();
@@ -612,9 +613,7 @@ pub fn finish_link_expanded<'link>(
                     error: args.elf.diagnostics.error_execstack,
                 },
                 warn_textrel: args.elf.diagnostics.warn_textrel.unwrap_or(
-                    !args.elf.linking.ld_lld
-                        && matches!(arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64)
-                        && args.elf.linking.z_flags.notext != Some(true),
+                    !args.elf.linking.ld_lld && arch.is_x86_family() && args.elf.linking.z_flags.notext != Some(true),
                 ),
                 rwx_segments: bald_elf_diagnostics::RwxSegmentOptions {
                     warn: args.elf.diagnostics.warn_rwx_segments

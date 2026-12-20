@@ -623,8 +623,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
             .notext
             .unwrap_or(!args.elf.linking.ld_lld || matches!(arch, Arch::Sh4 | Arch::Sh4Be)),
         no_copy_reloc: (args.elf.linking.z_flags.no_copy_reloc
-            || args.elf.linking.z_flags.indirect_extern_no_copy
-                && (args.elf.linking.ld_lld || matches!(arch, Arch::X86 | Arch::X86_64)))
+            || args.elf.linking.z_flags.indirect_extern_no_copy && (args.elf.linking.ld_lld || arch.is_x86_family()))
             && (args.elf.linking.ld_lld || !matches!(arch, Arch::M68k | Arch::Sh4 | Arch::Sh4Be)),
         rodynamic: args.elf.linking.z_flags.rodynamic,
         relro: args.elf.layout.relro,
@@ -635,6 +634,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
                     arch,
                     Arch::X86
                         | Arch::X86_64
+                        | Arch::X32
                         | Arch::Aarch64
                         | Arch::Aarch64Be
                         | Arch::Ppc64
@@ -644,7 +644,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
                 )),
         pack_relative_relocs_glibc: args.elf.layout.pack_relative_relocs_glibc,
         android_packed_relocs: args.elf.layout.android_packed_relocs,
-        mark_plt: args.elf.layout.mark_plt && (args.elf.linking.ld_lld || matches!(arch, Arch::X86 | Arch::X86_64)),
+        mark_plt: args.elf.layout.mark_plt && (args.elf.linking.ld_lld || arch.is_x86_family()),
         hash_style: args.elf.layout.hash_style,
         ranks,
         positional_input_order: !has_lto && !args.elf.linking.ld_lld,
@@ -784,6 +784,7 @@ fn validate_target_options(
             arch,
             Arch::X86
                 | Arch::X86_64
+                | Arch::X32
                 | Arch::Aarch64
                 | Arch::Aarch64Be
                 | Arch::Ppc64
@@ -809,7 +810,7 @@ fn validate_target_options(
         let family = name.family();
         let supported = match family {
             Family::S390 => arch == Arch::S390x,
-            Family::X86 => matches!(arch, Arch::X86 | Arch::X86_64),
+            Family::X86 => arch.is_x86_family(),
             Family::X86_64 => arch == Arch::X86_64,
             Family::Arm => matches!(arch, Arch::Arm | Arch::ArmBe),
             Family::Aarch64 => arch.is_aarch64(),

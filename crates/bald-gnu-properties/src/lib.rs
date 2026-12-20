@@ -45,7 +45,7 @@ pub fn merge(
     target: Target,
 ) -> Result<Vec<GnuProperty>> {
     let Target { arch, lld } = target;
-    let x86 = matches!(arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86);
+    let x86 = arch.is_x86_family();
     let aarch64 = arch.is_aarch64();
     anyhow::ensure!(aarch64 || cet.pauth_report == CetReport::None, "-z pauth-report only supported on AArch64");
     // These passes touch every object's cold record: spread them.

@@ -704,7 +704,7 @@ pub fn scan_pre(
             let indices = preemptible.iter().filter(|id| !local.contains(id)).collect();
             for &id in &local {
                 gflags[id.index()] = (gflags[id.index()] & !GF_INTERPOSABLE)
-                    | if matches!(opts.arch, Arch::X86 | Arch::X86_64 | Arch::Ppc64 | Arch::Ppc64Be)
+                    | if matches!(opts.arch, Arch::X86 | Arch::X86_64 | Arch::X32 | Arch::Ppc64 | Arch::Ppc64Be)
                         || opts.arch.is_riscv()
                     {
                         GF_INTERPOSABLE

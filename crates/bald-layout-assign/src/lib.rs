@@ -562,9 +562,11 @@ pub fn assign_addresses<'link>(
                     .dyn_info
                     .as_ref()
                     .and_then(|d| d.layout.plt.entries().map(|p| p.got).or(d.layout.plt.reserved()))
-                    .filter(|_| matches!(target.arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64))
+                    .filter(|_| target.arch.is_x86_family())
                     .or_else(|| {
-                        matches!(target.arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64)
+                        target
+                            .arch
+                            .is_x86_family()
                             .then(|| symbols.by_name.get(b".got.plt".as_slice()).copied())
                             .flatten()
                     })

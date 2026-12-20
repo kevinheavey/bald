@@ -584,7 +584,7 @@ impl DynInfo {
         let metadata = &self.metadata;
         let canonical = metadata.canonical_plts.contains(&gidx);
         if let Some(entry) = self.plt_entry(gidx) {
-            let calls_only = weak && !metadata.shared && matches!(metadata.arch, Arch::X86_64 | Arch::X86);
+            let calls_only = weak && !metadata.shared && metadata.arch.is_x86_family();
             return (canonical || !(calls_only || metadata.lld || metadata.shared)).then_some(entry);
         }
         let copy = metadata.copies.iter().find(|copy| copy.global == gidx)?;

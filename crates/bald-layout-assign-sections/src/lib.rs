@@ -141,10 +141,10 @@ pub fn prepare<'link>(
     }
     let pic = pie || shared;
     let default_base = match arch {
-        Arch::X86_64 | Arch::Aarch64 | Arch::Aarch64Be if opts.lld && opts.image.headerless => 0x20_0000,
+        Arch::X86_64 | Arch::X32 | Arch::Aarch64 | Arch::Aarch64Be if opts.lld && opts.image.headerless => 0x20_0000,
         Arch::LoongArch64 if opts.lld => 0x1_0000,
         Arch::X86 if opts.lld => BASE_ADDR,
-        Arch::X86_64 | Arch::Aarch64 | Arch::Aarch64Be if opts.lld => 0x20_0000,
+        Arch::X86_64 | Arch::X32 | Arch::Aarch64 | Arch::Aarch64Be if opts.lld => 0x20_0000,
         Arch::Riscv64 | Arch::Riscv64Be | Arch::Riscv32 | Arch::Riscv32Be => 0x1_0000,
         Arch::X86
         | Arch::Arm
@@ -159,7 +159,7 @@ pub fn prepare<'link>(
         | Arch::Amdgpu
         | Arch::M68k
         | Arch::Ppc32 => arch.default_image_base(),
-        Arch::X86_64 | Arch::Aarch64 | Arch::Sh4 | Arch::Aarch64Be | Arch::Sh4Be => BASE_ADDR,
+        Arch::X86_64 | Arch::X32 | Arch::Aarch64 | Arch::Sh4 | Arch::Aarch64Be | Arch::Sh4Be => BASE_ADDR,
     };
     let pic_base = pic
         && (opts.lld
@@ -422,7 +422,7 @@ pub fn prepare<'link>(
         .and_then(|info| with_dso_definitions(opts.early_defined, &info.metadata.script_dso_definitions));
     let early_defined = completed.as_ref().or(opts.early_defined);
     if opts.script.is_some() && (got_sec.is_some() || dyn_info.is_some()) {
-        let got_base = if matches!(arch, Arch::X86 | Arch::X86_64) {
+        let got_base = if arch.is_x86_family() {
             dyn_info
                 .as_ref()
                 .and_then(|dynamic| dynamic.layout.plt.entries().map(|plt| plt.got).or(dynamic.layout.plt.reserved()))
@@ -642,11 +642,11 @@ pub fn prepare<'link>(
                         if !opts.lld
                             && !opts.image.execute_only
                             && opts.script.is_some_and(|s| s.default_precedes)
-                            && matches!(arch, Arch::X86_64 | Arch::X86) =>
+                            && arch.is_x86_family() =>
                     {
                         SeparateCode::Code
                     }
-                    (true, None) if matches!(arch, Arch::X86_64 | Arch::X86) => SeparateCode::Code,
+                    (true, None) if arch.is_x86_family() => SeparateCode::Code,
                     (true, None) => SeparateCode::Off,
                     _ => opts.image.control.builtin_separate_code(arch, opts.image.execute_only),
                 },
@@ -761,7 +761,7 @@ pub fn prepare<'link>(
     {
         bald_tlsdesc::rebase(std::sync::Arc::make_mut(&mut got), plan, &outsecs, got_addr);
     }
-    let got_base = if matches!(arch, Arch::X86 | Arch::X86_64) || arch.is_sh4() {
+    let got_base = if arch.is_x86_family() || arch.is_sh4() {
         dyn_info
             .as_ref()
             .and_then(|d| d.layout.plt.entries().map(|plt| plt.got).or(d.layout.plt.reserved()))

@@ -72,7 +72,7 @@ pub fn empty_rodata_start_ignored(
 ) -> bool {
     if magic != Magic::Normal
         || headerless
-        || !matches!(arch, Arch::X86 | Arch::X86_64)
+        || !arch.is_x86_family()
         || outsecs.iter().any(|s| s.name.as_ref() == b".rodata" && s.size != 0)
     {
         return false;
@@ -211,8 +211,13 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
             section_start,
             outsecs,
             order,
-            (magic == Magic::Normal && matches!(arch, Arch::X86 | Arch::X86_64))
-                .then_some(user_placement::empty_data::Cursor { arch, magic, separate, page, common_page: page }),
+            (magic == Magic::Normal && arch.is_x86_family()).then_some(user_placement::empty_data::Cursor {
+                arch,
+                magic,
+                separate,
+                page,
+                common_page: page,
+            }),
         )
     } else {
         Vec::new()

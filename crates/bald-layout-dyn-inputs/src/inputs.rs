@@ -389,7 +389,7 @@ pub fn collect(
             matches!(resolution.globals[id.index()].def, Definition::Dynamic { .. } | Definition::WeakUndef)
         });
     }
-    let x86 = matches!(scan_options.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86);
+    let x86 = scan_options.arch.is_x86_family();
     if x86 && !lld && scan_options.prepare.dynamic_undefined_weak == Some(true) {
         for id in relaxed_imports {
             if global_flags[id.index()] & bald_reloc_scan::GF_UNDEFINED_WEAK != 0

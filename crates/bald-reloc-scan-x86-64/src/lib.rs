@@ -170,12 +170,12 @@ impl RelocScan for X86<'_> {
                 RK_ABSREF => out.import(global, ImportKind::AbsRef),
                 RK_ABSDIRECT
                     if (section.writable || !s.cx.common.lld && loader_weak(s.cx, s.flags()))
-                        && s.rtype() == R_X86_64_64 =>
+                        && (s.rtype() == R_X86_64_64 || s.cx.obj.elf32 && s.rtype() == R_X86_64_32) =>
                 {
                     out.import(global, ImportKind::AbsRef);
                 }
                 RK_ABSDIRECT
-                    if s.rtype() == R_X86_64_64
+                    if (s.rtype() == R_X86_64_64 || s.cx.obj.elf32 && s.rtype() == R_X86_64_32)
                         && s.flags() & GF_DYNAMIC != 0
                         && nocopy_object_word(s.cx.common, global) =>
                 {
@@ -405,7 +405,7 @@ fn scan_tls_call(
     }
     let bytes = section.bytes;
     let (distance, large, indirect) = if s.rtype == R_X86_64_TLSGD {
-        match tlsgd_form(bytes, s.rela.r_offset) {
+        match tlsgd_form(bytes, s.rela.r_offset, s.cx.obj.elf32) {
             Some(bald_reloc_scan::GdForm::Small) => (8, false, bytes[s.rela.r_offset as usize + 7] == 0x15),
             Some(bald_reloc_scan::GdForm::Large) => (6, true, false),
             None => bail!(
@@ -658,7 +658,7 @@ impl X86<'_> {
             }
             R_X86_64_GOTPC32_TLSDESC | R_X86_64_CODE_4_GOTPC32_TLSDESC => {
                 let apx = s.rtype == R_X86_64_CODE_4_GOTPC32_TLSDESC;
-                if !tlsdesc_relaxable(section.bytes, relocation.r_offset, apx) {
+                if !tlsdesc_relaxable(section.bytes, relocation.r_offset, apx, obj.elf32) {
                     bail!(
                         "{}: unrecognized TLSDESC code sequence for {} (cannot relax)",
                         obj.name,
@@ -676,7 +676,7 @@ impl X86<'_> {
                 let offset = relocation.r_offset as usize;
                 let call = section.bytes.get(offset..).unwrap_or_default();
                 let kept = shared && !initial_exec;
-                if !call.starts_with(&[0xff, 0x10]) && !(kept && call.starts_with(&[0x67, 0xff, 0x10])) {
+                if !call.starts_with(&[0xff, 0x10]) && !((obj.elf32 || kept) && call.starts_with(&[0x67, 0xff, 0x10])) {
                     bail!("{}: unrecognized TLSDESC call (expected `call *(%rax)`)", obj.name);
                 }
             }
@@ -807,10 +807,11 @@ pub(crate) fn scan_file_in(
             && object.symbols[..object.first_global.min(object.symbols.len())]
                 .iter()
                 .any(|sym| sym.is_abs() && (sym.sym_type() != STT_FILE || sym.st_value != 0));
+    let classes = if object.elf32 { &bald_reloc_scan_x86_64_classes::X32_RCLASS } else { &RCLASS };
     let scan = X86 {
         placements,
         options,
-        classes: &RCLASS[options.pie as usize][inputs.shared as usize]
+        classes: &classes[options.pie as usize][inputs.shared as usize]
             [(options.has_interposable || inputs.has_ifuncs || has_absolute && options.pie) as usize]
             [options.no_reloc_overflow as usize][has_absolute as usize],
     };

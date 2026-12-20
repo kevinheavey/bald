@@ -226,11 +226,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
     // advertised alignment. Larger naturally aligned segments still promote it.
     let load_align = if one_segment {
         1
-    } else if opts.target.max_page_size_explicit
-        || opts.lld
-        || opts.bare_page_default
-        || !matches!(arch, Arch::X86 | Arch::X86_64)
-    {
+    } else if opts.target.max_page_size_explicit || opts.lld || opts.bare_page_default || !arch.is_x86_family() {
         page
     } else {
         arch.default_max_page_size()
@@ -288,7 +284,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
                             || sym.sym_type() == STT_GNU_IFUNC
                                 && (pic
                                     || arch == Arch::Ppc64V1
-                                    || (arch == Arch::X86_64 || arch.is_aarch64() || arch.is_riscv())
+                                    || (arch.is_x86_64() || arch.is_aarch64() || arch.is_riscv())
                                         && !synthetic.iplt.canonical.contains(&GotTarget::global(id)))
                     })
                 })

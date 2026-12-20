@@ -22,7 +22,7 @@ pub fn traps(lld: bool, name: &[u8]) -> bool {
 /// Select LLD's target padding or GNU's default instruction fill.
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn code_fill_for(arch: Arch, lld: bool, dst: &mut [u8], at: u64) {
-    if lld && matches!(arch, Arch::X86_64 | Arch::X86) {
+    if lld && arch.is_x86_family() {
         dst.fill(0xcc);
         return;
     }
@@ -38,7 +38,7 @@ pub fn code_fill_for(arch: Arch, lld: bool, dst: &mut [u8], at: u64) {
             pairs.fill([0x66, 0x90]);
             tail.fill(0x90);
         }
-        Arch::X86_64 => {
+        Arch::X86_64 | Arch::X32 => {
             const NOPS: [&[u8]; 10] = [
                 &[0x90],
                 &[0x66, 0x90],

@@ -124,7 +124,7 @@ pub fn for_pass(
     if inputs.relocatable || !inputs.layout.sections.default_precedes || inputs.layout.sections.lld {
         return None;
     }
-    if matches!(arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64) {
+    if arch.is_x86_family() {
         for output in outputs.iter_mut().filter(|output| {
             output.name.as_ref() == b".bss"
                 && output.script_index().is_none()

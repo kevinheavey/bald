@@ -1,8 +1,7 @@
 /// GNU implements these weak-import switches only on x86 and PowerPC.
 #[inline]
 pub(crate) fn dynamic_undefined_weak_supported(arch: bald_elf_types::Arch) -> bool {
-    matches!(arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::Ppc32)
-        || arch.is_ppc64()
+    arch.is_x86_family() || arch == bald_elf_types::Arch::Ppc32 || arch.is_ppc64()
 }
 /// Normalize resolver policy to the switches implemented by the GNU backend.
 pub fn symbol_policy(

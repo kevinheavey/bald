@@ -35,7 +35,7 @@ pub fn weak_dtp_base(
 #[inline]
 fn dtp_types(arch: Arch) -> (u32, u32) {
     match arch {
-        Arch::X86_64 => (R_X86_64_DTPOFF32, R_X86_64_DTPOFF64),
+        Arch::X86_64 | Arch::X32 => (R_X86_64_DTPOFF32, R_X86_64_DTPOFF64),
         Arch::X86 => (R_386_TLS_LDO_32, 0),
         Arch::Arm | Arch::ArmBe => (bald_elf_arm::R_ARM_TLS_LDO32, 0),
         Arch::Riscv64 | Arch::Riscv32 | Arch::Riscv64Be | Arch::Riscv32Be => {
@@ -130,7 +130,7 @@ pub fn tls_base(layout: &RelocationLayout<'_, '_>, _unallocated: bool, flags: u8
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn absolute(arch: Arch, rtype: u32) -> bool {
     match arch {
-        Arch::X86_64 => {
+        Arch::X86_64 | Arch::X32 => {
             matches!(rtype, R_X86_64_64 | R_X86_64_32 | R_X86_64_32S | bald_elf_types::R_X86_64_8 | R_X86_64_16)
         }
         Arch::X86 => rtype == R_386_32,

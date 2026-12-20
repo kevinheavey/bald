@@ -575,7 +575,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
     ) -> Option<u64> {
         let alloc = obj.sections[section.index()].sh_flags & bald_elf_types::SHF_ALLOC != 0;
         if alloc
-            && matches!(self.arch, Arch::X86_64 | Arch::X86)
+            && self.arch.is_x86_family()
             && let Some(global) = symbol
                 .sym
                 .index()
@@ -583,7 +583,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
                 .and_then(|i| resolution.file_globals[symbol.file.index()].get(i))
         {
             let flags = self.global_flags[global.index()];
-            if self.arch == Arch::X86_64
+            if self.arch.is_x86_64()
                 && !self.lld
                 && flags & bald_reloc_scan::GF_DYNAMIC == 0
                 && resolution.globals[global.index()].visibility() == 3
@@ -595,7 +595,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             // choice under `-z text`; under `-z notext` an x86-64 record
             // writes the same value again).
             let copied = !self.shared
-                && matches!(self.arch, Arch::X86_64 | Arch::X86)
+                && self.arch.is_x86_family()
                 && flags & bald_reloc_scan::GF_BASE_REL != 0
                 && (!self.lld || obj.sections[section.index()].sh_flags & bald_elf_types::SHF_WRITE == 0);
             if copied {

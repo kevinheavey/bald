@@ -49,7 +49,7 @@ pub fn apply_relocations<'link>(
     let layout = unwrapped.as_ref().unwrap_or(layout);
     apply_section(par, job, dst, obj, resolution, layout, src)?;
     match layout.unapplied {
-        Some(unapplied) if !unapplied.apply_relative || layout.arch != bald_elf_types::Arch::X86_64 => {
+        Some(unapplied) if !unapplied.apply_relative || !layout.arch.is_x86_64() => {
             bald_output_apply_routing::unapplied::clear_dynamic_places(job, dst, obj, resolution, layout, unapplied)
         }
         Some(_) | None => Ok(()),
@@ -127,7 +127,7 @@ fn apply_section<'link>(
             apply_relocations_arch::<X86, true, false>(job, dst, obj, resolution, layout, src, ())
         }
         Arch::X86 => apply_relocations_arch::<X86, false, false>(job, dst, obj, resolution, layout, src, ()),
-        Arch::X86_64 => {
+        Arch::X86_64 | Arch::X32 => {
             if let Some(parts) = split_parts(job, dst.len(), obj, layout) {
                 apply_x86_64_parts(par, job, dst, obj, resolution, layout, src, &parts)
             } else if merge_first() {

@@ -586,7 +586,7 @@ pub fn check_emulation(emu: &str) -> Result<Option<bald_elf_types::Arch>> {
             Some(target) => Ok(Some(target)),
             None => Err(msg(format!(
                 "unsupported emulation {other} \
-                 (x86-64/PE64, aarch64, riscv64, riscv32, i386, arm, sh4, loongarch64, loongarch32, \
+                 (x86-64/PE64, x32, aarch64, riscv64, riscv32, i386, arm, sh4, loongarch64, loongarch32, \
                  ppc64le, ppc64, s390x, m68k, sparc64, ppc32, amdgpu; aarch64_be, armeb, riscv64/riscv32 \
                  big-endian, sh4eb)"
             ))),
@@ -883,7 +883,7 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
 const HELP: &str = include_str!("help-summary.txt");
 const DETAILED_HELP: &str = include_str!("help.txt");
 // libtool looks for this line in the help of compatible linker drivers.
-const SUPPORTED_TARGETS: &str = "elf64-x86-64 elf32-i386 elf64-littleaarch64 elf64-bigaarch64 elf32-littlearm elf32-bigarm elf64-littleriscv elf64-bigriscv elf32-littleriscv elf32-bigriscv elf64-loongarch elf32-loongarch elf64-powerpcle elf64-powerpc elf32-powerpc elf64-s390 elf64-sparc elf32-m68k elf32-sh-linux elf32-shbig-linux elf64-amdgpu";
+const SUPPORTED_TARGETS: &str = "elf64-x86-64 elf32-x86-64 elf32-i386 elf64-littleaarch64 elf64-bigaarch64 elf32-littlearm elf32-bigarm elf64-littleriscv elf64-bigriscv elf32-littleriscv elf32-bigriscv elf64-loongarch elf32-loongarch elf64-powerpcle elf64-powerpc elf32-powerpc elf64-s390 elf64-sparc elf32-m68k elf32-sh-linux elf32-shbig-linux elf64-amdgpu";
 
 /// Includes GNU compatibility for Meson and libtool detection.
 pub const VERSION: &str = concat!("bald ", env!("CARGO_PKG_VERSION"), " (compatible with GNU linkers)");

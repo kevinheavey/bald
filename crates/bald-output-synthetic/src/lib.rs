@@ -242,7 +242,7 @@ pub fn write(
         // x86-64 stubs jump through a disp32, aarch64 ones load with ADRP:
         // a script can put the slots out of either's reach (GNU ld refuses
         // x86-64's: "PC-relative offset overflow in PLT entry").
-        let reaches = if iplt.arch == Arch::X86_64 {
+        let reaches = if iplt.arch.is_x86_64() {
             bald_output_plt::reach::disp32(stub_area, slot_area)
         } else if matches!(iplt.arch, Arch::Aarch64 | Arch::Aarch64Be) {
             bald_output_plt::reach::adrp(stub_area, slot_area)
@@ -294,7 +294,7 @@ fn write_iplt(par: &bald_par::Par, out: &mut [u8], layout: IpltLayout<'_>) -> Re
         // descriptor, which the loader copies the resolver's choice into.
         let word = match layout.arch {
             Arch::Ppc64V1 => bald_elf_ppc64::V1_DESCRIPTOR,
-            _ => layout.arch.word_size(),
+            _ => layout.arch.got_entry_size(),
         };
         let slot_addr = igot.addr + i as u64 * word;
         let stub = (iplt.offset + i as u64 * stride).get() as usize;
@@ -445,7 +445,7 @@ fn write_iplt(par: &bald_par::Par, out: &mut [u8], layout: IpltLayout<'_>) -> Re
         // REL record's addend lives. In the target's order directly: on ARM
         // the dynamic writer puts the same value here concurrently.
         let slot_off = (igot.offset + i as u64 * word).get() as usize;
-        let word = word.min(layout.arch.word_size());
+        let word = word.min(layout.arch.got_entry_size());
         let big = layout.arch.big_endian();
         if !layout.unapplied {
             bald_elf_byteorder::write(out, slot_off, word as usize, big, resolver);
@@ -473,7 +473,7 @@ fn write_iplt(par: &bald_par::Par, out: &mut [u8], layout: IpltLayout<'_>) -> Re
     }
     if sections.retpoline {
         let thunk = iplt.offset + layout.resolvers.len() as u64 * 16;
-        bald_x86_retpoline::write_iplt_thunk(&mut out[thunk.get() as usize..], layout.arch == Arch::X86_64);
+        bald_x86_retpoline::write_iplt_thunk(&mut out[thunk.get() as usize..], layout.arch.is_x86_64());
     }
     Ok(())
 }

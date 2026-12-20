@@ -10,11 +10,7 @@ pub fn add_empty_inputs(
     outsecs: &[OutputSection],
 ) {
     let dynamic = outsecs.iter().any(|section| section.sh_type == bald_elf_types::SHT_DYNAMIC && section.size != 0);
-    let plt: &[(&[u8], u64)] = if dynamic && matches!(arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64) {
-        &[(b".plt", 16)]
-    } else {
-        &[]
-    };
+    let plt: &[(&[u8], u64)] = if dynamic && arch.is_x86_family() { &[(b".plt", 16)] } else { &[] };
     for &(name, align) in EmptySections::made(arch).iter().chain(plt) {
         if dynamic && matches!(name, b".igot.plt" | b".iplt") {
             continue;

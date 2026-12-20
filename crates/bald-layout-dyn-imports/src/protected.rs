@@ -33,6 +33,7 @@ pub(crate) const fn gnu(arch: Arch) -> Backend {
         }
         Arch::X86
         | Arch::X86_64
+        | Arch::X32
         | Arch::Aarch64
         | Arch::Aarch64Be
         | Arch::Ppc64

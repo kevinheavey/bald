@@ -177,13 +177,17 @@ fn apply_general_dynamic<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<
         put_i32::<INSPECT>(dst, input, slot.wrapping_add(addend).wrapping_sub(place), "GOT out of range")?;
         return Ok(false);
     }
-    let Some(form) = tlsgd_form(src, rela.r_offset) else {
+    let Some(form) = tlsgd_form(src, rela.r_offset, obj.elf32) else {
         return Err(reloc_err(obj, rtype, sym_idx, "is not in a TLS code sequence that can be relaxed"));
     };
     match (form, imported(input) || initial_exec) {
         (GdForm::Small, true) => {
             const IE: [u8; 12] = [0x64, 0x48, 0x8b, 0x04, 0x25, 0, 0, 0, 0, 0x48, 0x03, 0x05];
-            dst[off - 4..off + 8].copy_from_slice(&IE);
+            if obj.elf32 {
+                dst[off - 3..off + 8].copy_from_slice(&[0x64, 0x8b, 0x04, 0x25, 0, 0, 0, 0, 0x48, 0x03, 0x05]);
+            } else {
+                dst[off - 4..off + 8].copy_from_slice(&IE);
+            }
             let value = tls_entry(input, TlsSlot::RelaxedTpOff)? - (place + 12);
             if check_i32(value).is_err() {
                 input.range_error::<INSPECT>("GOT TP offset out of range")?;
@@ -193,7 +197,11 @@ fn apply_general_dynamic<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<
         // `lea off(%rax), %rax`, as GNU ld and lld write it.
         (GdForm::Small, false) => {
             const LE: [u8; 12] = [0x64, 0x48, 0x8b, 0x04, 0x25, 0, 0, 0, 0, 0x48, 0x8d, 0x80];
-            dst[off - 4..off + 8].copy_from_slice(&LE);
+            if obj.elf32 {
+                dst[off - 3..off + 8].copy_from_slice(&[0x64, 0x8b, 0x04, 0x25, 0, 0, 0, 0, 0x48, 0x8d, 0x80]);
+            } else {
+                dst[off - 4..off + 8].copy_from_slice(&LE);
+            }
             let value = local_offset(input);
             if check_i32(value).is_err() {
                 input.range_error::<INSPECT>("TP offset out of range")?;
@@ -250,7 +258,9 @@ fn apply_local_dynamic<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_
         Some(form @ (LdForm::Direct | LdForm::Indirect)) if !layout.lld => {
             const LE: [u8; 13] = [0x66, 0x66, 0x66, 0x66, 0x64, 0x48, 0x8b, 0x04, 0x25, 0, 0, 0, 0];
             let start = usize::from(matches!(form, LdForm::Direct));
-            dst[off - 3..off + 10 - start].copy_from_slice(&LE[start..]);
+            const X32: [u8; 13] = [0x66, 0x0f, 0x1f, 0x40, 0, 0x64, 0x8b, 0x04, 0x25, 0, 0, 0, 0];
+            let bytes = if obj.elf32 { &X32 } else { &LE };
+            dst[off - 3..off + 10 - start].copy_from_slice(&bytes[start..]);
         }
         Some(LdForm::Direct) => {
             const LE: [u8; 8] = [0x31, 0xc0, 0x64, 0x48, 0x8b, 0x00, 0x48, 0x2d];
@@ -284,7 +294,7 @@ fn apply_descriptor<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
         return put_i32::<INSPECT>(dst, input, slot.wrapping_add(addend).wrapping_sub(place), "GOT out of range");
     }
     let apx = rtype == bald_elf_types::R_X86_64_CODE_4_GOTPC32_TLSDESC;
-    if !tlsdesc_relaxable(src, rela.r_offset, apx) {
+    if !tlsdesc_relaxable(src, rela.r_offset, apx, obj.elf32) {
         return Err(reloc_err(obj, rtype, sym_idx, "is not in a TLS code sequence that can be relaxed"));
     }
     if imported(input) || initial_exec {
@@ -298,7 +308,7 @@ fn apply_descriptor<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
             dst[off - 1] = 0xc0 | ((src[rela.r_offset as usize - 1] >> 3) & 7);
         } else {
             let register = bald_reloc_scan::tlsdesc_register(src, rela.r_offset);
-            dst[off - 3] = 0x48 | ((register >> 3) & 1);
+            dst[off - 3] = (src[rela.r_offset as usize - 3] & 0x48) | ((register >> 3) & 1);
             dst[off - 1] = 0xc0 | (register & 7);
         }
         dst[off - 2] = 0xc7;
@@ -309,7 +319,11 @@ fn apply_descriptor<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
 #[inline(always)]
 fn apply_descriptor_call(dst: &mut [u8], input: ApplyInput<'_, '_>) {
     if !input.layout.shared || shared_initial_exec(input) {
-        dst[input.off] = 0x66;
-        dst[input.off + 1] = 0x90;
+        // The scanner verified the entire call, including an optional addr32.
+        if input.obj.elf32 && input.src[input.rela.r_offset as usize] == 0x67 {
+            dst[input.off..input.off + 3].copy_from_slice(&[0x0f, 0x1f, 0]);
+        } else {
+            dst[input.off..input.off + 2].copy_from_slice(&[0x66, 0x90]);
+        }
     }
 }

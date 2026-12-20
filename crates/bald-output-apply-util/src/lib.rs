@@ -154,12 +154,12 @@ pub fn discarded_field(
     if lld {
         return Ok(false);
     }
-    if arch == bald_elf_types::Arch::X86_64 && rtype == R_X86_64_TLSDESC_CALL {
+    if arch.is_x86_64() && rtype == R_X86_64_TLSDESC_CALL {
         return Ok(true); // No relocation field in the call marker.
     }
     use bald_elf_types::Arch;
     let width = match arch {
-        Arch::X86_64 => reloc_width(rtype),
+        Arch::X86_64 | Arch::X32 => reloc_width(rtype),
         Arch::Amdgpu => bald_elf_amdgpu::width(rtype),
         Arch::X86 => match rtype {
             20 | 21 => 2,

@@ -8,7 +8,7 @@ use bald_input_types::{ObjectFile, SectionId};
 use bald_x86_got_relax::{GotUse, classify_gotpcrel};
 
 pub fn slot_identity(arch: Arch, object: &ObjectFile, section: SectionId, rela: &Rela) -> bool {
-    if arch != Arch::X86_64 {
+    if !arch.is_x86_64() {
         return false;
     }
     match rela.rtype() {

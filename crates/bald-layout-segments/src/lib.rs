@@ -491,7 +491,9 @@ pub fn validate_section_addresses(
         // GNU lets a section's last byte be the top of the address space.
         let last = if lld { section.size } else { section.size.saturating_sub(1) };
         anyhow::ensure!(
-            !allocated || section.addr.checked_add(last).is_some() && section.lma.checked_add(section.size.saturating_sub(1)).is_some(),
+            !allocated
+                || section.addr.checked_add(last).is_some()
+                    && section.lma.checked_add(section.size.saturating_sub(1)).is_some(),
             "section {} address range overflows u64",
             String::from_utf8_lossy(&section.name)
         );
@@ -729,7 +731,9 @@ pub fn tls_layout_in(
         Arch::Arm | Arch::ArmBe => variant_one(8),
         // Variant 2: TP (%g7 on SPARC) is the end of the block, on s390x
         // and SPARC as on x86.
-        Arch::X86_64 | Arch::X86 | Arch::S390x | Arch::Sparc64 => align_up(tls.vaddr + tls.memsz, tls.align),
+        Arch::X86_64 | Arch::X32 | Arch::X86 | Arch::S390x | Arch::Sparc64 => {
+            align_up(tls.vaddr + tls.memsz, tls.align)
+        }
         Arch::Riscv64 | Arch::Riscv64Be | Arch::Riscv32 | Arch::Riscv32Be | Arch::LoongArch64 | Arch::LoongArch32 => {
             block
         }

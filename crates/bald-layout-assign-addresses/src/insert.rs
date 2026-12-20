@@ -126,7 +126,7 @@ pub(super) fn assign(
                 arch: input.arch,
                 magic: input.magic,
                 now: input.now,
-                got_plt_header: input.arch.got_plt_reserved() * input.arch.word_size(),
+                got_plt_header: input.arch.got_plt_reserved() * input.arch.got_entry_size(),
                 script_addresses: Some(&addresses),
                 scriptless: script.lld,
                 gnu_insert: (!script.lld).then_some(script),

@@ -193,7 +193,7 @@ pub fn write(
             push(&mut entries, bald_tlsdesc_types::DT_TLSDESC_GOT, layout.got_addr + lazy.resolver);
         }
         if let DynamicPlt::Entries(plt) = &sections.plt {
-            if layout.mark_plt && arch == Arch::X86_64 {
+            if layout.mark_plt && arch.is_x86_64() {
                 let code = section(plt.code);
                 // The PLT the loader may rewrite into direct branches, as GNU
                 // ld marks it (DT_LOPROC + 0, 1 and 3).

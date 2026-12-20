@@ -134,7 +134,7 @@ impl Plan {
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn start_relocation(arch: Arch) -> Option<u32> {
     match arch {
-        Arch::X86_64 => Some(R_X86_64_PC32),
+        Arch::X86_64 | Arch::X32 => Some(R_X86_64_PC32),
         Arch::Aarch64 | Arch::Aarch64Be => Some(R_AARCH64_PREL32),
         Arch::S390x => Some(5), // R_390_PC32
         _ => None,

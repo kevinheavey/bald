@@ -257,7 +257,7 @@ pub fn build_dynamic_shape(
                 preemptible,
                 selection,
                 relr_glibc: relr.glibc,
-                mark_plt: policy.mark_plt && output.arch == bald_elf_types::Arch::X86_64,
+                mark_plt: policy.mark_plt && output.arch.is_x86_64(),
             },
         )?;
         objects::bind(files, access.get(), &mut got, &mut metadata, !output.pie, gnu_relaxed_got.as_deref());
@@ -507,7 +507,7 @@ pub fn build_dynamic_shape(
             outsecs,
             &got,
             access.get(),
-            (toc_base, !lld && matches!(output.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86)),
+            (toc_base, !lld && output.arch.is_x86_family()),
             !lld && dyn_info.is_some() && (output.arch.is_aarch64() || output.arch.is_riscv()),
         )
     };
