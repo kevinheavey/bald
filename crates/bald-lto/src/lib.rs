@@ -11,6 +11,8 @@ mod plugin_copy;
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::path::PathBuf;
 
+#[cfg(unix)]
+use bald_dynamic_library::library::PluginLibrary;
 use bald_input_file_name::path as native_path;
 #[cfg(unix)]
 use bald_lto_abi::OnloadFailed;
@@ -492,7 +494,8 @@ pub enum InputFdPolicy {
 }
 
 pub struct LtoPlugin<'link> {
-    dl: *mut c_void,
+    #[cfg(unix)]
+    dl: PluginLibrary,
     claims: Claims,
     added_inputs: AddedInputs,
     hooks: Hooks,
@@ -563,14 +566,9 @@ impl<'link> LtoPlugin<'link> {
         let copy = plugin_copy::resident_copy(path, &original)?;
         let cpath =
             copy.as_ref().map_or(Ok(original), |copy| CString::new(copy.path().as_os_str().as_encoded_bytes()))?;
-        // SAFETY: `cpath` is a live NUL-terminated path; the successful handle
-        // is immediately installed in `LtoPlugin` for teardown on every path.
-        let dl = unsafe { libc::dlopen(cpath.as_ptr(), libc::RTLD_NOW) };
-        if dl.is_null() {
-            // SAFETY: `dlerror` returns null or a loader-owned C string, read before any other `dl*` call.
-            let reason = unsafe { libc::dlerror().as_ref().map(|r| std::ffi::CStr::from_ptr(r).to_string_lossy()) };
-            bail!("cannot dlopen LTO plugin {path}{}", reason.map_or(String::new(), |r| format!(": {r}")));
-        }
+        // SAFETY: the dynamic runtime is ready and this session serializes
+        // the plugin until teardown clears all the exported hooks.
+        let dl = unsafe { PluginLibrary::open(&cpath, path)? };
         let mut plugin = LtoPlugin {
             dl,
             claims: Claims::default(),
@@ -589,13 +587,12 @@ impl<'link> LtoPlugin<'link> {
             _input_lifetime: std::marker::PhantomData,
             _session: session,
         };
-        // SAFETY: both the library and the NUL-terminated name are live.
-        let onload = unsafe { libc::dlsym(dl, c"onload".as_ptr()) };
+        let onload = plugin.dl.symbol(c"onload");
         if onload.is_null() {
             bail!("{path}: no onload entry point");
         }
         // SAFETY: the live plugin handle and LLVM's C ABI identify its options.
-        let options = unsafe { bald_lld_lto_options::plugin::prepare(dl, options)? };
+        let options = unsafe { bald_lld_lto_options::plugin::prepare(plugin.dl.as_raw(), options)? };
         let mut tv: Vec<LdPluginTv> = Vec::new();
         let push_val = |tv: &mut Vec<LdPluginTv>, tag, v: c_int| {
             tv.push(LdPluginTv { tag, value: v as usize });
@@ -850,7 +847,7 @@ impl<'link> LtoPlugin<'link> {
 
     #[cfg(unix)]
     fn teardown(&mut self, run_cleanup: bool) -> Result<()> {
-        if self.dl.is_null() {
+        if self.dl.is_closed() {
             return Ok(());
         }
 
@@ -867,14 +864,8 @@ impl<'link> LtoPlugin<'link> {
         // The hooks point into the library about to be unloaded: a later
         // `claim` or `finish` must fail rather than call into unmapped code.
         self.hooks = Hooks::default();
-        let dl = std::mem::replace(&mut self.dl, ptr::null_mut());
-        // SAFETY: `dl` is the non-null handle uniquely owned by this plugin;
-        // it was replaced before closing to make teardown idempotent.
-        let close_rc = unsafe { libc::dlclose(dl) };
-        #[cfg(unix)]
-        {
-            self.claims.reopen = Default::default();
-        }
+        let close_rc = self.dl.close();
+        self.claims.reopen = Default::default();
 
         match (cleanup_rc, close_rc) {
             (Some(rc), close) if rc != LDPS_OK && close != 0 => {
