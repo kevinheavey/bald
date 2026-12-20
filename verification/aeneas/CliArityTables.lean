@@ -45,7 +45,7 @@ def gnuWidth (d : Driver) (w : Str) : Std.Usize :=
   | none => if Tables.extension d w then 1#usize else (Tables.gnu w).getD 0#usize
   | some (n, mask) =>
     if (mingw d && mask &&& 4#u8 != 0#u8) ||
-        (n != 0#usize && !Tables.known w && Tables.aliasLong w) then n
+        (n != 0#usize && !Tables.known w && CliCanonical.aliasLong w) then n
     else (Tables.gnu w).getD n
 
 theorem unwrap {T : Type} (x : Option T) (n : T) :
@@ -55,7 +55,7 @@ theorem gnu (d : Driver) (w : Str) :
     scan.gnu_long d w = ok (gnuWidth d w) := by
   have flags : 1#u8 ||| 4#u8 = 5#u8 := by decide +kernel
   simp only [scan.gnu_long, nativeEntry, scan.native_operand,
-    bald_args_spelling.known_gnu_long_option, bald_args_spelling.scan.parsed_long_alias,
+    bald_args_spelling.known_gnu_long_option, CliCanonical.aliasLookup,
     bald_args_spelling.scan.gnu_operands, gnuWidth, declaration, pe, bind_ok, Aeneas.Std.lift, flags]
   cases Tables.native false w with
   | none =>

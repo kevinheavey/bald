@@ -9,7 +9,7 @@ use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_compat::MingwAction;
 use bald_args_pe_gnu::ScriptSearch;
 use bald_args_pe_options::slash;
-use bald_args_spelling::{canonical_option, scan::joined_emulation};
+use bald_args_spelling::scan::joined_emulation;
 use bald_args_state::{ParseAction, ParseState, PrintRequest};
 use bald_driver_options::Driver;
 use information::Reply;
@@ -200,23 +200,10 @@ pub fn parse_options<'arg>(
             state.input.push(InputKind::Lib(name.to_owned()));
             continue;
         }
-        let arg = if arg == "-undefined" && driver == Driver::Macho {
-            arg
-        } else if arg == "-undefined" && matches!(driver, Driver::Gnu | Driver::Ld | Driver::GnuPe) {
-            "--undefined"
-        } else if arg.starts_with('-') && !option.short_joined {
-            if expanded.is_some() { argv.split_expanded(arg, source) } else { argv.split(source) }
-        } else {
-            arg
-        };
-        let original_arg = arg;
-        let canonical = if option.short_joined || matches!(driver, Driver::Macho | Driver::Coff) {
-            None
-        } else {
-            canonical_option(arg, syntax)
-                .filter(|_| !matches!(driver, Driver::Gnu | Driver::Ld) || !bald_args_pe_gnu::elf_short_operand(arg))
-        };
-        let arg = canonical.as_deref().unwrap_or(arg);
+        let (original_arg, parts) =
+            selected.prepare_argument(argv, arg, source, expanded.is_some(), option.short_joined);
+        let canonical = parts.map(|(prefix, rest)| format!("{prefix}{rest}"));
+        let arg = canonical.as_deref().unwrap_or(original_arg);
         // LLVM validates only the last occurrence of most valued options.
         let occurrence = state.last_wins.begin(arg, last_wins(arg));
         macro_rules! last_wins {

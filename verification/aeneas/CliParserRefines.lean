@@ -1,4 +1,4 @@
-import CliParser
+import CliParser.Funs
 import CliDriver
 
 /-! Keep syntax, semantics, emulation and script lookup independent.
@@ -6,7 +6,7 @@ Quantify over every constructed parser personality, including mixed aliases. -/
 open Aeneas Aeneas.Std Result bald_args_pe_gnu
 namespace CliDriver.Parser
 
-def driver : Grammar → bald_driver_options.Driver
+def driver : Grammar → bald_args_pe_gnu.bald_driver_options.Driver
   | .native => .Native
   | .bfd => .Gnu
   | .ld => .Ld

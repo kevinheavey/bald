@@ -917,13 +917,23 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   [catalogue proof](../verification/cli_catalogue.py) checks the generated
   lookup against the committed long names for every input and checks
   every name is reachable by its byte length. The native spelling test
-  separately compares that file with the parser sources.
+  separately compares that file with the parser sources. The same
+  lookup checks eligibility for a one-dash alias during startup.
+  [Parser preparation](../verification/aeneas/CliPrepare.lean) checks the
+  production `ParserDriver::prepare_argument` for every driver, after
+  validation. It chooses the original or expanded split, keeps short
+  joined options intact and distinguishes ld64's `-undefined` from
+  GNU symbol lookup and native lookahead. The
+  [GNU short operand proof](../verification/aeneas/CliShortOperand.lean)
+  checks the short letters that override PE-only aliases, including
+  the exceptions for `base-file` and names shared with GNU.
   [Joined dispatch](../verification/aeneas/CliJoinedRoute.lean) composes
   split, dash selection and ELF dispatch for `--output=`, `--library-path=`
   and `--library=` with any suffix. It preserves the next word and mode
-  even for `--output=-shared`. This starts at the ordinary split path,
-  after driver validation. Formatting replacement strings and choosing
-  between the ordinary and expanded paths are outside this proof.
+  even for `--output=-shared`. The ELF proof starts at the production
+  preparation call with a validated, unexpanded long option. It covers
+  both semantic personalities. Formatting a replacement string when one
+  is requested remains outside the proof.
 * [The parser cursor](../verification/aeneas/CliWordsRefines.lean)
   reads a queued value first and restores a declined lookahead.
   [Head selection](../verification/aeneas/CliHeadRefines.lean) gives a retry
@@ -1034,9 +1044,9 @@ These proofs cover individual decisions and specified compositions.
 The check preserves the translated Rust bodies and parameterizes external
 types for paths, input kinds, native argv and errors. It takes the Darwin
 marker scan and [table searches](../verification/aeneas/CliArity/FunsExternal.lean)
-as parameters. These supply five nonempty packed tables, alias eligibility,
-native extensions, GNU name membership and operand counts and the PE
-spelling or abbreviation result.
+as parameters. These supply five nonempty packed tables, native extensions,
+GNU name membership and operand counts, PE arity and the result of a PE
+spelling or abbreviation search.
 The combined proof explicitly
 supplies the small adapter that closes the two extracted callbacks over
 argv and connects the parser to the extracted selector. The adapter itself,

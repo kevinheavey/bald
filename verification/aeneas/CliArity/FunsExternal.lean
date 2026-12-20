@@ -2,6 +2,7 @@ module
 public import CliArity.Types
 public import CliScan
 public import CliTrie
+public import CliWords
 @[expose] public section
 
 /-! Supply the translated shared vocabulary and emulation lookup. Keep
@@ -23,7 +24,7 @@ class Tables (model : outParam Type) where
   mingw : Catalogue
   combined : Catalogue
   known : Str → Bool
-  aliasLong : Str → Bool
+  peExact : Str → Option Std.Usize
   gnu : Str → Option Std.Usize
   extension : Driver → Str → Bool
   pe : Driver → Str → Option Str → Option Std.Usize
@@ -40,7 +41,6 @@ def bald_args_spelling.scan.joined_emulation :=
   bald_driver_options.bald_args_spelling.scan.joined_emulation
 
 def bald_args_spelling.known_gnu_long_option (s : Str) := ok (Tables.known s)
-def bald_args_spelling.scan.parsed_long_alias (s : Str) := ok (Tables.aliasLong s)
 def bald_args_spelling.scan.gnu_operands (s : Str) := ok (Tables.gnu s)
 def scan.native_operand (d : Driver) (s : Str) := ok (Tables.extension d s)
 def scan.pe_operands (d : Driver) (s : Str) (next : Option Str) := ok (Tables.pe d s next)

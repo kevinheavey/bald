@@ -2,9 +2,8 @@
 
 /// A parsed one-dash long alias, rather than a joined GNU short operand.
 pub fn parsed_long_alias(arg: &str) -> bool {
-    arg.strip_prefix('-')
-        .filter(|name| !name.starts_with('-'))
-        .is_some_and(|name| super::parsed_long_option(name) && !super::short_with_one_dash(name))
+    let Some(name) = arg.strip_prefix('-') else { return false };
+    !name.starts_with('-') && super::parsed_long_option(name) && !super::short_with_one_dash(name)
 }
 
 /// A joined GNU emulation selector, excluding long options such as -mllvm.

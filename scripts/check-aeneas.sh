@@ -713,19 +713,20 @@ cli() {
     local name
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
-    local -a rust=(CliScan ElfMode CliWords CliHead CliInputs CliErrors CliParser CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish CliTrie
-        CliArity/{TypesExternal,Types,FunsExternal,Funs})
+    local -a rust=(CliScan ElfMode CliWords CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish CliTrie
+        CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs})
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
         CliDiagnostics CliSlotGrammar CliSwitchRefines
         CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines
         CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
         CliFilterRefines CliResolveRefines CliQuoteRefines
+        CliWordsRefines CliSpelling CliJoined CliLongRefines CliCanonical CliShortOperand CliNormalize CliPrepare
         CliTrieEdge CliTrieExact CliTrieChoice CliTrieLookup CliTriePolicy CliSchema CliNativeExact
         CliArityTables CliArityOrder CliArityPrefix CliArityRefines CliStartupRefines CliInfoRefines
         CliMultipleRefines CliBracketRefines CliGroupCount CliArchiveRefines CliFinishRefines CliVisibleModes
-        CliWordsRefines CliHeadRefines CliOperandRefines CliRouteRefines CliDispatchRefines
-        CliSpelling CliJoined CliLongRefines CliCanonical CliJoinedRoute CliAudit)
+        CliHeadRefines CliOperandRefines CliRouteRefines CliDispatchRefines
+        CliJoinedRoute CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --opaque crate::scan::operand_count --opaque crate::scan::macho_options \
         --start-from '{impl core::iter::traits::iterator::Iterator for crate::scan::Options}::next' \
@@ -768,7 +769,7 @@ cli() {
     translate cli_words args-spelling --no-code-duplication \
         --start-from crate::ArgumentCursor::new --start-from crate::ArgumentCursor::next_if_map \
         --start-from crate::ArgumentCursor::split --start-from crate::ArgumentCursor::split_expanded \
-        --start-from crate::canonical_parts
+        --start-from crate::canonical_parts --start-from crate::scan::parsed_long_alias
     translate cli_head args-parser --no-code-duplication --start-from crate::next_option
     translate cli_inputs args-state --no-code-duplication --include bald_args_common \
         --opaque bald_args_common::InputKind --include bald_args_brackets --include 'core::option::*::or' \
@@ -787,13 +788,20 @@ cli() {
         --start-from bald_args_last_wins::Deferred::begin --start-from bald_args_last_wins::Deferred::coff \
         --start-from bald_args_last_wins::Deferred::map_info_error --start-from bald_args_last_wins::Deferred::without_map \
         --start-from bald_args_last_wins::Deferred::without_pdb --start-from bald_args_last_wins::Deferred::finish
-    translate cli_parser args-pe-gnu --no-code-duplication --include bald_driver_options::Driver \
+    frontend --no-code-duplication --include bald_driver_options::Driver \
         --include bald_driver_options::ProgramDriver --opaque bald_driver_options::scan::selected_emulation \
         --include bald_driver_options::scan::pe_emulation --start-from crate::Emulation::overridden \
         --start-from crate::Emulation::named --start-from crate::Emulation::is_pe \
         --start-from crate::ParserDriver::grammar --start-from crate::ParserDriver::is_pe \
         --start-from crate::ParserDriver::lld_semantics --start-from crate::ParserDriver::elf_lld_syntax \
-        --start-from crate::ParserDriver::script_search --start-from crate::ParserDriver::gnu_pe_i386
+        --start-from crate::ParserDriver::script_search --start-from crate::ParserDriver::gnu_pe_i386 \
+        --start-from crate::ParserDriver::prepare_argument --include bald_args_spelling::scan::gnu_short_takes_value \
+        --dest-file "$out/cli_parser.llbc" -- --locked -p bald-args-pe-gnu --lib --no-default-features
+    mkdir CliParser
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -split-files -dest CliParser cli_parser.llbc
+    cp "$src"/CliParser/{TypesExternal,FunsExternal}.lean CliParser/
+    sed -i '/^namespace bald_args_pe_gnu$/a variable {σ : Type} [Resolve σ] {τ : Type} [CliWidths.Tables τ]' CliParser/Funs.lean
     # ResolvedPolicy is a newtype with a libraries method and a field of the same name.
     frontend --no-code-duplication --include bald_args_elf \
         --start-from crate::DiagnosticPolicy::action --start-from crate::DiagnosticPolicy::retain_output \
@@ -849,14 +857,6 @@ class scan.Darwin (model : outParam Type) where\n  detect : Slice Str → Result
         /^axiom scan\.visible_override /c\
 class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver → Slice Str → Bool → Result (Option Str)\nvariable {σ : Type} [scan.Emulation σ]\ndef scan.visible_override : ProgramDriver → Slice Str → Bool → Result (Option Str) := scan.Emulation.resolve
 ' CliScan.lean
-    grep -Fxq 'axiom bald_driver_options.scan.selected_emulation' CliParser.lean
-    grep -Fq '@[rust_fun "bald_driver_options::scan::selected_emulation"]' CliParser.lean
-    grep -A3 -Fx 'axiom bald_driver_options.scan.selected_emulation' CliParser.lean | grep -Fxq '    Str)'
-    sed -i '
-        /^@\[rust_fun "bald_driver_options::scan::selected_emulation"\]$/,+4c\
-class Resolve (model : outParam Type) where\n  choose : bald_driver_options.ProgramDriver → Slice Str → Bool → Result (Option Str)\nvariable {σ : Type} [Resolve σ]\ndef bald_driver_options.scan.selected_emulation := Resolve.choose
-' CliParser.lean
-
     # The full check already compiled IteratorStream in octets.
     if [[ ! -f IteratorStream.olean ]]; then
         cp "$src/IteratorStream.lean" .

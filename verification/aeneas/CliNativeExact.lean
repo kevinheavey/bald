@@ -1,4 +1,5 @@
 import CliSchema
+import CliCanonical
 
 /-! Prefer an exact entry. In native mode, a COFF name has zero
 width before considering whether a one-dash alias could be expanded. -/
@@ -14,7 +15,7 @@ def Tables.native (coff : Bool) (w : Str) : Option (Std.Usize × Std.U8) :=
   | some pair => some pair
   | none =>
     if coff && Tables.coff.accepts true w then some (0#usize, 0#u8)
-    else if Tables.aliasLong w then Tables.combined.entry false (45#u8 :: bytes w) else none
+    else if CliCanonical.aliasLong w then Tables.combined.entry false (45#u8 :: bytes w) else none
 
 theorem addDash (coff : Bool) (w : Str) :
     scan.native_exact.closure.closure.Insts.CoreOpsFunctionFnOnceTupleOptionPairUsizeU8.call_once coff w () =
@@ -26,11 +27,11 @@ theorem addDash (coff : Bool) (w : Str) :
 theorem fallbackEntry (coff : Bool) (w : Str) :
     scan.native_exact.closure.Insts.CoreOpsFunctionFnOnceTupleOptionPairUsizeU8.call_once coff w () =
       ok (if coff && Tables.coff.accepts true w then some (0#usize,0#u8)
-        else if Tables.aliasLong w then Tables.combined.entry false (45#u8 :: bytes w) else none) := by
+        else if CliCanonical.aliasLong w then Tables.combined.entry false (45#u8 :: bytes w) else none) := by
   have hit := matchSchema .Coff w rfl
-  cases coff <;> cases a : Tables.aliasLong w <;> cases c : Tables.coff.accepts true w <;>
+  cases coff <;> cases a : CliCanonical.aliasLong w <;> cases c : Tables.coff.accepts true w <;>
     simp [scan.native_exact.closure.Insts.CoreOpsFunctionFnOnceTupleOptionPairUsizeU8.call_once, hit,
-      Tables.map, folded, a, c, bald_args_spelling.scan.parsed_long_alias, core.option.Option.is_some,
+      Tables.map, folded, a, c, CliCanonical.aliasLookup, core.option.Option.is_some,
       core.bool.Bool.then, core.option.OptionOption.flatten, addDash]
 
 theorem nativeEntry (coff : Bool) (w : Str) :

@@ -1,7 +1,6 @@
 pub mod link_mode;
-pub mod program;
-
 pub mod numbers;
+pub mod program;
 pub mod scan;
 pub mod wasm;
 
@@ -13,7 +12,8 @@ pub fn canonical_option(arg: &str, lld: bool) -> Option<String> {
     canonical_parts(arg, lld).map(|(prefix, rest)| format!("{prefix}{rest}"))
 }
 
-fn canonical_parts(arg: &str, lld: bool) -> Option<(&'static str, &str)> {
+/// Replacement dash prefix and the unmodified suffix, before allocation.
+pub fn canonical_parts(arg: &str, lld: bool) -> Option<(&'static str, &str)> {
     /// Arms spelled with ONE dash: fold `--x` down to `-x`.
     fn to_single(name: &str) -> bool {
         matches!(
