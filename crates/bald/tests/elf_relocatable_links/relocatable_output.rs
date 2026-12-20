@@ -270,6 +270,43 @@ fn gnu_partial_link_aligns_compressed_debug_sections() {
     }
 }
 
+#[test]
+fn compressed_partial_link_preserves_shard_boundaries_and_an_aligned_raw_section() {
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
+    let case = Case::new();
+    case.assemble(
+        "x86_64",
+        "d",
+        r#".section .debug_bulk,"",@progbits
+           .fill 262143,1,7
+           .fill 262149,1,3
+           .section .debug_tiny,"",@progbits
+           .p2align 12
+           .byte 9,8,7"#,
+    );
+    let section = |file: &str, name: &str| {
+        let headers = case.readelf("-SW", file);
+        let line = headers.lines().find(|line| line.split_whitespace().any(|s| s == name)).unwrap();
+        let mut fields = line.split_whitespace().skip_while(|s| *s != name);
+        let start = usize::from_str_radix(fields.nth(3).unwrap(), 16).unwrap();
+        let len = usize::from_str_radix(fields.next().unwrap(), 16).unwrap();
+        let data = std::fs::read(case.dir.join(file)).unwrap();
+        (start, data[start..start + len].to_vec())
+    };
+    let expected = section("d.o", ".debug_bulk").1;
+    for linker in ["ld", "ld.lld"] {
+        for flag in ["--compress-debug-sections=zlib", "--compress-debug-sections=zstd"] {
+            case.link(linker, &["-r", flag, "d.o", "-o", "packed.o"]);
+            assert!(case.section_size("packed.o", ".debug_bulk") < expected.len() as u64);
+            let (at, tiny) = section("packed.o", ".debug_tiny");
+            assert_eq!(at % 4096, 0);
+            assert_eq!(tiny, [9, 8, 7]);
+            case.link(linker, &["-r", "--compress-debug-sections=none", "packed.o", "-o", "raw.o"]);
+            assert!(section("raw.o", ".debug_bulk").1 == expected, "{linker} {flag}");
+        }
+    }
+}
+
 /// GNU ld 2.42's built-in `-r` script (`ld --verbose -r`, the same on every ELF
 /// emulation) has two statements that rename inputs: `.text 0 : { *(.text
 /// .stub) ... }` and `.gnu_extab 0 : ONLY_IF_RO { *(.gnu_extab*) }`, so `.stub`

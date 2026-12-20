@@ -277,6 +277,33 @@ and 3.2% on uncompressed Mold with retained relocations.
 Four follow-up pairs on fresh tmpfs kept the gains on both links
 (12.1% and 17.7% respectively).
 
+### Reassembling compressed partial links (Ryzen 9 7950X3D, 2026-12-21)
+
+The earlier `ld -r` link builds `vmlinux.o` from a thin archive of 2,809
+objects. It repacks the completed image when a debug section shrinks.
+Keep the header and shards separate here too. Lay out all sections
+before copying any, so the finished image needs just one allocation.
+Growing it on the fly can move a relocation table several times.
+
+Same build and host, with the preceding shard change, cache off and
+fresh ext4 outputs. The first row uses the captured kernel command.
+The second changes the codec. The third uses the LLD personality and
+omits the GNU-only `--no-warn-rwx-segments`. Foreground medians in ms
+over four balanced pairs per row.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, zlib | 2,916 | 2,277 | -21.7% |
+| GNU, zstd | 3,164 | 2,508 | -20.8% |
+| LLD, zlib | 2,985 | 2,455 | -17.6% |
+
+All three cleared 1% on both clocks after Holm correction across the
+three comparisons in both directions. In two separate profile pairs
+on the GNU zlib link the write phase fell from 2,589 to 2,026 ms.
+In two no-fork pairs, median peak RSS fell from 4,301 to 3,485 MiB.
+Every measured output matched byte for byte. Six-target comparisons
+also covered ELF32, ELF64 and both byte orders.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |

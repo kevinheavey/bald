@@ -69,6 +69,13 @@ struct Section {
     align: u64,
 }
 
+/// Keep the compression header and codec shards separate until each
+/// can be written at its final offset.
+struct Replacement {
+    size: usize,
+    parts: Vec<Vec<u8>>,
+}
+
 /// Header field offsets: (sh_name, sh_type, sh_flags, sh_offset, sh_size,
 /// sh_link, sh_addralign) for ELF64, then ELF32.
 const SHDR64: [usize; 7] = [0, 4, 8, 24, 32, 40, 48];
@@ -153,10 +160,10 @@ fn compress_impl(
         return Ok(None);
     }
     // Each section's replacement bytes, compressed in parallel.
-    let compressed: Vec<Option<Vec<u8>>> = {
+    let compressed = {
         par.iter(&sections)
             .enumerate()
-            .map_par(|par, (index, section)| -> Result<Option<Vec<u8>>> {
+            .map_par(|par, (index, section)| -> Result<_> {
                 if !eligible(index, section) {
                     return Ok(None);
                 }
@@ -164,59 +171,78 @@ fn compress_impl(
                     return Ok(None);
                 };
                 let data = contents(section)?;
-                let stream = if ch_type == bald_elf_types::ELFCOMPRESS_ZSTD {
-                    compression.zstd(par, data)
+                let mut parts = if ch_type == bald_elf_types::ELFCOMPRESS_ZSTD {
+                    compression.zstd_parts(par, data)
                 } else {
-                    compression.zlib(par, data, bald_debug_compress::ZLIB_LEVEL)
+                    compression.zlib_parts(par, data, bald_debug_compress::ZLIB_LEVEL)
                 };
                 // Elf64_Chdr: type, reserved, size, alignment; Elf32_Chdr has
                 // no reserved word.
                 let chdr = if format.class64 { 24 } else { 12 };
-                let mut blob = vec![0u8; chdr];
-                format.write(&mut blob, 0, 4, u64::from(ch_type));
-                format.write(&mut blob, chdr - 2 * word, word, section.size);
-                format.write(&mut blob, chdr - word, word, section.align);
-                blob.extend_from_slice(&stream);
-                Ok(((blob.len() as u64) < section.size).then_some(blob))
+                let mut header = vec![0u8; chdr];
+                format.write(&mut header, 0, 4, u64::from(ch_type));
+                format.write(&mut header, chdr - 2 * word, word, section.size);
+                format.write(&mut header, chdr - word, word, section.align);
+                let size = chdr + parts.iter().map(Vec::len).sum::<usize>();
+                parts.insert(0, header);
+                Ok(((size as u64) < section.size).then_some(Replacement { size, parts }))
             })
-            .collect::<Result<_>>()
+            .collect::<Result<Vec<_>>>()
     }?;
     if compressed.iter().all(Option::is_none) {
         return Ok(None);
     }
     // Lay the file out again: the header, every section's bytes in their
     // original order and alignment, then the section headers.
-    let ehdr = if format.class64 { 64 } else { 52 };
+    let ehdr: usize = if format.class64 { 64 } else { 52 };
     let mut order: Vec<usize> = (1..count).filter(|&i| sections[i].kind != SHT_NOBITS).collect();
     order.sort_by_key(|&i| sections[i].offset);
-    let mut out = image[..ehdr].to_vec();
-    let mut offsets: Vec<u64> = sections.iter().map(|s| s.offset).collect();
-    let mut sizes: Vec<u64> = sections.iter().map(|s| s.size).collect();
-    for index in order {
+    // Compute the final size first. Growing the buffer as we append
+    // sections can move large relocation tables several times.
+    let mut end = ehdr;
+    let mut offsets = vec![0usize; count];
+    for &index in &order {
         let section = &sections[index];
-        let align = if !lld && compressed[index].is_some() { word } else { section.align.max(1) as usize };
-        out.resize(out.len().next_multiple_of(align), 0);
-        offsets[index] = out.len() as u64;
+        let align = if !lld && compressed[index].is_some() {
+            word
+        } else {
+            usize::try_from(section.align.max(1)).context("section alignment exceeds address space")?
+        };
+        offsets[index] = end.checked_next_multiple_of(align).context("section alignment overflows")?;
+        let size = match &compressed[index] {
+            Some(replacement) => replacement.size,
+            None => contents(section)?.len(),
+        };
+        end = offsets[index].checked_add(size).context("section extent overflows")?;
+    }
+    let new_shoff = end.checked_next_multiple_of(word).context("section header offset overflows")?;
+    let headers = image.get(shoff..shoff + count * entsize).context("section headers are out of range")?;
+    let len = new_shoff.checked_add(headers.len()).context("relocatable image size overflows")?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(len).context("cannot allocate compressed relocatable image")?;
+    out.extend_from_slice(&image[..ehdr]);
+    for index in order {
+        out.resize(offsets[index], 0);
         match &compressed[index] {
-            Some(blob) => {
-                sizes[index] = blob.len() as u64;
-                out.extend_from_slice(blob);
+            Some(replacement) => {
+                for part in &replacement.parts {
+                    out.extend_from_slice(part);
+                }
             }
-            None => out.extend_from_slice(contents(section)?),
+            None => out.extend_from_slice(contents(&sections[index])?),
         }
     }
-    out.resize(out.len().next_multiple_of(word), 0);
-    let new_shoff = out.len();
-    out.extend_from_slice(image.get(shoff..shoff + count * entsize).context("section headers are out of range")?);
+    out.resize(new_shoff, 0);
+    out.extend_from_slice(headers);
     format.write(&mut out, shoff_at, word, new_shoff as u64);
     for (index, section) in sections.iter().enumerate().skip(1) {
         let at = new_shoff + index * entsize;
         if section.kind != SHT_NOBITS {
-            format.write(&mut out, at + fields[3], word, offsets[index]);
+            format.write(&mut out, at + fields[3], word, offsets[index] as u64);
         }
-        if compressed[index].is_some() {
+        if let Some(replacement) = &compressed[index] {
             format.write(&mut out, at + fields[2], word, section.flags | SHF_COMPRESSED);
-            format.write(&mut out, at + fields[4], word, sizes[index]);
+            format.write(&mut out, at + fields[4], word, replacement.size as u64);
             if !lld {
                 format.write(&mut out, at + fields[6], word, word as u64);
             }
