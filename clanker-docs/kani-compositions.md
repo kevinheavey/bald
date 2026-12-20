@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 65 harnesses with 309 goals. Native
+goals. The current Kani catalog covers 52 harnesses with 268 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -394,35 +394,48 @@ Induction therefore places no bound on the number of successful edits.
 The local checks below have explicit size and layout assumptions.
 They do not model arbitrary ELF parsing or prove that all edits succeed.
 
-* [X28–X30](../crates/bald-validate-history/src/relr/proofs.rs) check
-  full-width address and file arithmetic for a terminal RELR table.
-  The transition takes equality and zero-fill facts about the remaining
-  suffix and checks the result for an arbitrary inactive byte. The
-  concrete slice comparison is checked over a symbolic eight-byte word.
-  A fresh slot needs a nonempty table and exactly its size plus 64 KiB
-  of zero spare. Growth or shrinkage reuses the verified slot only with
-  matching geometry and an unchanged suffix. Even an empty table needs
-  a mapped predecessor. Native checks exercise real capacities and
-  reject a detached empty header and selective clearing.
-* [X31–X32](../crates/bald-validate-history/src/tls.rs) check the two
-  ranges outside a moved TLS template with full-width arithmetic.
-  A six-byte load models all nonempty template intervals. The native
-  test moves the template four times through a 16 KiB reserve.
-* [X33–X34](../crates/bald-validate-history/src/unwind.rs) check the
-  file interval after the active unwind search rows and before the
-  frame data. A symbolic eight-byte window covers cleared rows,
-  newly retired rows and older retained rows, including offset changes
-  and truncation. The proof uses short names after section selection.
-  The native case uses the real names and a gap exceeding 64 KiB.
-* [X35](../crates/bald-validate-history/src/data.rs) considers every
-  nonempty subrange of four data bytes. Each whole gap must be zero
-  or match the same section and position in the previous image.
-  A cleared gap cannot later inherit a value from an older image.
-* [X36](../crates/bald-validate-placement/src/forward.rs) follows a
-  signed x86-64 jump through an old entry to a moved function. It checks
-  two-byte function identities and direct PLT32 routes with supplied
-  lookup results. Native cases use the real maps and reject a changed
-  binding or a stale destination.
+X28–X36 now run through [Aeneas](aeneas.md) with overflow checks
+both enabled and disabled. The [first nine Rust edits](../scripts/validator-aeneas-mutations.tsv)
+preserve the original case IDs. Each one must change the result on a
+specific input and invalidate the named Lean proof. The
+[extraction script](../scripts/extract-aeneas-validators.py) selects the
+production items, projects TLS sections to the three fields that the
+checks read and gives each of the three TLS error strings a distinct
+code. It retains full section records for the history lookups.
+
+* [X28](../verification/aeneas/HistoryBounds.lean) characterizes
+  the file suffix after a terminal RELR table, including overflow
+  and the correspondence between file offsets and virtual addresses.
+  [X29 and X30](../verification/aeneas/HistoryTail.lean) check every
+  byte of an arbitrary suffix. A fresh slot requires nonzero active
+  length and a clear suffix of that length plus 64 KiB. Otherwise the
+  suffix has to match its predecessor at the current table boundary.
+  [Induction](../verification/aeneas/HistoryOrigins.lean) relates
+  each byte to its most recent active value or a clear allocation.
+  The caller supplies the verified active prefix and matching slot.
+* [X31](../verification/aeneas/HistoryTemplate.lean) gives the exact
+  ranges on either side of a moved TLS template.
+  [X32](../verification/aeneas/HistoryPreserve.lean) proves that a
+  successful check is equivalent to valid geometry, both images
+  covering the load and equality at **every** outside byte. Either
+  side can be empty. The native test moves the template four times
+  through a 16 KiB reserve.
+* [X33](../verification/aeneas/HistoryBounds.lean) gives the checked
+  interval after the active unwind rows, including an empty range at
+  EOF. [X34](../verification/aeneas/HistoryRetired.lean) accepts a
+  valid interval exactly when it is clear or the preceding image
+  agrees throughout and contains both section identities.
+* [X35](../verification/aeneas/HistoryData.lean) checks the first
+  matching section in an arbitrary predecessor list. A gap must fit
+  the current data. A nonzero gap needs the exact `.data` or `.rodata`
+  family and an identical range in the preceding slot. The native
+  tests cover duplicate keys, changed geometry and intervening clears.
+* [X36](../verification/aeneas/HistoryJump.lean) decodes a signed
+  x86-64 displacement, checks both address additions and compares
+  the results of the supplied old and new lookups under exact symbol
+  equality. [The routing proof](../verification/aeneas/HistoryRoute.lean)
+  connects the approved destination to a direct PLT32 call. Native
+  cases use real maps and reject a changed binding or stale destination.
 
 ### Properties from historical fixes
 
@@ -904,12 +917,22 @@ does not unwind the entire linker over an unbounded input.
 
 ## Linux x86-64 validator
 
-[X133–X136](../crates/bald-validate-got/src/fields.rs) compare field decoding
-with the forward ABI expressions modulo 2⁶⁴ for arbitrary symbols, places,
-addends and observed bits. They cover direct PC32/PLT32, PC64, absolute
-32/32S/64 and TLS TPOFF32/64 and DTPOFF32, assuming a resolved target.
-Two four- or eight-byte fields must partition a section with the unchanged
-runs, including adjacent fields and empty tails.
+[X133–X136](../crates/bald-validate-got/src/fields.rs) also run with
+`scripts/check-validators-aeneas.sh /path/to/aeneas`. The
+[decoder proof](../verification/aeneas/FieldDecode.lean) compares the
+extracted decoder and field width against the forward ABI expression
+over mathematical integers, reduced modulo 2⁶⁴ before checking the
+required sign or zero extension. It covers PC32/PLT32, PC64, absolute
+32/32S/64 and TLS TPOFF32/64 and DTPOFF32/64. It assumes a resolved
+target. [Byte round trips](../verification/aeneas/FieldObserved.lean)
+recover the original arbitrary payloads and the destination relative
+to the next instruction for a direct call with addend −4.
+[Partition by induction](../verification/aeneas/FieldSpans.lean) runs
+the extracted span calculation on any list of offsets and widths.
+Success means every byte belongs to exactly one relocation or untouched
+run. The two-field result includes adjacent fields and empty tails.
+The full caller, instruction parser and symbol resolution remain outside
+these proofs.
 
 [X137–X138](../crates/bald-validate-elf/src/hash.rs) check one bucket with
 two symbols under arbitrary SysV links or GNU chains and bloom bits, with
@@ -1453,7 +1476,7 @@ cargo test --locked -p bald-macho-patch-saved --lib
 python3 scripts/kani.py bald-elf-replace-imports-kept
 cargo test --locked -p bald-gc-closure --test closure
 python3 scripts/kani.py bald-dynamic bald-layout-veneer bald-pdb-msf
-python3 scripts/kani.py bald-validate-history bald-validate-placement
+scripts/check-validators-aeneas.sh /path/to/aeneas
 cargo test --locked -p bald-validate-history -p bald-validate-placement
 python3 scripts/check-composition-faults.py --check
 python3 scripts/check-composition-faults.py

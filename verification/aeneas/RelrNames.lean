@@ -40,7 +40,7 @@ def read (s : Text) (pos : Std.U32) : Option Text :=
   else none
 
 theorem readEq (s : Text) (pos : Std.U32) : string s pos = ok (read s pos) := by
-  simp only [string, Usize.Insts.CoreConvertTryFromU32TryFromIntError.try_from, bind_ok,
+  simp only [string, core.convert.num.ptr_try_from_impls.TryFromUsizeU32.try_from, bind_ok,
     core.result.Result.ok, core.option.Try.branch, core.slice.Slice.get, core.slice.index.SliceIndexRangeFromUsizeSlice.get]
   by_cases inside : pos.val ≤ s.val.length
   · simp [inside, Slice.length, search, Slice.drop, read]

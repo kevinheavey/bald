@@ -76,9 +76,9 @@ private theorem size_sum (x : Std.U64) (a : Std.I64) :
   omega
 
 private theorem size_cast (x : Std.U64) (a : Std.I64) :
-    (UScalar.hcast .I64 (core.num.U64.wrapping_add x (IScalar.hcast .U64 a))).val =
+    (UScalar.hcast .I64 (Std.U64.wrapping_add_signed x a)).val =
       signed64 (((x.val : Int) + a.val) % modulus) := by
-  simp [signed64, Int.bmod, modulus, Std.U64.size, Std.U64.numBits]
+  simp [signed64, Int.bmod, modulus, Std.U64.wrapping_add_signed, Std.U64.size, Std.U64.numBits]
   split_ifs <;> omega
 
 /- Translated SIZE32 and SIZE64 stores agree with the shared field
@@ -96,8 +96,7 @@ theorem size_writer (wide : Bool) (loc : Nat) (s : Buffer) (base off : Std.U64)
   dsimp only [Aeneas.Std.uncurry]
   simp only [cast,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,lift,bind_ok]
   rw [← pos]
-  cases wide <;> simp only [plain,core.option.Option.is_some,Bool.false_eq_true,↓reduceIte,
-    core.num.U64.wrapping_add_signed,bind_ok]
+  cases wide <;> simp only [plain,core.option.Option.is_some,Bool.false_eq_true,↓reduceIte]
   · have spec := store_eq c.lld loc s i _ _ (size_cast t.size a)
     cases h : c.lld <;> rw [h] at spec <;> exact spec
   · apply finish64

@@ -1,0 +1,14 @@
+case	file	before	after	clean	mutant
+X28	relr.rs	p.offset.checked_add(displacement)? != offset	p.offset.checked_add(displacement)? > offset	some false	some true
+X29	relr.rs	active.checked_add(0x10000) == Some(remaining)	active.checked_add(0x10000) <= Some(remaining)	some false	some true
+X30	relr.rs	previous == Some(spare)	previous.is_some()	some false	some true
+X31	tls.rs	load.offset.checked_add(at)? != tls.offset	load.offset.checked_add(at)? > tls.offset	some false	some true
+X32	tls.rs	for span in outside(load, tls).ok_or("invalid moved TLS mapping")? {	for span in outside(load, tls).ok_or("invalid moved TLS mapping")?.into_iter().take(1) {	some false	some true
+X33	unwind.rs	start <= limit && limit <= len as u64	start < limit && limit <= len as u64	some true	some false
+X34	unwind.rs	raw.get(range) == Some(bytes)	raw.get(range).is_some()	some false	some true
+X35	data.rs	old.get(range) == Some(gap)	old.get(range).is_some()	some false	some true
+X36	forward.rs	previous(old_jump.unwrap_or(site))	previous(old_jump.unwrap_or(target))	some true	some false
+X133	fields.rs	let origin = place.wrapping_sub(addend as u64);	let origin = place.wrapping_add(addend as u64);	some 4	some 10
+X134	fields.rs	ABS32 => u64::from(u32::from_le_bytes(field.try_into().ok()?)),	ABS32 => i32::from_le_bytes(field.try_into().ok()?) as u64,	some 2147483648	some 18446744071562067968
+X135	fields.rs	origin.wrapping_add(u64::from_le_bytes(field.try_into().ok()?))	u64::from_le_bytes(field.try_into().ok()?)	some 7	some 1
+X136	fields.rs	cursor <= start && end <= len	end <= len	some none	some (some (8,4,4,8))

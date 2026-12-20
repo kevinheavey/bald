@@ -49,9 +49,9 @@ and the [machine arithmetic and conversions](../verification/aeneas/LinkRepairMa
 [The SIZE refinement](../verification/aeneas/LinkRepairSize.lean)
 starts at the same production dispatch for a non-import target. It
 uses the symbol size, independently of the address or any forwarding
-entry. The external model for `u64::wrapping_add_signed` casts the signed
-addend to a word and uses unsigned wrapping addition. The proof checks
-the modular value. [Selective repair](link-demand.md) connects these
+entry. The fork models `u64::wrapping_add_signed` by adding the signed
+displacement in the integers and reducing it modulo the destination
+width. The SIZE proof uses its value theorem. [Selective repair](link-demand.md) connects these
 expressions to the declared size of the winning input symbol.
 
 The generated dispatch also mentions GOT relaxation, TLS and

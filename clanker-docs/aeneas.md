@@ -52,6 +52,14 @@ keep their IDs and Rust edits. A failed translation or an unrelated
 compiler error does not count as detecting the intended fault. Native
 tests continue to exercise the surrounding Rust interfaces.
 
+Run `scripts/check-validators-aeneas.sh /path/to/aeneas` with the same
+fork as the RELR suite. It checks [X28–X36](kani-compositions.md#what-can-survive-an-edit)
+and [X133–X136](../verification/aeneas/FieldDecode.lean)
+on fresh translations of the validators. The proofs cover RELR tails,
+moved TLS templates, retired unwind rows, section gaps, jump forwarding
+and relocation fields. Both overflow modes require the theorem audits,
+clean evaluations and all [thirteen mutation checks](../scripts/validator-aeneas-mutations.tsv).
+
 ## What connects the proofs to Rust
 
 * For [ordinary symbol binding](link-binding-mir.md) the functional

@@ -81,7 +81,9 @@ points for extra axioms. The fork implements `Iterator::position`
 and proves how it searches a fresh slice for a pure predicate.
 Its `flat_map` model retains the mutable callback and current inner
 iterator and stops polling the outer iterator at the first `None`.
-The script supplies the [partition model](../verification/aeneas/RelrRelaStd.lean).
+The fork also implements `partition` by extending the selected output
+for each item. The slice theorem proves both output orders and the
+bound on the two vector lengths.
 This path trusts the compiler, Charon, Aeneas and its standard library
 models. It imports the shared codec and [size bounds](../verification/RelrDecodeBounds.lean)
 directly from the standalone proofs.
@@ -348,8 +350,8 @@ request. A failed Rust call can still have writes in its temporary queue.
   derive the ascending hole indices, incoming relative and nonrelative
   groups, and surviving old tail from the Rust read and filter closures.
   The extraction models ordered Rayon collection by a sequential range.
-  The [partition contract](../verification/aeneas/RelrRelaStd.lean)
-  requires a fresh slice and a pure predicate. Lean models prepending
+  The proof uses the fork's `Iterator.partition_slice` theorem at offset
+  zero and verifies that the predicate is pure. Lean models prepending
   the survivors with `splice` as concatenation.
 * [sparseTransfers](../verification/aeneas/RelrSparseFill.lean) checks
   the production `fill_relatives!` macro with a slice for old rows and
@@ -500,9 +502,10 @@ request. A failed Rust call can still have writes in its temporary queue.
   Assigned numbers must be below `GONE` and table lengths must fit `usize`.
   Extraction keeps each candidate’s hash and two source positions.
   [rebuildEq](../verification/aeneas/RelrRetell.lean) uses the result
-  to filter and renumber rows after TLS edits. The [library contracts](../verification/aeneas/RelrPlanStd.lean)
-  cover vector extension and retention. Slice head lookup and position
-  search use the fork’s library. The proofs check callback purity.
+  to filter and renumber rows after TLS edits. Vector extension and
+  retention, slice head lookup, position search, option replacement
+  and offset conversion use the fork’s library. The proofs check the
+  length bounds and callback purity.
 * [orderedRows](../verification/aeneas/RelrOrder.lean) checks the Rust
   sort key and split predicate. The [library contracts](../verification/aeneas/RelrOrderingStd.lean)
   assume stable Boolean sorting and partition search on a partitioned

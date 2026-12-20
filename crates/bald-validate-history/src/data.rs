@@ -3,6 +3,7 @@
 use bald_validate_elf::Section;
 use std::ops::Range;
 
+#[derive(Clone, Copy)]
 pub enum Slot<'a> {
     NoHistory,
     Moved,
@@ -12,22 +13,27 @@ pub enum Slot<'a> {
 impl<'a> Slot<'a> {
     pub fn find(current: &Section<'_>, previous: Option<&[Section<'a>]>) -> Self {
         let Some(sections) = previous else { return Self::NoHistory };
-        for s in sections {
-            if (s.name, s.addr, s.offset, s.flags, s.kind)
+        let same = |s: &Section<'_>| {
+            (s.name, s.addr, s.offset, s.flags, s.kind)
                 == (current.name, current.addr, current.offset, current.flags, current.kind)
-            {
-                return Self::Same(s.data);
-            }
+        };
+        match sections.iter().position(same) {
+            Some(i) => Self::Same(sections[i].data),
+            None => Self::Moved,
         }
-        Self::Moved
     }
 
     pub fn check(&self, family: &[u8], data: &[u8], range: Range<usize>) -> Result<(), GapError> {
+        self.check_range(family, data, range)
+    }
+
+    // Match on a copy of the slot. The only payload is a shared slice.
+    fn check_range(self, family: &[u8], data: &[u8], range: Range<usize>) -> Result<(), GapError> {
         let gap = data.get(range.clone()).ok_or(GapError::Unexplained)?;
         if gap.iter().all(|&b| b == 0) {
             return Ok(());
         }
-        if !matches!(family, b".rodata" | b".data") {
+        if family != b".rodata" && family != b".data" {
             return Err(GapError::Unexplained);
         }
         match self {
@@ -41,79 +47,6 @@ impl<'a> Slot<'a> {
 pub enum GapError {
     MissingHistory,
     Unexplained,
-}
-
-#[cfg(kani)]
-#[kani::proof]
-#[kani::unwind(13)]
-fn an_inactive_byte_cannot_acquire_a_new_value() {
-    // At any verified predecessor the probe contains the last live
-    // value, or zero after a reset. Vary all other bytes independently.
-    let origin: u8 = kani::any();
-    let reset: bool = kani::any();
-    let (lo, probe, hi, len): (usize, usize, usize, usize) = kani::any();
-    kani::assume(lo <= probe && probe < hi && hi <= 4 && len <= 4);
-    let mut before: [u8; 4] = kani::any();
-    before[probe] = if reset { 0 } else { origin };
-    let after: [u8; 4] = kani::any();
-    let present: bool = kani::any();
-    let family: &[u8] = if kani::any() {
-        b".data"
-    } else if kani::any() {
-        b".rodata"
-    } else {
-        b".data.rel.ro"
-    };
-    let current = Section {
-        name: family,
-        kind: 1,
-        flags: if family == b".rodata" { 2 } else { 3 },
-        addr: kani::any(),
-        offset: kani::any(),
-        data: &after,
-        size: 4,
-        align: 1,
-        entsize: 0,
-        info: 0,
-        link: 0,
-    };
-    let old = Section {
-        name: if kani::any() { family } else { b".bald.data" },
-        addr: kani::any(),
-        offset: kani::any(),
-        kind: kani::any(),
-        flags: kani::any(),
-        size: len as u64,
-        data: &before[..len],
-        ..current
-    };
-    let prior = [old];
-    let slot = Slot::find(&current, present.then_some(&prior));
-    let accepted = slot.check(family, &after, lo..hi).is_ok();
-
-    let mut all_zero = true;
-    let mut same = true;
-    for i in lo..hi {
-        all_zero &= after[i] == 0;
-        same &= after[i] == before[i];
-    }
-    let retained = present
-        && family != b".data.rel.ro"
-        && len >= hi
-        && old.name == family
-        && old.addr == current.addr
-        && old.offset == current.offset
-        && old.kind == current.kind
-        && old.flags == current.flags
-        && same;
-    assert!(accepted == (all_zero || retained));
-    if accepted && after[probe] != 0 {
-        assert!(present && !reset && after[probe] == origin);
-    }
-    kani::cover!(!present && accepted, "clean base");
-    kani::cover!(accepted && lo != 0 && after[probe] != 0, "retained interior byte");
-    kani::cover!(retained && reset && !all_zero, "zero preserved beside retained data");
-    kani::cover!(accepted && !reset && before[probe] != 0 && all_zero && present, "whole gap cleared");
 }
 
 #[test]

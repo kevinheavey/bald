@@ -97,7 +97,7 @@ theorem size32_eq (s : Buffer) (i : Std.Usize) (x : Std.I64) (loc : Nat) (z : In
     · exact room
 
 def size64 (s : Buffer) (i : Std.Usize) (sz : Std.U64) (a : Std.I64) : Result (Option Buffer) := do
-  let v ← core.num.U64.wrapping_add_signed sz a
+  let v := Std.U64.wrapping_add_signed sz a
   let t ← write64_at_off s i v
   ok (some t)
 
@@ -105,12 +105,11 @@ theorem size64_eq (s : Buffer) (i : Std.Usize) (sz : Std.U64) (a : Std.I64) (loc
     (room : i.val + 8 ≤ s.val.length) :
     transfer s loc i.val (LinkRepair.Extracted.emit loc i.val s.val.length 8 true
       (((sz.val : Int) + a.val) % modulus)) (size64 s i sz a) := by
-  let y := core.num.U64.wrapping_add sz (IScalar.hcast .U64 a)
+  let y := Std.U64.wrapping_add_signed sz a
   have bits : y.val = ((((sz.val : Int) + a.val) % modulus) % (256^8 : Int)).toNat := by
-    simp [y,modulus,Std.U64.size,Std.U64.numBits]
-    omega
+    simp [y,Std.U64.wrapping_add_signed,modulus,Std.U64.size,Std.U64.numBits]
   obtain ⟨t,run,post⟩ := returns (wide s i y room)
-  rw [size64,core.num.U64.wrapping_add_signed,bind_ok,run]
+  simp only [size64, show write64_at_off s i (Std.U64.wrapping_add_signed sz a) = ok t from run,bind_ok]
   simp [LinkRepair.Extracted.emit,room,transfer,post,Relr.FileHistory.word,Relr.order,bits,Relr.octets]
 
 def relative32 (s : Buffer) (i : Std.Usize) (symbol : Std.U64) (a : Std.I64)

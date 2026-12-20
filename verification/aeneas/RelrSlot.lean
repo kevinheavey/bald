@@ -97,7 +97,7 @@ theorem localEditEq (m : Machine) (o : Own) (rs xs : List Rela)
     Own.created, pairEq, kindEq]
   cases c with
   | Created =>
-    simp [Vec.Insts.CoreIterTraitsCollectExtend.extend, fit]
+    simp (disch := simpa using fit) [Vec.extend_vec]
   | Removed =>
     have eqv (x y : Std.Usize) : x = y ↔ x.val = y.val := ⟨congrArg UScalar.val, UScalar.eq_of_val_eq⟩
     simp [Own.removed, Change.Insts.CoreCmpPartialEqChange.eq, Discriminant.read_discriminant,

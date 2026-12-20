@@ -99,7 +99,7 @@ def catalog(root):
             previous = number
             targets.add((proof, harness))
             add(name, location, Path(proof), harness, before, after, assertion, int(covers))
-        if len(targets) != 65:
+        if len(targets) != 52:
             raise ValueError("Incomplete composition catalog")
     return cases
 

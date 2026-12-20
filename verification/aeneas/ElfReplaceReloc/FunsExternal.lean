@@ -3,13 +3,8 @@ public import ElfReplaceReloc.Types
 @[expose] public section
 open Aeneas Aeneas.Std Result bald_elf_replace_reloc
 
-/-! Model u64::wrapping_add_signed as addition modulo 2^64.
-The SIZE writer proof checks its value against the signed and unsigned
-field equations. The other unsupported services below fail the Aeneas
-computation, even if Rust would later handle an Err. -/
-
-def core.num.U64.wrapping_add_signed (x : Std.U64) (y : Std.I64) : Result Std.U64 :=
-  ok (core.num.U64.wrapping_add x (IScalar.hcast .U64 y))
+/-! These unsupported services fail the Aeneas computation, even if
+Rust would later handle an Err. -/
 
 def core.slice.Slice.starts_with {T : Type _} (_ : core.cmp.PartialEq T T)
     (_ _ : Slice T) : Result Bool := fail .panic

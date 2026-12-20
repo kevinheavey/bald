@@ -53,12 +53,9 @@ private abbrev predIn := incoming.closure.Insts.CoreOpsFunctionFnMutTupleShared3
 theorem incomingEq (s : Slice Rela) (k : Std.U32) :
     incoming s k ⦃ a b => a.val = s.val.filter (Residual.first k) ∧
       b.val = s.val.filter (fun x => !Residual.first k x) ⦄ := by
-  have key : relrKey predIn k = Residual.first k := by
-    funext x
-    simp [relrKey, incoming.closure.Insts.CoreOpsFunctionFnMutTupleShared3Shared1RelaBool.call_mut,
-      Residual.first]
-  have pureKey : relrPure predIn k := by unfold relrPure; rw [key]; intro x; rfl
-  simp [incoming, core.slice.Slice.iter, Iterator.partition.default, pureKey, key]
+  have stable : ∀ x, predIn.call_mut k x = ok (Residual.first k x, k) := by intro x; rfl
+  simp only [incoming, core.slice.Slice.iter, bind_ok]
+  simpa using! Iterator.partition_slice predIn k (Residual.first k) stable s 0
 
 #print axioms incomingEq
 

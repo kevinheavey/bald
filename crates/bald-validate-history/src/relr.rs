@@ -3,8 +3,8 @@
 //! inputs, and supplies only predecessors verified with the same profile.
 use crate::{Elf, Error, LOAD, Section, Segment, geometry};
 
-#[cfg(any(test, kani))]
-mod proofs;
+#[cfg(test)]
+mod tests;
 
 fn terminal<'a>(elf: &'a Elf<'_>, s: &Section<'_>) -> Option<&'a Segment> {
     let p = elf

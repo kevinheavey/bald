@@ -225,8 +225,8 @@ theorem buildEq (p : Inputs) : build p = ok (spec p) := by
     lift]
   have vd : (⟨d⟩ : Vec Std.U32).val = d.val := rfl
   rw [List.length_append] at cap
-  simp [old, names, extra, core.option.Try.branch, Vec.Insts.CoreIterTraitsCollectExtend.extend,
-    Vec.deref, spec, vd, cap, matchMap]
+  simp (disch := simpa [old,names,extra,vd] using cap) [old, names, extra, core.option.Try.branch, Vec.extend_vec,
+    Vec.deref, spec, vd, matchMap]
 
 #print axioms buildEq
 end Relr.Extracted.Changes.Indices

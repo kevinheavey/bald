@@ -7,7 +7,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=fc6dd0bafff30f6071465d21993615617349750b
+pin=525d09d865a744b7a90eddb8442b3e111c5cf2ef
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -734,10 +734,10 @@ check_mode() {
             template="BaldElfRelr/${mod}_Template.lean"
             [[ -f $template ]] || continue
             if [[ $mod == FunsExternal ]]; then
-                # Keep only the unrelated hash declaration. Supply local
-                # contracts for ordering, vectors, slice searches and offset conversion.
+                # Keep only the unrelated hash declaration and the local
+                # contracts for ordering. The fork provides the vector and iterator models.
                 sed -n '1,/^open bald_elf_relr$/p; /^axiom Isize.Insts.CoreHashHash.hash/,+1p' "$template" > "BaldElfRelr/$mod.lean"
-                cat "$root/verification/aeneas/"Relr{Ordering,Plan,Rela}Std.lean >> "BaldElfRelr/$mod.lean"
+                cat "$root/verification/aeneas/RelrOrderingStd.lean" >> "BaldElfRelr/$mod.lean"
             else
                 # Only the unrelated MaybeUninit placeholder remains opaque.
                 sed -n '1,/^set_option maxRecDepth /p; /^axiom core.mem.maybe_uninit.MaybeUninit /p' \
