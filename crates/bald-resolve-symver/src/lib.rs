@@ -557,7 +557,10 @@ pub fn fold_versions<'link>(
                     None => same_symbol(global.def, def),
                 }
         } else {
-            !explicit_names.contains(base) && same_symbol(global.def, def)
+            // GNU ld distinguishes defined from defweak even at one
+            // address. i386 glibc's weak open64 must remain available for
+            // GLIBC_2.1 beside the strong open64@GLIBC_2.2 alias.
+            rank == global.rank && !explicit_names.contains(base) && same_symbol(global.def, def)
         };
         if folds {
             aliases.insert(index, canonical, globals, files);

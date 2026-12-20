@@ -332,6 +332,56 @@ fn compat_symver_replaces_the_plain_definition() {
     }
 }
 
+#[test]
+fn compat_symver_distinguishes_weak_and_strong_definitions_at_one_address() {
+    let Some(t) = versioning_fixture() else { return };
+    // The i386 glibc build exports weak open64 in the original node and a
+    // strong compatibility alias in the next. sotruss needs the plain name.
+    let map = t.write(
+        "lib.map",
+        "V1 { global: open64; inverse; both_weak; local: *; };\n\
+         V2 { global: open64; inverse; both_weak; } V1;\n",
+    );
+    let source = ".text\n\
+        .weak open64, inverse_compat, both_weak, weak_compat\n\
+        .globl open_compat, inverse\n\
+        .symver open_compat, open64@V2\n\
+        .symver inverse_compat, inverse@V2\n\
+        .symver weak_compat, both_weak@V2\n\
+        open64: open_compat: ret\n\
+        inverse: inverse_compat: ret\n\
+        both_weak: weak_compat: ret\n";
+    let library = t.path("libcompat.so");
+    for (flag, emulation) in [("-m32", "elf_i386"), ("-m64", "elf_x86_64")] {
+        let object = compile_with(&t, "cc", &[flag], "aliases.s", source);
+        let user = compile_with(&t, "cc", &[flag], "user.s", ".text\ncall open64@PLT\ncall inverse@PLT\n");
+        for lld in [false, true] {
+            let linker = personality_linker(&t, lld);
+            checked(
+                Command::new(&linker)
+                    .args(["-m", emulation, "-shared", "--gc-sections", "--version-script"])
+                    .arg(&map)
+                    .arg(&object)
+                    .output_file(&library),
+            );
+            let weak = if lld { "WEAK both_weak@@V1\n" } else { "" };
+            assert_eq!(
+                dynsym_defined(&library),
+                format!(
+                    "GLOBAL inverse@@V1\nGLOBAL open64@V2\n{weak}WEAK both_weak@V2\nWEAK inverse@V2\nWEAK open64@@V1"
+                ),
+                "{emulation}, lld={lld}"
+            );
+            checked(
+                Command::new(linker)
+                    .args(["-m", emulation, "-shared", "-z", "defs"])
+                    .args([&user, &library])
+                    .output_file(t.path("user.so")),
+            );
+        }
+    }
+}
+
 /// A foo that is not foo@V1's own definition stays itself: GNU ld only
 /// hides it from the exports when the script lists foo under V1, and calls
 /// to foo still reach it (lld rebinds them to foo@V1).
