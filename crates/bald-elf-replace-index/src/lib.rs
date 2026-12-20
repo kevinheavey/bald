@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! Relink symbol facts, with separate lazy name and archive-provider indices.
 use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, string};
 use bald_elf_types::{SHN_UNDEF, STB_LOCAL};
@@ -37,7 +39,7 @@ pub struct Lookup {
     globals: Vec<Vec<Global>>,
     unreadable: Vec<usize>,
     archives: Vec<bool>,
-    index: OnceCell<SortedIndex<Vec<(u64, u32, u32)>>>,
+    index: OnceCell<SortedIndex<Vec<u128>>>,
     providers: OnceCell<FxHashMap<u64, usize>>,
 }
 
@@ -74,21 +76,28 @@ impl Lookup {
             // Each table's entries written to their place on every core: gathered on one
             // thread, the millions of a Rust link's archive members took 20 ms.
             let total = self.globals.iter().map(Vec::len).sum();
-            let mut index = std::vec::Vec::<(u64, u32, u32)>::with_capacity(total);
-            let mut rest = &mut index.spare_capacity_mut()[..total];
-            let mut places = Vec::with_capacity(self.globals.len());
-            for found in &self.globals {
-                let (place, after) = rest.split_at_mut(found.len());
-                places.push(place);
-                rest = after;
-            }
-            par.into_iter(places).zip(par.iter(&self.globals)).enumerate().for_each(|(k, (place, found))| {
-                for (at, (slot, g)) in place.iter_mut().zip(found).enumerate() {
-                    slot.write((g.hash, k as u32, at as u32));
+            let mut index = if rayon::current_num_threads() == 1 || self.globals.len() <= 1 {
+                let mut index = Vec::with_capacity(total);
+                for (k, found) in self.globals.iter().enumerate() {
+                    index.extend(found.iter().enumerate().map(|(at, g)| key(g.hash, k as u32, at as u32)));
                 }
-            });
-            // SAFETY: the tables' places cover the first `total` slots, each written once.
-            unsafe { index.set_len(total) };
+                index
+            } else {
+                let mut index = vec![0u128; total];
+                let mut rest = &mut index[..];
+                let mut places = Vec::with_capacity(self.globals.len());
+                for found in &self.globals {
+                    let (place, after) = rest.split_at_mut(found.len());
+                    places.push(place);
+                    rest = after;
+                }
+                par.into_iter(places).zip(par.iter(&self.globals)).enumerate().for_each(|(k, (place, found))| {
+                    for (at, (slot, g)) in place.iter_mut().zip(found).enumerate() {
+                        *slot = key(g.hash, k as u32, at as u32);
+                    }
+                });
+                index
+            };
             par.sort_unstable(&mut index);
             SortedIndex(index)
         });
@@ -168,14 +177,21 @@ mod tests;
 /// Constructed only at publication, after sorting by hash, table and ordinal.
 struct SortedIndex<T>(T);
 
-/// Search the sorted (hash, table, global) index. Exact names are checked by the caller.
-fn matching(
-    index: &SortedIndex<impl AsRef<[(u64, u32, u32)]>>,
-    hash: u64,
-) -> impl Iterator<Item = (usize, usize)> + '_ {
+/// Numeric order preserves the (hash, table, global) tie breakers.
+/// Each 16-byte row can be zero-initialized and sorted as a single integer.
+fn key(hash: u64, table: u32, global: u32) -> u128 {
+    (u128::from(hash) << 64) | (u128::from(table) << 32) | u128::from(global)
+}
+
+/// Exact names are checked by the caller.
+fn matching(index: &SortedIndex<impl AsRef<[u128]>>, hash: u64) -> impl Iterator<Item = (usize, usize)> + '_ {
     let index = index.0.as_ref();
-    let at = index.partition_point(|&(h, _, _)| h < hash);
-    index[at..].iter().take_while(move |&&(h, _, _)| h == hash).map(|&(_, k, at)| (k as usize, at as usize))
+    let start = key(hash, 0, 0);
+    let at = index.partition_point(|&row| row < start);
+    index[at..]
+        .iter()
+        .take_while(move |&&row| (row >> 64) as u64 == hash)
+        .map(|&row| ((row >> 32) as u32 as usize, row as u32 as usize))
 }
 
 #[cfg(kani)]

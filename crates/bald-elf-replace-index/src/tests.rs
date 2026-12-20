@@ -112,3 +112,46 @@ fn reading_globals_keeps_symbol_positions_weak_uses_and_invalid_name_filtering()
         assert_eq!(lookup.named(par, name_hash(b"ref")).next().unwrap().1.symbol, 2);
     });
 }
+
+#[test]
+fn named_preserves_order_across_empty_and_uneven_tables() {
+    bald_test_support_par::par(|par| {
+        let mut lookup = fixture();
+        lookup.globals.clear();
+        lookup.archives.clear();
+        assert_eq!(lookup.named(par, 0).count(), 0);
+
+        let mut lookup = fixture();
+        let count = 32_769;
+        lookup.globals = vec![
+            vec![],
+            (0..count).map(|i| global(u64::from(i % 31), i, true, false)).collect(),
+            vec![],
+            vec![global(3, 42, true, false)],
+            vec![],
+        ];
+        lookup.archives = vec![false; 5];
+        for hash in 0..31 {
+            let first = (hash..count).step_by(31).map(|i| (1, i));
+            let last = (hash == 3).then_some((3, 42));
+            assert!(lookup.named(par, hash.into()).map(|(k, g)| (k, g.symbol)).eq(first.chain(last)));
+        }
+    });
+}
+
+#[test]
+fn both_ordinals_survive_a_collision_at_the_largest_hash() {
+    let mut rows = [
+        super::key(u64::MAX, u32::MAX, 1),
+        super::key(u64::MAX, 1, u32::MAX),
+        super::key(0, u32::MAX, u32::MAX),
+        super::key(u64::MAX, u32::MAX, u32::MAX),
+        super::key(u64::MAX - 1, 0, 0),
+    ];
+    rows.sort_unstable();
+    let index = super::SortedIndex(rows);
+    let last = u32::MAX as usize;
+    assert!(super::matching(&index, u64::MAX).eq([(1, last), (last, 1), (last, last)]));
+    assert!(super::matching(&index, 0).eq([(last, last)]));
+    assert_eq!(super::matching(&index, 1).next(), None);
+}

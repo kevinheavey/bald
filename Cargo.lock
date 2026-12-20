@@ -4686,6 +4686,7 @@ dependencies = [
  "bald-elf-reserved-symbols",
  "bald-elf-types",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-test-support-par",
  "rustc-hash",

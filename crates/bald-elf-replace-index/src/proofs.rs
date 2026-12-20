@@ -58,7 +58,7 @@ fn sorted_hash_lookup_preserves_each_collision() {
     let hashes: [u64; 4] = kani::any();
     let query: u64 = kani::any();
     kani::assume(hashes.windows(2).all(|w| w[0] <= w[1]));
-    let index = std::array::from_fn::<_, 4, _>(|i| (hashes[i], i as u32, (3 - i) as u32));
+    let index = std::array::from_fn::<_, 4, _>(|i| super::key(hashes[i], i as u32, (3 - i) as u32));
     let index = SortedIndex(index);
     let mut matches = matching(&index, query);
     for (i, hash) in hashes.into_iter().enumerate() {
@@ -118,7 +118,7 @@ fn moved_entry_through_symbol_lookup_to_caller_bytes() {
     raw[8] = R_X86_64_PLT32 as u8;
     raw[16..].copy_from_slice(&(-4i64).to_le_bytes());
     let r = Rela::read(&raw, 0).unwrap();
-    let index = SortedIndex([(g.hash, 0, 0)]);
+    let index = SortedIndex([super::key(g.hash, 0, 0)]);
     let globals = [[g]];
     let mut repaired = false;
     if entry.retired.is_some() {
@@ -141,4 +141,17 @@ fn moved_entry_through_symbol_lookup_to_caller_bytes() {
     assert_eq!(repaired, refers);
     kani::cover!(refers && repaired, "both unchanged fields reach moved body");
     kani::cover!(!refers && !repaired, "unrelated hash collision retains both fields");
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn index_keys_preserve_tuple_order_and_both_ordinals() {
+    let a: (u64, u32, u32) = kani::any();
+    let b: (u64, u32, u32) = kani::any();
+    let first = super::key(a.0, a.1, a.2);
+    let second = super::key(b.0, b.1, b.2);
+    assert_eq!(first < second, a < b);
+    assert_eq!(first == second, a == b);
+    let index = SortedIndex([first]);
+    assert_eq!(matching(&index, a.0).next(), Some((a.1 as usize, a.2 as usize)));
 }
