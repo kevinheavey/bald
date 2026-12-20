@@ -8,7 +8,6 @@ use bald_input_cache_state as cache;
 use bald_input_generation_note::file_note_racy;
 #[cfg(windows)]
 use bald_input_io::chunks::{READ_CHUNK, read_in_chunks};
-use bald_input_io::read_full;
 use bald_input_name::NoteTime;
 #[cfg(target_os = "linux")]
 use bald_input_snapshots::mapping;
@@ -798,9 +797,8 @@ fn mmap_opened_hinted<'link>(
     let staged = match known_len {
         // Below the cutoff a known length allows one exact read.
         Some(len) if len <= context.read_cutoff => context.storage().with_arena(|arena| {
-            let buf = arena.alloc(len);
-            let n = read_full(file, buf)?;
-            if n != len {
+            let buf = arena.read_buffer(file, len, None)?;
+            if buf.len() != len {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::UnexpectedEof,
                     "input changed size while being read",
@@ -810,7 +808,6 @@ fn mmap_opened_hinted<'link>(
                 par,
                 context.storage(),
                 context.cache_recorder().is_enabled(),
-                arena,
                 buf,
             )))
         }),
@@ -821,16 +818,12 @@ fn mmap_opened_hinted<'link>(
             let probe = size_hint
                 .filter(|&hint| hint <= context.read_cutoff)
                 .map_or(policy.optimistic_read_bytes(), |hint| hint.max(policy.optimistic_read_bytes()));
-            let buf = arena.alloc(probe + 1);
-            let n = bald_input_io::read_expecting(file, buf, size_hint)?;
-            if n <= probe {
-                // SAFETY: a complete latest allocation; read_full wrote only n bytes.
-                let buf = unsafe { arena.shrink_last(buf, n, n) };
+            let buf = arena.read_buffer(file, probe + 1, size_hint)?;
+            if buf.len() <= probe {
                 return Ok(Some(bald_input_staged_transcode::transcode_staged(
                     par,
                     context.storage(),
                     context.cache_recorder().is_enabled(),
-                    arena,
                     buf,
                 )));
             }

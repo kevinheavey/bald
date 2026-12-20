@@ -30,8 +30,8 @@ sed -n '/^    let Some(table) = image.dynsym else {/,/^    };/p' "$dynsym" |
 echo '    Ok(Some(table)) }'
 
 # Specialize pod::<Rela> to the packed ELF64 ABI. Keep the checked slice
-# and model bytemuck's unaligned copy on a little-endian host with the
-# project's byte readers. Fail closed if the field layout changes.
+# and model bytemuck's unaligned copy with native-order field loads.
+# Keep the Rust target's endian conversions and guard the field layout.
 grep -Fxq 'pub const RELA_SIZE: usize = std::mem::size_of::<bald_elf_abi::Rela>();' "$elf"
 diff -u <(cat <<'RS'
 #[repr(C, packed)]
@@ -45,19 +45,20 @@ RS
 sed -n '/^pub fn slice(/,/^}/p' "$binary"
 echo '#[derive(Clone,Copy)]'
 sed -n '/^pub struct Rela {/,/^}/p; /^impl Rela {/,/^}/p' "$abi" | sed 's/\bRela\b/RawRela/g'
+sed -n '/^pub fn u64_at(/,/^}/p' "$elf" |
+    sed 's/pub fn u64_at/fn native_at/;s/from_le_bytes/from_ne_bytes/'
 cat <<'RS'
 fn read_unaligned(data: &[u8]) -> RawRela {
     RawRela {
-        r_offset: u64_at(data, 0).unwrap(),
-        r_info: u64_at(data, 8).unwrap(),
-        r_addend: u64_at(data, 16).unwrap() as i64,
+        r_offset: native_at(data, 0).unwrap(),
+        r_info: native_at(data, 8).unwrap(),
+        r_addend: native_at(data, 16).unwrap() as i64,
     }
 }
 RS
 sed -n '/^pub fn pod</,/^}/p' "$binary" |
     sed 's/<T: bytemuck::Pod>//;s/Option<T>/Option<RawRela>/;s/bytemuck::pod_read_unaligned/read_unaligned/;s/core::mem::size_of::<T>()/RELA_SIZE/'
-# On this host from_le is the identity. Preserve the field assignments,
-# packed r_info projections and the map in Rela::read.
+# Preserve the field assignments, packed r_info projections and map in Rela::read.
 for field in r_offset r_info r_addend; do
     ty=u64
     [[ $field != r_addend ]] || ty=i64
@@ -66,7 +67,7 @@ done
 sed -n '/^impl From<bald_elf_abi::Rela> for Rela {/,/^}/p' "$elf" | sed 's/bald_elf_abi::Rela/RawRela/g'
 echo 'impl Rela {'
 sed -n '/^impl Rela {/,/^}/ { /^    fn from_le(/,/^    }/p; /^    pub fn read(/,/^    }/p; }' "$elf" |
-    sed -E 's/bald_elf_abi::Rela/RawRela/g;s/[ui]64::from_le\((row\.[[:alnum:]_]+)\)/\1/;s/bald_binary_read::pod/pod/'
+    sed -E 's/bald_elf_abi::Rela/RawRela/g;s/bald_binary_read::pod/pod/'
 echo '}'
 sed -n -E '/^pub const (DT_RELA|DT_RELASZ|DT_RELACOUNT):/p' "$types"
 echo "impl Image<'_> {"

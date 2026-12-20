@@ -11,7 +11,7 @@ fn shrinking_scrubs_the_padding_a_later_growth_hands_out() {
         let buf = unsafe { arena.shrink_last(buf, used, dirtied) };
         assert_eq!(buf.len(), used);
         // SAFETY: shrinking retained the complete latest allocation with no tail borrows.
-        let buf = unsafe { arena.grow_last(buf, 64) }.expect("room in the block");
+        let buf = unsafe { arena.grow_last(buf.into(), 64).expect("room in the block").as_mut() };
         assert!(buf[..used].iter().all(|&b| b == 0xff));
         assert!(buf[used..].iter().all(|&b| b == 0), "{buf:?}");
     }
