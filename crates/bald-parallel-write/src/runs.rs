@@ -12,17 +12,8 @@ pub fn collect<T: Send, I, F: Fn(usize) -> usize + Sync>(runs: I, offset: F) -> 
 where
     I: IndexedParallelIterator<Item: ExactSizeIterator<Item = T>>,
 {
-    iter(runs, &offset).collect()
-}
-
-/// Flatten runs in order with the same offsets as [`collect`]. Use
-/// [`bald_par::Par::extend`] to fill an existing allocation.
-pub fn iter<T: Send, I, F: Fn(usize) -> usize + Sync>(runs: I, offset: &F) -> impl ParallelIterator<Item = T>
-where
-    I: IndexedParallelIterator<Item: ExactSizeIterator<Item = T>>,
-{
     assert_eq!(offset(0), 0);
-    Runs { runs, offset }
+    Runs { runs, offset: &offset }.collect()
 }
 
 struct Runs<'a, I, F> {

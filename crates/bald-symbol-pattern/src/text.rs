@@ -11,6 +11,7 @@ impl Segment {
     pub fn new(mapping: Arc<memmap2::Mmap>) -> Self {
         Self(mapping)
     }
+    #[inline]
     pub fn bytes(&self) -> &[u8] {
         &self.0
     }
@@ -28,6 +29,7 @@ pub struct Text(Repr);
 
 impl Text {
     /// `segment[start..start + len]`, or a copy if it is out of a span's reach.
+    #[inline]
     pub fn shared(segment: &Arc<Segment>, start: usize, len: usize) -> Self {
         let bytes = &segment.bytes()[start..start + len];
         match (u32::try_from(start), u32::try_from(len)) {
@@ -127,16 +129,17 @@ impl Name {
     pub fn from_ascii(text: Text) -> Option<Self> {
         text.is_ascii().then(|| Self(text))
     }
-    /// The common alphabet of mangled names. Recognize it and establish
-    /// ASCII in one pass. Hand other spellings back to the script grammar.
+    /// A mapped span in the common alphabet of mangled names. Check the
+    /// alphabet and establish ASCII in one pass before cloning the owner.
     #[inline]
-    pub fn from_mangled(text: Text) -> Result<Self, Text> {
+    pub fn from_mangled(segment: &Arc<Segment>, start: usize, len: usize) -> Option<Self> {
+        let text = &segment.bytes()[start..start + len];
         // Keep the byte checks branchless so this loop vectorizes.
         let simple = text.iter().fold(true, |all, &byte| {
             let letter = (byte | 0x20).wrapping_sub(b'a') < 26;
             all & (letter | (byte.wrapping_sub(b'0') < 10) | (byte == b'_') | (byte == b'$') | (byte == b'.'))
         });
-        if simple { Ok(Self(text)) } else { Err(text) }
+        simple.then(|| Self(Text::shared(segment, start, len)))
     }
     /// Hashing and matching use bytes directly, including for mapped names.
     #[inline]

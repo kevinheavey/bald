@@ -88,16 +88,39 @@ fn mapped_names_own_their_bytes_until_the_last_clone_drops() {
 }
 
 #[test]
-fn rejecting_a_late_glob_releases_all_export_runs() {
+fn cuts_in_the_same_long_name_leave_the_next_names_in_order() {
+    // Every interior cut lands in the long name, so all splits must
+    // coalesce immediately after its semicolon.
+    let long = "x".repeat(1 << 20);
+    let text = format!("{{ global: first; {long}; a; b; last; local: *; }};");
     let file = tempfile::NamedTempFile::new().unwrap();
-    let text = format!("{{ global:\n{} glob_*; local: *; }};", body(&names(20_000, false), "\n"));
     std::fs::write(file.path(), text).unwrap();
     let ScriptText::Mapped(map) = ScriptText::read(file.path()).unwrap() else { panic!("expected a mapped list") };
-    let owner = std::sync::Arc::downgrade(&map);
     let script = bald_symbol_pattern::text::Segment::new(map);
-    assert!(bald_version_script_lex::export_list::parse(&script, true).is_none());
-    drop(script);
-    assert!(owner.upgrade().is_none());
+    let (globals, _) = bald_version_script_lex::export_list::parse(&script, true).unwrap();
+    let names = ["first", &long, "a", "b", "last"];
+    assert_eq!(globals.len(), names.len());
+    for (pattern, name) in globals.iter().zip(names) {
+        let bytes = pattern.exact_name().unwrap();
+        assert_eq!(bytes, name.as_bytes());
+        assert!(script.bytes().as_ptr_range().contains(&bytes.as_ptr()));
+    }
+}
+
+#[test]
+fn rejecting_a_glob_releases_all_export_runs() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let half = body(&names(10_000, false), "\n");
+    for parts in [["glob_*;", &half, &half], [&half, "glob_*;", &half], [&half, &half, "glob_*;"]] {
+        let text = format!("{{ global:\n{} local: *; }};", parts.join(" "));
+        std::fs::write(file.path(), text).unwrap();
+        let ScriptText::Mapped(map) = ScriptText::read(file.path()).unwrap() else { panic!("expected a mapped list") };
+        let owner = std::sync::Arc::downgrade(&map);
+        let script = bald_symbol_pattern::text::Segment::new(map);
+        assert!(bald_version_script_lex::export_list::parse(&script, true).is_none());
+        drop(script);
+        assert!(owner.upgrade().is_none());
+    }
 }
 
 #[test]

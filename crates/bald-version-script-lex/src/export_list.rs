@@ -7,11 +7,11 @@ use bald_symbol_pattern::{
     Pattern,
     text::{Name, Segment, Text},
 };
-use rayon::prelude::*;
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering::Relaxed},
+use rayon::iter::{
+    ParallelIterator,
+    plumbing::{Folder, Reducer, UnindexedConsumer},
 };
+use std::sync::Arc;
 
 fn space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\r' | b'\n')
@@ -41,12 +41,10 @@ type Globals = Vec<Pattern>;
 
 /// Read one exact name and advance past its semicolon.
 #[inline(always)]
-fn next_name(b: &[u8], cursor: &mut usize, end: usize, lld: bool, segment: &Arc<Segment>) -> Option<Pattern> {
-    let at = skip(&b[..end], *cursor);
-    if at >= end {
-        return None;
-    }
-    let semi = at + memchr::memchr(b';', &b[at..end])?;
+fn next_name(cursor: &mut usize, end: usize, lld: bool, segment: &Arc<Segment>) -> Option<Pattern> {
+    let b = &segment.bytes()[..end];
+    let at = skip(b, *cursor);
+    let semi = at + memchr::memchr(b';', &b[at..])?;
     let mut stop = semi;
     while stop > at && space(b[stop - 1]) {
         stop -= 1;
@@ -56,12 +54,12 @@ fn next_name(b: &[u8], cursor: &mut usize, end: usize, lld: bool, segment: &Arc<
     if name.first().is_none_or(u8::is_ascii_digit) {
         return None;
     }
-    let exact = match Name::from_mangled(Text::shared(segment, at, name.len())) {
-        Ok(exact) => exact,
-        Err(text) if name.iter().all(|&byte| name_byte(byte)) && Pattern::owned_is_exact(name, lld) => {
-            Name::from_ascii(text)?
-        }
-        Err(_) => return None,
+    let exact = if let Some(exact) = Name::from_mangled(segment, at, name.len()) {
+        exact
+    } else if name.iter().all(|&byte| name_byte(byte)) && Pattern::owned_is_exact(name, lld) {
+        Name::from_ascii(Text::shared(segment, at, name.len()))?
+    } else {
+        return None;
     };
     *cursor = semi + 1;
     Some(Pattern::Exact(exact))
@@ -98,71 +96,136 @@ pub fn parse(script: &Segment, lld: bool) -> Option<(Globals, Vec<Pattern>)> {
     if end <= start || b[end - 1] != b';' {
         return None;
     }
-    // A caller may already be initializing a shared value. A Rayon pool
-    // cannot be entered from a blocking section.
-    let workers = if rayon::in_blocking_section() { 1 } else { bald_execution::parallelism().clamp(1, 16) };
-    // Leave work for idle threads when runs differ in name count.
-    let parts = if workers == 1 { 1 } else { ((end - start) / RUN).clamp(1, 4 * workers) };
+    // Use the caller alone inside an initializer or an embedded link.
+    let workers = if rayon::in_blocking_section() || bald_execution::embedded() {
+        1
+    } else {
+        bald_execution::parallelism().clamp(1, 16)
+    };
+    let parts = ((end - start) / RUN).clamp(1, workers);
     // Cut after a semicolon near each even share: never inside a pair.
-    let mut cuts = vec![start];
+    let mut runs = Vec::with_capacity(parts);
+    let mut from = start;
     for part in 1..parts {
         let at = start + (end - start) / parts * part;
-        let cut = memchr::memchr(b';', &b[at..end]).map_or(end, |semi| at + semi + 1);
-        if cut > *cuts.last()? && cut < end {
-            cuts.push(cut);
+        if at < from {
+            // The previous name spanned more than one share.
+            continue;
         }
+        let cut = at + memchr::memchr(b';', &b[at..end])? + 1;
+        if cut == end {
+            break;
+        }
+        runs.push(Run::new(from, cut));
+        from = cut;
     }
-    cuts.push(end);
-    let runs: Vec<(usize, usize)> = cuts.windows(2).map(|pair| (pair[0], pair[1])).collect();
-    let count = |&(from, to): &(usize, usize)| memchr::memchr_iter(b';', &b[from..to]).count();
-    let globals = if runs.len() == 1 {
-        let segment = Arc::new(script.clone());
-        let mut globals = Vec::with_capacity(count(&runs[0]));
-        while start < end {
-            globals.push(next_name(b, &mut start, end, lld, &segment)?);
-        }
-        globals
+    runs.push(Run::new(from, end));
+    let count = |run: &mut Run| run.count = memchr::memchr_iter(b';', &b[run.start..run.end]).count();
+    let (first, rest) = runs.split_first_mut()?;
+    let globals = if rest.is_empty() {
+        count(first);
+        first.names(script, lld).collect()
     } else {
-        let pool = bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(workers.min(runs.len()))).ok()?;
-        #[expect(clippy::disallowed_methods, reason = "root of the private export-list pool")]
-        let counts: Vec<_> = bald_par::Par::install(&pool, |par| par.iter(&runs).map(count).collect());
-        let mut offsets = Vec::with_capacity(counts.len() + 1);
-        offsets.push(0);
-        for count in counts {
-            offsets.push(offsets.last().unwrap() + count);
-        }
-        // Reserve on the calling thread so repeated parses can reuse
-        // storage across short-lived worker pools.
-        let mut globals = Vec::with_capacity(*offsets.last()?);
-        #[expect(clippy::disallowed_methods, reason = "root of the private export-list pool")]
-        bald_par::Par::install(&pool, |par| {
-            let failed = AtomicBool::new(false);
-            let jobs = par.into_iter(runs).enumerate().map(|(i, (mut at, end))| {
-                let segment = Arc::new(script.clone());
-                let failed = &failed;
-                (offsets[i]..offsets[i + 1]).map(move |_| {
-                    // Keep the exact run length on failure. The entire output
-                    // is dropped before falling back to the token parser.
-                    next_name(b, &mut at, end, lld, &segment).unwrap_or_else(|| {
-                        failed.store(true, Relaxed);
-                        at = end;
-                        Pattern::Any
-                    })
-                })
-            });
-            par.extend(&mut globals, bald_parallel_write::runs::iter(jobs, &|i| offsets[i]));
-            (!failed.into_inner()).then_some(globals)
-        })?
+        bald_execution::threads::scope(|scope| {
+            for run in rest {
+                scope.spawn(move || count(run));
+            }
+            count(first);
+        });
+        Exports { script, lld, runs: &mut runs }.collect()
     };
+    if runs.iter().any(|run| run.failed) {
+        return None;
+    }
     Some((globals, if local_any { vec![Pattern::Any] } else { Vec::new() }))
+}
+
+// A run always ends at a semicolon. The count also fixes how much of
+// the caller's output vector belongs to this run.
+struct Run {
+    start: usize,
+    end: usize,
+    count: usize,
+    failed: bool,
+}
+
+impl Run {
+    fn new(start: usize, end: usize) -> Self {
+        Self { start, end, count: 0, failed: false }
+    }
+
+    fn names(&mut self, script: &Segment, lld: bool) -> impl ExactSizeIterator<Item = Pattern> {
+        let segment = Arc::new(script.clone());
+        let mut at = self.start;
+        // Inline into both collectors so each pattern can be built in place.
+        (0..self.count).map(
+            #[inline(always)]
+            move |_| {
+                // The consumer expects exactly one name per semicolon. On
+                // error, pad this run and discard the whole vector at the join.
+                next_name(&mut at, self.end, lld, &segment).unwrap_or_else(|| {
+                    self.failed = true;
+                    at = self.end;
+                    Pattern::Any
+                })
+            },
+        )
+    }
+}
+
+/// Collect directly into a single vector. Rayon's indexed consumer owns
+/// the storage and drops initialized names on unwind. With at most 16 runs
+/// we can drive it with scoped threads and let the caller fill the first
+/// run, without building a pool for each script.
+struct Exports<'a> {
+    script: &'a Segment,
+    lld: bool,
+    runs: &'a mut [Run],
+}
+
+impl ParallelIterator for Exports<'_> {
+    type Item = Pattern;
+
+    fn opt_len(&self) -> Option<usize> {
+        Some(self.runs.iter().map(|run| run.count).sum())
+    }
+
+    fn drive_unindexed<C: UnindexedConsumer<Pattern>>(self, mut consumer: C) -> C::Result {
+        let mut left = self.opt_len().unwrap();
+        let Self { script, lld, runs } = self;
+        let fill = |run: &mut Run, part: C| part.into_folder().consume_iter(run.names(script, lld)).complete();
+        let (first, rest) = runs.split_first_mut().expect("nonempty export list");
+        bald_execution::threads::scope(|scope| {
+            let mut jobs = Vec::with_capacity(rest.len());
+            // Peel off the last run at each split, then join in input order.
+            for run in rest.iter_mut().rev() {
+                left -= run.count;
+                let (prefix, part, reducer) = consumer.split_at(left);
+                consumer = prefix;
+                jobs.push((scope.spawn(move || fill(run, part)), reducer));
+            }
+            let mut result = fill(first, consumer);
+            for (job, reducer) in jobs.into_iter().rev() {
+                let right = job.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                result = reducer.reduce(result, right);
+            }
+            result
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn mangled_bytes_are_name_bytes() {
+        let mut bytes = memmap2::MmapMut::map_anon(256).unwrap();
+        for (slot, byte) in bytes.iter_mut().zip(0..=255u8) {
+            *slot = byte;
+        }
+        let mapping = std::sync::Arc::new(bytes.make_read_only().unwrap());
+        let segment = std::sync::Arc::new(super::Segment::new(mapping));
         for byte in 0..=255u8 {
-            let mangled = super::Name::from_mangled((&[byte]).into()).is_ok();
+            let mangled = super::Name::from_mangled(&segment, byte as usize, 1).is_some();
             assert_eq!(mangled, byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$' | b'.'));
             if mangled {
                 assert!(super::name_byte(byte), "{byte:#x}");

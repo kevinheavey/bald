@@ -24306,12 +24306,11 @@ name = "bald-version-script-lex"
 version = "4.0.0"
 dependencies = [
  "bald-execution",
- "bald-par",
- "bald-parallel-write",
  "bald-rayon",
  "bald-symbol-pattern",
  "bstr",
  "memchr",
+ "memmap2",
 ]
 
 [[package]]

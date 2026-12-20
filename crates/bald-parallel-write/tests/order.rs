@@ -92,21 +92,6 @@ fn indexed_runs_keep_their_positions_across_empty_splits() {
 }
 
 #[test]
-fn indexed_runs_append_after_a_prefix_in_the_callers_allocation() {
-    use bald_parallel_write::runs;
-
-    let mut out = Vec::with_capacity(6);
-    out.push(0);
-    let allocation = out.as_ptr();
-    bald_test_support_par::par(|par| {
-        let jobs = par.into_iter([1..3, 3..3, 3..6]);
-        par.extend(&mut out, runs::iter(jobs, &|i| [0, 2, 2, 5][i]));
-    });
-    assert_eq!(out, [0, 1, 2, 3, 4, 5]);
-    assert_eq!(out.as_ptr(), allocation);
-}
-
-#[test]
 fn rejected_run_drops_all_owned_items_once() {
     use bald_parallel_write::runs;
     use rayon::prelude::*;
