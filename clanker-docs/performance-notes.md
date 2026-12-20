@@ -6,6 +6,33 @@ numbers are historical; measurement rules are in
 
 ## Relocation and output copying
 
+### Linux kernel debug records (2026-12-20)
+
+The x86-64 kernel build runs a partial link before its final links. This
+leaves nearly all the debug information in one input, `vmlinux.o`.
+Distributing work by file left one worker to emit over 20 million
+relocations in `.rela.debug_info` alone. Split large independent
+non-allocated x86-64 tables into runs of 16,384 records, retain input
+order for records and errors, and transfer ownership of the first
+nonempty output buffer. Paired relocations and rebuilt frames still
+use a single walk. A large object with several compressed debug
+sections also benefits from inflating the streams concurrently.
+
+These are median elapsed times for five alternating pairs on an EPYC
+9454P, after one warm-up per binary. Both binaries used release builds
+from `8c661257ec`, the second with the changes above. Each run used a
+fresh process, 16 pinned cores, `BALD_CACHE=0`, warm files on tmpfs and
+the captured GNU command line. Package builds were active on the same
+machine. All output hashes agreed within each workload.
+
+| Gentoo package and output | Before | After |
+|---|---:|---:|
+| vanilla-kernel 7.3.9, `vmlinux.unstripped` | 4.92 s | 2.76 s |
+| gentoo-kernel 6.18.67, `vmlinux.unstripped` | 9.91 s | 6.07 s |
+| gentoo-kernel 6.18.67, `.tmp_vmlinux2` | 2.98 s | 2.28 s |
+
+### Other experiments
+
 | Candidate | Observation | Decision |
 |---|---|---|
 | Software-prefetch relocation entries 16 ahead | W6 write ratio 0.970, control 0.960; W10 1.034, control 1.032 | Keep the sequential walk |

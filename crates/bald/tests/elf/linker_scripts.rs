@@ -1488,6 +1488,39 @@ fn emit_relocs_describes_what_the_linker_wrote() {
 }
 
 #[test]
+fn emit_relocs_preserves_large_debug_tables_in_input_order() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    // Like a vmlinux.o followed by a small object. Cross several batch
+    // boundaries, including a short last batch and a second input.
+    t.compile(
+        "large.s",
+        ".text\n.globl _start\n_start: ret\n.section .debug_kernel,\"\",@progbits\n\
+         .set n,0\n.rept 65539\n.quad _start + n\n.set n,n+1\n.endr\n",
+        &[],
+    );
+    t.compile("tail.s", ".section .debug_kernel,\"\",@progbits\n.quad _start + 65539\n", &[]);
+    let link = |threads| {
+        let exe = t.link_ok(&["--cache=0", "--emit-relocs", threads]);
+        let sections = readelf_stdout(&["-SW"], &exe);
+        let fields = sections.lines().find_map(|line| line.split_once(".rela.debug_kernel ")).unwrap().1;
+        let mut fields = fields.split_whitespace();
+        assert_eq!(fields.next(), Some("RELA"));
+        let offset = usize::from_str_radix(fields.nth(1).unwrap(), 16).unwrap();
+        let size = usize::from_str_radix(fields.next().unwrap(), 16).unwrap();
+        assert_eq!(size, 65540 * 24);
+        let bytes = std::fs::read(exe).unwrap();
+        for (i, row) in bytes[offset..offset + size].as_chunks::<24>().0.iter().enumerate() {
+            assert_eq!(u64::from_le_bytes(row[..8].try_into().unwrap()), (8 * i) as u64);
+            assert_eq!(u64::from_le_bytes(row[16..].try_into().unwrap()), i as u64);
+        }
+        bytes
+    };
+    let serial = link("--threads=1");
+    let parallel = link("--threads=4");
+    assert!(serial == parallel);
+}
+
+#[test]
 fn emit_relocs_names_imports_and_merged_strings() {
     bald_test_support_host_tools::skip_unless!(bald_test_support_dynamic::prerequisites::glibc_host());
     // A dynamic C++ program: calls through the PLT must name the imported

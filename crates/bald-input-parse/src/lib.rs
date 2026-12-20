@@ -722,6 +722,7 @@ fn object_parse_impl<'link>(
     scan.section_features.note_ordered_relocations(allocated_ordered);
     let decompressed = if scan.has_rewrites {
         bald_input_decompress::sections::parse(
+            par,
             storage,
             name,
             bald_input_decompress::sections::Inputs {

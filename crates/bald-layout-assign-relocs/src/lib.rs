@@ -5,6 +5,7 @@ pub mod script_fields;
 mod tls_calls;
 
 use anyhow::Result;
+use bald_par::ParIteratorExt;
 use bald_x86_got_relax::{GotReach, GotUse, classify_gotpcrel_for, gotpcrel_reach};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -180,46 +181,50 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
         })
     });
     let mut per_file: Vec<Vec<Rela>> = (0..files.len() * slots_per_file).map(|_| Vec::new()).collect();
-    {
-        par.chunks_mut(&mut per_file, slots_per_file).zip(par.iter(files).enumerate()).try_for_each(
-            |(buckets, (fi, obj))| -> Result<()> {
-                let got2 = if obj.e_machine == bald_elf_types::EM_PPC {
-                    obj.sections
-                        .iter()
-                        .position(|section| obj.section_name(section) == b".got2")
-                        .and_then(|index| placements[fi].get(index))
-                        .map_or(0, |p| p.offset as i64)
-                } else {
-                    0
+    par.chunks_mut(&mut per_file, slots_per_file).zip(par.iter(files).enumerate()).try_for_each_par(
+        |par, (buckets, (fi, obj))| -> Result<()> {
+            let got2 = if obj.e_machine == bald_elf_types::EM_PPC {
+                obj.sections
+                    .iter()
+                    .position(|section| obj.section_name(section) == b".got2")
+                    .and_then(|index| placements[fi].get(index))
+                    .map_or(0, |p| p.offset as i64)
+            } else {
+                0
+            };
+            for (shndx, p) in placements[fi].iter().enumerate() {
+                let Some((output_section, rebuilt)) = p.out_sec.relocation_target(eh.0) else {
+                    continue;
                 };
-                for (shndx, p) in placements[fi].iter().enumerate() {
-                    let Some((output_section, rebuilt)) = p.out_sec.relocation_target(eh.0) else {
-                        continue;
-                    };
-                    let Some(slot) = slot_of.get(&output_section).copied().or(eh_slot.filter(|_| rebuilt)) else {
-                        continue;
-                    };
-                    let input = InputSectionId::from_usize_unchecked(fi, shndx);
-                    if icf_folded.contains(&input) {
-                        continue;
-                    }
-                    let sec_addr = outsecs[output_section].addr;
-                    let unallocated = obj.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC == 0;
-                    // Relaxation moved this section's bytes about: a surviving
-                    // record points at where its instruction ended up, and a
-                    // record whose instruction is gone is dropped.
-                    let sec_dels = deletions.section(input);
-                    let legacy = bald_layout_placement::legacy::Array::for_section(
-                        obj,
-                        input.section(),
-                        &outsecs[output_section],
-                        lld,
-                    )?;
-                    let relas = obj.relas_for(shndx)?;
+                let Some(slot) = slot_of.get(&output_section).copied().or(eh_slot.filter(|_| rebuilt)) else {
+                    continue;
+                };
+                let input = InputSectionId::from_usize_unchecked(fi, shndx);
+                if icf_folded.contains(&input) {
+                    continue;
+                }
+                let sec_addr = outsecs[output_section].addr;
+                let unallocated = obj.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC == 0;
+                // Relaxation moved this section's bytes about: a surviving
+                // record points at where its instruction ended up, and a
+                // record whose instruction is gone is dropped.
+                let sec_dels = deletions.section(input);
+                let legacy = bald_layout_placement::legacy::Array::for_section(
+                    obj,
+                    input.section(),
+                    &outsecs[output_section],
+                    lld,
+                )?;
+                let relas = obj.relas_for(shndx)?;
+                // A partial link can concentrate millions of debug relocations in
+                // one file. Split tables whose records need no neighboring state.
+                let independent = unallocated && obj.e_machine == EM_X86_64 && !rebuilt && sec_dels.is_none();
+                let emit = |range: std::ops::Range<usize>, output: &mut Vec<Rela>| -> Result<()> {
                     let mut relative_fields = bald_eh_frame_policy::ConvertedFields::new(obj, shndx);
                     let mut lui_pairs = None;
                     let mut ppc64_tls = ppc64_tls::Records::default();
-                    for (relocation_index, rela) in relas.iter().enumerate() {
+                    for (i, rela) in relas.slice(range.clone()).iter().enumerate() {
+                        let relocation_index = range.start + i;
                         if sec_dels.is_some_and(|sd| !sd.emits_record(rela.r_offset)) {
                             continue;
                         }
@@ -301,11 +306,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                                     .is_some_and(|kind| kind.absolute())
                                 && relative_fields.contains(rela, resolution, resolution.file_globals[fi])?
                         {
-                            buckets[slot].push(Rela {
-                                r_offset: sec_addr + p.offset + r_offset,
-                                r_info: 0,
-                                r_addend: 0,
-                            });
+                            output.push(Rela { r_offset: sec_addr + p.offset + r_offset, r_info: 0, r_addend: 0 });
                             continue;
                         }
                         // An executable's traditional TLS rewrite consumes its call.
@@ -314,11 +315,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                             && matches!(rtype, bald_elf_types::R_AARCH64_CALL26 | bald_elf_types::R_AARCH64_JUMP26)
                             && tls_calls::consumed(obj, relas.get(relocation_index.wrapping_sub(1)), rela)
                         {
-                            buckets[slot].push(Rela {
-                                r_offset: sec_addr + p.offset + r_offset,
-                                r_info: 0,
-                                r_addend: 0,
-                            });
+                            output.push(Rela { r_offset: sec_addr + p.offset + r_offset, r_info: 0, r_addend: 0 });
                             continue;
                         }
                         if obj.e_machine == bald_elf_types::EM_PPC64 && !lld && !shared {
@@ -332,7 +329,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                                 rtype = rewritten.kind;
                                 r_offset = r_offset.wrapping_add(rewritten.offset.wrapping_sub(rela.r_offset));
                                 if rewritten.consumed || rewritten.module {
-                                    buckets[slot].push(Rela {
+                                    output.push(Rela {
                                         r_offset: sec_addr + p.offset + r_offset,
                                         r_info: u64::from(rtype),
                                         r_addend: if rewritten.module {
@@ -480,7 +477,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                             match aarch64::relaxed_type(relas, relocation_index, bytes, value.map(|v| v as i64), place)
                             {
                                 Some(bald_elf_types::R_AARCH64_NONE) => {
-                                    buckets[slot].push(Rela { r_offset: place as u64, r_info: 0, r_addend: 0 });
+                                    output.push(Rela { r_offset: place as u64, r_info: 0, r_addend: 0 });
                                     continue;
                                 }
                                 Some(relaxed) => rtype = relaxed,
@@ -597,7 +594,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                         };
                         let (sym, extra) = relaxed_ifunc
                             .map_or((sym, extra), |(section, offset)| (section_sym[section.index()], offset as i64));
-                        buckets[slot].push(Rela {
+                        output.push(Rela {
                             r_offset: sec_addr + p.offset + r_offset,
                             r_info: ((sym as u64) << 32) | rtype as u64,
                             // SH-4 keeps addends in the relocated word; its
@@ -617,19 +614,43 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                             },
                         });
                     }
+                    Ok(())
+                };
+                const CHUNK: usize = 16 * 1024;
+                if independent
+                    && relas.len() >= 4 * CHUNK
+                    && buckets[slot].is_empty()
+                    && rayon::current_num_threads() > 1
+                {
+                    // Collect by index, including errors. A malformed table must
+                    // report the first invalid record regardless of scheduling.
+                    let parts: Vec<_> = par
+                        .into_iter(0..relas.len().div_ceil(CHUNK))
+                        .map(|i| {
+                            let range = i * CHUNK..((i + 1) * CHUNK).min(relas.len());
+                            let mut part = Vec::with_capacity(range.len());
+                            emit(range, &mut part).map(|()| part)
+                        })
+                        .collect();
+                    buckets[slot] = bald_parallel_write::par_flatten(par, parts.into_iter().collect::<Result<_>>()?);
+                } else {
+                    emit(0..relas.len(), &mut buckets[slot])?;
                 }
-                Ok(())
-            },
-        )
-    }?;
+            }
+            Ok(())
+        },
+    )?;
 
     // Concatenate each bucket in command-line order, which is the order ld
     // emits them in.
     let mut emit_relocs = Vec::with_capacity(emit_reloc_secs.len());
     for (slot, plan) in emit_reloc_secs.iter().enumerate() {
-        let mut entries: Vec<Rela> = Vec::with_capacity(plan.count);
-        for file in 0..files.len() {
-            entries.extend_from_slice(&per_file[file * slots_per_file + slot]);
+        let mut parts = per_file.chunks_exact_mut(slots_per_file).map(|row| &mut row[slot]).filter(|p| !p.is_empty());
+        // A single large input already owns the complete output table.
+        let mut entries = parts.next().map(std::mem::take).unwrap_or_default();
+        for part in parts {
+            entries.reserve(plan.count.saturating_sub(entries.len()));
+            entries.extend_from_slice(part);
         }
         emit_relocs.push(OutputRelocationSection { section: plan.section, target: plan.target, entries });
     }

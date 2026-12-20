@@ -35,6 +35,7 @@ bald-resolve-types.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 bald-par.workspace = true
+bald-parallel-write.workspace = true
 rustc-hash.workspace = true
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true
