@@ -394,14 +394,9 @@ fn wild_2989_relocation_offset_outside_its_section_is_rejected() {
     }
 }
 
-/// Wild #2985: a compressed section whose header claims more bytes than its
-/// stream holds was silently zero-filled.
-#[test]
-fn wild_2985_compressed_section_size_mismatch_is_rejected() {
-    skip_unless!(elf_x86_64_host() && tool_available("objcopy"));
-    let t = TestDir::new();
+fn compressed_debug_input(t: &TestDir) -> (Vec<u8>, usize) {
     let plain = gas(
-        &t,
+        t,
         "input.s",
         ".section .text,\"ax\",@progbits\n.globl _start\n_start:\nret\n.section .debug_info,\"\",@progbits\n.space 4096, 0\n",
     );
@@ -411,10 +406,45 @@ fn wild_2985_compressed_section_size_mismatch_is_rejected() {
     let headers = readelf_ok(&["-SW"], &control);
     let line = headers.lines().find(|line| line.contains(" .debug_info ")).unwrap_or_else(|| panic!("{headers}"));
     let offset = usize::from_str_radix(line.split(']').nth(1).unwrap().split_whitespace().nth(3).unwrap(), 16).unwrap();
-    let mut bytes = std::fs::read(&control).unwrap();
+    (std::fs::read(&control).unwrap(), offset)
+}
+
+/// Wild #2985: a compressed section whose header claims more bytes than its
+/// stream holds was silently zero-filled.
+#[test]
+fn wild_2985_compressed_section_size_mismatch_is_rejected() {
+    skip_unless!(elf_x86_64_host() && tool_available("objcopy"));
+    let t = TestDir::new();
+    let (mut bytes, offset) = compressed_debug_input(&t);
     bytes[offset + 8..offset + 16].copy_from_slice(&(1u64 << 20).to_le_bytes());
     let trigger = t.write("trigger.o", bytes);
     rejected(&link(gnu(), &["-r"], &[&trigger], &t.path("trigger.out")));
+}
+
+/// GNU ld and LLD validate the compression header but skip the payload
+/// when -S discards it. LLD keeps debug sections in a partial link.
+#[test]
+fn stripped_debug_checks_the_header_without_inflating_the_stream() {
+    skip_unless!(elf_x86_64_host() && tool_available("objcopy"));
+    let t = TestDir::new();
+    let (mut bytes, offset) = compressed_debug_input(&t);
+    let out = t.path("out");
+    let mut header = bytes.clone();
+    header[offset..offset + 4].copy_from_slice(&99u32.to_le_bytes());
+    let bad_header = t.write("header.o", header);
+    bytes[offset + 24] = 0;
+    let bad_stream = t.write("stream.o", bytes);
+    for is_lld in [false, true] {
+        let driver = || if is_lld { lld(&t) } else { gnu() };
+        rejected(&link(driver(), &["-S"], &[&bad_header], &out));
+        rejected(&link(driver(), &[], &[&bad_stream], &out));
+        for flag in ["--strip-debug", "-s"] {
+            assert_success(&link(driver(), &[flag], &[&bad_stream], &out));
+            assert!(!readelf_ok(&["-SW"], &out).contains(".debug_info"));
+        }
+    }
+    assert_success(&link(gnu(), &["-r", "-S"], &[&bad_stream], &out));
+    rejected(&link(lld(&t), &["-r", "-S"], &[&bad_stream], &out));
 }
 
 /// Wild #2918: `-r` silently deleted SHF_EXCLUDE sections and their symbols.

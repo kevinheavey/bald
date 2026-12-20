@@ -31,6 +31,22 @@ machine. All output hashes agreed within each workload.
 | gentoo-kernel 6.18.67, `vmlinux.unstripped` | 9.91 s | 6.07 s |
 | gentoo-kernel 6.18.67, `.tmp_vmlinux2` | 2.98 s | 2.28 s |
 
+The intermediate `.tmp_vmlinux2` link also passes `--strip-debug`.
+One profile still spent 1,169 ms expanding inputs, mostly inflating
+streams that never reached the output. Validate compression headers
+and size limits during parsing, then decode non-allocated debug data
+only when a reader asks for the bytes. This keeps file and line
+diagnostics available on stripped links. LLD retains debug sections
+with `-r -S`, so that path still decodes them in parallel.
+
+In a separate run on the same host, nine alternating trials after a
+warm-up gave medians of 1.472 s before this change, 0.327 s after it
+and 1.027 s for GNU ld 2.47. These include process and sandbox startup.
+The same 16 cores, tmpfs and cache settings were used, with a different
+background load. The input expansion phase took 10 ms in a follow-up
+profile. Replaying all 13,471 commands from both kernels preserved every
+Bald exit status and output hash.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |

@@ -463,7 +463,10 @@ enum FastRelinkCheck {
 /// What parsing records about each input for this link, set before any
 /// input is expanded: both routes parse with the same policies.
 fn configure_parse(input_context: &InputContext<'_>, args: &LinkArgs<'_, '_>, input_estimate: InputEstimate) {
-    input_context.storage().classify_gc_names(args.elf.layout.gc_sections);
+    // LLD keeps debug sections in a relocatable link even with -S.
+    let defer_debug = (args.common.strip_debug || args.common.strip_all)
+        && !(args.elf.linking.ld_lld && args.elf.output_kind.is_relocatable());
+    input_context.storage().set_section_policy(args.elf.layout.gc_sections, defer_debug);
     if let Some(script) = args.elf.dynamic.version_script.as_ref().filter(|script| script.classifies_by_name()) {
         let script = script.clone();
         input_context.storage().classify_names(Box::new(move |name| script.class_code(name)));

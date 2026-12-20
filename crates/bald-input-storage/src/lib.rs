@@ -26,11 +26,13 @@ impl LinkStorage {
     pub fn with_arena_counter(self, counter: Arc<bald_arena_counter::ArenaCounter>) -> Self {
         Self { owner: self.owner.with_arena_counter(counter), parse: self.parse }
     }
-    /// Whether parsing this link's inputs records section GC's name facts
-    /// (`SectionClass::with_gc_name`). Set before the inputs are parsed: only
-    /// `--gc-sections` reads them, and the name checks cost every other link.
-    pub fn classify_gc_names(&self, enabled: bool) {
-        self.parse.gc_names.store(enabled, Ordering::Relaxed);
+    /// Before parse, select section GC's name checks and lazy debug decompression.
+    pub fn set_section_policy(&self, gc_names: bool, defer_debug: bool) {
+        self.parse.gc_names.store(gc_names, Ordering::Relaxed);
+        self.parse.defer_debug.store(defer_debug, Ordering::Relaxed);
+    }
+    pub fn defer_debug(&self) -> bool {
+        self.parse.defer_debug.load(Ordering::Relaxed)
     }
     #[inline]
     /// Classify each defined global's name at parse; see `ParsePolicy::name_classes`.

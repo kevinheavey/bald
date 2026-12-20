@@ -6932,6 +6932,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-error",
+ "bald-input-decompress",
  "bald-input-facts",
  "bald-input-name",
  "bald-input-origin",

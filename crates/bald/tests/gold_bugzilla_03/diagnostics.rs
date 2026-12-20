@@ -32,15 +32,23 @@ fn pr_11317_undefined_tls_symbol_is_a_clean_error() {
 #[test]
 fn pr_12220_undefined_reference_reports_line_from_zdebug_line() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.write("a.c", "extern int undef_fn1(void);\n\nint g(void)\n{\n  return undef_fn1();\n}\n");
-    for (object, flag) in [("plain.o", None), ("zgnu.o", Some("-Wa,--compress-debug-sections=zlib-gnu"))] {
+    // Keep the line table compressible even with a short build path.
+    let padding = "  ++n;\n".repeat(256);
+    f.write("a.c", &format!("extern int undef_fn1(void);\n\nint g(void)\n{{\n  return undef_fn1();\n}}\nint h(int n) {{\n{padding}  return n;\n}}\n"));
+    for (object, flag) in [
+        ("plain.o", None),
+        ("zgnu.o", Some("-Wa,--compress-debug-sections=zlib-gnu")),
+        ("zlib.o", Some("-Wa,--compress-debug-sections=zlib")),
+    ] {
         let mut args = vec!["-g", "-O0", "-c", "a.c", "-o", object];
         args.extend(flag);
         f.run_ok("gcc", &args);
         let text = rejected(&f.bfd(&["-e", "g", object, "-o", "out"]), object);
         assert!(text.contains("undef_fn1") && text.contains("a.c:5"), "{object}: no a.c:5 in\n{text}");
+        let stripped = rejected(&f.bfd(&["-S", "-e", "g", object, "-o", "out"]), object);
+        assert!(stripped.contains("undef_fn1") && stripped.contains("a.c:5"), "{object}: {stripped}");
         let text = rejected(&f.gold(&["-e", "g", object, "-o", "out"]), object);
-        assert_eq!(text.contains("a.c:5"), flag.is_none(), "{object}: {text}");
+        assert_eq!(text.contains("a.c:5"), object != "zgnu.o", "{object}: {text}");
     }
 }
 

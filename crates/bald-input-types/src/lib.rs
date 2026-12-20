@@ -396,10 +396,9 @@ pub struct ObjectFile<'link> {
     /// Per section, its placement hint from the storage's section hinter
     /// (`bald_section_hints`, 0 none); empty without one.
     pub place_hints: &'link [u32],
-    /// Decompressed contents of SHF_COMPRESSED (and legacy .zdebug_*)
-    /// sections: shndx → (bytes, alignment). Everything downstream sees the
-    /// uncompressed view — relocation offsets refer to it.
-    pub decompressed: Option<&'link rustc_hash::FxHashMap<u32, (&'link [u8], u64)>>,
+    /// Logical geometry and contents of compressed or edited sections.
+    /// Relocation offsets refer to the uncompressed view.
+    pub decompressed: Option<&'link bald_input_decompress::sections::Overrides<'link>>,
 }
 
 #[inline]
@@ -618,9 +617,12 @@ impl<'link> ObjectFile<'link> {
     pub fn section_bytes(&self, idx: usize) -> Result<&'link [u8]> {
         // Most objects have no SHF_COMPRESSED sections; skip the map lookup.
         if let Some(m) = self.decompressed
-            && let Some(&(bytes, _)) = m.get(&(idx as u32))
+            && let Some(bytes) = m.bytes(idx as u32)
         {
-            return Ok(bytes);
+            return bytes.with_context(|| {
+                let name = self.section_name(&self.sections[idx]);
+                format!("{}: cannot decompress section {}", self.name, String::from_utf8_lossy(name))
+            });
         }
         let Some(shdr) = self.sections.get(idx) else {
             bail!("{}: section index {idx} out of range", self.name);
@@ -641,9 +643,9 @@ impl<'link> ObjectFile<'link> {
     #[inline]
     pub fn section_geometry(&self, idx: usize) -> (u64, u64) {
         if let Some(m) = self.decompressed
-            && let Some(&(bytes, align)) = m.get(&(idx as u32))
+            && let Some(geometry) = m.geometry(idx as u32)
         {
-            return (bytes.len() as u64, align.max(1));
+            return geometry;
         }
         let shdr = &self.sections[idx];
         (shdr.sh_size, shdr.sh_addralign.max(1))

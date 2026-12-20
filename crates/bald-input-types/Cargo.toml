@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-byte-search.workspace = true
+bald-input-decompress.workspace = true
 bald-input-facts.workspace = true
 bald-error.workspace = true
 bald-binary-read.workspace = true

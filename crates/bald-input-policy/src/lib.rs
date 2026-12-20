@@ -14,6 +14,8 @@ pub struct ParsePolicy {
     /// width, `usize::MAX - 1`, and the reader to run on first use.
     pub archive_symbols: bald_par::Once<bald_par::Mutex<std::collections::HashMap<String, [usize; 5]>>>,
     pub gc_names: AtomicBool,
+    /// Validate compressed debug headers now, decode stripped payloads only on demand.
+    pub defer_debug: AtomicBool,
     pub dependent_libraries: AtomicBool,
     /// Some input defines a global `STT_GNU_IFUNC` symbol.
     pub ifunc_definitions: AtomicBool,

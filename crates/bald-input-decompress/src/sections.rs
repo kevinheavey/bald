@@ -1,12 +1,60 @@
 //! Optional content/geometry overrides. Ordinary inputs allocate no map.
 use anyhow::{Context, Result};
 use bald_elf_abi::Shdr;
-use bald_elf_types::SHF_COMPRESSED;
+use bald_elf_types::{SHF_ALLOC, SHF_COMPRESSED, SHT_PROGBITS};
 use bald_input_storage::LinkStorage;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
+use std::sync::Arc;
 
-type Overrides<'link> = FxHashMap<u32, (&'link [u8], u64)>;
+#[derive(Debug)]
+struct Deferred<'a> {
+    stream: crate::Stream<'a>,
+    decoded: bald_par::Once<Result<Vec<u8>, String>>,
+}
+
+#[derive(Clone, Debug)]
+enum Contents<'a> {
+    Ready(&'a [u8]),
+    // CTF and STABS edits clone the override map. Share the decoded
+    // buffer, including a failed decode, across those views of the input.
+    Deferred(Arc<Deferred<'a>>),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Overrides<'link>(FxHashMap<u32, (Contents<'link>, u64)>);
+
+impl<'link> Overrides<'link> {
+    pub fn insert(&mut self, index: u32, (bytes, align): (&'link [u8], u64)) {
+        self.0.insert(index, (Contents::Ready(bytes), align));
+    }
+
+    pub fn contains_key(&self, index: &u32) -> bool {
+        self.0.contains_key(index)
+    }
+
+    pub fn geometry(&self, index: u32) -> Option<(u64, u64)> {
+        let (contents, align) = self.0.get(&index)?;
+        let size = match contents {
+            Contents::Ready(bytes) => bytes.len() as u64,
+            Contents::Deferred(data) => data.stream.size,
+        };
+        Some((size, (*align).max(1)))
+    }
+
+    pub fn bytes(&self, index: u32) -> Option<Result<&[u8]>> {
+        let (contents, _) = self.0.get(&index)?;
+        Some(match contents {
+            Contents::Ready(bytes) => Ok(*bytes),
+            Contents::Deferred(data) => data
+                .decoded
+                .get_or_init(|| data.stream.decode().map_err(|e| e.to_string()))
+                .as_deref()
+                .map_err(|e| bald_error::implementation::message(e.clone())),
+        })
+    }
+}
+
 pub struct Inputs<'link> {
     pub data: &'link [u8],
     pub headers: &'link [Shdr],
@@ -25,6 +73,7 @@ pub fn parse<'link>(
     if !inputs.has_rewrites {
         return Ok(None);
     }
+    let defer_debug = storage.defer_debug();
     let rewrite = |(index, header): (usize, &Shdr)| -> Result<Option<_>> {
         let tail = inputs.names.get(header.sh_name as usize..).unwrap_or_default();
         // As in bfd, a legacy .zdebug section is compressed only when it
@@ -47,22 +96,38 @@ pub fn parse<'link>(
             return Ok(None);
         }
         let raw = crate::section_data(inputs.data, inputs.headers, index, name)?;
-        let (bytes, alignment) = if compressed {
-            crate::decompress_section(storage, raw, header, legacy, inputs.elf32, inputs.lld).with_context(|| {
+        let (contents, alignment) = if compressed {
+            let decode = || -> Result<_> {
+                let (stream, align) = crate::compressed_stream(raw, header, legacy, inputs.elf32, inputs.lld)?;
+                // Stripping drops these sections before placement. A diagnostic
+                // can still need their source locations, so keep a lazy view.
+                let contents = if defer_debug
+                    && header.sh_type == SHT_PROGBITS
+                    && header.sh_flags & SHF_ALLOC == 0
+                    && (tail.starts_with(b".debug") || tail.starts_with(b".zdebug_"))
+                {
+                    stream.check_size()?;
+                    Contents::Deferred(Arc::new(Deferred { stream, decoded: bald_par::Once::new() }))
+                } else {
+                    Contents::Ready(storage.retain(stream.decode()?))
+                };
+                Ok((contents, align))
+            };
+            decode().with_context(|| {
                 format!(
                     "{name}: cannot decompress section {}",
                     String::from_utf8_lossy(tail.split(|byte| *byte == 0).next().unwrap_or_default())
                 )
             })?
         } else {
-            (raw, stabs_alignment.unwrap_or(1))
+            (Contents::Ready(raw), stabs_alignment.unwrap_or(1))
         };
-        Ok(Some((index as u32, (bytes, alignment))))
+        Ok(Some((index as u32, (contents, alignment))))
     };
     // Files generally supply the parallelism. After a partial link one
     // object can hold almost all the DWARF in a few independent streams.
     let large = |h: &&Shdr| h.sh_flags & SHF_COMPRESSED != 0 && h.sh_size >= 256 * 1024;
-    let sections: Overrides<'link> = if inputs.data.len() >= 2 * 1024 * 1024
+    let sections: FxHashMap<_, _> = if inputs.data.len() >= 2 * 1024 * 1024
         && inputs.headers.iter().filter(large).nth(1).is_some()
         && rayon::current_num_threads() > 1
     {
@@ -73,13 +138,61 @@ pub fn parse<'link>(
         inputs.headers.iter().enumerate().filter_map(|row| rewrite(row).transpose()).collect::<Result<_>>()?
     };
     // SAFETY: metadata teardown never reads the borrowed input data.
-    Ok((!sections.is_empty()).then(|| storage.with_arena(|arena| &*unsafe { arena.boxed_borrowed(sections) })))
+    Ok((!sections.is_empty())
+        .then(|| storage.with_arena(|arena| &*unsafe { arena.boxed_borrowed(Overrides(sections)) })))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Inputs, LinkStorage, SHF_COMPRESSED, Shdr, parse};
-    use bald_elf_types::{ELFCOMPRESS_ZLIB, SHT_PROGBITS};
+    use super::{Contents, Inputs, LinkStorage, SHF_COMPRESSED, Shdr, parse};
+    use bald_elf_types::{ELFCOMPRESS_ZLIB, SHF_ALLOC, SHT_PROGBITS};
+
+    #[test]
+    fn stripped_debug_geometry_is_lazy_and_reads_are_shared() {
+        let payload = vec![0x42; 256];
+        let mut bytes = Vec::from(u64::from(ELFCOMPRESS_ZLIB).to_le_bytes());
+        bytes.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(&16u64.to_le_bytes());
+        bytes.extend(miniz_oxide::deflate::compress_to_vec_zlib(&payload, 6));
+        let header = Shdr {
+            sh_name: 0,
+            sh_type: SHT_PROGBITS,
+            sh_flags: SHF_COMPRESSED,
+            sh_offset: 0,
+            sh_size: bytes.len() as u64,
+            sh_addralign: 8,
+            sh_addr: 0,
+            sh_link: 0,
+            sh_info: 0,
+            sh_entsize: 0,
+        };
+        let headers = [header, Shdr { sh_flags: SHF_COMPRESSED | SHF_ALLOC, ..header }, Shdr { sh_name: 12, ..header }];
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            let storage = LinkStorage::new();
+            storage.set_section_policy(false, true);
+            let inputs = Inputs {
+                data: &bytes,
+                headers: &headers,
+                names: b".debug_info\0.other\0",
+                elf32: false,
+                lld: false,
+                has_rewrites: true,
+            };
+            let sections = parse(par, &storage, "lazy.o", inputs).unwrap().unwrap();
+            assert_eq!(sections.geometry(0), Some((256, 16)));
+            let Contents::Deferred(data) = &sections.0[&0].0 else { panic!("unexpected eager decode") };
+            assert!(data.decoded.get().is_none());
+            for index in [1, 2] {
+                assert!(matches!(sections.0[&index].0, Contents::Ready(_)));
+            }
+            let edited = sections.clone();
+            let (a, b) = par.join(|_| sections.bytes(0).unwrap().unwrap(), |_| edited.bytes(0).unwrap().unwrap());
+            assert_eq!(a, payload);
+            assert!(std::ptr::eq(a, b));
+            assert!(data.decoded.get().is_some());
+        });
+    }
 
     #[test]
     fn large_streams_preserve_section_indices_alignments_and_first_error() {
@@ -112,10 +225,10 @@ mod tests {
             let inputs =
                 || Inputs { data: &bytes, headers: &headers, names, elf32: false, lld: false, has_rewrites: true };
             let sections = parse(par, &storage, "large.o", inputs()).unwrap().unwrap();
-            assert_eq!(sections.len(), 2);
+            assert_eq!(sections.0.len(), 2);
             for (index, value, alignment) in [(0, 0x31, 8), (1, 0x72, 1)] {
-                let (data, align) = sections[&index];
-                assert_eq!(align, alignment);
+                let data = sections.bytes(index).unwrap().unwrap();
+                assert_eq!(sections.geometry(index), Some((1024 * 1024, alignment)));
                 assert_eq!(data.len(), 1024 * 1024);
                 assert!(data.iter().all(|&b| b == value));
             }

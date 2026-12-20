@@ -20,6 +20,46 @@ pub fn decompress_section<'link>(
     elf32: bool,
     lld: bool,
 ) -> Result<(&'link [u8], u64)> {
+    let (stream, align) = compressed_stream(raw, shdr, legacy_zdebug, elf32, lld)?;
+    Ok((storage.retain(stream.decode()?), align))
+}
+
+/// Logical size and alignment are available without reading the stream.
+#[derive(Debug)]
+struct Stream<'a> {
+    ch_type: u32,
+    size: u64,
+    bytes: &'a [u8],
+    lld: bool,
+}
+
+impl Stream<'_> {
+    /// Apply the decoder's existing size limit before exposing geometry
+    /// to layout, even when it never requests the underlying bytes.
+    fn check_size(&self) -> Result<()> {
+        if !self.lld && self.ch_type == ELFCOMPRESS_ZLIB {
+            check_zlib_size(self.size, self.bytes)
+        } else {
+            check_size(self.size)
+        }
+    }
+
+    fn decode(&self) -> Result<Vec<u8>> {
+        if !self.lld && self.ch_type == ELFCOMPRESS_ZLIB {
+            inflate_zlib(self.size, self.bytes)
+        } else {
+            inflate(self.ch_type, self.size, self.bytes)
+        }
+    }
+}
+
+fn compressed_stream<'a>(
+    raw: &'a [u8],
+    shdr: &Shdr,
+    legacy_zdebug: bool,
+    elf32: bool,
+    lld: bool,
+) -> Result<(Stream<'a>, u64)> {
     if shdr.sh_type == SHT_NOBITS {
         return Err(literal("NOBITS sections cannot be compressed"));
     }
@@ -43,17 +83,23 @@ pub fn decompress_section<'link>(
     if align > u64::from(u32::MAX) || (align != 0 && !align.is_power_of_two()) {
         return Err(msg(format!("invalid decompressed section alignment {align}")));
     }
-    let bytes =
-        if !lld && ch_type == ELFCOMPRESS_ZLIB { inflate_zlib(size, stream)? } else { inflate(ch_type, size, stream)? };
-    Ok((storage.retain(bytes), align))
+    if !matches!(ch_type, ELFCOMPRESS_ZLIB | ELFCOMPRESS_ZSTD) {
+        return Err(msg(format!("unknown compression type {ch_type}")));
+    }
+    Ok((Stream { ch_type, size, bytes: stream, lld }, align))
+}
+
+fn check_size(size: u64) -> Result<()> {
+    if size > 1 << 32 {
+        return Err(msg(format!("implausible decompressed size {size}")));
+    }
+    Ok(())
 }
 
 /// Decompress an `ELFCOMPRESS_*` stream that must inflate to exactly `size`
 /// bytes.
 pub fn inflate(ch_type: u32, size: u64, stream: &[u8]) -> Result<Vec<u8>> {
-    if size > 1 << 32 {
-        return Err(msg(format!("implausible decompressed size {size}")));
-    }
+    check_size(size)?;
     let bytes = match ch_type {
         ELFCOMPRESS_ZLIB => miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(stream, size as usize)
             .map_err(|e| msg(format!("zlib: {e}")))?,
@@ -147,15 +193,20 @@ mod skippable_tests {
     }
 }
 
-/// BFD accepts a sequence of complete zlib members within one section.
-fn inflate_zlib(size: u64, mut stream: &[u8]) -> Result<Vec<u8>> {
-    use miniz_oxide::inflate::TINFLStatus;
-    use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
+fn check_zlib_size(size: u64, stream: &[u8]) -> Result<()> {
     // Deflate expands at most about 1032:1, so no stream fills more than
     // this: refuse a size it cannot reach before allocating it.
     if size > (stream.len() as u64).saturating_mul(1032).saturating_add(64) {
         return Err(literal("implausible decompressed size"));
     }
+    Ok(())
+}
+
+/// BFD accepts a sequence of complete zlib members within one section.
+fn inflate_zlib(size: u64, mut stream: &[u8]) -> Result<Vec<u8>> {
+    use miniz_oxide::inflate::TINFLStatus;
+    use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
+    check_zlib_size(size, stream)?;
     let mut out = vec![0; size as usize];
     let mut written = 0;
     loop {
