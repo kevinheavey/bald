@@ -96,7 +96,9 @@ for segment allocation and accepted each ISA. After loading, all 694,077
 exported kernel descriptors resolved as kernels at their relocated
 addresses and pointed into executable sections. All 20,151 loader
 relocations produced the expected values in memory. The machine had no
-GPU to test ISA compatibility or run the kernels.
+GPU to test ISA compatibility or run the kernels. The checks passed both
+with the loader's default symbol table and with `LOADER_USE_DYNSYM=1`.
+For the default mode, keep `.symtab` when stripping a device image.
 
 In 12 native RCCL images, 75,942 instruction fields differed because the
 linkers placed strings and constants differently. The check decoded the
@@ -104,6 +106,14 @@ relocated fields against the input relocations and verified the pointed-to
 bytes in both images. In 632 bitcode images, 11,382 instruction fields
 differed. Decoding the PC-relative address pairs recovered the same target
 offsets or string contents. The other instruction bytes matched.
+
+Gentoo's Clang offload bundler compressed and unpacked all 499 grouped
+rocBLAS code objects containing 96,372 kernels. The reference bundles
+matched the recorded packages byte for byte. Bald's bundles took
+131,025,689 bytes versus 130,487,803 with LLD. Each unpacked device image
+matched its input and passed the ROCr checks. Rebuilding roctracer's
+OpenCL copy kernel from source for 15 targets also reproduced the
+corresponding device links.
 
 ## Performance
 
@@ -142,6 +152,14 @@ setting in the command hash and can reuse the output while the command,
 inputs, plugin and toolchain stay unchanged. An unrecognized plugin
 option still prevents reuse.
 
+Repeating every link with an explicit cache gave identical output bytes
+for all 97,130 cases. On the first repeat, 97,129 used the cache and one
+native link rebuilt when its output timestamps changed. A separate rerun
+of that case hit the cache on all 50 attempts. In 192 RCCL and 60
+rocSOLVER links LLVM warned that it could not unroll a loop. The worker
+returns those warnings to the linker so cache hits repeat them and
+`--no-warnings` and `--fatal-warnings` apply.
+
 The rocSOLVER case above used `-amdgpu-early-inline-all=true` and
 `-amdgpu-function-calls=false`. With the same paths and the default
 cache policy, four consecutive invocations of `bald` took 13.08 s,
@@ -165,6 +183,12 @@ directory scan after every link would make cleanup quadratic. In an
 ext4 reproduction with that many entries, including the teardown child
 in the CPU accounting gave 49.9 ms per link before the changes and
 3.8 ms afterwards. The parent returned in about 3 ms in both cases.
+
+With eight concurrent jobs in a directory of 82,145 object names,
+`bald` linked 2,285 images per second, `bald-elf` 2,422 and Gentoo's LLD
+544. This test shuffled 1,500 kernels, pinned the jobs to eight physical
+cores including their SMT siblings and waited for teardown. These are
+medians of seven runs on ext4 after one warmup, with caching disabled.
 
 On Unix, the device link's opportunistic search for stale files from
 other killed processes examines at most 128 directory entries per

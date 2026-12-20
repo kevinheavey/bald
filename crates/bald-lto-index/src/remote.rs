@@ -170,6 +170,7 @@ impl Remote {
                 .into_iter()
                 .map(|s| bald_input_file_name::path(&s).into_owned())
                 .collect(),
+            warnings: read_strings(&mut io.input)?,
         })
     }
     pub fn close(&mut self, cleanup: bool) -> Result<()> {
@@ -209,6 +210,7 @@ pub fn serve_file(channel: File) -> Result<()> {
     if input.fill_buf()?.is_empty() {
         return Ok(());
     }
+    let warnings = bald_lto_plugin_messages::WorkerWarnings::start();
     let result = (|| {
         let path = read_string(&mut input)?;
         let options = read_strings(&mut input)?;
@@ -286,6 +288,7 @@ pub fn serve_file(channel: File) -> Result<()> {
                             .map(|p| bald_input_file_name::of_path(p).into_owned())
                             .collect::<Vec<_>>(),
                     )?;
+                    strings(&mut output, &warnings.take())?;
                 }
                 CLOSE => {
                     if read_number(&mut input)? != 0 {

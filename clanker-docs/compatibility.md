@@ -1244,6 +1244,11 @@ the target ID and code object version through to the next link.
   recognizes HIP's `-plugin-opt=mcpu=gfx…` even with only bitcode inputs.
   Clang can request matching optimization levels, for example
   `-plugin-opt=O2 --lto-CGO2`. Native links require no plugin.
+- Use `-S` (`--strip-debug`) to drop debug information while keeping the
+  symbols ROCr 10.1.0 reads by default. As in LLD, `-s` (`--strip-all`)
+  removes `.symtab`. This runtime can then load the image but fail to
+  look up its kernels. Its `LOADER_USE_DYNSYM=1` mode can use the exported
+  descriptors in `.dynsym` instead.
 - Device images are often embedded together in a host executable. By default
   Bald packs load segments in the file and keeps debug information without
   reserving incremental growth slots. Explicit `--incremental` still reserves

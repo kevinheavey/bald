@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-lto-plugin-messages.workspace = true
 bald-lto-session-wire.workspace = true
 bald-lto-input-fd.workspace = true
 bald-par.workspace = true

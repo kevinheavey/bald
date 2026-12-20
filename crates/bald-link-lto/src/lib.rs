@@ -50,6 +50,7 @@ pub struct SymbolOptions<'a> {
 }
 #[derive(Clone, Copy)]
 pub struct RunOptions<'a> {
+    pub diagnostics: &'a bald_args_diagnostics::Diagnostics,
     pub check_targets: fn(&[RawInput<'_>], Option<&[bool]>) -> Result<()>,
     pub plugin: PluginOptions<'a>,
     pub symbols: SymbolOptions<'a>,
@@ -731,7 +732,7 @@ pub fn run<'link: 'options, 'options>(
         );
         bald_input_rank::plugin_insertion(retained.units(), at, claimed_member)
     };
-    let mut generated = GeneratedInputs { objects: Vec::new(), libraries: Vec::new(), library_paths: Vec::new() };
+    let mut generated = GeneratedInputs::default();
     let has_regular = retained.pairs().any(|(unit, position)| {
         matches!(unit, RawInput::Object(_))
             || matches!(unit, RawInput::Member(_))
@@ -769,6 +770,9 @@ pub fn run<'link: 'options, 'options>(
         }
         let shape = BackendShape { claimed_units: values.len(), claimed_bytes, has_regular };
         let output = finish_plugin(&mut setup.plugin, values, options.plugin.kind, shape, setup.gcc_wrapper.as_mut())?;
+        for warning in output.warnings {
+            options.diagnostics.warn(format_args!("{warning}"));
+        }
         if let Some(index) = &setup.index
             && index.finish_direct_output()?
         {

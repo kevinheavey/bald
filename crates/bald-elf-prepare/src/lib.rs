@@ -213,6 +213,7 @@ pub fn prepare_link_expanded<'link>(
                 input_context,
                 raw,
                 lto::RunOptions {
+                    diagnostics,
                     check_targets: check_bitcode_targets,
                     plugin: bald_link_lto_plugin::PluginOptions {
                         path: args.elf.linking.plugin.as_deref(),

@@ -87,6 +87,27 @@ fn kernel_entry_and_target_id_survive_a_partial_link() {
 }
 
 #[test]
+fn stripping_debug_information_keeps_the_loaders_kernel_symbols() {
+    skip_unless!(have_amdgcn(), "skipping: needs llvm-mc with AMDGCN");
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let input = assemble(dir, "kernel", KERNEL);
+    let out = dir.join("kernel.co");
+    for option in ["--strip-debug", "--strip-all"] {
+        linker(dir).args(["-shared", option, "-o"]).arg(&out).arg(&input).checked_output();
+        let image = Image::read(&out);
+        kernel(&image, "example");
+        // ROCr 10.1.0 reads .symtab by default. Its dynamic symbol
+        // mode can also use images stripped of the ordinary table.
+        if option == "--strip-debug" {
+            assert_eq!(image.symbol_records(false)["example.kd"].value, image.symbol_records(true)["example.kd"].value);
+        } else {
+            assert!(!image.has(".symtab"));
+        }
+    }
+}
+
+#[test]
 fn split_pc_and_got_fields_dynamic_words_and_debug_addresses() {
     skip_unless!(have_amdgcn(), "skipping: needs llvm-mc with AMDGCN");
     let temp = tempfile::tempdir().unwrap();
@@ -222,37 +243,43 @@ fn rejects_incompatible_abi_and_gpu_without_dropping_feature_requirements() {
 }
 
 #[cfg(all(feature = "lto", target_os = "linux"))]
-#[test]
-fn hip_bitcode_becomes_a_kernel_with_hsa_metadata() {
+fn hip_bitcode(dir: &Path, code: &str, extra: &[&str]) -> Option<(PathBuf, PathBuf)> {
     use bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path;
-    skip_unless!(
-        Command::new("clang")
-            .arg("--print-targets")
-            .output()
-            .is_ok_and(|out| out.status.success() && String::from_utf8_lossy(&out.stdout).contains("amdgcn")),
-        "skipping: needs clang with AMDGCN"
-    );
+    if !Command::new("clang")
+        .arg("--print-targets")
+        .output()
+        .is_ok_and(|out| out.status.success() && String::from_utf8_lossy(&out.stdout).contains("amdgcn"))
+    {
+        eprintln!("skipping: needs clang with AMDGCN");
+        return None;
+    }
     let Some(plugin) = clang_llvmgold_path() else {
         eprintln!("skipping: needs LLVMgold.so");
-        return;
+        return None;
     };
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
     // Let Clang supply the matching AMDGPU data layout. LLVM 23 refuses
     // a module without one even when the target triple is correct.
-    let src = write_fixture(
-        dir.join("write.hip"),
-        r#"extern "C" __attribute__((global)) void write_value(int *p) { *p = 42; }"#,
-    );
+    let src = write_fixture(dir.join("write.hip"), code);
     let bc = dir.join("write.o");
-    let out = dir.join("write.co");
     Command::new("clang")
         .args(["-x", "hip", "--cuda-device-only", "--offload-arch=gfx900", "-nogpuinc", "-nogpulib"])
         .args(["-O2", "-c", "-emit-llvm"])
+        .args(extra)
         .arg(src)
         .arg("-o")
         .arg(&bc)
         .checked_output();
+    Some((bc, plugin))
+}
+
+#[cfg(all(feature = "lto", target_os = "linux"))]
+#[test]
+fn hip_bitcode_becomes_a_kernel_with_hsa_metadata() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let code = r#"extern "C" __attribute__((global)) void write_value(int *p) { *p = 42; }"#;
+    let Some((bc, plugin)) = hip_bitcode(dir, code, &[]) else { return };
+    let out = dir.join("write.co");
     for driver in ["bald", "ld.lld"] {
         uncached(bald_as(dir, driver))
             .env("BALD_LLVM_PLUGIN", &plugin)
@@ -284,6 +311,44 @@ fn hip_bitcode_becomes_a_kernel_with_hsa_metadata() {
         assert_eq!(stats.contains("null-link"), reuse, "{stats}");
         kernel(&Image::read(&out), "write_value");
     }
+}
+
+#[cfg(all(feature = "lto", target_os = "linux"))]
+#[test]
+fn hip_optimizer_warnings_obey_linker_policy_and_survive_cache_hits() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    // A runtime trip count prevents full unrolling. Defer the pass to the
+    // LLVM worker so the diagnostic comes from the link, as in RCCL.
+    let code = r#"extern "C" __attribute__((global)) void write_value(volatile int *p, unsigned n) {
+#pragma clang loop unroll(full)
+    for (unsigned i = 0; i < n; ++i) p[i] = i;
+}"#;
+    let Some((bc, plugin)) = hip_bitcode(dir, code, &["-Xclang", "-disable-llvm-passes"]) else { return };
+    let out = dir.join("write.co");
+    let link = |flags: &[&str]| {
+        let output = Command::new(bald_as(dir, "ld.lld"))
+            .env("BALD_LLVM_PLUGIN", &plugin)
+            .env("BALD_CACHE", dir.join("device.cache"))
+            .args(["--stats", "--no-fork", "-shared", "-plugin-opt=mcpu=gfx900", "-plugin-opt=O2", "--lto-CGO2"])
+            .args(flags)
+            .arg(&bc)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.success(), !flags.contains(&"--fatal-warnings"), "{output:?}");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let first = link(&[]);
+    let second = link(&[]);
+    let warnings =
+        |s: &str| s.lines().filter(|l| l.contains("loop not unrolled")).map(str::to_owned).collect::<Vec<_>>();
+    assert!(!first.contains("null-link") && !warnings(&first).is_empty(), "{first}");
+    assert!(second.contains("null-link"), "{second}");
+    assert_eq!(warnings(&first), warnings(&second));
+    assert!(link(&["--fatal-warnings"]).contains("loop not unrolled"));
+    assert!(warnings(&link(&["--no-warnings"])).is_empty());
 }
 
 #[test]

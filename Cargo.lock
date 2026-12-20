@@ -10742,6 +10742,7 @@ dependencies = [
  "bald-lto-assembly",
  "bald-lto-control",
  "bald-lto-input-fd",
+ "bald-lto-plugin-messages",
  "bald-lto-process",
  "bald-lto-session-wire",
  "bald-par",
@@ -10784,6 +10785,9 @@ dependencies = [
 [[package]]
 name = "bald-lto-plugin-messages"
 version = "1.0.0"
+dependencies = [
+ "bald-par",
+]
 
 [[package]]
 name = "bald-lto-process"

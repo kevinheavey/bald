@@ -110,7 +110,9 @@ struct AddedInputs {
 }
 
 /// Inputs produced or requested by the plugin after compilation.
+#[derive(Default)]
 pub struct GeneratedInputs {
+    pub warnings: Vec<String>,
     pub objects: Vec<PathBuf>,
     pub libraries: Vec<String>,
     pub library_paths: Vec<PathBuf>,
@@ -464,6 +466,7 @@ fn report_message(level: c_int, text: String) -> c_int {
     let Some(text) = bald_lto_plugin_messages::explain(text) else { return LDPS_OK };
     match level {
         LDPL_FATAL => {
+            bald_lto_plugin_messages::flush_warnings();
             eprintln!("bald: error: {text}");
             std::process::exit(1);
         }
@@ -472,7 +475,7 @@ fn report_message(level: c_int, text: String) -> c_int {
                 eprintln!("bald: error: {text}");
             }
         }
-        LDPL_WARNING => eprintln!("bald: warning: {text}"),
+        LDPL_WARNING => bald_lto_plugin_messages::warn(text),
         _ => eprintln!("bald: {text}"),
     }
     LDPS_OK
@@ -823,6 +826,7 @@ impl<'link> LtoPlugin<'link> {
             bail!("LTO plugin produced no object files");
         }
         Ok(GeneratedInputs {
+            warnings: Vec::new(),
             objects: std::mem::take(&mut self.added_inputs.files),
             libraries: std::mem::take(&mut self.added_inputs.libraries),
             library_paths: std::mem::take(&mut self.added_inputs.extra_library_paths),

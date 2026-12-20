@@ -1,6 +1,56 @@
 //! What Bald makes of an LTO plugin's diagnostics before reporting them.
 #![forbid(unsafe_code)]
 
+// Only a dedicated worker (one link per process) installs this collector.
+// LLVM can report diagnostics on its backend threads, which cannot reach
+// the calling thread's plugin context. Local plugins still print directly.
+static WARNINGS: bald_par::Mutex<Option<Vec<String>>> = bald_par::Mutex::new(None);
+
+pub fn warn(text: String) {
+    if let Some(text) = WARNINGS.with(|slot| {
+        if let Some(warnings) = slot {
+            warnings.push(text);
+            None
+        } else {
+            Some(text)
+        }
+    }) {
+        eprintln!("bald: warning: {text}");
+    }
+}
+
+/// Keep warnings for the parent link's diagnostic policy and replay cache.
+pub struct WorkerWarnings(());
+
+impl WorkerWarnings {
+    pub fn start() -> Self {
+        WARNINGS.with(|slot| {
+            assert!(slot.is_none());
+            *slot = Some(Vec::new());
+        });
+        Self(())
+    }
+
+    pub fn take(&self) -> Vec<String> {
+        WARNINGS.with(|slot| std::mem::take(slot.as_mut().expect("active LTO worker")))
+    }
+}
+
+/// An error can end the worker before it returns its diagnostics.
+pub fn flush_warnings() {
+    if let Some(pending) = WARNINGS.with(Option::take) {
+        for text in pending {
+            eprintln!("bald: warning: {text}");
+        }
+    }
+}
+
+impl Drop for WorkerWarnings {
+    fn drop(&mut self) {
+        flush_warnings();
+    }
+}
+
 /// `text` as Bald reports it, or `None` for a message that is not worth
 /// reporting.
 pub fn explain(text: String) -> Option<String> {
@@ -45,7 +95,18 @@ fn arm_target(triple: &str) -> Option<(bool, &str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::explain;
+    use super::{WorkerWarnings, explain, warn};
+
+    #[test]
+    fn worker_returns_warnings_from_backend_threads_once() {
+        let worker = WorkerWarnings::start();
+        warn("first".into());
+        std::thread::spawn(|| warn("second".into())).join().unwrap();
+        assert_eq!(worker.take(), ["first", "second"]);
+        assert!(worker.take().is_empty());
+        drop(worker);
+        assert!(WorkerWarnings::start().take().is_empty());
+    }
 
     #[test]
     fn arm_and_thumb_versions_of_one_target_are_not_reported() {

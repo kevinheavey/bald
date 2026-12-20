@@ -39,7 +39,7 @@ pub fn integrate_generated<'link>(
         Option<&FxHashSet<&[u8]>>,
     ),
 ) -> Result<Vec<RawInput<'link>>> {
-    let GeneratedInputs { objects, libraries, library_paths: extra_paths } = generated;
+    let GeneratedInputs { objects, libraries, library_paths: extra_paths, .. } = generated;
     let storage = input_context.storage();
     let strong_definitions = ir.map_or(&[][..], |ir| &ir.strong_wrapped_definitions[..]);
     let parse_generated = |par: &bald_par::Par, (index, path): (usize, &PathBuf)| -> Result<RawInput<'link>> {
