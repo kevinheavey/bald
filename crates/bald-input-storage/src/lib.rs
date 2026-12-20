@@ -215,9 +215,7 @@ fn compact_arena_size(workers: usize, block_bytes: usize) -> Option<(usize, usiz
 }
 #[cfg(unix)]
 fn map_compact_arena(storage: &LinkStorage, bytes: usize, workers: usize) -> Option<(usize, &[DropHead])> {
-    let raw = bald_arena_core::map_anonymous(bytes)?;
-    // SAFETY: the mapping is new, of `bytes`, and owned by nothing else.
-    let mapping = storage.retain_mapping(unsafe { Mapping::new(raw, bytes, workers) });
+    let mapping = storage.retain_mapping(Mapping::anonymous(bytes, workers)?);
     Some((mapping.address() as usize, mapping.drop_heads()))
 }
 

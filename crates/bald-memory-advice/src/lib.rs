@@ -6,6 +6,8 @@ pub mod pages;
 #[cfg(target_os = "linux")]
 pub mod pressure;
 pub mod process_heap;
+#[cfg(unix)]
+pub mod reservation;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static HEAP: AtomicUsize = AtomicUsize::new(usize::MAX);
@@ -13,7 +15,7 @@ static ARENA: AtomicUsize = AtomicUsize::new(usize::MAX);
 /// Large one-off heap buffers: bounded by all observed free huge memory.
 static LARGE: AtomicUsize = AtomicUsize::new(usize::MAX);
 static SMALL_METADATA_BUDGET: AtomicUsize = AtomicUsize::new(0);
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(unix, test))]
 const HUGE: usize = 2 << 20;
 
 /// Set by [`keep_thp_off`].

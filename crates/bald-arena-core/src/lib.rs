@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use bald_memory_advice::reservation::{ARENA_ALIGNMENT, Reservation};
 use std::cell::Cell;
 use std::mem::size_of;
 use std::ptr::NonNull;
@@ -178,9 +180,10 @@ impl StorageOwner {
         while !next.is_null() {
             // SAFETY: this owner's retained mapping records are stable and live.
             let mapping = unsafe { &*next };
-            bytes = bytes.saturating_add(mapping.size);
-            for offset in (0..mapping.size).step_by(128 << 20) {
-                chunks.push((mapping.address() as usize + offset, (mapping.size - offset).min(128 << 20)));
+            let size = mapping.size();
+            bytes = bytes.saturating_add(size);
+            for offset in (0..size).step_by(128 << 20) {
+                chunks.push((mapping.address() as usize + offset, (size - offset).min(128 << 20)));
             }
             next = mapping.next.load(Ordering::Relaxed);
         }
@@ -436,7 +439,7 @@ impl AlignArena {
                 let mapping = storage.retain_mapping(Mapping::new(addr as *mut u8, bald_arena_stock::SIZE, 1));
                 let start = mapping.address();
                 self.drops.set(&mapping.drop_heads[0]);
-                self.end.set(start.add(mapping.size));
+                self.end.set(start.add(mapping.size()));
                 self.cur.set(start.add(need));
                 return std::slice::from_raw_parts_mut(start, len);
             }
@@ -561,21 +564,20 @@ impl AlignArena {
     /// owner is destroyed.
     #[cfg(unix)]
     fn map_block<'link>(storage: &'link StorageOwner, bytes: usize) -> ArenaBlock<'link> {
-        const HUGE: usize = 2 * 1024 * 1024;
         // Darwin has no advice to withhold, so only its alignment matters.
-        let small_pages = if cfg!(target_os = "linux") { Self::huge_advice_min() } else { HUGE };
-        // Small-page blocks skip the alignment dance: THP will not back
-        // them, and the trims cost two syscalls.
+        let small_pages = if cfg!(target_os = "linux") { Self::huge_advice_min() } else { ARENA_ALIGNMENT };
+        // Skip two trim syscalls when huge pages cannot back the block.
         // Miri models a mapping as one allocation and cannot trim it with partial munmap.
         if cfg!(miri) || bytes < small_pages {
-            if let Some(raw) = map_anonymous(bytes) {
-                if !cfg!(miri) && bytes >= HUGE {
-                    Self::advise_small(raw, bytes);
+            if let Some(mapping) = Mapping::anonymous(bytes, 1) {
+                if !cfg!(miri) && bytes >= ARENA_ALIGNMENT {
+                    Self::advise_small(mapping.address(), bytes);
                 }
+                let mapping = storage.retain_mapping(mapping);
+                // SAFETY: the new mapping is writable, retained and unshared.
                 unsafe {
-                    let mapping = storage.retain_mapping(Mapping::new(raw, bytes, 1));
                     return ArenaBlock {
-                        bytes: std::slice::from_raw_parts_mut(mapping.address(), mapping.size),
+                        bytes: std::slice::from_raw_parts_mut(mapping.address(), mapping.size()),
                         drops: &mapping.drop_heads[0],
                     };
                 }
@@ -588,37 +590,22 @@ impl AlignArena {
                 drops: &block.drop_head,
             };
         }
-        let size = bytes.checked_next_multiple_of(HUGE).unwrap_or_else(|| arena_capacity_overflow());
-        let mapping_size = checked_arena_add(size, HUGE);
-        unsafe {
-            let Some(raw) = map_anonymous(mapping_size) else {
-                // Fall back to the allocator; 8-byte alignment still holds.
-                let mut block = storage.retain_ptr(HeapBlock::new(size));
-                // SAFETY: retain_ptr returned a new node not exposed elsewhere.
-                let block = block.as_mut();
-                return ArenaBlock { bytes: bytemuck::cast_slice_mut(&mut block.words), drops: &block.drop_head };
-            };
-            let raw_addr = raw as usize;
-            let trimmed = raw_addr.checked_next_multiple_of(HUGE).and_then(|addr| {
-                let tail = raw_addr.checked_add(mapping_size)?.checked_sub(addr.checked_add(size)?)?;
-                Some((addr, tail))
-            });
-            let Some((addr, tail)) = trimmed else {
-                libc::munmap(raw.cast(), mapping_size);
-                arena_capacity_overflow();
-            };
-            if addr > raw_addr {
-                libc::munmap(raw.cast(), addr - raw_addr);
-            }
-            if tail > 0 {
-                libc::munmap((addr + size) as *mut libc::c_void, tail);
-            }
-            Self::advise_huge(addr as *mut libc::c_void, size);
-            let mapping = storage.retain_mapping(Mapping::new(addr as *mut u8, size, 1));
-            ArenaBlock {
-                bytes: std::slice::from_raw_parts_mut(mapping.address(), mapping.size),
-                drops: &mapping.drop_heads[0],
-            }
+        let size = bytes.checked_next_multiple_of(ARENA_ALIGNMENT).unwrap_or_else(|| arena_capacity_overflow());
+        let mapping_size = checked_arena_add(size, ARENA_ALIGNMENT);
+        let Some(region) = Reservation::anonymous(mapping_size) else {
+            // Fall back to the allocator. 8-byte alignment still holds.
+            let mut block = storage.retain_ptr(HeapBlock::new(size));
+            // SAFETY: retain_ptr returned a new node not exposed elsewhere.
+            let block = unsafe { block.as_mut() };
+            return ArenaBlock { bytes: bytemuck::cast_slice_mut(&mut block.words), drops: &block.drop_head };
+        };
+        let region = region.trim_for_arena().unwrap_or_else(|| arena_capacity_overflow());
+        Self::advise_huge(region.address().cast(), size);
+        let mapping = storage.retain_mapping(Mapping::from_reservation(region, 1));
+        // SAFETY: the retained aligned region is fresh and writable.
+        ArenaBlock {
+            bytes: unsafe { std::slice::from_raw_parts_mut(mapping.address(), mapping.size()) },
+            drops: &mapping.drop_heads[0],
         }
     }
 
@@ -642,7 +629,7 @@ impl AlignArena {
         // allocation of exactly `size` bytes, now owned by the mapping.
         let mapping = storage.retain_mapping(unsafe { Mapping::new(raw.cast::<u8>(), size, 1) });
         ArenaBlock {
-            bytes: unsafe { std::slice::from_raw_parts_mut(mapping.address(), mapping.size) },
+            bytes: unsafe { std::slice::from_raw_parts_mut(mapping.address(), mapping.size()) },
             drops: &mapping.drop_heads[0],
         }
     }
@@ -705,28 +692,19 @@ impl Drop for HeapBlock {
     }
 }
 
-/// A fresh private, demand-zero, read-write anonymous mapping of `bytes`, or
-/// None when the kernel refuses one.
+/// Return a private, demand-zero, read-write mapping of `bytes`, or `None` if the kernel refuses it.
 #[cfg(unix)]
 pub fn map_anonymous(bytes: usize) -> Option<*mut u8> {
-    // SAFETY: a new anonymous mapping aliases no existing memory.
-    let raw = unsafe {
-        libc::mmap(
-            std::ptr::null_mut(),
-            bytes,
-            libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-            -1,
-            0,
-        )
-    };
-    (raw != libc::MAP_FAILED).then(|| raw.cast())
+    Reservation::anonymous(bytes).map(Reservation::into_raw)
 }
 
 pub struct Mapping {
-    /// AtomicPtr preserves the mapping pointer's provenance.
+    #[cfg(unix)]
+    region: Reservation,
+    #[cfg(not(unix))]
     address: AtomicPtr<u8>,
     next: AtomicPtr<Mapping>,
+    #[cfg(not(unix))]
     size: usize,
     drop_heads: Vec<DropHead>,
 }
@@ -739,6 +717,10 @@ impl Mapping {
     /// # Safety
     /// The caller transfers a live, uniquely owned OS mapping of this size.
     pub unsafe fn new(address: *mut u8, size: usize, heads: usize) -> Self {
+        #[cfg(unix)]
+        // SAFETY: the caller transfers the complete live mapping.
+        return Self::from_reservation(unsafe { Reservation::from_raw(address, size) }, heads);
+        #[cfg(not(unix))]
         Self {
             address: AtomicPtr::new(address),
             next: AtomicPtr::new(std::ptr::null_mut()),
@@ -747,9 +729,36 @@ impl Mapping {
         }
     }
 
+    #[cfg(unix)]
+    #[inline]
+    pub fn anonymous(bytes: usize, heads: usize) -> Option<Self> {
+        Some(Self::from_reservation(Reservation::anonymous(bytes)?, heads))
+    }
+
+    #[cfg(unix)]
+    #[inline]
+    fn from_reservation(region: Reservation, heads: usize) -> Self {
+        Self {
+            region,
+            next: AtomicPtr::new(std::ptr::null_mut()),
+            drop_heads: (0..heads).map(|_| DropHead::new()).collect(),
+        }
+    }
+
     #[inline]
     pub fn address(&self) -> *mut u8 {
+        #[cfg(unix)]
+        return self.region.address();
+        #[cfg(not(unix))]
         self.address.load(Ordering::Relaxed)
+    }
+
+    #[inline]
+    fn size(&self) -> usize {
+        #[cfg(unix)]
+        return self.region.size();
+        #[cfg(not(unix))]
+        self.size
     }
 
     /// # Safety
@@ -764,10 +773,9 @@ impl Mapping {
 #[cfg(unix)]
 impl Drop for Mapping {
     fn drop(&mut self) {
-        unsafe {
-            self.drain_drops();
-            libc::munmap(self.address().cast(), self.size);
-        }
+        // SAFETY: workers and borrows have ended. Field destruction releases
+        // the range after all arena values have been dropped.
+        unsafe { self.drain_drops() };
     }
 }
 
