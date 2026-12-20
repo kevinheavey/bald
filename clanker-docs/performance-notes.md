@@ -450,6 +450,45 @@ blocks at all, Chrome release takes about 1.05 s instead of 0.75 s (its 2 GiB
 of input copies fault 600,000 small pages); smaller read cutoffs did not help
 (64, 16, 4 KiB: 1.33, 1.05, 1.14).
 
+## Measurements behind the transparent huge-page policy
+
+These results come from the original policy changes in
+[`bald-memory-advice`](../crates/bald-memory-advice/src/lib.rs).
+A 2 MiB fault saves up to 511 small faults. One thread has to clear the
+whole page while other workers can be waiting. Partly freed pages can split.
+
+* **ELF metadata (1722ad9a5c, Ryzen 7950X3D, 2026-12-17).** Lifting the
+  process restriction from the end of startup through symbol resolution
+  gave a 1.13× speedup for custom-sections and 1.01–1.02× for bevy-dylib
+  and the archive cases compared with keeping it set. Every other
+  scorecard row and all 21 README links were level or faster. Huge pages
+  throughout made w10-rust-dbg 27% slower. Keeping them enabled from
+  startup through layout made it 3% slower. The ext4 write window below
+  addresses a separate effect on shared output files.
+* **PE (7b7cdacebb, Ryzen 7950X3D, 2026-12-18).** Restoring huge pages
+  before worker startup cost tiny DLLs 5–7% compared with restoring them
+  on the pool. Against disabling them throughout, the pool policy took
+  0.72× the time on MinGW ripgrep, 0.82× on MSVC SQLite and 0.85× on
+  MSVC zstd. Synthetic DLLs with 500, 2,000 and 8,000 objects took
+  0.97×, 0.90× and 0.90× as long, respectively.
+* **Wasm (3f33db8348, Ryzen 7950X3D, 2026-12-18).** The bump heap fills
+  throughout the link. Restoring huge pages throughout gave 1.26–1.54×
+  speedups on large-code cases, 1.11–1.25× on ripgrep and up to 1.49×
+  on scaled core cases. Tiny links were level. Restoring them only through
+  input loading, resolution or layout left 5–50% of the losses in place.
+* **Mach-O (2026-12-18).** Small links, the majority on Apple targets,
+  were 5–20% faster with huge pages disabled. None of the tested phase
+  windows or size thresholds kept that gain while recovering the 5–10%
+  benefit on larger links.
+* **Immediately filled buffers (a7cae29b80, i9, 2026-12-11).** The s390x
+  CMake debug link transcoded 1.3 GB of objects. Huge pages saved 9% at
+  eight workers and cost 3–6% at 16–24.
+* **Worker arenas (f325b09832, 16-core Zen 4, free huge pages available).**
+  Leaving heap and large-buffer advice unchanged and turning off arena
+  advice saved 29 ms on Zed debug (3.2%), 13 ms on Bevy's dylib, 85 ms
+  on Chrome debug and 143 ms on Clang debug (6.4%). No scorecard case
+  slowed down.
+
 ## Let the ELF output use ext4 large folios (i9, 6.17, 2026-12-20)
 
 The x86-64 `bald` launcher disables transparent huge pages for the heap.
