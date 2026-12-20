@@ -114,16 +114,25 @@ def rowKey (mode : ReadMode) (idx : Nat) (file : FileInfo) (index : Nat) (sym : 
 def weakZero (sym : Symbol) :=
   sym.binding == 2 && sym.sect == 0 && LinkReserved.ordinary sym.name
 
+/-- Symbol table slot zero is reserved. Also check st_name itself,
+since a nonzero string offset can still decode to an empty name. -/
+def nullEntry (b : ByteArray) (f : FileInfo) (sym : Symbol) : Bool :=
+  (f.sections[f.table]?).any (fun st => number b st.start 4 == 0) &&
+    sym.name.isEmpty && sym.info == 0 && sym.other == 0 && sym.sect == 0 &&
+    sym.value == 0 && sym.size == 0
+
 def readRow (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo)
     (sec : Section) (id p : Nat) : ResultOf RelocRow := do
   let off := number b p 8
   let code := number b (p+8) 4
   let index := number b (p+12) 4
   let some sym := file.symbols[index]? | throw "bad symbol index"
-  let k ← rowKey mode idx file index sym
   let addend := signed64 (number b (p+16) 8)
   let kind ← kindOf code
   need (off + kind.form.width ≤ sec.size) "out-of-section relocation"
+  if mode == .reference && index == 0 then
+    return .inl ⟨id,off,kind,none,addend,false⟩
+  let k ← rowKey mode idx file index sym
   return classify mode id off kind k addend (weakZero sym)
 
 def coversByte (a : Site) (i : Nat) := decide (a.offset ≤ i ∧ i < a.offset + a.kind.form.width)
@@ -200,6 +209,7 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : Resu
   need (strings.kind == 3) "expected section name table"
   let groups ← (f.sections.toList.filter fun s => s.kind == 17).mapM (readGroup idx b f)
   need (f.symbols.size ≤ 2^32) "symbol table too large"
+  need (mode != .reference || f.symbols[0]?.any (nullEntry b f)) "malformed STN_UNDEF"
   let rows ← f.symbols.toList.indexed.mapM (readDeclaration idx mode f)
   let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx⟩
   return ⟨obj,strings⟩

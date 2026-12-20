@@ -158,6 +158,11 @@ explicit placement witness, independently of symbol table recovery.
   directory. File markers (`STT_FILE`) never become addressable symbols.
   GNU ld can omit local absolute labels under section GC. The external
   audit permits that omission and checks all live bytes.
+* [zero_origin and zero_bytes](../verification/LinkReferenceZero.lean)
+  distinguish `STN_UNDEF` from a copied literal and an unresolved weak
+  name. Symbol slot zero has six zero fields. Its relocations use zero
+  for both address and size, keeping the signed addend and subtracting
+  the place for PC-relative fields.
 * [size_bytes](../verification/LinkReferenceRuntime.lean) identifies the
   little-endian encoding of the winner's declared size plus the addend.
   `same_size_bytes` proves that these fields agree across placements,
@@ -266,6 +271,11 @@ bytes on either side of the field.
   The writer gets an undefined weak target with address and size zero.
   The same module's `absolute_symbol` obtains a winning constant's value
   and size directly from its input row, with no table lookup.
+* [zero_fallback and zero_fresh](../verification/aeneas/LinkTargetZero.lean)
+  handle relocations using slot zero. The generated replacement resolver
+  reports a dropped section when the address array has no base for
+  section zero. No replacement store occurs. The full-link projection
+  with address and size zero writes the bytes observed through the loader.
 * [local_bytes](../verification/aeneas/LinkTargetLocal.lean) starts from
   the local relocation's symbol slot. It needs the corresponding
   address-array entry only for an ordinary section. No name lookup is

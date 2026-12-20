@@ -68,7 +68,8 @@ theorem declared_size {j : Job} {k : Nat} (present : (declared j k).isSome) :
 name a definition in a live contribution of this job. -/
 def destinations (x : Decoded) : Bool :=
   (LinkClosure.liveSites x.job.source).all fun s =>
-    !s.kind.isSize && s.key.toList.all fun k => (oracle x.job.source.input k).any fun d =>
+    !s.kind.isSize && (s.key.isSome || s.kind == .literal) &&
+    s.key.toList.all fun k => (oracle x.job.source.input k).any fun d =>
       x.job.parts.any fun p => p.block.id == d.sectionId && decide (d.value ≤ p.size)
 
 def build (x : Decoded) (l : Layout) (lld : Bool) (len : Nat) (jumps : List Jump) :
@@ -89,7 +90,7 @@ theorem build_direct {x : Decoded} {l lld len b} (made : build x l lld len [] = 
     apply direct _ rfl
     intro a live
     have valid := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ok).1).1
-    exact Bool.not_eq_true' _ |>.mp (((Bool.and_eq_true _ _).mp (List.all_eq_true.mp valid a live)).1)
+    exact Bool.not_eq_true' _ |>.mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp (List.all_eq_true.mp valid a live)).1).1
   · contradiction
 
 /-- Feed all decoded objects to the summary, including discarded

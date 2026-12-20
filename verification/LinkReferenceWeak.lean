@@ -10,10 +10,10 @@ set_option maxRecDepth 4096
 
 variable {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Site} {k : Nat}
 
-theorem site_origin (ok : prepare r = .ok j) (live : a ∈ sites j.source (oracle j.source.input))
-    (named : a.key = some k) :
+theorem record_origin (ok : prepare r = .ok j) (live : a ∈ sites j.source (oracle j.source.input))
+    (reloc : a.key ≠ none ∨ a.kind ≠ .literal) :
     ∃ ms p idx b f s pos, r.members = .ok ms ∧ p ∈ j.parts ∧
-      Origin (r.regular ++ ms) p idx b f s ∧ Rela b f s pos ∧ Denotes idx b f p.block.id pos a := by
+      Origin (r.regular ++ ms) p idx b f s ∧ Rela b f s pos ∧ Record idx b f p.block.id pos a := by
   obtain ⟨ms,archive,plan,_,origin⟩ := prepared ok
   obtain ⟨block,retained,member⟩ := List.mem_flatMap.mp live
   rw [← plan] at retained
@@ -34,7 +34,18 @@ theorem site_origin (ok : prepare r = .ok j) (live : a ∈ sites j.source (oracl
   · obtain ⟨pos,real,fields⟩ := rows.record row
     exact ⟨ms,p,idx,b,f,s,pos,archive,mem,src,real,fields⟩
   obtain ⟨_,_,rfl⟩ := List.mem_map.mp literal'
-  contradiction
+  simp [literal] at reloc
+
+theorem site_origin (ok : prepare r = .ok j) (live : a ∈ sites j.source (oracle j.source.input))
+    (named : a.key = some k) :
+    ∃ ms p idx b f s pos, r.members = .ok ms ∧ p ∈ j.parts ∧
+      Origin (r.regular ++ ms) p idx b f s ∧ Rela b f s pos ∧ Denotes idx b f p.block.id pos a := by
+  obtain ⟨ms,p,idx,b,f,s,pos,archive,mem,src,real,fields⟩ :=
+    record_origin ok live (.inl (by simp [named]))
+  rcases fields with ⟨_,_,_,_,none,_⟩ | ⟨_,normal⟩
+  · rw [none] at named
+    contradiction
+  exact ⟨ms,p,idx,b,f,s,pos,archive,mem,src,real,normal⟩
 
 /-- Losing all candidates is permitted only for a weak, undefined
 symbol at this very r_sym. Both PC-relative and absolute fields keep

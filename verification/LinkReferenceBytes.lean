@@ -69,7 +69,8 @@ theorem initialized {inputs p idx b f s} (ok : Implements j l out) (scope : Supp
   cases h : rs.find? (fun a => coversByte a i) with
   | some a =>
     have mem := List.mem_of_find?_eq_some h
-    obtain ⟨_,_,_,_,owner,_⟩ := rows.record mem
+    obtain ⟨_,_,record⟩ := rows.record mem
+    have owner := record.owner
     have hit := List.find?_some h
     obtain ⟨v,read,byte⟩ := fieldByte ok scope (all a mem) hit
     rw [owner] at read

@@ -57,14 +57,19 @@ def at(data, addr):
     raise AssertionError(f"address {addr:#x} has no load")
 
 
-def redirect_symbol(data, name, address):
-    """Change only one symbol-table value in an ELF64 file."""
+def symbol_table(data):
     table = struct.unpack_from("<Q", data, 40)[0]
     count = struct.unpack_from("<H", data, 60)[0]
     rows = [table+64*i for i in range(count)]
     [symtab] = [r for r in rows if struct.unpack_from("<I", data, r+4)[0] == 2]
     offset, length, link = struct.unpack_from("<QQI", data, symtab+24)
     names = struct.unpack_from("<Q", data, rows[link]+24)[0]
+    return offset, length, names
+
+
+def redirect_symbol(data, name, address):
+    """Change only one symbol-table value in an ELF64 file."""
+    offset, length, names = symbol_table(data)
     for pos in range(offset, offset+length, 24):
         start = names + struct.unpack_from("<I", data, pos)[0]
         if data[start:data.index(0, start)] == name.encode():
@@ -458,8 +463,43 @@ def check(ref, producers):
         limits: .quad ceiling; .quad base@SIZE+4
     """)
     definitions = ["--defsym=base=0x1e", "--defsym=increment=22", "--defsym=ceiling=0xffffffffffffffff"]
+    null = assemble("null", """
+        .global _start
+        _start:
+          mov $60,%eax
+          mov absolute(%rip),%edi
+          syscall
+        .data
+        .global absolute
+        absolute:
+            .reloc ., R_X86_64_64, 47
+            .quad 0
+            .reloc ., R_X86_64_32, 0x12345678
+            .long 0
+            .reloc ., R_X86_64_32S, -2
+            .long 0
+            .reloc ., R_X86_64_PC32, -9
+            .long 0
+            .reloc ., R_X86_64_PC64, 0x123
+            .quad 0
+            .reloc ., R_X86_64_SIZE32, 33
+            .long 0
+            .reloc ., R_X86_64_SIZE64, 3
+            .quad 0
+            .reloc ., R_X86_64_PLT32, 0
+            .long 0
+    """)
+
+    def check_null(path):
+        blob = path.read_bytes()
+        base = symbols(path)["absolute"][0]
+        values = struct.unpack_from("<QIiiqIQi", blob, at(blob, base))
+        require(values == (47, 0x12345678, -2, -9-(base+16), 0x123-(base+20), 33, 3, -(base+40)),
+                "wrong STN_UNDEF addend or place")
+
     entry_names = {"boot-archive": "boot", "custom-entry": "jump_in", "accented-entry": "début"}
     cases = [
+        ("null-symbol", 47, [null], ["--gc-sections"]),
         ("default-entry", 41, ["default.a"], []),
         ("boot-archive", 45, ["boot.a"], ["--gc-sections", "--entry=boot"]),
         ("custom-entry", 83, [custom], ["--gc-sections", "-e", "jump_in", "--no-gc-sections"]),
@@ -529,6 +569,8 @@ def check(ref, producers):
         run(ref, "--audit", path, *inputs)
         entry_name = entry_names.get(case, "_start")
         require(struct.unpack_from("<Q", data, 24)[0] == table[entry_name][0], "wrong entry point")
+        if case == "null-symbol":
+            check_null(path)
         if case.startswith("forced-"):
             offset = at(data, table["invited"][0])
             require(struct.unpack_from("<Q", data, offset)[0] == table["hook"][0], "lost forced dependency")
@@ -718,6 +760,8 @@ def check(ref, producers):
             run(linker, *mode, "-static", "--build-id=none", "-o", alt, *inputs)
             execute(alt, code)
             run(ref, "--audit", alt, *inputs)
+            if case == "null-symbol":
+                check_null(alt)
             blob = bytearray(alt.read_bytes())
             blob[at(blob, symbols(alt)[entry_name][0])+1] ^= 1
             Path("stale").write_bytes(blob)
@@ -806,6 +850,17 @@ def check(ref, producers):
     base, size = struct.unpack_from("<QQ", truncated, strings+24)
     truncated[base+size-1] = 65
     Path("no-terminator.o").write_bytes(truncated)
+    # Check all six fields of STN_UNDEF even when no row refers to it.
+    for obj in [null, archived]:
+        good = Path(obj).read_bytes()
+        first, _, _ = symbol_table(good)
+        for field in [0, 4, 5, 6, 8, 16]:
+            malformed = bytearray(good)
+            malformed[first+field] = 1
+            Path("bad-null.o").write_bytes(malformed)
+            run(ref, "-o", "rejected", "bad-null.o", failure="malformed STN_UNDEF")
+            require(not Path("rejected").exists(), "nonzero STN_UNDEF left an image")
+            rejected += 1
     # A weak reference can still denote a nonzero, linker-provided value.
     for spelling in ["_end", "__ehdr_start", "etext", "_DYNAMIC", "__init_array_end",
                      "__GNU_EH_FRAME_HDR", "__start_payload", "__stop_payload"]:

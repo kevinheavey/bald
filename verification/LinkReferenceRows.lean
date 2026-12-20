@@ -20,25 +20,49 @@ def Denotes (idx : Nat) (b : ByteArray) (f : FileInfo) (id pos : Nat) (a : Site)
     a.addend = signed64 (number b (pos+16) 8) ∧
     a.weakUndef = (weakZero sym)
 
+def ZeroRow (b : ByteArray) (id pos : Nat) (a : Site) :=
+  number b (pos+12) 4 = 0 ∧
+  a.owner = id ∧ a.offset = number b pos 8 ∧
+  kindOf (number b (pos+8) 4) = .ok a.kind ∧ a.key = none ∧
+  a.addend = signed64 (number b (pos+16) 8) ∧ a.weakUndef = false
+
+def Record (idx : Nat) (b : ByteArray) (f : FileInfo) (id pos : Nat) (a : Site) :=
+  ZeroRow b id pos a ∨ (number b (pos+12) 4 ≠ 0 ∧ Denotes idx b f id pos a)
+
+theorem Record.owner {idx b f id pos a} (row : Record idx b f id pos a) : a.owner = id := by
+  rcases row with ⟨_,eq,_⟩ | ⟨_,_,_,eq,_⟩ <;> exact eq
+
 def Rows (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) (id : Nat) (rs : List Site) :=
   let ps := rowOffsets f s
   (∀ pos, pos ∈ ps ↔ Rela b f s pos) ∧
   rs.length = ps.length ∧
-  ∀ (i pos : Nat), ps[i]? = some pos → ∃ a, rs[i]? = some a ∧ Denotes idx b f id pos a
+  ∀ (i pos : Nat), ps[i]? = some pos → ∃ a, rs[i]? = some a ∧ Record idx b f id pos a
 
 theorem row_fields {idx b f s id pos a}
     (ok : readRow .reference idx b f s id pos = .ok (.inl a)) :
-    Denotes idx b f id pos a := by
+    Record idx b f id pos a := by
   dsimp only [readRow] at ok
   split at ok <;> try contradiction
   rename_i sym found
-  obtain ⟨k,name,more⟩ := bind_read ok
+  obtain ⟨kind,code,rest⟩ := bind_read ok
+  obtain ⟨_,_,branch⟩ := bind_read rest
+  have mode : (ReadMode.reference == .reference) = true := rfl
+  split at branch
+  · rename_i zero
+    simp only [mode,Bool.true_and,beq_iff_eq] at zero
+    simp only [pure,Except.pure,Except.ok.injEq,Sum.inl.injEq] at branch
+    subst a
+    left
+    simp only [ZeroRow]
+    refine ⟨zero,?_,?_,code,?_,?_,?_⟩ <;> trivial
+  rename_i nonzero
+  simp only [mode,Bool.true_and,beq_iff_eq] at nonzero
+  refine .inr ⟨nonzero,?_⟩
+  obtain ⟨k,name,same⟩ := bind_read branch
   have keyEq : k = if sym.binding = 0 then localKey idx (number b (pos+12) 4) else key sym.name := by
     unfold rowKey at name
     split at name <;> rename_i h <;> obtain ⟨_,_,same⟩ := bind_read name <;>
       simp [pure,Except.pure,show (ReadMode.reference == .reference) = true by rfl] at same h <;> simp [h,same]
-  obtain ⟨kind,code,rest⟩ := bind_read more
-  obtain ⟨_,_,same⟩ := bind_read rest
   change Except.ok (α := RelocRow) (ε := String) (.inl
     ⟨id,number b pos 8,kind,some k,signed64 (number b (pos+16) 8),
       weakZero sym⟩) = .ok (.inl a) at same
@@ -53,7 +77,7 @@ private theorem ordinary_rows {idx b f s id} {ps : List Nat} {rows : List RelocR
     (only : rows.filterMap Sum.getRight? = []) :
     let rs := rows.filterMap Sum.getLeft?
     rs.length = ps.length ∧
-    ∀ (i pos : Nat), ps[i]? = some pos → ∃ a, rs[i]? = some a ∧ Denotes idx b f id pos a := by
+    ∀ (i pos : Nat), ps[i]? = some pos → ∃ a, rs[i]? = some a ∧ Record idx b f id pos a := by
   induction ps generalizing rows with
   | nil => simp [pure,Except.pure] at read; simp [read]
   | cons p ps ih =>
@@ -108,7 +132,7 @@ theorem exact_rows {inputs p idx b f s}
 
 theorem Rows.record {idx b f s id rs} (rows : Rows idx b f s id rs)
     {a : Site} (mem : a ∈ rs) :
-    ∃ pos, Rela b f s pos ∧ Denotes idx b f id pos a := by
+    ∃ pos, Rela b f s pos ∧ Record idx b f id pos a := by
   obtain ⟨i,hi,rfl⟩ := List.getElem_of_mem mem
   have h : i < (rowOffsets f s).length := rows.2.1 ▸ hi
   obtain ⟨x,eq,known⟩ := rows.2.2 i _ (List.getElem?_eq_getElem h)

@@ -16,6 +16,7 @@ structure Site where
   owner : Nat
   offset : Nat
   kind : Kind
+  /-- No key for a copied literal or a RELA use of STN_UNDEF. -/
   key : Option Nat
   addend : Int
   /-- The RELA symbol can use zero as its unresolved weak value. -/

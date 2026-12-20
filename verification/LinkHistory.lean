@@ -7,13 +7,14 @@ structure Output where
   layout : Layout
   image : Image
 
-/-- Require a real placement for every owner and winner. Only a weak
-undefined use without a winner can take the ABI's zero value. -/
+/-- Require a real placement for every owner and winner. A symbolic
+use can lack a winner only for weak undefined. No key means the
+literal byte or an explicit zero symbol operand, with no lookup. -/
 def covers (s : Source) (l : Layout) (r : Resolve) : Bool :=
   let ids := l.map Base.id
   decide ids.Nodup && (sites s r).all fun a =>
     ids.contains a.owner && match a.key with
-      | none => a.kind == .literal
+      | none => !a.weakUndef
       | some k => a.kind != .literal &&
           match r k with
           | some d => ids.contains d.sectionId

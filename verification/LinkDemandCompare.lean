@@ -110,8 +110,8 @@ theorem total {flag flag' coldJumps s} (made : build x l lld len js = some b)
     · contradiction
   cases key : s.key with
   | none =>
-    have ordinary := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp checks.2).2 s live
-    have lit : s.kind = .literal := by simpa [key] using ((Bool.and_eq_true _ _).mp ordinary).2
+    have direct := (Bool.and_eq_true _ _).mp (List.all_eq_true.mp checks.1 s live)
+    have lit : s.kind = .literal := by simpa [key] using ((Bool.and_eq_true _ _).mp direct.1).2
     exact .inl ⟨key,lit,copied made first live lit,copied other second live lit⟩
   | some k =>
     have direct := (Bool.and_eq_true _ _).mp (List.all_eq_true.mp checks.1 s live)
