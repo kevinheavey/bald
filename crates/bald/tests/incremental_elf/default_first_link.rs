@@ -91,6 +91,49 @@ fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
     assert!(!named.contains("deferred") && t.path("named.cache").exists(), "{named}");
 }
 
+#[test]
+fn a_compact_proof_needs_a_primary_cache() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.compile("entry.s", &entry(42), &["-g"]);
+    t.compile("unit.s", ".data\n.byte 1\n", &[]);
+    // A compact proof needs at least 129 distinct input paths.
+    let inputs: Vec<_> = (0..128).map(|i| format!("part{i}.o")).collect();
+    for input in &inputs {
+        std::fs::copy(t.path("unit.o"), t.path(input)).unwrap();
+    }
+    let link = || {
+        let result = command_in(bald_executable(), t.dir.path())
+            .args(["--no-fork", "--stats", "-o", "out", "entry.o"])
+            .args(&inputs)
+            .env_remove("BALD_CACHE")
+            .env_remove("BALD_INCREMENTAL")
+            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&result.stderr).into_owned();
+        assert!(result.status.success(), "{stderr}");
+        assert_eq!(run(&t.path("out")).status.code(), Some(42));
+        stderr
+    };
+    let cache = t.cache_dir("out").join("out.bald-cache");
+    let proof = t.cache_dir("out").join("out.bald-cache.null");
+    let first = link();
+    assert!(first.contains("deferred (first link)"), "{first}");
+    assert!(!cache.exists() && !proof.exists());
+    let second = link();
+    assert!(cache.is_file(), "{second}");
+    let unchanged = link();
+    assert!(unchanged.contains("null-link"), "{unchanged}");
+
+    // A cold link after a deletion has a primary to disown. Its compact
+    // proof is eligible on the next unchanged link.
+    std::fs::remove_file(t.path("out")).unwrap();
+    let moved = link();
+    assert!(moved.contains("deferred") && proof.is_file(), "{moved}");
+    let again = link();
+    assert!(again.contains("null-link"), "{again}");
+}
+
 /// A link that vetoes reuse of its output (a side report such as
 /// `--why-extract`) still records the output it left: the next identical
 /// link finds it unchanged and prepares again rather than deferring as if a

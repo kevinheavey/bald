@@ -72,9 +72,9 @@ pub struct Strategy<'link> {
     fast: bool,
     previous_fast: bool,
     opened: OpenedInputs<'link>,
-    /// A first link's cold route (see [`first_link_cold`]).
+    /// A first link's cold route (see [`speculative_cold`]).
     first: bool,
-    /// Whether it records its inputs: a null proof needs 129 of them.
+    /// Whether this link can leave a compact proof for the next link.
     first_records: bool,
 }
 impl<'link> Strategy<'link> {
@@ -131,7 +131,10 @@ impl<'link> Strategy<'link> {
         {
             strategy.route = Route::Cold { inputs: Vec::new() };
             strategy.first = true;
-            strategy.first_records = args.common.inputs.len() >= 129;
+            // The compact proof belongs to a disowned primary cache.
+            // Without that primary, bald_relink_null::prefer cannot select
+            // the proof. Skip its input ledger and required output digest.
+            strategy.first_records = args.common.inputs.len() >= 129 && cache.read().loaded().is_some();
             if args.common.stats {
                 let _ = writeln!(
                     std::io::stderr(),
@@ -278,8 +281,6 @@ impl<'link> Strategy<'link> {
     }
     pub fn handles(&self, original: CacheHandles<'link>) -> CacheHandles<'link> {
         if self.first {
-            // The inputs, for the null proof a link unchanged since takes,
-            // where there are enough for one (see `bald_relink_null`).
             if self.first_records { original.inputs_only() } else { CacheHandles::new(None) }
         } else if self.route.cold()
             && cfg!(unix)

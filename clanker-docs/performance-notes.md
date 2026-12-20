@@ -110,6 +110,53 @@ output. The percentages use paired log ratios and 95% intervals.
 Six favored the most merge-heavy workload; the others were flat. Retuning
 needs more than one workload.
 
+## First ELF link with an empty cache (i9-14900K, 2026-12-20)
+
+The default first link defers cache preparation. At 129 or more inputs
+it used to record the input ledger and request a final output digest
+for a compact unchanged-link proof. That proof needs a loaded primary
+cache whose reuse keys the link withdrew. With no primary,
+`bald_relink_null::prefer` cannot select it. A link of 129 small inputs
+left a 17,584-byte `.null` file that the next link ignored.
+
+In that case keep the `.linked` marker and skip the recording. A
+subsequent full link still prepares the primary, and a link after an
+output deletion can still leave a usable proof beside a disowned
+primary. A named cache and explicit `--incremental` keep their routes.
+
+Leaving the recorder off also avoids preparing archive closure keys.
+The next full link could only read that plan with a primary already
+loaded (`Session::open_derived`). Build-ID chunk digests for patching
+can likewise wait until there is an output the linker can patch.
+The requested build ID itself is still written.
+
+Release `bald` against 5cf80d58d8, warm files on ext4, new outputs.
+Median foreground milliseconds and changes in paired geometric means.
+Each default run starts with an empty private cache (16 pairs). The
+control uses scorecard layout with caching disabled (12 pairs).
+
+| Input | Default | Change | Control | Change |
+| --- | ---: | ---: | ---: | ---: |
+| Ripgrep debug | 38.2 → 32.7 | -11.7% | 32.6 → 30.2 | -4.4% |
+| rustc-driver | 104.0 → 97.4 | -6.2% | 93.5 → 96.4 | +1.6% |
+| Bevy dylib | 941.4 → 884.2 | -5.7% | 872.4 → 875.6 | +0.2% |
+| Zed debug | 637.2 → 621.6 | -2.1% | 614.9 → 608.7 | -0.5% |
+| LibreOffice debug | 367.2 → 357.0 | -3.4% | 352.9 → 348.5 | -1.7% |
+| Mold debug | 129.9 → 128.7 | -1.0% | 127.3 → 128.5 | +0.7% |
+
+Only Bevy and rustc-driver consistently improved beyond 1% in the
+default, standalone and `--no-fork` runs (Holm at 5% across both
+directions for 42 comparisons). The short Ripgrep runs were especially
+variable. The controls showed no clear change.
+
+Ten more pairs timed the first two links together. Combined foreground
+time fell 2.5% on Bevy and 2.6% on rustc-driver. The second link alone
+was 1.3% slower on each, within the noise. Including all background
+work there was no clear change over both links.
+
+Compare corresponding outputs. A first link can omit relink space,
+so its bytes can differ from the next full link's within either build.
+
 ## Worker counts and allocation
 
 - On an i9-14900K, 16 workers instead of 32 reduced wall time on six
