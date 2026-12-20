@@ -217,8 +217,8 @@ COFF/force.test	ignored	FileCheck step 3: ERROR at fixture line 7
 COFF/functionpadmin.test	ignored	Step 17: expected success, got exit status: 1; FileCheck FAIL at fixture line 74
 COFF/gaps-fill.test	ignored	FileCheck step 6: CHECK-ARM64 at fixture line 11
 COFF/gc-dwarf-eh-arm64x.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 6
-COFF/gc-dwarf-eh.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
-COFF/gc-dwarf.s	ignored	Collection gap: lld-link's .eh_frame, like DWARF, keeps nothing alive; Bald's keeps unused1 and unused2, which ICF then folds (verbose.rs reports collection in Bald's words)
+COFF/gc-dwarf-eh.s	ignored	Bald reports the removed sections in its own words; see verbose.rs eh_frame_keeps_no_section_alive
+COFF/gc-dwarf.s	ignored	Bald reports the removed sections in its own words; see verbose.rs eh_frame_keeps_no_section_alive
 COFF/gfids-corrupt.s	ignored	Step 3: expected success, got exit status: 1; FileCheck ERRS at fixture line 6
 COFF/gfids-export.s	pass	-
 COFF/gfids-fallback.s	pass	-

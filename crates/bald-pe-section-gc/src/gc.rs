@@ -209,10 +209,12 @@ pub fn retain_reachable<'a>(
     let mut dwarf = Vec::new();
     for (oi, (object, selected)) in objects.iter().zip(kept.iter_mut()).enumerate() {
         for (index, selected) in selected.iter_mut().enumerate() {
-            if *selected && object.is_kept_dwarf(index) {
+            // lld-link's isDWARF() counts `.eh_frame` too: kept, but no root.
+            let unwind = !options.gnu_ld && *selected && object.section_name_at(index) == b".eh_frame";
+            if *selected && object.is_kept_dwarf(index) || unwind {
                 dwarf.push(InputSectionRef::from_indices_unchecked(oi, index));
             }
-            *selected &= !object.is_droppable_section(index);
+            *selected &= !object.is_droppable_section(index) && !unwind;
         }
     }
     let scanned: Vec<Result<_>> = par

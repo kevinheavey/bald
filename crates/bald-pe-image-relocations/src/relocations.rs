@@ -259,8 +259,9 @@ fn apply_section(
             // A GC-collected target has no address. GNU clears debug
             // relocation fields including their in-place addends, just as
             // for a discarded COMDAT, rather than leaving stale addresses.
+            // lld-link's `.eh_frame` keeps nothing alive, as DWARF does.
             Err(_)
-                if dwarf
+                if (dwarf || !opts.gnu && object.section_name_at(si) == b".eh_frame")
                     && symbol.section_number > 0
                     && placements.get(symbol.section_number as usize - 1).is_some_and(|p| p.dropped()) =>
             {

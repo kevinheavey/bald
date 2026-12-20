@@ -280,3 +280,21 @@ fn exported_deleting_destructor_warns() {
         );
     }
 }
+
+/// lld-link's `.eh_frame`, like DWARF, keeps nothing alive under /opt:ref:
+/// the functions only its FDEs name are removed, and the link succeeds.
+#[test]
+fn eh_frame_keeps_no_section_alive() {
+    let unused = "bald: removing unused section ";
+    let Some(mut test) = Case::start("COFF/gc-dwarf.s", &["x86"], &[]) else { return };
+    test.exec(&["llvm-mc", "-triple=x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.obj"]);
+    let log = report(&mut test, &["-out:%t.exe", "-opt:ref", "-entry:main", "%t.obj", "-verbose"]);
+    assert_line(&log, unused, ":(.text) defining unused1");
+    assert_line(&log, unused, ":(.text) defining unused2");
+    assert_no_line(&log, unused, " defining used");
+    let Some(mut test) = Case::start("COFF/gc-dwarf-eh.s", &["x86"], &[]) else { return };
+    test.exec(&["llvm-mc", "-triple=i686-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
+    let log = report(&mut test, &["-lldmingw", "-out:%t.exe", "-opt:ref", "-entry:main", "%t.obj", "-verbose"]);
+    assert_line(&log, unused, ":(.text) defining _unused");
+    assert_no_line(&log, unused, " defining ___gxx_personality_v0");
+}
