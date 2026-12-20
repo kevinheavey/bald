@@ -1,8 +1,6 @@
 import CliHistory
 import CliSlots
-import CliReaderRefines
-import CliPrefixRefines
-import CliCommonRefines
+import CliStartupRefines
 import CliSwitchRefines
 import CliModeRefines
 import CliInputsRefines
@@ -24,9 +22,22 @@ run_cmd do
       ``CliDriver.Parser.decisions, ``CliDriver.Extracted.spelling, ``CliDriver.Extracted.candidate,
       ``CliDriver.Extracted.normalized, ``CliDriver.Extracted.together,
       ``CliChoice.stop, ``CliChoice.cons, ``CliChoice.keep, ``CliChoice.veto,
-      ``CliChoice.Extracted.winner, ``CliChoice.Extracted.argv, ``CliChoice.Extracted.groups, ``CliChoice.Extracted.selected,
+      ``CliChoice.Extracted.winner, ``CliChoice.Extracted.argv,
+      ``CliChoice.Extracted.groups, ``CliChoice.Extracted.selected,
+      ``CliChoice.missing, ``CliChoice.separate, ``CliChoice.no_joined, ``CliChoice.skip_cpu,
+      ``CliChoice.offered, ``CliChoice.source, ``CliDriver.Extracted.check, ``CliDriver.Extracted.gate,
+      ``CliChoice.Extracted.cpu, ``CliChoice.Extracted.joined, ``CliChoice.Extracted.from_group,
+      ``CliChoice.Extracted.one_group, ``CliChoice.Extracted.select, ``CliChoice.Extracted.input,
+      ``CliChoice.Extracted.eligible, ``CliChoice.Extracted.safe,
+      ``CliChoice.Extracted.traversal, ``CliChoice.Extracted.resolve,
       ``CliDriver.Extracted.emulation, ``CliDriver.Extracted.agree,
-      ``CliNumeric.ascii_edges, ``CliNumeric.splitDigits, ``CliNumeric.lookahead,
+      ``CliQuote.cons, ``CliQuote.silent, ``CliQuote.quiet, ``CliQuote.step, ``CliQuote.through,
+      ``CliQuote.suffix, ``CliQuote.explicit_wins, ``CliQuote.exclusive,
+      ``CliQuote.Extracted.parse, ``CliQuote.Extracted.covered, ``CliQuote.Extracted.separate_width,
+      ``CliQuote.Extracted.update, ``CliQuote.Extracted.history, ``CliQuote.Extracted.mode,
+      ``CliQuote.Extracted.detect, ``CliQuote.Extracted.startup, ``CliQuote.Extracted.bounded,
+      ``CliStartup.represents, ``CliStartup.separator, ``CliStartup.edges, ``CliStartup.decide,
+      ``CliNumeric.identical, ``CliNumeric.ascii_edges, ``CliNumeric.splitDigits, ``CliNumeric.lookahead,
       ``CliCommon.Extracted.classify, ``CliCommon.Extracted.count, ``CliCommon.Extracted.owned,
       ``CliSwitch.Extracted.classify, ``CliSwitch.Extracted.unrecognized,
       ``CliMode.from_requests, ``CliMode.Extracted.from_requests, ``CliMode.Extracted.shared,

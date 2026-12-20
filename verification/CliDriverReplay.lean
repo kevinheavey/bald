@@ -1,4 +1,5 @@
-import CliChoice
+import CliQuote
+import CliSource
 
 open CliDriver
 
@@ -29,28 +30,20 @@ private def width (g : Grammar) (w : String) (next : Option String) : Nat :=
   | "--rsp-quoting" | "-rsp-quoting" | "-mllvm" => 1
   | _ => arity (elfSyntax g) w next
 
-private def decode (o : Origin) (backup : Target) (g : Grammar)
-    (group : CliGroups.Group) : Option (CliChoice.Offer String) := do
-  guard (group.head != "-mllvm" && group.head != "-m486")
-  let raw ← selector (elfSyntax g) group
-  let selected := (raw.map (target (o == .bfd || o == .ld))).getD backup
-  return ⟨selected.isPe, raw⟩
+private def labels : CliChoice.Names String where
+  separate := "-m"
+  joined w := if w.startsWith "-m" && w != "-mllvm" then some (w.drop 2).toString else none
+  cpu w := ["-m486", "-mips1", "-mips2", "-mips3", "-mips4", "-mips5"].contains w ||
+    ["-mips32", "-mips64"].any fun base =>
+      ["", "r2", "r3", "r5", "r6"].any fun suffix => w == base ++ suffix
+
+private def decode (o : Origin) (backup : Target) :=
+  CliChoice.ballot labels (fun v => (target (o == .bfd || o == .ld) v).isPe) backup.isPe id
 
 private def resolveArgs (o : Origin) (backup : Target) (ws : List String) : Target :=
   let plan := CliChoice.ofArgs ws width (decode o backup)
   let winner := CliChoice.result o none (CliChoice.history plan o backup.isPe 0)
   (winner.map (target (o == .bfd || o == .ld))).getD backup
-
-private def quoting (group : CliGroups.Group) : Option Bool :=
-  match group.head with
-  | "--rsp-quoting=windows" | "-rsp-quoting=windows" => some true
-  | "--rsp-quoting=posix" | "-rsp-quoting=posix" => some false
-  | "--rsp-quoting" | "-rsp-quoting" =>
-    match group.values.head? with
-    | some "windows" => some true
-    | some "posix" => some false
-    | _ => none
-  | _ => none
 
 def main : IO Unit := do
   let stdin ← IO.getStdin
@@ -70,7 +63,7 @@ def main : IO Unit := do
     let g := grammar origin t.isPe false
     let groups := (CliGroups.split (width g) ws).options
     let mode := if front == "0" && env.isEmpty then
-      ((groups.filterMap quoting).getLast?.map toString).getD "-"
+      ((CliQuote.latest (g == .coff) groups).map toString).getD "-"
     else "skip"
     IO.println (String.intercalate " " ([name g, toString t.isPe, toString (lldSemantics g false),
       toString (elfSyntax g), script (search g), ((table g t).map toString).getD "-", mode] ++

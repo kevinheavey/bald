@@ -699,7 +699,7 @@ The probe never opens an object or invokes a linker.
   `--threads`, `-threads`, GNU/native `-G`, `--` and inert words. It proves operand shielding, stopping,
   first vs last selector rules and precedence over supplied defaults.
   [Driver replay](../verification/cli_driver_probe.rs) checks the groups
-  and the result of `ParserDriver::select` for 46,680 cases. It compares
+  and the result of `ParserDriver::select` for 48,880 cases. It compares
   the early PE decision with the parser too. Cases include executable
   names, PE defaults, environment strings, a single or doubled `gld`
   prefix, missing operands and numeric lookahead with UTF-8 suffixes.
@@ -707,7 +707,8 @@ The probe never opens an object or invokes a linker.
   [CliChoice](../verification/CliChoice.lean) also handles changing
   grammars. It checks membership at the selector's original position in
   the destination partition. Replay covers differing widths for `-heap`,
-  `-G`, `--stack` and `--shuffle-sections`, plus `-m486` and `-mllvm`.
+  `-G`, `--stack` and `--shuffle-sections`, plus `-mllvm`, every GNU CPU
+  hint, near misses and non-ASCII names.
   It checks the startup quoting decision when no default is supplied.
   Darwin markers are outside the selector replay.
 * [CliMode](../verification/CliMode.lean) describes GNU by its most recent
@@ -796,7 +797,11 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   restores the default and arbitrarily many changes in either direction.
   [The reader proof](../verification/aeneas/CliReaderRefines.lean)
   connects both searches and the current grammar’s iterator to the same
-  argument list. The classifier sees one head and its own operands.
+  argument list. [Classification](../verification/aeneas/CliOfferRefines.lean)
+  uses the extracted reader and group classifier. It checks missing and
+  separate values, joined spellings and all sixteen GNU CPU hints.
+  [Provenance](../verification/CliSource.lean) traces a winning name back
+  to an argument or the suffix of a joined argument.
 * [Shared startup options](../verification/aeneas/CliCommonRefines.lean)
   checks all 47 names at this stage, including the difference between
   declining a head, taking no operand and always taking a value.
@@ -815,9 +820,14 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   [Emulation agreement](../verification/aeneas/CliEmulationRefines.lean)
   proves the two paths agree on PE for any normalized winner and
   default, including every non-PE name and a missing selector.
-  [The prefix proof](../verification/aeneas/CliPrefixRefines.lean)
-  connects the parser's import to the early scan, starting from one
-  raw selector result. Only the GNU drivers strip one leading `gld`.
+  [The fast path](../verification/aeneas/CliGateRefines.lean) checks
+  the short-circuiting test over the original arguments. Skipping a
+  scan [preserves the effective target](../verification/aeneas/CliFilterRefines.lean),
+  including the exact PE variant. It may omit a non-PE spelling when
+  the default is already non-PE.
+  [The combined proof](../verification/aeneas/CliResolveRefines.lean)
+  relates both the early scan and the parser to the same unfiltered
+  history starting from argv. Only GNU drivers strip one leading `gld`.
   The pre-scan recognizes the joined `-m` form too. For example, in
   `ld.bfd -m gldi386pep -heap --rsp-quoting=windows`, the heap option
   owns the final word. The early response pass used to treat it as a
@@ -843,6 +853,25 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   replaces only its own errors, including translated MinGW errors for
   the same destination. Disabling map or PDB output removes exactly
   the corresponding errors.
+* [Quoting](../verification/CliQuote.lean) specifies the last valid,
+  visible `--rsp-quoting` request. Missing or invalid values leave the
+  previous request intact during expansion. The [extracted decision
+  proof](../verification/aeneas/CliQuoteRefines.lean) checks both
+  spellings, separate and joined, and the COFF restriction to double-dash
+  joined forms. It folds Rust's classifier and update over the visible
+  heads. A reverse search for the last possible control plus one word
+  gives the same result as processing all arguments, including the
+  no-candidate case. This assumes separate requests own a value, as
+  checked for the shared table. The extracted mode choice then covers
+  Windows hosts, MSVC syntax, explicit drivers, GNU response semantics
+  and all three possible quoting requests. The model supplies the loop,
+  reverse search and other startup controls.
+  [The startup proof](../verification/aeneas/CliStartupRefines.lean)
+  puts the target choice and quoting scan on one argv. It supplies
+  the UTF-8 conversion and separator proof and uses the selected
+  grammar to skip operands. It covers the inference path given a
+  total arity table, program, fallback and Darwin marker, with no
+  Wasm override.
 * [Response table verification](../verification/aeneas/CliTableRefines.lean) checks
   the initializer loop and lookup for every byte in both POSIX dialects.
   The native replay also compares all 512 entries. [Transition verification](../verification/aeneas/CliBytesRefines.lean)
@@ -853,12 +882,13 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   fits in `usize`. The fold supplies the framing, expands slash runs and
   uses lists for the combined wire.
 
-These proofs check individual Rust decisions and specified compositions.
-The shell check parameterizes external types for paths, input kinds, native
-argv and errors, plus the spelling-to-slot, full arity, raw selector and
-Darwin callbacks. It preserves the translated function bodies. The selection
-loop and prefix checks are separate contracts. The selector fast path and
-group classifier, top-level dispatch, construction of callbacks, program-name
-and environment lookup, full response-file reader loops, allocation and I/O
-remain outside these theorems. The replay tests the connections through the
-native parser.
+These proofs cover individual decisions and specified compositions.
+The check preserves the translated Rust bodies and parameterizes external
+types for paths, input kinds, native argv and errors. It takes spelling-to-slot
+lookup, full arity tables, long-option exclusions for joined `-m` words
+and the Darwin marker scan as parameters. The combined proof explicitly
+supplies the small adapter that closes the two extracted callbacks over
+argv and connects the parser to the extracted selector. The adapter itself,
+top-level dispatch, program-name and environment lookup, full response-file
+reader loops, allocation and I/O remain outside these theorems. The replay
+tests the connections through the native parser.

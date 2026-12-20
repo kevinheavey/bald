@@ -17,7 +17,7 @@ def readOne (classify : Classifier T) (args : Slice Str) (d : Driver) (i : Std.U
   match pair.1 with
   | none => ok (pair.2.at, none)
   | some (w, values) =>
-    let choice ← classify d w values
+    let choice ← classify pair.2.driver w values
     ok (pair.2.at, choice)
 
 variable (read : Reader T R) (r : R) (ws : List String) (word : String → Str) (args : Slice Str)

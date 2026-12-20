@@ -32,6 +32,12 @@ def stripGld (o : Origin) (s : Str) : Str :=
 def stripM (s : Str) : Str :=
   if (Slice.val s).take 2 = [45#u8, 109#u8] then Slice.drop s 2#usize else s
 
+theorem strip_edges {s : Str} (edges : AsciiEdges s) : AsciiEdges (stripM s) := by
+  unfold stripM
+  split
+  · exact drop_edges edges _
+  · exact edges
+
 theorem spelling (o : Origin) (s : Str) (edges : AsciiEdges s) :
     scan.emulation_name (origin o) s = ok (stripGld o s) := by
   cases o <;> simp [scan.emulation_name, origin, stripGld, gnuPrefix]
@@ -81,12 +87,7 @@ private theorem candidateName (o : Origin) (s : Str) (edges : AsciiEdges s) :
 Candidate status alone does not make the word a visible selector. -/
 theorem candidate (o : Origin) (s : Str) (edges : AsciiEdges s) :
     scan.pe_candidate (origin o) s = ok (classify (stripGld o (stripM s))).isPe := by
-  have valid : AsciiEdges (stripM s) := by
-    unfold stripM
-    split
-    · exact drop_edges edges _
-    · exact edges
-  rw [candidateName o s edges, spelling o _ valid, bind_ok, (emulation _).1]
+  rw [candidateName o s edges, spelling o _ (strip_edges edges), bind_ok, (emulation _).1]
 
 variable {α : Type} [scan.Emulation α]
 

@@ -1,6 +1,6 @@
 //! Identify options without interpreting their operands as new switches.
 use crate::{Driver, GNU, ProgramDriver};
-use bald_args_spelling::scan::{CommonOperand, joined_emulation};
+use bald_args_spelling::scan::{CommonOperand, ResponseQuoting, joined_emulation};
 use bald_driver_option_bounds::{may_be_owned, value_range};
 use bald_driver_options_trie::{exact, table_max};
 use std::ffi::OsStr;
@@ -169,15 +169,9 @@ pub fn response_options<'a>(
             && (names_lld_link_output(arg.as_bytes())
                 || link_defaults && arg.starts_with('/') && super::matched(Driver::Coff, arg).is_some())
     };
-    let quoting = |arg: &str| match arg {
-        "--rsp-quoting" | "-rsp-quoting" => Some(None),
-        "--rsp-quoting=posix" | "-rsp-quoting=posix" => Some(Some(false)),
-        "--rsp-quoting=windows" | "-rsp-quoting=windows" => Some(Some(true)),
-        _ => None,
-    };
     let ignore_env =
         |arg: &str| arg.strip_prefix(['/', '-']).is_some_and(|name| name.eq_ignore_ascii_case("lldignoreenv"));
-    let startup_control = |arg| quoting(arg).is_some() || msvc(arg);
+    let startup_control = |arg| ResponseQuoting::parse(arg, false).is_some() || msvc(arg);
     let mut result = ResponseOptions::default();
     let last = if link_defaults {
         args.clone().rposition(|arg| startup_control(arg) || ignore_env(arg))
@@ -219,14 +213,8 @@ pub fn response_options<'a>(
         } else {
             operand_count(driver, arg, options.peek().copied())
         };
-        // lld-link knows only the joined `--rsp-quoting=`.
-        if let Some(mode) = quoting(arg).filter(|_| driver != Driver::Coff || arg.starts_with("--rsp-quoting=")) {
-            let mode = mode.or_else(|| match options.peek().copied() {
-                Some("posix") => Some(false),
-                Some("windows") => Some(true),
-                _ => None,
-            });
-            result.windows_quoting = mode.or(result.windows_quoting);
+        if let Some(mode) = ResponseQuoting::parse(arg, driver == Driver::Coff) {
+            result.windows_quoting = mode.update(result.windows_quoting, options.peek().copied());
         }
         for _ in 0..count {
             options.next();
@@ -243,6 +231,14 @@ pub struct Options<'a, 'arg> {
 impl<'a, 'arg> Options<'a, 'arg> {
     pub fn new(args: &'a [&'arg str], driver: Driver) -> Self {
         Self { args, at: 0, driver }
+    }
+
+    fn selection(mut self, origin: ProgramDriver, default: bool) -> (usize, Option<Selection<&'arg str>>) {
+        let Some(group) = self.next() else { return (self.at, None) };
+        let Some(option) = EmulationOption::from_group(self.driver, group) else { return (self.at, None) };
+        let name = option.name();
+        let pe = name.map_or(default, |name| pe_emulation(emulation_name(origin, name)));
+        (self.at, Some(Selection { pe, name }))
     }
 
     /// Advance a monotone lookahead cursor to a possible group boundary.
@@ -443,9 +439,7 @@ pub fn selected_driver(origin: ProgramDriver, args: &[&str], pe: bool) -> Driver
 
 /// CPU switches skipped by binutils 2.44's get_emulation before option parsing.
 pub fn gnu_cpu_hint(word: &str) -> bool {
-    let revision = word.strip_prefix("-mips32").or_else(|| word.strip_prefix("-mips64"));
-    matches!(word, "-m486" | "-mips1" | "-mips2" | "-mips3" | "-mips4" | "-mips5")
-        || matches!(revision, Some("" | "r2" | "r3" | "r5" | "r6"))
+    bald_args_spelling::scan::gnu_cpu_hint(word)
 }
 
 /// A visible emulation switch. Its operand borrows the original command line.
@@ -456,15 +450,26 @@ pub enum EmulationOption<'arg> {
 }
 
 impl<'arg> EmulationOption<'arg> {
+    fn name(self) -> Option<&'arg str> {
+        let Self::Named(name) = self else { return None };
+        Some(name)
+    }
+
     fn from_group(driver: Driver, (word, values): (&'arg str, &[&'arg str])) -> Option<Self> {
         if word == "-m" {
-            return Some(values.first().map_or(Self::Missing, |name| Self::Named(name)));
+            return Some(match values.first() {
+                Some(name) => Self::Named(name),
+                None => Self::Missing,
+            });
         }
-        if matches!(driver, Driver::Elf | Driver::Mingw) {
+        if driver == Driver::Elf || driver == Driver::Mingw {
             return None;
         }
         let value = joined_emulation(word)?;
-        (driver.llvm() || !gnu_cpu_hint(word)).then_some(Self::Named(value))
+        if driver.llvm() {
+            return Some(Self::Named(value));
+        }
+        (!gnu_cpu_hint(word)).then_some(Self::Named(value))
     }
 }
 
@@ -506,21 +511,12 @@ pub fn select_pe(origin: ProgramDriver, args: &[&str], default: bool) -> bool {
 
 /// Last visible selector that can override the default PE grammar, including its exact emulation.
 pub fn selected_pe_override<'a>(origin: ProgramDriver, args: &[&'a str], default: bool) -> Option<&'a str> {
-    if !args.iter().any(|arg| if default { arg.starts_with("-m") } else { pe_candidate(origin, arg) }) {
-        return None;
-    }
-    let read = |driver, at| {
-        let mut options = Options { args, driver, at };
-        let choice = options.next().and_then(|group| EmulationOption::from_group(driver, group)).map(|option| {
-            let name = match option {
-                EmulationOption::Named(name) => Some(name),
-                EmulationOption::Missing => None,
-            };
-            let pe = name.map_or(default, |name| pe_emulation(emulation_name(origin, name)));
-            Selection { pe, name }
-        });
-        (options.at, choice)
-    };
+    let candidate = |s: &&str| if default { matches!(s.as_bytes(), [b'-', b'm', ..]) } else { pe_candidate(origin, s) };
+    if args.iter().any(candidate) { visible_override(origin, args, default) } else { None }
+}
+
+fn visible_override<'a>(origin: ProgramDriver, args: &[&'a str], default: bool) -> Option<&'a str> {
+    let read = |driver, at| Options { args, driver, at }.selection(origin, default);
     choose(origin, args.len(), default, read, |driver, at, target| Options::seek(args, driver, at, target))
 }
 
@@ -529,8 +525,7 @@ struct Selection<T> {
     name: Option<T>,
 }
 
-// The policy needs only the selected grammar. It carries the raw name
-// unchanged, including a missing operand that restores the default.
+// Only the PE bit selects the grammar. Keep the raw name, including a missing final operand.
 fn choose<T>(
     origin: ProgramDriver,
     len: usize,

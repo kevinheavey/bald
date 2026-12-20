@@ -81,6 +81,20 @@ enum Quoting {
     Undecided,
 }
 
+impl Quoting {
+    fn initial(host_windows: bool, msvc: bool, explicit: bool, gnu: bool, quoting: Option<bool>) -> (Self, bool) {
+        let windows = host_windows || msvc;
+        let mode = match quoting {
+            Some(true) => Self::Windows,
+            Some(false) => Self::Posix,
+            None if windows => Self::Windows,
+            None if explicit => Self::Posix,
+            None => Self::Undecided,
+        };
+        (mode, gnu && !windows && mode != Self::Windows)
+    }
+}
+
 // Share the traversal with the bounded proof storage. Separate invocations
 // preserve distinct panic locations for token slicing and frame resumption.
 macro_rules! response_expansion {
@@ -297,15 +311,7 @@ impl Arguments {
     }
 
     fn set_quoting(&mut self, msvc: bool, explicit: bool, gnu: bool, quoting: Option<bool>) {
-        let windows = cfg!(windows) || msvc;
-        self.quoting = match quoting {
-            Some(true) => Quoting::Windows,
-            Some(false) => Quoting::Posix,
-            None if windows => Quoting::Windows,
-            None if explicit => Quoting::Posix,
-            None => Quoting::Undecided,
-        };
-        self.gnu_response = gnu && !windows && self.quoting != Quoting::Windows;
+        (self.quoting, self.gnu_response) = Quoting::initial(cfg!(windows), msvc, explicit, gnu, quoting);
     }
 
     /// Add the Windows-quoted defaults in link.exe's `LINK argv _LINK_` order:

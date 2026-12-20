@@ -226,3 +226,29 @@ fn early_scans_use_the_same_gnu_emulation_prefix_as_the_parser() {
         assert!(!select_pe(origin, &["-m", "gldi386pep"], false));
     }
 }
+
+#[test]
+fn quoting_uses_the_last_valid_visible_request_in_the_selected_grammar() {
+    let posix = "--rsp-quoting=posix";
+    let windows = "--rsp-quoting=windows";
+    let separate = "--rsp-quoting";
+    let short = "-rsp-quoting=windows";
+    for program in ["ld.bfd", "ld.lld", "bald", "wasm-ld", "ld64.lld", "lld-link"] {
+        let coff = program == "lld-link";
+        let check = |args: &[&str], expected| {
+            let found = response_options(args.iter().copied(), Some(OsStr::new(program)), Default::default());
+            assert_eq!(found.windows_quoting, expected, "{program} {args:?}");
+        };
+        check(&[windows, posix], Some(false));
+        check(&[posix, windows], Some(true));
+        check(&[posix, short], Some(!coff));
+        check(&[posix, separate, "windows"], Some(!coff));
+        check(&["-rsp-quoting", "windows"], (!coff).then_some(true));
+        check(&[posix, separate], Some(false));
+        check(&[posix, separate, "other"], Some(false));
+        check(&[posix, separate, windows], Some(false));
+        check(&[posix, "--", windows], Some(false));
+        check(&["--", separate, "windows"], None);
+        check(&["--rsp-quoting=WINDOWS", "--rsp-quoting="], None);
+    }
+}

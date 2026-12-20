@@ -70,6 +70,15 @@ def driver_cases():
                   "λ", "0λ", "0xλ", "１", "0B", "0xFa", "09", "0b", "0o", "0XFz", "-m", "--"):
             yield (head, n, "-m", "i386pep")
 
+    cpu = ("-m486", *(f"-mips{n}" for n in range(1, 6)),
+           *(f"-mips{bits}{rev}" for bits in (32, 64) for rev in ("", "r2", "r3", "r5", "r6")))
+    for word in (*cpu, "-mips32r4", "-mips64r1", "-mips6", "-mλ", "-m😀", "-m=gldi386pe"):
+        yield (word,)
+        yield ("-m", "i386pep", word)
+        yield ("-m", "i386pe", "-o", word)
+        yield ("-m", "i386pep", "--", word)
+        yield ("-m", "i386pe", word, "-heap", "--rsp-quoting=windows")
+
     varying = ("-heap", "--heap", "--stack", "--shuffle-sections", "-shuffle-sections",
                "-G", "-mllvm", "-m486")
     targets = ("i386pe", "gldi386pep", "elf_x86_64")
@@ -133,7 +142,7 @@ def main():
         env.pop("LDEMULATION", None)
         lean = ["lean", "-DwarningAsError=true"]
         for module in ("CliMode", "CliPolicy", "CliArgs", "CliHistory", "CliDeferred",
-                       "CliSlots", "CliGroups", "CliDriver", "CliChoice", "CliResponse"):
+                       "CliSlots", "CliGroups", "CliQuote", "CliDriver", "CliChoice", "CliOffers", "CliSource", "CliResponse"):
             subprocess.run([*lean, "-o", root / f"{module}.olean", f"{module}.lean"],
                            check=True, cwd=HERE, env=env)
         inputs = ["\t".join((driver, *args))

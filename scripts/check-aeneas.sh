@@ -561,12 +561,13 @@ retention() {
 # and spelling/scan callbacks are parameters of the generated modules.
 cli() {
     local name
-    local -a base=(CliGroups CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliDeferred CliSlots CliResponse)
-    local -a rust=(CliScan ElfMode CliInputs CliErrors CliSwitch CliParser CliUnresolved CliTable CliCommon)
+    local -a base=(CliGroups CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse)
+    local -a rust=(CliScan ElfMode CliInputs CliErrors CliSwitch CliParser CliUnresolved CliTable CliCommon CliQuoting CliInitial)
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliDeferredRefines CliSwitchRefines
         CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines
         CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
-        CliPrefixRefines CliChoiceRefines CliReaderRefines CliAudit)
+        CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliNamesRefines CliOfferRefines
+        CliFilterRefines CliResolveRefines CliQuoteRefines CliStartupRefines CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --opaque crate::scan::operand_count --opaque crate::scan::macho_options \
         --start-from '{impl core::iter::traits::iterator::Iterator for crate::scan::Options}::next' \
@@ -574,9 +575,14 @@ cli() {
         --start-from crate::Driver::llvm --start-from crate::scan::selected_driver \
         --start-from crate::scan::Options::seek --start-from crate::scan::pe_emulation \
         --start-from crate::scan::select_pe --start-from crate::scan::pe_candidate \
-        --start-from crate::scan::choose --opaque crate::scan::selected_pe_override
+        --start-from crate::scan::choose --opaque crate::scan::visible_override \
+        --start-from crate::scan::Options::selection --include bald_args_spelling::scan::gnu_cpu_hint \
+        --include bald_args_spelling::scan::joined_emulation --opaque bald_args_spelling::scan::reserved_m_option
     translate cli_common args-spelling --no-code-duplication \
         --start-from crate::scan::CommonOperand::parse --start-from crate::scan::CommonOperand::count
+    translate cli_quoting args-spelling --no-code-duplication \
+        --start-from crate::scan::ResponseQuoting::parse --start-from crate::scan::ResponseQuoting::update
+    translate cli_initial response --no-code-duplication --start-from crate::Quoting::initial
     translate elf_mode args-output-mode --no-code-duplication --include bald_args_elf \
         --start-from crate::OutputMode::select --start-from crate::OutputMode::resolve \
         --start-from crate::OutputMode::new --start-from crate::OutputMode::saw_shared
@@ -631,6 +637,11 @@ class Payload (model : outParam Type) where\n  error : Type\nvariable {σ : Type
         /^axiom slot /c\
 class Slots (model : outParam Type) where\n  lookup : Str → Grammar → Option Str\nvariable [Slots σ]\ndef slot (arg : Str) (g : Grammar) : Result (Option Str) := ok (Slots.lookup arg g)
 ' CliErrors.lean
+    grep -Fxq 'axiom bald_args_spelling.scan.reserved_m_option : Str → Result Bool' CliScan.lean
+    sed -i '
+        /^@\[rust_fun "bald_args_spelling::scan::reserved_m_option"\]$/,+1c\
+class scan.Spellings (model : outParam Type) where\n  reserved : Str → Bool\nvariable {τ : Type} [scan.Spellings τ]\ndef bald_args_spelling.scan.reserved_m_option (s : Str) := ok (scan.Spellings.reserved s)
+' CliScan.lean
     grep -Fxq 'axiom scan.operand_count : Driver → Str → Option Str → Result Std.Usize' CliScan.lean
     grep -Fxq 'axiom scan.macho_options : Slice Str → Result Bool' CliScan.lean
     sed -i '
@@ -639,10 +650,10 @@ class scan.Arity (model : outParam Type) where\n  count : Driver → Str → Opt
         /^axiom scan\.macho_options /c\
 class scan.Darwin (model : outParam Type) where\n  detect : Slice Str → Result Bool\nvariable {σ : Type} [scan.Darwin σ]\ndef scan.macho_options : Slice Str → Result Bool := scan.Darwin.detect
 ' CliScan.lean
-    grep -A1 -Fx 'axiom scan.selected_pe_override' CliScan.lean | grep -Fxq '  : ProgramDriver → Slice Str → Bool → Result (Option Str)'
+    grep -A1 -Fx 'axiom scan.visible_override' CliScan.lean | grep -Fxq '  : ProgramDriver → Slice Str → Bool → Result (Option Str)'
     sed -i '
-        /^axiom scan\.selected_pe_override$/,+1c\
-class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver → Slice Str → Bool → Result (Option Str)\nvariable {σ : Type} [scan.Emulation σ]\ndef scan.selected_pe_override : ProgramDriver → Slice Str → Bool → Result (Option Str) := scan.Emulation.resolve
+        /^axiom scan\.visible_override$/,+1c\
+class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver → Slice Str → Bool → Result (Option Str)\nvariable {σ : Type} [scan.Emulation σ]\ndef scan.visible_override : ProgramDriver → Slice Str → Bool → Result (Option Str) := scan.Emulation.resolve
 ' CliScan.lean
     grep -Fxq 'axiom bald_driver_options.scan.selected_emulation' CliParser.lean
     grep -Fq '@[rust_fun "bald_driver_options::scan::selected_emulation"]' CliParser.lean
@@ -652,10 +663,15 @@ class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver �
 class Resolve (model : outParam Type) where\n  choose : bald_driver_options.ProgramDriver → Slice Str → Bool → Result (Option Str)\nvariable {σ : Type} [Resolve σ]\ndef bald_driver_options.scan.selected_emulation := Resolve.choose
 ' CliParser.lean
 
+    # The full check already compiled IteratorStream in octets.
+    if [[ ! -f IteratorStream.olean ]]; then
+        cp "$src/IteratorStream.lean" .
+        compile IteratorStream.lean
+    fi
     for name in "${base[@]}"; do cp "$v/$name.lean" .; done
     for name in "${proofs[@]}"; do cp "$src/$name.lean" .; done
     local -a modules=("${base[@]}" "${rust[@]}" "${proofs[@]}")
-    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' IteratorStream.lean "${modules[@]/%/.lean}"; then
         echo "Unexpected assumption in CLI proofs or translated Rust" >&2
         return 1
     fi
@@ -701,29 +717,30 @@ if [[ ${2-} == --cli ]]; then
     exit 0
 fi
 
-# Run shared base modules and ULLBC control extraction up front (overlapping the
-# independent octets Lean build with control_extract) so Cargo builds workspace
-# MIR once in parallel and control.sha256 fails fast, then schedule all
-# independent proof groups in one wave (keeping planner->allocation in
-# spans_proofs and wire->backend in wire_and_backend to satisfy their imports).
-octets >"$out/wave-octets.log" 2>&1 &
-octets_pid=$!
+# The CLI proofs need IteratorStream, but none of the control graphs.
+# Keep their result visible even if another crate changes its ULLBC.
+# The independent Cargo invocations share the workspace MIR cache.
+(
+    octets
+    cli
+) >"$out/wave-setup.log" 2>&1 &
+setup_pid=$!
 # Calling control_extract on the left of || disables errexit throughout
 # the function, masking failed selectors and even digest mismatches.
 control_extract &
 extract_pid=$!
 extract_status=0
 wait "$extract_pid" || extract_status=$?
-octets_status=0
-wait "$octets_pid" || octets_status=$?
-cat "$out/wave-octets.log"
+setup_status=0
+wait "$setup_pid" || setup_status=$?
+cat "$out/wave-setup.log"
 if (( extract_status != 0 )); then
     exit "$extract_status"
 fi
-if (( octets_status != 0 )); then
-    exit "$octets_status"
+if (( setup_status != 0 )); then
+    exit "$setup_status"
 fi
 run_wave wire_and_backend plt_arch repair requirements placement merge_sections \
     archive_selection hash_index spans_proofs tls_layout provider_order \
-    retention selection movement binding script_parser cli
+    retention selection movement binding script_parser
 control_check

@@ -82,4 +82,16 @@ theorem values (s : String) (h : s.toByteArray.size ≤ Std.U32.max) :
   simp only [CliDriver.bytes, toStr, Slice.from_val, List.map_map]
   rfl
 
+theorem identical {x y : String} {hx : x.toByteArray.size ≤ Std.U32.max} {hy : y.toByteArray.size ≤ Std.U32.max} :
+    toStr x hx = toStr y hy ↔ x = y := by
+  constructor
+  · intro same
+    have encoded := congrArg (fun s : Str => (Slice.val s).map UScalar.val) same
+    simp only [values, CliDriver.bytes, bytes, List.map_inj_right (fun _ _ => UInt8.toNat.inj)] at encoded
+    apply String.toByteArray_inj.mp
+    have data : x.toByteArray.data = y.toByteArray.data := by simpa using congrArg List.toArray encoded
+    exact congrArg ByteArray.mk data
+  · rintro rfl
+    rfl
+
 end CliNumeric
