@@ -354,8 +354,7 @@ fn lld_noinhibit_exec_writes_the_output_through_a_tls_attribute_mismatch() {
 /// output past an input of the wrong machine: GNU prints "i386 architecture
 /// of input file `i3.o' is incompatible with i386:x86-64 output", LLD
 /// "warning: i3.o is incompatible with s.o", and both exit 0 with the
-/// output written. bald fails "object machine 3 (ELFCLASS32) does not match
-/// the link's architecture X86_64" in either personality.
+/// output written. Only GNU keeps the foreign code in the output.
 #[test]
 fn noinhibit_exec_writes_the_output_past_an_incompatible_input() {
     let dir = scratch_dir();
@@ -378,6 +377,104 @@ fn gnu_no_warn_mismatch_permits_a_mismatched_machine() {
     assemble(&dir, "s", START_STACK);
     assemble_for(&dir, "i386-linux-gnu", "i3", ".globl g\ng: ret\n");
     assert_links(&dir, "ld", &["s.o", "i3.o", "--no-warn-mismatch", "-o", "out"]);
+}
+
+/// CMake's LinkStatic test passes a 32-bit libm.a by path before -lm on
+/// multilib Gentoo. LLD 23 checks the members even when no symbol needs them.
+#[test]
+fn lld_checks_unextracted_archive_targets() {
+    let dir = scratch_dir();
+    assemble(&dir, "s", START_STACK);
+    assemble(&dir, "good", ".globl g\ng: ret\n");
+    assemble_for(&dir, "i386-linux-gnu", "bad", ".globl f\nf: ret\n");
+    for args in [
+        &["crs", "bad.a", "bad.o"][..],
+        &["crs", "good.a", "good.o"],
+        &["crsT", "thin.a", "bad.o"],
+        &["crs", "mixed.a", "good.o", "bad.o"],
+    ] {
+        Command::new("ar").current_dir(&dir).args(args).checked_output();
+    }
+    for args in [
+        &["s.o", "bad.a"][..],
+        &["s.o", "thin.a"],
+        &["s.o", "mixed.a"],
+        &["mixed.a"],
+        &["--threads=1", "s.o", "good.a", "bad.a"],
+        &["--threads=8", "s.o", "good.a", "--start-lib", "bad.o", "--end-lib"],
+        &["s.o", "--start-lib", "bad.o", "--end-lib"],
+        &["-r", "s.o", "bad.a"],
+        &["--no-warn-mismatch", "s.o", "bad.a"],
+    ] {
+        let out = link(&dir, "ld.lld", args);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && err.contains("bad.o") && err.contains("incompatible"), "{args:?}: {err}");
+    }
+    assert_fails(&dir, "ld.lld", &["bad.a", "s.o"]);
+    assert_links(&dir, "ld.lld", &["bad.a", "-o", "out"]);
+    assert_links(&dir, "ld.lld", &["s.o", "--start-lib", "good.o", "--end-lib", "-o", "out"]);
+    assert_links(&dir, "ld", &["s.o", "bad.a", "-o", "out"]);
+    let out = link(&dir, "ld.lld", &["--noinhibit-exec", "s.o", "bad.a", "-o", "out"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && err.contains("bad.o") && err.contains("incompatible"), "{err}");
+}
+
+#[test]
+fn lld_lazy_target_uses_elf_class_byte_order_and_ir_triple() {
+    let dir = scratch_dir();
+    assemble(&dir, "s", START_STACK);
+    assemble_for(&dir, "x86_64-linux-gnux32", "x32", ".globl g\ng: ret\n");
+    assemble_for(&dir, "aarch64-linux-gnu", "little", ".globl a\na: ret\n");
+    assemble_for(&dir, "aarch64_be-linux-gnu", "big", ".globl b\nb: ret\n");
+    let source = write_fixture(dir.join("ir.c"), "int unused(void) { return 7; }\n");
+    Command::new("clang")
+        .args(["--target=i386-linux-gnu", "-flto", "-c"])
+        .input_output(&source, dir.join("ir.o"))
+        .checked_output();
+    Command::new("llvm-ar").current_dir(&dir).args(["crs", "ir.a", "ir.o"]).checked_output();
+    for (first, member) in [("s.o", "x32.o"), ("little.o", "big.o"), ("s.o", "ir.o")] {
+        let out = link(&dir, "ld.lld", &[first, "--start-lib", member, "--end-lib"]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && err.contains(member) && err.contains("incompatible"), "{member}: {err}");
+    }
+    assert_fails(&dir, "ld.lld", &["s.o", "ir.a"]);
+    assert_links(&dir, "ld.lld", &["ir.a", "-o", "out"]);
+    assert_eq!(&std::fs::read(dir.join("out")).unwrap()[..6], b"\x7fELF\x01\x01");
+}
+
+/// LLD warns and discards incompatible inputs before archive extraction.
+/// Its first lazy input still chooses the target, even if never extracted.
+#[test]
+fn lld_noinhibit_skips_incompatible_inputs_and_preserves_the_selected_machine() {
+    let dir = scratch_dir();
+    assemble(&dir, "s", START_STACK);
+    assemble_for(&dir, "i386-linux-gnu", "i3", ".globl g\ng: ret\n");
+    Command::new("ar").current_dir(&dir).args(["crs", "lib.a", "i3.o"]).checked_output();
+    write_fixture(dir.join("script"), "OUTPUT_FORMAT(elf32-i386)\n");
+    for (args, class, start, g) in [
+        (&["s.o", "i3.o"][..], 2, true, false),
+        (&["s.o", "lib.a", "-u", "g"], 2, true, false),
+        (&["lib.a", "s.o"], 1, false, false),
+        (&["lib.a", "s.o", "-u", "g"], 1, false, true),
+        (&["--start-lib", "i3.o", "--end-lib", "s.o"], 1, false, false),
+        (&["-m", "elf_x86_64", "lib.a"], 2, false, false),
+        (&["-m", "elf_i386", "s.o", "i3.o"], 1, false, true),
+        (&["-m", "elf_x86_64", "-T", "script", "s.o", "i3.o"], 1, false, true),
+    ] {
+        let out = uncached_in(bald_as(&dir, "ld.lld"), &dir)
+            .args(["--noinhibit-exec", "-o", "out"])
+            .args(args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success() && err.contains("incompatible"), "{args:?} {err}");
+        let path = dir.join("out");
+        assert_eq!(std::fs::read(&path).unwrap()[4], class, "{args:?}");
+        let nm = Command::new("nm").args(["--defined-only", "-P"]).arg(path).checked_output();
+        let names = String::from_utf8_lossy(&nm.stdout);
+        let defined = |name| names.lines().any(|line| line.split_whitespace().next() == Some(name));
+        assert_eq!((defined("_start"), defined("g")), (start, g), "{args:?} {names}");
+    }
 }
 
 /// GNU ld 2.42 and 2.47 given no target (no `-m`, target-prefixed name or

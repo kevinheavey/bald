@@ -41,6 +41,15 @@ reference linkers and known limitations.
 
 ### Core linking
 
+- LLD checks the machine, ELF class and byte order of archive members
+  and `--start-lib` inputs even when nothing extracts them. This includes
+  LLVM bitcode with a readable target triple. A multilib build passing a
+  32-bit `libm.a` by path to a 64-bit link fails this check, even if a
+  later `-lm` finds the right library. With `--noinhibit-exec`, LLD
+  warns and drops incompatible inputs before symbol resolution. A script
+  output format takes precedence over `-m`, followed by the first target
+  in input order, including unextracted members. GNU mode checks selected
+  members.
 - In GNU mode, where GNU ld's single archive pass would leave a symbol
   undefined, bald extracts lld's choice instead (`--warn-backrefs` reports
   these), so circular dependencies link without `--start-group`.

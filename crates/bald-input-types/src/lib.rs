@@ -777,6 +777,8 @@ pub struct LtoUnit<'link> {
     pub has_object_only: bool,
 }
 
+pub mod member_target;
+
 /// Payload of `RawInput::Member`, arena-boxed for the same reason.
 pub struct MemberUnit<'link> {
     pub grouped: std::sync::atomic::AtomicBool,

@@ -45,8 +45,7 @@ not only a fix.
 - MinGW ignores `-plugin-opt=O4`.
 - Mach-O `--cs-profile-generate` is ignored for bitcode instead of refused.
 - `--use-blx` does nothing.
-- ld.lld mode accepts GNU-only `-m` emulation names and does not report
-  incompatible lazy archive members.
+- ld.lld mode accepts GNU-only `-m` emulation names.
 - GNU PE mode accepts ELF-only options without a warning.
 - The `LINK` environment variable (`LINK=/lib`) breaks the automatic `bald`
   driver. MSVC users often have `LINK` set.

@@ -15,6 +15,7 @@ bald-error.workspace = true
 bald-binary-read.workspace = true
 bald-reloc-records.workspace = true
 bald-input-origin.workspace = true
+bald-par.workspace = true
 bald-parallel-write.workspace = true
 bald-section-class.workspace = true
 bald-input-relocations.workspace = true
