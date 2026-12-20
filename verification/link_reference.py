@@ -258,6 +258,29 @@ def check(ref, producers):
         {two}: .long 8
     """)
     run("ar", "rcs", "wide.a", long_names)
+    nearby = assemble("nearby", """
+        .weak _end_,__stop,__start,__GNU_EH_FRAME_HDRx
+        .globl choose
+        choose: mov $_end_+19,%eax
+                add $__stop+1,%eax
+                add $__start+1,%eax
+                add $__GNU_EH_FRAME_HDRx+2,%eax
+                ret
+    """)
+    marker = assemble("marker", """
+        .weak __dso_handle
+        .globl choose
+        choose: mov __dso_handle(%rip),%eax
+                ret
+        .section .data.dead,"aw",@progbits
+        .weak _end
+        .quad _end
+    """)
+    supplied = assemble("supplied", """
+        .data
+        .global __dso_handle
+        __dso_handle: .long 29
+    """)
     optional = assemble("optional", """
         .weak maybe
         .global choose
@@ -337,6 +360,8 @@ def check(ref, producers):
     rejected_quote = absolute("rejected_quote", ".global", 99, 7)
     run("ar", "rcs", "quotes.a", quotation, rejected_quote)
     cases = [
+        ("nearby", 23, [start, nearby], []),
+        ("defined-marker", 29, [start, marker, supplied], ["--gc-sections"]),
         ("absolute", 87, [start, prices, quotation], []),
         ("absolute-weak", 59, [start, prices, estimate], []),
         ("absolute-override", 87, [start, prices, estimate, quotation], []),
@@ -640,7 +665,21 @@ def check(ref, producers):
     base, size = struct.unpack_from("<QQ", truncated, strings+24)
     truncated[base+size-1] = 65
     Path("no-terminator.o").write_bytes(truncated)
+    # A weak reference can still denote a nonzero, linker-provided value.
+    for spelling in ["_end", "__ehdr_start", "etext", "_DYNAMIC", "__init_array_end",
+                     "__GNU_EH_FRAME_HDR", "__start_payload", "__stop_payload"]:
+        reserved = assemble("reserved", f"""
+            .weak {spelling}
+            .globl choose
+            choose: ret
+            .data
+            .quad {spelling}
+        """)
+        run(ref, "-o", "rejected", start, reserved, failure="missing live target")
+        require(not Path("rejected").exists(), "a reserved name left an image")
+        rejected += 1
     for args, reason in [
+        ([start, marker, supplied], "missing live target"),
         ([start, prices, quotation, rejected_quote], "duplicate definition"),
         ([start, optional, missing], "unresolved symbol"),
         ([start, ask, "no-terminator.o"], "unterminated symbol name"),

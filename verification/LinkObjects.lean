@@ -1,6 +1,7 @@
 import IndexedList
 import LinkPlan
 import RelrObjects
+import LinkReserved
 
 /-! Static ELF64. Names are length-sensitive base-257 numbers, with no
 hashing. Local labels can locate an input section even when its weak
@@ -115,6 +116,9 @@ def rowKey (mode : ReadMode) (idx : Nat) (file : FileInfo) (index : Nat) (sym : 
     need (sym.binding == 1 || sym.binding == 2) "expected external binding"
     pure (key sym.name)
 
+def weakZero (sym : Symbol) :=
+  sym.binding == 2 && sym.sect == 0 && LinkReserved.ordinary sym.name
+
 def readRow (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo)
     (sec : Section) (id p : Nat) : ResultOf RelocRow := do
   let off := number b p 8
@@ -125,7 +129,7 @@ def readRow (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo)
   let addend := signed64 (number b (p+16) 8)
   let kind ← kindOf code
   need (off + kind.form.width ≤ sec.size) "out-of-section relocation"
-  return classify mode id off kind k addend (sym.binding == 2 && sym.sect == 0)
+  return classify mode id off kind k addend (weakZero sym)
 
 def coversByte (a : Site) (i : Nat) := decide (a.offset ≤ i ∧ i < a.offset + a.kind.form.width)
 

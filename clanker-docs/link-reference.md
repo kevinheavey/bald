@@ -127,7 +127,11 @@ explicit placement witness, independently of symbol table recovery.
   symbol slot named by that RELA record. There are no strong demands
   and no surviving candidates for that key. Its address and size are
   zero, with the usual addend and PC-relative arithmetic. Weak uses
-  alone never pull a provider out of an archive.
+  alone never pull a provider out of an archive. The fallback excludes
+  [reserved names](../verification/LinkReserved.lean), the frame header
+  and section boundaries. For instance, an unresolved live weak use of
+  `_end` is rejected because the linker can supply a nonzero address.
+  An explicit winner or a discarded use needs no fallback.
 * [kept_sibling](../verification/LinkPlan.lean) proves that reaching
   one member of a surviving COMDAT group retains all its selected
   siblings. [path_iff](../verification/LinkResolveTargets.lean) characterizes

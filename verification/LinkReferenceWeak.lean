@@ -47,6 +47,7 @@ theorem missing_weak (ok : prepare r = .ok j) (file : Implements j l out)
     (∃ ms p idx b f s pos sym, r.members = .ok ms ∧ p ∈ j.parts ∧
       Origin (r.regular ++ ms) p idx b f s ∧ Tables b f ∧ Rela b f s pos ∧
       f.symbols[number b (pos+12) 4]? = some sym ∧ sym.binding = 2 ∧ sym.sect = 0 ∧
+      sym.kind ≤ 2 ∧ LinkReserved.ordinary sym.name ∧
       k = key sym.name ∧ a.addend = signed64 (number b (pos+16) 8)) ∧
     memory out ((atId l a.owner).address + a.offset) a.kind.form.width =
       ((operand l 0 a).field 0).write.bytes.map some := by
@@ -57,10 +58,13 @@ theorem missing_weak (ok : prepare r = .ok j) (file : Implements j l out)
   · obtain ⟨ms,p,idx,b,f,s,pos,archive,mem,src,real,sym,row,_,_,_,name,add,flags⟩ :=
       site_origin ok live named
     rw [flags] at weak
-    simp only [Bool.and_eq_true,beq_iff_eq] at weak
+    simp only [weakZero,Bool.and_eq_true,beq_iff_eq] at weak
+    obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
+    have ordinary := ((declarations parsed).2.2.2.2 _ sym row).1.resolve_left
+      (by rw [weak.1.1]; decide)
     rw [name] at named
     exact ⟨ms,p,idx,b,f,s,pos,sym,archive,mem,src,tables src.2.1,real,row,
-      weak.1,weak.2,by simpa [weak.1] using named.symm,add⟩
+      weak.1.1,weak.1.2,ordinary.2,weak.2,by simpa [weak.1.1] using named.symm,add⟩
   · simpa [place,named,missing,operand,Operand.field,Field.width] using
       (loaded file (supported ok) live).2
 

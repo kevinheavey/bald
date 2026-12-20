@@ -18,7 +18,7 @@ structure Site where
   kind : Kind
   key : Option Nat
   addend : Int
-  /-- The RELA symbol itself is an undefined weak declaration. -/
+  /-- The RELA symbol can use zero as its unresolved weak value. -/
   weakUndef : Bool
   deriving DecidableEq, Repr
 

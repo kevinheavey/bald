@@ -20,7 +20,7 @@ def declaration (file : Nat) (f : FileInfo) (row : Nat × Symbol) : Declaration 
     if demands sym then some ⟨key sym.name,sym.binding == 2⟩ else none)
 
 def Bounds (f : FileInfo) (sym : Symbol) : Prop :=
-  (sym.binding = 0 ∨ (sym.binding = 1 ∨ sym.binding = 2) ∧ sym.name ≠ []) ∧
+  (sym.binding = 0 ∨ ((sym.binding = 1 ∨ sym.binding = 2) ∧ sym.name ≠ []) ∧ sym.kind ≤ 2) ∧
   (defines f sym → sym.other = 0 ∧ (sym.sect = shnAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size))
 
 private theorem row_exact {file f i sym d}
@@ -82,7 +82,7 @@ private theorem row_exact {file f i sym d}
     · rename_i undef
       have idx := beq_iff_eq.mp undef
       simp [pure,Except.pure] at next
-      refine ⟨?_,.inr binding,by simp [defines,idx,shnAbs]⟩
+      refine ⟨?_,.inr ⟨binding,ordinary.2⟩,by simp [defines,idx,shnAbs]⟩
       simp [declaration,defines,demands,global,idx,shnAbs,next.symm]
     · rename_i nonzero
       have idx : sym.sect ≠ 0 := by simpa using nonzero
@@ -90,7 +90,7 @@ private theorem row_exact {file f i sym d}
       · rename_i constant
         have sh : sym.sect = shnAbs := by simpa [mode] using constant
         simp [pure,Except.pure] at next
-        refine ⟨?_,.inr binding,fun _ => ⟨ordinary.1.2,.inl sh⟩⟩
+        refine ⟨?_,.inr ⟨binding,ordinary.2⟩,fun _ => ⟨ordinary.1.2,.inl sh⟩⟩
         simp [declaration,defines,demands,global,sh,shnAbs,next.symm]
       rename_i sect
       have nonabs : sym.sect ≠ shnAbs := by simpa [mode] using sect
@@ -99,7 +99,7 @@ private theorem row_exact {file f i sym d}
       obtain ⟨_,test,last⟩ := bind_read next
       have fit := of_decide_eq_true (checked test)
       simp [pure,Except.pure] at last
-      refine ⟨?_,.inr binding,fun _ => ⟨ordinary.1.2,.inr ⟨sec,member,fit⟩⟩⟩
+      refine ⟨?_,.inr ⟨binding,ordinary.2⟩,fun _ => ⟨ordinary.1.2,.inr ⟨sec,member,fit⟩⟩⟩
       simp [declaration,defines,demands,global,idx,nonabs,last.symm]
 
 private theorem read_declarations {file f rows} {xs : List (Nat × Symbol)}

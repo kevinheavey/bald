@@ -18,7 +18,7 @@ def Denotes (idx : Nat) (b : ByteArray) (f : FileInfo) (id pos : Nat) (a : Site)
     kindOf (number b (pos+8) 4) = .ok a.kind ∧
     a.key = some (if sym.binding = 0 then localKey idx index else key sym.name) ∧
     a.addend = signed64 (number b (pos+16) 8) ∧
-    a.weakUndef = (sym.binding == 2 && sym.sect == 0)
+    a.weakUndef = (weakZero sym)
 
 def Rows (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) (id : Nat) (rs : List Site) :=
   let ps := rowOffsets f s
@@ -41,7 +41,7 @@ theorem row_fields {idx b f s id pos a}
   obtain ⟨_,_,same⟩ := bind_read rest
   change Except.ok (α := RelocRow) (ε := String) (.inl
     ⟨id,number b pos 8,kind,some k,signed64 (number b (pos+16) 8),
-      sym.binding == 2 && sym.sect == 0⟩) = .ok (.inl a) at same
+      weakZero sym⟩) = .ok (.inl a) at same
   simp only [Except.ok.injEq,Sum.inl.injEq] at same
   subst a
   simp only [Denotes]
