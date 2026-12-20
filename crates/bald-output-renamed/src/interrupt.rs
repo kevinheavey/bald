@@ -63,9 +63,17 @@ pub(super) fn rename_new(from: &std::ffi::CStr, to: &std::ffi::CStr) -> bool {
     renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).is_ok()
 }
 
-// First use in a signal handler must avoid both the glibc backend's dlsym
-// and the 32-bit x86 backend's potentially allocating vDSO lookup.
-#[cfg(any(target_env = "gnu", target_arch = "x86"))]
+#[cfg(target_env = "gnu")]
+pub(super) fn rename_new(from: &std::ffi::CStr, to: &std::ffi::CStr) -> bool {
+    use nix::fcntl::{AT_FDCWD, RenameFlags, renameat2};
+    // The initial move used this glibc symbol before publishing rollback.
+    // Passing C strings lets nix use the stored paths without allocating.
+    renameat2(AT_FDCWD, from, AT_FDCWD, to, RenameFlags::RENAME_NOREPLACE).is_ok()
+}
+
+// Keep the raw syscall on other 32-bit x86 builds to avoid the first
+// rustix call's potentially allocating vDSO lookup.
+#[cfg(all(not(target_env = "gnu"), target_arch = "x86"))]
 pub(super) fn rename_new(from: &std::ffi::CStr, to: &std::ffi::CStr) -> bool {
     // SAFETY: both paths are NUL-terminated and live throughout the syscall.
     unsafe {
