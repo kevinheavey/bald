@@ -29,10 +29,10 @@ fn populated_block() -> Option<usize> {
 #[cfg(unix)]
 fn populated_block() -> Option<usize> {
     let region = Reservation::anonymous(SIZE + ARENA_ALIGNMENT)?.trim_for_arena()?;
+    region.pages().advise_arena();
     let addr = region.address();
     // SAFETY: the mapping is fresh and no worker can access it yet.
     unsafe {
-        bald_memory_advice::arena(addr.cast(), SIZE);
         for offset in (0..SIZE).step_by(4096) {
             std::ptr::write_volatile(addr.add(offset), 0);
         }

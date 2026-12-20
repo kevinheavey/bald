@@ -532,33 +532,6 @@ impl AlignArena {
         Some(bytes)
     }
 
-    /// Ask for transparent huge pages over a 2 MiB-aligned block. Linux-only:
-    /// Darwin has no `madvise` opt-in, and the alignment alone still helps.
-    #[inline]
-    #[cfg(unix)]
-    fn advise_huge(_addr: *mut libc::c_void, _size: usize) {
-        #[cfg(target_os = "linux")]
-        unsafe {
-            bald_memory_advice::arena(_addr, _size);
-        }
-    }
-
-    /// Keep a block below `huge_advice_min` on small pages even where THP is
-    /// enabled system-wide.
-    #[inline]
-    #[cfg(unix)]
-    fn advise_small(_addr: *mut u8, _size: usize) {
-        // Only THP's `always` mode backs unadvised memory with huge pages.
-        // Elsewhere the advice is a wasted syscall that splits the VMA under
-        // the exclusive mmap lock while other workers fault pages in.
-        #[cfg(target_os = "linux")]
-        if thp_always() {
-            unsafe {
-                libc::madvise(_addr.cast(), _size, libc::MADV_NOHUGEPAGE);
-            }
-        }
-    }
-
     /// mmap a zeroed block. Large blocks are 2 MiB-aligned (by over-mapping
     /// and trimming) so THP can back them. The block stays mapped until its
     /// owner is destroyed.
@@ -570,8 +543,11 @@ impl AlignArena {
         // Miri models a mapping as one allocation and cannot trim it with partial munmap.
         if cfg!(miri) || bytes < small_pages {
             if let Some(mapping) = Mapping::anonymous(bytes, 1) {
-                if !cfg!(miri) && bytes >= ARENA_ALIGNMENT {
-                    Self::advise_small(mapping.address(), bytes);
+                // Only THP's always mode backs unadvised memory with huge pages.
+                // Otherwise a VMA split takes the exclusive mmap lock for no gain.
+                #[cfg(target_os = "linux")]
+                if !cfg!(miri) && bytes >= ARENA_ALIGNMENT && thp_always() {
+                    mapping.region.pages().prefer_small();
                 }
                 let mapping = storage.retain_mapping(mapping);
                 // SAFETY: the new mapping is writable, retained and unshared.
@@ -600,7 +576,7 @@ impl AlignArena {
             return ArenaBlock { bytes: bytemuck::cast_slice_mut(&mut block.words), drops: &block.drop_head };
         };
         let region = region.trim_for_arena().unwrap_or_else(|| arena_capacity_overflow());
-        Self::advise_huge(region.address().cast(), size);
+        region.pages().advise_arena();
         let mapping = storage.retain_mapping(Mapping::from_reservation(region, 1));
         // SAFETY: the retained aligned region is fresh and writable.
         ArenaBlock {

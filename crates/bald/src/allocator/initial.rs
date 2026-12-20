@@ -1,20 +1,25 @@
-fn area() -> (*mut std::ffi::c_void, usize) {
+use bald_memory_advice::huge::Pages;
+
+fn area() -> Option<Pages<'static>> {
     unsafe extern "C" {
         fn mi_arena_area(id: std::ffi::c_int, bytes: *mut usize) -> *mut std::ffi::c_void;
     }
     let mut bytes = 0;
-    // SAFETY: mimalloc 2.3.2 arena IDs start at one. The output is writable;
-    // this process owns the allocator, which retains its first OS reservation.
-    let address = unsafe { mi_arena_area(1, &mut bytes) };
-    (address, bytes)
+    // SAFETY: mimalloc 2.3.2 arena IDs start at one. The output is writable.
+    // This process owns the allocator, which retains its first OS reservation
+    // for the process lifetime. We borrow only its backing-page policy.
+    unsafe {
+        let address = mi_arena_area(1, &mut bytes);
+        if address.is_null() || bytes == 0 {
+            return None;
+        }
+        Some(Pages::from_raw(address, bytes))
+    }
 }
 
 fn restore() {
-    let (address, bytes) = area();
-    if !address.is_null() && bytes != 0 {
-        // SAFETY: this is mimalloc's retained anonymous mapping. Advice changes
-        // backing policy without changing allocation or access rights.
-        unsafe { libc::madvise(address, bytes, libc::MADV_HUGEPAGE) };
+    if let Some(area) = area() {
+        area.prefer_huge();
     }
 }
 
@@ -27,16 +32,11 @@ pub(super) fn defer() {
     {
         return;
     }
-    let (address, bytes) = area();
-    const KEEP: usize = 2 << 20;
-    if address.is_null() || bytes <= KEEP || !(address as usize).is_multiple_of(KEEP) {
-        return;
-    }
     // Main-thread startup has already touched this huge page. Preserve it,
     // and avoid partially populated huge pages in later workers' blocks.
-    let tail = address.wrapping_byte_add(KEEP);
-    // SAFETY: the tail is page aligned and contained in the retained mapping.
-    if unsafe { libc::madvise(tail, bytes - KEEP, libc::MADV_NOHUGEPAGE) } == 0 {
+    if let Some(tail) = area().and_then(Pages::after_first_huge_page)
+        && tail.prefer_small()
+    {
         bald_memory_advice::process_heap::install(restore);
     }
 }

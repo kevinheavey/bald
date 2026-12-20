@@ -19,6 +19,20 @@ impl Reservation {
         Self::map(size, libc::PROT_READ | libc::PROT_WRITE, 0)
     }
 
+    /// A writable reservation without up-front swap commitment where supported.
+    #[inline]
+    pub fn anonymous_noreserve(size: usize) -> Option<Self> {
+        // FreeBSD removed MAP_NORESERVE and DragonFly ignores it.
+        let flags = cfg_select! {
+            any(target_os = "linux", target_os = "android", target_vendor = "apple",
+                target_os = "openbsd", target_os = "netbsd", target_os = "solaris",
+                target_os = "illumos", target_os = "haiku", target_os = "emscripten",
+                target_os = "cygwin", target_os = "l4re") => { libc::MAP_NORESERVE }
+            _ => { 0 }
+        };
+        Self::map(size, libc::PROT_READ | libc::PROT_WRITE, flags)
+    }
+
     #[cfg(target_os = "linux")]
     #[inline]
     pub fn inaccessible(size: usize) -> Option<Self> {
@@ -27,7 +41,7 @@ impl Reservation {
 
     #[inline]
     fn map(size: usize, protection: libc::c_int, flags: libc::c_int) -> Option<Self> {
-        // SAFETY: neither private constructor requests fixed placement.
+        // SAFETY: no constructor requests fixed placement.
         // A successful call gives us a fresh range of the requested size.
         let address = unsafe {
             libc::mmap(std::ptr::null_mut(), size, protection, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | flags, -1, 0)
