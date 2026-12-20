@@ -10,7 +10,8 @@
 //! `LOADADDR`, `ORIGIN`, `SEGMENT_START`, `DATA_SEGMENT_*` or another location
 //! symbol, combined with numbers through `+`/`-`, `MAX`/`MIN`, `ALIGN(x, n)`
 //! or a conditional whose branches are both locations. A difference of two
-//! locations is a number. Symbols from literals (`SIZE = 1024;`), input
+//! locations is a number, including a location defined within a section.
+//! Symbols from literals (`SIZE = 1024;`), input
 //! objects and `--defsym` keep GNU ld's reading.
 
 use bald_script_expr::{Assign, Expr};
@@ -53,19 +54,24 @@ fn locations(script: &Sections) -> [FxHashSet<Name>; 2] {
         .filter(|a| !a.is_dot() && !outside.contains(&std::ptr::from_ref(a)))
         .map(|a| a.name.as_bytes())
         .collect();
-    let between = last.keys().filter(|name| !inside.contains(*name)).map(|name| Name::from(*name)).collect();
-    let mut classes = Classes { last, outside, inside, known: FxHashMap::default() };
-    let names: Vec<&[u8]> = classes.last.keys().copied().collect();
-    [names.into_iter().filter(|name| classes.symbol(name)).map(Name::from).collect(), between]
+    // A definition inside a section never needs the location-symbol
+    // exception itself. It can still supply an address to a difference
+    // outside it, e.g. Linux's `text_size = _etext - _stext`.
+    let mut classes = Classes { last: &last, known: FxHashMap::default() };
+    let mut locations = FxHashSet::default();
+    let mut between = FxHashSet::default();
+    for &name in last.keys().filter(|name| !inside.contains(*name)) {
+        if classes.symbol(name) {
+            locations.insert(Name::from(name));
+        }
+        between.insert(Name::from(name));
+    }
+    [locations, between]
 }
 
 struct Classes<'a> {
-    /// Each name's last effective assignment.
-    last: FxHashMap<&'a [u8], &'a Assign>,
-    /// Assignments between output sections.
-    outside: FxHashSet<*const Assign>,
-    /// Names also assigned inside an output section.
-    inside: FxHashSet<&'a [u8]>,
+    /// Each name's last effective assignment, including section bodies.
+    last: &'a FxHashMap<&'a [u8], &'a Assign>,
     /// `None` while a name is being classified: a cycle is no location.
     known: FxHashMap<&'a [u8], Option<bool>>,
 }
@@ -75,9 +81,9 @@ impl<'a> Classes<'a> {
         if let Some(known) = self.known.get(name) {
             return known.unwrap_or(false);
         }
-        let Some(&assign) = self.last.get(name).filter(|_| !self.inside.contains(name)) else { return false };
+        let Some(&assign) = self.last.get(name) else { return false };
         self.known.insert(name, None);
-        let location = self.outside.contains(&std::ptr::from_ref(assign)) && self.location(&assign.expr);
+        let location = self.location(&assign.expr);
         self.known.insert(name, Some(location));
         location
     }
@@ -133,15 +139,16 @@ mod tests {
     #[test]
     fn classifies_symbols() {
         let source = "LIT = 1024;\nSHIFT = 1 << 20;\nSECTIONS {\n .a 0x1000 : { *(.a) INSIDE = .; }\n \
-                      END = .;\n PLUS = END + LIT;\n BACK = END - 4;\n LEN = END - START;\n START = ADDR(.a);\n \
+                      END = .;\n SIZE = END - INSIDE;\n ALIAS = INSIDE + 4;\n \
+                      PLUS = END + LIT;\n BACK = END - 4;\n LEN = END - START;\n START = ADDR(.a);\n \
                       FROM = LIT - END;\n BIG = MAX(END, 0x2000);\n UP = ALIGN(END, 16);\n PAGE = ALIGN(16);\n \
                       PICK = DEFINED(x) ? END : PLUS;\n MIXED = DEFINED(x) ? END : 4;\n TWICE = END * 2;\n \
                       LATE = .;\n .b : { LATE = 4; }\n LMA = LOADADDR(.a);\n}\n";
         let script = bald_script_parse::parse(source).unwrap().sections.unwrap();
-        for name in ["END", "PLUS", "BACK", "START", "BIG", "UP", "PAGE", "PICK", "LMA"] {
+        for name in ["END", "ALIAS", "PLUS", "BACK", "START", "BIG", "UP", "PAGE", "PICK", "LMA"] {
             assert!(is_location(&script, name.as_bytes()), "{name} is a location");
         }
-        for name in ["LIT", "SHIFT", "INSIDE", "LEN", "FROM", "MIXED", "TWICE", "LATE", "missing"] {
+        for name in ["LIT", "SIZE", "SHIFT", "INSIDE", "LEN", "FROM", "MIXED", "TWICE", "LATE", "missing"] {
             assert!(!is_location(&script, name.as_bytes()), "{name} is not a location");
         }
     }

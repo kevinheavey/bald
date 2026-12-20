@@ -351,6 +351,11 @@ reference linkers and known limitations.
 
 ### Linker scripts
 
+- A difference between two script locations is a length, including when
+  one location is inside an output section and the other is between
+  sections. Linux uses `text_size = _etext - _stext` in the expression
+  that advances `.` for `.orc_lookup`. Adding the section base twice would
+  inflate that table or wrap the location counter at high kernel addresses.
 - A `MEMORY` region declared twice is a warning (lld refuses). Region
   expressions depending on script symbols are unsupported in `TYPE`.
 - A script splitting RELRO into several runs gets one PT_GNU_RELRO (lld 23
