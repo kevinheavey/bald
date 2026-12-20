@@ -32,7 +32,10 @@ private def width (g : Grammar) (w : String) (next : Option String) : Nat :=
 
 private def labels : CliChoice.Names String where
   separate := "-m"
-  joined w := if w.startsWith "-m" && w != "-mllvm" then some (w.drop 2).toString else none
+  joined w :=
+    let key := (w.splitOn "=").headD ""
+    let reserved := ["-mllvm", "-map-whole-file", "-max-cache-siz", "-msvc-ltcg", "-mcpu"].contains key
+    if w.startsWith "-m" && !reserved then some (w.drop 2).toString else none
   cpu w := ["-m486", "-mips1", "-mips2", "-mips3", "-mips4", "-mips5"].contains w ||
     ["-mips32", "-mips64"].any fun base =>
       ["", "r2", "r3", "r5", "r6"].any fun suffix => w == base ++ suffix

@@ -201,7 +201,7 @@ pub fn short_with_one_dash(name: &str) -> bool {
                 | "undefined-version"
         )
     }
-    name.starts_with('l') || exactly_two_dashes(name)
+    matches!(name.as_bytes(), [b'l', ..]) || exactly_two_dashes(name)
 }
 
 /// `--demangle[=style]` or `--no-demangle`, with one dash or two: whether

@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result bald_driver_options
 open CliGroups CliDriver CliDriver.Extracted CliNumeric
 namespace CliChoice.Extracted
 
-variable {σ τ : Type} [scan.Arity σ] [scan.Spellings τ]
+variable {σ : Type} [scan.Arity σ]
 
 private def reader (o : ProgramDriver) (args : Slice Str) (fallback : Bool)
     (atHead : Driver × Std.Usize) : Result (Std.Usize × Option (scan.Selection Str)) :=
@@ -17,7 +17,7 @@ private def reader (o : ProgramDriver) (args : Slice Str) (fallback : Bool)
 private def search (args : Slice Str) (q : Driver × Std.Usize × Std.Usize) : Result (Bool × Std.Usize) :=
   scan.Options.seek args q.1 q.2.1 q.2.2
 
-@[instance_reducible] def engine : scan.Emulation (σ × τ) where
+@[instance_reducible] def engine : scan.Emulation σ where
   resolve o args fallback := scan.choose (BuiltinFn _ _) (BuiltinFn _ _) o (Slice.len args) fallback
     (reader o args fallback) (search args)
 
@@ -30,7 +30,7 @@ variable (o : Origin) (fallback : Target) (ws : List String) (word : String → 
 
 include full sep tables edges in
 theorem traversal :
-    let _ : scan.Emulation (σ × τ) := engine
+    let _ : scan.Emulation σ := engine
     scan.visible_override (origin o) args fallback.isPe = ok (win o fallback word ws width) := by
   exact select (BuiltinFn _ _) (reader (origin o) args fallback.isPe) (BuiltinFn _ _) (search args)
     o fallback.isPe ws word args full sep width tables edges (fun _ _ => rfl) (fun _ _ _ => rfl)
@@ -39,14 +39,14 @@ include full sep tables edges in
 /-- The parser and the early PE scan both implement the unfiltered
 history specification, including when no full traversal is needed. -/
 theorem resolve :
-    let _ : scan.Emulation (σ × τ) := engine
-    let _ : bald_args_pe_gnu.Resolve (σ × τ) := common
+    let _ : scan.Emulation σ := engine
+    let _ : bald_args_pe_gnu.Resolve σ := common
     let t := outcome o fallback (win o fallback word ws width)
     scan.select_pe (origin o) args fallback.isPe = ok t.isPe ∧
     (personality fallback).overridden (program o) args = ok (personality t) ∧
     (personality t).is_pe = ok t.isPe := by
-  let _ : scan.Emulation (σ × τ) := engine
-  let _ : bald_args_pe_gnu.Resolve (σ × τ) := common
+  let _ : scan.Emulation σ := engine
+  let _ : bald_args_pe_gnu.Resolve σ := common
   let winner := win o fallback word ws width
   let quick := (ws.map word).any (possible o fallback.isPe)
   let visible := if quick then winner else none

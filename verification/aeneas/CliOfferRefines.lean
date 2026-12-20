@@ -2,7 +2,7 @@ import CliNamesRefines
 import CliReaderRefines
 
 /-! Connect the extracted single-group decision to the selector history.
-The long-option exclusion predicate is supplied by the spelling tables. An option's values have already been partitioned. -/
+An option's values have already been partitioned. -/
 open Aeneas Aeneas.Std Result bald_driver_options
 open CliGroups CliDriver CliDriver.Extracted CliNumeric
 namespace CliChoice.Extracted
@@ -10,7 +10,7 @@ namespace CliChoice.Extracted
 set_option maxHeartbeats 1800000
 attribute [local implicit_reducible] Str
 
-variable {σ τ : Type} [scan.Arity σ] [scan.Spellings τ]
+variable {σ : Type} [scan.Arity σ]
 
 def label : Option Str → scan.EmulationOption
   | some s => .Named s

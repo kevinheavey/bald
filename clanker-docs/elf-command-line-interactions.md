@@ -699,7 +699,7 @@ The probe never opens an object or invokes a linker.
   `--threads`, `-threads`, GNU/native `-G`, `--` and inert words. It proves operand shielding, stopping,
   first vs last selector rules and precedence over supplied defaults.
   [Driver replay](../verification/cli_driver_probe.rs) checks the groups
-  and the result of `ParserDriver::select` for 48,880 cases. It compares
+  and the result of `ParserDriver::select` for 49,880 cases. It compares
   the early PE decision with the parser too. Cases include executable
   names, PE defaults, environment strings, a single or doubled `gld`
   prefix, missing operands and numeric lookahead with UTF-8 suffixes.
@@ -708,7 +708,7 @@ The probe never opens an object or invokes a linker.
   grammars. It checks membership at the selector's original position in
   the destination partition. Replay covers differing widths for `-heap`,
   `-G`, `--stack` and `--shuffle-sections`, plus `-mllvm`, every GNU CPU
-  hint, near misses and non-ASCII names.
+  hint, abbreviated long names with joined values, near misses and non-ASCII names.
   It checks the startup quoting decision when no default is supplied.
   Darwin markers are outside the selector replay.
 * [Information requests](../verification/CliInfo.lean) specify GNU’s first
@@ -807,6 +807,12 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   argument list. [Classification](../verification/aeneas/CliOfferRefines.lean)
   uses the extracted reader and group classifier. It checks missing and
   separate values, joined spellings and all sixteen GNU CPU hints.
+  [Spelling exclusions](../verification/aeneas/CliReservedRefines.lean)
+  checks the generated single-dash table, the long names and the
+  two-dash exceptions against explicit lists. Lookup stops at the first
+  `=`, even with UTF-8 in the name or value. Thus `-mllvm=x` keeps its
+  long-option meaning, while `-mri-script=x` supplies a target name
+  because the script option requires two dashes.
   [Provenance](../verification/CliSource.lean) traces a winning name back
   to an argument or the suffix of a joined argument.
 * [Shared startup options](../verification/aeneas/CliCommonRefines.lean)
@@ -901,8 +907,8 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
 These proofs cover individual decisions and specified compositions.
 The check preserves the translated Rust bodies and parameterizes external
 types for paths, input kinds, native argv and errors. It takes spelling-to-slot
-lookup, full arity tables, long-option exclusions for joined `-m` words
-and the Darwin marker scan as parameters. The combined proof explicitly
+lookup, full arity tables and the Darwin marker scan as parameters.
+The combined proof explicitly
 supplies the small adapter that closes the two extracted callbacks over
 argv and connects the parser to the extracted selector. The adapter itself,
 top-level dispatch, program-name and environment lookup, full response-file

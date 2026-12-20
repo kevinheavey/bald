@@ -13,9 +13,15 @@ pub fn joined_emulation(arg: &str) -> Option<&str> {
     (!reserved_m_option(arg)).then_some(arg.split_at(2).1)
 }
 
+fn before_equals(name: &str) -> &str {
+    match name.as_bytes().iter().position(|&byte| byte == b'=') {
+        Some(at) => name.split_at(at).0,
+        None => name,
+    }
+}
+
 fn reserved_m_option(arg: &str) -> bool {
-    let option = arg.split('=').next().unwrap_or(arg);
-    let name = &option[1..];
+    let name = before_equals(arg.split_at(1).1);
     super::m_single_or_prefix(name) || super::m_long(name) && !super::short_with_one_dash(name)
 }
 

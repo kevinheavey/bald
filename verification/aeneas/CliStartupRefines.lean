@@ -44,8 +44,6 @@ def coff : Driver → Bool
 def argsOf (ws : List String) (fits : ws.length ≤ Std.Usize.max) : Slice Str :=
   .from (ws.map word) (by simpa using fits)
 
-variable {τ : Type} [scan.Spellings τ]
-
 /-- The selected target determines the grammar used to skip operands.
 In particular a GNU PE option can own a quoting word that the initial
 GNU grammar would have treated as a separate flag. -/
@@ -55,8 +53,8 @@ theorem decide (o : Origin) (fallback : Target) (ws : List String)
     (darwin hostWindows msvc explicit gnu : Bool) (extra : String → Bool) :
     let _ : scan.Arity Unit := ⟨fun d w v => ok (table d w v)⟩
     let _ : scan.Darwin Unit := ⟨fun _ => ok darwin⟩
-    let _ : scan.Emulation (Unit × τ) := engine
-    let _ : bald_args_pe_gnu.Resolve (Unit × τ) := common
+    let _ : scan.Emulation Unit := engine
+    let _ : bald_args_pe_gnu.Resolve Unit := common
     let args := argsOf ws fits
     let t := outcome o fallback (win o fallback word ws (width table ∘ driver))
     let d := driver (grammar o t.isPe darwin)
@@ -73,8 +71,8 @@ theorem decide (o : Origin) (fallback : Target) (ws : List String)
         ok (d, (CliQuote.initial hostWindows msvc explicit gnu mode).map syntaxOf id) := by
   let _ : scan.Arity Unit := ⟨fun d w v => ok (table d w v)⟩
   let _ : scan.Darwin Unit := ⟨fun _ => ok darwin⟩
-  let _ : scan.Emulation (Unit × τ) := engine
-  let _ : bald_args_pe_gnu.Resolve (Unit × τ) := common
+  let _ : scan.Emulation Unit := engine
+  let _ : bald_args_pe_gnu.Resolve Unit := common
   let args := argsOf ws fits
   have all : ∀ w ∈ ws, wordOK word w := fun w mem => ⟨valid w mem, represents w (valid w mem)⟩
   have heq : args.val = ws.map word := by simp [args, argsOf]

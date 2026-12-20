@@ -72,7 +72,11 @@ def driver_cases():
 
     cpu = ("-m486", *(f"-mips{n}" for n in range(1, 6)),
            *(f"-mips{bits}{rev}" for bits in (32, 64) for rev in ("", "r2", "r3", "r5", "r6")))
-    for word in (*cpu, "-mips32r4", "-mips64r1", "-mips6", "-mλ", "-m😀", "-m=gldi386pe"):
+    # A recognized long name keeps its role with a joined value.
+    # mri-script needs two dashes and is still an emulation with one.
+    long_m = ("-mllvm=λ", "-mllvm==", "-map-whole-file=all", "-max-cache-siz=1", "-msvc-ltcg=x",
+              "-mcpu=", "-mri-script=x", "-mllvmλ=x", "-mλ=😀", "-mips1=2")
+    for word in (*cpu, *long_m, "-mips32r4", "-mips64r1", "-mips6", "-mλ", "-m😀", "-m=gldi386pe"):
         yield (word,)
         yield ("-m", "i386pep", word)
         yield ("-m", "i386pe", "-o", word)

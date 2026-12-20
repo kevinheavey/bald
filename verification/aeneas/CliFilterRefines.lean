@@ -37,8 +37,6 @@ private theorem direct (o : Origin) (v : Str) (hit : (classify (stripGld o v)).i
     · rfl
   simpa [possible, same] using hit
 
-variable {τ : Type} [scan.Spellings τ]
-
 def win (o : Origin) (fallback : Target) (word : String → Str) (ws : List String)
     (width : Grammar → Arity) : Option Str :=
   let group := ballot names (fun v => (classify (stripGld o v)).isPe) fallback.isPe word

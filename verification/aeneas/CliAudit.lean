@@ -27,6 +27,8 @@ run_cmd do
       ``CliChoice.Extracted.groups, ``CliChoice.Extracted.selected,
       ``CliChoice.missing, ``CliChoice.separate, ``CliChoice.no_joined, ``CliChoice.skip_cpu,
       ``CliChoice.offered, ``CliChoice.source, ``CliDriver.Extracted.check, ``CliDriver.Extracted.gate,
+      ``CliChoice.Extracted.single_option, ``CliChoice.Extracted.long_option, ``CliChoice.Extracted.one_dash,
+      ``CliChoice.Extracted.first_equals, ``CliChoice.Extracted.exclusions,
       ``CliChoice.Extracted.cpu, ``CliChoice.Extracted.joined, ``CliChoice.Extracted.from_group,
       ``CliChoice.Extracted.one_group, ``CliChoice.Extracted.select, ``CliChoice.Extracted.input,
       ``CliChoice.Extracted.eligible, ``CliChoice.Extracted.safe,

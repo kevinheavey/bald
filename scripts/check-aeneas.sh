@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=9ed395e36a5a518f39f97bfd4bfcfa6921e64ed5
+pin=fc6dd0bafff30f6071465d21993615617349750b
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -623,7 +623,7 @@ cli() {
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliDeferredRefines CliSwitchRefines
         CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines
         CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
-        CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliNamesRefines CliOfferRefines
+        CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
         CliFilterRefines CliResolveRefines CliQuoteRefines CliStartupRefines CliInfoRefines CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --opaque crate::scan::operand_count --opaque crate::scan::macho_options \
@@ -634,7 +634,10 @@ cli() {
         --start-from crate::scan::select_pe --start-from crate::scan::pe_candidate \
         --start-from crate::scan::choose --opaque crate::scan::visible_override \
         --start-from crate::scan::Options::selection --include bald_args_spelling::scan::gnu_cpu_hint \
-        --include bald_args_spelling::scan::joined_emulation --opaque bald_args_spelling::scan::reserved_m_option
+        --include bald_args_spelling::scan::joined_emulation \
+        --include bald_args_spelling::scan::reserved_m_option --include bald_args_spelling::scan::before_equals \
+        --include bald_args_spelling::m_single_or_prefix --include bald_args_spelling::m_long \
+        --include bald_args_spelling::short_with_one_dash
     translate cli_common args-spelling --no-code-duplication \
         --start-from crate::scan::CommonOperand::parse --start-from crate::scan::CommonOperand::count
     translate cli_quoting args-spelling --no-code-duplication \
@@ -695,11 +698,6 @@ class Payload (model : outParam Type) where\n  error : Type\nvariable {σ : Type
         /^axiom slot /c\
 class Slots (model : outParam Type) where\n  lookup : Str → Grammar → Option Str\nvariable [Slots σ]\ndef slot (arg : Str) (g : Grammar) : Result (Option Str) := ok (Slots.lookup arg g)
 ' CliErrors.lean
-    grep -Fxq 'axiom bald_args_spelling.scan.reserved_m_option : Str → Result Bool' CliScan.lean
-    sed -i '
-        /^@\[rust_fun "bald_args_spelling::scan::reserved_m_option"\]$/,+1c\
-class scan.Spellings (model : outParam Type) where\n  reserved : Str → Bool\nvariable {τ : Type} [scan.Spellings τ]\ndef bald_args_spelling.scan.reserved_m_option (s : Str) := ok (scan.Spellings.reserved s)
-' CliScan.lean
     grep -Fxq 'axiom scan.operand_count : Driver → Str → Option Str → Result Std.Usize' CliScan.lean
     grep -Fxq 'axiom scan.macho_options : Slice Str → Result Bool' CliScan.lean
     sed -i '
@@ -708,9 +706,9 @@ class scan.Arity (model : outParam Type) where\n  count : Driver → Str → Opt
         /^axiom scan\.macho_options /c\
 class scan.Darwin (model : outParam Type) where\n  detect : Slice Str → Result Bool\nvariable {σ : Type} [scan.Darwin σ]\ndef scan.macho_options : Slice Str → Result Bool := scan.Darwin.detect
 ' CliScan.lean
-    grep -A1 -Fx 'axiom scan.visible_override' CliScan.lean | grep -Fxq '  : ProgramDriver → Slice Str → Bool → Result (Option Str)'
+    grep -Fxq 'axiom scan.visible_override : ProgramDriver → Slice Str → Bool → Result (Option Str)' CliScan.lean
     sed -i '
-        /^axiom scan\.visible_override$/,+1c\
+        /^axiom scan\.visible_override /c\
 class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver → Slice Str → Bool → Result (Option Str)\nvariable {σ : Type} [scan.Emulation σ]\ndef scan.visible_override : ProgramDriver → Slice Str → Bool → Result (Option Str) := scan.Emulation.resolve
 ' CliScan.lean
     grep -Fxq 'axiom bald_driver_options.scan.selected_emulation' CliParser.lean
