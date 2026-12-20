@@ -82,7 +82,7 @@ theorem table (s : Slice Std.U8) :
       simp [decode.Cursor.Insts.CoreDefaultDefault.default]
     simp [first, init, numbers]
     rcases read none a (numbers xs) with ⟨bad, reject⟩ |
-      ⟨base, bits, cursor, n, good, _, _, _, singleton, accepted⟩
+      ⟨base, bits, cursor, n, good, _, _, _, _, singleton, accepted⟩
     · left
       refine ⟨none, ?_, by rw [show cursorVal none = none from rfl] at reject; exact reject.symm, by simp⟩
       simp [bad]

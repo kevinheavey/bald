@@ -1,6 +1,7 @@
 import BaldElfRelr.Funs
 import Layout
 import RelrWriter
+import Flip
 
 /-! Observations of the generated functions on concrete counterexamples.
 The runner checks these on both the clean translation and one edit at a time. -/
@@ -49,3 +50,22 @@ private def observeWords (r : Result (alloc.vec.Vec Std.U64 × Slice Std.U64)) :
 def ELF1 := observeWords
   (bald_elf_relr.encode (Slice.from [0#u64, 4#u64, 128#u64] (by scalar_tac)) .Four)
 def ELF2 := observeWords (encode_auth (Slice.from [0#u64, 8#u64, 10#u64] (by scalar_tac)))
+
+-- Swapping the first field must leave the suffix untouched.
+def X76 : Option (List Nat) :=
+  let bytes := Slice.from [1#u8, 2#u8, 3#u8, 4#u8, 5#u8] (by scalar_tac)
+  match (flip.flip 4#usize bytes).match with
+  | .ok out => some (out.val.map UScalar.val)
+  | _ => none
+
+-- The second bit denotes the site one ELF64 word beyond the base.
+def X77 : Option Nat :=
+  let it : decode.Bitmap := ⟨4096#u64, 2#u64⟩
+  match (decode.Bitmap.Insts.CoreIterTraitsIteratorIteratorU64.next it).match with
+  | .ok (some place, _) => some place.val
+  | _ => none
+
+def X80 : Option (List Nat) :=
+  match (sites.SortedSites.sort (Slice.from [16#u64, 8#u64] (by scalar_tac))).match with
+  | .ok (a, _) => some (a.val.map UScalar.val)
+  | _ => none

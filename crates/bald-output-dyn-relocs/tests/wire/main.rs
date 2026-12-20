@@ -181,38 +181,5 @@ fn invariant<const W: u64>(s: &Stream, query: u64, big: bool) -> bool {
                 && (s.mask >> (((q - s.base) / stride) & 63)) & 1 == 1))
 }
 
-// Base, arbitrary inductive step, and observation at end of input.
-// The unwind bound is for one word and the singleton literal scan.
-fn stream<const W: u64>() -> Stream {
-    let (query, big): (u64, bool) = kani::any();
-    kani::assume(W == 8 || query <= u64::from(u32::MAX));
-    assert!(invariant::<W>(&Stream::default(), query, big));
-    let mut s: Stream = kani::any();
-    kani::assume(invariant::<W>(&s, query, big));
-    if s.sealed == 1 {
-        assert!(s.seen == s.visits);
-        assert!(s.words - s.padding <= s.consumed);
-    }
-    s.step::<W>(query, big, kani::any());
-    assert!(invariant::<W>(&s, query, big));
-    kani::cover!(s.words > 65535 && s.sealed == 1 && s.visits == 1, "long table hits");
-    kani::cover!(s.padding > 1 && s.visits == 0 && s.words > s.padding, "padded table misses");
-    kani::cover!(s.retry == 1 && s.held == query, "refused site survives a flush");
-    s
-}
-
-#[kani::proof]
-#[kani::unwind(10)]
-fn elf64_stream_visits_exactly_the_input_sites() {
-    let s = stream::<8>();
-    kani::cover!(s.rejected == 1 && s.base > u128::from(u64::MAX) && s.visits == 1, "cursor overflow after a hit");
-}
-
-#[kani::proof]
-#[kani::unwind(10)]
-fn elf32_stream_visits_exactly_the_input_sites() {
-    stream::<4>();
-}
-
 mod history;
 mod ranks;

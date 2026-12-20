@@ -34,9 +34,11 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 
 The [RELR suite](relr-rust-encode.md) runs with
 `scripts/check-relr-aeneas.sh /path/to/aeneas`. It carries ELF1 and ELF2
-from the [roadmap](kani-roadmap.md) and X01, X02, X04, X05 and X68 from
-the composition catalog. Both Rust encoders now have loader proofs for
-arbitrary input lengths. The [mutation cases](../scripts/relr-aeneas-mutations.tsv)
+from the [roadmap](kani-roadmap.md) and X01, X02, X04, X05, X68, X76,
+X77 and X80 from the composition catalog. Both Rust encoders have loader
+proofs for arbitrary input lengths. The ordinary encoder proof follows
+the written section through the optional target byte swap.
+The [mutation cases](../scripts/relr-aeneas-mutations.tsv)
 keep their IDs and Rust edits. A failed translation or an unrelated
 compiler error does not count as detecting the intended fault. Native
 tests continue to exercise the surrounding Rust interfaces.
@@ -99,8 +101,8 @@ tests continue to exercise the surrounding Rust interfaces.
   sum and the GNU and LLD iterator chains from the compiled writer.
 * [Relocation records](dyn-wire.md) prove both ELF32 conversions,
   including the first failing field, record stride and architecture
-  accessors for all 21 targets. The caller checks cover cursor updates,
-  implicit addends and byte swapping.
+  accessors for the 21 loader fixtures, AMDGPU and x32. The caller checks
+  cover cursor updates, implicit addends and byte swapping.
 * [Section merging](dyn-merge.md) proves the prefix test, incremental
   slot arithmetic and trap exclusions. Lean also checks section name and
   rank switches, canonical byte strings, ordering, padding and placement.

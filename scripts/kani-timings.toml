@@ -52,7 +52,7 @@ bald-input-format = 70
 bald-layout-dyn-gnu-order = 155
 # Follow-ups measured with Kani 0.68 on a shared four-core host.
 bald-pdb-msf = 80
-# Includes RELR stream, publication, rank and writer checks (X76–X80, X82, X94, X128–X132).
+# Includes RELR publication and writer checks (X78–X79, X82, X94, X128–X132).
 # Mean of 49653928728, 49661498055 and 49670538548, scaled by the combined
 # local time ratio for four workers instead of two (379 / 632).
 bald-output-dyn-relocs = 155
@@ -304,7 +304,6 @@ disjoint_patch_preview_matches_application_and_fresh_bytes = 300
 drain_after_first_claim_error = 10
 driver_roots_respect_definition_and_input_kind = 75
 elf32_history_loads_the_last_published_value = 80
-elf64_stream_visits_exactly_the_input_sites = 45
 exchange_or_fallback_publishes_once_and_cleans_up = 5
 fallback_and_explicit_widths_stay_within_budget = 5
 indexed_llvm_keeps_the_list_and_selects_regular_output = 30
@@ -411,7 +410,6 @@ disjoint_repairs_agree_with_ownership = 80
 disp32_wraps_before_addend_but_addr32nb_checks_both = 10
 each_archive_save_preserves_the_prior_record_and_earlier_log = 20
 earliest_numbered_section = 15
-elf32_stream_visits_exactly_the_input_sites = 25
 elf64_history_loads_the_last_published_value = 90
 empty_first_matches_the_wire_image = 10
 empty_group_preserves_each_fragment_and_shard = 60

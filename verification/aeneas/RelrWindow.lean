@@ -263,7 +263,7 @@ theorem sort (s : Slice Std.U64) :
   unfold sites.SortedSites.sort
   apply WP.spec_bind (core.slice.Slice.sort_unstable_u64.spec s)
   intro out post
-  exact (WP.spec_ok _).mpr ⟨rfl, post⟩
+  simp [WP.spec_ok, post.1, post.2]
 
 #print axioms pending
 #print axioms sort

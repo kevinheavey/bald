@@ -29,3 +29,24 @@ fn auth_sorts_and_starts_a_new_literal_on_a_residue_change() {
     assert_eq!(encode_auth(&mut [last; 3]), [last]);
     assert_eq!(encode_auth(&mut [last - 8, last, last]), [last - 8, 3]);
 }
+
+#[test]
+fn long_descending_table_keeps_each_distinct_site_once() {
+    // A gap wider than either bitmap forces a literal at each new site.
+    let expected: Vec<u64> = (0..=65536).map(|i| i * 1024).collect();
+    for size in [WordSize::Four, WordSize::Eight] {
+        let mut sites: Vec<_> = expected.iter().rev().copied().collect();
+        sites.push(expected[32768]);
+        assert_eq!(encode(&mut sites, size), expected);
+        assert_eq!(&sites[32767..32771], &[expected[32767], expected[32768], expected[32768], expected[32769]]);
+    }
+}
+
+#[test]
+fn ordinary_encoder_retries_the_refused_site_after_flushing() {
+    for (size, step) in [(WordSize::Four, 4), (WordSize::Eight, 8)] {
+        assert_eq!(encode(&mut [step + 2, step, 0], size), [0, 3, step + 2]);
+    }
+    let last = u64::MAX - 1;
+    assert_eq!(encode(&mut [last, last - 8, last], WordSize::Eight), [last - 8, 3]);
+}

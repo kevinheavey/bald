@@ -164,13 +164,30 @@ Lean 4.12 proofs above.
   `settledLoader` guarantees publication. At any load bias the loader
   visits each distinct site once and agrees with fresh relocation.
   Both four- and eight-byte output are little-endian.
+* [RelrEndian](../verification/aeneas/RelrEndian.lean) proves X76 and X77
+  for both word sizes and byte orders. The extracted `flip` reverses one
+  field and the `words` loop updates each complete field through
+  `as_chunks_mut`. The proof composes the actual section bytes, including
+  padding, with this pass. For every query the loader visits it once if
+  present and zero times otherwise. The loaded value agrees with fresh
+  relocation for every bias. The caller selects the width and byte order.
+  Parallel scheduling of disjoint word-aligned blocks remains external.
+* [RelrCursor](../verification/aeneas/RelrCursor.lean) checks the separate
+  ELF64 little-endian incremental reader on an arbitrary word. `visitWord`
+  proves that a rejected read preserves the cursor and that a successful
+  read yields the exact origin, mask, next cursor and sequence of addresses.
+* [RelrRanks](../verification/aeneas/RelrRanks.lean) proves X80. Swapping
+  two neighbors anywhere in the input preserves the number of sites below
+  and through a query. Those counts in the original slice determine the
+  relation of every sorted element to the query, including duplicates.
 
-After checking the clean proofs, the script replays the seven original
+After checking the clean proofs, the script replays the ten original
 [Rust edits](../scripts/relr-aeneas-mutations.tsv) in isolated temporary
 directories. [Concrete observations](../verification/aeneas/RelrFaults.lean)
 check both the baseline and each expected wrong result. Each mutant must
-translate, compile and leave a goal unsolved in the corresponding encoder,
-writer or settlement proof. ELF1 gives a bitmap an extra slot and produces
+translate, compile and leave a goal unsolved in the targeted proof.
+X76 clears a field, X77 uses a four-byte stride in the ELF64 reader and
+X80 overwrites the first sorted site. ELF1 gives a bitmap an extra slot and produces
 a word that exceeds 32 bits. ELF2 removes the divisibility test and loses
 address 10 from `[0, 8, 10]`. Both overflow modes run the entire check.
 

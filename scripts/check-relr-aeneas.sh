@@ -71,6 +71,12 @@ RS
     sed -n '/^    let Some(relr_sec) = dynamic.relr_dyn_sec/,/^}/p' "$src"
 } > relr_writer.rs
 
+# Extract the actual in-place field operation and the complete-word loop
+# used in each batch. The parallel scheduler stays outside the translation.
+sed -n '/^fn flip<const N: usize>(/,/^}/p; /^    fn words<const N: usize>(/,/^    }$/p' \
+    "$root/crates/bald-elf-byteorder/src/lib.rs" |
+    sed -E 's/^    fn words/pub fn words/;s/^fn flip/pub fn flip/' > flip.rs
+
 # Keep the actual ELF target classification and EntrySize constructor. Only
 # the compile-time layout assertions and Kani-only helpers are excluded.
 {
@@ -518,7 +524,7 @@ check_faults() {
     local catalog="$root/scripts/relr-aeneas-mutations.tsv" baseline=$PWD
     local id crate before after clean mutant module proof lemma lines ids source
     ids=$(awk -F '\t' 'NR > 1 { if (NF != 6 || $5 == $6) exit 1; print $1 }' "$catalog")
-    if [[ $ids != $'X01\nX02\nX04\nX05\nX68\nELF1\nELF2' ]]; then
+    if [[ $ids != $'X01\nX02\nX04\nX05\nX68\nX76\nX77\nX80\nELF1\nELF2' ]]; then
         echo "Missing or unexpected RELR mutation in $catalog" >&2
         exit 1
     fi
@@ -529,6 +535,9 @@ check_faults() {
         case "$crate" in
             layout) module=Layout; proof=RelrLayout; lemma=settlePayload ;;
             relr_writer) module=RelrWriter; proof=RelrWrite; lemma=emitBytes ;;
+            flip) module=Flip; proof=RelrEndian; lemma=flipWord ;;
+            encoder/decode.rs) proof=RelrBits; lemma=next ;;
+            encoder/sites.rs) proof=RelrWindow; lemma=sort ;;
             encoder/window.rs) proof=RelrWindow; lemma=bitmap ;;
             encoder/lib.rs) proof=RelrAuthWindow; lemma=accept ;;
             *) echo "Unknown mutation target $crate" >&2; exit 1 ;;
@@ -538,7 +547,7 @@ check_faults() {
         cd "$baseline/$id"
         export LEAN_PATH="$PWD:$baseline:$out:$libs"
         if [[ $crate == encoder/* ]]; then
-            cp -R "$root/crates/bald-elf-relr/src" encoder
+            cp -R "$out/encoder" encoder
             source="$PWD/$crate"
         else
             cp "$out/$crate.rs" .
@@ -554,9 +563,9 @@ if text.count(before) != 1 or before == after:
 Path(source).write_text(text.replace(before, after))
 PYTHON
         if [[ $crate == encoder/* ]]; then
-            # Extract the same two public entry points without the unrelated
-            # incremental reader. Neither encoder needs external declarations.
-            translate_encoder "$PWD/encoder" --start-from crate::encode --start-from crate::encode_auth
+            # Limit re-extraction to the two encoders and the bitmap reader.
+            translate_encoder "$PWD/encoder" --start-from crate::encode --start-from crate::encode_auth \
+                --start-from crate::decode::decode
             for module in Types Funs; do
                 "$lean" -DwarningAsError=true -o "BaldElfRelr/$module.olean" "BaldElfRelr/$module.lean"
             done
@@ -588,11 +597,11 @@ check_mode() {
     mkdir "$out/$mode"
     cd "$out/$mode"
     export LEAN_PATH="$PWD:$out:$libs"
-    # layout and relr_writer are independent of BaldElfRelr; extract and compile them
-    # concurrently with the main BaldElfRelr Charon/Aeneas/Lean pipeline.
+    # Extract the independent helpers alongside the encoder and editor.
     (
         extract layout Layout
         extract relr_writer RelrWriter
+        extract flip Flip
     ) &
     aux_pid=$!
     translate_encoder "$out/encoder"
@@ -623,7 +632,7 @@ check_mode() {
     local -a relr_mods=(
         RelrWindow RelrEncoderCommon RelrEncode RelrAuthWindow RelrAuth RelrLoader RelrShape
         RelrLayout RelrSettlement RelrWrite RelrOctets RelrFile RelrPublish RelrPairs RelrLoad
-        RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen
+        RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen RelrEndian RelrRanks
         RelrLookup RelrImage RelrCollect RelrRelatives
         RelrFields RelrHeaders RelrProgramBounds RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint
         RelrEditBytes RelrEditPublish RelrEditFinish RelrEditRoute RelrEditLoop RelrEdit RelrEditRestart
@@ -647,6 +656,7 @@ check_mode() {
         Auth.accept Auth.fill Auth.advance Auth.encodeSites ordinaryLoader authLoader settleTable \
         settleAbsent settleReservation borrowedTable maximumTable emptyAfterRetry retryBitmap pairSection \
         writeStep writeAll admission skipped writeFile onePass publication readPublished settledLoader \
+        flipWord swapTable stream exchange sortRanks Reader.visitWord \
         decodeTotal decodeExact decodeSpec decodeBudget decodePeakAttained decodePublished \
         tableLookup relativeRecords restartTable restartRecords checkpointTable rewriteTable restartEdit rewriteFile replayEdits \
         mappedBounds arrayBounds elfIdentity orderedRows encodeRow residualWrites mappedStore sectionBounds \

@@ -12,13 +12,13 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 81 harnesses with 374 goals. Native
+goals. The current Kani catalog covers 78 harnesses with 364 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
 
-X01, X02, X04, X05 and X68 moved to [Lean over Rust extracted by
-Aeneas](relr-rust-encode.md). Their numbers and the five original Rust
+X01, X02, X04, X05, X68, X76, X77 and X80 moved to
+[Lean over Rust extracted by Aeneas](relr-rust-encode.md). Their IDs and eight Rust
 edits live in the [RELR mutation catalog](../scripts/relr-aeneas-mutations.tsv).
 Run `scripts/check-relr-aeneas.sh /path/to/aeneas` for both overflow
 modes. The native replays still exercise the original Rust interfaces.
@@ -62,23 +62,28 @@ or exchange the two dynamic destinations.
 
 ### Induction across words and publications
 
-X76 and X77 check the [stream invariant](../crates/bald-output-dyn-relocs/tests/wire/main.rs)
-at both widths. A watched address is absent, pending in the bitmap or
-already visited exactly once. X78 and X79 carry that relation through
+X76 and X77 prove that [published bytes](../verification/aeneas/RelrEndian.lean)
+in either byte order give exactly one loader visit per distinct input site.
+The [ELF64 cursor](../verification/aeneas/RelrCursor.lean) proof covers
+every word and prior cursor, including rejection without advancing.
+X78 and X79 carry the stream invariant through
 [publication](../crates/bald-output-dyn-relocs/tests/wire/history.rs).
 Both widths cover full placement attempts. Only little-endian ELF64
 takes the incremental path. Both derive membership and padding at
 publication from the accumulated sites and the initial reservation.
 
-X80 tracks how many sites are below and at or below the watched address.
-Adjacent exchanges preserve both counts. A companion proof classifies
-every position of a sorted prefix. This uses the standard library's
-sorted-permutation contract. X81 compares the production paired scan to
+[X80](../verification/aeneas/RelrRanks.lean) counts sites below and at
+or below the watched address. Adjacent exchanges preserve both counts.
+The extracted sort constructor preserves these ranks and they classify
+every output position under the standard library's sorted-permutation
+contract.
+
+X81 compares the production paired scan to
 two single-site steps at an arbitrary offset, with an existing bitmap.
 X82 checks the effect of one store on an arbitrary file byte after
 any valid prefix. X94 checks the [production writer loop](../crates/bald-output-dyn-relocs/src/lib.rs)
 over an arbitrary checked reservation. Each slot is written once in
-order. The observed word agrees with the isolated slot used by X76–X79
+order. The observed word agrees with the isolated slot used by X78–X79
 and reads back correctly in both byte orders. The replay shortens the
 loop by one slot while leaving the per-slot operations unchanged.
 
@@ -1442,7 +1447,8 @@ witnesses and a successful completion record for that proof.
 
 ```sh
 scripts/check-relr-aeneas.sh /path/to/aeneas
-python3 scripts/kani.py bald-elf-relr bald-output-dyn-relocs bald-pauth-relr
+cargo test --locked -p bald-elf-relr
+python3 scripts/kani.py bald-output-dyn-relocs bald-pauth-relr
 python3 scripts/kani.py bald-elf-incr-endbr bald-output-patch
 python3 scripts/kani.py bald-macho-patch-saved bald-elf-incr-endbr-scalar
 cargo test --locked -p bald-macho-patch-saved --lib

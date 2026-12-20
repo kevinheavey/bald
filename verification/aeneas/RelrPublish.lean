@@ -152,13 +152,16 @@ theorem publication (size : WordSize) (hint : Std.U64) (file : File)
       simp [he]
     | _ => simp
 
-/-- Reading just the published section with the mathematical loader recovers
-the sorted, distinct sites. For 32-bit output they must fit in 32 bits. -/
-theorem readPrediction (size : WordSize) (file : File) (p : Placement)
-    (valid : Valid size p) (fit : ∀ x ∈ p.sites.val, x.val < 256 ^ (wordBytes size).val)
+def paddedWords (size : WordSize) (p : Placement) :=
+  canonicalWords size p ++ List.replicate
+    (p.bytes.val / (wordBytes size).val - (canonicalWords size p).length) 1
+
+/-- The actual published interval, before the target's byte-order pass. -/
+theorem publishedBytes (size : WordSize) (file : File) (p : Placement)
     (out : List Nat) (eq : (Report.published, out) = predictPass size (file.val.map UScalar.val) p) :
-    readWire (wordBytes size).val false ((out.drop p.offset.val).take p.bytes.val) =
-      canonical (p.sites.val.map UScalar.val) := by
+    (out.drop p.offset.val).take p.bytes.val =
+      serialize (wordBytes size).val false (paddedWords size p) ∧
+    (paddedWords size p).length = p.bytes.val / (wordBytes size).val := by
   unfold predictPass at eq
   dsimp only at eq
   split at eq
@@ -173,15 +176,32 @@ theorem readPrediction (size : WordSize) (file : File) (p : Placement)
         rw [byteSize, List.length_append, List.length_replicate, Nat.add_sub_of_le slots,
           Nat.mul_comm, Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero aligned)]
       rw [(Prod.mk.inj eq).2, List.append_assoc, List.drop_left' prefixLen, List.take_left' middle]
-      apply wireRoundTrip _ (by cases size <;> decide) false _ (canonical_sorted _)
-      · intro x hx
-        obtain ⟨y, hy, rfl⟩ := List.mem_map.mp ((canonical_mem _ _).mp hx)
-        exact valid.1 y hy
-      · intro x hx
-        obtain ⟨y, hy, rfl⟩ := List.mem_map.mp ((canonical_mem _ _).mp hx)
-        exact fit y hy
+      exact ⟨rfl, by simp only [paddedWords, List.length_append, List.length_replicate,
+        Nat.add_sub_of_le slots]⟩
     · cases eq
   · cases eq
+
+theorem readPadding (size : WordSize) (p : Placement) (big : Bool)
+    (valid : Valid size p) (fit : ∀ x ∈ p.sites.val, x.val < 256 ^ (wordBytes size).val) :
+    readWire (wordBytes size).val big (serialize (wordBytes size).val big (paddedWords size p)) =
+      canonical (p.sites.val.map UScalar.val) := by
+  apply wireRoundTrip _ (by cases size <;> decide) big _ (canonical_sorted _)
+  · intro x hx
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp ((canonical_mem _ _).mp hx)
+    exact valid.1 y hy
+  · intro x hx
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp ((canonical_mem _ _).mp hx)
+    exact fit y hy
+
+/-- Reading just the published section with the mathematical loader recovers
+the sorted, distinct sites. For 32-bit output they must fit in 32 bits. -/
+theorem readPrediction (size : WordSize) (file : File) (p : Placement)
+    (valid : Valid size p) (fit : ∀ x ∈ p.sites.val, x.val < 256 ^ (wordBytes size).val)
+    (out : List Nat) (eq : (Report.published, out) = predictPass size (file.val.map UScalar.val) p) :
+    readWire (wordBytes size).val false ((out.drop p.offset.val).take p.bytes.val) =
+      canonical (p.sites.val.map UScalar.val) := by
+  rw [(publishedBytes size file p out eq).1]
+  exact readPadding size p false valid fit
 
 theorem readPublished (size : WordSize) (hint : Std.U64) (file : File)
     (p : Placement) (valid : Valid size p)
