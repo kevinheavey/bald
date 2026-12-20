@@ -1,18 +1,18 @@
-use super::{Decision, Unset, decode_rows, replace};
+use super::{Decision, Entry, decode_rows, replace};
 use std::cell::Cell;
 
 // Observe stores by their destination address, independent of decode's
-// ordinal and the row contents. Check the mask before the unsafe set_len.
+// ordinal and the row contents. Verify the parallel fill covers every slot once.
 pub(super) struct Trace {
     base: usize,
     mask: Cell<u8>,
 }
 impl Trace {
-    pub(super) fn new<V>(slots: &[Unset<'_, V>]) -> Self {
+    pub(super) fn new<V>(slots: &[Entry<'_, V>]) -> Self {
         assert_eq!(slots.len(), 4);
         Self { base: slots.as_ptr().addr(), mask: Cell::new(0) }
     }
-    pub(super) fn record<V>(&self, slot: &mut Unset<'_, V>) {
+    pub(super) fn record<V>(&self, slot: &mut Entry<'_, V>) {
         let index = (std::ptr::from_mut(slot).addr() - self.base) / size_of_val(slot);
         assert!(index < 4);
         let bit = 1 << index;
@@ -38,8 +38,19 @@ fn key_hash(path: &[u8]) -> u64 {
 #[kani::stub(super::hash, key_hash)]
 #[kani::unwind(5)]
 fn both_chunks_initialize_even_skipped_and_invalid_rows() {
+    check_decoded_rows(2);
+}
+
+#[kani::proof]
+#[kani::stub(super::hash, key_hash)]
+#[kani::unwind(5)]
+fn serial_collection_decodes_skipped_and_invalid_rows() {
+    check_decoded_rows(1);
+}
+
+fn check_decoded_rows(threads: usize) {
     let rows: [u8; 4] = kani::any();
-    let result = decode_rows(4, 2, |i| match rows[i] {
+    let result = decode_rows(4, threads, |i| match rows[i] {
         0 | 1 => Decision::Index((key(rows[i]), i as u8)),
         2 => Decision::Skip,
         _ => Decision::Invalid,
