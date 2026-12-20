@@ -7,7 +7,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=a5d01a798dc29a003aeca5d8426471b277058aab
+pin=70ec05896d99818cbc06ab474f71cd044615a53f
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -645,6 +645,7 @@ check_mode() {
         RelrDirectory RelrSectionLookup RelrRetell RelrResolve
         RelrRelaRead RelrRelaDestination RelrRelaWhole RelrSparseCollect RelrSparseRoute
         RelrRelaStep RelrRelaOpen RelrMixed RelrRelaTests
+        RelrRowBytes RelrRowEffect RelrRowOrder RelrPatchCapacity
     )
     for mod in "${relr_mods[@]}"; do
         cp "$root/verification/aeneas/$mod.lean" .
@@ -675,6 +676,7 @@ check_mode() {
         Reader.shortSegment Reader.programBounds Reader.scanRows Reader.directoryExact Reader.reopenExact \
         Changes.checkExportsEq Changes.readRequestEq Changes.resolveEq Residual.serializeEq \
         Mixed.lookupEq Mixed.tagRoom Mixed.setTag Mixed.setMissing Mixed.sparseTags Mixed.fullTable Mixed.wholeTags \
+        Mixed.readBack Edit.readAndStage Edit.stagedBytes Edit.commonSuffix Edit.samePlan Edit.exchanged Edit.exposed \
         Mixed.readAt Mixed.readEncoded Mixed.roundTrip Mixed.readChunks Mixed.relaDynEq Mixed.fallbackEq \
         Mixed.pltRows Mixed.pltRoom Mixed.readLazyEq Mixed.wholeEq \
         InPlace.holesEq InPlace.incomingEq InPlace.othersEq Mixed.stageSliceEq Mixed.trySparseEq Mixed.routeEq \
