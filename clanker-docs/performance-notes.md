@@ -78,6 +78,23 @@ With both changes against stock multi-format `bald`, four separate
 186 to 136 ms and layout at 331 to 209 ms. Resolution itself rose from
 92 to 104 ms. Writing still took 337 ms, down from 528 ms.
 
+### Separating the Bevy gains on the release source
+
+43ea6f4848 replaced full file ranks with sparse lookups to spare links
+like Zed a full table. On Bevy it cost 4.7% (95% interval +3.6 to
++5.9%), 1,129 ms on its parent 391e6f4eb8 and 1,182 ms on the commit.
+Neither Zed nor rustc-driver moved conclusively in this comparison.
+
+To isolate the two parts of 6a10536a84, I applied just its production
+edits to the `v1.1.0` source (52edc58b9e), with the earlier file and
+type paths. Bevy took 1,180 ms unmodified, 1,114 ms with dense ordering
+alone, 963 ms with the scan and diagnostic changes alone, and 897 ms
+with both. The scans and diagnostics saved 18.5% (17.1–19.8%) even
+with the release's sorting code. Dense ordering recovered a separate
+loss. Both experiments used multi-format `bald`, 12 balanced rounds
+under the same full-link conditions as above, with identical Bevy
+output. The percentages use paired log ratios and 95% intervals.
+
 ## Merge-fragment lookup windows
 
 `FRAG_BUCKET_SHIFT`, one-worker total link instructions:
@@ -383,6 +400,38 @@ Mold debug inode, stock and the fresh-only prototype took 300 and 302 ms.
 Extending the scope to retained outputs gave 122 ms. Over a retained
 rustc-driver output the difference was within noise. Do not infer an
 unchanged-cache speedup or skip preparation of very large outputs.
+
+### Historical baselines for the ELF write and symbol changes
+
+Most of the fresh-file speedup here recovered a regression in
+bc3f858384 (same tree as 628743b67b in the Ryzen notes). The x86-64
+heap policy also disabled large file pages. The older `v1.1.0` tag
+still lifted the restriction after startup. All six builds below
+report 1.1.0, so identify them by revision.
+
+Multi-format `bald`, same i9 and kernel, medians in ms over 12 balanced
+six-way rounds per input. Plain release builds, automatic workers,
+fork mode, warm inputs, new ext4 files, scorecard layout and cache
+off. Compare 59f73343c0 → bc3f858384 for the regression and
+062476bd0b → d709f8b13f → 6a10536a84 for the two fixes.
+
+| Input | v1.1.0 | Before policy | With policy | Before fixes | Output fix | Both |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mold debug | 159 | 157 | 1,058 | 1,047 | 152 | 151 |
+| rustc-driver | 103 | 103 | 286 | 279 | 99 | 96 |
+| ripgrep debug | 31.8 | 30.5 | 77.9 | 79.1 | 32.8 | 30.9 |
+| PyTorch release | 137 | 138 | 610 | 612 | 135 | 132 |
+| Bevy dylib | 1,176 | 1,167 | 1,330 | 1,317 | 1,173 | 895 |
+| Zed debug | 641 | 637 | 635 | 617 | 610 | 623 |
+
+The ELF bytes matched within each chain. Only ripgrep and Zed differed
+between chains, entirely in the TLS instruction bytes changed by
+564e36a53f and the resulting build IDs.
+Three separate `--stats` runs per build put rustc-driver's write at
+27 → 216 ms across the regression and 214 → 26 ms across the fix.
+A fresh ext4 output on a kernel with large folios makes a useful check
+for changes to process memory policy, even if those changes save heap
+work elsewhere.
 
 ## Fresh output preparation against large folios (i9, 6.17, 2026-12-10)
 
