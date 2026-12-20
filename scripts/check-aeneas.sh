@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=10d0b1d0213543fc3648d79bc857ee2e303872e7
+pin=70ec05896d99818cbc06ab474f71cd044615a53f
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -224,7 +224,7 @@ movement() {
         --start-from crate::fast_relink::FastRelinkPolicy::replace_sooner_bytes
     refines PerformancePolicy LinkAdoption bytes objects
     translate elf_replace_index elf-replace-index --start-from crate::matching
-    refines ElfReplaceIndex LinkClosure exact_matching
+    refines ElfReplaceIndex LinkClosure exact_matching key_fields
     # Translate the actual is_none_or callback on the two production records.
     frontend --no-code-duplication --start-from crate::patch --include bald_elf_replace_elf::Symbol \
         --include bald_elf_replace_copies::entry::Pinned --dest-file "$out/resize.llbc" \
@@ -411,6 +411,7 @@ wire() {
     translate elf_types elf-types --no-code-duplication \
         --start-from crate::Arch::big_endian --start-from crate::Arch::is_32bit \
         --start-from crate::Arch::uses_rela --start-from crate::Arch::word_size \
+        --start-from crate::Arch::got_entry_size --start-from crate::Arch::is_x86_family \
         --start-from crate::Arch::reloc_entry_size --start-from crate::Arch::e_machine
     translate elf_arch_dynamic elf-arch-dynamic --no-code-duplication \
         --start-from crate::dynamic --start-from crate::r_abs64 --start-from crate::r_copy \
@@ -425,7 +426,7 @@ wire() {
     translate elf_byteorder elf-byteorder --no-code-duplication --start-from crate::record_size
     cp "$v"/{DynTargets,DynWireMir}.lean "$src"/{DynTargetsRefines,DynWireRefines,DynRecordSize}.lean .
     local modules=(DynTargets DynWireMir ElfTypes ElfArchDynamic DynTargetsRefines WireAbi DynWireRefines ElfByteorder DynRecordSize)
-    audit_modules Relr.Dynamic.Wire.Extracted formats codes device_codes narrowRel narrowRela recordSize
+    audit_modules Relr.Dynamic.Wire.Extracted formats got_width x86_family codes device_codes x32_codes narrowRel narrowRela recordSize
 }
 
 merge_sections() {
@@ -467,7 +468,7 @@ backend() {
     cp "$v"/{DynBackendMir,DynScanMir}.lean "$src/DynBackendRefines.lean" .
     local modules=(DynBackendMir DynScanMir Backend Classify DynBackendRefines)
     local ns=Relr.Dynamic.Backend.Extracted
-    audit_modules "$ns" m68k reserved lowByte scalarEq pack prefixed size absolute eqTarget tls got \
+    audit_modules "$ns" m68k reserved lowByte scalarEq pack prefixed size x32_sites absolute eqTarget tls got \
         tp typed neTarget wide loaderWord loaderSite own weak word absCode unaligned adjust symbolic
     grep -Fxq "'$ns.families' depends on axioms: [propext, Quot.sound]" "$ns.log"
 

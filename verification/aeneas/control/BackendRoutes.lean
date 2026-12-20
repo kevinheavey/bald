@@ -1,6 +1,7 @@
 import Decision
 import Operands
 import DynBackendMir
+import Control_bald_elf_types
 import Control_bald_reloc
 import Control_bald_reloc_scan
 import Control_bald_output_dyn_relocs
@@ -10,7 +11,7 @@ import Control_bald_output_dyn_records
 flag test or predicate result. Repeated reads share a bit. The arch and
 flavor cases use the same predicates as the functional proofs. -/
 open Observe Aeneas.Control.Data Relr.Dynamic Relr.Dynamic.Backend
-open Control_bald_reloc Control_bald_reloc_scan
+open Control_bald_elf_types Control_bald_reloc Control_bald_reloc_scan
 open Control_bald_output_dyn_relocs Control_bald_output_dyn_records
 
 namespace BackendRoutes
@@ -28,12 +29,33 @@ theorem flags :
 
 def packing (t : Table) := writes t [
   (0,"_8",.use (.copy "_4.1" .u64)), (0,"_9",.use (.copy "_5.0" .u64)),
-  (0,"_10",.use (.copy "_5.1" .u64)), (3,"_18",.use (.copy "_10" .u64)),
-  (6,"_19",.use (.copy "_6" .bool)), (9,"_25",.use (.copy "_8" .u64)),
-  (9,"_27",.use (.copy "_9" .u64)), (9,"_28",.use (.copy "_10" .u64)),
-  (9,"_26",.binary .or (.move "_27" .u64) (.move "_28" .u64)),
-  (9,"_23",.call "bald_reloc::relr_input_packable"
-    [.move "_24" .other,.move "_25" .u64,.move "_26" .u64])]
+  (0,"_10",.use (.copy "_5.1" .u64)), (7,"_21",.use (.copy "_10" .u64)),
+  (10,"_22",.use (.copy "_6" .bool)), (13,"_28",.use (.copy "_8" .u64)),
+  (13,"_30",.use (.copy "_9" .u64)), (13,"_31",.use (.copy "_10" .u64)),
+  (13,"_29",.binary .or (.move "_30" .u64) (.move "_31" .u64)),
+  (13,"_26",.call "bald_reloc::relr_input_packable"
+    [.move "_27" .other,.move "_28" .u64,.move "_29" .u64])]
+
+def wide (t : Table) := writes t [
+  (191,"_293",.other "&two-phase-mut _14.symbolic"),
+  (191,"_295",.use (.copy "_155" .u64)),
+  (191,"_297",.use (.copy "_189" .u64)),
+  (191,"_296",.cast .i64 (.move "_297" .u64)),
+  (191,"_294",.construct "()<u64, u32, u32, i64>" none [
+    .move "_295" .u64, .read "core::num::{u32}::MAX" .u32,
+    .read "bald_elf_types::R_X86_64_RELATIVE64" .u32, .move "_296" .i64]),
+  (191,"_26",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_293" .other,.move "_294" .other])]
+
+theorem wideRecord :
+    writes data_fn_routeX32 [(0,"_1",.construct "bald_elf_types::Arch" (some 22) [])] &&
+    writes data_fn_route [
+      (2,"_16",.other "&_1"),
+      (2,"_32",.use (.read "bald_reloc::relative_record::{promoted_const}<'13>" .other)),
+      (2,"_17",.other "&(*_32)"),
+      (2,"_15",.call "bald_elf_types::{impl core::cmp::PartialEq<bald_elf_types::Arch> for bald_elf_types::Arch}::eq"
+        [.move "_16" .other,.move "_17" .other])] &&
+    writes data_fn_wideRelative [(0,"_0",.use (.int .u32 38))] && wide data_fn_pie := by
+  decide +kernel
 
 theorem inputs :
     packing data_fn_route &&
@@ -61,11 +83,9 @@ theorem joins :
       (39,"_27",.binary .ne (.move "_69" .u8) (.int .u8 0))] := by
   decide +kernel
 
-private def tag (a : Wire.Arch) (extra := false) :=
+private def tag (a : Wire.Arch) :=
   match a with
   | .X86_64 => "X86_64" | .X86 => "X86" | .Ppc64V1 => "Ppc64V1"
-  | .Sparc64 => arm extra "Sparc64" "*"
-  | .Ppc32 => arm extra "Ppc32" "*"
   | _ => "*"
 
 def eligible (a : Wire.Arch) : IO Unit := do
@@ -76,18 +96,20 @@ def eligible (a : Wire.Arch) : IO Unit := do
   check "resolver architecture" fn_base [[Mir.resolverArch a]]
     [(21,"const true",true),(23,"const true",true),(24,"const false",false)] []
     {entry := 9, stop := [25], choices := [[(10,u),(13,v),(16,w),(19,x),(22,tag a)]]}
-  let extra := tag a true
+  let x86 := bit (a == .X86 || a == .X86_64)
+  let extra := match a with
+    | .Sparc64 => "Sparc64" | .Ppc32 => "Ppc32" | _ => "*"
   check "other PIE targets" fn_pie [[extra != "*"]]
-    [(254,"const true",true),(255,"const false",false)] []
-    {entry := 253, stop := [256], choices := [[(253,extra)]]}
+    [(259,"const true",true),(260,"const false",false)] []
+    {entry := 258, stop := [261], choices := [[(258,extra)]]}
   decisions "PIE site" fn_pie 5
-    (fun b => [(96,bit (b 0)),(217,bit (b 1)),(226,arm (b 2) "Some" "*"),(234,bit (b 3)),
-      (242,u),(245,v),(248,w),(251,x),(253,extra),(256,bit (extra != "*")),(258,arm (b 4) "Some" "*")])
+    (fun b => [(96,bit (b 0)),(219,bit (b 1)),(228,arm (b 2) "Some" "*"),(236,bit (b 3)),
+      (244,u),(247,v),(250,w),(253,x),(256,x86),(258,extra),(261,bit (extra != "*")),(263,arm (b 4) "Some" "*")])
     (fun b => Mir.piePath (b 0) (b 1) (b 2) (b 3) (Mir.eligible a) (b 4))
-    [(97,".sym",.base),(218,"::sym",.localTLS),(227,"::Some",.symbolic),
-     (235,"::sym",.tp),(259,"::Some",.irel),(16,"::next",.skip)]
-    {entry := 96, stop := [97,218,227,235,259,16]}
-    ([96,217,226,234] ++ if Mir.eligible a then [258] else [])
+    [(97,".sym",.base),(220,"::sym",.localTLS),(229,"::Some",.symbolic),
+     (237,"::sym",.tp),(264,"::Some",.irel),(16,"::next",.skip)]
+    {entry := 96, stop := [97,220,229,237,264,16]}
+    ([96,219,228,236] ++ if Mir.eligible a then [263] else [])
 
 def global (a : Wire.Arch) : IO Unit := do
   let power := a == .Ppc64 || a == .Ppc64Be
@@ -104,20 +126,27 @@ def global (a : Wire.Arch) : IO Unit := do
     ([31,33,39,44,47,48,50] ++ (if power then [45] else []) ++ (if a == .Ppc64V1 then [35] else []))
 
 def select : IO Unit := do
-  require fn_route [(0,"::typed_relative_site"),(3,"::unaligned_dynamic_word"),(7,"::relr_word_site")]
-  decisions "relative representation" fn_route 5
-    (fun b => [(1,bit (b 0)),(4,bit (b 1)),(6,bit (b 2)),(8,bit (b 3)),(10,bit (b 4))])
-    (fun b => Mir.route (b 0) (b 1) (b 2) (b 3) (b 4))
-    [(2,"::Typed",.typed),(5,"::Unaligned",.unaligned),(11,"::Packed",.packed),
-     (14,"::Ordinary",.ordinary)] {} [1,4,6,8,10]
+  require fn_route [(0,"::typed_relative_site"),(2,"::eq"),(4,"::Wide"),
+    (7,"::unaligned_dynamic_word"),(11,"::relr_word_site")]
+  -- The x32 branch refines typed records, leaving all other decisions unchanged.
+  decisions "relative representation" fn_route 6
+    (fun b => [(1,bit (b 0)),(3,bit (b 1)),(8,bit (b 2)),(10,bit (b 3)),(12,bit (b 4)),(14,bit (b 5))])
+    (fun b => (b 0 && b 1, Mir.route (b 0) (b 2) (b 3) (b 4) (b 5)))
+    [(4,"::Wide",(true,.typed)),(5,"::Typed",(false,.typed)),(9,"::Unaligned",(false,.unaligned)),
+     (15,"::Packed",(false,.packed)),(18,"::Ordinary",(false,.ordinary))] {} [1,3,8,10,12,14]
+  let outputs := [(188,"::rtype",false),(191,"R_X86_64_RELATIVE64",true)]
+  for isWide in [false,true] do
+    rejectExchange fn_pie 187 "Wide" "Typed" [[isWide]] outputs
+      {entry := 187, stop := [188,191], choices := [[(187,arm isWide "Wide" "Typed")]]}
+  rejectChanges data_fn_pie wide [(191,"_295",.use (.copy "_189" .u64))]
   rejectChanges data_fn_route packing [
-    (9,"_26",.binary .and (.move "_27" .u64) (.move "_28" .u64)),
-    (9,"_25",.use (.copy "_9" .u64))]
+    (13,"_29",.binary .and (.move "_30" .u64) (.move "_31" .u64)),
+    (13,"_28",.use (.copy "_9" .u64))]
   require fn_base [(4,"::tp_word"),(9,"::is_arm"),(12,"::is_aarch64"),(15,"::is_riscv"),
     (18,"::is_ppc64"),(31,"GF_IFUNC"),(34,"::is_some_and"),(45,"GF_RELAXABLE"),
     (66,"::absolute_assigned"),(72,"::loader_type_site"),(95,"::is_undef"),(98,"::is_abs")]
-  require fn_pie [(95,"::base_relative_site"),(216,"::module_tls_word"),(225,"::symbolic_word_gidx"),
-    (233,"::tp_word"),(257,"::irelative_site")]
+  require fn_pie [(95,"::base_relative_site"),(218,"::module_tls_word"),(227,"::symbolic_word_gidx"),
+    (235,"::tp_word"),(255,"::is_x86_family"),(262,"::irelative_site")]
   for a in Wire.all do
     eligible a
     global a

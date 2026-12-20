@@ -43,7 +43,7 @@ pub fn symbol(input: Inputs<'_, '_>, global: GlobalId, value: u64) -> Result<(Re
     let binding = resolution.rejected_symbols.get(&global).map_or(STB_GLOBAL, |original| {
         bald_script_rejected::binding(original, files, g.strong_reference().is_some() || !undefined)
     });
-    let localized = !options.lld && g.visibility() == 2 && !undefined;
+    let localized = !undefined && resolution.script_locals.contains(&global);
     let binding = if localized { STB_LOCAL } else { binding };
     let sym_type = resolution.script_symbol(global).map_or(STT_NOTYPE, |symbol| symbol.sym_type);
     let visibility = if binding == STB_LOCAL { 0 } else { g.visibility() };

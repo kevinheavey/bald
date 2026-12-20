@@ -242,8 +242,8 @@ fn relocated(
     format: UnitFormat,
 ) -> Result<u64> {
     let expected = match (arch, format) {
-        (Arch::X86_64, UnitFormat::Dwarf32) => R_X86_64_32,
-        (Arch::X86_64, UnitFormat::Dwarf64) => R_X86_64_64,
+        (Arch::X86_64 | Arch::X32, UnitFormat::Dwarf32) => R_X86_64_32,
+        (Arch::X86_64 | Arch::X32, UnitFormat::Dwarf64) => R_X86_64_64,
         (Arch::Aarch64, UnitFormat::Dwarf32) => R_AARCH64_ABS32,
         (Arch::Aarch64, UnitFormat::Dwarf64) => R_AARCH64_ABS64,
         (Arch::Riscv64, UnitFormat::Dwarf32) => R_RISCV_32,

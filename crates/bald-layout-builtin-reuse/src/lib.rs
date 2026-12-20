@@ -150,12 +150,8 @@ pub fn positional_snapshot(
                     || matches!(&section.name[..], b".eh_frame" | b".gcc_except_table" | b".exception_ranges"))
         });
     let separate = match (headerless, control.separate_code) {
-        (_, None)
-            if !lld && !execute_only && matches!(arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86) =>
-        {
-            SeparateCode::Code
-        }
-        (true, None) if matches!(arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86) => SeparateCode::Code,
+        (_, None) if !lld && !execute_only && arch.is_x86_family() => SeparateCode::Code,
+        (true, None) if arch.is_x86_family() => SeparateCode::Code,
         (true, None) => SeparateCode::Off,
         _ => control.builtin_separate_code(arch, execute_only),
     };
@@ -169,7 +165,7 @@ pub fn positional_snapshot(
         arch,
         magic,
         now,
-        got_plt_header: arch.got_plt_reserved() * arch.word_size(),
+        got_plt_header: arch.got_plt_reserved() * arch.got_entry_size(),
         script_addresses: None,
         scriptless: true,
         base: &mut base,

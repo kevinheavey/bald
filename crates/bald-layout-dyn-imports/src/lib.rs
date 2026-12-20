@@ -134,7 +134,7 @@ pub fn classify(
                 });
             }
             if matches!(global.def, Definition::WeakUndef)
-                && (global.strong_ref().is_none() || policy.lld || !matches!(policy.arch, Arch::X86 | Arch::X86_64))
+                && (global.strong_ref().is_none() || policy.lld || !policy.arch.is_x86_family())
                 || (unbound_weak && !policy.shared)
             {
                 // An executable calling a weak name the loader may still
@@ -184,8 +184,7 @@ pub fn classify(
                 && !policy.lld
                 && !is_import
                 && global.visibility() == 3
-                && (symbol_type == STT_OBJECT
-                    || symbol_type == STT_FUNC && matches!(policy.arch, Arch::X86 | Arch::X86_64))
+                && (symbol_type == STT_OBJECT || symbol_type == STT_FUNC && policy.arch.is_x86_family())
             {
                 flags.0 &= !RefFlags::GOT;
             }
@@ -528,7 +527,7 @@ fn classify_executable(candidate: ImportCandidate<'_>, policy: ImportPolicy<'_>)
     // lld and GNU ld have it: no copy, so a protected or size-less object
     // is no obstacle and the pointer is the library's own.
     let pointers = arch.is_ppc64() || arch == Arch::Ppc32;
-    let symbolic_words = pointers || matches!(arch, Arch::X86_64 | Arch::X86) || symbolic_writable_words(arch);
+    let symbolic_words = pointers || arch.is_x86_family() || symbolic_writable_words(arch);
     let copied = candidate.flags.direct() || (candidate.flags.abs_ref() && !symbolic_words);
     if candidate.symbol_type == STT_OBJECT && copied {
         if candidate.size == 0 && policy.lld {
@@ -544,7 +543,7 @@ fn classify_executable(candidate: ImportCandidate<'_>, policy: ImportPolicy<'_>)
         // direct ELFv2 references use the TOC-independent canonical twin.
         Ok(if candidate.flags.plt_call() { Slot::Plt { canonical: false } } else { Slot::None })
     } else if !candidate.flags.direct()
-        && (matches!(arch, Arch::X86_64 | Arch::X86) || symbolic_writable_words(arch) && candidate.flags.abs_ref())
+        && (arch.is_x86_family() || symbolic_writable_words(arch) && candidate.flags.abs_ref())
     {
         // GNU ld's x86 rule, and lld's on every target: a pointer in
         // writable data is no reason for a canonical stub (that would break

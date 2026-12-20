@@ -125,10 +125,12 @@ CASES = (
 )
 
 
-# Compositions removed with their Kani proofs, and the packages whose
-# native replays outlived them.
+# The original native checks still run for both deleted Kani cases and
+# the RELR properties now checked in Lean.
 DELETED = {"X03", "X06", "X07", "X08", "X09", "X12", "X14", "X15", "X16", "X18", "X19"}
+MIGRATED = {"X01", "X02", "X04", "X05"}
 OUTLIVED = {
+    "bald-output-dyn-relocs", "bald-layout-settle",
     "bald-validate-got", "bald-dynamic", "bald-elf-incr-endbr", "bald-relr-collect", "bald-elf-replace-relr",
     "bald-veneer-islands", "bald-gc-closure",
 }
@@ -140,7 +142,7 @@ def original_packages(root):
     # These were deleted with Kani proofs that used include! or that kept
     # their crates over the size limit; their native replays remain
     # (X14–X16's closure replay moved to bald-gc-closure).
-    required = {f"X{i:02}" for i in range(1, 22)} - DELETED
+    required = {f"X{i:02}" for i in range(1, 22)} - DELETED - MIGRATED
     packages = set()
     with (root / "scripts/kani-compositions.tsv").open(newline="") as stream:
         for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE):

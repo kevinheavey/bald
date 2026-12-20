@@ -162,6 +162,37 @@ theorem reservation (w : Nat) (hw : w = 4 ∨ w = 8) (xs : List Nat)
     (hf : ∀ x ∈ xs, x < 256 ^ w) : (encode w xs).length ≤ xs.length :=
   (packBounds w hw xs.length none xs hf).1
 
+/-- The encoder emits no empty bitmap. A lone tag bit may only come from
+a later padding step in the writer. -/
+theorem noEmptyBitmap (w : Nat) (xs : List Nat) (even : ∀ x ∈ xs, x % 2 = 0) :
+    1 ∉ encode w xs := by
+  suffices ∀ k cur ys, (∀ x ∈ ys, x % 2 = 0) → 1 ∉ pack w k cur ys from
+    this xs.length none xs even
+  intro k
+  induction k with
+  | zero => simp [pack]
+  | succ k ih =>
+    intro cur ys he
+    cases ys with
+    | nil => cases cur <;> simp [pack]
+    | cons y ys =>
+      have ne : 1 ≠ y := by have := he y (by simp); omega
+      have tail := ih (some (y + w)) ys (fun x hx => he x (by simp [hx]))
+      cases cur with
+      | none => simp [pack, ne, tail]
+      | some c =>
+        rw [pack]
+        split
+        · simp [ne, tail]
+        · rename_i nz
+          have rest := ih (some (c + slots w * w)) (window w (slots w) c (y :: ys)).2 (by
+            intro x hx
+            apply he
+            rw [← (windowSpec w (slots w) c (y :: ys)).1]
+            exact List.mem_append_right _ hx)
+          simp only [List.mem_cons, rest, or_false]
+          omega
+
 def octets : Nat → Nat → List Nat
   | 0, _ => []
   | k + 1, x => x % 256 :: octets k (x / 256)

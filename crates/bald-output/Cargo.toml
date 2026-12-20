@@ -71,5 +71,7 @@ bald-test-support-par.workspace = true
 workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+bald-large-folio-output.workspace = true
+bald-memory-advice.workspace = true
 bald-retained-build-id.workspace = true
 bald-output-retain.workspace = true

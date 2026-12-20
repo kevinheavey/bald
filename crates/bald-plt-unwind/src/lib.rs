@@ -89,14 +89,14 @@ fn attach_one(
     // Retpolines are an LLD extension. GNU ld has no such generated CFI.
     // Both personalities write it on x86 (gold PR 12571), after the input
     // records, before the terminator each writes.
-    if eh.input == bald_eh_frame_policy::Input::None || plt.retpoline || !matches!(arch, Arch::X86 | Arch::X86_64) {
+    if eh.input == bald_eh_frame_policy::Input::None || plt.retpoline || !arch.is_x86_family() {
         return Ok(());
     }
     let span = sections[plt.code].size;
     if span == 0 {
         return Ok(());
     }
-    let x64 = arch == Arch::X86_64;
+    let x64 = arch.is_x86_64();
     let wide = hints.wide;
     let word = if x64 { 8 } else { 4 };
     let (sp, ip) = if x64 { (7, 16) } else { (4, 8) };
@@ -301,7 +301,7 @@ pub fn sframe(
 ) {
     let plt = info.and_then(|info| info.layout.plt.entries().filter(|plt| !plt.retpoline));
     if let (Some(sframe), Some(plt)) = (metadata.sframe.as_mut(), plt)
-        && arch == bald_elf_types::Arch::X86_64
+        && arch.is_x86_64()
     {
         if let Some(lazy) = plt.lazy {
             (sframe.value).add_x86_64_ibt_lazy(lazy, sections[lazy].size);

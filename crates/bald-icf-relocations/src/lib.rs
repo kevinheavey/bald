@@ -34,7 +34,7 @@ use bald_elf_types::{
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn size_value(arch: Arch, kind: u32) -> bool {
     match arch {
-        Arch::X86_64 => matches!(kind, bald_elf_types::R_X86_64_SIZE32 | bald_elf_types::R_X86_64_SIZE64),
+        Arch::X86_64 | Arch::X32 => matches!(kind, bald_elf_types::R_X86_64_SIZE32 | bald_elf_types::R_X86_64_SIZE64),
         Arch::X86 => kind == bald_elf_types::R_386_SIZE32,
         Arch::Sparc64 => matches!(kind, bald_elf_sparc64::R_SPARC_SIZE32 | bald_elf_sparc64::R_SPARC_SIZE64),
         _ => false,
@@ -45,7 +45,7 @@ pub fn size_value(arch: Arch, kind: u32) -> bool {
 pub fn field(arch: Arch, kind: u32) -> (usize, u64) {
     match arch {
         Arch::X86 => (bald_elf_i386::i386_rel_addend_width(kind).unwrap_or(0), 0),
-        Arch::X86_64 => (
+        Arch::X86_64 | Arch::X32 => (
             match kind {
                 R_X86_64_64 | R_X86_64_PC64 | 6 | 7 | 8 | 16 | 17 | 18 | 25 | 27 | 28 | 29 | 30 | 31 | 33 | 37 | 38 => {
                     8
@@ -329,7 +329,7 @@ fn ppc64(kind: u32, big: bool) -> (usize, u64) {
 #[inline]
 pub fn preserved(arch: Arch, kind: u32, bytes: &[u8], offset: usize) -> u64 {
     // x86 relocations replace their whole field, so no input bits survive.
-    if matches!(arch, Arch::X86 | Arch::X86_64) {
+    if arch.is_x86_family() {
         return 0;
     }
     let (width, mask) = field(arch, kind);

@@ -86,7 +86,7 @@ static int finish(void) {
   }
   return addfile(output);
 }
-static int cleanup(void) { return 0; }
+static int cleanup(void) { return mode==11 ? 3 : 0; }
 int onload(struct tv *t) {
   int (*regclaim)(int (*)(const struct file *,int *))=0;
   int (*regclaim2)(int (*)(const struct file *,int *,int))=0;

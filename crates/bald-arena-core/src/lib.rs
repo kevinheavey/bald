@@ -1,5 +1,6 @@
 use std::cell::Cell;
 use std::mem::size_of;
+use std::ptr::NonNull;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 
@@ -285,6 +286,13 @@ impl AlignArena {
         self.owner.get() == storage.id
     }
 
+    /// Distinct while the owner keeps its blocks live, even if a new
+    /// block starts exactly where the old one ended.
+    #[inline]
+    pub fn block_id(&self) -> usize {
+        self.end.get().addr()
+    }
+
     /// First block size; each later block doubles, up to `MAX_BLOCK_SHIFT`.
     const BLOCK: usize = 2 * 1024 * 1024;
     /// Largest block growth step: 2 MiB << 4 = 32 MiB.
@@ -495,34 +503,30 @@ impl AlignArena {
         if dirtied > used {
             buf[used..dirtied].fill(0);
         }
-        self.cur.set(buf.as_mut_ptr().wrapping_add(need_new));
+        // Keep the block pointer's provenance for later allocations.
+        self.cur.set(self.cur.get().wrapping_sub(need_old - need_new));
         &mut buf[..used]
     }
 
     /// Extend the latest allocation into the block's zeroed free tail.
     /// # Safety
-    /// `buf` must be a whole allocation from this arena, without outstanding
-    /// borrows into the memory the returned slice would cover.
-    pub unsafe fn grow_last<'link>(
-        &self,
-        buf: &'link mut [u8],
-        len: usize,
-    ) -> Result<&'link mut [u8], &'link mut [u8]> {
+    /// `buf` must be the complete allocation in this block, with no
+    /// outstanding references to it or its extension. On success only the
+    /// returned pointer may be used to access the grown allocation.
+    pub unsafe fn grow_last(&self, buf: NonNull<[u8]>, len: usize) -> Option<NonNull<[u8]>> {
         let len = validate_arena_size(len);
-        let start = buf.as_mut_ptr();
-        let end = start.wrapping_add(rounded_valid_arena_size(buf.len()));
+        // Derive the larger range from the pointer into the entire block.
+        // The pointer in buf covers only the original allocation.
+        let start = self.cur.get().wrapping_sub(rounded_valid_arena_size(buf.len()));
         if len < buf.len()
-            || !std::ptr::eq(end, self.cur.get())
+            || !std::ptr::eq(start, buf.as_ptr().cast())
             || rounded_valid_arena_size(len) > self.end.get() as usize - start as usize
         {
-            return Err(buf);
+            return None;
         }
-        // SAFETY: `buf` was the latest allocation and the block's free tail
-        // covers the extension; nothing else can hold those bytes.
-        unsafe {
-            self.cur.set(start.add(rounded_valid_arena_size(len)));
-            Ok(std::slice::from_raw_parts_mut(start, len))
-        }
+        let bytes = NonNull::slice_from_raw_parts(NonNull::new(start)?, len);
+        self.cur.set(start.wrapping_add(rounded_valid_arena_size(len)));
+        Some(bytes)
     }
 
     /// Ask for transparent huge pages over a 2 MiB-aligned block. Linux-only:
@@ -562,9 +566,10 @@ impl AlignArena {
         let small_pages = if cfg!(target_os = "linux") { Self::huge_advice_min() } else { HUGE };
         // Small-page blocks skip the alignment dance: THP will not back
         // them, and the trims cost two syscalls.
-        if bytes < small_pages {
+        // Miri models a mapping as one allocation and cannot trim it with partial munmap.
+        if cfg!(miri) || bytes < small_pages {
             if let Some(raw) = map_anonymous(bytes) {
-                if bytes >= HUGE {
+                if !cfg!(miri) && bytes >= HUGE {
                     Self::advise_small(raw, bytes);
                 }
                 unsafe {

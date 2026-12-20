@@ -12,10 +12,16 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current catalog covers 86 harnesses with 390 goals. Native
+goals. The current Kani catalog covers 78 harnesses with 364 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
+
+X01, X02, X04, X05, X68, X76, X77 and X80 moved to
+[Lean over Rust extracted by Aeneas](relr-rust-encode.md). Their IDs and eight Rust
+edits live in the [RELR mutation catalog](../scripts/relr-aeneas-mutations.tsv).
+Run `scripts/check-relr-aeneas.sh /path/to/aeneas` for both overflow
+modes. The native replays still exercise the original Rust interfaces.
 
 [RELR loader equivalence across edits](relr-proof.md) connects X01–X09,
 X63–X82, X94, X100, X104–X105 and X126–X132 to a Lean proof for
@@ -56,23 +62,28 @@ or exchange the two dynamic destinations.
 
 ### Induction across words and publications
 
-X76 and X77 check the [stream invariant](../crates/bald-output-dyn-relocs/tests/wire/main.rs)
-at both widths. A watched address is absent, pending in the bitmap or
-already visited exactly once. X78 and X79 carry that relation through
+X76 and X77 prove that [published bytes](../verification/aeneas/RelrEndian.lean)
+in either byte order give exactly one loader visit per distinct input site.
+The [ELF64 cursor](../verification/aeneas/RelrCursor.lean) proof covers
+every word and prior cursor, including rejection without advancing.
+X78 and X79 carry the stream invariant through
 [publication](../crates/bald-output-dyn-relocs/tests/wire/history.rs).
 Both widths cover full placement attempts. Only little-endian ELF64
 takes the incremental path. Both derive membership and padding at
 publication from the accumulated sites and the initial reservation.
 
-X80 tracks how many sites are below and at or below the watched address.
-Adjacent exchanges preserve both counts. A companion proof classifies
-every position of a sorted prefix. This uses the standard library's
-sorted-permutation contract. X81 compares the production paired scan to
+[X80](../verification/aeneas/RelrRanks.lean) counts sites below and at
+or below the watched address. Adjacent exchanges preserve both counts.
+The extracted sort constructor preserves these ranks and they classify
+every output position under the standard library's sorted-permutation
+contract.
+
+X81 compares the production paired scan to
 two single-site steps at an arbitrary offset, with an existing bitmap.
 X82 checks the effect of one store on an arbitrary file byte after
 any valid prefix. X94 checks the [production writer loop](../crates/bald-output-dyn-relocs/src/lib.rs)
 over an arbitrary checked reservation. Each slot is written once in
-order. The observed word agrees with the isolated slot used by X76–X79
+order. The observed word agrees with the isolated slot used by X78–X79
 and reads back correctly in both byte orders. The replay shortens the
 loop by one slot while leaving the per-slot operations unchanged.
 
@@ -115,17 +126,15 @@ survive all later writes and reach publication. The faults negate an
 addend, clear its low byte, admit a symbol reference and reject an
 exact fit.
 
-[ELF32 and ELF64 pairs](../crates/bald-output-dyn-relocs/tests/relr.rs)
-pass two arbitrary even addresses of the target width to the real sort,
-encoder and section writer, at offset eight with zero or one spare word.
-The reader compares applications in order against independently sorted
-unique inputs using a 128-bit cursor. It checks every serialized word, the
-filler and an arbitrary byte outside the section. Each width reaches a
-padded duplicate, a reversed last-slot pair and different word residues.
-The verifier bounds vector growth with checked pushes into three slots.
-Formatting and disposing of errors fail the success proof.
+[X01 and X02](../verification/aeneas/RelrPairs.lean) pass two arbitrary
+even addresses of the target width through the extracted encoder, borrowed
+settlement and section writer. At offset eight with zero or one spare word,
+`pairSection` proves the exact bytes of the entire file and the ordered,
+duplicate-free loader visits. The encoding needs at most two words. The
+proof covers every file of at least 32 bytes. The old harness used 48.
+Like the other encoder proofs it assumes successful allocation.
 
-The native test enumerates every list of up to three sites over nine
+The [native test](../crates/bald-output-dyn-relocs/tests/relr.rs) enumerates every list of up to three sites over nine
 addresses per width. All 3,280 writes matched. All 1,638 short sections
 were refused with no bytes changed. Replacing the padding word with zero
 failed the padding assertion. The wide reader permits a cursor beyond the
@@ -133,15 +142,15 @@ address limit after the last bit. The incremental reader is stricter.
 
 ### Layout retries
 
-[Settlement](../crates/bald-layout-settle/src/relr.rs) passes the actual
-ELF64 encoder's words into the production decision twice. Independent
-slots 1–63 vary at a fixed base. Either the first reservation is too small
-or another table requires a retry. The proof checks growth, retention of
-spare capacity and the exact second bitmap. It also checks a removed or
-empty table after a retry. Other tables supply a single fit decision.
-These harnesses neither construct a complete layout nor prove convergence
-of the outer 16-pass loop. Allowing a 16-byte reservation to override a
-retry from another table failed the same-size native case.
+[X04, X05 and X68](../verification/aeneas/RelrSettlement.lean) check the
+production decision with arbitrary reservations and current vectors up to
+the 64-bit host allocation limit. `retryBitmap` feeds the actual ELF64
+encoder's words into two passes with independent slots 1–63. It checks
+growth, spare capacity and the exact second bitmap. `emptyAfterRetry`
+distinguishes a removed section from an empty one. Other tables supply a
+single fit decision. Convergence of the outer 16-pass loop is outside
+these claims. The [native tests](../crates/bald-layout-settle/src/relr.rs)
+exercise both outcomes and reservations one byte short in each width.
 
 ### Which sites enter RELR
 
@@ -1437,8 +1446,9 @@ processing those traces. The runner requires both explicit boundary
 witnesses and a successful completion record for that proof.
 
 ```sh
-python3 scripts/kani.py bald-elf-relr bald-output-dyn-relocs bald-reloc bald-layout-settle
-python3 scripts/kani.py bald-elf-replace-relr bald-pauth-relr
+scripts/check-relr-aeneas.sh /path/to/aeneas
+cargo test --locked -p bald-elf-relr
+python3 scripts/kani.py bald-output-dyn-relocs bald-pauth-relr
 python3 scripts/kani.py bald-elf-incr-endbr bald-output-patch
 python3 scripts/kani.py bald-macho-patch-saved bald-elf-incr-endbr-scalar
 cargo test --locked -p bald-macho-patch-saved --lib

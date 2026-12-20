@@ -1,31 +1,36 @@
+#![forbid(unsafe_code)]
+
 //! Big-endian 64-bit objects staged in the link's arena, transcoded there.
 use bald_input_storage::LinkStorage;
 
 /// Transcode a staged BE object in the arena, preserving its original digest.
 /// The digest is taken only when `hash` asks for one.
+#[inline]
 pub fn transcode_staged<'link>(
     par: &bald_par::Par,
     storage: &LinkStorage,
     hash: bool,
-    arena: &mut bald_input_storage::LinkArena<'_, 'link>,
-    buf: &'link mut [u8],
+    mut image: bald_input_storage::ArenaBuffer<'_, 'link>,
 ) -> (&'link [u8], Option<u64>) {
-    let Some(job) = bald_input_be64::InPlace::new(par, buf) else {
-        return (buf, None);
+    let Some(job) = bald_input_be64::InPlace::new(par, image.bytes()) else {
+        return (image.into_bytes(), None);
     };
-    let hash = hash.then(|| bald_input_fingerprint::probe_hash(buf));
-    let len = buf.len();
-    if job.room() == 0 {
-        job.apply_for(par, buf, len, !storage.relocatable_output(), storage.lld_input_validation());
-        return (buf, hash);
+    transcode_object(par, storage, hash, image, job)
+}
+
+// Leave the conversion and its working space out of the ordinary file-read path.
+fn transcode_object<'link>(
+    par: &bald_par::Par,
+    storage: &LinkStorage,
+    hash: bool,
+    mut image: bald_input_storage::ArenaBuffer<'_, 'link>,
+    job: bald_input_be64::InPlace,
+) -> (&'link [u8], Option<u64>) {
+    let hash = hash.then(|| bald_input_fingerprint::probe_hash(image.bytes()));
+    let len = image.len();
+    if job.room() != 0 && !image.grow(len + job.room()) {
+        return (image.into_bytes(), None);
     }
-    // SAFETY: buf is the complete latest allocation; the decoder has no
-    // surviving borrows into it and writes only the returned used prefix.
-    match unsafe { arena.grow_last(buf, len + job.room()) } {
-        Ok(buf) => {
-            let used = job.apply_for(par, buf, len, !storage.relocatable_output(), storage.lld_input_validation());
-            (unsafe { arena.shrink_last(buf, used, used) }, hash)
-        }
-        Err(buf) => (buf, None),
-    }
+    let used = job.apply_image(par, &mut image, len, !storage.relocatable_output(), storage.lld_input_validation());
+    (image.finish(used), hash)
 }

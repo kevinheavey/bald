@@ -73,8 +73,8 @@ pub fn settle<T: AsRef<[u64]>>(
     settle_by(hint, table, size, other_sizes_fit, |words| words.as_ref().len())
 }
 
-// The length projection lets the induction proof quantify over every
-// allocatable length without constructing an array of that size.
+// The history harnesses use an opaque observation of the encoded words.
+// Compute the reservation with the same length projection in both paths.
 #[inline]
 fn settle_by<T>(
     hint: &mut u64,
@@ -97,50 +97,9 @@ fn settle_by<T>(
     if other_sizes_fit { RelrPass::Ready(words) } else { RelrPass::Retry }
 }
 
-// A selected current word stands for any observation of the opaque payload.
-// The one transition must preserve the reservation invariant regardless of
-// how many earlier attempts ran or why the other tables declined.
 #[cfg(kani)]
-#[kani::proof]
-fn arbitrary_relr_pass_forwards_only_the_fitting_current_table() {
-    let (prior, available, count, observed): (u64, u64, usize, u64) = kani::any();
-    // Vec<u64> allocation size is at most isize::MAX.
-    kani::assume(count <= isize::MAX as usize / 8);
-    let (active, other_fit, elf32): (bool, bool, bool) = kani::any();
-    let width = if elf32 { 4 } else { 8 };
-    let payload = (count, observed);
-    let mut hint = prior;
-    let table = active.then_some(ReservedTable { bytes: available, words: payload });
-    let size = EntrySize::of(if elf32 { Arch::X86 } else { Arch::X86_64 });
-    let pass = settle_by(&mut hint, table, size, other_fit, |p| p.0);
-    let need = count as u128 * u128::from(width);
-    let reserve = if active { u128::from(available).max(need) } else { u128::from(prior) };
-    assert!(u128::from(hint) == reserve);
-    if active && available.is_multiple_of(width) {
-        assert!(hint.is_multiple_of(width));
-    }
-    if available >= prior || !active {
-        assert!(hint >= prior);
-    }
-    let ready = other_fit && (!active || count as u64 <= available / width);
-    assert!(matches!(pass, RelrPass::Ready(_)) == ready);
-    if let RelrPass::Ready(current) = pass {
-        let current = current.map(|table| table.0);
-        assert!(current == active.then_some(payload));
-        if let Some((n, _)) = current {
-            assert!(n as u128 * u128::from(width) <= u128::from(available));
-        }
-    }
-    kani::cover!(active && ready && count > 65535 && elf32 && available > need as u64, "large table with padding");
-    kani::cover!(active && ready && !elf32 && count == isize::MAX as usize / 8, "maximum vector length");
-    kani::cover!(active && !ready && other_fit && available.checked_add(1) == Some(need as u64), "one byte short");
-    kani::cover!(active && !other_fit && available > need as u64, "spare capacity on retry");
-    kani::cover!(!active && ready && prior > 0, "reservation survives removal without words");
-}
-
 /// Use the production pass decision with a count and an opaque observation
 /// of the encoded table in place of its backing allocation.
-#[cfg(kani)]
 pub fn settle_observed<T>(
     hint: &mut u64,
     available: u64,

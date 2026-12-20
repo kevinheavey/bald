@@ -26,7 +26,7 @@ pub fn report(
         return Ok(Vec::new());
     }
     let name = match arch {
-        Arch::X86_64 => "R_X86_64_RELATIVE",
+        Arch::X86_64 | Arch::X32 => "R_X86_64_RELATIVE",
         Arch::X86 => "R_386_RELATIVE",
         _ => return Ok(Vec::new()),
     };
@@ -97,7 +97,7 @@ pub fn report(
                     layout.target.lld,
                 )?;
             let (name, info) = if ifunc.is_some() {
-                (if arch == Arch::X86_64 { "R_X86_64_IRELATIVE" } else { "R_386_IRELATIVE" }, r_irelative(arch))
+                (if arch.is_x86_64() { "R_X86_64_IRELATIVE" } else { "R_386_IRELATIVE" }, r_irelative(arch))
             } else {
                 (name, r_relative(arch))
             };

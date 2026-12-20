@@ -204,3 +204,38 @@ fn tls_comes_from_an_explicit_type_or_an_untyped_label_in_tls() {
     assert!(!object.symbol_is_tls(3));
     assert!(object.symbol_is_tls(4));
 }
+
+#[test]
+fn large_global_tables_keep_each_hash_with_its_symbol_and_handle_lld_renames() {
+    // Uneven splits in both the global rows and the string table. Only
+    // the last name carries a version, well past the first scan chunk.
+    let names: Vec<_> = (0..16_385).map(|i| format!("symbol_{i:0256}")).collect();
+    let mut rows: Vec<_> = names.iter().enumerate().map(|(i, name)| (name.as_bytes(), i % 2 != 0)).collect();
+    for (last, versioned) in [(b"tail".as_slice(), false), (b"tail@V", true), (b"tail@@V", true)] {
+        *rows.last_mut().unwrap() = (last, true);
+        let bytes = bald_test_support_elf_images::object_bytes(&rows);
+        for lld in [true, false] {
+            let storage = LinkStorage::new();
+            storage.validate_lld_inputs(lld);
+            bald_test_support_par::par(|par| {
+                let scan = scan_elf_member(par, &storage, "many.o", &bytes).unwrap();
+                let keys = storage.name_hash().keys();
+                let metadata = scan.symbols.metadata();
+                for object in [
+                    parse_object(par, &storage, "many.o", &bytes).unwrap(),
+                    parse_object_prehashed(par, &storage, "many.o", &bytes, metadata).unwrap(),
+                ] {
+                    assert_eq!(object.versioned_globals, versioned);
+                    assert_eq!(object.gsym_meta.len(), rows.len());
+                    for (i, &(raw, _)) in rows.iter().enumerate() {
+                        let sym = &object.symbols[object.first_global + i];
+                        let name = if lld && raw == b"tail@@V" { b"tail".as_slice() } else { raw };
+                        assert_eq!(object.sym_name(sym), name);
+                        let expected = bald_input_name::c_str_hash2(keys, object.strtab, sym.st_name);
+                        assert_eq!(object.sym_name_hashed2_at(keys, object.first_global + i), expected);
+                    }
+                }
+            });
+        }
+    }
+}

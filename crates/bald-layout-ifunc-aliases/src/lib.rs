@@ -165,13 +165,13 @@ pub fn retain_direct(iplt: &mut IpltTable, direct: FxHashSet<bald_got_key::GotTa
 pub fn resolver_got(arch: bald_elf_types::Arch, lld: bool, pic: bool, direct: bool) -> bool {
     use bald_elf_types::Arch;
     if lld {
-        return (arch == Arch::X86_64 || arch.is_arm()) && (pic || !direct) || arch.is_aarch64() || arch.is_riscv();
+        return (arch.is_x86_64() || arch.is_arm()) && (pic || !direct) || arch.is_aarch64() || arch.is_riscv();
     }
     // Fixed i386 images keep canonical stub addresses in ordinary GOT words.
     (arch.is_aarch64()
         || arch.is_riscv()
         || pic && (arch.is_arm() || matches!(arch, Arch::Ppc64 | Arch::Ppc64Be))
-        || matches!(arch, Arch::X86_64 | Arch::X86))
+        || arch.is_x86_family())
         && (pic || !direct && arch != Arch::X86)
 }
 

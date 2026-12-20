@@ -157,7 +157,7 @@ pub fn check_pass(
     arch: bald_elf_types::Arch,
 ) -> bald_error_core::Result<()> {
     check(inputs)?;
-    if arch == bald_elf_types::Arch::X86_64 {
+    if arch.is_x86_64() {
         readiness::check(inputs, outputs)?;
     }
     Ok(())

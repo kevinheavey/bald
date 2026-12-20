@@ -15,12 +15,12 @@ pub(super) fn write(
     layout: PltLayout<'_>,
     dynamic_addr: u64,
 ) -> Result<()> {
-    let wide = arch == Arch::X86_64;
-    if wide && [bound, lazy, got, rel].iter().all(|section| !section.is_nobits()) {
+    let wide = arch.is_x86_64();
+    if arch == Arch::X86_64 && [bound, lazy, got, rel].iter().all(|section| !section.is_nobits()) {
         write_x86_64(out, [bound, lazy, got, rel], layout, dynamic_addr);
         return Ok(());
     }
-    let word = arch.word_size();
+    let word = arch.got_entry_size();
     let endbr = [0xf3, 0x0f, 0x1e, if wide { 0xfa } else { 0xfb }];
     let symbols = PltSymbols { symbols: layout.symbols, dynsym_map: layout.dynsym_map };
     if !got.is_nobits() {

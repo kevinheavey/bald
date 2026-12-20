@@ -39,7 +39,7 @@ pub fn weak_call_plt(
 ) -> Option<i64> {
     let dynamic = layout.dynamic.as_ref()?;
     let call = match layout.arch {
-        Arch::X86_64 => rtype == bald_elf_types::R_X86_64_PLT32,
+        Arch::X86_64 | Arch::X32 => rtype == bald_elf_types::R_X86_64_PLT32,
         Arch::X86 => rtype == bald_elf_types::R_386_PLT32,
         Arch::Arm | Arch::ArmBe => matches!(
             layout.arm.effective(rtype),
@@ -304,7 +304,7 @@ pub fn ifunc_address_slot(
         .slots
         .get(&ifunc)
         .ok_or_else(|| anyhow::anyhow!("internal error: an IFUNC reference without an .iplt slot"))?;
-    Ok(Some(layout.igot_addr.wrapping_add(slot.index() as u64 * layout.arch.word_size())))
+    Ok(Some(layout.igot_addr.wrapping_add(slot.index() as u64 * layout.arch.got_entry_size())))
 }
 /// The ordinary GOT offset, or an IFUNC resolver-result slot.
 #[inline(always)]

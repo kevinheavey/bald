@@ -1,5 +1,6 @@
 """Selection and replay tests. No Kani installation needed."""
 
+import csv
 import io
 import runpy
 import subprocess
@@ -60,7 +61,7 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 86)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 78)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases)["include"]
@@ -73,6 +74,33 @@ class Mutations(unittest.TestCase):
                     serial, shared = runner["parallel_batches"]([cases[name] for name in group])
                     batches = [serial, *shared]
                     self.assertCountEqual([case.name for batch in batches for case in batch], group)
+
+    def test_relr_edits_moved_to_lean(self):
+        root = runner["ROOT"]
+        with (root / "scripts/relr-aeneas-mutations.tsv").open(newline="") as stream:
+            rows = list(csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE))
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, ["X01", "X02", "X04", "X05", "X68", "X76", "X77", "X80", "ELF1", "ELF2"])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        for row in rows:
+            self.assertNotEqual(row["clean"], row["mutant"])
+            self.assertNotEqual(row["before"], row["after"])
+
+    def test_lean_roadmap_requires_audited_theorems_and_mutations(self):
+        roadmap = runpy.run_path(str(Path(__file__).with_name("check-kani-roadmap.py")))
+        root = roadmap["ROOT"]
+        runner_words = set((root / "scripts/check-relr-aeneas.sh").read_text().split())
+        self.assertEqual(roadmap["lean_replays"](), {"ELF1", "ELF2"})
+        for key, theorem in (("ELF1", "ordinaryLoader"), ("ELF2", "authLoader")):
+            row = next(line for line in roadmap["DOC"].read_text().splitlines() if line.startswith(f"| {key} |"))
+            self.assertIn("| Lean |", row)
+            link = row.split("|")[5].strip().split(" · ")[0]
+            self.assertTrue(link.startswith(f"[{theorem}]"))
+            roadmap["check_lean"](link, runner_words)
+            with self.assertRaisesRegex(ValueError, "axiom checks"):
+                roadmap["check_lean"](link, runner_words - {theorem})
+            with self.assertRaisesRegex(ValueError, "stale Lean theorem"):
+                roadmap["check_lean"](link.split("#")[0] + "#L1)", runner_words)
 
     def test_codeview_comparison_has_its_own_bound(self):
         cases = runner["catalog"](runner["ROOT"])
@@ -161,9 +189,9 @@ class Mutations(unittest.TestCase):
 
     def test_ordinary_composition_can_share_workers_while_parse_b_runs_alone(self):
         cases = runner["catalog"](runner["ROOT"])
-        serial, workers = runner["parallel_batches"]([self.a, cases["X01"], cases["X213"]])
+        serial, workers = runner["parallel_batches"]([self.a, cases["X10"], cases["X213"]])
         self.assertEqual(serial, [cases["X213"]])
-        self.assertCountEqual(workers, [[self.a], [cases["X01"]]])
+        self.assertCountEqual(workers, [[self.a], [cases["X10"]]])
 
     def test_replay_continues_and_restores(self):
         with tempfile.TemporaryDirectory() as directory:

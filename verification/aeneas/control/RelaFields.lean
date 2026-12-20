@@ -27,22 +27,24 @@ structure Sources where
   tls := data_fn_tls
   fast := data_fn_fast
 
-def addresses (got plt : Nat) : Env := [("(*_4).addr",got), ("(*_3).addr",plt)]
+def addresses (got plt : Nat) (ibt := false) : Env :=
+  if ibt then [("(*_4).addr",got), ("(*_3).addr",plt)]
+  else [("(*_8).addr",got), ("(*_7).addr",plt)]
 
 def classicPath : Trace :=
-  [(14,[81,85,84,86,83,87,82,88,80,90,94,93,95,92,96,91,97,89])]
+  [(21,[96,100,99,101,98,102,97,103,95,105,109,108,110,107,111,106,112,104])]
 
 def ibtPath : Trace :=
-  [(20,[112,113,111,116,115,117,114,118,110,120,124,123,125,122,126,121,127,119])]
+  [(24,[117,118,116,121,120,122,119,123,115,125,129,128,130,127,131,126,132,124])]
 
 def jump (s : Sources) (got i sym plt : Nat) (ibt marked : Bool) : Option (List Nat) := do
   let (t,pc,dest,idx,path) := if ibt then
-      (s.ibt,37,216,108,ibtPath ++
-        (if marked then [(35,[214,213,215,211])] else [(36,[211])]) ++ [(37,[220,221])])
+      (s.ibt,41,221,113,ibtPath ++
+        (if marked then [(39,[219,218,220,216])] else [(40,[216])]) ++ [(41,[225,226])])
     else
-      (s.classic,25,171,78,classicPath ++
-        (if marked then [(23,[170,168])] else [(24,[168])]) ++ [(25,[175,176])])
-  let e ← trace t ((reg idx,i) :: addresses got plt) path
+      (s.classic,32,186,93,classicPath ++
+        (if marked then [(30,[185,183])] else [(31,[183])]) ++ [(32,[190,191])])
+  let e ← trace t ((reg idx,i) :: addresses got plt ibt) path
   let .call "bald_output_plt::{bald_output_plt::PltSymbols<'_0>}::jump_slot" [_,_,_,site,addend] ←
     at? t pc (reg dest) | none
   fields s.jump [("_4",← operand e site), ("_5",← operand e addend), ("_10",sym)]
@@ -53,13 +55,13 @@ def put (t : Table) (e : Env) (pc dest : Nat) : Option (Nat × Nat) := do
   return (← operand e p, ← operand e v)
 
 def gotWord (s : Sources) (got plt i : Nat) (ibt : Bool) : Option (Nat × Nat) := do
-  let e := ("(*_4).offset",got) :: addresses got plt
+  let e := ((if ibt then "(*_4).offset" else "(*_8).offset"),got) :: addresses got plt ibt
   if ibt then
-    put s.ibt (← trace s.ibt (("_108",i) :: e)
-      [(31,[203,207,206,208,205,209,204,202]), (32,[201]), (33,[200,210])]) 33 198
+    put s.ibt (← trace s.ibt (("_113",i) :: e)
+      [(35,[208,212,211,213,210,214,209,207]), (36,[206]), (37,[205,215])]) 37 203
   else
-    put s.classic (← trace s.classic (("_78",i) :: e)
-      (classicPath ++ [(19,[158,162,161,163,160,164,159,157]), (20,[156]), (21,[155,166,167,165])])) 21 153
+    put s.classic (← trace s.classic (("_93",i) :: e)
+      (classicPath ++ [(26,[173,177,176,178,175,179,174,172]), (27,[171]), (28,[170,181,182,180])])) 28 168
 
 theorem slot (got plt i : Nat) (ibt : Bool) :
     gotWord {} got plt i ibt = some (Mir.gotWord got plt i ibt) := by

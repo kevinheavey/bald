@@ -79,7 +79,7 @@ pub fn description(arch: Arch, name: &[u8], shared: bool, raw: bool, magic: Magi
     if matches!(name, b".tdata" | b".tbss") {
         flags |= SHF_TLS | SHF_WRITE;
     }
-    let x86 = matches!(arch, Arch::X86 | Arch::X86_64);
+    let x86 = arch.is_x86_family();
     let align = if shared && !raw && name == b".gnu.version" {
         2
     } else if shared && !raw && x86 && name == b".plt.got" {

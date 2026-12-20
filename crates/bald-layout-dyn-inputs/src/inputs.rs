@@ -177,17 +177,31 @@ pub fn collect(
             }
             (ImportFlags::Sparse(flags), order)
         });
-    let symbol_order = bald_layout_import_flags::order::ranks(
-        par,
-        resolution,
-        lld,
-        import_order.len(),
-        &per_file_got,
-        import_order.iter().copied().chain(iplt.keys.iter().filter_map(|target| match target {
-            bald_got_key::GotTarget::Global(id) => Some(*id),
-            bald_got_key::GotTarget::Local(..) => None,
-        })),
-    );
+    // For dense imports, sort by a flat table instead of probing a hash
+    // map on every comparison. File ranks compact the first appearances
+    // used by the sparse path, preserving their order and absent sentinel.
+    // Explicit lld insertion ranks still take precedence.
+    let file_ranks;
+    let symbol_order = if lld
+        && resolution.lld_symbol_ranks.is_empty()
+        && import_order.len() >= 16_384
+        && import_order.len() >= resolution.globals.len().div_ceil(4)
+    {
+        file_ranks = bald_layout_import_flags::order::file_ranks(par, resolution);
+        Some(bald_layout_import_flags::order::Ranks::Full(&file_ranks))
+    } else {
+        bald_layout_import_flags::order::ranks(
+            par,
+            resolution,
+            lld,
+            import_order.len(),
+            &per_file_got,
+            import_order.iter().copied().chain(iplt.keys.iter().filter_map(|target| match target {
+                bald_got_key::GotTarget::Global(id) => Some(*id),
+                bald_got_key::GotTarget::Local(..) => None,
+            })),
+        )
+    };
     if let Some(ranks) = &symbol_order {
         par.sort_by_key(&mut import_order[..], |id| ranks.get(*id)); // stable
     } else if shared && (scan_options.arch.is_aarch64() || scan_options.arch.is_riscv()) {
@@ -389,7 +403,7 @@ pub fn collect(
             matches!(resolution.globals[id.index()].def, Definition::Dynamic { .. } | Definition::WeakUndef)
         });
     }
-    let x86 = matches!(scan_options.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86);
+    let x86 = scan_options.arch.is_x86_family();
     if x86 && !lld && scan_options.prepare.dynamic_undefined_weak == Some(true) {
         for id in relaxed_imports {
             if global_flags[id.index()] & bald_reloc_scan::GF_UNDEFINED_WEAK != 0

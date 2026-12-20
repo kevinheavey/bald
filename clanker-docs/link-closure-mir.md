@@ -7,7 +7,12 @@ to be revisited given two resolutions and layouts.
 ## Indexed lookup
 
 [Aeneas](aeneas.md) translates the production
-`bald_elf_replace_index::matching` function and all three callbacks.
+`bald_elf_replace_index::matching` function, the key constructor and all three callbacks. Each 128-bit key
+holds the hash in the upper 64 bits, then a 32-bit table number and a
+32-bit row number. `key_fields` proves that decoding any constructed key
+recovers all three values. A key with both ordinals zero supplies the
+lower bound for its hash. The control checks follow serial appends and
+the parallel split of a zero-filled vector through the final sort.
 [The refinement proof](../verification/aeneas/LinkClosureRefines.lean)
 assumes a successful `AsRef` and rows sorted by hash. It derives the
 partition boundary and follows every call to `next` on the returned

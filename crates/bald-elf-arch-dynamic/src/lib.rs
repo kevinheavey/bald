@@ -307,6 +307,7 @@ const PPC32: Dynamic = Dynamic {
 const fn dynamic(arch: Arch) -> &'static Dynamic {
     match arch {
         Arch::X86_64 => &X86_64,
+        Arch::X32 => &Dynamic { abs64: bald_elf_types::R_X86_64_32, ..X86_64 },
         Arch::X86 => &I386,
         Arch::Aarch64 | Arch::Aarch64Be => &AARCH64,
         Arch::Riscv64 | Arch::Riscv64Be => &RISCV64,
@@ -384,4 +385,5 @@ pub const fn plt_entry_size(arch: Arch) -> u64 {
 pub fn typed_relative_site(arch: Arch, lld: bool, rtype: u32) -> bool {
     arch == Arch::Sparc64 && matches!(sparc::r_type(rtype), sparc::R_SPARC_32 | sparc::R_SPARC_UA32)
         || !lld && arch.is_ppc64() && ppc64::absolute_field(rtype)
+        || arch == Arch::X32 && rtype == R_X86_64_64
 }

@@ -53,6 +53,95 @@ pub fn any_opened() -> bool {
     OPENED.load(Ordering::Acquire)
 }
 
+#[cfg(unix)]
+#[inline]
+fn open_handle(name: &CStr, flags: libc::c_int) -> *mut c_void {
+    // SAFETY: the path stays live and terminated through dlopen. This
+    // private helper is used only for NOW and NOW | NOLOAD.
+    unsafe { libc::dlopen(name.as_ptr(), flags) }
+}
+
+#[cfg(unix)]
+#[cold]
+fn loader_error() -> Option<String> {
+    // SAFETY: read this thread's diagnostic immediately after dlopen.
+    let message = unsafe { libc::dlerror() };
+    if message.is_null() {
+        return None;
+    }
+    // SAFETY: copy the terminated diagnostic before any further loader calls.
+    Some(unsafe { CStr::from_ptr(message) }.to_string_lossy().into_owned())
+}
+
+/// One releasable reference to a Unix linker plugin. Normal libLTO images
+/// still stay loaded for the process lifetime.
+#[cfg(unix)]
+pub struct PluginLibrary(Option<DynamicLibrary>);
+
+#[cfg(unix)]
+impl PluginLibrary {
+    /// Load a GNU plugin, using its original name in errors even when
+    /// `path` names a temporary copy.
+    ///
+    /// # Safety
+    /// The caller must prepare the dynamic runtime, serialize plugin sessions,
+    /// and stop using all symbols and hooks before closing or dropping this owner.
+    #[inline]
+    pub unsafe fn open(path: &CStr, original: &str) -> Result<Self> {
+        let Some(handle) = NonNull::new(open_handle(path, libc::RTLD_NOW)) else {
+            if let Some(reason) = loader_error() {
+                anyhow::bail!("cannot dlopen LTO plugin {original}: {reason}");
+            }
+            anyhow::bail!("cannot dlopen LTO plugin {original}");
+        };
+        Ok(Self(Some(DynamicLibrary(handle))))
+    }
+
+    /// Balance the transient reference before making a fresh plugin copy.
+    #[inline]
+    pub fn is_resident(name: &CStr) -> bool {
+        let Some(handle) = NonNull::new(open_handle(name, libc::RTLD_NOW | libc::RTLD_NOLOAD)) else {
+            return false;
+        };
+        drop(Self(Some(DynamicLibrary(handle))));
+        true
+    }
+
+    #[inline]
+    pub fn is_closed(&self) -> bool {
+        self.0.is_none()
+    }
+
+    /// A symbol is usable only while this reference remains open.
+    #[inline]
+    pub fn symbol(&self, name: &CStr) -> *mut c_void {
+        self.0.as_ref().map_or(std::ptr::null_mut(), |lib| lib.symbol_cstr(name))
+    }
+
+    /// Borrow the handle for plugin ABI queries. Returns null after close.
+    #[inline]
+    pub fn as_raw(&self) -> *mut c_void {
+        self.0.as_ref().map_or(std::ptr::null_mut(), |lib| lib.0.as_ptr())
+    }
+
+    /// Release the reference once, preserving the status for explicit cleanup.
+    #[inline]
+    pub fn close(&mut self) -> libc::c_int {
+        let Some(lib) = self.0.take() else { return 0 };
+        // SAFETY: this consumes our live reference exactly once. No further
+        // symbols can be looked up through this closed plugin.
+        unsafe { libc::dlclose(lib.0.as_ptr()) }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for PluginLibrary {
+    #[inline]
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
 pub struct DynamicLibrary(NonNull<c_void>);
 impl DynamicLibrary {
     pub fn open(path: &Path) -> Result<Self> {
@@ -60,8 +149,7 @@ impl DynamicLibrary {
         #[cfg(unix)]
         let handle = {
             let path = CString::new(path.as_os_str().as_encoded_bytes())?;
-            // SAFETY: the path is NUL-terminated and lives through dlopen.
-            unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW) }
+            open_handle(&path, libc::RTLD_NOW)
         };
         #[cfg(windows)]
         let handle = {
@@ -82,17 +170,7 @@ impl DynamicLibrary {
         OPENED.fetch_or(!handle.is_null(), Ordering::AcqRel);
         NonNull::new(handle).map(Self).with_context(|| {
             #[cfg(unix)]
-            let error = {
-                // SAFETY: dlerror returns this thread's loader diagnostic. No
-                // loader call has intervened since dlopen; copy it immediately.
-                let message = unsafe { libc::dlerror() };
-                if message.is_null() {
-                    "dynamic loader provided no diagnostic".to_owned()
-                } else {
-                    // SAFETY: a non-null dlerror result is NUL-terminated.
-                    unsafe { CStr::from_ptr(message) }.to_string_lossy().into_owned()
-                }
-            };
+            let error = loader_error().unwrap_or_else(|| "dynamic loader provided no diagnostic".to_owned());
             #[cfg(windows)]
             let error = std::io::Error::last_os_error().to_string();
             format!("cannot load LTO library {}: {}", path.display(), error)
@@ -104,8 +182,7 @@ impl DynamicLibrary {
         #[cfg(unix)]
         let handle = {
             let path = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
-            // SAFETY: RTLD_NOLOAD acquires a reference only to an existing image.
-            unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_NOLOAD) }
+            open_handle(&path, libc::RTLD_NOW | libc::RTLD_NOLOAD)
         };
         #[cfg(windows)]
         let handle = {
@@ -135,6 +212,7 @@ impl DynamicLibrary {
     /// # Safety
     /// name must point to a valid NUL-terminated symbol name. The returned
     /// address is valid only while this library stays loaded.
+    #[inline]
     pub unsafe fn symbol(&self, name: *const c_char) -> *mut c_void {
         #[cfg(unix)]
         // SAFETY: the caller supplies a terminated name; this handle is live.

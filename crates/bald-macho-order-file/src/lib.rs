@@ -15,6 +15,11 @@ impl AtomOrder {
         &self.atoms
     }
 
+    /// Take the final order once profiling is complete.
+    pub fn into_atoms(self) -> Vec<AtomId> {
+        self.atoms
+    }
+
     pub fn unpinned(&self) -> &[AtomId] {
         &self.atoms[self.pinned..]
     }

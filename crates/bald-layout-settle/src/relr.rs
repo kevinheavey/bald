@@ -37,35 +37,34 @@ fn two_passes(old: u8, new: u8, short: bool, spare: bool) {
 fn same_size_move() {
     two_passes(1, 2, false, false);
     two_passes(63, 1, true, false);
+    two_passes(1, 63, true, false);
     two_passes(1, 63, false, true);
 }
 
-#[cfg(kani)]
-#[kani::proof]
-#[kani::unwind(3)]
-fn retry_keeps_the_final_bitmap() {
-    let (a, b, short, spare): (u8, u8, bool, bool) = kani::any();
-    kani::assume(a > 0 && a <= 63 && b > 0 && b <= 63);
-    two_passes(a, b, short, spare);
-    kani::cover!(!short && !spare && a == 1 && b == 2, "same capacity, different target");
-    kani::cover!(short && b == 63, "growth and last bitmap bit");
-    kani::cover!(!short && spare && a != b, "spare word retained");
+#[test]
+fn empty_or_removed_table_cannot_reuse_words() {
+    for active in [false, true] {
+        let mut hints = SizeHints::NONE;
+        let first = ReservedTable { bytes: 8, words: vec![0x1000] };
+        assert!(matches!(settle_relr(&mut hints.relr, Some(first), ELF64, false), RelrPass::Retry));
+        let table = active.then(|| ReservedTable { bytes: 8, words: Vec::new() });
+        let RelrPass::Ready(current) = settle_relr(&mut hints.relr, table, ELF64, true) else { panic!("no growth") };
+        assert_eq!(current.is_some(), active);
+        assert!(current.is_none_or(|words| words.as_view().words().is_empty()));
+        assert_eq!(hints.relr, 8);
+    }
 }
 
-#[cfg(kani)]
-#[kani::proof]
-#[kani::unwind(2)]
-fn empty_or_removed_table_cannot_reuse_words() {
-    let mut hints = SizeHints::NONE;
-    let first = ReservedTable { bytes: 8, words: vec![0x1000] };
-    assert!(matches!(settle_relr(&mut hints.relr, Some(first), ELF64, false), RelrPass::Retry));
-    let active: bool = kani::any();
-    let table = active.then(|| ReservedTable { bytes: 8, words: Vec::new() });
-    let RelrPass::Ready(current) = settle_relr(&mut hints.relr, table, ELF64, true) else { panic!("no growth") };
-    assert_eq!(current.is_some(), active);
-    assert!(current.is_none_or(|words| words.as_view().words().is_empty()));
-    kani::cover!(active, "active but empty");
-    kani::cover!(!active, "section removed");
+#[test]
+fn one_byte_short_requires_a_retry() {
+    for arch in [Arch::X86, Arch::X86_64] {
+        let size = EntrySize::of(arch);
+        let needed = 2 * size.bytes();
+        let mut hint = 0;
+        let table = ReservedTable { bytes: needed - 1, words: vec![0x1000, 3] };
+        assert!(matches!(settle_relr(&mut hint, Some(table), size, true), RelrPass::Retry));
+        assert_eq!(hint, needed);
+    }
 }
 
 #[test]

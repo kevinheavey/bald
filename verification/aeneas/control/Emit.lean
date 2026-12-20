@@ -71,10 +71,10 @@ def main : IO Unit := do
     [(2,"_8",.binary (.shl .panic) (.move "_9" .u64) (.int .i32 31))]
   rejectChanges data_fn_classic (fun t => matchesRow {classic := t} (.jumpMarked 11 7 3 19) &&
     gotWord {classic := t} 11 19 7 false == some (Mir.gotWord 11 19 7 false))
-    [(14,"_95",base 2 "_93"), (21,"_167",.binary (.add .panic) (.copy "_166" .u64) (.int .u64 5))]
+    [(21,"_110",base 2 "_108"), (28,"_182",.binary (.add .panic) (.copy "_181" .u64) (.int .u64 5))]
   rejectChanges data_fn_ibt (fun t => matchesRow {ibt := t} (.ibtMarked 11 7 3 19) &&
     gotWord {ibt := t} 11 19 7 true == some (Mir.gotWord 11 19 7 true))
-    [(35,"_215",.binary (.add .panic) (.copy "_213" .i64) (.int .i64 8)), (31,"_208",base 2 "_206")]
+    [(39,"_220",.binary (.add .panic) (.copy "_218" .i64) (.int .i64 8)), (35,"_213",base 2 "_211")]
   rejectChanges data_fn_tls (fun t =>
       [.tp 11 7 3 19, .moduleOff 11 7 3, .moduleId 11 7 3, .descLocal 11 7 23 17].all
         (matchesRow {tls := t}))

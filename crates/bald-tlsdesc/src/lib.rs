@@ -10,7 +10,7 @@ use bald_layout_types::PltSections;
 use bald_tlsdesc_types::{Layout, Lazy};
 
 pub fn count(got: &GotTable, arch: Arch, lld: bool, shared: bool) -> u64 {
-    if lld || !shared || !(arch == Arch::X86_64 || arch.is_aarch64() || arch.is_arm()) || got.only_indexed_addresses() {
+    if lld || !shared || !(arch.is_x86_64() || arch.is_aarch64() || arch.is_arm()) || got.only_indexed_addresses() {
         return 0;
     }
     u64::from(got.tlsdesc_count)
@@ -46,7 +46,7 @@ pub fn configure(got: &mut GotTable, outsecs: &mut OutSecs, binding: Binding, ar
     let code = plt.lazy.unwrap_or(plt.code);
     let code_offset = outsecs.secs[code].size;
     let pads = arch.is_aarch64() && plt.header_ibt;
-    outsecs.secs[code].size += if arch == Arch::X86_64 { 16 } else { 32 };
+    outsecs.secs[code].size += if arch.is_x86_64() { 16 } else { 32 };
     let descriptors = outsecs.secs[plt.got].size;
     outsecs.secs[plt.got].size += count * got.word * 2;
     let resolver = got.size - count * got.word * 2;
@@ -96,21 +96,21 @@ pub fn write_code(
         return Ok(());
     }
     let start = (got.offset.get() + lazy.descriptors) as usize;
-    let bytes = (plan.count * arch.word_size() * 2) as usize;
+    let bytes = (plan.count * arch.got_entry_size() * 2) as usize;
     out.get_mut(start..start + bytes).ok_or_else(|| anyhow::anyhow!("TLS descriptor table exceeds output"))?.fill(0);
     let resolver = got_addr + lazy.resolver;
     // The resolver slot can sit in a script-merged output section.
     let host = sections
         .iter()
-        .find(|s| !s.is_nobits() && s.addr <= resolver && resolver + arch.word_size() <= s.addr + s.size)
+        .find(|s| !s.is_nobits() && s.addr <= resolver && resolver + arch.got_entry_size() <= s.addr + s.size)
         .ok_or_else(|| anyhow::anyhow!("TLS resolver slot has no output section"))?;
     let at = (host.offset.get() + resolver - host.addr) as usize;
-    out.get_mut(at..at + arch.word_size() as usize)
+    out.get_mut(at..at + arch.got_entry_size() as usize)
         .ok_or_else(|| anyhow::anyhow!("TLS resolver slot exceeds output"))?
         .fill(0);
     let address = code.addr + lazy.code_offset;
     let at = (code.offset.get() + lazy.code_offset) as usize;
-    if arch == Arch::X86_64 {
+    if arch.is_x86_64() {
         let push = i32::try_from(i128::from(got.addr + 8) - i128::from(address + 10))?;
         let jump = i32::try_from(i128::from(resolver) - i128::from(address + 16))?;
         let bytes = out.get_mut(at..at + 16).ok_or_else(|| anyhow::anyhow!("TLS resolver PLT exceeds output"))?;

@@ -6,6 +6,33 @@ numbers are historical; measurement rules are in
 
 ## Relocation and output copying
 
+### Linux kernel debug records (2026-12-20)
+
+The x86-64 kernel build runs a partial link before its final links. This
+leaves nearly all the debug information in one input, `vmlinux.o`.
+Distributing work by file left one worker to emit over 20 million
+relocations in `.rela.debug_info` alone. Split large independent
+non-allocated x86-64 tables into runs of 16,384 records, retain input
+order for records and errors, and transfer ownership of the first
+nonempty output buffer. Paired relocations and rebuilt frames still
+use a single walk. A large object with several compressed debug
+sections also benefits from inflating the streams concurrently.
+
+These are median elapsed times for five alternating pairs on an EPYC
+9454P, after one warm-up per binary. Both binaries used release builds
+from `8c661257ec`, the second with the changes above. Each run used a
+fresh process, 16 pinned cores, `BALD_CACHE=0`, warm files on tmpfs and
+the captured GNU command line. Package builds were active on the same
+machine. All output hashes agreed within each workload.
+
+| Gentoo package and output | Before | After |
+|---|---:|---:|
+| vanilla-kernel 7.3.9, `vmlinux.unstripped` | 4.92 s | 2.76 s |
+| gentoo-kernel 6.18.67, `vmlinux.unstripped` | 9.91 s | 6.07 s |
+| gentoo-kernel 6.18.67, `.tmp_vmlinux2` | 2.98 s | 2.28 s |
+
+### Other experiments
+
 | Candidate | Observation | Decision |
 |---|---|---|
 | Software-prefetch relocation entries 16 ahead | W6 write ratio 0.970, control 0.960; W10 1.034, control 1.032 | Keep the sequential walk |
@@ -18,6 +45,38 @@ numbers are historical; measurement rules are in
 Symbol bounds checks and the early NONE-relocation skip are semantic, not
 tuning candidates: non-allocated relocation targets are not index-validated by
 the parser, and NONE relocations must not resolve symbols.
+
+## ELF links dominated by one symbol table (i9, 2026-12-20)
+
+The Bevy dylib capture has 806,602 globals and a 200,556,516-byte string
+table in one object. Its anonymous LLD version script lists 806,601
+exports. Scheduling whole files across the pool leaves long serial scans
+in this link. Split large string searches, metadata hashing and the
+one-pass archive root scan within an object. The latter must collect
+references in input order. A version check can skip the lazy index if one
+anonymous node lists only defined exact globals, no exact locals and no
+C++ patterns. Missing names and assignments that can conflict still need
+the full diagnostic pass.
+
+Bevy imports 775,544 of 994,785 globals. In LLD mode with no explicit
+insertion ranks, dense import sorts can use the existing file ranks
+directly. Both these ranks and the sparse positions put the first mention
+first and absent IDs last. Keep the sparse path for fewer than 16,384
+imports or less than one quarter of all globals. Zed, for example, needs
+only 682 imports among 2,193,517 globals.
+
+Core i9-14900K, plain release at b394ad5d70, ten interleaved fresh
+links with warm inputs, automatic threads, fork mode and the linker cache
+disabled. Standalone `bald-elf` took 1,147 to 881 ms on Bevy (paired
+time change -23.0%, 95% interval -24.1 to -21.8%). Zed took 616 to
+625 ms (+0.2%, -1.5 to +1.9%). In multi-format `bald` with the ext4
+write change on both sides, Bevy took 1,156 to 879 ms (-24.0%).
+The outputs matched byte for byte.
+
+With both changes against stock multi-format `bald`, four separate
+`--stats` rounds put Bevy expansion at 153 to 43 ms, extraction at
+186 to 136 ms and layout at 331 to 209 ms. Resolution itself rose from
+92 to 104 ms. Writing still took 337 ms, down from 528 ms.
 
 ## Merge-fragment lookup windows
 
@@ -230,6 +289,44 @@ marks the rest of the allocator's reservation `MADV_NOHUGEPAGE`. With no free
 blocks at all, Chrome release takes about 1.05 s instead of 0.75 s (its 2 GiB
 of input copies fault 600,000 small pages); smaller read cutoffs did not help
 (64, 16, 4 KiB: 1.33, 1.05, 1.14).
+
+## Let the ELF output use ext4 large folios (i9, 6.17, 2026-12-20)
+
+The x86-64 `bald` launcher disables transparent huge pages for the heap.
+It temporarily lifts that process restriction while reading and resolving
+ELF inputs (1722ad9a5c). Restoring it before layout also blocked the
+benefit of the writer's existing `MADV_HUGEPAGE`, even though the syscall
+succeeded. Standalone `bald-elf` did not install this policy.
+
+Lift the restriction for mapping and parallel writes of outputs at least
+2 MiB on large-folio ext4 (Linux 6.16 or later). The process flag must
+stay clear through the faults. Keep Bald's own heap advice off and restore
+the process flag even on an error. This still affects other allocations
+while writing. Startup, layout, page preparation and embedded links keep
+their existing policies.
+
+Fresh outputs on a Core i9-14900K, NVMe ext4, plain release `bald` built
+at b394ad5d70 with and without just this change. Medians in ms over ten
+interleaved rounds with warm inputs, automatic threads, fork mode and
+the linker cache disabled.
+
+| Input | Stock | Allow large folios during writes |
+| --- | ---: | ---: |
+| Mold debug | 1,060 | 155 |
+| rustc-driver | 291 | 105 |
+| ripgrep debug | 94 | 47 |
+| Bevy dylib | 1,294 | 1,156 |
+| Zed debug | 621 | 615 |
+
+On rustc-driver at 9ad778a50b a fresh-only prototype cut write-phase
+faults from 41,225 to 4,256 and the write from 211 to 26 ms. In separate
+CPU-clock profiles, `native_queued_spin_lock_slowpath` took 2,697 of
+5,689 samples on stock and 11 of 2,045 with the prototype. The effect
+also depends on how an existing file is populated. Over one retained
+Mold debug inode, stock and the fresh-only prototype took 300 and 302 ms.
+Extending the scope to retained outputs gave 122 ms. Over a retained
+rustc-driver output the difference was within noise. Do not infer an
+unchanged-cache speedup or skip preparation of very large outputs.
 
 ## Fresh output preparation against large folios (i9, 6.17, 2026-12-10)
 

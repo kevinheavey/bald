@@ -27,7 +27,7 @@ impl Cursor {
     /// cursors even when --section-start moves the emitted BSS elsewhere.
     pub fn bounds(self, address: u64, previous_flags: u32, bss_alignment: u64) -> (u64, u64) {
         let data = if self.magic == Magic::Normal
-            && matches!(self.arch, Arch::X86 | Arch::X86_64)
+            && self.arch.is_x86_family()
             && (previous_flags == PF_R || self.separate == SeparateCode::Off && previous_flags != 0)
         {
             // A real read-only description preserves DATA_SEGMENT_ALIGN's
@@ -51,7 +51,7 @@ impl Cursor {
         if self.magic == Magic::OMagic {
             return address;
         }
-        if matches!(self.arch, Arch::X86 | Arch::X86_64) {
+        if self.arch.is_x86_family() {
             // GNU's empty x86 data run is replayed at the common-page
             // boundary selected by DATA_SEGMENT_END's page-saving pass.
             let common = self.common_page.max(1).min(page);

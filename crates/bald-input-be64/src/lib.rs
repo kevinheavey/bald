@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! Read a big-endian ELFCLASS64 file by byte-swapping its tables.
 //!
 //! The layout does not change — only the byte order of the records bald's
@@ -360,32 +362,25 @@ pub fn transcode<'link>(par: &Par, storage: &'link LinkStorage, name: &str, data
         return Ok(image);
     }
     let grow = if ppc64_object { bald_input_ppc64_opd::growth_bound(&plan.headers, plan.shstrndx, data) } else { 0 };
-    let out = storage.with_arena(|arena| arena.alloc_filled(data.len() + grow));
-    out[..data.len()].copy_from_slice(data);
-    swap_image(par, out, &plan);
-    if !ppc64_object {
-        return Ok(&out[..data.len()]);
-    }
-    let len = bald_input_ppc64_opd::prepare_for(
-        out,
-        data.len(),
-        name,
-        !storage.relocatable_output(),
-        storage.lld_input_validation(),
-    )?;
-    // Swapping large tables yields to Rayon: another input may allocate
-    // from this thread's arena before we resume. Reclaim only if this is
-    // still its latest allocation, checked without yielding again.
-    Ok(storage.with_arena(|arena| {
-        let capacity = out.len();
-        // SAFETY: out is the whole allocation, with no outstanding borrows.
-        match unsafe { arena.grow_last(out, capacity) } {
-            // SAFETY: the successful same-size probe establishes latest;
-            // prepare wrote only the returned len-byte prefix.
-            Ok(out) => unsafe { &*arena.shrink_last(out, len, len) },
-            Err(out) => &out[..len],
+    storage.with_arena(|arena| {
+        let mut image = arena.image(data.len() + grow);
+        let out = image.prefix(data.len()).unwrap();
+        out.copy_from_slice(data);
+        swap_image(par, out, &plan);
+        if !ppc64_object {
+            return Ok(&*image.into_bytes());
         }
-    }))
+        let len = bald_input_ppc64_opd::prepare_image(
+            &mut image,
+            data.len(),
+            name,
+            !storage.relocatable_output(),
+            storage.lld_input_validation(),
+        )?;
+        // Swapping large tables can yield to Rayon. The buffer checks
+        // whether it is still the last allocation before returning space.
+        Ok(image.finish(len))
+    })
 }
 
 /// A relocatable object's image without its section contents copied
@@ -499,6 +494,7 @@ pub struct InPlace {
 impl InPlace {
     /// The object in `buf`, if it is one; anything else — another kind of
     /// file, or a malformed one — is for `transcode` to handle or diagnose.
+    #[inline]
     pub fn new(par: &Par, buf: &[u8]) -> Option<InPlace> {
         if buf.len() < EHDR
             || buf[..4] != ELF_MAGIC
@@ -508,6 +504,10 @@ impl InPlace {
         {
             return None;
         }
+        Self::from_header(par, buf)
+    }
+
+    fn from_header(par: &Par, buf: &[u8]) -> Option<Self> {
         let plan = plan(par, "", buf).ok()?;
         let room = if plan.machine == EM_PPC64 {
             bald_input_ppc64_opd::growth_bound(&plan.headers, plan.shstrndx, buf)
@@ -528,16 +528,27 @@ impl InPlace {
         self.apply_for(par, buf, len, true, false)
     }
     pub fn apply_for(self, par: &Par, buf: &mut [u8], len: usize, code_aliases: bool, lld: bool) -> usize {
-        swap_image(par, &mut buf[..len], &self.plan);
+        self.apply_image(par, buf, len, code_aliases, lld)
+    }
+
+    pub fn apply_image(
+        self,
+        par: &Par,
+        buf: &mut (impl bald_input_ppc64_opd::Image + ?Sized),
+        len: usize,
+        code_aliases: bool,
+        lld: bool,
+    ) -> usize {
+        swap_image(par, buf.prefix(len).expect("complete input image"), &self.plan);
         if self.plan.machine != EM_PPC64 {
             return len;
         }
-        bald_input_ppc64_opd::prepare_for(buf, len, "", code_aliases, lld).unwrap_or_else(|_| {
+        bald_input_ppc64_opd::prepare_image(buf, len, "", code_aliases, lld).unwrap_or_else(|_| {
             // Unreachable for a file `plan` accepted: every table the
             // rewrite reads was bounds-checked, and `room` is its bound.
             // Were it reached, the half-rewritten image must not be read as
             // an object.
-            buf[..4].fill(0);
+            buf.prefix(4).expect("ELF magic").fill(0);
             len
         })
     }

@@ -3,6 +3,7 @@ use anyhow::{Context, Result};
 use bald_elf_abi::Shdr;
 use bald_elf_types::SHF_COMPRESSED;
 use bald_input_storage::LinkStorage;
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 type Overrides<'link> = FxHashMap<u32, (&'link [u8], u64)>;
@@ -16,6 +17,7 @@ pub struct Inputs<'link> {
 }
 
 pub fn parse<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     name: &str,
     inputs: Inputs<'link>,
@@ -23,8 +25,7 @@ pub fn parse<'link>(
     if !inputs.has_rewrites {
         return Ok(None);
     }
-    let mut sections = FxHashMap::default();
-    for (index, header) in inputs.headers.iter().enumerate() {
+    let rewrite = |(index, header): (usize, &Shdr)| -> Result<Option<_>> {
         let tail = inputs.names.get(header.sh_name as usize..).unwrap_or_default();
         // As in bfd, a legacy .zdebug section is compressed only when it
         // starts with its "ZLIB" header; an empty or raw one stays as it is.
@@ -43,7 +44,7 @@ pub fn parse<'link>(
             None
         };
         if !compressed && stabs_alignment.is_none() {
-            continue;
+            return Ok(None);
         }
         let raw = crate::section_data(inputs.data, inputs.headers, index, name)?;
         let (bytes, alignment) = if compressed {
@@ -56,8 +57,74 @@ pub fn parse<'link>(
         } else {
             (raw, stabs_alignment.unwrap_or(1))
         };
-        sections.insert(index as u32, (bytes, alignment));
-    }
+        Ok(Some((index as u32, (bytes, alignment))))
+    };
+    // Files generally supply the parallelism. After a partial link one
+    // object can hold almost all the DWARF in a few independent streams.
+    let large = |h: &&Shdr| h.sh_flags & SHF_COMPRESSED != 0 && h.sh_size >= 256 * 1024;
+    let sections: Overrides<'link> = if inputs.data.len() >= 2 * 1024 * 1024
+        && inputs.headers.iter().filter(large).nth(1).is_some()
+        && rayon::current_num_threads() > 1
+    {
+        // Keep the first error in section order, as in the serial path.
+        let results: Vec<_> = par.iter(inputs.headers).enumerate().filter_map(|row| rewrite(row).transpose()).collect();
+        results.into_iter().collect::<Result<_>>()?
+    } else {
+        inputs.headers.iter().enumerate().filter_map(|row| rewrite(row).transpose()).collect::<Result<_>>()?
+    };
     // SAFETY: metadata teardown never reads the borrowed input data.
     Ok((!sections.is_empty()).then(|| storage.with_arena(|arena| &*unsafe { arena.boxed_borrowed(sections) })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Inputs, LinkStorage, SHF_COMPRESSED, Shdr, parse};
+    use bald_elf_types::{ELFCOMPRESS_ZLIB, SHT_PROGBITS};
+
+    #[test]
+    fn large_streams_preserve_section_indices_alignments_and_first_error() {
+        let mut bytes = Vec::new();
+        let mut headers = Vec::new();
+        let names = b".debug_info\0.debug_str\0";
+        for (name, value, alignment) in [(0, 0x31, 8u64), (12, 0x72, 1)] {
+            let data = vec![value; 1024 * 1024];
+            let offset = bytes.len();
+            bytes.extend_from_slice(&u64::from(ELFCOMPRESS_ZLIB).to_le_bytes());
+            bytes.extend_from_slice(&(data.len() as u64).to_le_bytes());
+            bytes.extend_from_slice(&alignment.to_le_bytes());
+            bytes.extend(miniz_oxide::deflate::compress_to_vec_zlib(&data, 0));
+            headers.push(Shdr {
+                sh_name: name,
+                sh_type: SHT_PROGBITS,
+                sh_flags: SHF_COMPRESSED,
+                sh_offset: offset as u64,
+                sh_size: (bytes.len() - offset) as u64,
+                sh_addralign: 8,
+                sh_addr: 0,
+                sh_link: 0,
+                sh_info: 0,
+                sh_entsize: 0,
+            });
+        }
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            let storage = LinkStorage::new();
+            let inputs =
+                || Inputs { data: &bytes, headers: &headers, names, elf32: false, lld: false, has_rewrites: true };
+            let sections = parse(par, &storage, "large.o", inputs()).unwrap().unwrap();
+            assert_eq!(sections.len(), 2);
+            for (index, value, alignment) in [(0, 0x31, 8), (1, 0x72, 1)] {
+                let (data, align) = sections[&index];
+                assert_eq!(align, alignment);
+                assert_eq!(data.len(), 1024 * 1024);
+                assert!(data.iter().all(|&b| b == value));
+            }
+            let mut bad = headers.clone();
+            for header in &mut bad {
+                header.sh_size -= 4;
+            }
+            let err = parse(par, &storage, "bad.o", Inputs { headers: &bad, ..inputs() }).unwrap_err();
+            assert_eq!(err.to_string(), "bad.o: cannot decompress section .debug_info");
+        });
+    }
 }

@@ -74,7 +74,7 @@ fn prepare<'a>(out: &'a mut [u8], layout: &CodeFillLayout<'_, '_>) -> SharedMut<
 }
 
 fn write_gaps(par: &Par, output: SharedMut<'_, u8>, files: &[FileRef], layout: CodeFillLayout<'_, '_>, reused: bool) {
-    let relaxed_x86 = layout.lld && matches!(layout.arch, Arch::X86 | Arch::X86_64) && !layout.deletions.is_empty();
+    let relaxed_x86 = layout.lld && layout.arch.is_x86_family() && !layout.deletions.is_empty();
     if reused && !relaxed_x86 {
         return;
     }
@@ -111,7 +111,7 @@ fn write_gaps(par: &Par, output: SharedMut<'_, u8>, files: &[FileRef], layout: C
     // Only `--incremental` slots read every contribution afterwards; the
     // rare out-of-order section walks its files again. Keeping all of them
     // cost ~360 MiB of fresh pages on a Chrome debug link.
-    let keep_found = layout.image.incremental.uses_slots() && matches!(layout.arch, Arch::X86_64 | Arch::X86);
+    let keep_found = layout.image.incremental.uses_slots() && layout.arch.is_x86_family();
     let per_file: Vec<FileFill> = par
         .iter(layout.placements)
         .enumerate()
@@ -220,7 +220,7 @@ fn write_gaps(par: &Par, output: SharedMut<'_, u8>, files: &[FileRef], layout: C
     // end to the slot's end, so the no-ops of a full link restart there
     // too, rather than running on into the alignment padding that follows.
     // Only x86's no-ops vary in length; elsewhere the split changes nothing.
-    if layout.image.incremental.uses_slots() && matches!(layout.arch, Arch::X86_64 | Arch::X86) {
+    if layout.image.incremental.uses_slots() && layout.arch.is_x86_family() {
         let slotted =
             |section: OutputSectionId| exec[section.index()] && layout.outsecs[section].name.starts_with(b".text");
         let ends = (per_file.iter().flat_map(|file| &file.found))

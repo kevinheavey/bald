@@ -7,7 +7,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=10d0b1d0213543fc3648d79bc857ee2e303872e7
+pin=70ec05896d99818cbc06ab474f71cd044615a53f
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -71,17 +71,33 @@ RS
     sed -n '/^    let Some(relr_sec) = dynamic.relr_dyn_sec/,/^}/p' "$src"
 } > relr_writer.rs
 
-# The Arch constructor and compile-time layout assertions are outside the
-# decision. Instantiate the generic entry point on the production Vec<u64>.
+# Extract the actual in-place field operation and the complete-word loop
+# used in each batch. The parallel scheduler stays outside the translation.
+sed -n '/^fn flip<const N: usize>(/,/^}/p; /^    fn words<const N: usize>(/,/^    }$/p' \
+    "$root/crates/bald-elf-byteorder/src/lib.rs" |
+    sed -E 's/^    fn words/pub fn words/;s/^fn flip/pub fn flip/' > flip.rs
+
+# Keep the actual ELF target classification and EntrySize constructor. Only
+# the compile-time layout assertions and Kani-only helpers are excluded.
 {
-    sed -e '/^use bald_elf_types::Arch;/d' -e '/^    pub const fn of(arch: Arch)/,/^    }$/d' \
-        -e '/^const _: () = {/,/^};/d' -e '/^#\[cfg(kani)\]/,$d' \
-        "$root/crates/bald-layout-records/src/relr.rs" | sed '/^    #\[inline\]$/ {N;/\n$/d;}'
+    sed -e '/^const _: () = {/,/^};/d' -e '/^#\[cfg(kani)\]/,$d' \
+        "$root/crates/bald-layout-records/src/relr.rs"
+    echo 'mod bald_elf_types {'
+    sed -n '/^pub enum Arch {$/,/^}/p' "$root/crates/bald-elf-types/src/lib.rs"
+    echo 'impl Arch {'
+    sed -n -E '/^    pub const fn (is_32bit|word_size)\(/,/^    }$/p' "$root/crates/bald-elf-types/src/lib.rs"
+    echo '} }'
     cat <<'RS'
 pub fn actual(hint: &mut u64, table: Option<ReservedTable<Vec<u64>>>, size: EntrySize, others: bool) -> RelrPass<Vec<u64>> {
     settle(hint, table, size, others)
 }
 RS
+    # The pair tests settle a borrowed payload before choosing writer padding.
+    echo 'pub fn borrowed(arch: Arch, words: &[u64]) -> Option<SettledTable<&[u64]>> {'
+    sed -n '/^    let size = EntrySize::of(arch);$/,/^    let RelrPass::Ready(table) = settle/p' \
+        "$root/crates/bald-output-dyn-relocs/tests/support/mod.rs"
+    echo '    table'
+    echo '}'
 } > layout.rs
 
 elf="$root/crates/bald-elf-replace-elf/src/lib.rs"
@@ -471,13 +487,27 @@ mv decode.rs encoder/decode.rs
 printf '\nextern crate self as bald_elf_relr;\npub mod decode;\n' >> encoder/lib.rs
 
 extract() {
-    local crate=$1 module=$2
-    shift 2
+    local crate=$1 module=$2 source=${3:-$out}
     "$fork/charon/bin/charon" rustc --preset=aeneas --dest-file "$PWD/$crate.llbc" -- \
         --crate-name "$crate" --crate-type lib --edition 2024 -A dead_code -C overflow-checks="$mode" \
-        "$out/$crate.rs"
-    "$fork/bin/aeneas" -backend lean -sequential -no-progress-bar -abort-on-error "$@" "$crate.llbc"
+        "$source/$crate.rs"
+    "$fork/bin/aeneas" -backend lean -sequential -no-progress-bar -abort-on-error "$crate.llbc"
+    if grep -nE '^(axiom|opaque) ' "$module.lean"; then
+        echo "Unexpected external declaration in $module" >&2
+        exit 1
+    fi
     "$lean" -DwarningAsError=true -o "$module.olean" "$module.lean"
+}
+
+translate_encoder() {
+    local source=$1
+    shift
+    mkdir BaldElfRelr
+    "$fork/charon/bin/charon" rustc --preset=aeneas "$@" --dest-file "$PWD/bald_elf_relr.llbc" -- \
+        --crate-name bald_elf_relr --crate-type lib --edition 2024 -C overflow-checks="$mode" \
+        -A dead_code "$source/lib.rs"
+    "$fork/bin/aeneas" -backend lean -split-files -sequential -no-progress-bar -abort-on-error \
+        -filter-trait-methods -checks -dest BaldElfRelr bald_elf_relr.llbc
 }
 
 check_axioms() {
@@ -488,24 +518,93 @@ check_axioms() {
     }
 }
 
+# A mutant must compile, exhibit the specific wrong result and break a
+# proof that passed on the clean translation. Never edit the working tree.
+check_faults() {
+    local catalog="$root/scripts/relr-aeneas-mutations.tsv" baseline=$PWD
+    local id crate before after clean mutant module proof lemma lines ids source
+    ids=$(awk -F '\t' 'NR > 1 { if (NF != 6 || $5 == $6) exit 1; print $1 }' "$catalog")
+    if [[ $ids != $'X01\nX02\nX04\nX05\nX68\nX76\nX77\nX80\nELF1\nELF2' ]]; then
+        echo "Missing or unexpected RELR mutation in $catalog" >&2
+        exit 1
+    fi
+    cp "$root/verification/aeneas/RelrFaults.lean" Baseline.lean
+    awk -F '\t' 'NR > 1 { print "#guard " $1 " == " $5 }' "$catalog" >> Baseline.lean
+    "$lean" -DwarningAsError=true Baseline.lean
+    awk 'NR > 1' "$catalog" | while IFS=$'\t' read -r id crate before after clean mutant; do
+        case "$crate" in
+            layout) module=Layout; proof=RelrLayout; lemma=settlePayload ;;
+            relr_writer) module=RelrWriter; proof=RelrWrite; lemma=emitBytes ;;
+            flip) module=Flip; proof=RelrEndian; lemma=flipWord ;;
+            encoder/decode.rs) proof=RelrBits; lemma=next ;;
+            encoder/sites.rs) proof=RelrWindow; lemma=sort ;;
+            encoder/window.rs) proof=RelrWindow; lemma=bitmap ;;
+            encoder/lib.rs) proof=RelrAuthWindow; lemma=accept ;;
+            *) echo "Unknown mutation target $crate" >&2; exit 1 ;;
+        esac
+        echo "Checking $id (overflow-checks=$mode)"
+        mkdir "$baseline/$id"
+        cd "$baseline/$id"
+        export LEAN_PATH="$PWD:$baseline:$out:$libs"
+        if [[ $crate == encoder/* ]]; then
+            cp -R "$out/encoder" encoder
+            source="$PWD/$crate"
+        else
+            cp "$out/$crate.rs" .
+            source="$PWD/$crate.rs"
+        fi
+        python3 - "$source" "$before" "$after" <<'PYTHON'
+from pathlib import Path
+import sys
+source, before, after = sys.argv[1:]
+text = Path(source).read_text()
+if text.count(before) != 1 or before == after:
+    sys.exit(f"Stale or ambiguous edit in {source}: {before}")
+Path(source).write_text(text.replace(before, after))
+PYTHON
+        if [[ $crate == encoder/* ]]; then
+            # Limit re-extraction to the two encoders and the bitmap reader.
+            translate_encoder "$PWD/encoder" --start-from crate::encode --start-from crate::encode_auth \
+                --start-from crate::decode::decode
+            for module in Types Funs; do
+                "$lean" -DwarningAsError=true -o "BaldElfRelr/$module.olean" "BaldElfRelr/$module.lean"
+            done
+            if [[ $proof == RelrAuthWindow ]]; then
+                cp "$baseline/RelrEncoderCommon.lean" .
+                "$lean" -DwarningAsError=true -o RelrEncoderCommon.olean RelrEncoderCommon.lean
+            fi
+        else
+            extract "$crate" "$module" "$PWD"
+        fi
+        cp "$root/verification/aeneas/RelrFaults.lean" Counterexample.lean
+        echo "#guard $id == $mutant && $id != $clean" >> Counterexample.lean
+        "$lean" -DwarningAsError=true Counterexample.lean
+        # Only an unsolved goal in the targeted theorem counts. Locate it
+        # by declaration so harmless shifts in source lines are irrelevant.
+        lines=$(sed -nE "/^(private )?theorem $lemma /,/^$/=" "$baseline/$proof.lean" | paste -sd '|' -)
+        if "$lean" -DwarningAsError=true "$baseline/$proof.lean" > rejection.log 2>&1 ||
+           ! grep -Eq "/$proof\.lean:($lines):[0-9]+: error: unsolved goals" rejection.log; then
+            cat rejection.log >&2
+            echo "Expected $id to leave an unproved goal in $proof.$lemma" >&2
+            exit 1
+        fi
+    done
+}
+
 check_mode() {
     local mode=$1
     echo "Checking RELR with overflow-checks=$mode"
-    mkdir -p "$out/$mode/BaldElfRelr"
+    mkdir "$out/$mode"
     cd "$out/$mode"
     export LEAN_PATH="$PWD:$out:$libs"
-    # layout and relr_writer are independent of BaldElfRelr; extract and compile them
-    # concurrently with the main BaldElfRelr Charon/Aeneas/Lean pipeline.
+    # Extract the independent helpers alongside the encoder and editor.
     (
         extract layout Layout
         extract relr_writer RelrWriter
+        extract flip Flip
     ) &
     aux_pid=$!
-    "$fork/charon/bin/charon" rustc --preset=aeneas --dest-file "$PWD/bald_elf_relr.llbc" -- \
-        --crate-name bald_elf_relr --crate-type lib --edition 2024 -C overflow-checks="$mode" \
-        -A dead_code "$out/encoder/lib.rs"
-    "$fork/bin/aeneas" -backend lean -split-files -sequential -no-progress-bar -abort-on-error \
-        -filter-trait-methods -checks -dest BaldElfRelr bald_elf_relr.llbc
+    translate_encoder "$out/encoder"
 
     # The crate also has unrelated formatting and hashing declarations.
     # Check below that none of these externals enter the proofs.
@@ -531,8 +630,9 @@ check_mode() {
     wait "$aux_pid"
     : > audit.log
     local -a relr_mods=(
-        RelrWindow RelrEncode RelrLayout RelrWrite RelrOctets RelrFile RelrPublish RelrLoad
-        RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen
+        RelrWindow RelrEncoderCommon RelrEncode RelrAuthWindow RelrAuth RelrLoader RelrShape
+        RelrLayout RelrSettlement RelrWrite RelrOctets RelrFile RelrPublish RelrPairs RelrLoad
+        RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen RelrEndian RelrRanks
         RelrLookup RelrImage RelrCollect RelrRelatives
         RelrFields RelrHeaders RelrProgramBounds RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint
         RelrEditBytes RelrEditPublish RelrEditFinish RelrEditRoute RelrEditLoop RelrEdit RelrEditRestart
@@ -545,6 +645,7 @@ check_mode() {
         RelrDirectory RelrSectionLookup RelrRetell RelrResolve
         RelrRelaRead RelrRelaDestination RelrRelaWhole RelrSparseCollect RelrSparseRoute
         RelrRelaStep RelrRelaOpen RelrMixed RelrRelaTests
+        RelrRowBytes RelrRowEffect RelrRowOrder RelrPatchCapacity
     )
     for mod in "${relr_mods[@]}"; do
         cp "$root/verification/aeneas/$mod.lean" .
@@ -552,8 +653,11 @@ check_mode() {
     # Two check_mode processes run concurrently; two workers each use a four-core runner.
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs 2 --log audit.log \
         --flag=-DwarningAsError=true "${relr_mods[@]}"
-    for name in pending sort bitmap fillPairs fill encodeSites rejectOdd settleTable \
+    for name in pending sort bitmap fillPairs fill encodeSites rejectOdd elf64Pair elf64Windows \
+        Auth.accept Auth.fill Auth.advance Auth.encodeSites ordinaryLoader authLoader settleTable \
+        settleAbsent settleReservation borrowedTable maximumTable emptyAfterRetry retryBitmap pairSection \
         writeStep writeAll admission skipped writeFile onePass publication readPublished settledLoader \
+        flipWord swapTable stream exchange sortRanks Reader.visitWord \
         decodeTotal decodeExact decodeSpec decodeBudget decodePeakAttained decodePublished \
         tableLookup relativeRecords restartTable restartRecords checkpointTable rewriteTable restartEdit rewriteFile replayEdits \
         mappedBounds arrayBounds elfIdentity orderedRows encodeRow residualWrites mappedStore sectionBounds \
@@ -572,6 +676,7 @@ check_mode() {
         Reader.shortSegment Reader.programBounds Reader.scanRows Reader.directoryExact Reader.reopenExact \
         Changes.checkExportsEq Changes.readRequestEq Changes.resolveEq Residual.serializeEq \
         Mixed.lookupEq Mixed.tagRoom Mixed.setTag Mixed.setMissing Mixed.sparseTags Mixed.fullTable Mixed.wholeTags \
+        Mixed.readBack Edit.readAndStage Edit.stagedBytes Edit.commonSuffix Edit.samePlan Edit.exchanged Edit.exposed \
         Mixed.readAt Mixed.readEncoded Mixed.roundTrip Mixed.readChunks Mixed.relaDynEq Mixed.fallbackEq \
         Mixed.pltRows Mixed.pltRoom Mixed.readLazyEq Mixed.wholeEq \
         InPlace.holesEq InPlace.incomingEq InPlace.othersEq Mixed.stageSliceEq Mixed.trySparseEq Mixed.routeEq \
@@ -585,6 +690,7 @@ check_mode() {
     for name in decode table relatives Table.rewrite rewrite; do
         check_axioms "bald_elf_relr.decode.$name"
     done
+    check_faults
 }
 
 # The modes share only read-only inputs. Wait for both before removing the

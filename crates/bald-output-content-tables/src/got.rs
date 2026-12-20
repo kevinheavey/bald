@@ -84,7 +84,8 @@ pub fn write(
         Ok(if weak_undefined(target) { 0 } else { target_value(target)?.wrapping_sub(tls_base) }
             .wrapping_sub(dtv_bias(layout.arch)))
     };
-    let word = usize::try_from(layout.arch.word_size()).map_err(|e| int_context(e, "ELF word size exceeds usize"))?;
+    let word =
+        usize::try_from(layout.arch.got_entry_size()).map_err(|e| int_context(e, "ELF word size exceeds usize"))?;
     let prefix = layout.got_addr.checked_sub(output_section.addr).context("GOT begins before its output section")?;
     let section_start =
         usize::try_from(output_section.offset.checked_add(prefix).context("GOT file offset overflows")?)

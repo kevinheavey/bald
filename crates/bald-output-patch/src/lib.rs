@@ -363,30 +363,11 @@ pub fn write_elf_headers(
 /// backend says otherwise (SH: 8); lld writes 0.
 pub fn gnu_stack_align(arch: Arch, lld: bool) -> u64 {
     if lld {
-        return 0;
-    }
-    match arch {
-        Arch::Sh4 | Arch::Sh4Be => 8,
-        Arch::X86_64
-        | Arch::X86
-        | Arch::Aarch64
-        | Arch::Aarch64Be
-        | Arch::Arm
-        | Arch::ArmBe
-        | Arch::Riscv64
-        | Arch::Riscv64Be
-        | Arch::Riscv32
-        | Arch::Riscv32Be
-        | Arch::LoongArch64
-        | Arch::LoongArch32
-        | Arch::Ppc64
-        | Arch::Ppc64Be
-        | Arch::Ppc64V1
-        | Arch::Ppc32
-        | Arch::S390x
-        | Arch::Sparc64
-        | Arch::Amdgpu
-        | Arch::M68k => 16,
+        0
+    } else if arch.is_sh4() {
+        8
+    } else {
+        16
     }
 }
 

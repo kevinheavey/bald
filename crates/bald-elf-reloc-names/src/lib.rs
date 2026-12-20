@@ -4,7 +4,7 @@ use bald_elf_types::Arch;
 /// relocations, so naming one with another target's table misleads.
 pub fn rtype_name(arch: Arch, rtype: u32) -> String {
     match arch {
-        Arch::X86_64 => bald_elf_x86_64::rtype_name(rtype),
+        Arch::X86_64 | Arch::X32 => bald_elf_x86_64::rtype_name(rtype),
         Arch::X86 => bald_elf_i386::rtype_name(rtype),
         Arch::Arm | Arch::ArmBe => bald_elf_arm::names::rtype_name(rtype),
         Arch::Sh4 | Arch::Sh4Be => bald_elf_sh4::rtype_name(rtype),

@@ -271,8 +271,7 @@ where
                 && opts.symbols.bsymbolic == bald_args_elf::Bsymbolic::All
                 && (opts.symbols.dynamic_list.is_none() || opts.dynamic.lld_exports),
             // `-z ibtplt` is x86's; AArch64's pads follow the merged BTI bit.
-            ibt_plt: opts.image.cet.ibt_plt
-                && matches!(opts.target.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86),
+            ibt_plt: opts.image.cet.ibt_plt && opts.target.arch.is_x86_family(),
             pac_plt: opts.image.cet.pac_plt && opts.target.arch.is_aarch64(),
             retpoline_plt: opts.image.cet.retpoline_plt,
             memtag: (opts.image.memtag).dynamic_tags(opts.target.arch.is_aarch64()),
@@ -362,7 +361,7 @@ where
         // debugger or profiler must unwind from inside a PLT entry.
         plt_unwind: !opts.image.relocatable
             && !opts.sections.no_ld_generated_unwind_info
-            && (matches!(arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64)
+            && (arch.is_x86_family()
                 || !opts.dynamic.lld_exports && (arch.is_ppc64() || arch == bald_elf_types::Arch::Ppc32))
             && !bald_layout_bin_names::discarded_note(opts.script.sections, b".eh_frame"),
         branch_sites: opts.target.branch_to_branch && !opts.image.relocatable,

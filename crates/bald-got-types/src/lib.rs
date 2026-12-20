@@ -108,7 +108,7 @@ pub enum M68kWidth {
 
 impl GotTable {
     pub fn new(arch: Arch) -> GotTable {
-        GotTable { word: arch.word_size(), ..Default::default() }
+        GotTable { word: arch.got_entry_size(), ..Default::default() }
     }
     /// Move GNU ppc32's four-word header between the negative and positive
     /// signed-16-bit windows. Never split a multiword TLS entry.

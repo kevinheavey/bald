@@ -24,43 +24,45 @@ private theorem bounded (size : WordSize) (cap : Nat) (p : Placement)
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp ((canonical_mem _ _).mp hx)
   exact (input.2 y hy).2
 
-def Loaded (size : WordSize) (p : Placement) (file : List Nat) : Prop :=
+def LoadedTable (size : WordSize) (p : Placement) (big : Bool) (table : List Nat) : Prop :=
   let w := (wordBytes size).val
-  let table := (file.drop p.offset.val).take p.bytes.val
   let sites := p.sites.val.map UScalar.val
-  (∀ bias mem, loader w bias (wireCodec w false) ⟨table, mem⟩ =
+  (∀ bias mem, loader w bias (wireCodec w big) ⟨table, mem⟩ =
     freshLoader w bias (freshInitial sites mem)) ∧
-  ∀ q, (readWire w false table).count q = if q ∈ sites then 1 else 0
+  ∀ q, (readWire w big table).count q = if q ∈ sites then 1 else 0
 
-private theorem load (size : WordSize) (cap : Nat) (p : Placement)
-    (input : Admissible size cap p) (file : List Nat)
-    (read : readWire (wordBytes size).val false ((file.drop p.offset.val).take p.bytes.val) =
-      canonical (p.sites.val.map UScalar.val)) : Loaded size p file := by
+def Loaded (size : WordSize) (p : Placement) (file : List Nat) : Prop :=
+  LoadedTable size p false ((file.drop p.offset.val).take p.bytes.val)
+
+theorem loadTable (size : WordSize) (p : Placement)
+    (input : ∀ x ∈ p.sites.val, x.val % 2 = 0 ∧ x.val < 256 ^ (wordBytes size).val)
+    (big : Bool) (table : List Nat)
+    (read : readWire (wordBytes size).val big table = canonical (p.sites.val.map UScalar.val)) :
+    LoadedTable size p big table := by
   let w := (wordBytes size).val
-  let table := (file.drop p.offset.val).take p.bytes.val
   let sites := p.sites.val.map UScalar.val
   have agreed (mem : Memory) :
-      Agrees (wireCodec w false) ⟨table, mem⟩ (freshInitial sites mem) := by
+      Agrees (wireCodec w big) ⟨table, mem⟩ (freshInitial sites mem) := by
     constructor
-    · change (readWire w false table).Pairwise (· < ·)
+    · change (readWire w big table).Pairwise (· < ·)
       rw [read]
       exact canonical_sorted sites
-    · change ∀ x ∈ readWire w false table, x % 2 = 0
+    · change ∀ x ∈ readWire w big table, x % 2 = 0
       rw [read]
       intro x hx
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp ((canonical_mem _ _).mp hx)
-      exact (input.2 y hy).1
-    · change ∀ x ∈ readWire w false table, x < 256 ^ w
+      exact (input y hy).1
+    · change ∀ x ∈ readWire w big table, x < 256 ^ w
       rw [read]
       intro x hx
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp ((canonical_mem _ _).mp hx)
-      exact (input.2 y hy).2
+      exact (input y hy).2
     · intro q
-      simp [wireCodec, table, w, read, freshInitial, sites, canonical_mem]
+      simp [wireCodec, w, read, freshInitial, sites, canonical_mem]
     · intro q; rfl
   refine ⟨fun b m => (agrees_load w b (agreed m)).1, ?_⟩
   intro q
-  simpa [freshInitial, wireCodec, w, sites, table] using (agrees_load w 0 (agreed (fun _ => 0))).2 q
+  simpa [freshInitial, wireCodec, w, sites] using (agrees_load w 0 (agreed (fun _ => 0))).2 q
 
 /-- Each retry caused solely by RELR grows the reservation by at least one
 slot. Count unrelated refusals separately. The bound is on distinct sites. -/
@@ -99,7 +101,7 @@ theorem settledLoader (size : WordSize) (hint : Std.U64) (file : Slice Std.U8)
         have aligned : p.bytes.val % (wordBytes size).val = 0 := by rw [carry.1]; simp
         have count : p.bytes.val / (wordBytes size).val = slots := by rw [carry.1, Nat.mul_div_cancel _ pos]
         simpa [predictPass, fits, space, aligned, count, yes.1, yes.2] using fst
-      have loaded := load size cap p valid.1 _ (read success)
+      have loaded := loadTable size p valid.1.2 false _ (read success)
       simp only [success]
       apply (WP.spec_ok _).mpr
       exact ⟨rfl, p, List.mem_cons_self, yes.2, loaded⟩

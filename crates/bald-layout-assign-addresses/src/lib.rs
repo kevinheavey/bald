@@ -175,7 +175,7 @@ pub fn assign_addresses(
                 arch,
                 magic,
                 now,
-                got_plt_header: arch.got_plt_reserved() * arch.word_size(),
+                got_plt_header: arch.got_plt_reserved() * arch.got_entry_size(),
                 script_addresses: None,
                 scriptless: default_layout || script.is_some_and(|sc| sc.insert().is_some()),
                 gnu_insert: script

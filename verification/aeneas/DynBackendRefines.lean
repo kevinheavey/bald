@@ -123,12 +123,35 @@ theorem tp (a : Arch) (k : Std.U32) :
   split <;> simp_all [UScalar.eq_equiv]
   all_goals split_ifs <;> simp_all
 
+/-- The two x86-64 ABIs agree on SIZE readers. The x32 address is
+four bytes, so a wide absolute site cannot be a packed relative word. -/
+theorem x32_sites (k : Std.U32) (lld : Bool) :
+    bald_reloc.size_site .X32 k = ok (Mir.size_site .X86_64 k.val) ∧
+    bald_elf_arch_dynamic.typed_relative_site .X32 lld k = ok (k.val == 1) ∧
+    bald_reloc.relr_word_site .X32 k = ok (k.val != 1) := by
+  have t (b : Bool) : bald_elf_arch_dynamic.typed_relative_site .X32 b k = ok (k.val == 1) := by
+    cases b <;> simp [bald_elf_arch_dynamic.typed_relative_site, bald_elf_types.Arch.is_ppc64,
+      bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq, Discriminant.read_discriminant,
+      bald_elf_types.Arch.read_discriminant, UScalar.eq_equiv, bald_elf_types.R_X86_64_64]
+    all_goals apply Bool.eq_iff_iff.mpr; simp
+  refine ⟨?_, t lld, ?_⟩
+  · exact size .X86_64 k
+  · have h : core.cmp.PartialEq.ne.trait_default bald_elf_types.Arch.Insts.CoreCmpPartialEqArch
+        .X32 .X86_64 = ok true := by
+      simp [core.cmp.PartialEq.ne.trait_default, core.cmp.PartialEq.ne.default,
+        bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq, Discriminant.read_discriminant,
+        bald_elf_types.Arch.read_discriminant]
+    simp [bald_reloc.relr_word_site, t, h, bne]
+
 theorem typed (a : Arch) (lld : Bool) (k : Std.U32) :
     bald_elf_arch_dynamic.typed_relative_site (target a) lld k =
       ok (Mir.typed_relative_site a lld k.val) := by
   unfold bald_elf_arch_dynamic.typed_relative_site
+  have x32 : bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq (target a) .X32 = ok false := by
+    cases a <;> simp [target, bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq,
+      Discriminant.read_discriminant, bald_elf_types.Arch.read_discriminant]
   rw [show bald_elf_types.Arch.Sparc64 = target .Sparc64 from rfl]
-  simp only [eqTarget, bind_ok, (families a).2.2.1, absolute, bald_elf_sparc64.r_type,
+  simp only [eqTarget, x32, bind_ok, (families a).2.2.1, absolute, bald_elf_sparc64.r_type,
     Mir.typed_relative_site, Mir.r_type]
   split
   · split <;> simp_all [UScalar.eq_equiv]
@@ -144,10 +167,10 @@ theorem neTarget (a b : Arch) :
 theorem wide (a : Arch) (k : Std.U32) :
     bald_reloc.relr_word_site (target a) k = ok (Mir.relr_word_site a k.val) := by
   unfold bald_reloc.relr_word_site
-  rw [show bald_elf_types.Arch.X86_64 = target .X86_64 from rfl,
-    show bald_elf_types.Arch.Sparc64 = target .Sparc64 from rfl]
+  rw [show bald_elf_types.Arch.X86_64 = target .X86_64 from rfl]
   simp [neTarget, typed, Mir.relr_word_site, bald_elf_types.R_X86_64_32, UScalar.eq_equiv]
-  split_ifs <;> simp_all
+  cases a <;> simp [Mir.typed_relative_site]
+  split <;> simp_all
 
 theorem loaderWord (a : Arch) (k : Std.U32) :
     bald_reloc_scan.loader_type_word (target a) k = ok (Mir.loader_type_word a k.val) := by
@@ -161,11 +184,11 @@ theorem loaderWord (a : Arch) (k : Std.U32) :
 theorem loaderSite (a : Arch) (k : Std.U32) :
     bald_reloc.loader_type_site (target a) k = ok (Mir.loader_type_site a k.val) := by
   unfold bald_reloc.loader_type_site
-  rw [show bald_elf_types.Arch.X86_64 = target .X86_64 from rfl,
-      show bald_elf_types.Arch.X86 = target .X86 from rfl,
+  have x86 : (target a).is_x86_64 = ok (a == .X86_64) := by cases a <;> rfl'
+  rw [show bald_elf_types.Arch.X86 = target .X86 from rfl,
       show bald_elf_types.Arch.Ppc32 = target .Ppc32 from rfl,
       show bald_elf_types.Arch.S390x = target .S390x from rfl]
-  simp only [size, loaderWord, eqTarget, bind_ok, Mir.loader_type_site, bald_elf_types.R_386_PC32]
+  simp only [size, loaderWord, eqTarget, x86, bind_ok, Mir.loader_type_site, bald_elf_types.R_386_PC32]
   split
   · simp_all
   cases a <;> simp_all [UScalar.eq_equiv]
@@ -253,6 +276,7 @@ theorem m68k :
 #print axioms pack
 #print axioms prefixed
 #print axioms size
+#print axioms x32_sites
 #print axioms absolute
 #print axioms eqTarget
 #print axioms tls

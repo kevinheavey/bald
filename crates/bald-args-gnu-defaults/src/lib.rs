@@ -28,7 +28,7 @@ pub fn abbreviation_options(emulation: Option<Arch>) -> bald_args_spelling::Emul
         bald_args_spelling::EmulationOptions::Riscv
     } else if arch.is_arm() || arch.is_aarch64() {
         bald_args_spelling::EmulationOptions::Arm
-    } else if matches!(arch, Arch::X86 | Arch::X86_64) {
+    } else if arch.is_x86_family() {
         bald_args_spelling::EmulationOptions::X86
     } else {
         bald_args_spelling::EmulationOptions::Other
@@ -44,6 +44,7 @@ pub fn program_emulation(program: Option<&OsStr>) -> Option<String> {
     let bare = !triple.contains("linux")
         && triple.split('-').skip(1).any(|part| part == "none" || part.starts_with("elf") || part.starts_with("eabi"));
     let emulation = match arch {
+        "x86_64" | "amd64" if triple.ends_with("x32") => "elf32_x86_64",
         "x86_64" | "amd64" => "elf_x86_64",
         "i386" | "i486" | "i586" | "i686" => "elf_i386",
         "aarch64" | "arm64" if bare => "aarch64elf",
@@ -79,6 +80,7 @@ pub fn program_emulation(program: Option<&OsStr>) -> Option<String> {
 pub fn search_paths(arch: Arch, sysroot: &str) -> Vec<String> {
     let (triple, suffixes): (&str, &[&str]) = match arch {
         Arch::X86_64 => ("x86_64-linux-gnu", &["64"]),
+        Arch::X32 => ("x86_64-linux-gnux32", &["x32"]),
         Arch::X86 => ("i386-linux-gnu", &["32"]),
         Arch::Aarch64 => ("aarch64-linux-gnu", &[]),
         Arch::Aarch64Be => ("aarch64_be-linux-gnu", &[]),
@@ -102,7 +104,9 @@ pub fn search_paths(arch: Arch, sysroot: &str) -> Vec<String> {
     };
     let mut dirs: Vec<String> =
         ["/usr/local/lib/", "/lib/", "/usr/lib/"].iter().map(|prefix| format!("{prefix}{triple}")).collect();
-    if arch == Arch::X86_64 {
+    if arch == Arch::X32 {
+        dirs.extend(["/usr/local/lib/", "/lib/", "/usr/lib/"].map(|prefix| format!("{prefix}i386-linux-gnu")));
+    } else if arch == Arch::X86_64 {
         dirs.push("/usr/lib/x86_64-linux-gnu64".to_owned());
     } else if arch == Arch::X86 {
         dirs.push("/usr/lib/x86_64-linux-gnu32".to_owned());
@@ -110,15 +114,16 @@ pub fn search_paths(arch: Arch, sysroot: &str) -> Vec<String> {
     for prefix in ["/usr/local/lib", "/lib", "/usr/lib"] {
         dirs.extend(suffixes.iter().map(|suffix| format!("{prefix}{suffix}")));
     }
-    if arch == Arch::X86 {
+    if matches!(arch, Arch::X86 | Arch::X32) {
         dirs.push("/usr/lib/x86_64-linux-gnu".to_owned());
     }
     dirs.extend(["/usr/local/lib", "/lib", "/usr/lib"].map(String::from));
-    dirs.extend((suffixes.iter()).map(|suffix| format!("/usr/{triple}/lib{suffix}")));
+    let cross = if arch == Arch::X32 { "x86_64-linux-gnu" } else { triple };
+    dirs.extend((suffixes.iter()).map(|suffix| format!("/usr/{cross}/lib{suffix}")));
     if arch == Arch::X86 {
         dirs.push("/usr/x86_64-linux-gnu/lib32".to_owned());
     }
-    dirs.push(format!("/usr/{triple}/lib"));
+    dirs.push(format!("/usr/{cross}/lib"));
     dirs.into_iter().map(|dir| format!("{sysroot}{dir}")).collect()
 }
 

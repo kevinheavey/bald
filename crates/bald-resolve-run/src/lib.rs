@@ -738,6 +738,7 @@ pub fn resolve_finish<'link>(
         gc_parents: None,
         gc_dead_globals: Vec::new(),
         active_script_provides: injected.provides,
+        script_locals: injected.locals,
         inherited_version_nodes: None,
         rejected_symbols: bald_resolve_types::RejectedSymbols::default(),
         undefined_assigned: Vec::new(),

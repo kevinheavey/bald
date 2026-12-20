@@ -117,8 +117,29 @@ Lean 4.12 proofs above.
   public encoder sorts the caller's slice and returns the canonical
   words for even addresses, including duplicates. Any odd address
   causes a panic, even after a wrapping bitmap scan.
+* [RelrAuthWindow](../verification/aeneas/RelrAuthWindow.lean) and
+  [RelrAuth](../verification/aeneas/RelrAuth.lean) prove the same canonical
+  result for `encode_auth` on arbitrary even addresses. A changed residue
+  ends the current bitmap without consuming the address. If a checked
+  cursor advance overflows, every remaining address is below the next
+  mathematical window. Returning to the literal loop preserves the stream.
+* [RelrLoader](../verification/aeneas/RelrLoader.lean) proves ELF1 and ELF2.
+  For any number of even, in-width addresses, the independent loader visits
+  the sorted distinct sites exactly once. Each word fits the target. The
+  first word is the smallest site, the encoder emits no empty bitmap and
+  the word count is bounded by the number of distinct sites.
+  [RelrShape](../verification/aeneas/RelrShape.lean) also proves the exact
+  two-address ELF64 result and all pairs of slots in adjacent windows.
+  [Rust tests](../crates/bald-elf-relr/tests/loader.rs) exercise the former
+  cover cases at the ELF32 and ELF64 boundaries.
 * [RelrLayout](../verification/aeneas/RelrLayout.lean) proves the retry
-  hint and payload decision for the generic settler called on a vector.
+  hint and payload decision for the generic settler on vectors and
+  borrowed slices. [RelrSettlement](../verification/aeneas/RelrSettlement.lean)
+  checks the actual `EntrySize::of` for each architecture. X68 proves the
+  whole-slot readiness test, exact payload, alignment and hint growth,
+  including a vector at the 64-bit host allocation limit. X04 and X05 check
+  independent old and new bitmap slots and the distinction between empty
+  and absent tables after a retry.
   [RelrWrite](../verification/aeneas/RelrWrite.lean) and
   [RelrFile](../verification/aeneas/RelrFile.lean) prove the section
   checks and the complete resulting file, including padding, untouched
@@ -131,6 +152,11 @@ Lean 4.12 proofs above.
   hints, any terminal decision and every output byte. For sites
   that fit the word size, `readPublished` recovers the sorted distinct
   sites from the written section using the mathematical loader.
+* [RelrPairs](../verification/aeneas/RelrPairs.lean) checks X01 and X02.
+  The test helper settles a borrowed encoding with an exact reservation
+  before selecting a section with zero or one padding word. For two
+  arbitrary even, in-width addresses the proof checks every output byte
+  and the exact order of loader visits for each width.
 * [RelrLoad](../verification/aeneas/RelrLoad.lean) proves the same
   sufficient pass budget described above, with C below 2^60. With room
   for `max(C, S)` slots at each supplied file offset, representable even
@@ -138,12 +164,39 @@ Lean 4.12 proofs above.
   `settledLoader` guarantees publication. At any load bias the loader
   visits each distinct site once and agrees with fresh relocation.
   Both four- and eight-byte output are little-endian.
+* [RelrEndian](../verification/aeneas/RelrEndian.lean) proves X76 and X77
+  for both word sizes and byte orders. The extracted `flip` reverses one
+  field and the `words` loop updates each complete field through
+  `as_chunks_mut`. The proof composes the actual section bytes, including
+  padding, with this pass. For every query the loader visits it once if
+  present and zero times otherwise. The loaded value agrees with fresh
+  relocation for every bias. The caller selects the width and byte order.
+  Parallel scheduling of disjoint word-aligned blocks remains external.
+* [RelrCursor](../verification/aeneas/RelrCursor.lean) checks the separate
+  ELF64 little-endian incremental reader on an arbitrary word. `visitWord`
+  proves that a rejected read preserves the cursor and that a successful
+  read yields the exact origin, mask, next cursor and sequence of addresses.
+* [RelrRanks](../verification/aeneas/RelrRanks.lean) proves X80. Swapping
+  two neighbors anywhere in the input preserves the number of sites below
+  and through a query. Those counts in the original slice determine the
+  relation of every sorted element to the query, including duplicates.
+
+After checking the clean proofs, the script replays the ten original
+[Rust edits](../scripts/relr-aeneas-mutations.tsv) in isolated temporary
+directories. [Concrete observations](../verification/aeneas/RelrFaults.lean)
+check both the baseline and each expected wrong result. Each mutant must
+translate, compile and leave a goal unsolved in the targeted proof.
+X76 clears a field, X77 uses a four-byte stride in the ELF64 reader and
+X80 overwrites the first sorted site. ELF1 gives a bitmap an extra slot and produces
+a word that exceeds 32 bits. ELF2 removes the divisibility test and loses
+address 10 from `[0, 8, 10]`. Both overflow modes run the entire check.
 
 The script adds the ELF64 reader and editor to a temporary copy of the
 encoder crate. Extracting them together links the editor's call to
 the verified encoder. It also isolates the production settlement and
-section writer. Small Rust stand-ins supply layout facts, the architecture
-width and the settled slice. The reader reconstructs program headers and dynamic rows from
+section writer. Settlement uses the actual ELF architecture and word
+size functions. The writer receives layout facts, the resulting width and
+the settled slice through small Rust stand-ins. The reader reconstructs program headers and dynamic rows from
 file bytes using reduced image structs. Writer errors keep their control
 flow and discard their messages. Layout generation, section ID validity
 and the surrounding linker are outside
@@ -166,7 +219,7 @@ Build the pinned fork once, then run the last command from Bald.
 
 ```sh
 git clone --branch lean-fixes https://github.com/kevinheavey/aeneas.git ../aeneas
-git -C ../aeneas checkout --detach 10d0b1d0213543fc3648d79bc857ee2e303872e7
+git -C ../aeneas checkout --detach 70ec05896d99818cbc06ab474f71cd044615a53f
 (
   set -e
   cd ../aeneas

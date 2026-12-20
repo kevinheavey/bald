@@ -70,6 +70,7 @@ pub fn assign(
         .map(|a| a.id)
         .collect();
     let provided = &provided;
+    let mixed = mixed_link_order_plans(bin, sc.lld);
     let outsecs = &mut bin.outsecs.secs;
     let linker_made: Vec<_> =
         bald_layout_bin_script::linker_made(outsecs).into_iter().filter(|input| input.size != 0).collect();
@@ -161,6 +162,10 @@ pub fn assign(
             },
             arch,
         )?;
+        let mut reordered = false;
+        for &idx in &mixed {
+            reordered |= order_by_load_address(&mut bin.script_plans[idx], files, outsecs, &bin.placements);
+        }
         let common_settled = common_block == pass.replayed.bases.commons;
         common_block = pass.replayed.bases.commons;
         let next: FxHashMap<Vec<u8>, SectionSnapshot> = outsecs
@@ -168,7 +173,8 @@ pub fn assign(
             .filter(|o| o.script_name_primary)
             .map(|o| (o.name.to_vec(), SectionSnapshot::new(o.addr, o.lma.get(), o.size)))
             .collect();
-        let settled = common_settled
+        let settled = !reordered
+            && common_settled
             && next == snapshot
             && previous.as_ref().is_some_and(|p| p.values == pass.symbols && p.sections == pass.symbol_sections);
         snapshot = next;
@@ -273,4 +279,56 @@ fn hide_absent_backend_plans(
         }
     }
     hidden
+}
+
+/// A repeated output with a leading self-reference marks mixed link-order
+/// inputs. Only these plans can change order when the script assigns LMAs.
+fn mixed_link_order_plans(bin: &Bin<'_>, lld: bool) -> Vec<usize> {
+    if lld || bin.link_order_targets.len() < 2 {
+        return Vec::new();
+    }
+    let mixed: FxHashSet<_> = bin
+        .link_order_targets
+        .windows(2)
+        .filter(|pair| pair[0].section == pair[0].target && pair[0].section == pair[1].section)
+        .map(|pair| pair[0].section)
+        .collect();
+    if mixed.is_empty() {
+        return Vec::new();
+    }
+    bin.script_plans.iter().enumerate().filter_map(|(idx, plan)| mixed.contains(&plan.out_sec).then_some(idx)).collect()
+}
+
+/// GNU ld orders SHF_LINK_ORDER inputs by the load address of the
+/// described input. Orphan text sections in a partial link all start at
+/// zero, so a tie must use input order, even across different outputs.
+fn order_by_load_address(
+    plan: &mut bald_layout_script_types::ScriptSecPlan,
+    files: &[bald_input_types::FileRef<'_>],
+    outputs: &[bald_layout_merge_types::OutputSection],
+    placements: &[&mut [bald_layout_placement::Placement]],
+) -> bool {
+    use bald_layout_script_types::ScriptItem;
+    let key = |item: &ScriptItem| {
+        let ScriptItem::Input { section, .. } = item else { return None };
+        let fi = section.file().index();
+        let header = &files[fi].sections[section.section().index()];
+        if header.sh_flags & bald_elf_types::SHF_LINK_ORDER == 0 || header.sh_link == 0 {
+            return None;
+        }
+        let target = placements[fi].get(header.sh_link as usize)?;
+        let base = outputs[target.out_sec.output_section()?].lma.get();
+        Some((base.wrapping_add(target.offset), *section))
+    };
+    let mut changed = false;
+    for group in &mut plan.order_groups {
+        let items = &mut plan.items[group.range_mut().clone()];
+        for run in items.split_mut(|item| !matches!(item, ScriptItem::Input { .. })) {
+            if !run.is_sorted_by_key(key) {
+                run.sort_by_cached_key(key);
+                changed = true;
+            }
+        }
+    }
+    changed
 }

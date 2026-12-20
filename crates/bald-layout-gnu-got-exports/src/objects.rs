@@ -18,7 +18,7 @@ pub fn bind(
     relaxed: Option<&Vec<GlobalId>>,
 ) {
     let arch = metadata.arch;
-    let backend = matches!(arch, Arch::X86_64 | Arch::X86 | Arch::M68k)
+    let backend = matches!(arch, Arch::X86_64 | Arch::X86 | Arch::X32 | Arch::M68k)
         || arch.is_aarch64()
         || arch.is_riscv()
         || arch.is_loongarch()

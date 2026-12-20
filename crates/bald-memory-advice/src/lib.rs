@@ -22,7 +22,7 @@ static THP_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 /// The process entry turned transparent huge pages off for the link
 /// (`PR_SET_THP_DISABLE`): advice below is skipped, and an inherited flag
 /// is kept. [`metadata_pages`] lifts it while the link builds its symbol
-/// metadata.
+/// metadata. `output_folios_if` can also lift it during ELF output.
 pub fn keep_thp_off() {
     THP_OFF.store(true, Ordering::Relaxed);
 }
@@ -33,7 +33,8 @@ pub fn keep_thp_off() {
 /// and `!on` sets it again. Bald's advice below stays off.
 ///
 /// Those phases fill dense metadata, often on a few threads, and a 2 MiB
-/// fault saves 511 faults there. Startup, layout and write lost to them:
+/// fault saves 511 faults there. Startup, layout and write lost to them
+/// on the Ryzen (see also the ext4 exception in `output_folios_if`):
 /// one thread zeroes 2 MiB at once, cache-cold, while others wait, and
 /// partly freed huge pages split. On the Ryzen 7950X3D (2026-12-17,
 /// against huge pages off throughout): custom-sections (thousands of
@@ -48,6 +49,31 @@ pub fn metadata_pages(on: bool) {
     }
     #[cfg(not(target_os = "linux"))]
     let _ = on;
+}
+
+/// Lift the process-wide restriction while an ELF link maps and writes an
+/// output that can use large folios. The flag also blocks huge-page advice
+/// on shared files. Bald's own heap advice stays off, as in [`metadata_pages`].
+///
+/// Check the filesystem only for a link with this policy. Restore the flag
+/// on return (including errors) only if this guard actually lifted it.
+#[cfg(target_os = "linux")]
+#[must_use = "keep the guard until the parallel writers have finished"]
+pub fn output_folios_if(eligible: impl FnOnce() -> bool) -> impl Drop {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            if self.0 {
+                let _ = nix::sys::prctl::set_thp_disable(true);
+            }
+        }
+    }
+    Restore(
+        THP_OFF.load(Ordering::Relaxed)
+            && eligible()
+            && thp_disable_mode() == 1
+            && nix::sys::prctl::set_thp_disable(false).is_ok(),
+    )
 }
 
 /// A Wasm or PE link takes transparent huge pages throughout, Bald's advice

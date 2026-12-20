@@ -1,5 +1,5 @@
 # Deliberate differences found by scripts/verify-cli-edge-values.py.
-# Tab-separated: grammar, option, value (* for every value), outcome.
+# Tab-separated: grammar, option, value (* for every value, >N for integers above N), outcome.
 
 # Options Bald refuses by name as unimplemented, with a message saying so.
 elf	--bp-compression-sort-section=	*	rejects
@@ -165,10 +165,11 @@ wasm	--table-base=	-1	rejects
 wasm	--table-base=	4294967296	rejects
 
 # Bald caps thread counts at 4096.
-elf	--threads	*	rejects
-mingw	--threads	*	rejects
-mingw	--threads=	*	rejects
-wasm	--threads=	*	rejects
+elf	--threads	>4096	rejects
+elf	--threads=	>4096	rejects
+mingw	--threads	>4096	rejects
+mingw	--threads=	>4096	rejects
+wasm	--threads=	>4096	rejects
 
 # GNU numbers follow pre-C23 strtoul, which has no 0b prefix (binutils 2.44 links with glibc's C23 strtoul).
 gnu-elf	--gpsize=	0b101	rejects

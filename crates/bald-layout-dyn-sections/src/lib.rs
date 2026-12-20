@@ -221,7 +221,7 @@ pub fn configure_dynamic_sections(
             + 3 * u64::from(opts.memtag.is_some())
             + plt.sections.map_or(0, |plt| {
                 bald_layout_dyn_got::plt_tags(opts.arch, plt.header_ibt, plt.pac)
-                    + if policy.mark_plt && opts.arch == bald_elf_types::Arch::X86_64 { 3 } else { 0 }
+                    + if policy.mark_plt && opts.arch.is_x86_64() { 3 } else { 0 }
             }),
     );
     let info = DynInfo {

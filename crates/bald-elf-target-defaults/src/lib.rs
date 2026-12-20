@@ -57,6 +57,7 @@ pub fn dynamic_linker<'a>(args: &'a LinkArgs<'_, '_>, arch: Arch, e_flags: u32) 
     let loongarch = e_flags & bald_elf_loongarch::EF_LOONGARCH_ABI_MODIFIER_MASK;
     match arch {
         Arch::X86_64 => "/lib64/ld-linux-x86-64.so.2",
+        Arch::X32 => "/libx32/ld-linux-x32.so.2",
         Arch::X86 => "/lib/ld-linux.so.2",
         Arch::Aarch64 => "/lib/ld-linux-aarch64.so.1",
         Arch::Aarch64Be => "/lib/ld-linux-aarch64_be.so.1",

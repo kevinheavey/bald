@@ -200,10 +200,7 @@ pub fn write_content(par: &Par, request: ContentRequest<'_, '_>, output: &mut [u
     // Copy jobs refill reused gaps too. Relaxed fall-through padding must
     // run after those stores, rather than racing their default trap fill.
     let fill = copy.inputs.layout.code_fill();
-    let defer_fill = copy.mode.reused
-        && fill.lld
-        && matches!(fill.arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64)
-        && !fill.deletions.is_empty();
+    let defer_fill = copy.mode.reused && fill.lld && fill.arch.is_x86_family() && !fill.deletions.is_empty();
     let chunks = if defer_fill { None } else { early_chunks(&copy) };
     // An ordered copy, or a reused output's copy, whose jobs also clear the
     // gaps between them, writes every byte of the chunks it owns.

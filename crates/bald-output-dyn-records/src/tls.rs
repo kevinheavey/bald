@@ -124,7 +124,7 @@ fn write_impl<const PLT: bool>(
                         out,
                         offset,
                         Rela {
-                            r_offset: address + layout.arch.word_size(),
+                            r_offset: address + layout.arch.got_entry_size(),
                             r_info: ((symbol.get() as u64) << 32) | r_dtpoff(layout.arch) as u64,
                             r_addend: 0,
                         },

@@ -367,7 +367,7 @@ pub fn insert_order(
                 || !(arch.is_aarch64()
                     || arch.is_riscv()
                     || arch.is_loongarch()
-                    || matches!(arch, Arch::X86_64 | Arch::X86)))
+                    || arch.is_x86_family()))
             && !sc.commands().iter().enumerate().any(|(index, command)| {
                 !commands.contains(&index)
                     && matches!(command, Command::Output(output) if output.name.as_bytes() == anchor)

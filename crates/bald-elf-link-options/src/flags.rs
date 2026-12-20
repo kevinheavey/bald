@@ -49,7 +49,7 @@ pub fn ppc64<'a>(inputs: impl Iterator<Item = (&'a str, u32)>, expected: u32, ll
 /// GNU's x86 keywords are ignored outside their emulations, after inference.
 pub fn cet(mut cet: bald_args_elf::CetOptions, arch: bald_elf_types::Arch, lld: bool) -> bald_args_elf::CetOptions {
     use bald_elf_types::Arch;
-    if !lld && !matches!(arch, Arch::X86 | Arch::X86_64) {
+    if !lld && !arch.is_x86_family() {
         cet = bald_args_elf::CetOptions {
             force_bti: cet.force_bti,
             pac_plt: cet.pac_plt,

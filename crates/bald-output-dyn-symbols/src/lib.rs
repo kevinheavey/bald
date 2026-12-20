@@ -159,7 +159,7 @@ pub fn write_symbols<'link>(
         let script_resolver = ((pic || !dynamic.lld)
             && (alias_owner.is_some()
                 || iplt.resolver_words.contains(&GotTarget::global(gidx))
-                || matches!(arch, Arch::X86 | Arch::X86_64)
+                || arch.is_x86_family()
                 || !dynamic.lld && (arch.is_aarch64() || arch.is_riscv()))
             && matches!(g.def, Definition::LinkerDefined)
             && alias_resolver.unwrap_or_else(|| !iplt.canonical.contains(&GotTarget::global(gidx))))
@@ -748,7 +748,7 @@ fn exports_ifunc_resolver(layout: &Layout<'_>, lld: bool, visibility: u8, canoni
         || arch == Arch::Ppc64V1
         || (!lld || !canonical)
             && (pic || (arch.is_aarch64() || arch.is_riscv()) && !canonical)
-            && (matches!(arch, Arch::X86 | Arch::X86_64)
+            && (arch.is_x86_family()
                 || arch.is_arm()
                 || arch.is_ppc64()
                 || arch.is_aarch64()

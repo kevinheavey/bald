@@ -81,6 +81,8 @@ def dispatch : IO Unit := do
   require fn_dispatch [(5,", false>("),(9,", true>("),(19,", bald_elf_ppc64::V2>"),
     (21,", bald_elf_ppc64::V1>"),(29,", bald_elf_ppc64::V2Be>")]
   require fn_gather [(43,"::is_arm"),(49,"::is_loongarch"),(54,"::is_aarch64")]
+  rejectExchange fn_dispatch 0 "X32" "X86" [[Scan.Mir.scanner .X86_64]] scans
+    {choices := [[(0,"X32")]]}
   for a in Wire.all do
     let name := ((reprStr a).splitOn ".").getLast?.getD ""
     let target := arm (a == .X86_64) "X86" "X86_64"
@@ -110,20 +112,20 @@ def deferredSite (t : Table) := writes t [
   (20,"_31",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_32" .other,.move "_35" .other])]
 
 def nonallocInputs (t : Table) := writes t [
-  (325,"_680",.use (.copy "_7.prepare.gc_sections" .bool)),
-  (338,"_704",.use (.copy "_697" .bool)),
-  (339,"_706",.other "&_687"),
-  (339,"_705",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_706" .other]),
-  (342,"_715",.other "&_687"),
-  (343,"_717",.use (.copy "_56" .bool)),
-  (343,"_716",.not (.move "_717" .bool)),
-  (343,"_707",.call "bald_layout_dyn_inputs::nonalloc::referenced"
-    [.move "_708" .other,.move "_709" .other,.move "_710" .other,.move "_711" .other,
-     .move "_712" .other,.move "_716" .bool]),
-  (344,"_719",.other "&two-phase-mut _610"),
-  (344,"_720",.use (.move "_707" .other)),
-  (344,"_718",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
-    [.move "_719" .other,.move "_720" .other])]
+  (346,"_701",.use (.copy "_7.prepare.gc_sections" .bool)),
+  (359,"_725",.use (.copy "_718" .bool)),
+  (360,"_727",.other "&_708"),
+  (360,"_726",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_727" .other]),
+  (363,"_736",.other "&_708"),
+  (364,"_738",.use (.copy "_56" .bool)),
+  (364,"_737",.not (.move "_738" .bool)),
+  (364,"_728",.call "bald_layout_dyn_inputs::nonalloc::referenced"
+    [.move "_729" .other,.move "_730" .other,.move "_731" .other,.move "_732" .other,
+     .move "_733" .other,.move "_737" .bool]),
+  (365,"_740",.other "&two-phase-mut _631"),
+  (365,"_741",.use (.move "_728" .other)),
+  (365,"_739",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
+    [.move "_740" .other,.move "_741" .other])]
 
 def sections : IO Unit := do
   require fn_dropped [(0,"::DROPPED")]
@@ -176,14 +178,14 @@ def sections : IO Unit := do
     (85,"_117",.call "bald_undefined_references::{bald_undefined_references::Locations}::push"
       [.move "_118" .other,.move "_119" .other,.int .usize 0]),
     (35,"_153",.construct "bald_resolve_types::Definition" (some 0) [])]
-  require fn_gather [(337,"::any"),(339,"::is_empty")]
+  require fn_gather [(358,"::any"),(360,"::is_empty")]
   sequences "non-allocated imports" fn_gather 3
-    (fun b => [(325,bit (b 0)),(338,bit (b 1)),(340,bit (b 2))])
+    (fun b => [(346,bit (b 0)),(359,bit (b 1)),(361,bit (b 2))])
     (fun b => if b 0 && b 1 && !b 2 then ["find","extend"] else [])
-    [(343,"::nonalloc::referenced","find"),(344,"::extend","extend")]
-    {entry := 325,stop := [358]} [325,338,340]
+    [(364,"::nonalloc::referenced","find"),(365,"::extend","extend")]
+    {entry := 346,stop := [379]} [346,359,361]
   rejectChanges data_fn_gather nonallocInputs [
-    (325,"_680",.use (.bool true)),(343,"_716",.use (.move "_717" .bool))]
+    (346,"_701",.use (.bool true)),(364,"_737",.use (.move "_738" .bool))]
 
 def collect : IO Unit := do
   require fn_relocs [(38,"const IFUNCS"),(39,"::collect_ifunc"),(45,"EM_PPC64"),(46,"const 2u32"),

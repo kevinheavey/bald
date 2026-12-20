@@ -183,12 +183,7 @@ impl LayoutControl {
             // A device image is embedded in another object. Keep its file
             // pages packed, with separate R, RX and RW mappings in memory.
             None if arch == bald_elf_types::Arch::Amdgpu && !execute_only => SeparateCode::Off,
-            None if !self.ld_lld
-                && !execute_only
-                && !matches!(arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86) =>
-            {
-                SeparateCode::Off
-            }
+            None if !self.ld_lld && !execute_only && !arch.is_x86_family() => SeparateCode::Off,
             // Page-aligning every LOAD in the file costs up to a maximum
             // page of padding per boundary: megabytes with huge pages (GNU ld
             // PR 6833). Then only code gets pages of its own.
@@ -211,7 +206,7 @@ impl LayoutControl {
         match self.separate_code {
             Some(SeparateCode::Off) => false,
             Some(SeparateCode::Code | SeparateCode::Loadable) => true,
-            None => !self.ld_lld && matches!(arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86),
+            None => !self.ld_lld && arch.is_x86_family(),
         }
     }
 

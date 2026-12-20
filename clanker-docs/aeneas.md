@@ -30,6 +30,19 @@ The generated modules stay out of Git.
 The standalone proofs and image probes use Lean 4.12 and
 the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 
+## Moving Kani properties to Lean
+
+The [RELR suite](relr-rust-encode.md) runs with
+`scripts/check-relr-aeneas.sh /path/to/aeneas`. It carries ELF1 and ELF2
+from the [roadmap](kani-roadmap.md) and X01, X02, X04, X05, X68, X76,
+X77 and X80 from the composition catalog. Both Rust encoders have loader
+proofs for arbitrary input lengths. The ordinary encoder proof follows
+the written section through the optional target byte swap.
+The [mutation cases](../scripts/relr-aeneas-mutations.tsv)
+keep their IDs and Rust edits. A failed translation or an unrelated
+compiler error does not count as detecting the intended fault. Native
+tests continue to exercise the surrounding Rust interfaces.
+
 ## What connects the proofs to Rust
 
 * For [ordinary symbol binding](link-binding-mir.md) the functional
@@ -88,8 +101,8 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
   sum and the GNU and LLD iterator chains from the compiled writer.
 * [Relocation records](dyn-wire.md) prove both ELF32 conversions,
   including the first failing field, record stride and architecture
-  accessors for all 21 targets. The caller checks cover cursor updates,
-  implicit addends and byte swapping.
+  accessors for the 21 loader fixtures, AMDGPU and x32. The caller checks
+  cover cursor updates, implicit addends and byte swapping.
 * [Section merging](dyn-merge.md) proves the prefix test, incremental
   slot arithmetic and trap exclusions. Lean also checks section name and
   rank switches, canonical byte strings, ordering, padding and placement.
@@ -159,6 +172,17 @@ that never return are outside those trace tables. [Program digests](../verificat
 make changes to the emitted code visible even when the event language is
 unchanged. Review changes in the Rust bodies and the corresponding views
 before updating a digest.
+
+## x32 output (2026-12-20)
+
+The [architecture proofs](dyn-wire.md) distinguish ELF address width
+from GOT slot width on x32. For every relocation type and both linker
+modes, [`x32_sites`](../verification/aeneas/DynBackendRefines.lean)
+proves agreement with x86-64 SIZE classification and excludes a wide
+absolute site from RELR packing. [The caller checks](../verification/aeneas/control/BackendRoutes.lean)
+follow the wide case to `R_X86_64_RELATIVE64` and check the record
+fields. [The PLT proof](dyn-plt-x86.md) follows the new shared writer
+and derives the next relocation offset for either ABI.
 
 ## AMDGPU output and cleanup (2026-12-20)
 

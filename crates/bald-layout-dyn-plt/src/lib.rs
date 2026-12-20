@@ -58,10 +58,10 @@ pub fn configure_plt_relocations(
     protection: PltProtection,
     tlsdesc_count: u64,
 ) -> PltLayout {
-    let x86 = matches!(arch, Arch::X86_64 | Arch::X86);
+    let x86 = arch.is_x86_family();
     let retpoline = protection.retpoline && x86;
     let ibt = protection.pads && !retpoline;
-    let word = arch.word_size();
+    let word = arch.got_entry_size();
     let rel_bytes = arch.reloc_entry_size();
     let ifunc_count = if routing.in_jmprel { iplt.keys.len() as u64 } else { 0 };
     if metadata.plt_syms.is_empty() && ifunc_count == 0 && tlsdesc_count == 0 {
@@ -72,7 +72,7 @@ pub fn configure_plt_relocations(
         if arch.uses_rela() { (b".rela.plt".as_slice(), SHT_RELA) } else { (b".rel.plt".as_slice(), SHT_REL) };
     let rela_plt = outsecs.get_payload_sec(name, SHF_ALLOC, section_type);
     let section = &mut outsecs.secs[rela_plt];
-    let payload_alignment = word;
+    let payload_alignment = arch.word_size();
     section.size = (metadata.plt_syms.len() as u64 + ifunc_count + tlsdesc_count) * rel_bytes;
     section.set_generated_alignment(payload_alignment);
 
@@ -118,8 +118,7 @@ pub fn configure_plt_relocations(
     // An ARM entry opens with a 4-byte Thumb stub; the entry's address, which
     // is also an import's canonical address, is the ARM code after it.
     let stub = if arch.is_arm() && !protection.arm_thumb { 4 } else { 0 };
-    let (retpoline_header, retpoline_entry) =
-        bald_x86_retpoline::plt_geometry(arch == Arch::X86_64, protection.bind_now);
+    let (retpoline_header, retpoline_entry) = bald_x86_retpoline::plt_geometry(arch.is_x86_64(), protection.bind_now);
     let header_size = match arch {
         _ if retpoline => retpoline_header,
         _ if split_ibt => 0,
@@ -229,7 +228,7 @@ pub fn configure_reserved_got_plt(
     gnu: bool,
     script: Option<&bald_script_sections::Sections>,
 ) -> Option<OutputSectionId> {
-    if !(matches!(arch, Arch::X86 | Arch::X86_64) || gnu && arch.is_aarch64())
+    if !(arch.is_x86_family() || gnu && arch.is_aarch64())
         || script.is_some_and(|script| {
             matches!(
                 script.place(script.linker_file(), b".got.plt", SHF_ALLOC | SHF_WRITE),
@@ -242,9 +241,9 @@ pub fn configure_reserved_got_plt(
     let id = outsecs.get_payload_sec(b".got.plt", SHF_ALLOC | SHF_WRITE, SHT_PROGBITS);
     let section = &mut outsecs.secs[id];
     section.flags |= SHF_ALLOC | SHF_WRITE;
-    let payload_alignment = arch.word_size();
-    section.size = arch.got_plt_reserved() * arch.word_size();
-    if gnu && arch == Arch::X86_64 {
+    let payload_alignment = arch.got_entry_size();
+    section.size = arch.got_plt_reserved() * payload_alignment;
+    if gnu && arch.is_x86_64() {
         section.entsize = payload_alignment;
     }
     section.set_generated_alignment(payload_alignment);

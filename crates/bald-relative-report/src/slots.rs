@@ -1,6 +1,6 @@
 use anyhow::Result;
 use bald_elf_arch_dynamic::{r_irelative, r_relative};
-use bald_elf_types::{Arch, SHF_ALLOC};
+use bald_elf_types::SHF_ALLOC;
 use bald_got_key::GotTarget;
 use bald_input_types::{FileId, FileRef, SymbolId};
 use bald_layout_placement::{DROPPED, MERGE_SEC};
@@ -53,7 +53,7 @@ pub fn report(
     }
     for (index, &target) in layout.synthetic.iplt.keys.iter().enumerate() {
         records.entry(target).or_default().push((
-            layout.synthetic.igot_addr + index as u64 * arch.word_size(),
+            layout.synthetic.igot_addr + index as u64 * arch.got_entry_size(),
             layout.synthetic.iplt_resolvers[index],
             true,
         ));
@@ -78,7 +78,7 @@ pub fn report(
                     continue;
                 };
                 for (offset, value, ifunc) in rows {
-                    let name = if arch == Arch::X86_64 {
+                    let name = if arch.is_x86_64() {
                         if ifunc { "R_X86_64_IRELATIVE" } else { "R_X86_64_RELATIVE" }
                     } else if ifunc {
                         "R_386_IRELATIVE"

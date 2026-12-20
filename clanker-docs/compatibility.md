@@ -96,6 +96,11 @@ reference linkers and known limitations.
 - `-r` writes each output relocation section in offset order even when a
   script places input sections out of file order (GNU ld PR 29259); each
   input section's records keep their own order.
+- With a GNU partial-link script that collects `SHF_LINK_ORDER` records
+  describing several text sections, the table follows the load addresses
+  of the described inputs. Ties keep input order. Linux's module script
+  does this for `__patchable_function_entries`, where the orphan text
+  sections all start at zero. The first linked input determines `sh_link`.
 - `-r` keeps a global defined only in a discarded COMDAT group copy as an
   undefined symbol of the same binding, as lld does, even when nothing
   references it; GNU ld drops it (ld-elf/undefweak-1). Final links drop it in
@@ -351,6 +356,17 @@ reference linkers and known limitations.
 
 ### Linker scripts
 
+- GNU mode tracks `HIDDEN` and `PROVIDE_HIDDEN` separately from ELF
+  visibility. These directives make a script definition local. A plain
+  assignment or `PROVIDE` can inherit hidden visibility from an object
+  reference or an alias target and keep global binding. This matters for
+  x86 Linux's `__pi__text` and entry-point aliases in `System.map`.
+  Dynamic exports and version scripts still apply their own binding rules.
+- A difference between two script locations is a length, including when
+  one location is inside an output section and the other is between
+  sections. Linux uses `text_size = _etext - _stext` in the expression
+  that advances `.` for `.orc_lookup`. Adding the section base twice would
+  inflate that table or wrap the location counter at high kernel addresses.
 - A `MEMORY` region declared twice is a warning (lld refuses). Region
   expressions depending on script symbols are unsupported in `TYPE`.
 - A script splitting RELRO into several runs gets one PT_GNU_RELRO (lld 23
@@ -383,8 +399,8 @@ reference linkers and known limitations.
   and lld do, but warns ("empty file treated as an empty linker script; was
   it truncated?") when its name ends in `.o`, `.obj`, `.a`, `.so` or
   `.so.N` (GNU ld PR 29284).
-- `OUTPUT_FORMAT` class conversions (including x32) and `OUTPUT_FORMAT` for
-  another machine are not supported. `TARGET(binary)` makes the script's
+- `OUTPUT_FORMAT` must match the input class and machine, including the
+  distinction between x32 and LP64. `TARGET(binary)` makes the script's
   later `INPUT`/`GROUP` entries and the later command-line inputs raw data.
 - As in GNU ld, a GNU-mode link whose `-T` or `-dT` script names no
   `OUTPUT_FORMAT`, without `--oformat`, writes a raw image when the input
@@ -757,6 +773,23 @@ IR input that no plugin claims. Plugins are never ignored silently:
   full LTO without a matching LLVM helper Bald runs the LTO once more in a
   worker that saves LLVM's stages and takes the pre-codegen one, so
   `--save-temps` keeps the stages ld.lld keeps and no `precodegen` stage.
+
+### x32
+
+The x86-64 ILP32 ABI uses `EM_X86_64` with `ELFCLASS32`. Select it with
+`-m elf32_x86_64`, `OUTPUT_FORMAT(elf32-x86-64)` or `OUTPUT_ARCH(i386:x64-32)`.
+It has four-byte pointers and 12-byte RELA records. Long-mode indirect
+branches still read eight-byte GOT and PLT slots. Wide base-relative
+fields use `R_X86_64_RELATIVE64` outside the 32-bit RELATIVE and RELR runs.
+
+The Linux x32 vDSO places its data pages below the image. A script symbol
+set to `. - 4096` at address zero stays negative for RIP-relative arithmetic
+and appears as `0xfffff000` in the ELF32 symbol table. An explicit positive
+`0xfffff000` still has to pass the signed displacement check.
+
+GCC's x32 general-dynamic sequence is 15 bytes. Its thread-pointer load
+uses `%eax`. A descriptor call through `(%eax)` includes an address-size
+prefix and takes three bytes when replaced by a NOP.
 
 ### 32-bit x86
 

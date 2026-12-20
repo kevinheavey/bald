@@ -46,9 +46,14 @@ def artifacts(names, *, consumer=None, events=None):
     return libs, deps
 
 
-def build_probe(source, path, names):
-    libs, deps = artifacts(names)
+def build_probe(source, path, names, *, events=None):
+    libs, deps = artifacts(names, events=events)
     flags = ["rustc", "--edition=2024", "-Cstrip=debuginfo", *(f"-Ldependency={d}" for d in sorted(deps))]
     for name, lib in libs.items():
         flags.extend(["--extern", f"{name}={lib}"])
+        # Newer Cargo can leave only a metadata stub in the rlib. Give
+        # rustc the matching full metadata as well as the compiled code.
+        metadata = Path(lib).with_suffix(".rmeta")
+        if metadata.is_file():
+            flags.extend(["--extern", f"{name}={metadata}"])
     subprocess.run([*flags, source, "-o", path], check=True)

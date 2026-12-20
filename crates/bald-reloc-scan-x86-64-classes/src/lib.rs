@@ -95,14 +95,23 @@ pub const fn build_rclass(pie: bool, shared: bool, symbols: bool, no_overflow: b
 }
 pub type ClassTables = [[[[[[u8; 256]; 2]; 2]; 2]; 2]; 2];
 pub static RCLASS: ClassTables = build_rclasses();
+pub static X32_RCLASS: ClassTables = tables(true);
 pub const fn build_rclasses() -> ClassTables {
+    tables(false)
+}
+const fn tables(x32: bool) -> ClassTables {
     let mut tables = [[[[[[0u8; 256]; 2]; 2]; 2]; 2]; 2];
     let mut bits = 0;
     while bits < 32 {
         let [pie, shared, symbols, no_overflow, absolute] =
             [bits & 16 != 0, bits & 8 != 0, bits & 4 != 0, bits & 2 != 0, bits & 1 != 0];
-        tables[pie as usize][shared as usize][symbols as usize][no_overflow as usize][absolute as usize] =
-            build_rclass(pie, shared, symbols, no_overflow, absolute);
+        let mut classes = build_rclass(pie, shared, symbols, no_overflow, absolute);
+        // An x32 pointer is a full dynamic word. Select the table once per
+        // object so the relocation loop keeps its single class lookup.
+        if x32 {
+            classes[R_X86_64_32 as usize] = classes[R_X86_64_64 as usize];
+        }
+        tables[pie as usize][shared as usize][symbols as usize][no_overflow as usize][absolute as usize] = classes;
         bits += 1;
     }
     tables

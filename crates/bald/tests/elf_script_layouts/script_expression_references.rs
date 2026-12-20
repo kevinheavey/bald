@@ -179,3 +179,40 @@ fn dot_set_from_a_later_defsym_reads_its_value() {
         assert!(!output.status.success() && stderr.contains("to 0x40"), "{}: {stderr}", linker.display());
     }
 }
+
+/// Linux puts _stext inside .text and _etext just outside it. Their
+/// difference is a length in the ORC lookup expression. Counting the
+/// section base twice silently adds padding at low addresses and makes
+/// the location counter wrap at the kernel's high address.
+#[test]
+fn kernel_orc_table_uses_the_length_between_two_location_symbols() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let obj = t.obj("kernel", ".text\n.globl _start\n_start: .space 511\n.section .orc_unwind,\"a\"\n.space 16\n");
+    for base in [0x3000u64, 0xffff_ffff_8100_0000] {
+        let script = format!(
+            r#"
+            SECTIONS {{
+                . = {base:#x};
+                .text : {{ _stext = .; *(.text) }}
+                _etext = .;
+                .orc_unwind : {{ *(.orc_unwind) }}
+                text_size = _etext - _stext;
+                . = ALIGN(4);
+                .orc_lookup : {{
+                    orc_lookup = .;
+                    . += (((text_size + (1 << 8) - 1) / (1 << 8)) + 1) * 4;
+                    orc_lookup_end = .;
+                }}
+            }}
+        "#
+        );
+        t.write("kernel.lds", &script);
+        for linker in t.gnu_lld_and_bald() {
+            t.link_ok(&linker, &["-T", "kernel.lds", &obj]);
+            let symbols = t.symbols();
+            assert_eq!(symbols["text_size"], 511, "{}", linker.display());
+            assert_eq!(symbols["orc_lookup"], base + 0x210, "{}", linker.display());
+            assert_eq!(symbols["orc_lookup_end"], base + 0x21c, "{}", linker.display());
+        }
+    }
+}

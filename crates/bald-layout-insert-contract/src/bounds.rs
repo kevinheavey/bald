@@ -212,7 +212,7 @@ fn bss_statement(arch: Arch) -> &'static [u8] {
 }
 
 fn file_statement(arch: Arch) -> &'static [u8] {
-    if matches!(arch, Arch::X86 | Arch::X86_64) { b".data1" } else { b".sdata" }
+    if arch.is_x86_family() { b".data1" } else { b".sdata" }
 }
 
 /// Default descriptions hosting the small sections that are orphans on x86.
@@ -224,7 +224,7 @@ pub fn orphan_host(output: &OutputSection, arch: Arch) -> Option<&'static [u8]> 
     match output.name.as_ref() {
         b".sbss" if output.is_nobits() && !crate::default_anchor(arch, b".sbss") => Some(b".bss"),
         b".sdata"
-            if matches!(arch, Arch::X86 | Arch::X86_64)
+            if arch.is_x86_family()
                 && !output.is_nobits()
                 && output.flags & (bald_elf_types::SHF_WRITE | bald_elf_types::SHF_EXECINSTR)
                     == bald_elf_types::SHF_WRITE =>

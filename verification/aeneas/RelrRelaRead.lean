@@ -12,7 +12,7 @@ def readRow (s : Bytes) (p : Nat) : Rela :=
     sym := scalar (field s (p+12) 4)
     addend := ⟨BitVec.ofNat 64 (field s (p+16) 8)⟩ }
 
-private theorem infoLayout (r : Rela) :
+theorem infoLayout (r : Rela) :
     octets 8 (infoBits r) = octets 4 r.kind.val ++ octets 4 r.sym.val := by
   have bound : r.kind.val < 2^32 := r.kind.bv.isLt
   rw [infoBits, Nat.shiftLeft_eq, Nat.mul_comm, ← Nat.two_pow_add_eq_or_of_lt bound]
@@ -129,8 +129,10 @@ private theorem rawEq (s : Bytes) (len : s.val.length = 24) :
   have kind : bits.val % 2^32 = field s 8 4 := by omega
   have sym : bits.val / 2^32 = field s 12 4 := by omega
   refine ⟨⟨off, bits, UScalar.hcast .I64 add⟩, ?_, ?_⟩
-  · simp [read_unaligned, ro, ri, ra, core.option.Option.unwrap, lift]
-  · simp only [Rela.from_le, Rela.Insts.CoreConvertFromRawRela.from, symEq, typeEq, bind_ok, kind, sym,
+  · have native (i : Std.Usize) : native_at s i = u64_at s i := by rfl
+    simp [read_unaligned, native, ro, ri, ra, core.option.Option.unwrap, lift]
+  · simp only [Rela.from_le, core.num.U64.native_identity, core.num.I64.native_identity, lift,
+      Rela.Insts.CoreConvertFromRawRela.from, symEq, typeEq, bind_ok, kind, sym,
       readRow, Nat.zero_add, ← ho, ← ha, asScalar]
     simp [UScalar.hcast]
 

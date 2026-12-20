@@ -31,7 +31,6 @@ workspace = true
 nix = { workspace = true, features = ["fs"] }
 bald-lld-lto-options.workspace = true
 bald-dynamic-library.workspace = true
-libc.workspace = true
 bald-memory-advice.workspace = true
 
 tempfile.workspace = true

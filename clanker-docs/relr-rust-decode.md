@@ -258,9 +258,31 @@ request. A failed Rust call can still have writes in its temporary queue.
   survive a round trip. The proof uses the fork's checked `u64` to `u32`
   conversion and proves that each half fits.
   The [extraction](../scripts/extract-relr-rela.sh)
-  keeps Rust's checked slice, conversions and field projections. It
-  checks the packed ABI and models the unaligned bytemuck copy by three
-  little-endian word loads on a little-endian host.
+  checks the packed ABI and models the unaligned bytemuck copy with
+  three native-order loads. It keeps Rust's checked slice, `from_le`
+  calls and field projections. The fork resolves the conversions from
+  Charon's Rust target metadata. This proof runs on x86-64 Linux.
+* [readBack](../verification/aeneas/RelrRowBytes.lean) starts with
+  arbitrary file bytes. Reading and re-encoding a complete row restores
+  all 24 bytes, including at unaligned offsets.
+  [readAndStage](../verification/aeneas/RelrRowEffect.lean) follows
+  the reader through the extracted routing and queue operations.
+  An unmapped packed row fails. A residual row preserves its bytes.
+  A mapped packed row appends exactly its site and eight addend bytes.
+  For disjoint mappings, `stagedBytes` recovers the last matching write
+  at any prefix of the staged queue.
+* [samePlan and exchanged](../verification/aeneas/RelrRowOrder.lean)
+  compare speculative edits. Permuting the input preserves the ranks,
+  mapping failure flag and encoded RELR table. Swapping neighbors
+  changes a staged word exactly when both write different addends there
+  and no later write replaces them. This gives no permission to reorder
+  residual RELA records.
+  [exposed](../verification/aeneas/RelrPatchCapacity.lean) checks
+  `Area::with_used` including exact fit. Given the prior read status,
+  mapping result and candidate site, the publication model preserves
+  the old observation on rejection. On success a common load bias
+  preserves the difference modulo 2⁶⁴. X129–X132 remain in Kani while
+  the Lean publication model is linked to the full edit history.
 * [lookupEq](../verification/aeneas/RelrRelaTags.lean) finds the first
   address, size and optional count tags. The sparse path uses the
   reservation's file offset. Only a whole-table retry calls

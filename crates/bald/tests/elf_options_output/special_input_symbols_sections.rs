@@ -484,3 +484,65 @@ fn a34_elfin_04_gnu_hidden_export_modes() {
         }
     }
 }
+
+/// vmlinux assigns the address of a hidden reference in .text and uses
+/// PROVIDE for aliases of hidden entry points. Both stay global in GNU ld.
+#[test]
+fn gnu_hidden_script_references_keep_binding_unless_the_script_localizes_them() {
+    let t = scratch_dir();
+    gas(
+        &t,
+        &[],
+        "input",
+        r#"
+        .text
+        .globl _start, body
+        .hidden body, anchor, assigned, cmd
+        .internal internal, forced
+        .type body,@function
+        _start:
+        body: ret
+        .data
+        .quad body, anchor, assigned, cmd, alias, internal, forced, provided, late
+        "#,
+    );
+    write_fixture(
+        t.join("layout.ld"),
+        r#"
+        SECTIONS {
+          . = 0x401000;
+          .text : { anchor = .; HIDDEN(forced = .); *(.text*) }
+          .data : { *(.data*) }
+        }
+        assigned = 0x42;
+        internal = 0x43;
+        PROVIDE(alias = body);
+        PROVIDE_HIDDEN(provided = body);
+        late = 0x44;
+        PROVIDE_HIDDEN(late = 0x45);
+        "#,
+    );
+    for (options, exported) in [
+        (&[][..], false),
+        (&["-r"][..], false),
+        (&["-E"][..], false),
+        (&["-pie"][..], false),
+        (&["-pie", "-E"][..], true),
+        (&["-shared"][..], true),
+    ] {
+        let mut args = vec!["input.o", "-T", "layout.ld", "--defsym=cmd=body", "-o", "out"];
+        args.extend_from_slice(options);
+        linked(&t, "ld", &args);
+        for name in ["anchor", "assigned", "cmd", "alias", "internal", "forced", "provided", "late"] {
+            let (_, bind, visibility) = symbol(&t.join("out"), false, name).unwrap();
+            let expected = if exported || matches!(name, "forced" | "provided" | "late") {
+                ("LOCAL", "DEFAULT")
+            } else if name == "internal" {
+                ("GLOBAL", "INTERNAL")
+            } else {
+                ("GLOBAL", "HIDDEN")
+            };
+            assert_eq!((bind.as_str(), visibility.as_str()), expected, "{options:?} {name}");
+        }
+    }
+}

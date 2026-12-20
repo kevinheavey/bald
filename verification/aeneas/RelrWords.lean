@@ -55,7 +55,7 @@ theorem words (s : Slice Chunk) (i : Nat) (c : decode.Cursor) (out : Places)
     have tail : s.val.drop (i+1) = xs := by rw [← List.drop_drop, eq]; rfl
     simp only [numbers, List.map_cons, List.length_cons]
     rcases read c x (numbers xs) with ⟨bad, reject⟩ |
-      ⟨base, bits, cursor, n, good, width, room, fit, _, accepted⟩
+      ⟨base, bits, cursor, n, good, width, room, fit, _, _, accepted⟩
     · left
       refine ⟨none, ?_, by rw [reject]; rfl, by simp⟩
       unfold decode.decode_loop0

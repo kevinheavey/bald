@@ -1,34 +1,13 @@
+import RelrEncoderCommon
 import RelrWindow
 
 open Aeneas Aeneas.Std Result ControlFlow bald_elf_relr
 
 namespace Relr.Extracted
-open History
+open History Encoder
 
 private abbrev input := sites.SortedSites.Insts.Bald_elf_relrWindowInput
 private abbrev scan := sites.SortedSites.Insts.Bald_elf_relrWindowScan
-private abbrev inc (i : Std.Usize) := Std.Usize.wrapping_add i 1#usize
-
-private theorem incVal (s : Slice Std.U64) (i : Std.Usize) (h : i.val < s.val.length) :
-    (inc i).val = i.val + 1 := by
-  have bound : s.val.length < UScalar.size .Usize := by simpa using UScalar.hSize (Slice.len s)
-  rw [inc, Std.Usize.wrapping_add_val_eq, show (1#usize).val = 1 by simp, Nat.mod_eq_of_lt (by omega)]
-
-private theorem checkedInc (i : Std.Usize) (hi : i.val + 1 < UScalar.size .Usize) :
-    (i + 1#usize : Result Std.Usize) = ok (Std.Usize.wrapping_add i 1#usize) := by
-  change UScalar.tryMk .Usize (i.val + (1#usize).val) = _
-  have good : UScalar.check_bounds .Usize (i.val + (1#usize).val) := by
-    apply (UScalar.check_bounds_eq_inBounds _ _).mpr
-    rw [show (1#usize).val = 1 by simp]
-    rw [UScalar.size_def] at hi
-    exact hi
-  unfold UScalar.tryMk UScalar.tryMkOpt
-  rw [dite_eq_left good]
-  change ok _ = _
-  congr 1
-  apply UScalar.eq_of_val_eq
-  rw [UScalar.ofNatCore_val_eq, Std.Usize.wrapping_add_val_eq,
-    show (1#usize).val = 1 by simp, Nat.mod_eq_of_lt hi]
 
 private theorem duplicate (x y : Std.U64) (i : Std.Usize) (hi : i.val + 1 < UScalar.size .Usize) :
     window.after_duplicate x (some y) i =
@@ -93,12 +72,7 @@ private theorem literal (w : Std.U64) (s : Slice Std.U64) (i : Std.Usize)
   have idx : s.index_usize i = ok x := by
     have hget : s.val[i.val]? = some x := by rw [← List.head?_drop, h]; rfl
     simp [Slice.index_usize, hget]
-  have parity : x &&& 1#u64 = 0#u64 := by
-    apply UScalar.eq_of_val_eq
-    change (x.bv &&& (1#64)).toNat = 0
-    rw [BitVec.toNat_and]
-    change x.val &&& 1 = 0
-    simpa using (Nat.and_two_pow_sub_one_eq_mod x.val 1).trans even
+  have parity := evenMask x even
   have advance : window.EvenAddress.advance w x 1#u64 = ok (Std.U64.wrapping_add x w) := by
     have mul : (1#u64 * w : Result Std.U64) = ok w := by rcases hw with rfl | rfl <;> rfl
     have wrap : lift (Std.U64.wrapping_mul 1#u64 w) = ok w := by rcases hw with rfl | rfl <;> rfl
@@ -124,12 +98,7 @@ private theorem flush (w c m : Std.U64) (hw : w = 4#u64 ∨ w = 8#u64)
       window.Window.flush (WORD := w) ⟨c, m⟩ = ok (some entry, ⟨next, 0#u64⟩) ∧
       entry.val = 2*m.val+1 ∧ next.val = (c.val + slots w.val * w.val) % 2^64 := by
   let entry := Std.U64.wrapping_shl m 1#u32 ||| 1#u64
-  have value : entry.val = 2*m.val+1 := by
-    change ((Std.U64.wrapping_shl m 1#u32).bv ||| (1#64)).toNat = _
-    rw [BitVec.toNat_or, Std.U64.wrapping_shl_bv_eq]
-    change (m.val <<< 1) % 2^64 ||| 1 = _
-    rw [Nat.shiftLeft_eq, Nat.mul_comm, Nat.mod_eq_of_lt (show 2^1*m.val < 2^64 by omega)]
-    exact (Nat.two_pow_add_eq_or_of_lt (i := 1) (by decide) m).symm
+  have value : entry.val = 2*m.val+1 := bitmapValue m small
   simp only [window.Window.flush, pending, dite_eq_right nz, bind_ok, core.option.Try.branch]
   have word : window.Pending.word (WORD := w) ⟨⟨m, nz⟩⟩ = ok entry := by
     have shift : (m <<< 1#i32 : Result Std.U64) = ok (Std.U64.wrapping_shl m 1#u32) := by rfl
@@ -174,9 +143,9 @@ private theorem fillRaw (w c : Std.U64) (hw : w = 4#u64 ∨ w = 8#u64)
              ok (window.Cursor.mk s next, win)) = _
   simp [run]
 
-private theorem marked {w c x bit : Nat} (hw : w = 4 ∨ w = 8)
-    (h : rotateMark w c x = some bit) (m : Nat) (hm : m < 2^63) :
-    m ||| bit < 2^63 ∧ m ||| bit ≠ 0 := by
+private theorem rotateBits {w c : Nat} (hw : w = 4 ∨ w = 8) :
+    PicksBits (rotateMark w c) := by
+  intro x b h
   unfold rotateMark at h
   dsimp only at h
   generalize (BitVec.rotateRight _ _).toNat = k at h
@@ -185,46 +154,10 @@ private theorem marked {w c x bit : Nat} (hw : w = 4 ∨ w = 8)
     have cap : slots w ≤ 63 := by rcases hw with rfl | rfl <;> decide
     have lt := Nat.lt_of_lt_of_le ok cap
     cases h
-    refine ⟨Nat.or_lt_two_pow hm (Nat.pow_lt_pow_of_lt (by decide) lt), ?_⟩
-    intro eq
-    have := congrArg (fun n : Nat => n.testBit k) eq
-    simp only [Nat.testBit_or, Nat.testBit_two_pow] at this
-    simp at this
+    exact ⟨k, lt, rfl⟩
   · contradiction
 
-private theorem progress (w c m : Nat) (hw : w = 4 ∨ w = 8) (xs : List Nat)
-    (hm : m < 2^63) :
-    let r := pairScan (rotateMark w c) m xs
-    r.1 < 2^63 ∧ r.2.length ≤ xs.length ∧
-      (r.1 = 0 → m = 0 ∧ r.2 = xs) ∧ (r.2.length = xs.length → r.1 = m) := by
-  match xs with
-  | [] => simp [pairScan]; exact hm
-  | [x] =>
-    cases hx : rotateMark w c x with
-    | none => simp [pairScan, hx]; exact hm
-    | some a =>
-      obtain ⟨cap, nz⟩ := marked hw hx m hm
-      simp [pairScan, hx, nz]; exact cap
-  | x :: y :: ys =>
-    cases hx : rotateMark w c x with
-    | none => simp [pairScan, hx]; exact hm
-    | some a =>
-      obtain ⟨cap, nz⟩ := marked hw hx m hm
-      cases hy : rotateMark w c y with
-      | none => simp [pairScan, hx, hy, nz]; exact cap
-      | some b =>
-        obtain ⟨small, ne⟩ := marked hw hy _ cap
-        obtain ⟨bound, le, zero, _⟩ := progress w c _ hw ys small
-        simp only [pairScan, hx, hy, List.length_cons]
-        exact ⟨bound, by omega, fun h => absurd (zero h).1 ne, by omega⟩
-termination_by xs.length
-
 private abbrev Words := alloc.vec.Vec Std.U64
-private theorem push (out : Words) (x : Std.U64) (room : out.val.length < Std.Usize.max) :
-    ∃ v, out.push x = ok v ∧ v.val = out.val ++ [x] := by
-  have h : out.val.length + 1 ≤ Std.Usize.max := room
-  simp [alloc.vec.Vec.push, h]
-
 -- Flatten the two loop heads for induction over consumed sites.
 private def resumeAt (w : Std.U64) (s : Slice Std.U64) (i : Std.Usize) (out : Words) :
     Option Std.U64 → Result Words
@@ -314,7 +247,7 @@ private theorem simulation (w : Std.U64) (hw : w = 4#u64 ∨ w = 8#u64) (s : Sli
         omega
       obtain ⟨j, lit, ds, gt, jle⟩ := literal w s i x xs hw e
         (even x (List.mem_of_mem_drop (i := i.val) (by rw [e]; simp)))
-      obtain ⟨a, store, appended⟩ := push out x capacity
+      obtain ⟨a, store, appended⟩ := pushWord out x capacity
       obtain ⟨v, cont, model⟩ := simulation w hw s even fuel j (some (Std.U64.wrapping_add x w)) a
         (by rw [appended, List.length_append, List.length_singleton]; omega) jle (more j gt)
       have direct := (outerStep w s i j out a x lit store).trans cont
@@ -326,8 +259,8 @@ private theorem simulation (w : Std.U64) (hw : w = 4#u64 ∨ w = 8#u64) (s : Sli
       | some c =>
         obtain ⟨m, k, run, eq, low, high⟩ := fillRaw w c hw s i hi
         rw [e, List.map_cons] at eq
-        obtain ⟨cap, _, zero, same⟩ := progress w.val c.val 0
-          (by rcases hw with rfl | rfl <;> decide) (x.val :: vals xs) (by decide)
+        obtain ⟨cap, _, zero, same⟩ := progress (rotateBits (w := w.val) (c := c.val)
+          (by rcases hw with rfl | rfl <;> decide)) 0 (x.val :: vals xs) (by decide)
         unfold vals at cap zero same
         rw [eq] at zero same
         simp only [vals, List.map_cons, Option.map_some, scanPack, eq]
@@ -346,7 +279,7 @@ private theorem simulation (w : Std.U64) (hw : w = 4#u64 ∨ w = 8#u64) (s : Sli
             exact nz (same (by simp [e]))
           rw [eq] at cap
           obtain ⟨entry, next, fl, val, addr⟩ := flush w c m hw nz cap
-          obtain ⟨b, put, added⟩ := push out entry capacity
+          obtain ⟨b, put, added⟩ := pushWord out entry capacity
           obtain ⟨u, rest, spec⟩ := simulation w hw s even fuel k (some next) b
             (by rw [added, List.length_append, List.length_singleton]; omega) high (more k step)
           refine ⟨u, (bitmapStep w c s i k out b m entry next run fl put).trans rest, ?_⟩
@@ -460,7 +393,7 @@ private theorem reject (w : Std.U64) (hw : w = 4#u64 ∨ w = 8#u64) (s : Slice S
     have direct : resumeAt w s i out none = fail .panic := by
       by_cases ok : x.val % 2 = 0
       · obtain ⟨j, lit, ds, gt, jle⟩ := literal w s i x xs hw e ok
-        obtain ⟨a, store, appended⟩ := push out x cap
+        obtain ⟨a, store, appended⟩ := pushWord out x cap
         rw [outerStep w s i j out a x lit store]
         apply reject w hw s (fuel - 1) j _ a
           (by rw [appended, List.length_append, List.length_singleton]; omega) jle (more j gt)
@@ -481,7 +414,7 @@ private theorem reject (w : Std.U64) (hw : w = 4#u64 ∨ w = 8#u64) (s : Slice S
     | some c =>
       obtain ⟨m, k, run, eq, low, high⟩ := fillRaw w c hw s i hi
       have width : w.val = 4 ∨ w.val = 8 := by rcases hw with rfl | rfl <;> decide
-      obtain ⟨small, _, zero, same⟩ := progress w.val c.val 0 width (vals (s.val.drop i.val)) (by decide)
+      obtain ⟨small, _, zero, same⟩ := progress (rotateBits (c := c.val) width) 0 (vals (s.val.drop i.val)) (by decide)
       unfold vals at small zero same
       rw [eq] at zero same small
       by_cases nz : m.val = 0
@@ -496,7 +429,7 @@ private theorem reject (w : Std.U64) (hw : w = 4#u64 ∨ w = 8#u64) (s : Slice S
           subst k
           exact nz (same rfl)
         obtain ⟨entry, next, fl, _, addr⟩ := flush w c m hw nz small
-        obtain ⟨b, put, added⟩ := push out entry cap
+        obtain ⟨b, put, added⟩ := pushWord out entry cap
         rw [bitmapStep w c s i k out b m entry next run fl put]
         have ce := even c (by simp)
         apply reject w hw s (fuel - 1) k _ b

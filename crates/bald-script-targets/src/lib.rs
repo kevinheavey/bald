@@ -25,6 +25,7 @@ impl InputFormatPolicy {
 pub fn canonical_format(arch: Arch) -> &'static str {
     match arch {
         Arch::X86_64 => "elf64-x86-64",
+        Arch::X32 => "elf32-x86-64",
         Arch::X86 => "elf32-i386",
         Arch::Aarch64 => "elf64-littleaarch64",
         Arch::Aarch64Be => "elf64-bigaarch64",
@@ -79,6 +80,7 @@ pub fn output_machine(format: Option<&str>, big_endian: Option<bool>, arch: Arch
 pub fn format_arch(name: &str) -> Option<Arch> {
     Some(match name {
         "elf64-x86-64" | "elf64-x86-64-freebsd" => Arch::X86_64,
+        "elf32-x86-64" => Arch::X32,
         "elf32-i386" | "elf32-i386-freebsd" => Arch::X86,
         "elf64-littleaarch64" => Arch::Aarch64,
         "elf64-bigaarch64" => Arch::Aarch64Be,
@@ -161,6 +163,7 @@ impl ArchFamily {
     pub const fn of(arch: Arch) -> Self {
         match arch {
             Arch::X86_64 => Self::X86_64,
+            Arch::X32 => Self::X64_32,
             Arch::X86 => Self::I386,
             Arch::Aarch64 | Arch::Aarch64Be => Self::Aarch64,
             Arch::Arm | Arch::ArmBe => Self::Arm,

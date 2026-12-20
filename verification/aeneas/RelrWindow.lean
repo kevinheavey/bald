@@ -16,9 +16,13 @@ theorem bitmap (w c x m : Std.U64) (hw : w = 4#u64 ∨ w = 8#u64) :
         | none => (false, m.val)
         | some bit => (true, m.val ||| bit) := by
   have size : window.Bitmap.SLOTS w = ok ⟨BitVec.ofNat 64 (slots w.val)⟩ := by
-    rcases hw with rfl | rfl <;> unfold window.Bitmap.SLOTS
-    · rw [show 4#u64 * 8#u64 = ok 32#u64 by rfl, bind_ok]; rfl
-    · rw [show 8#u64 * 8#u64 = ok 64#u64 by rfl, bind_ok]; rfl
+    rcases hw with rfl | rfl
+    · change window.Bitmap.SLOTS 4#u64 = ok 31#u64
+      simp only [window.Bitmap.SLOTS, show 4#u64 * 8#u64 = ok 32#u64 by rfl, bind_ok,
+        show 32#u64 - 1#u64 = ok 31#u64 by rfl]
+    · change window.Bitmap.SLOTS 8#u64 = ok 63#u64
+      simp only [window.Bitmap.SLOTS, show 8#u64 * 8#u64 = ok 64#u64 by rfl, bind_ok,
+        show 64#u64 - 1#u64 = ok 63#u64 by rfl]
   have cap : slots w.val ≤ 63 := by rcases hw with rfl | rfl <;> decide
   have bits : (BitVec.ofNat 64 (slots w.val)).toNat = slots w.val :=
     Nat.mod_eq_of_lt (by omega)
@@ -259,7 +263,7 @@ theorem sort (s : Slice Std.U64) :
   unfold sites.SortedSites.sort
   apply WP.spec_bind (core.slice.Slice.sort_unstable_u64.spec s)
   intro out post
-  exact (WP.spec_ok _).mpr ⟨rfl, post⟩
+  simp [WP.spec_ok, post.1, post.2]
 
 #print axioms pending
 #print axioms sort

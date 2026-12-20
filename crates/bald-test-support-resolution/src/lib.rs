@@ -32,6 +32,7 @@ pub fn empty_resolution<'a>(keys: &'a NameHashKeys, globals: Vec<Global<'a>>) ->
         dso_name_globals: Vec::new(),
         rejected_symbols: Default::default(),
         active_script_provides: Default::default(),
+        script_locals: Default::default(),
         inherited_version_nodes: None,
         original_script_defs: Default::default(),
         discarded_dynamic_sizes: Default::default(),

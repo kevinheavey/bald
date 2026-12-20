@@ -14,9 +14,9 @@ scratch directory, and the survey reports:
 - headers: both link, but option-controlled PE header fields differ.
 
 Known deliberate differences live in scripts/expectations/cli-edge-values.txt
-as tab-separated `grammar option value outcome` lines, where a value of `*`
-matches every value; a listed exact case that no longer differs is reported
-as stale. The exit status is non-zero for any crash,
+as tab-separated `grammar option value outcome` lines. A value of `*`
+matches every value and `>N` matches integers above N. An exact case
+that no longer differs is reported as stale. The exit status is non-zero for any crash,
 unlisted difference or stale entry.
 
     scripts/verify-cli-edge-values.py --linker target/debug/bald [--grammar elf ...]
@@ -244,11 +244,28 @@ def case(grammar, bald, reference, option, form, value, inputs, scratch):
     return grammar, option, value, outcome, detail[:240]
 
 
+def above(value, limit):
+    try:
+        return int(value, 0) > limit
+    except ValueError:
+        return False
+
+
 def expected():
-    if not EXPECTATIONS.is_file():
-        return set()
-    lines = EXPECTATIONS.read_text().splitlines()
-    return {tuple(line.split("\t")) for line in lines if line and not line.startswith("#")}
+    # Only exact entries go stale. A reference may exhaust resources
+    # before it can accept a large count, depending on the machine.
+    exact, optional = set(), set()
+    if EXPECTATIONS.is_file():
+        for line in EXPECTATIONS.read_text().splitlines():
+            if not line or line.startswith("#"):
+                continue
+            grammar, option, value, outcome = line.split("\t")
+            if value == "*" or value.startswith(">"):
+                limit = None if value == "*" else int(value[1:])
+                optional.update((grammar, option, v, outcome) for v in VALUES if limit is None or above(v, limit))
+            else:
+                exact.add((grammar, option, value, outcome))
+    return exact, optional
 
 
 def shown(value):
@@ -262,7 +279,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
     args = parser.parse_args()
     linker = args.linker.resolve(strict=True)
-    known = expected()
+    exact, optional = expected()
     failures = []
     seen = set()
     with tempfile.TemporaryDirectory() as directory:
@@ -282,24 +299,26 @@ def main():
                 continue
             options = sorted({row for row in rows() if not SKIP.search(row[0])})
             cases = [(option, form, value) for option, form in options for value in VALUES]
-            with ThreadPoolExecutor(args.jobs) as pool:
-                results = list(pool.map(
-                    lambda c: case(grammar, aliases / flavor, reference, *c, inputs, scratch), cases))
+            def compare(operands):
+                return case(grammar, aliases / flavor, reference, *operands, inputs, scratch)
+
+            # In serial mode, leave the available threads to the linkers.
+            if args.jobs == 1:
+                results = list(map(compare, cases))
+            else:
+                with ThreadPoolExecutor(args.jobs) as pool:
+                    results = list(pool.map(compare, cases))
             differences = [result for result in results if result]
             print(f"{grammar}: {len(options)} options, {len(cases)} cases, {len(differences)} differences",
                   flush=True)
             for grammar_, option, value, outcome, detail in differences:
                 key = (grammar_, option, value, outcome)
-                wildcard = (grammar_, option, "*", outcome)
-                seen.update((key, wildcard))
-                if outcome == "crash" or (key not in known and wildcard not in known):
+                seen.add(key)
+                if outcome == "crash" or (key not in exact and key not in optional):
                     failures.append(key)
                     print(f"  {outcome:8} {option} {shown(value)!r}: {detail}", flush=True)
-            # A wildcard can cover values whose reference result varies
-            # (thread counts the reference may lack memory for), so only
-            # exact entries go stale.
-            for key in sorted(known):
-                if key[0] == grammar and key[2] != "*" and key not in seen:
+            for key in sorted(exact):
+                if key[0] == grammar and key not in seen:
                     failures.append(key)
                     print(f"  stale    {key[1]} {shown(key[2])!r} {key[3]}", flush=True)
     print(f"{len(failures)} unexpected outcomes")

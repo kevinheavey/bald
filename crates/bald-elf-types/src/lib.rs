@@ -1,8 +1,5 @@
-//! Zero-copy ELF64 little-endian definitions.
-//!
-//! Input files are mmapped and these `Pod` structs are cast directly onto the
-//! mapped bytes. A big-endian or 32-bit input is transcoded into this form
-//! first; see `bald-input-elf32`.
+//! Little-endian ELF64 definitions. Other byte orders and ELF32 inputs
+//! are transcoded before accessing their tables (see `bald-input-elf32`).
 mod emulation;
 pub const ELF_MAGIC: [u8; 4] = [0x7f, b'E', b'L', b'F'];
 pub const ELFCLASS32: u8 = 1;
@@ -45,8 +42,7 @@ pub enum Arch {
     Riscv64,
     /// 32-bit x86 (EM_386): ELFCLASS32 with REL relocations.
     X86,
-    /// RV32 (EM_RISCV in an ELFCLASS32 file): riscv64's instruction set and
-    /// relocations at half the word, and — unlike i386 — RELA.
+    /// RV32 (EM_RISCV, ELFCLASS32), using RELA like RV64.
     Riscv32,
     /// SuperH SH-4, little-endian (EM_SH): ELFCLASS32 and RELA, though its
     /// objects keep addends in the relocated words (`bald_elf_sh4`).
@@ -84,38 +80,36 @@ pub enum Arch {
     Ppc64Be,
     /// AMDGCN device code objects (ELF64 little-endian, RELA).
     Amdgpu,
+    /// x86-64 ILP32 (x32). Long-mode instructions, ELFCLASS32 and RELA.
+    X32,
 }
 impl Arch {
     /// The machines `from_machine` knows, for diagnostics.
-    pub const SUPPORTED_MACHINES: &str = "x86-64, i386, AArch64, ARM, RISC-V, LoongArch, \
+    pub const SUPPORTED_MACHINES: &str = "x86-64, x32, i386, AArch64, ARM, RISC-V, LoongArch, \
         PowerPC (32- and 64-bit), s390x, SPARC V9, SuperH, m68k and AMDGPU";
-
     pub fn from_machine(m: u16) -> Option<Arch> {
+        Self::from_machine_class(m, false)
+    }
+    /// The original class distinguishes ABIs that share a machine number.
+    pub fn from_machine_class(m: u16, elf32: bool) -> Option<Arch> {
         match m {
+            EM_X86_64 if elf32 => Some(Arch::X32),
             EM_X86_64 => Some(Arch::X86_64),
             EM_AARCH64 => Some(Arch::Aarch64),
+            EM_RISCV if elf32 => Some(Arch::Riscv32),
             EM_RISCV => Some(Arch::Riscv64),
             EM_386 => Some(Arch::X86),
             EM_SH => Some(Arch::Sh4),
             EM_ARM => Some(Arch::Arm),
             EM_S390 => Some(Arch::S390x),
+            EM_LOONGARCH if elf32 => Some(Arch::LoongArch32),
             EM_LOONGARCH => Some(Arch::LoongArch64),
             EM_PPC64 => Some(Arch::Ppc64),
             EM_SPARCV9 => Some(Arch::Sparc64),
             EM_68K => Some(Arch::M68k),
             EM_PPC => Some(Arch::Ppc32),
-            EM_AMDGPU => Some(Arch::Amdgpu),
+            EM_AMDGPU if !elf32 => Some(Arch::Amdgpu),
             _ => None,
-        }
-    }
-    /// The target an input names. RISC-V has one machine number for both
-    /// widths, so the ELF class the file arrived in decides between them.
-    pub fn from_machine_class(m: u16, elf32: bool) -> Option<Arch> {
-        match (m, elf32) {
-            (EM_AMDGPU, true) => None,
-            (EM_RISCV, true) => Some(Arch::Riscv32),
-            (EM_LOONGARCH, true) => Some(Arch::LoongArch32),
-            _ => Self::from_machine(m),
         }
     }
     /// The input architecture including byte order (big-endian ppc64 defaults to ELFv1).
@@ -141,12 +135,12 @@ impl Arch {
             Self::from_ident(m, elf32, big)
         }
     }
-    /// The target an LLVM target triple names, for checking bitcode against
-    /// the link before LTO compiles it. `None` for one bald does not link.
+    /// Check bitcode against the target before LTO compiles it.
     pub fn from_triple(triple: &str) -> Option<Arch> {
         let arch = triple.split('-').next()?;
         Some(match arch {
-            "x86_64" | "amd64" if !triple.ends_with("x32") => Arch::X86_64,
+            "x86_64" | "amd64" if triple.ends_with("x32") => Arch::X32,
+            "x86_64" | "amd64" => Arch::X86_64,
             "i386" | "i486" | "i586" | "i686" => Arch::X86,
             "aarch64" | "arm64" => Arch::Aarch64,
             "aarch64_be" => Arch::Aarch64Be,
@@ -177,8 +171,7 @@ impl Arch {
             _ => return None,
         })
     }
-    /// Whether the target is big-endian: inputs arrive transcoded into
-    /// little-endian tables, and writers byte-swap what they synthesize.
+    /// Big-endian inputs are transcoded and writers byte-swap their output.
     pub const fn big_endian(self) -> bool {
         matches!(self, Arch::S390x | Arch::Sparc64 | Arch::M68k | Arch::Ppc64V1 | Arch::Ppc64Be | Arch::Ppc32)
             || matches!(self, Arch::Aarch64Be | Arch::ArmBe | Arch::Sh4Be)
@@ -193,7 +186,7 @@ impl Arch {
     }
     pub fn e_machine(self) -> u16 {
         match self {
-            Arch::X86_64 => EM_X86_64,
+            Arch::X86_64 | Arch::X32 => EM_X86_64,
             Arch::Aarch64 | Arch::Aarch64Be => EM_AARCH64,
             Arch::Riscv64 | Arch::Riscv64Be | Arch::Riscv32 | Arch::Riscv32Be => EM_RISCV,
             Arch::X86 => EM_386,
@@ -208,16 +201,21 @@ impl Arch {
             Arch::Amdgpu => EM_AMDGPU,
         }
     }
+    /// Both x86-64 ABIs share instruction and relocation encodings.
+    pub const fn is_x86_64(self) -> bool {
+        matches!(self, Arch::X86_64 | Arch::X32)
+    }
+    pub const fn is_x86_family(self) -> bool {
+        matches!(self, Arch::X86) || self.is_x86_64()
+    }
     pub const fn is_loongarch(self) -> bool {
         matches!(self, Arch::LoongArch64 | Arch::LoongArch32)
     }
-    /// Either RISC-V width: the relocations, relaxation and PLT shape the two
-    /// share.
+    /// Both RISC-V widths share relocations, relaxation and PLT shape.
     pub const fn is_riscv(self) -> bool {
         matches!(self, Arch::Riscv64 | Arch::Riscv32 | Arch::Riscv64Be | Arch::Riscv32Be)
     }
-    /// GNU ld back ends with `elf_backend_want_plt_sym` set on Linux
-    /// targets, which define `_PROCEDURE_LINKAGE_TABLE_` at `.plt`.
+    /// GNU ld defines `_PROCEDURE_LINKAGE_TABLE_` at `.plt` on these Linux targets.
     pub const fn gnu_plt_symbol(self) -> bool {
         self.is_loongarch() || self.is_riscv() || matches!(self, Arch::Sparc64)
     }
@@ -239,14 +237,12 @@ impl Arch {
     pub const fn is_sh4(self) -> bool {
         matches!(self, Arch::Sh4 | Arch::Sh4Be)
     }
-    /// Whether the target's ELF is ELFCLASS32: half-width addresses, and a
-    /// different size for every structure the linker writes.
+    /// ELFCLASS32 controls the size of ELF records and addresses.
     pub const fn is_32bit(self) -> bool {
         matches!(self, Arch::X86 | Arch::Riscv32 | Arch::Arm | Arch::Sh4 | Arch::LoongArch32 | Arch::M68k)
-            || matches!(self, Arch::Riscv32Be | Arch::ArmBe | Arch::Sh4Be | Arch::Ppc32)
+            || matches!(self, Arch::Riscv32Be | Arch::ArmBe | Arch::Sh4Be | Arch::Ppc32 | Arch::X32)
     }
-    /// Whether relocation records carry their addend (RELA). i386 and ARM
-    /// keep it in the bytes being relocated (REL); a 32-bit class says nothing.
+    /// RELA carries the addend. i386 and ARM use in-place addends (REL).
     pub const fn uses_rela(self) -> bool {
         !matches!(self, Arch::X86 | Arch::Arm | Arch::ArmBe)
     }
@@ -261,13 +257,15 @@ impl Arch {
     pub const fn reloc_entry_size(self) -> u64 {
         self.reloc_format() as u64
     }
-    /// The width of a machine word in the output: what a GOT slot holds, and
-    /// what an absolute relocation writes.
+    /// Native ELF address width in bytes.
     pub const fn word_size(self) -> u64 {
         if self.is_32bit() { 4 } else { 8 }
     }
-    /// Where a non-PIE executable is loaded when nothing says otherwise.
-    /// i386 has its own historical base, and ld still uses it.
+    /// x32 still branches indirectly through an eight-byte GOT slot.
+    pub const fn got_entry_size(self) -> u64 {
+        if matches!(self, Arch::X32) { 8 } else { self.word_size() }
+    }
+    /// Default base of a non-PIE executable, including i386's historical base.
     #[expect(clippy::wildcard_enum_match_arm)]
     pub fn default_image_base(self) -> u64 {
         match self {
@@ -285,12 +283,11 @@ impl Arch {
             _ => 0x40_0000,
         }
     }
-    /// Default segment alignment. Use 64 KiB for AArch64 and LoongArch so
-    /// the same image loads on kernels with 4, 16 or 64 KiB pages.
+    /// 64 KiB alignment lets AArch64 and LoongArch images load on 4, 16 or 64 KiB pages.
     #[expect(clippy::wildcard_enum_match_arm)]
     pub fn default_max_page_size(self) -> u64 {
         match self {
-            Arch::X86_64 | Arch::X86 | Arch::S390x | Arch::Amdgpu => 0x1000,
+            Arch::X86_64 | Arch::X32 | Arch::X86 | Arch::S390x | Arch::Amdgpu => 0x1000,
             _ if self.is_riscv() => 0x1000,
             Arch::Sparc64 | Arch::M68k => 0x2000,
             _ => 0x1_0000,
@@ -312,9 +309,8 @@ impl Arch {
     pub const fn sysv_hash_word(self) -> u64 {
         if matches!(self, Arch::S390x) { 8 } else { 4 }
     }
-    /// Number of reserved leading .got.plt entries. x86-64/aarch64/ppc32 reserve 3
-    /// (&_DYNAMIC, link_map, resolver); riscv64 reserves 2 (resolver,
-    /// link_map — both loader-filled, so its .got.plt[0] is not &_DYNAMIC).
+    /// Reserved .got.plt entries. x86 has &_DYNAMIC, link_map and resolver.
+    /// RISC-V only has resolver and link_map, both filled by the loader.
     #[expect(clippy::wildcard_enum_match_arm)]
     pub fn got_plt_reserved(self) -> u64 {
         match self {
@@ -345,14 +341,12 @@ pub const SHT_PREINIT_ARRAY: u32 = 16;
 /// symbol's st_shndx is SHN_XINDEX (objects with more than ~65k sections).
 pub const SHT_SYMTAB_SHNDX: u32 = 18;
 pub const SHT_LLVM_ADDRSIG: u32 = 0x6fff_4c03;
-/// A list of libraries the object asks the link to include, from
-/// `#pragma comment(lib, ...)`. bald resolves against the link line, so it
-/// reports these rather than obeying them.
+/// Bald reports libraries requested via `#pragma comment(lib, ...)` and
+/// resolves against the link line.
 pub const SHT_LLVM_DEPENDENT_LIBRARIES: u32 = 0x6fff_4c04;
 /// RISC-V psABI object attributes (`.riscv.attributes`).
 pub const SHT_RISCV_ATTRIBUTES: u32 = 0x7000_0003;
-/// The x86-64 psABI's type for `.eh_frame`, which LLVM's assembler uses
-/// (GNU as keeps SHT_PROGBITS).
+/// LLVM's x86-64 `.eh_frame` type. GNU as keeps SHT_PROGBITS.
 pub const SHT_X86_64_UNWIND: u32 = 0x7000_0001;
 /// AArch64 build attributes (`.ARM.attributes`, in the AArch64 format).
 pub const SHT_AARCH64_ATTRIBUTES: u32 = 0x7000_0003;
@@ -697,6 +691,7 @@ pub const R_390_TLS_TPOFF: u32 = 56;
 pub const R_390_IRELATIVE: u32 = 61;
 
 pub const R_X86_64_RELATIVE: u32 = 8;
+pub const R_X86_64_RELATIVE64: u32 = 38;
 pub const R_X86_64_IRELATIVE: u32 = 37;
 pub const R_X86_64_GOTPC32: u32 = 26;
 // Large code model (-mcmodel=large): 64-bit GOT-relative forms.

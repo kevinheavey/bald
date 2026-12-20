@@ -695,10 +695,9 @@ pub fn put_reloc(
     Ok(())
 }
 
-/// A pointer-sized store: what a GOT slot or a `.got.plt` reserved entry
-/// holds.
+/// Store a GOT slot, including the reserved entries in `.got.plt`.
 pub fn write_word(out: &mut [u8], arch: Arch, off: usize, v: u64) {
-    let w = arch.word_size() as usize;
+    let w = arch.got_entry_size() as usize;
     out[off..off + w].copy_from_slice(&v.to_le_bytes()[..w]);
 }
 

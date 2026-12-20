@@ -49,6 +49,7 @@ pub struct GlobalResolveContext<'a, 'link> {
     by_addr: Vec<(u64, u64, u32)>,
     absolute_syms: FxHashSet<Vec<u8>>,
     rejected: &'a rustc_hash::FxHashMap<GlobalId, bald_resolve_types::RejectedSymbol>,
+    script_locals: &'a FxHashSet<GlobalId>,
     shared: bool,
     lld: bool,
     gc_sections: bool,
@@ -67,6 +68,7 @@ pub struct GlobalResolvePolicy<'a> {
     pub headers: bald_elf_reserved_symbols::headers::Policy,
     pub script_metadata: Option<Box<FxHashMap<GlobalId, (u8, u64)>>>,
     pub rejected: &'a rustc_hash::FxHashMap<GlobalId, bald_resolve_types::RejectedSymbol>,
+    pub script_locals: &'a FxHashSet<GlobalId>,
     pub shared: bool,
     pub lld: bool,
     pub gc_sections: bool,
@@ -117,6 +119,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             headers: policy.headers,
             script_metadata: policy.script_metadata,
             rejected: policy.rejected,
+            script_locals: policy.script_locals,
             shared: policy.shared,
             lld: policy.lld,
             gc_sections: policy.gc_sections,
@@ -352,12 +355,9 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
         )
     }
     pub fn script_ifunc_resolver(&self, name: &[u8]) -> Option<u64> {
-        (!self.lld
-            && (self.prep.arch.is_aarch64()
-                || self.prep.arch.is_riscv()
-                || matches!(self.prep.arch, Arch::X86_64 | Arch::X86)))
-        .then(|| self.symbols.script_syms.get(name).copied())
-        .flatten()
+        (!self.lld && (self.prep.arch.is_aarch64() || self.prep.arch.is_riscv() || self.prep.arch.is_x86_family()))
+            .then(|| self.symbols.script_syms.get(name).copied())
+            .flatten()
     }
     pub fn tls_vaddr(&self) -> u64 {
         self.prep.tls_vaddr
@@ -600,7 +600,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                         st_info: (STB_GLOBAL << 4) | sym_type,
                         st_other: global.visibility() | (u8::from(global.variant_cc) << 7),
                         st_shndx: SHN_ABS,
-                        st_value: value,
+                        st_value: if self.prep.arch == Arch::X32 { u64::from(value as u32) } else { value },
                         st_size: size,
                     },
                     name: global.name(),
@@ -806,20 +806,16 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 let toc = global.name() == b".TOC."
                     && self.files.first().is_some_and(|file| file.e_machine == bald_elf_types::EM_PPC64);
                 let explicit = self.symbols.script_syms.contains_key(global.name());
-                let script_hidden = !self.lld && global.visibility() == 2 && explicit;
+                let id = GlobalId::from_usize_unchecked(global_index);
+                let script_hidden = explicit && self.script_locals.contains(&id);
                 let anchor = bald_layout_symbol_range::anchor_metadata(global.name(), self.lld, explicit);
                 let value = self.linker_value(global.name())?;
-                let value = value
-                    | u64::from(
-                        self.script_thumb
-                            .as_ref()
-                            .is_some_and(|aliases| aliases.contains(&GlobalId::from_usize_unchecked(global_index))),
-                    );
-                let stub = iplt.slots.get(&GotTarget::global(GlobalId::from_usize_unchecked(global_index)));
+                let value = value | u64::from(self.script_thumb.as_ref().is_some_and(|aliases| aliases.contains(&id)));
+                let stub = iplt.slots.get(&GotTarget::global(id));
                 let value = stub.map_or(value, |&slot| {
                     self.prep.ifunc_address(slot, self.layout.synthetic.iplt_addr, self.layout.synthetic.igot_addr)
                 });
-                let original = self.rejected.get(&GlobalId::from_usize_unchecked(global_index));
+                let original = self.rejected.get(&id);
                 let header = ehdr
                     || !explicit
                         && bald_layout_symbol_range::header_anchor(global.name(), self.lld, &self.symbols.by_name)
@@ -871,8 +867,9 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 } else {
                     self.script_symbol_shndx(global.name(), value)
                 };
+                let raw = value;
                 let value = if self.prep.arch.is_32bit() { u64::from(value as u32) } else { value };
-                *assigned = SymbolValue::resolved(value);
+                *assigned = SymbolValue::resolved(if self.prep.arch == Arch::X32 { raw } else { value });
                 let gnu_local = !(self.lld || explicit || original.is_some())
                     && bald_elf_reserved_symbols::local_symbol(global.name());
                 let emit = shndx != SHN_UNDEF
@@ -881,10 +878,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                             || self.relocation_needed.get(global_index).copied().unwrap_or(false)
                     });
                 (self.prep.emit_symtab && emit).then(|| {
-                    let metadata = self
-                        .script_metadata
-                        .as_deref()
-                        .and_then(|values| values.get(&GlobalId::from_usize_unchecked(global_index)));
+                    let metadata = self.script_metadata.as_deref().and_then(|values| values.get(&id));
                     GlobalOut {
                         symbol: Sym {
                             st_name: index,

@@ -28,7 +28,6 @@ inductive Report where
 deriving DecidableEq, Repr
 
 private abbrev File := Slice Std.U8
-private abbrev Words := alloc.vec.Vec Std.U64
 
 def attempt (size : WordSize) (hint : Std.U64) (file : File) (p : Placement) :
     Result (Report × File × Std.U64) := do
@@ -57,16 +56,14 @@ def predictPass (size : WordSize) (file : List Nat) (p : Placement) : Report × 
     else (.rejected, file)
   else (.retry (max n need), file)
 
-private theorem publishWords (size : WordSize) (file : File) (p : Placement) (v : Words)
-    (eq : v.val.map UScalar.val = canonicalWords size p)
-    (next : Std.U64)
+/-- The writer consumes the same slice for an owned or a borrowed reservation. -/
+theorem publishWords (size : WordSize) (file : File) (p : Placement) (data : Slice Std.U64)
+    (eq : data.val.map UScalar.val = canonicalWords size p)
     (fits : (canonicalWords size p).length * (wordBytes size).val ≤ p.bytes.val ∧ p.otherFit) :
-    (do
-      let view ← layout.SettledTableVecU64.as_view v
-      let data ← layout.SettledTableSharedASliceU64.words view
-      let status ← relr_writer.section file (oneSection p.offset p.bytes (wordBytes size)) ⟨some 0#usize⟩ (some data)
-      ok (match status.1 with | .Ok () => Report.published | .Err _ => Report.rejected, status.2, next))
-      ⦃ r => (r.1, r.2.1.val.map UScalar.val) = predictPass size (file.val.map UScalar.val) p ⦄ := by
+    relr_writer.section file (oneSection p.offset p.bytes (wordBytes size)) ⟨some 0#usize⟩ (some data)
+      ⦃ status out =>
+        ((match status with | .Ok () => Report.published | .Err _ => .rejected), out.val.map UScalar.val) =
+          predictPass size (file.val.map UScalar.val) p ⦄ := by
   let w := UScalar.cast .Usize (wordBytes size)
   have width : w.val = (wordBytes size).val := by
     unfold w
@@ -76,14 +73,9 @@ private theorem publishWords (size : WordSize) (file : File) (p : Placement) (v 
   have small : w.val ≤ 8 := by rw [width]; cases size <;> decide
   have get : (oneSection p.offset p.bytes (wordBytes size)).outsecs.index_usize 0#usize =
       ok ⟨p.offset, p.bytes, false⟩ := by simp [oneSection, Slice.index_usize]
-  have count : v.deref.len.val = (canonicalWords size p).length := by
-    rw [← eq]; simp [alloc.vec.Vec.deref]
-  simp only [layout.SettledTableVecU64.as_view, layout.SettledTableSharedASliceU64.words,
-    bind_ok]
-  apply WP.spec_bind (writeFile file _ _ _ get rfl v.deref w rfl pos small)
+  have count : data.len.val = (canonicalWords size p).length := by rw [← eq]; simp
+  apply WP.spec_mono (writeFile file _ _ _ get rfl data w rfl pos small)
   rintro ⟨res, out⟩ h
-  have data : v.deref.val.map UScalar.val = canonicalWords size p := by
-    simpa [alloc.vec.Vec.deref] using eq
   cases res with
   | Err e =>
     obtain ⟨bad, rfl⟩ := h
@@ -95,7 +87,7 @@ private theorem publishWords (size : WordSize) (file : File) (p : Placement) (v 
     obtain ⟨good, outEq⟩ := h
     unfold Fits at good
     rw [count, width, Slice.len_val] at good
-    rw [width, data] at outEq
+    rw [width, eq] at outEq
     simp [predictPass, fits, good, outEq, fileBytes, List.map_take, List.map_drop]
 
 theorem onePass (size : WordSize) (hint : Std.U64) (file : File)
@@ -113,7 +105,10 @@ theorem onePass (size : WordSize) (hint : Std.U64) (file : File)
   simp only [run, bind_ok]
   by_cases fit : (canonicalWords size p).length * (wordBytes size).val ≤ p.bytes.val ∧ p.otherFit
   · rw [ite_eq_left fit]
-    exact publishWords size file p v eq h fit
+    simp only [layout.SettledTableVecU64.as_view, layout.SettledTableSharedASliceU64.words, bind_ok]
+    apply WP.spec_bind (publishWords size file p v.deref (by simpa [alloc.vec.Vec.deref] using eq) fit)
+    rintro ⟨status, out⟩ post
+    exact (WP.spec_ok _).mpr post
   · rw [ite_eq_right fit]
     simp [predictPass, fit, amount]
 
@@ -157,18 +152,16 @@ theorem publication (size : WordSize) (hint : Std.U64) (file : File)
       simp [he]
     | _ => simp
 
-/-- Reading just the published section with the mathematical loader recovers
-the sorted, distinct sites. For 32-bit output they must fit in 32 bits. -/
-theorem readPublished (size : WordSize) (hint : Std.U64) (file : File)
-    (p : Placement) (valid : Valid size p)
-    (fit : ∀ x ∈ p.sites.val, x.val < 256 ^ (wordBytes size).val) :
-    attempt size hint file p ⦃ r => r.1 = .published →
-      readWire (wordBytes size).val false
-        (((r.2.1.val.map UScalar.val).drop p.offset.val).take p.bytes.val) =
-        canonical (p.sites.val.map UScalar.val) ⦄ := by
-  apply WP.spec_mono (onePass size hint file p valid)
-  intro r eq success
-  rw [success] at eq
+def paddedWords (size : WordSize) (p : Placement) :=
+  canonicalWords size p ++ List.replicate
+    (p.bytes.val / (wordBytes size).val - (canonicalWords size p).length) 1
+
+/-- The actual published interval, before the target's byte-order pass. -/
+theorem publishedBytes (size : WordSize) (file : File) (p : Placement)
+    (out : List Nat) (eq : (Report.published, out) = predictPass size (file.val.map UScalar.val) p) :
+    (out.drop p.offset.val).take p.bytes.val =
+      serialize (wordBytes size).val false (paddedWords size p) ∧
+    (paddedWords size p).length = p.bytes.val / (wordBytes size).val := by
   unfold predictPass at eq
   dsimp only at eq
   split at eq
@@ -183,15 +176,44 @@ theorem readPublished (size : WordSize) (hint : Std.U64) (file : File)
         rw [byteSize, List.length_append, List.length_replicate, Nat.add_sub_of_le slots,
           Nat.mul_comm, Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero aligned)]
       rw [(Prod.mk.inj eq).2, List.append_assoc, List.drop_left' prefixLen, List.take_left' middle]
-      apply wireRoundTrip _ (by cases size <;> decide) false _ (canonical_sorted _)
-      · intro x hx
-        obtain ⟨y, hy, rfl⟩ := List.mem_map.mp ((canonical_mem _ _).mp hx)
-        exact valid.1 y hy
-      · intro x hx
-        obtain ⟨y, hy, rfl⟩ := List.mem_map.mp ((canonical_mem _ _).mp hx)
-        exact fit y hy
+      exact ⟨rfl, by simp only [paddedWords, List.length_append, List.length_replicate,
+        Nat.add_sub_of_le slots]⟩
     · cases eq
   · cases eq
+
+theorem readPadding (size : WordSize) (p : Placement) (big : Bool)
+    (valid : Valid size p) (fit : ∀ x ∈ p.sites.val, x.val < 256 ^ (wordBytes size).val) :
+    readWire (wordBytes size).val big (serialize (wordBytes size).val big (paddedWords size p)) =
+      canonical (p.sites.val.map UScalar.val) := by
+  apply wireRoundTrip _ (by cases size <;> decide) big _ (canonical_sorted _)
+  · intro x hx
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp ((canonical_mem _ _).mp hx)
+    exact valid.1 y hy
+  · intro x hx
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp ((canonical_mem _ _).mp hx)
+    exact fit y hy
+
+/-- Reading just the published section with the mathematical loader recovers
+the sorted, distinct sites. For 32-bit output they must fit in 32 bits. -/
+theorem readPrediction (size : WordSize) (file : File) (p : Placement)
+    (valid : Valid size p) (fit : ∀ x ∈ p.sites.val, x.val < 256 ^ (wordBytes size).val)
+    (out : List Nat) (eq : (Report.published, out) = predictPass size (file.val.map UScalar.val) p) :
+    readWire (wordBytes size).val false ((out.drop p.offset.val).take p.bytes.val) =
+      canonical (p.sites.val.map UScalar.val) := by
+  rw [(publishedBytes size file p out eq).1]
+  exact readPadding size p false valid fit
+
+theorem readPublished (size : WordSize) (hint : Std.U64) (file : File)
+    (p : Placement) (valid : Valid size p)
+    (fit : ∀ x ∈ p.sites.val, x.val < 256 ^ (wordBytes size).val) :
+    attempt size hint file p ⦃ r => r.1 = .published →
+      readWire (wordBytes size).val false
+        (((r.2.1.val.map UScalar.val).drop p.offset.val).take p.bytes.val) =
+        canonical (p.sites.val.map UScalar.val) ⦄ := by
+  apply WP.spec_mono (onePass size hint file p valid)
+  intro r eq success
+  rw [success] at eq
+  exact readPrediction size file p valid fit _ eq
 
 #print axioms onePass
 #print axioms publication

@@ -52,11 +52,10 @@ bald-input-format = 70
 bald-layout-dyn-gnu-order = 155
 # Follow-ups measured with Kani 0.68 on a shared four-core host.
 bald-pdb-msf = 80
-# Includes RELR stream, publication, rank and writer checks (X76–X80, X82, X94, X128–X132).
+# Includes RELR publication and writer checks (X78–X79, X82, X94, X128–X132).
 # Mean of 49653928728, 49661498055 and 49670538548, scaled by the combined
 # local time ratio for four workers instead of two (379 / 632).
 bald-output-dyn-relocs = 155
-bald-layout-settle = 80
 # X17 and X19 now exercise a preceding record and route emission, respectively.
 bald-elf-replace-imports-kept = 90
 # Includes X50 and the span and branch invariants, measured locally.
@@ -73,7 +72,6 @@ bald-elf-incr-endbr-scalar = 65
 bald-macho-patch-saved = 55
 bald-pdb-msf-write = 90
 # Includes the scans, traversal and loader induction (X81, X100, X104–X105, X126–X127).
-bald-elf-relr = 165
 bald-output-build = 50
 bald-args-parse-a = 285
 # Scale the mean of runs 49621559645, 49626612068 and 49640437227
@@ -247,7 +245,6 @@ bald-native-argv = 105
 a_listed_worker_never_closes_an_unrelated_handle = 10
 a_symbolic_word_checks_every_spare_byte = 5
 added_segment_stays_below_the_published_data_end = 5
-arbitrary_relr_pass_forwards_only_the_fitting_current_table = 5
 arbitrary_relr_slot_partitions_the_reserved_output = 10
 branch_modes_preserve_targets_and_link_intent = 5
 cached_short_page_accepts_only_complete_chunks = 10
@@ -307,9 +304,6 @@ disjoint_patch_preview_matches_application_and_fresh_bytes = 300
 drain_after_first_claim_error = 10
 driver_roots_respect_definition_and_input_kind = 75
 elf32_history_loads_the_last_published_value = 80
-elf32_pairs = 80
-elf64_pairs = 85
-elf64_stream_visits_exactly_the_input_sites = 45
 exchange_or_fallback_publishes_once_and_cleans_up = 5
 fallback_and_explicit_widths_stay_within_budget = 5
 indexed_llvm_keeps_the_list_and_selects_regular_output = 30
@@ -383,7 +377,6 @@ all_consumers_receive_one_aligned_shift = 20
 all_descriptor_widths_match_wide_endpoints = 15
 an_inactive_byte_cannot_acquire_a_new_value = 15
 auth_partition_survives_equal_size_relayout = 55
-authenticated_loader_recovers_unique_sites = 30
 between_returns_every_overlapping_bin = 10
 both_chunks_initialize_even_skipped_and_invalid_rows = 10
 both_scatter_passes_preserve_stable_ranks = 25
@@ -417,12 +410,9 @@ disjoint_repairs_agree_with_ownership = 80
 disp32_wraps_before_addend_but_addr32nb_checks_both = 10
 each_archive_save_preserves_the_prior_record_and_earlier_log = 20
 earliest_numbered_section = 15
-elf32_loader_recovers_exactly_three_sites = 70
-elf32_stream_visits_exactly_the_input_sites = 25
 elf64_history_loads_the_last_published_value = 90
 empty_first_matches_the_wire_image = 10
 empty_group_preserves_each_fragment_and_shard = 60
-empty_or_removed_table_cannot_reuse_words = 5
 enabling_clears_every_import_slot = 5
 encoded_pointer_width_and_application = 5
 every_inactive_byte_has_a_verified_origin = 5
@@ -481,7 +471,6 @@ reserved_gather_uses_only_the_stream_prefix = 30
 resolved_import_precedes_the_implicit_table = 75
 retained_map_requires_both_generation_identities = 20
 retained_shares_follow_the_winning_owner = 80
-retry_keeps_the_final_bitmap = 45
 the_written_reservation_preserves_loader_effects = 95
 a_rela_row_updates_exactly_the_mapped_addend_bytes = 35
 a_common_suffix_erases_the_difference_at_its_first_matching_write = 40

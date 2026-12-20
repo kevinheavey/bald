@@ -110,7 +110,7 @@ pub fn absolute_width(arch: Arch, rtype: u32) -> Option<usize> {
         R_X86_64_64,
     };
     let (word, dword) = match arch {
-        Arch::X86_64 => {
+        Arch::X86_64 | Arch::X32 => {
             if rtype == R_X86_64_32S {
                 return Some(4);
             }

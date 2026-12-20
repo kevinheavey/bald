@@ -5,7 +5,7 @@ use bald_address_domains::FileOffset;
 use bald_elf_abi::Rela;
 use bald_elf_arch_dynamic::{r_abs64, r_copy, r_glob_dat, r_irelative, r_relative, r_tpoff64};
 use bald_elf_incr_loader::capture::{CapturedSite, RelaIndex, RelaRun};
-use bald_elf_types::{Arch, STT_SECTION};
+use bald_elf_types::{Arch, R_X86_64_RELATIVE64, STT_SECTION};
 use bald_error::InternalErrorExt as _;
 use bald_got_key::{GotEntry, GotTarget};
 use bald_input_origins as origins;
@@ -35,7 +35,8 @@ pub fn write_iplt(out: &mut [u8], layout: RelocationLayout<'_, '_>, dynamic: Rel
     if rela_plt.is_nobits() {
         return Ok(());
     }
-    let word_size = if layout.arch == Arch::Ppc64V1 { bald_elf_ppc64::V1_DESCRIPTOR } else { layout.arch.word_size() };
+    let word_size =
+        if layout.arch == Arch::Ppc64V1 { bald_elf_ppc64::V1_DESCRIPTOR } else { layout.arch.got_entry_size() };
     let stride = layout.arch.reloc_entry_size();
     let igot = &layout.outsecs[ifunc_sections.igot];
     let mut offset = (rela_plt.offset
@@ -272,7 +273,7 @@ fn write_ifunc_records(
         // An ELFv1 slot is a descriptor (`R_PPC64_JMP_IREL`).
         let word_size = match layout.arch {
             Arch::Ppc64V1 => bald_elf_ppc64::V1_DESCRIPTOR,
-            _ => layout.arch.word_size(),
+            _ => layout.arch.got_entry_size(),
         };
         for (index, &resolver) in layout.iplt_resolvers.iter().enumerate() {
             layout.put(
@@ -337,6 +338,7 @@ fn unaligned_type(arch: Arch, lld: bool, address: u64, kind: u32) -> u32 {
         Arch::Ppc64 | Arch::Ppc64Be | Arch::Ppc64V1 => 43, // R_PPC64_UADDR64
         Arch::Ppc32 => 24,                                 // R_PPC_UADDR32
         Arch::X86_64
+        | Arch::X32
         | Arch::Aarch64
         | Arch::Riscv64
         | Arch::X86
@@ -525,6 +527,7 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
             );
             match record {
                 RelativeRecord::Typed => found.symbolic.push((address, u32::MAX - 1, relocation.rtype(), value as i64)),
+                RelativeRecord::Wide => found.symbolic.push((address, u32::MAX, R_X86_64_RELATIVE64, value as i64)),
                 RelativeRecord::Unaligned => {
                     let ty = unaligned_type(layout.arch, false, 1, r_abs64(layout.arch));
                     found.symbolic.push((address, u32::MAX - 1, ty, value as i64));
@@ -577,7 +580,8 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
             || layout.arch.is_aarch64()
             || layout.arch.is_riscv()
             || layout.arch.is_ppc64()
-            || matches!(layout.arch, Arch::X86 | Arch::X86_64 | Arch::Ppc64V1 | Arch::Ppc32 | Arch::Sparc64))
+            || layout.arch.is_x86_family()
+            || matches!(layout.arch, Arch::Ppc32 | Arch::Sparc64))
             && let Some(ifunc) =
                 bald_reloc::irelative_site(object, resolution, (layout.global_flags, Some(layout.iplt)), target)
         {

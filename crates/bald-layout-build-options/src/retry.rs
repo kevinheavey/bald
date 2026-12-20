@@ -35,6 +35,7 @@ pub fn options(opts: &Options<'_>) -> RetryOptions {
             // A PowerPC `bl` reaches ±32 MiB.
             Arch::Ppc32 | Arch::Ppc64 | Arch::Ppc64V1 | Arch::Ppc64Be => opts.target.aarch64_branch_range.min(1 << 25),
             Arch::X86_64
+            | Arch::X32
             | Arch::Aarch64
             | Arch::Riscv64
             | Arch::X86
