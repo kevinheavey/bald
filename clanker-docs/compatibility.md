@@ -1249,11 +1249,12 @@ the target ID and code object version through to the next link.
   reserving incremental growth slots. Explicit `--incremental` still reserves
   them. A single device object under 1 MiB uses one worker by default.
 
-Clang may select a separate linker for device images. Check its `-###`
-output for the tool name. For example, when Clang invokes `lld -flavor gnu`,
-place a symlink named `lld` to `bald-elf` in a private directory and pass
-that directory to Clang with `-B`. Use `ld.lld` as the symlink name if
-that is the tool Clang invokes.
+Clang can select a separate linker for device images. Place symlinks
+named `lld` and `ld.lld` to `bald-elf` in a private directory. Use
+`-B/path/to/bin/` when Clang invokes the device linker directly. When
+Clang 23 delegates device linking to `clang-linker-wrapper`, pass
+`-Xoffload-compiler=amdgcn-amd-amdhsa -B/path/to/bin/` so the nested
+compiler finds the same tools. The host link accepts `--ld-path`.
 
 See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
 

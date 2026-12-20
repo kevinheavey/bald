@@ -147,8 +147,9 @@ the command-line arguments, including when a response file selects MSVC.
 Pass `/lldignoreenv` directly on the command line to skip these defaults and
 the `LIB` search path.
 
-Links with debug information are incremental by default, except optimized
-ones, such as those using `-O1` or LTO. To choose, pass `--incremental` or
+Links with debug information are incremental by default, except AMDGPU
+device links and optimized links such as those using `-O1` or LTO.
+To choose, pass `--incremental` or
 `--no-incremental`. With `--cache=0`, Bald reuses nothing from earlier
 links, not even the output of an unchanged one. Unless asked for with
 `--incremental`, a link's cache is first written on its output's second

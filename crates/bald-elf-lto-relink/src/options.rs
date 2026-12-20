@@ -41,6 +41,23 @@ const PURE_PREFIXES: &[&str] = &[
     "-code-model=",
 ];
 
+// HIP passes these LLVM switches via both -mllvm and -plugin-opt.
+// Only the pass settings below are known to have no other inputs or
+// outputs. The command hash includes the switches and their values.
+fn amdgpu_codegen(option: &str) -> bool {
+    let Some(setting) = option.strip_prefix("-amdgpu-").or_else(|| option.strip_prefix("--amdgpu-")) else {
+        return false;
+    };
+    let (name, value) = setting.split_once('=').map_or((setting, None), |(key, value)| (key, Some(value)));
+    match name {
+        "early-inline-all" | "function-calls" | "internalize-symbols" => {
+            matches!(value, None | Some("true" | "false" | "1" | "0"))
+        }
+        "kernarg-preload-count" => value.is_some_and(|n| n.parse::<u32>().is_ok()),
+        _ => false,
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Effect<'a> {
     CodegenOnly,
@@ -50,6 +67,7 @@ pub enum Effect<'a> {
 pub fn classify(option: &str) -> Effect<'_> {
     if PURE.contains(&option)
         || PURE_PREFIXES.iter().any(|prefix| option.starts_with(prefix))
+        || amdgpu_codegen(option)
         || matches!(bald_lto_control::Control::parse(option), Some(bald_lto_control::Control::UnifiedLto(_)))
     {
         return Effect::CodegenOnly;
@@ -60,6 +78,27 @@ pub fn classify(option: &str) -> Effect<'_> {
 #[cfg(test)]
 mod tests {
     use super::{Effect, classify};
+
+    #[test]
+    fn hip_codegen_settings_do_not_admit_other_amdgpu_options() {
+        for option in [
+            "-amdgpu-early-inline-all=true",
+            "-amdgpu-function-calls=false",
+            "-amdgpu-internalize-symbols",
+            "--amdgpu-kernarg-preload-count=16",
+        ] {
+            assert_eq!(classify(option), Effect::CodegenOnly, "{option}");
+        }
+        for option in [
+            "-amdgpu-early-inline-all=path",
+            "-amdgpu-function-calls-file=path",
+            "--amdgpu-kernarg-preload-count",
+            "--amdgpu-kernarg-preload-count=-1",
+            "-amdgpu-dump-code",
+        ] {
+            assert_eq!(classify(option), Effect::Decline, "{option}");
+        }
+    }
 
     #[test]
     fn clang_options_are_pure_and_side_outputs_decline() {

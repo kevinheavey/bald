@@ -225,27 +225,34 @@ fn rejects_incompatible_abi_and_gpu_without_dropping_feature_requirements() {
 #[test]
 fn hip_bitcode_becomes_a_kernel_with_hsa_metadata() {
     use bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path;
-    skip_unless!(have_amdgcn() && bald_test_support_host_tools::have(&["llvm-as"]), "skipping: needs LLVM with AMDGCN");
+    skip_unless!(
+        Command::new("clang")
+            .arg("--print-targets")
+            .output()
+            .is_ok_and(|out| out.status.success() && String::from_utf8_lossy(&out.stdout).contains("amdgcn")),
+        "skipping: needs clang with AMDGCN"
+    );
     let Some(plugin) = clang_llvmgold_path() else {
         eprintln!("skipping: needs LLVMgold.so");
         return;
     };
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
+    // Let Clang supply the matching AMDGPU data layout. LLVM 23 refuses
+    // a module without one even when the target triple is correct.
     let src = write_fixture(
-        dir.join("write.ll"),
-        r#"
-target triple = "amdgcn-amd-amdhsa"
-define protected amdgpu_kernel void @write_value(ptr addrspace(1) %p) {
-  store i32 42, ptr addrspace(1) %p
-  ret void
-}
-"#,
+        dir.join("write.hip"),
+        r#"extern "C" __attribute__((global)) void write_value(int *p) { *p = 42; }"#,
     );
-    // HIP passes raw LLVM bitcode under an object file name.
     let bc = dir.join("write.o");
     let out = dir.join("write.co");
-    Command::new("llvm-as").arg(src).arg("-o").arg(&bc).checked_output();
+    Command::new("clang")
+        .args(["-x", "hip", "--cuda-device-only", "--offload-arch=gfx900", "-nogpuinc", "-nogpulib"])
+        .args(["-O2", "-c", "-emit-llvm"])
+        .arg(src)
+        .arg("-o")
+        .arg(&bc)
+        .checked_output();
     for driver in ["bald", "ld.lld"] {
         uncached(bald_as(dir, driver))
             .env("BALD_LLVM_PLUGIN", &plugin)
@@ -258,6 +265,24 @@ define protected amdgpu_kernel void @write_value(ptr addrspace(1) %p) {
         kernel(&image, "write_value");
         assert!(image.contents(image.expect(".note")).windows(6).any(|s| s == b"AMDGPU"));
         assert!(image.segments.iter().any(|s| s.kind == 4));
+    }
+
+    // rocSOLVER passes both switches through to LLVM. An unchanged link
+    // can skip code generation but an edit to either setting must rerun it.
+    for (calls, reuse) in [("false", false), ("false", true), ("true", false), ("true", true)] {
+        let output = Command::new(bald_as(dir, "ld.lld"))
+            .env("BALD_LLVM_PLUGIN", &plugin)
+            .env("BALD_CACHE", dir.join("device.cache"))
+            .args(["--stats", "--no-fork", "-shared", "-plugin-opt=mcpu=gfx900", "-plugin-opt=O2", "--lto-CGO2"])
+            .args(["-mllvm", "-amdgpu-early-inline-all=true", "-mllvm"])
+            .arg(format!("-amdgpu-function-calls={calls}"))
+            .arg(&bc)
+            .arg("-o")
+            .arg(&out)
+            .checked_output();
+        let stats = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(stats.contains("null-link"), reuse, "{stats}");
+        kernel(&Image::read(&out), "write_value");
     }
 }
 
@@ -319,6 +344,33 @@ fn static_split_addresses_and_invalid_input_relocations() {
         assert!(!failure.status.success());
         assert!(String::from_utf8_lossy(&failure.stderr).contains(message));
     }
+}
+
+#[test]
+fn none_leaves_both_loaded_and_debug_bytes_untouched() {
+    skip_unless!(have_amdgcn(), "skipping: needs llvm-mc with AMDGCN");
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let input = assemble(
+        dir,
+        "none",
+        r#"
+.data
+.globl value
+value:
+  .reloc ., R_AMDGPU_NONE, value+7
+  .quad 0x1122334455667788
+.section debug,"",@progbits
+  .reloc ., R_AMDGPU_NONE, value+8
+  .long 0xcafe
+"#,
+    );
+    let out = dir.join("none.co");
+    linker(dir).arg("-shared").arg(input).arg("-o").arg(&out).checked_output();
+    let image = Image::read(&out);
+    assert_eq!(image.words(".data"), [0x5566_7788, 0x1122_3344]);
+    assert_eq!(image.words("debug"), [0xcafe]);
+    assert!(!image.has(".rela.dyn"));
 }
 
 #[test]

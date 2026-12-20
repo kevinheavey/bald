@@ -13,8 +13,8 @@ cargo test --profile ci-test -p bald --test elf_arch_backends -- amdgpu --nocapt
 ```
 
 The assembly cases require `llvm-mc` with AMDGCN. The archive case also
-needs `llvm-ar` and the bitcode case needs `llvm-as` and LLVMgold. Check
-the output for skips.
+needs `llvm-ar` and the bitcode case needs AMDGCN-enabled Clang and its
+LLVMgold plugin. Check the output for skips.
 
 Clang 23 can exercise the whole device compilation and bundling path
 without the HIP headers or device libraries. The following example uses
@@ -44,6 +44,27 @@ When comparing two compiler invocations, give both the same `-cuid`
 value for that source. Clang otherwise derives the compilation unit ID
 from the command line, so changing the linker path can change an export.
 
+### Linking a HIP application
+
+With the HIP SDK installed, Clang 23's new offload driver calls
+`clang-linker-wrapper`. The wrapper runs another Clang for each target,
+which can pick up the system `ld.lld` even with `--ld-path` on the host
+command. Pass the private directory to the nested compiler too.
+
+```sh
+clang++ --offload-new-driver --offload-arch=gfx90a --offload-arch=gfx1100 \
+  -Xoffload-compiler=amdgcn-amd-amdhsa "-B$work/bin/" \
+  --ld-path="$PWD/target/release/bald-elf" -O2 application.hip -o application
+```
+
+For `--no-offload-new-driver`, omit `-Xoffload-compiler=amdgcn-amd-amdhsa`
+and keep `-B`. On Linux, `strace -f -e execve` shows which linkers ran
+inside the wrapper. Both driver paths were tested with Gentoo's HIP
+headers and device libraries. Tests included a shared library and a
+two-file `-fgpu-rdc` link with a cross-file function call, a device
+variable and a shared array. They checked each host pointer into
+`.hip_fatbin` and unpacked and compared both images with LLD.
+
 ## Gentoo replay on 20 December 2026
 
 The [Gentoo linker corpus](https://huggingface.co/datasets/kheavey/gentoo-linker-corpus)
@@ -53,6 +74,10 @@ files ending in `.o`. Replays used the captured command lines with input
 and output paths remapped into scratch directories, including paths in
 response files. Gentoo's LLD 23.1.6 reproduced every recorded output
 SHA-256. Bald used Gentoo's LLVMgold 23.1.6 for bitcode. Caching was off.
+The original campaign's isolated replay tool bundles the linker's startup
+dependencies. LLVMgold loads later, so a replay sandbox also needs
+`LLVMgold.so`, its shared libraries and a plugin path visible inside the
+sandbox. `BALD_LLVM_PLUGIN` can name that path explicitly.
 
 | Inputs | Successful links | Kernel descriptors | Dynamic relocations |
 | --- | ---: | ---: | ---: |
@@ -63,8 +88,15 @@ The checks compared ELF identification and flags, exported symbols and
 their offsets, AMDGPU notes, loader relocations, 64-byte kernel descriptors
 and the entry points they address. The AMD Code Object Manager reported
 the same ISA and kernel results for both linkers. There were 1,697 native
-outputs without a kernel metadata list in either linker. The machine had
-no GPU available to run the kernels.
+outputs without a kernel metadata list in either linker.
+
+The ROCr 10.1.0 loader from the campaign's source archive loaded and froze
+all 97,130 images from each linker. Its `Context` used aligned host memory
+for segment allocation and accepted each ISA. After loading, all 694,077
+exported kernel descriptors resolved as kernels at their relocated
+addresses and pointed into executable sections. All 20,151 loader
+relocations produced the expected values in memory. The machine had no
+GPU to test ISA compatibility or run the kernels.
 
 In 12 native RCCL images, 75,942 instruction fields differed because the
 linkers placed strings and constants differently. The check decoded the
@@ -101,6 +133,25 @@ LLD took 8.02 ms, Gentoo's took 15.09 ms and Bald took 3.13 ms.
 The expensive bitcode links spend most of their time compiling in LLVM.
 The measurements above cover device link invocations only. Total build
 time also depends on compilation, packaging and build concurrency.
+
+### Unchanged bitcode links
+
+LLVM's AMDGPU early inlining, function call, internalization and kernel
+argument preload switches only control compilation. Bald includes each
+setting in the command hash and can reuse the output while the command,
+inputs, plugin and toolchain stay unchanged. An unrecognized plugin
+option still prevents reuse.
+
+The rocSOLVER case above used `-amdgpu-early-inline-all=true` and
+`-amdgpu-function-calls=false`. With the same paths and the default
+cache policy, four consecutive invocations of `bald` took 13.08 s,
+13.69 s, 3.31 ms and 2.50 ms. The second link wrote the cache. With
+reuse disabled for these options, the third invocation took 12.69 s.
+The RCCL bitcode case went from 1.13 s to 2.75 ms on the third link.
+Varying `--amdgpu-kernarg-preload-count` and the optimization level
+forced fresh compilation. Each result matched a cache-disabled link.
+These are repeat links of the same output. A compiler driver that
+creates new temporary files for every invocation may see no reuse.
 
 ## Many small images
 
