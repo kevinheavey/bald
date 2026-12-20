@@ -26,12 +26,14 @@ pub struct LayoutPrepopulate {
     /// Where the output is prepared (see `bald_output_stage`).
     working: PathBuf,
     identity: bald_output_stage::FileIdentity,
+    needs_stripped_estimate: bool,
     streaming_supported: bool,
     reused: bool,
 }
 
 #[derive(Clone, Copy)]
 enum StartMode {
+    Stripped,
     Reserved,
     Deferred,
     Sparse,
@@ -53,6 +55,24 @@ impl LayoutPrepopulate {
         allow_tmpfs: bool,
     ) -> Result<Option<Self>> {
         Self::start_impl(staging, path, (len, limit), workers, StartMode::Reserved, allow_tmpfs)
+    }
+
+    /// As [`Self::start`] for an image dropping its debug information.
+    /// Reserve the full estimate but limit speculative faults on a large
+    /// fresh file until section sizes predict the stripped image.
+    pub fn start_stripped(
+        staging: &Staging,
+        path: &Path,
+        span: (usize, usize),
+        workers: usize,
+        allow_tmpfs: bool,
+    ) -> Result<Option<Self>> {
+        Self::start_impl(staging, path, span, workers, StartMode::Stripped, allow_tmpfs)
+    }
+
+    /// Whether [`Self::settle_at`] should use a stripped image estimate.
+    pub fn needs_stripped_estimate(&self) -> bool {
+        self.needs_stripped_estimate
     }
 
     /// Reserve an output now but start faulting pages after `resume`.
@@ -292,7 +312,7 @@ impl LayoutPrepopulate {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         let workers = compact_preparation_workers(workers, len, reused);
         // A reused output's length is already the previous image's.
-        let limit = if reused { len } else { limit };
+        let (limit, needs_stripped_estimate) = initial_limit(mode, reused, len, limit, || hybrid_large_folios(&file));
         let control = match grow {
             Some(file) => bald_output_populate::control::Control::growable(limit, len, file),
             None => bald_output_populate::control::Control::new(limit),
@@ -336,6 +356,7 @@ impl LayoutPrepopulate {
             staging: staging.clone(),
             working,
             identity,
+            needs_stripped_estimate,
             streaming_supported: streaming_supported && !reused,
             reused,
         }))
@@ -425,6 +446,38 @@ pub fn prepopulate_supported_on_file_system(file: &std::fs::File) -> bool {
     fstatfs(file).map_or(true, |fs| prepopulate_supported_for_type(fs.filesystem_type()))
 }
 
+// Preparing 2 GiB for a stripped 530 MB image spends over 150 ms
+// truncating dirty pages on ext4. Keep the reservation, but start by
+// preparing at most the first 256 MiB. The link prices the rest after
+// COMDAT selection or section GC.
+fn initial_limit(
+    mode: StartMode,
+    reused: bool,
+    len: usize,
+    limit: usize,
+    hybrid_folios: impl FnOnce() -> bool,
+) -> (usize, bool) {
+    if reused {
+        (len, false)
+    } else if matches!(mode, StartMode::Stripped) && len >= bald_output_populate::GROWABLE_MIN && hybrid_folios() {
+        (limit.min(256 << 20), true)
+    } else {
+        (limit, false)
+    }
+}
+
+fn hybrid_large_folios(file: &std::fs::File) -> bool {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        bald_pool_topology::linux_hybrid_host() && bald_large_folio_output::large_folios(file)
+    }
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    {
+        let _ = file;
+        false
+    }
+}
+
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn compact_preparation_workers(workers: usize, len: usize, reused: bool) -> usize {
     if reused || len > 256 << 20 || workers <= 2 || rayon::current_thread_index().is_none() {
@@ -509,6 +562,21 @@ fn abandon(
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    #[test]
+    fn stripped_limit_requires_a_large_fresh_reservation_on_the_measured_host() {
+        let len = bald_output_populate::GROWABLE_MIN;
+        let mode = StartMode::Stripped;
+        let skip = || panic!("unneeded host probe");
+        assert_eq!(initial_limit(mode, true, len, 0, skip), (len, false));
+        assert_eq!(initial_limit(mode, false, len - 1, len - 1, skip), (len - 1, false));
+        assert_eq!(initial_limit(mode, false, len, len, || false), (len, false));
+        assert_eq!(initial_limit(mode, false, len, len, || true), (256 << 20, true));
+        assert_eq!(initial_limit(mode, false, len, 0, || true), (0, true));
+        for other in [StartMode::Reserved, StartMode::Deferred, StartMode::Sparse] {
+            assert_eq!(initial_limit(other, false, len, len, skip), (len, false));
+        }
+    }
+
     #[test]
     fn extent_reservation_skips_tmpfs() {
         assert!(!prepopulate_supported_for_type(TMPFS_MAGIC));

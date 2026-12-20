@@ -87,9 +87,15 @@ pub fn start_layout_prepopulate(
         // Nor is a few inputs' mapping worth waiting for: begun after it, the
         // advice takes resolution's and layout's cores instead.
         let defer = inputs.len() >= 256 && defer_output_until_inputs(link_workers);
-        if let Some(prepared) =
-            start_scheduled_preparation(output_transaction, output, (len, len), workers, false, (link_workers, defer))?
-        {
+        if let Some(prepared) = start_scheduled_preparation(
+            output_transaction,
+            output,
+            (len, len),
+            workers,
+            false,
+            strip_debug,
+            (link_workers, defer),
+        )? {
             return Ok(Some(prepared));
         }
     }
@@ -183,8 +189,15 @@ pub fn start_layout_prepopulate(
     // inputs: Clang debug linked with --strip-debug prepared 2 GiB for a
     // 669 MiB image, 29% slower with 1 GB more resident memory.
     let tmpfs = !strip_debug || mib < 1_024;
-    let prepared =
-        start_scheduled_preparation(output_transaction, output, held, prepopulate_workers, tmpfs, foreground)?;
+    let prepared = start_scheduled_preparation(
+        output_transaction,
+        output,
+        held,
+        prepopulate_workers,
+        tmpfs,
+        strip_debug,
+        foreground,
+    )?;
     if let Some(prepared) = &prepared
         && held.1 == len
         && let Some(hold) = MEMORY_POLICY.fast_prepopulate_hold(len, gc_sections)
@@ -234,13 +247,20 @@ fn start_scheduled_preparation(
     span: (usize, usize),
     workers: usize,
     allow_tmpfs: bool,
+    strip_debug: bool,
     (foreground, deferred): (usize, bool),
 ) -> Result<Option<LayoutPrepopulate>> {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let workers = MEMORY_POLICY.smt_prepopulate_workers(workers, foreground, span.0, full_smt_helper_host);
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     let _ = foreground;
-    let start = if deferred { LayoutPrepopulate::start_deferred } else { LayoutPrepopulate::start };
+    let start = if deferred {
+        LayoutPrepopulate::start_deferred
+    } else if strip_debug {
+        LayoutPrepopulate::start_stripped
+    } else {
+        LayoutPrepopulate::start
+    };
     start(transaction.staging(), output, span, workers, allow_tmpfs)
 }
 

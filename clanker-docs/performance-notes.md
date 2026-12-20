@@ -619,6 +619,65 @@ A fresh ext4 output on a kernel with large folios makes a useful check
 for changes to process memory policy, even if those changes save heap
 work elsewhere.
 
+## Preparing stripped ELF outputs (i9-14900K, 2026-12-20)
+
+A debug input can predict a multi-GiB image even with `--strip-debug`.
+Blender had 4.5 GiB of live copied sections, 4.2 GiB non-allocated.
+Preparing 2 GiB for the 505.5 MiB output left `ftruncate` dropping dirty
+pages for 195 ms in one trace. This ran beside the writes and often
+finished last. Skipping preparation outright slowed stripped PyTorch
+and TensorFlow by 17–19% in an exploratory six-pair run.
+
+On a hybrid x86-64 Linux host with large-folio ext4, reserve the blocks
+as before but initially prepare at most 256 MiB of a fresh, stripped
+reservation of 2 GiB or more. Once COMDAT selection or GC identifies
+the live bytes, drop non-allocated sections from that estimate. Keep
+the existing margin on the rest and allow a third of the input symbol
+and string tables unless stripping all symbols. These captures retained
+34–60% of those tables with `--strip-debug`. Writers fault any shortfall.
+This only schedules page faults. Layout still decides what to emit.
+Keep the original lead time on unstripped images. The same initial
+limit slowed unstripped Clang in the trial.
+
+Plain release `bald` from `d2db7f17d9` with and without this scheduling
+change. Automatic workers, Linux 6.17, fork mode, warm inputs, new
+ext4 files, large C++ debug captures with `--strip-debug`. Foreground
+medians in ms over 16 balanced pairs with the scorecard layout and
+cache off, and 14 pairs with default layout and empty private caches.
+Changes are geometric means of paired time ratios for cache-off links.
+
+| Input | Output MiB | Cache off | Change | Default |
+| --- | ---: | ---: | ---: | ---: |
+| Blender | 505.5 | 561 → 435 | -23.0% | 565 → 425 |
+| Clang | 612.6 | 474 → 387 | -18.0% | 477 → 384 |
+| Firefox | 717.6 | 707 → 612 | -13.5% | 713 → 616 |
+| ClickHouse | 939.2 | 712 → 633 | -10.6% | 715 → 639 |
+| PyTorch | 1,099.1 | 391 → 391 | +0.2% | 391 → 387 |
+| Chrome | 2,260.6 | 1,792 → 1,798 | +0.1% | — |
+| TensorFlow | 2,502.2 | 2,182 → 2,197 | +0.7% | — |
+
+Blender, Clang, Firefox and ClickHouse cleared a 1% gain in both
+columns and when timed through exit of all descendants (Holm at 5%
+over 24 comparisons in both directions for each clock). The other
+three showed no clear change. Blender and Clang also improved with
+eight threads, with `--no-fork` and with `bald-elf`. No speedup was
+apparent rewriting existing files, which retain their previous limit.
+
+The symbol table matters. With `--strip-all`, PyTorch's output fell
+to 459 MiB and the new preparation saved 13.4% over 12 pairs. With
+`--strip-debug` it kept 60% of its input tables and needed 1,099 MiB.
+Independent `perf stat` runs of `--no-fork --strip-debug` counted 40.5%
+fewer minor faults for Blender and 26% fewer for Clang. CPU time fell
+15% and 11%, respectively.
+
+Two release builds gave identical SHA-256 values for every input.
+Poisoning each file and linking over it restored its bytes in place.
+The 21 further checks included tmpfs, one worker, GC, retained
+relocations, both stripping modes and two AArch64 outputs. Blender,
+Clang, ClickHouse and Chromium ran their version commands, including
+ARM64 Chromium under QEMU. Clang also compiled and ran a C program.
+The shared libraries had structural and byte comparisons only.
+
 ## Fresh output preparation against large folios (i9, 6.17, 2026-12-10)
 
 Wild 0.10.0 links ClickHouse release in ~500 ms to Bald's ~595 ms. Its GC

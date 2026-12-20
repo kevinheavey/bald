@@ -954,7 +954,7 @@ bald-output-populate = { path = "crates/bald-output-populate", version = "3.0.0"
 bald-output-prepare = { path = "crates/bald-output-prepare", version = "6.0.0" }
 bald-output-prepare-ranges = { path = "crates/bald-output-prepare-ranges", version = "1.0.0" }
 bald-output-oversized = { path = "crates/bald-output-oversized", version = "4.0.0" }
-bald-output-prepopulate = { path = "crates/bald-output-prepopulate", version = "7.0.0" }
+bald-output-prepopulate = { path = "crates/bald-output-prepopulate", version = "7.1.0" }
 bald-output-record-copy = { path = "crates/bald-output-record-copy", version = "16.0.0" }
 bald-output-records = { path = "crates/bald-output-records", version = "16.0.0" }
 bald-output-rel = { path = "crates/bald-output-rel", version = "1.0.0" }

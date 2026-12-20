@@ -12,6 +12,7 @@ use bald_layout_common_storage::requires_all_storage;
 use bald_layout_dyn_common::binding::BindingPolicy;
 use bald_layout_dyn_demand::ranks::{DsoRanks, FileRanks, InputRanks};
 use bald_output_policy::memory::PRODUCTION;
+use bald_output_prepopulate::LayoutPrepopulate;
 use bald_process_lifetime::{LinkLifetime, ProcessLifetime};
 use {bald_elf_memory as memory, bald_output as output};
 use {bald_resolve_comdat::dedup_comdats, bald_resolve_shards::resolve_phase1};
@@ -92,13 +93,12 @@ pub fn finish_link_expanded<'link>(
         && total_file_bytes >= 2 << 30
     {
         let estimate = (total_file_bytes / 4 + (48 << 20)).min(2 << 30) as usize;
-        layout_prepopulate = bald_output_prepopulate::LayoutPrepopulate::start(
-            output_transaction.staging(),
-            &args.common.output,
-            (estimate, estimate),
-            16,
-            false,
-        )?;
+        let start = if args.common.strip_debug || args.common.strip_all {
+            LayoutPrepopulate::start_stripped
+        } else {
+            LayoutPrepopulate::start
+        };
+        layout_prepopulate = start(output_transaction.staging(), &args.common.output, (estimate, estimate), 16, false)?;
     }
     let automatic_sparse_candidate = layout_prepopulate.is_none()
         && cfg!(target_os = "linux")
@@ -173,22 +173,21 @@ pub fn finish_link_expanded<'link>(
         .then_some(early_live_file_bytes)
         .flatten()
         .map(|live| memory::unmerged_image_lower_bound(&files, live, full_symtab));
-    if let (Some(prepared), Some(live)) = (&layout_prepopulate, early_live_file_bytes) {
+    let early_limit = if let (Some(prepared), Some(live)) = (&layout_prepopulate, early_live_file_bytes) {
         if let Some(bound) = early_bound {
             prepared.grow_to(|| bound);
         }
-        prepared.settle_at(PRODUCTION.prepopulate_after_gc(live));
-    }
+        let limit = preparation_limit(par, &files, &discarded, live, args.common.strip_all, prepared);
+        prepared.settle_at(limit);
+        Some(limit)
+    } else {
+        None
+    };
     let early_sparse_mib = early_live_file_bytes.and_then(|live| {
         PRODUCTION.early_sparse_prepopulate_mib(exact_early_liveness, files.len(), total_file_bytes, live)
     });
     let mut early_sparse_prepopulate = if let Some(mib) = early_sparse_mib.filter(|_| layout_prepopulate.is_none()) {
-        bald_output_prepopulate::LayoutPrepopulate::start_sparse(
-            output_transaction.staging(),
-            &args.common.output,
-            mib << 20,
-            sparse_workers,
-        )?
+        LayoutPrepopulate::start_sparse(output_transaction.staging(), &args.common.output, mib << 20, sparse_workers)?
     } else {
         None
     };
@@ -511,9 +510,10 @@ pub fn finish_link_expanded<'link>(
             let merged = pre_core.as_ref().map_or(0, |pre| pre.merged_bytes());
             prepared.grow_to(|| memory::live_image_lower_bound(par, &files, &discarded, pubnames, merged));
         }
-        let live = early_live_file_bytes
-            .unwrap_or_else(|| memory::live_output_bytes(par, &files, &discarded, omit_pubnames, None));
-        prepared.settle_at(PRODUCTION.prepopulate_after_gc(live));
+        prepared.settle_at(early_limit.unwrap_or_else(|| {
+            let live = memory::live_output_bytes(par, &files, &discarded, omit_pubnames, None);
+            preparation_limit(par, &files, &discarded, live, args.common.strip_all, prepared)
+        }));
     }
     let price_sparse = layout_prepopulate.is_none() && automatic_sparse_candidate;
     let live_file_bytes: u64 = if price_sparse {
@@ -529,7 +529,7 @@ pub fn finish_link_expanded<'link>(
     {
         layout_prepopulate = early_sparse_prepopulate.take();
         if layout_prepopulate.is_none() {
-            layout_prepopulate = bald_output_prepopulate::LayoutPrepopulate::start_sparse(
+            layout_prepopulate = LayoutPrepopulate::start_sparse(
                 output_transaction.staging(),
                 &args.common.output,
                 mib << 20,
@@ -699,7 +699,7 @@ pub fn finish_link_expanded<'link>(
     let write_workers = output::streaming_write_workers(
         layout.image.file_data_end,
         &layout.sections.merge_writes,
-        layout_prepopulate.as_ref().is_some_and(bald_output_prepopulate::LayoutPrepopulate::streaming_supported),
+        layout_prepopulate.as_ref().is_some_and(LayoutPrepopulate::streaming_supported),
     );
     let retained_build_id = bald_par::Once::new();
     let executable = !args.elf.output_kind.is_shared() || layout.synthetic.interp_phdr.is_some();
@@ -835,4 +835,57 @@ fn native_object_only<'link>(
         PreparedLink::native(files),
     )?;
     std::fs::read(transaction.resolve(&args.common.output)).context("cannot read GNU native-only partial object")
+}
+
+/// A scheduling estimate only. On a stripped link the input's copied
+/// bytes can include several GiB of non-allocated debug sections. Read
+/// headers only for the live non-allocated candidates. Account for the
+/// symbol and string tables separately because they can outweigh the
+/// stripped section data. Neither estimate changes a section or file size.
+fn preparation_limit(
+    par: &bald_par::Par,
+    files: &[bald_input_types::FileRef<'_>],
+    discarded: &[Option<Vec<bool>>],
+    live: u64,
+    strip_all: bool,
+    prepared: &LayoutPrepopulate,
+) -> usize {
+    use rayon::prelude::*;
+    if !prepared.needs_stripped_estimate() {
+        return PRODUCTION.prepopulate_after_gc(live);
+    }
+    let (nonalloc, tables) = par
+        .iter(files)
+        .enumerate()
+        .map(|(fi, file)| {
+            let mask = discarded[fi].as_deref();
+            let mut omitted = 0u64;
+            for (si, (class, section)) in file.sec_class.iter().zip(file.sections).enumerate() {
+                if !class.alloc() && class.copied() && mask.is_none_or(|m| m.get(si) != Some(&true)) {
+                    omitted = omitted.saturating_add(section.sh_size);
+                }
+            }
+            let tables =
+                if strip_all { 0 } else { file.strtab.len().saturating_add(std::mem::size_of_val(file.symbols)) };
+            (omitted, tables)
+        })
+        .reduce(|| (0u64, 0usize), |(a, b), (c, d)| (a.saturating_add(c), b.saturating_add(d)));
+    stripped_limit(live, nonalloc, tables)
+}
+
+fn stripped_limit(live: u64, nonalloc: u64, tables: usize) -> usize {
+    // The C++ captures kept at least a third of the input tables.
+    // Budget that much and let the writers fault any shortfall.
+    PRODUCTION.prepopulate_after_gc(live.saturating_sub(nonalloc)).saturating_add(tables / 3)
+}
+
+#[test]
+fn stripped_output_pricing_keeps_space_for_symbols() {
+    let copied = 400 << 20;
+    let debug = 3 << 30;
+    let contents = PRODUCTION.prepopulate_after_gc(copied);
+    assert_eq!(stripped_limit(copied + debug, debug, 0), contents);
+    assert_eq!(stripped_limit(copied + debug, debug, 900 << 20), contents + (300 << 20));
+    assert_eq!(stripped_limit(0, 1, 0), 0);
+    assert_eq!(stripped_limit(u64::MAX, 0, usize::MAX), usize::MAX);
 }

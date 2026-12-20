@@ -53,3 +53,22 @@ fn preparation_rejects_replaced_output_without_deleting_replacement() {
     assert_eq!(fs::read(&working).unwrap(), b"replacement");
     assert!(!path.exists(), "someone else's file was published");
 }
+
+#[test]
+fn stripping_respects_the_existing_file_size() {
+    let directory = tempfile::tempdir().unwrap();
+    let bytes = [0x51; 8192];
+    let Some(path) = existing_output(directory.path(), &bytes) else {
+        return;
+    };
+    let transaction = OutputTransaction::default();
+    let estimate = bald_output_populate::GROWABLE_MIN;
+    let prepared =
+        LayoutPrepopulate::start_stripped(transaction.staging(), &path, (estimate, 0), 2, false).unwrap().unwrap();
+    assert!(!prepared.needs_stripped_estimate());
+    let (file, map, reused) = prepared.finish(&transaction).unwrap().unwrap();
+    assert!(reused);
+    assert_eq!(file.metadata().unwrap().len(), bytes.len() as u64);
+    assert_eq!(&*map, &bytes);
+    bald_test_support_par::par(|par| transaction.commit(par)).unwrap();
+}
