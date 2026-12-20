@@ -470,7 +470,7 @@ impl<C: Names<bald_elf_replace_plan::Pinned>, G: Names<Symbol>, I: slots::Import
         symbol: Symbol,
         name: &[u8],
         addresses: &[Option<u64>],
-        escaped_data: &dyn Fn() -> bool,
+        escaped_data: &impl Fn() -> bool,
     ) -> Result<Target, TargetError> {
         let defined = |address: u64, size: u64| Target {
             address,
