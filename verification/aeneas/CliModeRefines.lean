@@ -3,8 +3,8 @@ import CliMode
 
 /-! Repeated calls to the extracted ELF output selector, including its
 writeback and exact error. No bound on the number of requests. -/
-open Aeneas Aeneas.Std Result bald_args_output_mode
-open bald_args_output_mode.bald_args_elf
+open Aeneas Aeneas.Std Result
+open bald_args_parse_a.bald_args_output_mode bald_args_parse_a.bald_args_elf
 namespace CliMode.Extracted
 
 set_option maxHeartbeats 2000000

@@ -871,13 +871,16 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   ELF constructor, selector and resolver for arbitrary lists of output
   requests. It includes exact conflicts and whether shared was ever seen.
   [Visible output modes](../verification/aeneas/CliVisibleModes.lean)
-  connects the extracted option iterator, classifier, selector and
-  resolver. For any prefix ending at a group boundary, replacing the
-  values as above preserves both the output kind and the first mode
-  error. Changing the tail after a visible `--` is also immaterial to
-  this scan. The proof supplies the dispatch from normalized heads to
-  the selector. It assumes the heads reach this handler. The native
-  replay checks the parser’s separate treatment of `--`. GNU stops,
+  connects the startup option iterator, [production dispatch](../crates/bald-args-parse-a/src/link_mode.rs)
+  and resolver. For every normalized word the Rust dispatcher calls
+  the selector with the specified output request or leaves the mode
+  alone. It preserves the parsed tag even on a conflict. For any prefix
+  ending at a group boundary, replacing the values as above preserves
+  both the output kind and the first mode error. Changing the tail
+  after a visible `--` is also immaterial to this scan. This assumes
+  normalized heads reach the handler and excludes its other effects,
+  such as library search. The native replay checks the parser’s
+  separate treatment of `--`. GNU stops,
   while ELF LLD rejects it before resolving pending mode conflicts.
 * [Input state](../verification/aeneas/CliInputsRefines.lean) checks the
   saved fields, successful and empty pops, and the record actually built

@@ -10,9 +10,9 @@ rust-version.workspace = true
 
 [dev-dependencies]
 bald-native-argv.workspace = true
-bald-args-output-mode.workspace = true
 
 [dependencies]
+bald-args-output-mode.workspace = true
 bald-args-build-id.workspace = true
 bald-args-brackets.workspace = true
 bald-args-targets.workspace = true

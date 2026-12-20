@@ -677,7 +677,7 @@ cli() {
     local name
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
-    local -a rust=(CliScan ElfMode CliInputs CliErrors CliSwitch CliParser CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish)
+    local -a rust=(CliScan ElfMode CliInputs CliErrors CliParser CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish)
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliDeferredRefines CliSwitchRefines
         CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines
         CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
@@ -702,9 +702,10 @@ cli() {
     translate cli_quoting args-spelling --no-code-duplication \
         --start-from crate::scan::ResponseQuoting::parse --start-from crate::scan::ResponseQuoting::update
     translate cli_initial response --no-code-duplication --start-from crate::Quoting::initial
-    translate elf_mode args-output-mode --no-code-duplication --include bald_args_elf \
-        --start-from crate::OutputMode::select --start-from crate::OutputMode::resolve \
-        --start-from crate::OutputMode::new --start-from crate::OutputMode::saw_shared
+    translate elf_mode args-parse-a --no-code-duplication --include bald_args_elf \
+        --include bald_args_output_mode --include bald_args_spelling::link_mode \
+        --start-from crate::link_mode::dispatch --start-from bald_args_output_mode::OutputMode::resolve \
+        --start-from bald_args_output_mode::OutputMode::new --start-from bald_args_output_mode::OutputMode::saw_shared
     translate cli_inputs args-state --no-code-duplication --include bald_args_common \
         --opaque bald_args_common::InputKind --include bald_args_brackets --include 'core::option::*::or' \
         --start-from bald_args_common::MultipleDefinitions::set_long_option \
@@ -720,7 +721,6 @@ cli() {
         --start-from crate::Occurrence::reject --start-from crate::Deferred::begin --start-from crate::Deferred::coff \
         --start-from crate::Deferred::map_info_error --start-from crate::Deferred::without_map \
         --start-from crate::Deferred::without_pdb --start-from crate::Deferred::finish
-    translate cli_switch args-spelling --no-code-duplication --start-from crate::link_mode::LinkMode::parse
     translate cli_parser args-pe-gnu --no-code-duplication --include bald_driver_options::Driver \
         --include bald_driver_options::ProgramDriver --opaque bald_driver_options::scan::selected_emulation \
         --include bald_driver_options::scan::pe_emulation --start-from crate::Emulation::overridden \

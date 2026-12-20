@@ -2,15 +2,15 @@ import CliStartupRefines
 import CliModeRefines
 import CliSwitchRefines
 
-open Aeneas Aeneas.Std Result bald_driver_options bald_args_output_mode
+open Aeneas Aeneas.Std Result bald_driver_options bald_args_parse_a.bald_args_output_mode
 open CliStartup CliDriver.Extracted CliMode CliMode.Extracted
-open bald_args_spelling.link_mode
+open bald_args_parse_a.bald_args_spelling.link_mode
 
-/-! Compose the option iterator, canonical link-mode classifier and ELF selector.
+/-! Compose the option iterator, production link-mode dispatch and ELF resolver.
 The projection assumes normalized heads reach the mode handler. It observes
 only output-kind decisions, including their exact first error. -/
 namespace CliVisibleModes
-open bald_args_output_mode.bald_args_elf
+open bald_args_parse_a.bald_args_elf
 
 def request : LinkMode → Option Kind
   | .Pie => some .pie
@@ -53,17 +53,30 @@ theorem projection (x : String) :
 
 abbrev Answer := core.result.Result OutputKind Str
 
+/-- The handler returns the right tag even on a conflict. It makes
+exactly the prescribed selection, with no writes for a search switch
+or a word that belongs to a later handler. -/
+theorem dispatch (s : OutputMode) (w : Str) (macho : Bool) :
+    bald_args_parse_a.link_mode.dispatch s w macho =
+      (match CliSwitch.Extracted.lookup w CliSwitch.Extracted.catalogue with
+      | none => ok (none, s)
+      | some tag => do
+        let (outcome, next) ← (match request tag with
+          | some k => s.select (kind k) macho
+          | none => ok (.Ok (), s))
+        ok (some (tag, outcome), next)) := by
+  rw [bald_args_parse_a.link_mode.dispatch, CliSwitch.Extracted.classify]
+  cases CliSwitch.Extracted.lookup w CliSwitch.Extracted.catalogue with
+  | none => simp [core.option.Try.branch, core.option.FromResidual.from_residual]
+  | some tag => cases tag <;> simp [core.option.Try.branch, request, kind]
+
 def consume (s : OutputMode) : List (Str × List Str) → Result Answer
   | [] => s.resolve false
   | (w, _) :: rest => do
-    let tag ← LinkMode.parse w
-    match tag.bind request with
-    | none => consume s rest
-    | some k =>
-      let (outcome, next) ← s.select (kind k) false
-      match outcome with
-      | .Err e => ok (.Err e)
-      | .Ok () => consume next rest
+    let (handled, next) ← bald_args_parse_a.link_mode.dispatch s w false
+    match handled with
+    | some (_, .Err e) => ok (.Err e)
+    | _ => consume next rest
 
 theorem visible (s : OutputMode) (gs : List CliGroups.Group) :
     consume s (gs.map (encoded word)) =
@@ -71,11 +84,19 @@ theorem visible (s : OutputMode) (gs : List CliGroups.Group) :
   induction gs generalizing s with
   | nil => rfl
   | cons g gs ih =>
-    simp only [List.map_cons, encoded, consume, CliSwitch.Extracted.classify, bind_ok,
-      List.filterMap_cons, projection]
-    cases reference g.head with
-    | none => exact ih s
-    | some k => simp only [applyAll, ih]; rfl
+    simp only [List.map_cons, encoded, consume, dispatch, List.filterMap_cons]
+    rw [← projection g.head]
+    cases CliSwitch.Extracted.lookup (word g.head) CliSwitch.Extracted.catalogue with
+    | none => simp [ih]
+    | some tag =>
+      cases h : request tag with
+      | none => simp [h, ih]
+      | some k =>
+        simp [h, applyAll, ih]
+        congr 1
+        funext pair
+        rcases pair with ⟨outcome, next⟩
+        cases outcome <;> simp
 
 def grammar (lld : Bool) : Driver := if lld then .Elf else .Gnu
 

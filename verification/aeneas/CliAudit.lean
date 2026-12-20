@@ -31,7 +31,7 @@ run_cmd do
       ``CliDriver.Extracted.start, ``CliDriver.Extracted.exhausted, ``CliDriver.Extracted.stop,
       ``CliDriver.Extracted.bounds, ``CliDriver.Extracted.owned, ``CliDriver.Extracted.partition,
       ``CliGroups.same_heads, ``CliGroups.change_values, ``CliGroups.after_stop,
-      ``CliVisibleModes.projection, ``CliVisibleModes.visible, ``CliVisibleModes.decision, ``CliVisibleModes.same,
+      ``CliVisibleModes.projection, ``CliVisibleModes.dispatch, ``CliVisibleModes.visible, ``CliVisibleModes.decision, ``CliVisibleModes.same,
       ``CliVisibleModes.values, ``CliVisibleModes.stopped,
       ``CliGroups.inside, ``CliGroups.resume, ``CliDriver.Extracted.seek, ``CliDriver.Extracted.seek_again,
       ``CliDriver.Parser.decisions, ``CliDriver.Extracted.spelling, ``CliDriver.Extracted.candidate,
