@@ -16168,7 +16168,9 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-error",
+ "bald-pe-arm64ec-names",
  "bald-pe-arm64ec-order",
+ "bald-pe-arm64ec-thunks",
  "bald-pe-image-layout",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
@@ -16208,6 +16210,19 @@ dependencies = [
  "bald-coff-types",
  "bald-pe-write-plan",
  "bald-pe-write-types",
+]
+
+[[package]]
+name = "bald-pe-arm64ec-thunks"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-coff",
+ "bald-coff-types",
+ "bald-error",
+ "bald-pe-write-plan",
+ "bald-pe-write-types",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -19293,6 +19308,7 @@ dependencies = [
  "bald-coff-types",
  "bald-par",
  "bald-pe-arm64ec-aliases",
+ "bald-pe-arm64ec-thunks",
  "bald-pe-auto-export",
  "bald-pe-comdat",
  "bald-pe-export-request",
@@ -19367,6 +19383,7 @@ dependencies = [
  "bald-par",
  "bald-parallel-write",
  "bald-pe-arm64ec-order",
+ "bald-pe-arm64ec-thunks",
  "bald-pe-comdat",
  "bald-pe-section-plan",
  "bald-pe-warning",
@@ -19824,6 +19841,7 @@ dependencies = [
  "anyhow",
  "bald-coff",
  "bald-par",
+ "bald-pe-arm64ec-thunks",
  "bald-pe-comdat",
  "bald-pe-comdat-select",
  "bald-pe-section-discovery",

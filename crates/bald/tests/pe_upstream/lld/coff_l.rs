@@ -827,7 +827,7 @@ fn test_lto_arm_ll() {
 }
 
 #[test]
-#[ignore = "needs ARM64EC LTO code generation (the arm64ec triple) and an export thunk for the entry point"]
+#[ignore = "needs ARM64EC LTO code generation (the arm64ec triple)"]
 fn test_lto_arm64ec_ll() {
     let Some(mut test) = Case::start("COFF/lto-arm64ec.ll", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["llvm-as", "%s", "-o", "%t.obj"]);

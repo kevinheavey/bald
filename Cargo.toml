@@ -1127,6 +1127,7 @@ bald-pe-arm64ec = { path = "crates/bald-pe-arm64ec", version = "1.0.0" }
 bald-pe-arm64ec-names = { path = "crates/bald-pe-arm64ec-names", version = "1.0.0" }
 bald-pe-arm64ec-archive = { path = "crates/bald-pe-arm64ec-archive", version = "1.0.0" }
 bald-pe-arm64ec-aliases = { path = "crates/bald-pe-arm64ec-aliases", version = "1.0.0" }
+bald-pe-arm64ec-thunks = { path = "crates/bald-pe-arm64ec-thunks", version = "1.0.0" }
 bald-pe-incr-refs = { path = "crates/bald-pe-incr-refs", version = "3.0.0" }
 bald-pe-incr-reserve = { path = "crates/bald-pe-incr-reserve", version = "3.0.0" }
 bald-pe-incr-root-patch = { path = "crates/bald-pe-incr-root-patch", version = "1.0.0" }

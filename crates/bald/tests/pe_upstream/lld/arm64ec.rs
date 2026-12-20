@@ -48,6 +48,9 @@ fn code_map_orders_and_describes_each_machines_code() {
     link(&mut test, "-out:testms.dll", &["arm64ec-func-sym.obj", "arm64ec-func-sym2.obj"], &[]);
     test.readobj(&["--coff-load-config", "testms.dll"], &["-check-prefix=CODEMAPMS", "%s"]);
     test.objdump(&["-d", "testms.dll"], &["-check-prefix=DISASMMS", "%s"]);
+    test.assemble("-triple=arm64ec-windows", "entry-thunk.s", "entry-thunk.obj");
+    link(&mut test, "-out:testpad.dll", &["entry-thunk.obj"], &["-include:func"]);
+    test.readobj(&["--coff-load-config", "testpad.dll"], &["-check-prefix=CODEMAPPAD", "%s"]);
 }
 
 /// Data merged into a code section goes ahead of its code, which starts the
@@ -162,21 +165,17 @@ fn arm64ec_links_take_x64_arm64_and_arm64x_objects() {
 }
 
 /// What a plain ARM64EC image cannot hold yet is refused, not linked without
-/// it: a live function's entry thunk (`.hybmp$x`), and an exported ARM64EC
-/// function's export thunk. x64 functions export as they are.
+/// it: an exported ARM64EC function's export thunk. x64 functions export as
+/// they are.
 #[test]
-fn entry_and_export_thunks_are_refused() {
+fn exported_arm64ec_functions_are_refused() {
     let Some(mut test) = Case::start("COFF/arm64ec-codemap.test", &["aarch64", "x86"], &[]) else { return };
     assemble_codemap_inputs(&mut test);
-    test.assemble("-triple=arm64ec-windows", "entry-thunk.s", "entry-thunk.obj");
-    let refused = |test: &mut Case, args: &[&str], message: &str| {
-        let common = ["lld-link", "-machine:arm64ec", "-dll", "-noentry", "-noimplib", "loadconfig-arm64ec.obj"];
-        test.run(&[cmd(&[&common[..], args].concat()).fails().error("%t.err")]);
-        let error = String::from_utf8_lossy(&test.read("%t.err")).into_owned();
-        assert!(error.contains(message), "{error}");
-    };
-    refused(&mut test, &["-out:pad.dll", "entry-thunk.obj", "-include:func"], "entry thunks (.hybmp$x)");
-    refused(&mut test, &["-out:exp.dll", "arm64ec-func-sym.obj", "-export:arm64ec_func_sym"], "export thunk");
+    let common = ["lld-link", "-machine:arm64ec", "-dll", "-noentry", "-noimplib", "loadconfig-arm64ec.obj"];
+    let args = ["-out:exp.dll", "arm64ec-func-sym.obj", "-export:arm64ec_func_sym"];
+    test.run(&[cmd(&[&common[..], &args].concat()).fails().error("%t.err")]);
+    let error = String::from_utf8_lossy(&test.read("%t.err")).into_owned();
+    assert!(error.contains("export thunk"), "{error}");
     test.link(&[
         "-out:x64.dll",
         "-machine:arm64ec",
@@ -268,12 +267,13 @@ fn ec_libraries_and_anti_dependencies() {
     }
 }
 
-/// arm64ec-entry-mangle.test's runs a plain ARM64EC image can link: an x64
-/// object's undefined `func` reaches ARM64EC `#func`, from an object or a
-/// library; an x64 entry point links; and a missing `#func` entry is an
-/// error, in Bald's wording. An ARM64EC entry point, found by its plain name,
-/// its ARM64EC name, a `.drectve` or a library, needs the export thunk later
-/// stages add: until then it is refused, naming the function it found.
+/// arm64ec-entry-mangle.test's runs a plain ARM64EC image can link: the
+/// entry point, found by its plain name, its ARM64EC name, a `.drectve` or a
+/// library, is ARM64EC code the loader enters through an x64 export thunk;
+/// an x64 object's undefined `func` reaches ARM64EC `#func`, from an object
+/// or a library; an x64 entry point is its own; and a missing `#func` entry
+/// is an error, in Bald's wording. Exports of ARM64EC functions need export
+/// thunks for exports, which later stages add.
 #[test]
 fn ec_entry_points_and_x64_references_find_arm64ec_names() {
     let Some(mut test) = Case::start("COFF/arm64ec-entry-mangle.test", &["aarch64", "x86"], &[]) else { return };
@@ -289,26 +289,29 @@ fn ec_entry_points_and_x64_references_find_arm64ec_names() {
     test.exec(&["llvm-lib", "-machine:arm64ec", "-out:func.lib", "mangled-func.obj"]);
     test.exec(&["llvm-lib", "-machine:arm64ec", "-out:dllmain.lib", "mangled-dll-main.obj"]);
     let base = ["-machine:arm64ec", "-dll", "loadconfig-arm64ec.obj"];
+    for inputs in [
+        &["demangled-dll-main.obj"][..],
+        &["mangled-dll-main.obj"],
+        &["dllmain.lib"],
+        &["demangled-func.obj", "-entry:func"],
+        &["mangled-func.obj", "-entry:func"],
+        &["mangled-func.obj", "demangled-entry-drectve.obj"],
+        &["func.lib", "-entry:func"],
+        &["mangled-func.obj", "-entry:#func"],
+    ] {
+        test.link(&[&["-out:entry.dll"][..], &base, inputs].concat());
+        test.objdump(&["-d", "entry.dll"], &["-check-prefix=DISASM", "%s"]);
+    }
     for inputs in [["mangled-func.obj", "ref-x64.obj"], ["func.lib", "ref-x64.obj"]] {
         test.link(&[&["-out:x64-ref.dll", "-noentry"][..], &base, &inputs].concat());
         test.objdump(&["-d", "x64-ref.dll"], &["-check-prefix=DISASM2", "%s"]);
     }
     test.link(&[&["-out:test.dll"][..], &base, &["x64-dll-main.obj"]].concat());
     test.objdump(&["-d", "test.dll"], &["-check-prefix=DISASM-X64", "%s"]);
-    let fails = |test: &mut Case, args: &[&str], message: &str| {
-        let args = [&["lld-link", "-out:test.dll"][..], &base, args].concat();
-        test.run(&[cmd(&args).fails().error("%t.err")]);
-        let error = String::from_utf8_lossy(&test.read("%t.err")).into_owned();
-        assert!(error.contains(message), "{error}");
-    };
-    fails(&mut test, &["demangled-func.obj", "-entry:#func"], "undefined symbol: #func");
-    let entry = |name: &str| format!("an ARM64EC entry point (`{name}`) is not supported yet");
-    fails(&mut test, &["demangled-dll-main.obj"], &entry("_DllMainCRTStartup"));
-    fails(&mut test, &["mangled-dll-main.obj"], &entry("#_DllMainCRTStartup"));
-    fails(&mut test, &["dllmain.lib"], &entry("#_DllMainCRTStartup"));
-    fails(&mut test, &["mangled-func.obj", "-entry:func"], &entry("#func"));
-    fails(&mut test, &["mangled-func.obj", "demangled-entry-drectve.obj"], &entry("#func"));
-    fails(&mut test, &["func.lib", "-entry:func"], &entry("#func"));
+    let args = [&["lld-link", "-out:test.dll"][..], &base, &["demangled-func.obj", "-entry:#func"]].concat();
+    test.run(&[cmd(&args).fails().error("%t.err")]);
+    let error = String::from_utf8_lossy(&test.read("%t.err")).into_owned();
+    assert!(error.contains("undefined symbol: #func"), "{error}");
 }
 
 /// arm64ec-invalid-name.s's library run: a C++ name LLVM's demangler cannot
@@ -348,4 +351,120 @@ fn anti_dependencies_reach_collected_definitions() {
         test.link(&[&base[..], &inputs].concat());
     }
     test.link(&["-out:x64.dll", "-machine:x64", "-dll", "-noentry", "def64.obj", "ref64.obj"]);
+}
+
+/// arm64ec-entry-thunk.s's ARM64EC runs: each live function with an entry
+/// thunk (`.hybmp$x`, in its object or another) has the thunk's offset in
+/// the four bytes ahead of it, whatever its alignment; the thunk stays live
+/// and leaves the image's sections; and identical functions fold only when
+/// their thunks are the same.
+#[test]
+fn entry_thunk_offsets_precede_their_functions() {
+    let Some(mut test) = Case::start("COFF/arm64ec-entry-thunk.s", &["aarch64"], &[]) else { return };
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadcfg.obj");
+    for name in [
+        "test-simple",
+        "test-split-func",
+        "test-split-thunk",
+        "test-split-hybmp",
+        "test-split-data",
+        "test-align",
+        "test-icf-thunk",
+        "test-icf-diff-thunk",
+        "test-icf-both",
+    ] {
+        test.assemble("-triple=arm64ec-windows", &format!("{name}.s"), &format!("{name}.obj"));
+    }
+    let link = |test: &mut Case, out: &str, inputs: &[&str]| {
+        test.link(&[&[out, "-machine:arm64ec", "-dll", "-noentry", "loadcfg.obj"][..], inputs].concat());
+    };
+    link(&mut test, "-out:out-simple.dll", &["test-simple.obj"]);
+    test.objdump(&["-d", "out-simple.dll"], &["--check-prefix=DISASM", "%s"]);
+    test.readobj(&["--sections", "out-simple.dll"], &["--check-prefix=HYBMP", "%s"]);
+    let split = ["test-split-func.obj", "test-split-thunk.obj", "test-split-data.obj", "test-split-hybmp.obj"];
+    link(&mut test, "-out:out-split.dll", &split);
+    test.objdump(&["-d", "out-split.dll"], &["--check-prefix=DISASM", "%s"]);
+    for (name, prefix) in [
+        ("test-align", "ALIGN"),
+        ("test-icf-thunk", "ICF-THUNK"),
+        ("test-icf-diff-thunk", "ICF-DIFF-THUNK"),
+        ("test-icf-both", "DISASM"),
+    ] {
+        let out = format!("out-{}.dll", name.trim_start_matches("test-"));
+        link(&mut test, &format!("-out:{out}"), &[&format!("{name}.obj")]);
+        test.objdump(&["-d", &out], &[&format!("--check-prefix={prefix}"), "%s"]);
+    }
+}
+
+/// arm64ec-hybmp.s's runs, in Bald's wording: a function with an entry thunk
+/// must start a COMDAT section, live or not; its or its thunk's missing
+/// definition is an undefined symbol; an entry of unknown type is ignored
+/// with a warning; and a `.hybmp$x` that is not a list of entries is an error.
+#[test]
+fn hybrid_maps_are_checked() {
+    let Some(mut test) = Case::start("COFF/arm64ec-hybmp.s", &["aarch64"], &[]) else { return };
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    for (name, message) in [
+        ("text-func", "ARM64EC function `func` has an entry thunk but does not start a COMDAT section"),
+        ("offset-func", "ARM64EC function `func` has an entry thunk but does not start a COMDAT section"),
+        ("undef-func", "undefined symbol `func`"),
+        ("undef-thunk", "undefined symbol `thunk`"),
+        ("invalid-size", ".hybmp$x section of 8 bytes is not a list of 12-byte entries"),
+        ("invalid-type", "warning: invalid-type.obj: ignoring .hybmp$x entry of unknown type 3"),
+    ] {
+        test.assemble("-triple=arm64ec-windows", &format!("{name}.s"), &format!("{name}.obj"));
+        let object = format!("{name}.obj");
+        let args = ["lld-link", "-machine:arm64ec", "-dll", "-noentry", "-out:test.dll", object.as_str()];
+        let step = if name == "invalid-type" { cmd(&args) } else { cmd(&args).fails() };
+        test.run(&[step.error("%t.err")]);
+        let error = String::from_utf8_lossy(&test.read("%t.err")).into_owned();
+        assert!(error.contains(message), "{error}");
+    }
+}
+
+/// arm64ec-patchable-thunks.test's ARM64EC runs: a reference to `EXP+f`
+/// gets an export thunk in `.hexpthk` jumping to hybrid patchable function
+/// `f$hp_target`, which it keeps live, with its x64 code range and its
+/// redirection; a weak alias reaches it too; and with no `f$hp_target` the
+/// reference is undefined, in Bald's wording.
+#[test]
+fn patchable_functions_get_export_thunks() {
+    let Some(mut test) = Case::start("COFF/arm64ec-patchable-thunks.test", &["aarch64", "x86"], &[]) else { return };
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    for name in ["arm64ec-patchable", "arm64ec-alias", "test-sec"] {
+        test.assemble("-triple=arm64ec-windows", &format!("{name}.s"), &format!("{name}.obj"));
+    }
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+    for (out, input) in [("test.dll", "arm64ec-patchable.obj"), ("test2.dll", "arm64ec-alias.obj")] {
+        let output = format!("-out:{out}");
+        test.link(&[&output, "-machine:arm64ec", input, "test-sec.obj", "loadconfig-arm64ec.obj", "-dll", "-noentry"]);
+        test.objdump(&["-d", out], &["-check-prefix=PATCH-DISASM", "%s"]);
+        test.readobj(&["--hex-dump=.test", out], &["-check-prefix=RVA", "%s"]);
+        test.readobj(&["--coff-load-config", out], &["-check-prefix=PATCH-CHPE", "%s"]);
+    }
+    let args = ["lld-link", "-out:test4.dll", "-machine:arm64ec", "test-sec.obj", "loadconfig-arm64ec.obj"];
+    test.run(&[cmd(&[&args[..], &["-dll", "-noentry"]].concat()).fails().error("%t.err")]);
+    let error = String::from_utf8_lossy(&test.read("%t.err")).into_owned();
+    assert!(error.contains("undefined symbol `EXP+#patchable_func`"), "{error}");
+}
+
+/// arm64ec-cust-export-thunk.s's hybrid patchable run: an x64 `EXP+f` an
+/// object defines is the export thunk, whose code range and redirection the
+/// image describes, and keeps `f$hp_target` live.
+#[test]
+fn custom_export_thunks_are_described() {
+    let Some(mut test) = Case::start("COFF/arm64ec-cust-export-thunk.s", &["aarch64", "x86"], &[]) else { return };
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    test.assemble("-triple=arm64ec-windows", "hp-func.s", "hp-func.obj");
+    test.assemble("-triple=x86_64-windows", "thunk.s", "thunk.obj");
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+    let inputs = ["hp-func.obj", "thunk.obj", "loadconfig-arm64ec.obj", "-dll", "-noentry"];
+    test.link(&[&["-out:out2.dll", "-machine:arm64ec"][..], &inputs].concat());
+    test.objdump(&["-d", "out2.dll"], &["--check-prefix=DISASM", "%s"]);
+    test.readobj(&["--coff-load-config", "out2.dll"], &["--check-prefix=CHPE", "%s"]);
 }

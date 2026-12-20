@@ -319,7 +319,7 @@ fn test_arm64ec_altnames_s() {
 }
 
 #[test]
-#[ignore = "ARM64EC stage 1 covers plain EC images; this also needs ARM64X images, entry thunks (.hybmp$x) and linker tables ahead of the code merged into a code section; see arm64ec.rs"]
+#[ignore = "ARM64EC runs pass but the one with linker tables ahead of the code merged into a code section; this also needs ARM64X images; see arm64ec.rs"]
 fn test_arm64ec_codemap_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-codemap.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -446,7 +446,7 @@ fn test_arm64ec_codemap_test() {
 }
 
 #[test]
-#[ignore = "Step 6: expected success, got exit status: 1"]
+#[ignore = "the hybrid patchable run passes (arm64ec.rs); the export run needs export thunks for exports"]
 fn test_arm64ec_cust_export_thunk_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-cust-export-thunk.s", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -519,7 +519,7 @@ fn test_arm64ec_delayimport_test() {
 }
 
 #[test]
-#[ignore = "ARM64EC stage 2 finds EC entry points and x64 references' ARM64EC names; this also needs export thunks (.hexpthk) for ARM64EC entry points and exports; see arm64ec.rs"]
+#[ignore = "the entry point and x64 reference runs pass (arm64ec.rs); exports of ARM64EC functions need export thunks for exports, and Bald words its undefined-symbol errors itself"]
 fn test_arm64ec_entry_mangle_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-entry-mangle.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -613,7 +613,7 @@ fn test_arm64ec_entry_mangle_test() {
 }
 
 #[test]
-#[ignore = "Step 5: expected success, got exit status: 1"]
+#[ignore = "the ARM64EC runs pass (arm64ec.rs); the rest needs ARM64X images"]
 fn test_arm64ec_entry_thunk_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-entry-thunk.s", &["aarch64"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -776,7 +776,7 @@ fn test_arm64ec_exports_s() {
 }
 
 #[test]
-#[ignore = "Step 4: expected success, got exit status: 1; FileCheck FUNC-NON-COMDAT at fixture line 25"]
+#[ignore = "Bald words its .hybmp$x diagnostics itself; arm64ec.rs checks every run"]
 fn test_arm64ec_hybmp_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-hybmp.s", &["aarch64"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -1035,7 +1035,7 @@ fn test_arm64ec_loadcfg_s() {
 }
 
 #[test]
-#[ignore = "Step 7: expected success, got exit status: 1"]
+#[ignore = "the ARM64EC runs pass (arm64ec.rs) but the export run, which needs an import library of ARM64EC functions; the rest needs ARM64X images"]
 fn test_arm64ec_patchable_thunks_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-patchable-thunks.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);

@@ -963,9 +963,8 @@ IR input that no plugin claims. Plugins are never ignored silently:
   An ARM64EC object never chooses the machine: without `/machine:arm64ec`
   the link fails, in Bald's own wording. Refused until later stages:
   `/machine:arm64x`, imports from DLLs (auxiliary IAT, EC import thunks),
-  entry thunks of live functions (`.hybmp$x`), exported ARM64EC functions
-  and ARM64EC entry points (export thunks), an import library of functions,
-  LTO and incremental patches. Unlike lld-link, the
+  exported ARM64EC functions (export thunks for exports), an import library
+  of functions, LTO and incremental patches. Unlike lld-link, the
   code map, linker tables and directory merges that land in a code section
   (`/merge:.rdata=CODE`) follow its code rather than lead it. ARM64 objects
   share the EC objects' symbol namespace (lld-link keeps a native one), so
@@ -987,6 +986,19 @@ IR input that no plugin claims. Plugins are never ignored silently:
   or of an ARM64EC name, when its target is defined or an ordinary alias.
 - An anti-dependency chain reaches a strong definition /OPT:REF collected
   (lld-link resolves before it collects), on every machine.
+- ARM64EC thunks (stage 3): each `.hybmp$x` entry thunk of a live function
+  stays live, and its offset (plus one) is in the four bytes placement adds
+  ahead of the function, which must start a COMDAT section, live or not
+  (`bald-pe-arm64ec-thunks`). Identical code folding undoes a fold of
+  functions whose entry thunks differ (lld-link compares them while it
+  folds, so it can still fold such functions with each other where Bald
+  leaves them apart). An entry point in ARM64EC code, and each referenced
+  `EXP+f` whose `f$hp_target` is defined (a hybrid patchable function, kept
+  live), get an x64 export thunk in `.hexpthk`, after `.text`: an x64 code
+  range, a code range to entry point and a redirection; the header's entry
+  is the thunk. A live x64 `EXP+f` an object defines is a thunk of
+  `f$hp_target` (kept live) or else of ARM64EC `f`: it gets the code range
+  and redirection. Diagnostics keep Bald's wording.
 - Timestamps default to zero in every PE driver.
 - `--use-nul-prefixed-import-tables` is ignored. The non-default
   `--[no-]leading-underscore` is refused.

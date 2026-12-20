@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-arm64ec-thunks.workspace = true
 bald-par.workspace = true
 bald-pe-section-reuse.workspace = true
 bald-coff.workspace = true

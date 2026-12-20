@@ -287,6 +287,7 @@ pub fn prepare_timed<'a>(
             filter: export_options.filter,
             imports: source_imports,
             names,
+            arm64ec: image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC,
         }),
         IcfOptions {
             command_absolute_values: &opts.command_absolute_values,

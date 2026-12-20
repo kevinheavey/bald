@@ -98,6 +98,14 @@ pub fn place_with_roots<'a>(
         (default_merges == DefaultMerges::None).then(|| plan.out_index.get(b".idata".as_slice()).copied()).flatten();
     let mut aligned_import_groups = 0u8;
     let import_word = if objects.first().is_some_and(|object| object.header.machine == 0x14c) { 4 } else { 8 };
+    // An ARM64EC function with an entry thunk has its offset ahead of it.
+    let ec_padded = if arm64ec {
+        let (thunks, warnings) = bald_pe_arm64ec_thunks::entry_thunks(objects)?;
+        plan.warnings.extend(warnings.into_iter().map(Into::into));
+        Some(bald_pe_arm64ec_thunks::padded_functions(objects, &plan.placements, &thunks)?)
+    } else {
+        None
+    };
     let SectionPlan { outsecs, placements, contribution_order: contributions, .. } = &mut plan;
     let mut ec_ranges = arm64ec.then(|| bald_pe_arm64ec_order::CodeRanges::order(objects, outsecs, contributions));
     // Each contribution's needs, read in parallel from section headers
@@ -124,7 +132,10 @@ pub fn place_with_roots<'a>(
                 u64::from(objects[object].hotpatch_padding)
             } else {
                 0
-            };
+            } + ec_padded
+                .as_ref()
+                .filter(|padded| padded.contains_key(&input))
+                .map_or(0, |_| bald_pe_arm64ec_thunks::OFFSET_SIZE);
             let uninitialized = sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0;
             let reserved = if slotted[object] {
                 bald_pe_write_plan::incremental_slot(&objects[object], section)

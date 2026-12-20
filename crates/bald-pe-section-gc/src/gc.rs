@@ -27,6 +27,8 @@ pub struct GcOptions<'a> {
     pub imports: &'a [ShortImport],
     /// The name table the objects' name IDs refer to, if any.
     pub names: bald_coff::Names<'a>,
+    /// An ARM64EC image: a live function keeps its entry thunk live.
+    pub arm64ec: bool,
 }
 
 /// A definition's input identity survives GC; ICF supplies candidate IDs later.
@@ -435,95 +437,111 @@ pub fn retain_reachable<'a>(
         }
     }
     phase("pe-gc-roots");
-    if let Some(graphs) = graphs {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        let marked: Vec<Vec<_>> =
-            live.iter().map(|row| row.iter().map(|&value| AtomicBool::new(value)).collect()).collect();
-        // Marking only computes a set: placement and diagnostics still consume
-        // the original ordered inputs. Workers own their next-frontier buffers.
-        while !work.is_empty() {
-            let visit = |batch: &[InputSectionRef]| -> Result<Vec<InputSectionRef>> {
-                let mut discovered = Vec::new();
-                let mut enqueue = |target: InputSectionRef| {
-                    if !marked[target.object().index()][target.section().index()].swap(true, Ordering::Relaxed) {
-                        discovered.push(target);
-                    }
-                };
-                for &section in batch {
-                    let oi = section.object().index();
-                    let si = section.section().index();
-                    let graph = &graphs[oi];
-                    graph.status[si].check()?;
-                    for &target in &graph.targets[graph.offsets[si]..graph.offsets[si + 1]] {
-                        enqueue(target);
-                    }
-                    let mut child = first[oi][si];
-                    while child != u32::MAX {
-                        enqueue(InputSectionRef::from_indices_unchecked(oi, child as usize));
-                        child = next[oi][child as usize];
-                    }
-                }
-                Ok(discovered)
-            };
-            if work.len() < 256 {
-                work = visit(&work)?;
-            } else {
-                let batches: Vec<_> = par.chunks(&work, 128).map(visit).collect();
-                work.clear();
-                for batch in batches {
-                    work.extend(batch?);
-                }
-            }
-        }
-        for (row, marked) in live.iter_mut().zip(marked) {
-            for (value, marked) in row.iter_mut().zip(marked) {
-                *value = marked.into_inner();
-            }
-        }
+    // An ARM64EC function keeps its entry thunk live (lld-link's markLive).
+    let thunk_edges = if options.arm64ec {
+        bald_pe_arm64ec_thunks::edges(objects, |name| bindings.resolve(name))?
     } else {
-        // Each object's packed targets by symbol (relocations repeat a symbol
-        // many times).
-        const UNSET: u64 = u64::MAX;
-        const NOWHERE: u64 = 1 << 61;
-        let pack = |t: Option<InputSectionRef>| {
-            t.map_or(NOWHERE, |t| (t.object().index() as u64) << 32 | t.section().index() as u64)
-        };
-        let mut resolved: Vec<Vec<u64>> = vec![Vec::new(); objects.len()];
-        while let Some(section) = work.pop() {
-            let oi = section.object().index();
-            let si = section.section().index();
-            if resolved[oi].is_empty() {
-                resolved[oi] = vec![UNSET; objects[oi].symbols.len()];
-            }
-            for relocation in objects[oi].relocs(si) {
-                let index = relocation.symbol.index();
-                let mut target =
-                    *resolved[oi].get(index).context("COFF relocation symbol is outside the symbol table")?;
-                if target == UNSET {
-                    let symbol = &objects[oi].symbols[index];
-                    target = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
-                        pack(bindings.resolve_at(oi, index, objects[oi].symbol_name(symbol)))
-                    } else {
-                        let target = symbol.section_number as usize - 1;
-                        if *kept[oi].get(target).context("COFF relocation target names a missing input section")? {
-                            pack(Some(InputSectionRef::from_indices_unchecked(oi, target)))
-                        } else {
-                            pack(replacement(&roles[oi][target], &bindings))
+        Vec::new()
+    };
+    loop {
+        if let Some(graphs) = &graphs {
+            use std::sync::atomic::{AtomicBool, Ordering};
+            let marked: Vec<Vec<_>> =
+                live.iter().map(|row| row.iter().map(|&value| AtomicBool::new(value)).collect()).collect();
+            // Marking only computes a set: placement and diagnostics still consume
+            // the original ordered inputs. Workers own their next-frontier buffers.
+            while !work.is_empty() {
+                let visit = |batch: &[InputSectionRef]| -> Result<Vec<InputSectionRef>> {
+                    let mut discovered = Vec::new();
+                    let mut enqueue = |target: InputSectionRef| {
+                        if !marked[target.object().index()][target.section().index()].swap(true, Ordering::Relaxed) {
+                            discovered.push(target);
                         }
                     };
-                    resolved[oi][index] = target;
-                }
-                if target & NOWHERE == 0 {
-                    let object = (target & (NOWHERE - 1)) >> 32;
-                    let target = InputSectionRef::from_indices_unchecked(object as usize, target as u32 as usize);
-                    enqueue(target, &mut live, &mut work);
+                    for &section in batch {
+                        let oi = section.object().index();
+                        let si = section.section().index();
+                        let graph = &graphs[oi];
+                        graph.status[si].check()?;
+                        for &target in &graph.targets[graph.offsets[si]..graph.offsets[si + 1]] {
+                            enqueue(target);
+                        }
+                        let mut child = first[oi][si];
+                        while child != u32::MAX {
+                            enqueue(InputSectionRef::from_indices_unchecked(oi, child as usize));
+                            child = next[oi][child as usize];
+                        }
+                    }
+                    Ok(discovered)
+                };
+                if work.len() < 256 {
+                    work = visit(&work)?;
+                } else {
+                    let batches: Vec<_> = par.chunks(&work, 128).map(visit).collect();
+                    work.clear();
+                    for batch in batches {
+                        work.extend(batch?);
+                    }
                 }
             }
-            let mut child = first[oi][si];
-            while child != u32::MAX {
-                enqueue(InputSectionRef::from_indices_unchecked(oi, child as usize), &mut live, &mut work);
-                child = next[oi][child as usize];
+            for (row, marked) in live.iter_mut().zip(marked) {
+                for (value, marked) in row.iter_mut().zip(marked) {
+                    *value = marked.into_inner();
+                }
             }
+        } else {
+            // Each object's packed targets by symbol (relocations repeat a symbol
+            // many times).
+            const UNSET: u64 = u64::MAX;
+            const NOWHERE: u64 = 1 << 61;
+            let pack = |t: Option<InputSectionRef>| {
+                t.map_or(NOWHERE, |t| (t.object().index() as u64) << 32 | t.section().index() as u64)
+            };
+            let mut resolved: Vec<Vec<u64>> = vec![Vec::new(); objects.len()];
+            while let Some(section) = work.pop() {
+                let oi = section.object().index();
+                let si = section.section().index();
+                if resolved[oi].is_empty() {
+                    resolved[oi] = vec![UNSET; objects[oi].symbols.len()];
+                }
+                for relocation in objects[oi].relocs(si) {
+                    let index = relocation.symbol.index();
+                    let mut target =
+                        *resolved[oi].get(index).context("COFF relocation symbol is outside the symbol table")?;
+                    if target == UNSET {
+                        let symbol = &objects[oi].symbols[index];
+                        target = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
+                            pack(bindings.resolve_at(oi, index, objects[oi].symbol_name(symbol)))
+                        } else {
+                            let target = symbol.section_number as usize - 1;
+                            if *kept[oi].get(target).context("COFF relocation target names a missing input section")? {
+                                pack(Some(InputSectionRef::from_indices_unchecked(oi, target)))
+                            } else {
+                                pack(replacement(&roles[oi][target], &bindings))
+                            }
+                        };
+                        resolved[oi][index] = target;
+                    }
+                    if target & NOWHERE == 0 {
+                        let object = (target & (NOWHERE - 1)) >> 32;
+                        let target = InputSectionRef::from_indices_unchecked(object as usize, target as u32 as usize);
+                        enqueue(target, &mut live, &mut work);
+                    }
+                }
+                let mut child = first[oi][si];
+                while child != u32::MAX {
+                    enqueue(InputSectionRef::from_indices_unchecked(oi, child as usize), &mut live, &mut work);
+                    child = next[oi][child as usize];
+                }
+            }
+        }
+        for &(function, thunk) in &thunk_edges {
+            if live[function.object().index()][function.section().index()] {
+                enqueue(thunk, &mut live, &mut work);
+            }
+        }
+        if work.is_empty() {
+            break;
         }
     }
     for (oi, (kept, live)) in kept.iter_mut().zip(live).enumerate() {
@@ -737,6 +755,7 @@ mod tests {
             let mut kept = vec![vec![true]; objects.len()];
             let options = GcOptions {
                 names: None,
+                arm64ec: false,
                 script_sections: None,
                 command_absolute_values: &[],
                 gnu_ld: false,

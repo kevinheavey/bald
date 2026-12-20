@@ -118,6 +118,10 @@ pub fn plan_with_security_timed<'a>(
         drop(definitions);
         FxHashMap::default()
     };
+    let mut folds = folds;
+    if discovery.arm64ec {
+        bald_pe_arm64ec_thunks::unfold_distinct_thunks(objects, &comdat_kept, &mut folds)?;
+    }
     phase("pe-icf");
     if discovery.verbose {
         bald_pe_verbose::sections(objects, &comdat_info, (selected.as_deref(), &comdat_kept), &folds);

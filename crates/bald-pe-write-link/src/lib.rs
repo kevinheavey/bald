@@ -290,7 +290,7 @@ where
         prepared.deferred_merges.push((b".fini", b".text"));
     }
     let arm64ec = (opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC)
-        .then(|| bald_pe_arm64ec::Image::reserve(objects, &mut prepared))
+        .then(|| bald_pe_arm64ec::Image::reserve(objects, &mut prepared, opts.image.entry.as_bytes()))
         .transpose()?;
     bald_pe_directory_merge::apply_objects(
         par,
@@ -370,7 +370,7 @@ where
         bald_pe_gnu_symbols::define_all(par, symbols, objects, &prepared, &import_addresses, opts);
         script::define(symbols, objects, &prepared, opts, image_layout.headers_size)?;
         if let Some(image) = &arm64ec {
-            image.define(objects, &prepared, symbols, opts.image.entry.as_bytes())?;
+            image.define(objects, &prepared, symbols)?;
         }
         security.resolve(par, objects, &prepared, symbols, &import_addresses)
     })?;
@@ -534,8 +534,9 @@ where
     section_overrides.apply_permissions(&mut prepared.outsecs);
     let (tls_directory, tls_alignments) = metadata::tls(par, &mut file, objects, &prepared, &symbols, i386, record)?;
     let entry_definition = symbols.definitions.get(opts.image.entry.as_bytes());
-    let entry_rva = match entry_definition
-        .map(|definition| definition.rva)
+    // An ARM64EC entry point's export thunk is the loader's x64 entry.
+    let entry_rva = match (arm64ec.as_ref().and_then(|image| image.entry_rva(&prepared)))
+        .or_else(|| entry_definition.map(|definition| definition.rva))
         .or_else(|| relocations::entry_rva(&opts.image.entry, opts.image.base, &prepared, &symbols, &import_addresses))
     {
         Some(rva) => rva,

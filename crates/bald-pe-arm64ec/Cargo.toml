@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-arm64ec-names.workspace = true
+bald-pe-arm64ec-thunks.workspace = true
 anyhow.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
