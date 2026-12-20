@@ -16,8 +16,6 @@ fn records(value: i64, data_word: u64, got_addend: i64, got_address: u64) -> [Si
     [data, data, Site::Got { record, backed: true }]
 }
 
-// Keep the fixture traversal out of the unwinding bound. Neither the
-// encoder nor the table writer needs more than two visits per loop.
 fn each([first, duplicate, got]: [Site; 3], mut f: impl FnMut(Site)) {
     f(first);
     f(duplicate);
@@ -125,7 +123,6 @@ fn joined(value: i64, data_word: u64, got_addend: i64, got_word: u64, big: bool)
     signed(read(&image, 24, big), got_addend, got, got_word);
 }
 
-#[cfg(not(kani))]
 #[test]
 fn signed_limits_preserve_the_schema_and_update_the_bitmap() {
     let limits = [-2_147_483_649, -2_147_483_648, -1, 0, 2_147_483_647, 2_147_483_648];
@@ -138,7 +135,6 @@ fn signed_limits_preserve_the_schema_and_update_the_bitmap() {
     }
 }
 
-#[cfg(not(kani))]
 #[test]
 fn ineligible_sites_keep_rela_and_do_not_touch_the_image() {
     let [_, _, Site::Got { record, .. }] = records(1, 0, 0, BASE + 8) else { unreachable!() };
@@ -158,99 +154,6 @@ fn ineligible_sites_keep_rela_and_do_not_touch_the_image() {
     unchanged(Site::Got { record: Rela { r_info: 580, ..record }, backed: true });
     unchanged(Site::Got { record: Rela { r_offset: BASE + 9, ..record }, backed: true });
     assert_eq!(image, [0x5a; 32]);
-}
-
-#[cfg(kani)]
-mod proofs {
-    use super::{BASE, State, check_rela, evaluate, records, retry};
-
-    // As in the three-site encoder proof, exclude allocator growth and
-    // require every push into either vector to fit within three slots.
-    #[allow(dead_code, reason = "called through kani::stub")]
-    fn empty<T>() -> Vec<T> {
-        Vec::with_capacity(3)
-    }
-
-    #[allow(dead_code, reason = "called through kani::stub")]
-    fn reserved_push<T, A: std::alloc::Allocator>(words: &mut Vec<T, A>, word: T) {
-        assert!(words.push_within_capacity(word).is_ok());
-    }
-
-    // The duplicate data pair precedes the GOT for every partition. Assert
-    // this at the encoder boundary so the three-element sort is an identity.
-    #[allow(dead_code, reason = "called through kani::stub")]
-    fn ordered<T: Ord>(sites: &mut [T]) {
-        assert!(sites.len() <= 3);
-        assert!(sites.len() < 2 || sites[0] <= sites[1]);
-        assert!(sites.len() < 3 || sites[1] <= sites[2]);
-    }
-
-    #[allow(dead_code, reason = "called through kani::stub")]
-    fn unexpected_error(_: &mut anyhow::Error) {
-        panic!("valid authentication record rejected")
-    }
-
-    #[allow(dead_code, reason = "called through kani::stub")]
-    fn unexpected_trace(_: &std::backtrace::Backtrace, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        panic!("unexpected diagnostic")
-    }
-
-    #[allow(dead_code, reason = "called through kani::stub")]
-    fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
-        panic!("unexpected diagnostic")
-    }
-
-    #[kani::proof]
-    #[kani::solver(minisat)]
-    #[kani::unwind(3)]
-    #[kani::stub(std::vec::Vec::new, empty)]
-    #[kani::stub(std::vec::Vec::push, reserved_push)]
-    #[kani::stub(<[u64]>::sort_unstable, ordered)]
-    #[kani::stub(std::fmt::format, unexpected_format)]
-    #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
-    #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error)]
-    #[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, unexpected_trace)]
-    fn shrink_forces_rela_even_after_rebound() {
-        let value = i64::from(kani::any::<i32>());
-        let start = records(value, 0, 0, BASE + 8);
-        let first = evaluate(&State::default(), start);
-        assert!(first.packed == 3 && first.words.len() == 2);
-        let (hints, settled) = State::default().next_hints(0, first.words.len() as u64 * 8, first.packed);
-        assert!(!settled);
-        let pending = retry(hints);
-        let outside = if kani::any() { 2_147_483_648 } else { -2_147_483_649 };
-        let second = evaluate(&pending, records(outside, 0, 0, BASE + 8));
-        assert!(second.packed == 1 && second.words.len() == 1);
-        let (fallback, settled) = pending.next_hints(hints.bytes, second.words.len() as u64 * 8, second.packed);
-        assert!(!settled && fallback.fallback && fallback.bytes == 0 && fallback.packed == 0);
-        let final_state = retry(fallback);
-        let rebound = evaluate(&final_state, start);
-        assert!(rebound.packed == 0 && rebound.words.is_empty());
-        let (last, settled) = final_state.next_hints(fallback.bytes, rebound.words.len() as u64 * 8, rebound.packed);
-        assert!(settled && last == fallback);
-        check_rela(&final_state, start, value, 0);
-        kani::cover!(outside > 0, "upper overflow causes permanent fallback");
-        kani::cover!(outside < 0, "lower overflow causes permanent fallback");
-    }
-
-    #[kani::proof]
-    #[kani::solver(minisat)]
-    #[kani::unwind(3)]
-    #[kani::stub(std::vec::Vec::new, empty)]
-    #[kani::stub(std::vec::Vec::push, reserved_push)]
-    #[kani::stub(<[u64]>::sort_unstable, ordered)]
-    #[kani::stub(std::fmt::format, unexpected_format)]
-    #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
-    #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error)]
-    #[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, unexpected_trace)]
-    fn auth_partition_survives_equal_size_relayout() {
-        let (data, got): (i64, i64) = kani::any();
-        super::joined(data, kani::any(), got, kani::any(), kani::any());
-        kani::cover!(data == -2_147_483_648 && got == 2_147_483_647, "signed limits share one bitmap");
-        kani::cover!(data == -2_147_483_649 && got == 2_147_483_648, "both rejected by one");
-        kani::cover!(super::fits(data) && !super::fits(got), "two packed records, one site");
-        kani::cover!(!super::fits(data) && super::fits(got), "only GOT packed");
-    }
 }
 
 #[test]

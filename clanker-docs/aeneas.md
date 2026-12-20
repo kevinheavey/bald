@@ -37,9 +37,9 @@ Lean imports the same checked-in contracts in both suites.
 ## Moving Kani properties to Lean
 
 The [RELR suite](relr-rust-encode.md) runs with
-`scripts/check-relr-aeneas.sh /path/to/aeneas`. It carries ELF1 and ELF2
-from the [roadmap](kani-roadmap.md) and X01, X02, X04, X05, X68, X76,
-X77–X80 and X129–X132 from the composition catalog.
+`scripts/check-relr-aeneas.sh /path/to/aeneas`. It carries ELF1, ELF2 and ELF8
+from the [roadmap](kani-roadmap.md) and X01, X02, X04, X05, X10, X11, X68, X76,
+X77–X80, X129–X132 and X178–X182 from the composition catalog.
 [Placement and patch histories](../verification/aeneas/RelrStreamHistory.lean)
 track each decision and reservation and the final loaded word. The
 [RELA exchange proof](../verification/aeneas/RelrRowHistory.lean)

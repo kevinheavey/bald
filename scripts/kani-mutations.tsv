@@ -8,7 +8,6 @@ ELF3	riscv-encoding	branch_fields_and_reach_match_the_isa	(b11 << 7)	(b11 << 8)	
 ELF4	aarch64-memtag	all_descriptor_widths_match_wide_endpoints	uleb(granules - 1, bytes);	uleb(granules, bytes);	granules * 16 == u128::from(size)
 ELF5	aarch64-memtag	late_restart_with_extended_fields_matches_fresh_bytes	            last = 0;	            last = 16;	bytes[at] == 128 + (number % 128) as u8
 ELF6	arm-a8	page_edge_hits_follow_instruction_boundaries	at += if wide { 4 } else { 2 };	at += 2;	actual == expected
-ELF8	aarch64-auth-relr	partition_and_reservation_converge_or_fall_back	packed < self.packed	packed <= self.packed	settled == initial == packed && available >= required
 ELF9	elf-loongarch	flags_require_consensus	objabi.max(f & EF_LOONGARCH_OBJABI_MASK)	objabi.min(f & EF_LOONGARCH_OBJABI_MASK)	merged == Ok(bits)
 INIT16	output-build	dense_schedule_matches_serial_section_and_file_order	*slot += 1;	*slot += 0;	at < total && slots[at].is_none()
 INIT16.chunk	output-build	dense_schedule_matches_serial_section_and_file_order	add_counts(base, chunk);	add_counts(base, &chunk[..0]);	base[0] == local[0] && base[1] == local[1]

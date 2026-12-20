@@ -12,13 +12,13 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 72 harnesses with 336 goals. Native
+goals. The current Kani catalog covers 65 harnesses with 309 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
 
-X01, X02, X04, X05, X68, X76, X77–X80 and X129–X132 moved to
-[Lean over Rust extracted by Aeneas](relr-rust-encode.md). Their IDs and fourteen Rust
+X01, X02, X04, X05, X10, X11, X68, X76, X77–X80, X129–X132 and X178–X182 moved to
+[Lean over Rust extracted by Aeneas](relr-rust-encode.md). Their IDs and twenty-one Rust
 edits live in the [RELR mutation catalog](../scripts/relr-aeneas-mutations.tsv).
 Run `scripts/check-relr-aeneas.sh /path/to/aeneas` for both overflow
 modes. The native replays still exercise the original Rust interfaces.
@@ -43,22 +43,20 @@ and their relationship to [the general proofs](relr-pipeline.md).
 dynamic tags and loader effects at byte granularity. They include a
 certificate checker for linked ELF32 and ELF64 files.
 
-[X171–X177](../crates/bald-elf-replace-elf/tests/kani/writes.rs) check
-the overlap sweep, the inverse of the 2 MiB split, checked copies,
-last-writer order, partial errors, disjoint copies and empty appends.
-The sweep assumes sorted starts and nonwrapping ends. The mixed store
-tests use three word writes with symbolic offsets and sort order.
-The faults drop a collision, truncate an index, reject an exact fit,
-reverse overlapping writes, misroute isolated writes, round an offset
-down and skip a one-byte write.
+The former X171–X177 checks covered the overlap sweep, the inverse
+of the 2 MiB split, checked copies, last-writer order, partial errors,
+disjoint copies and empty appends. See the current
+[parallel writer](../crates/bald-parallel-write/src/lib.rs) for the shared implementation.
 
-[X178–X182](../crates/bald-elf-replace-image/tests/relr_mapping.rs)
-check first-match translation, file and zero-fill extents, separation,
-table bounds and dynamic lookup. They use two program headers or three
-dynamic entries. X183 recovers two mapped addends
-from a literal and bitmap. Mutations reverse header or tag precedence,
-use memory size for the file, alias two offsets, clip a short table
-or exchange the two dynamic destinations.
+[X178–X181](../verification/aeneas/RelrLoadMap.lean) check the first
+file-backed translation, zero-fill exclusion, disjoint ranges and
+exact table slices. [X182](../verification/aeneas/RelrDestinations.lean)
+finds the first dynamic entry, including repeated tags. Both searches
+now allow an arbitrary number of records under the reader's bounds.
+The [header round trip](../verification/aeneas/RelrLoadPair.lean)
+connects the writer to the next lookup. The [native tests](../crates/bald-elf-replace-image/tests/relr_mapping.rs)
+check pointer identity and the full parser. The former X183 recovered
+two mapped addends from a literal and bitmap.
 
 ### Induction across words and publications
 
@@ -207,8 +205,11 @@ with multiplicity while each address occurs once. The top 32 bits preserve
 the signing schema in either byte order. The GOT moves without changing
 the reservation. A separate history shrinks the partition by crossing a
 signed 32-bit limit and checks permanent RELA fallback even after rebound.
-The verifier checks ordering before skipping the identity sort and bounds
-pushes to three slots. Native tests caught stale words, a lost schema bit
+[X10](../verification/aeneas/RelrAuthPlan.lean) follows the plans across
+a shrink and rebound. [X11](../verification/aeneas/RelrAuthJoined.lean)
+checks every byte of the final image after relayout, including the gap and
+unused table space. The [native tests](../crates/bald-pauth-relr/src/partition.rs)
+also catch stale words, a lost schema bit
 and counting unique sites as removed records. The input starts after symbol
 evaluation. Layout traversal, incompatible duplicates and final RELA byte
 serialization are outside this result.
@@ -1445,7 +1446,7 @@ witnesses and a successful completion record for that proof.
 ```sh
 scripts/check-relr-aeneas.sh /path/to/aeneas
 cargo test --locked -p bald-elf-relr
-python3 scripts/kani.py bald-output-dyn-relocs bald-pauth-relr
+python3 scripts/kani.py bald-output-dyn-relocs
 python3 scripts/kani.py bald-elf-incr-endbr bald-output-patch
 python3 scripts/kani.py bald-macho-patch-saved bald-elf-incr-endbr-scalar
 cargo test --locked -p bald-macho-patch-saved --lib
@@ -1486,7 +1487,6 @@ reached eight goals. Solver time includes contention with other jobs.
 | bald-reloc | 1 | 3/3 | 20 |
 | bald-layout-settle | 2 | 5/5 | 3, 169 |
 | bald-elf-replace-relr | 4 | 8/8 | 4, 40, 123, 376 |
-| bald-pauth-relr | 2 | 6/6 | 123, 179 |
 | bald-elf-incr-endbr | 1 | 7/7 | 1,007 |
 | bald-output-patch | 1 | 4/4 | 194 |
 | bald-gc-mark | 3 | 9/9 | 124, 141, 150 |

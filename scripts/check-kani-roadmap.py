@@ -69,9 +69,14 @@ def lean_replays():
             if key.startswith("X"):
                 continue
             file = re.fullmatch(r"encoder/(\w+\.rs)", row["crate"])
-            if not file or key in cases or row["before"] == row["after"] or row["clean"] == row["mutant"]:
+            if key in cases or row["before"] == row["after"] or row["clean"] == row["mutant"]:
                 raise SystemExit(f"invalid Lean replay for {key}")
-            source = ROOT / "crates/bald-elf-relr/src" / file[1]
+            if file:
+                source = ROOT / "crates/bald-elf-relr/src" / file[1]
+            elif row["crate"] == "auth":
+                source = ROOT / "crates/bald-aarch64-auth-relr/src/lib.rs"
+            else:
+                raise SystemExit(f"unknown Lean replay source for {key}")
             if source.read_text().count(row["before"]) != 1:
                 raise SystemExit(f"stale Lean mutation for {key}")
             cases.add(key)

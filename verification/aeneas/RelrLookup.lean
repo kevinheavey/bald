@@ -91,9 +91,33 @@ def FileOffsets (elf : Elf) : Prop :=
 def fileOffset (elf : Elf) (addr : Std.U64) : Option Nat :=
   (elf.segments.val.find? (covers addr)).map fun s => s.offset.val + (addr.val - s.vaddr.val)
 
+/-- Only the first matching load matters. Its entire file extent may
+overflow even when the selected byte is representable. -/
+def OffsetRoom (segments : List Segment) (addr : Std.U64) : Prop :=
+  ∀ s, segments.find? (covers addr) = some s →
+    s.offset.val + (addr.val - s.vaddr.val) < 2^64
+
+theorem roomOfBounds (ss : List Segment) (addr : Std.U64)
+    (fits : ∀ s ∈ ss, s.kind = 1#u32 → s.offset.val + s.filesz.val ≤ 2^64) :
+    OffsetRoom ss addr := by
+  intro s found
+  have ok := List.find?_some found
+  unfold covers at ok
+  split at ok <;> try contradiction
+  rename_i load
+  split at ok <;> try contradiction
+  have bound := fits s (List.mem_of_find?_eq_some found) load
+  have upper := of_decide_eq_true ok
+  have lt : addr.val < s.vaddr.val + s.filesz.val := by
+    change addr.val < (BitVec.ofNat 64 (min (UScalar.max .U64) (s.vaddr.val + s.filesz.val))).toNat at upper
+    rw [BitVec.toNat_ofNat] at upper
+    exact lt_of_lt_of_le upper ((Nat.mod_le _ _).trans (min_le_right _ _))
+  have lo : s.vaddr.val ≤ addr.val := by scalar_tac
+  omega
+
 set_option linter.unusedTactic false in
 set_option linter.unreachableTactic false in
-theorem offsetOf (elf : Elf) (addr : Std.U64) (fits : FileOffsets elf) :
+theorem offsetOfAt (elf : Elf) (addr : Std.U64) (fits : OffsetRoom elf.segments.val addr) :
     elf.offset_of addr ⦃ r => r.map UScalar.val = fileOffset elf addr ⦄ := by
   obtain ⟨rest, h⟩ := search
     Elf.offset_of.closure.Insts.CoreOpsFunctionFnMutTupleShared4Shared2SegmentBool
@@ -107,14 +131,9 @@ theorem offsetOf (elf : Elf) (addr : Std.U64) (fits : FileOffsets elf) :
     have ok := List.find?_some found
     unfold covers at ok
     split at ok <;> try contradiction
-    rename_i load
+    rename_i _load
     split at ok <;> try contradiction
-    have bound := fits s (List.mem_of_find?_eq_some found) load
-    have upper := of_decide_eq_true ok
-    have lt : addr.val < s.vaddr.val + s.filesz.val := by
-      change addr.val < (BitVec.ofNat 64 (min (UScalar.max .U64) (s.vaddr.val + s.filesz.val))).toNat at upper
-      rw [BitVec.toNat_ofNat] at upper
-      exact lt_of_lt_of_le upper ((Nat.mod_le _ _).trans (min_le_right _ _))
+    have bound := fits s found
     have mapped :
         Elf.offset_of.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared2SegmentU64.call_once
           addr s ⦃ x => x.val = s.offset.val + (addr.val - s.vaddr.val) ⦄ := by
@@ -124,13 +143,17 @@ theorem offsetOf (elf : Elf) (addr : Std.U64) (fits : FileOffsets elf) :
         subst_vars
         have lo : s.vaddr.val ≤ addr.val := by scalar_tac
         have high : addr.val < 2^64 := UScalar.hmax addr
-        rw [Std.U64.wrapping_add_val_eq, Std.U64.wrapping_sub_val_eq,
+        try rw [Std.U64.wrapping_add_val_eq, Std.U64.wrapping_sub_val_eq,
           show UScalar.size .U64 = 2^64 by rw [UScalar.size_def]; rfl,
           show addr.val + (2^64 - s.vaddr.val) = addr.val - s.vaddr.val + 2^64 by omega,
           Nat.add_mod_right, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
     apply WP.spec_bind mapped
     intro x hx
     simp [hx]
+
+theorem offsetOf (elf : Elf) (addr : Std.U64) (fits : FileOffsets elf) :
+    elf.offset_of addr ⦃ r => r.map UScalar.val = fileOffset elf addr ⦄ := by
+  exact offsetOfAt elf addr (roomOfBounds _ addr fits)
 
 def window (s : Slice Std.U8) (start size : Nat) : Option (Slice Std.U8) :=
   if h : start + size ≤ s.val.length then
@@ -179,4 +202,7 @@ theorem spanSpec (s : Slice Std.U8) (start size : Std.U64) :
     · omega
     · simp
 
+#print axioms offsetOfAt
+#print axioms dynamicGet
+#print axioms spanSpec
 end Relr.Extracted.Reader

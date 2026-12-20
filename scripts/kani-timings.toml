@@ -125,7 +125,6 @@ bald-layout-placement = 60
 # and for suites taking at least twice the default. Median individual
 # times from runs 49653928728, 49661498055 and 49670538548, rounded
 # to five seconds with a five-second minimum.
-bald-aarch64-auth-relr = 5
 bald-aarch64-got-relax = 5
 bald-archive-providers = 65
 bald-args-build-elf = 50
@@ -207,13 +206,11 @@ bald-timing = 20
 # Hosted runs 49137010382 and 49150304998, mean suite time rounded
 # to five seconds. Use just the latter for the extended output patch
 # proofs, which changed between runs.
-# File writes, mapped reads and reopening (X171–X183).
+# Structural copies and file writes.
 bald-elf-replace-elf = 100
-bald-elf-replace-image = 80
 # Still 130 after scaling 211 seconds in run 49751306657 by the
 # local four-worker to two-worker time ratio (234 / 382).
 bald-output-patch = 295
-bald-pauth-relr = 60
 # Mean of runs 49621559645, 49626612068 and 49640437227 scaled by
 # the local two-worker time ratio (348 / 644), rounded to five seconds.
 bald-wasm-compress = 50
@@ -252,7 +249,6 @@ decoded_pc32_iff_exact_signed_field = 5
 default_insertion_reclassifies_cached_global_rows = 10
 discarded_input_keeps_its_definition_after_the_script = 10
 every_caller_closes_the_path_or_preserves_its_exact_next_section = 10
-every_certified_table_byte_maps_contiguously_and_excludes_bss = 60
 explicit_cache_replacement_requires_a_complete_signature = 5
 failed_map_file_stops_both_linkers_before_stdout = 5
 full_width_fields_match_the_forward_expression = 5
@@ -319,17 +315,13 @@ the_production_loop_writes_the_entire_reservation = 65
 transient_errors_retry_only_the_unsent_byte = 5
 
 # X199–X208, local estimates per invocation.
-# X171–X183, local estimates per invocation.
+# File writes, local estimates per invocation.
 sorted_write_sweep_marks_both_sides_of_every_collision = 8
 every_parallel_piece_preserves_its_parent_byte_and_extent = 8
 one_mapped_write_checks_the_whole_range_before_copying = 8
 the_last_overlapping_word_wins_at_each_file_byte = 35
 disjoint_mapped_writes_commute_and_preserve_the_gap = 25
 queuing_an_addend_preserves_the_earlier_bytes_and_skips_empty_intervals = 10
-reparsed_load_headers_use_the_first_file_backed_match = 35
-disjoint_application_and_table_extents_do_not_alias_in_the_file = 60
-translated_table_read_needs_both_file_and_segment_bounds = 30
-dynamic_lookup_preserves_the_first_relocation_destinations = 20
 # X106–X125, rounded per invocation across clean and fault runs.
 real_guard_releases_the_source_name_after_rename = 5
 redirected_failure_does_not_unlink_a_new_owner = 5
@@ -370,7 +362,6 @@ align_interval_counts_only_surviving_bytes = 45
 all_consumers_receive_one_aligned_shift = 20
 all_descriptor_widths_match_wide_endpoints = 15
 an_inactive_byte_cannot_acquire_a_new_value = 15
-auth_partition_survives_equal_size_relayout = 55
 between_returns_every_overlapping_bin = 10
 both_chunks_initialize_even_skipped_and_invalid_rows = 10
 both_scatter_passes_preserve_stable_ranks = 25
@@ -445,7 +436,6 @@ ordinary_amd64_rel32_writes_only_representable_displacements = 70
 page_claims_preserve_multiplicity = 15
 page_edge_hits_follow_instruction_boundaries = 5
 partial_words_equal_the_zero_padded_suffix = 10
-partition_and_reservation_converge_or_fall_back = 5
 partition_selects_the_first_containing_span = 10
 patch_body_and_row = 15
 populated_first_matches_the_wire_image = 15
@@ -475,7 +465,6 @@ serial_publication_requires_the_counted_histogram = 15
 seventeen_pages_follow_free_ordinals = 50
 short_reader_preserves_the_fallback_cursor = 5
 short_tail_preserves_order_and_neighbor = 40
-shrink_forces_rela_even_after_rebound = 50
 six_ranlib_rows_share_the_indexed_string_table = 50
 sixteen_pages_follow_free_ordinals = 45
 slot_suffix_is_exact = 5

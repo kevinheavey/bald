@@ -187,20 +187,63 @@ standalone proofs above.
   and through a query. Those counts in the original slice determine the
   relation of every sorted element to the query, including duplicates.
 
-After checking the clean proofs, the script replays the sixteen
+* [reservationRebound](../verification/aeneas/RelrAuthRetry.lean) proves
+  ELF8. It follows two calls to the extracted `State::next_hints` across
+  `State::reserve`. A decrease in the packed count makes fallback stick,
+  including when the count rebounds. Otherwise the reservation grows
+  to the larger of the available and required sizes. The first state
+  starts outside fallback and uses the same byte requirement on both
+  passes. The proof allows any section ID returned by a successful
+  allocator. Both the isolated slice and the workspace translation
+  check the theorem.
+
+* [shrinkForcesRela](../verification/aeneas/RelrAuthPlan.lean) follows
+  X10 from an eligible signed addend through an out-of-range addend and
+  back. Two matching data records drop out of the packed partition,
+  leaving one GOT record. On rebound the planner emits no words and
+  retains all three records in RELA.
+* [joined](../verification/aeneas/RelrAuthJoined.lean) checks X11 for
+  arbitrary signed 64-bit addends, six initial image words and either
+  byte order. Moving the GOT from 4104 to 4112 changes the bitmap from
+  3 to 5 when both sites qualify. The two data visits count separately
+  but give just one address. The theorem checks the resulting table and
+  both places, preserving the upper 32 bits at each patched place. It
+  also checks the untouched words and unused suffix of the 48-byte image.
+  The [table proof](../verification/aeneas/RelrAuthTable.lean) allows
+  any fitting reservation made of whole words, including padding.
+
+The [AUTH extraction](../scripts/extract-aeneas-relr-auth.sh) supplies
+the three visits after symbol evaluation. It uses file offsets 8 and
+24 for the two places and 32 for the table. The callback supplies the
+mapped GOT offset. Section IDs, diagnostics and unused symbol fields
+have stand-ins. The proofs cover the planner, packing decisions and
+writes under these inputs. They do not establish symbol resolution,
+GOT mapping, consistency of conflicting duplicates or RELA serialization.
+
+After checking the clean proofs, the script replays the twenty-four
 [Rust edits](../scripts/relr-aeneas-mutations.tsv) in isolated temporary
-directories. [Encoder and reader cases](../verification/aeneas/RelrFaults.lean)
-and [RELA cases](../verification/aeneas/RelrRowFaults.lean) check both
+directories. [Encoder and reader cases](../verification/aeneas/RelrFaults.lean),
+[RELA cases](../verification/aeneas/RelrRowFaults.lean),
+[mapping cases](../verification/aeneas/RelrMapFaults.lean),
+[AUTH writes](../verification/aeneas/RelrAuthFaults.lean)
+and [reservation cases](../verification/aeneas/RelrHintFaults.lean) check both
 the baseline and each expected wrong result. Each mutant must
 translate, compile and leave a goal unsolved in the targeted proof.
+X10 forgets an earlier fallback. X11 clears the highest bit of the
+original metadata even when the addend is zero.
 X76 clears a field, X77 uses a four-byte stride in the ELF64 reader and
 X78 accepts a table when another section needs a retry. X79 negates a
 queued addend. X80 overwrites the first sorted site. ELF1 gives a bitmap an extra slot and produces
 a word that exceeds 32 bits. ELF2 removes the divisibility test and loses
-address 10 from `[0, 8, 10]`. X129–X132 negate the projected addend,
+address 10 from `[0, 8, 10]`. ELF8 incorrectly forces fallback when
+the packed count stays equal. X129–X132 negate the projected addend,
 clear the low byte of a queued write, pack a symbolic relocation and
 reject an exact fit. These break the corresponding
 [row proofs](../verification/aeneas/RelrRowPrimitives.lean).
+X178–X182 reverse header or tag precedence, use memory size for
+file size, alias file offsets or truncate a span. They break the
+[field reader](../verification/aeneas/RelrFields.lean) or the
+[lookup proofs](../verification/aeneas/RelrLookup.lean).
 Both overflow modes run the entire check.
 
 The script adds the ELF64 reader and editor to a temporary copy of the

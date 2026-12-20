@@ -1,5 +1,4 @@
 //! Address-dependent AUTH RELR planning and joined output edits.
-#![cfg_attr(all(test, kani), feature(allocator_api, vec_push_within_capacity))]
 
 use anyhow::Result;
 use bald_aarch64_auth_relr::{Hints, State};

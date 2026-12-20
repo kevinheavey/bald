@@ -51,10 +51,11 @@ with offline validation of actual incremental and fresh executables.
 Run `python3 scripts/check-kani-roadmap.py` to check references and count
 the rows in the working tree. Add `--open` to list outstanding S and A
 rows. For Rust harnesses run `python3 scripts/kani.py bald-CRATE` with
-the pinned Kani toolchain. ELF1 and ELF2 now run with
+the pinned Kani toolchain. ELF1, ELF2 and ELF8 now run with
 [`scripts/check-relr-aeneas.sh PATH_TO_FORK`](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
 They retain their IDs, [original faults](../scripts/relr-aeneas-mutations.tsv)
-and [concrete boundary cases](../crates/bald-elf-relr/tests/loader.rs).
+and concrete boundary cases for the [loader](../crates/bald-elf-relr/tests/loader.rs)
+and [authenticated reservation](../verification/aeneas/RelrHintFaults.lean).
 
 - **S** covers silent output errors, invalid ownership, incomplete
   initialization and publication of stale state. **A** covers important
@@ -1373,7 +1374,7 @@ the fraction of all bugs ruled out.
 | ELF5 | S | Sufficient | [aarch64-memtag::encode_descriptors](../crates/bald-aarch64-memtag/src/lib.rs#L106) | [restart_discards_partial_fast_path](../crates/bald-aarch64-memtag/src/proofs.rs#L66) · [late_restart_with_extended_fields_matches_fresh_bytes](../crates/bald-aarch64-memtag/src/proofs.rs#L173) | The restart harness substitutes a one-byte encoder. Repeat a late restart using actual multibyte descriptors, one duplicate and a distinct overlap. Compare bytes with a fresh sorted stream and reject overlaps. |
 | ELF6 | A | Sufficient | [arm-a8::scan](../crates/bald-arm-a8/src/lib.rs#L90) | [only_real_page_edge_branches](../crates/bald-arm-a8/src/proofs.rs#L37) · [page_edge_hits_follow_instruction_boundaries](../crates/bald-arm-a8/src/proofs.rs#L71) | Vary page residue and the width of the preceding instruction. A halfword at a page edge may be the tail of a wide instruction. Compare hits with a width-aware walk for both endian modes and a truncated final halfword. |
 | ELF7 | A | Open | [veneer-bins::between](../crates/bald-veneer-bins/src/lib.rs#L289) | — | With two bin boundaries and three calls, compare with a linear filter on overlapping bins for nonempty queries. Include equal offsets and the upper boundary. Allow extra calls from the boundary bins but never omit a call inside the requested interval. |
-| ELF8 | A | Sufficient | [aarch64-auth-relr::next_hints](../crates/bald-aarch64-auth-relr/src/lib.rs#L26) | [partition_and_reservation_converge_or_fall_back](../crates/bald-aarch64-auth-relr/src/proofs.rs#L2) | Two successive arbitrary-width reservation decisions. Shrinking the packed count forces permanent fallback and zero reservation. Check exact settlement and a rebound. |
+| ELF8 | A | Lean | [aarch64-auth-relr::next_hints](../crates/bald-aarch64-auth-relr/src/lib.rs#L26) | [reservationRebound](../verification/aeneas/RelrAuthRetry.lean#L55) | Two successive arbitrary-width reservation decisions. Shrinking the packed count forces permanent fallback and zero reservation. Check exact settlement and a rebound. |
 | ELF9 | A | Sufficient | [elf-loongarch::merge_eflags](../crates/bald-elf-loongarch/src/lib.rs#L159) | [flags_require_consensus](../crates/bald-elf-loongarch/src/proofs.rs#L18) | For three arbitrary words in both orders check unknown bits and pairwise ABI agreement. Valid inputs preserve the union of version and modifier bits. |
 | ELF10 | A | Sufficient | [arm-a8::encode](../crates/bald-arm-a8/src/lib.rs#L136) | [thumb_branch_roundtrip](../crates/bald-arm-a8/src/proofs.rs#L3) | Round trip the selected Thumb branch forms for legal conditions and aligned addresses in both byte orders. Require exact signed reach including the BLX PC rule. |
 

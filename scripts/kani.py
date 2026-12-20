@@ -78,7 +78,7 @@ def mutation_groups(cases):
 # These short suites leave most of Kani's workers idle on their own.
 # Keep heavy suites and crates with custom verifier flags isolated.
 SHARED_RUN = {
-    "bald-aarch64-auth-relr", "bald-aarch64-encoding", "bald-aarch64-got-relax", "bald-args-brackets",
+    "bald-aarch64-encoding", "bald-aarch64-got-relax", "bald-args-brackets",
     "bald-args-output-mode", "bald-arm-a8", "bald-binary-write", "bald-bumpalloc-classes",
     "bald-codeview-reindex", "bald-elf-arm-pc", "bald-elf-error-policy", "bald-elf-incr-route",
     "bald-elf-loongarch", "bald-elf-replace-budget", "bald-elf-replace-first", "bald-elf-replace-reloc-aarch64",

@@ -1,26 +1,19 @@
-//! ELF64 little-endian program headers and dynamic tags at the boundary
-//! between a published file and the next incremental RELR read.
-#![cfg(kani)]
+//! Check pointer identity and exercise the full parser alongside the
+//! extracted ELF64 byte and offset proofs in verification/aeneas.
+use bald_elf_replace_elf::{Dyn, Elf, Segment, span, u64_at};
+use bald_elf_replace_image::Dynamic;
+use bald_elf_types::{DT_RELR, DT_RELRSZ, PT_LOAD};
 
-use bald_elf_replace_elf::{Elf, Segment};
-use bald_elf_types::PT_LOAD;
-
-fn segment() -> Segment {
-    Segment {
-        kind: kani::any(),
-        offset: kani::any(),
-        vaddr: kani::any(),
-        filesz: kani::any(),
-        memsz: kani::any(),
-        ..Segment::default()
-    }
+fn load(offset: u64, vaddr: u64) -> Segment {
+    Segment { kind: PT_LOAD, flags: 6, offset, vaddr, filesz: 16, memsz: 24, align: 8 }
 }
 
-fn headers(a: Segment, b: Segment) -> [u8; 176] {
-    let mut file = [0; 176];
-    file[..6].copy_from_slice(b"\x7fELF\x02\x01");
+fn headers(a: Segment, b: Segment) -> [u8; 216] {
+    let mut file = [0; 216];
+    file[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
     file[16] = 3;
     file[18] = 62;
+    file[20] = 1;
     file[32] = 64;
     file[52] = 64;
     file[54] = 56;
@@ -30,179 +23,57 @@ fn headers(a: Segment, b: Segment) -> [u8; 176] {
     file
 }
 
-// The mathematical sum can exceed 64 bits. Saturating the exclusive
-// end excludes the last possible address even in a malformed segment.
-fn hit(s: Segment, p: u64) -> bool {
-    s.kind == 1 && p >= s.vaddr && p < u64::MAX && p - s.vaddr < s.filesz
-}
-
-#[kani::proof]
-#[kani::unwind(5)]
-fn reparsed_load_headers_use_the_first_file_backed_match() {
-    let (a, b, p) = (segment(), segment(), kani::any());
-    let file = headers(a, b);
-    let elf = Elf::observed_pair(&file).unwrap();
-    let selected = if hit(a, p) {
-        Some(a)
-    } else if hit(b, p) {
-        Some(b)
-    } else {
-        None
-    };
-    let expected = selected.map(|s| {
-        let at = u128::from(s.offset) + u128::from(p - s.vaddr);
-        kani::assume(at <= u128::from(u64::MAX));
-        at as u64
-    });
-    let mapped = elf.offset_of(p);
-    assert!(mapped == expected);
-    kani::cover!(hit(a, p) && hit(b, p) && a.offset != b.offset, "overlapping loads");
-    kani::cover!(!hit(a, p) && hit(b, p) && a.kind != PT_LOAD, "skip a non-load header");
-    kani::cover!(p == u64::MAX && a.vaddr.checked_add(a.filesz).is_none() && a.kind == PT_LOAD, "saturated end");
-    kani::cover!(p > 1 << 32 && mapped == Some(u64::MAX), "highest representable file offset");
-}
-
-// These conditions match Mapping.well. The length describes the file
-// whose program headers were read, without allocating its entire payload.
-fn load(size: u64) -> Segment {
-    let s = Segment { kind: PT_LOAD, ..segment() };
-    kani::assume(s.filesz <= s.memsz && s.vaddr.checked_add(s.memsz).is_some());
-    kani::assume(s.offset.checked_add(s.filesz).is_some_and(|end| end <= size));
-    s
-}
-
-fn pair(size: u64) -> (Segment, Segment) {
-    let (a, b) = (load(size), load(size));
-    kani::assume(a.vaddr + a.memsz <= b.vaddr || b.vaddr + b.memsz <= a.vaddr);
-    kani::assume(a.offset + a.filesz <= b.offset || b.offset + b.filesz <= a.offset);
-    (a, b)
-}
-
-// Any nonempty certified range (a table or application field). The
-// caller must separately map the first byte even for a zero-length table.
-fn extent(s: Segment) -> (u64, u64) {
-    let (p, n): (u64, u64) = kani::any();
-    kani::assume(p >= s.vaddr && n > 0);
-    kani::assume(u128::from(p) + u128::from(n) <= u128::from(s.vaddr + s.filesz));
-    (p, n)
-}
-
-#[kani::proof]
-#[kani::unwind(5)]
-fn every_certified_table_byte_maps_contiguously_and_excludes_bss() {
-    let size = kani::any();
-    let (a, b) = pair(size);
-    let file = headers(a, b);
-    let elf = Elf::observed_pair(&file).unwrap();
-    let s = if kani::any() { a } else { b };
-    let (p, n) = extent(s);
-    let j: u64 = kani::any();
-    kani::assume(j < n);
-    let start = elf.offset_of(p).unwrap();
-    assert!(start == s.offset + (p - s.vaddr));
-    assert!(start + n <= size);
-    assert!(elf.offset_of(p + j) == Some(start + j));
-    if s.filesz < s.memsz {
-        let tail: u64 = kani::any();
-        kani::assume(s.filesz <= tail && tail < s.memsz);
-        assert!(elf.offset_of(s.vaddr + tail).is_none());
-        kani::cover!(tail == s.filesz && n == 8 && p + n == s.vaddr + tail, "field ends at first BSS byte");
+#[test]
+fn first_loaded_byte_selects_the_original_file_slice() {
+    let a = load(176, 0x1000);
+    let b = load(200, 0x2000);
+    let image = headers(a, b);
+    let elf = Elf::parse(&image).unwrap();
+    assert_eq!(elf.segments, [a, b]);
+    assert_eq!(u64_at(&image, 64 + 24), Some(a.vaddr));
+    assert_eq!(u64_at(&image, 120 + 24), Some(b.vaddr));
+    let read = |vaddr, len| elf.offset_of(vaddr).and_then(|at| span(elf.data, at, len));
+    for seg in [a, b] {
+        for i in 0..seg.filesz {
+            let at = (seg.offset + i) as usize;
+            for len in [0, 1, 8, seg.filesz - i, u64::MAX] {
+                let got = read(seg.vaddr + i, len);
+                if len <= (image.len() - at) as u64 {
+                    let view = got.unwrap();
+                    assert_eq!(view.len() as u64, len);
+                    assert_eq!(view.as_ptr(), image[at..].as_ptr());
+                } else {
+                    assert!(got.is_none());
+                }
+            }
+        }
+        for i in seg.filesz..seg.memsz {
+            assert!(read(seg.vaddr + i, 0).is_none());
+        }
     }
-    kani::cover!(s == b && j > 1 << 32 && j + 1 == n, "last byte beyond four GiB");
-    kani::cover!(start + n == size && size == u64::MAX, "maximal file size");
-    kani::cover!(s == a && s.vaddr > b.vaddr && start < b.offset, "reverse virtual and file order");
 }
 
-// Two certified ranges can live in either order in one segment or in
-// different segments. A write to one cannot touch the other in the file.
-#[kani::proof]
-#[kani::unwind(5)]
-fn disjoint_application_and_table_extents_do_not_alias_in_the_file() {
-    let (a, b) = pair(kani::any());
-    let file = headers(a, b);
-    let elf = Elf::observed_pair(&file).unwrap();
-    let (p, n) = extent(a);
-    let same: bool = kani::any();
-    let (q, m) = extent(if same { a } else { b });
-    kani::assume(p + n <= q || q + m <= p);
-    let x = elf.offset_of(p).unwrap();
-    let y = elf.offset_of(q).unwrap();
-    assert!(x + n <= y || y + m <= x);
-    kani::cover!(same && n == 8 && m == 16 && x + n == y, "adjacent application field and table");
-    kani::cover!(!same && n == 8 && x > y && p < q, "opposite segment order");
-    kani::cover!(!same && x + n == y && p + n == q, "adjacent loads");
-    kani::cover!(same && y + m == x && m > 65535, "long preceding table");
+#[test]
+fn overlapping_loads_and_saturated_end() {
+    let a = load(176, u64::MAX - 8);
+    let image = headers(a, load(200, a.vaddr));
+    let elf = Elf::parse(&image).unwrap();
+    assert_eq!(elf.offset_of(a.vaddr), Some(176));
+    assert_eq!(elf.offset_of(u64::MAX - 1), Some(183));
+    assert_eq!(elf.offset_of(u64::MAX), None);
 }
 
-// The incremental reader calls span on the translated first byte.
-// This checks the whole *file* extent, not the segment extent. Keep
-// both facts explicit so that neither is silently used for the other.
-#[kani::proof]
-#[kani::unwind(5)]
-fn translated_table_read_needs_both_file_and_segment_bounds() {
-    let size = 176;
-    let s = load(size);
-    let file = headers(s, Segment::default());
-    let elf = Elf::observed_pair(&file).unwrap();
-    let (p, n): (u64, u64) = kani::any();
-    let table = elf.offset_of(p).and_then(|at| bald_elf_replace_elf::span(elf.data, at, n));
-    let mapped = hit(s, p);
-    let offset = if mapped { s.offset + (p - s.vaddr) } else { 0 };
-    let fits = mapped && u128::from(offset) + u128::from(n) <= u128::from(size);
-    assert!(table.is_some() == fits);
-    let certified = mapped && u128::from(p) + u128::from(n) <= u128::from(s.vaddr + s.filesz);
-    assert!(!certified || fits);
-    if let Some(bytes) = table {
-        assert!(bytes.len() as u64 == n);
-        assert!(bytes.as_ptr() == file[offset as usize..].as_ptr());
+#[test]
+fn repeated_tags_keep_the_first_destination_above_four_gib() {
+    for (first, last) in [(DT_RELR, DT_RELRSZ), (DT_RELRSZ, DT_RELR)] {
+        let start = u64::MAX - 48;
+        let row = |tag, value| Dyn { tag, value };
+        let first = first as u64;
+        let last = last as u64;
+        let d = Dynamic {
+            entries: vec![(start, row(first, 1)), (start + 16, row(first, 2)), (start + 32, row(last, 3))],
+        };
+        assert_eq!(d.get(first), Some((start, 1)));
+        assert_eq!(d.get(last), Some((start + 32, 3)));
     }
-    kani::cover!(fits && !certified && n == 8, "word crosses file-backed segment end");
-    kani::cover!(mapped && !fits && n == 8, "mapped start but short file");
-    kani::cover!(mapped && n == u64::MAX && offset > 1, "64-bit file end overflow");
-    kani::cover!(certified && n == 0, "empty table at mapped start");
-    kani::cover!(!mapped && n == 0, "no starting byte even for empty table");
-}
-
-// A pair of existing dynamic destinations in either order, with an
-// unrelated or repeated record in between. Read the individual words
-// with the same little-endian readers used by Image::parse.
-#[kani::proof]
-#[kani::unwind(5)]
-fn dynamic_lookup_preserves_the_first_relocation_destinations() {
-    use bald_elf_replace_elf::{Dyn, u64_at};
-    use bald_elf_replace_image::Dynamic;
-    use bald_elf_types::{DT_RELR, DT_RELRSZ};
-    let (addr, size) = (DT_RELR as u64, DT_RELRSZ as u64);
-    let start: u64 = kani::any();
-    kani::assume(start <= u64::MAX - 48);
-    let (a, b, c, tag): (u64, u64, u64, u64) = kani::any();
-    kani::assume(tag != 0 && tag != 0x6000000f && tag != 0x60000011);
-    let (first, last) = if kani::any() { (addr, size) } else { (size, addr) };
-    let row = |i: u64, t: u64, v: u64| {
-        let mut bytes = [0; 16];
-        bytes[..8].copy_from_slice(&t.to_le_bytes());
-        bytes[8..].copy_from_slice(&v.to_le_bytes());
-        (start + 16 * i, Dyn { tag: u64_at(&bytes, 0).unwrap(), value: u64_at(&bytes, 8).unwrap() })
-    };
-    let dynamic = Dynamic { entries: vec![row(0, first, a), row(1, tag, b), row(2, last, c)] };
-    let address = if first == addr {
-        Some((start, a))
-    } else if tag == addr {
-        Some((start + 16, b))
-    } else {
-        Some((start + 32, c))
-    };
-    let extent = if first == size {
-        Some((start, a))
-    } else if tag == size {
-        Some((start + 16, b))
-    } else {
-        Some((start + 32, c))
-    };
-    assert!(dynamic.get(addr) == address);
-    assert!(dynamic.get(size) == extent);
-    kani::cover!(first == addr && tag == addr && a != b, "duplicate address");
-    kani::cover!(first == size && tag == size && a != b, "duplicate size");
-    kani::cover!(start > 1 << 32 && tag != size && tag != addr, "high file offset");
-    kani::cover!(start == u64::MAX - 48 && tag == last, "last complete entry");
 }

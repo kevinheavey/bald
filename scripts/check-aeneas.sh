@@ -538,10 +538,11 @@ backend() {
         --start-from bald_aarch64_auth_relr::State::reserve --start-from bald_aarch64_auth_relr::State::next_hints \
         --include bald_aarch64_auth_relr --include bald_pauth_data --include bald_aarch64_pauth \
         --include bald_elf_abi --include bald_layout_merge_types --include bald_input_types --include bald_indexed_ids
-    cp "$v/DynBackendAuthMir.lean" "$src/DynAuthRefines.lean" .
-    modules=(Auth DynBackendAuthMir DynAuthRefines)
+    cp "$v/DynBackendAuthMir.lean" "$src"/{DynAuthHints,DynAuthRefines,RelrAuthRetry}.lean .
+    modules=(Auth DynBackendAuthMir DynAuthHints DynAuthRefines RelrAuthRetry)
     ns=Relr.Dynamic.Backend.Auth.Extracted
     audit_modules "$ns" packable data got reserve next
+    grep -Fxq "'Relr.Extracted.reservationRebound' depends on axioms: [propext, Classical.choice, Quot.sound]" "$ns.log"
     grep -Fxq "'$ns.active' depends on axioms: [propext, Quot.sound]" "$ns.log"
 }
 

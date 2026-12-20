@@ -116,7 +116,27 @@ following padding word pushes the cursor past the limit.
 reader takes the first `DT_RELR` and `DT_RELRSZ` rows and keeps their
 row offsets. It maps the first byte through the first matching
 `PT_LOAD` and checks the whole requested span against the file.
-Each load segment must satisfy `offset + filesz ≤ 2^64`.
+For the general reader, `offset + filesz ≤ 2^64` on every load
+suffices. For a single address, only the first selected offset must fit.
+
+[RelrLoadMap](../verification/aeneas/RelrLoadMap.lean) proves X178–X181
+starting with the file bytes. Overlapping loads and saturating virtual
+ends are allowed for first-match translation. A successful span returns
+exactly the requested bytes. Even an empty span needs a mapped starting
+byte. A read may cross the end of a load if it fits in the file.
+For well-formed, separated loads the stronger range certificate gives a
+contiguous translation for every byte, excludes zero-fill tails and keeps
+disjoint virtual ranges separate in the file.
+[RelrSegment](../verification/aeneas/RelrSegment.lean) checks all 56 bytes
+of each emitted header, including the physical address field. Given two
+such headers at offsets 64 and 120, [emittedPair](../verification/aeneas/RelrLoadPair.lean)
+predicts the next translation directly from the original segments.
+[RelrDestinations](../verification/aeneas/RelrDestinations.lean) proves X182
+for arbitrary dynamic keys, offsets and duplicate counts. It handles both
+an existing vector of entries and a fresh scan of the file under the
+bounds of the cold reader. The [native tests](../crates/bald-elf-replace-image/tests/relr_mapping.rs)
+exercise the full parser and verify pointer identity, which the slice
+model erases.
 
 [tableLookup](../verification/aeneas/RelrImage.lean) combines these
 lookups with `decodeExact`. Missing either tag means no table. An

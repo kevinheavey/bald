@@ -63,7 +63,7 @@ theorem programEq (s : Slice Std.U8) (ph : HeaderRoom s) :
   rw [fieldEq _ p 4 (by omega), fieldEq _ (p+8) 8 (by omega), fieldEq _ (p+16) 8 (by omega),
     fieldEq _ (p+32) 8 (by omega), fieldEq _ (p+40) 8 (by omega)]
 
-private theorem coversEq (addr : Std.U64) (s : Segment) :
+theorem coversEq (addr : Std.U64) (s : Segment) :
     Mapping.hit addr.val (project s) = covers addr s := by
   have sat : (core.num.U64.saturating_add s.vaddr s.filesz).val =
       min (s.vaddr.val + s.filesz.val) Mapping.limit := by
@@ -76,8 +76,8 @@ private theorem coversEq (addr : Std.U64) (s : Segment) :
   simp only [project, kind, ← sat]
   split_ifs <;> simp_all
 
-theorem mapEq (ss : List Segment) (addr : Std.U64)
-    (fits : ∀ x ∈ ss, x.kind = 1#u32 → x.offset.val + x.filesz.val ≤ 2^64) :
+theorem mapAtEq (ss : List Segment) (addr : Std.U64)
+    (fits : OffsetRoom ss addr) :
     Mapping.offsetOf (ss.map project) addr.val =
       (ss.find? (covers addr)).map fun x => x.offset.val + (addr.val - x.vaddr.val) := by
   have pred : Mapping.hit addr.val ∘ project = covers addr := funext (coversEq addr)
@@ -85,12 +85,14 @@ theorem mapEq (ss : List Segment) (addr : Std.U64)
   cases h : ss.find? (covers addr) with
   | none => rfl
   | some x =>
-    have hit := List.find?_some h
-    rw [← coversEq, Mapping.hit, decide_eq_true_eq] at hit
-    simp only [project, Nat.lt_min] at hit
-    have kind : x.kind = 1#u32 := UScalar.val_eq_imp _ _ hit.1
-    have bound := fits x (List.mem_of_find?_eq_some h) kind
+    have bound := fits x h
     simp only [Option.map_some, Mapping.translate, project]
     rw [Nat.mod_eq_of_lt (by unfold Mapping.limit; omega)]
+
+theorem mapEq (ss : List Segment) (addr : Std.U64)
+    (fits : ∀ x ∈ ss, x.kind = 1#u32 → x.offset.val + x.filesz.val ≤ 2^64) :
+    Mapping.offsetOf (ss.map project) addr.val =
+      (ss.find? (covers addr)).map fun x => x.offset.val + (addr.val - x.vaddr.val) := by
+  exact mapAtEq ss addr (roomOfBounds ss addr fits)
 
 end Relr.Extracted.Reader

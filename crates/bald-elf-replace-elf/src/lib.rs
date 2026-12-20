@@ -687,6 +687,3 @@ impl<'a> Elf<'a> {
             .map(|s| s.offset + (vaddr - s.vaddr))
     }
 }
-
-#[cfg(kani)]
-mod load_proofs;

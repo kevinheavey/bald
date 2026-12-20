@@ -13,7 +13,7 @@ def wire (r : Rela) : List Nat :=
 
 set_option linter.unusedTactic false in
 set_option linter.unreachableTactic false in
-@[step] private theorem putUnsigned (s : Slice Std.U8) (p : Std.Usize) (v : Std.U64)
+@[step] theorem putUnsigned (s : Slice Std.U8) (p : Std.Usize) (v : Std.U64)
     (room : p.val + 8 ≤ s.val.length) :
     put_unsigned s p v ⦃ b => b = s.setSlice! p.val (core.num.U64.to_le_bytes v).val ⦄ := by
   unfold put_unsigned

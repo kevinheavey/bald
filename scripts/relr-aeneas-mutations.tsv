@@ -3,6 +3,8 @@ X01	relr_writer	if index < self.count { word(index) } else { 1 }	if index < self
 X02	relr_writer	&word.to_le_bytes()[..size]	&word.to_le_bytes()[8 - size..]	some [120,86,52,18]	some [0,0,0,0]
 X04	layout	*hint = available.max(needed);	*hint = needed;	some (.retry 24)	some (.retry 16)
 X05	layout	Some(SettledTable(words))	(count != 0).then_some(SettledTable(words))	some (.ready 8 (some []))	some (.ready 8 none)
+X10	auth	self.fallback || packed < self.packed	packed < self.packed	some (true,true)	some (false,false)
+X11	encoder/auth.rs	encoded & 0xffff_ffff_0000_0000	encoded & 0x7fff_ffff_0000_0000	some 128	some 0
 X68	layout	if other_sizes_fit { RelrPass::Ready(words) }	if true || other_sizes_fit { RelrPass::Ready(words) }	some (.retry 16)	some (.ready 16 (some [4096, 3]))
 X76	flip	field[..N].copy_from_slice(&word);	field[..N].copy_from_slice(&[0; N]);	some [4,3,2,1,5]	some [0,0,0,0,5]
 X77	encoder/decode.rs	Some(self.base + 8 * u64::from(slot))	Some(self.base + 4 * u64::from(slot))	some 4104	some 4100
@@ -13,5 +15,11 @@ X129	encoder/decode.rs	r_addend: i64::from_le(row.r_addend),	r_addend: i64::from
 X130	encoder/decode.rs	record.addend.to_le_bytes().to_vec()	(record.addend & !255).to_le_bytes().to_vec()	some [1,0,0,0,0,0,0,0]	some [0,0,0,0,0,0,0,0]
 X131	encoder/decode.rs	record.kind == relative && record.sym == 0 && record.offset & 1 == 0	record.kind == relative && record.offset & 1 == 0	some false	some true
 X132	encoder/decode.rs	(used <= self.capacity).then_some(Self { used, ..self })	(used < self.capacity).then_some(Self { used, ..self })	some true	some false
+X178	encoder/decode.rs	.find(|s| s.kind == bald_elf_types::PT_LOAD	.rfind(|s| s.kind == bald_elf_types::PT_LOAD	some 100	some 200
+X179	encoder/decode.rs	filesz: u64_at(data, at + 32)?,	filesz: u64_at(data, at + 40)?,	some 16	some 24
+X180	encoder/decode.rs	s.offset + (vaddr - s.vaddr)	s.offset + ((vaddr - s.vaddr) & !8)	some 108	some 100
+X181	encoder/decode.rs	data.get(start..start.checked_add(usize::try_from(len).ok()?)?)	data.get(start..start.checked_add(usize::try_from(len).ok()?)?.min(data.len()))	some none	some (some 2)
+X182	encoder/decode.rs	.find(|(_, entry)| entry.tag == tag)	.rfind(|(_, entry)| entry.tag == tag)	some 32	some 48
 ELF1	encoder/window.rs	const SLOTS: u64 = WORD * 8 - 1;	const SLOTS: u64 = WORD * 8;	some [0,3,3]	some [0,4294967299]
 ELF2	encoder/lib.rs	distance >= 63 * 8 || !distance.is_multiple_of(8)	distance >= 63 * 8	some [0,3,10]	some [0,3]
+ELF8	auth	packed < self.packed	packed <= self.packed	some (false,true)	some (true,false)

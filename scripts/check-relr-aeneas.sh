@@ -31,7 +31,8 @@ trap 'rm -r -- "$out"' EXIT
 cd "$out"
 export LEAN_PATH="$out"
 init_mods=(RelrCodec RelrStoreCore RelrHistory RelrPublished RelrScan RelrDecodeBounds RelrMapping RelrReaderSpec
-    RelrStoreReads RelrDualCompact RelrSparseBytes RelrSparseIndices RelrSparsePlan)
+    RelrStoreReads RelrDualCompact RelrSparseBytes RelrSparseIndices RelrSparsePlan
+    DynTargets DynWireMir DynBackendMir DynBackendAuthMir)
 for mod in "${init_mods[@]}"; do
     cp "$root/verification/$mod.lean" .
 done
@@ -184,6 +185,15 @@ RS
         echo "fn put_$ty(b: &mut [u8], at: usize, v: ${scalar}64) {"
         echo "$body }"
     done
+
+    echo 'impl Segment {'
+    sed -n '/^    pub fn encode(self) -> \[u8; SEGMENT_SIZE\]/,/^    }/p' "$elf" |
+        sed 's/Le::put_at::<u64>/put_unsigned/g;s/Le::put_at::<u32>/put_header/g'
+    echo '}'
+    echo 'fn put_header(b: &mut [u8], at: usize, v: u32) {'
+    sed -n '/^    fn put_at<T: Int>(/,/^    }$/p' "$endian" |
+        sed '1d;$d;s/^ *//;s/T::SIZE/4/g;s/v.to_bytes(Self::ENDIAN).as_ref()/\&v.to_le_bytes()/g'
+    echo '}'
 
     tables="$root/crates/bald-elf-replace-tables/src"
     # The in-place writer and its two macros, cut from the crate root so the
@@ -477,11 +487,25 @@ RS
 cp -R "$root/crates/bald-elf-relr/src" encoder
 mv decode.rs encoder/decode.rs
 printf '\nextern crate self as bald_elf_relr;\npub mod decode;\n' >> encoder/lib.rs
+bash "$root/scripts/extract-aeneas-relr-auth.sh" "$root" > encoder/auth.rs
+
+# Use the module paths of the workspace extraction. Only the identity
+# of the allocated section is abstract. The theorem is also checked
+# against the workspace dependencies by check-aeneas.sh.
+{
+    echo 'pub mod bald_layout_merge_types { pub struct OutputSectionId(pub u32); }'
+    echo 'pub mod bald_aarch64_auth_relr {'
+    sed -e 's/^use bald_layout_merge_types/use crate::bald_layout_merge_types/' \
+        -e '/^#\[derive/d' -e '/^\/\/\/ Authenticated RELR reserves/,$d' \
+        "$root/crates/bald-aarch64-auth-relr/src/lib.rs"
+    echo '}'
+} > auth.rs
 
 extract() {
-    local crate=$1 module=$2 source=${3:-$out}
+    local crate=$1 module=$2 source=${3:-$out} name=$1
+    if [[ $crate == auth ]]; then name=bald_aarch64_pauth_got; fi
     "$fork/charon/bin/charon" rustc --preset=aeneas --dest-file "$PWD/$crate.llbc" -- \
-        --crate-name "$crate" --crate-type lib --edition 2024 -A dead_code -C overflow-checks="$mode" \
+        --crate-name "$name" --crate-type lib --edition 2024 -A dead_code -C overflow-checks="$mode" \
         "$source/$crate.rs"
     "$fork/bin/aeneas" -backend lean -sequential -no-progress-bar -abort-on-error "$crate.llbc"
     if grep -nE '^(axiom|opaque) ' "$module.lean"; then
@@ -508,6 +532,13 @@ translate_rows() {
         --start-from crate::decode::Area::with_used
 }
 
+translate_maps() {
+    translate_encoder "$1" --start-from crate::decode::Segment::read \
+        --start-from crate::decode::Segment::encode --start-from crate::decode::Elf::offset_of \
+        --start-from crate::decode::span --start-from crate::decode::Dynamic::get \
+        --start-from crate::decode::Tags::read --start-from crate::decode::u16_at
+}
+
 compile_encoder() {
     local module
     for module in Types Funs; do
@@ -523,19 +554,42 @@ check_axioms() {
     }
 }
 
+# Keep the mutable slice iterator used by the AUTH writer separate
+# from the reader's shared iterator searches. Both slices use the same
+# production encoder and the same byte order and integer operations.
+translate_patch() {
+    cp -R "$1" sites
+    echo 'pub mod auth;' >> sites/lib.rs
+    translate_encoder "$PWD/sites" --start-from crate::auth
+    compile_encoder
+}
+
+# Recompile the patch prerequisites against the isolated translation.
+# No proof built with the clean mask should supply the mutant's store.
+compile_patch() {
+    local mod
+    translate_patch "$1"
+    for mod in RelrAuthSites RelrAuthStore RelrAuthPayload; do
+        cp "$root/verification/aeneas/$mod.lean" .
+        "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean"
+    done
+}
+
 # A mutant must compile, exhibit the specific wrong result and break a
 # proof that passed on the clean translation. Never edit the working tree.
 check_faults() {
     local catalog="$root/scripts/relr-aeneas-mutations.tsv" baseline=$PWD
     local id crate before after clean mutant module proof lemma lines ids source
     ids=$(awk -F '\t' 'NR > 1 { if (NF != 6 || $5 == $6) exit 1; print $1 }' "$catalog")
-    if [[ $ids != $'X01\nX02\nX04\nX05\nX68\nX76\nX77\nX78\nX79\nX80\nX129\nX130\nX131\nX132\nELF1\nELF2' ]]; then
+    if [[ $ids != $'X01\nX02\nX04\nX05\nX10\nX11\nX68\nX76\nX77\nX78\nX79\nX80\nX129\nX130\nX131\nX132\nX178\nX179\nX180\nX181\nX182\nELF1\nELF2\nELF8' ]]; then
         echo "Missing or unexpected RELR mutation in $catalog" >&2
         exit 1
     fi
-    echo 'import RelrRowFaults' > Baseline.lean
+    echo 'import RelrHintFaults' > Baseline.lean
+    echo 'import RelrMapFaults' >> Baseline.lean
+    echo 'import RelrRowFaults' >> Baseline.lean
     cat "$root/verification/aeneas/RelrFaults.lean" >> Baseline.lean
-    awk -F '\t' 'NR > 1 { print "#guard " $1 " == " $5 }' "$catalog" >> Baseline.lean
+    awk -F '\t' 'NR > 1 && $1 != "X11" { print "#guard " $1 " == " $5 }' "$catalog" >> Baseline.lean
     "$lean" -DwarningAsError=true Baseline.lean
     # Check the isolated row translation too. A missing definition or
     # different generated name in this slice must fail on the clean Rust.
@@ -547,15 +601,29 @@ check_faults() {
         compile_encoder
         "$lean" -DwarningAsError=true "$baseline/RelrRowPrimitives.lean"
         cp "$baseline/RelrRowFaults.lean" Rows.lean
-        awk -F '\t' '$2 == "encoder/decode.rs" && $1 != "X77" { print "#guard " $1 " == " $5 }' \
+        awk -F '\t' '$1 == "X79" || ($1 >= "X129" && $1 <= "X132") { print "#guard " $1 " == " $5 }' \
             "$catalog" >> Rows.lean
         "$lean" -DwarningAsError=true Rows.lean
+    )
+    (
+        mkdir maps
+        cd maps
+        export LEAN_PATH="$PWD:$baseline:$out:$libs"
+        translate_maps "$out/encoder"
+        compile_encoder
+        "$lean" -DwarningAsError=true "$baseline/RelrFields.lean"
+        "$lean" -DwarningAsError=true "$baseline/RelrLookup.lean"
+        cp "$baseline/RelrMapFaults.lean" Maps.lean
+        awk -F '\t' '$1 >= "X178" && $1 <= "X182" { print "#guard " $1 " == " $5 }' \
+            "$catalog" >> Maps.lean
+        "$lean" -DwarningAsError=true Maps.lean
     )
     awk 'NR > 1' "$catalog" | while IFS=$'\t' read -r id crate before after clean mutant; do
         case "$crate" in
             layout) module=Layout; proof=RelrLayout; lemma=settlePayload ;;
             relr_writer) module=RelrWriter; proof=RelrWrite; lemma=emitBytes ;;
             flip) module=Flip; proof=RelrEndian; lemma=flipWord ;;
+            auth) module=Auth; proof=DynAuthHints; lemma=next ;;
             encoder/decode.rs)
                 proof=RelrRowPrimitives
                 case "$id" in
@@ -564,8 +632,13 @@ check_faults() {
                     X79|X130) lemma=packed ;;
                     X131) lemma=eligible ;;
                     X132) lemma=capacity ;;
+                    X178|X180) proof=RelrLookup; lemma=offsetOfAt ;;
+                    X179) proof=RelrFields; lemma=segmentRead ;;
+                    X181) proof=RelrLookup; lemma=spanSpec ;;
+                    X182) proof=RelrLookup; lemma=dynamicGet ;;
                     *) echo "Unknown decoder mutation $id" >&2; exit 1 ;;
                 esac ;;
+            encoder/auth.rs) proof=RelrAuthPatch; lemma=dataPatch ;;
             encoder/sites.rs) proof=RelrWindow; lemma=sort ;;
             encoder/window.rs) proof=RelrWindow; lemma=bitmap ;;
             encoder/lib.rs) proof=RelrAuthWindow; lemma=accept ;;
@@ -591,9 +664,14 @@ if text.count(before) != 1 or before == after:
     sys.exit(f"Stale or ambiguous edit in {source}: {before}")
 Path(source).write_text(text.replace(before, after))
 PYTHON
-        if [[ $crate == encoder/* ]]; then
+        if [[ $proof == RelrAuthPatch ]]; then
+            export LEAN_PATH="$PWD:$out:$libs"
+            compile_patch "$PWD/encoder"
+        elif [[ $crate == encoder/* ]]; then
             if [[ $proof == RelrRowPrimitives ]]; then
                 translate_rows "$PWD/encoder"
+            elif [[ $proof == RelrLookup || $proof == RelrFields ]]; then
+                translate_maps "$PWD/encoder"
             else
                 translate_encoder "$PWD/encoder" --start-from crate::encode --start-from crate::encode_auth \
                     --start-from crate::decode::decode
@@ -606,8 +684,14 @@ PYTHON
         else
             extract "$crate" "$module" "$PWD"
         fi
-        if [[ $proof == RelrRowPrimitives ]]; then
+        if [[ $proof == RelrAuthPatch ]]; then
+            cp "$root/verification/aeneas/RelrAuthFaults.lean" Counterexample.lean
+        elif [[ $proof == DynAuthHints ]]; then
+            cp "$root/verification/aeneas/RelrHintFaults.lean" Counterexample.lean
+        elif [[ $proof == RelrRowPrimitives ]]; then
             cp "$root/verification/aeneas/RelrRowFaults.lean" Counterexample.lean
+        elif [[ $proof == RelrLookup || $proof == RelrFields ]]; then
+            cp "$root/verification/aeneas/RelrMapFaults.lean" Counterexample.lean
         else
             cp "$root/verification/aeneas/RelrFaults.lean" Counterexample.lean
         fi
@@ -615,8 +699,10 @@ PYTHON
         "$lean" -DwarningAsError=true Counterexample.lean
         # Only an unsolved goal in the targeted theorem counts. Locate it
         # by declaration so harmless shifts in source lines are irrelevant.
-        lines=$(sed -nE "/^(private )?theorem $lemma /,/^$/=" "$baseline/$proof.lean" | paste -sd '|' -)
-        if "$lean" -DwarningAsError=true "$baseline/$proof.lean" > rejection.log 2>&1 ||
+        local proof_dir=$baseline
+        if [[ $proof == RelrAuthPatch ]]; then proof_dir=$baseline/patch; fi
+        lines=$(sed -nE "/^(private )?theorem $lemma /,/^$/=" "$proof_dir/$proof.lean" | paste -sd '|' -)
+        if "$lean" -DwarningAsError=true "$proof_dir/$proof.lean" > rejection.log 2>&1 ||
            ! grep -Eq "/$proof\.lean:($lines):[0-9]+: error: unsolved goals" rejection.log; then
             cat rejection.log >&2
             echo "Expected $id to leave an unproved goal in $proof.$lemma" >&2
@@ -636,6 +722,7 @@ check_mode() {
         extract layout Layout
         extract relr_writer RelrWriter
         extract flip Flip
+        extract auth Auth
     ) &
     aux_pid=$!
     translate_encoder "$out/encoder"
@@ -660,12 +747,33 @@ check_mode() {
         "$lean" -DwarningAsError=true -o "BaldElfRelr/$mod.olean" "BaldElfRelr/$mod.lean"
     done
     wait "$aux_pid"
-    : > audit.log
+    (
+        mkdir patch
+        cd patch
+        export LEAN_PATH="$PWD:$out:$libs"
+        translate_patch "$out/encoder"
+        local -a site_mods=(
+            RelrEncoderCommon RelrAuthWindow RelrAuth
+            RelrAuthFaults RelrAuthSites RelrAuthGather RelrAuthBalance RelrAuthPlan
+            RelrAuthStore RelrAuthPayload RelrAuthPatch RelrAuthSlots RelrAuthTable RelrAuthImage RelrAuthJoined
+        )
+        for mod in "${site_mods[@]}"; do
+            cp "$root/verification/aeneas/$mod.lean" .
+        done
+        python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs 2 --log audit.log \
+            --flag=-DwarningAsError=true "${site_mods[@]}"
+        echo 'import RelrAuthFaults' > Patch.lean
+        awk -F '\t' '$1 == "X11" { print "#guard X11 == " $5 }' \
+            "$root/scripts/relr-aeneas-mutations.tsv" >> Patch.lean
+        "$lean" -DwarningAsError=true Patch.lean
+    )
     local -a relr_mods=(
+        DynAuthHints RelrAuthRetry RelrHintFaults
         RelrWindow RelrEncoderCommon RelrEncode RelrAuthWindow RelrAuth RelrLoader RelrShape
         RelrLayout RelrSettlement RelrWrite RelrOctets RelrFile RelrPublish RelrPairs RelrLoad
         RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen RelrEndian RelrRanks
         RelrLookup RelrImage RelrCollect RelrRelatives
+        RelrMapFaults RelrLoadMap RelrDestinations RelrSegment RelrLoadPair
         RelrFields RelrHeaders RelrProgramBounds RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint
         RelrRowPrimitives RelrRowFaults RelrEditBytes RelrEditPublish RelrEditFinish RelrEditRoute RelrEditLoop RelrEdit RelrEditRestart
         RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay RelrBounds RelrIdentity
@@ -687,7 +795,15 @@ check_mode() {
     # Two check_mode processes run concurrently; two workers each use a four-core runner.
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs 2 --log audit.log \
         --flag=-DwarningAsError=true "${relr_mods[@]}"
-    for name in pending sort bitmap fillPairs fill encodeSites rejectOdd elf64Pair elf64Windows \
+    cat patch/audit.log >> audit.log
+    check_axioms Relr.Dynamic.Backend.Auth.Extracted.next
+    check_axioms Relr.Dynamic.Backend.Auth.Extracted.reserve
+    for name in reservationRebound pending sort bitmap fillPairs fill encodeSites rejectOdd elf64Pair elf64Windows \
+        AuthSites.dataPacks AuthSites.gotPacks AuthSites.residual AuthSites.gather AuthSites.evaluated \
+        AuthSites.partitionSize AuthSites.settle AuthSites.shrink AuthSites.retained AuthSites.agreement \
+        AuthSites.relayout AuthSites.shrinkForcesRela AuthSites.readWire AuthSites.borrow AuthSites.wordStore \
+        AuthSites.preserved AuthSites.dataPatch AuthSites.gotPatch AuthSites.filled AuthSites.tableSlots \
+        AuthSites.table AuthSites.reservedImage AuthSites.gotImage AuthSites.publishImage AuthSites.joined \
         Auth.accept Auth.fill Auth.advance Auth.encodeSites ordinaryLoader authLoader settleTable \
         settleAbsent settleReservation borrowedTable maximumTable emptyAfterRetry retryBitmap pairSection \
         writeStep writeAll admission skipped writeFile onePass publication readPublished settledLoader \
@@ -707,6 +823,9 @@ check_mode() {
         Changes.localEditEq Changes.putLazy Changes.slotEq Changes.retellEq Changes.Indices.buildEq Changes.rebuildEq \
         Directory.rowEq Directory.readEq Directory.findNamedEq Directory.pltEq \
         Directory.gatherEq Directory.locateEq Directory.complete \
+        Reader.offsetOfAt Reader.dynamicGet Reader.spanSpec Reader.segmentRead Reader.firstMapping \
+        Reader.contiguous Reader.excludesBss Reader.separateMappings Reader.fileExtent \
+        Reader.firstEntry Reader.reopenedTag Reader.encodeSegment Reader.headerRoundTrip Reader.emittedPair \
         Reader.shortSegment Reader.programBounds Reader.scanRows Reader.directoryExact Reader.reopenExact \
         Changes.checkExportsEq Changes.readRequestEq Changes.resolveEq Residual.serializeEq \
         Mixed.lookupEq Mixed.tagRoom Mixed.setTag Mixed.setMissing Mixed.sparseTags Mixed.fullTable Mixed.wholeTags \

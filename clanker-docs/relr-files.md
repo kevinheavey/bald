@@ -150,7 +150,7 @@ sections open.
 
 ## Reproduction and evidence
 
-Use Lean 4.36.0, the pinned Rust compiler and Kani 0.68.0. The image run
+Use Lean 4.36.0 and the [pinned Aeneas and Rust toolchains](relr-rust-encode.md). The image run
 needs x86-64 Linux with GNU as, GNU ld.bfd with i386 support, Python 3.10
 or newer, glibc's system interpreter and executable temporary storage
 supporting file leases. Set TMPDIR to a suitable filesystem when working
@@ -159,8 +159,8 @@ on OverlayFS. The Kani workflow runs the image check.
 ```sh
 scripts/check-relr-proof.sh
 scripts/check-relr-proof.sh --images
-python3 scripts/kani.py --parallel bald-elf-replace-elf bald-elf-replace-image bald-elf-replace-relr
-python3 scripts/kani-mutations.py --exact X171 X172 X173 X174 X175 X176 X177 X178 X179 X180 X181 X182 X183
+scripts/check-relr-aeneas.sh /path/to/aeneas
+cargo test --profile ci-test -p bald-elf-replace-image --test relr_mapping
 ```
 
 The first command builds the theorems, checks dependencies for unexpected
@@ -179,18 +179,19 @@ local runs covered the following.
 | System execution | 264 x86-64 images ran under the system interpreter. The 176 i386 images were checked from bytes without execution. |
 | [Image controls](../verification/relr_corrupt.py) | Both widths exercise load and tag corruption, missing or extra operations and incorrect addends. Section metadata can be removed. Altering an explicit RELA destination before loading is also accepted. |
 
-The [Kani catalog](kani-compositions.md) records the Rust boundaries and
-faults. Kani directly checks the shared sweep, chunk indexing, raw copies
-and representative mixed schedules. Header proofs use fixed record counts
-and production row readers. Allocation, arbitrary-length standard library
+[X178–X182](relr-rust-decode.md) now use the extracted program
+header and dynamic row readers with arbitrary record counts under the
+reader bounds. The [file extent proof](../verification/aeneas/RelrLoadMap.lean)
+shows both the exact returned bytes and the distinction between file and
+segment bounds. Native tests check the returned pointer. Allocation, arbitrary-length standard library
 sorting, actual Rayon execution and operating system I/O remain trusted.
 These proofs and replays give evidence for Rust correspondence at several
 interfaces. They do not translate the whole Rust program into Lean.
 
 ### Cost of proof hooks
 
-The writer shares its sweep, chunking, ordered iteration and checked copy
-with Kani. Relative to `8e91defa8d`, all disassembled instruction bytes in
+At the time of this comparison the writer shared its sweep, chunking,
+ordered iteration and checked copy with Kani. Relative to `8e91defa8d`, all disassembled instruction bytes in
 the optimized x86-64 replacement ELF object matched under Rust 1.100.0
 with one codegen unit and LTO disabled. A separate release ThinLTO driver
 combined 120,000 overlapping word writes and a 6 MiB isolated write into

@@ -1,4 +1,5 @@
-import RelrCursor
+import BaldElfRelr.Funs
+import RelrOctets
 
 /-! Fixed-width little-endian fields in the ELF64 header, program headers
 and dynamic rows. The bounds are on the file, before conversion to usize. -/
@@ -133,4 +134,5 @@ theorem segmentRead (s : Slice Std.U8) (pos : Std.Usize)
     a4, a8, a16, a32, a40, a48, ← vk,
     ← v4, ← v8, ← v16, ← v32, ← v40, ← v48, asScalar]
 
+#print axioms segmentRead
 end Relr.Extracted.Reader
