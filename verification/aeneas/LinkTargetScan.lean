@@ -115,14 +115,16 @@ theorem scan_bytes {a : Site} {k : Nat}
       Origin (r.regular ++ ms) p idx b f sec ∧ Rela b f sec pos ∧
       Reads b f (number b (pos+12) 4) s spelling ∧
       k = key (spelling.val.map UScalar.val) ∧ a.owner = p.block.id ∧
+      number b (pos+12) 4 < f.symbols.size ∧
+      a.offset = number b pos 8 ∧ kindOf (number b (pos+8) 4) = .ok a.kind ∧
       a.addend = signed64 (number b (pos+16) 8) ∧
       ∀ u : Use, s.shndx ≠ 65521#u32 → u.operand = operand (layout j) p.size a →
         u.context.pie = false → (u.kind = .size32 → u.context.lld = false) →
         u.buffer.val.length + 8 ≤ Std.Usize.max →
         Stores out (layout j) a (staticImage out spelling) s u := by
-  obtain ⟨ms,p,idx,b,f,sec,pos,s,spelling,archive,mem,origin,row,read,nm,owner,add,agree⟩ :=
+  obtain ⟨ms,p,idx,b,f,sec,pos,s,spelling,archive,mem,origin,row,read,nm,owner,valid,off,code,add,agree⟩ :=
     indexed_bytes ready file host fits live named ext
-  refine ⟨ms,p,idx,b,f,sec,pos,s,spelling,archive,mem,origin,row,read,nm,owner,add,?_⟩
+  refine ⟨ms,p,idx,b,f,sec,pos,s,spelling,archive,mem,origin,row,read,nm,owner,valid,off,code,add,?_⟩
   intro u ordinary
   exact agree (staticImage out spelling) u ordinary (unchanged ready file fits spelling)
 

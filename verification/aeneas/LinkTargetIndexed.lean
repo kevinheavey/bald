@@ -38,12 +38,14 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
       Origin (r.regular ++ ms) p idx b f sec ∧ Rela b f sec pos ∧
       Reads b f (number b (pos+12) 4) s spelling ∧
       k = key (spelling.val.map UScalar.val) ∧ a.owner = p.block.id ∧
+      number b (pos+12) 4 < f.symbols.size ∧
+      a.offset = number b pos 8 ∧ kindOf (number b (pos+8) 4) = .ok a.kind ∧
       a.addend = signed64 (number b (pos+16) 8) ∧
       ∀ (bindings : Query) (u : Use), let q := { bindings with key := spelling }
         s.shndx ≠ 65521#u32 → Unchanged j out q → u.operand = operand (layout j) p.size a →
         u.context.pie = false → (u.kind = .size32 → u.context.lld = false) →
         u.buffer.val.length + 8 ≤ Std.Usize.max → Stores out (layout j) a q s u := by
-  obtain ⟨ms,p,idx,b,f,sec,pos,archive,mem,src,real,sym,row,owner,_,_,nm,add,flags⟩ :=
+  obtain ⟨ms,p,idx,b,f,sec,pos,archive,mem,src,real,sym,row,owner,off,code,nm,add,flags⟩ :=
     site_origin ok live named
   have table := tables src.2.1
   obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
@@ -57,7 +59,7 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
   obtain ⟨s,spelling,read,same⟩ := read_row
     (host ms archive _ (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)) table row
   have query : k = key (spelling.val.map UScalar.val) := by rwa [same.spelling]
-  refine ⟨ms,p,idx,b,f,sec,pos,s,spelling,archive,mem,src,real,read,query,owner,add,?_⟩
+  refine ⟨ms,p,idx,b,f,sec,pos,s,spelling,archive,mem,src,real,read,query,owner,(Array.getElem?_eq_some_iff.mp row).choose,off,code,add,?_⟩
   intro bindings u q ordinary state args fixed mode small
   have contract := implements file (supported ok)
   obtain ⟨part,m,id,agree⟩ := image_agrees contract (supported ok) a k live named

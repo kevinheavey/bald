@@ -71,30 +71,6 @@ theorem sliceRow (s data : Bytes) (base size pos : Nat)
   simp only [Nat.add_zero] at first
   rw [readRow, readRow, first, fields 8 4 (by decide), fields 12 4 (by decide), fields 16 8 (by decide)]
 
-private theorem concatValue (xs ys : List Nat) :
-    value (xs ++ ys) = value xs + 256^xs.length * value ys := by
-  induction xs with
-  | nil => simp [value]
-  | cons x xs ih =>
-    simp only [List.cons_append, value, ih, List.length_cons, pow_succ]
-    ring
-
-private theorem info (s : Bytes) (p : Nat) (fits : p + 8 ≤ s.val.length) :
-    field s p 8 = field s p 4 + 2^32 * field s (p+4) 4 := by
-  have len : ((s.val.drop p).take 4).length = 4 := by simp; omega
-  unfold field
-  rw [show 8 = 4+4 by rfl, List.take_add, List.map_append, concatValue, List.length_map, len,
-    List.drop_drop]
-  rfl
-
-private theorem narrow (x : Std.U64) (h : x.val < 2^32) :
-    core.convert.num.TryFromU32U64.try_from x =
-      ok (.Ok (scalar x.val)) := by
-  unfold core.convert.num.TryFromU32U64.try_from core.num.tryFromUScalar
-  split
-  · rfl
-  · scalar_tac
-
 -- Only the unchecked build uses wrapping_shr.
 set_option linter.unusedSimpArgs false in
 private theorem symEq (r : RawRela) : r.sym = ok (scalar (r.r_info.val / 2^32)) := by
@@ -106,7 +82,7 @@ private theorem symEq (r : RawRela) : r.sym = ok (scalar (r.r_info.val / 2^32)) 
   have hi : r.r_info.val < 2^64 := r.r_info.bv.isLt
   have shift : (r.r_info >>> 32#i32 : Result Std.U64) = ok x := rfl
   have wrap : r.r_info.wrapping_shr (IScalar.hcast .U32 32#i32) = x := rfl
-  simp [RawRela.sym, lift, shift, wrap, narrow x (by omega), eq, core.result.Result.expect]
+  simp [RawRela.sym, lift, shift, wrap, narrow32 x (by omega), eq, core.result.Result.expect]
 
 private theorem typeEq (r : RawRela) : r.rtype = ok (scalar (r.r_info.val % 2^32)) := by
   let x := r.r_info &&& core.convert.num.FromU64U32.from core.num.U32.MAX
@@ -115,7 +91,7 @@ private theorem typeEq (r : RawRela) : r.rtype = ok (scalar (r.r_info.val % 2^32
     exact Nat.and_two_pow_sub_one_eq_mod _ _
   have h : x.val < 2^32 := by omega
   simp only [RawRela.rtype, lift, bind_ok]
-  rw [narrow x h, bind_ok, eq]
+  rw [narrow32 x h, bind_ok, eq]
   rfl
 
 private theorem rawEq (s : Bytes) (len : s.val.length = 24) :
@@ -125,7 +101,7 @@ private theorem rawEq (s : Bytes) (len : s.val.length = 24) :
   obtain ⟨add, ra, ha⟩ := read64 s 16#usize (by simp [len])
   simp at ho hi ha
   have first : field s 8 4 < 2^32 := fieldBound _ _ 4
-  have unpack : field s 8 8 = field s 8 4 + 2^32 * field s 12 4 := info s 8 (by omega)
+  have unpack : field s 8 8 = field s 8 4 + 2^32 * field s 12 4 := split64 s 8 (by omega)
   have kind : bits.val % 2^32 = field s 8 4 := by omega
   have sym : bits.val / 2^32 = field s 12 4 := by omega
   refine ⟨⟨off, bits, UScalar.hcast .I64 add⟩, ?_, ?_⟩

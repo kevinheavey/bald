@@ -21,19 +21,6 @@ theorem fieldEq (s : Slice Std.U8) (p n : Nat) (room : p + n ≤ s.val.length) :
   rw [field, readBytes _ _ _ room]
   rfl
 
-private theorem valueBound (xs : List Std.U8) :
-    value (xs.map UScalar.val) < 256 ^ xs.length := by
-  induction xs with
-  | nil => simp [value]
-  | cons a xs ih =>
-    have ha : a.val < 256 := UScalar.hmax a
-    rw [List.map_cons, value, List.length_cons, Nat.pow_succ]
-    omega
-
-theorem fieldBound (s : Slice Std.U8) (p n : Nat) : field s p n < 256^n := by
-  have h := valueBound ((s.val.drop p).take n)
-  exact lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) (List.length_take_le _ _))
-
 def project (s : Segment) : Mapping.Segment :=
   ⟨s.kind.val, s.offset.val, s.vaddr.val, s.filesz.val, s.memsz.val⟩
 

@@ -321,6 +321,28 @@ target_readers() {
     for m in Eligible/{Types,Funs}; do compile "$m.lean"; done
 }
 
+# Reuse the rustc layout from the full control pass. The focused job
+# only needs the ELF64 struct, with no control-flow functions.
+target_relocations() {
+    if [[ ! -f Control_bald_elf_abi.olean ]]; then
+        frontend --ullbc --start-from crate::Rela --dest-file "$out/rela_layout.ullbc" \
+            -- --locked -p bald-elf-abi --lib --no-default-features
+        "$aeneas" -backend lean -lean-control -control-layout Rela=bald_elf_abi::Rela \
+            -dest . rela_layout.ullbc
+        compile Control_bald_elf_abi.lean
+    fi
+    frontend --no-code-duplication --start-from crate::Rela::read --start-from crate::Rela::resolve \
+        --include bald_binary_read --include bald_elf_abi --dest-file "$out/rela_input.llbc" \
+        -- --locked -p bald-elf-replace-elf --lib --no-default-features
+    mkdir RelaInput
+    # The external POD model checks type equality for this instantiation.
+    "$aeneas" -backend lean -checks -no-progress-bar -sequential -abort-on-error \
+        -impl-namespace -strict-joins -split-files -dest RelaInput rela_input.llbc
+    cp "$src/RelaInput/FunsExternal.lean" RelaInput/
+    local m
+    for m in RelaInput/{Types,FunsExternal,Funs}; do compile "$m.lean"; done
+}
+
 target_lookup() {
     frontend --no-code-duplication --start-from crate::Bindings::target \
         --include bald_elf_replace_elf --include bald_elf_replace_reloc --include bald_elf_replace_copies \
@@ -346,16 +368,17 @@ target_check() (
     local modules=(LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
-        LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero LinkTargetProofs)
+        LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
+        LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
-        "$out"/{SymbolInput,ResolveTarget}/{Types,FunsExternal,Funs}.lean \
+        "$out"/{SymbolInput,RelaInput,ResolveTarget}/{Types,FunsExternal,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the replacement resolver refinement" >&2
         exit 1
     fi
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
         --flag=-DwarningAsError=true "${modules[@]}"
-    echo "ELF symbol readers, image eligibility, replacement targets and static writes verified"
+    echo "ELF symbol and RELA readers, image eligibility, replacement targets and static writes verified"
 )
 
 # Compile the full reference contract with the standalone standard library.
@@ -865,7 +888,7 @@ fi
 
 if [[ ${2-} == --reference ]]; then
     octets
-    run_wave repair binding reference_model target_readers target_lookup
+    run_wave repair binding reference_model target_readers target_lookup target_relocations
     reference_check
     exit 0
 fi
@@ -895,6 +918,6 @@ if (( setup_status != 0 )); then
 fi
 run_wave wire_and_backend plt_arch repair requirements placement merge_sections \
     archive_selection hash_index spans_proofs tls_layout provider_order \
-    retention selection movement binding script_parser reference_model target_readers target_lookup
+    retention selection movement binding script_parser reference_model target_readers target_lookup target_relocations
 reference_check
 control_check

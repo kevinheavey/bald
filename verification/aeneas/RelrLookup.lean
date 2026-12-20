@@ -155,14 +155,6 @@ theorem offsetOf (elf : Elf) (addr : Std.U64) (fits : FileOffsets elf) :
     elf.offset_of addr ⦃ r => r.map UScalar.val = fileOffset elf addr ⦄ := by
   exact offsetOfAt elf addr (roomOfBounds _ addr fits)
 
-def window (s : Slice Std.U8) (start size : Nat) : Option (Slice Std.U8) :=
-  if h : start + size ≤ s.val.length then
-    some (.from ((s.val.drop start).take size) (by
-      have := s.property
-      simp only [List.length_take, List.length_drop]
-      omega))
-  else none
-
 theorem spanSpec (s : Slice Std.U8) (start size : Std.U64) :
     decode.span s start size ⦃ r => r = window s start.val size.val ⦄ := by
   have max := s.property

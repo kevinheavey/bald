@@ -309,6 +309,23 @@ bytes on either side of the field.
   no changes, imports or escaping data, both writers agree with memory,
   even when the weak name is absent. The iteration is in Lean. The proof
   needs no premise about the contents of a symbol map.
+* [read_rela](../verification/aeneas/LinkTargetRela.lean) checks the
+  Cargo translation of `Rela::read` at every offset, including truncated
+  and overflowing reads. The [library model](../verification/aeneas/RelaInput/FunsExternal.lean)
+  interprets the unaligned byte copy and `size_of` only for this packed
+  type. Lean checks the fields, offsets, size, alignment and target against
+  the layout extracted from rustc. The range check and split of `r_info`
+  are translated Rust. [read_record](../verification/aeneas/LinkTargetRecord.lean)
+  identifies the actual row in its relocation section and recovers the
+  signed addend, symbol slot, type and write offset.
+* [patch_bytes](../verification/aeneas/LinkTargetApplied.lean) starts at
+  that offset in the relocation table. It reads the input symbol by
+  index, scans the executable, calls the generated resolver, installs
+  the result in that slot and uses the translated `Rela::resolve` to
+  pass the field and target to `apply`. For a non-absolute external use
+  in the static case above, the store agrees with the mapped bytes and
+  preserves the rest of an arbitrary section buffer. Lean supplies the
+  table iteration and constructs the target array for one field.
 * [Source](../verification/aeneas/LinkTargetSource.lean) states the
   remaining correspondence for ordinary successful uses. A local or
   section symbol needs its section base in the address array. For a
