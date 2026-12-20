@@ -252,6 +252,7 @@ dependencies = [
 name = "bald-arena-core"
 version = "2.1.0"
 dependencies = [
+ "allocator-api2",
  "bald-arena-counter",
  "bald-arena-stock",
  "bald-input-name",

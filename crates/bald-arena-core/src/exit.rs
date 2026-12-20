@@ -40,7 +40,7 @@ impl HeapPhase {
     }
 }
 
-/// Lives on the exiting thread's stack, and its chunk table in the C heap,
+/// Lives on the exiting thread's stack, with its chunk table in the system heap,
 /// so no worker reads memory that the discard can reach.
 struct Discard<'a> {
     chunks: &'a [(usize, usize)],
@@ -134,17 +134,15 @@ pub(crate) unsafe fn discard_and_exit(
     heap: Option<(usize, usize)>,
     before_exit: impl FnOnce(),
 ) -> ! {
+    use allocator_api2::boxed::Box;
     use std::io::Write as _;
-    let table_bytes = std::mem::size_of_val(chunks).max(1);
-    // SAFETY: a plain C allocation, outside the allocator region.
-    let table = unsafe { libc::malloc(table_bytes) }.cast::<std::mem::MaybeUninit<(usize, usize)>>();
-    if table.is_null() {
+    // Keep the table outside Bald's heap. The workers may discard that
+    // heap while still consulting the table, which lives until process exit.
+    let Ok(table) = Box::<[(usize, usize)], _>::try_new_uninit_slice_in(chunks.len(), std::alloc::System) else {
         before_exit();
         std::process::exit(0);
-    }
-    // SAFETY: the C allocation is aligned, exclusive and large enough for all entries.
-    let slots = unsafe { std::slice::from_raw_parts_mut(table, chunks.len()) };
-    let ordered = slots.write_copy_of_slice(chunks);
+    };
+    let ordered = Box::leak(table).write_copy_of_slice(chunks);
     // As for the heap: spread concurrent chunks across page-table locks.
     ordered.sort_unstable_by_key(|&(address, _)| (address % TABLE_SPAN, address));
     let discard = Discard {
