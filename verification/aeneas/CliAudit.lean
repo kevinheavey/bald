@@ -11,7 +11,7 @@ import CliDispatchRefines
 import CliInfoRefines
 import CliInputsRefines
 import CliPolicyRefines
-import CliDeferredRefines
+import CliSlotGrammar
 import CliWriterRefines
 
 /-! Inspect the transitive dependencies of the public contracts. This
@@ -76,6 +76,10 @@ run_cmd do
       ``CliArgs.Extracted.underflow, ``CliArgs.Extracted.scope, ``CliArgs.Extracted.input,
       ``CliPolicy.history, ``CliPolicy.independent, ``CliPolicy.commute, ``CliPolicy.Extracted.history,
       ``CliPolicy.Extracted.defaults, ``CliPolicy.Extracted.output, ``CliPolicy.Extracted.diagnostics,
+      ``CliText.same, ``CliText.starts, ``CliText.startsChar, ``CliText.trim, ``CliText.split,
+      ``CliSlot.elf_table, ``CliSlot.translated_table, ``CliSlot.coff_table, ``CliSlot.classify,
+      ``CliSlot.defaultGrammar, ``CliSlot.selected, ``CliSlot.destinationOf, ``CliSlot.assigned, ``CliSlot.fromWords,
+      ``CliDeferred.Extracted.slot_eq, ``CliDeferred.Extracted.mixed, ``CliDeferred.Extracted.diagnostics,
       ``CliDeferred.history, ``CliDeferred.first_error, ``CliDeferred.Extracted.first,
       ``CliDeferred.Extracted.declined, ``CliDeferred.Extracted.claimed, ``CliDeferred.Extracted.invalid,
       ``CliDeferred.Extracted.immediate, ``CliDeferred.Extracted.unregistered, ``CliDeferred.Extracted.add_map,

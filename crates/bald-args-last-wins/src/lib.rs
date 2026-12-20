@@ -21,15 +21,11 @@ pub fn slot(arg: &str, grammar: Grammar) -> Option<&'static str> {
             return Some("rsp-quoting");
         }
         let key = arg.strip_prefix(['/', '-'])?;
-        let key = key.split_once(':').map_or(key, |(key, _)| key);
+        let key = before(key, ':');
         if key.eq_ignore_ascii_case("brepro") {
             return Some("timestamp");
         }
-        return COFF
-            .iter()
-            .copied()
-            .chain(TRANSLATED.iter().map(|option| option.coff))
-            .find(|name| key.eq_ignore_ascii_case(name));
+        return coff(key);
     }
     if !arg.starts_with('-') {
         return None;
@@ -45,67 +41,99 @@ pub fn slot(arg: &str, grammar: Grammar) -> Option<&'static str> {
     if arg.starts_with("--lto-CGO") {
         return Some("lto-CGO");
     }
-    let name = name.split_once('=').map_or(name, |(name, _)| name);
+    let name = before(name, '=');
     if grammar == Grammar::MingwLld {
         // Use the destination of the translated lld-link argument. An
         // --Xlink option can replace it, even with a different spelling.
-        return match name {
-            // These two are validated by MinGW before translation.
-            "error-limit" => Some("error-limit"),
-            "icf" => Some("icf"),
-            _ => TRANSLATED.iter().find(|option| option.mingw == name).map(|option| option.coff),
-        };
+        // These two are validated by MinGW before translation.
+        match name {
+            "error-limit" => return Some("error-limit"),
+            "icf" => return Some("icf"),
+            _ => {}
+        }
+        return translated(name);
     }
-    ELF.iter().copied().find(|&option| option == name)
+    elf(name)
 }
 
-const ELF: &[&str] = &[
-    "color-diagnostics",
-    "compress-debug-sections",
-    "error-limit",
-    "hash-style",
-    "image-base",
-    "lto-partitions",
-    "opt-remarks-hotness-threshold",
-    "orphan-handling",
-    "package-metadata",
-    "rsp-quoting",
-    "sort-section",
-    "target2",
-    "thinlto-jobs",
-    "threads",
-    "time-trace-granularity",
-];
-
-/// MinGW options whose effective value is checked by lld-link.
-/// Each row registers both spellings for one destination. Compound
-/// versions go through the COFF handler after component selection.
-struct Translation {
-    mingw: &'static str,
-    coff: &'static str,
+fn before(word: &str, delimiter: char) -> &str {
+    match word.split_once(delimiter) {
+        Some((name, _)) => name,
+        None => word,
+    }
 }
-
-const TRANSLATED: &[Translation] = &[
-    Translation { mingw: "file-alignment", coff: "filealign" },
-    Translation { mingw: "image-base", coff: "base" },
-    Translation { mingw: "section-alignment", coff: "align" },
-    Translation { mingw: "subsystem", coff: "subsystem" },
-    Translation { mingw: "threads", coff: "threads" },
-];
 
 const PDB_PAGE_SIZE: &str = "pdbpagesize";
-const COFF: &[&str] = &[
-    "guard",
-    "lldemit",
-    "lldltocachepolicy",
-    "machine",
-    "manifest",
-    "manifestuac",
-    "osversion",
-    PDB_PAGE_SIZE,
-    "timestamp",
-    "version",
-];
+
+// Define the two sides of every translation together. Expand to tests
+// on literals so extraction sees the spelling and destination of each arm.
+macro_rules! slots {
+    (elf: [$($elf:literal,)*], coff: [$($coff:expr,)*], translated: [$($from:literal => $to:literal,)*]) => {
+        fn elf(key: &str) -> Option<&'static str> {
+            match key {
+                $($elf => Some($elf),)*
+                _ => None,
+            }
+        }
+
+        fn translated(key: &str) -> Option<&'static str> {
+            match key {
+                $($from => Some($to),)*
+                _ => None,
+            }
+        }
+
+        fn coff(key: &str) -> Option<&'static str> {
+            $(if key.eq_ignore_ascii_case($coff) { return Some($coff); })*
+            $(if key.eq_ignore_ascii_case($to) { return Some($to); })*
+            None
+        }
+
+        #[cfg(test)]
+        const TRANSLATED: &[(&str, &str)] = &[$(($from, $to),)*];
+    }
+}
+
+slots! {
+    elf: [
+        "color-diagnostics",
+        "compress-debug-sections",
+        "error-limit",
+        "hash-style",
+        "image-base",
+        "lto-partitions",
+        "opt-remarks-hotness-threshold",
+        "orphan-handling",
+        "package-metadata",
+        "rsp-quoting",
+        "sort-section",
+        "target2",
+        "thinlto-jobs",
+        "threads",
+        "time-trace-granularity",
+    ],
+    coff: [
+        "guard",
+        "lldemit",
+        "lldltocachepolicy",
+        "machine",
+        "manifest",
+        "manifestuac",
+        "osversion",
+        PDB_PAGE_SIZE,
+        "timestamp",
+        "version",
+    ],
+    // MinGW options whose effective value is checked by lld-link.
+    // Compound versions go through COFF after component selection.
+    translated: [
+        "file-alignment" => "filealign",
+        "image-base" => "base",
+        "section-alignment" => "align",
+        "subsystem" => "subsystem",
+        "threads" => "threads",
+    ]
+}
 
 /// One already recognized option, independent of the lifetime of the
 /// mutable parser state. Keep its spelling borrowed until an error actually
@@ -228,9 +256,9 @@ mod tests {
 
     #[test]
     fn only_a_claimed_coff_word_can_replace_a_translated_error() {
-        for translation in super::TRANSLATED {
-            let arg = format!("--{}=bad", translation.mingw);
-            let forwarded = format!("/{}:good", translation.coff.to_ascii_uppercase());
+        for &(mingw, coff) in super::TRANSLATED {
+            let arg = format!("--{mingw}=bad");
+            let forwarded = format!("/{}:good", coff.to_ascii_uppercase());
             for claimed in [false, true] {
                 let mut errors = Deferred::default();
                 let occurrence = errors.begin(&arg, Some(Grammar::MingwLld));

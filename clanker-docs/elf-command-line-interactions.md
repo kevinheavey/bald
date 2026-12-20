@@ -907,12 +907,24 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   in the stack. A later pop preserves intervening edits to other fields.
 * [Policy](../verification/aeneas/CliPolicyRefines.lean) relates the
   unresolved-symbol setters to the flag history, then checks defaults,
-  the observable policy, and the diagnostic action. The [deferred error proof](../verification/aeneas/CliDeferredRefines.lean)
-  checks the parser’s begin, reject and finish operations for arbitrary
-  error payloads and spelling tables. With space for the registered
-  occurrences, the first error is exactly the earliest one without a
-  later occurrence for its destination. An unregistered failure is
-  immediate. A declined COFF word leaves the queue alone. A claimed one
+  the observable policy, and the diagnostic action.
+* [Slot selection](../verification/aeneas/CliSlotGrammar.lean) checks the
+  parser's last-occurrence grammar and its per-word filter for every
+  driver. [Spelling lookup](../verification/aeneas/CliSlotRefines.lean)
+  checks the extracted slot function on arbitrary words, including
+  joined optimization levels, the first operand delimiter, COFF case
+  folding, `/brepro` and the five MinGW translations. The proof uses
+  [byte-level string laws](../verification/aeneas/CliText.lean) for the
+  fork's literal patterns.
+  [The deferred error proof](../verification/aeneas/CliDeferredRefines.lean)
+  checks begin, reject and finish for arbitrary error payloads.
+  [The mixed-history proof](../verification/aeneas/CliDiagnostics.lean) covers
+  handled words after normalization and their supplied validation results.
+  With room for the occurrences, the first unregistered failure takes
+  precedence over all deferred errors. Otherwise the earliest surviving
+  failure is the first one with no later occurrence for its destination.
+  For example, `--threads=x --threads=2` clears the first error.
+  A declined COFF word leaves the queue alone. A claimed one
   replaces only its own errors, including translated MinGW errors for
   the same destination. Disabling map or PDB output removes exactly
   the corresponding errors.
@@ -979,8 +991,8 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
 
 These proofs cover individual decisions and specified compositions.
 The check preserves the translated Rust bodies and parameterizes external
-types for paths, input kinds, native argv and errors. It takes spelling-to-slot
-lookup, full arity tables and the Darwin marker scan as parameters.
+types for paths, input kinds, native argv and errors. It takes the full arity
+tables and the Darwin marker scan as parameters.
 The combined proof explicitly
 supplies the small adapter that closes the two extracted callbacks over
 argv and connects the parser to the extracted selector. The adapter itself,

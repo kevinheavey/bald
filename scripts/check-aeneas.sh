@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=ddca264b2b0fc86e92cdc3e4d0d1b12847fb323a
+pin=4fa6cc499d3bb5d0e055fd91477159bad084ea55
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -688,7 +688,8 @@ cli() {
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
     local -a rust=(CliScan ElfMode CliWords CliHead CliInputs CliErrors CliParser CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish)
-    local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliDeferredRefines CliSwitchRefines
+    local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
+        CliDiagnostics CliSlotGrammar CliSwitchRefines
         CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines
         CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
@@ -732,10 +733,12 @@ cli() {
         --start-from crate::InputState::push_state --start-from crate::InputState::pop_state \
         --start-from crate::InputState::input --start-from crate::ParseAction::information \
         --start-from crate::ShortVersion::select
-    translate cli_errors args-last-wins --no-code-duplication --opaque crate::slot \
-        --start-from crate::Occurrence::reject --start-from crate::Deferred::begin --start-from crate::Deferred::coff \
-        --start-from crate::Deferred::map_info_error --start-from crate::Deferred::without_map \
-        --start-from crate::Deferred::without_pdb --start-from crate::Deferred::finish
+    translate cli_errors args-parser --no-code-duplication \
+        --include bald_args_pe_gnu --include bald_driver_options --include bald_args_last_wins \
+        --start-from crate::last_wins_grammar --start-from bald_args_last_wins::Occurrence::reject \
+        --start-from bald_args_last_wins::Deferred::begin --start-from bald_args_last_wins::Deferred::coff \
+        --start-from bald_args_last_wins::Deferred::map_info_error --start-from bald_args_last_wins::Deferred::without_map \
+        --start-from bald_args_last_wins::Deferred::without_pdb --start-from bald_args_last_wins::Deferred::finish
     translate cli_parser args-pe-gnu --no-code-duplication --include bald_driver_options::Driver \
         --include bald_driver_options::ProgramDriver --opaque bald_driver_options::scan::selected_emulation \
         --include bald_driver_options::scan::pe_emulation --start-from crate::Emulation::overridden \
@@ -779,14 +782,11 @@ class Payloads (model : outParam Type) where\n  path : Type\n  kind : Type\n  ar
         s/^axiom bald_args_common\.InputKind : Type$/abbrev bald_args_common.InputKind := Payloads.kind/
         s/^axiom bald_native_argv\.Parse : Type$/abbrev bald_native_argv.Parse := Payloads.argv/
 ' CliInputs.lean
-    grep -Fxq 'axiom slot : Str → Grammar → Result (Option Str)' CliErrors.lean
     grep -Fxq 'axiom anyhow.Error : Type' CliErrors.lean
     sed -i '
-        /^namespace bald_args_last_wins$/a\
+        /^namespace bald_args_parser$/a\
 class Payload (model : outParam Type) where\n  error : Type\nvariable {σ : Type} [Payload σ]
         s/^axiom anyhow\.Error : Type$/abbrev anyhow.Error := Payload.error/
-        /^axiom slot /c\
-class Slots (model : outParam Type) where\n  lookup : Str → Grammar → Option Str\nvariable [Slots σ]\ndef slot (arg : Str) (g : Grammar) : Result (Option Str) := ok (Slots.lookup arg g)
 ' CliErrors.lean
     grep -Fxq 'axiom scan.operand_count : Driver → Str → Option Str → Result Std.Usize' CliScan.lean
     grep -Fxq 'axiom scan.macho_options : Slice Str → Result Bool' CliScan.lean

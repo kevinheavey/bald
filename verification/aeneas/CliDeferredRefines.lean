@@ -1,10 +1,10 @@
-import CliErrors
+import CliSlotRefines
 import CliDeferred
 
-/-! The spelling table is an arbitrary function of the option and its grammar.
+/-! Use the checked destination of the raw word and its grammar.
 A recognized occurrence clears earlier errors belonging to the same destination.
 An unregistered failure cannot be deferred. Map errors have a separate owner. -/
-open Aeneas Aeneas.Std Result alloc.vec bald_args_last_wins
+open Aeneas Aeneas.Std Result alloc.vec bald_args_parser bald_args_parser.bald_args_last_wins
 namespace CliDeferred.Extracted
 
 deriving instance DecidableEq for Owner
@@ -49,20 +49,19 @@ theorem no_pdb (q : Deferred) :
   obtain ⟨r, call, h⟩ := clear q (.Last PDB_PAGE_SIZE)
   exact ⟨r, by simp [Deferred.without_pdb, call], by unfold PDB_PAGE_SIZE at h; exact h⟩
 
-abbrev Word := bald_args_last_wins.Occurrence
-
-variable [Slots σ]
+abbrev Word := bald_args_parser.bald_args_last_wins.Occurrence
 
 def destination (w : Word) : Option Str :=
-  w.grammar.bind (fun g => Slots.lookup w.arg g)
+  w.grammar.bind (fun g => CliSlot.lookup w.arg g)
 
-omit [Payload σ] in
-private theorem slot_eq (w : Word) : w.slot = ok (destination w) := by
-  rcases w with ⟨a, _ | g⟩ <;> rfl
+theorem slot_eq (w : Word) : w.slot = ok (destination w) := by
+  rcases w with ⟨a, _ | g⟩
+  · rfl
+  · exact CliSlot.classify a g
 
 theorem unregistered (q : Deferred) (w : Word) (e : anyhow.Error) (absent : destination w = none) :
     Deferred.begin q w.arg w.grammar = ok (w, q) ∧ w.reject q e = ok (.Err e, q) := by
-  simp [Deferred.begin, bald_args_last_wins.Occurrence.reject, slot_eq, absent, Vec.is_empty]
+  simp [Deferred.begin, bald_args_parser.bald_args_last_wins.Occurrence.reject, slot_eq, absent, Vec.is_empty]
 
 theorem begin_eq (q : Deferred) (w : Word) (k : Str) (known : destination w = some k) :
     ∃ r, Deferred.begin q w.arg w.grammar = ok (w, r) ∧ r.val = replace q.val (.Last k) := by
@@ -103,7 +102,7 @@ theorem visit_eq (q : Deferred) (o : Event anyhow.Error) (k : Str) (known : dest
 theorem declined (q : Deferred) (a : Str) :
     Deferred.coff q a (.Ok false) = ok (.Ok false, q) := by simp [Deferred.coff]
 
-theorem claimed (q : Deferred) (a k : Str) (known : Slots.lookup a .Coff = some k) :
+theorem claimed (q : Deferred) (a k : Str) (known : CliSlot.lookup a .Coff = some k) :
     ∃ r, Deferred.coff q a (.Ok true) = ok (.Ok true, r) ∧ r.val = replace q.val (.Last k) := by
   by_cases empty : q.val = []
   · exact ⟨q, by simp [Deferred.coff, core.result.Result.is_ok, Vec.is_empty, empty],
@@ -112,7 +111,7 @@ theorem claimed (q : Deferred) (a k : Str) (known : Slots.lookup a .Coff = some 
     exact ⟨r, by simp [Deferred.coff, core.result.Result.is_ok, Vec.is_empty, empty, call], hr⟩
 
 theorem invalid (q : Deferred) (a k : Str) (e : anyhow.Error)
-    (known : Slots.lookup a .Coff = some k) (room : q.val.length < Std.Usize.max) :
+    (known : CliSlot.lookup a .Coff = some k) (room : q.val.length < Std.Usize.max) :
     ∃ r, Deferred.coff q a (.Err e) = ok (.Ok true, r) ∧ r.val = update q.val (.Last k, some e) := by
   obtain ⟨r, call, hr⟩ := begin_eq q ⟨a, some .Coff⟩ k known
   have fit : r.val.length < Std.Usize.max := by
@@ -122,7 +121,7 @@ theorem invalid (q : Deferred) (a k : Str) (e : anyhow.Error)
   refine ⟨v, ?_, by simp [hv, hr, update, record]⟩
   simp [Deferred.coff, core.result.Result.is_ok, call, push, core.result.Result.Insts.CoreOpsTry.branch]
 
-theorem immediate (q : Deferred) (a : Str) (e : anyhow.Error) (absent : Slots.lookup a .Coff = none) :
+theorem immediate (q : Deferred) (a : Str) (e : anyhow.Error) (absent : CliSlot.lookup a .Coff = none) :
     Deferred.coff q a (.Err e) = ok (.Err e, q) := by
   obtain ⟨call, reject⟩ := unregistered q ⟨a, some .Coff⟩ e absent
   simp [Deferred.coff, core.result.Result.is_ok, call, reject, core.result.Result.Insts.CoreOpsTry.branch,
@@ -166,7 +165,6 @@ def status : Pending Owner anyhow.Error → core.result.Result Unit anyhow.Error
   | [] => .Ok ()
   | (_, e) :: _ => .Err e
 
-omit [Slots σ] in
 theorem finish (q : Deferred) :
     ∃ r, Deferred.finish q = ok (status q.val, r) ∧ r.val = q.val.tail := by
   cases h : q.val with
