@@ -176,7 +176,18 @@ fn exec() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::fd::IntoRawFd as _;
+    use std::io::{Read as _, Write as _};
+    use std::os::fd::{AsRawFd as _, IntoRawFd as _, OwnedFd};
+
+    fn replay_owned(file: OwnedFd) -> bald_response::Arguments {
+        let fd = file.as_raw_fd();
+        assert!(fd >= 3);
+        let command = format!("{}{fd}\0", super::REPLAY_OPTION).into_bytes();
+        let args = bald_response::Arguments::from_expanded(Some("LiNk.ExE".into()), command).unwrap();
+        let _ = file.into_raw_fd();
+        // SAFETY: replay takes ownership of the descriptor just released by file.
+        unsafe { super::replay(args) }.unwrap()
+    }
 
     #[test]
     fn snapshot_replays_large_tokens_without_expanding_response_files_again() {
@@ -196,17 +207,22 @@ mod tests {
         let file = super::snapshot(retained.as_ref()).unwrap();
         use nix::fcntl::{FcntlArg, FdFlag, fcntl};
         assert_ne!(fcntl(&file, FcntlArg::F_GETFD).unwrap() & FdFlag::FD_CLOEXEC.bits(), 0);
-        let fd = file.into_raw_fd();
-        assert!(fd >= 3);
-        let command = format!("{}{fd}\0", super::REPLAY_OPTION).into_bytes();
-        // SAFETY: into_raw_fd transferred ownership of the snapshot descriptor.
-        let restored = unsafe {
-            super::replay(bald_response::Arguments::from_expanded(Some("LiNk.ExE".into()), command).unwrap())
-        }
-        .unwrap();
+        let restored = replay_owned(file.into());
         assert_eq!(restored.iter().collect::<Vec<_>>(), tokens);
         assert_eq!(restored.program(), Some(std::ffi::OsStr::new("LiNk.ExE")));
-        // SAFETY: F_GETFD only checks whether the transferred fd is still open.
-        assert_eq!(unsafe { libc::fcntl(fd, libc::F_GETFD) }, -1);
+    }
+
+    #[test]
+    fn replay_closes_the_transferred_descriptor() {
+        let (input, mut peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        peer.write_all(super::MAGIC).unwrap();
+        peer.write_all(b"token\0").unwrap();
+        peer.shutdown(std::net::Shutdown::Write).unwrap();
+        let restored = replay_owned(input.into());
+        assert_eq!(restored.iter().collect::<Vec<_>>(), ["token"]);
+        // EOF proves replay closed its endpoint even if another thread has
+        // reused the descriptor number. A leaked endpoint gives WouldBlock.
+        peer.set_nonblocking(true).unwrap();
+        assert_eq!(peer.read(&mut [0]).unwrap(), 0);
     }
 }
