@@ -278,7 +278,8 @@ theorem audit_agrees {q : Request} {j : Job} {b : ByteArray} {l : Layout}
 end LinkReference.Extracted
 
 #print axioms LinkReference.Extracted.fold_refines
-#print axioms LinkReference.Extracted.resolve_target\n#print axioms LinkReference.Extracted.relocate
+#print axioms LinkReference.Extracted.resolve_target
+#print axioms LinkReference.Extracted.relocate
 #print axioms LinkReference.Extracted.loaded_site
 #print axioms LinkReference.Extracted.link_agrees
 #print axioms LinkReference.Extracted.audit_agrees
