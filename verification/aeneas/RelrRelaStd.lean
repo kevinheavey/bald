@@ -22,29 +22,3 @@ noncomputable def core.iter.traits.iterator.Iterator.partition.default {T F : Ty
     ok (Vec.from (xs.filter key) ((List.length_filter_le _ _).trans i.slice.property),
       Vec.from (xs.filter fun x => !key x) ((List.length_filter_le _ _).trans i.slice.property))
   else fail .panic
-
-open core.iter.adapters.flatten core.iter.traits.iterator core.iter.traits.collect
-
-def core.iter.traits.iterator.Iterator.flat_map.default {I U F B J : Type} {A : Type _}
-    (_ : Iterator I A) (_ : IntoIterator U B J) (_ : core.ops.function.FnMut F A U)
-    (i : I) (f : F) : Result (FlatMap I U F B J) := ok ⟨i, f, none⟩
-
-def core.iter.adapters.flatten.FlatMap.Insts.CoreIterTraitsIteratorIterator.next
-    {I U F B J : Type} {A : Type _} (it : Iterator I A) (into : IntoIterator U B J)
-    (fn : core.ops.function.FnMut F A U) (s : FlatMap I U F B J) :
-    Result (Option B × FlatMap I U F B J) :=
-  loop (fun (st : FlatMap I U F B J) => do
-    match st.inner with
-    | some j =>
-      let (x, next) ← into.iteratorInst.next j
-      match x with
-      | some b => ok (.done (some b, {st with inner := some next}))
-      | none => ok (.cont {st with inner := none})
-    | none =>
-      let (x, next) ← it.next st.outer
-      match x with
-      | none => ok (.done (none, {st with outer := next}))
-      | some a =>
-        let (mapped, f) ← fn.call_mut st.callback a
-        let j ← into.into_iter mapped
-        ok (.cont ⟨next, f, some j⟩)) s

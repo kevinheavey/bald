@@ -79,8 +79,9 @@ It checks both overflow modes in parallel. Each mode has its own
 translations, compiled modules and audit of theorems and translated entry
 points for extra axioms. The fork implements `Iterator::position`
 and proves how it searches a fresh slice for a pure predicate.
-The script supplies local Lean definitions for
-[flat_map and partition](../verification/aeneas/RelrRelaStd.lean).
+Its `flat_map` model retains the mutable callback and current inner
+iterator and stops polling the outer iterator at the first `None`.
+The script supplies the [partition model](../verification/aeneas/RelrRelaStd.lean).
 This path trusts the compiler, Charon, Aeneas and its standard library
 models. It imports the shared codec and [size bounds](../verification/RelrDecodeBounds.lean)
 directly from the standalone proofs.

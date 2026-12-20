@@ -8,13 +8,13 @@ open decode Edit alloc.vec core.iter.adapters.flatten core.iter.traits.iterator
 
 private abbrev State := FlatMap (core.slice.iter.Iter Rela) (Std.Array Std.U8 24#usize)
   Unit Std.U8 (core.array.iter.IntoIter Std.U8 24#usize)
-private abbrev it := FlatMap.Insts.CoreIterTraitsIteratorIterator
+private abbrev it := IteratorFlatMap
   (IteratorSliceIter Rela) (core.iter.traits.collect.IntoIteratorArray Std.U8 24#usize)
   serialize_rows.closure.Insts.CoreOpsFunctionFnMutTupleShared1RelaArrayU824
 
-private def start (s : Slice Rela) (i : Nat) : State := ⟨⟨s, i⟩, (), none⟩
+private def start (s : Slice Rela) (i : Nat) : State := ⟨some ⟨s, i⟩, (), none⟩
 private def inner (s : Slice Rela) (i : Nat) (bs : List Std.U8) : State :=
-  ⟨⟨s, i⟩, (), some ⟨bs⟩⟩
+  ⟨some ⟨s, i⟩, (), some ⟨bs⟩⟩
 
 private theorem drain (s : Slice Rela) (i : Nat) (bs acc : List Std.U8) :
     FromIteratorVec.iterToList it (inner s i bs) acc =
@@ -22,16 +22,12 @@ private theorem drain (s : Slice Rela) (i : Nat) (bs acc : List Std.U8) :
   induction bs generalizing acc with
   | nil =>
     have empty : it.next (inner s i []) = it.next (start s i) := by
-      simp only [FlatMap.Insts.CoreIterTraitsIteratorIterator.next]
-      rw [loop.eq_1]
-      simp [inner, core.array.iter.IntoIter.next, start]
+      exact FlatMap.skipEmpty _ _ _ _ _ _ ⟨[]⟩ rfl
     simp only [List.reverse_nil, List.nil_append]
     rw [FromIteratorVec.iterToList.eq_1, empty, ← FromIteratorVec.iterToList.eq_1]
   | cons b bs ih =>
     have next : it.next (inner s i (b::bs)) = ok (some b, inner s i bs) := by
-      simp only [FlatMap.Insts.CoreIterTraitsIteratorIterator.next]
-      rw [loop.eq_1]
-      simp [inner, core.array.iter.IntoIter.next]
+      exact FlatMap.yieldItem _ _ _ _ _ _ _ _ rfl
     rw [FromIteratorVec.iterToList.eq_1, next, bind_ok]
     simpa using ih (b::acc)
 
@@ -41,11 +37,10 @@ private theorem serialize (s : Slice Rela) (i : Nat) (rs : List Rela)
       out.map UScalar.val = acc.reverse.map UScalar.val ++ rs.flatMap wire ⦄ := by
   induction rs generalizing i acc with
   | nil =>
-    have stop : it.next (start s i) = ok (none, start s i) := by
+    have stop : it.next (start s i) = ok (none, (⟨none, (), none⟩ : State)) := by
       have endPos : s.val.length ≤ i := by simpa using tail
-      simp only [FlatMap.Insts.CoreIterTraitsIteratorIterator.next]
-      rw [loop.eq_1]
-      simp [start, core.slice.iter.IteratorSliceIter.next, Nat.not_lt.mpr endPos]
+      apply FlatMap.finish _ _ _ _ ⟨s, i⟩
+      simp [core.slice.iter.IteratorSliceIter.next, Nat.not_lt.mpr endPos]
     rw [FromIteratorVec.iterToList.eq_1, stop, bind_ok]
     simp
   | cons r rs ih =>
@@ -58,11 +53,11 @@ private theorem serialize (s : Slice Rela) (i : Nat) (rs : List Rela)
       have h : s.val[i]? = some r := by rw [← List.head?_drop, tail]; rfl
       simpa [lt] using h
     have next : it.next (start s i) = it.next (inner s (i+1) a.val) := by
-      simp only [FlatMap.Insts.CoreIterTraitsIteratorIterator.next]
-      rw [loop.eq_1]
-      simp [start, inner, core.slice.iter.IteratorSliceIter.next, lt, atRow,
-        serialize_rows.closure.Insts.CoreOpsFunctionFnMutTupleShared1RelaArrayU824.call_mut,
-        core.array.iter.IntoIter.into_iter, enc]
+      apply FlatMap.mapNext _ _ _ _ _ _ _ r a
+      · simp [core.slice.iter.IteratorSliceIter.next, lt]
+        exact atRow
+      · simp [serialize_rows.closure.Insts.CoreOpsFunctionFnMutTupleShared1RelaArrayU824.call_mut, enc]
+      · rfl
     rw [FromIteratorVec.iterToList.eq_1, next, ← FromIteratorVec.iterToList.eq_1, drain]
     have rest : s.val.drop (i+1) = rs := by rw [← List.drop_drop, tail]; rfl
     simpa [raw] using ih (i+1) rest (a.val.reverse ++ acc)

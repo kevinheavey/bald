@@ -7,7 +7,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=70ec05896d99818cbc06ab474f71cd044615a53f
+pin=93c547c4ba52c0cf70d906e55bdc2a4a6c3cc386
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -618,11 +618,9 @@ check_mode() {
                 sed -n '1,/^open bald_elf_relr$/p; /^axiom Isize.Insts.CoreHashHash.hash/,+1p' "$template" > "BaldElfRelr/$mod.lean"
                 cat "$root/verification/aeneas/"Relr{Ordering,Plan,Rela}Std.lean >> "BaldElfRelr/$mod.lean"
             else
-                # The flat-map and array iterator states are concrete. Only
-                # the unrelated MaybeUninit placeholder remains opaque.
+                # Only the unrelated MaybeUninit placeholder remains opaque.
                 sed -n '1,/^set_option maxRecDepth /p; /^axiom core.mem.maybe_uninit.MaybeUninit /p' \
                     "$template" > "BaldElfRelr/$mod.lean"
-                cat "$root/verification/aeneas/RelrRelaIter.lean" >> "BaldElfRelr/$mod.lean"
             fi
         fi
         "$lean" -DwarningAsError=true -o "BaldElfRelr/$mod.olean" "BaldElfRelr/$mod.lean"
