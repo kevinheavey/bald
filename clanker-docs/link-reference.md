@@ -257,6 +257,19 @@ bytes on either side of the field.
   size. The absolute fast path uses the input's own value and size, so
   those fields must agree with the winner when the use itself is
   absolute. The conclusion relates both writers to the bytes in memory.
+* [eligible_row](../verification/aeneas/LinkTargetEligible.lean) runs the
+  [Rust image predicate](../crates/bald-elf-replace-image/src/lib.rs)
+  on a symbol read from the executable. It accepts exactly the rows at
+  or beyond the global boundary. [globals_exact](../verification/aeneas/LinkTargetImage.lean)
+  derives presence and absence from the input bindings for every live
+  external name, even when a local has identical bytes.
+* [indexed_bytes](../verification/aeneas/LinkTargetIndexed.lean) handles
+  retained, non-absolute uses with no changed or imported binding.
+  The table must return an eligible row with the requested spelling, or
+  a miss if none exists. Both resolution and the bytes written follow
+  from that contract and the data bounds check. The table construction
+  and any adjustments for copied, folded or moved symbols remain outside
+  this result.
 * [Source](../verification/aeneas/LinkTargetSource.lean) states the
   remaining correspondence for ordinary successful uses. A local or
   section symbol needs its section base in the address array. For a

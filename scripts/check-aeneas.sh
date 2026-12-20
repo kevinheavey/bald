@@ -298,8 +298,8 @@ repair() {
     done
 }
 
-# The symbol reader and the resolver have distinct Rust crate roots.
-# Generate both from Cargo and preserve their separate Lean namespaces.
+# The symbol reader, image predicate and resolver have distinct Rust
+# crate roots. Generate them with separate Lean namespaces.
 target_readers() {
     frontend --no-code-duplication --start-from crate::Symbol::read --start-from crate::string \
         --dest-file "$out/symbol_input.llbc" \
@@ -311,6 +311,14 @@ target_readers() {
     cp "$src/RelrInput.lean" .
     local m
     for m in SymbolInput/{Types,FunsExternal,Funs} RelrInput; do compile "$m.lean"; done
+
+    frontend --no-code-duplication --start-from crate::eligible \
+        --include bald_elf_replace_elf --include bald_elf_types --dest-file "$out/eligible.llbc" \
+        -- --locked -p bald-elf-replace-image --lib --no-default-features
+    mkdir Eligible
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -impl-namespace -strict-joins -split-files -dest Eligible eligible.llbc
+    for m in Eligible/{Types,Funs}; do compile "$m.lean"; done
 }
 
 target_lookup() {
@@ -337,16 +345,17 @@ target_check() (
     cp "$src"/LinkTarget*.lean .
     local modules=(LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
-        LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports LinkTargetProofs)
+        LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
+        LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,ResolveTarget}/{Types,FunsExternal,Funs}.lean \
-        "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
+        "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the replacement resolver refinement" >&2
         exit 1
     fi
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
         --flag=-DwarningAsError=true "${modules[@]}"
-    echo "ELF symbol readers, replacement targets and static writes verified"
+    echo "ELF symbol readers, image eligibility, replacement targets and static writes verified"
 )
 
 # Compile the full reference contract with the standalone standard library.

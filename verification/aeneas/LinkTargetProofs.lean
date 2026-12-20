@@ -1,6 +1,7 @@
 import LinkTargetBounds
 import LinkTargetExports
 import LinkTargetImports
+import LinkTargetIndexed
 import LinkTargetPhysical
 import Lean
 
@@ -12,6 +13,7 @@ run_cmd do
       ``data_bound, ``within_iff, ``not_reserved, ``fallback, ``weak_zero, ``reserved_missing, ``resolve, ``selected_value,
       ``write_both, ``declined, ``link_agrees, ``audit_agrees,
       ``symbol_read, ``string_read, ``read_row, ``SameSymbol.header,
+      ``Reads.unique, ``eligible_row, ``image_winner, ``globals_exact, ``absent_image, ``indexed_bytes,
       ``local_bytes, ``from_image, ``global_bytes, ``missing_bytes, ``absolute_symbol] do
     for ax in ← Lean.collectAxioms theoremName do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
