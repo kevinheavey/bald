@@ -54,6 +54,19 @@ pub fn retain(elf: &Elf<'_>, image: &[u8]) -> Result<Option<Initial>, Error> {
         }
         at = end(s.offset, s.size)?;
     }
+    // A versioned DSO can place its definitions before the requirements.
+    // Keep both boundaries exact so an unrelated gap cannot justify TLS history.
+    if let Some(defs) = unique(elf, b".gnu.version_d")?
+        && defs.addr < needs.addr
+    {
+        if defs.addr != defs.offset
+            || !matches!(defs.align, 4 | 8)
+            || at.checked_next_multiple_of(defs.align) != Some(defs.addr)
+        {
+            return Ok(None);
+        }
+        at = end(defs.offset, defs.size)?;
+    }
     if at.checked_next_multiple_of(8) != Some(needs.addr)
         || hash.addr != hash.offset
         || needs.addr != needs.offset
@@ -282,7 +295,56 @@ pub(super) fn extensions(
 
 #[cfg(test)]
 mod tests {
-    use super::{Header, Initial, Section};
+    use super::{Elf, Header, Initial, Section, retain};
+
+    #[test]
+    fn version_definitions_must_fill_the_gap_before_requirements() {
+        // Only the section extents used by retain matter here. The dynamic table validator
+        // checks the contents and the links between the version tables.
+        let section = |name: &'static [u8], offset, size, align| Section {
+            name,
+            addr: offset,
+            offset,
+            size,
+            align,
+            kind: 1,
+            flags: 2,
+            entsize: 0,
+            link: 0,
+            info: 0,
+            data: &[],
+        };
+        let retained = |defs, needs| {
+            let elf = Elf {
+                kind: 3,
+                entry: 0,
+                phoff: 0,
+                segments: vec![],
+                symbols: vec![],
+                relas: vec![],
+                sections: vec![
+                    section(b".gnu.hash", 0, 8, 8),
+                    section(b".dynsym", 8, 24, 8),
+                    section(b".dynstr", 32, 8, 1),
+                    section(b".gnu.version", 40, 4, 2),
+                    defs,
+                    section(b".gnu.version_r", needs, 16, 8),
+                    section(b".rela.dyn", 128, 24, 8),
+                    section(b".text", 160, 8, 16),
+                ],
+            };
+            retain(&elf, &[0; 168]).unwrap().is_some()
+        };
+        let defs = section(b".gnu.version_d", 48, 28, 8);
+        assert!(retained(defs, 80));
+        assert!(retained(section(b".gnu.version_d", 44, 28, 4), 72));
+        // Older images place the requirements first.
+        assert!(retained(section(b".gnu.version_d", 64, 28, 8), 48));
+        assert!(!retained(Section { offset: 49, ..defs }, 80));
+        assert!(!retained(Section { align: 0, ..defs }, 80));
+        assert!(!retained(section(b".gnu.version_d", 56, 28, 8), 88));
+        assert!(!retained(defs, 88));
+    }
 
     #[test]
     fn exact_table_limits_and_retired_search_rows() {
