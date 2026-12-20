@@ -3,7 +3,7 @@
 
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_codeview_types::{FIRST, Records, record_iter, u32_at};
+use bald_codeview_types::{FIRST, Records, u32_at};
 use rayon::prelude::*;
 
 /// `Records::from_stream`, indexed in parallel when `hashes` (the stream's
@@ -80,29 +80,45 @@ fn offsets(par: &bald_par::Par, bytes: &[u8], hashes: &[u8]) -> Option<Vec<u32>>
 
 #[inline(always)]
 fn fill_block(payload: &[u8], start: usize, end: usize, offsets: &mut [u32]) -> Option<()> {
-    fill_lengths(start, end, offsets, record_iter(payload.get(start..end)?).map(|record| record.ok().map(<[u8]>::len)))
-}
-
-#[inline(always)]
-fn fill_lengths(
-    start: usize,
-    end: usize,
-    offsets: &mut [u32],
-    records: impl Iterator<Item = Option<usize>>,
-) -> Option<()> {
-    let mut at = start;
-    let mut written = 0;
-    for record in records {
-        *offsets.get_mut(written)? = u32::try_from(56 + at).ok()?;
-        at += record?;
-        written += 1;
+    // Only the framing from record_iter is needed. The length includes
+    // padding and the kind, but excludes its own two bytes.
+    let mut block = payload.get(start..end)?;
+    for slot in offsets {
+        let len = usize::from(bald_binary_read::read_u16_le(block, 0)?) + 2;
+        if len < 4 {
+            return None;
+        }
+        *slot = u32::try_from(56 + end - block.len()).ok()?;
+        block = block.get(len..)?;
     }
-    (written == offsets.len() && at == end).then_some(())
+    block.is_empty().then_some(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_length_prefix_agrees_with_the_serial_reader() {
+        // Start inside the payload and follow the variable record with a
+        // minimal one to check both the stream offset and the block end.
+        let start = 8;
+        let mut payload = vec![0; start + 2 + usize::from(u16::MAX) + 4 + 1];
+        for len in 0..=u16::MAX {
+            let next = start + 2 + usize::from(len);
+            let end = next + 4;
+            Le::put_at(&mut payload, start, len);
+            Le::put_at(&mut payload, next, 2u16);
+            let valid = bald_codeview_types::record_iter(&payload[start..end]).all(|record| record.is_ok());
+            let mut slots = [u32::MAX; 2];
+            assert_eq!(fill_block(&payload, start, end, &mut slots).is_some(), valid, "length {len}");
+            if valid {
+                assert_eq!(slots, [64, 56 + next as u32]);
+            }
+            assert!(fill_block(&payload, start, end - 1, &mut slots).is_none());
+            assert!(fill_block(&payload, start, end + 1, &mut slots).is_none());
+        }
+    }
 
     fn record(i: u32) -> Vec<u8> {
         // LF_POINTER records of varied length, crossing many 8 KiB blocks.
