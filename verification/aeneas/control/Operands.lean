@@ -10,6 +10,16 @@ abbrev Definition := Nat × String × Rhs
 def writes (table : Table) (expected : List Definition) : Bool :=
   expected.all fun (pc, dest, value) => at? table pc dest == some value
 
+private def containsPath (path : List Char) : List Char → Bool
+  | [] => false
+  | c :: cs => path.isPrefixOf (c :: cs) || containsPath path cs
+
+/-- Match the FnOnce implementation of a closure type, ignoring
+instantiation arguments such as compiler-generated lifetimes. -/
+def callsOnce (stem name : String) :=
+  "::call_once".toList.isSuffixOf name.toList &&
+    containsPath (" for " ++ stem ++ "<").toList name.toList
+
 def fieldArgs (table : Table) (pc : Nat) (place ty : String) : Option (List Arg) := do
   let some (.construct name none args) := at? table pc place | none
   guard (name == ty)

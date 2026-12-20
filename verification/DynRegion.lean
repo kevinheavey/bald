@@ -6,56 +6,79 @@ The replay decodes each block of a newly compiled body in Lean. -/
 namespace Relr.Dynamic.Region
 open Rust
 inductive Op where
-  | args | start | nop | disc | reject | endRange | range | contains | outsideEnd | cursor | zero | endAddr | higher | store | tbmax | storeTb | check | ok
+  | args | start | nop | message (part : Nat) | report
+  | endRange | range | contains | outsideEnd | cursor | zero | endAddr | higher
+  | store | tbmax | storeTb | check | ok
   deriving Repr, DecidableEq
 
 def signature := "fn <impl at crates/bald-layout-script-regions/src/lib.rs:12:1: 12:18>::place(_1: &mut RegionChecks, _2: &mut Region, _3: usize, _4: &[u8], _5: (u64, u64), _6: (bool, bool, bool)) -> Result<(), anyhow::Error>"
 
+-- Keep the formatting blocks distinct even though they leave the cursor
+-- untouched. Only the Vec::push in the following block records the failure.
 def dictionary : Dictionary Op := [
   (["_7 = copy (_5.0: u64)",
     "_8 = copy (_5.1: u64)",
     "_9 = copy (_6.0: bool)",
     "_10 = copy (_6.1: bool)",
     "_11 = copy (_6.2: bool)"],.args),
-  (["_14 = &(*_2)",
-    "_13 = check_start(move _14, copy _7, copy _4) -> return"],.start),
-  (["_12 = <Result<(), anyhow::Error> as Try>::branch(move _13) -> return"],.nop),
-  (["_15 = discriminant(_12)"],.disc),
+  (["_13 = copy ((*_2).1: u64)",
+    "_12 = Lt(copy _7, move _13)"],.start),
+  (["_15 = &mut ((*_1).1: std::vec::Vec<std::string::String>)",
+    "_21 = String::from_utf8_lossy(copy _4) -> return"],.message 0),
+  (["_20 = &_21",
+    "_22 = &((*_2).0: bald_script_name::Name)",
+    "_23 = &_7",
+    "_19 = (move _20, move _22, move _23)",
+    "_47 = no_retag copy (_19.2: &u64)",
+    "_25 = core::fmt::rt::Argument::<'_>::new_lower_hex::<u64>(copy _47) -> return"],.message 1),
+  (["_48 = no_retag copy (_19.0: &std::borrow::Cow<'_, str>)",
+    "_26 = core::fmt::rt::Argument::<'_>::new_display::<Cow<'_, str>>(copy _48) -> return"],.message 2),
+  (["_49 = no_retag copy (_19.1: &bald_script_name::Name)",
+    "_27 = core::fmt::rt::Argument::<'_>::new_display::<bald_script_name::Name>(copy _49) -> return"],.message 3),
+  (["_24 = [move _25, move _26, move _27]",
+    "_28 = const b\"\\x08address \\xc1 \\x00\\x80`\\r of section `\\xc0\\x18\\' is not within region `\\xc0\\x01\\'\\x00\"",
+    "_29 = &_24",
+    "_18 = Arguments::<'_>::new::<58, 3>(move _28, copy _29) -> return"],.message 4),
+  (["_17 = format(move _18) -> return"],.message 5),
+  (["drop(_21) -> return"],.message 6),
+  (["_16 = must_use::<String>(move _17) -> return"],.message 7),
+  (["_14 = Vec::<String>::push(move _15, move _16) -> return"],.report),
   ([],.nop),
-  (["_16 = move ((_12 as Break).0: std::result::Result<!, anyhow::Error>)",
-    "_0 = <Result<(), anyhow::Error> as FromResidual<Result<!, anyhow::Error>>>::from_residual(copy _16) -> return"],.reject),
-  (["_20 = copy ((*_2).1: u64)",
-    "_22 = copy ((*_2).1: u64)",
-    "_23 = copy ((*_2).2: u64)",
-    "_21 = core::num::<impl u64>::saturating_add(move _22, move _23) -> return"],.endRange),
-  (["_19 = std::ops::RangeInclusive::<u64>::new(move _20, move _21) -> return"],.range),
-  (["_18 = &_19",
-    "_24 = &_7",
-    "_17 = std::ops::RangeInclusive::<u64>::contains::<u64>(move _18, copy _24) -> return"],.contains),
-  (["_27 = copy ((*_2).3: u64)",
-    "_26 = <u64 as Ord>::max(move _27, copy _7) -> return"],.tbmax),
-  (["_25 = core::num::<impl u64>::saturating_add(move _26, copy _8) -> return"],.outsideEnd),
-  (["_28 = core::num::<impl u64>::saturating_add(copy _7, copy _8) -> return"],.endAddr),
-  (["_29 = copy ((*_2).3: u64)"],.cursor),
-  (["_29 = const 0_u64"],.zero),
-  (["_25 = <u64 as Ord>::max(move _28, move _29) -> return"],.higher),
-  (["((*_2).3: u64) = move _25"],.store),
-  (["_31 = copy ((*_2).3: u64)",
-    "_30 = <u64 as Ord>::max(move _31, copy _7) -> return"],.tbmax),
-  (["((*_2).3: u64) = move _30"],.storeTb),
-  (["_33 = &(*_2)",
-    "_32 = RegionChecks::check(copy _1, move _33, copy _3, copy _4) -> return"],.check),
+  (["_33 = copy ((*_2).1: u64)",
+    "_35 = copy ((*_2).1: u64)",
+    "_36 = copy ((*_2).2: u64)",
+    "_34 = core::num::<impl u64>::saturating_add(move _35, move _36) -> return"],.endRange),
+  (["_32 = std::ops::RangeInclusive::<u64>::new(move _33, move _34) -> return"],.range),
+  (["_31 = &_32",
+    "_37 = &_7",
+    "_30 = std::ops::RangeInclusive::<u64>::contains::<u64>(move _31, copy _37) -> return"],.contains),
+  (["_40 = copy ((*_2).3: u64)",
+    "_39 = <u64 as Ord>::max(move _40, copy _7) -> return"],.tbmax),
+  (["_38 = core::num::<impl u64>::saturating_add(move _39, copy _8) -> return"],.outsideEnd),
+  (["_41 = core::num::<impl u64>::saturating_add(copy _7, copy _8) -> return"],.endAddr),
+  (["_42 = copy ((*_2).3: u64)"],.cursor),
+  (["_42 = const 0_u64"],.zero),
+  (["_38 = <u64 as Ord>::max(move _41, move _42) -> return"],.higher),
+  (["((*_2).3: u64) = move _38"],.store),
+  (["_44 = copy ((*_2).3: u64)",
+    "_43 = <u64 as Ord>::max(move _44, copy _7) -> return"],.tbmax),
+  (["((*_2).3: u64) = move _43"],.storeTb),
+  (["_46 = &(*_2)",
+    "_45 = RegionChecks::check(copy _1, move _46, copy _3, copy _4) -> return"],.check),
   (["_0 = Result::<(), anyhow::Error>::Ok(const ())"],.ok)]
 
 def program : Code Op := [
-  ⟨.args,.branch 11 [(0,1)] 6⟩, ⟨.start,.next 2⟩, ⟨.nop,.next 3⟩,
-  ⟨.disc,.branch 15 [(0,6),(1,5)] 4⟩, ⟨.nop,.trap⟩, ⟨.reject,.next 25⟩,
-  ⟨.nop,.branch 9 [(0,20)] 7⟩, ⟨.endRange,.next 8⟩, ⟨.range,.next 9⟩,
-  ⟨.contains,.next 10⟩, ⟨.nop,.branch 11 [(0,14)] 11⟩, ⟨.nop,.branch 17 [(0,12)] 14⟩,
-  ⟨.tbmax,.next 13⟩, ⟨.outsideEnd,.next 19⟩, ⟨.endAddr,.next 15⟩,
-  ⟨.nop,.branch 10 [(0,17)] 16⟩, ⟨.cursor,.next 18⟩, ⟨.zero,.next 18⟩,
-  ⟨.higher,.next 19⟩, ⟨.store,.next 23⟩, ⟨.nop,.branch 11 [(0,21)] 23⟩,
-  ⟨.tbmax,.next 22⟩, ⟨.storeTb,.next 23⟩, ⟨.check,.next 24⟩, ⟨.ok,.next 25⟩, ⟨.nop,.done⟩]
+  ⟨.args,.branch 11 [(0,1)] 11⟩, ⟨.start,.branch 12 [(0,11)] 2⟩, ⟨.message 0,.next 3⟩,
+  ⟨.message 1,.next 4⟩, ⟨.message 2,.next 5⟩, ⟨.message 3,.next 6⟩,
+  ⟨.message 4,.next 7⟩, ⟨.message 5,.next 8⟩, ⟨.message 6,.next 9⟩,
+  ⟨.message 7,.next 10⟩, ⟨.report,.next 11⟩, ⟨.nop,.branch 9 [(0,25)] 12⟩,
+  ⟨.endRange,.next 13⟩, ⟨.range,.next 14⟩, ⟨.contains,.next 15⟩,
+  ⟨.nop,.branch 11 [(0,19)] 16⟩, ⟨.nop,.branch 30 [(0,17)] 19⟩, ⟨.tbmax,.next 18⟩,
+  ⟨.outsideEnd,.next 24⟩, ⟨.endAddr,.next 20⟩, ⟨.nop,.branch 10 [(0,22)] 21⟩,
+  ⟨.cursor,.next 23⟩, ⟨.zero,.next 23⟩, ⟨.higher,.next 24⟩,
+  ⟨.store,.next 28⟩, ⟨.nop,.branch 11 [(0,26)] 28⟩, ⟨.tbmax,.next 27⟩,
+  ⟨.storeTb,.next 28⟩, ⟨.check,.next 29⟩, ⟨.ok,.done⟩,
+  ⟨.nop,.trap⟩, ⟨.nop,.trap⟩]
 
 def high := 2^64-1
 def sat (v : Nat) := min high v
@@ -83,7 +106,7 @@ structure Locals where
   temp : Nat := 0
   floor : Nat := 0
   cursor : Nat := 0
-  rejected : Bool := false
+  reported : Bool := false
   exhausted : Bool := false
 
 /-- The range and start comparisons are parameters here. The next theorem
@@ -97,95 +120,125 @@ def machine (x : Visit) (b : Bank) (below inside : Bool) : Machine Op Locals whe
     | .higher => {s with temp := max s.temp s.floor}
     | .tbmax => {s with temp := max s.cursor x.start}
     | .store | .storeTb => {s with cursor := s.temp}
-    | .reject => {s with rejected := true}
+    | .report => {s with reported := true}
     | .check => {s with exhausted := decide (b.stop < s.cursor)}
     | _ => s)
   read i _ := match i with
     | 9 => some x.advances.toNat
     | 10 => some x.overlay.toNat
     | 11 => some x.lld.toNat
-    | 15 => some below.toNat
-    | 17 => some inside.toNat
+    | 12 => some below.toNat
+    | 30 => some inside.toNat
     | _ => none
 
-def observe : Result Locals → Option (Option (Nat × Bool))
-  | .stopped s => some (if s.rejected then none else some (s.cursor,s.exhausted))
+def observe : Result Locals → Option (Nat × Bool)
+  | .stopped s => some (s.cursor,s.reported || s.exhausted)
   | _ => none
 
-def update (x : Visit) (cur : Nat) (below inside : Bool) : Option Nat :=
-  if !x.lld && below then none
-  else if x.advances then
-    some (if x.lld && !inside then sat (max cur x.start + x.size)
-          else max (sat (x.start + x.size)) (if x.overlay then cur else 0))
-  else if x.lld then some cur else some (max cur x.start)
+def nextCursor (x : Visit) (cur : Nat) (inside : Bool) : Nat :=
+  if x.advances then
+    if x.lld && !inside then sat (max cur x.start + x.size)
+    else max (sat (x.start + x.size)) (if x.overlay then cur else 0)
+  else if x.lld then cur else max cur x.start
 
-def move (b : Bank) (cur : Nat) (x : Visit) := update x cur (x.below b) (x.inside b)
+/-- A provisional GNU start below the origin records a diagnostic. The
+cursor still advances, and the updated cursor is checked for exhaustion. -/
+def outcome (x : Visit) (b : Bank) (cur : Nat) (below inside : Bool) : Nat × Bool :=
+  let n := nextCursor x cur inside
+  (n, (!x.lld && below) || decide (b.stop < n))
+
+def place (b : Bank) (cur : Nat) (x : Visit) := outcome x b cur (x.below b) (x.inside b)
 
 set_option maxHeartbeats 2000000 in
 theorem transition (x : Visit) (b : Bank) (cur : Nat) (below inside : Bool) :
-    observe (steps (machine x b below inside) program 24 (.pending 0 {cursor := cur})) =
-      some ((update x cur below inside).map fun n => (n,decide (b.stop < n))) := by
+    observe (steps (machine x b below inside) program 32 (.pending 0 {cursor := cur})) =
+      some (outcome x b cur below inside) := by
   obtain ⟨_,_,advance,ov,lld⟩ := x
   cases lld <;> cases below <;> cases advance <;> cases ov <;> cases inside <;> rfl
 
 theorem compiled {src : String} (ok : Rust.decode src signature dictionary = some program)
     (b : Bank) (cur : Nat) (x : Visit) :
-    observe (execute (machine x b (x.below b) (x.inside b)) dictionary src signature 24 {cursor := cur}) =
-      some ((move b cur x).map fun n => (n,decide (b.stop < n))) := by
+    observe (execute (machine x b (x.below b) (x.inside b)) dictionary src signature 32 {cursor := cur}) =
+      some (place b cur x) := by
   rw [Rust.verified _ ok,transition]; rfl
 
-theorem fits {b : Bank} {cur : Nat} {x : Visit} {n : Nat}
-    (h : move b cur x = some n) (endOk : x.start+x.size ≤ high)
-    (advance : x.advances) (inside : n ≤ b.stop) :
-    x.start+x.size ≤ b.stop ∧ (x.lld = false → b.origin ≤ x.start) := by
-  unfold move update at h
-  split at h
-  · contradiction
-  · rename_i allowed
-    simp only [advance,if_true,Option.some.injEq,sat,Nat.min_eq_right endOk] at h
-    constructor
-    · split at h <;> omega
-    · intro gnu
-      simp [Visit.below,gnu] at allowed
-      omega
+theorem clean {b : Bank} {cur : Nat} {x : Visit} {n : Nat} :
+    place b cur x = (n,false) ↔ nextCursor x cur (x.inside b) = n ∧
+      (x.lld = false → b.origin ≤ x.start) ∧ n ≤ b.stop := by
+  simp only [place,outcome,Prod.mk.injEq]
+  apply and_congr_right
+  intro h
+  rw [h]
+  cases x.lld <;> simp [Visit.below]
 
-/-- An early overflow stays recorded even if an explicit VMA later
-moves the cursor backwards. Defer only suppresses exhaustion errors. -/
-def walk (b : Bank) (cur : Nat) (bad : Bool) : List Visit → Option (Nat × Bool)
-  | [] => some (cur,bad)
-  | x::xs => do
-    let n ← move b cur x
-    walk b n (bad || decide (b.stop < n)) xs
+theorem fits {b : Bank} {cur : Nat} {x : Visit} {n : Nat}
+    (h : place b cur x = (n,false)) (endOk : x.start+x.size ≤ high) (advance : x.advances) :
+    x.start+x.size ≤ b.stop ∧ (x.lld = false → b.origin ≤ x.start) := by
+  obtain ⟨rfl,lo,bound⟩ := clean.mp h
+  refine ⟨?_,lo⟩
+  simp only [nextCursor,advance,if_true,sat,Nat.min_eq_right endOk] at bound
+  split at bound <;> omega
+
+/-- Both kinds of diagnostic remain recorded even across a later rewind.
+Only finish decides whether to suppress them for a provisional pass. -/
+def walk (b : Bank) (cur : Nat) (bad : Bool) : List Visit → Nat × Bool
+  | [] => (cur,bad)
+  | x::xs =>
+    let (n,err) := place b cur x
+    walk b n (bad || err) xs
+
+def finish (defer : Bool) (result : Nat × Bool) : Option Nat :=
+  if defer || !result.2 then some result.1 else none
 
 inductive Trace (b : Bank) : Nat → List Visit → Nat → Prop where
   | nil (n : Nat) : Trace b n [] n
-  | step {n k z x xs} : move b n x = some k → k ≤ b.stop → Trace b k xs z → Trace b n (x::xs) z
+  | step {n k z x xs} : nextCursor x n (x.inside b) = k →
+      (x.lld = false → b.origin ≤ x.start) → k ≤ b.stop →
+      Trace b k xs z → Trace b n (x::xs) z
 
 theorem accepted (b : Bank) (n z : Nat) (bad : Bool) (xs : List Visit) :
-    walk b n bad xs = some (z,false) ↔ bad = false ∧ Trace b n xs z := by
+    walk b n bad xs = (z,false) ↔ bad = false ∧ Trace b n xs z := by
   induction xs generalizing n bad with
   | nil =>
-    simp only [walk,Option.some.injEq,Prod.mk.injEq]
+    simp only [walk,Prod.mk.injEq]
     constructor
     · rintro ⟨rfl,rfl⟩; exact ⟨rfl,.nil _⟩
     · rintro ⟨rfl,t⟩; cases t; exact ⟨rfl,rfl⟩
   | cons x xs ih =>
     rw [walk]
     constructor
-    · cases h : move b n x with
-      | none => simp
-      | some k =>
+    · cases h : place b n x with
+      | mk k err =>
         intro r
         obtain ⟨p,t⟩ := (ih k _).mp r
         simp at p
-        exact ⟨p.1,.step h p.2 t⟩
+        obtain ⟨rfl,rfl⟩ := p
+        obtain ⟨move,lo,hi⟩ := clean.mp h
+        exact ⟨rfl,.step move lo hi t⟩
     · rintro ⟨rfl,t⟩
       cases t with
-      | step h le r =>
-        rw [h]
-        exact (ih _ _).mpr ⟨by simp [le],r⟩
+      | step move lo hi r =>
+        rw [clean.mpr ⟨move,lo,hi⟩]
+        exact (ih _ _).mpr ⟨rfl,r⟩
 
 theorem rewind (b : Bank) (n cur : Nat) (xs : List Visit) :
-    walk b n true xs ≠ some (cur,false) := fun h => Bool.noConfusion ((accepted ..).mp h).1
+    walk b n true xs ≠ (cur,false) := fun h => Bool.noConfusion ((accepted ..).mp h).1
+
+theorem provisional (b : Bank) (cur : Nat) (bad : Bool) (xs : List Visit) :
+    finish true (walk b cur bad xs) =
+      some (xs.foldl (fun n x => nextCursor x n (x.inside b)) cur) := by
+  induction xs generalizing cur bad with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [walk,List.foldl_cons]
+    exact ih _ _
+
+theorem finalPass (b : Bank) (n z : Nat) (xs : List Visit) :
+    finish false (walk b n false xs) = some z ↔ Trace b n xs z := by
+  have h := accepted b n z false xs
+  simp only [true_and, eq_self] at h
+  rw [← h]
+  cases walk b n false xs with
+  | mk cur err => cases err <;> simp [finish]
 
 end Relr.Dynamic.Region

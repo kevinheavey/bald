@@ -77,7 +77,7 @@ summaries to the ordinary Rust selection transition. It assumes effective
 load order. Rust scheduling and the Kani harness's undefined-reference
 path remain separate.
 The [archive queue](../crates/bald-resolve-extract-drain/src/lib.rs),
-[group walk](../crates/bald-resolve-comdat/src/discard.rs),
+[group walk](../crates/bald-resolve-comdat/src/lib.rs),
 [ordinary binder](../crates/bald-resolve-binding/src/lib.rs) and
 [binding policy](../crates/bald-layout-dyn-common/src/binding.rs) support
 additional cases. The model excludes interleaved eager and lazy arrivals,

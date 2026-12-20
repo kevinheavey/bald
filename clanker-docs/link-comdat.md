@@ -14,7 +14,7 @@ section is discarded if any losing group lists it.
 [Lean](../verification/aeneas/LinkComdatRefines.lean) proves agreement
 on arbitrary confirmation and length values within one shard.
 [Control checks](../verification/aeneas/control/Selection.lean) compare the
-normal branches in [dedup_comdats](../crates/bald-resolve-comdat/src/discard.rs)
+normal branches in [dedup_comdats](../crates/bald-resolve-comdat/src/lib.rs)
 and its callbacks with the group, owner and mask decisions below. They
 also check the key fields and reject reversed branches. The digest covers
 the selected programs including their operands.

@@ -4,6 +4,8 @@ use crate::patched_exec_ranges;
 use bald_elf_types::Arch;
 use bald_input_cache_patch::PatchPlan;
 use bald_output_patch_validate::{ValidatedPatchOperation, validate_patch_plan};
+#[cfg(kani)]
+use bald_output_patch_validate::{ValidatedWindowPatch, proofs::data_fields};
 use std::ops::Range;
 
 pub struct Preview<'a> {
@@ -187,15 +189,18 @@ impl<'a> Preview<'a> {
     /// The native test also checks the fixed ELF header. Start here with
     /// its x86-64 architecture and non-executable data section.
     pub fn for_data_proof(image: &'a [u8], plan: &'a PatchPlan, reads: usize) -> anyhow::Result<Self> {
-        let validated = bald_output_patch_validate::ValidatedPatchPlan::for_data_field_proof(image, plan)?;
-        Ok(Self::with_ranges(image, plan, reads, Arch::X86_64, vec![], validated.into_parts().0))
+        let fields = data_fields(plan, image.len())?;
+        Ok(Self::with_ranges(image, plan, reads, Arch::X86_64, vec![], fields))
     }
 
-    pub fn disjoint_for_proof(image: &'a [u8], plan: &'a PatchPlan, reads: usize, input: &'a [u8; 12]) -> Self {
-        use bald_output_patch_validate::{ValidatedPatchPlan, ValidatedWindowPatch};
-        let (mut fields, _) = ValidatedPatchPlan::for_data_field_proof(image, plan).unwrap().into_parts();
-        let field = fields.pop().unwrap();
-        let window = ValidatedWindowPatch::fixed_absolute_for_proof(input, 10, image);
+    pub fn disjoint_for_proof(
+        image: &'a [u8],
+        plan: &'a PatchPlan,
+        reads: usize,
+        window: ValidatedWindowPatch<'a>,
+    ) -> Self {
+        let field = data_fields(plan, image.len()).unwrap().pop().unwrap();
+        assert!(window.output().end() <= image.len());
         let operations = vec![ValidatedPatchOperation::Window(window), field];
         Self::with_ranges(image, plan, reads, Arch::X86_64, vec![], operations)
     }

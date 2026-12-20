@@ -9,10 +9,6 @@ pub(super) struct BTreeMap<K, V> {
 }
 
 impl BTreeMap<u64, usize> {
-    #[cfg(kani)]
-    pub(super) fn new() -> Self {
-        Self::at(kani::any())
-    }
     fn at(probe: u64) -> Self {
         Self { probe, pairs: [None; 3], tree: std::collections::BTreeMap::new() }
     }

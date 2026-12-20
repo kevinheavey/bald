@@ -12,5 +12,5 @@ layout-script-output +skew bald_layout_script_output::congruent
 script-operators +alignN bald_script_operators::align_n
 script-operators +alignment bald_script_operators::alignment
 script-operators +eval bald_script_operators::eval
-layout-script-pass +assign bald_layout_script_pass::assign
-layout-script-pass +same assign::{impl * for *::{closure#10}<*>}::call_once
+layout-script-pass ?assign bald_layout_script_pass::assign
+layout-script-pass +same assign::{impl * for *::{closure*}<*>}::call_once @previous.segment_count

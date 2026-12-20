@@ -1,4 +1,3 @@
-#![cfg_attr(kani, feature(allocator_api, vec_push_within_capacity))]
 //! Parallel final ELF symbol resolution.
 use anyhow::{Result, bail};
 use bald_arithmetic::Pow2Alignment;

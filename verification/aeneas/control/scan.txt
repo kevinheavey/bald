@@ -16,8 +16,8 @@ elf-ppc64 +got bald_elf_ppc64::R_PPC64_GOT16_LO
 elf-ppc32 +got bald_elf_ppc32::R_PPC_GOT16_LO
 elf-sparc64 +got bald_elf_sparc64::R_SPARC_GOT10
 reloc-scan-loop +zeros direct_ifunc_word::{promoted_const}
-reloc-scan-loop +preemptible direct_ifunc_word::{impl * for *::{closure}<*>}::call_once
-reloc-scan-loop +wordSlice direct_ifunc_word::{impl * for *::{closure#1}<*>}::call_once
+reloc-scan-loop +preemptible direct_ifunc_word::{impl * for *::{closure*}<*>}::call_once @preemptible.contains
+reloc-scan-loop +wordSlice direct_ifunc_word::{impl * for *::{closure*}<*>}::call_once @bytes.get(offset..end)
 reloc-scan-loop +globalIfunc scan_relocations::{impl * for *::{closure}<*>[TraitClause0]}::call_once
 reloc-scan-loop +ifuncMode scan_relocations::{promoted_const#1}
 reloc-scan-loop +collect scan_relocations::{promoted_const}
@@ -27,3 +27,5 @@ reloc-scan-loop +ehFrame scan_sections::{promoted_const}
 output-dyn-relocs +imported write_ifunc_records::{impl * for *::{closure#2}<*>}::call_once
 output-dyn-relocs +ppc32 write_ifunc_records::{promoted_const#2}
 output-dyn-relocs +ppcV1 write_ifunc_records::{promoted_const#3}
+layout-shape ?settle deferred::settle_surviving
+layout-shape +consumed settle_surviving::{impl * for *::{closure*}<*>}::call_once @scan.consumed_deferred

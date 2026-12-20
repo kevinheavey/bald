@@ -1,6 +1,7 @@
 import Decision
 import Scalar
 import HeaderOrder
+import HeaderVisibility
 import Control_bald_layout_placement
 import Control_bald_layout_segments
 import Control_bald_layout_unloaded
@@ -122,6 +123,12 @@ def visibility : IO Unit := do
       writes data_fn_filterInterp [(5,"_0",.not (.move "_5" .bool))] &&
       writes data_fn_advertise [(12,"_0",.not (.move "_15" .bool))] do
     throw (IO.userError "unexpected visibility operands")
+  rejectChanges data_fn_prepare (fun t => HeaderVisibility.linked t data_fn_filterInterp) [
+    (339,"_563",.other "&(*_7.image).headerless"),
+    (340,"_566",.other "&_546"),
+    (341,"_567",.use (.copy "(*_7.image).headerless" .bool))]
+  rejectChanges data_fn_filterInterp (HeaderVisibility.linked data_fn_prepare) [
+    (3,"_9",.use (.read "other::{promoted_const}" .other))]
   -- The last arm returns the negation of the NMagic comparison.
   decisions "interpreter" fn_filterInterp 2
     (fun b => [(0,Observe.bit (b 0)),(1,Observe.bit (b 1))])

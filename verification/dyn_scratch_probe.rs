@@ -36,19 +36,22 @@ fn main() {
         map.insert(g, DynamicSymbolId::from_u32(s));
     }
     let mut out = std::io::stdout().lock();
-    for [g, r] in [[1, 2], [0, 2], [1, 0], [1, 1], [0, 0]] {
-        for mask in 0..8 {
+    // The split writer also needs coverage for omitted streams, even
+    // when the GNU script validator refuses the layout before emission.
+    for (split, g, r) in [(false, 1, 2), (false, 0, 2), (false, 1, 0), (false, 1, 1), (false, 0, 0), (true, 1, 2)] {
+        let dynamic = if split { 4 } else { 3 };
+        for mask in 0..(1 << dynamic) {
             for count in [0, 1, 3] {
                 for marked in [false, true] {
-                    let secs = (0..4).map(|i| section(i, mask)).collect::<Vec<_>>();
+                    let secs = (0..=dynamic).map(|i| section(u64::from(i), mask)).collect::<Vec<_>>();
                     let sections = PltSections {
-                        lazy: None,
-                        code: id(0),
+                        lazy: split.then(|| id(0)),
+                        code: id(if split { 3 } else { 0 }),
                         got: id(g),
                         relocations: id(r),
                         header_size: 16,
                         entry_size: 16,
-                        ibt: false,
+                        ibt: split,
                         header_ibt: false,
                         pac: false,
                         retpoline: false,
@@ -58,7 +61,7 @@ fn main() {
                     let layout = PltLayout {
                         sections: Some(sections),
                         reserved_got_plt: None,
-                        dynamic_sec: id(3),
+                        dynamic_sec: id(dynamic),
                         symbols: &globals[..count],
                         dynsym_map: &map,
                         got_addr: 0,
@@ -69,10 +72,10 @@ fn main() {
                         lld: false,
                         thunk_targets: &[],
                     };
-                    let mut bytes = (0..416).map(|i| (i * 37 + 71) as u8).collect::<Vec<_>>();
+                    let mut bytes = (0..32 + 128 * dynamic).map(|i| (i * 37 + 71) as u8).collect::<Vec<_>>();
                     write(&mut bytes, Arch::X86_64, &secs, true, layout).unwrap();
                     out.write_all(&bytes).unwrap();
-                    if g == 1 && r == 2 && (1..7).contains(&mask) {
+                    if !split && g == 1 && r == 2 && (1..7).contains(&mask) {
                         let mut truncated = [0x9b; 48];
                         let err = write(&mut truncated, Arch::X86_64, &secs, true, layout).unwrap_err();
                         assert!(err.to_string().contains("synthetic PLT output range is invalid"));

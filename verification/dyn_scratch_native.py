@@ -28,6 +28,7 @@ def links(tmp, linker):
     source = ".text\n.globl thunk\nthunk:\ncall x@PLT\ncall y@PLT\nret\n"
     subprocess.run(["as", "--64", "-o", obj], input=source, text=True, check=True)
     cases = []
+    rejected = 0
     for split in [0, 1]:
         streams = [".plt", ".got.plt", ".rela.plt"] + ([".plt.sec"] if split else [])
         for mask in range(1 << len(streams)):
@@ -37,14 +38,19 @@ def links(tmp, linker):
                 sections.append(f"{name} {kind} : {{ *({name}) }}")
             script = tmp / "script.ld"
             script.write_text("SECTIONS { . = 0x20000; " + " ".join(sections) + " }")
-            for marked in [0, 1]:
-                path = tmp / f"case-{split}-{mask}-{marked}.so"
+            # LLD supports classic omissions. Split IBT and marking are GNU options.
+            modes = [("ld.bfd", 0), ("ld.bfd", 1)]
+            if not split:
+                modes.append(("ld.lld", 0))
+            for mode, marked in modes:
+                lld = int(mode == "ld.lld")
+                path = tmp / f"case-{lld}-{split}-{mask}-{marked}.so"
                 opts = (["-z", "ibtplt"] if split else []) + (["-z", "mark-plt"] if marked else [])
-                subprocess.run(
+                run = subprocess.run(
                     [
                         linker,
                         "--flavor",
-                        "ld.bfd",
+                        mode,
                         "-shared",
                         "-z",
                         "lazy",
@@ -55,10 +61,18 @@ def links(tmp, linker):
                         path,
                         obj,
                     ],
-                    check=True,
                     stderr=subprocess.PIPE,
                     text=True,
                 )
+                # GNU rejects a missing synthetic table before calling the writer.
+                if not lld and mask:
+                    first = next(name for i, name in enumerate(streams) if mask & (1 << i))
+                    reason = f"section {first} has no contents (NOLOAD)"
+                    check(run.returncode == 1 and reason in run.stderr and not path.exists(),
+                          (path, reason, run.returncode, run.stderr))
+                    rejected += 1
+                    continue
+                check(run.returncode == 0, (path, run.stderr))
                 table = subprocess.check_output(["readelf", "-SW", path], text=True)
                 rows = {
                     name: (kind, int(addr, 16), int(off, 16), int(size, 16))
@@ -76,9 +90,11 @@ def links(tmp, linker):
                 bases = [
                     rows[n] for n in [".plt", ".plt.sec" if split else ".plt", ".got.plt", ".rela.plt"]
                 ]
-                args = [split, mask, marked, rows[".dynamic"][1], symbols["x"], symbols["y"]]
+                args = [lld, split, mask, marked, rows[".dynamic"][1], symbols["x"], symbols["y"]]
                 args.extend(b[k] for k in [1, 2] for b in bases)
                 cases.append(" ".join(map(str, args)))
+    check(rejected == 44, "missing GNU NOLOAD refusals")
+    print(f"Checked {rejected} GNU NOLOAD refusals before PLT emission")
     (tmp / "cases").write_text("\n".join(cases) + "\n")
 
 

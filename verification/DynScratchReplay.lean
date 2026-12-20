@@ -1,6 +1,18 @@
 import DynScratchSplit
 open Relr Relr.Dynamic Relr.Dynamic.PltX86 Relr.Dynamic.Scratch Store
 
+private def ok (img : ByteArray) (ws : List Write) : Bool :=
+  ws.all fun w => w.offset+w.bytes.length ≤ img.size &&
+    read (Elf.bytes img) w.offset w.bytes.length == w.bytes
+
+private def edits (img : ByteArray) (ws : List Write) : IO Nat := do
+  let mut count := 0
+  for w in ws do
+    for i in [w.offset,w.offset+w.bytes.length-1] do
+      if ok (img.set! i (img[i]! ^^^ 1)) ws then throw (IO.userError "accepted PLT edit")
+      count := count + 1
+  return count
+
 private def probes (results : ByteArray) : IO Unit := do
   let mut idx := 0
   let mut cases := 0
@@ -27,21 +39,36 @@ private def probes (results : ByteArray) : IO Unit := do
               throw (IO.userError s!"scratch {g} {r} {missing} {n} {marked} byte {j}")
             idx := idx + 1
           cases := cases + 1
-  if idx != results.size then throw (IO.userError "wrong probe count")
-  IO.println s!"Matched {idx} bytes in {cases} Rust PLT writes including aliases"
-
-private def ok (img : ByteArray) (ws : List Write) : Bool :=
-  ws.all fun w => w.offset+w.bytes.length ≤ img.size &&
-    read (Elf.bytes img) w.offset w.bytes.length == w.bytes
+  -- Split IBT has a fourth section at index 3. Test all four guards
+  -- together with the two guards on the header and the first GOT word.
+  let v : Bases := ⟨0x1000,0xd000,0x5000,0x9000⟩
+  let f : Bases := ⟨32,416,160,288⟩
+  let mut changes := 0
+  for missing in [:16] do
+    let m : Missing := ⟨missing.testBit 0,missing.testBit 1,missing.testBit 2,missing.testBit 3⟩
+    for n in [0,1,3] do
+      for marked in [false,true] do
+        let ws := retain (guarded v f 0x11000 marked ([7,5,257].take n) m)
+        let out := queue (fun i => (i*37+71)%256) ws
+        let img := results.extract idx (idx+544)
+        for j in [:544] do
+          if out j != img[j]!.toNat then
+            throw (IO.userError s!"split IBT {missing} {n} {marked} byte {j}")
+        changes := changes + (← edits img ws)
+        idx := idx + 544
+        cases := cases + 1
+  if idx != results.size || changes != 704 then throw (IO.userError "incomplete PLT probe coverage")
+  IO.println s!"Matched {idx} bytes in {cases} Rust PLT writes including aliases, rejected {changes} split IBT edits"
 
 private def links (dir : String) : IO Unit := do
   let lines := (← IO.FS.readFile (dir++"/cases")).trim.splitOn "\n"
-  if lines.length != 48 then throw (IO.userError "missing PLT links")
-  let mut edits := 0
+  if lines.length != 12 then throw (IO.userError "missing PLT links")
+  let mut changes := 0
   for line in lines do
-    let some (ibt::missing::marked::dynamic::x::y::p::b::g::r::pf::bf::gf::rf::[]) := (line.splitOn " ").mapM String.toNat?
+    let some (lld::ibt::missing::marked::dynamic::x::y::p::b::g::r::pf::bf::gf::rf::[]) :=
+        (line.splitOn " ").mapM String.toNat?
       | throw (IO.userError "bad PLT case")
-    let name := s!"{dir}/case-{ibt}-{missing}-{marked}.so"
+    let name := s!"{dir}/case-{lld}-{ibt}-{missing}-{marked}.so"
     let img ← IO.FS.readBinFile name
     let syms := [x,y]
     let tagged := marked == 1
@@ -57,11 +84,9 @@ private def links (dir : String) : IO Unit := do
       let q := (plan.execute v dynamic tagged syms (2^64-1) img.size (fun _ => 0)).1
       plan.live.map fun i => Write.mk (sec i).base (read q (sec i).base (sec i).size)
     if !ok img ws then throw (IO.userError s!"bad NOLOAD link {name}")
-    for w in ws do
-      for i in [w.offset,w.offset+w.bytes.length-1] do
-        if ok (img.set! i (img[i]! ^^^ 1)) ws then throw (IO.userError "accepted PLT edit")
-        edits := edits + 1
-  IO.println s!"Checked all 48 classic and split IBT omission masks and marks, {edits} edits rejected"
+    changes := changes + (← edits img ws)
+  if changes != 76 then throw (IO.userError "incomplete PLT image coverage")
+  IO.println s!"Checked {lines.length} GNU and LLD PLT images, rejected {changes} edits"
 
 def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "expected directory")

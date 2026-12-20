@@ -1,18 +1,23 @@
 # MEMORY allocation, OVERLAY and declared program headers
 
 [DynRegion](../verification/DynRegion.lean) applies the Lean MIR decoder
-to all 26 normal blocks of the production `RegionChecks::place` method.
+to all 30 normal blocks of the production `RegionChecks::place` method.
+The two cleanup blocks are treated as traps.
 `compiled` proves the cursor and diagnostic decision for every recognized
 body, input range, cursor, mode and section. The arithmetic uses saturating
 64-bit endpoints and the untruncated sum for exhaustion. The hand-written
 operation semantics assume the stated comparison, integer and method
-contracts, including the behavior of `check_start` and `check`.
+contracts, including the exhaustion test in `check`. The model tracks
+whether a diagnostic was recorded and omits its text and multiplicity.
 
-`accepted` characterizes a successful nondeferred final bank walk by an
-inductive trace. Every new cursor must be in range. An earlier exhaustion
-remains visible even if the script moves the counter backwards later.
+`accepted` and `finalPass` characterize success by an inductive trace.
+Each cursor must stay at or below the bank end. GNU also requires each
+start to be at or above the origin. A violation records a diagnostic
+while placement continues. Moving back into range later preserves the
+failure. `provisional` proves that a deferred pass returns the cursor
+computed by all the steps even when there were diagnostics.
 `fits` connects this bound to the actual end of each advancing section
-when that end is representable. GNU rejects a start below the bank origin.
+when that end is representable.
 For an advancing section outside the bank, LLD adds the size to the
 larger of the old cursor and the section start, saturating at the 64-bit
 limit. Inside the bank an overlay keeps the largest end seen so far.
@@ -42,9 +47,11 @@ the table and every planned section's type, offset, size and address.
 
 ## Correspondence and scope
 
-The normal MIR replay rejects 54 instruction and edge changes. A Rust
-probe executes 1,920 cursor decisions and 1,024 overlay updates, including
-exact fits, saturation, backwards moves and repeated maximum changes.
+The MIR replay rejects 70 instruction and edge changes. A Rust probe
+checks 1,920 inputs with and without a subsequent reset to the origin,
+each with deferred and final checks, for 7,680 walks. It also checks
+1,024 overlay updates. Cases include exact fits, saturation, backwards
+moves and repeated maximum changes.
 The overlay probe uses the LLD cursor after each member. GNU updates the
 cursor to the largest end when the overlay closes.
 The native matrix covers 48 links, 336 program headers and 408 output

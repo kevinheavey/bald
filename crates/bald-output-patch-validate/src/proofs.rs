@@ -1,6 +1,6 @@
-//! Compare selective field restoration with replaying all original writes
-//! onto the image. The oracle never intersects a write with the field.
-use crate::{ValidatedRange, ValidatedWrite, original_field};
+//! Check field admission and compare selective reads with eager restoration of all original writes.
+use crate::{ValidatedPatchOperation, ValidatedRange, ValidatedWrite, original_field};
+use bald_input_cache_patch::{FieldTarget, FieldWrite, PatchMode, PatchPlan};
 
 #[kani::proof]
 #[kani::unwind(10)]
@@ -42,20 +42,22 @@ fn original_field_matches_eager_restoration() {
     );
 }
 
-// Build a typed input to downstream writer proofs. The array widths ensure
-// the absolute relocation occupies the first eight of the twelve input bytes.
-impl<'a> crate::ValidatedWindowPatch<'a> {
-    pub fn fixed_absolute_for_proof(input: &'a [u8; 12], start: usize, image: &[u8]) -> Self {
-        use bald_input_patch_spans::{PatchWindow, union::WindowView};
-
-        let end = start.checked_add(input.len()).unwrap();
-        assert!(end <= image.len());
-        let output = ValidatedRange { start, end };
-        Self { output, input, windows: WindowView::Explicit(&[PatchWindow { start: 0, end: 8 }]), slot: output }
-    }
+/// One data field at most. Keep the production admission, range and byte checks.
+pub fn data_fields(plan: &PatchPlan, limit: usize) -> anyhow::Result<Vec<ValidatedPatchOperation<'_>>> {
+    assert!(plan.files.len() == 1 && plan.metadata.is_none() && plan.build_id.is_none());
+    assert!(plan.repairs.is_empty() && plan.originals.is_empty() && plan.code_rewrites.is_empty());
+    super::check_pending(plan)?;
+    Ok(match plan.files[0].secs.as_slice() {
+        [] => vec![],
+        [sec] => {
+            let mode = &sec.output.as_ref().unwrap().mode;
+            let PatchMode::FieldWrites { writes } = mode else { panic!("expected field") };
+            let [write] = writes.as_slice() else { panic!("expected one field") };
+            vec![ValidatedPatchOperation::FieldWrite(super::field_repair(write, limit)?)]
+        }
+        _ => panic!("unexpected sections"),
+    })
 }
-
-use bald_input_cache_patch::{FieldTarget, FieldWrite};
 
 fn admission<const OVERLAPS: bool>() {
     let strings: bool = kani::any();

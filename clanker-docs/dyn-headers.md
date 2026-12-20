@@ -22,6 +22,28 @@ It checks the allocation operands, including the section-name and
 extended-index alignments, and proves the final size and section-count
 equations for the selected successful operations.
 
+[HeaderVisibility](../verification/aeneas/control/HeaderVisibility.lean)
+checks the filter captures, the promoted NMagic constant and the arguments
+that `prepare` passes to `has_phdr_header`. Lean proves that the extracted
+Boolean tree, given the magic comparison and captured flags, retains exactly
+the interpreter entries specified by the model.
+
+[DynHeaderRefines](../verification/aeneas/DynHeaderRefines.lean) connects
+three functional translations to the same model.
+
+* `programHeader` supplies Rust's derived equality for Magic to the filter
+  and passes the resulting presence bit to the translated `has_phdr_header`.
+  It proves the PT_PHDR decision for every combination of interpreter
+  presence, linker mode, headerless flag and the three Magic variants.
+* `sizes` proves the ELF header, program header, section header and symbol
+  sizes for all 21 targets against the wire model. Charon's `--consts values`
+  uses rustc's evaluated ELF32 and ELF64 records for the extraction target.
+  The proof covers their consumers. The independent layout checks above
+  cover the initializers.
+* `slack` proves that `room` returns half the input size rounded down plus
+  65,536 bytes without overflow for every `u64`. The allocation model uses
+  this value for nonempty debug sections with slack enabled.
+
 [DynHeaders](../verification/DynHeaders.lean) proves the following
 properties of [these definitions](../verification/DynHeadersRust.lean).
 

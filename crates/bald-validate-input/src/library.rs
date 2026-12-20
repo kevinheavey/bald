@@ -1,13 +1,13 @@
 //! Account for each selected shared-object contribution after export
 //! resolution. Dynamic TLS records can consume more than one input field.
 use bald_validate_bindings::{Bindings, debug, gc};
-use bald_validate_dynsym::{Binding, Dependencies, Library, Request, script::Script};
+use bald_validate_dynsym::{Binding, Dependencies, Library, Request, check_with_debug_imports, script::Script};
 use bald_validate_elf::{Elf, ReadError, ReadError::Unsupported, properties};
 use bald_validate_evidence::{Coverage, Options};
 use bald_validate_got::{Error, fields};
 use bald_validate_invocation::Driver;
 use bald_validate_placement::Location;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 macro_rules! classify {
     ($module:ident) => {
@@ -50,7 +50,7 @@ fn select<'a>(
     };
     for (file, obj) in objects.iter_mut().enumerate() {
         obj.relas.retain(|r| !dead.contains(&(file, r.section)) || obj.sections[r.section].name == b".eh_frame");
-        let live: std::collections::BTreeSet<_> = obj.relas.iter().map(|r| r.symbol).collect();
+        let live: BTreeSet<_> = obj.relas.iter().map(|r| r.symbol).collect();
         for (row, s) in obj.symbols.iter_mut().enumerate() {
             if s.bind == 0 {
                 continue;
@@ -167,23 +167,20 @@ pub fn verify<'a>(
             return Err("overlapping startup contribution".into());
         }
     }
-    dwarf?
+    let dwarf = dwarf?;
+    let debug_imports =
+        if gc && driver == Some(Driver::Gnu) { dwarf.debug_imports(&objects, &bindings)? } else { BTreeSet::new() };
+    dwarf
         .check(&objects, &bindings, (&locations, |f, r| pool.resolve(f, r)), (&dead, &folded), out, lld)
         .map_err(classify!(bald_validate_bindings))?;
-    let address = |file, section| locations.get(&(file, section)).map(|l| l.address);
-    let exports = bald_validate_dynsym::check_with_dependencies(
-        &objects,
-        out,
-        |file, section| locations.get(&(file, section)).map(|p| (p.output, p.address)),
-        request,
-        binding,
-        dependencies,
-    )?;
+    let locate = |file, section| locations.get(&(file, section)).map(|p| (p.output, p.address));
+    let exports = check_with_debug_imports(&objects, out, locate, request, binding, dependencies, debug_imports)?;
     coverage.checks.dynamic = true;
     coverage.checks.versions = true;
     coverage.checked = check(&objects, out, &locations, &exports, &counts, &pool, request.version_symbols)
         .map_err(classify!(bald_validate_got))?;
     coverage.checks.contributions = true;
+    let address = |file, section| locate(file, section).map(|(_, address)| address);
     coverage.frames = bald_validate_frames::check_header(&objects, out, address, false, header)
         .map_err(classify!(bald_validate_frames))?;
     coverage.checks.unwind = true;

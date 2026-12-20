@@ -162,5 +162,5 @@ impl<'a> Tables<'a> {
     }
 }
 
-#[cfg(any(kani, test))]
+#[cfg(test)]
 mod examples;

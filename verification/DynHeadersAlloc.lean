@@ -29,7 +29,7 @@ def start (c : Nat) (s : Extra) :=
 
 def successor (slack : Bool) (c : Nat) (s : Extra) :=
   if s.nobits then c else
-  start c s + s.size + (if slack && s.debug && s.size != 0 then s.size/2 + 65536 else 0)
+  start c s + s.size + (if slack && s.debug && s.size != 0 then room s.size else 0)
 
 def unloaded (slack : Bool) : Nat → List Extra → Option Nat
   | c, [] => some c

@@ -1,5 +1,3 @@
-#![cfg_attr(kani, feature(allocator_api, vec_push_within_capacity))]
-
 //! Decode the sections of a large embedded type stream from validated boundaries.
 use anyhow::{Context, Result};
 use bald_codeview_types::{Record, Reference, is_precompiled_end, parse_record, record_iter, u32_at};
