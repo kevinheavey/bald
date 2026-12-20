@@ -1,8 +1,14 @@
-use anyhow::{Context, Result, bail};
+#![forbid(unsafe_code)]
+
+use anyhow::{Context, Result, anyhow, bail};
 use bald_driver_options::scan::{ResponseContext, ResponseOptions};
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
-use bald_response_bytes::{nul_len, windows_response_whitespace};
+use bald_response_bytes::{
+    nul_len,
+    quoting::{Word, response_word},
+    windows_response_whitespace,
+};
 
 /// Enough nesting for generated build-system response trees while keeping a
 /// self-reference or mutual cycle far from exhausting the process stack.
@@ -27,25 +33,19 @@ const LITERAL_VALUE_OPTS: &[&str] = &[
 ];
 
 #[derive(Clone, Copy)]
-enum Source {
-    Buffer(usize),
-    Decoded,
-}
-
-#[derive(Clone, Copy)]
 struct Span {
-    source: Source,
+    buffer: usize,
     start: usize,
     end: usize,
 }
 
 impl Span {
-    fn buffer(buffer: usize, start: usize, end: usize) -> Self {
-        Self { source: Source::Buffer(buffer), start, end }
-    }
-
-    fn decoded(start: usize, end: usize) -> Self {
-        Self { source: Source::Decoded, start, end }
+    fn word(buffer: usize, pending: usize, word: Word) -> Self {
+        let (buffer, range) = match word {
+            Word::Input(range) => (buffer, range),
+            Word::Decoded(range) => (pending, range),
+        };
+        Self { buffer, start: range.start, end: range.end }
     }
 }
 
@@ -56,15 +56,13 @@ enum Program {
 }
 
 /// Owned command-line and response-file storage: arguments are ranges into
-/// whole-file buffers; only tokens with quoting or escapes are copied, into
-/// one shared decoded buffer.
+/// whole-file buffers. Copy only words that need decoding into a second string.
 #[derive(Default)]
 pub struct Arguments {
     program: Option<Program>,
     isolated: Option<bald_env::isolated::Request>,
     native_argv: bool,
     buffers: Vec<String>,
-    decoded: Vec<u8>,
     expanded: Vec<Span>,
     quoting: Quoting,
     gnu_response: bool,
@@ -93,14 +91,7 @@ macro_rules! response_expansion {
         }
 
         fn text(&self, span: Span) -> &str {
-            match span.source {
-                Source::Buffer(buffer) => &self.buffers[buffer][span.start..span.end],
-                Source::Decoded => {
-                    // SAFETY: each decoded token is validated before its span is
-                    // recorded, and spans never cross token boundaries.
-                    unsafe { std::str::from_utf8_unchecked(&self.decoded[span.start..span.end]) }
-                }
-            }
+            &self.buffers[span.buffer][span.start..span.end]
         }
     };
     (files) => {
@@ -263,10 +254,10 @@ impl Arguments {
         // quoting, so a later one (or one it names) that selects MSVC must
         // reread every file with Windows quoting.
         let discovery = (automatic && !msvc && spans.iter().any(|&span| self.text(span).starts_with('@')))
-            .then(|| (spans.clone(), self.buffers.len(), self.decoded.len(), self.native_argv));
+            .then(|| (spans.clone(), self.buffers.len(), self.native_argv));
         self.set_quoting(msvc, explicit, gnu, quoting);
         self.expand_all(spans, 0)?;
-        if let Some((mut spans, buffers, decoded, native)) = discovery
+        if let Some((mut spans, buffers, native)) = discovery
             && (has_defaults || self.quoting != Quoting::Windows)
             && self.response_options(&self.expanded, true, has_defaults).msvc
         {
@@ -274,7 +265,6 @@ impl Arguments {
             // original command line, including their response quoting.
             self.expanded.clear();
             self.buffers.truncate(buffers);
-            self.decoded.truncate(decoded);
             self.native_argv = native;
             self.add_link_environment(&mut spans, settings)?;
             let quoting = self.response_options(&spans, false, false).windows_quoting;
@@ -446,7 +436,7 @@ impl Arguments {
         for argument in arguments {
             let start = text.len();
             text.push_str(argument.as_ref());
-            spans.push(Span::buffer(buffer, start, text.len()));
+            spans.push(Span { buffer, start, end: text.len() });
         }
         self.buffers.push(text);
         spans
@@ -504,7 +494,7 @@ impl Arguments {
         }
         if self.quoting == Quoting::Undecided {
             self.quoting = Quoting::Posix;
-            let decoded = self.decoded.len();
+            let buffers = self.buffers.len();
             let spans = self.tokenize_windows_response(buffer)?;
             if self.response_options(&spans, true, false).msvc {
                 self.quoting = Quoting::Windows;
@@ -512,7 +502,7 @@ impl Arguments {
                 self.gnu_response = false;
                 return Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth + 1)));
             }
-            self.decoded.truncate(decoded);
+            self.buffers.truncate(buffers);
         }
         let spans = if self.quoting == Quoting::Windows {
             self.tokenize_windows_response(buffer)?
@@ -565,6 +555,7 @@ impl Arguments {
         // neither a copy nor a NUL terminator appended to the file buffer.
         let bytes = self.buffers[buffer].as_bytes();
         let mut spans = Vec::new();
+        let mut decoded = Vec::new();
         let mut index = 0;
         let nul = nul_len(bytes);
         let has_nul = !GNU && nul != bytes.len();
@@ -578,7 +569,7 @@ impl Arguments {
                 // A single separator ends most words. Only scan a run of
                 // separators when no word precedes this one.
                 if start < index {
-                    spans.push(Span::buffer(buffer, start, index));
+                    spans.push(Span { buffer, start, end: index });
                     index += 1;
                 } else {
                     index += 1;
@@ -589,23 +580,17 @@ impl Arguments {
                 continue;
             }
 
-            index = start;
-            let decoded_start = self.decoded.len();
-            index += bald_response_bytes::quoting::posix_word::<GNU>(&bytes[index..], &mut self.decoded);
-            std::str::from_utf8(&self.decoded[decoded_start..])
-                .map_err(|_| anyhow::anyhow!("non-UTF-8 argument in response file"))?;
-            spans.push(Span::decoded(decoded_start, self.decoded.len()));
+            let word = response_word::<GNU>(bytes, start, &mut index, false, &mut decoded);
+            spans.push(Span::word(buffer, self.buffers.len(), word));
         }
-        if has_nul {
-            self.truncate_nul(&mut spans);
-        }
-        Ok(spans)
+        self.finish_words(spans, decoded, has_nul)
     }
 
     fn tokenize_windows_response(&mut self, buffer: usize) -> Result<Vec<Span>> {
         let bytes = self.buffers[buffer].as_bytes();
         let has_nul = nul_len(bytes) != bytes.len();
         let mut spans = Vec::new();
+        let mut decoded = Vec::new();
         let mut index = 0;
         while index < bytes.len() {
             while index < bytes.len() && windows_response_whitespace(bytes[index]) {
@@ -619,25 +604,26 @@ impl Arguments {
                 index += 1;
             }
             if index == bytes.len() || bytes[index] != b'"' {
-                spans.push(Span::buffer(buffer, start, index));
+                spans.push(Span { buffer, start, end: index });
                 continue;
             }
-            index = start;
-            let decoded_start = self.decoded.len();
-            index += bald_response_bytes::quoting::windows_word(&bytes[index..], &mut self.decoded);
-            std::str::from_utf8(&self.decoded[decoded_start..])?;
-            spans.push(Span::decoded(decoded_start, self.decoded.len()));
+            let word = response_word::<false>(bytes, start, &mut index, true, &mut decoded);
+            spans.push(Span::word(buffer, self.buffers.len(), word));
         }
-        if has_nul {
-            self.truncate_nul(&mut spans);
-        }
-        Ok(spans)
+        self.finish_words(spans, decoded, has_nul)
     }
 
-    fn truncate_nul(&self, spans: &mut [Span]) {
-        for span in spans {
-            span.end = span.start + nul_len(self.text(*span).as_bytes());
+    // Stripping ASCII separators, quotes and escapes preserves each word's UTF-8 boundaries.
+    fn finish_words(&mut self, mut spans: Vec<Span>, decoded: Vec<u8>, has_nul: bool) -> Result<Vec<Span>> {
+        if !decoded.is_empty() {
+            self.buffers.push(String::from_utf8(decoded).map_err(|_| anyhow!("non-UTF-8 argument in response file"))?);
         }
+        if has_nul {
+            for span in &mut spans {
+                span.end = span.start + nul_len(self.text(*span).as_bytes());
+            }
+        }
+        Ok(spans)
     }
 
     #[cfg(test)]
@@ -681,7 +667,7 @@ fn nul_separated_spans(buffer: usize, bytes: &[u8]) -> Vec<Span> {
     let mut start = 0;
     while start < bytes.len() {
         let end = start + nul_len(&bytes[start..]);
-        spans.push(Span::buffer(buffer, start, end));
+        spans.push(Span { buffer, start, end });
         start = end + 1;
     }
     spans
@@ -692,7 +678,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn plain_and_decoded_words_share_the_original_response_buffer() {
+    fn plain_and_simply_quoted_words_borrow_the_source() {
         let file = "  α\x0bβ\tplain  'a b'   c\\ d \0extra tail  ";
         for (gnu_response, expected) in [
             (false, &["α\x0bβ", "plain", "a b", "c d", "", "tail"][..]),
@@ -702,7 +688,20 @@ mod tests {
             args.expanded = args.tokenize_response(0).unwrap();
             assert_eq!(args.iter().collect::<Vec<_>>(), expected);
             assert_eq!(args.buffers[0], file);
-            assert_eq!(args.decoded, b"a bc d");
+            assert_eq!(args.buffers[1], "c d");
+        }
+    }
+    #[test]
+    fn empty_quoted_words_stay_empty_when_a_later_file_decodes_words() {
+        for windows in [false, true] {
+            let mut args =
+                Arguments { buffers: vec![r#""" "" ""#.into(), r#""é" "日"b"#.into()], ..Arguments::default() };
+            for file in 0..2 {
+                let words = if windows { args.tokenize_windows_response(file) } else { args.tokenize_response(file) };
+                args.expanded.extend(words.unwrap());
+            }
+            assert_eq!(args.iter().collect::<Vec<_>>(), ["", "", "", "é", "日b"]);
+            assert_eq!(args.buffers.len(), 3);
         }
     }
     #[test]
