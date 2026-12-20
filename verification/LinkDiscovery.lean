@@ -19,96 +19,69 @@ structure Report where
 
 abbrev Names := Object → String
 
-/-- Each reported cause identifies the first eligible reference, the
-first file making that reference and the first provider left in the pool.
-No extra event is allowed once the pending demands are exhausted. -/
-inductive Justifies (name : Names) :
+/-- An event must give the first eligible request and provider under
+the active archive policy. The owner is the actual object making
+that request, even if other selected files use the same name. -/
+inductive Justifies (name : Names) (mode : ArchiveMode) :
     List Object → List Object → List Object → List Event → Prop
-  | stop {live pool} : Closed live pool → Justifies name live pool live []
-  | step {live pool src r obj result rest} :
-      First (Eligible live pool) (live.flatMap Object.refs) r →
-      First (fun o => r ∈ o.refs) live src →
-      First (Provides r.key) pool obj →
-      Justifies name (live ++ [obj]) (pool.erase obj) result rest →
-      Justifies name live pool result (⟨name src,name obj,r.key⟩ :: rest)
+  | stop {live pool} : Settled mode live pool → Justifies name mode live pool live []
+  | step {live pool d obj result rest} :
+      First (Eligible mode live) (probes mode live pool) (d,obj) →
+      Justifies name mode (live ++ [obj]) (pool.erase obj) result rest →
+      Justifies name mode live pool result (⟨name d.owner,name obj,d.ref.key⟩ :: rest)
 
-theorem Justifies.count {name live pool result events}
-    (h : Justifies name live pool result events) :
+theorem Justifies.count {name mode live pool result events}
+    (h : Justifies name mode live pool result events) :
     result.length = live.length + events.length := by
   induction h with
   | stop => simp
-  | step _ _ _ _ ih =>
+  | step _ _ ih =>
     simp only [List.length_append, List.length_cons, List.length_nil] at *
     omega
 
-def explain (name : Names) : Nat → List Object → List Object → List Event
+def explain (name : Names) (mode : ArchiveMode) : Nat → List Object → List Object → List Event
   | 0, _, _ => []
   | n+1, live, pool =>
-    match request live pool with
+    match choose mode live pool with
     | none => []
-    | some r =>
-      match pool.find? (provides r.key), live.find? (fun o => o.refs.contains r) with
-      | some obj, some src =>
-        ⟨name src,name obj,r.key⟩ :: explain name n (live ++ [obj]) (pool.erase obj)
-      | _, _ => []
+    | some (d,obj) =>
+      ⟨name d.owner,name obj,d.ref.key⟩ :: explain name mode n (live ++ [obj]) (pool.erase obj)
 
-private theorem first_of_find {α : Type} {p : α → Bool} {P : α → Prop}
-    (hp : ∀ a, p a = true ↔ P a) {xs : List α} {x : α} (h : xs.find? p = some x) :
-    First P xs x := by
-  simpa only [List.find?_eq_some_iff_append, First, hp, Bool.not_eq_true', ← Bool.not_eq_true, hp] using h
-
-theorem justify (name : Names) (n : Nat) (live pool : List Object) (fuel : pool.length ≤ n) :
-    Justifies name live pool (drain n live pool) (explain name n live pool) := by
+theorem justify (name : Names) (mode : ArchiveMode) (n : Nat) (live pool : List Object)
+    (fuel : pool.length ≤ n) :
+    Justifies name mode live pool (drain mode n live pool) (explain name mode n live pool) := by
   induction n generalizing live pool with
   | zero =>
     have empty : pool = [] := by simpa using fuel
-    exact .stop (by simp [Closed, Supplied, empty])
+    exact .stop (by simp [Settled,empty])
   | succ n ih =>
-    rw [drain, explain]
-    cases demand : request live pool with
-    | none =>
-      have done : LinkResolve.next live pool = none := by simp [LinkResolve.next,demand]
-      rw [done]
-      exact .stop ((stop_iff _ _).mp done)
-    | some r =>
-      have first := first_of_find (pending_iff live pool) demand
-      obtain ⟨_,before,after,seq,_⟩ := first
-      have member : r ∈ live.flatMap Object.refs := by simp [seq]
-      obtain ⟨source,mem,has⟩ := List.mem_flatMap.mp member
-      cases owner : live.find? (fun o => o.refs.contains r) with
-      | none => exact False.elim ((List.find?_eq_none.mp owner source mem) (by simpa using has))
-      | some src =>
-        cases provider : pool.find? (provides r.key) with
-        | none =>
-          have done : LinkResolve.next live pool = none := by simp [LinkResolve.next,demand,provider]
-          simp only [done,provider]
-          exact .stop ((stop_iff _ _).mp done)
-        | some obj =>
-          have step : LinkResolve.next live pool = some obj := by simp [LinkResolve.next,demand,provider]
-          simp only [step,provider,owner]
-          refine .step (first_of_find (pending_iff live pool) demand)
-            (first_of_find (P := fun o : Object => r ∈ o.refs) (by simp) owner)
-            (first_of_find (provides_iff r.key) provider) (ih _ _ ?_)
-          rw [List.length_erase_of_mem ((next_iff _ _ _).mp step).member]
-          omega
+    rw [drain,explain,LinkResolve.next]
+    cases demand : choose mode live pool with
+    | none => exact .stop ((done_iff _ _ _).mp demand)
+    | some p =>
+      obtain ⟨d,obj⟩ := p
+      have first := (choose_iff ..).mp demand
+      refine .step first (ih _ _ ?_)
+      rw [List.length_erase_of_mem (Pull.member (mode := mode) (live := live) ⟨d,first⟩)]
+      omega
 
 def visible (i : Input) (name : Names) (live : List Object) :=
   ((i.regular ++ i.archive).filter (fun o => live.contains o)).map name
 
 def accept (i : Input) (name : Names) (r : Report) : Bool :=
   r.files == visible i name (select i) &&
-    decide (r.causes.Perm (explain name i.archive.length i.regular i.archive))
+    decide (r.causes.Perm (explain name i.mode i.archive.length i.regular i.archive))
 
 structure Explained (i : Input) (name : Names) (r : Report) : Prop where
   exactFiles : r.files = visible i name (select i)
-  trace : Trace i.regular i.archive (select i)
+  trace : i.extraction (select i)
   closed : Closed (select i) (i.regular ++ i.archive)
-  causes : ∃ es, r.causes.Perm es ∧ Justifies name i.regular i.archive (select i) es
+  causes : ∃ es, r.causes.Perm es ∧ Justifies name i.mode i.regular i.archive (select i) es
 
 theorem accept_sound {i : Input} {name : Names} {r : Report}
     (ok : accept i name r = true) : Explained i name r := by
   simp only [accept,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ok
-  exact ⟨ok.1,(select_exact _ _).mp rfl,select_closed i,_,ok.2,justify name _ _ _ (Nat.le_refl _)⟩
+  exact ⟨ok.1,(select_exact _ _).mp rfl,select_closed i,_,ok.2,justify name _ _ _ _ (Nat.le_refl _)⟩
 
 /-- The private build records the ordered list at the extraction callback,
 before diagnostics reorder records. File ordinals count all regular files
@@ -117,15 +90,15 @@ def ordinal (i : Input) : Names := fun o => toString ((i.regular ++ i.archive).i
 
 def chronology (i : Input) (es : List Event) : Bool :=
   decide ((i.regular ++ i.archive).Nodup ∧
-    es = explain (ordinal i) i.archive.length i.regular i.archive)
+    es = explain (ordinal i) i.mode i.archive.length i.regular i.archive)
 
 theorem chronology_sound {i : Input} {es : List Event} (ok : chronology i es) :
     (i.regular ++ i.archive).Nodup ∧
-    Justifies (ordinal i) i.regular i.archive (select i) es ∧
+    Justifies (ordinal i) i.mode i.regular i.archive (select i) es ∧
     (select i).length = i.regular.length + es.length := by
   unfold chronology at ok
   obtain ⟨distinct,rfl⟩ := of_decide_eq_true ok
-  have proof := justify (ordinal i) i.archive.length i.regular i.archive (Nat.le_refl _)
+  have proof := justify (ordinal i) i.mode i.archive.length i.regular i.archive (Nat.le_refl _)
   exact ⟨distinct,proof,proof.count⟩
 
 -- Names are recovered from the same bytes that supplied the ordered

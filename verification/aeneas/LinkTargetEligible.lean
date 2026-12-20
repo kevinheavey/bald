@@ -31,12 +31,12 @@ theorem Reads.unique {b f i s x t y} (left : Reads b f i s x) (right : Reads b f
   exact ⟨rfl,rfl⟩
 
 private theorem selection (s : Sym) (other : vis s = 0#u8) :
-    eligible (asImage s) = ok (bindOf s != 0#u8 && s.shndx != 0#u32) := by
+    bald_elf_replace_image.eligible (asImage s) = ok (bindOf s != 0#u8 && s.shndx != 0#u32) := by
   have binding' : bald_elf_replace_elf.Symbol.impl.binding (asImage s) = ok (bindOf s) := rfl
   have visible : bald_elf_replace_elf.Symbol.impl.visibility (asImage s) = ok (vis s) := rfl
   have undef : lift (core.convert.num.FromU32U16.from bald_elf_types.SHN_UNDEF) = ok 0#u32 := by
     rw [bald_elf_types.SHN_UNDEF]; rfl
-  rw [eligible,binding',bind_ok,bald_elf_types.STB_LOCAL]
+  rw [bald_elf_replace_image.eligible,binding',bind_ok,bald_elf_types.STB_LOCAL]
   split
   · rename_i loc
     rw [visible,bind_ok,other,bald_elf_replace_elf.STV_DEFAULT,ite_eq_left rfl]
@@ -50,7 +50,7 @@ variable {r : Request} {j : Job} {out : ByteArray}
 theorem eligible_row (ok : prepare r = .ok j) (image : Executable j out)
     {i : Nat} {sym : Objects.Symbol} (row : (outputTables j).decoded.symbols[i]? = some sym)
     {g : Sym} {spelling : Bytes} (same : SameSymbol g spelling sym) :
-    eligible (asImage g) = Result.ok (decide ((outputTables j).firstGlobal ≤ i)) := by
+    bald_elf_replace_image.eligible (asImage g) = Result.ok (decide ((outputTables j).firstGlobal ≤ i)) := by
   obtain ⟨plain,local'⟩ := row_binding row
   have vis' : vis g = 0#u8 := UScalar.eq_of_val_eq (by rw [same.header.2.2,plain]; rfl)
   have loc : bindOf g = 0#u8 ↔ sym.binding = 0 :=
@@ -67,7 +67,7 @@ theorem eligible_row (ok : prepare r = .ok j) (image : Executable j out)
 
 def ImageGlobal (j : Job) (out : ByteArray) (spelling : Bytes) (g : Sym) : Prop :=
   let info := (outputTables j).decoded
-  ∃ i, i < info.symbols.size ∧ Reads out info i g spelling ∧ eligible (asImage g) = ok true
+  ∃ i, i < info.symbols.size ∧ Reads out info i g spelling ∧ bald_elf_replace_image.eligible (asImage g) = ok true
 
 theorem image_winner (ok : prepare r = .ok j) (image : Executable j out)
     (fits : out.size ≤ Std.Usize.max) {g : Sym} {spelling : Bytes}

@@ -149,7 +149,7 @@ def SiteAgrees (b : ByteArray) (l : Layout) (os : List Object)
         (u.buffer.val.drop (a.offset + bytes.length)).map UScalar.val
 
 def Agrees (j : Job) (l : Layout) (b : ByteArray) : Prop :=
-  ∃ os, Trace j.source.input.regular j.source.input.archive os ∧ Admissible os ∧
+  ∃ os, j.source.input.extraction os ∧ Admissible os ∧
     ∀ a k, Active j.source os a → a.key = some k →
       ∃ part ∈ j.parts, part.block.id = a.owner ∧ SiteAgrees b l os a k part
 

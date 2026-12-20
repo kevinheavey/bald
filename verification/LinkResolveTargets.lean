@@ -26,12 +26,12 @@ def Active (s : Source) (os : List Object) (a : Site) : Prop :=
 
 variable {s : Source} {os : List Object} {a : Site} {k : Nat}
 
-theorem survives_iff (t : Trace s.input.regular s.input.archive os) (b : Block) :
+theorem survives_iff (t : s.input.extraction os) (b : Block) :
     b ∈ selected s ↔ Survives s os b := by
   rw [selected, List.mem_filter, belongs, decide_eq_true_iff]
   simp [Survives, discarded, losers_exact, (select_exact s.input _).mpr t]
 
-theorem reference_edge_iff (t : Trace s.input.regular s.input.archive os) (x y : Nat) :
+theorem reference_edge_iff (t : s.input.extraction os) (x y : Nat) :
     (x, y) ∈ referenceEdges s (lookup s.input) ↔
     ∃ b a k d, Survives s os b ∧ a ∈ b.sites ∧ a.key = some k ∧
       Chosen (ordered os k) d ∧ a.owner = x ∧ d.sectionId = y := by
@@ -52,7 +52,7 @@ theorem reference_edge_iff (t : Trace s.input.regular s.input.archive os) (x y :
     have win := (lookup_ordered (i := s.input) t k d).mpr chosen
     exact ⟨a, List.mem_flatMap.mpr ⟨b, (survives_iff t b).mpr hb, ha⟩, by simp [key, win]⟩
 
-theorem path_iff (t : Trace s.input.regular s.input.archive os) (x : Nat) :
+theorem path_iff (t : s.input.extraction os) (x : Nat) :
     Reach s.roots (edges s (lookup s.input)) x ↔ Path s os x := by
   constructor
   · intro h
@@ -74,7 +74,7 @@ theorem path_iff (t : Trace s.input.regular s.input.archive os) (x : Nat) :
       exact .step ih (List.mem_append_right _ (group_edge.mpr
         ⟨b,(survives_iff t b).mpr hb,g,hg,member,rfl,sibling⟩))
 
-theorem active_iff (t : Trace s.input.regular s.input.archive os) (site : Site) :
+theorem active_iff (t : s.input.extraction os) (site : Site) :
     site ∈ sites s (oracle s.input) ↔ Active s os site := by
   simp [sites, ← lookup_oracle, List.mem_flatMap, kept, reachable, List.mem_filter,
     survives_iff t, Bool.or_eq_true,
@@ -90,7 +90,7 @@ def Targets (s : Source) (o : Output) (a : Site) (d : Defn) : Prop :=
     Relr.value (Relr.Store.read o.image.bytes f.file 8) = target o.layout d)
 
 theorem Correct.targets {o : Output} (h : Correct s o)
-    (t : Trace s.input.regular s.input.archive os) (useSite : Active s os a)
+    (t : s.input.extraction os) (useSite : Active s os a)
     (name : a.key = some k)
     (demand : ⟨k, false⟩ ∈ os.flatMap Object.refs ∨ ordered os k ≠ []) :
     ∃ d, Chosen (ordered os k) d ∧
@@ -115,7 +115,7 @@ theorem Correct.targets {o : Output} (h : Correct s o)
 
 theorem step_targets (st : State) (j : Revision)
     (accepted : (step st j).1 ≠ .refused)
-    (t : Trace j.source.input.regular j.source.input.archive os) (useSite : Active j.source os a)
+    (t : j.source.input.extraction os) (useSite : Active j.source os a)
     (name : a.key = some k)
     (demand : ⟨k, false⟩ ∈ os.flatMap Object.refs ∨ ordered os k ≠ []) :
     ∃ d, Chosen (ordered os k) d ∧

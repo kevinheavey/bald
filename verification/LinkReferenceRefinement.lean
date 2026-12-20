@@ -25,7 +25,7 @@ theorem live_binding {s : Source} {out : Output} (ok : Correct s out)
 /-- The first-strong contract includes duplicate and range diagnostics.
 A successful link rules both out at every live symbolic use. -/
 theorem relocation (ok : Implements j l b) (scope : Supported j)
-    {os : List Object} (trace : Trace j.source.input.regular j.source.input.archive os)
+    {os : List Object} (trace : j.source.input.extraction os)
     (active : Active j.source os a) (named : a.key = some k) :
     a.kind ≠ .literal ∧ ∃ p ∈ j.parts, p.block.id = a.owner ∧ a.offset + a.kind.form.width ≤ p.size ∧
       ∃ w, (operand l p.size a).relocate (ordered os k) (targetFor l a.kind) a.weakUndef = .resolved (some w) ∧

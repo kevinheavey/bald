@@ -21,7 +21,7 @@ def Decoded.codes (x : Decoded) := x.records.map (List.map SizeSite.code)
 
 def decode (files : List ByteArray) : ResultOf Decoded := do
   let us ← files.indexed.mapM fun (i,b) => readUnit i b
-  let input : Input := ⟨us.map fun x => x.1.object,[]⟩
+  let input : Input := ⟨us.map fun x => x.1.object,[],.lazy⟩
   need (valid input) "unresolved symbol or duplicate definition"
   let some start := lookup input (key defaultEntry.bytes) | throw "entry missing"
   let parts := us.flatMap fun x => x.1.parts

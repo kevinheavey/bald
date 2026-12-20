@@ -78,6 +78,87 @@ def redirect_symbol(data, name, address):
     raise AssertionError(f"missing {name}")
 
 
+def archive_policies(ref, producers, start, initialized, weak_data, larger):
+    """Use the same objects and change only the policy for tentative names."""
+    regular = assemble("common-use", """
+        .comm total,4,4
+        .global _start
+        _start: movzbl total(%rip),%edi; mov $60,%eax; syscall
+    """)
+    routine = assemble("common-function", """
+        .global total
+        .type total,@function
+        total: ret
+        .size total,.-total
+    """)
+    member = assemble("member-common", """
+        .comm total,4,4
+        .global choose
+        choose: movzbl total(%rip),%eax; ret
+    """)
+    bfd = [["ld.bfd"]]
+    lld = []
+    if len(producers) > 1:
+        [_, bald] = producers
+        gnu = Path("ld.bfd").absolute()
+        gnu.symlink_to(bald.resolve())
+        bfd.append([gnu, "--no-incremental"])
+        lld.append([bald, "--no-incremental"])
+    policies = [
+        (["--fortran-common", "--no-fortran-common"], lld),
+        (["--no-fortran-common", "--fortran-common"], [cmd+["--fortran-common"] for cmd in lld]),
+        (["--archive-mode=gnu"], bfd),
+    ]
+    built = external = rejected = 0
+    for label, caller, members, statuses in [
+        ("upgrade", regular, [initialized], [0, 15, 15]),
+        ("weaker", regular, [weak_data], [0, 0, 0]),
+        ("function", regular, [routine], [0, 195, 0]),
+        ("skip-function", regular, [routine, initialized], [0, 195, 15]),
+        ("skip-weak", regular, [weak_data, larger, initialized], [0, 15, 15]),
+        ("backward", start, [initialized, member], [0, 0, 15]),
+        ("forward", start, [member, initialized], [0, 15, 15]),
+    ]:
+        archive = "policy-"+label+".a"
+        run("ar", "rcs", archive, *members)
+        for index, ((options, linkers), code) in enumerate(zip(policies, statuses, strict=True)):
+            image = Path(f"policy-{label}-{index}")
+            inputs = [*options, caller, archive]
+            run(ref, "-o", image, *inputs)
+            run(ref, "--check", image, *inputs)
+            run(ref, "--audit", image, *inputs)
+            execute(image, code)
+            repeat = image.with_suffix(".repeat")
+            run(ref, "-o", repeat, *inputs)
+            require(repeat.read_bytes() == image.read_bytes(), (image, "unstable extraction"))
+            built += 1
+            for n, linker in enumerate(linkers):
+                alternate = image.with_suffix(f".alt{n}")
+                run(*linker, "-static", "--build-id=none", "-o", alternate, caller, archive)
+                execute(alternate, code)
+                run(ref, "--audit", alternate, *inputs)
+                external += 1
+            if code:
+                run(ref, "--check", image, "--no-fortran-common", caller, archive,
+                    failure="image does not satisfy")
+                rejected += 1
+    # In map order, the first definition upgrades COMMON before a
+    # later member must be pulled for a different undefined name.
+    other = assemble("other-use", ".data\n.global different\ndifferent: .quad other")
+    second = assemble("second-data", """
+        .data
+        .global other,total
+        total: .long 8
+        other: .long 11
+    """)
+    run("ar", "rcs", "conflict.a", initialized, second)
+    for options, _ in policies[1:]:
+        run(ref, "-o", "rejected", *options, regular, other, "conflict.a", failure="duplicate definition")
+        require(not Path("rejected").exists(), "an archive collision left an image")
+        rejected += 1
+    return built, external, rejected
+
+
 def check(ref, producers):
     start = assemble("start", """
         .global _start
@@ -1175,8 +1256,11 @@ def check(ref, producers):
         run(ref, "-o", "rejected", *args, failure=reason)
         require(not Path("rejected").exists(), "a refusal left an image")
         rejected += 1
-    print(f"Lean reference: {len(cases)+1} deterministic links, "
-          f"{len(producers)*(len(cases)+1)} external links, {rejected} rejected controls")
+    modes, alternates, controls = archive_policies(
+        ref, producers, start, initialized, weak_data, dormant)
+    print(f"Lean reference: {len(cases)+1+modes} deterministic links, "
+          f"{len(producers)*(len(cases)+1)+alternates} external links, "
+          f"{rejected+controls} rejected controls")
 
 
 def main():

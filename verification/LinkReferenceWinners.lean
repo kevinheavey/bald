@@ -37,7 +37,7 @@ theorem sources {reg arc gc opt j}
     exact ⟨u.object,f,by simp [idx],file,tables file,by rw [obj]; exact declarations metadataOk⟩
 
 theorem input_member {reg arc os : List Object} {o : Object}
-    (trace : Trace reg arc os) (m : o ∈ os) : o ∈ reg ++ arc := by
+    {mode} (trace : Trace mode reg arc os) (m : o ∈ os) : o ∈ reg ++ arc := by
   induction trace with
   | stop => exact List.mem_append_left _ m
   | @step live pool x result pull _ ih =>
@@ -49,7 +49,7 @@ theorem input_member {reg arc os : List Object} {o : Object}
     · exact List.mem_append_right _ (List.mem_of_mem_erase rem)
 
 theorem Sources.member {reg arc opt i os o} (h : Sources reg arc opt i)
-    (trace : Trace i.regular i.archive os) (selected : o ∈ os) :
+    (trace : i.extraction os) (selected : o ∈ os) :
     o ∈ opt.extra .reference ∨
       ∃ (idx : Nat) (b : ByteArray) (f : FileInfo), (reg ++ arc)[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧
         Tables b f ∧ Declarations idx b f o := by
@@ -127,7 +127,7 @@ theorem Sources.request {reg arc opt i d name} (h : Sources reg arc opt i)
   exact row
 
 theorem Sources.candidate {reg arc opt i os k d} (h : Sources reg arc opt i)
-    (trace : Trace i.regular i.archive os) (m : d ∈ ordered os k) :
+    (trace : i.extraction os) (m : d ∈ ordered os k) :
     d.key = k ∧ ((∃ a ∈ opt.definitions, d = a.defn) ∨
       OriginDef (reg ++ arc) d ∨ ∃ c ∈ allocations (unmasked i), d = c.defn) := by
   rw [← ordered_eq trace] at m
@@ -142,7 +142,7 @@ theorem Sources.candidate {reg arc opt i os k d} (h : Sources reg arc opt i)
   exact .inr (.inr ⟨c,row,rfl⟩)
 
 theorem Sources.demand {reg arc opt i os r} (h : Sources reg arc opt i)
-    (trace : Trace i.regular i.archive os) (m : r ∈ os.flatMap Object.refs) :
+    (trace : i.extraction os) (m : r ∈ os.flatMap Object.refs) :
     (∃ n ∈ opt.start :: opt.forced, r = ⟨key n.bytes,false⟩) ∨
     ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (n : Nat) (sym : Symbol),
       (reg ++ arc)[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ Tables b f ∧

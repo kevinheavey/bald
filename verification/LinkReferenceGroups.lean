@@ -56,7 +56,7 @@ theorem Declarations.group_rows (h : Declarations file b f o) (ok : readInfoAs 8
   exact ⟨g,atRow,group_row ok m (beq_iff_eq.mp kind) read⟩
 
 theorem Sources.group {reg arc opt i os g} (h : Sources reg arc opt i)
-    (trace : Trace i.regular i.archive os) (member : g ∈ os.flatMap Object.groups) :
+    (trace : i.extraction os) (member : g ∈ os.flatMap Object.groups) :
     ∃ (idx : Nat) (src : ByteArray) (info : FileInfo) (sec : Section),
       (reg ++ arc)[idx]? = some src ∧ readInfoAs 8 1 src = .ok info ∧ Tables src info ∧
       info.sections[sec.index]? = some sec ∧ GroupRow idx src info sec g := by
@@ -125,7 +125,7 @@ theorem constant_live (ok : prepare r = .ok j) (idx : Nat) :
     unfold shnAbs at bad
     omega
 
-theorem regular_prefix {live arc os} (trace : Trace live arc os) :
+theorem regular_prefix {live arc os} {mode} (trace : Trace mode live arc os) :
     ∃ rest, os = live ++ rest := by
   induction trace with
   | stop => exact ⟨[],by simp⟩

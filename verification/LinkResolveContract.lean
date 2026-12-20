@@ -21,7 +21,7 @@ def Chosen (ds : List Defn) (d : Defn) : Prop :=
   First (fun x => x.weak = false) ds d ∨
     ((∀ x ∈ ds, x.weak = true) ∧ ∃ tail, ds = d :: tail)
 
-theorem available_eq {i : Input} {os : List Object} (h : Trace i.regular i.archive os) :
+theorem available_eq {i : Input} {os : List Object} (h : i.extraction os) :
     unmasked i = available os := by
   rw [← (select_exact i _).mpr h]
   apply List.filter_congr
@@ -29,7 +29,7 @@ theorem available_eq {i : Input} {os : List Object} (h : Trace i.regular i.archi
   apply Bool.eq_iff_iff.mpr
   simp [discarded, losers_exact]
 
-theorem ordered_eq {i : Input} {os : List Object} (h : Trace i.regular i.archive os)
+theorem ordered_eq {i : Input} {os : List Object} (h : i.extraction os)
     (k : Nat) : candidates i k = ordered os k := by
   simp only [candidates, surviving, available_eq h, ordered]
 
@@ -43,7 +43,7 @@ theorem winner_exact (ds : List Defn) (d : Defn) :
   cases (strong ds).head? <;> simp
 
 theorem lookup_ordered {i : Input} {os : List Object}
-    (h : Trace i.regular i.archive os) (k : Nat) (d : Defn) :
+    (h : i.extraction os) (k : Nat) (d : Defn) :
     lookup i k = some d ↔ Chosen (ordered os k) d := by
   rw [lookup, resolve_exact, ordered_eq (i := i) h, winner_exact]
 
@@ -53,8 +53,8 @@ def Admissible (os : List Object) : Prop :=
   (∀ r ∈ os.flatMap Object.refs, r.weak = false → ordered os r.key ≠ [])
 
 theorem accepted_exact (i : Input) :
-    valid i = true ↔ ∃ os, Trace i.regular i.archive os ∧ Admissible os := by
-  have eq (os : List Object) (h : Trace i.regular i.archive os) : Sound i ↔ Admissible os := by
+    valid i = true ↔ ∃ os, i.extraction os ∧ Admissible os := by
+  have eq (os : List Object) (h : i.extraction os) : Sound i ↔ Admissible os := by
     unfold Sound Admissible
     simp only [strong, ordered_eq (i := i) h, (select_exact i os).mpr h]
   rw [valid_exact]

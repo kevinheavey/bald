@@ -231,7 +231,7 @@ slice may be arbitrary. This also applies to a noncanonical placement
 when a candidate image passes the independent validator. -/
 theorem loaded_site {j : Job} {l : Layout} {b : ByteArray}
     (ok : Implements j l b) (scope : Supported j)
-    {os : List Object} (trace : Trace j.source.input.regular j.source.input.archive os)
+    {os : List Object} (trace : j.source.input.extraction os)
     {a : Site} {k : Nat} (live : Active j.source os a) (named : a.key = some k) :
     ∃ part ∈ j.parts, part.block.id = a.owner ∧
       SiteAgrees b l os a k part := by
@@ -257,7 +257,7 @@ theorem loaded_site {j : Job} {l : Layout} {b : ByteArray}
 
 /-- A single archive extraction trace works for all symbolic uses. -/
 def Agrees (j : Job) (l : Layout) (b : ByteArray) : Prop :=
-  ∃ os, Trace j.source.input.regular j.source.input.archive os ∧ Admissible os ∧
+  ∃ os, j.source.input.extraction os ∧ Admissible os ∧
     ∀ a k, Active j.source os a → a.key = some k →
       ∃ part ∈ j.parts, part.block.id = a.owner ∧ SiteAgrees b l os a k part
 

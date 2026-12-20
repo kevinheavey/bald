@@ -49,15 +49,14 @@ theorem Sources.disjoint {reg arc opt i} (h : Sources reg arc opt i)
   omega
 
 theorem extracted {reg arc os : List Object} {o : Object}
-    (trace : Trace reg arc os) (mem : o ∈ os) (absent : o ∉ reg) :
+    {mode} (trace : Trace mode reg arc os) (mem : o ∈ os) (absent : o ∉ reg) :
     ∃ k, Provides k o := by
   induction trace with
   | stop => exact False.elim (absent mem)
   | @step live pool x result pull _ ih =>
     by_cases eq : o = x
     · subst x
-      obtain ⟨r,_,provides,_⟩ := pull
-      exact ⟨r.key,provides⟩
+      exact pull.provides
     exact ih mem (by simp [absent,eq])
 
 theorem Sources.unprovided {reg arc opt i} (h : Sources reg arc opt i)

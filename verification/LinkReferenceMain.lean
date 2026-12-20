@@ -6,7 +6,8 @@ open LinkReference LinkObjects
 
 private def usage :=
   "usage: link-reference (-o|--check|--audit) FILE [-e NAME] [-u NAME] " ++
-  "[--gc-sections] [--defsym=NAME=VALUE] OBJ... [ARCHIVE]"
+  "[--gc-sections] [--defsym=NAME=VALUE] " ++
+  "[--fortran-common|--no-fortran-common|--archive-mode=gnu] OBJ... [ARCHIVE]"
 
 private def symbol (raw : String) : ResultOf SymbolName := do
   let xs := raw.toUTF8.data.toList.map UInt8.toNat
@@ -49,6 +50,9 @@ private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := d
 private def parse (a : Arguments) : List String → ResultOf Arguments
   | [] => return a
   | "--" :: files => return { a with files := files.reverse ++ a.files }
+  | "--fortran-common" :: rest => parse { a with options.archiveMode := .fortran } rest
+  | "--no-fortran-common" :: rest => parse { a with options.archiveMode := .lazy } rest
+  | "--archive-mode=gnu" :: rest => parse { a with options.archiveMode := .gnu } rest
   | "--gc-sections" :: rest => parse { a with gc := true } rest
   | "--no-gc-sections" :: rest => parse { a with gc := false } rest
   | arg :: rest => do

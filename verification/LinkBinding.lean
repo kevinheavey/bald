@@ -94,7 +94,7 @@ theorem winners (p : Policy) (i : Input) : winner p i = lookup i := by
   rfl
 
 theorem ordered_winner {i : Input} {os : List Object}
-    (t : Trace i.regular i.archive os) (p : Policy) (k : Nat) (d : Defn) :
+    (t : i.extraction os) (p : Policy) (k : Nat) (d : Defn) :
     winner p i k = some d ↔ Chosen (ordered os k) d := by
   rw [winners, lookup_ordered t]
 
@@ -111,7 +111,7 @@ theorem accepted_eq (p : Policy) (strict : p.allow = false) (i : Input) :
   simp [accepted, valid, winners, run_exact, resolve_exact, encode, strict]
 
 theorem accepted_iff (p : Policy) (strict : p.allow = false) (i : Input) :
-    accepted p i ↔ ∃ os, Trace i.regular i.archive os ∧ Admissible os := by
+    accepted p i ↔ ∃ os, i.extraction os ∧ Admissible os := by
   rw [accepted_eq p strict, accepted_exact]
 
 /-- The fields and GC choices from the lifted binder agree with those from

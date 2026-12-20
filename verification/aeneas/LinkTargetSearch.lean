@@ -27,13 +27,13 @@ def probe (out : ByteArray) (f : FileInfo) (spelling : Bytes) (i : Nat) : Result
   match sym with
   | none => fail .arrayOutOfBounds
   | some (g,word) =>
-    let publish ← eligible (asImage g)
+    let publish ← bald_elf_replace_image.eligible (asImage g)
     let equal ← core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 word spelling
     ok (if publish && equal then some g else none)
 
 def Hit (j : Job) (out : ByteArray) (spelling : Bytes) (i : Nat) (g : Sym) : Prop :=
   i < (outputTables j).decoded.symbols.size ∧ Reads out (outputTables j).decoded i g spelling ∧
-    eligible (asImage g) = ok true
+    bald_elf_replace_image.eligible (asImage g) = ok true
 
 variable {r : Request} {j : Job} {out : ByteArray} {i k : Nat} {g h : Sym} {spelling : Bytes}
 

@@ -10,7 +10,7 @@ structure Agree (s : Source) (left right : Output) : Prop where
   first : Correct s left
   second : Correct s right
   normalized : observations left = observations right
-  targets : ∀ os, Trace s.input.regular s.input.archive os →
+  targets : ∀ os, s.input.extraction os →
     ∀ a k, Active s os a → a.key = some k →
     (⟨k,false⟩ ∈ os.flatMap Object.refs ∨ ordered os k ≠ []) →
     ∃ d, Chosen (ordered os k) d ∧ (∀ e, Chosen (ordered os k) e → e = d) ∧

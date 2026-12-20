@@ -24,7 +24,7 @@ private def replaceLine (r : Observed.Record) (key replacement : String) : Obser
 the final order of lazy members, separately from file-table order. -/
 private def orderFor (k : Kind) (i : LinkResolve.Input) : List String :=
   if k.warm then [] else
-    (LinkDiscovery.explain (LinkDiscovery.ordinal i) i.archive.length i.regular i.archive).map
+    (LinkDiscovery.explain (LinkDiscovery.ordinal i) i.mode i.archive.length i.regular i.archive).map
       LinkDiscovery.Event.member
 
 def main : IO Unit := do

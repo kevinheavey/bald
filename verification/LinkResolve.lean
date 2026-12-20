@@ -39,9 +39,19 @@ structure Object where
   fileSlot : Option Nat
   deriving Repr, DecidableEq
 
+inductive ArchiveMode where
+  /-- Demand order, with tentative definitions satisfying ordinary references. -/
+  | lazy
+  /-- LLD --fortran-common only upgrades from a later archive position. -/
+  | fortran
+  /-- GNU map order, including non-function upgrades on rescans. -/
+  | gnu
+  deriving Repr, DecidableEq
+
 structure Input where
   regular : List Object
   archive : List Object
+  mode : ArchiveMode
   deriving Repr, DecidableEq
 
 /-! ## Demand and extraction
@@ -54,24 +64,63 @@ references, and can also satisfy other pending requests.
 def provides (key : Nat) (o : Object) : Bool :=
   o.defs.any (fun d => d.key == key)
 
-def pending (live pool : List Object) (r : Ref) : Bool :=
-  !r.weak && !(live.any (provides r.key)) && pool.any (provides r.key)
+structure Demand where
+  owner : Object
+  ref : Ref
+  upgrade : Bool
+  deriving DecidableEq
 
-def request (live pool : List Object) : Option Ref :=
-  (live.flatMap Object.refs).find? (pending live pool)
+def demands (mode : ArchiveMode) (live : List Object) : List Demand :=
+  live.flatMap fun o =>
+    let uses := o.refs.map fun r => Demand.mk o r false
+    if mode == .lazy then uses else
+      uses ++ o.defs.filterMap fun d =>
+        if d.common.isSome then some ⟨o,⟨d.key,false⟩,true⟩ else none
 
-def next (live pool : List Object) : Option Object :=
-  (request live pool).bind fun r => pool.find? (provides r.key)
+/-- The default trace services the first pending reference and uses
+archive order to break ties. With COMMON upgrades, scan the archive
+map first so a member can override a tentative definition before
+a later member is requested by name. -/
+def probes (mode : ArchiveMode) (live pool : List Object) :=
+  let ds := demands mode live
+  if mode == .lazy then ds.flatMap fun d => pool.map (d, ·)
+  else pool.flatMap fun o => ds.map (·, o)
 
-def drain : Nat → List Object → List Object → List Object
+def answers (d : Demand) (x : Defn) : Bool :=
+  x.key == d.ref.key && (!d.upgrade || (!x.weak && x.common.isNone))
+
+def availableLater (mode : ArchiveMode) (d : Demand) (o : Object) : Bool :=
+  mode != .fortran || !d.upgrade ||
+    decide (d.owner.fileSlot.getD 0 < o.fileSlot.getD 0)
+
+def eligible (mode : ArchiveMode) (live : List Object) (p : Demand × Object) : Bool :=
+  let (d,o) := p
+  !d.ref.weak && !(live.any fun x => x.defs.any (answers d)) &&
+    availableLater mode d o &&
+    o.defs.any (fun x => answers d x && (!d.upgrade || mode != .gnu || x.kind != 2))
+
+/-- Keep the product of archive members and reference sites out of the
+executable. The proof compares this nested search to that product. -/
+def choose (mode : ArchiveMode) (live pool : List Object) :=
+  let ds := demands mode live
+  let test := eligible mode live
+  if mode == .lazy then ds.findSome? fun d =>
+    (pool.find? fun o => test (d,o)).map (d, ·)
+  else pool.findSome? fun o =>
+    (ds.find? fun d => test (d,o)).map (·, o)
+
+def next (mode : ArchiveMode) (live pool : List Object) : Option Object :=
+  (choose mode live pool).map Prod.snd
+
+def drain (mode : ArchiveMode) : Nat → List Object → List Object → List Object
   | 0, live, _ => live
   | n + 1, live, pool =>
-    match next live pool with
+    match next mode live pool with
     | none => live
-    | some o => drain n (live ++ [o]) (pool.erase o)
+    | some o => drain mode n (live ++ [o]) (pool.erase o)
 
 def select (i : Input) : List Object :=
-  drain i.archive.length i.regular i.archive
+  drain i.mode i.archive.length i.regular i.archive
 
 /-! ## Whole-group elimination after extraction -/
 

@@ -97,7 +97,7 @@ variable {os : List Object} {a : Site} {k : Nat}
 
 theorem targets (st : State) (j : Revision)
     (accepted : (stepMir st j).1 ≠ .refused)
-    (t : Trace j.source.input.regular j.source.input.archive os)
+    (t : j.source.input.extraction os)
     (useSite : Active j.source os a) (name : a.key = some k)
     (demand : ⟨k, false⟩ ∈ os.flatMap Object.refs ∨ ordered os k ≠ []) :
     ∃ d, Chosen (ordered os k) d ∧

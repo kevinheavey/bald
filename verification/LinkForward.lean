@@ -180,7 +180,7 @@ theorem Checked.follow (h : Checked j l b w) :
 /-- All active references to target agree on one public entry. Following
 that entry in the executable reaches the independently chosen body. -/
 theorem Checked.targets (h : Checked j l b w) {os : List Object}
-    (t : Trace j.source.input.regular j.source.input.archive os)
+    (t : j.source.input.extraction os)
     (mem : a ∈ usesOf j) (useTarget : a.key = some name) :
     Chosen (ordered os name) w.winner ∧
     (publicAddress b (directField j l a)).bind (followEntry b) =

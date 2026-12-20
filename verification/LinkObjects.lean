@@ -288,6 +288,7 @@ structure LinkOptions where
   start : SymbolName := defaultEntry
   forced : List SymbolName := []
   definitions : List Assignment := []
+  archiveMode : ArchiveMode := .lazy
 
 def LinkOptions.legacy (setting : Option Nat) : LinkOptions :=
   let name : SymbolName := ⟨"setting".toList.map Char.toNat,by decide,by decide,by decide⟩
@@ -334,7 +335,7 @@ def decodeWith (reg arc : List ByteArray) (opt : LinkOptions) (mode : ReadMode) 
     ResultOf (Input × List Part × List Absolute) := do
   let units ← (reg ++ arc).indexed.mapM fun (j,b) => unitFile j b mode
   let objs := units.map UnitFile.object
-  let i : Input := ⟨opt.extra mode ++ objs.take reg.length, objs.drop reg.length⟩
+  let i : Input := ⟨opt.extra mode ++ objs.take reg.length, objs.drop reg.length,opt.archiveMode⟩
   -- The history profile requires an indexed provider from each member.
   -- File slots identify unindexed members in the reference profile.
   need (mode == .reference || i.archive.all fun o => !o.defs.isEmpty) "empty archive index member"

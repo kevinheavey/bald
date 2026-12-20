@@ -32,6 +32,11 @@ archive may appear as the last input.
 * Each `--defsym=NAME=VALUE` defines an absolute symbol. Values are unsigned
   ELF64 integers in decimal (no leading zeros) or hexadecimal with a `0x`
   prefix. Duplicate strong definitions fail.
+* `--fortran-common` lets later archive members override COMMON with
+  strong definitions. `--archive-mode=gnu` considers earlier archive
+  members too, and excludes function providers for these upgrades.
+  `--no-fortran-common` restores ordinary lazy extraction, the default.
+  The last extraction option takes effect.
 * `--gc-sections` enables collection. `--no-gc-sections` disables it.
   The last such option takes effect. The default retains all sections.
 
@@ -108,6 +113,15 @@ explicit placement witness, independently of symbol table recovery.
   consumes no file number. Long filenames may be referenced only at
   the start of an entry. Members without exported symbols have no
   index entries.
+* [Trace.reason and upgrade_closed](../verification/LinkReferenceUpgrade.lean)
+  give each extracted member an earlier strong reference or a tentative
+  declaration that requested an upgrade. The selected pair is the first
+  eligible one. The default searches in demand order. The two upgrade
+  modes give priority to archive order. When extraction finishes, every
+  eligible upgrade has a real strong definition in the selected objects.
+  Later COMDAT selection can still discard its section. These policies
+  apply to one final archive. They cover the tested COMMON cases, with
+  no claim about general GNU or LLD option compatibility.
 * [Sources.unique](../verification/LinkReferenceIdentity.lean) identifies
   physical inputs by position, including objects whose declarations
   are identical. A member with no definitions cannot contribute a

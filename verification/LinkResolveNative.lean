@@ -43,13 +43,13 @@ def bools := [false, true]
 
 def statics : IO Unit := do
   for weak in bools do
-    emitStatic ⟨[root weak], []⟩
+    emitStatic ⟨[root weak], [], .lazy⟩
     for a in bools do
-      emitStatic ⟨[root weak, provider 1 a], []⟩
+      emitStatic ⟨[root weak, provider 1 a], [], .lazy⟩
       for b in bools do
-        emitStatic ⟨[root weak, provider 1 a, provider 2 b], []⟩
+        emitStatic ⟨[root weak, provider 1 a, provider 2 b], [], .lazy⟩
         for c in bools do
-          emitStatic ⟨[root weak, provider 1 a, provider 2 b, provider 3 c], []⟩
+          emitStatic ⟨[root weak, provider 1 a, provider 2 b, provider 3 c], [], .lazy⟩
         -- The first selected member references the last, which in turn
         -- references a provider *earlier* in the archive index.
         let dep : Object := ⟨[], [⟨3, 3, 73, false, 0, 0, none⟩], [], none⟩
@@ -57,11 +57,11 @@ def statics : IO Unit := do
         let first := { provider 1 a with refs := [⟨2, false⟩] }
         let other := provider 2 b
         for pool in [[dep, first, other, tail], [dep, other, first, tail]] do
-          emitStatic ⟨[root weak], pool⟩
-          emitStatic ⟨[root weak, provider 5 true], pool⟩
+          emitStatic ⟨[root weak], pool, .lazy⟩
+          emitStatic ⟨[root weak, provider 5 true], pool, .lazy⟩
         let caller : Object := ⟨[], [], [⟨1, weak⟩, ⟨2, false⟩], none⟩
-        emitStatic ⟨[caller, group 1 a, group 3 b], []⟩
-        emitStatic ⟨[caller, group 3 b, group 1 a], []⟩
+        emitStatic ⟨[caller, group 1 a, group 3 b], [], .lazy⟩
+        emitStatic ⟨[caller, group 3 b, group 1 a], [], .lazy⟩
 
 def graphs : IO Unit := do
   let all := [(0,1), (0,2), (1,0), (1,2), (2,0), (2,1)]
@@ -91,7 +91,7 @@ def dynamic : IO Unit := do
         for fn in bools do
           let attrs : Attributes := ⟨v, false, false, fn⟩
           let d : Defn := ⟨idx, idx, idx, weak, 0, 0, none⟩
-          let i : Input := ⟨[⟨[], [d], [], none⟩], []⟩
+          let i : Input := ⟨[⟨[], [d], [], none⟩], [], .lazy⟩
           if bound p attrs i idx (some 100) = some 100 then byName := idx :: byName
           IO.println s!".{if fn then "text" else "data"}\n.{if weak then "weak" else "globl"} s{idx}"
           if !directive.isEmpty then IO.println s!"{directive} s{idx}"
