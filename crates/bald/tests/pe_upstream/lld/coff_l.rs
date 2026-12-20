@@ -49,7 +49,6 @@ fn test_libcall_archive_ll() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 4 (expected success, got exit status: 2)"]
 fn test_libname_mingw_test() {
     let Some(mut test) = Case::start("COFF/libname-mingw.test", &[], &[]) else { return };
     test.exec(&["mkdir", "-p", "%t/a"]);
@@ -70,7 +69,7 @@ fn test_libname_mingw_test() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 6 (expected success, got exit status: 2)"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_searched_libraries)"]
 fn test_libpath_test() {
     let Some(mut test) = Case::start("COFF/libpath.test", &[], &[]) else { return };
     test.exec(&["mkdir", "-p", "%t/a", "%t/b", "%t/c"]);
@@ -289,7 +288,7 @@ fn test_link_dll_stdcall_s() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 6 (expected success, got exit status: 2)"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_automatic_imports)"]
 fn test_link_dll_s() {
     let Some(mut test) = Case::start("COFF/link-dll.s", &["x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -1629,7 +1628,6 @@ fn test_lto_weak_undefined_ll() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 16 (expected success, got exit status: 2)"]
 fn test_lto_ll() {
     let Some(mut test) = Case::start("COFF/lto.ll", &["x86"], &[]) else { return };
     test.exec(&["mkdir", "-p", "%t.dir"]);

@@ -264,6 +264,7 @@ pub fn prepare_timed<'a>(
         force_multiple: opts.force_multiple || opts.allow_multiple_definition,
         warn_multiple: opts.force_multiple,
         arm64ec: image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC,
+        verbose: opts.verbose,
     };
     let script_sections = opts.script_sections.as_ref();
     let entry = image.entry.as_str();

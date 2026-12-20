@@ -49,7 +49,7 @@ fn test_empty_section_decl_yaml() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
+#[ignore = "Warning: Bald reports this in its own words (see verbose.rs: skipped_codeview_warns)"]
 fn test_empty_subsection_s() {
     let Some(mut test) = Case::start("COFF/empty-subsection.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-msvc", "-filetype=obj", "-o", "%t.obj", "%s"]);
@@ -82,7 +82,7 @@ fn test_entry_inference_mingw_s() {
 }
 
 #[test]
-#[ignore = "FileCheck step 4: MAIN at fixture line 30"]
+#[ignore = "Wording: Bald's error names the undefined CRT entry it inferred (undefined entry symbol)"]
 fn test_entry_inference_test() {
     let Some(mut test) = Case::start("COFF/entry-inference.test", &[], &[]) else { return };
     test.run(&[cmd(&["sed", "-e", "s/ENTRYNAME/main/", "%s"]), cmd(&["yaml2obj"]).output("%t.obj")]);
@@ -111,7 +111,7 @@ fn test_entry_inference_test() {
 }
 
 #[test]
-#[ignore = "FileCheck step 3: CHECK at fixture line 5"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_inferred_entry_point); its error names the entry too"]
 fn test_entry_inference2_test() {
     let Some(mut test) = Case::start("COFF/entry-inference2.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
@@ -120,7 +120,7 @@ fn test_entry_inference2_test() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 4 (expected success, got exit status: 2)"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_inferred_entry_point)"]
 fn test_entry_inference3_test() {
     let Some(mut test) = Case::start("COFF/entry-inference3.test", &[], &[]) else { return };
     test.run(&[cmd(&["sed", "-e", "s/ENTRYNAME/mainCRTStartup/", "%s"]), cmd(&["yaml2obj"]).output("%t.obj")]);
@@ -135,7 +135,7 @@ fn test_entry_inference3_test() {
 }
 
 #[test]
-#[ignore = "FileCheck step 3: CHECK at fixture line 5"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_inferred_entry_point); its error names the entry too"]
 fn test_entry_inference32_test() {
     let Some(mut test) = Case::start("COFF/entry-inference32.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
@@ -144,7 +144,7 @@ fn test_entry_inference32_test() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 4 (expected success, got exit status: 2)"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_inferred_entry_point)"]
 fn test_entry_inference332_test() {
     let Some(mut test) = Case::start("COFF/entry-inference332.test", &[], &[]) else { return };
     test.run(&[cmd(&["sed", "-e", "s/ENTRYNAME/_mainCRTStartup/", "%s"]), cmd(&["yaml2obj"]).output("%t.obj")]);
@@ -159,7 +159,7 @@ fn test_entry_inference332_test() {
 }
 
 #[test]
-#[ignore = "FileCheck step 4: WINMAIN at fixture line 29"]
+#[ignore = "Wording: Bald's error names the undefined CRT entry it inferred (undefined entry symbol)"]
 fn test_entry_inference4_test() {
     let Some(mut test) = Case::start("COFF/entry-inference4.test", &[], &[]) else { return };
     test.run(&[cmd(&["sed", "s/ENTRY1/WinMain/;s/ENTRY2/main/", "%s"]), cmd(&["yaml2obj"]).output("%t.obj")]);
@@ -567,7 +567,7 @@ fn test_export_armnt_yaml() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 4 (expected success, got exit status: 2)"]
+#[ignore = "Warning: Bald reports this in its own words (see verbose.rs: exported_deleting_destructor_warns)"]
 fn test_export_deleting_dtor_s() {
     let Some(mut test) = Case::start("COFF/export-deleting-dtor.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-msvc", "-defsym", "drectve=0", "%s", "-filetype=obj", "-o", "%t.obj"]);

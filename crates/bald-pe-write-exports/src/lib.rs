@@ -167,6 +167,14 @@ pub fn plan(
             replace_directives.remove(&request.name);
         }
     }
+    // lld-link warns of exporting a deleting destructor (`??_G`, `??_E`).
+    let mut destructors = rustc_hash::FxHashSet::default();
+    for name in requests.iter().map(ExportRequest::target_name).filter(|_| opts.stdcall.msvc) {
+        if (name.starts_with(b"??_G") || name.starts_with(b"??_E")) && destructors.insert(name) {
+            let shown = bald_msvc_demangle::demangle(name).unwrap_or_else(|| name.to_string());
+            warnings.push(format!("exporting the deleting destructor {shown} ({name})").into());
+        }
+    }
     let mut dropped = Vec::new();
     let mut requests = if opts.stdcall.msvc {
         merge_requests(requests, directives, &mut warnings, &mut dropped)?

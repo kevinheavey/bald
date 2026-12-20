@@ -18,6 +18,7 @@ use bald_pe_extract_types::{
 };
 use bald_pe_selection_facts::replay;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use walk::WalkMut;
@@ -95,6 +96,9 @@ pub fn load<'a>(
             vec![reason]
         };
         return Ok(Load::Claim(Arc::new(ArchiveSymbols { defined, ..Default::default() })));
+    }
+    if context.verbose() && !gnu_mode && caches.lto.first_report(loc) {
+        report_load(&archives[&loc.0], &paths[loc.0], loc.1, caches.names.name(reason).unwrap_or_default());
     }
     // The member's header, read once: each read walks it again.
     let key = MemberKey::new(loc).with_context(|| {
@@ -282,6 +286,13 @@ impl QueueLoad {
             Self::Replayed(p) | Self::Claim(p) | Self::LoadedObject(p) => p,
         }
     }
+}
+
+/// `/verbose`: the member a name loads.
+#[cold]
+fn report_load(archive: &CachedArchive<'_>, path: &std::path::Path, offset: u64, name: &[u8]) {
+    let member = archive.object_name(path, offset);
+    let _ = writeln!(std::io::stderr(), "bald: loaded {member} for {}", bstr::BStr::new(name));
 }
 
 /// The lld-link walk's load: `loc`'s queue entry, as loaded before or now,

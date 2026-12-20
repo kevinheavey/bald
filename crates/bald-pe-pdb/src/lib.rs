@@ -303,6 +303,11 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
         warnings.push(bald_pe_warning::Warning::MissingDebug { module: module.name.to_string(), why: why.to_string() });
         module.drop_debug_info();
     }
+    for module in modules.iter_mut() {
+        for warning in std::mem::take(&mut module.warnings) {
+            warnings.push(bald_pe_warning::Warning::Other(format!("{}: {warning}", module.name)));
+        }
+    }
     // Module streams share 16-bit stream indices with the fixed, index,
     // hash and named streams (a margin of 64); 0xffff is the invalid
     // stream-index sentinel. Past that, as lld-link, modules without symbols or lines

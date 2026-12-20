@@ -84,6 +84,13 @@ pub fn finish<'link>(
         "unknown module-definition directive EXCLUDE_SYMBOLS"
     );
     directives::validate(par, &objects, !lld, pe_args.native_msvc, diagnostics)?;
+    if lld && input_context.verbose() {
+        bald_pe_verbose::directives(&objects);
+        // An executable's entry that neither the command line nor a directive named.
+        let inferred = !dll && !pe_args.entry.omitted() && !common.entry.requested() && settings.entry.is_none();
+        bald_pe_verbose::entry(&entry, inferred && pe_args.lld_link);
+        bald_pe_verbose::auto_imports(&auto_import_names, &imports);
+    }
     let mut excluded_symbols = pe_args.excluded_symbols.clone();
     // Read only by the automatic exports of a DLL or --export-all-symbols: rustc's objects list thousands each.
     if dll || pe_args.export_all_symbols {
@@ -503,6 +510,7 @@ pub fn finish<'link>(
         // Those patches must prove the recorded reachability still holds.
         gc_sections: gc_sections && (!incremental || request.gnu_gc()),
         icf,
+        verbose: lld && input_context.verbose(),
         map_names: (request.print_map || !lld_map_files.is_empty() || !msvc_map_files.is_empty())
             .then(|| bald_pe_map::display_names(&objects, &paths)),
         pdb_names: pe_args.pdb.is_some().then(|| {

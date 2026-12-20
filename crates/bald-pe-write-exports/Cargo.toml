@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-msvc-demangle.workspace = true
 bald-pe-warning.workspace = true
 bald-pe-gnu-directives.workspace = true
 bstr.workspace = true

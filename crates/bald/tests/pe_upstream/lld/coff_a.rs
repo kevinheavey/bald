@@ -2,7 +2,6 @@
 use crate::run::{Case, cmd};
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
 fn test_alias_implib_s() {
     let Some(mut test) = Case::start("COFF/alias-implib.s", &["x86"], &[]) else { return };
     test.mc(&["-filetype=obj", "-triple=x86_64-mingw32", "-o", "%t.o", "%s"]);
@@ -30,7 +29,7 @@ fn test_align_s() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
+#[ignore = "Warning: Bald reports this in its own words (see verbose.rs: skipped_codeview_warns)"]
 fn test_allow_unknown_debug_info_test() {
     let Some(mut test) = Case::start("COFF/allow-unknown-debug-info.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);

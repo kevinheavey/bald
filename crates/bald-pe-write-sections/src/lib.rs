@@ -119,6 +119,9 @@ pub fn plan_with_security_timed<'a>(
         FxHashMap::default()
     };
     phase("pe-icf");
+    if discovery.verbose {
+        bald_pe_verbose::sections(objects, &comdat_info, (selected.as_deref(), &comdat_kept), &folds);
+    }
     let mut discovered = bald_pe_section_discovery::discover(
         par,
         objects,

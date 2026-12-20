@@ -28,3 +28,4 @@ mod follow_up_repairs;
 mod mingw;
 mod repairs;
 mod strict;
+mod verbose;

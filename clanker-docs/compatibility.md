@@ -1070,7 +1070,13 @@ IR input that no plugin claims. Plugins are never ignored silently:
 - `/DELAY:UNLOAD` writes the unload delay-import table, as link.exe does;
   lld-link ignores it (LLD #40927). `/DELAY:NOBIND` is the default: delay
   IATs are never bound.
-- Accepted and ignored, as by lld-link: `/VERBOSE`, `/ERRORREPORT:`, `/TLBID:`, `/TLBOUT:`, `/IDLOUT:`,
+- `/VERBOSE` reports what lld-link's does, in Bald's words, on standard
+  error: each input opened (`attempt to open ... succeeded`), each archive
+  member loaded and the name that pulled it in, each object's directives,
+  an inferred entry point, each auto-imported name and its DLL, the
+  sections ICF keeps and folds, and the COMDATs collection removes. Like
+  GNU `--verbose` it links on one thread, so the reports keep input order.
+- Accepted and ignored, as by lld-link: `/ERRORREPORT:`, `/TLBID:`, `/TLBOUT:`, `/IDLOUT:`,
   `/IGNOREIDL`, `/ILK:`, `/MAXILKSIZE:`,
   `/ASSEMBLYDEBUG[:...]`, `/THROWINGNEW`, `/EDITANDCONTINUE`, `/FASTFAIL`,
   `/KERNEL`, `/PDBCOMPRESS`, `/EMITPOGOPHASEINFO`, `/NOCOFFGRPINFO`,

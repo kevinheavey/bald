@@ -20,6 +20,7 @@ bald-pe-section-icf.workspace = true
 bald-pe-section-order.workspace = true
 bald-pe-section-placement.workspace = true
 bald-pe-section-plan.workspace = true
+bald-pe-verbose.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true

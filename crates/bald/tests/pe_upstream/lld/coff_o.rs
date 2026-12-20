@@ -2,7 +2,7 @@
 use crate::run::{Case, cmd};
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_unused_sections)"]
 fn test_opt_test() {
     let Some(mut test) = Case::start("COFF/opt.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);

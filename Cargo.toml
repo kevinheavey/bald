@@ -996,7 +996,7 @@ bald-pdb-incremental-fresh = { path = "crates/bald-pdb-incremental-fresh", versi
 bald-pdb-incremental-servers = { path = "crates/bald-pdb-incremental-servers", version = "5.0.0" }
 bald-pdb-index = { path = "crates/bald-pdb-index", version = "6.0.0" }
 bald-pdb-linker = { path = "crates/bald-pdb-linker", version = "5.0.0" }
-bald-pdb-model = { path = "crates/bald-pdb-model", version = "5.1.0" }
+bald-pdb-model = { path = "crates/bald-pdb-model", version = "6.0.0" }
 bald-pdb-msf = { path = "crates/bald-pdb-msf", version = "2.0.0" }
 bald-pdb-msf-write = { path = "crates/bald-pdb-msf-write", version = "5.0.0" }
 bald-pdb-sections = { path = "crates/bald-pdb-sections", version = "5.0.0" }
@@ -1051,7 +1051,7 @@ bald-pe-extract-member = { path = "crates/bald-pe-extract-member", version = "2.
 bald-pe-extract-runtime = { path = "crates/bald-pe-extract-runtime", version = "3.0.0" }
 bald-pe-extract-resume = { path = "crates/bald-pe-extract-resume", version = "12.0.0" }
 bald-pe-extract-traverse = { path = "crates/bald-pe-extract-traverse", version = "2.0.0" }
-bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "23.0.0" }
+bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "23.1.0" }
 bald-pe-extract-weak = { path = "crates/bald-pe-extract-weak", version = "7.0.0" }
 bald-pe-library-index = { path = "crates/bald-pe-library-index", version = "11.0.0" }
 bald-pe-frontend = { path = "crates/bald-pe-frontend", version = "1.0.0" }
@@ -1197,6 +1197,7 @@ bald-pe-security = { path = "crates/bald-pe-security", version = "2.0.0" }
 bald-pe-symbol-declarations = { path = "crates/bald-pe-symbol-declarations", version = "6.0.0" }
 bald-pe-symbol-events = { path = "crates/bald-pe-symbol-events", version = "3.0.0" }
 bald-pe-unresolved = { path = "crates/bald-pe-unresolved", version = "2.0.0" }
+bald-pe-verbose = { path = "crates/bald-pe-verbose", version = "1.0.0" }
 bald-pe-warning = { path = "crates/bald-pe-warning", version = "4.0.0" }
 bald-pe-weak = { path = "crates/bald-pe-weak", version = "8.0.0" }
 bald-pe-write-debug = { path = "crates/bald-pe-write-debug", version = "4.0.0" }

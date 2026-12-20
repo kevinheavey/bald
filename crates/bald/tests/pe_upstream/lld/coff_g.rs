@@ -51,7 +51,7 @@ fn test_gc_dwarf_eh_s() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
+#[ignore = "Collection gap: lld-link's .eh_frame, like DWARF, keeps nothing alive; Bald's keeps unused1 and unused2, which ICF then folds (verbose.rs reports collection in Bald's words)"]
 fn test_gc_dwarf_s() {
     let Some(mut test) = Case::start("COFF/gc-dwarf.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.obj"]);

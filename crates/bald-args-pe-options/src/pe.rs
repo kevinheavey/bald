@@ -239,8 +239,8 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
             Some("nobind") => {}
             _ => return Err(msg(format!("{arg}: expected /DELAY:UNLOAD or /DELAY:NOBIND"))),
         },
-        // lld-link takes this and does nothing more with it.
-        "verbose" => {}
+        // Reported as GNU ld's --verbose is, with what lld-link adds.
+        "verbose" => state.elf_link.args.verbose = true,
         "lldignoreenv" => {
             no_value()?;
             state.pe.ignore_env = true;

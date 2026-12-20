@@ -486,7 +486,6 @@ fn test_common_dedup_ll() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 4 (expected success, got exit status: 2)"]
 fn test_common_replacement_s() {
     let Some(mut test) = Case::start("COFF/common-replacement.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t1.obj"]);

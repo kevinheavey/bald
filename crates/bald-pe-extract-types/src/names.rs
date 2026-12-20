@@ -15,13 +15,11 @@ const PARALLEL_MIN: usize = 16 * 1024;
 type Shard = hashbrown::HashTable<u32>;
 /// A running batch's entry, by the batch position of its first occurrence.
 const PENDING_ID: u32 = 1 << 31;
-
 /// Keep the spelling and shard hash together from a miss to insertion.
 struct Missing<'a> {
     name: Cow<'a, [u8]>,
     hash: u64,
 }
-
 pub struct ArchiveNames<'a> {
     shards: Vec<Shard>,
     /// Each ID's name, by ID.
@@ -40,13 +38,11 @@ impl Default for ArchiveNames<'_> {
         Self { shards, names: Vec::new(), count: 0, import_names: Vec::new(), table, hashes: Vec::new() }
     }
 }
-
 /// hashbrown probes with a hash's low bits and tags with its top seven: pick
 /// the shard from a remix of every bit, leaving both their entropy.
 fn shard(hash: u64) -> usize {
     (hash.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (u64::BITS - SHARD_BITS)) as usize
 }
-
 impl bald_coff::SymbolNames for ArchiveNames<'_> {
     fn table(&self) -> u64 {
         self.table
@@ -70,6 +66,10 @@ impl<'a> ArchiveNames<'a> {
     /// `id`'s name hash (`bald_name_table::hash_slice`).
     pub fn hash_of(&self, id: usize) -> Option<u64> {
         self.hashes.get(id).copied()
+    }
+    /// The name `id` stands for.
+    pub fn name(&self, id: usize) -> Option<&[u8]> {
+        self.names.get(id).map(|name| &**name)
     }
     /// This table's identity among the link's tables: objects record their
     /// symbols' IDs under it (`CoffObject::name_ids`).

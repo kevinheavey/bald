@@ -11,7 +11,7 @@ fn test_icf_assoc_order_s() {
 }
 
 #[test]
-#[ignore = "FileCheck step 3: CHECK at fixture line 6"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_what_folding_covers)"]
 fn test_icf_associative_test() {
     let Some(mut test) = Case::start("COFF/icf-associative.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
@@ -29,7 +29,7 @@ fn test_icf_associative_test() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_what_folding_covers)"]
 fn test_icf_circular_test() {
     let Some(mut test) = Case::start("COFF/icf-circular.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
@@ -38,7 +38,7 @@ fn test_icf_circular_test() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_what_folding_covers)"]
 fn test_icf_circular2_test() {
     let Some(mut test) = Case::start("COFF/icf-circular2.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
@@ -47,7 +47,6 @@ fn test_icf_circular2_test() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
 fn test_icf_data_test() {
     let Some(mut test) = Case::start("COFF/icf-data.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
@@ -56,7 +55,7 @@ fn test_icf_data_test() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
+#[ignore = "/verbose: Bald keeps the more aligned copy (bar) and folds foo into it, reported in its own words (see verbose.rs: verbose_reports_folded_sections); the image is lld-link's"]
 fn test_icf_different_align_test() {
     let Some(mut test) = Case::start("COFF/icf-different-align.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
@@ -66,7 +65,7 @@ fn test_icf_different_align_test() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_what_folding_covers)"]
 fn test_icf_executable_s() {
     let Some(mut test) = Case::start("COFF/icf-executable.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.obj"]);
@@ -74,7 +73,6 @@ fn test_icf_executable_s() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 5 (expected success, got exit status: 2)"]
 fn test_icf_local_test() {
     let Some(mut test) = Case::start("COFF/icf-local.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t1.obj"]);
@@ -92,7 +90,7 @@ fn test_icf_pdata_s() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 4 (expected success, got exit status: 2)"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_safe_folding_groups)"]
 fn test_icf_safe_s() {
     let Some(mut test) = Case::start("COFF/icf-safe.s", &["x86"], &[]) else { return };
     test.assemble("-triple=x86_64-pc-win32", "%s", "%t1.obj");
@@ -119,7 +117,7 @@ fn test_icf_safe_s() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 3 (expected success, got exit status: 2)"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_folded_sections)"]
 fn test_icf_simple_test() {
     let Some(mut test) = Case::start("COFF/icf-simple.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
@@ -646,7 +644,7 @@ fn test_include_lto_ll() {
 }
 
 #[test]
-#[ignore = "FileCheck step 4: CHECK1 at fixture line 16"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_unused_sections)"]
 fn test_include_test() {
     let Some(mut test) = Case::start("COFF/include.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
@@ -662,7 +660,7 @@ fn test_include_test() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 10 (expected success, got exit status: 2)"]
+#[ignore = "/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_inputs_members_and_directives), member loads after the opens"]
 fn test_include2_test() {
     let Some(mut test) = Case::start("COFF/include2.test", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%p/Inputs/include1a.yaml", "-o", "%t1.obj"]);
@@ -713,7 +711,6 @@ fn test_includeoptional_export_s() {
 }
 
 #[test]
-#[ignore = "FileCheck pipeline differs at step 6 (expected success, got exit status: 2)"]
 fn test_includeoptional_yaml() {
     let Some(mut test) = Case::start("COFF/includeoptional.yaml", &[], &[]) else { return };
     test.exec(&["yaml2obj", "%s", "-o", "%t.main.obj"]);
