@@ -662,7 +662,11 @@ fn grouped<const FORCE_COLLISION: bool>(
     {
         let mut tail = indices.as_mut_slice();
         let slots: Vec<_> = chunks.iter().map(|(_, ranks)| tail.split_off_mut(..ranks.len()).unwrap()).collect();
-        par.iter(&chunks).zip(&positions).zip(slots).for_each(|(((source, ranks), &position), slots)| {
+        // Chunks containing only duplicates need no indices or stream writes.
+        par.into_iter((&chunks, &sizes, &positions, slots)).for_each(|((source, ranks), size, &position, slots)| {
+            if size.iter().all(|&(count, _)| count == 0) {
+                return;
+            }
             let mut next = position.map(|(count, _)| count);
             for (rank, slot) in ranks.clone().zip(slots) {
                 if let Some(record) = canonical(*source, rank) {
@@ -709,6 +713,9 @@ fn grouped<const FORCE_COLLISION: bool>(
             .iter(&chunks)
             .zip(outputs)
             .map(|((source, ranks), mut output)| {
+                if output.iter().all(|(_, rows, _)| rows.is_empty()) {
+                    return Ok(());
+                }
                 let mut scratch = Vec::new();
                 for record in ranks.clone().filter_map(|rank| canonical(*source, rank)) {
                     remap_record(record, parsed[*source].references, &maps[*source], &mut scratch)?;
@@ -974,10 +981,14 @@ mod tests {
 
     #[test]
     fn exact_check_rejects_a_deliberate_structural_hash_collision() {
-        let mut bytes = vec![4, 0, 0, 0];
-        bytes.extend_from_slice(&[10, 0, 2, 16, 0x74, 0, 0, 0, 12, 0, 1, 0]);
+        let first = [4, 0, 0, 0, 10, 0, 2, 16, 0x74, 0, 0, 0, 12, 0, 1, 0];
+        let mut bytes = first.to_vec();
         bytes.extend_from_slice(&[10, 0, 2, 16, 0x75, 0, 0, 0, 12, 0, 1, 0]);
-        let sources = [Source { name: "collision.obj", input: Input::Embedded(&bytes) }];
+        // The second chunk has no output slots. Its last record must still be checked.
+        let sources = [
+            Source { name: "first.obj", input: Input::Embedded(&first) },
+            Source { name: "collision.obj", input: Input::Embedded(&bytes) },
+        ];
         let buffers = bald_test_support_par::par(|par| Buffers::parse(par, &sources)).unwrap().unwrap();
         assert!(
             bald_test_support_par::par(|par| grouped::<true>(par, &buffers.parsed(&sources), &mut |_| {}))
