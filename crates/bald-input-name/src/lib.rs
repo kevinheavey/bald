@@ -23,13 +23,10 @@ fn nul_mask(word: u64) -> u64 {
 fn nul_len(rest: &[u8]) -> usize {
     #[cfg(target_arch = "x86_64")]
     {
-        // ELF string tables are required to end in NUL. Proving that byte is
-        // present makes libc's IFUNC-selected strlen safe here; its assembly
-        // scanner is more aggressively tuned than an intrinsic loop. Keep
-        // the bounded implementation for malformed or synthetic slices.
+        // Well-formed ELF string tables end in NUL. Keep the bounded SIMD
+        // fallback for unterminated or synthetic slices.
         if rest.last() == Some(&0) {
-            // SAFETY: the last-byte check proves a NUL exists within rest.
-            return unsafe { libc::strlen(rest.as_ptr().cast()) };
+            return std::ffi::CStr::from_bytes_until_nul(rest).map_or(rest.len(), |name| name.to_bytes().len());
         }
         let implementation = NUL_LEN_IMPL.load();
         // SAFETY: the resolver selects an implementation supported by this
