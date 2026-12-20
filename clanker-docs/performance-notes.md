@@ -105,6 +105,62 @@ needs more than one workload.
   touched more cold pages; the magazine allocator combines bump allocation
   with size-class free lists. Compare end-to-end links when changing it.
 
+### CPU placement and worker count on an i9-14900K (2026-12-20)
+
+An explicit `--threads=16` skips automatic pool selection and placement.
+It does not specify which CPUs run the link. Compare against automatic
+selection when tuning either setting. On this host CPUs 0–15 are the
+eight performance cores with SMT, CPUs 16–31 the efficiency cores.
+
+Multi-format `bald` at 6a10536a84, plain release, Linux 6.17, fresh
+ext4 outputs, warm inputs, normal layout and a new private cache per link.
+Median foreground milliseconds over 12 balanced four-way rounds. “All”
+starts the linker with all CPUs available. “P” includes `taskset -c 0-15`
+on the linker alone. Automatic width can change with the mask.
+
+| Input | All, auto | All, 16 | P, auto | P, 16 |
+| --- | ---: | ---: | ---: | ---: |
+| Mold debug | 151 | 155 | 125 | 126 |
+| rustc-driver | 104 | 135 | 95 | 96 |
+| ripgrep debug | 38 | 61 | 35 | 36 |
+| PyTorch release | 137 | 137 | 113 | 113 |
+| Firefox release | 180 | 201 | 169 | 167 |
+| Bevy dylib | 937 | 963 | 1,140 | 1,144 |
+| Zed debug | 629 | 672 | 823 | 830 |
+
+With automatic workers the P mask helped Mold, rustc-driver and
+PyTorch and hurt Bevy and Zed, here and in eight further rounds with
+the cache off and scorecard layout. Those directions cleared the 1%
+margin with Holm correction across 70 paired comparisons, both
+directions tested together. Keep the setting per target. Pinning Cargo
+would affect the compilers as well.
+
+In two separate CPU-clock profiles per setting, efficiency cores
+accounted for 12 of 1,982 samples on rustc-driver with automatic
+placement and 1,591 of 2,317 with 16 workers requested. Both started
+with all CPUs available. No samples landed on efficiency cores in
+any of the seven P-mask cases profiled at automatic width.
+
+## Updating the x86-64 hot-function order (i9, 2026-12-20)
+
+At 6a10536a84, five runs per personality of `scripts/symbol-order.py`
+sampled 3,243 names. `scripts/link-ordered.sh` matched 3,012 for
+`bald` and 2,990 for `bald-elf`, down from 3,778 and 3,714 with the
+repository list. Appending the 191 missing names to the repository
+order placed 3,968 and 3,902. For archive-01 that cut median minor
+faults in the linker's executable mapping from 137 to 111 and 135
+to 118 respectively (10 traces, one worker, no fork, CPU 2).
+
+I relinked the same compiled objects with five lists and measured
+eight inputs outside the training set (archive-01/25/100, shared-dso,
+cxx-release, w7-fsections, rust-release and custom-sections). With
+fresh ext4 outputs, warm inputs, cache off and automatic workers, the
+191 additions changed geometric mean foreground time by +1.2% for
+`bald` and +2.9% for `bald-elf` over 20 interleaved rounds. Timing
+the eight links back to back with `--no-fork` gave −1.0% and +0.9%
+over 80 rounds. All four 95% intervals included no change. Keep the
+current list until fewer code faults translate into faster links.
+
 ## Chrome-scale links
 
 Mold README corpus, 96-thread EPYC, ext4; ratios are candidate/current.
