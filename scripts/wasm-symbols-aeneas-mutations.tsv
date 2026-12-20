@@ -1,0 +1,6 @@
+case	file	before	after	clean	mutant
+X62	variants	let replace = matches!(primary, Binding::Undefined { .. }) || !weak;	let replace = matches!(primary, Binding::Undefined { .. }) || weak;	some (true,1,2)	some (false,1,2)
+X62.search	variants	position(|&(c, _)| c == class)	position(|&(c, _)| c != class)	some (false,1,2)	some (false,0,1)
+X62.merge	variants	weak: was_weak && weak	weak: was_weak || weak	some (true,0,2)	some (false,0,2)
+X62.rewrite	variants	self.variants[index] = entry;	self.variants[self.primary] = entry;	some (false,1,2)	some (true,1,2)
+X62.query	variants	Some((_, Binding::Undefined { weak: false, .. }))	Some((_, Binding::Undefined { weak: true, .. }))	some (true,0,1)	some (false,0,1)

@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 43 harnesses with 228 goals. Native
+goals. The current Kani catalog covers 42 harnesses with 223 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -613,12 +613,13 @@ does not unwind the entire linker over an unbounded input.
   X52 checks raw index admission separately. Preservation of earlier
   records follows from append semantics. The native test compares full
   and stripped module tables with up to 1,024 modules and varying names.
-* [X62, Wasm signature histories](../crates/bald-wasm-signature-variants/src/proofs.rs).
+* [X62, Wasm signature histories](../verification/aeneas/VariantHistory.lean).
   A valid table has unique signature classes, a primary entry when
   nonempty, and an uncalled undefined entry only in a singleton table.
-  Given the exact lookup for the incoming class and room for an append,
-  the proof checks the edit to an empty table or an arbitrary valid
-  prefix. It follows the primary, the matched entry and any other slot.
+  Lean checks the extracted search, edit and demand query for any valid
+  prefix with room for one more row. Starting from the default table,
+  each sequence of events that fits `usize` gives the same demand after
+  every event, primary entry and ordered rows as a list specification.
   A distinct direct call must be remembered. A weak definition restores
   demand exactly when the old primary was defined and the matched class
   was strongly undefined. A strong definition clears demand. The
@@ -1441,12 +1442,13 @@ python3 scripts/kani.py --parallel bald-elf-i386 bald-output-apply-i386 bald-mac
 python3 scripts/kani-mutations.py --exact X88 X89 X90 X91 X92 X93
 ```
 
-For X48–X62, run the symbolic checks, replay the five historical
-decisions and ten additional faults, and exercise the native paths with
+For X48–X62, run the Kani and Lean checks, replay the faults and
+exercise the native paths with
 
 ```sh
-python3 scripts/kani.py --parallel bald-elf-replace-imports-kept bald-layout-relax bald-pe-range-thunks bald-wasm-load-order bald-wasm-signature-variants bald-pdb-dbi
-python3 scripts/kani-mutations.py --exact X48 X49 X50 X51 X52 X53 X54 X55 X56 X57 X58 X59 X60 X61 X62
+python3 scripts/kani.py --parallel bald-elf-replace-imports-kept
+python3 scripts/kani-mutations.py --exact X48 X53 X54
+scripts/check-wasm-symbols-aeneas.sh /path/to/aeneas
 cargo test --locked -p bald-elf-replace-imports-kept -p bald-layout-relax -p bald-pe-range-thunks -p bald-wasm-load-order -p bald-wasm-signature-variants -p bald-pdb-dbi
 cargo test --locked -p bald --test incremental_relinks --test riscv64 --test pe_arm64 --test wasm_links -- \
     elf_replace_gc_survivors alignment_padding_can_undo_one_call_relaxation \
