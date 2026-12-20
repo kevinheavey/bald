@@ -102,10 +102,8 @@ theorem supported {r : Request} {j : Job} (ok : prepare r = .ok j) : Supported j
       assumption
     · contradiction
 
-theorem prepared {r : Request} {j : Job} (ok : prepare r = .ok j) :
-    ∃ ms, r.members = .ok ms ∧ j.parts.map Part.block = kept j.source (oracle j.source.input) ∧
-      Accounted (r.regular ++ ms) j ∧
-      ∀ p ∈ j.parts, ∃ idx b f s, Origin (r.regular ++ ms) p idx b f s := by
+theorem prepared_inputs {r : Request} {j : Job} (ok : prepare r = .ok j) :
+    ∃ ms, r.members = .ok ms ∧ parseInputs r.regular ms r.gc r.setting .reference = .ok j := by
   obtain ⟨job,parsed,next⟩ := bind_read ok
   split at next
   · simp only [pure,Except.pure,Except.ok.injEq] at next
@@ -113,8 +111,15 @@ theorem prepared {r : Request} {j : Job} (ok : prepare r = .ok j) :
     obtain ⟨_,_,more⟩ := bind_read parsed
     obtain ⟨ms,read,more⟩ := bind_read more
     obtain ⟨_,_,input⟩ := bind_read more
-    exact ⟨ms,read,parse_origin input⟩
+    exact ⟨ms,read,input⟩
   · contradiction
+
+theorem prepared {r : Request} {j : Job} (ok : prepare r = .ok j) :
+    ∃ ms, r.members = .ok ms ∧ j.parts.map Part.block = kept j.source (oracle j.source.input) ∧
+      Accounted (r.regular ++ ms) j ∧
+      ∀ p ∈ j.parts, ∃ idx b f s, Origin (r.regular ++ ms) p idx b f s := by
+  obtain ⟨ms,read,input⟩ := prepared_inputs ok
+  exact ⟨ms,read,parse_origin input⟩
 
 def link (r : Request) : ResultOf ByteArray := do
   let j ← prepare r

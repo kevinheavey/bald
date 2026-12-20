@@ -80,6 +80,13 @@ explicit placement witness, independently of symbol table recovery.
   in each gap, and zero in BSS. A mixed, unaligned data fixture
   changes every byte separately and checks overlapping and out-of-bounds
   relocation requests.
+* [input_declarations](../verification/LinkReferenceWinners.lean)
+  accounts for the definitions and undefined references in each input
+  in order, with duplicates. For every surviving candidate and winner
+  it recovers a symbol table slot in a regular object or physical
+  archive member, or a command-line assignment. The input order and
+  extraction order may differ. `size_origin` relates the loaded SIZE
+  field to the actual eight-byte `st_size` of that winner.
 * [size_bytes](../verification/LinkReferenceRuntime.lean) identifies the
   little-endian encoding of the winner's declared size plus the addend.
   `same_size_bytes` proves that these fields agree across placements,

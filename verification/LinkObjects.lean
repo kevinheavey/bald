@@ -138,12 +138,36 @@ structure Metadata where
   strings : Section
   table : Section
 
+abbrev Declaration := Option Defn × Option Ref
+
+def readDeclaration (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
+    (table : Section) (row : Nat × Symbol) : ResultOf Declaration := do
+  let (i,sym) := row
+  let info := table.start + i*24
+  let id := idx * 65536 + sym.sect
+  if sym.binding == 0 then
+    if mode == .reference && sym.sect != 0 then
+      if let some sec := f.sections[sym.sect]? then
+        if sec.flags &&& 2 != 0 then
+          need (i > 0 && sym.value + sym.size ≤ sec.size &&
+            number b (info+4) 1 % 16 ≤ 3 && number b (info+5) 1 == 0)
+            "unsupported local symbol"
+          return (some ⟨localKey idx i,id,sym.value,false,sym.size⟩,none)
+    return (none,none)
+  need ((sym.binding == 1 || sym.binding == 2) && !sym.name.isEmpty &&
+    number b (info+5) 1 == 0 && number b (info+4) 1 % 16 ≤ 2)
+    "expected ordinary default-visible name"
+  let k := key sym.name
+  let weak := sym.binding == 2
+  if sym.sect == 0 then return (none,some ⟨k,weak⟩)
+  let some sec := f.sections[sym.sect]? | throw "bad definition section"
+  need (sym.value + sym.size ≤ sec.size) "out-of-section symbol"
+  return (some ⟨k,id,sym.value,weak,sym.size⟩,none)
+
 def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : ResultOf Metadata := do
   let some strings := f.sections[number b 62 2]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
   let sid := fun (n : Nat) => idx * 65536 + n
-  let mut defs := []
-  let mut refs := []
   let mut groups := []
   for sec in f.sections do
     if sec.kind != 17 then continue
@@ -157,28 +181,8 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : Resu
     groups := Group.mk (key sym.name) ids :: groups
   let some table := f.sections[f.table]? | throw "missing symtab"
   need (f.symbols.size ≤ 2^32) "symbol table too large"
-  for i in [:f.symbols.size] do
-    let some sym := f.symbols[i]? | throw "missing symbol"
-    let info := table.start + i*24
-    if sym.binding == 0 then
-      if mode == .reference && sym.sect > 0 && sym.sect < f.sections.size then
-        let some sec := f.sections[sym.sect]? | throw "bad local section"
-        if sec.flags &&& 2 != 0 then
-          need (i > 0 && sym.value + sym.size ≤ sec.size &&
-            number b (info+4) 1 % 16 ≤ 3 && number b (info+5) 1 == 0)
-            "unsupported local symbol"
-          defs := Defn.mk (localKey idx i) (sid sym.sect) sym.value false sym.size :: defs
-      continue
-    need ((sym.binding == 1 || sym.binding == 2) && !sym.name.isEmpty &&
-      number b (info+5) 1 == 0 && number b (info+4) 1 % 16 ≤ 2)
-      "expected ordinary default-visible name"
-    if sym.sect == 0 then
-      refs := Ref.mk (key sym.name) (sym.binding == 2) :: refs
-    else
-      let some sec := f.sections[sym.sect]? | throw "bad definition section"
-      need (sym.value + sym.size ≤ sec.size) "out-of-section symbol"
-      defs := Defn.mk (key sym.name) (sid sym.sect) sym.value (sym.binding == 2) sym.size :: defs
-  let obj : Object := ⟨groups.reverse, defs.reverse, refs.reverse⟩
+  let rows ← f.symbols.toList.indexed.mapM (readDeclaration idx b mode f table)
+  let obj : Object := ⟨groups.reverse,rows.filterMap Prod.fst,rows.filterMap Prod.snd⟩
   return ⟨obj,strings,table⟩
 
 def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)

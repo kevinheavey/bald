@@ -1,0 +1,155 @@
+import LinkReferenceTables
+
+/-! Connect the binding problem to section and symbol rows of the inputs.
+The list equalities retain order and multiplicities for weak and strong ties. -/
+namespace LinkObjects
+open LinkResolve Relr.Elf Relr.Elf.Objects
+set_option maxRecDepth 4096
+set_option maxHeartbeats 800000
+
+def defines (f : FileInfo) (sym : Symbol) : Bool :=
+  sym.sect != 0 && (sym.binding != 0 ||
+    f.sections[sym.sect]?.any (fun sec => sec.flags &&& 2 != 0))
+
+def fromSymbol (file i : Nat) (sym : Symbol) : Defn :=
+  let k := if sym.binding = 0 then localKey file i else key sym.name
+  ⟨k,file*65536+sym.sect,sym.value,sym.binding == 2,sym.size⟩
+
+def demands (sym : Symbol) : Bool := sym.sect == 0 && sym.binding != 0
+
+def declaration (file : Nat) (f : FileInfo) (row : Nat × Symbol) : Declaration :=
+  let (i,sym) := row
+  (if defines f sym then some (fromSymbol file i sym) else none,
+    if demands sym then some ⟨key sym.name,sym.binding == 2⟩ else none)
+
+def Bounds (f : FileInfo) (sym : Symbol) : Prop :=
+  (sym.binding = 0 ∨ (sym.binding = 1 ∨ sym.binding = 2) ∧ sym.name ≠ []) ∧
+  (defines f sym → ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size)
+
+private theorem row_exact {file b f st i sym d}
+    (ok : readDeclaration file b .reference f st (i,sym) = .ok d) :
+    declaration file f (i,sym) = d ∧ Bounds f sym := by
+  dsimp only [readDeclaration] at ok
+  split at ok
+  · rename_i loc
+    have local' := beq_iff_eq.mp loc
+    split at ok
+    · rename_i positive
+      have nonzero := bne_iff_ne.mp ((Bool.and_eq_true _ _).mp positive).2
+      split at ok
+      · rename_i sec member
+        split at ok
+        · rename_i alloc
+          obtain ⟨_,test,last⟩ := bind_read ok
+          have fit := checked test
+          simp only [Bool.and_eq_true,decide_eq_true_eq] at fit
+          simp only [pure,Except.pure,Except.ok.injEq] at last
+          refine ⟨?_,.inl local',fun _ => ⟨sec,member,fit.1.1.2⟩⟩
+          simp [declaration,defines,demands,fromSymbol,local',nonzero,member,alloc,last]
+        · rename_i skip
+          simp [pure,Except.pure] at ok
+          simp [declaration,defines,demands,Bounds,local',member,skip,ok.symm]
+      · rename_i miss
+        have absent : f.sections[sym.sect]? = none := by
+          cases h : f.sections[sym.sect]? with
+          | none => rfl
+          | some sec => exact False.elim (miss sec h)
+        simp [pure,Except.pure] at ok
+        simp [declaration,defines,demands,Bounds,local',absent,ok.symm]
+    · rename_i zero
+      have empty : sym.sect = 0 := by
+        simpa [show (ReadMode.reference == .reference) = true by rfl] using zero
+      simp [pure,Except.pure] at ok
+      simp [declaration,defines,demands,Bounds,local',empty,ok.symm]
+  · rename_i notLoc
+    have global : sym.binding ≠ 0 := by simpa using notLoc
+    obtain ⟨_,check,next⟩ := bind_read ok
+    have ordinary := checked check
+    simp at ordinary
+    have binding : (sym.binding = 1 ∨ sym.binding = 2) ∧ sym.name ≠ [] := ordinary.1.1
+    split at next
+    · rename_i undef
+      have idx := beq_iff_eq.mp undef
+      simp [pure,Except.pure] at next
+      refine ⟨?_,.inr binding,by simp [defines,idx]⟩
+      simp [declaration,defines,demands,global,idx,next.symm]
+    · rename_i nonzero
+      split at next <;> try contradiction
+      rename_i sec member
+      obtain ⟨_,test,last⟩ := bind_read next
+      have fit := of_decide_eq_true (checked test)
+      simp [pure,Except.pure] at last
+      refine ⟨?_,.inr binding,fun _ => ⟨sec,member,fit⟩⟩
+      have idx : sym.sect ≠ 0 := by simpa using nonzero
+      simp [declaration,defines,demands,fromSymbol,global,idx,last.symm]
+
+private theorem read_declarations {file b f st rows} {xs : List (Nat × Symbol)}
+    (ok : xs.mapM (readDeclaration file b .reference f st) = .ok rows) :
+    rows = xs.map (declaration file f) ∧ ∀ row ∈ xs, Bounds f row.2 := by
+  induction xs generalizing rows with
+  | nil => simp [pure,Except.pure] at ok; simp [ok]
+  | cons x xs ih =>
+    rcases x with ⟨i,sym⟩
+    rw [List.mapM_cons] at ok
+    obtain ⟨d,hd,rest⟩ := bind_read ok
+    obtain ⟨ys,tail,h⟩ := bind_read rest
+    change Except.ok (ε := String) (d :: ys) = _ at h
+    cases h
+    obtain ⟨entry,valid⟩ := row_exact hd
+    obtain ⟨eq,checked⟩ := ih tail
+    exact ⟨by simp [entry,eq],List.forall_mem_cons.mpr ⟨valid,checked⟩⟩
+
+def Declarations (file : Nat) (f : FileInfo) (o : Object) : Prop :=
+  let rows := f.symbols.toList.indexed.map (declaration file f)
+  o.defs = rows.filterMap Prod.fst ∧ o.refs = rows.filterMap Prod.snd ∧
+  f.symbols.size ≤ 2^32 ∧ ∀ (i : Nat) sym, f.symbols[i]? = some sym → Bounds f sym
+
+theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) :
+    Declarations file f md.object := by
+  unfold metadata at ok
+  split at ok <;> try contradiction
+  obtain ⟨_,_,more⟩ := bind_read ok
+  obtain ⟨_,_,more⟩ := bind_read more
+  split at more <;> try contradiction
+  obtain ⟨_,limit,more⟩ := bind_read more
+  obtain ⟨rows,read,h⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq] at h
+  subst md
+  obtain ⟨rfl,valid⟩ := read_declarations read
+  refine ⟨rfl,rfl,of_decide_eq_true (checked limit),?_⟩
+  intro i sym found
+  exact valid (i,sym) (List.mk_mem_indexed_iff_getElem?.mpr (by simpa using found))
+
+variable {file : Nat} {f : FileInfo} {o : Object}
+
+theorem Declarations.definition (h : Declarations file f o) (d : Defn) :
+    d ∈ o.defs ↔ ∃ (i : Nat) (sym : Symbol), f.symbols[i]? = some sym ∧ defines f sym ∧
+      fromSymbol file i sym = d := by
+  rw [h.1,List.mem_filterMap]
+  constructor
+  · rintro ⟨row,member,found⟩
+    obtain ⟨⟨i,sym⟩,atRow,rfl⟩ := List.mem_map.mp member
+    refine ⟨i,sym,?_,?_⟩
+    · simpa using List.mk_mem_indexed_iff_getElem?.mp atRow
+    · simpa [declaration] using found
+  · rintro ⟨i,sym,atRow,yes,rfl⟩
+    refine ⟨_,List.mem_map.mpr ⟨(i,sym),List.mk_mem_indexed_iff_getElem?.mpr ?_,rfl⟩,?_⟩
+    · simpa using atRow
+    · simp [declaration,yes]
+
+theorem Declarations.reference (h : Declarations file f o) (r : Ref) :
+    r ∈ o.refs ↔ ∃ (i : Nat) (sym : Symbol), f.symbols[i]? = some sym ∧ demands sym ∧
+      Ref.mk (key sym.name) (sym.binding == 2) = r := by
+  rw [h.2.1,List.mem_filterMap]
+  constructor
+  · rintro ⟨row,member,found⟩
+    obtain ⟨⟨i,sym⟩,atRow,rfl⟩ := List.mem_map.mp member
+    refine ⟨i,sym,?_,?_⟩
+    · simpa using List.mk_mem_indexed_iff_getElem?.mp atRow
+    · simpa [declaration] using found
+  · rintro ⟨i,sym,atRow,yes,rfl⟩
+    refine ⟨_,List.mem_map.mpr ⟨(i,sym),List.mk_mem_indexed_iff_getElem?.mpr ?_,rfl⟩,?_⟩
+    · simpa using atRow
+    · simp [declaration,yes]
+
+end LinkObjects

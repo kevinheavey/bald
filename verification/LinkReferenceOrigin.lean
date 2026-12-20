@@ -106,8 +106,8 @@ private theorem part_present {idx b f md s x}
   simp only [pure,Except.pure,Except.ok.injEq] at h
   exact ⟨_,h.symm⟩
 
-private theorem unit_parts {idx b u} (ok : unitFile idx b .reference = .ok u) :
-    ∃ f md, readInfoAs 8 1 b = .ok f ∧ metadata idx b .reference f = .ok md ∧
+theorem unit_parts {idx b u} (ok : unitFile idx b .reference = .ok u) :
+    ∃ f md, readInfoAs 8 1 b = .ok f ∧ metadata idx b .reference f = .ok md ∧ u.object = md.object ∧
       (∀ p ∈ u.parts, ∃ s ∈ f.sections.toList,
         readPart idx b .reference f md s = .ok (some (p,[]))) ∧
       ∀ s ∈ f.sections.toList, 0 < s.size → s.flags &&& 2 ≠ 0 →
@@ -123,7 +123,7 @@ private theorem unit_parts {idx b u} (ok : unitFile idx b .reference = .ok u) :
   obtain ⟨rfl,rfl⟩ := h
   have empty := checked only
   simp at empty
-  refine ⟨f,md,parsed,context,?_,?_⟩
+  refine ⟨f,md,parsed,context,rfl,?_,?_⟩
   · intro p mem
     obtain ⟨⟨p,extra⟩,m,rfl⟩ := List.mem_map.mp mem
     have no : extra = [] := empty p extra (by simpa using m)
@@ -165,7 +165,7 @@ theorem parse_origin {reg arc gc setting j}
   refine ⟨by simp [kept,selected,← lookup_oracle,List.filter_map],?_,?_⟩
   · intro idx b member
     obtain ⟨u,um,parsed⟩ := read_all mapped (idx,b) (List.mk_mem_indexed_iff_getElem?.mpr member)
-    obtain ⟨f,md,file,_,_,complete⟩ := unit_parts parsed
+    obtain ⟨f,md,file,_,_,_,complete⟩ := unit_parts parsed
     refine ⟨f,file,?_⟩
     intro s m len allocated
     obtain ⟨p,mem,raw⟩ := complete s m len allocated
@@ -176,7 +176,7 @@ theorem parse_origin {reg arc gc setting j}
   · intro p m
     obtain ⟨u,um,present⟩ := List.mem_flatMap.mp (List.mem_filter.mp (List.mem_filter.mp m).1).1
     obtain ⟨⟨idx,b⟩,orig,parsed⟩ := (read_map mapped _).mp um
-    obtain ⟨f,md,file,_,sound,_⟩ := unit_parts parsed
+    obtain ⟨f,md,file,_,_,sound,_⟩ := unit_parts parsed
     obtain ⟨s,sm,raw⟩ := sound p present
     exact ⟨idx,b,f,s,List.mk_mem_indexed_iff_getElem?.mp orig,file,sm,part_origin raw⟩
 
