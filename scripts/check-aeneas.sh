@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ${2-} != --cli ]]; then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=93c547c4ba52c0cf70d906e55bdc2a4a6c3cc386
+pin=9ed395e36a5a518f39f97bfd4bfcfa6921e64ed5
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -561,15 +561,22 @@ retention() {
 # and spelling/scan callbacks are parameters of the generated modules.
 cli() {
     local name
-    local -a base=(CliGroups CliMode CliPolicy CliArgs CliHistory CliDriver CliDeferred CliSlots CliResponse)
-    local -a rust=(CliScan ElfMode CliInputs CliErrors CliSwitch CliParser CliUnresolved CliTable)
+    local -a base=(CliGroups CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliDeferred CliSlots CliResponse)
+    local -a rust=(CliScan ElfMode CliInputs CliErrors CliSwitch CliParser CliUnresolved CliTable CliCommon)
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliDeferredRefines CliSwitchRefines
-        CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines CliAudit)
-    translate cli_scan driver-options --no-code-duplication --include bald_driver_option_bounds \
+        CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines
+        CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
+        CliPrefixRefines CliChoiceRefines CliReaderRefines CliAudit)
+    translate cli_scan driver-options --include bald_driver_option_bounds \
         --opaque crate::scan::operand_count --opaque crate::scan::macho_options \
         --start-from '{impl core::iter::traits::iterator::Iterator for crate::scan::Options}::next' \
         --start-from crate::scan::Options::new --start-from crate::ProgramDriver::grammar \
-        --start-from crate::Driver::llvm --start-from crate::scan::selected_driver
+        --start-from crate::Driver::llvm --start-from crate::scan::selected_driver \
+        --start-from crate::scan::Options::seek --start-from crate::scan::pe_emulation \
+        --start-from crate::scan::select_pe --start-from crate::scan::pe_candidate \
+        --start-from crate::scan::choose --opaque crate::scan::selected_pe_override
+    translate cli_common args-spelling --no-code-duplication \
+        --start-from crate::scan::CommonOperand::parse --start-from crate::scan::CommonOperand::count
     translate elf_mode args-output-mode --no-code-duplication --include bald_args_elf \
         --start-from crate::OutputMode::select --start-from crate::OutputMode::resolve \
         --start-from crate::OutputMode::new --start-from crate::OutputMode::saw_shared
@@ -583,6 +590,9 @@ cli() {
         --start-from crate::Deferred::without_pdb --start-from crate::Deferred::finish
     translate cli_switch args-spelling --no-code-duplication --start-from crate::link_mode::LinkMode::parse
     translate cli_parser args-pe-gnu --no-code-duplication --include bald_driver_options::Driver \
+        --include bald_driver_options::ProgramDriver --opaque bald_driver_options::scan::selected_emulation \
+        --include bald_driver_options::scan::pe_emulation --start-from crate::Emulation::overridden \
+        --start-from crate::Emulation::named --start-from crate::Emulation::is_pe \
         --start-from crate::ParserDriver::grammar --start-from crate::ParserDriver::is_pe \
         --start-from crate::ParserDriver::lld_semantics --start-from crate::ParserDriver::elf_lld_syntax \
         --start-from crate::ParserDriver::script_search --start-from crate::ParserDriver::gnu_pe_i386
@@ -629,6 +639,18 @@ class scan.Arity (model : outParam Type) where\n  count : Driver → Str → Opt
         /^axiom scan\.macho_options /c\
 class scan.Darwin (model : outParam Type) where\n  detect : Slice Str → Result Bool\nvariable {σ : Type} [scan.Darwin σ]\ndef scan.macho_options : Slice Str → Result Bool := scan.Darwin.detect
 ' CliScan.lean
+    grep -A1 -Fx 'axiom scan.selected_pe_override' CliScan.lean | grep -Fxq '  : ProgramDriver → Slice Str → Bool → Result (Option Str)'
+    sed -i '
+        /^axiom scan\.selected_pe_override$/,+1c\
+class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver → Slice Str → Bool → Result (Option Str)\nvariable {σ : Type} [scan.Emulation σ]\ndef scan.selected_pe_override : ProgramDriver → Slice Str → Bool → Result (Option Str) := scan.Emulation.resolve
+' CliScan.lean
+    grep -Fxq 'axiom bald_driver_options.scan.selected_emulation' CliParser.lean
+    grep -Fq '@[rust_fun "bald_driver_options::scan::selected_emulation"]' CliParser.lean
+    grep -A3 -Fx 'axiom bald_driver_options.scan.selected_emulation' CliParser.lean | grep -Fxq '    Str)'
+    sed -i '
+        /^@\[rust_fun "bald_driver_options::scan::selected_emulation"\]$/,+4c\
+class Resolve (model : outParam Type) where\n  choose : bald_driver_options.ProgramDriver → Slice Str → Bool → Result (Option Str)\nvariable {σ : Type} [Resolve σ]\ndef bald_driver_options.scan.selected_emulation := Resolve.choose
+' CliParser.lean
 
     for name in "${base[@]}"; do cp "$v/$name.lean" .; done
     for name in "${proofs[@]}"; do cp "$src/$name.lean" .; done

@@ -1,6 +1,6 @@
 //! Identify options without interpreting their operands as new switches.
 use crate::{Driver, GNU, ProgramDriver};
-use bald_args_spelling::scan::joined_emulation;
+use bald_args_spelling::scan::{CommonOperand, joined_emulation};
 use bald_driver_option_bounds::{may_be_owned, value_range};
 use bald_driver_options_trie::{exact, table_max};
 use std::ffi::OsStr;
@@ -66,68 +66,9 @@ pub fn operand_count(driver: Driver, arg: &str, next: Option<&str>) -> usize {
     if matches!(driver, Driver::Ld | Driver::Gnu | Driver::GnuPe) && arg.starts_with("-l") {
         return usize::from(arg == "-l");
     }
-    if matches!(
-        arg,
-        "--no-fork"
-            | "-no-fork"
-            | "--fork"
-            | "-fork"
-            | "--incremental"
-            | "--no-incremental"
-            | "--incremental-full"
-            | "--incremental-record"
-            | "--stats"
-            | "-stats"
-            | "--perf"
-            | "-perf"
-            | "--detach"
-            | "-detach"
-            | "--no-detach"
-            | "-no-detach"
-            | "--quick-exit"
-            | "-quick-exit"
-            | "--no-quick-exit"
-            | "-no-quick-exit"
-            | "--no-threads"
-            | "--mmap-output-file"
-            | "--no-mmap-output-file"
-            | "--lto-worker"
-            | "--help-all"
-            | "--help-hidden"
-    ) {
-        return 0;
-    }
-    if matches!(arg, "--threads" | "-threads")
-        && matches!(driver, Driver::Native | Driver::Ld | Driver::Gnu | Driver::GnuPe)
-    {
-        return usize::from(next.and_then(bald_args_spelling::scan::thread_count_operand).is_some());
-    }
-    if arg == "-G" && matches!(driver, Driver::Native | Driver::Ld | Driver::Gnu | Driver::GnuPe) {
-        return usize::from(next.and_then(bald_args_spelling::scan::g_operand).is_some());
-    }
-    if matches!(
-        arg,
-        "--cache"
-            | "--chroot"
-            | "-chroot"
-            | "--lto-adapter"
-            | "--lto-library"
-            | "--rsp-quoting"
-            | "-rsp-quoting"
-            | "--threads"
-            | "--dependency-file"
-            | "--reproduce"
-            | "--filler"
-            | "--discard-section"
-            | "--no-discard-section"
-            | "--physical-image-base"
-            | "--section-align"
-            | "--section-order"
-            | "--print-symbol-counts"
-            | "--flavor"
-            | "-flavor"
-    ) {
-        return 1;
+    let numeric = matches!(driver, Driver::Native | Driver::Ld | Driver::Gnu | Driver::GnuPe);
+    if let Some(operand) = CommonOperand::parse(arg, numeric) {
+        return operand.count(next);
     }
     // Apple ld64 implements a separate LC_SOURCE_VERSION value; LLVM lists a flag.
     if matches!(driver, Driver::Macho | Driver::Native) && arg == "-source_version"
@@ -255,8 +196,7 @@ pub fn response_options<'a>(
     let (driver, wasm) = if eligible
         && (default_pe
             || args.clone().any(|arg| {
-                pe_emulation(arg)
-                    || arg.strip_prefix("-m").is_some_and(pe_emulation)
+                pe_candidate(origin, arg)
                     || infer_macho && bald_args_spelling::program::macho_option(arg)
                     || infer_wasm && matches!(arg, "-mwasm32" | "-mwasm64" | "wasm32" | "wasm64" | "wasm")
             })) {
@@ -307,12 +247,20 @@ impl<'a, 'arg> Options<'a, 'arg> {
 
     /// Advance a monotone lookahead cursor to a possible group boundary.
     fn reaches(&mut self, target: usize) -> bool {
-        while self.at < target {
-            if self.next().is_none() {
-                return false;
+        let (reached, end) = Self::seek(self.args, self.driver, self.at, target);
+        self.at = end;
+        reached
+    }
+
+    fn seek(args: &'a [&'arg str], driver: Driver, mut at: usize, target: usize) -> (bool, usize) {
+        while at < target {
+            let mut cursor = Self { args, at, driver };
+            if cursor.next().is_none() {
+                return (false, cursor.at);
             }
+            at = cursor.at;
         }
-        self.at == target
+        (at == target, at)
     }
 }
 impl<'a, 'arg> Iterator for Options<'a, 'arg> {
@@ -528,48 +476,92 @@ pub fn gnu_emulation_option<'arg>(args: &[&'arg str]) -> Option<EmulationOption<
     Options::new(&args[..end], Driver::Gnu).filter_map(|group| EmulationOption::from_group(Driver::Gnu, group)).last()
 }
 
+/// GNU ld's ldemul_choose_mode removes a single leading "gld". Keep the
+/// early control scans and the parser on the same emulation spelling.
+fn emulation_name(origin: ProgramDriver, name: &str) -> &str {
+    if matches!(origin, ProgramDriver::Gnu | ProgramDriver::Ld) && matches!(name.as_bytes(), [b'g', b'l', b'd', ..]) {
+        name.split_at(3).1
+    } else {
+        name
+    }
+}
+
+fn pe_candidate(origin: ProgramDriver, word: &str) -> bool {
+    let name = match word.as_bytes() {
+        [b'-', b'm', ..] => word.split_at(2).1,
+        _ => word,
+    };
+    pe_emulation(emulation_name(origin, name))
+}
+
+/// Emulation the early controls and parser should use, with GNU's prefix removed.
+pub fn selected_emulation<'a>(origin: ProgramDriver, args: &[&'a str], default: bool) -> Option<&'a str> {
+    Some(emulation_name(origin, selected_pe_override(origin, args, default)?))
+}
+
 /// Resolve PE emulation using the grammar in effect at each selector.
 pub fn select_pe(origin: ProgramDriver, args: &[&str], default: bool) -> bool {
-    selected_pe_override(origin, args, default).map_or(default, pe_emulation)
+    selected_emulation(origin, args, default).map_or(default, pe_emulation)
 }
 
 /// Last visible selector that can override the default PE grammar, including its exact emulation.
 pub fn selected_pe_override<'a>(origin: ProgramDriver, args: &[&'a str], default: bool) -> Option<&'a str> {
-    // GNU ld's ldemul_choose_mode drops a leading "gld"; ld.lld does not.
-    let gnu = matches!(origin, ProgramDriver::Gnu | ProgramDriver::Ld);
-    let pe = |name: &'a str| pe_emulation(name.strip_prefix("gld").filter(|_| gnu).unwrap_or(name));
-    if !args
-        .iter()
-        .any(|arg| if default { arg.starts_with("-m") } else { pe(arg) || arg.strip_prefix("-m").is_some_and(pe) })
-    {
+    if !args.iter().any(|arg| if default { arg.starts_with("-m") } else { pe_candidate(origin, arg) }) {
         return None;
     }
-    let mut selected = default;
-    let mut winner = None;
-    let mut options = Options::new(args, origin.grammar(default));
-    let mut grammars = [Options::new(args, origin.grammar(false)), Options::new(args, origin.grammar(true))];
-    while options.at < args.len() {
-        let head = options.at;
-        let Some(group) = options.next() else { break };
-        let Some(option) = EmulationOption::from_group(options.driver, group) else { continue };
-        let name = match option {
-            EmulationOption::Named(name) => Some(name),
-            EmulationOption::Missing => None,
-        };
-        let next = name.map_or(default, pe);
+    let read = |driver, at| {
+        let mut options = Options { args, driver, at };
+        let choice = options.next().and_then(|group| EmulationOption::from_group(driver, group)).map(|option| {
+            let name = match option {
+                EmulationOption::Named(name) => Some(name),
+                EmulationOption::Missing => None,
+            };
+            let pe = name.map_or(default, |name| pe_emulation(emulation_name(origin, name)));
+            Selection { pe, name }
+        });
+        (options.at, choice)
+    };
+    choose(origin, args.len(), default, read, |driver, at, target| Options::seek(args, driver, at, target))
+}
+
+struct Selection<T> {
+    pe: bool,
+    name: Option<T>,
+}
+
+// The policy needs only the selected grammar. It carries the raw name
+// unchanged, including a missing operand that restores the default.
+fn choose<T>(
+    origin: ProgramDriver,
+    len: usize,
+    default: bool,
+    read: impl Fn(Driver, usize) -> (usize, Option<Selection<T>>),
+    seek: impl Fn(Driver, usize, usize) -> (bool, usize),
+) -> Option<T> {
+    let mut winner = Selection { pe: default, name: None };
+    let mut at = 0;
+    let mut cursors = [0, 0];
+    while at < len {
+        let head = at;
+        let (end, choice) = read(origin.grammar(winner.pe), head);
+        at = end;
+        let Some(next) = choice else { continue };
         // Changing personality cannot make its own selector an operand.
         // Each destination cursor visits a raw word at most once.
-        if next != selected && !grammars[usize::from(next)].reaches(head) {
-            continue;
+        if next.pe != winner.pe {
+            let i = usize::from(next.pe);
+            let (reached, cursor) = seek(origin.grammar(next.pe), cursors[i], head);
+            cursors[i] = cursor;
+            if !reached {
+                continue;
+            }
         }
-        selected = next;
-        winner = name;
+        winner = next;
         if origin == ProgramDriver::Elf {
             break;
         }
-        options.driver = origin.grammar(selected);
     }
-    winner
+    winner.name
 }
 
 pub fn macho_options(args: &[&str]) -> bool {

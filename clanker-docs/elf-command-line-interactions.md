@@ -696,14 +696,20 @@ The probe never opens an object or invokes a linker.
 * [CliDriver](../verification/CliDriver.lean) specifies the grammar,
   target and semantic switches independently. Its shared selector fragment
   covers separate `-m`, canonical joined GNU emulations, `-o`, `-L`,
-  `--threads`, `--` and inert words. It proves operand shielding, stopping,
+  `--threads`, `-threads`, GNU/native `-G`, `--` and inert words. It proves operand shielding, stopping,
   first vs last selector rules and precedence over supplied defaults.
   [Driver replay](../verification/cli_driver_probe.rs) checks the groups
-  and the result of `ParserDriver::select` for 31,640 cases, including
-  executable names, PE defaults, environment strings, missing operands
-  and the optional numeric count. The proof assumes the same arity
-  before and after a PE switch. Darwin markers, CPU hints and
-  grammar-changing arities are outside this selector fragment.
+  and the result of `ParserDriver::select` for 46,680 cases. It compares
+  the early PE decision with the parser too. Cases include executable
+  names, PE defaults, environment strings, a single or doubled `gld`
+  prefix, missing operands and numeric lookahead with UTF-8 suffixes.
+  The shared fragment assumes the same arity before and after a PE switch.
+  [CliChoice](../verification/CliChoice.lean) also handles changing
+  grammars. It checks membership at the selector's original position in
+  the destination partition. Replay covers differing widths for `-heap`,
+  `-G`, `--stack` and `--shuffle-sections`, plus `-m486` and `-mllvm`.
+  It checks the startup quoting decision when no default is supplied.
+  Darwin markers are outside the selector replay.
 * [CliMode](../verification/CliMode.lean) describes GNU by its most recent
   request and whether shared output has ever been selected. LLD uses the
   presence of shared and partial requests and the last PIE toggle. For
@@ -778,10 +784,44 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   recognition agree with the specification, the iterator returns its
   exact groups in at most one more call than the length of argv. This
   includes an owned `--`, a visible `--` and truncated final groups.
+  [The destination cursor](../verification/aeneas/CliCursorRefines.lean)
+  accepts a candidate position exactly at a group boundary in that
+  grammar. It cannot skip any later eligible boundary. This matters when
+  switching grammars would turn a selector into another flag’s operand.
+  The restart proof relates a cached search to a fresh scan from zero.
+* [The selection loop](../verification/aeneas/CliChoiceRefines.lean)
+  keeps two destination indices in an array. Given the next group and
+  arity contracts, its result matches the first eligible offer in ELF
+  mode or the last in other modes. This covers a missing operand that
+  restores the default and arbitrarily many changes in either direction.
+  [The reader proof](../verification/aeneas/CliReaderRefines.lean)
+  connects both searches and the current grammar’s iterator to the same
+  argument list. The classifier sees one head and its own operands.
+* [Shared startup options](../verification/aeneas/CliCommonRefines.lean)
+  checks all 47 names at this stage, including the difference between
+  declining a head, taking no operand and always taking a value.
+  [Numeric lookahead](../verification/aeneas/CliNumericRefines.lean)
+  checks both optional operands and all radix prefixes. GNU `--threads`
+  claims `0b22` so the parser can diagnose it, but leaves `0xλ` alone.
+  `-G` takes either string because it starts with a digit.
+  [UTF-8 boundaries](../verification/aeneas/CliByteBoundary.lean) shows
+  the byte splits are safe for all strings within the size limit of
+  Aeneas’s string conversion. These proofs concern ownership. Range
+  checks and numeric conversion happen later.
 * [The driver](../verification/aeneas/CliParserRefines.lean) separates PE
   selection from grammar, LLD semantics, ELF syntax, script lookup and
   GNU PE word size. The scan proof checks the initial grammar and the
   Darwin override given the program identity, PE bit and marker result.
+  [Emulation agreement](../verification/aeneas/CliEmulationRefines.lean)
+  proves the two paths agree on PE for any normalized winner and
+  default, including every non-PE name and a missing selector.
+  [The prefix proof](../verification/aeneas/CliPrefixRefines.lean)
+  connects the parser's import to the early scan, starting from one
+  raw selector result. Only the GNU drivers strip one leading `gld`.
+  The pre-scan recognizes the joined `-m` form too. For example, in
+  `ld.bfd -m gldi386pep -heap --rsp-quoting=windows`, the heap option
+  owns the final word. The early response pass used to treat it as a
+  quoting switch because it missed PE selection.
 * [Recognition](../verification/aeneas/CliSwitchRefines.lean) checks all
   22 link-mode spellings after normalization and rejects every nonmember
   at this stage. It distinguishes the extra effects of `--dll` and `-Ur`.
@@ -815,8 +855,10 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
 
 These proofs check individual Rust decisions and specified compositions.
 The shell check parameterizes external types for paths, input kinds, native
-argv and errors, plus the spelling-to-slot, arity and Darwin callbacks. It preserves the
-translated function bodies. The top-level dispatch, construction of
-callbacks, program-name and environment lookup, full response-file reader
-loops, allocation and I/O remain outside these theorems. The replay tests
-the connections through the native parser.
+argv and errors, plus the spelling-to-slot, full arity, raw selector and
+Darwin callbacks. It preserves the translated function bodies. The selection
+loop and prefix checks are separate contracts. The selector fast path and
+group classifier, top-level dispatch, construction of callbacks, program-name
+and environment lookup, full response-file reader loops, allocation and I/O
+remain outside these theorems. The replay tests the connections through the
+native parser.

@@ -38,6 +38,11 @@ impl Emulation {
     fn is_pe(self) -> bool {
         self != Self::Other
     }
+
+    /// Match the early scan’s PE decision while retaining the exact x86 table.
+    fn overridden(self, origin: ProgramDriver, argv: &[&str]) -> Self {
+        scan::selected_emulation(origin, argv, self.is_pe()).map_or(self, Self::named)
+    }
 }
 
 /// The GNU PE option table selected by an x86 emulation.
@@ -210,10 +215,7 @@ fn emulation(
         }
     };
     let default = if default_pe && !configured.is_pe() { Emulation::Pe } else { configured };
-    bald_driver_options::scan::selected_pe_override(origin, argv, default.is_pe()).map_or(default, |name| {
-        let gnu = matches!(origin, ProgramDriver::Gnu | ProgramDriver::Ld);
-        Emulation::named(name.strip_prefix("gld").filter(|_| gnu).unwrap_or(name))
-    })
+    default.overridden(origin, argv)
 }
 
 /// `--name[=value]` for a one-dash `-name[=value]` naming one of the PE

@@ -58,3 +58,78 @@ pub fn gnu_operands(arg: &str) -> Option<usize> {
     }
     None
 }
+
+/// Shared startup options are recognized before driver-specific table
+/// lookup. Native and GNU modes have two optional numeric operands.
+pub enum CommonOperand {
+    Flag,
+    Required,
+    Threads,
+    G,
+}
+
+impl CommonOperand {
+    #[inline]
+    pub fn parse(arg: &str, numeric: bool) -> Option<Self> {
+        match arg {
+            "--no-fork"
+            | "-no-fork"
+            | "--fork"
+            | "-fork"
+            | "--incremental"
+            | "--no-incremental"
+            | "--incremental-full"
+            | "--incremental-record"
+            | "--stats"
+            | "-stats"
+            | "--perf"
+            | "-perf"
+            | "--detach"
+            | "-detach"
+            | "--no-detach"
+            | "-no-detach"
+            | "--quick-exit"
+            | "-quick-exit"
+            | "--no-quick-exit"
+            | "-no-quick-exit"
+            | "--no-threads"
+            | "--mmap-output-file"
+            | "--no-mmap-output-file"
+            | "--lto-worker"
+            | "--help-all"
+            | "--help-hidden" => Some(Self::Flag),
+            "--threads" | "-threads" if numeric => Some(Self::Threads),
+            "-G" if numeric => Some(Self::G),
+            "--cache"
+            | "--chroot"
+            | "-chroot"
+            | "--lto-adapter"
+            | "--lto-library"
+            | "--rsp-quoting"
+            | "-rsp-quoting"
+            | "--threads"
+            | "--dependency-file"
+            | "--reproduce"
+            | "--filler"
+            | "--discard-section"
+            | "--no-discard-section"
+            | "--physical-image-base"
+            | "--section-align"
+            | "--section-order"
+            | "--print-symbol-counts"
+            | "--flavor"
+            | "-flavor" => Some(Self::Required),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub fn count(self, next: Option<&str>) -> usize {
+        match self {
+            Self::Flag => 0,
+            Self::Required => 1,
+            Self::Threads => usize::from(matches!(next, Some(word) if thread_count_operand(word).is_some())),
+            Self::G => usize::from(matches!(next, Some(word) if g_operand(word).is_some())),
+        }
+    }
+}

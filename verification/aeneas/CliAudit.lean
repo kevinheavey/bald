@@ -1,7 +1,8 @@
 import CliHistory
 import CliSlots
-import CliScanRefines
-import CliParserRefines
+import CliReaderRefines
+import CliPrefixRefines
+import CliCommonRefines
 import CliSwitchRefines
 import CliModeRefines
 import CliInputsRefines
@@ -19,7 +20,14 @@ run_cmd do
       ``CliDriver.Extracted.base, ``CliDriver.Extracted.llvm_syntax, ``CliDriver.Extracted.selection,
       ``CliDriver.Extracted.start, ``CliDriver.Extracted.exhausted, ``CliDriver.Extracted.stop,
       ``CliDriver.Extracted.bounds, ``CliDriver.Extracted.owned, ``CliDriver.Extracted.partition,
-      ``CliDriver.Parser.decisions,
+      ``CliGroups.inside, ``CliGroups.resume, ``CliDriver.Extracted.seek, ``CliDriver.Extracted.seek_again,
+      ``CliDriver.Parser.decisions, ``CliDriver.Extracted.spelling, ``CliDriver.Extracted.candidate,
+      ``CliDriver.Extracted.normalized, ``CliDriver.Extracted.together,
+      ``CliChoice.stop, ``CliChoice.cons, ``CliChoice.keep, ``CliChoice.veto,
+      ``CliChoice.Extracted.winner, ``CliChoice.Extracted.argv, ``CliChoice.Extracted.groups, ``CliChoice.Extracted.selected,
+      ``CliDriver.Extracted.emulation, ``CliDriver.Extracted.agree,
+      ``CliNumeric.ascii_edges, ``CliNumeric.splitDigits, ``CliNumeric.lookahead,
+      ``CliCommon.Extracted.classify, ``CliCommon.Extracted.count, ``CliCommon.Extracted.owned,
       ``CliSwitch.Extracted.classify, ``CliSwitch.Extracted.unrecognized,
       ``CliMode.from_requests, ``CliMode.Extracted.from_requests, ``CliMode.Extracted.shared,
       ``CliArgs.ownership, ``CliArgs.aliases, ``CliArgs.decode, ``CliArgs.unique, ``CliArgs.project,

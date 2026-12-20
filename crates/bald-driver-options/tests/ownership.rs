@@ -205,3 +205,24 @@ fn a_terminator_stops_even_the_largest_logical_response_scan() {
     });
     assert_eq!(response_options(words, Some(OsStr::new("ld64.lld")), Default::default()).windows_quoting, None);
 }
+
+#[test]
+fn early_scans_use_the_same_gnu_emulation_prefix_as_the_parser() {
+    use bald_driver_options::scan::select_pe;
+    for name in ["ld", "ld.bfd"] {
+        let program = Some(OsStr::new(name));
+        let origin = ProgramDriver::for_program(program);
+        for selector in [&["-m", "gldi386pep"][..], &["-mgldi386pep"][..]] {
+            let args = [selector, &["-heap", "--rsp-quoting=windows"]].concat();
+            assert!(select_pe(origin, &args, false), "{name} {selector:?}");
+            assert!(select_pe(origin, &args, true), "{name} {selector:?}");
+            // In PE mode the heap option owns the apparent startup control.
+            assert_eq!(response_options(args.into_iter(), program, Default::default()).windows_quoting, None);
+        }
+        assert!(!select_pe(origin, &["-m", "gldgldi386pep"], false));
+        assert!(!select_pe(origin, &["-o", "-mgldi386pep"], false));
+    }
+    for origin in [ProgramDriver::Native, ProgramDriver::Elf] {
+        assert!(!select_pe(origin, &["-m", "gldi386pep"], false));
+    }
+}

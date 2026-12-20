@@ -57,8 +57,41 @@ def driver_cases():
         yield ("-m", a, "-m", b)
         yield ("-m", a, "-o", "-m", b)
         yield ("-m", a, "--", "-m", b)
-    for n in ("", "0", "0Xff", "0x", "0b22", "0o8", "0O7", "123abc", "-123", "10"):
-        yield ("--threads", n, "-m", "i386pep")
+    for name in ("gldi386pe", "gldi386pep", "gldarm64pe", "gldthumb2pe", "gldgldi386pep", "gld"):
+        for group in (("-m", name), ("-m" + name,)):
+            yield group
+            yield ("-o", *group)
+            yield ("--", *group)
+            yield ("-m", "i386pe", *group)
+            yield (*group, "-m", "elf_x86_64")
+    for head in ("--threads", "-threads", "-G"):
+        yield (head,)
+        for n in ("", "0", "0Xff", "0x", "0b22", "0o8", "0O7", "123abc", "-123", "10",
+                  "λ", "0λ", "0xλ", "１", "0B", "0xFa", "09", "0b", "0o", "0XFz", "-m", "--"):
+            yield (head, n, "-m", "i386pep")
+
+    varying = ("-heap", "--heap", "--stack", "--shuffle-sections", "-shuffle-sections",
+               "-G", "-mllvm", "-m486")
+    targets = ("i386pe", "gldi386pep", "elf_x86_64")
+    windows = "--rsp-quoting=windows"
+    for head, a, b in product(varying, targets, targets):
+        yield (head, "-m", a, "-m", b)
+        yield ("-m", a, head, "-m", b)
+        yield ("-m", a, head, "--", "-m", b)
+        yield (head, "-m" + a, "-m" + b)
+        yield ("-m", a, head, windows, "-m", b)
+        yield ("-m", a, head, "--rsp-quoting", "windows")
+        yield ("-m" + a, head, windows)
+        yield ("-m", a, head, "-m", b, head, "-m", a, head, windows)
+    for flag in (windows, "--rsp-quoting=posix", "-rsp-quoting=windows", "-rsp-quoting=posix"):
+        for value in ("windows", "posix", "bad", windows):
+            yield (flag, "--rsp-quoting", value)
+            yield ("--", flag, "-rsp-quoting", value)
+            yield ("-o", flag, "-rsp-quoting", value)
+    for name in targets:
+        yield ("-m", name, "-heap", windows)
+        yield ("-m", name, "-heap", "--rsp-quoting", "windows")
+        yield ("-m", name, "--rsp-quoting=posix", "-heap", windows)
 
 
 def probes(root):
@@ -97,9 +130,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
         env = dict(os.environ, LEAN_PATH=str(root))
+        env.pop("LDEMULATION", None)
         lean = ["lean", "-DwarningAsError=true"]
         for module in ("CliMode", "CliPolicy", "CliArgs", "CliHistory", "CliDeferred",
-                       "CliSlots", "CliGroups", "CliDriver", "CliResponse"):
+                       "CliSlots", "CliGroups", "CliDriver", "CliChoice", "CliResponse"):
             subprocess.run([*lean, "-o", root / f"{module}.olean", f"{module}.lean"],
                            check=True, cwd=HERE, env=env)
         inputs = ["\t".join((driver, *args))

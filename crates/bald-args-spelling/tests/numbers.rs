@@ -29,3 +29,28 @@ fn llvm_readers_preserve_sign_radix_and_overflow_boundaries() {
     assert_eq!(gnu_unsigned("144junk"), None);
     assert_eq!(gnu_unsigned("0b11"), None);
 }
+
+#[test]
+fn radix_and_optional_lookahead_preserve_utf8_boundaries() {
+    use bald_args_spelling::{
+        auto_radix_digits,
+        scan::{g_operand, thread_count_operand},
+    };
+    for (text, expected) in [
+        ("", (10, "")),
+        ("0", (10, "0")),
+        ("λ", (10, "λ")),
+        ("0λ", (8, "λ")),
+        ("0xλ", (16, "λ")),
+        ("0O7", (8, "O7")),
+        ("0B", (2, "")),
+        ("0o", (8, "")),
+    ] {
+        assert_eq!(auto_radix_digits(text), expected);
+        assert_eq!(g_operand(text), text.starts_with('0').then_some(text));
+        assert_eq!(thread_count_operand(text), (text == "0").then_some(text));
+    }
+    for text in ["0xFF", "0b22", "0o9", "08"] {
+        assert_eq!(thread_count_operand(text), Some(text));
+    }
+}
