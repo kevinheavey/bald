@@ -123,16 +123,61 @@ structure Use where
 def Use.operand (u : Use) : Operand :=
   ⟨u.kind,u.file,u.buffer.val.length,u.base.val,u.offset.val,u.addend.val⟩
 
-def execute (p : Inputs) (ds : List Defn) (u : Use) : Result (Resolution Reply) := do
+/-- Missing weak symbols have no symbol ID. The caller supplies the
+static ABI target directly, so no arbitrary table row is read. -/
+def weakTarget : Target :=
+  ⟨0#u64,0#u64,false,none,none,true,false,false,false,none⟩
+
+def resolveTarget (p : Inputs) (ds : List Defn) (u : Use) (weakUndef : Bool) :
+    Result (Resolution Target) := do
   let (collision,g) ← fold p ds (false,start p.initial)
   if collision then ok .duplicate
-  else if g.rank.val = 0 then ok .missing
+  else if g.rank.val = 0 then
+    if weakUndef then ok (.resolved weakTarget) else ok .missing
   else match g.def with
-    | .Section id => do
-      let reply ← bald_elf_replace_reloc.apply u.buffer u.base u.exec
-        (code u.kind,u.offset,u.addend) (u.target id) u.context
-      ok (.resolved reply)
+    | .Section id => ok (.resolved (u.target id))
     | _ => ok .missing
+
+def Matches (u : Use) : Resolution (Option Relr.Store.Write) → Resolution Target → Prop
+  | .missing, .missing => True
+  | .duplicate, .duplicate => True
+  | .resolved w, .resolved t =>
+    (t.weak_undefined → t.address.val = 0) ∧ t.import = none ∧
+      u.operand.encode (operandValue u.kind t).val = w
+  | _, _ => False
+
+theorem resolve_target (p : Inputs) (ds : List Defn) (u : Use) (value : Defn → Nat)
+    (weakUndef : Bool)
+    (table : ∀ d ∈ ds, let t := u.target (p.symbol d)
+      t.weak_undefined = false ∧ t.import = none ∧ (operandValue u.kind t).val = value d) :
+    ∃ r, resolveTarget p ds u weakUndef = ok r ∧ Matches u (u.operand.relocate ds value weakUndef) r := by
+  rw [resolveTarget,fold_refines p,Operand.relocate]
+  cases collision : (spec ds).collision with
+  | true => exact ⟨.duplicate,by simp [image,collision],by simp [Matches]⟩
+  | false =>
+    cases winner : (spec ds).winner with
+    | none =>
+      cases weakUndef
+      · exact ⟨.missing,by simp [image,collision,winner,start],by simp [Matches]⟩
+      · refine ⟨.resolved weakTarget,by simp [image,collision,winner,start],?_⟩
+        simp [Matches,operandValue,weakTarget]
+    | some d =>
+      obtain ⟨defined,plain,exactValue⟩ := table d (selected_member winner)
+      refine ⟨.resolved (u.target (p.symbol d)),?_,?_⟩
+      · cases weak : d.weak <;> simp [image,collision,winner,weak]
+      · simp only [Bool.false_eq_true,ite_false,Matches]
+        exact ⟨by simp [defined],plain,by rw [exactValue]⟩
+
+def execute (p : Inputs) (ds : List Defn) (u : Use) (weakUndef : Bool) :
+    Result (Resolution Reply) := do
+  let selected ← resolveTarget p ds u weakUndef
+  match selected with
+  | .missing => ok .missing
+  | .duplicate => ok .duplicate
+  | .resolved t => do
+    let reply ← bald_elf_replace_reloc.apply u.buffer u.base u.exec
+      (code u.kind,u.offset,u.addend) t u.context
+    ok (.resolved reply)
 
 def conforms (u : Use) : Resolution (Option Relr.Store.Write) → Resolution Reply → Prop
   | .missing, .missing => True
@@ -143,29 +188,26 @@ def conforms (u : Use) : Resolution (Option Relr.Store.Write) → Resolution Rep
 /-- The projection concerns the entire input table. There is no hypothesis
 about a chosen definition or the contents of the result buffer. -/
 theorem relocate (p : Inputs) (ds : List Defn) (u : Use) (value : Defn → Nat)
+    (weakUndef : Bool)
     (ordinary : u.kind ≠ .literal) (fixed : u.context.pie = false)
     (mode : u.kind = .size32 → u.context.lld = false)
     (host : u.offset.val ≤ Std.Usize.max)
     (table : ∀ d ∈ ds, let t := u.target (p.symbol d)
       t.weak_undefined = false ∧ t.import = none ∧ (operandValue u.kind t).val = value d) :
-    ∃ r, execute p ds u = ok r ∧ conforms u (u.operand.relocate ds value) r := by
-  rw [execute,fold_refines p,Operand.relocate]
-  cases collision : (spec ds).collision with
-  | true => exact ⟨.duplicate,by simp [image,collision],by simp [conforms]⟩
-  | false =>
-    cases winner : (spec ds).winner with
-    | none => exact ⟨.missing,by simp [image,collision,winner,start],by simp [conforms]⟩
-    | some d =>
-      have projection := table d (selected_member winner)
-      obtain ⟨reply,run,post⟩ := returns (writer_all u.kind ordinary u.file u.buffer u.base
-        u.offset u.exec u.addend (u.target (p.symbol d)) u.context projection.1
-        projection.2.1 fixed mode host)
-      refine ⟨.resolved reply,?_,?_⟩
-      · cases weak : d.weak <;> simp [image,collision,winner,weak,run]
-      · rw [projection.2.2] at post
-        simp only [Bool.false_eq_true,ite_false,conforms]
-        rw [← Operand.writer _ ordinary]
-        exact post
+    ∃ r, execute p ds u weakUndef = ok r ∧ conforms u (u.operand.relocate ds value weakUndef) r := by
+  obtain ⟨t,run,matchTarget⟩ := resolve_target p ds u value weakUndef table
+  rw [execute,run,bind_ok]
+  cases h : u.operand.relocate ds value weakUndef <;> rw [h] at matchTarget <;>
+    cases t <;> try contradiction
+  · exact ⟨.missing,rfl,trivial⟩
+  · exact ⟨.duplicate,rfl,trivial⟩
+  rename_i w t
+  obtain ⟨weak,plain,same⟩ := matchTarget
+  obtain ⟨reply,applyOk,post⟩ := returns (writer_all u.kind ordinary u.file u.buffer u.base
+    u.offset u.exec u.addend t u.context weak plain fixed mode host)
+  refine ⟨.resolved reply,by simp [applyOk],?_⟩
+  rw [← same,← Operand.writer _ ordinary]
+  exact post
 
 open LinkPlan LinkObjects
 
@@ -177,7 +219,7 @@ def SiteAgrees (b : ByteArray) (l : Layout) (os : List Object)
     (∀ d ∈ ordered os k, let t := u.target (p.symbol d)
       t.weak_undefined = false ∧ t.import = none ∧ (operandValue u.kind t).val = targetFor l a.kind d) →
     ∃ (bytes : List Nat) (r : Reply),
-      execute p (ordered os k) u = Result.ok (.resolved r) ∧ r.1 = .Ok none ∧
+      execute p (ordered os k) u a.weakUndef = Result.ok (.resolved r) ∧ r.1 = .Ok none ∧
       bytes.length = a.kind.form.width ∧
       memory b ((atId l a.owner).address + a.offset) bytes.length = bytes.map some ∧
       r.2.val.map UScalar.val = (u.buffer.val.take a.offset).map UScalar.val ++ bytes ++
@@ -203,7 +245,7 @@ theorem loaded_site {j : Job} {l : Layout} {b : ByteArray}
     change u.operand.offset ≤ u.operand.size
     rw [args]
     exact Nat.le_trans (Nat.le_add_right ..) fit
-  obtain ⟨r,run,post⟩ := relocate p (ordered os k) u (targetFor l a.kind)
+  obtain ⟨r,run,post⟩ := relocate p (ordered os k) u (targetFor l a.kind) a.weakUndef
     (by rw [kind]; exact ordinary) fixed mode host table
   rw [args,store] at post
   cases r with
@@ -236,7 +278,7 @@ theorem audit_agrees {q : Request} {j : Job} {b : ByteArray} {l : Layout}
 end LinkReference.Extracted
 
 #print axioms LinkReference.Extracted.fold_refines
-#print axioms LinkReference.Extracted.relocate
+#print axioms LinkReference.Extracted.resolve_target\n#print axioms LinkReference.Extracted.relocate
 #print axioms LinkReference.Extracted.loaded_site
 #print axioms LinkReference.Extracted.link_agrees
 #print axioms LinkReference.Extracted.audit_agrees

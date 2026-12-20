@@ -30,11 +30,11 @@ def Operand.encode (op : Operand) (symbol : Nat) : Option Write :=
   if op.kind.form.admit f.expression && decide (op.offset + f.width ≤ op.size)
     then some f.write else none
 
-def Operand.relocate (op : Operand) (ds : List Defn) (address : Defn → Nat) :
+def Operand.relocate (op : Operand) (ds : List Defn) (address : Defn → Nat) (weakUndef : Bool) :
     Resolution (Option Write) :=
   if (spec ds).collision then .duplicate
   else match (spec ds).winner with
-    | none => .missing
+    | none => if weakUndef then .resolved (op.encode 0) else .missing
     | some d => .resolved (op.encode (address d))
 
 theorem Operand.writer (op : Operand) (ordinary : op.kind ≠ .literal) (symbol : Nat) :

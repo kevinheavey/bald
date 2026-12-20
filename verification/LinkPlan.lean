@@ -18,6 +18,8 @@ structure Site where
   kind : Kind
   key : Option Nat
   addend : Int
+  /-- The RELA symbol itself is an undefined weak declaration. -/
+  weakUndef : Bool
   deriving DecidableEq, Repr
 
 structure Block where

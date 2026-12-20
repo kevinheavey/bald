@@ -94,6 +94,12 @@ explicit placement witness, independently of symbol table recovery.
   relates the history checker's separate SIZE records to the same
   decoded sites. [repair_size](../verification/LinkDemandObjects.lean)
   recovers the same field from a history snapshot in GNU mode.
+* [missing_weak](../verification/LinkReferenceWeak.lean) proves
+  that a missing live target is a weak undefined declaration at the
+  symbol slot named by that RELA record. There are no strong demands
+  and no surviving candidates for that key. Its address and size are
+  zero, with the usual addend and PC-relative arithmetic. Weak uses
+  alone never pull a provider out of an archive.
 * [kept_sibling](../verification/LinkPlan.lean) proves that reaching
   one member of a surviving COMDAT group retains all its selected
   siblings. [path_iff](../verification/LinkResolveTargets.lean) characterizes
@@ -144,6 +150,8 @@ connect that result to two freshly generated Rust functions.
    receives the previous call's returned `Global`. The result agrees
    with first strong or first weak, including the duplicate diagnostic.
 2. Index the target table by the symbol ID in that final Rust state.
+   If no definition was found, a weak use takes a zero target with
+   `weak_undefined` set. No symbol ID or table row is needed in that case.
    Run the replacement writer's [apply](../crates/bald-elf-replace-reloc/src/lib.rs)
    on an arbitrary buffer for the section. It returns success, requests
    no dynamic relocation, leaves the prefix and suffix unchanged, and
@@ -176,7 +184,8 @@ theorems in that module also identify the bytes at the loaded address.
   the paths for all eight codes with zero and nonzero symbol values.
   For SIZE, this includes the file, section and symbol arguments to
   `size_in_place` and both generated addition closures. The lookup is
-  assumed to return the winning definition's size.
+  assumed to return the winning definition's size or zero for a missing
+  weak declaration.
 * [LinkFreshStore](../verification/aeneas/LinkFreshStore.lean) proves
   the functional translations of the width table, bounds check, signed
   range checks, PC-relative calculation and 32- and 64-bit writes.
@@ -201,7 +210,7 @@ nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 `.bss` NOBITS and dotted subsections, local and section-symbol references,
 default-visible global and weak references,
 COMDAT, optional section GC, and x86-64 RELA types 64, PC32, PLT32,
-PC64, 32, 32S, SIZE32 and SIZE64. It requires a defined `_start`, resolved live
+PC64, 32, 32S, SIZE32 and SIZE64. It requires a defined `_start`, resolved strong
 references, alignment dividing 4096 and an ELF program table fitting
 in 65536 bytes. The optional archive uses the checked
 [GNU index reader](../verification/LinkAr.lean).

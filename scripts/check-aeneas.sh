@@ -351,7 +351,7 @@ reference_check() (
     fi
     compile LinkReferenceRefines.lean | tee reference.log
     local thm
-    for thm in fold_refines relocate loaded_site link_agrees audit_agrees; do
+    for thm in fold_refines resolve_target relocate loaded_site link_agrees audit_agrees; do
         grep -Fxq "'LinkReference.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" reference.log
     done
     fresh_check

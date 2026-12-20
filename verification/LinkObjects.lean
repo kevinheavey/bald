@@ -71,18 +71,19 @@ def rowOffsets (file : FileInfo) (sec : Section) :=
 abbrev RelocRow := Sum Site SizeSite
 
 def SizeSite.site (s : SizeSite) : Site :=
-  ⟨s.sectionId,s.offset,if s.wide then .size64 else .size32,some s.key,s.addend⟩
+  ⟨s.sectionId,s.offset,if s.wide then .size64 else .size32,some s.key,s.addend,false⟩
 
 /-- The history checker tracks size-only invalidations and LLD mode
 separately. Both consumers decode and bound the same ELF field first. -/
-def classify (mode : ReadMode) (id off : Nat) (kind : Kind) (k : Nat) (addend : Int) : RelocRow :=
+def classify (mode : ReadMode) (id off : Nat) (kind : Kind) (k : Nat) (addend : Int)
+    (weakUndef : Bool) : RelocRow :=
   if mode == .certificate && kind.isSize then
     .inr ⟨id, off, k, decide (kind = .size64), addend⟩
-  else .inl ⟨id, off, kind, some k, addend⟩
+  else .inl ⟨id, off, kind, some k, addend, mode == .reference && weakUndef⟩
 
-theorem classify_exact (mode id off kind k addend) :
-    (classify mode id off kind k addend).elim (fun a => a) SizeSite.site =
-      ⟨id, off, kind, some k, addend⟩ := by
+theorem classify_exact (mode id off kind k addend weakUndef) :
+    (classify mode id off kind k addend weakUndef).elim (fun a => a) SizeSite.site =
+      ⟨id, off, kind, some k, addend, mode == .reference && weakUndef⟩ := by
   cases mode <;> cases kind <;> rfl
 
 def rowKey (mode : ReadMode) (idx : Nat) (file : FileInfo) (index : Nat) (sym : Symbol) :
@@ -105,12 +106,12 @@ def readRow (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo)
   let addend := signed64 (number b (p+16) 8)
   let kind ← kindOf code
   need (off + kind.form.width ≤ sec.size) "out-of-section relocation"
-  return classify mode id off kind k addend
+  return classify mode id off kind k addend (sym.binding == 2 && sym.sect == 0)
 
 def coversByte (a : Site) (i : Nat) := decide (a.offset ≤ i ∧ i < a.offset + a.kind.form.width)
 
 def literal (b : ByteArray) (sec : Section) (id i : Nat) : Site :=
-  ⟨id, i, .literal, none, bytes b (sec.start+i)⟩
+  ⟨id, i, .literal, none, bytes b (sec.start+i), false⟩
 
 /-- Keep SIZE distinct from absolute fields, including when marking
 the bytes that must not also be copied as literals. -/
@@ -254,7 +255,7 @@ def parseInputs (reg arc : List ByteArray) (gc : Bool) (setting : Option Nat)
       | none => true
       | some k => match lookup i k with
         | some t => t.sectionId == 0 || ids.contains t.sectionId
-        | none => false)) "missing live target"
+        | none => mode == .reference && a.weakUndef)) "missing live target"
   return ⟨s,active,d,setting⟩
 
 end LinkObjects

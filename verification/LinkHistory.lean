@@ -7,15 +7,19 @@ structure Output where
   layout : Layout
   image : Image
 
-/-- No implicit zero address for a missing block or symbol. The virtual
-and physical ranges are related by PT_LOAD in the ELF reader. -/
-def covered (s : Source) (l : Layout) : Bool :=
+/-- Require a real placement for every owner and winner. Only a weak
+undefined use without a winner can take the ABI's zero value. -/
+def covers (s : Source) (l : Layout) (r : Resolve) : Bool :=
   let ids := l.map Base.id
-  decide ids.Nodup && (sites s (oracle s.input)).all fun a =>
+  decide ids.Nodup && (sites s r).all fun a =>
     ids.contains a.owner && match a.key with
       | none => a.kind == .literal
       | some k => a.kind != .literal &&
-          (oracle s.input k).any (fun d => ids.contains d.sectionId)
+          match r k with
+          | some d => ids.contains d.sectionId
+          | none => a.weakUndef
+
+def covered (s : Source) (l : Layout) := covers s l (oracle s.input)
 
 /-- Correctness of a result relative to the independent binding rule.
 Every selected ordinary byte also appears as a field. -/

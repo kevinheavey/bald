@@ -33,13 +33,6 @@ theorem update_eq (s : Source) (c : Cache) : updateMir s c = update s c := by
   simp only [updateMir, update, cached_eq, LinkBinding.winners]
   rfl
 
-def covers (s : Source) (l : Layout) (r : Resolve) : Bool :=
-  let ids := l.map Base.id
-  decide ids.Nodup && (sites s r).all fun a =>
-    ids.contains a.owner && match a.key with
-      | none => a.kind == .literal
-      | some k => a.kind != .literal && (r k).any (fun d => ids.contains d.sectionId)
-
 def construct (s : Source) (l : Layout) (size : Nat) (old : Image) (r : Resolve) :
     Option Output := do
   guard (covers s l r)

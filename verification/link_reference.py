@@ -32,7 +32,10 @@ def assemble(name, source):
 def symbols(path):
     result = {}
     for row in run("nm", "-n", path).splitlines():
-        value, kind, name = row.split()
+        columns = row.split()
+        if len(columns) == 2 and columns[0] in {"v", "w"}:
+            continue
+        value, kind, name = columns
         result[name] = (int(value, 16), kind)
     return result
 
@@ -255,7 +258,48 @@ def check(ref, producers):
         {two}: .long 8
     """)
     run("ar", "rcs", "wide.a", long_names)
+    optional = assemble("optional", """
+        .weak maybe
+        .global choose
+        choose: lea weak_fields(%rip),%rdx
+                mov $maybe@SIZE+17,%eax
+                ret
+        .data
+        .global weak_fields
+        weak_fields: .quad maybe+7
+                     .long maybe+9
+                     .reloc .,R_X86_64_32S,maybe-6
+                     .long 0
+                     .long maybe - .+3
+                     .reloc .,R_X86_64_PLT32,maybe-4
+                     .long 0
+                     .quad maybe - .+1
+                     .long maybe@SIZE+8
+                     .quad maybe@SIZE-5
+    """)
+    available = assemble("available", """
+        .data
+        .globl maybe,force
+        maybe: .zero 13
+        .size maybe,.-maybe
+        force: .byte 1
+    """)
+    required = assemble("required", """
+        .data
+        .globl use_force
+        use_force: .quad force
+    """)
+    missing = assemble("missing", """
+        .data
+        .globl hard
+        hard: .quad maybe
+    """)
+    run("ar", "rcs", "optional.a", available)
     cases = [
+        ("optional-missing", 17, [start, optional], []),
+        ("optional-lazy", 17, [start, optional, "optional.a"], ["--gc-sections"]),
+        ("optional-present", 30, [start, optional, available], []),
+        ("optional-pulled", 30, [start, optional, required, "optional.a"], []),
         ("long-names", 79, [start, ask, long_names], []),
         ("long-archive", 79, [start, ask, "wide.a"], ["--gc-sections"]),
         ("weak-size", 9, [start, lengths, small], ["--gc-sections"]),
@@ -295,6 +339,25 @@ def check(ref, producers):
         table = symbols(path)
         require("unused" not in table, "archive extraction or GC retained a dead definition")
         run(ref, "--audit", path, *inputs)
+        if case.startswith("optional-"):
+            resolved = code == 30
+            require(("maybe" in table) == resolved, "wrong weak binding")
+            require(("force" in table) == resolved, "wrong archive membership")
+            addr = table["maybe"][0] if resolved else 0
+            size = 13 if resolved else 0
+            site = table["weak_fields"][0]
+            offset = at(data, site)
+            expected = struct.pack("<QIiiiqIq", addr+7, addr+9, addr-6,
+                                   addr+3-(site+16), addr-4-(site+20), addr+1-(site+24),
+                                   size+8, size-5)
+            require(data[offset:offset+len(expected)] == expected, "wrong weak operands")
+            for i in [0, 8, 12, 16, 20, 24, 32, 36]:
+                damaged = bytearray(data)
+                damaged[offset+i] ^= 1
+                Path("bad").write_bytes(damaged)
+                run(ref, "--check", "bad", *inputs, failure="image does not satisfy")
+                run(ref, "--audit", "bad", *inputs, failure="observed bytes")
+                rejected += 2
         if case.startswith("long-"):
             require(table[two][0] == table[one][0]+4, "truncated or aliased symbol names")
         if case.endswith("-size"):
@@ -446,6 +509,7 @@ def check(ref, producers):
     truncated[base+size-1] = 65
     Path("no-terminator.o").write_bytes(truncated)
     for args, reason in [
+        ([start, optional, missing], "unresolved symbol"),
         ([start, ask, "no-terminator.o"], "unterminated symbol name"),
         ([start, too_big, small], "unrepresentable"),
         ([start, "no-group-flag.o"], "invalid group membership"),

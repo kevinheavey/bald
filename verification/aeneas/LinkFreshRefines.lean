@@ -77,33 +77,33 @@ theorem writer (k : Kind) (ordinary : k ≠ .literal) (loc : Nat) (s : Buffer)
       simp [Kind.form,Form.width] at room
       simp [LinkRepair.Mir.run,transfer,Nat.not_le.mpr room]
 
-/-- The same strict binding loop as in the replacement proof, passing the
-table row of the final definition to the fresh relocation handler. -/
-def execute (p : Inputs) (ds : List Defn) (u : Use) (i : Std.Usize) :
+/-- The fresh and replacement projections use the same resolution
+including weak undefined uses and duplicate diagnostics. -/
+def execute (p : Inputs) (ds : List Defn) (u : Use) (weakUndef : Bool) (i : Std.Usize) :
     Result (Resolution (Option Buffer)) := do
-  let (collision,g) ← fold p ds (false,start p.initial)
-  if collision then ok .duplicate
-  else if g.rank.val = 0 then ok .missing
-  else match g.def with
-    | .Section id => do
-      let out ← project u.kind u.buffer i u.base u.offset (u.target id) u.addend
-      ok (.resolved out)
-    | _ => ok .missing
+  let selected ← resolveTarget p ds u weakUndef
+  match selected with
+  | .missing => ok .missing
+  | .duplicate => ok .duplicate
+  | .resolved t => do
+    let out ← project u.kind u.buffer i u.base u.offset t u.addend
+    ok (.resolved out)
 
 /-- Both executions return the same slice, including all bytes outside
 the field. Its starting contents, even inside the field, are arbitrary. -/
 theorem same_buffer (p : Inputs) (ds : List Defn) (u : Use) (value : Defn → Nat)
+    (weakUndef : Bool)
     (ordinary : u.kind ≠ .literal) (fixed : u.context.pie = false)
     (mode : u.kind = .size32 → u.context.lld = false)
     (i : Std.Usize) (idx : i.val = u.offset.val) (small : u.buffer.val.length + 8 ≤ Std.Usize.max)
     (table : ∀ d ∈ ds, let t := u.target (p.symbol d)
       t.weak_undefined = false ∧ t.import = none ∧ (operandValue u.kind t).val = value d)
-    {w : Relr.Store.Write} (store : u.operand.relocate ds value = .resolved (some w)) :
-    ∃ t, execute p ds u i = ok (.resolved (some t)) ∧
-      Extracted.execute p ds u = ok (.resolved (.Ok none,t)) ∧
+    {w : Relr.Store.Write} (store : u.operand.relocate ds value weakUndef = .resolved (some w)) :
+    ∃ t, execute p ds u weakUndef i = ok (.resolved (some t)) ∧
+      Extracted.execute p ds u weakUndef = ok (.resolved (.Ok none,t)) ∧
       t.val.map UScalar.val = (u.buffer.val.take i.val).map UScalar.val ++ w.bytes ++
         (u.buffer.val.drop (i.val + w.bytes.length)).map UScalar.val := by
-  obtain ⟨r,run,post⟩ := relocate p ds u value ordinary fixed mode
+  obtain ⟨r,run,post⟩ := relocate p ds u value weakUndef ordinary fixed mode
     (by rw [← idx,Std.Usize.max,Std.Usize.numBits]; have h := i.hmax; omega) table
   rw [store] at post
   cases r with
@@ -111,31 +111,22 @@ theorem same_buffer (p : Inputs) (ds : List Defn) (u : Use) (value : Defn → Na
   | resolved reply =>
     change effect u.buffer u.file u.offset.val (some w) reply at post
     obtain ⟨okReply,_,unchanged⟩ := post
-    rw [Operand.relocate] at store
-    split at store
-    · contradiction
-    rename_i unique
-    cases win : (spec ds).winner with
-    | none => rw [win] at store; contradiction
-    | some d =>
-      rw [win] at store
-      have encoded : u.operand.encode (value d) = some w := by injection store
-      have addr := (table d (selected_member win)).2.2
-      let sym := u.target (p.symbol d)
+    obtain ⟨target,action,correct⟩ := resolve_target p ds u value weakUndef table
+    rw [store] at correct
+    cases target with
+    | missing | duplicate => contradiction
+    | resolved sym =>
       have writes := writer _ ordinary u.file u.buffer i u.base u.offset sym u.addend idx small
-      rw [addr] at writes
-      have mir := Operand.writer u.operand ordinary (value d)
-      rw [encoded] at mir
+      have mir := Operand.writer u.operand ordinary (operandValue u.kind sym).val
+      rw [correct.2.2] at mir
       change LinkRepair.Mir.run u.kind u.file u.buffer.val.length u.base.val
-        u.offset.val (value d) u.addend.val = some w at mir
+        u.offset.val (operandValue u.kind sym).val u.addend.val = some w at mir
       rw [mir] at writes
       obtain ⟨t,act,_,frame⟩ := writes
       have same : t = reply.2 := (Slice.eq_iff ..).mpr
         ((List.map_injective_iff.mpr (fun _ _ h => UScalar.eq_of_val_eq h)) (frame.trans unchanged.symm))
       refine ⟨t,?_,?_,by rw [idx]; exact frame⟩
-      · rw [execute,fold_refines]
-        unfold sym at act
-        cases weak : d.weak <;> simp [image,unique,win,weak,act]
+      · simp [execute,action,act]
       · rw [run,← okReply,same]
 
 open LinkObjects LinkPlan
@@ -150,8 +141,8 @@ def SiteAgrees (b : ByteArray) (l : Layout) (os : List Object)
       t.weak_undefined = false ∧ t.import = none ∧ (operandValue u.kind t).val = targetFor l a.kind d) →
     ∃ (i : Std.Usize) (bytes : List Nat) (t : Buffer),
       i.val = a.offset ∧
-      execute p (ordered os k) u i = ok (.resolved (some t)) ∧
-      Extracted.execute p (ordered os k) u = ok (.resolved (.Ok none,t)) ∧
+      execute p (ordered os k) u a.weakUndef i = ok (.resolved (some t)) ∧
+      Extracted.execute p (ordered os k) u a.weakUndef = ok (.resolved (.Ok none,t)) ∧
       bytes.length = a.kind.form.width ∧
       memory b ((atId l a.owner).address + a.offset) bytes.length = bytes.map some ∧
       t.val.map UScalar.val = (u.buffer.val.take a.offset).map UScalar.val ++ bytes ++
@@ -179,7 +170,7 @@ theorem image_agrees {j : Job} {l : Layout} {b : ByteArray} (ok : Implements j l
     exact Nat.le_trans (Nat.le_add_right ..) fit
   obtain ⟨i,_,idx⟩ := castPos u.offset host
   rw [← args] at store
-  obtain ⟨t,fresh,repair,frame⟩ := same_buffer p (ordered os k) u (targetFor l a.kind)
+  obtain ⟨t,fresh,repair,frame⟩ := same_buffer p (ordered os k) u (targetFor l a.kind) a.weakUndef
     (by rw [kind];exact ordinary) fixed mode i idx small table store
   rw [idx,off] at frame
   exact ⟨i,w.bytes,t,idx.trans off,fresh,repair,width,read,frame⟩

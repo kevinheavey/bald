@@ -17,7 +17,8 @@ def Denotes (idx : Nat) (b : ByteArray) (f : FileInfo) (id pos : Nat) (a : Site)
     a.owner = id ∧ a.offset = number b pos 8 ∧
     kindOf (number b (pos+8) 4) = .ok a.kind ∧
     a.key = some (if sym.binding = 0 then localKey idx index else key sym.name) ∧
-    a.addend = signed64 (number b (pos+16) 8)
+    a.addend = signed64 (number b (pos+16) 8) ∧
+    a.weakUndef = (sym.binding == 2 && sym.sect == 0)
 
 def Rows (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) (id : Nat) (rs : List Site) :=
   let ps := rowOffsets f s
@@ -39,11 +40,12 @@ theorem row_fields {idx b f s id pos a}
   obtain ⟨kind,code,rest⟩ := bind_read more
   obtain ⟨_,_,same⟩ := bind_read rest
   change Except.ok (α := RelocRow) (ε := String) (.inl
-    ⟨id,number b pos 8,kind,some k,signed64 (number b (pos+16) 8)⟩) = .ok (.inl a) at same
+    ⟨id,number b pos 8,kind,some k,signed64 (number b (pos+16) 8),
+      sym.binding == 2 && sym.sect == 0⟩) = .ok (.inl a) at same
   simp only [Except.ok.injEq,Sum.inl.injEq] at same
   subst a
   simp only [Denotes]
-  refine ⟨sym,found,trivial,trivial,code,?_,trivial⟩
+  refine ⟨sym,found,trivial,trivial,code,?_,trivial,rfl⟩
   exact congrArg Option.some keyEq
 
 private theorem ordinary_rows {idx b f s id} {ps : List Nat} {rows : List RelocRow}

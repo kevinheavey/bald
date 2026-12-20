@@ -154,7 +154,7 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
 theorem writer (k : Kind) (other : k ≠ .literal) (addr : k.isSize = false)
     (loc : Nat) (s : Buffer) (base off : Std.U64)
-    (exec : Bool) (a : Std.I64) (t : Target) (c : Context) (weak : t.weak_undefined = false)
+    (exec : Bool) (a : Std.I64) (t : Target) (c : Context) (weak : t.weak_undefined → t.address.val = 0)
     (plain : t.import = none) (fixed : c.pie = false) (host : off.val ≤ Std.Usize.max) :
     bald_elf_replace_reloc.apply s base exec (code k, off, a) t c ⦃ r =>
       effect s loc off.val (Mir.run k loc s.val.length base.val off.val t.address.val a.val) r ⦄ := by
@@ -166,7 +166,7 @@ theorem writer (k : Kind) (other : k ≠ .literal) (addr : k.isSize = false)
   have diff := pcEq t.address a base off
   rw [← pos] at diff ⊢
   cases k <;> try contradiction
-  all_goals simp only [code, weak, plain, fixed, core.option.Option.is_some,
+  all_goals simp only [code, plain, fixed, core.option.Option.is_some, ite_self,
     Bool.false_eq_true, ↓reduceIte]
   case pc32 => exact rel32Eq loc s i _ _ diff
   case plt32 => exact rel32Eq loc s i _ _ diff
@@ -178,9 +178,16 @@ theorem writer (k : Kind) (other : k ≠ .literal) (addr : k.isSize = false)
     simp only [bald_elf_types.R_X86_64_32, show 11#u32 ≠ 10#u32 by decide, ↓reduceIte]
     exact abs32Eq loc s i _ _ (wordEq t.address a) false
   case abs64 =>
-    simp only [absolute64, weak, plain, Bool.false_eq_true, ↓reduceIte,
-      core.bool.Bool.then_some, lift, bind_ok]
-    exact wideEq loc s i _ _ (wordEq t.address a)
+    cases w : t.weak_undefined <;> simp only [absolute64, w, plain, Bool.false_eq_true,
+      ↓reduceIte, core.bool.Bool.then_some, lift, bind_ok]
+    · exact wideEq loc s i _ _ (wordEq t.address a)
+    · have zero := weak w
+      have val : a.val = signed64 ((t.address.val + a.val) % modulus) := by
+        have lo := a.hmin
+        have hi := a.hmax
+        simp [zero,signed64,modulus] at lo hi ⊢
+        split_ifs <;> omega
+      exact wideEq loc s i a _ val
 
 #print axioms writer
 end LinkRepair.Extracted
