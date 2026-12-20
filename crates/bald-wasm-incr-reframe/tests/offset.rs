@@ -80,3 +80,43 @@ fn rebuilding_many_custom_sections_keeps_the_search_order_invariant() {
         assert_eq!(layout.offset(OldOffset(at)).map(|n| n.0), linear(&layout, at), "at={at}");
     }
 }
+
+#[test]
+fn empty_sections_at_a_shared_boundary_are_skipped() {
+    let span = |start, end, output| Section {
+        old: Span { start: OldOffset(start), payload: OldOffset(start), end: OldOffset(end) },
+        new: Span { start: NewOffset(output), payload: NewOffset(output), end: NewOffset(output + end - start) },
+        code: false,
+    };
+    let mut sections = vec![span(1, 4, 20)];
+    sections.extend((0..32).map(|i| span(4, 4, 100 + i)));
+    let mut layout = Layout { sections, bodies: Bodies::new(), fields: Fields::new(), code_base: 0 };
+    assert_eq!(layout.offset(OldOffset(3)), Some(NewOffset(22)));
+    assert_eq!(layout.offset(OldOffset(4)), None);
+    layout.sections.push(span(4, 8, 50));
+    assert_eq!(layout.offset(OldOffset(4)), Some(NewOffset(50)));
+    assert_eq!(layout.offset(OldOffset(8)), None);
+}
+
+#[test]
+fn explicit_field_errors_never_fall_back_to_an_in_bounds_body() {
+    let mut layout = Layout {
+        sections: vec![Section {
+            old: Span { start: OldOffset(3), payload: OldOffset(5), end: OldOffset(20) },
+            new: Span { start: NewOffset(7), payload: NewOffset(9), end: NewOffset(30) },
+            code: true,
+        }],
+        bodies: Bodies::from([(OldBody(5), Body { offset: CodeOffset(0), size: 8, old_span: 8 })]),
+        fields: Fields::new(),
+        code_base: u64::MAX - 12,
+    };
+    let at = OldOffset(6);
+    assert_eq!(layout.offset(at), Some(NewOffset(u64::MAX - 11)));
+    let target = OldBody(15);
+    layout.fields.insert(OldField(at.0), Field { body: target, offset: BodyOffset(1) });
+    assert_eq!(layout.offset(at), None);
+    for (base, expected) in [(13, None), (12, None), (11, Some(NewOffset(u64::MAX)))] {
+        layout.bodies.insert(target, Body { offset: CodeOffset(base), size: 2, old_span: 2 });
+        assert_eq!(layout.offset(at), expected);
+    }
+}

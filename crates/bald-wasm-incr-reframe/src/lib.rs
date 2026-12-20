@@ -311,6 +311,3 @@ pub fn rebuild(
     }
     Ok((output, layout))
 }
-
-#[cfg(kani)]
-mod proofs;

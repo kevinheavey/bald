@@ -1,4 +1,10 @@
 case	file	before	after	clean	mutant
+WAS1	reframe	partition_point(|s| s.old.end <= at)	partition_point(|s| s.old.end < at)	some (some 201)	some (some 189)
+WAS1.caller	reframe	large_section(rest, at)?	large_section(&rest[..rest.len()-1], at)?	some (some 396)	some none
+WAS1.field	reframe	self.fields.get(&at)	self.fields.get(&OldField(at.0.wrapping_add(1)))	some (some 80)	some (some 77)
+WAS1.body	reframe	self.bodies.range(..=at)	self.bodies.range(..at)	some (some 76)	some none
+WAS1.last	reframe	(delta < body.old_span).then	(delta <= body.old_span).then	some none	some (some 66)
+WAS1.payload	reframe	section.new.payload.0.checked_add	section.new.start.0.checked_add	some (some 37)	some (some 34)
 WAS4	claims	base.checked_add(len.max(1))?	base.checked_add(len)?	some ([false],[])	some ([true],[(18446744073709551615,18446744073709551615)])
 WAS4.bound	claims	self.0.range(..bound)	self.0.range(..=bound)	some ([true,true],[(7,10),(10,12)])	some ([true,false],[(10,12)])
 WAS4.insert	claims	self.0.insert(base, end);	self.0.insert(base, base);	some ([true,false],[(10,12)])	some ([true,true],[(10,10),(11,11)])

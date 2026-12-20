@@ -95,6 +95,7 @@ class Mutations(unittest.TestCase):
         rows = project["catalog"]()
         names = [row["case"] for row in rows]
         self.assertEqual(names, [
+            "WAS1", "WAS1.caller", "WAS1.field", "WAS1.body", "WAS1.last", "WAS1.payload",
             "WAS4", "WAS4.bound", "WAS4.insert", "WAS7", "WAS7.count", "WAS7.tail",
             "WAS7.width", "WAS7.index",
         ])
@@ -159,11 +160,11 @@ class Mutations(unittest.TestCase):
         replays = roadmap["lean_replays"]()
         self.assertEqual(replays, {
             "ELF1": "relr", "ELF2": "relr", "ELF8": "relr",
-            "WAS4": "wasm-reuse", "WAS6": "wasm", "WAS7": "wasm-reuse",
+            "WAS1": "wasm-reuse", "WAS4": "wasm-reuse", "WAS6": "wasm", "WAS7": "wasm-reuse",
         })
         for key, theorem in (
             ("ELF1", "ordinaryLoader"), ("ELF2", "authLoader"), ("ELF8", "reservationRebound"),
-            ("WAS4", "fresh"), ("WAS6", "ranges"), ("WAS7", "roundTrip"),
+            ("WAS1", "resolve"), ("WAS4", "fresh"), ("WAS6", "ranges"), ("WAS7", "roundTrip"),
         ):
             runner_words = set((root / f"scripts/check-{replays[key]}-aeneas.sh").read_text().split())
             row = next(line for line in roadmap["DOC"].read_text().splitlines() if line.startswith(f"| {key} |"))

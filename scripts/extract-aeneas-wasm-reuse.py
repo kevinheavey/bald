@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Project ordered memory claims and saved relocation records from Rust."""
+"""Project section offsets, memory claims and saved relocation records from Rust."""
 
 import argparse
 import csv
@@ -8,9 +8,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CRATES = ROOT / "crates"
 CATALOG = ROOT / "scripts/wasm-reuse-aeneas-mutations.tsv"
-CASES = ["WAS4", "WAS4.bound", "WAS4.insert", "WAS7", "WAS7.count", "WAS7.tail",
+CASES = ["WAS1", "WAS1.caller", "WAS1.field", "WAS1.body", "WAS1.last", "WAS1.payload",
+         "WAS4", "WAS4.bound", "WAS4.insert", "WAS7", "WAS7.count", "WAS7.tail",
          "WAS7.width", "WAS7.index"]
 FILES = {
+    "reframe": "bald-wasm-incr-reframe/src/lib.rs",
     "claims": "bald-wasm-replace-check/src/indices.rs",
     "patch": "bald-wasm-partial-patch/src/reuse.rs",
     "object": "bald-wasm-object/src/object.rs",
@@ -54,6 +56,14 @@ def project(edit=None):
             source = source.replace(edit["before"], edit["after"])
         return source
 
+    # Keep the original cutover and all three map queries. The two
+    # adapters give Charon concrete roots for the private search and
+    # its caller without also extracting the rest of the linker.
+    offsets = section(read("reframe"), "use std::collections::BTreeMap;", "struct Input<'a>")
+    offsets += """pub fn offset(m: &Layout, at: OldOffset) -> Option<NewOffset> { m.offset(at) }
+pub fn select(sections: &[Section], at: OldOffset) -> Option<&Section> { large_section(sections,at) }
+"""
+
     indices = read("claims")
     queries = section(indices, "pub struct ClaimedRange", "#[derive(Clone, Copy)]\npub enum SegmentPlacement")
     queries += section(indices, "#[derive(Default)]\npub struct Claimed(", "#[test]\nfn distinct_claims")
@@ -74,7 +84,7 @@ pub fn preceding(index: &Claimed, bound: u64) -> Option<u64> { index.preceding_e
     patch += "impl Reloc {\n" + obj[start:obj.index("\n    }", start) + 6] + "\n}\n"
     for name in ("encode", "decode"):
         patch += item(reuse, f"pub(super) fn {name}(").replace("pub(super)", "pub", 1)
-    return {"claims": queries, "patch": patch}
+    return {"claims": queries, "patch": patch, "reframe": offsets}
 
 
 def main():

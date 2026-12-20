@@ -35,7 +35,9 @@ python3 "$project" --check
 translate() {
     local crate=$1 module=${1^}
     local -a flags=()
-    if [[ $crate == patch ]]; then
+    if [[ $crate == reframe ]]; then
+        flags=(--start-from crate::offset --start-from crate::select --no-doc-comments)
+    elif [[ $crate == patch ]]; then
         flags=(--consts values --start-from crate::encode --start-from crate::decode)
     fi
     "$fork/charon/bin/charon" rustc --preset=aeneas "${flags[@]}" --dest-file "$PWD/$crate.llbc" -- \
@@ -69,15 +71,26 @@ check_fault() (
     # Reuse only the other unmodified generated crates. Never import
     # any proof about the clean translation of the changed Rust.
     shopt -s nullglob
-    for module in OverflowMode FieldWords Claims Patch; do
+    for module in OverflowMode FieldWords WasmMask WasmArithmetic Claims Patch; do
         if [[ $module != "${crate^}" ]]; then
             ln -s "$baseline/$module."{olean*,ir*} .
         fi
     done
-    cp "$src/ReuseFaults.lean" Counterexample.lean
+    if [[ $crate == reframe ]]; then
+        cp "$src/ReframeCases.lean" Counterexample.lean
+    else
+        cp "$src/ReuseFaults.lean" Counterexample.lean
+    fi
     echo "#guard $id == $wrong && $id != $clean" >> Counterexample.lean
     "$lean" -DwarningAsError=true Counterexample.lean
     case "$id" in
+        WAS1) proofs ReframeOrder ReframeCmp; proof=ReframeSearch; target=search ;;
+        WAS1.field) proof=ReframeMaps; target=lookupField ;;
+        WAS1.body) proof=ReframeMaps; target=lookupPrevious ;;
+        WAS1.caller|WAS1.last|WAS1.payload)
+            proofs ReframeOrder ReframeCmp ReframeSearch ReframeMaps ReframeArithmetic \
+                ReframeField ReframeDelta ReframeDestination
+            proof=ReframeRoute; target=resolve ;;
         WAS4) proofs ClaimOrder ClaimInsert; proof=ClaimCheck; target=decideEnd ;;
         WAS4.bound) proofs ClaimOrder ClaimInsert; proof=ClaimCheck; target=lookup ;;
         WAS4.insert) proofs ClaimOrder ClaimInsert ClaimCheck; proof=ClaimAccept; target=accept ;;
@@ -108,16 +121,20 @@ check_mode() (
     cd "$mode"
     export LEAN_PATH="$PWD:$out:$libs"
     python3 "$project"
+    translate reframe
     translate claims
     translate patch
     proofs OverflowMode FieldWords ClaimOrder ClaimInsert ClaimCheck ClaimAccept ClaimHistory ClaimSingle \
         PatchBytes PatchRow PatchEncode PatchColumns PatchRead PatchLoop PatchHeader PatchFrame \
-        PatchRecovery PatchPrefix
+        PatchRecovery PatchPrefix WasmMask WasmArithmetic ReframeOrder ReframeCmp ReframeSearch \
+        ReframeMaps ReframeArithmetic ReframeField ReframeDelta ReframeDestination ReframeRoute \
+        ReframeCases ReframeFixture ReframeStride ReframeCutover
     for theorem in predecessor inserted lookup decideEnd accept history fresh exclusive \
         select written step loopRows records header short incomplete separate dimensions malformed \
-        recover roundTrip onePrefix
+        recover roundTrip onePrefix scan search lookupField lookupBody lookupPrevious move shift \
+        fieldOffset_eq relocate viaPrevious translate_eq resolve ordinal cutover priority
     do
-        grep -Eq "^'Wasm[.](Patch|Claim)[.]$theorem' depends on axioms: \[propext, (Classical[.]choice, )?Quot[.]sound\]$" audit.log || {
+        grep -Eq "^'Wasm[.](Patch|Claim|Reframe|Cutover)[.]$theorem' depends on axioms: \[propext, (Classical[.]choice, )?Quot[.]sound\]$" audit.log || {
             echo "Missing or unexpected axiom report for $theorem ($mode)" >&2
             exit 1
         }
@@ -125,7 +142,10 @@ check_mode() (
     cp "$src/ReuseFaults.lean" .
     "$lean" -DwarningAsError=true -o ReuseFaults.olean ReuseFaults.lean
     cp "$src/ReuseExamples.lean" Baseline.lean
-    awk -F '\t' 'NR > 1 { print "#guard " $1 " == " $5 }' "$catalog" >> Baseline.lean
+    cp "$src/ReframeExamples.lean" Offsets.lean
+    awk -F '\t' '$2 == "reframe" { print "#guard " $1 " == " $5 }' "$catalog" >> Offsets.lean
+    "$lean" -DwarningAsError=true Offsets.lean
+    awk -F '\t' 'NR > 1 && $2 != "reframe" { print "#guard " $1 " == " $5 }' "$catalog" >> Baseline.lean
     "$lean" -DwarningAsError=true Baseline.lean
     while IFS=$'\t' read -r id file before after clean wrong; do
         check_fault "$id" "$clean" "$wrong"

@@ -112,11 +112,21 @@ specified wrong result and break a particular theorem.
 
 Run `scripts/check-wasm-reuse-aeneas.sh /path/to/aeneas` with the same
 pinned build. Starting from `b3223f8a2d`, the [projection](../scripts/extract-aeneas-wasm-reuse.py)
-keeps the production map operations, byte order, relocation tags and width
-selection. It exposes the private patch entry points and adds two wrappers
-for default construction and range lookup. Both overflow modes check
-the proof dependencies and [eight Rust edits](../scripts/wasm-reuse-aeneas-mutations.tsv).
+keeps the production section search, map operations, byte order, relocation
+tags and width selection. It exposes the private patch entry points and adds
+wrappers for section lookup, default construction and range queries. Both overflow modes check
+the proof dependencies and [fourteen Rust edits](../scripts/wasm-reuse-aeneas-mutations.tsv).
 
+* WAS1 checks [offset translation](../verification/aeneas/ReframeRoute.lean)
+  on any ordered, disjoint section list, including zero-length spans.
+  The oracle uses a linear scan. Both the scan and the partition search
+  agree with it. The [stride formula](../verification/aeneas/ReframeCutover.lean)
+  is independent of either search and includes every endpoint of section
+  15 from 124 to 128. The [two-section proof](../verification/aeneas/ReframeFixture.lean)
+  uses actual ordered maps for fields and bodies. The general theorem assumes
+  sorted unique keys and a valid map representation. For unchecked body
+  additions the full relocated span must fit in the 64-bit address space.
+  Checked payload and field operations include all overflow cases.
 * WAS4 starts with the derived empty map. The [history](../verification/aeneas/ClaimHistory.lean)
   compares each answer and the final map with a list of accepted requests.
   It allows any number of requests that fits `usize`. Each request reserves
