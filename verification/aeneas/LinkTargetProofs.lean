@@ -1,0 +1,16 @@
+import LinkTargetImports
+import LinkTargetPhysical
+import Lean
+
+/-! Audit both the successful paths and the fallbacks. -/
+open LinkReference.Binding
+run_cmd do
+  for theoremName in [``header, ``absolute, ``common, ``ifunc, ``missing, ``in_section, ``dropped, ``placed,
+      ``pinned, ``retained, ``preemptible, ``imported_fallback, ``escaped, ``retained_ifunc,
+      ``not_reserved, ``fallback, ``weak_zero, ``reserved_missing, ``resolve, ``selected_value,
+      ``write_both, ``declined, ``link_agrees, ``audit_agrees,
+      ``symbol_read, ``string_read, ``read_row, ``SameSymbol.header,
+      ``missing_bytes, ``absolute_symbol] do
+    for ax in ← Lean.collectAxioms theoremName do
+      unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
+        throwError "unexpected dependency {ax} in {theoremName}"

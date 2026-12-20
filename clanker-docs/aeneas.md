@@ -70,7 +70,9 @@ clean evaluations and all [thirteen mutation checks](../scripts/validator-aeneas
   connects a fold of the generated selector to both relocation paths
   and the loader's byte reads. The fresh path combines typed control
   flow with the functional translation of the Rust checks and stores.
-  The replacement path uses the functional backend throughout.
+  The replacement path uses the functional backend for the symbol
+  and name readers, target resolution, and the writer. See the
+  [lookup assumptions and external models](link-reference.md#reading-and-resolving-a-replacement-target).
   Run the focused check with
   `scripts/check-aeneas.sh /path/to/aeneas --reference`.
 * [Sorted index lookup](link-closure-mir.md) and both

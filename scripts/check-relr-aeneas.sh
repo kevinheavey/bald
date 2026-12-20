@@ -774,7 +774,7 @@ check_mode() {
         RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen RelrEndian RelrRanks
         RelrLookup RelrImage RelrCollect RelrRelatives
         RelrMapFaults RelrLoadMap RelrDestinations RelrSegment RelrLoadPair
-        RelrFields RelrHeaders RelrProgramBounds RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint
+        RelrInput RelrFields RelrHeaders RelrProgramBounds RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint
         RelrRowPrimitives RelrRowFaults RelrEditBytes RelrEditPublish RelrEditFinish RelrEditRoute RelrEditLoop RelrEdit RelrEditRestart
         RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay RelrBounds RelrIdentity
         RelrOrder RelrWire RelrRelaEncode RelrRelaTags RelrResidual RelrMapped RelrSections

@@ -296,6 +296,58 @@ repair() {
     done
 }
 
+# The symbol reader and the resolver have distinct Rust crate roots.
+# Generate both from Cargo and preserve their separate Lean namespaces.
+target_readers() {
+    frontend --no-code-duplication --start-from crate::Symbol::read --start-from crate::string \
+        --dest-file "$out/symbol_input.llbc" \
+        -- --locked -p bald-elf-replace-elf --lib --no-default-features
+    mkdir SymbolInput
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -impl-namespace -strict-joins -split-files -dest SymbolInput symbol_input.llbc
+    cp "$src/SymbolInput/FunsExternal.lean" SymbolInput/
+    cp "$src/RelrInput.lean" .
+    local m
+    for m in SymbolInput/{Types,FunsExternal,Funs} RelrInput; do compile "$m.lean"; done
+}
+
+target_lookup() {
+    frontend --no-code-duplication --start-from crate::Bindings::target \
+        --include bald_elf_replace_elf --include bald_elf_replace_reloc --include bald_elf_replace_copies \
+        --include bald_elf_types --include bald_elf_reserved_symbols::is_linker_defined \
+        --opaque crate::bounds::data_bound --dest-file "$out/resolve_target.llbc" \
+        -- --locked -p bald-elf-replace-resolve --lib --no-default-features
+    mkdir ResolveTarget
+    # Let the translator emit both continuations of the short-circuit
+    # escape test. Joining the borrowed callback here is unsupported.
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -impl-namespace -split-files -dest ResolveTarget resolve_target.llbc
+    cp "$src/ResolveTarget/FunsExternal.lean" ResolveTarget/
+    python3 "$src/check_bounds.py" "$root" ResolveTarget/FunsExternal.lean
+    local m
+    for m in ResolveTarget/{Types,FunsExternal,Funs}; do compile "$m.lean"; done
+}
+
+# Also run in the focused reference job. The local imports below include
+# the freshly translated static writer and the full-link projection.
+target_check() (
+    cd "$out/fresh"
+    export LEAN_PATH="$PWD:$out:$out/reference:$libs"
+    cp "$src"/LinkTarget*.lean .
+    local modules=(LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
+        LinkTargetReserved LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
+        LinkTargetRow LinkTargetPhysical LinkTargetProofs)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
+        "$out"/{SymbolInput,ResolveTarget}/{Types,FunsExternal,Funs}.lean \
+        "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the replacement resolver refinement" >&2
+        exit 1
+    fi
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}"
+    echo "ELF symbol readers, replacement targets and static writes verified"
+)
+
 # Compile the full reference contract with the standalone standard library.
 # The final proof imports it alongside both freshly translated Rust crates.
 reference_model() (
@@ -355,6 +407,7 @@ reference_check() (
         grep -Fxq "'LinkReference.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" reference.log
     done
     fresh_check
+    target_check
 )
 
 requirements() {
@@ -797,7 +850,7 @@ fi
 
 if [[ ${2-} == --reference ]]; then
     octets
-    run_wave repair binding reference_model
+    run_wave repair binding reference_model target_readers target_lookup
     reference_check
     exit 0
 fi
@@ -827,6 +880,6 @@ if (( setup_status != 0 )); then
 fi
 run_wave wire_and_backend plt_arch repair requirements placement merge_sections \
     archive_selection hash_index spans_proofs tls_layout provider_order \
-    retention selection movement binding script_parser reference_model
+    retention selection movement binding script_parser reference_model target_readers target_lookup
 reference_check
 control_check

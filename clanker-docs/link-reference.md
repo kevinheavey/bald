@@ -200,6 +200,50 @@ does not cover callback side effects or filesystem publication. The
 separate `relocate` theorem also covers missing symbols, duplicate
 definitions, overflow and short buffers.
 
+### Reading and resolving a replacement target
+
+[Binding.link_agrees and audit_agrees](../verification/aeneas/LinkTargetRefines.lean)
+take another route to the same loaded bytes. The generated
+[Bindings::target](../crates/bald-elf-replace-resolve/src/lib.rs) computes
+the actual target passed into the translated replacement writer and
+the fresh projection. [write_both](../verification/aeneas/LinkTargetWrite.lean)
+proves agreement on the entire returned section, including the unchanged
+bytes on either side of the field.
+
+* [read_row](../verification/aeneas/LinkTargetRow.lean) runs the generated
+  [Symbol::read and string](../crates/bald-elf-replace-elf/src/lib.rs)
+  on the symbol and string tables of an accepted input. It recovers all
+  six fields from the 24-byte row, including the name offset, and the
+  exact bytes before the first NUL. File lengths must fit in `usize`.
+* [missing_bytes](../verification/aeneas/LinkTargetPhysical.lean)
+  starts from the live RELA record. When there is no winner, the only
+  binding premise on the replacement state is that its name lookups
+  return no entry. The [reserved-name proof](../verification/aeneas/LinkTargetReserved.lean)
+  checks the decision tree in generated Rust on arbitrary byte strings.
+  The writer gets an undefined weak target with address and size zero.
+  The same module's `absolute_symbol` obtains a winning constant's value
+  and size directly from its input row, with no table lookup.
+* [Source](../verification/aeneas/LinkTargetSource.lean) states the
+  remaining correspondence for ordinary successful uses. A local or
+  section symbol needs its section base in the address array. For a
+  non-preemptible name, the changed or retained entry must hold the
+  winner's address and size. The proofs cover priority, visibility flags,
+  the data escape test, and fallback from changed to retained symbols.
+  [Separate results](../verification/aeneas/LinkTargetImports.lean)
+  cover preemptible and fallback imports, escaped data ranges and
+  indirect functions. They stop at resolution.
+
+The Lean composition supplies the section, arguments, lookup operations
+and escape callback. It copies the returned fields between the separately
+translated crates. It does not prove construction of the runtime maps,
+intervening stub or GOT edits, or the surrounding object traversal.
+Library models cover `memchr` and Option operations. Aeneas cannot yet
+translate the array of static byte-slice references in `DATA_BOUNDS`.
+[The check](../verification/aeneas/check_bounds.py) compares the membership
+test and the nine names with the [Lean model](../verification/aeneas/ResolveTarget/FunsExternal.lean).
+The kernel [dependency audit](../verification/aeneas/LinkTargetProofs.lean)
+runs in the focused and full jobs.
+
 ### Comparing fresh links and repairs
 
 [Fresh.same_buffer](../verification/aeneas/LinkFreshRefines.lean)
