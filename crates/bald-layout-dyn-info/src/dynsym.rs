@@ -7,6 +7,7 @@ use bald_parallel_write::prefetch_read;
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+
 pub(super) struct BuiltSymbols {
     pub dynsyms: Vec<GlobalId>,
     pub hashes: Option<Vec<DynamicSymbolHash>>,
@@ -20,6 +21,7 @@ pub(super) struct BuiltSymbols {
 pub(super) struct DynsymPolicy {
     pub lld: bool,
     pub shared: bool,
+    pub scripted: bool,
     pub export_dynamic: bool,
     pub hash_style: HashStyle,
 }
@@ -121,6 +123,9 @@ pub(super) fn build(
         )?;
     } else {
         build_small(&mut symbols, resolution, participating, order)?;
+        if policy.scripted && policy.shared && !policy.lld {
+            bald_layout_dyn_strings::suffixes::compact_symbol_names(&mut symbols.dynstr, &mut symbols.name_offsets);
+        }
     }
     insert_participating(&mut symbols, resolution, participating, undefined_imports.len(), policy.hash_style);
     Ok(symbols)
@@ -222,18 +227,16 @@ fn build_small(
         order.iter().chain(participating).map(|global| split_symver(resolution.globals[global.index()].name()).0.len()),
         "dynamic symbol",
     )?;
-    symbols.dynsyms.reserve(order.len());
     symbols.name_offsets.reserve(order.len());
     reserve_map(&mut symbols.map, order.len(), resolution.globals.len());
-    for global in order {
-        let index = symbols.dynsyms.len() as u32 + 1;
-        symbols.map.insert(global, DynamicSymbolId::from_u32(index));
-        symbols.dynsyms.push(global);
+    for (index, &global) in order.iter().enumerate() {
+        symbols.map.insert(global, DynamicSymbolId::from_u32(index as u32 + 1));
         symbols.name_offsets.push(DynStringOffset::from_usize_unchecked(symbols.dynstr.len()));
         let base = split_symver(resolution.globals[global.index()].name()).0;
         symbols.dynstr.extend_from_slice(base);
         symbols.dynstr.push(0);
     }
+    symbols.dynsyms = order;
     Ok(())
 }
 fn insert_participating(

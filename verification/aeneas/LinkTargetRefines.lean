@@ -11,7 +11,7 @@ namespace LinkReference.Binding
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
 
-private theorem encode {op : Operand} {ds : List Defn} {value : Defn → Nat} {weak : Bool}
+theorem encode {op : Operand} {ds : List Defn} {value : Defn → Nat} {weak : Bool}
     {w : Relr.Store.Write} (stored : op.relocate ds value weak = .resolved (some w)) :
     op.encode (((spec ds).winner.map value).getD 0) = some w := by
   rw [Operand.relocate] at stored

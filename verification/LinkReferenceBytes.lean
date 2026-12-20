@@ -9,7 +9,7 @@ set_option maxRecDepth 4096
 
 variable {j : Job} {l : Layout} {out : ByteArray}
 
-private theorem fieldByte {a : Site} (ok : Implements j l out) (scope : Supported j)
+theorem fieldByte {a : Site} (ok : Implements j l out) (scope : Supported j)
     (site : a ∈ sites j.source (oracle j.source.input)) {i : Nat}
     (hit : coversByte a i) :
     let f := place l (oracle j.source.input) a

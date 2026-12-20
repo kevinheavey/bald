@@ -55,7 +55,7 @@ theorem common_resolution (ok : prepare r = .ok j)
     allocation_iff.mpr ⟨⟨d,mem,eq,someName⟩,old,rfl⟩
   exact .inr ⟨c,live,someName,rfl,common_wins ok live⟩
 
-private theorem page_power {a n : Nat} (divides : a ∣ 2^n) : ∃ m : Nat, a = 2^m := by
+theorem page_power {a n : Nat} (divides : a ∣ 2^n) : ∃ m : Nat, a = 2^m := by
   induction n generalizing a with
   | zero =>
     have one : a = 1 := Nat.eq_one_of_dvd_one (by simpa using divides)

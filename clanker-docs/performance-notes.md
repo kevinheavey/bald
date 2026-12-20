@@ -47,6 +47,24 @@ background load. The input expansion phase took 10 ms in a follow-up
 profile. Replaying all 13,471 commands from both kernels preserved every
 Bald exit status and output hash.
 
+### A page boundary in the x86-64 vDSO (2026-12-20)
+
+Linux embeds the stripped vDSO rounded up to whole pages. For
+`vanilla-kernel` 7.3.9, the 64-bit image occupied 8,232 bytes. Sharing
+six plain names with the ends of their `__vdso_` counterparts saved
+62 bytes in `.dynstr`. After alignment the image occupied 8,168 bytes,
+so `vdso2c` emitted two 4 KiB pages instead of three. The backing
+pages are shared across processes. The `gentoo-kernel` 6.18.67 image
+shrank from 7,736 to 7,672 bytes and already fit in two pages.
+
+Restrict the sort to small GNU shared links with a section layout
+script. At most 64 names fit the single-word mask. Sort their indices
+by reversed name, compact the surviving strings in place and preserve
+their original order. Keep loader strings and version records separate.
+Both kernels' i386 and x32 images were unchanged. All six images
+retained the same exported functions, bindings, sizes and offsets
+within `.text` as GNU ld 2.47.
+
 ### Scheduling adjacent compressed sections (Ryzen 9 7950X3D, 2026-12-20)
 
 In an x86-64 Linux 6.8 defconfig build with compressed DWARF 5,
@@ -73,6 +91,77 @@ With two workers the expansion phase fell from 794–797 to 478–480 ms
 in separate profiles. Automatic scheduling already overlapped streams
 in the baseline here. Both outputs matched byte for byte and passed
 ELF section checks. The kernel was not booted.
+
+### Inflating ELF zlib members (Ryzen 9 7950X3D, 2026-12-20)
+
+Even when every large stream runs on a separate worker, one 99 MB
+`.debug_info` stream expands to 236 MB and sets the pace. The
+`miniz_oxide` SIMD checksum feature alone made little difference.
+Use the Rust allocator build of `zlib-rs` for buffers of at least
+4 KiB. Require a complete member with its checksum. GNU mode advances
+by the number of input bytes consumed, so concatenated members work
+without decoding the first one twice. Keep the existing size guards,
+miniz diagnostics and the single-member decoder's incremental allocation
+when the header asks for more than eight times the compressed size.
+
+Same host and timing method as above, against the stream scheduling
+change. For a many-object comparison, `objcopy --compress-debug-sections=zlib`
+on copies of the 702 Mold object files reduced them from 1,036 to
+399 MB. The archive and library inputs stayed the same.
+
+| Input | Workers | Before (ms) | After (ms) | Change |
+|---|---|---:|---:|---:|
+| `vmlinux` | Auto | 1,935 | 1,825 | -5.7% |
+| `vmlinux` | 2 | 3,356 | 3,214 | -4.3% |
+| Mold, compressed, GNU | Auto | 317 | 288 | -8.9% |
+| Mold, compressed, LLD | Auto | 305 | 283 | -7.4% |
+| `.tmp_vmlinux2` | Auto | 134 | 134 | -1.6% |
+| Mold, original capture | Auto | 158 | 155 | -1.3% |
+
+The four links that inflate compressed input cleared the 1% margin
+for foreground and completion time, with Holm correction in both
+directions across the six comparisons per clock. Neither control was
+conclusive. In separate profiles, kernel expansion fell from 515 to
+369 ms. Each output matched the baseline byte for byte. Mold passed
+its version probe. Kernel checks were structural.
+
+### Preparing fresh outputs during debug compression (Ryzen 9 7950X3D, 2026-12-21)
+
+A partial link leaves only a handful of input files. Their count misses
+the early output estimates even with hundreds of MB of retained
+relocations. On Linux, while compressing at least 128 MiB of debug
+sections, let one helper start preparing the bytes that stay plain if
+there are at least 128 MiB of those too. Cap the estimate at 2 GiB and
+keep the sparse path's free-space check. Skip existing outputs, earlier
+preparations and explicit section rules that can also shrink the rest.
+
+The first version selected streaming even when the worker budget allowed
+no helpers. On an untouched map, this cost 4.9% at one worker and 5.2%
+at two. Sparse preparation now requires a helper. With four, eight and
+sixteen workers the prototype reduced link times by 5.4%, 7.6% and 9.1%.
+
+Replayed the kernel command above on `1afd797598` with and without the
+change, four balanced pairs per row. Automatic workers, fresh ext4
+output and cache off except where indicated.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| zlib | 1,798 | 1,643 | -9.3% |
+| zstd | 2,065 | 1,900 | -8.1% |
+| zlib, empty default cache | 1,789 | 1,634 | -8.4% |
+| zlib, two workers | 3,192 | 3,157 | -1.2% |
+| zlib, existing output | 1,551 | 1,558 | -0.2% |
+| zlib, without `--emit-relocs` | 1,183 | 1,178 | -0.2% |
+| zlib, no fork | 1,867 | 1,740 | -6.0% |
+| zlib, tmpfs output | 1,728 | 1,658 | -4.4% |
+
+In separate profiles write time fell from 381 to 228 ms and write
+faults from 189,000 to 49,000. Some faults moved into compression.
+Two extra no-fork pairs measured 4% more CPU time overall. Of the
+eight comparisons, zstd and first-cache zlib cleared the 1% margin
+on both clocks after Holm correction in both directions. The default
+cache-off zlib link cleared it for completion only. All images matched
+byte for byte and passed section checks.
 
 ### Other experiments
 

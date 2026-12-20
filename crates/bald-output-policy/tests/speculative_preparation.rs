@@ -34,3 +34,14 @@ fn unpriced_budget_scales_with_available_physical_cores() {
         }
     }
 }
+
+#[test]
+fn compression_counts_only_uncompressed_sections_and_caps_the_estimate() {
+    let estimate = |bytes: &[(bool, u64)]| PRODUCTION.compression_prepopulate_bytes(bytes.iter().copied());
+    let min = 128 << 20;
+    assert_eq!(estimate(&[(true, min), (false, min - 1)]), None);
+    assert_eq!(estimate(&[(true, min - 1), (false, min)]), None);
+    assert_eq!(estimate(&[(true, min), (false, min)]), Some(min as usize));
+    assert_eq!(estimate(&[(false, min), (true, min * 4), (false, min)]), Some(256 << 20));
+    assert_eq!(estimate(&[(true, min), (false, u64::MAX), (false, 1)]), Some(2 << 30));
+}

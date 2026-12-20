@@ -101,8 +101,22 @@ fn check_size(size: u64) -> Result<()> {
 pub fn inflate(ch_type: u32, size: u64, stream: &[u8]) -> Result<Vec<u8>> {
     check_size(size)?;
     let bytes = match ch_type {
-        ELFCOMPRESS_ZLIB => miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(stream, size as usize)
-            .map_err(|e| msg(format!("zlib: {e}")))?,
+        ELFCOMPRESS_ZLIB => {
+            // Keep incremental buffer growth for unusually high ratios. A
+            // corrupt size alone must not trigger a multi-GiB allocation.
+            if let Ok(len) = usize::try_from(size)
+                && (FAST_ZLIB_MIN..=stream.len().saturating_mul(8)).contains(&len)
+            {
+                let mut out = vec![0; len];
+                if let Some((_, written)) = fast_zlib_member(stream, &mut out)
+                    && written == len
+                {
+                    return Ok(out);
+                }
+            }
+            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(stream, size as usize)
+                .map_err(|e| msg(format!("zlib: {e}")))?
+        }
         ELFCOMPRESS_ZSTD => {
             if stream.is_empty() {
                 return Err(literal("missing zstd frame"));
@@ -202,25 +216,46 @@ fn check_zlib_size(size: u64, stream: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// BFD accepts a sequence of complete zlib members within one section.
-fn inflate_zlib(size: u64, mut stream: &[u8]) -> Result<Vec<u8>> {
+const FAST_ZLIB_MIN: usize = 4096;
+
+// Use zlib-rs for substantial streams. Require a complete member, including
+// the checksum. On any failure let miniz handle the original diagnostics.
+fn fast_zlib_member(stream: &[u8], out: &mut [u8]) -> Option<(usize, usize)> {
+    let mut decoder = zlib_rs::Inflate::new(true, 15);
+    let status = decoder.decompress(stream, out, zlib_rs::InflateFlush::Finish).ok()?;
+    (status == zlib_rs::Status::StreamEnd && decoder.total_in() != 0)
+        .then(|| (decoder.total_in() as usize, decoder.total_out() as usize))
+}
+
+fn zlib_member(stream: &[u8], out: &mut [u8]) -> Result<(usize, usize)> {
     use miniz_oxide::inflate::TINFLStatus;
     use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
+    if out.len() >= FAST_ZLIB_MIN
+        && let Some(counts) = fast_zlib_member(stream, out)
+    {
+        return Ok(counts);
+    }
+    let mut state = DecompressorOxide::default();
+    let (status, consumed, produced) = decompress(
+        &mut state,
+        stream,
+        out,
+        0,
+        inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
+    );
+    if status != TINFLStatus::Done || consumed == 0 {
+        return Err(literal("invalid or truncated zlib stream"));
+    }
+    Ok((consumed, produced))
+}
+
+/// BFD accepts a sequence of complete zlib members within one section.
+fn inflate_zlib(size: u64, mut stream: &[u8]) -> Result<Vec<u8>> {
     check_zlib_size(size, stream)?;
     let mut out = vec![0; size as usize];
     let mut written = 0;
     loop {
-        let mut state = DecompressorOxide::default();
-        let (status, consumed, produced) = decompress(
-            &mut state,
-            stream,
-            &mut out[written..],
-            0,
-            inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
-        );
-        if status != TINFLStatus::Done || consumed == 0 {
-            return Err(literal("invalid or truncated zlib stream"));
-        }
+        let (consumed, produced) = zlib_member(stream, &mut out[written..])?;
         written += produced;
         stream = &stream[consumed..];
         if written == out.len() || stream.is_empty() {

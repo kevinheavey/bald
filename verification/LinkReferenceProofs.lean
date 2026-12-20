@@ -1,3 +1,5 @@
+import LinkReferenceReplay
+import LinkReferenceFold
 import LinkReferenceUpgrade
 import LinkReferenceCommon
 import LinkReferenceHints
@@ -30,6 +32,10 @@ run_cmd do
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``row_binding, ``lookup_image, ``assignment_wins, ``published_label, ``published_global, ``external_origin, ``winner_label, ``winner_row, ``part_unique, ``local_origin, ``local_winner, ``section_target, ``retains_target,
       ``recovered, ``LinkReference.Hints.Accurate.walk, ``LinkReference.Hints.located,
+      ``fieldByte, ``Replays.empty, ``Replays.cons, ``Replays.store, ``Replays.complete,
+      ``Selector.append, ``Selector.pending_iff, ``Selector.allocation, ``Selector.storage,
+      ``Selector.effective, ``Selector.representable, ``Selector.inputs, ``Selector.fits,
+      ``Selector.free_iff, ``Selector.uninstalled, ``Selector.append_installed,
       ``LinkResolve.choose_eq, ``LinkResolve.Trace.settled, ``LinkResolve.Trace.reason,
       ``LinkResolve.demand_iff, ``extraction_mode, ``upgrade_closed,
       ``LinkResolve.allocation_iff, ``LinkResolve.maxima, ``LinkResolve.normalize_ordinary,

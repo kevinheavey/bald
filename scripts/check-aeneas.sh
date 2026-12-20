@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=0a86de94694899fecb8940abe590b83806043e99
+pin=77e70d275f963e4c414ac3896ef3002a476f5b96
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -210,8 +210,11 @@ refines() {
 }
 
 binding() {
-    translate select resolve-binding --no-code-duplication --start-from crate::select \
-        --include bald_resolve_types --include bald_input_types --include bald_elf_types
+    frontend --no-code-duplication --start-from crate::select \
+        --start-from crate::select_common --include bald_arithmetic \
+        --include bald_resolve_types --include bald_input_types --include bald_elf_types \
+        --dest-file "$out/select.llbc" -- --locked -p bald-resolve-binding --lib --no-default-features
+    extract select -checks
     # NamePtr is an opaque identity. No read or conversion is modeled.
     # The theorem quantifies over that identity and requires its preservation.
     grep -Fxq 'axiom bald_global_name.NamePtr : Type' Select.lean
@@ -364,12 +367,14 @@ target_lookup() {
 target_check() (
     cd "$out/fresh"
     export LEAN_PATH="$PWD:$out:$out/reference:$libs"
-    cp "$src"/LinkTarget*.lean .
+    cp "$src"/LinkTarget*.lean "$src"/LinkBatch*.lean "$src"/LinkBindingCommon.lean "$src"/LinkCommon*.lean .
     local modules=(LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
-        LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs)
+        LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
+        LinkBatchRead LinkBatchLookup LinkBatchStep LinkBatchLoop LinkBatchRefines LinkBatchProofs
+        LinkBindingCommon LinkCommonFold LinkCommonTarget LinkCommonRefines LinkCommonBatch LinkCommonProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput,ResolveTarget}/{Types,FunsExternal,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
@@ -378,7 +383,7 @@ target_check() (
     fi
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
         --flag=-DwarningAsError=true "${modules[@]}"
-    echo "ELF symbol and RELA readers, image eligibility, replacement targets and static writes verified"
+    echo "ELF symbol and RELA readers, image eligibility, replacement targets and whole section writes verified"
 )
 
 # Compile the full reference contract with the standalone standard library.

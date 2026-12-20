@@ -143,6 +143,11 @@ explicit placement witness, independently of symbol table recovery.
   zero-initialized memory at an address meeting every contributing
   request. GC can discard an unused allocation. SIZE relocations and
   the output symbol table use the winning size.
+* [Selector.effective](../verification/LinkReferenceFold.lean)
+  checks that a single pass over the original declarations gives the
+  same winner and collision flag as allocating COMMON before selection.
+  The running maxima need only two words, even when the largest size
+  and strictest alignment come from different files.
 * [command_root and command_row](../verification/LinkReferenceCommands.lean)
   prove that every required name selects a definition, keeps its section
   or absolute value and has a corresponding output row. `entry_origin`
@@ -286,6 +291,65 @@ returns success. The theorem leaves extraction in the Lean model and
 does not cover callback side effects or filesystem publication. The
 separate `relocate` theorem also covers missing symbols, duplicate
 definitions, overflow and short buffers.
+
+### Complete section buffers
+
+[Batch.link_agrees and audit_agrees](../verification/aeneas/LinkBatchRefines.lean)
+compare **every byte of every initialized section**. The two writers
+start separately from the original bytes of the object or archive
+member. They return the same complete buffer. Its length is the input
+section size and every byte equals the byte read at the corresponding
+virtual address in the constructed or audited image. NOBITS and
+synthesized COMMON storage instead have the zero-fill guarantee.
+
+1. [Decode](../verification/aeneas/LinkBatchRead.lean) reads the physical
+   offsets in table order, using the generated RELA, symbol and string
+   readers. It uses the file and symbol indices for local references,
+   the entire name for external references, and zero for slot zero.
+2. [Lookup](../verification/aeneas/LinkBatchLookup.lean) indexes the
+   surviving declarations using the two 32-bit halves of an input
+   symbol ID. Each successful translated selection returns the ID
+   used to read the address and size. The proof constructs the table
+   from the input and placement. It needs no assumption about a
+   caller-supplied target or a lookup result.
+3. [The loop](../verification/aeneas/LinkBatchLoop.lean) threads each
+   returned slice into the next call in that run. The
+   [invariant](../verification/LinkReferenceReplay.lean) tracks every
+   touched and untouched byte, including prefixes, gaps and suffixes.
+
+This composition uses the reference's extraction, normalized COMMON
+allocations and layout. Lean supplies the iteration and the temporary
+symbol IDs. The catalog can contain at most 2^64 entries and each file
+length plus eight must fit in the host's `usize`. The fresh path uses
+the control projection described below. The repair path runs the
+translated store on the selected target, even in cases where the
+production replacement resolver would decline the operation.
+
+### Folding unallocated COMMON declarations
+
+[Batch.link_requests and audit_requests](../verification/aeneas/LinkCommonBatch.lean)
+give the same whole-section result starting from **raw tentative
+declarations**. They interleave calls to the two translated Rust
+selectors. The input order is the order after extraction and COMDAT
+selection, before COMMON allocation.
+
+* [LinkBindingCommon](../verification/aeneas/LinkBindingCommon.lean)
+  checks the operation on each rank, the displacement callback,
+  clearing an available section slot, and merging size and alignment.
+  The selector also respects an existing GNU unique binding. That
+  binding is outside the reference input profile.
+* [scan_input](../verification/aeneas/LinkCommonFold.lean) relates
+  the returned Rust state and section cache to the reference after
+  every prefix. Each occurrence sees the state from the previous one.
+  A successful displacement callback is supplied by Lean. The
+  surrounding shard's positional history is outside this result.
+* [picked](../verification/aeneas/LinkCommonTarget.lean) constructs
+  the target from that final state. An ordinary definition uses its
+  symbol ID. A COMMON winner supplies its size directly from the
+  generated fold and gets its address from the BSS placement. An
+  absent weak name takes zero. [LinkCommonRefines](../verification/aeneas/LinkCommonRefines.lean)
+  gives the corresponding field result for an arbitrary starting
+  buffer, section cache and cache slot.
 
 ### Reading and resolving a replacement target
 

@@ -165,6 +165,7 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
         resolution,
         dsos,
         dynsym::DynsymPolicy {
+            scripted: options.script.is_some(),
             lld: options.lld,
             shared: options.shared,
             export_dynamic: options.export_dynamic,
