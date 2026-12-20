@@ -18,5 +18,6 @@ pub fn parse(args: &[&str]) -> anyhow::Result<MachoArgs> {
         );
     }
     versions.finish(&mut macho, common.mode)?;
+    bald_args_parse_macho::finish_order(&mut common, &mut macho)?;
     Ok(macho)
 }

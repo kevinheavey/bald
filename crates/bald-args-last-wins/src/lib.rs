@@ -6,7 +6,7 @@
 /// The grammar an occurrence belongs to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Grammar {
-    /// ld.lld and ld64.lld's ELF-style long options.
+    /// ld.lld's ELF-style long options.
     ElfLld,
     /// ld.lld's MinGW driver, which forwards only the last occurrence.
     MingwLld,
@@ -22,7 +22,14 @@ pub fn slot(arg: &str, grammar: Grammar) -> Option<&'static str> {
         }
         let key = arg.strip_prefix(['/', '-'])?;
         let key = key.split_once(':').map_or(key, |(key, _)| key);
-        return COFF.iter().find(|(name, _)| key.eq_ignore_ascii_case(name)).map(|&(_, slot)| slot);
+        if key.eq_ignore_ascii_case("brepro") {
+            return Some("timestamp");
+        }
+        return COFF
+            .iter()
+            .copied()
+            .chain(TRANSLATED.iter().map(|option| option.coff))
+            .find(|name| key.eq_ignore_ascii_case(name));
     }
     if !arg.starts_with('-') {
         return None;
@@ -39,8 +46,17 @@ pub fn slot(arg: &str, grammar: Grammar) -> Option<&'static str> {
         return Some("lto-CGO");
     }
     let name = name.split_once('=').map_or(name, |(name, _)| name);
-    let names = if grammar == Grammar::MingwLld { MINGW } else { ELF };
-    names.iter().copied().find(|&option| option == name)
+    if grammar == Grammar::MingwLld {
+        // Use the destination of the translated lld-link argument. An
+        // --Xlink option can replace it, even with a different spelling.
+        return match name {
+            // These two are validated by MinGW before translation.
+            "error-limit" => Some("error-limit"),
+            "icf" => Some("icf"),
+            _ => TRANSLATED.iter().find(|option| option.mingw == name).map(|option| option.coff),
+        };
+    }
+    ELF.iter().copied().find(|&option| option == name)
 }
 
 const ELF: &[&str] = &[
@@ -61,55 +77,124 @@ const ELF: &[&str] = &[
     "time-trace-granularity",
 ];
 
-const MINGW: &[&str] = &[
-    "error-limit",
-    "file-alignment",
-    "icf",
-    "image-base",
-    "major-os-version",
-    "minor-os-version",
-    "section-alignment",
-    "subsystem",
-    "threads",
+/// MinGW options whose effective value is checked by lld-link.
+/// Each row registers both spellings for one destination. Compound
+/// versions go through the COFF handler after component selection.
+struct Translation {
+    mingw: &'static str,
+    coff: &'static str,
+}
+
+const TRANSLATED: &[Translation] = &[
+    Translation { mingw: "file-alignment", coff: "filealign" },
+    Translation { mingw: "image-base", coff: "base" },
+    Translation { mingw: "section-alignment", coff: "align" },
+    Translation { mingw: "subsystem", coff: "subsystem" },
+    Translation { mingw: "threads", coff: "threads" },
 ];
 
-/// lld-link's last-argument options, and the slot each shares.
-const COFF: &[(&str, &str)] = &[
-    ("align", "align"),
-    ("base", "base"),
-    ("filealign", "filealign"),
-    ("guard", "guard"),
-    ("lldemit", "lldemit"),
-    ("lldltocachepolicy", "lldltocachepolicy"),
-    ("machine", "machine"),
-    ("manifest", "manifest"),
-    ("manifestuac", "manifestuac"),
-    ("order", "order"),
-    ("osversion", "osversion"),
-    ("pdbpagesize", "pdbpagesize"),
-    ("brepro", "timestamp"),
-    ("subsystem", "subsystem"),
-    ("threads", "threads"),
-    ("timestamp", "timestamp"),
-    ("version", "version"),
+const PDB_PAGE_SIZE: &str = "pdbpagesize";
+const COFF: &[&str] = &[
+    "guard",
+    "lldemit",
+    "lldltocachepolicy",
+    "machine",
+    "manifest",
+    "manifestuac",
+    "osversion",
+    PDB_PAGE_SIZE,
+    "timestamp",
+    "version",
 ];
 
-/// Errors of occurrences no later occurrence has replaced, in command-line
-/// order. Empty on almost every link.
-#[derive(Default)]
-pub struct Deferred(Vec<(&'static str, anyhow::Error)>);
+/// One already recognized option, independent of the lifetime of the
+/// mutable parser state. Keep its spelling borrowed until an error actually
+/// needs a lookup. A successful parse with no pending errors pays no lookup.
+#[must_use]
+pub struct Occurrence<'a> {
+    arg: &'a str,
+    grammar: Option<Grammar>,
+}
 
-impl Deferred {
-    /// A new occurrence of `slot` replaces any earlier one's error.
-    #[inline]
-    pub fn replace(&mut self, slot: &'static str) {
-        if !self.0.is_empty() {
-            self.0.retain(|(owner, _)| *owner != slot);
-        }
+impl Occurrence<'_> {
+    fn slot(&self) -> Option<&'static str> {
+        self.grammar.and_then(|grammar| slot(self.arg, grammar))
     }
 
+    /// Only a last-argument option can recover by reading the next option.
+    #[cold]
+    pub fn reject(self, errors: &mut Deferred, error: anyhow::Error) -> anyhow::Result<()> {
+        let Some(slot) = self.slot() else { return Err(error) };
+        errors.0.push((Owner::Last(slot), error));
+        Ok(())
+    }
+}
+
+/// Only last-argument errors can be replaced by another occurrence.
+/// Map information accumulates, but is checked only with a map.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Owner {
+    Last(&'static str),
+    MapInfo,
+}
+
+/// Surviving errors in command-line order. Empty on almost every link.
+#[derive(Default)]
+pub struct Deferred(Vec<(Owner, anyhow::Error)>);
+
+impl Deferred {
+    /// Low-level compatibility API for callers that already have a slot.
+    #[deprecated(note = "use begin to derive the destination from the recognized option")]
+    pub fn replace(&mut self, slot: &'static str) {
+        self.discard(Owner::Last(slot));
+    }
+
+    /// Low-level compatibility API for callers that already have a slot.
+    #[deprecated(note = "use Occurrence::reject to retain the original destination")]
     pub fn defer(&mut self, slot: &'static str, error: anyhow::Error) {
-        self.0.push((slot, error));
+        self.0.push((Owner::Last(slot), error));
+    }
+
+    #[inline]
+    pub fn begin<'a>(&mut self, arg: &'a str, grammar: Option<Grammar>) -> Occurrence<'a> {
+        let occurrence = Occurrence { arg, grammar };
+        if !self.0.is_empty()
+            && let Some(slot) = occurrence.slot()
+        {
+            self.discard(Owner::Last(slot));
+        }
+        occurrence
+    }
+
+    /// Only an option claimed by a COFF handler can replace a prior
+    /// operand. An error from a last-argument option also claims the word.
+    #[inline]
+    pub fn coff(&mut self, arg: &str, result: anyhow::Result<bool>) -> anyhow::Result<bool> {
+        if matches!(result, Ok(false)) || result.is_ok() && self.0.is_empty() {
+            return result;
+        }
+        let occurrence = self.begin(arg, Some(Grammar::Coff));
+        if let Err(error) = result {
+            occurrence.reject(self, error)?;
+        }
+        Ok(true)
+    }
+
+    #[inline]
+    fn discard(&mut self, owner: Owner) {
+        self.0.retain(|(key, _)| *key != owner);
+    }
+
+    pub fn map_info_error(&mut self, error: anyhow::Error) {
+        self.0.push((Owner::MapInfo, error));
+    }
+
+    pub fn without_map(&mut self) {
+        self.discard(Owner::MapInfo);
+    }
+
+    pub fn without_pdb(&mut self) {
+        self.discard(Owner::Last(PDB_PAGE_SIZE));
     }
 
     /// The first error that stands once every occurrence has been read.
@@ -138,14 +223,55 @@ mod tests {
     }
 
     #[test]
+    fn only_a_claimed_coff_word_can_replace_a_translated_error() {
+        for translation in super::TRANSLATED {
+            let arg = format!("--{}=bad", translation.mingw);
+            let forwarded = format!("/{}:good", translation.coff.to_ascii_uppercase());
+            for claimed in [false, true] {
+                let mut errors = Deferred::default();
+                let occurrence = errors.begin(&arg, Some(Grammar::MingwLld));
+                occurrence.reject(&mut errors, anyhow::anyhow!("bad")).unwrap();
+                assert_eq!(errors.coff(&forwarded, Ok(claimed)).unwrap(), claimed);
+                assert_eq!(errors.finish().is_ok(), claimed, "{arg} {forwarded}");
+            }
+        }
+    }
+
+    #[test]
+    fn errors_stay_in_order_of_surviving_occurrences() {
+        let mut errors = Deferred::default();
+        for (arg, diagnostic) in [("/base:x", "first"), ("/threads:y", "second"), ("-BASE:z", "third")] {
+            assert!(errors.coff(arg, Err(anyhow::anyhow!(diagnostic))).unwrap());
+        }
+        assert_eq!(errors.finish().unwrap_err().to_string(), "second");
+        assert_eq!(errors.finish().unwrap_err().to_string(), "third");
+        assert!(errors.finish().is_ok());
+    }
+
+    #[test]
     fn a_later_occurrence_replaces_an_earlier_error() {
-        let mut deferred = Deferred::default();
-        deferred.replace("threads");
-        deferred.defer("threads", anyhow::anyhow!("bad"));
-        deferred.replace("threads");
-        assert!(deferred.finish().is_ok());
-        deferred.defer("threads", anyhow::anyhow!("bad"));
-        deferred.replace("image-base");
-        assert!(deferred.finish().is_err());
+        for (later, ok) in [("--threads=2", true), ("--image-base=0x400000", false)] {
+            let mut errors = Deferred::default();
+            let first = errors.begin("--threads=bad", Some(Grammar::ElfLld));
+            first.reject(&mut errors, anyhow::anyhow!("bad")).unwrap();
+            let _later = errors.begin(later, Some(Grammar::ElfLld));
+            assert_eq!(errors.finish().is_ok(), ok);
+        }
+    }
+
+    #[test]
+    fn a_disabled_output_discards_only_its_own_errors() {
+        for map in [true, false] {
+            let mut errors = Deferred::default();
+            errors.map_info_error(anyhow::anyhow!("map"));
+            errors.coff("/pdbpagesize:x", Err(anyhow::anyhow!("pdb"))).unwrap();
+            if map {
+                errors.without_pdb();
+            } else {
+                errors.without_map();
+            }
+            assert_eq!(errors.finish().unwrap_err().to_string(), if map { "map" } else { "pdb" });
+            assert!(errors.finish().is_ok());
+        }
     }
 }

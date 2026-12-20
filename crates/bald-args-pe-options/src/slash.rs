@@ -14,6 +14,7 @@ pub struct Flags {
     explicit_os_version: bool,
     explicit_ref: bool,
     explicit_icf: bool,
+    pub explicit_debug: bool,
     /// A GNU option: the command line comes from a GNU-style (MinGW) driver.
     gnu: bool,
     pending: Pending,
@@ -78,13 +79,18 @@ impl Flags {
 /// Take an lld-link option. A recognised `/option` marks the command line
 /// as an lld-link invocation.
 pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, flags: &mut Flags) -> Result<bool> {
-    // Every form below starts with one of these; an input path does not,
-    // and links name thousands.
+    // Ordinary input paths bypass option dispatch.
     if !arg.starts_with(['/', '-']) {
         return Ok(false);
     }
-    // After `-lldmingw`, as lld's MinGW driver writes the rest of its
-    // lld-link command line, a dash also starts an lld-link option.
+    // Apply COFF precedence here so --Xlink and direct arguments cannot diverge.
+    let result = dispatch(arg, state, diagnostics, flags);
+    if flags.program != pe::Syntax::Native || state.pe.lld_mingw || state.common.mode.lld() && arg.starts_with('/') {
+        return state.last_wins.coff(arg, result);
+    }
+    result
+}
+fn dispatch(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, flags: &mut Flags) -> Result<bool> {
     let syntax = if state.pe.lld_link && state.pe.lld_mingw { pe::Syntax::LldLink } else { flags.program };
     let lld_link = syntax != pe::Syntax::Native;
     if lld_link && arg.eq_ignore_ascii_case("-add-stdcall-alias") {
@@ -93,6 +99,7 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
     }
     let taken = if pe::handle(arg, state, diagnostics, syntax)? {
         let key = arg[1..].split(':').next().unwrap_or("");
+        flags.explicit_debug |= key.eq_ignore_ascii_case("debug");
         flags.native_subsystem |= key.eq_ignore_ascii_case("subsystem");
         flags.explicit_os_version |= key.eq_ignore_ascii_case("osversion");
         true
@@ -107,23 +114,23 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
     Ok(taken)
 }
 fn other(arg: &str, state: &mut ParseState<'_>, flags: &mut Flags) -> Result<bool> {
-    if let Some(options) = strip_prefix_ignore_case(arg, "/opt:").or_else(|| strip_prefix_ignore_case(arg, "-opt:")) {
-        let named = bald_args_pe_compat::opt(options, state)?;
+    let Some((key, value)) = arg[1..].split_once(':') else { return Ok(false) };
+    if key.eq_ignore_ascii_case("opt") {
+        let named = bald_args_pe_compat::opt(value, state)?;
         flags.explicit_ref |= named.reference;
         flags.explicit_icf |= named.icf;
         return Ok(true);
     }
     // Keep slash-form recognition narrow so ordinary absolute Unix paths
     // such as `/tmp/input.obj` remain input filenames.
-    if let Some(value) = strip_prefix_ignore_case(arg, "/export:").or_else(|| strip_prefix_ignore_case(arg, "-export:"))
-    {
+    if key.eq_ignore_ascii_case("export") {
         if value.is_empty() || value.starts_with('\0') {
             return Err(literal("/EXPORT: requires an export specification"));
         }
         state.pe.exports.push(value.to_string());
         return Ok(true);
     }
-    if let Some(value) = strip_prefix_ignore_case(arg, "/def:").or_else(|| strip_prefix_ignore_case(arg, "-def:")) {
+    if key.eq_ignore_ascii_case("def") {
         if value.is_empty() {
             return Err(literal("/DEF: requires a module-definition path"));
         }
@@ -171,13 +178,13 @@ pub fn check_input(arg: &str) -> Result<()> {
     }
     Ok(())
 }
+fn side_output(output: &std::path::Path, coff: bool, extension: &str) -> PathBuf {
+    if coff { bald_args_pe::coff_output_with_extension(output, extension) } else { output.with_extension(extension) }
+}
 /// The settings that depend on the whole command line.
 ///
-/// An lld-link invocation is one whose program is named `lld-link` (or
-/// `link`), or whose options are all lld-link's: at least one `/option` and
-/// no GNU option. MSVC-style drivers never pass GNU options and GNU-style
-/// (MinGW) drivers never pass `/options`; a command line mixing the two keeps
-/// the GNU defaults.
+/// An explicit COFF program or a command with slash options alone gets
+/// lld-link defaults. Mixed GNU and slash options keep GNU defaults.
 pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     state.pe.lld_link = flags.program != pe::Syntax::Native || flags.coff_options_only(state);
     state.pe.native_msvc = state.pe.lld_link && flags.program != pe::Syntax::LldLink && !state.pe.lld_mingw;
@@ -195,6 +202,46 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     }
     if state.pe.fixed && state.pe.dynamic_base == Some(true) {
         return Err(bald_args_pe_conflicts::Conflict::Relocation.error(state));
+    }
+    if state.pe.no_implib {
+        state.pe.out_implib = None;
+    }
+    // lld-link writes a PDB for /DEBUG[:FULL|GHASH|NOGHASH] only, and
+    // ignores /PDB otherwise; an empty /PDB: is the default name.
+    let unnamed = (state.pe.pdb.as_ref()).is_some_and(|pdb| pdb.as_os_str().is_empty());
+    if state.pe.lld_link && !state.pe.debug {
+        state.pe.pdb = None;
+    } else if unnamed && !state.pe.lld_link && !state.common.mode.lld() {
+        // GNU ld's `--pdb=`: the output's base name, in the working
+        // directory.
+        let mut name = state.common.args.output.file_stem().unwrap_or_default().to_owned();
+        name.push(".pdb");
+        state.pe.pdb = Some(name.into());
+    } else if state.pe.debug && state.pe.pdb.is_none() || unnamed {
+        state.pe.pdb = Some(side_output(&state.common.args.output, state.pe.lld_link, "pdb"));
+    }
+    if state.pe.pdb.is_none() {
+        state.pe.pdb_stripped = None;
+        // lld-link reads /pdbpagesize only when it writes a PDB.
+        if flags.program == pe::Syntax::LldLink || state.pe.lld_mingw {
+            state.last_wins.without_pdb();
+        }
+    }
+    if state.pe.map.is_none() {
+        state.last_wins.without_map();
+    }
+    if let Some(file) = state.common.orders.coff.take(state.optimization.args.call_graph_profile_sort) {
+        use bald_args_state::ordering::OrderFile;
+        // Validate the active operands before opening either file.
+        state.pe_size_errors.finish()?;
+        state.last_wins.finish()?;
+        match file {
+            OrderFile::Conflict => return Err(bald_args_pe_conflicts::Conflict::Ordering.error(state)),
+            OrderFile::Symbols(path) => lld::read_order(&path, state)?,
+            OrderFile::CallGraph(path) => {
+                bald_args_parse_c::optimization::call_graph_file(&path, &mut state.common, &mut state.optimization)?
+            }
+        }
     }
     if state.pe.lld_link && !state.elf_link.args.incremental_requested {
         // link.exe: /INCREMENTAL with /DEBUG, unless /OPT:REF or /OPT:ICF
@@ -216,49 +263,14 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     bald_args_pe_defaults::optimization(state, flags.explicit_ref, flags.explicit_icf);
     if !state.pe.order.is_empty() {
         if !state.optimization.args.call_graph_order.is_empty() {
-            // lld-link stops on a malformed stack or heap size before reading the order files.
             return Err(bald_args_pe_conflicts::Conflict::Ordering.error(state));
         }
         state.optimization.args.call_graph_profile_sort = bald_call_graph_types::CallGraphProfileSort::None;
     }
-    if state.pe.no_implib {
-        state.pe.out_implib = None;
-    }
-    // lld-link writes a PDB for /DEBUG[:FULL|GHASH|NOGHASH] only, and
-    // ignores /PDB otherwise; an empty /PDB: is the default name.
-    let side_output = |extension: &str| {
-        if state.pe.lld_link {
-            bald_args_pe::coff_output_with_extension(&state.common.args.output, extension)
-        } else {
-            state.common.args.output.with_extension(extension)
-        }
-    };
-    let unnamed = (state.pe.pdb.as_ref()).is_some_and(|pdb| pdb.as_os_str().is_empty());
-    if state.pe.lld_link && !state.pe.debug {
-        state.pe.pdb = None;
-    } else if unnamed && !state.pe.lld_link && !state.common.mode.lld() {
-        // GNU ld's `--pdb=`: the output's base name, in the working
-        // directory.
-        let mut name = state.common.args.output.file_stem().unwrap_or_default().to_owned();
-        name.push(".pdb");
-        state.pe.pdb = Some(name.into());
-    } else if state.pe.debug && state.pe.pdb.is_none() || unnamed {
-        state.pe.pdb = Some(side_output("pdb"));
-    }
-    if state.pe.pdb.is_none() {
-        state.pe.pdb_stripped = None;
-        // lld-link reads /pdbpagesize only when it writes a PDB.
-        if flags.program == pe::Syntax::LldLink {
-            state.last_wins.replace("pdbpagesize");
-        }
-    }
-    if state.pe.map.is_none() {
-        state.last_wins.replace("mapinfo");
-    }
     // lld-link: a map without a file name goes beside the output, as `.map`.
     for map in [&mut state.pe.lld_map, &mut state.pe.map].into_iter().flatten() {
         if map.as_os_str().is_empty() {
-            *map = side_output("map");
+            *map = side_output(&state.common.args.output, state.pe.lld_link, "map");
         }
     }
     let pending = flags.pending;
@@ -273,11 +285,6 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     crate::sysroot::add_search_paths(&pending, state);
     Ok(())
 }
-/// `arg` without `prefix`, compared ASCII-case-insensitively.
-fn strip_prefix_ignore_case<'a>(arg: &'a str, prefix: &str) -> Option<&'a str> {
-    arg.get(..prefix.len()).filter(|head| head.eq_ignore_ascii_case(prefix)).map(|_| &arg[prefix.len()..])
-}
-
 pub fn is_help(arg: &str) -> bool {
     // lld-link's help_q: /??, -??, /? and -?.
     matches!(arg, "/?" | "-?" | "/??" | "-??")

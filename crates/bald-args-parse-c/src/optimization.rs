@@ -92,7 +92,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 Some(p) => p,
                 None => next(arg)?,
             };
-            call_graph_file(path, state.common, state.optimization)?;
+            state.common.orders.elf.call_graph(path);
         }
         "--print-symbol-order" => reports.print_symbol_order = Some(PathBuf::from(next(arg)?)),
         s if s.starts_with("--print-symbol-order=") => {
@@ -170,6 +170,30 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
 fn read_option_file(path: &str, common: &mut CommonState<'_>) -> Result<Vec<u8>> {
     read_aux_file::<5>(&mut common.args.aux_files, common.args.chroot.as_deref(), path, &mut common.aux_hash)
         .map_err(|error| io_context_message(error, format!("cannot read {path}")))
+}
+
+/// ld.lld checks for mutually exclusive requests before opening either file.
+pub fn finish_order(state: &mut bald_args_state::ParseState<'_>) -> Result<()> {
+    use bald_args_state::ordering::OrderFile;
+    let common = &mut state.common;
+    match common.orders.elf.take(state.optimization.args.call_graph_profile_sort) {
+        None => {}
+        Some(OrderFile::Conflict) => {
+            return Err(literal("--symbol-ordering-file and --call-graph-ordering-file may not be used together"));
+        }
+        Some(OrderFile::Symbols(path)) => {
+            state.elf_layout.args.symbol_order_file = true;
+            state.elf_layout.args.symbol_order = bald_args_script_files::read_symbol_list(
+                &mut common.args.aux_files,
+                common.args.chroot.as_deref(),
+                &path,
+                &mut common.aux_hash,
+                false,
+            )?;
+        }
+        Some(OrderFile::CallGraph(path)) => call_graph_file(&path, common, &mut state.optimization)?,
+    }
+    Ok(())
 }
 
 pub fn call_graph_file(path: &str, common: &mut CommonState<'_>, optimization: &mut OptimizationState) -> Result<()> {

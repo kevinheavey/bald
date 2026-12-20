@@ -1,6 +1,6 @@
 use super::{
     CommonState, DiagnosticsState, ElfLayoutState, InputState, PathBuf, Result, SectionOrder, bail,
-    parse_compress_rule, parse_u64, read_symbol_list,
+    parse_compress_rule, parse_u64,
 };
 use bald_args_brackets::Bracket;
 use bald_args_elf::ElfOnlyOption;
@@ -60,25 +60,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("--section-ordering-file=") => {
             section_ordering(state.common, state.elf_layout, &s["--section-ordering-file=".len()..])?;
         }
-        "--symbol-ordering-file" => {
-            layout.symbol_order_file = true;
-            layout.symbol_order = read_symbol_list(
-                &mut state.common.args.aux_files,
-                state.common.args.chroot.as_deref(),
-                next(arg)?,
-                &mut state.common.aux_hash,
-                false,
-            )?
-        }
+        "--symbol-ordering-file" => state.common.orders.elf.symbols(next(arg)?),
         s if s.starts_with("--symbol-ordering-file=") => {
-            layout.symbol_order_file = true;
-            layout.symbol_order = read_symbol_list(
-                &mut state.common.args.aux_files,
-                state.common.args.chroot.as_deref(),
-                &s["--symbol-ordering-file=".len()..],
-                &mut state.common.aux_hash,
-                false,
-            )?
+            state.common.orders.elf.symbols(&s["--symbol-ordering-file=".len()..]);
         }
         // Deliberately disturb the order of input sections within their
         // output section: what a build does to find code that depends on

@@ -90,15 +90,14 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
         "pdb" => {
             state.pe.pdb = Some(value.ok_or_else(|| msg(format!("{arg} requires a value")))?.into());
         }
-        // lld-link takes any value and acts only on `exports`.
         // lld-link acts only on `exports`, and with a map refuses any other value.
         "mapinfo" => {
-            let info = required()?;
+            let info = value.ok_or_else(|| msg(format!("{arg} requires a value")))?;
             if info.eq_ignore_ascii_case("exports") {
                 state.pe.map_exports = true;
             } else {
                 let error = msg(format!("unknown option: /mapinfo:{}", info.to_ascii_lowercase()));
-                state.last_wins.defer("mapinfo", error);
+                state.last_wins.map_info_error(error);
             }
         }
         // A bare /map goes beside the output; an empty /map: writes none.
@@ -276,9 +275,7 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
         "filealign" => {
             state.pe.header.file_alignment = u32::try_from(bald_args_pe_values::numbers::<false>(required()?)?.0)?
         }
-        "call-graph-ordering-file" => {
-            bald_args_parse_c::optimization::call_graph_file(required()?, &mut state.common, &mut state.optimization)?
-        }
+        "call-graph-ordering-file" => state.common.orders.coff.call_graph(value.unwrap_or_default()),
         "call-graph-profile-sort" => {
             state.optimization.args.call_graph_profile_sort = if boolean(value)? {
                 bald_call_graph_types::CallGraphProfileSort::Hfsort

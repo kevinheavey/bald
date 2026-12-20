@@ -6,6 +6,7 @@ use anyhow::{Result, bail};
 use bald_args_common::InputKind;
 use bald_args_diagnostics::{ColorMode, Diagnostics};
 use bald_args_parse_macho::dylib_versions::Target;
+use bald_args_pe_compat::MingwAction;
 use bald_args_pe_gnu::ScriptSearch;
 use bald_args_pe_options::slash;
 use bald_args_spelling::{canonical_option, scan::joined_emulation};
@@ -66,6 +67,7 @@ pub fn parse_options<'arg>(
     let mut mingw_rpath = None;
     let mut short_options = Vec::new();
     let mut mingw_xlink = Vec::new();
+    let mut versions = bald_args_pe_lld::versions::Versions::default();
     let reply =
         |request, coff| Ok(ControlFlow::Break(if coff { Reply::Coff(request) } else { Reply::Driver(request) }));
     let mut retry = None;
@@ -139,19 +141,13 @@ pub fn parse_options<'arg>(
         }
         let Some(option) = bald_driver_options::validate(driver, arg) else {
             let native_name = state.input.native_argv.separate_path_value(source).map_err(anyhow::Error::msg)?;
-            let arg = native_name.as_deref().unwrap_or(arg);
             if driver == Driver::Coff {
-                // lld-link's option table has no bare `-`: it names an input.
-                if arg == "-" || arg.starts_with('/') && std::path::Path::new(arg).is_file() {
-                    state.input.push_file(normalized.map_or(Cow::Borrowed(source), Cow::Owned));
-                    continue;
+                if bald_args_pe_lld::unmatched_coff_input(native_name.as_deref().unwrap_or(source), diagnostics)? {
+                    state.input.push_file(source);
                 }
-                if arg.starts_with('/') {
-                    bail!("unknown option {}", arg.split(':').next().unwrap_or(arg));
-                }
-                diagnostics.warn(format_args!("ignoring unknown argument '{arg}'"));
                 continue;
             }
+            let arg = native_name.as_deref().unwrap_or(arg);
             bail!("unknown argument: {arg}");
         };
         // ld64 -ySYMBOL and MinGW -OLEVEL use joined operands. A bare
@@ -205,21 +201,15 @@ pub fn parse_options<'arg>(
         };
         let arg = canonical.as_deref().unwrap_or(arg);
         // LLVM validates only the last occurrence of most valued options.
-        let slot = last_wins(arg).and_then(|grammar| bald_args_last_wins::slot(arg, grammar));
-        if let Some(slot) = slot {
-            state.last_wins.replace(slot);
-        }
+        let occurrence = state.last_wins.begin(arg, last_wins(arg));
         macro_rules! last_wins {
             ($result:expr) => {
                 match $result {
                     Ok(value) => value,
-                    Err(error) => match slot {
-                        Some(slot) => {
-                            state.last_wins.defer(slot, error.into());
-                            continue;
-                        }
-                        None => return Err(error.into()),
-                    },
+                    Err(error) => {
+                        occurrence.reject(&mut state.last_wins, error.into())?;
+                        continue;
+                    }
                 }
             };
         }
@@ -303,12 +293,14 @@ pub fn parse_options<'arg>(
             state.pe.use_lld_mingw();
             continue;
         }
-        if let Some(options) = bald_args_pe_compat::mingw_option(arg, pe_gnu, || argv.next(), &mut state.pe)? {
+        if let Some(action) = bald_args_pe_compat::mingw_action(arg, pe_gnu, || argv.next(), &mut state.pe)? {
             pe_flags.gnu_option(arg);
-            if driver == Driver::Mingw && arg.trim_start_matches('-').split('=').next() == Some("Xlink") {
-                mingw_xlink.extend(options);
-            } else {
-                last_wins!(bald_args_pe_lld::forward_options(options, &mut state, diagnostics, &mut pe_flags));
+            match action {
+                MingwAction::Handled => {}
+                MingwAction::Xlink(word) if driver == Driver::Mingw => mingw_xlink.push(word),
+                MingwAction::Translated(word) | MingwAction::Xlink(word) => {
+                    last_wins!(bald_args_pe_lld::forward_options([word], &mut state, diagnostics, &mut pe_flags));
+                }
             }
             continue;
         }
@@ -316,7 +308,7 @@ pub fn parse_options<'arg>(
         // dash starts an lld-link option only on an lld-link command line.
         if (matches!(driver, Driver::Native | Driver::Coff)
             || pe_gnu && (original_arg.starts_with('/') || state.pe.lld_link && state.pe.lld_mingw))
-            && last_wins!(slash::handle(original_arg, &mut state, diagnostics, &mut pe_flags))
+            && slash::handle(original_arg, &mut state, diagnostics, &mut pe_flags)?
         {
             continue;
         }
@@ -367,6 +359,9 @@ pub fn parse_options<'arg>(
             continue;
         }
         pe_flags.gnu_option(arg);
+        if driver == Driver::Mingw && versions.record(source, || argv.next(), &mut state)? {
+            continue;
+        }
         if pe_gnu && bald_args_pe_defaults::gnu::option(&mut state, arg, || argv.next())? {
             continue;
         }
@@ -473,11 +468,7 @@ pub fn parse_options<'arg>(
                 retry = Some((Some(argv.retry_expanded(expanded)), source));
                 continue;
             }
-            if let Some(slot) = slot {
-                state.last_wins.defer(slot, error);
-                continue;
-            }
-            return Err(error);
+            occurrence.reject(&mut state.last_wins, error)?;
         }
     }
     if empty_soname {
@@ -511,7 +502,12 @@ pub fn parse_options<'arg>(
     {
         return reply(request, false);
     }
-    bald_args_pe_lld::finish_xlink(mingw_xlink, &mut state, diagnostics, &mut pe_flags)?;
+    if driver == Driver::Mingw {
+        versions.apply(&mut state, diagnostics, &mut pe_flags)?;
+        // --pdb translates to /debug and /pdb before any forwarded options.
+        state.pe.debug = state.pe.pdb.is_some();
+        bald_args_pe_lld::finish_xlink(mingw_xlink, &mut state, diagnostics, &mut pe_flags)?;
+    }
     if pe_gnu && syntax {
         state.pe.include_glob.append(&mut state.elf_dynamic.args.undefined_glob);
     }
@@ -569,6 +565,12 @@ pub fn parse_options<'arg>(
     Ok(ControlFlow::Continue(state))
 }
 
+/// Order files are link inputs. Help and version requests never need them.
+pub fn finish_order_files(state: &mut ParseState<'_>) -> Result<()> {
+    bald_args_parse_c::optimization::finish_order(state)?;
+    bald_args_parse_macho::finish_order(&mut state.common, &mut state.macho)
+}
+
 /// An option word with non-UTF-8 bytes: joined `-L` takes them as a
 /// directory, as GNU ld and ld.lld do; no other option can.
 #[cold]
@@ -617,25 +619,11 @@ fn last_wins_grammar(
     } else {
         Some(Grammar::ElfLld)
     };
-    move |arg| default.map(|grammar| if arg.starts_with('/') { Grammar::Coff } else { grammar })
-}
-
-#[test]
-fn last_wins_preserves_driver_policy_for_slash_words() {
-    use bald_args_last_wins::Grammar::{Coff, ElfLld, MingwLld};
-    use bald_args_pe_gnu::ParserDriver as DriverMode;
-    for (selected, dash, slash) in [
-        (DriverMode::Coff { pe_emulation: false }, Some(Coff), Some(Coff)),
-        (DriverMode::Mingw, Some(MingwLld), Some(Coff)),
-        (DriverMode::Elf { bfd_semantics: false }, Some(ElfLld), Some(Coff)),
-        (DriverMode::Elf { bfd_semantics: true }, None, None),
-        (DriverMode::Macho { pe_emulation: true }, None, None),
-        (DriverMode::Gnu, None, None),
-        (DriverMode::Native, Some(ElfLld), Some(Coff)),
-    ] {
-        let grammar = last_wins_grammar(selected);
-        assert_eq!(grammar("--entry"), dash);
-        assert_eq!(grammar("/entry"), slash);
-        assert_eq!(grammar("-e"), dash);
+    // slash::handle owns COFF options, including -name:value. Joined
+    // --rsp-quoting= is a driver option even in lld-link mode.
+    move |arg| match default {
+        Some(Grammar::Coff) if !arg.starts_with("--") => None,
+        _ if arg.starts_with('/') => None,
+        _ => default,
     }
 }

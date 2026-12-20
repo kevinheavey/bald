@@ -140,8 +140,7 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // which is what -order_file does for every section.
         "-sectorder" => {
             let [_, _, file] = required_operands::<{ arity::SECTORDER }>(argv, name)?;
-            let names = crate::read_symbol_list(state.common, name, file, 17)?;
-            (macho.order_file.get_or_insert_default()).extend(names);
+            state.common.orders.macho_section(file);
         }
         // ld64.lld writes one LC_SUB_CLIENT per distinct name.
         "-allowable_client" => {
