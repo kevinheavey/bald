@@ -127,6 +127,17 @@ impl Name {
     pub fn from_ascii(text: Text) -> Option<Self> {
         text.is_ascii().then(|| Self(text))
     }
+    /// The common alphabet of mangled names. Recognize it and establish
+    /// ASCII in one pass. Hand other spellings back to the script grammar.
+    #[inline]
+    pub fn from_mangled(text: Text) -> Result<Self, Text> {
+        // Keep the byte checks branchless so this loop vectorizes.
+        let simple = text.iter().fold(true, |all, &byte| {
+            let letter = (byte | 0x20).wrapping_sub(b'a') < 26;
+            all & (letter | (byte.wrapping_sub(b'0') < 10) | (byte == b'_') | (byte == b'$') | (byte == b'.'))
+        });
+        if simple { Ok(Self(text)) } else { Err(text) }
+    }
     /// Hashing and matching use bytes directly, including for mapped names.
     #[inline]
     pub fn as_bytes(&self) -> &[u8] {

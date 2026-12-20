@@ -22,15 +22,6 @@ fn name_byte(byte: u8) -> bool {
     byte.is_ascii() && !super::GNU_PATTERN_SPECIAL[byte as usize] && !matches!(byte, b'"' | b'*' | b'?' | b'\\' | b']')
 }
 
-/// Whether every byte of `name` is one mangled names use, each a
-/// [`name_byte`]; checked without branches so that it vectorizes.
-fn mangled(name: &[u8]) -> bool {
-    name.iter().fold(true, |all, &byte| {
-        let letter = (byte | 0x20).wrapping_sub(b'a') < 26;
-        all & (letter | (byte.wrapping_sub(b'0') < 10) | (byte == b'_') | (byte == b'$') | (byte == b'.'))
-    })
-}
-
 /// `b[at..]` after any whitespace.
 fn skip(b: &[u8], mut at: usize) -> usize {
     while at < b.len() && space(b[at]) {
@@ -49,6 +40,7 @@ const RUN: usize = 256 << 10;
 type Globals = Vec<Pattern>;
 
 /// Read one exact name and advance past its semicolon.
+#[inline(always)]
 fn next_name(b: &[u8], cursor: &mut usize, end: usize, lld: bool, segment: &Arc<Segment>) -> Option<Pattern> {
     let at = skip(&b[..end], *cursor);
     if at >= end {
@@ -61,13 +53,18 @@ fn next_name(b: &[u8], cursor: &mut usize, end: usize, lld: bool, segment: &Arc<
     }
     let name = &b[at..stop];
     // GNU skips a leading digit as an invalid character.
-    if name.first().is_none_or(u8::is_ascii_digit)
-        || !(mangled(name) || name.iter().all(|&byte| name_byte(byte)) && Pattern::owned_is_exact(name, lld))
-    {
+    if name.first().is_none_or(u8::is_ascii_digit) {
         return None;
     }
+    let exact = match Name::from_mangled(Text::shared(segment, at, name.len())) {
+        Ok(exact) => exact,
+        Err(text) if name.iter().all(|&byte| name_byte(byte)) && Pattern::owned_is_exact(name, lld) => {
+            Name::from_ascii(text)?
+        }
+        Err(_) => return None,
+    };
     *cursor = semi + 1;
-    Name::from_ascii(Text::shared(segment, at, name.len())).map(Pattern::Exact)
+    Some(Pattern::Exact(exact))
 }
 
 /// The global and local patterns when the mapped script is an export list.
@@ -103,15 +100,13 @@ pub fn parse(script: &Segment, lld: bool) -> Option<(Globals, Vec<Pattern>)> {
     }
     // A caller may already be initializing a shared value. A Rayon pool
     // cannot be entered from a blocking section.
-    let parts = if rayon::in_blocking_section() {
-        1
-    } else {
-        bald_execution::parallelism().min(16).min((end - start) / RUN).max(1)
-    };
+    let workers = if rayon::in_blocking_section() { 1 } else { bald_execution::parallelism().clamp(1, 16) };
+    // Leave work for idle threads when runs differ in name count.
+    let parts = if workers == 1 { 1 } else { ((end - start) / RUN).clamp(1, 4 * workers) };
     // Cut after a semicolon near each even share: never inside a pair.
     let mut cuts = vec![start];
     for part in 1..parts {
-        let at = start + (end - start) * part / parts;
+        let at = start + (end - start) / parts * part;
         let cut = memchr::memchr(b';', &b[at..end]).map_or(end, |semi| at + semi + 1);
         if cut > *cuts.last()? && cut < end {
             cuts.push(cut);
@@ -128,15 +123,19 @@ pub fn parse(script: &Segment, lld: bool) -> Option<(Globals, Vec<Pattern>)> {
         }
         globals
     } else {
-        let pool = bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(runs.len())).ok()?;
+        let pool = bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(workers.min(runs.len()))).ok()?;
+        #[expect(clippy::disallowed_methods, reason = "root of the private export-list pool")]
+        let counts: Vec<_> = bald_par::Par::install(&pool, |par| par.iter(&runs).map(count).collect());
+        let mut offsets = Vec::with_capacity(counts.len() + 1);
+        offsets.push(0);
+        for count in counts {
+            offsets.push(offsets.last().unwrap() + count);
+        }
+        // Reserve on the calling thread so repeated parses can reuse
+        // storage across short-lived worker pools.
+        let mut globals = Vec::with_capacity(*offsets.last()?);
         #[expect(clippy::disallowed_methods, reason = "root of the private export-list pool")]
         bald_par::Par::install(&pool, |par| {
-            let counts: Vec<_> = par.iter(&runs).map(count).collect();
-            let mut offsets = Vec::with_capacity(counts.len() + 1);
-            offsets.push(0);
-            for count in counts {
-                offsets.push(offsets.last().unwrap() + count);
-            }
             let failed = AtomicBool::new(false);
             let jobs = par.into_iter(runs).enumerate().map(|(i, (mut at, end))| {
                 let segment = Arc::new(script.clone());
@@ -151,7 +150,7 @@ pub fn parse(script: &Segment, lld: bool) -> Option<(Globals, Vec<Pattern>)> {
                     })
                 })
             });
-            let globals = bald_parallel_write::runs::collect(jobs, |i| offsets[i]);
+            par.extend(&mut globals, bald_parallel_write::runs::iter(jobs, &|i| offsets[i]));
             (!failed.into_inner()).then_some(globals)
         })?
     };
@@ -163,7 +162,9 @@ mod tests {
     #[test]
     fn mangled_bytes_are_name_bytes() {
         for byte in 0..=255u8 {
-            if super::mangled(&[byte]) {
+            let mangled = super::Name::from_mangled((&[byte]).into()).is_ok();
+            assert_eq!(mangled, byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$' | b'.'));
+            if mangled {
                 assert!(super::name_byte(byte), "{byte:#x}");
                 assert!(bald_symbol_pattern::Pattern::owned_is_exact(&[byte], false));
                 assert!(bald_symbol_pattern::Pattern::owned_is_exact(&[byte], true));
