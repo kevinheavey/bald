@@ -54,11 +54,15 @@ tests continue to exercise the surrounding Rust interfaces.
 
 Run `scripts/check-validators-aeneas.sh /path/to/aeneas` with the same
 fork as the RELR suite. It checks [X28–X36](kani-compositions.md#what-can-survive-an-edit)
-and [X133–X136](../verification/aeneas/FieldDecode.lean)
+and [X133–X138](kani-compositions.md#what-can-survive-an-edit)
 on fresh translations of the validators. The proofs cover RELR tails,
 moved TLS templates, retired unwind rows, section gaps, jump forwarding
-and relocation fields. Both overflow modes require the theorem audits,
-clean evaluations and all [thirteen mutation checks](../scripts/validator-aeneas-mutations.tsv).
+and [relocation fields](../verification/aeneas/FieldDecode.lean).
+[SysV](../verification/aeneas/BucketSysv.lean) and
+[GNU](../verification/aeneas/BucketHeader.lean) lookup start with the actual
+table bytes and follow every link through the final coverage check in the
+two-symbol fixture. Both overflow modes require the theorem audits,
+clean evaluations and all [fifteen mutation checks](../scripts/validator-aeneas-mutations.tsv).
 
 ### WebAssembly sections and memory layout
 

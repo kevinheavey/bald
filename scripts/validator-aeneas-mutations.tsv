@@ -12,3 +12,5 @@ X133	fields.rs	let origin = place.wrapping_sub(addend as u64);	let origin = plac
 X134	fields.rs	ABS32 => u64::from(u32::from_le_bytes(field.try_into().ok()?)),	ABS32 => i32::from_le_bytes(field.try_into().ok()?) as u64,	some 2147483648	some 18446744071562067968
 X135	fields.rs	origin.wrapping_add(u64::from_le_bytes(field.try_into().ok()?))	u64::from_le_bytes(field.try_into().ok()?)	some 7	some 1
 X136	fields.rs	cursor <= start && end <= len	end <= len	some none	some (some (8,4,4,8))
+X137	hash.rs	if reached[1..].contains(&false) {	if reached[1..].iter().all(|&seen| !seen) {	some false	some true
+X138	hash.rs	long(&bloom[offset..]) & mask != mask	long(&bloom[offset..]) & mask == 0	some false	some true

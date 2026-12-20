@@ -61,7 +61,7 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 46)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 44)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases)["include"]
@@ -97,7 +97,7 @@ class Mutations(unittest.TestCase):
         project = runpy.run_path(str(root / "scripts/extract-aeneas-validators.py"))
         rows = project["catalog"]()
         names = [row["case"] for row in rows]
-        self.assertEqual(names, [f"X{i}" for i in (*range(28, 37), *range(133, 137))])
+        self.assertEqual(names, [f"X{i}" for i in (*range(28, 37), *range(133, 139))])
         self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
         clean = project["project"]()
         for row in rows:

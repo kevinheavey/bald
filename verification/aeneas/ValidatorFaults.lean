@@ -1,3 +1,4 @@
+import Buckets
 import History
 import Operands
 import Calls
@@ -101,3 +102,29 @@ def X136 : Option (Option (Nat × Nat × Nat × Nat)) :=
   match (fields.spans 8#usize 4#u64 4#usize 12#usize).match with
   | .ok pair => some (pair.map fun (g,f) => (g.start.val,g.end.val,f.start.val,f.end.val))
   | _ => none
+
+-- One bucket, fixed header and two one-byte symbol names. Keep these
+-- inputs separate from the proof of the wire representation.
+private def nameAt (i : Std.Usize) : Result (Slice Std.U8) :=
+  ok (.from [if i = 1#usize then 97#u8 else 99#u8] (by scalar_tac))
+
+def Validation.sysv (h a c : Std.U32) : Option Bool :=
+  let bytes : Slice Std.U8 := .from
+    ([1#u8,0#u8,0#u8,0#u8,3#u8,0#u8,0#u8,0#u8] ++ (core.num.U32.to_le_bytes h).val ++
+      [0#u8,0#u8,0#u8,0#u8] ++ (core.num.U32.to_le_bytes a).val ++ (core.num.U32.to_le_bytes c).val)
+    (by simp; scalar_tac)
+  accepted (buckets.check_sysv (BuiltinFn _ _) bytes 3#usize nameAt)
+
+def Validation.gnu (mask : Std.U64) (h a c : Std.U32) : Option Bool :=
+  let bytes : Slice Std.U8 := .from
+    ([1#u8,0#u8,0#u8,0#u8,1#u8,0#u8,0#u8,0#u8,1#u8,0#u8,0#u8,0#u8,6#u8,0#u8,0#u8,0#u8] ++
+      (core.num.U64.to_le_bytes mask).val ++ (core.num.U32.to_le_bytes h).val ++
+      (core.num.U32.to_le_bytes a).val ++ (core.num.U32.to_le_bytes c).val)
+    (by simp; scalar_tac)
+  accepted (buckets.check_gnu (BuiltinFn _ _) bytes ⟨1#usize,3#usize⟩ nameAt)
+
+-- Stop after the first row. The second must also be reachable.
+def X137 := Validation.sysv 1#u32 0#u32 0#u32
+
+-- Only the shared high probe is present.
+def X138 := Validation.gnu 16777216#u64 1#u32 177670#u32 177673#u32

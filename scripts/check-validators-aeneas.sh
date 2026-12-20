@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Recheck history and relocation field validators with production arithmetic in
+# Recheck ELF history, relocation field and lookup validators with production arithmetic in
 # both overflow modes. All writes, including mutations, stay in a temp dir.
 set -euo pipefail
 if (( $# != 1 )); then
@@ -68,7 +68,7 @@ check_fault() (
     # Reuse only the other unmodified generated crates. Never import
     # any proof about the clean translation of the changed Rust.
     shopt -s nullglob
-    for module in History Sections Calls Operands; do
+    for module in History Sections Calls Operands Buckets OverflowMode; do
         if [[ $module != "${crate^}" ]]; then
             ln -s "$baseline/$module."{olean*,ir*} .
         fi
@@ -99,7 +99,7 @@ check_fault() (
             proofs HistoryBounds
             proof=HistoryJump; target=approved ;;
         X133|X134|X135)
-            proofs FieldArithmetic FieldBytes
+            proofs FieldArithmetic FieldWords FieldBytes
             proof=FieldDecode
             case "$id" in
                 X133) target=pc32 ;;
@@ -109,6 +109,12 @@ check_fault() (
         X136)
             proofs HistoryBounds
             proof=FieldSpans; target=span ;;
+        X137)
+            proofs FieldWords BucketBytes BucketRead BucketData BucketVisit
+            proof=BucketFinish; target=sysvComplete ;;
+        X138)
+            proofs FieldWords BucketBytes BucketRead BucketData BucketProbes BucketAccess
+            proof=BucketStep; target=probesA ;;
         *) echo "Unexpected validator case $id" >&2; exit 1 ;;
     esac
     cp "$src/$proof.lean" .
@@ -132,13 +138,19 @@ check_mode() (
     translate sections
     translate calls
     translate operands
+    translate buckets
     proofs HistoryBounds HistoryTail HistoryOrigins HistoryTemplate HistorySlices HistoryPreserve \
         HistorySections HistoryRetired HistoryData HistoryJump HistoryRoute \
-        FieldArithmetic FieldBytes FieldDecode FieldObserved FieldSpans
+        FieldArithmetic FieldWords FieldBytes FieldDecode FieldObserved FieldSpans \
+        OverflowMode BucketBytes BucketRead BucketData BucketVisit BucketFinish BucketReach \
+        BucketIterator BucketDimensions BucketOuter BucketSysv BucketAccess BucketProbes \
+        BucketStep BucketWalk BucketStart BucketEnumerate BucketImage BucketSize BucketHeader
     for theorem in suffix admission checked provenance smallTail outside byteEq ranges preserved \
         gap seen first explained retiredOrigin inactive retainedAt Jump.target Jump.approved \
         Jump.route Jump.forwarding Field.pc32 Field.abs32 Field.full64 Field.pcPayload \
-        Field.absPayload Field.fullPayload Field.afterCall Field.span Field.partition Field.twoFields; do
+        Field.absPayload Field.fullPayload Field.afterCall Field.span Field.partition Field.twoFields \
+        Bucket.splitCells Bucket.reach Bucket.singleBucket Bucket.sysvTable Bucket.bothProbes \
+        Bucket.fullChain Bucket.visitAll Bucket.oneHead Bucket.nineWords Bucket.gnuTable; do
         grep -Fxq "'Evidence.$theorem' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log || {
             echo "Missing or unexpected axiom report for $theorem ($mode)" >&2
             exit 1

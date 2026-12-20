@@ -1,6 +1,6 @@
 import ValidatorFaults
 
-/-! Concrete boundary cases for the relocation field checks. -/
+/-! Concrete boundary cases for relocation fields and ELF lookup. -/
 open Aeneas Aeneas.Std Result operands
 
 -- Endpoints that used to have separate bounded coverage goals.
@@ -14,3 +14,14 @@ open Aeneas Aeneas.Std Result operands
 #guard Validation.address 2#u32 0#u64 0#i64 (core.num.U32.to_le_bytes 2147483648#u32) == some 18446744071562067968
 #guard Validation.address 24#u32 18446744073709551615#u64 0#i64 (core.num.U64.to_le_bytes 1#u64) == some 0
 #guard Validation.found (fields.spans 4#usize 4#u64 8#usize 12#usize) == some true
+
+#guard Validation.sysv 1#u32 2#u32 0#u32 == some true
+#guard Validation.sysv 2#u32 0#u32 1#u32 == some true
+#guard Validation.sysv 1#u32 2#u32 1#u32 == some false
+#guard Validation.sysv 4294967295#u32 2#u32 0#u32 == some false
+#guard Validation.gnu 16777536#u64 1#u32 177670#u32 177673#u32 == some true
+#guard Validation.gnu 18446744073709551615#u64 1#u32 177670#u32 177673#u32 == some true
+#guard Validation.gnu 0#u64 1#u32 177670#u32 177673#u32 == some false
+#guard Validation.gnu 16777536#u64 2#u32 177670#u32 177673#u32 == some false
+#guard Validation.gnu 16777536#u64 1#u32 177671#u32 177673#u32 == some false
+#guard Validation.gnu 16777536#u64 1#u32 177670#u32 177672#u32 == some false

@@ -272,7 +272,6 @@ segment_sizes_reserve_space_but_section_headers_hide_private_tails = 25
 signature_history_preserves_demand_and_unrelated_variants = 5
 stack_option_reaches_the_encoded_note_without_input_properties = 5
 string_reservation_and_signing_follow_indirect_symbols = 55
-sysv_single_bucket_reaches_both_rows_exactly_once = 10
 unplaced_symbol_cannot_contribute_a_function_or_boundary = 10
 version_memo_cannot_change_a_rewritten_symtab_binding = 10
 

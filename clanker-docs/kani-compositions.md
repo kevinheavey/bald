@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 46 harnesses with 238 goals. Native
+goals. The current Kani catalog covers 44 harnesses with 234 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -932,10 +932,19 @@ run. The two-field result includes adjacent fields and empty tails.
 The full caller, instruction parser and symbol resolution remain outside
 these proofs.
 
-[X137–X138](../crates/bald-validate-elf/src/hash.rs) check one bucket with
-two symbols under arbitrary SysV links or GNU chains and bloom bits, with
-an unwind bound of six. The mutations allow a missing SysV row or one
-missing GNU bloom probe.
+[X137](../verification/aeneas/BucketSysv.lean) and
+[X138](../verification/aeneas/BucketHeader.lean) run in the same suite.
+They translate the complete [lookup validator](../crates/bald-validate-elf/src/hash.rs).
+Each proof starts with one bucket, fixed header fields and the symbol names
+`a` and `c`. The three u32 words for the head and links vary independently.
+SysV accepts exactly the two orders that visit both rows once and stop
+at zero. GNU additionally varies every bit of the 64-bit bloom word.
+The low probes at bits 6 and 8 and their shared probe at bit 24 are all
+required. Both chain words must match, with the terminal bit set only
+on the second. The [two edits](../scripts/validator-aeneas-mutations.tsv)
+admit a missing SysV row or an incomplete GNU probe pair.
+[Native tests](../crates/bald-validate-elf/tests/hash.rs) exercise more
+than one bucket, a later first row and the order of name lookups.
 
 ## Historical linker decisions across formats
 
@@ -1473,7 +1482,7 @@ python3 scripts/kani.py bald-elf-replace-imports-kept
 cargo test --locked -p bald-gc-closure --test closure
 python3 scripts/kani.py bald-dynamic bald-layout-veneer bald-pdb-msf
 scripts/check-validators-aeneas.sh /path/to/aeneas
-cargo test --locked -p bald-validate-history -p bald-validate-placement
+cargo test --locked -p bald-validate-history -p bald-validate-placement -p bald-validate-got -p bald-validate-elf
 python3 scripts/check-composition-faults.py --check
 python3 scripts/check-composition-faults.py
 cargo test --locked -p bald-layout-dyn-info -p bald-dynamic --lib

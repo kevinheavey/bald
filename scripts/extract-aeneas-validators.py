@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "crates/bald-validate-history/src"
 CATALOG = ROOT / "scripts/validator-aeneas-mutations.tsv"
-CASES = [f"X{i}" for i in (*range(28, 37), *range(133, 137))]
+CASES = [f"X{i}" for i in (*range(28, 37), *range(133, 139))]
 
 
 def catalog():
@@ -38,7 +38,8 @@ def project(edit=None):
     got = ROOT / "crates/bald-validate-got/src"
 
     def read(file):
-        path = got if file == "fields.rs" else SRC
+        paths = {"fields.rs": got, "hash.rs": ROOT / "crates/bald-validate-elf/src"}
+        path = paths.get(file, SRC)
         source = (path / file).read_text()
         if edit and edit["file"] == file:
             if source.count(edit["before"]) != 1:
@@ -100,7 +101,10 @@ def project(edit=None):
     operands += module("fields", "use std::ops::Range;\n" + constants(fields)
                        + item(fields, "pub fn width(") + item(fields, "fn decode(")
                        + item(fields, "fn spans("))
-    return {"history": ranges, "sections": sections, "calls": calls, "operands": operands}
+    return {
+        "history": ranges, "sections": sections, "calls": calls,
+        "operands": operands, "buckets": read("hash.rs"),
+    }
 
 
 def main():
