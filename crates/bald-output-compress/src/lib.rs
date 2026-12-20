@@ -164,10 +164,10 @@ pub fn compress_sections<'link>(
             let scratch = assemble(par, files, resolution, layout, osec, output_section, jobs, is_merge)?;
             // Fixed shard boundaries and a fixed level keep the stream, and so
             // the whole link, byte-identical across runs and thread counts.
-            let stream = if scheme == bald_args_elf::DebugCompress::Zstd {
-                compression.zstd(par, &scratch)
+            let mut parts = if scheme == bald_args_elf::DebugCompress::Zstd {
+                compression.zstd_parts(par, &scratch)
             } else {
-                compression.zlib(par, &scratch, bald_debug_compress::ZLIB_LEVEL)
+                compression.zlib_parts(par, &scratch, bald_debug_compress::ZLIB_LEVEL)
             };
             let chdr = Chdr {
                 ch_type,
@@ -176,25 +176,25 @@ pub fn compress_sections<'link>(
                 ch_addralign: osec.align, // ORIGINAL alignment
             };
             let arch = layout.relocation.arch;
-            let mut blob = Vec::with_capacity(24 + stream.len());
+            let mut header = Vec::with_capacity(24);
             if arch.is_32bit() {
                 // Elf32_Chdr: type, size and alignment words, no padding.
                 for word in [ch_type, osec.size as u32, osec.align as u32] {
-                    blob.extend_from_slice(&word.to_le_bytes());
+                    header.extend_from_slice(&word.to_le_bytes());
                 }
             } else {
-                blob.extend_from_slice(bytemuck::bytes_of(&chdr));
+                header.extend_from_slice(bytemuck::bytes_of(&chdr));
             }
             if arch.big_endian() {
                 let class = bald_elf_byteorder::Class::of(arch.is_32bit());
-                bald_elf_byteorder::swap_records(par, &mut blob, class.chdr);
+                bald_elf_byteorder::swap_records(par, &mut header, class.chdr);
             }
-            blob.extend_from_slice(&stream);
+            parts.insert(0, header);
+            let blob = DebugBlob { section: output_section, parts };
             // GNU ld's rule: keep it only if it shrank. A section that would
             // grow stays raw (no flag), so its normal copy jobs still run in
             // `write`.
-            (u64::try_from(blob.len()).expect("buffer length fits u64") < osec.size)
-                .then_some(DebugBlob { section: output_section, bytes: blob })
+            (blob.size() < osec.size).then_some(blob)
         })
         .collect();
     let blobs: Vec<DebugBlob> = blobs.into_iter().flatten().collect();
@@ -298,7 +298,7 @@ pub fn apply_compressed_sections(
             .internal_context("internal error: compressed blob references missing output section")?;
         osec.flags |= SHF_COMPRESSED;
         osec.align = alignment.0;
-        osec.size = u64::try_from(blob.bytes.len()).expect("buffer length fits u64");
+        osec.size = blob.size();
     }
     // Phase 3: re-flow the non-alloc file-offset suffix, mirroring the layout
     // pass. The first non-alloc section's offset is unchanged (nothing before

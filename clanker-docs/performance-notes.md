@@ -204,6 +204,44 @@ fixtures matched for GNU and LLD with uncompressed, zlib and zstd
 sections on x86-64, x32, i386, AArch64, RISC-V 64 and big-endian
 PowerPC64. Both codecs decoded to the raw relocated bytes.
 
+### Writing compressed shards into the ELF image (Ryzen 9 7950X3D, 2026-12-21)
+
+A final link used to concatenate the compressed shards, copy the
+stream into a buffer with the ELF compression header, then copy
+that buffer into the output. Keep the 256 KiB input boundaries and
+write each shard directly to its place after the header. Zlib's
+first and last pieces include the stream header and combined
+Adler-32 trailer. Zstd keeps one frame per piece. The incremental
+cache still returns an owned stream because records can be shared.
+It too avoids the copy to attach the ELF header.
+
+Same host and method as above, including the relocation reservation.
+Each Mold run adds debug compression to the original input capture.
+Four balanced pairs per row. All outputs agreed byte for byte.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Kernel, zlib | 1,498 | 1,379 | -8.8% |
+| Kernel, zlib, two workers | 2,987 | 2,825 | -6.1% |
+| Kernel, zstd | 1,714 | 1,547 | -8.9% |
+| Kernel, zlib, no retained relocations | 1,177 | 1,002 | -14.8% |
+| Mold, zlib | 513 | 410 | -19.0% |
+| Mold, zlib, retained relocations | 553 | 496 | -10.7% |
+| Mold, zstd, retained relocations | 833 | 767 | -7.4% |
+
+In two separate profile pairs the compression phase fell from
+468 to 324 ms on the full kernel and from
+324 to 270 ms on Mold with zlib and retained
+relocations. Both codecs also matched the earlier linker on the
+six targets above, including compressed sections with multiple
+contributors and alignment gaps.
+
+Six of the seven comparisons cleared the 1% threshold on both clocks
+after Holm correction across the seven rows and both directions.
+Treat the kernel zstd result as descriptive. In two further no-fork
+pairs, median peak RSS fell from 3,316 to 2,893 MiB on the full kernel
+and from 2,817 to 2,718 MiB on Mold with zlib and retained relocations.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |

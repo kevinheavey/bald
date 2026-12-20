@@ -262,12 +262,14 @@ pub fn write(
 }
 
 fn write_debug_blobs(out: &mut [u8], outsecs: &[OutputSection], debug_blobs: &[DebugBlob]) {
-    // Compressed .debug_* sections: their SHF_COMPRESSED blob (Chdr +
-    // zlib stream) was assembled before the write; drop it in verbatim. The
-    // section carries no copy jobs, so this is the only writer of its bytes.
+    // No copy jobs target compressed sections. Join the header and
+    // compressed shards directly in the output, in stream order.
     for blob in debug_blobs {
-        let off = outsecs[blob.section].offset.get() as usize;
-        copy_bytes(&mut out[off..off + blob.bytes.len()], &blob.bytes);
+        let mut off = outsecs[blob.section].offset.get() as usize;
+        for part in &blob.parts {
+            copy_bytes(&mut out[off..off + part.len()], part);
+            off += part.len();
+        }
     }
 }
 

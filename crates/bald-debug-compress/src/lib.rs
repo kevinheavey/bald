@@ -33,33 +33,48 @@ pub const ZLIB_LEVEL: u8 = 1;
 
 /// A zlib stream (RFC 1950) of `data` at deflate `level`.
 pub fn zlib(par: &bald_par::Par, data: &[u8], level: u8) -> Vec<u8> {
-    if level == 0 && data.len() <= SHARD {
-        // One final stored shard needs neither worker dispatch nor a second buffer.
-        let mut out = Vec::with_capacity(stored::finished_size(data.len()) + 6);
+    if data.len() <= SHARD {
+        let capacity = if level == 0 { stored::finished_size(data.len()) } else { data.len() / 2 + 64 };
+        let mut out = Vec::with_capacity(capacity + 6);
         out.extend_from_slice(&zlib_header(level));
-        raw_deflate_into(data, level, true, &mut out);
+        if data.is_empty() && level != 0 {
+            // Final fixed-Huffman block containing only end-of-block (256).
+            out.extend_from_slice(&[3, 0]);
+        } else {
+            raw_deflate_into(data, level, true, &mut out);
+        }
         out.extend_from_slice(&adler2::adler32_slice(data).to_be_bytes());
+        out.shrink_to_fit();
         return out;
     }
-    let shards: Vec<&[u8]> = data.chunks(SHARD).collect();
-    let last = shards.len().saturating_sub(1);
-    let pieces: Vec<(Vec<u8>, u32)> = par
-        .iter(&shards)
+    zlib_parts(par, data, level).concat()
+}
+
+// A multi-shard stream can go straight from the workers to the final image.
+// Include the wrapper in the first and last shards.
+fn zlib_parts(par: &bald_par::Par, data: &[u8], level: u8) -> Vec<Vec<u8>> {
+    debug_assert!(data.len() > SHARD);
+    let count = data.len().div_ceil(SHARD);
+    let pieces: Vec<_> = par
+        .chunks(data, SHARD)
         .enumerate()
-        .map(|(i, shard)| (raw_deflate(shard, level, i == last), adler2::adler32_slice(shard)))
+        .map(|(i, shard)| {
+            let mut part = Vec::with_capacity(shard.len() / 2 + 70);
+            if i == 0 {
+                part.extend_from_slice(&zlib_header(level));
+            }
+            raw_deflate_into(shard, level, i + 1 == count, &mut part);
+            (part, adler2::adler32_slice(shard))
+        })
         .collect();
-    let mut out = Vec::with_capacity(pieces.iter().map(|(p, _)| p.len()).sum::<usize>() + 6);
-    out.extend_from_slice(&zlib_header(level));
-    if pieces.is_empty() {
-        out.extend_from_slice(&raw_deflate(&[], level, true));
-    }
     let mut adler = 1u32;
-    for ((piece, shard_adler), shard) in pieces.iter().zip(&shards) {
-        out.extend_from_slice(piece);
-        adler = adler32_combine(adler, *shard_adler, shard.len());
+    let mut parts = Vec::with_capacity(count);
+    for ((part, shard_adler), shard) in pieces.into_iter().zip(data.chunks(SHARD)) {
+        adler = adler32_combine(adler, shard_adler, shard.len());
+        parts.push(part);
     }
-    out.extend_from_slice(&adler.to_be_bytes());
-    out
+    parts.last_mut().unwrap().extend_from_slice(&adler.to_be_bytes());
+    parts
 }
 
 /// A zstd stream of `data`: one frame per shard, at ruzstd's fastest level.
@@ -72,8 +87,11 @@ pub fn zstd(par: &bald_par::Par, data: &[u8]) -> Vec<u8> {
         frame.shrink_to_fit();
         return frame;
     }
-    let frames: Vec<Vec<u8>> = par.chunks(data, SHARD).map(compress_frame).collect();
-    frames.concat()
+    zstd_parts(par, data).concat()
+}
+
+fn zstd_parts(par: &bald_par::Par, data: &[u8]) -> Vec<Vec<u8>> {
+    par.chunks(data, SHARD).map(compress_frame).collect()
 }
 
 fn compress_frame(shard: &[u8]) -> Vec<u8> {
@@ -87,18 +105,6 @@ fn compress_frame(shard: &[u8]) -> Vec<u8> {
 
 /// Raw deflate of one shard: a sync flush leaves it byte-aligned with no
 /// final block, so the next shard's blocks may follow it directly.
-fn raw_deflate(shard: &[u8], level: u8, finish: bool) -> Vec<u8> {
-    if shard.is_empty() && finish && level != 0 {
-        // Final fixed-Huffman block containing only end-of-block (256),
-        // padded to the next byte. Match miniz without initializing its
-        // dictionary/Huffman state for an empty stream.
-        return vec![3, 0];
-    }
-    let mut out = Vec::with_capacity(shard.len() / 2 + 64);
-    raw_deflate_into(shard, level, finish, &mut out);
-    out
-}
-
 fn raw_deflate_into(shard: &[u8], level: u8, finish: bool, out: &mut Vec<u8>) {
     if level == 0 {
         stored::encode_into(shard, finish, out);

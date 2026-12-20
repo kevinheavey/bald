@@ -19,7 +19,13 @@ use std::num::{NonZeroU32, NonZeroU64};
 /// Compressed contents and the output section that owns them.
 pub struct DebugBlob {
     pub section: OutputSectionId,
-    pub bytes: Vec<u8>,
+    /// ELF compression header followed by the codec's ordered stream.
+    pub parts: Vec<Vec<u8>>,
+}
+impl DebugBlob {
+    pub fn size(&self) -> u64 {
+        self.parts.iter().map(|bytes| bytes.len() as u64).sum()
+    }
 }
 const _: [(); std::mem::size_of::<(OutputSectionId, Vec<u8>)>()] = [(); std::mem::size_of::<DebugBlob>()];
 #[derive(Clone, Copy)]
