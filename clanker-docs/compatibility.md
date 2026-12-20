@@ -962,9 +962,8 @@ IR input that no plugin claims. Plugins are never ignored silently:
   map goes at the end of `.rdata` and the redirection metadata in `.a64xrm`.
   An ARM64EC object never chooses the machine: without `/machine:arm64ec`
   the link fails, in Bald's own wording. Refused until later stages:
-  `/machine:arm64x`, delay-loaded DLLs, imports through an import
-  library's `.idata$N` sections (rather than short imports), LTO and
-  incremental patches. Unlike lld-link, the
+  `/machine:arm64x`, imports through an import library's `.idata$N`
+  sections (rather than short imports), LTO and incremental patches. Unlike lld-link, the
   code map, linker tables and directory merges that land in a code section
   (`/merge:.rdata=CODE`) follow its code rather than lead it. ARM64 objects
   share the EC objects' symbol namespace (lld-link keeps a native one), so
@@ -1035,6 +1034,15 @@ IR input that no plugin claims. Plugins are never ignored silently:
   `.rdata` holds an ARM64EC image's local imports, then its code map, then
   its pseudo-relocations, as lld-link's does (lld-link writes its MinGW
   constructor lists twice there; Bald once).
+- ARM64EC delay-loaded imports (stage 6): a delay-loaded DLL's imports get
+  x64 load thunks and an x64 tail merge (with its x64 unwind records, among
+  `.pdata`'s x64 ones), after the x64 import thunks, and the same ARM64EC
+  and check thunks as other imports, through the delay-load IAT
+  (`__imp_aux_f`) and auxiliary entries (`__imp_f`) of their own, which
+  follow the auxiliary IAT on a page of their own; their copy and the tail
+  merge's unwind information go in `.rdata`, as lld-link puts them. The CHPE
+  metadata names the delay-load auxiliary table and its copy, and
+  `__delayLoadHelper2` may be `#__delayLoadHelper2`.
 - Timestamps default to zero in every PE driver.
 - `--use-nul-prefixed-import-tables` is ignored. The non-default
   `--[no-]leading-underscore` is refused.

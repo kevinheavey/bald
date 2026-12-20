@@ -1,9 +1,12 @@
 //! An ARM64EC image's imports (`bald_pe_arm64ec_imports`), laid out as
 //! lld-link 23 lays them out. The import address tables start `.rdata`
 //! (reserved before anything else is, `bald_pe_write_prepare`) and the
-//! auxiliary ones end it; their copy follows `.idata`. Each function import's
-//! ARM64EC and check thunks follow the ARM64EC code `.text` holds itself,
-//! ahead of what merged into it; its x64 thunk follows the x64 code.
+//! auxiliary ones end it; their copy follows `.idata`. A delay-loaded
+//! import's auxiliary entries follow those, on a page of their own, and
+//! their copy is in `.rdata`. Each function import's ARM64EC and check
+//! thunks follow the ARM64EC code `.text` holds itself, ahead of what merged
+//! into it; its x64 thunk follows the x64 code, and the delay-load code
+//! follows the x64 thunks.
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
@@ -21,6 +24,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// `.idata` when the directories merge (lld-link's `.idata$9`, `.idata$a`).
 const AUX_IAT: &[u8] = b".idata$9";
 const AUX_COPY: &[u8] = b".idata$a";
+/// The delay-loaded imports' auxiliary tables, after the others.
+const AUX_DELAY_IAT: &[u8] = b".didat$9";
 const X64_THUNK: u64 = 6;
 const X64_ALIGNMENT: u64 = 16;
 const AUX_THUNK: u64 = 12;
@@ -47,18 +52,30 @@ struct Thunk {
 struct Import {
     name: BString,
     code: bool,
-    /// Its entry's offset in each of the tables.
-    slot: u64,
+    /// Whether it is delay-loaded.
+    delay: bool,
+    /// Its entry's offset in its tables (past a delay-loaded DLL's module
+    /// handles).
+    aux_slot: u64,
+}
+
+/// One kind of import's tables: the address table (output section and
+/// offset there), the auxiliary one, its copy, and their size.
+struct Tables {
+    iat: (OutputSectionId, u64),
+    aux: OutputSectionId,
+    copy: (OutputSectionId, u64),
+    size: u64,
 }
 
 pub struct Imports {
     imports: Vec<Import>,
-    rdata: OutputSectionId,
-    iat_size: u64,
-    aux: OutputSectionId,
-    copy: OutputSectionId,
+    regular: Option<Tables>,
+    delay: Option<Tables>,
     text: OutputSectionId,
     thunks: Vec<Thunk>,
+    /// The delay-load code in `.text`: its offset and size.
+    delay_code: Option<(u64, u64)>,
     /// Each function import's exit thunk, by name.
     exits: FxHashMap<usize, BString>,
 }
@@ -81,6 +98,8 @@ struct TextLayout {
     /// How far the x64 code moves.
     x64_shift: u64,
     size: u64,
+    /// The delay-load code's offset and size.
+    delay: Option<(u64, u64)>,
 }
 
 impl TextLayout {
@@ -107,23 +126,28 @@ impl Imports {
                 && !matches!(prepared.idata_section, Some(bald_pe_write_prepare::IdataSection::Mixed(_))),
             bald_error::unsupported("an ARM64EC image cannot import through an import library's .idata sections")
         );
-        ensure!(
-            prepared.delay_layout.is_none(),
-            bald_error::unsupported("an ARM64EC image that delay-loads DLLs is not supported yet")
-        );
         let names = std::mem::take(&mut prepared.thunk_syms);
         let plan = &prepared.idata_plan;
-        if plan.iat_size == 0 {
+        let delay_plan = &prepared.delay_plan;
+        // A delay-loaded DLL's address table follows the module handles.
+        let modules = delay_plan.dlls.len() as u64 * 8;
+        if plan.iat_size == 0 && prepared.delay_layout.is_none() {
             return Ok(None);
         }
         let mut seen = FxHashSet::default();
         let imports: Vec<Import> = (library.iter())
             .filter_map(|import| {
-                let &slot = plan.slot_off.get(&import.name)?;
+                let (slot, delay) = match plan.slot_off.get(&import.name) {
+                    Some(&slot) => (slot, false),
+                    None if prepared.delay_layout.is_some() => (*delay_plan.slots.get(&import.name)?, true),
+                    None => return None,
+                };
+                let aux_slot = if delay { slot - modules } else { slot };
                 seen.insert(import.name.as_slice()).then(|| Import {
                     name: import.name.clone(),
                     code: import.import_type == CODE,
-                    slot,
+                    delay,
+                    aux_slot,
                 })
             })
             .collect();
@@ -154,30 +178,82 @@ impl Imports {
             .filter_map(|(at, import)| Some((at, BString::from(*exits.get(import.name.as_slice())?))))
             .collect();
         let iat_size = plan.iat_size;
-        let rdata = *prepared.out_index.get(b".rdata".as_slice()).context("ARM64EC import tables lost .rdata")?;
+        let delay_size = prepared.delay_plan.writable_size - modules;
+        let rdata = match prepared.out_index.get(b".rdata".as_slice()) {
+            Some(&rdata) => rdata,
+            None => bald_pe_write_prepare::reserve_rdata(prepared, 0)?.0,
+        };
         let text = text_section(prepared);
-        place_thunks(objects, prepared, padded, text, &mut thunks)?;
+        // The delay-load code goes after the x64 thunks: placed with them.
+        let delay_code = prepared.delay_layout.filter(|layout| layout.text == text);
+        let delay_code = delay_code.map(|layout| (layout.text_off, prepared.delay_plan.text_size));
+        let delay_code = place_thunks(objects, prepared, padded, text, &mut thunks, delay_code)?;
+        if let (Some(layout), Some((offset, _))) = (&mut prepared.delay_layout, delay_code) {
+            layout.text_off = offset;
+        }
+        let section = |prepared: &mut Prepared<'_>, name: &'static [u8], align: u64, size: u64| {
+            let id = OutputSectionId::from_usize_unchecked(prepared.outsecs.len());
+            prepared.outsecs.push(OutSec::unplaced(name, 0x4000_0040, align, size, true));
+            if !prepared.reserves.is_empty() {
+                prepared.reserves.push((0, 0));
+            }
+            id
+        };
         // The auxiliary tables end `.rdata`, a page of their own; their copy
         // follows `.idata`, as lld-link merges them.
-        let aux = OutputSectionId::from_usize_unchecked(prepared.outsecs.len());
-        prepared.outsecs.push(OutSec::unplaced(AUX_IAT, 0x4000_0040, RANGE_ALIGNMENT, iat_size, true));
-        let copy = OutputSectionId::from_usize_unchecked(prepared.outsecs.len());
-        prepared.outsecs.push(OutSec::unplaced(AUX_COPY, 0x4000_0040, 8, iat_size, true));
-        if !prepared.reserves.is_empty() {
-            prepared.reserves.extend([(0, 0), (0, 0)]);
-        }
-        let idata = prepared.deferred_merges.iter().position(|&(from, _)| from == b".idata");
-        let copy_rule = idata.map_or((AUX_COPY, b".idata".as_slice()), |at| (AUX_COPY, prepared.deferred_merges[at].1));
-        prepared.deferred_merges.insert(idata.map_or(prepared.deferred_merges.len(), |at| at + 1), copy_rule);
-        prepared.deferred_merges.push((AUX_IAT, b".rdata"));
-        Ok(Some(Self { imports, rdata, iat_size, aux, copy, text, thunks, exits }))
+        let regular = (iat_size != 0).then(|| {
+            let aux = section(prepared, AUX_IAT, RANGE_ALIGNMENT, iat_size);
+            let copy = section(prepared, AUX_COPY, 8, iat_size);
+            let idata = prepared.deferred_merges.iter().position(|&(from, _)| from == b".idata");
+            let copy_rule =
+                idata.map_or((AUX_COPY, b".idata".as_slice()), |at| (AUX_COPY, prepared.deferred_merges[at].1));
+            prepared.deferred_merges.insert(idata.map_or(prepared.deferred_merges.len(), |at| at + 1), copy_rule);
+            prepared.deferred_merges.push((AUX_IAT, b".rdata"));
+            Tables { iat: (rdata, 0), aux, copy: (copy, 0), size: iat_size }
+        });
+        // The delay-loaded imports' come after them; their copy is in `.rdata`.
+        let delay = match prepared.delay_layout {
+            Some(layout) => {
+                let aux = section(prepared, AUX_DELAY_IAT, RANGE_ALIGNMENT, delay_size);
+                prepared.deferred_merges.push((AUX_DELAY_IAT, b".rdata"));
+                let copy = &mut prepared.outsecs[rdata.index()];
+                let offset = copy.size.next_multiple_of(8);
+                (copy.size, copy.align, copy.has_raw, copy.initialized_size) =
+                    (offset + delay_size, copy.align.max(8), true, None);
+                // The delay-load code's unwind information follows, in
+                // `.rdata` too, rather than in `.xdata` (lld-link's order).
+                let unwind = prepared.delay_plan.unwind_size();
+                if unwind != 0 && layout.xdata != rdata {
+                    let xdata = &mut prepared.outsecs[layout.xdata.index()];
+                    if layout.xdata_off + unwind == xdata.size {
+                        xdata.size = layout.xdata_off;
+                    }
+                    let copy = &mut prepared.outsecs[rdata.index()];
+                    let at = copy.size.next_multiple_of(4);
+                    copy.size = at + unwind;
+                    let moved = prepared.delay_layout.as_mut().expect("a delay-load layout");
+                    (moved.xdata, moved.xdata_off) = (rdata, at);
+                }
+                let iat = (layout.writable, layout.writable_off + modules);
+                Some(Tables { iat, aux, copy: (rdata, offset), size: delay_size })
+            }
+            None => None,
+        };
+        Ok(Some(Self { imports, regular, delay, text, thunks, delay_code, exits }))
+    }
+
+    fn tables(&self, import: &Import) -> &Tables {
+        let tables = if import.delay { &self.delay } else { &self.regular };
+        tables.as_ref().expect("an import's tables")
     }
 
     /// The thunks' code-map items: (output, offset, size, range).
     pub fn items(&self) -> impl Iterator<Item = (OutputSectionId, u64, u64, Range)> + '_ {
-        self.thunks.iter().map(|thunk| {
-            (self.text, thunk.off, thunk.size, if thunk.kind == Kind::X64 { Range::Amd64 } else { Range::Arm64Ec })
-        })
+        (self.thunks.iter())
+            .map(|thunk| {
+                (self.text, thunk.off, thunk.size, if thunk.kind == Kind::X64 { Range::Amd64 } else { Range::Arm64Ec })
+            })
+            .chain(self.delay_code.map(|(offset, size)| (self.text, offset, size, Range::Amd64)))
     }
 
     fn rva(prepared: &Prepared<'_>, out: OutputSectionId) -> u64 {
@@ -187,12 +263,15 @@ impl Imports {
     /// Each import's entry in the regular tables, the auxiliary ones and
     /// their copy.
     fn entries(&self, prepared: &Prepared<'_>, import: &Import) -> [u64; 3] {
-        [self.rdata, self.aux, self.copy].map(|out| Self::rva(prepared, out) + import.slot)
+        let tables = self.tables(import);
+        [tables.iat, (tables.aux, 0), tables.copy]
+            .map(|(out, offset)| Self::rva(prepared, out) + offset + import.aux_slot)
     }
 
     /// The import directory's entries: the import table and address tables.
-    pub fn iat_directory(&self, prepared: &Prepared<'_>) -> [u64; 2] {
-        [Self::rva(prepared, self.rdata), self.iat_size.next_multiple_of(RANGE_ALIGNMENT)]
+    pub fn iat_directory(&self, prepared: &Prepared<'_>) -> Option<[u64; 2]> {
+        let regular = self.regular.as_ref()?;
+        Some([Self::rva(prepared, regular.iat.0), regular.size.next_multiple_of(RANGE_ALIGNMENT)])
     }
 
     /// The addresses the imports' names have (`bald_pe_arm64ec_imports`).
@@ -212,8 +291,11 @@ impl Imports {
         }
         let text = Self::rva(prepared, self.text);
         // The auxiliary tables' entries, terminators too, are chunks of their own.
-        let mut chunks: Vec<(u64, u64)> = (0..self.iat_size / 8)
-            .flat_map(|at| [self.aux, self.copy].map(|out| (Self::rva(prepared, out) + at * 8, 8)))
+        let mut chunks: Vec<(u64, u64)> = (self.regular.iter().chain(&self.delay))
+            .flat_map(|tables| {
+                let [aux, copy] = [Self::rva(prepared, tables.aux), Self::rva(prepared, tables.copy.0) + tables.copy.1];
+                (0..tables.size / 8).flat_map(move |at| [(aux + at * 8, 8), (copy + at * 8, 8)])
+            })
             .collect();
         for thunk in &self.thunks {
             chunks.push((text + thunk.off, thunk.size));
@@ -230,11 +312,17 @@ impl Imports {
 
     /// The CHPE metadata's auxiliary tables.
     pub fn define<'a>(&self, prepared: &Prepared<'a>, symbols: &mut Symbols<'a>) {
-        for (name, out) in
-            [(b"__hybrid_auxiliary_iat".as_slice(), self.aux), (b"__hybrid_auxiliary_iat_copy", self.copy)]
-        {
-            let def = Def::synthetic(Self::rva(prepared, out), prepared.canonical(out));
-            symbols.replace_definition(name, def);
+        let names: [(&'static [u8], &'static [u8], &Option<Tables>); 2] = [
+            (b"__hybrid_auxiliary_iat", b"__hybrid_auxiliary_iat_copy", &self.regular),
+            (b"__hybrid_auxiliary_delayload_iat", b"__hybrid_auxiliary_delayload_iat_copy", &self.delay),
+        ];
+        for (iat, copy, tables) in names {
+            let Some(tables) = tables else { continue };
+            let aux = Def::synthetic(Self::rva(prepared, tables.aux), prepared.canonical(tables.aux));
+            symbols.replace_definition(iat, aux);
+            let (out, offset) = tables.copy;
+            symbols
+                .replace_definition(copy, Def::synthetic(Self::rva(prepared, out) + offset, prepared.canonical(out)));
         }
     }
 
@@ -255,11 +343,13 @@ impl Imports {
                 .copy_from_slice(bytes);
             Ok(())
         };
-        let idata = prepared.idata_section.context("ARM64EC imports lost their table")?.id();
-        let (table, iat) =
-            bald_pe_import::write_detached(&prepared.idata_plan, section(idata).rva, section(self.rdata).rva)?;
-        put(section(idata).file_off, &table)?;
-        put(section(self.rdata).file_off, &iat)?;
+        if let Some(regular) = &self.regular {
+            let idata = prepared.idata_section.context("ARM64EC imports lost their table")?.id();
+            let (table, iat) =
+                bald_pe_import::write_detached(&prepared.idata_plan, section(idata).rva, section(regular.iat.0).rva)?;
+            put(section(idata).file_off, &table)?;
+            put(section(regular.iat.0).file_off, &iat)?;
+        }
         let text = section(self.text);
         let helper = symbols.definitions.get(ICALL_HELPER).map(|def| def.rva);
         let mut relocations = Vec::new();
@@ -279,10 +369,10 @@ impl Imports {
                     let exit = self.exits.get(&thunk.import).and_then(|exit| symbols.definitions.get(exit.as_slice()));
                     check_thunk(code, rva, iat, exit.map_or(0, |exit| exit.rva), helper)?;
                     // Each auxiliary entry starts out at its check thunk.
-                    for at in [aux, copy] {
+                    let tables = self.tables(import);
+                    for (at, (out, offset)) in [(aux, (tables.aux, 0)), (copy, tables.copy)] {
                         relocations.push((at, IMAGE_REL_BASED_DIR64));
-                        let out = if at == aux { self.aux } else { self.copy };
-                        put(section(out).file_off + import.slot, &(image_base + rva).to_le_bytes())?;
+                        put(section(out).file_off + offset + import.aux_slot, &(image_base + rva).to_le_bytes())?;
                     }
                 }
             }
@@ -316,7 +406,8 @@ fn place_thunks(
     padded: &FxHashSet<InputSectionRef>,
     text: OutputSectionId,
     thunks: &mut [Thunk],
-) -> Result<()> {
+    delay: Option<(u64, u64)>,
+) -> Result<Option<(u64, u64)>> {
     let mut contributions = Vec::new();
     for (oi, (object, placements)) in objects.iter().zip(&prepared.placements).enumerate() {
         for (si, placement) in placements.iter().enumerate() {
@@ -369,7 +460,8 @@ fn place_thunks(
     // A check thunk out of its helper's reach is extended, which moves what
     // follows: until none more is.
     let layout = loop {
-        let layout = text_layout(&contributions, prepared.outsecs[text.index()].size, thunks);
+        let size = delay.map_or(prepared.outsecs[text.index()].size, |(offset, _)| offset);
+        let layout = text_layout(&contributions, size, thunks, delay.map(|(_, size)| size));
         let mut extended = false;
         if let Some((out, helper, range)) = helper.filter(|&(out, ..)| out == text) {
             let helper = layout.moved(helper, range) as i64;
@@ -409,11 +501,11 @@ fn place_thunks(
     section.align = section.align.max(4);
     section.has_raw = true;
     section.initialized_size = None;
-    Ok(())
+    Ok(layout.delay)
 }
 
 /// Where the thunks go and the contributions move, the thunks' offsets set.
-fn text_layout(contributions: &[Contribution], size: u64, thunks: &mut [Thunk]) -> TextLayout {
+fn text_layout(contributions: &[Contribution], size: u64, thunks: &mut [Thunk], delay: Option<u64>) -> TextLayout {
     let of = |range: Range| contributions.iter().filter(move |c| c.range == range);
     let x64_start = of(Range::Amd64).map(|c| c.start).min();
     // The ARM64EC thunks follow the ARM64EC code `.text` holds itself; with
@@ -456,12 +548,15 @@ fn text_layout(contributions: &[Contribution], size: u64, thunks: &mut [Thunk]) 
         None if end == 0 => 0,
         None => end.next_multiple_of(RANGE_ALIGNMENT),
     };
-    let mut x64_end = end;
+    let mut x64_end = None;
     for (index, thunk) in thunks.iter_mut().filter(|thunk| thunk.kind == Kind::X64).enumerate() {
         thunk.off = x64_at + index as u64 * X64_ALIGNMENT;
-        x64_end = thunk.off + thunk.size;
+        x64_end = Some(thunk.off + thunk.size);
     }
-    TextLayout { at, shift, x64_shift, size: x64_end.max(end) }
+    // The delay-load code, x64 too, follows the x64 thunks or code.
+    let delay = delay.map(|size| (x64_end.unwrap_or(if x64_start.is_some() { end } else { x64_at }), size));
+    let size = (x64_end.into_iter().chain(delay.map(|(offset, size)| offset + size))).fold(end, u64::max);
+    TextLayout { at, shift, x64_shift, size, delay }
 }
 
 /// A check thunk at `rva`: it loads the regular table's entry `iat` and the

@@ -481,7 +481,6 @@ fn test_arm64ec_cust_export_thunk_s() {
 }
 
 #[test]
-#[ignore = "Step 8: expected success, got exit status: 1"]
 fn test_arm64ec_delayimport_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-delayimport.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);

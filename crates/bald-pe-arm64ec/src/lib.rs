@@ -141,7 +141,7 @@ impl Image {
 
     /// The import address tables' directory entry, in an image that imports.
     pub fn iat_directory(&self, prepared: &Prepared<'_>) -> Option<[u64; 2]> {
-        Some(self.imports.as_ref()?.iat_directory(prepared))
+        self.imports.as_ref()?.iat_directory(prepared)
     }
 
     /// Write the import tables and thunks, returning their base relocations.
@@ -422,6 +422,12 @@ fn pdata(objects: &[CoffObject<'_>], prepared: &Prepared<'_>) -> (Half, Half) {
             let (start, end) = (placement.off, placement.off + size);
             *half = Some(half.map_or((out, start, end), |(out, s, e)| (out, s.min(start), e.max(end))));
         }
+    }
+    // The delay-load code's records are x64 ones, after the inputs'.
+    if let Some(layout) = prepared.delay_layout.filter(|layout| layout.pdata == out) {
+        let (start, end) = (layout.pdata_off, layout.pdata_off + prepared.delay_plan.dlls.len() as u64 * 12);
+        let half = &mut halves[1];
+        *half = Some(half.map_or((out, start, end), |(out, s, e)| (out, s.min(start), e.max(end))));
     }
     (halves[0], halves[1])
 }

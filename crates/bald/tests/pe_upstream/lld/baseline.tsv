@@ -22,7 +22,7 @@ COFF/arm64-thunks.s	ignored	FileCheck pipeline differs at step 3 (expected succe
 COFF/arm64ec-altnames.s	pass	-
 COFF/arm64ec-codemap.test	ignored	ARM64EC runs pass but the one with linker tables ahead of the code merged into a code section; this also needs ARM64X images; see arm64ec.rs
 COFF/arm64ec-cust-export-thunk.s	pass	-
-COFF/arm64ec-delayimport.test	ignored	Step 8: expected success, got exit status: 1
+COFF/arm64ec-delayimport.test	pass	-
 COFF/arm64ec-entry-mangle.test	ignored	every ARM64EC run passes (arm64ec.rs) but the two that fail, where Bald words its undefined-symbol error itself
 COFF/arm64ec-entry-thunk.s	ignored	the ARM64EC runs pass (arm64ec.rs); the rest needs ARM64X images
 COFF/arm64ec-export-thunks.test	pass	-
