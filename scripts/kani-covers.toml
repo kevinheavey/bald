@@ -48,9 +48,6 @@ relocation_conflict_precedes_incompatible_ordering_requests = 2
 [bald-eh-frame-rewrite]
 "cie_proofs::conversion_preserves_signed_data_alignment" = 1
 
-[bald-wasm-replace-check]
-"indices::ordered_claims_respect_the_exclusive_end" = 2
-
 [bald-pe-driver-lld-options]
 "proofs::padding_respects_each_objects_compile_flags" = 6
 

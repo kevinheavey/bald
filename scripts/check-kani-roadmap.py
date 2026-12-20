@@ -5,6 +5,7 @@ from collections import Counter
 import csv
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 
@@ -68,6 +69,10 @@ def replay_source(suite, row):
             return ROOT / "crates/bald-aarch64-auth-relr/src/lib.rs"
     elif suite == "wasm" and row["file"] == "common":
         return ROOT / "crates/bald-wasm-memory-layout/src/common.rs"
+    elif suite == "wasm-reuse":
+        files = runpy.run_path(str(ROOT / "scripts/extract-aeneas-wasm-reuse.py"))["FILES"]
+        if row["file"] in files:
+            return ROOT / "crates" / files[row["file"]]
     raise SystemExit(f"unknown Lean replay source for {row['case']}")
 
 
@@ -75,17 +80,24 @@ def lean_replays():
     # Record the suite as well as the ID. Its check script must audit
     # the specific theorems cited in the corresponding roadmap entry.
     cases = {}
-    for suite in ("relr", "wasm"):
+    seen = set()
+    for suite in ("relr", "wasm", "wasm-reuse"):
         with (ROOT / f"scripts/{suite}-aeneas-mutations.tsv").open(newline="") as stream:
             for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE):
                 key = row["case"]
                 if key.startswith("X") or key in {"PaddedCode", "PaddedData", "RoomStep", "ExactFit"}:
                     continue
-                if key in cases or row["before"] == row["after"] or row["clean"] == row["mutant"]:
+                if key in seen or row["before"] == row["after"] or row["clean"] == row["mutant"]:
                     raise SystemExit(f"invalid Lean replay for {key}")
                 if replay_source(suite, row).read_text().count(row["before"]) != 1:
                     raise SystemExit(f"stale Lean mutation for {key}")
-                cases[key] = suite
+                seen.add(key)
+                root, suffix, _ = key.partition(".")
+                if suffix:
+                    if cases.get(root) != suite:
+                        raise SystemExit(f"missing primary Lean replay for {key}")
+                else:
+                    cases[key] = suite
     return cases
 
 

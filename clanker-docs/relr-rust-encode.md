@@ -274,7 +274,7 @@ Build the pinned fork once, then run the last command from Bald.
 
 ```sh
 git clone --branch lean-fixes https://github.com/kevinheavey/aeneas.git ../aeneas
-git -C ../aeneas checkout --detach 86341b020f764be1e64553426b91b48f836ee6a4
+git -C ../aeneas checkout --detach ddca264b2b0fc86e92cdc3e4d0d1b12847fb323a
 (
   set -e
   cd ../aeneas

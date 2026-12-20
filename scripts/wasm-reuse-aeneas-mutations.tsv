@@ -1,0 +1,9 @@
+case	file	before	after	clean	mutant
+WAS4	claims	base.checked_add(len.max(1))?	base.checked_add(len)?	some ([false],[])	some ([true],[(18446744073709551615,18446744073709551615)])
+WAS4.bound	claims	self.0.range(..bound)	self.0.range(..=bound)	some ([true,true],[(7,10),(10,12)])	some ([true,false],[(10,12)])
+WAS4.insert	claims	self.0.insert(base, end);	self.0.insert(base, base);	some ([true,false],[(10,12)])	some ([true,true],[(10,10),(11,11)])
+WAS7	patch	checked_add(Reloc::width_for(kind))? > body.len()	checked_add(Reloc::width_for(kind))? >= body.len()	some true	some false
+WAS7.count	patch	records.len() / 21 != count	records.len() / 21 < count	some false	some true
+WAS7.tail	patch	records.len() % 21 != 0	records.len() % 20 != 0	some false	some true
+WAS7.width	width	16 | 19 | 22 | 27 => Self::Fixed64	16 | 19 | 22 | 27 => Self::Fixed32	some false	some true
+WAS7.index	patch	bytes.extend_from_slice(&r.index.to_le_bytes());	bytes.extend_from_slice(&0u32.to_le_bytes());	some 123	some 0

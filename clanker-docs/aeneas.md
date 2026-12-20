@@ -108,6 +108,33 @@ specified wrong result and break a particular theorem.
   It covers the mutable iterator in visit order. It assumes that the
   caller selected the desired symbols and order.
 
+### WebAssembly memory claims and patch recovery
+
+Run `scripts/check-wasm-reuse-aeneas.sh /path/to/aeneas` with the same
+pinned build. Starting from `b3223f8a2d`, the [projection](../scripts/extract-aeneas-wasm-reuse.py)
+keeps the production map operations, byte order, relocation tags and width
+selection. It exposes the private patch entry points and adds two wrappers
+for default construction and range lookup. Both overflow modes check
+the proof dependencies and [eight Rust edits](../scripts/wasm-reuse-aeneas-mutations.tsv).
+
+* WAS4 starts with the derived empty map. The [history](../verification/aeneas/ClaimHistory.lean)
+  compares each answer and the final map with a list of accepted requests.
+  It allows any number of requests that fits `usize`. Each request reserves
+  at least one byte. A lookup below its exclusive end suffices because
+  [insertion](../verification/aeneas/ClaimInsert.lean) preserves order and
+  disjointness. The fork models the standard library by ordered entries.
+  [Native tests](../crates/bald-wasm-replace-check/src/indices.rs) exercise
+  reverse adjacent insertions across tree nodes.
+* WAS7 proves an [exact round trip](../verification/aeneas/PatchRecovery.lean)
+  whenever the encoded length fits `usize` and every field is valid.
+  Invalid tags, overflowing offsets and fields past the body reject the
+  patch. The proof compares the wire bytes and the decoded tags, offsets,
+  indices and signed addends in order. It checks partial rows and either
+  direction of a count error, including [every prefix](../verification/aeneas/PatchPrefix.lean)
+  of a one-row frame. [Native tests](../crates/bald-wasm-partial-patch/src/reuse/tests.rs)
+  cover the 28 valid tags at the body boundary. The proofs assume successful
+  allocation and cover the codec independently of reuse-key selection.
+
 ## What connects the proofs to Rust
 
 * For [ordinary symbol binding](link-binding-mir.md) the functional
