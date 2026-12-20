@@ -1,4 +1,5 @@
 import BaldElfRelr.Funs
+import RelrInput
 
 /-! First-match semantics of the two slice searches used to locate an ELF64 RELR table. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_elf_relr
