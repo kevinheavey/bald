@@ -92,10 +92,17 @@ explicit placement witness, independently of symbol table recovery.
   siblings. [path_iff](../verification/LinkResolveTargets.lean) characterizes
   reachability by roots, winning symbol references and group membership.
   References in a losing group cannot keep another section alive.
+* [input_tables](../verification/LinkReferenceTables.lean) relates the
+  section directory and each symbol slot to its fields in the input
+  bytes. [string_iff](../verification/LinkReferenceStrings.lean) recovers
+  all bytes up to the first NUL within the declared string table.
+  Object and GNU archive symbol names have no fixed 127-byte cap.
 * [LinkReferenceNames](../verification/LinkReferenceNames.lean) proves
   injectivity for global byte names and file-qualified local symbol
   indices, including unnamed section symbols. Their numeric keys occupy
-  disjoint ranges. Local symbols never enter the archive index.
+  disjoint sets. Local keys are positive multiples of 257. Nonempty
+  global byte strings have a nonzero last digit. Local symbols never
+  enter the archive index.
 * [emit_correct](../verification/LinkReference.lean) connects a concrete
   byte-array writer and folded symbol lookup to the independent
   first-strong-or-first-weak specification. The checker reads the
@@ -192,10 +199,10 @@ references, alignment dividing 4096 and an ELF program table fitting
 in 65536 bytes. The optional archive uses the checked
 [GNU index reader](../verification/LinkAr.lean).
 
-The shared ELF directory, symbol and archive readers and the encoding
-of ABI relocation codes are part of the specification boundary. The
-byte coverage proof works from those decoded directories and the original
-input bytes. Conformance with the entire ELF ABI, the Linux kernel's
+The proofs use the little-endian integer reader, the ABI relocation
+codes and the archive parser. They check the decoded ELF64 directory
+and symbol slots against the original input bytes. Conformance with
+the entire ELF ABI, the Linux kernel's
 execution of the linked program and correctness of every native link
 remain outside the proof. Program execution,
 comparison with Bald and GNU ld, and damage controls test those

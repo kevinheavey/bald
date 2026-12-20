@@ -43,13 +43,26 @@ private def readSection (b : ByteArray) (w i p : Nat) : Section :=
   ⟨i, u (p+4) 4, u (p+8) w, u (p+8+2*w) w, u (p+8+3*w) w,
    u k 4, u (k+4) 4, u (k+8+w) w⟩
 
-def nameAt (b : ByteArray) (strings : Section) (i : Nat) : Check (List Nat) := do
-  let mut name := []
-  for j in [i:min (i+128) strings.size] do
-    let c := bytes b (strings.start + j)
-    if c == 0 then return name.reverse
-    name := c :: name
-  throw "unterminated or oversized symbol name"
+/-- Find the first terminating NUL in the remainder of this table.
+The decreasing argument is the number of bytes left in the table. -/
+def terminator (b : ByteArray) : Nat → Nat → Option Nat
+  | _, 0 => none
+  | p, n+1 => if bytes b p = 0 then some p else terminator b (p+1) n
+
+def stringAt (b : ByteArray) (start stop : Nat) : Check (List Nat) := do
+  guardOk (stop ≤ b.size) "string table outside file"
+  let some endPos := terminator b start (stop-start) | throw "unterminated symbol name"
+  return (List.range (endPos-start)).map fun j => bytes b (start+j)
+
+def nameAt (b : ByteArray) (strings : Section) (i : Nat) : Check (List Nat) :=
+  stringAt b (strings.start + i) (strings.start + strings.size)
+
+def readSymbol (b : ByteArray) (w : Nat) (st strings : Section) (i : Nat) : Check Symbol := do
+  let p := st.start + i*(if w == 4 then 16 else 24)
+  let info := if w == 4 then p+12 else p+4
+  let name ← nameAt b strings (number b p 4)
+  return ⟨name,number b (info+2) 2,number b info 1 / 16,
+    number b (p+w) w,number b (p+2*w) w⟩
 
 def readInfoAs (w : Nat) (kind : Nat) (b : ByteArray) : Except String FileInfo := do
   let u := number b
@@ -73,14 +86,8 @@ def readInfoAs (w : Nat) (kind : Nat) (b : ByteArray) : Except String FileInfo :
   let some strings := sections[st.link]? | throw "string table index"
   guardOk (st.stride == sy && st.size % sy == 0 && st.start + st.size ≤ b.size &&
     strings.kind == 3 && strings.start + strings.size ≤ b.size) "bad symbol or string table"
-  let mut syms := #[]
-  for i in [:st.size / sy] do
-    let p := st.start + i*sy
-    let info := if small then p+12 else p+4
-    let name ← nameAt b strings (u p 4)
-    syms := syms.push (Symbol.mk name (u (info+2) 2) (u info 1 / 16)
-      (u (p+w) w) (u (p+2*w) w))
-  return ⟨sections, st.index, syms⟩
+  let syms ← (List.range (st.size / sy)).mapM (readSymbol b w st strings)
+  return ⟨sections,st.index,syms.toArray⟩
 
 private def readInfo (w : Nat) (input : Bool) (b : ByteArray) : Check FileInfo :=
   readInfoAs w (if input then 1 else 3) b

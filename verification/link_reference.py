@@ -240,7 +240,24 @@ def check(ref, producers):
     small = sized("small", ".weak", 5)
     big = sized("big", ".globl", 37)
     run("ar", "rcs", "sizes.a", big)
+    common = "mangled_" + "x" * 260
+    one, two = common+"a", common+"b"
+    ask = assemble("ask", f"""
+        .globl choose
+        choose: mov {one}(%rip),%eax
+                add {two}(%rip),%eax
+                ret
+    """)
+    long_names = assemble("wide", f"""
+        .data
+        .globl {one},{two}
+        {one}: .long 71
+        {two}: .long 8
+    """)
+    run("ar", "rcs", "wide.a", long_names)
     cases = [
+        ("long-names", 79, [start, ask, long_names], []),
+        ("long-archive", 79, [start, ask, "wide.a"], ["--gc-sections"]),
         ("weak-size", 9, [start, lengths, small], ["--gc-sections"]),
         ("strong-size", 73, [start, lengths, small, big], []),
         ("archive-size", 73, [start, lengths, "sizes.a"], ["--gc-sections"]),
@@ -278,6 +295,8 @@ def check(ref, producers):
         table = symbols(path)
         require("unused" not in table, "archive extraction or GC retained a dead definition")
         run(ref, "--audit", path, *inputs)
+        if case.startswith("long-"):
+            require(table[two][0] == table[one][0]+4, "truncated or aliased symbol names")
         if case.endswith("-size"):
             length = 5 if case == "weak-size" else 37
             offset = at(data, table["widths"][0])
@@ -418,7 +437,16 @@ def check(ref, producers):
         .reloc .,R_X86_64_SIZE32,payload+4294967291
         .long 0
     """)
+    truncated = bytearray(Path(long_names).read_bytes())
+    shoff = struct.unpack_from("<Q", truncated, 40)[0]
+    symtab = next(shoff+64*i for i in range(struct.unpack_from("<H", truncated, 60)[0])
+                  if struct.unpack_from("<I", truncated, shoff+64*i+4)[0] == 2)
+    strings = shoff + 64*struct.unpack_from("<I", truncated, symtab+40)[0]
+    base, size = struct.unpack_from("<QQ", truncated, strings+24)
+    truncated[base+size-1] = 65
+    Path("no-terminator.o").write_bytes(truncated)
     for args, reason in [
+        ([start, ask, "no-terminator.o"], "unterminated symbol name"),
         ([start, too_big, small], "unrepresentable"),
         ([start, "no-group-flag.o"], "invalid group membership"),
         ([start, "orphan.o"], "section without group"),

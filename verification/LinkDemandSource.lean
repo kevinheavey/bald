@@ -1,41 +1,17 @@
 import LinkDemandCompare
+import LinkReferenceNames
 
 /-! Start with two lists of object files, the previous ELF and a cache
 header. The current ELF is neither an argument nor an oracle for repair. -/
 namespace LinkDemand.Elf
 open LinkObjects LinkPlan LinkLayout Relr.Elf
 
-private theorem digit (b : Nat) (bs : List Nat) :
-    key (b :: bs).reverse = key bs.reverse * 257 + b + 1 := by
-  simp [key,List.foldl_append]
-
-private theorem spelled {xs ys : List Nat}
-    (hx : ∀ b ∈ xs, b < 256) (hy : ∀ b ∈ ys, b < 256)
-    (h : key xs.reverse = key ys.reverse) : xs = ys := by
-  induction xs generalizing ys with
-  | nil =>
-    cases ys with
-    | nil => rfl
-    | cons y ys => rw [digit] at h; change 0 = _ at h; omega
-  | cons x xs ih =>
-    rw [digit] at h
-    cases ys with
-    | nil => change _ = 0 at h; omega
-    | cons y ys =>
-      rw [digit] at h
-      rw [List.forall_mem_cons] at hx hy
-      have same : x = y := by omega
-      rw [same,ih hx.2 hy.2 (by omega)]
-
 /-- The key used for exact comparison is injective on all byte strings,
 even when every fingerprint and every index hash collides. -/
 theorem spelling_eq {xs ys : List Nat}
     (hx : ∀ b ∈ xs, b < 256) (hy : ∀ b ∈ ys, b < 256) :
     key xs = key ys ↔ xs = ys := by
-  refine ⟨fun h => List.reverse_inj.mp (spelled ?_ ?_ ?_),congrArg key⟩
-  · simpa using hx
-  · simpa using hy
-  · simpa using h
+  exact ⟨key_unique hx hy,congrArg key⟩
 
 /-- Only the incremental mode and SIZE bit of an admitted cache header
 are used here. The cache's freshness and ownership have separate proofs. -/

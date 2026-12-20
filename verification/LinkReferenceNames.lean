@@ -15,16 +15,6 @@ private theorem reverse_key (xs : List Nat) : key xs.reverse = digits xs := by
     rw [List.reverse_cons,digits,← ih]
     simp [key]
 
-private theorem digits_bound {xs : List Nat} (small : ∀ b ∈ xs, b < 256) :
-    digits xs < 257^xs.length := by
-  induction xs with
-  | nil => decide
-  | cons x xs ih =>
-    rw [List.forall_mem_cons] at small
-    have bound := ih small.2
-    rw [digits,List.length_cons,Nat.pow_succ]
-    omega
-
 private theorem digits_unique {xs ys : List Nat}
     (left : ∀ b ∈ xs, b < 256) (right : ∀ b ∈ ys, b < 256)
     (same : digits xs = digits ys) : xs = ys := by
@@ -48,20 +38,37 @@ theorem key_unique {xs ys : List Nat}
   simpa using congrArg List.reverse eq
 
 theorem external_key {xs : List Nat} (small : ∀ b ∈ xs, b < 256)
-    (short : xs.length < 128) : key xs < firstLocal := by
-  have limit := digits_bound (xs := xs.reverse) (by simpa using small)
-  rw [← reverse_key,List.reverse_reverse,List.length_reverse] at limit
-  exact Nat.lt_of_lt_of_le limit (Nat.pow_le_pow_right (by decide) (Nat.le_of_lt short))
+    (nonempty : xs ≠ []) : external (key xs) = true := by
+  have h : xs.reverse ≠ [] := by simpa
+  have rev : ∀ b ∈ xs.reverse, b < 256 := by simpa
+  have eq : key xs = digits xs.reverse := by rw [← reverse_key,List.reverse_reverse]
+  rw [eq]
+  generalize xs.reverse = ys at h rev ⊢
+  cases ys with
+  | nil => contradiction
+  | cons b bs =>
+    rw [List.forall_mem_cons] at rev
+    rw [external,digits,bne_iff_ne]
+    rw [Nat.add_assoc, Nat.mul_add_mod_self_right, Nat.mod_eq_of_lt (show b+1 < 257 by omega)]
+    omega
+
+theorem local_key (file index : Nat) : external (localKey file index) = false := by
+  simp [external,localKey]
 
 theorem separate_names {xs : List Nat} (small : ∀ b ∈ xs, b < 256)
-    (short : xs.length < 128) (file index : Nat) : key xs ≠ localKey file index := by
-  have bound := external_key small short
-  unfold localKey
-  omega
+    (file index : Nat) : key xs ≠ localKey file index := by
+  by_cases nil : xs = []
+  · subst xs
+    exact Ne.symm (Nat.ne_of_gt (Nat.mul_pos (Nat.succ_pos _) (by decide : 0 < 257)))
+  intro h
+  have bound := external_key small nil
+  rw [h,local_key] at bound
+  contradiction
 
 theorem local_unique {file other i j : Nat} (left : i < 2^32) (right : j < 2^32) :
     localKey file i = localKey other j ↔ file = other ∧ i = j := by
   unfold localKey
+  rw [Nat.mul_right_cancel_iff (by decide : 0 < 257),Nat.add_right_cancel_iff]
   omega
 
 end LinkObjects

@@ -56,16 +56,10 @@ private def readIndex (b : ByteArray) : ResultOf (List Entry) := do
   need (count > 0 && pos ≤ b.size) "empty or truncated archive index"
   let mut entries := []
   for i in [:count] do
-    -- Same bound on NUL-terminated names as the ET_REL reader.
-    let mut name := []
-    for j in [pos:min (pos+128) b.size] do
-      if bytes b j == 0 then break
-      name := bytes b j :: name
-    pos := pos + name.length
-    need (!name.isEmpty && name.length < 128 && pos < b.size && bytes b pos == 0)
-      "bad archive index name"
-    entries := Entry.mk (big32 b (4+4*i)) (key name.reverse) :: entries
-    pos := pos + 1
+    let name ← Objects.stringAt b pos b.size
+    need (!name.isEmpty) "bad archive index name"
+    entries := Entry.mk (big32 b (4+4*i)) (key name) :: entries
+    pos := pos + name.length + 1
   -- GNU ar can include a final NUL to round the table to an even size.
   need (pos == b.size || (pos % 2 == 1 && pos+1 == b.size && bytes b pos == 0))
     "extra archive index data"
@@ -83,7 +77,7 @@ def read (b : ByteArray) (base : Nat) (mode : ReadMode := .certificate) : Result
     let u ← unitFile (base+j) data mode
     let published := match mode with
       | .certificate => u.object
-      | .reference => { u.object with defs := u.object.defs.filter (·.key < firstLocal) }
+      | .reference => { u.object with defs := u.object.defs.filter (fun d => external d.key) }
     need (!published.defs.isEmpty) "empty archive index member"
     members := Member.mk pos data published :: members
     pos := nextPos

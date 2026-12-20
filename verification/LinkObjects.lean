@@ -21,8 +21,10 @@ inductive ReadMode where
 
 -- A local reference is identified by its input symbol table slot, even
 -- for an unnamed section symbol. Keep these out of the GNU archive index.
-def firstLocal := 257^128
-def localKey (file index : Nat) := firstLocal + file * 2^32 + index
+-- Every nonempty byte string ends in a base-257 digit from 1 to 256.
+-- Reserve positive multiples of the radix for locals.
+def localKey (file index : Nat) := (file * 2^32 + index + 1) * 257
+def external (k : Nat) := k % 257 != 0
 
 structure Part where
   block : Block
