@@ -36,7 +36,9 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
     match kind {
         Kind::Absolute64 => {
             let value = if layout.applied_symbolic_word(obj, resolution, job, sym_idx) {
-                input.rela.r_addend
+                // BFD leaves the word zero even with a nonzero RELA addend.
+                // Syslinux's EFI loader adds S to the word already there.
+                if layout.lld { input.rela.r_addend } else { 0 }
             } else {
                 s.wrapping_add(a)
             };

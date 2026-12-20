@@ -19,7 +19,7 @@ def replay(tmp, linker):
     fixtures(linker, tmp, records)
     source = (ROOT / "crates/bald-output-dyn-relocs/src/lib.rs").read_text()
     functions = []
-    for name in ["unaligned_type", "symbolic_type"]:
+    for name in ["unaligned_type", "symbolic_type", "symbolic_site_type"]:
         body = source[source.index("fn " + name + "(") :]
         functions.append(body[: body.index("\n}") + 2])
     src = (HERE / "dyn_backend_probe.rs").read_text()

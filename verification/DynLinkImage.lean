@@ -19,7 +19,7 @@ structure Planned (c : Cmd) (x : Input) (p : Plan) : Prop where
   committed :
     let raw := Merge.payload x.bodies c.lld false sectionName (group c p.os)
     let f := fun i => raw.getD i 0
-    let ws := writes p.row p.files
+    let ws := writes c p.row p.files
     Store.commit raw.length f ws = (Store.queue f ws,true) ∧
     p.payload = Store.read (Store.queue f ws) 0 raw.length
 

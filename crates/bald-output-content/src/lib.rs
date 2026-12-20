@@ -66,7 +66,7 @@ impl<'a, 'link> ContentLayout<'a, 'link> {
         relocation.unapplied = UnappliedPlaces::of(layout)
             .filter(|places| {
                 !apply_dynamic_relocs
-                    || relocation.lld
+                    || (relocation.lld || layout.target.arch.is_x86_64())
                         && layout.target.arch.uses_rela()
                         && (!places.glob_dat.is_empty() || places.abs64_sites.iter().any(|sites| !sites.is_empty()))
             })

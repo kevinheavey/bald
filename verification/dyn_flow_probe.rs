@@ -135,6 +135,7 @@ fn exercise(mode: usize, bits: usize) {
     };
     let desc = Layout { count: 2, lazy: None };
     let dy = RelocationInfo {
+        got_first: false,
         tlsdesc: (bits & 4 != 0).then_some(&desc),
         memtag: None,
         auth_relr: false,

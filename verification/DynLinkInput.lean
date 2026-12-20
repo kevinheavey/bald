@@ -218,8 +218,12 @@ structure Plan where
   files : List (List Backend.Site)
   payload : List Nat
 
-def writes (row : Place.Row) (files : List (List Backend.Site)) : List Store.Write :=
-  files.join.map fun s => ⟨s.address-row.v,octets 8 ((s.sym.value+s.addend) % (2^64 : Int)).toNat⟩
+def writes (c : Cmd) (row : Place.Row) (files : List (List Backend.Site)) : List Store.Write :=
+  files.join.map fun s =>
+    let value := match Backend.action .X86_64 c.options s with
+      | .symbolic => if c.lld then s.addend else 0
+      | _ => s.sym.value + s.addend
+    ⟨s.address-row.v,octets 8 (value % (2^64 : Int)).toNat⟩
 
 def plan (c : Cmd) (x : Input) : Except String Plan := do
   need (!c.lld || agreement c x) "inconsistent archive membership"
@@ -231,7 +235,7 @@ def plan (c : Cmd) (x : Input) : Except String Plan := do
   let files ← sites c.imports os (slots c os) row
   let raw := Merge.payload x.bodies c.lld false sectionName g
   let base := fun p => raw.getD p 0
-  let (disk,ok) := Store.commit raw.length base (writes row files)
+  let (disk,ok) := Store.commit raw.length base (writes c row files)
   need ok "data write overflow"
   return ⟨os,row,last,files,Store.read disk 0 raw.length⟩
 

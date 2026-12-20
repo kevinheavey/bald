@@ -365,6 +365,16 @@ fn symbolic_type(arch: Arch, rtype: u32) -> u32 {
     if bald_reloc::loader_type_site(arch, rtype) { rtype } else { r_abs64(arch) }
 }
 
+/// GNU x32 narrows a pointer in a quad only for a zero addend. Otherwise
+/// the addition can carry or borrow across the low word.
+fn symbolic_site_type(arch: Arch, rtype: u32, addend: i64) -> u32 {
+    if arch == Arch::X32 && rtype == bald_elf_types::R_X86_64_64 && addend != 0 {
+        rtype
+    } else {
+        symbolic_type(arch, rtype)
+    }
+}
+
 /// One input file's discoveries, in its own site order: base-relative
 /// records destined for the `.rela.dyn` prefix and symbolic references
 /// written after it.
@@ -569,7 +579,7 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
             found.symbolic.push((
                 address,
                 global_index.get(),
-                symbolic_type(layout.arch, relocation.rtype()),
+                symbolic_site_type(layout.arch, relocation.rtype(), relocation.r_addend),
                 relocation.r_addend,
             ));
         } else if bald_reloc_scan::tp_word(layout.arch, relocation.rtype()) {
@@ -679,6 +689,9 @@ fn write_pie_relative<C: Capture, const INPUT_ONLY: bool>(
     {
         bail!("internal error: loader records without a RELA section");
     }
+    if !INPUT_ONLY && dynamic.got_first {
+        bald_output_dyn_records::got::write_relative(out, files, resolution, layout, dynamic, tags, relative_offset)?;
+    }
     let start = *relative_offset;
     put_relocation_runs(par, out, layout, &runs, relative_offset)?;
     if C::ENABLED
@@ -702,51 +715,8 @@ fn write_pie_relative<C: Capture, const INPUT_ONLY: bool>(
     let tp_words = runs.iter().flat_map(|run| run.tp_words.iter().copied());
     let tp_words: Vec<Irelative> = tp_words.collect();
     let symbolic = bald_parallel_write::par_flatten(par, runs.into_iter().map(|run| run.symbolic).collect());
-    if INPUT_ONLY {
-        return Ok((symbolic, irelative, tp_words));
-    }
-    // Local GOT slots holding base-relative addresses. Index imports once rather
-    // than scanning the entire import list for each slot.
-    let loader_slots = GlobalSet::from_slice(dynamic.glob_dat, resolution.globals.len());
-    let relative_type = r_relative(layout.arch) as u64;
-    for &(entry, got_offset) in &layout.got.entries {
-        let Some((target, addend)) = layout.got.address_entry(entry) else {
-            continue;
-        };
-        if addend == 0 && bald_reloc::ifunc_got_resolver(layout.arch, files, (layout.global_flags, layout.iplt), target)
-        {
-            continue;
-        }
-        let address = layout.got_addr + got_offset;
-        let value = match target {
-            GotTarget::Global(global_index) => {
-                if loader_slots.contains(&global_index)
-                    || layout.global_flags[global_index.index()] & bald_reloc_scan::GF_BASE_REL == 0
-                {
-                    continue;
-                }
-                resolution.values.get(global_index).resolved_value()
-            }
-            GotTarget::Local(file, symbol) => {
-                let input_symbol = &files[file.index()].symbols[symbol.index()];
-                if input_symbol.is_abs() || input_symbol.is_undef() {
-                    continue;
-                }
-                layout.values[file.index()][symbol.index()].resolved_value()
-            }
-        };
-        let packed = relr_active
-            && !match target {
-                GotTarget::Local(file, sym) => tags.size(files, resolution, InputSymbolId::new(file, sym)).is_some(),
-                GotTarget::Global(global) => tags.global_size(files, resolution, global).is_some(),
-            };
-        if !packed {
-            layout.put(
-                out,
-                relative_offset,
-                Rela { r_offset: address, r_info: relative_type, r_addend: value.wrapping_add(addend as u64) as i64 },
-            )?;
-        }
+    if !INPUT_ONLY && !dynamic.got_first {
+        bald_output_dyn_records::got::write_relative(out, files, resolution, layout, dynamic, tags, relative_offset)?;
     }
     Ok((symbolic, irelative, tp_words))
 }
@@ -826,7 +796,7 @@ fn non_pie_file_symbolic(
         symbolic.push((
             output_section.addr + placement.offset + r_offset,
             global_index.get(),
-            symbolic_type(layout.arch, relocation.rtype()),
+            symbolic_site_type(layout.arch, relocation.rtype(), relocation.r_addend),
             relocation.r_addend,
         ));
     }

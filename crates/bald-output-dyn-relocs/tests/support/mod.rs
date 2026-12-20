@@ -52,6 +52,7 @@ pub fn write_settled(
         deletions: &Default::default(),
     };
     let info = RelocationInfo {
+        got_first: false,
         tlsdesc: None,
         memtag: None,
         auth_relr: false,

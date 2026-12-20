@@ -107,6 +107,14 @@ pub fn write_dynamic<'link>(
         deletions: &layout.relocations.deletions,
     };
     let relocation_info = bald_output_dyn_records::context::RelocationInfo {
+        // GNU ld puts .rela.got ahead of orphan data relocations for a
+        // scripted GOT with -z nocombreloc. Syslinux's EFI wrapper loses
+        // the tail of the last LOAD, so this order matters at boot.
+        got_first: !metadata.lld
+            && metadata.no_combreloc
+            && arch.is_x86_64()
+            && sections.input_relocations.is_none()
+            && layout.synthetic.got_sec.is_some_and(|id| outsecs[id].script_command.is_some()),
         tlsdesc: sections.tlsdesc.as_deref(),
         memtag: sections.memtag_globals.as_ref().map(|state| &state.tags),
         auth_relr: sections.auth_relr.as_ref().is_some_and(|state| state.active()),

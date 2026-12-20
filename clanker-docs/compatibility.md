@@ -197,6 +197,18 @@ reference linkers and known limitations.
 
 ### Dynamic linking and symbols
 
+- For a symbolic `R_X86_64_64`, GNU mode leaves the field zero and
+  carries the addend in RELA. LLD mode with applied dynamic relocations
+  writes the addend in the field too. Both leave `GLOB_DAT` slots zero
+  and apply base-relative addends by default. Syslinux's x86-64 EFI
+  module loader adds the symbol address to the field, so seeding it
+  with the link-time address breaks calls to constructors.
+- For a scripted x86-64 GOT with `-z nocombreloc` in GNU mode, the
+  unclaimed table puts base-relative GOT records before input data
+  records, as GNU ld does for the Syslinux EFI core. Its PE wrapper
+  copies `p_filesz` bytes from file offset zero even when the first
+  LOAD starts at a positive offset. On Gentoo's Syslinux 6.04 build it
+  drops the final 128 bytes, including late GOT records if placed there.
 - Deliberate (decided 12-19, Wild suite): GNU ld 2.44 rejects an
   `R_X86_64_32` word in writable data against a shared library's function or
   object in a non-PIE executable ("can not be used when making a PDE
@@ -790,6 +802,9 @@ The x86-64 ILP32 ABI uses `EM_X86_64` with `ELFCLASS32`. Select it with
 It has four-byte pointers and 12-byte RELA records. Long-mode indirect
 branches still read eight-byte GOT and PLT slots. Wide base-relative
 fields use `R_X86_64_RELATIVE64` outside the 32-bit RELATIVE and RELR runs.
+A symbolic `.quad` with a nonzero addend keeps `R_X86_64_64` because
+addition can affect the upper word. GNU ld uses `R_X86_64_32` when the
+addend is zero.
 
 The Linux x32 vDSO places its data pages below the image. A script symbol
 set to `. - 4096` at address zero stays negative for RIP-relative arithmetic

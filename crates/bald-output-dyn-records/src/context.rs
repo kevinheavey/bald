@@ -50,6 +50,8 @@ impl RelocationLayout<'_, '_> {
 }
 #[derive(Clone, Copy)]
 pub struct RelocationInfo<'a> {
+    /// Emit the scripted GOT's relative records before those from input data.
+    pub got_first: bool,
     pub tlsdesc: Option<&'a bald_tlsdesc_types::Layout>,
     pub memtag: Option<&'a bald_aarch64_memtag::relocations::Tags>,
     pub auth_relr: bool,

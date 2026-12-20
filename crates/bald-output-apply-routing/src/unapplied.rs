@@ -1,5 +1,5 @@
 use anyhow::Result;
-use bald_elf_types::{Arch, R_X86_64_32, R_X86_64_SIZE32};
+use bald_elf_types::{Arch, R_X86_64_32, R_X86_64_64, R_X86_64_PC64, R_X86_64_SIZE32, R_X86_64_SIZE64};
 use bald_input_types::ObjectFile;
 use bald_output_apply_types::{Job, RelocationLayout, UnappliedValue};
 use bald_resolve_types::Resolution;
@@ -138,6 +138,7 @@ fn clear<const SPARC: bool, const M68K: bool>(
                 && matches!(rela.rtype(), bald_elf_ppc64::R_PPC64_REL32 | bald_elf_ppc64::R_PPC64_ADDR32)
             || layout.arch == Arch::S390x && rela.rtype() == bald_elf_s390x::R_390_PC32
             || layout.arch.is_32bit()
+                && !matches!((layout.arch, rela.rtype()), (Arch::X32, R_X86_64_64 | R_X86_64_PC64 | R_X86_64_SIZE64))
         {
             value.write(field.first_chunk_mut::<4>());
         } else {
