@@ -25,9 +25,10 @@ inductive Outcome where
   | ready (hint : Nat) (payload : Option (List Nat))
   deriving BEq
 
-private def observe (bytes : Std.U64) (data : alloc.vec.Vec Std.U64) (fit : Bool) :
+private def observe (bytes : Std.U64) (data : alloc.vec.Vec Std.U64) (fit : Bool)
+    (width : Std.U64 := 8#u64) :
     Option Outcome :=
-  match (actual 0#u64 (some ⟨bytes, data⟩) 8#u64 fit).match with
+  match (actual 0#u64 (some ⟨bytes, data⟩) width fit).match with
   | .ok (.Retry, h) => some (.retry h.val)
   | .ok (.Ready none, h) => some (.ready h.val none)
   | .ok (.Ready (some v), h) =>
@@ -39,6 +40,7 @@ private def pair := alloc.vec.Vec.from [4096#u64, 3#u64] (by scalar_tac)
 def X04 := observe 24#u64 pair false
 def X05 := observe 8#u64 (alloc.vec.Vec.new Std.U64) true
 def X68 := observe 16#u64 pair false
+def X78 := observe 8#u64 pair false 4#u64
 
 private def observeWords (r : Result (alloc.vec.Vec Std.U64 × Slice Std.U64)) : Option (List Nat) :=
   match r.match with

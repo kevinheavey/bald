@@ -90,23 +90,6 @@ class RequiredCovers(unittest.TestCase):
                 if crate == "bald-layout-dyn-gnu-order":
                     self.assertEqual(call.kwargs["cbmc_args"], ("--arrays-uf-never", "--no-sat-preprocessor"))
 
-    def test_relocation_workers_keep_loop_contracts_and_object_limits(self):
-        for crate in ("bald-output-dyn-relocs",):
-            for flags in ([], ["--parallel"]):
-                with patch.object(sys, "argv", ["kani.py", *flags, crate]), \
-                        patch.object(kani, "crates_with_proofs", return_value=[crate]), \
-                        patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
-                        patch.object(kani, "verify", return_value=0) as proof, redirect_stdout(StringIO()):
-                    self.assertEqual(kani.main(), 0)
-                command, _, _, expected = proof.call_args.args
-                self.assertIn("loop-contracts", command)
-                self.assertEqual(command[-2:], ["--object-bits", "11"])
-                self.assertEqual(expected, REQUIRED[crate])
-                if flags:
-                    self.assertEqual(command[command.index("--jobs") + 1], "4")
-                else:
-                    self.assertNotIn("--jobs", command)
-
     def test_pe_discovers_only_the_splitter_then_verifies_the_entire_suite(self):
         crate = "bald-args-pe-options"
         splitter = "address_key_split_matches_the_standard_library"
@@ -220,7 +203,7 @@ class RequiredCovers(unittest.TestCase):
 
     def test_deleted_crate_cannot_disappear_from_selection(self):
         with TemporaryDirectory() as root, patch.object(kani, "ROOT", Path(root)), \
-                self.assertRaisesRegex(ValueError, "bald-output-dyn-relocs"):
+                self.assertRaisesRegex(ValueError, "bald-output-patch"):
             kani.crates_with_proofs()
 
     def test_required_suite_runs_separately_from_shared_workers(self):

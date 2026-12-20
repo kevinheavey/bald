@@ -151,7 +151,7 @@ A failed read leaves the prior image intact up to the point of fallback.
 
 [Aeneas](relr-rust-encode.md) extracts both production encoders, settlement
 and writer, the byte swap and the ELF64 reader. ELF1, ELF2, X01, X02,
-X04, X05, X68, X76, X77, X80 and X129–X132 use the
+X04, X05, X68, X76, X77–X80 and X129–X132 use the
 [RELR mutation catalog](../scripts/relr-aeneas-mutations.tsv). The
 [Kani catalog](../scripts/kani-compositions.tsv) lists the remaining
 symbolic checks and their minimum cover counts. The table includes
@@ -166,20 +166,20 @@ symbolic checks and their minimum cover counts. The table includes
 | [X64](../crates/bald-layout-placement/tests/kani/legacy.rs) | Reversing any whole-word legacy array twice restores every byte offset and preserves its residue for four- and eight-byte words. |
 | X65–X67 | A literal consumes its duplicate run one step at a time. Inserting a sorted site sets exactly its slot, and flushing a nonempty mask emits precisely the pending bits and advances. Varies the prior mask, observed bit and cursor, including wraparound at the address limit, checked against a wider mathematical cursor. |
 | [X68](../verification/aeneas/RelrSettlement.lean) | Every supported architecture, any initial hint and space, and the entire current vector up to the allocation limit. Readiness is equivalent to having enough whole slots and all other tables fitting. An absent section preserves the prior hint. |
-| [X69–X70](../crates/bald-output-dyn-relocs/tests/kani/) | Refuse invalid, short or ragged reservations before writing. At any valid index the emitted word is the current entry or padding value one, with the correct byte range. The later target byte swap is separate. |
+| [X69–X70](../verification/aeneas/RelrFile.lean) | Refuse invalid, short or ragged reservations before writing. At any valid index the emitted word is the current entry or padding value one, with the correct byte range. The later target byte swap is separate. |
 | X71–X74 | One checked cursor transition, one iteration over remaining bits, and per-record retention, routing, file mapping and fallback. With no table, X74 checks one step given the prefix's packability. It also scans two independent records and checks refusal or preservation of both records in order. |
 | [X75](../crates/bald-relr-collect/src/packing.rs) | Given GOT lookup, binding and resolver facts, an eligible address slot survives collection for arbitrary signed addends and representable slot addresses. A native test exercises the actual lookup. |
 | [X76–X77](../verification/aeneas/RelrEndian.lean) | Both widths and byte orders, exact published bytes with padding, loader visits, all biases and [checked ELF64 reads](../verification/aeneas/RelrCursor.lean). |
-| [X78–X79](../crates/bald-output-dyn-relocs/tests/wire/history.rs) | Composition across placement attempts, successful and refused edits, and the final loader value at any address. |
+| [X78–X79](../verification/aeneas/RelrStreamHistory.lean) | Composition across placement attempts, successful and refused edits, and the final loader value at any address. |
 | [X80](../verification/aeneas/RelrRanks.lean) | Adjacent exchanges preserve both partition points. The extracted sort constructor preserves the ranks and they classify every position, including duplicate runs. |
 | X81 | At an arbitrary position, paired and suspended scans agree on the stopping index and pending bits. The literal scan consumes precisely the equal prefix in the same two-site segment. |
-| [X82](../crates/bald-output-dyn-relocs/tests/kani/emission.rs) | Across arbitrary output prefixes, a watched byte receives the correct payload or filler exactly once inside the reservation and no stores outside it. |
-| [X94](../crates/bald-output-dyn-relocs/tests/kani/emission.rs) | The production loop fills every checked slot in order. The word at an arbitrary position matches the isolated stream operation and reads back as payload or padding in both byte orders. |
+| X82 | Across arbitrary output prefixes, a watched byte receives the correct payload or filler exactly once inside the reservation and no stores outside it. |
+| X94 | The production loop fills every checked slot in order. The word at an arbitrary position matches the isolated stream operation and reads back as payload or padding in both byte orders. |
 | X100 | For both widths, the encoder emits the exact sequence of literal and bitmap words specified by completed scans. Each loop makes progress and the encoder consumes all sites. Scan results and vector storage are symbolic. |
 | X104 | At any position the literal scan reports EOF or consumes exactly the equal prefix, preserves the next site and initializes an empty window. |
 | X105 | The paired scan consumes the longest encodable prefix, marks exactly its slots and leaves the first refused site pending. The flush emits a word exactly when the prefix is nonempty. |
 | X126–X127 | For either width, all four production encoder loops preserve exact loader membership at any address. Inputs are sorted, even, in-width sites. The loader observes pushes directly. |
-| [X128](../crates/bald-output-dyn-relocs/tests/kani/emission.rs) | Connect a selected wire word to its cursor, visit, biased value and checked incremental read, including arbitrary padding. |
+| X128 | Connect a selected wire word to its cursor, visit, biased value and checked incremental read, including arbitrary padding. |
 | [X129–X132](../verification/aeneas/RelrRowHistory.lean) | Check a RELA row from bytes through routing, then the effect of an adjacent exchange, a common suffix and publication on the loaded value. |
 
 Full links and incremental rewrites borrow the same `SortedSites` view.
@@ -211,205 +211,36 @@ rejects both gaps and changes of alignment. X65 and X67 check the first
 candidate after a literal or a bitmap against a 128-bit cursor even when
 the stored cursor wraps. X66 checks the slot update independently.
 
-### Loop contracts in Rust
-
-The encoder harness uses
-Kani's experimental loop contracts to check an arbitrary number of
-insertions into a single window. It normalizes the cursor to zero and
-generates in-range slots in any order, including repeats. The invariant
-relates one arbitrary payload bit to the entire prefix and distinguishes
-empty from nonempty payloads. Flushing consumes a nonzero payload and
-preserves the watched bit. A separate bounded proof compares the two-site
-scan against the longest acceptable prefix and checks the next literal.
-
-A bounded storage check starts with a production literal and two
-arbitrary nonempty bitmap payloads. It flushes both windows and pushes
-all three words into a real `Vec` with initial capacity two. The second
-flush forces growth. Kani checks all three words and the resulting
-cursor at both widths. This isolates storage from sorting and scanning.
-The general stream proof still relies on the vector contract.
-
-The edit harness
-tracks one arbitrary even site through a sequence of edit starts, incoming
-records and publication attempts. It uses the production retention,
-routing and capacity decisions. A second observation tracks membership
-and the loaded value independently, including a symbolic load bias. The
-invariant relates both published and staged observations and whether any
-mapping has failed. The proof takes encoded length and mapping success
-as inputs. The byte queue, tag offsets and decoding are exercised by the
-separate concrete rewrite proofs and tests. In particular,
-`a_rejected_edit_restores_the_write_queue`
-starts with one unrelated write, tries two packed addends and checks both
-failure paths against the original offset and arbitrary eight bytes.
-
-Both loops quantify over event counts through `usize::MAX`. Their
-observations compile only under Kani. A cover after a contracted loop
-describes a state allowed by the invariant. It does not establish a
-concrete execution of that length. The proof runner enables
-`-Z loop-contracts` and checks the cover counts.
-
 ### From unsorted sites to the published value
 
-X76 and X77 use the Lean proofs of the extracted encoder and writer.
-For an arbitrary published table the proof follows the little-endian
-bytes through the optional field swap and recovers the sorted distinct
-sites with the loader. Word count includes exactly the requested padding.
-The ELF64 cursor proof checks all addresses returned by the iterator
-for a word, even when the preceding cursor is near the address limit.
-It also identifies the rejection path and proves that the cursor stays put.
+[X78 and X79](../verification/aeneas/RelrStreamHistory.lean) now run
+on the Aeneas translations. The [old Kani loop contracts and
+history harnesses](https://github.com/kevinheavey/bald/blob/eb515c7af38707294c5ff28a0648e749f3437766/clanker-docs/relr-proof.md#loop-contracts-in-rust)
+used a watched slot and symbolic storage. The Lean proof carries the
+published bytes, the value at a chosen address and the layout hint as
+separate observations. The reference state in
+[RelrPublished](../verification/RelrPublished.lean) records the value and
+a single membership bit. It never reads an encoded word to decide
+whether a site should be present.
 
-X78 and X79 use explicit induction. Kani checks initialization, preservation
-from every state satisfying the invariant, and the result at a completed
-prefix. The unwind limit of ten covers loops inside a step, including
-the bytes of a single word. It does not limit the number of windows,
-records or attempts. As with any inductive step, a cover can describe
-an invariant state whose reachability from the empty state is unknown.
-
-For one arbitrary query, the stream invariant counts input membership
-as a loader visit plus a possible pending bit. A refusal can flush a
-bitmap but must keep the refused site for the next step. A nonempty
-bitmap accounts for at least one consumed input beyond the words already
-emitted. At the end there is no pending bit, every present site has
-exactly one visit and the number of data words is at most the number
-of input sites. Repeated inputs and zero load bias cannot hide a second
-visit.
-
-The harness calls the encoder's literal, duplicate, insertion and flush
-operations, the section writer's slot emission and the big-endian word
-swap. It reconstructs the loader word by byte position. The little-endian
-ELF64 path also checks the incremental cursor and the first remaining
-iterator result after skipping slots below the query, using the suffix
-partition of X72. It remembers a rejected read until the next publication.
-Padding can advance beyond the address limit. Once past the largest
-possible data cursor, only padding is possible and its exact position
-cannot affect the observation.
-
-The history proof collects sites in arbitrary order. For a watched
-address `q`, it counts all inputs, those below `q`, and those at or below
-`q`. X80 in Lean proves that swapping two neighbors at any cut preserves
-the two partition points. It uses the extracted sort constructor on
-arbitrary inputs and proves that these counts classify every sorted
-position. The Kani history proof generates the next input from the
-counts. Within each unequal run the values can vary subject to ordering,
-parity and width. The counts fix the equal run and the end of input.
-A refused site keeps its exact value.
-At publication Kani asserts that the input was consumed completely and
-that membership agrees with the independent reference and visit count.
-
-The encoder uses the same duplicate and paired scans on slices and on
-the single-site inputs of the stream proof. X81 checks the two-site
-case from any valid position and pending bitmap, including refusal of
-the second site.
-
-X100 shares both encoder loops with production through `encode_runs!`.
-A symbolic input supplies a literal or a nonempty bitmap, each consuming
-any positive number of remaining sites. It independently chooses whether
-the next scan continues that run. A refusal leaves the next literal
-pending. The harness records the expected word at an arbitrary index
-when the scan completes. A separate observer records the word actually
-pushed at that index. The traversal uses the real literal initializer
-on a singleton and the real window flush, including cursor wraparound.
-
-The proof checks the empty prefix, then starts each loop body from
-an arbitrary state satisfying its invariant. At a back edge it checks
-the invariant again and proves that fewer sites remain. At an inner
-exit it checks the return to the literal loop. At an outer exit it
-checks complete consumption, exact word count and the observed value.
-The first word must be even, every word must fit the target width and
-none can be padding. The unwind setting of three covers these individual
-transitions. The prefix can be as long as a Rust slice permits.
-
-X104 and X105 check the scans behind those choices. Both call the
-production `Cursor` with a symbolic total length and starting index.
-At the first loop head Kani checks initialization and chooses an
-arbitrary prefix. X104 allows any number of duplicates. X105 allows
-any even number of accepted sites and any in-width prefix mask, empty
-exactly at the start. This includes masks that no sorted slice could
-produce, so the step has to work for those too.
-
-The harness materializes the one or two sorted cells an iteration
-can inspect. It checks the absolute index of each read before using
-the production slice reader at the corresponding local offset. A
-missing local cell can only be read at the actual end of the slice.
-At a second visit to the loop head the proof checks strict progress
-and preservation of the prefix, then ends that path. In particular,
-a full pair must continue scanning. The reference computes the mask
-by dividing byte distances by the word size and ORing the slots.
-X65–X67 separately connect modular distances to loader addresses.
-
-An exit runs the rest of the cursor operation. Kani checks the exact
-stopping index, including refusal on either half of a pair, and the
-same span, address and payload predicates X100 assumes. X105 also
-checks the emitted word and the next cursor. The unwind bound of three
-covers one step and the two-cell reference loop. A [native regression
-test](../crates/bald-elf-relr/tests/scan_runs.rs) checks the exact words
-for real slices with 65,536 and 65,537 copies of a literal and a slot.
-
-X126 and X127 run the production `encode_runs!` traversal, both real
-`Cursor` scans, slot insertion and flush in **one induction** per width.
-The input supplies the next one or two sorted sites at an arbitrary
-position, with explicit checks on the absolute read indices. A separate
-loader sees only words pushed by the traversal. Its cursor uses 128-bit
-arithmetic, so even the last bitmap can advance past the address space.
-
-At each loop head a query has already received one visit, is owed one
-visit by an exact pending bit, or has never occurred. The proof checks
-the initial state, the transition at each back edge and the exit to
-the enclosing loop. A refusal leaves a strictly later site for the
-next scan. Duplicate sites can only repeat a pending bit or the current
-literal. At exit there is no outstanding bit. The loader has visited the
-query exactly once if it occurred, and zero times otherwise. The unwind
-bound covers a single induction step. No completed scan is supplied as
-an input to these two proofs.
-
-A full attempt fixes its whole-word reservation before
-collecting sites. After sealing the stream, each remaining slot emits
-one pad. At settlement the total word count must equal the larger of
-the reservation and the data count.
-
-X82 checks a single step of the canonical little-endian write at any
-prefix. X94 puts a loop invariant on the production traversal itself.
-The harness chooses a file position, which can fall outside the table.
-For a position inside the table it keeps the entire word containing that
-byte. Every other store uses scratch space. The input supplies a fixed
-value for that word and arbitrary values for other payload words.
-
-The invariant ties the number of stores to the next index and records
-whether the watched word has already been written. The proof checks the
-range of each store against the count so far. On exit the number of
-stores equals the reservation in words. A watched word must have received
-one store inside the table and none outside it. For an in-table word
-Kani compares all four or eight bytes with `emit_observed`, the operation
-used in X78–X79. It then runs the per-word target byte swap when requested
-and reads back the payload or filler. The unwind bound of nine covers
-operations on one word. The reservation length is symbolic.
-
-The loop carries the updated output by value so Kani can identify the
-state to replace when checking the invariant. The ordinary writer uses
-borrowed slices. The Kani harness substitutes the observed storage and
-supplies the prefix predicate. Both the ordinary proof runner and fault
-replay use 11 object identifier bits for this suite to keep CBMC's loop
-tracking within memory. CBMC checks for identifier exhaustion.
-
-X128 uses the same production loop on a reservation starting at zero.
-It selects any word, reads the tag and queried bitmap bit from their
-actual bytes in either byte order and checks the cursor, visit count
-and value after adding the bias. The reference uses the requested
-word. The prefix supplies a visit count, failure state and cursor
-below 2⁷², enough for a maximal Rust slice of bitmaps. For a selected
-pad the cursor advances from the payload end by the full padding
-prefix. The ELF64 little-endian case also checks the incremental
-reader and iterator. Failure persists across later literals, and an
-empty payload with a leading pad has no cursor to advance.
-
-A patch starts from the previous publication. It applies removal once
-to the watched site and allows arbitrary other retained sites. It runs
-routing and `EditPlan::push` in input order. A one-element queue per
-append captures the new site, file offset and bytes or residual RELA
-record. A checked push stub rules out growth there. A failed read,
-mapping, fit check or layout retry leaves the previous observation
-unchanged. Kani checks the resulting visit count and value modulo the
-target width for every load bias.
+* A [placement](../verification/aeneas/RelrFullAttempt.lean) can update
+  the hint even when it has to retry. Publishing requires enough slots,
+  the other sections to fit, an integral number of words and the whole
+  section to fit the output. Success reads the actual padded section
+  in target byte order. A refusal retains the previous application
+  value and table.
+* A [patch](../verification/aeneas/RelrPatchAttempt.lean) receives a
+  matching little-endian ELF64 snapshot. Its dynamic tags must identify
+  the prior table. If checked cursor arithmetic rejects that table,
+  the old publication survives. Otherwise the forecast removes old
+  sites, adds eligible rows and tests mapping and capacity. The last
+  eligible row for the watched address supplies its addend. An accepted
+  edit reads the table and field back from the saved bytes.
+* Induction compares the whole sequence of decisions and hints. At exit
+  the selected bytes decode to a strictly increasing list. The loader
+  visits the chosen address exactly once if the reference says it is
+  live and never otherwise. The loaded value agrees for every bias
+  modulo the target width.
 
 X129–X132 use [Lean over the extracted Rust](relr-rust-decode.md).
 The little-endian reader and routing proof covers partial and unaligned
@@ -426,19 +257,12 @@ residual RELA records.
 **Remaining boundary.** The general argument uses the standard library
 contract that sorting yields a nondecreasing permutation. Lean checks
 the rank argument for arbitrary input lengths. The sorting implementation
-remains trusted. The scan proofs rely on the slice
-contract that a read at a valid index agrees with the same cell in
-a subslice. They quantify over positions without allocating the entire
-symbolic slice. X126–X127 directly connect the scans to loader visits
-on pushed words. Connecting those pushes through vector storage to the
-writer still requires composition across harnesses. Kani models the publication
-loop, collection storage, placement inputs and nonoverlapping mapped
-fields. The writer loop proof abstracts slice storage and stops at
-the per-word conversion. The [file proof](relr-files.md) handles
-the scheduling of replacement writes. Parallel byte swapping and
-operating system publication remain outside the proof. Native tests
-exercise concrete combinations of these stages. Lean also proves the
-mathematical composition over whole lists and byte streams.
+remains trusted. The caller supplies each placement and the next ELF
+snapshot. Matching that snapshot to the prior publication is an explicit
+hypothesis. The [file proof](relr-files.md) handles the scheduling of
+replacement writes. Parallel byte swapping and operating system publication
+remain outside the proof. Native tests exercise concrete combinations of
+these stages.
 
 The machine model checks even, in-width placement addresses and
 representability of new packed addresses. An eligible incremental record is relative, has symbol
@@ -517,8 +341,6 @@ set `TMPDIR` to a suitable tmpfs.
 ```sh
 scripts/check-relr-proof.sh
 scripts/check-relr-aeneas.sh /path/to/aeneas
-python3 scripts/kani.py --parallel bald-layout-placement bald-output-dyn-relocs
-python3 scripts/kani-mutations.py --exact X78 X79
 cargo test -p bald-elf-relr -p bald-layout-settle -p bald-layout-records
 cargo test -p bald-output-dyn-relocs --test relr --test relr_publication
 cargo test -p bald --test elf_dynamic_links --test incremental_relinks -- packed_dynamic_relocations relr_history

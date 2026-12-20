@@ -70,21 +70,8 @@ pub fn settle<T: AsRef<[u64]>>(
     size: EntrySize,
     other_sizes_fit: bool,
 ) -> RelrPass<T> {
-    settle_by(hint, table, size, other_sizes_fit, |words| words.as_ref().len())
-}
-
-// The history harnesses use an opaque observation of the encoded words.
-// Compute the reservation with the same length projection in both paths.
-#[inline]
-fn settle_by<T>(
-    hint: &mut u64,
-    table: Option<ReservedTable<T>>,
-    size: EntrySize,
-    other_sizes_fit: bool,
-    len: impl FnOnce(&T) -> usize,
-) -> RelrPass<T> {
     let words = if let Some(ReservedTable { bytes: available, words }) = table {
-        let count = len(&words);
+        let count = words.as_ref().len();
         let needed = count as u64 * size.bytes();
         *hint = available.max(needed);
         if needed > available {
@@ -95,23 +82,4 @@ fn settle_by<T>(
         None
     };
     if other_sizes_fit { RelrPass::Ready(words) } else { RelrPass::Retry }
-}
-
-#[cfg(kani)]
-/// Use the production pass decision with a count and an opaque observation
-/// of the encoded table in place of its backing allocation.
-pub fn settle_observed<T>(
-    hint: &mut u64,
-    available: u64,
-    count: usize,
-    sample: T,
-    size: EntrySize,
-    other_fit: bool,
-) -> Option<T> {
-    let table = ReservedTable { bytes: available, words: (count, sample) };
-    match settle_by(hint, Some(table), size, other_fit, |words| words.0) {
-        RelrPass::Ready(Some(table)) => Some(table.0.1),
-        RelrPass::Retry => None,
-        RelrPass::Ready(None) => unreachable!(),
-    }
 }

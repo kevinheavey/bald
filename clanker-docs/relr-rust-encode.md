@@ -143,15 +143,21 @@ standalone proofs above.
   [RelrWrite](../verification/aeneas/RelrWrite.lean) and
   [RelrFile](../verification/aeneas/RelrFile.lean) prove the section
   checks and the complete resulting file, including padding, untouched
-  bytes and rejection before any write. The private Rust method
-  `RelrTarget::slot` ties the borrowed slot to its buffer so Aeneas
-  can track the update through the call.
+  bytes and rejection before any write. The loop borrows each slot directly
+  from the output slice and writes the word into that slot.
 * [RelrPublish](../verification/aeneas/RelrPublish.lean) connects those
   calls in Lean. For a sequence of supplied placements with even sites
   and encoded sizes that fit in u64, `publication` predicts the retry
   hints, any terminal decision and every output byte. For sites
   that fit the word size, `readPublished` recovers the sorted distinct
   sites from the written section using the mathematical loader.
+* [RelrStreamHistory](../verification/aeneas/RelrStreamHistory.lean) proves
+  X78 and X79 for any finite list of attempts. Full placements use the
+  actual hint update and section bytes. A patch can read an ELF64
+  snapshot whose table and watched word match the prior publication.
+  The [editor proof](../verification/aeneas/RelrPatchAttempt.lean) handles
+  both accepted and malformed prior tables. The loader comparison holds
+  for all biases, including sums that wrap.
 * [RelrPairs](../verification/aeneas/RelrPairs.lean) checks X01 and X02.
   The test helper settles a borrowed encoding with an exact reservation
   before selecting a section with zero or one padding word. For two
@@ -181,14 +187,15 @@ standalone proofs above.
   and through a query. Those counts in the original slice determine the
   relation of every sorted element to the query, including duplicates.
 
-After checking the clean proofs, the script replays the fourteen
+After checking the clean proofs, the script replays the sixteen
 [Rust edits](../scripts/relr-aeneas-mutations.tsv) in isolated temporary
 directories. [Encoder and reader cases](../verification/aeneas/RelrFaults.lean)
 and [RELA cases](../verification/aeneas/RelrRowFaults.lean) check both
 the baseline and each expected wrong result. Each mutant must
 translate, compile and leave a goal unsolved in the targeted proof.
 X76 clears a field, X77 uses a four-byte stride in the ELF64 reader and
-X80 overwrites the first sorted site. ELF1 gives a bitmap an extra slot and produces
+X78 accepts a table when another section needs a retry. X79 negates a
+queued addend. X80 overwrites the first sorted site. ELF1 gives a bitmap an extra slot and produces
 a word that exceeds 32 bits. ELF2 removes the divisibility test and loses
 address 10 from `[0, 8, 10]`. X129–X132 negate the projected addend,
 clear the low byte of a queued write, pack a symbolic relocation and

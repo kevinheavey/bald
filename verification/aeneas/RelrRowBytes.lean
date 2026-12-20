@@ -16,7 +16,7 @@ private theorem restore (xs : List Std.U8) :
       Nat.mod_eq_of_lt small, Nat.add_mul_div_left _ _ (by decide), Nat.div_eq_of_lt small,
       Nat.zero_add, ih]
 
-private theorem restoreField (s : Bytes) (p n : Nat) (fits : p + n ≤ s.val.length) :
+theorem restoreField (s : Bytes) (p n : Nat) (fits : p + n ≤ s.val.length) :
     octets n (field s p n) = ((s.val.drop p).take n).map UScalar.val := by
   have e := restore ((s.val.drop p).take n)
   simpa only [field, List.length_take, List.length_drop, Nat.min_eq_left (show n ≤ s.val.length - p by omega)]

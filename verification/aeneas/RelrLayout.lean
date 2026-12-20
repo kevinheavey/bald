@@ -50,9 +50,7 @@ theorem settlePayload {T : Type} (inst : core.convert.AsRef T (Slice Std.U64))
     split <;> omega
   · have pureMul : lift (Std.U64.wrapping_mul n w) = ok need := rfl
     have cast : lift (UScalar.cast .U64 words.len) = ok n := rfl
-    simp only [layout.settle, settle_by,
-      layout.settle.closure.Insts.CoreOpsFunctionFnOnceTupleShared1TUsize.call_once,
-      view, EntrySize.bytes, bind_ok, cast]
+    simp only [layout.settle, view, EntrySize.bytes, bind_ok, cast]
     have maxOk : lift (core.cmp.impls.OrdU64.max available need) =
         ok (core.cmp.impls.OrdU64.max available need) := rfl
     simp [*]

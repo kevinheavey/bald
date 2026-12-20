@@ -6,6 +6,8 @@ X05	layout	Some(SettledTable(words))	(count != 0).then_some(SettledTable(words))
 X68	layout	if other_sizes_fit { RelrPass::Ready(words) }	if true || other_sizes_fit { RelrPass::Ready(words) }	some (.retry 16)	some (.ready 16 (some [4096, 3]))
 X76	flip	field[..N].copy_from_slice(&word);	field[..N].copy_from_slice(&[0; N]);	some [4,3,2,1,5]	some [0,0,0,0,5]
 X77	encoder/decode.rs	Some(self.base + 8 * u64::from(slot))	Some(self.base + 4 * u64::from(slot))	some 4104	some 4100
+X78	layout	if other_sizes_fit { RelrPass::Ready(words) }	if other_sizes_fit || words.is_some() { RelrPass::Ready(words) }	some (.retry 8)	some (.ready 8 (some [4096, 3]))
+X79	encoder/decode.rs	record.addend.to_le_bytes().to_vec()	record.addend.wrapping_neg().to_le_bytes().to_vec()	some [0,1,0,0,0,0,0,0]	some [0,255,255,255,255,255,255,255]
 X80	encoder/sites.rs	addrs.sort_unstable();	addrs.sort_unstable(); if addrs.len() > 1 { addrs[0] = addrs[1]; }	some [8,16]	some [16,16]
 X129	encoder/decode.rs	r_addend: i64::from_le(row.r_addend),	r_addend: i64::from_le(row.r_addend).wrapping_neg(),	some 1	some (-1)
 X130	encoder/decode.rs	record.addend.to_le_bytes().to_vec()	(record.addend & !255).to_le_bytes().to_vec()	some [1,0,0,0,0,0,0,0]	some [0,0,0,0,0,0,0,0]

@@ -90,10 +90,11 @@ theorem publishWords (size : WordSize) (file : File) (p : Placement) (data : Sli
     rw [width, eq] at outEq
     simp [predictPass, fits, good, outEq, fileBytes, List.map_take, List.map_drop]
 
-theorem onePass (size : WordSize) (hint : Std.U64) (file : File)
+theorem passHint (size : WordSize) (hint : Std.U64) (file : File)
     (p : Placement) (valid : Valid size p) :
     attempt size hint file p ⦃ r =>
-      (r.1, r.2.1.val.map UScalar.val) = predictPass size (file.val.map UScalar.val) p ⦄ := by
+      (r.1, r.2.1.val.map UScalar.val) = predictPass size (file.val.map UScalar.val) p ∧
+      r.2.2.val = max p.bytes.val ((canonicalWords size p).length * (wordBytes size).val) ⦄ := by
   unfold attempt
   apply WP.spec_bind (encodeSites size p.sites valid.1)
   rintro ⟨v, sorted⟩ ⟨_, _, eq⟩
@@ -108,9 +109,15 @@ theorem onePass (size : WordSize) (hint : Std.U64) (file : File)
     simp only [layout.SettledTableVecU64.as_view, layout.SettledTableSharedASliceU64.words, bind_ok]
     apply WP.spec_bind (publishWords size file p v.deref (by simpa [alloc.vec.Vec.deref] using eq) fit)
     rintro ⟨status, out⟩ post
-    exact (WP.spec_ok _).mpr post
+    exact (WP.spec_ok _).mpr ⟨post, amount⟩
   · rw [ite_eq_right fit]
     simp [predictPass, fit, amount]
+
+theorem onePass (size : WordSize) (hint : Std.U64) (file : File)
+    (p : Placement) (valid : Valid size p) :
+    attempt size hint file p ⦃ r =>
+      (r.1, r.2.1.val.map UScalar.val) = predictPass size (file.val.map UScalar.val) p ⦄ := by
+  exact WP.spec_mono (passHint size hint file p valid) (fun _ h => h.1)
 
 /-- Run the supplied placements up to the first terminal decision. -/
 def publish (size : WordSize) (hint : Std.U64) (file : File) :
@@ -215,6 +222,7 @@ theorem readPublished (size : WordSize) (hint : Std.U64) (file : File)
   rw [success] at eq
   exact readPrediction size file p valid fit _ eq
 
+#print axioms passHint
 #print axioms onePass
 #print axioms publication
 #print axioms readPublished

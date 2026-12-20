@@ -30,7 +30,7 @@ out=$(mktemp -d)
 trap 'rm -r -- "$out"' EXIT
 cd "$out"
 export LEAN_PATH="$out"
-init_mods=(RelrCodec RelrStoreCore RelrHistory RelrScan RelrDecodeBounds RelrMapping RelrReaderSpec
+init_mods=(RelrCodec RelrStoreCore RelrHistory RelrPublished RelrScan RelrDecodeBounds RelrMapping RelrReaderSpec
     RelrStoreReads RelrDualCompact RelrSparseBytes RelrSparseIndices RelrSparsePlan)
 for mod in "${init_mods[@]}"; do
     cp "$root/verification/$mod.lean" .
@@ -70,9 +70,9 @@ sed -n '/^fn flip<const N: usize>(/,/^}/p; /^    fn words<const N: usize>(/,/^  
     sed -E 's/^    fn words/pub fn words/;s/^fn flip/pub fn flip/' > flip.rs
 
 # Keep the actual ELF target classification and EntrySize constructor. Only
-# the compile-time layout assertions and Kani-only helpers are excluded.
+# the compile-time layout assertions are excluded.
 {
-    sed -e '/^const _: () = {/,/^};/d' -e '/^#\[cfg(kani)\]/,$d' \
+    sed -e '/^const _: () = {/,/^};/d' \
         "$root/crates/bald-layout-records/src/relr.rs"
     echo 'mod bald_elf_types {'
     sed -n '/^pub enum Arch {$/,/^}/p' "$root/crates/bald-elf-types/src/lib.rs"
@@ -529,7 +529,7 @@ check_faults() {
     local catalog="$root/scripts/relr-aeneas-mutations.tsv" baseline=$PWD
     local id crate before after clean mutant module proof lemma lines ids source
     ids=$(awk -F '\t' 'NR > 1 { if (NF != 6 || $5 == $6) exit 1; print $1 }' "$catalog")
-    if [[ $ids != $'X01\nX02\nX04\nX05\nX68\nX76\nX77\nX80\nX129\nX130\nX131\nX132\nELF1\nELF2' ]]; then
+    if [[ $ids != $'X01\nX02\nX04\nX05\nX68\nX76\nX77\nX78\nX79\nX80\nX129\nX130\nX131\nX132\nELF1\nELF2' ]]; then
         echo "Missing or unexpected RELR mutation in $catalog" >&2
         exit 1
     fi
@@ -561,7 +561,7 @@ check_faults() {
                 case "$id" in
                     X77) proof=RelrBits; lemma=next ;;
                     X129) lemma=nativeRow ;;
-                    X130) lemma=packed ;;
+                    X79|X130) lemma=packed ;;
                     X131) lemma=eligible ;;
                     X132) lemma=capacity ;;
                     *) echo "Unknown decoder mutation $id" >&2; exit 1 ;;
@@ -679,6 +679,7 @@ check_mode() {
         RelrRelaStep RelrRelaOpen RelrMixed RelrRelaTests
         RelrRowBytes RelrRowEffect RelrRowOrder RelrPatchCapacity
         RelrRowPlan RelrRowStore RelrRowPublish RelrRowHistory
+        RelrFullAttempt RelrPatchProjection RelrPatchAttempt RelrStreamHistory
     )
     for mod in "${relr_mods[@]}"; do
         cp "$root/verification/aeneas/$mod.lean" .
@@ -712,7 +713,9 @@ check_mode() {
         Mixed.readBack Edit.readAndStage Edit.stagedBytes Edit.commonSuffix Edit.samePlan Edit.exchanged Edit.exposed \
         Edit.nativeRow Edit.packed Edit.eligible \
         Edit.planned Edit.visits Edit.savedAddend Edit.savedTable Edit.publicationResult Edit.lastEdit \
-        Edit.refusedHistory Edit.exchangeHistory \
+        Edit.refusedHistory Edit.exchangeHistory passHint Attempts.fullAttempt \
+        Attempts.grantEq Attempts.stagedValue Attempts.patchProjection Attempts.patchAttempt \
+        Attempts.step Attempts.runExact Attempts.history \
         Mixed.readAt Mixed.readEncoded Mixed.roundTrip Mixed.readChunks Mixed.relaDynEq Mixed.fallbackEq \
         Mixed.pltRows Mixed.pltRoom Mixed.readLazyEq Mixed.wholeEq \
         InPlace.holesEq InPlace.incomingEq InPlace.othersEq Mixed.stageSliceEq Mixed.trySparseEq Mixed.routeEq \

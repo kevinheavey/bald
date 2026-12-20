@@ -1,5 +1,5 @@
 import RelrMixed
-import RelrRowHistory
+import RelrStreamHistory
 
 /-! Concrete histories matching the production caller tests in
 bald-elf-replace-tables. These exercise the executable forecast. -/
@@ -188,5 +188,32 @@ private def high (a b : Rela) (again : Bool) :=
 #guard high negative packable false == (octets 8 top ++ octets 8 3, 2^63 + 1)
 #guard (readIncremental (high packable negative false).1).isNone
 #guard high packable negative true == high packable negative false
+
+-- A padded 32-bit placement commits. An equal-sized table still has
+-- to retry if some other section moves. Its candidate value is ignored.
+private def stream32 :=
+  let old : Placement := ⟨(Reader.pack [4096#u64]).deref, 32#u64, 8#u64, true⟩
+  let next := { old with sites := (Reader.pack [4096#u64, 4100#u64]).deref, otherFit := false }
+  let actions : List Attempts.Action := [.layout input old 4294967295#u64, .layout input next 123#u64]
+  let result := Attempts.forecast .Four 4096 (⟨false, 0⟩, 0) actions
+  (result.1, Published.expected 4 1 result.2.1)
+
+#guard stream32 == ([(true, 8), (false, 8)], 0)
+
+-- Start with a present but empty reservation, then reject a pair at
+-- capacity and accept a duplicate update. The old size hint survives.
+private def stream64 :=
+  let empty : Placement := ⟨(Reader.pack []).deref, 512#u64, 0#u64, true⟩
+  let b := (snapshot input).packed
+  let area := { b.layout.relr with capacity := 8#u64 }
+  let image := { b with layout := { b.layout with relr := area } }
+  let attempt := fun rs => Attempts.Action.edit image (update rs).toRequest 576
+  let value : Std.U64 := scalar (field input 576 8)
+  let pair := [packable, { packable with offset := scalar (base+584) }]
+  let actions : List Attempts.Action := [.layout input empty value, attempt pair, attempt [packable, negative, symbolic]]
+  let result := Attempts.forecast .Eight (base+576) (⟨false, value.val⟩, 16) actions
+  (result.1, Published.expected 8 1 result.2.1)
+
+#guard stream64 == ([(true, 0), (false, 0), (true, 0)], 0)
 
 end Relr.Extracted.Mixed.Tests

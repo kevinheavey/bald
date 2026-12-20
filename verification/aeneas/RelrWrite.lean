@@ -4,7 +4,6 @@ open Aeneas Aeneas.Std Result ControlFlow relr_writer
 
 namespace Relr.Extracted
 
-private abbrev target := SliceU8.Insts.Relr_writerRelrTarget
 private abbrev reader := relr_writer.section.closure.Insts.CoreOpsFunctionFnTupleUsizeU64
 
 /-- The little-endian prefix of the current word, or a padding entry. -/
@@ -51,7 +50,7 @@ theorem writeStep (t : RelrSlots) (data : Slice Std.U64) (out : Slice Std.U8)
     (room : t.offset.val + t.slots.val * t.size.val ≤ out.length)
     (size : t.size.val ≤ 8)
     (count : t.count.val ≤ data.length) :
-    RelrSlots.write_loop.body target reader t.offset t.size t.count t.slots data t.slots out i
+    RelrSlots.write_loop.body reader t.offset t.size t.count t.slots data t.slots out i
       ⦃ x => ∃ bytes : Slice Std.U8, bytes.length = t.size.val ∧ bytes.val = slotBytes t data i.val ∧
         x = cont (out.setSlice! (t.offset.val + i.val * t.size.val) bytes.val,
           Std.Usize.wrapping_add i 1#usize) ⦄ := by
@@ -104,7 +103,7 @@ private theorem writeLoop (t : RelrSlots) (data : Slice Std.U64) (out : Slice St
     (i : Std.Usize) (n : Nat) (left : i.val + n = t.slots.val)
     (room : t.offset.val + t.slots.val * t.size.val ≤ out.length)
     (size : t.size.val ≤ 8) (count : t.count.val ≤ data.length) :
-    RelrSlots.write_loop target reader t.offset t.size t.count t.slots out data t.slots i
+    RelrSlots.write_loop reader t.offset t.size t.count t.slots out data t.slots i
       ⦃ file => file.val = writeBytes t data i.val out.val n ⦄ := by
   unfold RelrSlots.write_loop
   rw [loop.eq_1]
@@ -128,7 +127,7 @@ termination_by n
 theorem writeAll (t : RelrSlots) (data : Slice Std.U64) (out : Slice Std.U8)
     (room : t.offset.val + t.slots.val * t.size.val ≤ out.length)
     (size : t.size.val ≤ 8) (count : t.count.val ≤ data.length) :
-    t.write target reader out data ⦃ file => file.val = writeBytes t data 0 out.val t.slots.val ⦄ := by
+    t.write reader out data ⦃ file => file.val = writeBytes t data 0 out.val t.slots.val ⦄ := by
   exact writeLoop t data out 0#usize t.slots.val (by simp) room size count
 
 #print axioms writeAll

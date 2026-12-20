@@ -18,6 +18,7 @@ private def staged (x : Std.I64) : Option (List Nat) :=
   | .ok (_, v) => v.bytes.val.head?.map fun entry => entry.2.val.map UScalar.val
   | _ => none
 
+def X79 := staged 256#i64
 def X130 := staged 1#i64
 
 -- A symbolic relocation at the same address must remain residual.

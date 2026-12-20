@@ -39,7 +39,9 @@ Lean imports the same checked-in contracts in both suites.
 The [RELR suite](relr-rust-encode.md) runs with
 `scripts/check-relr-aeneas.sh /path/to/aeneas`. It carries ELF1 and ELF2
 from the [roadmap](kani-roadmap.md) and X01, X02, X04, X05, X68, X76,
-X77, X80 and X129–X132 from the composition catalog. The
+X77–X80 and X129–X132 from the composition catalog.
+[Placement and patch histories](../verification/aeneas/RelrStreamHistory.lean)
+track each decision and reservation and the final loaded word. The
 [RELA exchange proof](../verification/aeneas/RelrRowHistory.lean)
 tracks the loaded word after a common prefix of edits.
 Both Rust encoders have loader

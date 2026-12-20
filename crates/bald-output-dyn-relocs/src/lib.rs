@@ -1,5 +1,3 @@
-#![cfg_attr(all(kani, test), feature(stmt_expr_attributes, proc_macro_hygiene))]
-
 use anyhow::{Result, bail};
 use bald_address_domains::FileOffset;
 use bald_elf_abi::Rela;
@@ -842,12 +840,7 @@ pub fn write_relr(
     let Some(table) = RelrSlots::checked(section.offset, section.size, size, words.len(), out.len()) else {
         bail!("internal error: invalid .relr.dyn reservation for {} words in {} bytes", words.len(), section.size);
     };
-    table.write(
-        out,
-        |i| words[i],
-        #[cfg(all(kani, test))]
-        |_, _| true,
-    );
+    table.write(out, |i| words[i]);
     Ok(())
 }
 
@@ -858,17 +851,6 @@ struct RelrSlots {
     size: usize,
     count: usize,
     slots: usize,
-}
-
-trait RelrTarget {
-    fn slot(&mut self, range: std::ops::Range<usize>) -> &mut [u8];
-}
-
-impl RelrTarget for [u8] {
-    #[inline(always)]
-    fn slot(&mut self, range: std::ops::Range<usize>) -> &mut [u8] {
-        &mut self[range]
-    }
 }
 
 impl RelrSlots {
@@ -882,22 +864,13 @@ impl RelrSlots {
         Some(Self { offset, size, count, slots })
     }
 
-    // Only the backing storage differs between slices and the watched
-    // byte in the proof. Both use the same traversal, ranges and stores.
-    #[inline(always)]
-    fn write<T: RelrTarget + ?Sized>(
-        &self,
-        out: &mut T,
-        word: impl Fn(usize) -> u64,
-        #[cfg(all(kani, test))] prefix: impl Fn(&T, usize) -> bool,
-    ) {
+    fn write(&self, out: &mut [u8], word: impl Fn(usize) -> u64) {
         let slots = self.slots;
         let mut next = 0;
-        #[cfg_attr(all(kani, test), kani::loop_invariant(next <= slots && prefix(out, next)))]
         while next < slots {
             let index = next;
             next += 1;
-            self.emit(out.slot(self.range(index)), index, &word);
+            self.emit(&mut out[self.range(index)], index, &word);
         }
     }
 
@@ -951,20 +924,4 @@ fn write_auth_data<'link, const IFUNCS: bool>(
         }
         Ok(())
     })
-}
-
-/// Emit the next data or padding word into an isolated slot. The slot's
-/// position in the reservation is preserved even for long prefixes.
-#[cfg(kani)]
-pub fn emit_observed(size: usize, index: usize, word: Option<u64>) -> [u8; 8] {
-    let len = (index + 1) * size;
-    let count = index + usize::from(word.is_some());
-    let slots = RelrSlots::checked(FileOffset::new(0), len as u64, size, count, len).unwrap();
-    assert!(slots.range(index) == (index * size..len));
-    let mut bytes = [0; 8];
-    slots.emit(&mut bytes[..size], index, |i| {
-        assert!(i == index);
-        word.unwrap()
-    });
-    bytes
 }

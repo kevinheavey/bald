@@ -1,7 +1,7 @@
 import BaldElfRelr.Funs
 import RelrOctets
 
-/-! The four row mutation checks re-extract just these primitives.
+/-! The five row mutation checks re-extract just these primitives.
 Keep the proofs independent of the rest of the translated editor. -/
 open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted.Edit
@@ -59,12 +59,17 @@ theorem eligible (k : Std.U32) (r : Rela) : packable r k = ok (decide (packs k r
   by_cases kind : r.kind = k <;> by_cases sym : r.sym = 0#u32 <;>
     simp [packable, packs, kind, sym, lift, bit]
 
+-- Normalize the wrapping arithmetic in the X79 variant too. Its proof
+-- then stops at the byte equality itself.
+section
+attribute [local simp] core.num.I64.wrapping_neg
+
 theorem packed (p : EditPlan) (w : Writes) (r : Rela) (dest : Std.U64)
     (room : p.places.val.length < Std.Usize.max) (space : w.bytes.val.length < Std.Usize.max) :
     p.push (.Packed dest r) w ⦃ q v =>
       q.tags = p.tags ∧ q.places.val = p.places.val ++ [r.offset] ∧ q.other = p.other ∧
       queue v = queue w ++ [(dest.val, octets 8 r.addend.bv.toNat)] ⦄ := by
-  simp only [EditPlan.push, lift, bind_ok]
+  simp [EditPlan.push, lift]
   apply WP.spec_bind (copyWord _)
   intro b hb
   apply WP.spec_bind (enqueue w dest b space)
@@ -72,6 +77,8 @@ theorem packed (p : EditPlan) (w : Writes) (r : Rela) (dest : Std.U64)
   apply WP.spec_bind (Vec.push_spec _ _ room)
   intro xs hx
   simp [hx, hv, bytes, hb, signed, put, octets]
+
+end
 
 theorem capacity (a : Area) (used : Std.U64) :
     a.with_used used = ok (if used.val ≤ a.capacity.val then some { a with used } else none) := by

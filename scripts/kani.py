@@ -354,8 +354,6 @@ def main() -> int:
         for package in group:
             command.extend(["-p", package])
         crate = group[0] if len(group) == 1 else None
-        if crate == "bald-output-dyn-relocs":
-            command.extend(["-Z", "loop-contracts"])
         expected = REQUIRED.get(crate, {})
         if crate == "bald-args-parse-macho":
             # Without backtrace symbolization the parser tests fit in two
@@ -363,13 +361,6 @@ def main() -> int:
             jobs = ["--jobs", "3", "--output-format=terse"] if args.parallel else []
             build_env = dict(env, CARGO_BUILD_JOBS="2" if args.parallel else "1")
             rc = verify([*command, *jobs], ROOT, build_env, expected)
-        elif crate == "bald-output-dyn-relocs":
-            # The loop contract's shadow memory scales with the number
-            # of object identifiers. CBMC checks exhaustion separately.
-            # Bound the suite even on hosts with more than four CPUs.
-            jobs = ["--jobs", "4", "--output-format=terse"] if args.parallel else []
-            rc = verify([*command, *jobs, "-Z", "unstable-options", "--cbmc-args",
-                         "--object-bits", "11"], ROOT, env, expected)
         elif crate in MINISAT_CRATES:
             # Two workers unless a suite is known to fit more: each MiniSat
             # proof can use several GiB.

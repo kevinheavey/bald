@@ -12,13 +12,13 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 74 harnesses with 344 goals. Native
+goals. The current Kani catalog covers 72 harnesses with 336 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
 
-X01, X02, X04, X05, X68, X76, X77, X80 and X129–X132 moved to
-[Lean over Rust extracted by Aeneas](relr-rust-encode.md). Their IDs and twelve Rust
+X01, X02, X04, X05, X68, X76, X77–X80 and X129–X132 moved to
+[Lean over Rust extracted by Aeneas](relr-rust-encode.md). Their IDs and fourteen Rust
 edits live in the [RELR mutation catalog](../scripts/relr-aeneas-mutations.tsv).
 Run `scripts/check-relr-aeneas.sh /path/to/aeneas` for both overflow
 modes. The native replays still exercise the original Rust interfaces.
@@ -66,11 +66,12 @@ X76 and X77 prove that [published bytes](../verification/aeneas/RelrEndian.lean)
 in either byte order give exactly one loader visit per distinct input site.
 The [ELF64 cursor](../verification/aeneas/RelrCursor.lean) proof covers
 every word and prior cursor, including rejection without advancing.
-X78 and X79 carry the stream invariant through
-[publication](../crates/bald-output-dyn-relocs/tests/wire/history.rs).
-Both widths cover full placement attempts. Only little-endian ELF64
-takes the incremental path. Both derive membership and padding at
-publication from the accumulated sites and the initial reservation.
+[X78 and X79](../verification/aeneas/RelrStreamHistory.lean) compare every
+decision and byte reservation against a separate forecast. Full placements
+support either word size and byte order. A patch reopens a little-endian
+ELF64 snapshot of the prior publication. At the end, decoding the selected
+table gives the predicted visit count and loaded value for any bias.
+The faults accept a retry and negate a staged addend.
 
 [X80](../verification/aeneas/RelrRanks.lean) counts sites below and at
 or below the watched address. Adjacent exchanges preserve both counts.
@@ -78,14 +79,10 @@ The extracted sort constructor preserves these ranks and they classify
 every output position under the standard library's sorted-permutation
 contract.
 
-X81 compares the production paired scan to
-two single-site steps at an arbitrary offset, with an existing bitmap.
-X82 checks the effect of one store on an arbitrary file byte after
-any valid prefix. X94 checks the [production writer loop](../crates/bald-output-dyn-relocs/src/lib.rs)
-over an arbitrary checked reservation. Each slot is written once in
-order. The observed word agrees with the isolated slot used by X78–X79
-and reads back correctly in both byte orders. The replay shortens the
-loop by one slot while leaving the per-slot operations unchanged.
+The original X81, X82 and X94 checks covered paired scans, stores and the
+writer loop. The [writer proof](../verification/aeneas/RelrWrite.lean)
+now follows the loop over an arbitrary reservation, including padding
+and bytes outside the reservation, with a mutable slice as the output.
 
 X100 checks both loops in the [RELR encoder](../crates/bald-elf-relr/src/lib.rs)
 by induction on completed scans. Every scan that consumes sites produces
@@ -113,7 +110,7 @@ address and force the highest payload bit.
 
 ### Encoding and writing
 
-[X128](../crates/bald-output-dyn-relocs/tests/kani/emission.rs) follows
+The historical X128 proof followed
 one word of the production writer through target byte order, loader
 visits and bias addition. It checks the incremental reader on ELF64
 little-endian data, including refusals in long padding runs. The
