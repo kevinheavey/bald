@@ -31,3 +31,7 @@ workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[[bench]]
+name = "export_list"
+harness = false

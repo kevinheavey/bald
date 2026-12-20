@@ -20,11 +20,7 @@ impl<'a> EdgeWriter<'a> {
 
     #[inline]
     pub(super) fn push(&mut self, edge: GcEdge) {
-        debug_assert!(self.initialized < self.edges.len());
-        // SAFETY: the parser's `alloc_rela_count` reserves one slot for every
-        // relocation this pass can emit; this cursor advances exactly once
-        // per emitted edge and never exposes the uninitialized suffix.
-        unsafe { *self.edges.get_unchecked_mut(self.initialized) = edge };
+        self.edges[self.initialized] = edge;
         self.initialized += 1;
     }
 }
@@ -45,9 +41,7 @@ impl<'a> OffsetWriter<'a> {
     #[inline]
     pub(super) fn begin_section(&mut self, edge_count: usize) {
         debug_assert!(self.next + 1 < self.offsets.len());
-        // SAFETY: `next` begins at zero, advances once per input section, and
-        // construction reserves one additional sentinel entry.
-        unsafe { *self.offsets.get_unchecked_mut(self.next) = edge_count as u32 };
+        self.offsets[self.next] = edge_count as u32;
         self.next += 1;
     }
 

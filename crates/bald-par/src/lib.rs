@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Parallel work and blocking, kept apart by the type checker.
 //!
 //! A Rayon worker that waits inside `join` runs other queued jobs. If it
@@ -249,26 +250,26 @@ impl Par {
     /// `rayon::scope`: `f` spawns tasks into the scope, which ends when all
     /// have.
     #[inline]
-    pub fn scope<'scope, R: Send>(&self, f: impl FnOnce(&Par, &Scope<'scope>) -> R + Send) -> R {
-        rayon::scope(|scope| f(&Par::new(), Scope::wrap(scope)))
+    pub fn scope<'scope, R: Send>(&self, f: impl FnOnce(&Par, Scope<'_, 'scope>) -> R + Send) -> R {
+        rayon::scope(|scope| f(&Par::new(), Scope(scope)))
     }
 
     /// `rayon::in_place_scope`: as `scope`, with `f` on this thread.
     #[inline]
-    pub fn in_place_scope<'scope, R>(&self, f: impl FnOnce(&Par, &Scope<'scope>) -> R) -> R {
-        rayon::in_place_scope(|scope| f(self, Scope::wrap(scope)))
+    pub fn in_place_scope<'scope, R>(&self, f: impl FnOnce(&Par, Scope<'_, 'scope>) -> R) -> R {
+        rayon::in_place_scope(|scope| f(self, Scope(scope)))
     }
 
     /// `rayon::scope_fifo`.
     #[inline]
-    pub fn scope_fifo<'scope, R: Send>(&self, f: impl FnOnce(&Par, &ScopeFifo<'scope>) -> R + Send) -> R {
-        rayon::scope_fifo(|scope| f(&Par::new(), ScopeFifo::wrap(scope)))
+    pub fn scope_fifo<'scope, R: Send>(&self, f: impl FnOnce(&Par, ScopeFifo<'_, 'scope>) -> R + Send) -> R {
+        rayon::scope_fifo(|scope| f(&Par::new(), ScopeFifo(scope)))
     }
 
     /// `rayon::in_place_scope_fifo`.
     #[inline]
-    pub fn in_place_scope_fifo<'scope, R>(&self, f: impl FnOnce(&Par, &ScopeFifo<'scope>) -> R) -> R {
-        rayon::in_place_scope_fifo(|scope| f(self, ScopeFifo::wrap(scope)))
+    pub fn in_place_scope_fifo<'scope, R>(&self, f: impl FnOnce(&Par, ScopeFifo<'_, 'scope>) -> R) -> R {
+        rayon::in_place_scope_fifo(|scope| f(self, ScopeFifo(scope)))
     }
 
     /// `f` on every worker of the current pool (`rayon::broadcast`).
@@ -283,9 +284,9 @@ impl Par {
     pub fn in_place_scope_fifo_in<'scope, R>(
         &self,
         pool: &rayon::ThreadPool,
-        f: impl FnOnce(&Par, &ScopeFifo<'scope>) -> R,
+        f: impl FnOnce(&Par, ScopeFifo<'_, 'scope>) -> R,
     ) -> R {
-        pool.in_place_scope_fifo(|scope| f(self, ScopeFifo::wrap(scope)))
+        pool.in_place_scope_fifo(|scope| f(self, ScopeFifo(scope)))
     }
 
     /// `rayon::spawn`: `f` some time later, on some worker.
@@ -314,35 +315,25 @@ impl Par {
 }
 
 /// A `rayon::Scope` whose tasks get a `Par`.
-#[repr(transparent)]
-pub struct Scope<'scope>(rayon::Scope<'scope>);
+#[derive(Clone, Copy)]
+pub struct Scope<'borrow, 'scope>(&'borrow rayon::Scope<'scope>);
 
-impl<'scope> Scope<'scope> {
-    fn wrap<'a>(scope: &'a rayon::Scope<'scope>) -> &'a Self {
-        // SAFETY: `Scope` is a transparent wrapper.
-        unsafe { &*std::ptr::from_ref(scope).cast::<Self>() }
-    }
-
+impl<'scope> Scope<'_, 'scope> {
     /// Run `f` within the scope, some time before it ends.
     #[inline]
-    pub fn spawn(&self, f: impl FnOnce(&Par, &Scope<'scope>) + Send + 'scope) {
-        self.0.spawn(move |scope| f(&Par::new(), Scope::wrap(scope)));
+    pub fn spawn(self, f: impl FnOnce(&Par, Scope<'_, 'scope>) + Send + 'scope) {
+        self.0.spawn(move |scope| f(&Par::new(), Scope(scope)));
     }
 }
 
 /// A `rayon::ScopeFifo` whose tasks get a `Par`.
-#[repr(transparent)]
-pub struct ScopeFifo<'scope>(rayon::ScopeFifo<'scope>);
+#[derive(Clone, Copy)]
+pub struct ScopeFifo<'borrow, 'scope>(&'borrow rayon::ScopeFifo<'scope>);
 
-impl<'scope> ScopeFifo<'scope> {
-    fn wrap<'a>(scope: &'a rayon::ScopeFifo<'scope>) -> &'a Self {
-        // SAFETY: `ScopeFifo` is a transparent wrapper.
-        unsafe { &*std::ptr::from_ref(scope).cast::<Self>() }
-    }
-
+impl<'scope> ScopeFifo<'_, 'scope> {
     #[inline]
-    pub fn spawn_fifo(&self, f: impl FnOnce(&Par, &ScopeFifo<'scope>) + Send + 'scope) {
-        self.0.spawn_fifo(move |scope| f(&Par::new(), ScopeFifo::wrap(scope)));
+    pub fn spawn_fifo(self, f: impl FnOnce(&Par, ScopeFifo<'_, 'scope>) + Send + 'scope) {
+        self.0.spawn_fifo(move |scope| f(&Par::new(), ScopeFifo(scope)));
     }
 }
 
