@@ -29,3 +29,25 @@ let storage = bald_input_storage::LinkStorage::new();
 let value = String::from("borrowed");
 storage.with_arena(|arena| { arena.boxed_borrowed(&value); });
 ```
+
+Growth requires exclusive access to the whole buffer:
+```compile_fail,E0499
+bald_input_storage::LinkStorage::new().with_arena(|arena| {
+    let mut buffer = arena.image(16);
+    let tail = &mut buffer.bytes()[9..];
+    let grown = buffer.grow(32);
+    tail[0] = 1;
+    let _ = grown;
+});
+```
+
+Finishing a prefix consumes the complete allocation:
+```compile_fail,E0505
+bald_input_storage::LinkStorage::new().with_arena(|arena| {
+    let mut buffer = arena.image(16);
+    let tail = &mut buffer.bytes()[9..];
+    let kept = buffer.finish(1);
+    tail[0] = 1;
+    let _ = kept;
+});
+```

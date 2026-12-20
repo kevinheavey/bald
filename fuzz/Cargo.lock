@@ -2831,6 +2831,7 @@ dependencies = [
  "bald-byte-search",
  "bald-elf-abi",
  "bald-elf-types",
+ "bald-input-io",
  "bald-input-origin",
  "bald-input-policy",
  "bald-par",
