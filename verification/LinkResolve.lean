@@ -30,6 +30,9 @@ structure Object where
   groups : List Group
   defs : List Defn
   refs : List Ref
+  /-- Input position distinguishes even files with identical declarations.
+  Synthetic command-line definitions have no file slot. -/
+  fileSlot : Option Nat
   deriving Repr, DecidableEq
 
 structure Input where

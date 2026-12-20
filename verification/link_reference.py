@@ -473,6 +473,27 @@ def check(ref, producers):
             Path("stale").write_bytes(blob)
             run(ref, "--audit", "stale", *inputs, failure="observed bytes")
             rejected += 1
+    # No definition, reference or group distinguishes these files. Only
+    # the regular object's four bytes belong in the result. There are no
+    # labels from which --audit could reconstruct their placement.
+    regular = assemble("anonymous", '.file "regular.s"\n.data\n.long 17')
+    hidden = assemble("unrequested", '.file "extra.s"\n.data\n.long 91')
+    run("ar", "rcs", "anonymous.a", hidden)
+    direct = [start, strong, regular]
+    with_archive = direct + ["anonymous.a"]
+    run(ref, "-o", "regular", *direct)
+    for i, linker in enumerate([ref, *producers]):
+        out = Path(f"anonymous-{i}")
+        flags = [] if linker == ref else ["-static", "--build-id=none", "-e", "_start"]
+        if linker != ref and linker != "ld.bfd":
+            flags.append("--no-incremental")
+        run(linker, *flags, "-o", out, *with_archive)
+        execute(out, 17)
+        if linker == ref:
+            run(ref, "--check", out, *with_archive)
+            require(out.read_bytes() == Path("regular").read_bytes(), "unselected archive changed output")
+        run("objcopy", "-O", "binary", "-j", ".data", out, "contents")
+        require(Path("contents").read_bytes() == struct.pack("<I", 17), "unexpected anonymous data")
     run(ref, "--check", "weak", start, other, weak, failure="image does not satisfy")
     rejected += 1
     archive = bytearray(Path("long-members.a").read_bytes())
@@ -560,8 +581,8 @@ def check(ref, producers):
         run(ref, "-o", "rejected", *args, failure=reason)
         require(not Path("rejected").exists(), "a refusal left an image")
         rejected += 1
-    print(f"Lean reference: {len(cases)} deterministic links, "
-          f"{len(producers)*len(cases)} external links, {rejected} rejected controls")
+    print(f"Lean reference: {len(cases)+1} deterministic links, "
+          f"{len(producers)*(len(cases)+1)} external links, {rejected} rejected controls")
 
 
 def main():

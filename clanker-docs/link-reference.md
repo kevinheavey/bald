@@ -87,6 +87,11 @@ explicit placement witness, independently of symbol table recovery.
   consumes no file number. Long filenames may be referenced only at
   the start of an entry. Members without exported symbols have no
   index entries.
+* [Sources.unique](../verification/LinkReferenceIdentity.lean) identifies
+  physical inputs by position, including objects whose declarations
+  are identical. A member with no definitions cannot contribute a
+  section. A regression links two otherwise anonymous data sections and
+  checks that adding the archive leaves the whole executable unchanged.
 * [input_declarations](../verification/LinkReferenceWinners.lean)
   accounts for the definitions and undefined references in each input
   in order, with duplicates. For every surviving candidate and winner

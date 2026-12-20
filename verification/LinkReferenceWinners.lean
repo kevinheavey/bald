@@ -11,7 +11,7 @@ set_option maxRecDepth 4096
 
 def assignments : Option Nat → List Object
   | none => []
-  | some n => [⟨[],[⟨key settingName,0,n,false,0⟩],[]⟩]
+  | some n => [⟨[],[⟨key settingName,0,n,false,0⟩],[],none⟩]
 
 def Sources (reg arc : List ByteArray) (setting : Option Nat) (i : Input) : Prop :=
   ∃ os : List Object, i.regular = assignments setting ++ os.take reg.length ∧
@@ -102,8 +102,8 @@ theorem Sources.candidate {reg arc setting i os k d} (h : Sources reg arc settin
       subst o
       exact .inl ⟨v,rfl,by simpa using decl⟩
   obtain ⟨index,sym,pos,yes,eq⟩ := (table.definition d).mp decl
-  have limit := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp pos).choose table.2.2.1
-  have bounds := table.2.2.2 index sym pos
+  have limit := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp pos).choose table.2.2.2.1
+  have bounds := table.2.2.2.2 index sym pos
   obtain ⟨sec,atRow,fits⟩ := bounds.2 yes
   exact .inr ⟨idx,b,f,index,sym,sec,slot,read,raw,pos,limit,atRow,raw.2.2.1 _ _ atRow,
     yes,bounds,fits,eq.symm⟩
@@ -120,7 +120,7 @@ theorem Sources.demand {reg arc setting i os r} (h : Sources reg arc setting i)
     subst o
     contradiction
   obtain ⟨n,sym,pos,yes,eq⟩ := (table.reference r).mp decl
-  exact ⟨idx,b,f,n,sym,slot,read,raw,pos,yes,table.2.2.2 n sym pos,eq.symm⟩
+  exact ⟨idx,b,f,n,sym,slot,read,raw,pos,yes,table.2.2.2.2 n sym pos,eq.symm⟩
 
 end LinkObjects
 

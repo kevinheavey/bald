@@ -183,7 +183,7 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : Resu
   let some table := f.sections[f.table]? | throw "missing symtab"
   need (f.symbols.size ≤ 2^32) "symbol table too large"
   let rows ← f.symbols.toList.indexed.mapM (readDeclaration idx b mode f table)
-  let obj : Object := ⟨groups.reverse,rows.filterMap Prod.fst,rows.filterMap Prod.snd⟩
+  let obj : Object := ⟨groups.reverse,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx⟩
   return ⟨obj,strings,table⟩
 
 def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
@@ -233,11 +233,10 @@ def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode :=
   -- Section zero is reserved for optional absolute assignments.
   let extra : List Object := match setting with
     | none => []
-    | some value => [⟨[],[⟨key settingName,0,value,false,0⟩],[]⟩]
+    | some value => [⟨[],[⟨key settingName,0,value,false,0⟩],[],none⟩]
   let i : Input := ⟨extra ++ objs.take reg.length, objs.drop reg.length⟩
-  -- A definition gives each archive member a distinct file-qualified
-  -- identity. Without one, membership by Object equality could alias an
-  -- unrelated regular file consisting solely of literals.
+  -- The history profile requires an indexed provider from each member.
+  -- File slots identify unindexed members in the reference profile.
   need (mode == .reference || i.archive.all fun o => !o.defs.isEmpty) "empty archive index member"
   return (i, units.flatMap UnitFile.parts)
 

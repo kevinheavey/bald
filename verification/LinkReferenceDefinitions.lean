@@ -102,7 +102,7 @@ private theorem read_declarations {file b f st rows} {xs : List (Nat × Symbol)}
 def Declarations (file : Nat) (f : FileInfo) (o : Object) : Prop :=
   let rows := f.symbols.toList.indexed.map (declaration file f)
   o.defs = rows.filterMap Prod.fst ∧ o.refs = rows.filterMap Prod.snd ∧
-  f.symbols.size ≤ 2^32 ∧ ∀ (i : Nat) sym, f.symbols[i]? = some sym → Bounds f sym
+  o.fileSlot = some file ∧ f.symbols.size ≤ 2^32 ∧ ∀ (i : Nat) sym, f.symbols[i]? = some sym → Bounds f sym
 
 theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) :
     Declarations file f md.object := by
@@ -116,7 +116,7 @@ theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) 
   simp only [pure,Except.pure,Except.ok.injEq] at h
   subst md
   obtain ⟨rfl,valid⟩ := read_declarations read
-  refine ⟨rfl,rfl,of_decide_eq_true (checked limit),?_⟩
+  refine ⟨rfl,rfl,rfl,of_decide_eq_true (checked limit),?_⟩
   intro i sym found
   exact valid (i,sym) (List.mk_mem_indexed_iff_getElem?.mpr (by simpa using found))
 

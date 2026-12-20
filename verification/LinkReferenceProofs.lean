@@ -3,6 +3,7 @@ import LinkReferenceBytes
 import LinkReferenceRefinement
 import LinkReferenceWeak
 import LinkReferenceArchive
+import LinkReferenceIdentity
 
 /-! Check all dependencies of the exported reference results, including
 the agreement proofs for the replacement writer and the real ELF reader. -/
@@ -12,6 +13,7 @@ run_cmd do
       ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
       ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
       ``live_binding, ``site_origin, ``missing_weak,
+      ``LinkObjects.Sources.unique, ``LinkObjects.Sources.disjoint, ``absent_parts,
       ``input_declarations, ``winner_origin, ``size_origin, ``LinkObjects.Declarations.definition,
       ``LinkObjects.Declarations.reference, ``LinkObjects.Sources.candidate, ``LinkObjects.Sources.demand,
       ``input_tables, ``LinkObjects.same_name, ``LinkObjects.tables,
