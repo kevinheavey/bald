@@ -47,6 +47,24 @@ background load. The input expansion phase took 10 ms in a follow-up
 profile. Replaying all 13,471 commands from both kernels preserved every
 Bald exit status and output hash.
 
+### A page boundary in the x86-64 vDSO (2026-12-20)
+
+Linux embeds the stripped vDSO rounded up to whole pages. For
+`vanilla-kernel` 7.3.9, the 64-bit image occupied 8,232 bytes. Sharing
+six plain names with the ends of their `__vdso_` counterparts saved
+62 bytes in `.dynstr`. After alignment the image occupied 8,168 bytes,
+so `vdso2c` emitted two 4 KiB pages instead of three. The backing
+pages are shared across processes. The `gentoo-kernel` 6.18.67 image
+shrank from 7,736 to 7,672 bytes and already fit in two pages.
+
+Restrict the sort to small GNU shared links with a section layout
+script. At most 64 names fit the single-word mask. Sort their indices
+by reversed name, compact the surviving strings in place and preserve
+their original order. Keep loader strings and version records separate.
+Both kernels' i386 and x32 images were unchanged. All six images
+retained the same exported functions, bindings, sizes and offsets
+within `.text` as GNU ld 2.47.
+
 ### Scheduling adjacent compressed sections (Ryzen 9 7950X3D, 2026-12-20)
 
 In an x86-64 Linux 6.8 defconfig build with compressed DWARF 5,

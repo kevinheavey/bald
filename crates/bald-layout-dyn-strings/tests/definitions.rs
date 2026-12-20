@@ -135,3 +135,40 @@ fn synthesized_default_version_is_not_a_weak_empty_script_node() {
     bald_layout_dyn_strings::versions::mark_empty_definitions(&mut defs, &script, std::iter::empty());
     assert_eq!(defs.records[1].flags, 0);
 }
+
+#[test]
+fn only_gnu_serializes_version_dependencies() {
+    for lld in [false, true] {
+        let script = bald_version_script::VersionScript::parse_with("V1 {}; V2 {} V1;", lld).unwrap();
+        let definitions =
+            build_definitions(&mut vec![0], Some(&script), "test.so", Vec::new(), &FxHashMap::default(), false)
+                .unwrap();
+        assert_eq!(definitions.records[2].parent_name_offsets.len(), usize::from(!lld));
+    }
+}
+
+/// A GNU-mode executable's `.symver` versions become version
+/// definitions after a base record, first-defined global first.
+#[test]
+fn executable_symver_versions_are_defined_without_a_script() {
+    let global = GlobalId::from_usize_unchecked;
+    let mut explicit = FxHashMap::default();
+    explicit.insert(global(4), (b"V1".to_vec(), false));
+    explicit.insert(global(2), (b"V2".to_vec(), true));
+    explicit.insert(global(3), (b"V2".to_vec(), false));
+    let mut dynstr = vec![0];
+    let defs = build_definitions(&mut dynstr, None, "a.out", Vec::new(), &explicit, true).unwrap();
+    let names: Vec<_> = (defs.records.iter())
+        .map(|r| {
+            let at = r.name_off.index();
+            (r.ndx, &dynstr[at..at + dynstr[at..].iter().position(|&b| b == 0).unwrap()])
+        })
+        .collect();
+    assert_eq!(names, [(1, b"a.out".as_slice()), (2, b"V2"), (3, b"V1")]);
+    assert_eq!(defs.explicit_versions[&global(2)], 2);
+    assert_eq!(defs.explicit_versions[&global(3)], 2 | VERSYM_HIDDEN);
+    assert_eq!(defs.explicit_versions[&global(4)], 3 | VERSYM_HIDDEN);
+    let mut dynstr = vec![0];
+    let defs = build_definitions(&mut dynstr, None, "a.out", Vec::new(), &explicit, false).unwrap();
+    assert!(defs.records.is_empty() && defs.explicit_versions.is_empty());
+}

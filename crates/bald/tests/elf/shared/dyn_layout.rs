@@ -185,3 +185,54 @@ fn gnu_hash_spreads_exports_over_buckets_and_finds_them_all() {
     with_bald_in_dir(&t, "gcc", &["-no-pie", "-fno-pic", "main.c", "-o", "main", "-ldl", "-Wl,-E,--hash-style=gnu"]);
     assert_eq!(run_in(&t, &t.path("main")).status.code(), Some(0));
 }
+
+#[test]
+fn scripted_dynstr_shares_symbol_suffixes_without_aliasing_the_functions() {
+    skip_unless!(elf_x86_64_host());
+    let t = TestDir::new();
+    let obj = cc_pic(
+        &t,
+        "clock.s",
+        ".text\n.globl time, clock_gettime, __vdso_clock_gettime\n\
+         .type time, @function\n.type clock_gettime, @function\n.type __vdso_clock_gettime, @function\n\
+         time: mov $1, %eax\nret\nclock_gettime: mov $2, %eax\nret\n__vdso_clock_gettime: mov $3, %eax\nret\n",
+    );
+    let script = t.write(
+        "clock.ld",
+        "SECTIONS { . = SIZEOF_HEADERS; .hash : { *(.hash) } .gnu.hash : { *(.gnu.hash) }\n\
+         .dynsym : { *(.dynsym) } .dynstr : { *(.dynstr) } .text : { *(.text) }\n\
+         . = ALIGN(0x1000); .dynamic : { *(.dynamic) } }",
+    );
+    let probe = t.write(
+        "probe.c",
+        "#include <dlfcn.h>\n\
+         int main(void) {\n\
+           void *h = dlopen(\"./clock.so\", RTLD_NOW);\n\
+           const char *names[] = {\"time\", \"clock_gettime\", \"__vdso_clock_gettime\"};\n\
+           if (!h) return 1;\n\
+           for (int i = 0; i < 3; i++) {\n\
+             int (*f)(void) = dlsym(h, names[i]);\n\
+             if (!f || f() != i + 1) return i + 2;\n\
+           }\n\
+           return 0;\n\
+         }\n",
+    );
+    let exe = t.path("probe");
+    checked(Command::new("cc").arg(probe).arg("-ldl").output_file(&exe));
+    let library = t.path("clock.so");
+    for style in ["sysv", "gnu", "both"] {
+        checked(
+            bald_ld()
+                .arg("-shared")
+                .arg(format!("--hash-style={style}"))
+                .arg("-T")
+                .arg(&script)
+                .arg(&obj)
+                .output_file(&library),
+        );
+        let table = readelf_stdout(&["-W", "-p", ".dynstr"], &library);
+        assert!(table.contains("__vdso_clock_gettime"), "{table}");
+        assert_eq!(table.matches("time").count(), 1, "{table}");
+        assert_eq!(run_in(&t, &exe).status.code(), Some(0), "{style}");
+    }
+}
