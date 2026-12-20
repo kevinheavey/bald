@@ -151,11 +151,12 @@ def debug_histories(command, obj, work, *, with_trace):
     return count
 
 
-def trace_image_named_dash(mode, command, flags, obj, work):
+def trace_image_named_dash(mode, command, flags, obj, work, *, stream_dash):
     signature = {"elf": b"\x7fELF", "coff": b"MZ", "mingw": b"MZ",
                  "macho": b"\xcf\xfa\xed\xfe", "wasm": b"\0asm"}[mode]
-    for image, default in [("-", "out.time-trace.json"), ("./-", "-.time-trace.json"),
-                           ("sub/-", "sub/-.time-trace.json")]:
+    for image in ("-", "./-", "sub/-"):
+        stream = stream_dash and image == "-"
+        default = "out.time-trace.json" if stream else str(Path(image + ".time-trace.json"))
         for last in ("--time-trace", "--time-trace=", "--time-trace=kept.json"):
             clean(work)
             (work / "sub").mkdir()
@@ -165,7 +166,7 @@ def trace_image_named_dash(mode, command, flags, obj, work):
             if result.returncode:
                 raise AssertionError((command, args, result.stderr))
             expected = {dest}
-            if image == "-":
+            if stream:
                 linked = result.stdout
             else:
                 expected.add(str(Path(image)))
@@ -241,12 +242,16 @@ def survey(bald, mold, top):
         obj = top / (mode + ".o")
         subprocess.run(["clang", "--target=" + target, "-g", "-x", "c", "-c", "-", "-o", obj],
                        input=b"int entry(void) { return 7; }", check=True)
-        commands = [aliases[driver], aliases["bald"]]
+        # With -m i386pep, automatic Bald uses the GNU PE driver.
+        # GNU opens a regular file named "-" while LLVM streams the image.
+        commands = [(aliases[driver], True), (aliases["bald"], mode != "mingw")]
+        if mode == "mingw":
+            commands.append((aliases["ld.bfd"], False))
         if mode in ("elf", "macho", "coff"):
-            commands.append([reference_lld(driver)])
-        for cmd in commands:
+            commands.append(([reference_lld(driver)], True))
+        for cmd, stream_dash in commands:
             count += trace_histories(mode, cmd, flags, obj, work)
-            count += trace_image_named_dash(mode, cmd, flags, obj, work)
+            count += trace_image_named_dash(mode, cmd, flags, obj, work, stream_dash=stream_dash)
             inferred_image(mode, cmd, flags, obj, work)
             count += 1
         if mode == "elf":
