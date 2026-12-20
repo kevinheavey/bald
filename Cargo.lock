@@ -22896,6 +22896,7 @@ dependencies = [
  "bald-llvm-glob",
  "bstr",
  "memchr",
+ "memmap2",
  "rustc-hash",
 ]
 

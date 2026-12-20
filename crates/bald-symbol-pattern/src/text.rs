@@ -2,30 +2,17 @@
 //! that stays mapped, so its hundreds of thousands of names are not copied.
 use std::sync::Arc;
 
-/// A script's bytes, kept alive by whatever owns them. Each tokenizing
-/// thread makes its own, so taking a span counts on that thread's handle
-/// instead of one shared count.
-pub struct Segment {
-    base: *const u8,
-    len: usize,
-    _keep: Arc<dyn Send + Sync>,
-}
-
-// SAFETY: `base..base + len` is immutable for as long as `_keep` lives,
-// which every `Segment` holds.
-unsafe impl Send for Segment {}
-unsafe impl Sync for Segment {}
+/// The mapping that owns a script's bytes. Each worker puts a clone in
+/// its own `Arc` so taking a span only updates that worker's reference count.
+#[derive(Clone)]
+pub struct Segment(Arc<memmap2::Mmap>);
 
 impl Segment {
-    /// # Safety
-    ///
-    /// `bytes` must stay valid and unchanged while `keep` is alive.
-    pub unsafe fn new(keep: Arc<dyn Send + Sync>, bytes: &[u8]) -> Arc<Self> {
-        Arc::new(Segment { base: bytes.as_ptr(), len: bytes.len(), _keep: keep })
+    pub fn new(mapping: Arc<memmap2::Mmap>) -> Self {
+        Self(mapping)
     }
-    fn bytes(&self) -> &[u8] {
-        // SAFETY: see `new`.
-        unsafe { std::slice::from_raw_parts(self.base, self.len) }
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
     }
 }
 
@@ -140,6 +127,11 @@ impl Name {
     pub fn from_ascii(text: Text) -> Option<Self> {
         text.is_ascii().then(|| Self(text))
     }
+    /// Hashing and matching use bytes directly, including for mapped names.
+    #[inline]
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
     pub fn as_str(&self) -> &str {
         self
     }
@@ -152,8 +144,7 @@ impl std::ops::Deref for Name {
     type Target = str;
     #[inline]
     fn deref(&self) -> &str {
-        // SAFETY: constructed only from UTF-8.
-        unsafe { std::str::from_utf8_unchecked(&self.0) }
+        std::str::from_utf8(self.as_bytes()).expect("exact names are UTF-8")
     }
 }
 
@@ -169,12 +160,12 @@ impl From<&str> for Name {
 }
 impl PartialEq<str> for Name {
     fn eq(&self, other: &str) -> bool {
-        **self == *other
+        self.as_bytes() == other.as_bytes()
     }
 }
 impl PartialEq<&str> for Name {
     fn eq(&self, other: &&str) -> bool {
-        **self == **other
+        self.as_bytes() == other.as_bytes()
     }
 }
 impl std::fmt::Debug for Name {

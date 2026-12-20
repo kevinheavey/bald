@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! The tokenizer for GNU ld version scripts and dynamic lists.
 pub mod export_list;
 pub mod implicit;
@@ -127,15 +128,10 @@ pub fn tokenize_bytes_for(b: &[u8], lld: bool) -> Result<Vec<Tok>, &'static str>
     tokenize_inner::<false>(b, lld, None)
 }
 
-/// [`tokenize_bytes_for`], with the words of a large script that splits
-/// into parallel runs left in place: spans of `b`, kept alive by `keep`,
-/// rather than hundreds of thousands of copies.
-///
-/// # Safety
-///
-/// `b` must stay valid and unchanged while `keep` is alive.
-pub unsafe fn tokenize_shared(b: &[u8], lld: bool, keep: &Arc<dyn Send + Sync>) -> Result<Vec<Tok>, &'static str> {
-    if let Some(tokens) = tokenize_lines_in_parallel(b, lld, Some(keep)) {
+/// [`tokenize_bytes_for`] with parallel runs that keep their words in the mapping.
+pub fn tokenize_shared(script: &Segment, lld: bool) -> Result<Vec<Tok>, &'static str> {
+    let b = script.bytes();
+    if let Some(tokens) = tokenize_lines_in_parallel(b, lld, Some(script)) {
         return tokens;
     }
     tokenize_inner::<false>(b, lld, None)
@@ -145,11 +141,7 @@ pub unsafe fn tokenize_shared(b: &[u8], lld: bool, keep: &Arc<dyn Send + Sync>) 
 /// token across a line break, so its lines tokenize in independent runs (a
 /// rustc dylib's lists tens of thousands of names). Runs are joined in order,
 /// and the first run's error is the one the whole scan would report first.
-fn tokenize_lines_in_parallel(
-    b: &[u8],
-    lld: bool,
-    keep: Option<&Arc<dyn Send + Sync>>,
-) -> Option<Result<Vec<Tok>, &'static str>> {
+fn tokenize_lines_in_parallel(b: &[u8], lld: bool, script: Option<&Segment>) -> Option<Result<Vec<Tok>, &'static str>> {
     const RUN: usize = 256 << 10;
     if !lld || b.len() < 4 * RUN {
         return None;
@@ -174,13 +166,9 @@ fn tokenize_lines_in_parallel(
     // sends the whole script to the serial scan.
     let independent =
         |run: &[u8]| memchr::memchr3(b'"', b'#', b'[', run).is_none() && memchr::memmem::find(run, b"/*").is_none();
-    // Each run takes its own handle on shared bytes, so its words count on it
-    // rather than on one handle every thread shares.
-    // SAFETY: the caller of `tokenize_shared` keeps `b` alive with `keep`.
-    let segment = |keep: &Arc<dyn Send + Sync>| unsafe { Segment::new(keep.clone(), b) };
     let scan = move |(at, run): (usize, &[u8])| {
         independent(run).then(|| {
-            let segment = keep.map(segment);
+            let segment = script.map(|script| Arc::new(script.clone()));
             tokenize_inner::<false>(run, true, segment.as_ref().map(|segment| (segment, at)))
         })
     };

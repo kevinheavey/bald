@@ -68,6 +68,39 @@ fn mapped_export_lists_parse_as_tokens_do() {
 }
 
 #[test]
+fn mapped_names_own_their_bytes_until_the_last_clone_drops() {
+    let prefix = "{ global:\n";
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let text = format!("{prefix}first;\n{} local: *; }};", body(&names(20_000, false), "\n"));
+    std::fs::write(file.path(), text).unwrap();
+    let bytes = ScriptText::read(file.path()).unwrap();
+    let ScriptText::Mapped(map) = &bytes else { panic!("expected a mapped export list") };
+    let owner = std::sync::Arc::downgrade(map);
+    let first = bytes[prefix.len()..].as_ptr();
+    let parsed = VersionScript::check_syntax_owned(bytes, true).unwrap().into_script(true).unwrap();
+    let retained = parsed.clone();
+    drop(parsed);
+    let name = retained.exact_global(0, 0).unwrap().0;
+    assert_eq!(name.as_ptr(), first);
+    assert_eq!(name, b"first");
+    drop(retained);
+    assert!(owner.upgrade().is_none());
+}
+
+#[test]
+fn rejecting_a_late_glob_releases_all_export_runs() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let text = format!("{{ global:\n{} glob_*; local: *; }};", body(&names(20_000, false), "\n"));
+    std::fs::write(file.path(), text).unwrap();
+    let ScriptText::Mapped(map) = ScriptText::read(file.path()).unwrap() else { panic!("expected a mapped list") };
+    let owner = std::sync::Arc::downgrade(&map);
+    let script = bald_symbol_pattern::text::Segment::new(map);
+    assert!(bald_version_script_lex::export_list::parse(&script, true).is_none());
+    drop(script);
+    assert!(owner.upgrade().is_none());
+}
+
+#[test]
 fn mapped_exports_can_be_parsed_inside_a_blocking_initializer() {
     let names = names(20_000, false);
     let text = format!("{{ global: {} local: *; }};", body(&names, "\n"));

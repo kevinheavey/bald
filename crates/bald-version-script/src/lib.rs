@@ -284,7 +284,7 @@ impl VersionScript {
     ) -> bald_error_core::Result<CheckedText> {
         let bytes = bytes.into();
         // A mapped script outlives its patterns' names, which can stay in it.
-        let parsed = match Self::parse_kept(&bytes, bytes.keep().as_ref(), lld) {
+        let parsed = match Self::parse_kept(&bytes, lld) {
             Ok(script) => Some(script),
             Err(own) => match Self::parse_inner::<false>(&bytes, !lld) {
                 Ok(_) => None,
@@ -347,15 +347,17 @@ impl VersionScript {
         }
         Ok(())
     }
-    /// [`Self::parse_inner`] of a version script whose bytes `keep` owns.
-    fn parse_kept(text: &[u8], keep: Option<&Arc<dyn Send + Sync>>, lld: bool) -> Result<VersionScript, ParseError> {
-        let Some(keep) = keep else { return Self::parse_inner::<false>(text, lld) };
-        // SAFETY (both): `keep` is the mapping `text` borrows from.
-        if let Some((globals, locals)) = unsafe { bald_version_script_lex::export_list::parse(text, keep, lld) } {
+    /// Keep names in the mapping when the script was large enough to map.
+    fn parse_kept(text: &bald_script_bytes::ScriptText, lld: bool) -> Result<VersionScript, ParseError> {
+        let bald_script_bytes::ScriptText::Mapped(map) = text else {
+            return Self::parse_inner::<false>(text, lld);
+        };
+        let script = bald_symbol_pattern::text::Segment::new(map.clone());
+        if let Some((globals, locals)) = bald_version_script_lex::export_list::parse(&script, lld) {
             let filters = [&[][..], &locals, &[], &[]].map(Wildcards::new); // Exact globals need no filter.
             return Ok(Self::indexed(vec![VersionNode { globals, locals, filters, ..Default::default() }], lld));
         }
-        let tokens = unsafe { bald_version_script_lex::tokenize_shared(text, lld, keep) }?;
+        let tokens = bald_version_script_lex::tokenize_shared(&script, lld)?;
         Self::parse_tokens(text, tokens, false, lld)
     }
     fn parse_inner<const DYNAMIC_LIST: bool>(text: &[u8], lld: bool) -> Result<VersionScript, ParseError> {

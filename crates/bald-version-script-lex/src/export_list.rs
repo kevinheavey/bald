@@ -70,13 +70,9 @@ fn next_name(b: &[u8], cursor: &mut usize, end: usize, lld: bool, segment: &Arc<
     Name::from_ascii(Text::shared(segment, at, name.len())).map(Pattern::Exact)
 }
 
-/// The global and local patterns of the export list `b` spells, if it has
-/// exactly that shape.
-///
-/// # Safety
-///
-/// `b` must stay valid and unchanged while `keep` is alive.
-pub unsafe fn parse(b: &[u8], keep: &Arc<dyn Send + Sync>, lld: bool) -> Option<(Globals, Vec<Pattern>)> {
+/// The global and local patterns when the mapped script is an export list.
+pub fn parse(script: &Segment, lld: bool) -> Option<(Globals, Vec<Pattern>)> {
+    let b = script.bytes();
     let mut start = expect(b, 0, b"{")?;
     start = expect(b, start, b"global")?;
     start = expect(b, start, b":")?;
@@ -123,12 +119,9 @@ pub unsafe fn parse(b: &[u8], keep: &Arc<dyn Send + Sync>, lld: bool) -> Option<
     }
     cuts.push(end);
     let runs: Vec<(usize, usize)> = cuts.windows(2).map(|pair| (pair[0], pair[1])).collect();
-    // SAFETY: the caller keeps `b` alive with `keep`. Each run increments
-    // its own segment's reference count.
-    let segment = || unsafe { Segment::new(keep.clone(), b) };
     let count = |&(from, to): &(usize, usize)| memchr::memchr_iter(b';', &b[from..to]).count();
     let globals = if runs.len() == 1 {
-        let segment = segment();
+        let segment = Arc::new(script.clone());
         let mut globals = Vec::with_capacity(count(&runs[0]));
         while start < end {
             globals.push(next_name(b, &mut start, end, lld, &segment)?);
@@ -146,7 +139,7 @@ pub unsafe fn parse(b: &[u8], keep: &Arc<dyn Send + Sync>, lld: bool) -> Option<
             }
             let failed = AtomicBool::new(false);
             let jobs = par.into_iter(runs).enumerate().map(|(i, (mut at, end))| {
-                let segment = segment();
+                let segment = Arc::new(script.clone());
                 let failed = &failed;
                 (offsets[i]..offsets[i + 1]).map(move |_| {
                     // Keep the exact run length on failure. The entire output

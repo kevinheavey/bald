@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Shell-style symbol-name patterns, as version scripts, dynamic lists and
 //! linker scripts spell them: `*`, `?` and `[...]` classes.
 
@@ -96,16 +97,13 @@ impl Pattern {
     pub fn expression_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
         match self {
             Self::Raw(raw) => raw.bytes.as_slice().into(),
-            Self::Exact(_)
-            | Self::Prefix(_)
-            | Self::Suffix(_)
-            | Self::Any
-            | Self::StarGlob(_)
-            | Self::Glob(_)
-            | Self::LlvmGlob(_) => match self.expression() {
-                std::borrow::Cow::Borrowed(text) => text.as_bytes().into(),
-                std::borrow::Cow::Owned(text) => text.into_bytes().into(),
-            },
+            Self::Exact(name) => name.as_bytes().into(),
+            Self::Prefix(_) | Self::Suffix(_) | Self::Any | Self::StarGlob(_) | Self::Glob(_) | Self::LlvmGlob(_) => {
+                match self.expression() {
+                    std::borrow::Cow::Borrowed(text) => text.as_bytes().into(),
+                    std::borrow::Cow::Owned(text) => text.into_bytes().into(),
+                }
+            }
         }
     }
 
