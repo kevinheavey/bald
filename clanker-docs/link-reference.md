@@ -46,11 +46,12 @@ ld.bfd -static -o other start.o functions.o
 `--check` checks the reference directory and live bytes. It does not
 compare unused padding. `--audit` recovers addresses from an unstripped
 executable, then checks the actual load map, entry point, relocations
-and ordinary bytes. Each contribution needs at least one unambiguous
-surviving label. Local names can repeat across objects. The audit
-recovers the base from other labels, then checks every repeated local
-at its expected offset. Two weak definitions can leave a losing
-section with no label. The constructor can still link it. The lower
+and ordinary bytes. A surviving label can anchor several
+contributions. The audit follows address-bearing relocations from
+known bases to locate anonymous targets. It then checks every repeated
+local name at its expected offset. A SIZE field gives no address.
+An isolated cycle or a losing weak definition with no incoming edge
+may still lack an anchor. The constructor can link such inputs. The lower
 level [verifyAt](../verification/LinkReferenceSpec.lean) accepts an
 explicit placement witness, independently of symbol table recovery.
 
@@ -207,6 +208,12 @@ explicit placement witness, independently of symbol table recovery.
   first-strong-or-first-weak specification. The checker reads the
   designated fields of a supplied file. `verifyAt_iff` and `check_iff`
   prove both directions of the checks.
+* [recovered and Hints.located](../verification/LinkReferenceHints.lean)
+  justify this address recovery. In a conforming image, inverting a
+  field from a known address yields the exact target base. Starting
+  with accurate label addresses, each round preserves accuracy and
+  finds targets along paths of the corresponding length. The auditor
+  checks all inferred placements and all bytes before accepting.
 * [audited_link](../verification/LinkReferenceSpec.lean) relates a
   successful link and an accepted external executable. Every live
   resolved use targets the same winning input definition at the

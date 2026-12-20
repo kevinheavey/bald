@@ -1,5 +1,4 @@
-import LinkObjects
-import LinkHistory
+import LinkHints
 
 namespace LinkObjects
 open LinkPlan LinkResolve LinkLayout Relr.Elf Relr.Elf.Objects Relr.Mapping
@@ -12,8 +11,9 @@ def labelMatches (j : Job) (p : Part) (sym : Symbol) : Bool :=
     d.sectionId == p.block.id && d.value == sym.value && d.size == sym.size &&
     d.weak == (sym.binding == 2) && d.kind == sym.kind
 
-def baseOf (j : Job) (p : Part) (out : FileInfo) : ResultOf Nat := do
-  let mut addr := none
+private def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
+    ResultOf (Option Nat) := do
+  let mut addr := hint
   -- Local names may repeat in other files. Recover the base from
   -- unambiguous labels first, then require one match at each offset.
   let mut deferred : List (Symbol × List Symbol) := []
@@ -32,14 +32,38 @@ def baseOf (j : Job) (p : Part) (out : FileInfo) : ResultOf Nat := do
     let a := found.value - sym.value
     need (addr.isNone || addr == some a) "inconsistent input placement"
     addr := some a
-  let some a := addr | throw "no unambiguous section label"
+  let some a := addr | return none
   for (sym,choices) in deferred do
     need ((choices.filter fun s =>
       s.binding == 0 && s.value == a + sym.value && s.size == sym.size).length == 1)
       "ambiguous or misplaced local symbol"
+  return some a
+
+def baseOf (j : Job) (p : Part) (out : FileInfo) : ResultOf Nat := do
+  let some a ← labelBase j p out none | throw "no unambiguous section label"
   return a
 
-def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Job) (b : ByteArray) : ResultOf Layout := do
+/-- An incoming relocation can locate a section without a named label,
+or disambiguate repeated locals. Check every deferred label at the
+recovered address. -/
+private def locateParts (j : Job) (b : ByteArray) (out : FileInfo) (ps : List Segment) :
+    ResultOf (Part → ResultOf Nat) := do
+  let mut seeds := []
+  let mut complete := true
+  for p in j.parts do
+    match ← labelBase j p out none with
+    | some addr => seeds := (p.block.id,addr) :: seeds
+    | none => complete := false
+  if complete then return fun p => do
+    let some addr := seeds.lookup p.block.id | throw "missing placement"
+    return addr
+  let known := Hints.propagate j b ps j.parts.length seeds
+  return fun p => do
+    let some addr ← labelBase j p out (known.lookup p.block.id) | throw "no unambiguous section label"
+    return addr
+
+private def placeParts (j : Job) (b : ByteArray)
+    (resolve : FileInfo → List Segment → ResultOf (Part → ResultOf Nat)) : ResultOf Layout := do
   let f ← readInfoAs 8 2 b
   let start := number b 32 8
   let n := number b 56 2
@@ -62,8 +86,9 @@ def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Jo
     need ((sym.binding == 0 || choices.length == 1) &&
       choices.any (fun s => s.value == sym.value && s.size == sym.size))
       "stale absolute definition"
+  let locate ← resolve f ps
   for p in j.parts do
-    let a ← locate j p f
+    let a ← locate p
     let some idx := ps.findIdx? (resident a) | throw "missing load segment"
     let some seg := ps[idx]? | throw "missing load segment"
     let off ← if p.zeroFill then do
@@ -80,7 +105,10 @@ def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Jo
   need (number b 24 8 == target layout j.start) "wrong entry point"
   return layout
 
-def placements := placementsWith baseOf
+def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Job) (b : ByteArray) :=
+  placeParts j b fun f _ => pure fun p => locate j p f
+
+def placements (j : Job) (b : ByteArray) := placeParts j b (locateParts j b)
 
 /-- No expected addresses or fields are supplied by the test driver. -/
 def audit (j : Job) (c : Cache) (b : ByteArray) : ResultOf Output := do

@@ -1,3 +1,4 @@
+import LinkReferenceHints
 import LinkReferenceAttributes
 import LinkReferenceZero
 import LinkReferenceUnique
@@ -26,6 +27,7 @@ run_cmd do
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``row_binding, ``lookup_image, ``assignment_wins, ``published_label, ``published_global, ``external_origin, ``winner_label, ``winner_row, ``part_unique, ``local_origin, ``local_winner, ``section_target, ``retains_target,
+      ``recovered, ``LinkReference.Hints.Accurate.walk, ``LinkReference.Hints.located,
       ``attributes, ``retained_input, ``merge_bytes,
       ``zero_slot, ``zero_origin, ``zero_bytes, ``zero_store,
       ``live_binding, ``site_origin, ``missing_weak,

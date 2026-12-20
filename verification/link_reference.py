@@ -463,6 +463,39 @@ def check(ref, producers):
         limits: .quad ceiling; .quad base@SIZE+4
     """)
     definitions = ["--defsym=base=0x1e", "--defsym=increment=22", "--defsym=ceiling=0xffffffffffffffff"]
+    chain = assemble("chain", """
+        .globl _start
+        _start: mov .Lfirst(%rip),%rax
+                movzbl (%rax),%edi
+                mov $60,%eax
+                syscall
+        .section .data.first,"aw",@progbits
+        .Lfirst: .quad .Lsecond+1
+        .section .rodata.second,"a",@progbits
+        .Lsecond: .byte 88,54
+                  .long .Lthird+12
+        .section .data.third,"aw",@progbits
+        .Lthird: .reloc ., R_X86_64_32S, .Lfourth-1
+                 .long 0
+        .section .data.fourth,"aw",@progbits
+        .Lfourth: .quad .Lfifth-.-15
+        .section .rodata.fifth,"a",@progbits
+        .Lfifth: .reloc ., R_X86_64_PLT32, .Lsixth-4
+                 .long 0
+        .section .text.sixth,"ax",@progbits
+        .Lsixth: lea .Lzeros(%rip),%rax
+                 ret
+        .section .bss.anon,"aw",@nobits
+        .Lzeros: .zero 80
+    """)
+    driver = assemble("driver", """
+        .global _start
+        _start: call message; movzbl (%rax),%edi; mov $60,%eax; syscall
+    """)
+    run("gcc", "-c", "-O2", "-ffreestanding", "-fno-stack-protector", "-fno-pie",
+        "-fcf-protection=none", "-ffunction-sections", "-fdata-sections",
+        "-fno-asynchronous-unwind-tables", "-x", "c", "-", "-o", "string.o",
+        source='const char *message(void) { return "framed output"; }')
     retained = assemble("retained", """
         .section .data.owned,"awR",@progbits
         .globl owner
@@ -539,6 +572,8 @@ def check(ref, producers):
 
     entry_names = {"boot-archive": "boot", "custom-entry": "jump_in", "accented-entry": "début"}
     cases = [
+        ("chain", 54, [chain], ["--gc-sections"]),
+        ("compiler-string", 102, [driver, "string.o"], ["--gc-sections"]),
         ("retained", 41, [archived, retained], ["--gc-sections"]),
         ("retained-archive", 41, [archived, "held.a"], ["--gc-sections", "-u", "helper"]),
         ("dormant-archive", 41, [archived, "held.a"], ["--gc-sections"]),
@@ -622,6 +657,22 @@ def check(ref, producers):
                 site = at(data, table["owner"][0])
                 require(struct.unpack_from("<Q", data, site)[0] == table["payload"][0], "GC lost a dependency")
                 require(table["zeros"][1] == "B", "retained BSS missing")
+        if case == "chain":
+            require(set(table) == {"_start"}, "unexpected seed label")
+            start_pc = table["_start"][0]
+            # Follow the first two edges independently to the anonymous bytes.
+            first = start_pc+7 + struct.unpack_from("<i", data, at(data, start_pc+3))[0]
+            second = struct.unpack_from("<Q", data, at(data, first))[0] - 1
+            require(data[at(data, second)] == 88, "wrong inferred base or addend")
+            for addr, reason in [(first, "missing load segment"), (second, "observed bytes"),
+                                 (second+1, "observed bytes"), (second+2, "unmapped contribution")]:
+                changed = bytearray(data)
+                changed[at(data, addr)] ^= 1
+                Path("stale").write_bytes(changed)
+                run(ref, "--audit", "stale", *inputs, failure=reason)
+                rejected += 1
+        if case == "compiler-string":
+            require(b"framed output" in data, "missing mergeable literal")
         if case == "merge":
             site = at(data, table["tabs"][0])
             require(struct.unpack_from("<QQQ", data, site) ==
@@ -831,6 +882,32 @@ def check(ref, producers):
             Path("stale").write_bytes(blob)
             run(ref, "--audit", "stale", *inputs, failure="observed bytes")
             rejected += 1
+    # Neither a SIZE field nor an isolated cycle gives an anonymous
+    # contribution a recoverable address. Exact-layout checking still works.
+    for tag, extra in [
+        ("size-only", """
+            .text
+            .globl _start
+            _start: mov $60,%eax; mov $0,%edi; syscall
+            .reloc ., R_X86_64_SIZE64, .Ldata
+            .quad 0
+            .data
+            .Ldata: .long 88
+        """),
+        ("loop-only", """
+            .text
+            .globl _start
+            _start: mov $60,%eax; mov $0,%edi; syscall
+            .data
+            .Lleft: .quad .Lright
+            .section .rodata.right,"a",@progbits
+            .Lright: .quad .Lleft
+        """)]:
+        obj = assemble(tag, extra)
+        run(ref, "-o", tag, obj)
+        run(ref, "--check", tag, obj)
+        run(ref, "--audit", tag, obj, failure="no unambiguous section label")
+        rejected += 1
     # No definition, reference or group distinguishes these files. Only
     # the regular object's four bytes belong in the result. There are no
     # labels from which --audit could reconstruct their placement.
