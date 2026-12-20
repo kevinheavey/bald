@@ -227,3 +227,59 @@ fn adjacent_llvm_posix_words_round_trip() {
 fn adjacent_windows_words_round_trip() {
     adjacent_words::<true, false>();
 }
+
+// The outer tokenizer has already found the first quote. Decoding the
+// quoted prefix one step at a time copies its contents unchanged and
+// leaves exactly the quote state from which the tail parser resumes.
+#[kani::proof]
+#[kani::unwind(7)]
+fn quoted_prefix_preserves_the_reader_state() {
+    let bytes: [u8; 6] = kani::any();
+    let len: usize = kani::any();
+    let prefix: usize = kani::any();
+    kani::assume(prefix < len && len <= bytes.len());
+    let input = &bytes[..len];
+    let windows = kani::any();
+    let gnu = kani::any();
+    let Some((end, borrowed)) = super::quoted_prefix(input, prefix, windows) else { return };
+    let mut quoted = false;
+    let mut state = Quote::Unquoted;
+    assert!(prefix < end && end <= len);
+    for at in prefix..end {
+        let byte = input[at];
+        let next = input.get(at + 1).copied();
+        let step = if windows {
+            assert_ne!(byte, b'\\');
+            windows_step(&mut quoted, 0, Some(byte), next == Some(b'"')).1
+        } else if gnu {
+            posix_step::<true>(&mut state, byte, || next)
+        } else {
+            posix_step::<false>(&mut state, byte, || next)
+        };
+        assert_eq!(step.consumed, 1);
+        assert_eq!(step.literal, (at != prefix).then_some(byte));
+    }
+    if windows {
+        assert!(quoted);
+        assert!(prefix == 0 || input[prefix - 1] != b'\\');
+    } else {
+        assert!(state == if input[prefix] == b'"' { Quote::Double } else { Quote::Single });
+    }
+    if !borrowed {
+        return;
+    }
+    assert!(prefix == 0 && end < len);
+    let next = input.get(end + 1).copied();
+    let close = if windows {
+        windows_step(&mut quoted, 0, Some(input[end]), next == Some(b'"')).1
+    } else if gnu {
+        posix_step::<true>(&mut state, input[end], || next)
+    } else {
+        posix_step::<false>(&mut state, input[end], || next)
+    };
+    assert_eq!(close.consumed, 1);
+    assert!(close.literal.is_none() && !quoted && state == Quote::Unquoted);
+    if let Some(b) = next {
+        assert!(if windows { super::windows_response_whitespace(b) } else { super::response_whitespace(b, gnu) });
+    }
+}

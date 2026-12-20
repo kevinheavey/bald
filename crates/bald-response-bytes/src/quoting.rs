@@ -82,8 +82,11 @@ fn posix_step<const GNU: bool>(quote: &mut Quote, byte: u8, next: impl FnOnce() 
 /// Decode one word beginning at a non-separator. The returned length leaves
 /// the next unquoted separator for the outer tokenizer.
 pub fn posix_word<const GNU: bool>(bytes: &[u8], output: &mut Vec<u8>) -> usize {
+    posix_tail::<GNU>(bytes, output, Quote::Unquoted)
+}
+
+fn posix_tail<const GNU: bool>(bytes: &[u8], output: &mut Vec<u8>, mut quote: Quote) -> usize {
     let mut at = 0;
-    let mut quote = Quote::Unquoted;
     while let Some(&byte) = bytes.get(at) {
         let step = posix_step::<GNU>(&mut quote, byte, || bytes.get(at + 1).copied());
         if step.consumed == 0 {
@@ -116,8 +119,11 @@ fn windows_step(quoted: &mut bool, slashes: usize, next: Option<u8>, double_quot
 }
 
 pub fn windows_word(bytes: &[u8], output: &mut Vec<u8>) -> usize {
+    windows_tail(bytes, output, false)
+}
+
+fn windows_tail(bytes: &[u8], output: &mut Vec<u8>, mut quoted: bool) -> usize {
     let mut at = 0;
-    let mut quoted = false;
     while at < bytes.len() {
         let start = at;
         while bytes.get(at) == Some(&b'\\') {
@@ -187,6 +193,152 @@ pub fn write_argument(output: &mut Vec<u8>, word: &[u8], windows: bool) {
         output.push(b'"');
     }
     output.push(b'\n');
+}
+
+// Find the first escape, closing quote or end of input. Only an entire
+// word followed by a common separator (or EOF) can borrow this text.
+#[inline]
+fn quoted_prefix(bytes: &[u8], prefix: usize, windows: bool) -> Option<(usize, bool)> {
+    let quote = bytes[prefix];
+    if windows {
+        // A preceding run of backslashes must be decoded with the quote.
+        if quote != b'"' || prefix != 0 && bytes[prefix - 1] == b'\\' {
+            return None;
+        }
+    } else if !matches!(quote, b'"' | b'\'') {
+        return None;
+    }
+    let start = prefix + 1;
+    let text = &bytes[start..];
+    let end = start + text.iter().position(|&b| b == quote || b == b'\\').unwrap_or(text.len());
+    let borrowed = prefix == 0
+        && bytes.get(end) == Some(&quote)
+        && bytes.get(end + 1).is_none_or(|&b| response_whitespace(b, false));
+    Some((end, borrowed))
+}
+
+/// Location of the text of one argument after removing quotes and escapes.
+pub enum Word {
+    Input(std::ops::Range<usize>),
+    Decoded(std::ops::Range<usize>),
+}
+
+/// Finish the word beginning at `start`. The caller has scanned up to
+/// the first quote (or POSIX backslash). Leave the cursor at the next
+/// separator or the end of the input, just as the full decoder does.
+#[inline]
+pub fn response_word<const GNU: bool>(
+    input: &[u8],
+    start: usize,
+    cursor: &mut usize,
+    windows: bool,
+    decoded: &mut Vec<u8>,
+) -> Word {
+    let bytes = &input[start..];
+    let prefix = *cursor - start;
+    let from = decoded.len();
+    if let Some((end, borrowed)) = quoted_prefix(bytes, prefix, windows) {
+        if borrowed {
+            *cursor = start + end + 1;
+            return Word::Input(start + 1..start + end);
+        }
+
+        // Copy the part already scanned, omitting the opening quote. The
+        // next byte can still escape a character or close the quoted part.
+        // Reserve once for a small file. A single escaped word in a large
+        // file should not preallocate space for all the other arguments.
+        if decoded.capacity() == 0 {
+            decoded.reserve(bytes.len().min(256));
+        }
+        if prefix != 0 {
+            decoded.extend_from_slice(&bytes[..prefix]);
+        }
+        decoded.extend_from_slice(&bytes[prefix + 1..end]);
+        let tail = &bytes[end..];
+        let rest = if windows {
+            windows_tail(tail, decoded, true)
+        } else {
+            let state = if bytes[prefix] == b'"' { Quote::Double } else { Quote::Single };
+            posix_tail::<GNU>(tail, decoded, state)
+        };
+        *cursor = start + end + rest;
+    } else {
+        *cursor = start + if windows { windows_word(bytes, decoded) } else { posix_word::<GNU>(bytes, decoded) };
+    }
+    // A file whose decoded buffer stays empty need not retain it.
+    if decoded.is_empty() { Word::Input(start..start) } else { Word::Decoded(from..decoded.len()) }
+}
+
+#[test]
+fn resuming_after_a_quoted_prefix_matches_the_full_decoders() {
+    fn check<const GNU: bool>(text: &str, windows: bool) {
+        let Some(prefix) =
+            text.bytes().position(|b| if windows { b == b'"' } else { posix_byte_kind::<GNU>(b) != PosixByte::Plain })
+        else {
+            return;
+        };
+        let input = format!("first {text}");
+        let start = 6;
+        let mut expected = Vec::new();
+        let consumed = if windows {
+            windows_word(text.as_bytes(), &mut expected)
+        } else {
+            posix_word::<GNU>(text.as_bytes(), &mut expected)
+        };
+        let mut decoded = b"prior".to_vec();
+        let mut cursor = start + prefix;
+        let bytes = input.as_bytes();
+        let actual = match response_word::<GNU>(bytes, start, &mut cursor, windows, &mut decoded) {
+            Word::Input(range) => &bytes[range],
+            Word::Decoded(range) => &decoded[range],
+        };
+        assert_eq!(cursor, start + consumed, "{text:?}");
+        assert_eq!(&decoded[..5], b"prior");
+        assert_eq!(actual, expected, "{text:?}");
+    }
+
+    for text in [
+        r#""a\"b" c"#,
+        r#""a"b"#,
+        r#""a""b" c"#,
+        r#""a"#,
+        r#"foo"bar"baz"#,
+        r#"a\"b c"#,
+        r#"a\\"b c""#,
+        r#""a b\\" c"#,
+        r#"''x"#,
+        "'a\\'b' c",
+        "p\"γ\\\nλ\" tail",
+        "p'文\\字'\u{b}q",
+        "\"x\0y\" z",
+        "\"🙂",
+        "starts\\",
+    ] {
+        check::<false>(text, false);
+        check::<true>(text, false);
+        check::<false>(text, true);
+    }
+}
+
+#[test]
+fn a_single_quoted_word_borrows_its_text() {
+    for text in ["''", "\"a b\"", "'文 字'", "\"\"", "\"a\0b\""] {
+        for suffix in ["", " next", "\r\n", "\t\""] {
+            let input = format!("{text}{suffix}");
+            for windows in [true, false] {
+                if windows && text.starts_with('\'') {
+                    continue;
+                }
+                let mut output = Vec::new();
+                let mut cursor = 0;
+                let word = response_word::<false>(input.as_bytes(), 0, &mut cursor, windows, &mut output);
+                let Word::Input(range) = word else { panic!("copied {text:?}") };
+                assert_eq!(range, 1..text.len() - 1);
+                assert_eq!(cursor, text.len());
+                assert_eq!(output.capacity(), 0);
+            }
+        }
+    }
 }
 
 #[cfg(kani)]
