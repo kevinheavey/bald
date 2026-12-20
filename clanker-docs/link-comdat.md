@@ -42,6 +42,19 @@ for the following proofs over arbitrary lists.
   for acceptance, cache misses, refreshed cache rows, patch and fresh
   construction. It preserves the route and entire next state.
 
+## Section GC in the reference linker
+
+The [reference linker](link-reference.md) checks that members carry
+`SHF_GROUP`, belong to exactly one group and follow their group header.
+It selects groups before walking live references. A live member also
+retains the other members of the selected group. That can make the
+target of another member's relocation live even when the entry point
+has no direct reference to either section.
+[The differential cases](../verification/link_reference.py) exercise
+two competing groups in both input orders with code, read-only data,
+writable data and BSS, and an unrelated dead group. They also exercise
+duplicate, orphan and unflagged members.
+
 ## Boundary
 
 The Rust correspondence relies on Aeneas, Charon, rustc, the reviewed

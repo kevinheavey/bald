@@ -18,6 +18,8 @@ inductive Path (s : Source) (os : List Object) : Nat → Prop
   | edge {b a k d} : Path s os (Site.owner a) →
       Survives s os b → a ∈ b.sites → a.key = some k →
       Chosen (ordered os k) d → Path s os d.sectionId
+  | sibling {b : Block} {g : Group} {y} : Path s os b.id → Survives s os b →
+      g ∈ b.object.groups → b.id ∈ g.sections → y ∈ g.sections → Path s os y
 
 def Active (s : Source) (os : List Object) (a : Site) : Prop :=
   ∃ b, Survives s os b ∧ (s.gc = false ∨ Path s os b.id) ∧ a ∈ b.sites
@@ -29,11 +31,11 @@ theorem survives_iff (t : Trace s.input.regular s.input.archive os) (b : Block) 
   rw [selected, List.mem_filter, belongs, decide_eq_true_iff]
   simp [Survives, discarded, losers_exact, (select_exact s.input _).mpr t]
 
-theorem edge_iff (t : Trace s.input.regular s.input.archive os) (x y : Nat) :
-    (x, y) ∈ edges s (lookup s.input) ↔
+theorem reference_edge_iff (t : Trace s.input.regular s.input.archive os) (x y : Nat) :
+    (x, y) ∈ referenceEdges s (lookup s.input) ↔
     ∃ b a k d, Survives s os b ∧ a ∈ b.sites ∧ a.key = some k ∧
       Chosen (ordered os k) d ∧ a.owner = x ∧ d.sectionId = y := by
-  rw [edges, List.mem_filterMap]
+  rw [referenceEdges, List.mem_filterMap]
   constructor
   · rintro ⟨a, m, e⟩
     obtain ⟨b, mb, ma⟩ := List.mem_flatMap.mp m
@@ -57,13 +59,20 @@ theorem path_iff (t : Trace s.input.regular s.input.archive os) (x : Nat) :
     induction h with
     | root m => exact .root m
     | step _ e ih =>
-      obtain ⟨b, a, k, d, hb, ha, key, win, rfl, rfl⟩ := (edge_iff t _ _).mp e
-      exact .edge ih hb ha key win
+      rcases List.mem_append.mp e with ref | peer
+      · obtain ⟨b,a,k,d,hb,ha,key,win,rfl,rfl⟩ := (reference_edge_iff t _ _).mp ref
+        exact .edge ih hb ha key win
+      · obtain ⟨b,m,g,hg,member,rfl,sibling⟩ := group_edge.mp peer
+        exact .sibling ih ((survives_iff t b).mp m) hg member sibling
   · intro h
     induction h with
     | root m => exact .root m
     | @edge b a k d _ hb ha key win ih =>
-      exact .step ih ((edge_iff t _ _).mpr ⟨b, a, k, d, hb, ha, key, win, rfl, rfl⟩)
+      exact .step ih (List.mem_append_left _ ((reference_edge_iff t _ _).mpr
+        ⟨b,a,k,d,hb,ha,key,win,rfl,rfl⟩))
+    | @sibling b g y _ hb hg member sibling ih =>
+      exact .step ih (List.mem_append_right _ (group_edge.mpr
+        ⟨b,(survives_iff t b).mpr hb,g,hg,member,rfl,sibling⟩))
 
 theorem active_iff (t : Trace s.input.regular s.input.archive os) (site : Site) :
     site ∈ sites s (oracle s.input) ↔ Active s os site := by

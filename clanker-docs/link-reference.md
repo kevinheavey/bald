@@ -80,6 +80,11 @@ explicit placement witness, independently of symbol table recovery.
   in each gap, and zero in BSS. A mixed, unaligned data fixture
   changes every byte separately and checks overlapping and out-of-bounds
   relocation requests.
+* [kept_sibling](../verification/LinkPlan.lean) proves that reaching
+  one member of a surviving COMDAT group retains all its selected
+  siblings. [path_iff](../verification/LinkResolveTargets.lean) characterizes
+  reachability by roots, winning symbol references and group membership.
+  References in a losing group cannot keep another section alive.
 * [LinkReferenceNames](../verification/LinkReferenceNames.lean) proves
   injectivity for global byte names and file-qualified local symbol
   indices, including unnamed section symbols. Their numeric keys occupy
@@ -173,8 +178,7 @@ default-visible global and weak references,
 COMDAT, optional section GC, and x86-64 RELA types 64, PC32, PLT32,
 PC64, 32 and 32S. It requires a defined `_start`, resolved live
 references, alignment dividing 4096 and an ELF program table fitting
-in 65536 bytes. With GC each group can have at most one nonempty
-allocated member. The optional archive uses the checked
+in 65536 bytes. The optional archive uses the checked
 [GNU index reader](../verification/LinkAr.lean).
 
 The shared ELF directory, symbol and archive readers and the encoding

@@ -180,7 +180,38 @@ def check(ref, producers):
           .long choose-.
           .byte 0xfe
     """)
+
+    def grouped(name, value):
+        return assemble(name, f"""
+            .section .text.choose,"axG",@progbits,choose,comdat
+            .global choose
+            choose: mov ${value},%eax
+                    ret
+            .section .rodata.peer,"aG",@progbits,choose,comdat
+            .global peer
+            peer: .quad outside_{name}
+            .section .data.tail,"awG",@progbits,choose,comdat
+            .global tail
+            tail: .long {value}
+            .section .bss.scratch,"awG",@nobits,choose,comdat
+            .global scratch
+            scratch: .zero 8
+            .section .data.outside,"aw",@progbits
+            .global outside_{name}
+            outside_{name}: .long 990
+            .section .text.unused,"axG",@progbits,unused,comdat
+            .global unused
+            unused: ud2
+            .section .data.other,"awG",@progbits,unused,comdat
+            .global other
+            other: .quad 123
+        """)
+
+    blue = grouped("blue", 57)
+    red = grouped("red", 61)
     cases = [
+        ("blue", 57, [start, blue, red], ["--gc-sections"]),
+        ("red", 61, [start, red, blue], ["--gc-sections"]),
         ("unaligned", 67, [start, packet], ["--gc-sections"]),
         ("distinct-zeros", 43, [start, zero, auxiliary], []),
         ("zero-fill", 43, [start, zero], ["--gc-sections"]),
@@ -213,6 +244,17 @@ def check(ref, producers):
         table = symbols(path)
         require("unused" not in table, "archive extraction or GC retained a dead definition")
         run(ref, "--audit", path, *inputs)
+        if case in ("blue", "red"):
+            # Neither choose nor the caller names peer, tail or scratch.
+            # The only reference to outside is in the surviving peer.
+            outside = f"outside_{case}"
+            require({"peer", "tail", "scratch", outside} <= table.keys(), "missing COMDAT sibling")
+            require("other" not in table, "dead group's sibling retained")
+            loser = "red" if case == "blue" else "blue"
+            require(f"outside_{loser}" not in table, "edge from a discarded COMDAT")
+            pointer = struct.unpack_from("<Q", data, at(data, table["peer"][0]))[0]
+            require(pointer == table[outside][0], "wrong sibling relocation")
+            require(struct.unpack_from("<I", data, at(data, table["tail"][0]))[0] == code, "wrong tail")
         if case == "unaligned":
             # Check every byte of the same section, including both sides
             # of each unaligned relocation and the gap between them.
@@ -308,7 +350,26 @@ def check(ref, producers):
     Path("overlap.o").write_bytes(obj)
     struct.pack_into("<Q", obj, pos+24, 12)
     Path("past.o").write_bytes(obj)
+    broken = bytearray(Path(blue).read_bytes())
+    shoff = struct.unpack_from("<Q", broken, 40)[0]
+    first_group = next(shoff+64*i for i in range(struct.unpack_from("<H", broken, 60)[0])
+                       if struct.unpack_from("<I", broken, shoff+64*i+4)[0] == 17)
+    pos = struct.unpack_from("<Q", broken, first_group+24)[0]
+    member = shoff+64*struct.unpack_from("<I", broken, pos+4)[0]
+    no_flag = broken.copy()
+    no_flag[member+9] &= ~2
+    Path("no-group-flag.o").write_bytes(no_flag)
+    orphan = broken.copy()
+    # Truncate the last member out of the group, keeping SHF_GROUP set.
+    struct.pack_into("<Q", orphan, first_group+32,
+                     struct.unpack_from("<Q", broken, first_group+32)[0]-4)
+    Path("orphan.o").write_bytes(orphan)
+    broken[pos+8:pos+12] = broken[pos+4:pos+8]
+    Path("duplicate-section.o").write_bytes(broken)
     for args, reason in [
+        ([start, "no-group-flag.o"], "invalid group membership"),
+        ([start, "orphan.o"], "section without group"),
+        ([start, "duplicate-section.o"], "invalid group membership"),
         ([start, "overlap.o"], "unrepresentable"),
         ([start, "past.o"], "out-of-section relocation"),
         ([start, strong, writable_code], "expected ordinary"),

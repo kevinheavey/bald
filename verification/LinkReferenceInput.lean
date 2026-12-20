@@ -26,23 +26,23 @@ private def ordinary (n : List Nat) (flags kind : Nat) : Bool :=
 /-- The older reader allows unwind data checked by a separate pass.
 This producer supports only ordinary loadable sections. Even a request
 for an executable stack in an unselected input is outside this profile. -/
-private def inspect (b : ByteArray) (gc : Bool) : ResultOf Unit := do
+private def inspect (b : ByteArray) : ResultOf Unit := do
   let f ← readInfoAs 8 1 b
   let some strings := f.sections[number b 62 2]? | throw "no section names"
   need (strings.kind == 3 && strings.start + strings.size ≤ b.size) "bad section names"
+  let mut members : List Nat := []
   for s in f.sections do
     let atHeader := number b 40 8 + s.index*64
     let name ← nameAt b strings (number b atHeader 4)
     if name == ".note.GNU-stack".toList.map Char.toNat then
       need (s.flags == 0 && s.size == 0) "unsupported stack request"
-    if s.kind == 17 && gc then
-      -- Whole-group GC requires keeping every sibling, even without
-      -- a relocation edge. Here only one allocated member may be live.
-      let mut n := 0
+    if s.kind == 17 then
+      need (s.flags == 0 && s.stride == 4) "invalid section group header"
       for i in [1:s.size/4] do
-        let some t := f.sections[number b (s.start+i*4) 4]? | throw "bad member"
-        if t.flags &&& 2 != 0 && t.size > 0 then n := n+1
-      need (n ≤ 1) "multi-section COMDAT with GC"
+        let id := number b (s.start+i*4) 4
+        let some t := f.sections[id]? | throw "bad member"
+        need (id > s.index && t.flags &&& 0x200 != 0 && !members.contains id) "invalid group membership"
+        members := id :: members
     if s.flags &&& 2 != 0 && s.size > 0 then
       let a := number b (atHeader+48) 8
       need ((s.flags &&& 0x207) == s.flags && ordinary name s.flags s.kind)
@@ -50,6 +50,9 @@ private def inspect (b : ByteArray) (gc : Bool) : ResultOf Unit := do
       need (a == 0 || page % a == 0) "alignment exceeds one page"
     if s.kind == 4 || s.kind == 9 then
       need (s.info > 0 && s.info < f.sections.size) "bad relocation target"
+
+  need (f.sections.toList.all fun s => s.flags &&& 0x200 == 0 || members.contains s.index)
+    "section without group"
 
 def Contained (j : Job) :=
   ∀ a ∈ sites j.source (oracle j.source.input),
@@ -81,7 +84,7 @@ def Request.members (r : Request) : ResultOf (List ByteArray) :=
 private def decode (r : Request) : ResultOf Job := do
   need (!r.regular.isEmpty) "missing input objects"
   let members ← r.members
-  for b in r.regular ++ members do inspect b r.gc
+  for b in r.regular ++ members do inspect b
   parseInputs r.regular members r.gc r.setting .reference
 
 def prepare (r : Request) : ResultOf Job := do

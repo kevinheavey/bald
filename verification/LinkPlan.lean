@@ -82,10 +82,29 @@ def belongs (s : Source) (b : Block) : Bool :=
 
 def selected (s : Source) : List Block := s.blocks.filter (belongs s)
 
-def edges (s : Source) (r : Resolve) : List (Nat × Nat) :=
+def referenceEdges (s : Source) (r : Resolve) : List (Nat × Nat) :=
   ((selected s).flatMap Block.sites).filterMap fun a => do
     let d ← a.key.bind r
     return (a.owner, d.sectionId)
+
+/-- Group reachability follows the selected input, independently of
+any symbol or relocation between the group members. -/
+def groupEdges (s : Source) : List (Nat × Nat) :=
+  (selected s).flatMap fun b =>
+    (b.object.groups.filter fun g => g.sections.contains b.id).flatMap fun g =>
+      g.sections.map fun id => (b.id,id)
+
+def edges (s : Source) (r : Resolve) := referenceEdges s r ++ groupEdges s
+
+theorem group_edge {s : Source} {x y : Nat} :
+    (x,y) ∈ groupEdges s ↔
+      ∃ b ∈ selected s, ∃ g ∈ b.object.groups, b.id ∈ g.sections ∧ b.id = x ∧ y ∈ g.sections := by
+  simp only [groupEdges,List.mem_flatMap,List.mem_filter,List.contains_iff_mem,List.mem_map,Prod.mk.injEq]
+  constructor
+  · rintro ⟨b,mem,g,⟨group,source⟩,id,member,eq,rfl⟩
+    exact ⟨b,mem,g,group,source,eq,member⟩
+  · rintro ⟨b,mem,g,group,source,eq,member⟩
+    exact ⟨b,mem,g,⟨group,source⟩,y,member,eq,rfl⟩
 
 def reachable (s : Source) (r : Resolve) : Block → Bool :=
   let marked := live s.roots (edges s r)
@@ -93,6 +112,13 @@ def reachable (s : Source) (r : Resolve) : Block → Bool :=
 
 def kept (s : Source) (r : Resolve) : List Block :=
   (selected s).filter (reachable s r)
+
+theorem kept_sibling {s : Source} {r : Resolve} {b c : Block} {g : Group}
+    (keptB : b ∈ kept s r) (chosen : c ∈ selected s) (group : g ∈ b.object.groups)
+    (member : b.id ∈ g.sections) (sibling : c.id ∈ g.sections) : c ∈ kept s r := by
+  simp [kept,reachable,live_exact] at keptB ⊢
+  refine ⟨chosen,keptB.2.imp_right fun path => .step path ?_⟩
+  exact List.mem_append_right _ (group_edge.mpr ⟨b,keptB.1,g,group,member,rfl,sibling⟩)
 
 theorem kept_exact (s : Source) (c : Cache) (b : Block) :
     b ∈ kept s (cached s.input c) ↔
