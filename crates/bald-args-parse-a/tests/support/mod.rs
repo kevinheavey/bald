@@ -1,7 +1,20 @@
-use bald_args_parse_a::{State, link_mode::apply};
+use bald_args_parse_a::{
+    State,
+    link_mode::{Route, apply, route},
+};
 use bald_args_state::ParseState;
 
 pub fn dispatch(s: &mut ParseState<'_>, flag: &str) -> Result<bool, &'static str> {
+    let Some(Route::Switch(mode, result)) = route(
+        &mut s.common.mode,
+        flag,
+        &mut std::iter::empty(),
+        s.common.llvm_grammar,
+        s.macho.ld64_syntax,
+        s.macho.output_option.is_some(),
+    ) else {
+        return Ok(false);
+    };
     apply(
         &mut State {
             input: &mut s.input,
@@ -15,6 +28,8 @@ pub fn dispatch(s: &mut ParseState<'_>, flag: &str) -> Result<bool, &'static str
             dylib_versions: &mut Default::default(),
             pe_gnu: false,
         },
-        flag,
-    )
+        mode,
+        result,
+    )?;
+    Ok(true)
 }

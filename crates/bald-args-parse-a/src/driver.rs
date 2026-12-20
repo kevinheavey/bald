@@ -1,19 +1,44 @@
-use super::{CommonState, Input, InputKind, InputState, MachoArgs, PathBuf, Result, bail, check_input_format};
-use bald_args_state::ParseAction;
+use super::{
+    CommonState, Input, InputKind, PathBuf, Result, State, bail, check_input_format,
+    link_mode::{self, Route},
+};
+use bald_args_state::{ParseAction, operand::Operand};
 use bald_args_threads::{Grammar, Threads};
-pub(super) struct State<'state, 'arg> {
-    pub input: &'state mut InputState<'arg>,
-    pub formats: &'state mut Vec<(usize, bool)>,
-    pub common: &'state mut CommonState<'arg>,
-    pub macho: &'state mut MachoArgs,
-    pub elf_link: &'state mut bald_args_state::ElfLinkState,
-    pub elf_dynamic: &'state mut bald_args_state::ElfDynamicState,
-}
 pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     arg: &str,
     argv: &mut bald_args_spelling::JoinedValues<'_, 'arg, I>,
-    mut state: State<'_, 'arg>,
+    state: &mut State<'_, 'arg>,
 ) -> Result<ParseAction> {
+    if let Some(choice) = link_mode::route(
+        &mut state.common.mode,
+        arg,
+        argv,
+        state.common.llvm_grammar,
+        state.macho.ld64_syntax,
+        state.macho.output_option.is_some(),
+    ) {
+        match choice {
+            Route::Switch(mode, result) => link_mode::apply(state, mode, result).map_err(anyhow::Error::msg)?,
+            Route::Value(Operand::Missing(flag)) => return Err(bald_args_values::missing_operand(flag)),
+            Route::Value(Operand::Output { path, explicit }) => {
+                state.common.args.output = state.input.native_argv.output(path).map_err(anyhow::Error::msg)?;
+                state.common.args.output_explicit = explicit;
+            }
+            Route::Value(Operand::Entry(symbol)) => {
+                if symbol.is_empty() && state.macho.ld64_syntax {
+                    bail!("undefined entry symbol: empty -e");
+                }
+                state.common.args.entry.set_cli(symbol, state.common.mode.lld());
+            }
+            Route::Value(Operand::Directory(dir)) => {
+                let dir = state.input.native_argv.output(dir).map_err(anyhow::Error::msg)?;
+                state.input.lib_dirs.push(dir);
+            }
+            Route::Value(Operand::Library(name)) => state.input.push(InputKind::Lib(name.to_string())),
+            Route::Value(Operand::Threads(value)) => set_threads(state.common, value)?,
+        }
+        return Ok(ParseAction::Handled);
+    }
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     let macho = state.common.cross_driver_options || state.macho.ld64_syntax;
     match arg {
@@ -32,32 +57,14 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 bail!("{s}: number expected, but got '{value}'");
             }
         }
-        "-o" | "--output" => {
-            let output = next("-o")?;
-            let path = if output.is_empty() && state.common.mode.lld() { "a.out" } else { output };
-            state.common.args.output = state.input.native_argv.output(path).map_err(anyhow::Error::msg)?;
-            state.common.args.output_explicit = !state.common.mode.lld() || !output.is_empty();
-        }
-        "-e" | "--entry" => {
-            let symbol = next("-e")?;
-            if symbol.is_empty() && state.macho.ld64_syntax {
-                bail!("undefined entry symbol: empty -e");
-            }
-            state.common.args.entry.set_cli(symbol, state.common.mode.lld());
-        }
         s if s.starts_with("--thumb-entry=") || s == "--thumb-entry" => {
             let symbol = s.strip_prefix("--thumb-entry=").map_or_else(|| next(s), Ok)?;
             state.common.args.thumb_entry = Some(symbol.into());
             state.elf_link.args.target_options.push(bald_args_targets::TargetOption::ThumbEntry);
         }
-        "-R" | "--just-symbols" => separate_symbols_or_rpath(arg, next(arg)?.to_string(), &mut state),
+        "-R" | "--just-symbols" => separate_symbols_or_rpath(arg, next(arg)?.to_string(), state),
         value if value.starts_with("--just-symbols=") => {
-            just_symbols_or_rpath(value["--just-symbols=".len()..].to_string(), false, &mut state);
-        }
-        "-L" | "--library-path" => {
-            let dir = next("-L")?;
-            let dir = state.input.native_argv.output(dir).map_err(anyhow::Error::msg)?;
-            state.input.lib_dirs.push(dir);
+            just_symbols_or_rpath(value["--just-symbols=".len()..].to_string(), false, state);
         }
         "-F" => {
             let value = next("-F")?;
@@ -68,11 +75,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             let kind = InputKind::Framework(next(arg)?.to_string());
             state.input.inputs.push(Input { weak: arg == "-weak_framework", ..state.input.input::<false>(kind) });
         }
-        "-b" | "--format" => set_input_format(&mut state, next(arg)?)?,
-        s if s.starts_with("--format=") => set_input_format(&mut state, &s[9..])?,
-        s if s.starts_with("-b") && s.len() > 2 => set_input_format(&mut state, &s[2..])?,
-        "-l" if state.macho.ld64_syntax => state.input.push(InputKind::Lib(String::new())),
-        "-l" | "--library" => state.input.push(InputKind::Lib(next("-l")?.to_string())),
+        "-b" | "--format" => set_input_format(state, next(arg)?)?,
+        s if s.starts_with("--format=") => set_input_format(state, &s[9..])?,
+        s if s.starts_with("-b") && s.len() > 2 => set_input_format(state, &s[2..])?,
         // BALD_CACHE as an option, which wins over the variable.
         "--cache" => {
             bald_env::set_cache_option(&mut state.common.args.cache, next(arg)?).map_err(anyhow::Error::msg)?
@@ -112,7 +117,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--no-threads" => {
             state.common.threads = Threads::count(1);
         }
-        "--threads" if state.common.llvm_grammar => set_threads(state.common, next(arg)?)?,
         "--threads" => {
             if let Some(value) = argv.next_if_map(bald_args_spelling::scan::thread_count_operand) {
                 set_threads(state.common, value)?;

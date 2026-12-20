@@ -882,6 +882,25 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   such as library search. The native replay checks the parser’s
   separate treatment of `--`. GNU stops,
   while ELF LLD rejects it before resolving pending mode conflicts.
+* [The parser cursor](../verification/aeneas/CliWordsRefines.lean)
+  reads a queued value first and restores a declined lookahead.
+  [Head selection](../verification/aeneas/CliHeadRefines.lean) gives a retry
+  priority over short options, then reads from the cursor.
+  [Operand ownership](../verification/aeneas/CliOperandRefines.lean)
+  checks the separate spellings of output, entry, library path, library
+  and required LLVM thread count, including missing values, the empty
+  LLD output name and ld64's bare `-l`.
+  [Sequential dispatch](../verification/aeneas/CliDispatchRefines.lean)
+  starts with a normalized ELF argument slice and runs the extracted
+  head selector, [route](../crates/bald-args-parse-a/src/link_mode.rs)
+  and resolver. It gives the ordered operand instructions and the first
+  mode conflict, missing operand, unhandled head or final resolution.
+  No arity function is supplied. Changing only owned values preserves
+  that terminal decision, even if a value looks like a mode switch.
+  For example, `-o -shared -pie` requests PIE, while `-shared -pie`
+  requests conflicting modes. This result assumes intervening operand
+  instructions succeed. It excludes preprocessing, other handlers and
+  effects such as validating a thread count or opening a path.
 * [Input state](../verification/aeneas/CliInputsRefines.lean) checks the
   saved fields, successful and empty pops, and the record actually built
   for each input, including group and lazy flags. Pushing requires room

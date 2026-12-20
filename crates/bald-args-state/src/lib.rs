@@ -5,6 +5,7 @@ use bald_args_pe::PeArgs;
 use bald_layout_control::{InvalidSectionAddress, ShortSection};
 use std::path::PathBuf;
 mod information;
+pub mod operand;
 pub mod ordering;
 pub mod pe_sizes;
 

@@ -2,6 +2,29 @@ use super::State;
 use bald_args_elf::OutputKind;
 use bald_args_output_mode::OutputMode;
 use bald_args_spelling::link_mode::LinkMode;
+use bald_args_state::operand::Operand;
+
+pub enum Route<'arg> {
+    Switch(LinkMode, Result<(), &'static str>),
+    Value(Operand<'arg>),
+}
+
+/// Decide whether this word changes output mode, owns an operand, or
+/// passes unchanged to the remaining handlers.
+#[inline]
+pub fn route<'arg>(
+    output: &mut OutputMode,
+    arg: &str,
+    argv: &mut impl Iterator<Item = &'arg str>,
+    llvm: bool,
+    ld64: bool,
+    macho_output: bool,
+) -> Option<Route<'arg>> {
+    if let Some((mode, result)) = dispatch(output, arg, ld64 || macho_output) {
+        return Some(Route::Switch(mode, result));
+    }
+    Some(Route::Value(Operand::take(arg, argv, llvm, output.lld(), ld64)?))
+}
 
 /// Choose the request and commit it before any successful switch's extra
 /// effects. Keep the spelling on errors too, for the PE DLL diagnostic.
@@ -19,9 +42,8 @@ fn dispatch(output: &mut OutputMode, arg: &str, macho: bool) -> Option<(LinkMode
 }
 
 /// Apply a canonical output-kind or library-search option after driver spelling resolution.
-pub fn apply(state: &mut State<'_, '_>, arg: &str) -> Result<bool, &'static str> {
+pub fn apply(state: &mut State<'_, '_>, mode: LinkMode, result: Result<(), &'static str>) -> Result<(), &'static str> {
     let macho = state.macho.ld64_syntax || state.macho.output_option.is_some();
-    let Some((mode, result)) = dispatch(&mut state.common.mode, arg, macho) else { return Ok(false) };
     if matches!(mode, LinkMode::Shared { dll: true }) {
         state.common.args.pe_dll_option = Some("--dll");
     }
@@ -66,5 +88,5 @@ pub fn apply(state: &mut State<'_, '_>, arg: &str) -> Result<bool, &'static str>
             state.elf_link.args.relocatable_constructors |= constructors;
         }
     }
-    Ok(true)
+    Ok(())
 }

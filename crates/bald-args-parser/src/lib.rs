@@ -18,6 +18,25 @@ use std::ops::ControlFlow;
 use std::path::PathBuf;
 pub type OptionsOutcome<'arg> = ControlFlow<information::Reply, ParseState<'arg>>;
 
+type Head<'arg, T> = (Option<T>, &'arg str);
+
+/// Finish the current expansion before any remaining short switches,
+/// then take the next word (which may itself be a restored operand).
+#[inline]
+fn next_option<'arg, T>(
+    retry: &mut Option<Head<'arg, T>>,
+    shorts: &mut Vec<Head<'arg, T>>,
+    argv: &mut impl Iterator<Item = &'arg str>,
+) -> Option<Head<'arg, T>> {
+    if let Some(head) = retry.take() {
+        return Some(head);
+    }
+    if let Some(head) = shorts.pop() {
+        return Some(head);
+    }
+    Some((None, argv.next()?))
+}
+
 pub fn parse_options<'arg>(
     diagnostics: &Diagnostics,
     (chroot, mut pe_flags, selected): (Option<PathBuf>, slash::Flags, bald_args_pe_gnu::ParserDriver),
@@ -71,9 +90,7 @@ pub fn parse_options<'arg>(
     let reply =
         |request, coff| Ok(ControlFlow::Break(if coff { Reply::Coff(request) } else { Reply::Driver(request) }));
     let mut retry = None;
-    while let Some((expanded, source)) =
-        retry.take().or_else(|| short_options.pop().or_else(|| argv.next().map(|arg| (None, arg))))
-    {
+    while let Some((expanded, source)) = next_option(&mut retry, &mut short_options, argv) {
         #[cfg(test)]
         ownership::dispatched(source);
         let arg = expanded.as_deref().unwrap_or(source);

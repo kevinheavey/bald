@@ -490,3 +490,42 @@ fn mingw_codegen_level_takes_only_its_joined_suffix() {
         assert!(error.contains("invalid codegen optimization level"), "{flags:?} {error}");
     }
 }
+
+#[test]
+fn separate_operands_cannot_select_output_modes_or_stop_parsing() {
+    use bald_args_common::InputKind;
+    for program in ["ld.bfd", "ld.lld"] {
+        for [out, entry, dir, lib] in [["-o", "-e", "-L", "-l"], ["--output", "--entry", "--library-path", "--library"]]
+        {
+            let words = ["a.o", out, "-shared", entry, "-r", dir, "--", lib, "-no-pie", "-pie"];
+            let args = parse_as(program, &words).unwrap();
+            assert_eq!(args.common.output, PathBuf::from("-shared"));
+            assert!(args.common.output_explicit);
+            assert_eq!(args.common.entry.text(), "-r");
+            assert!(args.common.lib_dirs.contains(&PathBuf::from("--")));
+            assert!(matches!(&args.common.inputs[1].kind, InputKind::Lib(name) if name == "-no-pie"));
+            assert_eq!(args.elf.output_kind, OutputKind::Pie);
+            for (flag, label) in [(out, "-o"), (entry, "-e"), (dir, "-L"), (lib, "-l")] {
+                let error = parse_as(program, &["a.o", flag]).err().expect("missing operand");
+                assert!(
+                    error.to_string().contains(&format!("{label} requires an argument")),
+                    "{program} {flag}: {error}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn only_visible_thread_counts_replace_a_deferred_error() {
+    let args = lld(&["a.o", "--threads=bad", "--threads", "2"]);
+    assert_eq!(args.common.threads, Some(2));
+    for flag in ["-o", "-e", "-l", "-L"] {
+        let words = ["a.o", "--threads=bad", flag, "--threads=2"];
+        let err = parse_as("ld.lld", &words).err().expect("owned value cannot replace bad count");
+        assert!(err.to_string().contains("got bad"), "{flag}: {err}");
+    }
+    let args = lld(&["a.o", "-o", "first", "--output", ""]);
+    assert_eq!(args.common.output, PathBuf::from("a.out"));
+    assert!(!args.common.output_explicit);
+}

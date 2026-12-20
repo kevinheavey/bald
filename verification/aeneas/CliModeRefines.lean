@@ -61,6 +61,14 @@ private theorem transition (s : Summary) (k : Kind) (h : Valid s) :
     cases k <;> simp [OutputMode.select, OutputKind.is_pie, selected, encode, kind,
       step]
 
+theorem select_history (lld : Bool) (h : List Kind) (k : Kind) :
+    OutputMode.select (encode (describe lld h)) (kind k) false =
+      ok (selected (describe lld h) (match check lld h k with
+        | some e => .error e
+        | none => .ok (describe lld (k :: h)))) := by
+  rw [transition _ k (valid lld h), CliMode.next]
+  cases check lld h k <;> rfl
+
 theorem shared (lld : Bool) (h : List Kind) :
     OutputMode.saw_shared (encode (describe lld h)) = ok (h.contains .shared) := by
   cases lld

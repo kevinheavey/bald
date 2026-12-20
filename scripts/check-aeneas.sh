@@ -687,13 +687,14 @@ cli() {
     local name
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
-    local -a rust=(CliScan ElfMode CliInputs CliErrors CliParser CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish)
+    local -a rust=(CliScan ElfMode CliWords CliHead CliInputs CliErrors CliParser CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish)
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliDeferredRefines CliSwitchRefines
         CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines
         CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
         CliFilterRefines CliResolveRefines CliQuoteRefines CliStartupRefines CliInfoRefines
-        CliMultipleRefines CliBracketRefines CliGroupCount CliArchiveRefines CliFinishRefines CliVisibleModes CliAudit)
+        CliMultipleRefines CliBracketRefines CliGroupCount CliArchiveRefines CliFinishRefines CliVisibleModes
+        CliWordsRefines CliHeadRefines CliOperandRefines CliRouteRefines CliDispatchRefines CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --opaque crate::scan::operand_count --opaque crate::scan::macho_options \
         --start-from '{impl core::iter::traits::iterator::Iterator for crate::scan::Options}::next' \
@@ -714,8 +715,12 @@ cli() {
     translate cli_initial response --no-code-duplication --start-from crate::Quoting::initial
     translate elf_mode args-parse-a --no-code-duplication --include bald_args_elf \
         --include bald_args_output_mode --include bald_args_spelling::link_mode \
-        --start-from crate::link_mode::dispatch --start-from bald_args_output_mode::OutputMode::resolve \
+        --include bald_args_state::operand --start-from crate::link_mode::route \
+        --start-from bald_args_output_mode::OutputMode::resolve \
         --start-from bald_args_output_mode::OutputMode::new --start-from bald_args_output_mode::OutputMode::saw_shared
+    translate cli_words args-spelling --no-code-duplication \
+        --start-from crate::ArgumentCursor::new --start-from crate::ArgumentCursor::next_if_map
+    translate cli_head args-parser --no-code-duplication --start-from crate::next_option
     translate cli_inputs args-state --no-code-duplication --include bald_args_common \
         --opaque bald_args_common::InputKind --include bald_args_brackets --include 'core::option::*::or' \
         --start-from bald_args_common::MultipleDefinitions::set_long_option \

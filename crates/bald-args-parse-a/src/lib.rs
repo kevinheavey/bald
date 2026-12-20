@@ -62,21 +62,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
     if unresolved_action::apply(state.common, state.elf_link, diagnostics, state.macho.ld64_syntax, arg) {
         return Ok(ParseAction::Handled);
     }
-    if link_mode::apply(&mut state, arg).map_err(anyhow::Error::msg)? {
-        return Ok(ParseAction::Handled);
-    }
-    let action = driver::handle(
-        arg,
-        argv,
-        driver::State {
-            input: &mut *state.input,
-            formats: state.formats,
-            elf_link: &mut *state.elf_link,
-            common: &mut *state.common,
-            macho: &mut *state.macho,
-            elf_dynamic: &mut *state.elf_dynamic,
-        },
-    )?;
+    let action = driver::handle(arg, argv, &mut state)?;
     if !matches!(action, ParseAction::Unrecognized) {
         return Ok(action);
     }

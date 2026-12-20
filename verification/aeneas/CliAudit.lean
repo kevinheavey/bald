@@ -7,6 +7,7 @@ import CliStartupRefines
 import CliSwitchRefines
 import CliModeRefines
 import CliVisibleModes
+import CliDispatchRefines
 import CliInfoRefines
 import CliInputsRefines
 import CliPolicyRefines
@@ -32,7 +33,15 @@ run_cmd do
       ``CliDriver.Extracted.bounds, ``CliDriver.Extracted.owned, ``CliDriver.Extracted.partition,
       ``CliGroups.same_heads, ``CliGroups.change_values, ``CliGroups.after_stop,
       ``CliVisibleModes.projection, ``CliVisibleModes.dispatch, ``CliVisibleModes.visible, ``CliVisibleModes.decision, ``CliVisibleModes.same,
-      ``CliVisibleModes.values, ``CliVisibleModes.stopped,
+      ``CliVisibleModes.values, ``CliVisibleModes.stopped, ``CliMode.Extracted.select_history,
+      ``CliWords.Extracted.new, ``CliWords.Extracted.buffered, ``CliWords.Extracted.next,
+      ``CliWords.Extracted.contents, ``CliWords.Extracted.exhausted, ``CliWords.Extracted.claimed,
+      ``CliWords.Extracted.declined, ``CliWords.Extracted.restore,
+      ``CliHead.Extracted.retry, ``CliHead.Extracted.short, ``CliHead.Extracted.fresh,
+      ``CliHead.Extracted.order, ``CliHead.Extracted.argv,
+      ``CliOperand.decision, ``CliOperand.separate, ``CliOperand.missing,
+      ``CliRoute.switch, ``CliRoute.semantics, ``CliRoute.fallback, ``CliRoute.stream, ``CliRoute.arguments,
+      ``CliRoute.output, ``CliRoute.preserve, ``CliRoute.independent,
       ``CliGroups.inside, ``CliGroups.resume, ``CliDriver.Extracted.seek, ``CliDriver.Extracted.seek_again,
       ``CliDriver.Parser.decisions, ``CliDriver.Extracted.spelling, ``CliDriver.Extracted.candidate,
       ``CliDriver.Extracted.normalized, ``CliDriver.Extracted.together,

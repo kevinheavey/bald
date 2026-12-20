@@ -222,14 +222,16 @@ pub fn demangle_option(arg: &str) -> Option<bool> {
 }
 
 /// Present a joined value such as `--output=a.out` to the handler as its next word.
-pub struct JoinedValues<'a, 'arg, I> {
-    rest: &'a mut I,
+pub type JoinedValues<'a, 'arg, I> = ArgumentCursor<'arg, &'a mut I>;
+
+pub struct ArgumentCursor<'arg, I> {
+    rest: I,
     value: Option<&'arg str>,
     lld: bool,
 }
 
-impl<'a, 'arg, I: Iterator<Item = &'arg str>> JoinedValues<'a, 'arg, I> {
-    pub fn new(rest: &'a mut I, lld: bool) -> Self {
+impl<'arg, I: Iterator<Item = &'arg str>> ArgumentCursor<'arg, I> {
+    pub fn new(rest: I, lld: bool) -> Self {
         Self { rest, value: None, lld }
     }
 
@@ -289,11 +291,11 @@ impl<'a, 'arg, I: Iterator<Item = &'arg str>> JoinedValues<'a, 'arg, I> {
     }
 }
 
-impl<'arg, I: Iterator<Item = &'arg str>> Iterator for JoinedValues<'_, 'arg, I> {
+impl<'arg, I: Iterator<Item = &'arg str>> Iterator for ArgumentCursor<'arg, I> {
     type Item = &'arg str;
 
     fn next(&mut self) -> Option<&'arg str> {
-        self.value.take().or_else(|| self.rest.next())
+        if let Some(value) = self.value.take() { Some(value) } else { self.rest.next() }
     }
 }
 

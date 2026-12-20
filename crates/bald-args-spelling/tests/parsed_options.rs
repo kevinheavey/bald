@@ -56,6 +56,7 @@ fn scanned() -> String {
     }
     scan(&crates.join("bald-args-spelling/src/link_mode.rs"), &mut names, &mut single, true);
     scan(&crates.join("bald-args-state/src/information.rs"), &mut names, &mut single, true);
+    scan(&crates.join("bald-args-state/src/operand.rs"), &mut names, &mut single, true);
     // Preserve exact cross-format options before attempting GNU abbreviations.
     let mut other = BTreeSet::new();
     scan(&crates.join("bald-args-parse-macho/src"), &mut other, &mut single, true);
