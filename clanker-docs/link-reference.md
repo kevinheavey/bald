@@ -107,6 +107,18 @@ explicit placement witness, independently of symbol table recovery.
   archive member, or a command-line assignment. The input order and
   extraction order may differ. `size_origin` relates the loaded SIZE
   field to the actual eight-byte `st_size` of that winner.
+* [local_origin](../verification/LinkReferenceLocal.lean) recovers the
+  definition at the relocation's own symbol index. File and slot
+  identity distinguish even unnamed section symbols. The proof finds
+  the retained section, shows its address range fits below 2^47 and
+  handles local absolute symbols separately.
+* [external_origin](../verification/LinkReferenceExports.lean) follows a
+  resolved external use from the input record to the global portion of
+  the executable's symbol table. Both names have the same bytes. The
+  published value and size come from the selected definition. Selection
+  checks the offset, size and binding as well as the section. A regression
+  puts two weak definitions of the same name at different offsets in
+  one section and a same-named local in another file.
 * [absolute_target](../verification/LinkReferenceAbsolute.lean)
   traces each selected `SHN_ABS` definition to its input symbol. Its
   address is the unmodified value in every placement. The loader reads
@@ -223,6 +235,18 @@ bytes on either side of the field.
   The writer gets an undefined weak target with address and size zero.
   The same module's `absolute_symbol` obtains a winning constant's value
   and size directly from its input row, with no table lookup.
+* [local_bytes](../verification/aeneas/LinkTargetLocal.lean) starts from
+  the local relocation's symbol slot. It needs the corresponding
+  address-array entry only for an ordinary section. No name lookup is
+  required, and the proof derives the range check from the load map.
+* [global_bytes](../verification/aeneas/LinkTargetExports.lean) runs the
+  generated readers on both the object and the linked image. The same
+  byte string indexes the two symbol rows. With preemption disabled,
+  the retained lookup must return that image symbol and pass the data
+  bounds test, or the changed binding must carry the same address and
+  size. The absolute fast path uses the input's own value and size, so
+  those fields must agree with the winner when the use itself is
+  absolute. The conclusion relates both writers to the bytes in memory.
 * [Source](../verification/aeneas/LinkTargetSource.lean) states the
   remaining correspondence for ordinary successful uses. A local or
   section symbol needs its section base in the address array. For a

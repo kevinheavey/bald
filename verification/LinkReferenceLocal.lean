@@ -1,0 +1,216 @@
+import LinkReferenceWeak
+import LinkReferenceAbsolute
+
+/-! A file-qualified local use cannot pick another object's declaration
+or a different slot with the same spelling. A live ordinary winner is
+backed by that file's physical section and fits in its load. -/
+namespace LinkReference
+open LinkObjects LinkLayout LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
+set_option maxRecDepth 4096
+set_option maxHeartbeats 800000
+
+variable {r : Request} {j : Job} {l : Layout} {out : ByteArray}
+    {a : Site} {k : Nat} {d : Defn}
+
+theorem retains_target (ok : prepare r = .ok j)
+    (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
+    (win : lookup j.source.input k = some d) :
+    d.sectionId = 0 ∨ (∃ p ∈ j.parts, p.block.id = d.sectionId) ∨
+      (∃ c ∈ j.absolute, c.defn.sectionId = d.sectionId) := by
+  obtain ⟨ms,_,input⟩ := prepared_inputs ok
+  have parts := (parse_origin input).1
+  rw [sites,← parts] at live
+  obtain ⟨block,member,slot⟩ := List.mem_flatMap.mp live
+  obtain ⟨p,mem,rfl⟩ := List.mem_map.mp member
+  obtain ⟨⟨i,ps,abs⟩,_,rest⟩ := bind_read input
+  obtain ⟨_,_,next⟩ := bind_read rest
+  split at next <;> try contradiction
+  obtain ⟨_,checkedTargets,h⟩ := bind_read next
+  simp only [pure,Except.pure,Except.ok.injEq] at h
+  subst j
+  dsimp only at parts mem win ⊢
+  have test := (Bool.and_eq_true _ _).mp (checked checkedTargets)
+  have fields := List.all_eq_true.mp test.2 p mem
+  have hit := List.all_eq_true.mp fields a slot
+  rw [named] at hit
+  simp only [win, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem,
+    List.any_eq_true,lookup_oracle,← parts,List.mem_map] at hit
+  rcases hit with (zero|⟨id,atPart,same⟩)|constant
+  · exact .inl zero
+  · obtain ⟨t,atT,rfl⟩ := atPart
+    exact .inr (.inl ⟨t,by rwa [lookup_oracle],same⟩)
+  · exact .inr (.inr constant)
+
+theorem local_winner (ok : prepare r = .ok j) {ms : List ByteArray} {idx i : Nat} {b : ByteArray} {f : FileInfo} {sym : Objects.Symbol}
+    (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
+    (read : readInfoAs 8 1 b = .ok f) (slot : f.symbols[i]? = some sym)
+    (win : lookup j.source.input (localKey idx i) = some d) :
+    d = fromSymbol idx i sym ∧ sym.binding = 0 ∧ defines f sym ∧ sym.kind ≤ 3 ∧
+      (sym.sect = shnAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size) := by
+  obtain ⟨other,loaded,_,_,_,_,rows⟩ := input_declarations ok
+  rw [archive] at loaded
+  cases loaded
+  obtain ⟨_,_,_,sameFile,_,defs⟩ := rows idx b member
+  rw [read] at sameFile
+  cases sameFile
+  have small := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp slot).choose defs.2.2.2.1
+  obtain ⟨identity,origin⟩ := winner_origin ok win
+  rcases origin with ⟨v,_,eq⟩ | ⟨ms',archive',n,bytes,g,m,s,origin,parsed,table,row,limit,yes,bounds,_,eq⟩
+  · subst d
+    exact False.elim (separate_names (xs := settingName) (by decide) idx i identity)
+  rw [archive] at archive'
+  cases archive'
+  subst d
+  simp only [fromSymbol] at identity
+  split at identity
+  · rename_i loc
+    obtain ⟨rfl,rfl⟩ := (local_unique limit small).mp identity
+    rw [origin] at member
+    cases member
+    rw [parsed] at read
+    cases read
+    rw [row] at slot
+    cases slot
+    exact ⟨rfl,loc,yes,(bounds.2 yes).2⟩
+  · obtain ⟨_,_,_,_,_,_,_,_,short⟩ := table.symbol row
+    exact False.elim (separate_names short idx i identity)
+
+theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
+    (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
+    {ms : List ByteArray} {idx i : Nat} {b : ByteArray} {f : FileInfo}
+    {sym : Objects.Symbol} {sec : Section}
+    (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
+    (read : readInfoAs 8 1 b = .ok f)
+    (sectionAt : f.sections[sym.sect]? = some sec) (positive : 0 < sym.sect)
+    (range : sym.value + sym.size ≤ sec.size)
+    (win : lookup j.source.input k = some (fromSymbol idx i sym)) :
+    sym.sect < 0xff00 ∧ ∃ p ∈ j.parts, Origin (r.regular ++ ms) p idx b f sec ∧
+      p.block.id = idx*65536+sym.sect ∧
+      (atId l p.block.id).address + sym.value + sym.size < 2^47 := by
+  have raw := tables read
+  have limit := Nat.lt_trans (Array.getElem?_eq_some_iff.mp sectionAt).choose raw.2.1
+  refine ⟨limit,?_⟩
+  rcases retains_target ok live named win with unused | ⟨p,m,id⟩ | ⟨c,m,id⟩
+  · simp only [fromSymbol] at unused
+    omega
+  · obtain ⟨_,loaded,_,_,parts⟩ := prepared ok
+    rw [archive] at loaded
+    cases loaded
+    obtain ⟨n,src,g,s,origin⟩ := parts p m
+    obtain ⟨si,sectionSlot⟩ := List.mem_iff_getElem?.mp origin.2.2.1
+    rw [Array.getElem?_toList] at sectionSlot
+    have table := tables origin.2.1
+    have idxEq := (table.2.2.1 _ _ sectionSlot).2.1
+    have lt := Nat.lt_trans (Array.getElem?_eq_some_iff.mp sectionSlot).choose table.2.1
+    have actual := origin.2.2.2.1
+    simp only [fromSymbol] at id
+    have obj : idx = n := by omega
+    have row : sym.sect = si := by omega
+    rw [← row] at sectionSlot
+    subst n
+    rw [origin.1] at member
+    cases member
+    rw [origin.2.1] at read
+    cases read
+    rw [sectionSlot] at sectionAt
+    cases sectionAt
+    refine ⟨p,m,origin,id,?_⟩
+    obtain ⟨h,load,kind,_,_,house,_⟩ := file.1.2.2.2.2 p m
+    obtain ⟨_,fileSize,addr,_⟩ := (file.1.2.2.1 h load).2.2.2 kind
+    have size := origin.2.2.2.2.1
+    split at house <;> omega
+  · obtain ⟨⟨_,_,n,_,_,_,_,_,_,abs,_,eq⟩,_⟩ := absolute_target ok file m
+    rw [eq] at id
+    simp only [fromSymbol,abs,shnAbs] at id
+    omega
+
+/-- The symbol slot of a live local relocation is its own definition.
+Its base is zero for an absolute and the mapped section base otherwise. -/
+theorem local_origin (ok : prepare r = .ok j) (file : Implements j l out)
+    (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
+    (internal : external k = false) :
+    ∃ ms p idx b f sec pos sym, r.members = .ok ms ∧ p ∈ j.parts ∧
+      Origin (r.regular ++ ms) p idx b f sec ∧ Tables b f ∧ Rela b f sec pos ∧
+      f.symbols[number b (pos+12) 4]? = some sym ∧ sym.binding = 0 ∧ sym.kind ≤ 3 ∧
+      a.owner = p.block.id ∧ a.addend = signed64 (number b (pos+16) 8) ∧
+      k = localKey idx (number b (pos+12) 4) ∧
+      let d := fromSymbol idx (number b (pos+12) 4) sym
+      lookup j.source.input k = some d ∧
+      ((sym.sect = shnAbs ∧ target l d = sym.value) ∨
+       (0 < sym.sect ∧ sym.sect < 0xff00 ∧ target l d + sym.size < 2^47)) := by
+  obtain ⟨ms,p,idx,b,f,sec,pos,archive,mem,src,real,sym,row,owner,_,_,name,add,flags⟩ :=
+    site_origin ok live named
+  obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
+  have bounds := (declarations parsed).2.2.2.2 _ sym row
+  have table := tables src.2.1
+  have loc : sym.binding = 0 := by
+    apply Classical.byContradiction
+    intro global
+    obtain ⟨_,_,_,_,_,_,_,_,small⟩ := table.symbol row
+    have ext := external_key small (bounds.1.resolve_left global).1.2
+    rw [named,ite_eq_right global,Option.some.injEq] at name
+    rw [name,ext] at internal
+    contradiction
+  rw [named,ite_eq_left loc,Option.some.injEq] at name
+  subst k
+  cases win : lookup j.source.input (localKey idx (number b (pos+12) 4)) with
+  | none =>
+    rw [lookup_oracle] at win
+    have weak := (live_binding file.2 live named).2 win
+    simp [flags,weakZero,loc] at weak
+  | some d =>
+    obtain ⟨rfl,_,defn,kind,allocated⟩ := local_winner ok archive src.1 src.2.1 row win
+    refine ⟨ms,p,idx,b,f,sec,pos,sym,archive,mem,src,table,real,row,loc,kind,owner,add,rfl,rfl,?_⟩
+    rcases allocated with abs | ⟨s,atSec,range⟩
+    · obtain ⟨ms',loaded,input⟩ := prepared_inputs ok
+      rw [archive] at loaded
+      cases loaded
+      let c : Absolute := ⟨fromSymbol idx (number b (pos+12) 4) sym,sym⟩
+      have m : c ∈ j.absolute := (parse_constants input c).mpr
+        ⟨⟨idx,b,f,_,src.1,src.2.1,row,abs,by change sym.kind ≠ 4; omega,rfl⟩,
+          by simpa only [c,fromSymbol,loc,ite_true] using win⟩
+      exact .inl ⟨abs,(absolute_target ok file m).2.2.1⟩
+    · have lim := Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose table.2.1
+      have ordinary : sym.sect ≠ shnAbs := by unfold shnAbs; omega
+      simp only [defines,beq_iff_eq,ite_eq_right ordinary,Bool.and_eq_true,bne_iff_ne] at defn
+      have positive := Nat.pos_of_ne_zero defn.1
+      obtain ⟨_,t,_,_,eq,lt⟩ := section_target ok file live named archive src.1 src.2.1 atSec positive range win
+      rw [eq] at lt
+      exact .inr ⟨positive,lim,lt⟩
+
+private theorem original_slot {inputs p idx b f sec} (origin : Origin inputs p idx b f sec) :
+    sec.index < 65536 ∧ f.sections[sec.index]? = some sec := by
+  obtain ⟨i,row⟩ := List.mem_iff_getElem?.mp origin.2.2.1
+  rw [Array.getElem?_toList] at row
+  have raw := tables origin.2.1
+  have eq := (raw.2.2.1 _ _ row).2.1
+  have limit := Nat.lt_trans (Array.getElem?_eq_some_iff.mp row).choose raw.2.1
+  rw [eq]
+  exact ⟨by omega,row⟩
+
+theorem part_unique (ok : prepare r = .ok j) {p q : Part} (left : p ∈ j.parts)
+    (right : q ∈ j.parts) (same : p.block.id = q.block.id) : p = q := by
+  obtain ⟨_,_,_,_,parts⟩ := prepared ok
+  obtain ⟨i,b,f,s,one⟩ := parts _ left
+  obtain ⟨n,c,g,t,two⟩ := parts _ right
+  obtain ⟨l,slot⟩ := original_slot one
+  obtain ⟨r',slot'⟩ := original_slot two
+  rw [one.2.2.2.1,two.2.2.2.1] at same
+  have files : i = n := by omega
+  have index : s.index = t.index := by omega
+  subst n
+  obtain ⟨pos,read,_,_,_,_,_,⟨_,md,parsed⟩,_⟩ := one
+  obtain ⟨pos',read',_,_,_,_,_,⟨_,md',parsed'⟩,_⟩ := two
+  rw [pos] at pos'
+  cases pos'
+  rw [read] at read'
+  cases read'
+  rw [index,slot'] at slot
+  cases slot
+  rw [md] at md'
+  cases md'
+  rw [parsed] at parsed'
+  cases parsed'
+  rfl
+
+end LinkReference

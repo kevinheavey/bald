@@ -34,9 +34,7 @@ structure Part where
   zeroFill : Bool
   name : List Nat
   alignment : Nat
-  symbols : List (Symbol × Nat)
-
-def Part.labels (p : Part) := p.symbols.map Prod.fst
+  labels : List Symbol
 
 def shnAbs := 0xfff1
 
@@ -160,7 +158,6 @@ def sitesOf (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (sec
 structure Metadata where
   object : Object
   strings : Section
-  table : Section
 
 abbrev Declaration := Option Defn × Option Ref
 
@@ -206,11 +203,10 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : Resu
     need (!sym.name.isEmpty && ids.all fun id =>
       decide (sid 0 < id ∧ id < sid f.sections.size)) "out-of-file COMDAT member"
     groups := Group.mk (key sym.name) ids :: groups
-  let some table := f.sections[f.table]? | throw "missing symtab"
   need (f.symbols.size ≤ 2^32) "symbol table too large"
   let rows ← f.symbols.toList.indexed.mapM (readDeclaration idx mode f)
   let obj : Object := ⟨groups.reverse,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx⟩
-  return ⟨obj,strings,table⟩
+  return ⟨obj,strings⟩
 
 def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (md : Metadata) (sec : Section) : ResultOf (Option (Part × List SizeSite)) := do
@@ -224,12 +220,8 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     "expected ordinary allocated PROGBITS"
   let id := idx * 65536 + sec.index
   let (sites,extra) ← sitesOf mode idx b f sec id
-  -- Retain st_info, sh_name and sh_addralign for fresh construction.
-  let symbols := f.symbols.toList.indexed.filterMap fun (k,sym) =>
-    if sym.sect == sec.index && !sym.name.isEmpty then
-      some (sym,bytes b (md.table.start + k*24 + 4))
-    else none
-  return some (⟨⟨md.object,id,sites⟩,sec.size,sec.flags,sec.kind == 8,name,number b (off+48) 8,symbols⟩,extra)
+  let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
+  return some (⟨⟨md.object,id,sites⟩,sec.size,sec.flags,sec.kind == 8,name,number b (off+48) 8,labels⟩,extra)
 
 def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) :
     ResultOf (UnitFile × List SizeSite) := do

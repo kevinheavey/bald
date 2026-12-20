@@ -43,7 +43,7 @@ def SymbolRow (b : ByteArray) (st strings : Section) (i : Nat) (sym : Symbol) : 
     sym.value = number b (p+8) 8 ∧ sym.size = number b (p+16) 8
 
 def Tables (b : ByteArray) (f : FileInfo) : Prop :=
-  f.sections.size = number b 60 2 ∧ f.sections.size < 65536 ∧
+  f.sections.size = number b 60 2 ∧ f.sections.size < 0xff00 ∧
   (∀ i s, f.sections[i]? = some s → SectionRow b i s) ∧
   ∃ st strings, f.sections[f.table]? = some st ∧ st.kind = 2 ∧ st.stride = 24 ∧
     st.start+st.size ≤ b.size ∧ f.sections[st.link]? = some strings ∧
@@ -75,46 +75,49 @@ private theorem section_rows {b : ByteArray}
   subst s
   exact ⟨by omega,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
-theorem tables {b f} (ok : readInfoAs 8 1 b = .ok f) : Tables b f := by
+theorem tables {b f kind} (ok : readInfoAs 8 kind b = .ok f) : Tables b f := by
   obtain ⟨_,_,more⟩ := bind_read ok
   obtain ⟨_,limits,more⟩ := bind_read more
-  obtain ⟨_,_,more⟩ := bind_read more
-  split at more <;> try contradiction
-  rename_i st header
-  split at more <;> try contradiction
-  rename_i strings found
-  obtain ⟨_,checkedTables,more⟩ := bind_read more
-  obtain ⟨syms,read,h⟩ := bind_read more
-  simp only [pure,Except.pure,Except.ok.injEq] at h
-  subst f
-  have lim := checked limits
-  have check := checked checkedTables
-  simp at lim check
-  have rows := section_rows (b := b) lim.2
-  change (directory b).toList.filter (fun s => s.kind == 2) = [st] at header
-  have m := List.mem_filter.mp (show st ∈ (directory b).toList.filter (fun s => s.kind == 2) by
-    rw [header]; exact .head _)
-  obtain ⟨j,slot⟩ := List.mem_iff_getElem?.mp m.1
-  rw [Array.getElem?_toList] at slot
-  have idx := (rows j st slot).2.1
-  have read' : (List.range (st.size/24)).mapM (readSymbol b 8 st strings) = .ok syms := read
-  obtain ⟨len,items⟩ := read_slots read'
-  rw [List.length_range] at len
-  change Tables b ⟨directory b,st.index,syms.toArray⟩
-  refine ⟨by simp [directory],by simp [directory]; omega,rows,st,strings,?_,beq_iff_eq.mp m.2,
-    check.1.1.1.1,check.1.1.2,found,check.1.2,check.2,?_,?_⟩
-  · change (directory b)[st.index]? = some st
-    rwa [idx]
-  · simp only [List.size_toArray,len]
-    omega
-  · intro i sym atRow
-    change syms.toArray[i]? = some sym at atRow
-    rw [List.getElem?_toArray] at atRow
-    obtain ⟨hi,_⟩ := List.getElem?_eq_some_iff.mp atRow
-    rw [len] at hi
-    obtain ⟨s,pos,exactRead⟩ := items i i (List.getElem?_range hi)
-    rw [atRow] at pos
-    exact symbol_row (Option.some.inj pos ▸ exactRead) hi
+  simp only [show (8 == 4) = false from rfl, Bool.false_eq_true, ↓reduceIte] at more
+  split at more
+  case' isTrue => obtain ⟨_,_,more⟩ := bind_read more
+  all_goals
+    split at more <;> try contradiction
+    rename_i st header
+    split at more <;> try contradiction
+    rename_i strings found
+    obtain ⟨_,checkedTables,more⟩ := bind_read more
+    obtain ⟨syms,read,h⟩ := bind_read more
+    simp only [pure,Except.pure,Except.ok.injEq] at h
+    subst f
+    have lim := checked limits
+    have check := checked checkedTables
+    simp at lim check
+    have rows := section_rows (b := b) lim.2
+    change (directory b).toList.filter (fun s => s.kind == 2) = [st] at header
+    have m := List.mem_filter.mp (show st ∈ (directory b).toList.filter (fun s => s.kind == 2) by
+      rw [header]; exact .head _)
+    obtain ⟨j,slot⟩ := List.mem_iff_getElem?.mp m.1
+    rw [Array.getElem?_toList] at slot
+    have idx := (rows j st slot).2.1
+    have read' : (List.range (st.size/24)).mapM (readSymbol b 8 st strings) = .ok syms := read
+    obtain ⟨len,items⟩ := read_slots read'
+    rw [List.length_range] at len
+    change Tables b ⟨directory b,st.index,syms.toArray⟩
+    refine ⟨by simp [directory],by simp [directory]; omega,rows,st,strings,?_,beq_iff_eq.mp m.2,
+      check.1.1.1.1,check.1.1.2,found,check.1.2,check.2,?_,?_⟩
+    · change (directory b)[st.index]? = some st
+      rwa [idx]
+    · simp only [List.size_toArray,len]
+      omega
+    · intro i sym atRow
+      change syms.toArray[i]? = some sym at atRow
+      rw [List.getElem?_toArray] at atRow
+      obtain ⟨hi,_⟩ := List.getElem?_eq_some_iff.mp atRow
+      rw [len] at hi
+      obtain ⟨s,pos,exactRead⟩ := items i i (List.getElem?_range hi)
+      rw [atRow] at pos
+      exact symbol_row (Option.some.inj pos ▸ exactRead) hi
 
 theorem Tables.symbol {b f} (rows : Tables b f) {i : Nat} {sym : Symbol}
     (atRow : f.symbols[i]? = some sym) :

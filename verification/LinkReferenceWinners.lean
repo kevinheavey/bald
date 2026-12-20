@@ -106,7 +106,7 @@ theorem Sources.candidate {reg arc setting i os k d} (h : Sources reg arc settin
   have limit := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp pos).choose table.2.2.2.1
   have bounds := table.2.2.2.2 index sym pos
   refine .inr ⟨idx,b,f,index,sym,slot,read,raw,pos,limit,yes,bounds,?_,eq.symm⟩
-  rcases (bounds.2 yes).2 with absolute | ⟨sec,atRow,fits⟩
+  rcases (bounds.2 yes).2.2 with absolute | ⟨sec,atRow,fits⟩
   · exact .inl absolute
   exact .inr ⟨sec,atRow,raw.2.2.1 _ _ atRow,fits⟩
 

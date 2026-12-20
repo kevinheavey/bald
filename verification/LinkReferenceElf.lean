@@ -69,9 +69,9 @@ def symbolCells (names : List Name) (p : Nat) (s : Symbol) : List Cell :=
 
 def sectionLabels (j : Job) : List Symbol :=
   (slots j).indexed.flatMap fun (i,s) =>
-    s.part.symbols.filterMap fun (sym,info) =>
+    s.part.labels.filterMap fun sym =>
       if labelMatches j s.part sym then
-        some (Symbol.mk sym.name info (i+1) (s.base.address+sym.value) sym.size)
+        some (Symbol.mk sym.name sym.info (i+1) (s.base.address+sym.value) sym.size)
       else none
 
 def absolutes (j : Job) : List Symbol :=

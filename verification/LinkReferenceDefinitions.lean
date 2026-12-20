@@ -21,7 +21,8 @@ def declaration (file : Nat) (f : FileInfo) (row : Nat × Symbol) : Declaration 
 
 def Bounds (f : FileInfo) (sym : Symbol) : Prop :=
   (sym.binding = 0 ∨ ((sym.binding = 1 ∨ sym.binding = 2) ∧ sym.name ≠ []) ∧ sym.kind ≤ 2) ∧
-  (defines f sym → sym.other = 0 ∧ (sym.sect = shnAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size))
+  (defines f sym → sym.other = 0 ∧ sym.kind ≤ 3 ∧
+    (sym.sect = shnAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size))
 
 private theorem row_exact {file f i sym d}
     (ok : readDeclaration file .reference f (i,sym) = .ok d) :
@@ -41,8 +42,12 @@ private theorem row_exact {file f i sym d}
       · rename_i constant
         obtain ⟨_,check,last⟩ := bind_read ok
         have other := beq_iff_eq.mp ((Bool.and_eq_true _ _).mp (checked check)).2
+        have kind : sym.kind ≤ 3 := by
+          have h := checked check
+          simp at h
+          omega
         simp [pure,Except.pure] at last
-        simp [declaration,defines,demands,Bounds,local',sh,other,show sym.kind ≠ 4 by simpa using constant,last.symm]
+        simp [declaration,defines,demands,Bounds,local',sh,kind,other,show sym.kind ≠ 4 by simpa using constant,last.symm]
     rename_i ordinary
     have nonabs : sym.sect ≠ shnAbs := by simpa [mode] using ordinary
     split at ok
@@ -56,7 +61,7 @@ private theorem row_exact {file f i sym d}
           have fit := checked test
           simp only [Bool.and_eq_true,decide_eq_true_eq] at fit
           simp only [pure,Except.pure,Except.ok.injEq] at last
-          refine ⟨?_,.inl local',fun _ => ⟨beq_iff_eq.mp fit.2,.inr ⟨sec,member,fit.1.1.2⟩⟩⟩
+          refine ⟨?_,.inl local',fun _ => ⟨beq_iff_eq.mp fit.2,fit.1.2,.inr ⟨sec,member,fit.1.1.2⟩⟩⟩
           simp [declaration,defines,demands,local',nonzero,nonabs,member,alloc,last]
         · rename_i skip
           simp [pure,Except.pure] at ok
@@ -90,7 +95,7 @@ private theorem row_exact {file f i sym d}
       · rename_i constant
         have sh : sym.sect = shnAbs := by simpa [mode] using constant
         simp [pure,Except.pure] at next
-        refine ⟨?_,.inr ⟨binding,ordinary.2⟩,fun _ => ⟨ordinary.1.2,.inl sh⟩⟩
+        refine ⟨?_,.inr ⟨binding,ordinary.2⟩,fun _ => ⟨ordinary.1.2,by omega,.inl sh⟩⟩
         simp [declaration,defines,demands,global,sh,shnAbs,next.symm]
       rename_i sect
       have nonabs : sym.sect ≠ shnAbs := by simpa [mode] using sect
@@ -99,7 +104,7 @@ private theorem row_exact {file f i sym d}
       obtain ⟨_,test,last⟩ := bind_read next
       have fit := of_decide_eq_true (checked test)
       simp [pure,Except.pure] at last
-      refine ⟨?_,.inr ⟨binding,ordinary.2⟩,fun _ => ⟨ordinary.1.2,.inr ⟨sec,member,fit⟩⟩⟩
+      refine ⟨?_,.inr ⟨binding,ordinary.2⟩,fun _ => ⟨ordinary.1.2,by omega,.inr ⟨sec,member,fit⟩⟩⟩
       simp [declaration,defines,demands,global,idx,nonabs,last.symm]
 
 private theorem read_declarations {file f rows} {xs : List (Nat × Symbol)}
@@ -129,7 +134,6 @@ theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) 
   split at ok <;> try contradiction
   obtain ⟨_,_,more⟩ := bind_read ok
   obtain ⟨_,_,more⟩ := bind_read more
-  split at more <;> try contradiction
   obtain ⟨_,limit,more⟩ := bind_read more
   obtain ⟨rows,read,h⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq] at h

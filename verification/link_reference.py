@@ -363,7 +363,31 @@ def check(ref, producers):
     estimate = absolute("estimate", ".weak", 59, 27)
     rejected_quote = absolute("rejected_quote", ".global", 99, 7)
     run("ar", "rcs", "quotes.a", quotation, rejected_quote)
+    # GNU as folds repeated definitions. Give the two weak symbol rows
+    # a common name after assembly, leaving their distinct values intact.
+    twins = Path(assemble("twins", """
+        .weak choose, second
+        .local selected
+        selected:
+        choose: mov $41,%eax
+                ret
+        .size choose,.-choose
+        second: mov $47,%eax
+                ret
+        .size second,.-second
+    """))
+    blob = twins.read_bytes()
+    require(blob.count(b"second\0") == 1, "expected one weak symbol name")
+    twins.write_bytes(blob.replace(b"second\0", b"choose\0"))
+    shadow = assemble("shadow", """
+        .data
+        .local choose
+        choose: .long 99
+        .global anchor
+        anchor: .long 11
+    """)
     cases = [
+        ("weak-twins", 41, [start, twins, shadow], []),
         ("nearby", 23, [start, nearby], []),
         ("defined-marker", 29, [start, marker, supplied], ["--gc-sections"]),
         ("absolute", 87, [start, prices, quotation], []),
@@ -420,6 +444,11 @@ def check(ref, producers):
         table = symbols(path)
         require("unused" not in table, "archive extraction or GC retained a dead definition")
         run(ref, "--audit", path, *inputs)
+        if case == "weak-twins":
+            rows = [row.split() for row in run("nm", "-n", path).splitlines() if row.endswith(" choose")]
+            require(len(rows) == 2 and {row[1] for row in rows} == {"d", "W"}, "spurious weak symbol")
+            [value] = [int(row[0], 16) for row in rows if row[1] == "W"]
+            require(value == table["selected"][0], "published the losing weak definition")
         if case.startswith("absolute"):
             require(table["price"][0] == code and "adjustment_rejected_quote" not in table,
                     "wrong absolute binding or archive membership")

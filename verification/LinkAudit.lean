@@ -6,7 +6,11 @@ open LinkPlan LinkResolve LinkLayout Relr.Elf Relr.Elf.Objects Relr.Mapping
 
 def labelMatches (j : Job) (p : Part) (sym : Symbol) : Bool :=
   if sym.binding == 0 then true else
-  (lookup j.source.input (key sym.name)).any fun d => d.sectionId == p.block.id
+  -- Two weak definitions can share a spelling and an input section.
+  -- Only publish a row describing the value selected for relocations.
+  (lookup j.source.input (key sym.name)).any fun d =>
+    d.sectionId == p.block.id && d.value == sym.value && d.size == sym.size &&
+    d.weak == (sym.binding == 2)
 
 def baseOf (j : Job) (p : Part) (out : FileInfo) : ResultOf Nat := do
   let mut addr := none
@@ -16,7 +20,8 @@ def baseOf (j : Job) (p : Part) (out : FileInfo) : ResultOf Nat := do
   for sym in p.labels do
     if !labelMatches j p sym then continue
     let matchesName := out.symbols.toList.filter (fun s =>
-      s.name == sym.name && s.sect > 0 && s.sect < out.sections.size)
+      s.name == sym.name && (s.binding == 0) == (sym.binding == 0) &&
+      s.sect > 0 && s.sect < out.sections.size)
     if sym.binding == 0 && matchesName.length > 1 then
       deferred := (sym,matchesName) :: deferred
       continue
@@ -44,7 +49,7 @@ def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Jo
     "expected static PT_LOAD layout"
   let mut layout := j.absoluteBases
   if let some value := j.setting then
-    let [a] := f.symbols.toList.filter (fun s => s.name == settingName)
+    let [a] := f.symbols.toList.filter (fun s => s.name == settingName && s.binding != 0)
       | throw "missing absolute assignment"
     need (a.sect == 0xfff1 && a.binding == 1 && a.value == value) "stale absolute assignment"
   for a in j.absolute do

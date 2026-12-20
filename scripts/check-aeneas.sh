@@ -336,7 +336,7 @@ target_check() (
     cp "$src"/LinkTarget*.lean .
     local modules=(LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
-        LinkTargetRow LinkTargetPhysical LinkTargetProofs)
+        LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports LinkTargetProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,ResolveTarget}/{Types,FunsExternal,Funs}.lean \
         "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then

@@ -1,3 +1,4 @@
+import LinkTargetExports
 import LinkTargetImports
 import LinkTargetPhysical
 import Lean
@@ -10,7 +11,7 @@ run_cmd do
       ``not_reserved, ``fallback, ``weak_zero, ``reserved_missing, ``resolve, ``selected_value,
       ``write_both, ``declined, ``link_agrees, ``audit_agrees,
       ``symbol_read, ``string_read, ``read_row, ``SameSymbol.header,
-      ``missing_bytes, ``absolute_symbol] do
+      ``local_bytes, ``from_image, ``global_bytes, ``missing_bytes, ``absolute_symbol] do
     for ax in ← Lean.collectAxioms theoremName do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
         throwError "unexpected dependency {ax} in {theoremName}"

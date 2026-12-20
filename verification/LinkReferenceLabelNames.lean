@@ -13,11 +13,13 @@ private theorem no_nul {b p e n} (h : StringBytes b p e n) : 0 ∉ n := by
   obtain ⟨i,bound,zero⟩ := List.getElem_of_mem m
   exact (h.2.2.2 i bound).2 zero
 
-def PartNames (p : Part) := 0 ∉ p.name ∧ ∀ s ∈ p.symbols, 0 ∉ s.1.name
+def PartNames (p : Part) := 0 ∉ p.name ∧ ∀ s ∈ p.labels, 0 ∉ s.name
 
-private theorem names {b idx f md sec p}
+theorem part_labels {b idx f md sec p}
     (rows : Tables b f)
-    (ok : readPart idx b .reference f md sec = .ok (some (p,[]))) : PartNames p := by
+    (ok : readPart idx b .reference f md sec = .ok (some (p,[]))) :
+    PartNames p ∧ p.labels = f.symbols.toList.filter (fun sym =>
+      sym.sect == sec.index && !sym.name.isEmpty) := by
   unfold readPart at ok
   split at ok
   · simp [pure,Except.pure] at ok
@@ -29,13 +31,11 @@ private theorem names {b idx f md sec p}
   obtain ⟨⟨sites,sizes⟩,_,h⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
-  refine ⟨no_nul (string_iff.mp read),?_⟩
+  refine ⟨⟨no_nul (string_iff.mp read),?_⟩,rfl⟩
   intro label mem
-  obtain ⟨⟨k,s⟩,atIndex,eq⟩ := List.mem_filterMap.mp mem
-  have found : f.symbols[k]? = some s := by simpa using List.mk_mem_indexed_iff_getElem?.mp atIndex
-  obtain ⟨_,_,_,_,_,_,_,row,_⟩ := rows.symbol found
-  split at eq <;> try contradiction
-  cases eq
+  obtain ⟨k,slot⟩ := List.mem_iff_getElem?.mp (List.mem_filter.mp mem).1
+  rw [Array.getElem?_toList] at slot
+  obtain ⟨_,_,_,_,_,_,_,row,_⟩ := rows.symbol slot
   exact no_nul row.2.1
 
 theorem part_names {r : Request} {j : Job} (ok : prepare r = .ok j) :
@@ -43,7 +43,7 @@ theorem part_names {r : Request} {j : Job} (ok : prepare r = .ok j) :
   obtain ⟨_,_,_,_,parts⟩ := prepared ok
   intro p m
   obtain ⟨_,_,_,_,_,file,_,_,_,_,_,⟨_,_,raw⟩,_⟩ := parts p m
-  exact names (tables file) raw
+  exact (part_labels (tables file) raw).1
 
 theorem slot_names {r : Request} {j : Job} (ok : prepare r = .ok j) {s : Slot}
     (m : s ∈ slots j) : PartNames s.part :=
@@ -54,8 +54,7 @@ theorem label_names {r : Request} {j : Job} (ok : prepare r = .ok j)
   rcases List.mem_append.mp m with m | assign
   · rcases List.mem_append.mp m with m | constant
     · obtain ⟨⟨i,s⟩,slot,label⟩ := List.mem_flatMap.mp m
-      obtain ⟨⟨raw,info⟩,mem,eq⟩ := List.mem_filterMap.mp label
-      dsimp only at eq
+      obtain ⟨raw,mem,eq⟩ := List.mem_filterMap.mp label
       split at eq <;> try contradiction
       cases eq
       exact (slot_names ok (List.snd_mem_of_mem_indexed slot)).2 _ mem
