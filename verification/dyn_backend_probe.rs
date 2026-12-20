@@ -71,6 +71,7 @@ fn main() {
                     let route = relative_record(a, lld, k, (&output, 8), (i, addr), true);
                     results.push(match route {
                         RelativeRecord::Typed => 0,
+                        RelativeRecord::Wide => panic!("unexpected x32 relocation on {a:?}"),
                         RelativeRecord::Unaligned => 1,
                         RelativeRecord::Ordinary => 2,
                         RelativeRecord::Packed => 3,

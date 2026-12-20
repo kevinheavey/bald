@@ -22,6 +22,7 @@ def fromRust : TypeArch → Layout
   | .Ppc64 => layout .Ppc64 | .Ppc64Be => layout .Ppc64Be | .Ppc64V1 => layout .Ppc64V1
   | .Ppc32 => layout .Ppc32 | .Sparc64 => layout .Sparc64 | .M68k => layout .M68k
   | .Amdgpu => device
+  | .X32 => x32
 
 def platform : Arch → CodeArch
   | .X86_64 => .X86_64 | .X86 => .X86

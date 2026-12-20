@@ -36,7 +36,7 @@ theorem programHeader (f : Features) (m : Magic) :
 
 abbrev RustArch := bald_elf_types.Arch
 
-open Wire (layout device) in
+open Wire (layout device x32) in
 def target : RustArch → Wire.Layout
   | .X86_64 => layout .X86_64 | .X86 => layout .X86
   | .Aarch64 => layout .Aarch64 | .Aarch64Be => layout .Aarch64Be
@@ -48,6 +48,7 @@ def target : RustArch → Wire.Layout
   | .Ppc64 => layout .Ppc64 | .Ppc64Be => layout .Ppc64Be | .Ppc64V1 => layout .Ppc64V1
   | .Ppc32 => layout .Ppc32 | .Sparc64 => layout .Sparc64 | .M68k => layout .M68k
   | .Amdgpu => device
+  | .X32 => x32
 
 def dimensions (a : RustArch) : Result (Nat × Nat × Nat × Nat) := do
   let e ← ehdr_size a

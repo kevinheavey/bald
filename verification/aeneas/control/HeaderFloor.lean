@@ -42,10 +42,10 @@ def operands (t : Table) := Observe.writes t [
   (160,"_371",minimum "_372" "_373"),
   (161,"_366",.binary .lt (.move "_370" .u64) (.move "_371" .u64)),
   (164,"_375",.use (.copy "_366" .bool)),
-  (427,"_617",.use (.copy "_361" .u64)),
-  (427,"_618",.use (.copy "_152" .u64)),
-  (427,"_616",minimum "_617" "_618"),
-  (428,"_126",.use (.move "_616" .u64))]
+  (430,"_620",.use (.copy "_361" .u64)),
+  (430,"_621",.use (.copy "_152" .u64)),
+  (430,"_619",minimum "_620" "_621"),
+  (431,"_126",.use (.move "_619" .u64))]
 
 def deficit : Region where
   entry := 157
@@ -57,15 +57,15 @@ def deficit : Region where
     | _, _ => none
 
 def update : Region where
-  entry := 426
-  stop pc := if pc == 427 then some (.value true)
-             else if pc == 429 then some (.value false) else none
+  entry := 429
+  stop pc := if pc == 430 then some (.value true)
+             else if pc == 432 then some (.value false) else none
   inputs := [("_366",.input "short")]
 
 def recover (g : Graph) (r : Region) : Option Expr := do
   guard (operands g.writes)
   guard (g.edge? 164 == some (.branch (.move "_375" .bool) 190 165))
-  guard (g.edge? 427 == some (.jump 428) && g.edge? 428 == some (.jump 429))
+  guard (g.edge? 430 == some (.jump 431) && g.edge? 431 == some (.jump 432))
   project g r
 
 private def bindInputs (lld implicitHeaders : Bool) (headers actual capacity : Nat) : String → Bool

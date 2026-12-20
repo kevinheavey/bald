@@ -119,7 +119,7 @@ def writers : IO Unit := do
   sequences "dynamic IFUNC" fn_ifunc 3 (fun b => [(1,bit (b 0)),(4,sec (b 1 && b 2))])
     (fun b => if CfgMir.dyn (b 0) (b 1) (b 2) then [1] else [])
     [(5,"::index",1)] { stop := [6] } [1,4]
-  for (ibt,p,pc) in [(false,fn_classic,22),(true,fn_ibt,34)] do
+  for (ibt,p,pc) in [(false,fn_classic,29),(true,fn_ibt,38)] do
     decisions "PLT addend" p 1 (fun b => [(pc,bit (b 0))])
       (fun b => match CfgMir.plt ibt (b 0) 5 1 3 7 with
         | .jumpMarked .. | .ibtMarked .. => true | _ => false)

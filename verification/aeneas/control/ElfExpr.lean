@@ -37,7 +37,8 @@ def relocation : String → Option Nat
   | "bald_elf_arch_dynamic::r_dtpmod" => code data_fn_modCode "dtpmod" 8 "DTPMOD64" data_fn_modNum
   | "bald_elf_arch_dynamic::r_dtpoff" => code data_fn_dtpCode "dtpoff" 9 "DTPOFF64" data_fn_dtpNum
   | "bald_elf_types::{bald_elf_types::Arch}::reloc_entry_size" => some 24
-  | "bald_elf_types::{bald_elf_types::Arch}::word_size" => some 8
+  | "bald_elf_types::{bald_elf_types::Arch}::word_size"
+  | "bald_elf_types::{bald_elf_types::Arch}::got_entry_size" => some 8
   | _ => none
 
 def operand (e : Env) (a : Arg) : Option Nat := (arg e a).map Prod.snd

@@ -40,48 +40,48 @@ def tests (t : Table) := writes t [
   (81,"_191",.use (.move "_195" .u64)),
   (81,"_196",.binary (.add .panic) (.copy "_189" .u64) (.copy "_191" .u64)),
   (81,"_188",.use (.move "_196" .u64)),
-  (353,"_600",.use (.copy "_152" .u64)),
-  (353,"_601",.use (.copy "_158" .u64)),
-  (353,"_599",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::min"
-    [.move "_600" .u64,.move "_601" .u64]),
-  (354,"_596",.call "core::option::{core::option::Option<T>}::map_or"
-    [.move "_597" .other,.move "_599" .u64,.move "_602" .other]),
-  (355,"_603",.use (.copy "_188" .u64)),
-  (355,"_594",.construct "bald_layout_script_order::Plan" none [
-    .move "_595" .other,.move "_596" .u64,.move "_603" .u64,.move "_604" .u64,.move "_605" .u64,
-    .move "_606" .other,.move "_607" .other,.move "_608" .other,.move "_609" .other,
-    .move "_610" .other,.move "_611" .other,.move "_612" .other]),
-  (429,"_622",.cast .u64 (.move "_623" .usize)),
-  (429,"_628",.use (.copy "_622" .u64)),
-  (429,"_627",.construct "core::option::Option<u64>" (some 1) [.move "_628" .u64]),
-  (431,"_630",.use (.copy "_622" .u64)),
-  (431,"_631",.use (.copy "_107" .u64)),
-  (431,"_629",.binary .ne (.move "_630" .u64) (.move "_631" .u64)),
-  (432,"_634",.use (.copy "_122" .u64)),
-  (432,"_635",.use (.copy "_107" .u64)),
-  (432,"_633",maximum "_634" "_635"),
-  (433,"_636",.use (.copy "_622" .u64)),
-  (433,"_632",maximum "_633" "_636"),
-  (434,"_122",.use (.move "_632" .u64)),
-  (437,"_639",maximum "_640" "_641")]
+  (356,"_603",.use (.copy "_152" .u64)),
+  (356,"_604",.use (.copy "_158" .u64)),
+  (356,"_602",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::min"
+    [.move "_603" .u64,.move "_604" .u64]),
+  (357,"_599",.call "core::option::{core::option::Option<T>}::map_or"
+    [.move "_600" .other,.move "_602" .u64,.move "_605" .other]),
+  (358,"_606",.use (.copy "_188" .u64)),
+  (358,"_597",.construct "bald_layout_script_order::Plan" none [
+    .move "_598" .other,.move "_599" .u64,.move "_606" .u64,.move "_607" .u64,.move "_608" .u64,
+    .move "_609" .other,.move "_610" .other,.move "_611" .other,.move "_612" .other,
+    .move "_613" .other,.move "_614" .other,.move "_615" .other]),
+  (432,"_625",.cast .u64 (.move "_626" .usize)),
+  (432,"_631",.use (.copy "_625" .u64)),
+  (432,"_630",.construct "core::option::Option<u64>" (some 1) [.move "_631" .u64]),
+  (434,"_633",.use (.copy "_625" .u64)),
+  (434,"_634",.use (.copy "_107" .u64)),
+  (434,"_632",.binary .ne (.move "_633" .u64) (.move "_634" .u64)),
+  (435,"_637",.use (.copy "_122" .u64)),
+  (435,"_638",.use (.copy "_107" .u64)),
+  (435,"_636",maximum "_637" "_638"),
+  (436,"_639",.use (.copy "_625" .u64)),
+  (436,"_635",maximum "_636" "_639"),
+  (437,"_122",.use (.move "_635" .u64)),
+  (440,"_642",maximum "_643" "_644")]
 
 theorem comparisons : tests data_fn_assign := by decide +kernel
 
 /-- Evaluate the default passed to Option.map_or when PHDRS is absent. -/
 def headerCount (t : Table) (requested reserved : Nat) : Option Nat := do
-  let some (.use x) := at? t 353 "_600" | none
-  let some (.use y) := at? t 353 "_601" | none
+  let some (.use x) := at? t 356 "_603" | none
+  let some (.use y) := at? t 356 "_604" | none
   let env := [("_152",requested),("_158",reserved)]
   let some (.u64,n) := argValue env x | none
   let some (.u64,m) := argValue env y | none
   let some (.call "core::cmp::impls::{impl core::cmp::Ord for u64}::min" [a,b]) :=
-    at? t 353 "_599" | none
-  let args := [("_600",n),("_601",m)]
+    at? t 356 "_602" | none
+  let args := [("_603",n),("_604",m)]
   let some (.u64,left) := argValue args a | none
   let some (.u64,right) := argValue args b | none
   let some (.call "core::option::{core::option::Option<T>}::map_or" [_,defaultCount,_]) :=
-    at? t 354 "_596" | none
-  let some (.u64,count) := argValue [("_599",min left right)] defaultCount | none
+    at? t 357 "_599" | none
+  let some (.u64,count) := argValue [("_602",min left right)] defaultCount | none
   return count
 
 theorem fitsTable (requested reserved : Nat) :
@@ -90,16 +90,16 @@ theorem fitsTable (requested reserved : Nat) :
   exact ⟨rfl, Nat.min_le_right _ _⟩
 
 def restarts : IO Unit := do
-  require fn_assign [(166,"::eq"),(168,"::eq"),(172,"::is_some_and"),(174,"::is_some"),(429,"::eq")]
+  require fn_assign [(166,"::eq"),(168,"::eq"),(172,"::is_some_and"),(174,"::is_some"),(432,"::eq")]
   reverseBranches bool_fn_assign HeaderFloor.deficit [157,159]
-  reverseBranches bool_fn_assign HeaderFloor.update [426]
+  reverseBranches bool_fn_assign HeaderFloor.update [429]
   rejectChanges data_fn_assign HeaderFloor.operands [
     (78,"_158",HeaderFloor.minimum "_159" "_187"),
     (160,"_371",maximum "_372" "_373"),
     (161,"_366",.binary .le (.move "_370" .u64) (.move "_371" .u64)),
     (164,"_375",.use (.bool false)),
-    (427,"_616",maximum "_617" "_618"),
-    (428,"_126",.use (.copy "_361" .u64))]
+    (430,"_619",maximum "_620" "_621"),
+    (431,"_126",.use (.copy "_361" .u64))]
   let same := [0,2,4,6]
   decisions "script snapshot" fn_same 4
     (fun b => same.zipIdx.map fun (pc,i) => (pc,bit (b i)))
@@ -115,20 +115,20 @@ def restarts : IO Unit := do
     [(179,"const true",(true,true)), (181,"<=",(false,true)),
      (182,"const false",(false,false)), (190,"const false",(false,false))]
     {entry := 164,stop := [191]} gates
-  sequences "segment floor" fn_assign 2 (fun b => [(430,bit (b 0)), (431,bit (b 1))])
+  sequences "segment floor" fn_assign 2 (fun b => [(433,bit (b 0)), (434,bit (b 1))])
     (fun b =>
       let n := if b 1 then 8 else 9
       if Mir.bump 3 n 9 (if b 0 then some 9 else none) == 3 then []
       else ["floor","actual","store"])
-    [(432,"::max","floor"),(433,"::max","actual"),(434,"move _632","store")]
-    {entry := 430, stop := [437]} [430,431]
+    [(435,"::max","floor"),(436,"::max","actual"),(437,"move _635","store")]
+    {entry := 433, stop := [440]} [433,434]
   rejectChanges data_fn_assign tests [
     (40,"_131",.construct "core::ops::range::Range<i32>" none [.int .i32 0,.int .i32 7]),
     (181,"_374",.binary .lt (.move "_405" .u64) (.move "_407" .u64)),
-    (353,"_599",maximum "_600" "_601"),
-    (354,"_596",.call "core::option::{core::option::Option<T>}::map_or"
-      [.move "_597" .other,.move "_600" .u64,.move "_602" .other]),
-    (433,"_632",maximum "_633" "_635")]
+    (356,"_602",maximum "_603" "_604"),
+    (357,"_599",.call "core::option::{core::option::Option<T>}::map_or"
+      [.move "_600" .other,.move "_603" .u64,.move "_605" .other]),
+    (436,"_635",maximum "_636" "_638")]
 
 /-- These mutations complement the all-input functional proof of eval.
 They test that the same operator and driver select the same Rust arm. -/
