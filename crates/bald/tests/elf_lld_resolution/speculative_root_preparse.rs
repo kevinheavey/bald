@@ -56,3 +56,55 @@ fn speculative_root_parse_errors_only_matter_for_selected_members() {
         .unwrap();
     assert!(!required.status.success(), "a selected malformed provider must still fail");
 }
+
+#[test]
+fn cached_member_references_match_the_ordinary_engine_across_buckets() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let entry = t.object("start.s", ".text\n.globl _start\n_start: jmp f0\n");
+    // At least 64 members give the one-pass map multiple buckets. Alternate
+    // hidden and ordinary references and leave a second provider unloaded.
+    let mut members = Vec::new();
+    for i in 0..64 {
+        let mut source = format!(".text\n.globl f{i}\nf{i}:\n");
+        if i == 63 {
+            source.push_str("mov $60,%eax\nmov $37,%edi\nsyscall\n");
+        } else {
+            if i % 2 == 0 {
+                writeln!(source, ".hidden f{}", i + 1).unwrap();
+            }
+            writeln!(source, "jmp f{}", i + 1).unwrap();
+        }
+        members.push(t.object(&format!("member{i}.s"), &source));
+    }
+    let later = t.object("later.s", ".text\n.globl f15\nf15: mov $60,%eax\nmov $1,%edi\nsyscall\n");
+    let mut paths: Vec<_> = members.iter().map(std::path::PathBuf::as_path).collect();
+    paths.push(&later);
+    let archive = t.archive("providers.a", &paths, "crs");
+    let linker = bald_as(t.dir.path(), "ld.lld");
+    let image = t.path("image");
+    let shared = t.path("def.so");
+    uncached(&linker).args(["--no-fork", "-shared"]).arg(&later).arg("-o").arg(&shared).checked_output();
+
+    for threads in [1, 4] {
+        let link = || {
+            let mut command = uncached(&linker);
+            command
+                .args(["--no-fork", "--no-incremental", "--gc-sections"])
+                .arg(format!("--threads={threads}"))
+                .arg(&entry)
+                .arg("-o")
+                .arg(&image);
+            command
+        };
+        link().arg(&archive).checked_output();
+        assert_eq!(Command::new(&image).status().unwrap().code(), Some(37));
+        let out = link().env("BALD_INTERNAL_VERIFY_ONEPASS", "1").arg(&archive).checked_output();
+        let diagnostics = String::from_utf8_lossy(&out.stderr);
+        assert!(diagnostics.contains("verified one-pass extraction"), "{diagnostics}");
+
+        // f14's hidden reference must still select the archive definition
+        // when a shared library advertises the same name.
+        link().arg("--as-needed").arg(&shared).arg(&archive).checked_output();
+        assert_eq!(Command::new(&image).status().unwrap().code(), Some(37));
+    }
+}
