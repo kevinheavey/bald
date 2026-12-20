@@ -1,4 +1,3 @@
-#![cfg_attr(kani, feature(allocator_api, vec_push_within_capacity))]
 //! Parallel sorting of items whose order follows a numeric position.
 //!
 //! `par_sort_unstable` partitions the whole slice on one thread before it

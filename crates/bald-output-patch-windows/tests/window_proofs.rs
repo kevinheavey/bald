@@ -66,7 +66,7 @@ fn copy_preserves_protected_bytes() {
             view = regular.view();
         }
     }
-    let patch = ValidatedWindowPatch::for_copy_proof(&input[..len], view);
+    let patch = ValidatedWindowPatch::for_copy_proof(&input[..len], view, 0);
     copy_window(&mut output[..len], &patch);
 
     let byte: usize = kani::any_where(|&i| i < CAPACITY);

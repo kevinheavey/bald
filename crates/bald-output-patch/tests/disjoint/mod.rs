@@ -59,7 +59,10 @@ fn disjoint_patch_preview_matches_application_and_fresh_bytes() {
     let fresh = (i128::from(address) + i128::from(addend)) as u64;
     let plan = super::plan_at(Some(fresh), false, 1);
     let indexed: bool = kani::any();
-    let preview = Preview::disjoint_for_proof(&before, &plan, if indexed { 9 } else { 8 }, &input);
+    use bald_input_patch_spans::{PatchWindow, union::WindowView};
+    let protected = WindowView::Explicit(&[PatchWindow { start: 0, end: 8 }]);
+    let window = bald_output_patch_validate::ValidatedWindowPatch::for_copy_proof(&input, protected, 10);
+    let preview = Preview::disjoint_for_proof(&before, &plan, if indexed { 9 } else { 8 }, window);
     let mut applied = before;
     preview.apply_disjoint_for_proof(&mut applied, indexed);
     let (a, i, b): (u8, u8, u8) = kani::any();
