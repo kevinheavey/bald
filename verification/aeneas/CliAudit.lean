@@ -1,4 +1,7 @@
 import CliHistory
+import CliArchiveRefines
+import CliFinishRefines
+import CliMultipleRefines
 import CliSlots
 import CliStartupRefines
 import CliSwitchRefines
@@ -14,6 +17,13 @@ includes the Rust translations, the library models and the specifications. -/
 open Lean in
 run_cmd do
   let targets : List Name := [``CliGroups.partition, ``CliGroups.owned, ``CliGroups.stop, ``CliGroups.truncated,
+      ``CliArchive.first, ``CliArchive.numbering, ``CliArchive.Extracted.earliest,
+      ``CliArchive.Extracted.increment, ``CliArchive.Extracted.decrement, ``CliArchive.Extracted.allocate,
+      ``CliArchive.Extracted.override, ``CliArchive.Extracted.lazyOperand, ``CliArchive.Extracted.stamp,
+      ``CliArchive.Extracted.transition, ``CliArchive.Extracted.fromStart, ``CliArchive.Extracted.report,
+      ``CliFinish.Extracted.finish, ``CliFinish.Extracted.records, ``CliFinish.Extracted.capture,
+      ``CliFinish.Extracted.afterPrefix, ``CliFinish.Extracted.prepare,
+      ``CliMultiple.gnu, ``CliMultiple.sticky, ``CliMultiple.Extracted.decision,
       ``CliDriver.darwin_only_ld, ``CliDriver.owned, ``CliDriver.stop, ``CliDriver.first_elf,
       ``CliDriver.last_gnu, ``CliDriver.overrides,
       ``CliDriver.Extracted.base, ``CliDriver.Extracted.llvm_syntax, ``CliDriver.Extracted.selection,

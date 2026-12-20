@@ -121,7 +121,7 @@ mod scan {
     }
     impl super::InputGroups {
         pub(super) fn outside(&mut self) -> Option<Outside<'_>> {
-            (!self.grouped()).then_some(Outside(&mut self.ordinal))
+            if self.grouped() { None } else { Some(Outside(&mut self.ordinal)) }
         }
     }
     impl Outside<'_> {

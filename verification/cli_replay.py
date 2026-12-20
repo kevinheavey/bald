@@ -115,6 +115,26 @@ def info_cases():
             yield tuple(word for group in selected for word in group)
 
 
+def archive_cases():
+    delimiters = ("--start-group", "--end-group", "--start-lib", "--end-lib")
+    for size in range(6):
+        for seq in product(delimiters, repeat=size):
+            yield tuple(w for edge in seq for w in ("a.o", edge))
+    for size in range(1, 5):
+        for seq in product(("-(", "-)", "--start-lib", "--end-lib"), repeat=size):
+            yield tuple(w for edge in seq for w in (edge, "-l", "core"))
+    for opt in (*delimiters, "-(", "-)", "-r", "-Bstatic", "--allow-multiple-definition", "--"):
+        yield ("-o", opt)
+        yield ("-l", opt)
+        yield ("a.o", "--", opt)
+    toggles = (("-Bstatic",), ("-Bdynamic",), ("-static",), ("-r",), ("-no-pie",), ("-l", "core"), ("a.o",))
+    defs = (("--allow-multiple-definition",), ("--no-allow-multiple-definition",), ("-z", "muldefs"))
+    for options, limit in ((toggles, 4), (defs, 5)):
+        for size in range(1, limit + 1):
+            for seq in product(options, repeat=size):
+                yield tuple(w for option in seq for w in option)
+
+
 def probes(root):
     events = subprocess.run(
         ["cargo", "build", "--locked", "--no-default-features", "-p", "bald-args",
@@ -133,18 +153,30 @@ def probes(root):
     info = root / "cli_info_probe"
     build_probe(HERE / "cli_info_probe.rs", info,
                 {"bald_args", "bald_args_native", "bald_input_format", "bald_par"}, events=artifacts)
-    return exe, rsp, driver, info
+    archive = root / "cli_bracket_probe"
+    build_probe(HERE / "cli_bracket_probe.rs", archive,
+                {"bald_args", "bald_args_diagnostics", "bald_par"}, events=artifacts)
+    return exe, rsp, driver, info, archive
 
 
 def compare(env, lean, model, exe, inputs):
     data = "\n".join(inputs) + "\n"
 
-    def run(cmd):
-        return subprocess.run(cmd, cwd=HERE, env=env, input=data, text=True,
-                              stdout=subprocess.PIPE, check=True).stdout.splitlines()
+    def run(cmd, *, capture=False):
+        try:
+            result = subprocess.run(cmd, cwd=HERE, env=env, input=data, text=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE if capture else None,
+                                    check=True)
+        except subprocess.CalledProcessError as e:
+            if e.stderr:
+                print(e.stderr)
+            raise
+        return result.stdout.splitlines()
 
     expected = run([*lean, "--run", model])
-    observed = run([exe])
+    # The archive probe checks retained warnings per invocation. Avoid printing
+    # hundreds of expected missing --end-group diagnostics a second time.
+    observed = run([exe], capture=model == "CliBracketReplay.lean")
     for argv, want, got in zip(inputs, expected, observed, strict=True):
         if got != want:
             raise SystemExit(f"{argv!r}\nLean: {want}\nBald: {got}")
@@ -157,7 +189,8 @@ def main():
         env.pop("LDEMULATION", None)
         lean = ["lean", "-DwarningAsError=true"]
         for module in ("CliMode", "CliPolicy", "CliArgs", "CliHistory", "CliDeferred",
-                       "CliSlots", "CliGroups", "CliInfo", "CliQuote", "CliDriver", "CliChoice", "CliOffers", "CliSource", "CliResponse"):
+                       "CliSlots", "CliGroups", "CliInfo", "CliQuote", "CliDriver", "CliChoice",
+                       "CliOffers", "CliSource", "CliResponse", "CliMultiple", "CliBracketState"):
             subprocess.run([*lean, "-o", root / f"{module}.olean", f"{module}.lean"],
                            check=True, cwd=HERE, env=env)
         inputs = ["\t".join((driver, *args))
@@ -167,12 +200,16 @@ def main():
                   "--hash-style=bad", "--hash-style=sysv", "--hash-style=gnu")
         for size in range(1, 5):
             inputs.extend("\t".join(("ld.lld", *args)) for args in product(tuning, repeat=size))
-        exe, rsp, driver, info = probes(root)
+        exe, rsp, driver, info, archive = probes(root)
         compare(env, lean, "CliReplay.lean", exe, inputs)
         print(f"ELF CLI: {len(inputs)} invocations agree")
         queries = ["\t".join((program, *args)) for program in ("ld.bfd", "ld.lld") for args in info_cases()]
         compare(env, lean, "CliInfoReplay.lean", info, queries)
         print(f"Information requests: {len(queries)} parser outcomes agree")
+        archives = ["\t".join((program, *args, "entry.o"))
+                    for program in ("ld.bfd", "ld.lld") for args in archive_cases()]
+        compare(env, lean, "CliBracketReplay.lean", archive, archives)
+        print(f"Groups, library search and multiple definitions: {len(archives)} parser outcomes agree")
         drivers = ["\t".join((program, front, env_name, *args))
                    for program in ("ld", "ld.bfd", "ld.lld", "bald", "x86_64-linux-gnu-LD.BFD.EXE")
                    for front, env_name in (("0", ""), ("1", ""), ("0", "gldi386pe"), ("1", "elf_x86_64"))

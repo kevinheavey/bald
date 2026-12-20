@@ -618,13 +618,15 @@ retention() {
 # and spelling/scan callbacks are parameters of the generated modules.
 cli() {
     local name
-    local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse)
-    local -a rust=(CliScan ElfMode CliInputs CliErrors CliSwitch CliParser CliUnresolved CliTable CliCommon CliQuoting CliInitial)
+    local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
+        CliMultiple CliBracketState)
+    local -a rust=(CliScan ElfMode CliInputs CliErrors CliSwitch CliParser CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish)
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliDeferredRefines CliSwitchRefines
         CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines
         CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
-        CliFilterRefines CliResolveRefines CliQuoteRefines CliStartupRefines CliInfoRefines CliAudit)
+        CliFilterRefines CliResolveRefines CliQuoteRefines CliStartupRefines CliInfoRefines
+        CliMultipleRefines CliBracketRefines CliGroupCount CliArchiveRefines CliFinishRefines CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --opaque crate::scan::operand_count --opaque crate::scan::macho_options \
         --start-from '{impl core::iter::traits::iterator::Iterator for crate::scan::Options}::next' \
@@ -646,8 +648,14 @@ cli() {
     translate elf_mode args-output-mode --no-code-duplication --include bald_args_elf \
         --start-from crate::OutputMode::select --start-from crate::OutputMode::resolve \
         --start-from crate::OutputMode::new --start-from crate::OutputMode::saw_shared
-    translate cli_inputs args-state --no-code-duplication --include bald_args_common::Input \
-        --opaque bald_args_common::InputKind --include bald_args_brackets \
+    translate cli_inputs args-state --no-code-duplication --include bald_args_common \
+        --opaque bald_args_common::InputKind --include bald_args_brackets --include 'core::option::*::or' \
+        --start-from bald_args_common::MultipleDefinitions::set_long_option \
+        --start-from bald_args_common::MultipleDefinitions::allow_from_z \
+        --start-from bald_args_common::MultipleDefinitions::allowed \
+        --start-from bald_args_brackets::InputGroups::new --start-from bald_args_brackets::InputGroups::advance \
+        --start-from bald_args_brackets::InputGroups::gnu_unclosed --start-from bald_args_brackets::InputGroups::lld_error \
+        --start-from bald_args_brackets::InputGroups::lib_error --start-from bald_args_brackets::InputGroups::set_coff_lazy \
         --start-from crate::InputState::push_state --start-from crate::InputState::pop_state \
         --start-from crate::InputState::input --start-from crate::ParseAction::information \
         --start-from crate::ShortVersion::select
@@ -672,6 +680,16 @@ cli() {
         --start-from crate::ResolvedPolicy::no_undefined --dest-file "$out/cli_unresolved.llbc" \
         -- --locked -p bald-args-unresolved --lib --no-default-features
     extract cli_unresolved -impl-namespace
+    # The borrowed filename inside a mutable slice needs nested borrows.
+    # Quantify over the input kind instead. Keep the record and loop body
+    # from the checkout and check the conversion to parser records in Lean.
+    sed -n -e "/^pub struct Input<'arg> {$/,/^}$/p" \
+        -e '/^pub fn finish_library_search(/,/^}$/p' "$root/crates/bald-args-common/src/lib.rs" |
+        sed -e "s/^pub struct Input<'arg>/pub struct Input<K>/" \
+            -e "s/^    pub kind: InputKind<'arg>,/    pub kind: K,/" \
+            -e "s/^pub fn finish_library_search(inputs: \&mut \[Input<'_>\]/pub fn finish_library_search<K>(inputs: \&mut [Input<K>]/" \
+            >cli_finish.rs
+    standalone cli_finish
     translate cli_table response-bytes --no-code-duplication --include core::mem::take \
         --start-from crate::quoting::windows_step --start-from crate::quoting::WindowsWriter::byte \
         --start-from crate::quoting::WindowsWriter::close --start-from crate::quoting::posix_byte \

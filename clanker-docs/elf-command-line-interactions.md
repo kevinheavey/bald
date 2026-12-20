@@ -699,10 +699,11 @@ The probe never opens an object or invokes a linker.
   `--threads`, `-threads`, GNU/native `-G`, `--` and inert words. It proves operand shielding, stopping,
   first vs last selector rules and precedence over supplied defaults.
   [Driver replay](../verification/cli_driver_probe.rs) checks the groups
-  and the result of `ParserDriver::select` for 49,880 cases. It compares
+  and the result of `ParserDriver::select` for 50,860 cases. It compares
   the early PE decision with the parser too. Cases include executable
-  names, PE defaults, environment strings, a single or doubled `gld`
-  prefix, missing operands and numeric lookahead with UTF-8 suffixes.
+  names, PE defaults, `arm64ecpe`, environment strings, a single or
+  doubled `gld` prefix, missing operands and numeric lookahead with UTF-8
+  suffixes.
   The shared fragment assumes the same arity before and after a PE switch.
   [CliChoice](../verification/CliChoice.lean) also handles changing
   grammars. It checks membership at the selector's original position in
@@ -736,6 +737,18 @@ The probe never opens an object or invokes a linker.
   evaluation records every library occurrence with exactly the settings
   determined by its prefix. It combines this result with the output history
   theorem for any interleaving of options and nested scopes.
+* [Archive groups](../verification/CliBracketState.lean) specify the
+  ordinal, GNU nesting depth, library state and first deferred error.
+  GNU reports an unmatched group end immediately. LLD keeps the first
+  violation of either kind and continues stamping inputs. GNU also
+  tracks the first library error independently of group nesting.
+  [Multiple definitions](../verification/CliMultiple.lean) describes a
+  second driver difference. GNU takes the last request and LLD honors
+  any `-z muldefs`, even before `--no-allow-multiple-definition`.
+  The [native probe](../verification/cli_bracket_probe.rs) checks
+  9,796 invocations, including all delimiter histories through length
+  five with an input in every gap, the short group names, option-like
+  values, GNU warning counts and static search before and after `-r`.
 * [CliDeferred](../verification/CliDeferred.lean) proves that replacing
   pending errors online is equivalent to looking ahead for each slot's
   last occurrence. This covers arbitrary histories, slot types and error
@@ -807,7 +820,7 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   argument list. [Classification](../verification/aeneas/CliOfferRefines.lean)
   uses the extracted reader and group classifier. It checks missing and
   separate values, joined spellings and all sixteen GNU CPU hints.
-  [Spelling exclusions](../verification/aeneas/CliReservedRefines.lean)
+  [The spelling proof](../verification/aeneas/CliReservedRefines.lean)
   checks the generated single-dash table, the long names and the
   two-dash exceptions against explicit lists. Lookup stops at the first
   `=`, even with UTF-8 in the name or value. Thus `-mllvm=x` keeps its
@@ -866,6 +879,29 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   replaces only its own errors, including translated MinGW errors for
   the same destination. Disabling map or PDB output removes exactly
   the corresponding errors.
+* [The archive proof](../verification/aeneas/CliArchiveRefines.lean)
+  checks the extracted constructor and transitions over arbitrary
+  delimiter histories, including both checked 32-bit counters and the
+  GNU stray-end error. On error only the reported message is observed.
+  The [diagnostic proof](../verification/aeneas/CliBracketRefines.lean)
+  relates both first errors to the full list of violations. The input
+  group, lazy bit and unclosed GNU depth are checked separately, including
+  the COFF lazy override. [The duplicate definitions proof](../verification/aeneas/CliMultipleRefines.lean)
+  checks the result of the two long-option setters and the `-z` setter
+  against the history rule in both drivers.
+* [Final library search](../verification/aeneas/CliFinishRefines.lean)
+  proves that the final relocatable decision forces archive search on
+  every input. All other fields and the order are preserved. With any
+  other final mode the entire slice is unchanged. The proof follows
+  each delimiter history into the Rust input constructor. For an
+  ordered sequence of snapshots with matching group states, it checks
+  the complete list of constructed and finalized records.
+  Aeneas cannot yet
+  translate the filename lifetime inside a mutable slice. The extraction
+  script copies the input record and loop from Rust, making the kind
+  payload generic in place of its lifetime. The proof converts to and
+  from the extracted parser records field by field. It assumes this
+  change of type preserves the Rust lifetime semantics.
 * [Help and version](../verification/aeneas/CliInfoRefines.lean) checks
   all normalized words against the extracted handler. It proves the
   reply or deferred state over an arbitrary list of heads that reach
