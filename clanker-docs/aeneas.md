@@ -64,6 +64,14 @@ table bytes and follow every link through the final coverage check in the
 two-symbol fixture. Both overflow modes require the theorem audits,
 clean evaluations and all [fifteen mutation checks](../scripts/validator-aeneas-mutations.tsv).
 
+### ELF free rooms and TLS reservations
+
+Run `scripts/check-spans-aeneas.sh /path/to/aeneas` to check the
+[allocation proofs](link-allocation.md) against the production crate root
+in both overflow modes. The suite replaces thirteen Kani harnesses and
+includes the original X139 edit. It checks both borrowed cursors and the
+next ordinary allocation after a successful template reservation.
+
 ### WebAssembly sections and memory layout
 
 Run `scripts/check-wasm-aeneas.sh /path/to/aeneas` on the same build.

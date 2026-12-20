@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 44 harnesses with 234 goals. Native
+goals. The current Kani catalog covers 43 harnesses with 228 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -948,14 +948,17 @@ than one bucket, a later first row and the order of name lookups.
 
 ## Historical linker decisions across formats
 
-* [X139](../crates/bald-elf-replace-spans/src/cursor/proofs.rs) runs the template
+* [X139](../verification/aeneas/SpanTemplate.lean) now proves the template
   reservation used by the ELF planner with independent remaining intervals for
   RELRO and ordinary data and a power-of-two alignment. It checks that RELRO
   takes priority when both are present, the unused cursor stays unchanged and
   failure preserves both cursors. It also checks maximal aligned placement
   and the one-byte minimum even for zero-only TLS. A subsequent ordinary
   reservation must fit below the template or leave the cursor unchanged. Only the
-  full-segment diagnostic is stubbed.
+  full-segment diagnostic is stubbed. The [allocation checker](link-allocation.md)
+  runs the original front-allocation fault and a second edit that picks data
+  when it should use RELRO. Both must change the two observed cursors and
+  invalidate the proof of the selected segment or its new boundary.
 
 * [X140](../crates/bald-layout-bin-attrs/tests/kani/stack.rs) checks stack
   selection after an empty property merge, with or without input notes. It
@@ -1411,7 +1414,8 @@ to replay X145 along with X83–X85, X95–X96 and WAS6.
 
 ```sh
 scripts/check-wasm-aeneas.sh /path/to/aeneas
-python3 scripts/kani-mutations.py --exact X139 X144 X151 X158
+scripts/check-spans-aeneas.sh /path/to/aeneas
+python3 scripts/kani-mutations.py --exact X144 X151 X158
 ```
 
 X106–X125 each cover one historical decision. Together they require 114 named

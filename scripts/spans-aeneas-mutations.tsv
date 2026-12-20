@@ -1,0 +1,9 @@
+case	file	before	after	clean	mutant	module	theorem
+X139	cursor.rs	area.take_tail(initialized.max(1), align.max(8))	area.take(initialized.max(1), align)	some (some 24,4,24,16,88,some 8,24,24)	some (some 8,16,32,16,88,some 16,32,32)	SpanRoute	route
+RelroFirst	cursor.rs	relro.end() != 0	relro.end() != 0 && data.end() == 0	some (some 24,4,24,16,88,some 8,24,24)	some (some 80,4,32,16,80,some 8,24,32)	SpanRoute	route
+MinWord	cursor.rs	align.max(8)	align.max(4)	some (some 8,0,0,0,8,none,0,8)	some (some 12,0,0,0,12,some 0,12,12)	SpanRoute	route
+EmptyTls	cursor.rs	initialized.max(1)	initialized	some (none,0,0,8,8,some 8,8,8)	some (some 8,0,0,8,8,some 8,8,8)	SpanRoute	route
+TailFit	cursor.rs	&& at >= self.next	&& at > self.next	some (some 8,0,0,8,8,some 8,8,8)	some (none,0,0,8,16,some 8,8,16)	SpanSuffix	tail
+PrefixFit	cursor.rs	&& next <= self.end	&& next < self.end	some (some 32,0,0,1,32,some 8,32,32)	some (some 32,0,0,1,32,none,1,32)	LinkAllocationRefines	advance
+RoomFit	lib.rs	if self.size < size {	if self.size <= size {	some (some (4,12,0))	some none	LinkAllocationRefines	place
+OpenFull	cursor.rs	if used > capacity {	if used >= capacity {	some (some (12,12))	some none	SpanFront	openSegment

@@ -61,7 +61,7 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 44)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 43)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases)["include"]
@@ -74,6 +74,20 @@ class Mutations(unittest.TestCase):
                     serial, shared = runner["parallel_batches"]([cases[name] for name in group])
                     batches = [serial, *shared]
                     self.assertCountEqual([case.name for batch in batches for case in batch], group)
+
+    def test_allocation_edits_moved_to_lean(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-spans.py"))
+        names = project["CASES"]
+        self.assertEqual(names, [
+            "X139", "RelroFirst", "MinWord", "EmptyTls", "TailFit", "PrefixFit", "RoomFit", "OpenFull",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["sources"](None)
+        for name in names:
+            with self.subTest(case=name):
+                edited = project["sources"](name)
+                self.assertEqual(sum(clean[k] != v for k, v in edited.items()), 1)
 
     def test_wasm_edits_moved_to_lean(self):
         root = runner["ROOT"]

@@ -140,6 +140,3 @@ impl Cursor {
 fn next_block(previous: u64, align: NonZeroU64) -> Option<u64> {
     (previous - super::block_offset(previous, align)).checked_add(align.get())
 }
-
-#[cfg(kani)]
-mod proofs;

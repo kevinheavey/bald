@@ -39,3 +39,31 @@ fn placement_matches_widened_division_at_address_space_boundaries() {
         }
     }
 }
+
+#[test]
+fn template_uses_relro_and_leaves_the_last_whole_word_for_the_got() {
+    let mut relro = Cursor::new(4, 0, 28).unwrap();
+    let mut data = Cursor::new(16, 0, 72).unwrap();
+    assert_eq!(Cursor::reserve_template(&mut relro, &mut data, 8, 2), Ok(24));
+    assert_eq!((relro.next(), relro.end()), (4, 24));
+    assert_eq!((data.next(), data.end()), (16, 88));
+    assert!(relro.take(17, 8).is_err());
+    assert_eq!(relro.take(16, 8), Ok(8));
+    assert_eq!((relro.next(), relro.end()), (24, 24));
+    // A full protected segment never spills into ordinary data.
+    assert!(Cursor::reserve_template(&mut relro, &mut data, 0, 1).is_err());
+    assert_eq!((relro.next(), relro.end()), (24, 24));
+    assert_eq!((data.next(), data.end()), (16, 88));
+}
+
+#[test]
+fn data_only_templates_round_down_and_reserve_even_an_empty_image() {
+    let mut relro = Cursor::new(0, 0, 0).unwrap();
+    let mut data = Cursor::new(0, 8, 9).unwrap();
+    assert_eq!(Cursor::reserve_template(&mut relro, &mut data, 0, 0), Ok(8));
+    assert!(data.take(1, 1).is_err());
+    let mut data = Cursor::new(0, 1, 65).unwrap();
+    assert_eq!(Cursor::reserve_template(&mut relro, &mut data, 3, 32), Ok(32));
+    assert_eq!(data.take(24, 8), Ok(8));
+    assert_eq!((relro.next(), relro.end()), (0, 0));
+}

@@ -123,5 +123,7 @@ jobs:
       - uses: ./.github/actions/aeneas
         with:
           check-script: scripts/check-relr-aeneas.sh
+      - name: Verify ELF allocation and TLS reservations in both overflow modes
+        run: scripts/check-spans-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly sections and memory layout in both overflow modes
         run: scripts/check-wasm-aeneas.sh "$RUNNER_TEMP/aeneas"

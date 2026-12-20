@@ -47,6 +47,28 @@ for arbitrary 64-bit arguments. Placement assumes a representable room
 end. The cursor must start at or below its end. The proof checks rejection
 and the resulting cursor and ignores diagnostic text.
 
+Run `scripts/check-spans-aeneas.sh PATH_TO_BUILT_FORK` to check the same
+Rust crate with and without overflow checks. It includes the following
+proofs that replace the six room and seven cursor harnesses.
+
+* [Room cuts](../verification/aeneas/SpanRooms.lean) preserve the exclusive
+  end. A second cut starts at or after the end of the first allocation.
+  Every nonzero alignment uses full-width division or masking.
+* [Cursor creation and append](../verification/aeneas/SpanFront.lean)
+  distinguish both opening errors. Every request uses the first available
+  multiple or preserves both cursor fields if no placement fits.
+* [Suffix reservation](../verification/aeneas/SpanSuffix.lean) rounds down
+  after subtracting the size. The [last aligned start](../verification/aeneas/SpanShape.lean)
+  exists exactly when an aligned request fits. X139 chooses RELRO when
+  present. Otherwise it chooses data. [The next allocation](../verification/aeneas/SpanTemplate.lean)
+  uses the returned prefix with the new exclusive end. The template
+  alignment must be a power of two, and the minimum alignment is eight.
+
+[Eight edits](../scripts/spans-aeneas-mutations.tsv) run on temporary copies
+of the production source. Each must produce the recorded wrong result
+before the corresponding proof fails. [Rust tests](../crates/bald-elf-replace-spans/tests/cursor.rs)
+also check exact fit, refusal, retry, and a zero-only image.
+
 [Control checks](../verification/aeneas/control/Allocation.lean) cover
 the room comparison, the miss cache, the bounded candidate search and
 the handoff from `lay_out`. Swapping the checked branches must affect the

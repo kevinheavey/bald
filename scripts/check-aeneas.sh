@@ -259,6 +259,8 @@ allocation() {
     # diagnostic text after the checked subtraction in Cursor::full.
     grep -Fxq 'axiom alloc.fmt.format : core.fmt.Arguments → Result String' ElfReplaceSpans.lean
     sed -i 's/^axiom alloc.fmt.format : core.fmt.Arguments → Result String$/def alloc.fmt.format (_ : core.fmt.Arguments) : Result String := ok ""/' ElfReplaceSpans.lean
+    cp "$src/OverflowMode.lean" .
+    compile OverflowMode.lean
     refines ElfReplaceSpans LinkAllocation create place append
 }
 

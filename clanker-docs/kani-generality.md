@@ -76,7 +76,8 @@ The ratings below describe the frozen revision. The following changes extend the
 With Kani 0.68.0, run the clean proofs and the original catalog mutations from a committed checkout.
 
 ```sh
-python3 scripts/kani-mutations.py --exact X17 X19 X48 X74 X106 X114 X117 X118 X122 X123 X139 X149 X150 X165 X184 X186 X192 X198
+python3 scripts/kani-mutations.py --exact X17 X19 X48 X74 X106 X114 X117 X118 X122 X123 X149 X150 X165 X184 X186 X192 X198
+scripts/check-spans-aeneas.sh /path/to/aeneas
 ```
 
 X192 keeps its original registration check. Run the companion proof with

@@ -326,8 +326,6 @@ mod collision_proofs;
 mod holding_proofs;
 #[cfg(kani)]
 mod membership_proofs;
-#[cfg(kani)]
-mod proofs;
 
 #[cfg(test)]
 mod tests {
