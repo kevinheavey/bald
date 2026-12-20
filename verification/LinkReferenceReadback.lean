@@ -20,14 +20,14 @@ private theorem read_array {α β : Type} {xs : List α}
 
 variable {r : Request} {j : Job} {b : ByteArray}
 
-theorem output_labels (j : Job) : (outputTables j).symbols.tail.Perm (labels j) := by
-  have eq : (fun s : Symbol => decide (s.info ≥ 16)) =
-      fun s : Symbol => !decide (s.info < 16) := by
-    funext s
-    apply Bool.eq_iff_iff.mpr
-    simp
-  simp only [outputTables,List.tail_cons,eq]
-  exact List.filter_append_perm _ _
+theorem output_labels (j : Job) {s : Symbol} :
+    s ∈ (outputTables j).symbols.tail ↔ s ∈ labels j := by
+  simp only [outputTables,List.tail_cons,localRows,globalRows,List.mem_append,
+    List.mem_eraseDups,List.mem_filter,decide_eq_true_eq]
+  constructor
+  · rintro (⟨m,_⟩ | ⟨m,_⟩) <;> exact m
+  · intro m
+    exact (Nat.lt_or_ge s.info 16).imp (fun h => ⟨m,h⟩) (fun h => ⟨m,h⟩)
 
 theorem global_boundary {i : Nat} {sym : Symbol} (pos : (outputTables j).symbols[i]? = some sym) :
     i < (outputTables j).firstGlobal ↔ sym.info / 16 = 0 := by
@@ -38,7 +38,7 @@ theorem global_boundary {i : Nat} {sym : Symbol} (pos : (outputTables j).symbols
     simp [outputTables]
   | succ i =>
     let locals := (labels j).filter (fun s => s.info < 16)
-    let globals := (labels j).filter (fun s => s.info ≥ 16)
+    let globals := globalRows j
     change (locals ++ globals)[i]? = some sym at pos
     change i+1 < locals.length+1 ↔ _
     rcases Nat.lt_or_ge i locals.length with less | ge
@@ -47,7 +47,7 @@ theorem global_boundary {i : Nat} {sym : Symbol} (pos : (outputTables j).symbols
       simp at h
       omega
     · rw [List.getElem?_append_right ge] at pos
-      have h := (List.mem_filter.mp (List.mem_of_getElem? pos)).2
+      have h := (List.mem_filter.mp (List.mem_eraseDups.mp (List.mem_of_getElem? pos))).2
       simp at h
       omega
 
@@ -67,7 +67,7 @@ theorem output_symbol (ok : prepare r = .ok j) (image : Executable j b)
     | succ i => exact .inl (List.mem_of_getElem? pos)
   have clean : 0 ∉ sym.name := by
     rcases row with mem | nil
-    · exact label_names ok ((output_labels j).mem_iff.mp mem)
+    · exact label_names ok ((output_labels j).mp mem)
     simp [nil]
   have m : sym.name ∈ t.names ∨ sym.name = [] := row.imp_left fun mem => List.mem_map_of_mem mem
   exact OutputTables.symbol_row cells space pos m clean

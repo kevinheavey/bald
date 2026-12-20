@@ -11,10 +11,18 @@ set_option maxHeartbeats 1200000
 
 variable {r : Request} {j : Job} {out : ByteArray}
 
+def SectionOf (j : Job) (id number : Nat) :=
+  (id ∈ j.absoluteIds ∧ number = shnAbs) ∨
+    ∃ i, ((slots j).map (fun s => s.part.block.id))[i]? = some id ∧ number = i + 1
+
+def Details (j : Job) (d : Defn) (sym : Objects.Symbol) :=
+  sym.value = target (layout j) d ∧ sym.size = d.size ∧
+    (sym.binding == 2) = d.weak ∧ sym.kind ≤ 2 ∧ sym.sect ≠ 0 ∧
+    sym.kind = d.kind ∧ (sym.binding = 1 ∨ sym.binding = 2) ∧ SectionOf j d.sectionId sym.sect
+
 def Published (j : Job) (sym : Objects.Symbol) :=
   ∃ d, lookup j.source.input (key sym.name) = some d ∧
-    sym.value = target (layout j) d ∧ sym.size = d.size ∧
-    (sym.binding == 2) = d.weak ∧ sym.kind ≤ 2 ∧ sym.sect ≠ 0
+    Details j d sym
 
 theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
     {s : Symbol} (m : s ∈ labels j) (global : s.decoded.binding ≠ 0) :
@@ -37,13 +45,16 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
       rw [(part_labels (tables read) real).2] at atSym
       obtain ⟨n,row⟩ := List.mem_iff_getElem?.mp (List.mem_filter.mp atSym).1
       rw [Array.getElem?_toList] at row
-      have kind := (((declarations parsed).bounds n sym row).1.resolve_left global).2
+      have ordinary := ((declarations parsed).bounds n sym row).1.resolve_left global
       simp only [labelMatches,beq_iff_eq,ite_eq_right global,Option.any_eq_true,
         Bool.and_eq_true] at matched
-      obtain ⟨d,win,⟨⟨id,value⟩,size⟩,weak⟩ := matched
-      refine ⟨d,win,?_,size.symm,weak.symm,kind,Nat.succ_ne_zero _⟩
-      change t.base.address + sym.value = _
-      rw [target,id,address file.2.placed mem,value]
+      obtain ⟨d,win,⟨⟨⟨id,value⟩,size⟩,weak⟩,kind⟩ := matched
+      refine ⟨d,win,?_,size.symm,weak.symm,ordinary.2,Nat.succ_ne_zero _,kind.symm,
+        ordinary.1.1,.inr ⟨i,?_,rfl⟩⟩
+      · change t.base.address + sym.value = _
+        rw [target,id,address file.2.placed mem,value]
+      · rw [List.getElem?_map,List.mk_mem_indexed_iff_getElem?.mp slot,id]
+        rfl
     obtain ⟨c,mem,eq⟩ := List.mem_filterMap.mp constant
     split at eq <;> try contradiction
     cases eq
@@ -55,17 +66,22 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
     obtain ⟨_,_,_,parsed,_,decl⟩ := files _ _ slot
     rw [read] at parsed
     cases parsed
-    have kind := ((decl.bounds i c.symbol row).1.resolve_left global).2
-    refine ⟨c.defn,?_,addr.symm,size.symm,?_,kind,by change shnAbs ≠ 0; decide⟩
+    have ordinary := (decl.bounds i c.symbol row).1.resolve_left global
+    refine ⟨c.defn,?_,addr.symm,size.symm,?_,ordinary.2,by change shnAbs ≠ 0; decide,
+      ?_,ordinary.1.1,.inl ⟨?_,rfl⟩⟩
     · have nm : c.defn.key = key c.symbol.name := by rw [defn]; simp [fromSymbol,global]
       rw [nm] at win
       exact win
     · rw [defn]; rfl
+    · rw [defn]; rfl
+    · rw [Job.absoluteIds,List.mem_eraseDups]
+      exact List.mem_append_right _ (List.mem_map_of_mem mem)
   obtain ⟨v,assigned,rfl⟩ := List.mem_map.mp assign
   have zero := assignment_base assigned
   rw [options_eq ok] at assigned
   refine ⟨_,assignment_wins ok assigned,?_,rfl,by change (16 / 16 == (2:Nat)) = false; decide,
-    ?_,by change shnAbs ≠ 0; decide⟩
+    ?_,by change shnAbs ≠ 0; decide,by change (16:Nat) % 16 = 0; decide,
+    .inl (by change (16:Nat) / 16 = 1; decide),.inl ⟨zero,rfl⟩⟩
   · change v.value = (atId (layout j) 0).address + v.value
     rw [model.1.2.1.1 _ zero,Nat.zero_add]
   · change (16:Nat) % 16 ≤ 2
@@ -87,7 +103,7 @@ theorem published_global (ok : prepare r = .ok j) (file : Executable j out)
   obtain ⟨s,atRow,rfl⟩ := row
   have ext : s.decoded.binding ≠ 0 := fun h => Nat.not_lt_of_ge global ((global_boundary atRow).mpr h)
   apply published_label ok file _ ext
-  apply (output_labels j).mem_iff.mp
+  apply (output_labels j).mp
   cases i with
   | zero => simp [outputTables] at global
   | succ n =>

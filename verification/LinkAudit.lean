@@ -10,7 +10,7 @@ def labelMatches (j : Job) (p : Part) (sym : Symbol) : Bool :=
   -- Only publish a row describing the value selected for relocations.
   (lookup j.source.input (key sym.name)).any fun d =>
     d.sectionId == p.block.id && d.value == sym.value && d.size == sym.size &&
-    d.weak == (sym.binding == 2)
+    d.weak == (sym.binding == 2) && d.kind == sym.kind
 
 def baseOf (j : Job) (p : Part) (out : FileInfo) : ResultOf Nat := do
   let mut addr := none

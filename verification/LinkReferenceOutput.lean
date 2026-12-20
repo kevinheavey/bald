@@ -55,7 +55,7 @@ def DirectoryCorrect (j : Job) (b : ByteArray) :=
   let t := outputTables j
   readInfoAs 8 2 b = .ok t.decoded ∧
   t.sections[t.decoded.table]? = some t.st ∧ t.sections[t.st.link]? = some t.strings ∧
-  t.symbols.tail.Perm (labels j) ∧
+  (∀ s, s ∈ t.symbols.tail ↔ s ∈ labels j) ∧
   (∀ i s, t.symbols[i]? = some s →
     t.decoded.symbols[i]? = some s.decoded ∧
     number b (t.st.start + i*24 + 4) 1 = s.info ∧ number b (t.st.start + i*24 + 5) 1 = 0 ∧
@@ -66,7 +66,7 @@ def DirectoryCorrect (j : Job) (b : ByteArray) :=
 theorem directory_correct (ok : prepare r = .ok j) (image : Executable j b) :
     DirectoryCorrect j b := by
   let t := outputTables j
-  refine ⟨readback ok image,?_,t.strtab_slot,output_labels j,?_,fun _ _ m => read_header ok image m⟩
+  refine ⟨readback ok image,?_,t.strtab_slot,fun _ => output_labels j,?_,fun _ _ m => read_header ok image m⟩
   · apply OutputTables.section_slot
     change t.headers[t.slots.length+1]? = some t.symtab
     simp [OutputTables.headers]

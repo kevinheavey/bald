@@ -73,8 +73,9 @@ explicit placement witness, independently of symbol table recovery.
   the resulting image back with the shared ELF decoder. Every section
   and symbol is in its specified slot. The proof reads section names,
   virtual addresses, alignment, string offsets and symbol information
-  from the file. The symbol rows after the null entry are a permutation
-  of the surviving labels. The index in `sh_info` separates locals from
+  from the file. The symbol rows after the null entry cover the
+  surviving labels. All local occurrences remain, while identical
+  global rows coalesce. The index in `sh_info` separates locals from
   globals. `checked_directory` gives the same result for a file accepted
   by `--check`. The differential suite also runs GNU readelf's lint checks.
 * [link_loaded](../verification/LinkReferenceRuntime.lean) reads the
@@ -132,7 +133,7 @@ explicit placement witness, independently of symbol table recovery.
   resolved external use from the input record to the global portion of
   the executable's symbol table. Both names have the same bytes. The
   published value and size come from the selected definition. Selection
-  checks the offset, size and binding as well as the section. A regression
+  checks the offset, size, type and binding as well as the section. A regression
   puts two weak definitions of the same name at different offsets in
   one section and a same-named local in another file.
 * [discarded_group](../verification/LinkReferenceGroups.lean) accounts
@@ -145,6 +146,10 @@ explicit placement witness, independently of symbol table recovery.
   selected definition with the same value, size and weak binding.
   For a live external use, looking up a definition succeeds exactly
   when the executable contains a global row with that name.
+* [global_unique](../verification/LinkReferenceUnique.lean) proves that
+  two global rows with the same spelling have the same index. This
+  includes repeated weak definitions at the same offset and absolute
+  definitions. An ambiguous entry would defeat replacement lookup.
 * [absolute_target](../verification/LinkReferenceAbsolute.lean)
   traces each selected `SHN_ABS` definition to its input symbol. Its
   address is the unmodified value in every placement. The loader reads
@@ -286,6 +291,14 @@ bytes on either side of the field.
   from that contract and the data bounds check. The table construction
   and any adjustments for copied, folded or moved symbols remain outside
   this result.
+* [scan_bytes](../verification/aeneas/LinkTargetScan.lean) implements
+  the retained lookup by reading the executable. It scans all symbol
+  slots, checks eligibility and compares the name bytes using the
+  [translated operations](../verification/aeneas/LinkTargetSearch.lean).
+  It rejects a second match. For a live non-absolute external use with
+  no changes, imports or escaping data, both writers agree with memory,
+  even when the weak name is absent. The iteration is in Lean. The proof
+  needs no premise about the contents of a symbol map.
 * [Source](../verification/aeneas/LinkTargetSource.lean) states the
   remaining correspondence for ordinary successful uses. A local or
   section symbol needs its section base in the address array. For a

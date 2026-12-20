@@ -37,7 +37,7 @@ def shnAbs := 0xfff1
 
 def fromSymbol (file i : Nat) (sym : Symbol) : Defn :=
   let k := if sym.binding = 0 then localKey file i else key sym.name
-  ⟨k,file*65536+sym.sect,sym.value,sym.binding == 2,sym.size⟩
+  ⟨k,file*65536+sym.sect,sym.value,sym.binding == 2,sym.size,sym.kind⟩
 
 /-- A non-file SHN_ABS symbol retains a file-qualified identity for
 winner selection and a zero base for address arithmetic. -/
@@ -249,7 +249,7 @@ structure Assignment where
   value : Nat
 
 def Assignment.defn (a : Assignment) : Defn :=
-  ⟨key a.name.bytes,0,a.value,false,0⟩
+  ⟨key a.name.bytes,0,a.value,false,0,0⟩
 
 structure LinkOptions where
   start : SymbolName := defaultEntry

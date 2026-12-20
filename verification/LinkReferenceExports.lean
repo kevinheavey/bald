@@ -78,7 +78,7 @@ theorem winner_row (ok : prepare r = .ok j) (file : Executable j out)
       t.decoded.symbols[i]? = some sym ∧ t.firstGlobal ≤ i ∧ key sym.name = k ∧
       sym.binding ≠ 0 ∧ sym.kind ≤ 2 ∧ sym.value = target (layout j) d ∧ sym.size = d.size := by
   obtain ⟨s,m,name,global,kind,addr,size⟩ := winner_label ok file retained ext win
-  have inTail := (output_labels j).mem_iff.mpr m
+  have inTail := (output_labels j).mpr m
   obtain ⟨i,atRow⟩ := List.mem_iff_getElem?.mp (List.mem_of_mem_tail inTail)
   have raw := (directory_correct ok file).2.2.2.2.1 i _ atRow
   refine ⟨i,s.decoded,raw.1,?_,name,global,kind,addr,size⟩

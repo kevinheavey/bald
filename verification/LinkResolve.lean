@@ -14,6 +14,7 @@ structure Defn where
   value : Nat
   weak : Bool
   size : Nat
+  kind : Nat
   deriving Repr, DecidableEq
 
 structure Ref where

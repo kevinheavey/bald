@@ -379,6 +379,37 @@ def check(ref, producers):
     blob = twins.read_bytes()
     require(blob.count(b"second\0") == 1, "expected one weak symbol name")
     twins.write_bytes(blob.replace(b"second\0", b"choose\0"))
+    # All three slots have identical addresses and sizes. The last
+    # one has a different ELF type. Look up the first slot only once.
+    identical = Path(assemble("identical", """
+        .weak choose, second, third_
+        .type choose, @function
+        .type second, @function
+        .type third_, @object
+        choose:
+        second:
+        third_:
+            mov $49,%eax
+            ret
+        .size choose,.-choose
+        .size second,.-second
+        .size third_,.-third_
+    """))
+    blob = identical.read_bytes()
+    identical.write_bytes(blob.replace(b"second\0", b"choose\0").replace(b"third_\0", b"choose\0"))
+    prices_alias = Path(assemble("prices_alias", """
+        .weak price, quote, value
+        .type price, @object
+        .type quote, @object
+        .set price, 59
+        .set quote, 59
+        .set value, 59
+        .size price, 27
+        .size quote, 27
+        .size value, 27
+    """))
+    blob = prices_alias.read_bytes()
+    prices_alias.write_bytes(blob.replace(b"quote\0", b"price\0").replace(b"value\0", b"price\0"))
     shadow = assemble("shadow", """
         .data
         .local choose
@@ -437,6 +468,8 @@ def check(ref, producers):
         ("forced-regular", 41, [archived, forced], ["--gc-sections", "--undefined=invited"]),
         ("unrequested-member", 41, [archived, "forced.a"], []),
         ("assignments", 52, [constants], definitions),
+        ("repeated-weak", 49, [start, identical, shadow], []),
+        ("repeated-constant", 59, [start, prices, prices_alias], []),
         ("weak-twins", 41, [start, twins, shadow], []),
         ("nearby", 23, [start, nearby], []),
         ("defined-marker", 29, [start, marker, supplied], ["--gc-sections"]),
@@ -514,6 +547,11 @@ def check(ref, producers):
             run(ref, "--audit", path, *changed, failure="stale absolute assignment")
             run(ref, "--check", path, *changed, failure="image does not satisfy")
             rejected += 2
+        if case in {"repeated-weak", "repeated-constant"}:
+            name, kind = ("choose", "FUNC") if case == "repeated-weak" else ("price", "OBJECT")
+            rows = [r.split() for r in run("readelf", "-Ws", path).splitlines()
+                    if r.endswith(" " + name) and "WEAK" in r]
+            require(len(rows) == 1 and rows[0][3] == kind, "ambiguous global or wrong type")
         if case == "weak-twins":
             rows = [row.split() for row in run("nm", "-n", path).splitlines() if row.endswith(" choose")]
             require(len(rows) == 2 and {row[1] for row in rows} == {"d", "W"}, "spurious weak symbol")

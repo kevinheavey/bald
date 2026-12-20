@@ -1,3 +1,4 @@
+import LinkReferenceUnique
 import LinkReferenceCommands
 import LinkReferencePublished
 import LinkReferenceExports
@@ -21,6 +22,7 @@ run_cmd do
       ``pool_read, ``output_symbol, ``OutputTables.read_sections,
       ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
+      ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``row_binding, ``lookup_image, ``assignment_wins, ``published_label, ``published_global, ``external_origin, ``winner_label, ``winner_row, ``part_unique, ``local_origin, ``local_winner, ``section_target, ``retains_target,
       ``live_binding, ``site_origin, ``missing_weak,
       ``absolute_target, ``absolute_bytes, ``absolute_directory, ``LinkObjects.parse_constants,

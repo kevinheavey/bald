@@ -53,7 +53,7 @@ theorem command_row (ok : prepare r = .ok j) (file : Executable j out) {n : Symb
   obtain ⟨i,sym,row,first,keyed,global,_,addr,size⟩ :=
     winner_row ok file kept (external_key n.small n.named) win
   obtain ⟨_,_,_,_,_,_,_,_,small⟩ := (tables (readback ok file)).symbol row
-  obtain ⟨_,_,_,_,_,_,defn⟩ := published_global ok file row first
+  obtain ⟨_,_,_,_,_,_,defn,_⟩ := published_global ok file row first
   exact ⟨d,i,sym,win,row,first,key_unique small n.small keyed,addr,size,global,defn⟩
 
 private theorem entry_section (ok : prepare r = .ok j) :

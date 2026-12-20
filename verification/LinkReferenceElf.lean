@@ -58,6 +58,7 @@ structure Symbol where
   shndx : Nat
   value : Nat
   size : Nat
+  deriving DecidableEq
 
 /-- Index zero in either table denotes the empty name. -/
 def nameOffset (name : Name) (names : List Name) :=
@@ -106,10 +107,15 @@ structure OutputTables where
   firstGlobal : Nat
   symoff : Nat
 
+def localRows (j : Job) := (labels j).filter (fun s => s.info < 16)
+
+/-- Preserve local multiplicity. Two weak slots can describe the exact
+same winner, in which case only one global row should reach the map. -/
+def globalRows (j : Job) := ((labels j).filter (fun s => s.info ≥ 16)).eraseDups
+
 def outputTables (j : Job) : OutputTables :=
-  let syms := labels j
-  let locals := syms.filter (fun s => s.info < 16)
-  let ordered := locals ++ syms.filter (fun s => s.info ≥ 16)
+  let locals := localRows j
+  let ordered := locals ++ globalRows j
   ⟨slots j,⟨[],0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j⟩
 
 structure SectionHeader where

@@ -1,5 +1,5 @@
 import Eligible.Funs
-import LinkReferencePublished
+import LinkReferenceUnique
 import LinkTargetRow
 
 /-! Image::globals and Image::named_globals use the same eligibility
@@ -61,7 +61,7 @@ theorem eligible_row (ok : prepare r = .ok j) (image : Executable j out)
   · simp [loc.mpr (local'.mp before),Nat.not_le_of_gt before]
   have first := Nat.le_of_not_gt before
   have nonlocal : bindOf g ≠ 0#u8 := fun h => before (local'.mpr (loc.mp h))
-  obtain ⟨_,_,_,_,_,_,defined⟩ := published_global ok image row first
+  obtain ⟨_,_,_,_,_,_,defined,_⟩ := published_global ok image row first
   have nonzero : g.shndx ≠ 0#u32 := fun h => defined (same.sect.symm.trans (congrArg UScalar.val h))
   rw [decide_eq_true first, (Bool.and_eq_true _ _).mpr ⟨bne_iff_ne.mpr nonlocal,bne_iff_ne.mpr nonzero⟩]
 

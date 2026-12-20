@@ -58,7 +58,7 @@ theorem absolute_directory {r : Request} {j : Job} {b : ByteArray} (ok : prepare
   let s := Symbol.mk a.symbol.name a.symbol.info shnAbs a.symbol.value a.symbol.size
   have label : s ∈ labels j :=
     List.mem_append_left _ (List.mem_append_right _ (List.mem_filterMap.mpr ⟨a,mem,by simp [named,s]⟩))
-  have inTail := (output_labels j).mem_iff.mpr label
+  have inTail := (output_labels j).mpr label
   obtain ⟨i,atRow⟩ := List.mem_iff_getElem?.mp (List.mem_of_mem_tail inTail)
   have raw := (directory_correct ok file).2.2.2.2.1 i _ atRow
   have result := (output_symbol ok file atRow).1
