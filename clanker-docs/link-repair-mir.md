@@ -16,8 +16,11 @@ A short slice and an unrepresentable narrow value both require refusal.
 | PC32, PLT32 | S + A − P | Signed 32-bit fit and four bytes available |
 | 32 | S + A | Unsigned 32-bit fit and four bytes available |
 | 32S | S + A | Signed 32-bit fit and four bytes available |
+| SIZE32 | Z + A | Unsigned 32-bit fit for GNU or signed 32-bit fit for lld, and four bytes available |
+| SIZE64 | Z + A | Eight bytes available |
 
-S is the resolved symbol address, A the signed addend and P the place.
+S is the resolved symbol address, Z its declared size, A the signed
+addend and P the place.
 Rust wraps arithmetic modulo 2⁶⁴ before interpreting the value as signed
 for the conversions. The proof accounts for wraparound in both the place
 and target arithmetic. It also checks the unsigned conversion from a
@@ -43,7 +46,15 @@ and suffix of the buffer. Every refusal preserves the entire buffer.
 The proof includes the [mutable slice updates](../verification/aeneas/LinkRepairStore.lean)
 and the [machine arithmetic and conversions](../verification/aeneas/LinkRepairMath.lean).
 
-The generated dispatch also mentions GOT relaxation, SIZE, TLS and
+[The SIZE refinement](../verification/aeneas/LinkRepairSize.lean)
+starts at the same production dispatch for a non-import target. It
+uses the symbol size, independently of the address or any forwarding
+entry. The external model for `u64::wrapping_add_signed` casts the signed
+addend to a word and uses unsigned wrapping addition. The proof checks
+the modular value. [Selective repair](link-demand.md) connects these
+expressions to the declared size of the winning input symbol.
+
+The generated dispatch also mentions GOT relaxation, TLS and
 diagnostic formatting. [Unmodeled calls](../verification/aeneas/ElfReplaceReloc/FunsExternal.lean)
 return an Aeneas failure. The theorem requires a normal Aeneas return,
 so those calls must be unreachable under its hypotheses. The proof
@@ -55,7 +66,8 @@ other relocation kinds.
 
 Run `scripts/check-aeneas.sh /path/to/aeneas` with the pinned fork.
 The script extracts the Rust functions, compiles the proofs and
-checks the axioms of `LinkRepair.Extracted.writer`.
+checks the axioms of both `LinkRepair.Extracted.writer` and
+`LinkRepair.Extracted.size_writer`.
 Run `scripts/check-relr-proof.sh --images` for the standalone proof,
 native comparison and the [certificate](link-certificate.md).
 

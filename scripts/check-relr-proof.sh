@@ -276,7 +276,8 @@ fi
     cd verification
     replays=()
     if [[ "${1:-}" == --images ]]; then
-        replays=(--exe RelrImages --exe RelrRawCheck --exe LinkInputsReplay --exe LinkClosureReplay --exe LinkReplay)
+        replays=(--exe RelrImages --exe RelrRawCheck --exe LinkInputsReplay
+                 --exe LinkClosureReplay --exe LinkDemandReplay --exe LinkReplay)
     fi
     compile_modules "${replays[@]}" RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrOrder \
         RelrConvergence RelrStoreCore RelrStoreReads RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
@@ -304,6 +305,10 @@ fi
         LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair \
         LinkComdatMir LinkComdat LinkClosureMir LinkClosure \
         LinkAdoptionMir LinkAdoption LinkPrefilterMir LinkPrefilter LinkAllocationMir LinkAllocation \
+        LinkCoverage LinkRoundEvidence LinkReaders LinkDemandMir LinkDemand LinkDemandSize LinkDemandSparse \
+        LinkDemandHistory LinkDemandCache LinkDemandProgress LinkDemandCertificate LinkDemandRetry \
+        LinkDemandObjects LinkDemandRoutes LinkDemandCompare LinkDemandSource \
+        LinkDemandRowsMir LinkDemandRows LinkDemandVisibility LinkDemandAudit \
         LinkDriver LinkProduction \
         LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
         LinkTransactionMir LinkTransactionSites LinkTransaction LinkRollbackMir LinkRollback LinkMappedMir LinkPartialMir LinkPartial \
@@ -419,6 +424,7 @@ check_static_images() (
     python3 verification/link_inputs.py "$out/links"
     python3 verification/link_discovery.py --linker "$linker" "$out/links"
     python3 verification/link_closure.py --manifest "$out/links"
+    python3 verification/link_demand.py --linker "$linker"
     python3 verification/link_transaction.py --linker "$linker"
     "$out/LinkReplay" < "$out/links"
     python3 verification/link_rollback.py

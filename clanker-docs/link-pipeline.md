@@ -56,6 +56,12 @@ the service policy. A fast success propagates directly and selects
 reuse for reconstruction. A decline reaches full expansion and selects
 the full reconstruction. In either case completion passed publication,
 commit cleared the transaction and the runtime requested no rollback.
+
+[Selective repair](link-demand.md#what-carries-over-to-the-next-edit)
+also uses `Pipeline.Calls` for direct static inputs with SIZE uses.
+It combines the selected producer with the rollback model. Every visible
+generation after the resulting sequence has a fresh counterpart that
+agrees on its live fields.
 The theorem also supplies the physical certificate, placement evidence,
 binding row validity and fresh agreement. `possible` witnesses both
 branches with paths in the tables.

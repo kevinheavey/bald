@@ -32,9 +32,20 @@ def kindOf : Nat → ResultOf Kind
   | 24 => return .pc64
   | _ => throw "unsupported x86-64 relocation"
 
+structure SizeSite where
+  sectionId : Nat
+  offset : Nat
+  key : Nat
+  wide : Bool
+  addend : Int
+  deriving DecidableEq
+
+/-- Keep SIZE distinct from absolute fields, including when marking
+the bytes that must not also be copied as literals. -/
 def sitesOf (b : ByteArray) (file : FileInfo) (sec : Section) (id : Nat) :
-    ResultOf (List Site) := do
+    ResultOf (List Site × List SizeSite) := do
   let mut rs : List Site := []
+  let mut sizes : List SizeSite := []
   for t in file.sections do
     if t.info != sec.index || (t.kind != 4 && t.kind != 9) then continue
     need (t.kind == 4 && t.stride == 24 && t.size % 24 == 0 && t.link == file.table)
@@ -42,18 +53,25 @@ def sitesOf (b : ByteArray) (file : FileInfo) (sec : Section) (id : Nat) :
     for j in [:t.size/24] do
       let p := t.start + j*24
       let off := number b p 8
-      let kind ← kindOf (number b (p+8) 4)
+      let code := number b (p+8) 4
       let some sym := file.symbols[number b (p+12) 4]? | throw "bad symbol index"
       need (sym.binding == 1 || sym.binding == 2) "expected external binding"
-      need (off + kind.form.width ≤ sec.size) "out-of-section relocation"
-      rs := ⟨id, off, kind, some (key sym.name), signed64 (number b (p+16) 8)⟩ :: rs
+      let addend := signed64 (number b (p+16) 8)
+      if code == 32 || code == 33 then
+        need (off + (if code == 33 then 8 else 4) ≤ sec.size) "out-of-section SIZE"
+        sizes := ⟨id, off, key sym.name, code == 33, addend⟩ :: sizes
+      else
+        let kind ← kindOf code
+        need (off + kind.form.width ≤ sec.size) "out-of-section relocation"
+        rs := ⟨id, off, kind, some (key sym.name), addend⟩ :: rs
   let mut allSites := rs
   for j in [:sec.size] do
     if rs.any (fun r => decide (r.offset ≤ j ∧ j < r.offset + r.kind.form.width)) then continue
+    if sizes.any (fun r => decide (r.offset ≤ j ∧ j < r.offset + (if r.wide then 8 else 4))) then continue
     allSites := ⟨id, j, .literal, none, bytes b (sec.start+j)⟩ :: allSites
-  return allSites.reverse
+  return (allSites.reverse, sizes.reverse)
 
-def unitFile (idx : Nat) (b : ByteArray) : ResultOf UnitFile := do
+def readUnit (idx : Nat) (b : ByteArray) : ResultOf (UnitFile × List SizeSite) := do
   let f ← readInfoAs 8 1 b
   let some strings := f.sections[number b 62 2]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
@@ -87,6 +105,7 @@ def unitFile (idx : Nat) (b : ByteArray) : ResultOf UnitFile := do
       defs := Defn.mk (key sym.name) (sid sym.sect) sym.value (sym.binding == 2) :: defs
   let obj : Object := ⟨groups.reverse, defs.reverse, refs.reverse⟩
   let mut parts := []
+  let mut sizes := []
   for sec in f.sections do
     if sec.size == 0 || sec.flags &&& 2 == 0 then continue
     let off := number b 40 8 + sec.index*64
@@ -97,10 +116,18 @@ def unitFile (idx : Nat) (b : ByteArray) : ResultOf UnitFile := do
     need (sec.kind == 1 && sec.flags &&& 0xdf8 == 0 && sec.flags < 4096)
       "expected ordinary allocated PROGBITS"
     let id := sid sec.index
-    let sites ← sitesOf b f sec id
+    let (sites,extra) ← sitesOf b f sec id
+    sizes := extra.reverse ++ sizes
     let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
     parts := Part.mk ⟨obj,id,sites⟩ sec.size sec.flags labels :: parts
-  return ⟨obj,parts.reverse⟩
+  return (⟨obj,parts.reverse⟩, sizes.reverse)
+
+/-- The ordinary certificate has no size oracle. Keep rejecting these
+inputs unless the caller uses both results of readUnit. -/
+def unitFile (idx : Nat) (b : ByteArray) : ResultOf UnitFile := do
+  let (u,sizes) ← readUnit idx b
+  need sizes.isEmpty "unsupported x86-64 relocation"
+  return u
 
 structure Job where
   source : Source

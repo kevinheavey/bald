@@ -43,7 +43,7 @@ tables. Replay requires each omitted edit to be whole already, and checks
 that the service reply is a permutation of the remaining matching keys.
 It uses the service's order when reconstructing the changed vector.
 
-`LinkRounds.adopted` proves that a passing reply and successful
+[LinkRounds.adopted](../verification/LinkRoundEvidence.lean) proves that a passing reply and successful
 [adoption step](link-adoption.md) put every matching key in the whole
 set. This includes the edited provider itself. The checker computes
 both budgets from file sizes and policy inputs, applies the translated

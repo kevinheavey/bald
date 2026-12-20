@@ -39,6 +39,11 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 * [Sorted index lookup](link-closure-mir.md) and both
   [movement thresholds](link-adoption.md) have functional proofs too.
   The movement caller uses the control checks below.
+* [Selective repair](link-demand.md) connects these contracts to the
+  final set of adopted objects. It adds functional proofs for SIZE
+  writers, ordinary and exported symbol rows, old symbol eligibility
+  and the size-change predicate. Control checks cover reader selection,
+  cache tracking and publication.
 * [COMDAT](link-comdat.md) and [cache filtering](link-prefilter.md)
   combine proofs of the signature comparator and pinned-entry update
   with checks on the surrounding callers and callbacks.

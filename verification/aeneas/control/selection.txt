@@ -16,7 +16,7 @@ elf-replace-inputs named holding::{impl * for *::holding::{closure#3}<*}::call
 elf-replace-inputs metadata holding::{closure#3}::{impl * for *::{closure}<*}::call_mut
 elf-replace-inputs split holding::{impl * for *::holding::{closure#4}<*}::call_once
 elf-replace-inputs choose holding::{impl * for *::holding::{closure#5}<*}::call
-elf-replace-plan layout lay_out
+elf-replace-plan +layout lay_out
 elf-replace moves patch::{impl * for *::patch::{closure#30}<*}::call
 elf-replace project patch::{closure#30}::{impl * for *::{closure}<*}::call_mut
 elf-replace pending patch::{closure#30}::{impl * for *::{closure#1}<*}::call_mut

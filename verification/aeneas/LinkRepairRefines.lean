@@ -138,7 +138,7 @@ def code : Kind → Std.U32
   | .pc64 => 24#u32
   | .literal => 0#u32
 
-private theorem castPos (p : Std.U64) (fits : p.val ≤ Std.Usize.max) :
+theorem castPos (p : Std.U64) (fits : p.val ≤ Std.Usize.max) :
     ∃ i, core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from p = ok (.Ok i) ∧
       i.val = p.val := by
   have spec := core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from.step_spec p

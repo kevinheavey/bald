@@ -45,7 +45,7 @@ users, changed files and owners of new or relocated sites.
 
 ## Checking the final set of whole objects
 
-[LinkClosure.covered_repair](../verification/LinkClosureReplay.lean)
+[LinkClosure.covered_repair](../verification/LinkCoverage.lean)
 allows any final set of whole objects. A retry may have promoted an input
 or satisfied a dependency without asking for every moved name. Check
 each live site outside the set against the preceding source. It must have
@@ -60,6 +60,11 @@ sufficiency test accepts redundant adoption. It says nothing about the
 number or cost of retries. The ordinary replay checks candidate sets
 including new and relocated sections. It also rejects every deletion
 control that would have left a stale field.
+
+[Selective repair from the planner](link-demand.md) derives this
+coverage condition from the reader index, publication and adoption
+contracts. The extended result handles SIZE and computes the new fields
+without requiring a valid new image as a premise.
 
 The [growing-table replay](link-rounds.md) uses the actual final whole
 set from each observed adoption round, without adding any objects.

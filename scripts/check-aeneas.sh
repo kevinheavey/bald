@@ -143,7 +143,11 @@ control_check() {
         Decision BooleanChanges Operands Scalar ByteCases \
         DynImportsMir DynLayoutMir DynEmitMir DynFlowMir DynPltX86Mir \
         ElfExpr PltFields RelaFields DynHeadersRust HeaderOrder DynScratchMir
-    local modules=(HeaderFloor)
+    local modules=(DemandCache)
+    audit_modules DemandCache header_eq table_eq previous_eq
+    modules=(DemandGates)
+    audit_modules DemandGates resized_eq scan_eq first_eq
+    modules=(HeaderFloor)
     audit_modules HeaderFloor short_eq floor_eq
     modules=(HeaderVisibility)
     audit_modules HeaderVisibility interpreter_eq
@@ -152,7 +156,7 @@ control_check() {
     run_wave header_layout scan_locations control_restart_gates lto_resolution control_shard_guards
     # These checks only read the compiled modules. Keep each Lean process
     # independent so a failed proof or mutation test fails the whole batch.
-    printf '%s\n' Dispatch Transaction Publication Movement Selection Allocation Retention Planner \
+    printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Allocation Retention Planner \
         Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
         Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Provider OrderKey OrderSort \
@@ -221,6 +225,23 @@ movement() {
     refines PerformancePolicy LinkAdoption bytes objects
     translate elf_replace_index elf-replace-index --start-from crate::matching
     refines ElfReplaceIndex LinkClosure exact_matching
+    # Translate the actual is_none_or callback on the two production records.
+    frontend --no-code-duplication --start-from crate::patch --include bald_elf_replace_elf::Symbol \
+        --include bald_elf_replace_copies::entry::Pinned --dest-file "$out/resize.llbc" \
+        -- --locked -p bald-elf-replace --lib --no-default-features
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error -strict-joins \
+        -focus-function 'patch::{impl * for *::{closure#29}<*>}::call_once' -dest . resize.llbc
+    translate global_size elf-replace-image --no-code-duplication --start-from crate::eligible \
+        --include bald_elf_replace_elf --include bald_elf_types
+    cp "$v/LinkDemandMir.lean" "$src/LinkDemandRefines.lean" .
+    local modules=(GlobalSize Resize LinkDemandMir LinkDemandRefines)
+    audit_modules LinkDemand.Extracted eligible changed pending
+    translate symbol_rows elf-replace-symtab --no-code-duplication \
+        --start-from crate::definition::Definition::rows \
+        --include bald_elf_replace_elf --include bald_elf_types
+    cp "$v/LinkDemandRowsMir.lean" "$src/LinkDemandRowsRefines.lean" .
+    modules=(SymbolRows LinkDemandRowsMir LinkDemandRowsRefines)
+    audit_modules LinkDemand.Rows.Extracted rows
 }
 
 selection() {
@@ -263,13 +284,16 @@ repair() {
     cp "$src"/ElfReplaceReloc/{Types,Funs}External.lean ElfReplaceReloc/
     cp "$v"/{RelrStoreCore,LinkLayoutCore,LinkRepairMir}.lean "$src"/LinkRepair*.lean .
     local modules=(ElfReplaceReloc/{TypesExternal,Types,FunsExternal,Funs} RelrStoreCore \
-        LinkLayoutCore LinkRepairMir LinkRepairStore LinkRepairMath LinkRepairRefines)
+        LinkLayoutCore LinkRepairMir LinkRepairStore LinkRepairMath LinkRepairRefines LinkRepairSize)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in static writer proof" >&2
         exit 1
     fi
     for m in "${modules[@]}"; do compile "$m.lean"; done | tee repair.log
-    grep -Fxq "'LinkRepair.Extracted.writer' depends on axioms: [propext, Classical.choice, Quot.sound]" repair.log
+    local thm
+    for thm in writer size_writer; do
+        grep -Fxq "'LinkRepair.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" repair.log
+    done
 }
 
 requirements() {

@@ -133,6 +133,10 @@ same execution. Statistics alone cannot recover internal call results.
   [Production.transition](../verification/LinkProduction.lean) proves
   agreement on every live physical field, including forwarding jumps,
   for a checked pair and reverse-index answer.
+* The [direct-input selective repair proof](link-demand.md) derives
+  field coverage from the planner and includes SIZE32 and SIZE64. Its
+  separate reader and theorem cover a fixed driver mode without section
+  GC. The general history checker below keeps its original field set.
 * [Physical ownership](link-ownership.md) checks separation in both file
   and virtual coordinates, including retained jump reservations in the
   pin replay. Lean predicted 60 pins in the default run. Two additional
