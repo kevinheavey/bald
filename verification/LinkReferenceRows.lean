@@ -99,7 +99,7 @@ theorem exact_rows {inputs p idx b f s}
     simp only [Bool.and_eq_true,beq_iff_eq] at ht
     obtain ⟨⟨⟨kind,width⟩,size⟩,link⟩ := ht
     have table := List.mem_filter.mp atTable
-    have raw := extent file table.1 (.inr kind)
+    have raw := extent file table.1 (.inr (.inl kind))
     have inside := List.mem_range.mp mi
     exact ⟨by omega,t,table.1,kind,by simpa [kind] using table.2,link,width,size,i,inside,rfl⟩
   · rintro ⟨_,t,mem,kind,info,_,_,_,i,bound,rfl⟩

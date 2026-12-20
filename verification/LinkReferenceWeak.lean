@@ -60,7 +60,7 @@ theorem missing_weak (ok : prepare r = .ok j) (file : Implements j l out)
     rw [flags] at weak
     simp only [weakZero,Bool.and_eq_true,beq_iff_eq] at weak
     obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
-    have ordinary := ((declarations parsed).2.2.2.2 _ sym row).1.resolve_left
+    have ordinary := ((declarations parsed).bounds _ sym row).1.resolve_left
       (by rw [weak.1.1]; decide)
     rw [name] at named
     exact ⟨ms,p,idx,b,f,s,pos,sym,archive,mem,src,tables src.2.1,real,row,

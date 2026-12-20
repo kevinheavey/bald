@@ -1,0 +1,115 @@
+import LinkReferenceExports
+import LinkReferenceGroups
+
+/-! In the other direction, every published global describes a winner.
+A reader can use any matching global row, even in a file also containing
+local symbols with that spelling. -/
+namespace LinkReference
+open LinkObjects LinkLayout LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
+set_option maxRecDepth 8192
+set_option maxHeartbeats 1200000
+
+variable {r : Request} {j : Job} {out : ByteArray}
+
+def Published (j : Job) (sym : Objects.Symbol) :=
+  ∃ d, lookup j.source.input (key sym.name) = some d ∧
+    sym.value = target (layout j) d ∧ sym.size = d.size ∧
+    (sym.binding == 2) = d.weak ∧ sym.kind ≤ 2 ∧ sym.sect ≠ 0
+
+theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
+    {s : Symbol} (m : s ∈ labels j) (global : s.decoded.binding ≠ 0) :
+    Published j s.decoded := by
+  have model := implements file (supported ok)
+  rcases List.mem_append.mp m with m | assign
+  · rcases List.mem_append.mp m with m | constant
+    · obtain ⟨⟨i,t⟩,slot,label⟩ := List.mem_flatMap.mp m
+      have mem := List.snd_mem_of_mem_indexed slot
+      obtain ⟨sym,atSym,eq⟩ := List.mem_filterMap.mp label
+      split at eq <;> try contradiction
+      rename_i matched
+      cases eq
+      change sym.binding ≠ 0 at global
+      have part : t.part ∈ j.parts := by
+        rw [← (layout_exact j).1]
+        exact List.mem_map_of_mem mem
+      obtain ⟨_,_,_,_,parts⟩ := prepared ok
+      obtain ⟨_,_,_,_,_,read,_,_,_,_,_,⟨_,parsed,real⟩,_⟩ := parts _ part
+      rw [(part_labels (tables read) real).2] at atSym
+      obtain ⟨n,row⟩ := List.mem_iff_getElem?.mp (List.mem_filter.mp atSym).1
+      rw [Array.getElem?_toList] at row
+      have kind := (((declarations parsed).bounds n sym row).1.resolve_left global).2
+      simp only [labelMatches,beq_iff_eq,ite_eq_right global,Option.any_eq_true,
+        Bool.and_eq_true] at matched
+      obtain ⟨d,win,⟨⟨id,value⟩,size⟩,weak⟩ := matched
+      refine ⟨d,win,?_,size.symm,weak.symm,kind,Nat.succ_ne_zero _⟩
+      change t.base.address + sym.value = _
+      rw [target,id,address file.2.placed mem,value]
+    obtain ⟨c,mem,eq⟩ := List.mem_filterMap.mp constant
+    split at eq <;> try contradiction
+    cases eq
+    change c.symbol.binding ≠ 0 at global
+    obtain ⟨⟨ms,archive,idx,b,f,i,slot,read,row,_,_,defn⟩,win,addr,size⟩ := absolute_target ok model mem
+    obtain ⟨_,loaded,_,_,_,_,files⟩ := input_declarations ok
+    rw [archive] at loaded
+    cases loaded
+    obtain ⟨_,_,_,parsed,_,decl⟩ := files _ _ slot
+    rw [read] at parsed
+    cases parsed
+    have kind := ((decl.bounds i c.symbol row).1.resolve_left global).2
+    refine ⟨c.defn,?_,addr.symm,size.symm,?_,kind,by change shnAbs ≠ 0; decide⟩
+    · have nm : c.defn.key = key c.symbol.name := by rw [defn]; simp [fromSymbol,global]
+      rw [nm] at win
+      exact win
+    · rw [defn]; rfl
+  split at assign <;> try contradiction
+  rename_i v assigned
+  simp only [List.mem_singleton] at assign
+  subst s
+  have zero : 0 ∈ j.absoluteIds := by simp [Job.absoluteIds,assigned]
+  refine ⟨_,setting_wins ok ((assignment ok).symm.trans assigned),?_,rfl,by change (16 / 16 == (2:Nat)) = false; decide,?_,by change shnAbs ≠ 0; decide⟩
+  · change v = (atId (layout j) 0).address + v
+    rw [model.1.2.1.1 _ zero,Nat.zero_add]
+  · change (16:Nat) % 16 ≤ 2
+    decide
+
+theorem row_binding {i : Nat} {sym : Objects.Symbol}
+    (row : (outputTables j).decoded.symbols[i]? = some sym) :
+    sym.other = 0 ∧ (i < (outputTables j).firstGlobal ↔ sym.binding = 0) := by
+  simp only [OutputTables.decoded,List.getElem?_toArray,List.getElem?_map,
+    Option.map_eq_some_iff] at row
+  obtain ⟨s,atRow,rfl⟩ := row
+  exact ⟨rfl,global_boundary atRow⟩
+
+theorem published_global (ok : prepare r = .ok j) (file : Executable j out)
+    {i : Nat} {sym : Objects.Symbol} (row : (outputTables j).decoded.symbols[i]? = some sym)
+    (global : (outputTables j).firstGlobal ≤ i) : Published j sym := by
+  simp only [OutputTables.decoded,List.getElem?_toArray,List.getElem?_map,
+    Option.map_eq_some_iff] at row
+  obtain ⟨s,atRow,rfl⟩ := row
+  have ext : s.decoded.binding ≠ 0 := fun h => Nat.not_lt_of_ge global ((global_boundary atRow).mpr h)
+  apply published_label ok file _ ext
+  apply (output_labels j).mem_iff.mp
+  cases i with
+  | zero => simp [outputTables] at global
+  | succ n =>
+    apply List.mem_of_getElem? (i := n)
+    rwa [List.getElem?_tail]
+
+/-- For a live external use, searching only the global rows of
+the resulting image is equivalent to resolving the input name. -/
+theorem lookup_image (ok : prepare r = .ok j) (file : Executable j out)
+    {a : Site} {k : Nat} (live : a ∈ sites j.source (oracle j.source.input))
+    (named : a.key = some k) (ext : external k) :
+    (lookup j.source.input k).isSome ↔ ∃ i sym,
+      (outputTables j).decoded.symbols[i]? = some sym ∧
+      (outputTables j).firstGlobal ≤ i ∧ key sym.name = k := by
+  constructor
+  · intro bound
+    obtain ⟨d,win⟩ := Option.isSome_iff_exists.mp bound
+    obtain ⟨i,sym,row,first,nm,_⟩ := winner_row ok file live named ext win
+    exact ⟨i,sym,row,first,nm⟩
+  rintro ⟨i,sym,row,first,rfl⟩
+  obtain ⟨d,win,_⟩ := published_global ok file row first
+  simp [win]
+
+end LinkReference

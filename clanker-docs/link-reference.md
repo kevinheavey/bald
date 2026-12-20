@@ -119,6 +119,16 @@ explicit placement witness, independently of symbol table recovery.
   checks the offset, size and binding as well as the section. A regression
   puts two weak definitions of the same name at different offsets in
   one section and a same-named local in another file.
+* [discarded_group](../verification/LinkReferenceGroups.lean) accounts
+  for the COMDAT groups in each input in section order. Each discarded
+  section has a bounded member index and an earlier group with identical
+  signature bytes in extraction order. A group can never discard a
+  command-line assignment or absolute definition.
+* [published_global](../verification/LinkReferencePublished.lean) proves
+  the converse for the output table. Every global row identifies a
+  selected definition with the same value, size and weak binding.
+  For a live external use, looking up a definition succeeds exactly
+  when the executable contains a global row with that name.
 * [absolute_target](../verification/LinkReferenceAbsolute.lean)
   traces each selected `SHN_ABS` definition to its input symbol. Its
   address is the unmodified value in every placement. The loader reads

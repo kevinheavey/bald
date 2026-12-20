@@ -45,7 +45,7 @@ theorem read_all {α β : Type} {xs : List α} {f : α → ResultOf β} {ys : Li
     exact ⟨b,List.mem_cons_of_mem _ mh,read⟩
 
 theorem extent {b f} (ok : readInfoAs 8 1 b = .ok f) {s} (sec : s ∈ f.sections.toList)
-    (kind : s.kind = 1 ∨ s.kind = 4) : s.start + s.size ≤ b.size := by
+    (kind : s.kind = 1 ∨ s.kind = 4 ∨ s.kind = 17) : s.start + s.size ≤ b.size := by
   obtain ⟨_,_,more⟩ := bind_read ok
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,bounds,more⟩ := bind_read more

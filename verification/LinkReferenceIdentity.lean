@@ -26,7 +26,7 @@ theorem Sources.position {reg arc setting i} (h : Sources reg arc setting i)
   obtain ⟨obj,_,yes,_,_,decl⟩ := rows _ _ (List.getElem?_eq_getElem bound)
   rw [atRow] at yes
   cases yes
-  exact .inr ⟨le,decl.2.2.1⟩
+  exact .inr ⟨le,decl.fileSlot⟩
 
 theorem Sources.unique {reg arc setting i} (h : Sources reg arc setting i)
     {n m : Nat} {x y : Object} (a : (i.regular ++ i.archive)[n]? = some x)

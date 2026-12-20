@@ -123,32 +123,38 @@ private theorem read_declarations {file f rows} {xs : List (Nat × Symbol)}
     obtain ⟨eq,checked⟩ := ih tail
     exact ⟨by simp [entry,eq],List.forall_mem_cons.mpr ⟨valid,checked⟩⟩
 
-def Declarations (file : Nat) (f : FileInfo) (o : Object) : Prop :=
-  let rows := f.symbols.toList.indexed.map (declaration file f)
-  o.defs = rows.filterMap Prod.fst ∧ o.refs = rows.filterMap Prod.snd ∧
-  o.fileSlot = some file ∧ f.symbols.size ≤ 2^32 ∧ ∀ (i : Nat) sym, f.symbols[i]? = some sym → Bounds f sym
+def declarationRows (file : Nat) (f : FileInfo) :=
+  f.symbols.toList.indexed.map (declaration file f)
+
+structure Declarations (file : Nat) (b : ByteArray) (f : FileInfo) (o : Object) : Prop where
+  definitions : o.defs = (declarationRows file f).filterMap Prod.fst
+  references : o.refs = (declarationRows file f).filterMap Prod.snd
+  fileSlot : o.fileSlot = some file
+  count : f.symbols.size ≤ 2^32
+  bounds : ∀ (i : Nat) sym, f.symbols[i]? = some sym → Bounds f sym
+  groups : (f.sections.toList.filter fun s => s.kind == 17).mapM (readGroup file b f) = .ok o.groups
 
 theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) :
-    Declarations file f md.object := by
+    Declarations file b f md.object := by
   unfold metadata at ok
   split at ok <;> try contradiction
   obtain ⟨_,_,more⟩ := bind_read ok
-  obtain ⟨_,_,more⟩ := bind_read more
+  obtain ⟨_,groups,more⟩ := bind_read more
   obtain ⟨_,limit,more⟩ := bind_read more
   obtain ⟨rows,read,h⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq] at h
   subst md
   obtain ⟨rfl,valid⟩ := read_declarations read
-  refine ⟨rfl,rfl,rfl,of_decide_eq_true (checked limit),?_⟩
+  refine ⟨rfl,rfl,rfl,of_decide_eq_true (checked limit),?_,groups⟩
   intro i sym found
   exact valid (i,sym) (List.mk_mem_indexed_iff_getElem?.mpr (by simpa using found))
 
-variable {file : Nat} {f : FileInfo} {o : Object}
+variable {file : Nat} {b : ByteArray} {f : FileInfo} {o : Object}
 
-theorem Declarations.definition (h : Declarations file f o) (d : Defn) :
+theorem Declarations.definition (h : Declarations file b f o) (d : Defn) :
     d ∈ o.defs ↔ ∃ (i : Nat) (sym : Symbol), f.symbols[i]? = some sym ∧ defines f sym ∧
       fromSymbol file i sym = d := by
-  rw [h.1,List.mem_filterMap]
+  rw [h.definitions,declarationRows,List.mem_filterMap]
   constructor
   · rintro ⟨row,member,found⟩
     obtain ⟨⟨i,sym⟩,atRow,rfl⟩ := List.mem_map.mp member
@@ -160,10 +166,10 @@ theorem Declarations.definition (h : Declarations file f o) (d : Defn) :
     · simpa using atRow
     · simp [declaration,yes]
 
-theorem Declarations.reference (h : Declarations file f o) (r : Ref) :
+theorem Declarations.reference (h : Declarations file b f o) (r : Ref) :
     r ∈ o.refs ↔ ∃ (i : Nat) (sym : Symbol), f.symbols[i]? = some sym ∧ demands sym ∧
       Ref.mk (key sym.name) (sym.binding == 2) = r := by
-  rw [h.2.1,List.mem_filterMap]
+  rw [h.references,declarationRows,List.mem_filterMap]
   constructor
   · rintro ⟨row,member,found⟩
     obtain ⟨⟨i,sym⟩,atRow,rfl⟩ := List.mem_map.mp member

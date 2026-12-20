@@ -105,7 +105,7 @@ theorem external_origin (ok : prepare r = .ok j) (file : Executable j out)
     site_origin ok live named
   obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
   have table := tables src.2.1
-  have bounds := (declarations parsed).2.2.2.2 _ sym row
+  have bounds := (declarations parsed).bounds _ sym row
   have global : sym.binding ≠ 0 := by
     intro loc
     rw [named,ite_eq_left loc,Option.some.injEq] at nm

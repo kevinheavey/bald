@@ -53,7 +53,7 @@ theorem local_winner (ok : prepare r = .ok j) {ms : List ByteArray} {idx i : Nat
   obtain ⟨_,_,_,sameFile,_,defs⟩ := rows idx b member
   rw [read] at sameFile
   cases sameFile
-  have small := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp slot).choose defs.2.2.2.1
+  have small := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp slot).choose defs.count
   obtain ⟨identity,origin⟩ := winner_origin ok win
   rcases origin with ⟨v,_,eq⟩ | ⟨ms',archive',n,bytes,g,m,s,origin,parsed,table,row,limit,yes,bounds,_,eq⟩
   · subst d
@@ -141,7 +141,7 @@ theorem local_origin (ok : prepare r = .ok j) (file : Implements j l out)
   obtain ⟨ms,p,idx,b,f,sec,pos,archive,mem,src,real,sym,row,owner,_,_,name,add,flags⟩ :=
     site_origin ok live named
   obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
-  have bounds := (declarations parsed).2.2.2.2 _ sym row
+  have bounds := (declarations parsed).bounds _ sym row
   have table := tables src.2.1
   have loc : sym.binding = 0 := by
     apply Classical.byContradiction

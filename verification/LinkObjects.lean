@@ -188,24 +188,23 @@ def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × S
   need (sym.value + sym.size ≤ sec.size) "out-of-section symbol"
   return (some defn,none)
 
+def readGroup (idx : Nat) (b : ByteArray) (f : FileInfo) (sec : Section) : ResultOf Group := do
+  need (sec.link == f.table && sec.size ≥ 8 && sec.size % 4 == 0 &&
+    number b sec.start 4 == 1) "expected COMDAT"
+  let some sym := f.symbols[sec.info]? | throw "bad group signature"
+  let members := (List.range (sec.size/4 - 1)).map fun j =>
+    number b (sec.start+4+j*4) 4
+  need (!sym.name.isEmpty && members.all fun n =>
+    decide (0 < n ∧ n < f.sections.size)) "out-of-file COMDAT member"
+  return ⟨key sym.name,members.map (idx * 65536 + ·)⟩
+
 def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : ResultOf Metadata := do
   let some strings := f.sections[number b 62 2]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
-  let sid := fun (n : Nat) => idx * 65536 + n
-  let mut groups := []
-  for sec in f.sections do
-    if sec.kind != 17 then continue
-    need (sec.link == f.table && sec.size ≥ 8 && sec.size % 4 == 0 &&
-      number b sec.start 4 == 1) "expected COMDAT"
-    let some sym := f.symbols[sec.info]? | throw "bad group signature"
-    let ids := (List.range (sec.size/4 - 1)).map fun j =>
-      sid (number b (sec.start+4+j*4) 4)
-    need (!sym.name.isEmpty && ids.all fun id =>
-      decide (sid 0 < id ∧ id < sid f.sections.size)) "out-of-file COMDAT member"
-    groups := Group.mk (key sym.name) ids :: groups
+  let groups ← (f.sections.toList.filter fun s => s.kind == 17).mapM (readGroup idx b f)
   need (f.symbols.size ≤ 2^32) "symbol table too large"
   let rows ← f.symbols.toList.indexed.mapM (readDeclaration idx mode f)
-  let obj : Object := ⟨groups.reverse,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx⟩
+  let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx⟩
   return ⟨obj,strings⟩
 
 def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)

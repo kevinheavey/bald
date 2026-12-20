@@ -54,7 +54,7 @@ theorem absolute_directory {r : Request} {j : Job} {b : ByteArray} (ok : prepare
   obtain ⟨_,_,_,fileEq,_,decl⟩ := rows idx src slot
   rw [read] at fileEq
   cases fileEq
-  have other := ((decl.2.2.2.2 i a.symbol row).2 (by simp [defines,abs,valid])).1
+  have other := ((decl.bounds i a.symbol row).2 (by simp [defines,abs,valid])).1
   let s := Symbol.mk a.symbol.name a.symbol.info shnAbs a.symbol.value a.symbol.size
   have label : s ∈ labels j :=
     List.mem_append_left _ (List.mem_append_right _ (List.mem_filterMap.mpr ⟨a,mem,by simp [named,s]⟩))

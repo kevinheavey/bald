@@ -17,7 +17,7 @@ def Sources (reg arc : List ByteArray) (setting : Option Nat) (i : Input) : Prop
   ∃ os : List Object, i.regular = assignments setting ++ os.take reg.length ∧
     i.archive = os.drop reg.length ∧ os.length = (reg ++ arc).length ∧
     ∀ (n : Nat) (b : ByteArray), (reg ++ arc)[n]? = some b →
-      ∃ o f, os[n]? = some o ∧ readInfoAs 8 1 b = .ok f ∧ Tables b f ∧ Declarations n f o
+      ∃ o f, os[n]? = some o ∧ readInfoAs 8 1 b = .ok f ∧ Tables b f ∧ Declarations n b f o
 
 theorem sources {reg arc gc setting j}
     (ok : parseInputs reg arc gc setting .reference = .ok j) :
@@ -63,7 +63,7 @@ theorem Sources.member {reg arc setting i os o} (h : Sources reg arc setting i)
     (trace : Trace i.regular i.archive os) (selected : o ∈ os) :
     o ∈ assignments setting ∨
       ∃ (idx : Nat) (b : ByteArray) (f : FileInfo), (reg ++ arc)[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧
-        Tables b f ∧ Declarations idx f o := by
+        Tables b f ∧ Declarations idx b f o := by
   obtain ⟨objs,left,right,len,rows⟩ := h
   have m := input_member trace selected
   rw [left,right,List.append_assoc,List.take_append_drop] at m
@@ -103,8 +103,8 @@ theorem Sources.candidate {reg arc setting i os k d} (h : Sources reg arc settin
       subst o
       exact .inl ⟨v,rfl,by simpa using decl⟩
   obtain ⟨index,sym,pos,yes,eq⟩ := (table.definition d).mp decl
-  have limit := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp pos).choose table.2.2.2.1
-  have bounds := table.2.2.2.2 index sym pos
+  have limit := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp pos).choose table.count
+  have bounds := table.bounds index sym pos
   refine .inr ⟨idx,b,f,index,sym,slot,read,raw,pos,limit,yes,bounds,?_,eq.symm⟩
   rcases (bounds.2 yes).2.2 with absolute | ⟨sec,atRow,fits⟩
   · exact .inl absolute
@@ -122,7 +122,7 @@ theorem Sources.demand {reg arc setting i os r} (h : Sources reg arc setting i)
     subst o
     contradiction
   obtain ⟨n,sym,pos,yes,eq⟩ := (table.reference r).mp decl
-  exact ⟨idx,b,f,n,sym,slot,read,raw,pos,yes,table.2.2.2.2 n sym pos,eq.symm⟩
+  exact ⟨idx,b,f,n,sym,slot,read,raw,pos,yes,table.bounds n sym pos,eq.symm⟩
 
 end LinkObjects
 

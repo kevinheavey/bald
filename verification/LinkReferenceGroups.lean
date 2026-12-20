@@ -1,0 +1,144 @@
+import LinkReferenceWinners
+
+/-! Each COMDAT signature is an actual symbol name. A discarded id names
+a section of the contributing file. It can never mask an absolute definition. -/
+namespace LinkObjects
+open LinkResolve Relr.Elf Relr.Elf.Objects
+set_option maxRecDepth 4096
+set_option maxHeartbeats 800000
+
+def GroupRow (file : Nat) (b : ByteArray) (f : FileInfo) (s : Section) (g : Group) : Prop :=
+  s.kind = 17 ∧ s.link = f.table ∧ s.size ≥ 8 ∧ s.size % 4 = 0 ∧
+  s.start+s.size ≤ b.size ∧ number b s.start 4 = 1 ∧
+  (∃ sym, f.symbols[s.info]? = some sym ∧ sym.name ≠ [] ∧ g.signature = key sym.name) ∧
+  g.sections.length = s.size/4 - 1 ∧
+  ∀ n id, g.sections[n]? = some id →
+    let p := s.start+4+n*4
+    p+4 ≤ s.start+s.size ∧
+    id = file*65536+number b p 4 ∧ 0 < number b p 4 ∧ number b p 4 < f.sections.size
+
+variable {file : Nat} {b : ByteArray} {f : FileInfo} {o : Object}
+
+private theorem group_row (ok : readInfoAs 8 1 b = .ok f) {s : Section} {g : Group}
+    (m : s ∈ f.sections.toList) (kind : s.kind = 17) (read : readGroup file b f s = .ok g) :
+    GroupRow file b f s g := by
+  obtain ⟨_,valid,more⟩ := bind_read read
+  split at more <;> try contradiction
+  rename_i sym found
+  obtain ⟨_,checkedMembers,h⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq] at h
+  subst g
+  have head := checked valid
+  simp at head
+  have test := checked checkedMembers
+  simp only [Bool.and_eq_true,List.all_eq_true,
+    decide_eq_true_eq] at test
+  refine ⟨kind,head.1.1.1,head.1.1.2,head.1.2,extent ok m (.inr (.inr kind)),head.2,
+    ⟨sym,found,by simpa using test.1,rfl⟩,by simp,?_⟩
+  intro n id atRow
+  have limit := (List.getElem?_eq_some_iff.mp atRow).choose
+  simp at limit
+  simp only [List.getElem?_map,List.getElem?_range limit,Option.map_some,Option.some.injEq] at atRow
+  refine ⟨by omega,atRow.symm,test.2 _ ?_⟩
+  exact List.mem_map.mpr ⟨n,List.mem_range.mpr limit,rfl⟩
+
+def groupHeaders (f : FileInfo) := f.sections.toList.filter fun s => s.kind == 17
+
+theorem Declarations.group_rows (h : Declarations file b f o) (ok : readInfoAs 8 1 b = .ok f) :
+    o.groups.length = (groupHeaders f).length ∧
+    ∀ (i : Nat) s, (groupHeaders f)[i]? = some s →
+      ∃ g, o.groups[i]? = some g ∧ GroupRow file b f s g := by
+  obtain ⟨len,rows⟩ := read_slots h.groups
+  refine ⟨len,?_⟩
+  intro i s row
+  obtain ⟨m,kind⟩ := List.mem_filter.mp (List.mem_of_getElem? row)
+  obtain ⟨g,atRow,read⟩ := rows i s row
+  exact ⟨g,atRow,group_row ok m (beq_iff_eq.mp kind) read⟩
+
+theorem Sources.group {reg arc setting i os g} (h : Sources reg arc setting i)
+    (trace : Trace i.regular i.archive os) (member : g ∈ os.flatMap Object.groups) :
+    ∃ (idx : Nat) (src : ByteArray) (info : FileInfo) (sec : Section),
+      (reg ++ arc)[idx]? = some src ∧ readInfoAs 8 1 src = .ok info ∧ Tables src info ∧
+      info.sections[sec.index]? = some sec ∧ GroupRow idx src info sec g := by
+  obtain ⟨obj,selected,mem⟩ := List.mem_flatMap.mp member
+  rcases h.member trace selected with assigned | ⟨idx,src,info,slot,read,raw,table⟩
+  · cases setting <;> simp [assignments] at assigned
+    subst obj
+    contradiction
+  obtain ⟨sec,active,parsed⟩ := (read_map table.groups g).mp mem
+  obtain ⟨m,kind⟩ := List.mem_filter.mp active
+  obtain ⟨n,row⟩ := List.mem_iff_getElem?.mp m
+  rw [Array.getElem?_toList] at row
+  refine ⟨idx,src,info,sec,slot,read,raw,?_,group_row read m (beq_iff_eq.mp kind) parsed⟩
+  rwa [(raw.2.2.1 n sec row).2.1]
+
+end LinkObjects
+
+namespace LinkReference
+open LinkObjects LinkResolve Relr.Elf Relr.Elf.Objects
+set_option maxRecDepth 4096
+
+variable {r : Request} {j : Job}
+
+def Signature (files : List ByteArray) (g : Group) (name : List Nat) : Prop :=
+  ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (sec : Section) (sym : Objects.Symbol),
+    files[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ Tables b f ∧
+    f.sections[sec.index]? = some sec ∧ GroupRow idx b f sec g ∧
+    f.symbols[sec.info]? = some sym ∧ sym.name = name
+
+/-- Every mask entry has an earlier COMDAT with the same nonempty
+signature bytes, in extraction order. The member is a physical,
+non-reserved section index of the losing file. -/
+theorem discarded_group (ok : prepare r = .ok j) {sid : Nat} (discard : sid ∈ discarded j.source.input) :
+    0 < sid % 65536 ∧ sid % 65536 < 0xff00 ∧
+    ∃ ms before g after earlier name, r.members = .ok ms ∧
+      (select j.source.input).flatMap Object.groups = before ++ g :: after ∧
+      earlier ∈ before ∧ sid ∈ g.sections ∧ name ≠ [] ∧
+      Signature (r.regular ++ ms) g name ∧ Signature (r.regular ++ ms) earlier name := by
+  obtain ⟨ms,archive,inputs⟩ := input_declarations ok
+  have trace := (select_exact j.source.input _).mp rfl
+  obtain ⟨before,g,after,seq,m,prior⟩ := (losers_exact ..).mp discard
+  obtain ⟨earlier,member,same⟩ := prior.resolve_left (by simp)
+  have first : earlier ∈ (select j.source.input).flatMap Object.groups :=
+    seq.symm ▸ List.mem_append_left _ member
+  have second : g ∈ (select j.source.input).flatMap Object.groups := by simp [seq]
+  obtain ⟨idx,b,f,sec,pos,read,table,atSec,row⟩ := inputs.group trace second
+  obtain ⟨n,src,d,s,prev,raw,t,atS,other⟩ := inputs.group trace first
+  obtain ⟨_,_,_,_,_,_,⟨sym,slot,nm,keyed⟩,_,members⟩ := id row
+  obtain ⟨_,_,_,_,_,_,⟨sig,slot',_,keyed'⟩,_⟩ := id other
+  obtain ⟨i,hit⟩ := List.mem_iff_getElem?.mp m
+  obtain ⟨_,value,positive,limit⟩ := members i sid hit
+  have bound := Nat.lt_trans limit table.2.1
+  have eq := (same_name raw read slot' slot).mp (keyed'.symm.trans (same.trans keyed))
+  refine ⟨by omega,by omega,ms,before,g,after,earlier,sym.name,archive,seq,member,m,nm,?_,?_⟩
+  · exact ⟨idx,b,f,sec,sym,pos,read,table,atSec,row,slot,rfl⟩
+  · exact ⟨n,src,d,s,sig,prev,raw,t,atS,other,slot',eq⟩
+
+theorem constant_live (ok : prepare r = .ok j) (idx : Nat) :
+    0 ∉ discarded j.source.input ∧ idx*65536+shnAbs ∉ discarded j.source.input := by
+  constructor
+  · intro h
+    have bad := (discarded_group ok h).1
+    omega
+  · intro h
+    have bad := (discarded_group ok h).2.1
+    unfold shnAbs at bad
+    omega
+
+private theorem regular_prefix {live arc os} (trace : Trace live arc os) :
+    ∃ rest, os = live ++ rest := by
+  induction trace with
+  | stop => exact ⟨[],by simp⟩
+  | @step live pool o result _ _ ih =>
+    obtain ⟨rest,eq⟩ := ih
+    exact ⟨o :: rest,by simp [eq]⟩
+
+theorem setting_wins (ok : prepare r = .ok j) {v : Nat} (h : r.setting = some v) :
+    lookup j.source.input (key settingName) = some ⟨key settingName,0,v,false,0⟩ := by
+  obtain ⟨_,_,_,left,_⟩ := input_declarations ok
+  obtain ⟨rest,prefix'⟩ := regular_prefix ((select_exact j.source.input _).mp rfl)
+  have keep := (constant_live ok 0).1
+  rw [lookup_exact,candidates,surviving,prefix',left,h]
+  simp [assignments,keep,strong]
+
+end LinkReference
