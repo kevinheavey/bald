@@ -193,7 +193,7 @@ impl ParserDriver {
 }
 
 /// Whether the command line selects a PE emulation before any option is
-/// parsed: `-m i386pep` (or `i386pe`, or ld.lld's `arm64pe`), or a MinGW
+/// parsed: `-m i386pep`, `i386pe`, ld.lld's `arm64pe` or `arm64ecpe`, or a MinGW
 /// linker's name (`x86_64-w64-mingw32-ld`), whose default it is. Unlike GNU
 /// ld and ld.lld, which take a `-m` anywhere in argv, a `-m` word that is
 /// another option's operand (`--soname -m`) selects nothing.

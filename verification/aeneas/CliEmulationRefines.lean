@@ -11,7 +11,8 @@ namespace CliDriver.Extracted
 def classify (w : Str) : Target :=
   if decide (w = toStr "i386pe") then .pe32
   else if decide (w = toStr "i386pep") then .pe64
-  else if decide (w = toStr "arm64pe") || decide (w = toStr "thumb2pe") then .pe
+  else if decide (w = toStr "arm64pe") || decide (w = toStr "arm64ecpe") ||
+      decide (w = toStr "thumb2pe") then .pe
   else .other
 
 def personality : Target → Emulation
@@ -33,8 +34,9 @@ theorem emulation (w : Str) :
   generalize decide (w = toStr "i386pe") = a
   generalize decide (w = toStr "i386pep") = b
   generalize decide (w = toStr "arm64pe") = c
-  generalize decide (w = toStr "thumb2pe") = d
-  cases a <;> cases b <;> cases c <;> cases d <;> simp [personality, Target.isPe]
+  generalize decide (w = toStr "arm64ecpe") = d
+  generalize decide (w = toStr "thumb2pe") = e
+  cases a <;> cases b <;> cases c <;> cases d <;> cases e <;> simp [personality, Target.isPe]
 
 /-- Second extraction of the executable identity, through the parser crate. -/
 def program : Origin → bald_args_pe_gnu.bald_driver_options.ProgramDriver

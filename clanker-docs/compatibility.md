@@ -1020,7 +1020,15 @@ prefix and takes three bytes when replaced by a NOP.
   REL32 displacements, are range-checked in every PE driver (LLD silently
   drops high bits). A REL32 call to an unresolved weak function at zero is
   allowed (GCC's `if (f) f();`). i386 REL32 wraps modulo 2^32.
-- PE emulations `thumb2pe`, `arm64ecpe` and `arm64xpe` are refused.
+- PE emulations `thumb2pe` and `arm64xpe` are refused.
+- MinGW can select ARM64EC with `-m arm64ecpe` or the
+  `arm64ec-w64-mingw32-ld` program name. Clang emits a separate
+  `.wowthk$aa` COMDAT for each thunk and shares one pair of
+  `.pdata$aa` and `.xdata$aa` sections across the thunks in an object.
+  Selection keeps the pair if any thunk wins. With section GC, each
+  live thunk keeps the corresponding unwind table. The usual link-wide
+  COMDAT key would collapse these pairs across unrelated objects. This
+  dropped 33 live unwind records in the llvm-mingw64 C ABI check.
 - ARM64EC (`/machine:arm64ec`, lld-link 23's behaviour, stage 1 of the
   approved ARM64EC/ARM64X work): plain EC images link. The header names x64;
   x64, ARM64EC, ARM64 and ARM64X (resource) objects mix, each relocating as
@@ -1029,8 +1037,8 @@ prefix and takes three bytes when replaced by a NOP.
   range on its own page, padding zero; `.pdata` holds the ARM64 records (the
   extra RFE table) ahead of the x64 ones (the exception directory); the code
   map goes at the end of `.rdata` and the redirection metadata in `.a64xrm`.
-  An ARM64EC object never chooses the machine: without `/machine:arm64ec`
-  the link fails, in Bald's own wording. Refused until later stages:
+  ARM64EC objects cannot by themselves select the machine. Use one of
+  the MinGW forms above or `/machine:arm64ec`. Refused until later stages:
   `/machine:arm64x`, imports through an import library's `.idata$N`
   sections (rather than short imports), LTO and incremental patches. Unlike lld-link, the
   code map, linker tables and directory merges that land in a code section
@@ -1057,8 +1065,11 @@ prefix and takes three bytes when replaced by a NOP.
 - ARM64EC thunks (stage 3): each `.hybmp$x` entry thunk of a live function
   stays live, and its offset (plus one) is in the four bytes placement adds
   ahead of the function, which must start a COMDAT section, live or not
-  (`bald-pe-arm64ec-thunks`). Identical code folding undoes a fold of
-  functions whose entry thunks differ (lld-link compares them while it
+  (`bald-pe-arm64ec-thunks`). Each pair indexes symbols in one input
+  object. Local functions and thunks use their own section and offset
+  through collection, folding and placement. External symbols resolve
+  by name across objects. Identical code folding undoes a fold of
+  functions whose entry thunks or offsets differ (lld-link compares them while it
   folds, so it can still fold such functions with each other where Bald
   leaves them apart). An entry point in ARM64EC code, and each referenced
   `EXP+f` whose `f$hp_target` is defined (a hybrid patchable function, kept

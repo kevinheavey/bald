@@ -9,9 +9,9 @@
 
 use anyhow::{Result, bail};
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SCN_LNK_COMDAT, IMAGE_SYM_CLASS_EXTERNAL, is_arm64ec};
+use bald_coff_types::{IMAGE_SCN_LNK_COMDAT, IMAGE_SYM_CLASS_EXTERNAL, SymbolId, is_arm64ec};
 use bald_pe_write_plan::Placement;
-use bald_pe_write_types::InputSectionRef;
+use bald_pe_write_types::{InputSectionRef, ObjectId};
 use rustc_hash::FxHashMap;
 
 /// The `.hybmp$x` entry types (`Arm64ECThunkType`).
@@ -23,16 +23,61 @@ const ENTRY_SIZE: usize = 12;
 /// The bytes ahead of a function that hold its entry thunk's offset.
 pub const OFFSET_SIZE: u64 = 4;
 
-/// A function and its entry thunk, by name, as a `.hybmp$x` pairs them.
+/// Keep the two COFF symbol indexes from one validated hybrid-map entry.
+/// Clang emits these pairs for file-local functions too. Their names need
+/// not be unique, even when both objects use the very same thunk spelling.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EntryThunk<'a> {
-    pub function: &'a [u8],
-    pub thunk: &'a [u8],
+pub struct EntryThunk {
+    object: ObjectId,
+    function: SymbolId,
+    thunk: SymbolId,
+}
+
+#[derive(Clone, Copy)]
+enum Target<'a> {
+    External(&'a [u8]),
+    Local(InputSectionRef, u32),
+}
+
+impl EntryThunk {
+    fn targets<'a>(self, objects: &'a [CoffObject<'_>]) -> [Target<'a>; 2] {
+        let oi = self.object.index();
+        let object = &objects[oi];
+        [self.function, self.thunk].map(|index| {
+            let symbol = &object.symbols[index.index()];
+            if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0 {
+                let input = InputSectionRef::from_indices_unchecked(oi, symbol.section_number as usize - 1);
+                Target::Local(input, symbol.value)
+            } else {
+                Target::External(object.symbol_name(symbol))
+            }
+        })
+    }
+}
+
+impl Target<'_> {
+    fn resolve<T>(
+        self,
+        external: impl FnOnce(&[u8]) -> Option<T>,
+        local: impl FnOnce(InputSectionRef, u32) -> Option<T>,
+    ) -> Option<T> {
+        match self {
+            Self::External(name) => external(name),
+            Self::Local(input, value) => local(input, value),
+        }
+    }
+}
+
+fn external_names<'a>(objects: &'a [CoffObject<'_>], thunks: &[EntryThunk]) -> impl Iterator<Item = &'a [u8]> {
+    thunks.iter().flat_map(|t| t.targets(objects)).filter_map(|target| match target {
+        Target::External(name) => Some(name),
+        Target::Local(..) => None,
+    })
 }
 
 /// The entry thunks the ARM64EC objects' `.hybmp$x` sections name, in input
 /// order, and a warning for each entry of a type lld-link does not know.
-pub fn entry_thunks<'a>(objects: &'a [CoffObject<'a>]) -> Result<(Vec<EntryThunk<'a>>, Vec<String>)> {
+pub fn entry_thunks(objects: &[CoffObject<'_>]) -> Result<(Vec<EntryThunk>, Vec<String>)> {
     let (thunks, _, warnings) = hybrid_map(objects)?;
     Ok((thunks, warnings))
 }
@@ -57,11 +102,11 @@ pub fn import_exit_thunks<'a, 'n>(
         .collect())
 }
 
-/// The `.hybmp$x` entry and exit thunks, by name, and the warnings.
-type HybridMap<'a> = (Vec<EntryThunk<'a>>, Vec<(&'a [u8], &'a [u8])>, Vec<String>);
+/// The `.hybmp$x` entry pairs, named exits, and warnings.
+type HybridMap<'a> = (Vec<EntryThunk>, Vec<(&'a [u8], &'a [u8])>, Vec<String>);
 fn hybrid_map<'a>(objects: &'a [CoffObject<'a>]) -> Result<HybridMap<'a>> {
     let (mut thunks, mut exits, mut warnings) = (Vec::new(), Vec::new(), Vec::new());
-    for object in objects.iter().filter(|object| is_arm64ec(object.header.machine)) {
+    for (oi, object) in objects.iter().enumerate().filter(|(_, object)| is_arm64ec(object.header.machine)) {
         for section in (0..object.sections.len()).filter(|&at| object.section_name_at(at) == b".hybmp$x") {
             let data = object.section_data(&object.sections[section]);
             if data.len() % ENTRY_SIZE != 0 {
@@ -69,15 +114,21 @@ fn hybrid_map<'a>(objects: &'a [CoffObject<'a>]) -> Result<HybridMap<'a>> {
             }
             for entry in data.as_chunks::<ENTRY_SIZE>().0 {
                 let word = |at: usize| u32::from_le_bytes(entry[at..at + 4].try_into().unwrap());
-                let name = |index: u32| -> Result<&'a [u8]> {
-                    match object.symbols.get(index as usize) {
-                        Some(symbol) => Ok(object.symbol_name(symbol)),
-                        None => bail!("{}: .hybmp$x names symbol {index}, outside the symbol table", object.name),
+                let symbol = |index: u32| -> Result<SymbolId> {
+                    if index as usize >= object.symbols.len() {
+                        bail!("{}: .hybmp$x names symbol {index}, outside the symbol table", object.name);
                     }
+                    Ok(SymbolId::from_u32(index))
                 };
                 match word(8) {
-                    ENTRY => thunks.push(EntryThunk { function: name(word(0))?, thunk: name(word(4))? }),
-                    EXIT => exits.push((name(word(0))?, name(word(4))?)),
+                    ENTRY => thunks.push(EntryThunk {
+                        object: ObjectId::from_usize_unchecked(oi),
+                        function: symbol(word(0))?,
+                        thunk: symbol(word(4))?,
+                    }),
+                    EXIT => {
+                        exits.push((object.symbol_name_at(symbol(word(0))?), object.symbol_name_at(symbol(word(4))?)))
+                    }
                     GUEST_EXIT => {}
                     other => warnings.push(format!("{}: ignoring .hybmp$x entry of unknown type {other}", object.name)),
                 }
@@ -95,12 +146,19 @@ fn hybrid_map<'a>(objects: &'a [CoffObject<'a>]) -> Result<HybridMap<'a>> {
 /// target is a root: the call helper of the `imports`' functions.
 pub fn edges<'a>(
     objects: &'a [CoffObject<'a>],
+    kept: &[Vec<bool>],
     (imports, exports): (&[(&[u8], u16)], &[bald_pe_export_request::ExportRequest]),
     resolve: impl Fn(&[u8]) -> Option<InputSectionRef>,
 ) -> Result<Vec<(Option<InputSectionRef>, InputSectionRef)>> {
     let (thunks, _) = entry_thunks(objects)?;
-    let mut edges: Vec<_> =
-        thunks.iter().filter_map(|thunk| Some((Some(resolve(thunk.function)?), resolve(thunk.thunk)?))).collect();
+    let local = |s: InputSectionRef, _| kept[s.object().index()][s.section().index()].then_some(s);
+    let mut edges: Vec<_> = thunks
+        .iter()
+        .filter_map(|pair| {
+            let [function, entry] = pair.targets(objects);
+            Some((Some(function.resolve(&resolve, local)?), entry.resolve(&resolve, local)?))
+        })
+        .collect();
     // An exported function's own export thunk, `EXP+` its ARM64EC
     // spelling, is a root (lld-link's `maybeCreateECExportThunk`).
     for export in exports.iter().filter(|export| !export.is_forwarder() && !export.data && !export.constant) {
@@ -182,30 +240,31 @@ pub fn unfold_distinct_thunks<'a>(
     kept: &[Vec<bool>],
     folds: &mut FxHashMap<InputSectionRef, InputSectionRef>,
 ) -> Result<()> {
-    let (thunks, _) = entry_thunks(objects)?;
-    if thunks.is_empty() || folds.is_empty() {
+    if folds.is_empty() {
         return Ok(());
     }
-    let wanted: rustc_hash::FxHashSet<&[u8]> = thunks.iter().flat_map(|t| [t.function, t.thunk]).collect();
-    let mut defined: FxHashMap<&[u8], InputSectionRef> = FxHashMap::default();
-    for (oi, object) in objects.iter().enumerate() {
-        for symbol in object.symbols.iter().filter(|symbol| symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL) {
-            let name = object.symbol_name(symbol);
-            if let Some(section) = usize::try_from(symbol.section_number).ok().and_then(|n| n.checked_sub(1))
-                && kept[oi].get(section) == Some(&true)
-                && wanted.contains(name)
-            {
-                defined.entry(name).or_insert(InputSectionRef::from_indices_unchecked(oi, section));
-            }
-        }
+    let (thunks, _) = entry_thunks(objects)?;
+    if thunks.is_empty() {
+        return Ok(());
     }
+    let defined = selected_definitions(objects, external_names(objects, &thunks), |oi, si| {
+        kept[oi].get(si).copied().filter(|&keep| keep)
+    });
+    let external = |name: &[u8]| defined.get(name).map(|&(s, value, _)| (s, value));
+    let local = |s: InputSectionRef, value| kept[s.object().index()][s.section().index()].then_some((s, value));
     let mut thunk_of = FxHashMap::default();
-    for thunk in &thunks {
-        if let (Some(&function), Some(&entry)) = (defined.get(thunk.function), defined.get(thunk.thunk)) {
+    for pair in &thunks {
+        let [function, entry] = pair.targets(objects);
+        if let (Some((function, _)), Some(entry)) = (function.resolve(external, local), entry.resolve(external, local))
+        {
             thunk_of.insert(function, entry);
         }
     }
-    let class = |thunk: Option<&InputSectionRef>| thunk.map(|thunk| folds.get(thunk).copied().unwrap_or(*thunk));
+    // Two symbols at different offsets in the same folded section still
+    // denote different entry paths.
+    let class = |thunk: Option<&(InputSectionRef, u32)>| {
+        thunk.map(|&(input, value)| (folds.get(&input).copied().unwrap_or(input), value))
+    };
     let distinct: Vec<InputSectionRef> = (folds.iter())
         .filter(|(folded, representative)| class(thunk_of.get(*folded)) != class(thunk_of.get(*representative)))
         .map(|(&folded, _)| folded)
@@ -223,53 +282,75 @@ pub fn definitions<'a>(
     placements: &[Vec<Placement>],
     names: impl IntoIterator<Item = &'a [u8]>,
 ) -> FxHashMap<&'a [u8], (InputSectionRef, u32, bool)> {
-    let mut wanted: FxHashMap<&[u8], Option<_>> = names.into_iter().map(|n| (n, None)).collect();
-    for (oi, object) in objects.iter().enumerate() {
+    selected_definitions(objects, names, |oi, si| {
+        let p = placements[oi].get(si)?;
+        (!p.discarded() && !p.local_only).then(|| !p.dropped())
+    })
+}
+
+fn selected_definitions<'a>(
+    objects: &'a [CoffObject<'_>],
+    names: impl IntoIterator<Item = &'a [u8]>,
+    selected: impl Fn(usize, usize) -> Option<bool>,
+) -> FxHashMap<&'a [u8], (InputSectionRef, u32, bool)> {
+    let mut wanted: rustc_hash::FxHashSet<_> = names.into_iter().collect();
+    if wanted.is_empty() {
+        return FxHashMap::default();
+    }
+    let mut defined = FxHashMap::default();
+    defined.reserve(wanted.len());
+    'objects: for (oi, object) in objects.iter().enumerate() {
         for symbol in &object.symbols {
-            let Some(section) = usize::try_from(symbol.section_number).ok().and_then(|n| n.checked_sub(1)) else {
-                continue;
-            };
-            if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL
-                || placements[oi].get(section).is_none_or(|p| p.discarded() || p.local_only)
-            {
+            if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
                 continue;
             }
-            if let Some(slot @ None) = wanted.get_mut(object.symbol_name(symbol)) {
-                let live = !placements[oi][section].dropped();
-                *slot = Some((InputSectionRef::from_indices_unchecked(oi, section), symbol.value, live));
+            let si = symbol.section_number as usize - 1;
+            let Some(live) = selected(oi, si) else { continue };
+            let name = object.symbol_name(symbol);
+            if wanted.remove(name) {
+                defined.insert(name, (InputSectionRef::from_indices_unchecked(oi, si), symbol.value, live));
+                if wanted.is_empty() {
+                    break 'objects;
+                }
             }
         }
     }
-    wanted.into_iter().filter_map(|(name, definition)| Some((name, definition?))).collect()
+    defined
 }
 
-/// The functions whose entry thunk's offset goes ahead of them, with that
-/// thunk's name: each live function with a defined thunk. A function, live
-/// or not, must start a COMDAT section, where the offset is padding the
-/// linker adds.
-pub fn padded_functions<'a>(
-    objects: &'a [CoffObject<'a>],
+/// Each live function and the selected section and offset of its entry thunk.
+/// A function, live or not, must start a COMDAT section, where the offset is
+/// padding the linker adds.
+pub fn padded_functions(
+    objects: &[CoffObject<'_>],
     placements: &[Vec<Placement>],
-    thunks: &[EntryThunk<'a>],
-) -> Result<FxHashMap<InputSectionRef, &'a [u8]>> {
-    let names = thunks.iter().flat_map(|thunk| [thunk.function, thunk.thunk]);
-    let defined = definitions(objects, placements, names);
+    thunks: &[EntryThunk],
+) -> Result<FxHashMap<InputSectionRef, (InputSectionRef, u32)>> {
+    let defined = definitions(objects, placements, external_names(objects, thunks));
+    let external = |name: &[u8]| defined.get(name).copied();
+    let local = |input: InputSectionRef, value| {
+        let p = &placements[input.object().index()][input.section().index()];
+        (!p.discarded()).then(|| (input, value, !p.dropped()))
+    };
     let mut padded = FxHashMap::default();
-    for thunk in thunks {
-        let (Some(&(function, value, live)), true) = (defined.get(thunk.function), defined.contains_key(thunk.thunk))
+    for pair in thunks {
+        let [from, to] = pair.targets(objects);
+        let (Some((function, value, live)), Some((entry, offset, _))) =
+            (from.resolve(external, local), to.resolve(external, local))
         else {
             continue;
         };
         let section = &objects[function.object().index()].sections[function.section().index()];
         if section.characteristics & IMAGE_SCN_LNK_COMDAT == 0 || value != 0 {
+            let name = objects[pair.object.index()].symbol_name_at(pair.function);
             bail!(
                 "ARM64EC function `{}` has an entry thunk but does not start a COMDAT section: no room for the \
                  thunk's offset ahead of it",
-                String::from_utf8_lossy(thunk.function)
+                String::from_utf8_lossy(name)
             );
         }
         if live {
-            padded.insert(function, thunk.thunk);
+            padded.insert(function, (entry, offset));
         }
     }
     Ok(padded)

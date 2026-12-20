@@ -19,7 +19,7 @@ pub(super) fn apply<'a>(
     let mut rules = BTreeMap::<&'a [u8], &'a [u8]>::new();
     // COFF processes CLI options, then defaults, then input .drectve records.
     for command_line in [true, false] {
-        if !command_line && defaults != DefaultMerges::None {
+        if !command_line && (defaults != DefaultMerges::None || arm64ec) {
             // lld-link adds each default with parseMerge, which warns when a
             // user rule already sends the section elsewhere.
             let mut default = |from: &'a [u8], to: &'a [u8]| {
@@ -36,10 +36,14 @@ pub(super) fn apply<'a>(
                     );
                 }
             };
-            for from in [b".idata".as_slice(), b".didat", b".edata", b".xdata", b".00cfg"] {
-                default(from, b".rdata");
+            if defaults != DefaultMerges::None {
+                for from in [b".idata".as_slice(), b".didat", b".edata", b".xdata", b".00cfg"] {
+                    default(from, b".rdata");
+                }
+                default(b".bss", b".data");
             }
-            default(b".bss", b".data");
+            // ARM64EC thunks share the EC code range in every driver.
+            // Keep them there before sizing the hybrid code map.
             if arm64ec {
                 default(b".wowthk", b".text");
             }

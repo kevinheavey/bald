@@ -16,9 +16,11 @@ private theorem pe_no_prefix (v : Str) (hit : (classify v).isPe) : startsM v = f
   · subst v; decide +kernel
   by_cases a : v = toStr "arm64pe"
   · subst v; decide +kernel
+  by_cases ec : v = toStr "arm64ecpe"
+  · subst v; decide +kernel
   by_cases t : v = toStr "thumb2pe"
   · subst v; decide +kernel
-  simp [classify, Target.isPe, x, y, a, t] at hit
+  simp [classify, Target.isPe, x, y, a, ec, t] at hit
 
 private theorem direct (o : Origin) (v : Str) (hit : (classify (stripGld o v)).isPe) :
     possible o false v := by

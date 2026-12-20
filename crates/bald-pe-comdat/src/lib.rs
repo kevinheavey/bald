@@ -13,6 +13,7 @@ use bald_coff_types::{
 use rustc_hash::FxHashMap;
 
 mod autortfm;
+pub mod ec;
 
 /// A COMDAT section's role: a selectable leader keyed by its leader symbol, or
 /// a section associated with another (kept iff the parent is kept).
@@ -34,6 +35,10 @@ pub enum Comdat<'a> {
     },
     Associative {
         parent: InputSectionId,
+    },
+    /// An object-local group of ARM64EC thunk unwind records.
+    ThunkUnwind {
+        suffix: &'a [u8],
     },
     /// LLVM private-linkage data: a COMDAT with a local (rather than external)
     /// leader. Its identity is object-local, so it is always independently kept.
@@ -234,6 +239,7 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
     // with it. The suffix index is lazy: rescanning large objects would be
     // quadratic.
     let mut text_sections = None;
+    let mut thunk_suffixes = None;
     for (section, role) in info.iter_mut().enumerate() {
         if o.sections[section].characteristics & IMAGE_SCN_LNK_COMDAT == 0 {
             continue;
@@ -280,6 +286,12 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
         });
         if let Some(&parent) = text_sections.get(suffix) {
             *role = Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(parent) });
+        } else if !gnu_fragment
+            && bald_coff_types::is_arm64ec(o.header.machine)
+            && thunk_suffixes.get_or_insert_with(|| ec::suffixes(o, 0..o.sections.len())).contains(suffix)
+        {
+            // A shared suffix cannot name a single COMDAT parent.
+            *role = Some(Comdat::ThunkUnwind { suffix });
         } else if role.is_none() && gnu_fragment {
             // GNU ld's link-once rule: one section of each name survives.
             *role = Some(Comdat::Leader { key: name, selection: LeaderMode::ANY });

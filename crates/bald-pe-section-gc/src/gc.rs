@@ -1,9 +1,7 @@
 use anyhow::{Context, Result};
 use bald_coff::CoffObject;
-use bald_coff_archive::ShortImport;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_pe_comdat::Comdat;
-use bald_pe_export_request::ExportRequest;
 use bald_pe_write_plan::collect_forced_symbols;
 use bald_pe_write_types::InputSectionRef;
 use bstr::ByteSlice;
@@ -21,10 +19,10 @@ pub struct GcOptions<'a> {
     pub msvc_weak: bool,
     pub retain_mingw_personalities: bool,
     /// Parsed exports with targets resolved to COFF spellings.
-    pub exports: &'a [ExportRequest],
+    pub exports: &'a [bald_pe_export_request::ExportRequest],
     pub export_all: bool,
     pub filter: bald_pe_auto_export::filter::AutoExportFilter<'a>,
-    pub imports: &'a [ShortImport],
+    pub imports: &'a [bald_coff_archive::ShortImport],
     /// The name table the objects' name IDs refer to, if any.
     pub names: bald_coff::Names<'a>,
     /// An ARM64EC image: a live function keeps its entry thunk live.
@@ -441,11 +439,13 @@ pub fn retain_reachable<'a>(
         }
     }
     phase("pe-gc-roots");
-    // An ARM64EC function keeps its entry thunk live (lld-link's markLive).
     let thunk_edges = if options.arm64ec {
         let imports: Vec<_> =
             options.imports.iter().map(|import| (import.name.as_slice(), import.import_type)).collect();
-        bald_pe_arm64ec_thunks::edges(objects, (&imports, options.exports), |name| bindings.resolve(name))?
+        let mut edges =
+            bald_pe_arm64ec_thunks::edges(objects, kept, (&imports, options.exports), |name| bindings.resolve(name))?;
+        bald_pe_comdat::ec::add_unwind_edges(objects, roles, kept, &mut edges);
+        edges
     } else {
         Vec::new()
     };
@@ -541,9 +541,9 @@ pub fn retain_reachable<'a>(
                 }
             }
         }
-        for &(function, thunk) in &thunk_edges {
-            if function.is_none_or(|function| live[function.object().index()][function.section().index()]) {
-                enqueue(thunk, &mut live, &mut work);
+        for &(source, target) in &thunk_edges {
+            if source.is_none_or(|s| live[s.object().index()][s.section().index()]) {
+                enqueue(target, &mut live, &mut work);
             }
         }
         if work.is_empty() {

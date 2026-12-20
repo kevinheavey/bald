@@ -801,7 +801,7 @@ int entry(void){
 
 /// `clang --target=aarch64-w64-mingw32 -fuse-ld=lld` passes ld.lld's
 /// `-m arm64pe`: a GNU-style ARM64 link, whose long options also take one
-/// dash. ld.lld's other MinGW emulations name targets Bald does not link.
+/// dash.
 #[test]
 fn ld_lld_arm64pe_emulation_links_arm64_mingw() {
     let Some(t) = P::with_tools() else { return };
@@ -815,9 +815,7 @@ fn ld_lld_arm64pe_emulation_links_arm64_mingw() {
         .arg(&object));
     assert!(header_field(&image, "Machine").contains("ARM64"));
     assert_eq!(header_field(&image, "SizeOfHeapReserve"), "2097152");
-    for (emulation, message) in
-        [("thumb2pe", "32-bit ARM (Thumb-2) PE"), ("arm64ecpe", "ARM64EC or ARM64X"), ("arm64xpe", "ARM64EC or ARM64X")]
-    {
+    for (emulation, message) in [("thumb2pe", "32-bit ARM (Thumb-2) PE"), ("arm64xpe", "ARM64X")] {
         let error = run_err(
             Command::new(bald_executable())
                 .args(["--no-fork", "-m", emulation, "-o"])
@@ -825,6 +823,158 @@ fn ld_lld_arm64pe_emulation_links_arm64_mingw() {
                 .arg(&object),
         );
         assert!(error.contains(message), "{emulation}: {error}");
+    }
+}
+
+/// Clang targets arm64ec-w64-mingw32 via the MinGW driver. Its EC code
+/// and x64 data must share an AMD64 image, including a cross-machine VA.
+#[test]
+fn ld_lld_arm64ecpe_emulation_links_mixed_mingw_inputs() {
+    let Some(t) = P::with_tools() else { return };
+    let ec =
+        t.assemble("ec", "arm64ec-windows", ".text\n.globl entry\nentry: mov w0, #42\nret\n.data\n.quad x64_data\n");
+    let x64 = t.assemble("x64", "x86_64-windows", ".data\n.globl x64_data\nx64_data: .long 1234\n");
+    for (name, flags) in [("ld.lld", &["-m", "arm64ecpe"][..]), ("arm64ec-w64-mingw32-ld", &[])] {
+        let exe = t.path(&format!("mixed-{name}.exe"));
+        let driver = bald_test_support_base::bald_as(t.dir.path(), name);
+        run(Command::new(driver)
+            .arg("--no-fork")
+            .args(flags)
+            .args(["--heap", "0x200000", "-e", "entry", "-o"])
+            .arg(&exe)
+            .arg(&ec)
+            .arg(&x64));
+
+        assert!(header_field(&exe, "Machine").contains("AMD64"));
+        assert_eq!(header_field(&exe, "SizeOfHeapReserve"), "2097152");
+        // Windows enters the x64 thunk. Its redirection record names the EC implementation.
+        let entry = hex(&header_field(&exe, "AddressOfEntryPoint"));
+        assert_eq!(entry, pe_section(&exe, b".hexpthk").0);
+        let redirections = pe_section_bytes(&exe, b".a64xrm");
+        assert_eq!(u64::from(Le::get_at::<u32>(&redirections, 0)), entry);
+        let body = u64::from(Le::get_at::<u32>(&redirections, 4));
+        assert_eq!(read_at_rva(&exe, body, 8), [0x40, 0x05, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6]);
+        let base = hex(&header_field(&exe, "ImageBase"));
+        let (_, pointer) = first_pointer_in(&exe, b".data", base..base + 0x100000);
+        assert_eq!(read_at_rva(&exe, pointer - base, 4), 1234_u32.to_le_bytes());
+        assert!(readobj(&["--coff-basereloc"], &exe).contains("DIR64"));
+    }
+}
+
+/// MinGW writes one pair of unwind fragments per object for all the
+/// identically named .wowthk$aa sections, each with its own COMDAT key.
+#[test]
+fn arm64ecpe_keeps_each_objects_thunk_unwind_table() {
+    let Some(t) = P::with_tools() else { return };
+    let thunk = |name: &str, value: u8, frame: u8| {
+        format!(
+            r#"
+            .section .wowthk$aa,"xr",discard,{name}
+            .globl {name}
+            .seh_proc {name}
+        {name}:
+            stp x19,x20,[sp,#-{frame}]!
+            .seh_save_regp_x x19,{frame}
+            .seh_endprologue
+            mov w0,#{value}
+            ldp x19,x20,[sp],#{frame}
+            ret
+            .seh_endproc
+            "#
+        )
+    };
+    let triple = "arm64ec-w64-windows-gnu";
+    let start = ".text\n.globl entry\nentry: bl first\nb second\n";
+    let first = t.assemble("first", triple, &format!("{start}{}", thunk("first", 42, 16)));
+    let second = t.assemble("second", triple, &(thunk("second", 43, 32) + &thunk("first", 44, 16)));
+    let duplicate = t.assemble("duplicate", triple, &thunk("second", 45, 16));
+    for driver in ["ld.lld", "arm64ec-w64-mingw32-ld"] {
+        let linker = bald_test_support_base::bald_as(t.dir.path(), driver);
+        for gc in ["--gc-sections", "--no-gc-sections"] {
+            let image = t.path(&format!("thunks-{driver}{gc}.exe"));
+            run(Command::new(&linker)
+                .args(["--no-fork", "-m", "arm64ecpe", "-e", "entry", gc, "-o"])
+                .arg(&image)
+                .arg(&first)
+                .arg(&second)
+                .arg(&duplicate));
+            let pdata = pe_section_bytes(&image, b".pdata");
+            // The second input has a partial loss, the third loses its whole table.
+            assert_eq!(pdata.len(), 3 * 8, "{driver} {gc}");
+            let mut live = Vec::new();
+            for record in pdata.as_chunks::<8>().0 {
+                let begin = u64::from(Le::get_at::<u32>(record, 0));
+                if begin != 0 {
+                    let unwind = u64::from(Le::get_at::<u32>(record, 4));
+                    let code = read_at_rva(&image, begin, 16);
+                    let data = read_at_rva(&image, unwind, 5);
+                    assert_eq!(&data[..4], &[4, 0, 0, 8]);
+                    live.push((Le::get_at::<u32>(&code, 0), Le::get_at::<u32>(&code, 4), data[4]));
+                }
+            }
+            assert_eq!(live, [(0xa9bf53f3, 0x52800540, 0x22), (0xa9be53f3, 0x52800560, 0x24)], "{driver} {gc}");
+        }
+    }
+}
+
+/// The hybrid map indexes local COFF symbols too. Two objects can spell
+/// both functions and both thunks alike but require distinct entry paths.
+#[test]
+fn arm64ec_local_entry_thunks_survive_gc_and_prevent_incorrect_icf() {
+    let Some(t) = P::with_tools() else { return };
+    let triple = "arm64ec-w64-windows-gnu";
+    let start = t.assemble("start", triple, ".text\n.globl entry\nentry: ret\n");
+    let local = |file: &str, thunks: &str| {
+        t.assemble(
+            file,
+            triple,
+            &format!(
+                r#"
+            .section .text$private,"xr",discard,private
+        private:
+            mov w0,#42
+            ret
+            .section .wowthk$aa,"xr",discard,base
+        base:
+            {thunks}
+            .section .hybmp$x,"yi"
+            .symidx private
+            .symidx local_thunk
+            .word 1
+            .data
+            .rva private
+        "#
+            ),
+        )
+    };
+    let code = "local_thunk: mov w0,#45\nret\nmov w0,#46\nret";
+    let first = local("local1", code);
+    let second = local("local2", "local_thunk: mov w0,#47\nret");
+    let identical = local("local3", code);
+    // The thunk sections can fold even when the two entry offsets differ.
+    let offset = local("local4", "mov w0,#45\nret\nlocal_thunk: mov w0,#46\nret");
+    let driver = bald_test_support_base::bald_as(t.dir.path(), "ld.lld");
+    for (other, second_move, folded) in
+        [(&second, 0x528005e0, false), (&identical, 0x528005a0, true), (&offset, 0x528005c0, false)]
+    {
+        let exe = t.path("local.exe");
+        run(Command::new(&driver)
+            .args(["--no-fork", "-m", "arm64ecpe", "-e", "entry", "--gc-sections", "--icf=all", "-o"])
+            .arg(&exe)
+            .arg(&start)
+            .arg(&first)
+            .arg(other));
+        let data = pe_section_bytes(&exe, b".data");
+        let body = |i| u64::from(Le::get_at::<u32>(&data, i));
+        assert_eq!(body(0) == body(4), folded);
+        for (function, expected) in [(body(0), 0x528005a0), (body(4), second_move)] {
+            let prefix = read_at_rva(&exe, function - 4, 8);
+            assert_eq!(Le::get_at::<u32>(&prefix, 4), 0x52800540);
+            let delta = Le::get_at::<u32>(&prefix, 0);
+            assert_eq!(delta & 3, 1);
+            let thunk = function.wrapping_add_signed(i64::from(delta as i32) - 1);
+            assert_eq!(Le::get_at::<u32>(&read_at_rva(&exe, thunk, 4), 0), expected);
+        }
     }
 }
 

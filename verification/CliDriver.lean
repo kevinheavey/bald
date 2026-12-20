@@ -57,7 +57,7 @@ def target (gnu : Bool) (name : String) : Target :=
   match (if gnu && name.startsWith "gld" then (name.drop 3).toString else name) with
   | "i386pe" => .pe32
   | "i386pep" => .pe64
-  | "arm64pe" | "thumb2pe" => .pe
+  | "arm64pe" | "arm64ecpe" | "thumb2pe" => .pe
   | _ => .other
 
 def fallback (front : Bool) (env : Option String) : Target :=

@@ -441,11 +441,7 @@ fn entry_thunks(
 ) -> Result<Vec<(InputSectionRef, (InputSectionRef, u32))>> {
     let (thunks, _) = bald_pe_arm64ec_thunks::entry_thunks(objects)?;
     let padded = bald_pe_arm64ec_thunks::padded_functions(objects, &prepared.placements, &thunks)?;
-    let defined = bald_pe_arm64ec_thunks::definitions(objects, &prepared.placements, padded.values().copied());
-    let mut functions: Vec<_> = padded
-        .into_iter()
-        .filter_map(|(function, thunk)| defined.get(thunk).map(|&(at, value, _)| (function, (at, value))))
-        .collect();
+    let mut functions: Vec<_> = padded.into_iter().collect();
     functions.sort_unstable();
     Ok(functions)
 }

@@ -52,12 +52,12 @@ def driver_cases():
     yield ()
     for size in range(1, 4):
         yield from product(words, repeat=size)
-    names = ("i386pe", "i386pep", "gldi386pe", "arm64pe", "thumb2pe", "elf_x86_64")
+    names = ("i386pe", "i386pep", "gldi386pe", "arm64pe", "arm64ecpe", "thumb2pe", "elf_x86_64")
     for a, b in product(names, repeat=2):
         yield ("-m", a, "-m", b)
         yield ("-m", a, "-o", "-m", b)
         yield ("-m", a, "--", "-m", b)
-    for name in ("gldi386pe", "gldi386pep", "gldarm64pe", "gldthumb2pe", "gldgldi386pep", "gld"):
+    for name in ("gldi386pe", "gldi386pep", "gldarm64pe", "gldarm64ecpe", "gldthumb2pe", "gldgldi386pep", "gld"):
         for group in (("-m", name), ("-m" + name,)):
             yield group
             yield ("-o", *group)

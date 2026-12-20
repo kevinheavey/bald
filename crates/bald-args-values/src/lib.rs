@@ -570,6 +570,7 @@ pub fn emulation(name: &str) -> Result<Emulation> {
             "i386pe" => Some(0x014c),
             "i386pep" => Some(0x8664),
             "arm64pe" => Some(0xaa64),
+            "arm64ecpe" => Some(0xa641),
             _ => None,
         },
     })
@@ -577,11 +578,9 @@ pub fn emulation(name: &str) -> Result<Emulation> {
 
 pub fn check_emulation(emu: &str) -> Result<Option<bald_elf_types::Arch>> {
     match emu {
-        "i386pep" | "i386pe" | "arm64pe" => Ok(None),
+        "i386pep" | "i386pe" | "arm64pe" | "arm64ecpe" => Ok(None),
         "thumb2pe" => Err(literal("unsupported emulation thumb2pe: Bald does not link 32-bit ARM (Thumb-2) PE images")),
-        "arm64ecpe" | "arm64xpe" => {
-            Err(msg(format!("unsupported emulation {emu}: Bald does not link ARM64EC or ARM64X PE images")))
-        }
+        "arm64xpe" => Err(literal("unsupported emulation arm64xpe: Bald does not link ARM64X PE images")),
         other => match bald_elf_types::Arch::from_emulation(other) {
             Some(target) => Ok(Some(target)),
             None => Err(msg(format!(

@@ -109,6 +109,7 @@ pub fn key<const CONTENTS: bool>(
                     key.word(parent.index() as u64);
                 }
                 Some(Comdat::Unique) => key.word(4),
+                Some(Comdat::ThunkUnwind { .. }) => key.word(7),
                 Some(Comdat::LocalOnly { key: name }) => {
                     key.word(5);
                     name_field(&mut key, name);

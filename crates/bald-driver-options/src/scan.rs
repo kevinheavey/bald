@@ -403,12 +403,13 @@ pub fn program_machine(program: Option<&std::ffi::OsStr>) -> Option<u16> {
         "i386" | "i486" | "i586" | "i686" => 0x14c,
         "x86_64" | "amd64" => 0x8664,
         "aarch64" | "arm64" => 0xaa64,
+        "arm64ec" => 0xa641,
         _ => return None,
     })
 }
 
 pub fn pe_emulation(name: &str) -> bool {
-    matches!(name, "i386pep" | "i386pe" | "arm64pe" | "thumb2pe")
+    matches!(name, "i386pep" | "i386pe" | "arm64pe" | "arm64ecpe" | "thumb2pe")
 }
 
 fn driver(program: Option<&OsStr>, args: &[&str], pe_frontend: bool) -> Driver {

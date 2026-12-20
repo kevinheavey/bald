@@ -445,6 +445,9 @@ fn resolve_comdat_associations(object: &CoffObject<'_>, roles: &[Option<Comdat<'
             *keep = false;
         }
     }
+    if bald_coff_types::is_arm64ec(object.header.machine) {
+        bald_pe_comdat::ec::select_unwind(object, roles, kept);
+    }
     // Most associations point directly to leaders. Allocate traversal state
     // only for chains, and walk those iteratively so valid bigobj inputs do
     // not exhaust a worker's stack.
@@ -483,4 +486,3 @@ fn resolve_comdat_associations(object: &CoffObject<'_>, roles: &[Option<Comdat<'
     }
     Ok(())
 }
-
