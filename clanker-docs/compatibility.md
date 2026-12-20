@@ -41,6 +41,13 @@ reference linkers and known limitations.
 
 ### Core linking
 
+- GNU `-t` and `--trace` list implicit linker scripts when they open.
+  For instance, a `-lc` that finds a `libc.so` script lists the script
+  before the shared library and archive in its `GROUP`. With a layout
+  script, the script can appear earlier than the inputs it names.
+  Explicit `-T` files and `INCLUDE` fragments have no separate trace line.
+  LLD mode omits the script names. If input expansion itself fails,
+  Bald can omit the partial trace GNU prints before the error.
 - LLD checks the machine, ELF class and byte order of archive members
   and `--start-lib` inputs even when nothing extracts them. This includes
   LLVM bitcode with a readable target triple. A multilib build passing a

@@ -45,6 +45,8 @@ pub struct ExtractionReports<'a> {
     pub map: bool,
     /// How many times `-t` was given.
     pub trace: u8,
+    /// The flag is set for shared libraries and implicit scripts, which
+    /// appear in the trace independently of archive extraction.
     pub trace_inputs: &'a [(Source<'a>, bool)],
     pub lld: bool,
     /// An entry root not also explicitly forced undefined.
@@ -187,7 +189,7 @@ pub fn write_extraction_reports<'a>(
             let opened: Vec<_> = reports
                 .trace_inputs
                 .iter()
-                .map(|(source, dso)| *dso || selected.contains(&source.buffer_key()))
+                .map(|(source, always)| *always || selected.contains(&source.buffer_key()))
                 .collect();
             out.write_all(&render_trace(reports.trace, reports.lld, &opened, &|id| {
                 reports.trace_inputs[id.index()].0

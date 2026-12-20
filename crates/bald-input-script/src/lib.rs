@@ -89,6 +89,36 @@ impl ImplicitScript {
             || self.command_fragment.is_some()
     }
 }
+
+/// GNU -t names an implicit script when it is opened, including an empty
+/// script. INCLUDE is part of the containing script. A -T file contributes
+/// only the inputs it names. Use the already expanded paths and boundaries
+/// so the trace needs no second path search or input reads.
+pub fn trace_names<'a>(
+    scripts: &'a [ImplicitScript],
+    deferred_start: usize,
+    positions: &[u32],
+) -> Vec<(usize, &'a str)> {
+    let mut previous = None;
+    let mut names = Vec::new();
+    for (index, script) in scripts.iter().enumerate() {
+        if script.path.is_empty() || script.applied_fragment {
+            continue;
+        }
+        let pos = script.position;
+        // A layout script is opened at its argument, but its INPUTs
+        // are opened after the ordinary arguments. The first script in
+        // each deferred group is the top-level script.
+        let deferred = index >= deferred_start;
+        let outer = deferred && previous.replace(pos) != Some(pos);
+        let at = if outer { positions[pos.0] as usize } else { script.load_position.0 };
+        names.push(((at, deferred && !outer, pos), script.path.as_str()));
+    }
+    // At the same boundary, keep nested scripts in their opening order.
+    names.sort_by_key(|&(key, _)| key);
+    names.into_iter().map(|((at, _, _), name)| (at, name)).collect()
+}
+
 /// Parse possible linker-script text, including scripts without directives.
 /// Return None for data that cannot be a script.
 /// Syntax errors stay errors so their precise diagnostics are not replaced

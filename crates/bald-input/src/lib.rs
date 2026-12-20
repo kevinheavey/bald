@@ -400,6 +400,7 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
         g.place(storage, &mut ranks[index], &mut renumber, &mut out, &mut scripts)?;
         group_ends.after(inputs[index].group, before, out.len());
     }
+    let deferred_start = scripts.len();
     for (index, opening, g) in deferred {
         let before = out.len();
         g.place(storage, &mut ranks[index], &mut renumber, &mut out, &mut scripts)?;
@@ -413,7 +414,7 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
         anyhow::ensure!(formats.peek().is_none(), "script format event exceeds input list");
     }
     group_ends.assign(inputs, &mut scripts);
-    input_context.record_trace_inputs(&out);
+    input_context.record_trace_inputs(&out, || bald_input_script::trace_names(&scripts, deferred_start, &ranks));
     let dedup_bytes = if literal_bindings.is_some() { 0 } else { object_bytes };
     let removed =
         bald_input_expansion_group::deduplicate(input_context.lld(), &mut out, dedup_bytes, &mut ranks, &mut scripts);

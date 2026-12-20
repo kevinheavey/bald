@@ -676,6 +676,39 @@ fn trace_names_inputs_and_extracted_members() {
 }
 
 #[test]
+fn trace_names_implicit_scripts_at_their_openings() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.obj("main.s", ".text\n.globl _start\n_start: call bar\n", &[]);
+    t.obj("bar.s", ".text\n.globl bar\nbar: ret\n", &[]);
+    t.obj("end.s", ".data\n.byte 1\n", &[]);
+    t.write("libscript.so", "GROUP ( bar.o )\n");
+    t.write("wrapper.ld", "INPUT ( -lscript )\n");
+    t.write("include.ld", "INCLUDE wrapper.ld\n");
+    t.write("empty.ld", "/* No raw units. */\n");
+    t.write("layout.ld", "SECTIONS { .text : { *(.text) } } INPUT ( -lscript )\n");
+    let trace = |mut command: Command, args: &[&str], expected: &str| {
+        let out = command
+            .current_dir(t.dir.path())
+            .args(["--no-fork", "-t", "-L.", "main.o"])
+            .args(args)
+            .args(["-o", "out"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "{args:?}");
+    };
+    trace(bald_ld(), &["-lscript"], "main.o\n./libscript.so\n./bar.o\n");
+    trace(bald_ld(), &["wrapper.ld", "empty.ld"], "main.o\nwrapper.ld\n./libscript.so\n./bar.o\nempty.ld\n");
+    trace(bald_ld(), &["include.ld"], "main.o\ninclude.ld\n./libscript.so\n./bar.o\n");
+    trace(bald_ld(), &["-T", "wrapper.ld", "end.o"], "main.o\n./libscript.so\n./bar.o\nend.o\n");
+    // GNU opens the layout script in argument order, but defers its inputs.
+    trace(bald_ld(), &["layout.ld", "end.o"], "main.o\nlayout.ld\nend.o\n./libscript.so\n./bar.o\n");
+    trace(bald_ld(), &["layout.ld", "empty.ld"], "main.o\nlayout.ld\nempty.ld\n./libscript.so\n./bar.o\n");
+    let lld = Command::new(bald_test_support_base::bald_as(t.dir.path(), "ld.lld"));
+    trace(lld, &["wrapper.ld", "empty.ld"], "main.o\n./bar.o\n");
+}
+
+#[test]
 fn archive_circular_deps_without_groups() {
     // memberA needs memberB and vice versa, split across two archives listed
     // once each. GNU ld needs --start-group for this; the fixpoint doesn't.

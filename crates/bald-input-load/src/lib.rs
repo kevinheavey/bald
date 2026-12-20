@@ -143,12 +143,23 @@ impl<'a> InputContext<'a> {
         self.trace_inputs = enabled.then(Box::default);
         self
     }
-    pub fn record_trace_inputs(&self, units: &[bald_input_types::RawInput<'a>]) {
+    pub fn record_trace_inputs<'s>(
+        &self,
+        units: &[bald_input_types::RawInput<'a>],
+        scripts: impl FnOnce() -> Vec<(usize, &'s str)>,
+    ) {
         let Some(trace) = &self.trace_inputs else {
             return;
         };
-        let mut traced = Vec::with_capacity(units.len());
-        for unit in units {
+        let scripts = if self.lld() { Vec::new() } else { scripts() };
+        let mut traced = Vec::with_capacity(units.len() + scripts.len());
+        let mut openings = scripts.into_iter().peekable();
+        for index in 0..=units.len() {
+            while let Some((_, name)) = openings.next_if(|&(at, _)| at == index) {
+                let path = self.storage.retain(name.to_owned()).as_str();
+                traced.push((bald_input_origin::Source::from(path), true));
+            }
+            let Some(unit) = units.get(index) else { break };
             use bald_input_types::RawInput;
             let source = match unit {
                 RawInput::Object(object) => object.origin.source(object.name),
