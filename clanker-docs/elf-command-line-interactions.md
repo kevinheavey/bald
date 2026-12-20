@@ -692,7 +692,11 @@ The probe never opens an object or invokes a linker.
 * [CliGroups](../verification/CliGroups.lean) proves lossless partition,
   exact restart and truncation for an arbitrary arity function with one
   word of lookahead. It distinguishes a visible separator from an owned
-  one. It assumes the arity table, including optional operand rules.
+  one. Replacing the values of a visible option preserves every option
+  head if the arity function consumes exactly the proposed values in
+  each version. The two value lists need not have the same length.
+  The unchanged head matters because a preceding option may inspect
+  it. The proof assumes the arity table, including optional operand rules.
 * [CliDriver](../verification/CliDriver.lean) specifies the grammar,
   target and semantic switches independently. Its shared selector fragment
   covers separate `-m`, canonical joined GNU emulations, `-o`, `-L`,
@@ -764,11 +768,13 @@ The probe never opens an object or invokes a linker.
 * [The replay](../verification/cli_replay.py) compares output kind and
   name, ordered library names including duplicates, static search,
   whole-archive, as-needed and copy-needed at every library, unresolved preferences
-  and diagnostic decisions, or the first error line. Its 42,780 parser
+  and diagnostic decisions, or the first error line. Its 43,484 parser
   calls include all output histories through five switches, all triples
   of mode and policy switches, all triples of mode, scope and positional
   switches both nested and interleaved with inputs, and separate operand
-  boundaries. The tab-separated fixtures have no embedded tabs or newlines.
+  boundaries. The 704 separator and operand tests put conflicting mode
+  switches around `--`, `-l` and `-o`. The tab-separated fixtures have no
+  embedded tabs or newlines.
 * [CliResponse](../verification/CliResponse.lean) proves that both
   canonical writer formats preserve an arbitrary list of byte strings.
   Reading one argument preserves the entire remaining byte stream.
@@ -864,6 +870,15 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   [Mode history](../verification/aeneas/CliModeRefines.lean) composes the
   ELF constructor, selector and resolver for arbitrary lists of output
   requests. It includes exact conflicts and whether shared was ever seen.
+  [Visible output modes](../verification/aeneas/CliVisibleModes.lean)
+  connects the extracted option iterator, classifier, selector and
+  resolver. For any prefix ending at a group boundary, replacing the
+  values as above preserves both the output kind and the first mode
+  error. Changing the tail after a visible `--` is also immaterial to
+  this scan. The proof supplies the dispatch from normalized heads to
+  the selector. It assumes the heads reach this handler. The native
+  replay checks the parser’s separate treatment of `--`. GNU stops,
+  while ELF LLD rejects it before resolving pending mode conflicts.
 * [Input state](../verification/aeneas/CliInputsRefines.lean) checks the
   saved fields, successful and empty pops, and the record actually built
   for each input, including group and lazy flags. Pushing requires room

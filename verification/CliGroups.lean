@@ -118,4 +118,64 @@ theorem resume (arity : Arity) (ws : List String) (start i : Nat)
     · have done : xs.length ≤ n := by omega
       rw [Nat.min_eq_right done, List.drop_eq_nil_of_le done, List.drop_nil, List.drop_eq_nil_of_le (by omega)]
 
+/-- Changing the suffix at a group boundary cannot alter earlier groups if
+its first word stays put. The preceding option may look ahead one word. -/
+theorem same_heads (arity : Arity) (pre : List String) (x : String) (a b : List String) (start : Nat)
+    (boundary : start + pre.length ∈ cuts start (split arity (pre ++ x :: a)).options)
+    (same : (split arity (x :: a)).options.map Group.head =
+      (split arity (x :: b)).options.map Group.head) :
+    (split arity (pre ++ x :: a)).options.map Group.head =
+      (split arity (pre ++ x :: b)).options.map Group.head := by
+  match pre with
+  | [] => exact same
+  | y :: ys =>
+    simp only [List.cons_append, List.length_cons] at boundary ⊢
+    by_cases last : y = "--"
+    · subst y
+      rw [stop, stop]
+    let n := arity y (ys ++ x :: a).head?
+    have look : arity y (ys ++ x :: b).head? = n := by cases ys <;> rfl
+    rw [split, ite_eq_right last] at boundary
+    simp only [cuts, List.length_take, List.mem_cons] at boundary
+    have tail := boundary.resolve_left (by omega)
+    have lo := minimum _ _ _ tail
+    simp only [List.length_append, List.length_cons] at lo
+    have enough : n ≤ ys.length := by unfold n; omega
+    have len : min n (ys ++ x :: a).length = n :=
+      Nat.min_eq_left (by simp only [List.length_append]; omega)
+    have next : start + 1 + n + (ys.drop n).length = start + (ys.length + 1) := by
+      rw [List.length_drop]
+      omega
+    have cut : start + 1 + n + (ys.drop n).length ∈
+        cuts (start + 1 + n) (split arity (ys.drop n ++ x :: a)).options := by
+      rw [len] at tail
+      rw [next, ← List.drop_append_of_le_length enough]
+      exact tail
+    conv => lhs; rw [split, ite_eq_right last]
+    conv => rhs; rw [split, ite_eq_right last]
+    simp only [look, List.map_cons, List.cons.injEq, true_and]
+    rw [List.drop_append_of_le_length enough, List.drop_append_of_le_length enough]
+    exact same_heads arity (ys.drop n) x a b (start + 1 + n) cut same
+termination_by pre.length
+decreasing_by simp; omega
+
+/-- Values may be option names or separators. For lookahead-sensitive
+options the replacement must still be consumed by the same head. -/
+theorem change_values (arity : Arity) (pre : List String) (x : String) (a b rest : List String)
+    (boundary : pre.length ∈ cuts 0 (split arity (pre ++ x :: (a ++ rest))).options)
+    (head : x ≠ "--") (left : arity x (a ++ rest).head? = a.length)
+    (right : arity x (b ++ rest).head? = b.length) :
+    (split arity (pre ++ x :: (a ++ rest))).options.map Group.head =
+      (split arity (pre ++ x :: (b ++ rest))).options.map Group.head := by
+  apply same_heads arity pre x _ _ 0 (by simpa)
+  rw [owned arity x a rest head left, owned arity x b rest head right]
+  rfl
+
+theorem after_stop (arity : Arity) (pre a b : List String)
+    (boundary : pre.length ∈ cuts 0 (split arity (pre ++ "--" :: a)).options) :
+    (split arity (pre ++ "--" :: a)).options.map Group.head =
+      (split arity (pre ++ "--" :: b)).options.map Group.head := by
+  apply same_heads arity pre "--" _ _ 0 (by simpa)
+  rw [stop, stop]
+
 end CliGroups

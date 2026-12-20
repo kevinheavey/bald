@@ -1,0 +1,145 @@
+import CliStartupRefines
+import CliModeRefines
+import CliSwitchRefines
+
+open Aeneas Aeneas.Std Result bald_driver_options bald_args_output_mode
+open CliStartup CliDriver.Extracted CliMode CliMode.Extracted
+open bald_args_spelling.link_mode
+
+/-! Compose the option iterator, canonical link-mode classifier and ELF selector.
+The projection assumes normalized heads reach the mode handler. It observes
+only output-kind decisions, including their exact first error. -/
+namespace CliVisibleModes
+open bald_args_output_mode.bald_args_elf
+
+def request : LinkMode → Option Kind
+  | .Pie => some .pie
+  | .Executable => some .exe
+  | .Shared _ => some .shared
+  | .Relocatable _ => some .reloc
+  | .Archive | .Dynamic | .Static => none
+
+/-- Output-kind meaning for each spelling, independently of the Rust tags.
+Search-only flags have no output request. -/
+def modes : List (Str × Option Kind) :=
+  [(toStr "-static", none), (toStr "--static", none),
+   (toStr "-Bstatic", none), (toStr "-dn", none), (toStr "-non_shared", none),
+   (toStr "-Bdynamic", none), (toStr "-dy", none), (toStr "-call_shared", none),
+   (toStr "-pie", some .pie), (toStr "--pic-executable", some .pie),
+   (toStr "-no-pie", some .exe), (toStr "--no-pie", some .exe),
+   (toStr "-nopie", some .exe), (toStr "--nopie", some .exe),
+   (toStr "-shared", some .shared), (toStr "--shared", some .shared),
+   (toStr "-Bshareable", some .shared), (toStr "--dll", some .shared),
+   (toStr "-r", some .reloc), (toStr "--relocatable", some .reloc),
+   (toStr "-i", some .reloc), (toStr "-Ur", some .reloc)]
+
+def lookup (w : Str) : List (Str × Option Kind) → Option Kind
+  | [] => none
+  | (key, k) :: rest => if w = key then k else lookup w rest
+
+def reference (x : String) := lookup (word x) modes
+
+theorem projection (x : String) :
+    (CliSwitch.Extracted.lookup (word x) CliSwitch.Extracted.catalogue).bind request = reference x := by
+  have aux (entries : List (Str × LinkMode)) :
+      (CliSwitch.Extracted.lookup (word x) entries).bind request =
+        lookup (word x) (entries.map fun e => (e.1, request e.2)) := by
+    induction entries with
+    | nil => rfl
+    | cons pair rest ih =>
+      rcases pair with ⟨key, tag⟩
+      by_cases h : word x = key <;> simp [CliSwitch.Extracted.lookup, lookup, ih, h]
+  exact aux _
+
+abbrev Answer := core.result.Result OutputKind Str
+
+def consume (s : OutputMode) : List (Str × List Str) → Result Answer
+  | [] => s.resolve false
+  | (w, _) :: rest => do
+    let tag ← LinkMode.parse w
+    match tag.bind request with
+    | none => consume s rest
+    | some k =>
+      let (outcome, next) ← s.select (kind k) false
+      match outcome with
+      | .Err e => ok (.Err e)
+      | .Ok () => consume next rest
+
+theorem visible (s : OutputMode) (gs : List CliGroups.Group) :
+    consume s (gs.map (encoded word)) =
+      applyAll s ((gs.map CliGroups.Group.head).filterMap reference) := by
+  induction gs generalizing s with
+  | nil => rfl
+  | cons g gs ih =>
+    simp only [List.map_cons, encoded, consume, CliSwitch.Extracted.classify, bind_ok,
+      List.filterMap_cons, projection]
+    cases reference g.head with
+    | none => exact ih s
+    | some k => simp only [applyAll, ih]; rfl
+
+def grammar (lld : Bool) : Driver := if lld then .Elf else .Gnu
+
+def read (table : Table) (lld : Bool) (args : Slice Str) : Result Answer :=
+  let _ : scan.Arity Unit := ⟨fun d w v => ok (table d w v)⟩
+  do
+    let opts ← scan.Options.new args (grammar lld)
+    let groups ← collect opts (args.val.length + 1)
+    let s ← OutputMode.new lld
+    consume s groups
+
+def heads (table : Table) (lld : Bool) (ws : List String) :=
+  (CliGroups.split (width table (grammar lld)) ws).options.map CliGroups.Group.head
+
+/-- All words are represented using CliStartup.word. For UTF-8 strings up
+to the extraction bound this is the exact byte representation. -/
+theorem decision (table : Table) (lld : Bool) (ws : List String)
+    (fits : ws.length ≤ Std.Usize.max) :
+    let ks := (heads table lld ws).filterMap reference
+    read table lld (argsOf ws fits) =
+      ok (match firstConflict lld [] ks with
+        | some e => .Err (message e)
+        | none => resolved (finish (describe lld ks.reverse))) := by
+  let _ : scan.Arity Unit := ⟨fun d w v => ok (table d w v)⟩
+  let d := grammar lld
+  let args := argsOf ws fits
+  have scanAll := CliDriver.Extracted.partition word (width table d) separator d
+    (fun x y => ⟨table d (word x) (y.map word), rfl, rfl⟩)
+    ws ⟨args, 0#usize, d⟩ (args.val.length + 1) rfl (by simp [args, argsOf])
+      (by simp [args, argsOf])
+  simp only [read, start, bind_ok]
+  rw [scanAll, bind_ok]
+  simp only [visible]
+  exact CliMode.Extracted.from_requests lld ((heads table lld ws).filterMap reference)
+
+theorem same (table : Table) (lld : Bool) (ws vs : List String)
+    (left : ws.length ≤ Std.Usize.max) (right : vs.length ≤ Std.Usize.max)
+    (h : heads table lld ws = heads table lld vs) :
+    read table lld (argsOf ws left) = read table lld (argsOf vs right) := by
+  rw [decision, decision, h]
+
+/-- At any visible head, replace its whole value list. An optional
+operand may even appear or disappear if both arity checks agree. -/
+theorem values (table : Table) (lld : Bool) (pre : List String) (x : String) (a b rest : List String)
+    (left : (pre ++ x :: (a ++ rest)).length ≤ Std.Usize.max)
+    (right : (pre ++ x :: (b ++ rest)).length ≤ Std.Usize.max)
+    (boundary : pre.length ∈ CliGroups.cuts 0
+      (CliGroups.split (width table (grammar lld)) (pre ++ x :: (a ++ rest))).options)
+    (head : x ≠ "--")
+    (ha : width table (grammar lld) x (a ++ rest).head? = a.length)
+    (hb : width table (grammar lld) x (b ++ rest).head? = b.length) :
+    read table lld (argsOf (pre ++ x :: (a ++ rest)) left) =
+      read table lld (argsOf (pre ++ x :: (b ++ rest)) right) :=
+  same table lld _ _ left right (CliGroups.change_values _ pre x a b rest boundary head ha hb)
+
+/-- This is a property of the scan. The ELF LLD parser separately
+rejects a visible separator before resolving its final output mode. -/
+theorem stopped (table : Table) (lld : Bool) (pre a b : List String)
+    (left : (pre ++ "--" :: a).length ≤ Std.Usize.max)
+    (right : (pre ++ "--" :: b).length ≤ Std.Usize.max)
+    (boundary : pre.length ∈ CliGroups.cuts 0
+      (CliGroups.split (width table (grammar lld)) (pre ++ "--" :: a)).options) :
+    read table lld (argsOf (pre ++ "--" :: a) left) =
+      read table lld (argsOf (pre ++ "--" :: b) right) :=
+  same table lld _ _ left right (CliGroups.after_stop _ pre a b boundary)
+
+end CliVisibleModes

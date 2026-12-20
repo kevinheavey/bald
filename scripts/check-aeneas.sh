@@ -626,7 +626,7 @@ cli() {
         CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
         CliFilterRefines CliResolveRefines CliQuoteRefines CliStartupRefines CliInfoRefines
-        CliMultipleRefines CliBracketRefines CliGroupCount CliArchiveRefines CliFinishRefines CliAudit)
+        CliMultipleRefines CliBracketRefines CliGroupCount CliArchiveRefines CliFinishRefines CliVisibleModes CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --opaque crate::scan::operand_count --opaque crate::scan::macho_options \
         --start-from '{impl core::iter::traits::iterator::Iterator for crate::scan::Options}::next' \

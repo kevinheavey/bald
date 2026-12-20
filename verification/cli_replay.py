@@ -34,6 +34,12 @@ def cases():
         yield tuple(f"{a} -shared --push-state {b} -no-pie --pop-state".split())
     for size in range(1, 6):
         yield from product(MODES, repeat=size)
+    for first, last in product(MODES, repeat=2):
+        yield (first, "--", last)
+        yield (first, last, "--", "-no-pie")
+        for key, value in product(("-o", "-l"), (*MODES, "--")):
+            yield (first, key, value, last)
+            yield (first, key, value, "--", last)
     for key in ("-l", "-o"):
         yield (key,)
         for w in (*MODES, *LOCAL, *BRACKETS, "-l", "-o", "--", "-mi386pep", "λ"):

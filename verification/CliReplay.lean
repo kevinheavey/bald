@@ -1,4 +1,5 @@
 import CliArgs
+import CliGroups
 import CliSlots
 
 open CliMode CliArgs
@@ -23,8 +24,12 @@ private def name : Kind → String
   | .shared => "Shared"
 
 private def predict (lld : Bool) (ws : List String) : Except CliArgs.Error String := do
-  let es ← read ws
+  let arity : CliGroups.Arity := fun w _ => if ["-o", "-l", "-z"].contains w then 1 else 0
+  let groups := CliGroups.split arity ws
+  let es ← read (groups.options.flatMap fun g => g.head :: g.values)
   let s ← eval { mode := initial lld } es
+  -- A visible separator stops the scan in both drivers. Only GNU accepts it.
+  if lld && !groups.rest.isEmpty then return "error unknown argument: --"
   let k ← match finish s.mode with
     | .ok k => pure k
     | .error .relocDynamic =>
