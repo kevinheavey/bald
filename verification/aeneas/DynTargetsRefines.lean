@@ -11,16 +11,17 @@ namespace Relr.Dynamic.Wire.Extracted
 abbrev TypeArch := bald_elf_types.Arch
 abbrev CodeArch := bald_elf_arch_dynamic.bald_elf_types.Arch
 
-def fromRust : TypeArch → Arch
-  | .X86_64 => .X86_64 | .X86 => .X86
-  | .Aarch64 => .Aarch64 | .Aarch64Be => .Aarch64Be
-  | .Arm => .Arm | .ArmBe => .ArmBe
-  | .Riscv64 => .Riscv64 | .Riscv64Be => .Riscv64Be
-  | .Riscv32 => .Riscv32 | .Riscv32Be => .Riscv32Be
-  | .Sh4 => .Sh4 | .Sh4Be => .Sh4Be | .S390x => .S390x
-  | .LoongArch64 => .LoongArch64 | .LoongArch32 => .LoongArch32
-  | .Ppc64 => .Ppc64 | .Ppc64Be => .Ppc64Be | .Ppc64V1 => .Ppc64V1
-  | .Ppc32 => .Ppc32 | .Sparc64 => .Sparc64 | .M68k => .M68k
+def fromRust : TypeArch → Layout
+  | .X86_64 => layout .X86_64 | .X86 => layout .X86
+  | .Aarch64 => layout .Aarch64 | .Aarch64Be => layout .Aarch64Be
+  | .Arm => layout .Arm | .ArmBe => layout .ArmBe
+  | .Riscv64 => layout .Riscv64 | .Riscv64Be => layout .Riscv64Be
+  | .Riscv32 => layout .Riscv32 | .Riscv32Be => layout .Riscv32Be
+  | .Sh4 => layout .Sh4 | .Sh4Be => layout .Sh4Be | .S390x => layout .S390x
+  | .LoongArch64 => layout .LoongArch64 | .LoongArch32 => layout .LoongArch32
+  | .Ppc64 => layout .Ppc64 | .Ppc64Be => layout .Ppc64Be | .Ppc64V1 => layout .Ppc64V1
+  | .Ppc32 => layout .Ppc32 | .Sparc64 => layout .Sparc64 | .M68k => layout .M68k
+  | .Amdgpu => device
 
 def platform : Arch → CodeArch
   | .X86_64 => .X86_64 | .X86 => .X86
@@ -43,7 +44,7 @@ def dimensions (a : TypeArch) : Result (Nat × Nat × Bool × Bool × Nat) := do
 
 set_option maxHeartbeats 3000000 in
 theorem formats (a : TypeArch) :
-    let l := layout (fromRust a)
+    let l := fromRust a
     dimensions a = ok (l.machine,l.t.width,l.t.be,l.t.rel,l.step) := by
   cases a <;> simp [dimensions, bald_elf_types.Arch.e_machine, bald_elf_types.Arch.big_endian,
     bald_elf_types.Arch.word_size, bald_elf_types.Arch.is_32bit, bald_elf_types.Arch.uses_rela,
@@ -77,6 +78,13 @@ theorem codes (a : Arch) :
     bald_elf_loongarch.r_dtpmod, bald_elf_loongarch.r_dtpoff,ite_false,ite_true,
     Bool.false_eq_true,bind_ok] <;> rfl'
 
+theorem device_codes :
+    entries .Amdgpu device.t = ok (device.t,device.codes) := by
+  simp only [entries,r_relative,r_abs64,r_glob_dat,r_jump_slot,r_copy,
+    r_irelative,r_tpoff64,r_tlsdesc,r_dtpmod,r_dtpoff,dtv_bias,dynamic,bind_ok]
+  rfl'
+
+#print axioms device_codes
 #print axioms formats
 #print axioms codes
 end Relr.Dynamic.Wire.Extracted

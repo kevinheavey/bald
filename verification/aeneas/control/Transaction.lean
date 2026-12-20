@@ -32,12 +32,12 @@ private def completion : IO Unit := do
   -- the discriminant returned by commit through map and map_err.
   require fn_runtime [(393, "::map"), (394, "::map_err"), (409, "_581 = core::result::Result::Err")]
   verify "runtime" fn_runtime Mir.runtime
-    [(823, "::from_residual", .earlyError), (377, "::record_cached_dependencies", .dependencies),
+    [(831, "::from_residual", .earlyError), (377, "::record_cached_dependencies", .dependencies),
      (389, "::complete_link", .complete), (392, "::commit", .commit),
-     (595, "::rollback_output_reporting", .rollback), (597, "::disown_failed_commit", .abandon),
-     (599, "Result::Err", .failure), (489, "::finish", .finish), (546, "Result::Ok", .success),
-     (637, "::rollback_output_reporting", .rollback), (639, "::disown_failed_commit", .abandon),
-     (651, "Result::Err", .failure), (712, "Result::Err", .failure)]
+     (603, "::rollback_output_reporting", .rollback), (605, "::disown_failed_commit", .abandon),
+     (607, "Result::Err", .failure), (497, "::finish", .finish), (554, "Result::Ok", .success),
+     (645, "::rollback_output_reporting", .rollback), (647, "::disown_failed_commit", .abandon),
+     (659, "Result::Err", .failure), (720, "Result::Err", .failure)]
     [result 371 .linked .backendError, result 391 .ok .err, result 412 .accepted .refused]
     { choices := [[(391, "Ok")], [(391, "Err"), (412, "Err")]] } [371, 391, 412]
   verify "complete" fn_complete Mir.complete

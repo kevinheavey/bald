@@ -82,11 +82,14 @@ def maximum (t : Table) := writes t [
   (1,"_2",.binary .ge (.move "_3" .u64) (.move "_4" .u64))]
 
 def origin (t : Table) := writes t [
-  (20,"_60",.use (.copy "_14" .u16)),(20,"_59",.binary .eq (.move "_60" .u16) (.int .u16 0)),
-  (21,"_58",.use (.int .u64 0)),(22,"_58",HeaderOrder.copy64 "_7"),
-  (27,"_73",.binary .eq (.move "_74" .u16) (.int .u16 0)),
-  (28,"_72",.use (.int .u16 0))] &&
-  ((fieldArgs t 44 "_52" "bald_elf_abi::Ehdr").bind (·[5]?)) == some (.move "_58" .u64)
+  (17,"_52",.use (.copy "_3.abi_version" .u8)),
+  (17,"_53",.use (.read "bald_elf_types::EI_ABIVERSION" .usize)),
+  (17,"_38[copy _53]",.use (.move "_52" .u8)),
+  (20,"_62",.use (.copy "_14" .u16)),(20,"_61",.binary .eq (.move "_62" .u16) (.int .u16 0)),
+  (21,"_60",.use (.int .u64 0)),(22,"_60",HeaderOrder.copy64 "_7"),
+  (27,"_75",.binary .eq (.move "_76" .u16) (.int .u16 0)),
+  (28,"_74",.use (.int .u16 0))] &&
+  ((fieldArgs t 44 "_54" "bald_elf_abi::Ehdr").bind (·[5]?)) == some (.move "_60" .u64)
 
 def sizes : IO Unit := do
   unless extra data_fn_room && mapped data_fn_maps && maximum data_fn_validate &&
@@ -109,7 +112,7 @@ def sizes : IO Unit := do
      (72,"::has_symtab_shndx",3),(76,"copy _158",1),(77,"::shdr_size",5)]
     {entry := 66, stop := [79]} [66,69,75]
   rejectChanges data_fn_validate maximum [(1,"_2",.binary .gt (.move "_3" .u64) (.move "_4" .u64))]
-  rejectChanges data_fn_headers origin [(20,"_59",.binary .ne (.move "_60" .u16) (.int .u16 0))]
+  rejectChanges data_fn_headers origin [(20,"_61",.binary .ne (.move "_62" .u16) (.int .u16 0))]
   rejectChanges data_fn_write allocation [
     (62,"_158",.call "bald_arithmetic::align_up_pow2" [.move "_159" .u64,.int .u64 4])]
   rejectChanges data_fn_shndx ext [(1,"_9",.binary (.mul .panic) (.copy "_8" .u64) (.int .u64 8))]
@@ -156,14 +159,14 @@ def writer : IO Unit := do
      (215,"::extend",7),(217,"::extend",8),(218,"::extend",9),(222,"::push",10)]
     {entry := 175, stop := [224]} [175,220]
   unless writes data_fn_headers [
-      (175,"_288",.use (.copy "_3.lld" .bool)),
-      (203,"_327",.use (.copy "_317" .usize)),(203,"_328",.use (.copy "_317" .usize)),
-      (203,"_329",.use (.move "_265" .other)),(220,"_360",.use (.copy "_3.s390_pgste" .bool))] &&
+      (175,"_290",.use (.copy "_3.lld" .bool)),
+      (203,"_329",.use (.copy "_319" .usize)),(203,"_330",.use (.copy "_319" .usize)),
+      (203,"_331",.use (.move "_267" .other)),(220,"_362",.use (.copy "_3.s390_pgste" .bool))] &&
       site fn_headers 216 "bald_layout_mbind::segments" && site fn_headers 222 "1879048192u32" do
     throw (IO.userError "invalid GNU header insertion or PGSTE")
   rejectChanges data_fn_headers order [
-    (176,"_295",.use (.copy "_191" .other)),(177,"_296",.use (.copy "_254" .other)),
-    (206,"_337",.use (.copy "_254" .other)),(207,"_338",.use (.move "_230" .other))]
+    (176,"_297",.use (.copy "_193" .other)),(177,"_298",.use (.copy "_256" .other)),
+    (206,"_339",.use (.copy "_256" .other)),(207,"_340",.use (.move "_232" .other))]
   rejectChanges data_fn_prepare (fun t => (HeaderOrder.sumInputs t).isSome) [
     (345,"_608",.use (.copy "_564" .bool)),
     (362,"_662",.binary (.sub .panic) (.copy "_577" .u64) (.copy "_660" .u64))]

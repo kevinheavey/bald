@@ -79,8 +79,8 @@ def compareOps (t : Table) := writes t [
   (10,"_0",.use (.bool false))]
 
 def layoutOps (t : Table) := writes t [
-  (32,"_36",.binary .lt (.move "_37" .u64) (.move "_38" .u64)),
-  (37,"_44",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::max" [.move "_45" .u64,.move "_46" .u64]),
+  (33,"_36",.binary .lt (.move "_37" .u64) (.move "_38" .u64)),
+  (38,"_44",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::max" [.move "_45" .u64,.move "_46" .u64]),
   (18,"_87",.use (.copy "_18.align" .u64))]
 
 def subtract (t : Table) := writes t [
@@ -120,8 +120,8 @@ def main : IO Unit := do
       [(19,"::put_i32",4),(38,"::put_i32",4),(36,"::write64_at_off",8)] []
       {entry := 18, choices := [[(18,kind)]], stop := [20,37,39]}
   rejectChanges data_fn_layout Tls.layoutOps [
-    (32,"_36",.binary .ge (.move "_37" .u64) (.move "_38" .u64)),
-    (37,"_44",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::min" [.move "_45" .u64,.move "_46" .u64]),
+    (33,"_36",.binary .ge (.move "_37" .u64) (.move "_38" .u64)),
+    (38,"_44",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::min" [.move "_45" .u64,.move "_46" .u64]),
     (18,"_87",.use (.copy "_18.memsz" .u64))]
   let h : Header := ⟨11,12,13,14,15,16⟩
   rejectChanges data_fn_phdr (fun t => Tls.header t h == some (programHeader h))

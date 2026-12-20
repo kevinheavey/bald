@@ -31,13 +31,13 @@ def iterator (e : Groups) : Rhs → Option (List String)
   | .call "core::iter::traits::iterator::Iterator::chain" [a,b] => do
     return (← takeArg e a) ++ (← takeArg e b)
   | .call "bald_layout_mbind::segments" _ => some ["mbind"]
-  | .other "&two-phase-mut _108" => some ["phdrs"]
+  | .other "&two-phase-mut _110" => some ["phdrs"]
   | _ => none
 
 def leaves : Groups :=
-  [("_254",["tls"]),("_191",["dynamic"]),("_185",["relro"]),("_234",["eh_frame"]),
-   ("_244",["sframe"]),("_272",["stack"]),("_278",["openbsd"]),("_219",["property"]),
-   ("_230",["notes"]),("_257",["exidx"]),("_265",["riscv"])]
+  [("_256",["tls"]),("_193",["dynamic"]),("_187",["relro"]),("_236",["eh_frame"]),
+   ("_246",["sframe"]),("_274",["stack"]),("_280",["openbsd"]),("_221",["property"]),
+   ("_232",["notes"]),("_259",["exidx"]),("_267",["riscv"])]
 
 def groups (t : Table) (lld : Bool) : Option (List String) := do
   let mut e := leaves

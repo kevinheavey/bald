@@ -14,7 +14,7 @@ and an ABI row from the mapped file's actual bytes.
 | --- | --- | ---: | --- |
 | ELF32 REL | i386 and both ARM variants | 8 | 24 and 8 |
 | ELF32 RELA | RISC-V 32 and SH-4 in both byte orders, LoongArch32, PowerPC32 and m68k | 12 | 24 and 8 |
-| ELF64 RELA | Remaining 11 Bald targets | 24 | 32 and 32 |
+| ELF64 RELA | Remaining 11 host targets | 24 | 32 and 32 |
 
 ## Production boundary
 
@@ -25,6 +25,11 @@ for every Rust enum constructor. They cover machine number, width, byte
 order, REL versus RELA, record size, relocation numbers and DTV bias.
 The parity fixtures supply the canonical flags. The jump-slot shape is an
 ABI input.
+
+AMDGPU HSA has a separate device layout. The extracted `formats` and
+`device_codes` proofs cover its ELF64 little-endian RELA records,
+machine number 224, relative type 13, absolute and global type 3 and
+absence of a PLT. The loader corpus still exercises the 21 host targets.
 
 [The conversion proofs](../verification/aeneas/DynWireRefines.lean)
 start from the extracted implementations of `TryFrom<&Rela>` for

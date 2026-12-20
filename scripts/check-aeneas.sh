@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=6fd1149c43a18458c5fcc7dd15e55f7c67e46a92
+pin=10d0b1d0213543fc3648d79bc857ee2e303872e7
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -393,7 +393,7 @@ wire() {
         --start-from crate::r_dtpmod --start-from crate::r_dtpoff --start-from crate::r_glob_dat \
         --start-from crate::r_irelative --start-from crate::r_jump_slot --start-from crate::r_relative \
         --start-from crate::r_tlsdesc --start-from crate::r_tpoff64 --start-from crate::dtv_bias \
-        --include bald_elf_types --include bald_elf_loongarch --include bald_elf_m68k \
+        --include bald_elf_amdgpu --include bald_elf_types --include bald_elf_loongarch --include bald_elf_m68k \
         --include bald_elf_ppc32 --include bald_elf_ppc64 --include bald_elf_ppc64_abi \
         --include bald_elf_sh4 --include bald_elf_sparc64 --include bald_elf_sparc64_plt
     translate wire_abi elf-abi --no-code-duplication \
@@ -401,7 +401,7 @@ wire() {
     translate elf_byteorder elf-byteorder --no-code-duplication --start-from crate::record_size
     cp "$v"/{DynTargets,DynWireMir}.lean "$src"/{DynTargetsRefines,DynWireRefines,DynRecordSize}.lean .
     local modules=(DynTargets DynWireMir ElfTypes ElfArchDynamic DynTargetsRefines WireAbi DynWireRefines ElfByteorder DynRecordSize)
-    audit_modules Relr.Dynamic.Wire.Extracted formats codes narrowRel narrowRela recordSize
+    audit_modules Relr.Dynamic.Wire.Extracted formats codes device_codes narrowRel narrowRela recordSize
 }
 
 merge_sections() {
@@ -438,7 +438,7 @@ backend() {
         --include bald_elf_s390x --include bald_elf_sh4 --include bald_elf_sparc64_plt \
         --include bald_elf_types --include bald_elf_loongarch --include bald_elf_ppc64 \
         --include bald_elf_sparc64 --include bald_reloc_scan --include bald_got_types \
-        --include bald_reloc --include bald_elf_arch_dynamic
+        --include bald_reloc --include bald_elf_arch_dynamic --include bald_elf_amdgpu
     translate classify elf-m68k --no-code-duplication --start-from crate::classify
     cp "$v"/{DynBackendMir,DynScanMir}.lean "$src/DynBackendRefines.lean" .
     local modules=(DynBackendMir DynScanMir Backend Classify DynBackendRefines)

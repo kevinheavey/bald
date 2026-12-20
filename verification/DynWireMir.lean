@@ -16,6 +16,9 @@ structure Layout where
   codes : Parity.Codes
   step : Nat
 
+/-- The device ABI has no PLT. Keep it out of the host loader corpus. -/
+def device : Layout := ⟨224,0,⟨8,false,false,13,3,3,0,false⟩,⟨0,0,0,0,0,0,0⟩,24⟩
+
 def layout : Arch → Layout
   | .X86_64 => ⟨62,0,⟨8,false,false,8,1,6,7,true⟩,⟨5,37,18,36,16,17,0⟩,24⟩
   | .X86 => ⟨3,0,⟨4,false,true,8,1,6,7,true⟩,⟨5,42,14,41,35,36,0⟩,8⟩

@@ -1,8 +1,10 @@
 # Checking Rust with Aeneas
 
 Run `scripts/check-aeneas.sh /path/to/aeneas` on x86-64 Linux.
-The [CI job](../.github/workflows/aeneas.yml) uses the fork commit
-pinned in the script, the fork's Charon revision, nightly-2026-11-25
+The [CI job](../.github/workflows/aeneas.yml) uses the commit pinned
+in the script from the fork's [lean-fixes branch](https://github.com/kevinheavey/aeneas/tree/lean-fixes).
+That branch contains the control backend. The static, RELR and SIMD
+checks share this revision and its pinned Charon, nightly-2026-11-25
 with rustc-dev, rust-src and llvm-tools, and Lean 4.36.0.
 [The build steps](../.github/actions/aeneas/action.yml) produce both
 compiler binaries and the Lean library (including its fetched Lake
@@ -152,6 +154,18 @@ that never return are outside those trace tables. [Program digests](../verificat
 make changes to the emitted code visible even when the event language is
 unchanged. Review changes in the Rust bodies and the corresponding views
 before updating a digest.
+
+## AMDGPU output and cleanup (2026-12-20)
+
+The [device ABI checks](dyn-wire.md) cover the new target and its
+relocations. Two later changes affect the output and runtime programs.
+In `write_inner`, the small-image test changes whether the mapping is
+discarded in the background. The allocation blocks and typed writes
+checked by [Headers](../verification/aeneas/control/Headers.lean) are
+unchanged. In `run`, the device test after commit rejoins before
+`start_sweep`. It moves subsequent event labels by eight blocks in
+the Aeneas program and six in rustc MIR. Both readers still recover
+the same [transaction traces](link-transaction.md).
 
 ## Building the tools in a cloud session (2026-12-19)
 

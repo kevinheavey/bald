@@ -36,16 +36,18 @@ theorem programHeader (f : Features) (m : Magic) :
 
 abbrev RustArch := bald_elf_types.Arch
 
-def target : RustArch → Wire.Arch
-  | .X86_64 => .X86_64 | .X86 => .X86
-  | .Aarch64 => .Aarch64 | .Aarch64Be => .Aarch64Be
-  | .Arm => .Arm | .ArmBe => .ArmBe
-  | .Riscv64 => .Riscv64 | .Riscv64Be => .Riscv64Be
-  | .Riscv32 => .Riscv32 | .Riscv32Be => .Riscv32Be
-  | .Sh4 => .Sh4 | .Sh4Be => .Sh4Be | .S390x => .S390x
-  | .LoongArch64 => .LoongArch64 | .LoongArch32 => .LoongArch32
-  | .Ppc64 => .Ppc64 | .Ppc64Be => .Ppc64Be | .Ppc64V1 => .Ppc64V1
-  | .Ppc32 => .Ppc32 | .Sparc64 => .Sparc64 | .M68k => .M68k
+open Wire (layout device) in
+def target : RustArch → Wire.Layout
+  | .X86_64 => layout .X86_64 | .X86 => layout .X86
+  | .Aarch64 => layout .Aarch64 | .Aarch64Be => layout .Aarch64Be
+  | .Arm => layout .Arm | .ArmBe => layout .ArmBe
+  | .Riscv64 => layout .Riscv64 | .Riscv64Be => layout .Riscv64Be
+  | .Riscv32 => layout .Riscv32 | .Riscv32Be => layout .Riscv32Be
+  | .Sh4 => layout .Sh4 | .Sh4Be => layout .Sh4Be | .S390x => layout .S390x
+  | .LoongArch64 => layout .LoongArch64 | .LoongArch32 => layout .LoongArch32
+  | .Ppc64 => layout .Ppc64 | .Ppc64Be => layout .Ppc64Be | .Ppc64V1 => layout .Ppc64V1
+  | .Ppc32 => layout .Ppc32 | .Sparc64 => layout .Sparc64 | .M68k => layout .M68k
+  | .Amdgpu => device
 
 def dimensions (a : RustArch) : Result (Nat × Nat × Nat × Nat) := do
   let e ← ehdr_size a
@@ -56,7 +58,7 @@ def dimensions (a : RustArch) : Result (Nat × Nat × Nat × Nat) := do
 
 set_option maxHeartbeats 2000000 in
 theorem sizes (a : RustArch) :
-    let small := (Wire.layout (target a)).t.width == 4
+    let small := (target a).t.width == 4
     dimensions a = ok (ehdr small,phdr small,shdr small,sym small) := by
   cases a <;> simp [dimensions, ehdr_size, elf_class, bald_elf_abi.layout.ElfClass.header_size,
     phdr_size, shdr_size, sym_size, bald_elf_types.Arch.is_32bit] <;> decide +kernel
