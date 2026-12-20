@@ -89,22 +89,10 @@ impl<'state, 'arg> InputScope<'state, 'arg> {
         Self { input, stack }
     }
     pub fn push_state(&mut self) {
-        self.stack.push(SavedInputState {
-            as_needed: self.input.as_needed,
-            copy_needed: self.input.copy_needed,
-            whole_archive: self.input.whole_archive,
-            link_static: self.input.link_static,
-        });
+        self.input.push_state(self.stack);
     }
     pub fn pop_state(&mut self) -> bool {
-        let Some(saved) = self.stack.pop() else {
-            return false;
-        };
-        self.input.as_needed = saved.as_needed;
-        self.input.copy_needed = saved.copy_needed;
-        self.input.whole_archive = saved.whole_archive;
-        self.input.link_static = saved.link_static;
-        true
+        self.input.pop_state(self.stack)
     }
     pub fn set_as_needed<const ENABLED: bool>(&mut self) {
         self.input.as_needed = ENABLED;
@@ -133,6 +121,24 @@ pub struct InputState<'arg> {
     pub default_dirlist: Option<String>,
 }
 impl<'arg> InputState<'arg> {
+    fn push_state(&self, stack: &mut Vec<SavedInputState>) {
+        stack.push(SavedInputState {
+            as_needed: self.as_needed,
+            copy_needed: self.copy_needed,
+            whole_archive: self.whole_archive,
+            link_static: self.link_static,
+        });
+    }
+    fn pop_state(&mut self, stack: &mut Vec<SavedInputState>) -> bool {
+        let Some(saved) = stack.pop() else {
+            return false;
+        };
+        self.as_needed = saved.as_needed;
+        self.copy_needed = saved.copy_needed;
+        self.whole_archive = saved.whole_archive;
+        self.link_static = saved.link_static;
+        true
+    }
     pub fn group(&self) -> u32 {
         self.groups.group()
     }

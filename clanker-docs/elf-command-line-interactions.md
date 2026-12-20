@@ -715,7 +715,7 @@ The probe never opens an object or invokes a linker.
   `-o` and `-l` slots. The single-event theorem preserves the entire suffix
   including its errors. Successful evaluation projects to the mode machine.
   Any balanced body preserves its incoming stack. A matching pop restores
-  the three modeled local flags and leaves the body's global decisions
+  all four local flags and leaves the body's global decisions
   and accumulated operands intact. Finalizing a partial link forces archive
   search without changing library order.
 * [CliHistory](../verification/CliHistory.lean) shows that each successful
@@ -736,8 +736,8 @@ The probe never opens an object or invokes a linker.
   projects arbitrary accepted event lists onto the policy switches alone.
 * [The replay](../verification/cli_replay.py) compares output kind and
   name, ordered library names including duplicates, static search,
-  whole-archive and as-needed at every library, unresolved preferences
-  and diagnostic decisions, or the first error line. Its 37,944 parser
+  whole-archive, as-needed and copy-needed at every library, unresolved preferences
+  and diagnostic decisions, or the first error line. Its 42,780 parser
   calls include all output histories through five switches, all triples
   of mode and policy switches, all triples of mode, scope and positional
   switches both nested and interleaved with inputs, and separate operand
@@ -751,12 +751,14 @@ The probe never opens an object or invokes a linker.
   combinations of syntax bytes, embedded line breaks, repeated arguments
   and runs of up to 64 backslashes around quotes.
 
-The mode and scope grammar includes only the canonical words in `CliArgs.words`.
+The mode and scope grammar includes the canonical words in `CliArgs.words`
+and the nine alternative heads in `CliArgs.aliases`. The model rejects
+`--copy-dt-needed-entries` for LLD and accepts its disabling form.
 The replay exercises the production parser on a finite corpus. Neither
 round trips in the model nor agreement on that corpus prove all Rust
 spellings. In particular the model reads the whole fragment before
 evaluation, so the replay tests missing operands separately from earlier
-semantic errors. The model omits aliases, response-file lookup and recursion,
-environment defaults, copy-needed options, other output constraints and
-file lookup. The canonical response reader only needs to handle output
+semantic errors. The ELF parser model omits general spelling normalization,
+response-file lookup and recursion, environment defaults, other output
+constraints and file lookup. The canonical response reader only needs to handle output
 from the writer. Arbitrary hand-written response files are outside that proof.

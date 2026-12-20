@@ -1,3 +1,4 @@
+pub mod link_mode;
 pub mod program;
 
 pub mod numbers;

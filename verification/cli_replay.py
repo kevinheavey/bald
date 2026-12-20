@@ -11,12 +11,18 @@ from link_probe import build_probe
 HERE = Path(__file__).resolve().parent
 MODES = ("-r", "-pie", "-shared", "-no-pie")
 LOCAL = ("-Bstatic", "-Bdynamic", "--as-needed", "--no-as-needed",
-         "--whole-archive", "--no-whole-archive")
+         "--whole-archive", "--no-whole-archive",
+         "--copy-dt-needed-entries", "--no-copy-dt-needed-entries")
 BRACKETS = ("--push-state", "--pop-state")
 
 
 def cases():
     yield ()
+    aliases = ("--relocatable", "--shared", "-Bshareable", "--pic-executable", "--no-pie",
+               "-dn", "-non_shared", "-dy", "-call_shared")
+    for a, b in product(aliases, (*MODES, *LOCAL, *aliases)):
+        yield (a, "-l", "one", b, "-l", "two")
+        yield ("-o", a, "-l", b)
     policy = ("--unresolved-symbols=report-all", "--unresolved-symbols=ignore-all",
               "--unresolved-symbols=ignore-in-object-files", "--unresolved-symbols=ignore-in-shared-libs",
               "-z defs", "-z undefs", "--allow-shlib-undefined", "--no-allow-shlib-undefined",
