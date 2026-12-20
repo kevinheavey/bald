@@ -24,6 +24,13 @@ use bald_output_prepopulate::LayoutPrepopulate;
 
 const POPULATE_AVAILABLE: bool = cfg!(target_os = "linux");
 
+/// For small kernels, setting up two threads costs more CPU time than
+/// faulting and unmapping the output on the writing thread.
+#[inline]
+pub fn small_device_image(arch: bald_elf_types::Arch, bytes: u64) -> bool {
+    arch == bald_elf_types::Arch::Amdgpu && bytes <= 512 << 10
+}
+
 fn single_worker_cpu() -> bool {
     #[cfg(target_os = "linux")]
     if rayon::current_thread_index().is_some() && rayon::current_num_threads() == 1 {
@@ -590,12 +597,10 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
     } else if compare_reused {
         // Big-endian tables still use the ordinary writer and final byte swap.
         Some(Plan::Tail(content_len))
-    } else if populate && mapped_len <= 64 << 20 && single_worker_cpu() {
-        // A helper inherits this worker's sole CPU and cannot prepare pages
-        // concurrently with its stores. Batch the faults before writing and
-        // avoid starting and joining a competing preparation thread. Larger
-        // images retain cancellable preparation instead of faulting all their
-        // padding before the writer starts.
+    } else if populate && (small_device_image(arch, total_size) || mapped_len <= 64 << 20 && single_worker_cpu()) {
+        // Batch the faults for small device images and when a helper
+        // would inherit this worker's sole CPU. Larger images still allow
+        // cancellation before all their padding has been faulted.
         #[cfg(target_os = "linux")]
         for &(start, end) in &stored {
             let _ = map.advise_range(Advice::PopulateWrite, start, end - start);

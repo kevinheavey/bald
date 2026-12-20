@@ -832,8 +832,8 @@ fn run(
                         return Err(error.into());
                     }
                 };
-                // Working files of earlier links of these outputs killed outright.
-                let mut sweep = bald_output_stage::cleanup::start_sweep(&outputs, forked);
+                let device = elf_arch == Some(ElfArch::Amdgpu) || bitcode_input && route::amdgpu_lto(&parsed);
+                let mut sweep = bald_output_stage::cleanup::start_sweep(&outputs, forked, device);
                 // Delete the renamed-aside previous output only after the parent
                 // is released: freeing its pages is expensive on kernels with
                 // init_on_free, and here it runs in the lingering child.

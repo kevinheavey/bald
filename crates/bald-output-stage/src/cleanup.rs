@@ -229,6 +229,10 @@ pub fn remove_working_files_on_interrupt() {
 /// namespace, and a link in another container sharing the directory would
 /// look dead.
 pub fn sweep_leftovers(paths: &[std::path::PathBuf]) {
+    sweep(paths, usize::MAX);
+}
+
+fn sweep(paths: &[std::path::PathBuf], limit: usize) {
     for path in paths {
         let (Some(directory), Some(name)) = (path.parent(), path.file_name()) else {
             continue;
@@ -239,7 +243,7 @@ pub fn sweep_leftovers(paths: &[std::path::PathBuf]) {
         let Some(prefix) = prefix.to_str() else {
             continue;
         };
-        for entry in names_with_prefix(directory, prefix) {
+        for entry in names_with_prefix(directory, prefix, limit) {
             let rest = &entry[prefix.len()..];
             let (aside, tag) = match rest.strip_prefix("old-") {
                 Some(tag) => (true, tag),
@@ -264,14 +268,20 @@ pub fn sweep_leftovers(paths: &[std::path::PathBuf]) {
     }
 }
 
-/// [`sweep_leftovers`] for a link: a forked child's on a thread of its own
-/// (or here if none starts), beside its teardown; Windows' here, where the
-/// file system lists matching names only; nobody else's.
-pub fn start_sweep(paths: &[std::path::PathBuf], forked: bool) -> Option<std::thread::JoinHandle<()>> {
+/// Sweep after releasing the parent. Windows can filter by name in the filesystem.
+pub fn start_sweep(paths: &[std::path::PathBuf], forked: bool, device: bool) -> Option<std::thread::JoinHandle<()>> {
     if !forked {
         if cfg!(windows) {
             sweep_leftovers(paths);
         }
+        return None;
+    }
+    if device {
+        // Tensile links 82k kernels into one directory. A full scan per
+        // image is quadratic. Bound the search for *other* dead processes'
+        // files to about a buffer of names, on this teardown thread.
+        // Our own working files and rollback always use exact paths.
+        sweep(paths, 128);
         return None;
     }
     let swept = paths.to_vec();
@@ -292,9 +302,10 @@ fn stale(leftover: &Path) -> bool {
 
 /// Names in `directory` starting with `prefix`. Windows filters them in the
 /// file system, so a large build directory costs nothing to search.
-fn names_with_prefix(directory: &Path, prefix: &str) -> Vec<String> {
+fn names_with_prefix(directory: &Path, prefix: &str, limit: usize) -> Vec<String> {
     #[cfg(windows)]
     {
+        let _ = limit;
         use std::os::windows::ffi::OsStrExt as _;
         use windows_sys::Win32::Storage::FileSystem::{FindClose, FindFirstFileW, FindNextFileW, WIN32_FIND_DATAW};
         let pattern: Vec<u16> = directory.join(format!("{prefix}*")).as_os_str().encode_wide().chain(Some(0)).collect();
@@ -323,6 +334,7 @@ fn names_with_prefix(directory: &Path, prefix: &str) -> Vec<String> {
         std::fs::read_dir(directory)
             .into_iter()
             .flatten()
+            .take(limit)
             .flatten()
             .filter_map(|entry| entry.file_name().into_string().ok())
             .filter(|name| name.starts_with(prefix))
@@ -376,6 +388,16 @@ mod tests {
         let pid = child.id();
         child.wait().unwrap();
         pid
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bounded_sweep_limits_the_directory_read() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in 0..5 {
+            std::fs::write(dir.path().join(format!("file{n}")), b"").unwrap();
+        }
+        assert_eq!(names_with_prefix(dir.path(), "file", 2).len(), 2);
     }
 
     #[test]

@@ -919,7 +919,9 @@ fn write_inner(
     // this image next, the caller joins a background teardown after it.
     // Only execve refuses a writably mapped file, so an output nothing
     // executes may also be unmapped after the release.
-    if tail_follows || teardown_after_release && !defer_close {
+    if (tail_follows || teardown_after_release && !defer_close)
+        && !bald_output_prepare::small_device_image(layout.target.arch, total_size)
+    {
         return Ok(Some(bald_output_unmap::discard_in_background(map)));
     }
     if !reused {

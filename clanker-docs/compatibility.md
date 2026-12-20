@@ -1237,6 +1237,8 @@ the target ID and code object version through to the next link.
   and `R_AMDGPU_ABS64` for symbolic pointers, including GOT entries. Device
   links have no PLT. The tested ABI uses ordinary function symbols and
   separate `.kd` descriptors. Legacy v2 kernel symbols are outside this scope.
+  As in LLD, `.amdgpu_lds` declarations become absolute symbols, preserving
+  the alignment and size without allocating storage in the image.
 - For HIP bitcode, use LLVMgold built with the AMDGPU target and new enough
   for the compiler that produced the inputs. The general `bald` executable
   recognizes HIP's `-plugin-opt=mcpu=gfx…` even with only bitcode inputs.
@@ -1246,6 +1248,14 @@ the target ID and code object version through to the next link.
   Bald packs load segments in the file and keeps debug information without
   reserving incremental growth slots. Explicit `--incremental` still reserves
   them. A single device object under 1 MiB uses one worker by default.
+
+Clang may select a separate linker for device images. Check its `-###`
+output for the tool name. For example, when Clang invokes `lld -flavor gnu`,
+place a symlink named `lld` to `bald-elf` in a private directory and pass
+that directory to Clang with `-B`. Use `ld.lld` as the symlink name if
+that is the tool Clang invokes.
+
+See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
 
 ## AArch64 ELF
 

@@ -1,5 +1,8 @@
 //! AMDGCN ELF code objects, their target IDs and relocation fields.
 
+/// LDS declarations carry an alignment and a size, without file storage.
+pub const SHN_AMDGPU_LDS: u16 = 0xff00;
+
 macro_rules! relocations {
     ($($name:ident = $value:literal),+ $(,)?) => {
         $(pub const $name: u32 = $value;)+

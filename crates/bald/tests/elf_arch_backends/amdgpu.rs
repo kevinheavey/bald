@@ -320,3 +320,27 @@ fn static_split_addresses_and_invalid_input_relocations() {
         assert!(String::from_utf8_lossy(&failure.stderr).contains(message));
     }
 }
+
+#[test]
+fn local_data_store_declarations_carry_size_and_alignment_without_allocating_bss() {
+    skip_unless!(have_amdgcn(), "skipping: needs llvm-mc with AMDGCN");
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let input = assemble(dir, "lds", ".globl scratch\n.amdgpu_lds scratch, 32768, 8\n.data\n.quad scratch+32\n");
+    let partial = dir.join("partial.o");
+    linker(dir).arg("-r").arg(&input).arg("-o").arg(&partial).checked_output();
+    let check = |image: &Image, dynamic| {
+        let symbol = image.symbol_records(dynamic)["scratch"];
+        assert_eq!((symbol.shndx, symbol.kind, symbol.value, symbol.size), (0xfff1, 1, 8, 32768));
+        assert!(!image.has(".bss") || image.expect(".bss").size == 0);
+    };
+    check(&Image::read(&partial), false);
+    let out = dir.join("lds.co");
+    for path in [&input, &partial] {
+        linker(dir).args(["-shared", "-Bsymbolic"]).arg(path).arg("-o").arg(&out).checked_output();
+        let image = Image::read(&out);
+        check(&image, true);
+        assert_eq!(image.words(".data"), [40, 0]);
+        assert!(!image.has(".rela.dyn"));
+    }
+}

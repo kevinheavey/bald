@@ -269,6 +269,7 @@ fn parse_symbol_tables<'link, const LLD: bool>(
     let mut symbol_features = bald_input_facts::symbol_features::SymbolFeatures::default();
     let mut has_merge_symbol = false;
     let mut has_large_common = false;
+    let mut has_lds = false;
     if let Some((_, shdr)) = scan.symtab {
         if shdr.sh_entsize != size_of::<Sym>() as u64 {
             let size = shdr.sh_entsize;
@@ -335,6 +336,8 @@ fn parse_symbol_tables<'link, const LLD: bool>(
             } else if symbol.st_shndx >= SHN_LORESERVE {
                 let large_common = symbol.st_shndx == 0xff02 && headers.ehdr.e_machine == bald_elf_types::EM_X86_64;
                 has_large_common |= large_common;
+                has_lds |= symbol.st_shndx == bald_elf_amdgpu::SHN_AMDGPU_LDS
+                    && headers.ehdr.e_machine == bald_elf_types::EM_AMDGPU;
                 // A common symbol is a tentative definition the link
                 // allocates once per name; a local one has no name to merge
                 // under and would get no storage at all (gold PR 18614).
@@ -373,6 +376,15 @@ fn parse_symbol_tables<'link, const LLD: bool>(
         // `observe` saw these large commons before they became SHN_COMMON.
         let common = symbols.iter().find(|symbol| symbol.is_common());
         common.inspect(|symbol| symbol_features.observe(symbol));
+    } else if has_lds {
+        // Like LLD, emit LDS declarations as absolute even in partial
+        // links. st_value is alignment. There is no .bss allocation.
+        symbols = bald_input_scan::normalize_index(
+            storage,
+            symbols,
+            bald_elf_amdgpu::SHN_AMDGPU_LDS,
+            bald_elf_types::SHN_ABS,
+        );
     }
     let mut renamed_references = false;
     // An archive member's scan noted whether any global name holds `@`;

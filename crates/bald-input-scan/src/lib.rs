@@ -693,14 +693,20 @@ pub fn normalize_section_alignments<'a>(storage: &'a LinkStorage, sections: &'a 
 
 /// Normalize x86-64 large commons only after the caller found one in validation.
 pub fn normalize_large_commons<'a>(storage: &'a LinkStorage, symbols: &[Sym]) -> &'a [Sym] {
+    normalize_index(storage, symbols, 0xff02, SHN_COMMON)
+}
+
+/// Rewrite a processor-specific section index found during symbol validation.
+/// This keeps the original table borrowed for ordinary inputs.
+pub fn normalize_index<'a>(storage: &'a LinkStorage, symbols: &[Sym], from: u16, to: u16) -> &'a [Sym] {
     storage
         .retain(
             symbols
                 .iter()
                 .map(|symbol| {
                     let mut symbol = *symbol;
-                    if symbol.st_shndx == 0xff02 {
-                        symbol.st_shndx = SHN_COMMON;
+                    if symbol.st_shndx == from {
+                        symbol.st_shndx = to;
                     }
                     symbol
                 })

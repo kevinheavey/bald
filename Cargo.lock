@@ -6564,6 +6564,7 @@ dependencies = [
  "bald-binary-read",
  "bald-byte-search",
  "bald-elf-abi",
+ "bald-elf-amdgpu",
  "bald-elf-string-table",
  "bald-elf-types",
  "bald-elf64-view",
