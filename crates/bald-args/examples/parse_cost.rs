@@ -1,5 +1,6 @@
-//! Count instructions for 100 public parser calls without opening link inputs.
-//! Run as `parse_cost <elf|mingw|coff> <five-option groups> [extra input paths]`.
+//! Run `parse_cost <elf|mingw|coff> <five-option groups> [extra paths] [timed calls]`.
+//! With no timed calls, run 100 parses for instruction counting. Otherwise
+//! use those 100 to warm up and print elapsed nanoseconds for the timed calls.
 use std::{ffi::OsStr, hint::black_box};
 
 fn main() {
@@ -7,6 +8,8 @@ fn main() {
     let driver = config.next().expect("expected elf, mingw or coff");
     let groups: usize = config.next().expect("expected group count").parse().unwrap();
     let files: usize = config.next().map_or(0, |n| n.parse().unwrap());
+    let timed = config.next().map(|n| n.parse::<usize>().unwrap());
+    assert!(config.next().is_none());
     let (program, mut args, group) = match driver.as_str() {
         "coff" => (
             "lld-link",
@@ -27,7 +30,7 @@ fn main() {
     let paths: Vec<_> = (0..files).map(|i| format!("build/obj/unit{i}.o")).collect();
     args.extend(paths.iter().map(String::as_str));
     bald_test_support_par::par(|par| {
-        for _ in 0..100 {
+        let parse = || {
             let outcome = bald_args::parse_with_diagnostics_and_program(
                 par,
                 &bald_args_diagnostics::Diagnostics::default(),
@@ -36,6 +39,16 @@ fn main() {
             )
             .unwrap();
             assert!(black_box(outcome).is_continue());
+        };
+        for _ in 0..100 {
+            parse();
+        }
+        if let Some(calls) = timed {
+            let start = std::time::Instant::now();
+            for _ in 0..calls {
+                parse();
+            }
+            println!("{}", start.elapsed().as_nanos());
         }
     });
 }

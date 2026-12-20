@@ -131,15 +131,40 @@ python3 scripts/test-subreaper.py python3 scripts/verify-macho-compound-operands
 
 ## Parser cost
 
+Build the same [example](../crates/bald-args/examples/parse_cost.rs) against both revisions. From the branch root, with a current `origin/main`, this builds the merge base in a temporary worktree and keeps its artifacts separate from the branch. Pick a quiet CPU in place of `2`.
+
 ```sh
-cargo build --locked --profile ci-test -p bald-args --example parse_cost
-taskset -c 2 valgrind --tool=callgrind --callgrind-out-file="${TMPDIR:-/tmp}/parse.%p" target/ci-test/examples/parse_cost mingw 64
-taskset -c 2 valgrind --tool=callgrind --callgrind-out-file="${TMPDIR:-/tmp}/parse.%p" target/ci-test/examples/parse_cost mingw 1 320
+set -eu
+bench=$(mktemp -d)
+git worktree add --detach "$bench/base" "$(git merge-base HEAD origin/main)"
+example=crates/bald-args/examples/parse_cost.rs
+mkdir -p "$bench/base/$(dirname "$example")"
+test ! -e "$bench/base/$example"
+cp "$example" "$bench/base/$example"
+(cd "$bench/base" && cargo build --target-dir "$bench/old" --profile ci-test --locked -p bald-args --example parse_cost)
+cargo build --target-dir "$bench/new" --profile ci-test --locked -p bald-args --example parse_cost
+before="$bench/old/ci-test/examples/parse_cost"
+after="$bench/new/ci-test/examples/parse_cost"
+taskset -c 2 python3 scripts/bench-cli-parse.py "$before" "$after"
 ```
 
-The [example](../crates/bald-args/examples/parse_cost.rs) calls the public parser 100 times. The second argument repeats a five-option group once or 64 times after the initial inputs and driver selection. Each group contains common valid options, including a worker count. The optional third argument adds distinct object paths. No files are linked.
+The [timing script](../scripts/bench-cli-parse.py) runs 24 pairs for each row below. It balances which binary goes first. The example constructs the arguments and warms up with 100 parses before starting its timer. The timed loop includes parsing and dropping the result. It checks every invocation reaches the link stage. No files are linked. The script prints median nanoseconds per parse for each binary and a geometric mean of paired candidate-to-baseline ratios with a 95% interval per row. A ratio above one means the candidate is slower. Run the same binary on both sides to check host noise.
 
-For a fresh baseline, copy the same example into a checkout of the merge base with main and build with the same profile. The historical comparison below used the local baseline `8109e8766b`. Callgrind 3.24 counted guest instructions including startup. Each column is the median of three runs pinned to one CPU. The order of the two builds alternated between pairs.
+For instruction counts, omit the fourth argument to the example. That runs just the 100 untimed parses. The second argument repeats a five-option group after the initial inputs and driver selection. The optional third argument adds distinct object paths. Each group contains common valid options, including a worker count.
+
+```sh
+for binary in "$before" "$after"
+do
+    taskset -c 2 valgrind --tool=callgrind --callgrind-out-file="$bench/parse.%p" "$binary" mingw 64
+    taskset -c 2 valgrind --tool=callgrind --callgrind-out-file="$bench/parse.%p" "$binary" mingw 1 320
+done
+```
+
+After the comparison, remove the copied example with `rm "$bench/base/$example"` and the temporary checkout with `git worktree remove "$bench/base"`. The build outputs and Callgrind profiles remain under `$bench`.
+
+### Historical instruction counts
+
+The historical comparison below predates the optional timing mode. It used the local baseline `8109e8766b`. Callgrind 3.24 counted guest instructions including startup. Each column is the median of three runs pinned to one CPU. The order of the two builds alternated between pairs.
 
 For these measurements Cargo built both parser libraries in the `ci-test` profile. To fit the container's process limit, I compiled the identical example directly against each build with Rust 1.100.0, optimization level 3 and the profile's 16 codegen units. Repeating the measurement with one codegen unit for the example also reduced instruction counts on all six option cases and kept the three file-heavy changes below 1%.
 
