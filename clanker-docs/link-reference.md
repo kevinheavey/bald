@@ -80,6 +80,13 @@ explicit placement witness, independently of symbol table recovery.
   in each gap, and zero in BSS. A mixed, unaligned data fixture
   changes every byte separately and checks overlapping and out-of-bounds
   relocation requests.
+* [physical_member](../verification/LinkReferenceArchive.lean) traces
+  each object in a GNU archive back to a physical member header and
+  bounded byte slice. A chain of consecutive members ends at EOF,
+  accounting for alignment bytes. The optional `//` filename table
+  consumes no file number. Long filenames may be referenced only at
+  the start of an entry. Members without exported symbols have no
+  index entries.
 * [input_declarations](../verification/LinkReferenceWinners.lean)
   accounts for the definitions and undefined references in each input
   in order, with duplicates. For every surviving candidate and winner
@@ -215,16 +222,15 @@ references, alignment dividing 4096 and an ELF program table fitting
 in 65536 bytes. The optional archive uses the checked
 [GNU index reader](../verification/LinkAr.lean).
 
-The proofs use the little-endian integer reader, the ABI relocation
-codes and the archive parser. They check the decoded ELF64 directory
-and symbol slots against the original input bytes. Conformance with
-the entire ELF ABI, the Linux kernel's
-execution of the linked program and correctness of every native link
-remain outside the proof. Program execution,
-comparison with Bald and GNU ld, and damage controls test those
-boundaries. Dynamic linking, scripts, unwind processing, TLS and
-architecture-specific relaxations have separate contracts. The
-[history checker](link-certificate.md) still covers behaviors such
+The proofs use the little-endian integer reader, ABI relocation
+codes and decoding of GNU index numbers and filenames. They check
+the decoded ELF64 directory and symbol slots against the input bytes.
+Conformance with the entire ELF ABI, the Linux kernel's execution of
+the linked program and correctness of every native link remain outside
+the proof. Program execution, comparisons with Bald and GNU ld, and
+damage controls test those boundaries. Dynamic linking, scripts,
+unwind processing, TLS and architecture-specific relaxations have
+separate contracts. The [history checker](link-certificate.md) still covers behaviors such
 as retained entries and publication that a fresh link cannot exercise.
 
 The CI proof runner compiles the results with warnings as errors.

@@ -60,8 +60,8 @@ def graphs(root, linker):
     # u to s, the other through t and u. A fourth member stays unselected.
     bodies = {
         "entry": ".globl _start\n_start: call s",
-        "strong": ".globl s\ns: call t",
-        "weak": ".weak s\ns: call u",
+        "primary_provider_for_s": ".globl s\ns: call t",
+        "weak_provider_for_s": ".weak s\ns: call u",
         "tail": ".globl t\nt: call u",
         "back": ".globl u\nu: call s",
         "pair": ".globl s,t\ns: ret\nt: ret",
@@ -73,7 +73,10 @@ def graphs(root, linker):
     for name, asm in bodies.items():
         subprocess.run(["as", "--64", "-o", f"{name}.o", "-"], cwd=root,
                        input=".text\n" + asm + "\n", text=True, check=True, timeout=15)
-    cases = [("entry", order) for order in permutations(["strong", "weak", "tail", "back"])]
+    # Both providers need the GNU long-name table. The reported name
+    # follows the chosen offset even when the member order is reversed.
+    providers = ["primary_provider_for_s", "weak_provider_for_s", "tail", "back"]
+    cases = [("entry", order) for order in permutations(providers)]
     cases += [("both", ["pair", "tail"]), ("optional", ["pair"])]
     rows = []
     for i, (entry, members) in enumerate(cases):

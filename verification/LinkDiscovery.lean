@@ -138,8 +138,7 @@ def catalog (v : Invocation) (cmd : LinkConfig.Command) (i : Input) : ResultOf N
   need (ms.map Ar.Member.object == i.archive) "archive objects differ"
   let mut labels := []
   for m in ms do
-    let raw := (b.extract m.offset (m.offset+16)).toList.takeWhile (· != 47)
-    let label := String.ofList (raw.map (fun c => Char.ofNat c.toNat))
+    let label ← m.label
     need (label.toList.all (fun c => c.isAlphanum || ['.', '_', '-'].contains c))
       "ambiguous member label"
     labels := s!"{path}({label})" :: labels

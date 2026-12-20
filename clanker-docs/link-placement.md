@@ -14,7 +14,7 @@ libxxhash. For a current replacement it also checks the full 128-bit
 XXH3 identity against the cache, mapping a zero hash to one as Rust does.
 The Lean reader takes both byte arrays and the invocation.
 Regular input keys follow command order. Archive member keys combine
-the archive path with the short member name read at its GNU ar header.
+the archive path with the member name decoded from its GNU ar header and optional long-name table.
 
 * In the [full-link cache](../crates/bald-input-cache-format/src/lib.rs),
   each object's [patch blob](../crates/bald-input-cache-types/src/patch_header.rs)

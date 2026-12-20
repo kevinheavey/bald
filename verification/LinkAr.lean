@@ -1,6 +1,6 @@
 import LinkObjects
 
-/-! One GNU archive with a 32-bit "/" symbol index and short names.
+/-! One GNU archive with a 32-bit "/" symbol index and optional "//" names.
 Recover members by walking physical headers independently of the index.
 An index entry addresses the header, not the ELF data that follows it. -/
 namespace LinkObjects
@@ -12,48 +12,99 @@ structure Member where
   offset : Nat
   data : ByteArray
   object : Object
+  name : ByteArray
+
+def Member.label (m : Member) : ResultOf String := do
+  let some name := String.fromUTF8? m.name | throw "invalid UTF-8 archive member label"
+  return name
+
+abbrev LongNames := List (Nat × ByteArray)
 
 structure Entry where
   offset : Nat
   name : Nat
   deriving DecidableEq
 
-private def headerAt (b : ByteArray) (pos : Nat) (isIndex : Bool) :
-    ResultOf (ByteArray × Nat) := do
+/-- GNU fields are left justified and padded on the right. Never
+interpret a suffix following a padding byte as another integer. -/
+def decimal (b : ByteArray) (pos width : Nat) : ResultOf Nat := do
+  need (pos+width ≤ b.size && width > 0 && bytes b pos != 32) "expected archive number"
+  let mut n := 0
+  let mut pad := false
+  for i in [:width] do
+    let c := bytes b (pos+i)
+    if c == 32 then pad := true
+    else
+      need (!pad && 48 ≤ c && c ≤ 57) "invalid archive number"
+      n := 10*n + c - 48
+  return n
+
+/-- The offsets usable by /<decimal> headers are starts of complete
+names, not arbitrary suffixes inside the // table. GNU ar can round
+the last entry to even length with an extra newline. -/
+def longNames (b : ByteArray) : ResultOf LongNames := do
+  let mut start := 0
+  let mut names := []
+  for i in [:b.size] do
+    let c := bytes b i
+    if c == 10 then
+      if start == i && i+1 == b.size && i % 2 == 1 then
+        start := i+1
+        break
+      need (start+2 ≤ i && bytes b (i-1) == 47) "bad archive long name"
+      names := (start,b.extract start (i-1)) :: names
+      start := i+1
+    else
+      need (c != 0) "NUL in archive name"
+  need (start == b.size && !names.isEmpty) "unfinished archive name table"
+  return names.reverse
+
+inductive NameField where
+  | index
+  | table
+  | member (starts : LongNames)
+
+def nameField (b : ByteArray) (pos : Nat) (kind : NameField) : ResultOf ByteArray := do
+  match kind with
+  | .index =>
+    need ((b.extract pos (pos+16)).data == "/               ".toUTF8.data) "expected GNU index"
+    return .empty
+  | .table =>
+    need ((b.extract pos (pos+16)).data == "//              ".toUTF8.data) "bad archive name table"
+    return .empty
+  | .member starts =>
+    if bytes b pos == 47 then
+      let off ← decimal b (pos+1) 15
+      let some name := starts.lookup off | throw "bad archive name offset"
+      return name
+    else
+      let mut slash := 0
+      for i in [:16] do
+        let c := bytes b (pos+i)
+        if slash != 0 then need (c == 32) "bad archive name padding"
+        else if c == 47 then slash := i
+        else need (c != 0 && c != 10) "bad archive name"
+      need (slash != 0) "unterminated archive name"
+      return b.extract pos (pos+slash)
+
+def headerAt (b : ByteArray) (pos : Nat) (kind : NameField) :
+    ResultOf (ByteArray × Nat × ByteArray) := do
   need (pos + 60 ≤ b.size && bytes b (pos+58) == 96 && bytes b (pos+59) == 10)
     "bad archive header"
-  let mut slash := false
-  for i in [:16] do
-    let c := bytes b (pos+i)
-    if slash then
-      need (c == 32) "bad archive name padding"
-    else if c == 47 then
-      need ((i == 0) == isIndex) "expected GNU index then short archive names"
-      slash := true
-    else
-      need (32 < c && c < 127) "unsupported archive name"
-  need slash "unterminated archive name"
-  let mut size := 0
-  let mut pad := false
-  for i in [:10] do
-    let c := bytes b (pos+48+i)
-    if c == 32 then
-      pad := true
-    else
-      need (!pad && 48 ≤ c && c ≤ 57) "invalid archive member size"
-      size := 10*size + c - 48
+  let label ← nameField b pos kind
+  let size ← decimal b (pos+48) 10
   let stop := pos + 60 + size
   need (size > 0 && stop ≤ b.size) "empty or truncated archive member"
-  need (size % 2 == 0 || bytes b stop == 10) "missing archive alignment byte"
-  return (b.extract (pos+60) stop, stop + size % 2)
+  need (size % 2 == 0 || (stop < b.size && bytes b stop == 10)) "missing archive alignment byte"
+  return (b.extract (pos+60) stop, stop + size % 2, label)
 
 private def big32 (b : ByteArray) (i : Nat) : Nat :=
   ((bytes b i * 256 + bytes b (i+1)) * 256 + bytes b (i+2)) * 256 + bytes b (i+3)
 
-private def readIndex (b : ByteArray) : ResultOf (List Entry) := do
+def readIndex (b : ByteArray) : ResultOf (List Entry) := do
   let count := big32 b 0
   let mut pos := 4 + 4*count
-  need (count > 0 && pos ≤ b.size) "empty or truncated archive index"
+  need (pos ≤ b.size) "truncated archive index"
   let mut entries := []
   for i in [:count] do
     let name ← Objects.stringAt b pos b.size
@@ -65,24 +116,41 @@ private def readIndex (b : ByteArray) : ResultOf (List Entry) := do
     "extra archive index data"
   return entries.reverse
 
-def read (b : ByteArray) (base : Nat) (mode : ReadMode := .certificate) : ResultOf (List Entry × List Member) := do
+def published (mode : ReadMode) (o : Object) : Object :=
+  match mode with
+  | .certificate => o
+  | .reference => { o with defs := o.defs.filter (fun d => external d.key) }
+
+def scan (b : ByteArray) (mode : ReadMode) (names : LongNames) :
+    Nat → Nat → Nat → ResultOf (List Member)
+  | 0, _, pos => do
+    need (pos == b.size) "trailing archive data"
+    return []
+  | fuel+1, idx, pos => do
+    if pos == b.size then return []
+    let (data, nextPos, label) ← headerAt b pos (.member names)
+    let u ← unitFile idx data mode
+    let obj := published mode u.object
+    need (mode == .reference || !obj.defs.isEmpty) "empty archive index member"
+    let more ← scan b mode names fuel (idx+1) nextPos
+    return ⟨pos,data,obj,label⟩ :: more
+
+def directory (b : ByteArray) : ResultOf (List Entry × LongNames × Nat) := do
   need ((b.extract 0 8).data == "!<arch>\n".toUTF8.data) "bad archive magic"
-  let (table, start) ← headerAt b 8 true
+  if b.size == 8 then return ([],[],8)
+  let (table, start, _) ← headerAt b 8 .index
   let index ← readIndex table
-  let mut pos := start
-  let mut members := []
-  for j in [:(b.size-start)/60] do
-    if pos == b.size then break
-    let (data, nextPos) ← headerAt b pos false
-    let u ← unitFile (base+j) data mode
-    let published := match mode with
-      | .certificate => u.object
-      | .reference => { u.object with defs := u.object.defs.filter (fun d => external d.key) }
-    need (!published.defs.isEmpty) "empty archive index member"
-    members := Member.mk pos data published :: members
-    pos := nextPos
-  need (pos == b.size) "trailing archive data"
-  return (index, members.reverse)
+  if bytes b start == 47 && bytes b (start+1) == 47 then
+    let (data, pos, _) ← headerAt b start .table
+    let names ← longNames data
+    return (index,names,pos)
+  return (index,[],start)
+
+def read (b : ByteArray) (base : Nat) (mode : ReadMode := .certificate) : ResultOf (List Entry × List Member) := do
+  let (index,names,start) ← directory b
+  need (mode == .reference || !index.isEmpty) "empty archive index"
+  let members ← scan b mode names ((b.size-start)/60) base start
+  return (index, members)
 
 def expected (ms : List Member) : List Entry :=
   ms.flatMap fun m => m.object.defs.map fun d => ⟨m.offset, d.key⟩
@@ -121,9 +189,13 @@ private def sample := ByteArray.mk #[0,0,0,2, 0,0,1,2, 0,0,1,2, 97,0, 98,99,0, 0
 -- Member size excludes the alignment byte. Its absence at EOF is an error.
 private def shortMember := "x.o/            0           0     0     644     1         `\nx".toUTF8
 
-#guard (headerAt (shortMember.push 10) 0 false).toOption.map Prod.snd = some 62
-#guard (headerAt shortMember 0 false).toOption.isNone
-#guard (headerAt (shortMember.push 10) 0 true).toOption.isNone
+#guard (headerAt (shortMember.push 10) 0 (.member [])).toOption.map (fun m => m.2.1) = some 62
+#guard (headerAt shortMember 0 (.member [])).toOption.isNone
+#guard (headerAt (shortMember.push 10) 0 .index).toOption.isNone
+
+#guard (nameField shortMember 0 (.member [])).toOption.map String.fromUTF8? = some (some "x.o")
+#guard ((longNames "an extended filename.o/\nnext name.o/\n".toUTF8).toOption >>= fun names =>
+  (nameField "/24             ".toUTF8 0 (.member names)).toOption >>= String.fromUTF8?) = some "next name.o"
 
 end Ar
 

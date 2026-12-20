@@ -238,7 +238,7 @@ def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode :=
   -- A definition gives each archive member a distinct file-qualified
   -- identity. Without one, membership by Object equality could alias an
   -- unrelated regular file consisting solely of literals.
-  need (i.archive.all fun o => !o.defs.isEmpty) "empty archive index member"
+  need (mode == .reference || i.archive.all fun o => !o.defs.isEmpty) "empty archive index member"
   return (i, units.flatMap UnitFile.parts)
 
 def parseInputs (reg arc : List ByteArray) (gc : Bool) (setting : Option Nat)

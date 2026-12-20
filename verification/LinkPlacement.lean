@@ -42,10 +42,9 @@ private def names (v : Invocation) (cmd : LinkConfig.Command) : ResultOf (List S
   let some path := cmd.archive | return cmd.regular
   let b ← v.file path
   let (_,ms) ← Ar.read b cmd.regular.length
-  let keys := ms.map fun m =>
-    let field := Relr.Store.read (bytes b) m.offset 16
-    let name := String.ofList ((field.takeWhile (· != 47)).map Char.ofNat)
-    s!"{path}({name})"
+  let keys ← ms.mapM fun m => do
+    let name ← m.label
+    return s!"{path}({name})"
   return cmd.regular ++ keys
 
 private def original (b : ByteArray) (cmd : LinkConfig.Command) (keys : List String) (size : Nat) :

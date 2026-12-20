@@ -295,7 +295,18 @@ def check(ref, producers):
         hard: .quad maybe
     """)
     run("ar", "rcs", "optional.a", available)
+    long_leaf = "a very long leaf file.o"
+    long_caller = "long referencing member.o"
+    Path(long_leaf).write_bytes(Path(leaf).read_bytes())
+    Path(long_caller).write_bytes(Path(caller).read_bytes())
+    local_only = assemble("local only", ".local tag\ntag: ret")
+    run("ar", "rcs", "long-members.a", long_leaf, local_only, long_caller, dead)
+    run("ar", "rcs", "empty.a")
+    run("ar", "rcs", "locals-only.a", local_only)
     cases = [
+        ("extended", 29, [start, "long-members.a"], []),
+        ("no-members", 17, [start, strong, "empty.a"], []),
+        ("no-exports", 17, [start, strong, "locals-only.a"], []),
         ("optional-missing", 17, [start, optional], []),
         ("optional-lazy", 17, [start, optional, "optional.a"], ["--gc-sections"]),
         ("optional-present", 30, [start, optional, available], []),
@@ -358,6 +369,8 @@ def check(ref, producers):
                 run(ref, "--check", "bad", *inputs, failure="image does not satisfy")
                 run(ref, "--audit", "bad", *inputs, failure="observed bytes")
                 rejected += 2
+        if case in {"extended", "no-exports"}:
+            require("tag" not in table, "extracted a local-only member")
         if case.startswith("long-"):
             require(table[two][0] == table[one][0]+4, "truncated or aliased symbol names")
         if case.endswith("-size"):
@@ -462,6 +475,20 @@ def check(ref, producers):
             rejected += 1
     run(ref, "--check", "weak", start, other, weak, failure="image does not satisfy")
     rejected += 1
+    archive = bytearray(Path("long-members.a").read_bytes())
+    names = 68 + int(archive[56:66])
+    names += names % 2
+    first = names + 60 + int(archive[names+48:names+58])
+    first += first % 2
+    require(archive[names:names+2] == b"//" and archive[first:first+2] == b"/0", "GNU archive format")
+    for file, pos, contents in [
+        ("suffix.a", first+1, b"1"), ("bad-number.a", first+3, b"9"),
+        ("bad-long-name.a", names+60+len(long_leaf), b"x"),
+        ("bad-extent.a", first+48, b"9999999999"),
+    ]:
+        broken = archive.copy()
+        broken[pos:pos+len(contents)] = contents
+        Path(file).write_bytes(broken)
     malformed = bytearray(Path("lib.a").read_bytes())
     malformed[72] ^= 1
     Path("bad.a").write_bytes(malformed)
@@ -524,6 +551,10 @@ def check(ref, producers):
         ([start, strong, strong], "duplicate definition"),
         ([strong], "entry missing"),
         ([start, "bad.a"], "archive index mismatch"),
+        ([start, "suffix.a"], "bad archive name offset"),
+        ([start, "bad-number.a"], "invalid archive number"),
+        ([start, "bad-long-name.a"], "bad archive long name"),
+        ([start, "bad-extent.a"], "truncated archive member"),
         (["--defsym=setting=4294967296", start, assign], "unrepresentable"),
     ]:
         run(ref, "-o", "rejected", *args, failure=reason)

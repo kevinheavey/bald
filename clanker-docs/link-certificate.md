@@ -193,7 +193,7 @@ nonempty allocated PROGBITS contributions, and file-backed static
 little-endian x86-64 output. It accepts ABS64, PC32, PLT32, 32, 32S
 and PC64, with a surviving definition for each live relocation. The
 command reader accepts the fixture's fixed warm flags, simple object
-basenames, at most one GNU archive with a 32-bit index and short names,
+basenames, at most one GNU archive with a 32-bit index and unambiguous member names,
 optional `--gc-sections` and one optional `--defsym=setting=N` or
 `-T file.ld`. The entire script must be `setting = N;` followed by a
 newline, with a canonical unsigned decimal 64-bit value.

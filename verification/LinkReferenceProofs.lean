@@ -2,6 +2,7 @@ import Lean
 import LinkReferenceBytes
 import LinkReferenceRefinement
 import LinkReferenceWeak
+import LinkReferenceArchive
 
 /-! Check all dependencies of the exported reference results, including
 the agreement proofs for the replacement writer and the real ELF reader. -/
@@ -9,6 +10,7 @@ open LinkReference
 run_cmd do
   for name in [``link_correct, ``link_complete, ``check_iff, ``roundTrip,
       ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
+      ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
       ``live_binding, ``site_origin, ``missing_weak,
       ``input_declarations, ``winner_origin, ``size_origin, ``LinkObjects.Declarations.definition,
       ``LinkObjects.Declarations.reference, ``LinkObjects.Sources.candidate, ``LinkObjects.Sources.demand,
