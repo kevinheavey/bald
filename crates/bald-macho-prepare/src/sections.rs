@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use bald_macho_atoms::Folds;
 use bald_macho_core::{MachoPlacements, OutSec, Placement};
 use bald_macho_ids::{AtomId, OutputSectionId};
-use bald_macho_input::MachoObject;
+use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_live_state::LiveSections;
 use bald_symbol_pattern::bytes::BytePattern;
 use rustc_hash::FxHashMap;
@@ -14,16 +14,6 @@ pub struct Plan {
     pub symbol_order: Option<Vec<u8>>,
 }
 
-/// A kept atom, its section-name key, and what layout reads of it.
-struct Kept {
-    atom: AtomId,
-    key: usize,
-    size: u64,
-    align_pow2: u32,
-    align_modulus: u64,
-    flags: u32,
-}
-
 pub fn merge(
     par: &bald_par::Par,
     (order_file, profiled, print_order): (Option<&[BytePattern]>, bool, bool),
@@ -33,117 +23,46 @@ pub fn merge(
     (incremental, bounded): (bool, &[(&str, &str)]),
     header: &bald_macho_core::HeaderOptions,
 ) -> Result<Plan> {
-    let routing = bald_macho_section_renames::Routing::new(header)?;
-    if routing.active() {
-        merge_impl::<true>(
-            par,
-            (order_file, profiled, print_order),
-            objects,
-            folds,
-            live,
-            (incremental, bounded),
-            header.separate_cstring_literals,
-            &routing,
-        )
-    } else {
-        merge_impl::<false>(
-            par,
-            (order_file, profiled, print_order),
-            objects,
-            folds,
-            live,
-            (incremental, bounded),
-            header.separate_cstring_literals,
-            &routing,
-        )
-    }
-}
-
-#[expect(clippy::too_many_arguments, reason = "merge's arguments and a Par")]
-fn merge_impl<const ROUTED: bool>(
-    par: &bald_par::Par,
-    (order_file, profiled, print_order): (Option<&[BytePattern]>, bool, bool),
-    objects: &[MachoObject],
-    folds: &Folds,
-    live: Option<&LiveSections>,
-    (incremental, bounded): (bool, &[(&str, &str)]),
-    separate_cstring_literals: bool,
-    routing: &bald_macho_section_renames::Routing,
-) -> Result<Plan> {
     use rayon::prelude::*;
+    let routing = bald_macho_section_renames::Routing::new(header)?;
     let mut visit = bald_macho_order_file::order(order_file, objects);
     let placed = if profiled { bald_macho_call_graph_order::order(objects, folds, live, &mut visit)? } else { 0 };
     let symbol_order = print_order.then(|| symbol_order(objects, &visit.unpinned()[..placed]));
-    // Key atoms in parallel, then number output sections by first use.
-    let keys: Vec<(&str, &str)> = par
-        .iter(objects)
-        .fold(rustc_hash::FxHashSet::default, |mut keys, object| {
-            let mut previous = None;
-            for section in &object.sections {
-                let key = section_names::<ROUTED>(section, separate_cstring_literals, routing);
-                if previous != Some(key) {
-                    keys.insert(key);
-                    previous = Some(key);
-                }
-            }
-            keys
-        })
-        .reduce(rustc_hash::FxHashSet::default, |mut left, right| {
-            left.extend(right);
-            left
-        })
-        .into_iter()
-        .collect();
-    let key_ids: FxHashMap<(&str, &str), usize> = keys.iter().enumerate().map(|(id, &key)| (key, id)).collect();
-    let mut kept: Vec<Kept> = par
-        .iter(visit.atoms())
-        .map_init(
-            || None,
-            |previous, &atom| {
-                let section = &objects[atom.object().index()].sections[atom.section().index()];
-                (!should_skip(section, folds, live, atom)).then(|| {
-                    let key = section_names::<ROUTED>(section, separate_cstring_literals, routing);
-                    let id = if let Some((prior, id)) = *previous
-                        && prior == key
-                    {
-                        id
-                    } else {
-                        let id = key_ids[&key];
-                        *previous = Some((key, id));
-                        id
-                    };
-                    Kept {
-                        atom,
-                        key: id,
-                        size: section.size,
-                        align_pow2: section.align_pow2,
-                        align_modulus: section.alignment_padding(0),
-                        flags: section.flags,
-                    }
-                })
-            },
-        )
-        .filter_map(std::convert::identity)
-        .collect();
-    let large_zerofill = |kept: &Kept| kept.size >= 1 << 30 && bald_macho_types::is_zerofill_type(kept.flags);
+    let section_for = |atom: &AtomId| &objects[atom.object().index()].sections[atom.section().index()];
+    let select = |atom: &AtomId| !should_skip(section_for(atom), folds, live, *atom);
+    // Keep the order file and profile order in place. A parallel pass
+    // needs only one predicate result per atom.
+    let mut kept = visit.into_atoms();
+    if rayon::current_num_threads() == 1 {
+        kept.retain(select);
+    } else {
+        let selected: Vec<_> = par.iter(&kept).map(select).collect();
+        let mut selected = selected.into_iter();
+        kept.retain(|_| selected.next().expect("one result per atom"));
+    }
+    let large_zerofill = |atom: &AtomId| {
+        let section = section_for(atom);
+        section.size >= 1 << 30 && bald_macho_types::is_zerofill_type(section.flags)
+    };
     if order_file.is_none() && kept.iter().any(large_zerofill) {
         kept.sort_by_key(large_zerofill);
     }
     // DWARF frames get slack only while they stay small enough for compact
     // unwind to name, which the recorded state decides the same way.
     let slack = if incremental {
-        let frames: u64 = (kept.iter())
-            .filter(|kept| {
-                let section = &objects[kept.atom.object().index()].sections[kept.atom.section().index()];
-                section.in_segment(bald_macho_types::Segment::Text)
-                    && section.is_section(bald_macho_types::SectionKind::EhFrame)
-            })
-            .map(|kept| kept.size)
-            .sum();
-        // Code takes the roomiest slots that keep it within a branch's reach.
-        let code: Vec<u64> = (kept.iter().filter(|kept| kept.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0))
-            .map(|kept| kept.size)
-            .collect();
+        let mut frames = 0u64;
+        let mut code = Vec::new();
+        for section in kept.iter().map(section_for) {
+            if section.in_segment(bald_macho_types::Segment::Text)
+                && section.is_section(bald_macho_types::SectionKind::EhFrame)
+            {
+                frames += section.size;
+            }
+            // Code takes the roomiest slots that keep it within a branch's reach.
+            if section.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0 {
+                code.push(section.size);
+            }
+        }
         let arm64 = objects.first().is_some_and(|object| object.cputype == bald_macho_types::CPU_TYPE_ARM64);
         bald_incremental_slots::IncrementalSlack {
             frames: bald_macho_core::eh_frame_slack(frames),
@@ -153,29 +72,35 @@ fn merge_impl<const ROUTED: bool>(
         bald_incremental_slots::IncrementalSlack::default()
     };
     let mut output = Vec::new();
-    let mut output_of_key: Vec<Option<usize>> = vec![None; keys.len()];
+    // Resolve each input name on first use. Different inputs can still
+    // reach the same output through a rename or literal folding.
+    let mut by_input = FxHashMap::default();
+    let mut by_name = FxHashMap::default();
+    let mut previous = None;
     let mut placements = MachoPlacements::new(objects.iter().map(|object| object.sections.len()));
-    for Kept { atom, key, size, align_pow2, align_modulus, flags } in kept {
-        let index = *output_of_key[key].get_or_insert_with(|| {
-            let section = &objects[atom.object().index()].sections[atom.section().index()];
-            output.push(OutSec {
-                segname: section_names::<ROUTED>(section, separate_cstring_literals, routing).0.to_owned(),
-                sectname: section_names::<ROUTED>(section, separate_cstring_literals, routing).1.to_owned(),
-                flags: section.flags,
-                align_pow2: section.align_pow2,
-                extent: 0u64.into(),
-                addr: 0,
-                offset: 0,
-                zerofill: section.is_zerofill(),
-                reserved1: 0,
-                reserved2: 0,
-                parts: Vec::new(),
+    for atom in kept {
+        let section = section_for(&atom);
+        let MachoSection { size, align_pow2, flags, .. } = *section;
+        let align_modulus = section.alignment_padding(0);
+        let key = input_key(section);
+        let index = if let Some((prior, index)) = previous
+            && prior == key
+        {
+            index
+        } else {
+            let index = *by_input.entry(key).or_insert_with(|| {
+                let names = section_names(section, header.separate_cstring_literals, &routing);
+                *by_name.entry(names).or_insert_with(|| {
+                    output.push(output_section(section, names));
+                    output.len() - 1
+                })
             });
-            output.len() - 1
-        });
+            previous = Some((key, index));
+            index
+        };
         let out = &mut output[index];
         if out.flags & bald_macho_types::SECTION_TYPE != flags & bald_macho_types::SECTION_TYPE
-            && !objects[atom.object().index()].sections[atom.section().index()].compatible_type(out.flags)
+            && !section.compatible_type(out.flags)
         {
             anyhow::bail!(
                 "{}: section ({},{}) has conflicting section types {:#x} and {:#x}",
@@ -242,12 +167,7 @@ fn symbol_order(objects: &[MachoObject], placed: &[AtomId]) -> Vec<u8> {
     text
 }
 
-fn should_skip(
-    section: &bald_macho_input::MachoSection,
-    folds: &Folds,
-    live: Option<&LiveSections>,
-    atom: AtomId,
-) -> bool {
+fn should_skip(section: &MachoSection, folds: &Folds, live: Option<&LiveSections>, atom: AtomId) -> bool {
     use bald_macho_types::Segment;
     (section.in_segment(Segment::Ld) || section.in_segment(Segment::Llvm) || section.in_segment(Segment::Dwarf))
         || section.is_section(bald_macho_types::SectionKind::CompactUnwind)
@@ -255,18 +175,109 @@ fn should_skip(
         || folds.contains_key(&atom)
         || live.is_some_and(|sections| sections.get(atom) != Some(true))
 }
-fn section_names<'a, const ROUTED: bool>(
-    section: &'a bald_macho_input::MachoSection,
+
+fn output_section(section: &MachoSection, (segment, name): (&str, &str)) -> OutSec {
+    OutSec {
+        segname: segment.to_owned(),
+        sectname: name.to_owned(),
+        flags: section.flags,
+        align_pow2: section.align_pow2,
+        extent: 0u64.into(),
+        addr: 0,
+        offset: 0,
+        zerofill: section.is_zerofill(),
+        reserved1: 0,
+        reserved2: 0,
+        parts: Vec::new(),
+    }
+}
+
+// String literals can be routed differently from regular sections with
+// the same names. No other flag affects section_names.
+fn input_key(section: &MachoSection) -> ([u8; 16], [u8; 16], bool) {
+    (section.segname.field(), section.sectname.field(), section.sect_type() == bald_macho_types::S_CSTRING_LITERALS)
+}
+
+fn section_names<'a>(
+    section: &'a MachoSection,
     separate: bool,
     routing: &'a bald_macho_section_renames::Routing,
 ) -> (&'a str, &'a str) {
     let names = match (section.segname.as_str(), section.sectname.as_str()) {
         ("__TEXT", "__StaticInit") => ("__TEXT", "__text"),
         ("__IMPORT", "__pointers") => ("__DATA", "__nl_symbol_ptr"),
-        (segment, name) if section.sect_type() == 0x2 => {
+        (segment, name) if section.sect_type() == bald_macho_types::S_CSTRING_LITERALS => {
             bald_macho_literal_fold::literal_names(segment, name, separate)
         }
         names => names,
     };
-    if ROUTED { routing.input(names.0, names.1) } else { routing.unrouted(names.0, names.1) }
+    if routing.active() { routing.input(names.0, names.1) } else { routing.unrouted(names.0, names.1) }
+}
+
+#[test]
+fn a_literal_and_a_regular_section_with_the_same_names_need_separate_routing() {
+    let first = &MachoObject::empty(bald_macho_types::CPU_TYPE_ARM64).sections[0];
+    let second = &mut MachoObject::empty(bald_macho_types::CPU_TYPE_ARM64).sections[0];
+    second.flags = bald_macho_types::S_CSTRING_LITERALS;
+    assert_ne!(input_key(first), input_key(second));
+
+    let renames = [["__TEXT", "__cstring", "__DATA", "__custom"].map(String::from)];
+    let header = bald_macho_core::HeaderOptions { section_renames: &renames, ..Default::default() };
+    let routing = bald_macho_section_renames::Routing::new(&header).unwrap();
+    assert_eq!(section_names(first, false, &routing), ("__TEXT", "__text"));
+    assert_eq!(section_names(second, false, &routing), ("__DATA", "__custom"));
+    let empty = bald_macho_core::HeaderOptions::default();
+    let plain = bald_macho_section_renames::Routing::new(&empty).unwrap();
+    assert_eq!(section_names(second, false, &plain), ("__TEXT", "__cstring"));
+    assert_eq!(section_names(second, true, &routing), ("__TEXT", "__text"));
+
+    second.flags = 0;
+    assert_eq!(input_key(first), input_key(second));
+    second.sectname = first.segname;
+    assert_ne!(input_key(first), input_key(second));
+}
+
+#[test]
+fn renaming_one_input_onto_another_keeps_the_first_use_order() {
+    let mut objects = [1, 2, 3].map(|size| {
+        let mut file = MachoObject::empty(bald_macho_types::CPU_TYPE_ARM64);
+        file.sections[0].size = size;
+        file
+    });
+    let other = &mut objects[1].sections[0];
+    other.sectname = other.segname;
+    let renames = [["__TEXT", "__TEXT", "__TEXT", "__text"].map(String::from)];
+    let header = bald_macho_core::HeaderOptions { section_renames: &renames, ..Default::default() };
+    bald_test_support_par::par(|par| {
+        let plan = merge(par, (None, false, false), &objects, &Folds::default(), None, (false, &[]), &header).unwrap();
+        assert_eq!(plan.output.len(), 1);
+        assert_eq!(plan.output[0].sectname, "__text");
+        let parts = [0, 1, 3].into_iter().enumerate().map(|(i, at)| (AtomId::from_indices_unchecked(i, 0), at));
+        assert!(plan.output[0].parts.iter().copied().eq(parts));
+    });
+}
+
+#[test]
+fn filtering_preserves_order_and_keeps_folded_placements() {
+    let mut objects = [1 << 30, 3, 7, 7].map(|size| {
+        let mut file = MachoObject::empty(bald_macho_types::CPU_TYPE_ARM64);
+        file.sections[0].size = size;
+        file
+    });
+    let large = &mut objects[0].sections[0];
+    large.sectname = large.segname;
+    large.flags = bald_macho_types::S_ZEROFILL;
+    let id = |file| AtomId::from_indices_unchecked(file, 0);
+    let folds = Folds::from_iter([(id(2), id(3))]);
+    let header = bald_macho_core::HeaderOptions::default();
+    bald_test_support_par::par(|par| {
+        for (order, text) in [(None, 0), (Some(&[][..]), 1)] {
+            let plan = merge(par, (order, false, false), &objects, &folds, None, (false, &[]), &header).unwrap();
+            assert_eq!(plan.output.len(), 2);
+            assert_eq!(plan.output[text].parts, [(id(1), 0), (id(3), 3)]);
+            assert_eq!(plan.output[1 - text].parts, [(id(0), 0)]);
+            let folded = plan.placements.get(id(2)).unwrap();
+            assert_eq!((folded.out_sec.index(), folded.offset), (text, 3));
+        }
+    });
 }
