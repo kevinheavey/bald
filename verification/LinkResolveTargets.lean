@@ -26,7 +26,7 @@ variable {s : Source} {os : List Object} {a : Site} {k : Nat}
 
 theorem survives_iff (t : Trace s.input.regular s.input.archive os) (b : Block) :
     b ∈ selected s ↔ Survives s os b := by
-  rw [selected, List.mem_filter, decide_eq_true_iff]
+  rw [selected, List.mem_filter, belongs, decide_eq_true_iff]
   simp [Survives, discarded, losers_exact, (select_exact s.input _).mpr t]
 
 theorem edge_iff (t : Trace s.input.regular s.input.archive os) (x y : Nat) :
@@ -67,7 +67,7 @@ theorem path_iff (t : Trace s.input.regular s.input.archive os) (x : Nat) :
 
 theorem active_iff (t : Trace s.input.regular s.input.archive os) (site : Site) :
     site ∈ sites s (oracle s.input) ↔ Active s os site := by
-  simp [sites, ← lookup_oracle, List.mem_flatMap, kept, List.mem_filter,
+  simp [sites, ← lookup_oracle, List.mem_flatMap, kept, reachable, List.mem_filter,
     survives_iff t, Bool.or_eq_true,
     live_exact, path_iff t, Active, and_assoc]
 

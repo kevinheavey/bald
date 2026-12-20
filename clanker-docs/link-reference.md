@@ -67,6 +67,19 @@ explicit placement witness, independently of symbol table recovery.
   zero and has no file offset. A 2 MiB BSS fixture fits in a file under
   64 KiB. Redirecting an unrelated zero-initialized symbol into its
   storage causes the alternate-layout audit to reject the image.
+* [link_payload and audit_payload](../verification/LinkReferenceBytes.lean)
+  account for **every byte** of every retained section. Both start
+  with the request's input files, including physical archive members.
+  [Origin](../verification/LinkReferenceOrigin.lean) relates each retained
+  part to an input section. In the other direction, every nonempty
+  allocated section enters the plan before archive, COMDAT and GC
+  selection. [Rows](../verification/LinkReferenceRows.lean) relates
+  symbolic fields in order to 24-byte RELA records in that input file.
+  It recovers offsets, symbol slots, types and signed addends. The
+  loader reads the encoded byte inside a relocation, the input byte
+  in each gap, and zero in BSS. A mixed, unaligned data fixture
+  changes every byte separately and checks overlapping and out-of-bounds
+  relocation requests.
 * [LinkReferenceNames](../verification/LinkReferenceNames.lean) proves
   injectivity for global byte names and file-qualified local symbol
   indices, including unnamed section symbols. Their numeric keys occupy
@@ -164,11 +177,12 @@ in 65536 bytes. With GC each group can have at most one nonempty
 allocated member. The optional archive uses the checked
 [GNU index reader](../verification/LinkAr.lean).
 
-The shared reader and the translation from ELF records into modeled
-source sites are part of the specification boundary. Proving a file
-implements that source does not prove that the reader implements the
-entire ELF ABI, that a Linux kernel executes it correctly, or that all
-outputs of the native linker meet the contract. Program execution,
+The shared ELF directory, symbol and archive readers and the encoding
+of ABI relocation codes are part of the specification boundary. The
+byte coverage proof works from those decoded directories and the original
+input bytes. Conformance with the entire ELF ABI, the Linux kernel's
+execution of the linked program and correctness of every native link
+remain outside the proof. Program execution,
 comparison with Bald and GNU ld, and damage controls test those
 boundaries. Dynamic linking, scripts, unwind processing, TLS and
 architecture-specific relaxations have separate contracts. The

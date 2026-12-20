@@ -77,25 +77,29 @@ theorem invalidate {i : Input} {k : Nat} {r : Row}
 
 abbrev Resolve := Nat → Option Defn
 
-def selected (s : Source) : List Block :=
-  s.blocks.filter fun b =>
-    decide (b.object ∈ select s.input ∧ b.id ∉ discarded s.input)
+def belongs (s : Source) (b : Block) : Bool :=
+  decide (b.object ∈ select s.input ∧ b.id ∉ discarded s.input)
+
+def selected (s : Source) : List Block := s.blocks.filter (belongs s)
 
 def edges (s : Source) (r : Resolve) : List (Nat × Nat) :=
   ((selected s).flatMap Block.sites).filterMap fun a => do
     let d ← a.key.bind r
     return (a.owner, d.sectionId)
 
-def kept (s : Source) (r : Resolve) : List Block :=
+def reachable (s : Source) (r : Resolve) : Block → Bool :=
   let marked := live s.roots (edges s r)
-  (selected s).filter fun b => !s.gc || marked.contains b.id
+  fun b => !s.gc || marked.contains b.id
+
+def kept (s : Source) (r : Resolve) : List Block :=
+  (selected s).filter (reachable s r)
 
 theorem kept_exact (s : Source) (c : Cache) (b : Block) :
     b ∈ kept s (cached s.input c) ↔
     b ∈ s.blocks ∧ b.object ∈ select s.input ∧ b.id ∉ discarded s.input ∧
       (s.gc = false ∨ Reach s.roots (edges s (lookup s.input)) b.id) := by
   rw [cached_exact]
-  simp [kept, selected, live_exact, and_assoc, and_left_comm, and_comm]
+  simp [kept, selected, belongs, reachable, live_exact, and_assoc, and_left_comm, and_comm]
 
 structure Base where
   id : Nat

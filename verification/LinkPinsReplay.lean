@@ -148,7 +148,7 @@ private def audit (prior now : Frame) (input : ByteArray) (line : String) : Resu
   need (acceptPin prior now ⟨x,id,size,a,cs⟩ seen) "pin disagrees with previous or published owner"
   return cs.length
 
-private def reservations (b : ByteArray) (job : Job) (m : Metadata) : ResultOf (List (Nat × Piece)) := do
+private def reservations (b : ByteArray) (job : Job) (m : Placement.Metadata) : ResultOf (List (Nat × Piece)) := do
   let mut slots := []
   for r in m.replaced do
     for d in r.defs do

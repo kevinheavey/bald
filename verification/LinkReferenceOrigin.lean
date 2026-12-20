@@ -1,0 +1,183 @@
+import LinkObjects
+
+/-! Recover the input file, section, and row table of a live contribution.
+The equality of retained blocks is an equality of lists, including order. -/
+namespace LinkObjects
+open LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
+set_option maxRecDepth 4096
+
+theorem bind_read {α β : Type} {x : ResultOf α} {f : α → ResultOf β} {y : β}
+    (ok : (x >>= f) = .ok y) : ∃ a, x = .ok a ∧ f a = .ok y := by
+  cases x with
+  | error => contradiction
+  | ok a => exact ⟨a,rfl,ok⟩
+
+theorem checked {b : Bool} {reason : String} {u : Unit} (ok : need b reason = .ok u) :
+    b = true := by
+  cases b <;> simp_all [need]
+
+theorem read_map {α β : Type} {xs : List α} {f : α → ResultOf β} {ys : List β}
+    (ok : xs.mapM f = .ok ys) (b : β) :
+    b ∈ ys ↔ ∃ a ∈ xs, f a = .ok b := by
+  induction xs generalizing ys with
+  | nil => simp [pure,Except.pure] at ok; simp [ok]
+  | cons x xs ih =>
+    rw [List.mapM_cons] at ok
+    obtain ⟨y,hy,rest⟩ := bind_read ok
+    obtain ⟨zs,tail,h⟩ := bind_read rest
+    change Except.ok (ε := String) (y :: zs) = _ at h
+    cases h
+    simp [ih tail,hy,eq_comm]
+
+theorem read_all {α β : Type} {xs : List α} {f : α → ResultOf β} {ys : List β}
+    (ok : xs.mapM f = .ok ys) : ∀ a ∈ xs, ∃ b ∈ ys, f a = .ok b := by
+  induction xs generalizing ys with
+  | nil => simp
+  | cons x xs ih =>
+    rw [List.mapM_cons] at ok
+    obtain ⟨y,hy,rest⟩ := bind_read ok
+    obtain ⟨zs,tail,h⟩ := bind_read rest
+    change Except.ok (ε := String) (y :: zs) = _ at h
+    cases h
+    refine List.forall_mem_cons.mpr ⟨⟨y,by simp,hy⟩,?_⟩
+    intro a m
+    obtain ⟨b,mh,read⟩ := ih tail a m
+    exact ⟨b,List.mem_cons_of_mem _ mh,read⟩
+
+theorem extent {b f} (ok : readInfoAs 8 1 b = .ok f) {s} (sec : s ∈ f.sections.toList)
+    (kind : s.kind = 1 ∨ s.kind = 4) : s.start + s.size ≤ b.size := by
+  obtain ⟨_,_,more⟩ := bind_read ok
+  obtain ⟨_,_,more⟩ := bind_read more
+  obtain ⟨_,bounds,more⟩ := bind_read more
+  have h := checked bounds
+  split at more <;> try contradiction
+  split at more <;> try contradiction
+  obtain ⟨_,_,more⟩ := bind_read more
+  obtain ⟨_,_,final⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq] at final
+  subst f
+  have test := List.all_eq_true.mp h s sec
+  split at test <;> simp at test <;> omega
+
+def Origin (inputs : List ByteArray) (p : Part) (idx : Nat) (b : ByteArray)
+    (f : FileInfo) (s : Section) :=
+  inputs[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ s ∈ f.sections.toList ∧
+  p.block.id = idx * 65536 + s.index ∧ p.size = s.size ∧ p.flags = s.flags ∧
+  (if p.zeroFill then s.kind = 8 else s.kind = 1) ∧
+  sitesOf .reference idx b f s p.block.id = .ok (p.block.sites,[])
+
+private theorem part_origin {idx b f md s p}
+    (ok : readPart idx b .reference f md s = .ok (some (p,[]))) :
+    p.block.id = idx * 65536 + s.index ∧ p.size = s.size ∧ p.flags = s.flags ∧
+    (if p.zeroFill then s.kind = 8 else s.kind = 1) ∧
+    sitesOf .reference idx b f s p.block.id = .ok (p.block.sites,[]) := by
+  unfold readPart at ok
+  split at ok
+  · simp [pure,Except.pure] at ok
+  obtain ⟨name,_,next⟩ := bind_read ok
+  split at next
+  · obtain ⟨_,_,bad⟩ := bind_read next
+    simp [pure,Except.pure] at bad
+  obtain ⟨_,types,more⟩ := bind_read next
+  obtain ⟨⟨sites,sizes⟩,read,h⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
+  obtain ⟨rfl,rfl⟩ := h
+  have ht := checked types
+  simp at ht
+  refine ⟨rfl,rfl,rfl,?_,read⟩
+  simp
+  omega
+
+private theorem part_present {idx b f md s x}
+    (ok : readPart idx b .reference f md s = .ok x)
+    (nonempty : 0 < s.size) (allocated : s.flags &&& 2 ≠ 0) :
+    ∃ p, x = some p := by
+  unfold readPart at ok
+  split at ok
+  · rename_i h
+    simp [allocated,Nat.ne_of_gt nonempty] at h
+  obtain ⟨_,_,next⟩ := bind_read ok
+  split at next
+  · obtain ⟨_,bad,_⟩ := bind_read next
+    have h := checked bad
+    contradiction
+  obtain ⟨_,_,more⟩ := bind_read next
+  obtain ⟨⟨sites,sizes⟩,_,h⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq] at h
+  exact ⟨_,h.symm⟩
+
+private theorem unit_parts {idx b u} (ok : unitFile idx b .reference = .ok u) :
+    ∃ f md, readInfoAs 8 1 b = .ok f ∧ metadata idx b .reference f = .ok md ∧
+      (∀ p ∈ u.parts, ∃ s ∈ f.sections.toList,
+        readPart idx b .reference f md s = .ok (some (p,[]))) ∧
+      ∀ s ∈ f.sections.toList, 0 < s.size → s.flags &&& 2 ≠ 0 →
+        ∃ p ∈ u.parts, readPart idx b .reference f md s = .ok (some (p,[])) := by
+  obtain ⟨⟨unit,sizes⟩,read,rest⟩ := bind_read ok
+  obtain ⟨_,only,h⟩ := bind_read rest
+  change Except.ok (ε := String) unit = _ at h
+  cases h
+  obtain ⟨f,parsed,rest⟩ := bind_read read
+  obtain ⟨md,context,rest⟩ := bind_read rest
+  obtain ⟨rows,mapped,h⟩ := bind_read rest
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at h
+  obtain ⟨rfl,rfl⟩ := h
+  have empty := checked only
+  simp at empty
+  refine ⟨f,md,parsed,context,?_,?_⟩
+  · intro p mem
+    obtain ⟨⟨p,extra⟩,m,rfl⟩ := List.mem_map.mp mem
+    have no : extra = [] := empty p extra (by simpa using m)
+    subst extra
+    exact (read_map mapped _).mp (by simpa using m : some (p,[]) ∈ rows)
+  · intro s m length allocated
+    obtain ⟨x,xm,read⟩ := read_all mapped s m
+    obtain ⟨⟨p,extra⟩,rfl⟩ := part_present read length allocated
+    have no : extra = [] := empty p extra xm
+    subst extra
+    exact ⟨p,List.mem_map.mpr ⟨(p,[]),by simpa using xm,rfl⟩,read⟩
+
+/-- Every nonempty allocated section, including those in unselected
+archive members, is represented before pruning. Retention depends only
+on selection, group membership and the live-section graph. -/
+def Accounted (inputs : List ByteArray) (j : Job) :=
+  ∀ (idx : Nat) (b : ByteArray), inputs[idx]? = some b →
+    ∃ f, readInfoAs 8 1 b = .ok f ∧
+      ∀ s ∈ f.sections.toList, 0 < s.size → s.flags &&& 2 ≠ 0 →
+        ∃ p, Origin inputs p idx b f s ∧ p.block ∈ j.source.blocks ∧
+          (p ∈ j.parts ↔ p.block ∈ kept j.source (oracle j.source.input))
+
+theorem parse_origin {reg arc gc setting j}
+    (ok : parseInputs reg arc gc setting .reference = .ok j) :
+    j.parts.map Part.block = kept j.source (oracle j.source.input) ∧
+    Accounted (reg ++ arc) j ∧
+    ∀ p ∈ j.parts, ∃ idx b f s, Origin (reg ++ arc) p idx b f s := by
+  obtain ⟨⟨i,parts⟩,read,rest⟩ := bind_read ok
+  obtain ⟨units,mapped,more⟩ := bind_read read
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  have eq := assembled.2
+  subst parts
+  obtain ⟨_,_,next⟩ := bind_read rest
+  split at next <;> try contradiction
+  obtain ⟨_,_,h⟩ := bind_read next
+  simp only [pure,Except.pure,Except.ok.injEq] at h
+  subst j
+  refine ⟨by simp [kept,selected,← lookup_oracle,List.filter_map],?_,?_⟩
+  · intro idx b member
+    obtain ⟨u,um,parsed⟩ := read_all mapped (idx,b) (List.mk_mem_indexed_iff_getElem?.mpr member)
+    obtain ⟨f,md,file,_,_,complete⟩ := unit_parts parsed
+    refine ⟨f,file,?_⟩
+    intro s m len allocated
+    obtain ⟨p,mem,raw⟩ := complete s m len allocated
+    have all : p ∈ units.flatMap UnitFile.parts := List.mem_flatMap.mpr ⟨u,um,mem⟩
+    have block : p.block ∈ (units.flatMap UnitFile.parts).map Part.block := List.mem_map_of_mem all
+    refine ⟨p,⟨member,file,m,part_origin raw⟩,block,?_⟩
+    simp only [kept,selected,← lookup_oracle,List.mem_filter,Function.comp_apply,all,block]
+  · intro p m
+    obtain ⟨u,um,present⟩ := List.mem_flatMap.mp (List.mem_filter.mp (List.mem_filter.mp m).1).1
+    obtain ⟨⟨idx,b⟩,orig,parsed⟩ := (read_map mapped _).mp um
+    obtain ⟨f,md,file,_,sound,_⟩ := unit_parts parsed
+    obtain ⟨s,sm,raw⟩ := sound p present
+    exact ⟨idx,b,f,s,List.mk_mem_indexed_iff_getElem?.mp orig,file,sm,part_origin raw⟩
+
+end LinkObjects

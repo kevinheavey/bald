@@ -168,7 +168,20 @@ def check(ref, producers):
         "-ffunction-sections", "-fdata-sections", "-fno-asynchronous-unwind-tables",
         "-x", "c", "-", "-o", "state.o",
         source="static volatile int x=53, y; int choose(void) { y += x; return y; }")
+    packet = assemble("packet", """
+        .globl choose, packet
+        choose: movzbl packet+9(%rip),%eax
+                ret
+        .section .rodata.packet,"a",@progbits
+        packet:
+          .byte 0x81
+          .quad choose+5
+          .byte 67
+          .long choose-.
+          .byte 0xfe
+    """)
     cases = [
+        ("unaligned", 67, [start, packet], ["--gc-sections"]),
         ("distinct-zeros", 43, [start, zero, auxiliary], []),
         ("zero-fill", 43, [start, zero], ["--gc-sections"]),
         ("local-names", 47, [start, local, sibling], []),
@@ -200,6 +213,21 @@ def check(ref, producers):
         table = symbols(path)
         require("unused" not in table, "archive extraction or GC retained a dead definition")
         run(ref, "--audit", path, *inputs)
+        if case == "unaligned":
+            # Check every byte of the same section, including both sides
+            # of each unaligned relocation and the gap between them.
+            base = table["packet"][0]
+            target = table["choose"][0]
+            offset = at(data, base)
+            expected = struct.pack("<BQBiB", 0x81, target+5, 67, target-(base+10), 0xfe)
+            require(data[offset:offset+len(expected)] == expected, "wrong mixed data")
+            for i in range(len(expected)):
+                damaged = bytearray(data)
+                damaged[offset+i] ^= 1
+                Path("bad").write_bytes(damaged)
+                run(ref, "--check", "bad", *inputs, failure="image does not satisfy")
+                run(ref, "--audit", "bad", *inputs, failure="observed bytes")
+                rejected += 2
         if case == "local-names":
             aliased = bytearray(data)
             redirect_symbol(aliased, "same", table["right_value"][0]+4)
@@ -270,7 +298,19 @@ def check(ref, producers):
     writable_code = assemble("writable", '.section .text.mixed,"awx",@progbits\n.globl mixed\nmixed: .byte 0')
     tls = assemble("tls", '.section .tdata,"awT",@progbits\n.globl thread_var\nthread_var: .long 7')
     alignment = assemble("alignment", ".data\n.balign 8192\n.globl big\nbig: .long 9")
+    obj = bytearray(Path(packet).read_bytes())
+    shoff = struct.unpack_from("<Q", obj, 40)[0]
+    sections = [shoff+64*i for i in range(struct.unpack_from("<H", obj, 60)[0])]
+    [rela] = [row for row in sections if struct.unpack_from("<I", obj, row+4)[0] == 4
+              and struct.unpack_from("<Q", obj, row+32)[0] == 48]
+    pos = struct.unpack_from("<Q", obj, rela+24)[0]
+    struct.pack_into("<Q", obj, pos+24, 8)
+    Path("overlap.o").write_bytes(obj)
+    struct.pack_into("<Q", obj, pos+24, 12)
+    Path("past.o").write_bytes(obj)
     for args, reason in [
+        ([start, "overlap.o"], "unrepresentable"),
+        ([start, "past.o"], "out-of-section relocation"),
         ([start, strong, writable_code], "expected ordinary"),
         ([start, strong, tls], "expected ordinary"),
         ([start, strong, alignment], "alignment exceeds one page"),

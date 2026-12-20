@@ -56,51 +56,73 @@ structure SizeSite where
   addend : Int
   deriving DecidableEq
 
+def tablesFor (file : FileInfo) (sec : Section) : List Section :=
+  file.sections.toList.filter fun t =>
+    t.info == sec.index && (t.kind == 4 || t.kind == 9)
+
+def rowOffsets (file : FileInfo) (sec : Section) :=
+  (tablesFor file sec).flatMap fun t =>
+    (List.range (t.size / 24)).map fun j => t.start + j * 24
+
+abbrev RelocRow := Sum Site SizeSite
+
+def rowKey (mode : ReadMode) (idx : Nat) (file : FileInfo) (index : Nat) (sym : Symbol) :
+    ResultOf Nat :=
+  if sym.binding == 0 && mode == .reference then do
+    need (index != 0 && index < 2^32 && sym.sect > 0 && sym.sect < file.sections.size)
+      "invalid local target"
+    pure (localKey idx index)
+  else do
+    need (sym.binding == 1 || sym.binding == 2) "expected external binding"
+    pure (key sym.name)
+
+def readRow (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo)
+    (sec : Section) (id p : Nat) : ResultOf RelocRow := do
+  let off := number b p 8
+  let code := number b (p+8) 4
+  let index := number b (p+12) 4
+  let some sym := file.symbols[index]? | throw "bad symbol index"
+  let k ← rowKey mode idx file index sym
+  let addend := signed64 (number b (p+16) 8)
+  if code == 32 || code == 33 then
+    need (off + (if code == 33 then 8 else 4) ≤ sec.size) "out-of-section SIZE"
+    return .inr ⟨id, off, k, code == 33, addend⟩
+  let kind ← kindOf code
+  need (off + kind.form.width ≤ sec.size) "out-of-section relocation"
+  return .inl ⟨id, off, kind, some k, addend⟩
+
+def coversByte (a : Site) (i : Nat) := decide (a.offset ≤ i ∧ i < a.offset + a.kind.form.width)
+
+def literal (b : ByteArray) (sec : Section) (id i : Nat) : Site :=
+  ⟨id, i, .literal, none, bytes b (sec.start+i)⟩
+
 /-- Keep SIZE distinct from absolute fields, including when marking
 the bytes that must not also be copied as literals. -/
+def completeSites (b : ByteArray) (sec : Section) (id : Nat)
+    (rs : List Site) (sizes : List SizeSite) :=
+  let gap := fun i => !rs.any (fun r => coversByte r i) && !sizes.any (fun r =>
+    decide (r.offset ≤ i ∧ i < r.offset + (if r.wide then 8 else 4)))
+  rs ++ ((List.range sec.size).filter gap).map (literal b sec id)
+
 def sitesOf (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (sec : Section) (id : Nat) :
     ResultOf (List Site × List SizeSite) := do
+  let tables := tablesFor file sec
   if sec.kind == 8 then
-    need (!file.sections.any fun t =>
-      t.info == sec.index && (t.kind == 4 || t.kind == 9) && t.size > 0)
-      "relocation applied to NOBITS"
+    need (!tables.any fun t => t.size > 0) "relocation applied to NOBITS"
     return ([],[])
-  let mut rs : List Site := []
-  let mut sizes : List SizeSite := []
-  for t in file.sections do
-    if t.info != sec.index || (t.kind != 4 && t.kind != 9) then continue
-    need (t.kind == 4 && t.stride == 24 && t.size % 24 == 0 && t.link == file.table)
-      "expected RELA"
-    for j in [:t.size/24] do
-      let p := t.start + j*24
-      let off := number b p 8
-      let code := number b (p+8) 4
-      let index := number b (p+12) 4
-      let some sym := file.symbols[index]? | throw "bad symbol index"
-      let k ← if sym.binding == 0 && mode == .reference then do
-          need (index != 0 && index < 2^32 && sym.sect > 0 && sym.sect < file.sections.size)
-            "invalid local target"
-          pure (localKey idx index)
-        else do
-          need (sym.binding == 1 || sym.binding == 2) "expected external binding"
-          pure (key sym.name)
-      let addend := signed64 (number b (p+16) 8)
-      if code == 32 || code == 33 then
-        need (off + (if code == 33 then 8 else 4) ≤ sec.size) "out-of-section SIZE"
-        sizes := ⟨id, off, k, code == 33, addend⟩ :: sizes
-      else
-        let kind ← kindOf code
-        need (off + kind.form.width ≤ sec.size) "out-of-section relocation"
-        rs := ⟨id, off, kind, some k, addend⟩ :: rs
-  let mut allSites := rs
-  for j in [:sec.size] do
-    if rs.any (fun r => decide (r.offset ≤ j ∧ j < r.offset + r.kind.form.width)) then continue
-    if sizes.any (fun r => decide (r.offset ≤ j ∧ j < r.offset + (if r.wide then 8 else 4))) then continue
-    allSites := ⟨id, j, .literal, none, bytes b (sec.start+j)⟩ :: allSites
-  return (allSites.reverse, sizes.reverse)
+  need (tables.all fun t => t.kind == 4 && t.stride == 24 &&
+    t.size % 24 == 0 && t.link == file.table) "expected RELA"
+  let rows ← (rowOffsets file sec).mapM (readRow mode idx b file sec id)
+  let rs := rows.filterMap Sum.getLeft?
+  let sizes := rows.filterMap Sum.getRight?
+  return (completeSites b sec id rs sizes, sizes)
 
-def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) : ResultOf (UnitFile × List SizeSite) := do
-  let f ← readInfoAs 8 1 b
+structure Metadata where
+  object : Object
+  strings : Section
+  table : Section
+
+def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : ResultOf Metadata := do
   let some strings := f.sections[number b 62 2]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
   let sid := fun (n : Nat) => idx * 65536 + n
@@ -141,27 +163,34 @@ def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) : Res
       need (sym.value + sym.size ≤ sec.size) "out-of-section symbol"
       defs := Defn.mk (key sym.name) (sid sym.sect) sym.value (sym.binding == 2) :: defs
   let obj : Object := ⟨groups.reverse, defs.reverse, refs.reverse⟩
-  let mut parts := []
-  let mut sizes := []
-  for sec in f.sections do
-    if sec.size == 0 || sec.flags &&& 2 == 0 then continue
-    let off := number b 40 8 + sec.index*64
-    let name ← nameAt b strings (number b off 4)
-    if name == ".eh_frame".toList.map Char.toNat then
-      need (sec.flags == 2 && sec.kind == 1) "invalid unwind section"
-      continue
-    need ((sec.kind == 1 || (mode == .reference && sec.kind == 8)) && sec.flags &&& 0xdf8 == 0 && sec.flags < 4096)
-      "expected ordinary allocated PROGBITS"
-    let id := sid sec.index
-    let (sites,extra) ← sitesOf mode idx b f sec id
-    sizes := extra.reverse ++ sizes
-    -- Retain st_info, sh_name and sh_addralign for fresh construction.
-    let symbols := f.symbols.toList.indexed.filterMap fun (k,sym) =>
-      if sym.sect == sec.index && !sym.name.isEmpty then
-        some (sym,bytes b (table.start + k*24 + 4))
-      else none
-    parts := Part.mk ⟨obj,id,sites⟩ sec.size sec.flags (sec.kind == 8) name (number b (off+48) 8) symbols :: parts
-  return (⟨obj,parts.reverse⟩, sizes.reverse)
+  return ⟨obj,strings,table⟩
+
+def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
+    (md : Metadata) (sec : Section) : ResultOf (Option (Part × List SizeSite)) := do
+  if sec.size == 0 || sec.flags &&& 2 == 0 then return none
+  let off := number b 40 8 + sec.index*64
+  let name ← nameAt b md.strings (number b off 4)
+  if name == ".eh_frame".toList.map Char.toNat then
+    need (mode == .certificate && sec.flags == 2 && sec.kind == 1) "invalid unwind section"
+    return none
+  need ((sec.kind == 1 || (mode == .reference && sec.kind == 8)) && sec.flags &&& 0xdf8 == 0 && sec.flags < 4096)
+    "expected ordinary allocated PROGBITS"
+  let id := idx * 65536 + sec.index
+  let (sites,extra) ← sitesOf mode idx b f sec id
+  -- Retain st_info, sh_name and sh_addralign for fresh construction.
+  let symbols := f.symbols.toList.indexed.filterMap fun (k,sym) =>
+    if sym.sect == sec.index && !sym.name.isEmpty then
+      some (sym,bytes b (md.table.start + k*24 + 4))
+    else none
+  return some (⟨⟨md.object,id,sites⟩,sec.size,sec.flags,sec.kind == 8,name,number b (off+48) 8,symbols⟩,extra)
+
+def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) :
+    ResultOf (UnitFile × List SizeSite) := do
+  let f ← readInfoAs 8 1 b
+  let md ← metadata idx b mode f
+  let rows ← f.sections.toList.mapM (readPart idx b mode f md)
+  let pairs := rows.filterMap id
+  return (⟨md.object,pairs.map Prod.fst⟩, pairs.flatMap Prod.snd)
 
 /-- The ordinary certificate has no size oracle. Keep rejecting these
 inputs unless the caller uses both results of readUnit. -/
@@ -198,7 +227,7 @@ def parseInputs (reg arc : List ByteArray) (gc : Bool) (setting : Option Nat)
   let some d := lookup i entry | throw "entry missing"
   let s : Source := ⟨i, parts.map Part.block, [d.sectionId], gc⟩
   let ids := (kept s (lookup i)).map Block.id
-  let active := parts.filter (fun p => ids.contains p.block.id)
+  let active := (parts.filter (belongs s ∘ Part.block)).filter (reachable s (lookup i) ∘ Part.block)
   need (ids.contains d.sectionId && !active.isEmpty &&
     active.all (fun p => p.block.sites.all fun a =>
       match a.key with

@@ -1,4 +1,5 @@
 import Lean
+import LinkReferenceBytes
 import LinkReferenceRefinement
 import LinkReferenceNames
 
@@ -10,6 +11,7 @@ run_cmd do
       ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
       ``LinkObjects.key_unique, ``LinkObjects.local_unique, ``LinkObjects.separate_names,
       ``positioned, ``mapped, ``loaded, ``zero_loaded, ``link_loaded,
+      ``prepared, ``LinkObjects.exact_rows, ``LinkObjects.Rows.record, ``link_payload, ``audit_payload,
       ``Operand.writer, ``selected_member, ``relocation,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,
       ``audit_agrees, ``revision_agrees, ``LinkReference.compare, ``LinkPlan.Correct.targets, ``LinkObjects.archive_exact] do

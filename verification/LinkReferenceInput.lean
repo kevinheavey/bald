@@ -1,5 +1,6 @@
 import LinkReferenceLoad
 import LinkAr
+import LinkReferenceOrigin
 
 /-! Closed, ordered inputs to the Linux x86-64 reference link. Reject
 unsupported semantics rather than silently omit a live contribution. -/
@@ -72,11 +73,14 @@ instance (j : Job) : Decidable (Supported j) := by
   unfold Supported
   infer_instance
 
+def Request.members (r : Request) : ResultOf (List ByteArray) :=
+  match r.archive with
+  | none => pure []
+  | some b => archiveMembers b r.regular.length .reference
+
 private def decode (r : Request) : ResultOf Job := do
   need (!r.regular.isEmpty) "missing input objects"
-  let members ← match r.archive with
-    | none => pure []
-    | some b => archiveMembers b r.regular.length .reference
+  let members ← r.members
   for b in r.regular ++ members do inspect b r.gc
   parseInputs r.regular members r.gc r.setting .reference
 
@@ -94,6 +98,20 @@ theorem supported {r : Request} {j : Job} (ok : prepare r = .ok j) : Supported j
     · cases ok
       assumption
     · contradiction
+
+theorem prepared {r : Request} {j : Job} (ok : prepare r = .ok j) :
+    ∃ ms, r.members = .ok ms ∧ j.parts.map Part.block = kept j.source (oracle j.source.input) ∧
+      Accounted (r.regular ++ ms) j ∧
+      ∀ p ∈ j.parts, ∃ idx b f s, Origin (r.regular ++ ms) p idx b f s := by
+  obtain ⟨job,parsed,next⟩ := bind_read ok
+  split at next
+  · simp only [pure,Except.pure,Except.ok.injEq] at next
+    subst job
+    obtain ⟨_,_,more⟩ := bind_read parsed
+    obtain ⟨ms,read,more⟩ := bind_read more
+    obtain ⟨_,_,input⟩ := bind_read more
+    exact ⟨ms,read,parse_origin input⟩
+  · contradiction
 
 def link (r : Request) : ResultOf ByteArray := do
   let j ← prepare r
