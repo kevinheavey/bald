@@ -224,7 +224,7 @@ movement() {
         --start-from crate::fast_relink::FastRelinkPolicy::replace_sooner_bytes
     refines PerformancePolicy LinkAdoption bytes objects
     translate elf_replace_index elf-replace-index --start-from crate::matching
-    refines ElfReplaceIndex LinkClosure exact_matching
+    refines ElfReplaceIndex LinkClosure exact_matching key_fields
     # Translate the actual is_none_or callback on the two production records.
     frontend --no-code-duplication --start-from crate::patch --include bald_elf_replace_elf::Symbol \
         --include bald_elf_replace_copies::entry::Pinned --dest-file "$out/resize.llbc" \
