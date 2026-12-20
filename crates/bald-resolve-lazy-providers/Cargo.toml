@@ -1,6 +1,6 @@
 [package]
 name = "bald-resolve-lazy-providers"
-version = "13.1.0"
+version = "14.0.0"
 include.workspace = true
 license.workspace = true
 repository.workspace = true
