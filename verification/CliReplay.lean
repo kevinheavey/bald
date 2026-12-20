@@ -34,7 +34,11 @@ private def predict (lld : Bool) (ws : List String) : Except CliArgs.Error Strin
     | .error c => throw (.conflict c)
   let libs := (effective k s).map fun (n, f) =>
     s!"{n}:{f.archive.toNat}{f.whole.toNat}{f.needed.toNat}"
-  return String.intercalate " " (name k :: s.output :: "None 20 Both" :: libs)
+  let left := match s.mode with
+    | .gnu _ seen => seen && k != .shared
+    | _ => false
+  let policy := CliPolicy.render lld left s.policy
+  return String.intercalate " " (name k :: s.output :: "None 20 Both" :: policy :: libs)
 
 def main : IO Unit := do
   let stdin ← IO.getStdin
@@ -44,7 +48,8 @@ def main : IO Unit := do
     let driver :: ws := (line.dropEnd 1).toString.splitOn "\t" | throw (IO.userError "no driver")
     if driver == "ld.lld" then
       if let some cs := ws.mapM CliSlots.parse then
-        IO.println (CliSlots.predict cs)
+        let row := CliSlots.predict cs
+        IO.println (if row.startsWith "error " then row else row ++ " " ++ CliPolicy.render true false {})
         continue
     match predict (driver == "ld.lld") ws with
     | .ok row => IO.println row

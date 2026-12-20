@@ -56,4 +56,36 @@ theorem decisions (lld : Bool) (es : List Event) {t : State}
     exact keys
   · contradiction
 
+def policies (es : List Event) := es.filterMap fun
+  | .policy f => some f
+  | _ => none
+
+theorem same_driver {s t : Summary} {k : Kind} (ok : step s k = .ok t) :
+    isLld t = isLld s := by
+  cases s <;> simp [step] at ok
+  · split at ok <;> cases ok <;> rfl
+  · cases ok; rfl
+
+/-- Scopes and mode changes never reset the global diagnostic policy. -/
+theorem policy_history {s t : State} {es : List Event} (ok : eval s es = .ok t) :
+    t.policy = (policies es).foldl (CliPolicy.step (isLld s.mode)) s.policy := by
+  induction es generalizing s with
+  | nil => cases ok; rfl
+  | cons e es ih =>
+    obtain ⟨u, one, rest⟩ := split_eval (xs := [e]) (ys := es) ok
+    rw [ih rest]
+    change apply s e >>= (fun v => Except.ok v) = Except.ok u at one
+    cases e with
+    | mode k =>
+      simp only [apply] at one
+      split at one
+      · contradiction
+      · rename_i m eq
+        cases one
+        simp [policies, same_driver eq]
+    | _ =>
+      simp only [apply] at one
+      try split at one
+      all_goals cases one <;> rfl
+
 end CliArgs

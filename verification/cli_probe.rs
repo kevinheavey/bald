@@ -26,6 +26,18 @@ fn main() {
             assert!(matches!(&entry.kind, InputKind::File(p) if p == "entry.o"));
             print!("{:?} {}", args.elf.output_kind, args.common.output.display());
             print!(" {:?} {} {:?}", args.common.threads, args.elf.diagnostics.error_limit, args.elf.layout.hash_style);
+            let link = &args.elf.linking;
+            print!(
+                " {:?} {} {} {} {:?} {} {} {}",
+                link.unresolved,
+                link.no_undefined,
+                link.allow_shlib_undefined,
+                link.report_shlib_undefined,
+                link.undef_action,
+                link.noinhibit_exec,
+                args.common.fatal_warnings,
+                args.common.no_warnings
+            );
             for lib in libs {
                 let InputKind::Lib(name) = &lib.kind else { panic!("unexpected input: {line}") };
                 print!(

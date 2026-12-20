@@ -693,6 +693,17 @@ The probe never opens an object or invokes a linker.
   exact restart and truncation for an arbitrary arity function with one
   word of lookahead. It distinguishes a visible separator from an owned
   one. It assumes the arity table, including optional operand rules.
+* [CliDriver](../verification/CliDriver.lean) specifies the grammar,
+  target and semantic switches independently. Its shared selector fragment
+  covers separate `-m`, canonical joined GNU emulations, `-o`, `-L`,
+  `--threads`, `--` and inert words. It proves operand shielding, stopping,
+  first vs last selector rules and precedence over supplied defaults.
+  [Driver replay](../verification/cli_driver_probe.rs) checks the groups
+  and the result of `ParserDriver::select` for 31,640 cases, including
+  executable names, PE defaults, environment strings, missing operands
+  and the optional numeric count. The proof assumes the same arity
+  before and after a PE switch. Darwin markers, CPU hints and
+  grammar-changing arities are outside this selector fragment.
 * [CliMode](../verification/CliMode.lean) describes GNU by its most recent
   request and whether shared output has ever been selected. LLD uses the
   presence of shared and partial requests and the last PIE toggle. For
@@ -718,18 +729,34 @@ The probe never opens an object or invokes a linker.
   [ELF LLD corpus](../verification/CliSlots.lean) tests the selected
   worker count, diagnostic limit and hash style or the first error after
   every sequence of one through four choices from eleven spellings.
+* [CliPolicy](../verification/CliPolicy.lean) tracks separate object and
+  shared-library preferences, inherited settings, explicit `-z defs` and
+  diagnostic actions. The proof shows that moving a diagnostic switch
+  across a reporting switch leaves the decision unchanged. CliHistory
+  projects arbitrary accepted event lists onto the policy switches alone.
 * [The replay](../verification/cli_replay.py) compares output kind and
   name, ordered library names including duplicates, static search,
-  whole-archive and as-needed at every library, or the first error line.
-  It covers all output histories through five switches, all triples of
-  mode, scope and positional switches both nested and interleaved with
-  inputs, and separate operand boundaries. The tab-separated fixtures have
-  no embedded tabs or newlines.
+  whole-archive and as-needed at every library, unresolved preferences
+  and diagnostic decisions, or the first error line. Its 37,944 parser
+  calls include all output histories through five switches, all triples
+  of mode and policy switches, all triples of mode, scope and positional
+  switches both nested and interleaved with inputs, and separate operand
+  boundaries. The tab-separated fixtures have no embedded tabs or newlines.
+* [CliResponse](../verification/CliResponse.lean) proves that both
+  canonical writer formats preserve an arbitrary list of byte strings.
+  Reading one argument preserves the entire remaining byte stream.
+  [Native checks](../verification/cli_response_probe.rs) compare the bytes
+  and both the full and borrowed-span readers for GNU POSIX, LLVM POSIX
+  and Windows syntax. The 11,958 checks include every non-NUL single byte,
+  combinations of syntax bytes, embedded line breaks, repeated arguments
+  and runs of up to 64 backslashes around quotes.
 
 The mode and scope grammar includes only the canonical words in `CliArgs.words`.
 The replay exercises the production parser on a finite corpus. Neither
 round trips in the model nor agreement on that corpus prove all Rust
 spellings. In particular the model reads the whole fragment before
 evaluation, so the replay tests missing operands separately from earlier
-semantic errors. The model omits aliases, response expansion, environment
-defaults, copy-needed options, other output constraints and file lookup.
+semantic errors. The model omits aliases, response-file lookup and recursion,
+environment defaults, copy-needed options, other output constraints and
+file lookup. The canonical response reader only needs to handle output
+from the writer. Arbitrary hand-written response files are outside that proof.

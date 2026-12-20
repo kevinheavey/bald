@@ -1,4 +1,5 @@
 import CliMode
+import CliPolicy
 
 /-!
 A fragment of expanded ELF argv after one ordinary input. A word outside
@@ -12,6 +13,7 @@ inductive Event where
   | search (archive : Bool)
   | whole (on : Bool)
   | needed (on : Bool)
+  | policy (flag : CliPolicy.Flag)
   | push | pop
   | lib (name : String)
   | output (name : String)
@@ -28,6 +30,7 @@ def words : Event → List String
   | .whole false => ["--no-whole-archive"]
   | .needed true => ["--as-needed"]
   | .needed false => ["--no-as-needed"]
+  | .policy f => CliPolicy.words f
   | .push => ["--push-state"]
   | .pop => ["--pop-state"]
   | .lib n => ["-l", n]
@@ -53,6 +56,18 @@ def plain : String → Option Event
   | "--no-as-needed" => some (.needed false)
   | "-Bstatic" => some (.search true)
   | "-Bdynamic" => some (.search false)
+  | "--unresolved-symbols=ignore-all" => some (.policy (.report false false))
+  | "--unresolved-symbols=ignore-in-object-files" => some (.policy (.report false true))
+  | "--unresolved-symbols=ignore-in-shared-libs" => some (.policy (.report true false))
+  | "--unresolved-symbols=report-all" => some (.policy (.report true true))
+  | "--no-allow-shlib-undefined" => some (.policy (.allow false))
+  | "--allow-shlib-undefined" => some (.policy (.allow true))
+  | "--warn-unresolved-symbols" => some (.policy (.warn true))
+  | "--error-unresolved-symbols" => some (.policy (.warn false))
+  | "--noinhibit-exec" => some (.policy .forceOutput)
+  | "--fatal-warnings" => some (.policy (.fatal true))
+  | "--no-fatal-warnings" => some (.policy (.fatal false))
+  | "-w" => some (.policy .quiet)
   | _ => none
 
 def read : List String → Except Error (List Event)
@@ -62,6 +77,13 @@ def read : List String → Except Error (List Event)
       match ws with
       | [] => .error (.missing w)
       | n :: rest => (read rest).map ((if w == "-l" then Event.lib n else .output n) :: ·)
+    else if w == "-z" then
+      match ws with
+      | [] => .error (.missing w)
+      | n :: rest =>
+        if n == "defs" || n == "undefs" then
+          (read rest).map (.policy (.defs (n == "defs")) :: ·)
+        else .error (.outside n)
     else match plain w with
       | none => .error (.outside w)
       | some e => (read ws).map (e :: ·)
@@ -70,6 +92,11 @@ def read : List String → Except Error (List Event)
 theorem ownership (e : Event) (ws : List String) :
     read (words e ++ ws) = (read ws).map (e :: ·) := by
   cases e with
+  | policy f =>
+    cases f with
+    | report a b => cases a <;> cases b <;> cases ws <;> rfl
+    | defs b | allow b | warn b | fatal b => cases b <;> cases ws <;> rfl
+    | _ => cases ws <;> rfl
   | mode k => cases k <;> (cases ws <;> rfl)
   | search b | whole b | needed b => cases b <;> (cases ws <;> rfl)
   | _ => (cases ws <;> rfl)
@@ -91,6 +118,7 @@ structure Settings where
 
 structure State where
   mode : Summary
+  policy : CliPolicy.Policy := {}
   localFlags : Settings := {}
   stack : List Settings := []
   output : String := "a.out"
@@ -109,6 +137,7 @@ def apply (s : State) : Event → Except Error State
       let flags := if !isLld m && k == .reloc then { s.localFlags with archive := true }
                    else s.localFlags
       .ok { s with mode := m, localFlags := flags }
+  | .policy f => .ok { s with policy := CliPolicy.step (isLld s.mode) s.policy f }
   | .search b => .ok { s with localFlags.archive := b }
   | .whole b => .ok { s with localFlags.whole := b }
   | .needed b => .ok { s with localFlags.needed := b }

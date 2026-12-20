@@ -1,0 +1,139 @@
+import CliGroups
+
+/-! Driver selection on a shared subset of the GNU and ELF grammars.
+Program recognition and the Darwin marker scan are separate inputs. -/
+namespace CliDriver
+
+inductive Origin where
+  | native | bfd | ld | elf | macho | coff
+  deriving DecidableEq, Repr
+
+inductive Grammar where
+  | native | bfd | ld | gnuPe | elf | mingw | macho | coff
+  deriving DecidableEq, Repr
+
+inductive Target where
+  | other | pe | pe32 | pe64
+  deriving DecidableEq, Repr
+
+def Target.isPe (t : Target) := t != .other
+
+def grammar (origin : Origin) (pe darwin : Bool) : Grammar :=
+  match origin with
+  | .macho => .macho
+  | .coff => .coff
+  | .elf => if pe then .mingw else .elf
+  | .native => if pe then .gnuPe else .native
+  | .bfd => if pe then .gnuPe else .bfd
+  | .ld => if pe then .gnuPe else if darwin then .macho else .ld
+
+theorem darwin_only_ld (o : Origin) (pe : Bool) (h : o ≠ .ld ∨ pe = true) :
+    grammar o pe true = grammar o pe false := by
+  cases o <;> cases pe <;> first | rfl | simp at h
+
+def llvm : Grammar → Bool
+  | .elf | .mingw | .coff | .macho => true
+  | _ => false
+
+def elfSyntax (g : Grammar) := g == .elf || g == .mingw
+
+def lldSemantics (g : Grammar) (bfdAlias : Bool) :=
+  g == .native || g == .ld || g == .mingw || (g == .elf && !bfdAlias)
+
+inductive Search where
+  | before | first | parsed
+  deriving DecidableEq, Repr
+
+def search (g : Grammar) : Search :=
+  if elfSyntax g then .before
+  else if g == .native || g == .ld then .first
+  else .parsed
+
+def table (g : Grammar) (t : Target) : Option Bool :=
+  if g != .gnuPe then none
+  else if t == .pe32 then some true else if t == .pe64 then some false else none
+
+def target (gnu : Bool) (name : String) : Target :=
+  match (if gnu && name.startsWith "gld" then (name.drop 3).toString else name) with
+  | "i386pe" => .pe32
+  | "i386pep" => .pe64
+  | "arm64pe" | "thumb2pe" => .pe
+  | _ => .other
+
+def fallback (front : Bool) (env : Option String) : Target :=
+  let configured := env.map (target true) |>.getD .other
+  if front && !configured.isPe then .pe else configured
+
+/-- An optional count includes malformed octal/binary digits. Validation
+happens after the scanner has assigned the numeric-looking word. -/
+def numeric (s : String) : Bool :=
+  let hex := s.startsWith "0x" || s.startsWith "0X"
+  let prefixed := hex || s.startsWith "0b" || s.startsWith "0B" || s.startsWith "0o"
+  let digits := if prefixed then s.toList.drop 2 else s.toList
+  !digits.isEmpty && digits.all (fun c => c.isDigit ||
+    (hex && 'a' ≤ c.toLower && c.toLower ≤ 'f'))
+
+/-- Canonical -m, -o, -L, --threads and zero-arity words only.
+The optional count differs between the GNU and LLVM grammars. -/
+def arity (elf : Bool) (w : String) (next : Option String) : Nat :=
+  if w == "-m" || w == "-L" || w == "-o" then 1
+  else if w == "--threads" && (elf || next.any numeric) then 1
+  else 0
+
+def selector (elf : Bool) (g : CliGroups.Group) : Option (Option String) :=
+  if g.head == "-m" then some g.values.head?
+  else if !elf && g.head.startsWith "-m" then some (some (g.head.drop 2).toString)
+  else none
+
+/-- On the shared fragment switching PE on or off preserves group boundaries.
+LLVM takes the first selector. GNU takes the last, even a missing one. -/
+def winner (elf : Bool) (words : List String) : Option String :=
+  let selections := (CliGroups.split (arity elf) words).options.filterMap (selector elf)
+  (if elf then selections.head? else selections.getLast?).join
+
+theorem owned (elf : Bool) (w : String) (h : w = "-o" ∨ w = "-L") (value : String)
+    (rest : List String) : winner elf (w :: value :: rest) = winner elf rest := by
+  have step := CliGroups.owned (arity elf) w [value] rest
+    (by rcases h with rfl | rfl <;> decide) (by rcases h with rfl | rfl <;> rfl)
+  change CliGroups.split _ (w :: value :: rest) = _ at step
+  unfold winner
+  rw [step]
+  have o : "-o".startsWith "-m" = false := by decide +kernel
+  have l : "-L".startsWith "-m" = false := by decide +kernel
+  have skip : selector elf ⟨w, [value]⟩ = none := by
+    rcases h with rfl | rfl <;> simp [selector, o, l]
+  simp only [List.filterMap_cons, skip]
+
+theorem stop (elf : Bool) (ws : List String) : winner elf ("--" :: ws) = none := by
+  unfold winner
+  rw [CliGroups.stop]
+  cases elf <;> rfl
+
+theorem first_elf (value : String) (rest : List String) :
+    winner true ("-m" :: value :: rest) = some value := by
+  unfold winner
+  rw [CliGroups.split, ite_eq_right (by decide)]
+  rfl
+
+theorem last_gnu (value : String) (rest : List String) :
+    winner false ("-m" :: value :: rest) =
+      match (CliGroups.split (arity false) rest).options.filterMap (selector false) with
+      | [] => some value
+      | x :: xs => (x :: xs).getLast?.join := by
+  unfold winner
+  rw [CliGroups.split, ite_eq_right (by decide)]
+  change (some value :: (CliGroups.split (arity false) rest).options.filterMap
+    (selector false)).getLast?.join = _
+  cases (CliGroups.split (arity false) rest).options.filterMap (selector false) <;> rfl
+
+def resolve (o : Origin) (front : Bool) (env : Option String) (words : List String) : Target :=
+  match winner (o == .elf) words with
+  | none => fallback front env
+  | some name => target (o == .bfd || o == .ld) name
+
+theorem overrides (o : Origin) (front : Bool) (env : Option String) (words : List String)
+    (name : String) (h : winner (o == .elf) words = some name) :
+    resolve o front env words = target (o == .bfd || o == .ld) name := by
+  simp [resolve, h]
+
+end CliDriver
