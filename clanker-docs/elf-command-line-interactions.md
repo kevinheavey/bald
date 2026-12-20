@@ -816,6 +816,22 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   grammar. It cannot skip any later eligible boundary. This matters when
   switching grammars would turn a selector into another flag’s operand.
   The restart proof relates a cached search to a fresh scan from zero.
+* [Packed option lookup](../verification/aeneas/CliTrieLookup.lean)
+  follows the translated Rust byte loop for any nonempty table. It checks
+  each candidate slot's parent, folds only ASCII uppercase for COFF and
+  keeps the [longest match](../verification/aeneas/CliTrieChoice.lean)
+  independently for each vocabulary. A two-byte joined prefix keeps its
+  short-option status until a better match, including an applicable
+  double-dash equals form or a complete exact spelling, displaces it.
+  [Exact lookup](../verification/aeneas/CliTrieExact.lean) requires a
+  complete name before taking the stored operand count. The
+  [driver proof](../verification/aeneas/CliSchema.lean) connects both
+  operations to the five packed tables. The
+  [native path](../verification/aeneas/CliNativeExact.lean) tries the
+  combined table, a COFF flag when enabled, then a permitted alias with
+  another dash prepended. The tables are inputs. The separate native
+  [equivalence test](../crates/bald-driver-options/tests/table_equivalence.rs)
+  checks their generated contents against the source option rows.
 * [The operand count proof](../verification/aeneas/CliArityRefines.lean) connects
   the translated `scan::operand_count` to the iterator for all eight
   drivers. [Prefix rules](../verification/aeneas/CliArityPrefix.lean)
@@ -1018,8 +1034,9 @@ These proofs cover individual decisions and specified compositions.
 The check preserves the translated Rust bodies and parameterizes external
 types for paths, input kinds, native argv and errors. It takes the Darwin
 marker scan and [table searches](../verification/aeneas/CliArity/FunsExternal.lean)
-as parameters. These supply exact and alias lookup results, native extensions,
-GNU operand counts and the PE spelling or abbreviation result.
+as parameters. These supply five nonempty packed tables, alias eligibility,
+native extensions, GNU name membership and operand counts and the PE
+spelling or abbreviation result.
 The combined proof explicitly
 supplies the small adapter that closes the two extracted callbacks over
 argv and connects the parser to the extracted selector. The adapter itself,

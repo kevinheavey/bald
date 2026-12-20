@@ -45,8 +45,10 @@ pub fn pe_arity(name: &str) -> Option<usize> {
 }
 
 fn table_exact(driver: Driver, arg: &str) -> Option<(usize, u8)> {
-    let table = if driver.llvm() { driver.schema() } else { GNU };
-    exact(table, arg.bytes(), driver == Driver::Coff)
+    if driver.llvm() {
+        return exact(driver.schema(), arg.bytes(), driver == Driver::Coff);
+    }
+    exact(GNU, arg.bytes(), false)
 }
 
 fn pe_operands(driver: Driver, arg: &str, next: Option<&str>) -> Option<usize> {

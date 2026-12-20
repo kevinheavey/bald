@@ -44,7 +44,7 @@ theorem order (d : Driver) (w : Str) (next : Option Str) :
   by_cases long : 2 < (Slice.val w).length <;> cases d <;> simp [scan.remaining, unix, fallback, standard, core.str.Str.len, Slice.len,
       bytes, UScalar.lt_equiv, long, Driver.Insts.CoreCmpPartialEqDriver.eq, Discriminant.read_discriminant,
       Driver.read_discriminant, scan.pe_operands, native, gnu, bald_args_spelling.scan.gnu_operands,
-      scan.table_exact, Aeneas.Std.lift, unwrap]
+      exactEntry, Aeneas.Std.lift, unwrap]
   all_goals
     simp only [exactWidth, Option.getD, core.convert.num.FromUsizeBool.from, Bool.false_eq_true, ↓reduceIte]
     repeat' first | rfl | split <;> simp_all

@@ -710,7 +710,7 @@ cli() {
     local name
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
-    local -a rust=(CliScan ElfMode CliWords CliHead CliInputs CliErrors CliParser CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish
+    local -a rust=(CliScan ElfMode CliWords CliHead CliInputs CliErrors CliParser CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish CliTrie
         CliArity/{TypesExternal,Types,FunsExternal,Funs})
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
         CliDiagnostics CliSlotGrammar CliSwitchRefines
@@ -718,6 +718,7 @@ cli() {
         CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
         CliFilterRefines CliResolveRefines CliQuoteRefines
+        CliTrieEdge CliTrieExact CliTrieChoice CliTrieLookup CliTriePolicy CliSchema CliNativeExact
         CliArityTables CliArityOrder CliArityPrefix CliArityRefines CliStartupRefines CliInfoRefines
         CliMultipleRefines CliBracketRefines CliGroupCount CliArchiveRefines CliFinishRefines CliVisibleModes
         CliWordsRefines CliHeadRefines CliOperandRefines CliRouteRefines CliDispatchRefines
@@ -737,12 +738,15 @@ cli() {
         --include bald_args_spelling::short_with_one_dash
     translate cli_common args-spelling --no-code-duplication \
         --start-from crate::scan::CommonOperand::parse --start-from crate::scan::CommonOperand::count
+    translate cli_trie driver-options-trie --start-from crate::transition \
+        --start-from crate::exact --start-from crate::lookup
     # Arity has many early returns. Translate it without duplicating code,
     # separately from the loops that call it. Reuse the shared vocabulary
-    # and emulation classifier. Only unresolved table searches take parameters.
+    # and emulation classifier. Keep generated tables as inputs to the
+    # same packed lookup code used by the executable.
     frontend --no-code-duplication --start-from crate::scan::operand_count \
-        --opaque crate::scan::native_exact --opaque crate::scan::native_operand \
-        --opaque crate::scan::pe_operands --opaque crate::scan::table_exact \
+        --opaque crate::scan::native_operand --opaque crate::scan::pe_operands \
+        --opaque crate::ELF --opaque crate::COFF --opaque crate::MACHO --opaque crate::MINGW --opaque crate::GNU \
         --opaque bald_args_spelling::scan::CommonOperand --dest-file "$out/cli_arity.llbc" \
         -- --locked -p bald-driver-options --lib --no-default-features
     mkdir CliArity

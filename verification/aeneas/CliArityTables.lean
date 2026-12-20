@@ -1,4 +1,4 @@
-import CliArity.Funs
+import CliNativeExact
 
 /-! Resolve competing declarations. The packed GNU table combines ELF
 (bit 0), Mach-O (bit 1) and MinGW (bit 2). A Mach-O-only name cannot
@@ -22,7 +22,7 @@ def nativeWidth (w : Str) : Std.Usize :=
 theorem native (w : Str) : scan.native_count w = ok (nativeWidth w) := by
   by_cases named : w = toStr "-thread_count"
   · simp [scan.native_count, nativeWidth, named]
-  · simp [scan.native_count, nativeWidth, named, scan.native_exact, scan.native_operand,
+  · simp [scan.native_count, nativeWidth, named, nativeEntry, scan.native_operand,
       bald_args_spelling.scan.gnu_operands]
     cases Tables.native true w with
     | some pair => cases pair; rfl
@@ -54,7 +54,7 @@ theorem unwrap {T : Type} (x : Option T) (n : T) :
 theorem gnu (d : Driver) (w : Str) :
     scan.gnu_long d w = ok (gnuWidth d w) := by
   have flags : 1#u8 ||| 4#u8 = 5#u8 := by decide +kernel
-  simp only [scan.gnu_long, scan.native_exact, scan.native_operand,
+  simp only [scan.gnu_long, nativeEntry, scan.native_operand,
     bald_args_spelling.known_gnu_long_option, bald_args_spelling.scan.parsed_long_alias,
     bald_args_spelling.scan.gnu_operands, gnuWidth, declaration, pe, bind_ok, Aeneas.Std.lift, flags]
   cases Tables.native false w with
