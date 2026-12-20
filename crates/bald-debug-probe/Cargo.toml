@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-elf-abi.workspace = true
+bald-elf-types.workspace = true
 memchr.workspace = true
 
 [dev-dependencies]

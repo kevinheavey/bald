@@ -69,7 +69,12 @@ pub fn slots(args: &LinkArgs<'_, '_>, arch: Arch, files: &[FileRef<'_>]) -> bool
 
 pub fn incremental(args: &LinkArgs<'_, '_>, arch: Arch, files: &[FileRef<'_>]) -> Incremental {
     let elf = args.elf;
-    if !elf.linking.incremental || elf.output_kind.is_relocatable() || elf.optimization.oformat.is_some() {
+    // Archive-only device links have no direct object for the debug probe.
+    if !elf.linking.incremental
+        || arch == Arch::Amdgpu && !elf.linking.incremental_requested
+        || elf.output_kind.is_relocatable()
+        || elf.optimization.oformat.is_some()
+    {
         return Incremental::Off;
     }
     let unwinds = |file: &FileRef<'_>| {

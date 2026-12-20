@@ -156,6 +156,7 @@ fn write_payloads(out: &mut [u8], [plt, got_plt, rela_plt]: [&OutputSection; 3],
         ppc64_plt_reach(got_plt, layout.got_addr)?;
     }
     match arch {
+        Arch::Amdgpu => return Err(bald_error::unsupported("AMDGPU has no PLT")),
         Arch::Ppc64 => bald_output_plt_ppc64::write_plt::<bald_elf_ppc64::V2>(
             out,
             layout.symbols,

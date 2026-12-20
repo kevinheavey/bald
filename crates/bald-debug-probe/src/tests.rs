@@ -203,3 +203,17 @@ fn a_script_input_samples_the_objects_it_names() {
     assert_eq!(sample([cycle.as_path(), debug.as_path()]), Some(true));
     assert_eq!(sample([cycle.as_path()]), None);
 }
+
+#[test]
+fn device_debug_info_is_preserved_without_requesting_incremental_padding() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(path) = object(dir.path(), "kernel", "x86_64-linux-gnu", &["-g"]) else {
+        eprintln!("skipping: needs clang");
+        return;
+    };
+    let mut image = std::fs::read(&path).unwrap();
+    image[18..20].copy_from_slice(&bald_elf_types::EM_AMDGPU.to_le_bytes());
+    std::fs::write(&path, image).unwrap();
+    assert_eq!(probe(&path), Some(true));
+    assert_eq!(sample([path.as_path()]), Some(false));
+}

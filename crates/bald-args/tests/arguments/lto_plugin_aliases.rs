@@ -61,3 +61,19 @@ fn object_suffix_replacements_need_old_and_new_as_lld_reads_them() {
         assert!(link("--thinlto-object-suffix-replace=;b").is_ok(), "{program}");
     }
 }
+
+#[test]
+fn elf_checks_codegen_against_the_effective_gold_optimization_level() {
+    for argv in [
+        &["--lto-CGO2", "input.o"][..],
+        &["--lto-CGO3", "-plugin-opt=O3", "input.o"],
+        &["--lto-O0", "--lto-CGO0", "input.o"],
+        &["--lto-CGO4", "--lto-CGO1", "--lto-O2", "--plugin-opt=O1", "input.o"],
+    ] {
+        let args = parsed("ld.lld", argv);
+        assert!(args.elf.linking.plugin_opts.iter().all(|arg| arg.starts_with('O')));
+    }
+    for option in ["--lto-CGO1", "--lto-CGO4", "--lto-CGO", "--lto-CGO=2"] {
+        assert!(crate::support::driver("ld.lld", ["-plugin-opt=O2", option, "input.o"]).is_err(), "{option}");
+    }
+}

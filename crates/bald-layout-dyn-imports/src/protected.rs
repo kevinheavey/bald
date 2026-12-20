@@ -39,6 +39,7 @@ pub(crate) const fn gnu(arch: Arch) -> Backend {
         | Arch::Ppc64Be
         | Arch::Ppc64V1
         | Arch::LoongArch32
+        | Arch::Amdgpu
         | Arch::LoongArch64 => Backend { copy_with_warning: false, function_address: FunctionAddress::Refuse },
     }
 }

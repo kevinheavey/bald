@@ -387,7 +387,7 @@ struct FinalizedOptions {
 }
 
 fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Result<FinalizedOptions> {
-    bald_args_lto::validate_thread_jobs(state)?;
+    bald_args_lto::validate_elf(state)?;
     if state.common.mode.lld() {
         check_lld_globs(diagnostics, state)?;
     }

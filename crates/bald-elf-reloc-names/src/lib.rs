@@ -10,6 +10,7 @@ pub fn rtype_name(arch: Arch, rtype: u32) -> String {
         Arch::Sh4 | Arch::Sh4Be => bald_elf_sh4::rtype_name(rtype),
         Arch::S390x => bald_elf_s390x::rtype_name(rtype),
         Arch::M68k => bald_elf_m68k::rtype_name(rtype),
+        Arch::Amdgpu => bald_elf_amdgpu::rtype_name(rtype),
         Arch::Sparc64 => bald_elf_sparc64::rtype_name(rtype),
         Arch::LoongArch64 | Arch::LoongArch32 => match bald_elf_loongarch::rtype_name(rtype) {
             name if name.starts_with("R_") => name.to_owned(),

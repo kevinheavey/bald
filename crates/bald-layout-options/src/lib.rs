@@ -19,6 +19,7 @@ pub struct TargetOptions {
     pub output_machine: u16,
     pub e_flags: u32,
     pub osabi: u8,
+    pub abi_version: u8,
     pub x86_call_nop: bald_args_elf::CallNop,
     pub x86_no_reloc_overflow: bool,
     pub arm: bald_args_elf::ArmOptions,

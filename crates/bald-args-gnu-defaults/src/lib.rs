@@ -64,6 +64,7 @@ pub fn program_emulation(program: Option<&OsStr>) -> Option<String> {
         "s390x" => "elf64_s390",
         "sparc64" => "elf64_sparc",
         "m68k" => "m68kelf",
+        "amdgcn" => "elf64_amdgpu",
         "sh4" => "shlelf_linux",
         "sh4eb" => "shelf_linux",
         _ => return None,
@@ -97,6 +98,7 @@ pub fn search_paths(arch: Arch, sysroot: &str) -> Vec<String> {
         Arch::M68k => ("m68k-linux-gnu", &[]),
         Arch::Sh4 => ("sh4-linux-gnu", &[]),
         Arch::Sh4Be => ("sh4eb-linux-gnu", &[]),
+        Arch::Amdgpu => return Vec::new(),
     };
     let mut dirs: Vec<String> =
         ["/usr/local/lib/", "/lib/", "/usr/lib/"].iter().map(|prefix| format!("{prefix}{triple}")).collect();

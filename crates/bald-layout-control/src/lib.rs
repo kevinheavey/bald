@@ -180,6 +180,9 @@ impl LayoutControl {
     pub fn builtin_separate_code(&self, arch: bald_elf_types::Arch, execute_only: bool) -> SeparateCode {
         match self.separate_code {
             Some(separate) => separate,
+            // A device image is embedded in another object. Keep its file
+            // pages packed, with separate R, RX and RW mappings in memory.
+            None if arch == bald_elf_types::Arch::Amdgpu && !execute_only => SeparateCode::Off,
             None if !self.ld_lld
                 && !execute_only
                 && !matches!(arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86) =>

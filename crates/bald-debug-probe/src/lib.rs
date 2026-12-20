@@ -34,7 +34,8 @@ const WHOLE_NAMES: u64 = 64 << 10;
 const TAIL_SECTIONS: u64 = 128;
 
 /// Whether the first [`SAMPLE`] readable objects among `paths` (in order,
-/// startup objects skipped) carry DWARF or CodeView debug information
+/// startup objects skipped) suggest an incremental link. Embedded AMDGPU
+/// images always suggest a release link. Otherwise look for debug information
 /// (ELF, Mach-O, COFF and WebAssembly objects):
 /// `Some(true)` if one does, `Some(false)` if some were read and none does,
 /// `None` if none could be read. Unreadable files and other formats are
@@ -48,17 +49,17 @@ pub fn sample<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Option<bool> {
         if read == SAMPLE {
             break;
         }
-        if visit(path, &mut read, 0).is_break() {
-            return Some(true);
+        if let ControlFlow::Break(incremental) = visit(path, &mut read, 0) {
+            return Some(incremental);
         }
     }
     (read > 0).then_some(false)
 }
 
 /// Sample one input, counting the objects read without debug information
-/// in `read`; `Break` when one has it. `depth` counts the scripts that
+/// in `read`; `Break` on a decisive sample. `depth` counts the scripts that
 /// named `path`.
-fn visit(path: &Path, read: &mut usize, depth: usize) -> ControlFlow<()> {
+fn visit(path: &Path, read: &mut usize, depth: usize) -> ControlFlow<bool> {
     // Opening a FIFO even briefly can consume the link's only writer.
     if *read == SAMPLE || startup_object(path) || !path.is_file() {
         return ControlFlow::Continue(());
@@ -67,8 +68,17 @@ fn visit(path: &Path, read: &mut usize, depth: usize) -> ControlFlow<()> {
         return ControlFlow::Continue(());
     };
     let mut head = [0u8; 64];
-    match debug_info(&mut file, &mut head) {
-        Some(true) => ControlFlow::Break(()),
+    let Some(len) = read_up_to(&mut file, &mut head) else {
+        return ControlFlow::Continue(());
+    };
+    // HIP device objects often carry DWARF even in production. Padding
+    // thousands of kernels for edits bloats every copy of the bundled
+    // image. The ELF header alone settles this, including under INPUT().
+    if len >= 20 && head.starts_with(b"\x7fELF\x02\x01") && head[18..20] == bald_elf_types::EM_AMDGPU.to_le_bytes() {
+        return ControlFlow::Break(false);
+    }
+    match debug_info(&mut file, &head[..len]) {
+        Some(true) => ControlFlow::Break(true),
         Some(false) => {
             *read += 1;
             ControlFlow::Continue(())
@@ -130,14 +140,12 @@ pub fn startup_object(path: &Path) -> bool {
 /// is not an ELF, Mach-O, COFF, WebAssembly or LLVM bitcode object, or its
 /// headers cannot be read.
 pub fn object_debug_info(file: &mut (impl Read + Seek)) -> Option<bool> {
-    debug_info(file, &mut [0u8; 64])
+    let mut head = [0; 64];
+    let len = read_up_to(file, &mut head)?;
+    debug_info(file, &head[..len])
 }
 
-/// [`object_debug_info`], leaving the file's first bytes in `head` (zeros
-/// past its end) for [`script::inputs`].
-fn debug_info(file: &mut (impl Read + Seek), head: &mut [u8; 64]) -> Option<bool> {
-    let len = read_up_to(file, head)?;
-    let head = &head[..len];
+fn debug_info(file: &mut (impl Read + Seek), head: &[u8]) -> Option<bool> {
     if head.starts_with(b"\x7fELF") {
         elf(file, head)
     } else if head.starts_with(b"\0asm\x01\0\0\0") {

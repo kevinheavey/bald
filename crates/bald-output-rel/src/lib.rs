@@ -238,6 +238,7 @@ pub struct RelocatableOutput<'a, 'cache> {
     pub path: &'a Path,
     pub output_machine: u16,
     pub osabi: u8,
+    pub abi_version: u8,
     /// The requested ELFCOMPRESS_* type for a section, if compressed.
     pub compress: Option<&'a bald_output_rel_compress::Scheme<'a>>,
     pub transaction: &'a bald_output_io::OutputTransaction,
@@ -317,7 +318,7 @@ fn write_payload_tables(
 
 fn write_elf_header(
     layout: &OutputLayout,
-    (output_machine, e_flags, osabi): (u16, u32, u8),
+    (output_machine, e_flags, osabi, abi_version): (u16, u32, u8, u8),
     out: &mut Image,
     entry: u64,
 ) -> Result<()> {
@@ -328,6 +329,7 @@ fn write_elf_header(
     ident[5] = ELFDATA2LSB;
     ident[6] = EV_CURRENT;
     ident[EI_OSABI] = osabi;
+    ident[bald_elf_types::EI_ABIVERSION] = abi_version;
     let header = Ehdr {
         e_ident: ident,
         e_type: ET_REL,
@@ -619,6 +621,7 @@ pub fn write<'link>(
 ) -> Result<()> {
     let reuse =
         bald_relink_reuse::Session::open_derived(output.cache.read(), bald_relink_reuse::ReuseStore::ElfPartial);
+    let abi_version = output.abi_version;
     let (stats, output_machine, osabi) = (output.stats, output.output_machine, output.osabi);
     let compression_cache = (output.cache.read(), output.stats, output.compression_reuse);
     let alignment_padding = output.alignment_padding;
@@ -746,7 +749,7 @@ pub fn write<'link>(
     } else {
         osabi
     };
-    write_elf_header(&layout, (output_machine, e_flags, osabi), &mut output, entry)?;
+    write_elf_header(&layout, (output_machine, e_flags, osabi, abi_version), &mut output, entry)?;
     write_section_headers(files, bin, &plan, &layout, options.lld, &mut output)?;
     if arch.big_endian() {
         swap_tables(par, bin, &plan, &layout, &mut output)?;

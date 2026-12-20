@@ -11,6 +11,7 @@ mod aarch64_veneer_names_untyped_targets;
 mod aarch64_veneers_and_bti;
 mod access_kind_harness;
 mod access_kind_oracle_harness;
+mod amdgpu;
 mod arch_repair_sweep;
 mod arm32_backend;
 mod arm32_interworking;

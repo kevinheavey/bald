@@ -35,6 +35,9 @@ pub fn slot(arg: &str, grammar: Grammar) -> Option<&'static str> {
     if name.starts_with("lto-O") && (grammar == Grammar::MingwLld || arg.starts_with("--")) {
         return Some("lto-O");
     }
+    if arg.starts_with("--lto-CGO") {
+        return Some("lto-CGO");
+    }
     let name = name.split_once('=').map_or(name, |(name, _)| name);
     let names = if grammar == Grammar::MingwLld { MINGW } else { ELF };
     names.iter().copied().find(|&option| option == name)

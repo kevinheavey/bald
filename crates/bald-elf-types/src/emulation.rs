@@ -22,6 +22,7 @@ impl Arch {
             "elf32ppc" | "elf32ppclinux" => Arch::Ppc32,
             "elf64_s390" => Arch::S390x,
             "elf64_sparc" => Arch::Sparc64,
+            "elf64_amdgpu" => Arch::Amdgpu,
             "shlelf_linux" | "shlelf" => Arch::Sh4,
             "shelf_linux" | "shelf" => Arch::Sh4Be,
             "m68kelf" => Arch::M68k,

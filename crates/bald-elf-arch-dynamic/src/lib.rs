@@ -72,6 +72,14 @@ const BASE: Dynamic = Dynamic {
     plt_entry_size: 16,
 };
 
+// AMDGPU uses ABS64 for both external pointers and GOT entries. No PLT.
+const AMDGPU: Dynamic = Dynamic {
+    relative: bald_elf_amdgpu::R_AMDGPU_RELATIVE64,
+    glob_dat: bald_elf_amdgpu::R_AMDGPU_ABS64,
+    abs64: bald_elf_amdgpu::R_AMDGPU_ABS64,
+    ..BASE
+};
+
 const X86_64: Dynamic = Dynamic {
     relative: R_X86_64_RELATIVE,
     glob_dat: R_X86_64_GLOB_DAT,
@@ -313,6 +321,7 @@ const fn dynamic(arch: Arch) -> &'static Dynamic {
         Arch::Sparc64 => &SPARC64,
         Arch::M68k => &M68K,
         Arch::Ppc32 => &PPC32,
+        Arch::Amdgpu => &AMDGPU,
     }
 }
 

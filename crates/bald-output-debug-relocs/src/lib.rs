@@ -117,6 +117,7 @@ pub fn absolute_width(arch: Arch, rtype: u32) -> Option<usize> {
             (R_X86_64_32, R_X86_64_64)
         }
         Arch::X86 => (R_386_32, u32::MAX),
+        Arch::Amdgpu => (bald_elf_amdgpu::R_AMDGPU_ABS32, bald_elf_amdgpu::R_AMDGPU_ABS64),
         Arch::Aarch64 | Arch::Aarch64Be => (R_AARCH64_ABS32, R_AARCH64_ABS64),
         Arch::Arm | Arch::ArmBe => (R_ARM_ABS32, u32::MAX),
         Arch::Riscv64 | Arch::Riscv64Be | Arch::Riscv32 | Arch::Riscv32Be => (R_RISCV_32, R_RISCV_64),

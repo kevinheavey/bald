@@ -90,6 +90,7 @@ pub fn local_definitions(
                     | Arch::Ppc64V1
                     | Arch::Ppc32
                     | Arch::Sparc64
+                    | Arch::Amdgpu
                     | Arch::M68k => false,
                 })
                 && (relocation.sym() as usize)

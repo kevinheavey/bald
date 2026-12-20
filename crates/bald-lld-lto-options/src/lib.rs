@@ -62,7 +62,7 @@ macro_rules! refused_pairs {
         fn $name(arg: &str) -> Option<&'static str> {
             const TEXT: &str = concat!($($value),*);
             $(if arg.strip_prefix($key).is_some_and(|rest| {
-                rest.is_empty() || rest.starts_with('=') || $key.ends_with('=') || $key == "--lto-CGO"
+                rest.is_empty() || rest.starts_with('=') || $key.ends_with('=')
             }) {
                 const SPAN: (u16, u16) = span(TEXT, $value);
                 return Some(&TEXT[usize::from(SPAN.0)..usize::from(SPAN.1)]);
@@ -126,7 +126,6 @@ pairs!(
 refused_pairs!(
     refused_options,
     [
-        ("--lto-CGO", "the LLVM gold plugin derives the code-generation level from --lto-O",),
         ("--lto-newpm-passes", "the LLVM gold plugin runs its own pass pipeline",),
         ("--lto-aa-pipeline", "the LLVM gold plugin runs its own pass pipeline",),
         ("--lto-known-safe-vtables", "it is ld.lld's own devirtualization check",),
@@ -172,7 +171,6 @@ pub fn plugin_options(arg: &str, next: &mut dyn FnMut() -> Result<String>) -> Re
         let options = if plugin.is_empty() { Vec::new() } else { vec![plugin.to_string()] };
         return Ok(Some(options));
     }
-    // `--lto-CGO` carries its level joined, `--lto=` its mode.
     if let Some(why) = refused_options(arg) {
         bail!("{arg} is not implemented: {why}");
     }
@@ -370,7 +368,7 @@ mod tests {
         assert_eq!(map(&["--lto-whole-program-visibility"]).unwrap().unwrap(), ["whole-program-visibility"]);
         assert!(map(&["--no-lto-whole-program-visibility"]).unwrap().unwrap().is_empty());
         assert_eq!(map(&["--thinlto-index-only=list"]).unwrap().unwrap(), ["thinlto-index-only=list"]);
-        assert!(map(&["--lto-CGO2"]).is_err());
+        assert!(map(&["--lto-CGO2"]).unwrap().is_none());
         assert_eq!(map(&["--lto=thin"]).unwrap().unwrap(), ["bald-unified-lto=thin"]);
         assert_eq!(map(&["--lto=full"]).unwrap().unwrap(), ["bald-unified-lto=full"]);
         assert!(map(&["--lto=invalid"]).is_err());

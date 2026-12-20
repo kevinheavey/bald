@@ -153,8 +153,14 @@ fn run(
         parsed.macho.lto_adapter.is_some(),
     )
     .map_err(invalid_environment)?;
+    // One small device object has too little work to repay pool and jobserver startup.
+    let kernel = detected.1 == Some(ElfArch::Amdgpu)
+        && parsed.common.inputs.len() == 1
+        && parsed.common.threads.is_none()
+        && !worker_environment.configured()
+        && estimate::short_link_bytes(&parsed.common.inputs) < 1 << 20;
     // --verbose preserves GNU ld's file-open order.
-    parsed.common.threads = parsed.elf.linking.verbose.then_some(1).or(parsed.common.threads);
+    parsed.common.threads = (kernel || parsed.elf.linking.verbose).then_some(1).or(parsed.common.threads);
     bald_execution::set_explicit_workers(parsed.common.threads.or_else(|| worker_environment.threads()));
     if (parsed.macho.ld64_syntax || parsed.elf.linking.ld_lld || llvm_elf_driver)
         && let Some(error) = parsed.elf.linking.lld_bracket_error.as_ref()
@@ -187,11 +193,9 @@ fn run(
         parsed.common.fork = false;
         parsed.common.quick_exit = false;
     }
-    // The output as the command line names it, which `redirect` may point
-    // elsewhere: what a build's rules, and so `--dependency-file`, call it.
+    // Build rules and --dependency-file use the original name even after redirection.
     let named_output = parsed.common.output.clone();
-    // ld.lld, lld-link and ld64.lld 23 link an input that is the output:
-    // they read their inputs before replacing the output's name.
+    // LLD 23 reads inputs before replacing the output, even if it is itself an input.
     let lld = parsed.pe.lld_link || parsed.elf.linking.ld_lld || parsed.macho.ld64_syntax;
     let existing_output = (!lld).then(|| bald_special_output::OutputFile::existing(&parsed.common.output)).flatten();
     if let Some(input) =
@@ -300,12 +304,10 @@ fn run(
         bald_input_cache_io::output_digest::note_forked();
         bald_exiting::prepare();
     }
-    // Reserve a plugin process while the CLI is still single-threaded.
-    // Format detection uses only serial or joined, scoped work.
-    // Most GNU driver links name their plugin; raw .bc inputs also give a
-    // cheap hint. IR discovered later in archives retains the safe exec path.
+    // Reserve a plugin process before threads start. IR found later in archives still uses exec.
+    let bitcode_input = matches!(&detected.0, Detection::AmbiguousBitcode { .. });
     #[cfg(target_os = "linux")]
-    let _lto_process = if one_shot && route::lto_process_hint(&parsed, target) {
+    let _lto_process = if one_shot && route::lto_process_hint(&parsed, target, bitcode_input) {
         // SAFETY: this is the CLI's pre-thread fork boundary above; embedded
         // links never enter it, and no plugin has been loaded for this link.
         unsafe { bald_lto_process::prepare(bald_lto_index::serve_session) }
@@ -325,10 +327,8 @@ fn run(
     let defer_pool =
         bald_performance_policy::fast_relink::PRODUCTION.defer_pool_before_check(parsed.common.inputs.len());
     let (detection, elf_arch, elf_dense) = detected;
-    // RISC-V relaxation alternates serial planning with short parallel
-    // assignment bursts. Skip epoch pinning for empty queues between those bursts.
+    // Skip epoch pinning between RISC-V relaxation's parallel assignment bursts.
     let riscv64_input = elf_arch.is_some_and(ElfArch::is_riscv);
-    let bitcode_input = matches!(&detection, Detection::AmbiguousBitcode { .. });
     let macho_cli = parsed.macho.arch.is_some() || parsed.macho.ld64_syntax;
     let input_format = match detection {
         Detection::Recognized(format) => format,
@@ -348,8 +348,8 @@ fn run(
                 // bitcode's triple as lld-link does.
                 InputFormat::Coff
             } else if parsed.elf.linking.plugin.is_some()
-                // An ELF emulation, or ld.lld's name: ld.lld takes bitcode's
-                // target from the bitcode itself.
+                // HIP's gfx CPU selects ELF even when all inputs are raw bitcode.
+                || route::amdgpu_lto(&parsed)
                 || parsed.elf.optimization.emulation.is_some()
                 || llvm_elf_driver
             {
@@ -389,8 +389,7 @@ fn run(
         ));
     };
     let elf_input = input_format == InputFormat::Elf;
-    // A Mach-O or PE link that rests is counted off here, where ELF's
-    // re-placing patch counts its own.
+    // The ELF patcher counts its own resting links.
     if matches!(input_format, InputFormat::Macho | InputFormat::Coff) {
         bald_elf_replace_spaced::rested(cache_file.as_deref());
     }

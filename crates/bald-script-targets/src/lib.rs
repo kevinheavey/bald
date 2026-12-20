@@ -42,6 +42,7 @@ pub fn canonical_format(arch: Arch) -> &'static str {
         Arch::S390x => "elf64-s390",
         Arch::Sparc64 => "elf64-sparc",
         Arch::M68k => "elf32-m68k",
+        Arch::Amdgpu => "elf64-amdgpu",
         Arch::Sh4 => "elf32-shl",
         Arch::Sh4Be => "elf32-shbig-linux",
     }
@@ -95,6 +96,7 @@ pub fn format_arch(name: &str) -> Option<Arch> {
         "elf64-s390" => Arch::S390x,
         "elf64-sparc" => Arch::Sparc64,
         "elf32-m68k" => Arch::M68k,
+        "elf64-amdgpu" => Arch::Amdgpu,
         "elf32-shl" | "elf32-sh-linux" => Arch::Sh4,
         "elf32-sh" | "elf32-shbig-linux" => Arch::Sh4Be,
         _ => return None,
@@ -150,6 +152,7 @@ pub enum ArchFamily {
     S390x,
     Sparc64,
     M68k,
+    Amdgpu,
     Sh,
 }
 
@@ -169,6 +172,7 @@ impl ArchFamily {
             Arch::S390x => Self::S390x,
             Arch::Sparc64 => Self::Sparc64,
             Arch::M68k => Self::M68k,
+            Arch::Amdgpu => Self::Amdgpu,
             Arch::Sh4 | Arch::Sh4Be => Self::Sh,
         }
     }
@@ -193,6 +197,7 @@ pub fn architecture(name: &str) -> Option<ArchFamily> {
         "sparc:v9" | "sparc:v9a" | "sparc:v9b" => F::Sparc64,
         "m68k" | "m68k:68000" | "m68k:68020" => F::M68k,
         "sh" | "sh4" | "sh4a" => F::Sh,
+        "amdgpu" | "amdgcn" => F::Amdgpu,
         _ => return None,
     })
 }

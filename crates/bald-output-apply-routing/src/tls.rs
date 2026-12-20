@@ -50,7 +50,7 @@ fn dtp_types(arch: Arch) -> (u32, u32) {
         Arch::Sparc64 => (bald_elf_sparc64::R_SPARC_TLS_DTPOFF32, bald_elf_sparc64::R_SPARC_TLS_DTPOFF64),
         Arch::Sh4 | Arch::Sh4Be => (bald_elf_sh4::R_SH_TLS_DTPOFF32, 0),
         Arch::M68k => (bald_elf_m68k::R_68K_TLS_LDO32, 0),
-        Arch::Aarch64 | Arch::Aarch64Be => (0, 0),
+        Arch::Aarch64 | Arch::Aarch64Be | Arch::Amdgpu => (0, 0),
     }
 }
 /// Architecture-dependent DTP relocation facts, prepared once per section.
@@ -139,6 +139,7 @@ pub fn absolute(arch: Arch, rtype: u32) -> bool {
         Arch::S390x => matches!(rtype, R_390_64 | bald_elf_s390x::R_390_32),
         Arch::Sh4 | Arch::Sh4Be => rtype == bald_elf_sh4::R_SH_DIR32,
         Arch::M68k => rtype == bald_elf_m68k::R_68K_32,
+        Arch::Amdgpu => matches!(rtype, bald_elf_amdgpu::R_AMDGPU_ABS32 | bald_elf_amdgpu::R_AMDGPU_ABS64),
         _ => false,
     }
 }

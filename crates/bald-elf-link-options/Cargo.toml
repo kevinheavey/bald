@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-amdgpu.workspace = true
 bald-layout-dyn-demand.workspace = true
 bald-riscv-eflags.workspace = true
 bald-args-targets.workspace = true

@@ -107,7 +107,7 @@ def default_reference():
 
 
 # LLD targets bald does not link (lit feature names).
-UNSUPPORTED_TARGETS = ("mips", "hexagon", "amdgpu", "avr", "msp430")
+UNSUPPORTED_TARGETS = ("mips", "hexagon", "avr", "msp430")
 
 
 def unsupported_tests(suite):

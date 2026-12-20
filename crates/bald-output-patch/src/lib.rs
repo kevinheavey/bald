@@ -44,6 +44,7 @@ pub struct ElfHeaderLayout<'a> {
     pub arch: Arch,
     pub output_machine: u16,
     pub osabi: u8,
+    pub abi_version: u8,
     pub lld: bool,
     pub pie: bool,
     /// A GNU-mode PIE executable: ld writes ET_EXEC for one whose lowest
@@ -120,9 +121,7 @@ pub fn write_elf_headers(
     shoff: u64,
     shnum: u64,
 ) -> Result<()> {
-    // Everything below is built as 64-bit ELF and narrowed on the way out,
-    // so there is one description of the image and one place where its class
-    // is decided.
+    // Build the headers once as ELF64 and narrow them when writing ELF32.
     let arch = layout.arch;
     let (ehdr_len, phdr_len) = (ehdr_size(arch), phdr_size(arch));
     let phnum = u16::try_from(layout.phnum).map_err(|e| int_context(e, "too many ELF program headers"))?;
@@ -136,6 +135,7 @@ pub fn write_elf_headers(
     ident[5] = ELFDATA2LSB;
     ident[6] = EV_CURRENT;
     ident[EI_OSABI] = layout.osabi;
+    ident[bald_elf_types::EI_ABIVERSION] = layout.abi_version;
     let ehdr = Ehdr {
         e_ident: ident,
         // PIE executables are ET_DYN so the loader relocates them (and ASLR
@@ -385,6 +385,7 @@ pub fn gnu_stack_align(arch: Arch, lld: bool) -> u64 {
         | Arch::Ppc32
         | Arch::S390x
         | Arch::Sparc64
+        | Arch::Amdgpu
         | Arch::M68k => 16,
     }
 }

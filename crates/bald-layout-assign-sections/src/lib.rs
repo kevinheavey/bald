@@ -56,6 +56,7 @@ fn order_options<'a>(opts: &SectionOptions<'a>) -> OrderOptions<'a> {
         lld: opts.lld,
         shared: opts.image.shared,
         headerless: opts.image.headerless,
+        execute_only: opts.image.execute_only,
         now: opts.now,
     }
 }
@@ -155,6 +156,7 @@ pub fn prepare<'link>(
         | Arch::Ppc64V1
         | Arch::S390x
         | Arch::Sparc64
+        | Arch::Amdgpu
         | Arch::M68k
         | Arch::Ppc32 => arch.default_image_base(),
         Arch::X86_64 | Arch::Aarch64 | Arch::Sh4 | Arch::Aarch64Be | Arch::Sh4Be => BASE_ADDR,

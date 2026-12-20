@@ -64,7 +64,7 @@ pub fn code_fill_for(arch: Arch, lld: bool, dst: &mut [u8], at: u64) {
         // no-op would sit after Thumb code too, and in a relocatable armeb
         // (BE32) object its bytes would also be in the wrong order.
         Arch::Arm | Arch::ArmBe => dst.fill(if lld { 0xd4 } else { 0 }),
-        Arch::Aarch64 | Arch::Aarch64Be => dst.fill(0),
+        Arch::Aarch64 | Arch::Aarch64Be | Arch::Amdgpu => dst.fill(0),
         // RISC-V padding is zeros too: GNU ld's default and its scripts give
         // no fill pattern, and BFD's RISC-V fill is zeros, as is ld.lld's.
         Arch::Riscv64 | Arch::Riscv32 | Arch::Riscv64Be | Arch::Riscv32Be => dst.fill(0),

@@ -244,6 +244,8 @@ pub struct ElfLayoutState {
     short_address_errors: Option<Box<[Option<InvalidSectionAddress>; 3]>>,
 }
 pub struct ElfLinkState {
+    /// Explicit LLD codegen level, checked after all -plugin-opt=O aliases.
+    pub lto_cgo: Option<u8>,
     pub args: bald_args_elf::LinkingArgs,
     pub ignored_z: Vec<String>,
     pub unresolved_diagnostics: bald_args_unresolved::DiagnosticPolicy,
@@ -607,6 +609,7 @@ impl Default for ElfLayoutState {
 impl Default for ElfLinkState {
     fn default() -> Self {
         Self {
+            lto_cgo: None,
             args: bald_args_elf::LinkingArgs { dependent_libraries: true, gnu_unique: true, ..Default::default() },
             ignored_z: Vec::new(),
             unresolved_diagnostics: Default::default(),

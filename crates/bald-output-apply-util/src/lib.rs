@@ -160,6 +160,7 @@ pub fn discarded_field(
     use bald_elf_types::Arch;
     let width = match arch {
         Arch::X86_64 => reloc_width(rtype),
+        Arch::Amdgpu => bald_elf_amdgpu::width(rtype),
         Arch::X86 => match rtype {
             20 | 21 => 2,
             22 | 23 => 1,

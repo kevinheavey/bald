@@ -37,10 +37,24 @@ pub fn detect<'a>(
     }
 }
 
+/// HIP passes the device target in `-plugin-opt=mcpu=gfx…`. Check the
+/// last CPU as LLVMgold does, without reopening the bitcode input.
+pub fn amdgpu_lto(parsed: &Args<'_>) -> bool {
+    parsed
+        .elf
+        .linking
+        .plugin_opts
+        .iter()
+        .rev()
+        .find_map(|opt| opt.strip_prefix("mcpu="))
+        .and_then(|cpu| cpu.strip_prefix("gfx"))
+        .is_some_and(|id| id.as_bytes().first().is_some_and(u8::is_ascii_digit))
+}
+
 /// Whether a one-shot ELF link will run LTO code generation: an LLVM plugin
 /// with options that still generate code, or bitcode among its first inputs.
 #[cfg(target_os = "linux")]
-pub fn lto_process_hint(parsed: &Args<'_>, target: Option<InputFormat>) -> bool {
+pub fn lto_process_hint(parsed: &Args<'_>, target: Option<InputFormat>, bitcode_input: bool) -> bool {
     if target.is_some_and(|format| format != InputFormat::Elf)
         || parsed.pe.lld_link
         || parsed.macho.ld64_syntax
@@ -63,7 +77,9 @@ pub fn lto_process_hint(parsed: &Args<'_>, target: Option<InputFormat>) -> bool 
     let nongcc = |path: &str| {
         !std::path::Path::new(path).file_name().is_some_and(|name| name.to_string_lossy().contains("lto_plugin"))
     };
-    parsed.elf.linking.plugin.as_deref().is_some_and(nongcc)
+    // HIP and other clang drivers name raw LLVM bitcode inputs .o.
+    bitcode_input
+        || parsed.elf.linking.plugin.as_deref().is_some_and(nongcc)
         || parsed.elf.linking.plugins.iter().any(|(path, options)| nongcc(path) && codegen(options))
         || parsed.common.inputs.iter().take(16).any(|input| {
             let path = match &input.kind {

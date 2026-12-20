@@ -190,6 +190,7 @@ pub fn finish<'link>(
             script_data: &script_data,
             output_machine: opts.target.output_machine,
             osabi: opts.target.osabi,
+            abi_version: opts.target.abi_version,
             cache: input_context.cache_recorder(),
             stats: args.common.stats,
             compression_reuse: args.elf.linking.incremental,

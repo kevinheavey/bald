@@ -58,7 +58,7 @@ pub fn apply_dynamic_relocs(args: &LinkArgs<'_, '_>, arch: Arch) -> bool {
         .layout
         .content
         .apply_dynamic_relocs
-        .unwrap_or(!matches!(arch, Arch::Riscv64 | Arch::Riscv64Be | Arch::Sparc64))
+        .unwrap_or(!matches!(arch, Arch::Riscv64 | Arch::Riscv64Be | Arch::Sparc64 | Arch::Amdgpu))
 }
 
 pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<Options<'a>> {
@@ -296,7 +296,15 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
     {
         anyhow::bail!("--gc-sections with -r requires a root specified by -e or -u");
     }
-    let e_flags = if arch.is_riscv() {
+    let mut abi_version = 0;
+    let e_flags = if arch == Arch::Amdgpu {
+        let objects = files.iter().filter(|f| f.e_machine == bald_elf_types::EM_AMDGPU);
+        let (version, flags) =
+            bald_elf_amdgpu::merge_flags(objects.map(|f| (f.name, f.data[bald_elf_types::EI_ABIVERSION], f.e_flags)))
+                .map_err(anyhow::Error::msg)?;
+        abi_version = version;
+        flags
+    } else if arch.is_riscv() {
         // GNU's only_data_sections exemption applies to regular objects, not
         // DSOs. Even an empty executable section still selects the object's ABI.
         let code_flags = files
@@ -395,7 +403,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
     } else {
         0
     };
-    let osabi = bald_elf_target_defaults::osabi(args, files, dsos, ranks);
+    let osabi = bald_elf_target_defaults::osabi(args, arch, files, dsos, ranks);
     let bare = !args.elf.linking.ld_lld
         && args.elf.optimization.arm.bare_metal
         && args.elf.script.script_sections.as_ref().is_none_or(|s| s.insert().is_some());
@@ -425,6 +433,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         ),
         e_flags,
         osabi,
+        abi_version,
         x86_call_nop: args.elf.linking.z_flags.call_nop,
         x86_no_reloc_overflow: args.elf.linking.z_flags.no_reloc_overflow,
         arm: args.elf.optimization.arm,
@@ -509,7 +518,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
                 || args.elf.layout.control.builtin_separate_code(arch, args.elf.optimization.execute_only)
                     != SeparateCode::Off),
         // A re-placing patch turns spare headers into its segments.
-        spare_program_headers: (args.elf.layout.spare_program_headers).unwrap_or(if args.elf.linking.incremental {
+        spare_program_headers: args.elf.layout.spare_program_headers.unwrap_or(if incremental.enabled() {
             4
         } else {
             0

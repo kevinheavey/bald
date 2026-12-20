@@ -24,7 +24,7 @@ SHT_RELR, SHT_GNU_HASH, SHT_VERDEF, SHT_VERNEED, SHT_VERSYM = (
     19, 0x6FFFFFF6, 0x6FFFFFFD, 0x6FFFFFFE, 0x6FFFFFFF)
 PT_LOAD, PT_DYNAMIC, PT_INTERP, PT_NOTE, PT_PHDR, PT_TLS = 1, 2, 3, 4, 6, 7
 PT_GNU_EH_FRAME, PT_GNU_RELRO = 0x6474E550, 0x6474E552
-EM_386, EM_PPC64, EM_X86_64, EM_ARM, EM_AARCH64, EM_RISCV = 3, 21, 62, 40, 183, 243
+EM_386, EM_PPC64, EM_X86_64, EM_ARM, EM_AARCH64, EM_AMDGPU, EM_RISCV = 3, 21, 62, 40, 183, 224, 243
 # Dynamic tags whose value is the address of a section of the given type.
 DT_POINTERS = {
     5: ("DT_STRTAB", (SHT_STRTAB,)), 6: ("DT_SYMTAB", (SHT_DYNSYM,)),
@@ -43,7 +43,7 @@ DT_RANGES = [
 DT_STRINGS = {1: "DT_NEEDED", 14: "DT_SONAME", 15: "DT_RPATH", 29: "DT_RUNPATH"}
 # R_*_RELATIVE and R_*_JUMP_SLOT per machine.
 RELATIVE = {EM_X86_64: 8, EM_386: 8, EM_AARCH64: 1027, EM_ARM: 23, EM_RISCV: 3,
-            EM_PPC64: 22}
+            EM_PPC64: 22, EM_AMDGPU: 13}
 LINKER_NOTES = (".note.gnu.build-id", ".note.gnu.property")
 # Layouts a linker script may ask for on purpose (GNU ld writes them too):
 # overlapping or unsorted LOADs, NOBITS inside a LOAD's file image, sections

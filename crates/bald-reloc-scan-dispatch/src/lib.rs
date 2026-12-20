@@ -47,6 +47,7 @@ pub fn scan_file(
         Arch::Ppc64Be => scan_file_ppc64::<bald_elf_ppc64::V2Be>(&context.inputs, file_idx, obj, placements),
         Arch::Ppc64V1 => scan_file_ppc64::<bald_elf_ppc64::V1>(&context.inputs, file_idx, obj, placements),
         Arch::Sparc64 => bald_reloc_scan_sparc64::scan_file_sparc64(&context.inputs, pie, file_idx, obj, placements),
+        Arch::Amdgpu => bald_reloc_scan_amdgpu::scan(&context.inputs.common, file_idx, obj, placements),
         Arch::M68k => bald_reloc_scan_m68k::scan_file_m68k(&context.inputs, pie, file_idx, obj, placements),
         Arch::LoongArch64 | Arch::LoongArch32 => bald_reloc_scan_loongarch64::scan_file_loongarch64(
             &context.inputs,

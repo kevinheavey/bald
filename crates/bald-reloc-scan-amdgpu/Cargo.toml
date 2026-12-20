@@ -1,0 +1,24 @@
+[package]
+name = "bald-reloc-scan-amdgpu"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-eh-field.workspace = true
+bald-elf-abi.workspace = true
+bald-elf-amdgpu.workspace = true
+bald-error.workspace = true
+bald-input-types.workspace = true
+bald-layout-placement.workspace = true
+bald-reloc-records.workspace = true
+bald-reloc-scan.workspace = true
+bald-reloc-scan-loop.workspace = true
+
+[lints]
+workspace = true

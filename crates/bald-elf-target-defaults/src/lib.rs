@@ -86,13 +86,16 @@ pub fn dynamic_linker<'a>(args: &'a LinkArgs<'_, '_>, arch: Arch, e_flags: u32) 
             _ => "/lib32/ld-linux-loongarch-ilp32d.so.1",
         },
         Arch::Sparc64 => "/lib64/ld-linux.so.2",
+        Arch::Amdgpu => "",
         Arch::Sh4 | Arch::Sh4Be => "/lib/ld-linux.so.2",
     }
 }
 
-/// LLD inherits the first ELF input's ABI only without explicit emulation.
+/// Device images need the runtime ABI in the ELF header regardless of
+/// driver or script. An explicit elf64_amdgpu emulation selects HSA.
 pub fn osabi(
     args: &LinkArgs<'_, '_>,
+    arch: Arch,
     files: &[bald_input_types::FileRef<'_>],
     dsos: &[bald_dynamic::SharedObject<'_>],
     ranks: bald_layout_dyn_demand::ranks::InputRanks<'_>,
@@ -102,11 +105,10 @@ pub fn osabi(
         return 9;
     }
     args.elf.optimization.osabi.unwrap_or_else(|| {
-        if args.elf.linking.ld_lld
-            && (args.elf.optimization.emulation.is_some() || !args.elf.script.script_targets.is_empty())
-        {
-            0
-        } else if args.elf.linking.ld_lld {
+        let inherit = args.elf.linking.ld_lld
+            && args.elf.optimization.emulation.is_none()
+            && args.elf.script.script_targets.is_empty();
+        if inherit || arch == Arch::Amdgpu {
             let object = files.iter().zip(ranks.files.0).map(|(f, &i)| (i, f.data[7]));
             let shared = dsos.iter().zip(ranks.dsos.0).map(|(d, &i)| (i, d.osabi()));
             object.chain(shared).filter(|&(_, abi)| abi != 0).min_by_key(|&(i, _)| i).map_or(0, |(_, abi)| abi)

@@ -688,7 +688,8 @@ LLVM reads bitcode only from its own release or older, so bald checks the
 found plugin's LLVM against the newest bitcode in the link and, if it is
 older, takes LLVMgold.so from the nearest installed LLVM at least as new
 (`clang`/`clang-<major>` on `PATH`, `/usr/lib/llvm-<major>`,
-`/usr/lib64/llvm<major>`, Homebrew `llvm`/`llvm@<major>`). With none, the link
+`/usr/lib64/llvm<major>`, Gentoo's `/usr/lib/llvm/<major>`, Homebrew
+`llvm`/`llvm@<major>`). With none, the link
 fails naming the release to install (Debian/Ubuntu:
 `llvm-<major>-linker-tools`).
 
@@ -740,8 +741,11 @@ IR input that no plugin claims. Plugins are never ignored silently:
 - An IR archive member is claimed only when it is extracted. GNU ld also
   hands the plugin a member it only inspected for a COMMON upgrade, whose
   constructors and weak definitions then reach the program (PR 32083).
-- ld.lld's LTO options become LLVMgold options. `--lto-CGO`,
-  `--lto-newpm-passes`, `--lto-aa-pipeline`, the vtable checks,
+- ld.lld's LTO options become LLVMgold options. LLVMgold uses one level
+  for IR and machine code optimization. Bald accepts `--lto-CGO<n>` when
+  it matches the final `--lto-O<n>` or `-plugin-opt=O<n>` (default 2).
+  An independent code generation level, `--lto-newpm-passes`,
+  `--lto-aa-pipeline`, the vtable checks,
   `--thinlto-single-module` and `--load-pass-plugin` have no plugin
   counterpart and are refused. `--lto=full|thin` needs an LLVM 20+ gold
   plugin. `--lto-partitions` is capped at 1024.
@@ -1214,6 +1218,34 @@ on Windows 11 on Arm. It does not exercise this specific relocation case.
   does: those names load archive members and LTO keeps their definitions.
   As in ld64 they are not `-dead_strip` roots, so `-dead_strip` can still
   remove such a definition; export it, or pass `-u` or `-export_dynamic`.
+
+## AMDGPU ELF
+
+Bald links AMDGCN device objects for ROCm into HSA code objects. A typical
+native link is `bald-elf -shared --no-undefined -o kernels.co a.o b.o`.
+The object headers select ELF64 little-endian machine 224. Explicit
+`-m elf64_amdgpu` selects the HSA runtime ABI. Partial links (`-r`) carry
+the target ID and code object version through to the next link.
+
+- The selected objects must agree on code object version and GPU. Versions
+  2 and 3 require identical flags. In versions 4 through 6, an unspecified
+  XNACK or SRAM ECC setting can combine with on or off. Unsupported features
+  must agree, as must the generic target version in version 6.
+- Bald relocates kernel descriptors, scalar branches, PC-relative and GOT
+  references including split high and low fields, and absolute data and debug
+  addresses. The loader gets `R_AMDGPU_RELATIVE64` for rebased local pointers
+  and `R_AMDGPU_ABS64` for symbolic pointers, including GOT entries. Device
+  links have no PLT. The tested ABI uses ordinary function symbols and
+  separate `.kd` descriptors. Legacy v2 kernel symbols are outside this scope.
+- For HIP bitcode, use LLVMgold built with the AMDGPU target and new enough
+  for the compiler that produced the inputs. The general `bald` executable
+  recognizes HIP's `-plugin-opt=mcpu=gfx…` even with only bitcode inputs.
+  Clang can request matching optimization levels, for example
+  `-plugin-opt=O2 --lto-CGO2`. Native links require no plugin.
+- Device images are often embedded together in a host executable. By default
+  Bald packs load segments in the file and keeps debug information without
+  reserving incremental growth slots. Explicit `--incremental` still reserves
+  them. A single device object under 1 MiB uses one worker by default.
 
 ## AArch64 ELF
 

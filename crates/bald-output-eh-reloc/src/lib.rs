@@ -140,6 +140,13 @@ pub fn kind<const EXTENDED: bool>(arch: Arch, rt: u32, lld: bool) -> Option<Fiel
             R_AARCH64_ABS32 => EhReloc::Abs32,
             _ => return None,
         },
+        Arch::Amdgpu => match rt {
+            bald_elf_amdgpu::R_AMDGPU_ABS64 => EhReloc::Abs64,
+            bald_elf_amdgpu::R_AMDGPU_ABS32 => EhReloc::Wrap32,
+            bald_elf_amdgpu::R_AMDGPU_REL64 => EhReloc::Pc64,
+            bald_elf_amdgpu::R_AMDGPU_REL32 => EhReloc::PcWrap32,
+            _ => return None,
+        },
         Arch::S390x => match rt {
             bald_elf_types::R_390_64 => EhReloc::Abs64,
             bald_elf_s390x::R_390_PC64 => EhReloc::Pc64,

@@ -69,7 +69,9 @@ macro_rules! targets {
         }
     )+};
 }
-targets!(X86_64, X86, Arm, Sh4, S390x, M68k, Aarch64);
+targets!(X86_64, X86, Arm, Sh4, S390x, M68k, Aarch64, Amdgpu);
+
+mod amdgpu;
 
 fn apply_section<'link>(
     par: &bald_par::Par,
@@ -117,6 +119,7 @@ fn apply_section<'link>(
         Arch::Sh4 => apply_relocations_arch::<Sh4, false, false>(job, dst, obj, resolution, layout, src, ()),
         Arch::Sh4Be => apply_relocations_arch::<Sh4, false, true>(job, dst, obj, resolution, layout, src, ()),
         Arch::S390x => apply_relocations_arch::<S390x, false, false>(job, dst, obj, resolution, layout, src, ()),
+        Arch::Amdgpu => apply_relocations_arch::<Amdgpu, false, false>(job, dst, obj, resolution, layout, src, ()),
         Arch::M68k => apply_relocations_arch::<M68k, false, false>(job, dst, obj, resolution, layout, src, ()),
         Arch::Arm => apply_relocations_arch::<Arm, false, false>(job, dst, obj, resolution, layout, src, ()),
         Arch::ArmBe => apply_relocations_arch::<Arm, false, true>(job, dst, obj, resolution, layout, src, ()),
@@ -750,6 +753,10 @@ fn apply_relocations_loop<
                 },
                 &err,
             )?;
+            continue;
+        }
+        if matches!(T::FAMILY, Arch::Amdgpu) {
+            amdgpu::apply(&mut dst[off..], site, p, &err)?;
             continue;
         }
         if matches!(T::FAMILY, Arch::M68k) {

@@ -351,6 +351,7 @@ fn unaligned_type(arch: Arch, lld: bool, address: u64, kind: u32) -> u32 {
         | Arch::ArmBe
         | Arch::Riscv64Be
         | Arch::Riscv32Be
+        | Arch::Amdgpu
         | Arch::Sh4Be => kind,
     }
 }

@@ -26,6 +26,7 @@ pub struct OrderOptions<'a> {
     pub lld: bool,
     pub shared: bool,
     pub headerless: bool,
+    pub execute_only: bool,
     pub now: bool,
 }
 
@@ -117,7 +118,7 @@ pub fn order_sections(
             // INSERT augments the built-in order, read-only sections first included.
             if opts.lld
                 && script.is_none_or(|sc| sc.insert().is_some())
-                && control.separate_code == Some(SeparateCode::Off)
+                && control.builtin_separate_code(opts.arch, opts.execute_only) == SeparateCode::Off
                 && !opts.headerless
             {
                 bald_layout_builtin_order::sort_read_only_first(outsecs, &mut order);

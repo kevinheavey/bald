@@ -156,6 +156,7 @@ bald-codeview-incremental = { path = "crates/bald-codeview-incremental", version
 bald-codeview-reindex = { path = "crates/bald-codeview-reindex", version = "4.0.1" }
 bald-codeview-types = { path = "crates/bald-codeview-types", version = "4.0.1" }
 bald-eh-frame-pc-begin = { path = "crates/bald-eh-frame-pc-begin", version = "1.0.0" }
+bald-elf-amdgpu = { path = "crates/bald-elf-amdgpu", version = "1.0.0" }
 bald-elf-string-table = { path = "crates/bald-elf-string-table", version = "1.0.0" }
 bald-gc-closure = { path = "crates/bald-gc-closure", version = "1.0.0" }
 bald-got-key = { path = "crates/bald-got-key", version = "2.0.0" }
@@ -393,6 +394,7 @@ bald-pe-incr-unwinds = { path = "crates/bald-pe-incr-unwinds", version = "1.0.0"
 bald-pe-selection-facts = { path = "crates/bald-pe-selection-facts", version = "4.0.0" }
 bald-parallel-reads = { path = "crates/bald-parallel-reads", version = "2.0.0" }
 bald-pe-symbol-plan = { path = "crates/bald-pe-symbol-plan", version = "5.0.0" }
+bald-reloc-scan-amdgpu = { path = "crates/bald-reloc-scan-amdgpu", version = "1.0.0" }
 bald-relr-collect = { path = "crates/bald-relr-collect", version = "1.0.0" }
 bald-riscv-pcrel-pairs = { path = "crates/bald-riscv-pcrel-pairs", version = "3.0.0" }
 bald-veneer-islands = { path = "crates/bald-veneer-islands", version = "1.0.0" }

@@ -7,6 +7,7 @@ fn layout(arch: Arch, output_machine: u16) -> ElfHeaderLayout<'static> {
         arch,
         output_machine,
         osabi: 0,
+        abi_version: 0,
         lld: false,
         pie: false,
         gnu_pie_executable: false,

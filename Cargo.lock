@@ -1822,6 +1822,7 @@ name = "bald-debug-probe"
 version = "1.0.0"
 dependencies = [
  "bald-elf-abi",
+ "bald-elf-types",
  "memchr",
  "tempfile",
 ]
@@ -2199,9 +2200,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-amdgpu"
+version = "1.0.0"
+
+[[package]]
 name = "bald-elf-arch-dynamic"
 version = "2.0.0"
 dependencies = [
+ "bald-elf-amdgpu",
  "bald-elf-loongarch",
  "bald-elf-m68k",
  "bald-elf-ppc32",
@@ -3121,6 +3127,7 @@ dependencies = [
  "bald-binary-read",
  "bald-call-graph-types",
  "bald-dynamic",
+ "bald-elf-amdgpu",
  "bald-elf-arm",
  "bald-elf-common-policy",
  "bald-elf-error-policy",
@@ -3527,6 +3534,7 @@ name = "bald-elf-reloc-names"
 version = "2.0.0"
 dependencies = [
  "bald-aarch64-pauth",
+ "bald-elf-amdgpu",
  "bald-elf-arm",
  "bald-elf-i386",
  "bald-elf-loongarch",
@@ -5692,6 +5700,7 @@ name = "bald-icf-relocations"
 version = "2.0.0"
 dependencies = [
  "bald-aarch64-encoding",
+ "bald-elf-amdgpu",
  "bald-elf-arm",
  "bald-elf-i386",
  "bald-elf-loongarch",
@@ -13675,6 +13684,7 @@ version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
+ "bald-elf-amdgpu",
  "bald-elf-arm",
  "bald-elf-error-policy",
  "bald-elf-types",
@@ -14021,6 +14031,7 @@ dependencies = [
  "anyhow",
  "bald-comdat-twins",
  "bald-elf-abi",
+ "bald-elf-amdgpu",
  "bald-elf-arm",
  "bald-elf-loongarch",
  "bald-elf-m68k",
@@ -14135,6 +14146,7 @@ dependencies = [
  "bald-arithmetic",
  "bald-binary-read",
  "bald-binary-write",
+ "bald-elf-amdgpu",
  "bald-elf-types",
 ]
 
@@ -14456,6 +14468,7 @@ dependencies = [
  "anyhow",
  "bald-binary-write",
  "bald-dwarf-read",
+ "bald-elf-amdgpu",
  "bald-elf-loongarch",
  "bald-elf-ppc32",
  "bald-elf-ppc64",
@@ -14689,6 +14702,7 @@ dependencies = [
 name = "bald-output-eh-reloc"
 version = "3.0.0"
 dependencies = [
+ "bald-elf-amdgpu",
  "bald-elf-arm",
  "bald-elf-loongarch",
  "bald-elf-m68k",
@@ -20569,6 +20583,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-reloc-scan-amdgpu"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-eh-field",
+ "bald-elf-abi",
+ "bald-elf-amdgpu",
+ "bald-error",
+ "bald-input-types",
+ "bald-layout-placement",
+ "bald-reloc-records",
+ "bald-reloc-scan",
+ "bald-reloc-scan-loop",
+]
+
+[[package]]
 name = "bald-reloc-scan-arm"
 version = "12.0.0"
 dependencies = [
@@ -20600,6 +20630,7 @@ dependencies = [
  "bald-par",
  "bald-reloc-scan",
  "bald-reloc-scan-aarch64",
+ "bald-reloc-scan-amdgpu",
  "bald-reloc-scan-arm",
  "bald-reloc-scan-i386",
  "bald-reloc-scan-loongarch64",

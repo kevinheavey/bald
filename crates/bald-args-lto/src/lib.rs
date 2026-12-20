@@ -19,8 +19,7 @@ pub fn handle<'a>(
         return Ok(true);
     }
     // In a PE emulation ld.lld's `--lto-CGO<n>` is lld-link's
-    // `/opt:lldltocgo=<n>`, the code-generation level; ELF's LLVMgold has
-    // no such setting, and refuses it below.
+    // `/opt:lldltocgo=<n>`, the code-generation level.
     if pe_gnu && let Some(level) = arg.strip_prefix("--lto-CGO").or_else(|| arg.strip_prefix("-lto-CGO")) {
         let level = if level.is_empty() {
             bald_args_values::required_value(argv, arg)?
@@ -88,13 +87,15 @@ pub fn handle<'a>(
         state.elf_link.args.plugin_opts.push(format!("O{level}"));
         return Ok(true);
     }
-    // ld64.lld's code-generation level, which Mach-O LTO passes on; the
-    // LLVM gold plugin ELF links use derives it from --lto-O.
-    if let Some(level) = arg.strip_prefix("--lto-CGO")
-        && state.macho.ld64_syntax
-    {
-        ensure!(matches!(level, "0" | "1" | "2" | "3"), "invalid codegen optimization level for LTO: {level}");
-        state.macho.lto_cgo = level.parse().ok();
+    if let Some(level) = arg.strip_prefix("--lto-CGO") {
+        if state.macho.ld64_syntax {
+            ensure!(matches!(level, "0" | "1" | "2" | "3"), "invalid codegen optimization level for LTO: {level}");
+            state.macho.lto_cgo = level.parse().ok();
+        } else {
+            let codegen = bald_args_spelling::numbers::llvm_unsigned(level, 10).filter(|n| *n <= 3);
+            ensure!(codegen.is_some(), "invalid codegen optimization level for LTO: {level}");
+            state.elf_link.lto_cgo = codegen.map(|n| n as u8);
+        }
         return Ok(true);
     }
     let mut next = || bald_args_values::required_value(argv, arg).map(str::to_owned);
@@ -118,10 +119,28 @@ pub fn handle<'a>(
     Ok(false)
 }
 
-/// ELF LLD also uses the thread spelling as the default ThinLTO job count.
-/// That second reader is decimal, even though --threads itself is base zero.
-/// An explicit --thinlto-jobs overrides it regardless of argument order.
-pub fn validate_thread_jobs(state: &ParseState<'_>) -> Result<()> {
+/// Check settings that depend on the final value of a different option.
+pub fn validate_elf(state: &ParseState<'_>) -> Result<()> {
+    // LLVMgold sets both levels from its last O<n>, defaulting to O2.
+    // In particular, HIP's clang spells out both levels on device links.
+    if let Some(level) = state.elf_link.lto_cgo {
+        let options = &state.elf_link.args.plugin_opts;
+        let opt = options
+            .iter()
+            .rev()
+            .find_map(|s| match s.as_bytes() {
+                [b'O', n @ b'0'..=b'3'] => Some(n - b'0'),
+                _ => None,
+            })
+            .unwrap_or(2);
+        ensure!(
+            level == opt,
+            "--lto-CGO{level} with --lto-O{opt} is not implemented: LLVMgold uses one level for both"
+        );
+    }
+    // ELF LLD also uses the thread spelling as the default ThinLTO job count.
+    // That reader is decimal even though --threads itself is base zero.
+    // An explicit --thinlto-jobs overrides it regardless of argument order.
     if !state.common.mode.lld() || state.pe.machine.is_some() || state.macho.ld64_syntax {
         return Ok(());
     }

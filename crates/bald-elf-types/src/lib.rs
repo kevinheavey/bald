@@ -26,6 +26,8 @@ pub const EM_PPC: u16 = 20;
 pub const EM_PPC64: u16 = 21;
 pub const EM_SH: u16 = 42;
 pub const EM_SPARCV9: u16 = 43;
+pub const EM_AMDGPU: u16 = 224;
+pub const ELFOSABI_AMDGPU_HSA: u8 = 64;
 /// Fixed-width ELF relocation formats, with their byte strides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -80,11 +82,13 @@ pub enum Arch {
     Ppc32,
     /// Big-endian PowerPC64 ELFv2, with direct function entry points.
     Ppc64Be,
+    /// AMDGCN device code objects (ELF64 little-endian, RELA).
+    Amdgpu,
 }
 impl Arch {
     /// The machines `from_machine` knows, for diagnostics.
     pub const SUPPORTED_MACHINES: &str = "x86-64, i386, AArch64, ARM, RISC-V, LoongArch, \
-        PowerPC (32- and 64-bit), s390x, SPARC V9, SuperH and m68k";
+        PowerPC (32- and 64-bit), s390x, SPARC V9, SuperH, m68k and AMDGPU";
 
     pub fn from_machine(m: u16) -> Option<Arch> {
         match m {
@@ -100,6 +104,7 @@ impl Arch {
             EM_SPARCV9 => Some(Arch::Sparc64),
             EM_68K => Some(Arch::M68k),
             EM_PPC => Some(Arch::Ppc32),
+            EM_AMDGPU => Some(Arch::Amdgpu),
             _ => None,
         }
     }
@@ -107,14 +112,13 @@ impl Arch {
     /// widths, so the ELF class the file arrived in decides between them.
     pub fn from_machine_class(m: u16, elf32: bool) -> Option<Arch> {
         match (m, elf32) {
+            (EM_AMDGPU, true) => None,
             (EM_RISCV, true) => Some(Arch::Riscv32),
             (EM_LOONGARCH, true) => Some(Arch::LoongArch32),
             _ => Self::from_machine(m),
         }
     }
-    /// The target an input names, byte order included: a machine bald links
-    /// in both orders has a variant for each (ppc64's big-endian one is
-    /// ELFv1).
+    /// The input architecture including byte order (big-endian ppc64 defaults to ELFv1).
     #[expect(clippy::wildcard_enum_match_arm)]
     pub fn from_ident(m: u16, elf32: bool, big_endian: bool) -> Option<Arch> {
         let arch = Self::from_machine_class(m, elf32)?;
@@ -159,6 +163,7 @@ impl Arch {
             "s390x" | "systemz" => Arch::S390x,
             "sparcv9" | "sparc64" => Arch::Sparc64,
             "m68k" => Arch::M68k,
+            "amdgcn" => Arch::Amdgpu,
             "sh4" => Arch::Sh4,
             "sh4eb" => Arch::Sh4Be,
             arm if arm.starts_with("arm") || arm.starts_with("thumb") => {
@@ -200,6 +205,7 @@ impl Arch {
             Arch::Sparc64 => EM_SPARCV9,
             Arch::M68k => EM_68K,
             Arch::Ppc32 => EM_PPC,
+            Arch::Amdgpu => EM_AMDGPU,
         }
     }
     pub const fn is_loongarch(self) -> bool {
@@ -267,7 +273,7 @@ impl Arch {
         match self {
             Arch::X86 => 0x0804_8000,
             Arch::Riscv64 | Arch::Riscv64Be | Arch::Riscv32 | Arch::Riscv32Be => 0x1_0000,
-            Arch::Arm | Arch::ArmBe => 0x1_0000,
+            Arch::Arm | Arch::ArmBe | Arch::Amdgpu => 0x1_0000,
             // GNU ld's s390x text-segment start.
             Arch::S390x => 0x100_0000,
             // GNU ld's elf64loongarch and elf32loongarch text-segment starts.
@@ -279,18 +285,14 @@ impl Arch {
             _ => 0x40_0000,
         }
     }
-    /// Default maximum page size (segment alignment). aarch64 images use
-    /// 64 KiB so they load on kernels with any of the 4/16/64 KiB page sizes;
-    /// riscv64 uses 4 KiB like x86-64. LoongArch kernels run 4, 16 or 64 KiB
-    /// pages, so mold aligns its segments for the largest; SPARC's are 8 KiB.
+    /// Default segment alignment. Use 64 KiB for AArch64 and LoongArch so
+    /// the same image loads on kernels with 4, 16 or 64 KiB pages.
     #[expect(clippy::wildcard_enum_match_arm)]
     pub fn default_max_page_size(self) -> u64 {
         match self {
-            Arch::X86_64 | Arch::X86 | Arch::S390x => 0x1000,
+            Arch::X86_64 | Arch::X86 | Arch::S390x | Arch::Amdgpu => 0x1000,
             _ if self.is_riscv() => 0x1000,
             Arch::Sparc64 | Arch::M68k => 0x2000,
-            // aarch64, ARM, SH-4 (GNU ld's shlelf_linux too), LoongArch and
-            // PowerPC.
             _ => 0x1_0000,
         }
     }
@@ -316,7 +318,7 @@ impl Arch {
     #[expect(clippy::wildcard_enum_match_arm)]
     pub fn got_plt_reserved(self) -> u64 {
         match self {
-            Arch::Sparc64 => 0,
+            Arch::Sparc64 | Arch::Amdgpu => 0,
             // ppc64 (ELFv2) reserves 2 as well: resolver and link_map.
             _ if self.is_riscv() || self.is_loongarch() || matches!(self, Arch::Ppc64 | Arch::Ppc64Be) => 2,
             _ => 3,
@@ -401,6 +403,7 @@ pub const STT_GNU_IFUNC: u8 = 10;
 /// object that uses a GNU extension (STT_GNU_IFUNC, STB_GNU_UNIQUE). Readers
 /// decode those OS-specific values only when the object claims this ABI.
 pub const EI_OSABI: usize = 7;
+pub const EI_ABIVERSION: usize = 8;
 /// An e_ident padding byte, set to ELFCLASS32 in the ELFCLASS64 image bald
 /// widens a 32-bit input into: RISC-V's machine number alone does not say
 /// which width the file was.
@@ -909,12 +912,8 @@ pub const R_RISCV_PLT32: u32 = 59;
 pub const R_RISCV_SET_ULEB128: u32 = 60;
 pub const R_RISCV_SUB_ULEB128: u32 = 61;
 
-/// Parse the properties out of one input .note.gnu.property section: (pr_type, value) pairs for the 4-byte-payload
-/// properties we can merge. Notes of other owners and properties of other sizes contribute nothing. A corrupt note — a
-/// descriptor or property running past its end, or a property `four_byte` names with another size — is an error
-/// describing it, in GNU ld's words: ld then ignores every property of the file, which is always safe (it only disables
-/// an optional hardening/ISA annotation). `big`: the note is a big-endian target's, words and all; `elf32`: an
-/// ELFCLASS32 file's, whose properties are padded to 4 bytes, not 8.
+/// Read four-byte GNU properties in target byte order. A malformed note
+/// invalidates the file's properties, as in GNU ld.
 pub fn parse_gnu_properties<const ELF32: bool>(
     data: &[u8],
     big: bool,

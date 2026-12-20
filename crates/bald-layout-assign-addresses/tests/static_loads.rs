@@ -45,6 +45,7 @@ fn emit(sections: &[OutputSection], segments: &[Segment], base: u64, entry: u64)
                 arch: Arch::X86_64,
                 output_machine: EM_X86_64,
                 osabi: 0,
+                abi_version: 0,
                 lld: false,
                 pie: false,
                 gnu_pie_executable: false,

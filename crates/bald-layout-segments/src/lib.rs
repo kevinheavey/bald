@@ -740,6 +740,7 @@ pub fn tls_layout_in(
         Arch::Ppc64 | Arch::Ppc64Be | Arch::Ppc64V1 | Arch::Ppc32 => block.wrapping_add(bald_elf_ppc64::TP_OFFSET),
         // m68k too (glibc's TLS_TCB_OFFSET), as mold's get_tp_addr.
         Arch::M68k => block.wrapping_add(bald_elf_m68k::TP_OFFSET),
+        Arch::Amdgpu => 0, // No thread pointer in the GPU ABI.
     };
     (Some(tls), tp_addr)
 }

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-reloc-scan-amdgpu.workspace = true
 anyhow.workspace = true
 bald-par.workspace = true
 bald-elf-types.workspace = true

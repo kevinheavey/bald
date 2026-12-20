@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-amdgpu.workspace = true
 bald-elf-ppc64-abi.workspace = true
 bald-elf-i386.workspace = true
 bald-elf-types.workspace = true

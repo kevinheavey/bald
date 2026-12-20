@@ -44,6 +44,7 @@ pub fn options(opts: &Options<'_>) -> RetryOptions {
             | Arch::LoongArch64
             | Arch::LoongArch32
             | Arch::Sparc64
+            | Arch::Amdgpu
             | Arch::M68k
             | Arch::Aarch64Be
             | Arch::Riscv64Be

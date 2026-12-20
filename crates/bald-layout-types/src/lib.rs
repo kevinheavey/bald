@@ -656,6 +656,7 @@ pub struct TargetLayout {
     pub e_flags: u32,
     /// The output claims the GNU ABI (some input did).
     pub osabi: u8,
+    pub abi_version: u8,
     /// `-z call-nop=`: how a relaxed x86 GOT call is padded.
     pub x86_call_nop: bald_args_elf::CallNop,
     /// x86-64 GOT-load relaxation (`--no-relax` turns it off, as in GNU ld

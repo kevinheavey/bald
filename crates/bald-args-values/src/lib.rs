@@ -552,7 +552,7 @@ pub fn parse_deployment_version(v: &str) -> Result<u32> {
 pub struct Emulation {
     /// The ELF target, or `None` for a PE emulation.
     pub target: Option<bald_elf_types::Arch>,
-    /// FreeBSD's OS ABI for its `_fbsd` emulations.
+    /// The OS ABI selected by the emulation, if any.
     pub osabi: Option<u8>,
     pub bare_metal: bool,
     pub pe_machine: Option<u16>,
@@ -561,7 +561,10 @@ pub struct Emulation {
 pub fn emulation(name: &str) -> Result<Emulation> {
     Ok(Emulation {
         target: check_emulation(name)?,
-        osabi: name.ends_with("_fbsd").then_some(9),
+        osabi: match name {
+            "elf64_amdgpu" => Some(bald_elf_types::ELFOSABI_AMDGPU_HSA),
+            _ => name.ends_with("_fbsd").then_some(9),
+        },
         bare_metal: bald_args_spelling::program::bare_metal_emulation(name),
         pe_machine: match name {
             "i386pe" => Some(0x014c),
@@ -584,7 +587,7 @@ pub fn check_emulation(emu: &str) -> Result<Option<bald_elf_types::Arch>> {
             None => Err(msg(format!(
                 "unsupported emulation {other} \
                  (x86-64/PE64, aarch64, riscv64, riscv32, i386, arm, sh4, loongarch64, loongarch32, \
-                 ppc64le, ppc64, s390x, m68k, sparc64, ppc32; aarch64_be, armeb, riscv64/riscv32 \
+                 ppc64le, ppc64, s390x, m68k, sparc64, ppc32, amdgpu; aarch64_be, armeb, riscv64/riscv32 \
                  big-endian, sh4eb)"
             ))),
         },
@@ -880,7 +883,7 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
 const HELP: &str = include_str!("help-summary.txt");
 const DETAILED_HELP: &str = include_str!("help.txt");
 // libtool looks for this line in the help of compatible linker drivers.
-const SUPPORTED_TARGETS: &str = "elf64-x86-64 elf32-i386 elf64-littleaarch64 elf64-bigaarch64 elf32-littlearm elf32-bigarm elf64-littleriscv elf64-bigriscv elf32-littleriscv elf32-bigriscv elf64-loongarch elf32-loongarch elf64-powerpcle elf64-powerpc elf32-powerpc elf64-s390 elf64-sparc elf32-m68k elf32-sh-linux elf32-shbig-linux";
+const SUPPORTED_TARGETS: &str = "elf64-x86-64 elf32-i386 elf64-littleaarch64 elf64-bigaarch64 elf32-littlearm elf32-bigarm elf64-littleriscv elf64-bigriscv elf32-littleriscv elf32-bigriscv elf64-loongarch elf32-loongarch elf64-powerpcle elf64-powerpc elf32-powerpc elf64-s390 elf64-sparc elf32-m68k elf32-sh-linux elf32-shbig-linux elf64-amdgpu";
 
 /// Includes GNU compatibility for Meson and libtool detection.
 pub const VERSION: &str = concat!("bald ", env!("CARGO_PKG_VERSION"), " (compatible with GNU linkers)");

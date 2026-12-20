@@ -324,6 +324,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
                 _ => opts.target.e_flags,
             },
             osabi,
+            abi_version: opts.target.abi_version,
             x86_call_nop: opts.target.x86_call_nop,
             x86_relax: opts.target.relax,
             ppc64_power10_stubs: opts.target.ppc64_power10_stubs,
