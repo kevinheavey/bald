@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=4fa6cc499d3bb5d0e055fd91477159bad084ea55
+pin=0a86de94694899fecb8940abe590b83806043e99
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -705,18 +705,20 @@ retention() {
 }
 
 # Re-extract the decision functions. Only data crossing the parser boundary
-# and spelling/scan callbacks are parameters of the generated modules.
+# and table or scan callbacks are parameters of the generated modules.
 cli() {
     local name
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
-    local -a rust=(CliScan ElfMode CliWords CliHead CliInputs CliErrors CliParser CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish)
+    local -a rust=(CliScan ElfMode CliWords CliHead CliInputs CliErrors CliParser CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish
+        CliArity/{TypesExternal,Types,FunsExternal,Funs})
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
         CliDiagnostics CliSlotGrammar CliSwitchRefines
         CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines
         CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
-        CliFilterRefines CliResolveRefines CliQuoteRefines CliStartupRefines CliInfoRefines
+        CliFilterRefines CliResolveRefines CliQuoteRefines
+        CliArityTables CliArityOrder CliArityPrefix CliArityRefines CliStartupRefines CliInfoRefines
         CliMultipleRefines CliBracketRefines CliGroupCount CliArchiveRefines CliFinishRefines CliVisibleModes
         CliWordsRefines CliHeadRefines CliOperandRefines CliRouteRefines CliDispatchRefines
         CliSpelling CliJoined CliLongRefines CliCanonical CliJoinedRoute CliAudit)
@@ -735,6 +737,19 @@ cli() {
         --include bald_args_spelling::short_with_one_dash
     translate cli_common args-spelling --no-code-duplication \
         --start-from crate::scan::CommonOperand::parse --start-from crate::scan::CommonOperand::count
+    # Arity has many early returns. Translate it without duplicating code,
+    # separately from the loops that call it. Reuse the shared vocabulary
+    # and emulation classifier. Only unresolved table searches take parameters.
+    frontend --no-code-duplication --start-from crate::scan::operand_count \
+        --opaque crate::scan::native_exact --opaque crate::scan::native_operand \
+        --opaque crate::scan::pe_operands --opaque crate::scan::table_exact \
+        --opaque bald_args_spelling::scan::CommonOperand --dest-file "$out/cli_arity.llbc" \
+        -- --locked -p bald-driver-options --lib --no-default-features
+    mkdir CliArity
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -namespace CliWidths -split-files -dest CliArity cli_arity.llbc
+    cp "$src"/CliArity/{TypesExternal,FunsExternal}.lean CliArity/
+    sed -i '/^namespace CliWidths$/a variable {σ : Type} [Tables σ]' CliArity/Funs.lean
     translate cli_quoting args-spelling --no-code-duplication \
         --start-from crate::scan::ResponseQuoting::parse --start-from crate::scan::ResponseQuoting::update
     translate cli_initial response --no-code-duplication --start-from crate::Quoting::initial

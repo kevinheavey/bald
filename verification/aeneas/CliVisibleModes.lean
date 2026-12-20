@@ -100,19 +100,40 @@ theorem visible (s : OutputMode) (gs : List CliGroups.Group) :
 
 def grammar (lld : Bool) : Driver := if lld then .Elf else .Gnu
 
+def inspect {μ : Type} [scan.Arity μ] (lld : Bool) (args : Slice Str) : Result Answer := do
+  let opts ← scan.Options.new args (grammar lld)
+  let groups ← collect opts (args.val.length + 1)
+  let s ← OutputMode.new lld
+  consume s groups
+
 def read (table : Table) (lld : Bool) (args : Slice Str) : Result Answer :=
   let _ : scan.Arity Unit := ⟨fun d w v => ok (table d w v)⟩
-  do
-    let opts ← scan.Options.new args (grammar lld)
-    let groups ← collect opts (args.val.length + 1)
-    let s ← OutputMode.new lld
-    consume s groups
+  inspect lld args
 
 def heads (table : Table) (lld : Bool) (ws : List String) :=
   (CliGroups.split (width table (grammar lld)) ws).options.map CliGroups.Group.head
 
 /-- All words are represented using CliStartup.word. For UTF-8 strings up
 to the extraction bound this is the exact byte representation. -/
+private theorem project {μ : Type} [scan.Arity μ] (table : Table)
+    (counts : ∀ d x y, scan.operand_count d (word x) (Option.map word y) = ok (table d (word x) (y.map word))) (lld : Bool) (ws : List String)
+    (fits : ws.length ≤ Std.Usize.max) :
+    let ks := (heads table lld ws).filterMap reference
+    inspect lld (argsOf ws fits) =
+      ok (match firstConflict lld [] ks with
+        | some e => .Err (message e)
+        | none => resolved (finish (describe lld ks.reverse))) := by
+  let d := grammar lld
+  let args := argsOf ws fits
+  have scanAll := CliDriver.Extracted.partition word (width table d) separator d
+    (fun x y => ⟨_, counts d x y, rfl⟩)
+    ws ⟨args, 0#usize, d⟩ (args.val.length + 1) rfl (by simp [args, argsOf])
+      (by simp [args, argsOf])
+  simp only [inspect, start, bind_ok]
+  rw [scanAll, bind_ok]
+  simp only [visible]
+  exact CliMode.Extracted.from_requests lld ((heads table lld ws).filterMap reference)
+
 theorem decision (table : Table) (lld : Bool) (ws : List String)
     (fits : ws.length ≤ Std.Usize.max) :
     let ks := (heads table lld ws).filterMap reference
@@ -121,16 +142,20 @@ theorem decision (table : Table) (lld : Bool) (ws : List String)
         | some e => .Err (message e)
         | none => resolved (finish (describe lld ks.reverse))) := by
   let _ : scan.Arity Unit := ⟨fun d w v => ok (table d w v)⟩
-  let d := grammar lld
-  let args := argsOf ws fits
-  have scanAll := CliDriver.Extracted.partition word (width table d) separator d
-    (fun x y => ⟨table d (word x) (y.map word), rfl, rfl⟩)
-    ws ⟨args, 0#usize, d⟩ (args.val.length + 1) rfl (by simp [args, argsOf])
-      (by simp [args, argsOf])
-  simp only [read, start, bind_ok]
-  rw [scanAll, bind_ok]
-  simp only [visible]
-  exact CliMode.Extracted.from_requests lld ((heads table lld ws).filterMap reference)
+  exact project table (fun _ _ _ => rfl) lld ws fits
+
+/-- The startup scanner uses the extracted operand-count function and
+the same table searches as the driver and response-quoting proof. -/
+theorem production {σ : Type} [CliWidths.Tables σ] (lld : Bool) (ws : List String)
+    (fits : ws.length ≤ Std.Usize.max) :
+    let _ : scan.Arity Unit := CliWidths.implementation
+    let ks := (heads CliWidths.table lld ws).filterMap reference
+    inspect lld (argsOf ws fits) =
+      ok (match firstConflict lld [] ks with
+        | some e => .Err (message e)
+        | none => resolved (finish (describe lld ks.reverse))) := by
+  let _ : scan.Arity Unit := CliWidths.implementation
+  exact project CliWidths.table CliStartup.realizes lld ws fits
 
 theorem same (table : Table) (lld : Bool) (ws vs : List String)
     (left : ws.length ≤ Std.Usize.max) (right : vs.length ≤ Std.Usize.max)

@@ -50,7 +50,7 @@ private theorem check (r : Std.U32) (x : Std.U8) :
   split <;> simp_all
   split <;> simp_all
 
-private theorem threads (s : Str) (edges : AsciiEdges s) :
+theorem threads (s : Str) (edges : AsciiEdges s) :
     thread_count_operand s = ok (if numericBytes ((Slice.val s).map UScalar.val) then some s else none) := by
   obtain ⟨r, d, read, spec⟩ := splitDigits s edges
   have all := core.str.iter.IteratorBytes.all_eq closure ⟨Slice.val d⟩ r _ (check r)
@@ -67,7 +67,7 @@ private theorem threads (s : Str) (edges : AsciiEdges s) :
     core.bool.Bool.then_some]
   cases (Slice.val d).isEmpty <;> simp [Function.comp_def]
 
-private theorem small (s : Str) :
+theorem small (s : Str) :
     g_operand s = ok (if ((Slice.val s).map UScalar.val).head?.any decimal then some s else none) := by
   simp only [g_operand, core.str.Str.as_bytes, core.slice.Slice.first, bind_ok, List.head?_map]
   cases (Slice.val s).head? <;> simp [core.num.U8.is_ascii_digit, core.bool.Bool.then_some, decimal]

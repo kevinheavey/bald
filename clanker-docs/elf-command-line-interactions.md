@@ -816,6 +816,17 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   grammar. It cannot skip any later eligible boundary. This matters when
   switching grammars would turn a selector into another flag’s operand.
   The restart proof relates a cached search to a fresh scan from zero.
+* [The operand count proof](../verification/aeneas/CliArityRefines.lean) connects
+  the translated `scan::operand_count` to the iterator for all eight
+  drivers. [Prefix rules](../verification/aeneas/CliArityPrefix.lean)
+  distinguish bare `-L` and `-l` from joined values and account for the
+  Darwin `-m` exception and GNU emulation selectors. The shared vocabulary
+  and numeric lookahead run before the
+  [driver-specific fallbacks](../verification/aeneas/CliArityOrder.lean).
+  [Lookup precedence](../verification/aeneas/CliArityTables.lean) checks
+  the ELF and MinGW mask bits, native extensions, GNU operand rules and
+  which result wins when several tables claim a spelling. The startup
+  and visible-mode proofs instantiate the iterator with this function.
 * [The selection loop](../verification/aeneas/CliChoiceRefines.lean)
   keeps two destination indices in an array. Given the next group and
   arity contracts, its result matches the first eligible offer in ELF
@@ -983,17 +994,16 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   joined forms. It folds Rust's classifier and update over the visible
   heads. A reverse search for the last possible control plus one word
   gives the same result as processing all arguments, including the
-  no-candidate case. This assumes separate requests own a value, as
-  checked for the shared table. The extracted mode choice then covers
+  no-candidate case. The operand count proof shows both separate
+  spellings request exactly one value. The extracted mode choice then covers
   Windows hosts, MSVC syntax, explicit drivers, GNU response semantics
   and all three possible quoting requests. The model supplies the loop,
   reverse search and other startup controls.
   [The startup proof](../verification/aeneas/CliStartupRefines.lean)
   puts the target choice and quoting scan on one argv. It supplies
   the UTF-8 conversion and separator proof and uses the selected
-  grammar to skip operands. It covers the inference path given a
-  total arity table, program, fallback and Darwin marker, with no
-  Wasm override.
+  grammar to skip operands. It covers the inference path for a given
+  program, fallback and Darwin marker, with no Wasm override.
 * [Response table verification](../verification/aeneas/CliTableRefines.lean) checks
   the initializer loop and lookup for every byte in both POSIX dialects.
   The native replay also compares all 512 entries. [Transition verification](../verification/aeneas/CliBytesRefines.lean)
@@ -1006,8 +1016,10 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
 
 These proofs cover individual decisions and specified compositions.
 The check preserves the translated Rust bodies and parameterizes external
-types for paths, input kinds, native argv and errors. It takes the full arity
-tables and the Darwin marker scan as parameters.
+types for paths, input kinds, native argv and errors. It takes the Darwin
+marker scan and [table searches](../verification/aeneas/CliArity/FunsExternal.lean)
+as parameters. These supply exact and alias lookup results, native extensions,
+GNU operand counts and the PE spelling or abbreviation result.
 The combined proof explicitly
 supplies the small adapter that closes the two extracted callbacks over
 argv and connects the parser to the extracted selector. The adapter itself,

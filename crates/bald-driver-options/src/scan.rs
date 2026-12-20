@@ -1,6 +1,6 @@
 //! Identify options without interpreting their operands as new switches.
 use crate::{Driver, GNU, ProgramDriver};
-use bald_args_spelling::scan::{CommonOperand, ResponseQuoting, joined_emulation};
+use bald_args_spelling::scan::{CommonOperand, ResponseQuoting, gnu_operands, joined_emulation, parsed_long_alias};
 use bald_driver_option_bounds::{may_be_owned, value_range};
 use bald_driver_options_trie::{exact, table_max};
 use std::ffi::OsStr;
@@ -10,9 +10,7 @@ fn native_exact<const COFF_FLAGS: bool>(arg: &str) -> Option<(usize, u8)> {
         if COFF_FLAGS && super::matched(Driver::Coff, arg).is_some() {
             return Some((0, 0));
         }
-        bald_args_spelling::scan::parsed_long_alias(arg)
-            .then(|| exact(GNU, std::iter::once(b'-').chain(arg.bytes()), false))
-            .flatten()
+        parsed_long_alias(arg).then(|| exact(GNU, std::iter::once(b'-').chain(arg.bytes()), false)).flatten()
     })
 }
 
@@ -25,7 +23,7 @@ fn native_operand(driver: Driver, arg: &str) -> bool {
         return false;
     };
     arg.starts_with("--")
-        || (crate::NATIVE[at].2 || bald_args_spelling::scan::parsed_long_alias(arg))
+        || (crate::NATIVE[at].2 || parsed_long_alias(arg))
             && (driver != Driver::Native || super::matched(Driver::Coff, arg).is_none())
 }
 
@@ -46,97 +44,110 @@ pub fn pe_arity(name: &str) -> Option<usize> {
     Some(usize::from(crate::PE_OPTIONS[i].2))
 }
 
+fn table_exact(driver: Driver, arg: &str) -> Option<(usize, u8)> {
+    let table = if driver.llvm() { driver.schema() } else { GNU };
+    exact(table, arg.bytes(), driver == Driver::Coff)
+}
+
+fn pe_operands(driver: Driver, arg: &str, next: Option<&str>) -> Option<usize> {
+    let name = arg.strip_prefix("--").unwrap_or(&arg[1..]);
+    let insertion = match pe_search(name) {
+        Ok(i) => return Some(usize::from(crate::PE_OPTIONS[i].2)),
+        Err(i) => i,
+    };
+    if driver == Driver::GnuPe
+        && crate::PE_OPTIONS.get(insertion).is_some_and(|&entry| pe_name(entry).starts_with(name))
+        && let Ok(Some(expanded)) = bald_args_spelling::gnu_abbreviation_iter(arg, pe_long_options())
+    {
+        return Some(operand_count(driver, &expanded, next));
+    }
+    None
+}
+
+fn prefix_count(driver: Driver, arg: &str) -> Option<usize> {
+    if driver == Driver::Coff {
+        return None;
+    }
+    match arg {
+        "-L" | "-o" => Some(1),
+        "--export" if driver == Driver::Gnu => Some(0),
+        "-m" => Some(usize::from(driver != Driver::Macho)),
+        joined if joined.starts_with("-L") => Some(0),
+        joined if driver == Driver::Gnu && joined_emulation(joined).is_some() => Some(0),
+        // GNU rewrites -lNAME as a library input before long-option lookup.
+        w if matches!(driver, Driver::Ld | Driver::Gnu | Driver::GnuPe) && w.starts_with("-l") => {
+            Some(usize::from(matches!(w, "-l")))
+        }
+        _ => None,
+    }
+}
+
 /// Separate words owned by this head before truncation at EOF.
 pub fn operand_count(driver: Driver, arg: &str, next: Option<&str>) -> usize {
     if !arg.starts_with('-') || arg.contains('=') {
         return 0;
     }
-    // All non-COFF grammars join -Ldir and take -o FILE. Darwin treats bare -m as a flag.
-    if driver != Driver::Coff {
-        match arg {
-            "-L" | "-o" => return 1,
-            "--export" if driver == Driver::Gnu => return 0,
-            "-m" => return usize::from(driver != Driver::Macho),
-            joined if joined.starts_with("-L") => return 0,
-            joined if driver == Driver::Gnu && joined_emulation(joined).is_some() => return 0,
-            _ => {}
-        }
+    if let Some(count) = prefix_count(driver, arg) {
+        return count;
     }
-    // GNU rewrites -lNAME as a library input before long-option lookup.
-    if matches!(driver, Driver::Ld | Driver::Gnu | Driver::GnuPe) && arg.starts_with("-l") {
-        return usize::from(arg == "-l");
-    }
-    let numeric = matches!(driver, Driver::Native | Driver::Ld | Driver::Gnu | Driver::GnuPe);
-    if let Some(operand) = CommonOperand::parse(arg, numeric) {
+    if let Some(operand) = CommonOperand::parse(arg, !driver.llvm()) {
         return operand.count(next);
     }
     // Apple ld64 implements a separate LC_SOURCE_VERSION value; LLVM lists a flag.
-    if matches!(driver, Driver::Macho | Driver::Native) && arg == "-source_version"
-        || driver == Driver::Elf && arg == "--section-ordering-file"
-    {
-        return 1;
+    match (driver, arg) {
+        (Driver::Macho | Driver::Native, "-source_version") | (Driver::Elf, "--section-ordering-file") => 1,
+        _ => remaining(driver, arg, next),
     }
+}
+
+fn remaining(driver: Driver, arg: &str, next: Option<&str>) -> usize {
     let gnu = matches!(driver, Driver::Ld | Driver::Gnu | Driver::GnuPe);
     if gnu && matches!(arg, "--shuffle-sections" | "-shuffle-sections") {
         // Conventional ld uses LLD's separate glob=seed; explicit BFD
         // and GNU PE accept an optional seed joined to the switch.
         return usize::from(driver == Driver::Ld);
     }
-    if arg.len() > 2 && matches!(driver, Driver::GnuPe | Driver::Native) {
-        let name = arg.strip_prefix("--").unwrap_or(&arg[1..]);
-        let insertion = match pe_search(name) {
-            Ok(i) => return usize::from(crate::PE_OPTIONS[i].2),
-            Err(i) => i,
-        };
-        if driver == Driver::GnuPe
-            && crate::PE_OPTIONS.get(insertion).is_some_and(|&entry| pe_name(entry).starts_with(name))
-            && let Ok(Some(expanded)) = bald_args_spelling::gnu_abbreviation_iter(arg, pe_long_options())
+    let pe = arg.len() > 2 && matches!(driver, Driver::GnuPe | Driver::Native);
+    if pe && let Some(count) = pe_operands(driver, arg, next) {
+        return count;
+    }
+    if driver == Driver::Native {
+        return native_count(arg);
+    }
+    if gnu && arg.len() > 2 {
+        return gnu_long(driver, arg);
+    }
+    if gnu && let Some(n) = gnu_operands(arg) {
+        return n;
+    }
+    table_exact(driver, arg).unwrap_or((0, 0)).0
+}
+
+fn native_count(arg: &str) -> usize {
+    if matches!(arg, "-thread_count") {
+        return 1;
+    }
+    if let Some((n, _)) = native_exact::<true>(arg) {
+        return n;
+    }
+    if native_operand(Driver::Native, arg) { 1 } else { gnu_operands(arg).unwrap_or(0) }
+}
+
+// Native and PE long aliases precede GNU short prefixes (-hVALUE,
+// -oVALUE, -mVALUE). Genuine GNU options retain their own arities.
+fn gnu_long(driver: Driver, arg: &str) -> usize {
+    let (count, mask) = native_exact::<false>(arg).unwrap_or((0, 0));
+    let declared = mask & (1 | 4) != 0;
+    if declared {
+        if driver == Driver::GnuPe && mask & 4 != 0
+            || count != 0 && !bald_args_spelling::known_gnu_long_option(arg) && parsed_long_alias(arg)
         {
-            return operand_count(driver, &expanded, next);
+            return count;
         }
-    }
-    if driver == Driver::Native && arg == "-thread_count" {
+    } else if native_operand(driver, arg) {
         return 1;
     }
-    let declared =
-        if gnu && arg.len() > 2 { native_exact::<false>(arg).filter(|(_, mask)| mask & (1 | 4) != 0) } else { None };
-    // Native and PE long aliases precede GNU short prefixes (-hVALUE,
-    // -oVALUE, -mVALUE). Genuine GNU options retain their own arities.
-    if let Some((count, mask)) = declared
-        && (driver == Driver::GnuPe && mask & 4 != 0
-            || count != 0
-                && !bald_args_spelling::known_gnu_long_option(arg)
-                && bald_args_spelling::scan::parsed_long_alias(arg))
-    {
-        return count;
-    }
-    if gnu && arg.len() > 2 && declared.is_none() && native_operand(driver, arg) {
-        return 1;
-    }
-    if gnu && let Some(count) = bald_args_spelling::scan::gnu_operands(arg) {
-        return count;
-    }
-    let table = match driver {
-        Driver::Native | Driver::Ld | Driver::Gnu | Driver::GnuPe => GNU,
-        Driver::Elf | Driver::Macho | Driver::Coff | Driver::Mingw => driver.schema(),
-    };
-    let found = if gnu && arg.len() > 2 {
-        declared
-    } else if driver == Driver::Native {
-        native_exact::<true>(arg)
-    } else {
-        exact(table, arg.bytes(), driver == Driver::Coff)
-    };
-    if let Some((count, _)) = found {
-        return count;
-    }
-    if driver == Driver::Native && native_operand(driver, arg) {
-        return 1;
-    }
-    if !driver.llvm() {
-        return bald_args_spelling::scan::gnu_operands(arg).unwrap_or(0);
-    }
-    0
+    gnu_operands(arg).unwrap_or(if declared { count } else { 0 })
 }
 
 #[derive(Default)]
