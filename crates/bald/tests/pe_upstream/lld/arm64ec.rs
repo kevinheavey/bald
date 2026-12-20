@@ -468,3 +468,95 @@ fn custom_export_thunks_are_described() {
     test.objdump(&["-d", "out2.dll"], &["--check-prefix=DISASM", "%s"]);
     test.readobj(&["--coff-load-config", "out2.dll"], &["--check-prefix=CHPE", "%s"]);
 }
+
+/// arm64ec-range-thunks.test's ARM64EC run: an ARM64EC branch out of reach
+/// goes through a thunk after its section, which stays ARM64EC code in the
+/// code map, with the x64 code between on pages of its own. Bald pads an
+/// island to its section's alignment, so the last function starts four
+/// bytes after lld-link's.
+#[test]
+fn range_extension_thunks_stay_arm64ec_code() {
+    let Some(mut test) = Case::start("COFF/arm64ec-range-thunks.s", &["aarch64", "x86"], &[]) else { return };
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    test.assemble("-triple=arm64ec-windows", "funcs.s", "funcs-arm64ec.obj");
+    test.assemble("-triple=x86_64-windows", "space.s", "space-x86_64.obj");
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+    let inputs = ["funcs-arm64ec.obj", "space-x86_64.obj", "loadconfig-arm64ec.obj"];
+    test.link(&[&["-machine:arm64ec", "-noentry", "-dll", "-out:test.dll"][..], &inputs].concat());
+    let code = normalized(&mut test, &["llvm-objdump", "-d", "test.dll"]);
+    for expected in [
+        "180004000: 36000040 tbz w0, #0x0, 0x180004008",
+        "180004008: b0000050 adrp x16, 0x18000d000",
+        "18000400c: 91000210 add x16, x16, #0x0",
+        "18000d000: 36000060 tbz w0, #0x0, 0x18000d00c",
+        "18000d00c: 90000050 adrp x16, 0x180015000",
+        "18000d010: 91007210 add x16, x16, #0x1c",
+        "18001501c: 36000040 tbz w0, #0x0, 0x180015024",
+        "180015024: f0ffff70 adrp x16, 0x180004000",
+    ] {
+        assert!(code.contains(expected), "{expected}\n{code}");
+    }
+    let config = normalized(&mut test, &["llvm-readobj", "--coff-load-config", "test.dll"]);
+    let map: Vec<&str> = config.lines().skip_while(|line| !line.contains("CodeMap [")).skip(1).take(3).collect();
+    assert_eq!(map, ["0x4000 - 0x4014 ARM64EC", "0x5000 - 0x5300 X64", "0x6000 - 0x15030 ARM64EC"]);
+}
+
+/// A command's output, each line's words single-spaced.
+fn normalized(test: &mut Case, args: &[&str]) -> String {
+    test.run(&[cmd(args).output("%t.out")]);
+    let output = String::from_utf8_lossy(&test.read("%t.out")).into_owned();
+    output.lines().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ") + "\n").collect()
+}
+
+/// arm64ec-pdb.test's image: the PDB's import module holds the x64 thunk,
+/// and the linker's module the ARM64EC and check thunks, at their sizes.
+#[test]
+fn pdb_records_arm64ec_import_thunks() {
+    let Some(mut test) = Case::start("COFF/arm64ec-pdb.test", &["aarch64", "x86"], &[]) else { return };
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    test.assemble("-triple=arm64ec-windows", "test-arm64ec.s", "test-arm64ec.obj");
+    test.assemble("-triple=x86_64-windows", "test-x86_64.s", "test-x86_64.obj");
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+    test.exec(&["llvm-lib", "-out:test.lib", "-def:test.def", "-machine:arm64ec"]);
+    let inputs = ["test-arm64ec.obj", "test-x86_64.obj", "loadconfig-arm64ec.obj", "test.lib"];
+    test.link(&[&["-out:out.dll", "-debug", "-machine:arm64ec", "-dll", "-noentry"][..], &inputs].concat());
+    let dump = normalized(&mut test, &["llvm-pdbutil", "dump", "out.pdb", "-all"]);
+    for expected in [
+        "SC[.text] | mod = 4, 0001:4096, size = 6,",
+        "SC[.text] | mod = 5, 0001:0008, size = 12,",
+        "SC[.text] | mod = 5, 0001:0020, size = 20,",
+        "S_PUB32 [size = 20] `#func`\nflags = function, addr = 0001:0008",
+        "S_PUB32 [size = 28] `__impchk_func`\nflags = function, addr = 0001:0020",
+        // At an address the PDB's path moves.
+        "S_PUB32 [size = 32] `__auximpcopy_func`\nflags = none, addr = 0002:",
+    ] {
+        assert!(dump.contains(expected), "{expected}\n{dump}");
+    }
+}
+
+/// An ARM64EC image's import library is llvm-lib's for the same exports:
+/// a function's member is named for its ARM64EC spelling, imports the plain
+/// name, and only the `/<ECSYMBOLS>/` index lists the imports.
+#[test]
+fn arm64ec_import_library_matches_llvm_lib() {
+    let Some(mut test) = Case::start("COFF/arm64ec-codemap.test", &["aarch64", "x86"], &[]) else { return };
+    assemble_codemap_inputs(&mut test);
+    test.link(&[
+        "-out:exp.dll",
+        "-machine:arm64ec",
+        "-dll",
+        "-noentry",
+        "loadconfig-arm64ec.obj",
+        "x86_64-func-sym.obj",
+        "-export:x86_64_func_sym",
+        "-export:x86_64_func_sym2,DATA",
+    ]);
+    let def = "LIBRARY exp.dll\\nEXPORTS\\n  x86_64_func_sym\\n  x86_64_func_sym2 DATA\\n";
+    test.run(&[cmd(&["sh", "-c", &format!("printf '{def}' > exp.def")])]);
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-def:exp.def", "-out:expected.lib"]);
+    assert_eq!(test.read("exp.lib"), test.read("expected.lib"));
+    let map = normalized(&mut test, &["llvm-nm", "--print-armap", "exp.lib"]);
+    assert!(map.contains("Archive EC map\n#x86_64_func_sym in exp.dll"), "{map}");
+}

@@ -44,6 +44,7 @@ impl<'a> Symbols<'a> {
             placements: &[],
             import_slot_rvas: &imports.slots,
             thunk_rvas: &imports.thunks,
+            x64_import_slots: imports.x64_slots(),
         }
     }
 
@@ -61,6 +62,19 @@ pub struct ImportAddresses {
     pub idata_rva: u64,
     pub slots: FxHashMap<BString, u64>,
     pub thunks: FxHashMap<BString, u64>,
+    /// An ARM64EC image's slots for x64 code's `__imp_` names, where those
+    /// differ from `slots`: a function's is its regular IAT entry.
+    pub x64_slots: FxHashMap<BString, u64>,
+    /// An ARM64EC image's linker-made import chunks, (RVA, size): its
+    /// thunks, of three sizes, and its auxiliary tables' entries. Empty
+    /// elsewhere, where each thunk's size is the machine's.
+    pub chunks: Vec<(u64, u64)>,
+}
+
+impl ImportAddresses {
+    pub fn x64_slots(&self) -> Option<&FxHashMap<BString, u64>> {
+        (!self.x64_slots.is_empty()).then_some(&self.x64_slots)
+    }
 }
 
 pub fn resolve<'a>(
@@ -591,5 +605,5 @@ pub fn import_addresses(prepared: &Prepared<'_>) -> ImportAddresses {
             })
             .collect()
     });
-    ImportAddresses { idata_rva, slots, thunks }
+    ImportAddresses { idata_rva, slots, thunks, x64_slots: FxHashMap::default(), chunks: Vec::new() }
 }

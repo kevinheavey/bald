@@ -56,24 +56,28 @@ pub(super) fn plan(
     } else {
         FxHashMap::default()
     };
+    // An ARM64EC image's thunks go among its code's ranges (`bald_pe_arm64ec`).
+    let thunk_syms: &[BString] =
+        if opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC { &[] } else { &imports.thunk_syms };
     let (mut thunk_base, mut text_idx, thunk_offsets) =
-        reserve_import_thunks(sections, &imports.thunk_syms, thunk_layout, opts, &targets);
+        reserve_import_thunks(sections, thunk_syms, thunk_layout, opts, &targets);
     let idata_section = add_idata_section(sections, imports, thunk_layout.1);
     let edata_idx = add_edata_section(sections, exports);
     let debug_plan = add_debug_section(par, objects, source_imports, sections, opts)?;
-    let arm64_range_thunks = if opts.machine == IMAGE_FILE_MACHINE_ARM64 {
-        let names = imports.thunk_syms.iter().map(|name| name.as_slice());
-        let import_thunks = ImportThunks::new(text_idx, names, &thunk_offsets, thunk_layout.0);
-        reserve_arm64_range_thunks(
-            objects,
-            sections,
-            &mut text_idx,
-            (opts.section_alignment as u64, unresolved, &import_thunks, opts.tail_reserves),
-            &mut thunk_base,
-        )?
-    } else {
-        FxHashMap::default()
-    };
+    let arm64_range_thunks =
+        if matches!(opts.machine, IMAGE_FILE_MACHINE_ARM64 | bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC) {
+            let names = imports.thunk_syms.iter().map(|name| name.as_slice());
+            let import_thunks = ImportThunks::new(text_idx, names, &thunk_offsets, thunk_layout.0);
+            reserve_arm64_range_thunks(
+                objects,
+                sections,
+                &mut text_idx,
+                (opts.section_alignment as u64, unresolved, &import_thunks, opts.tail_reserves),
+                &mut thunk_base,
+            )?
+        } else {
+            FxHashMap::default()
+        };
     let delay_layout = if imports.delay.size == 0 {
         None
     } else {
@@ -318,7 +322,11 @@ fn reserve_arm64_range_thunks(
             0,
         )
     });
-    let thunks = bald_pe_range_thunks::place(objects, sections, index, sites, thunk_base, imports)?;
+    let mut thunks = bald_pe_range_thunks::place(objects, sections, index, sites, thunk_base, imports)?;
+    // An ARM64EC image's islands must not move a code range off its page.
+    if objects.iter().any(|object| bald_coff_types::is_arm64ec(object.header.machine)) {
+        bald_pe_arm64ec_order::realign(objects, &mut sections.placements, &mut sections.outsecs, &mut thunks);
+    }
     let output = &mut sections.outsecs[index.index()];
     output.align = output.align.max(4);
     output.chars |= IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ;

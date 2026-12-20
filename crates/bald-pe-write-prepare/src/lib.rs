@@ -318,8 +318,15 @@ pub fn prepare_timed<'a>(
         )?);
     }
     symbols::constant_import_aliases(source_imports, &symbols.defined, &mut symbols.alternate_by_source);
+    if image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC {
+        bald_pe_arm64ec_imports::drop_shadowed_aliases(
+            source_imports.iter().map(|import| (import.name.as_slice(), import.import_type)),
+            &mut symbols.coff_weak_by_source,
+            &mut symbols.weak_aliases,
+        );
+    }
     phase("pe-symbol-plan");
-    let imports = imports::plan(
+    let mut imports = imports::plan(
         par,
         objects,
         (
@@ -338,6 +345,13 @@ pub fn prepare_timed<'a>(
         &symbols.coff_weak_by_source,
         &roots,
     )?;
+    if image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC
+        && imports.idata.size != 0
+        && imports.mixed_out.is_none()
+    {
+        imports.idata.detach_iat();
+        reserve_ec_iat(&mut sections, imports.idata.iat_size);
+    }
     phase("pe-import-plan");
     let input_edata = objects.iter().enumerate().any(|(oi, o)| {
         o.sections.iter().enumerate().any(|(si, h)| {
@@ -464,6 +478,26 @@ pub fn prepare_timed<'a>(
         reserves: Vec::new(),
     })
 }
+/// An ARM64EC image's import address tables, which start `.rdata`, its other
+/// contents starting the next page (lld-link's `appendECImportTables`).
+fn reserve_ec_iat(sections: &mut bald_pe_section_plan::SectionPlan<'_>, size: u64) {
+    let page = bald_arithmetic::align_up_pow2(size, 4096);
+    let Some(&rdata) = sections.out_index.get(b".rdata".as_slice()) else {
+        let index = OutputSectionId::from_usize_unchecked(sections.outsecs.len());
+        sections.outsecs.push(OutSec::unplaced(b".rdata", 0x4000_0040, 8, page, true));
+        sections.out_index.insert(b".rdata", index);
+        return;
+    };
+    for placement in sections.placements.iter_mut().flatten().filter(|p| !p.dropped() && p.out == rdata) {
+        placement.off += page;
+    }
+    let section = &mut sections.outsecs[rdata.index()];
+    section.size += page;
+    section.align = section.align.max(8);
+    section.has_raw = true;
+    section.initialized_size = None;
+}
+
 /// Append a linker-generated table to the read-only data section before layout.
 pub fn reserve_rdata(prepared: &mut Prepared<'_>, size: u64) -> Result<(OutputSectionId, u64)> {
     let index = if let Some(&index) = prepared.out_index.get(b".rdata".as_slice()) {

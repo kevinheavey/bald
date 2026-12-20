@@ -35,6 +35,7 @@ pub fn plan<'a>(
     roots: &[&[u8]],
 ) -> Result<ImportPlan<'a>> {
     let available = imports.iter().map(|import| (import.name.as_slice(), import)).collect();
+    let ec = machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC;
     let forced_symbols = collect_forced_symbols(objects, gnu_ld)?;
     let mut forced_imports = FxHashSet::default();
     let mut needed = Vec::new();
@@ -51,7 +52,7 @@ pub fn plan<'a>(
         thunk_symbols: &mut thunk_syms,
         thunk_seen: &mut thunk_seen,
     };
-    select_relocation_imports(par, objects, &sections.placements, gc, &mut selection)?;
+    select_relocation_imports(par, objects, &sections.placements, (gc, ec), &mut selection)?;
     for object in objects.iter().filter(|_| !gc && (safe_seh || guard_cf)) {
         for section in 0..object.sections.len() {
             if (safe_seh && object.section_name_at(section) == b".sxdata")
@@ -68,21 +69,21 @@ pub fn plan<'a>(
                     };
                     let name = object.symbol_name(symbol);
                     if !defined.contains_key(name) {
-                        select_import(name, &mut selection);
+                        select(name, &mut selection, ec);
                     }
                 }
             }
         }
     }
     for &name in &forced_symbols {
-        if !defined.contains_key(name) && select_import(name, &mut selection) {
+        if !defined.contains_key(name) && select(name, &mut selection, ec) {
             forced_imports.insert(name);
         }
     }
     // Entry and export roots may name an import's thunk or __imp_ slot.
     for &name in roots {
         if !defined.contains_key(name) {
-            select_import(name, &mut selection);
+            select(name, &mut selection, ec);
         }
     }
     if gnu_ld && selection.needed_seen.len() < available.len() {
@@ -94,7 +95,7 @@ pub fn plan<'a>(
                 && !selection.needed_seen.contains(name)
                 && defined.contains_key(name)
             {
-                select_import(&[b"__imp_", name].concat(), &mut selection);
+                select(&[b"__imp_", name].concat(), &mut selection, ec);
             }
         }
     }
@@ -126,11 +127,14 @@ pub fn plan<'a>(
     // Every loaded code import keeps its thunk when section GC is disabled.
     if !gc && !gnu_ld {
         for import in imports {
-            if import.import_type == 0
-                && needed_seen.contains(import.name.as_slice())
-                && thunk_seen.insert(import.name.clone())
-            {
-                thunk_syms.push(import.name.clone());
+            if import.import_type == 0 && needed_seen.contains(import.name.as_slice()) {
+                // And in an ARM64EC link, its ARM64EC thunk too.
+                let aux = bald_pe_arm64ec_imports::aux_thunk(ec, import.name.as_slice());
+                for name in std::iter::once(import.name.clone()).chain(aux.map(BString::from)) {
+                    if thunk_seen.insert(name.clone()) {
+                        thunk_syms.push(name);
+                    }
+                }
             }
         }
     }
@@ -190,11 +194,31 @@ pub fn plan<'a>(
     Ok(ImportPlan { forced_symbols, forced_imports, thunk_syms, idata, delay, mixed_out })
 }
 
+/// `select_import`, which in an ARM64EC link also takes the names the
+/// import defines there (`bald_pe_arm64ec_imports`): `#f` needs `f`'s
+/// ARM64EC thunk, listed with the thunks by that name.
+fn select(name: &[u8], selection: &mut ImportSelection<'_>, ec: bool) -> bool {
+    use bald_pe_arm64ec_imports::Role;
+    if ec
+        && !selection.defined.contains_key(name)
+        && let Some((import, role)) =
+            bald_pe_arm64ec_imports::classify(name, |n| selection.available.get(n).map(|i| i.import_type))
+        && role != Role::Thunk
+    {
+        let selected = select_import(&[b"__imp_".as_slice(), &import].concat(), selection);
+        if role == Role::AuxThunk && selected && selection.thunk_seen.insert(BString::from(name)) {
+            selection.thunk_symbols.push(BString::from(name));
+        }
+        return selected;
+    }
+    select_import(name, selection)
+}
+
 fn select_relocation_imports(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     placements: &[Vec<Placement>],
-    gc: bool,
+    (gc, ec): (bool, bool),
     selection: &mut ImportSelection<'_>,
 ) -> Result<()> {
     // With no provider, the no-GC symbol walk cannot select an import.
@@ -264,7 +288,7 @@ fn select_relocation_imports(
     for names in candidates {
         for name in names? {
             if selected.insert(name) {
-                select_import(name, selection);
+                select(name, selection, ec);
             }
         }
     }

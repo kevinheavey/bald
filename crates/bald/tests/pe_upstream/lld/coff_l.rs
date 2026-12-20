@@ -150,7 +150,7 @@ fn test_line_error_yaml() {
 }
 
 #[test]
-#[ignore = "ARM64EC stage 1 covers plain EC images; this needs ARM64EC imports (auxiliary IAT, EC import thunks) and export thunks"]
+#[ignore = "needs export thunks for exported ARM64EC functions (stage 5)"]
 fn test_link_dll_arm64ec_s() {
     let Some(mut test) = Case::start("COFF/link-dll-arm64ec.s", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -695,7 +695,6 @@ fn test_locally_imported_arm64_test() {
 }
 
 #[test]
-#[ignore = "Step 6: expected success, got exit status: 1"]
 fn test_locally_imported_arm64ec_test() {
     let Some(mut test) = Case::start("COFF/locally-imported-arm64ec.test", &["aarch64"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);

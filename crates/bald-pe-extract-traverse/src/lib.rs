@@ -487,6 +487,7 @@ pub fn extract<'a>(
             definers: ar_index,
             gnu: gnu.as_ref(),
             gnu_mode: exports.gnu,
+            arm64ec: *arm64ec,
         };
         let mut caches = bald_pe_extract_member::Caches {
             objects: cached_objects,

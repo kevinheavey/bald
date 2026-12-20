@@ -290,7 +290,7 @@ where
         prepared.deferred_merges.push((b".fini", b".text"));
     }
     let arm64ec = (opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC)
-        .then(|| bald_pe_arm64ec::Image::reserve(objects, &mut prepared, opts.image.entry.as_bytes()))
+        .then(|| bald_pe_arm64ec::Image::reserve(objects, &mut prepared, opts.image.entry.as_bytes(), imports))
         .transpose()?;
     bald_pe_directory_merge::apply_objects(
         par,
@@ -363,7 +363,8 @@ where
         )
         .into_boxed_slice(),
     );
-    let import_addresses = symbols::import_addresses(&prepared);
+    let import_addresses = (arm64ec.as_ref().and_then(|image| image.import_addresses(&prepared)))
+        .unwrap_or_else(|| symbols::import_addresses(&prepared));
     let mut pseudo_owned = None;
     let mut symbols = symbols::resolve_with_synthetics(par, objects, opts, &prepared, |symbols| {
         pseudo_owned = pseudo_relocs.ownership(symbols, opts.gnu_symbols);
@@ -465,6 +466,9 @@ where
     let i386 = opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
     let i386_base = i386.then_some(opts.image.base);
     base_relocations.extend(image::write_imports(&mut file, &prepared, &import_addresses, i386_base)?);
+    if let Some(image) = &arm64ec {
+        base_relocations.extend(image.write_imports(&mut file, &prepared, &symbols, opts.image.base)?);
+    }
     base_relocations.extend(metadata::write_delay_imports(
         &mut file,
         &prepared,
@@ -508,6 +512,10 @@ where
         &import_addresses,
         metadata::import_directories(&prepared, &import_addresses),
     )?;
+    let import_directories = match arm64ec.as_ref().and_then(|image| image.iat_directory(&prepared)) {
+        Some([rva, size]) => [import_directories[0], import_directories[1], rva, size],
+        None => import_directories,
+    };
     let load_config = if opts.gnu_ld { [0, 0] } else { security::load_config(&file, objects, &prepared, &symbols)? };
     let export_directory = metadata::write_exports(
         &mut file,

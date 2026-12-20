@@ -1,0 +1,34 @@
+[package]
+name = "bald-pe-arm64ec-import-layout"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-pe-arm64ec-names.workspace = true
+bald-pe-arm64ec-thunks.workspace = true
+anyhow.workspace = true
+bald-coff.workspace = true
+bald-coff-types.workspace = true
+bald-error.workspace = true
+bald-pe-arm64ec-order.workspace = true
+bald-pe-image-layout.workspace = true
+bald-pe-write-plan.workspace = true
+bald-pe-write-prepare.workspace = true
+bald-pe-write-types.workspace = true
+bald-pe-arm64ec-imports.workspace = true
+bald-coff-archive.workspace = true
+bald-binary-read.workspace = true
+bald-pe-import.workspace = true
+bald-pe-names.workspace = true
+bald-pe-write-reloc.workspace = true
+bald-aarch64-encoding.workspace = true
+bstr.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

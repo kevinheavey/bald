@@ -337,6 +337,10 @@ pub fn retain_reachable<'a>(
     drop(definition_groups);
     let alternate: FxHashMap<_, _> = alternate_list.into_iter().collect();
     let imports: FxHashSet<_> = options.imports.iter().map(|import| import.name.as_bytes()).collect();
+    if options.arm64ec {
+        let ec = options.imports.iter().map(|import| (import.name.as_slice(), import.import_type));
+        bald_pe_arm64ec_imports::drop_shadowed_aliases(ec, &mut weak, &mut Vec::new());
+    }
     let table = options.names;
     let symbol_ids = objects.iter().map(|o| table.and_then(|table| o.name_ids(table.table()))).collect();
     let bindings = Bindings { definitions, weak, alternate, imports, table, symbol_ids };
@@ -439,7 +443,9 @@ pub fn retain_reachable<'a>(
     phase("pe-gc-roots");
     // An ARM64EC function keeps its entry thunk live (lld-link's markLive).
     let thunk_edges = if options.arm64ec {
-        bald_pe_arm64ec_thunks::edges(objects, |name| bindings.resolve(name))?
+        let imports: Vec<_> =
+            options.imports.iter().map(|import| (import.name.as_slice(), import.import_type)).collect();
+        bald_pe_arm64ec_thunks::edges(objects, &imports, |name| bindings.resolve(name))?
     } else {
         Vec::new()
     };
@@ -536,7 +542,7 @@ pub fn retain_reachable<'a>(
             }
         }
         for &(function, thunk) in &thunk_edges {
-            if live[function.object().index()][function.section().index()] {
+            if function.is_none_or(|function| live[function.object().index()][function.section().index()]) {
                 enqueue(thunk, &mut live, &mut work);
             }
         }

@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-coff.workspace = true
 bald-coff-types.workspace = true
+bald-pe-arm64ec-imports.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
 bald-pe-write-plan.workspace = true

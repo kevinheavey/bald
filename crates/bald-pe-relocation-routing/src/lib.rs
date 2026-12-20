@@ -54,10 +54,12 @@ pub fn maybe_write_range_thunk(
     // The relocation writer already checks direct branch ranges and applies
     // their addends. No routing work is needed when no veneers were reserved.
     let unrouted = Ok((target.rva, target.absolute()));
-    if !prepared.arm64 || prepared.arm64_range_thunks.is_empty() {
+    let thunks = &prepared.arm64_range_thunks;
+    // An ARM64EC image's x64 relocations share the branches' type numbers:
+    // only a branch planning reserved a thunk for is routed there.
+    if !prepared.arm64 && !(prepared.arm64ec && thunks.contains_key(&location)) || thunks.is_empty() {
         return unrouted;
     }
-    let thunks = &prepared.arm64_range_thunks;
     match arm64_branch_bits(reloc_type) {
         // A thunk reserved for a branch to an absolute address (a symbol
         // /FORCE:UNRESOLVED leaves at zero) loads it whole.

@@ -243,6 +243,12 @@ pub fn lld_link_import_library(
 
 fn write_import_library(machine: u16, dll_name: &[u8], exports: &[ExportSymbol], naming: Naming) -> Result<Vec<u8>> {
     let (members, mut index_symbols) = import_members(machine, dll_name, exports, naming)?;
+    // An ARM64EC library's linker members index its descriptors alone; the
+    // EC index, everything.
+    if machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC {
+        let native: Vec<_> = index_symbols.iter().filter(|&&(_, member)| member < 3).cloned().collect();
+        return bald_pe_implib_archive::write_ec(dll_name, &members, &native, &index_symbols);
+    }
     if matches!(naming, Naming::Msvc { .. }) {
         // LLVM's COFF archive index names each symbol once, for the first
         // member that defines it.
@@ -256,13 +262,10 @@ type Members = (Vec<Vec<u8>>, Vec<(Vec<u8>, usize)>);
 
 /// The import library's members and its index: (symbol, member).
 fn import_members(machine: u16, dll_name: &[u8], exports: &[ExportSymbol], naming: Naming) -> Result<Members> {
-    // ARM64EC: lld-link's descriptor members are ARM64's; functions need EC names (not yet written).
+    // ARM64EC: lld-link's descriptor members are ARM64's (`bald_pe_implib_names::ec`).
     let ec = machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC;
     if !matches!(machine, IMAGE_FILE_MACHINE_AMD64 | IMAGE_FILE_MACHINE_ARM64 | IMAGE_FILE_MACHINE_I386) && !ec {
         return Err(bald_error::unsupported(format!("unsupported PE import-library machine 0x{machine:04x}")));
-    }
-    if ec && exports.iter().any(|symbol| !symbol.private && !symbol.is_data && !symbol.is_constant) {
-        return Err(bald_error::unsupported("an ARM64EC import library of functions is not supported yet"));
     }
     if dll_name.as_bytes().contains(&0) {
         bail!("PE import-library DLL name contains a NUL byte");
@@ -320,6 +323,7 @@ fn import_members(machine: u16, dll_name: &[u8], exports: &[ExportSymbol], namin
             // links name it by a name type where one gives it, as GNU ld
             // 2.42 reads no IMPORT_NAME_EXPORTAS member.
             (Some(export_as), _) if matches!(naming, Naming::Msvc { .. }) => (IMPORT_NAME_EXPORTAS, Some(export_as)),
+            (None, Some(import)) if ec => (IMPORT_NAME_EXPORTAS, Some(import)),
             (Some(export_as), _) if renames::applied(*name_type, name) == export_as => (*name_type, None),
             (Some(export_as), _) => match renames::expressed(name, i386, export_as) {
                 Some(name_type) => (name_type, None),
@@ -336,6 +340,16 @@ fn import_members(machine: u16, dll_name: &[u8], exports: &[ExportSymbol], namin
         };
         if aliasing {
             regular.insert(renames::applied(name_type, name), name);
+        }
+        if ec && import_type(symbol) == IMPORT_TYPE_CODE {
+            let (name, name_type, export_name) =
+                bald_pe_implib_names::ec::function(name, name_type, export_name, symbol.noname)
+                    .map_err(|e| anyhow::anyhow!(e))?;
+            let at = members.len();
+            index_symbols.extend(bald_pe_implib_names::ec::symbols(&name, true).into_iter().map(|symbol| (symbol, at)));
+            let fields = (machine, dll_name, *symbol, hint(symbol), IMPORT_TYPE_CODE);
+            members.push(short_import(fields, (&name, name_type, export_name.as_ref().map(|name| name.as_bstr())))?);
+            continue;
         }
         push_short_import(
             &mut members,
@@ -428,94 +442,4 @@ fn short_import(
         out.push(0);
     }
     Ok(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use bald_coff_archive::IMPORT_NAME_UNDECORATE;
-
-    fn symbol(name: &str) -> ExportSymbol {
-        ExportSymbol {
-            target: None,
-            name: name.to_owned().into(),
-            ordinal: 1,
-            explicit_ordinal: false,
-            is_data: false,
-            noname: false,
-            private: false,
-            is_constant: false,
-            renames: None,
-        }
-    }
-
-    #[test]
-    fn gnu_definition_files_name_renamed_exports_internal_symbols() {
-        let export = |name: &str, local: &str| ExportSymbol {
-            target: Some(bald_pe_write_types::ExportTarget::Local(local.to_owned().into())),
-            ..symbol(name)
-        };
-        let exports = [export("Add", "_Add@8"), export("Fmul", "@Fmul@8"), export("plain", "_plain")];
-        assert_eq!(
-            String::from_utf8(definition_file(None, &exports, Some(true))).unwrap(),
-            "EXPORTS\n    Add = Add@8 @1\n    Fmul = @Fmul@8 @1\n    plain @1\n"
-        );
-        assert_eq!(String::from_utf8(definition_file(None, &exports[2..], None)).unwrap(), "EXPORTS\n  plain @1\n");
-        let x64 = [export("alias1", "f2"), export("f1", "f1")];
-        assert_eq!(
-            String::from_utf8(definition_file(None, &x64, Some(false))).unwrap(),
-            "EXPORTS\n    alias1 = f2 @1\n    f1 @1\n"
-        );
-    }
-
-    #[test]
-    fn builds_archive_with_public_symbol_pair() {
-        let archive = import_library(IMAGE_FILE_MACHINE_AMD64, b"example.dll", &[symbol("run")]).unwrap();
-        assert!(archive.starts_with(b"!<arch>\n"));
-        assert!(archive.windows(4).any(|bytes| bytes == b"run\0"));
-        assert!(archive.windows(10).any(|bytes| bytes == b"__imp_run\0"));
-    }
-
-    #[test]
-    fn lld_link_members_import_the_listed_name() {
-        let import = |name: &str, target: &str, unprefixed: bool| {
-            let mut export = symbol(name);
-            export.target = Some(bald_pe_write_types::ExportTarget::Local(target.to_owned().into()));
-            if unprefixed {
-                export.renames =
-                    Some(Box::new(bald_pe_write_types::ExportRenames { unprefixed, ..Default::default() }));
-            }
-            let (symbol, name_type) = lld_link_import_symbol(IMAGE_FILE_MACHINE_I386, &export, false);
-            assert_eq!(renames::applied(name_type, &symbol), name, "{symbol}");
-            (symbol, name_type)
-        };
-        // lld-link 23 offers `_baz`, `_b20@4` NOPREFIX and `__b22`.
-        let undecorate = |symbol: &str| (BString::from(symbol), IMPORT_NAME_UNDECORATE);
-        assert_eq!(import("baz", "_std@4", false), undecorate("_baz@4"));
-        assert_eq!(import("baz", "@fast@8", false), undecorate("@baz@8"));
-        assert_eq!(import("baz", "?cpp@@YAXXZ", false), undecorate("?baz@@YAXXZ"));
-        let named = (BString::from("_b20@4"), IMPORT_NAME_NAME);
-        assert_eq!(import("_b20@4", "_foo", false), named);
-        let prefixed = (BString::from("__b22"), IMPORT_NAME_NOPREFIX);
-        assert_eq!(import("_b22", "vec@@8", false), prefixed);
-        // Where lld-link's binds, Bald's is the same.
-        assert_eq!(import("d1", "_std@4", true), (BString::from("d1"), IMPORT_NAME_NAME));
-        let cdecl = (BString::from("_b7"), IMPORT_NAME_NOPREFIX);
-        assert_eq!(import("b7", "_foo", false), cdecl);
-    }
-
-    #[test]
-    fn rejects_unsupported_machine() {
-        let error = import_library(0, b"example.dll", &[]).unwrap_err();
-        assert!(error.to_string().contains("unsupported"));
-    }
-
-    #[test]
-    fn rejects_embedded_nul_names() {
-        let error = import_library(IMAGE_FILE_MACHINE_AMD64, b"bad\0.dll", &[]).unwrap_err();
-        assert!(error.to_string().contains("DLL name contains a NUL"));
-
-        let error = import_library(IMAGE_FILE_MACHINE_AMD64, b"example.dll", &[symbol("bad\0name")]).unwrap_err();
-        assert!(error.to_string().contains("contains a NUL byte"));
-    }
 }

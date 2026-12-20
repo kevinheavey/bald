@@ -962,9 +962,10 @@ IR input that no plugin claims. Plugins are never ignored silently:
   map goes at the end of `.rdata` and the redirection metadata in `.a64xrm`.
   An ARM64EC object never chooses the machine: without `/machine:arm64ec`
   the link fails, in Bald's own wording. Refused until later stages:
-  `/machine:arm64x`, imports from DLLs (auxiliary IAT, EC import thunks),
-  exported ARM64EC functions (export thunks for exports), an import library
-  of functions, LTO and incremental patches. Unlike lld-link, the
+  `/machine:arm64x`, exported ARM64EC functions (export thunks for
+  exports), delay-loaded DLLs, imports through an import library's
+  `.idata$N` sections (rather than short imports), LTO and incremental
+  patches. Unlike lld-link, the
   code map, linker tables and directory merges that land in a code section
   (`/merge:.rdata=CODE`) follow its code rather than lead it. ARM64 objects
   share the EC objects' symbol namespace (lld-link keeps a native one), so
@@ -999,6 +1000,28 @@ IR input that no plugin claims. Plugins are never ignored silently:
   is the thunk. A live x64 `EXP+f` an object defines is a thunk of
   `f$hp_target` (kept live) or else of ARM64EC `f`: it gets the code range
   and redirection. Diagnostics keep Bald's wording.
+- ARM64EC imports (stage 4, `bald-pe-arm64ec-imports` and
+  `bald-pe-arm64ec`'s `imports`): an import member of any machine (an
+  ARM64EC one named by its ARM64EC spelling) imports its plain name. A
+  function import `f` defines `f` (an x64 thunk through the regular IAT),
+  `#f` (an ARM64EC thunk through the auxiliary IAT), `__impchk_f` (a check
+  thunk calling the regular entry through `__icall_helper_arm64ec`, which a
+  function import roots, with the exit thunk `.hybmp$x` names for `f` or
+  `__imp_f`, kept live while the import is used), `__imp_f` (the auxiliary
+  entry; the regular one for x64 objects), `__imp_aux_f` (the regular one)
+  and `__auximpcopy_f`; a data import's `__imp_` and `__imp_aux_` are the
+  other way round. An import replaces a weak or anti-dependency alias of a
+  name it defines. The IAT starts `.rdata` (its directory a page), the
+  auxiliary IAT ends it on a page of its own, and its copy follows `.idata`;
+  the ARM64EC thunks follow the ARM64EC code `.text` holds itself, ahead of
+  what merged into it, the x64 thunks the x64 code. A check thunk out of
+  its helper's reach ends in a range extension. `__imp_aux_f` and an
+  ARM64EC spelling find a local import's target too. ARM64 range-extension
+  thunks reach ARM64EC code as they do ARM64 code (Bald pads an island to
+  its section's alignment, as for ARM64), and a range whose start an island
+  moves starts the next page. An ARM64EC image's import library is
+  llvm-lib's: functions named for their ARM64EC spelling, importing the
+  plain name, indexed in `/<ECSYMBOLS>/` alone.
 - Timestamps default to zero in every PE driver.
 - `--use-nul-prefixed-import-tables` is ignored. The non-default
   `--[no-]leading-underscore` is refused.

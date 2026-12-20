@@ -44,6 +44,8 @@ pub struct Inputs<'c, 'a> {
     /// GNU's providers, in a GNU walk.
     pub gnu: Option<&'c bald_pe_extract_scan::providers::Providers>,
     pub gnu_mode: bool,
+    /// An ARM64EC link, whose imports define their ARM64EC names too.
+    pub arm64ec: bool,
 }
 
 /// What a load changes besides its walk: kept across rounds, and only added
@@ -84,7 +86,8 @@ pub fn load<'a>(
     reason: usize,
     frontier: &Frontier<'_>,
 ) -> Result<Load<'a>> {
-    let Inputs { archives, paths, datas, context, thin_ahead, rewrite, recorded, definers, gnu, gnu_mode } = *inputs;
+    let Inputs { archives, paths, datas, context, thin_ahead, rewrite, recorded, definers, gnu, gnu_mode, arm64ec } =
+        *inputs;
     if gnu.is_some_and(|g| g.import_satisfied(reason, loc, definers, |id| frontier.is_defined(id))) {
         return Ok(Load::Claim(Arc::default()));
     }
@@ -225,9 +228,18 @@ pub fn load<'a>(
         } else {
             (public, vec![reason, public, indirect])
         };
+        let mut symbols = ArchiveSymbols { defined, ..Default::default() };
+        if arm64ec {
+            // lld-link's ARM64EC names of the import, and a function
+            // import's call helper, which the link then needs.
+            let ec_names = bald_pe_arm64ec_imports::defined_names(&import.name, import.import_type);
+            symbols.defined.extend(ec_names.into_iter().map(|name| caches.names.intern_owned(name)));
+            if import.import_type == coff_archive::IMPORT_TYPE_CODE {
+                symbols.undefined.push(caches.names.intern(bald_pe_arm64ec_imports::ICALL_HELPER));
+            }
+        }
         walk.imports.push(import);
         walk.import_ids.push((public, indirect));
-        let symbols = ArchiveSymbols { defined, ..Default::default() };
         return Ok(Load::Claim(Arc::new(symbols)));
     }
     let length = if archives[&loc.0].lazy_object {

@@ -814,7 +814,6 @@ fn test_arm64ec_hybmp_s() {
 }
 
 #[test]
-#[ignore = "Step 5: expected success, got exit status: 1"]
 fn test_arm64ec_import_range_ext_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-import-range-ext.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -827,7 +826,6 @@ fn test_arm64ec_import_range_ext_test() {
 }
 
 #[test]
-#[ignore = "Step 10: expected success, got exit status: 1"]
 fn test_arm64ec_import_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-import.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -1112,7 +1110,7 @@ fn test_arm64ec_patchable_thunks_test() {
 }
 
 #[test]
-#[ignore = "needs ARM64EC DLL imports (auxiliary IAT, EC import thunks)"]
+#[ignore = "the image links as lld-link's does (arm64ec.rs); Bald's PDB writes module streams of objects without debug information and lays out its streams itself"]
 fn test_arm64ec_pdb_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-pdb.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -1136,7 +1134,7 @@ fn test_arm64ec_pdb_test() {
 }
 
 #[test]
-#[ignore = "Step 8: expected success, got exit status: 1; FileCheck VERBOSE at fixture line 17"]
+#[ignore = "the ARM64EC run's thunks and code map are checked in arm64ec.rs (Bald pads an island to its section's alignment and does not log lld-link's thunk count); the rest needs ARM64X images and a native namespace for ARM64 objects"]
 fn test_arm64ec_range_thunks_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-range-thunks.s", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -2915,7 +2913,7 @@ fn test_autoimport_arm64_data_s() {
 }
 
 #[test]
-#[ignore = "Step 5: expected success, got exit status: 1"]
+#[ignore = "MinGW's automatic exports export ARM64EC functions, which need export thunks (stage 5)"]
 fn test_autoimport_arm64ec_data_test() {
     let Some(mut test) = Case::start("COFF/autoimport-arm64ec-data.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);

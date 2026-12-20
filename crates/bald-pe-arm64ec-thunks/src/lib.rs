@@ -33,7 +33,34 @@ pub struct EntryThunk<'a> {
 /// The entry thunks the ARM64EC objects' `.hybmp$x` sections name, in input
 /// order, and a warning for each entry of a type lld-link does not know.
 pub fn entry_thunks<'a>(objects: &'a [CoffObject<'a>]) -> Result<(Vec<EntryThunk<'a>>, Vec<String>)> {
-    let (mut thunks, mut warnings) = (Vec::new(), Vec::new());
+    let (thunks, _, warnings) = hybrid_map(objects)?;
+    Ok((thunks, warnings))
+}
+
+/// Each function import's exit thunk, by the import's name: the
+/// `.hybmp$x` exit thunk of its x64 thunk's name `f`, else of `__imp_f`, the
+/// last an object names (lld-link's `SymbolTable::initializeECThunks`).
+pub fn import_exit_thunks<'a, 'n>(
+    objects: &'a [CoffObject<'a>],
+    imports: impl Iterator<Item = &'n [u8]>,
+) -> Result<FxHashMap<&'n [u8], &'a [u8]>> {
+    let (_, exits, _) = hybrid_map(objects)?;
+    if exits.is_empty() {
+        return Ok(FxHashMap::default());
+    }
+    let exits: FxHashMap<&[u8], &[u8]> = exits.into_iter().collect();
+    Ok(imports
+        .filter_map(|name| {
+            let thunk = exits.get(name).or_else(|| exits.get([b"__imp_".as_slice(), name].concat().as_slice()))?;
+            Some((name, *thunk))
+        })
+        .collect())
+}
+
+/// The `.hybmp$x` entry and exit thunks, by name, and the warnings.
+type HybridMap<'a> = (Vec<EntryThunk<'a>>, Vec<(&'a [u8], &'a [u8])>, Vec<String>);
+fn hybrid_map<'a>(objects: &'a [CoffObject<'a>]) -> Result<HybridMap<'a>> {
+    let (mut thunks, mut exits, mut warnings) = (Vec::new(), Vec::new(), Vec::new());
     for object in objects.iter().filter(|object| is_arm64ec(object.header.machine)) {
         for section in (0..object.sections.len()).filter(|&at| object.section_name_at(at) == b".hybmp$x") {
             let data = object.section_data(&object.sections[section]);
@@ -50,26 +77,40 @@ pub fn entry_thunks<'a>(objects: &'a [CoffObject<'a>]) -> Result<(Vec<EntryThunk
                 };
                 match word(8) {
                     ENTRY => thunks.push(EntryThunk { function: name(word(0))?, thunk: name(word(4))? }),
-                    EXIT | GUEST_EXIT => {}
+                    EXIT => exits.push((name(word(0))?, name(word(4))?)),
+                    GUEST_EXIT => {}
                     other => warnings.push(format!("{}: ignoring .hybmp$x entry of unknown type {other}", object.name)),
                 }
             }
         }
     }
-    Ok((thunks, warnings))
+    Ok((thunks, exits, warnings))
 }
 
 /// The (function, entry thunk) sections `resolve` finds for the entry
 /// thunks: /OPT:REF keeps a live function's thunk live (lld-link's markLive).
 /// So too an export thunk `EXP+f` an object defines keeps hybrid patchable
-/// function `f$hp_target` live (lld-link roots it).
+/// function `f$hp_target` live (lld-link roots it), and a section naming a
+/// function import keeps the import's exit thunk live. With no source, the
+/// target is a root: the call helper of the `imports`' functions.
 pub fn edges<'a>(
     objects: &'a [CoffObject<'a>],
+    imports: &[(&[u8], u16)],
     resolve: impl Fn(&[u8]) -> Option<InputSectionRef>,
-) -> Result<Vec<(InputSectionRef, InputSectionRef)>> {
+) -> Result<Vec<(Option<InputSectionRef>, InputSectionRef)>> {
     let (thunks, _) = entry_thunks(objects)?;
     let mut edges: Vec<_> =
-        thunks.iter().filter_map(|thunk| Some((resolve(thunk.function)?, resolve(thunk.thunk)?))).collect();
+        thunks.iter().filter_map(|thunk| Some((Some(resolve(thunk.function)?), resolve(thunk.thunk)?))).collect();
+    let functions = || imports.iter().filter(|&&(_, kind)| kind == bald_pe_arm64ec_imports::CODE);
+    if functions().next().is_some() {
+        edges.extend(resolve(bald_pe_arm64ec_imports::ICALL_HELPER).map(|helper| (None, helper)));
+        edges.extend(import_edges(
+            objects,
+            imports,
+            import_exit_thunks(objects, functions().map(|&(name, _)| name))?,
+            &resolve,
+        ));
+    }
     for object in objects {
         for symbol in
             object.symbols.iter().filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0)
@@ -79,11 +120,51 @@ pub fn edges<'a>(
                 && let Some(thunk) = resolve(name)
                 && let Some(target) = resolve(&[function, b"$hp_target"].concat())
             {
-                edges.push((thunk, target));
+                edges.push((Some(thunk), target));
             }
         }
     }
     Ok(edges)
+}
+
+/// Each (section, exit thunk) pair of a section that names a function
+/// import, by any name the import defines, and the import's exit thunk.
+fn import_edges(
+    objects: &[CoffObject<'_>],
+    imports: &[(&[u8], u16)],
+    exits: FxHashMap<&[u8], &[u8]>,
+    resolve: &impl Fn(&[u8]) -> Option<InputSectionRef>,
+) -> Vec<(Option<InputSectionRef>, InputSectionRef)> {
+    let exits: FxHashMap<&[u8], InputSectionRef> =
+        exits.into_iter().filter_map(|(import, thunk)| Some((import, resolve(thunk)?))).collect();
+    if exits.is_empty() {
+        return Vec::new();
+    }
+    let kinds: FxHashMap<&[u8], u16> = imports.iter().copied().collect();
+    let mut edges = Vec::new();
+    for (oi, object) in objects.iter().enumerate() {
+        // Each undefined symbol's exit thunk, looked up once.
+        let mut thunk_of: FxHashMap<usize, Option<InputSectionRef>> = FxHashMap::default();
+        for section in 0..object.sections.len() {
+            let mut targets: Vec<InputSectionRef> = object
+                .relocs(section)
+                .filter_map(|relocation| {
+                    let index = relocation.symbol.index();
+                    *thunk_of.entry(index).or_insert_with(|| {
+                        let symbol = object.symbols.get(index).filter(|symbol| symbol.section_number == 0)?;
+                        let (import, _) =
+                            bald_pe_arm64ec_imports::classify(object.symbol_name(symbol), |n| kinds.get(n).copied())?;
+                        exits.get(import.as_ref()).copied()
+                    })
+                })
+                .collect();
+            targets.sort_unstable();
+            targets.dedup();
+            let from = InputSectionRef::from_indices_unchecked(oi, section);
+            edges.extend(targets.into_iter().map(|thunk| (Some(from), thunk)));
+        }
+    }
+    edges
 }
 
 /// Undo the identical code folds of functions whose entry thunks differ, as

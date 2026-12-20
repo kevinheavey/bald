@@ -18,6 +18,38 @@ pub fn write_named(
     names: &[(usize, String)],
     index_symbols: &[(Vec<u8>, usize)],
 ) -> Result<Vec<u8>> {
+    write_archive(dll_name, members, names, index_symbols, None)
+}
+
+/// [`write`] for an ARM64EC import library, as llvm-lib writes one: the
+/// linker members index `index_symbols` (the descriptor members'), and the
+/// `/<ECSYMBOLS>/` member after them `ec_symbols`, sorted.
+pub fn write_ec(
+    dll_name: &[u8],
+    members: &[Vec<u8>],
+    index_symbols: &[(Vec<u8>, usize)],
+    ec_symbols: &[(Vec<u8>, usize)],
+) -> Result<Vec<u8>> {
+    write_archive(dll_name, members, &[], index_symbols, Some(ec_symbols))
+}
+
+fn write_archive(
+    dll_name: &[u8],
+    members: &[Vec<u8>],
+    names: &[(usize, String)],
+    index_symbols: &[(Vec<u8>, usize)],
+    ec_symbols: Option<&[(Vec<u8>, usize)]>,
+) -> Result<Vec<u8>> {
+    let mut ec_symbols: Option<Vec<&(Vec<u8>, usize)>> = ec_symbols.map(|symbols| symbols.iter().collect());
+    if let Some(symbols) = &mut ec_symbols {
+        symbols.sort_by(|a, b| a.0.cmp(&b.0));
+        symbols.dedup_by(|a, b| a.0 == b.0);
+        if symbols.iter().any(|&&(_, member)| member >= members.len()) {
+            bail!("PE import-library EC index names a missing member");
+        }
+    }
+    let ec_size =
+        ec_symbols.as_ref().map(|symbols| 4 + symbols.iter().map(|(name, _)| 2 + name.len() + 1).sum::<usize>());
     let symbol_count =
         u32::try_from(index_symbols.len()).map_err(|e| int_context(e, "PE import-library symbol count exceeds u32"))?;
     let member_count =
@@ -55,6 +87,7 @@ pub fn write_named(
     }
     let padded = |size: usize| 60 + size + (size & 1);
     let mut cursor = 8 + padded(first_size) + if second { padded(second_size) } else { 0 };
+    cursor += ec_size.map_or(0, padded);
     if !long_names.is_empty() {
         cursor += padded(long_names.len());
     }
@@ -109,6 +142,26 @@ pub fn write_named(
             out.push(0);
         }
         if second_size & 1 != 0 {
+            out.push(0);
+        }
+    }
+    if let (Some(symbols), Some(size)) = (&ec_symbols, ec_size) {
+        let count =
+            u32::try_from(symbols.len()).map_err(|e| int_context(e, "PE import-library EC symbols exceed u32"))?;
+        let mut body = Vec::with_capacity(size);
+        body.extend_from_slice(&count.to_le_bytes());
+        for &&(_, member) in symbols {
+            let member =
+                u16::try_from(member + 1).map_err(|e| int_context(e, "PE import-library member exceeds u16"))?;
+            body.extend_from_slice(&member.to_le_bytes());
+        }
+        for (name, _) in symbols {
+            body.extend_from_slice(name);
+            body.push(0);
+        }
+        push_header(&mut out, "/<ECSYMBOLS>/", size + (size & 1), false)?;
+        out.extend_from_slice(&body);
+        if size & 1 != 0 {
             out.push(0);
         }
     }

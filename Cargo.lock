@@ -1653,6 +1653,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-name",
  "bald-par",
+ "bald-pe-arm64ec-names",
  "bald-rayon",
  "bald-test-support-codecs",
  "bald-test-support-par",
@@ -16166,8 +16167,10 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
+ "bald-coff-archive",
  "bald-coff-types",
  "bald-error",
+ "bald-pe-arm64ec-import-layout",
  "bald-pe-arm64ec-names",
  "bald-pe-arm64ec-order",
  "bald-pe-arm64ec-thunks",
@@ -16196,6 +16199,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-arm64ec-import-layout"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-aarch64-encoding",
+ "bald-binary-read",
+ "bald-coff",
+ "bald-coff-archive",
+ "bald-coff-types",
+ "bald-error",
+ "bald-pe-arm64ec-imports",
+ "bald-pe-arm64ec-names",
+ "bald-pe-arm64ec-order",
+ "bald-pe-arm64ec-thunks",
+ "bald-pe-image-layout",
+ "bald-pe-import",
+ "bald-pe-names",
+ "bald-pe-write-plan",
+ "bald-pe-write-prepare",
+ "bald-pe-write-reloc",
+ "bald-pe-write-types",
+ "bstr",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-arm64ec-imports"
+version = "1.0.0"
+dependencies = [
+ "bald-pe-arm64ec-names",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pe-arm64ec-names"
 version = "1.0.0"
 dependencies = [
@@ -16210,6 +16247,7 @@ dependencies = [
  "bald-coff-types",
  "bald-pe-write-plan",
  "bald-pe-write-types",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -16220,6 +16258,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-error",
+ "bald-pe-arm64ec-imports",
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "rustc-hash",
@@ -17034,6 +17073,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-load",
  "bald-par",
+ "bald-pe-arm64ec-imports",
  "bald-pe-driver-lto",
  "bald-pe-extract-queue",
  "bald-pe-extract-resume",
@@ -17474,7 +17514,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-implib-archive"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -17487,17 +17527,18 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-implib-names"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "bald-coff-archive",
  "bald-coff-types",
+ "bald-pe-arm64ec-names",
  "bald-pe-write-types",
  "bstr",
 ]
 
 [[package]]
 name = "bald-pe-import"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
@@ -18822,6 +18863,8 @@ dependencies = [
  "bald-error",
  "bald-name-table",
  "bald-par",
+ "bald-pe-arm64ec-imports",
+ "bald-pe-arm64ec-names",
  "bald-pe-image-layout",
  "bald-pe-resolve-target",
  "bald-pe-warning",
@@ -18895,6 +18938,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-msvc-demangle",
  "bald-par",
+ "bald-pe-arm64ec-imports",
  "bald-pe-image-layout",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
@@ -19308,6 +19352,7 @@ dependencies = [
  "bald-coff-types",
  "bald-par",
  "bald-pe-arm64ec-aliases",
+ "bald-pe-arm64ec-imports",
  "bald-pe-arm64ec-thunks",
  "bald-pe-auto-export",
  "bald-pe-comdat",
@@ -19526,6 +19571,7 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-par",
+ "bald-pe-arm64ec-imports",
  "bald-pe-image-layout",
  "bald-pe-names",
  "bald-pe-resolve-target",
@@ -19772,6 +19818,8 @@ dependencies = [
  "bald-input-file-name",
  "bald-par",
  "bald-pdb-model",
+ "bald-pe-arm64ec-imports",
+ "bald-pe-arm64ec-order",
  "bald-pe-comdat",
  "bald-pe-export",
  "bald-pe-export-request",
@@ -19871,6 +19919,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-par",
  "bald-pe-arm64ec-aliases",
+ "bald-pe-arm64ec-imports",
  "bald-pe-common-chunks",
  "bald-pe-export-request",
  "bald-pe-import",

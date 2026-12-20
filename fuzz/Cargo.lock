@@ -1117,6 +1117,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-name",
  "bald-par",
+ "bald-pe-arm64ec-names",
  "bald-rayon",
  "bstr",
  "memchr",
@@ -4148,6 +4149,13 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-arm64ec-names"
+version = "1.0.0"
+dependencies = [
+ "bald-msvc-reader",
 ]
 
 [[package]]

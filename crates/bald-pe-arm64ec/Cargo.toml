@@ -20,6 +20,8 @@ bald-pe-image-layout.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-prepare.workspace = true
 bald-pe-write-types.workspace = true
+bald-coff-archive.workspace = true
+bald-pe-arm64ec-import-layout.workspace = true
 
 [lints]
 workspace = true

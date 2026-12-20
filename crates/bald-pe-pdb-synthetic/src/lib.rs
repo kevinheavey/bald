@@ -25,6 +25,9 @@ pub struct Inputs<'a> {
     pub imports: &'a [ShortImport],
     /// Each import thunk's RVA, by its name.
     pub thunks: &'a FxHashMap<BString, u64>,
+    /// An ARM64EC image's import chunks, (RVA, size), which stand for the
+    /// thunks' (`bald_pe_image_layout::symbols::ImportAddresses::chunks`).
+    pub chunks: &'a [(u64, u64)],
     pub image: &'a [u8],
     /// The objects' contributions: a table an input provides is not the
     /// linker's.
@@ -74,7 +77,11 @@ pub fn synthetic(par: &bald_par::Par, inputs: &Inputs<'_>) -> Synthetic {
         });
         out.imports[index].thunks.push(ImportThunk { name: import.name.as_slice().to_vec(), section, offset, size });
     }
-    let mut chunks: Vec<Chunk> = inputs.thunks.values().map(|&rva| Chunk::new(rva, u64::from(size))).collect();
+    let mut chunks: Vec<Chunk> = if inputs.chunks.is_empty() {
+        inputs.thunks.values().map(|&rva| Chunk::new(rva, u64::from(size))).collect()
+    } else {
+        inputs.chunks.iter().map(|&(rva, size)| Chunk::new(rva, size)).collect()
+    };
     let rva = |out: bald_pe_write_types::OutputSectionId| prepared.outsecs[out.index()].rva;
     if let Some(layout) = prepared.delay_layout {
         let code = prepared.delay_plan.code_chunks();

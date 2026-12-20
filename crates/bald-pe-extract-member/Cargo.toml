@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
+bald-pe-arm64ec-imports.workspace = true
 anyhow.workspace = true
 bstr.workspace = true
 bald-archive-extract.workspace = true

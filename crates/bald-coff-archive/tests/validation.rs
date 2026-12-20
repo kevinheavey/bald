@@ -111,7 +111,7 @@ fn short_import(machine: u16) -> Vec<u8> {
 
 /// An ARM64X library, as the Windows SDK ships for ARM64, holds an ARM64EC
 /// symbol index and ARM64EC import members beside the native ones; an ARM64
-/// link reads the native ones.
+/// link reads the native ones, which alone the native index names.
 #[test]
 fn arm64x_libraries_keep_their_native_imports() {
     let mut bytes = b"!<arch>\n".to_vec();
@@ -134,7 +134,7 @@ fn arm64x_libraries_keep_their_native_imports() {
             Member::Coff(_) | Member::Thin(_) => u16::MAX,
         })
         .collect();
-    assert_eq!(machines, [0, 0, 0, 0xAA64]);
+    assert_eq!(machines, [0, 0, 0xA641, 0xAA64]);
     assert_eq!(archive.index, [(b"__imp_FooFn".as_slice(), u64::from(native))]);
 }
 

@@ -46,6 +46,7 @@ pub struct Image {
     /// The export thunks, in `.hexpthk`'s order, and that section.
     export_thunks: Vec<export::Thunk>,
     hexpthk: Option<OutputSectionId>,
+    imports: Option<bald_pe_arm64ec_import_layout::Imports>,
 }
 
 /// A non-empty contribution or a data output section, in image order:
@@ -55,15 +56,15 @@ type Item = (usize, u64, u64, Range);
 impl Image {
     /// Reserve the code map at the end of `.rdata` and add the redirection
     /// section, once placement and the output order are final.
-    pub fn reserve(objects: &[CoffObject<'_>], prepared: &mut Prepared<'_>, entry: &[u8]) -> Result<Self> {
-        ensure!(
-            prepared.idata_section.is_none()
-                && prepared.traditional_import.is_none()
-                && prepared.delay_layout.is_none()
-                && prepared.thunk_syms.is_empty(),
-            bald_error::unsupported("an ARM64EC image that imports from DLLs is not supported yet")
-        );
+    pub fn reserve(
+        objects: &[CoffObject<'_>],
+        prepared: &mut Prepared<'_>,
+        entry: &[u8],
+        library: &[bald_coff_archive::ShortImport],
+    ) -> Result<Self> {
         let entry_thunks = entry_thunks(objects, prepared)?;
+        let padded = entry_thunks.iter().map(|&(function, _)| function).collect();
+        let imports = bald_pe_arm64ec_import_layout::Imports::reserve(objects, prepared, library, &padded)?;
         let export_thunks = export::thunks(objects, prepared, entry);
         let thunk_count = export_thunks.len() as u64;
         let generated = export_thunks.iter().filter(|thunk| thunk.custom.is_none()).count() as u64;
@@ -107,12 +108,43 @@ impl Image {
             prepared.reserves.push((0, 0));
         }
         // Counted with the redirection section, a data section, in the order, as the writer counts.
-        let entries = runs(&items(objects, prepared, hexpthk)).count();
+        let entries = runs(&items(objects, prepared, hexpthk, imports.as_ref())).count();
         let size = u64::try_from(entries).context("ARM64EC code map size overflows")? * CODE_MAP_ENTRY
             + thunk_count * CODE_RANGE_ENTRY;
-        let code_map = bald_pe_write_prepare::reserve_rdata(prepared, size)?;
+        // Unaligned, as lld-link's code map chunks are.
+        let code_map = match prepared.out_index.get(b".rdata".as_slice()).copied() {
+            Some(rdata) => {
+                let section = &mut prepared.outsecs[rdata.index()];
+                section.size += size;
+                section.has_raw = true;
+                section.initialized_size = None;
+                (rdata, section.size - size)
+            }
+            None => bald_pe_write_prepare::reserve_rdata(prepared, size)?,
+        };
         let (arm_pdata, x64_pdata) = pdata(objects, prepared);
-        Ok(Self { code_map, entries, redirection, arm_pdata, x64_pdata, entry_thunks, export_thunks, hexpthk })
+        Ok(Self { code_map, entries, redirection, arm_pdata, x64_pdata, entry_thunks, export_thunks, hexpthk, imports })
+    }
+
+    /// The addresses of the imports' names, in an image that imports.
+    pub fn import_addresses(&self, prepared: &Prepared<'_>) -> Option<bald_pe_image_layout::symbols::ImportAddresses> {
+        Some(self.imports.as_ref()?.addresses(prepared))
+    }
+
+    /// The import address tables' directory entry, in an image that imports.
+    pub fn iat_directory(&self, prepared: &Prepared<'_>) -> Option<[u64; 2]> {
+        Some(self.imports.as_ref()?.iat_directory(prepared))
+    }
+
+    /// Write the import tables and thunks, returning their base relocations.
+    pub fn write_imports(
+        &self,
+        file: &mut [u8],
+        prepared: &Prepared<'_>,
+        symbols: &Symbols<'_>,
+        image_base: u64,
+    ) -> Result<Vec<(u64, u16)>> {
+        self.imports.as_ref().map_or(Ok(Vec::new()), |imports| imports.write(file, prepared, symbols, image_base))
     }
 
     /// Export thunk `at`'s RVA: `.hexpthk` holds those the link makes, which
@@ -191,6 +223,9 @@ impl Image {
             symbols.absolutes.remove(name);
             symbols.replace_definition(name, def);
         }
+        if let Some(imports) = &self.imports {
+            imports.define(prepared, symbols);
+        }
         for (name, value) in [
             (b"__hybrid_code_map_count".as_slice(), self.entries as u64),
             (b"__x64_code_ranges_to_entry_points_count", self.export_thunks.len() as u64),
@@ -206,7 +241,7 @@ impl Image {
     /// Write the code map and the redirection terminator, sort each half of
     /// `.pdata`, and return the exception directory: the x64 records.
     pub fn write(&self, file: &mut [u8], objects: &[CoffObject<'_>], prepared: &Prepared<'_>) -> Result<[u64; 2]> {
-        let items = items(objects, prepared, self.hexpthk);
+        let items = items(objects, prepared, self.hexpthk, self.imports.as_ref());
         let rva = |&(position, offset, ..): &Item| prepared.outsecs[prepared.order[position].index()].rva + offset;
         let mut table = Vec::with_capacity(self.entries * 8);
         for (first, last) in runs(&items) {
@@ -291,7 +326,12 @@ fn sort_records<const N: usize>(
 
 /// The image's non-empty contributions, and a data marker at the start of
 /// each data section, in image order.
-fn items(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, hexpthk: Option<OutputSectionId>) -> Vec<Item> {
+fn items(
+    objects: &[CoffObject<'_>],
+    prepared: &Prepared<'_>,
+    hexpthk: Option<OutputSectionId>,
+    imports: Option<&bald_pe_arm64ec_import_layout::Imports>,
+) -> Vec<Item> {
     let mut position = vec![None; prepared.outsecs.len()];
     for (at, out) in prepared.order.iter().enumerate() {
         position[out.index()] = Some(at);
@@ -321,6 +361,26 @@ fn items(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, hexpthk: Option<Ou
         && let Some(at) = position[out.index()]
     {
         items.push((at, 0, prepared.outsecs[out.index()].size, Range::Amd64));
+    }
+    for (out, offset, size, range) in imports.into_iter().flat_map(bald_pe_arm64ec_import_layout::Imports::items) {
+        if let Some(at) = position[out.index()] {
+            items.push((at, offset, size, range));
+        }
+    }
+    items.sort_unstable_by_key(|&(at, offset, size, range)| (at, offset, size != 0, range));
+    // A range-extension thunk island is code of the range it follows.
+    let mut islands: Vec<(usize, u64)> = (prepared.arm64_range_thunks.values())
+        .filter_map(|thunk| Some((position[thunk.out.index()]?, thunk.off)))
+        .collect();
+    if islands.is_empty() {
+        return items;
+    }
+    islands.sort_unstable();
+    islands.dedup();
+    for (at, offset) in islands {
+        let before = items.partition_point(|&(item_at, item_offset, ..)| (item_at, item_offset) <= (at, offset));
+        let range = before.checked_sub(1).map(|before| items[before]).filter(|item| item.0 == at).map(|item| item.3);
+        items.push((at, offset, 12, range.filter(|&range| range != Range::Data).unwrap_or(Range::Arm64)));
     }
     items.sort_unstable_by_key(|&(at, offset, size, range)| (at, offset, size != 0, range));
     items

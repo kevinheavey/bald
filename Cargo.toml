@@ -1073,9 +1073,9 @@ bald-pe-image-metadata = { path = "crates/bald-pe-image-metadata", version = "2.
 bald-pe-image-relocations = { path = "crates/bald-pe-image-relocations", version = "1.0.0" }
 bald-pe-pseudo-reloc = { path = "crates/bald-pe-pseudo-reloc", version = "2.0.0" }
 bald-pe-implib = { path = "crates/bald-pe-implib", version = "9.0.0" }
-bald-pe-implib-archive = { path = "crates/bald-pe-implib-archive", version = "1.0.0" }
-bald-pe-implib-names = { path = "crates/bald-pe-implib-names", version = "9.0.0" }
-bald-pe-import = { path = "crates/bald-pe-import", version = "4.0.0" }
+bald-pe-implib-archive = { path = "crates/bald-pe-implib-archive", version = "1.1.0" }
+bald-pe-implib-names = { path = "crates/bald-pe-implib-names", version = "9.1.0" }
+bald-pe-import = { path = "crates/bald-pe-import", version = "4.1.0" }
 bald-pe-incr = { path = "crates/bald-pe-incr", version = "1.0.0" }
 bald-pe-incr-absolute = { path = "crates/bald-pe-incr-absolute", version = "1.0.0" }
 bald-pe-incr-archive = { path = "crates/bald-pe-incr-archive", version = "2.0.0" }
@@ -1125,6 +1125,8 @@ bald-pe-archive-offers = { path = "crates/bald-pe-archive-offers", version = "1.
 bald-pe-arm64ec-order = { path = "crates/bald-pe-arm64ec-order", version = "1.0.0" }
 bald-pe-arm64ec = { path = "crates/bald-pe-arm64ec", version = "1.0.0" }
 bald-pe-arm64ec-names = { path = "crates/bald-pe-arm64ec-names", version = "1.0.0" }
+bald-pe-arm64ec-imports = { path = "crates/bald-pe-arm64ec-imports", version = "1.0.0" }
+bald-pe-arm64ec-import-layout = { path = "crates/bald-pe-arm64ec-import-layout", version = "1.0.0" }
 bald-pe-arm64ec-archive = { path = "crates/bald-pe-arm64ec-archive", version = "1.0.0" }
 bald-pe-arm64ec-aliases = { path = "crates/bald-pe-arm64ec-aliases", version = "1.0.0" }
 bald-pe-arm64ec-thunks = { path = "crates/bald-pe-arm64ec-thunks", version = "1.0.0" }

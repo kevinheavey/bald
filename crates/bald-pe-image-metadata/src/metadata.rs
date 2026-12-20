@@ -484,6 +484,7 @@ pub fn pdb<'a>(
             prepared,
             imports: short_imports,
             thunks: &imports.thunks,
+            chunks: &imports.chunks,
             image,
             inputs: &contributions,
             library: &library,
@@ -635,7 +636,9 @@ fn import_publics(
         let name = [b"__imp_".as_slice(), name.as_slice()].concat();
         (name, rva, false)
     });
-    let thunks = imports.thunks.iter().map(|(name, &rva)| (name.as_slice().to_vec(), rva, true));
+    // An ARM64EC image's auxiliary table copy's entries are no functions.
+    let thunks = (imports.thunks.iter())
+        .map(|(name, &rva)| (name.as_slice().to_vec(), rva, !(prepared.arm64ec && name.starts_with(b"__auximpcopy_"))));
     // lld-link's synthetic symbols of the delay-load code, which its PDB
     // lists as publics that are no functions.
     let delay = prepared.delay_layout.map(|layout| {
