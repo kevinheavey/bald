@@ -47,6 +47,33 @@ background load. The input expansion phase took 10 ms in a follow-up
 profile. Replaying all 13,471 commands from both kernels preserved every
 Bald exit status and output hash.
 
+### Scheduling adjacent compressed sections (Ryzen 9 7950X3D, 2026-12-20)
+
+In an x86-64 Linux 6.8 defconfig build with compressed DWARF 5,
+`vmlinux.o` has 262 section headers. The eight large compressed streams
+are all between indices 233 and 244. A split by header count can leave
+them in one serial loop. With two workers a trace showed `.debug_str`
+starting 527 ms after `.debug_info` on the same worker. Start a new
+task at each large stream after the first. Keeping contiguous ranges
+also preserves the first error in section order.
+
+Replayed the captured GNU commands on `6767f27f8e` with and without
+the change. Plain release, warm tmpfs inputs, fresh ext4 outputs,
+fork mode, cache off. Foreground medians in ms and geometric mean
+changes over four balanced pairs per row after warm-up.
+
+| Output | Workers | Before | After | Change |
+|---|---|---:|---:|---:|
+| `vmlinux` | 2 | 3,638 | 3,354 | -7.9% |
+| `vmlinux` | 4 | 2,652 | 2,333 | -12.0% |
+| `vmlinux` | Auto | 1,932 | 1,945 | +0.2% |
+| `.tmp_vmlinux2` | Auto | 132 | 132 | -1.0% |
+
+With two workers the expansion phase fell from 794–797 to 478–480 ms
+in separate profiles. Automatic scheduling already overlapped streams
+in the baseline here. Both outputs matched byte for byte and passed
+ELF section checks. The kernel was not booted.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |

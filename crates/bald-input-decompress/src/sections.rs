@@ -74,7 +74,8 @@ pub fn parse<'link>(
         return Ok(None);
     }
     let defer_debug = storage.defer_debug();
-    let rewrite = |(index, header): (usize, &Shdr)| -> Result<Option<_>> {
+    let rewrite = |index: usize| -> Result<Option<_>> {
+        let header = &inputs.headers[index];
         let tail = inputs.names.get(header.sh_name as usize..).unwrap_or_default();
         // As in bfd, a legacy .zdebug section is compressed only when it
         // starts with its "ZLIB" header; an empty or raw one stays as it is.
@@ -124,22 +125,41 @@ pub fn parse<'link>(
         };
         Ok(Some((index as u32, (contents, alignment))))
     };
-    // Files generally supply the parallelism. After a partial link one
-    // object can hold almost all the DWARF in a few independent streams.
-    let large = |h: &&Shdr| h.sh_flags & SHF_COMPRESSED != 0 && h.sh_size >= 256 * 1024;
-    let sections: FxHashMap<_, _> = if inputs.data.len() >= 2 * 1024 * 1024
-        && inputs.headers.iter().filter(large).nth(1).is_some()
-        && rayon::current_num_threads() > 1
-    {
-        // Keep the first error in section order, as in the serial path.
-        let results: Vec<_> = par.iter(inputs.headers).enumerate().filter_map(|row| rewrite(row).transpose()).collect();
-        results.into_iter().collect::<Result<_>>()?
+    let rows = |range: std::ops::Range<usize>| range.filter_map(|index| rewrite(index).transpose());
+    let groups = if inputs.data.len() >= 2 * 1024 * 1024 && rayon::current_num_threads() > 1 {
+        stream_groups(inputs.headers)
     } else {
-        inputs.headers.iter().enumerate().filter_map(|row| rewrite(row).transpose()).collect::<Result<_>>()?
+        Vec::new()
+    };
+    let sections: FxHashMap<_, _> = if groups.is_empty() {
+        rows(0..inputs.headers.len()).collect::<Result<_>>()?
+    } else {
+        // Keep the first error in section order, as in the serial path.
+        let results: Vec<_> = par.into_iter(groups).with_max_len(1).flat_map_iter(rows).collect();
+        results.into_iter().collect::<Result<_>>()?
     };
     // SAFETY: metadata teardown never reads the borrowed input data.
     Ok((!sections.is_empty())
         .then(|| storage.with_arena(|arena| &*unsafe { arena.boxed_borrowed(Overrides(sections)) })))
+}
+
+// A partial link can put all the large compressed sections next to one
+// another at the end of the header table. Splitting by header count can
+// then leave one worker decoding every stream. Start a new group at each
+// large stream after the first, keeping all other headers in input order.
+// A single stream needs no extra work or allocation.
+fn stream_groups(headers: &[Shdr]) -> Vec<std::ops::Range<usize>> {
+    let large = |(_, h): &(usize, &Shdr)| h.sh_flags & SHF_COMPRESSED != 0 && h.sh_size >= 256 * 1024;
+    let mut groups = Vec::new();
+    let mut start = 0;
+    for (index, _) in headers.iter().enumerate().filter(large).skip(1) {
+        groups.push(start..index);
+        start = index;
+    }
+    if start != 0 {
+        groups.push(start..headers.len());
+    }
+    groups
 }
 
 #[cfg(test)]
@@ -219,6 +239,11 @@ mod tests {
                 sh_entsize: 0,
             });
         }
+        let large = headers[0];
+        let small = Shdr { sh_size: 256 * 1024 - 1, ..large };
+        let plain = Shdr { sh_flags: 0, ..large };
+        assert!(super::stream_groups(&[small, plain, large]).is_empty());
+        assert_eq!(super::stream_groups(&[plain, large, small, large, large, plain]), [0..3, 3..4, 4..6]);
         let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
         bald_test_support_par::install(&pool, |par| {
             let storage = LinkStorage::new();
