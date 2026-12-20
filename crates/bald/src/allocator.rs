@@ -48,8 +48,9 @@ pub fn configure() {
     // the worst 0.993x), the captured ruff, typst and CMake links 2-6 ms
     // faster over an existing output (Ryzen 7950X3D, 2026-12-15). An
     // ELF link lifts this while it reads and resolves its inputs, for
-    // mimalloc's segments only (`bald_memory_advice::metadata_pages`). An
-    // explicit MIMALLOC_ALLOW_THP keeps them throughout.
+    // mimalloc's segments (`bald_memory_advice::metadata_pages`), and
+    // while writing an ext4 output that can use large folios. An explicit
+    // MIMALLOC_ALLOW_THP leaves the process restriction unset by Bald.
     if cfg!(target_arch = "x86_64") && !bald_env::mimalloc_set("ALLOW_THP") {
         let _ = set_thp_disable(true);
         bald_memory_advice::keep_thp_off();

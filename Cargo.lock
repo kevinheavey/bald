@@ -13387,7 +13387,7 @@ dependencies = [
 
 [[package]]
 name = "bald-memory-advice"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "bald-par",
  "libc",
@@ -13647,10 +13647,12 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-join",
+ "bald-large-folio-output",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-types",
  "bald-layout-unloaded",
+ "bald-memory-advice",
  "bald-output-apply-eh",
  "bald-output-apply-types",
  "bald-output-binary",

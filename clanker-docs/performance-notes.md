@@ -258,6 +258,44 @@ blocks at all, Chrome release takes about 1.05 s instead of 0.75 s (its 2 GiB
 of input copies fault 600,000 small pages); smaller read cutoffs did not help
 (64, 16, 4 KiB: 1.33, 1.05, 1.14).
 
+## Let the ELF output use ext4 large folios (i9, 6.17, 2026-12-20)
+
+The x86-64 `bald` launcher disables transparent huge pages for the heap.
+It temporarily lifts that process restriction while reading and resolving
+ELF inputs (1722ad9a5c). Restoring it before layout also blocked the
+benefit of the writer's existing `MADV_HUGEPAGE`, even though the syscall
+succeeded. Standalone `bald-elf` did not install this policy.
+
+Lift the restriction for mapping and parallel writes of outputs at least
+2 MiB on large-folio ext4 (Linux 6.16 or later). The process flag must
+stay clear through the faults. Keep Bald's own heap advice off and restore
+the process flag even on an error. This still affects other allocations
+while writing. Startup, layout, page preparation and embedded links keep
+their existing policies.
+
+Fresh outputs on a Core i9-14900K, NVMe ext4, plain release `bald` built
+at b394ad5d70 with and without just this change. Medians in ms over ten
+interleaved rounds with warm inputs, automatic threads, fork mode and
+the linker cache disabled.
+
+| Input | Stock | Allow large folios during writes |
+| --- | ---: | ---: |
+| Mold debug | 1,060 | 155 |
+| rustc-driver | 291 | 105 |
+| ripgrep debug | 94 | 47 |
+| Bevy dylib | 1,294 | 1,156 |
+| Zed debug | 621 | 615 |
+
+On rustc-driver at 9ad778a50b a fresh-only prototype cut write-phase
+faults from 41,225 to 4,256 and the write from 211 to 26 ms. In separate
+CPU-clock profiles, `native_queued_spin_lock_slowpath` took 2,697 of
+5,689 samples on stock and 11 of 2,045 with the prototype. The effect
+also depends on how an existing file is populated. Over one retained
+Mold debug inode, stock and the fresh-only prototype took 300 and 302 ms.
+Extending the scope to retained outputs gave 122 ms. Over a retained
+rustc-driver output the difference was within noise. Do not infer an
+unchanged-cache speedup or skip preparation of very large outputs.
+
 ## Fresh output preparation against large folios (i9, 6.17, 2026-12-10)
 
 Wild 0.10.0 links ClickHouse release in ~500 ms to Bald's ~595 ms. Its GC

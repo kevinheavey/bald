@@ -752,6 +752,14 @@ fn write_inner(
     if output_transaction.staging().prefers_fresh_sparse() {
         bald_output_prepare::allocate_sections(&file, &layout.sections.outsecs, (symtab_off, total_size))?;
     }
+    // The x86-64 launcher's heap policy also blocks large folios on
+    // ext4. Keep the restriction lifted through the faults, including
+    // streaming writes to retained outputs. Otherwise workers contend
+    // under the file's page-cache locks dirtying 4 KiB at a time.
+    #[cfg(target_os = "linux")]
+    let folios = bald_memory_advice::output_folios_if(|| {
+        total_size >= 2 << 20 && !bald_execution::embedded() && bald_large_folio_output::large_folios(&file)
+    });
     let MappedOutput { mut map, prepared_covers_output } = map_output(
         par,
         MapRequest {
@@ -822,6 +830,8 @@ fn write_inner(
         );
         (map.finish(), written)
     });
+    #[cfg(target_os = "linux")]
+    drop(folios);
     let mut map = map?;
     let out = &mut map[..total_size as usize];
     let ParallelWriteResult {
