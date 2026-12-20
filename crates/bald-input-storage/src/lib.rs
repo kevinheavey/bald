@@ -254,7 +254,87 @@ impl LinkStorage {
     }
 }
 
-impl<'link> LinkArena<'_, 'link> {
+/// A whole thread-local allocation with temporary borrows until it is consumed.
+pub struct ArenaBuffer<'arena, 'link> {
+    state: &'arena AlignArena,
+    storage: &'link LinkStorage,
+    block: usize,
+    // A reference here would protect the old slice across a call that
+    // grows it through the block pointer. Borrow only while accessing it.
+    bytes: std::ptr::NonNull<[u8]>,
+    // Length of the largest prefix exposed to a writer. The rest stays zero.
+    dirtied: usize,
+}
+
+impl<'link> ArenaBuffer<'_, 'link> {
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.bytes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
+
+    #[inline]
+    pub fn bytes(&mut self) -> &mut [u8] {
+        self.prefix(self.len()).unwrap()
+    }
+
+    /// Expose only the requested prefix so finishing can leave the unused suffix untouched.
+    #[inline]
+    pub fn prefix(&mut self, len: usize) -> Option<&mut [u8]> {
+        // SAFETY: this buffer owns the entire live allocation exclusively.
+        let bytes = unsafe { self.bytes.as_mut() }.get_mut(..len)?;
+        self.dirtied = self.dirtied.max(len);
+        Some(bytes)
+    }
+
+    #[inline]
+    pub fn into_bytes(mut self) -> &'link mut [u8] {
+        // SAFETY: the link owns these bytes for 'link. Consuming the buffer
+        // prevents any further resize or access through its pointer.
+        unsafe { self.bytes.as_mut() }
+    }
+
+    /// Grow in place only if still the last allocation in this link and block.
+    #[inline]
+    pub fn grow(&mut self, len: usize) -> bool {
+        if !self.state.owns(self.storage) || self.block != self.state.block_id() {
+            return false;
+        }
+        // SAFETY: constructors retain the complete allocation and exclusive
+        // access to self rules out tail borrows. The arena checks the bump end.
+        let Some(grown) = (unsafe { self.state.grow_last(self.bytes, len) }) else {
+            return false;
+        };
+        self.bytes = grown;
+        true
+    }
+
+    // Only after a fresh read or a successful latest-allocation check.
+    #[inline]
+    fn shrink(mut self, used: usize, dirtied: usize) -> Self {
+        // SAFETY: the complete allocation is still latest. No writer
+        // touched bytes past dirtied and the returned prefix is exclusive.
+        let bytes = unsafe { self.state.shrink_last(self.bytes(), used, dirtied) };
+        self.bytes = bytes.into();
+        self.dirtied = used;
+        self
+    }
+
+    /// Yield the prefix even when a nested allocation prevents reclamation.
+    pub fn finish(mut self, used: usize) -> &'link [u8] {
+        let size = self.bytes.len();
+        if used == size || !self.grow(size) {
+            return &self.into_bytes()[..used];
+        }
+        let dirtied = used.max(self.dirtied);
+        self.shrink(used, dirtied).into_bytes()
+    }
+}
+
+impl<'arena, 'link> LinkArena<'arena, 'link> {
     #[inline(always)]
     pub fn alloc(&mut self, len: usize) -> &'link mut [u8] {
         self.state.alloc(self.storage, len)
@@ -266,55 +346,30 @@ impl<'link> LinkArena<'_, 'link> {
         self.state.alloc_filled(self.storage, len)
     }
 
-    /// Shrink the latest complete allocation, scrubbing its written tail.
-    ///
-    /// # Safety
-    /// `buf` must be the whole latest allocation from this arena, without
-    /// any outstanding borrows of its tail. Bytes past `dirtied` must be zero.
-    ///
-    /// A subslice can retain a rounded end equal to the bump pointer while
-    /// its tail is still borrowed. Rewinding or extending it needs a proof
-    /// that only an unsafe caller can supply:
-    /// ```compile_fail,E0133
-    /// use bald_input_storage::LinkStorage;
-    /// let storage = LinkStorage::new();
-    /// storage.with_arena(|arena| {
-    ///     let (head, tail) = arena.alloc(16).split_at_mut(9);
-    ///     let head = arena.shrink_last(head, 1, 9);
-    ///     let replacement = arena.alloc(16);
-    ///     tail[0] = 1; // would alias replacement
-    ///     assert_eq!(replacement[1], 1);
-    ///     let _ = head;
-    /// });
-    /// ```
-    #[inline(always)]
-    pub unsafe fn shrink_last(&mut self, buf: &'link mut [u8], used: usize, dirtied: usize) -> &'link mut [u8] {
-        debug_assert!(self.state.owns(self.storage));
-        // SAFETY: the caller supplies the complete allocation and zero-tail proof.
-        unsafe { self.state.shrink_last(buf, used, dirtied) }
+    /// Allocate an input image whose unused suffix can be reclaimed.
+    pub fn image(&mut self, size: usize) -> ArenaBuffer<'arena, 'link> {
+        self.buffer(size, true)
     }
 
-    /// Extend the latest allocation in place when its block has the room;
-    /// see `AlignArena::grow_last`.
-    ///
-    /// # Safety
-    /// `buf` must be the whole allocation from this arena, without any
-    /// outstanding borrows into the memory the returned slice would cover.
-    /// ```compile_fail,E0133
-    /// use bald_input_storage::LinkStorage;
-    /// let storage = LinkStorage::new();
-    /// storage.with_arena(|arena| {
-    ///     let (head, tail) = arena.alloc(16).split_at_mut(9);
-    ///     let grown = arena.grow_last(head, 32).unwrap();
-    ///     tail[0] = 1; // would alias grown
-    ///     let _ = grown[9];
-    /// });
-    /// ```
-    #[inline(always)]
-    pub unsafe fn grow_last(&mut self, buf: &'link mut [u8], len: usize) -> Result<&'link mut [u8], &'link mut [u8]> {
-        debug_assert!(self.state.owns(self.storage));
-        // SAFETY: the caller supplies the complete allocation and exclusive range.
-        unsafe { self.state.grow_last(buf, len) }
+    #[inline]
+    fn buffer(&mut self, size: usize, filled: bool) -> ArenaBuffer<'arena, 'link> {
+        let bytes = if filled { self.alloc_filled(size) } else { self.alloc(size) };
+        let state = self.state;
+        ArenaBuffer { state, storage: self.storage, block: state.block_id(), bytes: bytes.into(), dirtied: 0 }
+    }
+
+    /// Read a file directly into a fresh allocation. Only this constructor
+    /// knows that the bytes beyond a short read are still zero.
+    #[inline]
+    pub fn read_buffer(
+        &mut self,
+        file: &std::fs::File,
+        size: usize,
+        expected: Option<usize>,
+    ) -> std::io::Result<ArenaBuffer<'arena, 'link>> {
+        let mut buf = self.buffer(size, false);
+        let n = bald_input_io::read_expecting(file, buf.bytes(), expected)?;
+        Ok(if n == size { buf } else { buf.shrink(n, n) })
     }
 
     /// Copy bytes into a link-owned 8-byte-aligned buffer. Used for archive members,
@@ -692,24 +747,6 @@ mod tests {
     #[test]
     fn zero_sized_arena_arrays_do_not_overflow() {
         assert_eq!(arena_array_size::<()>(usize::MAX), 0);
-    }
-
-    #[test]
-    fn only_the_latest_allocation_grows_and_its_tail_is_zero() {
-        let storage = LinkStorage::new();
-        storage.with_arena(|arena| {
-            let buf = arena.alloc(13);
-            buf.fill(0xff);
-            // SAFETY: all resize inputs below are complete allocations with no
-            // tail borrows; only the first 13 bytes of buf were dirtied.
-            let buf = unsafe { arena.grow_last(buf, 100) }.expect("room in the block");
-            assert_eq!(buf.len(), 100);
-            assert!(buf[..13].iter().all(|&b| b == 0xff) && buf[13..].iter().all(|&b| b == 0));
-            let buf = unsafe { arena.shrink_last(buf, 20, 20) };
-            let next = arena.alloc(8);
-            assert!(unsafe { arena.grow_last(buf, 40) }.is_err(), "no longer the latest");
-            assert!(unsafe { arena.grow_last(next, 16) }.is_ok());
-        });
     }
 
     #[test]

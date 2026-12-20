@@ -54,26 +54,46 @@ fn store<T: Pod>(data: &mut [u8], at: usize, items: &[T]) {
     }
 }
 
+/// A mutable image whose rewrite may extend the initialized prefix.
+/// Expose each new range only when appending to it. The arena can then
+/// reclaim the unused portion of the growth bound without faulting it in.
+pub trait Image {
+    fn prefix(&mut self, len: usize) -> Option<&mut [u8]>;
+}
+impl Image for [u8] {
+    fn prefix(&mut self, len: usize) -> Option<&mut [u8]> {
+        self.get_mut(..len)
+    }
+}
+impl Image for bald_input_storage::ArenaBuffer<'_, '_> {
+    fn prefix(&mut self, len: usize) -> Option<&mut [u8]> {
+        self.prefix(len)
+    }
+}
+
 /// Append `bytes` 8-byte aligned after the image's first `len` bytes, in
 /// the room `growth_bound` reserved; returns where they start.
-fn append(out: &mut [u8], len: &mut usize, bytes: &[u8]) -> Result<usize> {
+fn append(image: &mut (impl Image + ?Sized), len: &mut usize, bytes: &[u8]) -> Result<usize> {
     let at = len.next_multiple_of(8);
     let end = at + bytes.len();
-    out.get_mut(*len..end).context("ppc64 .opd rewrite outgrew its reserved room")?.fill(0);
+    let out = image.prefix(end).context("ppc64 .opd rewrite outgrew its reserved room")?;
+    out[*len..at].fill(0);
     out[at..end].copy_from_slice(bytes);
     *len = end;
     Ok(at)
 }
 
 /// Move a section's bytes, plus `suffix`, to the end of the image.
-fn extend_section(out: &mut [u8], len: &mut usize, header: &mut Shdr, suffix: &[u8]) -> Result<()> {
+fn extend_section(image: &mut (impl Image + ?Sized), len: &mut usize, header: &mut Shdr, suffix: &[u8]) -> Result<()> {
     let (offset, size) = (header.sh_offset as usize, header.sh_size as usize);
-    let mut bytes = out
+    let mut bytes = image
+        .prefix(*len)
+        .context("truncated PPC64 image")?
         .get(offset..offset.checked_add(size).context("ppc64 .opd rewrite: a section is outside the file")?)
         .context("ppc64 .opd rewrite: a section is outside the file")?
         .to_vec();
     bytes.extend_from_slice(suffix);
-    header.sh_offset = append(out, len, &bytes)? as u64;
+    header.sh_offset = append(image, len, &bytes)? as u64;
     header.sh_size = bytes.len() as u64;
     Ok(())
 }
@@ -153,7 +173,18 @@ struct Object {
 fn prepare(out: &mut [u8], len: usize, name: &str) -> Result<usize> {
     prepare_for(out, len, name, true, false)
 }
-pub fn prepare_for(out: &mut [u8], mut len: usize, name: &str, code_aliases: bool, lld: bool) -> Result<usize> {
+pub fn prepare_for(out: &mut [u8], len: usize, name: &str, code_aliases: bool, lld: bool) -> Result<usize> {
+    prepare_image(out, len, name, code_aliases, lld)
+}
+
+pub fn prepare_image(
+    image: &mut (impl Image + ?Sized),
+    mut len: usize,
+    name: &str,
+    code_aliases: bool,
+    lld: bool,
+) -> Result<usize> {
+    let out = image.prefix(len).context("truncated PPC64 image")?;
     let mut ehdr: Ehdr = read(out, 0).context("truncated ELF header")?;
     if ehdr.e_type != ET_REL || ehdr.e_machine != bald_elf_types::EM_PPC64 {
         return Ok(len);
@@ -234,7 +265,8 @@ pub fn prepare_for(out: &mut [u8], mut len: usize, name: &str, code_aliases: boo
     // Extended symbol section indices would need their own table rewritten;
     // such an object keeps its `.opd` whole, which is only coarser.
     let xindex = object.headers.iter().any(|h| h.sh_type == SHT_SYMTAB_SHNDX);
-    let aliases = code_aliases && object.dot_entries(out, symtab, &opds, &mut len)?;
+    let aliases = code_aliases && object.dot_entries(image, symtab, &opds, &mut len)?;
+    let out = image.prefix(len).context("truncated PPC64 image")?;
     let mut split = false;
     if !xindex {
         for &opd in &opds {
@@ -253,10 +285,10 @@ pub fn prepare_for(out: &mut [u8], mut len: usize, name: &str, code_aliases: boo
     if toc == TocRewrite::Added || aliases {
         let strtab = object.headers[symtab].sh_link as usize;
         if toc == TocRewrite::Added {
-            extend_section(out, &mut len, &mut object.headers[strtab], b".TOC.\0")?;
+            extend_section(image, &mut len, &mut object.headers[strtab], b".TOC.\0")?;
         }
         let bytes: &[u8] = bytemuck::cast_slice(&object.syms);
-        let at = append(out, &mut len, bytes)?;
+        let at = append(image, &mut len, bytes)?;
         object.headers[symtab].sh_offset = at as u64;
         object.headers[symtab].sh_size = bytes.len() as u64;
         // An extended-index table has a word per symbol: one more.
@@ -264,7 +296,7 @@ pub fn prepare_for(out: &mut [u8], mut len: usize, name: &str, code_aliases: boo
             object.headers.iter().position(|h| h.sh_type == SHT_SYMTAB_SHNDX && h.sh_link as usize == symtab)
         {
             let extra = vec![0; 4 * (object.syms.len() - original_symbols)];
-            extend_section(out, &mut len, &mut object.headers[shndx], &extra)?;
+            extend_section(image, &mut len, &mut object.headers[shndx], &extra)?;
         }
     } else {
         store(out, object.headers[symtab].sh_offset as usize, &object.syms);
@@ -274,12 +306,12 @@ pub fn prepare_for(out: &mut [u8], mut len: usize, name: &str, code_aliases: boo
     if ehdr.e_shnum == 0 {
         headers[0].sh_size = headers.len() as u64;
     }
-    let at = append(out, &mut len, bytemuck::cast_slice(&headers))?;
+    let at = append(image, &mut len, bytemuck::cast_slice(&headers))?;
     ehdr.e_shoff = at as u64;
     if ehdr.e_shnum != 0 {
         ehdr.e_shnum = headers.len() as u16;
     }
-    out[..size_of::<Ehdr>()].copy_from_slice(bytemuck::bytes_of(&ehdr));
+    image.prefix(size_of::<Ehdr>()).context("truncated ELF header")?.copy_from_slice(bytemuck::bytes_of(&ehdr));
     Ok(len)
 }
 
@@ -288,10 +320,17 @@ impl Object {
     /// Preserve the descriptor binding for cross-object calls, but keep these
     /// implementation aliases hidden: only the descriptor is a public ABI symbol.
     /// Explicit code entries retain their original visibility.
-    fn dot_entries(&mut self, out: &mut [u8], symtab: usize, opds: &[usize], len: &mut usize) -> Result<bool> {
+    fn dot_entries(
+        &mut self,
+        image: &mut (impl Image + ?Sized),
+        symtab: usize,
+        opds: &[usize],
+        len: &mut usize,
+    ) -> Result<bool> {
         if opds.is_empty() {
             return Ok(false);
         }
+        let out = image.prefix(*len).context("truncated PPC64 image")?;
         let strings = self.headers[symtab].sh_link as usize;
         let base = self.headers[strings].sh_offset as usize;
         let existing: std::collections::HashSet<&[u8]> = self
@@ -346,7 +385,7 @@ impl Object {
         if aliases.is_empty() {
             return Ok(false);
         }
-        extend_section(out, len, &mut self.headers[strings], &suffix)?;
+        extend_section(image, len, &mut self.headers[strings], &suffix)?;
         self.syms.extend(aliases);
         Ok(true)
     }
@@ -838,14 +877,14 @@ mod tests {
 
     #[test]
     fn an_out_of_file_section_is_an_error_when_moved() {
-        let mut out = vec![0u8; 64];
+        let mut out = [0u8; 64];
         let mut len = 32;
         let mut header = header(0, SHT_SYMTAB_SHNDX, 0, (0, 0), 0, 0);
         header.sh_offset = 0xffff_ffff_0000_0000;
-        assert!(extend_section(&mut out, &mut len, &mut header, &[0; 4]).is_err());
+        assert!(extend_section(&mut out[..], &mut len, &mut header, &[0; 4]).is_err());
         header.sh_offset = u64::MAX;
         header.sh_size = 2;
-        assert!(extend_section(&mut out, &mut len, &mut header, &[0; 4]).is_err());
+        assert!(extend_section(&mut out[..], &mut len, &mut header, &[0; 4]).is_err());
     }
 
     #[test]
