@@ -114,7 +114,8 @@ theorem total {flag flag' coldJumps s} (made : build x l lld len js = some b)
     have lit : s.kind = .literal := by simpa [key] using ((Bool.and_eq_true _ _).mp ordinary).2
     exact .inl ⟨key,lit,copied made first live lit,copied other second live lit⟩
   | some k =>
-    have here := List.all_eq_true.mp (List.all_eq_true.mp checks.1 s live) k (by simp [key])
+    have direct := (Bool.and_eq_true _ _).mp (List.all_eq_true.mp checks.1 s live)
+    have here := List.all_eq_true.mp direct.2 k (by simp [key])
     cases win : oracle x.job.source.input k with
     | none => simp [win] at here
     | some d =>

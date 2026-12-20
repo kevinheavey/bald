@@ -136,6 +136,8 @@ def code : Kind → Std.U32
   | .abs32 => 10#u32
   | .signed32 => 11#u32
   | .pc64 => 24#u32
+  | .size32 => 32#u32
+  | .size64 => 33#u32
   | .literal => 0#u32
 
 theorem castPos (p : Std.U64) (fits : p.val ≤ Std.Usize.max) :
@@ -150,7 +152,8 @@ theorem castPos (p : Std.U64) (fits : p.val ≤ Std.Usize.max) :
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
-theorem writer (k : Kind) (other : k ≠ .literal) (loc : Nat) (s : Buffer) (base off : Std.U64)
+theorem writer (k : Kind) (other : k ≠ .literal) (addr : k.isSize = false)
+    (loc : Nat) (s : Buffer) (base off : Std.U64)
     (exec : Bool) (a : Std.I64) (t : Target) (c : Context) (weak : t.weak_undefined = false)
     (plain : t.import = none) (fixed : c.pie = false) (host : off.val ≤ Std.Usize.max) :
     bald_elf_replace_reloc.apply s base exec (code k, off, a) t c ⦃ r =>

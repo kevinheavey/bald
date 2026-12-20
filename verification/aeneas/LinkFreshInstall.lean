@@ -77,6 +77,42 @@ theorem absolute_eq (s : Buffer) (i : Std.Usize) (x : Std.I64) (loc : Nat) (z : 
       exact signed32 z
     · exact room
 
+/-- The 32-bit SIZE arm calls check_word32 even in unsigned mode. -/
+def size32 (s : Buffer) (i : Std.Usize) (x : Std.I64) : Result (Option Buffer) := do
+  let r ← check_word32 x false
+  match r with
+  | .Err _ => ok none
+  | .Ok _ => put32 s i (IScalar.hcast .U32 x)
+
+theorem size32_eq (s : Buffer) (i : Std.Usize) (x : Std.I64) (loc : Nat) (z : Int)
+    (val : x.val = signed64 z) (room : i.val + 4 ≤ s.val.length) :
+    transfer s loc i.val (LinkRepair.Extracted.emit loc i.val s.val.length 4
+      (LinkRepair.Mir.fitsUnsigned z) z) (size32 s i x) := by
+  rw [size32,check _ _ val false,bind_ok]
+  cases fit : LinkRepair.Mir.fitsUnsigned z
+  · simp [LinkRepair.Extracted.emit,transfer]
+  · apply put32_eq
+    · simp [val]
+      exact signed32 z
+    · exact room
+
+def size64 (s : Buffer) (i : Std.Usize) (sz : Std.U64) (a : Std.I64) : Result (Option Buffer) := do
+  let v ← core.num.U64.wrapping_add_signed sz a
+  let t ← write64_at_off s i v
+  ok (some t)
+
+theorem size64_eq (s : Buffer) (i : Std.Usize) (sz : Std.U64) (a : Std.I64) (loc : Nat)
+    (room : i.val + 8 ≤ s.val.length) :
+    transfer s loc i.val (LinkRepair.Extracted.emit loc i.val s.val.length 8 true
+      (((sz.val : Int) + a.val) % modulus)) (size64 s i sz a) := by
+  let y := core.num.U64.wrapping_add sz (IScalar.hcast .U64 a)
+  have bits : y.val = ((((sz.val : Int) + a.val) % modulus) % (256^8 : Int)).toNat := by
+    simp [y,modulus,Std.U64.size,Std.U64.numBits]
+    omega
+  obtain ⟨t,run,post⟩ := returns (wide s i y room)
+  rw [size64,core.num.U64.wrapping_add_signed,bind_ok,run]
+  simp [LinkRepair.Extracted.emit,room,transfer,post,Relr.FileHistory.word,Relr.order,bits,Relr.octets]
+
 def relative32 (s : Buffer) (i : Std.Usize) (symbol : Std.U64) (a : Std.I64)
     (base off : Std.U64) : Result (Option Buffer) := do
   let rel ← pc32_value (UScalar.hcast .I64 symbol) a

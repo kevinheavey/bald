@@ -111,7 +111,7 @@ theorem Accepted.references (h : Accepted j o) {a p : Site} {d : Defn}
     Relr.value (Relr.Store.read o.image.bytes
       (place o.layout (oracle j.source.input) p).file 8) = target o.layout d := by
   rw [call_ok h.2.2.1 (h.field ma) ka aa, pointer_ok h.2.2.1 (h.field mp) kp ap]
-  simp [place, wa, wp]
+  rcases ka with pc | pc <;> simp [place, wa, wp, targetFor, Kind.isSize, pc, kp]
 
 def aliases (ps : List Piece) (x : Piece) : Bool :=
   ps.any fun y => y.base.id != x.base.id && decide (y.base.address = x.base.address)

@@ -21,10 +21,10 @@ def run (kind : Kind) (loc len base offset symbol : Nat) (addend : Int) : Option
       some (Relr.FileHistory.word width be (loc + offset) (x % (256 ^ width : Int)).toNat)
     else none
   match kind with
-  | .abs64 => emit 8 false true absolute
+  | .abs64 | .size64 => emit 8 false true absolute
   | .pc32 => emit 4 false (fitsSigned sap) sap
   | .plt32 => emit 4 false (fitsSigned sap) sap
-  | .abs32 => emit 4 false (fitsUnsigned word) word
+  | .abs32 | .size32 => emit 4 false (fitsUnsigned word) word
   | .signed32 => emit 4 false (fitsSigned word) word
   | .pc64 => emit 8 false true sap
   | .literal => none

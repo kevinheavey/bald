@@ -80,6 +80,13 @@ explicit placement witness, independently of symbol table recovery.
   in each gap, and zero in BSS. A mixed, unaligned data fixture
   changes every byte separately and checks overlapping and out-of-bounds
   relocation requests.
+* [size_bytes](../verification/LinkReferenceRuntime.lean) identifies the
+  little-endian encoding of the winner's declared size plus the addend.
+  `same_size_bytes` proves that these fields agree across placements,
+  even if every address changes. [classify_exact](../verification/LinkObjects.lean)
+  relates the history checker's separate SIZE records to the same
+  decoded sites. [repair_size](../verification/LinkDemandObjects.lean)
+  recovers the same field from a history snapshot in GNU mode.
 * [kept_sibling](../verification/LinkPlan.lean) proves that reaching
   one member of a surviving COMDAT group retains all its selected
   siblings. [path_iff](../verification/LinkResolveTargets.lean) characterizes
@@ -130,9 +137,10 @@ connect that result to two freshly generated Rust functions.
 
 One archive extraction trace suffices for all those uses. The Lean
 composition supplies the loop, table access and arguments. It assumes
-the table gives the corresponding address for each candidate, with
+the table supplies the address or declared size for each candidate, with
 defined non-import targets, strict ordinary binding, no weak tie
-reordering and PIE disabled. The selector's displacement callback
+reordering and PIE disabled. SIZE32 uses the GNU unsigned range
+check. The selector's displacement callback
 returns success. The theorem leaves extraction in the Lean model and
 does not cover callback side effects or filesystem publication. The
 separate `relocate` theorem also covers missing symbols, duplicate
@@ -151,14 +159,17 @@ theorems in that module also identify the bytes at the loaded address.
   [basic::apply](../crates/bald-output-apply-x86-64/src/basic.rs).
   It checks the relocation code, the arguments to each operation,
   the store and the successful return flag. Lean's kernel evaluates
-  the paths for all six codes with zero and nonzero symbol values.
+  the paths for all eight codes with zero and nonzero symbol values.
+  For SIZE, this includes the file, section and symbol arguments to
+  `size_in_place` and both generated addition closures. The lookup is
+  assumed to return the winning definition's size.
 * [LinkFreshStore](../verification/aeneas/LinkFreshStore.lean) proves
   the functional translations of the width table, bounds check, signed
   range checks, PC-relative calculation and 32- and 64-bit writes.
   [LinkFreshInstall](../verification/aeneas/LinkFreshInstall.lean)
   composes them with the casts and unsigned comparison in the graph.
   [Negative controls](../verification/aeneas/LinkFreshMutations.lean)
-  change ten operands and reverse four branches in memory.
+  change 18 operands and reverse five branches in memory.
 
 Nested borrows in the full dispatcher prevent a direct functional
 translation. The projection interprets its successful static paths.
@@ -176,7 +187,7 @@ nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 `.bss` NOBITS and dotted subsections, local and section-symbol references,
 default-visible global and weak references,
 COMDAT, optional section GC, and x86-64 RELA types 64, PC32, PLT32,
-PC64, 32 and 32S. It requires a defined `_start`, resolved live
+PC64, 32, 32S, SIZE32 and SIZE64. It requires a defined `_start`, resolved live
 references, alignment dividing 4096 and an ELF program table fitting
 in 65536 bytes. The optional archive uses the checked
 [GNU index reader](../verification/LinkAr.lean).

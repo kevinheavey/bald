@@ -72,9 +72,18 @@ def Described (p : Attempt) (promotions : List Nat) (k : Nat) (old now : Option 
   k ∈ promotions ∨ old = now ∨
     ∃ r ∈ p.defs, r.key = k ∧ old = some r.pin.address ∧ now = some r.entry.1
 
-def Represents (e : Edit) (p : Attempt) (promotions : List Nat) (k : Nat) :=
-  (k ∈ e.force → k ∈ promotions) ∧ Described p promotions k
-    (address e.prior e.before k) (address e.next e.after k)
+/-- A selected SIZE use observes the published byte count. The old
+lookup can miss, in which case the final check must revisit the name. -/
+def SizeDescribed (p : Attempt) (promotions : List Nat) (k : Nat) (old now : Option Nat) :=
+  k ∈ promotions ∨ old = now ∨
+    ∃ r ∈ p.defs, r.key = k ∧ p.flag = true ∧
+      (∀ n, p.previous k = some n → old = some n) ∧ now = some r.size
+
+def Represents (e : Edit) (p : Attempt) (promotions : List Nat) (kind : LinkLayout.Kind) (k : Nat) :=
+  (k ∈ e.force → k ∈ promotions) ∧
+  if kind.isSize then SizeDescribed p promotions k
+    ((oracle e.prior.input k).map Defn.size) ((oracle e.next.input k).map Defn.size)
+  else Described p promotions k (address e.prior e.before k) (address e.next e.after k)
 
 open LinkAdoption
 variable {e : Edit} {d : Index} {c : Env} {o : Objects} {rs : List Round} {t : LinkAdoption.State}
@@ -116,7 +125,7 @@ theorem left_site (accepted : Accepted d c o rs p t)
 
 theorem coverage (accepted : Accepted d c o rs p t)
     (fixed : FixedInputs e o) (ix : indexed e d.objects)
-    (model : ∀ a ∈ liveSites e.next, ∀ k ∈ a.key.toList, Represents e p t.promotions k) :
+    (model : ∀ a ∈ liveSites e.next, ∀ k ∈ a.key.toList, Represents e p t.promotions a.kind k) :
     coversFields e t.whole := by
   apply List.all_eq_true.mpr
   intro a mem
@@ -126,11 +135,18 @@ theorem coverage (accepted : Accepted d c o rs p t)
   right
   obtain ⟨old,base,unseenKey⟩ := left_site accepted fixed ix mem skip
   have still : ∀ k ∈ a.key.toList, k ∉ e.force ∧
-      address e.prior e.before k = address e.next e.after k := by
+      (oracle e.prior.input k).map (targetFor e.before a.kind) =
+        (oracle e.next.input k).map (targetFor e.after a.kind) := by
     intro k key
     obtain ⟨notSeen,noPromo⟩ := unseenKey k key
     obtain ⟨forced,desc⟩ := model a mem k key
-    exact ⟨fun h => noPromo (forced h),unchanged accepted.done notSeen noPromo desc⟩
+    refine ⟨fun h => noPromo (forced h),?_⟩
+    cases test : a.kind.isSize <;> simp only [targetFor,test,Bool.false_eq_true,
+      ite_false,ite_true] at desc ⊢
+    · exact unchanged accepted.done notSeen noPromo desc
+    · rcases desc.resolve_left noPromo with same | ⟨r,row,rfl,flag,before,after⟩
+      · exact same
+      · exact (before _ ((stable accepted.done row notSeen).2 flag)).trans after.symm
   refine ⟨old,?_,fun k key => (still k key).1⟩
   unfold place
   rw [base]
@@ -138,7 +154,6 @@ theorem coverage (accepted : Accepted d c o rs p t)
   | none => rfl
   | some k =>
     have same := (still k (by simp [key])).2
-    unfold LinkClosure.address at same
     simp only [Option.bind,same]
 
 end LinkDemand
@@ -152,7 +167,7 @@ forwarding transition when the corresponding forced names were promoted. -/
 theorem endpoint {e : Edit} {d : Index} {old now : Image}
     {c o rs p t} (accepted : Accepted d c o rs p t)
     (fixed : FixedInputs e o) (ix : indexed e d.objects)
-    (model : ∀ a ∈ liveSites e.next, ∀ k ∈ a.key.toList, Represents e p t.promotions k)
+    (model : ∀ a ∈ liveSites e.next, ∀ k ∈ a.key.toList, Represents e p t.promotions a.kind k)
     (prior : Prior e old) (current : Valid now) :
     let selected := writes (skipFields e t.whole) now.fields
     LinkRepair.repairs old now.size now.fields =

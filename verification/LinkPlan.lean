@@ -140,10 +140,14 @@ def atId (l : Layout) (id : Nat) : Base :=
 
 def target (l : Layout) (d : Defn) := (atId l d.sectionId).address + d.value
 
+/-- SIZE uses the byte count of the same winner that would supply an address. -/
+def targetFor (l : Layout) (k : Kind) : Defn → Nat :=
+  if k.isSize then Defn.size else target l
+
 def place (l : Layout) (r : Resolve) (a : Site) : Field :=
   let b := atId l a.owner
   ⟨a.kind, b.file + a.offset, b.address + a.offset,
-    ((a.key.bind r).map (target l)).getD 0, a.addend⟩
+    ((a.key.bind r).map (targetFor l a.kind)).getD 0, a.addend⟩
 
 def sites (s : Source) (r : Resolve) := (kept s r).flatMap Block.sites
 

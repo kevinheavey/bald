@@ -14,25 +14,27 @@ set_option maxHeartbeats 4000000
 
 /-- Project a successful static store. Redirected PC references and
 dynamic words are excluded by this interpretation of the graph. -/
-def project (k : Kind) (s : Buffer) (i : Std.Usize) (base off symbol : Std.U64)
+def project (k : Kind) (s : Buffer) (i : Std.Usize) (base off : Std.U64) (t : bald_elf_replace_reloc.Target)
     (a : Std.I64) : Result (Option Buffer) := do
   let fits ← field_fits s i (code k)
   if fits then
-    match Control.recover Control.caller Control.basic (code k).val (symbol.val == 0) with
-    | some .pc32 => relative32 s i symbol a base off
-    | some .abs64 => put64 s i (word symbol a)
-    | some .pc64 => put64 s i (pc symbol a base off)
-    | some .signed => absolute s i (word symbol a) true
-    | some .unsigned => absolute s i (word symbol a) false
+    match Control.recover Control.caller Control.basic (code k).val (t.address.val == 0) with
+    | some .pc32 => relative32 s i t.address a base off
+    | some .abs64 => put64 s i (word t.address a)
+    | some .pc64 => put64 s i (pc t.address a base off)
+    | some .signed => absolute s i (word t.address a) true
+    | some .unsigned => absolute s i (word t.address a) false
+    | some .size32 => size32 s i (word t.size a)
+    | some .size64 => size64 s i t.size a
     | none => ok none
   else ok none
 
 theorem writer (k : Kind) (ordinary : k ≠ .literal) (loc : Nat) (s : Buffer)
-    (i : Std.Usize) (base off symbol : Std.U64) (a : Std.I64)
+    (i : Std.Usize) (base off : Std.U64) (t : bald_elf_replace_reloc.Target) (a : Std.I64)
     (idx : i.val = off.val) (small : s.val.length + 8 ≤ Std.Usize.max) :
     transfer s loc off.val
-      (LinkRepair.Mir.run k loc s.val.length base.val off.val symbol.val a.val)
-      (project k s i base off symbol a) := by
+      (LinkRepair.Mir.run k loc s.val.length base.val off.val (operandValue k t).val a.val)
+      (project k s i base off t a) := by
   have route : (code k).val = Control.route k := by cases k <;> rfl
   obtain ⟨b,checked,hb⟩ := returns (bounds k ordinary s i small)
   rw [project,checked,bind_ok,hb,route,Control.paths _ _ ordinary]
@@ -41,23 +43,31 @@ theorem writer (k : Kind) (ordinary : k ≠ .literal) (loc : Nat) (s : Buffer)
     cases k with
     | literal => contradiction
     | pc32 | plt32 =>
-      have h := relative_eq s i symbol a base off loc room
+      have h := relative_eq s i t.address a base off loc room
       rw [idx] at h
       exact h
     | abs64 =>
-      have h := put64_eq s i _ loc _ (wordEq symbol a) room
+      have h := put64_eq s i _ loc _ (wordEq t.address a) room
       rw [idx] at h
       exact h
     | pc64 =>
-      have h := put64_eq s i _ loc _ (pcEq symbol a base off) room
+      have h := put64_eq s i _ loc _ (pcEq t.address a base off) room
       rw [idx] at h
       exact h
     | abs32 =>
-      have h := absolute_eq s i _ loc _ false (wordEq symbol a) room
+      have h := absolute_eq s i _ loc _ false (wordEq t.address a) room
+      rw [idx] at h
+      exact h
+    | size32 =>
+      have h := size32_eq s i _ loc _ (wordEq t.size a) room
+      rw [idx] at h
+      exact h
+    | size64 =>
+      have h := size64_eq s i t.size a loc room
       rw [idx] at h
       exact h
     | signed32 =>
-      have h := absolute_eq s i _ loc _ true (wordEq symbol a) room
+      have h := absolute_eq s i _ loc _ true (wordEq t.address a) room
       rw [idx] at h
       exact h
   · rw [decide_eq_false room,ite_eq_right (by decide)]
@@ -68,7 +78,7 @@ theorem writer (k : Kind) (ordinary : k ≠ .literal) (loc : Nat) (s : Buffer)
       simp [LinkRepair.Mir.run,transfer,Nat.not_le.mpr room]
 
 /-- The same strict binding loop as in the replacement proof, passing the
-address of the final definition to the fresh relocation handler. -/
+table row of the final definition to the fresh relocation handler. -/
 def execute (p : Inputs) (ds : List Defn) (u : Use) (i : Std.Usize) :
     Result (Resolution (Option Buffer)) := do
   let (collision,g) ← fold p ds (false,start p.initial)
@@ -76,23 +86,24 @@ def execute (p : Inputs) (ds : List Defn) (u : Use) (i : Std.Usize) :
   else if g.rank.val = 0 then ok .missing
   else match g.def with
     | .Section id => do
-      let out ← project u.kind u.buffer i u.base u.offset (u.target id).address u.addend
+      let out ← project u.kind u.buffer i u.base u.offset (u.target id) u.addend
       ok (.resolved out)
     | _ => ok .missing
 
 /-- Both executions return the same slice, including all bytes outside
 the field. Its starting contents, even inside the field, are arbitrary. -/
-theorem same_buffer (p : Inputs) (ds : List Defn) (u : Use) (address : Defn → Nat)
+theorem same_buffer (p : Inputs) (ds : List Defn) (u : Use) (value : Defn → Nat)
     (ordinary : u.kind ≠ .literal) (fixed : u.context.pie = false)
+    (mode : u.kind = .size32 → u.context.lld = false)
     (i : Std.Usize) (idx : i.val = u.offset.val) (small : u.buffer.val.length + 8 ≤ Std.Usize.max)
     (table : ∀ d ∈ ds, let t := u.target (p.symbol d)
-      t.weak_undefined = false ∧ t.import = none ∧ t.address.val = address d)
-    {w : Relr.Store.Write} (store : u.operand.relocate ds address = .resolved (some w)) :
+      t.weak_undefined = false ∧ t.import = none ∧ (operandValue u.kind t).val = value d)
+    {w : Relr.Store.Write} (store : u.operand.relocate ds value = .resolved (some w)) :
     ∃ t, execute p ds u i = ok (.resolved (some t)) ∧
       Extracted.execute p ds u = ok (.resolved (.Ok none,t)) ∧
       t.val.map UScalar.val = (u.buffer.val.take i.val).map UScalar.val ++ w.bytes ++
         (u.buffer.val.drop (i.val + w.bytes.length)).map UScalar.val := by
-  obtain ⟨r,run,post⟩ := relocate p ds u address ordinary fixed
+  obtain ⟨r,run,post⟩ := relocate p ds u value ordinary fixed mode
     (by rw [← idx,Std.Usize.max,Std.Usize.numBits]; have h := i.hmax; omega) table
   rw [store] at post
   cases r with
@@ -108,15 +119,15 @@ theorem same_buffer (p : Inputs) (ds : List Defn) (u : Use) (address : Defn → 
     | none => rw [win] at store; contradiction
     | some d =>
       rw [win] at store
-      have encoded : u.operand.encode (address d) = some w := by injection store
+      have encoded : u.operand.encode (value d) = some w := by injection store
       have addr := (table d (selected_member win)).2.2
-      let sym := (u.target (p.symbol d)).address
+      let sym := u.target (p.symbol d)
       have writes := writer _ ordinary u.file u.buffer i u.base u.offset sym u.addend idx small
       rw [addr] at writes
-      have mir := Operand.writer u.operand ordinary (address d)
+      have mir := Operand.writer u.operand ordinary (value d)
       rw [encoded] at mir
       change LinkRepair.Mir.run u.kind u.file u.buffer.val.length u.base.val
-        u.offset.val (address d) u.addend.val = some w at mir
+        u.offset.val (value d) u.addend.val = some w at mir
       rw [mir] at writes
       obtain ⟨t,act,_,frame⟩ := writes
       have same : t = reply.2 := (Slice.eq_iff ..).mpr
@@ -133,9 +144,10 @@ def SiteAgrees (b : ByteArray) (l : Layout) (os : List Object)
     (a : Site) (k : Nat) (part : Part) : Prop :=
   ∀ (p : Inputs) (u : Use),
     u.operand = operand l part.size a → u.context.pie = false →
+    (u.kind = .size32 → u.context.lld = false) →
     u.buffer.val.length + 8 ≤ Std.Usize.max →
     (∀ d ∈ ordered os k, let t := u.target (p.symbol d)
-      t.weak_undefined = false ∧ t.import = none ∧ t.address.val = target l d) →
+      t.weak_undefined = false ∧ t.import = none ∧ (operandValue u.kind t).val = targetFor l a.kind d) →
     ∃ (i : Std.Usize) (bytes : List Nat) (t : Buffer),
       i.val = a.offset ∧
       execute p (ordered os k) u i = ok (.resolved (some t)) ∧
@@ -157,7 +169,7 @@ theorem image_agrees {j : Job} {l : Layout} {b : ByteArray} (ok : Implements j l
   intro a k live named
   obtain ⟨ordinary,part,m,id,fit,w,store,_,width,read⟩ := relocation ok scope trace live named
   refine ⟨part,m,id,?_⟩
-  intro p u args fixed small table
+  intro p u args fixed mode small table
   have kind : u.kind = a.kind := congrArg Operand.kind args
   have off : u.offset.val = a.offset := congrArg Operand.offset args
   have host : u.offset.val ≤ Std.Usize.max := by
@@ -167,8 +179,8 @@ theorem image_agrees {j : Job} {l : Layout} {b : ByteArray} (ok : Implements j l
     exact Nat.le_trans (Nat.le_add_right ..) fit
   obtain ⟨i,_,idx⟩ := castPos u.offset host
   rw [← args] at store
-  obtain ⟨t,fresh,repair,frame⟩ := same_buffer p (ordered os k) u (target l)
-    (by rw [kind];exact ordinary) fixed i idx small table store
+  obtain ⟨t,fresh,repair,frame⟩ := same_buffer p (ordered os k) u (targetFor l a.kind)
+    (by rw [kind];exact ordinary) fixed mode i idx small table store
   rw [idx,off] at frame
   exact ⟨i,w.bytes,t,idx.trans off,fresh,repair,width,read,frame⟩
 

@@ -291,7 +291,7 @@ repair() {
     fi
     for m in "${modules[@]}"; do compile "$m.lean"; done | tee repair.log
     local thm
-    for thm in writer size_writer; do
+    for thm in writer size_writer writer_all; do
         grep -Fxq "'LinkRepair.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" repair.log
     done
 }
@@ -317,6 +317,9 @@ fresh_check() (
     "$aeneas" -backend lean -lean-control -dest . \
         -control-data applyBasic -control-function applyBasic=bald_output_apply_x86_64::basic::apply \
         -control-data applyX86 -control-function applyX86=bald_output_apply_x86_64::apply \
+        -control-data size32 -control-function 'size32=*bald_output_apply_x86_64::basic::apply::{closure#3}*::call_once' \
+        -control-data size64 -control-function 'size64=*bald_output_apply_x86_64::basic::apply::{closure#4}*::call_once' \
+        -control-data getSize -control-function 'getSize=bald_output_apply_x86_64::basic::size' \
         fresh_apply.ullbc
     frontend --no-code-duplication --start-from crate::write32_at_off --start-from crate::write64_at_off \
         --start-from crate::pc32_value --start-from crate::check_i32 --start-from crate::check_word32 \

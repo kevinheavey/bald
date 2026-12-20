@@ -14,6 +14,7 @@ private def included (n : Name) : Bool :=
 run_cmd do
   let env ← Lean.getEnv
   for k in [``LinkReaders.exact_users, ``LinkDemand.coverage, ``LinkDemand.equivalent,
+      ``LinkDemand.Elf.repair_size, ``LinkDemand.Elf.build_direct,
       ``LinkDemand.per_site, ``LinkDemand.must_revisit,
       ``LinkDemand.Planner.successful, ``LinkDemand.Planner.sound,
       ``LinkDemand.no_stale, ``LinkDemand.commits_resize, ``LinkDemand.Elf.cold_history,

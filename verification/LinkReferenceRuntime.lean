@@ -105,4 +105,28 @@ theorem link_loaded {r : Request} (built : link r = .ok b) :
   obtain ⟨job,parsed,ok⟩ := linked built
   exact ⟨job,parsed,fun _ m => (loaded ok (supported parsed) m).2⟩
 
+/-- The loader sees Z+A for the resolved symbol, independently of
+section address, placement and the capacity of an incremental slot. -/
+theorem size_bytes (ok : Implements j l b) (scope : Supported j)
+    {a : Site} {k : Nat} (live : a ∈ sites j.source (oracle j.source.input))
+    (named : a.key = some k) (kind : a.kind.isSize) :
+    let n := ((LinkResolve.lookup j.source.input k).map LinkResolve.Defn.size).getD 0
+    memory b ((atId l a.owner).address + a.offset) a.kind.form.width =
+      (Relr.octets a.kind.form.width (a.kind.form.bits ((n : Int) + a.addend))).map some := by
+  have same := (loaded ok scope live).2
+  have test : a.kind = .size32 ∨ a.kind = .size64 := by
+    cases h : a.kind <;> simp [h,Kind.isSize] at kind ⊢
+  rw [lookup_oracle]
+  rcases test with h | h <;>
+    simpa [place,named,targetFor,h,Kind.isSize,Field.width,Field.write,Field.expression,
+      Field.base,Relr.FileHistory.word,Relr.order] using same
+
+theorem same_size_bytes {other : ByteArray} {m : Layout} (left : Implements j l b)
+    (right : Implements j m other) (scope : Supported j)
+    {a : Site} {k : Nat} (live : a ∈ sites j.source (oracle j.source.input))
+    (named : a.key = some k) (kind : a.kind.isSize) :
+    memory b ((atId l a.owner).address + a.offset) a.kind.form.width =
+      memory other ((atId m a.owner).address + a.offset) a.kind.form.width :=
+  (size_bytes left scope live named kind).trans (size_bytes right scope live named kind).symm
+
 end LinkReference

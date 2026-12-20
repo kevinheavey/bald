@@ -17,6 +17,10 @@ structure Body where
 def caller : Body := ⟨fn_applyX86,data_fn_applyX86⟩
 def basic : Body := ⟨fn_applyBasic,data_fn_applyBasic⟩
 
+def sizeLookup : Body := ⟨fn_getSize,data_fn_getSize⟩
+def narrowSize : Body := ⟨fn_size32,data_fn_size32⟩
+def wideSize : Body := ⟨fn_size64,data_fn_size64⟩
+
 def block (f : Body) (i : Nat) : Option Block := f.program[i]?.join
 
 private def destination := "&two-phase-mut (*_1) with_metadata(read _1.metadata)"
@@ -69,8 +73,49 @@ def dispatch (f g : Body) (rtype : String) : Option Nat := do
   let (_,start) ← branches.find? fun (label,_) => tag == label ++ " {  }"
   return start
 
+/-- Flatten only straight-line code that returns normally. -/
+private def straight (f : Body) : Nat → Nat → Option (List Write)
+  | 0,_ => none
+  | fuel+1,pc => do
+    let row ← f.data.row? pc
+    match (← block f pc).exit with
+    | .ret => return row
+    | .jump q => return row ++ (← straight f fuel q)
+    | _ => none
+
+/-- Trace the section, file and symbol index into size_in_place. The
+lookup itself is the boundary with the caller's size table. -/
+def lookupArgs (f : Body) : Option Unit := do
+  let [⟨sec,.use (.copy "(*_1.job).section" .other)⟩,
+       ⟨idx,.call "bald_input_types::{bald_input_types::InputSectionId}::section" a⟩,
+       ⟨src,.use (.copy "(*_1.job).section" .other)⟩,
+       ⟨file,.call "bald_input_types::{bald_input_types::InputSectionId}::file" b⟩,
+       ⟨sym,.use (.copy "_1.sym_idx" .usize)⟩,
+       ⟨id,.call "bald_input_types::{bald_input_types::SymbolId}::from_usize_unchecked" c⟩,
+       ⟨key,.call "bald_input_types::{bald_input_types::InputSymbolId}::new" d⟩,
+       ⟨layout,.other "&(*_1.layout)"⟩,⟨obj,.other "&(*_1.obj)"⟩,⟨res,.other "&(*_1.resolution)"⟩,
+       ⟨i,.use (.copy ix .other)⟩,⟨k,.use (.copy ref .other)⟩,
+       ⟨"_0",.call "bald_output_apply_types::{bald_output_apply_types::RelocationLayout<'a, 'link>}::size_in_place" args⟩]
+    ← straight f 8 0 | none
+  guard (a == [.move sec .other] && b == [.move src .other] && c == [.move sym .usize])
+  guard (d == [.move file .other,.move id .other] && ix == idx && ref == key)
+  guard (args == [.move layout .other,.move obj .other,.move res .other,.move i .other,.move k .other])
+
+/-- The two closures passed to map_or cast and add in different orders. -/
+def addSize (f : Body) (wide : Bool) : Option Unit := do
+  let ⟨x,.use (.move "_2.0" .u64)⟩ :: ⟨y,.use (.copy fromX .u64)⟩ :: rest ← straight f 3 0 | none
+  guard (x == fromX)
+  if wide then
+    let [⟨a,.use (.copy "(*_1._0)" .i64)⟩,
+      ⟨"_0",.call "core::num::{u64}::wrapping_add_signed" args⟩] := rest | none
+    guard (args == [.move y .u64,.move a .i64])
+  else
+    let [⟨z,.cast .i64 (.move fromY .u64)⟩,⟨a,.use (.copy "(*_1._0)" .i64)⟩,
+      ⟨"_0",.call "core::num::{i64}::wrapping_add" args⟩] := rest | none
+    guard (fromY == y && args == [.move z .i64,.move a .i64])
+
 inductive Store where
-  | abs64 | pc64 | unsigned | signed | pc32
+  | abs64 | pc64 | unsigned | signed | pc32 | size32 | size64
   deriving Repr, DecidableEq
 
 /- The two absolute paths choose the normal word. The successful
@@ -80,14 +125,15 @@ and nonzero cases follow different branches before they converge. -/
 private inductive V where
   | symbol | addend | place | offset | input | layout | noDynamic | aux
   | job | obj | resolution | symIdx | globals | file | section | fileIdx | first | outsecs | row
+  | whole | size | lld | zero64 | closure32 | closure64 | sum32 | sum64 | sizeBits
   | zero | maximum | plus | relative | unsignedSum | unsignedPc | low
   | destination | checked | pc | pcBits | flag (b : Bool)
-  | range (signed : Bool) | put (v : Store) | done
+  | sizeCheck | sizeRange | range (signed : Bool) | put (v : Store) | done
   deriving Repr, DecidableEq
 
 private abbrev Env := List (String × V)
 private def initial : Env :=
-  [("_2.symbol",.symbol),("_2.addend",.addend),("_2.place",.place),
+  [("_2",.whole),("_2.symbol",.symbol),("_2.addend",.addend),("_2.place",.place),
    ("_2.off",.offset),("_2.rtype",.input),("_2.layout",.layout),
    ("_2.shared_dyn",.noDynamic),("_2.branch_routes",.noDynamic),
    ("_2.job",.job),("_2.obj",.obj),("_2.resolution",.resolution),("_2.sym_idx",.symIdx),
@@ -98,13 +144,22 @@ private def arg (e : Env) (a : Arg) : Option V := do
   | .copy p _ | .move p _ =>
     if p == "(*_7).shared" || p == "(*_7).lld" then
       guard (e.lookup "_7" == some .layout)
-      return .flag false
+      return if p == "(*_7).lld" then .lld else .flag false
     e.lookup p
   | .int .i64 0 => return .zero
+  | .int .u64 0 => return .zero64
   | _ => none
 
 private def invoke (f : String) (xs : List V) : Option V :=
   match f,xs with
+  | "bald_output_apply_x86_64::basic::size", [.whole] => do
+    lookupArgs sizeLookup
+    return .size
+  | "core::option::{core::option::Option<T>}::map_or", [.size,.zero,.closure32] => some .sum32
+  | "core::option::{core::option::Option<T>}::map_or", [.size,.zero64,.closure64] => some .sum64
+  | "bald_output_apply_util::check_word32", [.sum32,.lld] => some .sizeCheck
+  | "core::result::{core::result::Result<T, E>}::is_err", [.sizeCheck] => some .sizeRange
+  | "bald_output_apply_util::write64_at_off", [.destination,.offset,.sum64] => some (.put .size64)
   | "core::num::{i64}::wrapping_add", [.symbol,.addend] => some .plus
   | "core::num::{i64}::wrapping_sub", [.plus,.place] => some .relative
   | "bald_output_apply_util::check_i32", [.plus] => some .checked
@@ -131,6 +186,7 @@ private structure State where
   env : Env := initial
   isZero : Bool
   guard32 : Option Bool := none
+  sizeChecked : Bool := false
   store : Option Store := none
 
 private def rhs (s : State) (plt : Bool) (r : Rhs) : Option V := do
@@ -161,8 +217,10 @@ private def rhs (s : State) (plt : Bool) (r : Rhs) : Option V := do
     | .relative => return .unsignedPc
     | _ => none
   | .cast .u32 a =>
-    guard ((← arg e a) == .plus)
-    return .low
+    match ← arg e a with
+    | .plus => return .low
+    | .sum32 => return .sizeBits
+    | _ => none
   | .binary .gt a b =>
     guard ((← arg e a) == .unsignedSum && (← arg e b) == .maximum)
     return .range false
@@ -176,7 +234,18 @@ private def rhs (s : State) (plt : Bool) (r : Rhs) : Option V := do
     let vs ← args.mapM (arg e)
     if f == "bald_output_apply_util::write32_at_off" && vs == [.destination,.offset,.low] then
       return .put (if ← s.guard32 then .signed else .unsigned)
+    if f == "bald_output_apply_util::write32_at_off" && vs == [.destination,.offset,.sizeBits] then
+      guard s.sizeChecked
+      return .put .size32
     invoke f vs
+  | .construct name none [capture] =>
+    guard ((← arg e capture) == .addend)
+    if name.startsWith "bald_output_apply_x86_64::basic::apply::{closure#3}<" then
+      addSize narrowSize false
+      return .closure32
+    guard (name.startsWith "bald_output_apply_x86_64::basic::apply::{closure#4}<")
+    addSize wideSize true
+    return .closure64
   | .construct "()" none [] => return .aux
   | .construct "core::result::Result<bool, anyhow::Error>" (some 0) [.bool false] => return .done
   | _ => none
@@ -194,7 +263,9 @@ private def next (s : State) : Exit → Option (State × Nat)
   | .switch (.value v) arms _ => do
     guard (v.startsWith "move ")
     match ← s.env.lookup (v.drop 5).toString with
+    | .lld => return (s,← arms.lookup "false")
     | .flag x => return (s,← arms.lookup (if x then "true" else "false"))
+    | .sizeRange => return ({s with sizeChecked := true},← arms.lookup "false")
     | .range signed =>
       guard s.guard32.isNone
       return ({s with guard32 := some signed},← arms.lookup "false")
@@ -235,6 +306,8 @@ def route : Kind → Nat
   | .abs32 => 10
   | .signed32 => 11
   | .pc64 => 24
+  | .size32 => 32
+  | .size64 => 33
   | .literal => 0
 
 def expected : Kind → Option Store
@@ -243,6 +316,8 @@ def expected : Kind → Option Store
   | .abs32 => some .unsigned
   | .signed32 => some .signed
   | .pc64 => some .pc64
+  | .size32 => some .size32
+  | .size64 => some .size64
   | .literal => none
 
 theorem paths (k : Kind) (isZero : Bool) (ordinary : k ≠ .literal) :

@@ -13,6 +13,7 @@ structure Defn where
   sectionId : Nat
   value : Nat
   weak : Bool
+  size : Nat
   deriving Repr, DecidableEq
 
 structure Ref where

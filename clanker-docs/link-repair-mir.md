@@ -4,7 +4,7 @@
 contract of the replacement writer agrees with the independent
 [layout model](../verification/LinkLayout.lean) on both success and refusal.
 The inputs are a section's file offset, length and virtual base, an offset
-within it, a symbol address and an addend. The section may move in both
+within it, a symbol address or size and an addend. The section may move in both
 address spaces. For every input, the writer either returns the same
 little-endian bytes at the same file offset or leaves the section alone.
 A short slice and an unrepresentable narrow value both require refusal.
@@ -68,8 +68,9 @@ writes and other relocation kinds remain outside that result.
 
 Run `scripts/check-aeneas.sh /path/to/aeneas` with the pinned fork.
 The script extracts the Rust functions, compiles the proofs and
-checks the axioms of both `LinkRepair.Extracted.writer` and
-`LinkRepair.Extracted.size_writer`.
+checks the axioms of `LinkRepair.Extracted.writer`, `size_writer` and
+`writer_all`. The combined theorem selects the address or size of the
+same target. Its only LLD restriction is on SIZE32.
 Run `scripts/check-relr-proof.sh --images` for the standalone proof,
 native comparison and the [certificate](link-certificate.md).
 

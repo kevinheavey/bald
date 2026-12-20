@@ -10,7 +10,7 @@ namespace LinkLayout
 open Relr Relr.Store
 
 inductive Kind where
-  | pc32 | plt32 | abs64 | abs32 | signed32 | pc64 | literal
+  | pc32 | plt32 | abs64 | abs32 | signed32 | pc64 | size32 | size64 | literal
   deriving DecidableEq, Repr
 
 structure Field where
@@ -30,11 +30,15 @@ inductive Form where
   | byte | unsigned | signed | wide
   deriving DecidableEq
 
+def Kind.isSize : Kind → Bool
+  | .size32 | .size64 => true
+  | _ => false
+
 def Kind.form : Kind → Form
   | .literal => .byte
-  | .abs32 => .unsigned
+  | .abs32 | .size32 => .unsigned
   | .pc32 | .plt32 | .signed32 => .signed
-  | .abs64 | .pc64 => .wide
+  | .abs64 | .pc64 | .size64 => .wide
 
 def Form.width : Form → Nat
   | .byte => 1

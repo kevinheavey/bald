@@ -209,7 +209,41 @@ def check(ref, producers):
 
     blue = grouped("blue", 57)
     red = grouped("red", 61)
+    lengths = assemble("lengths", """
+        .global choose, widths
+        choose: mov $payload@SIZE+1,%eax
+                add widths+8(%rip),%eax
+                ret
+        .section .rodata.widths,"a",@progbits
+        widths: .quad payload@SIZE-81
+                .long payload@SIZE-2
+                .reloc .,R_X86_64_SIZE64,local_size+7
+                .quad 0
+        .data
+        .local local_size
+        .type local_size,@object
+        local_size: .zero 17
+        .size local_size,.-local_size
+    """)
+
+    def sized(name, binding, length):
+        return assemble(name, f"""
+            .data
+            {binding} payload
+            .type payload,@object
+            .local owner_{name}
+            owner_{name}:
+            payload: .zero {length}
+            .size payload,.-payload
+        """)
+
+    small = sized("small", ".weak", 5)
+    big = sized("big", ".globl", 37)
+    run("ar", "rcs", "sizes.a", big)
     cases = [
+        ("weak-size", 9, [start, lengths, small], ["--gc-sections"]),
+        ("strong-size", 73, [start, lengths, small, big], []),
+        ("archive-size", 73, [start, lengths, "sizes.a"], ["--gc-sections"]),
         ("blue", 57, [start, blue, red], ["--gc-sections"]),
         ("red", 61, [start, red, blue], ["--gc-sections"]),
         ("unaligned", 67, [start, packet], ["--gc-sections"]),
@@ -244,6 +278,18 @@ def check(ref, producers):
         table = symbols(path)
         require("unused" not in table, "archive extraction or GC retained a dead definition")
         run(ref, "--audit", path, *inputs)
+        if case.endswith("-size"):
+            length = 5 if case == "weak-size" else 37
+            offset = at(data, table["widths"][0])
+            expected = struct.pack("<qIQ", length-81, length-2, 24)
+            require(data[offset:offset+len(expected)] == expected, "wrong SIZE operand")
+            for i in [0, 7, 8, 11, 12, 19]:
+                damaged = bytearray(data)
+                damaged[offset+i] ^= 1
+                Path("bad").write_bytes(damaged)
+                run(ref, "--check", "bad", *inputs, failure="image does not satisfy")
+                run(ref, "--audit", "bad", *inputs, failure="observed bytes")
+                rejected += 2
         if case in ("blue", "red"):
             # Neither choose nor the caller names peer, tail or scratch.
             # The only reference to outside is in the surviving peer.
@@ -366,7 +412,14 @@ def check(ref, producers):
     Path("orphan.o").write_bytes(orphan)
     broken[pos+8:pos+12] = broken[pos+4:pos+8]
     Path("duplicate-section.o").write_bytes(broken)
+    too_big = assemble("overflow", """
+        .global choose
+        choose: ret
+        .reloc .,R_X86_64_SIZE32,payload+4294967291
+        .long 0
+    """)
     for args, reason in [
+        ([start, too_big, small], "unrepresentable"),
         ([start, "no-group-flag.o"], "invalid group membership"),
         ([start, "orphan.o"], "section without group"),
         ([start, "duplicate-section.o"], "invalid group membership"),

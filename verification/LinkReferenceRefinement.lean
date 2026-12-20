@@ -30,7 +30,7 @@ theorem relocation (ok : Implements j l b) (scope : Supported j)
     {os : List Object} (trace : Trace j.source.input.regular j.source.input.archive os)
     (active : Active j.source os a) (named : a.key = some k) :
     a.kind ≠ .literal ∧ ∃ p ∈ j.parts, p.block.id = a.owner ∧ a.offset + a.kind.form.width ≤ p.size ∧
-      ∃ w, (operand l p.size a).relocate (ordered os k) (target l) = .resolved (some w) ∧
+      ∃ w, (operand l p.size a).relocate (ordered os k) (targetFor l a.kind) = .resolved (some w) ∧
         w.offset = (atId l a.owner).file + a.offset ∧
         w.bytes.length = a.kind.form.width ∧
         memory b ((atId l a.owner).address + a.offset) w.bytes.length = w.bytes.map some := by
@@ -38,7 +38,7 @@ theorem relocation (ok : Implements j l b) (scope : Supported j)
   obtain ⟨ordinary,d,win⟩ := has_winner ok.2 live named
   obtain ⟨p,m,id,_,fit⟩ := scope.2.2.2.2.2 a live
   let f := place l (oracle j.source.input) a
-  have same : (operand l p.size a).field (target l d) = f := by
+  have same : (operand l p.size a).field (targetFor l a.kind d) = f := by
     simp [f,place,operand,Operand.field,named,win]
   have valid : f.fits b.size := ok.2.valid.1.1 _ (ok.2.field live)
   have admits : a.kind.form.admit f.expression := ((Bool.and_eq_true _ _).mp valid).2
@@ -49,7 +49,7 @@ theorem relocation (ok : Implements j l b) (scope : Supported j)
   have w : (spec (candidates j.source.input k)).winner = some d := win
   refine ⟨ordinary,p,m,id,fit,f.write,?_,rfl,Field.length _,?_⟩
   · rw [Operand.relocate,← ordered_eq (i := j.source.input) trace,unique,w]
-    change Resolution.resolved ((operand l p.size a).encode (target l d)) = _
+    change Resolution.resolved ((operand l p.size a).encode (targetFor l a.kind d)) = _
     simp only [Operand.encode,same]
     change Resolution.resolved (if a.kind.form.admit f.expression &&
       decide (a.offset + a.kind.form.width ≤ p.size) then some f.write else none) = _

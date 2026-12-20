@@ -51,7 +51,7 @@ theorem Correct.call (h : Correct s x) {a : Site} {d : LinkResolve.Defn}
     (add : a.addend = -4) (winner : a.key.bind (oracle s.input) = some d) :
     destination x.image (place x.layout (oracle s.input) a) = target x.layout d := by
   rw [call_ok h.valid (h.field mem) kind add]
-  simp [place, winner]
+  rcases kind with pc | pc <;> simp [place, winner, targetFor, pc, Kind.isSize]
 
 theorem Correct.pointer (h : Correct s x) {a : Site} {d : LinkResolve.Defn}
     (mem : a ∈ sites s (oracle s.input)) (kind : a.kind = .abs64)
@@ -59,7 +59,7 @@ theorem Correct.pointer (h : Correct s x) {a : Site} {d : LinkResolve.Defn}
     Relr.value (Relr.Store.read x.image.bytes
       (place x.layout (oracle s.input) a).file 8) = target x.layout d := by
   rw [pointer_ok h.valid (h.field mem) kind add]
-  simp [place, winner]
+  simp [place, winner, targetFor, kind, Kind.isSize]
 
 theorem equivalent (hx : Correct s x) (hy : Correct s y) :
     observations x = observations y := hx.observations_eq.trans hy.observations_eq.symm

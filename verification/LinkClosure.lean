@@ -159,8 +159,14 @@ theorem retained (ok : check e os users) (mem : a ∈ liveSites e.next)
       apply Classical.byContradiction
       intro movedAddr
       exact no (discovered ok mem key (decide_eq_true (Or.inl movedAddr)))
+    have winner : oracle e.prior.input k = oracle e.next.input k := by
+      apply Classical.byContradiction
+      intro changed
+      exact no (discovered ok mem key (decide_eq_true (Or.inr (Or.inl changed))))
     unfold address at same
-    simp only [Option.bind, same]
+    cases h : a.kind.isSize with
+    | false => simp [targetFor, h, same]
+    | true => simp [targetFor, h, winner]
 
 def keep (e : Edit) (changed users : List Nat) (f : Field) : Bool :=
   decide (f ∈ omitted e (adopt e changed users))

@@ -1,6 +1,6 @@
 import LinkReferenceRefinement
 import LinkBindingRefines
-import LinkRepairRefines
+import LinkRepairSize
 
 /-! A strict ordinary binding fold followed by one static relocation.
 The fold threads the *returned Rust Global* through every call. The
@@ -142,12 +142,13 @@ def conforms (u : Use) : Resolution (Option Relr.Store.Write) → Resolution Rep
 
 /-- The projection concerns the entire input table. There is no hypothesis
 about a chosen definition or the contents of the result buffer. -/
-theorem relocate (p : Inputs) (ds : List Defn) (u : Use) (address : Defn → Nat)
+theorem relocate (p : Inputs) (ds : List Defn) (u : Use) (value : Defn → Nat)
     (ordinary : u.kind ≠ .literal) (fixed : u.context.pie = false)
+    (mode : u.kind = .size32 → u.context.lld = false)
     (host : u.offset.val ≤ Std.Usize.max)
     (table : ∀ d ∈ ds, let t := u.target (p.symbol d)
-      t.weak_undefined = false ∧ t.import = none ∧ t.address.val = address d) :
-    ∃ r, execute p ds u = ok r ∧ conforms u (u.operand.relocate ds address) r := by
+      t.weak_undefined = false ∧ t.import = none ∧ (operandValue u.kind t).val = value d) :
+    ∃ r, execute p ds u = ok r ∧ conforms u (u.operand.relocate ds value) r := by
   rw [execute,fold_refines p,Operand.relocate]
   cases collision : (spec ds).collision with
   | true => exact ⟨.duplicate,by simp [image,collision],by simp [conforms]⟩
@@ -156,9 +157,9 @@ theorem relocate (p : Inputs) (ds : List Defn) (u : Use) (address : Defn → Nat
     | none => exact ⟨.missing,by simp [image,collision,winner,start],by simp [conforms]⟩
     | some d =>
       have projection := table d (selected_member winner)
-      obtain ⟨reply,run,post⟩ := returns (writer u.kind ordinary u.file u.buffer u.base
+      obtain ⟨reply,run,post⟩ := returns (writer_all u.kind ordinary u.file u.buffer u.base
         u.offset u.exec u.addend (u.target (p.symbol d)) u.context projection.1
-        projection.2.1 fixed host)
+        projection.2.1 fixed mode host)
       refine ⟨.resolved reply,?_,?_⟩
       · cases weak : d.weak <;> simp [image,collision,winner,weak,run]
       · rw [projection.2.2] at post
@@ -172,8 +173,9 @@ def SiteAgrees (b : ByteArray) (l : Layout) (os : List Object)
     (a : Site) (k : Nat) (part : Part) : Prop :=
   ∀ (p : Inputs) (u : Use),
     u.operand = operand l part.size a → u.context.pie = false →
+    (u.kind = .size32 → u.context.lld = false) →
     (∀ d ∈ ordered os k, let t := u.target (p.symbol d)
-      t.weak_undefined = false ∧ t.import = none ∧ t.address.val = target l d) →
+      t.weak_undefined = false ∧ t.import = none ∧ (operandValue u.kind t).val = targetFor l a.kind d) →
     ∃ (bytes : List Nat) (r : Reply),
       execute p (ordered os k) u = Result.ok (.resolved r) ∧ r.1 = .Ok none ∧
       bytes.length = a.kind.form.width ∧
@@ -193,7 +195,7 @@ theorem loaded_site {j : Job} {l : Layout} {b : ByteArray}
       SiteAgrees b l os a k part := by
   obtain ⟨ordinary,part,m,id,fit,w,store,_,width,read⟩ := relocation ok scope trace live named
   refine ⟨part,m,id,?_⟩
-  intro p u args fixed table
+  intro p u args fixed mode table
   have kind : u.kind = a.kind := congrArg Operand.kind args
   have off : u.offset.val = a.offset := congrArg Operand.offset args
   have host : u.offset.val ≤ Std.Usize.max := by
@@ -201,8 +203,8 @@ theorem loaded_site {j : Job} {l : Layout} {b : ByteArray}
     change u.operand.offset ≤ u.operand.size
     rw [args]
     exact Nat.le_trans (Nat.le_add_right ..) fit
-  obtain ⟨r,run,post⟩ := relocate p (ordered os k) u (target l)
-    (by rw [kind]; exact ordinary) fixed host table
+  obtain ⟨r,run,post⟩ := relocate p (ordered os k) u (targetFor l a.kind)
+    (by rw [kind]; exact ordinary) fixed mode host table
   rw [args,store] at post
   cases r with
   | duplicate | missing => contradiction

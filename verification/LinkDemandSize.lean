@@ -1,7 +1,7 @@
 import LinkDemand
 import LinkObjects
 
-/-! Lower x86 SIZE to the existing checked absolute field writers.
+/-! Track x86 SIZE separately for selective repair.
 A size field consumes the selected symbol's size, never the capacity
 of its slot or the address of a forwarding jump. -/
 namespace LinkDemand
@@ -14,8 +14,12 @@ def SizeSite.code (s : SizeSite) := if s.wide then 33 else 32
 
 def SizeSite.field (s : SizeSite) (l : Layout) (lld : Bool) (size : Nat) : Field :=
   let b := atId l s.sectionId
-  let kind := if s.wide then Kind.abs64 else if lld then Kind.signed32 else Kind.abs32
+  let kind := if s.wide then Kind.size64 else if lld then Kind.signed32 else Kind.size32
   ⟨kind,b.file + s.offset,b.address + s.offset,size,s.addend⟩
+
+theorem size_place (s : SizeSite) (l : Layout) (r : Resolve) :
+    s.field l false (((r s.key).map LinkResolve.Defn.size).getD 0) = place l r s.site := by
+  cases wide : s.wide <;> simp [SizeSite.field,LinkObjects.SizeSite.site,place,targetFor,Kind.isSize,wide]
 
 theorem size_expression (s : SizeSite) (l : Layout) (lld : Bool) (size : Nat) :
     (s.field l lld size).expression = (size : Int) + s.addend := by
@@ -89,15 +93,17 @@ instance (b : Snapshot) : Decidable (Routes b) := by
   unfold Routes
   infer_instance
 
-theorem direct (j : Snapshot) (none : j.jumps = []) :
+theorem direct (j : Snapshot) (none : j.jumps = [])
+    (separate : ∀ s ∈ liveSites j.source, s.kind.isSize = false) :
     j.fields = plan j.source j.layout (oracle j.source.input) ++ j.sizes.map j.field := by
   simp only [Snapshot.fields,none,List.flatMap_nil,List.append_nil,plan,liveSites]
   congr 1
   apply List.map_congr_left
-  intro s _
+  intro s live
   have eq : j.public = id := by funext x; simp [Snapshot.public,Snapshot.jump,none]
   cases key : s.key <;>
-    simp [Snapshot.reloc,place,Snapshot.point,eq,key,address,Function.comp_def]
+    simp [Snapshot.reloc,place,Snapshot.point,eq,key,address,Function.comp_def,
+      targetFor,separate s live]
 
 def edit (a b : Snapshot) : Edit := ⟨a.source,a.layout,b.source,b.layout,[]⟩
 

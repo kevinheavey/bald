@@ -36,12 +36,11 @@ theorem row_fields {idx b f s id pos a}
     unfold rowKey at name
     split at name <;> rename_i h <;> obtain ⟨_,_,same⟩ := bind_read name <;>
       simp [pure,Except.pure,show (ReadMode.reference == .reference) = true by rfl] at same h <;> simp [h,same]
-  split at more
-  · obtain ⟨_,_,bad⟩ := bind_read more
-    simp [pure,Except.pure] at bad
   obtain ⟨kind,code,rest⟩ := bind_read more
   obtain ⟨_,_,same⟩ := bind_read rest
-  simp only [pure,Except.pure,Except.ok.injEq,Sum.inl.injEq] at same
+  change Except.ok (α := RelocRow) (ε := String) (.inl
+    ⟨id,number b pos 8,kind,some k,signed64 (number b (pos+16) 8)⟩) = .ok (.inl a) at same
+  simp only [Except.ok.injEq,Sum.inl.injEq] at same
   subst a
   simp only [Denotes]
   refine ⟨sym,found,trivial,trivial,code,?_,trivial⟩

@@ -89,7 +89,7 @@ theorem size_writer (wide : Bool) (loc : Nat) (s : Buffer) (base off : Std.U64)
     (exec : Bool) (a : Std.I64) (t : Target) (c : Context)
     (plain : t.import = none) (host : off.val ≤ Std.Usize.max) :
     bald_elf_replace_reloc.apply s base exec ((if wide then 33#u32 else 32#u32),off,a) t c ⦃ r =>
-      effect s loc off.val (Mir.run (if wide then .abs64 else if c.lld then .signed32 else .abs32)
+      effect s loc off.val (Mir.run (if wide then .size64 else if c.lld then .signed32 else .size32)
         loc s.val.length base.val off.val t.size.val a.val) r ⦄ := by
   obtain ⟨i,cast,pos⟩ := castPos off host
   unfold bald_elf_replace_reloc.apply
@@ -104,5 +104,30 @@ theorem size_writer (wide : Bool) (loc : Nat) (s : Buffer) (base off : Std.U64)
     rw [size_sum]
     simp [modulus]
 
+def operandValue (k : Kind) (t : Target) : Std.U64 :=
+  if k.isSize then t.size else t.address
+
+/-- An ordinary target supplies two independent inputs. Only SIZE32
+uses a different range check in LLD mode. -/
+theorem writer_all (k : Kind) (other : k ≠ .literal) (loc : Nat) (s : Buffer) (base off : Std.U64)
+    (exec : Bool) (a : Std.I64) (t : Target) (c : Context) (weak : t.weak_undefined = false)
+    (plain : t.import = none) (fixed : c.pie = false) (mode : k = .size32 → c.lld = false)
+    (host : off.val ≤ Std.Usize.max) :
+    bald_elf_replace_reloc.apply s base exec (code k, off, a) t c ⦃ r =>
+      effect s loc off.val (Mir.run k loc s.val.length base.val off.val
+        (operandValue k t).val a.val) r ⦄ := by
+  cases h : k.isSize with
+  | false =>
+    simp only [operandValue,h,Bool.false_eq_true,ite_false]
+    exact writer k other h loc s base off exec a t c weak plain fixed host
+  | true =>
+    have cases' : k = .size32 ∨ k = .size64 := by cases k <;> simp_all [Kind.isSize]
+    rcases cases' with rfl | rfl
+    · have proof := size_writer false loc s base off exec a t c plain host
+      rw [mode rfl] at proof
+      exact proof
+    · exact size_writer true loc s base off exec a t c plain host
+
+#print axioms writer_all
 #print axioms size_writer
 end LinkRepair.Extracted

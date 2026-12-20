@@ -46,6 +46,8 @@ def kindOf : Nat → ResultOf Kind
   | 10 => return .abs32
   | 11 => return .signed32
   | 24 => return .pc64
+  | 32 => return .size32
+  | 33 => return .size64
   | _ => throw "unsupported x86-64 relocation"
 
 structure SizeSite where
@@ -66,6 +68,21 @@ def rowOffsets (file : FileInfo) (sec : Section) :=
 
 abbrev RelocRow := Sum Site SizeSite
 
+def SizeSite.site (s : SizeSite) : Site :=
+  ⟨s.sectionId,s.offset,if s.wide then .size64 else .size32,some s.key,s.addend⟩
+
+/-- The history checker tracks size-only invalidations and LLD mode
+separately. Both consumers decode and bound the same ELF field first. -/
+def classify (mode : ReadMode) (id off : Nat) (kind : Kind) (k : Nat) (addend : Int) : RelocRow :=
+  if mode == .certificate && kind.isSize then
+    .inr ⟨id, off, k, decide (kind = .size64), addend⟩
+  else .inl ⟨id, off, kind, some k, addend⟩
+
+theorem classify_exact (mode id off kind k addend) :
+    (classify mode id off kind k addend).elim (fun a => a) SizeSite.site =
+      ⟨id, off, kind, some k, addend⟩ := by
+  cases mode <;> cases kind <;> rfl
+
 def rowKey (mode : ReadMode) (idx : Nat) (file : FileInfo) (index : Nat) (sym : Symbol) :
     ResultOf Nat :=
   if sym.binding == 0 && mode == .reference then do
@@ -84,12 +101,9 @@ def readRow (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo)
   let some sym := file.symbols[index]? | throw "bad symbol index"
   let k ← rowKey mode idx file index sym
   let addend := signed64 (number b (p+16) 8)
-  if code == 32 || code == 33 then
-    need (off + (if code == 33 then 8 else 4) ≤ sec.size) "out-of-section SIZE"
-    return .inr ⟨id, off, k, code == 33, addend⟩
   let kind ← kindOf code
   need (off + kind.form.width ≤ sec.size) "out-of-section relocation"
-  return .inl ⟨id, off, kind, some k, addend⟩
+  return classify mode id off kind k addend
 
 def coversByte (a : Site) (i : Nat) := decide (a.offset ≤ i ∧ i < a.offset + a.kind.form.width)
 
@@ -151,7 +165,7 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : Resu
           need (i > 0 && sym.value + sym.size ≤ sec.size &&
             number b (info+4) 1 % 16 ≤ 3 && number b (info+5) 1 == 0)
             "unsupported local symbol"
-          defs := Defn.mk (localKey idx i) (sid sym.sect) sym.value false :: defs
+          defs := Defn.mk (localKey idx i) (sid sym.sect) sym.value false sym.size :: defs
       continue
     need ((sym.binding == 1 || sym.binding == 2) && !sym.name.isEmpty &&
       number b (info+5) 1 == 0 && number b (info+4) 1 % 16 ≤ 2)
@@ -161,7 +175,7 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : Resu
     else
       let some sec := f.sections[sym.sect]? | throw "bad definition section"
       need (sym.value + sym.size ≤ sec.size) "out-of-section symbol"
-      defs := Defn.mk (key sym.name) (sid sym.sect) sym.value (sym.binding == 2) :: defs
+      defs := Defn.mk (key sym.name) (sid sym.sect) sym.value (sym.binding == 2) sym.size :: defs
   let obj : Object := ⟨groups.reverse, defs.reverse, refs.reverse⟩
   return ⟨obj,strings,table⟩
 
@@ -212,7 +226,7 @@ def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode :=
   -- Section zero is reserved for optional absolute assignments.
   let extra : List Object := match setting with
     | none => []
-    | some value => [⟨[],[⟨key settingName,0,value,false⟩],[]⟩]
+    | some value => [⟨[],[⟨key settingName,0,value,false,0⟩],[]⟩]
   let i : Input := ⟨extra ++ objs.take reg.length, objs.drop reg.length⟩
   -- A definition gives each archive member a distinct file-qualified
   -- identity. Without one, membership by Object equality could alias an

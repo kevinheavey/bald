@@ -4,9 +4,9 @@ namespace LinkResolve.Examples
 
 def entry : Object := ⟨[], [], [⟨8, false⟩, ⟨1, false⟩]⟩
 def optional : Object := ⟨[], [], [⟨8, true⟩, ⟨1, true⟩]⟩
-def earlier : Object := ⟨[], [⟨1, 31, 100, false⟩], []⟩
-def both : Object := ⟨[], [⟨1, 32, 200, true⟩, ⟨8, 33, 300, false⟩], [⟨4, false⟩]⟩
-def helper : Object := ⟨[], [⟨4, 34, 400, false⟩], [⟨8, false⟩]⟩
+def earlier : Object := ⟨[], [⟨1, 31, 100, false, 0⟩], []⟩
+def both : Object := ⟨[], [⟨1, 32, 200, true, 0⟩, ⟨8, 33, 300, false, 0⟩], [⟨4, false⟩]⟩
+def helper : Object := ⟨[], [⟨4, 34, 400, false, 0⟩], [⟨8, false⟩]⟩
 def archive := [helper, earlier, both]
 
 -- Member order alone would have chosen 'earlier' for key 1. A request
@@ -20,8 +20,8 @@ example : address ⟨[optional], archive⟩ 8 = 0 := by decide
 example : valid ⟨[optional], archive⟩ = true := by decide
 
 -- A strong definition in a losing group cannot displace a surviving weak.
-def initial : Object := ⟨[⟨42, [7,8]⟩], [⟨1, 7, 4, true⟩], []⟩
-def edited : Object := ⟨[⟨42, [9,10]⟩], [⟨1, 9, 5, false⟩, ⟨2, 10, 6, false⟩], []⟩
+def initial : Object := ⟨[⟨42, [7,8]⟩], [⟨1, 7, 4, true, 0⟩], []⟩
+def edited : Object := ⟨[⟨42, [9,10]⟩], [⟨1, 9, 5, false, 0⟩, ⟨2, 10, 6, false, 0⟩], []⟩
 def use2 : Object := ⟨[], [], [⟨2, false⟩]⟩
 
 example : discarded ⟨[initial, edited], []⟩ = [9, 10] := by decide
