@@ -78,7 +78,7 @@ def packed (r : Record) : Bool := r.relative && r.symbol == 0 && r.site % 2 == 0
 
 def targets (rs : List Record) : List Nat := (rs.filter packed).map Record.site
 
-private theorem targets_even {p : Nat} {rs : List Record} (h : p ∈ targets rs) : p % 2 = 0 := by
+theorem targets_even {p : Nat} {rs : List Record} (h : p ∈ targets rs) : p % 2 = 0 := by
   obtain ⟨r, hr, rfl⟩ := List.mem_map.mp h
   have hp := (List.mem_filter.mp hr).2
   simp [packed] at hp
@@ -97,7 +97,7 @@ def latest (w p : Nat) : List Record → Option Nat
     | none => if r.site = p ∧ r.relative ∧ r.symbol = 0 ∧ p % 2 = 0
               then some (r.addend % modulus w) else none
 
-private theorem target_iff (w p : Nat) (rs : List Record) :
+theorem target_iff (w p : Nat) (rs : List Record) :
     p ∈ targets rs ↔ (latest w p rs).isSome = true := by
   induction rs with
   | nil => simp [targets, latest]
@@ -270,7 +270,7 @@ def loader (w bias : Nat) (c : Codec) (i : Image) : Memory :=
 def freshLoader (w bias : Nat) (s : Fresh) : Memory :=
   fun p => if s.live p then (s.words p + bias) % modulus w else s.words p
 
-private theorem ordered_load (w bias p : Nat) (xs : List Nat)
+theorem ordered_load (w bias p : Nat) (xs : List Nat)
     (hs : xs.Pairwise (· < ·)) (m : Memory) :
     xs.count p = (if p ∈ xs then 1 else 0) ∧
     xs.foldl (relocate w bias) m p =

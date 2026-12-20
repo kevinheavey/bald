@@ -1,5 +1,6 @@
 import Lean
 import RelrOrder
+import RelrPublished
 import RelrConvergence
 import RelrEndToEnd
 import RelrRevisionRollback
@@ -16,6 +17,7 @@ open Relr
 -- Fail on an admitted goal or a new axiom anywhere in the proof tree.
 run_cmd do
   for theoremName in [
+    ``Published.empty, ``Published.observe, ``Published.placed, ``Published.patched, ``Published.selected,
     ``History.checked_history_loader, ``History.wire_history_loader, ``reservation, ``settled,
     ``incrementalSpec, ``scanWindow_eq, ``scanEncode_eq, ``pairScan_eq, ``rotateIndex_eq,
     ``rotateMark_eq, ``machineEncode_eq,
