@@ -10607,7 +10607,6 @@ dependencies = [
  "bald-lto-section-metadata",
  "bald-memory-advice",
  "bald-par",
- "libc",
  "nix",
  "tempfile",
 ]

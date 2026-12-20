@@ -6,13 +6,9 @@ pub fn resident_copy(path: &str, name: &CStr) -> Result<Option<tempfile::NamedTe
     // LLVMgold can carry DF_1_NODELETE. Its option pointers and claimed modules
     // survive dlclose, so another onload must not reuse that plugin instance.
     // Its already-loaded dependencies remain available to the fresh image.
-    // SAFETY: name is terminated; NOLOAD only acquires an existing image.
-    let resident = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_NOLOAD) };
-    if resident.is_null() {
+    if !bald_dynamic_library::library::PluginLibrary::is_resident(name) {
         return Ok(None);
     }
-    // SAFETY: balance the reference acquired above without unloading its owner.
-    unsafe { libc::dlclose(resident) };
     let copy = tempfile::Builder::new()
         .prefix("bald-lto-plugin-")
         .tempfile()
