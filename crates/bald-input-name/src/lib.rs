@@ -23,14 +23,6 @@ fn nul_mask(word: u64) -> u64 {
 fn nul_len(rest: &[u8]) -> usize {
     #[cfg(target_arch = "x86_64")]
     {
-        // ELF string tables are required to end in NUL. Proving that byte is
-        // present makes libc's IFUNC-selected strlen safe here; its assembly
-        // scanner is more aggressively tuned than an intrinsic loop. Keep
-        // the bounded implementation for malformed or synthetic slices.
-        if rest.last() == Some(&0) {
-            // SAFETY: the last-byte check proves a NUL exists within rest.
-            return unsafe { libc::strlen(rest.as_ptr().cast()) };
-        }
         let implementation = NUL_LEN_IMPL.load();
         // SAFETY: the resolver selects an implementation supported by this
         // CPU, and both implementations bound their loads by rest.len().
@@ -959,8 +951,8 @@ mod tests {
 mod relink_proofs {
     use super::{NH_KEY_WORDS, NameHashKeys, c_str_hash2, name_key};
 
-    // This fixture has exactly two non-NUL bytes after st_name. The
-    // platform strlen implementation is outside the Rust proof.
+    // The first NUL is two bytes past st_name in this fixture. Stub that
+    // scan so the proof checks the prefilter independently of CPU dispatch.
     #[allow(dead_code, reason = "called through Kani stubbing")]
     fn two(_: &[u8]) -> usize {
         2
