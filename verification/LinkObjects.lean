@@ -214,6 +214,23 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : Resu
   let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx⟩
   return ⟨obj,strings⟩
 
+def retainedFlag (sec : Section) := sec.flags &&& 0x200000 != 0
+
+/-- A final static link may keep mergeable input contributions intact.
+Accept only whole fixed-width units and terminated string sequences. -/
+def flagsOk (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) : Bool :=
+  match mode with
+  | .certificate => sec.flags &&& 0xdf8 == 0 && sec.flags < 4096
+  | .reference =>
+    let merge := sec.flags &&& 16 != 0
+    let strings := sec.flags &&& 32 != 0
+    (sec.flags &&& 0x200237) == sec.flags &&
+      (!strings || merge) &&
+      (!merge || (sec.flags &&& 7 == 2 && sec.kind == 1 && sec.stride > 0 &&
+        sec.size % sec.stride == 0 && (tablesFor f sec).isEmpty &&
+        (!strings || ([1,2,4,8].contains sec.stride &&
+          number b (sec.start+sec.size-sec.stride) sec.stride == 0))))
+
 def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (md : Metadata) (sec : Section) : ResultOf (Option (Part × List SizeSite)) := do
   if sec.size == 0 || sec.flags &&& 2 == 0 then return none
@@ -222,12 +239,12 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   if name == ".eh_frame".toList.map Char.toNat then
     need (mode == .certificate && sec.flags == 2 && sec.kind == 1) "invalid unwind section"
     return none
-  need ((sec.kind == 1 || (mode == .reference && sec.kind == 8)) && sec.flags &&& 0xdf8 == 0 && sec.flags < 4096)
-    "expected ordinary allocated PROGBITS"
+  need ((sec.kind == 1 || (mode == .reference && sec.kind == 8)) && flagsOk mode b f sec)
+    "unsupported allocated section type or flags"
   let id := idx * 65536 + sec.index
   let (sites,extra) ← sitesOf mode idx b f sec id
   let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
-  return some (⟨⟨md.object,id,sites⟩,sec.size,sec.flags,sec.kind == 8,name,number b (off+48) 8,labels⟩,extra)
+  return some (⟨⟨md.object,id,sites,retainedFlag sec⟩,sec.size,sec.flags,sec.kind == 8,name,number b (off+48) 8,labels⟩,extra)
 
 def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) :
     ResultOf (UnitFile × List SizeSite) := do
@@ -311,12 +328,16 @@ def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode :=
 def LinkOptions.roots (opt : LinkOptions) (i : Input) (d : Defn) :=
   d.sectionId :: opt.forced.filterMap fun n => (lookup i (key n.bytes)).map Defn.sectionId
 
+def retainedRoots (s : Source) :=
+  ((selected s).filter Block.retain).map Block.id
+
 def parseWith (reg arc : List ByteArray) (gc : Bool) (opt : LinkOptions)
     (mode : ReadMode) : ResultOf Job := do
   let (i, parts, absolute) ← decodeWith reg arc opt mode
   let some d := lookup i (key opt.start.bytes) | throw "entry missing"
   need (valid i) "unresolved symbol or duplicate definition"
-  let s : Source := ⟨i, parts.map Part.block, opt.roots i d, gc⟩
+  let base : Source := ⟨i, parts.map Part.block, opt.roots i d, gc⟩
+  let s := { base with roots := base.roots ++ retainedRoots base }
   let ids := (kept s (lookup i)).map Block.id
   let placed := fun id => id == 0 || ids.contains id || absolute.any (fun sym => sym.defn.sectionId == id)
   let active := (parts.filter (belongs s ∘ Part.block)).filter (reachable s (lookup i) ∘ Part.block)

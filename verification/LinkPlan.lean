@@ -27,6 +27,8 @@ structure Block where
   object : Object
   id : Nat
   sites : List Site
+  /-- SHF_GNU_RETAIN roots this block only after input selection. -/
+  retain : Bool
   deriving DecidableEq
 
 structure Source where

@@ -1,0 +1,84 @@
+import LinkReferenceBytes
+
+/-! GNU retention is a root after archive and COMDAT selection. The
+reference linker may leave mergeable constants unshared. Each live
+input unit then appears intact at the section's load address. -/
+namespace LinkReference
+open LinkResolve LinkLayout LinkObjects LinkPlan Relr.Elf Relr.Elf.Objects Relr.Mapping
+set_option maxRecDepth 4096
+
+variable {r : Request} {j : Job} {p : Part} {idx : Nat} {b : ByteArray} {f : FileInfo} {s : Section}
+
+theorem attributes {inputs} (src : Origin inputs p idx b f s) :
+    p.block.retain = retainedFlag s ∧ flagsOk .reference b f s := by
+  obtain ⟨_,_,read⟩ := src.2.2.2.2.2.2.2.1
+  unfold readPart at read
+  split at read
+  · simp [pure,Except.pure] at read
+  obtain ⟨_,_,next⟩ := bind_read read
+  split at next
+  · obtain ⟨_,_,bad⟩ := bind_read next
+    simp [pure,Except.pure] at bad
+  obtain ⟨_,types,more⟩ := bind_read next
+  obtain ⟨⟨_,_⟩,_,h⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
+  obtain ⟨rfl,rfl⟩ := h
+  exact ⟨rfl,((Bool.and_eq_true _ _).mp (checked types)).2⟩
+
+theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
+    (slot : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok f)
+    (sec : s ∈ f.sections.toList) (nonempty : 0 < s.size) (alloc : s.flags &&& 2 ≠ 0)
+    (flag : s.flags &&& 0x200000 ≠ 0) :
+    ∃ p, Origin (r.regular ++ ms) p idx b f s ∧ p.block ∈ j.source.blocks ∧
+      (p ∈ j.parts ↔ p.block.object ∈ select j.source.input ∧ p.block.id ∉ discarded j.source.input) := by
+  obtain ⟨_,members,source⟩ := prepared_inputs ok
+  rw [archive] at members
+  cases members
+  have plan := parsed_plan source
+  obtain ⟨_,decoded,complete⟩ := (parse_origin source).2.1 idx b slot
+  rw [read] at decoded
+  cases decoded
+  obtain ⟨p,src,block,retained⟩ := complete s sec nonempty alloc
+  have marked : p.block.retain := by rw [(attributes src).1]; exact bne_iff_ne.mpr flag
+  refine ⟨p,src,block,?_⟩
+  rw [retained]
+  constructor
+  · intro h
+    exact of_decide_eq_true (List.mem_filter.mp (List.mem_filter.mp h).1).2
+  · intro h
+    have chosen : p.block ∈ selected j.source :=
+      List.mem_filter.mpr ⟨block,decide_eq_true h⟩
+    have root : p.block.id ∈ j.source.roots := by
+      rw [plan.roots]
+      exact List.mem_append_right _ (List.mem_map_of_mem (List.mem_filter.mpr ⟨chosen,marked⟩))
+    simp only [kept,List.mem_filter,reachable,Bool.or_eq_true,List.contains_iff_mem,live_exact]
+    exact ⟨chosen,.inr (.root root)⟩
+
+theorem merge_bytes (ok : prepare r = .ok j) {out l} (file : Implements j l out)
+    {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)
+    (merge : s.flags &&& 16 ≠ 0) :
+    0 < s.stride ∧ s.size % s.stride = 0 ∧
+    (s.flags &&& 32 ≠ 0 → number b (s.start+s.size-s.stride) s.stride = 0) ∧
+    ∀ i < s.size, loadedByte (segments out) (bytes out) ((atId l p.block.id).address+i) =
+      some (bytes b (s.start+i)) := by
+  have allowed := (attributes src).2
+  simp only [flagsOk,bne_iff_ne.mpr merge,Bool.not_true,Bool.false_or,Bool.and_eq_true,
+    Bool.or_eq_true,Bool.not_eq_true',beq_iff_eq,List.isEmpty_iff,decide_eq_true_eq] at allowed
+  obtain ⟨_,⟨⟨⟨⟨⟨_,kind⟩,stride⟩,width⟩,empty⟩,last⟩⟩ := allowed
+  refine ⟨stride,width,?_,?_⟩
+  · intro strings
+    exact (last.resolve_left (by rw [bne_iff_ne.mpr strings];decide)).2
+  have init : p.zeroFill = false := by
+    have type := src.2.2.2.2.2.2.1
+    cases h : p.zeroFill <;> simp [kind,h] at type ⊢
+  obtain ⟨_,_,parts,_,_⟩ := prepared ok
+  have live := List.mem_map_of_mem (f := Part.block) mem
+  rw [parts] at live
+  obtain ⟨_,_,rs,rows,_,data⟩ := initialized file (supported ok) live src init
+  have no : rs = [] := List.length_eq_zero_iff.mp (by simpa [rowOffsets,empty] using rows.2.1)
+  intro i lt
+  obtain ⟨v,loaded,byte⟩ := data i (by rwa [src.2.2.2.2.1])
+  simp [no] at byte
+  exact byte ▸ loaded
+
+end LinkReference

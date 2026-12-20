@@ -29,6 +29,7 @@ theorem command_root (ok : prepare r = .ok j) {n : SymbolName}
   | some d =>
     have root : d.sectionId ∈ j.source.roots := by
       rw [plan.roots,LinkOptions.roots]
+      apply List.mem_append_left
       rcases List.mem_cons.mp req with rfl | forced
       · rw [plan.entry] at win
         cases win

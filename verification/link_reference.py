@@ -463,6 +463,46 @@ def check(ref, producers):
         limits: .quad ceiling; .quad base@SIZE+4
     """)
     definitions = ["--defsym=base=0x1e", "--defsym=increment=22", "--defsym=ceiling=0xffffffffffffffff"]
+    retained = assemble("retained", """
+        .section .data.owned,"awR",@progbits
+        .globl owner
+        owner: .quad payload
+        .section .rodata.payload,"a",@progbits
+        .globl payload
+        payload: .quad 73
+        .section .bss.empty,"awR",@nobits
+        .globl zeros
+        zeros: .zero 33
+        .section .text.helper,"axR",@progbits
+        .globl helper
+        helper: mov $17,%eax;ret
+        .section .rodata.loose,"a",@progbits
+        .globl unused
+        unused: .long 0xbad
+    """)
+    run("ar", "rcs", "held.a", retained)
+    merge = assemble("merge", """
+        .section .rodata.words,"aM",@progbits,8
+        .balign 8
+        .global first_words
+        first_words: .quad 78
+        .section .rodata.str1.1,"aMS",@progbits,1
+        .global locale
+        locale: .asciz "static linker"
+        .section .rodata.str2.2,"aMS",@progbits,2
+        .balign 2
+        .global wide
+        wide: .short 0x263a, 0x20,0x41,0
+        .section .data,"aw",@progbits
+        .global tabs
+        tabs: .quad first_words, locale+1, wide+4
+        .text
+        .globl _start
+        _start: mov $60,%eax
+         mov tabs(%rip),%rdx
+         movzbl (%rdx),%edi
+         syscall
+    """)
     null = assemble("null", """
         .global _start
         _start:
@@ -499,6 +539,10 @@ def check(ref, producers):
 
     entry_names = {"boot-archive": "boot", "custom-entry": "jump_in", "accented-entry": "début"}
     cases = [
+        ("retained", 41, [archived, retained], ["--gc-sections"]),
+        ("retained-archive", 41, [archived, "held.a"], ["--gc-sections", "-u", "helper"]),
+        ("dormant-archive", 41, [archived, "held.a"], ["--gc-sections"]),
+        ("merge", 78, [merge], ["--gc-sections"]),
         ("null-symbol", 47, [null], ["--gc-sections"]),
         ("default-entry", 41, ["default.a"], []),
         ("boot-archive", 45, ["boot.a"], ["--gc-sections", "--entry=boot"]),
@@ -571,6 +615,26 @@ def check(ref, producers):
         require(struct.unpack_from("<Q", data, 24)[0] == table[entry_name][0], "wrong entry point")
         if case == "null-symbol":
             check_null(path)
+        if case in {"retained", "retained-archive", "dormant-archive"}:
+            for name in ["owner", "payload", "helper", "zeros"]:
+                require((name in table) == (case != "dormant-archive"), "incorrect retained set")
+            if case != "dormant-archive":
+                site = at(data, table["owner"][0])
+                require(struct.unpack_from("<Q", data, site)[0] == table["payload"][0], "GC lost a dependency")
+                require(table["zeros"][1] == "B", "retained BSS missing")
+        if case == "merge":
+            site = at(data, table["tabs"][0])
+            require(struct.unpack_from("<QQQ", data, site) ==
+                    (table["first_words"][0], table["locale"][0]+1, table["wide"][0]+4),
+                    "wrong mergeable addend")
+            wide = at(data, table["wide"][0])
+            require(struct.unpack_from("<4H", data, wide) == (0x263a, 0x20, 0x41, 0), "wrong string bytes")
+            for pos in range(8):
+                stale = bytearray(data)
+                stale[wide+pos] ^= 1
+                Path("stale").write_bytes(stale)
+                run(ref, "--audit", "stale", *inputs, failure="observed bytes")
+                rejected += 1
         if case.startswith("forced-"):
             offset = at(data, table["invited"][0])
             require(struct.unpack_from("<Q", data, offset)[0] == table["hook"][0], "lost forced dependency")
@@ -850,6 +914,28 @@ def check(ref, producers):
     base, size = struct.unpack_from("<QQ", truncated, strings+24)
     truncated[base+size-1] = 65
     Path("no-terminator.o").write_bytes(truncated)
+    # Incomplete units, bad merge flags and missing string terminators.
+    good = Path(merge).read_bytes()
+    table = struct.unpack_from("<Q", good, 40)[0]
+    count = struct.unpack_from("<H", good, 60)[0]
+    headers = [table+64*i for i in range(count)]
+    def merge_section(stride):
+        [header] = [pos for pos in headers if struct.unpack_from("<Q", good, pos+8)[0] & 16
+                    and struct.unpack_from("<Q", good, pos+56)[0] == stride]
+        return header
+    string = merge_section(1)
+    wide = merge_section(2)
+    storage = merge_section(8)
+    def last(pos):
+        off, length = struct.unpack_from("<QQ", good, pos+24)
+        return off+length-1
+    for pos, replacement in [(string+8, 34), (storage+56, 0), (storage+56, 3),
+                             (last(string), 97), (last(wide), 97), (last(wide)-1, 97)]:
+        bad = bytearray(good)
+        bad[pos] = replacement
+        Path("bad-merge.o").write_bytes(bad)
+        run(ref, "-o", "rejected", "bad-merge.o", failure="unsupported allocated")
+        rejected += 1
     # Check all six fields of STN_UNDEF even when no row refers to it.
     for obj in [null, archived]:
         good = Path(obj).read_bytes()

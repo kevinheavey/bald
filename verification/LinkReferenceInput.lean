@@ -45,7 +45,7 @@ private def inspect (b : ByteArray) : ResultOf Unit := do
         members := id :: members
     if s.flags &&& 2 != 0 && s.size > 0 then
       let a := number b (atHeader+48) 8
-      need ((s.flags &&& 0x207) == s.flags && ordinary name s.flags s.kind)
+      need (ordinary name s.flags s.kind)
         "expected ordinary .text, .rodata, .data or zero-fill .bss"
       need (a == 0 || page % a == 0) "alignment exceeds one page"
     if s.kind == 4 || s.kind == 9 then

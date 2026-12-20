@@ -141,6 +141,12 @@ explicit placement witness, independently of symbol table recovery.
   section has a bounded member index and an earlier group with identical
   signature bytes in extraction order. A group can never discard a
   command-line assignment or absolute definition.
+* [retained_input](../verification/LinkReferenceAttributes.lean) proves
+  that a nonempty allocated section marked `SHF_GNU_RETAIN` survives GC
+  exactly when its object is selected and its group survives. Marking a
+  section does not extract a dormant archive member. In the same module,
+  `merge_bytes` proves that every byte of a live mergeable contribution
+  appears at the corresponding offset in memory.
 * [published_global](../verification/LinkReferencePublished.lean) proves
   the converse for the output table. Every global row identifies a
   selected definition with the same value, size and weak binding.
@@ -389,10 +395,14 @@ The input profile covers regular ELF64 little-endian relocatables,
 nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 `.bss` NOBITS and dotted subsections, local and section-symbol references,
 default-visible global and weak references, absolute definitions,
-COMDAT, optional section GC, and x86-64 RELA types 64, PC32, PLT32,
+COMDAT, GNU section retention, optional section GC, and x86-64 RELA types 64, PC32, PLT32,
 PC64, 32, 32S, SIZE32 and SIZE64. It requires a defined entry, resolved strong
 references, alignment dividing 4096 and an ELF program table fitting
-in 65536 bytes. The optional archive uses the checked
+in 65536 bytes. Mergeable read-only constants keep their input layout.
+The reference accepts whole fixed-width units without relocations.
+String sequences must end in a zero code unit of width 1, 2, 4 or 8.
+The external audit requires these contributions to survive intact.
+The optional archive uses the checked
 [GNU index reader](../verification/LinkAr.lean).
 
 The proofs use the little-endian integer reader, ABI relocation

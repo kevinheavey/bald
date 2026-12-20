@@ -204,7 +204,7 @@ structure Plan (reg arc : List ByteArray) (opt : LinkOptions) (gc : Bool) (j : J
   sound : Sound j.source.input
   entry : lookup j.source.input (key opt.start.bytes) = some j.start
   gcMode : j.source.gc = gc
-  roots : j.source.roots = opt.roots j.source.input j.start
+  roots : j.source.roots = opt.roots j.source.input j.start ++ retainedRoots j.source
   placed : ∀ id ∈ j.source.roots, id = 0 ∨
     id ∈ (kept j.source (lookup j.source.input)).map Block.id ∨
     ∃ c ∈ j.absolute, c.defn.sectionId = id
