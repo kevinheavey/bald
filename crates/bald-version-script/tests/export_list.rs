@@ -66,3 +66,20 @@ fn mapped_export_lists_parse_as_tokens_do() {
         }
     }
 }
+
+#[test]
+fn mapped_exports_can_be_parsed_inside_a_blocking_initializer() {
+    let names = names(20_000, false);
+    let text = format!("{{ global: {} local: *; }};", body(&names, "\n"));
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), text).unwrap();
+    let bytes = ScriptText::read(file.path()).unwrap();
+    assert!(bytes.keep().is_some());
+    let cell = bald_par::Once::new();
+    let script =
+        cell.get_or_init(|| VersionScript::check_syntax_owned(bytes, true).unwrap().into_script(true).unwrap());
+    assert_eq!(script.global_count(0), names.len());
+    for (index, name) in names.iter().enumerate() {
+        assert_eq!(script.exact_global(0, index).unwrap().0, name.as_bytes());
+    }
+}

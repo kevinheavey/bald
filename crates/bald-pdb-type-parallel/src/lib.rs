@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Parallel structural type grouping, followed by exact remapped-record checks.
 //!
 //! Fingerprints only propose equivalence classes. A mismatch falls back to the
@@ -14,12 +15,12 @@ use bald_codeview_types::{
 use bald_error::implementation::integer_context as int_context;
 use bald_graph_components::Components;
 use bald_par::{Par, ParIteratorExt};
-use bald_parallel_write::{SharedMut, UninitVec};
 use bald_pdb_model::TypeSource;
 use bald_pdb_type_giant as giant;
 use bald_pdb_type_server::type_server::{Dependency, Resolutions, ServerStreams as Server};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHasher};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::{
     hash::{Hash, Hasher},
     path::{Path, PathBuf},
@@ -458,17 +459,13 @@ impl<'a> Buffers<'a> {
                 .filter(|source| matches!(source.input, Input::Embedded(bytes) if bytes.len() >= giant::MIN_BYTES))
                 .nth(workers - 1)
                 .is_none();
-        // `map_init`, written in place: parsing a giant stream starts
-        // parallel work of its own, so the closure needs a `Par`.
-        let mut slots = UninitVec::<Result<Option<SourceBuffers<'a>>>>::new(sources.len());
-        let writer = slots.writer();
-        par.iter(sources).enumerate().for_each_init_par(Scratch::default, |par, scratch, (at, source)| {
-            let parsed = outcome(source, parse_source(par, source, scratch, split));
-            // SAFETY: each index is written once, by the job that has it.
-            unsafe { writer.write(at, parsed) };
-        });
-        // SAFETY: `for_each_init_par` returned, so every slot was written.
-        let outcomes = unsafe { slots.assume_init() };
+        // Collect in source order before choosing the first error.
+        let outcomes: Vec<_> = par
+            .iter(sources)
+            .map_init_par(Scratch::default, |par, scratch, source| {
+                outcome(source, parse_source(par, source, scratch, split))
+            })
+            .collect();
         let outcomes: Vec<Option<SourceBuffers<'a>>> = outcomes.into_iter().collect::<Result<_>>()?;
         let Some(sources) = outcomes.into_iter().collect::<Option<Vec<_>>>() else {
             return Ok(None);
@@ -585,8 +582,9 @@ fn grouped<const FORCE_COLLISION: bool>(
         .collect();
     drop(ranges);
     let table_hash = |hash: u64| hash.rotate_left(32);
-    let mut representatives = vec![0u32; total];
-    let writer = SharedMut::new(&mut representatives);
+    // Shards scatter to independent ranks. The join publishes all stores
+    // before any representative is read.
+    let representatives: Vec<_> = (0..total).map(|_| AtomicU32::new(0)).collect();
     par.into_iter(0..SHARDS).for_each(|shard| {
         let mut table: hashbrown::HashTable<(u64, u32)> = hashbrown::HashTable::new();
         for batch in &batches {
@@ -602,12 +600,12 @@ fn grouped<const FORCE_COLLISION: bool>(
                     table.insert_unique(table_hash(hash), (hash, rank), |&(seen, _)| table_hash(seen));
                     rank
                 };
-                // SAFETY: each unique input rank belongs to exactly one shard.
-                unsafe { writer.write(rank as usize, representative) };
+                representatives[rank as usize].store(representative, Relaxed);
             }
         }
     });
     drop(batches);
+    let representative = |rank: usize| representatives[rank].load(Relaxed) as usize;
     phase("pe-pdb-types-group");
     // Canonical records keep their input rank order, numbered separately per
     // namespace. A remapped record is its input padded to four bytes, so size
@@ -624,7 +622,7 @@ fn grouped<const FORCE_COLLISION: bool>(
         .collect();
     let canonical = |source: usize, rank: usize| {
         let start = starts[source] + rank;
-        (representatives[start] as usize == start).then(|| &parsed[source].records[parsed[source].order[rank] as usize])
+        (representative(start) == start).then(|| &parsed[source].records[parsed[source].order[rank] as usize])
     };
     // Per chunk and namespace (types, then IDs): record count and bytes.
     let sizes: Vec<[(usize, usize); 2]> = par
@@ -662,15 +660,14 @@ fn grouped<const FORCE_COLLISION: bool>(
     // each parsed record. This temporary rank table only needs the value.
     let mut indices = vec![0u32; total];
     {
-        let indices = SharedMut::new(&mut indices);
-        par.iter(&chunks).zip(&positions).for_each(|((source, ranks), &position)| {
+        let mut tail = indices.as_mut_slice();
+        let slots: Vec<_> = chunks.iter().map(|(_, ranks)| tail.split_off_mut(..ranks.len()).unwrap()).collect();
+        par.iter(&chunks).zip(&positions).zip(slots).for_each(|(((source, ranks), &position), slots)| {
             let mut next = position.map(|(count, _)| count);
-            for rank in ranks.clone() {
+            for (rank, slot) in ranks.clone().zip(slots) {
                 if let Some(record) = canonical(*source, rank) {
                     let next = &mut next[usize::from(record.space == Space::Id)];
-                    // SAFETY: every input rank belongs to exactly one chunk.
-                    // The overflow check above bounds every value.
-                    unsafe { indices.write(starts[*source] + rank, FIRST + *next as u32) };
+                    *slot = FIRST + *next as u32;
                     *next += 1;
                 }
             }
@@ -683,10 +680,8 @@ fn grouped<const FORCE_COLLISION: bool>(
             let mut records = vec![Index { space: Space::Type, value: 0 }; source.records.len()];
             for (rank, &index) in source.order.iter().enumerate() {
                 let index = index as usize;
-                records[index] = Index {
-                    space: source.records[index].space,
-                    value: indices[representatives[start + rank] as usize],
-                };
+                records[index] =
+                    Index { space: source.records[index].space, value: indices[representative(start + rank)] };
             }
             Map { records: records.into(), id_start: source.numbering.id_base() }
         })
@@ -697,29 +692,32 @@ fn grouped<const FORCE_COLLISION: bool>(
     let mut bytes = next.map(|(_, size)| vec![0u8; size]);
     let mut offsets = next.map(|(count, _)| vec![0u32; count]);
     {
-        let [types, ids] = &mut bytes;
-        let bytes = [SharedMut::new(types), SharedMut::new(ids)];
-        let [types, ids] = &mut offsets;
-        let offsets = [SharedMut::new(types), SharedMut::new(ids)];
+        // Partition both namespaces in rank order, leaving the headers intact.
+        let mut data = bytes.each_mut().map(|stream| &mut stream[56..]);
+        let mut rows = offsets.each_mut().map(Vec::as_mut_slice);
+        let outputs: Vec<_> = sizes
+            .iter()
+            .zip(positions)
+            .map(|(sizes, position)| {
+                [0, 1].map(|i| {
+                    let (count, len) = sizes[i];
+                    (data[i].split_off_mut(..len).unwrap(), rows[i].split_off_mut(..count).unwrap(), position[i].1)
+                })
+            })
+            .collect();
         let written: Vec<Result<()>> = par
             .iter(&chunks)
-            .zip(&positions)
-            .map(|((source, ranks), &position)| {
-                let mut position = position;
+            .zip(outputs)
+            .map(|((source, ranks), mut output)| {
                 let mut scratch = Vec::new();
                 for record in ranks.clone().filter_map(|rank| canonical(*source, rank)) {
                     remap_record(record, parsed[*source].references, &maps[*source], &mut scratch)?;
-                    let space = usize::from(record.space == Space::Id);
-                    let (count, at) = &mut position[space];
-                    // SAFETY: prefix sums give every chunk disjoint record and
-                    // byte ranges in each stream, sized from these records.
-                    unsafe {
-                        bytes[space].range(*at..*at + scratch.len()).copy_from_slice(&scratch);
-                        offsets[space].write(*count, *at as u32);
-                    }
-                    *count += 1;
+                    let (bytes, offsets, at) = &mut output[usize::from(record.space == Space::Id)];
+                    bytes.split_off_mut(..scratch.len()).unwrap().copy_from_slice(&scratch);
+                    *offsets.split_off_first_mut().unwrap() = *at as u32;
                     *at += scratch.len();
                 }
+                debug_assert!(output.iter().all(|(bytes, rows, _)| bytes.is_empty() && rows.is_empty()));
                 Ok(())
             })
             .collect();
@@ -741,7 +739,7 @@ fn grouped<const FORCE_COLLISION: bool>(
         .map(|(source, ranks)| {
             let (parsed, map, start) = (&parsed[*source], &maps[*source], starts[*source]);
             for rank in ranks.clone() {
-                if representatives[start + rank] as usize == start + rank {
+                if representative(start + rank) == start + rank {
                     continue;
                 }
                 let index = parsed.order[rank] as usize;

@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! One input section's garbage-collection findings: its edges, pins,
 //! referenced globals and unwind streams, written to a [`Sink`].
 
@@ -10,30 +11,43 @@ use bald_input_relocations::Walked;
 use bald_input_types::{ObjectFile, SymbolId};
 use bald_reloc_records::Relocations;
 use bald_section_class::is_pinned;
-/// Per-section direct-mapped edge deduplicator. Each valid slot proves
-/// that its `MaybeUninit` key was written in this filter's section.
-struct EdgeFilter {
-    keys: [std::mem::MaybeUninit<GcEdge>; 32],
-    valid: [bool; 32],
+
+/// Per-section edge deduplicator.
+enum EdgeFilter {
+    Pair(Option<GcEdge>),
+    Table([GcEdge; 32]),
 }
 
 impl EdgeFilter {
     #[inline]
-    fn new() -> Self {
-        Self { keys: [std::mem::MaybeUninit::uninit(); 32], valid: [false; 32] }
+    const fn slot(word: u32) -> usize {
+        ((word as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 59) as usize
+    }
+
+    #[inline]
+    fn new(relocations: usize) -> Self {
+        // With at most two edges, only consecutive duplicates are possible.
+        if relocations <= 2 {
+            return Self::Pair(None);
+        }
+        // Every word can be an edge. Seed each slot with a key that hashes
+        // elsewhere so the first insert always succeeds, even for zero.
+        const { assert!(Self::slot(0) != Self::slot(1)) }
+        let mut keys = [GcEdge(0); 32];
+        keys[Self::slot(0)] = GcEdge(1);
+        Self::Table(keys)
     }
 
     #[inline]
     fn insert(&mut self, edge: GcEdge) -> bool {
-        let slot = (u64::from(edge.word()).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 59) as usize;
-        if self.valid[slot] {
-            // SAFETY: validity is set only after this key is initialized.
-            if unsafe { *self.keys[slot].assume_init_ref() } == edge {
-                return false;
-            }
+        let key = match self {
+            Self::Pair(previous) => return previous.replace(edge) != Some(edge),
+            Self::Table(keys) => &mut keys[Self::slot(edge.word())],
+        };
+        if *key == edge {
+            return false;
         }
-        self.keys[slot].write(edge);
-        self.valid[slot] = true;
+        *key = edge;
         true
     }
 }
@@ -255,10 +269,9 @@ fn scan_section_walk<'a, S: Sink>(obj: &ObjectFile<'a>, si: usize, sink: &mut S)
     if relas.is_empty() {
         return Ok(None);
     }
-    // Reset only the validity bytes, leaving keys uninitialized.
     // Exact comparisons retain colliding edges. Each section
     // needs its own edges, whichever section eventually lives.
-    let mut filter = EdgeFilter::new();
+    let mut filter = EdgeFilter::new(relas.len());
     macro_rules! scan_relas {
         ($note:literal) => {
             Walked::scan(relas, |rela| {
@@ -292,4 +305,19 @@ fn scan_section_walk<'a, S: Sink>(obj: &ObjectFile<'a>, si: usize, sink: &mut S)
     }
     let walked = if class.alloc() { scan_relas!(false) } else { scan_relas!(true) };
     Ok(Some(walked))
+}
+
+#[test]
+fn zero_edge_is_new_until_seen_and_after_eviction() {
+    let mut filter = EdgeFilter::new(6);
+    assert!(filter.insert(GcEdge(0)));
+    assert!(!filter.insert(GcEdge(0)));
+    assert!(filter.insert(GcEdge(1)));
+    assert_eq!(EdgeFilter::slot(34), EdgeFilter::slot(0));
+    assert!(filter.insert(GcEdge(34)));
+    assert!(!filter.insert(GcEdge(34)));
+    assert!(filter.insert(GcEdge(0)));
+    let mut pair = EdgeFilter::new(2);
+    assert!(pair.insert(GcEdge(0)));
+    assert!(!pair.insert(GcEdge(0)));
 }

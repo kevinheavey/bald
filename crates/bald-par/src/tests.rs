@@ -159,3 +159,20 @@ fn a_flag_runs_once_blocks_parallel_work_and_stays_poisoned() {
     assert!(fresh.is_completed());
     assert_eq!(runs.load(Ordering::Relaxed), 1);
 }
+
+#[test]
+fn nested_scopes_join_borrowed_work() {
+    let mut values = [0; 4];
+    let [a, b, c, d] = &mut values;
+    Par::enter(|par| {
+        par.scope(|_, scope| {
+            scope.spawn(|_, inner| inner.spawn(|_, _| *a = 1));
+            scope.spawn(|_, _| *b = 2);
+        });
+        par.in_place_scope_fifo(|_, scope| {
+            scope.spawn_fifo(|_, inner| inner.spawn_fifo(|_, _| *c = 3));
+            scope.spawn_fifo(|_, _| *d = 4);
+        });
+    });
+    assert_eq!(values, [1, 2, 3, 4]);
+}

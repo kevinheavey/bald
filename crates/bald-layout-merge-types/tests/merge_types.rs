@@ -55,7 +55,10 @@ fn merge_write_plan_proves_disjoint_ranges() {
     let mut builder = MergeWritePlanBuilder::new(1);
     builder.push_rebased(section, vec![MergeWrite::new(&BYTES[..2], 0)], 1, 8).unwrap();
     builder.push(section, vec![MergeWrite::new(&BYTES[2..4], 3)], 8).unwrap();
-    assert_eq!(builder.finish().groups().len(), 2);
+    let plan = builder.finish();
+    assert_eq!(plan.groups().len(), 2);
+    assert_eq!(plan.groups()[0].contiguous_range(), Some((1, 3)));
+    assert_eq!(plan.groups()[1].contiguous_range(), Some((3, 5)));
 }
 
 #[test]

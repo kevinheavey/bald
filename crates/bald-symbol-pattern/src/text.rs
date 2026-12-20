@@ -135,11 +135,10 @@ impl std::fmt::Debug for Text {
 pub struct Name(Text);
 
 impl Name {
-    /// # Safety
-    ///
-    /// `text` must be valid UTF-8.
-    pub unsafe fn from_utf8_unchecked(text: Text) -> Self {
-        Name(text)
+    /// Keep a literal ASCII name in its original owned or shared storage.
+    #[inline]
+    pub fn from_ascii(text: Text) -> Option<Self> {
+        text.is_ascii().then(|| Self(text))
     }
     pub fn as_str(&self) -> &str {
         self

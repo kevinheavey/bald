@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! LLD's archive member selection from one map of archive definitions.
 //!
 //! The ordinary engine builds an archive name table, resolves every lazy
@@ -66,8 +67,6 @@ struct Entry {
     /// Index of its definers in the bucket's list when several members
     /// define it, else `NONE`.
     definers: u32,
-    /// Its bucket, to find those definers from the entry alone.
-    bucket: u8,
 }
 
 /// A group's definitions in `bucket`.
@@ -97,44 +96,45 @@ struct Map {
 
 impl Map {
     #[inline]
-    fn find(&self, hash: u64, confirm: u64, len: usize) -> Option<Name<'_>> {
-        let bucket = &self.buckets[hash as usize & (self.buckets.len() - 1)];
-        let entries = &bucket.entries;
+    fn lookup(&self, hash: u64, confirm: u64, len: usize) -> Option<(u8, u32)> {
+        let shard = hash as usize & (self.buckets.len() - 1);
+        let bucket = &self.buckets[shard];
         let &index = bucket.table.find(confirm, |&i| {
-            // SAFETY: the table holds indices of `entries` alone.
-            let e = unsafe { entries.get_unchecked(i as usize) };
+            let e = &bucket.entries[i as usize];
             e.confirm == confirm && e.len as usize == len
         })?;
-        // SAFETY: as above.
-        let entry = unsafe { entries.get_unchecked(index as usize) };
-        Some(self.name(entry))
+        Some((shard as u8, index))
     }
 
     #[inline]
-    fn name<'m>(&'m self, entry: &'m Entry) -> Name<'m> {
-        let bucket = &self.buckets[entry.bucket as usize];
+    fn find(&self, hash: u64, confirm: u64, len: usize) -> Option<Name<'_>> {
+        let (bucket, index) = self.lookup(hash, confirm, len)?;
+        Some(self.name(bucket, index))
+    }
+
+    #[inline]
+    fn name(&self, bucket: u8, index: u32) -> Name<'_> {
+        let bucket = &self.buckets[bucket as usize];
+        let entry = &bucket.entries[index as usize];
         let definers = if entry.definers == NONE { &[][..] } else { &bucket.definers[entry.definers as usize] };
         Name { entry, definers }
     }
 }
 
-/// A member's strong reference, resolved once: its entry's address with
-/// the reference's locality in the low bit (entries are 8-byte aligned).
+/// A member's strong reference, resolved once to a slot in the completed map.
 #[derive(Clone, Copy)]
-struct Ref(usize);
+struct Ref {
+    index: u32,
+    bucket: u8,
+    local: bool,
+}
+
+const _: () = assert!(BUCKETS <= u8::MAX as usize + 1 && std::mem::size_of::<Ref>() <= 8);
 
 impl Ref {
-    fn new(entry: &Entry, local: bool) -> Self {
-        Self(std::ptr::from_ref(entry) as usize | usize::from(local))
-    }
-
-    /// The name and locality, from `map`, which holds the entry.
     #[inline]
     fn get(self, map: &Map) -> (Name<'_>, bool) {
-        // SAFETY: built by `new` from an entry `map` holds, which lives as
-        // long as `map`; the low bit is the flag, not part of the address.
-        let entry = unsafe { &*((self.0 & !1) as *const Entry) };
-        (map.name(entry), self.0 & 1 != 0)
+        (map.name(self.bucket, self.index), self.local)
     }
 }
 
@@ -357,8 +357,6 @@ fn decide<'link, T: ExtractionInput<'link>>(
             .map(|bucket| {
                 let count: usize = groups.iter().map(|group| bucket_of(group, bucket).len()).sum();
                 let mut table: hashbrown::HashTable<u32> = hashbrown::HashTable::with_capacity(count);
-                // Room for every listed definition: entries never move
-                // once the map is built (references hold their addresses).
                 let mut entries: Vec<Entry> = Vec::with_capacity(count);
                 let mut definers: Vec<Vec<u32>> = Vec::new();
                 for group in &groups {
@@ -379,7 +377,6 @@ fn decide<'link, T: ExtractionInput<'link>>(
                                     shared: AtomicU32::new(NONE),
                                     local_ref: AtomicBool::new(false),
                                     definers: NONE,
-                                    bucket: bucket as u8,
                                 });
                                 table.insert_unique(confirm, next as u32, |&i| entries[i as usize].confirm);
                                 next
@@ -495,8 +492,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
                         {
                             return None;
                         }
-                        let name = map.find(m.h, m.c, m.len as usize)?;
-                        Some(Ref::new(name.entry, m.flags & GsymMeta::LOCAL_REFERENCE != 0))
+                        let (bucket, index) = map.lookup(m.h, m.c, m.len as usize)?;
+                        Some(Ref { bucket, index, local: m.flags & GsymMeta::LOCAL_REFERENCE != 0 })
                     })
                     .collect()
             })

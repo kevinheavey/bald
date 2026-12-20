@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Type-stream records indexed in parallel from the hash stream's block offsets (one per 8 KiB).
 
 use anyhow::Result;
@@ -57,12 +58,10 @@ fn offsets(par: &bald_par::Par, bytes: &[u8], hashes: &[u8]) -> Option<Vec<u32>>
     let ends = pairs.iter().skip(1).copied().chain(std::iter::once((count, payload.len())));
     // Block record counts partition the final table. Lend each worker its
     // disjoint slice instead of allocating and concatenating per-block tables.
-    let mut offsets = Vec::<u32>::with_capacity(count);
-    let mut remaining = &mut offsets.spare_capacity_mut()[..count];
+    let mut offsets = vec![0u32; count];
     #[cfg(kani)]
-    for slot in remaining.iter_mut() {
-        slot.write(u32::MAX);
-    }
+    offsets.fill(u32::MAX);
+    let mut remaining = offsets.as_mut_slice();
     let blocks: Vec<_> = pairs
         .iter()
         .copied()
@@ -75,19 +74,12 @@ fn offsets(par: &bald_par::Par, bytes: &[u8], hashes: &[u8]) -> Option<Vec<u32>>
         .collect();
     par.into_iter(blocks).try_for_each(|(start, end, offsets)| fill_block(payload, start, end, offsets))?;
     #[cfg(kani)]
-    for slot in &offsets.spare_capacity_mut()[..count] {
-        // SAFETY: the proof poisons all three slots before dispatch.
-        assert!(unsafe { slot.assume_init() } != u32::MAX);
-    }
-    // SAFETY: the monotonic pairs partition 0..count into disjoint slices.
-    // Every worker filled its entire slice before returning Some(()), and
-    // try_for_each joined all workers successfully before exposing the table.
-    unsafe { offsets.set_len(count) };
+    assert!(!offsets.contains(&u32::MAX));
     Some(offsets)
 }
 
 #[inline(always)]
-fn fill_block(payload: &[u8], start: usize, end: usize, offsets: &mut [std::mem::MaybeUninit<u32>]) -> Option<()> {
+fn fill_block(payload: &[u8], start: usize, end: usize, offsets: &mut [u32]) -> Option<()> {
     fill_lengths(start, end, offsets, record_iter(payload.get(start..end)?).map(|record| record.ok().map(<[u8]>::len)))
 }
 
@@ -95,13 +87,13 @@ fn fill_block(payload: &[u8], start: usize, end: usize, offsets: &mut [std::mem:
 fn fill_lengths(
     start: usize,
     end: usize,
-    offsets: &mut [std::mem::MaybeUninit<u32>],
+    offsets: &mut [u32],
     records: impl Iterator<Item = Option<usize>>,
 ) -> Option<()> {
     let mut at = start;
     let mut written = 0;
     for record in records {
-        offsets.get_mut(written)?.write(u32::try_from(56 + at).ok()?);
+        *offsets.get_mut(written)? = u32::try_from(56 + at).ok()?;
         at += record?;
         written += 1;
     }

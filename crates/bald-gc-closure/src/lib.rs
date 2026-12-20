@@ -153,7 +153,7 @@ pub fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, w
         return;
     }
     fn go<'sc, 'link: 'sc>(
-        sc: &Scope<'sc>,
+        sc: Scope<'_, 'sc>,
         graph: GcGraphView<'sc, 'link>,
         live: &'sc Live,
         mut batch: Vec<InputSectionId>,

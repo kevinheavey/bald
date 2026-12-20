@@ -274,16 +274,12 @@ impl<'a> PackedBitmapMut<'a> {
     #[inline]
     fn mark(&mut self, bit: usize) {
         debug_assert!(bit < self.bit_count);
-        // SAFETY: every bit comes from a validated section/symbol index and
-        // construction checked that the packed allocation covers them all.
-        let word = unsafe { self.words.get_unchecked_mut(bit / 64) };
+        let word = &mut self.words[bit / 64];
         *word |= 1u64 << (bit % 64);
     }
 }
 
-/// Coupled referenced-bit and prefix-rank slices. Their relative lengths are
-/// fixed when rank construction completes (and validated by cache decoding),
-/// so the per-symbol hot path can load both words without rechecking them.
+/// Prefix ranks and referenced bits indexed by the same symbol word.
 #[derive(Clone, Copy)]
 struct DenseRanks<'a> {
     referenced: &'a [u64],
@@ -300,11 +296,7 @@ impl<'a> DenseRanks<'a> {
     #[inline]
     fn word(self, symbol: usize) -> (u32, u64) {
         let word = symbol / 64;
-        debug_assert!(word < self.referenced.len());
-        // SAFETY: the coupled slices cover the same symbol table and every
-        // caller validates `symbol` against that table before constructing an
-        // edge or asking for an FDE target.
-        unsafe { (*self.rank.get_unchecked(word), *self.referenced.get_unchecked(word)) }
+        (self.rank[word], self.referenced[word])
     }
 
     #[inline]

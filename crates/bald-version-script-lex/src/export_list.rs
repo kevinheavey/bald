@@ -7,8 +7,11 @@ use bald_symbol_pattern::{
     Pattern,
     text::{Name, Segment, Text},
 };
-use std::mem::MaybeUninit;
-use std::sync::Arc;
+use rayon::prelude::*;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering::Relaxed},
+};
 
 fn space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\r' | b'\n')
@@ -42,58 +45,29 @@ fn expect(b: &[u8], at: usize, token: &[u8]) -> Option<usize> {
     b[at..].starts_with(token).then_some(at + token.len())
 }
 
-/// `work` over `items`, each on its own scoped thread but the first, which
-/// the caller runs.
-fn each_on_thread<I: Send, T: Send>(items: Vec<I>, work: impl Fn(I) -> T + Sync) -> Vec<Option<T>> {
-    std::thread::scope(|scope| {
-        let mut items = items.into_iter();
-        let first = items.next();
-        let others: Vec<_> = items.map(|item| scope.spawn(|| work(item))).collect();
-        let first = first.map(&work);
-        first.into_iter().map(Some).chain(others.into_iter().map(|thread| thread.join().ok())).collect()
-    })
-}
-
 const RUN: usize = 256 << 10;
 type Globals = Vec<Pattern>;
-/// The names of the `NAME ;` pairs filling `b[start..end]`, as spans of `b`,
-/// written to `out`, one per semicolon. On `false`, `out` holds nothing.
-fn names(
-    b: &[u8],
-    (start, end): (usize, usize),
-    lld: bool,
-    segment: &Arc<Segment>,
-    out: &mut [MaybeUninit<Pattern>],
-) -> bool {
-    let mut written = 0;
-    let mut at = skip(b, start);
-    let complete = loop {
-        if at >= end {
-            break written == out.len();
-        }
-        let Some(semi) = memchr::memchr(b';', &b[at..end]) else { break false };
-        let mut stop = at + semi;
-        while stop > at && space(b[stop - 1]) {
-            stop -= 1;
-        }
-        let name = &b[at..stop];
-        // GNU skips a leading digit as an invalid character.
-        if name.first().is_none_or(u8::is_ascii_digit)
-            || !(mangled(name) || name.iter().all(|&byte| name_byte(byte)) && Pattern::owned_is_exact(name, lld))
-            || written == out.len()
-        {
-            break false;
-        }
-        // SAFETY: name bytes are ASCII.
-        out[written].write(Pattern::Exact(unsafe { Name::from_utf8_unchecked(Text::shared(segment, at, name.len())) }));
-        written += 1;
-        at = skip(b, at + semi + 1);
-    };
-    if !complete {
-        // SAFETY: the first `written` slots were written above.
-        out[..written].iter_mut().for_each(|slot| unsafe { slot.assume_init_drop() });
+
+/// Read one exact name and advance past its semicolon.
+fn next_name(b: &[u8], cursor: &mut usize, end: usize, lld: bool, segment: &Arc<Segment>) -> Option<Pattern> {
+    let at = skip(&b[..end], *cursor);
+    if at >= end {
+        return None;
     }
-    complete
+    let semi = at + memchr::memchr(b';', &b[at..end])?;
+    let mut stop = semi;
+    while stop > at && space(b[stop - 1]) {
+        stop -= 1;
+    }
+    let name = &b[at..stop];
+    // GNU skips a leading digit as an invalid character.
+    if name.first().is_none_or(u8::is_ascii_digit)
+        || !(mangled(name) || name.iter().all(|&byte| name_byte(byte)) && Pattern::owned_is_exact(name, lld))
+    {
+        return None;
+    }
+    *cursor = semi + 1;
+    Name::from_ascii(Text::shared(segment, at, name.len())).map(Pattern::Exact)
 }
 
 /// The global and local patterns of the export list `b` spells, if it has
@@ -118,12 +92,26 @@ pub unsafe fn parse(b: &[u8], keep: &Arc<dyn Send + Sync>, lld: bool) -> Option<
     let body_end = end;
     let local_any = [&b";"[..], b"*", b":", b"local"].iter().all(|token| back(&mut end, token).is_some())
         && (end == start || space(b[end - 1]));
-    let end = if local_any { end } else { body_end };
+    let mut end = if local_any { end } else { body_end };
     // `::` is two colons in GNU's grammar: no label may be followed by one.
     if b.get(start) == Some(&b':') {
         return None;
     }
-    let parts = bald_execution::parallelism().min(16).min((end - start) / RUN).max(1);
+    // Every run must end at a semicolon. Only the final run can have
+    // trailing whitespace, which is also allowed before a local clause.
+    while end > start && space(b[end - 1]) {
+        end -= 1;
+    }
+    if end <= start || b[end - 1] != b';' {
+        return None;
+    }
+    // A caller may already be initializing a shared value. A Rayon pool
+    // cannot be entered from a blocking section.
+    let parts = if rayon::in_blocking_section() {
+        1
+    } else {
+        bald_execution::parallelism().min(16).min((end - start) / RUN).max(1)
+    };
     // Cut after a semicolon near each even share: never inside a pair.
     let mut cuts = vec![start];
     for part in 1..parts {
@@ -135,35 +123,46 @@ pub unsafe fn parse(b: &[u8], keep: &Arc<dyn Send + Sync>, lld: bool) -> Option<
     }
     cuts.push(end);
     let runs: Vec<(usize, usize)> = cuts.windows(2).map(|pair| (pair[0], pair[1])).collect();
-    // One pattern per semicolon: count them, then write each run in place.
-    let counts = each_on_thread(runs.clone(), |(from, to)| memchr::memchr_iter(b';', &b[from..to]).count());
-    let counts: Vec<usize> = counts.into_iter().collect::<Option<_>>()?;
-    let total = counts.iter().sum();
-    let mut globals = Globals::with_capacity(total);
-    let mut spare = &mut globals.spare_capacity_mut()[..total];
-    let mut slots = Vec::with_capacity(runs.len());
-    for (&run, &count) in runs.iter().zip(&counts) {
-        let (slot, rest) = std::mem::take(&mut spare).split_at_mut(count);
-        spare = rest;
-        slots.push((run, slot));
-    }
-    let complete = each_on_thread(slots, |(run, slot)| {
-        // SAFETY: the caller keeps `b` alive with `keep`.
-        let segment = unsafe { Segment::new(keep.clone(), b) };
-        let complete = names(b, run, lld, &segment, slot);
-        (complete, slot)
-    });
-    if complete.iter().all(|run| run.as_ref().is_some_and(|run| run.0)) {
-        // SAFETY: every slot of the first `total` was written.
-        unsafe { globals.set_len(total) };
-    } else {
-        for (_, slot) in complete.into_iter().flatten().filter(|run| run.0) {
-            // SAFETY: a complete run wrote every one of its slots.
-            slot.iter_mut().for_each(|slot| unsafe { slot.assume_init_drop() });
+    // SAFETY: the caller keeps `b` alive with `keep`. Each run increments
+    // its own segment's reference count.
+    let segment = || unsafe { Segment::new(keep.clone(), b) };
+    let count = |&(from, to): &(usize, usize)| memchr::memchr_iter(b';', &b[from..to]).count();
+    let globals = if runs.len() == 1 {
+        let segment = segment();
+        let mut globals = Vec::with_capacity(count(&runs[0]));
+        while start < end {
+            globals.push(next_name(b, &mut start, end, lld, &segment)?);
         }
-        return None;
-    }
-    (!globals.is_empty()).then(|| (globals, if local_any { vec![Pattern::Any] } else { Vec::new() }))
+        globals
+    } else {
+        let pool = bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(runs.len())).ok()?;
+        #[expect(clippy::disallowed_methods, reason = "root of the private export-list pool")]
+        bald_par::Par::install(&pool, |par| {
+            let counts: Vec<_> = par.iter(&runs).map(count).collect();
+            let mut offsets = Vec::with_capacity(counts.len() + 1);
+            offsets.push(0);
+            for count in counts {
+                offsets.push(offsets.last().unwrap() + count);
+            }
+            let failed = AtomicBool::new(false);
+            let jobs = par.into_iter(runs).enumerate().map(|(i, (mut at, end))| {
+                let segment = segment();
+                let failed = &failed;
+                (offsets[i]..offsets[i + 1]).map(move |_| {
+                    // Keep the exact run length on failure. The entire output
+                    // is dropped before falling back to the token parser.
+                    next_name(b, &mut at, end, lld, &segment).unwrap_or_else(|| {
+                        failed.store(true, Relaxed);
+                        at = end;
+                        Pattern::Any
+                    })
+                })
+            });
+            let globals = bald_parallel_write::runs::collect(jobs, |i| offsets[i]);
+            (!failed.into_inner()).then_some(globals)
+        })?
+    };
+    Some((globals, if local_any { vec![Pattern::Any] } else { Vec::new() }))
 }
 
 #[cfg(test)]
