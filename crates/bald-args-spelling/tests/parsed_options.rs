@@ -50,6 +50,7 @@ fn scanned() -> String {
         "bald-args-parse-b",
         "bald-args-parse-c",
         "bald-args-lto",
+        "bald-args-threads",
         "bald-lld-lto-options",
     ] {
         scan(&crates.join(name).join("src"), &mut names, &mut single, true);

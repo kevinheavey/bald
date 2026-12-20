@@ -9,6 +9,7 @@ import CliModeRefines
 import CliVisibleModes
 import CliDispatchRefines
 import CliJoinedRoute
+import CliThreadHistory
 import CliInfoRefines
 import CliInputsRefines
 import CliPolicyRefines
@@ -70,6 +71,14 @@ run_cmd do
       ``CliTrie.compute, ``CliTrie.recognize, ``CliTrie.exactWins, ``CliTrie.anyBit, ``CliTrie.prepend,
       ``CliWidths.Catalogue.find, ``CliWidths.Catalogue.dashed, ``CliWidths.Catalogue.flags,
       ``CliWidths.matchSchema, ``CliWidths.exactEntry, ``CliWidths.nativeEntry,
+      ``CliCount.wide_eq, ``CliCount.narrow_eq, ``CliCount.bounded, ``CliCount.base, ``CliCount.unsigned,
+      ``CliThreads.choose, ``CliThreads.accepted, ``CliThreads.interval, ``CliThreads.jobs, ``CliThreads.parse_eq,
+      ``CliThreads.apply_eq, ``CliThreads.accepted_eq, ``CliThreads.observe, ``CliThreads.effective,
+      ``CliThreads.single, ``CliThreads.bare, ``CliThreads.peek, ``CliThreads.other, ``CliThreads.owned,
+      ``CliThreads.attached_eq, ``CliThreads.attachedSlot, ``CliThreads.unchanged, ``CliThreads.normalized,
+      ``CliThreads.afterRoute, ``CliThreads.llvm, ``CliThreads.gnu, ``CliThreads.last, ``CliThreads.disable,
+      ``CliThreads.joinedRoute, ``CliThreads.suffix, ``CliThreads.selectedCount, ``CliThreads.fromWord,
+      ``CliThreads.destinationOf, ``CliThreads.one, ``CliThreads.validate, ``CliThreads.history, ``CliThreads.finish,
       ``CliNumeric.threads, ``CliNumeric.small, ``CliWidths.native, ``CliWidths.pe,
       ``CliWidths.unwrap, ``CliWidths.gnu, ``CliWidths.order, ``CliWidths.amount,
       ``CliWidths.early, ``CliWidths.hasEquals, ``CliWidths.look, ``CliWidths.dispatch,

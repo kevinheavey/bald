@@ -3,7 +3,7 @@ use super::{
     link_mode::{self, Route},
 };
 use bald_args_state::{ParseAction, operand::Operand};
-use bald_args_threads::{Grammar, Threads};
+use bald_args_threads::{Grammar, Request};
 pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     arg: &str,
     argv: &mut bald_args_spelling::JoinedValues<'_, 'arg, I>,
@@ -35,8 +35,14 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 state.input.lib_dirs.push(dir);
             }
             Route::Value(Operand::Library(name)) => state.input.push(InputKind::Lib(name.to_string())),
-            Route::Value(Operand::Threads(value)) => set_threads(state.common, value)?,
+            Route::Value(Operand::Threads(value)) => set_threads(state.common, Request::Count(value))?,
         }
+        return Ok(ParseAction::Handled);
+    }
+    // Build systems pass --threads=N through to mold and LLD. A separate
+    // mandatory LLVM operand was handled by route above.
+    if let Some(request) = Request::remaining(arg, argv) {
+        set_threads(state.common, request)?;
         return Ok(ParseAction::Handled);
     }
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
@@ -111,22 +117,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // leak checkers) run.
         "--quick-exit" | "-quick-exit" => state.common.args.quick_exit = true,
         "--no-quick-exit" | "-no-quick-exit" => state.common.args.quick_exit = false,
-        // Thread control, spelled as mold and lld spell it. Build systems
-        // do pass these through; an unknown-flag bail on `--threads=N`
-        // fails the link outright.
-        "--no-threads" => {
-            state.common.threads = Threads::count(1);
-        }
-        "--threads" => {
-            if let Some(value) = argv.next_if_map(bald_args_spelling::scan::thread_count_operand) {
-                set_threads(state.common, value)?;
-            } else {
-                // A bare GNU-style --threads requests automatic sizing, including for
-                // gold and GNU ld command lines using LLD ELF semantics.
-                state.common.threads = Threads::default();
-            }
-        }
-        s if s.starts_with("--threads=") => set_threads(state.common, &s["--threads=".len()..])?,
         // Not positional: ld64 loads every archive in full, wherever the
         // flag appears.
         "-all_load" if macho => state.macho.all_load = true,
@@ -246,18 +236,11 @@ fn input_format_checked(name: &str, lld: bool) -> Result<bool> {
     }
     check_input_format(if lld && name == "elf" { "default" } else { name })
 }
-fn set_threads(common: &mut CommonState<'_>, value: &str) -> Result<()> {
-    let grammar = if common.mode.lld() {
-        Grammar::ElfLld
-    } else if common.llvm_grammar {
-        Grammar::Decimal
-    } else {
-        Grammar::BaseZero
-    };
-    common.threads = Threads::parse::<{ bald_pool_policy::MAX_THREADS }>(value, grammar).ok_or_else(|| {
+fn set_threads(common: &mut CommonState<'_>, request: Request<'_>) -> Result<()> {
+    let grammar = Grammar::select(common.mode.lld(), common.llvm_grammar);
+    common.threads.apply::<{ bald_pool_policy::MAX_THREADS }>(request, grammar).map_err(|value| {
         anyhow::anyhow!("--threads: expected a count in 1..={}, got {value}", bald_pool_policy::MAX_THREADS)
-    })?;
-    Ok(())
+    })
 }
 // Gold checks files for -R even though it otherwise follows LLD.
 #[inline(always)]

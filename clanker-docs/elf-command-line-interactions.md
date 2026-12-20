@@ -870,8 +870,26 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   `-G` takes either string because it starts with a digit.
   [UTF-8 boundaries](../verification/aeneas/CliByteBoundary.lean) shows
   the byte splits are safe for all strings within the size limit of
-  Aeneas’s string conversion. These proofs concern ownership. Range
-  checks and numeric conversion happen later.
+  Aeneas’s string conversion.
+* [Worker dispatch](../verification/aeneas/CliThreadRoute.lean) follows the
+  required LLVM count, optional GNU lookahead, bare switch, joined count
+  and `--no-threads`. [The joined proof](../verification/aeneas/CliThreadRun.lean)
+  starts with a validated ELF word and follows its original suffix through
+  normalization, routing and the worker update. [Unsigned conversion](../verification/aeneas/CliCountRefines.lean)
+  checks the complete digit sequence against an arbitrary-precision value
+  and the u64 bound using the fork’s model of Rust’s `from_str_radix`.
+  [The count proof](../verification/aeneas/CliThreadParse.lean) applies the
+  selected grammar, platform width and configured worker limit. ELF LLD
+  accepts `0x10` as 16 workers, but its implicit ThinLTO job count requires
+  decimal u32 text. [The accessor proof](../verification/aeneas/CliThreadState.lean)
+  checks the original spelling and when explicit jobs suppress that error.
+  [The history proof](../verification/aeneas/CliThreadHistory.lean)
+  covers any sequence of visible ELF LLD joined and separate counts that fits
+  the error queue. The last successful count supplies the state. Only the last
+  occurrence decides the count diagnostic. It preserves unrelated pending
+  errors in order. The proof takes the explicit-jobs answer, formatting and
+  the sequence of delivered counts as inputs. Other handlers such as gold’s
+  `--thread-count` and COFF’s `/threads` are outside this sequence.
 * [The driver](../verification/aeneas/CliParserRefines.lean) separates PE
   selection from grammar, LLD semantics, ELF syntax, script lookup and
   GNU PE word size. Only an invocation as `ld` without a PE selection
