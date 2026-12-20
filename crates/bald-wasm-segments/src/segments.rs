@@ -567,5 +567,5 @@ mod tests {
     }
 }
 
-#[cfg(any(test, kani))]
+#[cfg(test)]
 mod end_insert;

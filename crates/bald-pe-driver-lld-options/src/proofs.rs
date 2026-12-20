@@ -36,7 +36,8 @@ fn explicit_padding_is_never_a_machine_default() {
     } else {
         6
     };
-    let unsupported = enabled && bare && machine == 0xaa64;
+    // Check the ARM64, ARM64EC and ARM64X tags independently of is_any_arm64.
+    let unsupported = enabled && bare && matches!(machine, 0xaa64 | 0xa641 | 0xa64e);
     let accepted = !unsupported && !(hotpatch && candidate < 6);
     // A C13 signature alone or one DEBUG_S_SYMBOLS subsection with
     // a padded S_COMPILE3 record. Section headers are already decoded.
@@ -71,7 +72,7 @@ fn explicit_padding_is_never_a_machine_default() {
         kani::cover!(enabled && bare && actual == 5, "x86 default");
         kani::cover!(enabled && bare && hotpatch && actual == 6, "hotpatch-compatible default");
     }
-    kani::cover!(unsupported && !hotpatch, "ARM64 rejects bare switch");
+    kani::cover!(unsupported && machine == 0xaa64 && !hotpatch, "ARM64 rejects bare switch");
     kani::cover!(!enabled && hotpatch, "disabled conflicts with hotpatch");
     kani::cover!(enabled && !bare && hotpatch && bytes == 5, "explicit amount below threshold");
 }

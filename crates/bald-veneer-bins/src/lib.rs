@@ -1,6 +1,5 @@
 //! Branch sites bucketed by output section and address, so that each thunk
 //! group scans only the calls of its own batch rather than every call.
-#![cfg_attr(kani, feature(allocator_api, vec_push_within_capacity))]
 use bald_id::NonMaxU32;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use rayon::prelude::*;
@@ -344,7 +343,7 @@ impl FileWalk {
     }
 }
 
-#[cfg(any(kani, test))]
+#[cfg(test)]
 fn section(addr: u64, size: u64) -> OutputSection {
     OutputSection {
         name: Box::default(),

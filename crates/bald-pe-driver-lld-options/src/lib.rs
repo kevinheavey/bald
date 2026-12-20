@@ -152,7 +152,10 @@ fn record(machine: u16, flags: u32) -> [u8; 100] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386};
+    use bald_coff_types::{
+        IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_ARM64EC, IMAGE_FILE_MACHINE_ARM64X,
+        IMAGE_FILE_MACHINE_I386,
+    };
 
     #[test]
     fn only_marked_objects_receive_explicit_padding() {
@@ -170,9 +173,13 @@ mod tests {
 
     #[test]
     fn only_the_default_depends_on_the_machine() {
-        for (machine, default) in
-            [(IMAGE_FILE_MACHINE_I386, Some(5)), (IMAGE_FILE_MACHINE_AMD64, Some(6)), (IMAGE_FILE_MACHINE_ARM64, None)]
-        {
+        for (machine, default) in [
+            (IMAGE_FILE_MACHINE_I386, Some(5)),
+            (IMAGE_FILE_MACHINE_AMD64, Some(6)),
+            (IMAGE_FILE_MACHINE_ARM64, None),
+            (IMAGE_FILE_MACHINE_ARM64EC, None),
+            (IMAGE_FILE_MACHINE_ARM64X, None),
+        ] {
             for (function_pad_min, expected) in [
                 (FunctionPadding::Disabled, Some(0)),
                 (FunctionPadding::MachineDefault, default),
