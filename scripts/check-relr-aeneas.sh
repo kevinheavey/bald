@@ -71,17 +71,27 @@ RS
     sed -n '/^    let Some(relr_sec) = dynamic.relr_dyn_sec/,/^}/p' "$src"
 } > relr_writer.rs
 
-# The Arch constructor and compile-time layout assertions are outside the
-# decision. Instantiate the generic entry point on the production Vec<u64>.
+# Keep the actual ELF target classification and EntrySize constructor. Only
+# the compile-time layout assertions and Kani-only helpers are excluded.
 {
-    sed -e '/^use bald_elf_types::Arch;/d' -e '/^    pub const fn of(arch: Arch)/,/^    }$/d' \
-        -e '/^const _: () = {/,/^};/d' -e '/^#\[cfg(kani)\]/,$d' \
-        "$root/crates/bald-layout-records/src/relr.rs" | sed '/^    #\[inline\]$/ {N;/\n$/d;}'
+    sed -e '/^const _: () = {/,/^};/d' -e '/^#\[cfg(kani)\]/,$d' \
+        "$root/crates/bald-layout-records/src/relr.rs"
+    echo 'mod bald_elf_types {'
+    sed -n '/^pub enum Arch {$/,/^}/p' "$root/crates/bald-elf-types/src/lib.rs"
+    echo 'impl Arch {'
+    sed -n -E '/^    pub const fn (is_32bit|word_size)\(/,/^    }$/p' "$root/crates/bald-elf-types/src/lib.rs"
+    echo '} }'
     cat <<'RS'
 pub fn actual(hint: &mut u64, table: Option<ReservedTable<Vec<u64>>>, size: EntrySize, others: bool) -> RelrPass<Vec<u64>> {
     settle(hint, table, size, others)
 }
 RS
+    # The pair tests settle a borrowed payload before choosing writer padding.
+    echo 'pub fn borrowed(arch: Arch, words: &[u64]) -> Option<SettledTable<&[u64]>> {'
+    sed -n '/^    let size = EntrySize::of(arch);$/,/^    let RelrPass::Ready(table) = settle/p' \
+        "$root/crates/bald-output-dyn-relocs/tests/support/mod.rs"
+    echo '    table'
+    echo '}'
 } > layout.rs
 
 elf="$root/crates/bald-elf-replace-elf/src/lib.rs"
@@ -471,12 +481,15 @@ mv decode.rs encoder/decode.rs
 printf '\nextern crate self as bald_elf_relr;\npub mod decode;\n' >> encoder/lib.rs
 
 extract() {
-    local crate=$1 module=$2
-    shift 2
+    local crate=$1 module=$2 source=${3:-$out}
     "$fork/charon/bin/charon" rustc --preset=aeneas --dest-file "$PWD/$crate.llbc" -- \
         --crate-name "$crate" --crate-type lib --edition 2024 -A dead_code -C overflow-checks="$mode" \
-        "$out/$crate.rs"
-    "$fork/bin/aeneas" -backend lean -sequential -no-progress-bar -abort-on-error "$@" "$crate.llbc"
+        "$source/$crate.rs"
+    "$fork/bin/aeneas" -backend lean -sequential -no-progress-bar -abort-on-error "$crate.llbc"
+    if grep -nE '^(axiom|opaque) ' "$module.lean"; then
+        echo "Unexpected external declaration in $module" >&2
+        exit 1
+    fi
     "$lean" -DwarningAsError=true -o "$module.olean" "$module.lean"
 }
 
@@ -486,6 +499,54 @@ check_axioms() {
         echo "Missing or unexpected axiom report for $name (overflow-checks=$mode)" >&2
         exit 1
     }
+}
+
+# A mutant must compile, exhibit the specific wrong result and break a
+# proof that passed on the clean translation. Never edit the working tree.
+check_faults() {
+    local catalog="$root/scripts/relr-aeneas-mutations.tsv" baseline=$PWD
+    local id crate before after clean mutant module proof lemma lines ids
+    ids=$(awk -F '\t' 'NR > 1 { if (NF != 6 || $5 == $6) exit 1; print $1 }' "$catalog")
+    if [[ $ids != $'X01\nX02\nX04\nX05\nX68' ]]; then
+        echo "Missing or unexpected RELR mutation in $catalog" >&2
+        exit 1
+    fi
+    cp "$root/verification/aeneas/RelrFaults.lean" Baseline.lean
+    awk -F '\t' 'NR > 1 { print "#guard " $1 " == " $5 }' "$catalog" >> Baseline.lean
+    "$lean" -DwarningAsError=true Baseline.lean
+    awk 'NR > 1' "$catalog" | while IFS=$'\t' read -r id crate before after clean mutant; do
+        case "$crate" in
+            layout) module=Layout; proof=RelrLayout; lemma=settlePayload ;;
+            relr_writer) module=RelrWriter; proof=RelrWrite; lemma=emitBytes ;;
+            *) echo "Unknown mutation target $crate" >&2; exit 1 ;;
+        esac
+        echo "Checking $id (overflow-checks=$mode)"
+        mkdir "$baseline/$id"
+        cd "$baseline/$id"
+        export LEAN_PATH="$PWD:$baseline:$out:$libs"
+        python3 - "$out/$crate.rs" "$before" "$after" <<'PYTHON'
+from pathlib import Path
+import sys
+source, before, after = sys.argv[1:]
+text = Path(source).read_text()
+if text.count(before) != 1 or before == after:
+    sys.exit(f"Stale or ambiguous edit in {source}: {before}")
+Path(Path(source).name).write_text(text.replace(before, after))
+PYTHON
+        extract "$crate" "$module" "$PWD"
+        cp "$root/verification/aeneas/RelrFaults.lean" Counterexample.lean
+        echo "#guard $id == $mutant && $id != $clean" >> Counterexample.lean
+        "$lean" -DwarningAsError=true Counterexample.lean
+        # Only an unsolved goal in the targeted theorem counts. Locate it
+        # by declaration so harmless shifts in source lines are irrelevant.
+        lines=$(sed -nE "/^(private )?theorem $lemma /,/^$/=" "$baseline/$proof.lean" | paste -sd '|' -)
+        if "$lean" -DwarningAsError=true "$baseline/$proof.lean" > rejection.log 2>&1 ||
+           ! grep -Eq "/$proof\.lean:($lines):[0-9]+: error: unsolved goals" rejection.log; then
+            cat rejection.log >&2
+            echo "Expected $id to leave an unproved goal in $proof.$lemma" >&2
+            exit 1
+        fi
+    done
 }
 
 check_mode() {
@@ -531,7 +592,7 @@ check_mode() {
     wait "$aux_pid"
     : > audit.log
     local -a relr_mods=(
-        RelrWindow RelrEncode RelrLayout RelrWrite RelrOctets RelrFile RelrPublish RelrLoad
+        RelrWindow RelrEncode RelrLayout RelrSettlement RelrWrite RelrOctets RelrFile RelrPublish RelrPairs RelrLoad
         RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen
         RelrLookup RelrImage RelrCollect RelrRelatives
         RelrFields RelrHeaders RelrProgramBounds RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint
@@ -553,6 +614,7 @@ check_mode() {
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs 2 --log audit.log \
         --flag=-DwarningAsError=true "${relr_mods[@]}"
     for name in pending sort bitmap fillPairs fill encodeSites rejectOdd settleTable \
+        settleAbsent settleReservation borrowedTable maximumTable emptyAfterRetry retryBitmap pairSection \
         writeStep writeAll admission skipped writeFile onePass publication readPublished settledLoader \
         decodeTotal decodeExact decodeSpec decodeBudget decodePeakAttained decodePublished \
         tableLookup relativeRecords restartTable restartRecords checkpointTable rewriteTable restartEdit rewriteFile replayEdits \
@@ -585,6 +647,7 @@ check_mode() {
     for name in decode table relatives Table.rewrite rewrite; do
         check_axioms "bald_elf_relr.decode.$name"
     done
+    check_faults
 }
 
 # The modes share only read-only inputs. Wait for both before removing the

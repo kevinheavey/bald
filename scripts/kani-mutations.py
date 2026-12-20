@@ -99,7 +99,7 @@ def catalog(root):
             previous = number
             targets.add((proof, harness))
             add(name, location, Path(proof), harness, before, after, assertion, int(covers))
-        if len(targets) != 86:
+        if len(targets) != 81:
             raise ValueError("Incomplete composition catalog")
     return cases
 
@@ -182,7 +182,7 @@ def replay(root, case, verified):
         "bald-elf-relr", "bald-elf-replace-image",
         "bald-input-cache-index", "bald-input-cache-merge-scan",
         "bald-parallel-write",
-        "bald-elf-replace-imports-kept", "bald-layout-settle",
+        "bald-elf-replace-imports-kept",
         "bald-output-dyn-relocs", "bald-output-patch", "bald-pauth-relr", "bald-pdb-msf",
     }
     target = "--tests" if crate in test_crates else "--lib"

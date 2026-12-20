@@ -118,7 +118,13 @@ Lean 4.12 proofs above.
   words for even addresses, including duplicates. Any odd address
   causes a panic, even after a wrapping bitmap scan.
 * [RelrLayout](../verification/aeneas/RelrLayout.lean) proves the retry
-  hint and payload decision for the generic settler called on a vector.
+  hint and payload decision for the generic settler on vectors and
+  borrowed slices. [RelrSettlement](../verification/aeneas/RelrSettlement.lean)
+  checks the actual `EntrySize::of` for each architecture. X68 proves the
+  whole-slot readiness test, exact payload, alignment and hint growth,
+  including a vector at the 64-bit host allocation limit. X04 and X05 check
+  independent old and new bitmap slots and the distinction between empty
+  and absent tables after a retry.
   [RelrWrite](../verification/aeneas/RelrWrite.lean) and
   [RelrFile](../verification/aeneas/RelrFile.lean) prove the section
   checks and the complete resulting file, including padding, untouched
@@ -131,6 +137,11 @@ Lean 4.12 proofs above.
   hints, any terminal decision and every output byte. For sites
   that fit the word size, `readPublished` recovers the sorted distinct
   sites from the written section using the mathematical loader.
+* [RelrPairs](../verification/aeneas/RelrPairs.lean) checks X01 and X02.
+  The test helper settles a borrowed encoding with an exact reservation
+  before selecting a section with zero or one padding word. For two
+  arbitrary even, in-width addresses the proof checks every output byte
+  and the exact order of loader visits for each width.
 * [RelrLoad](../verification/aeneas/RelrLoad.lean) proves the same
   sufficient pass budget described above, with C below 2^60. With room
   for `max(C, S)` slots at each supplied file offset, representable even
@@ -139,11 +150,19 @@ Lean 4.12 proofs above.
   visits each distinct site once and agrees with fresh relocation.
   Both four- and eight-byte output are little-endian.
 
+After checking the clean proofs, the script replays the five original
+[Rust edits](../scripts/relr-aeneas-mutations.tsv) in isolated temporary
+directories. [Concrete observations](../verification/aeneas/RelrFaults.lean)
+check both the baseline and each expected wrong result. Each mutant must
+translate, compile and leave a goal unsolved in the corresponding writer
+or settlement proof. Both overflow modes run the entire check.
+
 The script adds the ELF64 reader and editor to a temporary copy of the
 encoder crate. Extracting them together links the editor's call to
 the verified encoder. It also isolates the production settlement and
-section writer. Small Rust stand-ins supply layout facts, the architecture
-width and the settled slice. The reader reconstructs program headers and dynamic rows from
+section writer. Settlement uses the actual ELF architecture and word
+size functions. The writer receives layout facts, the resulting width and
+the settled slice through small Rust stand-ins. The reader reconstructs program headers and dynamic rows from
 file bytes using reduced image structs. Writer errors keep their control
 flow and discard their messages. Layout generation, section ID validity
 and the surrounding linker are outside

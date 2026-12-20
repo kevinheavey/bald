@@ -30,6 +30,17 @@ The generated modules stay out of Git.
 The standalone proofs and image probes use Lean 4.12 and
 the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 
+## Moving Kani properties to Lean
+
+The [RELR suite](relr-rust-encode.md) runs with
+`scripts/check-relr-aeneas.sh /path/to/aeneas`. It carries X01, X02,
+X04, X05 and X68 from the Kani composition catalog. The new theorems
+use the translated Rust functions and check the original observable
+results. The [mutation cases](../scripts/relr-aeneas-mutations.tsv)
+keep their IDs and Rust edits. A failed translation or an unrelated
+compiler error does not count as detecting the intended fault. Native
+tests continue to exercise the surrounding Rust interfaces.
+
 ## What connects the proofs to Rust
 
 * For [ordinary symbol binding](link-binding-mir.md) the functional

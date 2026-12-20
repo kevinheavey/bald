@@ -1,5 +1,3 @@
-#![cfg_attr(kani, feature(allocator_api, vec_push_within_capacity))]
-
 pub mod support;
 
 use bald_elf_relr::{WordSize, encode};
@@ -15,19 +13,8 @@ fn write(arch: Arch, words: &[u64], slots: usize) -> Option<[u8; 48]> {
         assert_eq!(out, [0xa5; 48]);
         return None;
     }
-    #[cfg(not(kani))]
-    {
-        assert_eq!(out[..8], [0xa5; 8]);
-        assert_eq!(out[len + 8..], [0xa5; 48][len + 8..]);
-    }
-    // A symbolic byte checks the entire complement without unrolling memcmp.
-    #[cfg(kani)]
-    {
-        let i = usize::from(kani::any::<u8>());
-        if i < out.len() && !(8..8 + len).contains(&i) {
-            assert_eq!(out[i], 0xa5);
-        }
-    }
+    assert_eq!(out[..8], [0xa5; 8]);
+    assert_eq!(out[len + 8..], [0xa5; 48][len + 8..]);
     Some(out)
 }
 
@@ -72,76 +59,6 @@ fn check(arch: Arch, size: WordSize, sites: &mut [u64], expected: &[u64], pad: b
         }
     }
     assert_eq!(next, expected.len());
-}
-
-#[cfg(kani)]
-mod proofs {
-    use super::check;
-    use bald_elf_relr::WordSize;
-    use bald_elf_types::Arch;
-
-    #[allow(dead_code, reason = "called through kani::stub")]
-    fn unexpected_error(_: &mut anyhow::Error) {
-        panic!("writing a section with enough capacity must succeed")
-    }
-
-    #[allow(dead_code, reason = "called through kani::stub")]
-    fn unexpected_trace(_: &std::backtrace::Backtrace, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        panic!("unexpected diagnostic")
-    }
-
-    #[allow(dead_code, reason = "called through kani::stub")]
-    fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
-        panic!("unexpected diagnostic")
-    }
-
-    // Exclude allocator growth in the encoder. Check that the bound suffices.
-    #[allow(dead_code, reason = "called through kani::stub")]
-    fn empty<T>() -> Vec<T> {
-        Vec::with_capacity(3)
-    }
-
-    #[allow(dead_code, reason = "called through kani::stub")]
-    fn reserved_push<T, A: std::alloc::Allocator>(words: &mut Vec<T, A>, word: T) {
-        assert!(words.push_within_capacity(word).is_ok());
-    }
-
-    #[kani::proof]
-    #[kani::stub(std::fmt::format, unexpected_format)]
-    #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
-    #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error)]
-    #[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, unexpected_trace)]
-    #[kani::stub(std::vec::Vec::new, empty)]
-    #[kani::stub(std::vec::Vec::push, reserved_push)]
-    #[kani::unwind(4)]
-    fn elf64_pairs() {
-        let (a, b, pad): (u64, u64, bool) = kani::any();
-        kani::assume((a | b) & 1 == 0);
-        let expected = [a.min(b), a.max(b)];
-        check(Arch::X86_64, WordSize::Eight, &mut [a, b], &expected[..if a == b { 1 } else { 2 }], pad);
-        kani::cover!(a == b && pad, "duplicate and padding");
-        kani::cover!(a > b && a - b == 504, "last bitmap slot after sorting");
-        kani::cover!(a < b && b - a == 2, "distinct residues");
-    }
-
-    #[kani::proof]
-    #[kani::stub(std::fmt::format, unexpected_format)]
-    #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
-    #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error)]
-    #[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, unexpected_trace)]
-    #[kani::stub(std::vec::Vec::new, empty)]
-    #[kani::stub(std::vec::Vec::push, reserved_push)]
-    #[kani::unwind(4)]
-    fn elf32_pairs() {
-        let (a, b, pad): (u32, u32, bool) = kani::any();
-        let (a, b) = (u64::from(a), u64::from(b));
-        kani::assume((a | b) & 1 == 0);
-        let expected = [a.min(b), a.max(b)];
-        check(Arch::X86, WordSize::Four, &mut [a, b], &expected[..if a == b { 1 } else { 2 }], pad);
-        kani::cover!(a == b && pad, "duplicate and padding");
-        kani::cover!(a > b && a - b == 124, "last bitmap slot after sorting");
-        kani::cover!(a < b && b - a == 2, "distinct residues");
-    }
 }
 
 #[test]

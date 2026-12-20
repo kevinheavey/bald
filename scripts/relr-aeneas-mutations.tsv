@@ -1,0 +1,6 @@
+case	crate	before	after	clean	mutant
+X01	relr_writer	if index < self.count { word(index) } else { 1 }	if index < self.count { word(index) } else { 0 }	some [1,0,0,0,0,0,0,0]	some [0,0,0,0,0,0,0,0]
+X02	relr_writer	&word.to_le_bytes()[..size]	&word.to_le_bytes()[8 - size..]	some [120,86,52,18]	some [0,0,0,0]
+X04	layout	*hint = available.max(needed);	*hint = needed;	some (.retry 24)	some (.retry 16)
+X05	layout	Some(SettledTable(words))	(count != 0).then_some(SettledTable(words))	some (.ready 8 (some []))	some (.ready 8 none)
+X68	layout	if other_sizes_fit { RelrPass::Ready(words) }	if true || other_sizes_fit { RelrPass::Ready(words) }	some (.retry 16)	some (.ready 16 (some [4096, 3]))
