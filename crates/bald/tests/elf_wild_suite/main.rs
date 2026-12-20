@@ -364,8 +364,6 @@ fn which(program: &str) -> Option<PathBuf> {
 /// The programs under test crash on purpose in some failures; their core
 /// dumps would only slow the run down.
 fn disable_core_dumps() {
-    let limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-    // SAFETY: setrlimit reads `limit` and changes only this process's limit,
-    // which the programs it starts inherit.
-    unsafe { libc::setrlimit(libc::RLIMIT_CORE, &limit) };
+    use nix::sys::resource::{Resource, setrlimit};
+    let _ = setrlimit(Resource::RLIMIT_CORE, 0, 0);
 }
