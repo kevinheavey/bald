@@ -46,6 +46,38 @@ Symbol bounds checks and the early NONE-relocation skip are semantic, not
 tuning candidates: non-allocated relocation targets are not index-validated by
 the parser, and NONE relocations must not resolve symbols.
 
+## ELF links dominated by one symbol table (i9, 2026-12-20)
+
+The Bevy dylib capture has 806,602 globals and a 200,556,516-byte string
+table in one object. Its anonymous LLD version script lists 806,601
+exports. Scheduling whole files across the pool leaves long serial scans
+in this link. Split large string searches, metadata hashing and the
+one-pass archive root scan within an object. The latter must collect
+references in input order. A version check can skip the lazy index if one
+anonymous node lists only defined exact globals, no exact locals and no
+C++ patterns. Missing names and assignments that can conflict still need
+the full diagnostic pass.
+
+Bevy imports 775,544 of 994,785 globals. In LLD mode with no explicit
+insertion ranks, dense import sorts can use the existing file ranks
+directly. Both these ranks and the sparse positions put the first mention
+first and absent IDs last. Keep the sparse path for fewer than 16,384
+imports or less than one quarter of all globals. Zed, for example, needs
+only 682 imports among 2,193,517 globals.
+
+Core i9-14900K, plain release at b394ad5d70, ten interleaved fresh
+links with warm inputs, automatic threads, fork mode and the linker cache
+disabled. Standalone `bald-elf` took 1,147 to 881 ms on Bevy (paired
+time change -23.0%, 95% interval -24.1 to -21.8%). Zed took 616 to
+625 ms (+0.2%, -1.5 to +1.9%). In multi-format `bald` with the ext4
+write change on both sides, Bevy took 1,156 to 879 ms (-24.0%).
+The outputs matched byte for byte.
+
+With both changes against stock multi-format `bald`, four separate
+`--stats` rounds put Bevy expansion at 153 to 43 ms, extraction at
+186 to 136 ms and layout at 331 to 209 ms. Resolution itself rose from
+92 to 104 ms. Writing still took 337 ms, down from 528 ms.
+
 ## Merge-fragment lookup windows
 
 `FRAG_BUCKET_SHIFT`, one-worker total link instructions:

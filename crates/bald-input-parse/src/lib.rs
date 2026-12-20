@@ -82,6 +82,8 @@ struct SymbolTables<'link> {
     /// lld dropped a reference's `@@V` suffix, so names no longer match a
     /// scan of the raw symbol table.
     renamed_references: bool,
+    /// A global may contain a version suffix, including before LLD renaming.
+    versioned_globals: bool,
 }
 #[derive(Clone, Copy)]
 struct CacheLookup<'link> {
@@ -255,7 +257,17 @@ fn bad_section_header(name: &str, i: usize, shdr: &Shdr, names: usize) -> anyhow
         msg(format!("{name}: section {i} alignment {align} is too large or not a power of two"))
     }
 }
+// A single object's string table can be hundreds of megabytes.
+fn has_version(par: &bald_par::Par, names: &[u8]) -> bool {
+    if names.len() <= 4 * 1024 * 1024 {
+        return bald_byte_search::find(b'@', names).is_some();
+    }
+    let (left, right) = names.split_at(names.len() / 2);
+    let (a, b) = par.join(|par| has_version(par, left), |par| has_version(par, right));
+    a || b
+}
 fn parse_symbol_tables<'link, const LLD: bool>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     name: &str,
     headers: Headers<'link>,
@@ -387,13 +399,14 @@ fn parse_symbol_tables<'link, const LLD: bool>(
         );
     }
     let mut renamed_references = false;
-    // An archive member's scan noted whether any global name holds `@`;
-    // without one there is no reference to rename.
-    let scanned_without_at = prehashed_globals.is_some_and(|metadata| {
-        metadata.len() == symbols.len().saturating_sub(first_global)
-            && metadata.first().is_some_and(|row| row.flags & GsymMeta::MEMBER_NAMES_HOLD_AT == 0)
-    });
-    if LLD && !scanned_without_at {
+    // The member scan records whether any global name holds `@`. Otherwise
+    // search the string table once. LLD appends renamed references to it,
+    // so their original spellings (and any `@`) remain in the table.
+    let versioned_globals = prehashed_globals
+        .filter(|metadata| metadata.len() == symbols.len().saturating_sub(first_global))
+        .and_then(|metadata| metadata.first())
+        .map_or_else(|| has_version(par, strtab), |row| row.flags & GsymMeta::MEMBER_NAMES_HOLD_AT != 0);
+    if LLD && versioned_globals {
         let raw = strtab;
         (symbols, strtab) = bald_input_scan::lld_reference_names(storage, symbols, strtab);
         renamed_references = !std::ptr::eq(raw, strtab);
@@ -407,6 +420,7 @@ fn parse_symbol_tables<'link, const LLD: bool>(
         symbol_features,
         has_merge_symbol,
         renamed_references,
+        versioned_globals,
     })
 }
 /// One bit per section, set for allocated SHF_MERGE sections; empty when
@@ -472,7 +486,31 @@ fn lookup_cache<'link>(
     }
     CacheLookup { tables, probe }
 }
+// Most objects already run in parallel. Split an unusually large symbol
+// table as well, keeping each hash beside the symbol that produced it.
+fn hash_globals(par: &bald_par::Par, keys: &NameHashKeys, names: &[u8], globals: &[Sym], rows: &mut [GsymMeta]) {
+    if globals.len() > 8_192 {
+        let mid = globals.len() / 2;
+        let (left, right) = rows.split_at_mut(mid);
+        par.join(
+            |par| hash_globals(par, keys, names, &globals[..mid], left),
+            |par| hash_globals(par, keys, names, &globals[mid..], right),
+        );
+        return;
+    }
+    for (row, sym) in rows.iter_mut().zip(globals) {
+        let (nm, h, c) = c_str_hash2(keys, names, sym.st_name);
+        *row = GsymMeta {
+            len: nm.len() as u32,
+            flags: GsymMeta::replace_flags(u32::from(sym.st_shndx), sym.st_info, sym.st_other),
+            h,
+            c,
+        };
+    }
+}
+
 fn global_symbol_metadata<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     name_hash_keys: &NameHashKeys,
     symbols: SymbolTables<'link>,
@@ -498,15 +536,7 @@ fn global_symbol_metadata<'link>(
         return metadata;
     }
     let m = storage.with_arena(|arena| arena.slice_zeroed::<GsymMeta>(nglobals));
-    for (i, sym) in symbols.symbols[symbols.first_global..].iter().enumerate() {
-        let (nm, h, c) = c_str_hash2(name_hash_keys, symbols.strtab, sym.st_name);
-        m[i] = GsymMeta {
-            len: nm.len() as u32,
-            flags: GsymMeta::replace_flags(u32::from(sym.st_shndx), sym.st_info, sym.st_other),
-            h,
-            c,
-        };
-    }
+    hash_globals(par, name_hash_keys, symbols.strtab, &symbols.symbols[symbols.first_global..], m);
     if let [row] = &mut m[..]
         && let Some((headers, lengths)) = headers
         && headers.ehdr.e_machine == bald_elf_types::EM_X86_64
@@ -702,9 +732,9 @@ fn object_parse_impl<'link>(
         bald_input_policy::missing_symtab(name, headers.sections)?;
     }
     let symbols = if options.lld {
-        parse_symbol_tables::<true>(storage, name, headers, &scan, options.prehashed_globals)
+        parse_symbol_tables::<true>(par, storage, name, headers, &scan, options.prehashed_globals)
     } else {
-        parse_symbol_tables::<false>(storage, name, headers, &scan, options.prehashed_globals)
+        parse_symbol_tables::<false>(par, storage, name, headers, &scan, options.prehashed_globals)
     }?;
     reject_slim_lto(storage, name, symbols, scan.has_lto, options.lto == LtoPolicy::AllowSlim)?;
     let bald_input_relocations::Parsed { relas, alloc_rela_count, lazy: lazy_relas, allocated_ordered } = {
@@ -739,17 +769,9 @@ fn object_parse_impl<'link>(
     };
     let lookup = lookup_cache(options.cache.read(), headers, symbols, options.cache_key);
     let cached = options.cache.is_enabled().then_some((headers, scan.names.lengths()));
-    let gsym_meta = global_symbol_metadata(storage, name_hash_keys, symbols, lookup, cached, options.prehashed_globals);
-    // An archive member's scan already searched its global names for `@`
-    // and noted the answer on its first metadata row: reuse it rather than
-    // read every symbol name again.
-    let scanned = options.prehashed_globals.filter(|metadata| {
-        !metadata.is_empty() && std::ptr::eq(metadata.as_ptr(), gsym_meta.as_ptr()) && metadata.len() == gsym_meta.len()
-    });
-    let versioned_globals = match scanned {
-        Some(metadata) => metadata[0].flags & GsymMeta::MEMBER_NAMES_HOLD_AT != 0,
-        None => bald_byte_search::find(b'@', symbols.strtab).is_some(),
-    };
+    let gsym_meta =
+        global_symbol_metadata(par, storage, name_hash_keys, symbols, lookup, cached, options.prehashed_globals);
+    let versioned_globals = symbols.versioned_globals;
     // Records with versioned spellings use full classification at emission;
     // preparing unused codes here only duplicates that work.
     let version_codes = if versioned_globals { &[] } else { version_codes(storage, symbols, gsym_meta) };

@@ -21,7 +21,7 @@
 
 use bald_input_materialize::PreParsed;
 use bald_input_types::{GsymMeta, LazyKind, LazyRows, ObjectFile};
-use bald_par::{Mutex, Once, Par};
+use bald_par::{Mutex, Once, Par, ParIteratorExt};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, Roots, Selection};
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -408,7 +408,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
     // objects' references to them (the roots, made when the object is read).
     let object_roots: Vec<Vec<Reference<'_>>> = par
         .into_iter(0..end)
-        .map(|index| {
+        .map_par(|par, index| {
             let mut found = Vec::new();
             match files[index].extraction_view() {
                 ExtractionView::Object(object) => {
@@ -416,11 +416,14 @@ fn decide<'link, T: ExtractionInput<'link>>(
                     if object.versioned_globals {
                         define_default_versions(&map, keys, object, index);
                     }
-                    for (symbol, m) in globals.iter().zip(object.gsym_meta_all()) {
+                    let meta = object.gsym_meta_all();
+                    let visit = |row: usize| {
+                        let symbol = &globals[row];
+                        let m = &meta[row];
                         if m.len == 0 {
-                            continue;
+                            return None;
                         }
-                        let Some(name) = map.find(m.h, m.c, m.len as usize) else { continue };
+                        let name = map.find(m.h, m.c, m.len as usize)?;
                         if symbol.is_common() {
                             // A COMMON may be upgraded by an archive's
                             // definition: the engine's business.
@@ -434,10 +437,19 @@ fn decide<'link, T: ExtractionInput<'link>>(
                                 any_local.store(true, Relaxed);
                             }
                             if symbol.binding() != bald_elf_types::STB_WEAK {
-                                found.push(Reference { name, at: name.entry.first.max(index as u32), local });
+                                return Some(Reference { name, at: name.entry.first.max(index as u32), local });
                             }
                         }
+                        None
+                    };
+                    // A generated object can hold most of the roots. The
+                    // updates above are atomic minima or flags, and the
+                    // parallel collect preserves the input reference order.
+                    let rows = 0..globals.len().min(meta.len());
+                    if rows.len() >= 16_384 {
+                        return par.into_iter(rows).with_min_len(1024).filter_map(visit).collect();
                     }
+                    found.extend(rows.filter_map(visit));
                 }
                 ExtractionView::Dso(dso) => {
                     for name in dso.defs.keys() {
@@ -465,7 +477,12 @@ fn decide<'link, T: ExtractionInput<'link>>(
     {
         return None;
     }
-    let mut roots_list: Vec<Reference<'_>> = object_roots.into_iter().flatten().collect();
+    // Keep the first nonempty buffer. It can already hold all the roots.
+    let mut batches = object_roots.into_iter().filter(|batch| !batch.is_empty());
+    let mut roots_list = batches.next().unwrap_or_default();
+    for batch in batches {
+        roots_list.extend(batch);
+    }
     // Command-line roots (-u, the entry): forced ones at the start, the rest
     // after the last input.
     for name in roots.undefined {

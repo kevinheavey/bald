@@ -70,3 +70,54 @@ fn lld_undefined_glob_keeps_weak_reference_insertion_of_a_member_extracted_while
     let actual = clang_link_and_run(dir, &bald_link, "prog_bald", &args);
     assert_eq!(actual, expected, "a weak reference read from an extracted member is inserted before later archives");
 }
+
+#[test]
+fn large_object_preserves_archive_selection_and_first_appearance_order() {
+    use bald_test_support_host_tools::asm_links::AsmLinks;
+    use std::fmt::Write as _;
+
+    let Some(t) = AsmLinks::ready(&["ar", "clang", "readelf"], false) else { return };
+    // One large referring object, with PLT calls in the opposite order to
+    // the definitions. The weak reference must not load its own member.
+    let mut calls = String::from(".text\n");
+    let mut defs = String::from(".text\n");
+    let mut script = String::from("{ global: ");
+    let count = 16_385;
+    for i in 0..count {
+        writeln!(calls, "call g{}@PLT", count - 1 - i).unwrap();
+        writeln!(defs, ".globl g{i}\ng{i}: ret").unwrap();
+        write!(script, "g{i}; ").unwrap();
+    }
+    calls.push_str(".weak optional\n.data\n.quad optional\n");
+    t.obj("calls", &calls);
+    t.obj("defs", &defs);
+    t.obj("unused", ".globl optional, unexpected\noptional: ret\nunexpected: ret\n");
+    t.archive("lib", &["defs.o", "unused.o"]);
+    let linker = t.bald("ld.lld");
+    t.write("v.map", &format!("{script}local: *; }};"));
+    // An archive can supply explicit insertion ranks. With two plain
+    // objects the stable sort must get the same order from file ranks.
+    let inputs = |last| ["-shared", "--no-undefined-version", "--version-script=v.map", "calls.o", last];
+    for args in [inputs("lib.a"), inputs("defs.o")] {
+        let serial = t.link_to_ok(&linker, "one", &[&["--threads=1"], &args[..]].concat(), false);
+        t.link_ok(&linker, &[&["--threads=4"], &args[..]].concat());
+        assert!(std::fs::read(t.path("out")).unwrap() == serial);
+        assert!(!t.has_symbol("unexpected"));
+        let relocs = t.readelf("-rW");
+        let mut entries = relocs.lines().filter(|line| line.contains("JUMP_SLOT"));
+        for i in (0..count).rev() {
+            assert_eq!(entries.next().unwrap().split_whitespace().nth(4).unwrap(), format!("g{i}"));
+        }
+        assert!(entries.next().is_none());
+    }
+
+    let args = inputs("lib.a");
+    t.write("v.map", &format!("{script}missing1; missing2; local: *; }};"));
+    let failure = t.link(&linker, &args);
+    let errors = String::from_utf8_lossy(&failure.stderr);
+    assert!(!failure.status.success() && errors.contains("missing1") && errors.contains("missing2"), "{errors}");
+    t.write("v.map", &format!("{script}local: g3; *; }};"));
+    let conflict = t.link(&linker, &args);
+    let warnings = String::from_utf8_lossy(&conflict.stderr);
+    assert!(conflict.status.success() && warnings.contains("attempt to reassign symbol 'g3'"), "{warnings}");
+}

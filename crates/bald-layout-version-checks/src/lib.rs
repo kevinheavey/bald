@@ -206,6 +206,21 @@ pub fn check(
     {
         asterisks(script, diagnostics);
     }
+    // An anonymous LLD export list (e.g. a Rust dylib) may name hundreds
+    // of thousands of globals. With one node, no C++ names and no exact
+    // locals, each exact global belongs to that node unambiguously. If all
+    // are defined, no version diagnostic needs the lazy-definition index.
+    if script.lld()
+        && let [node] = script.nodes()
+        && node.name().is_none()
+        && script.classifies_by_name()
+        && !node.patterns(false, true).iter().any(|pattern| pattern.exact_name().is_some())
+        && par.iter(node.patterns(false, false)).with_min_len(1024).all(|pattern| {
+            pattern.exact_name().is_some_and(|name| resolution.lookup(name).is_some_and(|global| defined(global.def)))
+        })
+    {
+        return Ok(());
+    }
     // Both GNU ld and lld report every missing name, not just the first.
     let unreported = std::cell::RefCell::new(Vec::new());
     let report_missing = |name: &[u8], version: Option<&BStr>| -> anyhow::Result<()> {
