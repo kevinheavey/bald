@@ -10,9 +10,13 @@ rust-version.workspace = true
 
 [dependencies]
 bald-execution.workspace = true
+rayon.workspace = true
 memchr.workspace = true
 bstr.workspace = true
 bald-symbol-pattern.workspace = true
+
+[dev-dependencies]
+memmap2.workspace = true
 
 [lints]
 workspace = true

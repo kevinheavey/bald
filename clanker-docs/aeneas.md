@@ -189,6 +189,17 @@ make changes to the emitted code visible even when the event language is
 unchanged. Review changes in the Rust bodies and the corresponding views
 before updating a digest.
 
+## Borrowed Rayon scopes (2026-12-20)
+
+The callbacks in `link_inner` and `write_inner` now take a borrowed
+`Scope<'borrow, 'scope>` by value. We generated the ELF driver and output
+programs on both revisions. After accounting for the scope parameter
+types, their outlives bounds and the compiler's numbered lifetimes, the
+programs matched byte for byte. [Dispatch](../verification/aeneas/control/Dispatch.lean)
+checked all 12 tables and [Headers](../verification/aeneas/control/Headers.lean)
+checked the same reservation, emission, visibility and allocation rules.
+Only the two program digests changed.
+
 ## x32 output (2026-12-20)
 
 The [architecture proofs](dyn-wire.md) distinguish ELF address width

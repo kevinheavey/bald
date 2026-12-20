@@ -77,9 +77,8 @@ private theorem add (a b : Std.U32) (h : a.val + b.val < 2^31) :
     scalar_tac
 
 private theorem get {T} [Inhabited T] (s : Slice T) (i : Std.Usize) (h : i.val < s.val.length) :
-    core.slice.Slice.get_unchecked (core.slice.index.SliceIndexUsizeSlice T) s i =
-      ok s.val[i.val]! := by
-  simp [core.slice.Slice.get_unchecked, h, getElem!_pos]
+    Slice.index_usize s i = ok s.val[i.val]! := by
+  simp [Slice.index_usize, h, getElem!_pos]
 
 private theorem word (w : Words) (t : Table) (i : Std.Usize)
     (ht : Filled w t (w.val.length+1)) (hi : i.val / 64 < w.val.length) :
@@ -88,7 +87,7 @@ private theorem word (w : Words) (t : Table) (i : Std.Usize)
   simp at hv
   have hw : q.val < w.val.length := by omega
   have hr : q.val < t.val.length := by have := ht.1; omega
-  simp [DenseRanks.word, hq, UScalar.lt_equiv, get w q hw, get t q hr, hv, hi]
+  simp only [DenseRanks.word, hq, bind_ok, get t q hr, get w q hw, hv]
 
 private theorem low (x : Std.U64) (i : Std.Usize) :
     ∃ (r k : Std.Usize) (tmp y : Std.U64), i % 64#usize = ok r ∧ 63#usize - r = ok k ∧

@@ -1,8 +1,9 @@
+#![forbid(unsafe_code)]
 //! Type-stream records indexed in parallel from the hash stream's block offsets (one per 8 KiB).
 
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_codeview_types::{FIRST, Records, record_iter, u32_at};
+use bald_codeview_types::{FIRST, Records, u32_at};
 use rayon::prelude::*;
 
 /// `Records::from_stream`, indexed in parallel when `hashes` (the stream's
@@ -57,12 +58,10 @@ fn offsets(par: &bald_par::Par, bytes: &[u8], hashes: &[u8]) -> Option<Vec<u32>>
     let ends = pairs.iter().skip(1).copied().chain(std::iter::once((count, payload.len())));
     // Block record counts partition the final table. Lend each worker its
     // disjoint slice instead of allocating and concatenating per-block tables.
-    let mut offsets = Vec::<u32>::with_capacity(count);
-    let mut remaining = &mut offsets.spare_capacity_mut()[..count];
+    let mut offsets = vec![0u32; count];
     #[cfg(kani)]
-    for slot in remaining.iter_mut() {
-        slot.write(u32::MAX);
-    }
+    offsets.fill(u32::MAX);
+    let mut remaining = offsets.as_mut_slice();
     let blocks: Vec<_> = pairs
         .iter()
         .copied()
@@ -75,42 +74,51 @@ fn offsets(par: &bald_par::Par, bytes: &[u8], hashes: &[u8]) -> Option<Vec<u32>>
         .collect();
     par.into_iter(blocks).try_for_each(|(start, end, offsets)| fill_block(payload, start, end, offsets))?;
     #[cfg(kani)]
-    for slot in &offsets.spare_capacity_mut()[..count] {
-        // SAFETY: the proof poisons all three slots before dispatch.
-        assert!(unsafe { slot.assume_init() } != u32::MAX);
-    }
-    // SAFETY: the monotonic pairs partition 0..count into disjoint slices.
-    // Every worker filled its entire slice before returning Some(()), and
-    // try_for_each joined all workers successfully before exposing the table.
-    unsafe { offsets.set_len(count) };
+    assert!(!offsets.contains(&u32::MAX));
     Some(offsets)
 }
 
 #[inline(always)]
-fn fill_block(payload: &[u8], start: usize, end: usize, offsets: &mut [std::mem::MaybeUninit<u32>]) -> Option<()> {
-    fill_lengths(start, end, offsets, record_iter(payload.get(start..end)?).map(|record| record.ok().map(<[u8]>::len)))
-}
-
-#[inline(always)]
-fn fill_lengths(
-    start: usize,
-    end: usize,
-    offsets: &mut [std::mem::MaybeUninit<u32>],
-    records: impl Iterator<Item = Option<usize>>,
-) -> Option<()> {
-    let mut at = start;
-    let mut written = 0;
-    for record in records {
-        offsets.get_mut(written)?.write(u32::try_from(56 + at).ok()?);
-        at += record?;
-        written += 1;
+fn fill_block(payload: &[u8], start: usize, end: usize, offsets: &mut [u32]) -> Option<()> {
+    // Only the framing from record_iter is needed. The length includes
+    // padding and the kind, but excludes its own two bytes.
+    let mut block = payload.get(start..end)?;
+    for slot in offsets {
+        let len = usize::from(bald_binary_read::read_u16_le(block, 0)?) + 2;
+        if len < 4 {
+            return None;
+        }
+        *slot = u32::try_from(56 + end - block.len()).ok()?;
+        block = block.get(len..)?;
     }
-    (written == offsets.len() && at == end).then_some(())
+    block.is_empty().then_some(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_length_prefix_agrees_with_the_serial_reader() {
+        // Start inside the payload and follow the variable record with a
+        // minimal one to check both the stream offset and the block end.
+        let start = 8;
+        let mut payload = vec![0; start + 2 + usize::from(u16::MAX) + 4 + 1];
+        for len in 0..=u16::MAX {
+            let next = start + 2 + usize::from(len);
+            let end = next + 4;
+            Le::put_at(&mut payload, start, len);
+            Le::put_at(&mut payload, next, 2u16);
+            let valid = bald_codeview_types::record_iter(&payload[start..end]).all(|record| record.is_ok());
+            let mut slots = [u32::MAX; 2];
+            assert_eq!(fill_block(&payload, start, end, &mut slots).is_some(), valid, "length {len}");
+            if valid {
+                assert_eq!(slots, [64, 56 + next as u32]);
+            }
+            assert!(fill_block(&payload, start, end - 1, &mut slots).is_none());
+            assert!(fill_block(&payload, start, end + 1, &mut slots).is_none());
+        }
+    }
 
     fn record(i: u32) -> Vec<u8> {
         // LF_POINTER records of varied length, crossing many 8 KiB blocks.

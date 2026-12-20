@@ -353,10 +353,9 @@ impl<'link> MergeWriteGroup<'link> {
 
     #[inline]
     pub fn first_and_last(&self) -> (&MergeWrite<'link>, &MergeWrite<'link>) {
-        debug_assert!(!self.writes.is_empty());
-        // SAFETY: the only constructor rejects empty write lists, and the
-        // list is immutable after construction.
-        unsafe { (self.writes.get_unchecked(0), self.writes.get_unchecked(self.writes.len() - 1)) }
+        let first = self.writes.first().expect("nonempty merge write group");
+        let last = self.writes.last().expect("nonempty merge write group");
+        (first, last)
     }
 }
 

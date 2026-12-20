@@ -514,3 +514,50 @@ fn crc_matches_pdb_jamcrc_zero_seed() {
     }
     assert_eq!(record_crc(bytes), value);
 }
+
+#[test]
+fn first_parse_error_takes_precedence_over_precompiled_fallback() {
+    use bald_pdb_model::TypeSource;
+    let sources = [
+        TypeSource { name: "precompiled", types: &[4, 0, 0, 0, 2, 0, 0x14, 0] },
+        TypeSource { name: "first", types: &[0; 4] },
+        TypeSource { name: "second", types: &[0; 4] },
+    ];
+    let result = bald_test_support_par::par(|par| {
+        bald_pdb_type_parallel::merge_with_servers(par, &sources, None, &[], &mut |_| {})
+    });
+    assert_eq!(result.err().unwrap().to_string(), "first: merging CodeView types");
+}
+
+#[test]
+fn parallel_stream_slices_match_scalar_across_rank_chunks() {
+    // Fill a complete rank chunk with types, then mix namespaces, lengths
+    // and duplicate ranks. The second source has no canonical records.
+    let mut input = 4u32.to_le_bytes().to_vec();
+    for i in 0..16_384 {
+        input.extend(pointer(if i == 0 { 0x74 } else { FIRST + i - 1 }));
+    }
+    for i in 0..101 {
+        let mut id = vec![0; 4];
+        id.extend_from_slice(format!("scope_{i}\0").as_bytes());
+        input.extend(record(0x1605, &id));
+        input.extend(pointer(0x74));
+        input.extend(pointer(FIRST + 16_383 + i * 3));
+    }
+    let modules = [module(&input), module(&input)];
+    let scalar = merge(&modules, None).unwrap();
+    let sources = modules.each_ref().map(|m| bald_pdb_model::TypeSource { name: &m.name, types: m.types });
+    let parallel = bald_test_support_par::par(|par| {
+        bald_pdb_type_parallel::merge_with_servers(par, &sources, None, &[], &mut |_| {})
+    })
+    .unwrap()
+    .unwrap();
+    for (expected, actual) in [(&scalar.types, &parallel.types), (&scalar.ids, &parallel.ids)] {
+        assert_eq!(expected.offsets, actual.offsets);
+        assert_eq!(expected.bytes, actual.bytes);
+    }
+    assert_eq!(parallel.maps.len(), 2);
+    for (expected, actual) in scalar.maps.iter().zip(parallel.maps) {
+        assert_eq!(expected.records, actual.records);
+    }
+}

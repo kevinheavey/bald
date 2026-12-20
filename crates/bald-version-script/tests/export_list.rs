@@ -48,6 +48,10 @@ fn mapped_export_lists_parse_as_tokens_do() {
         format!("{{\r\n  global:\r\n{}  local:\r\n    *;\r\n}};\r\n", body(&v0, "\r\n")),
         format!("{{\n  global:\n{}}};\n", body(&v0, "\n")),
         format!("  {{global :{} local : * ; }} ;  ", body(&v0, "\t")),
+        format!("{{ global:{}last   ; local: *; }};", body(&v0, "\n")),
+        // Empty names between separators must reach the token parser.
+        format!("{{ global:{};after; local: *; }};", body(&v0, "\n")),
+        format!("{{ global:{}   ;after; local: *; }};", body(&v0, "\n")),
         // Shapes the fast path declines.
         format!("{{\n  global:\n{}    glob_*;\n  local:\n    *;\n}};\n", body(&v0, "\n")),
         format!("{{\n  global:\n    /* note */\n{}  local:\n    *;\n}};\n", body(&v0, "\n")),
@@ -64,5 +68,78 @@ fn mapped_export_lists_parse_as_tokens_do() {
             let (tokens, mapped) = both(text, lld);
             assert_eq!(tokens, mapped, "script {_index}, lld {lld}");
         }
+    }
+}
+
+#[test]
+fn mapped_names_own_their_bytes_until_the_last_clone_drops() {
+    let prefix = "{ global:\n";
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let text = format!("{prefix}first;\n{} local: *; }};", body(&names(20_000, false), "\n"));
+    std::fs::write(file.path(), text).unwrap();
+    let bytes = ScriptText::read(file.path()).unwrap();
+    let ScriptText::Mapped(map) = &bytes else { panic!("expected a mapped export list") };
+    let owner = std::sync::Arc::downgrade(map);
+    let first = bytes[prefix.len()..].as_ptr();
+    let parsed = VersionScript::check_syntax_owned(bytes, true).unwrap().into_script(true).unwrap();
+    let retained = parsed.clone();
+    drop(parsed);
+    let name = retained.exact_global(0, 0).unwrap().0;
+    assert_eq!(name.as_ptr(), first);
+    assert_eq!(name, b"first");
+    drop(retained);
+    assert!(owner.upgrade().is_none());
+}
+
+#[test]
+fn cuts_in_the_same_long_name_leave_the_next_names_in_order() {
+    // Every interior cut lands in the long name, so all splits must
+    // coalesce immediately after its semicolon.
+    let long = "x".repeat(1 << 20);
+    let text = format!("{{ global: first; {long}; a; b; last; local: *; }};");
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), text).unwrap();
+    let ScriptText::Mapped(map) = ScriptText::read(file.path()).unwrap() else { panic!("expected a mapped list") };
+    let script = bald_symbol_pattern::text::Segment::new(map);
+    let (globals, _) = bald_version_script_lex::export_list::parse(&script, true).unwrap();
+    let names = ["first", &long, "a", "b", "last"];
+    assert_eq!(globals.len(), names.len());
+    for (pattern, name) in globals.iter().zip(names) {
+        let bytes = pattern.exact_name().unwrap();
+        assert_eq!(bytes, name.as_bytes());
+        assert!(script.bytes().as_ptr_range().contains(&bytes.as_ptr()));
+    }
+}
+
+#[test]
+fn rejecting_a_glob_releases_all_export_runs() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let half = body(&names(10_000, false), "\n");
+    for parts in [["glob_*;", &half, &half], [&half, "glob_*;", &half], [&half, &half, "glob_*;"]] {
+        let text = format!("{{ global:\n{} local: *; }};", parts.join(" "));
+        std::fs::write(file.path(), text).unwrap();
+        let ScriptText::Mapped(map) = ScriptText::read(file.path()).unwrap() else { panic!("expected a mapped list") };
+        let owner = std::sync::Arc::downgrade(&map);
+        let script = bald_symbol_pattern::text::Segment::new(map);
+        assert!(bald_version_script_lex::export_list::parse(&script, true).is_none());
+        drop(script);
+        assert!(owner.upgrade().is_none());
+    }
+}
+
+#[test]
+fn mapped_exports_can_be_parsed_inside_a_blocking_initializer() {
+    let names = names(20_000, false);
+    let text = format!("{{ global: {} local: *; }};", body(&names, "\n"));
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), text).unwrap();
+    let bytes = ScriptText::read(file.path()).unwrap();
+    assert!(bytes.keep().is_some());
+    let cell = bald_par::Once::new();
+    let script =
+        cell.get_or_init(|| VersionScript::check_syntax_owned(bytes, true).unwrap().into_script(true).unwrap());
+    assert_eq!(script.global_count(0), names.len());
+    for (index, name) in names.iter().enumerate() {
+        assert_eq!(script.exact_global(0, index).unwrap().0, name.as_bytes());
     }
 }

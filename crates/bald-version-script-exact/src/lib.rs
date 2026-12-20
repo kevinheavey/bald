@@ -1,7 +1,8 @@
+#![forbid(unsafe_code)]
 //! A version script's exact names, indexed to the node that owns each, and
 //! the parse's decision of which words are exact names. A large script (a
 //! Rust dylib lists every export) does both on several threads.
-use bald_symbol_pattern::Pattern;
+use bald_symbol_pattern::{Pattern, text::Name};
 use bald_version_script_lex::Tok;
 use hashbrown::HashTable;
 use std::hash::BuildHasher;
@@ -184,8 +185,7 @@ impl<'a> ExactWords<'a> {
         let Tok::Word(word) = self.tokens.get_mut(pos)? else { return None };
         let word = std::mem::take(word);
         Some(if self.flags.as_ref().is_some_and(|flags| flags[pos]) {
-            // SAFETY: this token was checked as ASCII, or is now empty.
-            Word::Exact(unsafe { bald_symbol_pattern::text::Name::from_utf8_unchecked(word) })
+            Word::Exact(Name::from_ascii(word).expect("exact token was classified as ASCII"))
         } else {
             Word::Other(word)
         })
@@ -244,8 +244,7 @@ impl<'a> ExactRun<'a> {
         let toks = self.0;
         let take = |pair: &mut [Tok; 2]| {
             let Tok::Word(word) = &mut pair[0] else { unreachable!("an exact run alternates words and semicolons") };
-            // SAFETY: `exact_flags` checked the word is ASCII, which is valid UTF-8.
-            Pattern::Exact(unsafe { bald_symbol_pattern::text::Name::from_utf8_unchecked(std::mem::take(word)) })
+            Pattern::Exact(Name::from_ascii(std::mem::take(word)).expect("exact run was classified as ASCII"))
         };
         let count = toks.len();
         if count < PARALLEL_ITEMS {

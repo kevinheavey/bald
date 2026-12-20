@@ -406,7 +406,7 @@ where
     T: Send,
     V: Sync,
 {
-    fn visit<'s>(self, par: &bald_par::Par, scope: &bald_par::Scope<'s>, key: Member)
+    fn visit<'s>(self, par: &bald_par::Par, scope: bald_par::Scope<'_, 's>, key: Member)
     where
         'r: 's,
     {

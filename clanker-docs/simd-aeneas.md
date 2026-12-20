@@ -79,7 +79,7 @@ unexpected proof axioms.
   below its original symbol. Local edges and the slice length are unchanged.
   The table must have one more entry than the bitset has words, fewer than
   2^31 bits may be set, and each global symbol must address an existing
-  word. These conditions imply both unchecked reads are in bounds. The
+  word. These conditions ensure both checked slice lookups succeed. The
   proof does not establish that callers satisfy them.
 * `Key.word` proves that for names of at most 8192 bytes, every complete
   eight-byte word selects an in-bounds NH key. The extracted read returns
@@ -116,8 +116,7 @@ proofs. The GC extraction keeps the edge tag
 and index operations, `DenseRanks`, both loops and their debug assertions.
 It drops unrelated methods and bytemuck derives. The fork models
 `count_ones` with Lean's bit-vector population count, mutable slice iteration
-with `iter_mut`, and shared `get_unchecked` with a lookup that returns
-undefined behavior on an invalid index.
+with `iter_mut`, and the rank and bitset reads with `Slice.index_usize`.
 
 For the NH read the extractor keeps the length limit, chunking and
 `keyed` closure from `name_key`. It passes an arbitrary word index

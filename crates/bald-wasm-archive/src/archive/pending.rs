@@ -38,7 +38,7 @@ impl<T> Pending<T> {
     }
     pub fn insert<'scope>(
         &mut self,
-        scope: &bald_par::ScopeFifo<'scope>,
+        scope: bald_par::ScopeFifo<'_, 'scope>,
         index: usize,
         job: impl FnOnce() -> T + Send + 'scope,
     ) -> bool
@@ -98,7 +98,7 @@ impl<T> Pending<T> {
 pub fn scoped<'scope, R>(
     par: &bald_par::Par,
     pool: Option<&rayon::ThreadPool>,
-    operation: impl FnOnce(Option<(&rayon::ThreadPool, &bald_par::ScopeFifo<'scope>)>) -> R,
+    operation: impl FnOnce(Option<(&rayon::ThreadPool, bald_par::ScopeFifo<'_, 'scope>)>) -> R,
 ) -> R {
     match pool {
         Some(pool) => par.in_place_scope_fifo_in(pool, |_, scope| operation(Some((pool, scope)))),

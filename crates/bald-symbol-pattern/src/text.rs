@@ -2,30 +2,22 @@
 //! that stays mapped, so its hundreds of thousands of names are not copied.
 use std::sync::Arc;
 
-/// A script's bytes, kept alive by whatever owns them. Each tokenizing
-/// thread makes its own, so taking a span counts on that thread's handle
-/// instead of one shared count.
-pub struct Segment {
-    base: *const u8,
-    len: usize,
-    _keep: Arc<dyn Send + Sync>,
-}
-
-// SAFETY: `base..base + len` is immutable for as long as `_keep` lives,
-// which every `Segment` holds.
-unsafe impl Send for Segment {}
-unsafe impl Sync for Segment {}
+/// The mapping that owns a script's bytes. Each worker puts a clone in
+/// its own `Arc` so taking a span only updates that worker's reference count.
+/// Align the allocation to keep this frequently incremented count off
+/// cache lines read by other workers. Only the per-run owner grows. Each
+/// name still stores one pointer and a start and length.
+#[derive(Clone)]
+#[repr(align(64))]
+pub struct Segment(Arc<memmap2::Mmap>);
 
 impl Segment {
-    /// # Safety
-    ///
-    /// `bytes` must stay valid and unchanged while `keep` is alive.
-    pub unsafe fn new(keep: Arc<dyn Send + Sync>, bytes: &[u8]) -> Arc<Self> {
-        Arc::new(Segment { base: bytes.as_ptr(), len: bytes.len(), _keep: keep })
+    pub fn new(mapping: Arc<memmap2::Mmap>) -> Self {
+        Self(mapping)
     }
-    fn bytes(&self) -> &[u8] {
-        // SAFETY: see `new`.
-        unsafe { std::slice::from_raw_parts(self.base, self.len) }
+    #[inline]
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
     }
 }
 
@@ -41,6 +33,7 @@ pub struct Text(Repr);
 
 impl Text {
     /// `segment[start..start + len]`, or a copy if it is out of a span's reach.
+    #[inline]
     pub fn shared(segment: &Arc<Segment>, start: usize, len: usize) -> Self {
         let bytes = &segment.bytes()[start..start + len];
         match (u32::try_from(start), u32::try_from(len)) {
@@ -135,11 +128,27 @@ impl std::fmt::Debug for Text {
 pub struct Name(Text);
 
 impl Name {
-    /// # Safety
-    ///
-    /// `text` must be valid UTF-8.
-    pub unsafe fn from_utf8_unchecked(text: Text) -> Self {
-        Name(text)
+    /// Keep a literal ASCII name in its original owned or shared storage.
+    #[inline]
+    pub fn from_ascii(text: Text) -> Option<Self> {
+        text.is_ascii().then(|| Self(text))
+    }
+    /// A mapped span in the common alphabet of mangled names. Check the
+    /// alphabet and establish ASCII in one pass before cloning the owner.
+    #[inline]
+    pub fn from_mangled(segment: &Arc<Segment>, start: usize, len: usize) -> Option<Self> {
+        let text = &segment.bytes()[start..start + len];
+        // Keep the byte checks branchless so this loop vectorizes.
+        let simple = text.iter().fold(true, |all, &byte| {
+            let letter = (byte | 0x20).wrapping_sub(b'a') < 26;
+            all & (letter | (byte.wrapping_sub(b'0') < 10) | (byte == b'_') | (byte == b'$') | (byte == b'.'))
+        });
+        simple.then(|| Self(Text::shared(segment, start, len)))
+    }
+    /// Hashing and matching use bytes directly, including for mapped names.
+    #[inline]
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
     }
     pub fn as_str(&self) -> &str {
         self
@@ -153,8 +162,7 @@ impl std::ops::Deref for Name {
     type Target = str;
     #[inline]
     fn deref(&self) -> &str {
-        // SAFETY: constructed only from UTF-8.
-        unsafe { std::str::from_utf8_unchecked(&self.0) }
+        std::str::from_utf8(self.as_bytes()).expect("exact names are UTF-8")
     }
 }
 
@@ -170,12 +178,12 @@ impl From<&str> for Name {
 }
 impl PartialEq<str> for Name {
     fn eq(&self, other: &str) -> bool {
-        **self == *other
+        self.as_bytes() == other.as_bytes()
     }
 }
 impl PartialEq<&str> for Name {
     fn eq(&self, other: &&str) -> bool {
-        **self == **other
+        self.as_bytes() == other.as_bytes()
     }
 }
 impl std::fmt::Debug for Name {

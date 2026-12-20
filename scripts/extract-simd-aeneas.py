@@ -177,7 +177,7 @@ Path("lanes.rs").write_text(
     + function(wide, "copy_line(")
 )
 
-# Keep the original tag definitions, unchecked reads, assertions and both loops.
+# Keep the original tag definitions, slice lookups, assertions and both loops.
 # Remove the unrelated bytemuck derives and methods on other graph types.
 edges = source("gc-edges")
 gc = source("gc-pre")

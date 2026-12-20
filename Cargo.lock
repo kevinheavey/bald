@@ -16136,7 +16136,6 @@ dependencies = [
  "bald-error",
  "bald-graph-components",
  "bald-par",
- "bald-parallel-write",
  "bald-pdb-model",
  "bald-pdb-type-giant",
  "bald-pdb-type-server",
@@ -22914,6 +22913,7 @@ dependencies = [
  "bald-llvm-glob",
  "bstr",
  "memchr",
+ "memmap2",
  "rustc-hash",
 ]
 
@@ -24315,9 +24315,11 @@ name = "bald-version-script-lex"
 version = "4.0.0"
 dependencies = [
  "bald-execution",
+ "bald-rayon",
  "bald-symbol-pattern",
  "bstr",
  "memchr",
+ "memmap2",
 ]
 
 [[package]]

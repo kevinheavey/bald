@@ -143,7 +143,7 @@ impl Drop for Job<'_> {
         self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
-fn chase<'sc, 'input: 'sc>(scope: &bald_par::Scope<'sc>, graph: &'sc Graph<'sc, 'input>, mut batch: Vec<Ref>) {
+fn chase<'sc, 'input: 'sc>(scope: bald_par::Scope<'_, 'sc>, graph: &'sc Graph<'sc, 'input>, mut batch: Vec<Ref>) {
     let _job = Job(&graph.jobs);
     let mut found = Vec::new();
     loop {

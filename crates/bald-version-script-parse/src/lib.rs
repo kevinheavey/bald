@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! The version-script grammar: tokens to version nodes' names, parents and
 //! pattern lists, for GNU ld and ld.lld scope rules.
 use bald_error::message;
@@ -75,21 +76,15 @@ impl<'a> Parser<'a> {
             Some(Word::Other(word)) => word,
             None => return Err("expected a version-script pattern".into()),
         };
-        if !word.is_ascii() {
-            return self.word_pattern(&word);
-        }
-        // SAFETY: ASCII is valid UTF-8.
-        let text = unsafe { String::from_utf8_unchecked(word.into_vec()) };
+        let text = match String::from_utf8(word.into_vec()) {
+            Ok(text) => text,
+            Err(error) => return self.word_pattern(error.as_bytes()),
+        };
         if self.lld { Pattern::parse_lld_owned(text).map_err(Into::into) } else { Ok(Pattern::parse_owned(text)) }
     }
     #[inline]
     fn word_pattern(&self, word: &[u8]) -> Result<Pattern, ParseError> {
-        if matches!(word, [byte] if !byte.is_ascii()) {
-            return Pattern::parse_bytes(word, self.lld).map_err(Into::into);
-        }
-        debug_assert!(word.is_ascii());
-        let text = unsafe { std::str::from_utf8_unchecked(word) };
-        if self.lld { Pattern::parse_lld(text).map_err(Into::into) } else { Ok(Pattern::parse(text)) }
+        Pattern::parse_bytes(word, self.lld).map_err(Into::into)
     }
     fn push_pattern(node: &mut ParsedNode, global: bool, cpp: bool, pattern: Pattern) {
         match (global, cpp) {
@@ -218,5 +213,21 @@ impl<'a> Parser<'a> {
         }
         self.semicolon()?;
         Ok(node)
+    }
+}
+
+#[test]
+fn borrowed_and_owned_patterns_preserve_native_bytes() {
+    for lld in [false, true] {
+        for bytes in [b"name".as_slice(), "café".as_bytes(), b"\xff", b"prefix\xff"] {
+            let mut tokens = [Tok::Word(bytes.into())];
+            let words = bald_version_script_exact::ExactWords::new(&mut tokens, lld);
+            let mut parser = Parser::new(words, false, lld);
+            for pattern in [parser.word_pattern(bytes), parser.take_word_pattern()] {
+                let Ok(pattern) = pattern else { panic!("literal pattern was rejected") };
+                assert!(pattern.matches(bytes));
+                assert!(!pattern.matches(b"other"));
+            }
+        }
     }
 }

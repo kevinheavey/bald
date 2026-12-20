@@ -258,7 +258,7 @@ fn parent_preserves_both_coordinates_and_absence() {
 /// in half for other workers to steal. A narrow chain reuses both buffers
 /// without spawning tasks or waiting for other chains to reach its depth.
 fn drain<'scope>(
-    scope: &bald_par::Scope<'scope>,
+    scope: bald_par::Scope<'_, 'scope>,
     mut stack: Vec<AtomId>,
     expand: &'scope (impl Fn(AtomId, &mut Vec<AtomId>) + Sync),
 ) {
