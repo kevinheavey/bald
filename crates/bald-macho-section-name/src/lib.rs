@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! A Mach-O segment or section name, stored inline.
 //!
 //! Splitting a section into atoms copies its names once per atom, and
@@ -16,6 +18,7 @@ pub struct SectionName([u8; 16]);
 
 impl SectionName {
     /// `name`, when it fits a load-command field: 16 bytes, no NUL.
+    #[inline]
     pub const fn new(name: &str) -> Option<Self> {
         let bytes = name.as_bytes();
         if bytes.len() > 16 {
@@ -58,8 +61,7 @@ impl SectionName {
     pub fn as_str(&self) -> &str {
         // The padding is the field's high bytes, and no name byte is NUL.
         let len = 16 - (u128::from_le_bytes(self.0).leading_zeros() / 8) as usize;
-        // SAFETY: every constructor stores a whole `str` followed by NULs.
-        unsafe { std::str::from_utf8_unchecked(&self.0[..len]) }
+        std::str::from_utf8(&self.0[..len]).expect("section names are UTF-8")
     }
 }
 
@@ -90,12 +92,14 @@ impl Hash for SectionName {
 }
 
 impl PartialEq<str> for SectionName {
+    #[inline]
     fn eq(&self, other: &str) -> bool {
         Self::new(other).is_some_and(|other| *self == other)
     }
 }
 
 impl PartialEq<&str> for SectionName {
+    #[inline]
     fn eq(&self, other: &&str) -> bool {
         *self == **other
     }
@@ -148,6 +152,20 @@ mod tests {
             assert_eq!(section.as_str(), name);
             assert_eq!(SectionName::from_field(&section.field()), Some(section));
             assert!(section == name);
+        }
+    }
+
+    #[test]
+    fn full_width_and_padded_multibyte_names_agree_with_borrowed_lookup() {
+        for text in ["éééééééé", "ééééééé", ""] {
+            let mut field = SectionName::literal(text).field();
+            if text.len() < 16 {
+                field[15] = 0xff; // bytes after the first NUL are ignored
+            }
+            let name = SectionName::from_field(&field).unwrap();
+            assert_eq!(name, SectionName::literal(text));
+            let names = std::collections::HashSet::from([name]);
+            assert!(names.contains(text));
         }
     }
 

@@ -116,7 +116,11 @@ impl MachoSection {
     /// Whether the section is a `kind` one, by its name.
     #[inline]
     pub fn is_section(&self, kind: bald_macho_types::SectionKind) -> bool {
-        kind.is(&self.sectname)
+        // Like in_segment, compare the inline field for known kinds.
+        match kind.name() {
+            Some(name) => self.sectname == name,
+            None => kind.is(&self.sectname),
+        }
     }
     /// Padding needed to preserve this atom's original alignment modulus.
     /// Input exponents have already been checked to be below 32.

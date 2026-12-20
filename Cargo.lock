@@ -12830,6 +12830,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-symbol-pattern",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 

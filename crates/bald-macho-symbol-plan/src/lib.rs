@@ -155,18 +155,17 @@ fn defined_symbols(
     demangle: bool,
 ) -> Result<Definitions> {
     use rayon::prelude::*;
-    // Each object's external definitions, found in parallel; the merge
-    // below stays in object order, so which definition wins is unchanged.
-    // (name, definition, if weak whether hidden, symbol index)
-    type Definition = (NameId, Def, Option<u8>, usize);
-    let per_object: Vec<Vec<Definition>> = par
+    // Filter in parallel but keep only symbol indices. Each object already
+    // owns the values and section references. Resolving them in input order
+    // preserves which definition wins without copying them into every list.
+    let per_object: Vec<Vec<usize>> = par
         .iter(objects)
-        .enumerate()
-        .map(|(object_index, object)| {
+        .map(|object| {
             let special = object.sections.iter().any(|section| {
                 section.in_segment(bald_macho_types::Segment::Llvm)
                     || matches!(section.sect_type(), 0x2..=0x5 | 0xe)
-                    || matches!(section.sectname.as_str(), "__cfstring" | "__objc_classrefs")
+                    || section.sectname == "__cfstring"
+                    || section.sectname == "__objc_classrefs"
             });
             (object.symbols.iter().enumerate())
                 .filter(|(index, symbol)| {
@@ -176,26 +175,7 @@ fn defined_symbols(
                         && (symbol.is_defined_sect() || symbol.is_absolute())
                         && (!special || !symbol.is_defined_sect() || !ignored_label(object, *index))
                 })
-                .map(|(symbol_index, symbol)| {
-                    let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
-                    let definition = if symbol.is_absolute() {
-                        Def::Absolute { value: symbol.n_value }
-                    } else {
-                        Def::Section {
-                            obj: ObjectId::from_usize_unchecked(object_index),
-                            sect: object.sym_sect[symbol_index],
-                            value: symbol.n_value,
-                        }
-                    };
-                    // A weak copy is hidden if private extern or auto-hidden.
-                    let weak = symbol.is_weak_def().then(|| {
-                        let auto = symbol.n_desc & N_WEAK_REF != 0
-                            || (object.sym_name(symbol).starts_with(b"l")
-                                && symbol.n_desc & bald_macho_types::REFERENCED_DYNAMICALLY == 0);
-                        u8::from(symbol.is_private_ext() || auto) | (u8::from(symbol.is_private_ext()) << 1)
-                    });
-                    (name, definition, weak, symbol_index)
-                })
+                .map(|(symbol_index, _)| symbol_index)
                 .collect()
         })
         .collect();
@@ -203,9 +183,27 @@ fn defined_symbols(
     let mut globals = FxHashMap::with_capacity_and_hasher(definitions, Default::default());
     let mut weak_defs: FxHashMap<NameId, u8> = FxHashMap::default();
     let mut absolute = Vec::new();
-    for (object, list) in objects.iter().zip(&per_object) {
-        for &(name, definition, weak, symbol_index) in list {
-            let is_absolute = matches!(definition, Def::Absolute { .. });
+    for (object_index, (object, list)) in objects.iter().zip(&per_object).enumerate() {
+        for &symbol_index in list {
+            let symbol = &object.symbols[symbol_index];
+            let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
+            // A weak copy is hidden if private extern or auto-hidden.
+            let weak = symbol.is_weak_def().then(|| {
+                let auto = symbol.n_desc & N_WEAK_REF != 0
+                    || (object.sym_name(symbol).starts_with(b"l")
+                        && symbol.n_desc & bald_macho_types::REFERENCED_DYNAMICALLY == 0);
+                u8::from(symbol.is_private_ext() || auto) | (u8::from(symbol.is_private_ext()) << 1)
+            });
+            let is_absolute = symbol.is_absolute();
+            let definition = if is_absolute {
+                Def::Absolute { value: symbol.n_value }
+            } else {
+                Def::Section {
+                    obj: ObjectId::from_usize_unchecked(object_index),
+                    sect: object.sym_sect[symbol_index],
+                    value: symbol.n_value,
+                }
+            };
             match globals.entry(name) {
                 Entry::Occupied(_) if weak.is_some() => {
                     // Hidden only if every copy is (a plain global copy makes
@@ -225,7 +223,7 @@ fn defined_symbols(
                 Entry::Occupied(_) => {
                     return Err(bald_error::resolution(format!(
                         "duplicate symbol: {}",
-                        diagnostic_symbol(object.sym_name(&object.symbols[symbol_index]), demangle)
+                        diagnostic_symbol(object.sym_name(symbol), demangle)
                     )));
                 }
                 Entry::Vacant(entry) => {
@@ -253,7 +251,8 @@ fn ignored_label(object: &MachoObject<'_>, index: usize) -> bool {
         return true;
     }
     if !matches!(section.sect_type(), 0x2..=0x5 | 0xe)
-        && !matches!(section.sectname.as_str(), "__cfstring" | "__objc_classrefs")
+        && section.sectname != "__cfstring"
+        && section.sectname != "__objc_classrefs"
     {
         return false;
     }
@@ -420,4 +419,47 @@ pub fn import_facts(
         }
     }
     ImportFacts { weak_imports: weak, resolved_imports }
+}
+
+#[test]
+fn strong_definitions_replace_weak_values_in_object_order() {
+    use bald_macho_ids::InputSectionId;
+    use bald_macho_names::ObjectNamesBuilder;
+    use bald_macho_types::{CPU_TYPE_ARM64, N_ABS, N_EXT, N_SECT, N_WEAK_DEF, Nlist64};
+
+    let mut names = NameTable::default();
+    let [a, b, c] = [b"_a", b"_b", b"_c"].map(|s| names.intern_unchecked(s));
+    let mut objects = Vec::new();
+    let mut inputs = ObjectNamesBuilder::default();
+    for records in [
+        [(a, N_SECT, N_WEAK_DEF, 1), (c, N_SECT, 0, 2)],
+        [(b, N_ABS, 0, 3), (a, N_SECT, 0, 4)],
+        [(b, N_SECT, N_WEAK_DEF, 5), (c, N_SECT, N_WEAK_DEF, 6)],
+    ] {
+        let mut object = MachoObject::empty(CPU_TYPE_ARM64);
+        let mut row = inputs.start_object();
+        for (name, kind, n_desc, n_value) in records {
+            row.push(name);
+            object.symbols.push(Nlist64 {
+                n_strx: 0,
+                n_type: kind | N_EXT,
+                n_sect: u8::from(kind == N_SECT),
+                n_desc,
+                n_value,
+            });
+            object.sym_sect.push(InputSectionId::from_usize_unchecked(0));
+        }
+        objects.push(object);
+    }
+    let names = inputs.finish();
+    bald_test_support_par::par(|par| {
+        let defs = defined_symbols(par, &objects, &names, false).unwrap();
+        assert!(defs.weak_defs.is_empty());
+        assert_eq!(defs.absolute, [b]);
+        assert!(
+            matches!(defs.globals[&a], Def::Section { obj, sect, value: 4 } if obj.index() == 1 && sect.index() == 0)
+        );
+        assert!(matches!(defs.globals[&b], Def::Absolute { value: 3 }));
+        assert!(matches!(defs.globals[&c], Def::Section { obj, value: 2, .. } if obj.index() == 0));
+    });
 }
