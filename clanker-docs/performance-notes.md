@@ -74,6 +74,39 @@ in separate profiles. Automatic scheduling already overlapped streams
 in the baseline here. Both outputs matched byte for byte and passed
 ELF section checks. The kernel was not booted.
 
+### Inflating ELF zlib members (Ryzen 9 7950X3D, 2026-12-20)
+
+Even when every large stream runs on a separate worker, one 99 MB
+`.debug_info` stream expands to 236 MB and sets the pace. The
+`miniz_oxide` SIMD checksum feature alone made little difference.
+Use the Rust allocator build of `zlib-rs` for buffers of at least
+4 KiB. Require a complete member with its checksum. GNU mode advances
+by the number of input bytes consumed, so concatenated members work
+without decoding the first one twice. Keep the existing size guards,
+miniz diagnostics and the single-member decoder's incremental allocation
+when the header asks for more than eight times the compressed size.
+
+Same host and timing method as above, against the stream scheduling
+change. For a many-object comparison, `objcopy --compress-debug-sections=zlib`
+on copies of the 702 Mold object files reduced them from 1,036 to
+399 MB. The archive and library inputs stayed the same.
+
+| Input | Workers | Before (ms) | After (ms) | Change |
+|---|---|---:|---:|---:|
+| `vmlinux` | Auto | 1,935 | 1,825 | -5.7% |
+| `vmlinux` | 2 | 3,356 | 3,214 | -4.3% |
+| Mold, compressed, GNU | Auto | 317 | 288 | -8.9% |
+| Mold, compressed, LLD | Auto | 305 | 283 | -7.4% |
+| `.tmp_vmlinux2` | Auto | 134 | 134 | -1.6% |
+| Mold, original capture | Auto | 158 | 155 | -1.3% |
+
+The four links that inflate compressed input cleared the 1% margin
+for foreground and completion time, with Holm correction in both
+directions across the six comparisons per clock. Neither control was
+conclusive. In separate profiles, kernel expansion fell from 515 to
+369 ms. Each output matched the baseline byte for byte. Mold passed
+its version probe. Kernel checks were structural.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |

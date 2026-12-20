@@ -88,3 +88,29 @@ fn elf32_compression_header_is_twelve_bytes() {
     assert!(decompress_section(&storage, &raw, &section(), false, false, true).is_err());
     assert!(decompress_section(&storage, &raw, &section(), false, true, true).is_err());
 }
+
+#[test]
+fn large_zlib_sections_check_sizes_checksums_and_member_boundaries() {
+    let payload: Vec<u8> = (0..4096u32).flat_map(u32::to_le_bytes).collect();
+    let member = miniz_oxide::deflate::compress_to_vec_zlib(&payload, 6);
+    let joined = [member.as_slice(), member.as_slice()].concat();
+    let mut damaged = member.clone();
+    *damaged.last_mut().unwrap() ^= 1;
+    let storage = LinkStorage::new();
+    let decode = |stream: &[u8], size: usize, lld| {
+        let mut bytes = raw(size as u64, 8, 0);
+        bytes.truncate(24);
+        bytes.extend_from_slice(stream);
+        decompress_section(&storage, &bytes, &section(), false, false, lld)
+    };
+    for lld in [false, true] {
+        assert_eq!(decode(&member, payload.len(), lld).unwrap(), (payload.as_slice(), 8));
+        assert!(decode(&member, payload.len() - 1, lld).is_err());
+        assert!(decode(&member, payload.len() + 1, lld).is_err());
+        assert!(decode(&damaged, payload.len(), lld).is_err());
+        assert!(decode(&member[..member.len() - 1], payload.len(), lld).is_err());
+    }
+    let both = payload.repeat(2);
+    assert_eq!(decode(&joined, both.len(), false).unwrap().0, both);
+    assert!(decode(&joined, both.len(), true).is_err());
+}

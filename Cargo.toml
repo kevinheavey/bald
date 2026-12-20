@@ -35,6 +35,7 @@ hashbrown = "0.15.2"
 gimli = { version = "0.34.0", default-features = false, features = ["read", "std"] }
 allocator-api2 = "0.2.21"
 miniz_oxide = "0.9.1"
+zlib-rs = { version = "0.6.9", default-features = false, features = ["std"] }
 adler2 = "2.0.1"
 ruzstd = "0.8.3"
 tempfile = "3.27.0"
