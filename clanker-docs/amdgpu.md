@@ -13,7 +13,7 @@ cargo test --profile ci-test -p bald --test elf_arch_backends -- amdgpu --nocapt
 ```
 
 The assembly cases require `llvm-mc` with AMDGCN. The archive case also
-needs `llvm-ar` and the bitcode case needs AMDGCN-enabled Clang and its
+needs `llvm-ar` and the bitcode cases need AMDGCN-enabled Clang and its
 LLVMgold plugin. Check the output for skips.
 
 Clang 23 can exercise the whole device compilation and bundling path
@@ -40,6 +40,12 @@ clang-offload-bundler --list -type=o -input="$work/example.hipfb"
 
 Check the linker path in Clang's verbose output. Repeat with
 `-foffload-lto=full` or `-foffload-lto=thin` for LLVM bitcode.
+Use a bundler matching the compiler. Some Clang distributions ship
+without LLVMgold, so `clang -print-file-name=LLVMgold.so` can find
+an older system plugin. Set `BALD_LLVM_PLUGIN` to the absolute path
+of a matching plugin in that case. Its shared libraries must also be
+on the loader's search path.
+
 When comparing two compiler invocations, give both the same `-cuid`
 value for that source. Clang otherwise derives the compilation unit ID
 from the command line, so changing the linker path can change an export.
@@ -51,11 +57,20 @@ With the HIP SDK installed, Clang 23's new offload driver calls
 which can pick up the system `ld.lld` even with `--ld-path` on the host
 command. Pass the private directory to the nested compiler too.
 
+The [smoke test](../scripts/amdgpu/smoke.hip) writes a device variable,
+launches a kernel and checks 1,027 results across nine workgroups.
+Use the GPU target IDs of the test machine.
+
 ```sh
 clang++ --offload-new-driver --offload-arch=gfx90a --offload-arch=gfx1100 \
   -Xoffload-compiler=amdgcn-amd-amdhsa "-B$work/bin/" \
-  --ld-path="$PWD/target/release/bald-elf" -O2 application.hip -o application
+  --ld-path="$PWD/target/release/bald-elf" -O2 scripts/amdgpu/smoke.hip -o "$work/smoke"
+"$work/smoke"
 ```
+
+Exit 77 means no GPU was visible. On the campaign machine the test
+reached that skip in both Bald and LLD builds. The offline checks
+below also covered the two images embedded in each build.
 
 For `--no-offload-new-driver`, omit `-Xoffload-compiler=amdgcn-amd-amdhsa`
 and keep `-B`. On Linux, `strace -f -e execve` shows which linkers ran
@@ -78,6 +93,14 @@ The original campaign's isolated replay tool bundles the linker's startup
 dependencies. LLVMgold loads later, so a replay sandbox also needs
 `LLVMgold.so`, its shared libraries and a plugin path visible inside the
 sandbox. `BALD_LLVM_PLUGIN` can name that path explicitly.
+
+For a second check, the campaign's
+[replay tool](https://github.com/kevinheavey/bald/blob/6763c2ffde913026efa378e1afc88a6f5afc778d/scripts/gentoo-corpus/replay.py)
+ran all 97,130 original records with that plugin in the sandbox and
+Bald `524db20f17` named `ld.lld`. Every output SHA-256 and diagnostic
+matched the direct Bald run. Ten cases, including large RCCL and
+rocBLAS links, also reproduced their bytes and diagnostics with one,
+two, four, eight and sixteen workers, with and without `--no-fork`.
 
 | Inputs | Successful links | Kernel descriptors | Dynamic relocations |
 | --- | ---: | ---: | ---: |
@@ -114,6 +137,25 @@ matched the recorded packages byte for byte. Bald's bundles took
 matched its input and passed the ROCr checks. Rebuilding roctracer's
 OpenCL copy kernel from source for 15 targets also reproduced the
 corresponding device links.
+
+### Embedding device images into the host
+
+The same twelve packages supplied 252 x86-64 links. All linked with
+Bald. Twelve host outputs contained 429 HIP bundles. Their original
+device inputs were identified by matching the SHA-256 of each embedded
+image to a reference device link. The test reproduced each original
+bundle byte for byte with Gentoo's Clang bundler before using the same
+targets, alignment and compression with Bald's device images.
+
+The test replaced `.hip_fatbin` in scratch copies of those input objects
+and repeated the host links with GNU ld, LLD, Bald as `ld.bfd` and Bald
+as `ld.lld`. All four agreed on every byte in the new `.hip_fatbin`
+sections and all 429 pointers into them, after accounting for the load
+address.
+AMD's Code Object Manager located all 6,082 images in the unpacked
+bundles at their expected offsets and sizes. These images contained
+514,930 kernel descriptors. The combined section size went from
+852,671,256 bytes with LLD device links to 852,627,450 with Bald.
 
 ## Performance
 
