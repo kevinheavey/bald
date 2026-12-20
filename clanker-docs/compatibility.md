@@ -844,6 +844,12 @@ prefix and takes three bytes when replaced by a NOP.
   (it is a PIE only for its dynamic symbols). An interposable or
   shared-library symbol stays refused in both modes.
   `R_386_32` in read-only sections of PIC output needs `-z notext`.
+- Both modes put `DT_JMPREL` after `DT_PLTREL`, following GNU ld. The i386
+  and x86-64 module loaders in Syslinux 6.04 fall through from `DT_PLTREL`
+  to `DT_JMPREL` and store both values as the PLT relocation address. In
+  the opposite order, ISOLINUX hangs on the first call through the PLT
+  in `ldlinux.c32`. This applies independently of the boot core's fixed
+  load address.
 
 ## Mach-O
 

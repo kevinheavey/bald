@@ -174,9 +174,11 @@ pub fn write(
         push(&mut entries, bald_aarch64_pauth::DT_AARCH64_AUTH_RELRENT, 8);
     }
     if let Some(rela_plt_sec) = sections.rela_plt_sec {
-        push(&mut entries, DT_JMPREL, section(rela_plt_sec).addr);
         push(&mut entries, DT_PLTRELSZ, section(rela_plt_sec).size);
+        // Syslinux 6.04's i386 and x86-64 loaders fall through DT_PLTREL
+        // into DT_JMPREL. Write the real address last, as GNU ld does.
         push(&mut entries, DT_PLTREL, if rel { DT_REL } else { DT_RELA } as u64);
+        push(&mut entries, DT_JMPREL, section(rela_plt_sec).addr);
         if let DynamicPlt::Entries(plt) = &sections.plt {
             let got = section(plt.got).addr;
             if arch == Arch::Ppc32 {

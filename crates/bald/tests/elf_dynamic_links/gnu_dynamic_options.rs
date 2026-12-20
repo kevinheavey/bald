@@ -3,7 +3,8 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{uncached_in, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, llvm_mc_file, uncached_in, write_fixture};
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -57,6 +58,32 @@ fn dynamic_tag(image: &Path, tag: &str) -> u64 {
         .unwrap_or_else(|| panic!("no DT_{tag} in {}:\n{out}", image.display()));
     let value = line.split(')').nth(1).unwrap().split_whitespace().next().unwrap();
     if value.starts_with("0x") { hex(value) } else { value.parse().unwrap() }
+}
+
+#[test]
+fn syslinux_loaders_see_the_plt_relocation_address_last() {
+    let dir = tempfile::tempdir().unwrap();
+    let source =
+        ".text\n.globl boot\nboot: call get_derivative_info@PLT\nret\n.section .note.GNU-stack,\"\",@progbits\n";
+    for (triple, emulation, name, form) in
+        [("i386-linux-gnu", "elf_i386", ".rel.plt", "REL"), ("x86_64-linux-gnu", "elf_x86_64", ".rela.plt", "RELA")]
+    {
+        let obj = llvm_mc_file(dir.path(), triple, &[], emulation, source);
+        for flavor in ["ld.bfd", "ld.lld"] {
+            let image = dir.path().join(format!("{emulation}-{flavor}.so"));
+            bald_ld()
+                .args(["-flavor", flavor, "-m", emulation, "-shared", "-z", "notext", "--hash-style=gnu", "-o"])
+                .arg(&image)
+                .arg(&obj)
+                .checked_output();
+            let tags = readelf(&["-dW"], &image);
+            let kind = tags.lines().find(|line| line.contains("(PLTREL)")).unwrap();
+            assert_eq!(kind.split_whitespace().last(), Some(form));
+            // Syslinux stores both values in the same pointer while scanning .dynamic.
+            assert!(tags.find("(PLTREL)").unwrap() < tags.find("(JMPREL)").unwrap(), "{flavor} {triple}:\n{tags}");
+            assert_eq!(section(&image, name), Some((dynamic_tag(&image, "JMPREL"), dynamic_tag(&image, "PLTRELSZ"))));
+        }
+    }
 }
 
 /// Fedora's package-notes linker script (redhat-rpm-config, passed to every
