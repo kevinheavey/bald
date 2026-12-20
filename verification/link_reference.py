@@ -416,6 +416,17 @@ def check(ref, producers):
     run("ar", "rcs", "long-members.a", long_leaf, local_only, long_caller, dead)
     run("ar", "rcs", "empty.a")
     run("ar", "rcs", "locals-only.a", local_only)
+    # Equal-length indexes put the first header at precisely the same
+    # offset. Resolving choose must return to the first file for leaf.
+    middle = assemble("middle", ".global middle\nmiddle: jmp leaf")
+    front = assemble("front", ".global choose\nchoose: jmp middle")
+    stop = assemble("stop", ".global stop\nstop: ret")
+    run("ar", "rcs", "left.a", front, leaf)
+    run("ar", "rcs", "right.a", middle, stop)
+    require(Path("left.a").read_bytes()[72:76] == Path("right.a").read_bytes()[72:76],
+            "expected equal member offsets in separate archives")
+    pair = ["left.a", "right.a"]
+    pool = ["empty.a", "locals-only.a", *pair, "left.a", "long-members.a"]
     prices = assemble("prices", """
         .globl choose
         choose: mov $price,%eax
@@ -775,6 +786,9 @@ def check(ref, producers):
         ("collect", 17, [start, strong, dead], ["--gc-sections"]),
         ("archive", 42, [start, "lib.a"], []),
         ("nested", 29, [start, "nested.a"], []),
+        ("cycle", 29, [start, "--start-group", *pair, "--end-group"], []),
+        ("rescan", 29, [start, "--start-group", *pool, "--end-group"], ["--gc-sections"]),
+        ("dormant-later", 17, [start, strong, "--start-group", *pool, "--end-group"], []),
         ("setting", 37, [start, assign], ["--defsym=setting=37"]),
         ("compiler", 31, [start, "unit.o"], []),
     ]
@@ -793,6 +807,11 @@ def check(ref, producers):
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
         require(lint.returncode == 0 and not lint.stderr, (case, lint.stderr))
         table = symbols(path)
+        if case in {"cycle", "rescan", "dormant-later"}:
+            requested = case != "dormant-later"
+            require(("middle" in table) == requested and ("leaf" in table) == requested
+                    and "stop" not in table, "wrong archive rescan")
+            run(ref, "--check", path, *[x for x in inputs if x not in {"--start-group", "--end-group"}])
         require("unused" not in table, "archive extraction or GC retained a dead definition")
         run(ref, "--audit", path, *inputs)
         entry_name = entry_names.get(case, "_start")
@@ -1247,6 +1266,14 @@ def check(ref, producers):
         ([archived, "-e"], "usage"),
         ([strong], "entry missing"),
         ([start, "bad.a"], "archive index mismatch"),
+        ([start, "lib.a", "bad.a"], "archive index mismatch"),
+        ([start, "--start-group", "lib.a", "bad.a", "--end-group"], "archive index mismatch"),
+        ([start, "lib.a", strong], "expected archives"),
+        ([start, "--start-group", strong, "--end-group"], "expected regular objects"),
+        ([start, "lib.a", "--start-group", "right.a", "--end-group"], "expected regular objects"),
+        ([start, "--start-group", "lib.a"], "usage"),
+        ([start, "--start-group", "--end-group"], "usage"),
+        ([start, "--end-group"], "usage"),
         ([start, "suffix.a"], "bad archive name offset"),
         ([start, "bad-number.a"], "invalid archive number"),
         ([start, "bad-long-name.a"], "bad archive long name"),

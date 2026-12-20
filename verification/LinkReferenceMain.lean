@@ -7,7 +7,7 @@ open LinkReference LinkObjects
 private def usage :=
   "usage: link-reference (-o|--check|--audit) FILE [-e NAME] [-u NAME] " ++
   "[--gc-sections] [--defsym=NAME=VALUE] " ++
-  "[--fortran-common|--no-fortran-common|--archive-mode=gnu] OBJ... [ARCHIVE]"
+  "[--fortran-common|--no-fortran-common|--archive-mode=gnu] OBJ... [ARCHIVE... | --start-group ARCHIVE... --end-group]"
 
 private def symbol (raw : String) : ResultOf SymbolName := do
   let xs := raw.toUTF8.data.toList.map UInt8.toNat
@@ -36,6 +36,7 @@ private structure Arguments where
   options : LinkOptions := {}
   gc : Bool := false
   files : List String := []
+  group : List String := []
 
 private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := do
   match flag with
@@ -50,6 +51,10 @@ private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := d
 private def parse (a : Arguments) : List String → ResultOf Arguments
   | [] => return a
   | "--" :: files => return { a with files := files.reverse ++ a.files }
+  | "--start-group" :: rest => do
+    let "--end-group" :: names := rest.reverse | throw usage
+    if names.isEmpty || names.any (fun n => n.startsWith "-") then throw usage
+    return { a with group := names.reverse }
   | "--fortran-common" :: rest => parse { a with options.archiveMode := .fortran } rest
   | "--no-fortran-common" :: rest => parse { a with options.archiveMode := .lazy } rest
   | "--archive-mode=gnu" :: rest => parse { a with options.archiveMode := .gnu } rest
@@ -71,10 +76,17 @@ private def readRequest (args : List String) : IO Request := do
     forced := a.options.forced.reverse
     definitions := a.options.definitions.reverse }
   let files ← a.files.reverse.mapM fun (name : String) => IO.FS.readBinFile name
-  let some last := files.getLast? | throw (IO.userError usage)
-  if (last.extract 0 8).data == "!<arch>\n".toUTF8.data then
-    return ⟨files.dropLast,some last,a.gc,opt⟩
-  return ⟨files,none,a.gc,opt⟩
+  let isArchive := fun (b : ByteArray) => (b.extract 0 8).data == "!<arch>\n".toUTF8.data
+  if !a.group.isEmpty then
+    let archives ← a.group.mapM fun (name : String) => IO.FS.readBinFile name
+    if files.any isArchive || !archives.all isArchive then
+      throw (IO.userError "expected regular objects followed by a group of archives")
+    return ⟨files,archives,a.gc,opt⟩
+  if files.isEmpty then throw (IO.userError usage)
+  let objects := files.takeWhile fun b => !isArchive b
+  let archives := files.drop objects.length
+  if !archives.all isArchive then throw (IO.userError "expected archives after all regular objects")
+  return ⟨objects,archives,a.gc,opt⟩
 
 def main (args : List String) : IO Unit := do
   let mode :: name :: tail := args | throw (IO.userError usage)

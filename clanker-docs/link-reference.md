@@ -1,7 +1,7 @@
 # An executable static linker in Lean
 
 [LinkReference.link](../verification/LinkReferenceInput.lean) takes ordered
-object bytes, an optional archive and link options. It returns bytes of a
+object bytes, a list of archive files and link options. It returns bytes of a
 Linux x86-64 ELF executable or an error. It constructs the file from
 scratch, including the entry point, program headers, symbol and string
 tables, and section headers. No other linker, output file or placement
@@ -23,8 +23,13 @@ python3 verification/link_reference.py "$ref" --bald target/debug/bald-elf
 ```
 
 For a direct link, supply a new output filename. Options may appear
-among the input files. Use `--` to end option processing. A single GNU
-archive may appear as the last input.
+among the input files. Use `--` to end option processing. Place GNU
+archives after all regular objects. The reference treats the trailing
+archives as one group. You can use `--start-group` and `--end-group`
+around them explicitly. Repeated scans allow circular dependencies.
+For GNU ld, use the delimiters when comparing a link that needs a
+rescan. Its default left-to-right archive processing can give a
+different result.
 
 * `-e NAME` or `--entry=NAME` selects the entry point, defaulting to `_start`.
 * Each `-u NAME` or `--undefined=NAME` requires a definition. The entry
@@ -42,6 +47,7 @@ archive may appear as the last input.
 
 ```sh
 "$ref" -o fresh start.o functions.o
+"$ref" -o cycle start.o --start-group left.a right.a --end-group
 "$ref" -o custom -e boot -u hook --gc-sections --defsym=limit=0x80 start.o libhelpers.a
 "$ref" --check fresh start.o functions.o
 ld.bfd -static -o other start.o functions.o
@@ -107,8 +113,11 @@ explicit placement witness, independently of symbol table recovery.
   changes every byte separately and checks overlapping and out-of-bounds
   relocation requests.
 * [physical_member](../verification/LinkReferenceArchive.lean) traces
-  each object in a GNU archive back to a physical member header and
-  bounded byte slice. A chain of consecutive members ends at EOF,
+  each archive input back to its file number in the group, local
+  member index, physical header and bounded byte slice. The input ID
+  counts regular objects and every member of the preceding files,
+  including those with no exports. Equal offsets in different files
+  cannot alias. Each chain of consecutive members ends at EOF,
   accounting for alignment bytes. The optional `//` filename table
   consumes no file number. Long filenames may be referenced only at
   the start of an entry. Members without exported symbols have no
@@ -120,7 +129,8 @@ explicit placement witness, independently of symbol table recovery.
   modes give priority to archive order. When extraction finishes, every
   eligible upgrade has a real strong definition in the selected objects.
   Later COMDAT selection can still discard its section. These policies
-  apply to one final archive. They cover the tested COMMON cases, with
+  apply to the concatenated member lists of the final group. They
+  cover the tested COMMON cases, with
   no claim about general GNU or LLD option compatibility.
 * [Sources.unique](../verification/LinkReferenceIdentity.lean) identifies
   physical inputs by position, including objects whose declarations
@@ -477,9 +487,12 @@ in 65536 bytes. Mergeable read-only constants keep their input layout.
 The reference accepts whole fixed-width units without relocations.
 String sequences must end in a zero code unit of width 1, 2, 4 or 8.
 The external audit requires these contributions to survive intact.
-The optional archive uses the checked
+Each archive uses the checked
 [GNU index reader](../verification/LinkAr.lean). By default a COMMON
 declaration supplies a name and does not request an archive upgrade.
+Each index must agree with its own members, even in an unused archive.
+Regular objects inside a group, multiple explicit groups and objects
+after archives are outside this profile.
 
 The proofs use the little-endian integer reader, ABI relocation
 codes and decoding of GNU index numbers and filenames. They check

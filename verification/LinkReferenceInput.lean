@@ -9,7 +9,7 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 
 structure Request where
   regular : List ByteArray
-  archive : Option ByteArray := none
+  archives : List ByteArray := []
   gc : Bool := false
   options : LinkOptions := {}
 
@@ -78,10 +78,18 @@ instance (j : Job) : Decidable (Supported j) := by
   unfold Supported
   infer_instance
 
+/-- The final group of GNU archives is searched as one pool. Each
+directory uses offsets relative to its own file. Object numbers continue
+across archive boundaries, including members with no exports. -/
+def archiveGroup (base : Nat) : List ByteArray → ResultOf (List ByteArray)
+  | [] => pure []
+  | b :: rest => do
+    let files ← archiveMembers b base .reference
+    let others ← archiveGroup (base + files.length) rest
+    return files ++ others
+
 def Request.members (r : Request) : ResultOf (List ByteArray) :=
-  match r.archive with
-  | none => pure []
-  | some b => archiveMembers b r.regular.length .reference
+  archiveGroup r.regular.length r.archives
 
 private def decode (r : Request) : ResultOf Job := do
   need (r.options.definitions.all fun a => a.value < 2^64) "assignment outside ELF64"
