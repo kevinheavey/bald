@@ -1,5 +1,7 @@
 //! Replay the canonical wire bytes through the full and borrowed-span readers.
-use bald_response_bytes::quoting::{Word, posix_word, response_word, windows_word, write_argument};
+use bald_response_bytes::quoting::{
+    PosixByte, Word, posix_byte_kind, posix_word, response_word, windows_word, write_argument,
+};
 use std::io::{self, BufRead};
 
 fn field(s: &str) -> Vec<u8> {
@@ -41,9 +43,28 @@ fn check<const GNU: bool>(args: &[&[u8]], windows: bool, expected: &[u8]) {
     assert_eq!(cursor, bytes.len());
 }
 
+fn check_table<const GNU: bool>(row: &str) {
+    let expected = field(row);
+    assert_eq!(expected.len(), 256);
+    for byte in u8::MIN..=u8::MAX {
+        let actual = match posix_byte_kind::<GNU>(byte) {
+            PosixByte::Plain => 0,
+            PosixByte::Space => 1,
+            PosixByte::Syntax => 2,
+        };
+        let kind = expected[usize::from(byte)];
+        assert_eq!(actual, kind, "POSIX byte {byte}, GNU={GNU}");
+        assert_eq!(bald_response_bytes::response_whitespace(byte, GNU), kind == 1);
+    }
+}
+
 fn main() {
+    let mut rows = io::stdin().lock().lines().map(Result::unwrap);
+    check_table::<false>(&rows.next().unwrap());
+    check_table::<true>(&rows.next().unwrap());
+    println!("Response classification: all 256 byte values agree in both modes");
     let mut count = 0;
-    for row in io::stdin().lock().lines().map(Result::unwrap) {
+    for row in rows {
         let mut columns = row.split('\t').map(field);
         let word = columns.next().unwrap();
         let posix = columns.next().unwrap();

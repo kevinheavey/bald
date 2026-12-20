@@ -182,7 +182,11 @@ impl Deferred {
 
     #[inline]
     fn discard(&mut self, owner: Owner) {
-        self.0.retain(|(key, _)| *key != owner);
+        self.0.retain(move |(key, _)| match (*key, owner) {
+            (Owner::Last(a), Owner::Last(b)) => a != b,
+            (Owner::MapInfo, Owner::MapInfo) => false,
+            _ => true,
+        });
     }
 
     pub fn map_info_error(&mut self, error: anyhow::Error) {

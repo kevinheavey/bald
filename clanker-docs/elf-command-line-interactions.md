@@ -762,3 +762,61 @@ semantic errors. The ELF parser model omits general spelling normalization,
 response-file lookup and recursion, environment defaults, other output
 constraints and file lookup. The canonical response reader only needs to handle output
 from the writer. Arbitrary hand-written response files are outside that proof.
+
+### What the extracted Rust proofs cover
+
+Build the [pinned Aeneas fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork)
+and run `scripts/check-aeneas.sh ../aeneas --cli`. The full check also
+runs this group. It regenerates the Rust definitions, checks the proofs
+with warnings as errors, and [audits their dependencies](../verification/aeneas/CliAudit.lean)
+for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
+
+* [Scanning](../verification/aeneas/CliScanRefines.lean) checks the actual
+  range arithmetic and iterator. For any arity that fits in `usize`,
+  each step consumes precisely the available operands and restarts at
+  the next head. For a fixed grammar, if the arity callback and separator
+  recognition agree with the specification, the iterator returns its
+  exact groups in at most one more call than the length of argv. This
+  includes an owned `--`, a visible `--` and truncated final groups.
+* [The driver](../verification/aeneas/CliParserRefines.lean) separates PE
+  selection from grammar, LLD semantics, ELF syntax, script lookup and
+  GNU PE word size. The scan proof checks the initial grammar and the
+  Darwin override given the program identity, PE bit and marker result.
+* [Recognition](../verification/aeneas/CliSwitchRefines.lean) checks all
+  22 link-mode spellings after normalization and rejects every nonmember
+  at this stage. It distinguishes the extra effects of `--dll` and `-Ur`.
+  [Mode history](../verification/aeneas/CliModeRefines.lean) composes the
+  ELF constructor, selector and resolver for arbitrary lists of output
+  requests. It includes exact conflicts and whether shared was ever seen.
+* [Input state](../verification/aeneas/CliInputsRefines.lean) checks the
+  saved fields, successful and empty pops, and the record actually built
+  for each input, including group and lazy flags. Pushing requires room
+  in the stack. A later pop preserves intervening edits to other fields.
+* [Policy](../verification/aeneas/CliPolicyRefines.lean) relates the
+  unresolved-symbol setters to the flag history, then checks defaults,
+  the observable policy, and the diagnostic action. The [deferred error proof](../verification/aeneas/CliDeferredRefines.lean)
+  checks the parser’s begin, reject and finish operations for arbitrary
+  error payloads and spelling tables. With space for the registered
+  occurrences, the first error is exactly the earliest one without a
+  later occurrence for its destination. An unregistered failure is
+  immediate. A declined COFF word leaves the queue alone. A claimed one
+  replaces only its own errors, including translated MinGW errors for
+  the same destination. Disabling map or PDB output removes exactly
+  the corresponding errors.
+* [Response table verification](../verification/aeneas/CliTableRefines.lean) checks
+  the initializer loop and lookup for every byte in both POSIX dialects.
+  The native replay also compares all 512 entries. [Transition verification](../verification/aeneas/CliBytesRefines.lean)
+  checks the POSIX quote, whitespace and escape decisions with a successful
+  lookahead, and the Windows quote and backslash rules. [Writing](../verification/aeneas/CliWriterRefines.lean)
+  folds the extracted byte and close functions and proves that the
+  canonical reader recovers every argument when twice each word length
+  fits in `usize`. The fold supplies the framing, expands slash runs and
+  uses lists for the combined wire.
+
+These proofs check individual Rust decisions and specified compositions.
+The shell check parameterizes external types for paths, input kinds, native
+argv and errors, plus the spelling-to-slot, arity and Darwin callbacks. It preserves the
+translated function bodies. The top-level dispatch, construction of
+callbacks, program-name and environment lookup, full response-file reader
+loops, allocation and I/O remain outside these theorems. The replay tests
+the connections through the native parser.

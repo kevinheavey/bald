@@ -2,8 +2,8 @@
 # Generate Lean from the workspace with the fork, then verify the contracts
 # also used by the standalone Lean proofs and native replay probes.
 set -euo pipefail
-if (( $# != 1 )); then
-    echo "usage: $0 PATH_TO_BUILT_AENEAS_FORK" >&2
+if (( $# != 1 )) && [[ $# != 2 || ${2-} != --cli ]]; then
+    echo "usage: $0 PATH_TO_BUILT_AENEAS_FORK [--cli]" >&2
     exit 2
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -174,8 +174,9 @@ translate() {
 
 extract() {
     local file=$1
+    shift
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
-        -strict-joins -dest . "$file.llbc"
+        -strict-joins "$@" -dest . "$file.llbc"
 }
 
 # Standalone Rust harness with a small boundary for external services.
@@ -556,6 +557,90 @@ retention() {
     refines CacheStamp LinkCacheWire bytes check
 }
 
+# Re-extract the decision functions. Only data crossing the parser boundary
+# and spelling/scan callbacks are parameters of the generated modules.
+cli() {
+    local name
+    local -a base=(CliGroups CliMode CliPolicy CliArgs CliHistory CliDriver CliDeferred CliSlots CliResponse)
+    local -a rust=(CliScan ElfMode CliInputs CliErrors CliSwitch CliParser CliUnresolved CliTable)
+    local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliDeferredRefines CliSwitchRefines
+        CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines CliAudit)
+    translate cli_scan driver-options --no-code-duplication --include bald_driver_option_bounds \
+        --opaque crate::scan::operand_count --opaque crate::scan::macho_options \
+        --start-from '{impl core::iter::traits::iterator::Iterator for crate::scan::Options}::next' \
+        --start-from crate::scan::Options::new --start-from crate::ProgramDriver::grammar \
+        --start-from crate::Driver::llvm --start-from crate::scan::selected_driver
+    translate elf_mode args-output-mode --no-code-duplication --include bald_args_elf \
+        --start-from crate::OutputMode::select --start-from crate::OutputMode::resolve \
+        --start-from crate::OutputMode::new --start-from crate::OutputMode::saw_shared
+    translate cli_inputs args-state --no-code-duplication --include bald_args_common::Input \
+        --opaque bald_args_common::InputKind --include bald_args_brackets \
+        --start-from crate::InputState::push_state --start-from crate::InputState::pop_state \
+        --start-from crate::InputState::input
+    translate cli_errors args-last-wins --no-code-duplication --opaque crate::slot \
+        --start-from crate::Occurrence::reject --start-from crate::Deferred::begin --start-from crate::Deferred::coff \
+        --start-from crate::Deferred::map_info_error --start-from crate::Deferred::without_map \
+        --start-from crate::Deferred::without_pdb --start-from crate::Deferred::finish
+    translate cli_switch args-spelling --no-code-duplication --start-from crate::link_mode::LinkMode::parse
+    translate cli_parser args-pe-gnu --no-code-duplication --include bald_driver_options::Driver \
+        --start-from crate::ParserDriver::grammar --start-from crate::ParserDriver::is_pe \
+        --start-from crate::ParserDriver::lld_semantics --start-from crate::ParserDriver::elf_lld_syntax \
+        --start-from crate::ParserDriver::script_search --start-from crate::ParserDriver::gnu_pe_i386
+    # ResolvedPolicy is a newtype with a libraries method and a field of the same name.
+    frontend --no-code-duplication --include bald_args_elf \
+        --start-from crate::DiagnosticPolicy::action --start-from crate::DiagnosticPolicy::retain_output \
+        --start-from crate::UnresolvedPolicy::set_mode --start-from crate::UnresolvedPolicy::set_defs \
+        --start-from crate::UnresolvedPolicy::set_undefs --start-from crate::UnresolvedPolicy::set_allow_shlib_undefined \
+        --start-from crate::UnresolvedPolicy::resolve --start-from crate::ResolvedPolicy::mode \
+        --start-from crate::ResolvedPolicy::no_undefined --dest-file "$out/cli_unresolved.llbc" \
+        -- --locked -p bald-args-unresolved --lib --no-default-features
+    extract cli_unresolved -impl-namespace
+    translate cli_table response-bytes --no-code-duplication --include core::mem::take \
+        --start-from crate::quoting::windows_step --start-from crate::quoting::WindowsWriter::byte \
+        --start-from crate::quoting::WindowsWriter::close --start-from crate::quoting::posix_byte \
+        --start-from crate::response_whitespace --start-from crate::quoting::posix_step
+
+    # The translator leaves external declarations for values crossing this boundary.
+    # Make them arbitrary parameters. Leave every translated function body untouched.
+    for name in 'std.path.PathBuf' 'bald_args_common.InputKind' 'bald_native_argv.Parse'; do
+        grep -Fxq "axiom $name : Type" CliInputs.lean
+    done
+    sed -i '
+        /^namespace bald_args_state$/a\
+class Payloads (model : outParam Type) where\n  path : Type\n  kind : Type\n  argv : Type\nvariable {σ : Type} [Payloads σ]
+        s/^axiom std\.path\.PathBuf : Type$/abbrev std.path.PathBuf := Payloads.path/
+        s/^axiom bald_args_common\.InputKind : Type$/abbrev bald_args_common.InputKind := Payloads.kind/
+        s/^axiom bald_native_argv\.Parse : Type$/abbrev bald_native_argv.Parse := Payloads.argv/
+' CliInputs.lean
+    grep -Fxq 'axiom slot : Str → Grammar → Result (Option Str)' CliErrors.lean
+    grep -Fxq 'axiom anyhow.Error : Type' CliErrors.lean
+    sed -i '
+        /^namespace bald_args_last_wins$/a\
+class Payload (model : outParam Type) where\n  error : Type\nvariable {σ : Type} [Payload σ]
+        s/^axiom anyhow\.Error : Type$/abbrev anyhow.Error := Payload.error/
+        /^axiom slot /c\
+class Slots (model : outParam Type) where\n  lookup : Str → Grammar → Option Str\nvariable [Slots σ]\ndef slot (arg : Str) (g : Grammar) : Result (Option Str) := ok (Slots.lookup arg g)
+' CliErrors.lean
+    grep -Fxq 'axiom scan.operand_count : Driver → Str → Option Str → Result Std.Usize' CliScan.lean
+    grep -Fxq 'axiom scan.macho_options : Slice Str → Result Bool' CliScan.lean
+    sed -i '
+        /^axiom scan\.operand_count /c\
+class scan.Arity (model : outParam Type) where\n  count : Driver → Str → Option Str → Result Std.Usize\nvariable {σ : Type} [scan.Arity σ]\ndef scan.operand_count : Driver → Str → Option Str → Result Std.Usize := scan.Arity.count
+        /^axiom scan\.macho_options /c\
+class scan.Darwin (model : outParam Type) where\n  detect : Slice Str → Result Bool\nvariable {σ : Type} [scan.Darwin σ]\ndef scan.macho_options : Slice Str → Result Bool := scan.Darwin.detect
+' CliScan.lean
+
+    for name in "${base[@]}"; do cp "$v/$name.lean" .; done
+    for name in "${proofs[@]}"; do cp "$src/$name.lean" .; done
+    local -a modules=("${base[@]}" "${rust[@]}" "${proofs[@]}")
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected assumption in CLI proofs or translated Rust" >&2
+        return 1
+    fi
+    for name in "${modules[@]}"; do compile "$name.lean"; done
+    echo "CLI decision proofs and dependency audit passed"
+}
+
 jobs=${LEAN_NUM_THREADS:-3}
 run_wave() {
     local -a names=()
@@ -589,6 +674,11 @@ wire_and_backend() {
     backend
 }
 
+if [[ ${2-} == --cli ]]; then
+    cli
+    exit 0
+fi
+
 # Run shared base modules and ULLBC control extraction up front (overlapping the
 # independent octets Lean build with control_extract) so Cargo builds workspace
 # MIR once in parallel and control.sha256 fails fast, then schedule all
@@ -613,5 +703,5 @@ if (( octets_status != 0 )); then
 fi
 run_wave wire_and_backend plt_arch repair requirements placement merge_sections \
     archive_selection hash_index spans_proofs tls_layout provider_order \
-    retention selection movement binding script_parser
+    retention selection movement binding script_parser cli
 control_check
