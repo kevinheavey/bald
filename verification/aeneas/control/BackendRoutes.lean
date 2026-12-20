@@ -1,6 +1,7 @@
 import Decision
 import Operands
 import DynBackendMir
+import Control_bald_elf_types
 import Control_bald_reloc
 import Control_bald_reloc_scan
 import Control_bald_output_dyn_relocs
@@ -10,7 +11,7 @@ import Control_bald_output_dyn_records
 flag test or predicate result. Repeated reads share a bit. The arch and
 flavor cases use the same predicates as the functional proofs. -/
 open Observe Aeneas.Control.Data Relr.Dynamic Relr.Dynamic.Backend
-open Control_bald_reloc Control_bald_reloc_scan
+open Control_bald_elf_types Control_bald_reloc Control_bald_reloc_scan
 open Control_bald_output_dyn_relocs Control_bald_output_dyn_records
 
 namespace BackendRoutes
@@ -34,6 +35,27 @@ def packing (t : Table) := writes t [
   (13,"_29",.binary .or (.move "_30" .u64) (.move "_31" .u64)),
   (13,"_26",.call "bald_reloc::relr_input_packable"
     [.move "_27" .other,.move "_28" .u64,.move "_29" .u64])]
+
+def wide (t : Table) := writes t [
+  (191,"_293",.other "&two-phase-mut _14.symbolic"),
+  (191,"_295",.use (.copy "_155" .u64)),
+  (191,"_297",.use (.copy "_189" .u64)),
+  (191,"_296",.cast .i64 (.move "_297" .u64)),
+  (191,"_294",.construct "()<u64, u32, u32, i64>" none [
+    .move "_295" .u64, .read "core::num::{u32}::MAX" .u32,
+    .read "bald_elf_types::R_X86_64_RELATIVE64" .u32, .move "_296" .i64]),
+  (191,"_26",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_293" .other,.move "_294" .other])]
+
+theorem wideRecord :
+    writes data_fn_routeX32 [(0,"_1",.construct "bald_elf_types::Arch" (some 22) [])] &&
+    writes data_fn_route [
+      (2,"_16",.other "&_1"),
+      (2,"_32",.use (.read "bald_reloc::relative_record::{promoted_const}<'13>" .other)),
+      (2,"_17",.other "&(*_32)"),
+      (2,"_15",.call "bald_elf_types::{impl core::cmp::PartialEq<bald_elf_types::Arch> for bald_elf_types::Arch}::eq"
+        [.move "_16" .other,.move "_17" .other])] &&
+    writes data_fn_wideRelative [(0,"_0",.use (.int .u32 38))] && wide data_fn_pie := by
+  decide +kernel
 
 theorem inputs :
     packing data_fn_route &&
@@ -106,12 +128,17 @@ def global (a : Wire.Arch) : IO Unit := do
 def select : IO Unit := do
   require fn_route [(0,"::typed_relative_site"),(2,"::eq"),(4,"::Wide"),
     (7,"::unaligned_dynamic_word"),(11,"::relr_word_site")]
-  -- The host corpus follows the non-x32 arm of the typed record choice.
-  decisions "relative representation" fn_route 5
-    (fun b => [(1,bit (b 0)),(3,bit false),(8,bit (b 1)),(10,bit (b 2)),(12,bit (b 3)),(14,bit (b 4))])
-    (fun b => Mir.route (b 0) (b 1) (b 2) (b 3) (b 4))
-    [(5,"::Typed",.typed),(9,"::Unaligned",.unaligned),(15,"::Packed",.packed),
-     (18,"::Ordinary",.ordinary)] {} [1,3,8,10,12,14]
+  -- The x32 branch refines typed records, leaving all other decisions unchanged.
+  decisions "relative representation" fn_route 6
+    (fun b => [(1,bit (b 0)),(3,bit (b 1)),(8,bit (b 2)),(10,bit (b 3)),(12,bit (b 4)),(14,bit (b 5))])
+    (fun b => (b 0 && b 1, Mir.route (b 0) (b 2) (b 3) (b 4) (b 5)))
+    [(4,"::Wide",(true,.typed)),(5,"::Typed",(false,.typed)),(9,"::Unaligned",(false,.unaligned)),
+     (15,"::Packed",(false,.packed)),(18,"::Ordinary",(false,.ordinary))] {} [1,3,8,10,12,14]
+  let outputs := [(188,"::rtype",false),(191,"R_X86_64_RELATIVE64",true)]
+  for isWide in [false,true] do
+    rejectExchange fn_pie 187 "Wide" "Typed" [[isWide]] outputs
+      {entry := 187, stop := [188,191], choices := [[(187,arm isWide "Wide" "Typed")]]}
+  rejectChanges data_fn_pie wide [(191,"_295",.use (.copy "_189" .u64))]
   rejectChanges data_fn_route packing [
     (13,"_29",.binary .and (.move "_30" .u64) (.move "_31" .u64)),
     (13,"_28",.use (.copy "_9" .u64))]

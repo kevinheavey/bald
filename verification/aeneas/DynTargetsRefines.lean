@@ -52,6 +52,16 @@ theorem formats (a : TypeArch) :
     bald_elf_types.Arch.reloc_entry_size, bald_elf_types.Arch.reloc_format] <;>
     repeat' first | apply And.intro | rfl'
 
+theorem got_width (a : TypeArch) :
+    let w := match a with | .X32 => 8 | _ => (fromRust a).t.width
+    (a.got_entry_size >>= fun n => ok n.val) = ok w := by
+  cases a <;> simp [bald_elf_types.Arch.got_entry_size, bald_elf_types.Arch.word_size,
+    bald_elf_types.Arch.is_32bit] <;> rfl'
+
+theorem x86_family (a : TypeArch) :
+    a.is_x86_family = ok (match a with | .X86 | .X86_64 | .X32 => true | _ => false) := by
+  cases a <;> simp [bald_elf_types.Arch.is_x86_family, bald_elf_types.Arch.is_x86_64]
+
 open bald_elf_arch_dynamic
 
 def entries (a : CodeArch) (base : Abi.Target) : Result (Abi.Target × Parity.Codes) := do
@@ -85,6 +95,15 @@ theorem device_codes :
     r_irelative,r_tpoff64,r_tlsdesc,r_dtpmod,r_dtpoff,dtv_bias,dynamic,bind_ok]
   rfl'
 
+theorem x32_codes :
+    entries .X32 x32.t = ok (x32.t,x32.codes) := by
+  simp only [entries,r_relative,r_abs64,r_glob_dat,r_jump_slot,r_copy,
+    r_irelative,r_tpoff64,r_tlsdesc,r_dtpmod,r_dtpoff,dtv_bias,dynamic,bind_ok]
+  rfl'
+
+#print axioms got_width
+#print axioms x86_family
+#print axioms x32_codes
 #print axioms device_codes
 #print axioms formats
 #print axioms codes

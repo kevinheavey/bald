@@ -26,10 +26,16 @@ order, REL versus RELA, record size, relocation numbers and DTV bias.
 The parity fixtures supply the canonical flags. The jump-slot shape is an
 ABI input.
 
+The x32 ABI uses machine number 62 and the x86-64 instruction set.
+Its addresses occupy four bytes, GOT slots occupy eight bytes and
+ELF32 RELA records occupy twelve bytes. `got_width` covers every Rust
+architecture and `x32_codes` checks the x32 relocation accessors.
+The 21-target loader and native probe corpus above remains separate.
+
 AMDGPU HSA has a separate device layout. The extracted `formats` and
 `device_codes` proofs cover its ELF64 little-endian RELA records,
 machine number 224, relative type 13, absolute and global type 3 and
-absence of a PLT. The loader corpus still exercises the 21 host targets.
+absence of a PLT.
 
 [The conversion proofs](../verification/aeneas/DynWireRefines.lean)
 start from the extracted implementations of `TryFrom<&Rela>` for

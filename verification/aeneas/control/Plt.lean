@@ -1,6 +1,7 @@
 import RelaFields
 import DynPltX86Mir
-import Observe
+import Decision
+import Control_bald_elf_abi
 
 /-! Byte and location checks for x86-64 classic and split IBT PLTs.
 Classic writes must tile each stub, in order. Split writes patch the
@@ -9,6 +10,8 @@ the successful, fully backed branches supply all section bases. -/
 open Aeneas.Control.Data Control_bald_output_dyn_tables Control_bald_elf_types
 open Observe Observe.Math Relr Relr.Dynamic.PltX86 ElfExpr
 open RelaFields (classicPath put)
+open Control_bald_output_plt (fn_writeRel data_fn_writeRel)
+open Control_bald_elf_abi (data_fn_narrow)
 
 set_option maxRecDepth 8192
 set_option maxHeartbeats 12000000
@@ -126,21 +129,95 @@ theorem classicFields (v : Bases) (i sym : Nat) (marked : Bool) :
       some (Mir.fields v i sym marked false) := by
   cases marked <;> rfl
 
+/-- Check that the architecture passed to jump_slot is the same one
+used by put_reloc and the output buffer comes from the caller. -/
+def jumpArgs (t : Table) (pc dest row : Nat) (arch : String) :=
+  writes t [
+    (pc-1,reg (row+2),.use (.copy arch .other)),
+    (pc-1,reg row,.call "bald_output_plt::{bald_output_plt::PltSymbols<'_0>}::jump_slot"
+      [.move (reg (row+1)) .other,.move (reg (row+2)) .other,.move (reg (row+3)) .other,
+       .move (reg (row+4)) .u64,.move (reg (row+5)) .i64]),
+    (pc,reg (dest+1),.other "&two-phase-mut (*_1) with_metadata(read _1.metadata)")]
+
+theorem callers :
+    writes data_fn_classic [
+      (0,"_7",.use (.copy "_3[const 0usize]" .other)),
+      (0,"_8",.use (.copy "_3[const 1usize]" .other)),
+      (0,"_9",.use (.copy "_3[const 2usize]" .other)),
+      (0,"_10",.use (.copy "_6" .bool)),
+      (1,"_13",.other "&(*_7)"),(1,"_14",.other "&(*_8)"),(1,"_15",.other "&(*_9)"),
+      (1,"_0",.call "bald_output_dyn_tables::plt::write_x86_64_ibt" [
+        .move "_11" .other,.move "_12" .other,.move "_13" .other,.move "_14" .other,
+        .move "_15" .other,.move "_16" .u64,.move "_17" .bool]),
+      (3,"_19",.use (.constant "const X32")),
+      (4,"_18",.construct "bald_elf_types::Arch" (some 22) []),
+      (5,"_18",.construct "bald_elf_types::Arch" (some 0) [])] &&
+    writes data_fn_ibt [
+      (0,"_9",.use (.constant "const X32")),
+      (1,"_8",.construct "bald_elf_types::Arch" (some 22) []),
+      (2,"_8",.construct "bald_elf_types::Arch" (some 0) [])] &&
+    jumpArgs data_fn_classic 33 193 186 "_18" &&
+    jumpArgs data_fn_ibt 42 228 221 "_8" := by decide +kernel
+
 /-- On the ELF64 path put_reloc advances the cursor after copying one record.
 Wire.lean checks the branch, copy and update order. -/
 def recordWidth (t : Table) : Option Nat := do
   let .binary (.add .panic) (.copy "(*_4)" .usize) (.int .usize (.ofNat n)) ←
     at? t 46 "_21" | none
-  guard (writes t [(43,"_16",.binary (.add .panic) (.copy "_15" .usize) (.int .usize n)),
+  guard (writes t [
+    (43,"_13",.use (.copy "(*_4)" .usize)), (43,"_15",.use (.copy "(*_4)" .usize)),
+    (43,"_16",.binary (.add .panic) (.copy "_15" .usize) (.int .usize n)),
+    (43,"_14",.use (.move "_16" .usize)),
+    (43,"_12",.construct "core::ops::range::Range<usize>" none [.move "_13" .usize,.move "_14" .usize]),
+    (44,"_20",.other "&_5"), (44,"_19",.other "&(*_20)"),
+    (44,"_18",.call "bytemuck::bytes_of" [.move "_19" .other]),
+    (45,"_8",.call "core::slice::{[T]}::copy_from_slice" [.move "_9" .other,.move "_17" .other]),
     (46,"(*_4)",.use (.move "_21" .usize))])
   return n
 
+/-- Successful ELF32 RELA writes advance by the length returned by put_reloc32. -/
+def recordWidth32 (t narrow : Table) : Option Nat := do
+  let .construct "core::result::Result<usize, bald_elf_abi::Elf32RangeError>" (some 0)
+      [.int .usize (.ofNat n)] ← at? narrow 7 "_0" | none
+  guard (writes t [
+    (4,"_32",.use (.copy "(*_4)" .usize)),
+    (5,"_34",.other "&_5"),(5,"_33",.other "&(*_34)"),
+    (5,"_26",.call "bald_elf_abi::put_reloc32" [.move "_27" .other,.move "_33" .other,.bool true]),
+    (8,"_37",.use (.copy "(_25 as variant core::ops::control_flow::ControlFlow::Continue)._0" .usize)),
+    (8,"_24",.use (.copy "_37" .usize)),
+    (8,"_38",.binary (.add .panic) (.copy "(*_4)" .usize) (.copy "_24" .usize)),
+    (8,"(*_4)",.use (.move "_38" .usize))])
+  return n
+
+def cursor (start step : Nat) : Nat → Nat
+  | 0 => start
+  | i+1 => cursor start step i + step
+
+theorem cursor_eq (start step i : Nat) : cursor start step i = start + i * step := by
+  induction i with
+  | zero => simp [cursor]
+  | succ i ih => rw [cursor, ih, Nat.succ_mul, Nat.add_assoc]
+
+def relOffset (t : Table) (rel i : Nat) (ibt x32 : Bool) : Option Nat := do
+  let init ← if ibt then do
+      let e ← trace t [("(*_5).offset",rel)] [(3,[12,11]),(4,[10])]
+      e.lookup "_10"
+    else do
+      let e ← trace t [("(*_9).offset",rel)] [(6,[22,21]),(7,[20])]
+      e.lookup "_20"
+  let step ← if x32 then recordWidth32 data_fn_writeRel data_fn_narrow else recordWidth data_fn_writeRel
+  return cursor init step i
+
+theorem relOffsets (rel i : Nat) (ibt x32 : Bool) :
+    relOffset (if ibt then data_fn_ibt else data_fn_classic) rel i ibt x32 =
+      some (rel + i * (if x32 then 12 else 24)) := by
+  cases ibt <;> cases x32 <;> exact congrArg some (cursor_eq rel _ i)
+
 def locations (t : Table) (f v : Bases) (i : Nat) : Option (List Nat × Nat) := do
-  let e ← trace t [("_93",i), ("(*_7).offset",f.plt), ("(*_9).offset",f.rel)]
-    [(6,[22,21]), (7,[20]), (9,[31,30]), (10,[29]),
-     (21,[116,120,119,121,118,122,117,115]), (22,[114]), (23,[113])]
+  let rel ← relOffset t f.rel i false false
+  let e ← trace t [("_93",i), ("(*_7).offset",f.plt)]
+    [(9,[31,30]), (10,[29]), (21,[116,120,119,121,118,122,117,115]), (22,[114]), (23,[113])]
   let (got,cold) ← RelaFields.gotWord {classic := t} f.got v.plt i false
-  let rel := (← e.lookup "_20") + i * (← recordWidth Control_bald_output_plt.data_fn_writeRel)
   return ([← e.lookup "_29", ← e.lookup "_113", got, rel],cold)
 
 def splitLocations (t : Table) (f v : Bases) (i : Nat) : Option (List Nat × Nat) := do
@@ -155,7 +232,12 @@ def splitLocations (t : Table) (f v : Bases) (i : Nat) : Option (List Nat × Nat
   return ([← e.lookup "_38", ← e.lookup "_98", ← e.lookup "_134", got, ← e.lookup "_181"],cold)
 
 theorem classicOffsets (f v : Bases) (i : Nat) : locations data_fn_classic f v i =
-    some (Mir.locations f i false, Mir.cold v i false) := by rfl
+    some (Mir.locations f i false, Mir.cold v i false) := by
+  have off : relOffset data_fn_classic f.rel i false false = some (f.rel + i*24) :=
+    relOffsets f.rel i false false
+  unfold locations
+  rw [off]
+  rfl
 
 theorem splitOffsets (f v : Bases) (i : Nat) : splitLocations data_fn_split f v i =
     some (Mir.locations f i true, Mir.cold v i true) := by rfl
@@ -164,8 +246,10 @@ theorem splitOffsets (f v : Bases) (i : Nat) : splitLocations data_fn_split f v 
 theorem dynamic (off addr : Nat) :
     (do let e ← trace data_fn_classic [("(*_8).offset",off), ("_4",addr)] [(7,[27,26]), (8,[25,28])]
         put data_fn_classic e 8 23) = some (off,addr) ∧
+    (do let e ← trace data_fn_ibt [("(*_4).offset",off), ("_6",addr)] [(4,[17,16]), (5,[15,18])]
+        put data_fn_ibt e 5 13) = some (off,addr) ∧
     (do let e ← trace data_fn_split [("(*_7).offset",off), ("_4",addr)] [(0,[13,12]), (1,[11,14])]
-        put data_fn_split e 1 9) = some (off,addr) := ⟨rfl,rfl⟩
+        put data_fn_split e 1 9) = some (off,addr) := ⟨rfl,rfl,rfl⟩
 
 /-- Both callers pass their mutable cursor and the just-built JUMP_SLOT record. -/
 def sink (t : Table) (pc dest : Nat) (arch cursor record : String) : Bool :=
@@ -181,11 +265,33 @@ def sink (t : Table) (pc dest : Nat) (arch cursor record : String) : Bool :=
 theorem widths :
     sink data_fn_classic 33 193 "_18" "_20" "_186" &&
     sink data_fn_ibt 42 228 "_8" "_10" "_221" &&
-    recordWidth Control_bald_output_plt.data_fn_writeRel == some 24 &&
+    recordWidth data_fn_writeRel == some 24 &&
+    recordWidth32 data_fn_writeRel data_fn_narrow == some 12 &&
     writes data_fn_split [
       (42,"_187",.binary (.mul .panic) (.copy "_186" .u64) (.int .u64 24)),
       (44,"_196",.binary (.add .panic) (.copy "_195" .usize) (.int .usize 24)),
       (44,"_194",.use (.move "_196" .usize))] := by decide +kernel
+
+def checkLoops : IO Unit := do
+  require fn_payloads [(32,"::write_x86_64<"),(205,"::write_x86_64<")]
+  require fn_classic [(1,", X32>(")]
+  for x32 in [false,true] do
+    rejectExchange fn_payloads 29 "X86_64" "X32" [[x32]]
+      [(32,", false>(",false),(205,", true>(",true)]
+      {entry := 29,stop := [32,205],
+       choices := [[(29,arm x32 "X32" "X86_64"),(30,"false"),(184,"false")]]}
+  decisions "x86-64 PLT dispatch" fn_classic 1 (fun b => [(0,bit (b 0))]) (· 0)
+    [(1,"::write_x86_64_ibt<",true),(3,"const X32",false)] {stop := [1,3]} [0]
+  for (p,arch,next,mark,putRel) in [(fn_classic,3,18,29,33),(fn_ibt,0,21,38,42)] do
+    decisions "x86-64 PLT ABI" p 1 (fun b => [(arch,bit (b 0))]) (· 0)
+      [(arch+1,"::X32",true),(arch+2,"::X86_64",false)] {entry := arch,stop := [arch+3]} [arch]
+    sequences "one relocation per PLT symbol" p 3
+      (fun b => [(next+1,arm (b 0) "Some" "None"),(mark,bit (b 1)),(putRel+2,residual (b 2))])
+      (fun b => if !b 0 then ["done"] else if b 2 then ["slot","write","error"]
+        else ["slot","write","continue"])
+      [(next+2,"::Ok","done"),(putRel-1,"::jump_slot","slot"),(putRel,"::put_reloc","write"),
+       (putRel+3,"::Continue","continue"),(putRel+4,"::from_residual","error")]
+      {entry := next,iteration := true} [next+1,putRel+2]
 
 end Stub
 
@@ -197,6 +303,14 @@ private def changedTemplate : IO Rhs := do
 def main : IO Unit := do
   require fn_classic [(5,"::Arch::X86_64"), (33,"::put_reloc")]
   require fn_ibt [(2,"::Arch::X86_64"), (42,"::put_reloc")]
+  Stub.checkLoops
+  require fn_writeRel [(44,"::bytes_of"), (45,"::copy_from_slice")]
+  rejectChanges data_fn_writeRel (fun t => Stub.recordWidth t == some 24)
+    [(46,"_21",.binary (.add .panic) (.copy "(*_4)" .usize) (.int .usize 12))]
+  rejectChanges data_fn_classic (fun t => Stub.sink t 33 193 "_18" "_20" "_186")
+    [(33,"_198",.other "&mut _29")]
+  rejectChanges data_fn_ibt (fun t => Stub.sink t 42 228 "_8" "_10" "_221")
+    [(42,"_234",.use (.copy "_220" .other))]
   require fn_split [(10,"::copy_from_slice"), (23,"::copy_from_slice"), (31,"::copy_from_slice"),
     (45,"::bytes_of"), (46,"::copy_from_slice")]
   let v : Bases := ⟨8192,16384,32768,65536⟩
@@ -215,4 +329,4 @@ def main : IO Unit := do
      (25,"_133",.binary (.add .panic) (.copy "_132" .u64) (.int .u64 12)),
      (40,"_180",.binary (.add .panic) (.copy "_178" .i64) (.int .i64 5)),
      (42,"_187",.binary (.mul .panic) (.copy "_186" .u64) (.int .u64 16))]
-  IO.println "Checked classic and split IBT PLT bytes, locations, RELA records and eight mutations."
+  IO.println "Checked PLT bytes, locations, RELA cursors and eleven operand mutations."

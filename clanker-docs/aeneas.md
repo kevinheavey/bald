@@ -171,6 +171,17 @@ make changes to the emitted code visible even when the event language is
 unchanged. Review changes in the Rust bodies and the corresponding views
 before updating a digest.
 
+## x32 output (2026-12-20)
+
+The [architecture proofs](dyn-wire.md) distinguish ELF address width
+from GOT slot width on x32. For every relocation type and both linker
+modes, [`x32_sites`](../verification/aeneas/DynBackendRefines.lean)
+proves agreement with x86-64 SIZE classification and excludes a wide
+absolute site from RELR packing. [The caller checks](../verification/aeneas/control/BackendRoutes.lean)
+follow the wide case to `R_X86_64_RELATIVE64` and check the record
+fields. [The PLT proof](dyn-plt-x86.md) follows the new shared writer
+and derives the next relocation offset for either ABI.
+
 ## AMDGPU output and cleanup (2026-12-20)
 
 The [device ABI checks](dyn-wire.md) cover the new target and its

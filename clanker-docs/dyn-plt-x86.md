@@ -32,6 +32,16 @@ contract. The layout, dynamic symbol indices and symbol enumeration
 order are inputs. The projection assumes successful indexing and
 checked arithmetic, untruncated offsets on a 64-bit host, and the
 contracts of the little-endian, POD copy and iterator operations.
+
+The classic and single-section IBT writers pass a mutable relocation
+offset to `put_reloc`. The caller checks follow that borrow and the
+record argument, and check that each symbol produces one call. On a
+successful write, `relOffsets` derives the cursor after any number of
+iterations from the section offset and extracted increment. The step
+is 24 bytes for ELF64 and 12 for x32, where the increment comes from
+the successful return value of `put_reloc32`. The instruction and
+file-image results below still concern the ordinary ELF64 layouts.
+
 Graph hashes detect changes outside the translated expressions.
 Trust extends to rustc, Charon, Aeneas and the named operand cuts.
 The PLT ordinal fits u32 and the header assumes the reserved GOT

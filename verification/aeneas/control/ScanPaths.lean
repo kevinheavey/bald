@@ -81,6 +81,8 @@ def dispatch : IO Unit := do
   require fn_dispatch [(5,", false>("),(9,", true>("),(19,", bald_elf_ppc64::V2>"),
     (21,", bald_elf_ppc64::V1>"),(29,", bald_elf_ppc64::V2Be>")]
   require fn_gather [(43,"::is_arm"),(49,"::is_loongarch"),(54,"::is_aarch64")]
+  rejectExchange fn_dispatch 0 "X32" "X86" [[Scan.Mir.scanner .X86_64]] scans
+    {choices := [[(0,"X32")]]}
   for a in Wire.all do
     let name := ((reprStr a).splitOn ".").getLast?.getD ""
     let target := arm (a == .X86_64) "X86" "X86_64"
