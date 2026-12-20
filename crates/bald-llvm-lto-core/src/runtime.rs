@@ -33,6 +33,48 @@ pub fn keep_loaded(path: &Path) -> Result<()> {
     })
 }
 
+/// The libLTO and Bald helper exports that return immutable C strings.
+/// The loader trusts the configured LLVM libraries to implement their
+/// named ABIs. Keep the name and signature together here.
+pub enum RuntimeString {
+    LtoVersion,
+    HelperVersion,
+    WasmVersion,
+    WasmProducer,
+}
+
+impl RuntimeString {
+    /// Borrow the result only while the corresponding library is loaded.
+    ///
+    /// ```compile_fail,E0515
+    /// use bald_dynamic_library::library::DynamicLibrary;
+    /// use bald_llvm_lto_core::runtime::RuntimeString;
+    /// fn version(path: &std::path::Path) -> &'static std::ffi::CStr {
+    ///     let library = DynamicLibrary::open(path).unwrap();
+    ///     RuntimeString::LtoVersion.read(&library).unwrap()
+    /// }
+    /// ```
+    #[inline(always)] // Every call names one export. Fold away the other symbol lookups.
+    pub fn read(self, library: &DynamicLibrary) -> Result<&CStr> {
+        type Get = unsafe extern "C" fn() -> *const c_char;
+        use bald_dynamic_library::symbol;
+        let (get, error) = match self {
+            Self::LtoVersion => (symbol!(library, "lto_get_version", Get), "libLTO returned a null runtime identity"),
+            Self::HelperVersion => (symbol!(library, "bald_lto_version", Get), "null LLVM helper version"),
+            Self::WasmVersion => {
+                (symbol!(library, "bald_wasm_metadata_version", Get), "null Wasm metadata reader version")
+            }
+            Self::WasmProducer => (symbol!(library, "bald_wasm_metadata_producer", Get), "null LLVM metadata producer"),
+        };
+        // SAFETY: these four exports have the no-argument Get ABI. Each
+        // non-null result points to a static NUL-terminated string in the
+        // loaded image. Keep the borrow tied to the library above.
+        let value = unsafe { get() };
+        ensure!(!value.is_null(), error);
+        Ok(unsafe { CStr::from_ptr(value) })
+    }
+}
+
 pub struct Runtime {
     identity: usize,
     version: String,
@@ -40,16 +82,13 @@ pub struct Runtime {
 }
 impl Runtime {
     pub(crate) fn read(library: &DynamicLibrary) -> Result<Self> {
-        type Version = unsafe extern "C" fn() -> *const c_char;
-        let get = bald_dynamic_library::symbol!(library, "lto_get_version", Version);
         // lto_get_version delegates to LTOCodeGenerator::getVersionString. Its
         // static string belongs to the LLVM image, not the libLTO wrapper.
-        let value = unsafe { get() };
-        ensure!(!value.is_null(), "libLTO returned a null runtime identity");
+        let version = RuntimeString::LtoVersion.read(library)?;
         Ok(Self {
-            identity: value as usize,
-            version: unsafe { CStr::from_ptr(value) }.to_str()?.to_owned(),
-            image: library::image_path(value.cast())?,
+            identity: version.as_ptr() as usize,
+            version: version.to_str()?.to_owned(),
+            image: library::image_path(version.as_ptr().cast())?,
         })
     }
     pub fn version(&self) -> &str {
