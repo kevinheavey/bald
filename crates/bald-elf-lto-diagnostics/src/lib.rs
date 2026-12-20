@@ -102,6 +102,7 @@ pub fn check(
     errors.sort();
     errors.dedup();
     if !errors.is_empty() {
+        diagnostics.set_error_dependencies(true);
         return Err(bald_error::resolution(diagnostics.apply_error_limit(errors).join("\n")));
     }
     Ok(())

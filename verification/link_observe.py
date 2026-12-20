@@ -145,7 +145,7 @@ def instrument(crate: str, source: str) -> str:
         insert("output_transaction.commit(par)", inspect("commit"))
     elif crate == "bald-link-outcome":
         insert("        phases,\n        elf,\n    )", inspect("reports"))
-        insert("            &args.common.aux_files,\n            output_transaction,\n        )", inspect("dependency"))
+        insert("            output_transaction,\n            elf && blocked,\n        )", inspect("dependency"))
         insert("output_transaction.publish(par)", inspect("publish"))
         insert("transaction.rollback()", inspect("rollback"))
         insert("if bald_input_cache_state::fast_relink_committed(cache.read()) {",

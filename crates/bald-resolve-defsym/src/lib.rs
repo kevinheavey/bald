@@ -245,7 +245,7 @@ pub fn resolve_defsym_aliases<'link>(
                 for index in unresolved {
                     let (alias, target) = &aliases[index];
                     let error = format!("--defsym {alias}={target}: target symbol `{target}` is undefined or cyclic");
-                    errors.push(bald_args_diagnostics::ResolveError::other(error));
+                    errors.push(bald_args_diagnostics::ResolveError::undefined_alias(error));
                 }
                 break;
             }

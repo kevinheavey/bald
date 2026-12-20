@@ -715,6 +715,131 @@ fn dependency_file_lists_scripts_and_names_the_output_as_given() {
     }
 }
 
+/// A failed configure probe can still tell the build system the complete
+/// set of inputs. An error opening one of those files must leave an older
+/// rule alone. GNU ld and LLD stop at different stages on duplicate symbols.
+#[test]
+fn dependency_file_on_failed_symbol_resolution() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.obj("main.s", ".text\n.globl _start\n_start: call missing\n", &[]);
+    t.obj("hidden.s", ".text\n.hidden missing\n.globl _start\n_start: call missing\n", &[]);
+    t.obj("other.s", ".data\n.byte 5\n", &[]);
+    t.obj("range.s", ".text\n.globl _start\n_start: .byte far\n", &[]);
+    t.obj("far.s", ".text\n.globl far\nfar: ret\n", &[]);
+    t.write("libwrap.so", "GROUP ( other.o )\n");
+    t.write("bad.ld", "INPUT ( absent.o )\n");
+    t.write("missing.ver", "LIB { global: missing; };\n");
+    t.write("expr.ld", "x = missing;\n");
+    std::fs::create_dir(t.path("a-dir")).unwrap();
+    let lld = bald_test_support_base::bald_as(t.dir.path(), "ld.lld");
+    for lld_mode in [false, true] {
+        let run = |args: &[&str], dep: &str, output: &str| {
+            let mut command = if lld_mode { Command::new(&lld) } else { bald_ld() };
+            let result = command
+                .current_dir(t.dir.path())
+                .args(["--no-fork", "-L.", "-o", output, "--dependency-file", dep])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(!result.status.success(), "{args:?}");
+            String::from_utf8(result.stderr).unwrap()
+        };
+        for output in ["file", "/dev/null"] {
+            t.write("out.d", "old\n");
+            let err = run(&["main.o", "-lwrap"], "out.d", output);
+            assert!(err.contains("missing"), "{err}");
+            let rule = std::fs::read_to_string(t.path("out.d")).unwrap();
+            assert!(rule.starts_with(&format!("{output}: ")), "{rule:?}");
+            for input in ["main.o", "libwrap.so", "other.o"] {
+                assert!(rule.lines().any(|l| l.ends_with(&format!("{input}:"))), "{rule}");
+            }
+            assert!(!t.path("file").exists());
+        }
+        for args in [&["main.o", "absent.o"], &["main.o", "-lmissing"], &["main.o", "bad.ld"]] {
+            t.write("out.d", "old\n");
+            run(args, "out.d", "file");
+            assert_eq!(std::fs::read(t.path("out.d")).unwrap(), b"old\n", "{args:?}");
+        }
+        for output in ["a-dir", "absent/out"] {
+            t.write("out.d", "old\n");
+            run(&["main.o"], "out.d", output);
+            assert_eq!(std::fs::read(t.path("out.d")).unwrap(), b"old\n", "{output}");
+        }
+        if lld_mode {
+            t.write("out.d", "old\n");
+            run(&["other.o", "-shared", "--version-script=missing.ver"], "out.d", "file");
+            assert_eq!(std::fs::read(t.path("out.d")).unwrap(), b"old\n");
+        }
+        for (args, written) in [
+            (&["main.o", "main.o"][..], !lld_mode),
+            (&["main.o", "main.o", "-r"], !lld_mode),
+            (&["hidden.o"], lld_mode),
+            (&["range.o", "far.o"], true),
+            (&["other.o", "-T", "expr.ld"], lld_mode),
+            (&["other.o", "--defsym=x=absent"], lld_mode),
+        ] {
+            t.write("out.d", "old\n");
+            run(args, "out.d", "file");
+            let rule = std::fs::read_to_string(t.path("out.d")).unwrap();
+            assert_eq!(rule.starts_with("file:"), written, "{lld_mode} {args:?} {rule:?}");
+            if !written {
+                assert_eq!(rule, "old\n");
+            }
+        }
+        // A report-only transaction cannot overwrite an input, even by
+        // another name, nor publish its bytes as a failed link's image.
+        let before = std::fs::read(t.path("other.o")).unwrap();
+        std::fs::hard_link(t.path("other.o"), t.path("alias.d")).unwrap();
+        run(&["main.o", "-lwrap"], "alias.d", "file");
+        assert_eq!(std::fs::read(t.path("alias.d")).unwrap(), before);
+        std::fs::remove_file(t.path("alias.d")).unwrap();
+        run(&["main.o"], "./file", "file");
+        assert!(!t.path("file").exists());
+        #[cfg(unix)]
+        if lld_mode {
+            t.write("file", "prior");
+            std::os::unix::fs::symlink("file", t.path("alias.d")).unwrap();
+            run(&["main.o"], "alias.d", "file");
+            assert_eq!(std::fs::read(t.path("file")).unwrap(), b"prior");
+            assert!(t.path("alias.d").is_symlink());
+        }
+    }
+}
+
+/// A fatal warning rejects the image even if the dependency rule is ready.
+/// A rule sent to a pipe must only be sent once.
+#[test]
+fn dependency_file_survives_fatal_warnings() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.obj("start.s", ".text\n.globl _start\n_start: ret\n", &[]);
+    let lld = bald_test_support_base::bald_as(t.dir.path(), "ld.lld");
+    for (lld_mode, args) in [
+        (false, &["-e", "absent"][..]),
+        (true, &["-e", "absent"]),
+        (true, &["-n", "-z", "common-page-size=64"]),
+        (true, &["-r", "-n", "-z", "common-page-size=64"]),
+    ] {
+        let run = |dep: &str| {
+            let mut command = if lld_mode { Command::new(&lld) } else { bald_ld() };
+            let output = command
+                .current_dir(t.dir.path())
+                .args(["--no-fork", "-o", "file", "--fatal-warnings", "--dependency-file", dep, "start.o"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(!output.status.success(), "{args:?}");
+            assert!(!t.path("file").exists());
+            output.stdout
+        };
+        t.write("out.d", "old\n");
+        assert!(run("out.d").is_empty());
+        let rule = std::fs::read(t.path("out.d")).unwrap();
+        assert!(rule.starts_with(b"file: ") && rule.ends_with(b"start.o:\n"), "{args:?} {rule:?}");
+        assert_eq!(run("-"), rule, "{args:?}");
+        run("./file");
+    }
+}
+
 /// A report named `-` goes to standard output, as lld reads the name, not to
 /// a file called `-`.
 #[test]

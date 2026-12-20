@@ -131,6 +131,23 @@ fn search_skips_incompatible_libraries() {
     let foo = "int foo(void) { return 1; }";
     let (main32, main64) = (compile("main32", "i386-linux-gnu", main), compile("main64", "x86_64-linux-gnu", main));
     let (foo32, foo64) = (compile("foo32", "i386-linux-gnu", foo), compile("foo64", "x86_64-linux-gnu", foo));
+    // With an incompatible object passed directly, GNU ld still writes
+    // its dependency rule. LLD stops at the architecture check.
+    for (mut linker, writes_deps) in [(bald_ld(), true), (Command::new(bald_as(root, "ld.lld")), false)] {
+        std::fs::write(root.join("out.d"), "old\n").unwrap();
+        let output = linker
+            .current_dir(root)
+            .args(["--no-fork", "-o", "out", "--dependency-file=out.d", "main64.o", "foo32.o"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let rule = std::fs::read_to_string(root.join("out.d")).unwrap();
+        if writes_deps {
+            assert!(rule.starts_with("out:") && rule.contains("main64.o") && rule.contains("foo32.o"), "{rule}");
+        } else {
+            assert_eq!(rule, "old\n");
+        }
+    }
     // l32 holds both kinds of 32-bit library, l64 a 64-bit archive only.
     for directory in ["l32", "l64"] {
         std::fs::create_dir(root.join(directory)).unwrap();
@@ -155,6 +172,8 @@ fn search_skips_incompatible_libraries() {
         let output = bald_ld()
             .args(["--no-fork", "-o"])
             .arg(root.join("out"))
+            .arg("--dependency-file")
+            .arg(root.join("out.d"))
             .args(emulation)
             .arg(main)
             .args(dirs.map(|dir| format!("-L{}", dir.display())))
@@ -164,6 +183,7 @@ fn search_skips_incompatible_libraries() {
             .unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{library}: {stderr}");
+        let deps = std::fs::read_to_string(root.join("out.d")).unwrap();
         for skipped in skipped {
             // The search joins directory and name the host's way, as lld does.
             let path = root.join(skipped.replace('/', std::path::MAIN_SEPARATOR_STR));
@@ -171,6 +191,8 @@ fn search_skips_incompatible_libraries() {
                 stderr.contains(&format!("skipping incompatible {} when searching for {library}", path.display())),
                 "{stderr}"
             );
+            // Replacing an incompatible library can change which input wins.
+            assert!(deps.lines().any(|l| l.ends_with(&format!("{skipped}:"))), "{deps}");
         }
     }
     // GNU ld's --no-warn-search-mismatch still skips them, without a word.

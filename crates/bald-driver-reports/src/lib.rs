@@ -189,6 +189,41 @@ pub struct CommandLine<'a> {
     pub argv: &'a [&'a str],
 }
 
+/// The failed image has already been rolled back. Only errors reached
+/// after input selection can give the build system a usable make rule.
+#[cold]
+#[expect(clippy::too_many_arguments, reason = "the side reports and their failed link")]
+pub fn write_failure_reports(
+    par: &bald_par::Par,
+    diagnostics: &Diagnostics,
+    transaction: &OutputTransaction,
+    args: &Args<'_>,
+    command: CommandLine<'_>,
+    dependencies: &[std::path::PathBuf],
+    phases: &[bald_timing::PhaseSample],
+    elf: bool,
+    named_output: &std::path::Path,
+    error: &bald_error_core::Error,
+) -> AnyResult<()> {
+    write_side_reports(par, diagnostics, transaction, args, command, dependencies, phases, elf)?;
+    if elf
+        && let Some(path) = &args.common.dependency_file
+        && diagnostics.error_dependencies()
+        && matches!(
+            error.kind(),
+            ErrorKind::InvalidInput | ErrorKind::InvalidInvocation | ErrorKind::SymbolResolution | ErrorKind::FatalWarnings
+        )
+        // Both references check the output path before reporting a missing
+        // symbol. Do not disturb a prior rule if it could not be opened.
+        && !named_output.is_dir()
+        && named_output.parent().is_none_or(|dir| dir.as_os_str().is_empty() || dir.is_dir())
+        && !bald_special_output::same_destination(path, named_output)
+    {
+        write_dependency_file(par, path, named_output, dependencies, &args.common.aux_files, transaction)?;
+    }
+    Ok(())
+}
+
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn write_side_reports(
     par: &bald_par::Par,
@@ -337,6 +372,24 @@ pub fn write_dependency_file(
     aux_files: &[std::path::PathBuf],
     output_transaction: &bald_output_io::OutputTransaction,
 ) -> AnyResult<()> {
+    write_dependency_file_for_link(par, path, output, dependencies, aux_files, output_transaction, false)
+}
+
+/// A completed ELF link rejected for warnings can still supply its inputs.
+/// Only that failure should keep the rule past rollback. Any failure to
+/// write or validate the rule must leave the previous report intact.
+pub fn write_dependency_file_for_link(
+    par: &bald_par::Par,
+    path: &std::path::Path,
+    output: &std::path::Path,
+    dependencies: &[std::path::PathBuf],
+    aux_files: &[std::path::PathBuf],
+    output_transaction: &OutputTransaction,
+    keep_for_warning: bool,
+) -> AnyResult<()> {
+    if keep_for_warning && bald_special_output::same_destination(path, output) {
+        return Ok(());
+    }
     // Make reads bytes: name the native file, as GNU ld and lld do, rather
     // than a lossy spelling that distinct inputs may share.
     let escape = |text: &mut Vec<u8>, p: &std::path::Path, place| {
@@ -369,8 +422,13 @@ pub fn write_dependency_file(
         escape(&mut text, dep, MakeToken::Target);
         text.extend_from_slice(b":\n");
     }
-    bald_output_io::write_artifact(par, path, &text, output_transaction)
-        .with_context(|| format!("writing --dependency-file {}", path.display()))
+    if keep_for_warning {
+        use std::io::Write as _;
+        bald_output_io::write_failure_report(par, path, output_transaction, |file| Ok(file.write_all(&text)?))
+    } else {
+        bald_output_io::write_artifact(par, path, &text, output_transaction)
+    }
+    .with_context(|| format!("writing --dependency-file {}", path.display()))
 }
 
 /// Escape a path for a make rule the way GNU make reads one back (and lld

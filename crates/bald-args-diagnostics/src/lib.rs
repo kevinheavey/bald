@@ -116,6 +116,7 @@ pub struct Diagnostics {
     /// lld's `--fatal-warnings` (`/WX`): warnings are reported as errors.
     fatal: AtomicBool,
     recoverable_errors: AtomicBool,
+    error_dependencies: AtomicBool,
     /// GNU `--noinhibit-exec` itself: `-w` keeps output past errors it
     /// silences, but not past `--fatal-warnings`.
     forced_output: AtomicBool,
@@ -142,6 +143,7 @@ impl Default for Diagnostics {
             fatal_warning_baseline: AtomicU64::new(0),
             fatal: AtomicBool::new(false),
             recoverable_errors: AtomicBool::new(false),
+            error_dependencies: AtomicBool::new(false),
             forced_output: AtomicBool::new(false),
             retained: Mutex::new(None),
             color: AtomicU8::new(ColorMode::Never as u8),
@@ -328,6 +330,16 @@ impl Diagnostics {
         self.recoverable_errors.store(true, Ordering::Relaxed);
     }
 
+    /// The reference linker reaches its dependency writer even on an
+    /// error at this stage. Each link attempt has its own diagnostics.
+    pub fn set_error_dependencies(&self, report: bool) {
+        self.error_dependencies.store(report, Ordering::Relaxed);
+    }
+
+    pub fn error_dependencies(&self) -> bool {
+        self.error_dependencies.load(Ordering::Relaxed)
+    }
+
     /// GNU `--noinhibit-exec`: publish the output even after fatal warnings.
     pub fn force_output(&self) {
         self.forced_output.store(true, Ordering::Relaxed);
@@ -375,6 +387,33 @@ impl Diagnostics {
         self.error_limit.load(Ordering::Relaxed)
     }
 
+    /// GNU ld carries on with the first definition after a duplicate,
+    /// even for -r. Only LLD defers a missing --defsym target long enough
+    /// to write a dependency rule. Classify before limiting diagnostics.
+    #[cold]
+    pub fn definition_errors(&self, errors: Vec<ResolveError>, lld: bool) -> String {
+        let late = if lld { ResolveErrorKind::UndefinedAlias } else { ResolveErrorKind::Duplicate };
+        if errors.iter().all(|e| e.kind == late) {
+            self.set_error_dependencies(true);
+        }
+        self.apply_error_limit(errors.into_iter().map(|error| error.message).collect()).join("\n")
+    }
+
+    /// Both linkers emit the rule for an ordinary unresolved reference.
+    /// GNU ld aborts earlier on a non-default visibility.
+    #[cold]
+    pub fn undefined_errors(&self, mut errors: Vec<ResolveError>, lld: bool) -> String {
+        if lld || errors.iter().all(|e| e.kind != ResolveErrorKind::UndefinedNonDefault) {
+            self.set_error_dependencies(true);
+        }
+        // GNU's are already in reference order. LLD separates them by a blank line.
+        if lld {
+            errors.sort();
+        }
+        self.apply_error_limit(errors.into_iter().map(|error| error.message).collect())
+            .join(if lld { "\n\n" } else { "\n" })
+    }
+
     /// Trim a list of diagnostics to the configured limit, adding the line
     /// that says what was left out.
     pub fn apply_error_limit(&self, mut messages: Vec<String>) -> Vec<String> {
@@ -407,6 +446,10 @@ pub enum ResolveErrorKind {
     Duplicate,
     /// A thread-local definition or reference meets a non-thread-local one.
     TlsMismatch,
+    /// An unresolved hidden, internal or protected reference.
+    UndefinedNonDefault,
+    /// An alias expression with an undefined or cyclic target.
+    UndefinedAlias,
 }
 
 /// A symbol-resolution error. Errors order by message, so reports are
@@ -422,6 +465,9 @@ impl ResolveError {
     }
     pub fn other(message: String) -> Self {
         Self::new(ResolveErrorKind::Other, message)
+    }
+    pub fn undefined_alias(message: String) -> Self {
+        Self::new(ResolveErrorKind::UndefinedAlias, message)
     }
 }
 

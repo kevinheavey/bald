@@ -607,6 +607,9 @@ pub fn check(
         if script.lld()
             && let Some(diagnostics) = diagnostics
         {
+            // LLD checks version assignments before layout, before it
+            // would write a dependency rule. Bald checks them in layout.
+            diagnostics.set_error_dependencies(false);
             unreported = diagnostics.apply_error_limit(unreported);
         }
         return Err(bald_error::invalid_invocation(unreported.join("\n")));

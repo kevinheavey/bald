@@ -535,7 +535,14 @@ fn check_unresolved(
     let warning = policy.undef_action == bald_args_elf::UndefAction::Warn;
     let messages = located(files, &missing, warning, diagnostics);
     match (policy.undef_action, diagnostics) {
-        (bald_args_elf::UndefAction::Fail, _) => return Err(bald_error::resolution(messages.join("\n"))),
+        (bald_args_elf::UndefAction::Fail, diagnostics) => {
+            // An as-needed DSO can leave a reference unresolved here
+            // instead of during the initial symbol resolution.
+            if let Some(diagnostics) = diagnostics {
+                diagnostics.set_error_dependencies(true);
+            }
+            return Err(bald_error::resolution(messages.join("\n")));
+        }
         (bald_args_elf::UndefAction::Warn, Some(diagnostics)) => {
             messages.iter().for_each(|message| diagnostics.warn(format_args!("{message}")));
         }

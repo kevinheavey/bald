@@ -336,6 +336,11 @@ pub fn finish_link_expanded<'link>(
         },
     )?;
     bald_elf_partial_policy::validate(args, &resolution, &undefined, arch)?;
+    // LLD writes the dependency rule even on a layout diagnostic. GNU
+    // ld can still stop on a fatal script error before emitting the rule.
+    if args.common.dependency_file.is_some() && args.elf.linking.ld_lld {
+        diagnostics.set_error_dependencies(true);
+    }
     resolution.lazy_definitions = lazy_definitions;
     resolution.lazy_default_versions = lazy_default_versions;
     lld_symbol_names.materialize_for_link(par, input_context.storage(), &dsos, &files, &resolution);
@@ -572,6 +577,9 @@ pub fn finish_link_expanded<'link>(
         pre_core,
         args,
     )?;
+    if args.common.dependency_file.is_some() && !args.elf.linking.ld_lld {
+        diagnostics.set_error_dependencies(true);
+    }
     required.finish(&resolution, &dsos, diagnostics).map_err(bald_error::resolution)?;
     timer.phase("layout");
     bald_memory_advice::metadata_pages(false);

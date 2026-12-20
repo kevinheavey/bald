@@ -63,9 +63,13 @@ not only a fix.
 
 ## Build-system integration
 
-- `--dependency-file` is not written when the link fails; GNU ld writes it.
-  ld.lld's version does not clean `./` out of paths, lists thin-archive
-  members and indents with two spaces where LLD uses one.
+- [Failed ELF links](compatibility.md#core-linking) can now write a dependency
+  rule. The precise failure stage still matters. For example, GNU ld writes
+  a rule on a failed linker-script `ASSERT` while Bald in GNU mode can leave
+  the old rule in place. Multiple errors in different stages can also change
+  whether a rule is written. LLD mode retains `./` in paths, lists thin-archive
+  members, escapes spaces in targets and indents with two spaces where LLD
+  uses one.
 - ld.lld `--reproduce` writes nothing when a later option or script is
   invalid, which is when a reproducer is wanted. Needs a restructure.
 - Mach-O `-dependency_info` uses absolute paths and is not written when the

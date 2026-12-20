@@ -500,6 +500,7 @@ pub fn partial_warnings(
         diagnostics.fatal_warnings(),
         !args.elf.linking.ld_lld && args.elf.linking.noinhibit_exec && diagnostics.forces_output(),
     ) {
+        diagnostics.set_error_dependencies(true);
         return Err(bald_error::fatal_warnings().into());
     }
     Ok(())

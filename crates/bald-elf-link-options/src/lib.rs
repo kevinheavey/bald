@@ -226,10 +226,18 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
             }
         }
     }
+    let report_mismatch = |error| {
+        // GNU ld finishes reading the inputs and emits a make rule even
+        // if one of them uses a different architecture. LLD stops here.
+        if !args.elf.linking.ld_lld && !recover {
+            diagnostics.set_error_dependencies(true);
+        }
+        bald_elf_error_policy::report(recover.then_some(diagnostics), args.elf.linking.ld_lld, error)
+    };
     if let Some(conflict) = bald_elf_target_defaults::gnu_default_conflict(args, arch, files, dsos)
         && !silent
     {
-        bald_elf_error_policy::report(recover.then_some(diagnostics), false, anyhow::anyhow!("{conflict}"))?;
+        report_mismatch(anyhow::anyhow!("{conflict}"))?;
     }
     if let Some(bad) = files
         .iter()
@@ -242,11 +250,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         })
         && !silent
     {
-        bald_elf_error_policy::report(
-            recover.then_some(diagnostics),
-            args.elf.linking.ld_lld,
-            machine_mismatch("object", bad.name, bad.e_machine, bad.elf32, bad.big_endian, arch),
-        )?;
+        report_mismatch(machine_mismatch("object", bad.name, bad.e_machine, bad.elf32, bad.big_endian, arch))?;
     }
     // Events select the first declaration and its endian alternative before validation.
     if let Some(want) = args.elf.script.script_targets.first() {
@@ -270,11 +274,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
             != Some(if arch == Arch::Ppc64Be { Arch::Ppc64V1 } else { arch })
     }) && !silent
     {
-        bald_elf_error_policy::report(
-            recover.then_some(diagnostics),
-            args.elf.linking.ld_lld,
-            machine_mismatch("shared object", &bad.name, bad.e_machine, bad.elf32, bad.big_endian, arch),
-        )?;
+        report_mismatch(machine_mismatch("shared object", &bad.name, bad.e_machine, bad.elf32, bad.big_endian, arch))?;
     }
     let object_flags = files.iter().filter(|file| file.e_machine == arch.e_machine()).map(|file| file.e_flags);
     let dso_flags = dsos.iter().map(|dso| dso.e_flags);

@@ -70,6 +70,30 @@ pub fn names_stdout(path: &Path) -> bool {
     matches!(path.as_os_str().as_encoded_bytes(), b"-" | b"/dev/stdout" | b"/dev/fd/1" | b"/proc/self/fd/1")
 }
 
+/// A report on a failed link must not create or replace the linked image.
+/// Compare existing destinations by identity, and absent ones by the name
+/// in the resolved parent directory, including dangling symbolic links.
+#[cold]
+pub fn same_destination(a: &Path, b: &Path) -> bool {
+    fn destination(path: &Path) -> &Path {
+        if path.as_os_str() == "-" { Path::new("/dev/stdout") } else { path }
+    }
+    fn location(path: &Path) -> Option<PathBuf> {
+        let (path, _) = follow_links(path).ok()?;
+        let dir = path.parent()?;
+        let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
+        Some(std::fs::canonicalize(dir).ok()?.join(path.file_name()?))
+    }
+    let (a, b) = (destination(a), destination(b));
+    if a == b {
+        return true;
+    }
+    match (bald_output_stage::followed_identity(a), bald_output_stage::followed_identity(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => location(a).is_some_and(|name| Some(name) == location(b)),
+    }
+}
+
 /// If `output` names an existing file that is neither regular nor a
 /// directory, point the link at a temporary file instead and return where
 /// the bytes belong. A redirected link keeps the relink cache off: the

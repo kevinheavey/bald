@@ -33,6 +33,25 @@ repaired image must match a cold incremental image byte for byte in a new
 directory. The [history oracle](../verification/link_history.py) also checks
 the repaired and nonincremental images' relocations and runs both executables.
 
+## Dependency rules after an ELF failure
+
+The linker can know what it read even if those inputs fail to resolve.
+For example, configure probes often expect an undefined reference. When
+the selected driver would report the inputs, the backend marks the failure
+in the current attempt's diagnostics. After rolling back the image and
+withdrawing any fast commit, the runtime writes a requested dependency
+rule in the guarded transaction used for other failure reports. Missing
+objects or libraries leave an existing rule alone. A path aliasing the
+image cannot receive the rule.
+
+Fatal warnings can also reject an image during completion. In that case
+the original transaction retains a fully written and validated rule on
+rollback, just as it can retain a diagnostic report. This keeps a rule
+sent to stdout from being emitted twice. A failed write of the rule itself
+still fails completion and triggers the recovery path above. The
+[ELF report tests](../crates/bald/tests/elf/metadata_diagnostics.rs)
+exercise these distinctions.
+
 ## What Lean checks
 
 [LinkTransaction](../verification/LinkTransaction.lean) checks normal return

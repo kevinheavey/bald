@@ -232,7 +232,7 @@ fn diagnose_undefined<'link>(
             if inputs.ld_lld && inputs.undef_action == UndefAction::ReportOnly {
                 warnings.push(text);
             } else {
-                errors.push(ResolveError::other(text));
+                errors.push(ResolveError::new(ResolveErrorKind::UndefinedNonDefault, text));
             }
             continue;
         }
@@ -724,9 +724,7 @@ pub fn resolve_finish<'link>(
             });
         }
         if !errors.is_empty() {
-            return Err(bald_error::resolution(
-                diagnostics.apply_error_limit(errors.into_iter().map(|error| error.message).collect()).join("\n"),
-            ));
+            return Err(bald_error::resolution(diagnostics.definition_errors(errors, symbols.ld_lld)));
         }
     }
 
@@ -838,16 +836,7 @@ pub fn diagnose_live_undefined<'link>(
         &mut errors,
     );
     if !errors.is_empty() {
-        // GNU's are already in reference order.
-        if inputs_ld_lld {
-            errors.sort();
-        }
-        // lld parts multi-line messages with a blank line.
-        return Err(bald_error::resolution(
-            diagnostics
-                .apply_error_limit(errors.into_iter().map(|error| error.message).collect())
-                .join(if inputs_ld_lld { "\n\n" } else { "\n" }),
-        ));
+        return Err(bald_error::resolution(diagnostics.undefined_errors(errors, inputs_ld_lld)));
     }
     Ok(())
 }

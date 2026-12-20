@@ -311,6 +311,10 @@ impl<'a> LibrarySearch<'a> {
                     cache::note_miss(input_context.cache_recorder(), dependency);
                 }
             }
+        } else if input_context.record_dependencies && !input_context.lld() {
+            // GNU ld lists a candidate it opened and rejected too. The
+            // cache path above already records it through mmap_input.
+            input_context.dependency_ledger().record(path);
         }
         false
     }

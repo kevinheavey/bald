@@ -37,23 +37,25 @@ pub fn complete_link(
         elf,
     )
     .with_kind(ErrorKind::Environment)?;
+    let blocked = bald_args_diagnostics::warnings_block_output(
+        args.common.fatal_warnings,
+        diagnostics.fatal_warnings(),
+        elf && !args.elf.linking.ld_lld && args.elf.linking.noinhibit_exec && diagnostics.forces_output(),
+    );
     // Written before the caller is released so the build sees it on completion.
     if let Some(path) = &args.common.dependency_file {
-        bald_driver_reports::write_dependency_file(
+        bald_driver_reports::write_dependency_file_for_link(
             par,
             path,
             named_output,
             dependencies,
             &args.common.aux_files,
             output_transaction,
+            elf && blocked,
         )
         .with_kind(ErrorKind::Environment)?;
     }
-    if bald_args_diagnostics::warnings_block_output(
-        args.common.fatal_warnings,
-        diagnostics.fatal_warnings(),
-        elf && !args.elf.linking.ld_lld && args.elf.linking.noinhibit_exec && diagnostics.forces_output(),
-    ) {
+    if blocked {
         return Err(bald_error::fatal_warnings());
     }
     // Rename the finished outputs into place before anything reads them by
