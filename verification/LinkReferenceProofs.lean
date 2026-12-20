@@ -1,5 +1,5 @@
 import Lean
-import LinkReferenceRuntime
+import LinkReferenceRefinement
 import LinkReferenceNames
 
 /-! Check all dependencies of the exported reference results, including
@@ -10,6 +10,7 @@ run_cmd do
       ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
       ``LinkObjects.key_unique, ``LinkObjects.local_unique, ``LinkObjects.separate_names,
       ``positioned, ``mapped, ``loaded, ``zero_loaded, ``link_loaded,
+      ``Operand.writer, ``selected_member, ``relocation,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,
       ``audit_agrees, ``revision_agrees, ``LinkReference.compare, ``LinkPlan.Correct.targets, ``LinkObjects.archive_exact] do
     for ax in ← Lean.collectAxioms name do

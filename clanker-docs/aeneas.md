@@ -56,6 +56,10 @@ tests continue to exercise the surrounding Rust interfaces.
   backend translates the production function and its dependencies
   into Lean. A refinement theorem connects its return value, callbacks
   and state update to the contract used in the standalone proofs.
+* The [executable reference linker](link-reference.md#from-translated-rust-to-loaded-bytes)
+  connects a fold of the generated selector to the generated replacement
+  writer and the loader's byte reads. Run the focused check with
+  `scripts/check-aeneas.sh /path/to/aeneas --reference`.
 * [Sorted index lookup](link-closure-mir.md) and both
   [movement thresholds](link-adoption.md) have functional proofs too.
   The movement caller uses the control checks below.

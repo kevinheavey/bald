@@ -2,8 +2,8 @@
 # Generate Lean from the workspace with the fork, then verify the contracts
 # also used by the standalone Lean proofs and native replay probes.
 set -euo pipefail
-if (( $# != 1 )) && [[ $# != 2 || ${2-} != --cli ]]; then
-    echo "usage: $0 PATH_TO_BUILT_AENEAS_FORK [--cli]" >&2
+if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]]; then
+    echo "usage: $0 PATH_TO_BUILT_AENEAS_FORK [--cli|--reference]" >&2
     exit 2
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -295,6 +295,29 @@ repair() {
         grep -Fxq "'LinkRepair.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" repair.log
     done
 }
+
+# Compile the full reference contract with the standalone standard library.
+# The final proof imports it alongside both freshly translated Rust crates.
+reference_model() (
+    mkdir "$out/reference"
+    cd "$v"
+    PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs
+)
+
+reference_check() (
+    export LEAN_PATH="$out:$out/reference:$libs"
+    cp "$src/LinkReferenceRefines.lean" .
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' LinkReferenceRefines.lean; then
+        echo "Unexpected declaration in the reference refinement" >&2
+        exit 1
+    fi
+    compile LinkReferenceRefines.lean | tee reference.log
+    local thm
+    for thm in fold_refines relocate loaded_site link_agrees audit_agrees; do
+        grep -Fxq "'LinkReference.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" reference.log
+    done
+)
 
 requirements() {
     frontend --start-from crate::imports::Requirements::encode \
@@ -717,6 +740,13 @@ if [[ ${2-} == --cli ]]; then
     exit 0
 fi
 
+if [[ ${2-} == --reference ]]; then
+    octets
+    run_wave repair binding reference_model
+    reference_check
+    exit 0
+fi
+
 # The CLI proofs need IteratorStream, but none of the control graphs.
 # Keep their result visible even if another crate changes its ULLBC.
 # The independent Cargo invocations share the workspace MIR cache.
@@ -742,5 +772,6 @@ if (( setup_status != 0 )); then
 fi
 run_wave wire_and_backend plt_arch repair requirements placement merge_sections \
     archive_selection hash_index spans_proofs tls_layout provider_order \
-    retention selection movement binding script_parser
+    retention selection movement binding script_parser reference_model
+reference_check
 control_check

@@ -86,8 +86,39 @@ explicit placement witness, independently of symbol table recovery.
   With a successful reference build as the fallback, the incremental
   [binding and repair model](../verification/LinkBindingRepair.lean)
   succeeds, returns reusable cache entries and agrees on the live fields.
-  This result concerns the modeled step. The [Rust proofs](aeneas.md)
-  cover specific translated functions and their stated assumptions.
+  This result concerns the modeled step.
+
+## From translated Rust to loaded bytes
+
+Run `scripts/check-aeneas.sh /path/to/aeneas --reference` after the
+[toolchain setup](aeneas.md). The full Aeneas job also runs these proofs.
+Both suites import the same [relocation contract](../verification/LinkReferenceKernel.lean).
+
+For a live symbolic use, [relocation](../verification/LinkReferenceRefinement.lean)
+identifies the containing contribution, proves the store is in bounds
+and gives its exact bytes at the virtual address.
+[link_agrees and audit_agrees](../verification/aeneas/LinkReferenceRefines.lean)
+connect that result to two freshly generated Rust functions.
+
+1. Fold [select](../crates/bald-resolve-binding/src/lib.rs) over all the
+   surviving definitions of this name in effective load order. Each call
+   receives the previous call's returned `Global`. The result agrees
+   with first strong or first weak, including the duplicate diagnostic.
+2. Index the target table by the symbol ID in that final Rust state.
+   Run the replacement writer's [apply](../crates/bald-elf-replace-reloc/src/lib.rs)
+   on an arbitrary buffer for the section. It returns success, requests
+   no dynamic relocation, leaves the prefix and suffix unchanged, and
+   writes exactly what the loader reads from the linked or audited image.
+
+One archive extraction trace suffices for all those uses. The Lean
+composition supplies the loop, table access and arguments. It assumes
+the table gives the corresponding address for each candidate, with
+defined non-import targets, strict ordinary binding, no weak tie
+reordering and PIE disabled. The selector's displacement callback
+returns success. The theorem leaves extraction in the Lean model and
+does not cover callback side effects or filesystem publication. The
+separate `relocate` theorem also covers missing symbols, duplicate
+definitions, overflow and short buffers.
 
 ## Scope
 
