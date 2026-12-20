@@ -33,6 +33,22 @@ def histories(coff, mingw):
     else:
         yield "/OSVERSION:8.1", "/VERSION:3", "/SUBSYSTEM:WINDOWS,7.9", "/OSVERSION:12.4", "/VERSION:4.5"
     if mingw:
+        # The winning name and the winning components can come from
+        # different options. Only their final values have to be valid.
+        yield "--subsystem=bad:7.2", "--subsystem=console", "--major-os-version=8"
+        yield "-subsystem", "windows:bad.2", "--major-subsystem-version", "7"
+        yield "--subsystem=windows:7.bad", "--minor-subsystem-version=3"
+        yield "--major-subsystem-version=bad", "--subsystem=windows:7.2"
+        yield "--minor-subsystem-version=bad", "--subsystem=windows:7.0"
+        yield "--subsystem=windows:bad", "--subsystem=console"
+        yield "--subsystem=default:7.2",
+        yield "--subsystem=console,7.0",
+        yield "--Xlink=/version:bad", "--Xlink", "-version:2.3"
+        for bad, good in (("--subsystem=bad", "/subsystem:windows,5.3"),
+                          ("--major-os-version=bad", "-?OSVERSION:6.2"),
+                          ("--minor-subsystem-version=bad", "/?SUBSYSTEM:windows,7.1")):
+            yield "--Xlink=" + good, bad
+            yield bad, "--Xlink", good
         for forwarded in ("/subsystem:windows,5.3", "/osversion:4.5", "/version:1.2"):
             for flags in [("--major-os-version=12", "--subsystem=console:8.3"),
                           ("--minor-subsystem-version=4", "--subsystem=console:8")]:

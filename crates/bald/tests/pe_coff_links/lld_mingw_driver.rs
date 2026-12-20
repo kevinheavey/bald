@@ -131,3 +131,72 @@ fn every_def_file_exports_in_gnu_ld_and_only_the_last_in_lld() {
         }
     }
 }
+
+/// Only the winning COFF operands are validated, including those assembled
+/// from multiple MinGW options and the ones read from a forwarded file.
+#[test]
+fn xlink_replacements_reach_the_pe_header() {
+    let Some(t) = clang_tools(&[]).then(P::new) else { return };
+    compile(&t, "main", "int start(void) { return 0; }\n", &[]);
+    std::fs::write(t.path("opts.rsp"), "/base:bad -?BASE:0x150000000 /subsystem:windows,5.3 /filealign:1024").unwrap();
+    let link = |mut command: Command, out: &str, options: &[&str]| {
+        run(command.args(["-m", "i386pep", "-e", "start", "-o", out, "main.o"]).args(options));
+        let bytes = std::fs::read(t.path(out)).unwrap();
+        let pe = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
+        let header = &bytes[pe + 24..];
+        let word = |at| u16::from_le_bytes(header[at..at + 2].try_into().unwrap());
+        let base = u64::from_le_bytes(header[24..32].try_into().unwrap());
+        let file_alignment = u32::from_le_bytes(header[36..40].try_into().unwrap());
+        (base, file_alignment, (word(40), word(42)), (word(48), word(50)), word(68))
+    };
+    for (options, expected) in [
+        (
+            &["--Xlink=@opts.rsp", "--subsystem=bad", "--image-base=bad", "--file-alignment=bad"][..],
+            (0x150000000, 1024, (5, 3), (5, 3), 2),
+        ),
+        (
+            &["--subsystem=bad:7.2", "--subsystem=console", "--minor-os-version=bad", "--Xlink=/osversion:6.1"],
+            (0x140000000, 512, (6, 1), (7, 2), 3),
+        ),
+    ] {
+        assert_eq!(link(reference(&t), "ref.exe", options), expected, "LLD {options:?}");
+        assert_eq!(link(bald_ld_lld(&t), "bald.exe", options), expected, "Bald {options:?}");
+    }
+}
+
+/// A disabled output neither validates its settings nor leaves a stale file.
+/// Each command runs in a fresh directory so an earlier link cannot hide a missing output.
+#[test]
+fn xlink_checks_map_and_pdb_options_only_for_outputs_it_writes() {
+    let Some(t) = clang_tools(&[]).then(P::new) else { return };
+    compile(&t, "main", "int start(void) { return 0; }\n", &[]);
+    let cases: &[(&[&str], &[&str])] = &[
+        (&["--Xlink=/pdb:chosen.pdb"], &["app.exe"]),
+        (&["--Xlink=-?debug:none", "--Xlink=/pdbpagesize:bad", "--pdb=chosen.pdb"], &["app.exe"]),
+        (&["--Xlink=/debug", "--Xlink=/pdbpagesize:bad"], &[]),
+        (&["--pdb=chosen.pdb", "--Xlink=/pdbpagesize:bad", "--Xlink=/pdbpagesize:4096"], &["app.exe", "chosen.pdb"]),
+        (&["--Xlink=/mapinfo:", "--Xlink=/mapinfo:exports", "--Xlink=/map:chosen.map"], &[]),
+        (&["--Xlink=/mapinfo:", "--Xlink=/map:chosen.map", "--Xlink=/map:"], &["app.exe"]),
+        (&["--Xlink=/mapinfo:exports", "--Xlink=/map:chosen.map"], &["app.exe", "chosen.map"]),
+    ];
+    for (index, &(flags, expected)) in cases.iter().enumerate() {
+        for (name, mut command) in [("lld", reference(&t)), ("bald", bald_ld_lld(&t))] {
+            let work = t.path(&format!("{name}-{index}"));
+            std::fs::create_dir(&work).unwrap();
+            let output = command
+                .current_dir(&work)
+                .args(["-m", "i386pep", "-e", "start", "-o", "app.exe"])
+                .arg(t.path("main.o"))
+                .args(flags)
+                .output()
+                .unwrap();
+            let status = if expected.is_empty() { 1 } else { 0 };
+            assert_eq!(output.status.code(), Some(status), "{command:?}: {}", String::from_utf8_lossy(&output.stderr));
+            let files: Vec<_> = ["app.exe", "app.pdb", "app.map", "chosen.pdb", "chosen.map"]
+                .into_iter()
+                .filter(|file| work.join(file).is_file())
+                .collect();
+            assert_eq!(files, expected, "{command:?}");
+        }
+    }
+}

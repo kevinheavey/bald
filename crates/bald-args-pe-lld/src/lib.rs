@@ -1,31 +1,51 @@
+pub mod versions;
 use anyhow::{Result, bail};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_pe_options::slash;
 use bald_args_state::ParseState;
 use bald_driver_options::Driver;
 
+/// After a failed grammar lookup, use the original prefix. An unmatched
+/// slash word names an input, while lld-link ignores an unknown switch.
+#[cold]
+pub fn unmatched_coff_input(word: &str, diagnostics: &Diagnostics) -> Result<bool> {
+    if word == "-" || word.starts_with('/') && std::path::Path::new(word).is_file() {
+        return Ok(true);
+    }
+    if word.starts_with('/') {
+        bail!("unknown option {}", word.split(':').next().unwrap_or(word));
+    }
+    diagnostics.warn(format_args!("ignoring unknown argument '{word}'"));
+    Ok(false)
+}
+
 pub fn forward_options(
-    options: Vec<String>,
+    options: impl AsRef<[String]>,
     state: &mut ParseState<'_>,
     diagnostics: &Diagnostics,
     flags: &mut slash::Flags,
 ) -> Result<()> {
-    let mut options = options.iter().map(String::as_str);
+    let mut options = options.as_ref().iter().map(String::as_str);
     while let Some(option) = options.next() {
         if option.starts_with(['-', '/']) && !slash::is_nested_absolute_path(option) {
             if bald_args_coff_error_limit::handle(option, true, state, diagnostics) {
                 continue;
             }
-            let spelling = option;
-            let slash_option = option.strip_prefix('-').map(|name| format!("/{name}"));
+            // As for direct lld-link arguments, check the spelling before
+            // any handler can claim it. /base and /base: are different.
+            if bald_driver_options::validate(Driver::Coff, option).is_none() {
+                if unmatched_coff_input(option, diagnostics)? {
+                    state.input.push_file(option.to_owned());
+                }
+                continue;
+            }
+            let slash_option = bald_driver_options::normalize_coff(Driver::Coff, option).or_else(|| {
+                option.strip_prefix('-').filter(|name| !name.starts_with('-')).map(|name| format!("/{name}"))
+            });
             let option = slash_option.as_deref().unwrap_or(option);
             if slash::handle(option, state, diagnostics, flags)?
                 || bald_args_lto::handle(option, &mut options, state, true)?
             {
-                continue;
-            }
-            if spelling.starts_with('-') && bald_driver_options::validate(Driver::Coff, spelling).is_none() {
-                diagnostics.warn(format_args!("ignoring unknown argument '{spelling}'"));
                 continue;
             }
             slash::check_input(option)?;
@@ -61,11 +81,12 @@ pub fn finish_xlink(
     } else {
         options
     };
-    let debug = options.iter().any(|option| {
-        option.split(':').next().is_some_and(|key| key.trim_start_matches(['/', '-']).eq_ignore_ascii_case("debug"))
-    });
     forward_options(options, state, diagnostics, flags)?;
-    if debug {
+    // A forwarded /pdb alone only names the file. /debug:none cancels it.
+    if !state.pe.debug {
+        state.pe.pdb = None;
+    }
+    if flags.explicit_debug {
         state.common.args.strip_all = !state.pe.debug_dwarf && !state.pe.debug_symtab;
         state.common.args.strip_debug = !state.pe.debug_dwarf && state.pe.debug_symtab;
     }

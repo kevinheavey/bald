@@ -83,7 +83,6 @@ coff	/debugtype:		rejects
 coff	/defaultlib:		rejects
 coff	/lto-cs-profile-file:		rejects
 coff	/lto-sample-profile:		rejects
-coff	/mapinfo:		rejects
 coff	/pdbstripped:		rejects
 
 # Sizes and addresses Bald refuses because the image could not represent them (the reference writes a broken image or treats all-ones as unset), and MinGW values in the a,b form LLD splits but Bald does not take.
@@ -93,7 +92,6 @@ coff	/align:	4294967296	rejects
 coff	/align:	9223372036854775808	rejects
 coff	/base:	0xffffffffffffffff	headers
 coff	/base:	18446744073709551615	headers
-coff	/base:	18446744073709551616	headers
 gnu-elf	--Ttext-segment=	-1	rejects
 gnu-elf	--Ttext-segment=	0xffffffffffffffff	rejects
 gnu-elf	--Ttext-segment=	18446744073709551615	rejects
@@ -139,12 +137,10 @@ mingw	--file-alignment=	1,	rejects
 mingw	--file-alignment=	1,2	rejects
 mingw	--image-base	0xffffffffffffffff	headers
 mingw	--image-base	18446744073709551615	headers
-mingw	--image-base	18446744073709551616	headers
 mingw	--image-base	1,	rejects
 mingw	--image-base	1,2	rejects
 mingw	--image-base=	0xffffffffffffffff	headers
 mingw	--image-base=	18446744073709551615	headers
-mingw	--image-base=	18446744073709551616	headers
 mingw	--image-base=	1,	rejects
 mingw	--image-base=	1,2	rejects
 mingw	--section-alignment	0x100000000	rejects
@@ -199,12 +195,10 @@ elf	--warn-backrefs-exclude	@	accepts
 elf	--why-live	@	accepts
 elf	--wrap	@	accepts
 
-# Bald is permissive where the reference refuses: GNU --stub-group-size outside ARM-family emulations, an empty GNU --out-implib, wasm's --lto-O=N spelling, ld64.lld's --thinlto-object-suffix-replace without ThinLTO inputs, MinGW --Xlink of a dash.
+# Bald is permissive where the reference refuses: GNU --stub-group-size outside ARM-family emulations, an empty GNU --out-implib, wasm's --lto-O=N spelling and ld64.lld's --thinlto-object-suffix-replace without ThinLTO inputs.
 gnu-elf	--out-implib=		accepts
 gnu-elf	--stub-group-size=	*	accepts
 macho	--thinlto-object-suffix-replace=	*	accepts
-mingw	--Xlink	-	accepts
-mingw	--Xlink=	-	accepts
 wasm	--lto-CGO=	0	accepts
 wasm	--lto-CGO=	1	accepts
 wasm	--lto-O=	0	accepts

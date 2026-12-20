@@ -1,6 +1,7 @@
 #![cfg(kani)]
 
 use bald_args_pe::PeArgs;
+use bald_args_pe_compat::MingwAction;
 use std::mem::ManuallyDrop;
 
 pub fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
@@ -11,7 +12,7 @@ fn check(spelling: &'static str, separate: &str, expected: &str, takes_next: boo
     let mut pe = ManuallyDrop::new(PeArgs::default());
     pe.gnu_pe_option = Some("--Xlink".into());
     let mut taken = 0usize;
-    let result = ManuallyDrop::new(bald_args_pe_compat::mingw_option(
+    let result = ManuallyDrop::new(bald_args_pe_compat::mingw_action(
         spelling,
         true,
         || {
@@ -20,12 +21,11 @@ fn check(spelling: &'static str, separate: &str, expected: &str, takes_next: boo
         },
         &mut pe,
     ));
-    let Ok(Some(translated)) = &*result else { panic!("Xlink with an operand must translate") };
+    let Ok(Some(MingwAction::Xlink(word))) = &*result else { panic!("Xlink with an operand must translate") };
     assert_eq!(taken, usize::from(takes_next));
-    assert_eq!(translated.len(), 1);
     let at: usize = kani::any();
-    assert_eq!(translated[0].len(), expected.len());
-    assert_eq!(translated[0].as_bytes().get(at), expected.as_bytes().get(at));
+    assert_eq!(word.len(), expected.len());
+    assert_eq!(word.as_bytes().get(at), expected.as_bytes().get(at));
 }
 
 #[kani::proof]

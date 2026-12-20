@@ -4,6 +4,7 @@ use bald_args_macho::MachoArgs;
 use bald_args_pe::PeArgs;
 use bald_layout_control::{InvalidSectionAddress, ShortSection};
 use std::path::PathBuf;
+pub mod ordering;
 pub mod pe_sizes;
 
 /// GCC's wrapper is an ignored plugin argument in ld.lld mode, including
@@ -206,6 +207,7 @@ pub struct CommonState<'arg> {
     pub icf: IcfRequest,
     pub mode: bald_args_output_mode::OutputMode,
     pub aux_hash: u64,
+    pub orders: ordering::Orders,
     pub time_trace: bald_args_common::side_output::SideOutput,
     pub repro: bool,
     /// `-v`/`-V`: print the version, then link any inputs named.
@@ -575,6 +577,7 @@ impl Default for CommonState<'_> {
             icf: IcfRequest::Mode(IcfArg::None),
             mode: Default::default(),
             aux_hash: 0,
+            orders: Default::default(),
             time_trace: Default::default(),
             repro: false,
             print_version: false,

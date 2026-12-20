@@ -266,11 +266,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         // Symbol layout order. Each line names a symbol, optionally prefixed
         // with an architecture and/or the object it came from
         // (`arm64:foo.o:_main`); bald keys on the symbol alone.
-        "-order_file" => {
-            let path = next(arg)?;
-            state.macho.order_file =
-                if path.is_empty() { None } else { Some(read_symbol_list(state.common, arg, path, 13)?) };
-        }
+        "-order_file" => state.common.orders.macho_order(next(arg)?),
         "-no_fixup_chains" => state.macho.fixup_chains = Some(false),
         "-fixup_chains" => state.macho.fixup_chains = Some(true),
         "-ignore_optimization_hints" => state.macho.ignore_optimization_hints = true,
@@ -428,6 +424,19 @@ fn read_name_list(common: &mut CommonState<'_>, option: &str, path: &str) -> Res
         .filter(|l| !l.is_empty())
         .map(str::to_string)
         .collect())
+}
+
+/// Only files that contributed to the final order affect the cache key.
+pub fn finish_order(common: &mut CommonState<'_>, macho: &mut MachoArgs) -> Result<()> {
+    use bald_args_state::ordering::MachOrder;
+    for request in common.orders.take_macho() {
+        let names = match request {
+            MachOrder::Global(path) => read_symbol_list(common, "-order_file", &path, 13)?,
+            MachOrder::Section(path) => read_symbol_list(common, "-sectorder", &path, 17)?,
+        };
+        macho.order_file.get_or_insert_default().extend(names);
+    }
+    Ok(())
 }
 
 fn read_symbol_list(

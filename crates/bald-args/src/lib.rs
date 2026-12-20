@@ -304,6 +304,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             }
             state.pe_size_errors.finish()?;
             state.last_wins.finish()?;
+            bald_args_parser::finish_order_files(&mut state)?;
             let mut args = finish_parse(diagnostics, state, selected, incremental, rejected)?;
             // ld64.lld also traces the dylib search when this is set, to any value.
             if args.macho.ld64_syntax && !args.macho.print_dylib_search {

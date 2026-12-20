@@ -26,6 +26,7 @@ bald-args-pe-defaults.workspace = true
 bald-args-pe-conflicts.workspace = true
 bald-args-pe-mingw.workspace = true
 bald-args-pe-values.workspace = true
+bald-args-values.workspace = true
 bald-args-state.workspace = true
 bald-args-parse-c.workspace = true
 bald-chroot.workspace = true

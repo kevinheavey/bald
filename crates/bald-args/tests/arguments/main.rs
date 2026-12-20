@@ -59,6 +59,7 @@ mod nostdlib_script_includes;
 mod oldest20_insert_order;
 mod oldest50_initial_args;
 mod option_operands;
+mod order_inputs;
 mod package_metadata;
 mod parse;
 mod pauth_policy;
