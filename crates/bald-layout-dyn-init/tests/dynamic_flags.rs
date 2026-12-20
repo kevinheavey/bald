@@ -38,11 +38,12 @@ impl Slot {
 #[kani::unwind(8)]
 fn dynamic_flags_preserve_requests_and_apply_driver_and_tls_policy() {
     use Arch::{
-        Aarch64, Aarch64Be, Arm, ArmBe, LoongArch32, LoongArch64, M68k, Ppc32, Ppc64, Ppc64Be, Ppc64V1, Riscv32,
-        Riscv32Be, Riscv64, Riscv64Be, S390x, Sh4, Sh4Be, Sparc64, X86, X86_64,
+        Aarch64, Aarch64Be, Amdgpu, Arm, ArmBe, LoongArch32, LoongArch64, M68k, Ppc32, Ppc64, Ppc64Be, Ppc64V1,
+        Riscv32, Riscv32Be, Riscv64, Riscv64Be, S390x, Sh4, Sh4Be, Sparc64, X32, X86, X86_64,
     };
     let arches = [
         X86_64,
+        X32,
         X86,
         Aarch64,
         Aarch64Be,
@@ -63,6 +64,7 @@ fn dynamic_flags_preserve_requests_and_apply_driver_and_tls_policy() {
         Sh4,
         Sh4Be,
         Sparc64,
+        Amdgpu,
     ];
     let arch = arches[kani::any_where(|i: &usize| *i < arches.len())];
     let (shared, pie, lld, now, symbolic): (bool, bool, bool, bool, bool) = kani::any();
@@ -81,8 +83,8 @@ fn dynamic_flags_preserve_requests_and_apply_driver_and_tls_policy() {
     let tls_allowed = match arch {
         Aarch64 | Aarch64Be => shared && lld,
         Sh4 | Sh4Be | LoongArch32 | LoongArch64 => shared || pie && !lld,
-        X86 | X86_64 | Arm | ArmBe | Riscv32 | Riscv32Be | Riscv64 | Riscv64Be | M68k | Ppc32 | Ppc64 | Ppc64Be
-        | Ppc64V1 | S390x | Sparc64 => shared,
+        X86 | X86_64 | X32 | Amdgpu | Arm | ArmBe | Riscv32 | Riscv32Be | Riscv64 | Riscv64Be | M68k | Ppc32
+        | Ppc64 | Ppc64Be | Ppc64V1 | S390x | Sparc64 => shared,
     };
     assert_eq!(flags & !0x1a, old);
     assert_eq!(flags & 2 != 0, symbolic);
