@@ -305,6 +305,40 @@ reference_model() (
         python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs
 )
 
+# The TLS checks have another control program from this same crate.
+# Keep this extraction separate so neither proof can import the wrong one.
+fresh_check() (
+    mkdir "$out/fresh"
+    cd "$out/fresh"
+    export LEAN_PATH="$PWD:$out:$out/reference:$libs"
+    frontend --ullbc --include bald_output_apply_types::RelocationLayout \
+        --dest-file "$PWD/fresh_apply.ullbc" \
+        -- --locked -p bald-output-apply-x86-64 --lib --no-default-features
+    "$aeneas" -backend lean -lean-control -dest . \
+        -control-data applyBasic -control-function applyBasic=bald_output_apply_x86_64::basic::apply \
+        -control-data applyX86 -control-function applyX86=bald_output_apply_x86_64::apply \
+        fresh_apply.ullbc
+    frontend --no-code-duplication --start-from crate::write32_at_off --start-from crate::write64_at_off \
+        --start-from crate::pc32_value --start-from crate::check_i32 --start-from crate::check_word32 \
+        --include bald_arithmetic::signed_word32 --include core::mem --start-from crate::field_fits \
+        --include bald_elf_types --dest-file "$PWD/fresh_store.llbc" \
+        -- --locked -p bald-output-apply-util --lib --no-default-features
+    extract fresh_store
+    cp "$src"/LinkFresh*.lean .
+    local modules=(Control_bald_output_apply_x86_64 FreshStore LinkFreshControl LinkFreshStore
+        LinkFreshInstall LinkFreshRefines)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}" LinkFreshMutations.lean; then
+        echo "Unexpected declaration in the fresh writer refinement" >&2
+        exit 1
+    fi
+    local m thm
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee fresh.log
+    for thm in Control.paths bounds relative check narrow wide writer same_buffer link_agrees audit_agrees; do
+        grep -Fxq "'LinkReference.Fresh.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" fresh.log
+    done
+    "$lean" -DwarningAsError=true --run LinkFreshMutations.lean
+)
+
 reference_check() (
     export LEAN_PATH="$out:$out/reference:$libs"
     cp "$src/LinkReferenceRefines.lean" .
@@ -317,6 +351,7 @@ reference_check() (
     for thm in fold_refines relocate loaded_site link_agrees audit_agrees; do
         grep -Fxq "'LinkReference.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" reference.log
     done
+    fresh_check
 )
 
 requirements() {

@@ -120,6 +120,37 @@ does not cover callback side effects or filesystem publication. The
 separate `relocate` theorem also covers missing symbols, duplicate
 definitions, overflow and short buffers.
 
+### Comparing fresh links and repairs
+
+[Fresh.same_buffer](../verification/aeneas/LinkFreshRefines.lean)
+proves that the two paths return **the same entire slice** when started
+with the same section bytes. The `link_agrees` and `audit_agrees`
+theorems in that module also identify the bytes at the loaded address.
+
+* The [control proof](../verification/aeneas/LinkFreshControl.lean)
+  follows the typed operands and normal edges extracted from
+  [apply](../crates/bald-output-apply-x86-64/src/lib.rs) and
+  [basic::apply](../crates/bald-output-apply-x86-64/src/basic.rs).
+  It checks the relocation code, the arguments to each operation,
+  the store and the successful return flag. Lean's kernel evaluates
+  the paths for all six codes with zero and nonzero symbol values.
+* [LinkFreshStore](../verification/aeneas/LinkFreshStore.lean) proves
+  the functional translations of the width table, bounds check, signed
+  range checks, PC-relative calculation and 32- and 64-bit writes.
+  [LinkFreshInstall](../verification/aeneas/LinkFreshInstall.lean)
+  composes them with the casts and unsigned comparison in the graph.
+  [Negative controls](../verification/aeneas/LinkFreshMutations.lean)
+  change ten operands and reverse four branches in memory.
+
+Nested borrows in the full dispatcher prevent a direct functional
+translation. The projection interprets its successful static paths.
+It assumes ordinary words, shared and LLD modes off, successful file
+table lookups, no dynamic layout, no alternative PLT address and no
+branch redirection. The section length plus eight must fit in `usize`,
+as it does for a Rust byte slice. A failed bounds or range check yields
+no projected store. The result makes no claim about diagnostic
+formatting, inspection mode or the side effects of external lookups.
+
 ## Scope
 
 The input profile covers regular ELF64 little-endian relocatables,
