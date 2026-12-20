@@ -382,11 +382,26 @@ fn format_timestamp(timestamp: u32) -> String {
 /// (year, month 0-11, day, weekday 0-6 from Sunday, hour, minute, second).
 #[cfg(unix)]
 fn local_time(seconds: i64) -> (i64, usize, u32, usize, u32, u32, u32) {
-    // SAFETY: localtime_r reads `time` and writes only `out`.
-    let mut out: libc::tm = unsafe { std::mem::zeroed() };
-    let time = seconds as _;
-    if unsafe { libc::localtime_r(&time, &mut out) }.is_null() {
-        return utc(seconds);
+    // Use the system's broken-down time, including leap seconds. Rebuilding
+    // it from just a UTC offset can change the date in a leap-aware zone.
+    cfg_select! {
+        all(target_pointer_width = "64", any(target_os = "linux", target_os = "macos", target_os = "freebsd")) => {
+            let Ok(out) = xj_ctime::localtime(seconds as _) else { return utc(seconds) };
+        }
+        _ => {
+            // Keep the native layout on targets without tm_zone or with
+            // padded time fields unsupported by xj_ctime.
+            let time = seconds as _;
+            let mut out = std::mem::MaybeUninit::zeroed();
+            // SAFETY: both arguments stay live for the call. Only read the
+            // supplied, zero-filled record when localtime_r succeeds.
+            let out = unsafe {
+                if libc::localtime_r(&time, out.as_mut_ptr()).is_null() {
+                    return utc(seconds);
+                }
+                out.assume_init()
+            };
+        }
     }
     (
         i64::from(out.tm_year) + 1900,
@@ -425,6 +440,31 @@ fn utc(seconds: i64) -> (i64, usize, u32, usize, u32, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn map_timestamp_uses_the_local_calendar() {
+        // Launch each zone in a new process so libc can initialize it
+        // without racing other tests or mutating their environment.
+        const EXPECTED: &str = "MSVC_MAP_EXPECTED_TIMESTAMP";
+        if let Ok(expected) = std::env::var(EXPECTED) {
+            assert_eq!(format_timestamp(0), expected);
+            return;
+        }
+        for (zone, expected) in [
+            ("UTC0", "Thu Jan  1 00:00:00 1970"),
+            ("EST5", "Wed Dec 31 19:00:00 1969"),
+            ("NPT-5:45", "Thu Jan  1 05:45:00 1970"),
+        ] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "msvc::tests::map_timestamp_uses_the_local_calendar"])
+                .env("TZ", zone)
+                .env(EXPECTED, expected)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{zone}\n{}", String::from_utf8_lossy(&output.stdout));
+        }
+    }
 
     #[test]
     fn utc_calendar_matches_known_dates() {
