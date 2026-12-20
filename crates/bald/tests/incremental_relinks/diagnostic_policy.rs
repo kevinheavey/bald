@@ -69,9 +69,14 @@ fn replay_respects_diagnostic_color_policy() {
         "defs.o",
     ];
     let full = link(dir, args, false);
-    assert_eq!(warning_lines(&full).len(), 1, "{full}");
+    // GNU's located diagnostic has a colored header and a second warning:
+    // line giving the reference site and the text from .gnu.warning.foo.
+    let warnings = warning_lines(&full);
+    assert_eq!(warnings.len(), 2, "{full}");
+    assert!(warnings[0].contains("\x1b[1;35mwarning:"), "{full}");
+    assert!(warnings[0].contains("edit.o: in function `_start'"), "{full}");
+    assert_eq!(warnings[1], "(.text+0x1): warning: use another function");
     let null = link(dir, args, false);
     assert!(null.contains("null-link:"), "{null}");
-    assert_eq!(warning_lines(&full), warning_lines(&null));
-    assert!(warning_lines(&null)[0].contains("\x1b[1;35m"));
+    assert_eq!(warnings, warning_lines(&null));
 }
