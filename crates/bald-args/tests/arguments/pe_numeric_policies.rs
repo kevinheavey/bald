@@ -272,3 +272,23 @@ fn automatic_coff_information_describes_the_selected_driver() {
         assert!(!text.contains("compatible with GNU linkers"), "{text}");
     }
 }
+
+#[test]
+fn winning_operand_errors_precede_order_file_access() {
+    let order = "/order:@missing-order-file";
+    for operand in ["/stack:bad", "/heap:bad", "/base:bad", "/pdbpagesize:bad"] {
+        for pair in [[operand, order], [order, operand]] {
+            let direct = ["/debug", pair[0], pair[1]];
+            let forwarded = ["-m", "i386pep", "--Xlink=/debug", "--Xlink", pair[0], "--Xlink", pair[1]];
+            for (driver, args) in [("lld-link", &direct[..]), ("ld.lld", &forwarded[..])] {
+                let error = parse(driver, args).err().expect("invalid operand");
+                assert_eq!(error.to_string(), "invalid number: bad", "{driver} {args:?}");
+            }
+        }
+    }
+    // A disabled PDB discards the page-size error, so this time the
+    // winning order file really is the problem.
+    let flags = ["/pdbpagesize:bad", order];
+    let error = parse("lld-link", &flags).err().expect("missing order file");
+    assert!(error.to_string().contains("missing-order-file"), "{error}");
+}

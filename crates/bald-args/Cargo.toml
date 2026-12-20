@@ -53,6 +53,7 @@ bald-args-spelling.workspace = true
 bald-args-remap.workspace = true
 
 [dev-dependencies]
+bald-args-last-wins.workspace = true
 bald-script-claim.workspace = true
 bald-test-support-par.workspace = true
 bald-args-targets = { path = "../bald-args-targets" }

@@ -150,27 +150,8 @@ pub fn handle(
                 group: 0,
             }),
         },
-        "order" => {
-            let value = required()?;
-            let Some(path) = value.strip_prefix('@') else {
-                return Err(literal("malformed /order option: '@' missing"));
-            };
-            state.common.args.aux_files.push(path.into());
-            let root = state.common.args.chroot.as_deref();
-            let text = std::fs::read(bald_chroot::resolve(root, path.as_ref()))
-                .map_err(|error| msg(format!("could not open {path}: {error}")))?;
-            state.common.aux_hash = state.common.aux_hash.rotate_left(5)
-                ^ text.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, &byte| {
-                    (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
-                });
-            state.pe.order = text
-                .split(|&byte| byte == b'\n')
-                .map(bald_args_pe_values::trim_order_record)
-                // As lld's `args::getLines`: a line starting `#` is a comment.
-                .filter(|line| !line.is_empty() && !line.starts_with(b"#"))
-                .map(bstr::BString::from)
-                .collect();
-        }
+        // Only the final file is an input to the link and its cache key.
+        "order" => state.common.orders.coff.symbols(value.unwrap_or_default()),
         "noimplib" => {
             no_value()?;
             pe.no_implib = true;
@@ -327,4 +308,22 @@ pub fn handle(
         _ => return Ok(false),
     }
     Ok(true)
+}
+pub(crate) fn read_order(value: &str, state: &mut ParseState<'_>) -> Result<()> {
+    let Some(path) = value.strip_prefix('@') else {
+        return Err(literal("malformed /order option: '@' missing"));
+    };
+    let root = state.common.args.chroot.as_deref();
+    let text = std::fs::read(bald_chroot::resolve(root, path.as_ref()))
+        .map_err(|error| msg(format!("could not open {path}: {error}")))?;
+    state.common.args.aux_files.push(path.into());
+    state.common.aux_hash = state.common.aux_hash.rotate_left(5) ^ bald_args_values::fnv1a(&text);
+    state.pe.order = text
+        .split(|&byte| byte == b'\n')
+        .map(bald_args_pe_values::trim_order_record)
+        // As lld's `args::getLines`: a line starting `#` is a comment.
+        .filter(|line| !line.is_empty() && !line.starts_with(b"#"))
+        .map(bstr::BString::from)
+        .collect();
+    Ok(())
 }

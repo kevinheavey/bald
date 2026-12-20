@@ -53,3 +53,9 @@ relocation_conflict_precedes_incompatible_ordering_requests = 2
 
 [bald-pe-driver-lld-options]
 "proofs::padding_respects_each_objects_compile_flags" = 6
+
+[bald-args-state]
+file_requests_conflict_by_kind_and_only_read_the_active_winner = 4
+
+[bald-args-last-wins]
+forwarded_assignment_only_replaces_a_translated_base_when_claimed_and_matching = 3

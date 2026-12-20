@@ -21,13 +21,19 @@ pub fn handle<'a>(
     // In a PE emulation ld.lld's `--lto-CGO<n>` is lld-link's
     // `/opt:lldltocgo=<n>`, the code-generation level.
     if pe_gnu && let Some(level) = arg.strip_prefix("--lto-CGO").or_else(|| arg.strip_prefix("-lto-CGO")) {
-        let level = if level.is_empty() {
+        // MinGW forwards only the joined suffix, even when it is empty.
+        // Leave the next word for the scanner and any later override.
+        let lld = state.common.mode.lld();
+        let level = if lld {
+            level
+        } else if level.is_empty() {
             bald_args_values::required_value(argv, arg)?
         } else {
             level.strip_prefix('=').unwrap_or(level)
         };
-        ensure!(matches!(level, "0" | "1" | "2" | "3"), "{arg}: invalid codegen optimization level: {level}");
-        state.pe.lto_tuning.codegen_level = level.parse().ok();
+        let codegen = bald_args_spelling::numbers::llvm_unsigned(level, 10).filter(|n| *n <= 3);
+        ensure!(codegen.is_some() && (lld || level.len() == 1), "{arg}: invalid codegen optimization level: {level}");
+        state.pe.lto_tuning.codegen_level = codegen.map(|n| n as u8);
         return Ok(true);
     }
     let worker = if arg == "--lto-adapter" {

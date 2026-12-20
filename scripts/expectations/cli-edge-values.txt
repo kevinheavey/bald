@@ -67,6 +67,52 @@ mingw	-O	nodir/x	rejects
 mingw	-O	x	rejects
 mingw	-O	é	rejects
 
+# lld-link ignores /LTCG modes. Bald selects an MSVC code generator and
+# rejects unknown modes. Require each invalid sample to differ so a new
+# supported mode or a change to the reference gets reviewed.
+coff	/ltcg:		rejects
+coff	/ltcg:	0	rejects
+coff	/ltcg:	1	rejects
+coff	/ltcg:	-1	rejects
+coff	/ltcg:	+1	rejects
+coff	/ltcg:	010	rejects
+coff	/ltcg:	0x10	rejects
+coff	/ltcg:	0X10	rejects
+coff	/ltcg:	0x	rejects
+coff	/ltcg:	0b101	rejects
+coff	/ltcg:	1k	rejects
+coff	/ltcg:	4096	rejects
+coff	/ltcg:	65536	rejects
+coff	/ltcg:	2147483648	rejects
+coff	/ltcg:	4294967295	rejects
+coff	/ltcg:	4294967296	rejects
+coff	/ltcg:	0xffffffff	rejects
+coff	/ltcg:	0x100000000	rejects
+coff	/ltcg:	9223372036854775808	rejects
+coff	/ltcg:	18446744073709551615	rejects
+coff	/ltcg:	18446744073709551616	rejects
+coff	/ltcg:	0xffffffffffffffff	rejects
+coff	/ltcg:	1.2	rejects
+coff	/ltcg:	1.2.3	rejects
+coff	/ltcg:	1.2.3.4.5	rejects
+coff	/ltcg:	1,2	rejects
+coff	/ltcg:	1,	rejects
+coff	/ltcg:	,1	rejects
+coff	/ltcg:	a,b	rejects
+coff	/ltcg:	a:b	rejects
+coff	/ltcg:	a=b	rejects
+coff	/ltcg:	:	rejects
+coff	/ltcg:	,	rejects
+coff	/ltcg:	=	rejects
+coff	/ltcg:	x	rejects
+coff	/ltcg:	nodir/x	rejects
+coff	/ltcg:	-	rejects
+coff	/ltcg:	--	rejects
+coff	/ltcg:	@	rejects
+coff	/ltcg:	-o	rejects
+coff	/ltcg:	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	rejects
+coff	/ltcg:	é	rejects
+
 # ld64 options LLD lacks and Bald implements (-alias_list, -reexported_symbols_list, -watchos_simulator_version_min) or ties to its mode (-init needs -dylib).
 macho	-alias_list	*	rejects
 macho	-init	*	rejects
@@ -81,9 +127,9 @@ macho	-watchos_simulator_version_min	4096	accepts
 # Empty values Bald refuses where lld-link skips them.
 coff	/debugtype:		rejects
 coff	/defaultlib:		rejects
+coff	/ltcgout:		rejects
 coff	/lto-cs-profile-file:		rejects
 coff	/lto-sample-profile:		rejects
-coff	/mapinfo:		rejects
 coff	/pdbstripped:		rejects
 
 # Sizes and addresses Bald refuses because the image could not represent them (the reference writes a broken image or treats all-ones as unset), and MinGW values in the a,b form LLD splits but Bald does not take.
@@ -93,7 +139,6 @@ coff	/align:	4294967296	rejects
 coff	/align:	9223372036854775808	rejects
 coff	/base:	0xffffffffffffffff	headers
 coff	/base:	18446744073709551615	headers
-coff	/base:	18446744073709551616	headers
 gnu-elf	--Ttext-segment=	-1	rejects
 gnu-elf	--Ttext-segment=	0xffffffffffffffff	rejects
 gnu-elf	--Ttext-segment=	18446744073709551615	rejects
@@ -139,12 +184,10 @@ mingw	--file-alignment=	1,	rejects
 mingw	--file-alignment=	1,2	rejects
 mingw	--image-base	0xffffffffffffffff	headers
 mingw	--image-base	18446744073709551615	headers
-mingw	--image-base	18446744073709551616	headers
 mingw	--image-base	1,	rejects
 mingw	--image-base	1,2	rejects
 mingw	--image-base=	0xffffffffffffffff	headers
 mingw	--image-base=	18446744073709551615	headers
-mingw	--image-base=	18446744073709551616	headers
 mingw	--image-base=	1,	rejects
 mingw	--image-base=	1,2	rejects
 mingw	--section-alignment	0x100000000	rejects
@@ -199,12 +242,9 @@ elf	--warn-backrefs-exclude	@	accepts
 elf	--why-live	@	accepts
 elf	--wrap	@	accepts
 
-# Bald is permissive where the reference refuses: GNU --stub-group-size outside ARM-family emulations, an empty GNU --out-implib, wasm's --lto-O=N spelling, ld64.lld's --thinlto-object-suffix-replace without ThinLTO inputs, MinGW --Xlink of a dash.
-gnu-elf	--out-implib=		accepts
+# Bald is permissive where the reference refuses: GNU --stub-group-size outside ARM-family emulations, wasm's --lto-O=N spelling and ld64.lld's --thinlto-object-suffix-replace without ThinLTO inputs.
 gnu-elf	--stub-group-size=	*	accepts
 macho	--thinlto-object-suffix-replace=	*	accepts
-mingw	--Xlink	-	accepts
-mingw	--Xlink=	-	accepts
 wasm	--lto-CGO=	0	accepts
 wasm	--lto-CGO=	1	accepts
 wasm	--lto-O=	0	accepts
