@@ -1,0 +1,52 @@
+import CliArgs
+import CliSlots
+
+open CliMode CliArgs
+
+private def diagnostic : Conflict → String
+  | .relocShared => "-r and -shared may not be used together"
+  | .relocPie => "-r and -pie may not be used together"
+  | .sharedPie => "-shared and -pie may not be used together"
+  | .relocDynamic => "unresolved conflict"
+
+private def message : CliArgs.Error → String
+  | .missing w => s!"{w} requires an argument"
+  | .outside w => s!"unsupported replay word {w}"
+  | .underflow => "--pop-state has no matching --push-state"
+  | .conflict c => diagnostic c
+
+private def name : Kind → String
+  | .exe => "Executable"
+  | .pie => "Pie"
+  | .reloc => "Relocatable"
+  | .shared => "Shared"
+
+private def predict (lld : Bool) (ws : List String) : Except CliArgs.Error String := do
+  let es ← read ws
+  let s ← eval { mode := initial lld } es
+  let k ← match finish s.mode with
+    | .ok k => pure k
+    | .error .relocDynamic =>
+      -- The ELF diagnostic pass expands resolve's general conflict.
+      match s.mode with
+      | .lld true .. => throw (.conflict .relocShared)
+      | _ => throw (.conflict .relocPie)
+    | .error c => throw (.conflict c)
+  let libs := (effective k s).map fun (n, f) =>
+    s!"{n}:{f.archive.toNat}{f.whole.toNat}{f.needed.toNat}"
+  return String.intercalate " " (name k :: s.output :: "None 20 Both" :: libs)
+
+def main : IO Unit := do
+  let stdin ← IO.getStdin
+  repeat
+    let line ← stdin.getLine
+    if line.isEmpty then break
+    let driver :: ws := (line.dropEnd 1).toString.splitOn "\t" | throw (IO.userError "no driver")
+    if driver == "ld.lld" then
+      if let some cs := ws.mapM CliSlots.parse then
+        IO.println (CliSlots.predict cs)
+        continue
+    match predict (driver == "ld.lld") ws with
+    | .ok row => IO.println row
+    | .error (.outside w) => throw (IO.userError s!"outside fragment: {w}")
+    | .error e => IO.println s!"error {message e}"

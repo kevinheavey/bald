@@ -679,3 +679,57 @@ A flag that changes state consumed by two families needs a cross-family
 property. The driver's spelling tables identify aliases and argument arities.
 The semantic rules also need the production handlers and an independent
 reference for each frontend.
+
+## ELF argv and scope proofs without linking
+
+Run `python3 verification/cli_replay.py` with Lean 4.36.0 and the workspace
+Rust toolchain. It checks the proofs and compares the native
+`parse_with_diagnostics_and_program` result with a Lean prediction. The
+invocation starts with `entry.o` to keep static search positional. The
+parser receives an explicit `ld.bfd` or `ld.lld` name and expanded words.
+The probe never opens an object or invokes a linker.
+
+* [CliGroups](../verification/CliGroups.lean) proves lossless partition,
+  exact restart and truncation for an arbitrary arity function with one
+  word of lookahead. It distinguishes a visible separator from an owned
+  one. It assumes the arity table, including optional operand rules.
+* [CliMode](../verification/CliMode.lean) describes GNU by its most recent
+  request and whether shared output has ever been selected. LLD uses the
+  presence of shared and partial requests and the last PIE toggle. For
+  every finite request list, the state machine returns the first immediate
+  conflict or exactly the summary recomputed from the history. LLD checks
+  for conflicts only at finalization.
+* [CliArgs](../verification/CliArgs.lean) proves that encoding and reading
+  an event list preserves it, with arbitrary strings in the separate
+  `-o` and `-l` slots. The single-event theorem preserves the entire suffix
+  including its errors. Successful evaluation projects to the mode machine.
+  Any balanced body preserves its incoming stack. A matching pop restores
+  the three modeled local flags and leaves the body's global decisions
+  and accumulated operands intact. Finalizing a partial link forces archive
+  search without changing library order.
+* [CliHistory](../verification/CliHistory.lean) shows that each successful
+  evaluation records every library occurrence with exactly the settings
+  determined by its prefix. It combines this result with the output history
+  theorem for any interleaving of options and nested scopes.
+* [CliDeferred](../verification/CliDeferred.lean) proves that replacing
+  pending errors online is equivalent to looking ahead for each slot's
+  last occurrence. This covers arbitrary histories, slot types and error
+  payloads, and proves the order of all surviving errors. A separate
+  [ELF LLD corpus](../verification/CliSlots.lean) tests the selected
+  worker count, diagnostic limit and hash style or the first error after
+  every sequence of one through four choices from eleven spellings.
+* [The replay](../verification/cli_replay.py) compares output kind and
+  name, ordered library names including duplicates, static search,
+  whole-archive and as-needed at every library, or the first error line.
+  It covers all output histories through five switches, all triples of
+  mode, scope and positional switches both nested and interleaved with
+  inputs, and separate operand boundaries. The tab-separated fixtures have
+  no embedded tabs or newlines.
+
+The mode and scope grammar includes only the canonical words in `CliArgs.words`.
+The replay exercises the production parser on a finite corpus. Neither
+round trips in the model nor agreement on that corpus prove all Rust
+spellings. In particular the model reads the whole fragment before
+evaluation, so the replay tests missing operands separately from earlier
+semantic errors. The model omits aliases, response expansion, environment
+defaults, copy-needed options, other output constraints and file lookup.
