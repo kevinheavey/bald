@@ -420,6 +420,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-args-elf",
  "bald-args-macho",
+ "bald-args-output-mode",
  "bald-args-parse-macho",
  "bald-args-pe-values",
  "bald-args-script",
