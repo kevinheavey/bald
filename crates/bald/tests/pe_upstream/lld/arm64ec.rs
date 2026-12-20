@@ -164,18 +164,17 @@ fn arm64ec_links_take_x64_arm64_and_arm64x_objects() {
     }
 }
 
-/// What a plain ARM64EC image cannot hold yet is refused, not linked without
-/// it: an exported ARM64EC function's export thunk. x64 functions export as
-/// they are.
+/// An exported ARM64EC function's export table entry is its export thunk,
+/// in `.hexpthk`, which redirects to it; x64 functions export as they are.
 #[test]
-fn exported_arm64ec_functions_are_refused() {
+fn exported_arm64ec_functions_get_export_thunks() {
     let Some(mut test) = Case::start("COFF/arm64ec-codemap.test", &["aarch64", "x86"], &[]) else { return };
     assemble_codemap_inputs(&mut test);
-    let common = ["lld-link", "-machine:arm64ec", "-dll", "-noentry", "-noimplib", "loadconfig-arm64ec.obj"];
     let args = ["-out:exp.dll", "arm64ec-func-sym.obj", "-export:arm64ec_func_sym"];
-    test.run(&[cmd(&[&common[..], &args].concat()).fails().error("%t.err")]);
-    let error = String::from_utf8_lossy(&test.read("%t.err")).into_owned();
-    assert!(error.contains("export thunk"), "{error}");
+    test.link(&[&["-machine:arm64ec", "-dll", "-noentry", "-noimplib", "loadconfig-arm64ec.obj"][..], &args].concat());
+    let exports = normalized(&mut test, &["llvm-readobj", "--coff-exports", "--coff-load-config", "exp.dll"]);
+    assert!(exports.contains("Name: arm64ec_func_sym\nRVA: 0x2000\n"), "{exports}");
+    assert!(exports.contains("RedirectionMetadata [\n0x2000 -> 0x1000\n]"), "{exports}");
     test.link(&[
         "-out:x64.dll",
         "-machine:arm64ec",
@@ -279,8 +278,14 @@ fn ec_entry_points_and_x64_references_find_arm64ec_names() {
     let Some(mut test) = Case::start("COFF/arm64ec-entry-mangle.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
     test.cd("%t.dir");
-    for name in ["demangled-dll-main", "mangled-dll-main", "demangled-func", "mangled-func", "demangled-entry-drectve"]
-    {
+    for name in [
+        "demangled-dll-main",
+        "mangled-dll-main",
+        "demangled-func",
+        "mangled-func",
+        "demangled-entry-drectve",
+        "ref-demangled",
+    ] {
         test.assemble("-triple=arm64ec-windows", &format!("{name}.s"), &format!("{name}.obj"));
     }
     test.assemble("-triple=x86_64-windows", "demangled-dll-main.s", "x64-dll-main.obj");
@@ -306,12 +311,25 @@ fn ec_entry_points_and_x64_references_find_arm64ec_names() {
         test.link(&[&["-out:x64-ref.dll", "-noentry"][..], &base, &inputs].concat());
         test.objdump(&["-d", "x64-ref.dll"], &["-check-prefix=DISASM2", "%s"]);
     }
+    // An exported function goes through its export thunk, whichever its
+    // spelling, and a plain reference reaches an exported `#f`.
+    for inputs in [
+        &["demangled-func.obj", "-export:func"][..],
+        &["mangled-func.obj", "-export:func"],
+        &["mangled-func.obj", "-export:#func"],
+        &["mangled-func.obj", "ref-demangled.obj", "-export:#func"],
+    ] {
+        test.link(&[&["-out:export.dll", "-noentry"][..], &base, inputs].concat());
+        test.objdump(&["-d", "export.dll"], &["-check-prefix=DISASM", "%s"]);
+    }
     test.link(&[&["-out:test.dll"][..], &base, &["x64-dll-main.obj"]].concat());
     test.objdump(&["-d", "test.dll"], &["-check-prefix=DISASM-X64", "%s"]);
-    let args = [&["lld-link", "-out:test.dll"][..], &base, &["demangled-func.obj", "-entry:#func"]].concat();
-    test.run(&[cmd(&args).fails().error("%t.err")]);
-    let error = String::from_utf8_lossy(&test.read("%t.err")).into_owned();
-    assert!(error.contains("undefined symbol: #func"), "{error}");
+    for extra in [&["-entry:#func"][..], &["-noentry", "-export:#func"]] {
+        let args = [&["lld-link", "-out:test.dll"][..], &base, &["demangled-func.obj"], extra].concat();
+        test.run(&[cmd(&args).fails().error("%t.err")]);
+        let error = String::from_utf8_lossy(&test.read("%t.err")).into_owned();
+        assert!(error.contains("#func") && error.contains("undefined"), "{error}");
+    }
 }
 
 /// arm64ec-invalid-name.s's library run: a C++ name LLVM's demangler cannot
@@ -323,6 +341,11 @@ fn unreadable_cpp_names_in_ec_indexes_link() {
     test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "%t-loadconfig.obj");
     test.exec(&["llvm-lib", "-machine:arm64ec", "-out:%t.lib", "%t.obj"]);
     test.link(&["-machine:arm64ec", "-dll", "-noentry", "%t-loadconfig.obj", "%t.lib"]);
+    // Its import library cannot name such a function's import, in Bald's words.
+    let args = ["lld-link", "-machine:arm64ec", "-dll", "-noentry", "-export:?func", "%t-loadconfig.obj", "%t.obj"];
+    test.run(&[cmd(&args).fails().error("%t.err")]);
+    let error = String::from_utf8_lossy(&test.read("%t.err")).into_owned();
+    assert!(error.contains("invalid ARM64EC function name `?func`"), "{error}");
 }
 
 /// An anti-dependency resolves through a strong definition in a COMDAT
@@ -446,6 +469,11 @@ fn patchable_functions_get_export_thunks() {
         test.readobj(&["--hex-dump=.test", out], &["-check-prefix=RVA", "%s"]);
         test.readobj(&["--coff-load-config", out], &["-check-prefix=PATCH-CHPE", "%s"]);
     }
+    let inputs = ["arm64ec-alias.obj", "test-sec.obj", "loadconfig-arm64ec.obj", "-export:patchable_func"];
+    test.link(&[&["-out:test3.dll", "-machine:arm64ec", "-dll", "-noentry"][..], &inputs].concat());
+    test.objdump(&["-d", "test3.dll"], &["-check-prefix=PATCH-DISASM", "%s"]);
+    test.readobj(&["--hex-dump=.test", "test3.dll"], &["-check-prefix=RVA", "%s"]);
+    test.readobj(&["--coff-load-config", "test3.dll"], &["-check-prefix=PATCH-CHPE", "%s"]);
     let args = ["lld-link", "-out:test4.dll", "-machine:arm64ec", "test-sec.obj", "loadconfig-arm64ec.obj"];
     test.run(&[cmd(&[&args[..], &["-dll", "-noentry"]].concat()).fails().error("%t.err")]);
     let error = String::from_utf8_lossy(&test.read("%t.err")).into_owned();
@@ -559,4 +587,54 @@ fn arm64ec_import_library_matches_llvm_lib() {
     assert_eq!(test.read("exp.lib"), test.read("expected.lib"));
     let map = normalized(&mut test, &["llvm-nm", "--print-armap", "exp.lib"]);
     assert!(map.contains("Archive EC map\n#x86_64_func_sym in exp.dll"), "{map}");
+}
+
+/// link-dll-arm64ec.s: a DLL linked directly offers an ARM64EC link its
+/// functions' ARM64EC names (`#f`, `__imp_aux_f`) too. Bald's hints are GNU
+/// ld's (the name table index), where lld-link's are zero.
+#[test]
+fn directly_linked_dlls_offer_arm64ec_names() {
+    let Some(mut test) = Case::start("COFF/link-dll-arm64ec.s", &["aarch64", "x86"], &[]) else { return };
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    test.assemble("-triple=arm64ec-windows", "test.s", "test.obj");
+    test.assemble("-triple=arm64ec-windows", "dll.s", "dll.obj");
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+    let exports = ["-export:func", "-export:func2=func", "-export:func3=func", "-export:func4=func"];
+    let dll = ["-out:import.dll", "loadconfig-arm64ec.obj", "dll.obj", "-export:data,DATA", "-noimplib"];
+    test.link(&[&["-machine:arm64ec", "-dll", "-noentry"][..], &dll, &exports].concat());
+    let user = ["-out:out.dll", "loadconfig-arm64ec.obj", "test.obj", "import.dll", "-lldmingw"];
+    test.link(
+        &[&["-machine:arm64ec", "-dll", "-noentry"][..], &user, &["-exclude-all-symbols", "-auto-import:no"]].concat(),
+    );
+    let imports = normalized(&mut test, &["llvm-readobj", "--coff-imports", "out.dll"]);
+    let names: Vec<&str> = imports.lines().filter_map(|line| line.strip_prefix("Symbol: ")).collect();
+    assert_eq!(names, ["data (0)", "func (1)", "func2 (2)", "func3 (3)", "func4 (4)"], "{imports}");
+}
+
+/// autoimport-arm64ec-data.test: x64 and ARM64EC code auto-import data, each
+/// through a pseudo-relocation of its own width from the regular IAT, and
+/// MinGW's automatic exports export an ARM64EC function by its plain name
+/// through an export thunk. (lld-link writes its MinGW constructor lists
+/// twice here, which moves its later tables.)
+#[test]
+fn arm64ec_auto_imports_and_exports() {
+    let Some(mut test) = Case::start("COFF/autoimport-arm64ec-data.test", &["aarch64", "x86"], &[]) else { return };
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-out:libtest.a", "-def:test.def"]);
+    test.mc(&["-triple=arm64ec-windows-gnu", "arm64ec.s", "-filetype=obj", "-o", "arm64ec.obj"]);
+    test.mc(&["-triple=arm64ec-windows-gnu", "x86_64.s", "-filetype=obj", "-o", "x86_64.obj"]);
+    let inputs = ["x86_64.obj", "arm64ec.obj", "libtest.a", "-lldmingw"];
+    test.link(&[&["-machine:arm64ec", "-out:out.dll", "-dll", "-noentry"][..], &inputs].concat());
+    let dump = normalized(&mut test, &["llvm-objdump", "-s", "-p", "out.dll"]);
+    for expected in [
+        "180004010 00200000 10200000 00200000 00000000",
+        "180004020 00000000 01000000 00300000 00700000",
+        "180004030 40000000 00300000 08700000 40000000",
+        "180007000 00300080 01000000 00300080 01000000",
+        "0x2000 _pei386_runtime_relocator",
+    ] {
+        assert!(dump.contains(expected), "{expected}\n{dump}");
+    }
 }

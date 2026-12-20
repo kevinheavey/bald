@@ -1020,7 +1020,7 @@ bald-pe-definition = { path = "crates/bald-pe-definition", version = "14.0.0" }
 bald-pe-definition-dotted = { path = "crates/bald-pe-definition-dotted", version = "1.0.0" }
 bald-pe-definition-types = { path = "crates/bald-pe-definition-types", version = "14.0.0" }
 bald-pe-directory-merge = { path = "crates/bald-pe-directory-merge", version = "3.0.0" }
-bald-pe-dll-import = { path = "crates/bald-pe-dll-import", version = "15.0.0" }
+bald-pe-dll-import = { path = "crates/bald-pe-dll-import", version = "15.1.0" }
 bald-pe-driver = { path = "crates/bald-pe-driver", version = "1.0.0" }
 bald-pe-driver-directives = { path = "crates/bald-pe-driver-directives", version = "19.0.0" }
 bald-pe-driver-entry = { path = "crates/bald-pe-driver-entry", version = "3.0.0" }
@@ -1042,7 +1042,7 @@ bald-pe-driver-relink-commit = { path = "crates/bald-pe-driver-relink-commit", v
 bald-pe-driver-replace = { path = "crates/bald-pe-driver-replace", version = "1.0.0" }
 bald-pe-driver-search = { path = "crates/bald-pe-driver-search", version = "6.0.0" }
 bald-pe-driver-types = { path = "crates/bald-pe-driver-types", version = "5.0.0" }
-bald-pe-export = { path = "crates/bald-pe-export", version = "2.1.0" }
+bald-pe-export = { path = "crates/bald-pe-export", version = "2.2.0" }
 bald-pe-export-request = { path = "crates/bald-pe-export-request", version = "13.0.0" }
 bald-pe-extract-load = { path = "crates/bald-pe-extract-load", version = "3.0.0" }
 bald-pe-extract-scan = { path = "crates/bald-pe-extract-scan", version = "25.0.0" }

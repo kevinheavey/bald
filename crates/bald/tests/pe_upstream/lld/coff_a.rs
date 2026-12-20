@@ -446,7 +446,6 @@ fn test_arm64ec_codemap_test() {
 }
 
 #[test]
-#[ignore = "the hybrid patchable run passes (arm64ec.rs); the export run needs export thunks for exports"]
 fn test_arm64ec_cust_export_thunk_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-cust-export-thunk.s", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -519,7 +518,7 @@ fn test_arm64ec_delayimport_test() {
 }
 
 #[test]
-#[ignore = "the entry point and x64 reference runs pass (arm64ec.rs); exports of ARM64EC functions need export thunks for exports, and Bald words its undefined-symbol errors itself"]
+#[ignore = "every ARM64EC run passes (arm64ec.rs) but the two that fail, where Bald words its undefined-symbol error itself"]
 fn test_arm64ec_entry_mangle_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-entry-mangle.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -654,7 +653,6 @@ fn test_arm64ec_entry_thunk_s() {
 }
 
 #[test]
-#[ignore = "Step 8: expected success, got exit status: 1"]
 fn test_arm64ec_export_thunks_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-export-thunks.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -738,7 +736,6 @@ fn test_arm64ec_export_thunks_test() {
 }
 
 #[test]
-#[ignore = "Step 5: expected success, got exit status: 1"]
 fn test_arm64ec_exports_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-exports.s", &["aarch64"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -882,7 +879,7 @@ fn test_arm64ec_import_test() {
 }
 
 #[test]
-#[ignore = "the export run needs export thunks, an import library of ARM64EC functions and lld's own wording; the library run passes in arm64ec.rs"]
+#[ignore = "Bald words its invalid ARM64EC function name error itself; arm64ec.rs checks both runs"]
 fn test_arm64ec_invalid_name_s() {
     let Some(mut test) = Case::start("COFF/arm64ec-invalid-name.s", &["aarch64"], &[]) else { return };
     test.assemble("-triple=arm64ec-windows", "%s", "%t.obj");
@@ -1033,7 +1030,7 @@ fn test_arm64ec_loadcfg_s() {
 }
 
 #[test]
-#[ignore = "the ARM64EC runs pass (arm64ec.rs) but the export run, which needs an import library of ARM64EC functions; the rest needs ARM64X images"]
+#[ignore = "the ARM64EC runs pass (arm64ec.rs) but the one where Bald words its undefined-symbol error itself; the rest needs ARM64X images"]
 fn test_arm64ec_patchable_thunks_test() {
     let Some(mut test) = Case::start("COFF/arm64ec-patchable-thunks.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);
@@ -2913,7 +2910,7 @@ fn test_autoimport_arm64_data_s() {
 }
 
 #[test]
-#[ignore = "MinGW's automatic exports export ARM64EC functions, which need export thunks (stage 5)"]
+#[ignore = "lld-link writes its MinGW constructor lists twice in an ARM64EC image, which moves its later tables; arm64ec.rs checks the pseudo-relocations and exports"]
 fn test_autoimport_arm64ec_data_test() {
     let Some(mut test) = Case::start("COFF/autoimport-arm64ec-data.test", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);

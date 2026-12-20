@@ -239,7 +239,7 @@ pub fn load<'link>(
             resource_paths.push((path, data));
         } else if (!pe_args.lld_link || pe_args.lld_mingw) && bald_pe_dll_import::is_dll(data) {
             // GNU reads direct DLL providers after ordinary archives; repeated DLLs add nothing.
-            let imports = bald_pe_dll_import::import_library(data)
+            let imports = bald_pe_dll_import::import_library_for(data, pe_args.machine)
                 .map_err(|e| ctx(e, format!("cannot import from {}", path.display())))?;
             if let Some(imports) = imports
                 && !dlls.iter().any(|(name, _, _)| *name == imports.name)

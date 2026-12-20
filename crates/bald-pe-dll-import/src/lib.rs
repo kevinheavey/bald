@@ -55,9 +55,17 @@ pub fn is_dll(data: &[u8]) -> bool {
 /// ordinal-table index lies in a non-executable section. Forwarders retain
 /// code-import thunks: their RVA names a string rather than local data.
 pub fn import_library(data: &[u8]) -> Result<Option<DllImports>> {
+    import_library_for(data, None)
+}
+
+/// [`import_library`] for a link of `link_machine`: an ARM64EC link's
+/// imports ARM64EC names too (`#f`, `__imp_aux_f`), as lld-link's
+/// `DLLFile` offers them.
+pub fn import_library_for(data: &[u8], link_machine: Option<u16>) -> Result<Option<DllImports>> {
     const MALFORMED: &str = "malformed PE image";
     let header = file_header(data).context(MALFORMED)?;
-    let machine = u16_at(data, header).context(MALFORMED)?;
+    let ec = link_machine == Some(bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC);
+    let machine = if ec { link_machine } else { u16_at(data, header) }.context(MALFORMED)?;
     let sections = usize::from(u16_at(data, header + 2).context(MALFORMED)?);
     let optional = header + 20;
     let optional_size = usize::from(u16_at(data, header + 16).context(MALFORMED)?);

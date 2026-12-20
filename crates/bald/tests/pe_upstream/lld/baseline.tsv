@@ -21,19 +21,19 @@ COFF/arm64-relocs-imports.test	pass	-
 COFF/arm64-thunks.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
 COFF/arm64ec-altnames.s	pass	-
 COFF/arm64ec-codemap.test	ignored	ARM64EC runs pass but the one with linker tables ahead of the code merged into a code section; this also needs ARM64X images; see arm64ec.rs
-COFF/arm64ec-cust-export-thunk.s	ignored	the hybrid patchable run passes (arm64ec.rs); the export run needs export thunks for exports
+COFF/arm64ec-cust-export-thunk.s	pass	-
 COFF/arm64ec-delayimport.test	ignored	Step 8: expected success, got exit status: 1
-COFF/arm64ec-entry-mangle.test	ignored	the entry point and x64 reference runs pass (arm64ec.rs); exports of ARM64EC functions need export thunks for exports, and Bald words its undefined-symbol errors itself
+COFF/arm64ec-entry-mangle.test	ignored	every ARM64EC run passes (arm64ec.rs) but the two that fail, where Bald words its undefined-symbol error itself
 COFF/arm64ec-entry-thunk.s	ignored	the ARM64EC runs pass (arm64ec.rs); the rest needs ARM64X images
-COFF/arm64ec-export-thunks.test	ignored	Step 8: expected success, got exit status: 1
-COFF/arm64ec-exports.s	ignored	Step 5: expected success, got exit status: 1
+COFF/arm64ec-export-thunks.test	pass	-
+COFF/arm64ec-exports.s	pass	-
 COFF/arm64ec-hybmp.s	ignored	Bald words its .hybmp$x diagnostics itself; arm64ec.rs checks every run
 COFF/arm64ec-import-range-ext.test	pass	-
 COFF/arm64ec-import.test	pass	-
-COFF/arm64ec-invalid-name.s	ignored	the export run needs export thunks, an import library of ARM64EC functions and lld's own wording; the library run passes in arm64ec.rs
+COFF/arm64ec-invalid-name.s	ignored	Bald words its invalid ARM64EC function name error itself; arm64ec.rs checks both runs
 COFF/arm64ec-lib.test	ignored	ARM64EC stage 2 reads EC library indexes; this also needs ARM64X images and a native namespace for ARM64 objects in an ARM64EC link; see arm64ec.rs
 COFF/arm64ec-loadcfg.s	pass	-
-COFF/arm64ec-patchable-thunks.test	ignored	the ARM64EC runs pass (arm64ec.rs) but the export run, which needs an import library of ARM64EC functions; the rest needs ARM64X images
+COFF/arm64ec-patchable-thunks.test	ignored	the ARM64EC runs pass (arm64ec.rs) but the one where Bald words its undefined-symbol error itself; the rest needs ARM64X images
 COFF/arm64ec-pdb.test	ignored	the image links as lld-link's does (arm64ec.rs); Bald's PDB writes module streams of objects without debug information and lays out its streams itself
 COFF/arm64ec-range-thunks.s	ignored	the ARM64EC run's thunks and code map are checked in arm64ec.rs (Bald pads an island to its section's alignment and does not log lld-link's thunk count); the rest needs ARM64X images and a native namespace for ARM64 objects
 COFF/arm64ec-reloc.test	pass	-
@@ -79,7 +79,7 @@ COFF/autoimport-arm-code.s	ignored	Step 3: expected success, got exit status: 1
 COFF/autoimport-arm-data.s	ignored	Step 3: expected success, got exit status: 1
 COFF/autoimport-arm64-code.s	ignored	Step 6: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
 COFF/autoimport-arm64-data.s	pass	-
-COFF/autoimport-arm64ec-data.test	ignored	MinGW's automatic exports export ARM64EC functions, which need export thunks (stage 5)
+COFF/autoimport-arm64ec-data.test	ignored	lld-link writes its MinGW constructor lists twice in an ARM64EC image, which moves its later tables; arm64ec.rs checks the pseudo-relocations and exports
 COFF/autoimport-arm64x-data.test	ignored	Step 7: expected success, got exit status: 1
 COFF/autoimport-debug.s	pass	-
 COFF/autoimport-gc.s	pass	-
@@ -295,7 +295,7 @@ COFF/libcall-archive.ll	pass	-
 COFF/libname-mingw.test	pass	-
 COFF/libpath.test	ignored	/verbose: Bald reports this in its own words (see verbose.rs: verbose_reports_searched_libraries)
 COFF/line-error.yaml	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
-COFF/link-dll-arm64ec.s	ignored	needs export thunks for exported ARM64EC functions (stage 5)
+COFF/link-dll-arm64ec.s	ignored	a directly linked DLL's imports take GNU ld's hints (their name table index), where lld-link's are zero; arm64ec.rs checks the imports
 COFF/link-dll-arm64x.s	ignored	Step 8: expected success, got exit status: 1
 COFF/link-dll-i386.s	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
 COFF/link-dll-stdcall.s	ignored	Step 10: expected success, got exit status: 1; FileCheck ERROR-DAG at fixture line 86

@@ -49,6 +49,7 @@ pub fn empty_prepared() -> Prepared<'static> {
         delay_layout: None,
         idata_section: None,
         export_requests: Default::default(),
+        export_order: Default::default(),
         dropped_exports: Default::default(),
         edata_plan: None,
         thunk_base: Default::default(),

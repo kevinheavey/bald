@@ -80,6 +80,16 @@ impl Edata {
         let index = ordinal.checked_sub(self.base_ordinal)?;
         (usize::from(index) < self.functions.len()).then(|| self.eat_off + u64::from(index) * 4)
     }
+
+    /// Look up the RVA of the export the table lists as `name` by `key`
+    /// instead (an ARM64EC export's thunk), when it is not a forwarder.
+    pub fn rekey(&mut self, name: &[u8], key: &[u8]) {
+        for function in self.functions.iter_mut().flatten().filter(|function| &*function.name == name) {
+            if let Destination::Local(target) = &mut function.destination {
+                *target = Some(Box::from(key));
+            }
+        }
+    }
 }
 
 /// Plan `.edata`: a possibly sparse export-address table covering the lowest

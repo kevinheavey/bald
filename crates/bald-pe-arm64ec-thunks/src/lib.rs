@@ -95,12 +95,18 @@ fn hybrid_map<'a>(objects: &'a [CoffObject<'a>]) -> Result<HybridMap<'a>> {
 /// target is a root: the call helper of the `imports`' functions.
 pub fn edges<'a>(
     objects: &'a [CoffObject<'a>],
-    imports: &[(&[u8], u16)],
+    (imports, exports): (&[(&[u8], u16)], &[bald_pe_export_request::ExportRequest]),
     resolve: impl Fn(&[u8]) -> Option<InputSectionRef>,
 ) -> Result<Vec<(Option<InputSectionRef>, InputSectionRef)>> {
     let (thunks, _) = entry_thunks(objects)?;
     let mut edges: Vec<_> =
         thunks.iter().filter_map(|thunk| Some((Some(resolve(thunk.function)?), resolve(thunk.thunk)?))).collect();
+    // An exported function's own export thunk, `EXP+` its ARM64EC
+    // spelling, is a root (lld-link's `maybeCreateECExportThunk`).
+    for export in exports.iter().filter(|export| !export.is_forwarder() && !export.data && !export.constant) {
+        let name = bald_pe_arm64ec_names::mangled(&export.name).unwrap_or_else(|| export.name.to_vec());
+        edges.extend(resolve(&[b"EXP+".as_slice(), &name].concat()).map(|thunk| (None, thunk)));
+    }
     let functions = || imports.iter().filter(|&&(_, kind)| kind == bald_pe_arm64ec_imports::CODE);
     if functions().next().is_some() {
         edges.extend(resolve(bald_pe_arm64ec_imports::ICALL_HELPER).map(|helper| (None, helper)));

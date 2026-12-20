@@ -68,6 +68,9 @@ pub struct Prepared<'a> {
     pub delay_layout: Option<DelayLayout>,
     pub idata_section: Option<IdataSection>,
     pub export_requests: Vec<AssignedExport>,
+    /// An ARM64EC image's function exports' thunks' `EXP+` names, in the
+    /// order the link met them (their thunks' order); empty elsewhere.
+    pub export_order: Vec<BString>,
     /// lld-link's: the export requests merging ignored whose other targets must resolve too (`bald_pe_write_exports::ExportPlan::dropped`).
     pub dropped_exports: Vec<(BString, BString)>,
     pub edata_plan: Option<export::Edata>,
@@ -237,8 +240,16 @@ pub fn prepare_timed<'a>(
     thunk_size = bald_arithmetic::align_up_pow2(thunk_size + u64::from(opts.function_pad_min), thunk_alignment);
     let i386 = image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
     // GC and safe ICF must see the same COFF targets as the export table, including decorated names that resolve through weak/alternate aliases.
-    let export_requests =
+    let mut export_requests =
         bald_pe_write_exports::collect(objects, source_imports, export_options, export_options.filter.i386)?;
+    if image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC {
+        bald_pe_arm64ec_imports::exports::fix_up(objects, &mut export_requests);
+    }
+    let export_order = if image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC {
+        bald_pe_arm64ec_imports::exports::thunk_order(&export_requests)
+    } else {
+        Vec::new()
+    };
     // lld-link takes an i386 `/ORDER` file's undecorated names as C names.
     let mingw = opts.stdcall.mingw;
     let order: Vec<bstr::BString> = (opts.order.iter())
@@ -324,6 +335,11 @@ pub fn prepare_timed<'a>(
             &mut symbols.coff_weak_by_source,
             &mut symbols.weak_aliases,
         );
+        for (plain, mangled) in bald_pe_arm64ec_imports::exports::aliases(objects, &export_requests) {
+            if !symbols.defined.contains_key(plain) && !symbols.coff_weak_by_source.contains_key(plain) {
+                symbols.alternate_by_source.entry(plain).or_insert(mangled);
+            }
+        }
     }
     phase("pe-symbol-plan");
     let mut imports = imports::plan(
@@ -465,6 +481,7 @@ pub fn prepare_timed<'a>(
         delay_layout: synthetics.delay_layout,
         idata_section: synthetics.idata_section,
         export_requests: exports.requests,
+        export_order,
         dropped_exports: exports.dropped,
         edata_plan: exports.edata,
         thunk_base: synthetics.thunk_base,

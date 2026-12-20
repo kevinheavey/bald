@@ -962,10 +962,9 @@ IR input that no plugin claims. Plugins are never ignored silently:
   map goes at the end of `.rdata` and the redirection metadata in `.a64xrm`.
   An ARM64EC object never chooses the machine: without `/machine:arm64ec`
   the link fails, in Bald's own wording. Refused until later stages:
-  `/machine:arm64x`, exported ARM64EC functions (export thunks for
-  exports), delay-loaded DLLs, imports through an import library's
-  `.idata$N` sections (rather than short imports), LTO and incremental
-  patches. Unlike lld-link, the
+  `/machine:arm64x`, delay-loaded DLLs, imports through an import
+  library's `.idata$N` sections (rather than short imports), LTO and
+  incremental patches. Unlike lld-link, the
   code map, linker tables and directory merges that land in a code section
   (`/merge:.rdata=CODE`) follow its code rather than lead it. ARM64 objects
   share the EC objects' symbol namespace (lld-link keeps a native one), so
@@ -1022,6 +1021,20 @@ IR input that no plugin claims. Plugins are never ignored silently:
   moves starts the next page. An ARM64EC image's import library is
   llvm-lib's: functions named for their ARM64EC spelling, importing the
   plain name, indexed in `/<ECSYMBOLS>/` alone.
+- ARM64EC exports (stage 5): a function export (`/EXPORT`, `.def`,
+  `.drectve`, MinGW's automatic exports) lists the function by its plain
+  name (`#f` as `f`, unless EXPORTAS names it), and an export of `f` the
+  link defines only as `#f` exports that, a plain reference to an exported
+  `#f` reaching it too. An exported ARM64EC function's export table entry
+  is its export thunk, `EXP+` the export name's ARM64EC spelling: an object's
+  own (rooted) or one in `.hexpthk`, in the order the link meets their names
+  (the objects' references, the entry point, then the exports, directives
+  first), shared by exports of one name; each has its code range and
+  redirection. A directly linked DLL offers an ARM64EC link its functions'
+  `#f` and `__imp_aux_f`; its imports take GNU ld's hints, as elsewhere.
+  `.rdata` holds an ARM64EC image's local imports, then its code map, then
+  its pseudo-relocations, as lld-link's does (lld-link writes its MinGW
+  constructor lists twice there; Bald once).
 - Timestamps default to zero in every PE driver.
 - `--use-nul-prefixed-import-tables` is ignored. The non-default
   `--[no-]leading-underscore` is refused.

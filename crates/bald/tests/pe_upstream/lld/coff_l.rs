@@ -150,7 +150,7 @@ fn test_line_error_yaml() {
 }
 
 #[test]
-#[ignore = "needs export thunks for exported ARM64EC functions (stage 5)"]
+#[ignore = "a directly linked DLL's imports take GNU ld's hints (their name table index), where lld-link's are zero; arm64ec.rs checks the imports"]
 fn test_link_dll_arm64ec_s() {
     let Some(mut test) = Case::start("COFF/link-dll-arm64ec.s", &["aarch64", "x86"], &[]) else { return };
     test.exec(&["split-file", "%s", "%t.dir"]);

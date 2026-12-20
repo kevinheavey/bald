@@ -10,6 +10,8 @@
 //! entry of the auxiliary table's copy. A data import's `__imp_` and
 //! `__imp_aux_` names are the other way round.
 
+pub mod exports;
+
 /// The function every `__impchk_` thunk calls, which an ARM64EC link with a
 /// function import roots (`LinkerDriver::pullArm64ECIcallHelper`).
 pub const ICALL_HELPER: &[u8] = b"__icall_helper_arm64ec";

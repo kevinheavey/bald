@@ -66,6 +66,14 @@ impl Image {
         let padded = entry_thunks.iter().map(|&(function, _)| function).collect();
         let imports = bald_pe_arm64ec_import_layout::Imports::reserve(objects, prepared, library, &padded)?;
         let export_thunks = export::thunks(objects, prepared, entry);
+        // The export table lists an exported function's export thunk.
+        if let Some(plan) = &mut prepared.edata_plan {
+            for (at, thunk) in export_thunks.iter().enumerate() {
+                for name in &thunk.exports {
+                    plan.rekey(name, &export_key(at));
+                }
+            }
+        }
         let thunk_count = export_thunks.len() as u64;
         let generated = export_thunks.iter().filter(|thunk| thunk.custom.is_none()).count() as u64;
         let hexpthk = (generated != 0).then(|| {
@@ -157,6 +165,15 @@ impl Image {
         self.hexpthk.map_or(0, |out| prepared.outsecs[out.index()].rva) + at as u64 * export::SIZE
     }
 
+    /// The RVAs of the export table's entries that are export thunks, by
+    /// the key `reserve` gave them.
+    pub fn export_rvas(&self, prepared: &Prepared<'_>) -> rustc_hash::FxHashMap<bstr::BString, u64> {
+        (self.export_thunks.iter().enumerate())
+            .filter(|(_, thunk)| !thunk.exports.is_empty())
+            .map(|(at, _)| (export_key(at), self.thunk_rva(prepared, at)))
+            .collect()
+    }
+
     /// The entry point's export thunk's RVA, when the entry point is
     /// ARM64EC code: the loader calls it as x64 code.
     pub fn entry_rva(&self, prepared: &Prepared<'_>) -> Option<u64> {
@@ -175,23 +192,6 @@ impl Image {
         prepared: &Prepared<'a>,
         symbols: &mut Symbols<'a>,
     ) -> Result<()> {
-        // x64 callers reach an exported ARM64EC function through an export
-        // thunk lld-link makes, which Bald does not make for exports yet.
-        let arm64ec_code = |name: &[u8]| {
-            let source = symbols.definitions.get(name).and_then(|def| def.source());
-            source.is_some_and(|(object, symbol)| {
-                section_index(objects[object].symbols[symbol].section_number)
-                    .is_some_and(|section| Range::of_section(&objects[object], section) == Range::Arm64Ec)
-            })
-        };
-        for export in prepared.export_requests.iter().filter(|export| !export.is_forwarder()) {
-            if arm64ec_code(export.target_name()) {
-                return Err(bald_error::unsupported(format!(
-                    "exporting ARM64EC function `{}` is not supported yet: it needs an export thunk",
-                    export.target_name()
-                )));
-            }
-        }
         if let Some(out) = self.hexpthk {
             for (at, thunk) in self.export_thunks.iter().enumerate() {
                 if let Some((object, symbol)) = thunk.name {
@@ -453,7 +453,7 @@ fn position(prepared: &Prepared<'_>, input: InputSectionRef) -> (OutputSectionId
     (out, base + placement.off)
 }
 
-/// The index of a symbol's defining section, if it names one.
-fn section_index(section_number: i32) -> Option<usize> {
-    usize::try_from(section_number).ok()?.checked_sub(1)
+/// The export table's key of export thunk `at`, no symbol's name.
+fn export_key(at: usize) -> bstr::BString {
+    format!("\0ec-export-thunk-{at}").into()
 }

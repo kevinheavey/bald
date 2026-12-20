@@ -244,9 +244,10 @@ pub fn lld_link_import_library(
 fn write_import_library(machine: u16, dll_name: &[u8], exports: &[ExportSymbol], naming: Naming) -> Result<Vec<u8>> {
     let (members, mut index_symbols) = import_members(machine, dll_name, exports, naming)?;
     // An ARM64EC library's linker members index its descriptors alone; the
-    // EC index, everything.
+    // EC index, everything. One made of a DLL indexes everything in both.
     if machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC {
-        let native: Vec<_> = index_symbols.iter().filter(|&&(_, member)| member < 3).cloned().collect();
+        let native: Vec<_> =
+            (index_symbols.iter()).filter(|&&(_, member)| member < 3 || naming == Naming::Dll).cloned().collect();
         return bald_pe_implib_archive::write_ec(dll_name, &members, &native, &index_symbols);
     }
     if matches!(naming, Naming::Msvc { .. }) {
@@ -341,13 +342,17 @@ fn import_members(machine: u16, dll_name: &[u8], exports: &[ExportSymbol], namin
         if aliasing {
             regular.insert(renames::applied(name_type, name), name);
         }
-        if ec && import_type(symbol) == IMPORT_TYPE_CODE {
-            let (name, name_type, export_name) =
+        if ec {
+            let kind = import_type(symbol);
+            let (name, name_type, export_name) = if kind == IMPORT_TYPE_CODE {
                 bald_pe_implib_names::ec::function(name, name_type, export_name, symbol.noname)
-                    .map_err(|e| anyhow::anyhow!(e))?;
+                    .map_err(|e| anyhow::anyhow!(e))?
+            } else {
+                (name.clone(), name_type, export_name.map(BString::from))
+            };
             let at = members.len();
-            index_symbols.extend(bald_pe_implib_names::ec::symbols(&name, true).into_iter().map(|symbol| (symbol, at)));
-            let fields = (machine, dll_name, *symbol, hint(symbol), IMPORT_TYPE_CODE);
+            index_symbols.extend(bald_pe_implib_names::ec::symbols(&name, kind).into_iter().map(|symbol| (symbol, at)));
+            let fields = (machine, dll_name, *symbol, hint(symbol), kind);
             members.push(short_import(fields, (&name, name_type, export_name.as_ref().map(|name| name.as_bstr())))?);
             continue;
         }

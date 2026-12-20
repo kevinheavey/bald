@@ -16171,6 +16171,7 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-pe-arm64ec-import-layout",
+ "bald-pe-arm64ec-imports",
  "bald-pe-arm64ec-names",
  "bald-pe-arm64ec-order",
  "bald-pe-arm64ec-thunks",
@@ -16178,6 +16179,8 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-types",
+ "bstr",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -16228,7 +16231,11 @@ dependencies = [
 name = "bald-pe-arm64ec-imports"
 version = "1.0.0"
 dependencies = [
+ "bald-coff",
+ "bald-coff-types",
  "bald-pe-arm64ec-names",
+ "bald-pe-export-request",
+ "bstr",
  "rustc-hash",
 ]
 
@@ -16259,6 +16266,8 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-pe-arm64ec-imports",
+ "bald-pe-arm64ec-names",
+ "bald-pe-export-request",
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "rustc-hash",
@@ -16485,12 +16494,13 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-dll-import"
-version = "15.0.0"
+version = "15.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-byte-search",
  "bald-coff-archive",
+ "bald-coff-types",
  "bald-par",
  "bald-pe-definition-types",
  "bald-pe-implib",
@@ -17018,7 +17028,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-export"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "bald-binary-read",
  "bald-error",
@@ -17442,6 +17452,7 @@ dependencies = [
  "bald-rayon",
  "bald-relink-reuse",
  "bald-test-support-par",
+ "bstr",
  "rustc-hash",
 ]
 
@@ -19651,6 +19662,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-types",
  "bald-msvc-demangle",
+ "bald-pe-arm64ec-names",
  "bald-pe-auto-export",
  "bald-pe-export",
  "bald-pe-export-request",

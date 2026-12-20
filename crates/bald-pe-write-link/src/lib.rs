@@ -269,6 +269,15 @@ where
     bald_pe_guid_policy::apply(prepared.debug_plan.as_mut(), opts);
     bald_pe_gnu_symbols::reserve(&mut prepared, objects, opts);
     let mut security = security::reserve(par, objects, &mut prepared, opts)?;
+    // An ARM64EC image's `.rdata` holds, as lld-link's, its local imports,
+    // then its code map, then its pseudo-relocations.
+    let ec = opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC;
+    let early_local = (ec
+        .then(|| bald_pe_local_imports::reserve(par, objects, &mut prepared, imports, !opts.gnu_symbols)))
+    .transpose()?;
+    let arm64ec = (ec
+        .then(|| bald_pe_arm64ec::Image::reserve(objects, &mut prepared, opts.image.entry.as_bytes(), imports)))
+    .transpose()?;
     // A patch can introduce new output sections, which would have to consult
     // the original directives. Exact relinks still reuse the output.
     let reserve = !section_overrides.has_alignment() && prepared.native_candidate(opts, objects);
@@ -276,7 +285,10 @@ where
     let candidate = reserve
         .then(|| RecordCandidate::check(pseudo_relocs.loader(), objects.iter().map(|o| o.name.as_str())))
         .flatten();
-    let local_imports = bald_pe_local_imports::reserve(par, objects, &mut prepared, imports, !opts.gnu_symbols)?;
+    let local_imports = match early_local {
+        Some(local_imports) => local_imports,
+        None => bald_pe_local_imports::reserve(par, objects, &mut prepared, imports, !opts.gnu_symbols)?,
+    };
     if let Some(slotted) = opts.slotted_inputs() {
         bald_pe_incr_reserve::reserve(par, objects, &mut prepared, slotted, &opts.incremental_reserve_scales);
     }
@@ -289,9 +301,6 @@ where
         }
         prepared.deferred_merges.push((b".fini", b".text"));
     }
-    let arm64ec = (opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC)
-        .then(|| bald_pe_arm64ec::Image::reserve(objects, &mut prepared, opts.image.entry.as_bytes(), imports))
-        .transpose()?;
     bald_pe_directory_merge::apply_objects(
         par,
         &mut prepared,
@@ -524,7 +533,7 @@ where
         &import_addresses,
         opts.image.base,
         opts.gnu_ld.then_some(opts.timestamp),
-        opts.replan.as_deref(),
+        (opts.replan.as_deref(), &arm64ec.as_ref().map(|image| image.export_rvas(&prepared)).unwrap_or_default()),
     )?;
     let base_file = opts.base_file.then(|| {
         let mut rvas: Vec<u64> = base_relocations.iter().map(|&(rva, _)| rva).collect();

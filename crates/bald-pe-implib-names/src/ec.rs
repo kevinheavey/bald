@@ -25,13 +25,17 @@ pub fn function(
     }
 }
 
-/// The names a member named `name` defines: its `__imp_` slot, and a
-/// function's thunk, auxiliary slot and ARM64EC thunk (`name` itself).
-pub fn symbols(name: &[u8], function: bool) -> Vec<Vec<u8>> {
+/// The names a member named `name` of `import_type` defines, by its plain
+/// name: its `__imp_` slot; a function's or constant's bare name; and a
+/// function's auxiliary slot and ARM64EC thunk (`name` itself).
+pub fn symbols(name: &[u8], import_type: u16) -> Vec<Vec<u8>> {
     let plain = bald_pe_arm64ec_names::demangled(name).unwrap_or_else(|| name.to_vec());
     let mut symbols = vec![[b"__imp_".as_slice(), &plain].concat()];
-    if function {
-        symbols.extend([plain.clone(), [b"__imp_aux_".as_slice(), &plain].concat(), name.to_vec()]);
+    if import_type != bald_coff_archive::IMPORT_TYPE_DATA {
+        symbols.push(plain.clone());
+    }
+    if import_type == bald_coff_archive::IMPORT_TYPE_CODE {
+        symbols.extend([[b"__imp_aux_".as_slice(), &plain].concat(), name.to_vec()]);
     }
     symbols
 }

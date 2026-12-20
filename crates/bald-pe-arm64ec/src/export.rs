@@ -1,8 +1,9 @@
 //! Export thunks, lld-link's `ECExportThunkChunk`s: x64 code that enters an
 //! ARM64EC function, for x64 callers the image cannot redirect otherwise
 //! (the loader calling the entry point, a hybrid patchable function's
-//! `EXP+f`). Each is a code-map x64 range, a code range to an entry point,
-//! and a redirection from the thunk to its function.
+//! `EXP+f`, an exported function's `EXP+#f`). Each is a code-map x64 range,
+//! a code range to an entry point, and a redirection from the thunk to its
+//! function.
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_FILE_MACHINE_AMD64 as AMD64;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
@@ -34,12 +35,19 @@ pub(crate) struct Thunk {
     pub target: (InputSectionRef, u32),
     pub entry: bool,
     pub custom: Option<(InputSectionRef, u64)>,
+    /// Its `EXP+` name, where no object names it.
+    pub defines: Option<Vec<u8>>,
+    /// The names of the exports whose export table entry it is, as the
+    /// table lists them.
+    pub exports: Vec<bstr::BString>,
 }
 
 /// The export thunks, in lld-link's order: each `EXP+f` an object references
 /// whose hybrid patchable function `f$hp_target` the image keeps, then the
-/// entry point's, when it is ARM64EC code; then each live x64 `EXP+f` an
+/// entry point's, when it is ARM64EC code, and each exported ARM64EC
+/// function's (`EXP+` its ARM64EC spelling); then each live x64 `EXP+f` an
 /// object defines itself, of `f$hp_target` or else of ARM64EC function `f`.
+/// An export whose `EXP+` name a thunk has already goes through that one.
 pub(crate) fn thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry: &[u8]) -> Vec<Thunk> {
     let mut references: Vec<(usize, usize, Vec<u8>)> = Vec::new();
     let mut defined_thunks: Vec<(usize, usize, Vec<u8>)> = Vec::new();
@@ -66,21 +74,53 @@ pub(crate) fn thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry:
     let defined_name = |(o, s, _): &(usize, usize, Vec<u8>)| objects[*o].symbol_name(&objects[*o].symbols[*s]);
     references
         .retain(|reference| !defined_thunks.iter().any(|defined| defined_name(defined) == defined_name(reference)));
+    // The link makes its thunks in the order it meets their `EXP+` names:
+    // the objects' references, then the entry point's and the exports'.
+    let referenced = |name: &[u8]| references.iter().position(|reference| defined_name(reference) == name);
     let hp = |function: &[u8]| [function, b"$hp_target"].concat();
     let targets: Vec<Vec<u8>> = (references.iter().chain(&defined_thunks))
         .flat_map(|(.., function)| [hp(function), function.clone()])
         .collect();
     // An ARM64EC object defines `f` as an alias of its `#f`.
     let ec_entry = bald_pe_arm64ec_names::mangled(entry).filter(|_| !entry.is_empty());
-    let names = targets.iter().map(Vec::as_slice).chain([entry]);
+    let exports = function_exports(prepared);
+    let export_targets: Vec<Vec<u8>> = (exports.iter())
+        .flat_map(|(target, ..)| [target.to_vec()].into_iter().chain(bald_pe_arm64ec_names::mangled(target)))
+        .collect();
+    let names = targets.iter().chain(&export_targets).map(Vec::as_slice).chain([entry]);
     let defined = bald_pe_arm64ec_thunks::definitions(objects, &prepared.placements, names.chain(ec_entry.as_deref()));
     let mut thunks: Vec<Thunk> = (references.iter())
         .filter_map(|(object, symbol, function)| {
             let &(at, value, live) = defined.get(hp(function).as_slice())?;
             let target = (at, value);
-            live.then_some(Thunk { name: Some((*object, *symbol)), target, entry: false, custom: None })
+            live.then_some(Thunk {
+                name: Some((*object, *symbol)),
+                target,
+                entry: false,
+                custom: None,
+                defines: None,
+                exports: Vec::new(),
+            })
         })
         .collect();
+    let mut ranks: Vec<usize> = (thunks.iter())
+        .map(|thunk| {
+            thunk.name.and_then(|(o, s)| referenced(objects[o].symbol_name(&objects[o].symbols[s]))).unwrap_or(0)
+        })
+        .collect();
+    let mut made = |thunks: &mut Vec<Thunk>, name: Vec<u8>, target, rank| {
+        let at = referenced(&name);
+        ranks.push(at.unwrap_or(references.len() + rank));
+        let symbol = at.map(|at| (references[at].0, references[at].1));
+        thunks.push(Thunk {
+            name: symbol,
+            target,
+            entry: false,
+            custom: None,
+            defines: Some(name),
+            exports: Vec::new(),
+        });
+    };
     if let Some(&(at, value, true)) = defined.get(entry).or_else(|| defined.get(ec_entry.as_deref()?))
         && Range::of_section(&objects[at.object().index()], at.section().index()) == Range::Arm64Ec
     {
@@ -89,9 +129,41 @@ pub(crate) fn thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry:
             thunk.name.is_some_and(|(o, s)| objects[o].symbol_name(&objects[o].symbols[s]) == name.as_slice())
         }) {
             Some(thunk) => thunk.entry = true,
-            None => thunks.push(Thunk { name: None, target: (at, value), entry: true, custom: None }),
+            None => {
+                made(&mut thunks, name, (at, value), 0);
+                thunks.last_mut().expect("the entry's thunk").entry = true;
+            }
         }
     }
+    let ec_code =
+        |at: InputSectionRef| Range::of_section(&objects[at.object().index()], at.section().index()) == Range::Arm64Ec;
+    let thunk_name = |thunk: &Thunk| -> Option<Vec<u8>> {
+        match thunk.name {
+            Some((o, s)) => Some(objects[o].symbol_name(&objects[o].symbols[s]).to_vec()),
+            None => thunk.defines.clone(),
+        }
+    };
+    // Exports an object's own thunk serves, by its name.
+    let mut custom_exports: Vec<(Vec<u8>, bstr::BString)> = Vec::new();
+    for (rank, (target, table, name)) in exports.into_iter().enumerate() {
+        if let Some(thunk) = thunks.iter_mut().find(|thunk| thunk_name(thunk).as_deref() == Some(name.as_slice())) {
+            thunk.exports.push(table.into());
+            continue;
+        }
+        if defined_thunks.iter().any(|defined| defined_name(defined) == name.as_slice()) {
+            custom_exports.push((name, table.into()));
+            continue;
+        }
+        let mangled = bald_pe_arm64ec_names::mangled(target);
+        let definition = defined.get(target).or_else(|| defined.get(mangled.as_deref()?));
+        if let Some(&(at, value, true)) = definition.filter(|&&(at, ..)| ec_code(at)) {
+            made(&mut thunks, name, (at, value), rank + 1);
+            thunks.last_mut().expect("the export's thunk").exports.push(table.into());
+        }
+    }
+    let mut ranked: Vec<(usize, Thunk)> = ranks.into_iter().zip(thunks).collect();
+    ranked.sort_by_key(|&(rank, _)| rank);
+    let mut thunks: Vec<Thunk> = ranked.into_iter().map(|(_, thunk)| thunk).collect();
     // A thunk an object defines: lld-link takes an x64 section's `EXP+f` for one.
     for &(object, symbol, ref function) in &defined_thunks {
         let section = objects[object].symbols[symbol].section_number as usize - 1;
@@ -108,10 +180,32 @@ pub(crate) fn thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry:
         if let Some(&(at, value, true)) = target {
             let custom =
                 Some((InputSectionRef::from_indices_unchecked(object, section), u64::from(header.contribution_size())));
-            thunks.push(Thunk { name: None, target: (at, value), entry: false, custom });
+            let name = objects[object].symbol_name(&objects[object].symbols[symbol]);
+            let exports = (custom_exports.iter())
+                .filter(|(export, _)| export.as_slice() == name)
+                .map(|(_, target)| target.clone())
+                .collect();
+            thunks.push(Thunk { name: None, target: (at, value), entry: false, custom, defines: None, exports });
         }
     }
     thunks
+}
+
+/// Each exported function's target and the `EXP+` name of its thunk, its
+/// export name's ARM64EC spelling (lld-link's `maybeCreateECExportThunk`).
+fn function_exports<'p>(prepared: &'p Prepared<'_>) -> Vec<(&'p [u8], &'p bstr::BStr, Vec<u8>)> {
+    let mut exports: Vec<_> = (prepared.export_requests.iter())
+        .filter(|request| !request.is_forwarder() && !request.data && !request.constant)
+        .map(|request| {
+            let name = bald_pe_arm64ec_imports::exports::thunk_name(&request.name);
+            (request.target_name().as_slice(), request.table_name(), name)
+        })
+        .collect();
+    // In the order the link met them, not the export table's.
+    let rank: rustc_hash::FxHashMap<&[u8], usize> =
+        prepared.export_order.iter().enumerate().map(|(at, name)| (name.as_slice(), at)).rev().collect();
+    exports.sort_by_key(|(.., name)| rank.get(name.as_slice()).copied().unwrap_or(usize::MAX));
+    exports
 }
 
 /// A thunk's bytes, at `rva`, jumping to `target`.

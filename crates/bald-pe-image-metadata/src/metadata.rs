@@ -64,7 +64,8 @@ pub fn write_exports(
     imports: &ImportAddresses,
     image_base: u64,
     export_timestamp: Option<u32>,
-    reuse: Option<&bald_relink_reuse::Session>,
+    // A relink's reuse, and an ARM64EC image's export thunks' RVAs.
+    (reuse, thunks): (Option<&bald_relink_reuse::Session>, &FxHashMap<bstr::BString, u64>),
 ) -> Result<[u64; 2]> {
     let (Some(section_index), Some(plan)) = (prepared.edata_idx, &prepared.edata_plan) else {
         return Ok(input_edata(prepared));
@@ -99,6 +100,8 @@ pub fn write_exports(
             Err(_) => bail!("{which} is undefined"),
         }
     }
+    // An ARM64EC image's exported functions' entries are export thunks.
+    rvas.extend(thunks.iter().map(|(key, &rva)| (key.clone(), rva)));
     for (name, target) in &prepared.dropped_exports {
         if resolve_name(target.as_slice(), &context, || None).is_err() {
             bail!(

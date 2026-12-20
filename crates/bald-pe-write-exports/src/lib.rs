@@ -502,7 +502,11 @@ fn add_all_symbols<const ELIGIBLE_COMDATS: bool>(
             }
             let c_name = c_name(symbol_name, i386);
             let target = BString::from(symbol_name);
-            let name = BString::from(c_name);
+            // An ARM64EC function exports by its plain name (`#f` as `f`).
+            let plain = (!data && bald_coff_types::is_arm64ec(object.header.machine))
+                .then(|| bald_pe_arm64ec_names::demangled(c_name))
+                .flatten();
+            let name = plain.map_or_else(|| BString::from(c_name), BString::from);
             if replace_directives.remove(&name) {
                 requests.remove(&name);
             }

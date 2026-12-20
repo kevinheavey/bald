@@ -445,7 +445,7 @@ pub fn retain_reachable<'a>(
     let thunk_edges = if options.arm64ec {
         let imports: Vec<_> =
             options.imports.iter().map(|import| (import.name.as_slice(), import.import_type)).collect();
-        bald_pe_arm64ec_thunks::edges(objects, &imports, |name| bindings.resolve(name))?
+        bald_pe_arm64ec_thunks::edges(objects, (&imports, options.exports), |name| bindings.resolve(name))?
     } else {
         Vec::new()
     };
