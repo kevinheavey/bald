@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=0a86de94694899fecb8940abe590b83806043e99
+pin=77e70d275f963e4c414ac3896ef3002a476f5b96
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -210,8 +210,10 @@ refines() {
 }
 
 binding() {
-    translate select resolve-binding --no-code-duplication --start-from crate::select \
-        --include bald_resolve_types --include bald_input_types --include bald_elf_types
+    frontend --no-code-duplication --start-from crate::select \
+        --include bald_resolve_types --include bald_input_types --include bald_elf_types \
+        --dest-file "$out/select.llbc" -- --locked -p bald-resolve-binding --lib --no-default-features
+    extract select -checks
     # NamePtr is an opaque identity. No read or conversion is modeled.
     # The theorem quantifies over that identity and requires its preservation.
     grep -Fxq 'axiom bald_global_name.NamePtr : Type' Select.lean
