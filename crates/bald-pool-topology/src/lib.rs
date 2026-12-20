@@ -42,6 +42,26 @@ impl TopologySnapshot {
         if bald_execution::embedded() { Self::current() } else { placed_topology().capped(cpu_budget()) }
     }
 
+    /// A one-shot ELF link with a preselected pool skips the normal placement
+    /// in the pool builder. Keep every worker runnable when preferring the
+    /// performance cores. Large links that asked for both core types keep them.
+    /// Call after joining the build, so concurrent links can see each other.
+    /// They finish sooner sharing the full mask. Discount previous teardowns
+    /// when checking for other work, as for cache-domain placement.
+    #[cfg(target_os = "linux")]
+    pub fn prefer_performance_cores_for_pool(workers: usize) {
+        if !bald_execution::embedded()
+            && !EFFICIENCY_CORES_WELCOME.load(std::sync::atomic::Ordering::Relaxed)
+            && linux_hybrid_host()
+            && let Some(current) = CpuMask::current()
+            && bald_exiting::other_links() == 0
+            && let Some(leaving) = bald_exiting::tearing_down()
+            && bald_cache_domain::quiet(current.count() / 4 + leaving)
+        {
+            place_performance_cores(current, workers);
+        }
+    }
+
     /// At most `cpus` workers' worth of CPUs, whatever the affinity mask
     /// allows: a cgroup quota (`docker --cpus=2`, systemd `CPUQuota=`) grants
     /// less CPU time than the mask has CPUs, and the extra workers would only
@@ -605,6 +625,7 @@ struct PlacementResolution {
 fn resolve_performance_placement(
     current: CpuMask,
     preferred: Option<CpuMask>,
+    minimum: usize,
     install: impl FnOnce(&CpuMask) -> AffinityInstall,
 ) -> PlacementResolution {
     let Some(preferred) = preferred else {
@@ -622,7 +643,7 @@ fn resolve_performance_placement(
         };
     }
     let desired = current.intersection(&preferred);
-    if desired.count() == 0 {
+    if desired.count() < minimum.max(1) {
         return PlacementResolution {
             actual: current,
             performance_only: false,
@@ -688,13 +709,17 @@ fn placed_topology() -> TopologySnapshot {
     let Some(current) = CpuMask::current() else {
         return TopologySnapshot::new(available_parallelism().get(), 1, None, PerformancePlacement::Failed);
     };
-    let resolution = resolve_performance_placement(current, performance_cpu_mask(), |desired| {
+    snapshot_from_resolution(place_performance_cores(current, 1))
+}
+
+#[cfg(target_os = "linux")]
+fn place_performance_cores(current: CpuMask, minimum: usize) -> PlacementResolution {
+    resolve_performance_placement(current, performance_cpu_mask(), minimum, |desired| {
         if !desired.set_current() {
             return AffinityInstall::Rejected;
         }
         CpuMask::current().map_or(AffinityInstall::AcceptedUnverified, AffinityInstall::Verified)
-    });
-    snapshot_from_resolution(resolution)
+    })
 }
 
 #[cfg(test)]
@@ -851,9 +876,30 @@ mod tests {
     }
     #[cfg(target_os = "linux")]
     #[test]
+    fn fixed_pool_must_fit_the_allowed_performance_cpus() {
+        // CPU 0 is outside the inherited mask. Only two of the four
+        // performance CPUs are available to this process.
+        let place = |workers| {
+            resolve_performance_placement(mask(&[1, 2, 4, 5]), Some(mask(&[0, 1, 2, 3])), workers, |desired| {
+                assert_eq!(workers, 2);
+                assert_eq!(desired.count(), 2);
+                assert!(desired.contains(1) && desired.contains(2));
+                AffinityInstall::Verified(mask(&[1, 2]))
+            })
+        };
+        let applied = place(2);
+        assert_eq!(applied.placement, PerformancePlacement::Applied);
+        assert!(applied.performance_only);
+        let skipped = place(3);
+        assert_eq!(skipped.placement, PerformancePlacement::Unavailable);
+        assert_eq!(skipped.actual.count(), 4);
+        assert!(!skipped.performance_only);
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
     fn rejected_placement_keeps_the_verified_original_mask() {
         let resolution =
-            resolve_performance_placement(mask(&[0, 1, 2, 3]), Some(mask(&[0, 1])), |_| AffinityInstall::Rejected);
+            resolve_performance_placement(mask(&[0, 1, 2, 3]), Some(mask(&[0, 1])), 1, |_| AffinityInstall::Rejected);
         let topology = snapshot_from_resolution(resolution);
         assert_eq!(topology.logical_cpus(), 4);
         assert_eq!(topology.worker_capacity().get(), 4);
@@ -863,7 +909,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn verified_placement_uses_the_post_syscall_mask() {
-        let resolution = resolve_performance_placement(mask(&[0, 1, 2, 3]), Some(mask(&[0, 1])), |_| {
+        let resolution = resolve_performance_placement(mask(&[0, 1, 2, 3]), Some(mask(&[0, 1])), 1, |_| {
             AffinityInstall::Verified(mask(&[0]))
         });
         assert_eq!(resolution.actual.count(), 1);

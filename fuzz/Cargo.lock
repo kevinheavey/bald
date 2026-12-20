@@ -4314,7 +4314,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool-topology"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-cache-domain",
  "bald-execution",

@@ -45,9 +45,13 @@ pub fn tearing_down() -> Option<usize> {
 }
 
 /// Record this process as a link in progress, for [`other_links`].
+/// Pool placement can register before the jobserver. A second call
+/// from the same link must leave just one entry for other links to count.
 pub fn register_linking() {
     #[cfg(target_os = "linux")]
-    linux::register_in(linux::LINKING, 0);
+    if linux::own_entries(linux::LINKING) == 0 {
+        linux::register_in(linux::LINKING, 0);
+    }
 }
 
 /// Other live Bald processes that registered as links ([`register_linking`]):
@@ -187,11 +191,12 @@ mod linux {
         threads.unwrap_or(1)
     }
 
-    #[cfg(test)]
-    pub(super) fn holds(name: &str) -> bool {
+    pub(super) fn own_entries(name: &str) -> usize {
         let me = u64::from(std::process::id());
-        with_table::<_, true>(name, |table| table.slots().iter().any(|slot| slot.load(Ordering::Relaxed) >> 32 == me))
-            .unwrap_or(false)
+        with_table::<_, true>(name, |table| {
+            table.slots().iter().filter(|slot| slot.load(Ordering::Relaxed) >> 32 == me).count()
+        })
+        .unwrap_or(0)
     }
 
     pub(super) fn register_in(name: &str, threads: usize) {
@@ -282,10 +287,11 @@ mod tests {
     fn a_tearing_down_process_is_no_longer_a_link() {
         PROCESS.with(|_| {
             super::register_linking();
-            assert!(super::linux::holds(super::linux::LINKING));
+            super::register_linking();
+            assert_eq!(super::linux::own_entries(super::linux::LINKING), 1);
             super::register();
-            assert!(super::linux::holds(super::linux::EXITING));
-            assert!(!super::linux::holds(super::linux::LINKING));
+            assert_ne!(super::linux::own_entries(super::linux::EXITING), 0);
+            assert_eq!(super::linux::own_entries(super::linux::LINKING), 0);
         });
     }
 

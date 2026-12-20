@@ -52,6 +52,7 @@ fn automatic_routes_and_output_placement_preserve_host_affinity() {
         {
             let _scope = Scope::enter(NonZeroUsize::new(2)).unwrap();
             TopologySnapshot::place_on_performance_cores();
+            TopologySnapshot::prefer_performance_cores_for_pool(2);
             TopologySnapshot::prefer_distinct_physical_cores(16);
             TopologySnapshot::prefer_distinct_physical_cores_for_output(16);
             TopologySnapshot::welcome_efficiency_cores();

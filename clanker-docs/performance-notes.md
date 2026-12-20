@@ -158,6 +158,46 @@ placement and 1,591 of 2,317 with 16 workers requested. Both started
 with all CPUs available. No samples landed on efficiency cores in
 any of the seven P-mask cases profiled at automatic width.
 
+### Automatic placement after counting ELF inputs (i9-14900K, 2026-12-20)
+
+The manual affinity measurements above predate this change. A full
+input census can select a single pool before the builder runs. The
+builder treated those 16 workers (12 for a fresh shared library like
+Firefox) like an explicit request and skipped performance-core placement.
+
+On Linux, automatic one-shot x86-64 ELF links now prefer performance
+CPUs for those pools when the inherited mask allows at least one logical
+CPU per worker. A busy machine, another registered link or a route that
+uses both core types keeps the wider mask. Explicit limits still choose
+their own width and leave placement to the caller. As before, requests
+for the full host capacity normalize to automatic sizing.
+
+Plain release `bald` with warm inputs on ext4. Median foreground
+milliseconds in balanced interleaved rounds. Against 08427f6188, the
+default column uses a new output and empty private cache (14 pairs).
+Fresh uses scorecard layout and cache off (12 pairs). Rewrite uses
+the same settings with an existing output (12 pairs at 8762bedbbf).
+
+| Input | Default | Fresh | Rewrite |
+| --- | ---: | ---: | ---: |
+| Clang release | 117.4 → 88.5 | 109.4 → 85.0 | 111.6 → 79.8 |
+| Mold debug | 155.1 → 129.3 | 149.4 → 128.7 | 114.5 → 99.6 |
+| PyTorch release | 138.5 → 113.0 | 130.5 → 109.8 | 124.9 → 103.0 |
+| Firefox release | 184.5 → 172.1 | 176.2 → 166.8 | 191.0 → 161.8 |
+
+All four also improved on fresh outputs in 18 rounds at 8762bedbbf
+with an identical baseline copy. Firefox was the smallest and most
+variable fresh gain. Bevy, Zed and Chrome kept both core types.
+
+Register before counting inputs. Preferring the same CPUs unconditionally
+cost a simultaneous Clang and PyTorch pair 19% to finish (10 rounds at
+ea0985b781). Registering only after pricing let Clang take those CPUs in
+11 of 12 simultaneous starts. At 08427f6188, early registration left both
+on the full mask in 10 of 12 starts with defaults and 10 of 12 with
+`BALD_THREADS=32`. Clang can still choose first while the other process
+parses arguments. A separate 36-round timing on defaults at 8762bedbbf
+gave 159.9 → 159.9 ms for the pair.
+
 ## Updating the x86-64 hot-function order (i9, 2026-12-20)
 
 At 6a10536a84, five runs per personality of `scripts/symbol-order.py`

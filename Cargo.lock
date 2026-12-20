@@ -13571,6 +13571,7 @@ dependencies = [
  "bald-par",
  "bald-performance-policy",
  "bald-pool",
+ "bald-pool-topology",
  "bald-priced-inputs",
  "bald-process-lifetime",
  "bald-rayon",
@@ -20097,7 +20098,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool-topology"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-cache-domain",
  "bald-execution",
