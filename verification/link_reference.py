@@ -122,7 +122,10 @@ def check(ref, producers):
     leaf = assemble("leaf", ".global leaf\nleaf: mov $29,%eax; ret")
     run("ar", "rcs", "nested.a", leaf, caller, dead)
     assign = assemble("assign", ".global choose\nchoose: mov $setting,%eax; ret")
+    # Some GCC builds add an allocated GNU property note by default.
+    # Both C inputs must use only ordinary code, data and BSS.
     run("gcc", "-c", "-O2", "-ffreestanding", "-fno-stack-protector", "-fno-pie",
+        "-fcf-protection=none",
         "-fno-asynchronous-unwind-tables", "-x", "c", "-", "-o", "unit.o",
         source="int choose(void) {return 31;}\n")
     zero = assemble("zero", """
@@ -168,6 +171,7 @@ def check(ref, producers):
     """)
     run("ar", "rcs", "locals.a", sibling, local)
     run("gcc", "-c", "-O2", "-ffreestanding", "-fno-stack-protector", "-fno-pie",
+        "-fcf-protection=none",
         "-ffunction-sections", "-fdata-sections", "-fno-asynchronous-unwind-tables",
         "-x", "c", "-", "-o", "state.o",
         source="static volatile int x=53, y; int choose(void) { y += x; return y; }")
