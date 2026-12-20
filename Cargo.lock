@@ -277,7 +277,6 @@ dependencies = [
  "bald-execution",
  "bald-memory-advice",
  "bald-par",
- "libc",
 ]
 
 [[package]]

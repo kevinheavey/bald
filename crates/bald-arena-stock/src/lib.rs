@@ -8,14 +8,14 @@
 //! faults take only the per-VMA lock, while populate holds mmap_lock for the
 //! whole block and stalls every input mmap.
 
+#[cfg(unix)]
+use bald_memory_advice::reservation::{ARENA_ALIGNMENT, Reservation};
 use bald_par::{Mutex, OnceFlag};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// Every stocked block has this size; arena blocks grow to the same size.
 pub const SIZE: usize = 32 << 20;
-#[cfg(unix)]
-const HUGE: usize = 2 << 20;
 
 static READY: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -28,37 +28,16 @@ fn populated_block() -> Option<usize> {
 
 #[cfg(unix)]
 fn populated_block() -> Option<usize> {
-    // SAFETY: a new anonymous mapping aliases no existing memory.
-    let raw = unsafe {
-        libc::mmap(
-            std::ptr::null_mut(),
-            SIZE + HUGE,
-            libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-            -1,
-            0,
-        )
-    };
-    if raw == libc::MAP_FAILED {
-        return None;
-    }
-    let raw = raw as usize;
-    let addr = raw.next_multiple_of(HUGE);
-    // SAFETY: the trims and the touched pages lie inside the fresh mapping.
+    let region = Reservation::anonymous(SIZE + ARENA_ALIGNMENT)?.trim_for_arena()?;
+    let addr = region.address();
+    // SAFETY: the mapping is fresh and no worker can access it yet.
     unsafe {
-        if addr > raw {
-            libc::munmap(raw as *mut libc::c_void, addr - raw);
-        }
-        let tail = raw + HUGE - addr;
-        if tail > 0 {
-            libc::munmap((addr + SIZE) as *mut libc::c_void, tail);
-        }
-        bald_memory_advice::arena(addr as *mut libc::c_void, SIZE);
+        bald_memory_advice::arena(addr.cast(), SIZE);
         for offset in (0..SIZE).step_by(4096) {
-            std::ptr::write_volatile((addr + offset) as *mut u8, 0);
+            std::ptr::write_volatile(addr.add(offset), 0);
         }
     }
-    Some(addr)
+    Some(region.into_raw() as usize)
 }
 
 /// Start `threads` helpers that together populate up to `blocks` blocks.

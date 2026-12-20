@@ -22,22 +22,23 @@ fn page_size() -> usize {
 /// Headers in private anonymous pages, then a second view of the input's
 /// shared, read-only file mapping: neither the reservation (PROT_NONE) nor
 /// the file pages count against RLIMIT_DATA.
+#[cfg(target_os = "linux")]
 pub(crate) struct Mapping {
-    base: usize,
-    reserved: usize,
+    region: bald_memory_advice::reservation::Reservation,
     len: usize,
 }
 
+#[cfg(target_os = "linux")]
 impl Mapping {
     pub(crate) fn bytes(&self) -> &[u8] {
+        let base = self.region.address().cast_const();
         // SAFETY: `new` mapped `len` readable bytes at `base`; they stay
         // mapped until drop and nothing writes them.
-        unsafe { std::slice::from_raw_parts(self.base as *const u8, self.len) }
+        unsafe { std::slice::from_raw_parts(base, self.len) }
     }
 
     /// `None` unless `data` starts a shared mapping (an mmapped input file),
     /// which `mremap` can map a second time.
-    #[cfg(target_os = "linux")]
     pub(crate) fn new(head: &[u8], data_off: usize, data: &[u8]) -> Option<Self> {
         let page = page_size();
         if data.is_empty()
@@ -50,22 +51,9 @@ impl Mapping {
         let len = data_off.checked_add(data.len())?;
         let reserved = usize::try_from(page_align(len as u64)).ok()?;
         let data_pages = reserved - data_off;
-        // SAFETY: a fresh inaccessible reservation; the fixed mappings below
-        // replace parts of it and nothing else.
-        let base = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                reserved,
-                libc::PROT_NONE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
-                -1,
-                0,
-            )
-        };
-        if base == libc::MAP_FAILED {
-            return None;
-        }
-        let mapping = Self { base: base as usize, reserved, len };
+        let region = bald_memory_advice::reservation::Reservation::inaccessible(reserved)?;
+        let base = region.address().cast::<libc::c_void>();
+        let mapping = Self { region, len };
         // SAFETY: both targets lie inside the reservation this owns. With an
         // old size of zero, mremap leaves `data` mapped and maps its pages
         // again; it refuses (EINVAL) anything but a shared mapping.
@@ -75,7 +63,7 @@ impl Mapping {
                 0,
                 data_pages,
                 libc::MREMAP_MAYMOVE | libc::MREMAP_FIXED,
-                (mapping.base + data_off) as *mut libc::c_void,
+                base.byte_add(data_off),
             );
             let headers = libc::mmap(
                 base,
@@ -96,22 +84,5 @@ impl Mapping {
             libc::mprotect(base, data_off, libc::PROT_READ);
         }
         Some(mapping)
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    pub(crate) fn new(_: &[u8], _: usize, _: &[u8]) -> Option<Self> {
-        None
-    }
-}
-
-impl Drop for Mapping {
-    fn drop(&mut self) {
-        #[cfg(unix)]
-        // SAFETY: the reservation is this value's own and no borrow outlives it.
-        unsafe {
-            libc::munmap(self.base as *mut libc::c_void, self.reserved);
-        }
-        #[cfg(not(unix))]
-        let _ = (self.base, self.reserved);
     }
 }

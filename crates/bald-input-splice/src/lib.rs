@@ -130,22 +130,11 @@ mod linux {
             budget.fetch_add(1, Ordering::Relaxed);
             return None;
         }
-        // SAFETY: a new private anonymous reservation, owned here.
-        let base = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                total,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-                -1,
-                0,
-            )
-        };
-        if base == libc::MAP_FAILED {
+        let Some(mapping) = bald_arena_core::Mapping::anonymous(total, 0) else {
             budget.fetch_add(1, Ordering::Relaxed);
             return None;
-        }
-        let base = base.cast::<u8>();
+        };
+        let base = mapping.address();
         // SAFETY: `start - delta` is the page holding `data`'s first byte,
         // inside a recorded shared mapping that `data` keeps alive; the new
         // mapping replaces the reservation's tail, which this function owns.
@@ -159,14 +148,11 @@ mod linux {
             )
         };
         if mapped == libc::MAP_FAILED {
-            // SAFETY: the reservation made above, not yet shared.
-            unsafe { libc::munmap(base.cast(), total) };
+            drop(mapping);
             budget.fetch_add(1, Ordering::Relaxed);
             return None;
         }
-        // SAFETY: the whole reservation, uniquely owned, passes to the
-        // storage, which unmaps it when the link's data goes.
-        storage.retain_mapping(unsafe { bald_arena_core::Mapping::new(base, total, 0) });
+        storage.retain_mapping(mapping);
         Some(Spliced { base, prefix, content: prefix + delta, len: prefix + delta + data.len(), storage: PhantomData })
     }
 }
