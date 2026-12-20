@@ -26,7 +26,7 @@ fn main() {
         .collect::<Vec<_>>()
         .join(" | ");
     let single_patterns = single.iter().map(|name| format!("{name:?}")).collect::<Vec<_>>().join(" | ");
-    let patterns = names.iter().map(|name| format!("{name:?}")).collect::<Vec<_>>().join(" | ");
+    let parsed = by_length(&names);
     // Integer slices into one blob avoid hundreds of PIE loader relocations.
     let mut option_names = String::new();
     let mut identities = BTreeMap::new();
@@ -61,9 +61,29 @@ fn main() {
     let output = Path::new(&std::env::var_os("OUT_DIR").unwrap()).to_path_buf();
     std::fs::write(
         output.join("long_options.rs"),
-        format!("fn parsed_long_option(name: &str) -> bool {{ matches!(name, {patterns}) }}\nfn gnu_required_option(name: &str) -> bool {{ matches!(name, {required}) }}\nfn m_single_or_prefix(name: &str) -> bool {{ matches!(name, {m_spellings}) }}\nfn m_long(name: &str) -> bool {{ matches!(name, {m_long}) }}\n"),
+        format!("{parsed}\nfn gnu_required_option(name: &str) -> bool {{ matches!(name, {required}) }}\nfn m_single_or_prefix(name: &str) -> bool {{ matches!(name, {m_spellings}) }}\nfn m_long(name: &str) -> bool {{ matches!(name, {m_long}) }}\n"),
     )
     .unwrap();
     std::fs::write(output.join("driver_options.rs"),
         format!("fn parsed_single_option(name: &str) -> bool {{ matches!(name, {single_patterns}) }}\nconst GNU_LONG_OPTIONS: &[(u16, u8, u16)] = &[{options}];\nconst GNU_OPTION_NAMES: &str = {option_names:?};\n")).unwrap();
+}
+
+// Every lookup compares only names of the right byte length. Keep
+// individual match expressions small enough to translate independently.
+fn by_length(names: &BTreeSet<String>) -> String {
+    let mut groups = BTreeMap::<usize, Vec<String>>::new();
+    for name in names {
+        groups.entry(name.len()).or_default().push(format!("{name:?}"));
+    }
+    let mut out = String::from("fn parsed_long_option(name: &str) -> bool {\n");
+    for (len, group) in &groups {
+        let patterns = group.join(" | ");
+        out.push_str(&format!("fn len_{len}(name: &str) -> bool {{ matches!(name, {patterns}) }}\n"));
+    }
+    out.push_str("match name.len() {");
+    for len in groups.keys() {
+        out.push_str(&format!("{len} => len_{len}(name),"));
+    }
+    out.push_str("_ => false, } }\n");
+    out
 }

@@ -73,3 +73,27 @@ fn joined_values_preserve_gnu_short_clusters_and_lld_long_values() {
         assert_eq!(actual, wanted, "lld={lld}, argument={argument}");
     }
 }
+
+#[test]
+fn joined_values_do_not_consume_the_following_switch() {
+    for (arg, head, value) in [
+        ("--output=", "--output", Some("")),
+        ("--output=-shared", "--output", Some("-shared")),
+        ("--library-path=é=a", "--library-path", Some("é=a")),
+        ("xoutput=file", "xoutput=file", None),
+        ("éoutput=file", "éoutput=file", None),
+    ] {
+        let mut rest = ["-pie"].into_iter();
+        let mut cursor = JoinedValues::new(&mut rest, true);
+        assert_eq!(cursor.split(arg), head);
+        assert_eq!(cursor.collect::<Vec<_>>(), value.into_iter().chain(["-pie"]).collect::<Vec<_>>());
+    }
+}
+
+#[test]
+fn expanded_spelling_keeps_the_original_value() {
+    let mut rest = ["-pie"].into_iter();
+    let mut cursor = JoinedValues::new(&mut rest, false);
+    assert_eq!(cursor.split_expanded("--output=changed", "--outp=a=b"), "--output");
+    assert_eq!(cursor.collect::<Vec<_>>(), ["a=b", "-pie"]);
+}

@@ -882,6 +882,21 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   such as library search. The native replay checks the parser’s
   separate treatment of `--`. GNU stops,
   while ELF LLD rejects it before resolving pending mode conflicts.
+* [The joined-operand proof](../verification/aeneas/CliJoined.lean) checks the
+  first equals sign, the 22 names that can split, GNU short exceptions,
+  and the lookahead for `-undefined`. An expanded spelling must take its
+  value from the original word. [Dash selection](../verification/aeneas/CliCanonical.lean)
+  checks the replacement prefix and full retained body. The
+  [catalogue proof](../verification/cli_catalogue.py) checks the generated
+  lookup against the committed long names for every input and checks
+  every name is reachable by its byte length. The native spelling test
+  separately compares that file with the parser sources.
+  [Joined dispatch](../verification/aeneas/CliJoinedRoute.lean) composes
+  split, dash selection and ELF dispatch for `--output=`, `--library-path=`
+  and `--library=` with any suffix. It preserves the next word and mode
+  even for `--output=-shared`. This starts at the ordinary split path,
+  after driver validation. Formatting replacement strings and choosing
+  between the ordinary and expanded paths are outside this proof.
 * [The parser cursor](../verification/aeneas/CliWordsRefines.lean)
   reads a queued value first and restores a declined lookahead.
   [Head selection](../verification/aeneas/CliHeadRefines.lean) gives a retry

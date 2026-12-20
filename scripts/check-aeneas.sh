@@ -718,7 +718,8 @@ cli() {
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
         CliFilterRefines CliResolveRefines CliQuoteRefines CliStartupRefines CliInfoRefines
         CliMultipleRefines CliBracketRefines CliGroupCount CliArchiveRefines CliFinishRefines CliVisibleModes
-        CliWordsRefines CliHeadRefines CliOperandRefines CliRouteRefines CliDispatchRefines CliAudit)
+        CliWordsRefines CliHeadRefines CliOperandRefines CliRouteRefines CliDispatchRefines
+        CliSpelling CliJoined CliLongRefines CliCanonical CliJoinedRoute CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --opaque crate::scan::operand_count --opaque crate::scan::macho_options \
         --start-from '{impl core::iter::traits::iterator::Iterator for crate::scan::Options}::next' \
@@ -743,7 +744,9 @@ cli() {
         --start-from bald_args_output_mode::OutputMode::resolve \
         --start-from bald_args_output_mode::OutputMode::new --start-from bald_args_output_mode::OutputMode::saw_shared
     translate cli_words args-spelling --no-code-duplication \
-        --start-from crate::ArgumentCursor::new --start-from crate::ArgumentCursor::next_if_map
+        --start-from crate::ArgumentCursor::new --start-from crate::ArgumentCursor::next_if_map \
+        --start-from crate::ArgumentCursor::split --start-from crate::ArgumentCursor::split_expanded \
+        --start-from crate::canonical_parts
     translate cli_head args-parser --no-code-duplication --start-from crate::next_option
     translate cli_inputs args-state --no-code-duplication --include bald_args_common \
         --opaque bald_args_common::InputKind --include bald_args_brackets --include 'core::option::*::or' \
@@ -838,7 +841,13 @@ class Resolve (model : outParam Type) where\n  choose : bald_driver_options.Prog
         compile IteratorStream.lean
     fi
     for name in "${base[@]}"; do cp "$v/$name.lean" .; done
-    for name in "${proofs[@]}"; do cp "$src/$name.lean" .; done
+    for name in "${proofs[@]}"; do
+        if [[ $name == CliLongRefines ]]; then
+            python3 "$v/cli_catalogue.py" "$root/crates/bald-args-spelling/src/parsed-options.txt" >"$name.lean"
+        else
+            cp "$src/$name.lean" .
+        fi
+    done
     local -a modules=("${base[@]}" "${rust[@]}" "${proofs[@]}")
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' IteratorStream.lean "${modules[@]/%/.lean}"; then
         echo "Unexpected assumption in CLI proofs or translated Rust" >&2

@@ -8,6 +8,7 @@ import CliSwitchRefines
 import CliModeRefines
 import CliVisibleModes
 import CliDispatchRefines
+import CliJoinedRoute
 import CliInfoRefines
 import CliInputsRefines
 import CliPolicyRefines
@@ -76,6 +77,12 @@ run_cmd do
       ``CliArgs.Extracted.underflow, ``CliArgs.Extracted.scope, ``CliArgs.Extracted.input,
       ``CliPolicy.history, ``CliPolicy.independent, ``CliPolicy.commute, ``CliPolicy.Extracted.history,
       ``CliPolicy.Extracted.defaults, ``CliPolicy.Extracted.output, ``CliPolicy.Extracted.diagnostics,
+      ``CliSpelling.treatment, ``CliSpelling.separated, ``CliSpelling.single, ``CliSpelling.arity,
+      ``CliSpelling.strip, ``CliSpelling.eligible, ``CliSpelling.parts_eq, ``CliSpelling.normal,
+      ``CliSpelling.undefined, ``CliSpelling.fromOriginal, ``CliSpelling.next_value,
+      ``CliLong.classify, ``CliLong.rightLength, ``CliLong.recognized,
+      ``CliCanonical.attached_single, ``CliCanonical.force_double, ``CliCanonical.to_single,
+      ``CliCanonical.classify, ``CliRoute.partitioned, ``CliRoute.attached,
       ``CliText.same, ``CliText.starts, ``CliText.startsChar, ``CliText.trim, ``CliText.split,
       ``CliSlot.elf_table, ``CliSlot.translated_table, ``CliSlot.coff_table, ``CliSlot.classify,
       ``CliSlot.defaultGrammar, ``CliSlot.selected, ``CliSlot.destinationOf, ``CliSlot.assigned, ``CliSlot.fromWords,

@@ -8,11 +8,12 @@ pub mod wasm;
 include!(concat!(env!("OUT_DIR"), "/long_options.rs"));
 include!(concat!(env!("OUT_DIR"), "/driver_options.rs"));
 
-/// GNU and lld both accept a long option with one dash or two; bald's arms
-/// each spell it one way. This maps the other spelling onto the arm's, value
-/// and all. A name in the wrong table turns a working option into "unknown
-/// flag".
+/// Switch to the spelling expected by the handler, retaining any attached value.
 pub fn canonical_option(arg: &str, lld: bool) -> Option<String> {
+    canonical_parts(arg, lld).map(|(prefix, rest)| format!("{prefix}{rest}"))
+}
+
+fn canonical_parts(arg: &str, lld: bool) -> Option<(&'static str, &str)> {
     /// Arms spelled with ONE dash: fold `--x` down to `-x`.
     fn to_single(name: &str) -> bool {
         matches!(
@@ -123,16 +124,14 @@ pub fn canonical_option(arg: &str, lld: bool) -> Option<String> {
                 | "fuse-ld"
         )
     }
-    if let Some(rest) = arg.strip_prefix("--") {
-        let (name, attached) = match rest.split_once('=') {
-            Some((name, _)) => (name, true),
-            None => (rest, false),
-        };
-        let fold = if attached { attached_single(name) } else { to_single(name) };
-        return fold.then(|| format!("-{rest}"));
-    }
     let rest = arg.strip_prefix('-')?;
-    let name = rest.split('=').next().unwrap_or(rest);
+    if let Some(body) = rest.strip_prefix('-') {
+        return match body.split_once('=') {
+            Some((name, _)) => attached_single(name).then_some(("-", body)),
+            None => to_single(body).then_some(("-", body)),
+        };
+    }
+    let name = rest.split_once('=').unwrap_or((rest, "")).0;
     // GNU ld reads -eh-frame-hdr as a long option, but -library=b as
     // -l ibrary=b. Keep short clusters and ld64's -demangle distinct.
     if name.len() < 2 {
@@ -144,7 +143,7 @@ pub fn canonical_option(arg: &str, lld: bool) -> Option<String> {
             && !to_single(name)
             && !attached_single(name)
             && (lld || !matches!(name, "demangle")))
-    .then(|| format!("--{rest}"))
+    .then_some(("--", rest))
 }
 
 /// Whether `-name=value` (`one_dash`) or `--name=value` is an option whose
@@ -268,26 +267,27 @@ impl<'arg, I: Iterator<Item = &'arg str>> ArgumentCursor<'arg, I> {
     /// The option part of a joined `--name=value`, queueing the value as
     /// the next argument; anything else unchanged.
     pub fn split(&mut self, arg: &'arg str) -> &'arg str {
-        if arg == "-undefined" && !self.lld {
-            if let Some(value) = self.rest.next() {
-                self.value = Some(value);
-                return if matches!(value, "error" | "dynamic_lookup" | "warning" | "suppress") {
-                    "--undefined-treatment"
-                } else {
-                    "--undefined"
-                };
+        fn separate(head: &str, lld: bool) -> bool {
+            let Some(rest) = head.strip_prefix('-') else { return false };
+            match rest.strip_prefix('-') {
+                Some(name) => splits_joined_value(name, false),
+                None => splits_joined_value(rest, !lld),
             }
-            return arg;
         }
-        let dashes = if arg.starts_with("--") { 2 } else { 1 };
-        let Some((name, value)) = arg[dashes.min(arg.len())..].split_once('=') else {
-            return arg;
-        };
-        if !splits_joined_value(name, dashes == 1 && !self.lld) {
+        fn treatment(value: &str) -> bool {
+            matches!(value, "error" | "dynamic_lookup" | "warning" | "suppress")
+        }
+        if arg == "-undefined" && !self.lld {
+            let Some(value) = self.rest.next() else { return arg };
+            self.value = Some(value);
+            return if treatment(value) { "--undefined-treatment" } else { "--undefined" };
+        }
+        let Some((head, value)) = arg.split_once('=') else { return arg };
+        if !separate(head, self.lld) {
             return arg;
         }
         self.value = Some(value);
-        &arg[..dashes + name.len()]
+        head
     }
 }
 
