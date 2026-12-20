@@ -677,6 +677,22 @@ def check(ref, producers):
     """)
     common_large = assemble("common_large", ".comm total,31,8")
     aligned = assemble("aligned", ".comm total,16,64")
+    superpage = assemble("superpage", ".comm total,16,65536")
+    sparse = assemble("sparse", """
+        .globl choose
+        choose:
+            mov big(%rip),%eax
+            add spare(%rip),%eax
+            ret
+        .data
+        .balign 8192
+        .globl big
+        big: .long 9
+        .bss
+        .balign 8388608
+        .globl spare
+        spare: .skip 4
+    """)
     dormant = assemble("dormant", ".comm total,43,64")
     weak_data = assemble("weak-data", """
         .data
@@ -709,6 +725,7 @@ def check(ref, producers):
     def check_common(image, case):
         size, alignment, kind = {
             "common-pulled": (16, 64, "B"),
+            "common-superpage": (31, 65536, "B"),
             "common-strong": (4, 1, "D"),
             "common-first": (4, 1, "D"),
             "common-dormant": (31, 8, "B"),
@@ -723,6 +740,8 @@ def check(ref, producers):
 
     entry_names = {"boot-archive": "boot", "custom-entry": "jump_in", "accented-entry": "début"}
     cases = [
+        ("common-superpage", 31, [tentative, common_large, superpage], ["--gc-sections"]),
+        ("sparse-layout", 9, [start, sparse], []),
         ("common-large", 31, [tentative, common_large, aligned, garbage], []),
         ("common-aligned", 31, [tentative, aligned, common_large, garbage], ["--gc-sections"]),
         ("common-pulled", 16, [tentative, "tentative.a"], []),
@@ -807,6 +826,12 @@ def check(ref, producers):
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
         require(lint.returncode == 0 and not lint.stderr, (case, lint.stderr))
         table = symbols(path)
+        if case == "sparse-layout":
+            require(table["big"][0] % 8192 == table["spare"][0] % 8388608 == 0,
+                    "sh_addralign lost at a page boundary")
+            require(len(data) < 32768, "virtual alignment inflated the file")
+        if case == "common-superpage":
+            require(len(data) < 32768, "COMMON alignment inflated the file")
         if case in {"cycle", "rescan", "dormant-later"}:
             requested = case != "dormant-later"
             require(("middle" in table) == requested and ("leaf" in table) == requested
@@ -1129,7 +1154,21 @@ def check(ref, producers):
     Path("bad.a").write_bytes(malformed)
     writable_code = assemble("writable", '.section .text.mixed,"awx",@progbits\n.globl mixed\nmixed: .byte 0')
     tls = assemble("tls", '.section .tdata,"awT",@progbits\n.globl thread_var\nthread_var: .long 7')
-    alignment = assemble("alignment", ".data\n.balign 8192\n.globl big\nbig: .long 9")
+    # Use the same sizes and contents but a different required alignment.
+    # A valid page-aligned load may still violate the object's alignment.
+    run(ref, "--audit", "common-aligned", "--gc-sections", tentative, common_large, superpage,
+        failure="load map")
+    rejected += 1
+    obj = bytearray(Path(sparse).read_bytes())
+    shoff = struct.unpack_from("<Q", obj, 40)[0]
+    rows = [shoff+64*i for i in range(struct.unpack_from("<H", obj, 60)[0])]
+    [bss] = [row for row in rows if struct.unpack_from("<I", obj, row+4)[0] == 8]
+    for value in [3, 12288, 1 << 47]:
+        struct.pack_into("<Q", obj, bss+48, value)
+        Path("bad-align.o").write_bytes(obj)
+        run(ref, "-o", "rejected", start, "bad-align.o", failure="invalid section alignment")
+        require(not Path("rejected").exists(), "invalid alignment left an image")
+        rejected += 1
     obj = bytearray(Path(packet).read_bytes())
     shoff = struct.unpack_from("<Q", obj, 40)[0]
     sections = [shoff+64*i for i in range(struct.unpack_from("<H", obj, 60)[0])]
@@ -1196,13 +1235,30 @@ def check(ref, producers):
     good = Path(common_large).read_bytes()
     start_common, length, _ = symbol_table(good)
     require(length == 48, "expected a single COMMON declaration")
+    # Reach the highest legal alignment without creating a large file.
+    # The PC32 use in tentative must fail at this distance.
+    edge = bytearray(good)
+    struct.pack_into("<Q", edge, start_common+24+8, 1 << 46)
+    Path("edge-common.o").write_bytes(edge)
+    args = [start, strong, "edge-common.o"]
+    run(ref, "-o", "edge", *args)
+    run(ref, "-o", "edge.repeat", *args)
+    raw = Path("edge").read_bytes()
+    require(len(raw) < 32768 and raw == Path("edge.repeat").read_bytes(),
+            "alignment boundary bloated or destabilized file")
+    require(symbols("edge")["total"][0] == 1 << 46, "lost high COMMON alignment")
+    run(ref, "--check", "edge", *args)
+    run(ref, "--audit", "edge", *args)
+    run(ref, "-o", "rejected", tentative, "edge-common.o", failure="unrepresentable")
+    require(not Path("rejected").exists(), "out-of-range PC32 left an image")
+    rejected += 1
     for pos, fmt, value, reason in [
         (4, "B", 1, "expected global COMMON"),
         (4, "B", 0x21, "expected global COMMON"),
         (4, "B", 0x12, "unsupported COMMON"),
         (8, "Q", 0, "unsupported COMMON"),
         (8, "Q", 3, "unsupported COMMON"),
-        (8, "Q", 8192, "unsupported COMMON"),
+        (8, "Q", 1 << 47, "unsupported COMMON"),
         (16, "Q", 0, "unsupported COMMON"),
         (16, "Q", 1 << 48, "invalid executable entry or load limit"),
     ]:
@@ -1249,7 +1305,6 @@ def check(ref, producers):
         ([start, "past.o"], "out-of-section relocation"),
         ([start, strong, writable_code], "expected ordinary"),
         ([start, strong, tls], "expected ordinary"),
-        ([start, strong, alignment], "alignment exceeds one page"),
         ([start], "unresolved symbol"),
         ([start, strong, strong], "duplicate definition"),
         (["-e", "absent", archived], "entry missing"),
@@ -1285,7 +1340,7 @@ def check(ref, producers):
         rejected += 1
     modes, alternates, controls = archive_policies(
         ref, producers, start, initialized, weak_data, dormant)
-    print(f"Lean reference: {len(cases)+1+modes} deterministic links, "
+    print(f"Lean reference: {len(cases)+2+modes} deterministic links, "
           f"{len(producers)*(len(cases)+1)+alternates} external links, "
           f"{rejected+controls} rejected controls")
 

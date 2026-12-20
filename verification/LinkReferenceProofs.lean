@@ -24,7 +24,7 @@ the agreement proofs for the replacement writer and the real ELF reader. -/
 open LinkReference
 run_cmd do
   for name in [``link_correct, ``link_complete, ``check_iff, ``roundTrip,
-      ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
+      ``slot_start, ``aligned, ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
       ``link_directory, ``checked_directory, ``readback, ``global_boundary, ``read_header,
       ``pool_read, ``output_symbol, ``OutputTables.read_sections,
       ``archive_slot, ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,

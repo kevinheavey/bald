@@ -36,6 +36,10 @@ structure Part where
 def shnAbs := 0xfff1
 def shnCommon := 0xfff2
 
+/-- Largest power of two with a positive multiple below the reference
+linker's exclusive virtual address bound. -/
+abbrev maxAlignment : Nat := 2^46
+
 def fromSymbol (file i : Nat) (sym : Symbol) : Defn :=
   let k := if sym.binding = 0 then localKey file i else key sym.name
   ⟨k,file*65536+sym.sect,sym.value,sym.binding == 2,sym.size,sym.kind,
@@ -194,7 +198,7 @@ def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × S
   if mode == .reference && sym.sect == shnAbs then return (some defn,none)
   if mode == .reference && sym.sect == shnCommon then
     need (sym.binding == 1 && sym.kind == 1 && sym.size > 0 &&
-      sym.value > 0 && 4096 % sym.value == 0) "unsupported COMMON declaration"
+      sym.value > 0 && maxAlignment % sym.value == 0) "unsupported COMMON declaration"
     return (some defn,none)
   let some sec := f.sections[sym.sect]? | throw "bad definition section"
   need (sym.value + sym.size ≤ sec.size) "out-of-section symbol"

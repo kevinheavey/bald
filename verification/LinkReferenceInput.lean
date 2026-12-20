@@ -49,7 +49,7 @@ private def inspect (b : ByteArray) : ResultOf Unit := do
       let a := number b (atHeader+48) 8
       need (ordinary name s.flags s.kind)
         "expected ordinary .text, .rodata, .data or zero-fill .bss"
-      need (a == 0 || page % a == 0) "alignment exceeds one page"
+      need (a == 0 || maxAlignment % a == 0) "invalid section alignment"
     if s.kind == 4 || s.kind == 9 then
       need (s.info > 0 && s.info < f.sections.size) "bad relocation target"
 
@@ -71,7 +71,7 @@ def Supported (j : Job) :=
   (∃ p ∈ j.parts, p.block.id = j.start.sectionId ∧
     partPermissions p = 5 ∧ p.zeroFill = false ∧ j.start.value < p.size) ∧
   (∀ p ∈ j.parts, (partPermissions p = 4 ∨ partPermissions p = 5 ∨ partPermissions p = 6) ∧
-    max 1 p.alignment ∣ page) ∧
+    max 1 p.alignment ∣ maxAlignment) ∧
   (directory j).size ≤ Relr.Mapping.limit ∧ Contained j
 
 instance (j : Job) : Decidable (Supported j) := by

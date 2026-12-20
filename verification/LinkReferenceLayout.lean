@@ -34,14 +34,44 @@ def Slot.next (s : Slot) := up s.stop
 def Slot.fileStop (s : Slot) := s.file + fileSize s.part
 def Slot.fileNext (s : Slot) := up s.fileStop
 
+/-- Align the virtual address itself, even if the requested alignment
+exceeds the load origin. No corresponding file padding is necessary:
+each load has page alignment, and section alignment applies to sh_addr. -/
+def slotStart (p : Part) (pos : Nat) :=
+  let a := Nat.lcm page (max 1 p.alignment)
+  a * ((origin + pos + a - 1) / a) - origin
+
+theorem slot_start (p : Part) (pos : Nat) :
+    pos ≤ slotStart p pos ∧ (slotStart p pos) % page = 0 ∧
+      (origin + slotStart p pos) % max 1 p.alignment = 0 ∧
+      slotStart p pos < pos + Nat.lcm page (max 1 p.alignment) := by
+  let a := Nat.lcm page (max 1 p.alignment)
+  have ha : 0 < a := Nat.lcm_pos (by decide) (by omega)
+  let n := origin + pos + a - 1
+  have qr := Nat.div_add_mod n a
+  have rem := Nat.mod_lt n ha
+  have eq : n = origin + pos + a - 1 := rfl
+  have lo : origin + pos ≤ a * (n / a) := by omega
+  have hit : origin + slotStart p pos = a * (n / a) := Nat.add_sub_of_le (Nat.le_trans (Nat.le_add_right origin pos) lo)
+  have dvd : a ∣ origin + slotStart p pos := ⟨_,hit⟩
+  refine ⟨by omega,?_,Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.dvd_lcm_right ..) dvd),?_⟩
+  · have h := Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.dvd_lcm_left ..) dvd)
+    unfold page origin at h
+    unfold page
+    omega
+  · change slotStart p pos < pos + a
+    omega
+
 def assign : Nat → Nat → List Part → List Slot
   | _, _, [] => []
   | pos, file, p :: ps =>
-    ⟨p,pos,file⟩ :: assign (up (pos+p.size)) (up (file+fileSize p)) ps
+    ⟨p,slotStart p pos,file⟩ :: assign (up (slotStart p pos + p.size)) (up (file+fileSize p)) ps
 
-def extent (size : Part → Nat) : Nat → List Part → Nat
+def extent (memory : Bool) : Nat → List Part → Nat
   | pos, [] => pos
-  | pos, p :: ps => extent size (up (pos+size p)) ps
+  | pos, p :: ps =>
+    let next := if memory then slotStart p pos + p.size else pos + fileSize p
+    extent memory (up next) ps
 
 theorem preserved (pos file : Nat) (ps : List Part) : (assign pos file ps).map Slot.part = ps := by
   induction ps generalizing pos file with
@@ -51,31 +81,38 @@ theorem preserved (pos file : Nat) (ps : List Part) : (assign pos file ps).map S
 private theorem advances (pos n : Nat) : pos ≤ up (pos+n) :=
   Nat.le_trans (Nat.le_add_right ..) (up_spec _).1
 
-theorem monotone (size : Part → Nat) (pos : Nat) (ps : List Part) : pos ≤ extent size pos ps := by
+theorem monotone (memory : Bool) (pos : Nat) (ps : List Part) : pos ≤ extent memory pos ps := by
   induction ps generalizing pos with
   | nil => exact Nat.le_refl _
-  | cons p ps ih => exact Nat.le_trans (advances ..) (ih _)
+  | cons p ps ih =>
+    rw [extent]
+    apply Nat.le_trans _ (ih _)
+    split
+    · exact Nat.le_trans (slot_start ..).1 (advances ..)
+    · exact advances ..
 
 theorem within {pos file : Nat} {ps : List Part} {s : Slot} (mem : s ∈ assign pos file ps) :
-    (pos ≤ s.pos ∧ s.next ≤ extent Part.size pos ps) ∧
-    (file ≤ s.file ∧ s.fileNext ≤ extent fileSize file ps) := by
+    (pos ≤ s.pos ∧ s.next ≤ extent true pos ps) ∧
+    (file ≤ s.file ∧ s.fileNext ≤ extent false file ps) := by
   induction ps generalizing pos file with
   | nil => contradiction
   | cons p ps ih =>
     rw [assign,List.mem_cons] at mem
-    simp only [extent]
+    simp only [extent,ite_true,Bool.false_eq_true,ite_false]
     rcases mem with rfl | tail
-    · exact ⟨⟨Nat.le_refl _,monotone ..⟩,Nat.le_refl _,monotone ..⟩
+    · exact ⟨⟨(slot_start ..).1,monotone ..⟩,Nat.le_refl _,monotone ..⟩
     obtain ⟨⟨a,b⟩,c,d⟩ := ih tail
-    exact ⟨⟨Nat.le_trans (advances ..) a,b⟩,Nat.le_trans (advances ..) c,d⟩
+    exact ⟨⟨Nat.le_trans (slot_start ..).1 (Nat.le_trans (advances ..) a),b⟩,
+      Nat.le_trans (advances ..) c,d⟩
 
-theorem aligned {pos file : Nat} (a : pos % page = 0) (b : file % page = 0) (ps : List Part) :
-    ∀ s ∈ assign pos file ps, s.pos % page = 0 ∧ s.file % page = 0 := by
+theorem aligned {pos file : Nat} (b : file % page = 0) (ps : List Part) :
+    ∀ s ∈ assign pos file ps, s.pos % page = 0 ∧ s.file % page = 0 ∧
+      s.base.address % max 1 s.part.alignment = 0 := by
   induction ps generalizing pos file with
   | nil => simp [assign]
   | cons p ps ih =>
     rw [assign,List.forall_mem_cons]
-    exact ⟨⟨a,b⟩,ih (up_spec _).2.2 (up_spec _).2.2⟩
+    exact ⟨⟨(slot_start ..).2.1,b,(slot_start ..).2.2.1⟩,ih (up_spec _).2.2⟩
 
 theorem separated (pos file : Nat) (ps : List Part) :
     (assign pos file ps).Pairwise (fun s t => s.next ≤ t.pos ∧ s.fileNext ≤ t.file) := by
@@ -89,8 +126,8 @@ theorem separated (pos file : Nat) (ps : List Part) :
 non-executable stack declaration. Section zero can denote an absolute. -/
 def beginAt (j : Job) := up (64 + 56*(j.parts.length+2))
 def slots (j : Job) := assign (beginAt j) (beginAt j) j.parts
-def endAt (j : Job) := extent Part.size (beginAt j) j.parts
-def fileEnd (j : Job) := extent fileSize (beginAt j) j.parts
+def endAt (j : Job) := extent true (beginAt j) j.parts
+def fileEnd (j : Job) := extent false (beginAt j) j.parts
 def layout (j : Job) : Layout :=
   (slots j).map Slot.base ++ j.absoluteBases
 
@@ -101,12 +138,12 @@ theorem layout_exact (j : Job) :
       s.pos % page = 0 ∧ s.stop ≤ endAt j := by
   refine ⟨preserved ..,separated ..,fun s mem => ?_⟩
   obtain ⟨lo,hi⟩ := (within mem).1
-  exact ⟨Nat.le_trans (up_spec _).1 lo,(aligned (up_spec _).2.2 (up_spec _).2.2 _ s mem).1,
+  exact ⟨Nat.le_trans (up_spec _).1 lo,(aligned (up_spec _).2.2 _ s mem).1,
     Nat.le_trans (up_spec _).1 hi⟩
 
 theorem file_exact {j : Job} {s : Slot} (mem : s ∈ slots j) :
     beginAt j ≤ s.file ∧ s.file % page = 0 ∧ s.fileStop ≤ fileEnd j :=
-  ⟨(within mem).2.1,(aligned (up_spec _).2.2 (up_spec _).2.2 _ s mem).2,
+  ⟨(within mem).2.1,(aligned (up_spec _).2.2 _ s mem).2.1,
     Nat.le_trans (up_spec _).1 (within mem).2.2⟩
 
 private theorem lookup_base {l : Layout} (distinct : (l.map Base.id).Nodup)

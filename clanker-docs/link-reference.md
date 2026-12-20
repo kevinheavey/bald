@@ -81,6 +81,12 @@ explicit placement witness, independently of symbol table recovery.
   occupy distinct memory ranges, including uninitialized objects. The entry lies
   inside executable file bytes. The canonical layout has a read-only
   header load, one load per contribution and a non-executable stack.
+* [slot_start](../verification/LinkReferenceLayout.lean) proves the next
+  contribution starts at an address divisible by both the page size and
+  its required alignment. The gap is smaller than their least common
+  multiple. The virtual cursor includes the image base before rounding.
+  The file cursor advances in pages independently. An 8 MiB-aligned BSS
+  and a boundary case at 2^46 each keep the file below 32 KiB.
 * [link_directory](../verification/LinkReferenceOutput.lean) reads
   the resulting image back with the shared ELF decoder. Every section
   and symbol is in its specified slot. The proof reads section names,
@@ -482,8 +488,10 @@ default-visible global and weak references, absolute definitions,
 nonempty global `STT_OBJECT` COMMON declarations,
 COMDAT, GNU section retention, optional section GC, and x86-64 RELA types 64, PC32, PLT32,
 PC64, 32, 32S, SIZE32 and SIZE64. It requires a defined entry, resolved strong
-references, alignment dividing 4096 and an ELF program table fitting
-in 65536 bytes. Mergeable read-only constants keep their input layout.
+references, power-of-two alignments up to 2^46, an end address below
+2^47 and an ELF program table fitting in 65536 bytes. A zero section
+alignment is equivalent to one. COMMON requires a positive alignment.
+Mergeable read-only constants keep their input layout.
 The reference accepts whole fixed-width units without relocations.
 String sequences must end in a zero code unit of width 1, 2, 4 or 8.
 The external audit requires these contributions to survive intact.
