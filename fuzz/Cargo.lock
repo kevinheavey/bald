@@ -111,6 +111,7 @@ dependencies = [
 name = "bald-arena-core"
 version = "2.1.0"
 dependencies = [
+ "allocator-api2",
  "bald-arena-counter",
  "bald-arena-stock",
  "bald-input-name",
@@ -2580,6 +2581,7 @@ dependencies = [
  "bald-binary-read",
  "bald-byte-search",
  "bald-elf-abi",
+ "bald-elf-amdgpu",
  "bald-elf-string-table",
  "bald-elf-types",
  "bald-elf64-view",
@@ -4121,7 +4123,6 @@ dependencies = [
  "bald-error",
  "bald-graph-components",
  "bald-par",
- "bald-parallel-write",
  "bald-pdb-model",
  "bald-pdb-type-giant",
  "bald-pdb-type-server",
@@ -5114,6 +5115,7 @@ dependencies = [
  "bald-llvm-glob",
  "bstr",
  "memchr",
+ "memmap2",
  "rustc-hash",
 ]
 
@@ -5319,6 +5321,9 @@ name = "bald-version-script-lex"
 version = "4.0.0"
 dependencies = [
  "bald-execution",
+ "bald-par",
+ "bald-parallel-write",
+ "bald-rayon",
  "bald-symbol-pattern",
  "bstr",
  "memchr",
