@@ -33,8 +33,22 @@ private def users : IO Unit := do
 open Control_bald_elf_replace_index in
 private def index : IO Unit := do
   require fn_named [(0,"::get_or_init"),(1,"::matching"),(2,"::map")]
-  require fn_index [(5,"::spare_capacity_mut"),(18,"::set_len"),(20,"::sort_unstable"),
-    (34,"::split_at_mut")]
+  require fn_index [(3,"::sum"),(4,"::current_num_threads"),(5,"== const 1usize"),
+    (7,"::len"),(8,"<= const 1usize"),(28,"const 0u128"),(38,"::zip"),(45,"u128")]
+  decisions "serial index storage" fn_index 2
+    (fun b => [(5,bit (b 0)),(8,bit (b 1))]) (fun b => b 0 || b 1)
+    [(10,"::with_capacity<u128>",true),(28,"::from_elem_global<u128>",false)]
+    {stop := [10,28]} [5,8]
+  -- Follow one table and the exit from each loop. Both paths sort the completed index.
+  decisions "serial index fill" fn_index 1
+    (fun b => [(17,arm (b 0) "Some" "None")]) (fun b => b 0)
+    [(24,"::extend",true),(45,"::sort_unstable",false)]
+    {entry := 16,stop := [25,45]} [17]
+  sequences "parallel index fill" fn_index 1
+    (fun b => [(35,arm (b 0) "Some" "None")])
+    (fun b => if b 0 then ["split","save"] else ["fill","sort"])
+    [(60,"::split_at_mut","split"),(61,"::push","save"),(40,"::for_each","fill"),
+     (45,"::sort_unstable","sort")] {entry := 34,stop := [62,45]} [35]
   require fn_visit [(1,"::min"),(4,"::next"),(7,"::read"),(10,"::binding"),(11,"STB_LOCAL"),
     (13,"::string"),(15,"::name_hash"),(18,"::call_mut")]
   sequences "global visit" fn_visit 2

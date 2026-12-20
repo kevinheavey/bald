@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! `.symtab` after a re-placing patch: the changed objects' old entries
 //! replaced by their current ones, locals before globals.
 
