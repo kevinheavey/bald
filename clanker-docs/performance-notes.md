@@ -126,6 +126,50 @@ output. The percentages use paired log ratios and 95% intervals.
 Six favored the most merge-heavy workload; the others were flat. Retuning
 needs more than one workload.
 
+## ELF relinks with a large version script (i9-14900K, 2026-12-20)
+
+Even an unchanged Bevy link checks the 195 MiB export list. The existing
+hash thread can run longer than the parallel parser on an efficiency
+core. For mapped lists of at least 96 MiB on x86-64 Linux, prefer the
+performance CPUs allowed to that thread. Leave the caller, embedded
+links, worker budget and fingerprint unchanged. In the exact-name
+index, fetch spellings only for equality checks and insert with the
+same lookup. The first occurrence still owns a repeated name.
+
+Plain release at dff762d30c on Linux 6.17 and NVMe ext4. After a first
+link and a cache-building link per binary, 60 balanced rounds with
+warm input files gave these median times for unchanged links.
+
+| Multi-format `bald` | Median | Paired time change vs baseline |
+| --- | ---: | ---: |
+| Baseline | 53.26 ms | |
+| Exact index only | 52.67 ms | −0.4% |
+| Hash thread placement only | 44.31 ms | −15.5% |
+| Both | 40.83 ms | −20.4% |
+
+With thread placement, the index saved another 5.9% (paired 95%
+interval 2.9–8.7%). Its effect alone was unresolved. Together the
+changes also saved 20.9% with `bald-elf` and 16.5% with `--no-fork`
+(24 pairs each). The 14 first-link pairs did not establish a gain
+beyond 1% after Holm correction. Output digests matched at each check.
+
+Shortened lists kept complete names and the runtime probe's symbol.
+With the faster index, placing the hash thread at 64 MiB showed no
+clear gain (108 pairs). It saved 6.5% at 96 MiB (60 pairs). The
+full 195 MiB list takes the same path with either cutoff.
+
+A separate plain release pair at 80c86be5eb with the final 96 MiB
+cutoff confirmed the full list's speedup, 52.25 to 40.71 ms (−21.1%,
+48 pairs). At 96 MiB the two changes together saved 9.9% (64 pairs).
+At 64 MiB only the index changed and the result was inconclusive.
+
+Splitting the fingerprint in two had cost 10–11% on two eight-CPU
+sets. Keeping one hash thread and changing the index saved 7.9% on
+CPUs 0–7 and 7.5% on one thread per performance core (20 pairs each).
+Two simultaneous links finished 14.9% sooner. Evicting just the script
+before each link reduced the observed saving to 3.8%, inconclusive
+after correction. Each control used 20 balanced pairs.
+
 ## First ELF link with an empty cache (i9-14900K, 2026-12-20)
 
 The default first link defers cache preparation. At 129 or more inputs

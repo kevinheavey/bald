@@ -96,7 +96,7 @@ bald-args-remap = { path = "crates/bald-args-remap", version = "11.0.0" }
 bald-args-script = { path = "crates/bald-args-script", version = "26.0.0" }
 bald-args-script-aliases = { path = "crates/bald-args-script-aliases", version = "12.0.0" }
 bald-args-script-command = { path = "crates/bald-args-script-command", version = "24.0.0" }
-bald-args-script-files = { path = "crates/bald-args-script-files", version = "11.0.0" }
+bald-args-script-files = { path = "crates/bald-args-script-files", version = "11.1.0" }
 bald-args-spelling = { path = "crates/bald-args-spelling", version = "5.1.0" }
 bald-args-startup = { path = "crates/bald-args-startup", version = "28.0.0" }
 bald-args-state = { path = "crates/bald-args-state", version = "31.0.0" }
@@ -1229,7 +1229,7 @@ bald-plt-unwind-types = { path = "crates/bald-plt-unwind-types", version = "10.0
 bald-pool = { path = "crates/bald-pool", version = "11.0.0" }
 bald-priced-inputs = { path = "crates/bald-priced-inputs", version = "3.0.0" }
 bald-pool-policy = { path = "crates/bald-pool-policy", version = "1.3.0" }
-bald-pool-topology = { path = "crates/bald-pool-topology", version = "6.1.0" }
+bald-pool-topology = { path = "crates/bald-pool-topology", version = "6.2.0" }
 bald-pressure-stall = { path = "crates/bald-pressure-stall", version = "1.0.0" }
 bald-macos-perflevels = { path = "crates/bald-macos-perflevels", version = "1.0.0" }
 bald-posix-glob = { path = "crates/bald-posix-glob", version = "1.0.0" }

@@ -760,13 +760,15 @@ dependencies = [
 
 [[package]]
 name = "bald-args-script-files"
-version = "11.0.0"
+version = "11.1.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
  "bald-args-values",
  "bald-chroot",
+ "bald-execution",
  "bald-input-script",
+ "bald-pool-topology",
  "bald-script-sections",
  "bald-script-text",
  "bald-script-types",
@@ -4313,7 +4315,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool-topology"
-version = "6.1.0"
+version = "6.2.0"
 dependencies = [
  "bald-cache-domain",
  "bald-execution",

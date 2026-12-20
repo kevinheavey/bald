@@ -451,10 +451,8 @@ pub fn load_version_script(
     // A mapped (large) script is hashed on another thread while it parses.
     let (hash, text) = if let bald_script_bytes::ScriptText::Mapped(map) = &bytes {
         let map = map.clone();
-        std::thread::scope(|scope| {
-            let hash = scope.spawn(move || bald_args_values::content_hash(&map));
-            let text = bald_version_script::VersionScript::check_syntax_owned(bytes, lld);
-            (hash.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), text)
+        bald_args_script_files::hash_while_parsing(&map, || {
+            bald_version_script::VersionScript::check_syntax_owned(bytes, lld)
         })
     } else {
         (bald_args_values::content_hash(&bytes), bald_version_script::VersionScript::check_syntax_owned(bytes, lld))

@@ -5,6 +5,25 @@ use bald_args_values::{parse_remap_bytes, parse_remap_bytes_for};
 use std::path::{Path, PathBuf};
 pub mod named;
 
+/// Overlap a mapped version script's fingerprint with its syntax check.
+/// On a large rustc export list the single hash thread can outlast the
+/// parallel parser if the scheduler puts it on an efficiency core.
+pub fn hash_while_parsing<T>(bytes: &[u8], parse: impl FnOnce() -> T) -> (u64, T) {
+    // The embedded call's scope is local to the caller. Only the new
+    // thread may narrow its own CPU mask.
+    let prefer_fast = bytes.len() >= 96 << 20 && !bald_execution::embedded();
+    std::thread::scope(|scope| {
+        let hash = scope.spawn(|| {
+            if prefer_fast {
+                bald_pool_topology::TopologySnapshot::prefer_performance_core_for_helper();
+            }
+            bald_args_values::content_hash(bytes)
+        });
+        let text = parse();
+        (hash.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), text)
+    })
+}
+
 /// Record an option file and fold its contents into the null-link fingerprint.
 #[inline]
 pub fn read_aux_file<const ROTATION: u32>(

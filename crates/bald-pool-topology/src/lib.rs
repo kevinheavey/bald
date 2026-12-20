@@ -42,6 +42,22 @@ impl TopologySnapshot {
         if bald_execution::embedded() { Self::current() } else { placed_topology().capped(cpu_budget()) }
     }
 
+    /// Prefer a performance CPU on a dedicated helper thread. It exits
+    /// after this task, so keep both the inherited mask for child tools
+    /// and the cached CPU budget for workers untouched.
+    pub fn prefer_performance_core_for_helper() {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        if let Some(preferred) = performance_cpu_mask()
+            && let Some(current) = CpuMask::current()
+            && !current.is_subset_of(&preferred)
+        {
+            let desired = current.intersection(&preferred);
+            if desired.first().is_some() {
+                let _ = sched_setaffinity(Pid::from_raw(0), &desired.0);
+            }
+        }
+    }
+
     /// A one-shot ELF link with a preselected pool skips the normal placement
     /// in the pool builder. Keep every worker runnable when preferring the
     /// performance cores. Large links that asked for both core types keep them.

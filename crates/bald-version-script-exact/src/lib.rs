@@ -105,10 +105,12 @@ impl ExactIndex {
             for &(key, list, pattern) in buckets.iter().flat_map(|(_, lists)| &lists[which]) {
                 let node = lists[list as usize].0;
                 let entry = Entry { node, pattern, owner: node };
-                let name = spelling(&entry);
-                if table.find(key, |other| spelling(other) == name).is_none() {
-                    table.insert_unique(key, entry, |entry| hash(spelling(entry)));
-                }
+                // Most names are new. Fetch their spelling only when a
+                // bucket needs an equality check, and reuse that search for
+                // insertion. The first occurrence keeps ownership.
+                table
+                    .entry(key, |other| spelling(other) == spelling(&entry), |entry| hash(spelling(entry)))
+                    .or_insert(entry);
             }
             table
         };
@@ -304,4 +306,19 @@ fn parallel_run_stops_before_non_ascii_and_incomplete_pairs() {
     assert!(matches!(words.take_word(end), Some(Word::Other(word)) if word == "é"));
     assert!(words.take_run(end + 2).is_none());
     assert!(matches!(words.take_word(end + 2), Some(Word::Exact(_))));
+}
+
+#[test]
+fn exact_duplicates_keep_the_first_node_across_parts() {
+    for count in [1, PARALLEL_ITEMS] {
+        let first = [Pattern::exact_bytes(b"common")];
+        let mut later = vec![Pattern::exact_bytes(b"common"); count];
+        later.push(Pattern::exact_bytes(b"later"));
+        let lists = [(0, first.as_slice()), (1, later.as_slice())];
+        let spelling = |entry: &Entry| lists[entry.node as usize].1[entry.pattern as usize].exact_name().unwrap();
+        let index = ExactIndex::build(&lists, spelling);
+        assert_eq!(index.get(b"common", spelling), Some(0));
+        assert_eq!(index.get(b"later", spelling), Some(1));
+        assert_eq!(index.get(b"absent", spelling), None);
+    }
 }
