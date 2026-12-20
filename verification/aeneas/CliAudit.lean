@@ -3,6 +3,7 @@ import CliSlots
 import CliStartupRefines
 import CliSwitchRefines
 import CliModeRefines
+import CliInfoRefines
 import CliInputsRefines
 import CliPolicyRefines
 import CliDeferredRefines
@@ -31,6 +32,9 @@ run_cmd do
       ``CliChoice.Extracted.eligible, ``CliChoice.Extracted.safe,
       ``CliChoice.Extracted.traversal, ``CliChoice.Extracted.resolve,
       ``CliDriver.Extracted.emulation, ``CliDriver.Extracted.agree,
+      ``CliInfo.history, ``CliInfo.hidden, ``CliInfo.stop, ``CliInfo.gnu_first, ``CliInfo.elf_help,
+      ``CliInfo.continues, ``CliInfo.Extracted.recognized, ``CliInfo.Extracted.declined,
+      ``CliInfo.Extracted.history, ``CliInfo.Extracted.heads, ``CliInfo.Extracted.short,
       ``CliQuote.cons, ``CliQuote.silent, ``CliQuote.quiet, ``CliQuote.step, ``CliQuote.through,
       ``CliQuote.suffix, ``CliQuote.explicit_wins, ``CliQuote.exclusive,
       ``CliQuote.Extracted.parse, ``CliQuote.Extracted.covered, ``CliQuote.Extracted.separate_width,

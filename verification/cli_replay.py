@@ -103,6 +103,14 @@ def driver_cases():
         yield ("-m", name, "--rsp-quoting=posix", "-heap", windows)
 
 
+def info_cases():
+    groups = (("--help",), ("--version",), ("-v",), ("-V",), ("entry.o",), ("-l", "core"),
+              ("-o", "--help"), ("-o", "-v"), ("-l", "--version"), ("--bad-info-option",))
+    for size in range(4):
+        for selected in product(groups, repeat=size):
+            yield tuple(word for group in selected for word in group)
+
+
 def probes(root):
     events = subprocess.run(
         ["cargo", "build", "--locked", "--no-default-features", "-p", "bald-args",
@@ -118,7 +126,10 @@ def probes(root):
     driver = root / "cli_driver_probe"
     build_probe(HERE / "cli_driver_probe.rs", driver, {"bald_args_pe_gnu", "bald_driver_options"},
                 events=artifacts)
-    return exe, rsp, driver
+    info = root / "cli_info_probe"
+    build_probe(HERE / "cli_info_probe.rs", info,
+                {"bald_args", "bald_args_native", "bald_input_format", "bald_par"}, events=artifacts)
+    return exe, rsp, driver, info
 
 
 def compare(env, lean, model, exe, inputs):
@@ -142,7 +153,7 @@ def main():
         env.pop("LDEMULATION", None)
         lean = ["lean", "-DwarningAsError=true"]
         for module in ("CliMode", "CliPolicy", "CliArgs", "CliHistory", "CliDeferred",
-                       "CliSlots", "CliGroups", "CliQuote", "CliDriver", "CliChoice", "CliOffers", "CliSource", "CliResponse"):
+                       "CliSlots", "CliGroups", "CliInfo", "CliQuote", "CliDriver", "CliChoice", "CliOffers", "CliSource", "CliResponse"):
             subprocess.run([*lean, "-o", root / f"{module}.olean", f"{module}.lean"],
                            check=True, cwd=HERE, env=env)
         inputs = ["\t".join((driver, *args))
@@ -152,9 +163,12 @@ def main():
                   "--hash-style=bad", "--hash-style=sysv", "--hash-style=gnu")
         for size in range(1, 5):
             inputs.extend("\t".join(("ld.lld", *args)) for args in product(tuning, repeat=size))
-        exe, rsp, driver = probes(root)
+        exe, rsp, driver, info = probes(root)
         compare(env, lean, "CliReplay.lean", exe, inputs)
         print(f"ELF CLI: {len(inputs)} invocations agree")
+        queries = ["\t".join((program, *args)) for program in ("ld.bfd", "ld.lld") for args in info_cases()]
+        compare(env, lean, "CliInfoReplay.lean", info, queries)
+        print(f"Information requests: {len(queries)} parser outcomes agree")
         drivers = ["\t".join((program, front, env_name, *args))
                    for program in ("ld", "ld.bfd", "ld.lld", "bald", "x86_64-linux-gnu-LD.BFD.EXE")
                    for front, env_name in (("0", ""), ("1", ""), ("0", "gldi386pe"), ("1", "elf_x86_64"))

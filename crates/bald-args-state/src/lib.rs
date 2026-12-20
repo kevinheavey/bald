@@ -4,6 +4,7 @@ use bald_args_macho::MachoArgs;
 use bald_args_pe::PeArgs;
 use bald_layout_control::{InvalidSectionAddress, ShortSection};
 use std::path::PathBuf;
+mod information;
 pub mod ordering;
 pub mod pe_sizes;
 
@@ -27,6 +28,31 @@ pub enum PrintRequest {
     OutputFormat,
     Sysroot(PathBuf),
 }
+
+/// Action for -v and -V once all inputs are known.
+pub enum ShortVersion {
+    Silent,
+    Stderr,
+    Stop,
+    Continue,
+}
+
+impl ShortVersion {
+    pub fn select(requested: bool, ld64: bool, elf_lld: bool, inputs: &[Input<'_>]) -> Self {
+        if !requested {
+            return Self::Silent;
+        }
+        if ld64 {
+            return Self::Stderr;
+        }
+        // In ELF LLD mode a library alone does not keep the link running.
+        if elf_lld {
+            return if inputs.iter().any(|input| input.direct) { Self::Continue } else { Self::Stop };
+        }
+        if inputs.is_empty() { Self::Stop } else { Self::Continue }
+    }
+}
+
 /// Retain the spelling used by the driver and the start of its joined operand.
 /// A deferred diagnostic owns the argument only when parsing the limit failed.
 pub struct CoffLimit<T> {

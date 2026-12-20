@@ -684,8 +684,8 @@ reference for each frontend.
 
 Run `python3 verification/cli_replay.py` with Lean 4.36.0 and the workspace
 Rust toolchain. It checks the proofs and compares the native
-`parse_with_diagnostics_and_program` result with a Lean prediction. The
-invocation starts with `entry.o` to keep static search positional. The
+`parse_with_diagnostics_and_program` result with a Lean prediction. Each
+mode and policy invocation starts with `entry.o` to keep static search positional. The
 parser receives an explicit `ld.bfd` or `ld.lld` name and expanded words.
 The probe never opens an object or invokes a linker.
 
@@ -711,6 +711,13 @@ The probe never opens an object or invokes a linker.
   hint, near misses and non-ASCII names.
   It checks the startup quoting decision when no default is supplied.
   Darwin markers are outside the selector replay.
+* [Information requests](../verification/CliInfo.lean) specify GNU’s first
+  long request and LLD’s deferred answer, with help taking precedence
+  over version. [Native replay](../verification/cli_info_probe.rs) uses
+  `parse_link` with ELF selected and stops before linking. Its 2,222
+  invocations compare the reply, pending banner or error for all
+  sequences of up to three groups. They include hidden switches,
+  libraries, direct files, unknown options and empty invocations.
 * [CliMode](../verification/CliMode.lean) describes GNU by its most recent
   request and whether shared output has ever been selected. LLD uses the
   presence of shared and partial requests and the last PIE toggle. For
@@ -853,6 +860,15 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   replaces only its own errors, including translated MinGW errors for
   the same destination. Disabling map or PDB output removes exactly
   the corresponding errors.
+* [Help and version](../verification/aeneas/CliInfoRefines.lean) checks
+  all normalized words against the extracted handler. It proves the
+  reply or deferred state over an arbitrary list of heads that reach
+  this stage. Unrecognized words leave both fields alone. A second
+  theorem checks the short-version decision, including the actual
+  iterator over input records. With only libraries, `-v` stops in ELF
+  LLD mode and continues in GNU mode. The proof takes the earlier
+  parser decisions as given. Other errors, final rendering and writing
+  the banner are exercised separately or outside the model.
 * [Quoting](../verification/CliQuote.lean) specifies the last valid,
   visible `--rsp-quoting` request. Missing or invalid values leave the
   previous request intact during expansion. The [extracted decision

@@ -561,13 +561,13 @@ retention() {
 # and spelling/scan callbacks are parameters of the generated modules.
 cli() {
     local name
-    local -a base=(CliGroups CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse)
+    local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse)
     local -a rust=(CliScan ElfMode CliInputs CliErrors CliSwitch CliParser CliUnresolved CliTable CliCommon CliQuoting CliInitial)
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliDeferredRefines CliSwitchRefines
         CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines
         CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliNamesRefines CliOfferRefines
-        CliFilterRefines CliResolveRefines CliQuoteRefines CliStartupRefines CliAudit)
+        CliFilterRefines CliResolveRefines CliQuoteRefines CliStartupRefines CliInfoRefines CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --opaque crate::scan::operand_count --opaque crate::scan::macho_options \
         --start-from '{impl core::iter::traits::iterator::Iterator for crate::scan::Options}::next' \
@@ -589,7 +589,8 @@ cli() {
     translate cli_inputs args-state --no-code-duplication --include bald_args_common::Input \
         --opaque bald_args_common::InputKind --include bald_args_brackets \
         --start-from crate::InputState::push_state --start-from crate::InputState::pop_state \
-        --start-from crate::InputState::input
+        --start-from crate::InputState::input --start-from crate::ParseAction::information \
+        --start-from crate::ShortVersion::select
     translate cli_errors args-last-wins --no-code-duplication --opaque crate::slot \
         --start-from crate::Occurrence::reject --start-from crate::Deferred::begin --start-from crate::Deferred::coff \
         --start-from crate::Deferred::map_info_error --start-from crate::Deferred::without_map \

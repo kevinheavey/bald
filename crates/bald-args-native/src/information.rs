@@ -1,6 +1,6 @@
 //! A link can pick a different frontend after native option parsing.
 use crate::rejected::RejectedElfInputs;
-use bald_args_state::{ParseState, PrintRequest};
+use bald_args_state::{ParseState, PrintRequest, ShortVersion};
 use bald_input_format::InputFormat;
 use std::io::Write as _;
 use std::ops::ControlFlow;
@@ -39,17 +39,18 @@ pub fn short_version(
     version: impl FnOnce() -> String,
     pending: Option<&mut Option<String>>,
 ) -> ControlFlow<String> {
-    if state.common.print_version {
-        let has_input =
-            if elf_lld { state.input.inputs.iter().any(|input| input.direct) } else { !state.input.inputs.is_empty() };
-        if state.macho.ld64_syntax {
+    match ShortVersion::select(state.common.print_version, state.macho.ld64_syntax, elf_lld, &state.input.inputs) {
+        ShortVersion::Silent => {}
+        ShortVersion::Stderr => {
             let _ = write!(std::io::stderr(), "{}", version());
-        } else if !has_input {
-            return ControlFlow::Break(version());
-        } else if let Some(slot) = pending {
-            *slot = Some(version());
-        } else {
-            let _ = write!(std::io::stdout(), "{}", version());
+        }
+        ShortVersion::Stop => return ControlFlow::Break(version()),
+        ShortVersion::Continue => {
+            if let Some(slot) = pending {
+                *slot = Some(version());
+            } else {
+                let _ = write!(std::io::stdout(), "{}", version());
+            }
         }
     }
     ControlFlow::Continue(())
