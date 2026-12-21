@@ -577,8 +577,8 @@ enables the compiler to substitute the indexed implementation.
 [Runs](../verification/LinkReferenceRuns.lean) group sections by load
 permissions, putting initialized data before NOBITS. A load ends its file
 image at the last initialized byte. Alignment gaps before BSS and all
-subsequent zero storage use only virtual memory. The next load begins on
-a fresh page. The [TLS profile](link-tls.md) uses the same packing for
+subsequent zero storage use only virtual memory. The next load after
+a zero-fill tail begins on a fresh page. The [TLS profile](link-tls.md) uses the same packing for
 ordinary sections after its separate template.
 
 The [coalescing proofs](../verification/LinkReferenceCoalescing.lean)
@@ -1128,6 +1128,19 @@ allocator. Two outputs in one load can leave up to 1 MiB of file-backed
 padding between them. Separate loads can skip whole virtual pages
 without allocating the intervening file bytes.
 
+Two declared loads may share a page when a second file mapping
+preserves the first one's data and permissions. For example, change
+the cold address above to `0x401080`. Both executable loads then map
+the same file page at the same virtual page. [The allocator](../verification/LinkReferencePages.lean)
+checks this condition pairwise, including when a third load uses that
+page. The earlier load must have no zero-fill tail and the later load
+must have file bytes. A BSS-only mapping could otherwise replace
+initialized data on the page with zeros. [Follows.translation](../verification/LinkReferenceRuntime.lean)
+proves the file translation and backing conditions from the audited
+program headers. [The tests](../verification/link_reference_phdr.py)
+move one function to identical bytes on another file page and reject
+the resulting remap even without a section directory.
+
 The [writer](../verification/LinkReferenceScriptPrograms.lean) uses the
 [region interpreter](dyn-region.md) to derive the table. Each declared
 load must contain live storage and have the exact permissions of all its
@@ -1137,7 +1150,7 @@ by a zero-fill tail.
 The first load may include `FILEHDR PHDRS` together. A leading
 `PT_PHDR PHDRS` requires that mapping. A trailing non-executable
 `PT_GNU_STACK` is optional. The minimum payload address and page
-separation still apply. Runtime TLS and unwind headers use the
+compatibility requirements still apply. Runtime TLS and unwind headers use the
 generated table.
 
 `heap PT_LOAD AT(0x812000) FLAGS(6);` gives this segment a physical
@@ -1235,11 +1248,11 @@ exception data.
   file meets the shared contract `Implements`. The proof reads the actual
   program headers and entry address. Every initialized contribution has a
   file and virtual address in the same load with appropriate permissions
-  and alignment. The constructor separates loads at page boundaries.
+  and alignment. Permission changes start a new page in the constructor.
   An external image can also map just the ELF and program headers read-only
   and start executable text immediately afterwards on the same page.
   [Follows.shared_page](../verification/LinkReferenceRuntime.lean) proves
-  the page-rounded mappings have the same virtual and file page. Contributions
+  the page-rounded header and text mappings have the same virtual and file page. Contributions
   occupy distinct memory ranges, including uninitialized objects. The entry lies
   inside executable file bytes. The canonical layout has a read-only
   header load, packed loads and a non-executable stack.

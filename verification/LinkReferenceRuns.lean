@@ -143,7 +143,10 @@ def addr (r : Region) := (locate r.cursor r.run.first).addr
 def sections (r : Region) := arrange r.cursor r.run.groups
 def stop (r : Region) := limit false r.addr r.sections
 def backed (r : Region) := limit true r.addr r.sections
-def file (r : Region) := r.disk + r.addr % page
+/-- Earliest file offset at or after the disk cursor with the same
+page offset as the virtual address. The cursor itself may be inside a
+page when two file mappings have identical translations. -/
+def file (r : Region) := r.disk + (r.addr + page - r.disk % page) % page
 def fileStop (r : Region) := r.file + (r.backed - r.addr)
 def perm (r : Region) := r.run.first.perm
 

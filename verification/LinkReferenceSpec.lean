@@ -67,9 +67,19 @@ instance (n : Nat) (h : Program) : Decidable (Static n h) := by
   unfold Static
   infer_instance
 
+/-- Two live segments on one page must agree about permissions and
+file translation. Remapping file bytes across a zero-fill tail, or
+starting with a pure anonymous mapping, would destroy earlier bytes. -/
+def SharedPage (h k : Program) : Prop :=
+  h.flags = k.flags ∧ h.segment.vaddr + h.segment.memsz ≤ k.segment.vaddr ∧
+  h.segment.filesz = h.segment.memsz ∧ 0 < k.segment.filesz ∧
+  h.segment.offset + k.segment.vaddr = k.segment.offset + h.segment.vaddr
+
+instance (h k : Program) : Decidable (SharedPage h k) := by unfold SharedPage; infer_instance
+
 def NextLoad (h k : Program) : Prop :=
   h.segment.kind = 1 → k.segment.kind = 1 →
-    up (h.segment.vaddr + h.segment.memsz) ≤ k.segment.vaddr ∧
+    (up (h.segment.vaddr + h.segment.memsz) ≤ k.segment.vaddr ∨ SharedPage h k) ∧
       (h.segment.offset + h.segment.filesz ≤ k.segment.offset ∨
         k.segment.offset + k.segment.filesz ≤ h.segment.offset)
 
@@ -102,7 +112,7 @@ theorem Follows.disjoint {b : ByteArray} {h k : Program} (ok : Follows b h k)
         k.segment.offset + k.segment.filesz ≤ h.segment.offset) := by
   rcases ok with before | ⟨_,_,_,_,_,zero,_,_,size,offset,addr,_⟩
   · obtain ⟨sep,disk⟩ := before left right
-    exact ⟨Nat.le_trans (up_spec _).1 sep,disk⟩
+    exact ⟨sep.elim (Nat.le_trans (up_spec _).1) (·.2.1),disk⟩
   exact ⟨by omega,.inl (by omega)⟩
 
 def Header (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) : Prop :=
@@ -172,7 +182,7 @@ private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
     obtain ⟨h,disk,_,_⟩ := Packing.bounds mem
     have a : beginAt j % page = 0 := (up_spec _).2.2
     intro _ _
-    refine ⟨?_, .inl (by simpa using! disk)⟩
+    refine ⟨.inl ?_, .inl (by simpa using! disk)⟩
     change up (origin + beginAt j) ≤ s.addr
     unfold up origin
     unfold page at a
@@ -180,11 +190,14 @@ private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
     omega
   · refine List.Pairwise.imp ?_ (Packing.separate ..)
     intro a b bounds _ _
-    obtain ⟨h,disk⟩ := bounds
+    obtain ⟨h,disk,sep⟩ := bounds
     refine ⟨?_,.inl disk⟩
-    change up (a.addr + (a.stop - a.addr)) ≤ b.addr
-    rw [Nat.add_sub_of_le (Nat.le_trans a.extents.2.1 a.extents.2.2)]
-    exact h
+    have endA := Nat.add_sub_of_le (Nat.le_trans a.extents.2.1 a.extents.2.2)
+    simp only [Program.linear,Packing.Region.load,SharedPage,endA]
+    rcases sep with far | share
+    · exact .inl far
+    exact .inr ⟨share.1,h,congrArg (· - a.addr) share.2.1,
+      Nat.sub_pos_of_lt share.2.2.1,share.2.2.2⟩
   · intro _ _ x h
     simp only [List.mem_singleton] at h
     subst x
@@ -233,7 +246,7 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
     · obtain ⟨s,ms,rfl⟩ := List.mem_map.mp m
       have perms := (scope.2.2.2.1 _ (region_part ms)).1
       obtain ⟨_,_,cap,bound⟩ := Packing.bounds ms
-      have same := Packing.congruent ms (up_spec _).2.2
+      have same := Packing.congruent s
       refine ⟨by simp [Packing.Region.load],by simp [Packing.Region.load],
         by simp [Packing.Region.load],fun _ =>
           ⟨.inl (Nat.le_trans bound len),Nat.sub_le_sub_right s.extents.2.2 _,?_,same,perms,power,same⟩⟩
