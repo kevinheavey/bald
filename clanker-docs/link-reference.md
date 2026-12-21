@@ -1474,7 +1474,7 @@ placements from the entry and relocation graph alone.
    of the link's global count. The normalized defining file uses the
    first occurrence of that ID in the input. Earlier shards can therefore
    push the ID beyond this file's symbol count. Given one numbered
-   occurrence per global slot, IDs in range and identical symbol queries
+   occurrence per global slot, IDs in range and equal destinations
    for slots sharing an ID, both writers produce the very same section
    buffer as the default replay. This includes the size lookup, which
    follows the ID back to its owner. No condition is imposed on the
@@ -1533,8 +1533,10 @@ placements from the entry and relocation graph alone.
 
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
-   fresh link. An input supplies the shard and key or unkeyed pair of
-   each nonlocal slot in file order. Repeated labels in a file must
+   fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
+   uses each retained section's physical file index to recover its
+   object and the scan's labels in slot order. A label consists of
+   a shard and either a key or an unkeyed pair. Repeated labels must
    resolve to the same destination. For two references to the same
    name, [this holds exactly when](../verification/aeneas/LinkBatchWeak.lean)
    the undefined-weak flags match or resolution selects a definition.
@@ -1542,16 +1544,22 @@ placements from the entry and relocation graph alone.
    the weak zero target. The [identity proof](../verification/aeneas/LinkKeyIdentity.lean)
    and the [file proof](../verification/aeneas/LinkBatchPartition.lean)
    then derive the ID bounds and agreement for both writers.
-   The same result applies to audited images and sharded COMDAT selection
-   through `Agrees.numbered`. Routing names to the right shards and
-   relating their labels to the input symbol table are still assumptions.
+
+   [Routing](../verification/aeneas/LinkBatchRouting.lean) uses the
+   first occurrence of a label in the contributing inputs as its
+   common query. The supplied router must cover their nonlocal names
+   and separate different byte strings. For names with no winner the
+   undefined-weak flags must agree. These conditions only concern files
+   contributing initialized sections, even when an archive has many
+   dormant members. [The combined proof](../verification/aeneas/LinkBatchPhysical.lean)
+   derives both the labels and their common interpretation for a fresh
+   link, an audited or stripped image, and sharded COMDAT selection.
 
    [Reading an ID back](../verification/aeneas/LinkKeyInverse.lean)
    enumerates the original presence flags and first unkeyed occurrences.
    The [owner proof](../verification/aeneas/LinkBatchOwners.lean) recovers
    the corresponding label and destination for each published file slot.
-   If different files give those labels equivalent reference queries,
-   they read [the same destinations](../verification/aeneas/LinkBatchShared.lean)
+   Different files read [the same destinations](../verification/aeneas/LinkBatchShared.lean)
    in global ID order. Their normalized representative slots can differ.
    [The field proof](../verification/aeneas/LinkBatchFields.lean) checks
    the eager address, the weak or section definition in both contexts
