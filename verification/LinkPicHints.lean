@@ -1,7 +1,7 @@
 import LinkPicGot
 import LinkReferenceStripped
 
-/-! Infer address candidates without a section or symbol table. An
+/-! Infer address candidates from the entry point or named sections. An
 unrelaxed PC-relative use identifies a slot, whose *contents* identify
 a definition. For a direct use the displacement already identifies the
 definition. None of these candidates is trusted by the audit. -/
@@ -9,7 +9,10 @@ namespace LinkReference.Pic.Audit
 open LinkObjects LinkObjects.Hints LinkPlan LinkLayout Relr.Elf Relr.Mapping
 
 private def hint (j : Job) (b : ByteArray) (ps : List Segment) (known : Addresses)
-    (us : List Use) (a : Site) : Option (Nat × Nat) := do
+    (p : Part) (us : List Use) (a : Site) : Option (Nat × Nat) := do
+  -- A large-model offset is relative to the GOT base. It cannot
+  -- independently supply a candidate address for an anonymous input.
+  guard ((p.got.lookup a.offset).isNone || a.kind == .pc32 || a.kind == .pc64)
   if !keeps us a then
     return ← Hints.follow j b ps known a
   let d ← a.key.bind (LinkResolve.lookup j.source.input)
@@ -26,8 +29,11 @@ private def discover (j : Job) (b : ByteArray) (ps : List Segment) (relax : Bool
   | n+1, known =>
     let more := j.parts.flatMap fun p =>
       let us := uses j relax p
-      p.block.sites.filterMap (hint j b ps known us)
+      p.block.sites.filterMap (hint j b ps known p us)
     if more.isEmpty then known else discover j b ps relax n (more.eraseDups ++ known)
+
+def fromLabels (j : Job) (b : ByteArray) (relax pie : Bool) : ResultOf Layout :=
+  placementsFollowing j b pie fun ps => discover j b ps relax
 
 /-- Seed the entry contribution and follow as many edges as there
 are live parts. Fail closed if a contribution is unreachable. -/

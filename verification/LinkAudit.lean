@@ -123,8 +123,9 @@ private def anonymousBase (b : ByteArray) (out : FileInfo) (ps : List Segment)
 /-- An incoming relocation can locate a section without a named label,
 or disambiguate repeated locals. Check every deferred label at the
 recovered address. -/
-private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses) (out : FileInfo) (ps : List Segment) :
-    ResultOf (Part → ResultOf Nat) := do
+private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses)
+    (follow : List Segment → Nat → Hints.Addresses → Hints.Addresses)
+    (out : FileInfo) (ps : List Segment) : ResultOf (Part → ResultOf Nat) := do
   let mut seeds := []
   let mut complete := true
   let mut frame := 0
@@ -140,9 +141,9 @@ private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses) (out
   if complete && !ordered then return fun p => do
     let some addr := seeds.lookup p.block.id | throw "missing placement"
     return addr
-  let known := Hints.propagate j b ps j.parts.length seeds
+  let known := follow ps j.parts.length seeds
   let marked ← OrderAudit.hints j b out ps (known ++ hints)
-  let all := if ordered then Hints.propagate j b ps j.parts.length marked else marked
+  let all := if ordered then follow ps j.parts.length marked else marked
   return fun p => do
     let hint := all.lookup p.block.id <|> anonymousBase b out ps p
     let some addr ← labelBase j p out hint | throw "no unambiguous section label"
@@ -245,14 +246,16 @@ def placeParts (j : Job) (b : ByteArray)
 def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Job) (b : ByteArray) :=
   placeParts j b fun f _ => pure fun p => locate j p f
 
-/-- A named static PIE still has no interpreter. Its dynamic directory
-and load-time actions must be checked separately by the caller. -/
-def placementsPie (j : Job) (b : ByteArray) :=
-  placeParts j b (fun f _ => pure fun p => baseOf j p f) [] 62 true
+/-- Keep the same symbol, array and link-order checks when a backend
+follows indirect edges. For a static PIE the caller must also check
+the dynamic directory and relative actions. -/
+def placementsFollowing (j : Job) (b : ByteArray) (pie : Bool)
+    (follow : List Segment → Nat → Hints.Addresses → Hints.Addresses) :=
+  placeParts j b (locateParts j b [] follow) [] 62 pie
 
 def placementsProvided (j : Job) (b : ByteArray) (names : List (List Nat))
     (hints : Hints.Addresses := []) :=
-  placeParts j b (locateParts j b hints) names
+  placeParts j b (locateParts j b hints (Hints.propagate j b)) names
 
 def placements (j : Job) (b : ByteArray) := placementsProvided j b []
 

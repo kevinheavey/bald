@@ -92,7 +92,7 @@ def audit (j : Job) (b : ByteArray) (relax : Bool) (stripped := false) : ResultO
   need (Stripped.bounded b) "PHDR extent"
   need (!stripped || pcOnly j) "stripped GOT audit requires PC-relative uses"
   PropertyAudit.verify j b stripped
-  let l ← (if stripped then fromEntry j b relax else placementsWith baseOf j b)
+  let l ← (if stripped then fromEntry j b relax else fromLabels j b relax false)
   let base ← tableBase j b false
   let x := locate j b l base relax
   if Verified j b x relax then return x

@@ -160,8 +160,15 @@ The slots can be reordered. They need no special section name.
 [Audit.follows](../verification/LinkPicAuditProofs.lean) connects each
 next-RIP operand to the word read through the actual load map.
 
-The named audit needs unambiguous labels and a supported instruction
-sequence. `--no-relax` keeps the external linker from using other
+The named audit starts with unambiguous labels. It can also locate
+an anonymous contribution through a direct displacement or the word
+in a PC-relative GOT slot. For a [link-order table](../verification/LinkOrderAudit.lean)
+the audit first finds the owners, then checks the section flags,
+`sh_link`, record order and extent. These checks apply to both fixed
+and position-independent files.
+
+The audit needs a supported instruction sequence. `--no-relax`
+keeps the external linker from using other
 rewrites such as an absolute immediate load. For a GOT base or offset use, the audit
 takes `_GLOBAL_OFFSET_TABLE_` as a candidate base and checks that it
 is aligned and mapped in a writable load. It recomputes the GOTPC and
@@ -306,6 +313,7 @@ From the repository root run
 ```sh
 python3 verification/link_pic.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_large.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic_order.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_rela.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_languages.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_arrays.py "$ref" --bald target/debug/bald-elf
@@ -327,6 +335,12 @@ For these two controls the fixture independently decodes the RELR
 sites, checks their symbol-relative values and applies the load bias
 before execution. These files rely on a runtime for relocation. The
 Lean-linked PIE performs those writes itself.
+
+The [link-order cases](../verification/link_pic_order.py) use two
+GOT loads to reach the owner of a retained record. Section GC removes
+an unreferenced function with an unresolved GOT use and its associated
+record. Restoring the function must fail the link. Changing just the
+association or the section flags must fail the audit.
 
 The [mixed-table cases](../verification/link_pic_rela.py) exercise an
 even pointer site two bytes past an eight-byte boundary next to an odd

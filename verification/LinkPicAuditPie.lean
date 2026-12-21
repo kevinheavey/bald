@@ -36,7 +36,7 @@ def pie (j : Job) (b : ByteArray) (relax pack : Bool) (stripped := false) : Resu
   need (j.options.script.isNone && (!stripped || pcOnly j) && decide (Supported j))
     "expected ordinary static PIE layout and recoverable GOT uses"
   PropertyAudit.verify j b stripped 3
-  let l ← (if stripped then fromEntry j b relax else placementsPie j b)
+  let l ← (if stripped then fromEntry j b relax else fromLabels j b relax true)
   let base ← tableBase j b true
   let x := locate j b l base relax
   need (decide (PieMapping j b x relax)) "invalid static PIE program map or contents"
