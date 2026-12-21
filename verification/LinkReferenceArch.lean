@@ -81,11 +81,11 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
       rows := ⟨idx*65536 + sec.index,off,code,ref,a,orig,width,hint⟩ :: rows
   return rows.reverse
 
-def readObject (arch : Backend) (idx : Nat) (b : ByteArray) :
+def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b : ByteArray) :
     ResultOf (UnitFile × List Fixup) := do
   let f ← readInfoFor 8 1 arch.machine b
   need (number b 48 4 == arch.flags) "unsupported ELF flags"
-  inspectSections b f
+  inspectSections b f rs
   let md ← metadata idx b .reference f
   let mut parts := []
   let mut fixups := []
@@ -125,7 +125,8 @@ def materialize (j : Job) (rs : List Fixup)
 
 def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkOptions) :
     ResultOf Job := do
-  let inputs ← objects.indexed.mapM fun (idx,b) => readObject arch idx b
+  let rules := Packing.ScriptLayout.rules opt
+  let inputs ← objects.indexed.mapM fun (idx,b) => readObject arch rules idx b
   let (i,parts,abs) ← assemble inputs.length opt .reference (inputs.map Prod.fst)
   let j ← selectParts gc opt .reference i parts abs
   let live := (inputs.flatMap Prod.snd).filter fun r => j.parts.any (·.block.id == r.owner)

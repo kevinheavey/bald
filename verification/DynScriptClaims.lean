@@ -174,7 +174,7 @@ theorem expanded (lld : Bool) (src : String) (cs : List Command) (xs : List Merg
   have mem : orphan x ∈ expand lld cs xs :=
     p.mem_iff.mpr (List.mem_append_left _ (List.mem_map.mpr ⟨x,hu,rfl⟩))
   have bad := skipped (.select (exactName (spelling x))) (body_mem mem rfl (by simp [orphan]))
-  simp [accepts,exactName] at bad
+  simp [accepts,acceptsName,exactName] at bad
 
 theorem covered (lld : Bool) (src : String) (cs : List Command) (xs : List Merge.Input)
     (ok : script src = some cs) : (distribution (selectors (expand lld cs xs)) xs).Perm xs := by

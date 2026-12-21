@@ -50,7 +50,7 @@ run_cmd do
       ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,
       ``output_groups, ``slot_section, ``layout_exact, ``separated, ``slot_span, ``file_exact,
       ``Packing.ScriptLayout.selected, ``Packing.ScriptLayout.planned, ``Packing.ScriptLayout.scripted,
-      ``Packing.ScriptLayout.replayed, ``Packing.ScriptLayout.positions,
+      ``Packing.ScriptLayout.replayed, ``Packing.ScriptLayout.positions, ``Packing.ScriptLayout.named_iff,
       ``Packing.ScriptLayout.solved, ``Packing.ScriptLayout.read_header_size,
       ``Packing.ScriptLayout.scheduled, ``Packing.ScriptLayout.keep_root,
       ``packed_section, ``script_placement, ``programTable, ``LinkReference.entry, ``image_load, ``refinement,

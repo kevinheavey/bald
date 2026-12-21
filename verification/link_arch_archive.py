@@ -43,6 +43,19 @@ def archives(args):
             damage(args.ref, inputs, image, sym["relay"])
             compare(args, qemu, path, inputs, 42)
 
+        routine = obj("custom", '.section .routine.fast,"ax"\n.globl relay\nrelay: ' + answer + "\nret")
+        custom = target + "-custom.a"
+        run("ar", "rcs", custom, routine)
+        Path("code.ld").write_text("""SECTIONS {
+          . = 0x440000;
+          .code : { *(.text) . = ALIGN(64); *(.routine.*) }
+        }""")
+        args_ld = ["--gc-sections", "-T", "code.ld", start, custom]
+        path = target + "-scripted"
+        _, sym = reference(args.ref, path, machine, args_ld)
+        require(sym["relay"] == 0x440040, "custom archive input lost its position")
+        compare(args, qemu, path, args_ld, 42)
+
         reject(args.ref, "unresolved", "--archive-mode=gnu", start, left, right)
         reference(args.ref, target + "-gnu", machine,
                   ["--archive-mode=gnu", start, "--start-group", left, right, "--end-group"])

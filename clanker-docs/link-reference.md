@@ -240,6 +240,15 @@ insertion. A selector-only body with no matches emits no header.
 Top-level assignments to `.` and output addresses can refer to earlier
 sections.
 
+Scripts can select custom input names. For instance, `.tables : { *(.lookup*) }`
+can collect read-only lookup tables from a regular object and a library.
+The [input check](../verification/LinkReferenceScriptInputs.lean) uses
+the original selectors before inserting orphans. Every custom name must
+match a selector, including names in archive members that stay dormant.
+The same type and permission checks apply. PROGBITS can be read-only,
+executable or writable, and NOBITS must be writable. Writable executable
+sections remain unsupported.
+
 `SIZEOF_HEADERS` is the ELF header size plus the program header table
 size. Its value can affect whether two outputs share a load. The
 [planner](../verification/LinkReferenceScript.lean) tries feasible load
@@ -943,7 +952,8 @@ covers both generated functions and the proofs of agreement.
 
 The input profile covers regular ELF64 little-endian relocatables,
 nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
-`.bss` NOBITS and dotted subsections, local and section-symbol references,
+`.bss` NOBITS and dotted subsections, [script-selected custom
+names](#script-placement), local and section-symbol references,
 default, hidden and protected global and weak symbols, absolute definitions,
 nonempty global `STT_OBJECT` COMMON declarations,
 COMDAT, GNU section retention, optional section GC, the frame records

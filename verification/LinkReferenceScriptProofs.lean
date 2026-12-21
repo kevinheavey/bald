@@ -25,13 +25,13 @@ theorem selected {ps : List Part} {acts : List Script.Action}
       obtain ⟨tail,pass,ok⟩ := Script.bind_ok.mp ok
       cases ok
       simpa [inputs,List.filterMap_cons,Event.part,Script.distribution,Script.leftover,
-        Script.skipInputs,Script.takeInputs,Script.sortedInputs,Script.accepts,noMatches,allLeft] using ih pass
+        Script.skipInputs,Script.takeInputs,Script.sortedInputs,Script.accepts,Script.acceptsName,noMatches,allLeft] using ih pass
     | check t =>
       rw [select] at ok
       obtain ⟨tail,pass,ok⟩ := Script.bind_ok.mp ok
       cases ok
       simpa [inputs,List.filterMap_cons,Event.part,Script.distribution,Script.leftover,
-        Script.skipInputs,Script.takeInputs,Script.sortedInputs,Script.accepts,noMatches,allLeft] using ih pass
+        Script.skipInputs,Script.takeInputs,Script.sortedInputs,Script.accepts,Script.acceptsName,noMatches,allLeft] using ih pass
     | select sel =>
       rw [select] at ok
       obtain ⟨tail,pass,ok⟩ := Script.bind_ok.mp ok

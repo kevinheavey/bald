@@ -69,7 +69,7 @@ def resolve (r : Request) (external : Option (List Program) := none) : ResultOf 
   | .ok j => return ⟨j,[]⟩
   | .error reason =>
     let ms ← r.members
-    Sequence.inspectAll (r.regular ++ ms)
+    Sequence.inspectAll (Packing.ScriptLayout.rules r.options) (r.regular ++ ms)
     let (i,_,_) ← decodeWith r.regular ms r.options .reference
     let xs := missing i
     if xs.isEmpty then throw reason

@@ -27,13 +27,14 @@ def firstObject (stages : List Sequence.Stage) : Option ByteArray :=
       | .archive a => probe a
     | .group libs => libs.findSome? probe
 
-def reader (arch : Backend) : Ar.Reader :=
-  fun idx b _ => Prod.fst <$> readObject arch idx b
+def reader (arch : Backend) (opt : LinkOptions) : Ar.Reader :=
+  let rs := Packing.ScriptLayout.rules opt
+  fun idx b _ => Prod.fst <$> readObject arch rs idx b
 
 def advance (arch : Backend) (opt : LinkOptions) (reg : List ByteArray)
     (archives : List Archive) : ResultOf (List ByteArray) := do
-  let files ← archiveGroup reg.length archives .reference (reader arch)
-  let units ← (reg ++ files).indexed.mapM fun (idx,b) => reader arch idx b .reference
+  let files ← archiveGroup reg.length archives .reference (reader arch opt)
+  let units ← (reg ++ files).indexed.mapM fun (idx,b) => reader arch opt idx b .reference
   let (i,_,_) ← assemble reg.length opt .reference units
   let added ← ((select i).drop i.regular.length).mapM (Sequence.member reg.length files)
   return reg ++ added
@@ -44,7 +45,7 @@ def lower (arch : Backend) (opt : LinkOptions) (reg : List ByteArray) :
     List Sequence.Stage → ResultOf (List ByteArray)
   | [] => pure reg
   | .required xs :: rest => do
-    let more ← Whole.expand reg.length xs .reference (reader arch)
+    let more ← Whole.expand reg.length xs .reference (reader arch opt)
     lower arch opt (reg ++ more) rest
   | .group libs :: rest => do
     lower arch opt (← advance arch opt reg libs) rest

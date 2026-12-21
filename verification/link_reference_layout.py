@@ -312,6 +312,86 @@ def check_headers(ref, linkers, gnu, files):
     require(symbols(far)["leaf"][0] == 0x420000, "stale script pass")
 
 
+def check_custom(ref, linkers):
+    caller = assemble("custom", """
+        .section .startup,"ax"
+        .globl _start
+        _start:
+            call lookup
+            add payload(%rip),%eax
+            add scratch(%rip),%eax
+            mov %eax,%edi
+            mov $60,%eax
+            syscall
+        .section .item.second,"aw"
+        .balign 32
+        .globl payload
+        payload: .long 5
+    """)
+    helper = assemble("extra", """
+        .section .routine.lookup,"ax"
+        .balign 32
+        .globl lookup
+        lookup: mov value(%rip),%eax
+                add head(%rip),%eax
+                sub trailing(%rip),%eax
+                ret
+        .section .lookup.table,"a"
+        .globl value
+        value: .long 37
+        .section .item.first,"aw"
+        .globl head
+        head: .long 1
+        .section .scratch.1,"aw",@nobits
+        .balign 128
+        .globl scratch
+        scratch: .skip 256
+    """)
+    tail = assemble("tail", ".section .rodata\n.globl trailing\ntrailing: .long 1")
+    run("ar", "rcs", "custom.a", helper)
+    script = Path("custom.ld")
+    source = """SECTIONS {
+        . = 0x440000;
+        .code : { *(.startup) *(.routine.*) }
+        . = ALIGN(4096);
+        .tables : { *(.lookup*) *(.rodata) }
+        . = ALIGN(4096);
+        .payload : { *(SORT_BY_NAME(.item.*)) }
+        .space : { *(.scratch.*) }
+    }"""
+    script.write_text(source)
+    files = [caller, "--start-group", "custom.a", "--end-group", tail]
+    args = ["-T", script, *files]
+    for i, linker in enumerate([[ref], *linkers]):
+        image = Path(f"custom-{i}")
+        run(*linker, "-o", image, *args)
+        execute(image, 42)
+        table = symbols(image)
+        require(table["lookup"][0] == 0x440020 and table["value"][0] == 0x441000,
+                (linker, "custom code and read-only placement"))
+        require(table["head"][0] == 0x442000 and table["payload"][0] == 0x442020 and
+                table["scratch"][0] == 0x442080, (linker, "custom data placement"))
+        run(ref, "--audit", image, *args)
+    run(ref, "--check", "custom-0", *args)
+    run(ref, "--audit-stripped", "custom-0", *args)
+    run(ref, "-o", "no-script", *files, failure="expected ordinary")
+    # The archive is checked during the earlier group search. An orphan
+    # inserted by the planner must not widen the input profile.
+    script.write_text(source.replace("*(.routine.*)", ""))
+    run(ref, "-o", "unclaimed", *args, failure="expected ordinary")
+    script.write_text(source)
+    dormant = assemble("dormant", '.section .private,"a"\n.globl unused\nunused: .long 1')
+    run("ar", "rcs", "dormant.a", dormant)
+    run(ref, "-o", "dormant-bad", *args, "dormant.a", failure="expected ordinary")
+    script.write_text(source.replace("*(.lookup*)", "*(.lookup*) *(.private)"))
+    run(ref, "-o", "dormant-good", *args, "dormant.a")
+    require("unused" not in symbols(Path("dormant-good")), "selector extracted a dormant member")
+    script.write_text(source)
+    for flags, kind in [("awx", "progbits"), ("ax", "nobits"), ("aw", "init_array")]:
+        bad = assemble("unsupported", f'.section .item.bad,"{flags}",@{kind}\n.globl illegal\nillegal: .skip 8')
+        run(ref, "-o", "unsupported", *args, bad, failure="expected ordinary")
+
+
 def check_counter(ref, linkers, files):
     script = Path("counter.ld")
     source = SCRIPT.replace("*(.data) *(SORT_BY_NAME(.data.*)) *(.data*)", """
@@ -449,6 +529,7 @@ def check(ref, bald):
         gnu.append([bald, "--flavor", "ld.bfd", "--no-incremental", *common])
     linkers = gnu + ([[bald, "--no-incremental", *common]] if bald else [])
     files = objects()
+    check_custom(ref, linkers)
     check_keep(ref, linkers, files)
     extra = check_selectors(ref, gnu, files)
     check_counter(ref, linkers, files)
@@ -504,7 +585,7 @@ def check(ref, bald):
         script.write_text(bad)
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
-    print(f"Packed layout: default, scripted, GC and many-input links, {4*len(linkers)+extra} external links, "
+    print(f"Packed layout: default, scripted, custom, GC and many-input links, {5*len(linkers)+extra} external links, "
           "20 damaged-image checks, padding, sparse BSS and script controls passed")
 
 

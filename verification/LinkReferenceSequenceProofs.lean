@@ -14,12 +14,12 @@ section
 variable {reg files out : List ByteArray} {libs : List Archive} {opt : LinkOptions}
   {base : Nat} {o : Object} {b : ByteArray} {i : Input}
 
-theorem inspectAll_exact :
-    inspectAll files = .ok () ↔ ∀ f ∈ files, inspect f = .ok () := by
+theorem inspectAll_exact {rs : Packing.ScriptLayout.Rules} :
+    inspectAll rs files = .ok () ↔ ∀ f ∈ files, inspect f rs = .ok () := by
   induction files with
   | nil => simp [inspectAll,pure,Except.pure]
   | cons f fs ih =>
-    cases h : inspect f <;> simp [inspectAll,h,Bind.bind,Except.bind,ih]
+    cases h : inspect f rs <;> simp [inspectAll,h,Bind.bind,Except.bind,ih]
 
 def Backed (base : Nat) (files : List ByteArray) (o : Object) (b : ByteArray) :=
   ∃ n, o.fileSlot = some (base+n) ∧ files[n]? = some b
@@ -154,7 +154,8 @@ theorem materialized {os : List Object} (src : Sources reg files opt i)
 
 def Search (opt : LinkOptions) (reg : List ByteArray) (libs : List Archive) (out : List ByteArray) : Prop :=
   ∃ files i parts absolute picked added,
-    archiveGroup reg.length libs = .ok files ∧ (∀ f ∈ files, inspect f = .ok ()) ∧
+    archiveGroup reg.length libs = .ok files ∧
+    (∀ f ∈ files, inspect f (Packing.ScriptLayout.rules opt) = .ok ()) ∧
     decodeWith reg files opt .reference = .ok (i,parts,absolute) ∧
     i.extraction (i.regular ++ picked) ∧ Copies reg.length files picked added ∧
     out = reg ++ added
@@ -177,7 +178,7 @@ theorem advance_exact : advance opt reg libs = .ok out ↔ Search opt reg libs o
 
 theorem advance_success {parts absolute}
     (read : archiveGroup reg.length libs = .ok files)
-    (inspected : ∀ f ∈ files, inspect f = .ok ())
+    (inspected : ∀ f ∈ files, inspect f (Packing.ScriptLayout.rules opt) = .ok ())
     (decoded : decodeWith reg files opt .reference = .ok (i,parts,absolute)) :
     ∃ out, advance opt reg libs = .ok out := by
   have trace := (select_exact i _).mp rfl
