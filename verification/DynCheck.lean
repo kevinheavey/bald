@@ -231,6 +231,8 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.Independent.sameOrder, ``LinkReference.Dynamic.Compare.Code.sameFunction,
     ``LinkReference.Dynamic.Compare.Exit.sameExit, ``LinkReference.Dynamic.Compare.Chain.sameExit,
     ``LinkReference.Dynamic.Compare.Chain.loadedView,
+    ``LinkReference.Dynamic.Host.discovery, ``LinkReference.Dynamic.Host.startup,
+    ``LinkReference.Dynamic.Host.reachable,
     ``LinkReference.Dynamic.Host.linked, ``LinkReference.Dynamic.Host.obligation,
     ``LinkReference.Dynamic.Host.binding, ``LinkReference.Dynamic.Host.selectedBinding,
     ``LinkReference.Dynamic.Host.valid,

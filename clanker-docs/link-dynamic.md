@@ -521,16 +521,23 @@ links unless its caller requests `allowHost`.
 
 The [plugin reader](../verification/LinkReferenceDynamicHost.lean) checks
 each outstanding request and all other relocations. Pass `--host FILE`
-to `-o` or `--check` to require compatible exports in that executable.
-The host must supply every outstanding strong import itself. Its
-exports precede the plugin and the plugin's breadth-first dependencies
-in the model. A weak request can stay unresolved. Whenever the host
+to `-o` or `--check` to require compatible exports in that executable
+or its startup libraries. Supply those libraries with `--runtime` or
+as direct dependencies of the plugin. The [startup reader](../verification/LinkReferenceDynamicHostScope.lean)
+walks the executable's DT_NEEDED edges in breadth-first order, checks
+application version requirements and places that group before the
+plugin and its new dependencies. A shared snapshot keeps its first
+position. Unreachable snapshots never enter the scope. A weak request
+can stay unresolved. Whenever the host
 wins an import, including a weak request or an override of a linked
 library, the checker verifies the selected definition's type and mapping.
 In particular, a PLT or GOT call requires a function in executable memory.
-The model assumes an already running host without other
-interposing objects. It assigns PIE hosts bias 2^45 and checks for
-overlaps. The [proofs](../verification/LinkReferenceDynamicHostProofs.lean)
+The model assumes the host has started. The system C library, loader,
+libdl and libpthread are external and cannot satisfy host obligations.
+It assigns PIE hosts bias 2^45 and checks for overlaps. The
+[startup replay](../verification/link_dynamic_host_scope.py) covers
+transitive dependencies, interposition, reuse, wrong versions and
+the effect of provider order on PLT and GOT calls. The [proofs](../verification/LinkReferenceDynamicHostProofs.lean)
 recover the selected host definition and the actual pointer, GOT word
 or PLT result after any supported history. Without a host the proof
 identifies the remaining obligations.

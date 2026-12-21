@@ -8,6 +8,7 @@ import tempfile
 
 from link_dynamic import damaged
 from link_dynamic_code import build
+from link_dynamic_host_scope import startup
 from link_dynamic_objects import compile_c, link
 from link_dynamic_scope import execute
 from link_libc import INTERP
@@ -214,7 +215,9 @@ def main():
         tools.append(("bald", args.bald.resolve()))
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         test(ref, tools)
-    print("Lean checked strong and weak host imports, preemption, collection, PLT and GOT callbacks and strict links")
+    with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+        startup(ref, tools)
+    print("Lean checked host imports, startup dependencies, preemption, collection, PLT and GOT callbacks and strict links")
 
 
 if __name__ == "__main__":
