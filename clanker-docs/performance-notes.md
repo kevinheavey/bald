@@ -1379,6 +1379,45 @@ Limiting the cache writer saves CPU at a cost in elapsed time under
 small thread budgets. Overlapping work elsewhere in the linker still
 contributes to total CPU time.
 
+### Local-only objects in incremental ELF links (Ryzen 9 7950X3D, 2026-12-21)
+
+The parse cache skipped loose files without global names. This also
+lost the placement record needed to prove an edit confined to a local
+section. When recording incremental links, keep files with a symbol
+table even if only the null entry is present. Use the same condition
+for lookup and recording. All existing fingerprint, output and patch
+validation still applies. Links without incremental recording keep
+the old filter.
+
+Added a small assembler object to each captured application link. Its
+retained read-only section contains one local symbol and an eight-byte
+value. Linked with `--incremental --stats`, changed that value, then
+timed two order-balanced pairs of further changes including restoring
+the original value. These are synthetic data edits in real links.
+Median milliseconds on warm ext4, against the 16-worker automatic
+cache prototype. All edited images matched the full-link control,
+including their build IDs. Each following unchanged link had to
+reuse the output without rewriting it.
+
+| Application | Parent | Completion |
+| --- | ---: | ---: |
+| Zed debug | 849 → 9.2 | 1,135 → 19.9 |
+| Bevy dylib | 1,151 → 42.6 | 1,511 → 53.5 |
+| Mold debug | 157 → 5.3 | 238 → 15.2 |
+| Mold with zlib output | 325 → 5.2 | 420 → 15.5 |
+| rustc-driver | 98 → 7.3 | 180 → 17.9 |
+
+The same edit with a hidden global already patched in both versions
+(about 5 ms on Mold and 7 ms on rustc-driver). Separate histories for
+the GNU and LLD drivers on x86-64, i386, AArch64, RV64 and big-endian
+PPC64 matched 308 clean links. They included data and relocation edits,
+growth, changed binding, garbage collection, stripping, compression,
+CREL and reversions. Only some histories could patch.
+
+Two more pairs on the version with the eight-worker ceiling gave
+871 → 9.7 ms on Zed and 157 → 5.4 ms on Mold for the parent. Including
+cache completion, the times were 1,165 → 19.8 ms and 241 → 15.4 ms.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
