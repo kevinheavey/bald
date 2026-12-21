@@ -7388,6 +7388,7 @@ dependencies = [
  "bald-input-types",
  "bald-iplt-table",
  "bald-layout-assign-state",
+ "bald-layout-emit-relocs",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
@@ -7395,7 +7396,6 @@ dependencies = [
  "bald-output-apply-util",
  "bald-output-eh-reloc",
  "bald-par",
- "bald-parallel-write",
  "bald-ppc64-toc-setup",
  "bald-rayon",
  "bald-reloc",
@@ -8861,9 +8861,10 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-emit-relocs"
-version = "15.0.0"
+version = "15.1.0"
 dependencies = [
  "anyhow",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-folded-sections",
  "bald-input-types",
@@ -8872,6 +8873,9 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-section-init",
  "bald-layout-types",
+ "bald-par",
+ "bald-parallel-write",
+ "bald-rayon",
  "rustc-hash",
 ]
 
@@ -9754,7 +9758,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-types"
-version = "16.0.0"
+version = "16.1.0"
 dependencies = [
  "bald-eh-frame-policy",
  "bald-eh-frame-rewrite",

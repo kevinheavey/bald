@@ -1,0 +1,206 @@
+use anyhow::{Context, Result};
+use bald_elf_abi::Rela;
+use bald_layout_types::{OutputRelocationPlan, OutputRelocationSection};
+use bald_par::{Par, ParIteratorExt};
+use bald_parallel_write::UninitVec;
+use rayon::prelude::*;
+use std::mem::MaybeUninit;
+use std::ops::Range;
+
+/// A cursor over the unwritten part of one file's contribution. Its only
+/// operations consume positions by writing the corresponding records.
+pub struct Records<'a>(&'a mut [MaybeUninit<Rela>]);
+
+impl Records<'_> {
+    #[inline]
+    pub fn push(&mut self, record: Rela) {
+        self.0.split_off_first_mut().expect("relocation fits its table").write(record);
+    }
+
+    /// Emit independent records concurrently. Inspect errors in record order.
+    pub fn independent(
+        &mut self,
+        par: &Par,
+        n: usize,
+        chunk: usize,
+        emit: impl Fn(Range<usize>, &mut Records<'_>) -> Result<()> + Sync,
+    ) -> Result<()> {
+        // Reborrow the prefix. Even a failed or unwound callback must leave
+        // the cursor unchanged until every part has been filled successfully.
+        let checks: Vec<_> = par
+            .chunks_mut(&mut self.0[..n], chunk)
+            .enumerate()
+            .map(|(i, part)| {
+                let start = i * chunk;
+                let mut dst = Records(part);
+                emit(start..start + dst.0.len(), &mut dst)?;
+                anyhow::ensure!(dst.0.is_empty(), "short relocation run");
+                Ok::<_, anyhow::Error>(())
+            })
+            .collect();
+        for check in checks {
+            check?;
+        }
+        let _ = self.0.split_off_mut(..n).unwrap();
+        Ok(())
+    }
+}
+
+/// Each file fills slices of the final output tables in input order.
+/// `count` sets the exact number of records per table for that file.
+/// `emit` must fill every slice. Short writes return an error and writing
+/// beyond a slice panics before the first out-of-range write.
+pub fn tables(
+    par: &Par,
+    plans: &[OutputRelocationPlan],
+    files: usize,
+    count: impl Fn(usize, &mut [usize]) -> Result<()> + Sync,
+    emit: impl Fn(&Par, usize, &mut [Records<'_>]) -> Result<()> + Sync,
+) -> Result<Vec<OutputRelocationSection>> {
+    let width = plans.len();
+    if width == 0 {
+        return Ok(Vec::new());
+    }
+    let slots = files.checked_mul(width).context("too many file and relocation table pairs")?;
+    let mut counts = vec![0; slots];
+    par.chunks_mut(&mut counts, width).enumerate().try_for_each(|(i, row)| count(i, row))?;
+    let mut tables = Vec::with_capacity(width);
+    for slot in 0..width {
+        let total = counts.iter().skip(slot).step_by(width).copied().try_fold(0, usize::checked_add);
+        tables.push(UninitVec::new(total.context("too many retained relocation records")?));
+    }
+    let mut rows: Vec<_> = (0..counts.len()).map(|_| Records(&mut [])).collect();
+    for (i, table) in tables.iter_mut().enumerate() {
+        let mut tail = table.slots_mut();
+        for (cursor, &n) in rows.iter_mut().zip(&counts).skip(i).step_by(width) {
+            *cursor = Records(tail.split_off_mut(..n).expect("contributions fit the relocation table"));
+        }
+        assert!(tail.is_empty());
+    }
+    drop(counts);
+    par.chunks_mut(&mut rows, width).enumerate().try_for_each_par(|par, (i, row)| {
+        emit(par, i, row)?;
+        anyhow::ensure!(row.iter().all(|cursor| cursor.0.is_empty()), "short relocation table");
+        Ok::<_, anyhow::Error>(())
+    })?;
+    Ok(plans
+        .iter()
+        .zip(tables)
+        .map(|(plan, table)| OutputRelocationSection {
+            section: plan.section,
+            target: plan.target,
+            // SAFETY: the disjoint ranges cover every slot of every table.
+            // The private cursors can advance only by writing a record or
+            // filling a checked run. Each row exhausted all its cursors.
+            entries: unsafe { table.assume_init() },
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tables;
+    use bald_elf_abi::Rela;
+    use bald_layout_merge_types::OutputSectionId;
+    use bald_layout_types::OutputRelocationPlan;
+    use bald_par::Par;
+
+    fn plan(section: usize, count: usize) -> OutputRelocationPlan {
+        let id = OutputSectionId::from_usize_unchecked;
+        OutputRelocationPlan { section: id(section), target: id(section + 2), count }
+    }
+
+    fn record(offset: u64) -> Rela {
+        Rela { r_offset: offset, r_info: 0, r_addend: 0 }
+    }
+
+    #[test]
+    fn each_file_emits_into_its_own_range_of_each_table() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        #[expect(clippy::disallowed_methods, reason = "root of the test pool")]
+        let result = Par::install(&pool, |par| {
+            tables(
+                par,
+                &[plan(0, 28), plan(1, 8)],
+                8,
+                |fi, row| {
+                    row[0] = fi;
+                    row[1] = 1;
+                    Ok(())
+                },
+                |par, fi, row| {
+                    row[1].push(record(fi as u64));
+                    row[0].independent(par, fi, 2, |range, out| {
+                        for index in range {
+                            out.push(record((fi * 100 + index) as u64));
+                        }
+                        Ok(())
+                    })
+                },
+            )
+        })
+        .unwrap();
+        let offsets = |i: usize| result[i].entries.iter().map(|r| r.r_offset).collect::<Vec<_>>();
+        assert_eq!(offsets(0), (0..8).flat_map(|fi| (0..fi).map(move |i| fi * 100 + i)).collect::<Vec<_>>());
+        assert_eq!(offsets(1), (0..8).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn oversized_tables_fail_before_writing() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+        #[expect(clippy::disallowed_methods, reason = "root of the test pool")]
+        Par::install(&pool, |par| {
+            let check = |files| {
+                tables(
+                    par,
+                    &[plan(0, 0), plan(1, 0)],
+                    files,
+                    |_, row| {
+                        row[0] = usize::MAX;
+                        Ok(())
+                    },
+                    |_, _, _| unreachable!(),
+                )
+                .err()
+                .unwrap()
+                .to_string()
+            };
+            assert_eq!(check(usize::MAX), "too many file and relocation table pairs");
+            assert_eq!(check(2), "too many retained relocation records");
+        });
+    }
+
+    #[test]
+    fn unsuccessful_runs_leave_the_range_unfilled() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        #[expect(clippy::disallowed_methods, reason = "root of the test pool")]
+        Par::install(&pool, |par| {
+            let result = tables(
+                par,
+                &[plan(0, 40)],
+                1,
+                |_, row| {
+                    row[0] = 40;
+                    Ok(())
+                },
+                |par, _, row| {
+                    let error = row[0]
+                        .independent(par, 40, 4, |range, out| {
+                            for i in range {
+                                if i == 5 || i == 17 {
+                                    anyhow::bail!("bad record {i}");
+                                }
+                                out.push(record(i as u64));
+                            }
+                            Ok(())
+                        })
+                        .unwrap_err();
+                    assert_eq!(error.to_string(), "bad record 5");
+                    assert!(row[0].independent(par, 40, 4, |_, _| Ok(())).is_err());
+                    Ok(())
+                },
+            );
+            assert_eq!(result.err().unwrap().to_string(), "short relocation table");
+        });
+    }
+}

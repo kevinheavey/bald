@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=6a57d151df70a935aedc3f9ce35df1f48880ed0c
+pin=270696155592dcd4935f65f1065fef8e1c74322e
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -214,10 +214,13 @@ binding() {
         --include bald_resolve_types --include bald_input_types --include bald_elf_types \
         --dest-file "$out/select.llbc" -- --locked -p bald-resolve-binding --lib --no-default-features
     extract select -checks
-    # NamePtr is an opaque identity. No read or conversion is modeled.
-    # The theorem quantifies over that identity and requires its preservation.
-    grep -Fxq 'axiom bald_global_name.NamePtr : Type' Select.lean
-    sed -i 's/^axiom bald_global_name.NamePtr : Type$/structure bald_global_name.NamePtr where\n  addr : Std.Usize/' Select.lean
+    # Charon resolves the NamePtr alias to BytePtr. The theorem preserves
+    # this opaque identity without reading or converting the pointer.
+    if ! grep -Fxq 'axiom bald_global_name.BytePtr : Type' Select.lean; then
+        echo "Expected an opaque bald_global_name.BytePtr in Select.lean" >&2
+        return 1
+    fi
+    sed -i 's/^axiom bald_global_name\.BytePtr : Type$/structure bald_global_name.BytePtr where\n  addr : Std.Usize/' Select.lean
     refines Select LinkBinding ordinary
 }
 
@@ -713,7 +716,7 @@ cli() {
     local name
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
-    local -a rust=(CliScan ElfMode CliWords CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish CliTrie
+    local -a rust=(CliScan ElfMode CliWords CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliTrie
         CliGnu/{Types,FunsExternal,Funs}
         CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
         CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
@@ -807,7 +810,8 @@ cli() {
         --start-from crate::ArgumentCursor::split --start-from crate::ArgumentCursor::split_expanded \
         --start-from crate::canonical_parts --start-from crate::scan::parsed_long_alias
     translate cli_head args-parser --no-code-duplication --start-from crate::next_option
-    translate cli_inputs args-state --no-code-duplication --include bald_args_common \
+    translate cli_inputs args-state --include bald_args_common \
+        --start-from bald_args_common::finish_library_search \
         --opaque bald_args_common::InputKind --include bald_args_brackets --include 'core::option::*::or' \
         --start-from bald_args_common::MultipleDefinitions::set_long_option \
         --start-from bald_args_common::MultipleDefinitions::allow_from_z \
@@ -847,16 +851,6 @@ cli() {
         --start-from crate::ResolvedPolicy::no_undefined --dest-file "$out/cli_unresolved.llbc" \
         -- --locked -p bald-args-unresolved --lib --no-default-features
     extract cli_unresolved -impl-namespace
-    # The borrowed filename inside a mutable slice needs nested borrows.
-    # Quantify over the input kind instead. Keep the record and loop body
-    # from the checkout and check the conversion to parser records in Lean.
-    sed -n -e "/^pub struct Input<'arg> {$/,/^}$/p" \
-        -e '/^pub fn finish_library_search(/,/^}$/p' "$root/crates/bald-args-common/src/lib.rs" |
-        sed -e "s/^pub struct Input<'arg>/pub struct Input<K>/" \
-            -e "s/^    pub kind: InputKind<'arg>,/    pub kind: K,/" \
-            -e "s/^pub fn finish_library_search(inputs: \&mut \[Input<'_>\]/pub fn finish_library_search<K>(inputs: \&mut [Input<K>]/" \
-            >cli_finish.rs
-    standalone cli_finish
     translate cli_table response-bytes --no-code-duplication --include core::mem::take \
         --start-from crate::quoting::windows_step --start-from crate::quoting::WindowsWriter::byte \
         --start-from crate::quoting::WindowsWriter::close --start-from crate::quoting::posix_byte \

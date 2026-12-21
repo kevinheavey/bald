@@ -25,7 +25,7 @@ run_cmd do
       ``CliArchive.Extracted.increment, ``CliArchive.Extracted.decrement, ``CliArchive.Extracted.allocate,
       ``CliArchive.Extracted.override, ``CliArchive.Extracted.lazyOperand, ``CliArchive.Extracted.stamp,
       ``CliArchive.Extracted.transition, ``CliArchive.Extracted.fromStart, ``CliArchive.Extracted.report,
-      ``CliFinish.Extracted.finish, ``CliFinish.Extracted.records, ``CliFinish.Extracted.capture,
+      ``CliFinish.Extracted.finish, ``CliFinish.Extracted.capture,
       ``CliFinish.Extracted.afterPrefix, ``CliFinish.Extracted.prepare,
       ``CliMultiple.gnu, ``CliMultiple.sticky, ``CliMultiple.Extracted.decision,
       ``CliDriver.darwin_only_ld, ``CliDriver.owned, ``CliDriver.stop, ``CliDriver.first_elf,

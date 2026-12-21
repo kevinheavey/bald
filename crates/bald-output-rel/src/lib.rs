@@ -91,6 +91,7 @@ fn layout_payload(
     outsecs: &[OutputSection],
     plan: &mut RelPlan,
     arch: Arch,
+    lld: bool,
     stack_note: bool,
     crel: &[Vec<u8>],
 ) -> Result<PayloadLayout> {
@@ -103,12 +104,14 @@ fn layout_payload(
         );
     }
     let mut offset = ehdr_size(arch);
+    let word = arch.word_size();
     let mut sections = Vec::with_capacity(plan.n_content);
     for section in outsecs {
         if section.is_nobits() {
             sections.push(offset);
         } else {
-            offset = align_up(offset, section.align, "relocatable section")?;
+            let align = bald_output_rel_compress::file_alignment(section.align, word, lld);
+            offset = align_up(offset, align, "relocatable section")?;
             sections.push(offset);
             offset = add(offset, section.size, "relocatable section layout")?;
         }
@@ -162,12 +165,13 @@ fn layout_output(
     outsecs: &[OutputSection],
     plan: &mut RelPlan,
     arch: Arch,
+    lld: bool,
     stack_note: bool,
     crel: Vec<Vec<u8>>,
 ) -> Result<OutputLayout> {
     let needs_extended_indices = plan.sym_xindex.is_some();
     let names = build_section_names(outsecs, &plan.out_relas, arch, needs_extended_indices, &crel)?;
-    let payload = layout_payload(outsecs, plan, arch, stack_note, &crel)?;
+    let payload = layout_payload(outsecs, plan, arch, lld, stack_note, &crel)?;
 
     let symbol_offset = align_up(payload.end, 8, "symbol table")?;
     let symbol_size = byte_size(plan.syms.len(), sym_size(arch), "symbol table")?;
@@ -716,7 +720,7 @@ pub fn write<'link>(
     } else {
         Vec::new()
     };
-    let layout = layout_output(&bin.outsecs.secs, &mut plan, arch, output.stack_note, crel)?;
+    let layout = layout_output(&bin.outsecs.secs, &mut plan, arch, options.lld, output.stack_note, crel)?;
     let recorder = output.compress.is_none().then_some(output.cache);
     let (data, compress, note_offsets) = (output.script_data, output.compress, output.note_offsets);
     let cached = output.compression_reuse && compress.is_none() && output.cache.read().loaded().is_some();
@@ -945,8 +949,11 @@ mod tests {
 
     #[test]
     fn alignment_rejects_invalid_and_overflowing_layouts() {
-        let invalid = align_up(4, 3, "test").unwrap_err();
-        assert!(invalid.to_string().contains("power of two"), "{invalid}");
+        for alignment in [3, 24] {
+            let align = bald_output_rel_compress::file_alignment(alignment, 8, false);
+            let invalid = align_up(4, align, "test").unwrap_err();
+            assert!(invalid.to_string().contains("power of two"), "{invalid}");
+        }
 
         let overflow = align_up(u64::MAX, 8, "test").unwrap_err();
         assert!(overflow.to_string().contains("overflows u64"), "{overflow}");

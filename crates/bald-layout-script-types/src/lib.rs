@@ -579,8 +579,7 @@ impl EhFrames {
         // Every AArch64 and ARM object labels its .eh_frame with a `$d`
         // mapping symbol, so a scan per label is quadratic in a large link.
         let at = self.frags.partition_point(|f| (f.section, u64::from(f.in_off)) < (section, offset));
-        // Exact record starts retain the existing lookup. An interior label
-        // belongs to the preceding record, not to the next record's header.
+        // An interior label belongs to the preceding record. Exact starts use the next record.
         if offset != 0
             && let Some(previous) = at.checked_sub(1).map(|index| &self.frags[index])
             && previous.section == section
@@ -603,14 +602,15 @@ impl EhFrames {
     pub fn output_len(&self, frag: &Frag) -> u64 {
         self.rewrite_record(frag.out_off).map_or(u64::from(frag.len), |r| r.bytes.len() as u64)
     }
-    pub fn relocation_offset(&self, section: bald_input_types::InputSectionId, offset: u64) -> Option<u64> {
+    pub fn relocation_offset(&self, section: InputSectionId, offset: u64) -> Option<u64> {
         let end = self.frags.partition_point(|f| (f.section, u64::from(f.in_off)) <= (section, offset));
-        let f = self.frags.get(end.checked_sub(1)?)?;
-        (f.section == section && offset - u64::from(f.in_off) < u64::from(f.len)).then(|| {
-            let input = offset - u64::from(f.in_off);
-            self.base
-                + f.out_off
-                + self.rewrite_record(f.out_off).map_or(input, |record| record.offset(input as usize) as u64)
+        self.relocation_in(self.frags.get(end.checked_sub(1)?)?, section, offset)
+    }
+    /// Map an input position if the candidate record contains it.
+    pub fn relocation_in(&self, f: &Frag, section: InputSectionId, offset: u64) -> Option<u64> {
+        let input = offset.checked_sub(u64::from(f.in_off))?;
+        (f.section == section && input < u64::from(f.len)).then(|| {
+            self.base + f.out_off + self.rewrite_record(f.out_off).map_or(input, |r| r.offset(input as usize) as u64)
         })
     }
 }
