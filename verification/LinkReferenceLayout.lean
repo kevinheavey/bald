@@ -12,7 +12,9 @@ namespace LinkReference
 open LinkObjects LinkPlan Packing
 
 @[inline] def batches (j : Job) := runs (design j).groups
-@[inline] def phCount (j : Job) := (batches j).length + j.propertyCount + 2
+@[inline] def noteCount (j : Job) :=
+  if j.options.script.isSome then 0 else ((design j).groups.filter (·.first.note)).length
+@[inline] def phCount (j : Job) := (batches j).length + j.propertyCount + noteCount j + 2
 @[inline] def noteStart (j : Job) := 64 + 56 * phCount j
 @[inline] def headerEnd (j : Job) := noteStart j + j.propertyBytes.length
 @[inline] def beginAt (j : Job) := up (headerEnd j)

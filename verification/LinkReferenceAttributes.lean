@@ -11,6 +11,7 @@ variable {r : Request} {j : Job} {p : Part} {idx : Nat} {b : ByteArray} {f : Fil
 
 structure Attributes (p : Part) (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) : Prop where
   retain : p.block.retain = retainedFlag s
+  note : p.note = (s.kind == 7)
   order : p.block.linkOrder = orderedOwner idx s
   flags : flagsOk .reference b f s
   stride : p.stride = s.stride
@@ -33,7 +34,7 @@ theorem attributes {inputs} (src : Origin inputs p idx b f s) : Attributes p idx
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
   obtain ⟨first,last⟩ := (Bool.and_eq_true _ _).mp (checked types)
-  refine ⟨rfl,rfl,((Bool.and_eq_true _ _).mp first).2,rfl,rfl,?_,markers⟩
+  refine ⟨rfl,rfl,rfl,((Bool.and_eq_true _ _).mp first).2,rfl,rfl,?_,markers⟩
   intro frame
   change isUnwind name = true at frame
   simpa only [frame,Bool.not_true,Bool.false_or] using last
@@ -49,7 +50,8 @@ theorem retained_root (ok : prepare r = .ok j) {ms} (archive : r.members = .ok m
     (slot : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok f)
     (selectedFile : some idx ∈ (select j.source.input).map Object.fileSlot)
     (sec : s ∈ f.sections.toList) (nonempty : 0 < s.size) (alloc : s.flags &&& 2 ≠ 0)
-    (included : excluded s = false) (flag : retainedFlag s) :
+    (included : excluded s = false) (flag : retainedFlag s)
+    (payload : s.kind ≠ 7 ∨ s.flags ≠ 2 ∨ specialNote b f s = false) :
     ∃ p, Origin (r.regular ++ ms) p idx b f s ∧ p.block ∈ j.source.blocks ∧
       (p ∈ j.parts ↔ p.block.object ∈ select j.source.input ∧ p.block.id ∉ discarded j.source.input ∧
         p.block.id ∉ j.source.excluded) := by
@@ -60,12 +62,6 @@ theorem retained_root (ok : prepare r = .ok j) {ms} (archive : r.members = .ok m
   obtain ⟨_,decoded,complete⟩ := (parse_origin source).2.1 idx b slot
   rw [read] at decoded
   cases decoded
-  have payload : s.kind ≠ 7 ∨ s.flags ≠ 2 := by
-    by_cases ty : s.kind = 7
-    · refine .inr fun eq => ?_
-      rw [retainedFlag,eq,ty] at flag
-      contradiction
-    exact .inl ty
   obtain ⟨p,src,block,retained⟩ := complete selectedFile s sec nonempty alloc included payload
   have marked : p.block.retain := by rwa [(attributes src).retain]
   refine ⟨p,src,block,?_⟩
@@ -93,7 +89,8 @@ theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok 
     ∃ p, Origin (r.regular ++ ms) p idx b f s ∧ p.block ∈ j.source.blocks ∧
       (p ∈ j.parts ↔ p.block.object ∈ select j.source.input ∧ p.block.id ∉ discarded j.source.input ∧
         p.block.id ∉ j.source.excluded) :=
-  retained_root ok archive slot read selectedFile sec nonempty alloc included ((Bool.or_eq_true _ _).mpr (.inl (bne_iff_ne.mpr flag)))
+  retained_root ok archive slot read selectedFile sec nonempty alloc included
+    (by simp [retainedFlag,flag]) (.inr (.inl (by intro eq; rw [eq] at flag; contradiction)))
 
 theorem merge_bytes_of_load (ok : prepare r = .ok j) {out : ByteArray} {l : Layout}
     (read : ∀ a ∈ sites j.source (oracle j.source.input),

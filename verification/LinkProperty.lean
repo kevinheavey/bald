@@ -19,7 +19,7 @@ def kinds := [feature1,needed2,isaNeeded,used2,isaUsed]
 /-- rustc emits a non-allocated property note on the ELF metadata
 members of an rlib. Other non-allocated notes carry no load contract. -/
 def note (s : Section) (label : List Nat) :=
-  s.kind == 7 && (s.flags &&& 2 != 0 || label == name)
+  s.kind == 7 && label == name
 
 /-- Check lengths before reading any descriptor or iterating over it.
 This path currently understands the five x86 uint32 properties. -/

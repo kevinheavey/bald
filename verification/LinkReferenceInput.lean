@@ -43,6 +43,8 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
     if name == LinkProperty.name then need (s.kind == 7) "invalid GNU property section"
     if LinkProperty.note s name then
       let _ ← LinkProperty.read b f strings
+    else if name == LinkNote.buildId && s.flags &&& 2 != 0 then
+      need (LinkNote.previousId b f s) "invalid input build ID"
     else if !excluded s && s.flags &&& 2 != 0 && (s.size > 0 || emptyAnchor b strings f s) then
       let a := number b (atHeader+48) 8
       need (ordinarySection rs name s.flags s.kind (number b 18 2) ||

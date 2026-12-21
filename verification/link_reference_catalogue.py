@@ -47,7 +47,7 @@ def check_catalogue(ref, producers):
     """)
     got = assemble("catalogue-got", """
         .globl pointer
-        pointer: mov result@GOTPCREL(%rip),%rax; ret
+        pointer: pushq result@GOTPCREL(%rip); pop %rax; ret
         .data
         .globl result
         result: .long 42
@@ -76,7 +76,7 @@ def check_catalogue(ref, producers):
         run("ar", mode, both, tls, ifunc, got, answer)
         # Either profile must work with the unused member of the other kind.
         for selected, dormant in [("pointer", "current"), ("current", "pointer")]:
-            args = ["--no-relax", caller, both] if selected == "pointer" else ["-u", selected, start, both]
+            args = [caller, both] if selected == "pointer" else ["-u", selected, start, both]
             for _, out in images(ref, producers, f"feature-{name}-{selected}", args, 42):
                 table = symbols(out)
                 require(selected in table and dormant not in table, out)

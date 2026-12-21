@@ -332,6 +332,28 @@ out-of-file members, duplicate membership and missing `SHF_GROUP` bits
 are errors. [Tests](../verification/link_reference_groups.py) exercise
 both orders, GNU and thin archives, GC and a relocation from a sibling.
 
+## Allocated ELF notes
+
+On x86-64 a regular object or extracted archive member can supply
+read-only, four-byte-aligned `SHT_NOTE` sections named `.note` or
+`.note.*`, including `.note.ABI-tag`. [The reader](../verification/LinkNote.lean)
+checks the record lengths, owner terminators and padding extents.
+[The proofs](../verification/LinkReferenceNoteProofs.lean) follow the
+records through selection and section GC to a packed `SHT_NOTE` section,
+a `PT_NOTE` view and its load segment. A valid `.note.gnu.build-id` from
+a partial link identifies that earlier file and is dropped. GNU property
+notes use the separate merge rules below.
+
+[The audit](../verification/LinkReferenceNoteAudit.lean) accepts a
+`PT_NOTE` spanning several sections. It locates each payload only at a
+record boundary, checks the read-only mapping and prevents two groups
+from claiming the same bytes. With a directory it checks the named
+sections too. [Tests](../verification/link_reference_notes.py) include
+coalescing, lazy selection, mixed property and ABI notes, a partial
+link, corrupted records and images with the section directory removed.
+Ordinary notes with relocations or script-controlled placement are
+outside this profile.
+
 ## GNU x86 properties
 
 The [reader](../verification/LinkProperty.lean) accepts a
@@ -2814,7 +2836,7 @@ object definitions, absolute definitions,
 global `STT_OBJECT` and `STT_COMMON` tentative definitions,
 [ordinary and COMDAT groups](#elf-section-groups), GNU section retention,
 [excluded sections](#excluded-sections), [link-order metadata](#link-order-metadata),
-[GNU x86 properties](#gnu-x86-properties),
+[allocated notes](#allocated-elf-notes), [GNU x86 properties](#gnu-x86-properties),
 optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,
 PC64, 32, 32S, SIZE32 and SIZE64. It accepts NONE in ordinary

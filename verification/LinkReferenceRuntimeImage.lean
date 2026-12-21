@@ -52,9 +52,10 @@ def tables (j : Job) (ts : List Tls.Slot) (os : List Packing.OutputSection)
 def place (j : Job) (files : List ByteArray) : ResultOf Image := do
   let (frames,parts) := j.parts.partition (·.block.unwind)
   let (tls,ordinary) := parts.partition (fun p => isTls p.flags)
-  let groups := Packing.runs (Packing.ordinary ordinary)
+  let sections := Packing.ordinary ordinary
+  let groups := Packing.runs sections
   let reserved := (if tls.isEmpty then 2 else 4) + (if frames.isEmpty then 0 else 2)
-  let off := 64 + 56*(groups.length + reserved + j.propertyCount)
+  let off := 64 + 56*(groups.length + reserved + j.propertyCount + (sections.filter (·.first.note)).length)
   let body := up (off + j.propertyBytes.length)
   let ts := Tls.template body tls
   let h := Tls.header ts
@@ -79,7 +80,7 @@ def place (j : Job) (files : List ByteArray) : ResultOf Image := do
   let count := t.allocated.length+4
   let ph : List Program := [Program.linear ⟨1,0,origin,body,body⟩ 4 page] ++
     h.toList.flatMap Tls.programs ++ normal.map (fun s => s.program) ++
-    extra.programs ++ [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes off
+    extra.programs ++ [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes off ++ notePrograms os
   let hdr := elfHeader t.osabi (target l j.start) ph.length t.shoff count
   let cells := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
   let dir : Directory := ⟨body,limit,t.shoff,count,hdr ++ cells ++ literalCells off j.propertyBytes,extra.cells ++ t.cells⟩

@@ -7,10 +7,10 @@ of output sections independently of the map's iteration order. -/
 namespace LinkReference.Packing.Buckets
 open LinkObjects Std
 
-abbrev Key := List Nat × Nat × Bool
+abbrev Key := List Nat × Nat × Bool × Bool
 abbrev Table := HashMap Key (List Part)
 
-def key (p : Part) : Key := (LinkArrays.canonical p.name,p.flags &&& outputMask,p.zeroFill)
+def key (p : Part) : Key := (LinkArrays.canonical p.name,p.flags &&& outputMask,p.zeroFill,p.note)
 
 private theorem matches_key (p q : Part) :
     joins p q = (packable p && packable q && key p == key q) := by

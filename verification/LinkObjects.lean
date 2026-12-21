@@ -5,6 +5,7 @@ import LinkScriptCommon
 import LinkCfi
 import LinkArrays
 import LinkProperty
+import LinkNote
 
 /-! Static ELF64. Names are length-sensitive base-257 numbers, with no
 hashing. Local labels can locate an input section even when its weak
@@ -42,6 +43,7 @@ structure Part where
   stride : Nat
   /-- Input offsets and raw ELF codes of the GOT fields. -/
   got : List (Nat × Nat)
+  note : Bool
 
 def shnAbs := 0xfff1
 def shnCommon := 0xfff2
@@ -453,7 +455,7 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
 def isUnwind (name : List Nat) := name == ".eh_frame".toList.map Char.toNat
 
 def retainedFlag (sec : Section) :=
-  sec.flags &&& 0x200000 != 0 || LinkArrays.isArray sec.kind
+  sec.flags &&& 0x200000 != 0 || LinkArrays.isArray sec.kind || sec.kind == 7
 
 /-- Preserve SHF_X86_64_LARGE in the ELF directory. It is a code model
 attribute, never a load permission. -/
@@ -513,9 +515,17 @@ def emptyAnchor (b : ByteArray) (strings : Section) (f : FileInfo) (sec : Sectio
 Keep symbol and archive metadata available for resolution diagnostics. -/
 def excluded (sec : Section) := sec.flags &&& 0x80000000 != 0
 
+/-- Properties are merged over selected files. Input build IDs are
+consumed without being copied to the output. -/
+def specialNote (b : ByteArray) (f : FileInfo) (sec : Section) :=
+  f.sections[number b 62 2]?.any fun strings =>
+    (nameAt b strings (number b (number b 40 8 + 64*sec.index) 4)).toOption.any fun n =>
+      n == LinkProperty.name || n == LinkNote.buildId
+
 def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (md : Metadata) (sec : Section) : ResultOf (Option (Part × List SizeSite)) := do
-  if sec.flags &&& 2 == 0 || (mode != .certificate && (excluded sec || (sec.kind == 7 && sec.flags == 2))) ||
+  if sec.flags &&& 2 == 0 || (mode != .certificate && (excluded sec ||
+      (sec.kind == 7 && sec.flags == 2 && specialNote b f sec))) ||
       (sec.size == 0 &&
       !((mode == .reference || mode == .pic) && emptyAnchor b md.strings f sec)) then return none
   let off := number b 40 8 + sec.index*64
@@ -524,6 +534,8 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     need (sec.flags == 2 && sec.kind == 1) "invalid unwind section"
     return none
   need ((sec.kind == 1 || (mode != .certificate && sec.kind == 8) ||
+    (mode != .certificate && sec.kind == 7 && LinkNote.family name &&
+      LinkNote.valid b sec && (tablesFor f sec).isEmpty) ||
     ((mode == .runtime || mode == .pic) && sec.kind == Cfi.x86Unwind && isUnwind name) ||
     (mode != .certificate && LinkArrays.valid name sec.kind sec.flags sec.size sec.stride (number b (off+48) 8))) &&
     (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind) &&
@@ -536,7 +548,7 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   let got := if mode == .pic then gotRows b f sec else []
   return some (⟨⟨md.object,id,sites,retainedFlag sec,isUnwind name,markers,orderedOwner idx sec⟩,
     sec.size,sec.flags,sec.kind == 8,name,
-    if LinkArrays.isArray sec.kind then 8 else number b (off+48) 8,labels,sec.stride,got⟩,extra)
+    if LinkArrays.isArray sec.kind then 8 else number b (off+48) 8,labels,sec.stride,got,sec.kind == 7⟩,extra)
 
 def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) :
     ResultOf (UnitFile × List SizeSite) := do
@@ -657,7 +669,7 @@ index keeps these IDs distinct from input sections and absolute bases. -/
 def commonPart (opt : LinkOptions) (c : Common) : Part :=
   let label : Symbol := ⟨c.name,shnCommon,17,0,0,c.size⟩
   ⟨⟨opt.command,c.defn.sectionId,[],false,false,[],none⟩,c.size,3,true,
-    ".bss".toList.map Char.toNat,c.alignment,[label],0,[]⟩
+    ".bss".toList.map Char.toNat,c.alignment,[label],0,[],false⟩
 
 structure Job where
   source : Source

@@ -96,7 +96,7 @@ theorem disjoint (n : Nat) (ps : List Part) (ds : List Nat) :
 /-- An output description is nonempty. A script can rename it and
 request an address. No permission union or NOBITS conversion is allowed. -/
 def alike (p q : Part) : Bool :=
-  p.flags &&& outputMask == q.flags &&& outputMask && p.zeroFill == q.zeroFill
+  p.flags &&& outputMask == q.flags &&& outputMask && (p.zeroFill == q.zeroFill && p.note == q.note)
 
 structure Group where
   first : Part
@@ -154,13 +154,20 @@ theorem Group.alignment {g : Group} {p : Part} (mem : p ∈ g.parts) :
     · exact Nat.le_max_left ..
     · exact Nat.le_trans (ih tail) (Nat.le_max_right ..)
 
+theorem Group.note_eq {g : Group} {p : Part} (m : p ∈ g.parts) : g.first.note = p.note := by
+  rcases List.mem_cons.mp m with rfl | tail
+  · rfl
+  have h := g.compatible p tail
+  simp only [alike,Bool.and_eq_true,beq_iff_eq] at h
+  exact h.2.2
+
 theorem Group.attributes {g : Group} {p : Part} (m : p ∈ g.parts) :
     g.first.flags &&& outputMask = p.flags &&& outputMask ∧ g.zero = p.zeroFill ∧ g.perm = partPermissions p := by
   rcases List.mem_cons.mp m with rfl | tail
   · exact ⟨rfl,rfl,rfl⟩
   have h := g.compatible p tail
   simp only [alike,Bool.and_eq_true,beq_iff_eq] at h
-  refine ⟨h.1,h.2,?_⟩
+  refine ⟨h.1,h.2.1,?_⟩
   have eq (k : Nat) (hk : outputMask &&& k = k) : g.first.flags &&& k = p.flags &&& k := by
     simpa only [Nat.and_assoc,hk] using congrArg (· &&& k) h.1
   unfold Group.perm partPermissions

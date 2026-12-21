@@ -29,7 +29,7 @@ theorem packed_section (ok : prepare r = .ok j) (image : Executable j b)
     let h := OutputTables.allocatedHeader (linkedRow (outputs j) 0 s.output)
     let base := atId (layout j) s.part.block.id
     readHeader b (outputTables j).decoded i = .ok (h.name,h.sectionAt i,h.addr,h.alignment) ∧
-    h.kind = (if s.part.zeroFill then 8 else LinkArrays.code s.output.row.array) ∧
+    h.kind = (if s.part.note then 7 else if s.part.zeroFill then 8 else LinkArrays.code s.output.row.array) ∧
     h.flags = s.part.flags &&& outputMask ∧
     max 1 s.part.alignment ≤ h.alignment ∧ h.addr % h.alignment = 0 ∧
     h.addr ≤ base.address ∧ base.address + s.part.size ≤ h.addr + h.size ∧
@@ -43,7 +43,7 @@ theorem packed_section (ok : prepare r = .ok j) (image : Executable j b)
   rw [address image.2.placed m]
   refine ⟨read_header ok image (allocated_row pos),?_,flags,Group.alignment (slot_member m),
     (begins sec).2,lo,?_,?_⟩
-  · simp only [h,OutputTables.allocatedHeader,linkedRow,OutputSection.row,zero,Bool.false_eq_true,ite_false]
+  · simp only [h,OutputTables.allocatedHeader,linkedRow,OutputSection.row,zero,Group.note_eq (slot_member m)]
   · change s.piece.stop ≤ s.output.placed.addr + (s.output.placed.stop-s.output.placed.addr)
     rw [Placed.stop,Nat.add_sub_of_le (advances ..)]
     exact hi

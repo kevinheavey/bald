@@ -17,6 +17,7 @@ from link_reference_slots import (
     eager_symbols, packed_symbols, single_globals,
 )
 from link_reference_static import check_static
+from link_reference_notes import check_notes
 from link_reference_catalogue import check_catalogue
 from link_reference_bsd import check_bsd
 from link_reference_link_order import check_link_order
@@ -1825,6 +1826,7 @@ def main():
                 os.environ["BALD_CACHE"] = "0"
             check(ref, producers)
             check_static(ref, producers)
+            check_notes(ref, producers)
             check_catalogue(ref, producers)
             check_bsd(ref, producers)
             check_link_order(ref, producers)

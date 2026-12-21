@@ -1,0 +1,74 @@
+import LinkReferencePropertyAudit
+
+/-! A PT_NOTE can span several output sections. Locate contributions
+only at record boundaries in mapped, read-only note segments. A stripped
+audit never needs to consult the section directory. -/
+namespace LinkReference.NoteAudit
+open LinkObjects Relr.Elf Relr.Elf.Objects Relr.Mapping Packing
+
+structure Start where
+  pos : Nat
+  addr : Nat
+  stop : Nat
+
+def mapped (b : ByteArray) (p : Program) :=
+  let s := p.segment
+  p.flags == 4 && p.align == 4 && s.filesz == s.memsz &&
+    s.offset % 4 == 0 && s.vaddr % 4 == 0 &&
+    mapRange (segments b) b.size s.vaddr s.filesz == some s.offset &&
+    (loads b).any fun h => h.segment.kind == 1 && h.flags == 4 &&
+      h.segment.vaddr ≤ s.vaddr && s.vaddr+s.filesz ≤ h.segment.vaddr+h.segment.filesz
+
+def starts (b : ByteArray) (p : Program) : ResultOf (List Start) := do
+  let s := p.segment
+  if s.kind != 4 || p.align != 4 then return []
+  need (mapped b p) "invalid read-only PT_NOTE mapping"
+  let stop := s.offset+s.filesz
+  let mut pos := s.offset
+  let mut rows := []
+  for _ in [:s.filesz/12] do
+    if pos == stop then break
+    need (LinkNote.record b pos stop) "malformed PT_NOTE record"
+    rows := ⟨pos,s.vaddr+(pos-s.offset),stop⟩ :: rows
+    pos := LinkNote.next b pos
+  need (pos == stop) "truncated PT_NOTE record"
+  return rows.reverse
+
+def directory (b : ByteArray) (f : FileInfo) (g : Group) (size : Nat) : ResultOf (Nat × Nat) := do
+  let some strings := f.sections[number b 62 2]? | throw "missing note section names"
+  need (strings.kind == 3 && strings.start+strings.size ≤ b.size) "invalid note section names"
+  let off := fun i => number b 40 8 + 64*i
+  let matchesName ← f.sections.toList.filterM fun s => do
+    return (← nameAt b strings (number b (off s.index) 4)) == g.name
+  let [s] := matchesName | throw "missing or duplicate note section"
+  need (LinkNote.valid b s && s.size == size) "invalid note section"
+  return (s.start,number b (off s.index+16) 8)
+
+def contents (g : Group) :=
+  g.parts.flatMap fun p => p.block.sites.map (·.addend.toNat)
+
+/-- A row can identify at most one input range. Never use the same copy
+of a repeated note to account for two different groups. -/
+def hints (j : Job) (b : ByteArray) (stripped : Bool) : ResultOf Hints.Addresses := do
+  let groups := ordinary (j.parts.filter (·.note))
+  if groups.isEmpty then return []
+  need (Stripped.bounded b) "invalid program table extent"
+  let rows := (← (loads b).mapM (starts b)).flatten
+  let info ← if stripped then pure none else some <$> readInfoAs 8 2 b
+  let mut used := []
+  let mut anchors := []
+  for (g,data) in (groups.map fun g => (g,contents g)).mergeSort (fun a b => b.2.length ≤ a.2.length) do
+    let size := data.length
+    let expected ← info.mapM fun f => directory b f g size
+    let some x := rows.find? (fun r =>
+      expected.all (· == (r.pos,r.addr)) && r.pos+size ≤ r.stop &&
+      used.all (fun (lo,hi) => hi ≤ r.pos || r.pos+size ≤ lo) &&
+      data.zipIdx.all (fun (v,i) => bytes b (r.pos+i) == v)) | throw "missing mapped note"
+    used := (x.pos,x.pos+size) :: used
+    let mut addr := x.addr
+    for p in g.parts do
+      anchors := (p.block.id,addr) :: anchors
+      addr := addr+p.size
+  return anchors
+
+end LinkReference.NoteAudit

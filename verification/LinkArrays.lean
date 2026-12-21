@@ -62,7 +62,7 @@ theorem clean (name : List Nat) : ∀ n ∈ rename name, 0 ∉ n := by
   cases k <;> decide
 
 def initialized (kind : Nat) : Prop :=
-  kind = 1 ∨ kind = 14 ∨ kind = 15 ∨ kind = 16
+  kind = 1 ∨ kind = 7 ∨ kind = 14 ∨ kind = 15 ∨ kind = 16
 
 /-- The array must have its own ELF kind and contain whole ELF64
 pointers. ELF producers use either 0 or 8 for sh_entsize. -/
