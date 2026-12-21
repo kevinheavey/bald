@@ -41,7 +41,7 @@ private theorem invokes {values : List Nat} {i : Nat} (ok : observe g = .ok valu
 /-- The layouts, PLT indices and prior histories need not agree. For
 each input call the decoded requests dispatch to the same address in
 the common model of library biases. -/
-theorem sameTarget (a : Agreement j b) {i : Nat} (row : j.calls[i]? = some r) :
+theorem sameTarget (a : Agreement j b observe) {i : Nat} (row : j.calls[i]? = some r) :
     ∃ v, Invokes a.left r v ∧ Invokes a.right r v := by
   have ok := a.lean
   unfold observe at ok

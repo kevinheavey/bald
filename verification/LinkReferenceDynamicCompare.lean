@@ -68,25 +68,28 @@ def observe (g : Group j b) : Except String (List Nat) := do
   let base ← caller j g.main
   j.calls.mapM (target g base)
 
-structure Agreement (j : Job) (other : ByteArray) where
+abbrev Reader (j : Job) := {b : ByteArray} → Group j b → Except String (List Nat)
+
+structure Agreement (j : Job) (other : ByteArray) (read : Reader j) where
   reference : ByteArray
   fresh : link j = .ok reference
   left : Group j reference
   right : Group j other
   values : List Nat
-  lean : observe left = .ok values
-  alternate : observe right = .ok values
+  lean : read left = .ok values
+  alternate : read right = .ok values
 
-def comparePlt (j : Job) (other : ByteArray) : Except String (Agreement j other) := do
+def compareWith (j : Job) (other : ByteArray) (read : Reader j) :
+    Except String (Agreement j other read) := do
   match h : link j with
   | .error e => throw e
   | .ok b =>
     let left ← Lazy.verify (j.root b) j.libraries policy
     let right ← Lazy.verify (j.root other) j.libraries policy
-    match l : observe left, r : observe right with
+    match l : read left, r : read right with
     | .error e,_ | _,.error e => throw e
     | .ok xs,.ok ys =>
       if eq : xs = ys then return ⟨b,h,left,right,xs,l,eq.symm ▸ r⟩
-      throw "different resolved call targets"
+      throw "dynamic observations differ"
 
 end LinkReference.Dynamic.Compare

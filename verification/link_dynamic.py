@@ -73,6 +73,9 @@ print(c.c_long.in_dll(lib, 'quantity').value)""", "123456789 0\n123456790")
         tools.append((bald, "bald.so"))
     for tool, out in tools:
         run(tool, "-o", out, "-shared", "-soname", "many.so", "many.o")
+        run(ref, "--compare-data", out, "-shared", "-soname", "many.so", "many.o")
+        damaged(ref, out, ["-shared", "-soname", "many.so", "many.o"], ".data", 0,
+                "dynamic observations differ", "--compare-data")
         observe(out, "print(c.c_long.in_dll(lib,'left').value, c.c_long.in_dll(lib,'right').value, lib.answer())",
                 "-4 64 71")
     hidden = assemble("private", ".data\n.globl item\n.hidden item\nitem: .quad 1")
@@ -117,6 +120,7 @@ print(dlvsym(lib._handle, b'refs', b'API_1') == c.addressof(a),
       dlvsym(lib._handle, b'refs', b'API_2') is None)"""
     flags = ["-shared", "-soname", "librefs.so", "--version", "API_1", "refs.o"]
     libs = ["liba.so", "libb.so"]
+    Path("api.map").write_text("API_1 { global: refs; };\n")
     for i, order in enumerate([libs, libs[::-1]]):
         out = f"refs{i}.so"
         run(ref, "-o", out, *flags, *order)
@@ -124,7 +128,11 @@ print(dlvsym(lib._handle, b'refs', b'API_1') == c.addressof(a),
         expected = "17 91 23 38 17" if i == 0 else "55 68 23 38 55"
         observe(out, read + lookup, expected + "\nTrue True")
         for tool in ["ld.bfd"] + ([bald] if bald else []):
-            run(tool, "-o", "external.so", "-shared", "refs.o", *order)
+            run(tool, "-o", "external.so", "-shared", "-soname", "librefs.so", "--version-script=api.map",
+                "refs.o", *order)
+            run(ref, "--compare-data", "external.so", *flags, *order)
+            damaged(ref, "external.so", flags + order, ".rela.dyn", 16, "dynamic observations differ",
+                    "--compare-data")
             observe("external.so", read, expected)
 
     for label, delta, reason in [
@@ -134,6 +142,9 @@ print(dlvsym(lib._handle, b'refs', b'API_1') == c.addressof(a),
         (".rela.dyn", 16, "dynamic publication"),
     ]:
         damaged(ref, "refs0.so", flags + libs, label, delta, reason)
+    # These file bytes are overwritten by RELA at load time.
+    damaged(ref, "refs0.so", flags + libs, ".data", 0, "changed ELF field")
+    run(ref, "--compare-data", "damaged", *flags, *libs)
     run(ref, "-o", "missing.so", *flags, "liba.so", failure="unresolved import")
     run(ref, "--check", "refs0.so", *flags, *libs[::-1], failure="dynamic publication")
     run(ref, "-o", "wrong.so", "-shared", "-soname", "liba.so", "--version", "A_2", provider)
@@ -223,9 +234,16 @@ _start:
     # A compiler-generated caller loaded as a DSO exercises rebasing of
     # both its own PLT and the provider under dlopen.
     run("gcc", "-x", "c", "-c", "-fPIC", "-fno-asynchronous-unwind-tables", "-o", "wrap.o", "-",
-        source="extern int inc(int), twice(int); int wrap(int x) { return twice(inc(x)); }")
+        source="""extern int inc(int), twice(int);
+        extern long seed;
+        long *initial = &seed;
+        int wrap(int x) { return twice(inc(x)); }""")
     run(ref, "-o", "wrap.so", "-shared", "-soname", "wrap.so", "wrap.o", "libmath.so")
-    observe("wrap.so", "print(lib.wrap(10), lib.wrap(16))", "30 42")
+    for tool in ["ld.bfd"] + ([bald] if bald else []):
+        run(tool, "-o", "other-wrap.so", "-shared", "-soname", "wrap.so", "wrap.o", "libmath.so")
+        run(ref, "--compare-data", "other-wrap.so", "-shared", "-soname", "wrap.so", "wrap.o", "libmath.so")
+    observe("wrap.so", """initial = c.POINTER(c.c_long).in_dll(lib, 'initial')
+print(initial[0], lib.wrap(10), lib.wrap(16), initial[0])""", "8 30 42 8")
     bad = assemble("invalid", ".text\n.globl _start\n_start: call seed@PLT")
     run(ref, "-o", "bad", *flags, bad, "libmath.so", failure="expected function import")
     run(ref, "-o", "bad", *flags, "math.o", failure="missing _start")

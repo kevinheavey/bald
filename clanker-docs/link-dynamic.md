@@ -19,7 +19,7 @@ Use the pinned Lean toolchain on Linux x86-64 with GNU binutils and GCC.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
-(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement LinkReferenceDynamicDataProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -121,6 +121,26 @@ reference layout and ignores unused padding. The host loader and the
 semantics of the supplied machine code are tested experimentally.
 
 ## Compare bindings across layouts
+
+`--compare-data FILE` compares a shared object's initialized writable
+contribution with a fresh Lean link after relocation. For example,
+using the count library above, run
+
+```sh
+ld.bfd -shared -soname libptr.so -o other.so ptr.o libcount.so
+"$ref" --compare-data other.so -shared -soname libptr.so ptr.o libcount.so
+```
+
+[The reader](../verification/LinkReferenceDynamicData.lean) locates
+the contribution using its exported names, sizes, versions and offsets.
+It needs at least one data export. The two images share library
+snapshots and model biases. Each has its own dynamic symbol order,
+relocation tables and load addresses. The [data theorem](../verification/LinkReferenceDynamicDataProofs.lean)
+gives equal loaded bytes after any two modeled call histories, because
+lazy binding can only patch disjoint jump slots. This describes loader
+writes. The program can still modify its own data.
+The replay accepts changes to pointer bytes that RELA overwrites and
+rejects changes to addends and unrelocated data.
 
 `--compare-plt FILE` links a fresh reference PIE and compares its calls
 with the supplied PIE using the same library snapshots. It requires at
