@@ -136,3 +136,82 @@ def check_common_members(ref, path, inputs):
     require(all(a + n <= b for (a, n), (b, _) in zip(spans, spans[1:])), (path, "overlapping BSS", spans))
     stale(offset, "<Q", table["first"][0])
     return 5
+
+
+def interleaved_symbols():
+    start = assemble("interleaved-use", """
+        .globl _start
+        _start:
+            mov pending(%rip), %edi
+            add replaced(%rip), %edi
+            add fixed(%rip), %edi
+            add sizes(%rip), %edi
+            add sizes+4(%rip), %edi
+            add sizes+12(%rip), %edi
+            mov $60, %eax
+            syscall
+        .data
+        .globl sizes
+        sizes:
+            .long pending@SIZE
+            .quad replaced@SIZE
+            .long fixed@SIZE
+            .quad pending, replaced, fixed
+    """)
+    early = assemble("interleaved-early", """
+        .data
+        .globl fixed
+        .balign 64
+        fixed: .long 7
+               .zero 24
+        .size fixed, .-fixed
+        .weak pending, replaced
+        pending: .long 101
+        replaced: .long 102
+        .size pending, 4
+        .size replaced, 4
+    """)
+    first = assemble("interleaved-first", """
+        .comm pending,19,4
+        .comm replaced,17,8
+        .comm fixed,13,8
+    """)
+    late = assemble("interleaved-late", """
+        .data
+        .globl replaced
+        .balign 64
+        replaced: .long 11
+                  .zero 20
+        .size replaced, .-replaced
+        .weak pending
+        pending: .long 103
+        .size pending, 4
+    """)
+    last = assemble("interleaved-last", """
+        .comm pending,9,64
+        .comm replaced,15,16
+        .comm fixed,21,16
+    """)
+    # Only pending remains tentative. The others have real definitions
+    # on opposite sides of the first COMMON request.
+    return "interleaved", 7 + 11 + 19 + 24 + 28, [start, early, first, late, last], ["--gc-sections"]
+
+
+def check_interleaved(ref, path, inputs):
+    table = symbols(path)
+    data = path.read_bytes()
+    offset = at(data, table["sizes"][0])
+    pending, replaced, fixed = (table[name][0] for name in ("pending", "replaced", "fixed"))
+    require(table["pending"][1] == "B" and pending % 64 == 0 and
+            table["replaced"][1] == table["fixed"][1] == "D", (path, "incorrect binding"))
+    require(struct.unpack_from("<IQIQQQ", data, offset) == (19, 24, 28, pending, replaced, fixed),
+            (path, "incorrect selection or symbol size"))
+    # Substitute a weak size, a displaced COMMON size and a skipped
+    # COMMON size. Also try redirecting a pointer to a valid wrong winner.
+    for pos, fmt, value in [(0, "<I", 4), (4, "<Q", 17), (12, "<I", 21), (24, "<Q", fixed)]:
+        damaged = bytearray(data)
+        struct.pack_into(fmt, damaged, offset + pos, value)
+        bad = Path("bad-interleaved")
+        bad.write_bytes(damaged)
+        run(ref, "--audit", bad, *inputs, failure="observed bytes")
+    return 4

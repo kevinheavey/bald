@@ -1057,11 +1057,15 @@ placements from the entry and relocation graph alone.
    skipping the row after the offset check. The translated repair
    writer returns its entire input unchanged for every target.
 2. [Lookup](../verification/aeneas/LinkBatchLookup.lean) runs the
-   [archive replay](#selecting-archive-members) and indexes the surviving
-   declarations using the two 32-bit halves of an input symbol ID. Each successful translated selection returns the ID
-   used to read the address and size. The proof constructs the table
-   from the input and placement. It needs no assumption about a
-   caller-supplied target or a lookup result.
+   [archive replay](#selecting-archive-members). Its
+   [binding loop](../verification/aeneas/LinkSelectionReplay.lean)
+   sends ordinary and tentative definitions to Rust in input order.
+   Both halves of an input symbol ID index the surviving declarations.
+   For an ordinary winner Rust supplies the ID directly. For a tentative
+   winner the key and Rust's final size and alignment identify the
+   allocated row. The proof constructs the table from the input and
+   placement. It needs no assumption about a caller-supplied target
+   or a lookup result.
 
    [Value assignment](../verification/aeneas/LinkGlobalAssign.lean)
    recovers the selected [input row](../verification/aeneas/LinkGlobalRow.lean)
@@ -1296,12 +1300,25 @@ states that the answer for every demand agrees with searching all
 objects loaded so far. [The proof](../verification/aeneas/LinkSelectionState.lean)
 covers all sixteen pairs of incoming and existing states. The resulting
 object list is exactly the reference extraction trace, including order
-and termination, in lazy, Fortran COMMON and GNU modes. The replay uses
-that list for COMDAT elimination and COMMON allocation before feeding
-the surviving declarations to the translated binding selector.
+and termination, in lazy, Fortran COMMON and GNU modes. COMDAT
+elimination leaves an ordered list of declarations. From that list
+the replay builds the binding state and the catalog used for lookup.
+
+[Each update](../verification/aeneas/LinkSelectionUpdate.lean)
+passes the previous Rust `Global` to
+[select or select_common](../crates/bald-resolve-binding/src/lib.rs).
+The proof follows the rank, definition, collision flag and unresolved
+type after every prefix, including when a COMMON displaces a weak
+definition and later loses to a strong one. It tracks whether the
+shard has been told to clear the cached section. The
+[full replay](../verification/aeneas/LinkSelectionReplay.lean) agrees
+with the reference choice for each name in a prepared, sound input.
+It uses strict ordinary binding, keeps earlier weak ties and supplies a
+successful displacement callback. Callback side effects, GNU-unique
+binding and the caller's section cache writes are outside this proof.
 
 [COMMON coalescing](../verification/aeneas/LinkSelectionCommon.lean)
-runs the [translated shard update](../crates/bald-resolve-shards/src/lib.rs)
+uses the same translated maximum and alignment calculation
 on every surviving tentative declaration of each allocated name.
 Starting at zero, it keeps the largest size and strictest alignment
 independently. The decoded input bounds imply that the sizes fit in
@@ -1344,6 +1361,9 @@ defines a name referenced only weakly. The same test module exercises a
 member that increases one COMMON size and tightens a different COMMON
 alignment. A larger unselected member must affect neither symbol. Both
 SIZE32 and SIZE64 fields are checked against the selected definitions.
+The interleaved case keeps one tentative winner and places two strong
+definitions on opposite sides of the first COMMON request for their
+names. Stale sizes and a pointer to the wrong winner fail the audit.
 
 ### Reading and resolving a replacement target
 

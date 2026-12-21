@@ -1,4 +1,4 @@
-import CommonMerge
+import Select
 import LinkNativeAlign
 import LinkReferenceFold
 
@@ -29,7 +29,7 @@ private theorem maximum (x y : Std.U64) :
   split <;> scalar_tac
 
 private theorem round (x : Std.U64) (dvd : x.val ∣ maxAlignment) :
-    CommonMerge.bald_arithmetic.Pow2Alignment.impl.round_up_saturating x = ok x := by
+    bald_resolve_binding.bald_arithmetic.Pow2Alignment.round_up_saturating x = ok x := by
   have checked : core.num.U64.checked_next_power_of_two x = some x := by
     have fit : UScalar.check_bounds .U64 x.val :=
       (UScalar.check_bounds_eq_inBounds _ _).mpr (by scalar_tac)
@@ -37,26 +37,30 @@ private theorem round (x : Std.U64) (dvd : x.val ∣ maxAlignment) :
       exactPower dvd,UScalar.tryMkOpt,dite_eq_left fit]
     exact congrArg some (UScalar.eq_of_val_eq (UScalar.ofNatCore_val_eq _))
   have shift : 1#u64 <<< 63#i32 = ok 9223372036854775808#u64 := by rfl
-  simp only [CommonMerge.bald_arithmetic.Pow2Alignment.impl.round_up_saturating,checked,shift,
+  simp only [bald_resolve_binding.bald_arithmetic.Pow2Alignment.round_up_saturating,checked,shift,
     lift,bind_ok,core.option.Option.unwrap_or]
 
 abbrev Totals := Std.U64 × Std.U64
 
 def merge (p : Totals) (d : Defn) : Result Totals :=
-  CommonMerge.merge_common p (scalar d.size) (scalar d.value)
+  bald_resolve_binding.merge_common p (scalar d.size) (scalar d.value)
 
-theorem merge_ok (ready : prepare r = .ok j)
-    (m : d ∈ requests (unmasked j.source.input) k) (p : Totals) :
+theorem merge_bounded (bound : d.size < 2^64) (dvd : d.value ∣ maxAlignment) (p : Totals) :
     ∃ q, merge p d = ok q ∧ q.1.val = max p.1.val d.size ∧ q.2.val = max p.2.val d.value := by
-  obtain ⟨bound,dvd,_⟩ := Selector.representable ready m
   have size := Native.scalar_ok bound
   have value := Native.scalar_ok
     ((Nat.le_of_dvd (by decide : 0 < maxAlignment) dvd).trans_lt (by decide))
   obtain ⟨a,b⟩ := p
   have align := round (scalar d.value) (value.symm ▸ dvd)
-  simp only [merge,CommonMerge.merge_common,align,CommonMerge.bald_arithmetic.Pow2Alignment.impl.get,
+  simp only [merge,bald_resolve_binding.merge_common,align,bald_resolve_binding.bald_arithmetic.Pow2Alignment.get,
     lift,bind_ok]
   exact ⟨_,rfl,by rw [maximum,size],by rw [maximum,value]⟩
+
+theorem merge_ok (ready : prepare r = .ok j)
+    (m : d ∈ requests (unmasked j.source.input) k) (p : Totals) :
+    ∃ q, merge p d = ok q ∧ q.1.val = max p.1.val d.size ∧ q.2.val = max p.2.val d.value := by
+  obtain ⟨bound,dvd,_⟩ := Selector.representable ready m
+  exact merge_bounded bound dvd p
 
 /-- Sizes and alignments may come from different contributors.
 The accumulator always contains both maxima for the processed prefix. -/

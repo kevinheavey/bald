@@ -210,8 +210,10 @@ refines() {
 }
 
 binding() {
-    frontend --no-code-duplication --start-from crate::select \
+    frontend --no-code-duplication --start-from crate::select --start-from crate::select_common \
         --include bald_resolve_types --include bald_input_types --include bald_elf_types \
+        --include bald_arithmetic::Pow2Alignment --include 'bald_arithmetic::_::round_up_saturating' \
+        --include 'bald_arithmetic::_::get' \
         --dest-file "$out/select.llbc" -- --locked -p bald-resolve-binding --lib --no-default-features
     extract select -checks
     # NamePtr is an opaque identity. No read or conversion is modeled.
@@ -402,10 +404,6 @@ slot_assignment() {
 }
 
 common_selection() {
-    frontend --start-from crate::merge_common --include bald_arithmetic::Pow2Alignment \
-        --include 'bald_arithmetic::_::round_up_saturating' --include 'bald_arithmetic::_::get' \
-        --dest-file "$PWD/common_merge.llbc" -- --locked --lib --no-default-features -p bald-resolve-shards
-    extract common_merge -impl-namespace -checks -namespace CommonMerge
     frontend --start-from crate::pack_checked --start-from crate::assign_values --start-from crate::value \
         --include bald_input_types::GlobalId --include 'bald_input_types::_::index' \
         --include bald_input_types::SymbolValue --include 'bald_input_types::_::resolved' \
@@ -535,7 +533,8 @@ target_check() (
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
-        CommonMerge LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
+        LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
+        LinkSelectionUpdate LinkSelectionReplay
         CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
         LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchSizes LinkBatchStep
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection

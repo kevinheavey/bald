@@ -1,5 +1,6 @@
 import LinkBatchRead
 import LinkSelectionArchive
+import LinkSelectionReplay
 
 /-! Give each surviving declaration an index and recover the target
 from the identifier returned by the translated selector. The index
@@ -113,8 +114,14 @@ def usingAssignment (assign : AssignFn) : SelectorFn := fun j l g sym weak =>
   match sym with
   | none => ok (.resolved nullTarget)
   | some k => do
-    let ds ← Selection.catalog j.source.input
-    resolveM (seed g ds) (ds.filter (fun d => d.key == k)) (assignAt assign l ds) weak
+    let cs ← Selection.catalog j.source.input
+    let chosen ← Interleaved.select (seed g cs.2) k cs.1
+    match chosen with
+    | .duplicate => ok .duplicate
+    | .missing => if weak then ok (.resolved weakTarget) else ok .missing
+    | .resolved id => do
+      let t ← assignAt assign l cs.2 id
+      ok (.resolved t)
 
 theorem resolvesWith {r : Request} {assign : AssignFn} (ready : prepare r = .ok j)
     (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
@@ -132,8 +139,9 @@ theorem resolvesWith {r : Request} {assign : AssignFn} (ready : prepare r = .ok 
       simp only [ds,spec,decide_eq_false_iff_not]
       omega
     rw [usingAssignment,Selection.catalog_ok ready,bind_ok]
-    change ∃ t, resolveM p ds (assignAt assign l (catalog j)) a.weakUndef = _ ∧ _
-    rw [resolveM,fold_refines]
+    simp only [Interleaved.selected ready file.2.resolved,bind_ok]
+    rw [show candidates j.source.input k = ds from rfl,
+      show surviving j.source.input = catalog j from rfl,show seed g (catalog j) = p from rfl]
     cases winner : (spec ds).winner with
     | some d =>
       have mem : d ∈ catalog j := (List.mem_filter.mp (selected_member winner)).1
@@ -142,14 +150,14 @@ theorem resolvesWith {r : Request} {assign : AssignFn} (ready : prepare r = .ok 
         rw [assignAt,catalog_entry small mem]
         exact assigned live h (by rw [lookup_oracle]; exact winner)
       refine ⟨translated l d,?_,?_⟩
-      · cases alt : d.weak <;> simp [image,clean,winner,alt,run]
+      · simp [Interleaved.expected,clean,winner,run]
       have value := actual file small live h winner
       rw [lookupAt_numberOf small mem] at value
       exact value
     | none =>
       have miss : oracle j.source.input k = none := winner
       have isWeak := (live_binding file.2 live h).2 miss
-      exact ⟨weakTarget,by simp [image,clean,winner,start,isWeak],
+      exact ⟨weakTarget,by simp [Interleaved.expected,clean,winner,isWeak],
         by simp [Addressed,operandValue,weakTarget,place,h,miss]⟩
 
 end LinkReference.Batch

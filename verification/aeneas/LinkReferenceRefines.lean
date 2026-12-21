@@ -47,7 +47,7 @@ def image (p : Inputs) (b : Binding) : State :=
       rank := if d.weak then 1#u8 else 3#u8
       unique := 0#u8 })
 
-private theorem strongRef (g : Global) : ∃ ref, g.strong_ref = ok ref := by
+theorem strongRef (g : Global) : ∃ ref, g.strong_ref = ok ref := by
   unfold Global.strong_ref
   split <;> try exact ⟨_,rfl⟩
   rename_i _ h0 h1 h2

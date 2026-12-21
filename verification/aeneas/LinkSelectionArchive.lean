@@ -83,14 +83,19 @@ theorem trace (i : Input) (os : List Object) : load i = ok os ↔ i.extraction o
 
 /-- Feed exactly the selected object sequence to COMDAT elimination
 and COMMON allocation, retaining the input order for weak ties. -/
-def catalog (i : Input) : Result (List Defn) := do
+def catalog (i : Input) : Result (List Defn × List Defn) := do
   let os ← load i
   let mask := losers [] (os.flatMap Object.groups)
-  normalize ((os.flatMap Object.defs).filter fun d => !(mask.contains d.sectionId))
+  let raw := (os.flatMap Object.defs).filter fun d => !(mask.contains d.sectionId)
+  let ds ← normalize raw
+  ok (raw,ds)
 
 theorem catalog_ok {r : Request} {j : Job} (ready : prepare r = .ok j) :
-    catalog j.source.input = ok (surviving j.source.input) := by
+    catalog j.source.input = ok (unmasked j.source.input,surviving j.source.input) := by
   rw [catalog,load_ok,bind_ok]
-  exact normalize_ok ready
+  change (do
+    let ds ← normalize (unmasked j.source.input)
+    ok (unmasked j.source.input,ds)) = _
+  rw [normalize_ok ready,bind_tc_ok]
 
 end LinkReference.Selection
