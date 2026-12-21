@@ -260,10 +260,10 @@ zR [unwind records](link-unwind.md#dynamic-images) are indexed automatically.
 The [C++ exception profile](link-unwind.md#c-exceptions-in-a-pie)
 adds weak hidden COMDAT pointers to the personality routine and
 supported RTTI objects, their dynamic relocations and runtime imports.
-Other globals must be strong and default-visible, except for hidden
-Rust function definitions used internally. Ordinary BSS, other groups
-and global constructors remain outside this profile. The Rust path also
-handles indirect calls, function loads and local pointers in `.data.rel.ro.*`.
+C++ objects use the same multi-object packing as C and can include
+ordinary BSS and global constructors. The single-object Rust path
+supports hidden function definitions, indirect calls, function loads
+and local pointers in `.data.rel.ro.*`.
 Use `-rpath DIRS` before `-pie` to supply a RUNPATH for these programs.
 
 [The checker](../verification/LinkReferenceDynamicLibc.lean) decodes

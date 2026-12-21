@@ -93,7 +93,7 @@ def localAction (b : ByteArray) (s : Section) (x : Packing.Piece) (t : Local)
       "invalid local R_X86_64_64 pointer"
     return .relative ⟨source,x.addr+off,t.label,((t.value : Int)+a).toNat⟩
   let branch := source == ".text" && branchAt b s off kind raw
-  need ([".text",".rodata"].contains source && off+4 ≤ s.size &&
+  need ([".text",".rodata",".gcc_except_table"].contains source && off+4 ≤ s.size &&
     (kind == 2 || (branch && t.label == ".text" && t.kind != 1)))
     "invalid local PC32 or PLT32"
   return .direct ⟨source,x.addr+off,t.label,t.value,a,branch⟩

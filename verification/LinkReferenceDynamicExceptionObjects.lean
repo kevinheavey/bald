@@ -1,0 +1,87 @@
+import LinkReferenceDynamicLibc
+
+/-! Bind C++ exception metadata across regular objects. Check every
+pointer group in its original file before selecting the first copy.
+Each retained LSDA names the same winning pointer as its PC32 field. -/
+namespace LinkReference.Dynamic.Exceptions
+open LinkObjects Relr.Elf Relr.Elf.Objects
+
+structure Contribution where
+  file : Batch.ObjectFile
+  slots : List Slot
+  records : List Record
+
+def Slot.inFile (i : Nat) (s : Slot) := {s with id := i*65536+s.id}
+
+def codeIn (i : Nat) (r : Frames.Record) := {r with code := i*65536+r.code}
+
+def Record.inFile (i : Nat) (r : Record) : Record :=
+  {r with
+    frame := codeIn i r.frame, table := i*65536+r.table,
+    types := r.types.map fun t => {t with slot := t.slot.inFile i}}
+
+def hasTable (b : ByteArray) (f : FileInfo) : Except String Bool := do
+  let some strings := f.sections[number b 62 2]? | throw "missing section names"
+  need (strings.kind == 3) "expected section name table"
+  for s in f.sections do
+    if s.flags &&& 2 == 0 || s.size == 0 then continue
+    let name ← nameAt b strings (number b (number b 40 8+64*s.index) 4)
+    if isExceptionTable name then return true
+  return false
+
+def contribution (files : List ByteArray) (i : Nat) (b : ByteArray) :
+    Except String Contribution := do
+  let f ← readInfoAs 8 1 b
+  if !(← hasTable b f) then return ⟨← Batch.read files i b true,[],[]⟩
+  for s in f.sections do Batch.validateTable f s
+  let (u,some e) ← read .cxx b f true | throw "missing exception input"
+  let md ← metadata i b .runtime f
+  need (u.parts.all fun p => page % max 1 p.alignment == 0 && p.block.markers.isEmpty)
+    "unsupported exception alignment or marker"
+  need (e.slots.all fun slot => f.symbols.all fun s => s.binding == 0 ||
+    s.sect != slot.id || s.name == slot.reference) "unexpected exception pointer alias"
+  let ps := u.parts.map fun p =>
+    {p with block := ⟨md.object,i*65536+p.block.id,[],false,false,[]⟩, flags := p.flags &&& 0x407}
+  let file : Batch.ObjectFile := ⟨b,f,ps,e.plain.map (codeIn i),[]⟩
+  return ⟨file,e.slots.map (Slot.inFile i),e.records.map (Record.inFile i)⟩
+
+def winner (slots : List Slot) (s : Slot) :=
+  (slots.find? (·.reference == s.reference)).getD s
+
+def chosen (slots : List Slot) := slots.filter fun s => winner slots s == s
+
+def bindTypes (slots : List Slot) (r : Record) : Record :=
+  {r with types := r.types.map fun t => {t with slot := winner slots t.slot}}
+
+/-- Only validated weak hidden indirections may be coalesced. Preserve
+indices in the original symbol table so incoming relocation symbol
+numbers remain valid, even in a file which loses all its groups. -/
+def select (slots : List Slot) (i : Nat) (c : Contribution) : Except String Batch.ObjectFile := do
+  need ((Batch.globals c.file).all fun s => !slots.any (·.reference == s.name) ||
+    c.slots.any (fun t => t.reference == s.name && t.id == i*65536+s.sect))
+    "unexpected definition of exception reference"
+  let lost := (c.slots.filter fun s => winner slots s != s).map (·.id)
+  let ps := c.file.parts.filter fun p => !lost.contains p.block.id
+  return {c.file with parts := ps, discarded := lost.map (· % 65536)}
+
+def collect (objects : List ByteArray) :
+    Except String (List Batch.ObjectFile × Option Input) := do
+  let cs ← objects.indexed.mapM fun (i,b) => contribution objects i b
+  let slots := cs.flatMap Contribution.slots
+  if slots.isEmpty then return (cs.map Contribution.file,none)
+  let files ← cs.indexed.mapM fun (i,c) => select slots i c
+  need (decide (slots.map Slot.id).Nodup &&
+    slots.all (fun s => (winner slots s).target == s.target)) "inconsistent exception references"
+  let plain := files.flatMap Batch.ObjectFile.frames
+  let records := (cs.flatMap Contribution.records).map (bindTypes slots)
+  return (files,some (grouped .cxx [] (chosen slots) plain records))
+
+/-- The absolute personality relocation leads the ordinary requests
+in both single and multi-object images, regardless of input order. -/
+def order (j : Job) (e : Input) : Except String Job := do
+  let (head,rest) := j.pointers.partition fun r =>
+    j.imports[r.sym-1]?.any (·.name == e.language.personality)
+  need (head.length == 1) "expected one personality reference"
+  return {j with pointers := head ++ rest}
+
+end LinkReference.Dynamic.Exceptions

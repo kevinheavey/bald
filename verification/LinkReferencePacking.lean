@@ -14,6 +14,10 @@ theorem up_spec (n : Nat) : n ≤ up n ∧ up n < n + page ∧ up n % page = 0 :
   unfold up page
   omega
 
+def isExceptionTable (name : List Nat) :=
+  name == ".gcc_except_table".toList.map Char.toNat ||
+    (".gcc_except_table.".toList.map Char.toNat).isPrefixOf name
+
 def partPermissions (p : Part) : Nat :=
   4 + (if p.flags &&& 4 == 4 then 1 else 0) +
     (if p.flags &&& 1 == 1 then 2 else 0)

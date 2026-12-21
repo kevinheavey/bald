@@ -213,8 +213,9 @@ establish input order, disjoint intervals, symbol offsets and loaded
 bytes outside the relocation fields. Each supported .eh_frame record goes into
 a common [search table](link-unwind.md#dynamic-images). C programs can
 combine [thread-local storage](link-tls.md#tls-across-translation-units)
-with those ordinary sections. The dedicated shared TLS,
-C++ exception and Rust startup profiles currently take one regular object.
+with those ordinary sections. Multiple [C++ objects](link-unwind.md#exceptions-across-translation-units)
+can share a personality routine and type references. The dedicated
+shared TLS and Rust startup profiles currently take one regular object.
 
 Ordinary .bss occupies the zero-filled end of the writable PT_LOAD.
 Its alignment padding and contents contribute to the memory size only.

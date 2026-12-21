@@ -146,7 +146,7 @@ import LinkReferenceDynamicDataProofs
 import LinkReferenceDynamicVersionProofs
 import LinkReferenceDynamicVersionScriptProofs
 import LinkReferenceDynamicLibcObjects
-import LinkReferenceDynamicExceptionProofs
+import LinkReferenceDynamicExceptionObjectProofs
 import LinkReferenceDynamicActionProofs
 import LinkReferenceDynamicExecTlsProofs
 import LinkReferenceDynamicLibcScope
@@ -212,6 +212,7 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.applicationCall, ``LinkReference.Dynamic.Libc.libraryCallInScope,
     ``LinkReference.Dynamic.Libc.applicationSlot, ``LinkReference.Dynamic.Libc.libraryCall,
     ``LinkReference.Dynamic.Exceptions.groupedRecord,
+    ``LinkReference.Dynamic.Exceptions.handlerSlot, ``LinkReference.Dynamic.Exceptions.retained,
     ``LinkReference.Dynamic.Libc.personality, ``LinkReference.Dynamic.Libc.exceptionTable,
     ``LinkReference.Dynamic.Exceptions.terminal, ``LinkReference.Dynamic.Libc.filters, ``LinkReference.Dynamic.Libc.catchType,
     ``LinkReference.Dynamic.FrameIndex.lookup,

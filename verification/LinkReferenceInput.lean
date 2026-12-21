@@ -42,10 +42,6 @@ private def ordinary (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kin
   | 3, 8 => family ".bss" || (riscv && family ".sbss") || custom
   | _, _ => false
 
-def isExceptionTable (name : List Nat) :=
-  name == ".gcc_except_table".toList.map Char.toNat ||
-    (".gcc_except_table.".toList.map Char.toNat).isPrefixOf name
-
 /-- Reject unsupported allocated sections and executable stack requests
 even in archive members which a particular link does not extract. -/
 def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Rules := [])

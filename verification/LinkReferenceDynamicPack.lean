@@ -12,9 +12,11 @@ structure ObjectFile where
   info : FileInfo
   parts : List LinkObjects.Part
   frames : List Frames.Record
+  discarded : List Nat := []
 
 def family (p : LinkObjects.Part) :=
   if let some k := LinkArrays.family p.name then Callbacks.label k else
+  if isExceptionTable p.name then ".gcc_except_table" else
   if LinkObjects.isTls p.flags then (if p.zeroFill then ".tbss" else ".tdata") else
   if p.zeroFill then ".bss" else
     if p.flags == 6 then ".text" else if p.flags == 3 then ".data" else ".rodata"
@@ -24,7 +26,7 @@ private def named (name : Name) (base : String) :=
 
 /-- Read the allocation attributes independently of the dynamic relocation
 kinds. Uniform fixed-width or terminated string pools can be kept whole. -/
-private def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadata)
+def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadata)
     (s : Section) (name : Name) : Except String LinkObjects.Part := do
   let off := number b 40 8 + 64*s.index
   let a := max 1 (number b (off+48) 8)
@@ -43,18 +45,22 @@ private def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects
     LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata, .data, .bss or callback array"
   return ⟨⟨md.object,idx*65536+s.index,[],false,false,[]⟩,s.size,flags,zero,name,if array then 8 else a,[],s.stride⟩
 
+def validateTable (f : FileInfo) (s : Section) : Except String Unit := do
+  need (s.kind != 9) "unsupported REL table"
+  if s.kind == 4 then
+    need (s.stride == 24 && s.size%24 == 0 && s.link == f.table &&
+      f.sections[s.info]?.any fun t => t.flags &&& 2 != 0 &&
+        ((t.kind != 8 && t.size > 0) || s.size == 0))
+      "expected allocated RELA target"
+
 def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := false) : Except String ObjectFile := do
   let f ← readInfoAs 8 1 b
   let md ← LinkObjects.metadata idx b (if tls then .runtime else .reference) f
   let mut parts := []
   let mut frames := []
   for s in f.sections do
-    need (![9,17].contains s.kind) "unsupported relocation or group"
-    if s.kind == 4 then
-      need (s.stride == 24 && s.size%24 == 0 && s.link == f.table &&
-        f.sections[s.info]?.any fun t => t.flags &&& 2 != 0 &&
-          ((t.kind != 8 && t.size > 0) || s.size == 0))
-        "expected allocated RELA target"
+    need (s.kind != 17) "unsupported relocation or group"
+    validateTable f s
     if s.size == 0 || s.flags &&& 2 == 0 then continue
     need (tls || !LinkObjects.isTls s.flags) "unexpected TLS in ordinary object"
     let name ← nameAt b md.strings (number b (number b 40 8+64*s.index) 4)
@@ -63,7 +69,7 @@ def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := fal
       frames := (← Frames.read files part) :: frames
     else
       parts := (← payload idx b f md s name) :: parts
-  return ⟨b,f,parts.reverse,frames.reverse.flatten⟩
+  return ⟨b,f,parts.reverse,frames.reverse.flatten,[]⟩
 
 structure Group where
   piece : Piece

@@ -136,7 +136,8 @@ private def readFrames (lang : Language) (uses : List RustStd.Use) (b : ByteArra
 /-- Only the glibc frontend enables exception tables. Rust text also
 permits indirect calls. The runtime object reader handles ordinary
 fields and the relocation on the personality pointer. -/
-def read (lang : Language) (b : ByteArray) (f : FileInfo) : ResultOf (UnitFile × Option Input) := do
+def read (lang : Language) (b : ByteArray) (f : FileInfo) (batch := false) :
+    ResultOf (UnitFile × Option Input) := do
   inspectSections b f (exceptions := true)
   let md ← metadata 0 b .runtime f
   let named ← (f.sections.toList.filter fun s => s.size > 0 && s.flags &&& 2 != 0).mapM fun s => do
@@ -152,6 +153,11 @@ def read (lang : Language) (b : ByteArray) (f : FileInfo) : ResultOf (UnitFile �
   let mut uses := []
   for (s,name) in named do
     if s.index == eh.index then continue
+    -- In a batch, defer ordinary text, data and TLS relocations to
+    -- regular resolution. The exception edges are checked here.
+    if batch && !isExceptionTable name && s.flags &&& 0x200 == 0 then
+      parts := (← Batch.payload 0 b f md s name) :: parts
+      continue
     if lang.rustStd && s.flags &&& 4 != 0 then
       let (p,calls) ← RustStd.text b f md s name
       parts := p :: parts

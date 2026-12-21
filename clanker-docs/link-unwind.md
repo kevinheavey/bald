@@ -136,14 +136,16 @@ the exact return addresses of two nested calls in a PIE.
 
 ## C++ exceptions in a PIE
 
-The x86-64 [glibc frontend](link-tls.md#glibc-startup) also links a
-single GCC object with a GNU as zPLR CIE. Cleanups, typed handlers
-and a final catch-all can all execute inside the PIE.
+The x86-64 [glibc frontend](link-tls.md#glibc-startup) links GCC
+objects with a GNU as zPLR CIE alongside ordinary C and C++ code.
+Cleanups, typed handlers and a final catch-all can all execute inside
+the PIE, including across translation units.
 
 ```sh
 python3 verification/link_libc_cxx.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 python3 verification/link_libc_types.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 python3 verification/link_libc_mixed.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+python3 verification/link_libc_cxx_objects.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 ```
 
 The [reader](../verification/LinkReferenceDynamicExceptionInput.lean) checks
@@ -218,6 +220,29 @@ distinguishes two different exceptions by exit status, including a
 base-class catch and a fallback handler. It also follows the physical
 type fields to the dynamic relocations and damages the action chain,
 RTTI pointers, symbol versions and input relocations.
+
+### Exceptions across translation units
+
+Supply the regular objects in argument order with `--glibc`. The
+[exception input pass](../verification/LinkReferenceDynamicExceptionObjects.lean)
+checks each pointer group before dropping any duplicates. File ordinals
+keep section numbers distinct. The first copy of each weak hidden
+personality or RTTI reference supplies the pointer for all its users.
+[The proofs](../verification/LinkReferenceDynamicExceptionObjectProofs.lean)
+establish that selection rule and preserve the handler index and type
+when redirecting each LSDA reference. All code, TLS, arrays and exception
+data then go through the regular multi-object placement and resolution
+passes. The exception CIE and its absolute personality relocation each
+occur once. Both `-fno-plt` and direct calls are supported.
+
+[The multi-object replay](../verification/link_libc_cxx_objects.py)
+runs a C++ throw through a C frame compiled with `-fexceptions`.
+Separate translation units run a destructor, a typed catch that
+rethrows, a second destructor and the final handler. They share
+a thread-local counter. The replay checks three input orders, follows
+the relocated type fields to the common pointer and compares executions
+with GNU ld and Bald. It also damages a losing COMDAT member to test
+that input validation precedes group selection.
 
 ## Rust panics in a PIE
 

@@ -51,7 +51,8 @@ def applyVisibility (defs refs : List Objects.Symbol) (version : Option Name) (s
   let (publicDefs,privateDefs) := result.toList.partition visible
   return publicDefs ++ privateDefs
 
-def globals (f : ObjectFile) := f.info.symbols.toList.filter (·.binding != 0)
+def globals (f : ObjectFile) :=
+  f.info.symbols.toList.filter fun s => s.binding != 0 && !f.discarded.contains s.sect
 
 def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     (scope : List Offer) (startup : Startup) (script : VersionScript) : Except String Symbols := do
@@ -167,7 +168,8 @@ structure Input where
 
 def Input.bases (x : Input) (m : Map) := x.groups.flatMap (Group.bases m)
 
-def inputs (soname : Name) (version interp : Option Name) (objects libs runtime : List ByteArray)
+def assemble (soname : Name) (version interp : Option Name) (files : List ObjectFile)
+    (libs runtime : List ByteArray)
     (boot : Startup := {}) (script : VersionScript := {}) (binding : LocalBinding := .ordinary) :
     Except String Input := do
   need (binding == .ordinary || interp.isNone) "expected a shared object for symbolic binding"
@@ -175,7 +177,6 @@ def inputs (soname : Name) (version interp : Option Name) (objects libs runtime 
   need (version.all versionNameOk) "invalid version name"
   need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47) "invalid SONAME"
   need (!boot.tls || interp.isSome) "expected interpreter for executable TLS"
-  let files ← objects.indexed.mapM (fun (i,b) => read objects i b boot.tls)
   let parts := LinkObjects.prioritize (files.flatMap ObjectFile.parts)
   need (interp.isSome || !parts.any (fun p => LinkArrays.family p.name == some .preinit))
     "shared objects cannot have a preinit array"
@@ -210,5 +211,11 @@ def inputs (soname : Name) (version interp : Option Name) (objects libs runtime 
      imports := syms.imports, weakImports := syms.weak, calls, pointers, startup, libraries := sources,
      needed := providers.map (·.dir.soname)}
   return ⟨j,files,gs,tls⟩
+
+def inputs (soname : Name) (version interp : Option Name) (objects libs runtime : List ByteArray)
+    (boot : Startup := {}) (script : VersionScript := {}) (binding : LocalBinding := .ordinary) :
+    Except String Input := do
+  let files ← objects.indexed.mapM (fun (i,b) => read objects i b boot.tls)
+  assemble soname version interp files libs runtime boot script binding
 
 end LinkReference.Dynamic.Batch
