@@ -562,11 +562,6 @@ target_check() (
     key_numbers
     local_assignment
     global_assignment
-    cp "$v/LinkComdat.lean" "$src"/LinkComdat{Mask,Rows,Select,Owners,Shards,Writers}.lean \
-        "$src"/Mark{Hot,Mask}.lean "$src"/LinkKey*.lean \
-        "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
-        "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkStorage*.lean "$src"/LinkSelection*.lean "$src"/LinkBatch*.lean .
-    cp "$src"/LinkBinding{Common,Strict}.lean "$src"/LinkCommon*.lean .
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
@@ -609,6 +604,16 @@ target_check() (
         LinkBatchSpelling LinkBatchWidths LinkBatchGathered LinkBatchDisabled
         LinkBatchDirectory LinkBatchFileIds LinkBatchBuckets LinkBatchEncounter
         LinkBatchMasked LinkBatchSkips LinkBatchLimit LinkBatchGuarded LinkBatchProofs)
+    # Keep the staged proof sources and the checked module list in sync.
+    # The translated crates and their adapters are already in place.
+    local m sources=()
+    for m in "${modules[@]}"; do
+        case "$m" in
+            LinkComdat) sources+=("$v/$m.lean") ;;
+            Link*|MarkHot|MarkMask) sources+=("$src/$m.lean") ;;
+        esac
+    done
+    cp "${sources[@]}" .
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
