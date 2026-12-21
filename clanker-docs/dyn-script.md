@@ -125,7 +125,8 @@ origins and lengths followed by one SECTIONS block. Outputs may name
 a region with `>name` or use the first matching attribute list.
 The SECTIONS block accepts assignments, explicit
 or implicit output addresses, exact names, general glob patterns, multiple
-patterns within a selector, object and archive-member patterns, EXCLUDE_FILE, KEEP, top-level and in-body ASSERT with a simple quoted
+patterns within a selector, object and archive-member patterns, EXCLUDE_FILE, KEEP, /DISCARD/,
+top-level and in-body ASSERT with a simple quoted
 message, data commands and `(NOLOAD)` sections. NOLOAD allows NOBITS
 inputs and reserves space with the location counter. It rejects
 initialized inputs and data commands. Sort keys include SORT, SORT_BY_NAME,
@@ -138,8 +139,14 @@ for nonempty allocated PROGBITS and NOBITS inputs with neither SHF_MERGE
 nor SHF_EXCLUDE. It copies raw input bytes, assumes ordinary zero padding,
 and limits each in-body location-counter gap to 1 MiB.
 
-Further work for the standalone interpreter includes PROVIDE, INCLUDE, INSERT, forward references,
-special orphan policies, empty-section removal, separate load regions,
+A `/DISCARD/` rule consumes matching inputs left by earlier selectors.
+`discarded_dead` proves that the GC graph cannot reach a discarded
+input. An output that consumes no bytes leaves no section row and
+does not advance the placement cursor. The standalone interpreter
+still checks the body expressions and records the section size.
+
+Further work for the standalone interpreter includes PROVIDE, INCLUDE,
+INSERT, forward references, special orphan policies, separate load regions,
 overlays and declared program headers.
 The image predicate here covers section data and script-assigned symbols.
 Relocation, relaxation, generated sections, segment permissions, file

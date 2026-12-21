@@ -17,10 +17,14 @@ inductive Pattern where
   | glob (atoms : List Glob.Atom)
   deriving Repr
 
+/-- Linker-created contributions are addressed by private exact
+selectors. Even a catch-all rule in the source must leave them alone. -/
+def privateTag := "\x01ld."
+
 def Pattern.test (name : String) : Pattern → Bool
   | .exact n => name == n
-  | .starts n => name.startsWith n
-  | .glob as => Glob.accept as name.toList
+  | .starts n => !name.startsWith privateTag && name.startsWith n
+  | .glob as => !name.startsWith privateTag && Glob.accept as name.toList
 
 private def letter : List Char → Option (Char × List Char)
   | '\\'::c::cs => some (c,cs)
@@ -85,6 +89,7 @@ def layoutTokens (src : String) : Option Words := do
   let mut expressionCall := false
   for part in chunks ps do
     match part with
+    | ["/","DISCARD","/"] => out := out.push "/DISCARD/"; continue
     | ["{"] => braces := braces+1; assignment := false
     | ["}"] => braces := braces-1; assignment := false
     | [";"] => assignment := false

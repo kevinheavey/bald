@@ -1,4 +1,5 @@
 import DynScriptInsertProofs
+import LinkReferenceScriptDiscardProofs
 import LinkReferenceScriptOriginProofs
 import LinkReferenceScriptSource
 import LinkReferenceEmptyProofs
@@ -223,6 +224,9 @@ run_cmd do
       ``Operand.writer, ``selected_member, ``relocation,
       ``Sequence.Processes.preserves, ``Sequence.correct, ``Sequence.complete,
       ``ScriptSource.block_exact, ``ScriptSource.startup_first, ``ScriptSource.target_agreement,
+      ``Relr.Dynamic.Script.excluded_iff, ``Relr.Dynamic.Script.orphan_iff,
+      ``Relr.Dynamic.Script.discarded_dead, ``LinkObjects.first_rule, ``LinkObjects.exclusions,
+      ``LinkObjects.removed, ``LinkObjects.live_allowed, ``LinkObjects.orphan_error,
       ``Packing.ScriptOrphans.remaining, ``Packing.ScriptOrphans.common,
       ``LinkScriptCommon.largest, ``LinkScriptCommon.from_file,
       ``ScriptOrigins.pick_exact, ``Sequence.once, ``Sequence.advance_exact, ``Sequence.advance_success, ``Sequence.occurrence, ``Sequence.lower_exact,

@@ -22,6 +22,7 @@ private def usage :=
   "usage: link-reference ([--repair PREVIOUS] -o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
   "[-T SCRIPT] [-L DIR] [-l LIBRARY] [--relax|--no-relax] [--relax-gp|--no-relax-gp] [--extend-branches] " ++
   "[--runtime] [--eh-frame-hdr] [--gc-sections] [--defsym=NAME=VALUE] " ++
+  "[--orphan-handling=place|warn|error|discard] " ++
   "[--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
 
@@ -67,6 +68,14 @@ private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := d
     return { a with options.start := ← symbol arg, explicitEntry := true }
   | "-u" | "--undefined" =>
     return { a with options.forced := (← symbol arg) :: a.options.forced }
+  | "--orphan-handling" =>
+    let policy : Relr.Dynamic.Script.OrphanPolicy ← match arg with
+      | "place" => pure .place
+      | "warn" => pure .warn
+      | "error" => pure .error
+      | "discard" => pure .discard
+      | _ => throw usage
+    return {a with options.orphanPolicy := some policy}
   | "-T" | "--script" =>
     if a.items.any (fun | .script s _ => s == arg | _ => false) then throw usage
     return { a with items := .script arg a.whole :: a.items }
@@ -104,13 +113,13 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--gc-sections" => parse { a with gc := true } rest
     | "--no-gc-sections" => parse { a with gc := false } rest
     | _ =>
-      if ["-L","-l","--library-path","--library","-T","-e","--entry","-u","--undefined","--defsym","--script"].contains arg then
+      if ["-L","-l","--library-path","--library","-T","-e","--entry","-u","--undefined","--defsym","--script","--orphan-handling"].contains arg then
         let value :: tail := rest | throw usage
         parse (← option a arg value) tail
       else if ["-T","-L","-l"].any (arg.startsWith ·) then
         parse (← option a (arg.take 2).toString (arg.drop 2).toString) rest
       else if arg.startsWith "-" then
-        let some flag := ["--library-path","--library","--entry","--undefined","--defsym","--script"].find? (fun f => arg.startsWith (f ++ "="))
+        let some flag := ["--library-path","--library","--entry","--undefined","--defsym","--script","--orphan-handling"].find? (fun f => arg.startsWith (f ++ "="))
           | throw usage
         parse (← option a flag (arg.drop (flag.length + 1)).toString) rest
       else parse { a with items := .input (.file arg a.whole) :: a.items } rest
@@ -191,6 +200,10 @@ open LinkDelta.Frontend (Mode)
 
 private abbrev Input := (Request × Mode) ⊕ Arch.InputPlan
 
+private def warnOrphans (j : Job) : IO Unit := do
+  for x in j.options.orphans j.source.input j.parts do
+    IO.eprintln s!"warning: orphan section {Relr.Dynamic.Script.spelling x} in input {x.file}"
+
 private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : ScriptRoots.Roots)
     (script : Option String) (target : Arch.Script.Target) : IO Input := do
   let external := target.headers
@@ -230,7 +243,9 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
           if a.extend then AArch64.Prefix.prepare plan else pure plan
         let base ← prepare objects
         target.words trial base (fun b => prepare (objects ++ [b]))
-      return .inr (← IO.ofExcept (target.resolve opt build))
+      let p ← IO.ofExcept (target.resolve opt build)
+      if opt.orphanPolicy == some .warn then warnOrphans p.job
+      return .inr p
   if a.extend then throw (IO.userError "--extend-branches requires AArch64")
   if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require AArch64 or RISC-V")
   let runtime := a.runtime || inputs.any (needsRuntime script.isSome)
@@ -245,6 +260,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
   let observe := if runtime then runtimeView else
     fun r => Boundaries.Plan.job <$> Boundaries.resolve r
   let r ← IO.ofExcept (ScriptSymbols.resolve opt external lower observe)
+  if opt.orphanPolicy == some .warn then warnOrphans (← IO.ofExcept (observe r))
   return .inl (r,if runtime || Runtime.needsCompaction r then .runtime else .ordinary)
 
 private def writeImage (name : String) (b : ByteArray) : IO Unit := do
@@ -291,6 +307,8 @@ def main (args : List String) : IO Unit := do
   let (roots,source) ← IO.ofExcept (ScriptRoots.parse symbol source)
   let (source,inserts) ← IO.ofExcept (ScriptSource.combine source)
   let a := {a with options.inserts := inserts}
+  let source := if source.isNone && a.options.orphanPolicy.any (· != .place) then
+      some ScriptSource.standard else source
   let (script,draft) ← IO.ofExcept (ScriptPhdr.extract source candidate)
   let request ← readRequest a src roots script target
   if let some d := draft then return ← declared d request target (mode == "--check") name prior

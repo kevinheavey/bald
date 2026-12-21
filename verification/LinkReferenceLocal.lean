@@ -24,7 +24,8 @@ private theorem retains_use (ok : prepare r = .ok j) {p : Part} (mem : p ∈ j.p
   dsimp only [selectParts] at rest
   split at rest <;> try contradiction
   obtain ⟨_,_,next⟩ := bind_read rest
-  obtain ⟨_,checkedTargets,h⟩ := bind_read next
+  obtain ⟨_,checkedTargets,extra⟩ := bind_read next
+  obtain ⟨_,_,h⟩ := bind_read extra
   simp only [pure,Except.pure,Except.ok.injEq] at h
   subst j
   dsimp only at parts mem win ⊢

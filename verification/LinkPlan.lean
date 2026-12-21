@@ -41,6 +41,9 @@ structure Source where
   blocks : List Block
   roots : List Nat
   gc : Bool
+  /-- Script exclusions are separate from COMDAT losers. All original
+  blocks remain available for accounting. -/
+  excluded : List Nat := []
 
 structure Row where
   key : Nat
@@ -88,7 +91,7 @@ theorem invalidate {i : Input} {k : Nat} {r : Row}
 abbrev Resolve := Nat → Option Defn
 
 def belongs (s : Source) (b : Block) : Bool :=
-  decide (b.object ∈ select s.input ∧ b.id ∉ discarded s.input)
+  decide (b.object ∈ select s.input ∧ b.id ∉ discarded s.input ∧ b.id ∉ s.excluded)
 
 def selected (s : Source) : List Block := s.blocks.filter (belongs s)
 
@@ -97,7 +100,7 @@ predicate. Looking them up for each block would rerun extraction. -/
 def selectBy (s : Source) (block : α → Block) (xs : List α) :=
   let os := select s.input
   let removed := losers [] (os.flatMap Object.groups)
-  xs.filter fun x => decide ((block x).object ∈ os ∧ (block x).id ∉ removed)
+  xs.filter fun x => decide ((block x).object ∈ os ∧ (block x).id ∉ removed ∧ (block x).id ∉ s.excluded)
 
 theorem selectBy_eq (s : Source) (block : α → Block) (xs : List α) :
     selectBy s block xs = xs.filter (belongs s ∘ block) := rfl
@@ -196,7 +199,7 @@ theorem kept_marker {s : Source} {r : Resolve} {b c : Block} {m : Ref} {d : Defn
 theorem kept_exact (s : Source) (c : Cache) (b : Block) :
     b ∈ kept s (cached s.input c) ↔
     b ∈ s.blocks ∧ b.object ∈ select s.input ∧ b.id ∉ discarded s.input ∧
-      (s.gc = false ∨ Reach s.roots (edges s (lookup s.input)) b.id) := by
+      b.id ∉ s.excluded ∧ (s.gc = false ∨ Reach s.roots (edges s (lookup s.input)) b.id) := by
   rw [cached_exact]
   simp [kept, selected, belongs, reachable, live_exact, and_assoc, and_left_comm, and_comm]
 

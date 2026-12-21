@@ -152,7 +152,7 @@ so a live job cannot pass the final empty-pool check. -/
 def placedCommands (j : Job) (cs : List Script.Command) : List Script.Command := Id.run do
   let xs := j.parts.map input
   let active := ScriptOrphans.extend (j.options.fileRules j.source.input cs) xs
-  let original := ScriptWords.commands active
+  let original := (ScriptWords.commands active).filter (fun c => !Script.dropping c)
   let some moved := Script.Insert.order xs original j.options.inserts | return []
   return Script.expand false moved xs
 

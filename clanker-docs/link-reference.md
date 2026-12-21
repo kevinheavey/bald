@@ -862,9 +862,10 @@ both forms with GNU ld and Bald.
 Scripts can select custom input names. For instance, `.tables : { *(.lookup*) }`
 can collect read-only lookup tables from a regular object and a library.
 The [input check](../verification/LinkReferenceScriptInputs.lean) uses
-the original selectors before inserting orphans. With a script, custom
-names outside the standard families and C identifiers must match a selector,
-including names in archive members that stay dormant.
+the original selectors before inserting orphans. By default, a script must name
+custom inputs outside the standard families and C identifiers, including
+those in archive members that stay dormant. An explicit orphan policy
+also admits unmatched names so the linker can handle them after selection.
 The same type and permission checks apply. PROGBITS can be read-only,
 executable or writable, and NOBITS must be writable. Writable executable
 sections remain unsupported.
@@ -929,6 +930,35 @@ selection once per pass and, with `--gc-sections`, builds the reachability
 graph once for all contributions in that pass. The `keptBy_shared` and
 [keep_roots](../verification/LinkReferenceScriptProofs.lean) proofs
 preserve the order and multiplicity of the live inputs and roots.
+
+The first matching output rule also decides whether an input is
+[discarded](../verification/DynScriptDiscard.lean). For example,
+
+```ld
+.text 0x401000 : { *(.text) }
+.data 0x403000 : { KEEP(*boot.o(.data.slot)) LONG(42) }
+/DISCARD/ : { *(.data.*) }
+```
+
+retains `boot.o`'s slot, emits the word and drops the remaining
+`.data.*` inputs. A discard rule accepts only selectors. It creates no
+output section, consumes no address space and overrides `SHF_GNU_RETAIN`.
+A live reference to discarded storage fails the link. The
+[selection proofs](../verification/LinkReferenceScriptDiscardProofs.lean)
+recover the reason for each exclusion from the original decoded inputs
+and show that no excluded ID reaches the live list. COMDAT selection
+remains independent.
+
+Use `--orphan-handling=place`, `warn`, `error` or `discard`. A warning
+names each unmatched live allocated input and its file slot. Error mode
+requires a matching rule for each such input. Discard mode excludes
+unclaimed inputs before computing reachability. Without `-T`, the
+diagnostic and discard modes use the same built-in sections as `INSERT`.
+These policies apply to allocated contributions in the reference model.
+They do not report nonallocated metadata or private linker-generated
+bytes. The [tests](../verification/link_reference_discard.py) check
+command order, file guards, GC, live references and replay against GNU ld
+and Bald, including images with the section directory removed.
 
 With `--gc-sections`, `KEEP` adds roots after archive extraction.
 [keep_root](../verification/LinkReferenceScriptProofs.lean) proves that

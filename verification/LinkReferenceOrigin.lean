@@ -163,7 +163,7 @@ theorem unit_parts {idx b u} (ok : unitFile idx b .reference = .ok u) :
 
 /-- Every nonempty allocated section, including those in unselected
 archive members, is represented before pruning. Retention depends only
-on selection, group membership and the live-section graph. -/
+on selection, group membership, script exclusions and the live-section graph. -/
 def Accounted (inputs : List ByteArray) (j : Job) :=
   ∀ (idx : Nat) (b : ByteArray), inputs[idx]? = some b →
     ∃ f, readInfoAs 8 1 b = .ok f ∧
@@ -186,7 +186,8 @@ theorem parse_origin {reg arc gc opt j}
   dsimp only [selectParts,keptBy] at rest
   split at rest <;> try contradiction
   obtain ⟨_,_,next⟩ := bind_read rest
-  obtain ⟨_,_,h⟩ := bind_read next
+  obtain ⟨_,_,extra⟩ := bind_read next
+  obtain ⟨_,_,h⟩ := bind_read extra
   simp only [pure,Except.pure,Except.ok.injEq] at h
   subst j
   refine ⟨by simp [kept,selected,← lookup_oracle,List.filter_map],?_,?_⟩
@@ -237,7 +238,8 @@ theorem parsed_plan {reg arc gc opt j} (ok : parseWith reg arc gc opt .reference
   split at rest <;> try contradiction
   rename_i d entry
   obtain ⟨_,valid,next⟩ := bind_read rest
-  obtain ⟨_,placed,h⟩ := bind_read next
+  obtain ⟨_,placed,extra⟩ := bind_read next
+  obtain ⟨_,_,h⟩ := bind_read extra
   simp only [pure,Except.pure,Except.ok.injEq] at h
   subst j
   refine ⟨⟨parts,read⟩,rfl,(valid_exact i).mp (checked valid),entry,rfl,?_,?_⟩

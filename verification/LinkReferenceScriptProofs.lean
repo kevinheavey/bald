@@ -268,6 +268,6 @@ theorem keep_discarded {reg arc gc opt j ps src cs} {p q : Part}
     exact .inr (.root root)
   · intro present
     have chosen := (List.mem_filter.mp (List.mem_filter.mp present).1).2
-    exact (of_decide_eq_true chosen).2 lost
+    exact (of_decide_eq_true chosen).2.1 lost
 
 end LinkReference.Packing.ScriptLayout

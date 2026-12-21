@@ -29,7 +29,7 @@ def Unresolved (r : Request) (j : Job) (s : Edge) :=
     decodeWith r.regular ms r.options .reference = .ok (i,ps,abs) ∧
     (select j.source.input).map Object.fileSlot = (select i).map Object.fileSlot ∧
     named s.secName = true ∧ s.name.bytes = spelling s.secName s.stop ∧
-    s.ids = ((surviving i ps).filter (fun p => LinkArrays.canonical p.name == s.secName)).map (·.block.id) ∧
+    s.ids = ((surviving i ps r.options).filter (fun p => LinkArrays.canonical p.name == s.secName)).map (·.block.id) ∧
     lookup i (key s.name.bytes) = none ∧
     ∃ ref ∈ (select i).flatMap Object.refs, ref.key = key s.name.bytes
 
@@ -37,7 +37,7 @@ private theorem demanded {ms i ps abs}
     (members : r.members = .ok ms)
     (input : decodeWith r.regular ms r.options .reference = .ok (i,ps,abs))
     (same : (select j.source.input).map Object.fileSlot = (select i).map Object.fileSlot)
-    (mem : s ∈ requests i ps) : Unresolved r j s := by
+    (mem : s ∈ requests r.options i ps) : Unresolved r j s := by
   obtain ⟨candidate,required⟩ := List.mem_filter.mp mem
   simp only [Bool.and_eq_true,List.any_eq_true,beq_iff_eq,Option.isNone_iff_eq_none] at required
   obtain ⟨name,named,found⟩ := List.mem_flatMap.mp candidate
@@ -75,7 +75,7 @@ theorem provided (ok : provide r v = .ok (some p)) :
   refine ⟨of_decide_eq_true (checked stable),resolved,fun e m =>
     demanded members input (of_decide_eq_true (checked same)) (List.mem_filter.mp m).1,?_⟩
   intro y mem
-  have enabled : y.edge ∈ active r i ps (requests i ps) := by
+  have enabled : y.edge ∈ active r i ps (requests r.options i ps) := by
     rw [← chosen]
     exact List.mem_map_of_mem mem
   refine ⟨demanded members input (of_decide_eq_true (checked same)) ?_,?_⟩

@@ -11,6 +11,7 @@ from link_reference_empty_sections import check_empty
 from link_reference_forward import check_forward
 from link_reference_memory import check_memory
 from link_reference_common_rules import check_common_rules
+from link_reference_discard import check_discard
 from link_reference_insert import check_insert
 from link_reference_sources import check_sources
 from link_reference_file_rules import check_file_rules
@@ -739,6 +740,7 @@ def check(ref, bald):
     extra += check_sources(ref, linkers, gnu)
     extra += check_insert(ref, linkers, gnu)
     extra += check_common_rules(ref, linkers)
+    extra += check_discard(ref, linkers, gnu)
     extra += check_symbols(ref, linkers, gnu)
     extra += check_provide(ref, linkers, gnu)
     extra += check_roots(ref, linkers, gnu)

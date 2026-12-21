@@ -132,7 +132,7 @@ def provide (r : Request) (v : View) : ResultOf (Option Plan) := do
   if !checkable v then return none
   let .ok ms := r.members | return none
   let .ok (i,ps,_) := decodeWith r.regular ms r.options .reference | return none
-  let es := requests i ps
+  let es := requests r.options i ps
   if es.isEmpty then return none
   let enabled := active r i ps es
   let ignored := es.filter fun s => !enabled.any fun e => e.name.bytes == s.name.bytes

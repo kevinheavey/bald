@@ -119,6 +119,6 @@ def lower (j : Job) (es : List Entry) : Job :=
   let extra : Object := ⟨[],es.map Entry.defn,[],none,[]⟩
   let input : Input := ⟨select j.source.input ++ [extra],[],.lazy⟩
   let ps := j.parts.flatMap (parts (oracle j.source.input) es)
-  {j with parts := ps, source := ⟨input,ps.map Part.block,[],false⟩}
+  {j with parts := ps, source := ⟨input,ps.map Part.block,[],false,[]⟩}
 
 end LinkReference.Entities

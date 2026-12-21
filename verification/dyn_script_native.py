@@ -61,6 +61,7 @@ _start:
             gc = group == 2
             obj = f"in{i}-{group}.o"
             source = code + ('.section .dead,"a"\n.long 0xdead\n' if gc else '')
+            source += '.section .removed,"a"\n.long 0x123456\n'
             subprocess.run(["as", "--64", "-o", obj], input=source, text=True, check=True, cwd=work)
             for bump in [0, 1]:
                 choices = [
@@ -93,6 +94,8 @@ _start:
     stored = ABSOLUTE(.); endabs = ABSOLUTE(end);
     more = end + 11; eq = 5 > 3;
   }}{rom}
+  .empty : {{ *(.never) }}
+  /DISCARD/ : {{ *(.removed) }}
   outside = ADDR(.text) + 1;
   length = SIZEOF(.text);
   .rodata ALIGN(64) : {{

@@ -487,6 +487,7 @@ structure LinkOptions where
   hidden : List (List Nat) := []
   origins : Relr.Dynamic.Script.Origins := #[]
   inserts : List Relr.Dynamic.Script.Insert.Move := []
+  orphanPolicy : Option Relr.Dynamic.Script.OrphanPolicy := none
 
 def LinkOptions.assignmentIndex (opt : LinkOptions) (k : Nat) :=
   ((opt.definitions.find? fun a => a.defn.key == k).map Assignment.index).getD shnAbs
@@ -590,6 +591,24 @@ def LinkOptions.fileRules (opt : LinkOptions) (i : Input) (cs : List Relr.Dynami
   if opt.origins.isEmpty then cs
   else Relr.Dynamic.Script.withOrigins opt.origins cs (LinkScriptCommon.owners i)
 
+open Relr.Dynamic in
+def LinkOptions.excluded (opt : LinkOptions) (i : Input) (ps : List Part) : List Nat :=
+  match opt.script.bind Script.script with
+  | none => []
+  | some cs =>
+    let xs := ps.map Part.scriptInput
+    let lost := Script.omissions opt.orphanPolicy (opt.fileRules i cs) xs
+    (lost.filter fun x => !(Script.spelling x).startsWith Script.privateTag).map
+      fun x => x.file * 65536 + x.index
+
+open Relr.Dynamic in
+def LinkOptions.orphans (opt : LinkOptions) (i : Input) (ps : List Part) :=
+  match opt.script.bind Script.script with
+  | none => []
+  | some cs =>
+    let extra := Script.unclaimed (opt.fileRules i cs) (ps.map Part.scriptInput)
+    extra.filter fun x => !(Script.spelling x).startsWith Script.privateTag
+
 /-- KEEP roots winning sections and the selected targets of references
 from matched, discarded COMDAT groups. It never searches an archive. -/
 def LinkOptions.scriptRoots (opt : LinkOptions) (s : Source) (ps : List Part) : List Nat :=
@@ -608,7 +627,7 @@ def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
     (parts : List Part) (absolute : List Absolute) : ResultOf Job := do
   let some d := lookup i (key opt.start.bytes) | throw "entry missing"
   need (valid i) "unresolved symbol or duplicate definition"
-  let base : Source := ⟨i, parts.map Part.block, opt.roots i d, gc⟩
+  let base : Source := ⟨i, parts.map Part.block, opt.roots i d, gc,opt.excluded i parts⟩
   let s := { base with roots := base.roots ++ (retainedRoots base ++ opt.scriptRoots base parts) }
   let ids := (kept s (lookup i)).map Block.id
   let placed := fun id => id == 0 || ids.contains id || absolute.any (fun sym => sym.defn.sectionId == id)
@@ -624,6 +643,8 @@ def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
       ((mode == .runtime && p.block.unwind) ||
         p.block.sites.all (fun a => a.key.all (fun k => targetPlaced k a.weakUndef)))))
     "missing live target"
+  let extra := if opt.orphanPolicy == some .error then opt.orphans i active else []
+  need extra.isEmpty ("orphan section " ++ (extra.head?.map Relr.Dynamic.Script.spelling).getD "")
   return ⟨s,active,d,opt,absolute⟩
 
 def parseWith (reg arc : List ByteArray) (gc : Bool) (opt : LinkOptions)

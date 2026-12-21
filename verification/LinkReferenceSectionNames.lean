@@ -26,8 +26,8 @@ def edge (parts : List Part) (secName : Name) (stop : Bool) : Option Edge :=
     some ⟨secName,⟨xs,ok.1,ok.2.1,ok.2.2⟩,stop,ids⟩
   else none
 
-def requests (i : Input) (parts : List Part) : List Edge :=
-  let ps := surviving i parts
+def requests (opt : LinkOptions) (i : Input) (parts : List Part) : List Edge :=
+  let ps := surviving i parts opt
   let names := ((ps.map (LinkArrays.canonical ∘ Part.name)).filter named).eraseDups
   let possible := names.flatMap fun secName => [false,true].filterMap (edge ps secName)
   let refs := (select i).flatMap Object.refs
@@ -56,7 +56,7 @@ def reached (opt : LinkOptions) (src : Source) (es : List Edge) :=
 
 def active (r : Request) (i : Input) (ps : List Part) (es : List Edge) : List Edge :=
   if !r.gc then es else
-  let s : Source := ⟨i,ps.map Part.block,[],true⟩
+  let s : Source := ⟨i,ps.map Part.block,[],true,r.options.excluded i ps⟩
   let roots := retainedRoots s ++ r.options.scriptRoots s ps
   let ids := reached r.options {s with roots := roots} es
   let live := (selected s).filter fun b => ids.contains b.id
