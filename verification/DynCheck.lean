@@ -175,6 +175,7 @@ import LinkReferenceDynamicVirtualPath
 import LinkReferenceDynamicVtableProofs
 import LinkReferenceDynamicSharedLanguageProofs
 import LinkReferenceDynamicGcRuntimeProofs
+import LinkReferenceDynamicGcOrdinaryProofs
 import LinkReferenceDynamicArchivesProofs
 import LinkReferenceDynamicTlsRuntimeProofs
 import LinkReferenceDynamicTlsLibraryProofs
@@ -263,6 +264,9 @@ run_cmd do
     ``LinkReference.Dynamic.Archives.indexed, ``LinkReference.Dynamic.Archives.physical,
     ``LinkReference.Dynamic.Archives.drain_eq, ``LinkReference.Dynamic.Archives.extracted,
     ``LinkReference.Dynamic.GcData.collected,
+    ``LinkReference.Dynamic.GcOrdinary.exported, ``LinkReference.Dynamic.GcOrdinary.pin,
+    ``LinkReference.Dynamic.GcOrdinary.edge, ``LinkReference.Dynamic.GcOrdinary.collected,
+    ``LinkReference.Dynamic.GcOrdinary.strong_iff,
     ``LinkReference.Dynamic.GcRuntime.retained, ``LinkReference.Dynamic.GcRuntime.exceptional,
     ``LinkReference.Dynamic.GcRuntime.cell, ``LinkReference.Dynamic.GcRuntime.reachable,
     ``LinkReference.Dynamic.GcTables.preserved, ``LinkReference.Dynamic.GcTables.placed,

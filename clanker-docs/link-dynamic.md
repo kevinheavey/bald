@@ -606,9 +606,15 @@ orders select different providers. The replay also checks DSO-only
 imports across three libraries, discarded providers, weak imports and
 the difference between a new direct edge and a runtime-only snapshot.
 
-For ordinary data-only shared objects, `--gc-sections` uses the
-[reachability graph](../verification/LinkReferenceDynamicGcData.lean)
-to discard unreferenced contributions before packing. The last
+For ordinary DSOs, plugins and freestanding PIEs, `--gc-sections` uses
+the [reachability graph](../verification/LinkReferenceDynamicGcOrdinary.lean)
+to discard unreferenced contributions before packing. Roots include
+public shared definitions, the executable entry, callback arrays,
+retained sections and visible definitions used by loaded DSOs.
+`--export-dynamic` adds all visible executable definitions. A live
+relocation keeps its regular target through the original symbol number
+or its selected version. Library selection repeats until the executable
+roots required by the selected dependencies agree with the graph. The last
 `--gc-sections` or `--no-gc-sections` wins. GNU mode evaluates
 `--as-needed` before collection. LLD mode considers live name and
 version pairs. A discarded reference can therefore keep a GNU dependency
@@ -620,9 +626,12 @@ objects from the example above, run
 "$ref" --flavor ld.lld --check kept.so --gc-sections -shared -soname kept.so ptr.o --as-needed libcount.so
 ```
 
-The collected path supports writing, checking and repairing links with
-unversioned regular exports and ordinary binding. It accepts versioned
-imports from explicit providers. For [host imports](#host-provided-definitions-in-plugins),
+The [proofs](../verification/LinkReferenceDynamicGcOrdinaryProofs.lean)
+trace regular edges and retain the exact live contributions and frames.
+A dead strong reference in another input cannot strengthen a live weak
+import. The [GCC and Clang replay](../verification/link_dynamic_gc.py)
+checks PLT and GOT references, alias exports, version scripts, DSO
+callbacks, dead imports, host bindings, repairs and damaged fields. For [host imports](#host-provided-definitions-in-plugins),
 only live references need a definition. A discarded pointer to an
 absent symbol leaves no host obligation. Checking against `--host` still
 validates the executable when collection removes the last import.
@@ -758,7 +767,7 @@ The [GOT writer](../verification/LinkReferenceDynamicFixups.lean) also
 accepts RIP-relative 64-bit MOV loads and indirect CALL and JMP from
 `-fno-plt` code. It keeps GOTPCREL, GOTPCRELX and REX_GOTPCRELX operands
 indirect, with addend -4. The GOTPCREL form of CMPQ with a trailing
-zero byte takes addend -5. The checker verifies the immediate and uses
+imm8 takes addend -5. The checker verifies the immediate and uses
 the end of the instruction as the RIP base. All indirect references to
 one interposable symbol share one GLOB_DAT word. An ordinary PLT call to the same function uses its
 own JUMP_SLOT. The [proofs](../verification/LinkReferenceDynamicGotProofs.lean)

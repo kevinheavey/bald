@@ -23,6 +23,9 @@ structure Startup where
   allowHost : Bool := false
   -- A collected link supplies its live names in relocation order.
   live : Option (List Name) := none
+  -- A dead strong declaration in another file cannot strengthen a
+  -- surviving weak reference with the same spelling.
+  liveByFile : Option (List (List Name)) := none
 
 def Symbols.kind (syms : Symbols) (i : Nat) : Option Nat :=
   if i ≤ syms.imports.length then syms.imports[i-1]?.map Import.kind
@@ -72,7 +75,8 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     let (anchor,other) := refs.partition (·.name == ascii "_GLOBAL_OFFSET_TABLE_")
     need (anchor.all fun s => s.info == 16 && s.other == 0 && s.value == 0 && s.size == 0)
       "invalid GOT declaration"
-    requests := other :: requests
+    let live := startup.liveByFile.bind (·[i]?)
+    requests := other.filter (fun s => live.all (·.contains s.name)) :: requests
   let regular ← regularDefinitions (definitions.reverse.flatten ++ synthetic)
   let defs := if startup.space == 0 then regular else
     let (main,rest) := regular.partition (·.name == ascii startup.name)

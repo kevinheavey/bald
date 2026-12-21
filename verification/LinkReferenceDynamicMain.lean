@@ -1,5 +1,5 @@
 import LinkReferenceDynamicArchives
-import LinkReferenceDynamicGcRuntime
+import LinkReferenceDynamicGcOrdinary
 import LinkDeltaDynamicIO
 import LinkReferenceDynamicData
 import LinkReferenceDynamicChainRun
@@ -194,30 +194,22 @@ def main (args : List String) : IO Unit := do
     | _ => throw (IO.userError usage)
   let inputs ← IO.ofExcept (Archives.expand order libc rust (← readInputs asNeeded direct))
   let runtime ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
-  let gcRuntime ← if gc && !libc && interp.isNone then IO.ofExcept (GcRuntime.requested inputs)
-    else pure (gc && libc)
+  let gcRuntime ← if gc && !libc && interp.isNone && rust.isNone then
+      IO.ofExcept (GcOrdinary.runtime inputs runtime)
+    else pure (gc && (libc || rust.isSome))
   if gcRuntime && (script.active || version.isSome || host.isSome) then
     throw (IO.userError "expected unversioned runtime roots for section collection")
-  if gc && !gcRuntime then
-    unless interp.isNone && !libc && !script.active && version.isNone &&
-        binding == .ordinary && alternatives.isEmpty do
-      throw (IO.userError "expected an ordinary data-only shared link for section collection")
-    let j ← IO.ofExcept (GcData.prepare order inputs runtime (ascii name) now runpath output (!defs))
-    if host.isSome || Host.requested j then return ← withPlugin prior host mode path j
-    if j.extended then return ← withExtended prior mode path j none
-    match mode with
-    | "-o" => return ← publish path (← build (.ordinary j)) false
-    | "--check" =>
-      let _ ← IO.ofExcept (audit j (← IO.FS.readBinFile path))
-      return ()
-    | _ => throw (IO.userError "expected -o or --check for section collection")
   let abi := if libc then Libc.start::Libc.functions else []
-  let (files,live) ← if gcRuntime then do
+  let (files,live,ordinary) ← if gcRuntime then do
       let (fs,p) ← IO.ofExcept (GcRuntime.prepare order inputs runtime abi libc
         (interp.isNone || exportDynamic) rust)
-      pure (fs,some p)
+      pure (fs,some p,none)
+    else if gc then do
+      let (fs,j) ← IO.ofExcept (GcOrdinary.prepare order inputs runtime (ascii name) version interp
+        now runpath script binding output (interp.isNone && !defs) exportDynamic)
+      pure (fs,none,some j)
     else do
-      pure (← IO.ofExcept (Selection.prepare order inputs runtime version abi script),none)
+      pure (← IO.ofExcept (Selection.prepare order inputs runtime version abi script),none,none)
   let obj::more := files.objects | throw (IO.userError usage)
   let others := files.direct
   let extra := files.runtime
@@ -282,7 +274,7 @@ def main (args : List String) : IO Unit := do
       let _ ← IO.ofExcept (TlsCompare.compare x (← IO.FS.readBinFile path))
       return ()
     | _ => throw (IO.userError usage)
-  let j ← IO.ofExcept (if tls then do
+  let j ← IO.ofExcept (if let some j := ordinary then pure j else if tls then do
       Relr.Elf.need (interp.isNone && version.isNone && runpath.isNone && others.isEmpty &&
         extra.isEmpty) "expected unversioned leaf TLS module"
       Tls.prepare (ascii name) (obj::more) now output
