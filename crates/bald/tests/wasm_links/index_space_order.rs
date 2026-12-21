@@ -278,6 +278,22 @@ fn command_export_wrappers_follow_symbol_order() {
     assert_eq!(bald, reference);
 }
 
+/// wasm-ld 23 lists a function's export where its name was first met, even
+/// when that was a call of another signature that now goes to a trap stub.
+#[test]
+fn exports_follow_a_mismatched_first_call() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    let caller = compile(dir, "caller", "int f(long long); int uc(void) { return f(1); }", &["-O1"]);
+    let other = compile(dir, "other", "int g(int x) { return x * 3; }", &["-O1"]);
+    let definition = compile(dir, "definition", "int f(int x) { return x + 1; }", &["-O1"]);
+    let (reference, bald) = link_both(dir, &["--no-entry", "--export-all"], &[caller, other, definition]);
+    let exports = bald_test_support_wasm_reader::export_names(&reference);
+    let position = |name: &str| exports.iter().position(|e| e == name).unwrap();
+    assert!(position("f") < position("g"), "{exports:?}");
+    assert_eq!(bald, reference);
+}
+
 /// For an object without table symbols (Clang 18 and older) that takes a
 /// function's address, wasm-ld 23 adds `__indirect_function_table` to its
 /// symbol table while reading that object, so in `--emit-relocs` output the
