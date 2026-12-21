@@ -228,12 +228,20 @@ fn partitioned_archive_keys_and_file_slots_agree() {
             assert_eq!(mid.globals[id as usize].name(), name.as_bytes());
         }
     }
+    // The referring input is much smaller than the global table.
+    // Its global IDs cannot be used as its own symbol numbers.
+    assert!(mid.file_globals[1].iter().any(|id| id.index() >= files[1].symbols.len()));
     for (file, row) in files.iter().zip(&mid.file_globals) {
         assert_eq!(row.len(), file.gsym_meta.len());
         for (i, id) in row.iter().enumerate() {
             let name = file.sym_name(&file.symbols[file.first_global + i]);
             assert_eq!(mid.globals[id.index()].name(), name);
             assert!(std::ptr::eq(mid.lookup_global(name).unwrap(), &mid.globals[id.index()]));
+            let Definition::Section(def) = mid.globals[id.index()].def else {
+                panic!("missing section definition for {name:?}");
+            };
+            assert_eq!(def.file.index(), 0);
+            assert_eq!(files[0].sym_name(&files[0].symbols[def.sym.index()]), name);
         }
     }
 }

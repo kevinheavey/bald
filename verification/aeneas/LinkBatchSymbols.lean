@@ -17,7 +17,28 @@ structure Symbols where
   rows : List (Option Destination)
   fits : rows.length ≤ Std.Usize.max
   redirect : Std.U32 → Std.U32
-  preserves : ∀ {n : Std.U32} {o}, rows[n.val]? = some o → rows[(redirect n).val]? = some o
+  /-- Global ID to the representative slot in this normalized defining file. -/
+  owners : Slice Std.U32
+  preserves : ∀ {n : Std.U32} {o}, rows[n.val]? = some o → firstGlobal.val ≤ n.val →
+    ∃ m, owners.val[(redirect n).val]? = some m ∧ rows[m.val]? = some o
+
+/-- The input slots and their observations are fixed. Global numbering
+and the representative chosen for a global may vary between views. -/
+structure SameRows (a b : Symbols) : Prop where
+  boundary : a.firstGlobal = b.firstGlobal
+  rows : a.rows = b.rows
+
+private def identityOwners (f : FileInfo) : Slice Std.U32 :=
+  .from ((List.range (count f)).map (scalar (ty := .U32))) (by simp [count])
+
+theorem scalar_id (n : Std.U32) : (scalar n.val : Std.U32) = n := by
+  apply UScalar.eq_of_val_eq
+  change (BitVec.ofNat 32 n.val).toNat = _
+  rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by scalar_tac)]
+
+private theorem selfOwner {f : FileInfo} {n : Std.U32} (inside : n.val < count f) :
+    (identityOwners f).val[n.val]? = some n := by
+  simp [identityOwners,inside,scalar_id]
 
 private def choose (select : SelectorFn) (j : Job) (l : Layout) (g : Global)
     (idx : Nat) (b : ByteArray) (f : FileInfo) (n : Nat) : Option Destination :=
@@ -35,13 +56,14 @@ def collect (select : SelectorFn) (j : Job) (l : Layout) (g : Global)
     (idx : Nat) (b : ByteArray) (f : FileInfo) : Symbols :=
   ⟨scalar (firstNonlocal f),
     (List.range (count f)).map (choose select j l g idx b f),
-    by simp [count],representative idx f,by
-    intro n o hit
-    by_cases gl : n.val < firstNonlocal f
-    · simpa [representative,gl] using hit
+    by simp [count],representative idx f,identityOwners f,by
+    intro n o hit _
     have inside := (List.getElem?_eq_some_iff.mp hit).choose
     simp only [List.length_map,List.length_range] at inside
+    by_cases gl : n.val < firstNonlocal f
+    · exact ⟨n,by rw [representative,ite_eq_left gl]; exact selfOwner inside,hit⟩
     obtain ⟨lo,hi,key⟩ := route idx inside (Nat.le_of_not_gt gl)
+    refine ⟨_,selfOwner hi,?_⟩
     simpa [inside,hi,choose,gl,Nat.not_lt_of_ge lo,key] using hit⟩
 
 variable {select : SelectorFn} {j : Job} {l : Layout} {g : Global}
@@ -86,6 +108,13 @@ theorem collected {r : Request} {ms : List ByteArray} {out b : ByteArray} {a : S
   · obtain ⟨t,run,target⟩ := pick live g
     exact ⟨t,by simp [collect,indexed.1,choose,here,key,run],target⟩
 
+theorem same_query (select : SelectorFn) (j : Job) (l : Layout) (g : Global)
+    (idx : Nat) (b : ByteArray) (f : FileInfo)
+    {n m : Nat} (ng : firstNonlocal f ≤ n) (mg : firstNonlocal f ≤ m)
+    (ni : n < count f) (mi : m < count f) (eq : symbolAt idx f n = symbolAt idx f m) :
+    (collect select j l g idx b f).rows[n]? = (collect select j l g idx b f).rows[m]? := by
+  simp [collect,choose,ni,mi,Nat.not_lt_of_ge ng,Nat.not_lt_of_ge mg,eq]
+
 namespace Symbols
 
 def ids (s : Symbols) := (List.range s.rows.length).map (scalar (ty := .U32))
@@ -103,11 +132,10 @@ variable {s : Symbols} {n : Std.U32}
 theorem idAt {o : Option Destination} (hit : s.rows[n.val]? = some o) :
     s.ids[n.val]? = some n := by
   have lt := (List.getElem?_eq_some_iff.mp hit).choose
-  have same : (scalar n.val : Std.U32) = n := by
-    apply UScalar.eq_of_val_eq
-    change (BitVec.ofNat 32 n.val).toNat = _
-    rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by scalar_tac)]
-  simp [ids,lt,same]
+  simp [ids,lt,scalar_id]
+
+def byGlobal {α : Type} (s : Symbols) (p : Std.U32 → α) : Slice α :=
+  .from (s.owners.val.map p) (by simp)
 
 theorem globalId {o : Option Destination} (hit : s.rows[n.val]? = some o) (gl : s.firstGlobal.val ≤ n.val) :
     s.row.val[n.val - s.firstGlobal.val]? = some (s.redirect n) := by

@@ -1296,7 +1296,7 @@ placements from the entry and relocation graph alone.
    partition, including the null symbol. [A proof](../verification/LinkReferenceDefinitions.lean)
    shows that a row precedes this boundary exactly when its binding
    is local. Both writers and [the size view](../verification/aeneas/LinkBatchSizes.lean)
-   use this same boundary. [The file map](../verification/aeneas/LinkBatchRoutes.lean)
+   use this same boundary. [The default file map](../verification/aeneas/LinkBatchRoutes.lean)
    assigns the first global slot with the same symbol key and weak
    binding as the representative. Repeated queries get a single ID.
    Both Rust lookups use this ID to reach the representative in a
@@ -1372,8 +1372,19 @@ placements from the entry and relocation graph alone.
    and name index give the same ID after rebasing. The proof also
    covers an unkeyed occurrence with a matching shard entry. Installing
    these IDs runs the eager loop with the live or discarded globals
-   above. The whole-link replay still uses the representative IDs in
-   step 4.
+   above.
+
+   The [whole-section result](../verification/aeneas/LinkBatchRefines.lean)
+   also runs with [the IDs Rust publishes](../verification/aeneas/LinkBatchNative.lean).
+   Each global ID indexes an [owner table](../verification/aeneas/LinkBatchNumbering.lean)
+   of the link's global count. The normalized defining file uses the
+   first occurrence of that ID in the input. Earlier shards can therefore
+   push the ID beyond this file's symbol count. Given one numbered
+   occurrence per global slot, IDs in range and identical symbol queries
+   for slots sharing an ID, both writers produce the very same section
+   buffer as the default replay. This includes the size lookup, which
+   follows the ID back to its owner. No condition is imposed on the
+   order of IDs or how many times a global is used.
 
    Rust builds that bitmap from one zero-or-one byte per key. The
    [byte proof](../verification/aeneas/LinkKeyByte.lean) checks the
@@ -1495,9 +1506,9 @@ symbol. All three addresses are checked in Lean, GNU ld and Bald images.
 
 The replay uses the reference's group membership, input order, section
 sizes, script requests, padding and permission runs. Parallel chunk
-formation, script evaluation, incremental reservations, construction
-of the native file-to-global maps and parallel assignment of resolution
-values remain outside the proof. The catalog can contain at most
+formation, script evaluation, incremental reservations, the mapping
+from spellings to archive keys, concurrent file slot writes and parallel
+assignment of resolution values remain outside the proof. The catalog can contain at most
 2^64 entries and each file length plus eight must fit in the host's
 `usize`.
 

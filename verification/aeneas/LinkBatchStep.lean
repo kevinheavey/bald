@@ -94,8 +94,8 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
     (len : buf.val.length = p.size) (host : p.size + 8 ≤ Std.Usize.max) :
     let field := place l (oracle j.source.input) a
     a.offset + field.write.bytes.length ≤ p.size ∧
-    ∃ dst : Buffer, (∀ w : Writer,
-      step (w.load (collect selector j l g idx b obj))
+    ∃ dst : Buffer, (∀ s, SameRows s (collect selector j l g idx b obj) → ∀ w : Writer,
+      step (w.load s)
         (scalar (atId l p.block.id).address) exec buf x = ok (some dst)) ∧
       dst.val.map UScalar.val = (buf.val.take a.offset).map UScalar.val ++ field.write.bytes ++
         (buf.val.drop (a.offset + field.write.bytes.length)).map UScalar.val := by
@@ -128,12 +128,19 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
       (by change buf.val.length + 8 ≤ _; omega) enc
   rw [idx,offset] at frame
   refine ⟨within,dst,?_,frame⟩
-  intro w
+  intro s same w
+  rw [← same.rows] at hit
   cases w with
   | fresh first object ambient slots =>
+    have shape : Slots.Shape s := by
+      constructor
+      · rw [same.boundary,same.rows]
+        exact (Slots.shape partition symbols).boundary
+      · rw [same.rows]
+        exact (Slots.shape partition symbols).count
     rw [Writer.load,step,cast,bind_ok,tag]
     exact fresh x.row.sym (Symbols.prepared ambient (code x.kind) hit fun h => (weak h).2)
-      (Slots.input slots first object (Slots.shape partition symbols) hit fun h => (weak h).1)
+      (Slots.input slots first object shape hit fun h => (weak h).1)
   | repair =>
     change bald_elf_replace_reloc.apply buf (scalar (atId l p.block.id).address) exec
       (code x.kind,x.row.offset,x.row.addend) t staticMode = _ at repair
