@@ -620,9 +620,13 @@ versions and providers before delegating them to the interpreter.
 
 [The replay](../verification/link_dynamic_exceptions.py) propagates C++
 exceptions in both directions across the library boundary, checks
-destructor counts and catches a second base subobject. It also runs Rust
-and C++ personalities in a PIC library on two threads. GNU ld and Bald
-supply independent clients and control libraries. Input changes exercise
+destructor counts and catches a second base subobject. A worker retries
+a failed TLS constructor and destroys the object at thread exit in a
+library with both public and private TLS. A Lean-linked PIE also runs
+Rust and C++ personalities in a PIC library on two threads. Supply the
+same `--rust-std PATH` when linking that client so its checks cover
+the DSO's imports. Only the library needs a direct libstd dependency.
+GNU ld and Bald supply independent clients and control libraries. Input changes exercise
 the reopened dependency, version, CIE, LSDA, personality and RTTI checks.
 
 ## Rust panics in a PIE

@@ -185,6 +185,6 @@ def prepare (soname : Name) (objects libs : List ByteArray)
   let j ← FrameIndex.attach (layout us ls) j (files.flatMap Batch.ObjectFile.frames) x.bases
   let m := (layout us ls j).spots
   need (ls.all fun u => u.lookup || u.offset m < 2^31) "DTPOFF32 overflow"
-  return ⟨{j with pieces := j.pieces.map (patchLocal m ls)},us,ds.modules,ls,ds.direct,[]⟩
+  return ⟨{j with pieces := j.pieces.map (patchLocal m ls)},us,ds.modules,ls,ds.direct,[service]⟩
 
 end LinkReference.Dynamic.TlsUse

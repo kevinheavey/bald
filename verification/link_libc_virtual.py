@@ -149,6 +149,14 @@ def main():
                 compare(ref, bald, out, options, inputs, EXPECTED)
                 if opt == "0":
                     inspect(ref, out, options, a)
+                else:
+                    # The shared thrower has private TLS, a C++ personality
+                    # and weak RTTI and vtable objects in one dependency.
+                    lib = out.with_suffix(".so")
+                    link(ref, lib, ["-shared", "-soname", lib, inputs[0]])
+                    client = out.with_suffix(".client")
+                    link(ref, client, ["-rpath", "$ORIGIN", *ARGS, inputs[1], "--as-needed", lib])
+                    execute(client, EXPECTED)
                 packed = out.with_suffix(".packed")
                 link(ref, packed, ["--gc-sections", "-z", "pack-relative-relocs", *options])
                 execute(packed, EXPECTED)

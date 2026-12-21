@@ -13,7 +13,7 @@ from link_dynamic_objects import link
 from link_libc import ARGS
 from link_libc_interop import CPP, RUST, NAMES, inspect as inspect_both
 from link_libc_throw import execute
-from link_reference_tools import rela_entries, require, run, symbol_name
+from link_reference_tools import at, rela_entries, require, run, symbol_name
 
 
 TYPES = """
@@ -130,6 +130,68 @@ def cpp(ref, cc, drivers):
             require(Path("again.so").read_bytes() == lib.read_bytes(), "language repair mismatch")
 
 
+TLS_LIB = """
+extern "C" { __thread int shared_value = 11; }
+static int completed;
+struct Ticket {
+    int id;
+    explicit Ticket(int n) : id(n) { if (n < 0) throw n; }
+    ~Ticket() { completed += id; }
+};
+extern "C" int touch(int n) {
+    try {
+        thread_local Ticket ticket(n);
+        return ticket.id + ++shared_value;
+    } catch (int) { throw; }
+}
+extern "C" int total() { return completed; }
+"""
+
+TLS_CLIENT = """
+#include <pthread.h>
+extern "C" { extern __thread int shared_value; int touch(int); int total(); }
+static void *worker(void *p) {
+    try { touch(-7); return nullptr; }
+    catch (int x) { if (x != -7 || shared_value != 11) return nullptr; }
+    return touch(5) == 17 && touch(8) == 18 && shared_value == 13 ? p : nullptr;
+}
+int main() {
+    if (shared_value != 11 || touch(7) != 19) return 1;
+    pthread_t t;
+    int a;
+    void *out;
+    if (pthread_create(&t, nullptr, worker, &a) || pthread_join(t, &out) || out != &a) return 2;
+    return total() == 5 && shared_value == 12 && touch(9) == 20 ? 42 : 3;
+}
+"""
+
+
+def tls(ref, cc, drivers):
+    compile_cpp(cc, "tls-client.o", TLS_CLIENT, "-fPIE")
+    compile_cpp(cc, "tickets.o", TLS_LIB, "-fPIC", "-ffunction-sections", "-fdata-sections")
+    lib = Path("tickets.so")
+    link(ref, lib, ["-shared", "-soname", lib, "tickets.o"])
+    client = Path("tls-client")
+    options = ["-rpath", "$ORIGIN", *ARGS, "tls-client.o", "--as-needed", lib]
+    link(ref, client, options)
+    execute(client, [42])
+    for flag in drivers:
+        run("g++", flag, "-pie", "-pthread", "-Wl,-rpath,$ORIGIN", "-o", "other", "tls-client.o", lib)
+        execute(Path("other"), [42])
+    data = lib.read_bytes()
+    sec = sections(data)
+    rows = list(rela_entries(data, sec, ".rela.dyn"))
+    [(module, site)] = [(p, addr) for p, addr, k, idx, _ in rows if k == 16 and not idx]
+    [personality] = [idx for _, _, k, idx, _ in rows if k == 1 and
+                     symbol_name(data, sec, idx, True) == b"__gxx_personality_v0"]
+    for p in [module+16, at(data, site+8)+7, sec[".gnu.version"][0]+2*personality,
+              sec[".dynsym"][0]+24*personality+4]:
+        bad = bytearray(data)
+        bad[p] ^= 1
+        Path("bad.so").write_bytes(bad)
+        run(ref, "--check", client, *options[:-1], "bad.so", failure="uncaught exception")
+
+
 def rust(ref, cc, drivers):
     libdir = Path(run("rustc", "--print", "target-libdir").strip())
     [runtime] = libdir.glob("libstd-*.so")
@@ -145,6 +207,15 @@ def rust(ref, cc, drivers):
                 "--rust-std", runtime, *files]
         link(ref, lib, args)
         inspect_both(ref, lib, args, NAMES[::-1 if i else 1])
+        # Resolve Rust imports in the DSO against the selected std.
+        # The executable itself imports only the library's entry point.
+        client = Path(f"mixed-client-{i}")
+        opts = ["-rpath", "$ORIGIN", *ARGS, "--rust-std", runtime, "main.o", "--as-needed", lib]
+        link(ref, client, opts)
+        require(lib.name in needed(client) and runtime.name not in needed(client), needed(client))
+        execute(client, [42])
+        run(ref, "-o", "invalid", *ARGS, "main.o", lib, failure="uncaught exception")
+        require(not Path("invalid").exists(), "accepted Rust dependency without an ABI")
         for flag in drivers:
             run("gcc", flag, "-o", "caller", "-Wl,-rpath,$ORIGIN", "main.o", lib)
             execute(Path("caller"), [42])
@@ -170,8 +241,9 @@ def main():
                 Path("bin/ld").symlink_to(bald)
                 drivers.append("-B./bin/")
             cpp(ref, cc, drivers)
+            tls(ref, cc, drivers)
             rust(ref, cc, drivers)
-    print("Shared C++ catches, PLT unwinding, cross-DSO RTTI, Rust panics and cleanup passed")
+    print("Shared C++ catches, TLS retry and destruction, cross-DSO RTTI, Rust panics and cleanup passed")
 
 
 if __name__ == "__main__":

@@ -53,7 +53,7 @@ def prepare (loader : Name) (objects libs : List ByteArray)
   let fs := ExecTls.fields x.tls l.spots (Libc.threadPointer l)
   let j := {j with pieces := j.pieces.map (ExecTls.patch l.spots fs)}
   let (expected,descriptors) ← p.place x l.spots
-  return ⟨⟨j,us,ds.modules,[],ds.direct,runtimeImports std⟩,addr l.spots ".text"+offset,x.tls,expected,descriptors,x.handle⟩
+  return ⟨⟨j,us,ds.modules,[],ds.direct,TlsUse.service :: runtimeImports std⟩,addr l.spots ".text"+offset,x.tls,expected,descriptors,x.handle⟩
 
 def Image.fields (x : Image) :=
   let y := x.consumer
