@@ -79,12 +79,27 @@ without creating large files.
 
 ## RISC-V
 
-[The RV64I backend](../verification/LinkReferenceRiscV.lean) takes
-zero-flag ELF64 inputs, for example Clang assembly built with
-`--target=riscv64-linux-gnu -march=rv64i -mabi=lp64`. It supports
-R_RISCV_64, JAL, CALL and CALL_PLT. A RELAX hint must immediately follow
-its call or JAL at the same offset with zero symbol and addend. A JAL
-already occupies one instruction. Calls without a hint keep AUIPC/JALR.
+[The RV64 backend](../verification/LinkReferenceRiscV.lean) takes
+little-endian soft-, single-, double- or quad-float ABI inputs. The
+float ABI and TSO flag must agree across selected files. The output
+takes the union of their RVC bits. An unextracted archive member
+does not contribute flags. Instructions may start at halfword
+addresses in a compressed image.
+
+[Instruction fields](../verification/LinkReferenceRiscVFields.lean)
+cover BRANCH, JAL, CALL, CALL_PLT, RVC_BRANCH, RVC_JUMP, RVC_LUI,
+HI20 and LO12_I/S. A PCREL_LO12_I/S names the symbol at the final
+PCREL_HI20 site. Each user takes its low bits from the displacement
+of that AUIPC, even when intervening calls have changed size. A RELAX
+hint must immediately follow a supported relocation at the same offset
+with zero symbol and addend. Calls without a hint keep AUIPC/JALR.
+
+The data fields include 32, 64 and 32_PCREL. The
+[arithmetic evaluator](../verification/LinkReferenceRiscVData.lean)
+applies consecutive ADD and SUB operations of the same width in
+order, includes SET and six-bit fields and preserves the reserved
+byte length of a SET_ULEB128/SUB_ULEB128 pair. All operands supply
+GC edges. Unrelated writes that overlap a field are rejected.
 
 For eligible pairs the linker first tries JAL with the original JALR
 destination register, including x0 for tail calls. Each pass computes
@@ -96,11 +111,13 @@ long pair even if a subsequent change would allow shortening it.
 
 A symbol boundary inside a pair prevents its deletion. Nonzero addends
 targeting a contribution conservatively disable shortening in that
-contribution. Compressed code, other ABI flags and ALIGN relocations
-are outside this profile. [The proofs](../verification/LinkReferenceRiscVProofs.lean)
+contribution. [The field proofs](../verification/LinkReferenceRiscVFieldProofs.lean)
+recover the discontiguous branch, compressed branch, compressed jump
+and store immediates. [The call proofs](../verification/LinkReferenceRiscVProofs.lean)
 recover the displacement of JAL and AUIPC/JALR and relate the shifted
 return label to the shortened call. With `qemu-riscv64` on PATH the
-tests also run direct, relaxed, unrelaxed, mixed, distant and tail calls.
+tests also run direct, relaxed, unrelaxed, mixed, distant and tail calls,
+plus Clang's medlow and medany addressing sequences.
 
 The compiler fixture links a freestanding C caller and callee with a
 small assembly entry point on both architectures. An AArch64 script

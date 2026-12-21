@@ -10,6 +10,7 @@ import tempfile
 
 from link_arch_aarch64 import immediates
 from link_arch_archive import archives
+from link_arch_riscv import addresses, compiler, control, differences
 from link_arch_tools import (assemble, compare, damage, distant, execute, reference, reject,
                              signed, word, word_at)
 from link_reference_tools import at, require, run, symbol_table_header
@@ -257,7 +258,7 @@ ecall
     pc = sym["_start"]
     require(word(image, pc) == 0x1097 and word(image, pc+4) == 0x800080e7, "AUIPC carry")
     reject(ref, "AUIPC out of range", single, "--defsym=first=0x80400800")
-    reject(ref, "invalid RV64I call", single, "--defsym=first=0x401002")
+    reject(ref, "invalid RV64 call", single, "--defsym=first=0x401002")
     wrong = obj("bad-pair", """.globl _start
 _start: auipc ra,0
         jalr ra,t1,0
@@ -325,6 +326,10 @@ def main():
         aarch64(args)
         immediates(args)
         riscv(args)
+        control(args)
+        addresses(args)
+        differences(args)
+        compiler(args)
         freestanding(args)
         archives(args)
 

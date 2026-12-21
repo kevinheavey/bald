@@ -6,6 +6,19 @@ supply the dependency edges during symbol selection and section GC. -/
 namespace LinkReference.Arch
 open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 
+/-- Consecutive arithmetic relocations at one address are evaluated
+in input order. All operands participate in selection and GC. -/
+structure Term where
+  code : Nat
+  operand : Option Ref
+  addend : Int
+
+def Term.winner (t : Term) (j : Job) :=
+  (t.operand.map Ref.key).bind (lookup j.source.input)
+
+def Term.destination (t : Term) (j : Job) : Int :=
+  (((t.winner j).map (target (layout j))).getD 0 : Int) + t.addend
+
 structure Fixup where
   owner : Nat
   offset : Nat
@@ -15,6 +28,10 @@ structure Fixup where
   original : Nat
   width : Nat
   relax : Bool := false
+  flags : Nat := 0
+  more : List Term := []
+
+def Fixup.terms (r : Fixup) : List Term := ⟨r.code,r.operand,r.addend⟩ :: r.more
 
 def Fixup.key (r : Fixup) := r.operand.map Ref.key
 
@@ -44,7 +61,11 @@ def half (owner offset value : Nat) : List Site :=
 structure Backend where
   machine : Nat
   flags : Nat := 0
+  acceptsFlags : Nat → Bool := (· == flags)
+  ialign : Nat := 4
   width : Nat → ResultOf Nat
+  span : Nat → Int → ByteArray → Nat → Nat → ResultOf Nat := fun c _ _ _ _ => width c
+  compose : Nat → Nat → Bool := fun _ _ => false
   relaxHint : Nat → Nat → Bool := fun _ _ => false
   relocate : Job → List Fixup → ResultOf Job
 
@@ -64,13 +85,18 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
       if skipRow b sec p then continue
       let off := number b p 8
       let code := number b (p+8) 4
-      let width ← arch.width code
+      let a := LinkLayout.signed64 (number b (p+16) 8)
+      let width ← arch.span code a b (sec.start+off) (sec.size-off)
       need (off + width ≤ sec.size) "out-of-section relocation"
-      need (rows.all fun r => decide (off + width ≤ r.offset ∨ r.offset + r.width ≤ off))
-        "overlapping input relocations"
       let ref ← if number b (p+12) 4 == 0 then pure none
         else some <$> readMarker idx b f p
-      let a := LinkLayout.signed64 (number b (p+16) 8)
+      if let prev :: rest := rows then
+        if n > 0 && prev.offset == off && prev.width == width &&
+            arch.compose (number b (p-16) 4) code then
+          rows := {prev with more := prev.more ++ [⟨code,ref,a⟩]} :: rest
+          continue
+      need (rows.all fun r => decide (off + width ≤ r.offset ∨ r.offset + r.width ≤ off))
+        "overlapping input relocations"
       -- A relaxation hint belongs only to the immediately preceding
       -- relocation in the same table. Never consume a symbol-bearing row.
       if n+1 < t.size/24 && arch.relaxHint code (number b (p+32) 4) then
@@ -78,13 +104,13 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
           "invalid relaxation hint"
         hint := true
       let orig := number b (sec.start+off) width
-      rows := ⟨idx*65536 + sec.index,off,code,ref,a,orig,width,hint⟩ :: rows
+      rows := ⟨idx*65536 + sec.index,off,code,ref,a,orig,width,hint,number b 48 4,[]⟩ :: rows
   return rows.reverse
 
 def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b : ByteArray) :
     ResultOf (UnitFile × List Fixup) := do
   let f ← readInfoFor 8 1 arch.machine b
-  need (number b 48 4 == arch.flags) "unsupported ELF flags"
+  need (arch.acceptsFlags (number b 48 4)) "unsupported ELF flags"
   inspectSections b f rs
   let md ← metadata idx b .reference f
   let mut parts := []
@@ -101,7 +127,7 @@ def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b
     let literals := if sec.kind == 8 then [] else
       ((List.range sec.size).filter fun i =>
         !rs.any (fun r => decide (r.offset ≤ i ∧ i < r.offset + r.width))).map (literal b sec id)
-    let block : Block := ⟨md.object,id,literals,retainedFlag sec,false,markers ++ rs.filterMap Fixup.operand⟩
+    let block : Block := ⟨md.object,id,literals,retainedFlag sec,false,markers ++ (rs.flatMap Fixup.terms).filterMap Term.operand⟩
     let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
     parts := Part.mk block sec.size sec.flags (sec.kind == 8) name (number b (header+48) 8) labels sec.stride :: parts
     fixups := rs :: fixups
@@ -131,7 +157,7 @@ def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkO
   let j ← selectParts gc opt .reference i parts abs
   let live := (inputs.flatMap Prod.snd).filter fun r => j.parts.any (·.block.id == r.owner)
   let final ← arch.relocate j live
-  need (target (layout final) final.start % 4 == 0) "unaligned entry point"
+  need (target (layout final) final.start % arch.ialign == 0) "unaligned entry point"
   if Supported final then return final
   throw "invalid executable entry or load limit"
 
