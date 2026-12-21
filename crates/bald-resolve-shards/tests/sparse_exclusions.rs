@@ -185,8 +185,23 @@ fn partitioned_archive_keys_and_file_slots_agree() {
         1 => false,
         _ => matches!((key - 1) % 64, 0 | 2 | 63),
     };
-    let mut defs = String::from(".data\n.globl direct\ndirect: .quad 1\n");
-    let mut refs = String::from(".data\n.quad direct\n");
+    // Force several unkeyed names into one shard. Their order is
+    // different in the two inputs and independent of the archive keys.
+    let shard = shard_of_hash(name_hash(b"direct"));
+    let direct: Vec<_> = (0..8192)
+        .map(|i| format!("direct_{i}"))
+        .filter(|name| shard_of_hash(name_hash(name.as_bytes())) == shard)
+        .take(8)
+        .collect();
+    assert_eq!(direct.len(), 8);
+    let mut defs = String::from(".data\n");
+    let mut refs = String::from(".data\n");
+    for name in direct.iter().rev() {
+        writeln!(defs, ".globl {name}\n{name}: .quad 1").unwrap();
+    }
+    for name in &direct {
+        writeln!(refs, ".quad {name}").unwrap();
+    }
     let mut expected = Vec::new();
     for name in names.iter().rev() {
         let entry = table.entry_by_name(keys, name.as_bytes()).unwrap();
@@ -210,9 +225,14 @@ fn partitioned_archive_keys_and_file_slots_agree() {
     let mid = resolve_keyed(&storage, &files, &[None, None], POLICY);
     let index = mid.keyed.as_ref().expect("expected partitioned numbering");
     assert!(mid.errors.is_empty() && mid.shard_out.iter().all(|s| s.errors.is_empty()));
-    // Independently number names by shard and key. The one unkeyed
-    // name follows all keys in its shard.
-    expected.push((shard_of_hash(name_hash(b"direct")), usize::MAX, b"direct"));
+    // All keys precede unkeyed names in the same shard. For the
+    // latter, take first occurrence order from the assembled symbol table.
+    for (i, sym) in files[0].symbols[files[0].first_global..].iter().enumerate() {
+        let name = files[0].sym_name(sym);
+        if name.starts_with(b"direct_") {
+            expected.push((shard, table.name_key_bound() + i, name));
+        }
+    }
     expected.sort_unstable();
     assert_eq!(mid.globals.len(), expected.len());
     for (global, (_, _, name)) in mid.globals.iter().zip(expected) {

@@ -501,10 +501,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 let (confirm, len) = identity_of(file_idx, occ);
                 let local = extra
                     .entry(confirm, |entry| entry.matches(confirm, len as usize), |entry| entry.table_hash())
-                    .or_insert_with(|| {
-                        unkeyed_count += 1;
-                        ShardEntry::new(confirm, len, keyed_count + unkeyed_count - 1)
-                    })
+                    .or_insert_with(|| fresh_entry(keyed_count, &mut unkeyed_count, confirm, len))
                     .get()
                     .global_index();
                 occ.set_local(local);
@@ -913,6 +910,14 @@ fn encode_key(key: u32) -> u32 {
 fn keyed_local(encoded: u32, base: u32, word_bases: &[u32], word_bits: &[u64]) -> u32 {
     let key = (encoded & !KEYED) as usize;
     bald_resolve_names::global_of_known_key(word_bases, word_bits, key) - base
+}
+
+/// A vacant hash entry follows all keys and the earlier distinct names.
+#[inline]
+fn fresh_entry(keyed: u32, unkeyed: &mut u32, confirm: u64, len: u32) -> ShardEntry {
+    let local = keyed + *unkeyed;
+    *unkeyed += 1;
+    ShardEntry::new(confirm, len, local)
 }
 
 /// Both kinds of names occupy one contiguous region per shard. Use

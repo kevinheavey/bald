@@ -1428,6 +1428,16 @@ placements from the entry and relocation graph alone.
    failure before allocating the global array. The proof identifies the
    bases already written and shows that later entries are untouched.
 
+   [Unkeyed names](../verification/aeneas/LinkKeyMapped.lean) follow
+   the keys in each shard. The translated entry comparison checks both
+   the confirmation hash and the name length. A replay in file and symbol
+   order calls Rust's [insertion helper](../verification/aeneas/LinkKeyExtra.lean)
+   for each new pair. The [scan proof](../verification/aeneas/LinkKeyOrder.lean)
+   gives every occurrence the position of its first insertion. Rebasing
+   the file slot and looking up the final entry agree even after later
+   insertions. This treats the hash table as a search of its entries
+   and assumes that distinct names in a shard have distinct pairs.
+
    [The replay](../verification/aeneas/LinkSlotInput.lean) passes
    the two slices returned by the local loop into the global loop.
    The [local](../verification/aeneas/LocalValue/FunsExternal.lean) and
