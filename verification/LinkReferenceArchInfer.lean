@@ -38,6 +38,9 @@ def arm (v : View) (j : Job) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option I
   let w ← v.read pc r.width
   match r.code with
   | 257 | 258 | 259 => return w
+  | 315 =>
+    let delta : Int := if w < 2^31 then ↑w else ↑w-2^32
+    return ↑pc + delta - r.addend
   | 260 | 261 | 262 | 314 =>
     let size : Int := 256^r.width
     return ↑pc + (if ↑w < size/2 then ↑w else ↑w-size)

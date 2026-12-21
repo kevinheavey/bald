@@ -65,6 +65,22 @@ theorem relative_read {arch writes} {r : Fixup} (ok : Audit.Accepts arch j l b)
   simp [Form.bits,Form.width,Form.extend]
   split <;> omega
 
+/-- A checked GOTPCREL32 or GOT32_PCREL row recovers the address
+of the selected slot even when its addend points outside that slot. -/
+theorem slot_relative_read {arch writes} {r : Fixup} (ok : Audit.Accepts arch j l b)
+    (enc : r.slotRelative j l = .ok writes)
+    (live : ∀ s ∈ writes, s ∈ sites j.source (oracle j.source.input)) :
+    ∃ slot, r.slot j l = .ok slot ∧
+      let file := (atId l r.owner).file + r.offset
+      mapRange (segments b) b.size (r.place j l) 4 = some file ∧
+      Form.signed.extend (number b file 4) + ↑(r.place j l) - r.addend = slot := by
+  obtain ⟨slot,found,word⟩ := bind_read enc
+  obtain ⟨mapped,value⟩ := relative_read ok word live
+  refine ⟨slot,found,mapped,?_⟩
+  simp [Fixup.withBase,Fixup.destination,Fixup.winner,Fixup.key,Fixup.place] at value
+  unfold Fixup.place
+  omega
+
 theorem audited {stripped} (ok : audit p b stripped = .ok (j,l)) : Loaded p.arch j l b :=
   loaded (Audit.accepted ok).1
 

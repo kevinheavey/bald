@@ -51,7 +51,7 @@ def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := 
     need (decide (-2147483648 ≤ dest ∧ dest < 4294967296)) "R_RISCV_32 out of range"
     return [put r.offset (dest % 4294967296).toNat]
   if r.code == 57 || r.code == 59 then return ← r.relative32 j l
-  if r.code == 41 then return ← (r.withBase (← r.slot j l)).relative32 j l
+  if r.code == 41 then return ← r.slotRelative j l
   if arithmetic r.code || r.code == 60 || r.code == 61 then return ← data j r l
   need (pc % align == 0) "unaligned RISC-V instruction"
   if (r.code == 23 || r.code == 26) && r.width == 0 then return []

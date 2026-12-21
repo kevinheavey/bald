@@ -146,7 +146,8 @@ follows Bald and uses the address of the field on AArch64 and zero
 on RV64. LLD uses the field address on RV64 too, so its weak result
 can fail this audit. Offsets outside the signed range are rejected.
 
-RV64 GOT32_PCREL uses the same check with the address of the GOT slot.
+AArch64 GOTPCREL32 and RV64 GOT32_PCREL use the same check with the
+address of the GOT slot.
 The addend applies to the slot address, even during code relaxation.
 The [readback proof](../verification/LinkReferenceArchLoad.lean)
 recovers the exact target plus addend from the signed word and its

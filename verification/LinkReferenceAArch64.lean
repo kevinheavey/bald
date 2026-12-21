@@ -9,7 +9,7 @@ open Relr.Elf (need)
 private def width : Nat → ResultOf Nat
   | 257 | 260 => pure 8 -- ABS64, PREL64
   | 259 | 262 => pure 2 -- ABS16, PREL16
-  | 258 | 261 | 299 | 309 | 311 | 312 | 313 | 314 => pure 4
+  | 258 | 261 | 299 | 309 | 311 | 312 | 313 | 314 | 315 => pure 4
   | code => if (263 ≤ code && code ≤ 280) || (282 ≤ code && code ≤ 293) then pure 4
     else throw "unsupported AArch64 relocation"
 
@@ -68,7 +68,7 @@ def transferPlan (j : Job) (v : Option Veneer) (r : Fixup) (l : Layout := layout
     return Arch.word r.owner r.offset w :: veneerWords r stub.offset ++ stub.guards r.owner
   return [Arch.word r.owner r.offset (← branch (opcode r) (dest - pc))]
 
-def usesGot (code : Nat) := [309,311,312,313].contains code
+def usesGot (code : Nat) := [309,311,312,313,315].contains code
 
 def gotInstruction (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf Nat := do
   let pc := r.place j l
@@ -96,6 +96,7 @@ def encode (j : Job) (vs : List Veneer) (r : Fixup) (l : Layout := layout j) : R
   let dest := r.destination j l
   let pc := r.place j l
   let put := Arch.word r.owner
+  if r.code == 315 then return ← r.slotRelative j l
   if usesGot r.code then return [put r.offset (← gotInstruction j r l)]
   if r.code ≤ 262 || r.code == 314 then return ← data j r l
   if (263 ≤ r.code && r.code ≤ 272) || (287 ≤ r.code && r.code ≤ 293) then
@@ -111,6 +112,7 @@ def checkBranches (j : Job) (rs : List Fixup) : ResultOf Unit :=
 def backend : Backend where
   machine := 183
   got := usesGot
+  gotAddend := (· == 315)
   width := width
   relocate j rs := do
     -- AAELF64 specifies the next instruction for an unresolved weak
