@@ -201,6 +201,14 @@ pub const PRODUCTION: RoutingPolicy = RoutingPolicy {
 };
 
 impl RoutingPolicy {
+    /// One last-level cache helped Mold at 1 GiB. Zed and Bevy at
+    /// 6–7 GB were faster across domains. With debug compression, the
+    /// other cores already help at the size of a kernel object.
+    pub fn fits_cache_domain(self, bytes: Option<u64>, compress_debug: bool) -> bool {
+        let limit = if compress_debug { 512 << 20 } else { 2 << 30 };
+        bytes.is_none_or(|n| n < limit)
+    }
+
     /// Medium shared libraries with GC and many objects need fewer workers on
     /// a wide hybrid host. Their cold reads and relocation work compete for
     /// the same CPU and memory bandwidth.
@@ -476,6 +484,16 @@ pub const MAX_THREADS: usize = bald_env::MAX_THREADS;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn large_compressed_links_leave_one_cache_domain_sooner() {
+        for (compress, limit) in [(true, 512 << 20), (false, 2 << 30)] {
+            assert!(super::PRODUCTION.fits_cache_domain(None, compress));
+            assert!(super::PRODUCTION.fits_cache_domain(Some(limit - 1), compress));
+            assert!(!super::PRODUCTION.fits_cache_domain(Some(limit), compress));
+            assert!(!super::PRODUCTION.fits_cache_domain(Some(u64::MAX), compress));
+        }
+    }
+
     #[test]
     fn hybrid_gc_shared_workers_require_medium_known_inputs() {
         for (command_inputs, estimated_bytes, expected) in [

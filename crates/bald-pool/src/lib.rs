@@ -229,11 +229,6 @@ impl<'a> StartupPricing<'a> {
     }
 }
 
-/// Below this many input bytes an automatic one-shot link runs on one
-/// last-level-cache domain; Zed's and Bevy's 6-7 GB debug links were 1-3%
-/// slower on half the cores, mold's 1 GB 2% faster.
-const CACHE_DOMAIN_INPUT: u64 = 2 << 30;
-
 /// From this many command inputs a link opens and parses enough files to
 /// use both domains: Chrome release's 19K inputs (1.3 GB priced) linked 7-10%
 /// faster on two domains, x86-64 and arm64; links of 5.5K inputs and fewer
@@ -244,7 +239,12 @@ const CACHE_DOMAIN_MAX_INPUTS: usize = 16_384;
 /// inputs on one last-level-cache domain when it is neither large nor made of
 /// very many inputs. Call before any worker pools exist.
 pub fn prefer_cache_domain(input_bytes: Option<u64>, inputs: usize) {
-    if input_bytes.is_none_or(|bytes| bytes < CACHE_DOMAIN_INPUT) && inputs < CACHE_DOMAIN_MAX_INPUTS {
+    prefer_elf_cache_domain(input_bytes, inputs, false);
+}
+
+/// Account for the CPU cost of compressing debug sections at the end of a link.
+pub fn prefer_elf_cache_domain(input_bytes: Option<u64>, inputs: usize, compress: bool) {
+    if inputs < CACHE_DOMAIN_MAX_INPUTS && PRODUCTION.fits_cache_domain(input_bytes, compress) {
         TopologySnapshot::prefer_cache_domain();
     }
 }

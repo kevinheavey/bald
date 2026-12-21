@@ -772,6 +772,48 @@ profiles minor faults fell from 639,000 to 532,000. Timed outputs
 matched byte for byte. Additional cross-target links recovered the
 input bytes for both independent and concatenated zstd frames.
 
+### Cache placement during debug compression (Ryzen 9 7950X3D, 2026-12-21)
+
+On this host a medium automatic link can run on just the cores
+sharing the larger L3. That helps many links. When producing compressed
+debug sections, keep the other cores available from 512 MiB of
+estimated inputs instead of 2 GiB. Keep smaller jobs and unknown sizes
+on the existing route. For a short command requesting compression,
+sample sizes before placement even when the pool itself is deferred.
+This still respects explicit worker limits, CPU affinity and the
+separate output placement decision.
+
+Both arms start at `3633c55522`, before the subsequent change to
+retained relocation layout. Same host, warm inputs, fresh ext4 files,
+four balanced pairs per row. Cache disabled except for the first-link
+rows, which start with an empty private cache per run.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Kernel final | 1,186 | 1,070 | -9.2% |
+| Kernel final, first link | 1,120 | 1,032 | -8.0% |
+| Kernel final, zstd output | 1,330 | 1,199 | -10.5% |
+| Kernel final, Bald zlib input | 876 | 700 | -19.5% |
+| Kernel final, Bald zstd input | 891 | 706 | -21.1% |
+| Kernel final, GNU objcopy zstd input | 1,533 | 1,380 | -9.8% |
+| Mold, zlib | 415 | 356 | -15.0% |
+| Mold, zlib, first link | 424 | 353 | -16.8% |
+| Mold, zlib with retained relocations | 495 | 422 | -16.7% |
+| Mold, zstd with retained relocations | 769 | 587 | -22.5% |
+
+Across 17 comparisons, the kernel zstd output, all three replacement
+kernel inputs and the first Mold link cleared the Holm screen at a
+1% margin on both clocks. Treat other gains as descriptive. Stripped
+kernel, ordinary Mold, eight-worker Mold and four partial kernel links
+were within 2%. The price of the last 256 thin archive members alone
+was below this threshold. All timed outputs matched byte for byte.
+
+In two stats pairs on the first row, compression fell from 312 to
+223 ms and layout from 343 to 286 ms, while input expansion rose from
+338 to 398 ms. Two no-fork profiles showed 20% more CPU time on that
+link. Starting an extra pool just to compress on the original cores
+did little for the final link.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |
