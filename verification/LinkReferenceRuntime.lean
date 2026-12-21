@@ -50,7 +50,8 @@ theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments
     apply Bool.and_eq_true _ _ |>.mpr
     constructor
     · obtain ⟨endPos,size,top,_⟩ := (static h mem).2.2.2 file
-      exact decide_eq_true ⟨size,Nat.le_trans (Nat.le_of_lt top) (by decide),endPos,sz⟩
+      exact decide_eq_true ⟨size,Nat.le_trans (Nat.le_of_lt top) (by decide),
+        endPos.imp_right (fun h => ⟨h.1,h.2.2⟩),sz⟩
     · apply List.all_eq_true.mpr
       intro t mt
       obtain ⟨k,mk,rfl⟩ := List.mem_map.mp mt

@@ -13,6 +13,7 @@ from link_arch_archive import archives
 from link_arch_attributes import attributes
 from link_arch_audit import audits
 from link_arch_base import bases
+from link_arch_empty import empty_loads
 from link_arch_frame_scripts import script_frames
 from link_arch_frames import frames
 from link_arch_gnu import gnu_frames
@@ -373,6 +374,7 @@ def main():
         tables(args)
         pairs(args)
         audits(args)
+        empty_loads(args)
         script_data(args)
         resized(args)
 

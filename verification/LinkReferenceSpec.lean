@@ -47,12 +47,17 @@ theorem Placement.aligned {ps p base} (ok : Placement ps p base) :
   obtain ⟨_,_,_,_,_,_,align⟩ := ok
   exact align
 
+/-- A stripped image can retain a vacuous PT_LOAD at the next
+file page boundary. It must be empty in memory too. The usual virtual
+range, alignment, permission and ordering constraints still apply. -/
 def Static (size : Nat) (h : Program) : Prop :=
   let seg := h.segment
   seg.kind ≠ 2 ∧ seg.kind ≠ 3 ∧
   (seg.kind = 0x6474e551 → h.flags = 6) ∧
   (seg.kind = 1 →
-    seg.offset + seg.filesz ≤ size ∧ seg.filesz ≤ seg.memsz ∧
+    (seg.offset + seg.filesz ≤ size ∨
+      (seg.memsz = 0 ∧ seg.offset = up size ∧ seg.offset < 2^64)) ∧
+    seg.filesz ≤ seg.memsz ∧
     seg.vaddr + seg.memsz < 2^47 ∧ seg.offset % page = seg.vaddr % page ∧
     (h.flags = 4 ∨ h.flags = 5 ∨ h.flags = 6) ∧
     h.align &&& (h.align-1) = 0 ∧
@@ -210,7 +215,7 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
     rw [programs,List.mem_append,List.singleton_append,List.mem_cons,List.mem_singleton] at mem
     rcases mem with (rfl | m) | rfl
     · refine ⟨by simp,by simp,by simp,fun _ =>
-        ⟨?_,Nat.le_refl _,?_,firstPage,Or.inl rfl,power,firstPage⟩⟩
+        ⟨.inl ?_,Nat.le_refl _,?_,firstPage,Or.inl rfl,power,firstPage⟩⟩
       · simpa using first
       · change origin + beginAt j < 2^47
         exact Nat.lt_of_le_of_lt (after_header j) top
@@ -220,7 +225,7 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
       have same := Packing.congruent ms (up_spec _).2.2
       refine ⟨by simp [Packing.Region.load],by simp [Packing.Region.load],
         by simp [Packing.Region.load],fun _ =>
-          ⟨Nat.le_trans bound len,Nat.sub_le_sub_right s.extents.2.2 _,?_,same,perms,power,same⟩⟩
+          ⟨.inl (Nat.le_trans bound len),Nat.sub_le_sub_right s.extents.2.2 _,?_,same,perms,power,same⟩⟩
       change s.addr + (s.stop-s.addr) < 2^47
       rw [Nat.add_sub_of_le (Nat.le_trans s.extents.2.1 s.extents.2.2)]
       exact Nat.lt_of_le_of_lt cap top

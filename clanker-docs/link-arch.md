@@ -76,6 +76,15 @@ has no recoverable address, for example when GC is disabled and a section
 is never referenced. A stripped audit checks loaded code and data. Symbol
 publication requires the named audit.
 
+GNU strip can leave an empty RV64 load at the first page boundary
+after the end of the file when removing the section headers. The static
+[audit proof](../verification/LinkReferenceArchLoad.lean) shows that a
+load past the file must have both sizes zero and start at that boundary.
+Removing such a header preserves every file translation and loaded byte.
+The [tests](../verification/link_arch_empty.py) exercise both machines,
+including rejection of nonempty loads, BSS with an out-of-bounds file offset,
+wrong offsets, permissions and virtual addresses.
+
 The [audit](../verification/LinkReferenceArchAudit.lean) only tries
 shortened RISC-V instructions at eligible input sites. It accepts a
 longer encoding even if a shorter one would fit, and allows different
