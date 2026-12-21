@@ -617,7 +617,8 @@ target_check() (
         LinkBatchActive LinkBatchUsed LinkBatchMetadata LinkBatchCollected
         LinkBatchSpelling LinkBatchWidths LinkBatchGathered LinkBatchDisabled
         LinkBatchDirectory LinkBatchFileIds LinkBatchBuckets LinkBatchEncounter
-        LinkBatchMasked LinkBatchSkips LinkBatchLimit LinkBatchGuarded LinkBatchProofs)
+        LinkBatchMasked LinkBatchSkips LinkBatchLimit LinkBatchGuarded
+        LinkBatchLengths LinkBatchChecked LinkBatchAbsolute LinkBatchProofs)
     # Keep the staged proof sources and the checked module list in sync.
     # The translated crates and their adapters are already in place.
     local m sources=()

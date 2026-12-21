@@ -2117,6 +2117,15 @@ placements from the entry and relocation graph alone.
    identifies it uniquely and checks the next read assuming that
    the shard owns the write and the next phase sees the stored word.
 
+   The [input bound](../verification/aeneas/LinkBatchLengths.lean)
+   follows the symbol table's `sh_link` and uses the checked NUL of
+   each physical name. [Across the selected files](../verification/aeneas/LinkBatchChecked.lean)
+   the length checks succeed exactly when every nonlocal name fits.
+   The [stored index](../verification/aeneas/LinkBatchAbsolute.lean)
+   adds the first-global boundary at byte 44 of the symbol table
+   header to the suffix index. The host addition and 32-bit cast
+   preserve the absolute row used by both name and binding readers.
+
    An [unkeyed mask](../verification/aeneas/LinkScatterMask.lean)
    starts at zero in each file. A zero key sets the bit for its shard.
    A nonzero key preserves every bit. [Testing a bit](../verification/aeneas/LinkScatterSkip.lean)
