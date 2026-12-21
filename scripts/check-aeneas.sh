@@ -578,6 +578,7 @@ target_check() (
         LinkKeyDistinct LinkKeyShard LinkKeyPrepare LinkKeyJoin LinkKeyRegions LinkKeyIdentity LinkKeyInverse
         LinkKeyGather LinkKeyMark LinkKeyChunks LinkKeyWords LinkKeyWindow
         LinkKeyPlan LinkKeyHome LinkKeyCoverage LinkKeyRanges
+        LinkKeyItems LinkKeyLive LinkKeyGathered
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports

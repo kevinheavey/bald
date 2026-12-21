@@ -2,7 +2,7 @@ import LinkComdatWriters
 import LinkSlotSingle
 import LinkKeyRows
 import LinkKeyAccept
-import LinkKeyRanges
+import LinkKeyGathered
 import LinkKeyRange
 import LinkKeyBases
 import LinkKeyMapped
@@ -43,6 +43,10 @@ run_cmd do
       ``LinkReference.Keys.within_table, ``LinkReference.Keys.same_home, ``LinkReference.Keys.keyed_at,
       ``LinkReference.Keys.coverage, ``LinkReference.Keys.range_agrees,
       ``LinkReference.Keys.prepare_all, ``LinkReference.Keys.plan_valid,
+      ``LinkReference.Keys.representable, ``LinkReference.Keys.Shard.distinct_items,
+      ``LinkReference.Keys.Shard.occurs_iff, ``LinkReference.Keys.unique_sequence,
+      ``LinkReference.Keys.in_sequence, ``LinkReference.Keys.live, ``LinkReference.Keys.exact_count,
+      ``LinkReference.Keys.from_ranges, ``LinkReference.Keys.joined_bytes, ``LinkReference.Keys.assemble,
       ``KeyNumbers.encode_key, ``KeyNumbers.keyed_local, ``KeyNumbers.bald_resolve_names.lookup_key,
       ``LinkReference.Keys.position, ``LinkReference.Keys.masked, ``LinkReference.Keys.ranked,
       ``LinkReference.Keys.found, ``LinkReference.Keys.missing, ``LinkReference.Keys.untagged,

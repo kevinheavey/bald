@@ -1850,6 +1850,15 @@ placements from the entry and relocation graph alone.
    exactly the collected labels](../verification/aeneas/LinkKeyCoverage.lean).
    An unused archive key cannot acquire a slot.
 
+   [Enumerating each shard](../verification/aeneas/LinkKeyItems.lean)
+   recovers its live labels without duplicates. A marked position
+   cannot overflow the key field because a successful lookup returned
+   that key. The [complete enumeration](../verification/aeneas/LinkKeyLive.lean)
+   is a permutation of the distinct input labels. For any worker order
+   the [allocation proof](../verification/aeneas/LinkKeyGathered.lean)
+   now takes a bound on the number of distinct labels and returns
+   exactly that count, along with the installed tables and their bases.
+
    [The name scan](../verification/aeneas/LinkBatchNames.lean) starts
    at the physical `sh_info` boundary and reads every nonlocal row with
    the translated ELF symbol, binding and string readers. It recovers
