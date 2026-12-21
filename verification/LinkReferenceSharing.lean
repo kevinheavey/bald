@@ -45,7 +45,7 @@ private def search (needle : List Int) (step : Nat) : Nat → Nat → List Int �
   | n+1, pos, data =>
     if needle.isPrefixOf data then some pos else search needle step n (pos+step) (data.drop step)
 
-private def candidate (actual : Option Layout) (p q : Part) : Option Alias := do
+private def candidate (actual : Option Layout) (p q : Part) : Option (Part × Nat) := do
   guard (p.size ≤ q.size && compatible p q)
   let small := p.block.sites.map Site.addend
   let large := q.block.sites.map Site.addend
@@ -62,22 +62,24 @@ private def candidate (actual : Option Layout) (p q : Part) : Option Alias := do
       guard (max 1 q.alignment % alignment == 0)
       let step := Nat.lcm p.stride alignment
       search small step ((q.size-p.size)/step+1) 0 large
-  return ⟨p,q,shift⟩
+  return (q,shift)
+
+def collect (actual : Option Layout) : List Part → List Part → List Alias → List Alias
+  | [], _, found => found.reverse
+  | p :: ps, kept, found =>
+    match kept.findSome? (candidate actual p) with
+    | some (q,shift) => collect actual ps kept (⟨p,q,shift⟩ :: found)
+    | none => collect actual ps (p :: kept) found
 
 /-- Consider larger contributions first, breaking ties by alignment,
 then input order. A host cannot itself become an alias later.
 During audit, accept the producer's choice to leave a copy separate. -/
-def aliases (j : Job) (actual : Option Layout := none) : List Alias := Id.run do
-  if j.options.script.isSome then return []
-  let ps := (j.parts.filter eligible).mergeSort fun p q =>
+def aliases (j : Job) (actual : Option Layout := none) : List Alias :=
+  if j.options.script.isSome then [] else
+  let pinned := j.options.hints.map Prod.fst
+  let ps := (j.parts.filter fun p => eligible p && !pinned.contains p.block.id).mergeSort fun p q =>
     p.size > q.size || (p.size == q.size && p.alignment ≥ q.alignment)
-  let mut kept := []
-  let mut result := []
-  for p in ps do
-    if let some a := kept.findSome? (candidate actual p) then
-      result := a :: result
-    else kept := p :: kept
-  return result.reverse
+  collect actual ps [] []
 
 /-- Archive extraction, group selection and GC have already finished.
 Retain all definitions in the resolver, including those on omitted

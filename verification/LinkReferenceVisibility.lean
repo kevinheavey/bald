@@ -39,14 +39,17 @@ theorem request_iff (ok : prepare r = .ok j) (name : Name) {v : Nat} (nz : v ≠
     by simp [global,nz]⟩
 
 /-- Read st_other from the emitted ELF64 row. Hidden dominates protected
-independently of extraction order and of the winner's own st_other. -/
+independently of extraction order and of the winner's own st_other.
+A generated section marker requests protected visibility. -/
 theorem visibility_byte (ok : prepare r = .ok j) (file : Executable j out)
     {i : Nat} {sym : Objects.Symbol} (slot : (outputTables j).decoded.symbols[i]? = some sym)
     (global : (outputTables j).firstGlobal ≤ i) :
     let value := number out ((outputTables j).st.start + i*24 + 5) 1
     (value = 2 ↔ Requests r j sym.name 2) ∧
-    (value = 3 ↔ ¬ Requests r j sym.name 2 ∧ Requests r j sym.name 3) ∧
-    (value = 0 ↔ ¬ Requests r j sym.name 2 ∧ ¬ Requests r j sym.name 3) := by
+    (value = 3 ↔ ¬ Requests r j sym.name 2 ∧
+      (Requests r j sym.name 3 ∨ j.options.marked sym.name)) ∧
+    (value = 0 ↔ ¬ Requests r j sym.name 2 ∧ ¬ Requests r j sym.name 3 ∧
+      j.options.marked sym.name = false) := by
   have binding := row_binding slot
   have ne : sym.info / 16 ≠ 0 := fun h => Nat.not_lt_of_ge global (binding.2.mpr h)
   have raw : number out ((outputTables j).st.start + i*24 + 5) 1 = sym.other := by
@@ -60,6 +63,7 @@ theorem visibility_byte (ok : prepare r = .ok j) (file : Executable j out)
   simp only [List.contains_iff_mem]
   by_cases h : (sym.name,2) ∈ (select j.source.input).flatMap Object.visibility
   · simp [h]
-  by_cases p : (sym.name,3) ∈ (select j.source.input).flatMap Object.visibility <;> simp [h,p]
+  by_cases p : (sym.name,3) ∈ (select j.source.input).flatMap Object.visibility <;>
+    cases j.options.marked sym.name <;> simp [h,p]
 
 end LinkReference

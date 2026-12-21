@@ -2,12 +2,13 @@ import LinkReferenceUnwindProofs
 import LinkReferenceTlsProofs
 import LinkReferencePadding
 import LinkReferenceCoalescing
-import LinkReferenceScriptProofs
-import LinkReferenceAArch64Output
+import LinkReferenceScriptLoads
+import LinkReferenceAArch64RelaxProofs
+import LinkReferenceAArch64Veneers
 import LinkReferenceArchArchiveProofs
-import LinkReferenceArchAuditProofs
+import LinkReferenceArchFrameProofs
 import LinkReferenceArchGotProofs
-import LinkReferenceRiscVOutput
+import LinkReferenceRiscVBaseProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
 import LinkReferenceWholeProofs
@@ -23,7 +24,7 @@ import LinkReferenceUnique
 import LinkReferenceCommands
 import LinkReferencePublished
 import LinkReferenceVisibility
-import LinkReferenceMergeSymbols
+import LinkReferenceEntityRows
 import LinkReferenceExports
 import LinkReferenceWinnerRow
 import LinkReferenceAbsolute
@@ -41,11 +42,19 @@ open LinkReference
 run_cmd do
   for name in [``Arch.advance_exact, ``Arch.advance_physical, ``Arch.machine_read, ``Arch.word_read,
       ``Arch.Audit.check_iff, ``Arch.Audit.accepted, ``Arch.Audit.loaded, ``Arch.Audit.rebuilt,
+      ``Arch.loaded, ``Arch.audited, ``Arch.finished, ``Arch.acceptable, ``Arch.checked_image, ``Arch.linked,
+      ``Arch.Frame.inventory, ``Arch.Frame.selected, ``Arch.Frame.extent, ``Arch.Frame.header_sites,
+      ``Arch.Frame.initial_pc, ``Arch.Frame.record_read,
       ``Arch.Got.keys, ``Arch.Got.location, ``Arch.Got.read,
       ``Arch.byte_read, ``Arch.half_read, ``Arch.installed, ``Arch.materialized, ``Arch.literal64_read,
       ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,
+      ``RiscV.rebased_read, ``RiscV.choice_exact, ``RiscV.relative_read, ``RiscV.relative_image,
+      ``RiscV.Isa.effective,
+      ``RiscV.initial_savings, ``RiscV.widening, ``RiscV.progress, ``RiscV.recovery, ``RiscV.fixed_point,
       ``RiscV.needed_exact, ``RiscV.settled, ``RiscV.call_read, ``RiscV.call_image,
       ``RiscV.branch_read, ``RiscV.cj_read, ``RiscV.cb_read, ``RiscV.store_read,
+      ``AArch64.reused, ``AArch64.covered,
+      ``AArch64.Relax.branch_image, ``AArch64.Relax.compact_read, ``AArch64.Relax.pair_image,
       ``AArch64.branch_exact, ``AArch64.branch_read, ``AArch64.adrp_read, ``AArch64.low_read,
       ``AArch64.adr_read, ``AArch64.scaled_read, ``AArch64.branch_image,
       ``link_correct, ``link_complete, ``check_iff, ``roundTrip,
@@ -53,6 +62,7 @@ run_cmd do
       ``Canonical.generated, ``Canonical.same_domain,
       ``Packing.zero_tail, ``Packing.zero_gap,
       ``Packing.slot_start, ``Packing.aligned, ``Packing.disjoint, ``Packing.Group.alignment,
+      ``LinkPlan.selectBy_eq, ``LinkPlan.selected_shared, ``LinkPlan.keptBy_shared, ``LinkPlan.kept_shared,
       ``NameIndex.compiled,
       ``Packing.Buckets.equivalent, ``Packing.Buckets.compiled,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
@@ -63,7 +73,8 @@ run_cmd do
       ``Packing.ScriptLayout.selected, ``Packing.ScriptLayout.planned, ``Packing.ScriptLayout.scripted,
       ``Packing.ScriptLayout.replayed, ``Packing.ScriptLayout.positions, ``Packing.ScriptLayout.named_iff,
       ``Packing.ScriptLayout.solved, ``Packing.ScriptLayout.read_header_size,
-      ``Packing.ScriptLayout.scheduled, ``Packing.ScriptLayout.keep_root,
+      ``Packing.ScriptLayout.audited_placement,
+      ``Packing.ScriptLayout.scheduled, ``Packing.ScriptLayout.keep_roots, ``Packing.ScriptLayout.keep_root,
       ``packed_section, ``script_placement, ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
       ``link_directory, ``checked_directory, ``readback, ``global_boundary, ``read_header,
       ``pool_read, ``output_symbol, ``OutputTables.read_sections,
@@ -74,8 +85,17 @@ run_cmd do
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``request_iff, ``visibility_byte,
       ``read_programs, ``Boundaries.resolvedWith, ``Boundaries.winnerWith,
-      ``Merge.programs_read, ``Merge.verified, ``Merge.link_correct, ``Merge.checked_image,
+      ``Merge.programs_read, ``Merge.verified, ``Merge.write_correct, ``Merge.link_correct, ``Merge.checked_image,
       ``Merge.boundary, ``Merge.symbol_row, ``Merge.boundary_row,
+      ``Entities.alias_input, ``Entities.label_row, ``Entities.local_row, ``Entities.boundary_row,
+      ``Entities.expanded, ``Entities.same_files, ``Entities.winner, ``Entities.selected, ``Entities.moved, ``Entities.read,
+      ``Entities.literal_byte, ``Entities.original, ``Entities.target_entry, ``Entities.relocated,
+      ``Entities.unchanged, ``Entities.packed_cases, ``Entities.link_correct, ``Entities.checked_image, ``Entities.audited,
+      ``SectionBounds.provided, ``SectionBounds.unused, ``SectionBounds.winner,
+      ``SectionBounds.extent, ``SectionBounds.constructed, ``SectionBounds.rooted,
+      ``SectionBounds.write_correct, ``SectionBounds.check_iff, ``SectionBounds.link_correct,
+      ``SectionBounds.checked_image, ``SectionBounds.audited, ``SectionBounds.visibility,
+      ``SectionBounds.published_row, ``SectionBounds.relocated,
       ``Merge.alias_base, ``Merge.alias_row,
       ``Boundaries.resolved, ``Boundaries.winner, ``Boundaries.published, ``Boundaries.relocated,
       ``Boundaries.linked, ``Boundaries.checked_image, ``Boundaries.accepted, ``Boundaries.audited,
@@ -97,7 +117,7 @@ run_cmd do
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
       ``Frames.retained, ``Frames.indexed, ``Frames.relative_exact, ``Frames.lookup,
       ``Runtime.link_correct, ``Runtime.Image.correct, ``Runtime.Image.roundTrip, ``Tls.packed, ``Tls.ordered,
-      ``Tls.template_bytes, ``Tls.local_exec,
+      ``Tls.header_alignment, ``Tls.template_bytes, ``Tls.local_exec,
       ``Frame.chain, ``Frame.Chain.member, ``Frame.entry, ``Frame.points_to,
       ``Frame.kept_with_code, ``Frame.preserved,
       ``attributes, ``retained_input, ``merge_bytes,

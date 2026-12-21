@@ -1,3 +1,4 @@
+import LinkReferenceRiscVIsa
 import LinkReferenceRiscVRelax
 import LinkReferenceRiscVData
 
@@ -54,6 +55,8 @@ def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := 
     return [r.field .pc32]
   if arithmetic r.code || r.code == 60 || r.code == 61 then return ← data j r l
   need (pc % align == 0) "unaligned RISC-V instruction"
+  if (r.code == 23 || r.code == 26) && r.width == 0 then return []
+  if let some (t,gp) := r.relativeTo then return [put r.offset (← relative j l r t gp)]
   if r.width == 2 then need (r.flags % 2 == 1) "RVC relocation requires compressed code"
   if r.code == 26 && r.width == 2 then
     need (r.original % 128 == 0x37) "expected LUI"
@@ -81,24 +84,32 @@ def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := 
 ALIGN is recomputed from the original file at each placement, and its
 padding can grow or shrink in either direction. -/
 def settle (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf Job := do
-  let edits ← padding j rs choices
-  let placed ← resize edits j
-  let next := choices.filterMap (widen j placed edits)
-  if _less : saving next < saving choices then
-    return ← settle align j rs next
-  let moved := rs.map (moveFixup j edits)
-  materialize placed moved (fun r => encode align placed moved r)
+  match ← scanPadding j rs choices with
+  | .blocked r reason =>
+    let retry := recoverPadding r choices
+    if _less : saving retry < saving choices then
+      return ← settle align j rs retry
+    throw reason
+  | .ready edits =>
+    let placed ← resize edits j
+    let next := choices.filterMap (widen j placed edits)
+    if _less : saving next < saving choices then
+      return ← settle align j rs next
+    let moved := rs.map (moveFixup j edits)
+    materialize placed moved (fun r => encode align placed moved r)
 termination_by saving choices
-decreasing_by simpa [next] using _less
+decreasing_by all_goals exact _less
 
 /-- ELF64 permits all four floating-point ABIs. RVE is ELF32 only.
 RVC is accumulated across selected objects, while float ABI and TSO
 must agree. -/
 def validFlags (f : Nat) := f < 8 || (16 ≤ f && f < 24)
 
-def backend (flags : Nat) (relax : Bool) : Backend where
+def backend (flags : Nat) (relax : Bool) (gp : Bool := false) : Backend where
   machine := 243
+  siteFlags := Isa.flags
   mayRelax := relax
+  mayUseGP := gp
   got := (· == 20)
   flags := flags
   acceptsFlags f := validFlags f && f / 2 == flags / 2 && (f % 2 == 0 || flags % 2 == 1)
@@ -112,16 +123,16 @@ def backend (flags : Nat) (relax : Bool) : Backend where
   original code b start n := if code == 43 then 0 else Relr.Elf.number b start n
   relaxHint := fun code hint => [17,18,19,20,23,24,25,26,27,28].contains code && hint == 51
   relocate j rs := do
-    let choices := if relax then rs.filterMap (candidate j rs) else []
+    let choices := if relax then rs.filterMap (candidate j rs gp) else []
     settle (if flags % 2 == 1 then 2 else 4) j rs choices
 
 /-- Lazy members are decoded before selection. Only extracted files
 participate in the output ABI. -/
 def decoder : Backend := {backend 0 true with acceptsFlags := validFlags}
 
-def choose (objects : List ByteArray) (relax : Bool) : ResultOf Backend := do
+def choose (objects : List ByteArray) (relax : Bool) (gp : Bool := false) : ResultOf Backend := do
   let flags := objects.map fun b => Relr.Elf.number b 48 4
-  let result := backend (flags.foldl (· ||| ·) 0) relax
+  let result := backend (flags.foldl (· ||| ·) 0) relax gp
   need (flags.all result.acceptsFlags) "incompatible RISC-V ABI flags"
   return result
 

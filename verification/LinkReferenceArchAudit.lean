@@ -56,6 +56,35 @@ private def gotFlags (j : Job) (b : ByteArray) (known : Addresses) : Job := Id.r
   if load.flags != 6 then return j
   return {j with parts := j.parts.map fun p => if p.block.id == id then {p with flags := 3} else p}
 
+/-- Some linkers append veneers to a group of callers. Others append
+them to the individual contributions. Only count contiguous literal
+veneers actually referenced by that caller when replaying a script.
+The audit checks the branch, destination, instructions and load flags. -/
+private def withVeneers (arch : Backend) (j : Job) (rs : List Fixup) (l : Layout)
+    (b : ByteArray) : Job := Id.run do
+  if arch.machine != 183 || j.options.script.isNone ||
+      decide (ScriptAt j l (Packing.ScriptLayout.tableSize b)) then return j
+  let v := View.mk b (segments b) []
+  let parts := j.parts.map fun p => Id.run do
+    if partPermissions p != 5 then return p
+    let base := (atId l p.block.id).address
+    let bodies := rs.filterMap fun r => do
+      guard (r.owner == p.block.id && (r.code == 282 || r.code == 283) &&
+        !AArch64.fallthrough r j)
+      let pc := base+r.offset
+      let a := ↑pc + AArch64.branchDelta (← v.read pc 4)
+      guard (a != r.destination j l && a ≥ ↑(base+p.size))
+      let (dest,n) ← v.veneer a.toNat
+      guard (n == 16 && (dest : Int) == r.destination j l)
+      return a.toNat-base
+    let mut size := p.size
+    for off in bodies.eraseDups.mergeSort (· ≤ ·) do
+      if off != (size+7)/8*8 then break
+      size := off+16
+    if size == p.size then return p
+    return {p with size,alignment := max p.alignment 8}
+  return {j with parts}
+
 def locate (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf (Job × List Fixup × Layout) := do
   need (Stripped.bounded b) "program table outside file"
   let v := View.mk b (segments b) (← seeds p b stripped)
@@ -64,13 +93,15 @@ def locate (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf (Job × 
   if stripped then
     let some bases := j.parts.mapM (Stripped.base v.loads known)
       | throw "cannot recover all contributions from entry point"
-    return (j,shape.rows,bases ++ j.absoluteBases)
+    let l := bases ++ j.absoluteBases
+    return (withVeneers p.arch j shape.rows l b,shape.rows,l)
   let locate := fun (out : FileInfo) (_ : List Segment) => pure fun (part : Part) => do
     let visible := {part with labels := part.labels.filter (!temporary ·)}
     let some a ← labelBase j visible out (known.lookup part.block.id)
       | throw "no unambiguous contribution address"
     return a
-  return (j,shape.rows,← placeParts j b locate [] p.arch.machine)
+  let l ← placeParts j b locate [] p.arch.machine
+  return (withVeneers p.arch j shape.rows l b,shape.rows,l)
 
 end Infer
 
@@ -78,25 +109,36 @@ namespace Audit
 
 /-- A range extension must be in an executable file-backed load. Validate
 both the incoming branch and the IP0 sequence, including its final target. -/
-def arm (j : Job) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (List Site) := do
-  let delta := r.destination j l - r.place j l
+def arm (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (List Site) := do
+  let j := p.job
   -- AAELF64 permits fallthrough at an unresolved weak call. Some
   -- linkers use a NOP, which leaves LR intact, instead of BL .+4.
   if AArch64.fallthrough r j && r.original / 2^26 == AArch64.opcode r &&
       r.place j l % 4 == 0 && number b ((atId l r.owner).file+r.offset) 4 == 0xd503201f then
     return [word r.owner r.offset 0xd503201f]
-  if (r.code != 282 && r.code != 283) || AArch64.inRange delta || AArch64.fallthrough r j then
-    return ← AArch64.encode j [] r l
+  if (r.code != 282 && r.code != 283) || AArch64.fallthrough r j then
+    let compact := fun (hi : Fixup) => p.arch.mayRelax &&
+      number b ((atId l hi.owner).file+hi.offset) 4 == 0xd503201f
+    return ← AArch64.Relax.encodeAt j p.rows l [] compact r
   let pc := r.place j l
   let v := Infer.View.mk b (segments b) []
   let some w := v.read pc 4 | throw "unmapped branch"
-  let via := (↑pc + AArch64.branchDelta w).toNat
-  let some (dest,n) := v.veneer via | throw "missing AArch64 veneer"
+  -- Growth in an earlier contribution can bring an already extended
+  -- branch back into direct range. Follow the path actually in the file.
+  let target := ↑pc + AArch64.branchDelta w
+  if target == r.destination j l then return ← AArch64.transferPlan j none r l
+  need (target ≥ 0) "negative AArch64 veneer address"
+  let via := target.toNat
+  let some (dest,n) := v.veneer via true | throw "missing AArch64 veneer"
   let some caller := j.parts.find? (·.block.id == r.owner) | throw "missing caller"
   need (partPermissions caller == 5 && dest % 4 == 0 && (dest : Int) == r.destination j l &&
     (loads b).any fun h => h.flags == 5 && h.segment.kind == 1 && h.segment.vaddr ≤ via &&
       via+n ≤ h.segment.vaddr+h.segment.filesz) "invalid AArch64 veneer"
-  if let some d := r.winner j then
+  if n == 4 then
+    need (j.parts.all fun p =>
+      let a := (atId l p.block.id).address
+      via+4 ≤ a || a+p.size ≤ via) "branch island overlaps an input contribution"
+  else if let some d := r.winner j then
     need (d.kind == 2 || d.sectionId != r.owner) "cannot clobber IP0 for local branch"
   AArch64.transferPlan j none {r with operand := none, addend := via} l
 
@@ -121,7 +163,7 @@ def nops (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (Li
   return writes
 
 def encode (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (List Site) :=
-  if p.arch.machine == 183 then arm p.job l b r
+  if p.arch.machine == 183 then arm p l b r
   else if r.code == 43 then nops p l b r
   else RiscV.encode p.arch.ialign p.job p.rows r l
 

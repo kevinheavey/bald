@@ -12,7 +12,7 @@ variable {j : Job} {r : Request} {b : ByteArray} {xs : List Alias}
 
 theorem programs_read (file : (image j xs).dir.Present b) :
     loads b = programs (physical j xs) :=
-  read_programs (entryPoint := target (placement j xs) j.start) (off := (tables j xs).shoff)
+  read_programs (machine := 62) (flags := 0) (entryPoint := target (placement j xs) j.start) (off := (tables j xs).shoff)
     (count := (tables j xs).allocated.length+4) fun c m => file.2 c (List.mem_append_left _ m)
 
 theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
@@ -46,14 +46,17 @@ theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
     placed,static,ordered,?_⟩
   exact fun p m => housed p (List.mem_filter.mp m).1
 
-theorem link_correct (ok : link r = .ok b) : check r b = true := by
-  obtain ⟨p,resolved,more⟩ := bind_read ok
-  obtain ⟨_,ready,more⟩ := bind_read more
+theorem write_correct (ok : write j = .ok b) : validateJob j b = true := by
+  obtain ⟨_,ready,more⟩ := bind_read ok
   split at more
   · rename_i out encoded
     cases more
-    simp only [check,resolved,checked ready,Runtime.Image.roundTrip encoded,Bool.and_self]
+    simp only [validateJob,checked ready,Runtime.Image.roundTrip encoded,Bool.and_self]
   · contradiction
+
+theorem link_correct (ok : link r = .ok b) : check r b = true := by
+  obtain ⟨p,resolved,done⟩ := bind_read ok
+  simp only [check,resolved,write_correct done]
 
 theorem checked_image (ok : check r b) :
     ∃ p, Boundaries.resolveWith r loadMap = .ok p ∧
@@ -62,7 +65,7 @@ theorem checked_image (ok : check r b) :
   unfold check at ok
   split at ok
   · rename_i p found
-    simp only [Runtime.Image.check,Bool.and_eq_true,decide_eq_true_eq,validateAt_iff] at ok
+    simp only [validateJob,Runtime.Image.check,Bool.and_eq_true,decide_eq_true_eq,validateAt_iff] at ok
     exact ⟨p,found,ok.1,ok.2.1,verified ok.1 ok.2.1 ok.2.2⟩
   · contradiction
 

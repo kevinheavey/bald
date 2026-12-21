@@ -66,7 +66,7 @@ def place (j : Job) (files : List ByteArray) : ResultOf Image := do
   let ts := Tls.template body tls
   let h := Tls.header ts
   let pos := (h.map fun t => up (t.vaddr+t.memsz)).getD (origin+body)
-  let file := (h.map fun t => up (t.offset+t.filesz)).getD body
+  let file := (h.map fun t => max body (up (t.offset+t.filesz))).getD body
   let normal := Packing.allocate pos file groups
   let os := normal.flatMap Packing.Region.outputs
   let xs := (os.indexedFrom ts.length).flatMap members

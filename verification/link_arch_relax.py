@@ -158,7 +158,7 @@ low: addi a0,a0,%lo(amount)
     li a7,93
     ecall
 """)
-    for value, size in [(0x102a, 2), (0x1f02a, 2), (0x2002a, 4), (0x2a, 4)]:
+    for value, size in [(0x102a, 2), (0x1f02a, 2), (0x2002a, 4), (0x2a, 0)]:
         inputs = [source, f"--defsym=amount={value}"]
         name = f"lui-{value}"
         image, syms = reference(args.ref, name, 243, inputs)
@@ -200,9 +200,15 @@ end: ret
         padding(image, sym["mid"], sym["end"])
 
     # A 32-bit JAL with a hint may become a jump, never C.JAL on RV64.
-    jumps = rv_object(args, "jumps", """.globl _start, rd0, stop
-_start: jal ra, dest
-rd0: jal zero, dest
+    # Clang 18 omits the hints on symbolic JAL. Emit both relocation
+    # pairs explicitly so the input is the same on newer assemblers.
+    jumps = rv_object(args, "jumps", """.globl _start, rd0, stop, dest
+_start: .insn j JAL, ra, 0
+.reloc _start, R_RISCV_JAL, dest
+.reloc _start, R_RISCV_RELAX
+rd0: .insn j JAL, zero, 0
+.reloc rd0, R_RISCV_JAL, dest
+.reloc rd0, R_RISCV_RELAX
 stop: ret
 """)
     image, sym = reference(args.ref, "hinted-jumps", 243, [jumps, "--defsym=dest=0x401020"])

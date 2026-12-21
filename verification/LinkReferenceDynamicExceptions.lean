@@ -6,11 +6,19 @@ namespace LinkReference.Dynamic.Exceptions
 open Relr.Elf LinkObjects.Unwind
 open Relr.Dynamic.PltX86 (fits disp)
 
+structure TypeEntry where
+  index : Nat
+  slot : Nat
+  name : Name
+
 structure Placed where
   row : Row
   lsda : Nat
   payload : List Nat
   instructions : List Nat
+  types : List TypeEntry
+
+def Placed.typeField (r : Placed) (t : TypeEntry) := r.lsda + (r.payload.length - 4*t.index)
 
 structure Expected where
   language : Language
@@ -19,11 +27,24 @@ structure Expected where
   records : List Placed
 
 def place (x : Input) (base : Nat) (bases : LinkPlan.Layout) : Except String Expected := do
-  let some slot := bases.find? (·.id == x.slot) | throw "unplaced personality reference"
+  let personality :: _ := x.slots | throw "missing personality reference"
+  let some slot := bases.find? (·.id == personality.id) | throw "unplaced personality reference"
   let records ← x.records.mapM fun r => do
     let some body := Frames.retain bases r.frame | throw "unplaced exception frame function"
     let some data := bases.find? (·.id == r.table) | throw "unplaced exception table"
-    return Placed.mk ⟨body.span,base+r.off⟩ (data.address+r.addend) r.payload body.instructions
+    let lsda := data.address+r.addend
+    let types ← r.types.mapM fun t => do
+      let some ptr := bases.find? (·.id == t.slot.id) | throw "unplaced type reference"
+      return TypeEntry.mk t.index ptr.address t.slot.target
+    -- Compute the expected payload from the decoded handler indices,
+    -- independently of the ordinary relocation writer used by the PIE.
+    let patches ← types.mapM fun t => do
+      let off := r.payload.length-4*t.index
+      let value ← Frames.relative t.slot (lsda+off)
+      return Relr.FileHistory.word 4 false off value
+    let bytes := Relr.Store.queue (fun i => r.payload.getD i 0) patches
+    let payload := Relr.Store.read bytes 0 r.payload.length
+    return Placed.mk ⟨body.span,base+r.off⟩ lsda payload body.instructions types
   return ⟨x.language,base+x.origin,slot.address,records⟩
 
 private def pointer (target field : Nat) : Except String (List Nat) := do
@@ -51,6 +72,22 @@ def Personality (lang : Language) (slot : Nat) (o : Relr.Dynamic.Dso) :=
 def physical (b : ByteArray) : List Row :=
   ((output b true true).toOption.map Tables.frames).getD []
 
+/-- A non-null signed field points to a slot carrying an absolute
+relocation to the versioned RTTI object. -/
+def TypeEntry.Installed (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
+  let p := r.typeField t
+  0 < t.index ∧ 4*t.index ≤ r.payload.length ∧
+    fits t.slot p ∧ number b p 4 = disp t.slot p ∧ number b p 4 ≠ 0 ∧
+    Cxx.stdlib ∈ o.dir.needed ∧ ∃ i ∈ List.range o.raw.length,
+      o.raw[i]? = some ⟨t.name,0x11,0,0,0⟩ ∧
+      o.vers.entries[i]? = some (some ⟨Cxx.typeVersion,false,some Cxx.stdlib⟩) ∧
+      ∃ s ∈ o.symbols[i]?.toList, Relr.Dynamic.Request.mk t.slot (.absolute s 0) ∈ o.rs
+
+instance (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.Dynamic.Dso) :
+    Decidable (t.Installed r b o) := by
+  unfold TypeEntry.Installed fits
+  infer_instance
+
 def Installed (x : Expected) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
   fits x.slot (x.cie+19) ∧ number b (x.cie+19) 4 = disp x.slot (x.cie+19) ∧
   Personality x.language x.slot o ∧
@@ -58,7 +95,8 @@ def Installed (x : Expected) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
     r.row ∈ physical b ∧ fits r.lsda (r.row.fde+17) ∧
     number b (r.row.fde+17) 4 = disp r.lsda (r.row.fde+17) ∧
     Relr.Store.read (bytes b) r.lsda r.payload.length = r.payload ∧
-    Relr.Store.read (bytes b) (r.row.fde+21) r.instructions.length = r.instructions
+    Relr.Store.read (bytes b) (r.row.fde+21) r.instructions.length = r.instructions ∧
+    ∀ t ∈ r.types, t.Installed r b o
 
 instance (x : Expected) (b : ByteArray) (o : Relr.Dynamic.Dso) : Decidable (Installed x b o) := by
   unfold Installed Personality fits

@@ -398,10 +398,27 @@ slot_assignment() {
     cp "$src"/GlobalSlot/{TypesExternal,FunsExternal}.lean GlobalSlot/
 }
 
-# The planner computes a local value on demand. The absolute case
-# enters section_sym_value and returns before touching deletion maps.
+contribution_placement() {
+    # Serial inputs and parallel chunks share the same checked cursor step.
+    frontend --start-from crate::place --include bald_arithmetic::Pow2Alignment \
+        --include 'bald_arithmetic::_::checked_align_up' --include 'bald_arithmetic::_::align_down' \
+        --dest-file "$PWD/contribution.llbc" -- --locked --lib --no-default-features -p bald-layout-bin-core
+    extract contribution -impl-namespace -checks -namespace Contribution
+    # Encode the packed output number with the production From trait.
+    frontend --start-from '{impl core::convert::From for crate::PlacementTarget}::from' \
+        --include bald_layout_merge_types::OutputSectionId --include 'bald_layout_merge_types::_::get' \
+        --dest-file "$PWD/output_index.llbc" -- --locked --lib --no-default-features -p bald-layout-placement
+    extract output_index -impl-namespace -checks -namespace OutputIndex
+}
+
+# The planner and serial assignment use the same local values. The
+# absolute case enters section_sym_value before touching deletion maps.
 local_assignment() {
     frontend --start-from crate::value --include crate::LocalLayout \
+        --start-from crate::eager::assign --start-from crate::eager::flags \
+        --include bald_input_types::SymbolValue --include 'bald_input_types::_::resolved_value' \
+        --include bald_input_types::symbol_flags --include bald_elf_types::STT_SECTION \
+        --include bald_elf_types::STT_TLS \
         --include bald_input_types::ObjectFile --include bald_input_types::InputSymbolId \
         --include bald_input_types::FileId --include bald_input_types::SectionId --include bald_input_types::SymbolId \
         --include bald_input_types::InputSectionId --include 'bald_input_types::_::index' \
@@ -479,20 +496,24 @@ target_check() (
     cd "$out/fresh"
     export LEAN_PATH="$PWD:$out:$out/reference:$libs"
     slot_assignment
+    contribution_placement
     local_assignment
     global_assignment
-    cp "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkBatch*.lean .
+    cp "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
+        "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkSelection*.lean "$src"/LinkBatch*.lean .
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
+        Contribution OutputIndex LinkNativeAlign LinkNativeGroup LinkNativeMap LinkNativeSections
         LinkLocalLookup LinkLocalAbsolute LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
-        LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotInput
+        LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotInput
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
+        LinkSelectionState LinkSelectionTable LinkSelectionArchive
         LinkBatchRead LinkBatchLookup LinkBatchSymbols LinkBatchSizes LinkBatchStep
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchProofs)
@@ -688,10 +709,17 @@ scan_locations() {
     audit_modules Relr.Dynamic.Scan.Extracted push prefixSites diagnostic
 }
 
-placement() {
+placement_alignment() {
     translate layout_script_output layout-script-output --start-from crate::congruent
     translate layout_user_placement layout-user-placement --start-from crate::next_segment_start \
         --start-from crate::pads_between --include bald_arithmetic --include bald_elf_types
+    cp "$v"/{DynPlaceMir,DynPlace}.lean "$src"/{DynPlaceMath,DynPlaceRefines}.lean .
+    local modules=(LayoutScriptOutput LayoutUserPlacement DynPlaceMir DynPlace DynPlaceMath DynPlaceRefines)
+    audit_modules Relr.Dynamic.Place.Extracted congruentValue segment alignChecked
+}
+
+placement() {
+    placement_alignment
     frontend --start-from crate::eval --start-from crate::align_n --start-from crate::alignment \
         --no-code-duplication --dest-file "$out/script_operators.llbc" \
         -- --locked --lib --no-default-features -p bald-script-operators
@@ -699,11 +727,8 @@ placement() {
     cp "$src"/ScriptOperators/{TypesExternal,FunsExternal}.lean ScriptOperators/
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -strict-joins -split-files -dest ScriptOperators script_operators.llbc
-    cp "$v"/{DynPlaceMir,DynPlace,DynPlaceScriptMir}.lean \
-        "$src"/{DynOperators,DynPlaceMath,DynPlaceRefines}.lean .
-    local modules=(LayoutScriptOutput LayoutUserPlacement DynPlaceMir DynPlace DynPlaceMath DynPlaceRefines)
-    audit_modules Relr.Dynamic.Place.Extracted congruentValue segment alignChecked
-    modules=(ScriptOperators/{TypesExternal,Types,FunsExternal,Funs} DynPlaceScriptMir DynOperators)
+    cp "$v/DynPlaceScriptMir.lean" "$src/DynOperators.lean" .
+    local modules=(ScriptOperators/{TypesExternal,Types,FunsExternal,Funs} DynPlaceScriptMir DynOperators)
     audit_modules Relr.Dynamic.Place.Script.Extracted binary align legal
 }
 
@@ -840,15 +865,24 @@ provider_order() {
     audit_modules Relr.Dynamic.Order.Extracted cursor load32 load64 isDefined classify narrow small wide staged
 }
 
+archive_state() {
+    translate arch_state resolve-lazy-table --no-code-duplication \
+        --start-from crate::Definition::is_defined --start-from crate::Definition::promotion \
+        --start-from crate::Definition::decode --start-from crate::Definition::needs_provider
+    cp "$v/DynArchiveQueueMir.lean" "$src/DynArchiveState.lean" .
+    local modules=(DynArchiveQueueMir ArchState DynArchiveState)
+    audit_modules Relr.Dynamic.Archive.Extracted encoding defined greatest
+}
+
 archive_selection() {
+    archive_state
     translate growing resolve-group-growing --no-code-duplication \
         --start-from crate::note_definition --start-from crate::note_reference
     translate visits resolve-scan-order --no-code-duplication --start-from crate::ScanOrder::key \
         --start-from crate::ScanOrder::next_visit --start-from crate::ScanOrder::next_sweep
-    translate arch_state resolve-lazy-table --no-code-duplication --start-from crate::Definition::is_defined
-    cp "$v"/DynArchive{,Queue}Mir.lean "$src"/DynArchive{Flags,Order,State}.lean .
-    local modules=(DynArchiveMir DynArchiveQueueMir Growing Visits ArchState DynArchiveFlags DynArchiveOrder DynArchiveState)
-    audit_modules Relr.Dynamic.Archive.Extracted definition reference lld key visit sweep encoding defined greatest
+    cp "$v/DynArchiveMir.lean" "$src"/DynArchive{Flags,Order}.lean .
+    local modules=(DynArchiveMir Growing Visits DynArchiveFlags DynArchiveOrder)
+    audit_modules Relr.Dynamic.Archive.Extracted definition reference lld key visit sweep
 }
 
 planner() {
@@ -1236,7 +1270,8 @@ fi
 
 if [[ ${2-} == --reference ]]; then
     octets
-    run_wave repair binding reference_model target_readers target_lookup target_relocations
+    run_wave repair binding reference_model target_readers target_lookup target_relocations \
+        placement_alignment archive_state
     reference_check
     exit 0
 fi

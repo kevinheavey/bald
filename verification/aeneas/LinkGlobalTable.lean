@@ -2,8 +2,8 @@ import LinkGlobalFast
 import LinkGlobalSection
 
 /-! Project the decoded file and the placement table into the types
-of resolve_fast. The projected file slot is zero. Each input section
-has its own output section with the same number. -/
+of resolve_fast. The projected file slot is zero. The output index
+and contribution offset come from the same map as the local lookup. -/
 open Aeneas Aeneas.Std Result
 open Globals Globals.bald_input_types Globals.bald_elf_abi Globals.bald_layout_placement
 open Globals.bald_layout_merge_types Globals.bald_resolve_types
@@ -41,8 +41,8 @@ private def file (b : Base) (x : Winning.Row) : ObjectFile :=
 
 private def one {α} (x : α) : Slice α := ⟨1,.cons x .nil,by scalar_tac⟩
 
-def context (b : Base) (l : Layout) (x : Winning.Row) : GlobalResolveContext :=
-  let layout := LocalValue.layoutFor l x.file x.obj
+def context (map : Native.SectionMap) (b : Base) (l : Layout) (x : Winning.Row) : GlobalResolveContext :=
+  let layout := LocalValue.layoutFor map l x.file x.obj
   let labels := List.range layout.outsecs.val.length
   let parts := { b.context.layout.sections with
     placements := ⟨mapSlice (mapSlice piece) layout.placements⟩
@@ -51,7 +51,7 @@ def context (b : Base) (l : Layout) (x : Winning.Row) : GlobalResolveContext :=
     files := one (file b x)
     layout := { b.context.layout with sections := parts }
     prep := { b.context.prep with
-      sec_shndx := .from (labels.map (scalar (ty := .U32))) (by simp [labels]) } }
+      sec_shndx := .from (labels.map (fun i => scalar (i+1))) (by simp [labels]) } }
 
 def winning (b : Base) (x : Winning.Row) (key : Binding.Bytes) : Global :=
   { b.global with
@@ -59,19 +59,20 @@ def winning (b : Base) (x : Winning.Row) (key : Binding.Bytes) : Global :=
     name_start := ⟨key⟩
     name_len := scalar key.val.length }
 
-def viaFast (b : Base) (l : Layout) (x : Winning.Row) (key : Binding.Bytes) :
+def viaFast (map : Native.SectionMap) (b : Base) (l : Layout) (x : Winning.Row) (key : Binding.Bytes) :
     Result (Std.U64 × Std.U64) := do
   let (result,_,value) ← GlobalResolveContext.impl.resolve_fast false
-    (context b l x) 0#usize (winning b x key,0#u64)
+    (context map b l x) 0#usize (winning b x key,0#u64)
   match result with
   | .Ok (some record) => ok (value,record.symbol.st_size)
   | _ => fail .panic
 
 theorem fastPath (b : Base) {x : Winning.Row} {l : Layout} {s : Binding.Sym} {key : Binding.Bytes}
+    {map : Native.SectionMap} (valid : map.Valid l)
     (h : Input x s key) (ord : Ordinary l x s) (len : key.val.length < 2^32) :
-    ∃ v, viaFast b l x key = ok (v,s.size) ∧ v.val = base l x s.shndx.val + s.value.val := by
-  obtain ⟨ps,p,out,table,cell,live,placed,total⟩ := location h ord
-  let c := context b l x
+    ∃ v, viaFast map b l x key = ok (v,s.size) ∧ v.val = base l x s.shndx.val + s.value.val := by
+  obtain ⟨ps,p,out,table,cell,live,placed,total⟩ := location valid h ord
+  let c := context map b l x
   let g := winning b x key
   let id : InputSymbolId := ⟨0#u32,scalar x.index⟩
   let entry := sym (LocalValue.symbol s)
@@ -83,7 +84,7 @@ theorem fastPath (b : Base) {x : Winning.Row} {l : Layout} {s : Binding.Sym} {ke
     have eq : s.info.val &&& 15 = s.info.val % 16 := Nat.and_two_pow_sub_one_eq_mod _ 4
     exact eq.le.trans h.kind
   have tableAt : c.layout.sections.placements.val[(uindex id.file).val]? = some (mapSlice piece ps) := by
-    change (LocalValue.layoutFor l x.file x.obj).placements.val[0]? = some ps at table
+    change (LocalValue.layoutFor map l x.file x.obj).placements.val[0]? = some ps at table
     simp [c,context,Vec.val,mapSlice,id,uindex,table]
   have cellAt : (mapSlice piece ps).val[entry.st_shndx.val]? = some (piece p) := by
     simp [mapSlice,sect,cell]
@@ -91,7 +92,7 @@ theorem fastPath (b : Base) {x : Winning.Row} {l : Layout} {s : Binding.Sym} {ke
       some (output b out) := by
     simp [c,context,Vec.val,mapSlice,piece,uindex,placed]
   have number : c.prep.sec_shndx.val[(uindex (~~~ (piece p).out_sec)).val]? =
-      some (scalar (~~~ p.out_sec).val) := by
+      some (scalar ((~~~ p.out_sec).val+1)) := by
     have bound := (List.getElem?_eq_some_iff.mp placed).choose
     simp [c,context,Vec.val,Vec.from,piece,uindex,bound]
   have readName : Global.impl.name g = ok key := by

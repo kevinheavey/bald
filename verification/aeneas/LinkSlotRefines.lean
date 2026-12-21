@@ -17,9 +17,13 @@ structure Live (c : FileSymbolContext) (id : GlobalId) (g : Global) (v : Std.U64
   address : c.resolution.values.val[(index id).val]?.getD 0#u64 = v
   resolved : g.def ≠ .DeferredUndef
 
-private theorem zeroMul (x : Std.U8) : (0#u8 * x : Result Std.U8) = ok 0#u8 := by
+theorem zeroMul (x : Std.U8) : (0#u8 * x : Result Std.U8) = ok 0#u8 := by
   change UScalar.tryMk .U8 (0 * x.val) = _
   rw [Nat.zero_mul]
+  rfl
+
+theorem wideBit : (1#u8 * 32#u8 : Result Std.U8) = ok 32#u8 := by
+  change UScalar.tryMk .U8 (1 * 32) = _
   rfl
 
 /-- A real input symbol with no backing section cannot have been
@@ -92,10 +96,7 @@ theorem assign (wide : Bool) {flags : Std.U8} (live : Live c id g v) (plain : ty
     have pos : v.val ≠ 0 := by scalar_tac
     cases wide <;> simp [pos,zeroMul]
     split
-    · have prod : (1#u8 * 32#u8 : Result Std.U8) = ok 32#u8 := by
-        change UScalar.tryMk .U8 (1 * 32) = _
-        rfl
-      simp [prod]
+    · simp [wideBit]
     · simp [zeroMul]
   | absolute | common | linker => cases wide <;> simp [discarded_global,zeroMul]
   | winner hit no =>

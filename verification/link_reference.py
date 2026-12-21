@@ -8,12 +8,15 @@ import struct
 import subprocess
 import tempfile
 
-from link_reference_slots import eager_symbols
+from link_reference_selection import archive_symbols
+from link_reference_slots import check_packed_symbols, eager_symbols, packed_symbols
 from link_reference_static import check_static
 from link_reference_boundaries import check_boundaries
 from link_reference_sharing import check_sharing
 from link_reference_pooling import check_pooling
 from link_reference_subranges import check_subranges
+from link_reference_sections import check_sections
+from link_reference_entities import check_entities
 from link_reference_tools import (
     assemble, at, execute, require, run, symbol_table, symbol_table_header, symbols, sym64,
 )
@@ -302,7 +305,7 @@ def stripped_checks(ref, case, path, inputs, expected):
     # The chain traverses PC32, absolute, signed, PC64 and PLT32 fields
     # before reaching BSS. The COMMON case also checks both SIZE widths.
     if case not in {"chain", "zero-fill", "common-aligned", "unaligned", "eager-symbols",
-                    "state", "collect", "rescan", "boot-archive"}:
+                    "packed-symbols", "archive-symbols", "state", "collect", "rescan", "boot-archive"}:
         return 0
     out = Path("stripped")
     run("strip", "--strip-all", "-o", out, path)
@@ -1033,8 +1036,11 @@ def check(ref, producers):
         "early-group": [start, front, middle, leaf, spare],
         "early-undefined": ["-u", "choose", strong, start],
     }
+    archive_case, selected = archive_symbols()
     cases = [
+        archive_case,
         eager_symbols(),
+        packed_symbols(),
         ("lazy-before-object", 42, [start, "lib.a", spare], []),
         ("lazy-before-whole", 17, [start, "single.a", *whole], []),
         ("multiple-groups", 29, [start, *left, *right, *left], []),
@@ -1155,6 +1161,9 @@ def check(ref, producers):
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
         require(lint.returncode == 0 and not lint.stderr, (case, lint.stderr))
         table = symbols(path)
+        if case == "archive-symbols":
+            run(ref, "--check", path, *selected)
+            require(table["leaf"][1] == "W", "strong provider displaced an already selected weak leaf")
         if case in staged:
             run(ref, "--check", path, *staged[case])
         if case in expanded:
@@ -1162,6 +1171,8 @@ def check(ref, producers):
             require(("mandatory_extra" in table) == (case not in {"whole-gc", "whole-empty"}),
                     (case, "unexpected whole archive retention"))
         check_markers(case, table)
+        if case == "packed-symbols":
+            rejected += check_packed_symbols(ref, path, inputs)
         if case == "markers":
             run(ref, "--check", path, start, unmarked)
             run(ref, "-o", "without-markers", start, unmarked)
@@ -1437,6 +1448,8 @@ def check(ref, producers):
             execute(alt, code)
             run(ref, "--audit", alt, *inputs)
             check_markers(case, symbols(alt))
+            if case == "packed-symbols":
+                rejected += check_packed_symbols(ref, alt, inputs)
             rejected += stripped_checks(ref, case, alt, inputs, code)
             if case.startswith("common-"):
                 check_common(alt, case)
@@ -1773,6 +1786,8 @@ def main():
             check_sharing(ref, producers)
             check_pooling(ref)
             check_subranges(ref, producers)
+            check_sections(ref, producers)
+            check_entities(ref, producers)
 
 
 if __name__ == "__main__":

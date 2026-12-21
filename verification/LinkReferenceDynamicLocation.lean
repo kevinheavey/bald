@@ -49,16 +49,19 @@ def fetch (o : Dso) (mem : Relr.Store.File) : Fetch := fun p n => do
 
 /-- All bytes except the relocated displacements must still match,
 including each opcode. A DSO may lack an entry point. -/
-def caller (j : Job) (o : Dso) (code : Fetch) : Except String Nat := do
+def callerAt (j : Job) (o : Dso) (code : Fetch) (fields : List Nat) : Except String Nat := do
   let some p := j.pieces.find? (·.label == ".text") | throw "missing caller"
-  need (!j.calls.isEmpty) "expected at least one PLT call"
   let base ← match j.startup with
     | some (path,start) => pieBase j o path start
     | none => sharedBase j o p
   let xs ← code base p.content.length
   need (base%p.align == 0 && (p.content.zip xs).indexed.all fun (i,x,y) =>
-    x == y || j.calls.any fun r => r.offset ≤ i && i < r.offset+4)
+    x == y || fields.any fun off => off ≤ i && i < off+4)
     "changed caller instructions"
   return base
+
+def caller (j : Job) (o : Dso) (code : Fetch) : Except String Nat := do
+  need (!j.calls.isEmpty) "expected at least one PLT call"
+  callerAt j o code (j.calls.map Reference.offset)
 
 end LinkReference.Dynamic.Compare

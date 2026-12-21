@@ -36,7 +36,7 @@ theorem command_root (ok : prepare r = .ok j) {n : SymbolName}
       · rw [plan.entry] at win
         cases win
         exact List.mem_cons_self
-      exact List.mem_cons_of_mem _ (List.mem_filterMap.mpr ⟨n,forced,by simp [win]⟩)
+      exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_filterMap.mpr ⟨n,forced,by simp [win]⟩))
     refine ⟨d,rfl,root,?_⟩
     rcases plan.placed _ root with zero | kept | constant
     · exact .inl zero

@@ -1,4 +1,5 @@
 import LinkComdat
+import LinkHistoryReference
 import LinkPlacement
 import LinkSnapshot
 import LinkDependencies
@@ -14,7 +15,7 @@ private def check (path : String) (j : Job) (objects : List ByteArray) : IO Outp
     return o
   | .error e => throw (IO.userError s!"{path}: {e}")
 
-def auditHistory : IO Unit := do
+def auditHistory (emitDir : Option System.FilePath := none) : IO Unit := do
   let stdin ← IO.getStdin
   let mut st : State := ⟨⟨[],⟨0,[],fun _ => 0⟩⟩,[]⟩
   let mut count := 0
@@ -52,6 +53,7 @@ def auditHistory : IO Unit := do
           pure pair
         | .error err => throw (IO.userError s!"{out}: {e}, {err}")
     let some (job,result) := observed | do
+      IO.ofExcept (LinkHistoryReference.refusal invocation)
       refused := refused + 1
       continue
     let notes := (← IO.FS.readFile (System.FilePath.mk dir / "dependencies")).splitOn " "
@@ -63,6 +65,9 @@ def auditHistory : IO Unit := do
       (← IO.FS.readBinFile (System.FilePath.mk dir / "cache"))
       (← IO.FS.readBinFile (System.FilePath.mk dir / "replace")))
     let reference ← check freshPath job objects
+    let leanImage ← match LinkHistoryReference.comparePublication invocation objects job result with
+      | .ok file => pure file
+      | .error e => throw (IO.userError s!"{dir}: fresh Lean comparison: {e}")
     let rev : Revision := ⟨job.source, proposal, result.image.size, reference.layout,
       reference.image.size, route != "full", cold⟩
     let (choice,next) := LinkComdat.stepMir st rev
@@ -87,7 +92,9 @@ def auditHistory : IO Unit := do
     -- Repair the next revision from the physical bytes even when result
     -- is a logical direct reconstruction. Repair needs no old field list.
     st := ⟨⟨result.layout,⟨b.size,[],Relr.Elf.bytes b⟩⟩,newCache⟩
+    if let some dir := emitDir then
+      IO.FS.withFile (dir / toString count) .writeNew fun f => f.write leanImage
     count := count + 1
     total := total + result.image.fields.length
   unless count > 0 do throw (IO.userError "empty trace")
-  IO.println s!"Reconstructed {count} pairs from ET_REL ({forwarded} forwarded), {total} live fields including literal bytes, {refused} verified rejections."
+  IO.println s!"Reconstructed {count} pairs and fresh Lean links from ET_REL ({forwarded} forwarded), {total} live fields including literal bytes, {refused} verified rejections."

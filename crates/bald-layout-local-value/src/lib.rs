@@ -5,6 +5,8 @@
 //! every input, it asks for these alone.
 //! This is the value `bald_layout_assign_locals` assigns to a local of a file
 //! without IFUNCs when no section has relaxation deletions.
+pub mod eager;
+
 use bald_input_types::{FileId, InputSectionId, InputSymbolId, ObjectFile};
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement};

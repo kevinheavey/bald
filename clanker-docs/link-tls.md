@@ -13,8 +13,11 @@ live fields. The alternate-layout audits do not yet handle runtime images.
 `.tdata` contributions before `.tbss`, preserving input order within
 each group. It aligns each contribution within a single writable load.
 The [shared section walk](dyn-tls-layout.md) derives PT_TLS and the
-variant-II thread pointer. A module containing only NOBITS has zero file
-size. If GC removes every TLS contribution there is no PT_TLS.
+variant-II thread pointer. Both PT_TLS and its PT_LOAD start at aligned
+file offsets and virtual addresses, even when a later contribution
+requires alignment larger than the page size. A module containing
+only NOBITS uses offset zero and no file space. If GC removes every
+TLS contribution there is no PT_TLS.
 
 The executable publishes STT_TLS values relative to the start of the
 template. For R_X86_64_TPOFF32 and R_X86_64_TPOFF64, the field is the
@@ -25,8 +28,10 @@ with the selected definition. A declaration of `_GLOBAL_OFFSET_TABLE_`
 from GNU as needs no definition when local-exec code has no GOT use.
 
 [The proofs](../verification/LinkReferenceTlsProofs.lean) establish
-packing order, alignment relative to the block, separation, linear file
-placement and zero fill. For a lowered live field, `local_exec` reads the
+packing order, separation, linear file placement and zero fill.
+For nonempty live TLS contributions with power-of-two alignment,
+`header_alignment` establishes both segment alignments in memory
+and in the file. For a lowered live field, `local_exec` reads the
 emitted bytes and establishes the address obtained by adding a thread's
 TP, modulo 2^64. `Runtime.Image.correct` establishes the planned directory
 and field contract. `Runtime.link_correct` proves that a successful
@@ -52,6 +57,10 @@ kernel entry still has to install its own thread pointer.
 The matrix covers separate definitions, archive extraction, local
 symbols, zero-only and initialized-only blocks, page alignment and GC.
 It checks TLS symbol values, both offset widths and signed addends.
+An 8 KiB alignment on either the initializer or the zero tail exercises
+the template's position within an alignment unit. The installer preserves
+`p_vaddr % p_align` even when another linker makes it nonzero. A separate
+8 MiB-aligned NOBITS case checks the offset and bounds the file size.
 Negative controls change the emitted header, template, symbol and
 relocation bytes, and exercise invalid input types, offsets and overflow.
 
@@ -138,6 +147,11 @@ late loading into a multithreaded process, distinct addresses and
 writes, and rejection of damaged input sequences and output records.
 The Lean consumer also runs against GNU ld and Bald providers.
 
+The [dynamic thread vector replay](dyn-dtv.md#lean-linked-instruction-fields)
+forces dynamic descriptor allocation for Lean-linked libraries and
+checks GD and TLSDESC access across three successive uses of one module
+ID. Four persistent threads verify fresh initialization and cached writes.
+
 ## Local-dynamic access
 
 A shared object with private TLS and exported functions can use
@@ -186,12 +200,13 @@ For Linux x86-64 with glibc 2.34 or later, `--glibc` links a single
 PIE object that defines `main`. The linker supplies the entry point and
 a dependency on `libc.so.6`. The C and C++ paths need no CRT object or
 host library at link time. [Rust panic handling](link-unwind.md#rust-panics-in-a-pie)
-takes a shared Rust standard library from the same toolchain as the object. The interpreter receives control from the kernel, assigns FS
+takes a shared Rust standard library from the same toolchain as the
+object. The interpreter receives control from the kernel, assigns FS
 and initializes TLS for the main thread and for pthreads.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
-(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicLibcProofs)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicLibcTlsProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'static __thread volatile int x=40; int main(int argc, char **argv) { return x+argc; }' |
     gcc -O2 -fPIE -x c -c -o main.o -
@@ -216,8 +231,8 @@ at GLIBC_2.34 and `puts`, `printf`, `getenv`, `getpid`, `backtrace`,
 The object can use local-exec TLS and PC-relative addressing in code. Simple GNU and LLVM
 zR [unwind records](link-unwind.md#dynamic-images) are indexed automatically.
 The [C++ exception profile](link-unwind.md#c-exceptions-in-a-pie)
-adds a specific weak hidden personality pointer in a COMDAT group,
-its dynamic relocation and the required language runtime imports.
+adds weak hidden COMDAT pointers to the personality routine and
+supported RTTI objects, their dynamic relocations and runtime imports.
 Other globals must be strong and default-visible, except for hidden
 Rust function definitions used internally. Ordinary BSS, other groups
 and global constructors remain outside this profile. The Rust path also
@@ -233,9 +248,21 @@ PLT slot at any load bias. They establish the slot's JUMP_SLOT record
 and its cold and hot dispatch. Resolution to a particular system libc,
 register setup and execution are outside the proof.
 
+The [PIE TLS proofs](../verification/LinkReferenceDynamicLibcTlsProofs.lean)
+connect the input sites to the final placement and recover PT_TLS
+using the ELF header's program table offset, stride and count.
+For a TPOFF32 or TPOFF64 that targets a byte inside the main TLS block,
+`Libc.localExec` reads the physical field, extends it and adds the thread
+pointer. With a valid variant-II placement the result is the address of
+that thread's initialized or zero-filled byte. Filtering a sequence of
+in-bounds writes down to the same thread and module leaves the observed
+byte unchanged. The loader supplies the thread pointer and block list.
+
 [The replay](../verification/link_libc.py) compares Lean, GNU ld and
 optionally Bald using the same GCC objects. It checks argc, argv, envp,
 getenv, exit status, buffered output and independent pthread TLS under
-lazy, eager and repeated binding. A separate example checks two caller
-PCs with backtrace. The replay damages the startup code,
-template, headers and dynamic tables and checks rejection.
+lazy, eager and repeated binding. A mixed-width assembly case checks
+positive and negative addends and a 64-byte-aligned zero tail. A separate
+example checks two caller PCs with backtrace. The replay damages the
+startup code, both offset widths, template, headers and dynamic tables
+and checks rejection.

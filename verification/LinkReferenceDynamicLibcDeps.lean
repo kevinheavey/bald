@@ -22,7 +22,7 @@ Require that the decoded import also selects it in the application scope. -/
 def matchesProvider (o : Dso) (ds : List Dso) (row : Nat × Import) : Bool :=
   let (k,i) := row
   if system rust i.provider then
-    (start :: functions ++ Cxx.functions).contains i || rust.any (·.functions.contains i)
+    (start :: functions ++ Cxx.imports).contains i || rust.any (·.functions.contains i)
   else
     i.kind == 2 && (applicationNode rust o).needed.contains i.provider &&
     ds.any (fun d => (offers d).any (·.toImport == i)) &&

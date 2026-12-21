@@ -174,7 +174,7 @@ theorem parse_origin {reg arc gc opt j}
   have eq := assembled.2.1
   rw [assembled.1] at eq
   subst parts
-  dsimp only [selectParts] at rest
+  dsimp only [selectParts,keptBy] at rest
   split at rest <;> try contradiction
   obtain ⟨_,_,next⟩ := bind_read rest
   obtain ⟨_,_,h⟩ := bind_read next

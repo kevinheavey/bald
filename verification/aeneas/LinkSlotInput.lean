@@ -1,6 +1,7 @@
 import LinkSlotRows
+import LinkSlotVisitor
 
-/-! Feed the arrays returned by eager global assignment to the fresh
+/-! Feed the arrays returned by both eager loops to the fresh
 writer at the original ELF symbol number. -/
 open Aeneas Aeneas.Std Result
 open Slots Slots.bald_input_types
@@ -10,9 +11,10 @@ set_option maxHeartbeats 5000000
 set_option maxRecDepth 16384
 
 /-- Prefetching is a read-only performance hint. -/
-def populate (b : Base) (s : Symbols) :=
+def populate (b : Base) (s : Symbols) : Result (Slice SymbolValue × Slice (Option Std.U8)) := do
+  let (values,bytes) ← localsFor b.wide s
   assign_globals b.wide false (BuiltinFn _ _) (context b s) (0#usize,source b s)
-    s.firstGlobal (addresses s) (flags b.wide s) (fun _ => ok ())
+    s.firstGlobal values bytes (fun _ => ok ())
 
 variable {s : Symbols} {t : Destination} {n : Std.U32}
 
@@ -25,6 +27,7 @@ theorem complete (b : Base) (valid : Shape s) :
   obtain ⟨vs,fs,run,values,bytes⟩ := fill (normalized b valid)
     (by rw [source_length]; exact valid.boundary)
     (addresses s) (flags b.wide s) (by simp) (by simp)
+  rw [populate,seeded b.wide valid,bind_ok]
   exact ⟨vs,fs,run,initialized values bytes⟩
 
 /-- Model exposing the initialized flag slice. The diagnostic sentinel

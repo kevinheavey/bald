@@ -7,8 +7,7 @@ regular and thin archives. The output uses the [static
 linker's](link-reference.md) packed layout with 4 KiB
 pages. Use `-o` for a new file and `--check` to validate its directory and
 live fields against the inputs. Use `--audit` or `--audit-stripped` to
-validate another linker's placement. Unwind sections are outside this
-profile.
+validate another linker's placement.
 
 ## Run the checks
 
@@ -25,7 +24,14 @@ the actual loads and damage individual fields. The
 [audit tests](../verification/link_arch_audit.py) check independent Bald
 and LLD links when supplied or installed. With `qemu-aarch64` and
 `qemu-riscv64` on PATH the suite executes the corresponding images.
-Each linker chooses its own layout.
+Each linker chooses its own layout. To include Rust in the C++ frame
+test, install its cross targets in the repository toolchain.
+
+```sh
+rustup target add aarch64-unknown-linux-gnu riscv64gc-unknown-linux-gnu
+```
+
+The test reports when it uses an assembly callee for a missing target.
 
 ## Shared construction
 
@@ -50,6 +56,15 @@ and writes each live byte, halfword and 32-bit instruction that fits.
 that installing the encodings preserves placement and carries every
 requested write into the live plan.
 
+[The loader proof](../verification/LinkReferenceArchLoad.lean)
+covers the executable operation used by the CLI, a successful
+`--check` and either audit mode. It proves the ELF machine and flags,
+an aligned entry inside a file-backed executable load, and the
+correspondence between each live field's file offset and its bytes in
+memory. A zero-fill byte has no file offset and loads as zero. A
+successful construction also passes the canonical checker. This uses
+the same machine-parameterized ELF and script proofs as x86-64.
+
 ## Checking independent placements
 
 [Placement recovery](../verification/LinkReferenceArchInfer.lean)
@@ -65,7 +80,10 @@ The [audit](../verification/LinkReferenceArchAudit.lean) only tries
 shortened RISC-V instructions at eligible input sites. It accepts a
 longer encoding even if a shorter one would fit, and allows different
 orders of complete NOPs in ALIGN padding. For distant AArch64 branches
-it recognizes executable x16 literal-load and ADRP/ADD veneers. At an
+it recognizes executable x16 literal-load and ADRP/ADD veneers. It
+also checks a single unconditional B island outside the input
+contributions when the destination is already known. An ordinary
+tail-calling function must remain discoverable as a function. At an
 unresolved weak CALL26 it accepts both BL to the next instruction and
 a NOP. The latter preserves LR. This is an ABI fallthrough check, with
 no claim that the two forms produce identical register state.
@@ -111,6 +129,19 @@ include literal loads, TSTBR14, CONDBR19, MOVW_UABS, MOVW_SABS,
 MOVW_PREL and 16-, 32- and 64-bit ABS and PREL data. The checked
 signed move forms choose MOVN for negative values.
 
+[Pair relaxation](../verification/LinkReferenceAArch64Relax.lean)
+is enabled by default. A matched ADRP/LDR can become ADRP/ADD to
+a defined symbol. Only remaining indirect uses reserve GOT slots.
+If the direct plan cannot reach the symbol or satisfy the placement
+contract, the original indirect plan is retried. An adjacent ADRP/ADD
+within signed 21-bit byte range of the second instruction can become
+NOP/ADR. Both transformations require the same register throughout,
+matching symbol and addend, and no separate label or incoming reference
+to the second instruction. Use `--no-relax` to keep the original pairs.
+The [pair proofs](../verification/LinkReferenceAArch64RelaxProofs.lean)
+recover the destination register and address of each shortened pair
+and check branch targets even when the GOT changes the layout.
+
 The [branch theorem](../verification/LinkReferenceAArch64Output.lean)
 starts with successful backend relocation and image construction.
 It reads the output opcode and displacement at each input CALL26 or
@@ -122,13 +153,23 @@ It makes no assumption about the CPU executing them.
 
 An out-of-range BL or B gets an eight-byte-aligned veneer at the end of
 its caller's contribution. The veneer loads the absolute target into x16
-and branches through it, preserving LR. Placement repeats when growth
-puts another branch out of range. A caller unable to reach its own
-veneer fails. Unresolved weak jumps and same-section veneers to
+and branches through it, preserving LR. Calls and jumps with the same
+symbol and addend in one contribution share a body. Placement repeats
+when growth puts another branch out of range. Each pass removes all
+newly extended branches from the worklist. The
+[placement proofs](../verification/LinkReferenceAArch64Veneers.lean)
+show that reusing a body leaves the job unchanged, and that every
+branch still distant at the final placement has a veneer. A caller
+unable to reach its own veneer fails. Unresolved weak jumps and same-section veneers to
 non-function symbols are unsupported. Short conditional branches
 must reach their targets without a veneer. The forward and backward tests
 request 256 MiB alignment on a code contribution to force veneers
-without creating large files.
+without creating large files. The
+[scripted tests](../verification/link_arch_veneers.py) also cover
+branches moving into and out of direct range after other callers grow.
+The checker replays the script with the original contribution sizes
+or with the caller's contiguous literal veneers included. It checks
+the path in the file even if a direct branch would also fit.
 
 ## RISC-V
 
@@ -138,6 +179,13 @@ float ABI and TSO flag must agree across selected files. The output
 takes the union of their RVC bits. An unextracted archive member
 does not contribute flags. Instructions may start at halfword
 addresses in a compressed image.
+[Local ISA selection](../verification/LinkReferenceRiscVIsa.lean)
+uses the latest local `$xrv64…` mapping at the original offset. A
+mapping without C or Zca disables compressed edits in that region.
+A later mapping can restore compression if the file permits it.
+The proof identifies the controlling markers independently of symbol
+table order. When the assembler emits no ISA mapping, the file flag
+applies.
 
 [Instruction fields](../verification/LinkReferenceRiscVFields.lean)
 cover BRANCH, JAL, CALL, CALL_PLT, RVC_BRANCH, RVC_JUMP, RVC_LUI,
@@ -162,15 +210,42 @@ recomputes ALIGN padding in input offset order, section sizes, symbol
 values and sizes, section-relative addends, literal and relocation
 offsets and final placement from original coordinates. Labels or address
 references into an instruction prevent its deletion. The pass widens
-out-of-range instructions and rechecks the rest. It terminates because
-the total bytes removed by optional edits strictly decrease on each
-retry. It may keep a longer instruction if a later change would let
-it shrink again.
+out-of-range instructions and rechecks the rest. The
+[progress proof](../verification/LinkReferenceRiscVProgress.lean)
+shows that changing any choice strictly decreases the total bytes
+removed by optional edits. At a successful link, another widening
+pass at the final addresses leaves every choice unchanged. The
+algorithm may keep a longer instruction if a later change would
+let it shrink again.
+
+[Base relaxation](../verification/LinkReferenceRiscVBase.lean)
+can remove a hinted LUI or AUIPC when all its low users can use x0 and
+a signed 12-bit displacement. With `--relax-gp`, the linker also tries
+gp-relative addressing. This option assumes that the program reserves
+gp and initializes it to a live definition of `__global_pointer$`.
+Use an unrelaxable sequence for that initialization. The default is
+`--no-relax-gp`. The linker does not invent a gp value.
+
+The group must be contiguous, with matching hinted integer loads,
+stores, ADDI or ADDIW and a final use that overwrites the high register.
+A store cannot use the high value as its data. All anchored PC-relative
+lows must participate. Out-of-range groups can regain C.LUI or the full
+upper instruction as placement changes. The
+[effective address proof](../verification/LinkReferenceRiscVBaseProofs.lean)
+reads each rebased instruction from the final ELF, proves that the opcode
+and data registers are preserved and recovers the target address modulo
+2⁶⁴ from the new base and signed immediate.
 
 Use `--no-relax` to disable optional RISC-V edits. Mandatory ALIGN rows
 are still processed. The padding must contain complete 32-bit or
 compressed NOPs. The final byte count aligns the following instruction
-and never exceeds the original reservation.
+and never exceeds the original reservation. If the reservation
+cannot accommodate the proposed width changes, the producer widens
+an earlier edit in that contribution and retries. It first tries to
+undo a change by an odd number of halfwords. A C.J tail call can
+regain JAL before reverting to AUIPC/JALR. This retry must decrease
+the same measure as a range correction. An audit checks the observed
+widths and does not retry with different instructions.
 
 [The call image proof](../verification/LinkReferenceRiscVOutput.lean)
 relates every selected CALL or CALL_PLT to the final remapped site.
@@ -188,3 +263,28 @@ The compiler fixture links a freestanding C caller and callee with a
 small assembly entry point on both architectures. An AArch64 script
 also puts writable data before code to exercise a negative ADRP page
 delta and nonzero low offsets.
+
+## Compiler frame records
+
+[Frame selection](../verification/LinkReferenceArchFrames.lean)
+accepts the 20-byte version 1 `zR` CIE emitted by Clang and Rust for
+each target. An FDE uses a four-byte PC-relative initial address in
+a local executable section. GC first selects code, then keeps only
+the FDEs for the selected contributions. The linker emits a single
+CIE, new backward references and a zero terminator. The
+[frame proofs](../verification/LinkReferenceArchFrameProofs.lean)
+cover record selection and extent, header fields, and the initial
+PC read from a loaded field.
+
+RISC-V ADD32/SUB32 ranges and SET/SUB advances track the edited code
+labels. A fixed range prevents optional shortening inside it and
+conflicts with mandatory ALIGN there. The rest of the CFA program is
+copied without interpreting its instructions. This profile excludes
+exception tables requiring personality routines or LSDA pointers.
+An audit usually needs the section directory to locate the frames.
+
+[Compiler tests](../verification/link_arch_frames.py) link a freestanding
+C++ caller with exceptions disabled and a `no_std` Rust callee with
+`panic=abort`. They check live and discarded functions, range lengths
+against the output symbol table, changes to CFA advances, and rejection
+of damaged records.

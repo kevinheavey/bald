@@ -6,7 +6,7 @@ For thread-local variables, see [dynamic TLS providers](link-tls.md#dynamic-prov
 
 [LinkReference.Dynamic](../verification/LinkReferenceDynamic.lean) builds
 Linux x86-64 shared objects and dynamic position-independent executables
-from one ELF relocatable object and an ordered list of shared libraries.
+from one or more ELF relocatable objects and an ordered list of shared libraries.
 Supply a SONAME and optionally a default symbol version for a library.
 For a PIE, supply an interpreter and define _start in .text or select
 [glibc startup](link-tls.md#glibc-startup) for a C main,
@@ -20,8 +20,8 @@ separate pages. The stack is non-executable.
 
 ## Run it
 
-Use the pinned Lean toolchain on Linux x86-64 with GNU binutils,
-GCC and G++.
+Use the pinned Lean and Rust toolchains on Linux x86-64 with GNU
+binutils, GCC and G++.
 The example includes the optional comparison with Bald. Build it first
 with `cargo build --locked -p bald-elf` or omit each `--bald PATH` pair.
 
@@ -30,7 +30,8 @@ export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
     --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify \
-    LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcDepsProofs)
+    LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
+    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -112,9 +113,17 @@ libstdc++, libgcc_s or the specified Rust standard library.
 connect each application's decoded JUMP_SLOT or GLOB_DAT request
 to its function name, version and selected provider in breadth-first order.
 Every reachable library's PLT calls resolve in this scope after any
-modeled binding history. The system libraries are external. Applying
-the result to a process assumes that system libraries and preloads
-do not interpose on these bindings.
+modeled binding history.
+
+The [runtime scope proofs](../verification/LinkReferenceDynamicLibcScope.lean)
+give a sufficient condition for adding host libraries or preloads.
+For the requested name, the ordered lookup rows must be identical,
+including versions and modeled addresses. Symbols of other names can
+appear anywhere. Given successful initial relocation in that scope,
+each application PLT call still reaches the selected definition after
+any call history. The same holds for PLT calls inside application
+libraries and for the address in each application GLOB_DAT word.
+System ABI definitions remain external.
 
 [The application replay](../verification/link_dynamic_app.py) uses
 a C client calling two versions of a function through a wrapper with
@@ -122,6 +131,9 @@ a versioned dependency of its own. A C++ destructor and a Rust
 `Drop` implementation call the wrapper during both normal return and
 unwinding. The replay uses the repository's pinned rustc, checks actual
 glibc bindings and compares output and exit status with GNU ld and Bald.
+In each language, preloading an unrelated definition keeps the answer
+at 42. Overriding `op@APP_2` changes it to 33 and overriding the indirect
+dependency `step@STEP_1` changes it to 66.
 
 ### Other runtime checks
 
@@ -148,20 +160,49 @@ include a replacement provider with the expected version but a missing
 function. Both image modes of `scripts/check-relr-proof.sh` include
 the replay. The dynamic axiom audit covers the reference linker proofs.
 
+## Regular objects
+
+The ordinary shared object and freestanding PIE modes take a regular
+object first. Then list any number of regular objects and direct
+libraries, in any order. For example, continue the data example above
+with both definitions in one library.
+
+```sh
+"$ref" -o pair.so -shared -soname pair.so ptr.o count.o
+"$ref" --check pair.so -shared -soname pair.so ptr.o count.o
+python3 -c 'import ctypes as c; print(c.POINTER(c.c_long).in_dll(c.CDLL("./pair.so"), "ptr")[0])'
+python3 verification/link_dynamic_objects.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_got.py "$ref" --bald target/debug/bald-elf
+```
+
+The [reader](../verification/LinkReferenceDynamicObjects.lean) resolves
+regular definitions across the whole batch before consulting the libraries.
+A public function defined in a different object still uses a PLT entry
+in a DSO. A data pointer still gets a dynamic relocation. Both allow
+interposition. A versioned reference can select a non-default definition
+in another input. The replay uses GCC and Clang with separate function
+and data sections, reverses input order, checks binding against GNU ld
+and Bald and preloads a replacement definition.
+
+[Placement](../verification/LinkReferenceDynamicPack.lean) uses the file
+ordinal and section index together. It packs the .text, .rodata and
+.data families, including suffixed sections, at alignments up to 4096.
+The [proofs](../verification/LinkReferenceDynamicPackProofs.lean)
+establish input order, disjoint intervals, symbol offsets and loaded
+bytes outside the relocation fields. Each supported .eh_frame record goes into
+a common [search table](link-unwind.md#dynamic-images). The glibc and TLS
+profiles currently take one regular object.
+
 ## Scope and guarantees
 
-The [input reader](../verification/LinkReferenceDynamicInput.lean)
-accepts one initialized .data or .data.rel contribution and one .text contribution,
-each optional, with alignment up to 4096. Exports are strong and
-default-visible, with a unique row for each name and version.
-The reader accepts .text suffixes and automatically emits a
-[search table](link-unwind.md#dynamic-images) for supported .eh_frame
-records. It rejects groups, nonempty BSS and other allocated sections.
+Exports are strong and default-visible, with a unique row for each
+name and version. The ordinary reader rejects groups, nonempty BSS
+and other allocated sections.
 
 [Import selection](../verification/LinkReferenceDynamicImports.lean)
 retains every direct library as a DT_NEEDED entry in command order.
-Each strong undefined symbol must be referenced and match a public
-definition in those direct inputs. A bare name selects a default
+Imports remaining after regular resolution must be referenced and
+match a public definition in those direct inputs. A bare name selects a default
 definition. An explicit `name@VERSION` request selects that version
 even when it is non-default.
 
@@ -191,7 +232,7 @@ The [path replay](../verification/link_dynamic_path.py) checks the
 words in fresh namespaces. It also runs a PIE from outside its directory,
 checks LD_LIBRARY_PATH precedence and tests a missing indirect library.
 The `searchPath` theorem connects the requested path to the terminated
-string in the output read by the search model. Both comparison modes
+string in the output read by the search model. All comparison modes
 require the requested DT_RUNPATH, including absence by default, and
 reject the older DT_RPATH tag.
 
@@ -220,10 +261,22 @@ calls both function versions.
 R_X86_64_64 data references become .rela.dyn records with their original addends.
 [PLT construction](../verification/LinkReferenceDynamicPlt.lean)
 recognizes direct x86-64 calls and tail jumps with R_X86_64_PLT32 and
-addend -4 to imported functions. Each distinct called symbol gets
+addend -4 to dynamic functions. Each distinct directly called symbol gets
 one lazy stub, GOT word and JUMP_SLOT. The PIE has PT_PHDR, PT_INTERP,
 DF_1_PIE and the relocated entry point. In this mode the caller supplies
-startup and exit code. General PIC data references are outside this mode.
+startup and exit code.
+
+The [GOT writer](../verification/LinkReferenceDynamicFixups.lean) also
+accepts RIP-relative 64-bit MOV loads and indirect CALL and JMP from
+`-fno-plt` code. It keeps GOTPCREL, GOTPCRELX and REX_GOTPCRELX operands
+indirect, with addend -4. All references to one dynamic symbol share
+one GLOB_DAT word. An ordinary PLT call to the same function uses its
+own JUMP_SLOT. The [proofs](../verification/LinkReferenceDynamicGotProofs.lean)
+locate the relocation row and show that at any load bias the instruction
+addresses the word containing the resolved value after any PLT history.
+The test checks the source symbol for each field and compares reads,
+writes, indirect calls and tail jumps with GNU ld and Bald, including
+versioned imports, regular definitions and preload interposition.
 
 ### Binding and proof scope
 
@@ -258,7 +311,7 @@ resolution to succeed in every reachable object. For each decoded
 JUMP_SLOT, including those in indirect dependencies, the model gives
 the same callee at every call and describes the GOT word before and
 after a demand.
-The byte preservation proof excludes the four patched bytes per call.
+The byte preservation proof excludes the four patched bytes per displacement.
 `--check` runs the same validation on an existing file. It checks the
 reference layout and ignores unused padding. The host loader and the
 semantics of the supplied machine code are tested experimentally.
@@ -305,3 +358,18 @@ x86-64 lazy stubs, including images loaded with eager binding. It makes no equiv
 data, instructions in the libraries, or the process exit status.
 The replay checks actual exit codes separately and redirects one call
 to a different valid stub as a negative control.
+
+`--compare-got FILE` covers the GOT operands **and** PLT calls in the
+same caller. It requires at least one indirect operand and imported
+targets. As with `--compare-plt`, the caller must have the same bytes
+and relative placement outside the checked fields. The
+[decoder](../verification/LinkReferenceDynamicCompareGot.lean) follows
+each displacement to the actual relocation site. A direct call may
+go through a traditional lazy stub or a short indirect jump using
+the function's GLOB_DAT slot. GNU ld uses the latter when the same
+function also has a GOT reference in the fixture.
+The [binding theorem](../verification/LinkReferenceDynamicCompareGotProofs.lean)
+compares a loaded word with the result of invoking a lazy stub, even
+when the files use different mechanisms. Each instruction reaches the
+same address after independent call histories. Redirecting the load
+to another valid import fails the check.

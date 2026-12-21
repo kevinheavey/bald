@@ -9,8 +9,8 @@ namespace LinkReference.GlobalValue
 set_option maxRecDepth 16384
 set_option maxHeartbeats 5000000
 
-def sectionValue (l : Layout) (x : Winning.Row) (s : Binding.Sym) : Result Std.U64 := do
-  let ctx := LocalValue.layoutFor l x.file x.obj
+def sectionValue (map : Native.SectionMap) (l : Layout) (x : Winning.Row) (s : Binding.Sym) : Result Std.U64 := do
+  let ctx := LocalValue.layoutFor map l x.file x.obj
   let obj := LocalValue.source x.bytes x.obj
   let id : InputSymbolId := ⟨0#u32,scalar x.index⟩
   let ps ← Slice.index_usize ctx.placements 0#usize
@@ -21,19 +21,19 @@ def sectionValue (l : Layout) (x : Winning.Row) (s : Binding.Sym) : Result Std.U
   | .Ok v => ok v
   | .Err _ => fail .panic
 
-variable {l : Layout} {x : Winning.Row} {s : Binding.Sym} {key : Binding.Bytes}
+variable {map : Native.SectionMap} {l : Layout} {x : Winning.Row} {s : Binding.Sym} {key : Binding.Bytes}
 
 theorem Input.index (h : Input x s key) : (scalar x.index : Std.U32).val = x.index :=
   (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt h.narrow)
 
-theorem location (h : Input x s key) (ord : Ordinary l x s) :
-    LocalValue.Placed (LocalValue.layoutFor l x.file x.obj) 0#usize s.shndx.val (base l x s.shndx.val) := by
+theorem location (valid : map.Valid l) (h : Input x s key) (ord : Ordinary l x s) :
+    LocalValue.Placed (LocalValue.layoutFor map l x.file x.obj) 0#usize s.shndx.val (base l x s.shndx.val) := by
   have limit := ord.small
-  exact LocalValue.placed ord.slot h.inside (by dsimp [base] at limit; omega)
+  exact LocalValue.placed valid ord.slot h.inside (by dsimp [base] at limit; omega)
 
-theorem sectionValue_ok (h : Input x s key) (ord : Ordinary l x s) :
-    ∃ v, sectionValue l x s = ok v ∧ v.val = base l x s.shndx.val + s.value.val := by
-  obtain ⟨ps,p,out,table,cell,live,placed,total⟩ := location h ord
+theorem sectionValue_ok (valid : map.Valid l) (h : Input x s key) (ord : Ordinary l x s) :
+    ∃ v, sectionValue map l x s = ok v ∧ v.val = base l x s.shndx.val + s.value.val := by
+  obtain ⟨ps,p,out,table,cell,live,placed,total⟩ := location valid h ord
   let id : InputSymbolId := ⟨0#u32,scalar x.index⟩
   have row : (LocalValue.source x.bytes x.obj).symbols.val[id.sym.val]? = some (LocalValue.symbol s) := by
     simp only [id,h.index]
@@ -43,9 +43,9 @@ theorem sectionValue_ok (h : Input x s key) (ord : Ordinary l x s) :
     simp [LocalValue.symbol]
     omega
   have run := general rfl row inside live placed (del := ⟨⟨0#usize⟩,⟨[]⟩⟩) rfl s.shndx
-    (LocalValue.layoutFor l x.file x.obj).merge
+    (LocalValue.layoutFor map l x.file x.obj).merge
   refine ⟨core.num.U64.wrapping_add (core.num.U64.wrapping_add out.addr p.offset) s.value,?_,?_⟩
-  · change (LocalValue.layoutFor l x.file x.obj).placements.val[0]? = some ps at table
+  · change (LocalValue.layoutFor map l x.file x.obj).placements.val[0]? = some ps at table
     simp [sectionValue,Slice.index_usize,table,cell,Deletions.Insts.CoreDefaultDefault.default]
     rw [run,bind_ok]
     rfl
