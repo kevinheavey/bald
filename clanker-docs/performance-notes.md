@@ -1418,6 +1418,29 @@ Two more pairs on the version with the eight-worker ceiling gave
 871 → 9.7 ms on Zed and 157 → 5.4 ms on Mold for the parent. Including
 cache completion, the times were 1,165 → 19.8 ms and 241 → 15.4 ms.
 
+### Section names in ELF fingerprints (Ryzen 9 7950X3D, 2026-12-21)
+
+A profile of the Zed debug link attributed over half the cycle samples
+in fingerprint recording's section walk to scanning section names for
+NUL, including a second scan to check for text padding. Most of a long
+mangled suffix never enters any decision. Check prefixes directly in
+the validated name table and include the terminator for exact names.
+The ELF view checks the final NUL. An out-of-range name offset still
+matches nothing. There is no change to the bytes hashed or cached.
+
+Fresh `--incremental --no-fork` links on warm ext4, against the build
+with local-only records. Four order-balanced pairs each for Zed and
+Bevy and two for the others. Zed debug took 1,346 → 1,269 ms (−5.7%,
+paired interval −7.1% to −4.3%). That change cleared the 5% Holm test
+for a gain above 1% across these five cases. The other intervals
+included zero. Bevy dylib took 1,631 → 1,628 ms, Mold debug 252 → 250 ms,
+rustc-driver 171 → 162 ms and Zed with two workers 4,405 → 4,141 ms.
+Outputs matched between builds and subsequent unchanged links reused
+the output. Two separate diagnostic pairs per application recording
+the cache on a second no-fork link found 16%, 8% and 4% fewer
+instructions on Zed, Bevy and Mold. Total CPU time fell by 4% on Zed
+and changed little on Bevy and Mold.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
