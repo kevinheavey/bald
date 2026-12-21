@@ -492,8 +492,8 @@ def LinkOptions.scriptRoots (opt : LinkOptions) (s : Source) (ps : List Part) : 
   match opt.script.bind Relr.Dynamic.Script.script with
   | none => []
   | some cs =>
-    (ps.filter (fun p => belongs s p.block &&
-      Relr.Dynamic.Script.kept cs p.scriptInput)).map (fun p => p.block.id)
+    ((selectBy s Part.block ps).filter fun p =>
+      Relr.Dynamic.Script.kept cs p.scriptInput).map fun p => p.block.id
 
 def retainedRoots (s : Source) :=
   ((selected s).filter Block.retain).map Block.id
@@ -506,7 +506,7 @@ def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
   let s := { base with roots := base.roots ++ (retainedRoots base ++ opt.scriptRoots base parts) }
   let ids := (kept s (lookup i)).map Block.id
   let placed := fun id => id == 0 || ids.contains id || absolute.any (fun sym => sym.defn.sectionId == id)
-  let active := (parts.filter (belongs s ∘ Part.block)).filter (reachable s (lookup i) ∘ Part.block)
+  let active := keptBy s (lookup i) Part.block parts
   let targetPlaced := fun k weak =>
     match lookup i k with
     | some t => placed t.sectionId

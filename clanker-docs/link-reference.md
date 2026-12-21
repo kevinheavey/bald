@@ -396,6 +396,13 @@ exercise both audits on Lean, Bald and LLD images. Changing the alignment
 of an archive member inside a packed output invalidates the script match
 even when the entry address stays the same.
 
+`KEEP` and the layout planner share the [selection rules](../verification/LinkPlan.lean)
+for archive members and COMDAT groups. The compiled filter computes
+selection once per pass and, with `--gc-sections`, builds the reachability
+graph once for all contributions in that pass. The `keptBy_shared` and
+[keep_roots](../verification/LinkReferenceScriptProofs.lean) proofs
+preserve the order and multiplicity of the live inputs and roots.
+
 With `--gc-sections`, `KEEP` adds roots after archive and COMDAT
 selection. [keep_root](../verification/LinkReferenceScriptProofs.lean)
 proves that a matching selected input survives collection. Its references
@@ -417,7 +424,9 @@ sparse BSS, changed scripts, invalid permissions and corrupted directory
 rows. It compares GNU orphan insertion, nested sort keys and `REVERSE`
 with GNU ld and Bald's `--flavor ld.bfd`. For example, reverse name order
 preserves input order for equal names. Bald's default mode can use
-different rules. Two stress cases pack 1,172 BSS contributions into one
+different rules. A sorted table of 32 pointers from an archive tests
+`KEEP` and the relocations that keep its data and BSS targets alive.
+Two stress cases pack 1,172 BSS contributions into one
 output section or 1,172 distinct sections. Both share one writable load
 and run under Linux's 64 KiB program header table limit. The second
 checks each NOBITS row and reads the final zero-fill byte at runtime.

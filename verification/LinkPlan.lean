@@ -92,6 +92,20 @@ def belongs (s : Source) (b : Block) : Bool :=
 
 def selected (s : Source) : List Block := s.blocks.filter (belongs s)
 
+/-- Hold the archive selection and discarded group IDs outside the
+predicate. Looking them up for each block would rerun extraction. -/
+def selectBy (s : Source) (block : α → Block) (xs : List α) :=
+  let os := select s.input
+  let removed := losers [] (os.flatMap Object.groups)
+  xs.filter fun x => decide ((block x).object ∈ os ∧ (block x).id ∉ removed)
+
+theorem selectBy_eq (s : Source) (block : α → Block) (xs : List α) :
+    selectBy s block xs = xs.filter (belongs s ∘ block) := rfl
+
+def selectedBlocks (s : Source) := selectBy s id s.blocks
+
+@[csimp] theorem selected_shared : selected = selectedBlocks := rfl
+
 /-- Code keeps its frame description. Merely describing a function
 does not make that function reachable. -/
 def Block.edge (b : Block) (a : Site) (d : Defn) :=
@@ -140,6 +154,27 @@ def reachable (s : Source) (r : Resolve) : Block → Bool :=
 
 def kept (s : Source) (r : Resolve) : List Block :=
   (selected s).filter (reachable s r)
+
+/-- Use the same selection for blocks and for the input contributions
+that carry them. -/
+def keptBy (s : Source) (r : Resolve) (block : α → Block) (xs : List α) :=
+  (xs.filter (belongs s ∘ block)).filter (reachable s r ∘ block)
+
+/-- Build the graph once per filter pass, only when GC is on. -/
+def filterLive (s : Source) (r : Resolve) (block : α → Block) (xs : List α) :=
+  let chosen := selectBy s block xs
+  if s.gc then
+    let marked := live s.roots (edges s r)
+    chosen.filter fun x => marked.contains (block x).id
+  else chosen
+
+@[csimp] theorem keptBy_shared : @keptBy = @filterLive := by
+  funext α s r block xs
+  cases gc : s.gc <;> simp [keptBy,filterLive,selectBy_eq,reachable,gc,Function.comp_def]
+
+def keptBlocks (s : Source) (r : Resolve) := keptBy s r id s.blocks
+
+@[csimp] theorem kept_shared : kept = keptBlocks := rfl
 
 theorem kept_sibling {s : Source} {r : Resolve} {b c : Block} {g : Group}
     (keptB : b ∈ kept s r) (chosen : c ∈ selected s) (group : g ∈ b.object.groups)

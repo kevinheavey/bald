@@ -24,7 +24,7 @@ def edge (parts : List Part) (secName : Name) (stop : Bool) : Option Edge :=
 
 def surviving (i : Input) (parts : List Part) :=
   let s : Source := ⟨i,parts.map Part.block,[],false⟩
-  parts.filter (belongs s ∘ Part.block)
+  selectBy s Part.block parts
 
 def requests (i : Input) (parts : List Part) : List Edge :=
   let ps := surviving i parts
