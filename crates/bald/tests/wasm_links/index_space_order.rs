@@ -589,3 +589,52 @@ fn wrapped_command_exports_keep_their_names() {
     let (reference, bald) = link_both(dir, &["--no-entry", "--wrap=f"], &inputs);
     assert!(bald == reference);
 }
+
+/// wasm-ld imports a function at its symbol's place in the table, where any
+/// object first names it: a collected declaration places a live import. The
+/// GOT entries of a dynamic executable follow the first relocation instead,
+/// functions and data together.
+#[test]
+fn collected_declarations_place_live_imports() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    let sections = ["-ffunction-sections", "-fdata-sections"];
+    let first = "int a(void), b(void);\nint (*dead)(void) = a;\nint live(void) { return 1; }\n";
+    let second = "int a(void), b(void), live(void);\n\
+                  int run(void) { return b() + live(); }\nint run2(void) { return a(); }\n";
+    let inputs = [compile(dir, "first", first, &sections), compile(dir, "second", second, &sections)];
+    let args = ["--no-entry", "--allow-undefined", "--export=run", "--export=run2"];
+    let (reference, bald) = link_both(dir, &args, &inputs);
+    assert_eq!(imports(&reference).len(), 2);
+    assert!(bald == reference);
+
+    let pic = [&sections[..], &["-fPIC"]].concat();
+    let first = "extern int d;\nint f(void);\nint *pd = &d;\nint (*pf)(void) = f;\nint live(void) { return 1; }\n";
+    let second = "extern int d, e;\nint f(void), live(void);\nvoid *volatile s;\n\
+                  void run(void) { s = (void *)f; s = &e; s = &d; f(); live(); }\n";
+    let inputs = [compile(dir, "got1", first, &pic), compile(dir, "got2", second, &pic)];
+    for export in ["--export=run", "--export-all"] {
+        let args = ["--no-entry", "--unresolved-symbols=import-dynamic", export];
+        let (reference, bald) = link_both(dir, &args, &inputs);
+        assert!(bald == reference, "{export}");
+    }
+}
+
+/// Objects that miss the same weak symbol share its GOT entry, for data and
+/// functions alike, and it stays null.
+#[test]
+fn missing_weak_symbols_share_a_got_entry() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    let weak = "extern int ud __attribute__((weak));\nint uf(void) __attribute__((weak));\n";
+    let first = format!("{weak}void *volatile s;\nvoid g(void);\nvoid run(void) {{ s = &ud; s = (void *)uf; g(); }}\n");
+    let second = format!("{weak}extern void *volatile s;\nvoid g(void) {{ s = &ud; s = (void *)uf; }}\n");
+    let inputs = [compile(dir, "weak1", &first, &["-fPIC"]), compile(dir, "weak2", &second, &["-fPIC"])];
+    let modes: [&[&str]; 4] =
+        [&[], &["--unresolved-symbols=ignore-all"], &["--unresolved-symbols=import-dynamic"], &["--no-gc-sections"]];
+    for mode in modes {
+        let args = [&["--no-entry", "--export=run"][..], mode].concat();
+        let (reference, bald) = link_both(dir, &args, &inputs);
+        assert!(bald == reference, "{mode:?}");
+    }
+}

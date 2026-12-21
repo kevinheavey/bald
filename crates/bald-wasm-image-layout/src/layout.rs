@@ -314,6 +314,7 @@ pub fn prepare<'ctx, 'a>(
     };
     let mut imported_slots = HashMap::new();
     let mut undefined_slots = HashMap::new();
+    let mut undefined_got = HashMap::new();
     for (i, chunk) in chunks.filter(|(_, chunk)| chunk.needs_table_or_got()) {
         for r in objects[i].relocs(chunk) {
             let got_function = matches!(r.kind, 7 | 13) && objects[i].symbols[r.index()].kind == 0;
@@ -363,8 +364,16 @@ pub fn prepare<'ctx, 'a>(
                         + live_globals.len() as u32
                         + local_got_count;
                     if let Entry::Vacant(entry) = got.entry(r) {
-                        entry.insert(index);
-                        local_got_count += 1;
+                        // Objects that miss the same symbol share its entry.
+                        let s = &objects[r.0].symbols[r.1];
+                        let shared = if s.undefined() {
+                            let value = values.get(&r).copied().filter(|&value| !is_stub(value));
+                            *undefined_got.entry((s.kind, s.name, value)).or_insert(index)
+                        } else {
+                            index
+                        };
+                        entry.insert(shared);
+                        local_got_count += u32::from(shared == index);
                     }
                 }
             }

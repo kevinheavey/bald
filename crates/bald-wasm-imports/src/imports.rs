@@ -635,6 +635,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         }
     }
     aliases.publish(resolution_cache);
+    let (mut got_order, mut weak) = (Vec::new(), false);
     if opts.pic() {
         let mut imported_addresses = Vec::new();
         let mut seen_addresses = HashSet::new();
@@ -694,7 +695,6 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             .enumerate()
             .flat_map(|(oi, object)| object.exports.iter().map(move |&(_, index)| (oi, index)))
             .collect();
-        let mut got_order = Vec::new();
         for r in imported_addresses {
             let s = &objects[r.0].symbols[r.1];
             // A name whose first-seen signature variant lost is wasm-ld's
@@ -718,52 +718,27 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             dynamic_got.insert(r, index);
             got_order.push(index);
         }
-        let weak = opts.shared() && {
+        weak = opts.shared() && {
             let (globals, tags) = (&mut global_imports, &mut tag_imports);
             bald_wasm_import_names::weak_definitions(opts, objects, &symbols, type_maps, globals, tags)?
         };
-        // Undefined data entries were discovered with symbols, before the
-        // relocation walk. Place all GOT imports in first-reference order,
-        // after the others.
-        if !got_order.is_empty() || weak {
-            let mut order: Vec<_> = (0..global_imports.len() as u32)
-                .filter(|&i| GotModule::of(global_imports[i as usize].module).is_none())
-                .collect();
-            let mut seen = vec![false; global_imports.len()];
-            order.iter().for_each(|&i| seen[i as usize] = true);
-            for i in got_order.into_iter().chain(0..global_imports.len() as u32) {
-                if !std::mem::replace(&mut seen[i as usize], true) {
-                    order.push(i);
-                }
-            }
-            if !order.iter().enumerate().all(|(i, &old)| i == old as usize) {
-                let mut map = vec![0; order.len()];
-                for (new, &old) in order.iter().enumerate() {
-                    map[old as usize] = new as u32;
-                }
-                global_imports = order.iter().map(|&i| global_imports[i as usize].clone()).collect();
-                for index in dynamic_got.values_mut() {
-                    *index = map[*index as usize];
-                }
-                for &r in &symbols {
-                    if objects[r.0].symbols[r.1].kind == 2
-                        && let Some(&old) = values.get(&r)
-                    {
-                        values.insert(r, u64::from(map[old as usize]));
-                    }
-                }
-            }
-        }
     }
     // Static import-dynamic output uses the loader's table indices in code
     // and every initializer, including per-thread TLS initializers.
     if (opts.import_dynamic() || !libraries.is_empty()) && !opts.pic() {
-        for (oi, chunk) in live_code
-            .iter()
-            .map(|(oi, ci)| (oi, &objects[oi].code[ci]))
-            .chain(live_data.iter().map(|(oi, di)| (oi, &objects[oi].data[di])))
-        {
+        let code = live_code.iter().map(|(oi, ci)| (oi, false, ci));
+        let mut chunks: Vec<_> = code.chain(live_data.iter().map(|(oi, di)| (oi, true, di))).collect();
+        chunks.sort_unstable();
+        for (oi, is_data, index) in chunks {
+            let chunk = if is_data { &objects[oi].data[index] } else { &objects[oi].code[index] };
             for rel in objects[oi].relocs(chunk) {
+                if matches!(rel.kind, 5 | 7 | 16)
+                    && let Some(i) = rel.symbol_index()
+                    && let Some(&index) = dynamic_got.get(&resolve(symbol_ref(oi, i)))
+                {
+                    got_order.push(index);
+                    continue;
+                }
                 let Some(r) = rel.resolve_got_function(oi, resolve) else { continue };
                 let s = &objects[r.0].symbols[r.1];
                 if s.kind != 0 || !s.undefined() || values.get(&r).is_none() || hidden(s) {
@@ -780,6 +755,22 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                         global_imports.len() as u32 - 1
                     });
                 dynamic_got.insert(r, index);
+                got_order.push(index);
+            }
+        }
+    }
+    // Undefined data entries were discovered with symbols, before the
+    // relocation walk. Place all GOT imports in first-reference order,
+    // after the others.
+    if (weak || !got_order.is_empty())
+        && let Some(map) = bald_wasm_import_names::got_order::reorder(&mut global_imports, got_order)
+    {
+        dynamic_got.values_mut().for_each(|index| *index = map[*index as usize]);
+        for &r in &symbols {
+            if objects[r.0].symbols[r.1].kind == 2
+                && let Some(&old) = values.get(&r)
+            {
+                values.insert(r, u64::from(map[old as usize]));
             }
         }
     }
@@ -945,10 +936,17 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             &mut imports,
         )?;
     }
+    let end = imports.len() as u64;
     if imports.len() > 1
-        && (imports.len() != imports_before_weak || objects.iter().any(|object| !object.symbol_ranks.is_empty()))
-        && let Some(map) =
-            bald_wasm_import_names::function_order::reorder(opts, objects, active, &import_names, &mut imports, &symbols)
+        && (imports.len() != imports_before_weak
+            || opts.module.gc.enabled()
+            || objects.iter().any(|object| !object.symbol_ranks.is_empty()))
+        && let Some(map) = {
+            let imported = |r| values.get(&r).is_some_and(|&value| value < end);
+            use bald_wasm_import_names::function_order::reorder;
+            let fixed = tls_base_functions.len();
+            reorder(opts, objects, active, &import_names, &mut imports, &symbols, fixed, imported)
+        }
     {
         for &r in &symbols {
             if objects[r.0].symbols[r.1].kind == 0

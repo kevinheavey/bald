@@ -155,7 +155,9 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         globals.push((bald_wasm_value_types::remap_value(objects[oi].global_types[gi], source.type_map())?, init));
     }
     let mut got_rows: Vec<_> = got.iter().filter(|(r, _)| !dynamic_got.contains_key(r)).collect();
-    got_rows.sort_unstable_by_key(|(_, index)| **index);
+    // Undefined references to one symbol share an entry.
+    got_rows.sort_unstable_by_key(|&(r, index)| (index, r));
+    got_rows.dedup_by_key(|(_, index)| **index);
     for (&r, _) in got_rows {
         let value = values[&r];
         let function = objects[r.0].symbols[r.1].kind == 0;

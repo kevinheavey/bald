@@ -25044,6 +25044,7 @@ dependencies = [
  "anyhow",
  "bald-input-archive",
  "bald-wasm-definitions",
+ "bald-wasm-got-module",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-resolution",

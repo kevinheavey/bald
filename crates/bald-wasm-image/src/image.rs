@@ -582,6 +582,7 @@ pub fn image(
             }
             // As in wasm-ld, internal GOT entries are set in global order.
             initializers[internal..].sort_unstable_by_key(|&(index, _)| index);
+            initializers.dedup_by_key(|&mut (index, _)| index);
             let mut stores = vec![];
             for &(oi, di) in &data {
                 let d = &objects[oi].data[di];

@@ -299,7 +299,7 @@ as well as numeric diagnostics and information requests.
 
 ## Known differences
 
-- **Local `NO_STRIP`.** Bald retains local functions marked `NO_STRIP` under
+- **Local `NO_STRIP`.** Bald retains local symbols marked `NO_STRIP` under
   garbage collection, including stripped output and partial-to-final links.
   wasm-ld drops them.
 - **Compressed code with retained relocations.** With
@@ -401,6 +401,14 @@ as well as numeric diagnostics and information requests.
   wasm-ld 23 also writes such a symbol as an undefined function with no
   import, which readers reject ("invalid function symbol index"); Bald
   writes the stub's symbol.
+- **Addresses of missing functions under `ignore-all`.** In an executable
+  linked with `--unresolved-symbols=ignore-all`, wasm-ld 23 gives a missing
+  function a table slot holding its trapping stub if a relocation takes the
+  function's address before any call to it is scanned, and a null address
+  otherwise. Bald's is always null; a call through either traps.
+- **Trap stubs that only data refers to.** When the mismatched call itself is
+  collected but data in the same object holds the function's address, both
+  linkers store null. Bald also keeps the stub's body, which nothing calls.
 - **Order of imported tables and globals in final links.** wasm-ld 23 lists
   imported tables other than the indirect function table, and imported
   globals other than the loader's bases and the GOT, among the function and

@@ -4,6 +4,8 @@ use bald_wasm_object::object::{Import, Object};
 use bald_wasm_options::Options;
 use hashbrown::HashMap;
 
+/// Sorts `imports` after the first `fixed`, which the linker itself adds.
+#[allow(clippy::too_many_arguments)]
 pub fn reorder<'a>(
     opts: &Options,
     objects: &[Object<'a>],
@@ -11,8 +13,13 @@ pub fn reorder<'a>(
     names: &crate::ImportNames<'a>,
     imports: &mut Vec<(Import<'a>, u32)>,
     live: &[(usize, usize)],
+    fixed: usize,
+    imported: impl Fn((usize, usize)) -> bool,
 ) -> Option<Vec<u32>> {
-    if imports.len() < 2 || !(opts.shared() || objects.iter().any(|object| !object.symbol_ranks.is_empty())) {
+    // Without garbage collection every declaration is live, so the imports are
+    // already in order; a collected one may name a live import first.
+    let unordered = opts.module.gc.enabled() || opts.shared();
+    if imports.len() < 2 || !(unordered || objects.iter().any(|object| !object.symbol_ranks.is_empty())) {
         return None;
     }
     // Only keys that name an import matter. Indexing their slots keeps the
@@ -40,19 +47,43 @@ pub fn reorder<'a>(
     // only for a live symbol: another name that shares the import (a Rust
     // `extern` block and wasi-libc both naming `environ_get`) but that GC
     // dropped does not move it.
-    let live_names: hashbrown::HashSet<&str> = (live.iter())
-        .filter_map(|&(oi, si)| {
-            let symbol = &objects[oi].symbols[si];
-            key(&objects[oi], symbol).map(|_| symbol.name)
-        })
-        .collect();
+    let mut live_names = HashMap::<&str, usize>::new();
+    for &(oi, si) in live {
+        let symbol = &objects[oi].symbols[si];
+        if symbol.kind == 0
+            && (!symbol.undefined() || imported((oi, si)))
+            && !live_names.contains_key(symbol.name)
+            && let Some(slot) = key(&objects[oi], symbol)
+        {
+            live_names.insert(symbol.name, slot);
+        }
+    }
+    // Few of a link's symbols name an import, so tell most of the others
+    // apart by a few bytes, without hashing their names.
+    let shape = |name: &str| {
+        let byte = |b: Option<&u8>| usize::from(b.copied().unwrap_or_default());
+        let mut bytes = name.as_bytes().iter();
+        let (last, first) = (byte(bytes.next_back()), byte(bytes.next()));
+        let bit = (name.len() ^ (last << 3) ^ (first << 6) ^ (byte(bytes.next_back()) << 5)) & 4095;
+        (bit / 64, 1u64 << (bit % 64))
+    };
+    let mut shapes = [0u64; 64];
+    for name in live_names.keys() {
+        let (word, bit) = shape(name);
+        shapes[word] |= bit;
+    }
     let mut ranks = vec![None; slots.len()];
     for (oi, object) in objects.iter().enumerate().filter(|(oi, _)| active[*oi]) {
-        for (si, symbol) in object.symbols.iter().enumerate() {
-            let Some(slot) = key(object, symbol) else { continue };
-            if !live_names.contains(symbol.name) {
+        for (si, symbol) in object.symbols.iter().enumerate().filter(|(_, symbol)| symbol.kind == 0) {
+            let (word, bit) = shape(symbol.name);
+            if shapes[word] & bit == 0 || symbol.local() || !(symbol.undefined() || symbol.weak()) {
                 continue;
             }
+            // A hidden or strong definition takes no import.
+            if !symbol.undefined() && symbol.flags & 4 != 0 {
+                continue;
+            }
+            let Some(&slot) = live_names.get(symbol.name) else { continue };
             let rank = object.symbol_rank(oi, si);
             let old: &mut Option<(usize, usize)> = &mut ranks[slot];
             *old = Some(old.map_or(rank, |old| std::cmp::min(old, rank)));
@@ -60,7 +91,8 @@ pub fn reorder<'a>(
     }
     let rank = |index: usize| {
         let import = &imports[index].0;
-        ranks[slots[&(import.module, import.name)]].unwrap_or((usize::MAX, index))
+        let rank = || ranks[slots[&(import.module, import.name)]].unwrap_or((usize::MAX, index));
+        (index >= fixed).then(rank)
     };
     if (0..imports.len()).is_sorted_by_key(&rank) {
         return None;
