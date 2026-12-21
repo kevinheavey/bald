@@ -3980,7 +3980,6 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
- "memchr",
  "rustc-hash",
 ]
 
@@ -4012,6 +4011,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-types",
  "bald-par",
+ "bald-rayon",
  "bald-test-support-par",
  "rustc-hash",
 ]

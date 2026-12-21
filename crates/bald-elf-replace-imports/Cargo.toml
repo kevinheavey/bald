@@ -23,6 +23,7 @@ bald-elf-replace-inputs.workspace = true
 bald-elf-replace-inputs-tables.workspace = true
 bald-elf-types.workspace = true
 bald-elf-replace-elf.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]

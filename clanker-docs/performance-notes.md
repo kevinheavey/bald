@@ -2732,6 +2732,43 @@ In separate `--no-fork` syscall traces, rust-analyzer edit 7 created
 `BALD_THREADS=4`. These counts include the entire process lifetime,
 including successive pools and helper threads.
 
+### Repeated symbol queries during ELF re-placement
+
+Rust-analyzer's output has about 359,000 symbols. Several proofs query
+different batches of names in one re-placement. The previous scan
+repeatedly measured names that shared their first eight bytes with a
+query. A long common prefix is typical in Rust. Keep a 16-bit tag per
+output symbol for this attempt, computed once on demand. Zero excludes
+unreadable and ineligible symbols. Every tag match still needs exact name
+equality. The table is private to the output, including in overlapping
+queries. No tag is saved to a subsequent link.
+
+A disappearing hidden view can also require the names of plain local
+definitions. Find the matching names on the pool from 65,536 symbols,
+then apply the existing checks in symbol order. Once every hidden
+reference has been accounted for, stop looking for more among the
+visible global definitions.
+
+Two opposite-order passes over the same edit histories on the 7950X3D,
+warm inputs and timing-based refusal spacing disabled, compared both
+changes with the worker change above. Binaries matched throughout and
+each program passed the full build's fixture.
+
+| Two passes | Successful re-placements, foreground | All edits, foreground | All edits through completion |
+|---|---:|---:|---:|
+| rust-analyzer | 3752 → 3554 ms | 12595 → 12377 ms | 16721 → 16532 ms |
+| Ruff | 232 → 227 ms | 1374 → 1371 ms | 2442 → 2459 ms |
+
+38 of 40 rust-analyzer re-placements finished sooner. Their scan fell
+11.2% in wall time and 9.9% in CPU time. In a separate no-fork pass
+over the first 17 edits, the nine re-placements averaged 821 → 822 MiB
+peak RSS. Ruff was flat overall.
+
+A separate growing and shrinking function in Mold, rustc-driver, Zed
+and Bevy did re-place in all four pairs per application. None of the
+foreground intervals excluded zero change. The Bevy shared library
+still spent about 360 ms scanning for a single changed object.
+
 ### Reading Intel HEX and S-record data from the completed ELF
 
 Intel HEX, S-record and symbolsrec output can consume the same completed

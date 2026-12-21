@@ -521,22 +521,44 @@ impl Visibility {
             (bald_input_name::name_bytes_hash(name), bald_input_name::name_confirm(keys, name), name.len() as u32)
         };
         let lengths: FxHashSet<usize> = self.lost.iter().chain(&referred).map(|&(_, _, len)| len as usize).collect();
-        for &(name, symbol) in image.named_globals(par) {
-            if symbol.visibility() != 0 && lengths.contains(&name.len()) {
-                referred.remove(&hashes(name));
+        use rayon::prelude::*;
+        if !referred.is_empty() {
+            for &(name, symbol) in image.named_globals(par) {
+                if symbol.visibility() != 0 && lengths.contains(&name.len()) {
+                    referred.remove(&hashes(name));
+                    if referred.is_empty() {
+                        break;
+                    }
+                }
             }
         }
         let wanted: FxHashSet<_> = self.lost.iter().chain(&referred).copied().collect();
         let mut names: FxHashSet<Vec<u8>> = FxHashSet::default();
         // The names a reference hid: each must be hidden still.
         let mut needed: FxHashSet<Vec<u8>> = FxHashSet::default();
-        for symbol in image.symbols(par).ok_or("the image symbols are unreadable")? {
-            let name = image.elf.symbol_name(table, *symbol).unwrap_or_default();
-            if symbol.shndx != u32::from(SHN_UNDEF) && lengths.contains(&name.len()) && wanted.contains(&hashes(name)) {
+        let symbols = image.symbols(par).ok_or("the image symbols are unreadable")?;
+        if !wanted.is_empty() {
+            // A lost view can require checking the whole output symbol
+            // table, including localized definitions. Find matches on the
+            // pool, then settle them in symbol order as for a small table.
+            let matches = |symbol: &bald_elf_replace_elf::Symbol| {
+                if symbol.shndx == u32::from(SHN_UNDEF) {
+                    return None;
+                }
+                let name = image.elf.symbol_name(table, *symbol).unwrap_or_default();
+                (lengths.contains(&name.len()) && wanted.contains(&hashes(name))).then_some(name)
+            };
+            let record = |name: &[u8]| {
                 names.insert(name.to_vec());
-                if referred.remove(&hashes(name)) {
+                if !referred.is_empty() && referred.remove(&hashes(name)) {
                     needed.insert(name.to_vec());
                 }
+            };
+            if symbols.len() < 1 << 16 {
+                symbols.iter().filter_map(matches).for_each(record);
+            } else {
+                let hits: Vec<_> = par.iter(symbols).filter_map(matches).collect();
+                hits.into_iter().for_each(record);
             }
         }
         // A name the image does not define was undefined, or defined in a

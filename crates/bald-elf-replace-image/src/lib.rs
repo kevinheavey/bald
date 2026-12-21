@@ -6,7 +6,7 @@ use bald_elf_types::{
     SHT_DYNSYM, SHT_RELA, SHT_SYMTAB, STB_LOCAL,
 };
 use bald_par::{Once, Par, RaceOnce};
-use rayon::iter::ParallelIterator as _;
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::{FxHashMap, FxHashSet};
 mod copied;
 #[cfg(test)]
@@ -60,6 +60,7 @@ pub struct Image<'a> {
     /// The symbols `globals` answers from, named once: a patch asks half a
     /// dozen times.
     named: RaceOnce<Option<Named<'a>>>,
+    tags: RaceOnce<Vec<u16>>,
     relocations: RaceOnce<Vec<Rela>>,
     indirect: Once<Vec<u64>>,
     /// Each procedure linkage entry, by the slot it jumps through.
@@ -208,6 +209,7 @@ impl<'a> Image<'a> {
             parsed: ParsedImage { elf, tls, tls_calls, machine, pads, symtab, dynsym, pie, dynamic },
             symbols: RaceOnce::new(),
             named: RaceOnce::new(),
+            tags: RaceOnce::new(),
             relocations: RaceOnce::new(),
             indirect: Once::new(),
             entries: RaceOnce::new(),
@@ -245,37 +247,50 @@ impl<'a> Image<'a> {
         let (Some(symbols), Some(strings)) = (self.symbols_in(par), strings) else {
             return found;
         };
-        // A large image has a million symbols and few are asked for: each
-        // is told from all of them by the first bytes of its name. Mangled
-        // names share those by the thousand: one that does is measured.
-        // (Not held while the table is read, on every core: one of them may ask too.)
+        // A proof can ask for more names while these are being read.
+        // Lock only when selecting queries and publishing results.
         let fresh: Vec<&[u8]> = self.looked.with(|looked| {
             names.iter().copied().filter(|name| !name.contains(&0) && !looked.contains_key(*name)).collect()
         });
-        let named = fresh.clone();
-        let (long, short): (Vec<&[u8]>, Vec<&[u8]>) = named.into_iter().partition(|name| name.len() >= 8);
-        let mut headed: FxHashMap<&[u8], FxHashSet<&[u8]>> = FxHashMap::default();
-        // And of those, most are of no length that is asked for: a name's
-        // end is found a word at a time, and it is hashed only then.
-        let mut lengths = [false; 1024];
-        long.iter().for_each(|name| lengths[name.len().min(1023)] = true);
-        long.into_iter().for_each(|name| _ = headed.entry(&name[..8]).or_default().insert(name));
-        let hit = |symbol: &Symbol| {
-            let rest = strings.get(symbol.name as usize..).filter(|_| eligible(symbol))?;
-            let is = |name: &&&[u8]| rest.get(name.len()) == Some(&0) && rest.starts_with(name);
-            let long = rest.get(..8).and_then(|head| headed.get(head));
-            let long = long.and_then(|named| {
-                let name = &rest[..memchr::memchr(0, rest)?];
-                lengths[name.len().min(1023)].then(|| named.get(name).copied()).flatten()
-            });
-            long.or_else(|| short.iter().find(is).copied()).map(|name| (name, self.addressed(*symbol)))
-        };
         let hits: Vec<(&[u8], Symbol)> = if fresh.is_empty() {
             Vec::new()
-        } else if symbols.len() < 1 << 16 {
-            symbols.iter().filter_map(hit).collect()
         } else {
-            par.iter(symbols).filter_map(hit).collect()
+            // Different proofs ask for different names in the same image.
+            // Remember a short fingerprint of each eligible definition,
+            // then check names exactly on every possible match. Zero is
+            // reserved for ineligible and unreadable symbols.
+            use std::hash::BuildHasher as _;
+            let tag = |name: &[u8]| (rustc_hash::FxBuildHasher.hash_one(name) as u16).max(1);
+            let tags = self.tags.get_or_init(par, |par| {
+                par.iter(symbols)
+                    .map(|s| {
+                        if !eligible(s) {
+                            return 0;
+                        }
+                        string(strings, s.name).map_or(0, tag)
+                    })
+                    .collect()
+            });
+            let wanted: FxHashSet<&[u8]> = fresh.iter().copied().collect();
+            let mut selected = vec![0u64; 1024];
+            for name in &fresh {
+                let t = tag(name) as usize;
+                selected[t / 64] |= 1 << (t % 64);
+            }
+            let hit = |(i, &t): (usize, &u16)| {
+                let t = t as usize;
+                if selected[t / 64] & (1 << (t % 64)) == 0 {
+                    return None;
+                }
+                let symbol = symbols[i];
+                let name = string(strings, symbol.name)?;
+                wanted.contains(name).then(|| (name, self.addressed(symbol)))
+            };
+            if tags.len() < 1 << 16 {
+                tags.iter().enumerate().filter_map(hit).collect()
+            } else {
+                par.iter(tags).enumerate().filter_map(hit).collect()
+            }
         };
         let mut said: FxHashMap<&[u8], Option<Symbol>> = FxHashMap::default();
         for (name, symbol) in hits {
