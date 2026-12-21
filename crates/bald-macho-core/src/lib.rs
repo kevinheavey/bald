@@ -250,15 +250,6 @@ pub fn chained_fixups_by_default(arch: Arch, (platform, minos, _): (u32, u32, u3
         _ => true,
     }
 }
-/// Pointer offsets and the wider arm64e import ordinal arrived in 2021.
-pub fn offset_chained_pointers((platform, minos, _): (u32, u32, u32)) -> bool {
-    match platform {
-        1 => minos >= 12 << 16,
-        2 | 3 | 6 | 7 | 8 => minos >= 15 << 16,
-        4 | 9 => minos >= 8 << 16,
-        _ => true,
-    }
-}
 /// ld64 began emitting source versions for the 2012 deployment targets.
 pub fn source_version_by_default((platform, minos, _): (u32, u32, u32)) -> bool {
     match platform {
