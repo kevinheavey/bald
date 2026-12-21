@@ -22,6 +22,7 @@ structure Job where
   pieces : List Piece
   exports : List Export
   imports : List Import := []
+  weakImports : List Import := []
   pointers : List Reference := []
   calls : List Reference := []
   startup : Option (Name × Nat) := none

@@ -29,7 +29,8 @@ def definition (j : Job) (m : Map) (s : Export) : Symbol :=
   ⟨s.name,s.info,index m label,base + s.value,s.size,s.other⟩
 
 def symbols (j : Job) (m : Map) : List Symbol :=
-  [⟨[],0,0,0,0,0⟩] ++ (j.imports.map fun i => Symbol.mk i.name (16+i.kind) 0 0 0 0) ++
+  [⟨[],0,0,0,0,0⟩] ++ (j.imports.map fun i =>
+    Symbol.mk i.name ((if j.weakImports.contains i then 32 else 16)+i.kind) 0 0 0 0) ++
     j.exports.map (definition j m)
 
 def ordinary (rels : List Rela) (m : Map) : List Chunk :=

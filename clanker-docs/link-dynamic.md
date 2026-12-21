@@ -33,7 +33,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs \
-    LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs)
+    LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -191,6 +191,7 @@ python3 verification/link_dynamic_objects.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_dynamic_got.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_dynamic_local.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_dynamic_visibility.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_weak.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [reader](../verification/LinkReferenceDynamicObjects.lean) resolves
@@ -252,10 +253,21 @@ into .bss and unsupported allocated sections.
 
 [Import selection](../verification/LinkReferenceDynamicImports.lean)
 retains every direct library as a DT_NEEDED entry in command order.
-Imports remaining after regular resolution must be referenced and
-match a public definition in those direct inputs. A bare name selects a default
+Strong imports remaining after regular resolution must be referenced
+and match a public definition in those direct inputs. A bare name selects a default
 definition. An explicit `name@VERSION` request selects that version
 even when it is non-default.
+
+For each spelling, the [regular resolver](../verification/LinkReferenceDynamicWeak.lean)
+prefers a strong definition and otherwise keeps the first weak definition.
+Multiple strong definitions are an error. A mandatory declaration makes a
+shared import strong. An unversioned weak reference can remain unresolved.
+The [proofs](../verification/LinkReferenceDynamicWeakProofs.lean) connect
+the binding to the decoded dynamic symbol and show that a missing weak
+definition leaves a zero GOT word after any call history. Code must test
+for absence before calling. The [replay](../verification/link_dynamic_weak.py)
+exercises both compilers with no provider, a versioned provider, regular
+definitions and preloads.
 
 Append `--runtime FILE ...` to supply additional library snapshots for
 the loader. For example, if libwrap.so needs libcount.so, supply
@@ -321,8 +333,10 @@ startup and exit code.
 The [GOT writer](../verification/LinkReferenceDynamicFixups.lean) also
 accepts RIP-relative 64-bit MOV loads and indirect CALL and JMP from
 `-fno-plt` code. It keeps GOTPCREL, GOTPCRELX and REX_GOTPCRELX operands
-indirect, with addend -4. All indirect references to one interposable symbol share
-one GLOB_DAT word. An ordinary PLT call to the same function uses its
+indirect, with addend -4. The GOTPCREL form of CMPQ with a trailing
+zero byte takes addend -5. The checker verifies the immediate and uses
+the end of the instruction as the RIP base. All indirect references to
+one interposable symbol share one GLOB_DAT word. An ordinary PLT call to the same function uses its
 own JUMP_SLOT. The [proofs](../verification/LinkReferenceDynamicGotProofs.lean)
 locate the relocation row and show that at any load bias the instruction
 addresses the word containing the resolved value after any PLT history.

@@ -1,4 +1,4 @@
-import LinkReferenceDynamicLocal
+import LinkReferenceDynamicWeak
 
 /-! Resolve regular definitions before searching supplied DSOs. Calls and
 pointers to a default-visible definition in a DSO still use the dynamic
@@ -19,6 +19,7 @@ structure Symbols where
   exports : List Export
   imports : List Import
   indices : List (Name × Nat)
+  weak : List Import
 
 def Symbols.kind (syms : Symbols) (i : Nat) : Option Nat :=
   if i ≤ syms.imports.length then syms.imports[i-1]?.map Import.kind
@@ -26,7 +27,7 @@ def Symbols.kind (syms : Symbols) (i : Nat) : Option Nat :=
 
 def localMatch (es : List Export) (s : Objects.Symbol) : Except String (Option Nat) := do
   let (name,v) ← spelling s.name
-  need (s.binding == 1 && s.value == 0 && s.size == 0 && v.all (·.hidden))
+  need ([1,2].contains s.binding && s.value == 0 && s.size == 0 && v.all (·.hidden))
     "invalid undefined symbol or version"
   let matchVersion := fun (e : Export) => match v with
     | none => !e.version.any (·.hidden)
@@ -35,11 +36,6 @@ def localMatch (es : List Export) (s : Objects.Symbol) : Except String (Option N
     | return none
   need (s.kind == 0 || s.kind == e.kind) "definition type mismatch"
   return some i
-
-/-- ELF visibility increases from default through protected and hidden
-to internal. A non-default declaration also constrains the definition
-selected in a different regular file. -/
-def mergeVisibility (a b : Nat) := if a == 0 then b else if b == 0 then a else min a b
 
 def visible (s : Objects.Symbol) := s.other == 0 || s.other == 3
 
@@ -65,13 +61,13 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     need (rows.all (·.other ≤ 3)) "unsupported dynamic visibility"
     need (decide (rows.map Objects.Symbol.name).Nodup) "duplicate input name"
     let (refs,defs) := rows.partition (·.sect == 0)
-    need (defs.all (·.binding == 1)) "expected strong definitions"
+    need (defs.all fun d => [1,2].contains d.binding) "unsupported regular binding"
     definitions := (← defs.mapM (rebase gs i)) :: definitions
     let (anchor,other) := refs.partition (·.name == ascii "_GLOBAL_OFFSET_TABLE_")
     need (anchor.all fun s => s.info == 16 && s.other == 0 && s.value == 0 && s.size == 0)
       "invalid GOT declaration"
     requests := other :: requests
-  let regular := definitions.reverse.flatten
+  let regular ← regularDefinitions definitions.reverse.flatten
   let defs := if startup.space == 0 then regular else
     let (main,rest) := regular.partition (·.name == ascii startup.name)
     main ++ rest
@@ -80,6 +76,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
   let defs ← applyVisibility defs refs version
   let es ← exportsOf defs version
   let mut choices := []
+  let mut mandatory := startup.fixed
   let mut aliases := []
   for s in refs do
     if let some k ← localMatch es s then
@@ -88,6 +85,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
       let imp ← resolveImport scope s
       aliases := (s.name,Sum.inl imp) :: aliases
       choices := imp :: choices
+      if strong s then mandatory := imp :: mandatory
   let imports := (startup.fixed ++ choices.reverse).eraseDups
   let indices := aliases.map fun (name,sym) =>
     (name,match sym with
@@ -96,7 +94,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
   let own := defs.indexed.map fun (i,d) => (d.name,imports.length+1+i)
   -- Private rows have indices only during regular resolution. Their
   -- references are lowered locally before writing the dynamic tables.
-  return ⟨defs,es.filter (visible ·.toSymbol),imports,own ++ indices⟩
+  return ⟨defs,es.filter (visible ·.toSymbol),imports,own ++ indices,weakOnly imports mandatory⟩
 
 def references (syms : Symbols) (gs : List Group) (pie : Bool) (f : ObjectFile)
     (x : Packing.Piece) : Except String (List Action) := do
@@ -111,20 +109,22 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (f : ObjectFile)
     if s.binding == 0 then
       let t ← localSymbol gs (x.part.block.id/65536) s
       return ← localAction b target x t p
-    need (s.binding == 1) "expected global relocation"
+    need ([1,2].contains s.binding) "expected global relocation"
     let some sym := syms.indices.lookup s.name | throw "missing dynamic symbol"
     if sym > syms.imports.length then
       let some d := syms.defs[sym-syms.imports.length-1]? | throw "missing regular symbol"
       if pie || d.other != 0 then
         return ← localAction b target x (← regularSymbol gs d) p
     let call := family x.part == ".text"
+    let function := syms.kind sym == some 2 ||
+      ((syms.imports[sym-1]?).any fun i => i.provider.isEmpty && i.kind == 0)
     if call && gotKind k then
       let operand ← gotOperand b target p
-      need (!operand.branch || syms.kind sym == some 2) "expected indirect function"
+      need (!operand.branch || function) "expected indirect function"
       return .got ⟨x.addr+off,sym,operand⟩
     if call then
       need (branchAt b target off k addend) "expected PLT32 call or jump"
-      need (syms.kind sym == some 2) "expected function import"
+      need function "expected function import"
     else
       need (family x.part == ".data" && off+8 ≤ target.size && k == 1)
         "expected in-range R_X86_64_64 import"
@@ -177,7 +177,7 @@ def inputs (soname : Name) (version interp : Option Name) (objects libs runtime 
     "overlapping dynamic instructions or pointers"
   let j : Job :=
     {soname, pieces := gs.map Group.piece ++ fixups.got, exports := syms.exports, fixups, direct,
-     imports := syms.imports, calls, pointers, startup, libraries := sources,
+     imports := syms.imports, weakImports := syms.weak, calls, pointers, startup, libraries := sources,
      needed := providers.map (·.dir.soname)}
   return ⟨j,files,gs⟩
 

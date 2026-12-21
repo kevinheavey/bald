@@ -56,8 +56,8 @@ structure Span where
 
 def Action.span : Action → Span
   | .dynamic r => if r.call then ⟨".text",r.offset-1,r.offset+4⟩ else ⟨".data",r.offset,r.offset+8⟩
-  | .got r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+4⟩
-  | .bound r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+4⟩
+  | .got r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+r.operand.width⟩
+  | .bound r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+r.operand.width⟩
   | .relative p => ⟨".data",p.offset,p.offset+8⟩
   | .direct r => ⟨r.source,if r.branch then r.offset-1 else r.offset,r.offset+4⟩
 

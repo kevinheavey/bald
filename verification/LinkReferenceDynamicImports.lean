@@ -45,13 +45,16 @@ def offers (o : Dso) : List Offer :=
     else none
 
 def resolveImport (scope : List Offer) (s : Objects.Symbol) : Except String Import := do
-  need (s.binding == 1 && s.value == 0 && s.size == 0) "expected a strong undefined symbol"
+  need ([1,2].contains s.binding && s.value == 0 && s.size == 0) "invalid undefined symbol"
   let (name,request) ← spelling s.name
   need (request.all (·.hidden)) "default version on an import"
   let some imp := scope.find? (fun imp => imp.name == name &&
     match request with
     | none => !imp.hidden
-    | some v => imp.version == some v.name) | throw "unresolved import"
+    | some v => imp.version == some v.name)
+    | if s.binding == 2 && request.isNone && s.other == 0 then
+        return ⟨name,s.kind,[],none⟩
+      else throw "unresolved import"
   need (imp.version.all versionNameOk) "invalid provider version"
   need (s.kind == 0 || s.kind == imp.kind) "import type mismatch"
   return imp.toImport

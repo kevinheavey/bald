@@ -80,7 +80,7 @@ def afterCalls (o : Dso) (scope : List Relr.Dynamic.Symbol) (calls : List Relr.D
 succeeds, any history of demands leads to the selected application
 definition, whether through a cold resolver or a cached jump. -/
 theorem applicationCall (c : Certificate x b) {k : Nat}
-    (row : x.job.imports[i]? = some imp) (app : system x.rust imp.provider = false)
+    (row : x.job.imports[i]? = some imp) (app : external x.rust imp = false)
     (jump : x.job.jumps[k]? = some (i+1)) (same : SameNameRows c scope imp.name)
     (ok : Lazy.ready policy scope c.obj) (calls : List Relr.Dynamic.Request) :
     let site := slot (bases x.layout.spots) k
@@ -98,7 +98,7 @@ theorem applicationCall (c : Certificate x b) {k : Nat}
 /-- The application address in a GLOB_DAT word survives every lazy
 PLT update, including calls into the language runtime. -/
 theorem applicationAddress (c : Certificate x b)
-    (row : x.job.imports[i]? = some imp) (app : system x.rust imp.provider = false)
+    (row : x.job.imports[i]? = some imp) (app : external x.rust imp = false)
     {r : Access} (use : r ∈ x.fixups.indirect) (index : r.sym = i+1)
     (same : SameNameRows c scope imp.name) (ok : Lazy.ready policy scope c.obj)
     (calls : List Relr.Dynamic.Request) :
@@ -120,7 +120,7 @@ theorem applicationAddress (c : Certificate x b)
 /-- Data or function pointers in a C initializer use the same resolved
 definition as the GOT. The original addend can point inside the object. -/
 theorem applicationPointer (c : Certificate x b)
-    (row : x.job.imports[i]? = some imp) (app : system x.rust imp.provider = false)
+    (row : x.job.imports[i]? = some imp) (app : external x.rust imp = false)
     {k : Nat} {r : Reference} (use : x.job.pointers[k]? = some r) (index : r.sym = i+1)
     (same : SameNameRows c scope imp.name) (ok : Lazy.ready policy scope c.obj)
     (calls : List Relr.Dynamic.Request) :

@@ -35,7 +35,7 @@ GOT operands, zero-fill or dynamic pointers. -/
 def needsBatch (b : ByteArray) : Except String Bool := do
   let f ← readInfoAs 8 1 b
   let md ← LinkObjects.metadata 0 b .runtime f
-  let mut ordinary := false
+  let mut ordinary := f.symbols.any (·.binding == 2)
   for s in f.sections do
     if s.flags &&& 2 == 0 || s.size == 0 then continue
     let name ← nameAt b md.strings (number b (number b 40 8+64*s.index) 4)

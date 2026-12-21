@@ -25,7 +25,8 @@ def trace (j : Job) (o : Dso) (code : Fetch) (base : Nat) (r : Reference) :
   need (q == site && peek 8 o.mem site == pc+6 &&
     header back resolver == some (got+8,got+16))
     "PLT resolver path differs"
-  need (!s.defined && !s.weak && s.name == imp.name && s.versionName == imp.version)
+  need (!s.defined && s.weak == j.weakImports.contains imp &&
+    s.name == imp.name && s.versionName == imp.version)
     "PLT reference differs"
   return (site,s)
 

@@ -29,12 +29,30 @@ structure Rela where
 inductive GotOperand where
   | call
   | jump
+  | compareZero
   | load (rex modrm : Nat)
 
 def GotOperand.opcode : GotOperand → List Nat
   | .call => [0xff,0x15]
   | .jump => [0xff,0x25]
+  | .compareZero => [0x48,0x83,0x3d]
   | .load rex modrm => [rex,0x8b,modrm]
+
+/-- CMPQ has a trailing imm8. Its RIP base and ELF addend must
+include that byte, even though the linker only patches disp32. -/
+def GotOperand.trailing : GotOperand → List Nat
+  | .compareZero => [0]
+  | _ => []
+
+def GotOperand.width (op : GotOperand) := 4+op.trailing.length
+
+def GotOperand.Intact (op : GotOperand) (b : ByteArray) (p : Nat) :=
+  Relr.Store.read (bytes b) (p-op.opcode.length) op.opcode.length = op.opcode ∧
+  Relr.Store.read (bytes b) (p+4) op.trailing.length = op.trailing
+
+instance (op b p) : Decidable (GotOperand.Intact op b p) := by
+  unfold GotOperand.Intact
+  infer_instance
 
 def gotKind (k : Nat) := k == 9 || k == 41 || k == 42
 
@@ -45,8 +63,11 @@ def gotOperand (b : ByteArray) (s : Objects.Section) (row : Nat) : Except String
   let k := number b (row+8) 4
   let off := number b row 8
   let p := s.start+off
-  need (gotKind k && off ≥ 2 && off+4 ≤ s.size && number b (row+16) 8 == 2^64-4 &&
-    number b p 4 == 0) "invalid GOTPCREL field"
+  need (gotKind k && off ≥ 2 && off+4 ≤ s.size && number b p 4 == 0) "invalid GOTPCREL field"
+  let addend := number b (row+16) 8
+  if k == 9 && off ≥ 3 && off+5 ≤ s.size && addend == 2^64-5 &&
+      decide (GotOperand.compareZero.Intact b p) then return .compareZero
+  need (addend == 2^64-4) "invalid GOTPCREL addend"
   if k != 42 && number b (p-2) 2 == 0x15ff then return .call
   if k != 42 && number b (p-2) 2 == 0x25ff then return .jump
   let rex := bytes b (p-3)
@@ -56,7 +77,7 @@ def gotOperand (b : ByteArray) (s : Objects.Section) (row : Nat) : Except String
   return .load rex modrm
 
 def GotOperand.branch : GotOperand → Bool
-  | .load .. => false
+  | .load .. | .compareZero => false
   | .call | .jump => true
 
 structure LocalPointer where
@@ -121,33 +142,33 @@ def requests (x : Fixups) (m : Map) (o : Relr.Dynamic.Dso) :
 def fields (x : Fixups) (m : Map) : List Field :=
   x.indirect.map (fun r =>
     let p := addr m ".text"+r.offset
-    Field.mk .pc32 p p (x.target m r) (-4)) ++
+    Field.mk .pc32 p p (x.target m r) (-(r.operand.width : Int))) ++
   x.fixed.map fun r =>
     let p := addr m ".text"+r.offset
-    ⟨.pc32,p,p,x.fixedTarget m r,-4⟩
+    ⟨.pc32,p,p,x.fixedTarget m r,-(r.operand.width : Int)⟩
 
 def opcodes (x : Fixups) (base : Nat) : List Field :=
   let ops := x.indirect.map (fun r => (r.offset,r.operand)) ++ x.fixed.map (fun r => (r.offset,r.operand))
   ops.flatMap fun (off,op) =>
     let p := base+off
-    (List.range op.opcode.length).map fun i => ⟨.literal,p-(i+1),p-(i+1),0,0⟩
+    let positions := (List.range op.opcode.length).map (fun i => p-(i+1)) ++
+      List.range' (p+4) op.trailing.length
+    positions.map fun q => ⟨.literal,q,q,0,0⟩
 
 def Installed (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
   (∀ r ∈ x.indirect,
     let p := addr m ".text"+r.offset
     let dest := x.target m r
-    let op := r.operand.opcode
-    Relr.Store.read (bytes b) (p-op.length) op.length = op ∧
-    fits dest (p+4) ∧ number b p 4 = disp dest (p+4) ∧
+    r.operand.Intact b p ∧
+    fits dest (p+r.operand.width) ∧ number b p 4 = disp dest (p+r.operand.width) ∧
     ∃ s ∈ o.symbols[r.sym]?.toList, Relr.Dynamic.Request.mk dest (.glob s) ∈ o.rs) ∧
   (∀ p ∈ x.locals,
     Relr.Dynamic.Request.mk (addr m ".data"+p.offset) (.relative (p.value m)) ∈ o.rs) ∧
   ∀ r ∈ x.fixed,
     let p := addr m ".text"+r.offset
     let dest := x.fixedTarget m r
-    let op := r.operand.opcode
-    Relr.Store.read (bytes b) (p-op.length) op.length = op ∧
-    fits dest (p+4) ∧ number b p 4 = disp dest (p+4) ∧
+    r.operand.Intact b p ∧
+    fits dest (p+r.operand.width) ∧ number b p 4 = disp dest (p+r.operand.width) ∧
     Relr.Dynamic.Request.mk dest (.relative (r.anchor.address m)) ∈ o.rs
 
 instance (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :

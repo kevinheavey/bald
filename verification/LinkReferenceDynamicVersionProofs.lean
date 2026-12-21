@@ -7,6 +7,16 @@ open Relr.Dynamic
 
 variable {j : Job} {b : ByteArray} {i : Nat}
 
+theorem importRow {o : Dso} {m : Map} {extra : List (Option Request)}
+    (pub : PublishesAt j o m extra) {imp : Import} (row : j.imports[i]? = some imp) :
+    o.raw[i+1]? = some ⟨imp.name,(if j.weakImports.contains imp then 32 else 16)+imp.kind,0,0,0⟩ := by
+  obtain ⟨_,_,raw,_⟩ := pub
+  have lt := (List.getElem?_eq_some_iff.mp row).1
+  rw [raw]
+  simp only [expected,symbols,List.getElem?_map]
+  rw [List.getElem?_append_left (by simp [lt])]
+  simp [row]
+
 /-- The decoded symbol at the input import's assigned index requests
 its exact version. Its requirement names the chosen provider. -/
 theorem importVersion (c : Certificate j b) {imp : Import} (row : j.imports[i]? = some imp) :
@@ -14,13 +24,9 @@ theorem importVersion (c : Certificate j b) {imp : Import} (row : j.imports[i]? 
       some (imp.version.map fun v => Version.mk v false (some imp.provider)) ∧
     ∃ s, c.obj.symbols[i+1]? = some s ∧ s.defined = false ∧
       s.name = imp.name ∧ s.versionName = imp.version := by
-  obtain ⟨_,_,raw,vers,_⟩ := c.published
+  obtain ⟨_,_,_,vers,_⟩ := c.published
   have lt := (List.getElem?_eq_some_iff.mp row).1
-  have r : c.obj.raw[i+1]? = some ⟨imp.name,16+imp.kind,0,0,0⟩ := by
-    rw [show c.obj.raw = _ from raw]
-    simp only [expected,symbols,List.getElem?_map]
-    rw [List.getElem?_append_left (by simp [lt])]
-    simp [row]
+  have r := importRow (o := c.obj) c.published row
   have v : c.obj.vers.entries[i+1]? =
       some (imp.version.map fun v => Version.mk v false (some imp.provider)) := by
     rw [show c.obj.vers.entries = _ from vers]
