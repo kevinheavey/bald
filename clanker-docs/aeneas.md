@@ -81,7 +81,7 @@ a mutable slice, as in the original common-symbol tests. It also includes
 the production alignment routines. The runner translates the code with
 both overflow settings, audits the theorems and runs the
 [examples](../verification/aeneas/WasmExamples.lean). Each of the
-[eleven faults](../scripts/wasm-aeneas-mutations.tsv) must give the
+[nineteen faults](../scripts/wasm-aeneas-mutations.tsv) must give the
 specified wrong result and break a particular theorem.
 
 * [Name lengths](../verification/aeneas/WasmLength.lean) and
@@ -107,6 +107,21 @@ specified wrong result and break a particular theorem.
   also describes the cursor, diagnostic and all slot values after failure.
   It covers the mutable iterator in visit order. It assumes that the
   caller selected the desired symbols and order.
+
+* [Unsigned field encoding](../verification/aeneas/WireEnd.lean) appends
+  the shortest base-128 representation of any u64 without disturbing
+  a prefix. [Every byte](../verification/aeneas/WireDigits.lean) has
+  the required payload and continuation bit. The [round trip](../verification/aeneas/WireRound.lean)
+  connects the two-byte-at-a-time writer to the X83 Rust decoder.
+* The [command wrapper](../verification/aeneas/WireWrapper.lean) forwards
+  each parameter exactly once between optional dispatcher calls. Its byte
+  sequence fits the vector model on a 64-bit host for every u32 arity,
+  constructor, target and destructor index. [Memory types](../verification/aeneas/WireMemory.lean)
+  use the actual encoder for flags, both page counts and the optional page
+  exponent. The result applies to every descriptor with room to append.
+  Allocation is assumed to succeed. The translation of `vec![0]` carries
+  an unused `MaybeUninit` type declaration. The script checks that it has
+  no uses and audits theorem dependencies in both overflow modes.
 
 ### WebAssembly memory claims and patch recovery
 
@@ -163,6 +178,25 @@ successful allocation and takes the signature classes as input. The
 weak definitions, search, merge, writeback and the demand query in both
 overflow modes. Each must give its stated wrong observation and fail
 the corresponding proof.
+
+Run `scripts/check-wasm-width-aeneas.sh /path/to/aeneas` for X120.
+The [archive scan](../verification/aeneas/WidthChoice.lean) follows
+the actual reader, import shortcut, feature filter and width query.
+It accepts an unspecified target, or a target matching the observed
+width. Linking metadata preserves that observation. The proof allows
+arbitrary limit bytes, any number of earlier function imports within
+a single-byte count, and lists of feature names with arbitrary signs.
+An enabled feature requires the exact name `memory64` and a plus sign.
+
+The [projection](../scripts/extract-aeneas-wasm-width.py) erases error
+text. Counts, name lengths, function type indices and memory flags in
+these inputs use one-byte ULEBs. Entering the multibyte decoder, table
+or global parser causes an Aeneas failure, which cannot establish the
+success statements. Full module framing, truncation and linking symbols
+have [native tests](../crates/bald-wasm-archive/tests/width.rs).
+[Six changes](../scripts/wasm-width-aeneas-mutations.tsv) must each
+produce a specified wrong result and invalidate the relevant theorem in
+both overflow modes.
 
 ## What connects the proofs to Rust
 

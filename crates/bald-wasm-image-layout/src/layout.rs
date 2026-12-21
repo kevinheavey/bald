@@ -558,7 +558,33 @@ mod tests {
         // it would have had belongs to another function.
         assert_eq!(wrapper_body(None, 0, 9, None), [0, 0x10, 9, 0x0b]);
     }
-}
 
-#[cfg(kani)]
-mod command_proof;
+    #[test]
+    fn command_forwards_multibyte_locals_and_function_indices() {
+        use bald_wasm_binary::binary::Reader;
+
+        for (before, after) in [(None, None), (Some(128), None), (None, Some(255)), (Some(u32::MAX), Some(1 << 28))] {
+            for arity in [0, 1, 2, 3, 129, 16385] {
+                let body = wrapper_body(before, arity, u32::MAX, after);
+                let mut r = Reader::new(&body);
+                assert_eq!(r.byte().unwrap(), 0);
+                if let Some(n) = before {
+                    assert_eq!(r.byte().unwrap(), 0x10);
+                    assert_eq!(r.u32().unwrap(), n);
+                }
+                for local in 0..arity {
+                    assert_eq!(r.byte().unwrap(), 0x20);
+                    assert_eq!(r.u32().unwrap(), local);
+                }
+                assert_eq!(r.byte().unwrap(), 0x10);
+                assert_eq!(r.u32().unwrap(), u32::MAX);
+                if let Some(n) = after {
+                    assert_eq!(r.byte().unwrap(), 0x10);
+                    assert_eq!(r.u32().unwrap(), n);
+                }
+                assert_eq!(r.byte().unwrap(), 0x0b);
+                r.finish().unwrap();
+            }
+        }
+    }
+}

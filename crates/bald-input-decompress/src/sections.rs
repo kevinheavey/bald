@@ -3,6 +3,7 @@ use anyhow::{Context, Result};
 use bald_elf_abi::Shdr;
 use bald_elf_types::{SHF_ALLOC, SHF_COMPRESSED, SHT_PROGBITS};
 use bald_input_storage::LinkStorage;
+use bald_par::ParIteratorExt as _;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
@@ -74,7 +75,7 @@ pub fn parse<'link>(
         return Ok(None);
     }
     let defer_debug = storage.defer_debug();
-    let rewrite = |index: usize| -> Result<Option<_>> {
+    let rewrite = |par: &bald_par::Par, index: usize| -> Result<Option<_>> {
         let header = &inputs.headers[index];
         let tail = inputs.names.get(header.sh_name as usize..).unwrap_or_default();
         // As in bfd, a legacy .zdebug section is compressed only when it
@@ -110,7 +111,7 @@ pub fn parse<'link>(
                     stream.check_size()?;
                     Contents::Deferred(Arc::new(Deferred { stream, decoded: bald_par::Once::new() }))
                 } else {
-                    Contents::Ready(storage.retain(stream.decode()?))
+                    Contents::Ready(storage.retain(stream.decode_eager(par)?))
                 };
                 Ok((contents, align))
             };
@@ -125,17 +126,21 @@ pub fn parse<'link>(
         };
         Ok(Some((index as u32, (contents, alignment))))
     };
-    let rows = |range: std::ops::Range<usize>| range.filter_map(|index| rewrite(index).transpose());
     let groups = if inputs.data.len() >= 2 * 1024 * 1024 && rayon::current_num_threads() > 1 {
         stream_groups(inputs.headers)
     } else {
         Vec::new()
     };
     let sections: FxHashMap<_, _> = if groups.is_empty() {
-        rows(0..inputs.headers.len()).collect::<Result<_>>()?
+        (0..inputs.headers.len()).filter_map(|index| rewrite(par, index).transpose()).collect::<Result<_>>()?
     } else {
         // Keep the first error in section order, as in the serial path.
-        let results: Vec<_> = par.into_iter(groups).with_max_len(1).flat_map_iter(rows).collect();
+        let results: Vec<_> = par
+            .into_iter(groups)
+            .with_max_len(1)
+            .flat_map_iter(std::convert::identity)
+            .filter_map_par(|par, index| rewrite(par, index).transpose())
+            .collect();
         results.into_iter().collect::<Result<_>>()?
     };
     // SAFETY: metadata teardown never reads the borrowed input data.

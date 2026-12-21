@@ -295,13 +295,15 @@ fn create_output(
     Ok((file, Image::new(map, sparse)))
 }
 
-fn write_payload_tables(
+fn write_payload_tables<'a>(
     par: &bald_par::Par,
-    plan: &RelPlan,
+    plan: &'a RelPlan,
     layout: &OutputLayout,
     outsecs: &[OutputSection],
     out: &mut Image,
-) -> Result<()> {
+    defer: bool,
+) -> Result<Vec<(usize, &'a [u8])>> {
+    let mut pending = Vec::new();
     for (section_index, relocations) in plan.out_relas.iter().enumerate() {
         let offset = *layout
             .payload
@@ -310,6 +312,11 @@ fn write_payload_tables(
             .context("relocation table layout is missing an output section")?;
         match layout.encoding(section_index, &outsecs[section_index]) {
             Encoding::Crel(bytes) => copy_output(out, offset, bytes, "CREL relocation table")?,
+            Encoding::Fixed(RelocFormat::Rela64) if defer && relocations.len() >= 65_536 => {
+                let bytes: &[u8] = bytemuck::cast_slice(relocations);
+                let range = output_range(out.len(), offset, bytes.len(), "relocation table")?;
+                pending.push((range.start, bytes));
+            }
             Encoding::Fixed(format) => {
                 bald_output_rel_tables::write_relocations(par, out, offset, relocations, format)?
             }
@@ -345,7 +352,7 @@ fn write_payload_tables(
             copy_output(out, offset, &value.to_le_bytes(), "extended-index entry")?;
         }
     }
-    Ok(())
+    Ok(pending)
 }
 
 fn write_elf_header(
@@ -764,7 +771,10 @@ pub fn write<'link>(
         });
     }
     bald_output_rel_metadata::write(bin, &layout.payload.sections, note_offsets, arch, options.lld, &mut output)?;
-    write_payload_tables(par, &plan, &layout, &bin.outsecs.secs, &mut output)?;
+    // With no build ID to hash and no byte swap, large native RELA
+    // tables can go straight to their final offsets after compression.
+    let defer = compress.is_some() && bin.metadata.build_id.is_none() && !arch.big_endian();
+    let pending = write_payload_tables(par, &plan, &layout, &bin.outsecs.secs, &mut output, defer)?;
     let osabi = if !options.lld
         && osabi == 0
         && (plan.syms.iter().any(|sym| {
@@ -789,7 +799,16 @@ pub fn write<'link>(
         output.report();
     }
     if let Some(image) = compress
-        .map(|scheme| bald_output_rel_compress::compact(par, &mut output, scheme, compression_cache, options.lld))
+        .map(|scheme| {
+            bald_output_rel_compress::compact_with_tables(
+                par,
+                &mut output,
+                scheme,
+                compression_cache,
+                options.lld,
+                &pending,
+            )
+        })
         .transpose()?
         .flatten()
     {

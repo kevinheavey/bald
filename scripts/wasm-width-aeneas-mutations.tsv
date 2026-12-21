@@ -1,0 +1,7 @@
+case	file	before	after	clean	mutant
+X120	width	self.expected.is_none_or(|width| width == self.memory64)	true	some (true,false)	some (true,true)
+X120.defined	width	self.memory64 = r.u32()? != 0 && r.u32()? & 4 != 0;	self.memory64 = r.u32()? != 0 && r.u32()? & 2 != 0;	some (true,false)	some (false,true)
+X120.imports	width	2 => return Ok(r.u32()? & 4 != 0),	2 => return Ok(r.u32()? & 2 != 0),	some (true,false)	some (false,true)
+X120.clang	width	return Ok(flags & 4 != 0);	return Ok(flags & 2 != 0);	some (true,false)	some (false,true)
+X120.feature	width	let used = features.byte()? == b'+';	let used = features.byte()? == b'-';	some (true,false)	some (false,true)
+X120.linking	width	_ => {}	_ => self.memory64 = false,	some (true,false)	some (false,true)

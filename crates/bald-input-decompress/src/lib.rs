@@ -44,6 +44,15 @@ impl Stream<'_> {
         }
     }
 
+    fn decode_eager(&self, par: &bald_par::Par) -> Result<Vec<u8>> {
+        let sharded = match self.ch_type {
+            ELFCOMPRESS_ZSTD => sharded_zstd(par, self.size, self.bytes),
+            ELFCOMPRESS_ZLIB => sharded_zlib(par, self.size, self.bytes),
+            _ => None,
+        };
+        sharded.map_or_else(|| self.decode(), Ok)
+    }
+
     fn decode(&self) -> Result<Vec<u8>> {
         if !self.lld && self.ch_type == ELFCOMPRESS_ZLIB {
             inflate_zlib(self.size, self.bytes)
@@ -51,6 +60,130 @@ impl Stream<'_> {
             inflate(self.ch_type, self.size, self.bytes)
         }
     }
+}
+
+// Both debug encoders start an independent piece after this much input.
+const SHARD: usize = 256 << 10;
+
+fn shard_output_size(size: u64, compressed: usize, min_workers: usize) -> Option<usize> {
+    if !(4 << 20..=1 << 32).contains(&size) || rayon::current_num_threads() < min_workers {
+        return None;
+    }
+    let size = usize::try_from(size).ok()?;
+    (size <= compressed.saturating_mul(8)).then_some(size)
+}
+
+/// Bald's parallel encoder emits one independent frame per 256 KiB,
+/// each with no dictionary or content size, a 128 KiB window and a
+/// checksum. Walk block sizes to find frame boundaries. Magic bytes
+/// inside compressed blocks are ordinary payload.
+fn zstd_frame_len(stream: &[u8]) -> Option<usize> {
+    let mut rest = stream.strip_prefix(b"\x28\xb5\x2f\xfd\x04\x38")?;
+    loop {
+        let [a, b, c] = *rest.first_chunk::<3>()?;
+        let header = u32::from_le_bytes([a, b, c, 0]);
+        let len = match (header >> 1) & 3 {
+            0 | 2 => (header >> 3) as usize,
+            1 => 1,
+            _ => return None,
+        };
+        rest = rest.get(3 + len..)?;
+        if header & 1 != 0 {
+            rest = rest.get(4..)?;
+            return Some(stream.len() - rest.len());
+        }
+    }
+}
+
+/// Sizes are only a prediction. Require an exact decode of each frame.
+/// Any other shape or error goes to the ordinary streaming decoder.
+fn sharded_zstd(par: &bald_par::Par, size: u64, mut stream: &[u8]) -> Option<Vec<u8>> {
+    use rayon::prelude::{IndexedParallelIterator as _, ParallelIterator as _};
+    let size = shard_output_size(size, stream.len(), 2)?;
+    let count = size.div_ceil(SHARD);
+    let mut frames = Vec::with_capacity(count);
+    for _ in 0..count {
+        let (frame, tail) = stream.split_at(zstd_frame_len(stream)?);
+        frames.push(frame);
+        stream = tail;
+    }
+    if !stream.is_empty() {
+        return None;
+    }
+    let mut out = vec![0u8; size];
+    let valid = par
+        .chunks_mut(&mut out, SHARD)
+        .zip(par.into_iter(frames))
+        .all(|(bytes, frame)| ruzstd::decoding::FrameDecoder::new().decode_all(frame, bytes).ok() == Some(bytes.len()));
+    valid.then_some(out)
+}
+
+/// Decode a raw deflate prefix ending exactly at a byte-aligned non-final
+/// block boundary, or the rest of the stream. Each worker starts with an
+/// empty dictionary. Any reference to earlier output rejects the split.
+fn deflate_piece(mut bytes: &[u8], out: &mut [u8], last: bool) -> Option<u32> {
+    use miniz_oxide::inflate::TINFLStatus;
+    use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
+    const FLAGS: u32 =
+        inflate_flags::TINFL_FLAG_STOP_ON_BLOCK_BOUNDARY | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
+    let mut dec = DecompressorOxide::default();
+    let mut written = 0;
+    loop {
+        let (status, used, produced) = decompress(&mut dec, bytes, out, written, FLAGS);
+        if used == 0 {
+            return None;
+        }
+        bytes = &bytes[used..];
+        written += produced;
+        if status == TINFLStatus::BlockBoundary && !bytes.is_empty() {
+            continue;
+        }
+        let complete = if last {
+            status == TINFLStatus::Done && bytes.is_empty()
+        } else {
+            status == TINFLStatus::BlockBoundary && dec.block_boundary_state()?.num_bits == 0
+        };
+        if !complete {
+            return None;
+        }
+        break;
+    }
+    (written == out.len()).then(|| zlib_rs::adler32::adler32(1, out))
+}
+
+/// Our parallel encoder sync-flushes the deflate stream every 256 KiB.
+/// Treat the empty stored block marker as a hint only. Validate every
+/// split with the decoder and check the whole member's trailer.
+fn sharded_zlib(par: &bald_par::Par, size: u64, stream: &[u8]) -> Option<Vec<u8>> {
+    use rayon::prelude::{IndexedParallelIterator as _, ParallelIterator as _};
+    // At two workers, stopping at every block costs more than splitting saves.
+    let size = shard_output_size(size, stream.len(), 4)?;
+    let (mut raw, trailer) = stream.strip_prefix(b"\x78\x01")?.split_last_chunk::<4>()?;
+    let count = size.div_ceil(SHARD);
+    let mut pieces = Vec::with_capacity(count);
+    let marker = memchr::memmem::Finder::new(b"\0\0\xff\xff");
+    for _ in 1..count {
+        let index = marker.find(&raw[..raw.len().min(2 * SHARD)])? + 4;
+        let (piece, tail) = raw.split_at(index);
+        pieces.push(piece);
+        raw = tail;
+    }
+    if raw.len() > 2 * SHARD {
+        return None;
+    }
+    pieces.push(raw);
+    let mut out = vec![0u8; size];
+    let sums: Option<Vec<_>> = par
+        .chunks_mut(&mut out, SHARD)
+        .zip(par.into_iter(pieces))
+        .enumerate()
+        .map(|(i, (bytes, piece))| deflate_piece(piece, bytes, i + 1 == count))
+        .collect();
+    let sum = sums?
+        .into_iter()
+        .zip(out.chunks(SHARD))
+        .fold(1, |a, (b, chunk)| zlib_rs::adler32::adler32_combine(a, b, chunk.len() as u64));
+    (sum == u32::from_be_bytes(*trailer)).then_some(out)
 }
 
 fn compressed_stream<'a>(
@@ -120,6 +253,17 @@ pub fn inflate(ch_type: u32, size: u64, stream: &[u8]) -> Result<Vec<u8>> {
         ELFCOMPRESS_ZSTD => {
             if stream.is_empty() {
                 return Err(literal("missing zstd frame"));
+            }
+            // Large single frames can grow the streaming decoder's vector
+            // several times. Let it decode into the exact destination when
+            // the compressed size supports that allocation.
+            if let Ok(len) = usize::try_from(size)
+                && (4 << 20..=stream.len().saturating_mul(8)).contains(&len)
+            {
+                let mut out = vec![0; len];
+                if ruzstd::decoding::FrameDecoder::new().decode_all(stream, &mut out).ok() == Some(len) {
+                    return Ok(out);
+                }
             }
             use std::io::Read;
             let mut out = Vec::new();
@@ -291,5 +435,136 @@ mod zlib_size_tests {
         let stream = [0x78, 0x9c, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00, 0x06, 0x2c, 0x02, 0x15];
         assert_eq!(inflate_zlib(5, &stream).unwrap(), b"hello");
         assert!(inflate_zlib(1 << 40, &stream).is_err());
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::{SHARD, Stream, sharded_zstd, zstd_frame_len};
+    use bald_elf_types::ELFCOMPRESS_ZSTD;
+    use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+
+    #[test]
+    fn block_sizes_delimit_frames_even_with_embedded_magic() {
+        let header = b"\x28\xb5\x2f\xfd\x04\x38";
+        let mut frame = header.to_vec();
+        // Raw block of six bytes containing the header, then an RLE
+        // block of eight copies of a byte and the four checksum bytes.
+        frame.extend_from_slice(&[6 << 3, 0, 0]);
+        frame.extend_from_slice(header);
+        frame.extend_from_slice(&[(8 << 3) | 3, 0, 0, 42, 0, 0, 0, 0]);
+        assert_eq!(zstd_frame_len(&frame.repeat(2)), Some(frame.len()));
+        for cut in 0..frame.len() {
+            assert!(zstd_frame_len(&frame[..cut]).is_none());
+        }
+        frame[6] |= 6; // Reserved block type.
+        assert!(zstd_frame_len(&frame).is_none());
+    }
+
+    #[test]
+    fn eager_frames_require_the_expected_size_at_every_split() {
+        let data: Vec<_> = (0..SHARD as u32 / 4).flat_map(|i| i.wrapping_mul(123_456_789).to_le_bytes()).collect();
+        let encode = |bytes: &[u8]| compress_to_vec(bytes, CompressionLevel::Fastest);
+        let full = encode(&data);
+        let part = encode(&data[..1234]);
+        let raw = [data.repeat(16), data[..1234].to_vec()].concat();
+        let size = raw.len() as u64;
+        let packed = [full.repeat(16), part.clone()].concat();
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            assert!(sharded_zstd(par, size, &packed).unwrap() == raw);
+            assert!(sharded_zstd(par, size + 1, &packed).is_none());
+            assert!(sharded_zstd(par, size - 1, &packed).is_none());
+            assert!(sharded_zstd(par, size, &packed[..packed.len() - 1]).is_none());
+            assert!(sharded_zstd(par, 1 << 33, &packed).is_none());
+            // Same frame count and total size but the short frame
+            // comes first. The ordinary decoder still accepts this.
+            let uneven = [part, full.repeat(16)].concat();
+            assert!(sharded_zstd(par, size, &uneven).is_none());
+            let stream = Stream { ch_type: ELFCOMPRESS_ZSTD, size, bytes: &uneven, lld: false };
+            assert!(stream.decode_eager(par).unwrap() == [data[..1234].to_vec(), data.repeat(16)].concat());
+            let mut skipped = 0x184d2a50u32.to_le_bytes().to_vec();
+            skipped.extend_from_slice(&0u32.to_le_bytes());
+            skipped.extend_from_slice(&packed);
+            let stream = Stream { bytes: &skipped, ..stream };
+            assert!(sharded_zstd(par, size, &skipped).is_none());
+            assert!(stream.decode_eager(par).unwrap() == raw);
+        });
+    }
+}
+
+#[cfg(test)]
+mod deflate_tests {
+    use super::{Stream, deflate_piece, sharded_zlib};
+    use bald_elf_types::ELFCOMPRESS_ZLIB;
+    use zlib_rs::adler32::adler32;
+
+    #[test]
+    fn splits_require_byte_alignment_and_independent_history() {
+        // Empty non-final fixed block with six bits left over.
+        assert!(deflate_piece(&[2, 0], &mut [], false).is_none());
+        // Final blocks are valid only at the end of the last piece.
+        assert_eq!(deflate_piece(&[3, 0], &mut [], true), Some(1));
+        assert!(deflate_piece(&[3, 0], &mut [], false).is_none());
+        assert!(deflate_piece(&[3, 0, 0], &mut [], true).is_none());
+        // Stored A, empty stored block, then a length-three match
+        // at distance one. The second piece needs the first one's A.
+        let first = [0, 1, 0, 254, 255, b'A', 0, 0, 0, 255, 255];
+        let last = [3, 2, 0];
+        let all = [&first[..], &last].concat();
+        assert_eq!(miniz_oxide::inflate::decompress_to_vec(&all).unwrap(), b"AAAA");
+        assert!(deflate_piece(&first, &mut [0], false).is_some());
+        assert!(deflate_piece(&last, &mut [0; 3], true).is_none());
+    }
+
+    fn stored(data: &[u8]) -> Vec<u8> {
+        let mut bytes = vec![0x78, 1];
+        for (i, piece) in data.chunks(256 << 10).enumerate() {
+            if i != 0 {
+                bytes.extend_from_slice(&[0, 0, 0, 255, 255]);
+            }
+            for (j, block) in piece.chunks(32 << 10).enumerate() {
+                let len = block.len() as u16;
+                let end = (i * (256 << 10)) + j * (32 << 10) + block.len();
+                bytes.push(u8::from(end == data.len()));
+                bytes.extend_from_slice(&len.to_le_bytes());
+                bytes.extend_from_slice(&(!len).to_le_bytes());
+                bytes.extend_from_slice(block);
+            }
+        }
+        bytes.extend_from_slice(&adler32(1, data).to_be_bytes());
+        bytes
+    }
+
+    #[test]
+    fn sharded_zlib_checks_sizes_boundaries_and_whole_checksum() {
+        let mut raw = vec![42; (4 << 20) + 37];
+        let size = raw.len() as u64;
+        let mut packed = stored(&raw);
+        let small = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        bald_test_support_par::install(&small, |par| {
+            assert!(sharded_zlib(par, size, &packed).is_none());
+            let stream = Stream { ch_type: ELFCOMPRESS_ZLIB, size, bytes: &packed, lld: false };
+            assert!(stream.decode_eager(par).unwrap() == raw);
+        });
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            assert!(sharded_zlib(par, size, &packed).unwrap() == raw);
+            assert!(sharded_zlib(par, size + 1, &packed).is_none());
+            assert!(sharded_zlib(par, size - 1, &packed).is_none());
+            assert!(sharded_zlib(par, size, &packed[..packed.len() - 1]).is_none());
+            *packed.last_mut().unwrap() ^= 1;
+            assert!(sharded_zlib(par, size, &packed).is_none());
+            for lld in [false, true] {
+                let stream = Stream { ch_type: ELFCOMPRESS_ZLIB, size, bytes: &packed, lld };
+                assert_eq!(stream.decode_eager(par).unwrap_err().to_string(), stream.decode().unwrap_err().to_string());
+            }
+            // An apparent sync marker lies inside a stored block.
+            raw[317..322].copy_from_slice(&[0, 0, 0, 255, 255]);
+            let packed = stored(&raw);
+            assert!(sharded_zlib(par, size, &packed).is_none());
+            let stream = Stream { ch_type: ELFCOMPRESS_ZLIB, size, bytes: &packed, lld: false };
+            assert!(stream.decode_eager(par).unwrap() == raw);
+        });
     }
 }

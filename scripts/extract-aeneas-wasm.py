@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Project WebAssembly section and layout operations from production Rust."""
+"""Project WebAssembly section, layout and wire operations from production Rust."""
 
 import argparse
 import csv
@@ -9,7 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CRATES = ROOT / "crates"
 CATALOG = ROOT / "scripts/wasm-aeneas-mutations.tsv"
 CASES = ["X83", "X84", "X85", "PaddedCode", "PaddedData", "RoomStep",
-         "X95", "X96", "X145", "ExactFit", "WAS6"]
+         "X95", "X96", "X145", "ExactFit", "WAS6",
+         "UlebPair", "UlebFinal", "CommandLocal", "CommandTarget", "CommandDispatch",
+         "MemoryFlags", "MemoryMaximum", "MemoryExponent"]
 
 
 def catalog():
@@ -86,7 +88,25 @@ fn visit(slots: &mut [(u64, u64)], end: &mut u64) -> Result<(), &'static str> {
     place_allocations(slots.iter_mut(), end)
 }
 """
-    return {"names": names, "extent": extent, "memory": powers}
+    # Retain the real memory fields, enum equality and accessors. The
+    # theorem quantifies over every MemoryType, including all results of
+    # successful validation, without reimplementing the policy that built it.
+    policy = read("policy", "bald-wasm-memory-policy/src/lib.rs")
+    binary = read("binary", "bald-wasm-binary/src/binary.rs")
+    writer = read("writer", "bald-binary-write/src/lib.rs")
+    command = read("command", "bald-wasm-image-layout/src/layout.rs")
+    types = ""
+    for sig in ("pub enum PageSize {", "pub struct MemoryType {", "enum Growth {"):
+        decl = item(policy, sig)
+        derive = policy[:policy.index(decl)].rstrip().splitlines()[-1]
+        if not derive.startswith("#[derive("):
+            raise ValueError(f"missing derives for {sig}")
+        types += derive + "\n" + decl
+    wire = module("bald_wasm_memory_policy", types + item(policy, "impl MemoryType {"))
+    wire += module("bald_binary_write", item(writer, "pub fn write_uleb128("))
+    wire += item(binary, "pub fn uint(") + item(binary, "pub fn memory_type(")
+    wire += item(command, "fn wrapper_body(")
+    return {"names": names, "extent": extent, "memory": powers, "wire": wire}
 
 
 def main():

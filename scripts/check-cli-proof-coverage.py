@@ -36,6 +36,13 @@ def check_link(cell, proof):
         raise ValueError(f"expected a linked function, got {cell!r}")
     name, relative = match.groups()
     path = (ROOT / relative).resolve()
+    if proof and path.suffix == ".lean" and path.is_relative_to(ROOT / "verification/aeneas"):
+        source = path.read_text()
+        if not re.search(rf"^theorem {re.escape(name)}\b", source, re.MULTILINE):
+            raise ValueError(f"missing Lean theorem {name} in {relative}")
+        if f"#print axioms {name}" not in source.splitlines():
+            raise ValueError(f"missing axiom audit for {name} in {relative}")
+        return
     directory = ROOT / ("crates" if proof else "scripts")
     if not path.is_relative_to(directory) or path.suffix != (".rs" if proof else ".py"):
         raise ValueError(f"unexpected evidence path {relative}")

@@ -92,7 +92,7 @@ pub fn cached(
     cache: (bald_input_cache_state::CacheRead<'_>, bool, bool),
     lld: bool,
 ) -> Result<Option<Vec<u8>>> {
-    plan(par, image, scheme, cache, lld)?.map(|plan| plan.assemble(image)).transpose()
+    plan(par, image, scheme, cache, lld, &[])?.map(|plan| plan.assemble(image)).transpose()
 }
 
 pub enum Compressed {
@@ -110,29 +110,54 @@ pub fn compact(
     cache: (bald_input_cache_state::CacheRead<'_>, bool, bool),
     lld: bool,
 ) -> Result<Option<Compressed>> {
-    plan(par, image, scheme, cache, lld)?.map(|plan| plan.install(image)).transpose()
+    compact_with_tables(par, image, scheme, cache, lld, &[])
 }
 
-enum Part {
+/// An uncompressed relocation table may still live in its planning
+/// buffer. The original offsets identify the deferred tables in file
+/// order. If nothing shrinks, materialize them at those offsets.
+pub fn compact_with_tables(
+    par: &bald_par::Par,
+    image: &mut [u8],
+    scheme: &Scheme<'_>,
+    cache: (bald_input_cache_state::CacheRead<'_>, bool, bool),
+    lld: bool,
+    tables: &[(usize, &[u8])],
+) -> Result<Option<Compressed>> {
+    if let Some(plan) = plan(par, image, scheme, cache, lld, tables)? {
+        return plan.install(par, image).map(Some);
+    }
+    for &(at, bytes) in tables {
+        let dst = image
+            .get_mut(at..)
+            .and_then(|tail| tail.get_mut(..bytes.len()))
+            .context("deferred relocation table is out of range")?;
+        bald_output_build::copy_section_bytes(par, dst, bytes);
+    }
+    Ok(None)
+}
+
+enum Part<'a> {
+    Table(&'a [u8]),
     Original(std::ops::Range<usize>),
     Bytes(Vec<u8>),
 }
 
 /// Parts in destination order, including both headers. The gaps are zero.
-struct Plan {
-    parts: Vec<(usize, Part)>,
+struct Plan<'a> {
+    parts: Vec<(usize, Part<'a>)>,
     len: usize,
 }
 
-impl Plan {
-    fn install(self, image: &mut [u8]) -> Result<Compressed> {
+impl Plan<'_> {
+    fn install(self, par: &bald_par::Par, image: &mut [u8]) -> Result<Compressed> {
         // For each raw part, all earlier writes must end at or below its
         // source. The part's own move can overlap. Empty sections (e.g.
         // .note.GNU-stack at offset zero) have no bytes to protect.
         let fits = self.len <= image.len()
             && self.parts.iter().all(|(at, part)| match part {
                 Part::Original(range) => range.is_empty() || *at <= range.start,
-                Part::Bytes(_) => true,
+                Part::Bytes(_) | Part::Table(_) => true,
             });
         if !fits {
             return Ok(Compressed::Owned(self.assemble(image)?));
@@ -146,6 +171,10 @@ impl Plan {
                     if range.start != at && !range.is_empty() {
                         image.copy_within(range, at);
                     }
+                }
+                Part::Table(bytes) => {
+                    end = at + bytes.len();
+                    bald_output_build::copy_section_bytes(par, &mut image[at..end], bytes);
                 }
                 Part::Bytes(bytes) => {
                     end = at + bytes.len();
@@ -164,6 +193,7 @@ impl Plan {
             out.resize(at, 0);
             out.extend_from_slice(match &part {
                 Part::Bytes(bytes) => bytes,
+                Part::Table(bytes) => bytes,
                 Part::Original(range) => &image[range.clone()],
             });
         }
@@ -171,13 +201,14 @@ impl Plan {
     }
 }
 
-fn plan(
+fn plan<'a>(
     par: &bald_par::Par,
     image: &[u8],
     scheme: &Scheme<'_>,
     cache: (bald_input_cache_state::CacheRead<'_>, bool, bool),
     lld: bool,
-) -> Result<Option<Plan>> {
+    tables: &[(usize, &'a [u8])],
+) -> Result<Option<Plan<'a>>> {
     let compression = bald_debug_compress::reuse::Cache::new(
         cache.0,
         cache.1,
@@ -310,6 +341,7 @@ fn plan(
         }
     }
     let mut parts = vec![(0, Part::Bytes(header))];
+    let mut pending = tables.iter().peekable();
     for index in order {
         let mut at = offsets[index];
         if let Some(replacement) = compressed[index].take() {
@@ -321,9 +353,20 @@ fn plan(
         } else {
             let section = &sections[index];
             let start = section.offset as usize;
-            parts.push((at, Part::Original(start..start + section.size as usize)));
+            if section.kind == bald_elf_types::SHT_RELA
+                && section.size != 0
+                && let Some(&&(offset, bytes)) = pending.peek()
+                && offset == start
+            {
+                anyhow::ensure!(section.size == bytes.len() as u64, "deferred relocation table size mismatch");
+                parts.push((at, Part::Table(bytes)));
+                pending.next();
+            } else {
+                parts.push((at, Part::Original(start..start + section.size as usize)));
+            }
         }
     }
+    anyhow::ensure!(pending.next().is_none(), "missing deferred relocation table");
     parts.push((new_shoff, Part::Bytes(headers)));
     Ok(Some(Plan { parts, len }))
 }
@@ -348,7 +391,9 @@ mod tests {
             ],
             len: 60,
         };
-        let Compressed::InPlace(len) = plan.install(&mut image).unwrap() else { panic!("unexpected allocation") };
+        let Compressed::InPlace(len) = bald_test_support_par::par(|par| plan.install(par, &mut image)).unwrap() else {
+            panic!("unexpected allocation")
+        };
         assert_eq!(len, 60);
         let mut expected = vec![0; len];
         expected[..5].fill(99);
@@ -369,16 +414,21 @@ mod tests {
                 parts: vec![
                     (0, Part::Bytes(vec![99; 8])),
                     (8, Part::Original(start..start + 12)),
+                    (20, Part::Table(b"table")),
                     (len - 1, Part::Bytes(vec![55])),
                 ],
                 len,
             };
-            let Compressed::Owned(bytes) = plan.install(&mut image).unwrap() else { panic!("unsafe in-place move") };
+            let Compressed::Owned(bytes) = bald_test_support_par::par(|par| plan.install(par, &mut image)).unwrap()
+            else {
+                panic!("unsafe in-place move")
+            };
             assert_eq!(image, original);
             assert_eq!(bytes.len(), len);
             assert_eq!(&bytes[..8], &[99; 8]);
             assert_eq!(&bytes[8..20], &original[start..start + 12]);
-            assert!(bytes[20..len - 1].iter().all(|&b| b == 0));
+            assert_eq!(&bytes[20..25], b"table");
+            assert!(bytes[25..len - 1].iter().all(|&b| b == 0));
             assert_eq!(bytes[len - 1], 55);
         }
     }

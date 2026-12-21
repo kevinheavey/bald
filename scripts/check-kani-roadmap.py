@@ -85,7 +85,12 @@ def lean_replays():
         with (ROOT / f"scripts/{suite}-aeneas-mutations.tsv").open(newline="") as stream:
             for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE):
                 key = row["case"]
-                if key.startswith("X") or key in {"PaddedCode", "PaddedData", "RoomStep", "ExactFit"}:
+                # These checks exercise encoders outside the fixed roadmap.
+                if key.startswith("X") or key in {
+                    "PaddedCode", "PaddedData", "RoomStep", "ExactFit",
+                    "UlebPair", "UlebFinal", "CommandLocal", "CommandTarget", "CommandDispatch",
+                    "MemoryFlags", "MemoryMaximum", "MemoryExponent",
+                }:
                     continue
                 if key in seen or row["before"] == row["after"] or row["clean"] == row["mutant"]:
                     raise SystemExit(f"invalid Lean replay for {key}")

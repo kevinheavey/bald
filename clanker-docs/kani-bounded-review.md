@@ -158,7 +158,8 @@ cargo kani --lib -Z stubbing -p bald-eh-frame-rewrite --harness conversion_prese
 cargo kani --lib -Z stubbing -p bald-pe-write-plan --harness automatic_base_matches_every_final_hash
 cargo kani --tests -Z stubbing -p bald-pe-write-plan --harness automatic_bases_fit_their_field_for_any_start
 python3 scripts/kani-mutations.py --exact ALT3.drain PE2.direct X92 X93 X97 X98 X99
-python3 scripts/kani-mutations.py --exact X110 X111 X112 X116 X119 X120 X121 X124 X125
+python3 scripts/kani-mutations.py --exact X124
+scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 python3 scripts/kani-mutations.py --exact X140 X142 X143 X146 X147 X148 X152 X153 X154 X156 X157 X158 X159 X160 X161
 python3 scripts/kani-mutations.py --exact X166 X167 X168 X169 X170 X188 X189 X190 X191 X193 X194 X195 X196 X197 X213
 ```
