@@ -11,13 +11,14 @@ import LinkReferenceDynamicLibcObjects
 open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
-  "[-z lazy|-z now] [-z relro|-z norelro] [--hash-style=sysv|gnu|both] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
+  "[-z lazy|-z now] [-z relro|-z norelro] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
 
 private structure Flags where
   now : Bool := false
   binding : LocalBinding := .ordinary
   output : OutputOptions := {}
+  paths : List String := []
 
 private def chooseHash (f : Flags) (arg : String) : Except String Flags := do
   let style ← match arg with
@@ -36,15 +37,21 @@ private def flags : List String → Flags → Except String (Flags × List Strin
   | "-z"::"relro"::xs, f => flags xs {f with output.relro := true}
   | "-z"::"norelro"::xs, f => flags xs {f with output.relro := false}
   | "-z"::_, _ => throw usage
+  | "--enable-new-dtags"::xs, f => flags xs {f with output.newDtags := true}
+  | "--disable-new-dtags"::xs, f => flags xs {f with output.newDtags := false}
+  | "-rpath"::p::xs, f | "--rpath"::p::xs, f => flags xs {f with paths := p::f.paths}
+  | ["-rpath"], _ | ["--rpath"], _ => throw usage
   | "--hash-style"::arg::xs, f => do flags xs (← chooseHash f arg)
   | ["--hash-style"], _ => throw usage
   | "-Bsymbolic"::xs, f => flags xs {f with binding := .all}
   | "-Bsymbolic-functions"::xs, f => flags xs {f with binding := .functions}
   | "-Bno-symbolic"::xs, f => flags xs {f with binding := .ordinary}
   | x::xs, f => do
+    if x.startsWith "--rpath=" then
+      return ← flags xs {f with paths := (x.drop "--rpath=".length).toString::f.paths}
     if x.startsWith "--hash-style=" then
       return ← flags xs (← chooseHash f (x.drop "--hash-style=".length).toString)
-    if ["-rpath","-soname","--version","--version-script","--dynamic-linker","--rust-std"].contains x then
+    if ["-soname","--version","--version-script","--dynamic-linker","--rust-std"].contains x then
       let arg::tail := xs | throw usage
       let (f,rest) ← flags tail f
       return (f,x::arg::rest)
@@ -79,10 +86,11 @@ def main (args : List String) : IO Unit := do
       unless n < 256 do throw (IO.userError "exit status must fit in one byte")
       pure (n,tail)
     else pure (0,opts)
-  let (⟨now,binding,output⟩,opts) ← IO.ofExcept (flags opts {})
-  let (runpath,opts) := match opts with
-    | "-rpath"::dirs::tail => (some (ascii dirs),tail)
-    | _ => (none,opts)
+  let (⟨now,binding,output,paths⟩,opts) ← IO.ofExcept (flags opts {})
+  let paths := match order with
+    | .gnu => paths.reverse.eraseDups
+    | .lld => paths.reverse
+  let runpath := if paths.isEmpty then none else some (ascii (String.intercalate ":" paths))
   let (asNeeded,opts) := match opts with
     | "--as-needed"::tail => (true,tail)
     | "--no-as-needed"::tail => (false,tail)

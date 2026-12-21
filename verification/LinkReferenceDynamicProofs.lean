@@ -23,17 +23,17 @@ theorem linked (ok : link j = .ok b) :
 requested tag to the path searcher, independently of aliases and bias.
 A present path occupies a terminated string in the mapped DT_STRTAB. -/
 theorem searchPath (c : Certificate j b) (e : Search.Entry) (file : e.src.bytes = b) :
-    c.obj.dir.ts.lookup 15 = none ∧ Search.rawTag e c.obj.dir 29 = .ok j.runpath ∧
-    ∀ p, j.runpath = some p → ∃ i, c.obj.dir.ts.lookup 29 = some i ∧
+    c.obj.dir.ts.lookup j.otherTag = none ∧ Search.rawTag e c.obj.dir j.searchTag = .ok j.runpath ∧
+    ∀ p, j.runpath = some p → ∃ i, c.obj.dir.ts.lookup j.searchTag = some i ∧
       Dir.StringAt b c.obj.dir.strs i p := by
   obtain ⟨_,_,_,_,_,_,_,_,_,⟨old,path⟩,_⟩ := c.published
   have src : c.obj.src.bytes = b := congrArg Source.bytes c.group.rootRead
-  have tag : Search.rawTag e c.obj.dir 29 = .ok j.runpath := by
-    have h : (Search.rawTag e c.obj.dir 29).toOption = some j.runpath := by
+  have tag : Search.rawTag e c.obj.dir j.searchTag = .ok j.runpath := by
+    have h : (Search.rawTag e c.obj.dir j.searchTag).toOption = some j.runpath := by
       unfold Search.rawTag
       rw [file.trans src.symm]
       exact path
-    cases eq : Search.rawTag e c.obj.dir 29 <;> simp [eq,Except.toOption] at h
+    cases eq : Search.rawTag e c.obj.dir j.searchTag <;> simp [eq,Except.toOption] at h
     exact congrArg Except.ok h
   refine ⟨old,tag,fun p requested => ?_⟩
   rw [requested] at tag

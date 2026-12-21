@@ -28,7 +28,7 @@ with `cargo build --locked -p bald-elf` or omit each `--bald PATH` pair.
 export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
     --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
-    LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify \
+    LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs LinkReferenceDynamicPathProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
     LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs \
@@ -361,25 +361,31 @@ own DT_NEEDED entries.
 
 ### Finding libraries at runtime
 
-Use `-rpath DIRS` before `-shared` or `-pie`, after any `-z` option.
-The writer puts the nonempty colon-separated string in DT_RUNPATH.
+Use `-rpath DIRS` to supply a nonempty colon-separated search path.
+The default `--enable-new-dtags` emits DT_RUNPATH. Use
+`--disable-new-dtags` for DT_RPATH. Repeated paths are joined in order.
+The GNU flavor removes repeated arguments and the LLD flavor keeps them.
 For example, `-rpath '$ORIGIN/lib:$ORIGIN'` searches the lib subdirectory
 and then the directory of the requesting file. Quote the dollar sign
 to keep the shell from expanding it. The ordinary linker, `--glibc` mode
 and shared TLS consumers accept the option. Leaf TLS providers have
 no search path option.
 
-DT_RUNPATH applies only to direct dependencies of the requesting file.
+DT_RUNPATH applies only to direct dependencies of the requesting file
+and follows LD_LIBRARY_PATH. DT_RPATH precedes LD_LIBRARY_PATH and
+extends the search path inherited by children. A child with a RUNPATH
+of its own skips that inherited chain on its own requests.
 The `--runtime` snapshots still supply the closed group for verification.
 The writer never infers search directories from their filenames.
 The [path replay](../verification/link_dynamic_path.py) checks the
 [search model](dyn-search.md) against glibc's actual link map and PLT
 words in fresh namespaces. It also runs a PIE from outside its directory,
 checks LD_LIBRARY_PATH precedence and tests a missing indirect library.
-The `searchPath` theorem connects the requested path to the terminated
-string in the output read by the search model. All comparison modes
-require the requested DT_RUNPATH, including absence by default, and
-reject the older DT_RPATH tag.
+The `searchPath` theorem connects the chosen tag to its terminated
+string. The [directory proof](../verification/LinkReferenceDynamicPathProofs.lean)
+shows how reopening those bytes with a different bias or fallback
+name yields the requested directory order and inheritance. Comparisons
+check both the tag and the string. Without a path both tags must be absent.
 
 ### Dynamic lookup tables
 

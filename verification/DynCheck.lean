@@ -144,6 +144,7 @@ import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicCompareScopeProofs
 import LinkReferenceDynamicProtectionProofs
 import LinkReferenceDynamicHashProofs
+import LinkReferenceDynamicPathProofs
 import LinkReferenceDynamicCompareLocalProofs
 import LinkReferenceDynamicDataProofs
 import LinkReferenceDynamicVersionProofs
@@ -164,7 +165,7 @@ open Relr
 run_cmd do
   for theoremName in [
     ``LinkReference.Dynamic.linked, ``LinkReference.Dynamic.searchable,
-    ``LinkReference.Dynamic.searchPath,
+    ``LinkReference.Dynamic.searchPath, ``LinkReference.Dynamic.Path.directories,
     ``LinkReference.Dynamic.Batch.packed, ``LinkReference.Dynamic.Batch.loadedInput,
     ``LinkReference.Dynamic.Batch.symbolOffset,
     ``LinkReference.Dynamic.zeroAfter, ``LinkReference.Dynamic.Batch.packedZero,

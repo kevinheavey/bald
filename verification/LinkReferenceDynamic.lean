@@ -43,7 +43,7 @@ def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
   let flags1 := pie + (if j.now then 1 else 0)
   let flags := (if flags0 == 0 then [] else [(30,flags0)]) ++
     (if flags1 == 0 then [] else [(0x6ffffffb,flags1)])
-  let search := j.runpath.toList.map fun p => (29,offset p strings)
+  let search := j.runpath.toList.map fun p => (j.searchTag,offset p strings)
   let tags := (j.needed.map fun n => (1,offset n strings)) ++ search ++
     identity ++ flags ++ [(5,addr m ".dynstr"),(10,strtab.length),
     (6,addr m ".dynsym"),(11,24)] ++ j.output.hashStyle.tags m ++
@@ -102,8 +102,8 @@ def policy : Relr.Dynamic.Lazy.Policy := {strict := true}
 /-- Decode the requested search string through the dynamic directory.
 An invalid offset must remain distinguishable from an absent tag. -/
 def SearchPath (j : Job) (b : ByteArray) (d : Relr.Dynamic.DynDir) :=
-  d.ts.lookup 15 = none ∧
-    ((d.ts.lookup 29).mapM (Relr.Dynamic.Dir.nameAt b d.strs)).toOption = some j.runpath
+  d.ts.lookup j.otherTag = none ∧
+    ((d.ts.lookup j.searchTag).mapM (Relr.Dynamic.Dir.nameAt b d.strs)).toOption = some j.runpath
 
 instance (j : Job) (b : ByteArray) (d : Relr.Dynamic.DynDir) : Decidable (SearchPath j b d) := by
   unfold SearchPath

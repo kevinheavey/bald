@@ -33,10 +33,14 @@ structure Job where
   now : Bool := false
   output : OutputOptions := {}
   binding : LocalBinding := .ordinary
+  -- The raw path string for the selected dynamic tag.
   runpath : Option Name := none
   fixups : Fixups := ⟨[],[],[]⟩
   direct : List Direct := []
   nodes : List VersionNode := []
+
+def Job.searchTag (j : Job) := if j.output.newDtags then 29 else 15
+def Job.otherTag (j : Job) := if j.output.newDtags then 15 else 29
 
 def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups
 

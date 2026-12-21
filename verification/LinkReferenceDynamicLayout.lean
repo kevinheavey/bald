@@ -74,6 +74,7 @@ inductive HashStyle where
 
 structure OutputOptions where
   hashStyle : HashStyle := .both
+  newDtags : Bool := true
   relro : Bool := false
 
 def Chunk.protect (c : Chunk) (now : Bool) :=
