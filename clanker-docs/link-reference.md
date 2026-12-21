@@ -1367,6 +1367,18 @@ and termination, in lazy, Fortran COMMON and GNU modes. COMDAT
 elimination leaves an ordered list of declarations. From that list
 the replay builds the binding state and the catalog used for lookup.
 
+For each repeated COMDAT signature the
+[replay](../verification/aeneas/LinkComdatSelect.lean) runs
+[the Rust loop](../crates/bald-resolve-comdat/src/lib.rs) that marks
+the losing group's sections. [Its proof](../verification/aeneas/LinkComdatMask.lean)
+covers repeated indices, preserves earlier marks and stops before the
+first invalid index. [The input proof](../verification/aeneas/LinkComdatRows.lean)
+recovers the file and section count from the ELF headers, proves that
+all members fit and uses a separate mask per file. Filtering with those
+masks yields exactly the reference declarations. Lean supplies the
+first-signature choice. Hashing, parallel shard order, legacy linkonce
+sections and link-order dependencies are outside this step.
+
 [Each update](../verification/aeneas/LinkSelectionUpdate.lean)
 passes the previous Rust `Global` to
 [select or select_common](../crates/bald-resolve-binding/src/lib.rs).
@@ -1427,6 +1439,9 @@ SIZE32 and SIZE64 fields are checked against the selected definitions.
 The interleaved case keeps one tentative winner and places two strong
 definitions on opposite sides of the first COMMON request for their
 names. Stale sizes and a pointer to the wrong winner fail the audit.
+Another member is pulled for an ordinary function, loses two COMDAT
+groups and keeps a third. The function references all three groups
+through relocated pointers and both size widths.
 
 ### Reading and resolving a replacement target
 

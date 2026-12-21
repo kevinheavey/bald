@@ -74,7 +74,7 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
 /-- Choose a translated layout assignment for physical definitions.
 The remaining slot and relocation processing is common to both paths. -/
 def resolve (mode : GlobalValue.Mode) (r : Request) : SelectorFn :=
-  fun j => usingAssignment (GlobalValue.assign mode r j) j
+  fun j => usingAssignment r (GlobalValue.assign mode r j) j
 
 theorem resolves (mode : GlobalValue.Mode) (ready : prepare r = .ok j) (file : Implements j l out)
     (host : InCore r) (small : (catalog j).length ≤ 2^64) : correct (resolve mode r) j l := by
@@ -83,7 +83,7 @@ theorem resolves (mode : GlobalValue.Mode) (ready : prepare r = .ok j) (file : I
     have := host ms archive b member
     omega
   intro a live
-  exact resolvesWith ready file small (GlobalValue.assigned mode ready file fits) live
+  exact resolvesWith ready file small fits (GlobalValue.assigned mode ready file fits) live
 
 variable (mode : GlobalValue.Mode)
 

@@ -215,3 +215,77 @@ def check_interleaved(ref, path, inputs):
         bad.write_bytes(damaged)
         run(ref, "--audit", bad, *inputs, failure="observed bytes")
     return 4
+
+
+def grouped_member():
+    start = assemble("group-start", """
+        .globl _start
+        _start:
+            call dispatch
+            mov %eax, %edi
+            mov $60, %eax
+            syscall
+    """)
+
+    def group(name, value, size):
+        return f"""
+            .section .rodata.{name},"aG",@progbits,{name},comdat
+            .globl {name}
+            {name}: .long {value}
+                    .zero {size - 4}
+            .size {name}, .-{name}
+            .section .data.{name},"awG",@progbits,{name},comdat
+            .globl {name}_ptr
+            {name}_ptr: .quad {name}
+        """
+
+    first = assemble("group-first", group("alpha", 5, 8) + group("beta", 7, 12))
+    # The independent call pulls this member. Both duplicate groups
+    # lose, including their pointers. The third group must survive.
+    member = assemble("group-member", group("alpha", 101, 24) + group("beta", 102, 28) +
+                      group("gamma", 11, 16) + """
+        .text
+        .globl dispatch
+        dispatch:
+            mov alpha_ptr(%rip), %rdx
+            mov (%rdx), %eax
+            mov beta_ptr(%rip), %rdx
+            add (%rdx), %eax
+            mov gamma_ptr(%rip), %rdx
+            add (%rdx), %eax
+            add group_sizes(%rip), %eax
+            add group_sizes+4(%rip), %eax
+            add group_sizes+12(%rip), %eax
+            ret
+        .data
+        .globl group_sizes
+        group_sizes:
+            .long alpha@SIZE
+            .quad beta@SIZE
+            .long gamma@SIZE
+    """)
+    archive = "groups.a"
+    run("ar", "rcs", archive, member)
+    return "group-member", 5 + 7 + 11 + 8 + 12 + 16, [start, first, archive], ["--gc-sections"]
+
+
+def check_grouped_member(ref, path, inputs):
+    table = symbols(path)
+    data = path.read_bytes()
+    sizes = at(data, table["group_sizes"][0])
+    require(struct.unpack_from("<IQI", data, sizes) == (8, 12, 16), (path, "wrong COMDAT sizes"))
+    changes = [(sizes, "<I", 24), (sizes + 4, "<Q", 28)]
+    for name, value in [("alpha", 5), ("beta", 7), ("gamma", 11)]:
+        address = table[name][0]
+        pointer = at(data, table[name + "_ptr"][0])
+        require(struct.unpack_from("<Q", data, pointer)[0] == address and
+                struct.unpack_from("<I", data, at(data, address))[0] == value,
+                (path, name, "wrong COMDAT member"))
+        changes.append((pointer, "<Q", address + 4))
+    for pos, fmt, value in changes:
+        damaged = bytearray(data)
+        struct.pack_into(fmt, damaged, pos, value)
+        bad = Path("bad-group-member")
+        bad.write_bytes(damaged)
+        run(ref, "--audit", bad, *inputs, failure="observed bytes")
+    return len(changes)

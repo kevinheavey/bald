@@ -110,11 +110,11 @@ def resolvesTo (assign : AssignFn) (j : Job) (l : Layout) :=
   ∀ {a k d}, a ∈ sites j.source (oracle j.source.input) → a.key = some k →
     lookup j.source.input k = some d → assign l d = ok (translated l d)
 
-def usingAssignment (assign : AssignFn) : SelectorFn := fun j l g sym weak =>
+def usingAssignment (r : Request) (assign : AssignFn) : SelectorFn := fun j l g sym weak =>
   match sym with
   | none => ok (.resolved nullTarget)
   | some k => do
-    let cs ← Selection.catalog j.source.input
+    let cs ← Selection.catalog r j.source.input
     let chosen ← Interleaved.select (seed g cs.2) k cs.1
     match chosen with
     | .duplicate => ok .duplicate
@@ -125,7 +125,7 @@ def usingAssignment (assign : AssignFn) : SelectorFn := fun j l g sym weak =>
 
 theorem resolvesWith {r : Request} {assign : AssignFn} (ready : prepare r = .ok j)
     (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
-    (assigned : resolvesTo assign j l) : correct (usingAssignment assign) j l := by
+    (host : InMemory r) (assigned : resolvesTo assign j l) : correct (usingAssignment r assign) j l := by
   intro a live g
   cases h : a.key with
   | none =>
@@ -138,7 +138,7 @@ theorem resolvesWith {r : Request} {assign : AssignFn} (ready : prepare r = .ok 
       have count := file.2.resolved.1 k
       simp only [ds,spec,decide_eq_false_iff_not]
       omega
-    rw [usingAssignment,Selection.catalog_ok ready,bind_ok]
+    rw [usingAssignment,Selection.catalog_ok ready host,bind_ok]
     simp only [Interleaved.selected ready file.2.resolved,bind_ok]
     rw [show candidates j.source.input k = ds from rfl,
       show surviving j.source.input = catalog j from rfl,show seed g (catalog j) = p from rfl]

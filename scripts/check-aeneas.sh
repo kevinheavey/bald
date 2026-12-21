@@ -403,6 +403,13 @@ slot_assignment() {
     cp "$src"/GlobalSlot/{TypesExternal,FunsExternal}.lean GlobalSlot/
 }
 
+comdat_mask() {
+    frontend --start-from crate::mark_members --include bald_input_types::SectionId \
+        --include 'bald_input_types::_::index' --dest-file "$PWD/comdat_mask.llbc" \
+        -- --locked -p bald-resolve-comdat --lib --no-default-features
+    extract comdat_mask -impl-namespace -checks -namespace ComdatMask
+}
+
 common_selection() {
     frontend --start-from crate::pack_checked --start-from crate::assign_values --start-from crate::value \
         --include bald_input_types::GlobalId --include 'bald_input_types::_::index' \
@@ -516,9 +523,10 @@ target_check() (
     slot_assignment
     contribution_placement
     common_selection
+    comdat_mask
     local_assignment
     global_assignment
-    cp "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
+    cp "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean "$src"/LinkComdat{Mask,Rows,Select}.lean \
         "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkStorage*.lean "$src"/LinkSelection*.lean "$src"/LinkBatch*.lean .
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
@@ -533,6 +541,7 @@ target_check() (
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
+        ComdatMask LinkComdatMask LinkComdatRows LinkComdatSelect
         LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
         LinkSelectionUpdate LinkSelectionReplay
         CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
