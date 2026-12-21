@@ -343,8 +343,19 @@ distribution. It replays the commands in order and uses
 the same piece addresses and final counter by executing each body
 directly. [script_placement](../verification/LinkReferencePackedProofs.lean)
 reads each requested address, name, alignment and size from the ELF
-directory. Both alternate-layout audits require the requested contribution
-addresses while permitting different file offsets and segment boundaries.
+directory.
+
+For alternate layouts, [audited_placement](../verification/LinkReferenceScriptLoads.lean)
+replays the script with the candidate's header size. Each input must map
+at its requested address with its required alignment and permissions.
+The proof identifies the file offset of each initialized byte and shows
+that each NOBITS byte loads as zero with no backing offset. This uses
+the program headers even when the section directory is absent. The
+producer can choose different file offsets and segment boundaries.
+The [AArch64 and RV64 checks](../verification/link_arch_archive.py)
+exercise both audits on Lean, Bald and LLD images. Changing the alignment
+of an archive member inside a packed output invalidates the script match
+even when the entry address stays the same.
 
 With `--gc-sections`, `KEEP` adds roots after archive and COMDAT
 selection. [keep_root](../verification/LinkReferenceScriptProofs.lean)
