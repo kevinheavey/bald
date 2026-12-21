@@ -288,3 +288,25 @@ fn emit_relocs_cooperative_pic_lists_the_tls_base_imports() {
         assert_eq!(linking_symbols(&bald), expected, "{mode}");
     }
 }
+
+/// A call of another signature that comes before the definition becomes
+/// wasm-ld 23's trap stub, but the definition takes over the symbol table
+/// slot its name got there, so it is listed where the call first named it.
+#[test]
+fn emit_relocs_lists_a_mismatched_definition_where_its_call_named_it() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let caller = wasm_compile_o2(
+        dir,
+        "caller",
+        "int f(long long);\nint first(long long x) { return f(x); }\nint last(int x) { return x - 1; }\n",
+        &[],
+    );
+    let definition = wasm_compile_o2(dir, "definition", "int f(int x) { return x + 7; }\n", &[]);
+    let (reference, bald) =
+        link_both(dir, &["--emit-relocs", "--no-entry", "--export-all"], &[caller, definition]);
+    let expected = linking_symbols(&reference);
+    let position = |name: &str| expected.iter().position(|s| s.ends_with(&format!(" {name}")));
+    assert!(position("f") < position("last"), "{expected:?}");
+    assert_eq!(linking_symbols(&bald), expected);
+}
