@@ -97,7 +97,7 @@ private def frameBase (b : ByteArray) (out : FileInfo) (index : Nat) : ResultOf 
 /-- An incoming relocation can locate a section without a named label,
 or disambiguate repeated locals. Check every deferred label at the
 recovered address. -/
-private def locateParts (j : Job) (b : ByteArray) (out : FileInfo) (ps : List Segment) :
+private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses) (out : FileInfo) (ps : List Segment) :
     ResultOf (Part → ResultOf Nat) := do
   let mut seeds := []
   let mut complete := true
@@ -115,8 +115,21 @@ private def locateParts (j : Job) (b : ByteArray) (out : FileInfo) (ps : List Se
     return addr
   let known := Hints.propagate j b ps j.parts.length seeds
   return fun p => do
-    let some addr ← labelBase j p out (known.lookup p.block.id) | throw "no unambiguous section label"
+    let some addr ← labelBase j p out ((known ++ hints).lookup p.block.id) | throw "no unambiguous section label"
     return addr
+
+/-- Replay the association by output name and virtual address. The
+candidate is free to insert unrelated section directory rows. -/
+def assignmentSection (b : ByteArray) (f : FileInfo) (a : Symbol) (d : Assignment) :
+    ResultOf Unit := do
+  let some owner := d.owner | return ← need (a.sect == shnAbs) "stale absolute assignment"
+  let some row := f.sections[a.sect]? | throw "missing script symbol section"
+  let some names := f.sections[number b 62 2]? | throw "missing section names"
+  need (names.kind == 3 && names.start + names.size ≤ b.size) "invalid section names"
+  let pos := number b 40 8 + 64*a.sect
+  let name ← nameAt b names (number b pos 4)
+  need (a.sect != 0 && row.flags &&& 2 != 0 && name == owner.name &&
+    number b (pos+16) 8 == owner.addr) "wrong script symbol section"
 
 def placeParts (j : Job) (b : ByteArray)
     (resolve : FileInfo → List Segment → ResultOf (Part → ResultOf Nat))
@@ -150,7 +163,8 @@ def placeParts (j : Job) (b : ByteArray)
       s.name == defn.name.bytes && (s.binding != 0 || localized other s))
       | throw "missing absolute assignment"
     need (a.other == other) "assignment visibility mismatch"
-    need (a.sect == shnAbs && (a.binding == 1 || localized other a) &&
+    assignmentSection b f a defn
+    need ((a.binding == 1 || localized other a) && a.kind == 0 &&
       a.value == defn.value && a.size == 0) "stale absolute assignment"
   for a in j.absolute do
     let sym := a.symbol
@@ -187,8 +201,9 @@ def placeParts (j : Job) (b : ByteArray)
 def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Job) (b : ByteArray) :=
   placeParts j b fun f _ => pure fun p => locate j p f
 
-def placementsProvided (j : Job) (b : ByteArray) (names : List (List Nat)) :=
-  placeParts j b (locateParts j b) names
+def placementsProvided (j : Job) (b : ByteArray) (names : List (List Nat))
+    (hints : Hints.Addresses := []) :=
+  placeParts j b (locateParts j b hints) names
 
 def placements (j : Job) (b : ByteArray) := placementsProvided j b []
 

@@ -95,9 +95,11 @@ when checking just the load image. It needs neither output symbols
 nor section headers. The input entry symbol's offset and the executable's
 entry address give the first section base. From there the audit follows
 address-bearing fields, then checks the same load map and all the same
-live bytes as `--audit`. It cannot check published names or locate a
-contribution with no such path. The regular audit never switches to the
-stripped mode on missing or damaged metadata.
+live bytes as `--audit`. A placement script can supply addresses for
+otherwise unreachable contributions, including anonymous data addressed
+through script symbols. The stripped audit cannot check published names.
+The regular audit never switches to stripped mode on missing or damaged
+metadata.
 
 ## Thin archives
 
@@ -424,6 +426,31 @@ insertion. A selector-only body with no matches emits no header.
 Top-level assignments to `.` and output addresses can refer to earlier
 sections.
 
+[Script definitions](../verification/LinkReferenceScriptSymbols.lean)
+can appear at top level or inside an output. For example, code can
+reference all three names below, including the one-past-the-end label.
+
+```ld
+.payload : {
+  begin = .;
+  KEEP(*(.data.values))
+  limit = .;
+}
+count = (limit - begin) / 4;
+```
+
+Assignments run in order. A later assignment replaces an earlier
+binding. Body labels carry the output section index in `.symtab`.
+`ABSOLUTE(.)` captures the same address with `SHN_ABS`. GNU mode
+also treats a bare number inside a body as a section offset. The
+resolver reserves names before lazy archive search, computes values on
+live contributions and repeats selection with the resolved values.
+Both passes must agree on file slots, part IDs and all published values
+and section associations. The [proofs](../verification/LinkReferenceScriptSymbolProofs.lean)
+connect the final bindings to ELF symbol rows and loaded relocation
+fields. The external audit looks up the associated output by name and
+address, allowing the producer to number its sections differently.
+
 Scripts can select custom input names. For instance, `.tables : { *(.lookup*) }`
 can collect read-only lookup tables from a regular object and a library.
 The [input check](../verification/LinkReferenceScriptInputs.lean) uses
@@ -465,8 +492,8 @@ the next group of inputs.
 ```
 
 The [spacing pass](../verification/LinkReferenceSpacing.lean) records
-only distances. A gap in initialized output, including alignment, is
-limited to 1 MiB. NOBITS gaps can be larger and require no file bytes.
+distances and symbol bindings. A gap in initialized output, including
+alignment, is limited to 1 MiB. NOBITS gaps can be larger and require no file bytes.
 The [execution proof](../verification/LinkReferenceScriptProofs.lean)
 projects the entire sequence onto the standalone interpreter's input
 distribution. It replays the commands in order and uses
@@ -505,8 +532,8 @@ only the winner's target. GNU ld and Bald also kept the loser's target
 when both copies matched `KEEP`. The differential test uses one copy,
 and the Lean selection test adds the second.
 
-This subset excludes TLS, frame records, symbol definitions in scripts,
-`DEFINED`, data commands and bodies that move the
+This subset excludes TLS, frame records, forward references in expressions,
+input symbols in expressions, `DEFINED`, data commands and bodies that move the
 counter or test assertions without selecting any live input. COMMON
 allocations appear as synthetic `.bss` inputs.
 

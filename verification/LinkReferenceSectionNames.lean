@@ -74,12 +74,12 @@ structure Binding where
   edge : Edge
   target : Target
 
-def Binding.assignment (x : Binding) : Assignment := ⟨x.edge.name,x.target.value⟩
+def Binding.assignment (x : Binding) : Assignment := ⟨x.edge.name,x.target.value,none⟩
 def Binding.marker (x : Binding) : SectionMarker := ⟨x.edge.name,x.target.bases⟩
 
 def trial (s : Edge) : Binding := ⟨s,0,s.ids.map (·,0)⟩
 
-def dormant (s : Edge) : Assignment := ⟨s.name,0⟩
+def dormant (s : Edge) : Assignment := ⟨s.name,0,none⟩
 
 def supply (r : Request) (ignored : List Edge) (xs : List Binding) : Request :=
   { r with options := { r.options with

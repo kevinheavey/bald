@@ -384,9 +384,29 @@ structure SymbolName where
 def defaultEntry : SymbolName :=
   ⟨"_start".toList.map Char.toNat,by decide,by decide,by decide⟩
 
+/-- A section-relative assignment has a zero-based output index in the
+reference image. Other producers can use different section numbers. -/
+structure AssignmentOwner where
+  index : Nat
+  name : List Nat
+  addr : Nat
+  deriving DecidableEq
+
 structure Assignment where
   name : SymbolName
   value : Nat
+  owner : Option AssignmentOwner := none
+
+def Assignment.index (a : Assignment) :=
+  match a.owner with
+  | some o => o.index + 1
+  | none => shnAbs
+
+theorem Assignment.nonzero (a : Assignment) : a.index ≠ 0 := by
+  unfold index
+  split
+  · exact Nat.succ_ne_zero _
+  · decide
 
 def Assignment.defn (a : Assignment) : Defn :=
   ⟨key a.name.bytes,0,a.value,false,0,0,none⟩
@@ -405,6 +425,9 @@ structure LinkOptions where
   script : Option String := none
   markers : List SectionMarker := []
 
+def LinkOptions.assignmentIndex (opt : LinkOptions) (k : Nat) :=
+  ((opt.definitions.find? fun a => a.defn.key == k).map Assignment.index).getD shnAbs
+
 def LinkOptions.marked (opt : LinkOptions) (name : List Nat) :=
   opt.markers.any fun m => m.name.bytes == name
 
@@ -415,7 +438,7 @@ def LinkOptions.hints (opt : LinkOptions) := (opt.markers.flatMap SectionMarker.
 
 def LinkOptions.legacy (setting : Option Nat) : LinkOptions :=
   let name : SymbolName := ⟨"setting".toList.map Char.toNat,by decide,by decide,by decide⟩
-  { definitions := setting.toList.map fun v => ⟨name,v⟩ }
+  { definitions := setting.toList.map fun v => ⟨name,v,none⟩ }
 
 /-- Model assignments and required names before archive extraction.
 The history checker has its own fixed input profile and file numbering. -/

@@ -12,6 +12,7 @@ open LinkObjects Relr.Dynamic
 structure Plan (ps : List Part) where
   groups : List Group
   perm : (groups.flatMap Group.parts).Perm ps
+  symbols : ScriptLayout.Bindings
 
 namespace ScriptLayout
 
@@ -41,9 +42,8 @@ def select (ps : List Part) : List Script.Action → Option (Selection ps)
         List.filterMap_some,List.append_assoc]
       exact (sort.append rest.perm).trans (List.filter_append_perm ..)⟩
   | .assign n t :: acts => do
-    guard (n == ".")
     let rest ← select ps acts
-    return ⟨.move t :: rest.events,rest.left,rest.perm⟩
+    return ⟨.assign n t :: rest.events,rest.left,rest.perm⟩
   | .check t :: acts => do
     let rest ← select ps acts
     return ⟨.check t :: rest.events,rest.left,rest.perm⟩
@@ -51,17 +51,16 @@ def select (ps : List Part) : List Script.Action → Option (Selection ps)
 
 def walk (e : Script.Env) (ps : List Part) :
     List Script.Command → Option (Plan ps)
-  | [] => if h : ps = [] then some ⟨[],by rw [h]; exact .refl _⟩ else none
+  | [] => if h : ps = [] then some ⟨[],by rw [h]; exact .refl _,e.symbols⟩ else none
   | c::cs => do
     if let some t := c.assignment then
-      guard (c.name == ".")
       return ← walk (← Script.assign e c.name t) ps cs
     let selected ← select ps c.body
     match h : inputs selected.events with
     | [] =>
       guard selected.events.isEmpty
       let rest ← walk e selected.left cs
-      return ⟨rest.groups,rest.perm.trans (by simpa [h] using selected.perm)⟩
+      return ⟨rest.groups,rest.perm.trans (by simpa [h] using selected.perm),rest.symbols⟩
     | p::tail =>
       if compatible : ∀ q ∈ tail, alike p q then
         let name := c.name.toList.map Char.toNat
@@ -73,12 +72,12 @@ def walk (e : Script.Env) (ps : List Part) :
           let sec : Script.Section := ⟨addr,addr,0,g.align⟩
           let body := {e with dot := addr, body := some c.name, sections := (c.name,sec)::e.sections}
           let ds ← schedule g.zero body addr selected.events
-          let stop := finish addr g.parts ds
+          let stop := finish addr g.parts ds.padding
           guard (stop < 2^47)
-          let next := {e with dot := stop, sections := (c.name,{sec with size := stop-addr})::e.sections}
+          let next := {e with dot := stop, symbols := ds.symbols, sections := (c.name,{sec with size := stop-addr})::e.sections}
           let rest ← walk next selected.left cs
-          return ⟨{g with requested := some addr,padding := ds} :: rest.groups,by
-            exact (rest.perm.append_left (p::tail)).trans (by rw [← h]; exact selected.perm)⟩
+          return ⟨{g with requested := some addr,padding := ds.padding} :: rest.groups,by
+            exact (rest.perm.append_left (p::tail)).trans (by rw [← h]; exact selected.perm),rest.symbols⟩
         else none
       else none
 
@@ -104,7 +103,7 @@ def solve (src : String) (ps : List Part) (cmds : List Script.Command) : Option 
     (List.range' 1 maxRuns).findSome? (trial ps cmds)
   else walk {lld := false} ps cmds
 
-/-- The static front end does not maintain script-defined symbols. -/
+/-- Object definitions are not yet available to DEFINED. -/
 def supportedExpr (t : Script.Tree) := !(t.render.contains "DEFINED")
 
 def supportedAction : Script.Action → Bool
@@ -133,13 +132,13 @@ end ScriptLayout
 
 def proposed (j : Job) : Option (Plan j.parts) :=
   match j.options.script with
-  | none => some ⟨ordinary j.parts,ordinary_perm _⟩
+  | none => some ⟨ordinary j.parts,ordinary_perm _,[]⟩
   | some src => ScriptLayout.plan src j.parts
 
 /-- Total for the layout API. An invalid script fails input preparation. -/
 def design (j : Job) : Plan j.parts :=
   match proposed j with
   | some p => p
-  | none => ⟨ordinary j.parts,ordinary_perm _⟩
+  | none => ⟨ordinary j.parts,ordinary_perm _,[]⟩
 
 end LinkReference.Packing

@@ -7,22 +7,22 @@ open LinkObjects Relr.Dynamic
 
 /-- Emit a piece at the location counter after rounding. An assignment
 changes only the environment. Assertions observe the counter in place. -/
-def interpret (e : Script.Env) : List Event → Option (List Piece × Nat)
-  | [] => some ([],e.dot)
+def interpret (e : Script.Env) : List Event → Option (List Piece × Nat × Bindings)
+  | [] => some ([],e.dot,e.symbols)
   | .emit p :: es => do
     let addr := start p e.dot
-    let (ps,stop) ← interpret {e with dot := addr+p.size} es
-    return (⟨p,addr⟩::ps,stop)
-  | .move t :: es => do interpret (← Script.assign e "." t) es
+    let (ps,stop,syms) ← interpret {e with dot := addr+p.size} es
+    return (⟨p,addr⟩::ps,stop,syms)
+  | .assign name t :: es => do interpret (← Script.assign e name t) es
   | .check t :: es => do
     let v ← Script.eval e t
     guard (v.n != 0)
     interpret e es
 
-theorem scheduled {zero : Bool} {e : Script.Env} {n : Nat} {es : List Event} {ds : List Nat}
+theorem scheduled {zero : Bool} {e : Script.Env} {n : Nat} {es : List Event} {ds : Schedule}
     (before : n ≤ e.dot) (fit : e.dot < Relr.Dynamic.Place.bound)
     (ok : schedule zero e n es = some ds) :
-    interpret e es = some (place n (inputs es) ds, finish n (inputs es) ds) := by
+    interpret e es = some (place n (inputs es) ds.padding, finish n (inputs es) ds.padding,ds.symbols) := by
   induction es generalizing e n ds with
   | nil =>
     rw [schedule] at ok
@@ -40,7 +40,7 @@ theorem scheduled {zero : Bool} {e : Script.Env} {n : Nat} {es : List Event} {ds
       have bound := of_decide_eq_true next.2
       have rest := ih (Nat.le_refl _) (Nat.lt_trans bound (by decide : 2^47 < Relr.Dynamic.Place.bound)) pass
       simp [interpret,rest,inputs,Event.part,place,finish,Nat.add_sub_of_le before]
-    | move t =>
+    | assign name t =>
       rw [schedule] at ok
       obtain ⟨next,advance,ok⟩ := Script.bind_ok.mp ok
       obtain ⟨le,bound⟩ := Script.moved advance fit

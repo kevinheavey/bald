@@ -127,7 +127,8 @@ def Request.members (r : Request) : ResultOf (List ByteArray) :=
   archiveGroup r.regular.length r.archives
 
 private def decode (r : Request) : ResultOf Job := do
-  need (r.options.definitions.all fun a => a.value < 2^64) "assignment outside ELF64"
+  need (r.options.definitions.all fun a =>
+    a.value < 2^64 && a.index == r.options.assignmentIndex a.defn.key) "invalid assignment"
   let members ← r.members
   let rs := Packing.ScriptLayout.rules r.options
   for b in r.regular ++ members do inspect b rs
@@ -148,6 +149,15 @@ theorem supported {r : Request} {j : Job} (ok : prepare r = .ok j) : Supported j
     · cases ok
       assumption
     · contradiction
+
+theorem assignment_index {r : Request} {j : Job} (ok : prepare r = .ok j) {a : Assignment}
+    (h : a ∈ r.options.definitions) : a.index = r.options.assignmentIndex a.defn.key := by
+  obtain ⟨job,parsed,_⟩ := bind_read ok
+  obtain ⟨_,checked,_⟩ := bind_read parsed
+  unfold need at checked
+  split at checked <;> try contradiction
+  rename_i pass
+  exact eq_of_beq ((Bool.and_eq_true ..).mp (List.all_eq_true.mp pass a h)).2
 
 theorem prepared_inputs {r : Request} {j : Job} (ok : prepare r = .ok j) :
     ∃ ms, r.members = .ok ms ∧ parseWith r.regular ms r.gc r.options .reference = .ok j := by

@@ -11,14 +11,16 @@ set_option maxHeartbeats 1200000
 
 variable {r : Request} {j : Job} {out : ByteArray}
 
-def SectionOf (j : Job) (id number : Nat) :=
-  (id ∈ j.absoluteIds ∧ number = shnAbs) ∨
+/-- Assignment values use the zero relocation base. Their ELF section
+association is determined independently, by the winning name. -/
+def SectionOf (j : Job) (id number k : Nat) :=
+  (id ∈ j.absoluteIds ∧ number = if id = 0 then j.options.assignmentIndex k else shnAbs) ∨
     ∃ s ∈ slots j, s.part.block.id = id ∧ number = s.index + 1
 
 def Details (j : Job) (d : Defn) (sym : Objects.Symbol) :=
   sym.value = target (layout j) d ∧ sym.size = d.size ∧
     (sym.binding == 2) = d.weak ∧ sym.kind ≤ 2 ∧ sym.sect ≠ 0 ∧
-    sym.kind = d.kind ∧ (sym.binding = 1 ∨ sym.binding = 2) ∧ SectionOf j d.sectionId sym.sect
+    sym.kind = d.kind ∧ (sym.binding = 1 ∨ sym.binding = 2) ∧ SectionOf j d.sectionId sym.sect d.key
 
 def Published (j : Job) (sym : Objects.Symbol) :=
   ∃ d, lookup j.source.input (key sym.name) = some d ∧
@@ -60,7 +62,7 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
     split at eq <;> try contradiction
     cases eq
     change c.symbol.binding ≠ 0 at global
-    obtain ⟨⟨ms,archive,idx,b,f,i,slot,read,row,_,_,defn⟩,win,addr,size⟩ := absolute_target ok model mem
+    obtain ⟨⟨ms,archive,idx,b,f,i,slot,read,row,abs,_,defn⟩,win,addr,size⟩ := absolute_target ok model mem
     obtain ⟨_,loaded,_,_,_,_,files⟩ := input_declarations ok
     rw [archive] at loaded
     cases loaded
@@ -69,7 +71,7 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
     cases parsed
     have ordinary := (decl.bounds i c.symbol row).1.resolve_left global
     refine ⟨c.defn,?_,addr.symm,size.symm,?_,ordinary.2,by change shnAbs ≠ 0; decide,
-      ?_,ordinary.1.1,.inl ⟨?_,rfl⟩⟩
+      ?_,ordinary.1.1,.inl ⟨?_,?_⟩⟩
     · have nm : c.defn.key = key c.symbol.name := by rw [defn]; simp [fromSymbol,global]
       rw [nm] at win
       exact win
@@ -77,16 +79,24 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
     · rw [defn]; rfl
     · rw [Job.absoluteIds,List.mem_eraseDups]
       exact List.mem_append_right _ (List.mem_map_of_mem mem)
+    · have nz : c.defn.sectionId ≠ 0 := by
+        rw [defn]
+        simp only [fromSymbol,abs,shnAbs]
+        omega
+      rw [ite_eq_right nz]
+      rfl
   obtain ⟨v,assigned,rfl⟩ := List.mem_map.mp assign
   have zero := assignment_base assigned
   rw [options_eq ok] at assigned
   refine ⟨_,assignment_wins ok assigned,?_,rfl,by change (16 / 16 == (2:Nat)) = false; decide,
-    ?_,by change shnAbs ≠ 0; decide,by change (16:Nat) % 16 = 0; decide,
-    .inl (by change (16:Nat) / 16 = 1; decide),.inl ⟨zero,rfl⟩⟩
+    ?_,v.nonzero,by change (16:Nat) % 16 = 0; decide,
+    .inl (by change (16:Nat) / 16 = 1; decide),.inl ⟨zero,?_⟩⟩
   · change v.value = (atId (layout j) 0).address + v.value
     rw [model.1.2.1.1 _ zero,Nat.zero_add]
   · change (16:Nat) % 16 ≤ 2
     decide
+  · rw [options_eq ok]
+    exact assignment_index ok assigned
 
 theorem label_other {s : Symbol} (m : s ∈ labels j) : s.other = j.other s.name s.info := by
   rcases List.mem_append.mp m with m | assign

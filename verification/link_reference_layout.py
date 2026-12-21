@@ -7,6 +7,7 @@ import struct
 import tempfile
 
 from link_reference_cursors import check_cursors
+from link_reference_script_symbols import check_symbols
 from link_reference import (
     assemble, at, check_gaps, execute, named_sections, require, run, symbol_table, symbols,
 )
@@ -496,7 +497,7 @@ def check_counter(ref, linkers, files):
         source.replace(". = . + 8", ". = . - 1"),
         SCRIPT.replace("*(.data)", ". = . + 64M; *(.data)"),
         source.replace(". = . + 16", ". = . + 64M"),
-        source.replace(". = . + 8", "here = ."),
+        source.replace(". = . + 8", "here = missing"),
         source.replace("*(.text.*)", "*(.text.*) ASSERT(DEFINED(get), \"defined\");"),
         source.replace(".boot :", ".empty : { . = . + 1; } .boot :"),
     ]:
@@ -684,6 +685,7 @@ def check(ref, bald):
     check_keep(ref, linkers, files)
     check_kept_table(ref, linkers)
     extra = check_selectors(ref, gnu, files)
+    extra += check_symbols(ref, linkers, gnu)
     check_counter(ref, linkers, files)
     check_headers(ref, linkers, gnu, files)
     check_mixed_alignment(ref)
@@ -739,7 +741,7 @@ def check(ref, bald):
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
     print(f"Packed layout: default, scripted, custom, GC and many-input links, {7*len(linkers)+extra} external links, "
-          f"{22 + cursor_mutations} image mutations, padding, sparse BSS, separate cursors and script controls passed")
+          f"{26 + cursor_mutations} image mutations, padding, sparse BSS, separate cursors and script controls passed")
 
 
 def main():

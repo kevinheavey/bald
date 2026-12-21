@@ -6,6 +6,7 @@ import LinkReferencePadding
 import LinkReferenceCoalescing
 import LinkReferenceScriptLoads
 import LinkReferenceAArch64AddressProofs
+import LinkReferenceScriptSymbolProofs
 import LinkReferenceAArch64Veneers
 import LinkReferenceArchArchiveProofs
 import LinkReferenceArchFrameProofs
@@ -80,6 +81,7 @@ run_cmd do
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
       ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,
       ``output_groups, ``slot_section, ``layout_exact, ``separated, ``slot_span, ``file_exact,
+      ``ScriptSymbols.resolved, ``ScriptSymbols.evaluated, ``ScriptSymbols.published, ``ScriptSymbols.relocated,
       ``Packing.ScriptLayout.selected, ``Packing.ScriptLayout.planned, ``Packing.ScriptLayout.scripted,
       ``Packing.ScriptLayout.replayed, ``Packing.ScriptLayout.positions, ``Packing.ScriptLayout.named_iff,
       ``Packing.ScriptLayout.solved, ``Packing.ScriptLayout.read_header_size,

@@ -4,6 +4,7 @@ import LinkReferenceEmptyAudit
 import LinkReferenceRuntimeImage
 import LinkReferenceStripped
 import LinkReferenceSequence
+import LinkReferenceScriptSymbols
 
 /-! Small Linux front end. Only the IO boundary handles filenames.
 The checks read the same input snapshots as the producer. -/
@@ -37,7 +38,7 @@ private def numberArg (s : String) : ResultOf Nat := do
 
 private def definition (raw : String) : ResultOf Assignment := do
   let [name,value] := raw.splitOn "=" | throw usage
-  return ⟨← symbol name,← numberArg value⟩
+  return ⟨← symbol name,← numberArg value,none⟩
 
 private inductive Argument where
   | file (path : String) (whole : Bool)
@@ -169,7 +170,7 @@ private def needsRuntime : Bundle → Bool
 private inductive Mode where
   | ordinary | runtime | merge
 
-private def readRequest (args : List String) : IO ((Request × Mode) ⊕ Arch.InputPlan) := do
+private def readRequest (args : List String) (external : Option Nat) : IO ((Request × Mode) ⊕ Arch.InputPlan) := do
   let a ← IO.ofExcept (parse {} args)
   let script ← a.scriptPath.mapM IO.FS.readFile
   let opt := { a.options with
@@ -189,16 +190,20 @@ private def readRequest (args : List String) : IO ((Request × Mode) ⊕ Arch.In
     if let some arch := arch then
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
       if a.mergeConstants then throw (IO.userError "--merge-constants requires x86-64")
-      let objects ← IO.ofExcept (Arch.lower arch opt [] stages)
-      let arch ← if arch.machine == 243 then
-        IO.ofExcept (RiscV.choose objects (a.relax.getD true) (a.gp.getD false))
-      else if a.gp.isSome then throw (IO.userError "gp relaxation requires RISC-V")
-      else pure arch
-      return .inr (← IO.ofExcept (Arch.prepare arch objects a.gc opt))
+      let build := fun opt => do
+        let objects ← Arch.lower arch opt [] stages
+        let arch ← if arch.machine == 243 then
+          RiscV.choose objects (a.relax.getD true) (a.gp.getD false)
+        else if a.gp.isSome then throw "gp relaxation requires RISC-V"
+        else pure arch
+        Arch.prepare arch objects a.gc opt
+      return .inr (← IO.ofExcept (ScriptSymbols.resolve opt external build (fun p => pure p.job)))
   if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require AArch64 or RISC-V")
   let runtime := a.runtime || inputs.any needsRuntime
   let profile := if runtime then ReadMode.runtime else .reference
-  let r ← IO.ofExcept (Sequence.lower opt a.gc [] stages profile)
+  let lower := fun opt => Sequence.lower opt a.gc [] stages profile
+  let r ← IO.ofExcept (if runtime then lower opt else ScriptSymbols.resolve opt external lower
+    (fun r => Boundaries.Plan.job <$> Boundaries.resolve r))
   if runtime || Runtime.needsCompaction r then
     if a.mergeConstants then throw (IO.userError "--merge-constants requires ordinary static inputs")
     return .inl (r,.runtime)
@@ -207,7 +212,8 @@ private def readRequest (args : List String) : IO ((Request × Mode) ⊕ Arch.In
 def main (args : List String) : IO Unit := do
   let mode :: name :: tail := args | throw (IO.userError usage)
   unless ["-o","--check","--audit","--audit-stripped"].contains mode do throw (IO.userError usage)
-  let request ← readRequest tail
+  let candidate ← if mode.startsWith "--audit" then some <$> IO.FS.readBinFile name else pure none
+  let request ← readRequest tail (candidate.map Packing.ScriptLayout.tableSize)
   match mode with
   | "-o" =>
     let b ← match request with
@@ -226,12 +232,13 @@ def main (args : List String) : IO Unit := do
     unless verify (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the reference layout")
   | _ =>
+    let some b := candidate | throw (IO.userError usage)
     let stripped := mode == "--audit-stripped"
     match request with
     | .inl (r,profile) =>
       if let .runtime := profile then throw (IO.userError "runtime images require --check")
-      let _ ← IO.ofExcept (EmptyArrays.audit r (← IO.FS.readBinFile name) stripped)
+      let _ ← IO.ofExcept (EmptyArrays.audit r b stripped)
       pure ()
     | .inr p =>
-      let _ ← IO.ofExcept (Arch.audit p (← IO.FS.readBinFile name) stripped)
+      let _ ← IO.ofExcept (Arch.audit p b stripped)
       pure ()

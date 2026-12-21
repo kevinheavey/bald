@@ -51,7 +51,7 @@ theorem audited_placement (ok : Mapping j l b machine) {src : String}
     ∃ cs, ∃ out : Plan j.parts, Script.script src = some cs ∧
       replay src j.parts (tableSize b) = some out ∧
       Execution (initial src (tableSize b)) j.parts (Script.expand false cs (j.parts.map input))
-        out.groups ∧
+        out.groups out.symbols ∧
       ∀ g ∈ out.groups, ∃ a, g.requested = some a ∧
         ∀ x ∈ place a g.parts g.padding, MappedPiece l b x := by
   have atScript := ok.2.1.2.2.2 src source

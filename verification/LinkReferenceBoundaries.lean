@@ -64,7 +64,7 @@ def missing (r : Request) (i : Input) (parts : List Part) :=
     let k := key s.name.bytes
     refs.any (fun r => r.key == k) && (lookup i k).isNone
 
-def assignment (ps : List Program) (s : Symbol) : Assignment := ⟨s.name,value ps s.kind⟩
+def assignment (ps : List Program) (s : Symbol) : Assignment := ⟨s.name,value ps s.kind,none⟩
 
 def supply (r : Request) (xs : List Symbol) (ps : List Program) : Request :=
   { r with options := { r.options with
@@ -116,7 +116,7 @@ def locate (p : Plan) (b : ByteArray) (stripped : Bool) : ResultOf LinkPlan.Layo
     | some l => pure l
     | none => throw "cannot locate every contribution from the entry point"
   else placementsProvided p.job b
-    (p.supplied.map (·.name.bytes) ++ p.job.options.markers.map (·.name.bytes))
+    (p.supplied.map (·.name.bytes) ++ p.job.options.markers.map (·.name.bytes)) (Stripped.scripted p.job b)
 
 /-- Recover addresses before choosing the byte and layout contract.
 Both paths check the program header extent before traversing it. -/

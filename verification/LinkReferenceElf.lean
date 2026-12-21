@@ -77,7 +77,7 @@ def absolutes (j : Job) : List Symbol :=
     else some (label j a.symbol.name a.symbol.info shnAbs a.symbol.value a.symbol.size)
 
 def assignedLabel (j : Job) (a : Assignment) : Symbol :=
-  label j a.name.bytes 16 shnAbs a.value 0
+  label j a.name.bytes 16 a.index a.value 0
 
 @[inline] def labels (j : Job) : List Symbol :=
   sectionLabels j ++ absolutes j ++ j.options.definitions.map (assignedLabel j)
