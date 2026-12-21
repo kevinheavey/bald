@@ -422,6 +422,7 @@ class History:
         self.work = work
         (work / "ld.lld").symlink_to(linker)
         self.out = work / "out"
+        self.incremental_layout = True
         self.stats = Counter()
         self.last = None
         entry(work)
@@ -438,6 +439,8 @@ class History:
         command = [self.program(warm), "--no-fork", "--threads=1", "--stats", "-static", "--eh-frame-hdr",
                    "--incremental" if warm else "--no-incremental", "--build-id=none",
                    "-e", "_start", "-o", output, "entry.o", "caller0.o", "caller1.o", *args]
+        if warm and not self.incremental_layout:
+            command.remove("--incremental")
         return subprocess.run(command, env=env, cwd=self.work, capture_output=True, text=True, timeout=30)
 
     def step(self, label, value, args=("left.o", "right.o"), *, routes=(), move=False, **options):

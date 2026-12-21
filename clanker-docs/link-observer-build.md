@@ -20,9 +20,9 @@ type so the observer can inspect a constant assignment. No production
 file is edited.
 
 [The insertions](../verification/link_observe.py) require a unique source
-anchor at every observation point. Fourteen controls remove or duplicate
-one anchor in each of the driver, runtime, relink, outcome, patch and two
-archive crates. Calls keep their original operands. Result observers
+anchor at every observation point. Sixteen controls remove or duplicate
+one anchor in each of the driver, runtime, relink, outcome, input patch,
+output patch and two archive crates. Calls keep their original operands. Result observers
 borrow values through `inspect`, `inspect_err` or a shared reference before
 the caller consumes them. Input records go to temporary files and
 `BALD_OBS` lines on standard error.
@@ -38,6 +38,7 @@ the caller consumes them. Input records go to temporary files and
 | `bald-elf-replace-moves` | [Requests, readers, charges and adoption rounds](link-rounds.md) |
 | `bald-elf-replace-plan` | [Unpinned allocation requests, cursor state and results](link-rooms.md), [pins and ICF decisions](link-ownership.md) |
 | `bald-elf-replace-relink` and `bald-elf-replace-again` | [Mapped write requests and pre-store files](link-rollback.md#real-replacement-queues) |
+| `bald-input-cache-patch` | [Output comparison](../verification/link_decision_capture.py) operands and decision for every placed test section |
 | `bald-output-patch` | [Validated in-place operations](../verification/link_patch_capture.py) and file bytes before the first write |
 | `bald-elf-replace-spans` | Ordered free rooms and cached misses for the requested kinds |
 
@@ -141,6 +142,36 @@ refusal requires a matching Lean resolution failure and leaves the last
 publication intact. These are implications of successful replay of
 the observations. Capture fidelity, the choice of operations by Rust
 and the native commit itself still require separate justification.
+
+## Choosing what to copy
+
+The ordinary cache can compare a section with the preceding output.
+The incremental layout instead saves section hashes and extra
+relocation snapshots. [The command parser](../verification/LinkConfig.lean)
+distinguishes the two exact argument lists, and the
+[placement reader](../verification/LinkPlacement.lean) requires the
+corresponding cache mode and table geometry.
+
+For equal-size sections without relaxation, [the decision proof](../verification/LinkPatchDecision.lean)
+starts with **all** the comparison inputs, including sections that
+generated no operation. It skips matching sections. For non-executable
+data with multiple relocation windows it keeps only changed gaps up
+to eight. At nine it discards that partial list and copies around all
+windows. With disjoint contributions, either strategy produces the
+same complete file as copying every gap, for arbitrary prior bytes.
+The [checker](../verification/LinkPatchCompared.lean) compares every
+decision with the pre-validation trace and every selected range and
+byte with the validated writer. [Publication](../verification/LinkPatchEvidence.lean)
+connects both programs to the actual physical fields. The fresh link
+still checks whether the old bytes inside the holes are valid.
+
+[The native test](../verification/link_decision_history.py) checks six
+ordinary cache patches after a cold link. It found 24 comparisons,
+including executable data, a suffix-only change, eight selected runs
+and both nine and ten changes. It checked 84 complete live sections
+at the Bald and fresh Lean placements. Negative controls change a
+comparison operand, forge a skipped section, drop a verdict, keep
+a ninth change on the bounded path or switch the cache layout flag.
 
 ## Both relocation writers at each edit
 
