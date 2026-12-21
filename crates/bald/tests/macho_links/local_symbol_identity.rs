@@ -26,6 +26,45 @@ fn local_symbol_name_does_not_reach_another_objects_global() {
 }
 
 #[test]
+fn local_function_call_does_not_take_a_same_named_weak_globals_stub() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let (call, ret) = if arch == "arm64" { ("bl", "ret") } else { ("callq", "retq") };
+        let body = |value| {
+            if arch == "arm64" { format!("mov w0, #{value}\n{ret}") } else { format!("movl ${value}, %eax\n{ret}") }
+        };
+        let local = t.cc(
+            arch,
+            &format!(
+                ".text\n_helper:\n{}\n.globl _a_call\n_a_call:\n{call} _helper\n{ret}\n.subsections_via_symbols\n",
+                body(1)
+            ),
+        );
+        let weak = t.cc(
+            arch,
+            &format!(
+                ".text\n.globl _helper\n.weak_definition _helper\n_helper:\n{}\n.globl _b_call\n_b_call:\n{call} _helper\n{ret}\n.subsections_via_symbols\n",
+                body(2)
+            ),
+        );
+        for reference in [true, false] {
+            let image = Image::read(&t.link(arch, &[&local, &weak], &[], reference, false));
+            let site = image.value("_a_call");
+            let destination = if arch == "arm64" {
+                let offset = ((image.u32(site) << 6) as i32 >> 4) as i64;
+                site.wrapping_add_signed(offset)
+            } else {
+                let offset = image.u32(site + 1) as i32 as i64;
+                (site + 5).wrapping_add_signed(offset)
+            };
+            let first = image.bytes(destination, 4).to_vec();
+            let expected: &[u8] = if arch == "arm64" { &0x5280_0020u32.to_le_bytes() } else { &[0xb8, 1, 0, 0] };
+            assert_eq!(first, expected, "{arch} reference={reference}: _a_call reaches {destination:#x}");
+        }
+    }
+}
+
+#[test]
 fn private_common_can_be_dead_stripped_from_a_dylib() {
     let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
