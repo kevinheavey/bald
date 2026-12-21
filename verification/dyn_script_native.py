@@ -93,7 +93,7 @@ _start:
   .text {address} + {bump} * 4096 : {{
     start = .; KEEP({"in*.o" if bump else "*"}(.text)) end = .;
     ASSERT(end > start, "missing text");
-    delta = end - start; scaled = 5;
+    delta = end - start; scaled = 2; scaled += 3;
     shifted = . + 6 * 8;
     stored = ABSOLUTE(.); endabs = ABSOLUTE(end);
     more = end + 11; eq = 5 > 3;
@@ -109,7 +109,7 @@ _start:
   }}{rom}
   .data ALIGN({data_at} + (SIZEOF(.text) > 9 ? 7 : 2), 64) : {{
     KEEP(*(.data))
-    . = . + {3+i};
+    . += {3+i};
     LONG(0x98abcd) QUAD({value})
     cross = ADDR(.text) + 8;
     crossdelta = . - start;

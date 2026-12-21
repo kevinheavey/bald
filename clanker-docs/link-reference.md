@@ -852,6 +852,15 @@ reference all three names below, including the one-past-the-end label.
 count = (limit - begin) / 4;
 ```
 
+A compound assignment can change either a symbol or the location
+counter. For example, `. += 3 * 4;` reserves twelve bytes. The
+[same rule](../verification/DynScriptAssign.lean) handles `-=`,
+`*=`, `/=`, `<<=`, `>>=`, `&=`, `|=` and `^=`. The `compound` proof
+evaluates the right operand as a whole and uses the binding in scope
+before the assignment. The [test](../verification/link_reference_assignments.py)
+checks that a reference in machine code and a generated word both
+use the final value.
+
 Assignments run in order. A later assignment replaces an earlier
 binding. A single assignment can also supply a forward reference.
 Body labels carry the output section index in `.symtab`.

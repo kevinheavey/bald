@@ -100,7 +100,7 @@ def layoutTokens (src : String) : Option Words := do
       depth := depth+1
     | [")"] => depth := depth-1
     | _ =>
-      if depth == 0 && part.any (fun t => ["=","+=","-=","*=","/=","&=","|="].contains t) then
+      if depth == 0 && part.any assignmentToken then
         assignment := true
       if braces ≥ 2 && !assignment && !(depth > 0 && expressionCall) then
         out := out.push (String.join part)

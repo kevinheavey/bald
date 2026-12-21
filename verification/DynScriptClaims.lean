@@ -132,15 +132,14 @@ theorem wellformed {k : Nat} {ts : Words} {cs : List Command}
       exact List.forall_mem_cons.mpr ⟨Or.inr rfl,ih h⟩
     · rename_i e
       cases Nat.succ.inj e
-      simp only [bind_ok,Option.pure_def,Option.some.injEq] at ok
-      obtain ⟨_,_,_,_,_,h,rfl⟩ := ok
-      exact List.forall_mem_cons.mpr ⟨Or.inr rfl,ih h⟩
-    · rename_i e
-      cases Nat.succ.inj e
+      dsimp only at ok
+      split at ok
+      · simp only [bind_ok,Option.pure_def,Option.some.injEq] at ok
+        obtain ⟨_,_,_,_,_,h,rfl⟩ := ok
+        exact List.forall_mem_cons.mpr ⟨Or.inr rfl,ih h⟩
       obtain ⟨_,_,ok⟩ := bind_ok.mp ok
       split at ok
-      · dsimp only at ok
-        obtain ⟨⟨_,_⟩,_,ok⟩ := bind_ok.mp ok
+      · obtain ⟨⟨_,_⟩,_,ok⟩ := bind_ok.mp ok
         obtain ⟨_,_,ok⟩ := bind_ok.mp ok
         obtain ⟨_,_,ok⟩ := bind_ok.mp ok
         obtain ⟨_,_,ok⟩ := bind_ok.mp ok

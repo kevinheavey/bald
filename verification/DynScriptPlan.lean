@@ -1,5 +1,6 @@
 import IndexedList
 import DynScriptLoad
+import DynScriptAssign
 import DynScriptDiscard
 import DynScriptSelectors
 
@@ -33,15 +34,16 @@ def items : Nat → Words → Option (List Action)
   | k+1, "ASSERT"::"("::ts => do
     let p ← argument ts
     return .check (← condition p.left) :: (← items k p.right)
-  | k+1, name::"="::ts => do
-    let p ← splitOn ts ";"
-    return .assign name (← expression p.left) :: (← items k p.right)
   | k+1, name::"("::ts => do
     if let some n := storeWidth name then
       let p ← argument ts
       return .bytes n (← expression p.left) :: (← items k p.right)
     let (s,rest) ← inputSpec (name::"("::ts)
     return .select s :: (← items k rest)
+  | k+1, name::op::ts => do
+    guard (assignmentToken op)
+    let p ← splitOn ts ";"
+    return .assign name (assignmentValue name op (← expression p.left)) :: (← items k p.right)
   | _,_ => none
 
 def outputAddress (rev : Words) : Option (Bool × Option Tree) := do
@@ -59,11 +61,12 @@ def commands : Nat → Words → Option (List Command)
     let p ← argument ts
     let x ← condition p.left
     return {name := "",assignment := some x} :: (← commands k p.right)
-  | k+1, name::"="::ts => do
-    let p ← splitOn ts ";"
-    let x ← expression p.left
-    return {name := name,assignment := some x} :: (← commands k p.right)
   | k+1, name::ts => do
+    let op := ts.headD ""
+    if assignmentToken op then
+      let p ← splitOn ts.tail ";"
+      let x := assignmentValue name op (← expression p.left)
+      return {name := name,assignment := some x} :: (← commands k p.right)
     let p ← splitOn ts "{"
     let some (rev,load) := loadPrefix p.left | none
     let (nobits,addr) ← outputAddress rev
@@ -93,7 +96,7 @@ def assign (e : Env) (name : String) (t : Tree) : Option Env := do
   if name == "." then
     guard (e.dot ≤ v.1 && v.1 < bound)
     return {e with dot := v.1}
-  else return {e with symbols := (name,v)::e.symbols}
+  else return {e with symbols := (name,v)::without name e.symbols}
 
 /-- A top-level ASSERT occupies an assignment position without
 introducing a name. Input identifiers are always nonempty. -/
@@ -123,6 +126,7 @@ theorem binding {e f : Env} {n : String} (ne : n ≠ ".") {t : Tree}
   refine ⟨rfl,v,hit,by simp,?_⟩
   intro m hm
   rw [List.lookup_cons,show (m == n) = false by simp [hm]]
+  exact lookup_without _ hm
 
 def material (objs : List ByteArray) (x : Merge.Input) : Option (List Nat) := do
   let obj ← objs[x.file]?

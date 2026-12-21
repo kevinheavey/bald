@@ -68,6 +68,9 @@ that checks the final placement against its own definitions.
   It adds KEEP matches to the roots, executes the script over exactly the
   reachable ordinary inputs and checks the resulting image. `keep_root`
   proves retention of every matching input.
+* [DynScriptAssign](../verification/DynScriptAssign.lean) proves which
+  value compound assignments read. The interpreter drops shadowed bindings
+  before checking the ELF symbol table. Lookup of other names is unchanged.
 * [DynScriptPlan](../verification/DynScriptPlan.lean) executes standalone
   assignments and output descriptions, consumes aligned inputs, moves the
   location counter, and emits BYTE, SHORT, LONG, QUAD and SQUAD data.
