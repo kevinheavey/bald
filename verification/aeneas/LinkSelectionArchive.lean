@@ -82,19 +82,20 @@ theorem trace (i : Input) (os : List Object) : load i = ok os ↔ i.extraction o
   rw [load_ok,← select_exact]
   simp
 
+abbrev Eliminate := List Object → Result (List Defn)
+
 /-- Feed exactly the selected object sequence to COMDAT elimination
 and COMMON allocation, retaining the input order for weak ties. -/
-def catalog (r : Request) (i : Input) : Result (List Defn × List Defn) := do
+def catalog (keep : Eliminate) (i : Input) : Result (List Defn × List Defn) := do
   let os ← load i
-  let raw ← Comdat.surviving r os
+  let raw ← keep os
   let ds ← normalize raw
   ok (raw,ds)
 
-theorem catalog_ok {r : Request} {j : Job} (ready : prepare r = .ok j)
-    (host : Binding.InMemory r) :
-    catalog r j.source.input = ok (unmasked j.source.input,surviving j.source.input) := by
-  rw [catalog,load_ok,bind_ok,Comdat.surviving_ok ready host,bind_ok,
-    normalize_ok ready,bind_ok]
+theorem catalog_ok {r : Request} {j : Job} (ready : prepare r = .ok j) {keep : Eliminate}
+    (masked : keep (select j.source.input) = ok (unmasked j.source.input)) :
+    catalog keep j.source.input = ok (unmasked j.source.input,surviving j.source.input) := by
+  rw [catalog,load_ok,bind_ok,masked,bind_ok,normalize_ok ready,bind_ok]
 
 
 end LinkReference.Selection

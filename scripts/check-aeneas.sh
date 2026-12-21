@@ -249,9 +249,13 @@ movement() {
     audit_modules LinkDemand.Rows.Extracted rows
 }
 
-selection() {
+comdat_comparator() {
     translate resolve_types resolve-types --start-from crate::same_name
     refines ResolveTypes LinkComdat comparator
+}
+
+selection() {
+    comdat_comparator
     translate elf_replace_copies elf-replace-copies --start-from crate::entry::Pinned::publish
     refines ElfReplaceCopies LinkPrefilter publish
 }
@@ -526,7 +530,8 @@ target_check() (
     comdat_mask
     local_assignment
     global_assignment
-    cp "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean "$src"/LinkComdat{Mask,Rows,Select}.lean \
+    cp "$v/LinkComdat.lean" "$src"/LinkComdat{Mask,Rows,Select,Owners,Shards,Writers}.lean \
+        "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
         "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkStorage*.lean "$src"/LinkSelection*.lean "$src"/LinkBatch*.lean .
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
@@ -542,6 +547,7 @@ target_check() (
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
         ComdatMask LinkComdatMask LinkComdatRows LinkComdatSelect
+        LinkComdat LinkComdatOwners LinkComdatShards LinkComdatWriters
         LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
         LinkSelectionUpdate LinkSelectionReplay
         CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
@@ -1268,7 +1274,7 @@ fi
 if [[ ${2-} == --reference ]]; then
     octets
     run_wave repair binding reference_model target_readers target_lookup target_relocations \
-        placement_alignment archive_state
+        placement_alignment archive_state comdat_comparator
     reference_check
     exit 0
 fi

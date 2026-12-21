@@ -1,4 +1,4 @@
-import LinkBatchRefines
+import LinkComdatWriters
 import LinkSlotSingle
 import LinkStorageBlock
 import Lean
@@ -34,7 +34,10 @@ run_cmd do
       ``CommonPack.assign_values, ``LinkReference.Storage.resolved, ``LinkReference.Storage.assigned,
       ``LinkReference.Storage.fetched, ``LinkReference.Storage.block_values,
       ``LinkReference.Storage.target_ok, ``LinkReference.Storage.packed_target,
-      ``actual, ``resolvesWith, ``resolves,
+      ``LinkComdat.Extracted.comparator, ``LinkReference.Comdat.compared, ``LinkReference.Comdat.occupied_ok,
+      ``LinkReference.Comdat.chosen, ``LinkReference.Comdat.per_shard, ``LinkReference.Comdat.combined,
+      ``LinkReference.Comdat.routed_ok, ``sharded_agrees,
+      ``actual, ``resolvesWith, ``resolvesUsing, ``resolves,
       ``recovered, ``fixed, ``unmoved, ``general, ``sectionValue_ok, ``fast,
       ``fastPath, ``Base.example, ``ordinaryValue, ``assigned, ``boundary, ``route, ``coalesce, ``repeated,
       ``collected, ``Symbols.prepared,

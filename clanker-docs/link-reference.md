@@ -1375,9 +1375,19 @@ covers repeated indices, preserves earlier marks and stops before the
 first invalid index. [The input proof](../verification/aeneas/LinkComdatRows.lean)
 recovers the file and section count from the ELF headers, proves that
 all members fit and uses a separate mask per file. Filtering with those
-masks yields exactly the reference declarations. Lean supplies the
-first-signature choice. Hashing, parallel shard order, legacy linkonce
-sections and link-order dependencies are outside this step.
+masks yields exactly the reference declarations. The serial replay
+uses Lean's first-signature choice.
+
+A [sharded replay](../verification/aeneas/LinkComdatOwners.lean)
+instead compares occupied keys with Rust's `same_name`. Each shard sees
+its groups in input order. The [union proof](../verification/aeneas/LinkComdatShards.lean)
+allows losing groups to be reordered by file before their members are
+marked. If every loaded signature reaches a shard and the shard number,
+confirmation hash and length together distinguish those signatures,
+[both writers](../verification/aeneas/LinkComdatWriters.lean) get the
+same declarations as in the serial replay. Hash computation, hash table
+internals, concurrent execution, legacy linkonce sections and link-order
+dependencies remain outside these proofs.
 
 [Each update](../verification/aeneas/LinkSelectionUpdate.lean)
 passes the previous Rust `Global` to

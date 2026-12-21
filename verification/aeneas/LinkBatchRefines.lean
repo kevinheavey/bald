@@ -73,17 +73,27 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
 
 /-- Choose a translated layout assignment for physical definitions.
 The remaining slot and relocation processing is common to both paths. -/
-def resolve (mode : GlobalValue.Mode) (r : Request) : SelectorFn :=
-  fun j => usingAssignment r (GlobalValue.assign mode r j) j
+def withMasks (mode : GlobalValue.Mode) (r : Request) (keep : Selection.Eliminate) : SelectorFn :=
+  fun j => usingAssignment keep (GlobalValue.assign mode r j) j
 
-theorem resolves (mode : GlobalValue.Mode) (ready : prepare r = .ok j) (file : Implements j l out)
-    (host : InCore r) (small : (catalog j).length ≤ 2^64) : correct (resolve mode r) j l := by
+theorem resolvesUsing (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
+    (file : Implements j l out) (host : InCore r) (small : (catalog j).length ≤ 2^64)
+    {keep : Selection.Eliminate}
+    (masked : InMemory r → keep (select j.source.input) = ok (unmasked j.source.input)) :
+    correct (withMasks mode r keep) j l := by
   have fits : InMemory r := by
     intro ms archive b member
     have := host ms archive b member
     omega
   intro a live
-  exact resolvesWith ready file small fits (GlobalValue.assigned mode ready file fits) live
+  exact resolvesWith ready file small (masked fits) (GlobalValue.assigned mode ready file fits) live
+
+def resolve (mode : GlobalValue.Mode) (r : Request) : SelectorFn :=
+  withMasks mode r (Comdat.surviving r)
+
+theorem resolves (mode : GlobalValue.Mode) (ready : prepare r = .ok j) (file : Implements j l out)
+    (host : InCore r) (small : (catalog j).length ≤ 2^64) : correct (resolve mode r) j l :=
+  resolvesUsing mode ready file host small (Comdat.surviving_ok ready)
 
 variable (mode : GlobalValue.Mode)
 
