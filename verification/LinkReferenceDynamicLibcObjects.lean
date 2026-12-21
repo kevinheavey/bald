@@ -3,7 +3,12 @@ import LinkReferenceDynamicGcTables
 /-! A glibc process can use the ordinary multi-object linker. Add the
 entry stub before any input code, reserve its import, and give the
 entire result to the same startup and application binding checks. -/
-namespace LinkReference.Dynamic.Libc
+namespace LinkReference.Dynamic
+
+def Batch.Input.labels (x : Batch.Input) :=
+  runtimeLabels (x.files.map (·.info)) (x.groups.map fun g => (g.piece.label,g.slots))
+
+namespace Libc
 open Relr.Elf Relr.Elf.Objects
 
 def cStartup : Batch.Startup :=
@@ -83,7 +88,7 @@ def ordinary (loader : Name) (objects libs runtime : List ByteArray)
   let fields := j.fields m ++ j.fixups.fields m ++ tls
   let final := if tls.isEmpty then j else {j with pieces := j.pieces.map (ExecTls.patch m tls)}
   let (expected,descriptors) ← p.place x m
-  return ⟨final,fields,addr m ".text"+offset,expected,final.fixups,rust,x.tls,descriptors,x.handle⟩
+  return ⟨final,fields,addr m ".text"+offset,expected,final.fixups,rust,x.tls,descriptors,x.handle,x.labels⟩
 
 /-- Use ordinary packing for C++ exception groups and when a C
 object needs GOT operands, zero-fill or dynamic pointers. -/
@@ -114,4 +119,5 @@ def prepareMany (loader : Name) (b : ByteArray) (more : List ByteArray) (now : B
     return ← ordinary loader (b::more) libs runtime now runpath output (← rust.mapM RustStd.read)
   prepare loader b now rust runpath libs runtime output
 
-end LinkReference.Dynamic.Libc
+end Libc
+end LinkReference.Dynamic

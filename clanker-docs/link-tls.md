@@ -493,6 +493,8 @@ echo 'static __thread volatile int x=40; int main(int argc, char **argv) { retur
 "$ref" -o app -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
 "$ref" --check app -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
 ./app argument || test "$?" = 42
+gcc -pie -o other main.o
+"$ref" --compare-startup other -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
 python3 verification/link_libc.py "$ref" --bald target/debug/bald-elf
 ```
 
@@ -503,6 +505,18 @@ to one page. The startup stub saves the interpreter's finalizer,
 passes argc, argv, the stack end and null init/fini, computes the
 address of main and calls `__libc_start_main@GLIBC_2.34` through
 the PLT. A return from main goes through libc's normal exit path.
+
+For an independent link, `--compare-startup` checks the interpreter
+path, the x86-64 entry sequence, the choice of `main` and the versioned
+glibc request. The [reader](../verification/LinkReferenceDynamicRuntimeEntry.lean)
+follows either a GOT call or the jump at the start of a PLT stub.
+A sized definition in the regular or dynamic symbol table identifies
+`main`. The [proofs](../verification/LinkReferenceDynamicRuntimeEntryProofs.lean)
+give the relocated addresses of `main` and the binding slot for any
+load bias and any history with the recorded destinations and widths.
+The loader supplies the actual glibc address. This comparison covers
+process entry through the glibc call. Code inside `main` is outside
+the startup observation.
 
 The supported glibc calls are `pthread_create`, `pthread_join`,
 `dlopen`, `dlclose`, `dlsym` and `dlerror` at GLIBC_2.34 and

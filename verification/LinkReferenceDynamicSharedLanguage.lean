@@ -43,7 +43,7 @@ def prepare (name : Name) (objects libs runtime : List ByteArray) (now : Bool)
   need (ls.all fun u => u.lookup || u.offset m < 2^31) "DTPOFF32 overflow"
   let j := {j with pieces := j.pieces.map (TlsUse.patchLocal m j us ls)}
   let (expected,descriptors) ← p.place x m
-  return ⟨⟨j,us,ds.modules,ls,ds.direct,TlsUse.service :: abi⟩,0,[],expected,descriptors,x.handle⟩
+  return ⟨⟨j,us,ds.modules,ls,ds.direct,TlsUse.service :: abi⟩,0,[],expected,descriptors,x.handle,x.labels⟩
 
 def audit (x : TlsStartup.Image) (b : ByteArray) := TlsStartup.audit x b true
 

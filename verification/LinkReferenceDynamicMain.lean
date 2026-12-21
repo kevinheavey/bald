@@ -11,11 +11,12 @@ import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicTlsCompare
 import LinkReferenceDynamicTlsStartup
+import LinkReferenceDynamicRuntimeEntry
 
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
-private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS [--max-steps N|--until-exit] | --check-resolvers FILE STEPS [--bind-site SITE ...] " ++
+private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-startup|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS [--max-steps N|--until-exit] | --check-resolvers FILE STEPS [--bind-site SITE ...] " ++
   "[--gc-sections] [-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
   "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] [--rust-std LIBSTD] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
@@ -90,9 +91,14 @@ private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
   if exe then
     IO.setAccessRights path {user := {read := true, write := true, execution := true}}
 
+private def compareRuntime (path : String) (x : RuntimeCompare.Subject) : IO Unit := do
+  let _ ← IO.ofExcept (RuntimeCompare.pair x (← IO.FS.readBinFile path))
+  return ()
+
 private def withStartup (prior : Option String) (mode path : String) (x : TlsStartup.Image) : IO Unit := do
   match mode with
   | "-o" => publish path (← LinkDelta.Dynamic.materialize prior (.tlsStartup x)) true
+  | "--compare-startup" => compareRuntime path (.mixed x false)
   | "--check" =>
     let _ ← IO.ofExcept (TlsStartup.audit x (← IO.FS.readBinFile path))
     return ()
@@ -263,6 +269,8 @@ def main (args : List String) : IO Unit := do
         Libc.ordinary loader files.objects others extra now runpath output (← rust.mapM RustStd.read) live
       else Libc.prepareMany loader obj more now rust runpath others extra output)
     IO.ofExcept (Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n))
+    if mode == "--compare-startup" && !x.job.extended then
+      return ← compareRuntime path (.executable x)
     if x.job.extended then
       if !(x.tls.isEmpty && x.exceptions.isEmpty && x.rust.isNone && x.classes.isEmpty) then
         return ← withStartup prior mode path (← IO.ofExcept (TlsStartup.ordinary x))

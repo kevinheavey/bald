@@ -26,6 +26,7 @@ structure Image where
   exceptions : List Exceptions.Expected
   classes : List Rtti.Entry
   handle : Option Nat
+  labels : List RuntimeLabel
 
 def prepare (loader : Name) (objects libs : List ByteArray)
     (now : Bool := false) (runpath : Option Name := none)
@@ -54,7 +55,7 @@ def prepare (loader : Name) (objects libs : List ByteArray)
   let fs := ExecTls.fields x.tls l.spots (Libc.threadPointer l)
   let j := {j with pieces := j.pieces.map (ExecTls.patch l.spots fs)}
   let (expected,descriptors) ← p.place x l.spots
-  return ⟨⟨j,us,ds.modules,[],ds.direct,TlsUse.service :: runtimeImports std⟩,addr l.spots ".text"+offset,x.tls,expected,descriptors,x.handle⟩
+  return ⟨⟨j,us,ds.modules,[],ds.direct,TlsUse.service :: runtimeImports std⟩,addr l.spots ".text"+offset,x.tls,expected,descriptors,x.handle,x.labels⟩
 
 /-- A regular program with executable copies can share the application
 scope, startup and language checks even with no imported TLS fields. -/
@@ -63,7 +64,7 @@ def ordinary (x : Libc.Image) : Except String Image := do
   need (!j.copies.isEmpty && !j.indirectDependencies && j.resolvers.slots.isEmpty &&
     !j.exports.any (·.kind == 10)) "unsupported indirect function in language startup"
   let names := j.needed.filter (!Libc.system x.rust ·)
-  return ⟨⟨j,[],[],[],names,runtimeImports x.rust⟩,x.main,x.tls,x.exceptions,x.classes,x.handle⟩
+  return ⟨⟨j,[],[],[],names,runtimeImports x.rust⟩,x.main,x.tls,x.exceptions,x.classes,x.handle,x.labels⟩
 
 def Image.fields (x : Image) :=
   let y := x.consumer
