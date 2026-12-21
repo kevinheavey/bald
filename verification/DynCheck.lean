@@ -148,6 +148,7 @@ import LinkReferenceDynamicChainProofs
 import LinkReferenceDynamicCopyProofs
 import LinkReferenceDynamicResolverProofs
 import LinkReferenceDynamicHostProofs
+import LinkReferenceDynamicHostIndirectProofs
 import LinkReferenceDynamicCompareScopeProofs
 import LinkReferenceDynamicComparePointersProofs
 import LinkReferenceDynamicProtectionProofs
@@ -233,6 +234,8 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.Chain.loadedView,
     ``LinkReference.Dynamic.Host.discovery, ``LinkReference.Dynamic.Host.startup,
     ``LinkReference.Dynamic.Host.reachable,
+    ``LinkReference.Dynamic.Plugin.linked, ``LinkReference.Dynamic.Host.Indirect.forAnswers,
+    ``LinkReference.Dynamic.Host.Indirect.pending, ``LinkReference.Dynamic.Host.Indirect.binding,
     ``LinkReference.Dynamic.Host.linked, ``LinkReference.Dynamic.Host.obligation,
     ``LinkReference.Dynamic.Host.binding, ``LinkReference.Dynamic.Host.selectedBinding,
     ``LinkReference.Dynamic.Host.valid,

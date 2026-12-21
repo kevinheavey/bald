@@ -542,6 +542,16 @@ recover the selected host definition and the actual pointer, GOT word
 or PLT result after any supported history. Without a host the proof
 identifies the remaining obligations.
 
+[IFUNC plugins](../verification/LinkReferenceDynamicHostIndirect.lean)
+use the same startup order. The mixed reader relocates the new files
+once and leaves existing objects in place. Public resolvers and local
+IRELATIVE slots can coexist with host data, callbacks and eager function
+pointers. The host itself can export a resolver. The [proofs](../verification/LinkReferenceDynamicHostIndirectProofs.lean)
+identify each pending strong import or recover its physical binding
+after any supported call history. The [glibc replay](../verification/link_dynamic_host_ifunc.py)
+includes a resolver reading host data through the GOT and rejects
+repairs with absent or mistyped callbacks.
+
 Use `-E` or `--export-dynamic` for a C host to publish its default-visible
 definitions even with one input. The glibc profile includes `dlopen`,
 `dlsym`, `dlerror` and `dlclose` at GLIBC_2.34. The

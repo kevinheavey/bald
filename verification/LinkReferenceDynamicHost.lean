@@ -6,8 +6,7 @@ A host snapshot can additionally discharge the resulting obligations. -/
 namespace LinkReference.Dynamic.Host
 open Relr.Elf Relr.Dynamic
 
-def required (j : Job) (i : Import) :=
-  i.provider.isEmpty && !j.weakImports.contains i
+def required (j : Job) (i : Import) := Extended.deferred j i
 
 def requested (j : Job) := j.imports.any (required j)
 
