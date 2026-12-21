@@ -306,6 +306,20 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   entry `foo` names `foo@@V`; and `.symver foo_base, foo@` is the hidden base
   version (versym 1h), placed where glibc finds it before `foo@@V` for
   unversioned references.
+- An explicit reference to `foo@V` that names a library's default version
+  `foo@@V`, while another input also defines `foo`, does not follow GNU
+  ld 2.44. GNU ld's handling depends on the order and set of the other
+  references. It may resolve the reference as plain `foo` and bind it to
+  that other definition (checked with `.symver x, foo@V` in a PIE linked
+  against four versioned libraries). It may instead report "undefined
+  reference to `foo@V'", as it does when another object also references
+  or defines plain `foo`. Or it may write a program that crashes at
+  startup (an executable that also defines `foo`). Bald takes the
+  executable's own `foo` when there is one. Otherwise it usually binds the
+  library's `foo@V`, and only sometimes folds into an earlier library's
+  `foo`. The
+  rest of version binding agrees with GNU ld and LLD across 600 random
+  programs that link against old libraries and run against new ones.
 - In GNU mode a non-default `foo@V` folds its plain definition at the
   same section offset only when the bindings agree on weak versus strong.
   The i386 glibc 2.43 build needs both weak `open64@@GLIBC_2.1` and strong
@@ -967,6 +981,20 @@ prefix and takes three bytes when replaced by a NOP.
     in `__mod_init_func` rather than becoming `__init_offsets`.
   - An x86_64h object is refused in a plain x86_64 image; plain x86_64
     objects may go into an x86_64h image.
+  - A function placed anywhere, as `-dead_strip` or `-order_file` may put
+    it, keeps its address modulo its section's alignment
+    (`alignmentForAddress`), so data that hand-written code keeps aligned
+    at an offset from the function's start stays aligned. ld64.lld aligns
+    the function's start alone. An incremental patch that moves a body
+    leaves a jump at the old address, which need only be as aligned as the
+    body's start.
+  - A library with allowable clients may be linked by its parent umbrella
+    (the install path's leaf, `.../System`) and its siblings
+    (`-umbrella System`), and, with no `-client_name`, by the client the
+    install path's leaf names (`.../libFoo_debug.A.dylib` gives `Foo`).
+    ld64.lld infers the client from the output's basename alone. As in
+    ld64.lld, a library naming only an umbrella stays linkable, where ld64
+    refuses a direct link from outside that umbrella.
   - Bitcode archive members for another architecture are skipped like
     native ones.
   - A name still only a common after undefined names are resolved loads

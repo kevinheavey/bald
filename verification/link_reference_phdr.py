@@ -83,6 +83,7 @@ def check_phdr(ref, linkers, loads):
         (wide, [5, 6], [6, 1, 1, 0x6474e551]),
         (split, [5, 5, 6], [6, 1, 1, 1, 0x6474e551]),
         (banks, [5, 5, 6], [6, 1, 1, 1, 0x6474e551]),
+        (SOURCE.replace("0x402000", "0x401080"), [5, 5, 6], [6, 1, 1, 1, 0x6474e551]),
     ]):
         script.write_text(source)
         for i, linker in enumerate([[ref], *family]):
@@ -102,6 +103,9 @@ def check_phdr(ref, linkers, loads):
                         (linker, "linear file gap"))
             if n == 4:
                 require(len(data) < 0x8000, (linker, "unmapped gap costs file space"))
+            if n == 6:
+                require(struct.unpack_from("<QQ", data, actual[1][1]+8) == (0x1080, 0x401080),
+                        (linker, n, actual))
             if n != 2:
                 require(actual[0][2] == 0x400000, (linker, n, "header coverage"))
             if i == 0:
@@ -139,13 +143,76 @@ def check_phdr(ref, linkers, loads):
         ("heap PT_LOAD FLAGS(6)", "heap PT_LOAD FLAGS(4)", "PHDRS assignment"),
         (":heap", ":code", "PHDRS assignment"),
         ("cold PT_LOAD", "code PT_LOAD", "unsupported PHDRS"),
-        ("0x402000", "0x401080", "declared load map"),
+        ("0x403000", "0x402080", "invalid executable placement"),
     ]:
         script.write_text(SOURCE.replace(before, after))
         run(ref, "-o", "bad-plan", *inputs, failure=reason)
         require(not Path("bad-plan").exists(), (before, after))
     external += check_bss_load(ref, family, loads)
-    return external, len(changes)
+    external += check_physical(ref, family, script, obj)
+    return external + check_remap(ref, family, script, obj), len(changes) + 2
+
+
+def check_remap(ref, family, script, obj):
+    # Changing just the second file page would remap the first function.
+    # Duplicate the exact bytes to defeat checks of the pieces in isolation.
+    script.write_text(SOURCE.replace("0x402000", "0x401080"))
+    args = ["-T", script, obj]
+    raw = bytearray(Path("declared-6-0").read_bytes())
+    pos = 64 + 2*56 + 8
+    off = struct.unpack_from("<Q", raw, pos)[0]
+    new = (len(raw) + 4095) // 4096 * 4096 + off % 4096
+    raw.extend(bytes(new - len(raw)))
+    raw.extend(raw[off:off+6])
+    struct.pack_into("<Q", raw, pos, new)
+    run(ref, "--audit-stripped", without_sections(raw), *args, failure="load map")
+
+    # A BSS-only load can replace all preceding data on the same page
+    # with anonymous zeroes. It must start on a different page.
+    split = SOURCE.replace("stack PT_GNU_STACK", "blank PT_LOAD FLAGS(6); stack PT_GNU_STACK")
+    split = split.replace("*(.bss*) }", "*(.bss*) } :blank")
+    script.write_text(split)
+    run(ref, "-o", "remap-bad", *args, failure="declared load map")
+    for i, linker in enumerate(family):
+        out = Path(f"remap-{i}")
+        run(*linker, "-o", out, *args)
+        run(ref, "--audit", out, *args, failure="uncaught exception")
+        run(ref, "--audit-stripped", without_sections(out.read_bytes()), *args, failure="load map")
+    return len(family)
+
+
+def check_physical(ref, family, script, obj):
+    """A PT_LOAD AT clause sets p_paddr independently of virtual placement."""
+    base = SOURCE.replace("heap PT_LOAD", "heap PT_LOAD AT(0x812000)")
+    inputs = ["-T", script, obj]
+    script.write_text(base)
+    # GNU BFD can expand a segment to cover the VMA/LMA difference
+    # for a segment-only AT clause. LLD uses the linear extent here.
+    linear = [link for link in family if "ld.bfd" not in link]
+    field = 64 + 3*56 + 24
+    for i, tool in enumerate([[ref], *linear]):
+        out = Path(f"physical-{i}")
+        run(*tool, "-o", out, *inputs)
+        execute(out, 42)
+        raw = out.read_bytes()
+        require(struct.unpack_from("<QQ", raw, field-8) == (0x403000, 0x812000), tool)
+        require(symbols(out)["value"][0] == 0x403000, tool)
+        if i == 0:
+            run(ref, "--check", out, *inputs)
+        run(ref, "--audit", out, *inputs)
+        run(ref, "--audit-stripped", without_sections(raw), *inputs)
+    wrong = bytearray(Path("physical-0").read_bytes())
+    struct.pack_into("<Q", wrong, field, 0x403000)
+    Path("physical-bad").write_bytes(wrong)
+    run(ref, "--check", "physical-bad", *inputs, failure="declared layout")
+    run(ref, "--audit", "physical-bad", *inputs, failure="header mismatch")
+    run(ref, "--audit-stripped", without_sections(wrong), *inputs, failure="header mismatch")
+    for invalid in ["0xfffffffffffffff0", "18446744073709551616"]:
+        script.write_text(base.replace("0x812000", invalid))
+        run(ref, "-o", "physical-fails", *inputs, failure="uncaught exception")
+    script.write_text(SOURCE.replace("PT_PHDR PHDRS", "PT_PHDR PHDRS AT(16)"))
+    run(ref, "-o", "physical-fails", *inputs, failure="unsupported PHDRS")
+    return len(linear)
 
 
 def check_bss_load(ref, family, loads):

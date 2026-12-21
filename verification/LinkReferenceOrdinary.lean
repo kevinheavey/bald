@@ -5,13 +5,6 @@ Section type and flags determine which ones can be laid out as bytes. -/
 namespace LinkReference
 open LinkObjects
 
-/-- Only ASCII C identifiers admit automatic section bounds. -/
-def identifier : List Nat → Bool
-  | [] => false
-  | c :: cs =>
-    let alpha := fun n : Nat => n == 95 || (65 ≤ n && n ≤ 90) || (97 ≤ n && n ≤ 122)
-    alpha c && cs.all fun n => alpha n || (48 ≤ n && n ≤ 57)
-
 /-- The default static layout keeps application-defined names, including
 punctuation. Do not reinterpret reserved table or metadata names as blobs,
 or let an incompatible type through by treating a standard name as custom. -/
@@ -26,7 +19,7 @@ def ordinarySection (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kind
   let riscv := machine == 243
   let name := String.ofList (n.map Char.ofNat)
   let family := fun (base : String) => name == base || name.startsWith (base ++ ".")
-  let custom := (machine == 62 && (identifier n || (rs.isNone && application name))) ||
+  let custom := (machine == 62 && (sectionIdentifier n || (rs.isNone && application name))) ||
     (!n.isEmpty && Packing.ScriptLayout.named rs name)
   match flags &&& 0x407, kind with
   | 0x403, 1 => family ".tdata"

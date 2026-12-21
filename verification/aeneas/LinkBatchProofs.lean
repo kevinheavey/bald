@@ -1,13 +1,16 @@
 import LinkComdatWriters
 import LinkSlotSingle
 import LinkKeyRows
+import LinkKeyAccept
+import LinkKeyGathered
 import LinkKeyRange
 import LinkKeyBases
 import LinkKeyMapped
 import LinkKeyRegions
 import LinkBatchShards
 import LinkBatchFields
-import LinkBatchPhysical
+import LinkBatchLld
+import LinkBatchKindWriters
 import LinkStorageBlock
 import Lean
 
@@ -26,6 +29,24 @@ run_cmd do
       ``LinkReference.LocalValue.missingOutput, ``LinkReference.LocalValue.specialAddress,
       ``LinkReference.LocalValue.absoluteAddress,
       ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
+      ``KeyNumbers.occurrence_key, ``LinkReference.Keys.saved_value, ``LinkReference.Keys.choice,
+      ``LinkReference.Keys.retained, ``LinkReference.Keys.reprobe, ``LinkReference.Keys.same_cell,
+      ``LinkReference.Keys.cell_key, ``LinkReference.Keys.chosen,
+      ``LinkReference.Keys.visited, ``LinkReference.Keys.recorded, ``LinkReference.Keys.gathered,
+      ``LinkReference.Keys.legal, ``LinkReference.Keys.Marks.effect, ``LinkReference.Keys.Marks.complete,
+      ``LinkReference.Keys.marked, ``LinkReference.Keys.frozen,
+      ``KeyBitmap.key_words, ``KeyBitmap.number_range, ``LinkReference.Keys.grouped,
+      ``LinkReference.Keys.binary_at, ``LinkReference.Keys.present_at, ``LinkReference.Keys.borrowed,
+      ``LinkReference.Keys.grouped_all, ``LinkReference.Keys.selected_words,
+      ``LinkReference.Keys.select_range, ``LinkReference.Keys.number_marked,
+      ``LinkReference.Keys.dimensions, ``LinkReference.Keys.plan_at, ``LinkReference.Keys.extra_at,
+      ``LinkReference.Keys.within_table, ``LinkReference.Keys.same_home, ``LinkReference.Keys.keyed_at,
+      ``LinkReference.Keys.coverage, ``LinkReference.Keys.range_agrees,
+      ``LinkReference.Keys.prepare_all, ``LinkReference.Keys.plan_valid,
+      ``LinkReference.Keys.representable, ``LinkReference.Keys.Shard.distinct_items,
+      ``LinkReference.Keys.Shard.occurs_iff, ``LinkReference.Keys.unique_sequence,
+      ``LinkReference.Keys.in_sequence, ``LinkReference.Keys.live, ``LinkReference.Keys.exact_count,
+      ``LinkReference.Keys.from_ranges, ``LinkReference.Keys.joined_bytes, ``LinkReference.Keys.assemble,
       ``KeyNumbers.encode_key, ``KeyNumbers.keyed_local, ``KeyNumbers.bald_resolve_names.lookup_key,
       ``LinkReference.Keys.position, ``LinkReference.Keys.masked, ``LinkReference.Keys.ranked,
       ``LinkReference.Keys.found, ``LinkReference.Keys.missing, ``LinkReference.Keys.untagged,
@@ -54,6 +75,9 @@ run_cmd do
       ``LinkReference.Selection.eligibleAt_ok, ``LinkReference.Selection.first, ``LinkReference.Selection.pulled,
       ``LinkReference.Selection.load_ok, ``LinkReference.Selection.trace,
       ``bald_resolve_binding.merge_common, ``bald_resolve_binding.select_common,
+      ``LinkBinding.Extracted.policies, ``LinkBinding.Extracted.weak_first,
+      ``LinkReference.Interleaved.policies_update, ``LinkReference.Interleaved.policies_replay,
+      ``LinkReference.Interleaved.policies_select, ``lld_query, ``lld_agrees, ``lld_scanned, ``scanned_with,
       ``LinkReference.Interleaved.ordinary_update, ``LinkReference.Interleaved.common_update,
       ``LinkReference.Interleaved.resumed, ``LinkReference.Interleaved.replay_ok,
       ``LinkReference.Interleaved.decision_ok, ``LinkReference.Interleaved.selected,
@@ -84,6 +108,9 @@ run_cmd do
       ``LinkReference.Slots.fetched, ``LinkReference.Slots.Base.example,
       ``same_query, ``Numbering.ownership, ``Numbering.same, ``Numbering.capacity, ``Numbering.row,
       ``LinkReference.Extracted.step_normalized, ``raw_binding, ``names_length, ``name_slot, ``scan_names, ``input_names, ``scan_labels, ``participates,
+      ``definition_row, ``file_definitions, ``object_definitions, ``native_definitions,
+      ``LinkReference.Selection.normalized_types, ``LinkReference.Selection.native_catalog,
+      ``physical_selection, ``physical_scanned, ``physical_requests, ``physical_agrees, ``link_physical,
       ``Registered.agrees, ``Registered.file, ``scanned, ``link_scanned, ``audit_scanned,
       ``stripped_scanned, ``sharded_scanned,
       ``winner_query, ``missing_query, ``same_destination_iff, ``native_numbering, ``native_rows,

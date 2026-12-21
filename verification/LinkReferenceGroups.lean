@@ -7,9 +7,9 @@ open LinkResolve Relr.Elf Relr.Elf.Objects
 set_option maxRecDepth 4096
 set_option maxHeartbeats 800000
 
-def GroupRow (file : Nat) (b : ByteArray) (f : FileInfo) (s : Section) (g : Group) : Prop :=
+def GroupRow (flags file : Nat) (b : ByteArray) (f : FileInfo) (s : Section) (g : Group) : Prop :=
   s.kind = 17 ∧ s.link = f.table ∧ s.size ≥ 8 ∧ s.size % 4 = 0 ∧
-  s.start+s.size ≤ b.size ∧ number b s.start 4 = 1 ∧
+  s.start+s.size ≤ b.size ∧ number b s.start 4 = flags ∧
   (∃ sym, f.symbols[s.info]? = some sym ∧ sym.name ≠ [] ∧ g.signature = key sym.name) ∧
   g.sections.length = s.size/4 - 1 ∧
   ∀ n id, g.sections[n]? = some id →
@@ -19,9 +19,9 @@ def GroupRow (file : Nat) (b : ByteArray) (f : FileInfo) (s : Section) (g : Grou
 
 variable {file : Nat} {b : ByteArray} {f : FileInfo} {o : Object}
 
-private theorem group_row (ok : readInfoAs 8 1 b = .ok f) {s : Section} {g : Group}
-    (m : s ∈ f.sections.toList) (kind : s.kind = 17) (read : readGroup file b f s = .ok g) :
-    GroupRow file b f s g := by
+private theorem group_row {flags : Nat} (ok : readInfoAs 8 1 b = .ok f) {s : Section} {g : Group}
+    (m : s ∈ f.sections.toList) (kind : s.kind = 17) (read : readGroupAs flags file b f s = .ok g) :
+    GroupRow flags file b f s g := by
   obtain ⟨_,valid,more⟩ := bind_read read
   split at more <;> try contradiction
   rename_i sym found
@@ -42,34 +42,44 @@ private theorem group_row (ok : readInfoAs 8 1 b = .ok f) {s : Section} {g : Gro
   refine ⟨by omega,atRow.symm,test.2 _ ?_⟩
   exact List.mem_map.mpr ⟨n,List.mem_range.mpr limit,rfl⟩
 
-def groupHeaders (f : FileInfo) := f.sections.toList.filter fun s => s.kind == 17
-
 theorem Declarations.group_rows (h : Declarations file b f o) (ok : readInfoAs 8 1 b = .ok f) :
-    o.groups.length = (groupHeaders f).length ∧
-    ∀ (i : Nat) s, (groupHeaders f)[i]? = some s →
-      ∃ g, o.groups[i]? = some g ∧ GroupRow file b f s g := by
+    o.groups.length = (groupHeaders b f true).length ∧
+    ∀ (i : Nat) s, (groupHeaders b f true)[i]? = some s →
+      ∃ g, o.groups[i]? = some g ∧ GroupRow 1 file b f s g := by
   obtain ⟨len,rows⟩ := read_slots h.groups
   refine ⟨len,?_⟩
   intro i s row
-  obtain ⟨m,kind⟩ := List.mem_filter.mp (List.mem_of_getElem? row)
+  obtain ⟨m,flag⟩ := List.mem_filter.mp (List.mem_of_getElem? row)
   obtain ⟨g,atRow,read⟩ := rows i s row
-  exact ⟨g,atRow,group_row ok m (beq_iff_eq.mp kind) read⟩
+  exact ⟨g,atRow,group_row ok m (beq_iff_eq.mp ((Bool.and_eq_true ..).mp flag).1) read⟩
+
+theorem Declarations.ordinary_rows (h : Declarations file b f o) (ok : readInfoAs 8 1 b = .ok f) :
+    o.ordinaryGroups.length = (groupHeaders b f false).length ∧
+    ∀ (i : Nat) s, (groupHeaders b f false)[i]? = some s →
+      ∃ g, o.ordinaryGroups[i]? = some g ∧ g ∈ o.sectionGroups ∧ GroupRow 0 file b f s g := by
+  obtain ⟨len,rows⟩ := read_slots h.ordinary
+  refine ⟨len,?_⟩
+  intro i s row
+  obtain ⟨m,flag⟩ := List.mem_filter.mp (List.mem_of_getElem? row)
+  obtain ⟨g,atRow,read⟩ := rows i s row
+  exact ⟨g,atRow,List.mem_append_right _ (List.mem_of_getElem? atRow),
+    group_row ok m (beq_iff_eq.mp ((Bool.and_eq_true ..).mp flag).1) read⟩
 
 theorem Sources.group {reg arc opt i os g} (h : Sources reg arc opt i)
     (trace : i.extraction os) (member : g ∈ os.flatMap Object.groups) :
     ∃ (idx : Nat) (src : ByteArray) (info : FileInfo) (sec : Section),
       (reg ++ arc)[idx]? = some src ∧ readInfoAs 8 1 src = .ok info ∧ Tables src info ∧
-      info.sections[sec.index]? = some sec ∧ GroupRow idx src info sec g := by
+      info.sections[sec.index]? = some sec ∧ GroupRow 1 idx src info sec g := by
   obtain ⟨obj,selected,mem⟩ := List.mem_flatMap.mp member
   rcases h.member trace selected with assigned | ⟨idx,src,info,slot,read,raw,table⟩
   · simp [LinkOptions.extra] at assigned
     subst obj
     contradiction
   obtain ⟨sec,active,parsed⟩ := (read_map table.groups g).mp mem
-  obtain ⟨m,kind⟩ := List.mem_filter.mp active
+  obtain ⟨m,flag⟩ := List.mem_filter.mp active
   obtain ⟨n,row⟩ := List.mem_iff_getElem?.mp m
   rw [Array.getElem?_toList] at row
-  refine ⟨idx,src,info,sec,slot,read,raw,?_,group_row read m (beq_iff_eq.mp kind) parsed⟩
+  refine ⟨idx,src,info,sec,slot,read,raw,?_,group_row read m (beq_iff_eq.mp ((Bool.and_eq_true ..).mp flag).1) parsed⟩
   rwa [(raw.2.2.1 n sec row).2.1]
 
 end LinkObjects
@@ -83,7 +93,7 @@ variable {r : Request} {j : Job}
 def Signature (files : List ByteArray) (g : Group) (name : List Nat) : Prop :=
   ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (sec : Section) (sym : Objects.Symbol),
     files[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ Tables b f ∧
-    f.sections[sec.index]? = some sec ∧ GroupRow idx b f sec g ∧
+    f.sections[sec.index]? = some sec ∧ GroupRow 1 idx b f sec g ∧
     f.symbols[sec.info]? = some sym ∧ sym.name = name
 
 /-- Every mask entry has an earlier COMDAT with the same nonempty

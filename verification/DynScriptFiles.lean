@@ -30,9 +30,14 @@ def FilePattern.matchesOrigin (x : Origin) : FilePattern → Bool
   | .file p => p.test (x.member.getD x.path)
   | .archive path name => path.test x.path && x.member.any name.test
 
+/-- The synthetic COMMON slot carries its symbol key in the file
+coordinate. Only its originating input can satisfy a file rule. -/
+def commonIndex : Nat := 0xfff2
+
 structure FileFilter where
   file : FilePattern
   exclude : List FilePattern := []
+  owners : List (Nat × Nat) := []
   /-- An inner EXCLUDE_FILE affects just the next section pattern. -/
   localExclusions : List (Nat × List FilePattern) := []
   deriving Repr

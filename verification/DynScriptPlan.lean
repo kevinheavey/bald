@@ -1,6 +1,6 @@
 import IndexedList
-import DynScriptMemory
-import DynScriptIndex
+import DynScriptLoad
+import DynScriptDiscard
 import DynScriptSelectors
 
 namespace Relr.Dynamic.Script
@@ -65,20 +65,25 @@ def commands : Nat → Words → Option (List Command)
     return {name := name,assignment := some x} :: (← commands k p.right)
   | k+1, name::ts => do
     let p ← splitOn ts "{"
-    let ":"::rev := p.left.reverse | none
+    let some (rev,load) := loadPrefix p.left | none
     let (nobits,addr) ← outputAddress rev
     let q ← splitOn p.right "}"
     let body ← items (q.left.length+1) q.left
     guard (!nobits || !(body.any fun | .bytes .. => true | _ => false))
     let (bank,rest) := Region.suffixBank q.right
-    guard (quoted name || name.toList.all ident)
-    return {name := unquote name,address := addr,body,nobits,bank} :: (← commands k rest)
+    let (loadBank,rest) := loadSuffix rest
+    guard (if unquote name == "/DISCARD/" then
+        !nobits && addr.isNone && bank.isNone && load.isNone && loadBank.isNone &&
+          body.all (fun | .select _ => true | _ => false)
+      else quoted name || name.toList.all ident)
+    return {name := unquote name,address := addr,body,nobits,bank,load,loadBank} :: (← commands k rest)
   | _,_ => none
 
 def script (src : String) : Option (List Command) := do
   let (banks,ts) ← preamble (← layoutTokens src)
   let cs ← commands (ts.length+1) ts
-  guard (cs.all fun c => c.bank.all fun name => banks.any (·.name == name))
+  guard (cs.all fun c => !(c.load.isSome && c.loadBank.isSome) &&
+    [c.bank,c.loadBank].all fun k => k.all fun name => banks.any (·.name == name))
   return cs.map fun c => {c with banks}
 
 def resolve (e : Env) (t : Tree) := (eval e t).map (publish e)
@@ -179,24 +184,34 @@ def position (e : Env) (c : Command) (al : Nat) : Option Nat :=
   | some t => (resolve e t).map Prod.fst
   | none => suggested e c al
 
+def leftover : List Action → List Merge.Input → List Merge.Input
+  | [],xs => xs
+  | a::as,xs => leftover as (skipInputs a xs)
+
 def execute (objs : List ByteArray) (s : State) (c : Command) : Option State := do
   match c.assignment with
   | some t => return {s with env := ← top s.env c.name t}
   | none =>
+    if dropping c then return {s with left := leftover c.body s.left}
     let members := s.left.filter (claims c)
     let al := members.foldl (fun n x => max n x.align) 1
     let actual := describe s.left c
     let pos ← position s.env actual al
     guard (s.env.dot ≤ pos && pos < bound &&
       (pos % al == 0 && (!c.nobits || members.all (·.kind == 8))))
-    let sec : Section := ⟨pos,pos,0,al⟩
+    let target ← Load.start s.env actual pos al
+    let sec : Section := ⟨pos,target.lma,0,al⟩
     let env := {s.env with dot := pos,body := some c.name,sections := (c.name,sec)::s.env.sections}
     let w ← c.body.foldlM (act objs) (Work.mk env s.left [])
     guard (pos+w.bytes.length == w.env.dot && w.env.dot < bound)
-    let banks ← spend s.env actual pos w.env.dot
     let sections := (c.name,{sec with size := w.bytes.length}) :: s.env.sections
+    if w.bytes.isEmpty then
+      return {s with env := {s.env with symbols := w.env.symbols,sections},left := w.left}
+    let mem ← spend s.env actual pos w.env.dot
+    let banks ← Load.charge target w.bytes.length (actual.nobits && !s.env.lld) mem
+    let loads ← Load.store s.env.loads target w.bytes.length actual.nobits
     let row : Row := ⟨c.name,pos,w.bytes,c.nobits⟩
-    return ⟨{w.env with body := none,sections,banks},w.left,s.rows ++ [row]⟩
+    return ⟨{w.env with body := none,sections,banks,loads},w.left,s.rows ++ [row]⟩
 
 def Ordered (before : Nat) (rows : List Row) (stop : Nat) : Prop :=
   before ≤ stop ∧ stop < bound ∧
@@ -235,11 +250,18 @@ theorem ordered_step {objs : List ByteArray} {s t : State} {c : Command} {b : Na
     obtain ⟨le,fit⟩ := step
     exact ⟨Nat.le_trans lower le,fit,
       fun x hx => ⟨(ends x hx).1,Nat.le_trans (ends x hx).2 le⟩,pairwise⟩
-  · dsimp only at ok
+  · split at ok
+    · cases ok; exact ⟨lower,fit,ends,pairwise⟩
+    dsimp only at ok
     obtain ⟨pos,_,ok⟩ := bind_ok.mp ok
     obtain ⟨_,align,ok⟩ := bind_ok.mp ok
+    obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     obtain ⟨w,_,ok⟩ := bind_ok.mp ok
     obtain ⟨_,finish,ok⟩ := bind_ok.mp ok
+    split at ok
+    · cases ok; exact ⟨lower,fit,ends,pairwise⟩
+    obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+    obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     cases ok
     have start := guard_ok align

@@ -1,4 +1,4 @@
-use bald_resolve_names::{KEY_WORD, global_of_known_key, number_keys, rebase_keys};
+use bald_resolve_names::{KEY_WORD, global_of_known_key, key_words, number_keys, number_range, rebase_keys};
 
 #[test]
 fn consecutive_ranges_continue_after_empty_and_sparse_words() {
@@ -11,7 +11,7 @@ fn consecutive_ranges_continue_after_empty_and_sparse_words() {
             let mut bases = [u32::MAX; 4];
             let mut bits = [u64::MAX; 4];
             let first = number_keys(&seen[..2], &mut bases[..2], &mut bits[..2], 5);
-            let end = number_keys(&seen[2..], &mut bases[2..], &mut bits[2..], first);
+            let end = number_range(&seen, 2, &mut bases[2..], &mut bits[2..], first);
             rebase_keys(&mut bases, 17);
             assert_eq!(bits, [u64::MAX, 0, pattern << (byte * 8), 1 << 63]);
             let mut next = 17 + 5;
@@ -33,5 +33,17 @@ fn consecutive_ranges_continue_after_empty_and_sparse_words() {
 #[test]
 fn an_empty_range_leaves_the_count_unchanged() {
     assert_eq!(number_keys(&[], &mut [], &mut [], u32::MAX), u32::MAX);
+    assert_eq!(number_range(&[[[1; 8]; 8]], 1, &mut [], &mut [], u32::MAX), u32::MAX);
     rebase_keys(&mut [], u32::MAX);
+}
+
+#[test]
+fn words_borrow_the_original_bytes_in_order() {
+    let bytes: Vec<_> = (0..=255u8).collect();
+    for len in 0..=bytes.len() {
+        let words = key_words(&bytes[..len]);
+        assert_eq!(words.len(), len / KEY_WORD);
+        assert_eq!(words.as_ptr().cast::<u8>(), bytes.as_ptr());
+        assert_eq!(words.as_flattened().as_flattened(), &bytes[..len / KEY_WORD * KEY_WORD]);
+    }
 }

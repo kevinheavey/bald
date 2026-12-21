@@ -20,9 +20,9 @@ type so the observer can inspect a constant assignment. No production
 file is edited.
 
 [The insertions](../verification/link_observe.py) require a unique source
-anchor at every observation point. Fourteen controls remove or duplicate
-one anchor in each of the driver, runtime, relink, outcome, patch and two
-archive crates. Calls keep their original operands. Result observers
+anchor at every observation point. Sixteen controls remove or duplicate
+one anchor in each of the driver, runtime, relink, outcome, input patch,
+output patch and two archive crates. Calls keep their original operands. Result observers
 borrow values through `inspect`, `inspect_err` or a shared reference before
 the caller consumes them. Input records go to temporary files and
 `BALD_OBS` lines on standard error.
@@ -38,6 +38,7 @@ the caller consumes them. Input records go to temporary files and
 | `bald-elf-replace-moves` | [Requests, readers, charges and adoption rounds](link-rounds.md) |
 | `bald-elf-replace-plan` | [Unpinned allocation requests, cursor state and results](link-rooms.md), [pins and ICF decisions](link-ownership.md) |
 | `bald-elf-replace-relink` and `bald-elf-replace-again` | [Mapped write requests and pre-store files](link-rollback.md#real-replacement-queues) |
+| `bald-input-cache-patch` | [Output comparison](../verification/link_decision_capture.py) operands and decision for every placed test section |
 | `bald-output-patch` | [Validated in-place operations](../verification/link_patch_capture.py) and file bytes before the first write |
 | `bald-elf-replace-spans` | Ordered free rooms and cached misses for the requested kinds |
 
@@ -142,6 +143,36 @@ publication intact. These are implications of successful replay of
 the observations. Capture fidelity, the choice of operations by Rust
 and the native commit itself still require separate justification.
 
+## Choosing what to copy
+
+The ordinary cache can compare a section with the preceding output.
+The incremental layout instead saves section hashes and extra
+relocation snapshots. [The command parser](../verification/LinkConfig.lean)
+distinguishes the two exact argument lists, and the
+[placement reader](../verification/LinkPlacement.lean) requires the
+corresponding cache mode and table geometry.
+
+For equal-size sections without relaxation, [the decision proof](../verification/LinkPatchDecision.lean)
+starts with **all** the comparison inputs, including sections that
+generated no operation. It skips matching sections. For non-executable
+data with multiple relocation windows it keeps only changed gaps up
+to eight. At nine it discards that partial list and copies around all
+windows. With disjoint contributions, either strategy produces the
+same complete file as copying every gap, for arbitrary prior bytes.
+The [checker](../verification/LinkPatchCompared.lean) compares every
+decision with the pre-validation trace and every selected range and
+byte with the validated writer. [Publication](../verification/LinkPatchEvidence.lean)
+connects both programs to the actual physical fields. The fresh link
+still checks whether the old bytes inside the holes are valid.
+
+[The native test](../verification/link_decision_history.py) checks six
+ordinary cache patches after a cold link. It found 24 comparisons,
+including executable data, a suffix-only change, eight selected runs
+and both nine and ten changes. It checked 84 complete live sections
+at the Bald and fresh Lean placements. Negative controls change a
+comparison operand, forge a skipped section, drop a verdict, keep
+a ninth change on the bounded path or switch the cache layout flag.
+
 ## Both relocation writers at each edit
 
 [Publication.operands](../verification/LinkHistoryOperands.lean) recovers
@@ -236,6 +267,38 @@ slice and reborrow semantics and the primitive `copy_gap` copying the
 two slices. The control projection does not model pointer aliasing,
 the implementation of the iterator or the machine copy instructions.
 
+## Parallel in-place writes
+
+[The worker check](../verification/LinkPatchParallel.lean) checks
+byte widths, protected ranges, file bounds and separation of the
+nonempty destinations. Empty destinations produce no stores. Expanding
+each copy into its gaps gives at most one writer for each byte.
+[The ordering proof](../verification/LinkPatchOrder.lean) allows any
+permutation of the pieces at any stride, including one-byte pieces.
+Every schedule completes with the serial writer's whole file.
+
+[Replay](../verification/LinkPatchSchedule.lean) uses reversed 8 KiB
+pieces. It reads only the previous publication and the captured plan
+to construct the result. Each protected byte comes from that publication,
+each uncovered byte comes from the new input, and every byte outside
+the destinations stays unchanged. [The extraction proof](../verification/aeneas/LinkWindowSchedule.lean)
+connects this result to the projected Rust loop and all live fields,
+including forwarding entries. This assumes immutable inputs and that
+the workers perform each specified copy once. It does not verify the
+Rayon scheduler, the slice splitter or the streaming copy primitive.
+
+With `--parallel`, [the fixture](../verification/link_parallel_history.py)
+links 65 live objects so the fast path has a worker pool. Each of 32
+contributions holds a different unaligned relocated pointer between
+two 65,537-byte runs. Edits and undo change all runs. The probe checks
+the actual return from `parallel_windows` on both one and four workers,
+the raw inputs, the protected ranges and the preceding publication.
+It compares the complete files of the ordinary and instrumented runs.
+Fresh Lean, cold Bald and both incremental files must contain every
+expected byte at their respective addresses and execute all 32 calls.
+The controls introduce an overlap, truncate a protected range, change
+the predecessor and then change both copies of the predecessor.
+
 ## Reproduction and trust
 
 Use the toolchain and executable temporary filesystem described in
@@ -244,6 +307,14 @@ With compiled Lean modules on `LEAN_PATH` and the default [history manifest](lin
 
 ```sh
 TMPDIR=/dev/shm python3 verification/link_observed.py --linker target/debug/bald-elf --baseline "$work/links"
+```
+
+The image suite also runs the parallel history. To include it here,
+build the two native Lean executables and add `--parallel` to the command
+above.
+
+```sh
+(cd verification && python3 ../scripts/compile-lean.py --deps LinkPatchProofs --exe LinkParallelReplay --exe LinkReferenceMain)
 ```
 
 These observations concern this test build. The inserted I/O, extra

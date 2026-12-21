@@ -45,7 +45,7 @@ theorem part_names {r : Request} {j : Job} (ok : prepare r = .ok j) :
   obtain ⟨_,_,_,_,parts⟩ := prepared ok
   intro p m
   rcases parts p m with ⟨c,mem,rfl⟩ | ⟨_,_,_,_,_,file,_,_,_,_,_,⟨_,_,raw⟩,_⟩
-  · obtain ⟨_,_,_,_,_,_,_,_,_,_,sym,_,_,raw,slot,_,_,_,_,_,_,_,name⟩ := common_origin ok mem
+  · obtain ⟨_,_,_,_,_,_,_,_,_,_,sym,_,_,raw,slot,_,_,_,_,_,_,name⟩ := common_origin ok mem
     obtain ⟨_,_,_,_,_,_,_,row,_⟩ := raw.symbol slot
     refine ⟨by change 0 ∉ ".bss".toList.map Char.toNat; decide,?_⟩
     intro s label

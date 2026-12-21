@@ -3,6 +3,7 @@
 import argparse
 from contextlib import chdir
 from pathlib import Path
+import shutil
 import struct
 import tempfile
 
@@ -109,8 +110,12 @@ def mixed(ref):
 
 
 def libraries(ref, bald):
+    from link_dynamic_unwind import compare, pie
     # No frame registration by the host. Exceptions must cross both DSOs.
-    for tool in [ref, "ld.bfd"] + ([bald] if bald else []):
+    tools = [ref, "ld.bfd"] + ([bald] if bald else [])
+    if shutil.which("ld.lld"):
+        tools.append("ld.lld")
+    for tool in tools:
         root = Path(tool).name
         Path(root).mkdir()
         with chdir(root):
@@ -118,14 +123,19 @@ def libraries(ref, bald):
                 ("librust.so", "rust.o", [], ["rust_step"]),
                 ("libcpp.so", "cpp.o", ["librust.so"], ["cpp_step", "discarded"]),
             ]:
-                args = ["-shared", "-soname", lib, "../"+obj, *deps]
+                inputs = ["-shared", "-soname", lib, "../"+obj]
+                args = [*inputs, *deps]
                 if tool == ref:
                     checked(ref, Path(lib), args, names, True)
                 else:
-                    run(tool, "--eh-frame-hdr", "-o", lib, *args)
+                    run(tool, "--eh-frame-hdr", "--hash-style=both", "-o", lib, *args)
+                providers = [Path("..", ref.name, x) for x in deps]
+                compare(ref, Path(lib), [*inputs, *providers], [Path("bare", x) for x in deps])
             for env in [[], ["LD_BIND_NOW=1"]]:
-                run("env", f"LD_LIBRARY_PATH={Path.cwd()}", *env,
-                    "../host", "--shared", "./libcpp.so")
+                for folder in [Path.cwd(), Path.cwd()/"bare"]:
+                    run("env", f"LD_LIBRARY_PATH={folder}", *env,
+                        "../host", "--shared", folder/"libcpp.so")
+    pie(ref, tools)
 
 
 def languages(ref, bald, shared):

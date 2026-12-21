@@ -130,11 +130,11 @@ private theorem ordinary_fit {ps : List Part} (small : ∀ p ∈ ps, p.alignment
     have := ih fits.2
     omega
 
-private theorem change_perm {g h : Group} (order : rank g ≤ rank h)
+private theorem change_perm {g h : Group} (plain : g.requested = none) (order : rank g ≤ rank h)
     (fit : h.requested = none ∧ h.align ≤ page) (split : ¬ (Before g h ∧ nearby g h)) :
     g.perm < h.perm := by
   have ne : ¬ Before g h := fun b => split ⟨b,by simp [nearby,fit.1,fit.2]⟩
-  unfold Before at ne
+  simp only [Before,Group.delta,fit.1,plain,and_true] at ne
   unfold rank at order
   cases a : g.zero <;> cases b : h.zero <;> simp [a,b] at ne order <;> omega
 
@@ -161,7 +161,7 @@ private theorem increasing {gs : List Group}
         exact List.pairwise_cons.mpr ⟨fun t inRs => h.1.1 ▸ less t inRs,
           (List.pairwise_cons.mp tail).2⟩
       next h =>
-        have lt := change_perm (before r.first m) (fits _ m) h
+        have lt := change_perm (fit g List.mem_cons_self).1 (before r.first m) (fits _ m) h
         refine List.pairwise_cons.mpr ⟨?_,tail⟩
         intro t ht
         rcases List.mem_cons.mp ht with rfl | later
@@ -209,16 +209,15 @@ theorem runs_bound {ps : List Part} (small : ∀ p ∈ ps, p.alignment ≤ page)
 
 /-- An ordinary image with no alignment larger than a page uses at most
 three payload loads. The ELF header mapping and GNU stack add two more
-program headers. The bound is independent of both input and output counts. -/
+program headers. GNU properties, when present, account for a further two. -/
 theorem program_bound {j : Job} {b : ByteArray} (ok : Supported j) (image : Executable j b)
     (plain : j.options.script = none) (small : ∀ p ∈ j.parts, p.alignment ≤ page) :
-    Relr.Elf.number b 56 2 ≤ 5 := by
+    Relr.Elf.number b 56 2 ≤ 5 + j.propertyCount := by
   have bound := runs_bound small fun p m => (ok.2.2.2.1 p m).1
   have ph : Relr.Elf.number b 56 2 = (programs j).length :=
     headRead (c := ⟨56,2,(programs j).length⟩) image (by simp [elfHeader])
-  rw [ph]
-  simp only [programs,List.length_append,List.length_map,List.length_cons,List.length_nil,
-    region_count,batches,design,proposed,plain]
+  rw [ph,program_count]
+  simp only [phCount,batches,design,proposed,plain]
   omega
 
 end LinkReference.Packing

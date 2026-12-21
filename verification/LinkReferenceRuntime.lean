@@ -21,16 +21,30 @@ private theorem related {b : ByteArray} {xs : List Program} {x y : Program}
   · exact .inl rfl
   exact .inr (.inr (before k i hk hi lt))
 
-/-- In the shared-page case page-rounding the second mapping recovers
+/-- Every remapping of a common page preserves its file translation,
+and both mapped ranges contain only initialized bytes on that page
+up to the end of the earlier mapping. -/
+theorem Follows.translation {h k : Program} (ok : Follows b h k)
+    (left : h.segment.kind = 1) (right : k.segment.kind = 1)
+    (share : k.segment.vaddr < up (h.segment.vaddr+h.segment.memsz)) :
+    h.segment.offset + k.segment.vaddr = k.segment.offset + h.segment.vaddr ∧
+    h.segment.filesz = h.segment.memsz ∧ 0 < k.segment.filesz ∧
+    (h.flags = k.flags ∨ HeaderPage b h k) := by
+  rcases ok with before | prefixOnly
+  · have linear := (before left right).1.resolve_left (Nat.not_le_of_gt share)
+    exact ⟨linear.2.2.2.2,linear.2.2.1,linear.2.2.2.1,.inl linear.1⟩
+  refine ⟨?_,?_,?_,.inr prefixOnly⟩ <;>
+    obtain ⟨_,_,_,_,_,zero,_,_,sz,_,addr,pos⟩ := prefixOnly <;> omega
+
+/-- When permissions change, page-rounding the second mapping recovers
 exactly the first mapping's virtual and file page. -/
 theorem Follows.shared_page {h k : Program} (ok : Follows b h k)
     (valid : Static b.size h) (left : h.segment.kind = 1) (right : k.segment.kind = 1)
-    (share : k.segment.vaddr < up (h.segment.vaddr+h.segment.memsz)) :
+    (changeFlags : h.flags ≠ k.flags) (share : k.segment.vaddr < up (h.segment.vaddr+h.segment.memsz)) :
     HeaderPage b h k ∧
       k.segment.vaddr - k.segment.vaddr % page = h.segment.vaddr ∧
       k.segment.offset - k.segment.offset % page = h.segment.offset := by
-  rcases ok with before | prefixOnly
-  · exact False.elim (Nat.not_lt_of_ge (before left right).1 share)
+  have prefixOnly := (ok.translation left right share).2.2.2.resolve_left changeFlags
   refine ⟨prefixOnly,?_⟩
   obtain ⟨_,_,_,_,_,zero,_,small,_,offset,addr,_⟩ := prefixOnly
   obtain ⟨_,_,_,congruent,_⟩ := valid.2.2.2 left
@@ -40,7 +54,7 @@ theorem Follows.shared_page {h k : Program} (ok : Follows b h k)
   omega
 
 theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments b) b.size := by
-  obtain ⟨⟨_,_,_,_,_,_,_,_,_,_,_,sz⟩,_,static,order,_⟩ := ok
+  obtain ⟨⟨_,_,_,_,_,_,_,_,_,_,_,sz,_⟩,_,static,order,_⟩ := ok
   apply List.all_eq_true.mpr
   intro s m
   obtain ⟨h,mem,rfl⟩ := List.mem_map.mp m
@@ -50,7 +64,8 @@ theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments
     apply Bool.and_eq_true _ _ |>.mpr
     constructor
     · obtain ⟨endPos,size,top,_⟩ := (static h mem).2.2.2 file
-      exact decide_eq_true ⟨size,Nat.le_trans (Nat.le_of_lt top) (by decide),endPos,sz⟩
+      exact decide_eq_true ⟨size,Nat.le_trans (Nat.le_of_lt top) (by decide),
+        endPos.imp_right (fun h => ⟨h.1,h.2.2⟩),sz⟩
     · apply List.all_eq_true.mpr
       intro t mt
       obtain ⟨k,mk,rfl⟩ := List.mem_map.mp mt
@@ -81,7 +96,7 @@ theorem memory_range {address len file : Nat} {machine : Nat} (ok : Mapping j l 
 /-- A field in a housed contribution maps to its computed file position.
 The physical load map can also serve several shared input ranges. -/
 theorem housed_field {k : LinkObjects.Job} {machine : Nat} (ok : Mapping k l b machine)
-    (houses : ∀ p ∈ j.parts, ∃ h ∈ loads b, Houses p (atId l p.block.id) h)
+    (houses : ∀ p ∈ j.parts, Placement (loads b) p (atId l p.block.id))
     (scope : Supported j) {a : Site} (site : a ∈ sites j.source (oracle j.source.input))
     (content : Holds (bytes b) (place l (oracle j.source.input) a)) :
     let f := place l (oracle j.source.input) a
@@ -89,11 +104,13 @@ theorem housed_field {k : LinkObjects.Job} {machine : Nat} (ok : Mapping k l b m
     memory b f.place f.width = f.write.bytes.map some := by
   intro f
   obtain ⟨p,m,id,file,fit⟩ := scope.2.2.2.2.2 a site
-  obtain ⟨h,mem,kind,_,lo,span,_⟩ := houses p m
+  have positive : 0 < a.kind.form.width := by cases a.kind.form <;> decide
+  have pos : 0 < p.size := by omega
+  obtain ⟨h,mem,kind,_,lo,span,_⟩ := (houses p m).load pos
   simp only [file,Bool.false_eq_true,ite_false] at span
   obtain ⟨hi,off⟩ := span
+  rw [coordinate,ite_eq_right (Nat.ne_of_gt pos)] at off
   rw [id] at lo hi off
-  have pos : 0 < a.kind.form.width := by cases a.kind.form <;> decide
   have range : mapRange (segments b) b.size f.place f.width = some f.file := by
     apply (certified_iff (mapped ok)).mpr
     refine ⟨h.segment,List.mem_map_of_mem mem,kind,?_,?_,?_,?_⟩
@@ -118,7 +135,7 @@ theorem zero_loaded {machine : Nat} (ok : Implements j l b machine) {p : LinkObj
     let addr := (atId l p.block.id).address + i
     offsetOf (segments b) addr = none ∧ loadedByte (segments b) (bytes b) addr = some 0 := by
   obtain ⟨_,_,_,_,houses⟩ := ok.1
-  obtain ⟨h,mem,load,_,_,span,_⟩ := houses p part
+  obtain ⟨h,mem,load,_,_,span,_⟩ := (houses p part).load (by omega)
   simp only [zero,ite_true] at span
   exact bss (mapped ok.1) (List.mem_map_of_mem mem) load
     (Nat.le_trans span.1 (Nat.le_add_right ..))

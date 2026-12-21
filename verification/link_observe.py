@@ -6,11 +6,13 @@ The static and dynamic protocols use whitespace-free arguments.
 """
 
 import link_patch_capture
+import link_decision_capture
 
 CONFIG = '''
     {
         let (common, elf) = (args.common, args.elf);
-        assert!(elf.linking.ld_lld && elf.linking.static_mode && elf.linking.incremental);
+        assert!(elf.linking.ld_lld && elf.linking.static_mode);
+        assert_eq!(elf.linking.incremental, std::env::args_os().any(|a| a == "--incremental"));
         assert!(common.entry.explicit() && common.entry.as_bytes() == b"_start");
         assert!(common.output.as_os_str() == "out" && !common.relocatable);
         assert!(elf.dynamic.defsym_aliases.is_empty());
@@ -129,8 +131,16 @@ def instrument(crate: str, source: str, *, driver=(CONFIG, UNITS, SELECTED)) -> 
         } else {
             eprintln!("BALD_PULL - {} -", member);
         }""")
+    elif crate == link_decision_capture.CRATE:
+        insert(link_decision_capture.ANCHOR, link_decision_capture.CAPTURE, before=True)
     elif crate == "bald-output-patch":
         insert(link_patch_capture.ANCHOR, link_patch_capture.CAPTURE)
+        insert("let parallel = bald_output_patch_windows::parallel_windows(par, &mut map, &operations);", """
+        {
+            let exact = operations.iter().all(|op| matches!(op,
+                ValidatedPatchOperation::Window(p) if p.slot().end() == p.output().end()));
+            eprintln!("BALD_WINDOWS {parallel} {exact} {}", operations.len());
+        }""")
     elif crate == "bald-elf-relink":
         insert("if let Some(lazy) = plan.lazy {", PLAN, before=True)
         insert("lazy.apply(par, cache, output, transaction)", inspect("lazy"))
@@ -174,6 +184,7 @@ def check_insertions():
         "bald-resolve-extract-pipeline": "worklist.order.push(member);",
         "bald-elf-driver": "prepared.write_workers = write_workers;",
         "bald-output-patch": link_patch_capture.ANCHOR,
+        link_decision_capture.CRATE: link_decision_capture.ANCHOR,
         "bald-elf-relink": "lazy.apply(par, cache, output, transaction)",
         "bald-native-runtime": "output_transaction.commit(par)",
         "bald-link-outcome": "transaction.rollback()",

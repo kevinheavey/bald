@@ -27,7 +27,7 @@ def Matches (q : Query) (s g : Sym) : Prop :=
 
 theorem from_image {s g : Sym} {q : Query} {spelling : Bytes} {sym row : Objects.Symbol}
     {d : Defn} {l : Layout} (input : SameSymbol s spelling sym)
-    (global : sym.binding ≠ 0) (regular : sym.kind ≤ 2)
+    (global : sym.binding ≠ 0) (regular : AllowedType sym 2)
     (sect : sym.sect = shnAbs ∨ sym.sect = shnCommon ∨ sym.sect < 0xff00)
     (image : SameSymbol g spelling row) (kind : row.kind ≤ 2)
     (addr : row.value = target l d) (size : row.size = d.size)
@@ -42,7 +42,8 @@ theorem from_image {s g : Sym} {q : Query} {spelling : Bytes} {sym row : Objects
   rename_i normal
   have tagged := sect.resolve_left (fun abs => normal (UScalar.eq_of_val_eq (input.sect.trans abs)))
   have limit := tagged.resolve_left (fun com => storage (UScalar.eq_of_val_eq (input.sect.trans com)))
-  have ty := input.header.2.1.trans_le regular
+  have ty := input.header.2.1.trans_le (regular.ordinary
+    (fun com => storage (UScalar.eq_of_val_eq (input.sect.trans com))))
   have external' : External s := by
     refine ⟨ordinary_of_bounds (input.sect.trans_lt limit) (by omega),?_,?_⟩
     · intro zero

@@ -141,9 +141,9 @@ theorem representable (ok : prepare r = .ok j)
   obtain ⟨_,_,inputs⟩ := input_declarations ok
   obtain ⟨mem,yes,_⟩ := requests_iff.mp m
   obtain ⟨_,someName⟩ := Option.ne_none_iff_exists'.mp yes
-  obtain ⟨_,b,_,i,sym,_,_,raw,pos,_,_,kind,_,_,align,rfl,_⟩ := inputs.request mem someName
+  obtain ⟨_,b,_,i,sym,_,_,raw,pos,tag,_,_,_,align,rfl,_⟩ := inputs.request mem someName
   obtain ⟨st,_,_,_,_,_,_,table,_⟩ := raw.symbol pos
-  refine ⟨?_,Nat.dvd_of_mod_eq_zero align,kind⟩
+  refine ⟨?_,Nat.dvd_of_mod_eq_zero align,by simp [fromSymbol,tag]⟩
   change sym.size < _
   rw [table.2.2.2.2.2.2]
   exact (Metadata.number_octets b (st.start + i * 24 + 16) 8).1

@@ -132,7 +132,7 @@ private def readFrames (lang : Language) (uses : List RustStd.Use) (b : ByteArra
     "unsupported LSDA relocation"
   let shared := (types.map Handler.slot).filter fun s => !s.reference.isEmpty
   let slots := personality :: shared.eraseDups
-  need (slots.length + checkedGroups == u.object.groups.length && decide (slots.map Slot.id).Nodup)
+  need (slots.length + checkedGroups == u.object.sectionGroups.length && decide (slots.map Slot.id).Nodup)
     "unexpected exception group"
   let x := grouped lang uses slots plain.reverse records.reverse
   need (x.size == eh.size) "inconsistent frame group size"
@@ -152,7 +152,7 @@ def read (lang : Language) (b : ByteArray) (f : FileInfo) (batch := false)
   if !named.any (fun x => isExceptionTable x.2) then
     need (!lang.rustStd) "expected Rust exception tables"
     let u ← unitFile 0 b .runtime
-    need u.object.groups.isEmpty "unsupported group"
+    need u.object.sectionGroups.isEmpty "unsupported group"
     return (u,none)
   let [(eh,_)] := named.filter fun x => isUnwind x.2 | throw "missing exception frame section"
   let mut parts := []

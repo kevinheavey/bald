@@ -159,7 +159,7 @@ control_check() {
     printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Allocation Retention Planner \
         Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
         Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
-        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Provider OrderKey OrderSort \
+        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Provider OrderKey OrderSort \
         PltRisc PltWords PltI386 RestartPaths |
         xargs -P "$jobs" -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _
 }
@@ -409,7 +409,8 @@ slot_assignment() {
 }
 
 key_numbers() {
-    frontend --start-from crate::fresh_entry --start-from bald_resolve_names::ShardEntry::matches \
+    frontend --start-from crate::occurrence_key \
+        --start-from crate::fresh_entry --start-from bald_resolve_names::ShardEntry::matches \
         --start-from bald_resolve_names::ShardEntry::table_hash --include 'bald_resolve_names::_::table_hash' \
         --include 'bald_resolve_names::_::new' --include 'bald_resolve_names::_::matches' \
         --start-from crate::encode_key --start-from crate::keyed_local --start-from bald_resolve_names::lookup_key \
@@ -425,7 +426,7 @@ key_numbers() {
         --include 'bald_input_types::_::get' --include bald_input_types::GlobalId \
         --dest-file "$PWD/key_numbers.llbc" -- --locked -p bald-resolve-shards --lib --no-default-features
     extract key_numbers -impl-namespace -checks -namespace KeyNumbers
-    frontend --start-from crate::number_keys --start-from crate::rebase_keys \
+    frontend --start-from crate::key_words --start-from crate::number_range --start-from crate::rebase_keys \
         --dest-file "$PWD/key_bitmap.llbc" -- --locked -p bald-resolve-names --lib --no-default-features
     extract key_bitmap -impl-namespace -checks -namespace KeyBitmap
     frontend --start-from crate::global_bases --dest-file "$PWD/key_prefix.llbc" \
@@ -561,7 +562,7 @@ target_check() (
         "$src"/Mark{Hot,Mask}.lean "$src"/LinkKey*.lean \
         "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
         "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkStorage*.lean "$src"/LinkSelection*.lean "$src"/LinkBatch*.lean .
-    cp "$src"/LinkBindingCommon.lean "$src"/LinkCommon*.lean .
+    cp "$src"/LinkBinding{Common,Strict}.lean "$src"/LinkCommon*.lean .
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
@@ -570,11 +571,14 @@ target_check() (
         LinkLocalLookup LinkLocalAbsolute LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
         LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotSingle LinkSlotInput
-        MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyRows
+        MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyChoice LinkKeyAccept LinkKeyRows
         KeyBitmap LinkKeyByte LinkKeyWord LinkKeyCount LinkKeyNumbering LinkKeyTable LinkKeyRange
         KeyPrefix LinkKeyPrefix LinkKeyBases
         LinkKeyExtra LinkKeyIntern LinkKeyOrder LinkKeyMapped
         LinkKeyDistinct LinkKeyShard LinkKeyPrepare LinkKeyJoin LinkKeyRegions LinkKeyIdentity LinkKeyInverse
+        LinkKeyGather LinkKeyMark LinkKeyChunks LinkKeyWords LinkKeyWindow
+        LinkKeyPlan LinkKeyHome LinkKeyCoverage LinkKeyRanges
+        LinkKeyItems LinkKeyLive LinkKeyGathered
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
@@ -583,8 +587,8 @@ target_check() (
         ComdatMask LinkComdatMask LinkComdatRows LinkComdatSelect
         LinkComdat LinkComdatOwners LinkComdatShards LinkComdatWriters
         LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
-        LinkSelectionUpdate LinkSelectionReplay
-        LinkBindingCommon LinkCommonFold LinkCommonTarget LinkCommonRefines LinkCommonBatch LinkCommonProofs
+        LinkSelectionUpdate LinkSelectionReplay LinkSelectionKinds LinkSelectionRaw LinkBindingStrict LinkSelectionStrict
+        LinkBindingCommon LinkCommonFold LinkCommonTarget LinkCommonKinds LinkCommonRefines LinkCommonBatch LinkCommonProofs
         CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
         LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchWeak LinkBatchNames
         LinkBatchNumbering LinkBatchNative LinkBatchPartition
@@ -592,7 +596,8 @@ target_check() (
         LinkBatchSizes LinkBatchStep
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards
-        LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchHistory LinkBatchProofs)
+        LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchLld LinkBatchHistory
+        LinkBatchKindRows LinkBatchDeclarations LinkBatchNormalize LinkBatchKindWriters LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
@@ -610,7 +615,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchSchedule
 )
 
 # Translate the complete validated field operation, including the
@@ -655,14 +660,14 @@ patch_windows() (
         bald_output_patch_windows.ullbc
     cp "$src"/LinkWindow*.lean .
     local modules=(Control_bald_output_patch_windows LinkWindowOperands LinkWindowControl
-        LinkWindowRefines LinkWindowHistory LinkWindowChecks)
+        LinkWindowRefines LinkWindowHistory LinkWindowSchedule LinkWindowChecks)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the copy window refinement" >&2
         exit 1
     fi
     local m thm
     for m in "${modules[@]}"; do compile "$m.lean"; done | tee windows.log
-    for thm in decoded byte requests_eq publication; do
+    for thm in decoded byte requests_eq publication interleaving replay parallel_publication; do
         grep -Fxq "'LinkPatch.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
     done
     echo "Extracted Rust window copies agree with publication replay"

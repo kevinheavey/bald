@@ -6,8 +6,8 @@ supply the dependency edges during symbol selection and section GC. -/
 namespace LinkReference.Arch
 open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 
-/-- Consecutive arithmetic relocations at one address are evaluated
-in input order. All operands participate in selection and GC. -/
+/-- Arithmetic groups and instruction patches retain input order.
+All operands participate in selection and GC. -/
 structure Term where
   code : Nat
   operand : Option Ref
@@ -95,7 +95,11 @@ structure Backend where
   width : Nat → ResultOf Nat
   span : Nat → Int → ByteArray → Nat → Nat → ResultOf Nat := fun c _ _ _ _ => width c
   original : Nat → ByteArray → Nat → Nat → Nat := fun _ => number
+  marker : Nat → Bool := (· == 0)
   compose : Nat → Nat → Bool := fun _ _ => false
+  patch : Nat → Bool := fun _ => false
+  -- During script sizing some symbol values are provisional.
+  selectRows : Job → List Fixup → Bool → ResultOf (List Fixup) := fun _ rs _ => pure rs
   relaxHint : Nat → Nat → Bool := fun _ _ => false
   extend : Nat → Bool := fun _ => false
   got : Nat → Bool := fun _ => false

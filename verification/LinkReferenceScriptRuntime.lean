@@ -20,34 +20,34 @@ def row (s : OutputSection) : AllocSection :=
 
 def view (s : OutputSection) : Mir.Section :=
   let r := row s
-  ⟨r.flags,r.addr,r.addr,r.file,r.size,r.alignment,r.zeroFill,true⟩
+  ⟨r.flags,r.addr,s.placed.group.load.getD r.addr,r.file,r.size,r.alignment,r.zeroFill,true⟩
 
 def header (os : List OutputSection) : Option Mir.Header := do
   let h ← Mir.layout false (os.map view)
   -- Pure NOBITS can have alignment far greater than the file size.
   return if h.filesz == 0 then {h with offset := h.vaddr % h.align} else h
 
-def size (p : Plan ps) :=
-  ScriptLayout.headerSize ((runs p.groups).length + ScriptLayout.auxiliary ps)
+def size (j : Job) (p : Plan j.parts) :=
+  ScriptLayout.headerSize ((runs p.groups).length + (ScriptLayout.auxiliary j.parts + j.propertyCount))
 
-def body (p : Plan ps) := up (size p)
+def body (j : Job) (p : Plan j.parts) := up (size j p + j.propertyBytes.length)
 
 /-- Keep every LOAD page congruent. An over-aligned template might
 require a further whole-page shift of the file image. This changes
 neither its addresses nor the value of SIZEOF_HEADERS. -/
-def disk (p : Plan ps) :=
-  let start := body p
+def disk (j : Job) (p : Plan j.parts) :=
+  let start := body j p
   let os := (allocate (origin+start) start (runs p.groups)).flatMap Region.outputs
   match header os with
   | none => start
   | some h => start + ((h.vaddr + h.align - h.offset % h.align) % h.align)
 
-@[inline] def regions (p : Plan ps) := allocate (origin+body p) (disk p) (runs p.groups)
-@[inline] def outputs (p : Plan ps) := (regions p).flatMap Region.outputs
-@[inline] def slots (p : Plan ps) := (outputs p).indexed.flatMap members
-@[inline] def template (p : Plan ps) := header (outputs p)
-@[inline] def fileEnd (p : Plan ps) := extent true (origin+body p) (disk p) (runs p.groups)
-@[inline] def endAt (p : Plan ps) := extent false (origin+body p) (disk p) (runs p.groups)
+@[inline] def regions (j : Job) (p : Plan j.parts) := allocate (origin+body j p) (disk j p) (runs p.groups)
+@[inline] def outputs (j : Job) (p : Plan j.parts) := (regions j p).flatMap Region.outputs
+@[inline] def slots (j : Job) (p : Plan j.parts) := (outputs j p).indexed.flatMap members
+@[inline] def template (j : Job) (p : Plan j.parts) := header (outputs j p)
+@[inline] def fileEnd (j : Job) (p : Plan j.parts) := extent true (origin+body j p) (disk j p) (runs p.groups)
+@[inline] def endAt (j : Job) (p : Plan j.parts) := extent false (origin+body j p) (disk j p) (runs p.groups)
 
 def Fits (h : Mir.Header) (s : OutputSection) : Prop :=
   if isTls s.placed.group.first.flags then
@@ -61,58 +61,60 @@ instance (h : Mir.Header) (s : OutputSection) : Decidable (Fits h s) := by
   unfold Fits
   infer_instance
 
-def Valid (p : Plan ps) : Prop :=
-  disk p % page = 0 ∧
-  (template p).isSome = ps.any (fun x => isTls x.flags) ∧
-  (∀ s ∈ outputs p, s.placed.group.requested = some s.placed.addr ∧
+def Valid (j : Job) (p : Plan j.parts) : Prop :=
+  disk j p % page = 0 ∧
+  (template j p).isSome = j.parts.any (fun x => isTls x.flags) ∧
+  (∀ s ∈ outputs j p, s.placed.group.requested = some s.placed.addr ∧
     ∀ x ∈ s.placed.group.parts, isTls x.flags = isTls s.placed.group.first.flags) ∧
-  (ScriptFrames.index (outputs p)).isSome = ps.any ScriptLayout.frameIndex ∧
-  ∀ h ∈ template p, h.filesz ≤ h.memsz ∧ 0 < h.align ∧
-    h.vaddr % h.align = h.offset % h.align ∧ ∀ s ∈ outputs p, Fits h s
+  (ScriptFrames.index (outputs j p)).isSome = j.parts.any ScriptLayout.frameIndex ∧
+  ∀ h ∈ template j p, h.filesz ≤ h.memsz ∧ 0 < h.align ∧
+    h.vaddr % h.align = h.offset % h.align ∧ ∀ s ∈ outputs j p, Fits h s
 
-instance (p : Plan ps) : Decidable (Valid p) := by
+instance (j : Job) (p : Plan j.parts) : Decidable (Valid j p) := by
   unfold Valid
   infer_instance
 
 def tlsProgram (h : Mir.Header) : Program :=
-  ⟨⟨7,h.offset,h.vaddr,h.filesz,h.memsz⟩,4,h.align⟩
+  ⟨⟨7,h.offset,h.vaddr,h.filesz,h.memsz⟩,4,h.align,h.paddr⟩
 
-def programs (p : Plan ps) : List Program :=
-  [⟨⟨1,0,origin,body p,body p⟩,4,page⟩] ++
-  (regions p).map (fun s => ⟨s.load,s.perm,page⟩) ++
-  (template p).toList.map tlsProgram ++
-  (ScriptFrames.index (outputs p)).toList.map ScriptFrames.program ++ [⟨⟨0x6474e551,0,0,0,0⟩,6,16⟩]
+def programs (j : Job) (p : Plan j.parts) : List Program :=
+  [Program.linear ⟨1,0,origin,body j p,body j p⟩ 4 page] ++
+  (regions j p).map (fun s => s.program) ++
+  (template j p).toList.map tlsProgram ++
+  (ScriptFrames.index (outputs j p)).toList.map ScriptFrames.program ++ [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++
+  propertyPrograms j.propertyBytes (size j p)
 
 def tables (j : Job) (p : Plan j.parts) : OutputTables :=
-  let base := ((template p).map Mir.Header.vaddr).getD 0
-  let syms := (sectionLabels j (slots p)).map (Tls.publish base) ++
+  let base := ((template j p).map Mir.Header.vaddr).getD 0
+  let syms := (sectionLabels j (slots j p)).map (Tls.publish base) ++
     absolutes j ++ j.options.definitions.map (assignedLabel j)
   let locals := syms.filter fun s => s.info < 16
   let globals := (syms.filter fun s => s.info ≥ 16).eraseDups
-  ⟨(outputs p).map row,⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,fileEnd p⟩
+  ⟨(outputs j p).map row ++ propertySections j.propertyBytes (size j p),
+    ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,fileEnd j p⟩
 
-def layout (j : Job) (p : Plan j.parts) : Layout := (slots p).map Slot.base ++ j.absoluteBases
+def layout (j : Job) (p : Plan j.parts) : Layout := (slots j p).map Slot.base ++ j.absoluteBases
 
 def image (j : Job) (p : Plan j.parts) (frames : ScriptFrames.Data) : Image :=
   let l := layout j p
-  let tp := ((template p).map Mir.threadPointer).getD 0
+  let tp := ((template j p).map Mir.threadPointer).getD 0
   let parts := j.parts.filter fun x => !x.block.unwind
   let blocks := parts.map (Tls.lowerBlock (lookup j.source.input) tp ∘ Part.block) ++ frames.blocks
   let t := tables j p
   let count := t.allocated.length+4
-  let ph := programs p
+  let ph := programs j p
   let hdr := elfHeader t.osabi (target l j.start) ph.length t.shoff count
   let cells := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
-  let dir : Directory := ⟨body p,fileEnd p,t.shoff,count,hdr ++ cells,t.cells⟩
+  let dir : Directory := ⟨body j p,fileEnd j p,t.shoff,count,hdr ++ cells ++ literalCells (size j p) j.propertyBytes,t.cells⟩
   ⟨{j.source with blocks, gc := false},l,dir,frames.ranges⟩
 
 def place (j : Job) (src : String) (rs : List Frames.Record) : ResultOf Image := do
   let some p := ScriptLayout.plan src j (ScriptLayout.auxiliary j.parts)
     | throw "unsupported runtime script"
-  need (decide (Valid p)) "invalid script placement or non-linear TLS template"
-  let frames ← ScriptFrames.render (outputs p) (layout j p) rs
+  need (decide (Valid j p)) "invalid script placement or non-linear TLS template"
+  let frames ← ScriptFrames.render (outputs j p) (layout j p) rs
   let x := image j p frames
-  need (endAt p < 2^47 && 56*(programs p).length ≤ 65536 && x.dir.shnum < 0xff00 &&
+  need (endAt j p < 2^47 && 56*(programs j p).length ≤ 65536 && x.dir.shnum < 0xff00 &&
     x.dir.size ≤ Relr.Mapping.limit) "runtime image too large"
   return x
 

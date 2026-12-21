@@ -5,10 +5,10 @@ use bald_par::Par;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use bald_macho_core::{Arch64, Imports, MachoPlacements, OutSec};
+use bald_macho_core::{Arch64, Def, Imports, MachoPlacements, OutSec};
 use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, OutputSectionId, PersonalityId, SymbolId};
 use bald_macho_input::MachoObject;
-use bald_macho_names::{ObjectNames, SymbolKey};
+use bald_macho_names::{NameId, ObjectNames, SymbolKey};
 use bald_macho_reloc_target::section_out_addr;
 use bald_macho_types::{
     RelocationInfo, S_ATTR_PURE_INSTRUCTIONS, S_ATTR_SOME_INSTRUCTIONS, UNWIND_ARM64_MODE_DWARF,
@@ -61,6 +61,47 @@ impl CuResolver<'_> {
         let addr = out.checked_add(field_val.checked_sub(in_sec.addr)?)?;
         addr.checked_sub(self.base)
     }
+
+    /// A field whose extern relocation names a symbol this object leaves
+    /// undefined: the image offset of the global defining it. `None` when
+    /// the field is not such a reference.
+    fn global(
+        &self,
+        field_off: usize,
+        globals: &FxHashMap<NameId, Def>,
+        object_names: &ObjectNames,
+    ) -> Result<Option<u64>> {
+        let obj = &self.objects[self.object_index.index()];
+        let Some(r) = i64::try_from(field_off).ok().and_then(|field| self.relocations.get(&field)) else {
+            return Ok(None);
+        };
+        let symbol_id = SymbolId::from_raw(r.symbolnum());
+        let Some(symbol) = obj.symbols.get(symbol_id.index()).filter(|symbol| r.is_extern() && symbol.is_undef())
+        else {
+            return Ok(None);
+        };
+        let name = object_names.get(InputSymbolId::new(self.object_index, symbol_id));
+        let resolved = match globals.get(&name) {
+            Some(&Def::Section { obj: definer, sect, value }) => {
+                let addend = read_u64_le(self.bytes, field_off);
+                let in_sec = self.objects[definer.index()].sections.get(sect.index());
+                section_out_addr(self.out_secs, self.placements, definer, sect).zip(in_sec).zip(addend).and_then(
+                    |((out, in_sec), addend)| {
+                        out.checked_add(value.checked_sub(in_sec.addr)?)?.checked_add(addend)?.checked_sub(self.base)
+                    },
+                )
+            }
+            _ => None,
+        };
+        match resolved {
+            Some(offset) => Ok(Some(offset)),
+            None => bail!(
+                "{}: compact-unwind LSDA {} is not defined in a section of the image",
+                obj.name,
+                String::from_utf8_lossy(obj.sym_name(symbol))
+            ),
+        }
+    }
 }
 
 /// The compact-unwind mode that defers to an `__eh_frame` FDE.
@@ -85,6 +126,8 @@ pub struct UnwindInfoInputs<'a> {
     pub imports: &'a Imports,
     pub object_names: &'a ObjectNames,
     pub personality_indices: &'a FxHashMap<SymbolKey, PersonalityId>,
+    /// Each global's definition: an LSDA may live in another object.
+    pub globals: &'a FxHashMap<NameId, Def>,
     /// Each FDE, sorted by function address, with one entry per address.
     pub fde_offsets: &'a [Fde],
     pub base: u64,
@@ -340,6 +383,7 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
         fde_offsets: fde_at,
         base,
         folds,
+        globals,
         ..
     } = inputs;
     let obj = &objects[oi];
@@ -415,12 +459,15 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
                     encoding |= pi << UNWIND_PERSONALITY_SHIFT;
                 }
             }
-            // LSDA (field +24): image offset of the exception table.
-            let lsda_off = resolver
-                .resolve(bebase.checked_add(24).context("Mach-O compact-unwind LSDA field overflows usize")?)
-                .map(u32::try_from)
-                .transpose()
-                .context("Mach-O compact-unwind LSDA offset exceeds u32")?;
+            // LSDA (field +24): image offset of the exception table, which
+            // another object may define.
+            let lsda_field = bebase.checked_add(24).context("Mach-O compact-unwind LSDA field overflows usize")?;
+            let lsda_off = match resolver.resolve(lsda_field) {
+                Some(offset) => Some(offset),
+                None => resolver.global(lsda_field, globals, object_names)?,
+            };
+            let lsda_off =
+                lsda_off.map(u32::try_from).transpose().context("Mach-O compact-unwind LSDA offset exceeds u32")?;
             if lsda_off.is_some() {
                 encoding |= UNWIND_HAS_LSDA;
             }

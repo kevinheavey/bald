@@ -376,7 +376,7 @@ impl<'a> Final<'a, '_> {
                     symtab.push(0);
                     uint(&mut symtab, 6);
                     uint(&mut symtab, value.try_into()?);
-                    bald_wasm_binary::binary::name(&mut symtab, &format!("undefined_weak:{name}"));
+                    bald_wasm_binary::binary::name(&mut symtab, &stub_name("undefined_weak:", name, self.opts.diagnostics.demangle));
                     continue;
                 }
                 SymbolSource::IndirectTable(index) => {
@@ -438,10 +438,15 @@ impl<'a> Final<'a, '_> {
             } else if !s.local() && !s.undefined() && self.opts.module.entry.as_deref() == Some(s.name) {
                 flags &= !4;
             }
-            let weak_stub = (s.kind == 0 && s.undefined() && s.weak() && value >= self.imported[0] as u64)
-                .then(|| format!("undefined_weak:{}", s.name));
+            let mut weak_stub = (s.kind == 0 && s.undefined() && s.weak() && value >= self.imported[0] as u64)
+                .then(|| stub_name("undefined_weak:", s.name, self.opts.diagnostics.demangle));
             if weak_stub.is_some() {
                 flags = 6;
+            } else if let Some(symbol) = s.name.strip_prefix("signature_mismatch:").filter(|_| s.kind == 0 && s.local())
+            {
+                // wasm-ld's trap stub for a mismatched call is local, not hidden.
+                weak_stub = Some(stub_name("signature_mismatch:", symbol, self.opts.diagnostics.demangle));
+                flags = 2;
             }
             // As in wasm-ld, an import's name is its symbol's unless the
             // symbol names it explicitly.
@@ -509,7 +514,10 @@ impl<'a> Final<'a, '_> {
             name(&mut symtab, wrap::output_name(self.opts, s.name));
         }
         let mut section_symbols = HashMap::new();
-        for (i, (label, &section)) in custom_sections.iter().enumerate() {
+        // As in wasm-ld, in the order of the sections themselves.
+        let mut in_order: Vec<_> = custom_sections.iter().collect();
+        in_order.sort_by_key(|(_, section)| **section);
+        for (i, (label, &section)) in in_order.into_iter().enumerate() {
             section_symbols.insert(label.as_str(), count + i);
             symtab.push(3);
             uint(&mut symtab, 2);
@@ -710,6 +718,17 @@ impl<'a> Final<'a, '_> {
         }
         Ok(())
     }
+}
+
+/// wasm-ld names a trap stub after its symbol as it prints it: demangled
+/// unless `--no-demangle`, and C's `main(argc, argv)` (`__main_argc_argv`)
+/// as `main` either way.
+fn stub_name(prefix: &str, symbol: &str, demangle: bool) -> String {
+    use bald_wasm_metadata::metadata::{MAIN_ARGC_ARGV, display_name};
+    if symbol == MAIN_ARGC_ARGV {
+        return format!("{prefix}main");
+    }
+    display_name(&format!("{prefix}{symbol}"), demangle).into_owned()
 }
 
 #[cfg(test)]

@@ -10,6 +10,8 @@ from link_observed_build import build
 from link_discovery import chronology
 from link_moving import moving
 from link_patch_history import windows
+from link_parallel_history import parallel
+from link_decision_history import decisions
 from link_sections_history import sections
 from link_folds import check as check_folds
 from link_rooms import check as check_rooms
@@ -108,6 +110,7 @@ def main():
     cli.add_argument("--linker", type=Path, required=True)
     cli.add_argument("--baseline", type=Path, required=True)
     cli.add_argument("--triples", action="store_true", help="use with a link_history.py --triples baseline")
+    cli.add_argument("--parallel", action="store_true", help="also replay 4 MiB patches on one and four workers")
     args = cli.parse_args()
     check_insertions()
     with tempfile.TemporaryDirectory() as temp:
@@ -115,6 +118,10 @@ def main():
         observer = build(root, instrument)
         check_failures(observer)
         linker = args.linker.resolve(strict=True)
+        if args.parallel:
+            parallel(root / "parallel", linker, observer)
+        sampled = Observed(root / "decision", linker, observer, Capture(root / "decision-observed"))
+        decisions(root, linker, sampled, compare)
         chronology(root / "archive", linker, observer, args.baseline)
         scan = NativeScan(root)
         check_folds(root / "folds", linker, observer, scan)

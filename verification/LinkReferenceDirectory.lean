@@ -83,6 +83,8 @@ theorem one_table (t : OutputTables) :
     simp only [SectionHeader.sectionAt,allocatedHeader]
     split
     · decide
+    split
+    · decide
     · simp [LinkArrays.ordinary_or_array]
   have seq : t.headers = basic ++ [t.symtab,t.strtab,t.shstrtab] := rfl
   rw [sections,seq,List.toList_toArray]

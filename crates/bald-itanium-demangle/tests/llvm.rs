@@ -46,6 +46,12 @@ fn llvm_special_names_and_template_spacing() {
         ("_Z1fIiEvT_PDTclfp_EE", "void f<int>(int, decltype(fp())*)"),
         ("_Z1fIiEvT_PDTclfL0p0_EE", "void f<int>(int, decltype(fp0())*)"),
         ("_Z1fIiEvT_PDTclfL0pK_EE", "void f<int>(int, decltype(fp())*)"),
+        // A vendor type transform (libc++'s `__remove_cvref_t` and the like)
+        // takes one type, and is a substitution candidate.
+        ("_Z1fIiEvu14__remove_cvrefIT_E", "void f<int>(__remove_cvref(int))"),
+        ("_Z1gu5myextIiES_", "g(myext(int), myext(int))"),
+        ("_Z1hIJiiEEvu6__packIDpT_E", "void h<int, int>(__pack(int, int))"),
+        ("_Z1fu8__int128", "f(__int128)"),
     ] {
         assert_eq!(bald_itanium_demangle::demangle_llvm(symbol.as_bytes()).as_deref(), Some(expected), "{symbol}");
     }

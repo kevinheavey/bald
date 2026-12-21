@@ -127,3 +127,74 @@ fn emit_relocs_lists_weak_stubs_again_for_each_input() {
     assert_eq!(stubs, 3);
     assert!(bald == reference);
 }
+
+/// wasm-ld 23 names a trap stub after its symbol as it prints it: demangled
+/// unless `--no-demangle`, and C's `main(argc, argv)` (`__main_argc_argv`)
+/// as `main` either way. A signature-mismatch stub is local but not hidden.
+/// The name section and the `--emit-relocs` symbol table both use the name.
+#[test]
+fn trap_stubs_take_the_printed_symbol_name() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let weak = wasm_compile_o2(
+        dir,
+        "weak",
+        "__attribute__((weak)) int _Z2wfi(int);\n__attribute__((weak)) int __main_argc_argv(int, char **);\n\
+         __attribute__((export_name(\"weak\"))) int weak(void) {\n\
+           return (_Z2wfi ? _Z2wfi(1) : 0) + (__main_argc_argv ? __main_argc_argv(1, 0) : 0);\n\
+         }\n",
+        &[],
+    );
+    let defined = wasm_compile_o2(
+        dir,
+        "defined",
+        "int _Z2sfi(int x) { return x; }\nint __main_argc_argv(int argc, char **argv) { return argc; }\n",
+        &[],
+    );
+    let mismatched = wasm_compile_o2(
+        dir,
+        "mismatched",
+        "int _Z2sfi(double);\nint __main_argc_argv(int);\n\
+         __attribute__((export_name(\"bad\"))) int bad(void) { return _Z2sfi(1.0) + __main_argc_argv(3); }\n",
+        &[],
+    );
+    for (demangle, wf, sf) in [(true, "wf(int)", "sf(int)"), (false, "_Z2wfi", "_Z2sfi")] {
+        let mut args = vec!["--emit-relocs", "--no-entry"];
+        if !demangle {
+            args.push("--no-demangle");
+        }
+        let (reference, bald) = link_both(dir, &args, std::slice::from_ref(&weak));
+        let symbols = linking_symbols(&reference);
+        for stub in [format!("undefined_weak:{wf}"), "undefined_weak:main".into()] {
+            assert!(symbols.iter().any(|s| s == &format!("0 0x6 {stub}")), "{stub} in {symbols:?}");
+        }
+        assert!(bald == reference, "weak stubs, demangle {demangle}");
+        let (reference, bald) = link_both(dir, &args, &[mismatched.clone(), defined.clone()]);
+        let symbols = linking_symbols(&reference);
+        for stub in [format!("signature_mismatch:{sf}"), "signature_mismatch:main".into()] {
+            assert!(symbols.iter().any(|s| s == &format!("0 0x2 {stub}")), "{stub} in {symbols:?}");
+        }
+        assert!(bald == reference, "signature stubs, demangle {demangle}");
+    }
+}
+
+/// wasm-ld 23 gives each custom section of `--emit-relocs` output a section
+/// symbol, in the order of the sections, not of their names: DWARF 5's
+/// `.debug_abbrev`, `.debug_info`, `.debug_rnglists`, `.debug_str_offsets`, ...
+#[test]
+fn emit_relocs_section_symbols_follow_section_order() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let objects = [
+        wasm_compile_o2(dir, "a", "int helper(int x) { return x * 3; }\nint run(int y) { return helper(y) + 1; }\n", &[
+            "-g",
+            "-gdwarf-5",
+        ]),
+        wasm_compile_o2(dir, "b", "int other(int x) { return x - 3; }\n", &["-g", "-gdwarf-4"]),
+    ];
+    let args = ["--emit-relocs", "--no-entry", "--no-gc-sections", "--export=run", "--export=other"];
+    let (reference, bald) = link_both(dir, &args, &objects);
+    let sections = linking_symbols(&reference).iter().filter(|s| s.starts_with("3 ")).count();
+    assert!(sections >= 5, "{:?}", linking_symbols(&reference));
+    assert!(bald == reference);
+}

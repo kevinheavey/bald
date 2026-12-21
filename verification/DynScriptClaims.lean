@@ -3,10 +3,6 @@ import DynScriptImage
 
 namespace Relr.Dynamic.Script
 
-def leftover : List Action → List Merge.Input → List Merge.Input
-  | [],xs => xs
-  | a::as,xs => leftover as (skipInputs a xs)
-
 def distribution : List Action → List Merge.Input → List Merge.Input
   | [],_ => []
   | a::as,xs => takeInputs a xs ++ distribution as (skipInputs a xs)
@@ -102,10 +98,17 @@ theorem allocated_inputs {objs : List ByteArray} {s t : State} {cs : List Comman
       cases h
       simp [selectors,he]
     · rename_i he
+      split at h
+      · cases h; simp [selectors,he,sequence]
       dsimp only at h
       obtain ⟨_,_,h⟩ := bind_ok.mp h
       obtain ⟨_,_,h⟩ := bind_ok.mp h
+      obtain ⟨_,_,h⟩ := bind_ok.mp h
       obtain ⟨_,hb,h⟩ := bind_ok.mp h
+      obtain ⟨_,_,h⟩ := bind_ok.mp h
+      split at h
+      · cases h; simp [selectors,he,sequence,body_left hb]
+      obtain ⟨_,_,h⟩ := bind_ok.mp h
       obtain ⟨_,_,h⟩ := bind_ok.mp h
       obtain ⟨_,_,h⟩ := bind_ok.mp h
       cases h
@@ -218,7 +221,9 @@ theorem exhausted {paths count} {lld : Bool} {objs : List ByteArray} {src : Stri
 def nodeId (x : Merge.Input) := Gc.node x.file x.index
 
 def withRoots (g : Gc.Graph) (cs : List Command) (xs : List Merge.Input) : Gc.Graph :=
-  {g with roots := (xs.filter (kept cs)).map nodeId ++ g.roots}
+  let removed := (omissions none cs xs).map nodeId
+  let roots := (xs.filter (kept cs)).map nodeId ++ g.roots
+  ⟨roots.filter (fun v => !removed.contains v),g.edges.filter (fun e => !removed.contains e.2)⟩
 
 def collect (g : Gc.Graph) (cs : List Command) (xs : List Merge.Input) :=
   let live := Gc.mark (withRoots g cs xs)
@@ -228,11 +233,25 @@ theorem retained (g : Gc.Graph) (cs : List Command) (xs : List Merge.Input) (x :
     x ∈ collect g cs xs ↔ x ∈ xs ∧ Gc.Reach (withRoots g cs xs) (nodeId x) := by
   simp [collect,(Gc.fixed (withRoots g cs xs)).2]
 
+theorem discarded_dead {g : Gc.Graph} {cs : List Command} {xs : List Merge.Input} {x : Merge.Input}
+    (lost : x ∈ omissions none cs xs) : x ∉ collect g cs xs := by
+  intro mem
+  let removed := (omissions none cs xs).map nodeId
+  have closed : Gc.Closed (withRoots g cs xs) (fun n => n ∉ removed) := by
+    constructor
+    · intro v h
+      simpa [removed] using (List.mem_filter.mp h).2
+    · intro u v _ edge
+      simpa [removed] using (List.mem_filter.mp edge).2
+  exact Gc.least closed ((retained ..).mp mem).2 (List.mem_map_of_mem lost)
+
 theorem keep_root {g : Gc.Graph} {cs : List Command} {xs : List Merge.Input} {x : Merge.Input}
     (mem : x ∈ xs) {sel : Selector} (a : .select sel ∈ selectors cs) (k : sel.keep)
-    (hit : accepts x (.select sel)) : x ∈ collect g cs xs := by
+    (hit : accepts x (.select sel))
+    (allowed : nodeId x ∉ (omissions none cs xs).map nodeId) : x ∈ collect g cs xs := by
   apply (retained ..).mpr
-  refine ⟨mem,.root (List.mem_append_left _ (List.mem_map.mpr ⟨x,?_,rfl⟩))⟩
+  refine ⟨mem,.root (List.mem_filter.mpr ⟨List.mem_append_left _ (List.mem_map.mpr ⟨x,?_,rfl⟩),
+    by simpa using allowed⟩)⟩
   exact List.mem_filter.mpr ⟨mem,List.any_eq_true.mpr ⟨.select sel,a,by simp [k,hit]⟩⟩
 
 def graph (objs : List ByteArray) (p : Gc.Policy) : Option Gc.Graph := do

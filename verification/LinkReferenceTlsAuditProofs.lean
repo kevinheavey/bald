@@ -22,6 +22,14 @@ private theorem lowered {j : Job} {ps : List Part} (u : Uses j ps a) (tpl : Temp
   refine ⟨lowerBlock (lookup j.source.input) (pointer tpl) q.block, ?_,List.mem_map_of_mem site⟩
   exact List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨List.mem_map_of_mem m,chosen⟩,rfl⟩
 
+/-- A TLS load address comes from the script replayed against the
+observed program table, or from the VMA for a default template. -/
+theorem physical (c : Certificate x b) (block : c.block = some h) :
+    (Frames.Audit.Script.tlsLoad x.reserved c.regions b).getD h.vaddr = h.paddr := by
+  have ok := c.template
+  rw [block] at ok
+  exact ok.2.1
+
 /-- The PT_TLS inspected by the audit uniquely determines the smallest
 aligned TP beyond all contributions, even if the start is unaligned. -/
 theorem envelope (c : Certificate x b) (block : c.block = some h) :

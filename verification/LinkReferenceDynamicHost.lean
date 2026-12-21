@@ -46,6 +46,7 @@ def Supplied (j : Job) (k : Nat) (i : Import) (hosts : List Mixed.Image) (os : L
   ∃ x ∈ Runtime.entries hosts, publicRow x.sym ∧ Kind j k i x.raw ∧
     x.sym.addr + max 1 x.size < 2^47 ∧ search false (scope hosts os) s = some x.sym ∧
     resolve (scope hosts os) s = some x.sym.addr ∧
+    ((Runtime.entries hosts).filter (·.sym == x.sym)).length = 1 ∧
     ∃ h ∈ hosts, x.sym.owner = h.dir.soname ∧
       Runtime.permission h x.raw.value (max 1 x.size) (if x.raw.info%16 == 2 then 0 else 2)
 
@@ -53,12 +54,17 @@ instance (j k i hosts os s) : Decidable (Supplied j k i hosts os s) := by
   unfold Supplied
   infer_instance
 
+/-- An executable can also supply a weak import or preempt a direct
+dependency. In both cases the actual winner must fit the use. -/
+def selectedHost (hosts : List Mixed.Image) (os : List Dso) (s : Relr.Dynamic.Symbol) :=
+  (search false (scope hosts os) s).any fun w => hosts.any (·.dir.soname == w.owner)
+
 def Obligation (j : Job) (o : Dso) (hosts : List Mixed.Image) (os : List Dso) (k : Nat) (i : Import) :=
-  required j i → i.version = none ∧
-  ∃ s ∈ o.symbols[k]?.toList, s.name = i.name ∧ s.versionName = none ∧
-    s.defined = false ∧ s.weak = false ∧ s.visibility = 0 ∧ s.bindLocal = false ∧
-    (∃ r ∈ o.rs, r.expr.ref = some s) ∧
-    (hosts ≠ [] → Supplied j k i hosts os s)
+  ∃ s ∈ o.symbols[k]?.toList, s.name = i.name ∧
+    (required j i → i.version = none ∧ s.versionName = none ∧
+      s.defined = false ∧ s.weak = false ∧ s.visibility = 0 ∧ s.bindLocal = false ∧
+      ∃ r ∈ o.rs, r.expr.ref = some s) ∧
+    (hosts ≠ [] → required j i ∨ selectedHost hosts os s → Supplied j k i hosts os s)
 
 instance (j o hosts os k i) : Decidable (Obligation j o hosts os k i) := by
   unfold Obligation
@@ -110,7 +116,7 @@ private def ensure (p : Prop) [Decidable p] (msg : String) : Except String (PLif
 
 def audit (j : Job) (b : ByteArray) (exe : Option ByteArray) :
     Except String (Certificate j b exe) := do
-  need (j.startup.isNone && requested j) "expected a plugin with host imports"
+  need (j.startup.isNone && (requested j || exe.isSome)) "expected a plugin or host executable"
   let ⟨o,src⟩ ← readLazyObject (j.root b)
   let ⟨files,filesRead⟩ ← readAllWith readLazyObject j.libraries
   let ⟨order,hd⟩ ← (show Except String {order // discover o.node (files.map Dso.node) = .ok order} from

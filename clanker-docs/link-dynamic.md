@@ -1,7 +1,8 @@
 # Dynamic ELF output from Lean
 
 For thread-local variables, see [dynamic TLS providers](link-tls.md#dynamic-providers),
-[TLS consumers](link-tls.md#dynamic-consumers) and
+[TLS consumers](link-tls.md#dynamic-consumers),
+[public definitions in code-bearing libraries](link-tls.md#public-tls-in-a-shared-library) and
 [local-dynamic access](link-tls.md#local-dynamic-access).
 
 [LinkReference.Dynamic](../verification/LinkReferenceDynamic.lean) builds
@@ -332,7 +333,9 @@ with those ordinary sections. Multiple [C++ objects](link-unwind.md#exceptions-a
 can share a personality routine and type references. [Rust programs](link-unwind.md#rust-panics-across-codegen-units)
 can also span multiple regular objects, with C frames between Rust
 cleanups. A [TLS provider](link-tls.md#dynamic-providers) can pack definitions
-from multiple regular objects. A [glibc executable](link-tls.md#tls-imports-at-process-startup)
+from multiple regular objects. The defining library can also
+[access its exports](link-tls.md#public-tls-in-a-shared-library) through
+interposable relocations. A [glibc executable](link-tls.md#tls-imports-at-process-startup)
 can use TLS from several of these providers alongside its own local definitions.
 
 Ordinary .bss occupies the zero-filled end of the writable PT_LOAD.
@@ -495,7 +498,11 @@ each outstanding request and all other relocations. Pass `--host FILE`
 to `-o` or `--check` to require compatible exports in that executable.
 The host must supply every outstanding strong import itself. Its
 exports precede the plugin and the plugin's breadth-first dependencies
-in the model. The model assumes an already running host without other
+in the model. A weak request can stay unresolved. Whenever the host
+wins an import, including a weak request or an override of a linked
+library, the checker verifies the selected definition's type and mapping.
+In particular, a PLT or GOT call requires a function in executable memory.
+The model assumes an already running host without other
 interposing objects. It assigns PIE hosts bias 2^45 and checks for
 overlaps. The [proofs](../verification/LinkReferenceDynamicHostProofs.lean)
 recover the selected host definition and the actual pointer, GOT word
@@ -508,6 +515,8 @@ definitions even with one input. The glibc profile includes `dlopen`,
 [replay](../verification/link_dynamic_host.py) crosses four host and
 plugin linkers, tests shared state and callbacks in multiple binding
 modes and rejects missing, hidden and wrong-type host definitions.
+A collected data-only plugin publishes both an object pointer and a
+callback. A host loads both with `dlsym` and calls the callback.
 Supplying the host changes validation only. A repaired image undergoes
 the same check even when the output bytes stay unchanged.
 
@@ -549,8 +558,35 @@ orders select different providers. This covers regular references and
 explicit libraries. A DSO's indirect dependencies still come from its
 own DT_NEEDED entries.
 
+For ordinary data-only shared objects, `--gc-sections` uses the
+[reachability graph](../verification/LinkReferenceDynamicGcData.lean)
+to discard unreferenced contributions before packing. The last
+`--gc-sections` or `--no-gc-sections` wins. GNU mode evaluates
+`--as-needed` before collection. LLD mode considers live name and
+version pairs. A discarded reference can therefore keep a GNU dependency
+without producing a dynamic relocation. To collect a link with the
+objects from the example above, run
+
+```sh
+"$ref" --flavor ld.lld -o kept.so --gc-sections -shared -soname kept.so ptr.o --as-needed libcount.so
+"$ref" --flavor ld.lld --check kept.so --gc-sections -shared -soname kept.so ptr.o --as-needed libcount.so
+```
+
+The collected path supports writing, checking and repairing links with
+unversioned regular exports and ordinary binding. It accepts versioned
+imports from explicit providers. For [host imports](#host-provided-definitions-in-plugins),
+only live references need a definition. A discarded pointer to an
+absent symbol leaves no host obligation. Checking against `--host` still
+validates the executable when collection removes the last import.
+The [joint replay](dyn-proof.md#checking-lean-and-bald-together)
+also collects members selected from the original archive arguments.
+
 For TLS, the selector obtains unversioned keys from the validated
 definitions in each [leaf provider](link-tls.md#dynamic-providers).
+A [library with both functions and TLS](link-tls.md#importing-tls-and-functions-together)
+also offers its function names. A direct call can retain that provider
+even when the TLS request names a different one. DT_NEEDED contains
+each retained SONAME once in command order.
 [The TLS replay](../verification/link_dynamic_tls_needed.py) compares
 both input orders, competing definitions, repeated providers and forced
 dependencies. It checks that the provider order in DT_NEEDED determines
@@ -774,7 +810,9 @@ The [captured command check](dyn-proof.md#checking-lean-and-bald-together)
 also follows the original Bald arguments, archive groups, provider
 selection and Rust retention loop through a fresh Lean link. For each
 physical RELA row it identifies the originating input and compares the
-loaded pointer in both images, including when the row order differs.
+loaded pointer in both images, accounting for different data addresses,
+symbol slots, version indices and relocation order. Every byte outside
+those pointer fields must agree after loading.
 
 `--compare-plt FILE` compares calls in a PIE or shared object with a
 fresh Lean link using the same library snapshots. It requires at least
@@ -827,6 +865,11 @@ Each of those changes fails the comparison.
 For eagerly bound TLS callers, [`--compare-tls`](link-tls.md#comparing-dynamic-tls)
 also accepts reordered functions and the x86-64 GD and descriptor
 relaxations to initial-exec.
+
+For ordinary PIEs and DSOs, [`--compare-unwind FILE`](link-unwind.md#comparing-dynamic-unwind-tables)
+compares the CFA rules and lookup ranges at their respective text
+addresses. Supply `--against` to use a different set of providers
+for the candidate.
 
 ### Independent library layouts
 
@@ -941,7 +984,10 @@ The [leaf](../verification/link_dynamic_exit.py) and
 linkers under lazy, eager and uncached binding. Changing the inner
 function from 42 to 43 preserves scope agreement and fails execution
 agreement. Returning 298 instead preserves even the process exit status.
-Reading a different field with the same value also fails.
+A wrapper also passes a pointer to an imported array and an integer
+argument to independently compiled GCC and Clang callees. A separate
+load and addition can agree with a single memory-source addition.
+Reading a different field with the same value still fails.
 
 ```sh
 python3 verification/link_dynamic_chain.py "$ref" --bald target/debug/bald-elf

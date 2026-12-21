@@ -61,14 +61,15 @@ theorem entire_body (as bs : List Script.Action) (xs : List Merge.Input) :
 assertion. A successful zero-size body reserves no hidden padding. -/
 theorem empty_body {ctx : Globals} {e f : Script.Env} {c : Script.Command} {es : List Event}
     (absent : inputs es = []) (active : es ≠ []) (ok : empty ctx e c es = some f) :
-    ∃ a, Script.position e c 1 = some a ∧ f.dot = a ∧
-      f.sections = (c.name,⟨a,a,0,1⟩)::e.sections ∧
+    ∃ a target, Script.position e c 1 = some a ∧ Script.Load.start e c a 1 ctx.surveying = some target ∧
+      f.dot = a ∧ f.sections = (c.name,⟨a,target.lma,0,1⟩)::e.sections ∧
       interpret ctx {e with
         dot := a,body := some c.name,sections := f.sections,
         symbols := (emptyName c.name,a,none)::e.symbols} es = some ([],a,f.symbols) := by
   have test : es.isEmpty = false := by simpa using active
   simp only [empty,test,Bool.and_false,Bool.false_eq_true,ite_false] at ok
   obtain ⟨a,pos,ok⟩ := Script.bind_ok.mp ok
+  obtain ⟨target,load,ok⟩ := Script.bind_ok.mp ok
   obtain ⟨_,fit,ok⟩ := Script.bind_ok.mp ok
   obtain ⟨ds,body,ok⟩ := Script.bind_ok.mp ok
   obtain ⟨_,zero,ok⟩ := Script.bind_ok.mp ok
@@ -77,7 +78,7 @@ theorem empty_body {ctx : Globals} {e f : Script.Env} {c : Script.Command} {es :
   have result := scheduled (Nat.le_refl a)
     (Nat.lt_trans bound (by decide : 2^47 < Place.bound)) body
   rw [absent,eq_of_beq (Script.guard_ok zero)] at result
-  exact ⟨a,pos,rfl,rfl,result⟩
+  exact ⟨a,target,pos,load,rfl,rfl,result⟩
 
 /-- Replay the commands without any padding list as input. Each emitted
 row uses the address from the preceding environment and the piece
@@ -91,20 +92,24 @@ inductive Execution (ctx : Globals) : Script.Env → List Part → List Script.C
       (selected : select ps c.body = some s) (absent : inputs s.events = [])
       (executed : empty ctx e c s.events = some f)
       (rest : Execution ctx f s.left.parts cs gs syms) : Execution ctx e ps.parts (c::cs) gs syms
-  | output {e cs gs current syms banks} {ps : Pool} {c : Script.Command} {s : Selection ps.parts} {g : Group} {a : Nat}
+  | output {e cs gs current syms banks mem loads} {target : Script.Load.Target} {ps : Pool} {c : Script.Command} {s : Selection ps.parts} {g : Group} {a : Nat}
       (out : c.assignment = none) (selected : select ps c.body = some s)
       (parts : inputs s.events = g.parts) (name : g.name = c.name.toList.map Char.toNat)
       (storage : c.nobits → ∀ p ∈ g.parts, p.zeroFill)
       (addr : Script.position e (attributes c g) g.align = some a) (request : g.requested = some a)
+      (source : Script.Load.start e (attributes c g) a g.align ctx.surveying = some target)
+      (physical : g.load = target.request)
       (body : interpret ctx {e with
           dot := a, body := some c.name
-          sections := (c.name,⟨a,a,0,g.align⟩)::e.sections} s.events =
+          sections := (c.name,⟨a,target.lma,0,g.align⟩)::e.sections} s.events =
         some (place a g.parts g.padding,finish a g.parts g.padding,current))
-      (used : Script.spend e (attributes c g) a (finish a g.parts g.padding) = some banks)
+      (used : Script.spend e (attributes c g) a (finish a g.parts g.padding) = some mem)
+      (charged : Script.Load.charge target (finish a g.parts g.padding-a) (g.zero && !e.lld) mem = some banks)
+      (stored : Script.Load.store e.loads target (finish a g.parts g.padding-a) g.zero ctx.surveying = some loads)
       (rest : let stop := finish a g.parts g.padding
               Execution ctx {e with
-                dot := stop, banks, symbols := current
-                sections := (c.name,⟨a,a,stop-a,g.align⟩)::e.sections} s.left.parts cs gs syms) :
+                dot := stop, banks, loads, symbols := current
+                sections := (c.name,⟨a,target.lma,stop-a,g.align⟩)::e.sections} s.left.parts cs gs syms) :
       Execution ctx e ps.parts (c::cs) (g::gs) syms
 
 private theorem plannedFrom {ctx : Globals} {ps : Pool} {cmds : List Script.Command}
@@ -152,14 +157,17 @@ private theorem plannedFrom {ctx : Globals} {ps : Pool} {cmds : List Script.Comm
         obtain ⟨_,storage,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨addr,position,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨_,valid,ok⟩ := Script.bind_ok.mp ok
+        obtain ⟨target,load,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨ds,moves,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
-        obtain ⟨banks,used,ok⟩ := Script.bind_ok.mp ok
+        obtain ⟨mem,used,ok⟩ := Script.bind_ok.mp ok
+        obtain ⟨banks,charged,ok⟩ := Script.bind_ok.mp ok
+        obtain ⟨loads,stored,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨rest,pass,ok⟩ := Script.bind_ok.mp ok
         cases ok
         obtain ⟨seq,fixed,steps⟩ := ih pass
         refine ⟨by simp only [List.flatMap_cons,List.map_append,seq,picked]; rfl,
-          List.forall_mem_cons.mpr ⟨rfl,fixed⟩,.output absent run picked rfl ?_ position rfl ?_ used steps⟩
+          List.forall_mem_cons.mpr ⟨rfl,fixed⟩,.output absent run picked rfl ?_ position rfl load rfl ?_ used charged stored steps⟩
         · intro required q m
           rw [← (Group.attributes m).2.1]
           simpa [required,Group.zero] using Script.guard_ok storage
@@ -184,11 +192,11 @@ theorem scripted {r : Request} {j : Job} {src : String}
     ∃ commands, Script.script src = some commands ∧
       (let xs := j.parts.map input
        ((design j).groups.flatMap Group.parts).map input =
-         Script.distribution (Script.selectors (Script.expand false (Script.withOrigins j.options.origins (ScriptWords.commands commands)) xs)) xs) ∧
+         Script.distribution (Script.selectors (placedCommands j commands)) xs) ∧
       (∀ g ∈ (design j).groups, g.requested.isSome) ∧
       (let ctx := globals j commands
-       let cmds := Script.expand false (Script.withOrigins j.options.origins (ScriptWords.commands commands)) (j.parts.map input)
-       let start := initial ctx src (headerSize (runs (design j).groups).length)
+       let cmds := placedCommands j commands
+       let start := initial ctx src (headerSize ((runs (design j).groups).length + j.propertyCount))
        Execution ctx (checkedEnv ctx start j.parts cmds (design j)) j.parts cmds
          (design j).groups (design j).symbols) := by
   obtain ⟨p,pass⟩ := Option.isSome_iff_exists.mp (supported ok).2.1.2.2.1
@@ -198,17 +206,19 @@ theorem scripted {r : Request} {j : Job} {src : String}
   simp only [plan,Script.bind_ok] at pass
   obtain ⟨_,_,cs,parsed,_,_,_,run,_,arrays,eq⟩ := pass
   cases eq
-  exact ⟨cs,parsed,planned (strict_execution (solved run))⟩
+  have walked := solved run
+  simp only [Nat.zero_add] at walked
+  exact ⟨cs,parsed,planned (strict_execution walked)⟩
 
 /-- Sharing the archive and COMDAT selection preserves the exact root
 list in input order, including repeated matches in different objects. -/
 theorem keep_roots {opt : LinkOptions} {src cs} (source : opt.script = some src)
     (read : Script.script src = some cs) (s : LinkPlan.Source) (ps : List Part) :
     opt.scriptRoots s ps =
-      (ps.filter fun p => LinkPlan.belongs s p.block && Script.kept (Script.withOrigins opt.origins cs) p.scriptInput).map
+      (ps.filter fun p => LinkPlan.belongs s p.block && Script.kept (opt.fileRules s.input cs) p.scriptInput).map
         (fun p => p.block.id) ++
       LinkPlan.ScriptKeep.targets s
-        ((ps.filter fun p => Script.kept (Script.withOrigins opt.origins cs) p.scriptInput).map Part.block) := by
+        ((ps.filter fun p => Script.kept (opt.fileRules s.input cs) p.scriptInput).map Part.block) := by
   rw [LinkOptions.scriptRoots,source,Option.bind_some,read]
   simp only [Script.Index.roots_eq,LinkPlan.selectBy_eq,List.filter_filter,Function.comp_def]
 
@@ -219,7 +229,7 @@ theorem keep_root {reg arc gc opt j ps p src cs}
     (decoded : decodeWith reg arc opt .reference = .ok (j.source.input,ps,j.absolute))
     (m : p ∈ ps) (chosen : LinkPlan.belongs j.source p.block)
     (source : opt.script = some src) (read : Script.script src = some cs)
-    (keep : Script.kept (Script.withOrigins opt.origins cs) p.scriptInput) :
+    (keep : Script.kept (opt.fileRules j.source.input cs) p.scriptInput) :
     p.block.id ∈ j.source.roots ∧ p ∈ j.parts := by
   obtain ⟨roots,active⟩ := (parsed_plan parsed).roots decoded
   have root : p.block.id ∈ j.source.roots := by
@@ -241,7 +251,7 @@ theorem keep_discarded {reg arc gc opt j ps src cs} {p q : Part}
     (parsed : parseWith reg arc gc opt .reference = .ok j)
     (decoded : decodeWith reg arc opt .reference = .ok (j.source.input,ps,j.absolute))
     (source : opt.script = some src) (read : Script.script src = some cs)
-    (m : p ∈ ps) (keep : Script.kept (Script.withOrigins opt.origins cs) p.scriptInput)
+    (m : p ∈ ps) (keep : Script.kept (opt.fileRules j.source.input cs) p.scriptInput)
     (lost : p.block.id ∈ LinkResolve.discarded j.source.input)
     (obj : p.block.object ∈ LinkResolve.select j.source.input)
     {g} (group : g ∈ p.block.object.groups) (inside : p.block.id ∈ g.sections)
@@ -268,6 +278,6 @@ theorem keep_discarded {reg arc gc opt j ps src cs} {p q : Part}
     exact .inr (.root root)
   · intro present
     have chosen := (List.mem_filter.mp (List.mem_filter.mp present).1).2
-    exact (of_decide_eq_true chosen).2 lost
+    exact (of_decide_eq_true chosen).2.1 lost
 
 end LinkReference.Packing.ScriptLayout

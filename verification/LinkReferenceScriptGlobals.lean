@@ -15,7 +15,7 @@ def definitions (c : Script.Command) : List (String × Script.Tree) :=
     | _ => none
 
 def expressions (c : Script.Command) : List Script.Tree :=
-  c.address.toList ++ c.assignment.toList ++ c.body.filterMap fun
+  c.address.toList ++ c.load.toList ++ c.assignment.toList ++ c.body.filterMap fun
     | .assign _ t | .check t | .bytes _ t => some t
     | _ => none
 

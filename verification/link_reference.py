@@ -17,6 +17,11 @@ from link_reference_slots import (
     eager_symbols, packed_symbols, single_globals,
 )
 from link_reference_static import check_static
+from link_reference_excluded import check_excluded
+from link_reference_groups import check_groups
+from link_reference_properties import check_properties
+from link_reference_empty_symbols import check_empty_symbols
+from link_reference_common_types import check_common_types
 from link_reference_bindings import check_bindings
 from link_reference_anonymous import check_anonymous
 from link_reference_boundaries import check_boundaries
@@ -29,7 +34,7 @@ from link_reference_arrays import check_arrays
 from link_reference_ordinary import check_ordinary
 from link_reference_partition import check_partition
 from link_reference_tools import (
-    assemble, at, execute, require, run, symbol_table, symbol_table_header, symbols, sym64,
+    assemble, at, execute, named_sections, require, run, symbol_table, symbol_table_header, symbols, sym64,
 )
 
 
@@ -169,17 +174,6 @@ def check_gaps(data, case):
         cursor = end
     require(cursor == len(data), (case, "unexpected trailer"))
     return gaps
-
-
-def named_sections(data, name):
-    shoff = struct.unpack_from("<Q", data, 40)[0]
-    count, strings = struct.unpack_from("<HH", data, 60)
-    names = struct.unpack_from("<Q", data, shoff+64*strings+24)[0]
-    for i in range(count):
-        header = shoff + 64*i
-        start = names + struct.unpack_from("<I", data, header)[0]
-        if data[start:data.index(0, start)] == name.encode():
-            yield header
 
 
 def frame_object(path, opt, source):
@@ -1690,7 +1684,6 @@ def check(ref, producers):
         (8, "Q", 0, "unsupported COMMON"),
         (8, "Q", 3, "unsupported COMMON"),
         (8, "Q", 1 << 47, "unsupported COMMON"),
-        (16, "Q", 0, "unsupported COMMON"),
         (16, "Q", 1 << 48, "invalid executable entry or load limit"),
     ]:
         bad = bytearray(good)
@@ -1826,6 +1819,11 @@ def main():
                 os.environ["BALD_CACHE"] = "0"
             check(ref, producers)
             check_static(ref, producers)
+            check_excluded(ref, producers)
+            check_groups(ref, producers)
+            check_properties(ref, producers)
+            check_empty_symbols(ref, producers)
+            check_common_types(ref, producers, bald)
             check_bindings(ref, producers, bald)
             check_anonymous(ref, producers)
             check_boundaries(ref, producers)

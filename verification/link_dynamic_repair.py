@@ -1,8 +1,6 @@
 """Check sparse ELF repair across ordinary, TLS and libc output profiles."""
 from contextlib import chdir
 from pathlib import Path
-import re
-import subprocess
 import sys
 import tempfile
 
@@ -12,6 +10,7 @@ from link_dynamic_tls_objects import compile_objects
 from link_libc import ARGS as LIBC, exercise
 from link_libc_tls_imports import build as tls_executable
 from link_reference_tools import require, run
+from link_repair_cli import History
 
 
 def compile_c(name, code, *flags):
@@ -24,41 +23,8 @@ def shared(name):
 
 
 def check(ref):
-    prior = Path("previous")
-    prior.write_bytes(b"arbitrary old file" * 2048)
-    fresh = Path("new")
-    repaired = Path("repaired")
-    changes = []
-    nulls = 0
-
-    def edit(args, *, same=False, execute=False):
-        nonlocal nulls
-        old = prior.read_bytes()
-        run(ref, "-o", fresh, *args)
-        report = run(ref, "--repair", prior, "-o", repaired, *args)
-        require(prior.read_bytes() == old, "repair overwrote old publication")
-        require(repaired.read_bytes() == fresh.read_bytes(), f"stale repair for {args}")
-        run(ref, "--check", repaired, *args)
-        m = re.fullmatch(r"Repaired (\d+) -> (\d+) bytes with (\d+) stores\.\n", report)
-        require(m and tuple(map(int, m.groups()[:2])) == (len(old), fresh.stat().st_size), report)
-        require((int(m[3]) == 0) == same, (args, report))
-        if execute:
-            run("./repaired")
-        changes.append(fresh.stat().st_size - len(old))
-        nulls += same
-        repaired.replace(prior)
-        fresh.unlink()
-
-    def reject(args, reason):
-        before = prior.read_bytes()
-        results = []
-        for option in ([], ["--repair", prior]):
-            p = subprocess.run([ref, *option, "-o", fresh, *args], text=True,
-                               capture_output=True, timeout=60)
-            require(p.returncode > 0 and reason in p.stderr, (p.stderr, args))
-            require(not fresh.exists() and prior.read_bytes() == before, "published on failure")
-            results.append(p.stderr)
-        require(results[0] == results[1], "different repair diagnostic")
+    history = History(ref)
+    edit, reject, prior = history.edit, history.reject, history.prior
 
     compile_c("lib", "int value(void) { return 42; }", "-fPIC")
     edit(shared("lib"))
@@ -123,8 +89,7 @@ def check(ref):
             objects.reverse()
             libs.reverse()
     edit(shared("lib"))
-    require(min(changes) < 0 < max(changes), "expected both growing and shrinking images")
-    print(f"Repaired {len(changes)} dynamic images across five profiles, {nulls} with zero stores.")
+    history.report("dynamic images across six profiles")
 
 
 if __name__ == "__main__":

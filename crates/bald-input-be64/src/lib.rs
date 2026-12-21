@@ -509,6 +509,12 @@ impl InPlace {
 
     fn from_header(par: &Par, buf: &[u8]) -> Option<Self> {
         let plan = plan(par, "", buf).ok()?;
+        // GCC's LTO plugin reads the file's own bytes, in the target's
+        // order, so an object carrying GCC IR stays as it was read; a native
+        // parse of it transcodes a copy, as for a mapped file.
+        if carries_gcc_ir(&plan, buf) {
+            return None;
+        }
         let room = if plan.machine == EM_PPC64 {
             bald_input_ppc64_opd::growth_bound(&plan.headers, plan.shstrndx, buf)
         } else {
@@ -552,6 +558,19 @@ impl InPlace {
             len
         })
     }
+}
+
+/// Whether a section is GCC IR (`bald_input_parse` sends such an object
+/// to the LTO plugin).
+fn carries_gcc_ir(plan: &Plan, data: &[u8]) -> bool {
+    let Some(names) = plan.contents.get(plan.shstrndx).cloned().flatten().map(|range| &data[range]) else {
+        return false;
+    };
+    plan.headers.iter().any(|h| {
+        names
+            .get(h.sh_name as usize..)
+            .is_some_and(|name| name.starts_with(b".gnu.lto_") || name.starts_with(b".gnu.offload_lto_.opts"))
+    })
 }
 
 /// Transcode a big-endian 64-bit relocatable object where it lies (see

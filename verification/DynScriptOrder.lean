@@ -37,6 +37,8 @@ structure Command where
   nobits : Bool := false
   orphan : Bool := false
   bank : Option String := none
+  load : Option Tree := none
+  loadBank : Option String := none
   banks : List Region.Memory := []
   deriving Repr
 
@@ -50,7 +52,9 @@ def accepts (x : Merge.Input) : Action → Bool
   | .select s =>
     match s.scope with
     | none => acceptsName (spelling x) (.select s)
-    | some (.files f ps) => f.test ps x.file (spelling x) s.patterns
+    | some (.files f ps) =>
+      let file := if x.index == commonIndex then (f.owners.lookup x.file).getD ps.size else x.file
+      f.test ps file (spelling x) s.patterns
     | some (.residual slots) =>
       slots.contains (x.file,x.index) && acceptsName (spelling x) (.select s)
   | _ => false
@@ -60,15 +64,15 @@ def qualified (cs : List Command) :=
     | .select s => s.scope.isSome
     | _ => false
 
-def attach (paths : Origins) : Action → Action
+def attach (paths : Origins) (owners : List (Nat × Nat)) : Action → Action
   | .select s =>
     match s.scope with
-    | some (.files f _) => .select {s with scope := some (.files f paths)}
+    | some (.files f _) => .select {s with scope := some (.files {f with owners} paths)}
     | _ => .select s
   | a => a
 
-def withOrigins (paths : Origins) (cs : List Command) :=
-  if paths.isEmpty then cs else cs.map fun c => {c with body := c.body.map (attach paths)}
+def withOrigins (paths : Origins) (cs : List Command) (owners : List (Nat × Nat) := []) :=
+  if paths.isEmpty then cs else cs.map fun c => {c with body := c.body.map (attach paths owners)}
 
 /-- GNU SORT_BY_INIT_PRIORITY uses the last decimal component.
 Legacy .ctors and .dtors lists count down from 65535. -/
@@ -149,7 +153,7 @@ def fallback (scope : Option Scope) (x : Merge.Input) : Selector :=
   {exactName (spelling x) with scope}
 
 def orphan (scope : Option Scope) (x : Merge.Input) : Command :=
-  {name := spelling x,body := [.select (fallback scope x)], flags := x.flags,
+  {name := if x.index == commonIndex then ".bss" else spelling x, body := [.select (fallback scope x)], flags := x.flags,
    nobits := x.kind == 8,orphan := true}
 
 theorem orphan_slot {cs : List Command} (h : qualified cs) (xs : List Merge.Input)

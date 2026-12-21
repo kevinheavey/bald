@@ -41,6 +41,9 @@ structure Source where
   blocks : List Block
   roots : List Nat
   gc : Bool
+  /-- Script exclusions are separate from COMDAT losers. All original
+  blocks remain available for accounting. -/
+  excluded : List Nat := []
 
 structure Row where
   key : Nat
@@ -88,7 +91,7 @@ theorem invalidate {i : Input} {k : Nat} {r : Row}
 abbrev Resolve := Nat → Option Defn
 
 def belongs (s : Source) (b : Block) : Bool :=
-  decide (b.object ∈ select s.input ∧ b.id ∉ discarded s.input)
+  decide (b.object ∈ select s.input ∧ b.id ∉ discarded s.input ∧ b.id ∉ s.excluded)
 
 def selected (s : Source) : List Block := s.blocks.filter (belongs s)
 
@@ -97,7 +100,7 @@ predicate. Looking them up for each block would rerun extraction. -/
 def selectBy (s : Source) (block : α → Block) (xs : List α) :=
   let os := select s.input
   let removed := losers [] (os.flatMap Object.groups)
-  xs.filter fun x => decide ((block x).object ∈ os ∧ (block x).id ∉ removed)
+  xs.filter fun x => decide ((block x).object ∈ os ∧ (block x).id ∉ removed ∧ (block x).id ∉ s.excluded)
 
 theorem selectBy_eq (s : Source) (block : α → Block) (xs : List α) :
     selectBy s block xs = xs.filter (belongs s ∘ block) := rfl
@@ -121,7 +124,7 @@ def referenceEdges (s : Source) (r : Resolve) : List (Nat × Nat) :=
 any symbol or relocation between the group members. -/
 def groupEdges (s : Source) : List (Nat × Nat) :=
   (selected s).flatMap fun b =>
-    (b.object.groups.filter fun g => g.sections.contains b.id).flatMap fun g =>
+    (b.object.sectionGroups.filter fun g => g.sections.contains b.id).flatMap fun g =>
       g.sections.map fun id => (b.id,id)
 
 def markerEdges (s : Source) (r : Resolve) : List (Nat × Nat) :=
@@ -140,7 +143,7 @@ theorem marker_edge {s : Source} {r : Resolve} {x y : Nat} :
 
 theorem group_edge {s : Source} {x y : Nat} :
     (x,y) ∈ groupEdges s ↔
-      ∃ b ∈ selected s, ∃ g ∈ b.object.groups, b.id ∈ g.sections ∧ b.id = x ∧ y ∈ g.sections := by
+      ∃ b ∈ selected s, ∃ g ∈ b.object.sectionGroups, b.id ∈ g.sections ∧ b.id = x ∧ y ∈ g.sections := by
   simp only [groupEdges,List.mem_flatMap,List.mem_filter,List.contains_iff_mem,List.mem_map,Prod.mk.injEq]
   constructor
   · rintro ⟨b,mem,g,⟨group,source⟩,id,member,eq,rfl⟩
@@ -177,7 +180,7 @@ def keptBlocks (s : Source) (r : Resolve) := keptBy s r id s.blocks
 @[csimp] theorem kept_shared : kept = keptBlocks := rfl
 
 theorem kept_sibling {s : Source} {r : Resolve} {b c : Block} {g : Group}
-    (keptB : b ∈ kept s r) (chosen : c ∈ selected s) (group : g ∈ b.object.groups)
+    (keptB : b ∈ kept s r) (chosen : c ∈ selected s) (group : g ∈ b.object.sectionGroups)
     (member : b.id ∈ g.sections) (sibling : c.id ∈ g.sections) : c ∈ kept s r := by
   simp [kept,reachable,live_exact] at keptB ⊢
   refine ⟨chosen,keptB.2.imp_right fun path => .step path ?_⟩
@@ -196,7 +199,7 @@ theorem kept_marker {s : Source} {r : Resolve} {b c : Block} {m : Ref} {d : Defn
 theorem kept_exact (s : Source) (c : Cache) (b : Block) :
     b ∈ kept s (cached s.input c) ↔
     b ∈ s.blocks ∧ b.object ∈ select s.input ∧ b.id ∉ discarded s.input ∧
-      (s.gc = false ∨ Reach s.roots (edges s (lookup s.input)) b.id) := by
+      b.id ∉ s.excluded ∧ (s.gc = false ∨ Reach s.roots (edges s (lookup s.input)) b.id) := by
   rw [cached_exact]
   simp [kept, selected, belongs, reachable, live_exact, and_assoc, and_left_comm, and_comm]
 

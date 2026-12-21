@@ -1,8 +1,9 @@
 import LinkReferenceAArch64Extra
+import LinkReferenceAArch64Return
 
 /-! AArch64 range extension. The AAELF64 default only extends B and BL.
-An explicit extension permits short branches and guards each appended
-body against execution by sequential fallthrough. -/
+Guard veneers at sequential boundaries. An explicit extension permits
+short branches and guards every appended body. -/
 namespace LinkReference.AArch64
 open Arch LinkPlan LinkObjects LinkResolve
 open Relr.Elf (need)
@@ -36,8 +37,10 @@ def island (size : Nat) (guarded jump : Bool) : Island :=
 
 def Island.stop (a : Island) := a.offset + if a.jump then 4 else 16
 
+def Island.guardWord (a : Island) := 0x14000000 + (a.stop-a.first)/4
+
 def Island.guards (a : Island) (owner : Nat) : List Site :=
-  if a.guarded then [word owner a.first (0x14000000 + (a.stop-a.first)/4)] else []
+  if a.guarded then [word owner a.first a.guardWord] else []
 
 structure Veneer extends Island where
   owner : Nat
@@ -106,20 +109,21 @@ def distant (j : Job) (r : Fixup) : Bool :=
 
 /-- A new eight-byte alignment can separate two adjacent executable
 contributions by one instruction. Give the preceding one a final NOP
-inside that gap, so a fallthrough reaches the next guard or caller. -/
-def fillGap (l : Layout) (owners : List Nat) (p : Part) : Part :=
+inside that gap, so a fallthrough reaches the next guard or caller.
+Also handle any new alignment gap after the last body. -/
+def fillGap (l : Layout) (owners : List Nat) (padding : List (Nat × Nat)) (p : Part) : Part :=
   let base := (atId l p.block.id).address
   if partPermissions p == 5 && !p.zeroFill && p.size > 0 && (base + p.size) % 4 == 0 &&
       owners.any (fun id => (atId l id).address == base + p.size + 4) then
     {p with size := p.size + 4, block.sites := word p.block.id p.size 0xd503201f :: p.block.sites}
-  else p
+  else Returns.bridge padding p
 
 def fill (j : Job) (l : Layout) (owners : List Nat) : Job :=
-  let parts := if owners.isEmpty then j.parts else j.parts.map (fillGap l owners)
+  let parts := if owners.isEmpty then j.parts else j.parts.map (fillGap l owners (Returns.gaps j owners))
   {j with parts, source.blocks := parts.map Part.block}
 
 def raised (vs : List Veneer) :=
-  (vs.filter fun v => v.guarded && (v.leading.isSome || !v.jump)).map Veneer.owner
+  (vs.filter (·.guarded)).map Veneer.owner
 
 def complete (j : Job) (vs : List Veneer) : ResultOf (Job × List Veneer) := do
   let ids := raised vs

@@ -57,7 +57,13 @@ theorem priority_order (xs : List Part) (num : ∀ p ∈ xs, (Script.priority p.
     omega
   intro a b sub eq
   apply List.pair_sublist_mergeSort trans total _ sub
-  have same : a.scriptInput.name = b.scriptInput.name := eq
+  have natural (p : Part) (mem : p ∈ xs) : p.scriptInput.name = p.name := by
+    by_cases common : p.block.id % 65536 = shnCommon
+    · have impossible := num p mem
+      simp [Part.scriptInput,common,Script.priority,guard,failure] at impossible
+    · simp [Part.scriptInput,common]
+  have same := (natural a (sub.subset (by simp))).trans
+    (eq.trans (natural b (sub.subset (by simp))).symm)
   have h : priority a = priority b := by simp only [priority,Script.priority,same]
   simp [prior,h,spelling,Script.spelling,same]
 

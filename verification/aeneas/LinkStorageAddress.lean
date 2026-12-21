@@ -59,9 +59,8 @@ theorem target_ok (ready : prepare r = .ok j) (image : Implements j l out)
     address (Native.mapFor j l) l d.sectionId = ok (scalar (target l d)) := by
   obtain ⟨c,mem,rfl⟩ := allocated ready win kind
   have kept := retains_target ready live named win
-  obtain ⟨_,⟨h,load,ty,_,_,stop⟩,_⟩ := common_storage ready image mem kept
-  obtain ⟨_,_,room,_⟩ := (image.1.2.2.1 h load).2.2.2 ty
-  change (atId l c.defn.sectionId).address + 0 + c.size ≤ _ at stop
+  have bound := image.1.extent (common_part ready image mem kept)
+  change (atId l c.defn.sectionId).address + c.size < 2^47 at bound
   exact address_ok (Native.valid ready image) _ (by omega)
 
 theorem packed_target (ready : prepare r = .ok j) (image : Implements j (layout j) out)

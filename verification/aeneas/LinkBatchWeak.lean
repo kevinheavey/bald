@@ -27,7 +27,7 @@ theorem winner_query (ready : prepare r = .ok j) (image : Implements j l out)
   intro g
   have chosen : (spec (candidates j.source.input k)).winner = some d := by
     rwa [lookup_oracle] at winner
-  simp only [decision,usingAssignment,Selection.catalog_ok ready masked,bind_ok,
+  simp only [decision,usingAssignment,usingSelection,Selection.catalog_ok ready masked,bind_ok,
     Interleaved.selected ready image.2.resolved,Interleaved.expected,chosen]
   cases (spec (candidates j.source.input k)).collision <;> rfl
 
@@ -42,7 +42,7 @@ theorem missing_query (ready : prepare r = .ok j) (image : Implements j l out)
     have count := image.2.resolved.1 k
     simp only [spec,decide_eq_false_iff_not]
     omega
-  simp [decision,usingAssignment,Selection.catalog_ok ready masked,
+  simp [decision,usingAssignment,usingSelection,Selection.catalog_ok ready masked,
     Interleaved.selected ready image.2.resolved,Interleaved.expected,clean,noWinner]
 
 /-- Exact criterion for using a common destination at this name,

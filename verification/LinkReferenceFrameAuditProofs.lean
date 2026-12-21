@@ -1,3 +1,4 @@
+import LinkReferenceFrameRules
 import LinkReferenceFrameAudit
 import LinkReferenceScriptFrameProofs
 
@@ -19,7 +20,7 @@ theorem scripted (c : Certificate x b) {src : String}
       ∀ g ∈ plan.groups, ∀ a ∈ g.requested,
         ∀ z ∈ Packing.place a g.parts g.padding,
           Script.address c.regions c.layout z.part = z.addr := by
-  obtain ⟨_,somePlan,checks⟩ := c.script src source
+  obtain ⟨_,_,_,somePlan,checks⟩ := c.script src source
   obtain ⟨plan,ok⟩ := Option.isSome_iff_exists.mp somePlan
   exact ⟨plan,ok,fun g mem => (checks plan ok g mem).2⟩
 
@@ -30,7 +31,9 @@ theorem code (c : Certificate x b) (live : f ∈ x.records) :
       pos.address+f.addend+f.len ≤ h.segment.vaddr+h.segment.filesz ∧
       mapRange (segments b) b.size (pos.address+f.addend) f.len = some (pos.file+f.addend) := by
   obtain ⟨p,member,id,exe,backed,positive,fit⟩ := c.extents f live
-  obtain ⟨h,mem,kind,flags,lo,span,_⟩ := c.implements.1.2.2.2.2 p member
+  obtain ⟨h,mem,kind,flags,lo,span,_⟩ := (c.implements.1.2.2.2.2 p member).load (by omega)
+  have nz : p.size ≠ 0 := by omega
+  simp only [coordinate,ite_eq_right nz] at span
   simp only [id,backed,Bool.false_eq_true,ite_false] at lo span
   intro pos
   refine ⟨h,mem,kind,flags.trans exe,?_,?_,?_⟩
@@ -57,32 +60,55 @@ theorem program (c : Certificate x b) (live : f ∈ x.records) {i : Nat} (inside
     let s := (placed c.layout f).span
     ∃ row, search c.tables.index (s.start+i) = some row ∧ row.span = s ∧
       Stream.Matches b f.instructions row := by
-  intro s
-  obtain ⟨row,member,eq,prog⟩ := c.correct.2 (placed c.layout f) (List.mem_map_of_mem live)
-  refine ⟨row,(c.correct.1.index_exact ..).mpr ⟨member,?_⟩,eq,prog⟩
-  rw [eq]
-  simp only [Contains,s,placed]
-  omega
+  exact c.correct.hit (f := placed c.layout f) (List.mem_map_of_mem live) inside
 
-/-- From a single request, take the entry-relative PC of a live input
-record at any offset. Both independently read indexes select the same
-input range and the same complete CFA program at their own FDE addresses.
-The compared bytes include instructions after the last PC advance,
-modulo four NOPs in the all-zero leaf form. -/
+/-- Compare complete programs fetched independently at the physical
+FDE addresses. An accepted difference can only be four alignment NOPs
+and has to preserve the decoded instructions. -/
 theorem agreement (left : Accepted r b) (right : Accepted r d)
     (live : f ∈ left.input.records) {i : Nat} (inside : i < f.len) :
     let l := (placed left.verified.layout f).span
     let m := (placed right.verified.layout f).span
-    ∃ a z, search left.verified.tables.index (l.start+i) = some a ∧
+    ∃ a z p q, search left.verified.tables.index (l.start+i) = some a ∧
       search right.verified.tables.index (m.start+i) = some z ∧
       a.span = l ∧ z.span = m ∧
-      memory b (a.fde+16) (Stream.required f.instructions).length =
-        (Stream.required f.instructions).map some ∧
-      memory d (z.fde+16) (Stream.required f.instructions).length =
-        (Stream.required f.instructions).map some := by
+      Stream.instructions b a = some p ∧ Stream.instructions d z = some q ∧
+      Stream.Preserved f.instructions p ∧ Stream.Preserved f.instructions q := by
   have same := Except.ok.inj (left.ready.symm.trans right.ready)
-  obtain ⟨a,hit,span,prog,_⟩ := program left.verified live inside
-  obtain ⟨z,other,extent,bytes,_⟩ := program right.verified (same ▸ live) inside
-  exact ⟨a,z,hit,other,span,extent,prog,bytes⟩
+  obtain ⟨a,hit,span,h,prog⟩ := program left.verified live inside
+  obtain ⟨z,other,extent,k,bytes⟩ := program right.verified (same ▸ live) inside
+  obtain ⟨p,hp⟩ := Option.isSome_iff_exists.mp h
+  obtain ⟨q,hq⟩ := Option.isSome_iff_exists.mp k
+  exact ⟨a,z,p,q,hit,other,span,extent,hp,hq,prog p hp,bytes q hq⟩
+
+theorem rules (c : Certificate x b) (live : f ∈ x.records) {i : Nat} (inside : i < f.len) :
+    let pc := (placed c.layout f).span.start+i
+    Stream.rules b c.tables.index pc =
+      (Cfa.program f.instructions).bind (fun ops => Cfa.lookup ops f.len i) := by
+  exact c.correct.rule (f := placed c.layout f) (List.mem_map_of_mem live) inside
+
+/-- A successfully interpreted source program yields a rule at every
+offset. The loaded program selects the very same last location change. -/
+theorem rule_at (c : Certificate x b) (live : f ∈ x.records) {i : Nat} (inside : i < f.len)
+    {ops : List Cfa.Op} {s : Cfa.State} (parsed : Cfa.program f.instructions = some ops)
+    (run : Cfa.interpret ops f.len = some s) :
+    ∃ x ∈ s.rows, Stream.rules b c.tables.index ((placed c.layout f).span.start+i) = some x.2 ∧
+      x.1 ≤ i ∧ ∀ y ∈ s.rows, y.1 ≤ i → y.1 ≤ x.1 := by
+  rw [rules c live inside,parsed]
+  exact Cfa.selected run inside
+
+/-- The caller's stack pointer and return PC recovered from the two
+images agree for any common register and stack snapshot. This applies
+at arbitrary byte offsets inside any live source range. -/
+theorem caller (left : Accepted r b) (right : Accepted r d)
+    (live : f ∈ left.input.records) {i : Nat} (inside : i < f.len)
+    (regs stack : Cfa.Words) :
+    let l := (placed left.verified.layout f).span
+    let m := (placed right.verified.layout f).span
+    (Stream.rules b left.verified.tables.index (l.start+i)).bind (·.caller regs stack) =
+      (Stream.rules d right.verified.tables.index (m.start+i)).bind (·.caller regs stack) := by
+  have same := Except.ok.inj (left.ready.symm.trans right.ready)
+  dsimp only
+  rw [rules left.verified live inside,rules right.verified (same ▸ live) inside]
 
 end LinkReference.Frames.Audit

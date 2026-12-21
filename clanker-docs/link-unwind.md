@@ -139,19 +139,51 @@ It follows the header's signed pointer to a read-only LOAD, walks the zR
 records, and checks the separate data-relative search table. The stream
 can end with a zero word or exactly at the end of the file-backed LOAD.
 With no live FDEs, the loader may see an empty index or no index. A
-retained record must have the input CFA bytes in loaded memory, with at
-most four extra zero bytes for alignment. For a leaf whose entire
-program is padding, GNU ld can also remove four NOPs.
+retained record must have the input CFA bytes in loaded memory. A change
+of four alignment NOPs is permitted only if the complete instruction
+sequences decode identically. An opaque program must match byte for byte.
 
 The [proofs](../verification/LinkReferenceFrameAuditProofs.lean) give
 the file mapping of the whole code range and characterize lookup at
 every PC, including gaps. At any offset in a live record, two accepted
-images select the original CFA bytes at their respective FDEs.
+images select the original CFA instructions at their respective FDEs.
 [Tests](../verification/link_reference_frame_audit.py) remove the section
 directory, reverse input order, use an archive and exercise empty and
 partly live groups. Shifting an FDE and its search key together, changing
 a stack rule or duplicating a table row all fail. The static C++ and
 Rust replay also audits both forms of each image before unwinding.
+
+### Recovering the caller
+
+The [CFA decoder](../verification/LinkReferenceCfa.lean) interprets the
+standard x86-64 CIE with code alignment 1, data alignment −8 and RIP
+in column 16. The [row interpreter](../verification/LinkReferenceCfaRows.lean)
+tracks changes of location, CFA register and offset, saved, restored and
+copied registers, signed factored offsets, and the remember/restore
+stack. It consumes GNU argument sizes without using them to compute
+the caller PC. Operations requiring a DWARF expression or `set_loc`
+are outside this subset.
+
+The [row proofs](../verification/LinkReferenceCfaProofs.lean) decode the
+initial instructions of both supported CIEs, select the latest row at
+or before a given offset and recover a stack return address at CFA−8.
+For a successfully interpreted zR input, `Frames.Audit.rule_at` finds
+that same row from the candidate's search index and loaded FDE bytes.
+`Frames.Audit.caller` compares the caller SP and PC in two placements
+given the same register and stack snapshot. These statements assume
+the input describes the code correctly.
+
+The [native probe](../verification/link_reference_cfa.py) records six
+snapshots as a function saves the frame pointer, moves RIP into r13,
+restores earlier rules and returns. It repeats with signed offsets and
+a longer location advance. The [replay](../verification/LinkCfaReplay.lean)
+uses sectionless images from Lean, GNU ld, Bald and LLD when available.
+It withholds the stack copy of RIP while the register rule is active.
+Changing a saved register, a rule or an advance invalidates the replay.
+
+```sh
+python3 verification/link_reference_cfa.py "$LEAN_PATH/LinkReferenceMain" --bald target/debug/bald-elf
+```
 
 ## Dynamic images
 
@@ -186,6 +218,38 @@ provides the throw, panic and handlers. The linked libraries need no
 personality routines or language-specific exception tables. The glibc
 replay separately omits frame pointers and uses backtrace to recover
 the exact return addresses of two nested calls in a PIE.
+
+### Comparing dynamic unwind tables
+
+Use `--compare-unwind FILE` with the inputs for an ordinary PIE or DSO.
+It also accepts an independent set of libraries after `--against`.
+For example, to compare a caller of a Rust library in two directories,
+run the following from their parent.
+
+```sh
+"$LEAN_PATH/LinkReferenceDynamicMain" --compare-unwind other/libcpp.so \
+  -shared -soname libcpp.so cpp.o lean/librust.so --against other/librust.so
+```
+
+The [comparison](../verification/LinkReferenceDynamicCompareUnwind.lean)
+locates the input text from the entry or exported labels. It requires
+the same instruction bytes outside resolved fields, consistent local
+references and the same sized functions at imported PLT and GOT targets.
+The text must preserve internal offsets. The frame and index positions,
+FDE order, load biases, stub addresses and provider layouts can differ.
+Every input frame must have an interpretable zR program. A GNU-style
+extra PLT frame is accepted only with its exact CFA expression and a
+complete matching PLT0 and stub sequence.
+
+The [proofs](../verification/LinkReferenceDynamicCompareUnwindProofs.lean)
+account for all hits and give the common rule at each offset of every
+source frame. They establish that the unwind bytes survive any history
+of eager and lazy binding. The [replay](../verification/link_dynamic_unwind.py)
+runs shared C++ and Rust code and freestanding PIEs with two direct or
+indirect calls. It removes section headers before loading and comparing
+the alternatives. These sectionless objects carry DT_HASH for an
+independent dynamic symbol count. Changes to stubs, code, provider
+bytes and frame programs fail, as do coordinated key and PC changes.
 
 ## C++ exceptions in a PIE
 
@@ -376,17 +440,19 @@ and the unwinder executes the cleanup code.
 
 ### User-defined exception types
 
-For a class with no base or one public, non-virtual base at offset zero,
-the [Itanium ABI reader](../verification/LinkReferenceDynamicRtti.lean)
-checks its weak descriptor and mangled name groups. It accepts simple
-and namespace-qualified class names. All copies must agree about the
-parent. The first complete copy wins, including when the throwing file
-itself has no handlers. Every base chain must terminate.
+The [Itanium ABI reader](../verification/LinkReferenceDynamicRtti.lean)
+checks weak class descriptors and their mangled name groups for simple
+and namespace-qualified class names. A class can have no base, a single
+public base at offset zero, or several public, non-virtual bases.
+All copies must agree on the ordered bases and their offsets. The first
+complete copy wins, including when the throwing file has no handlers.
+The reader checks every branch of the hierarchy and rejects cycles
+and repeated ancestors.
 
 The [physical check](../verification/LinkReferenceDynamicRttiImage.lean)
 requires one definition for each descriptor and name. A class vptr
 points 16 bytes into the runtime vtable at CXXABI_1.3. The local name,
-parent and handler pointers use RELATIVE relocations. With `-z relro`,
+base and handler pointers use RELATIVE relocations. With `-z relro`,
 the descriptors sit in the protected `.data.rel.ro` pages. The
 [proofs](../verification/LinkReferenceDynamicRttiProofs.lean) cover
 group selection, termination, and agreement between the base pointer
@@ -397,8 +463,37 @@ The [replay](../verification/link_libc_rtti.py) mixes GCC and Clang
 across three levels of inheritance and tests an unrelated scalar catch.
 It follows the output relocations and corrupts input and output fields,
 including a base cycle and a conflicting definition in a discarded
-group. Multiple inheritance, virtual bases, template names and user
-classes whose RTTI is supplied by another DSO are outside this profile.
+group.
+
+### Multiple inheritance
+
+A `__vmi_class_type_info` descriptor has a zero flags word, a direct
+base count and one pair per base in this profile. Each pair contains a
+descriptor pointer followed by the byte offset shifted left eight bits
+and the public flag. Offsets must start at zero, fit the nonnegative
+signed field and be nondecreasing. The linker checks the descriptor and
+name sizes in the physical symbol table, the selected vtable, each base
+pointer and the words that must remain unchanged during relocation.
+
+[The path proof](../verification/LinkReferenceDynamicRttiPath.lean)
+reads the installed pointers and offset fields at any load bias and
+after any valid relocation order. For a path ending at the type named
+by a handler, the pointers lead to that handler's type descriptor and
+the adjustment equals the sum of the offsets along the path. The
+personality routine chooses the path. Virtual and repeated bases,
+nonpublic edges, template names and user classes whose RTTI comes
+from another DSO remain outside this profile.
+
+[The multiple-inheritance test](../verification/link_libc_vmi.py)
+mixes GCC and Clang across translation units and compares Lean with
+GNU ld and Bald. A catch through two bases adjusts by 8 + 8 bytes.
+A catch through the third direct base of another type adjusts by 12.
+The observed return values also count the destructor's TLS write.
+The same cases run with packed relative relocations.
+
+```sh
+python3 verification/link_libc_vmi.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
+```
 
 ## Rust panics in a PIE
 

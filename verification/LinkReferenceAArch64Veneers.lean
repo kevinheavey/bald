@@ -74,7 +74,7 @@ theorem filled {j vs out last p id} (ok : complete j vs = .ok (out,last))
   simp only [complete,nonempty,Bool.false_eq_true,ite_false] at ok
   obtain ⟨_,_,done⟩ := bind_read ok
   cases done
-  refine ⟨fillGap (layout j) (raised vs) p,?_,?_⟩
+  refine ⟨fillGap (layout j) (raised vs) (Returns.gaps j (raised vs)) p,?_,?_⟩
   · simp only [fill,nonempty,Bool.false_eq_true,ite_false]
     exact List.mem_map_of_mem mem
   rw [same]

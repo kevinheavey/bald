@@ -85,7 +85,7 @@ private theorem stored (t : Run s cfg helper) (history : List Call)
     (kind : k = 6 ∨ k = 7) :
     peek 8 (t.mem history) p = helper := by
   obtain ⟨cell,hc,eq⟩ := LinkObjects.read_all t.compiled _ member
-  have rule : TlsUse.Runtime.lower x s.obj cfg 0 (other helper) ⟨p,k,i,0,plt⟩ =
+  have rule : TlsUse.Runtime.lower x.modules s.obj cfg 0 (other helper) ⟨p,k,i,0,plt⟩ =
       .ok ⟨p,.data (word helper)⟩ := by rcases kind with rfl | rfl <;> rfl
   rw [rule] at eq
   cases eq
@@ -147,7 +147,7 @@ descriptor entry points and call histories can all differ. -/
 theorem equivalent (pair : Agreement x b) (hu : u ∈ x.sites) :
     ∃ l r, (u,l) ∈ pair.left.hits ∧ (u,r) ∈ pair.right.hits ∧
     ∃ w m d, lookup x.modules u.slot.name = some w ∧ m ∈ x.modules ∧ d ∈ m.defs ∧
-      d.name = u.slot.name ∧ (Relr.Dynamic.Tls.provider m.file m.id m.delta).toOption = some m ∧
+      d.name = u.slot.name ∧ TlsUse.Dso.Provides m ∧
       ∀ {ca cb : Config} {ha hb : Nat} (ta : Run pair.left ca ha) (tb : Run pair.right cb hb)
         (fa fb : List Call) (ba bb tp : Nat) (bs : List Block),
         Relr.Dynamic.Tls.layout bs → m.block tp ∈ bs →
@@ -159,8 +159,7 @@ theorem equivalent (pair : Agreement x b) (hu : u ∈ x.sites) :
           if d.value < m.segment.filesz then Relr.Elf.bytes m.file (m.segment.offset+d.value) else 0 := by
   obtain ⟨l,hl,_,left⟩ := caller pair.left hu
   obtain ⟨r,hr,_,right⟩ := caller pair.right hu
-  obtain ⟨_,c,_⟩ := TlsUse.linked pair.linked
-  obtain ⟨w,found⟩ := (TlsUse.access c hu 0).2.2.1
+  obtain ⟨w,found⟩ := Option.isSome_iff_exists.mp (pair.resolved u hu)
   obtain ⟨m,hm,d,hd,name,id,delta,value⟩ := (Relr.Dynamic.Tls.selected found).2.2
   obtain ⟨reopened,fit,defs⟩ := pair.providers.2 m hm
   refine ⟨l,r,hl,hr,w,m,d,found,hm,hd,name,reopened,?_⟩

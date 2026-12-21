@@ -55,7 +55,8 @@ private theorem kept_all {gc opt mode i ps abs placed}
   split at ok
   case h_2 => cases ok
   obtain ⟨_,_,more⟩ := bind_read ok
-  obtain ⟨_,_,done⟩ := bind_read more
+  obtain ⟨_,_,extra⟩ := bind_read more
+  obtain ⟨_,_,done⟩ := bind_read extra
   cases done
   exact List.Sublist.eq_of_length (List.filter_sublist.trans List.filter_sublist) count
 

@@ -44,7 +44,9 @@ also exercises COMMON competing with strong shared data.
 `verified` checks the exact ordered DT_NEEDED list, including uniqueness
 and a cause for every retained provider under `--as-needed`.
 [DynPublish](../verification/DynPublish.lean) derives the distinct live
-imports in first-use order. Each receives a dynamic symbol index. For
+imports. GNU mode assigns slots by first live relocation. LLD mode uses
+the order of insertion from the symbol tables. A declaration can precede
+its first use, so the same imports may receive different indices. For
 each import it checks the type, the selected version and provider,
 the requirement and the actual mapped version words. All this is checked
 against the same file as the data and relocations.

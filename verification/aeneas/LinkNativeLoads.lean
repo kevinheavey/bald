@@ -36,15 +36,16 @@ private theorem loadsFrom_ok {j : Job} (scope : Supported j) (k n f : Nat) (runs
 
 def sectionsFor (j : Job) : Result (List Section) := do
   let rs := batches j
-  let headers := 64 + 56*(rs.length+2)
+  let headers := 64 + 56*(rs.length+j.propertyCount+2) + j.propertyBytes.length
   let start ← separate 0#u32 0#u32 headers headers
   loadsFrom 0 (origin+start.1) start.2 rs
 
 theorem sectionsFor_ok {j : Job} (scope : Supported j) :
     sectionsFor j = ok ((outputs j).indexed.map fun x => describeSection (x.1,x.2.placed)) := by
   have fits : beginAt j < Relr.Dynamic.Place.bound := by
-    have cap := scope.2.1.1
-    unfold beginAt up Relr.Dynamic.Place.bound
+    have start : origin + beginAt j ≤ endAt j := (Packing.monotone ..).1
+    have cap := scope.1
+    unfold Relr.Dynamic.Place.bound
     omega
   have same : (outputs j).map OutputSection.placed = (regions j).flatMap Region.sections := by
     simp [outputs,Region.outputs,List.map_flatMap,Function.comp_def]
@@ -52,6 +53,7 @@ theorem sectionsFor_ok {j : Job} (scope : Supported j) :
     (up_spec _).2.2 (Nat.le_add_left ..) (fun _ h => h)
   change loadsFrom _ _ _ _ = ok (((regions j).flatMap Region.sections).indexed.map describeSection) at walk
   rw [← same] at walk
+  unfold beginAt headerEnd noteStart phCount at fits
   simp only [sectionsFor,separate_ok _ _ fits fits,bind_ok]
   simp only [List.indexed,List.indexedFrom,List.zipIdx_map,List.map_map] at walk ⊢
   exact walk

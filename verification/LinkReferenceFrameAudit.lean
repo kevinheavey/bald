@@ -48,11 +48,11 @@ structure Certificate (x : Input) (b : ByteArray) where
   supported : Supported (Tls.Audit.code x.job block)
   extents : InCode x
   implements : Implements (Tls.Audit.code x.job block) layout b
-  template : Tls.Audit.Valid b x.tls layout block
   contained : Contained (Tls.Audit.withParts x.job x.tls block)
   fields : ValidAt (Tls.Audit.withParts x.job x.tls block).source layout b
   tables : Unwind.Tables
   regions : Option Stream.Regions
+  template : Tls.Audit.Valid b x.tls layout block (Script.tlsLoad x.reserved regions b)
   decoded : Stream.read b x.records.length = .ok ⟨tables,regions⟩
   script : Script.Correct x.reserved regions layout b
   correct : Stream.Correct b (x.records.map (placed layout)) tables
@@ -65,12 +65,12 @@ def check (x : Input) (b : ByteArray) (stripped : Bool) : ResultOf (Certificate 
   let body := Tls.Audit.code x.job tpl
   let tls := Tls.Audit.withParts x.job x.tls tpl
   if scope : Supported body ∧ InCode x ∧ Contained tls then
-    if ht : Tls.Audit.Valid b x.tls l tpl then
+    if ht : Tls.Audit.Valid b x.tls l tpl (Script.tlsLoad x.reserved stream.regions b) then
       if ok : verifyAt body l b ∧ validateAt tls.source l b then
         if script : Script.Correct x.reserved stream.regions l b then
           if good : Stream.Correct b (x.records.map (placed l)) stream.tables then
-            return ⟨l,tpl,scope.1,scope.2.1,(verifyAt_iff ..).mp ok.1,ht,scope.2.2,
-              (validateAt_iff ..).mp ok.2,stream.tables,stream.regions,h,script,good⟩
+            return ⟨l,tpl,scope.1,scope.2.1,(verifyAt_iff ..).mp ok.1,scope.2.2,
+              (validateAt_iff ..).mp ok.2,stream.tables,stream.regions,ht,h,script,good⟩
           throw "wrong live frames, unwind program or index order"
         throw "wrong runtime script placement"
       throw "observed bytes or load map do not implement runtime code"

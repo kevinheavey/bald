@@ -162,6 +162,18 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
             let immediate = o.symbols.get(leader_idx).filter(|leader| {
                 leader.section_number as usize == sidx + 1 && leader.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             });
+            // A local symbol right after the definition is the leader, as
+            // lld-link takes it, even if an external one follows: the
+            // section is unique to this object.
+            let local_leader = o.symbols.get(leader_idx).is_some_and(|leader| {
+                leader.section_number as usize == sidx + 1
+                    && matches!(leader.storage_class, IMAGE_SYM_CLASS_STATIC | bald_coff_types::IMAGE_SYM_CLASS_LABEL)
+                    && leader.aux_count == 0
+            });
+            if immediate.is_none() && local_leader {
+                info[sidx] = Some(Comdat::Unique);
+                continue;
+            }
             let leader = if let Some(leader) = immediate {
                 Some(leader)
             } else {
@@ -198,12 +210,7 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
                     selection
                 };
                 (o.symbol_name(leader), mode)
-            } else if o.symbols.get(leader_idx).is_some_and(|leader| {
-                leader.section_number as usize == sidx + 1
-                    && matches!(leader.storage_class, IMAGE_SYM_CLASS_STATIC | bald_coff_types::IMAGE_SYM_CLASS_LABEL)
-                    && leader.aux_count == 0
-            }) || fallback_leaders.as_ref().is_some_and(|index| index[sidx].1)
-            {
+            } else if fallback_leaders.as_ref().is_some_and(|index| index[sidx].1) {
                 // Clang private constants and MSVC static functions can have
                 // local leaders; MSVC may place them after all section records.
                 // Their identities cannot collide across objects.

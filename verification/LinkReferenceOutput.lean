@@ -26,9 +26,16 @@ private theorem header_names (ok : prepare r = .ok j) (h : SectionHeader)
   rcases m with (rfl | row) | rfl | rfl | rfl
   · exact ⟨.inr rfl,by simp [OutputTables.nullHeader]⟩
   · obtain ⟨s,mem,rfl⟩ := List.mem_map.mp row
-    obtain ⟨out,inside,rfl⟩ := List.mem_map.mp mem
-    exact ⟨.inl (List.mem_append_left _ (List.mem_map_of_mem (List.mem_map_of_mem inside))),
-      output_name ok inside⟩
+    refine ⟨.inl (List.mem_append_left _ (List.mem_map_of_mem mem)),?_⟩
+    rcases List.mem_append.mp mem with payload | metadata
+    · obtain ⟨out,inside,rfl⟩ := List.mem_map.mp payload
+      exact output_name ok inside
+    unfold propertySections at metadata
+    split at metadata
+    · contradiction
+    obtain rfl := List.mem_singleton.mp metadata
+    change 0 ∉ LinkProperty.name
+    decide
   all_goals
     refine ⟨.inl (List.mem_append_right _ ?_),?_⟩
     all_goals simp only [OutputTables.symtab,OutputTables.strtab,OutputTables.shstrtab] <;> decide

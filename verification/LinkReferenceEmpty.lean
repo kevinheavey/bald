@@ -6,8 +6,8 @@ selected callback array is a GC root. -/
 namespace LinkReference
 open LinkObjects LinkPlan LinkResolve Relr.Elf
 
-def SectionBounds.surviving (i : Input) (parts : List Part) :=
-  let s : Source := ⟨i,parts.map Part.block,[],false⟩
+def SectionBounds.surviving (i : Input) (parts : List Part) (opt : LinkOptions := {}) :=
+  let s : Source := ⟨i,parts.map Part.block,[],false,opt.excluded i parts⟩
   selectBy s Part.block parts
 
 namespace EmptyArrays

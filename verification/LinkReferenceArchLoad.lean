@@ -30,6 +30,29 @@ theorem loaded {arch} (ok : Audit.Accepts arch j l b) : Loaded arch j l b := by
     fun _ live => LinkReference.loaded contract scope live,
     fun _ part z _ inside => zero_loaded contract part z inside⟩
 
+/-- If an accepted static load extends beyond the physical file, it
+must be the empty, page-aligned form. Deleting it cannot affect
+translation of a field or the byte at any virtual address. -/
+theorem empty_tail {arch pre post} {h : Program} (ok : Audit.Accepts arch j l b)
+    (split : loads b = pre ++ h :: post) (load : h.segment.kind = 1)
+    (past : b.size < h.segment.offset + h.segment.filesz) :
+    h.segment.offset = up b.size ∧ h.segment.vaddr % page = 0 ∧
+    h.segment.filesz = 0 ∧ h.segment.memsz = 0 ∧
+    ∀ a n, let rest := (pre ++ post).map Program.segment
+      offsetOf (segments b) a = offsetOf rest a ∧
+      mapRange (segments b) b.size a n = mapRange rest b.size a n ∧
+      loadedByte (segments b) (bytes b) a = loadedByte rest (bytes b) a := by
+  have mem : h ∈ loads b := by rw [split]; simp
+  obtain ⟨extent,fit,_,aligned,_⟩ := (ok.2.1.2.2.1 h mem).2.2.2 load
+  obtain ⟨absent,off,_⟩ := extent.resolve_left (Nat.not_le.mpr past)
+  have empty : h.segment.filesz = 0 := by omega
+  refine ⟨off,aligned.symm.trans ?_,empty,absent,?_⟩
+  · rw [off]
+    exact (up_spec _).2.2
+  intro a n
+  simp only [segments,split,List.map_append,List.map_cons]
+  exact empty_load empty absent _
+
 /-- A PC-relative word in an accepted image includes its field's
 address in the decoded value. This also applies to frame records. -/
 theorem pc32_read {arch} {r : Fixup} (ok : Audit.Accepts arch j l b)

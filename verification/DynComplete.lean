@@ -181,8 +181,15 @@ private theorem uniqueNames (xs acc : List NameBytes) (ha : acc.Nodup) :
 theorem imports (c : Options) (os : List Gc.UnitFile) :
     (Publish.imports c os).Nodup ∧ ∀ n, n ∈ Publish.imports c os ↔
       Wanted c os n ∧ alive os c.cmd.gc n := by
-  refine ⟨uniqueNames ((names c os).filter (alive os c.cmd.gc)) [] (by simp),?_⟩
-  simp [Publish.imports,Demand.demand]
+  let ns := ((names c os).filter (alive os c.cmd.gc)).eraseDups
+  have order : (Publish.imports c os).Perm ns := by
+    unfold Publish.imports
+    split
+    · exact .refl _
+    · exact List.mergeSort_perm _ _
+  have unique : ns.Nodup := uniqueNames _ [] (by simp)
+  refine ⟨order.nodup_iff.mpr unique,fun n => order.mem_iff.trans ?_⟩
+  simp [ns,Demand.demand]
 
 theorem versioned {c : Options} {x : Input} {ds : List Library} {b : ByteArray}
     {r : Publish.Result} (ok : Publish.verify c x ds b = .ok r)

@@ -34,6 +34,7 @@ structure Group where
   deriving Repr, DecidableEq
 
 structure Object where
+  /-- COMDAT groups participate in signature-based selection. -/
   groups : List Group
   defs : List Defn
   refs : List Ref
@@ -43,7 +44,14 @@ structure Object where
   /-- Non-default ELF visibility requests, including undefined references.
   They affect publication only after archive selection. -/
   visibility : List (List Nat × Nat)
+  /-- Checked GNU property descriptors. A missing property has
+  different semantics from an unselected archive member. -/
+  properties : List (Nat × Nat)
+  /-- Groups without GRP_COMDAT tie members together only for GC. -/
+  ordinaryGroups : List Group
   deriving Repr, DecidableEq
+
+def Object.sectionGroups (o : Object) := o.groups ++ o.ordinaryGroups
 
 inductive ArchiveMode where
   /-- Demand order, with tentative definitions satisfying ordinary references. -/

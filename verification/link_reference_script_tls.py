@@ -4,7 +4,7 @@ from pathlib import Path
 import struct
 
 from link_reference import assemble, at, execute, named_sections, require, run, symbols
-from link_reference_frame_audit import audit
+from link_reference_frame_audit import audit, without_sections
 from link_reference_tls import damage, inspect, rows, tls_header
 
 
@@ -103,6 +103,26 @@ def check_script_tls(ref, bald, start):
         # recovered from the script when all symbols are absent.
         script.write_text(SCRIPT.replace("0x421004", hex(addr)).replace("0x420000", "0x420010"))
         run(ref, "--audit-stripped", image, *args, failure="uncaught exception")
+
+    # PT_TLS and the LOAD supplying its initializer have their own
+    # physical addresses. Moving either one must invalidate the replay.
+    script.write_text(SCRIPT.replace("0x421004 :", "0x421004 : AT(0x441004)"))
+    image = Path("tls-rom")
+    run(ref, "-o", image, *args)
+    run(ref, "--check", image, *args)
+    execute(image, 42)
+    audit(ref, image, args)
+    data = image.read_bytes()
+    count, = struct.unpack_from("<H", data, 56)
+    for kind in [1, 7]:
+        [pos] = [p for p in range(64, 64+56*count, 56)
+                 if struct.unpack_from("<I", data, p)[0] == kind
+                 and struct.unpack_from("<Q", data, p+16)[0] == 0x421004]
+        require(struct.unpack_from("<Q", data, pos+24)[0] == 0x441004, (image, kind))
+        wrong = bytearray(without_sections(data))
+        wrong[pos+24] ^= 8
+        Path("bad-load").write_bytes(wrong)
+        run(ref, "--audit-stripped", "bad-load", *args, failure="uncaught exception")
 
     # Ordinary generated data, symbols and assertions see runtime header
     # sizing and the final TLS extents in the same evaluation.

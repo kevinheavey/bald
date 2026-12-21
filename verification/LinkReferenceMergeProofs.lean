@@ -25,8 +25,12 @@ theorem separate_layout (j : Job) : placement j [] = layout j ∧ (image j []).d
     unfold Packing.design
     rw [plan]
     cases Packing.proposed j <;> rfl
+  have bytes : (physical j []).propertyBytes = j.propertyBytes := by rw [plain]; rfl
+  have start : noteStart (physical j []) = noteStart j := by
+    simp only [noteStart,phCount,batches,groups,Job.propertyCount,bytes]
+  have body : beginAt (physical j []) = beginAt j := by simp only [beginAt,headerEnd,start,bytes]
   have slotsEq : slots (physical j []) = slots j := by
-    simp only [slots,outputs,regions,beginAt,batches,groups]
+    simp only [slots,outputs,regions,body,batches,groups]
   have same : placement j [] = layout j := by
     simp only [placement,List.map_nil,List.append_nil,layout,slotsEq]
     rw [plain]
@@ -34,17 +38,17 @@ theorem separate_layout (j : Job) : placement j [] = layout j ∧ (image j []).d
   have syms : rows j [] = labels j := by
     simp only [rows,labels,sectionLabels,slotsEq,List.filter_nil,List.flatMap_nil,List.append_nil]
   have table : tables j [] = outputTables j := by
-    simp only [tables,syms,outputTables,globalRows,localRows,outputs,regions,
-      beginAt,batches,fileEnd,groups]
+    simp only [tables,syms,outputTables,globalRows,localRows,allocatedRows,outputs,regions,
+      body,batches,fileEnd,groups,start,bytes]
   refine ⟨same,?_⟩
-  simp only [image,table,same,directory,programs,regions,beginAt,batches,groups]
+  simp only [image,table,same,directory,programs,regions,body,batches,groups,start,bytes]
 
 /-- The external zero-entry exception does not change the producer.
 Every alias has a host with the same merge flags and entry width. -/
 theorem matching_host (ready : Ready j xs) {a : Alias} (m : a ∈ xs) :
     ∃ s ∈ slots (physical j xs), s.part.block.id = a.host.block.id ∧
       a.part.flags = s.part.flags ∧ a.part.stride = s.part.stride := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,hosts⟩ := ready
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,hosts⟩ := ready
   obtain ⟨s,slot,id,ok,_⟩ := hosts a m
   simp only [compatible,related,Bool.and_eq_true,beq_iff_eq] at ok
   exact ⟨s,slot,id,ok.2,ok.1.2⟩
@@ -52,12 +56,12 @@ theorem matching_host (ready : Ready j xs) {a : Alias} (m : a ∈ xs) :
 theorem programs_read (file : (image j xs).dir.Present b) :
     loads b = programs (physical j xs) :=
   read_programs (osabi := (tables j xs).osabi) (machine := 62) (flags := 0) (entryPoint := target (placement j xs) j.start) (off := (tables j xs).shoff)
-    (count := (tables j xs).allocated.length+4) fun c m => file.2 c (List.mem_append_left _ m)
+    (count := (tables j xs).allocated.length+4) fun c m => file.2 c (List.mem_append_left _ (List.mem_append_left _ m))
 
 theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
     (valid : ValidAt (image j xs).source (image j xs).placement b) :
     Verified j xs (placement j xs) b := by
-  obtain ⟨faithful,housed,placed,static,ordered,space,positive,limit,small,_⟩ := ready
+  obtain ⟨faithful,housed,placed,static,ordered,space,positive,limit,small,addresses,_⟩ := ready
   have ph := programs_read file
   refine ⟨faithful,by rw [ph];exact housed,?_,valid⟩
   let c := physical j xs
@@ -65,7 +69,7 @@ theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
   let t := tables j xs
   have head {x : Cell}
       (m : x ∈ elfHeader t.osabi (target l j.start) (programs c).length t.shoff (t.allocated.length+4)) :=
-    file.2 x (List.mem_append_left _ (List.mem_append_left _ m))
+    file.2 x (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ m)))
   have ident : number b 0 8 = elfIdent t.osabi :=
     head (x := ⟨0,8,elfIdent t.osabi⟩) (by simp [elfHeader])
   have off : number b 32 8 = 64 := head (x := ⟨32,8,64⟩) (by simp [elfHeader])
@@ -81,7 +85,7 @@ theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
     head (x := ⟨18,2,62⟩) (by simp [elfHeader]),
     head (x := ⟨20,4,1⟩) (by simp [elfHeader]),
     head (x := ⟨24,8,target l j.start⟩) (by simp [elfHeader]),
-    headerSize,stride,Nat.le_refl _,space,positive,limit,small⟩,
+    headerSize,stride,Nat.le_refl _,space,positive,limit,small,addresses⟩,
     placed,static,ordered.imp (fun h => Or.inl h),?_⟩
   exact fun p m => housed p (List.mem_filter.mp m).1
 

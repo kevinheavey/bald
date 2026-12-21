@@ -18,6 +18,8 @@ structure Startup where
   tls : Bool := false
   handle : Bool := false
   allowHost : Bool := false
+  -- A collected link supplies its live names in relocation order.
+  live : Option (List Name) := none
 
 def Symbols.kind (syms : Symbols) (i : Nat) : Option Nat :=
   if i ≤ syms.imports.length then syms.imports[i-1]?.map Import.kind
@@ -73,7 +75,10 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     let (main,rest) := regular.partition (·.name == ascii startup.name)
     main ++ rest
   need (!defs.isEmpty || gs.any (fun g => LinkArrays.isArray g.piece.sec.kind)) "missing exports"
-  let refs := requests.reverse.flatten
+  let all := requests.reverse.flatten
+  let refs := match startup.live with
+    | none => all
+    | some order => order.flatMap fun name => all.filter (·.name == name)
   let defs ← applyVisibility defs refs version script
   let es ← exportsOf defs version script
   let mut choices := []
@@ -130,7 +135,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
   let (ld,rest) ← if !pie && syms.imports.contains TlsUse.service then
       TlsLocal.separate b f.info gs target (privateTls syms gs f (x.part.block.id/65536)) rows
     else pure ([],rows)
-  let (uses,ordinary) ← TlsUse.separate b f.info target syms.imports rest
+  let (uses,ordinary) ← TlsUse.separate b f.info target syms.imports (if pie then [] else syms.exports) rest
   let privateUses := ld.map fun u => Action.privateTls {u with field := x.addr+u.field} helper
   let imported := uses.map fun u => Action.imported {u with field := x.addr+u.field} helper
   let result ← ordinary.mapM fun p => do

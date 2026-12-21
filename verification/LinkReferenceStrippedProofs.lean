@@ -51,12 +51,12 @@ theorem addresses (ok : Implements j l b) (scope : Supported j) (reach : Reachab
 
 /-- A convention on the witness, independent of the order of loads.
 File locations for zero-filled memory have no byte interpretation.
-The witness uses the file end of its load in this case. -/
+The witness uses the file end of its load for nonempty BSS and zero
+for an address with no storage. -/
 def Ordered (j : Job) (l : Layout) (b : ByteArray) :=
   l = j.parts.map (fun p => atId l p.block.id) ++ j.absoluteBases ∧
-  ∀ p ∈ j.parts, 0 < p.size ∧
-    (p.zeroFill → ∃ s ∈ segments b, resident (atId l p.block.id).address s ∧
-      (atId l p.block.id).file = s.offset + s.filesz)
+  ∀ p ∈ j.parts, 0 < p.size → p.zeroFill → ∃ s ∈ segments b, resident (atId l p.block.id).address s ∧
+      (atId l p.block.id).file = s.offset + s.filesz
 
 private theorem rebuild (l : Layout) (id : Nat) :
     Base.mk id (atId l id).address (atId l id).file = atId l id := by
@@ -67,24 +67,30 @@ private theorem rebuild (l : Layout) (id : Nat) :
 theorem recovered_base (ok : Implements j l b) (scope : Supported j)
     (reach : Reachable j) (order : Ordered j l b) (p : Part) (live : p ∈ j.parts) :
     base (segments b) (known j b) p = some (atId l p.block.id) := by
-  obtain ⟨pos,tail⟩ := order.2 p live
+  have placement := ok.1.2.2.2.2 p live
   rw [base,addresses ok scope reach p live]
+  simp only [Option.bind_eq_bind,Option.bind_some]
+  split
+  · rename_i empty
+    rw [Placement,ite_eq_left empty] at placement
+    simp only [Option.pure_def]
+    rw [← placement.1,rebuild]
+  rename_i nz
+  have pos := Nat.pos_of_ne_zero nz
   cases z : p.zeroFill with
   | true =>
-    obtain ⟨s,mem,contains,file⟩ := tail z
-    simp only [Option.bind_eq_bind,Option.bind_some,
-      resident_selected (mapped ok.1) mem contains, Option.pure_def, ite_true]
+    obtain ⟨s,mem,contains,file⟩ := order.2 p live pos z
+    simp only [Option.bind_some,resident_selected (mapped ok.1) mem contains, Option.pure_def, ite_true]
     rw [← file,rebuild]
   | false =>
-    obtain ⟨h,mem,kind,_,lo,span,_⟩ := ok.1.2.2.2.2 p live
-    simp only [z,Bool.false_eq_true,ite_false] at span
+    obtain ⟨h,mem,kind,_,lo,span,_⟩ := placement.load pos
+    simp only [z,Bool.false_eq_true,ite_false,coordinate,ite_eq_right nz] at span
     have m : h.segment ∈ segments b := List.mem_map_of_mem mem
     have contains : resident (atId l p.block.id).address h.segment := by
       have fit := (ok.1.2.2.1 h mem).2.2.2 kind
       simp only [resident,decide_eq_true_eq]
       exact ⟨kind,lo,by omega⟩
-    simp only [Option.bind_eq_bind,Option.bind_some,
-      resident_selected (mapped ok.1) m contains, Option.pure_def,
+    simp only [Option.bind_some,resident_selected (mapped ok.1) m contains, Option.pure_def,
       Bool.false_eq_true,ite_false,translate]
     rw [← span.2,rebuild]
 
@@ -109,36 +115,21 @@ theorem complete (ok : Implements j l b) (scope : Supported j)
   rw [placements,ite_eq_left table,collect _ _ _ (recovered_base ok scope reach order)]
   exact congrArg some order.1.symm
 
-theorem ordered_reference (cert : Executable j b) (nonempty : ∀ p ∈ j.parts, 0 < p.size) :
+theorem ordered_reference (cert : Executable j b) :
     Ordered j (layout j) b := by
   constructor
   · exact layout_order j cert.2.placed
-  · intro p live
-    refine ⟨nonempty p live,?_⟩
-    have pos := nonempty p live
+  · intro p live pos
     obtain ⟨s,mem,rfl⟩ := slot_for live
     obtain ⟨load,addr,_,lo,span,_⟩ := image_load cert s mem
     intro z
     rw [addr]
     rw [ite_eq_left z] at span
-    refine ⟨s.output.region.load,List.mem_map_of_mem load,?_,span.2.2⟩
+    have off : s.base.file = s.file := by
+      simp [Slot.base,coordinate,Nat.ne_of_gt pos]
+    refine ⟨s.output.region.load,List.mem_map_of_mem load,?_,off.trans span.2.2⟩
     simp only [resident,decide_eq_true_eq]
     exact ⟨rfl,lo,Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right pos) span.2.1⟩
-
-/-- An input section with no bytes never becomes a part. Synthesized
-COMMON has the size of one of its nonempty declarations. -/
-theorem positive {r : Request} (parsed : prepare r = .ok j) (p : Part) (live : p ∈ j.parts) :
-    0 < p.size := by
-  obtain ⟨_,_,_,_,origins⟩ := prepared parsed
-  rcases origins p live with ⟨c,allocated,rfl⟩ | ⟨_,_,_,s,_,_,_,_,size,_,_,⟨_,_,read⟩,_⟩
-  · obtain ⟨d,mem,eq⟩ := (LinkResolve.maxima allocated).1.1
-    change 0 < c.size
-    exact eq ▸ (common_requirement parsed mem).1
-  · rw [size]
-    apply Classical.byContradiction
-    intro zero
-    have h : s.size = 0 := by omega
-    simp [readPart,h,pure,Except.pure] at read
 
 theorem link_complete {r : Request} (built : link r = .ok b) (parsed : prepare r = .ok j)
     (reach : Reachable j) :
@@ -147,7 +138,7 @@ theorem link_complete {r : Request} (built : link r = .ok b) (parsed : prepare r
   rw [parsed] at h
   cases h
   have scope := supported parsed
-  exact complete (implements cert scope) scope reach (ordered_reference cert (positive parsed))
+  exact complete (implements cert scope) scope reach (ordered_reference cert)
 
 private theorem extend {id n : Nat} {xs : Addresses} (path : Located j xs n id) :
     Located j xs (n+1) id := by

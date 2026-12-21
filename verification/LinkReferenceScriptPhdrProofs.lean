@@ -39,6 +39,7 @@ theorem prepared {x : Runtime.Image} (ok : prepare s j machine flags = .ok x) :
     Valid s (packed s j) ∧ x = image s j (table s (packed s j)) machine flags := by
   unfold prepare at ok
   obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
   obtain ⟨_,verified,ok⟩ := bind_read ok
   cases ok
   exact ⟨of_decide_eq_true (checked verified),rfl⟩
@@ -75,6 +76,23 @@ theorem published (ok : check s j machine flags b) {x : Span} (mem : x ∈ packe
   exact named_load valid mem
 
 
+/-- A segment AT override is recovered from the encoded ELF
+program header, including when the section directory is absent.
+It leaves virtual addresses and file translations unchanged. -/
+theorem physical_address (ok : check s j machine flags b) {i d h}
+    (member : (i,d,h) ∈ slots s (packed s j)) (load : d.kind = 1) :
+    ∃ p, (loads b)[i]? = some p ∧ (∀ a ∈ d.addr, p.physical = a) ∧
+      p.segment.vaddr = h.v ∧ p.segment.offset = h.f := by
+  obtain ⟨_,rows,valid⟩ := implements ok
+  obtain ⟨kind,_,placed⟩ := valid.2 _ member
+  have typ : h.kind = 1 := kind.symm.trans load
+  obtain ⟨bound,pair⟩ := List.mem_indexed member
+  rw [List.getElem_zip] at pair
+  have e : (headers s (packed s j))[i]? = some h :=
+    List.getElem?_eq_some_iff.mpr ⟨_,(Prod.mk.inj pair).2.symm⟩
+  refine ⟨program h,by simp [rows,table,e],?_⟩
+  simpa [program,typ,stackKind] using (placed load).2.1
+
 /-- Read every byte of a declared output through PT_LOAD, even when
 the address lies between two inputs or after the last one. -/
 theorem loaded_output (ok : check s j machine flags b) {x : Span} (mem : x ∈ packed s j)
@@ -85,7 +103,7 @@ theorem loaded_output (ok : check s j machine flags b) {x : Span} (mem : x ∈ p
     else
       offsetOf (segments b) addr = some (x.output.pos.f + k) ∧
         loadedByte (segments b) (bytes b) addr = some (bytes b (x.output.pos.f + k)) := by
-  obtain ⟨i,_,h,_,_,row,_,_,_,_,kind,_,_,lo,hi,file⟩ := published ok mem
+  obtain ⟨i,_,h,_,_,row,_,_,_,_,kind,_,_,lo,hi,_,file⟩ := published ok mem
   have contains : (program h).segment ∈ segments b :=
     List.mem_map_of_mem (List.mem_iff_getElem?.mpr ⟨i,row⟩)
   have region : (⟨1,h.f,h.v,h.bytes,h.mem⟩ : Segment) ∈ segments b := by

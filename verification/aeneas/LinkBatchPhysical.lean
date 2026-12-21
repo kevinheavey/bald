@@ -26,17 +26,22 @@ structure ScannedImage (ws : List Keys.Work) (old : Keys.Bases) (route : Router)
 variable {r : Request} {j : Job} {l : Layout} {out : ByteArray}
     {ws : List Keys.Work} {old : Keys.Bases} {route : Router}
 
-theorem scanned (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
+theorem scanned_with (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
     (image : Implements j l out) (host : InCore r) (small : (catalog j).length ≤ 2^64)
     (partition : Partition ws old) (reg : Registered route (ws.map Keys.Work.shard) r j)
     {keep : Selection.Eliminate}
-    (masked : Binding.InMemory r → keep (select j.source.input) = ok (unmasked j.source.input)) :
-    ScannedImage ws old route (withMasks mode r keep) r j l out := by
-  have pick : correct (withMasks mode r keep) j l := resolvesUsing mode ready image host small masked
+    (masked : Binding.InMemory r → keep (select j.source.input) = ok (unmasked j.source.input))
+    {run : SelectorFn} (same : run j l = withMasks mode r keep j l) :
+    ScannedImage ws old route run r j l out := by
+  have pick : correct run j l := by
+    unfold correct
+    rw [same]
+    exact resolvesUsing mode ready image host small masked
   let assign := GlobalValue.assign mode r j
-  have eq : Equivalent (withMasks mode r keep) j l = Equivalent (usingAssignment keep assign) j l := by
+  have eq : Equivalent run j l = Equivalent (usingAssignment keep assign) j l := by
     funext a b
-    unfold Equivalent decision withMasks
+    unfold Equivalent decision
+    rw [same]
     rfl
   constructor
   · apply (all_parts ready image host pick).numbered partition
@@ -49,6 +54,14 @@ theorem scanned (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
     apply read.fields _ hit
     rw [eq]
     exact (reg.file ready image host (masked host.inMemory) assign archive mem data src).2
+
+theorem scanned (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
+    (image : Implements j l out) (host : InCore r) (small : (catalog j).length ≤ 2^64)
+    (partition : Partition ws old) (reg : Registered route (ws.map Keys.Work.shard) r j)
+    {keep : Selection.Eliminate}
+    (masked : Binding.InMemory r → keep (select j.source.input) = ok (unmasked j.source.input)) :
+    ScannedImage ws old route (withMasks mode r keep) r j l out :=
+  scanned_with mode ready image host small partition reg masked rfl
 
 theorem link_scanned (mode : GlobalValue.Mode) (ok : link r = .ok out) (host : InCore r)
     (partition : Partition ws old) (route : Router) :

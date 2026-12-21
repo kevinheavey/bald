@@ -6,9 +6,12 @@ spelling, including response files, expressions and additional directives.
 -/
 namespace LinkConfig
 
-def fixed : List String :=
-  ["--no-fork", "--threads=1", "--stats", "-static", "--eh-frame-hdr",
-   "--incremental", "--build-id=none", "-e", "_start", "-o", "out"]
+def header (incremental : Bool) : List String :=
+  ["--no-fork", "--threads=1", "--stats", "-static", "--eh-frame-hdr"] ++
+    (if incremental then ["--incremental"] else []) ++
+    ["--build-id=none", "-e", "_start", "-o", "out"]
+
+def fixed := header true
 
 structure Command where
   regular : List String
@@ -16,10 +19,11 @@ structure Command where
   gc : Bool
   setting : Option Nat
   script : Option String
+  incremental : Bool
   deriving DecidableEq
 
 def Command.argv (c : Command) : List String :=
-  fixed ++ c.regular ++ c.archive.toList ++ (if c.gc then ["--gc-sections"] else []) ++
+  header c.incremental ++ c.regular ++ c.archive.toList ++ (if c.gc then ["--gc-sections"] else []) ++
     c.setting.toList.map (fun n => s!"--defsym=setting={n}") ++
     c.script.toList.flatMap (fun name => ["-T",name])
 
@@ -34,7 +38,7 @@ private def decimal (s : String) : Option Nat := do
   guard (n < 2^64)
   return n
 
-private def candidate (args : List String) : Option Command := do
+private def candidate (incremental : Bool) (args : List String) : Option Command := do
   let files := args.takeWhile (file ".o")
   guard (!files.isEmpty)
   let rest := args.drop files.length
@@ -42,24 +46,25 @@ private def candidate (args : List String) : Option Command := do
   let rest := rest.drop archive.toList.length
   let gc := rest.head? == some "--gc-sections"
   match (if gc then rest.drop 1 else rest) with
-  | [] => return ⟨files,archive,gc,none,none⟩
+  | [] => return ⟨files,archive,gc,none,none,incremental⟩
   | [arg] =>
     let n ← decimal (arg.drop "--defsym=setting=".length).toString
-    return ⟨files,archive,gc,some n,none⟩
+    return ⟨files,archive,gc,some n,none,incremental⟩
   | ["-T",name] =>
     guard (file ".ld" name)
-    return ⟨files,archive,gc,none,some name⟩
+    return ⟨files,archive,gc,none,some name,incremental⟩
   | _ => none
 
 /-- Require the entire invocation to match. In particular the fixed flags,
 order, assignment name and decimal spelling cannot be silently normalized. -/
 def parse (args : List String) : Except String Command :=
-  match candidate (args.drop fixed.length) with
+  let incremental := args[5]? == some "--incremental"
+  match candidate incremental (args.drop (header incremental).length) with
   | some c => if c.argv = args then .ok c else .error "noncanonical static link arguments"
   | none => .error "unsupported static link arguments"
 
 theorem parse_exact {args c} (ok : parse args = .ok c) : c.argv = args := by
-  unfold parse at ok
+  simp only [parse] at ok
   split at ok
   · split at ok
     · cases ok
@@ -105,9 +110,13 @@ theorem script_exact {c : Command} {path b value}
 -- Run these checks while compiling the module. The script test uses
 -- independent source bytes, not the pretty printer above.
 #guard (parse (fixed ++ ["b.o","a.o","lib.a","--gc-sections"])).toOption =
-    some ⟨["b.o","a.o"],some "lib.a",true,none,none⟩
+    some ⟨["b.o","a.o"],some "lib.a",true,none,none,true⟩
 #guard (parse (fixed ++ ["a.o","--defsym=setting=101"])).toOption =
-    some ⟨["a.o"],none,false,some 101,none⟩
+    some ⟨["a.o"],none,false,some 101,none,true⟩
+
+#guard (parse (header false ++ ["a.o"])).toOption = some ⟨["a.o"],none,false,none,none,false⟩
+#guard (parse (header false ++ ["--incremental","a.o"])).toOption = none
+#guard (parse (fixed ++ ["--incremental","a.o"])).toOption = none
 
 private def settingOf (tail : List String) (bytes : Option ByteArray := none) :=
   ((parse (fixed ++ ["a.o"] ++ tail)).bind (fun c => c.resolve bytes)).toOption

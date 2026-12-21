@@ -43,9 +43,10 @@ theorem binding_weak (d : Defn) : bindingByte d = 2#u8 ↔ d.weak = true := by
   rw [bindingByte,ite_eq_right h]
   exact iff_of_false (by decide) (by omega)
 
-def stepWith (p : Inputs) (state : State) (d : Defn) (binding : Std.U8) : Result State := do
+def stepWith (p : Inputs) (state : State) (d : Defn) (binding : Std.U8)
+    (lld : Bool := false) : Result State := do
   let (collision,next) ← bald_resolve_binding.select (BuiltinFn ..) (BuiltinFnOnce ..)
-    state.2 (p.symbol d) binding ⟨false,false⟩
+    state.2 (p.symbol d) binding ⟨lld,false⟩
     (p.extracted d) (fun _ => ok false) (fun _ => ok ())
   ok (state.1 || collision.isSome,next)
 

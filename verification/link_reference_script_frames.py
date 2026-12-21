@@ -20,7 +20,7 @@ SECTIONS {
 """
 
 
-def verify(path, names, reserved=0):
+def verify(path, names, reserved=0, physical=0x420000):
     """GNU ld can trim FDE padding. Check each pointer independent of record sizes."""
     data = path.read_bytes()
     [frame] = named_sections(data, ".eh_frame")
@@ -33,7 +33,7 @@ def verify(path, names, reserved=0):
     require((va, addr) == (0x424008, 0x420000), (path, "scripted frame placement"))
     require(at(data, va) == off and at(data, addr) == pos, (path, "unmapped frames"))
     [ph] = [h for h in struct.iter_unpack("<II6Q", data[64:64+56*n]) if h[0] == 0x6474e550]
-    require(ph[1:] == (4, pos, addr, addr, length, length, 4), (path, ph))
+    require(ph[1:] == (4, pos, addr, physical, length, length, 4), (path, ph))
     tags, back, count = struct.unpack_from("<IiI", data, pos)
     require((tags, addr+4+back, count) == (0x3b031b01, va, len(names)), (path, "header"))
     table = symbols(path)
@@ -125,6 +125,20 @@ def check_script_frames(ref, bald):
         script.write_text(SCRIPT.replace(old, new))
         for mode in ["--audit", "--audit-stripped"]:
             run(ref, mode, image, *args, failure="wrong runtime script placement")
+    script.write_text(SCRIPT.replace("0x420000 :", "0x420000 : AT(0x520000)"))
+    moved = Path("relocated-index")
+    run(ref, "-o", moved, *args)
+    run(ref, "--check", moved, *args)
+    execute(moved, 42)
+    verify(moved, names, physical=0x520000)
+    audit(ref, moved, args)
+    wrong = bytearray(without_sections(moved.read_bytes()))
+    count, = struct.unpack_from("<H", wrong, 56)
+    [pos] = [p for p in range(64, 64+56*count, 56)
+             if struct.unpack_from("<I", wrong, p)[0] == 0x6474e550]
+    wrong[pos+24] ^= 4
+    Path("wrong-index-address").write_bytes(wrong)
+    run(ref, "--audit-stripped", "wrong-index-address", *args, failure="wrong runtime script placement")
     check_measured(ref, bald, script)
 
     # Selecting only the records leaves the linker-generated index

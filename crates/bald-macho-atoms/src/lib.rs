@@ -632,10 +632,11 @@ fn split_prepared_sections(
             continue;
         }
         for &(start, end, _) in &pieces[si] {
-            // Data atoms preserve their section's alignment and address
-            // modulus. Functions and strings infer their own alignment.
+            // Atoms preserve their section's alignment and address modulus,
+            // as ld64's alignmentForAddress: code may keep aligned data at
+            // an offset from its start. Strings infer their own alignment.
             let addr = sec.addr + start;
-            let align = if addr == 0 || (sec.sect_type() != 0x2 && sec.flags & S_ATTR_PURE_INSTRUCTIONS == 0) {
+            let align = if addr == 0 || sec.sect_type() != 0x2 {
                 sec.align_pow2
             } else {
                 sec.align_pow2.min(addr.trailing_zeros())
