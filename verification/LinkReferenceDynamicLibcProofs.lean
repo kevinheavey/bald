@@ -141,7 +141,7 @@ slot. Under any valid relocation schedule this slot receives the
 selected object address from the supplied symbol scope. -/
 theorem catchType (c : Certificate x b) {e : Exceptions.Expected}
     (has : x.exceptions = some e) {r : Exceptions.Placed} (member : r ∈ e.records)
-    {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (bias : Nat) :
+    {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (ext : Cxx.imported t.name) (bias : Nat) :
     let p := r.typeField t
     0 < t.index ∧ r.lsda ≤ p ∧ p+4*t.index = r.lsda+r.payload.length ∧
     number b p 4 ≠ 0 ∧ rip (bias+p) (number b p 4) = bias+t.slot ∧
@@ -156,7 +156,9 @@ theorem catchType (c : Certificate x b) {e : Exceptions.Expected}
             peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) t.slot = v % 2^64 := by
   obtain ⟨_,_,_,_,rows⟩ := c.exceptions e (by simp [has])
   obtain ⟨_,_,_,_,_,types⟩ := rows r member
-  obtain ⟨pos,fit,reach,field,nz,lib,i,_,idx,raw,ver,s,ref,req⟩ := types t typed
+  obtain ⟨pos,fit,reach,field,nz,installed⟩ := types t typed
+  rw [ite_eq_left ext] at installed
+  obtain ⟨lib,i,_,idx,raw,ver,s,ref,req⟩ := installed
   refine ⟨pos,?_,?_,nz,?_,lib,i,idx,raw,ver,s,by simpa using ref,req,?_⟩
   · exact Nat.le_add_right _ _
   · unfold Exceptions.Placed.typeField
@@ -171,7 +173,7 @@ handler, both indirections receive the very same RTTI pointer. The
 loader can process their GLOB_DAT and absolute requests in either order. -/
 theorem typeAgreement (c : Certificate x b) {e : Exceptions.Expected}
     (has : x.exceptions = some e) {r : Exceptions.Placed} (member : r ∈ e.records)
-    {t : Exceptions.TypeEntry} (typed : t ∈ r.types)
+    {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (ext : Cxx.imported t.name)
     {a : Access} (mem : a ∈ x.fixups.indirect)
     (same : a.sym = (c.obj.raw.map DynSym.name).idxOf t.name)
     (bias : Nat) {scope} (ok : applies scope c.obj.mem c.obj.rs)
@@ -183,7 +185,7 @@ theorem typeAgreement (c : Certificate x b) {e : Exceptions.Expected}
     rip (bias+r.typeField t) (number b (r.typeField t) 4) = bias+t.slot ∧
     peek 8 image got = peek 8 image t.slot := by
   obtain ⟨_,code,s,access,_,read⟩ := indirectAccess c mem bias
-  obtain ⟨_,_,_,_,edge,_,i,idx,_,_,s',handler,_,load⟩ := catchType c has member typed bias
+  obtain ⟨_,_,_,_,edge,_,i,idx,_,_,s',handler,_,load⟩ := catchType c has member typed ext bias
   rw [same,← idx] at access
   have eq := Option.some.inj (access.symm.trans handler)
   subst s'

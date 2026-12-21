@@ -147,6 +147,7 @@ python3 verification/link_libc_types.py "$LEAN_PATH/LinkReferenceDynamicMain" --
 python3 verification/link_libc_mixed.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 python3 verification/link_libc_cxx_objects.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 python3 verification/link_libc_throw.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
+python3 verification/link_libc_rtti.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 ```
 
 The [reader](../verification/LinkReferenceDynamicExceptionInput.lean) checks
@@ -192,7 +193,6 @@ The replacement keeps the instruction length, register and frame PCs.
 `Libc.importedAddress` connects the original LEA to the physical MOV,
 its register bytes and its relocated pointer. The replay checks both
 low and high registers and rejects malformed instructions.
-User-defined types and other action encodings are outside this profile.
 
 GCC can split a function into hot and cold parts. Each FDE keeps its
 own LSDA and code range. A cleanup table can have no calls. A cold
@@ -265,6 +265,32 @@ a thread-local counter. The replay checks three input orders, follows
 the relocated type fields to the common pointer and compares executions
 with GNU ld and Bald. It also damages a losing COMDAT member to test
 that input validation precedes group selection.
+
+### User-defined exception types
+
+For a class with no base or one public, non-virtual base at offset zero,
+the [Itanium ABI reader](../verification/LinkReferenceDynamicRtti.lean)
+checks its weak descriptor and mangled name groups. It accepts simple
+and namespace-qualified class names. All copies must agree about the
+parent. The first complete copy wins, including when the throwing file
+itself has no handlers. Every base chain must terminate.
+
+The [physical check](../verification/LinkReferenceDynamicRttiImage.lean)
+requires one definition for each descriptor and name. A class vptr
+points 16 bytes into the runtime vtable at CXXABI_1.3. The local name,
+parent and handler pointers use RELATIVE relocations. With `-z relro`,
+the descriptors sit in the protected `.data.rel.ro` pages. The
+[proofs](../verification/LinkReferenceDynamicRttiProofs.lean) cover
+group selection, termination, and agreement between the base pointer
+of a derived type and the address in the handler after relocation.
+They leave the personality routine's type matching to libstdc++.
+
+The [replay](../verification/link_libc_rtti.py) mixes GCC and Clang
+across three levels of inheritance and tests an unrelated scalar catch.
+It follows the output relocations and corrupts input and output fields,
+including a base cycle and a conflicting definition in a discarded
+group. Multiple inheritance, virtual bases, template names and user
+classes whose RTTI is supplied by another DSO are outside this profile.
 
 ## Rust panics in a PIE
 

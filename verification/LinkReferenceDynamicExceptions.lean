@@ -1,4 +1,5 @@
 import LinkReferenceDynamicExceptionInput
+import LinkReferenceDynamicRttiImage
 
 /-! Re-encode both PC-relative edges in a zPLR frame stream. Keep a
 separate description of the targets and byte strings for the audit. -/
@@ -75,24 +76,30 @@ def Personality (lang : Language) (slot : Nat) (o : Relr.Dynamic.Dso) :=
 def physical (b : ByteArray) : List Row :=
   ((output b true true).toOption.map Tables.frames).getD []
 
-/-- A non-null signed field points to a slot carrying an absolute
-relocation to the versioned RTTI object. -/
-def TypeEntry.Installed (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
+/-- A non-null signed field points to a slot carrying either an
+absolute relocation to external RTTI or a relative pointer to the
+retained descriptor of a user-defined class. -/
+def TypeEntry.Installed (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.Dynamic.Dso)
+    (classes : List Rtti.Entry) :=
   let p := r.typeField t
   0 < t.index ∧ 4*t.index ≤ r.payload.length ∧
     fits t.slot p ∧ number b p 4 = disp t.slot p ∧ number b p 4 ≠ 0 ∧
-    Cxx.stdlib ∈ o.dir.needed ∧ ∃ i ∈ List.range o.raw.length,
-      i = (o.raw.map Relr.Dynamic.DynSym.name).idxOf t.name ∧
-      o.raw[i]? = some ⟨t.name,0x11,0,0,0⟩ ∧
-      o.vers.entries[i]? = some (some ⟨Cxx.typeVersion t.name,false,some Cxx.stdlib⟩) ∧
-      ∃ s ∈ o.symbols[i]?.toList, Relr.Dynamic.Request.mk t.slot (.absolute s 0) ∈ o.rs
+    if Cxx.imported t.name then
+      Cxx.stdlib ∈ o.dir.needed ∧ ∃ i ∈ List.range o.raw.length,
+        i = (o.raw.map Relr.Dynamic.DynSym.name).idxOf t.name ∧
+        o.raw[i]? = some ⟨t.name,0x11,0,0,0⟩ ∧
+        o.vers.entries[i]? = some (some ⟨Cxx.typeVersion t.name,false,some Cxx.stdlib⟩) ∧
+        ∃ s ∈ o.symbols[i]?.toList, Relr.Dynamic.Request.mk t.slot (.absolute s 0) ∈ o.rs
+    else
+      ∃ d ∈ classes, d.name = t.name ∧ Relr.Dynamic.Request.mk t.slot (.relative d.address) ∈ o.rs
 
-instance (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.Dynamic.Dso) :
-    Decidable (t.Installed r b o) := by
+instance (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.Dynamic.Dso) (classes) :
+    Decidable (t.Installed r b o classes) := by
   unfold TypeEntry.Installed fits
   infer_instance
 
-def Installed (x : Expected) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
+def Installed (x : Expected) (b : ByteArray) (o : Relr.Dynamic.Dso)
+    (classes : List Rtti.Entry) :=
   fits x.slot (x.cie+19) ∧ number b (x.cie+19) 4 = disp x.slot (x.cie+19) ∧
   Personality x.language x.slot o ∧
   ∀ r ∈ x.records,
@@ -100,9 +107,10 @@ def Installed (x : Expected) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
     number b (r.row.fde+17) 4 = disp r.lsda (r.row.fde+17) ∧
     Relr.Store.read (bytes b) r.lsda r.payload.length = r.payload ∧
     Relr.Store.read (bytes b) (r.row.fde+21) r.instructions.length = r.instructions ∧
-    ∀ t ∈ r.types, t.Installed r b o
+    ∀ t ∈ r.types, t.Installed r b o classes
 
-instance (x : Expected) (b : ByteArray) (o : Relr.Dynamic.Dso) : Decidable (Installed x b o) := by
+instance (x : Expected) (b : ByteArray) (o : Relr.Dynamic.Dso) (classes) :
+    Decidable (Installed x b o classes) := by
   unfold Installed Personality fits
   infer_instance
 

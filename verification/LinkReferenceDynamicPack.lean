@@ -53,13 +53,14 @@ def validateTable (f : FileInfo) (s : Section) : Except String Unit := do
         ((t.kind != 8 && t.size > 0) || s.size == 0))
       "expected allocated RELA target"
 
-def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := false) : Except String ObjectFile := do
+def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := false)
+    (checkedGroups : Nat := 0) : Except String ObjectFile := do
   let f ← readInfoAs 8 1 b
   let md ← LinkObjects.metadata idx b (if tls then .runtime else .reference) f
+  need (md.object.groups.length == checkedGroups) "unsupported relocation or group"
   let mut parts := []
   let mut frames := []
   for s in f.sections do
-    need (s.kind != 17) "unsupported relocation or group"
     validateTable f s
     if s.size == 0 || s.flags &&& 2 == 0 then continue
     need (tls || !LinkObjects.isTls s.flags) "unexpected TLS in ordinary object"

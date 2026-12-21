@@ -12,8 +12,8 @@ def cStartup : Batch.Startup :=
 def ordinary (loader : Name) (objects libs runtime : List ByteArray)
     (now : Bool) (runpath : Option Name) (output : OutputOptions := {}) : Except String Image := do
   checkPath runpath
-  let (files,exceptions) ← Exceptions.collect objects
-  let boot := if exceptions.isNone then cStartup else
+  let (files,exceptions,classes) ← Exceptions.collect objects
+  let boot := if exceptions.isNone && classes.isEmpty then cStartup else
     {cStartup with functions := functions ++ Cxx.imports, addresses := Cxx.types}
   let x ← Batch.assemble (ascii "<main>") none (some loader) files libs runtime boot
   need (x.files.all fun f => (Batch.globals f).all fun s =>
@@ -37,7 +37,8 @@ def ordinary (loader : Name) (objects libs runtime : List ByteArray)
   let fields := j.fields m ++ j.fixups.fields m ++ tls
   let final := if tls.isEmpty then j else {j with pieces := j.pieces.map (ExecTls.patch m tls)}
   let expected ← exceptions.mapM (Exceptions.place · (addr m ".eh_frame") (x.bases m))
-  return ⟨final,fields,addr m ".text"+offset,expected,final.fixups,none,x.tls⟩
+  let descriptors ← classes.mapM (Rtti.place (x.bases m))
+  return ⟨final,fields,addr m ".text"+offset,expected,final.fixups,none,x.tls,descriptors⟩
 
 /-- Use ordinary packing for C++ exception groups and when a C
 object needs GOT operands, zero-fill or dynamic pointers. -/

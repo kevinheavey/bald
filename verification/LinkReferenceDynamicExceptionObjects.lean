@@ -10,6 +10,7 @@ structure Contribution where
   file : Batch.ObjectFile
   slots : List Slot
   records : List Record
+  classes : List Rtti.Node
 
 def Slot.inFile (i : Nat) (s : Slot) := {s with id := i*65536+s.id}
 
@@ -32,9 +33,14 @@ def hasTable (b : ByteArray) (f : FileInfo) : Except String Bool := do
 def contribution (files : List ByteArray) (i : Nat) (b : ByteArray) :
     Except String Contribution := do
   let f ← readInfoAs 8 1 b
-  if !(← hasTable b f) then return ⟨← Batch.read files i b true,[],[]⟩
+  let table ← hasTable b f
+  if !table && !f.sections.any (·.kind == 17) then return ⟨← Batch.read files i b true,[],[],[]⟩
   for s in f.sections do Batch.validateTable f s
-  let (u,some e) ← read .cxx b f true | throw "missing exception input"
+  let ds ← Rtti.read b f (← metadata 0 b .runtime f)
+  let classes := ds.map (Rtti.Node.inFile i)
+  let checked := 2*ds.length
+  if !table then return ⟨← Batch.read files i b true checked,[],[],classes⟩
+  let (u,some e) ← read .cxx b f true checked | throw "missing exception input"
   let md ← metadata i b .runtime f
   need (u.parts.all fun p => page % max 1 p.alignment == 0 && p.block.markers.isEmpty)
     "unsupported exception alignment or marker"
@@ -43,7 +49,7 @@ def contribution (files : List ByteArray) (i : Nat) (b : ByteArray) :
   let ps := u.parts.map fun p =>
     {p with block := ⟨md.object,i*65536+p.block.id,[],false,false,[]⟩, flags := p.flags &&& 0x407}
   let file : Batch.ObjectFile := ⟨b,f,ps,e.plain.map (codeIn i),[]⟩
-  return ⟨file,e.slots.map (Slot.inFile i),e.records.map (Record.inFile i)⟩
+  return ⟨file,e.slots.map (Slot.inFile i),e.records.map (Record.inFile i),classes⟩
 
 def winner (slots : List Slot) (s : Slot) :=
   (slots.find? (·.reference == s.reference)).getD s
@@ -53,28 +59,35 @@ def chosen (slots : List Slot) := slots.filter fun s => winner slots s == s
 def bindTypes (slots : List Slot) (r : Record) : Record :=
   {r with types := r.types.map fun t => {t with slot := winner slots t.slot}}
 
-/-- Only validated weak hidden indirections may be coalesced. Preserve
+/-- Coalesce validated indirections and class descriptors. Preserve
 indices in the original symbol table so incoming relocation symbol
 numbers remain valid, even in a file which loses all its groups. -/
-def select (slots : List Slot) (i : Nat) (c : Contribution) : Except String Batch.ObjectFile := do
+def select (slots : List Slot) (classes : List Rtti.Node) (i : Nat) (c : Contribution) : Except String Batch.ObjectFile := do
   need ((Batch.globals c.file).all fun s => !slots.any (·.reference == s.name) ||
     c.slots.any (fun t => t.reference == s.name && t.id == i*65536+s.sect))
     "unexpected definition of exception reference"
-  let lost := (c.slots.filter fun s => winner slots s != s).map (·.id)
+  need ((Batch.globals c.file).all fun s => s.sect == 0 || classes.all fun d =>
+    (s.name != d.name && s.name != Rtti.spelling d.name) ||
+    c.classes.any (fun n => n.name == d.name && n.ids.contains (i*65536+s.sect)))
+    "conflicting class definition"
+  let discarded := (c.classes.filter fun d => !classes.contains d).flatMap Rtti.Node.ids
+  let lost := discarded ++ (c.slots.filter fun s => winner slots s != s).map (·.id)
   let ps := c.file.parts.filter fun p => !lost.contains p.block.id
   return {c.file with parts := ps, discarded := lost.map (· % 65536)}
 
 def collect (objects : List ByteArray) :
-    Except String (List Batch.ObjectFile × Option Input) := do
+    Except String (List Batch.ObjectFile × Option Input × List Rtti.Node) := do
   let cs ← objects.indexed.mapM fun (i,b) => contribution objects i b
   let slots := cs.flatMap Contribution.slots
-  if slots.isEmpty then return (cs.map Contribution.file,none)
-  let files ← cs.indexed.mapM fun (i,c) => select slots i c
+  let classes ← Rtti.validate (cs.flatMap Contribution.classes)
+  if slots.isEmpty && classes.isEmpty then return (cs.map Contribution.file,none,[])
+  let files ← cs.indexed.mapM fun (i,c) => select slots classes i c
+  if slots.isEmpty then return (files,none,classes)
   need (decide (slots.map Slot.id).Nodup &&
     slots.all (fun s => (winner slots s).target == s.target)) "inconsistent exception references"
   let plain := files.flatMap Batch.ObjectFile.frames
   let records := (cs.flatMap Contribution.records).map (bindTypes slots)
-  return (files,some (grouped .cxx [] (chosen slots) plain records))
+  return (files,some (grouped .cxx [] (chosen slots) plain records),classes)
 
 /-- The absolute personality relocation leads the ordinary requests
 in both single and multi-object images, regardless of input order. -/

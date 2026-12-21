@@ -1,4 +1,5 @@
 import LinkReferenceDynamicRustStd
+import LinkReferenceDynamicRtti
 
 /-! The external language ABI and the indirections used by GNU and LLVM
 personality and exception type encodings on Linux x86-64. -/
@@ -8,8 +9,6 @@ open LinkObjects Relr.Elf Relr.Elf.Objects
 
 def personality := ascii "__gxx_personality_v0"
 def reference := ascii "DW.ref.__gxx_personality_v0"
-def stdlib := ascii "libstdc++.so.6"
-def abi := ascii "CXXABI_1.3"
 
 def resume : Import :=
   ⟨ascii "_Unwind_Resume",2,ascii "libgcc_s.so.1",some (ascii "GCC_3.0")⟩
@@ -47,7 +46,9 @@ def typeVersion (name : Name) := if scalars.contains name then abi else standard
 def types : List Import :=
   (scalars ++ classes).map fun n => ⟨n,1,stdlib,some (typeVersion n)⟩
 
-def imports := functions ++ types
+def imported (name : Name) := types.any (·.name == name)
+
+def imports := functions ++ types ++ Rtti.imports
 
 end Cxx
 namespace Exceptions
@@ -92,7 +93,7 @@ structure Handler where
   index : Nat
   slot : Slot
 
-/-- Both the personality and RTTI use a weak hidden pointer. Match
+/-- The personality and GNU RTTI references use a weak hidden pointer. Match
 the group signature, both COMDAT members, and its single absolute
 relocation to the expected runtime symbol. -/
 def readSlot (b : ByteArray) (f : FileInfo) (u : UnitFile) (sym : Objects.Symbol)
@@ -105,7 +106,9 @@ def readSlot (b : ByteArray) (f : FileInfo) (u : UnitFile) (sym : Objects.Symbol
     slot.alignment == 8 && slot.size == 8 && r.size == 24 && r.flags == (if llvm then 0x200 else 0x240) &&
     number b sec.start 8 == 0 && number b r.start 8 == 0 && number b (r.start+8) 4 == 1 &&
     number b (r.start+16) 8 == 0 &&
-    f.symbols[number b (r.start+12) 4]?.any (fun s => s.sect == 0 && s.binding == 1 && s.name == target) &&
+    f.symbols[number b (r.start+12) 4]?.any (fun s => s.name == target &&
+      ((s.sect == 0 && s.binding == 1 && (target == Cxx.personality ||
+        target == RustStd.personality || Cxx.imported target)) || Rtti.localType s)) &&
     u.object.groups.contains ⟨key ref,[sym.sect,r.index]⟩) "invalid exception reference"
   return ⟨sym.sect,ref,target,0⟩
 
@@ -123,8 +126,8 @@ def localType (b : ByteArray) (f : FileInfo) (s : Objects.Symbol)
   let [p] := (rowOffsets f sec).filter fun p => number b p 8 == offset
     | throw "expected one LLVM type relocation"
   let some ty := f.symbols[number b (p+12) 4]? | throw "missing LLVM type"
-  need (number b (p+8) 4 == 1 && number b (p+16) 8 == 0 && ty.binding == 1 &&
-    ty.sect == 0 && Cxx.types.any (·.name == ty.name)) "invalid LLVM type relocation"
+  need (number b (p+8) 4 == 1 && number b (p+16) 8 == 0 && ((ty.binding == 1 &&
+    ty.sect == 0 && Cxx.imported ty.name) || Rtti.localType ty)) "invalid LLVM type relocation"
   return ⟨s.sect,[],ty.name,offset⟩
 
 /-- Positive filter indices count backwards from the end of the LSDA.
@@ -145,10 +148,11 @@ def handlers (b : ByteArray) (f : FileInfo) (u : UnitFile) (t : Section)
     need (off%4 == 0 && number b (p+8) 4 == 2) "invalid type relocation"
     let addend := number b (p+16) 8
     let slot ← if s.info == 3 then localType b f s addend else do
-      let some ty := Cxx.types.find? (fun ty => s.name == ascii "DW.ref." ++ ty.name)
-        | throw "unsupported C++ type"
+      let ty := s.name.drop 7
+      need (s.name == ascii "DW.ref." ++ ty && (Cxx.imported ty || Rtti.user ty))
+        "unsupported C++ type"
       need (addend == 0) "invalid type reference addend"
-      readSlot b f u s s.name (ascii ".data.rel.local." ++ s.name) ty.name false
+      readSlot b f u s s.name (ascii ".data.rel.local." ++ s.name) ty false
     result := ⟨i,slot⟩ :: result
   return result.reverse
 

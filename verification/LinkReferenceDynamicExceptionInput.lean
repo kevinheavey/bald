@@ -69,7 +69,8 @@ group. Select the encoding by its actual backlink, not by adjacency.
 An ordinary record consumes one RELA, an exception record consumes
 two and its CIE consumes the personality relocation. -/
 private def readFrames (lang : Language) (uses : List RustStd.Use) (b : ByteArray)
-    (f : FileInfo) (u : UnitFile) (eh : Section) (tables : List Part) : ResultOf Input := do
+    (f : FileInfo) (u : UnitFile) (eh : Section) (tables : List Part)
+    (checkedGroups : Nat) : ResultOf Input := do
   let [rela] := tablesFor f eh | throw "expected exception frame RELA"
   let llvm := eh.kind == Cfi.x86Unwind
   need ((llvm || (!lang.rustStd && eh.kind == 1)) && eh.flags == 2 && eh.size ≥ 32 &&
@@ -130,7 +131,7 @@ private def readFrames (lang : Language) (uses : List RustStd.Use) (b : ByteArra
     "unsupported LSDA relocation"
   let shared := (types.map Handler.slot).filter fun s => !s.reference.isEmpty
   let slots := personality :: shared.eraseDups
-  need (slots.length == u.object.groups.length && decide (slots.map Slot.id).Nodup)
+  need (slots.length + checkedGroups == u.object.groups.length && decide (slots.map Slot.id).Nodup)
     "unexpected exception group"
   let x := grouped lang uses slots plain.reverse records.reverse
   need (x.size == eh.size) "inconsistent frame group size"
@@ -139,7 +140,8 @@ private def readFrames (lang : Language) (uses : List RustStd.Use) (b : ByteArra
 /-- Only the glibc frontend enables exception tables. Rust text also
 permits indirect calls. The runtime object reader handles ordinary
 fields and the relocation on the personality pointer. -/
-def read (lang : Language) (b : ByteArray) (f : FileInfo) (batch := false) :
+def read (lang : Language) (b : ByteArray) (f : FileInfo) (batch := false)
+    (checkedGroups : Nat := 0) :
     ResultOf (UnitFile × Option Input) := do
   inspectSections b f (exceptions := true)
   let md ← metadata 0 b .runtime f
@@ -170,7 +172,7 @@ def read (lang : Language) (b : ByteArray) (f : FileInfo) (batch := false) :
     parts := p :: parts
   let u : UnitFile := ⟨md.object,parts.reverse,constants 0 f⟩
   let tables := u.parts.filter (isExceptionTable ·.name)
-  return (u,some (← readFrames lang uses b f u eh tables))
+  return (u,some (← readFrames lang uses b f u eh tables checkedGroups))
 
 end Exceptions
 end LinkReference.Dynamic

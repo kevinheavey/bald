@@ -16,6 +16,7 @@ structure Image where
   fixups : Fixups
   rust : Option RustStd.Library
   tls : List ExecTls.Use
+  classes : List Rtti.Entry
 
 def Image.layout (x : Image) := x.fixups.layout x.job
 
@@ -63,7 +64,7 @@ def prepare (loader : Name) (b : ByteArray) (now : Bool := false)
   need (locations == x.groups.flatMap (Group.bases final.spots) &&
     x.fixups.fields l.spots == x.fixups.fields final.spots && threadPointer l == threadPointer final) "unstable PIE placement"
   let exceptions ← x.exceptions.mapM (Exceptions.place · (addr final.spots ".eh_frame") locations)
-  return ⟨j,fields,base+x.entry,exceptions,x.fixups,std,[]⟩
+  return ⟨j,fields,base+x.entry,exceptions,x.fixups,std,[],[]⟩
 
 def Image.physical (x : Image) (b : ByteArray) : LinkLayout.Image :=
   ⟨b.size,x.fields,bytes b⟩
@@ -100,7 +101,8 @@ structure Certificate (x : Image) (b : ByteArray) where
   valid : LinkLayout.Valid (x.physical b)
   frames : Frames.check x.job.ranges b true
   installed : x.fixups.Installed x.layout.spots b obj
-  exceptions : ∀ e ∈ x.exceptions.toList, x.job.ranges ≠ [] ∧ Exceptions.Installed e b obj
+  exceptions : ∀ e ∈ x.exceptions.toList, x.job.ranges ≠ [] ∧ Exceptions.Installed e b obj x.classes
+  classes : ∀ d ∈ x.classes, d.Installed x.classes x.layout.spots b obj
 
 def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
   let j := x.job
@@ -114,10 +116,12 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
           if entry : Entry x b o then
             if valid : LinkLayout.Valid (x.physical b) then
               if frames : Frames.check x.job.ranges b true then
-                if exc : ∀ e ∈ x.exceptions.toList, x.job.ranges ≠ [] ∧ Exceptions.Installed e b o then
+                if exc : ∀ e ∈ x.exceptions.toList, x.job.ranges ≠ [] ∧ Exceptions.Installed e b o x.classes then
                   if fix : x.fixups.Installed x.layout.spots b o then
                     if tls : ExecTls.Installed x.tls x.layout.spots (threadPointer x.layout) x.fields o b then
-                      return ⟨o,src,app,pub,spans,ok,prot.down,calls,entry,tls,valid,frames,fix,exc⟩
+                      if classes : ∀ d ∈ x.classes, d.Installed x.classes x.layout.spots b o then
+                        return ⟨o,src,app,pub,spans,ok,prot.down,calls,entry,tls,valid,frames,fix,exc,classes⟩
+                      throw "invalid C++ class descriptor"
                     throw "invalid executable TLS fields"
                   throw "invalid PIE pointer or indirect call"
                 throw "invalid exception frame edges"
