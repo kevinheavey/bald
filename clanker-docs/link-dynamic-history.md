@@ -70,3 +70,48 @@ export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
     LinkDeltaDynamicProofs LinkHistoryDynamicProofs)
 ```
+
+## Replay real commands
+
+[The driver](../verification/link_dynamic_project.py) builds a private
+[observer](link-observer-build.md) from the same Cargo artifacts as
+the production ELF binary. It maintains five output trees. The cold
+Bald link, the ordinary incremental link, the observed incremental link,
+the fresh Lean link and the sparse Lean writer each use their own
+providers. At every command, both incremental Bald builds must take the
+same route and publish identical bytes. The two Lean writers must also
+agree byte for byte. This does not require matching the two linkers'
+file layouts.
+
+On x86-64 Linux with glibc, run this in the same environment as above.
+Use an executable temporary directory on a filesystem supporting the
+linker's file leases.
+
+```sh
+cargo build --locked -p bald-elf --no-default-features
+(cd verification && python3 ../scripts/compile-lean.py --deps \
+    --exe LinkReferenceDynamicMain --exe LinkHistoryDynamicReplay)
+python3 verification/link_dynamic_project.py "$LEAN_PATH/LinkReferenceDynamicMain" \
+    --linker target/debug/bald-elf --replay "$LEAN_PATH/LinkHistoryDynamicReplay"
+```
+
+This is also part of `scripts/check-relr-proof.sh --images` and
+`--dynamic`. The histories change an unused export, swap weak and strong
+providers, redirect PLT and GOT operands, change symbol versions, change
+direct and transitive dependencies and switch hash and binding options.
+Pointer edits use both RELA and RELR. Each successful executable runs
+with default binding, `LD_BIND_NOW=1` and `LD_BIND_NOT=1`. Controls change
+the recorded flags, providers, raw inputs, patch windows, store program,
+rollback, publication and expected status. Each control must fail at the
+intended check.
+
+[The probe](../verification/link_dynamic_sites.py) records the parsed
+flags and snapshots named inputs at the cache check. On expansion it
+also compares object bytes with the raw inputs, checks each DSO name
+against its SONAME and records the selected order. A fast hit bypasses
+expansion. The line format supports the fixture's whitespace-free
+`ld.lld` commands, with `libN.so` for positive N and a separate list of
+runtime dependencies. The files are stable during each invocation.
+The probe sites, log capture, native code execution and the host loader
+remain trusted. Neither the comparison nor the runtime checks establish
+that every possible native link will pass replay.
