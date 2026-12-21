@@ -12,6 +12,7 @@ from link_moving import moving
 from link_patch_history import windows
 from link_parallel_history import parallel
 from link_decision_history import decisions
+from link_relax_history import relaxed
 from link_sections_history import sections
 from link_folds import check as check_folds
 from link_rooms import check as check_rooms
@@ -122,6 +123,7 @@ def main():
             parallel(root / "parallel", linker, observer)
         sampled = Observed(root / "decision", linker, observer, Capture(root / "decision-observed"))
         decisions(root, linker, sampled, compare)
+        relaxed(root, linker, observer)
         chronology(root / "archive", linker, observer, args.baseline)
         scan = NativeScan(root)
         check_folds(root / "folds", linker, observer, scan)
