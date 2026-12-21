@@ -20,8 +20,8 @@ separate pages. The stack is non-executable.
 
 ## Run it
 
-Use the pinned Lean toolchain on Linux x86-64 with GNU binutils,
-GCC and G++.
+Use the pinned Lean and Rust toolchains on Linux x86-64 with GNU
+binutils, GCC and G++.
 The example includes the optional comparison with Bald. Build it first
 with `cargo build --locked -p bald-elf` or omit each `--bald PATH` pair.
 
@@ -30,7 +30,7 @@ export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
     --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify \
-    LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcDepsProofs)
+    LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -112,9 +112,17 @@ libstdc++, libgcc_s or the specified Rust standard library.
 connect each application's decoded JUMP_SLOT or GLOB_DAT request
 to its function name, version and selected provider in breadth-first order.
 Every reachable library's PLT calls resolve in this scope after any
-modeled binding history. The system libraries are external. Applying
-the result to a process assumes that system libraries and preloads
-do not interpose on these bindings.
+modeled binding history.
+
+The [runtime scope proofs](../verification/LinkReferenceDynamicLibcScope.lean)
+give a sufficient condition for adding host libraries or preloads.
+For the requested name, the ordered lookup rows must be identical,
+including versions and modeled addresses. Symbols of other names can
+appear anywhere. Given successful initial relocation in that scope,
+each application PLT call still reaches the selected definition after
+any call history. The same holds for PLT calls inside application
+libraries and for the address in each application GLOB_DAT word.
+System ABI definitions remain external.
 
 [The application replay](../verification/link_dynamic_app.py) uses
 a C client calling two versions of a function through a wrapper with
@@ -122,6 +130,9 @@ a versioned dependency of its own. A C++ destructor and a Rust
 `Drop` implementation call the wrapper during both normal return and
 unwinding. The replay uses the repository's pinned rustc, checks actual
 glibc bindings and compares output and exit status with GNU ld and Bald.
+In each language, preloading an unrelated definition keeps the answer
+at 42. Overriding `op@APP_2` changes it to 33 and overriding the indirect
+dependency `step@STEP_1` changes it to 66.
 
 ### Other runtime checks
 
