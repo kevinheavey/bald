@@ -10,6 +10,7 @@ use bounds::{add, output_range};
 use image::Image;
 
 pub fn copy(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     bin: &Bin<'_>,
     offsets: &[u64],
@@ -26,6 +27,9 @@ pub fn copy(
     let mut code: Vec<(usize, u64, u64)> = Vec::new();
     let mut contents = Vec::new();
     let mut unwind = Vec::new();
+    let mut pending =
+        (!out.sparse && out.len() >= 64 << 20 && deletions.is_empty() && rayon::current_num_threads() > 1)
+            .then(Vec::new);
     // GNU mode, and any link that deleted records, folds every byte after an
     // input's last record into that record. An LLD-mode link otherwise keeps
     // its inputs' bytes and only covers alignment gaps between inputs: four
@@ -97,7 +101,21 @@ pub fn copy(
                 if out.sparse {
                     contents.push((output_index, destination.clone()));
                 }
-                out.copy::<false>(destination, &bytes);
+                if let Some(copies) = &mut pending
+                    && let std::borrow::Cow::Borrowed(source) = &bytes
+                {
+                    if !source.is_empty() {
+                        copies.push((destination, *source));
+                    }
+                } else {
+                    // A transformed contribution (e.g. a reversed pointer
+                    // list) owns temporary bytes. Finish earlier copies
+                    // first and keep the remaining writes in input order.
+                    if let Some(copies) = pending.take() {
+                        copy_spans(par, out, copies);
+                    }
+                    out.copy::<false>(destination, &bytes);
+                }
                 if record && deletions.total(input.id(section)) == 0 && legacy.is_none() {
                     jobs.push(bald_input_cache_types::SectionCopyRecord::new(
                         section,
@@ -124,6 +142,9 @@ pub fn copy(
         if let Some(cache) = cache {
             bald_input_cache_state::record_jobs(cache, object.cache_record, jobs, Vec::new());
         }
+    }
+    if let Some(copies) = pending {
+        copy_spans(par, out, copies);
     }
     if out.sparse {
         contents.sort_unstable_by_key(|(section, span)| (*section, span.start, span.end));
@@ -186,4 +207,45 @@ pub fn copy(
     }
     bald_elf_code_fill::fill_gaps_for(arch, lld, out, code, offsets)
         .context("executable alignment fill exceeds the relocatable output")
+}
+
+/// Placement and source validation stay in input order. For disjoint
+/// spans a destination-ordered walk can hand each copy its own slice.
+fn copy_spans(par: &bald_par::Par, mut out: &mut [u8], copies: Vec<(std::ops::Range<usize>, &[u8])>) {
+    use bald_par::ParIteratorExt as _;
+    let mut ordered: Vec<_> = copies.iter().collect();
+    ordered.sort_unstable_by_key(|(range, _)| range.start);
+    if ordered.windows(2).any(|p| p[0].0.end > p[1].0.start) {
+        for (range, bytes) in copies {
+            out[range].copy_from_slice(bytes);
+        }
+        return;
+    }
+    let mut previous = 0;
+    let jobs: Vec<_> = ordered
+        .into_iter()
+        .map(|(range, data)| {
+            let prefix = out.split_off_mut(..range.end - previous).unwrap();
+            let dst = &mut prefix[range.start - previous..];
+            previous = range.end;
+            (dst, *data)
+        })
+        .collect();
+    par.into_iter(jobs).for_each_par(|par, (dst, src)| bald_output_build::copy_section_bytes(par, dst, src));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::copy_spans;
+
+    #[test]
+    fn disjoint_copies_leave_gaps_and_overlaps_keep_input_order() {
+        bald_test_support_par::par(|par| {
+            let mut out = [b'.'; 15];
+            copy_spans(par, &mut out, vec![(11..15, b"last"), (1..5, b"head"), (5..8, b"mid")]);
+            assert_eq!(&out, b".headmid...last");
+            copy_spans(par, &mut out, vec![(5..9, b"aaaa"), (1..7, b"bbbbbb"), (8..10, b"cc")]);
+            assert_eq!(&out, b".bbbbbbacc.last");
+        });
+    }
 }

@@ -427,6 +427,38 @@ build IDs and corrupted old bytes. All matched clean links. Six
 kernel relinks and 24 further links across six targets restored
 poisoned outputs exactly.
 
+### Writing input sections in a large partial link (Ryzen 9 7950X3D, 2026-12-21)
+
+On the kernel partial link, the input sections still accounted for
+most of the serial write time after splitting the relocation copies.
+For dense output of at least 64 MiB with multiple workers and no
+deleted records, queue the borrowed spans while checking placements
+in input order. Split the mapping at disjoint destinations. Overlaps
+retain input order. A transformed section with temporary bytes ends
+the batch so that no copy of that storage is needed.
+
+Same kernel replay, four balanced pairs as above, with the existing
+output policy in both builds. Fresh ext4 outputs unless marked,
+foreground medians in ms.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, uncompressed | 828 | 532 | -36.0% |
+| GNU, uncompressed, two workers | 1,287 | 1,124 | -12.5% |
+| GNU, uncompressed, tmpfs | 679 | 467 | -31.1% |
+| GNU, zlib | 1,150 | 861 | -25.2% |
+| LLD, zlib | 1,065 | 850 | -19.3% |
+| GNU, uncompressed, existing output | 483 | 480 | -0.9% |
+
+In two separate profile pairs the GNU uncompressed write phase
+fell from 548 to 250 ms.
+Total CPU time with --no-fork rose by 13% in two perf stat pairs
+(2.78 to 3.14 CPU seconds). All five fresh-output gains cleared the
+1% Holm screen for both clocks. Existing output showed no clear
+change. The before and after linkers produced identical bytes on
+the replay and in 24 large GNU and LLD comparisons across six ELF
+targets. Rewriting poisoned copies also restored those bytes.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |

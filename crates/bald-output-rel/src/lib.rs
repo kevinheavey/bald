@@ -716,6 +716,7 @@ pub fn write<'link>(
     let (mut file, mut output) = create_output(&output, layout.tables.total, !bin.script_plans.is_empty(), cached)?;
     clear_alignment_gaps(&mut output, bin, &plan, &layout)?;
     bald_output_rel_copy::copy(
+        par,
         files,
         bin,
         &layout.payload.sections,

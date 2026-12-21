@@ -15363,7 +15363,11 @@ dependencies = [
  "bald-layout-bin-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-output-build",
  "bald-output-rel-metadata",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
  "memmap2",
 ]
 
