@@ -222,6 +222,16 @@ exercise both index widths, names containing spaces, whole archives,
 group rescans and corrupt inputs. GNU ld expects a GNU symbol index
 for ELF inputs, so the BSD comparisons use Bald in LLD mode.
 
+[The edit history](../verification/link_bsd_history.py) keeps two
+definitions of the same helper in one archive. It changes the winner
+by reversing their order, switches index widths, then shifts every
+live member by growing a dormant member's name. It audits the previous
+file against each new archive, checks fresh and incremental Bald images,
+compares sparse Lean output with the complete fresh file and executes
+the results. Removing both definitions must preserve the previous image.
+Restoring the archive must give a null hit. Run it with the
+[thin archive histories](link-history.md#reproduction).
+
 ## Thin archives
 
 Build a thin archive with `ar rcsT lib.a obj/helper.o`. The command line
