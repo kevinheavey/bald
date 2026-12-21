@@ -139,12 +139,37 @@ theorem relative_read {j l r t gp w} (ok : relative j l r t gp = .ok w) :
     rw [base,offset]
     exact choice_exact choice
 
+def LiResult (r : Fixup) (x : Int) (w : Nat) : Prop :=
+  w % 4 = 1 ∧ w / 8192 = 2 ∧ w / 128 % 32 = r.original / 128 % 32 ∧ liValue w = x
+
+theorem immediate16_read {r x w} (ok : immediate16 r x = .ok w) :
+    w < 2^16 ∧ LiResult r x w := by
+  obtain ⟨_,limits,done⟩ := bind_read ok
+  cases done
+  have range := checked limits
+  simp only [Bool.and_eq_true,fitsLi,decide_eq_true_eq] at range
+  unfold LiResult liValue
+  dsimp only
+  split <;> omega
+
+private theorem immediate_site {align j rs r t gp ws}
+    (enc : encode align j rs r = .ok ws)
+    (kind : r.code = 24 ∨ r.code = 25 ∨ r.code = 27 ∨ r.code = 28)
+    (base : r.relativeTo = some (t,gp)) (small : r.width = 2) :
+    ∃ w, immediate16 r (signed64 (t.destination j)) = .ok w ∧ half r.owner r.offset w = ws := by
+  rcases kind with h | h | h | h <;> simp [encode,h,arithmetic,base,small] at enc
+  all_goals
+    obtain ⟨_,_,more⟩ := bind_read enc
+    obtain ⟨w,rel,done⟩ := bind_read more
+    cases done
+    exact ⟨w,rel,rfl⟩
+
 private theorem relative_site {align j rs r t gp ws}
     (enc : encode align j rs r = .ok ws)
     (kind : r.code = 24 ∨ r.code = 25 ∨ r.code = 27 ∨ r.code = 28)
-    (base : r.relativeTo = some (t,gp)) :
+    (base : r.relativeTo = some (t,gp)) (wide : r.width ≠ 2) :
     ∃ w, relative j (layout j) r t gp = .ok w ∧ word r.owner r.offset w ∈ ws := by
-  rcases kind with h | h | h | h <;> simp [encode,h,arithmetic,base] at enc
+  rcases kind with h | h | h | h <;> simp [encode,h,arithmetic,base,wide] at enc
   all_goals
     obtain ⟨_,_,more⟩ := bind_read enc
     obtain ⟨w,rel,done⟩ := bind_read more
@@ -163,13 +188,22 @@ theorem relative_image {flags relax gp initial rs out b}
       ∀ r ∈ rs.map (moveFixup initial edits),
         (r.code = 24 ∨ r.code = 25 ∨ r.code = 27 ∨ r.code = 28) →
         ∀ t use, r.relativeTo = some (t,use) →
-          Access placed (layout placed) r t use (number b (r.file out) 4) := by
+          if r.width = 2 then
+            LiResult r (signed64 (t.destination placed)) (number b (r.file out) 2)
+          else Access placed (layout placed) r t use (number b (r.file out) 4) := by
   obtain ⟨last,edits,placed,pads,resized,stable,done⟩ := settled linked
   obtain ⟨_,placement,encoded⟩ := materialized done
   refine ⟨_,_,_,pads,resized,stable,placement,?_⟩
   intro r mem kind t use base
   obtain ⟨ws,enc,live⟩ := encoded r mem
-  obtain ⟨w,step,hit⟩ := relative_site enc kind base
+  split
+  · rename_i small
+    obtain ⟨w,step,rfl⟩ := immediate_site enc kind base small
+    obtain ⟨fits,li⟩ := immediate16_read step
+    rw [Fixup.file,half_read file live fits]
+    exact li
+  rename_i wide
+  obtain ⟨w,step,hit⟩ := relative_site enc kind base wide
   obtain ⟨fits,access⟩ := relative_read step
   rw [Fixup.file,word_read file (live _ hit) fits]
   exact access

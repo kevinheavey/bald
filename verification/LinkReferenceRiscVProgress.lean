@@ -38,6 +38,11 @@ theorem widening {j placed edits e f} (ok : widen j placed edits e = some f) :
   unfold widen at ok
   dsimp only at ok
   split at ok
+  · simp [guard] at ok
+    split at ok <;> try contradiction
+    cases ok
+    exact Or.inl rfl
+  split at ok
   · split at ok
     · cases ok
       exact Or.inl rfl

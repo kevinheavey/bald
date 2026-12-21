@@ -276,6 +276,24 @@ of that AUIPC, even when intervening calls have changed size. A RELAX
 hint must immediately follow a supported relocation at the same offset
 with zero symbol and addend. Calls without a hint keep AUIPC/JALR.
 
+[GOT load relaxation](../verification/LinkReferenceRiscVGot.lean)
+recognizes an adjacent AUIPC/LD pair with both RELAX hints, one
+anchored user, the same register throughout and no alternate entry
+to the load. A relative address can use AUIPC/ADDI. A signed 12-bit
+absolute address or an unresolved weak reference can use ADDI from
+x0, or C.LI for a signed six-bit value when compression is permitted.
+A remaining indirect user or GOT32_PCREL word keeps its slot.
+If the direct plan fails, the linker retries with distant symbols
+left indirect, then with the original pairs.
+
+The [proofs](../verification/LinkReferenceRiscVGotProofs.lean)
+check pair eligibility, solver selection and the original calls
+after the GOT changes. The [base proofs](../verification/LinkReferenceRiscVBaseProofs.lean)
+also read the destination register and signed immediate of C.LI.
+The [tests](../verification/link_arch_rvgot.py) cover signed limits,
+a mixed direct and distant link, alignment, shared slots and
+external images with both forms of address load.
+
 The data fields include 32, 64 and 32_PCREL. The
 [arithmetic evaluator](../verification/LinkReferenceRiscVData.lean)
 applies consecutive ADD and SUB operations of the same width in

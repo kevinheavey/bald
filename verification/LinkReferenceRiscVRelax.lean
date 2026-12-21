@@ -58,6 +58,16 @@ def compressible (r : Fixup) :=
   let rd := r.original / 128 % 32
   r.code == 26 && r.flags % 2 == 1 && rd != 0 && rd != 2
 
+/-- Only a low of a deletable PC-relative group with an absolute
+target can become C.LI. Recheck the group at the final placement. -/
+def immediateLow (j : Job) (rs : List Fixup) (r : Fixup) : Bool := Id.run do
+  if r.flags % 2 != 1 || r.original &&& 0x707f != 0x13 || r.original / 128 % 32 == 0 then
+    return false
+  let some hi := rs.find? (fun h => h.code == 23 && anchored j h r) | return false
+  if !(hi.winner j).all (fun d => j.absoluteIds.contains d.sectionId) then return false
+  return fitsLi (LinkLayout.signed64 (hi.destination j)) &&
+    (consumers j rs hi).any (·.contains r.offset)
+
 private def propose (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit := do
   guard r.relax
   guard (j.parts.any fun p => p.block.id == r.owner && partPermissions p == 5)
@@ -68,6 +78,7 @@ private def propose (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option
   let size ← match r.code with
     | 18 | 19 => some (if c && r.original / 2^39 % 32 == 0 then 2 else 4)
     | 17 => if c && r.original / 128 % 32 == 0 then some 2 else none
+    | 24 => if immediateLow j rs r then some 2 else none
     | 26 => if compressible r then some 2 else none
     | _ => none
   return {site := r, kept := size}
@@ -181,6 +192,9 @@ def recoverPadding (site : Fixup) (choices : List Edit) : List Edit :=
 to JAL and finally back to its original AUIPC/JALR pair. -/
 def widen (j placed : Job) (edits : List Edit) (e : Edit) : Option Edit := do
   let r := moveFixup j edits e.site
+  if r.code == 24 then
+    guard (r.relativeTo.any fun (t,_) => fitsLi (LinkLayout.signed64 (t.destination placed)))
+    return e
   if r.code == 26 || r.code == 23 then
     let dest := r.destination placed
     if e.kept == 0 && (baseChoice e.useGP placed (layout placed) dest).isSome then return e

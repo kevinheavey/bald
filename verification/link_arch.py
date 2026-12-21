@@ -24,6 +24,7 @@ from link_arch_optimize import optimize
 from link_arch_pairs import pairs
 from link_arch_relax import alignment, cascade, widths
 from link_arch_riscv import addresses, compiler, control, differences
+from link_arch_rvgot import rv_got_pairs
 from link_arch_tables import tables
 from link_arch_veneers import veneers
 from link_arch_script import script_data
@@ -362,6 +363,7 @@ def main():
         gnu_frames(args)
         archives(args)
         static_got(args)
+        rv_got_pairs(args)
         got_offsets(args)
         tables(args)
         pairs(args)

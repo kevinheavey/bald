@@ -1,5 +1,6 @@
 import LinkReferenceRiscVIsa
 import LinkReferenceRiscVOptimize
+import LinkReferenceRiscVGot
 import LinkReferenceRiscVData
 
 /-! RV64 ELF64 relocation and relaxation. Widen out-of-range choices,
@@ -55,7 +56,9 @@ def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := 
   if arithmetic r.code || r.code == 60 || r.code == 61 then return ← data j r l
   need (pc % align == 0) "unaligned RISC-V instruction"
   if (r.code == 23 || r.code == 26) && r.width == 0 then return []
-  if let some (t,gp) := r.relativeTo then return [put r.offset (← relative j l r t gp)]
+  if let some (t,gp) := r.relativeTo then
+    if r.width == 2 then return halfword (← immediate16 r (LinkLayout.signed64 (t.destination j l)))
+    return [put r.offset (← relative j l r t gp)]
   if r.width == 2 then need (r.flags % 2 == 1) "RVC relocation requires compressed code"
   if r.code == 26 && r.width == 2 then
     need (r.original % 128 == 0x37) "expected LUI"
@@ -140,6 +143,6 @@ def choose (objects : List ByteArray) (relax : Bool) (gp : Bool := false) : Resu
   let flags := objects.map fun b => Relr.Elf.number b 48 4
   let result := backend (flags.foldl (· ||| ·) 0) relax gp
   need (flags.all result.acceptsFlags) "incompatible RISC-V ABI flags"
-  return result
+  return GotRelax.wrap result
 
 end LinkReference.RiscV
