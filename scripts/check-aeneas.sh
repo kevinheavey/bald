@@ -599,7 +599,7 @@ target_check() (
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards
         LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchLld LinkBatchHistory
-        LinkBatchKindRows LinkBatchDeclarations LinkBatchNormalize LinkBatchKindWriters
+        LinkBatchKindRows LinkBatchDeclarations LinkBatchNormalize LinkBatchKindWriters LinkBatchRetained
         LinkBatchActive LinkBatchUsed LinkBatchMetadata LinkBatchCollected
         LinkBatchSpelling LinkBatchWidths LinkBatchGathered LinkBatchDisabled
         LinkBatchDirectory LinkBatchFileIds LinkBatchProofs)
@@ -620,7 +620,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkRetainedHistory
 )
 
 # Translate the complete validated field operation, including the

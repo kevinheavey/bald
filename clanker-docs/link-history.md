@@ -167,6 +167,18 @@ reused slot keeps the file offset and virtual address of the last
 successful publication. This guarantee is about the Lean reservation
 policy. Bald can use different capacities and move different sections.
 
+[The translated section writers](../verification/aeneas/LinkBatchRetained.lean)
+also cover each successful result of the retained-layout linker,
+including retries. `LinkRetained.at_edit` starts at the physical input
+tables, takes the file after the preceding edits as its patch base and
+connects both the retained and ordinary placements to the loaded bytes.
+This uses the same input buffer and symbol count bounds as the fresh
+writer. The LLD result assumes ordinary uses. On histories accepted by
+the whole-section checker, `LinkHistoryNative.Sections.retained` covers
+the native and runtime placements too. For any slot metadata and
+padding the two ordinary planners either both refuse with the same
+message or supply both additional placements and their writer proofs.
+
 [Command replay](../verification/LinkRetainedReplay.lean) exercises
 this writer alongside incremental and cold Bald and the ordinary
 fresh Lean linker. [The native comparison](../verification/LinkRetainedNative.lean)
