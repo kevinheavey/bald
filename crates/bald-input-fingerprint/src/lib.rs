@@ -38,17 +38,22 @@ const PIECE: usize = 8 << 20;
 /// The threads are not the link's pool's, whose workers take other work
 /// while they wait and may then ask for what the caller is making.
 pub fn probe_hash(bytes: &[u8]) -> u64 {
-    hash(None, bytes)
+    probe_hash_with_members(bytes, &|_| None)
 }
 
 /// The same digest using an active link pool for the pieces of large
 /// inputs and the members of archives. Only callers that can yield to
 /// other link work may use the pool. Keep early probes off the global pool.
 pub fn probe_hash_in(par: &bald_par::Par, bytes: &[u8]) -> u64 {
-    hash(rayon::current_thread_index().map(|_| par), bytes)
+    hash(rayon::current_thread_index().map(|_| par), bytes, &|_| None)
 }
 
-fn hash(par: Option<&bald_par::Par>, bytes: &[u8]) -> u64 {
+/// Reuse only member digests made from these exact physical byte ranges.
+pub fn probe_hash_with_members(bytes: &[u8], known: &archive::Lookup<'_>) -> u64 {
+    hash(None, bytes, known)
+}
+
+fn hash(par: Option<&bald_par::Par>, bytes: &[u8], known: &archive::Lookup<'_>) -> u64 {
     if MACHO_SANS_DEBUG.load(Ordering::Relaxed)
         && let Some(hash) = bald_macho_sans_debug::hash(bytes)
     {
@@ -56,7 +61,7 @@ fn hash(par: Option<&bald_par::Par>, bytes: &[u8]) -> u64 {
     }
     // An archive's is its members' (`archive`).
     let members = bytes.len() >= archive::LEAST && bytes.starts_with(b"!<arch>\n");
-    if let Some(hash) = members.then(|| archive::hash(par, bytes)).flatten() {
+    if let Some(hash) = members.then(|| archive::hash(par, bytes, known)).flatten() {
         return fold_hash(hash);
     }
     if bytes.len() < WIDE {

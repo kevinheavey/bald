@@ -3003,6 +3003,44 @@ used settled inputs since a freshly copied archive can still be marked
 racy on the first invocation alone. All nine subsequent edits
 re-placed with identical output and fixture results.
 
+### Sharing fresh member reads with a rebuilt archive
+
+The later full links above have the reverse problem. Refreshing patch
+records already hashes the members of a rebuilt library to decide
+which records still apply. The archive note can use those fresh reads
+again. Index only members hashed in this recording that passed the
+backing checks. Exclude hashes carried from a previous link. Match
+the exact address and length of a physical member and keep hashing
+everything else, including all header and padding bytes. Racy notes,
+mismatched lengths and the Mach-O mode that excludes debug data use
+the original probe. The final source checks still apply.
+
+On the same Ryzen, two passes in opposite orders over 20 captured
+Typst edits used private caches, `--stats` and
+`BALD_INTERNAL_REPLACE_SPACING=0` for like-for-like decisions. Four
+other revisions in the 24-edit history had no link. Totals exclude
+the initial command. A repeated full link here excludes the first
+cache write of each pass.
+
+| Work over both passes | Before | With shared reads |
+|---|---:|---:|
+| All 40 edits, foreground | 9.77 s | 9.89 s |
+| All 40 edits, through completion | 15.29 s | 14.88 s |
+| 22 repeated full links, after foreground return | 4.20 s | 3.77 s |
+
+The saving came after return, with less time there on 21 of the 22
+repeated full links. The foreground totals were 1.2% higher, with
+median paired changes of −0.08% and +0.47% in the two passes. Every
+output matched and compiled the fixture to the same result.
+
+Another 34 comparisons over Typst, rust-analyzer and Ruff with
+automatic and four workers included 18 full links. Their complete
+note manifests agreed byte for byte across 9,436 input notes. The
+71,988 selected member hashes and patch checksums agreed, as did
+the archive identities. The remaining 12 re-placements and four
+in-place patches gave identical outputs. All 34 unchanged retries
+took the null path.
+
 ### Reading Intel HEX and S-record data from the completed ELF
 
 Intel HEX, S-record and symbolsrec output can consume the same completed

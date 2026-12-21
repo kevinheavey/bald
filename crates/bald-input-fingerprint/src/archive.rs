@@ -48,17 +48,22 @@ fn bsd_name(header: &[u8]) -> Option<usize> {
     name.trim_end().parse().ok()
 }
 
+pub type Lookup<'a> = dyn Fn(&[u8]) -> Option<u64> + Sync + 'a;
+
 /// The hash of an archive's `bytes`, of which the caller takes both lanes;
 /// none for bytes that are not members one after another.
-pub(crate) fn hash(par: Option<&bald_par::Par>, bytes: &[u8]) -> Option<u128> {
+pub(crate) fn hash(par: Option<&bald_par::Par>, bytes: &[u8], known: &Lookup<'_>) -> Option<u128> {
     let mut members = extents(bytes)?;
     let member = |par: Option<&bald_par::Par>, &(start, size, _): &Member| {
         let member = &bytes[start..start + size];
+        if let Some(hash) = known(member) {
+            return hash;
+        }
         // A Mach-O member is hashed without its debug sections past its
         // BSD inline name, which `probe_hash` cannot tell from the object.
         let named = crate::macho_sans_debug().then(|| bsd_name(&bytes[start - 60..start])).flatten();
         let sans_debug = named.and_then(|name| bald_macho_sans_debug::hash_named(member, name));
-        sans_debug.map_or_else(|| crate::hash(par, member), crate::fold_hash)
+        sans_debug.map_or_else(|| crate::hash(par, member, &|_| None), crate::fold_hash)
     };
     if let Some(par) = par {
         use bald_par::ParIteratorExt as _;
@@ -144,9 +149,7 @@ pub fn recorded(bytes: &[u8], hash: u64) -> Option<impl Fn(&[u8]) -> Option<u64>
     let start = bytes.as_ptr() as usize;
     Some(move |member: &[u8]| {
         let at = (member.as_ptr() as usize).checked_sub(start)?;
-        if at.checked_add(member.len())? > bytes.len() {
-            return None;
-        }
+        bytes.get(at..at.checked_add(member.len())?)?;
         let index = noted.binary_search_by_key(&at, |&(at, ..)| at).ok()?;
         let (_, size, hash) = noted[index];
         (size == member.len()).then_some(hash)
