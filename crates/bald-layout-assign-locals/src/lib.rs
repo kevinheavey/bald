@@ -879,7 +879,7 @@ pub fn global_slot<const WIDE: bool, const MIXED_TLS: bool>(
     (symbol_type, merge): (u8, bool),
 ) -> (SymbolValue, u8) {
     let dead = &context.resolution.gc_dead_globals;
-    let swept = dead.get(global_index.index() / 64).is_some_and(|word| word & (1 << (global_index.index() % 64)) != 0);
+    let swept = dead.get(global_index.index() / 64).is_some_and(|&word| word & (1 << (global_index.index() % 64)) != 0);
     let (value, discarded, import_flags, tls) = if swept {
         (bald_input_types::SymbolValue::ZERO, true, 0, false)
     } else {
@@ -982,8 +982,7 @@ fn discarded_global(
         | Definition::Absolute { .. }
         | Definition::Dynamic { .. } => return false,
     };
-    object
-        .sym_real_section(symbol)
-        .and_then(|section| context.layout.sections.placements[file].get(section.index()))
-        .is_some_and(|placement| placement.out_sec == DROPPED)
+    let Some(section) = object.sym_real_section(symbol) else { return false };
+    let Some(placement) = context.layout.sections.placements[file].get(section.index()) else { return false };
+    placement.out_sec == DROPPED
 }

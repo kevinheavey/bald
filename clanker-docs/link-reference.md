@@ -431,7 +431,7 @@ placements from the entry and relocation graph alone.
    from the input and placement. It needs no assumption about a
    caller-supplied target or a lookup result.
 3. [Collect](../verification/aeneas/LinkBatchSymbols.lean) runs that
-   selection once per symbol slot, including slot zero. Every active
+   lookup once per symbol slot, including slot zero. Every active
    decoded row indexes the same decision as the reference. Resolution
    does not depend on the relocation kind, offset or intermediate
    buffer. Unused symbols may stay unresolved.
@@ -442,7 +442,40 @@ placements from the entry and relocation graph alone.
    Weak misses carry no defining symbol. The address, flags, sizes and
    definitions are fixed before either writer starts. The same zero-valued
    symbol can supply an address of zero and a size of 23 at several sites.
-5. [The loop](../verification/aeneas/LinkBatchLoop.lean) threads each
+5. [Local assignment](../verification/aeneas/LinkLocalFind.lean) uses
+   the input symbol number and the translated ELF symbol reader. For
+   ordinary locals it runs the [thunk planner's value lookup](../crates/bald-layout-local-value/src/lib.rs).
+   It reads a placement, decodes its complemented output section index
+   and adds the output address, placement offset and symbol value.
+   [The proof](../verification/aeneas/LinkLocalRead.lean) rules out
+   wraparound. For an absolute symbol the translated fallback reads
+   the same slot again and returns its value before any deletion lookup.
+   Size relocations take the size of that slot. The null symbol remains
+   a separate anonymous target.
+
+   [The file view](../verification/aeneas/LinkLocalTable.lean) places
+   the current object at index zero. It gives each input section its own
+   output section at the reference address with a zero offset. The
+   [physical lookup](../verification/aeneas/LinkLocalPhysical.lean)
+   also works for arbitrary file numbers and nonzero placement offsets
+   when their sum with the output address gives the same base.
+   These are static ELF64 lookups without relaxation deletions, IFUNC
+   dispatch, merge maps or frame-label remapping. The proof covers the
+   planner function, including its call into `section_sym_value` for
+   absolutes. The eager local-assignment loop remains outside it.
+6. [Global assignment](../verification/aeneas/LinkSlotInput.lean) fills
+   each address and flag pair with the translated
+   [global_slot](../crates/bald-layout-assign-locals/src/lib.rs).
+   [Routing](../verification/aeneas/LinkSlotContext.lean) works for
+   arbitrary file numbers and global IDs. It subtracts the local prefix
+   before indexing the file map. [The mask](../verification/aeneas/LinkSlotMask.lean)
+   checks the sweep bitmap. For a zero-valued section definition the
+   [discard test](../verification/aeneas/LinkSlotRefines.lean) follows
+   its defining file's placement. Zero by itself does not mean discarded.
+   The whole-section proof uses a normalized file with an empty sweep
+   mask and one entry per input global. It uses the computed local values for
+   the local prefix.
+7. [The loop](../verification/aeneas/LinkBatchLoop.lean) threads each
    returned slice into the next call in that run. The
    [invariant](../verification/LinkReferenceReplay.lean) tracks every
    touched and untouched byte, including prefixes, gaps and suffixes.

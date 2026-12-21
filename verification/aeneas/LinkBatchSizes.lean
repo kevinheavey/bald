@@ -23,11 +23,6 @@ private def header : bald_elf_abi.Shdr :=
 private def symbol (t : Destination) : bald_elf_abi.Sym :=
   ⟨1#u32,17#u8,0#u8,1#u16,t.address,t.size⟩
 
-private def ids (s : Symbols) := (List.range s.rows.length).map (scalar (ty := .U32))
-
-private def row (s : Symbols) : Slice GlobalId :=
-  .from (s.ids.drop s.firstGlobal.val) (by simp [ids]; have := s.fits; omega)
-
 private def winner (s : Symbols) (n : Std.U32) : Global :=
   let t := s.rows[n.val]?.join.getD Binding.nullTarget
   { blank with «def» := if t.weak_undefined then .WeakUndef else .Section ⟨0#u32,n⟩ }
@@ -57,15 +52,6 @@ def configure (s : Symbols) (x : ApplyInput) : ApplyInput :=
 variable {s : Symbols} {n : Std.U32} {t : Destination}
 
 private theorem zero : (index 0#u32).val = 0 := by unfold index; scalar_tac
-
-private theorem idAt (hit : s.rows[n.val]? = some (some t)) :
-    s.ids[n.val]? = some n := by
-  have lt := (List.getElem?_eq_some_iff.mp hit).choose
-  have same : (scalar n.val : Std.U32) = n := by
-    apply UScalar.eq_of_val_eq
-    change (BitVec.ofNat 32 n.val).toNat = _
-    rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by scalar_tac)]
-  simp [ids,lt,same]
 
 theorem global (x : ApplyInput) (hit : s.rows[n.val]? = some (some t))
     (gl : s.firstGlobal.val ≤ n.val) :

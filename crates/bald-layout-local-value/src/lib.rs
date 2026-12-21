@@ -32,9 +32,13 @@ pub fn eligible(object: &ObjectFile<'_>) -> bool {
 pub fn value(layout: LocalLayout<'_, '_>, file_index: usize, object: &ObjectFile<'_>, index: usize) -> u64 {
     let symbol = &object.symbols[index];
     let undefined = symbol.is_undef();
-    let placed = object
-        .sym_real_section(index)
-        .and_then(|section| layout.placements[file_index].get(section.index()).map(|placement| (section, placement)));
+    let placed = if let Some(section) = object.sym_real_section(index)
+        && let Some(placement) = layout.placements[file_index].get(section.index())
+    {
+        Some((section, placement))
+    } else {
+        None
+    };
     let dropped =
         placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED || placement.out_sec == EH_FRAME_SEC);
     let mut value = 0;

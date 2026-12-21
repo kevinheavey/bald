@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=bf40d941aa7d848c8e456a24a67352eabc154579
+pin=ea8aac843ca56c3581b11cbbc3339f0cece165f7
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -360,13 +360,89 @@ target_lookup() {
     for m in ResolveTarget/{Types,Funs}; do compile "$m.lean"; done
 }
 
+# Eager global assignment supplies the fresh writer's address and flag
+# tables. Keep both the GC bitmap and the zero-address discard test.
+slot_assignment() {
+    frontend --start-from crate::global_slot --include crate::FileSymbolContext \
+        --include bald_input_types::SymbolValue --include 'bald_input_types::_::resolved_value' \
+        --include 'bald_input_types::_::ZERO' --include bald_input_types::symbol_flags \
+        --include bald_input_types::GlobalId --include 'bald_input_types::_::index' \
+        --include bald_resolve_types::Global --include bald_resolve_types::GlobalValues \
+        --include bald_resolve_types::Definition --include bald_resolve_types::Resolution \
+        --include 'bald_resolve_types::_::value' --include 'bald_resolve_types::_::get' \
+        --include bald_elf_types::STT_TLS --include bald_elf_types::STT_NOTYPE \
+        --include bald_layout_assign_state::PreparedLayout \
+        --opaque 'crate::global_slot::_::_::call_once' \
+        --include bald_resolve_types::ScriptSymbol --include bald_resolve_types::DynamicSource \
+        --include bald_input_types::ObjectFile --include bald_input_types::InputSymbolId \
+        --include bald_input_types::FileId --include bald_input_types::SectionId --include bald_input_types::SymbolId \
+        --include bald_layout_assign_symbols::prep::GlobalPrep --include bald_layout_types::SectionLayout \
+        --include bald_layout_placement::Placement --include bald_layout_placement::DROPPED \
+        --include bald_layout_types::DynInfo --include bald_layout_types::DynamicMetadata \
+        --include bald_resolve_types::TLS_REFERENCE --include bald_resolve_types::TLS_COMMON \
+        --include bald_elf_abi::Sym \
+        --include 'bald_input_types::_::sym_real_section' --include 'bald_input_types::_::from_u32' \
+        --include bald_elf_types::SHN_UNDEF --include bald_elf_types::SHN_LORESERVE \
+        --include bald_elf_types::SHN_XINDEX --include 'bald_elf_abi::_::sym_type' \
+        --include bald_layout_types::CopyRelocation --include bald_layout_types::GlobalSet \
+        --include bald_layout_placement::PlacementTarget --include 'bald_layout_placement::_::DROPPED' \
+        --include 'bald_layout_placement::_::eq' \
+        --dest-file "$PWD/global_slot.llbc" \
+        -- --locked -p bald-layout-assign-locals --lib --no-default-features
+    mkdir GlobalSlot
+    OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+        -abort-on-error -split-files -impl-namespace -checks -namespace Slots -no-name-hints \
+        -max-heartbeats 12000000 -max-recdepth 16384 -dest GlobalSlot global_slot.llbc
+    cp "$src"/GlobalSlot/{TypesExternal,FunsExternal}.lean GlobalSlot/
+}
+
+# The planner computes a local value on demand. The absolute case
+# enters section_sym_value and returns before touching deletion maps.
+local_assignment() {
+    frontend --start-from crate::value --include crate::LocalLayout \
+        --include bald_input_types::ObjectFile --include bald_input_types::InputSymbolId \
+        --include bald_input_types::FileId --include bald_input_types::SectionId --include bald_input_types::SymbolId \
+        --include bald_input_types::InputSectionId --include 'bald_input_types::_::index' \
+        --include 'bald_input_types::_::sym_real_section' --include 'bald_input_types::_::from_u32' \
+        --include 'bald_input_types::_::from_usize_unchecked' \
+        --include bald_elf_abi::Sym --include 'bald_elf_abi::_::is_abs' --include 'bald_elf_abi::_::is_undef' \
+        --include bald_elf_types::SHN_UNDEF --include bald_elf_types::SHN_LORESERVE \
+        --include bald_elf_types::SHN_XINDEX --include bald_elf_abi::SHN_UNDEF --include bald_elf_abi::SHN_ABS \
+        --include bald_layout_placement::Placement --include bald_layout_placement::DROPPED \
+        --include bald_layout_placement::EH_FRAME_SEC --include bald_layout_placement::PlacementTarget \
+        --include 'bald_layout_placement::_::DROPPED' --include 'bald_layout_placement::_::MERGE' \
+        --include 'bald_layout_placement::_::EH_FRAME' --include 'bald_layout_placement::_::eq' \
+        --include 'bald_layout_placement::_::output_section' --include 'bald_layout_placement::_::output_index' \
+        --include bald_layout_merge_types::OutputSection --include bald_layout_merge_types::OutputSectionId \
+        --include 'bald_layout_merge_types::_::from_u32' \
+        --include 'bald_input_types::_::new' \
+        --include bald_layout_assign_symbols::section_sym_value \
+        --include bald_layout_placement::MERGE_SEC \
+        --include bald_layout_merge_types::FragMap \
+        --include bald_layout_merge_types::Fragment \
+        --include bald_elf_abi::Shdr \
+        --dest-file "$PWD/local_value.llbc" \
+        -- --locked -p bald-layout-local-value --lib --no-default-features
+    mkdir LocalValue
+    OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+        -abort-on-error -split-files -impl-namespace -checks -namespace Locals -no-name-hints \
+        -max-heartbeats 12000000 -max-recdepth 16384 -dest LocalValue local_value.llbc
+    cp "$src"/LocalValue/{TypesExternal,FunsExternal}.lean LocalValue/
+}
+
 # Also run in the focused reference job. The local imports below include
 # both translated x86-64 writers.
 target_check() (
     cd "$out/fresh"
     export LEAN_PATH="$PWD:$out:$out/reference:$libs"
-    cp "$src"/LinkTarget*.lean "$src"/LinkBatch*.lean .
-    local modules=(LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
+    slot_assignment
+    local_assignment
+    cp "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkLocal*.lean "$src"/LinkBatch*.lean .
+    local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
+        LocalValue/{TypesExternal,Types,FunsExternal,Funs}
+        LinkLocalLookup LinkLocalAbsolute LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
+        LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotInput
+        LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
@@ -458,8 +534,9 @@ fresh_check() (
         echo "Unexpected declaration in the fresh writer refinement" >&2
         exit 1
     fi
-    local m thm
-    for m in "${modules[@]}"; do compile "$m.lean"; done | tee fresh.log
+    local thm
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee fresh.log
     for thm in bounds relative check narrow wide writer same_buffer link_agrees audit_agrees; do
         grep -Fxq "'LinkReference.Fresh.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" fresh.log
     done

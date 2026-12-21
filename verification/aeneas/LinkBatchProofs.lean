@@ -6,7 +6,12 @@ open LinkReference.Batch
 run_cmd do
   for thm in [``LinkReference.Binding.row_values, ``decoded, ``noop_read, ``marker_read, ``repair_none,
       ``noop_ok, ``lookupAt_numberOf,
-      ``actual, ``resolves, ``collected, ``Symbols.reads, ``Symbols.prepared,
+      ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
+      ``actual, ``resolves, ``collected, ``Symbols.prepared,
+      ``_root_.Slots.global_slot, ``LinkReference.Slots.mask, ``LinkReference.Slots.discarded,
+      ``LinkReference.Slots.placement, ``LinkReference.Slots.routed,
+      ``LinkReference.Slots.assign, ``LinkReference.Slots.assigned, ``LinkReference.Slots.filled,
+      ``LinkReference.Slots.fetched, ``LinkReference.Slots.Base.example,
       ``step_ok, ``replay, ``LinkObjects.Rows.ordered, ``all_parts,
       ``link_agrees, ``audit_agrees, ``stripped_agrees] do
     for ax in ← Lean.collectAxioms thm do
