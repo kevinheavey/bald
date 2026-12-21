@@ -919,6 +919,16 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   errors in order. The proof takes the explicit-jobs answer, formatting and
   the sequence of delivered counts as inputs. Other handlers such as gold’s
   `--thread-count` and COFF’s `/threads` are outside this sequence.
+* [Leading flavor selection](../verification/aeneas/CliFlavorRefines.lean)
+  checks both exact flag spellings, all twelve case-insensitive values,
+  and the five restricted executable names. For example, `--flavor GNU`
+  selects `ld.lld`, while `--flavor ld.bfd` selects BFD. Only a permitted
+  explicit selection requests removal of the first two arguments. The
+  proof separates missing, unknown and incompatible values. An isolated
+  target takes priority without consuming those words. The executable
+  basename and first two raw words come from the loader. The
+  [process replay](../crates/bald-response/tests/replay.rs) also checks
+  the loader’s program replacement, argument removal and errors.
 * [The driver](../verification/aeneas/CliParserRefines.lean) separates PE
   selection from grammar, LLD semantics, ELF syntax, script lookup and
   GNU PE word size. Only an invocation as `ld` without a PE selection

@@ -713,7 +713,7 @@ cli() {
     local name
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
-    local -a rust=(CliScan ElfMode CliWords CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliTrie
+    local -a rust=(CliScan ElfMode CliWords CliFlavor CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliTrie
         CliGnu/{Types,FunsExternal,Funs}
         CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
         CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
@@ -736,7 +736,7 @@ cli() {
         CliCount CliCountRefines CliThreadCounts CliThreadsRefines CliThreadParse CliThreadState
         CliThreadRequest CliThreadJoined CliThreadPrepare CliThreadRoute CliThreadRun CliThreadError
         CliThreadHistory CliValidateCoff CliValidateNames CliValidatePe CliValidateFlags CliValidateGnu
-        CliValidateRefines CliValidateRun CliValidateThread CliAudit)
+        CliValidateRefines CliValidateRun CliValidateThread CliFlavorRefines CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --start-from crate::scan::wasm_selected --include bald_args_spelling::program::Flavor \
         --include bald_args_spelling::wasm::separate_value \
@@ -808,6 +808,8 @@ cli() {
         --start-from crate::ArgumentCursor::new --start-from crate::ArgumentCursor::next_if_map \
         --start-from crate::ArgumentCursor::split --start-from crate::ArgumentCursor::split_expanded \
         --start-from crate::canonical_parts --start-from crate::scan::parsed_long_alias
+    translate cli_flavor response --no-code-duplication --include bald_env::isolated \
+        --start-from crate::leading_flavor
     translate cli_head args-parser --no-code-duplication --start-from crate::next_option
     translate cli_inputs args-state --include bald_args_common \
         --start-from bald_args_common::finish_library_search \

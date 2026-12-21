@@ -11,6 +11,7 @@ import CliDispatchRefines
 import CliJoinedRoute
 import CliThreadHistory
 import CliValidateThread
+import CliFlavorRefines
 import CliInfoRefines
 import CliInputsRefines
 import CliPolicyRefines
@@ -80,6 +81,8 @@ run_cmd do
       ``CliThreads.afterRoute, ``CliThreads.llvm, ``CliThreads.gnu, ``CliThreads.last, ``CliThreads.disable,
       ``CliThreads.joinedRoute, ``CliThreads.suffix, ``CliThreads.selectedCount, ``CliThreads.fromWord,
       ``CliThreads.destinationOf, ``CliThreads.one, ``CliThreads.validate, ``CliThreads.history, ``CliThreads.finish,
+      ``CliLeading.canonical, ``CliLeading.allowed, ``CliLeading.driver, ``CliLeading.select,
+      ``CliLeading.consumes, ``CliLeading.isolated,
       ``CliSlot.eqFold, ``CliSlot.introducer, ``CliWidths.Check.link,
       ``CliWidths.Check.eqDriver, ``CliWidths.Check.neDriver, ``CliWidths.Check.lastChance,
       ``CliWidths.Check.extensions, ``CliWidths.Check.takeSuffix, ``CliWidths.Check.selectLibrary,
