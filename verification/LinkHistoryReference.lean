@@ -36,7 +36,7 @@ def refusal (v : Invocation) : ResultOf Unit := do
 
 /-- The failure must come from resolution. A parse error or failed
 layout cannot justify keeping the previous executable. -/
-theorem rejected {record : Record} {a : Attempt} {c next : Cache}
+theorem rejected {record : CommandRecord} {a : Attempt} {c next : Cache}
     {before after : ByteArray} (decoded : record.decode = .ok a)
     (seen : record.seen = .rejected before after)
     (accepted : accept c a = .ok (next,none))
@@ -63,7 +63,7 @@ def Physical (j : Job) (seen : Seen) (out ref : Output) : Prop :=
         (Forward.field j out.layout w a)) = observations ref
   | .rejected .. => False
 
-theorem publication {record : Record} {a : Attempt} {c next : Cache} {j : Job}
+theorem publication {record : CommandRecord} {a : Attempt} {c next : Cache} {j : Job}
     {out : Output} {b : ByteArray}
     (decoded : record.decode = .ok a)
     (accepted : accept c a = .ok (next,some (j,out)))

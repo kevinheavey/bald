@@ -606,7 +606,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryFootprint
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands
 )
 
 # The iterator retains a borrow across its loop. Use the fork's typed
@@ -696,7 +696,8 @@ fresh_check() (
         ApplyX86/{TypesExternal,Types,FunsExternal,Funs} LinkDispatchSize LinkDispatchLookup
         LinkDispatchExample LinkDispatchAux LinkDispatchRoute
         LinkDispatchResult LinkDispatchAbsolute LinkDispatchSigned LinkDispatchRelative
-        LinkDispatchRefines LinkDispatchWrite LinkDispatchInput LinkDispatchProofs LinkFreshRefines)
+        LinkDispatchRefines LinkDispatchWrite LinkDispatchInput LinkDispatchProofs LinkFreshRefines
+        LinkFreshHistory)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the fresh writer refinement" >&2
         exit 1
@@ -706,6 +707,9 @@ fresh_check() (
         --flag=-DwarningAsError=true "${modules[@]}" | tee fresh.log
     for thm in bounds relative check narrow wide writer same_buffer link_agrees audit_agrees; do
         grep -Fxq "'LinkReference.Fresh.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" fresh.log
+    done
+    for thm in Encoded.evaluated Publication.translated ordinary; do
+        grep -Fxq "'LinkHistoryNative.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" fresh.log
     done
 )
 

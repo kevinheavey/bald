@@ -142,6 +142,26 @@ publication intact. These are implications of successful replay of
 the observations. Capture fidelity, the choice of operations by Rust
 and the native commit itself still require separate justification.
 
+## Both relocation writers at each edit
+
+[Publication.operands](../verification/LinkHistoryOperands.lean) recovers
+one admissible input extraction order for a checked native link and
+its fresh Lean counterpart. Each live named relocation uses the same
+winner. The address for the native field can be a retained entry that
+jumps to the winner. The fresh file uses its own placement directly.
+
+[Publication.translated](../verification/aeneas/LinkFreshHistory.lean)
+applies the functionally translated Rust fresh and replacement writers
+to every such field of a fast publication. At each placement both
+writers produce the bytes actually loaded from that image and preserve
+the rest of their input buffer. On the native side these bytes also
+come from the recorded stores or the preceding file. The proof is for
+ordinary supported x86-64 forms and any covering buffer and typed
+arguments satisfying the writer's value-table and machine bounds. It
+does not infer those arguments from the executable. The same job also
+checks the translated writer property for every successful ordinary
+Lean repair, independently of observation.
+
 ## Extracted copy loop
 
 The [Aeneas reference job](../scripts/check-aeneas.sh) translates the
