@@ -50,6 +50,15 @@ and writes each live byte, halfword and 32-bit instruction that fits.
 that installing the encodings preserves placement and carries every
 requested write into the live plan.
 
+[The loader proof](../verification/LinkReferenceArchLoad.lean)
+covers the executable operation used by the CLI, a successful
+`--check` and either audit mode. It proves the ELF machine and flags,
+an aligned entry inside a file-backed executable load, and the
+correspondence between each live field's file offset and its bytes in
+memory. A zero-fill byte has no file offset and loads as zero. A
+successful construction also passes the canonical checker. This uses
+the same machine-parameterized ELF and script proofs as x86-64.
+
 ## Checking independent placements
 
 [Placement recovery](../verification/LinkReferenceArchInfer.lean)

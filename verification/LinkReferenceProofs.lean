@@ -5,7 +5,7 @@ import LinkReferenceCoalescing
 import LinkReferenceScriptLoads
 import LinkReferenceAArch64RelaxProofs
 import LinkReferenceArchArchiveProofs
-import LinkReferenceArchAuditProofs
+import LinkReferenceArchLoad
 import LinkReferenceArchGotProofs
 import LinkReferenceRiscVBaseProofs
 import LinkReferenceIntervals
@@ -41,6 +41,7 @@ open LinkReference
 run_cmd do
   for name in [``Arch.advance_exact, ``Arch.advance_physical, ``Arch.machine_read, ``Arch.word_read,
       ``Arch.Audit.check_iff, ``Arch.Audit.accepted, ``Arch.Audit.loaded, ``Arch.Audit.rebuilt,
+      ``Arch.loaded, ``Arch.audited, ``Arch.finished, ``Arch.acceptable, ``Arch.checked_image, ``Arch.linked,
       ``Arch.Got.keys, ``Arch.Got.location, ``Arch.Got.read,
       ``Arch.byte_read, ``Arch.half_read, ``Arch.installed, ``Arch.materialized, ``Arch.literal64_read,
       ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,

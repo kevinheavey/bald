@@ -193,4 +193,11 @@ def image (arch : Backend) (j : Job) : Runtime.Image :=
 def InputPlan.image (plan : InputPlan) : ResultOf Runtime.Image := do
   return Arch.image plan.arch (← plan.finish)
 
+/-- The same executable operation is used at the IO boundary and in
+the loader proofs. No assumptions about a reference file are required. -/
+def InputPlan.link (p : InputPlan) : ResultOf ByteArray := do
+  let j ← p.finish
+  let some b := (Arch.image p.arch j).encode | throw "unrepresentable layout or relocation"
+  return b
+
 end LinkReference.Arch

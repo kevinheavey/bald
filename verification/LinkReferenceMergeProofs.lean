@@ -12,7 +12,7 @@ variable {j : Job} {r : Request} {b : ByteArray} {xs : List Alias}
 
 theorem programs_read (file : (image j xs).dir.Present b) :
     loads b = programs (physical j xs) :=
-  read_programs (entryPoint := target (placement j xs) j.start) (off := (tables j xs).shoff)
+  read_programs (machine := 62) (flags := 0) (entryPoint := target (placement j xs) j.start) (off := (tables j xs).shoff)
     (count := (tables j xs).allocated.length+4) fun c m => file.2 c (List.mem_append_left _ m)
 
 theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)

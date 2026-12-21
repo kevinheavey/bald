@@ -37,8 +37,8 @@ def Buildable (j : Job) : Prop :=
 
 /-- The canonical executable contract. Other producers can choose a
 different directory and placement and still satisfy ValidAt. -/
-def Executable (j : Job) (b : ByteArray) :=
-  (directory j).Present b ∧ ValidAt j.source (layout j) b
+def Executable (j : Job) (b : ByteArray) (machine : Nat := 62) (flags : Nat := 0) :=
+  (directory j machine flags).Present b ∧ ValidAt j.source (layout j) b
 
 def validate (j : Job) (b : ByteArray) : Bool :=
   decide ((directory j).Present b) && validateAt j.source (layout j) b

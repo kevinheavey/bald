@@ -26,7 +26,7 @@ theorem solved {src : String} {ps : List Part} {cmds : List Script.Command} {out
 
 /-- Recover the exact size used in the script from e_ehsize,
 e_phentsize and e_phnum in the emitted image. -/
-theorem read_header_size {j : Job} {b : ByteArray} (image : Executable j b) :
+theorem read_header_size {j : Job} {b : ByteArray} {machine flags : Nat} (image : Executable j b machine flags) :
     headerSize (runs (design j).groups).length =
       Relr.Elf.number b 52 2 + Relr.Elf.number b 54 2 * Relr.Elf.number b 56 2 := by
   have eh : Relr.Elf.number b 52 2 = 64 :=
@@ -40,7 +40,7 @@ theorem read_header_size {j : Job} {b : ByteArray} (image : Executable j b) :
   rfl
 
 theorem replayed {j : Job} {b : ByteArray} {src : String}
-    (image : Executable j b) (fit : ScriptFit j) (source : j.options.script = some src) :
+    {machine flags : Nat} (image : Executable j b machine flags) (fit : ScriptFit j) (source : j.options.script = some src) :
     replay src j.parts (tableSize b) = some (design j) := by
   obtain ⟨p,pass⟩ := Option.isSome_iff_exists.mp fit.1
   have same : design j = p := by simp [design,pass]
@@ -50,7 +50,7 @@ theorem replayed {j : Job} {b : ByteArray} {src : String}
   rw [tableSize,← read_header_size image,same]
   simpa [replay,parsed] using solved run
 
-theorem positions {j : Job} {b : ByteArray} (image : Executable j b) (fit : ScriptFit j) :
+theorem positions {j : Job} {b : ByteArray} {machine flags : Nat} (image : Executable j b machine flags) (fit : ScriptFit j) :
     ScriptAt j (layout j) (tableSize b) := by
   intro src source
   simp only [replayed image fit source,Option.isSome_some,true_and,Option.mem_some_iff,

@@ -214,9 +214,7 @@ def main (args : List String) : IO Unit := do
       | .inl (r,.runtime) => IO.ofExcept (Runtime.link r)
       | .inl (r,.merge) => IO.ofExcept (Merge.link r)
       | .inl (r,.ordinary) => IO.ofExcept (Boundaries.link r)
-      | .inr x => do
-        let some b := (← IO.ofExcept x.image).encode | throw (IO.userError "unrepresentable layout or relocation")
-        pure b
+      | .inr x => IO.ofExcept x.link
     IO.FS.withFile name .writeNew fun f => f.write b
     IO.setAccessRights name {user := {read := true, write := true, execution := true}}
   | "--check" =>
