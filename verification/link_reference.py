@@ -78,6 +78,23 @@ def redirect_symbol(data, name, address):
     raise AssertionError(f"missing {name}")
 
 
+def sym64(path):
+    """Widen a real GNU archive index and shift each member header by the growth."""
+    src = Path(path).read_bytes()
+    require(src[8:24] == b"/".ljust(16), "expected a 32-bit GNU archive map")
+    size = int(src[56:66])
+    count, = struct.unpack_from(">I", src, 68)
+    delta = 4*(count+1)
+    out = bytearray(src[:68])
+    out[8:24] = b"/SYM64/".ljust(16)
+    out[56:66] = str(size+delta).encode().ljust(10)
+    out.extend(struct.pack(">Q", count))
+    for offset, in struct.iter_unpack(">I", src[72:68+delta]):
+        out.extend(struct.pack(">Q", offset+delta))
+    out.extend(src[68+delta:])
+    return out
+
+
 def archive_policies(ref, producers, start, initialized, weak_data, larger):
     """Use the same objects and change only the policy for tentative names."""
     regular = assemble("common-use", """
@@ -566,6 +583,8 @@ def check(ref, producers):
     run("ar", "rcs", "right.a", middle, stop)
     require(Path("left.a").read_bytes()[72:76] == Path("right.a").read_bytes()[72:76],
             "expected equal member offsets in separate archives")
+    for path in ["left.a", "long-members.a", "locals-only.a"]:
+        Path("sym64-"+path).write_bytes(sym64(path))
     pair = ["left.a", "right.a"]
     pool = ["empty.a", "locals-only.a", *pair, "left.a", "long-members.a"]
     prices = assemble("prices", """
@@ -921,6 +940,9 @@ def check(ref, producers):
         ("absolute-archive", 87, [start, prices, "quotes.a"], ["--gc-sections"]),
         ("absolute-lazy", 59, [start, prices, estimate, "quotes.a"], []),
         ("extended", 29, [start, "long-members.a"], []),
+        ("sym64", 29, [start, "sym64-long-members.a"], ["--gc-sections"]),
+        ("sym64-empty", 17, [start, strong, "sym64-locals-only.a"], []),
+        ("sym64-mixed", 29, [start, "--start-group", "sym64-left.a", "right.a", "--end-group"], []),
         ("no-members", 17, [start, strong, "empty.a"], []),
         ("no-exports", 17, [start, strong, "locals-only.a"], []),
         ("optional-missing", 17, [start, optional], []),
@@ -1301,6 +1323,12 @@ def check(ref, producers):
         broken = archive.copy()
         broken[pos:pos+len(contents)] = contents
         Path(file).write_bytes(broken)
+    wide = Path("sym64-long-members.a").read_bytes()
+    # The high half must not disappear in either the count or a header address.
+    for name, pos in [("count", 68), ("offset", 76), ("label", 15), ("slot", 83)]:
+        mutated = bytearray(wide)
+        mutated[pos] ^= 1
+        Path("bad-sym64-" + name + ".a").write_bytes(mutated)
     malformed = bytearray(Path("lib.a").read_bytes())
     malformed[72] ^= 1
     Path("bad.a").write_bytes(malformed)
@@ -1473,6 +1501,10 @@ def check(ref, producers):
         ([archived, "-e"], "usage"),
         ([strong], "entry missing"),
         ([start, "bad.a"], "archive index mismatch"),
+        ([start, "bad-sym64-count.a"], "truncated or overflowing armap offset table"),
+        ([start, "bad-sym64-offset.a"], "archive index mismatch"),
+        ([start, "bad-sym64-label.a"], "expected GNU index"),
+        ([start, strong, "bad-sym64-slot.a"], "archive index mismatch"),
         ([start, "lib.a", "bad.a"], "archive index mismatch"),
         ([start, "--start-group", "lib.a", "bad.a", "--end-group"], "archive index mismatch"),
         ([start, "lib.a", strong], "expected archives"),

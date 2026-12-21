@@ -1,3 +1,4 @@
+import RelrStrings
 import RelrCorpus
 
 /-!
@@ -46,12 +47,6 @@ def readSection (b : ByteArray) (w i p : Nat) : Section :=
   let k := p + 8 + 4*w
   ⟨i, u (p+4) 4, u (p+8) w, u (p+8+2*w) w, u (p+8+3*w) w,
    u k 4, u (k+4) 4, u (k+8+w) w⟩
-
-/-- Find the first terminating NUL in the remainder of this table.
-The decreasing argument is the number of bytes left in the table. -/
-def terminator (b : ByteArray) : Nat → Nat → Option Nat
-  | _, 0 => none
-  | p, n+1 => if bytes b p = 0 then some p else terminator b (p+1) n
 
 def stringAt (b : ByteArray) (start stop : Nat) : Check (List Nat) := do
   guardOk (stop ≤ b.size) "string table outside file"

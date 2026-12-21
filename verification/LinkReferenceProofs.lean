@@ -15,7 +15,7 @@ import Lean
 import LinkReferenceBytes
 import LinkReferenceRefinement
 import LinkReferenceWeak
-import LinkReferenceArchive
+import LinkReferenceIndex
 import LinkReferenceIdentity
 import LinkReferenceOutput
 
@@ -27,6 +27,7 @@ run_cmd do
       ``slot_start, ``aligned, ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
       ``link_directory, ``checked_directory, ``readback, ``global_boundary, ``read_header,
       ``pool_read, ``output_symbol, ``OutputTables.read_sections,
+      ``LinkObjects.Ar.index_iff, ``LinkObjects.Ar.raw_map, ``LinkObjects.Ar.providers,
       ``archive_slot, ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
       ``SectionOf.unique, ``labels_unique, ``global_unique,

@@ -1,3 +1,4 @@
+import RelrStrings
 import RelrDynamic
 
 /-!
@@ -44,12 +45,8 @@ def offsets (ts : Tags) : List Nat :=
 def singletons (ts : Tags) : List Nat :=
   (ts.filter fun t => t.1 != 1).map Prod.fst
 
-private def scan (b : ByteArray) (p : Nat) : Nat → Option Nat
-  | 0 => none
-  | k+1 => if bytes b p == 0 then some p else scan b (p+1) k
-
 def nameAt (b : ByteArray) (t : Table) (i : Nat) : Except String NameBytes := do
-  let some stop := scan b (t.offset+i) (t.size-i) | throw "invalid or unterminated dynamic name"
+  let some stop := terminator b (t.offset+i) (t.size-i) | throw "invalid or unterminated dynamic name"
   return Store.read (bytes b) (t.offset+i) (stop-(t.offset+i))
 
 def library (b : ByteArray) (t : Table) (i : Nat) : Except String NameBytes := do
@@ -158,31 +155,13 @@ structure StringAt (b : ByteArray) (t : Table) (i : Nat) (name : NameBytes) : Pr
   nonzero : ∀ j < name.length, bytes b (t.offset+i+j) ≠ 0
   terminated : bytes b (t.offset+i+name.length) = 0
 
-private theorem scan_sound {b : ByteArray} {start n p : Nat} (ok : scan b start n = some p) :
-    start ≤ p ∧ p < start+n ∧ bytes b p = 0 ∧ ∀ q, start ≤ q → q < p → bytes b q ≠ 0 := by
-  induction n generalizing start with
-  | zero => cases ok
-  | succ n ih =>
-    rw [scan] at ok
-    split at ok
-    · cases ok
-      exact ⟨Nat.le_refl _, by omega, eq_of_beq (by assumption), by intros; omega⟩
-    · rename_i nz
-      obtain ⟨lo,hi,endByte,body⟩ := ih ok
-      refine ⟨by omega,by omega,endByte,?_⟩
-      intro q l h
-      by_cases eq : q = start
-      · subst q
-        exact fun e => nz (by simp [e])
-      · exact body q (by omega) h
-
 theorem name_sound {b : ByteArray} {t : Table} {i : Nat} {name : NameBytes}
     (ok : nameAt b t i = .ok name) : StringAt b t i name := by
   unfold nameAt at ok
   split at ok
   · rename_i stop found
     cases ok
-    obtain ⟨lo,hi,term,body⟩ := scan_sound found
+    obtain ⟨lo,hi,term,body⟩ := (terminator_iff ..).mp found
     constructor
     · simp only [Store.read, List.length_map, List.length_range]
       omega
@@ -193,6 +172,19 @@ theorem name_sound {b : ByteArray} {t : Table} {i : Nat} {name : NameBytes}
     · simp only [Store.read, List.length_map, List.length_range, Nat.add_sub_of_le lo]
       exact term
   · cases ok
+
+theorem name_complete {b : ByteArray} {t : Table} {i : Nat} {name : NameBytes}
+    (h : StringAt b t i name) : nameAt b t i = .ok name := by
+  have term : terminator b (t.offset+i) (t.size-i) = some (t.offset+i+name.length) := by
+    have fits := h.fits
+    refine (terminator_iff ..).mpr ⟨by omega,by omega,h.terminated,?_⟩
+    intro j lo hi
+    obtain ⟨k,rfl⟩ := Nat.exists_eq_add_of_le lo
+    exact h.nonzero k (by omega)
+  unfold nameAt
+  rw [term]
+  simp only [Nat.add_sub_cancel_left,pure,Except.pure,Except.ok.injEq]
+  exact h.content.symm
 
 private theorem library_sound {b : ByteArray} {t : Table} {i : Nat} {name : NameBytes}
     (ok : library b t i = .ok name) : name ≠ [] ∧ StringAt b t i name := by

@@ -1,4 +1,4 @@
-import DynArchiveInput
+import DynDirectory
 
 /-! GNU archive maps use big-endian 32 or 64 bit header offsets even on
 little-endian systems. Names form a separate NUL-delimited stream. -/
@@ -67,6 +67,27 @@ theorem decoded {b : ByteArray} {wide : Bool} {xs : List Row}
   dsimp only
   rw [e]
   exact ⟨rfl,h.1,h.2,rs⟩
+
+theorem Physical.read {b w a p xs} (h : Physical b w a p xs) :
+    rows b w xs.length a p = .ok xs := by
+  induction h with
+  | nil => rfl
+  | cons str _ ih =>
+    simp only [List.length_cons, rows, Dir.name_complete str, bind, Except.bind, ih, pure, Except.pure]
+
+theorem decode_iff {b : ByteArray} {wide : Bool} {xs : List Row} :
+    decode b wide = .ok xs ↔
+      let w := if wide then 8 else 4
+      let start := (xs.length+1)*w
+      be b 0 w = xs.length ∧ start ≤ b.size ∧ b.size < 2^64 ∧ Physical b w w start xs := by
+  refine ⟨decoded,?_⟩
+  rintro ⟨count,fit,limit,physical⟩
+  unfold decode
+  dsimp only
+  rw [count]
+  simp only [need,decide_eq_true fit,decide_eq_true limit,Bool.and_self,↓reduceIte,
+    bind,Except.bind]
+  exact physical.read
 
 theorem slot {b : ByteArray} {w a p i : Nat} {xs : List Row} {r : Row}
     (h : Physical b w a p xs) (hit : xs[i]? = some r) :

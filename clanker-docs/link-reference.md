@@ -145,6 +145,15 @@ support personality routines and language-specific exception data.
   in each gap, and zero in BSS. A mixed, unaligned data fixture
   changes every byte separately and checks overlapping and out-of-bounds
   relocation requests.
+* [index_iff and providers](../verification/LinkReferenceIndex.lean)
+  relate a GNU archive's map to its actual member definitions, including
+  order and multiplicity. Both `/` and `/SYM64/` use big-endian words
+  for the count and every header offset. The width is four or eight
+  bytes, respectively. The [shared decoder](../verification/DynThinIndex.lean)
+  pairs consecutive words with consecutive, bounded, NUL-terminated names.
+  The static reader requires nonempty names and permits only a single
+  alignment NUL after them. A file containing only the archive magic
+  represents an empty archive.
 * [physical_member](../verification/LinkReferenceArchive.lean) traces
   each archive input back to its file number in the group, local
   member index, physical header and bounded byte slice. The input ID
@@ -531,7 +540,7 @@ Regular objects inside a group, multiple explicit groups and objects
 after archives are outside this profile.
 
 The proofs use the little-endian integer reader, ABI relocation
-codes and decoding of GNU index numbers and filenames. They check
+codes and decoding of GNU archive filenames. They check
 the decoded ELF64 directory and symbol slots against the input bytes.
 Conformance with the entire ELF ABI, the Linux kernel's execution of
 the linked program and correctness of every native link remain outside
