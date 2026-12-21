@@ -203,8 +203,7 @@ newly extended branches from the worklist. The
 show that reusing a body leaves the job unchanged, and that every
 branch still distant at the final placement has a veneer. A caller
 unable to reach its own veneer fails. Unresolved weak jumps and same-section veneers to
-non-function symbols are unsupported. Short conditional branches
-must reach their targets without a veneer. The forward and backward tests
+non-function symbols are unsupported. The forward and backward tests
 request 256 MiB alignment on a code contribution to force veneers
 without creating large files. The
 [scripted tests](../verification/link_arch_veneers.py) also cover
@@ -212,6 +211,31 @@ branches moving into and out of direct range after other callers grow.
 The checker replays the script with the original contribution sizes
 or with the caller's contiguous literal veneers included. It checks
 the path in the file even if a direct branch would also fit.
+
+### Conditional range extension
+
+By default TSTBR14 and CONDBR19 must reach their targets directly.
+[AAELF64](https://github.com/ARM-software/abi-aa/blob/main/aaelf64/aaelf64.rst#call-and-jump-relocations)
+limits linker-generated veneers to specific relocation types. The
+reference offers an explicit `--extend-branches` extension for TBZ,
+TBNZ, CBZ, CBNZ and conditional branches. It works with either setting
+of `--relax`. Supply the same option to the checker and auditor.
+
+The [planner](../verification/LinkReferenceAArch64Islands.lean) keeps
+the original condition and registers and can redirect several branches
+to one B instruction after the caller. This path preserves all registers
+and flags. Beyond B range, the extension permits the literal IP0 sequence
+only for a function symbol with zero addend. Use the option only where
+such transfers can clobber x16. The short instruction must reach the
+island and the island must reach its target at final placement. Each
+appended body, including ordinary veneers in this mode, gets a branch
+around it so a fallthrough path skips the padding, code and literal.
+
+The [proofs](../verification/LinkReferenceAArch64Conditional.lean) read
+the preserved fields, taken path and guard displacement from the ELF
+under both backends. The [tests](../verification/link_arch_islands.py)
+execute forward, backward and fallthrough paths, check scripted sizes
+and damage each part of the transfer in named and stripped images.
 
 ## RISC-V
 

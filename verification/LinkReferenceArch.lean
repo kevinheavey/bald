@@ -40,7 +40,8 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
           "invalid relaxation hint"
         hint := true
       let orig := arch.original code b (sec.start+off) width
-      rows := ⟨idx*65536 + sec.index,off,code,ref,a,orig,width,hint,number b 48 4,[],none⟩ :: rows
+      rows := ⟨idx*65536 + sec.index,off,code,ref,a,orig,width,
+        hint || arch.extend code,number b 48 4,[],none⟩ :: rows
   return rows.reverse
 
 def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b : ByteArray) :

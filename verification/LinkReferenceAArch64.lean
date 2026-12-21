@@ -1,7 +1,7 @@
-import LinkReferenceAArch64Extra
+import LinkReferenceAArch64Islands
 
 /-! AArch64 ELF64 RELA. Page calculations use Page(S+A), even when the
-addend crosses a page. Branch islands use IP0 and preserve the caller's LR. -/
+addend crosses a page. Long B and BL veneers use IP0 and preserve LR. -/
 namespace LinkReference.AArch64
 open Arch LinkPlan LinkObjects LinkResolve
 open Relr.Elf (need)
@@ -12,13 +12,6 @@ private def width : Nat → ResultOf Nat
   | 258 | 261 | 299 | 309 | 311 | 312 | 313 | 314 => pure 4
   | code => if (263 ≤ code && code ≤ 280) || (282 ≤ code && code ≤ 293) then pure 4
     else throw "unsupported AArch64 relocation"
-
-def inRange (delta : Int) : Bool :=
-  decide (-134217728 ≤ delta ∧ delta < 134217728)
-
-def branch (opcode : Nat) (delta : Int) : ResultOf Nat := do
-  need (delta % 4 == 0 && inRange delta) "unaligned or distant AArch64 branch"
-  return opcode * 2^26 + (delta / 4 % 2^26).toNat
 
 def adrp (rd : Nat) (pages : Int) : ResultOf Nat := do
   need (decide (-1048576 ≤ pages ∧ pages < 1048576)) "ADRP out of range"
@@ -56,64 +49,10 @@ def instruction (r : Fixup) (pc addr : Nat) : ResultOf Nat := do
     low inst (2^size) addr
   | _ => throw "unsupported AArch64 instruction"
 
-/-- One entry per branch that needs a stub. B and BL sites in the same
-contribution can share a body for the same symbol and addend. -/
-structure Veneer where
-  owner : Nat
-  fromOffset : Nat
-  offset : Nat
-  key : Option Nat
-  addend : Int
-
-def stub (vs : List Veneer) (r : Fixup) :=
-  vs.find? fun v => v.owner == r.owner && v.fromOffset == r.offset
-
-def body (vs : List Veneer) (r : Fixup) :=
-  vs.find? fun v => v.owner == r.owner && v.key == r.key && v.addend == r.addend
-
-def allocate (j : Job) (vs : List Veneer) (r : Fixup) : ResultOf (Job × Nat) := do
-  let some p := j.parts.find? (·.block.id == r.owner) | throw "missing caller"
-  need (partPermissions p == 5) "veneer requires executable code"
-  need ((r.winner j).all fun d => d.kind == 2 || d.sectionId != r.owner)
-    "cannot clobber IP0 for local branch"
-  if let some v := body vs r then
-    return (j,v.offset)
-  let off := (p.size + 7) / 8 * 8
-  let parts := j.parts.map fun q => if q.block.id == r.owner then
-    {q with size := off+16, alignment := max 8 q.alignment} else q
-  return ({j with parts},off)
-
-def reserve (state : Job × List Veneer) (r : Fixup) : ResultOf (Job × List Veneer) := do
-  let (j,vs) := state
-  let (next,off) ← allocate j vs r
-  return (next,⟨r.owner,r.offset,off,r.key,r.addend⟩ :: vs)
-
-def distant (j : Job) (r : Fixup) :=
-  (r.code == 282 || r.code == 283) && !(r.operand.any Ref.weak && (r.winner j).isNone) &&
-    !inRange (r.destination j - r.place j)
-
-/-- Once a branch gets a veneer, remove the site from the worklist.
-Recheck all remaining sites at the new placement after each batch. -/
-def settle (rs : List Fixup) (j : Job) (vs : List Veneer) : ResultOf (Job × List Veneer) := do
-  let work := rs.partition (distant j)
-  if _done : work.1.isEmpty then return (j,vs)
-  let (next,more) ← work.1.foldlM reserve (j,vs)
-  settle work.2 next more
-termination_by rs.length
-decreasing_by
-  simp only [work,List.partition_eq_filter_filter] at _done ⊢
-  obtain ⟨r,h⟩ := List.exists_mem_of_ne_nil _ (mt List.isEmpty_iff.mpr _done)
-  obtain ⟨member,far⟩ := List.mem_filter.mp h
-  exact List.length_filter_lt_length_iff_exists.mpr ⟨r,member,by simp [far]⟩
-
 def opcode (r : Fixup) : Nat := if r.code == 283 then 37 else 5
 
 def fallthrough (r : Fixup) (j : Job) :=
   r.code == 283 && r.operand.any Ref.weak && (r.winner j).isNone
-
-def veneerWords (r : Fixup) (off : Nat) : List Site :=
-  [Arch.word r.owner off 0x58000050, Arch.word r.owner (off+4) 0xd61f0200,
-   ⟨r.owner,off+8,.abs64,r.key,r.addend,false⟩]
 
 def transferPlan (j : Job) (v : Option Veneer) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
   let dest := r.destination j l
@@ -126,7 +65,7 @@ def transferPlan (j : Job) (v : Option Veneer) (r : Fixup) (l : Layout := layout
     need (dest % 4 == 0) "unaligned veneer target"
     let addr := (atId l r.owner).address + stub.offset
     let w ← branch (opcode r) ((addr : Int) - pc)
-    return Arch.word r.owner r.offset w :: veneerWords r stub.offset
+    return Arch.word r.owner r.offset w :: veneerWords r stub.offset ++ stub.guards r.owner
   return [Arch.word r.owner r.offset (← branch (opcode r) (dest - pc))]
 
 def usesGot (code : Nat) := [309,311,312,313].contains code
@@ -153,6 +92,7 @@ def gotInstruction (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf Nat
 
 def encode (j : Job) (vs : List Veneer) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
   if r.code == 282 || r.code == 283 then return ← transferPlan j (stub vs r) r l
+  if r.code == 279 || r.code == 280 then return ← conditionalPlan j (stub vs r) r l
   let dest := r.destination j l
   let pc := r.place j l
   let put := Arch.word r.owner

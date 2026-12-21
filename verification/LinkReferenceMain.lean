@@ -15,8 +15,9 @@ open LinkReference LinkObjects
 
 private def usage :=
   "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
-  "[-T SCRIPT] [--relax|--no-relax] [--relax-gp|--no-relax-gp] [--runtime] [--eh-frame-hdr] [--gc-sections] " ++
-  "[--defsym=NAME=VALUE] [--whole-archive|--no-whole-archive] " ++
+  "[-T SCRIPT] [--relax|--no-relax] [--relax-gp|--no-relax-gp] [--extend-branches] " ++
+  "[--runtime] [--eh-frame-hdr] [--gc-sections] [--defsym=NAME=VALUE] " ++
+  "[--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
 
 private def symbol (raw : String) : ResultOf SymbolName := do
@@ -52,6 +53,7 @@ private structure Arguments where
   gc : Bool := false
   runtime : Bool := false
   relax : Option Bool := none
+  extend : Bool := false
   gp : Option Bool := none
   scriptPath : Option String := none
   whole : Bool := false
@@ -90,6 +92,7 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--no-fortran-common" => parse { a with options.archiveMode := .lazy } rest
     | "--archive-mode=gnu" => parse { a with options.archiveMode := .gnu } rest
     | "--runtime" | "--eh-frame-hdr" => parse { a with runtime := true } rest
+    | "--extend-branches" => parse { a with extend := true } rest
     | "--relax-gp" => parse { a with gp := some true } rest
     | "--no-relax-gp" => parse { a with gp := some false } rest
     | "--relax" => parse { a with relax := some true } rest
@@ -202,6 +205,8 @@ private def readRequest (a : Arguments) (roots : ScriptRoots.Roots)
       | 243 => some RiscV.decoder
       | _ => none
     if let some arch := arch then
+      if a.extend && arch.machine != 183 then throw (IO.userError "--extend-branches requires AArch64")
+      let arch := if a.extend then {arch with extend := AArch64.control} else arch
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
       let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.architecture arch stages))
       let build := fun trial opt => do
@@ -213,6 +218,7 @@ private def readRequest (a : Arguments) (roots : ScriptRoots.Roots)
         let base ← Arch.prepare arch objects a.gc opt
         target.words trial base (fun b => Arch.prepare arch (objects ++ [b]) a.gc opt)
       return .inr (← IO.ofExcept (target.resolve opt build))
+  if a.extend then throw (IO.userError "--extend-branches requires AArch64")
   if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require AArch64 or RISC-V")
   let runtime := a.runtime || inputs.any (needsRuntime script.isSome)
   let profile := if runtime then ReadMode.runtime else .reference

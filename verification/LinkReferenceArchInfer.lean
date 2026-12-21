@@ -13,7 +13,7 @@ and target checks are separate from this address hint. -/
 def View.veneer (v : View) (pc : Nat) (short : Bool := false) : Option (Nat × Nat) := do
   let a ← v.read pc 4
   -- A one-instruction B island is indistinguishable from a function
-  -- that tail-calls another. Only try it during final validation.
+  -- that tail-calls another. Discovery requires an adjacent guard.
   if short && a / 2^26 == 5 then
     let addr := ↑pc + AArch64.branchDelta a
     guard (decide (0 ≤ addr ∧ addr < 2^64))
@@ -26,11 +26,15 @@ def View.veneer (v : View) (pc : Nat) (short : Bool := false) : Option (Nat × N
   guard (addr ≥ 0)
   return (addr.toNat,12)
 
+def armTarget (r : Fixup) (pc w : Nat) : Int :=
+  ↑pc + if AArch64.conditional r.code then AArch64.scaledDelta w (AArch64.bits r.code)
+    else AArch64.branchDelta w
+
 private def armLow (r low : Fixup) : Bool :=
   low.owner == r.owner && low.key == r.key && low.addend == r.addend &&
     (if r.code == 311 then low.code == 312 else [277,278,284,285,286,299].contains low.code)
 
-def arm (v : View) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option Int := do
+def arm (v : View) (j : Job) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option Int := do
   let w ← v.read pc r.width
   match r.code with
   | 257 | 258 | 259 => return w
@@ -41,8 +45,15 @@ def arm (v : View) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option Int := do
     let addr := ↑pc + AArch64.branchDelta w
     if let some (dest,_) := v.veneer addr.toNat then return dest
     return addr
-  | 279 => return ↑pc + AArch64.scaledDelta w 14
-  | 273 | 280 | 309 => return ↑pc + AArch64.scaledDelta w 19
+  | 279 | 280 =>
+    let a := armTarget r pc w
+    if r.relax then
+      let some part := j.parts.find? (·.block.id == r.owner) | return a
+      if a ≥ ↑(pc-r.offset+part.size+4) then
+        let single := v.read (a.toNat-4) 4 == some 0x14000002
+        if let some (dest,_) := v.veneer a.toNat single then return dest
+    return a
+  | 273 | 309 => return ↑pc + AArch64.scaledDelta w 19
   | 274 => return ↑pc + AArch64.pageDelta w
   | 275 | 276 | 311 =>
     if r.code == 275 && w == 0xd503201f then
@@ -93,7 +104,7 @@ def rv (v : View) (j : Job) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option In
 
 def address (v : View) (p : InputPlan) (r : Fixup) : Option Int := do
   let pc ← v.pc r
-  if p.arch.machine == 183 then arm v p.rows r pc else rv v p.job p.rows r pc
+  if p.arch.machine == 183 then arm v p.job p.rows r pc else rv v p.job p.rows r pc
 
 /-- Production linkers can order the GOT by symbol index instead of
 first use. Reorder the same distinct keys using their observed slots.

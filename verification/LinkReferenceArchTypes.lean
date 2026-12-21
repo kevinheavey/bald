@@ -90,6 +90,7 @@ structure Backend where
   original : Nat → ByteArray → Nat → Nat → Nat := fun _ => number
   compose : Nat → Nat → Bool := fun _ _ => false
   relaxHint : Nat → Nat → Bool := fun _ _ => false
+  extend : Nat → Bool := fun _ => false
   got : Nat → Bool := fun _ => false
   gotAddend : Nat → Bool := fun _ => false
   relocate : Job → List Fixup → ResultOf Job

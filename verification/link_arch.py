@@ -17,6 +17,7 @@ from link_arch_frames import frames
 from link_arch_gnu import gnu_frames
 from link_arch_got import static_got
 from link_arch_isa import regions
+from link_arch_islands import islands
 from link_arch_offsets import offsets
 from link_arch_pairs import pairs
 from link_arch_relax import alignment, cascade, widths
@@ -339,6 +340,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory, chdir(directory):
         aarch64(args)
         veneers(args)
+        islands(args)
         immediates(args)
         riscv(args)
         control(args)
