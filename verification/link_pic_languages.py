@@ -1,12 +1,14 @@
-"""Load real C++ virtual tables and Rust function pointers in static PIEs."""
+"""Load compiler-generated GOT references, property notes and function pointers."""
 
 import argparse
 from contextlib import chdir
 from pathlib import Path
+import shutil
 import struct
 import tempfile
 
-from link_pic import at_bias, damage, decode_relr, link, named_sections, section
+from link_pic import at_bias, damage, decode_relr, link, named_sections, no_labels, section
+from link_reference_properties import FEATURE, annotated, damaged, inspect, program_rows
 from link_reference_tools import assemble, at, require, run
 
 
@@ -80,6 +82,64 @@ def exercise(ref, others, start, name):
             at_bias(data, bias)
 
 
+def properties(ref, others, compiler):
+    # The entry requests IBT and SHSTK. The selected compiler object
+    # contributes IBT alone. The unused archive member contributes neither.
+    name = "features-" + compiler
+    entry = annotated(name + "-entry", """
+        .globl _start, value
+        _start: endbr64
+                call twice
+                mov %eax,%edi
+                mov $60,%eax
+                syscall
+        .data
+        value: .long 21
+    """, [(FEATURE, 3)])
+    code = name + "-twice.o"
+    run(compiler, "-c", "-O2", "-x", "c", "-fPIC", "-ffreestanding", "-fcf-protection=branch",
+        "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-fno-unwind-tables",
+        "-o", code, "-", source="extern int value; int twice(void) { return value+value; }")
+    idle = assemble(name + "-idle", ".globl idle; idle: ret")
+    archive = name + ".a"
+    run("ar", "rcsT", archive, idle, code)
+    inputs = ["--gc-sections", entry, archive]
+    args = ["--no-relax", *inputs]
+    link(ref, name, args, 42, others)
+    inspect(Path(name), [(FEATURE, 1)])
+    damaged(ref, Path(name), args)
+
+    opts = ["-static-pie", *args]
+    for flag in ["--no-relax", "--relax"]:
+        out = name + flag
+        options = ["-static-pie", flag, *inputs]
+        data, _ = link(ref, out, options, 42)
+        inspect(Path(out), [(FEATURE, 1)])
+        _, pos, _ = section(data, ".note.gnu.property")
+        start, = struct.unpack_from("<Q", data, 32)
+        count, = struct.unpack_from("<H", data, 56)
+        require(pos == start + 56*count, "property note overlaps the PIE program table")
+        damage(ref, options, data, pos+24)
+        at_bias(data, -0x200000)
+        at_bias(data, 0x2000000000)
+    for tool in others:
+        out = Path(name + "-pie-" + Path(tool).name)
+        run(tool, "-static", "-pie", "--no-dynamic-linker", "-z", "pack-relative-relocs",
+            "-o", out, *args)
+        inspect(out, [(FEATURE, 1)])
+        run(ref, "--audit", out, *opts)
+        data = out.read_bytes()
+        ph, = program_rows(data, 0x6474e553)
+        no_labels(ref, data, opts, [ph+16, section(data, ".note.gnu.property")[1]+24])
+
+    # Selecting the same unprotected object as a regular file clears
+    # the feature even though its only section is garbage collected.
+    plain, _ = link(ref, name + "-plain", [*opts, idle], 42)
+    inspect(Path(name + "-plain"), [])
+    run(ref, "--repair", name + "--no-relax", "-o", name + "-updated", *opts, idle)
+    require(Path(name + "-updated").read_bytes() == plain, "stale property after repair")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -99,7 +159,10 @@ def main():
         rust()
         for name in ["dispatch", "callback"]:
             exercise(ref, others, start, name)
-    print("Static PIE C++ virtual dispatch and Rust function-pointer checks passed")
+        properties(ref, others, "gcc")
+        if shutil.which("clang"):
+            properties(ref, others, "clang")
+    print("Static PIE compiler properties, C++ virtual dispatch and Rust function pointers passed")
 
 
 if __name__ == "__main__":

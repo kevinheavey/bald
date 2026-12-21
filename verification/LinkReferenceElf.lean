@@ -31,10 +31,10 @@ def propertyPrograms (data : List Nat) (off : Nat) : List Program :=
     let n := data.length
     [Program.linear ⟨4,off,origin + off,n,n⟩ 4 8,Program.linear ⟨0x6474e553,off,origin + off,n,n⟩ 4 8]
 
-@[inline] def programs (j : Job) : List Program :=
+@[inline] def programs (j : Job) (noteOff : Nat := noteStart j) : List Program :=
   [Program.linear ⟨1,0,headerBase j,beginAt j,beginAt j⟩ 4 page] ++
   (regions j).map (fun r => r.program) ++
-  [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes (noteStart j)
+  [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes noteOff
 
 theorem program_count (j : Job) : (programs j).length = phCount j := by
   cases h : j.propertyBytes.isEmpty <;>
@@ -154,8 +154,8 @@ def propertySections (data : List Nat) (off : Nat) : List AllocSection :=
     [⟨LinkProperty.name,false,2,origin + off,off,data.length,8,none,true,0⟩]
 
 /-- Keep section indices of payload symbols stable. -/
-@[inline] def allocatedRows (j : Job) :=
-  (outputs j).map (Packing.linkedRow (outputs j) 0) ++ propertySections j.propertyBytes (noteStart j)
+@[inline] def allocatedRows (j : Job) (noteOff : Nat := noteStart j) :=
+  (outputs j).map (Packing.linkedRow (outputs j) 0) ++ propertySections j.propertyBytes noteOff
 
 /-- Shape of the non-loaded ELF directory. Index zero in each
 directory is a reserved null row. -/
@@ -171,10 +171,10 @@ structure OutputTables where
 same winner, in which case only one global row should reach the map. -/
 @[inline] def globalRows (j : Job) := ((labels j).filter (fun s => s.info ≥ 16)).eraseDups
 
-@[inline] def outputTables (j : Job) : OutputTables :=
+@[inline] def outputTables (j : Job) (noteOff : Nat := noteStart j) : OutputTables :=
   let locals := localRows j
   let ordered := locals ++ globalRows j
-  ⟨allocatedRows j,⟨[],0,0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j⟩
+  ⟨allocatedRows j noteOff,⟨[],0,0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j⟩
 
 structure SectionHeader where
   name : Name

@@ -225,6 +225,22 @@ that file. GNU ld can replace a missing weak load with an immediate
 and leave a no-op relocation even with `--no-relax`. These forms are
 outside the audit.
 
+## GNU property notes
+
+Fixed and PIE links follow the [x86 property merge](link-reference.md#gnu-x86-properties)
+for the selected objects. With a nonempty result, the linker places
+one note just after the program header table. The PIE includes its
+extra `PT_DYNAMIC` header in that calculation.
+[Pic.link_property](../verification/LinkPicPropertyProofs.lean) reads
+the table from the linked PIE. Both `PT_NOTE` and `PT_GNU_PROPERTY`
+describe the same range, and every property byte is the one computed
+from the selected files.
+
+Both audit modes check the note through the program headers and the
+read-only load. The named audit also checks the section header. The
+GCC and Clang tests combine different control-flow protection flags
+through a thin archive and exercise a repair that removes the note.
+
 ## Repair a previous image
 
 Pass `--repair PREVIOUS` before `-o NEW` with the current options and

@@ -74,14 +74,18 @@ def pieHeader (strtab : Nat) (s : AllocSection) : SectionHeader :=
   else h
 
 def pieDirectory (j : Job) (entry : Nat) (dyn : Base) (size : Nat) : Directory :=
-  let t := outputTables j
-  let ph := programs j ++ [Program.linear ⟨2,dyn.file,dyn.address,size,size⟩ 6 8]
+  -- Reserve one more Elf64_Phdr for PT_DYNAMIC before placing the
+  -- note. Its section and both program headers share that offset.
+  let off := noteStart j + 56
+  let t := outputTables j off
+  let ph := programs j off ++ [Program.linear ⟨2,dyn.file,dyn.address,size,size⟩ 6 8]
   let count := t.allocated.length+4
   let hdr := elfHeader t.osabi entry ph.length t.shoff count 3
   let rows := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
   let hs := OutputTables.nullHeader :: t.allocated.map (pieHeader (t.allocated.length+2)) ++
     [t.symtab,t.strtab,t.shstrtab]
-  ⟨beginAt j,t.symoff,t.shoff,count,hdr ++ rows,t.cellsWithHeaders hs⟩
+  ⟨beginAt j,t.symoff,t.shoff,count,hdr ++ rows ++ literalCells off j.propertyBytes,
+    t.cellsWithHeaders hs⟩
 
 /-- Size both tables before adding them and the startup code.
 They shift the writable run as a unit. Re-encode the final addresses
@@ -101,7 +105,7 @@ def piePlan (j : Job) (relax pack : Bool) : ResultOf (Plan × Manifest) := do
     [synthetic j (id+3) ".dynamic" dynSize 3 8] }
   let l := layout out
   need (decide (Supported out) && covered j.source l &&
-    56*((programs out).length+1) ≤ 65536 && 64+56*((programs out).length+1) ≤ beginAt out)
+    56*(phCount out+1) ≤ 65536 && headerEnd out + 56 ≤ beginAt out)
     "invalid static PIE placement"
   let got := atId l id
   let stub := atId l (id+1)

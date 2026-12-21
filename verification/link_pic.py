@@ -328,7 +328,7 @@ def at_bias(data, bias):
     count, = struct.unpack_from("<H", data, 56)
     for i in range(count):
         off = phoff + 56*i
-        if struct.unpack_from("<I", data, off)[0] in (1, 2):
+        if struct.unpack_from("<I", data, off)[0] in (1, 2, 4, 0x6474e553):
             addr, = struct.unpack_from("<Q", data, off+16)
             struct.pack_into("<QQ", image, off+16, addr+bias, addr+bias)
     path = Path("biased")

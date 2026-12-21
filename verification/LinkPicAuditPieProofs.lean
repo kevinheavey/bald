@@ -14,6 +14,7 @@ theorem pie_loaded (ok : pie j b relax pack stripped = .ok x) :
         ∀ bias ops, ops.Perm e.ops → Relr.Mixed.Exact 8 bias (field b e) fs ops := by
   obtain ⟨_,_,more⟩ := bind_read ok
   obtain ⟨_,_,more⟩ := bind_read more
+  obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨l,_,more⟩ := bind_read more
   obtain ⟨base,_,more⟩ := bind_read more
   obtain ⟨_,mapped,more⟩ := bind_read more
