@@ -143,7 +143,8 @@ The reference preserves the winning global or weak binding in
 `.symtab`. The [visibility proof](../verification/LinkReferenceVisibility.lean)
 relates its `st_other` byte to symbol slots in selected files.
 `--audit` also accepts a hidden symbol localized by the external linker
-if it retains hidden visibility. The history certificate reader still
+if it retains hidden visibility. GNU script localization can also clear
+`st_other` for explicitly hidden names. The history certificate reader still
 requires default visibility. The [static cases](../verification/link_reference_static.py)
 include freestanding GCC and, when installed, Clang programs.
 
@@ -423,8 +424,8 @@ up to one page, the payload loads have strictly increasing permission
 values. The planner needs at most three of them (R, RX, RW), regardless of
 the number of inputs or output sections. `program_bound` reads a count of
 at most five program headers from the ELF file, including the read-only
-header mapping and GNU stack. For scripted layouts, `maximal` proves
-that every load boundary separates a pair of sections that cannot share
+header mapping and GNU stack. For scripts with generated headers,
+`maximal` proves that every load boundary separates a pair of sections that cannot share
 a load under the ordering and gap rules.
 
 ## Script placement
@@ -475,8 +476,8 @@ An explicit `>ROM` selects the named bank. Without a name the
 wins, using the actual selected inputs. Each bank advances independently.
 A section with an explicit address must fit the same bounds. The packer
 requires increasing, nonoverlapping output ranges, including across
-region switches. VMA and load address coincide. This path uses the
-ordinary generated program headers.
+region switches. VMA and load address coincide. The script can use the default headers
+or [declare its own](#explicit-program-headers).
 
 The [bank proof](../verification/LinkReferenceScriptBanks.lean)
 connects the script execution to the [translated cursor check](dyn-region.md).
@@ -765,6 +766,61 @@ Two stress cases pack 1,172 BSS contributions into one
 output section or 1,172 distinct sections. Both share one writable load
 and run under Linux's 64 KiB program header table limit. The second
 checks each NOBITS row and reads the final zero-fill byte at runtime.
+
+### Explicit program headers
+
+An ordinary static x86-64, AArch64 or RV64 script can declare the load
+boundaries. For example, these two executable sections each start a
+`PT_LOAD`. The BSS inherits the preceding writable load.
+
+```ld
+PHDRS {
+  table PT_PHDR PHDRS FLAGS(4);
+  code PT_LOAD FILEHDR PHDRS FLAGS(5);
+  cold PT_LOAD FLAGS(5);
+  heap PT_LOAD FLAGS(6);
+  stack PT_GNU_STACK FLAGS(6);
+}
+SECTIONS {
+  .text 0x401000 : { *(.text) } :code
+  .cold 0x402000 : { *(.text.cold) } :cold
+  .data 0x403000 : { *(.data*) } :heap
+  .bss : { *(.bss*) }
+  table_size = SIZEOF_HEADERS;
+}
+```
+
+The [declaration reader](../verification/LinkReferenceScriptPhdr.lean)
+fixes the header size before evaluating expressions. A bank selector
+can precede a load name, as in `>ROM :code`. Each nonempty output has
+one load, named explicitly or inherited. The first must name its load.
+The [packing pass](../verification/LinkReferenceScriptPhdrPacking.lean)
+groups consecutive outputs by that name and uses the ordinary region
+allocator. Two outputs in one load can leave up to 1 MiB of file-backed
+padding between them. Separate loads can skip whole virtual pages
+without allocating the intervening file bytes.
+
+The [writer](../verification/LinkReferenceScriptPrograms.lean) uses the
+[region interpreter](dyn-region.md) to derive the table. Each declared
+load must contain live storage and have the exact permissions of all its
+members. It can carry initialized data followed by a zero-fill tail.
+The first load may include `FILEHDR PHDRS` together. A leading
+`PT_PHDR PHDRS` requires that mapping. A trailing non-executable
+`PT_GNU_STACK` is optional. The ordinary minimum payload address,
+page separation and equal virtual and physical addresses still apply.
+Runtime TLS and unwind headers use the generated table.
+
+The [proofs](../verification/LinkReferenceScriptPhdrProofs.lean) connect
+each inherited name to the corresponding ELF program header and every
+loaded output byte to a file offset or to zero. The
+[audit](../verification/LinkReferenceScriptPhdrAudit.lean) recovers the
+output extents without reading section headers. RV64 producers may
+append a read-only attributes segment. The audit checks that row,
+its file extent and the RISC-V vendor and file record headers, and
+includes it in `SIZEOF_HEADERS`. The
+[tests](../verification/link_reference_phdr.py) compare GNU ld,
+LLD and both Bald modes and reject changed mappings and stale headers.
+
 
 ## Frame records
 

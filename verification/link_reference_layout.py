@@ -10,6 +10,7 @@ from link_reference_cursors import check_cursors
 from link_reference_empty_sections import check_empty
 from link_reference_forward import check_forward
 from link_reference_memory import check_memory
+from link_reference_phdr import check_phdr
 from link_reference_provide import check_provide
 from link_reference_reservations import check_reservations
 from link_reference_script_data import check_data
@@ -721,6 +722,8 @@ def check(ref, bald):
     extra = check_selectors(ref, gnu, files)
     extra += check_symbols(ref, linkers, gnu)
     extra += check_provide(ref, linkers, gnu)
+    segments, segment_mutations = check_phdr(ref, linkers, loads)
+    extra += segments
     extra += check_empty(ref, linkers)
     extra += check_forward(ref, linkers)
     extra += check_memory(ref, linkers, gnu, loads)
@@ -784,7 +787,7 @@ def check(ref, bald):
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
     print(f"Packed layout: default, scripted, custom, GC and many-input links, {9*len(linkers)+extra} external links, "
-          f"{37 + cursor_mutations} image mutations, padding, sparse BSS, separate cursors and script controls passed")
+          f"{37 + cursor_mutations + segment_mutations} image mutations, padding, sparse BSS, separate cursors and script controls passed")
 
 
 def main():

@@ -11,6 +11,7 @@ import LinkReferenceScriptPriority
 import LinkReferenceAArch64AddressProofs
 import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptProvideProofs
+import LinkReferenceScriptPhdrProofs
 import LinkReferenceScriptDataProofs
 import LinkReferenceAArch64Veneers
 import LinkReferenceArchArchiveProofs
@@ -94,6 +95,10 @@ run_cmd do
       ``output_groups, ``slot_section, ``layout_exact, ``separated, ``slot_span, ``file_exact,
       ``ScriptData.capture, ``ScriptData.encoded, ``ScriptData.materialized, ``ScriptData.loaded_word,
       ``ScriptData.loaded_reservation, ``Packing.ScriptLayout.reservation,
+      ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
+      ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,
+      ``ScriptPhdr.prepared, ``ScriptPhdr.link_checked, ``ScriptPhdr.implements,
+      ``ScriptPhdr.published, ``ScriptPhdr.loaded_output,
       ``ScriptProvide.active_iff, ``ScriptProvide.surveyed, ``ScriptProvide.settled,
       ``ScriptSymbols.declared, ``ScriptSymbols.object_value,
       ``ScriptSymbols.resolved, ``ScriptSymbols.evaluated, ``ScriptSymbols.published, ``ScriptSymbols.relocated,

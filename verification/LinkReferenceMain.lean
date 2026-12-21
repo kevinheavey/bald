@@ -6,6 +6,7 @@ import LinkReferenceStripped
 import LinkReferenceSequence
 import LinkReferenceArchScript
 import LinkReferenceScriptProvide
+import LinkReferenceScriptPhdrAudit
 
 /-! Small Linux front end. Only the IO boundary handles filenames.
 The checks read the same input snapshots as the producer. -/
@@ -182,10 +183,11 @@ private def needsRuntime (script : Bool) : Bundle → Bool
 private inductive Mode where
   | ordinary | runtime | merge
 
-private def readRequest (args : List String) (target : Arch.Script.Target) : IO ((Request × Mode) ⊕ Arch.InputPlan) := do
+private abbrev Input := (Request × Mode) ⊕ Arch.InputPlan
+
+private def readRequest (a : Arguments) (script : Option String) (target : Arch.Script.Target) :
+    IO Input := do
   let external := target.headers
-  let a ← IO.ofExcept (parse {} args)
-  let script ← a.scriptPath.mapM IO.FS.readFile
   let opt := { a.options with
     script := script
     forced := a.options.forced.reverse
@@ -231,11 +233,45 @@ private def readRequest (args : List String) (target : Arch.Script.Target) : IO 
     return .inl (r,.runtime)
   return .inl (r,if a.mergeConstants then .merge else .ordinary)
 
+private def writeImage (name : String) (b : ByteArray) : IO Unit := do
+  IO.FS.withFile name .writeNew fun f => f.write b
+  IO.setAccessRights name {user := {read := true, write := true, execution := true}}
+
+private def declared (draft : ScriptPhdr.Draft) (request : Input) (target : Arch.Script.Target)
+    (checking : Bool) (name : String) : IO Unit := do
+  let (j,machine,flags) ← IO.ofExcept (show ResultOf (Job × Nat × Nat) from do
+    match request with
+    | .inl (r,.ordinary) =>
+      let view ← match target.file with
+        | none => pure SectionBounds.View.ordinary
+        | some b => do
+          let _ ← EmptyArrays.audit r b target.stripped
+          pure (.audit b target.stripped)
+      return (← ScriptPhdr.ordinary draft r view,62,0)
+    | .inl _ => throw "explicit PHDRS require ordinary static inputs"
+    | .inr p =>
+      let j ← match target.file with
+        | none => p.finish
+        | some b => Prod.fst <$> Arch.audit p b target.stripped
+      return (j,p.arch.machine,p.arch.flags))
+  let spec ← IO.ofExcept (ScriptPhdr.describe draft j.options)
+  if let some b := target.file then return ← IO.ofExcept (ScriptPhdr.audit spec j b)
+  if checking then
+    unless ScriptPhdr.check spec j machine flags (← IO.FS.readBinFile name) do
+      throw (IO.userError "image does not satisfy the declared layout")
+    return
+  let b ← IO.ofExcept (ScriptPhdr.link spec j machine flags)
+  writeImage name b
+
 def main (args : List String) : IO Unit := do
   let mode :: name :: tail := args | throw (IO.userError usage)
   unless ["-o","--check","--audit","--audit-stripped"].contains mode do throw (IO.userError usage)
   let candidate ← if mode.startsWith "--audit" then some <$> IO.FS.readBinFile name else pure none
-  let request ← readRequest tail ⟨candidate,mode == "--audit-stripped"⟩
+  let target : Arch.Script.Target := ⟨candidate,mode == "--audit-stripped"⟩
+  let a ← IO.ofExcept (parse {} tail)
+  let (script,draft) ← IO.ofExcept (ScriptPhdr.extract (← a.scriptPath.mapM IO.FS.readFile) candidate)
+  let request ← readRequest a script target
+  if let some d := draft then return ← declared d request target (mode == "--check") name
   match mode with
   | "-o" =>
     let b ← match request with
@@ -243,8 +279,7 @@ def main (args : List String) : IO Unit := do
       | .inl (r,.merge) => IO.ofExcept (Entities.link r)
       | .inl (r,.ordinary) => IO.ofExcept (SectionBounds.link r false)
       | .inr x => IO.ofExcept x.link
-    IO.FS.withFile name .writeNew fun f => f.write b
-    IO.setAccessRights name {user := {read := true, write := true, execution := true}}
+    writeImage name b
   | "--check" =>
     let verify ← match request with
       | .inl (r,.runtime) => pure (Runtime.check r)

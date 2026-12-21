@@ -1,0 +1,64 @@
+import LinkReferenceScriptPrograms
+import LinkReferenceEmptyAudit
+
+/-! Audit explicit program headers without requiring section headers.
+The script supplies output extents. Only a covering LOAD supplies a
+candidate file coordinate, later checked against every member. -/
+namespace LinkReference.ScriptPhdr
+open LinkObjects LinkPlan Relr.Elf Relr.Mapping
+
+def recover (s : Spec) (j : Job) (b : ByteArray) : ResultOf (List Span) := do
+  let some src := j.options.script | throw "missing PHDRS script"
+  let some plan := Packing.ScriptLayout.replay src j (tableSize s.decls (some b)) | throw "invalid PHDRS replay"
+  let ps := segments b
+  plan.groups.mapM fun g => do
+    let some a := g.requested | throw "unplaced PHDRS output"
+    let some load := ps.find? (resident a) | throw "unmapped PHDRS output"
+    return span s g a (translate load a) (Packing.finish a g.parts g.padding)
+
+def attributes (b : ByteArray) (i : Nat) :=
+  let a := readProgram b i
+  let x := a.segment
+  let start := x.offset
+  let stop := start + x.filesz
+  let u := number b
+  x.kind == 0x70000003 && a.flags == 4 && a.align == 1 &&
+    x.vaddr == 0 && u (64+i*56+24) 8 == 0 && x.memsz == x.filesz &&
+    start ≥ 64 + (i+1)*56 && x.filesz ≥ 16 && stop ≤ b.size &&
+    (segments b).all (fun y => y.kind != 1 ||
+      stop ≤ y.offset || y.offset+y.filesz ≤ start) &&
+    u start 1 == 0x41 && u (start+1) 4 + 1 == x.filesz &&
+    u (start+5) 6 == 0x007663736972 && u (start+11) 1 == 1 &&
+    u (start+12) 4 + 11 == x.filesz
+
+def matchesAt (b : ByteArray) (extra : Bool) (i : Nat) (p : Program) :=
+  let a := readProgram b i
+  let x := a.segment
+  let y := p.segment
+  -- The table encodes p_paddr separately. The script has no AT clauses.
+  let physical := number b (64+i*56+24) 8
+  let aligned := if y.kind == stackKind then [0,1,8,16].contains a.align
+    else if y.kind == 1 then decide (p.align ≤ a.align)
+    else a.align == p.align
+  let extension := if extra && y.kind == 6 then 56 else 0
+  x.kind == y.kind && a.flags == p.flags && aligned && x.vaddr == y.vaddr &&
+  physical == y.vaddr && (x.offset == y.offset || (y.kind == 1 && y.filesz == 0)) &&
+  x.filesz == y.filesz+extension && x.memsz == y.memsz+extension
+
+def audit (s : Spec) (j : Job) (b : ByteArray) : ResultOf Unit := do
+  let extra := hasAttributes s.decls b
+  need (Stripped.bounded b && number b 32 8 == 64 && number b 56 2 == s.decls.length+extra.toNat)
+    "unexpected PHDRS count or offset"
+  if extra then need (attributes b s.decls.length) "invalid RISC-V attributes segment"
+  let xs ← recover s j b
+  need (decide (Valid s xs)) "invalid PHDRS membership"
+  need ((table s xs).indexed.all fun (i,p) => matchesAt b extra i p) "declared program header mismatch"
+
+def ordinary (draft : Draft) (r : Request) (view : SectionBounds.View) : ResultOf Job := do
+  let spec ← describe draft r.options
+  let loadsFor := match view with
+    | .ordinary => fun j => table spec (packed spec j)
+    | _ => view.loadMap
+  SectionBounds.run r view ((·.job) <$> Boundaries.resolveWith r loadsFor) (fun p => pure p.job)
+
+end LinkReference.ScriptPhdr

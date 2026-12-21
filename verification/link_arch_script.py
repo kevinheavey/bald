@@ -9,21 +9,37 @@ from link_reference_tools import at, require, symbols
 
 
 def script_data(args):
+    check_words(args, False)
+    check_words(args, True)
+    print("AArch64 and RV64 script-defined references, data commands and PHDRS passed")
+
+
+def check_words(args, declared):
     script = Path("words.ld")
-    script.write_text("""
+    source = """
+    PHDRS {
+        meta PT_PHDR PHDRS FLAGS(4);
+        boot PT_LOAD FILEHDR PHDRS FLAGS(5);
+        heap PT_LOAD FLAGS(6);
+        stack PT_GNU_STACK FLAGS(6);
+    }
     SECTIONS {
         . = 0x480000;
-        .text : { *(.text) }
+        .text : { *(.text) } :boot
         . = ALIGN(4096);
         .payload : {
             KEEP(*(.data))
             answer = .;
             LONG(42) QUAD(answer) SHORT(0x1234) BYTE(0x56)
-            QUAD(ADDR(.arena)) LONG(SIZEOF(.arena))
-        }
-        .arena 0x500000 (NOLOAD) : { PROVIDE(area = .); . = . + 1M; }
+            QUAD(ADDR(.arena)) LONG(SIZEOF(.arena)) LONG(SIZEOF_HEADERS)
+        } :heap
+        .arena 0x500000 (NOLOAD) : { PROVIDE(area = .); . = . + 1M; } :heap
     }
-    """)
+    """
+    if not declared:
+        source = source[source.index("SECTIONS"):].replace(" :boot", "").replace(" :heap", "")
+        source = source.replace(" LONG(SIZEOF_HEADERS)", "")
+    script.write_text(source)
     for target, flags, body in [
         ("aarch64", [], """
             adrp x1, answer
@@ -46,7 +62,7 @@ def script_data(args):
             ecall
         """),
     ]:
-        name = target + "-words"
+        name = target + ("-phdr-words" if declared else "-words")
         obj = assemble(args.clang, target, name, ".globl _start\n_start:" + body + """
             .data
             .globl sample
@@ -73,6 +89,18 @@ def script_data(args):
                     (target, tool, "script words"))
             require(struct.unpack_from("<QI", data, at(data, addr+15)) == (0x500000, 1 << 20),
                     (target, tool, "later reservation"))
+            if declared:
+                count = struct.unpack_from("<H", data, 56)[0]
+                require(struct.unpack_from("<I", data, at(data, addr+27))[0] == 64+56*count,
+                        (target, tool, "declared table size"))
+                if target == "riscv64" and count == 5:
+                    offset = struct.unpack_from("<Q", data, 64+4*56+8)[0]
+                    for pos in [64+4*56, 64+4*56+8, offset, offset+5, offset+12]:
+                        broken = bytearray(data)
+                        broken[pos] ^= 1
+                        Path("bad-attributes").write_bytes(broken)
+                        run(args.ref, "--audit-stripped", "bad-attributes", *inputs,
+                            failure="invalid RISC-V attributes segment")
             for mode in ["--audit", "--audit-stripped"]:
                 run(args.ref, mode, path, *inputs)
             changed = bytearray(data)
@@ -80,4 +108,3 @@ def script_data(args):
             Path("bad-word").write_bytes(changed)
             for mode in ["--audit", "--audit-stripped"]:
                 run(args.ref, mode, "bad-word", *inputs, failure="observed bytes")
-    print("AArch64 and RV64 script-defined references and data commands passed")
