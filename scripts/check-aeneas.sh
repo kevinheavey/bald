@@ -409,7 +409,7 @@ slot_assignment() {
 }
 
 key_numbers() {
-    frontend --start-from crate::occurrence_key \
+    frontend --start-from crate::occurrence_key --start-from crate::shard_offsets \
         --start-from bald_resolve_types::shard_of_hash --include bald_resolve_types::shard_of_hash \
         --include bald_resolve_types::NSHARDS --include bald_input_types::NAME_SHARDS \
         --start-from crate::fresh_entry --start-from bald_resolve_names::ShardEntry::matches \
@@ -580,7 +580,8 @@ target_check() (
         LinkKeyDistinct LinkKeyShard LinkKeyPrepare LinkKeyJoin LinkKeyRegions LinkKeyIdentity LinkKeyInverse
         LinkKeyGather LinkKeyMark LinkKeyChunks LinkKeyWords LinkKeyWindow
         LinkKeyPlan LinkKeyHome LinkKeyCoverage LinkKeyRanges
-        LinkKeyItems LinkKeyLive LinkKeyGathered LinkKeyRoute
+        LinkKeyItems LinkKeyLive LinkKeyDirectory LinkKeyGathered LinkKeyRoute
+        LinkScatterRows LinkScatterOffsets
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
@@ -599,9 +600,10 @@ target_check() (
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards
         LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchLld LinkBatchHistory
-        LinkBatchKindRows LinkBatchDeclarations LinkBatchNormalize LinkBatchKindWriters
+        LinkBatchKindRows LinkBatchDeclarations LinkBatchNormalize LinkBatchKindWriters LinkBatchRetained
         LinkBatchActive LinkBatchUsed LinkBatchMetadata LinkBatchCollected
-        LinkBatchSpelling LinkBatchWidths LinkBatchGathered LinkBatchDisabled LinkBatchProofs)
+        LinkBatchSpelling LinkBatchWidths LinkBatchGathered LinkBatchDisabled
+        LinkBatchDirectory LinkBatchFileIds LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
@@ -619,7 +621,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkRetainedHistory
 )
 
 # Translate the complete validated field operation, including the

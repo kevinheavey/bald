@@ -13,15 +13,14 @@ def fileStart (disk addr : Nat) : Result Nat := do
   let pos ← congruent (scalar disk) (scalar addr) (scalar page)
   ok pos.val
 
-private theorem file_ok (r : Region) (pre : r.disk ≤ r.cursor) (fits : r.stop < bound) :
+private theorem file_ok (r : Region)
+    (pre : r.disk ≤ r.cursor) (fits : r.stop < bound) :
     fileStart r.disk r.addr = ok r.file ∧ r.file ≤ r.addr := by
   obtain ⟨x,y,z⟩ := r.extents
+  have le : r.file ≤ r.addr := by unfold Region.file page; omega
   have skew : Mir.skew r.disk r.addr page = r.file := by
-    dsimp only [Mir.skew,Region.file,page]
-    split <;> omega
-  have le : r.file ≤ r.addr := by
-    rw [← skew]
-    exact (skew_min r.disk r.addr page (by decide)).2.2.2 _ (Nat.le_trans pre x) rfl
+    simp only [Mir.skew,Region.file]
+    split <;> rename_i h <;> unfold page at h ⊢ <;> omega
   have f := scalar_ok (show r.disk < bound by omega)
   have a := scalar_ok (show r.addr < bound by omega)
   have p := scalar_ok (show page < bound by decide)
@@ -42,32 +41,34 @@ private theorem cursor_ok (disk : Bool) (k n : Nat) (ss : List Placed) :
     change cursor disk n (describeSection (k,s) :: (ss.indexedFrom (k+1)).map describeSection) = _
     simp only [cursor,Packing.limit,describeSection,ih]
 
-/-- Use the translated bounds of the current load. A script can request
-the next load inside its last page only when both mappings agree. -/
-private def shares (perm addr off backed stop disk : Nat) (next : List Run) : Bool :=
-  match next with
-  | [] => false
+/-- Use the actual section extents and the translated file start.
+Only a compatible explicit placement may bypass page separation. -/
+private def resume (perm addr off stop backed : Nat) (rs : List Run)
+    (fresh : Nat × Nat) : Nat × Nat :=
+  let disk := off + (backed - addr)
+  match rs with
+  | [] => fresh
   | a::_ =>
     let t : Region := ⟨a,stop,disk⟩
-    a.first.requested.isSome && t.addr < up stop &&
-      decide (perm = t.perm ∧ backed = stop ∧ t.addr < t.backed ∧ off + t.addr = t.file + addr)
+    if a.first.requested.isSome && t.addr < fresh.1 &&
+        decide (perm = t.perm ∧ backed = stop ∧ t.addr < t.backed ∧ off+t.addr = t.file+addr)
+    then (stop,disk)
+    else fresh
 
-def advanceLoad (perm f : Nat) (ss : List Section) (next : List Run) : Result (Nat × Nat) := do
+def advanceLoad (f perm : Nat) (ss : List Section) (rs : List Run) : Result (Nat × Nat) := do
   let addr := (ss.head?.map Section.addr).getD 0
   let off ← fileStart f addr
-  let backed := cursor true addr ss
   let stop := cursor false addr ss
+  let backed := cursor true addr ss
   let endDisk := off + (backed - addr)
-  if shares perm addr off backed stop endDisk next then
-    ok (stop,endDisk)
-  else
-    -- SeparateCode::Loadable does not inspect either permission mask.
-    separate 0#u32 0#u32 stop endDisk
+  -- SeparateCode::Loadable does not inspect either permission mask.
+  let fresh ← separate 0#u32 0#u32 stop endDisk
+  ok (resume perm addr off stop backed rs fresh)
 
 theorem advanceLoad_ok {j : Job} (scope : Supported j) {r : Region} (inside : r ∈ regions j)
-    (k : Nat) (next : List Run) (pre : r.disk ≤ r.cursor) :
-    advanceLoad r.run.first.perm r.disk ((r.sections.indexedFrom k).map describeSection) next =
-      ok (r.resume next) ∧ (r.resume next).2 ≤ (r.resume next).1 := by
+    (k : Nat) (rs : List Run) (pre : r.disk ≤ r.cursor) :
+    advanceLoad r.disk r.perm ((r.sections.indexedFrom k).map describeSection) rs =
+      ok (r.resume rs) ∧ (r.resume rs).2 ≤ (r.resume rs).1 := by
   have small := lt_of_le_of_lt (bounds inside).2.2.1 scope.1
   have fit : up r.stop < bound := by
     have := (up_spec r.stop).2.1
@@ -75,24 +76,26 @@ theorem advanceLoad_ok {j : Job} (scope : Supported j) {r : Region} (inside : r 
     unfold bound
     omega
   obtain ⟨run,le⟩ := file_ok r pre (lt_of_le_of_lt (up_spec _).1 fit)
-  have raw : r.fileStop ≤ r.stop := by
+  have mono : up r.fileStop ≤ up r.stop := by
     obtain ⟨x,y,z⟩ := r.extents
-    unfold Region.fileStop
+    unfold up Region.fileStop
     omega
-  have mono : up r.fileStop ≤ up r.stop := by unfold up; omega
   have first : ((((r.sections.indexedFrom k).map describeSection).head?).map Section.addr).getD 0 =
       r.addr := rfl
-  have aligned := separate_ok 0#u32 0#u32 fit (lt_of_le_of_lt mono fit)
-  simp only [advanceLoad,first,run,bind_ok,cursor_ok]
-  change (if shares r.perm r.addr r.file r.backed r.stop r.fileStop next then
-      ok (r.stop,r.fileStop) else separate _ _ r.stop r.fileStop) = _ ∧ _
-  have resume : r.resume next =
-      if shares r.perm r.addr r.file r.backed r.stop r.fileStop next then
-        (r.stop,r.fileStop) else (up r.stop,up r.fileStop) := by
-    cases next <;> rfl
-  rw [aligned,resume]
-  split
-  · exact ⟨rfl,raw⟩
-  exact ⟨rfl,mono⟩
+  constructor
+  · simp only [advanceLoad,first,run,bind_ok,cursor_ok]
+    have aligned := separate_ok 0#u32 0#u32 fit (lt_of_le_of_lt mono fit)
+    unfold Region.fileStop Region.stop Region.backed at aligned
+    rw [aligned,bind_ok]
+    cases rs <;> rfl
+  · have disk : r.fileStop ≤ r.stop := by
+      obtain ⟨_,_,cap⟩ := r.extents
+      unfold Region.fileStop
+      omega
+    cases rs <;> simp only [Region.resume]
+    · exact mono
+    split
+    · exact disk
+    · exact mono
 
 end LinkReference.Native

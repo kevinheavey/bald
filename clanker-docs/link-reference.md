@@ -1909,6 +1909,17 @@ placements from the entry and relocation graph alone.
    values and probe answers supplied per spelling, [the full scan](../verification/aeneas/LinkBatchCollected.lean)
    gives the same labels for every worker completion order.
 
+   Within each file the [bucket proof](../verification/aeneas/LinkScatterRows.lean)
+   gives each row a position from its shard and the number of earlier
+   rows in that shard. The sixteen ranges are disjoint and cover the
+   whole nonlocal suffix. From the counts of those rows, the translated
+   [Rust offset loop](../verification/aeneas/LinkScatterOffsets.lean)
+   produces all seventeen boundaries. A 32-bit bound on the file's
+   nonlocal count suffices for every intermediate sum. The [native
+   test](../crates/bald-resolve-shards/tests/sparse_exclusions.rs)
+   interleaves all sixteen shards across two objects with an empty file
+   between them and compares IDs with the physical symbol table order.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
@@ -1958,6 +1969,15 @@ placements from the entry and relocation graph alone.
    [The field proof](../verification/aeneas/LinkBatchFields.lean) checks
    the eager address, the weak or section definition in both contexts
    and the defining symbol's size for every ID used by a file.
+
+   [All selected files](../verification/aeneas/LinkBatchDirectory.lean)
+   get a complete ID vector, including symbols without relocations and
+   files that supply only zero-fill storage. The proof [indexes the
+   enumeration](../verification/aeneas/LinkKeyDirectory.lean) to recover
+   the ID returned by publication and lookup. Two selected file slots
+   have the same ID exactly when their name bytes are equal, and every
+   allocated ID comes from such a slot. [The writer proof](../verification/aeneas/LinkBatchFileIds.lean)
+   identifies the whole vector with the array used by both writers.
 
    [The archive fixture](../verification/link_reference_partition.py)
    reaches the native GNU sharding thresholds with a dormant member.
@@ -2035,7 +2055,8 @@ section base. The two agree because every input alignment divides the
 alignment of the output section.
 
 [The replay](../verification/aeneas/LinkNativeLoads.lean) starts from
-the ELF and program header sizes and the groups in each permission run.
+the header extent including any GNU property note, and the groups in
+each permission run.
 [Output placement](../verification/aeneas/LinkNativeOutput.lean) aligns
 the previous end or a higher address requested by a script with Rust's
 checked alignment. [The input loop](../verification/aeneas/LinkNativeGroup.lean)
@@ -2046,15 +2067,13 @@ includes any final padding requested by the script.
 counting file bytes at the first NOBITS output. It keeps advancing the
 virtual address through all zero-fill inputs. The translated
 [congruence and segment functions](../verification/aeneas/LinkNativeCursor.lean)
-place the file image at the same page offset as its virtual address.
-For separate pages, `SeparateCode::Loadable` rounds the two cursors
-independently to 4096-byte boundaries. A script can request the next
-load inside the last page. The replay keeps both cursors unrounded
-only when the first load is fully file-backed, the next has file
-bytes, and both agree on permissions and address translation.
-[The load-address fixture](../verification/link_reference_load_addresses.py)
-covers this case with different physical addresses. The proof checks
-the resulting section addresses and offsets against the reference.
+place the file image at the same page offset as its virtual address
+and compute the page-aligned fallback with `SeparateCode::Loadable`
+and 4096-byte pages. For an explicit script placement, the replay can
+keep the exact cursors when consecutive file-backed mappings share a
+page with identical permissions and virtual-to-file translation. The
+congruence proof covers the resulting unaligned file cursor too. All
+section addresses and offsets equal the reference's.
 
 [The cursor fixture](../verification/link_reference_cursors.py) puts
 13 bytes of script padding before an aligned BSS. The writable load

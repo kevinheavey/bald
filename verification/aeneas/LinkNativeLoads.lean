@@ -1,6 +1,6 @@
 import LinkNativeRun
 
-/-! Replay the loads, including shared pages. The input is a list of permission
+/-! Replay all the separate loads. The input is a list of permission
 runs, before the reference assigns any output addresses or offsets. -/
 open Aeneas Aeneas.Std Result LinkObjects LinkReference.Packing
 namespace LinkReference.Native
@@ -10,7 +10,7 @@ def loadsFrom : Nat → Nat → Nat → List Run → Result (List Section)
   | _, _, _, [] => ok []
   | k, n, f, r :: rs => do
     let ss ← emit k n r.groups
-    let next ← advanceLoad r.first.perm f ss rs
+    let next ← advanceLoad f r.first.perm ss rs
     let rest ← loadsFrom (k + ss.length) next.1 next.2 rs
     ok (ss ++ rest)
 
@@ -25,6 +25,7 @@ private theorem loadsFrom_ok {j : Job} (scope : Supported j) (k n f : Nat) (runs
     rw [allocate] at inside ⊢
     have hit : r ∈ regions j := inside _ List.mem_cons_self
     obtain ⟨step,mono⟩ := advanceLoad_ok scope hit k rs pre
+    unfold Region.perm at step
     have more := ih (k + r.sections.length) _ _ mono
       (fun _ mem => inside _ (List.mem_cons_of_mem _ mem))
     have len : ((r.sections.indexedFrom k).map describeSection).length = r.sections.length := by
@@ -36,14 +37,14 @@ private theorem loadsFrom_ok {j : Job} (scope : Supported j) (k n f : Nat) (runs
 
 def sectionsFor (j : Job) : Result (List Section) := do
   let rs := batches j
-  let headers := 64 + 56*(rs.length+j.propertyCount+2) + j.propertyBytes.length
+  let headers := headerEnd j
   let start ← separate 0#u32 0#u32 headers headers
   loadsFrom 0 (origin+start.1) start.2 rs
 
 theorem sectionsFor_ok {j : Job} (scope : Supported j) :
     sectionsFor j = ok ((outputs j).indexed.map fun x => describeSection (x.1,x.2.placed)) := by
   have fits : beginAt j < Relr.Dynamic.Place.bound := by
-    have start : origin + beginAt j ≤ endAt j := (Packing.monotone ..).1
+    have h : origin + beginAt j ≤ endAt j := (Packing.monotone ..).1
     have cap := scope.1
     unfold Relr.Dynamic.Place.bound
     omega
@@ -53,7 +54,6 @@ theorem sectionsFor_ok {j : Job} (scope : Supported j) :
     (Nat.le_add_left ..) (fun _ h => h)
   change loadsFrom _ _ _ _ = ok (((regions j).flatMap Region.sections).indexed.map describeSection) at walk
   rw [← same] at walk
-  unfold beginAt headerEnd noteStart phCount at fits
   simp only [sectionsFor,separate_ok _ _ fits fits,bind_ok]
   simp only [List.indexed,List.indexedFrom,List.zipIdx_map,List.map_map] at walk ⊢
   exact walk

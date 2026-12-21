@@ -1,6 +1,7 @@
 import LinkComdatWriters
 import LinkSlotSingle
 import LinkKeyRows
+import LinkScatterOffsets
 import LinkKeyAccept
 import LinkKeyGathered
 import LinkKeyRange
@@ -12,6 +13,7 @@ import LinkBatchFields
 import LinkBatchLld
 import LinkBatchKindWriters
 import LinkBatchDisabled
+import LinkBatchFileIds
 import LinkStorageBlock
 import Lean
 
@@ -32,6 +34,8 @@ run_cmd do
       ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
+      ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,
+      ``LinkReference.Scatter.separated, ``LinkReference.Scatter.position,
       ``KeyNumbers.occurrence_key, ``LinkReference.Keys.saved_value, ``LinkReference.Keys.choice,
       ``LinkReference.Keys.retained, ``LinkReference.Keys.reprobe, ``LinkReference.Keys.same_cell,
       ``LinkReference.Keys.cell_key, ``LinkReference.Keys.chosen,
@@ -115,6 +119,9 @@ run_cmd do
       ``NameData.Faithful.key_value, ``NameData.Faithful.separates, ``NameData.Faithful.count,
       ``NameTable.home, ``NameTable.homes, ``NameTable.unique_count, ``NameTable.partition,
       ``NameTable.registered, ``gathered_image, ``link_gathered, ``audit_gathered, ``stripped_gathered,
+      ``LinkReference.Keys.idFor_at, ``LinkReference.Keys.Allocated.direct, ``LinkReference.Keys.Allocated.file,
+      ``active_slot, ``Directory.file, ``Directory.row, ``Directory.alias_iff, ``Directory.inverse,
+      ``Directory.writer, ``GatheredImage.directory,
       ``ScannedImage.gathered, ``lld_gathered, ``disabled_route, ``disabled_labels, ``NameTable.disabled,
       ``NameData.read_row, ``NameData.row_index, ``NameData.resolves,
       ``scan_occurrences, ``collected_input, ``completion,

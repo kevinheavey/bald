@@ -277,8 +277,19 @@ impl<'a> Final<'a, '_> {
         // PIC bases exist independently of input references. Their symbol
         // indices precede the inputs, just like the imported ABI globals.
         if self.opts.pic() {
-            for base in ["__memory_base", "__table_base", "__table_base32"] {
-                let Some(&value) = self.synthetic_global_indices.get(base) else { continue };
+            // A shared library's __stack_pointer import is created just
+            // before them; it is listed where an input uses it.
+            let shared = self.opts.shared() && !self.opts.cooperative_threading();
+            let stack_pointer = shared.then(|| {
+                symbols.iter().find(|r| {
+                    let s = &objects[r.0].symbols[r.1];
+                    s.kind == 2 && s.undefined() && s.name == "__stack_pointer"
+                })
+            });
+            let stack_pointer = stack_pointer.flatten().and_then(|r| retained.get(r).map(|&value| ("__stack_pointer", value)));
+            let bases = ["__memory_base", "__table_base", "__table_base32"].into_iter();
+            let bases = bases.filter_map(|base| self.synthetic_global_indices.get(base).map(|&value| (base, value)));
+            for (base, value) in stack_pointer.into_iter().chain(bases) {
                 undefined_ids.insert((2, base, value), count);
                 count += 1;
                 symtab.push(2);
