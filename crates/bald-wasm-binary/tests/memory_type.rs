@@ -1,62 +1,67 @@
-#![cfg(kani)]
-
+//! Decode actual memory descriptors at page, continuation and integer boundaries.
 use bald_binary_write::write_uleb128;
-use bald_wasm_binary::binary::memory_type;
+use bald_wasm_binary::binary::{Reader, memory_type};
 use bald_wasm_memory_policy::{Maximum, MemoryConfig, PageSize};
 use std::num::NonZeroU64;
 
-#[kani::proof]
-#[kani::unwind(6)]
-fn memory_type_unsigned_field() {
-    let value: u64 = kani::any();
-    let mut bytes = Vec::with_capacity(11);
-    bytes.push(0x5a);
-    write_uleb128(&mut bytes, value);
-    let length = (u64::BITS - value.leading_zeros()).max(1).div_ceil(7) as usize;
-    assert_eq!(bytes.len(), 1 + length);
-    assert_eq!(bytes[0], 0x5a);
-    // An arbitrary position witnesses the payload and continuation rules
-    // throughout the appended field, including the last byte of a full u64.
-    let i: usize = kani::any_where(|i| *i < length);
-    let b = bytes[1 + i];
-    assert_eq!(u64::from(b & 0x7f), (value >> (7 * i)) & 0x7f);
-    assert_eq!(b >= 0x80, i + 1 < length);
-    kani::cover!(length == 10 && i == 9, "last byte of a ten-byte field");
+#[test]
+fn unsigned_fields_are_canonical_at_each_width_change() {
+    let mut values = vec![0, 1, u64::MAX];
+    for i in (7..64).step_by(7) {
+        let pivot = 1_u64 << i;
+        values.extend([pivot - 1, pivot, pivot + 1]);
+    }
+    let mut bytes = vec![90];
+    for &value in &values {
+        write_uleb128(&mut bytes, value);
+    }
+    let mut reader = Reader::new(&bytes);
+    assert_eq!(reader.byte().unwrap(), 90);
+    for value in values {
+        let start = reader.pos;
+        assert_eq!(reader.u64().unwrap(), value);
+        let width = u64::BITS - value.leading_zeros();
+        assert_eq!(reader.pos - start, width.max(1).div_ceil(7) as usize);
+        let (last, rest) = bytes[start..reader.pos].split_last().unwrap();
+        assert!(*last < 128 && (*last != 0 || rest.is_empty()));
+        assert!(rest.iter().all(|&byte| byte >= 128));
+    }
+    reader.finish().unwrap();
 }
 
-// Record each call to the unsigned writer in a fixed-width slot. The
-// independent harness above checks the real implementation of that primitive.
-#[allow(dead_code, reason = "called through Kani stubbing")]
-fn record_field(out: &mut Vec<u8>, value: u64) {
-    out.extend_from_slice(&value.to_le_bytes());
-}
-
-#[kani::proof]
-#[kani::stub(write_uleb128, record_field)]
-#[kani::unwind(10)]
-fn memory_type_field_order() {
-    let (custom, wide, shared, pic, fixed): (bool, bool, bool, bool, bool) = kani::any();
-    let page = if custom { PageSize::Byte } else { PageSize::Standard };
-    let maximum =
-        if fixed { Maximum::Fixed } else { NonZeroU64::new(kani::any()).map_or(Maximum::Automatic, Maximum::Bytes) };
-    let config = MemoryConfig { page, maximum, ..Default::default() };
-    if let Ok(memory) = config.limits(kani::any(), wide, shared, pic) {
-        let mut bytes = Vec::with_capacity(32);
-        memory_type(&mut bytes, memory);
-        let flags =
-            u64::from(memory.maximum().is_some()) + 2 * u64::from(shared) + 4 * u64::from(wide) + 8 * u64::from(custom);
-        let mut words = bytes.chunks_exact(8);
-        assert!(words.remainder().is_empty());
-        let mut next = || words.next().map(|word| u64::from_le_bytes(word.try_into().unwrap()));
-        assert_eq!(next(), Some(flags));
-        assert_eq!(next(), Some(memory.initial()));
-        if let Some(max) = memory.maximum() {
-            assert_eq!(next(), Some(max));
+#[test]
+fn validated_memory_fields_include_optional_maximum_and_exponent() {
+    for page in [PageSize::Byte, PageSize::Standard] {
+        for wide in [false, true] {
+            for shared in [false, true] {
+                for pic in [false, true] {
+                    for maximum in
+                        [Maximum::Automatic, Maximum::Fixed, Maximum::Bytes(NonZeroU64::new(1 << 26).unwrap())]
+                    {
+                        let config = MemoryConfig { page, maximum, ..Default::default() };
+                        for base in [0, 1, 127, 128, 1 << 20, u64::MAX] {
+                            let Ok(memory) = config.limits(base, wide, shared, pic) else { continue };
+                            let mut bytes = vec![90];
+                            memory_type(&mut bytes, memory);
+                            let mut r = Reader::new(&bytes);
+                            assert_eq!(r.byte().unwrap(), 90);
+                            let flags = u32::from(memory.maximum().is_some())
+                                + 2 * u32::from(shared)
+                                + 4 * u32::from(wide)
+                                + 8 * u32::from(page == PageSize::Byte);
+                            assert_eq!(r.u32().unwrap(), flags);
+                            assert_eq!(r.u64().unwrap(), memory.initial());
+                            if let Some(limit) = memory.maximum() {
+                                assert_eq!(r.u64().unwrap(), limit);
+                            }
+                            if page == PageSize::Byte {
+                                assert_eq!(r.u32().unwrap(), 0);
+                            }
+                            r.finish().unwrap();
+                        }
+                    }
+                }
+            }
         }
-        if custom {
-            assert_eq!(next(), Some(0));
-        }
-        assert_eq!(next(), None);
-        kani::cover!(memory.maximum() == Some(u64::MAX) && memory.initial() == u64::MAX, "two full-width page counts");
     }
 }

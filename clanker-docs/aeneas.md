@@ -81,7 +81,7 @@ a mutable slice, as in the original common-symbol tests. It also includes
 the production alignment routines. The runner translates the code with
 both overflow settings, audits the theorems and runs the
 [examples](../verification/aeneas/WasmExamples.lean). Each of the
-[eleven faults](../scripts/wasm-aeneas-mutations.tsv) must give the
+[nineteen faults](../scripts/wasm-aeneas-mutations.tsv) must give the
 specified wrong result and break a particular theorem.
 
 * [Name lengths](../verification/aeneas/WasmLength.lean) and
@@ -107,6 +107,21 @@ specified wrong result and break a particular theorem.
   also describes the cursor, diagnostic and all slot values after failure.
   It covers the mutable iterator in visit order. It assumes that the
   caller selected the desired symbols and order.
+
+* [Unsigned field encoding](../verification/aeneas/WireEnd.lean) appends
+  the shortest base-128 representation of any u64 without disturbing
+  a prefix. [Every byte](../verification/aeneas/WireDigits.lean) has
+  the required payload and continuation bit. The [round trip](../verification/aeneas/WireRound.lean)
+  connects the two-byte-at-a-time writer to the X83 Rust decoder.
+* The [command wrapper](../verification/aeneas/WireWrapper.lean) forwards
+  each parameter exactly once between optional dispatcher calls. Its byte
+  sequence fits the vector model on a 64-bit host for every u32 arity,
+  constructor, target and destructor index. [Memory types](../verification/aeneas/WireMemory.lean)
+  use the actual encoder for flags, both page counts and the optional page
+  exponent. The result applies to every descriptor with room to append.
+  Allocation is assumed to succeed. The translation of `vec![0]` carries
+  an unused `MaybeUninit` type declaration. The script checks that it has
+  no uses and audits theorem dependencies in both overflow modes.
 
 ### WebAssembly memory claims and patch recovery
 

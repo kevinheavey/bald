@@ -142,6 +142,8 @@ class Mutations(unittest.TestCase):
         self.assertEqual(names, [
             "X83", "X84", "X85", "PaddedCode", "PaddedData", "RoomStep",
             "X95", "X96", "X145", "ExactFit", "WAS6",
+            "UlebPair", "UlebFinal", "CommandLocal", "CommandTarget", "CommandDispatch",
+            "MemoryFlags", "MemoryMaximum", "MemoryExponent",
         ])
         self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
         clean = project["project"]()

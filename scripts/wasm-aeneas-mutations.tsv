@@ -10,3 +10,11 @@ X96	memory	if referenced || defined() {	if referenced && false || defined() {	so
 X145	room	if reserves_room { heap_base } else { occupied }	let _ = (heap_base, reserves_room); occupied	some 16	some 1
 ExactFit	room	if size > self.reserved.checked_sub(start)? {	if size >= self.reserved.checked_sub(start)? {	some (true,20)	some (false,1)
 WAS6	common	if *size > u64::from(u32::MAX) {	if *size >= u64::from(u32::MAX) {	some true	some false
+UlebPair	writer	while value >= 1 << 14 {	while value > 1 << 14 {	some [90,128,128,1]	some [90,128,128]
+UlebFinal	writer	if value >= 0x80 {	if value > 0x80 {	some [90,128,1]	some [90,128]
+CommandLocal	command	uint(&mut body, p);	uint(&mut body, p ^ 1);	some [0,32,0,32,1,16,9,11]	some [0,32,1,32,0,16,9,11]
+CommandTarget	command	uint(&mut body, target);	uint(&mut body, params);	some [0,16,255,255,255,255,15,11]	some [0,16,0,11]
+CommandDispatch	command	if let Some(callee) = ctors {	if let Some(callee) = dtor {	some [0,16,128,1,16,1,16,255,1,11]	some [0,16,255,1,16,1,16,255,1,11]
+MemoryFlags	binary	(u32::from(memory.shared()) << 1)	(u32::from(memory.shared()) << 2)	some [90,3,1,2]	some [90,5,1,2]
+MemoryMaximum	binary	bald_binary_write::write_uleb128(out, maximum);	bald_binary_write::write_uleb128(out, memory.initial());	some [90,5,1,128,1]	some [90,5,1,1]
+MemoryExponent	binary	uint(out, 0);	uint(out, 16);	some [90,8,3,0]	some [90,8,3,16]
