@@ -267,11 +267,13 @@ delta and nonzero low offsets.
 ## Compiler frame records
 
 [Frame selection](../verification/LinkReferenceArchFrames.lean)
-accepts the 20-byte version 1 `zR` CIE emitted by Clang and Rust for
-each target. An FDE uses a four-byte PC-relative initial address in
-a local executable section. GC first selects code, then keeps only
-the FDEs for the selected contributions. The linker emits a single
-CIE, new backward references and a zero terminator. The
+accepts the 20-byte `zR` common information entries (CIEs) emitted by
+Clang, Rust and GCC. GNU and LLVM use different alignment factors,
+and GNU RV64 uses version 3. Each frame description entry (FDE) uses
+a four-byte PC-relative initial address in a local executable section.
+GC first selects code, then keeps only its FDEs. The linker groups them
+under one CIE per format, with new backward references and a final zero
+terminator. The audit also accepts interleaved FDEs in input order. The
 [frame proofs](../verification/LinkReferenceArchFrameProofs.lean)
 cover record selection and extent, header fields, and the initial
 PC read from a loaded field.
@@ -287,4 +289,6 @@ An audit usually needs the section directory to locate the frames.
 C++ caller with exceptions disabled and a `no_std` Rust callee with
 `panic=abort`. They check live and discarded functions, range lengths
 against the output symbol table, changes to CFA advances, and rejection
-of damaged records.
+of damaged records. The [mixed compiler tests](../verification/link_arch_gnu.py)
+use `aarch64-linux-gnu-gcc` and `riscv64-linux-gnu-gcc` when on PATH.
+Otherwise they assemble the same GNU CIE conventions directly.

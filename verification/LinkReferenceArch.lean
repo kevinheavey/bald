@@ -100,6 +100,7 @@ structure InputPlan where
   arch : Backend
   job : Job
   rows : List Fixup
+  frames : List Frame.Record
 
 def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkOptions) :
     ResultOf InputPlan := do
@@ -108,13 +109,13 @@ def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkO
   let (i,parts,abs) ← assemble inputs.length opt .reference (inputs.map Prod.fst)
   let j ← selectParts gc opt .reference i parts abs
   let rows := (inputs.flatMap (·.2.1)).filter fun r => j.parts.any (·.block.id == r.owner)
-  let (j,live) ← Frame.reserve arch.machine j (inputs.flatMap (·.2.2)) rows
+  let (j,live,frames) ← Frame.reserve arch.machine j (inputs.flatMap (·.2.2)) rows
   let uses ← (live.filter fun r => arch.got r.code).mapM Fixup.gotKey
   let placed ← Got.reserve j uses
-  return ⟨arch,placed,live⟩
+  return ⟨arch,placed,live,frames⟩
 
 def InputPlan.finish (plan : InputPlan) : ResultOf Job := do
-  let ⟨arch,placed,live⟩ := plan
+  let ⟨arch,placed,live,_⟩ := plan
   let final ← arch.relocate placed live
   need (target (layout final) final.start % arch.ialign == 0) "unaligned entry point"
   if Supported final then return final

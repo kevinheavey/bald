@@ -175,11 +175,11 @@ def shape (v : View) (p : InputPlan) : ResultOf InputPlan := do
     AArch64.checkBranches p.job p.rows
     if !p.arch.mayRelax then return order v p
     let (j,rows) ← AArch64.Relax.direct p.job p.rows (directPair v)
-    return order v ⟨p.arch,j,rows⟩
+    return order v {p with job := j, rows}
   need (p.arch.machine == 243) "unsupported audit machine"
   let edits ← RiscV.padding p.job p.rows (observedEdits v p)
   let placed ← RiscV.resize edits p.job
-  return order v ⟨p.arch,placed,p.rows.map (RiscV.moveFixup p.job edits)⟩
+  return order v {p with job := placed, rows := p.rows.map (RiscV.moveFixup p.job edits)}
 
 /-- Revisit widths when a newly discovered address exposes more code.
 Each nonterminal pass discovers a contribution. Always start edits in

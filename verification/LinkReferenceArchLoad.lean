@@ -37,7 +37,7 @@ theorem finished (ok : p.finish = .ok j) :
     p.arch.relocate p.job p.rows = .ok j ∧
     target (layout j) j.start % p.arch.ialign = 0 ∧ Supported j := by
   cases p with
-  | mk arch initial rows =>
+  | mk arch initial rows frames =>
     obtain ⟨final,relocated,more⟩ := bind_read ok
     obtain ⟨_,align,done⟩ := bind_read more
     split at done

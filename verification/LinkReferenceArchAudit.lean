@@ -85,10 +85,28 @@ private def withVeneers (arch : Backend) (j : Job) (rs : List Fixup) (l : Layout
     return {p with size,alignment := max p.alignment 8}
   return {j with parts}
 
+/-- The offset of the second CIE distinguishes grouped and interleaved
+FDEs. Build the alternative solely from the selected input records,
+then process every relocation and validate all of its bytes as usual. -/
+private def frameOrder (v : View) (p : InputPlan) : InputPlan := Id.run do
+  let first :: _ := p.frames | return p
+  if (Frame.formats p.frames).length < 2 then return p
+  let id := first.pc.owner
+  let some addr := v.known.lookup id | return p
+  let entries := Frame.sequential 0 [] p.frames
+  let some (start,f) := (Frame.headers entries).find?
+    (fun (a,fmt) => a != Frame.groupStart p.frames fmt) | return p
+  let some pos := mapRange v.loads v.file.size (addr+start) 20 | return p
+  if Relr.Store.read (bytes v.file) pos 20 != Frame.cie p.arch.machine f then return p
+  let parts := p.job.parts.map fun q => if q.block.id != id then q else
+    Frame.render p.arch.machine id q.block.object (Frame.endOffset p.frames) entries
+  let rows := p.rows.filter (·.owner != id) ++ Frame.adjustments id entries
+  return {p with job := {p.job with parts, source.blocks := parts.map Part.block},rows}
+
 def locate (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf (Job × List Fixup × Layout) := do
   need (Stripped.bounded b) "program table outside file"
   let v := View.mk b (segments b) (← seeds p b stripped)
-  let (shape,known) ← recover p v (p.job.parts.length+1)
+  let (shape,known) ← recover (frameOrder v p) v (p.job.parts.length+1)
   let j := gotFlags shape.job b known
   if stripped then
     let some bases := j.parts.mapM (Stripped.base v.loads known)
@@ -182,6 +200,6 @@ end Audit
 
 def audit (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf (Job × Layout) := do
   let (j,rs,l) ← Infer.locate p b stripped
-  return (← Audit.check ⟨p.arch,j,rs⟩ l b,l)
+  return (← Audit.check {p with job := j, rows := rs} l b,l)
 
 end LinkReference.Arch

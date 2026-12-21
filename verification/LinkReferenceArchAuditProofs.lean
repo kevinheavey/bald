@@ -33,7 +33,7 @@ variable {p : InputPlan} {b : ByteArray} {stripped : Bool} {j : Job} {l : Layout
 theorem accepted (ok : Arch.audit p b stripped = .ok (j,l)) :
     Accepts p.arch j l b ∧
     ∃ input rs, Infer.locate p b stripped = .ok (input,rs,l) ∧
-      materialize input rs (encode ⟨p.arch,input,rs⟩ l b) = .ok j := by
+      materialize input rs (encode {p with job := input, rows := rs} l b) = .ok j := by
   obtain ⟨⟨input,rs,k⟩,found,next⟩ := bind_read ok
   obtain ⟨out,pass,done⟩ := bind_read next
   cases done
@@ -42,7 +42,7 @@ theorem accepted (ok : Arch.audit p b stripped = .ok (j,l)) :
 
 theorem loaded (ok : Arch.audit p b stripped = .ok (j,l)) :
     ∃ input rs, Infer.locate p b stripped = .ok (input,rs,l) ∧
-      ∀ r ∈ rs, ∃ writes, encode ⟨p.arch,input,rs⟩ l b r = .ok writes ∧
+      ∀ r ∈ rs, ∃ writes, encode {p with job := input, rows := rs} l b r = .ok writes ∧
         ∀ s ∈ writes,
           let f := place l (oracle j.source.input) s
           mapRange (segments b) b.size f.place f.width = some f.file ∧
