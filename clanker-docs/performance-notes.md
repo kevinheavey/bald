@@ -2588,6 +2588,59 @@ Zed (1,547 → 1,550 ms), the final kernel (1,222 → 1,219 ms)
 or partial kernel (990 → 1,013 ms). Using full windows can raise
 peak RSS, by 106 MiB in that final kernel control.
 
+### Packing raw binary output in the completed ELF
+
+With `--oformat=binary`, the linker used to read the entire finished
+ELF back from the staging file (debug data included), assemble a second
+buffer, truncate the file and write the image back. Hand the mapping
+and file to the conversion after the last ELF edit and build ID. If
+the sorted load ranges are disjoint, move only left and fit inside
+the ELF, validate them all before copying within the mapping and
+zeroing gaps. Each destination then ends before every later source.
+Otherwise keep the same sorted copy order into a zeroed buffer. In
+both cases unmap before resizing. For the buffered path write over the
+populated file pages before trimming the tail. Preserve the public
+path-based writer and the diagnostic for unrepresentable LMA spans.
+
+Fresh cache-disabled links on this Ryzen, four order-balanced pairs
+except two for Zed, Bevy, Blender and Clang. Each application and
+kernel replay added `--oformat=binary` as a conversion workload.
+The four synthetic fixtures in the first rows have a 128 KiB + 1 byte
+data section after the listed payload and a distinct virtual address
+for that section. The 24 MiB fixture also has a 4,199-byte gap.
+All raw images were byte-identical across versions.
+
+| Binary output | Raw MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| 1 MiB text, 4 KiB gap | 1.1 | 6.5 → 4.4 | −34.3% | −15.2% |
+| 24 MiB loaded, 256 MiB debug | 24.1 | 266 → 121 | −54.1% | −54.9% |
+| 256 MiB loaded | 256.1 | 730 → 72 | −90.2% | −89.2% |
+| 16 MiB loaded, 100 MiB gap | 116.1 | 247 → 107 | −56.4% | −52.5% |
+| rustc-driver | 85.3 | 335 → 105 | −68.4% | −67.1% |
+| kernel, final | 36.7 | 1195 → 911 | −23.9% | −23.9% |
+| kernel, no retained relocations or compression | 36.7 | 794 → 619 | −21.8% | −21.5% |
+| Mold | 23.0 | 566 → 286 | −49.2% | −47.8% |
+| Zed | 485.3 | 2409 → 932 | −61.3% | −60.6% |
+| Blender | 264.3 | 3255 → 1668 | −48.8% | −47.5% |
+| Clang | 347.1 | 5525 → 2953 | −46.6% | −45.4% |
+| Bevy | 235.1 | 2524 → 1247 | −50.6% | −49.7% |
+| kernel, stripped | 36.7 | 230 → 131 | −42.8% | −42.6% |
+
+Nine rows cleared the 1% Holm-adjusted threshold on both clocks.
+Treat the 1 MiB fixture, Blender, Clang and Bevy as descriptive.
+The 256 MiB dense image took about one tenth of the previous link
+time. In separate two-order `--no-fork --stats` diagnostics, CPU time
+fell from 960 to 475 ms and peak RSS from 784 to 528 MiB. Tracing
+confirmed no readback and no second write for that case, the kernel,
+rustc-driver, Mold and Zed. The large gap and debug fixtures used
+one buffered write. The dense and gap cases also matched on tmpfs.
+
+The four scripted fixtures matched GNU ld and explicit expectations
+for the loaded bytes and zero fill. Also checked overlap and reversed
+load order, empty and changing output, build IDs, retained links and
+I/O failures. Both drivers agreed with the respective previous bytes
+at one and eight workers across six ELF targets.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

@@ -758,9 +758,10 @@ pub fn finish_link_expanded<'link>(
         layout_prepopulate.as_ref().is_some_and(LayoutPrepopulate::streaming_supported),
     );
     let retained_build_id = bald_par::Once::new();
+    let raw_image = bald_par::Once::new();
     let executable = !args.elf.output_kind.is_shared() || layout.synthetic.interp_phdr.is_some();
     let write = |par: &bald_par::Par| {
-        bald_elf_replan::write(
+        bald_elf_replan::write_retaining(
             par,
             output::WriteRequest {
                 report_errors: args.elf.linking.noinhibit_exec.then_some((diagnostics, opts.dynamic.text)),
@@ -789,6 +790,8 @@ pub fn finish_link_expanded<'link>(
                 teardown_after_release: !cfg!(target_os = "macos") && storage.is_one_shot() && !executable,
             },
             args.common.stats,
+            matches!(args.elf.optimization.oformat, Some(bald_args_elf_formats::RawFormat::Binary))
+                .then_some(&raw_image),
         )
     };
     let collect_pubs = |par: &bald_par::Par| {
@@ -817,7 +820,14 @@ pub fn finish_link_expanded<'link>(
     let (outsecs, placements) = (&layout.sections.outsecs, &layout.sections.placements);
     let output_name = args.common.output.to_string_lossy();
     match args.elf.optimization.oformat {
-        Some(bald_args_elf_formats::RawFormat::Binary) => bald_output_binary::write_binary_image(&staged, outsecs)?,
+        Some(bald_args_elf_formats::RawFormat::Binary) => {
+            let mut image = raw_image.into_inner().context("missing binary output mapping")?;
+            match bald_output_binary::pack(image.bytes_mut(), outsecs)? {
+                bald_output_binary::Image::Prefix(len) => image.truncate(len),
+                bald_output_binary::Image::Buffer(bytes) => image.replace(&bytes),
+            }
+            .with_context(|| format!("writing {}", staged.display()))?;
+        }
         Some(bald_args_elf_formats::RawFormat::Ihex) => {
             bald_output_records::write(&staged, None, &files, outsecs, placements, &layout.script.script_writes)?
         }

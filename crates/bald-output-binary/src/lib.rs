@@ -3,18 +3,83 @@ use bald_elf_types::SHF_ALLOC;
 use bald_error::implementation::integer_context as int_context;
 use bald_layout_merge_types::OutputSection;
 use std::path::Path;
+
+/// A load image that either fits at the front of the completed ELF or
+/// owns a separate buffer for a layout that cannot be packed in place.
+pub enum Image {
+    Prefix(usize),
+    Buffer(Vec<u8>),
+}
+
+fn loaded(o: &&OutputSection) -> bool {
+    o.flags & SHF_ALLOC != 0 && !o.is_nobits() && o.size > 0
+}
+
+fn ranges(outsecs: &[OutputSection]) -> Vec<(u64, u64, u64)> {
+    let mut parts: Vec<_> = outsecs.iter().filter(loaded).map(|o| (o.lma.get(), o.offset.get(), o.size)).collect();
+    parts.sort_unstable();
+    parts
+}
+
 /// `path` is where the ELF image is now: its working file while staged.
 pub fn write_binary_image(path: &Path, outsecs: &[OutputSection]) -> Result<()> {
-    let loaded = |o: &&OutputSection| o.flags & SHF_ALLOC != 0 && !o.is_nobits() && o.size > 0;
-    let mut parts: Vec<(u64, u64, u64)> =
-        outsecs.iter().filter(loaded).map(|o| (o.lma.get(), o.offset.get(), o.size)).collect();
+    let parts = ranges(outsecs);
     if parts.is_empty() {
         std::fs::write(path, [])?;
         return Ok(());
     }
-    parts.sort_unstable();
     let (base, image_len) = binary_image_span(&parts)?;
     let elf = std::fs::read(path).with_context(|| format!("re-reading {}", path.display()))?;
+    let image = assemble(&elf, outsecs, &parts, base, image_len)?;
+    std::fs::write(path, &image).with_context(|| format!("writing {}", path.display()))?;
+    Ok(())
+}
+
+/// Pack the loadable sections after the last edit to the ELF image,
+/// including its build ID. Never read a second copy of the file.
+pub fn pack(elf: &mut [u8], outsecs: &[OutputSection]) -> Result<Image> {
+    let parts = ranges(outsecs);
+    if parts.is_empty() {
+        return Ok(Image::Prefix(0));
+    }
+    let (base, len) = binary_image_span(&parts)?;
+    if compact(elf, &parts, base) {
+        Ok(Image::Prefix(len))
+    } else {
+        Ok(Image::Buffer(assemble(elf, outsecs, &parts, base, len)?))
+    }
+}
+
+/// The sorted ranges have a checked LMA span. If destinations are
+/// disjoint and move only left, each write (including its preceding
+/// gap) ends before every later source. Validate the entire sequence
+/// before moving anything, as the fallback needs the original bytes.
+fn compact(elf: &mut [u8], parts: &[(u64, u64, u64)], base: u64) -> bool {
+    let mut end = 0;
+    for &(lma, offset, size) in parts {
+        let at = lma - base;
+        if at < end || at > offset || offset.checked_add(size).is_none_or(|to| to > elf.len() as u64) {
+            return false;
+        }
+        end = at + size;
+    }
+    let mut cursor = 0;
+    for &(lma, offset, size) in parts {
+        let at = (lma - base) as usize;
+        elf[cursor..at].fill(0);
+        elf.copy_within(offset as usize..(offset + size) as usize, at);
+        cursor = at + size as usize;
+    }
+    true
+}
+
+fn assemble(
+    elf: &[u8],
+    outsecs: &[OutputSection],
+    parts: &[(u64, u64, u64)],
+    base: u64,
+    image_len: usize,
+) -> Result<Vec<u8>> {
     let mut image = Vec::new();
     if image.try_reserve_exact(image_len).is_err() {
         // Name the sections whose load addresses stretch the image (GNU ld
@@ -32,7 +97,7 @@ pub fn write_binary_image(path: &Path, outsecs: &[OutputSection]) -> Result<()> 
         );
     }
     image.resize(image_len, 0);
-    for (lma, offset, size) in parts {
+    for &(lma, offset, size) in parts {
         let from =
             usize::try_from(offset).map_err(|e| int_context(e, "raw image source offset exceeds address space"))?;
         let to = usize::try_from(offset.checked_add(size).context("raw image source range overflows")?)
@@ -45,8 +110,7 @@ pub fn write_binary_image(path: &Path, outsecs: &[OutputSection]) -> Result<()> 
         let destination = image.get_mut(at..image_end).context("raw image section extends past the image")?;
         destination.copy_from_slice(source);
     }
-    std::fs::write(path, &image).with_context(|| format!("writing {}", path.display()))?;
-    Ok(())
+    Ok(image)
 }
 
 /// Overall LMA span of a sorted, non-empty raw-image section list.
@@ -57,4 +121,27 @@ pub fn binary_image_span(parts: &[(u64, u64, u64)]) -> Result<(u64, usize)> {
     })?;
     let len = usize::try_from(end - base).map_err(|e| int_context(e, "raw binary image exceeds address space"))?;
     Ok((base, len))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{binary_image_span, compact};
+
+    #[test]
+    fn left_moves_preserve_overlapping_sources_and_clear_gaps() {
+        let mut elf = *b"abcdefghijABCDEFGHIJ";
+        let parts = [(0x10, 2, 7), (0x19, 10, 5), (0x1e, 16, 2)];
+        let (base, len) = binary_image_span(&parts).unwrap();
+        assert!(compact(&mut elf, &parts, base));
+        assert_eq!(&elf[..len], b"cdefghi\0\0ABCDEGH");
+    }
+
+    #[test]
+    fn a_late_conflict_or_invalid_source_leaves_every_byte_intact() {
+        for last in [(3, 6, 2), (6, 2, 2), (6, 9, 2), (6, u64::MAX, 2)] {
+            let mut elf = *b"0123456789";
+            assert!(!compact(&mut elf, &[(0, 1, 4), last], 0));
+            assert_eq!(elf, *b"0123456789");
+        }
+    }
 }

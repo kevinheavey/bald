@@ -536,13 +536,24 @@ pub fn write_reusing(
     request: WriteRequest<'_, '_>,
     reuse: Option<&bald_elf_reuse::Reuse>,
 ) -> bald_error_core::Result<Option<bald_output_unmap::PendingUnmap>> {
-    write_inner(par, request, reuse).with_kind(ErrorKind::InternalInvariant)
+    write_retaining(par, request, reuse, None)
+}
+
+/// Keep the completed mapping alive for a requested output conversion.
+pub fn write_retaining(
+    par: &bald_par::Par,
+    request: WriteRequest<'_, '_>,
+    reuse: Option<&bald_elf_reuse::Reuse>,
+    image: Option<&bald_par::Once<bald_output_unmap::FinishedImage>>,
+) -> bald_error_core::Result<Option<bald_output_unmap::PendingUnmap>> {
+    write_inner(par, request, reuse, image).with_kind(ErrorKind::InternalInvariant)
 }
 
 fn write_inner(
     par: &bald_par::Par,
     request: WriteRequest<'_, '_>,
     reuse: Option<&bald_elf_reuse::Reuse>,
+    image: Option<&bald_par::Once<bald_output_unmap::FinishedImage>>,
 ) -> Result<Option<bald_output_unmap::PendingUnmap>> {
     let WriteRequest {
         report_errors,
@@ -915,6 +926,12 @@ fn write_inner(
     );
 
     bald_relink_lazy_capture::capture(cache, files, layout, out, final_bytes && !tail_follows);
+
+    if let Some(image) = image {
+        let finished = bald_output_unmap::FinishedImage { file, map, len: total_size as usize };
+        image.set(finished).map_err(|_| anyhow::anyhow!("output mapping already retained"))?;
+        return Ok(None);
+    }
 
     // No msync: coherent page-cache bytes are written back by the kernel;
     // an explicit flush would serialize I/O for no correctness benefit.
