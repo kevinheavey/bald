@@ -67,7 +67,7 @@ theorem revision_agrees {j : Job} {b : ByteArray} (built : build j = some b)
   split at d
   · exact False.elim (d.2.elim (fun bad => bad cert.resolved)
       (fun bad => by rw [show rebuild rev.source rev.fallback rev.fullSize = some ref from full] at bad
-                     contradiction))
+                     nomatch bad))
   · rename_i route
     exact ⟨by rw [route]; decide,d.2.1,agree cert d.1⟩
   · rename_i route

@@ -45,6 +45,35 @@ Across 13,471 links on identical inputs the only byte changes were
 file offsets, padding and build IDs. The module checks also compared
 allocated contents, symbols and 21,394,333 relocations against GNU ld.
 
+### Initialized ELF relocation tables (Ryzen 9 7950X3D, 2026-12-21)
+
+With `--emit-relocs`, 64 objects of 8,192 data relocations each leave
+a 12 MiB table. Zeroing it on the caller before parallel writes caused
+over 3,000 minor page faults on that thread in a separate profile.
+At 24, 48 and 96 MiB the zeroing step caused at most 25 faults. Large
+mimalloc allocations can use fresh zero pages.
+
+Compared release builds on `b6b18378cf` with the other changes in
+PR #68 held constant. Used the uninitialized writer as the control,
+four workers on CPUs 2–5, fresh ext4 outputs, no fork and no cache.
+After two warmups per build, balanced ABBA and BAAB blocks gave the
+following wall times. Changes are geometric means with individual 95%
+Student intervals on paired log ratios. Every output matched.
+
+| Initialization | Blocks | Wall time change |
+| --- | ---: | ---: |
+| One zeroed allocation | 96 | +26.82% [+25.11%, +28.56%] |
+| Same, binary paths exchanged | 64 | +24.63% [+22.42%, +26.87%] |
+| Parallel initialization prototype | 32 | +0.49% [−1.93%, +2.97%] |
+
+Keep one typed allocation. On 64-bit Linux with glibc and multiple
+workers, reserve it fallibly and initialize in parallel from 256 KiB
+up to the 16 MiB large-object limit. The prototype ran the parallel
+pass below 32 MiB. The final limit avoids that work for larger tables.
+Small tables do not justify another parallel pass. The complete revised
+change in the standalone ELF linker on `948d3e4394` measured +0.86%
+[−1.38%, +3.14%] over 48 blocks on the same input.
+
 ### Retaining relocations from many ELF objects (i9-14900K, 2026-12-21)
 
 Clang debug with `--emit-relocs` kept 210,308,981 records. In four
@@ -61,9 +90,11 @@ stay. For rebuilt unwind records check the previous record and its
 successor before repeating a binary search. Offsets may go backwards.
 
 Count surviving records per file after placement, then fill disjoint
-slices of the final tables in file order. Check every slice is filled
-before assuming initialization. Zeroing these buffers first cost 35 ms
-on Mold debug and 26 ms on Clang release in a separate experiment.
+slices of the final tables in file order. The original implementation
+checked each slice before assuming initialization. Zeroing these buffers
+first cost 35 ms on Mold debug and 26 ms on Clang release in a separate
+experiment. The initialized writer above keeps the short-write checks
+and parallelizes initialization for intermediate sizes.
 
 These were warm-input links on Linux ext4 with a fresh output and an
 empty private cache. Both plain release binaries used `cc4c9c4ec1`.
@@ -2199,6 +2230,1074 @@ past the 64 MiB limit of the first probe. Its 48 relinks took
 Treat these totals as descriptive. They exclude the starting link and
 include recording the cache on the first relink.
 
+### Computing the ELF debuglink CRC (Ryzen 9 7950X3D, 2026-12-21)
+
+With `--separate-debug-file`, compute the CRC of large borrowed pieces
+using the link's workers. Each right branch starts from an empty CRC.
+Combining with the left prefix in order includes all earlier pieces
+exactly once. Keep the serial path for pieces up to 1 MiB, a single
+worker and the standalone split API.
+
+Whole links against `58cbe83fcb`, warm ext4, caching off, automatic
+workers unless shown. Four pairs, two each for Clang and two-worker
+controls. Both output files matched byte for byte.
+
+| Split file | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| Mold | 460 → 417 | −10.0% | −9.5% |
+| rustc-driver | 159 → 154 | −2.9% | −3.0% |
+| Bevy | 2127 → 2043 | −4.5% | −3.7% |
+| Zed | 1530 → 1475 | −3.3% | −3.9% |
+| Clang | 4189 → 3984 | −4.9% | −4.8% |
+| kernel, final | 1209 → 1183 | −1.9% | −3.9% |
+| kernel, partial | 971 → 1004 | +1.0% | +1.4% |
+| Mold, two workers | 934 → 920 | −1.6% | −1.7% |
+| Zed, two workers | 3749 → 3689 | −1.6% | −1.6% |
+| kernel, partial, two workers | 2684 → 2658 | −1.0% | −0.9% |
+
+Only Mold with automatic workers cleared a 1% margin on both clocks
+after Holm correction across these ten comparisons. The paired change
+uses the geometric mean of the per-pair ratios.
+
+In two additional runs per arm with stats and no fork, mean split
+time fell from 303 to 265 ms for Mold, 826 to 731 ms for Zed and
+1990 to 1809 ms for Clang. Total CPU changed by +4%, −2% and +3%
+respectively. The partial kernel was a poor case, with split time
+406 → 445 ms and 11% more CPU in those runs. Peak RSS stayed within
+11 MiB in all four cases.
+
+Limiting each piece to eight readers in a separate experiment gave
+Mold a 6.9% gain, Zed 1.6% and Clang 4.4%. This lowered the extra CPU
+in the partial kernel diagnostic to 4% but raised Clang's to 7%. Leave
+the split depth up to the size of the piece and the existing worker
+pool. The eight-writer limit on the subsequent file copy is unchanged.
+
+## ELF linker maps on a Ryzen 9 7950X3D (2026-12-21)
+
+### Rendering directly after the archive report
+
+For a final or partial link, append the map to the buffer containing
+the archive member report. Append any cross-reference table last.
+The old concatenation copied the entire map even when neither of the
+other two reports was present.
+
+Whole-link times against `d9f23e8ba0` with `-Map`, warm ext4, caching
+off and automatic workers. The map and ELF file were byte-identical
+in each comparison. Four order-balanced pairs, two each for Chrome
+and Zed. The applications use the LLD map format unless marked GNU.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 233 | 900 → 852 | −5.0% | −4.9% |
+| rustc-driver, no demangling | 235 | 639 → 575 | −10.0% | −8.8% |
+| rustc-driver, GNU | 212 | 1089 → 991 | −9.1% | −8.9% |
+| Mold | 68 | 549 → 518 | −5.7% | −5.6% |
+| Mold with `--cref` | 112 | 848 → 857 | +0.8% | +0.6% |
+| Mold, GNU | 59 | 560 → 507 | −9.6% | −9.3% |
+| Blender release | 152 | 1028 → 954 | −7.3% | −7.4% |
+| Zed | 1837 | 7999 → 7316 | −8.5% | −8.4% |
+| Zed, GNU | 1714 | 10045 → 8793 | −12.5% | −12.4% |
+| Chrome release x86-64 | 732 | 5122 → 4710 | −8.0% | −7.8% |
+| kernel, partial, GNU | 13 | 615 → 583 | −5.1% | −4.7% |
+
+Blender, Mold without other flags, rustc-driver without demangling,
+GNU rustc-driver and GNU Zed cleared a 1% improvement on both clocks
+after Holm correction across the 11 comparisons. The other results
+are descriptive.
+
+Two more links per arm with stats and no fork put mean peak RSS at
+10,201 → 9,744 MiB on Zed, 11,481 → 10,622 MiB on GNU Zed and
+6,673 → 6,569 MiB on Chrome. Zed's phase containing the report
+incurred about 490,000 fewer minor faults with LLD formatting and
+670,000 fewer with GNU formatting. Whole-link CPU time fell by
+1% and 5% respectively.
+
+### Locating input contributions in LLD maps
+
+Give each placement a row number, using zero for inputs omitted from
+the map. Reuse that row's location for local values. Gather only
+folded sections for the additional address lookup. A reverse merge
+uses the last nonempty contribution with matching section and offset,
+preserving the old choice for equal addresses. Folded globals still
+appear under that row and the folded locals stay out of the map.
+
+Same protocol as above against `e589741414`, with the LLD driver for
+the partial link as well. Four pairs, two each for Chrome and Zed.
+All ELF and map bytes matched.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 233 | 859 → 843 | −1.9% | −1.9% |
+| rustc-driver, no demangling | 235 | 581 → 557 | −3.4% | −1.8% |
+| Mold | 68 | 520 → 518 | −0.8% | −0.9% |
+| Blender release | 152 | 946 → 958 | +1.1% | +1.4% |
+| Zed | 1837 | 7223 → 7014 | −2.9% | −2.9% |
+| Chrome release x86-64 | 732 | 4759 → 4654 | −2.2% | −2.4% |
+| kernel, partial, LLD | 23 | 662 → 643 | −2.7% | −2.4% |
+
+Only Zed's completion time cleared the 1% margin after Holm correction
+over the seven comparisons. Treat the whole-link estimates as
+descriptive.
+
+Two more no-fork runs with stats in opposite orders showed lower mean
+peak RSS for Zed (9,744 → 9,550 MiB) and Chrome (6,584 → 6,464 MiB).
+Total CPU changed by +1.4% and −1.8% respectively. Synthetic maps with
+up to 65,540 functions matched with and without folding and with
+one and eight workers.
+
+### Sorting and formatting large LLD maps with the existing pool
+
+Sort the contribution and symbol lists in parallel from 16,384
+entries, keeping equal-valued symbol rows stable. For an output
+section containing at least 2,048 input contributions, format groups
+of 1,024 at a time. Each group locates its own symbol range. Assemble
+the chunks in order every 65,536 inputs to limit temporary storage.
+Keep headers, synthetic symbols, thunks and script assignments in
+their original positions.
+
+Compare against `615f06eb62` with the previous seven cases and the same
+pair counts. All map and ELF bytes matched.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 233 | 836 → 538 | −35.1% | −35.4% |
+| rustc-driver, no demangling | 235 | 555 → 505 | −9.4% | −11.6% |
+| Mold | 68 | 515 → 335 | −34.9% | −33.7% |
+| Blender release | 152 | 947 → 521 | −45.1% | −44.0% |
+| Zed | 1837 | 7047 → 4296 | −39.0% | −38.8% |
+| Chrome release x86-64 | 732 | 4729 → 2748 | −41.9% | −41.5% |
+| kernel, partial, LLD | 23 | 656 → 618 | −5.5% | −4.7% |
+
+Both rustc-driver cases, Mold, Blender and Zed cleared a 1% improvement
+on both clocks after Holm correction across these seven cases.
+
+The extra work is visible in two more runs per arm with stats and no
+fork. Whole-link CPU time rose by 15% for rustc-driver, 7% for Mold,
+12% for Zed and 11% for Chrome. Mean peak RSS changed by +93, −6,
++177 and +171 MiB respectively. Parallel work only runs when a map is
+requested and the link has multiple workers.
+
+### Formatting GNU maps in parallel
+
+Reuse the LLD formatter's ordered batching for large output sections
+in GNU maps. Each chunk starts at the first matching input in that
+output's sorted symbol list. Unplaced symbols still follow the
+contributions. Sort large lists in the worker pool as well.
+
+Against `75cccc600d`, otherwise the same setup, four pairs except two
+for Zed. The ELF and the map matched in all cases.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver, GNU | 212 | 984 → 617 | −37.4% | −36.7% |
+| Mold, GNU | 59 | 511 → 348 | −31.8% | −30.3% |
+| Blender release, GNU | 82 | 877 → 611 | −30.3% | −29.5% |
+| Zed, GNU | 1714 | 9069 → 5410 | −40.3% | −40.3% |
+| kernel, partial, GNU | 13 | 609 → 602 | −3.0% | −3.0% |
+| kernel, final, GNU | 6 | 830 → 818 | −0.0% | +0.0% |
+
+The rustc-driver, Mold and Blender links cleared a 1% improvement on both
+clocks after Holm correction across these six cases. Zed's two pairs
+are descriptive. The two small kernel maps showed no clear change.
+
+Two more no-fork runs with stats in opposite orders showed the cost
+of the extra workers. Mean peak RSS rose by 88 MiB for rustc-driver,
+79 MiB for Mold and 156 MiB for Zed. Whole-link CPU time rose by
+11%, 7% and 9% respectively.
+
+### Writing large maps on ext4
+
+Use the separate debug file writer for link maps. A fresh staging file
+on ext4, at least 16 MiB of data and at least two workers qualify for
+parallel copying into 128 MiB windows. Keep the same sequential writer
+for smaller maps, stdout, other filesystems and failed preallocation
+or mapping.
+
+Compared to the preceding GNU map change on the same host, four
+pairs except two each for Zed and Chrome. All programs and maps were
+byte-identical across versions.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 233 | 526 → 455 | −14.0% | −13.2% |
+| rustc-driver, GNU | 212 | 626 → 538 | −13.8% | −9.4% |
+| Mold | 68 | 335 → 307 | −8.0% | −7.5% |
+| Mold with `--cref` | 112 | 664 → 625 | −6.1% | −6.0% |
+| Mold, GNU | 59 | 351 → 333 | −5.9% | −5.5% |
+| Blender release | 152 | 509 → 458 | −11.1% | −10.8% |
+| Zed | 1837 | 4244 → 3703 | −12.7% | −12.7% |
+| Zed, GNU | 1714 | 5444 → 4938 | −9.3% | −9.2% |
+| Chrome release x86-64 | 732 | 2753 → 2535 | −7.9% | −7.5% |
+| kernel, partial, GNU | 13 | 598 → 598 | +0.3% | +0.3% |
+
+Both rustc-driver links and the LLD Mold link without `--cref` cleared
+a 1% improvement on both clocks after Holm correction across these
+ten cases. The partial kernel map stayed on the sequential path.
+In two no-fork diagnostic runs per version, mean CPU time rose by 7%
+for rustc-driver, 2% for Mold, 10% for Zed and 3% for Chrome. Mean
+peak RSS rose by 134 and 75 MiB on the first two links and changed
+by less than 20 MiB on the other two.
+
+An injected failure mapping the second window of a 143,425,985-byte
+map still produced the complete original bytes via the sequential
+fallback. Checked failed preallocation, tmpfs, one worker and the
+equivalent mid-write fallback on a separate debug file as well.
+
+### Listing ELF cross references in LLD order
+
+With `--cref`, the LLD formatter used to walk the list of previous
+mentions again for each object naming a symbol. Build one row per
+symbol in first-mention order, choose the definition while collecting
+the row, then record the latest row number by displayed filename.
+This preserves the original winner and first-use order even if
+multiple paths have the same displayed spelling. Tracing no longer
+builds an extra GNU table for an LLD report.
+
+Compared with the preceding map writer using `-Map` and `--cref`.
+The object counts below are a separate x86-64 scaling test. Each
+input path is a hard link to one object with 64 undefined symbols,
+followed by a single object defining all 64. Four pairs through
+1,024 objects and for rustc-driver, Mold and Blender. Two pairs for
+the larger cases. Programs and reports matched byte for byte.
+
+| Map with `--cref` | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 265 | 624 → 570 | −8.0% | −7.6% |
+| Mold | 112 | 623 → 615 | −4.0% | −4.0% |
+| Blender release | 248 | 1110 → 980 | −12.0% | −11.8% |
+| Zed | 3093 | 12516 → 10576 | −15.5% | −15.5% |
+| 1,024 objects | 4 | 89 → 13 | −85.4% | −77.1% |
+| 2,048 objects | 8 | 314 → 23 | −92.8% | −90.2% |
+| 4,096 objects | 15 | 1191 → 41 | −96.5% | −95.8% |
+| 8,192 objects | 31 | 4632 → 81 | −98.3% | −98.1% |
+
+The 1,024-, 4,096- and 8,192-object cases, rustc-driver and Blender
+cleared a 1% improvement on both clocks after Holm correction across
+the eight cases. Mold and Zed are inconclusive. The 4,096-object
+no-fork diagnostic runs used 135 ms of CPU time on average, down
+from 1,210 ms.
+In the same two-run check for Zed, peak RSS fell by 968 MiB
+and CPU time by 7%.
+
+### Collecting ELF cross references in GNU order
+
+For GNU `--cref`, use the same file IDs as in LLD mode, retaining the
+GNU rule to collapse only adjacent duplicates on each side of the
+definition/reference split. Borrow the original names except for
+synthesized aliases, record the winner with its uses and sort the
+finished table by raw symbol bytes before demangling.
+
+The same workloads with GNU maps, against the LLD-only change. Four
+pairs for rustc-driver, Mold, Blender and 1,024 objects. Two pairs for
+the other three. All programs and maps were byte-identical.
+
+| Map with `--cref` | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver, GNU | 340 | 1341 → 1189 | −11.0% | −11.3% |
+| Mold, GNU | 106 | 673 → 649 | −4.0% | −4.0% |
+| Blender release, GNU | 192 | 1367 → 1189 | −13.3% | −13.1% |
+| Zed, GNU | 3167 | 15446 → 13753 | −11.0% | −11.2% |
+| 1,024 objects, GNU | 4 | 17 → 13 | −21.0% | −14.5% |
+| 2,048 objects, GNU | 8 | 30 → 22 | −23.8% | −17.6% |
+| 4,096 objects, GNU | 15 | 55 → 42 | −24.4% | −20.9% |
+
+The 1,024-object, Blender and rustc-driver links cleared a 1%
+improvement on both clocks after Holm correction across seven cases.
+The other changes are descriptive.
+In two no-fork diagnostic runs per version, Zed's mean peak RSS
+fell from 15,158 to 13,369 MiB while CPU time fell by 1%. Mold
+used 25 MiB less memory with 1% more CPU time.
+
+### Preparing cross-reference names in batches
+
+Formatting the names for `--cref` was still largely serial. With at
+least 2,048 rows, demangling enabled and multiple workers, prepare
+the labels of up to 16,384 rows at a time in the link pool. Keep
+the driver-specific order in the final pass. LLD still filters out
+local names and looks up missing definitions before demangling.
+
+Same setup as the GNU table change. Four pairs except two for each
+Zed case. Programs and maps matched byte for byte.
+
+| Map with `--cref` | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver, GNU | 340 | 1187 → 979 | −17.4% | −17.1% |
+| rustc-driver | 265 | 569 → 556 | −2.1% | −2.1% |
+| Mold, GNU | 106 | 636 → 502 | −21.4% | −20.7% |
+| Mold | 112 | 599 → 471 | −21.3% | −20.6% |
+| Blender release, GNU | 192 | 1171 → 961 | −18.7% | −18.4% |
+| Blender release | 248 | 975 → 769 | −21.0% | −20.6% |
+| Zed, GNU | 3167 | 13700 → 10945 | −20.1% | −20.0% |
+| Zed | 3093 | 10590 → 8169 | −22.9% | −22.7% |
+| 4,096 objects | 15 | 42 → 41 | −2.9% | −1.8% |
+
+Both Mold and Blender drivers and GNU rustc-driver cleared a 1%
+improvement on both clocks after Holm correction across these nine
+cases. The Zed results are descriptive. Neither the 4,096-object case
+with simple names nor LLD rustc-driver showed a clear change.
+Two additional no-fork diagnostic runs showed increased memory
+and CPU use. GNU Mold's mean peak RSS rose by 162 MiB and CPU time
+by 8%. For LLD Zed the increases were 553 MiB and 5%. LLD
+rustc-driver used 21 MiB less memory with little CPU change.
+
+### Keeping the cross-reference table separate until writing
+
+The link already owns both the map and its cross reference. Send
+both pieces to the map writer, or to stdout under the same lock,
+without first appending the second buffer to the first.
+
+Against the preceding batched demangling change. Four pairs except
+two for Zed. All programs and maps were byte-identical.
+
+| Map with `--cref` | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver, GNU | 340 | 987 → 800 | −19.0% | −18.5% |
+| rustc-driver | 265 | 556 → 542 | −2.2% | −1.8% |
+| Mold, GNU | 106 | 507 → 447 | −11.8% | −11.2% |
+| Mold | 112 | 466 → 412 | −11.3% | −11.1% |
+| Blender release, GNU | 192 | 966 → 855 | −12.5% | −11.9% |
+| Blender release | 248 | 776 → 637 | −18.4% | −18.0% |
+| Zed, GNU | 3167 | 11081 → 9226 | −16.7% | −16.7% |
+| Zed | 3093 | 8315 → 6645 | −20.1% | −20.0% |
+
+Mold and Blender with either driver and GNU rustc-driver cleared
+a 1% improvement on both clocks after Holm correction across these
+eight cases. The two-pair Zed results are descriptive. The smaller
+LLD rustc-driver table showed little change.
+In two no-fork diagnostic runs per version, mean peak RSS fell by
+1,229 MiB on LLD Zed, 109 MiB on GNU Mold and 34 MiB on LLD
+rustc-driver. CPU time fell by 7% on Zed and changed by less
+than 2% on the other two.
+
+### Keeping parallel map batches until the write
+
+A parallel map had all its rows formatted in order, then one worker
+copied every batch into a contiguous vector. Keep those buffers and
+the serial pieces between them in order. Append the cross reference
+by borrowing it. The public single-buffer rendering and dispatch paths
+are still available. A failed file write still stops before stdout.
+
+For the ext4 staging path, split the byte stream into 128 MiB windows
+independent of fragment boundaries. Look up the first piece per worker
+by cumulative offset and copy the requested range across subsequent
+pieces. This keeps at most eight writers per window even with thousands
+of short pieces. Sequential destinations walk the same list. This
+also affects the separate debug file writer.
+
+Compared with the preceding cross reference change on this Ryzen,
+four order-balanced pairs except two each for Chrome and Zed. The
+program and map bytes matched for every timed link.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 233 | 435 → 238 | −45.2% | −43.6% |
+| rustc-driver, GNU | 212 | 529 → 305 | −42.5% | −42.2% |
+| Mold | 68 | 304 → 253 | −16.7% | −15.8% |
+| Mold with `--cref` | 112 | 415 → 370 | −8.9% | −8.7% |
+| Mold, GNU | 59 | 333 → 269 | −19.4% | −18.4% |
+| Blender release | 152 | 447 → 357 | −20.3% | −19.9% |
+| Zed | 1837 | 3743 → 2141 | −42.8% | −41.7% |
+| Zed, GNU | 1714 | 5005 → 3476 | −30.5% | −29.6% |
+| Chrome release x86-64 | 732 | 2563 → 2073 | −19.1% | −19.4% |
+| kernel, partial, GNU | 13 | 588 → 588 | −0.1% | −0.1% |
+
+Both clocks cleared the 1% threshold after Holm correction for both
+rustc-driver and both plain Mold maps and for Blender. Treat the other
+rows as descriptive. In the separate two-order `--no-fork --stats`
+runs for LLD maps, peak RSS fell by 235 MiB on rustc-driver and
+1,079 MiB on Zed. CPU time fell by 7% and 4% respectively. The 13 MiB
+partial-link map did not change detectably.
+
+Forced allocation failures and a failed second mmap after a complete
+128 MiB window reproduced the original map and debug file bytes with
+sequential writes. Also compared tmpfs, single-thread links, both ELF
+drivers and map sinks, duplicate symbols and cross references.
+
+Two-order separate debug file controls with the same diagnostics
+showed little change in elapsed time for Mold (424 → 425 ms),
+Zed (1,547 → 1,550 ms), the final kernel (1,222 → 1,219 ms)
+or partial kernel (990 → 1,013 ms). Using full windows can raise
+peak RSS, by 106 MiB in that final kernel control.
+
+### Packing raw binary output in the completed ELF
+
+With `--oformat=binary`, the linker used to read the entire finished
+ELF back from the staging file (debug data included), assemble a second
+buffer, truncate the file and write the image back. Hand the mapping
+and file to the conversion after the last ELF edit and build ID. If
+the sorted load ranges are disjoint, move only left and fit inside
+the ELF, validate them all before copying within the mapping and
+zeroing gaps. Each destination then ends before every later source.
+Otherwise keep the same sorted copy order into a zeroed buffer. In
+both cases unmap before resizing. For the buffered path write over the
+populated file pages before trimming the tail. Preserve the public
+path-based writer and the diagnostic for unrepresentable LMA spans.
+
+Fresh cache-disabled links on this Ryzen, four order-balanced pairs
+except two for Zed, Bevy, Blender and Clang. Each application and
+kernel replay added `--oformat=binary` as a conversion workload.
+The four synthetic fixtures in the first rows have a 128 KiB + 1 byte
+data section after the listed payload and a distinct virtual address
+for that section. The 24 MiB fixture also has a 4,199-byte gap.
+All raw images were byte-identical across versions.
+
+| Binary output | Raw MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| 1 MiB text, 4 KiB gap | 1.1 | 6.5 → 4.4 | −34.3% | −15.2% |
+| 24 MiB loaded, 256 MiB debug | 24.1 | 266 → 121 | −54.1% | −54.9% |
+| 256 MiB loaded | 256.1 | 730 → 72 | −90.2% | −89.2% |
+| 16 MiB loaded, 100 MiB gap | 116.1 | 247 → 107 | −56.4% | −52.5% |
+| rustc-driver | 85.3 | 335 → 105 | −68.4% | −67.1% |
+| kernel, final | 36.7 | 1195 → 911 | −23.9% | −23.9% |
+| kernel, no retained relocations or compression | 36.7 | 794 → 619 | −21.8% | −21.5% |
+| Mold | 23.0 | 566 → 286 | −49.2% | −47.8% |
+| Zed | 485.3 | 2409 → 932 | −61.3% | −60.6% |
+| Blender | 264.3 | 3255 → 1668 | −48.8% | −47.5% |
+| Clang | 347.1 | 5525 → 2953 | −46.6% | −45.4% |
+| Bevy | 235.1 | 2524 → 1247 | −50.6% | −49.7% |
+| kernel, stripped | 36.7 | 230 → 131 | −42.8% | −42.6% |
+
+Nine rows cleared the 1% Holm-adjusted threshold on both clocks.
+Treat the 1 MiB fixture, Blender, Clang and Bevy as descriptive.
+The 256 MiB dense image took about one tenth of the previous link
+time. In separate two-order `--no-fork --stats` diagnostics, CPU time
+fell from 960 to 475 ms and peak RSS from 784 to 528 MiB. Tracing
+confirmed no readback and no second write for that case, the kernel,
+rustc-driver, Mold and Zed. The large gap and debug fixtures used
+one buffered write. The dense and gap cases also matched on tmpfs.
+
+The four scripted fixtures matched GNU ld and explicit expectations
+for the loaded bytes and zero fill. Also checked overlap and reversed
+load order, empty and changing output, build IDs, retained links and
+I/O failures. Both drivers agreed with the respective previous bytes
+at one and eight workers across six ELF targets.
+
+### ELF re-placement and renamed Rust callers
+
+Replaying rust-analyzer through edit 9 (`91f2c17c5`) exposed two
+different outputs from the same linker. Depending on the first parent
+recorded by parallel section GC, the incremental link could replace all
+111 bytes of `TypeLocation::complete_dyn` with traps and leave a call
+pointing to the gap. A full link kept the function. The usual parse and
+highlight checks passed for both images. Comparing output bytes caught
+the problem.
+
+The call was in an unchanged member of a rebuilt rlib. Rebuilding had
+changed the seven-character rustc session component. When the old
+parent chain crossed an edited object, looking up callers by exact
+member name failed. The reverse search reported no live caller and a
+placement retry dropped the definition. Recover the bytes by the same
+codegen unit identity used to compare members, requiring a unique match.
+A missing object, ambiguous match or exhausted search now makes the
+linker decline re-placement before dropping names. The bounded search
+still permits 256 distinct sections.
+
+Two x86-64 executable tests in `elf_replace_gc_survivors.rs` exercise
+the surviving call. On both `c26580ad43` and `a1d4bfb670` the renamed
+member and the over-budget chain hit SIGTRAP. With the fix the rename
+still re-places, the over-budget chain takes a full link and both return
+the same status as fresh images. An instrumented replay also recovered
+the rust-analyzer caller through a broken parent chain.
+
+### Reading rebuilt archives once during bulk renames
+
+The streaming repair path hashes ordinary file bytes. It rejects a
+leading `!<` because archive digests need the mapped member boundaries.
+During bulk renames it still read every byte of same-size archives below
+64 MiB before that rejection. Share the repair check used by the other
+inspection paths. A recorded regular or thin ELF archive goes directly
+to the existing content checks. An unrecognized input still has the
+streaming magic check.
+
+Replayed 44 consecutive rust-analyzer edits and 24 Ruff edits on the
+7950X3D twice in opposite orders, starting each pass with a fresh cache.
+These are warm-input links with `--stats` and the normal fork. Disabled
+timing-based refusal spacing in both arms to keep placement decisions
+comparable. Timings exclude the initial build. Every pair had identical
+output bytes and each executable passed the corresponding full build's
+fixture. The timed prototype added the same archive guard to the bulk
+loop. The final implementation shares the repair helper.
+
+| Two passes | Input proof | Foreground | Through completion |
+|---|---:|---:|---:|
+| rust-analyzer | 1408 → 1195 ms | 12950 → 12606 ms | 17085 → 16714 ms |
+| Ruff | 256 → 263 ms | 1399 → 1401 ms | 2469 → 2448 ms |
+
+Rust-analyzer's 40 re-placements saved 16.6% in the proof and 2.7% in
+foreground time. Ruff was flat overall. These are descriptive totals
+over related edits. Individual steps can share the same rebuilt input.
+
+On the final code, separate syscall traces of edits 2, 7, 9, 17 and
+20 followed the 50 rebuilt same-size archives below the streaming
+ceiling. The 72 file mappings remained. The 3192 additional reads
+totalling 779 MiB disappeared. This counts bytes read through the
+page cache, without implying any disk traffic. The replay through
+edit 20 retained identical output and fixture results.
+
+### Hashing rebuilt archives on the link pool
+
+The candidate inspection already has permission to run other link work.
+It was creating a separate set of threads per large archive, with more
+threads for a member of at least 64 MiB. Use the existing pool for both
+levels when running on it. Write each result to its own member or piece
+slot and fold in input order. The digest, including all inter-member
+bytes and the final padding, stays the same. Early probes stay off the
+global pool. Callers without a `Par` keep independent threads because
+yielding to link work while holding a lock can deadlock.
+
+On the same 7950X3D replay, two passes in opposite orders over 44
+rust-analyzer and 24 Ruff edits gave identical binaries and fixture
+results. The timed prototype still held the offsets and digests in
+separate arrays. The final implementation fills the member records
+directly. The main effect was less thread creation.
+
+| Two passes | Input proof | Foreground | Through completion |
+|---|---:|---:|---:|
+| rust-analyzer | 1210 → 1163 ms | 12762 → 12670 ms | 16957 → 16762 ms |
+| Ruff | 254 → 251 ms | 1410 → 1400 ms | 2471 → 2456 ms |
+
+Rust-analyzer's proof used 3.8% less CPU and took 4.6% fewer page
+faults. Treat the roughly 1% overall timing differences as descriptive.
+In separate `--no-fork` syscall traces, rust-analyzer edit 7 created
+105 → 3 threads with `BALD_THREADS=1` and 111 → 9 with
+`BALD_THREADS=4`. These counts include the entire process lifetime,
+including successive pools and helper threads.
+
+### Repeated symbol queries during ELF re-placement
+
+Rust-analyzer's output has about 359,000 symbols. Several proofs query
+different batches of names in one re-placement. The previous scan
+repeatedly measured names that shared their first eight bytes with a
+query. A long common prefix is typical in Rust. Keep a 16-bit tag per
+output symbol for this attempt, computed once on demand. Zero excludes
+unreadable and ineligible symbols. Every tag match still needs exact name
+equality. The table is private to the output, including in overlapping
+queries. No tag is saved to a subsequent link.
+
+A disappearing hidden view can also require the names of plain local
+definitions. Find the matching names on the pool from 65,536 symbols,
+then apply the existing checks in symbol order. Once every hidden
+reference has been accounted for, stop looking for more among the
+visible global definitions.
+
+Two opposite-order passes over the same edit histories on the 7950X3D,
+warm inputs and timing-based refusal spacing disabled, compared both
+changes with the worker change above. Binaries matched throughout and
+each program passed the full build's fixture.
+
+| Two passes | Successful re-placements, foreground | All edits, foreground | All edits through completion |
+|---|---:|---:|---:|
+| rust-analyzer | 3752 → 3554 ms | 12595 → 12377 ms | 16721 → 16532 ms |
+| Ruff | 232 → 227 ms | 1374 → 1371 ms | 2442 → 2459 ms |
+
+38 of 40 rust-analyzer re-placements finished sooner. Their scan fell
+11.2% in wall time and 9.9% in CPU time. In a separate no-fork pass
+over the first 17 edits, the nine re-placements averaged 821 → 822 MiB
+peak RSS. Ruff was flat overall.
+
+A separate growing and shrinking function in Mold, rustc-driver, Zed
+and Bevy did re-place in all four pairs per application. None of the
+foreground intervals excluded zero change. The Bevy shared library
+still spent about 360 ms scanning for a single changed object.
+
+### Shared-library exports during re-placement
+
+On the Bevy case above, a no-fork diagnostic attributed 111 ms to
+asking which of nine data bounds the library exported. Collecting
+relocated exports and checking them against the changed object's old
+names took another 163 ms. String lengths matter on this Rust shared
+library. The longest of those nine names needs just 16 bytes including
+the terminator.
+
+Require a terminator within the longest possible match for a definition
+query. Decode long tables on the link pool. For bindings, first find the
+earliest surviving relocation for each symbol index, then look up its
+name in parallel, in order. A bare name longer than every old spelling
+cannot match one even with a version appended. Shorter candidates still
+get both checks. The immutable image can reuse its import names across
+the different proofs.
+
+On the same Ryzen and ext4, four balanced pairs per case repeated the
+small function growth and shrink edits, with separate incremental
+caches, a warm-up and `--stats`. The two builds agreed byte for byte
+after each edit and the unchanged retry took the null path each time.
+These compare the change before folding two private forwarding methods
+into their callers. Bevy and rustc-driver are shared libraries. Zed and Mold
+link executables.
+
+| Application | Median foreground | Through completion |
+|---|---:|---:|
+| Bevy | 499.6 → 224.2 ms | 526.6 → 258.0 ms |
+| Zed | 103.7 → 101.2 ms | 122.2 → 127.3 ms |
+| rustc-driver | 28.8 → 27.9 ms | 38.5 → 37.5 ms |
+| Mold | 14.2 → 14.4 ms | 23.9 → 24.0 ms |
+
+Bevy's mean scan fell from 357 to 77 ms and its estimated scan CPU
+time from 715 to 607 ms. The paired foreground reduction was 55.3%
+(95% interval 53.5–57.0%). A separate two-pair check with one
+worker gave 609 → 380 ms in the foreground. This edit changes a
+single small object. Larger edits can name many more exports.
+
+A separate x86-64 shared library exported 66,000 long names and bound
+each with a relocation. Edits grew a function and removed or restored
+its call to another export. With the retry schedule fixed
+(`BALD_INTERNAL_REPLACE_SPACING=0`), the before and after builds
+produced identical bytes in 36 checks across GNU, SysV and dual hash
+tables at one and eight workers. Each library returned the same values
+as a fresh link. Twenty-four links re-placed. Both builds declined when
+an edit dropped the last reference. With timing-based spacing, one
+comparison after a refusal instead paired a full link with a
+re-placement. Their bytes differed and the functions returned the same
+values. A further 36 checks with normal spacing agreed on the route,
+bytes and results.
+
+### Turning hidden calls on and off in GNU PIE
+
+When a hidden definition gains its first caller or loses its last, a
+GNU PIE may need to move the entry between local and global symbols.
+The old writer searched the entire source partition for each move.
+Batch distinct names, remove the rows in a single pass and append in
+request order. A repeated name starts another batch. Report ambiguity
+in that same request order, regardless of which table was read first.
+When finding the names of lost call targets, use the stored length to
+skip irrelevant hashes and let the workers scan large symbol tables.
+
+On this Ryzen, a synthetic x86-64 PIE had one object defining hidden
+functions plus unrelated local or global symbols. A second object's
+`main` alternately dropped all calls and restored them. Four balanced
+pairs for each direction used warm private incremental caches,
+`--stats`, a fixed retry schedule, and eight workers unless specified.
+Each edit ran the executable, matched the affected bindings and
+visibility against a fresh link, produced identical bytes across the
+two builds, and took the null path on an immediate retry.
+
+| Calls | Other rows | Direction | Before | After |
+|---:|---|---|---:|---:|
+| 64 | 65,536 locals | drop | 22.16 ms | 7.21 ms |
+| 64 | 65,536 globals | restore | 22.16 ms | 7.43 ms |
+| 256 | 131,072 locals | drop | 122.24 ms | 10.09 ms |
+| 256 | 131,072 globals | restore | 120.90 ms | 10.78 ms |
+| 64 | 65,536 locals, one worker | drop | 21.64 ms | 7.13 ms |
+
+These are median foreground times on the paths that searched the large
+partition. All five dropped by more than 1% on both clocks after Holm
+correction over fourteen comparisons per clock. With one changed
+target or with the unrelated entries in the opposite partition, the
+foreground estimates ranged from 9.8% faster to 2.4% slower.
+
+A further 216 links used GNU and LLD modes, x86-64, AArch64 and
+RISC-V, one or eight workers, and 0 or 66,000 additional rows. The
+edits removed, restored and interleaved calls, with duplicates. All
+192 re-placements and 24 first links matched the previous build byte
+for byte. The executables ran natively or under QEMU and all affected
+symbol bindings and visibilities matched fresh links.
+
+### Reading fewer names when retaining the old ELF symbol table
+
+An ordinary symbol outside the edited address ranges needs no name
+lookup to decide whether it was replaced, unless a folded input can
+name it again or leave a shared definition behind. The shared and TLS
+checks still precede this shortcut. Use the same range result to decide
+whether to look up a section owner. Identify every `.eh_frame` section
+once, including repeated section names, since symbols in those sections
+also need their owner checked.
+
+Four balanced pairs of the small function edits above, on either side
+of this change before the independent hidden-call batching, gave the
+following foreground medians and mean planning CPU times. The latter
+use phase time multiplied by the concurrency reported by `--stats`.
+
+| Application | Foreground | Planning CPU |
+|---|---:|---:|
+| Zed | 99.39 → 95.25 ms | 446 → 285 ms |
+| Bevy | 224.38 → 215.51 ms | 307 → 202 ms |
+| rustc-driver | 27.14 → 25.78 ms | 35 → 26 ms |
+| Mold | 14.35 → 13.81 ms | 14 → 12 ms |
+
+The foreground estimates were 3–5% faster. Bevy's interval included
+zero and these runs gave little evidence of a change through completion.
+All edit outputs and null retries matched. With hidden-call batching
+present, the cross-target call cases, the large shared library and the
+hidden visibility cases gave another 284 byte comparisons against the
+previous build. All matched, including the 224 re-placements.
+
+### Reading and emitting the dynamic relocation table on re-placement
+
+Bevy's shared library has 1,384,743 dynamic relocations with the small
+function edit. Only 362,398 are relative. The in-place writer handles
+tables with at most 4,096 nonrelative records, so this edit takes the
+full table rebuild. A diagnostic spent 18 ms decoding records and
+14 ms encoding them. Use the section decoder for the complete rows at
+the loaded address, including unaligned tables. Starting at 65,536
+records the workers decode in order and write the rebuilt table into
+disjoint slices. The ordering algorithm and the sparse path are
+unchanged.
+
+On the same Ryzen, four balanced pairs per edit gave these medians
+for Bevy. The second fixture adds a pointer to the edited function.
+That changes one relocation on each edit. Planning CPU time is the
+mean from `--stats`.
+
+| Changed input | Foreground | Through completion | Planning CPU |
+|---|---:|---:|---:|
+| Code only | 212 → 201 ms | 239 → 229 ms | 209 → 235 ms |
+| Code and pointer | 208 → 189 ms | 231 → 207 ms | 201 → 239 ms |
+
+This trades CPU for latency. Both fixtures also ran on Zed, Mold and
+rustc-driver. The foreground estimates there ranged from 0.1% to
+4.8% faster, though a diagnostic showed Zed using the existing sparse
+path. No case cleared a Holm correction on both clocks over the eight
+comparisons. All outputs matched and unchanged retries took the null
+path.
+
+An additional 72 x86-64 shared-library checks changed both relative and
+symbolic relocations with 66,000 external bindings, GNU and LLD modes,
+one and eight workers and three hash styles, including packed relatives
+in the dual-hash case. The two builds agreed byte for byte and returned
+the same values as fresh links. Forty cases re-placed. The native
+RELR and RELA probes still matched their Lean contracts and rejected
+all 87 mutations. The Rust test checks the new codec on either side of
+the cutoff, including a partial final record.
+
+### Keeping runs of surviving dynamic relocations on re-placement
+
+Most of the large table above survives a small edit in wire order.
+After a sparse edit declines, consider tables with at least 65,536
+complete rows and up to 4,096 additions, with no symbol renumbering,
+TLS template change or TLS slot edits. Check the loaded extent against
+the saved area and verify every row against the relative prefix claimed
+by `DT_RELACOUNT`. For each half the workers copy runs of surviving
+bytes in order, then append the new rows of that kind. This gives
+the same stable partition as rebuilding all the records. Queue all
+the bytes, including unchanged runs, so a preceding write or image
+move cannot change them. A missing count, an inconsistent partition
+or a mismatched extent retains the general rebuild.
+
+On the same Ryzen, four balanced pairs against the parallel rebuild
+above gave these Bevy medians. CPU time is the mean planning time
+from `--stats`.
+
+| Changed input | Foreground | Through completion | Planning CPU |
+|---|---:|---:|---:|
+| Code only | 193 → 179 ms | 222 → 208 ms | 250 → 174 ms |
+| Code and pointer | 209 → 180 ms | 236 → 200 ms | 256 → 181 ms |
+
+Both Bevy edits cleared Holm correction on both clocks over the five
+comparisons. The code-only controls for Mold, rustc-driver and Zed
+did not clear both. All bytes matched and unchanged retries took the
+null path. The timed prototype iterated over exact chunks. The final
+loop uses fixed-size arrays for those same complete rows.
+
+A differential test checks the full stable encoding across chunk and
+partition boundaries, including duplicates, removals, signed addends,
+inconsistent counts and a late relative record. The 72 shared-library
+checks above and 36 more without the relative count agreed byte for
+byte with the previous build and returned the expected values. The
+existing Lean probes cover the general partition and sparse writer.
+The Rust comparison exercises the new specialization.
+
+### Reusing physical member digests on the first incremental cache write
+
+A whole regular archive of at least 4 MiB already has an ordered
+list of physical member digests when the note writer hashes its bytes.
+The first incremental cache also needs hashes of the members that
+contributed to the output. Index the proved views by address for this
+write. Require the exact base, byte length and digest of the archive
+and an exact offset and length in its physical member list. Skip racy
+notes and the Mach-O mode that omits debug bytes. A converted object
+or a BSD member sliced past an inline name still hashes separately.
+The original backing-file checks and cache format stay in place.
+
+On the first cache write in a replay of Typst the lookup covered
+2,389 of 2,497 MB of selected member bytes. On a later full link
+the record refresh had already supplied all of those digests. Measure
+the first write separately. Four balanced pairs used an empty private
+cache, `--incremental`, the first edited link command of each captured
+history and the same Ryzen. Times are medians in milliseconds.
+
+| Project | Foreground | Through completion | Paired completion change |
+|---|---:|---:|---:|
+| Typst | 338 → 336 | 661 → 608 | −7.0% |
+| rust-analyzer | 213 → 211 | 364 → 340 | −7.2% |
+| Ruff | 86 → 86 | 164 → 152 | −6.4% |
+
+The saving was in background work. Only rust-analyzer cleared Holm
+correction for completion across the three projects. Foreground
+changes were inconclusive. Executable bytes, fixtures and unchanged
+retries agreed. The timed prototype looked up the physical range
+directly. The committed code shares the lookup with the patch reader.
+
+Across the three projects with automatic, one and four workers, the
+two builds agreed on all 36,489 selected member hashes and patch
+checksums, and on the recorded archive identities. The comparison
+used settled inputs since a freshly copied archive can still be marked
+racy on the first invocation alone. All nine subsequent edits
+re-placed with identical output and fixture results.
+
+### Sharing fresh member reads with a rebuilt archive
+
+The later full links above have the reverse problem. Refreshing patch
+records already hashes the members of a rebuilt library to decide
+which records still apply. The archive note can use those fresh reads
+again. Index only members hashed in this recording that passed the
+backing checks. Exclude hashes carried from a previous link. Match
+the exact address and length of a physical member and keep hashing
+everything else, including all header and padding bytes. Racy notes,
+mismatched lengths and the Mach-O mode that excludes debug data use
+the original probe. The final source checks still apply.
+
+On the same Ryzen, two passes in opposite orders over 20 captured
+Typst edits used private caches, `--stats` and
+`BALD_INTERNAL_REPLACE_SPACING=0` for like-for-like decisions. Four
+other revisions in the 24-edit history had no link. Totals exclude
+the initial command. A repeated full link here excludes the first
+cache write of each pass.
+
+| Work over both passes | Before | With shared reads |
+|---|---:|---:|
+| All 40 edits, foreground | 9.77 s | 9.89 s |
+| All 40 edits, through completion | 15.29 s | 14.88 s |
+| 22 repeated full links, after foreground return | 4.20 s | 3.77 s |
+
+The saving came after return, with less time there on 21 of the 22
+repeated full links. The foreground totals were 1.2% higher, with
+median paired changes of −0.08% and +0.47% in the two passes. Every
+output matched and compiled the fixture to the same result.
+
+Another 34 comparisons over Typst, rust-analyzer and Ruff with
+automatic and four workers included 18 full links. Their complete
+note manifests agreed byte for byte across 9,436 input notes. The
+71,988 selected member hashes and patch checksums agreed, as did
+the archive identities. The remaining 12 re-placements and four
+in-place patches gave identical outputs. All 34 unchanged retries
+took the null path.
+
+### Checking the next edit during short pauses after large changes
+
+An inspection refused because the changed inputs exceed a size or
+count budget can be cheap. Its successors on Typst were much smaller.
+After three such refusals the next four links still kept the incremental
+records. After the fourth refusal the next eight did too. Four edits
+in this second pause could have used the records.
+
+If an input budget refusal starts one of those pauses and the check
+takes less than the existing costly-attempt threshold, mark the high
+bit of the remaining countdown. An older reader rejects a tagged count
+as out of range and tries earlier. A new reader checks the remaining
+count against the same bounds. This only changes whether to attempt
+the normal proof for a new edit. The proof, budgets and size limits
+stay in place. A further cheap refusal counts down the pause as usual.
+An expensive check ends the extra probes. Preserve the previous
+behavior for active re-placements, command churn, forced eager spacing
+and the longer pauses that stop keeping the records.
+
+Two passes in opposite orders over the 20 linked Typst edits on the
+same Ryzen used the normal adaptive policy and `--stats`. The two
+builds used the same placement rules, with the new short-pause check
+enabled in one. Totals exclude the initial commands.
+
+| Edits | Foreground | Through completion |
+|---|---:|---:|
+| All 40 | 11.49 → 9.68 s | 17.41 → 14.51 s |
+| The eight that switched to re-placement | 2.68 → 0.87 s | 4.01 → 1.17 s |
+
+Both passes switched edits 17 through 20. Each new executable matched
+the corresponding forced-attempt run above. The other 32 edits
+matched the baseline byte for byte. All compiled the fixture correctly.
+
+A first version that only rechecked broad inspections also ran over
+44 rust-analyzer and 24 Ruff edits. Every route and byte matched.
+Ruff stayed within 0.2% on both clocks. A slow baseline rebuild on
+rust-analyzer accounted for the apparent gain. The final version
+also checks a small edit after a quick refusal. A regression test
+compares that link with a fresh one. Alternating the size of a
+72 MiB input over 24 one-worker links gave the same outputs, return
+values and countdowns as the previous build. Both entered the
+longer pause after the fifth counted refusal.
+
+### Keep the worker budget while placing ELF edits before the first full link pool
+
+A successful re-placement can run before the CLI creates its regular
+pool. The replacement path used one worker per MiB of the old image,
+switching to the default Rayon pool at the CPU count. On the 7950X3D a
+40 MiB data contribution was enough to start all 32 threads even with
+`--threads=1`. Substituting the requested width for the CPU count in
+that comparison made *smaller* patches start all 32 as well. Limit
+the worker count first, then compare it with Rayon's configured
+default without starting the global pool. The default may exceed the
+CPU count. Pinned to one CPU with `RAYON_NUM_THREADS=8`, this edit
+started eight threads before the change and one afterwards. Reuse an
+active pool and build a smaller one through the normal execution policy.
+
+A GNU-style x86-64 PIE had an entry point reading a changing word
+from an object whose data alternated between 100,000 and 104,000
+padding bytes. A third object supplied the unchanged data below.
+After a full link and two edits, four pairs per case alternated the
+order on ext4 with `--incremental --stats --no-fork`. Both versions
+re-placed every edit, ran with the expected changed status, matched
+bytes and left the image untouched on an unchanged retry.
+
+| Fixed data | Workers | Median foreground ms before → after | Paired change (95% interval) |
+| --- | ---: | ---: | ---: |
+| 40 MiB | 1 | 5.79 → 3.86 | −34.2% (−39.0 to −28.9) |
+| 40 MiB | 4 | 5.59 → 4.33 | −23.5% (−28.7 to −18.0) |
+| 14 MiB | 1 | 4.96 → 3.89 | −23.0% (−30.3 to −15.0) |
+| 14 MiB | 4 | 5.07 → 4.12 | −18.9% (−20.7 to −17.1) |
+
+All four rows cleared the 1% test on both clocks with Holm correction
+over eight comparisons. Neither automatic setting, nor the one-worker
+zero and 3 MiB controls, cleared it. For 40 MiB, the scan, plan and
+write timers together averaged 20.4 → 1.0 CPU ms at one worker and
+23.0 → 2.5 at four. In separate traces the first edit at one worker
+went from 32 thread starts to one. These counts do not bound auxiliary
+tasks elsewhere in the link.
+
+In two-pair code-growth controls on rustc-driver, Mold, Bevy and Zed,
+all eight foreground intervals included no change. At one and four
+workers all estimates were within 3% except Zed at four workers,
+116 → 125 ms (−7.9% to +24.2%). Both arms already ran its scan on
+about four CPUs. All images and unchanged retries matched.
+
+### Keep independent ELF input and cache batches within the requested width
+
+Pricing long input lists, hashing large inputs outside the main pool
+and indexing large relink caches each sized a separate team from the
+host CPU count. On Linux the one-shot linker could also start 16
+threads ahead of the pool even when the caller asked for one. Bound
+those batches and let the caller do a share. Embedded calls keep
+the independent work inline. Hashing through an active link pool
+still uses that pool where the caller can yield to other link work.
+
+On the 7950X3D, Linux clone traces during GNU-style x86-64 PIE links
+gave these thread starts across each invocation. The first three
+cases used `--incremental` with normal fork behavior. The long
+command used `--no-fork` and 16,503 separately named inputs beside
+the entry object. Its retry was the first unchanged link.
+
+| Workload | One worker before → after | Four workers before → after |
+| --- | ---: | ---: |
+| 80 MiB direct object | 24 → 2 | 19 → 11 |
+| Archive with 72 one-MiB members | 18 → 2 | 13 → 13 |
+| Archive with one 80 MiB member | 26 → 2 | 31 → 15 |
+| Long command, first link | 34 → 2 | 45 → 16 |
+| Long command, unchanged retry | 46 → 0 | 49 → 12 |
+
+These are thread starts over time, including separate stages and
+background tasks. The limit applies per batch. A smaller requested
+width can increase elapsed time. The executable bytes, exit statuses
+and unchanged retry outcomes matched at one, four and automatic
+widths, including tiny and mixed archive controls.
+
+With the cache changes alone, 51 paired links from Typst, rust-analyzer
+and Ruff matched at the same three widths. The 27 full links reproduced
+14,154 cache notes byte for byte and 107,982 member digests and patch
+checksums after ignoring per-run cache identities. The remaining links
+included 18 re-placements and six in-place patches.
+
+### Reading Intel HEX and S-record data from the completed ELF
+
+Intel HEX, S-record and symbolsrec output can consume the same completed
+mapping as binary output. Read loadable bytes from it directly, drop the
+mapping and overwrite the populated file pages before trimming the ELF
+tail. Symbolsrec appends the data records to its symbol prelude. The
+path-based APIs remain available.
+
+On the 7950X3D, compared the binary-output change alone with the
+record conversion on fresh ext4 files, warm inputs, cache off and the
+normal fork. Foreground medians in ms for GNU `--oformat` follow. Four
+order-balanced pairs each, two for the dense 256 MiB image.
+
+| Input | Intel HEX | S-record |
+|---|---:|---:|
+| 1 MiB load | 11 → 9 | 12 → 9 |
+| 16 MiB load and 100 MiB address gap | 156 → 76 | 162 → 81 |
+| 24 MiB load and 256 MiB debug | 412 → 209 | 426 → 220 |
+| 256 MiB load | 2252 → 1278 | 2323 → 1362 |
+| Mold debug | 705 → 402 | 722 → 404 |
+| rustc-driver | 860 → 499 | 966 → 657 |
+
+Nine of twelve reductions clear the one-percent margin on both clocks
+after Holm correction. Treat the two-pair dense results and the smallest
+HEX case as descriptive. Each timed output matched byte for byte.
+Separate checks decoded records and checksums on six ELF targets,
+compared x86-64 fixtures with GNU ld and covered symbolsrec, standard
+output, aliases and incremental edits. Injected write and final truncate
+failures discarded the staged files, and retries reproduced the output.
+
+### Parallel writes of large raw images
+
+A raw conversion that builds a replacement buffer can use the side
+artifact writer on a staged ext4 file after the ELF mapping is dropped.
+Reserve the whole extent before writing any mapped window. On failure,
+rewind and write the complete buffer. Set the exact length on either
+path. This also handles the binary packer's buffered fallback. An image
+already packed in place only needs its existing final truncate.
+
+Measured on the 7950X3D against conversion from the completed mapping,
+warm inputs and fresh ext4 files, cache off. The prototype used the
+side artifact threshold of 16 MiB. The replacements between 45 and
+73 MiB saved little, so keep those on the simple path and start at
+96 MiB. The 16 MiB threshold for new side artifacts is unchanged.
+
+| Input and format | Output | Foreground ms | Through completion |
+|---|---:|---:|---:|
+| rustc-driver Intel HEX | 243 MiB | 509 → 469 | −7.6% |
+| rustc-driver S-record | 260 MiB | 671 → 604 | −5.7% |
+| 256 MiB load, Intel HEX | 720 MiB | 1370 → 1214 | −11.3% |
+| 256 MiB load, S-record | 768 MiB | 1461 → 1317 | −9.8% |
+| 100 MiB address gap, binary | 116 MiB | 105 → 82 | −13.3% |
+
+Four balanced pairs per case, two for the dense load. All outputs were
+byte-identical. Only the two rustc-driver cases cleared the one-percent
+margin on both clocks after Holm correction across the 14 comparisons.
+
+Two reversed `--no-fork --stats` diagnostics with the final cutoff showed
+the cost of these writes. CPU rose 10–12% on rustc-driver and 25–26% on
+the dense input. For the buffered binary with a gap, mean CPU rose from
+155 to 220 ms and peak RSS from 196 to 280 MiB. Output on tmpfs and
+with one worker used sequential writes. Forced reservation failures and
+a failed fourth mapping after three 128 MiB windows all recovered the
+original bytes for Intel HEX, S-record and symbolsrec. Forced final
+truncate and sequential write failures rolled back and a retry succeeded.
+
+### Encoding record runs with the link pool
+
+Plan the stateful parts of GNU text output in order. An Intel HEX data
+run stops at a piece boundary or the next 64 KiB address boundary.
+S-records use the narrowest address width that fits all the pieces.
+Split a long S-record piece only between full lines. Estimate work by
+the exact encoded lengths, grouping about 512 KiB at a time. Each job
+fills a separate buffer in order. Feed those parts to the existing writer
+without copying all the records into another vector. The path-based
+APIs and links with one worker or under 1 MiB of load data remain serial.
+
+Foreground medians in ms on the 7950X3D, starting from the parallel
+replacement writer, warm inputs, fresh ext4 files and cache off. Four
+order-balanced pairs except two for the dense load.
+
+| Input | Intel HEX | S-record |
+|---|---:|---:|
+| 1 MiB load | 9.2 → 5.9 | 9.7 → 6.2 |
+| 16 MiB load and 100 MiB address gap | 75 → 25 | 82 → 28 |
+| 24 MiB load and 256 MiB debug | 213 → 117 | 221 → 119 |
+| 256 MiB load | 1169 → 249 | 1247 → 267 |
+| Mold debug | 405 → 320 | 421 → 326 |
+| rustc-driver | 470 → 228 | 603 → 236 |
+
+Eleven of the twelve reductions clear the one-percent margin on both
+clocks after Holm correction across these and four one-worker controls.
+The smallest Intel HEX case clears it only on foreground time. The
+one-worker controls showed no clear change. Every output matched the
+serial version byte for byte. Additional checks covered six ELF targets,
+the symbolsrec prelude, segment resets, a failed fourth mapping and a
+complete fallback rewrite from byte zero.
+
+Two reversed `--no-fork --stats` diagnostics of the batching prototype
+showed peak RSS on the dense image falling from 1823 to 1255 MiB for
+Intel HEX and 1824 to 1298 MiB for S-records. Mean CPU fell 12% and 10%
+respectively. The smaller buffers avoid the growth and copying of a
+single large vector.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
@@ -2290,6 +3389,45 @@ work there was no clear change over both links.
 Compare corresponding outputs. A first link can omit relink space,
 so its bytes can differ from the next full link's within either build.
 
+### First reuse of the default ELF cache (i9-14900K, 2026-12-21)
+
+For at least 64 ELF inputs estimated at 16 MiB or more, Bald can
+measure all the file sizes to choose workers and memory policy. If the
+link prepares the default cache, save that measurement in the
+existing 56-byte `.input-bytes` record after cache publication. Only a
+fresh measurement qualifies. A total read from an old cache cannot
+follow a replacement, and missing cache identity still means repricing.
+A deferred first link creates neither file.
+
+On the first unchanged link of firedancer-dev, `statx` calls on objects
+and archives fell from 1,384 to 768 (warm files on ext4, `442b191d24`).
+To isolate the saving, the test kept the binary, output and primary
+cache fixed. It removed just the size record before one link of each
+pair and checked that its regenerated bytes matched. The table
+gives median foreground milliseconds and paired geometric changes with
+automatic workers (72 pairs each, release build with the change).
+
+| Link | Missing | Present | Change |
+| --- | ---: | ---: | ---: |
+| firedancer-dev | 6.57 | 5.08 | -20.8% |
+| Ripgrep debug (W10) | 4.94 | 4.36 | -13.6% |
+| Rust `elf_gnu_resolution` test | 4.73 | 4.27 | -11.3% |
+| Clang release | 5.48 | 5.55 | +1.8% |
+| Mold debug | 7.36 | 5.80 | -17.1% |
+
+Clang showed no clear change. Repeating the test with the unmodified
+linker also saved time on firedancer-dev, Ripgrep and Mold. The cache
+checks the linker's build identity, so each build used its own cache.
+
+Separate trials started each build in a fresh directory and timed the
+first link, cache preparation and two reuses. Across 338 pairs
+using automatic, one or four workers, `--no-fork` or `bald-elf`, the first
+reuse improved clearly for Ripgrep debug with defaults (13%) and
+firedancer-dev with four workers (25%). The sum of all four calls and
+the later reuse showed no clear change (Holm at 5% across both directions
+and all three clocks). The extra write happens during teardown, which
+`--no-fork` includes in the caller's time.
+
 ## Worker counts and allocation
 
 - On an i9-14900K, 16 workers instead of 32 reduced wall time on six
@@ -2301,6 +3439,91 @@ so its bytes can differ from the next full link's within either build.
 - A pure bump allocator reduced allocation instructions but lost reuse and
   touched more cold pages; the magazine allocator combines bump allocation
   with size-class free lists. Compare end-to-end links when changing it.
+
+### Concurrent ELF links on a hybrid CPU (i9-14900K, 2026-12-21)
+
+At 32 jobs, 227 of 497 Firedancer links each requested 16 workers
+during input pricing. At `b46c047fdc`, a trace showed that only 669 of
+those 3,632 workers took any work. Several links sampling load at
+startup can each count the same idle CPUs.
+
+On a Linux hybrid host, a one-shot x86-64 ELF link with automatic
+worker selection registers before pricing if it has at least 64 inputs.
+With four or more other links registered, it skips speculative thread
+starts during full pricing. The pool can still create workers as needed.
+
+In that situation a short link can also limit its worker count when
+the entire performance CPU set fits the affinity mask and CPU quota.
+Skip this limit with an attached jobserver, cache confinement or over
+512 inputs. A full price of 256 MiB or more rules it out too. Price
+the remaining inputs if the startup sample left the total unknown.
+
+Take the largest of one, logical performance CPUs divided by active
+links (rounded down), one worker per 24 MiB of total estimated input
+and one per 4 MiB of estimated file input (both rounded up). A library
+search counts for 2 MiB in the total only. Any tighter limits still
+apply. A full-capacity thread count already selects automatic sizing.
+Explicit smaller counts keep their existing behavior.
+
+Plain releases at `75cccc600d`, matching manifests, warm inputs,
+fresh ext4 outputs with default caches. Medians and geometric mean
+changes over 16 paired rounds, 12 with the GNU Make 4.3 jobserver.
+Times cover the batch and its driver, excluding compilation. Wall time
+in ms ends at the final rename. CPU seconds include teardown. The Rust
+workload replays 37 Cargo test links with varied code generation and
+debug settings. A 1% margin and Holm correction cover both directions
+and all three clocks across 45 combinations of build, options, placement
+and job count.
+
+| Batch | Jobs | Wall ms | CPU seconds |
+|---|---:|---:|---:|
+| Firedancer | 8 | 1,131 → 1,011 (-10.5%) | 17.92 → 15.25 (-14.6%) |
+| Firedancer | 32 | 712 → 671 (-5.9%) | 12.66 → 11.59 (-8.4%) |
+| Firedancer, GNU Make | 8 | 1,013 → 978 (-3.8%) | 8.63 → 8.12 (-5.8%) |
+| Firedancer, GNU Make | 32 | 633 → 627 (inconclusive) | 11.20 → 10.71 (-4.1%) |
+| Rust | 8 | 490 → 476 (inconclusive) | 7.60 → 7.35 (inconclusive) |
+| Rust | 32 | 438 → 434 (inconclusive) | 6.81 → 6.69 (inconclusive) |
+
+At eight jobs with `--no-fork`, which already skips thread preparation,
+Firedancer took 1,116 → 995 ms (-10.9%). Restricted to efficiency cores,
+where the new cap cannot apply, 16 jobs took 956 → 730 ms (-23.8%).
+All replays checked output hashes. Both releases used the same local
+GCC 13 `crtbeginS.o` and `crtendS.o`, which differ from the capture.
+
+Of the 45 comparisons, 20 showed faster builds and 25 showed lower
+CPU use. None showed a slowdown after correction. Sampling
+the build separately at 32 jobs found a median peak of 537 live
+threads before and 260 after, including the driver and teardown.
+
+A repeat at `6a5f21c4ed` gave similar results. Firedancer finished
+10.1% sooner at eight jobs, 6.8% sooner at 32 and 22.6% sooner with
+16 jobs on the efficiency cores. All 36 pairs favored the change.
+
+The savings depend on how many links overlap. Rebuilding 90 Rust test
+executables with Cargo at 8 and 32 jobs included recompilation of
+the test roots. Both fresh and warm linker caches gave changes within
+1% in elapsed time across 12 pairs per setting, all inconclusive. Each
+linker kept its own output and cache directories in the warm trials.
+
+Dividing a CPU partition by the system-wide count of links slowed
+four simultaneous ripgrep links by 18% when they were split
+between two disjoint groups of eight CPUs, and 30% with four groups of
+four. A separate prototype also halved an already narrowed mask a
+second time. That cost four concurrent W10 links 13%.
+
+A prefix can miss the most expensive archives. Wild priced at 5.8 MiB
+in the sample and 657.8 MiB in full. Using the sample slowed a group
+of four programs by 9.5%. That group here took 141.7 → 141.6 (-0.3%) ms.
+
+An uneven build can end with a long job still running on two workers.
+Equal division slowed firedancer-dev alongside seven test_aes links
+by 23%. Here the same group took 32.3 → 29.8 (-8.0%) ms in 48 pairs.
+The limit on file count matters too. A 2,048-object link with seven
+256-object neighbors took 17% longer with just the total price rule.
+Here the group took 8.4 → 7.8 (-5.9%) ms over 128 pairs. Spreading
+about a million relocations across 256 objects with the same neighbors
+exposed a 41% loss with that rule. Allowing for the file bytes as well,
+the group took 12.7 → 12.5 (-0.1%) ms in 72 pairs.
 
 ### CPU placement and worker count on an i9-14900K (2026-12-20)
 
@@ -2348,9 +3571,9 @@ Firefox) like an explicit request and skipped performance-core placement.
 On Linux, automatic one-shot x86-64 ELF links now prefer performance
 CPUs for those pools when the inherited mask allows at least one logical
 CPU per worker. A busy machine, another registered link or a route that
-uses both core types keeps the wider mask. Explicit limits still choose
-their own width and leave placement to the caller. As before, requests
-for the full host capacity normalize to automatic sizing.
+uses both core types keeps the wider mask. This change left explicit
+limits alone. See below for the subsequent measurements on small limits.
+Requests for the full host capacity normalize to automatic sizing.
 
 Plain release `bald` with warm inputs on ext4. Median foreground
 milliseconds in balanced interleaved rounds. Against 08427f6188, the
@@ -2377,6 +3600,56 @@ on the full mask in 10 of 12 starts with defaults and 10 of 12 with
 `BALD_THREADS=32`. Clang can still choose first while the other process
 parses arguments. A separate 36-round timing on defaults at 8762bedbbf
 gave 159.9 → 159.9 ms for the pair.
+
+### Small explicit ELF worker limits (i9-14900K, 2026-12-22)
+
+With `--threads=8`, 83% of W10 CPU samples ran on efficiency cores.
+The automatic pool already preferred the performance cores. An explicit
+width bypassed that choice. On a quiet host the one-shot driver can
+place the calling thread before pricing, so the pool inherits its mask.
+W10 then spent under 1% of samples on efficiency cores. The requested
+number of workers stays the same.
+
+Use this only on hybrid Linux hosts for x86-64 ELF, at least 64 inputs
+and a limit of 1–8 from the command line or `BALD_THREADS`. Require the
+whole online CPU set and enough quota to use it, no advertised jobserver,
+at most two other runnable tasks at the first check and at least two
+logical performance CPUs per requested worker. Register before checking
+for other links and reuse the usual placement and load checks. As with
+automatic placement, a later arrival can still start alongside the link.
+
+Plain release `bald` at d119edb73c with identical manifests, 24 balanced
+pairs per setting. Median foreground milliseconds on ext4 with warm
+inputs, new outputs and empty private caches.
+
+| Workers | Firedancer dev | W5 C++ debug | W10 Rust debug | rustc-driver |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 79.1 → 73.7 | 20.6 → 16.7 | 128.1 → 122.2 | 462.4 → 445.9 |
+| 2 | 51.8 → 43.9 | 17.4 → 13.0 | 77.0 → 71.0 | 264.4 → 256.5 |
+| 4 | 40.8 → 29.8 | 16.0 → 9.4 | 51.8 → 41.3 | 157.9 → 150.3 |
+| 8 | 35.7 → 23.7 | 13.6 → 8.1 | 42.5 → 30.0 | 112.5 → 105.1 |
+
+Across eight links at those four limits, 30 of 32 foreground times and
+30 of 32 times through exit improved beyond 1% (paired log ratios, Holm
+at 5% over both clocks, both directions and eight automatic controls).
+The two smaller limits on rustc-driver were inconclusive for foreground
+time. None of the automatic controls changed reliably.
+
+At eight workers, Clang, Mold, PyTorch and Firefox improved 7–8% in
+16 pairs each. Bevy and Zed were inconclusive. With the cache off and
+private input copies evicted before each run, Firedancer dev improved
+8.6% and Clang release 6.6% (12 pairs each).
+
+Build throughput is a separate question. With Make or the Python
+driver running 8 or 32 jobs, none of 24 settings showed a reliable
+elapsed or CPU change on 497 Firedancer links and 37 Rust test links
+(12 pairs each, fresh outputs). The two largest estimates of a
+slowdown on two-worker Firedancer links got separate repeats. With
+eight jobs under Python the change was +1.2% (95% interval −1.0 to
++3.3%, 48 pairs). With 32 jobs under Make it was +0.3% (−0.8 to
++1.4%, 40 pairs). This leaves room for small costs. Each pair used
+the same local GCC 13 startup objects. Two of those differ from the
+historical capture. All output hashes matched at a fixed path.
 
 ## Updating the x86-64 hot-function order (i9, 2026-12-20)
 

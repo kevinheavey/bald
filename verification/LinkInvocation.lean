@@ -20,18 +20,18 @@ def Invocation.inputs (v : Invocation) (cmd : LinkConfig.Command) : ResultOf Inp
   let value ← cmd.resolve script
   return ⟨reg,archive,cmd.gc,value⟩
 
-structure Record where
+structure CommandRecord where
   invocation : Invocation
   seen : Seen
   external : Cache
 
-def Record.decode (r : Record) : ResultOf Attempt := do
+def CommandRecord.decode (r : CommandRecord) : ResultOf Attempt := do
   let cmd ← LinkConfig.parse r.invocation.args
   let source ← r.invocation.inputs cmd
   return ⟨source,r.seen,r.external⟩
 
 /-- A refusal cannot establish a new baseline for subsequent refusals. -/
-def latest (last : Option ByteArray) (r : Record) : Option ByteArray :=
+def latest (last : Option ByteArray) (r : CommandRecord) : Option ByteArray :=
   match r.seen with
   | .published file | .forwarded file => some file
   | .rejected .. => last
@@ -41,7 +41,7 @@ def follows (last : Option ByteArray) (seen : Seen) : ResultOf Unit := do
     need (decide (last.map ByteArray.data = some before.data))
       "rejection does not follow the last publication"
 
-def replayCommands : Cache → Option ByteArray → List Record → ResultOf Cache
+def replayCommands : Cache → Option ByteArray → List CommandRecord → ResultOf Cache
   | c, _, [] => .ok c
   | c, last, r::rs => do
     follows last r.seen
@@ -57,7 +57,7 @@ private theorem bind_ok {α β : Type} {x : ResultOf α} {f : α → ResultOf β
 
 /-- Every accepted revision certifies the files named by the captured
 command, including rejections. parse_exact rules out ignored arguments. -/
-theorem from_commands {initial final : Cache} {last : Option ByteArray} {rs : List Record}
+theorem from_commands {initial final : Cache} {last : Option ByteArray} {rs : List CommandRecord}
     (ok : replayCommands initial last rs = .ok final) :
     ∀ r ∈ rs, ∃ cmd i, cmd.argv = r.invocation.args ∧
       r.invocation.inputs cmd = .ok i ∧ Certified ⟨i,r.seen,r.external⟩ := by
@@ -69,7 +69,7 @@ theorem from_commands {initial final : Cache} {last : Option ByteArray} {rs : Li
     obtain ⟨a,decoded,rest⟩ := bind_ok more
     obtain ⟨next,accepted,tail⟩ := bind_ok rest
     refine List.forall_mem_cons.mpr ⟨?_, ih tail⟩
-    unfold Record.decode at decoded
+    unfold CommandRecord.decode at decoded
     obtain ⟨cmd,parsed,rest⟩ := bind_ok decoded
     obtain ⟨i,read,eq⟩ := bind_ok rest
     change Except.ok _ = Except.ok a at eq
@@ -79,7 +79,7 @@ theorem from_commands {initial final : Cache} {last : Option ByteArray} {rs : Li
 /-- For a refusal anywhere in an accepted history, both snapshots equal
 the last published file, even after any number of consecutive failures. -/
 theorem rejection_preserves {initial final : Cache} {last : Option ByteArray}
-    {pre post : List Record} {r : Record} {before after : ByteArray}
+    {pre post : List CommandRecord} {r : CommandRecord} {before after : ByteArray}
     (ok : replayCommands initial last (pre ++ r :: post) = .ok final)
     (event : r.seen = .rejected before after) :
     pre.foldl latest last = some before ∧ before = after := by

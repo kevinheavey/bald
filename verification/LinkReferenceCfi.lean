@@ -98,7 +98,8 @@ theorem points_to (ok : prepare r = .ok j) (file : Implements j l out)
   obtain ⟨_,_,_,_,_,_,pos,code,nonzero,row,info,value,empty,atText,exec,_,_,_,small,span⟩ := unpack
   have init : part.zeroFill = false := by
     have ty := src.2.2.2.2.2.2.1
-    cases h : part.zeroFill <;> simp [kind,h] at ty ⊢
+    cases h : part.zeroFill <;> simp [h] at ty ⊢
+    simp [ty,x86Unwind] at kind
   have live : part.block ∈ kept j.source (oracle j.source.input) := by
     obtain ⟨_,_,plan,_⟩ := prepared ok
     rw [← plan]
@@ -143,10 +144,7 @@ theorem points_to (ok : prepare r = .ok j) (file : Implements j l out)
   constructor
   · simp only [place,owner,off,Field.width,rel] at reach
     exact reach
-  have high : (atId l q.block.id).address + q.size < 2^47 := by
-    obtain ⟨h,load,ty,_,_,house,_⟩ := file.1.2.2.2.2 q m
-    obtain ⟨_,fileSize,addr,_⟩ := (file.1.2.2.1 h load).2.2.2 ty
-    split at house <;> omega
+  have high := file.1.extent m
   have plus : a.addend = (number b (p+16) 8 : Int) := add.trans (offset_eq small)
   rw [lookup_oracle] at win
   change oracle j.source.input (localKey idx (number b (p+12) 4)) = _ at win
@@ -182,7 +180,8 @@ theorem preserved (ok : prepare r = .ok j) (file : Implements j l out)
   obtain ⟨⟨⟨⟨kind,_⟩,_⟩,_⟩,all⟩ := valid
   have init : part.zeroFill = false := by
     have ty := src.2.2.2.2.2.2.1
-    cases h : part.zeroFill <;> simp [kind,h] at ty ⊢
+    cases h : part.zeroFill <;> simp [h] at ty ⊢
+    simp [ty,x86Unwind] at kind
   obtain ⟨_,_,plan,_,_⟩ := prepared ok
   have live := List.mem_map_of_mem (f := Part.block) mem
   rw [plan] at live

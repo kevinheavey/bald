@@ -61,6 +61,7 @@ _start:
             gc = group == 2
             obj = f"in{i}-{group}.o"
             source = code + ('.section .dead,"a"\n.long 0xdead\n' if gc else '')
+            source += '.section .removed,"a"\n.long 0x123456\n'
             subprocess.run(["as", "--64", "-o", obj], input=source, text=True, check=True, cwd=work)
             for bump in [0, 1]:
                 choices = [
@@ -72,33 +73,57 @@ _start:
                 extra = ["", "*(.custom) ", "KEEP(*(.custom .more)) "][group]
                 holds = f"{extra}KEEP(*({choices[2 * i + bump]}))"
                 script = f"{i}-{group}-{bump}.ld"
-                address = f"0x{0x400000 + i * 0x10000:x}"
+                base = 0x400000 + i * 0x10000
+                banked = gc and bump
+                memory = f"""MEMORY {{
+  ROM (rx) : ORIGIN = {base:#x}, LENGTH = 12K
+  RAM (rw) : ORIGIN = {base + 0x4000:#x}, LENGTH = 16K
+}}
+""" if banked else ""
+                if banked and i % 3 == 1:
+                    memory = memory.replace(f"{base + 0x4000:#x}", "ORIGIN(ROM) + LENGTH(ROM) + 4K")
+                    memory = memory.replace("16K", "MIN(16K, 1 << 15)")
+                rom, ram = (" >ROM", " >RAM") if banked else ("", "")
+                if banked and i % 2:
+                    ram += " AT>ROM"
+                address = "ORIGIN(ROM)" if banked else hex(base)
+                data_at = "ORIGIN(RAM)" if banked else "."
+                value = "LENGTH(RAM)" if banked else "0x1030407090"
+                if banked and i % 2:
+                    value = "LOADADDR(.data)"
+                if banked and i % 3 == 2:
+                    memory += 'REGION_ALIAS("FLASH", ROM); REGION_ALIAS("WORK", RAM);\n'
+                    ram = ram.replace(">RAM", ">WORK").replace("AT>ROM", "AT>FLASH")
+                    data_at = "ORIGIN(WORK)"
+                    value = value.replace("LENGTH(RAM)", "LENGTH(WORK)")
                 (work / script).write_text(f"""/* Generated test input */
-SECTIONS {{
+{memory}SECTIONS {{
   .text {address} + {bump} * 4096 : {{
-    start = .; KEEP(*(.text)) end = .;
+    start = .; KEEP({"in*.o" if bump else "*"}(.text)) end = .;
     ASSERT(end > start, "missing text");
-    delta = end - start; scaled = 5;
+    delta = end - start; scaled = 2; scaled += 3;
     shifted = . + 6 * 8;
     stored = ABSOLUTE(.); endabs = ABSOLUTE(end);
     more = end + 11; eq = 5 > 3;
-  }}
+  }}{rom}
+  .empty : {{ *(.never) }}
+  /DISCARD/ : {{ *(.removed) }}
   outside = ADDR(.text) + 1;
   length = SIZEOF(.text);
-  .rodata ALIGN(64) : {{
+  .rodata ALIGN(64) : ALIGN(1 << 6) {{
     {holds}
-    BYTE(0xcd) SHORT(0x23ab)
+    BYTE(0xcd) SHORT(ALIGNOF(.rodata) + 0x236b)
     rpos = ABSOLUTE(.);
-  }}
-  .data ALIGN(. + (SIZEOF(.text) > 9 ? 7 : 2), 64) : {{
+  }}{rom}
+  .data ALIGN({data_at} + (SIZEOF(.text) > 9 ? 7 : 2), 64) : {{
     KEEP(*(.data))
-    . = . + {3+i};
-    LONG(0x98abcd) QUAD(0x1030407090)
+    . += {3+i};
+    LONG(0x98abcd) QUAD({value})
     cross = ADDR(.text) + 8;
     crossdelta = . - start;
     again = ADDR(.data) + 1; absval = ABSOLUTE(9);
-  }}
-  .bss ALIGN(8) : {{ KEEP(*(.bss)) }}
+  }}{ram}
+  .bss ALIGN(8) : {{ KEEP(*(.bss)) }}{ram}
 }}
 """)
                 failed = (work / script).read_text().replace("end > start", "end < start")

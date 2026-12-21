@@ -9,9 +9,9 @@ def segments (b : ByteArray) := (loads b).map Program.segment
 
 variable {j : LinkObjects.Job} {b : ByteArray} {l : Layout}
 
-private theorem related {xs : List Program} {x y : Program}
-    (order : xs.Pairwise NextLoad) (left : x ∈ xs) (right : y ∈ xs) :
-    x = y ∨ NextLoad x y ∨ NextLoad y x := by
+private theorem related {b : ByteArray} {xs : List Program} {x y : Program}
+    (order : xs.Pairwise (Follows b)) (left : x ∈ xs) (right : y ∈ xs) :
+    x = y ∨ Follows b x y ∨ Follows b y x := by
   obtain ⟨i,hi,rfl⟩ := List.getElem_of_mem left
   obtain ⟨k,hk,rfl⟩ := List.getElem_of_mem right
   have before := List.pairwise_iff_getElem.mp order
@@ -21,8 +21,40 @@ private theorem related {xs : List Program} {x y : Program}
   · exact .inl rfl
   exact .inr (.inr (before k i hk hi lt))
 
-theorem mapped (ok : Mapping j l b) : layoutOk (segments b) b.size := by
-  obtain ⟨⟨_,_,_,_,_,_,_,_,_,_,_,sz⟩,_,static,order,_⟩ := ok
+/-- Every remapping of a common page preserves its file translation,
+and both mapped ranges contain only initialized bytes on that page
+up to the end of the earlier mapping. -/
+theorem Follows.translation {h k : Program} (ok : Follows b h k)
+    (left : h.segment.kind = 1) (right : k.segment.kind = 1)
+    (share : k.segment.vaddr < up (h.segment.vaddr+h.segment.memsz)) :
+    h.segment.offset + k.segment.vaddr = k.segment.offset + h.segment.vaddr ∧
+    h.segment.filesz = h.segment.memsz ∧ 0 < k.segment.filesz ∧
+    (h.flags = k.flags ∨ HeaderPage b h k) := by
+  rcases ok with before | prefixOnly
+  · have linear := (before left right).1.resolve_left (Nat.not_le_of_gt share)
+    exact ⟨linear.2.2.2.2,linear.2.2.1,linear.2.2.2.1,.inl linear.1⟩
+  refine ⟨?_,?_,?_,.inr prefixOnly⟩ <;>
+    obtain ⟨_,_,_,_,_,zero,_,_,sz,_,addr,pos⟩ := prefixOnly <;> omega
+
+/-- When permissions change, page-rounding the second mapping recovers
+exactly the first mapping's virtual and file page. -/
+theorem Follows.shared_page {h k : Program} (ok : Follows b h k)
+    (valid : Static b.size h) (left : h.segment.kind = 1) (right : k.segment.kind = 1)
+    (changeFlags : h.flags ≠ k.flags) (share : k.segment.vaddr < up (h.segment.vaddr+h.segment.memsz)) :
+    HeaderPage b h k ∧
+      k.segment.vaddr - k.segment.vaddr % page = h.segment.vaddr ∧
+      k.segment.offset - k.segment.offset % page = h.segment.offset := by
+  have prefixOnly := (ok.translation left right share).2.2.2.resolve_left changeFlags
+  refine ⟨prefixOnly,?_⟩
+  obtain ⟨_,_,_,_,_,zero,_,small,_,offset,addr,_⟩ := prefixOnly
+  obtain ⟨_,_,_,congruent,_⟩ := valid.2.2.2 left
+  rw [zero,Nat.zero_mod] at congruent
+  have hmod := Nat.mod_eq_of_lt (offset ▸ small : k.segment.offset < page)
+  rw [addr,Nat.add_mod,← congruent,hmod,Nat.zero_add,hmod,zero]
+  omega
+
+theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments b) b.size := by
+  obtain ⟨⟨_,_,_,_,_,_,_,_,_,_,_,sz,_⟩,_,static,order,_⟩ := ok
   apply List.all_eq_true.mpr
   intro s m
   obtain ⟨h,mem,rfl⟩ := List.mem_map.mp m
@@ -32,7 +64,8 @@ theorem mapped (ok : Mapping j l b) : layoutOk (segments b) b.size := by
     apply Bool.and_eq_true _ _ |>.mpr
     constructor
     · obtain ⟨endPos,size,top,_⟩ := (static h mem).2.2.2 file
-      exact decide_eq_true ⟨size,Nat.le_trans (Nat.le_of_lt top) (by decide),endPos,sz⟩
+      exact decide_eq_true ⟨size,Nat.le_trans (Nat.le_of_lt top) (by decide),
+        endPos.imp_right (fun h => ⟨h.1,h.2.2⟩),sz⟩
     · apply List.all_eq_true.mpr
       intro t mt
       obtain ⟨k,mk,rfl⟩ := List.mem_map.mp mt
@@ -41,17 +74,17 @@ theorem mapped (ok : Mapping j l b) : layoutOk (segments b) b.size := by
       · right
         rcases related order mem mk with rfl | ab | ba
         · exact .inl rfl
-        · obtain ⟨a,f⟩ := ab file load
-          exact .inr ⟨.inl (Nat.le_trans (up_spec _).1 a),f⟩
-        · obtain ⟨a,f⟩ := ba load file
-          exact .inr ⟨.inr (Nat.le_trans (up_spec _).1 a),f.symm⟩
+        · obtain ⟨a,f⟩ := ab.disjoint file load
+          exact .inr ⟨.inl a,f⟩
+        · obtain ⟨a,f⟩ := ba.disjoint load file
+          exact .inr ⟨.inr a,f.symm⟩
       exact .inl load
   · simp [file]
 
 def memory (b : ByteArray) (address len : Nat) : List (Option Nat) :=
   (List.range len).map fun i => loadedByte (segments b) (bytes b) (address+i)
 
-theorem memory_range {address len file : Nat} (ok : Mapping j l b)
+theorem memory_range {address len file : Nat} {machine : Nat} (ok : Mapping j l b machine)
     (range : mapRange (segments b) b.size address len = some file) :
     memory b address len = (Relr.Store.read (bytes b) file len).map some := by
   unfold memory Relr.Store.read
@@ -60,38 +93,49 @@ theorem memory_range {address len file : Nat} (ok : Mapping j l b)
   intro i inside
   exact (loaded_range (mapped ok) range (bytes b) i (List.mem_range.mp inside)).2
 
-/-- No assumption that the bytes appear at the intended virtual address.
-Read them back from the image using the first resident PT_LOAD. -/
-theorem loaded (ok : Implements j l b) (scope : Supported j)
-    {a : Site} (site : a ∈ sites j.source (oracle j.source.input)) :
+/-- A field in a housed contribution maps to its computed file position.
+The physical load map can also serve several shared input ranges. -/
+theorem housed_field {k : LinkObjects.Job} {machine : Nat} (ok : Mapping k l b machine)
+    (houses : ∀ p ∈ j.parts, Placement (loads b) p (atId l p.block.id))
+    (scope : Supported j) {a : Site} (site : a ∈ sites j.source (oracle j.source.input))
+    (content : Holds (bytes b) (place l (oracle j.source.input) a)) :
     let f := place l (oracle j.source.input) a
     mapRange (segments b) b.size f.place f.width = some f.file ∧
     memory b f.place f.width = f.write.bytes.map some := by
   intro f
   obtain ⟨p,m,id,file,fit⟩ := scope.2.2.2.2.2 a site
-  obtain ⟨_,_,_,_,houses⟩ := ok.1
-  obtain ⟨h,mem,kind,_,lo,span,_⟩ := houses p m
+  have positive : 0 < a.kind.form.width := by cases a.kind.form <;> decide
+  have pos : 0 < p.size := by omega
+  obtain ⟨h,mem,kind,_,lo,span,_⟩ := (houses p m).load pos
   simp only [file,Bool.false_eq_true,ite_false] at span
   obtain ⟨hi,off⟩ := span
+  rw [coordinate,ite_eq_right (Nat.ne_of_gt pos)] at off
   rw [id] at lo hi off
-  have pos : 0 < a.kind.form.width := by cases a.kind.form <;> decide
   have range : mapRange (segments b) b.size f.place f.width = some f.file := by
-    apply (certified_iff (mapped ok.1)).mpr
+    apply (certified_iff (mapped ok)).mpr
     refine ⟨h.segment,List.mem_map_of_mem mem,kind,?_,?_,?_,?_⟩
     all_goals simp only [f,place,Field.width,translate]
     all_goals omega
-  have content : Relr.Store.read (bytes b) f.file f.width = f.write.bytes :=
-    ok.2.valid.2 _ (ok.2.field site)
-  exact ⟨range,by rw [memory_range ok.1 range,content]⟩
+  change Relr.Store.read (bytes b) f.file f.width = f.write.bytes at content
+  exact ⟨range,by rw [memory_range ok range,content]⟩
+
+/-- No assumption that the bytes appear at the intended virtual address.
+Read them back from the image using the first resident PT_LOAD. -/
+theorem loaded {machine : Nat} (ok : Implements j l b machine) (scope : Supported j)
+    {a : Site} (site : a ∈ sites j.source (oracle j.source.input)) :
+    let f := place l (oracle j.source.input) a
+    mapRange (segments b) b.size f.place f.width = some f.file ∧
+    memory b f.place f.width = f.write.bytes.map some := by
+  exact housed_field ok.1 ok.1.2.2.2.2 scope site (ok.2.valid.2 _ (ok.2.field site))
 
 /-- A NOBITS contribution reserves virtual memory without file bytes.
 This rules out an image that supplies nonzero initialized data there. -/
-theorem zero_loaded (ok : Implements j l b) {p : LinkObjects.Part}
+theorem zero_loaded {machine : Nat} (ok : Implements j l b machine) {p : LinkObjects.Part}
     (part : p ∈ j.parts) (zero : p.zeroFill = true) {i : Nat} (inside : i < p.size) :
     let addr := (atId l p.block.id).address + i
     offsetOf (segments b) addr = none ∧ loadedByte (segments b) (bytes b) addr = some 0 := by
   obtain ⟨_,_,_,_,houses⟩ := ok.1
-  obtain ⟨h,mem,load,_,_,span,_⟩ := houses p part
+  obtain ⟨h,mem,load,_,_,span,_⟩ := (houses p part).load (by omega)
   simp only [zero,ite_true] at span
   exact bss (mapped ok.1) (List.mem_map_of_mem mem) load
     (Nat.le_trans span.1 (Nat.le_add_right ..))

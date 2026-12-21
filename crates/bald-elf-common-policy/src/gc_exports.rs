@@ -95,10 +95,11 @@ pub struct GcOptions<'a> {
     /// Symbols named by DT_INIT/DT_FINI, which must survive collection.
     pub roots: &'a [&'a str],
     /// GNU DT_NEEDED closure libraries whose names executables export too.
-    pub needed: &'a [bald_dynamic::SharedObject<'a>],
+    /// The search's records as well, for the libraries GNU ld keeps.
+    pub needed: &'a bald_layout_dyn_common::needed::NeededLibraries<'a>,
 }
 #[cfg(target_pointer_width = "64")]
-const _: [(); 96] = [(); std::mem::size_of::<GcOptions<'static>>()];
+const _: [(); 88] = [(); std::mem::size_of::<GcOptions<'static>>()];
 
 pub fn mark_inputs<'a, 'link>(
     options: GcOptions<'a>,

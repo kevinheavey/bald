@@ -19,28 +19,30 @@ private theorem distinct (xs : List Symbol) : xs.eraseDups.Nodup := by
 termination_by xs.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
-theorem SectionOf.unique {id i k : Nat} (file : Executable j out)
-    (left : SectionOf j id i) (right : SectionOf j id k) : i = k := by
-  have h := of_decide_eq_true ((Bool.and_eq_true _ _).mp file.2.placed).1
-  change ((layout j).map Base.id).Nodup at h
-  rw [layout,List.map_append,List.map_map,Job.absoluteBases,List.map_map] at h
-  change (((slots j).map fun s => s.part.block.id) ++ j.absoluteIds.map (fun n => n)).Nodup at h
-  rw [show (fun n : Nat => n) = _root_.id from rfl,List.map_id] at h
-  obtain ⟨slots,_,separate⟩ := List.nodup_append.mp h
-  rcases left with ⟨m,rfl⟩ | ⟨a,x,rfl⟩ <;> rcases right with ⟨n,rfl⟩ | ⟨b,y,rfl⟩
+theorem SectionOf.unique {id i k name : Nat} (file : Executable j out)
+    (left : SectionOf j id i name) (right : SectionOf j id k name) : i = k := by
+  obtain ⟨slots,_,separate⟩ := List.nodup_append.mp (distinct_ids file.2.placed)
+  rcases left with ⟨m,rfl⟩ | ⟨a,ma,x,rfl⟩ <;> rcases right with ⟨n,rfl⟩ | ⟨b,mb,y,rfl⟩
   · rfl
-  · exact False.elim (separate _ (List.mem_of_getElem? y) _ m rfl)
-  · exact False.elim (separate _ (List.mem_of_getElem? x) _ n rfl)
-  · exact congrArg Nat.succ ((List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp x).choose
-      slots).mp (x.trans y.symm))
+  · exact False.elim (separate _ (List.mem_map_of_mem mb) _ m y)
+  · exact False.elim (separate _ (List.mem_map_of_mem ma) _ n x)
+  · obtain ⟨i,hi,rfl⟩ := List.getElem_of_mem ma
+    obtain ⟨k,hk,rfl⟩ := List.getElem_of_mem mb
+    rw [List.Nodup, List.pairwise_map,List.pairwise_iff_getElem] at slots
+    have eq : i = k := by
+      rcases Nat.lt_trichotomy i k with lt | eq | gt
+      · exact False.elim (slots i k hi hk lt (x.trans y.symm))
+      · exact eq
+      exact False.elim (slots k i hk hi gt (y.trans x.symm))
+    subst k
+    rfl
 
 private theorem info {a b : Objects.Symbol} {d : Defn}
     (left : Details j d a) (right : Details j d b) : a.info = b.info := by
-  obtain ⟨_,_,weak,_,_,ty,binding,_⟩ := left
-  obtain ⟨_,_,weak',_,_,ty',binding',_⟩ := right
-  have same : a.binding = 2 ↔ b.binding = 2 := by rw [← beq_iff_eq,weak,← weak',beq_iff_eq]
-  unfold Objects.Symbol.binding at binding binding' same
-  unfold Objects.Symbol.kind at ty ty'
+  have binding : a.binding = b.binding := left.2.2.1.trans right.2.2.1.symm
+  have ty : a.kind = b.kind := left.2.2.2.2.2.1.trans right.2.2.2.2.2.1.symm
+  unfold Objects.Symbol.binding at binding
+  unfold Objects.Symbol.kind at ty
   omega
 
 theorem labels_unique (ok : prepare r = .ok j) (file : Executable j out)
@@ -62,6 +64,9 @@ theorem labels_unique (ok : prepare r = .ok j) (file : Executable j out)
   have sect : x.shndx = y.shndx := SectionOf.unique file one.2.2.2.2.2.2.2 two.2.2.2.2.2.2.2
   have addr : x.value = y.value := one.1.trans two.1.symm
   have size : x.size = y.size := one.2.1.trans two.2.1.symm
+  have other : x.other = y.other := by
+    rw [label_other (List.mem_filter.mp (List.mem_eraseDups.mp left)).1,
+      label_other (List.mem_filter.mp (List.mem_eraseDups.mp right)).1,name,same]
   cases x; cases y
   congr 1 <;> assumption
 

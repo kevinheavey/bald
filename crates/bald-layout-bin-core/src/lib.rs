@@ -4,12 +4,22 @@ mod gnu_text;
 mod parallel;
 mod serial;
 use anyhow::Result;
+use bald_arithmetic::Pow2Alignment;
 use bald_input_storage::LinkStorage;
 use bald_input_types::FileRef;
 use bald_layout_bin_classify::PreClass;
 use bald_layout_bin_merge_dedup::Prescanned;
 use bald_layout_bin_types::{BinCore, options::BinOptions};
 use bald_layout_placement::Deletions;
+
+/// Offset of an input (or a packed chunk) and the following section cursor.
+#[inline]
+fn place(cursor: u64, align: Pow2Alignment, advance: u64) -> Result<(u64, u64), &'static str> {
+    let offset = align.checked_align_up(cursor).ok_or("output section alignment overflows u64")?;
+    let end = offset.checked_add(advance).ok_or("output section size overflows u64")?;
+    Ok((offset, end))
+}
+
 #[expect(
     clippy::large_enum_variant,
     reason = "single-use phase handoff preserves inline ownership; this enum is never collected"
@@ -104,4 +114,19 @@ pub fn bin_core<'link>(
         bald_layout_zero_to_bss::split_nobits(&mut core, files, deletions);
     }
     Ok(core)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Pow2Alignment, place};
+
+    #[test]
+    fn placement_checks_padding_and_size_separately() {
+        let align = Pow2Alignment::new(8).unwrap();
+        assert_eq!(place(3, align, 0), Ok((8, 8)));
+        assert_eq!(place(8, align, 13), Ok((8, 21)));
+        assert_eq!(place(u64::MAX - 7, align, 7), Ok((u64::MAX - 7, u64::MAX)));
+        assert_eq!(place(u64::MAX - 6, align, 0), Err("output section alignment overflows u64"));
+        assert_eq!(place(u64::MAX - 7, align, 8), Err("output section size overflows u64"));
+    }
 }

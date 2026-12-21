@@ -179,7 +179,7 @@ pub fn run<'link>(
                 files,
                 discarded: &discarded,
                 dsos,
-                needed: gc.needed,
+                needed: &gc.needed.libraries,
                 dynamic: synthetic.is_dynamic(),
                 undefined: force_undefined,
                 just_symbols: (&just_symbols, !resolve.lld_duplicates),
@@ -398,7 +398,7 @@ pub fn run<'link>(
             par,
             &mut resolution,
             dsos,
-            gc.needed,
+            &gc.needed.libraries,
             (gc.lld, gc.enabled, gc.keep_exported),
         );
         // GNU mode gives a file owning live COMMON back its metadata after
@@ -615,7 +615,7 @@ pub fn run<'link>(
         diag,
         files,
         &resolution,
-        dsos,
+        (dsos, ranks),
         resolve.symbols.ld_lld,
         warn_common,
     );

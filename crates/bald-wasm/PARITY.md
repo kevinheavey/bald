@@ -376,6 +376,77 @@ as well as numeric diagnostics and information requests.
   such calls happen to balance the stack. Bald warns "function signature
   mismatch" and sends the call to a typed trap stub, as it does when the
   definition comes first (`calls_that_extract_a_mismatched_definition_trap`).
+- **One signature-mismatch stub per calling object.** When several objects
+  call a function with the same mismatched signature, wasm-ld 23 makes one
+  `signature_mismatch:` stub for that signature; Bald makes one in each
+  calling object. Every stub traps, so only function indices and size differ.
+  wasm-ld 23 also makes its stubs in the iteration order of a hash map keyed
+  by symbol name (`SymbolTable::handleSymbolVariants`), which Bald does not
+  reproduce: Bald orders them by calling object. In `-r` output Bald
+  places them after the calling object's functions, where wasm-ld places
+  them first.
+- **Names of imports that calls bypass under `ignore-all`.** In PIC output
+  with `--unresolved-symbols=ignore-all`, wasm-ld 23 imports a missing
+  function and sends direct calls to `undefined_stub`, as Bald does, but its
+  name section lists the import under the stub's index, out of order. Bald
+  names the import at its own index. With `--emit-relocs` in an executable,
+  wasm-ld 23 also writes such a symbol as an undefined function with no
+  import, which readers reject ("invalid function symbol index"); Bald
+  writes the stub's symbol.
+- **Order of imported tables and globals in final links.** wasm-ld 23 lists
+  imported tables other than the indirect function table, and imported
+  globals other than the loader's bases and the GOT, among the function and
+  tag imports in symbol-table order. Bald lists such tables after the memory
+  and such globals after the functions and tags. Only hand-written assembly
+  imports them, and each kind keeps its own indices, so only the bytes of
+  the import section differ. Partial links follow wasm-ld's order.
+- **GOT entries from debug relocations under `--no-gc-sections`.** Without
+  garbage collection, wasm-ld 23 scans the relocations of custom sections
+  such as `.debug_info` for GOT entries, so a shared library imports a
+  `GOT.mem` global for each preemptible data symbol that only debug
+  information addresses, even under `--strip-debug`. It skips them under
+  garbage collection, as Bald always does. The extra imports go unused.
+- **GOT entries in partial output.** For `-fPIC` objects that address
+  their own preemptible data or functions through the GOT, wasm-ld 23's
+  `-r` output defines an internal global for each entry. Each global holds
+  the static address or table slot, and a function entry gets an element
+  segment. Bald keeps the `GOT.mem` and `GOT.func` imports. The code's
+  `R_WASM_GLOBAL_INDEX_LEB` relocations name the data or function symbol,
+  so the next link makes its own GOT entries either way. Only the bytes of
+  the partial output differ.
+- **Segment flags in partial and `--emit-relocs` output.** wasm-ld 23
+  writes every output segment's `linking` flags as zero, dropping the
+  `STRINGS`, `TLS` and `RETAIN` flags of its inputs. Bald keeps them, so a
+  later link can still merge the strings. wasm-ld finds TLS by the `.tdata`
+  name, and keeps retained data by its symbol's `NO_STRIP`, so relinking
+  its own output loses only the string merging.
+- **`--wrap` of a referenced data symbol.** wasm-ld 23 moves the
+  references to an undefined `__wrap_` function. A final link without PIC
+  then crashes or fails. In PIC output it links, but each GOT reference to
+  the data becomes a `GOT.func` import for the wrapper, a table slot in
+  place of an address. Bald rejects the link ("--wrap requires a function
+  symbol"). With no reference to the data, the wrap changes nothing in
+  either linker.
+- **Undefined symbols nothing refers to, without garbage collection.**
+  Under `--no-gc-sections`, wasm-ld 23 treats every undefined symbol in an
+  input's symbol table as used. Examples are a function called only from a
+  discarded COMDAT copy (an inline function that inlined differently in
+  another object), or the original of a `--wrap`ped function. It reports
+  the symbol as undefined, or imports it under `--allow-undefined` and
+  `--import-undefined`. Bald counts only references from code and data it
+  keeps, so it links without the error or the unused import, as wasm-ld
+  does under `--gc-sections`.
+- **Discarded COMDAT copies without garbage collection.** Under
+  `--no-gc-sections`, wasm-ld 23 still writes the data segments and function
+  bodies of COMDAT copies it discarded, such as a template static member or
+  an inline function defined in several objects. Nothing addresses or calls
+  them. Bald leaves them out,
+  so later data addresses and function indices differ.
+- **Section-offset relocations under `--emit-relocs --gc-sections`.**
+  wasm-ld 23 leaves out retained `R_WASM_SECTION_OFFSET_I32` relocations
+  (debug sections referring to `.debug_str`, `.debug_line` and the like) when
+  garbage collection runs, though it keeps them without it. Bald keeps them,
+  with values that match the written bytes.
 - **GOT import of an unextracted weak data symbol.** When a weak data
   reference addressed through the GOT (`-fPIC` code, imported with
   `--unresolved-symbols=import-dynamic` or in PIC output) names a definition

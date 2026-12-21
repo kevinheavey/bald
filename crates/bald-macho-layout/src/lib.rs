@@ -86,6 +86,18 @@ fn validate_output_segment_capacity(dylib: bool, data_segments: usize) -> Result
     Ok(())
 }
 
+/// Limit the reserve to three sixteenths on large arm64 code sections.
+/// Taper the cap below branch reach so crossing it never shrinks the layout.
+fn layout_reserve(section: &OutSec, arch: Arch) -> u64 {
+    let reserve = bald_macho_core::incremental_reserve(section);
+    if arch != Arch::Arm64 || !section.is_pure_text() {
+        return reserve;
+    }
+    let size = section.extent.allocated();
+    let cap = bald_macho_types::ARM64_BRANCH_SPAN.saturating_sub(size) + (size / 16 * 3).next_multiple_of(16);
+    reserve.min(cap)
+}
+
 /// Lay out the output sections and compute the image segment boundaries.
 pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
     let LayoutRequest { output, options: opts, objects, dylibs, out_secs, arch, page, mode } = request;
@@ -149,7 +161,7 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
             if opts.bounded.contains(&OutputSectionId::from_usize_unchecked(index)) {
                 continue;
             }
-            let reserve = bald_macho_core::incremental_reserve(os);
+            let reserve = layout_reserve(os, arch);
             let exact = bald_macho_core::section_policy(&os.segname, &os.sectname, os.flags).exact();
             os.extent = os.extent.with_reserve(reserve, exact).context("section reserve exceeds u64")?;
             if os.segname == "__DATA" && os.sectname == "__data" {
@@ -524,6 +536,26 @@ mod tests {
             reserved2: 0,
             parts: Vec::new(),
         }
+    }
+
+    #[test]
+    fn incremental_text_reserve_tapers_at_branch_reach_only_on_arm64() {
+        use bald_macho_core::incremental_reserve;
+        use bald_macho_types::ARM64_BRANCH_SPAN;
+        let mut text = text_section(32 << 20);
+        assert_eq!(layout_reserve(&text, Arch::Arm64), incremental_reserve(&text));
+        let mut previous = 0;
+        for size in ARM64_BRANCH_SPAN - 32..=ARM64_BRANCH_SPAN + 32 {
+            text.extent = size.into();
+            let total = size + layout_reserve(&text, Arch::Arm64);
+            assert!(total >= previous);
+            previous = total;
+            assert_eq!(layout_reserve(&text, Arch::X86_64), incremental_reserve(&text));
+        }
+        text.extent = (160_u64 << 20).into();
+        assert_eq!(layout_reserve(&text, Arch::Arm64), 30 << 20);
+        text.sectname = "__other".into();
+        assert_eq!(layout_reserve(&text, Arch::Arm64), incremental_reserve(&text));
     }
 
     static HEADER: bald_par::Lazy<bald_macho_core::HeaderOptions<'static>> =

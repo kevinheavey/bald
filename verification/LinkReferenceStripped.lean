@@ -14,10 +14,11 @@ def seed (j : Job) (b : ByteArray) : Addresses :=
 def known (j : Job) (b : ByteArray) :=
   propagate j b (segments b) j.parts.length (seed j b)
 
-/-- For a NOBITS part the file coordinate denotes the end of the
+/-- Empty inputs need only an address. For a nonempty NOBITS part the file coordinate denotes the end of the
 containing segment's initialized bytes, as in the label-based audit. -/
 def base (ps : List Segment) (xs : Addresses) (p : Part) : Option Base := do
   let a ← xs.lookup p.block.id
+  if p.size = 0 then return ⟨p.block.id,a,0⟩
   let seg ← ps.find? (resident a)
   let pos := if p.zeroFill then seg.offset + seg.filesz else translate seg a
   return ⟨p.block.id,a,pos⟩
@@ -31,6 +32,27 @@ def bounded (b : ByteArray) : Bool :=
 def placements (j : Job) (b : ByteArray) : Option Layout :=
   if bounded b then do
     let bases ← j.parts.mapM (base (segments b) (known j b))
+    return bases ++ j.absoluteBases
+  else none
+
+/-- A script sets the address even when the only incoming reference
+names a script symbol instead of an input label. Use these hints for
+otherwise unlocated parts. All the usual load and byte checks follow. -/
+def scripted (j : Job) (b : ByteArray) : Addresses := Id.run do
+  let some src := j.options.script | return []
+  let some p := Packing.ScriptLayout.replay src j (Packing.ScriptLayout.tableSize b) | return []
+  return p.groups.flatMap fun g =>
+    (Packing.place (g.requested.getD 0) g.parts g.padding).map fun x => (x.part.block.id,x.addr)
+
+/-- A caller can address an entire named section through its endpoints.
+The range resolver computes these extra seeds from live relocated fields.
+They have to pass the same independent load and byte checks. -/
+def anchored (j : Job) (b : ByteArray) : Option Layout :=
+  if j.options.markers.isEmpty && j.options.script.isNone then placements j b
+  else if bounded b then do
+    let ps := segments b
+    let xs := propagate j b ps j.parts.length (seed j b ++ j.options.hints)
+    let bases ← j.parts.mapM (base ps (xs ++ scripted j b))
     return bases ++ j.absoluteBases
   else none
 

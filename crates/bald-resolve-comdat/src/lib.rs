@@ -98,12 +98,8 @@ pub fn dedup_comdats<'link>(
                 for lost in shard[start..].iter().take_while(|lost| lost.file == file) {
                     dropped = dropped.filter(|_| lost.bytes != COMDAT_BYTES_UNKNOWN).map(|d| d + u64::from(lost.bytes));
                     let mask = mask.get_or_insert_with(|| vec![false; obj.sections.len()]);
-                    for &member in lost.members {
-                        let m = member.index();
-                        if m >= obj.sections.len() {
-                            bail!("{}: group member section index out of range", obj.name);
-                        }
-                        mask[m] = true;
+                    if !mark_members(mask, lost.members) {
+                        bail!("{}: group member section index out of range", obj.name);
                     }
                 }
             }
@@ -119,6 +115,32 @@ pub fn dedup_comdats<'link>(
     }
     let masks = drop_link_order_dependents(par, files, dedup_linkonce(par, storage, files, masks, lld), &mut dropped);
     Ok(Discards { masks, dropped_bytes: dropped })
+}
+
+/// Accumulate one losing group in this file's section mask. Stop at
+/// the first invalid member so the caller can report the input name.
+#[inline]
+fn mark_members(mask: &mut [bool], members: &[SectionId]) -> bool {
+    for &member in members {
+        let index = member.index();
+        if index >= mask.len() {
+            return false;
+        }
+        mask[index] = true;
+    }
+    true
+}
+
+#[test]
+fn group_mask_accumulates_members_and_stops_on_error() {
+    let id = SectionId::from_u32;
+    let mut mask = [false, true, false, false, false];
+    assert!(mark_members(&mut mask, &[]));
+    assert!(mark_members(&mut mask, &[id(4), id(2), id(4)]));
+    assert_eq!(mask, [false, true, true, false, true]);
+    assert!(!mark_members(&mut mask, &[id(3), id(5), id(0)]));
+    assert_eq!(mask, [false, true, true, true, true]);
+    assert!(!mark_members(&mut [], &[id(u32::MAX)]));
 }
 
 /// Discard masks, and per file the copied bytes they drop when known

@@ -83,12 +83,15 @@ theorem rawTag_sound {e : Entry} {d : DynDir} {tag : Nat} {name : NameBytes}
       cases ok
       exact ⟨idx,rfl,Dir.name_sound r⟩
 
+def expandDirs (s : Space) (p name : NameBytes) : Except String Paths :=
+  (dirs name).mapM fun part => do
+    let x ← expand s p part
+    return if x.isEmpty then s.cwd else absolute s x
+
 def tagged (s : Space) (e : Entry) (p : NameBytes) (d : DynDir) (tag : Nat) :
     Except String (Option Paths) := do
   let raw ← rawTag e d tag
-  raw.mapM fun name => (dirs name).mapM fun part => do
-    let x ← expand s p part
-    return if x.isEmpty then s.cwd else absolute s x
+  raw.mapM (expandDirs s p)
 
 structure Opened where
   file : Entry
@@ -128,9 +131,12 @@ direct edges. A child can still inherit the grandparent's DT_RPATH. -/
 def Opened.chain (o : Opened) : Paths :=
   if o.runpath.isSome then o.inherited else o.rpath.getD [] ++ o.inherited
 
-def candidates (s : Space) (o : Opened) (needed : NameBytes) : Paths :=
-  let files := fun (ds : Paths) => ds.flatMap fun d =>
+def filesIn (s : Space) (needed : NameBytes) (ds : Paths) : Paths :=
+  ds.flatMap fun d =>
     (s.hwcaps.map fun h => joinDir (joinDir d h) needed) ++ [joinDir d needed]
+
+def candidates (s : Space) (o : Opened) (needed : NameBytes) : Paths :=
+  let files := filesIn s needed
   if needed.contains 47 then [absolute s needed]
   else
     let early := if o.runpath.isSome then [] else o.chain

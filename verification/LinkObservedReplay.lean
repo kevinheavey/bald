@@ -1,5 +1,7 @@
 import LinkDiscovery
-import LinkObserved
+import LinkPatchEvidence
+import LinkHistoryNativeIO
+import LinkHistorySections
 import LinkSnapshot
 
 open LinkObjects LinkObjects.Observed
@@ -27,10 +29,14 @@ private def orderFor (k : Kind) (i : LinkResolve.Input) : List String :=
     (LinkDiscovery.explain (LinkDiscovery.ordinal i) i.mode i.archive.length i.regular i.archive).map
       LinkDiscovery.Event.member
 
-def main : IO Unit := do
+def main (opts : List String) : IO Unit := do
+  let decisions := opts == ["--decisions"]
+  unless opts.isEmpty || opts == ["--sections"] || decisions do
+    throw (IO.userError "usage: LinkObservedReplay [--sections|--decisions]")
+  let mut sections := 0
   let stdin ← IO.getStdin
   let mut last := none
-  let mut kinds := []
+  let mut kinds : List Kind := []
   let mut full := 0
   let mut warm := 0
   let mut refused := 0
@@ -49,26 +55,34 @@ def main : IO Unit := do
     let report : LinkInputs.Report := ⟨cmd.regular,cmd.archive,cmd.script,src⟩
     let r ← load dir route
     let file ← IO.FS.readBinFile path
-    let i ← if route == "rejected" then do
-      IO.ofExcept (LinkInputs.check v report)
-      let seen := Seen.rejected file (← IO.FS.readBinFile reference)
-      IO.ofExcept (follows last seen)
-      let _ ← IO.ofExcept (accept [] ⟨src,seen,[]⟩)
-      pure (← IO.ofExcept (decode src.regular src.archive src.setting)).1
-    else do
-      let a ← IO.ofExcept (Driver.check v file)
-      let notes := (← IO.FS.readFile (dir / "dependencies")).splitOn " "
-      let c ← IO.ofExcept (Production.check a ⟨report,notes,← IO.FS.readBinFile (dir / "cache"),
-        ← IO.FS.readBinFile (dir / "replace")⟩)
-      pure c.job.source.input
-    let identified ← IO.ofExcept (identify r v report i)
-    let k := identified.val
+    let step ← LinkHistoryNative.sample dir v report r file reference
+    if decisions then
+      if cmd.incremental then throw (IO.userError "expected the ordinary cache")
+      if route == "patch" then
+        let (some old, .published (.patch _ data) _ _ _ _) := (last,step.outcome)
+          | throw (IO.userError "comparison missing its patch")
+        let raw ← IO.FS.readBinFile (dir / "comparison-inputs")
+        let flags ← IO.FS.readBinFile (dir / "comparison-tags")
+        let replay ← IO.ofExcept (LinkPatch.Decision.run old raw flags data)
+        unless replay.data == file.data do throw (IO.userError "comparison file differs")
+    let verified ← match LinkHistoryNative.verify last step with
+      | .error msg => throw (IO.userError s!"{dir}: {msg}")
+      | .ok result => pure result
+    if opts == ["--sections"] || decisions then
+      match LinkHistoryNative.Sections.count step with
+      | .error msg => throw (IO.userError s!"{dir}: {msg}")
+      | .ok n => sections := sections + n
+    let k := verified.val
+    let i ← if k.success then do
+        pure (← IO.ofExcept src.read).source.input
+      else do
+        pure (← IO.ofExcept (decode src.regular src.archive src.setting)).1
+    if !kinds.contains k then LinkHistoryNative.controls last step k
+    last := LinkHistoryNative.advance last step
     kinds := k :: kinds
     if !k.success then
       refused := refused + 1
       negative (replaceLine r "rollback " "rollback err") v report i
-    else
-      last := some file
     let order := (← IO.FS.lines (dir / "order")).toList
     unless order == orderFor k i do throw (IO.userError s!"{dir}: archive selection order mismatch")
     ordered := ordered + order.length
@@ -92,6 +106,14 @@ def main : IO Unit := do
     if k.success then
       negative (replaceLine r "commit " "commit err") v report i
       negative (replaceLine r "publish " "publish err") v report i
-  unless [Kind.cold,.retry,.replace,.patch,.nullHit].all kinds.contains &&
-      refused > 0 && members > 0 && ordered > 0 do throw (IO.userError "missing observed paths")
+  if decisions then
+    unless kinds.reverse == Kind.cold :: List.replicate warm Kind.patch && warm > 0 do
+      throw (IO.userError "expected ordinary patches after a cold publication")
+  else
+    unless [Kind.cold,.retry,.replace,.patch,.nullHit].all kinds.contains &&
+        refused > 0 && members > 0 && ordered > 0 do throw (IO.userError "missing observed paths")
+  if opts == ["--sections"] || decisions then
+    unless sections > 0 do throw (IO.userError "expected complete sections")
+    IO.println s!"Verified {sections} complete live sections in both Bald and fresh Lean images."
+  IO.println s!"Replayed {warm} fast links from predecessor bytes and observed plans against fresh Lean links."
   IO.println s!"Observed {full} full preparations ({units} units, {members} members, {ordered} pulls, {refused} refused) and {warm} fast completions."

@@ -11,20 +11,20 @@ set_option maxRecDepth 8192
 set_option maxHeartbeats 2000000
 
 section
-variable {reg libs files out : List ByteArray} {opt : LinkOptions}
+variable {reg files out : List ByteArray} {libs : List Archive} {opt : LinkOptions}
   {base : Nat} {o : Object} {b : ByteArray} {i : Input}
 
-theorem inspectAll_exact :
-    inspectAll files = .ok () ↔ ∀ f ∈ files, inspect f = .ok () := by
+theorem inspectAll_exact {rs : Packing.ScriptLayout.Rules} :
+    inspectAll rs files = .ok () ↔ ∀ f ∈ files, inspect f rs = .ok () := by
   induction files with
   | nil => simp [inspectAll,pure,Except.pure]
   | cons f fs ih =>
-    cases h : inspect f <;> simp [inspectAll,h,Bind.bind,Except.bind,ih]
+    cases h : inspect f rs <;> simp [inspectAll,h,Bind.bind,Except.bind,ih]
 
-def Backed (base : Nat) (files : List ByteArray) (o : Object) (b : ByteArray) :=
+def Backed (base : Nat) (files : List α) (o : Object) (b : α) :=
   ∃ n, o.fileSlot = some (base+n) ∧ files[n]? = some b
 
-theorem member_exact : member base files o = .ok b ↔ Backed base files o b := by
+theorem member_exact {files : List α} {b : α} : member base files o = .ok b ↔ Backed base files o b := by
   constructor
   · intro read
     cases slot : o.fileSlot with
@@ -46,6 +46,18 @@ inductive Copies (base : Nat) (files : List ByteArray) : List Object → List By
   | nil : Copies base files [] []
   | cons {o b os bs} : Backed base files o b → Copies base files os bs →
       Copies base files (o::os) (b::bs)
+
+theorem Copies.backed {picked : List Object} (copies : Copies base files picked out)
+    {k : Nat} (data : out[k]? = some b) :
+    ∃ o, picked[k]? = some o ∧ Backed base files o b := by
+  induction copies generalizing k with
+  | nil => simp at data
+  | @cons o raw os bs back _ ih =>
+    cases k with
+    | zero =>
+      simp at data
+      exact ⟨o,rfl,data ▸ back⟩
+    | succ k => exact ih data
 
 theorem copies_exact {os : List Object} :
     os.mapM (member base files) = .ok out ↔ Copies base files os out := by
@@ -140,9 +152,10 @@ theorem materialized {os : List Object} (src : Sources reg files opt i)
     have fits : n < files.length := by omega
     exact ⟨files[n]::bs,.cons ⟨n,slots n o pos,List.getElem?_eq_getElem fits⟩ copied⟩
 
-def Search (opt : LinkOptions) (reg libs out : List ByteArray) : Prop :=
+def Search (opt : LinkOptions) (reg : List ByteArray) (libs : List Archive) (out : List ByteArray) : Prop :=
   ∃ files i parts absolute picked added,
-    archiveGroup reg.length libs = .ok files ∧ (∀ f ∈ files, inspect f = .ok ()) ∧
+    archiveGroup reg.length libs = .ok files ∧
+    (∀ f ∈ files, inspect f (Packing.ScriptLayout.rules opt) = .ok ()) ∧
     decodeWith reg files opt .reference = .ok (i,parts,absolute) ∧
     i.extraction (i.regular ++ picked) ∧ Copies reg.length files picked added ∧
     out = reg ++ added
@@ -160,12 +173,12 @@ theorem advance_exact : advance opt reg libs = .ok out ↔ Search opt reg libs o
       (select_exact _ _).mp e,copies_exact.mp ?_,done.symm⟩
     simpa [e] using bytes
   · rintro ⟨files,i,parts,absolute,picked,added,read,inspected,decoded,trace,bytes,rfl⟩
-    simp [advance,read,inspectAll_exact.mpr inspected,decoded,(select_exact _ _).mpr trace,
+    simp [advance,search,read,inspectAll_exact.mpr inspected,decoded,(select_exact _ _).mpr trace,
       copies_exact.mpr bytes,Bind.bind,Except.bind,pure,Except.pure]
 
 theorem advance_success {parts absolute}
     (read : archiveGroup reg.length libs = .ok files)
-    (inspected : ∀ f ∈ files, inspect f = .ok ())
+    (inspected : ∀ f ∈ files, inspect f (Packing.ScriptLayout.rules opt) = .ok ())
     (decoded : decodeWith reg files opt .reference = .ok (i,parts,absolute)) :
     ∃ out, advance opt reg libs = .ok out := by
   have trace := (select_exact i _).mp rfl
@@ -175,36 +188,22 @@ theorem advance_success {parts absolute}
     ⟨files,i,parts,absolute,picked,added,read,inspected,decoded,(select_exact _ _).mp e,copied,rfl⟩⟩
 
 /-- A member retained from an earlier group was selected at that exact
-point in the search. Its bytes are the payload of a physical header,
+point in the search. Its bytes are identified by a physical header,
 including when the same archive or same bytes occur more than once. -/
 theorem occurrence (hit : Search opt reg libs out) {k : Nat}
     (data : out[reg.length+k]? = some b) :
-    ∃ files i parts absolute picked o n a names pos next label,
+    ∃ files i parts absolute picked o n a r,
       archiveGroup reg.length libs = .ok files ∧
       decodeWith reg files opt .reference = .ok (i,parts,absolute) ∧
       i.extraction (i.regular ++ picked) ∧ picked[k]? = some o ∧
       o.fileSlot = some (reg.length+n) ∧ files[n]? = some b ∧
-      a ∈ libs ∧ Ar.Span a pos (.member names) b next label := by
+      a ∈ libs ∧ a.Physical false r b := by
   obtain ⟨files,i,parts,absolute,picked,added,read,_,decoded,trace,copies,rfl⟩ := hit
   rw [List.getElem?_append_right (Nat.le_add_right ..),Nat.add_sub_cancel_left] at data
-  have row : ∃ o, picked[k]? = some o ∧ Backed reg.length files o b := by
-    clear trace
-    induction copies generalizing k with
-    | nil => simp at data
-    | @cons o raw os bs back _ ih =>
-      cases k with
-      | zero =>
-        simp at data
-        exact ⟨o,rfl,data ▸ back⟩
-      | succ k => exact ih data
-  obtain ⟨o,chosen,n,idx,slot⟩ := row
+  obtain ⟨o,chosen,n,idx,slot⟩ := copies.backed data
   obtain ⟨j,a,pre,rows,r,arch,_,directory,_,localSlot⟩ := archive_slot read slot
-  obtain ⟨_,names,_,members,_,layout,same,_⟩ := Ar.indexed directory
-  rw [same,List.getElem?_map] at localSlot
-  obtain ⟨m,atRow,rfl⟩ := Option.map_eq_some_iff.mp localSlot
-  obtain ⟨_,next,_,span,_⟩ := layout.member atRow
-  exact ⟨files,i,parts,absolute,picked,o,n,a,names,m.offset,next,m.name,
-    read,decoded,trace,chosen,idx,slot,List.mem_of_getElem? arch,span⟩
+  exact ⟨files,i,parts,absolute,picked,o,n,a,r,read,decoded,trace,chosen,idx,slot,
+    List.mem_of_getElem? arch,(Archive.occurrence directory localSlot).1⟩
 
 end
 
@@ -212,8 +211,8 @@ end
 the prefix to its left. The last group is the ordinary request pool. -/
 inductive Processes (opt : LinkOptions) (gc : Bool) :
     List ByteArray → List Stage → Request → Prop
-  | done {reg} : Processes opt gc reg [] ⟨reg,[],gc,opt⟩
-  | last {reg libs} : Processes opt gc reg [.group libs] ⟨reg,libs,gc,opt⟩
+  | done {reg} : Processes opt gc reg [] ⟨reg,[],gc,opt,.code⟩
+  | last {reg libs} : Processes opt gc reg [.group libs] ⟨reg,libs,gc,opt,.code⟩
   | required {reg xs files rest r} : Whole.expand reg.length xs = .ok files →
       Processes opt gc (reg ++ files) rest r → Processes opt gc reg (.required xs :: rest) r
   | search {reg libs picked next rest r} : Search opt reg libs picked →

@@ -978,6 +978,65 @@ fn arm64ec_local_entry_thunks_survive_gc_and_prevent_incorrect_icf() {
     }
 }
 
+/// A range's first function with an entry thunk starts four bytes into the
+/// range's page, after its offset. Range-extension islands must not take
+/// that lead for a misplaced range and move the code by most of a page,
+/// which left later 16-byte-aligned functions misaligned.
+#[test]
+fn arm64ec_range_thunks_keep_a_padded_range_start() {
+    let Some(t) = P::with_tools() else { return };
+    let triple = "arm64ec-w64-windows-gnu";
+    let functions = t.assemble(
+        "padded",
+        triple,
+        r#"
+            .section .text,"xr",discard,func
+            .globl func
+            .p2align 2
+        func:
+            tbz w0, #0, far
+            ret
+            .section .text,"xr",discard,mid
+            .globl mid
+            .p2align 4
+        mid:
+            ret
+            .space 0x10000
+            .section .text,"xr",discard,far
+            .globl far
+            .p2align 4
+        far:
+            ret
+            .section .wowthk$aa,"xr",discard,thunk
+            .globl thunk
+            .p2align 2
+        thunk:
+            mov w0, #10
+            ret
+            .section .hybmp$x,"yi"
+            .symidx func
+            .symidx thunk
+            .word 1
+            .data
+            .rva func
+            .rva mid
+            .rva far
+        "#,
+    );
+    let start = t.assemble("start", triple, ".text\n.globl entry\nentry: ret\n");
+    let exe = t.path("padded.exe");
+    let driver = bald_test_support_base::bald_as(t.dir.path(), "ld.lld");
+    run(Command::new(&driver)
+        .args(["--no-fork", "-m", "arm64ecpe", "-e", "entry", "-o"])
+        .arg(&exe)
+        .arg(&functions)
+        .arg(&start));
+    let data = pe_section_bytes(&exe, b".data");
+    let rva = |i| Le::get_at::<u32>(&data, i);
+    // lld-link: func, its thunk island, then mid on the same page.
+    assert_eq!((rva(0), rva(4), rva(8)), (0x1004, 0x1020, 0x11030));
+}
+
 #[test]
 fn arm64_branch_addends_reserve_thunks() {
     let Some(t) = P::with_tools_quiet() else { return };
@@ -1010,4 +1069,83 @@ fn arm64_branch_addends_reserve_thunks() {
             assert_eq!(Le::get_at::<u32>(&text, thunk as usize + 8), 0xd61f_0200, "{bits} {flags:?}: br x16");
         }
     }
+}
+
+/// An ARM64EC image's entry point and exports are x64 thunks (`.hexpthk`)
+/// entering the ARM64EC functions. `/guard:cf` lists them as valid call
+/// targets, as lld-link does, or an x64 caller of `GetProcAddress`'s
+/// result, or the loader calling the entry point, fails the CFG check.
+#[test]
+fn arm64ec_guard_cf_lists_the_entry_and_export_thunks() {
+    let Some(t) = P::with_tools() else { return };
+    let config = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/pe_upstream/lld/fixtures/lld/test/COFF/Inputs/loadconfig-arm64ec.s"),
+    )
+    .unwrap();
+    let config = t.assemble("config", "arm64ec-windows", &config);
+    let code = t.assemble(
+        "code",
+        "arm64ec-windows",
+        ".def start; .scl 2; .type 32; .endef\n.globl start\nstart: ret\n\
+         .def func; .scl 2; .type 32; .endef\n.globl func\nfunc: mov w0, #1\nret\n",
+    );
+    let exe = t.path("guarded.exe");
+    run(bald_msvc("start", &exe).args(["/machine:arm64ec", "/guard:cf", "/export:func"]).arg(&code).arg(&config));
+    let headers = readobj(&["--file-headers", "--coff-exports", "--coff-load-config"], &exe);
+    let field = |name: &str| {
+        let line = headers.lines().find_map(|line| line.trim().strip_prefix(name)).unwrap();
+        u64::from_str_radix(line.trim().trim_start_matches("0x"), 16).unwrap()
+    };
+    let (base, entry, export) = (field("ImageBase:"), field("AddressOfEntryPoint:"), field("RVA:"));
+    let table = headers.split("GuardFidTable [").nth(1).unwrap().split(']').next().unwrap();
+    let fids: Vec<u64> = table
+        .split_whitespace()
+        .map(|value| u64::from_str_radix(value.trim_start_matches("0x"), 16).unwrap())
+        .collect();
+    let (hexpthk, _) = pe_section(&exe, b".hexpthk");
+    for rva in [entry, export] {
+        assert!(rva >= hexpthk, "{rva:#x} is not an export thunk: {headers}");
+        assert!(fids.contains(&(base + rva)), "{rva:#x} missing from {fids:x?}");
+    }
+}
+
+/// An ARM64EC delay-load helper an object defines only in its ARM64EC
+/// spelling, without the anti-dependency alias compilers add, still serves
+/// `/delayload`, as lld-link's plain name resolves to it.
+#[test]
+fn arm64ec_delay_load_helper_may_be_defined_by_its_ec_name() {
+    let Some(t) = P::with_tools() else { return };
+    if !has("llvm-lib") {
+        return;
+    }
+    let config = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/pe_upstream/lld/fixtures/lld/test/COFF/Inputs/loadconfig-arm64ec.s"),
+    )
+    .unwrap();
+    let config = t.assemble("config", "arm64ec-windows", &config);
+    let helper = t.assemble(
+        "helper",
+        "arm64ec-windows",
+        ".text\n.globl \"#__delayLoadHelper2\"\n.p2align 2\n\"#__delayLoadHelper2\":\nmov x0, #0\nret\n\
+         .globl __icall_helper_arm64ec\n__icall_helper_arm64ec:\nret\n",
+    );
+    let code = t.assemble(
+        "code",
+        "arm64ec-windows",
+        ".def start; .scl 2; .type 32; .endef\n.globl start\n.p2align 2\nstart:\n\
+         adrp x16, __imp_imp_func\nldr x16, [x16, :lo12:__imp_imp_func]\nbr x16\n",
+    );
+    let def = write_fixture(t.path("imp.def"), "LIBRARY imp.dll\nEXPORTS\nimp_func\n");
+    let library = t.path("imp.lib");
+    run(Command::new("llvm-lib")
+        .arg("/machine:arm64ec")
+        .arg(format!("/def:{}", def.display()))
+        .arg(format!("/out:{}", library.display())));
+    let exe = t.path("delayed.exe");
+    run(bald_msvc("start", &exe)
+        .args(["/machine:arm64ec", "/delayload:imp.dll"])
+        .args([&code, &config, &helper, &library]));
+    assert_ne!(pe_data_directory(&exe, 13).1, 0, "no delay import directory");
 }

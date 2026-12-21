@@ -52,10 +52,10 @@ theorem exact_source {v : Invocation} {r : Report} (ok : check v r = .ok ()) :
 
 theorem certified {v : Invocation} {r : Report} {c extra : LinkPlan.Cache}
     {seen : Seen} {a result} (ok : check v r = .ok ())
-    (decode : Record.decode ⟨v,seen,extra⟩ = .ok a)
+    (decode : CommandRecord.decode ⟨v,seen,extra⟩ = .ok a)
     (accepted : accept c a = .ok result) : Certified ⟨r.source,seen,extra⟩ := by
   obtain ⟨cmd,h,_,_,_,_,read⟩ := exact_source ok
-  simp [Record.decode,h,read,Bind.bind,Except.bind,pure,Except.pure] at decode
+  simp [CommandRecord.decode,h,read,Bind.bind,Except.bind,pure,Except.pure] at decode
   rw [decode]
   exact accept_sound accepted
 

@@ -85,6 +85,7 @@ mod tests {
             own_exports: exports.len(),
             inlined: Vec::new(),
             allowable_clients: Vec::new(),
+            parent_umbrella: None,
             flat_inherited: Vec::new(),
         }
     }

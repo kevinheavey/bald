@@ -66,12 +66,7 @@ pub fn tables(
     for slot in 0..width {
         let total = counts.iter().skip(slot).step_by(width).copied().try_fold(0, usize::checked_add);
         let total = total.context("too many retained relocation records")?;
-        // Initialize the final allocation directly. The cursor checks still
-        // reject a short write, even though a zero record is valid.
-        let table = bytemuck::allocation::try_zeroed_vec::<Rela>(total)
-            .ok()
-            .context("cannot allocate retained relocation table")?;
-        tables.push(table);
+        tables.push(zeroed_table(par, total).context("cannot allocate retained relocation table")?);
     }
     let mut rows: Vec<_> = (0..counts.len()).map(|_| Records(&mut [])).collect();
     for (i, table) in tables.iter_mut().enumerate() {
@@ -92,6 +87,29 @@ pub fn tables(
         .zip(tables)
         .map(|(plan, table)| OutputRelocationSection { section: plan.section, target: plan.target, entries: table })
         .collect())
+}
+
+/// Keep the final table initialized before splitting it between writers.
+/// The Linux binary's 64-bit mimalloc can clear a whole 12 MiB table on
+/// the caller. Above its 16 MiB large-object limit, fresh mappings can
+/// supply zero pages. Small tables do not justify a separate parallel pass.
+fn zeroed_table(par: &Par, total: usize) -> Option<Vec<Rela>> {
+    use bytemuck::Zeroable;
+
+    const PARALLEL_BYTES: Range<usize> = (256 << 10)..(16 << 20);
+    let bytes = std::alloc::Layout::array::<Rela>(total).ok()?.size();
+    if !cfg!(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))
+        || !PARALLEL_BYTES.contains(&bytes)
+        || rayon::current_num_threads() == 1
+    {
+        return bytemuck::allocation::try_zeroed_vec(total).ok();
+    }
+
+    // Reserve fallibly first. The indexed iterator fills this same allocation.
+    let mut table = Vec::new();
+    table.try_reserve_exact(total).ok()?;
+    par.into_iter(0..total).with_min_len(4096).map(|_| Rela::zeroed()).collect_into_vec(&mut table);
+    Some(table)
 }
 
 #[cfg(test)]
@@ -166,6 +184,39 @@ mod tests {
             assert_eq!(check(2), "too many retained relocation records");
             // The record count fits usize, but the byte length does not.
             assert_eq!(check(1), "cannot allocate retained relocation table");
+        });
+    }
+
+    #[test]
+    fn large_tables_preserve_file_order_and_reject_a_missing_record() {
+        const ROWS: usize = 64;
+        const RECORDS: usize = 256;
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        #[expect(clippy::disallowed_methods, reason = "root of the test pool")]
+        Par::install(&pool, |par| {
+            let build = |skip_one: bool| {
+                tables(
+                    par,
+                    &[plan(0, ROWS * RECORDS)],
+                    ROWS,
+                    |_, row| {
+                        row[0] = RECORDS;
+                        Ok(())
+                    },
+                    |_, file, row| {
+                        let count = RECORDS - usize::from(skip_one && file == 3);
+                        for i in 0..count {
+                            row[0].push(record((file * RECORDS + i) as u64));
+                        }
+                        Ok(())
+                    },
+                )
+            };
+            let tables = build(false).unwrap();
+            let entries = &tables[0].entries;
+            assert_eq!(entries.len(), ROWS * RECORDS);
+            assert!(entries.iter().enumerate().all(|(i, entry)| entry.r_offset == i as u64));
+            assert_eq!(build(true).err().unwrap().to_string(), "short relocation table");
         });
     }
 

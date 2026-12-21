@@ -416,15 +416,27 @@ pub fn has_initializer(object: &bald_macho_input::MachoObject<'_>) -> bool {
     })
 }
 
-/// Match LLD's output basename inference and ld64's client-prefix rule.
-pub fn validate_clients(args: &MachoArgs, output: &Path, dylibs: &[bald_macho_dylib::MachoDylib]) -> Result<()> {
-    let basename = output.file_name().and_then(|name| name.to_str()).unwrap_or("");
-    let inferred = basename.strip_prefix("lib").unwrap_or(basename).split(['.', '_']).next().unwrap_or("");
+/// ld64's rules for a library that names allowable clients. When it also
+/// names a parent umbrella, that umbrella (whose install path's leaf names
+/// it) and its siblings (`-umbrella` names it) may link it. Otherwise one of
+/// its clients must start with `-client_name`, or else with the name the
+/// install path's leaf gives: `.../libFoo_debug.A.dylib` and `Foo.framework/Foo`
+/// give `Foo`. A library naming only an umbrella stays linkable, as in LLD.
+pub fn validate_clients(args: &MachoArgs, install: &str, dylibs: &[bald_macho_dylib::MachoDylib]) -> Result<()> {
+    let leaf = install.rsplit_once('/').map_or(install, |(_, leaf)| leaf);
+    let inferred = leaf.strip_prefix("lib").unwrap_or(leaf).split(['.', '_']).next().unwrap_or("");
     let client = args.client_name.as_deref().unwrap_or(inferred);
     for dylib in dylibs {
-        if !dylib.allowable_clients.is_empty()
-            && !dylib.allowable_clients.iter().any(|allowed| allowed.starts_with(client))
+        if dylib.allowable_clients.is_empty() {
+            continue;
+        }
+        if let Some(umbrella) = &dylib.parent_umbrella
+            && install.contains('/')
+            && (*umbrella == inferred || args.umbrella.as_ref() == Some(umbrella))
         {
+            continue;
+        }
+        if !dylib.allowable_clients.iter().any(|allowed| allowed.starts_with(client)) {
             bail!("cannot link directly with '{}' because {client} is not an allowed client", dylib.install_name);
         }
     }

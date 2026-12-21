@@ -120,6 +120,32 @@ pub struct LinkRequest<'view, 'arg> {
 }
 
 impl<'view> LinkRequest<'view, '_> {
+    /// GNU ld: the names a script or an implicit script assigns, inside
+    /// output sections too, which open_input_bfds folds before choosing
+    /// archive members that follow, so no member is extracted to define them.
+    /// PROVIDE is left out: it defines a name only if something already
+    /// refers to it there.
+    pub fn script_definitions(&self, implicit: &[bald_script_expr::Assign], gnu: bool) -> Vec<Vec<u8>> {
+        use bald_script_sections::{Command, SecCommand};
+        if !gnu {
+            return Vec::new();
+        }
+        let commands = self.script_sections.into_iter().flat_map(|script| script.commands().iter());
+        let scripted = commands.flat_map(|command| {
+            let (top, body) = match command {
+                Command::Assign(a) => (Some(a), &[][..]),
+                Command::Output(output) => (None, &output.body[..]),
+                Command::Discard(_) | Command::Assert(..) => (None, &[][..]),
+            };
+            top.into_iter().chain(body.iter().filter_map(|body| match body {
+                SecCommand::Assign(a) => Some(a),
+                SecCommand::Input(_) | SecCommand::Data(_) | SecCommand::Fill(_) => None,
+            }))
+        });
+        let assigned = scripted.chain(implicit).filter(|a| !a.provide && !a.is_dot());
+        assigned.map(|a| a.name.as_bytes().to_vec()).collect()
+    }
+
     /// Resolve the same CodeView policy for fresh and incremental links.
     pub fn build_id(&self) -> bald_pe_write_types::BuildId {
         build_id(self.options.build_id, self.gnu_build_id, self.options.lld_link, self.ld_lld)
@@ -336,18 +362,4 @@ fn explicit_build_ids_only_fix_gnu_guids() {
         assert_eq!(build_id(false, None, lld, false), Disabled);
         assert_eq!(build_id(true, None, lld, false), Hashed);
     }
-}
-
-/// GNU ld: the names a script assigns outside any output section and
-/// PROVIDE, which open_input_bfds folds before choosing archive members, so
-/// no member is extracted to define them.
-pub fn script_definitions(sections: Option<&bald_script_sections::Sections>, gnu: bool) -> Vec<Vec<u8>> {
-    let commands = sections.filter(|_| gnu).into_iter().flat_map(|script| script.commands().iter());
-    let top = commands.filter_map(|command| match command {
-        bald_script_sections::Command::Assign(a) => (!a.provide && !a.is_dot_marker()).then(|| a.name.as_bytes()),
-        bald_script_sections::Command::Output(_)
-        | bald_script_sections::Command::Discard(_)
-        | bald_script_sections::Command::Assert(..) => None,
-    });
-    top.map(<[u8]>::to_vec).collect()
 }

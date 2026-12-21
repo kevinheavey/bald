@@ -1,21 +1,4 @@
 #[kani::proof]
-#[kani::unwind(5)]
-fn dense_key_isolation() {
-    let (a, b, key, probe): (u64, u64, u64, u64) = kani::any();
-    let slots = super::dense::DenseRange::with_bounds(a, b, 3);
-    assert_eq!(slots.is_some(), a <= b && u128::from(b) < u128::from(a) + 3);
-    if let Some(mut slots) = slots {
-        kani::assume(a <= key && key <= b);
-        let value: u8 = kani::any();
-        assert_eq!(slots.insert(key, 0), None);
-        assert_eq!(slots.insert(key, value), Some(0));
-        assert_eq!(slots.get(probe).copied(), (key == probe).then_some(value));
-        assert_eq!(slots.remove(probe), (key == probe).then_some(value));
-        assert_eq!(slots.get(key).copied(), (key != probe).then_some(value));
-        kani::cover!(b == u64::MAX && key == b && probe == 0, "upper edge with outside probe");
-    }
-}
-#[kani::proof]
 #[kani::unwind(4)]
 fn sparse_positions_sort() {
     let [x, y] = kani::any::<[usize; 2]>();

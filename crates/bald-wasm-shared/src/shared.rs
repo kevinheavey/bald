@@ -59,7 +59,7 @@ pub fn emit_stores(body: &mut Vec<u8>, stores: &[(u64, Address)], base: Option<u
         }
         value.emit(body, memory64)?;
         body.push(if memory64 { 0x37 } else { 0x36 }); // pointer store
-        uint(body, if memory64 { 3 } else { 2 });
+        uint(body, 2); // As in wasm-ld, an alignment hint of 4 bytes either way.
         uint(body, 0);
     }
     Ok(())

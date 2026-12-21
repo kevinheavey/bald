@@ -273,3 +273,24 @@ pub fn subtractor_span(
     let from_in = i128::from(section_in_addr(objects, oi, from));
     Ok(i128::from(to_addr) - i128::from(from_addr) - to_in + from_in)
 }
+
+/// A GOT reference must name a symbol: the slot is the symbol's. One named
+/// by section has no symbol to hold a slot for, and its field does not say
+/// where in the section it points (LLVM writes only the pc-relative bias,
+/// for an x86-64 `.cfi_personality` label). lld rejects it the same way;
+/// resolving it directly would hand the reader the target where it expects
+/// a pointer to it.
+pub fn got_extern(arch: bald_macho_core::Arch, obj: &MachoObject, sec: &MachoSection, r: RelocationInfo) -> Result<()> {
+    if r.is_extern()
+        || !matches!(bald_macho_core::import_ref_kind(arch, r.r_type()), Some(bald_macho_core::ImportRef::Got))
+    {
+        return Ok(());
+    }
+    bail!(
+        "{}: GOT relocation must be extern, at offset {:#x} of {},{}",
+        obj.name,
+        r.r_address,
+        sec.segname,
+        sec.sectname
+    )
+}

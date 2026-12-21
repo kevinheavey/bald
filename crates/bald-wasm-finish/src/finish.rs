@@ -9,7 +9,6 @@ pub struct Finish<'ctx, 'a> {
     pub function_layout: &'ctx bald_wasm_memory_types::FinalFunctions,
     pub inputs: bald_wasm_object::numbering::FinalInputs<'ctx, 'a>,
     pub archive_pool: Option<bald_wasm_inputs::inputs::ArchivePool>,
-    pub data_end: u64,
     pub features: BTreeSet<String>,
     pub native: bald_wasm_memory_types::NativeFunctions,
     pub global_imports: Vec<bald_wasm_object::object::Import<'a>>,
@@ -37,7 +36,6 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
         function_layout,
         inputs,
         archive_pool,
-        data_end,
         features,
         native,
         global_imports,
@@ -153,6 +151,8 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
             for name in names.iter_mut().flatten() {
                 if name == crate::metadata::MAIN_ARGC_ARGV {
                     *name = Cow::Borrowed("main");
+                } else if name.strip_prefix("signature_mismatch:") == Some(crate::metadata::MAIN_ARGC_ARGV) {
+                    *name = Cow::Borrowed("signature_mismatch:main");
                 }
             }
             // wasm-ld names the stub of an ignored strong reference
@@ -161,7 +161,9 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
             for (index, stub) in weak_functions.iter().enumerate() {
                 let symbol = &objects[stub.symbol.0].symbols[stub.symbol.1];
                 names[function_layout.weak_start as usize + index] = Some(if stub.weak {
-                    format!("undefined_weak:{}", symbol.name).into()
+                    // Named, like the symbol, `main` for `__main_argc_argv`.
+                    let name = if symbol.name == crate::metadata::MAIN_ARGC_ARGV { "main" } else { symbol.name };
+                    format!("undefined_weak:{name}").into()
                 } else {
                     Cow::Borrowed("undefined_stub")
                 });
@@ -227,11 +229,10 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
                 // Cooperative threading's TLS templates follow the combined
                 // data, which is there when anything else is stored.
                 let templates = opts.cooperative_threading();
-                let combined = if templates || opts.pie() {
-                    (output_segments.iter()).any(|s| s.runtime.index.is_some() && !s.runtime.tls)
-                } else {
-                    data_end != 0
-                };
+                // As in the image, none when __wasm_init_memory clears all
+                // the data there is.
+                let combined =
+                    (output_segments.iter()).any(|s| s.runtime.index.is_some() && !(templates && s.runtime.tls));
                 if combined {
                     data_names[passive_data.len()] =
                         Some(crate::segments::combined_name(&output_segments, templates).into());

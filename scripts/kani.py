@@ -184,10 +184,12 @@ def harness_options(harness, report, cbmc_args):
             elif "closure@bald_elf_stack_policy::contributes::" in function:
                 bounds.append(f"{loop}:2")
         elif harness == "joined_operand_is_returned_once_before_any_following_input":
-            # The first '=' byte completes the ASCII match. Repeating
-            # the inner byte search for 30 candidate matches exhausts CBMC.
-            if "CharSearcher" in function and function.endswith("::next_match"):
-                bounds.append(f"{loop}:1")
+            # split_once('=') needs one candidate for an ASCII delimiter.
+            # The longest spelling is 17 bytes, so the two-word scan on
+            # x86-64 can run just once. Keep the full bound on byte loops.
+            if function == "core::slice::memchr::memchr_aligned::runtime" or (
+                    "CharSearcher" in function and function.endswith("::next_match")):
+                bounds.append(f"{loop}:2")
         elif lookup:
             # The string table needs up to 17 byte visits, but only the
             # null symbol precedes the buckets. Compare one byte per
@@ -387,7 +389,7 @@ def main() -> int:
             # than solving. The remaining seven use the default encoding.
             rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, expected=expected, parallel=args.parallel,
                                          workers=4, cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor"))
-        elif crate in ("bald-args-spelling", "bald-pdb-msf"):
+        elif crate in {"bald-args-spelling", "bald-pdb-msf"}:
             rc = verify_with_loop_bounds(command, env, expected=expected, parallel=args.parallel)
         elif crate == "bald-elf-stack-policy":
             rc = verify_with_loop_bounds(command, env, expected=expected)

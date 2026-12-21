@@ -11,7 +11,9 @@ variable {r : Request} {j : Job} {p : Part} {idx : Nat} {b : ByteArray} {f : Fil
 
 structure Attributes (p : Part) (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) : Prop where
   retain : p.block.retain = retainedFlag s
+  order : p.block.linkOrder = orderedOwner idx s
   flags : flagsOk .reference b f s
+  stride : p.stride = s.stride
   unwind : p.block.unwind = isUnwind p.name
   frame : p.block.unwind → Cfi.valid b f s (rowOffsets f s)
   markers : (markerPositions b f s).mapM (readMarker idx b f) = .ok p.block.markers
@@ -31,17 +33,26 @@ theorem attributes {inputs} (src : Origin inputs p idx b f s) : Attributes p idx
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
   obtain ⟨first,last⟩ := (Bool.and_eq_true _ _).mp (checked types)
-  refine ⟨rfl,((Bool.and_eq_true _ _).mp first).2,rfl,?_,markers⟩
+  refine ⟨rfl,rfl,((Bool.and_eq_true _ _).mp first).2,rfl,rfl,?_,markers⟩
   intro frame
   change isUnwind name = true at frame
   simpa only [frame,Bool.not_true,Bool.false_or] using last
 
-theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
+/-- No retained part can come from an input section marked SHF_EXCLUDE.
+In particular a GNU retain bit or an array type cannot override it. -/
+theorem excluded_absent {inputs} (skip : excluded s) : ¬ Origin inputs p idx b f s := by
+  intro src
+  obtain ⟨_,_,read⟩ := src.2.2.2.2.2.2.2.1
+  simp [readPart,skip,show (ReadMode.reference != .certificate) = true by rfl,pure,Except.pure] at read
+
+theorem retained_root (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
     (slot : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok f)
+    (selectedFile : some idx ∈ (select j.source.input).map Object.fileSlot)
     (sec : s ∈ f.sections.toList) (nonempty : 0 < s.size) (alloc : s.flags &&& 2 ≠ 0)
-    (flag : s.flags &&& 0x200000 ≠ 0) :
+    (included : excluded s = false) (flag : retainedFlag s) :
     ∃ p, Origin (r.regular ++ ms) p idx b f s ∧ p.block ∈ j.source.blocks ∧
-      (p ∈ j.parts ↔ p.block.object ∈ select j.source.input ∧ p.block.id ∉ discarded j.source.input) := by
+      (p ∈ j.parts ↔ p.block.object ∈ select j.source.input ∧ p.block.id ∉ discarded j.source.input ∧
+        p.block.id ∉ j.source.excluded) := by
   obtain ⟨_,members,source⟩ := prepared_inputs ok
   rw [archive] at members
   cases members
@@ -49,8 +60,14 @@ theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok 
   obtain ⟨_,decoded,complete⟩ := (parse_origin source).2.1 idx b slot
   rw [read] at decoded
   cases decoded
-  obtain ⟨p,src,block,retained⟩ := complete s sec nonempty alloc
-  have marked : p.block.retain := by rw [(attributes src).retain]; exact bne_iff_ne.mpr flag
+  have payload : s.kind ≠ 7 ∨ s.flags ≠ 2 := by
+    by_cases ty : s.kind = 7
+    · refine .inr fun eq => ?_
+      rw [retainedFlag,eq,ty] at flag
+      contradiction
+    exact .inl ty
+  obtain ⟨p,src,block,retained⟩ := complete selectedFile s sec nonempty alloc included payload
+  have marked : p.block.retain := by rwa [(attributes src).retain]
   refine ⟨p,src,block,?_⟩
   rw [retained]
   constructor
@@ -60,12 +77,28 @@ theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok 
     have chosen : p.block ∈ selected j.source :=
       List.mem_filter.mpr ⟨block,decide_eq_true h⟩
     have root : p.block.id ∈ j.source.roots := by
-      rw [plan.roots]
-      exact List.mem_append_right _ (List.mem_map_of_mem (List.mem_filter.mpr ⟨chosen,marked⟩))
+      obtain ⟨_,decoded⟩ := plan.inputs
+      have roots := (plan.roots decoded).1
+      rw [roots]
+      exact List.mem_append_right _ (List.mem_append_left _
+        (List.mem_map_of_mem (List.mem_filter.mpr ⟨chosen,marked⟩)))
     simp only [kept,List.mem_filter,reachable,Bool.or_eq_true,List.contains_iff_mem,live_exact]
     exact ⟨chosen,.inr (.root root)⟩
 
-theorem merge_bytes (ok : prepare r = .ok j) {out l} (file : Implements j l out)
+theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
+    (slot : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok f)
+    (selectedFile : some idx ∈ (select j.source.input).map Object.fileSlot)
+    (sec : s ∈ f.sections.toList) (nonempty : 0 < s.size) (alloc : s.flags &&& 2 ≠ 0)
+    (included : excluded s = false) (flag : s.flags &&& 0x200000 ≠ 0) :
+    ∃ p, Origin (r.regular ++ ms) p idx b f s ∧ p.block ∈ j.source.blocks ∧
+      (p ∈ j.parts ↔ p.block.object ∈ select j.source.input ∧ p.block.id ∉ discarded j.source.input ∧
+        p.block.id ∉ j.source.excluded) :=
+  retained_root ok archive slot read selectedFile sec nonempty alloc included ((Bool.or_eq_true _ _).mpr (.inl (bne_iff_ne.mpr flag)))
+
+theorem merge_bytes_of_load (ok : prepare r = .ok j) {out : ByteArray} {l : Layout}
+    (read : ∀ a ∈ sites j.source (oracle j.source.input),
+      let f := place l (oracle j.source.input) a
+      memory out f.place f.width = f.write.bytes.map some)
     {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)
     (merge : s.flags &&& 16 ≠ 0) :
     0 < s.stride ∧ s.size % s.stride = 0 ∧
@@ -85,11 +118,27 @@ theorem merge_bytes (ok : prepare r = .ok j) {out l} (file : Implements j l out)
   obtain ⟨_,_,parts,_,_⟩ := prepared ok
   have live := List.mem_map_of_mem (f := Part.block) mem
   rw [parts] at live
-  obtain ⟨_,_,rs,rows,_,data⟩ := initialized file (supported ok) live src init
+  obtain ⟨_,extent,rs,fill,rows⟩ := exact_rows src init
   have no : rs = [] := List.length_eq_zero_iff.mp (by simpa [activeRows,rowOffsets,empty] using rows.2.1)
   intro i lt
-  obtain ⟨v,loaded,byte⟩ := data i (by rwa [src.2.2.2.2.1])
-  simp [no] at byte
-  exact byte ▸ loaded
+  have site : literal b s p.block.id i ∈ sites j.source (oracle j.source.input) := by
+    refine List.mem_flatMap.mpr ⟨p.block,live,?_⟩
+    rw [fill,no,completeSites]
+    exact List.mem_append_right _ (List.mem_map_of_mem (List.mem_filter.mpr
+      ⟨List.mem_range.mpr lt,by simp⟩))
+  have eq := read _ site
+  dsimp only at eq
+  rw [literalByte b s _ i (by omega)] at eq
+  change memory out ((atId l p.block.id).address + i) 1 = _ at eq
+  simpa [memory] using eq
+
+theorem merge_bytes (ok : prepare r = .ok j) {out l} (file : Implements j l out)
+    {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)
+    (merge : s.flags &&& 16 ≠ 0) :
+    0 < s.stride ∧ s.size % s.stride = 0 ∧
+    (s.flags &&& 32 ≠ 0 → number b (s.start+s.size-s.stride) s.stride = 0) ∧
+    ∀ i < s.size, loadedByte (segments out) (bytes out) ((atId l p.block.id).address+i) =
+      some (bytes b (s.start+i)) := by
+  exact merge_bytes_of_load ok (fun _ m => (loaded file (supported ok) m).2) src mem merge
 
 end LinkReference

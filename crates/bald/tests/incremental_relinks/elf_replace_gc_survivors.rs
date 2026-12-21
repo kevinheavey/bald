@@ -283,3 +283,97 @@ fn replace_keeps_a_moved_functions_jump_when_its_old_object_changes_again() {
     let relinked = status("out");
     assert_eq!(relinked.code(), fresh.code(), "relinked image {relinked:?} after:\n{stats}");
 }
+
+/// Initially the edited entry calls the callee directly and through an
+/// unchanged member. The member's parent path goes through the entry, so
+/// recovering its surviving call requires reading the member again.
+fn relink_through_member(depth: usize, rename: bool) {
+    bald_test_support_host_tools::skip_unless!(
+        available("gcc") && available("ar"),
+        "skipping: gcc or ar not available"
+    );
+    let temp = scratch(&["ld"]);
+    let dir = temp.path();
+    let compile = |file: &str| checked(dir, "gcc", "0", &["-O0", "-ffunction-sections", "-c", file]);
+    let mut member = String::from("int callee(int);\n");
+    let mut from = "callee".to_owned();
+    for index in 0..depth {
+        let local = if index == 0 { "" } else { "static " };
+        member.push_str(&format!("{local}int step{index}(int x) {{ return {from}(x) + 1; }}\n"));
+        from = format!("step{index}");
+    }
+    member.push_str(&format!("int caller(int x) {{ return x + {from}(x); }}\n"));
+    write(dir, "member.c", &member);
+    compile("member.c");
+    let archive = |session: &str| {
+        let name = format!("lib.02d829b2u57j508eutiwnebzm.{session}.rcgu.o");
+        std::fs::copy(dir.join("member.o"), dir.join(&name)).unwrap();
+        checked(dir, "ar", "0", &["rcs", "lib.rlib", &name]);
+    };
+    let entry = |calls: &str, extra: i32| {
+        write(
+            dir,
+            "entry.c",
+            &format!(
+                "int callee(int); int caller(int); int step0(int);\n\
+             void _start(void) {{ int r = {calls}caller(2); \
+             __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(r & 255)); __builtin_unreachable(); }}\n\
+             int callee(int x) {{ return x * 5 + {extra}; }}\n"
+            ),
+        );
+        compile("entry.c");
+    };
+    let link = |out: &str, cache: &str| {
+        checked(
+            dir,
+            "./ld",
+            cache,
+            &[
+                "--incremental",
+                "--no-fork",
+                "--threads=1",
+                "--stats",
+                "-static",
+                "-e",
+                "_start",
+                "--gc-sections",
+                "-o",
+                out,
+                "entry.o",
+                "lib.rlib",
+            ],
+        )
+    };
+    let cache = dir.join("cache");
+    let cache = cache.to_str().unwrap();
+    archive("0ei4v51");
+    entry(if depth == 0 { "callee(1) + " } else { "callee(1) + step0(1) + " }, 0);
+    link("out", cache);
+    if rename {
+        std::fs::remove_file(dir.join("lib.rlib")).unwrap();
+        archive("17lsz2s");
+    }
+    entry("", 3);
+    let stats = link("out", cache);
+    link("fresh", "0");
+    let status = |image: &str| Command::new(dir.join(image)).current_dir(dir).status().unwrap();
+    let fresh = status("fresh");
+    assert_eq!(fresh.code(), Some(((15 + depth) & 255) as i32), "fresh: {fresh:?}");
+    let relinked = status("out");
+    assert_eq!(relinked.code(), fresh.code(), "relinked image {relinked:?} after:\n{stats}");
+    if rename {
+        assert!(stats.contains("replace-link"), "a session rename should allow re-placement:\n{stats}");
+    }
+}
+
+#[test]
+fn replace_recovers_a_caller_after_rustc_renames_the_unchanged_member() {
+    relink_through_member(0, true);
+}
+
+#[test]
+fn replace_preserves_the_callee_when_the_reverse_walk_runs_out_of_visits() {
+    // The edit breaks the direct path to step0. Its remaining root is
+    // beyond the reverse walk's 256 visits, through caller and step255.
+    relink_through_member(256, false);
+}

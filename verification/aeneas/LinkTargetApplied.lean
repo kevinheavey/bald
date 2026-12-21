@@ -34,9 +34,8 @@ variable {r : Request} {j : Job} {out : ByteArray} {a : Site} {k : Nat}
 
 theorem base_fits {l} (file : Implements j l out) {p : Part} (m : p ∈ j.parts) :
     (atId l p.block.id).address < 2^47 := by
-  obtain ⟨h,load,kind,_,_,house,_⟩ := file.1.2.2.2.2 p m
-  obtain ⟨_,fileSize,addr,_⟩ := (file.1.2.2.1 h load).2.2.2 kind
-  split at house <;> omega
+  have bound := file.1.extent m
+  omega
 
 /-- The static harness consumes exactly the input field and produces
 the bytes read through PT_LOAD in the reference executable. -/

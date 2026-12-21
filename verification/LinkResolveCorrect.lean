@@ -129,7 +129,7 @@ theorem lookup_member (i : Input) (k : Nat) (d : Defn) (h : lookup i k = some d)
 
 def Sound (i : Input) : Prop :=
   (∀ k, (strong (candidates i k)).length ≤ 1) ∧
-  (∀ r ∈ (select i).flatMap Object.refs, r.weak = false → candidates i r.key ≠ [])
+  (∀ r ∈ (select i).flatMap Object.required, r.weak = false → candidates i r.key ≠ [])
 
 theorem valid_exact (i : Input) : valid i = true ↔ Sound i := by
   simp only [valid, Bool.and_eq_true, List.all_eq_true, resolve_exact, spec,

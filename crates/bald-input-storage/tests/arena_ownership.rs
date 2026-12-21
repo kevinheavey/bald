@@ -111,6 +111,22 @@ fn zero_sized_and_aligned_values_and_uninitialized_prefixes_are_valid() {
 }
 
 #[test]
+fn a_boxed_value_remains_mutable_after_registering_another_destructor() {
+    let first = Arc::new(AtomicUsize::new(0));
+    let second = Arc::new(AtomicUsize::new(0));
+    let storage = LinkStorage::new();
+    storage.with_arena(|a| {
+        let value = a.boxed(Count(first.clone()));
+        let other = a.boxed(Count(first.clone()));
+        value.0 = second.clone();
+        assert!(Arc::ptr_eq(&other.0, &first));
+    });
+    drop(storage);
+    assert_eq!(first.load(Ordering::SeqCst), 1);
+    assert_eq!(second.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn construction_unwind_preserves_previous_values_and_destructor_counts() {
     let drops = Arc::new(AtomicUsize::new(0));
     let storage = LinkStorage::new();

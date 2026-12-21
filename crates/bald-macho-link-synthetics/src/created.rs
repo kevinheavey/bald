@@ -53,6 +53,11 @@ pub(super) fn append(
             segment,
             name
         );
+        // A zero-fill section takes no file bytes: the created ones would be lost.
+        anyhow::ensure!(
+            bytes.is_empty() || !bald_macho_types::is_zerofill_type(section.flags),
+            "created section {segment},{name} would be zero-fill and lose its contents"
+        );
         let at = section.extent.allocated();
         section.extent =
             at.checked_add(u64::try_from(bytes.len())?).context("Mach-O created section exceeds u64")?.into();

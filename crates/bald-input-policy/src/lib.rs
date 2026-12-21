@@ -13,6 +13,8 @@ pub struct ParsePolicy {
     /// May overlap large debug streams from expansion with final ELF layout.
     pub overlap_debug: AtomicBool,
     pub dependent_libraries: AtomicBool,
+    /// A GCC input can require device code generation even with native host code.
+    pub gcc_offload: AtomicBool,
     /// Some input defines a global `STT_GNU_IFUNC` symbol.
     pub ifunc_definitions: AtomicBool,
     pub lld: AtomicBool,

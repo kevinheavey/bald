@@ -3,16 +3,14 @@ pub mod arm;
 use anyhow::{Context, Result, bail};
 use rustc_hash::FxHashMap;
 
-use bald_macho_core::{
-    Arch, Def, ImportRef, Imports, MachoPlacements, OutSec, Placement, import_ref_kind, is_tlvp_reloc,
-};
+use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec, Placement, is_tlvp_reloc};
 use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, SymbolId};
-use bald_macho_input::{MachoObject, MachoSection};
+use bald_macho_input::MachoObject;
 use bald_macho_loh::{relocation_field, relocation_field32};
 use bald_macho_names::{NameId, ObjectNames};
 use bald_macho_read::pairs::{Pairing, paired_relocations};
 use bald_macho_reloc_target::{
-    RelocTargetContext, check_literal_target, reloc_target, section_in_addr, subtractor_span,
+    RelocTargetContext, check_literal_target, got_extern, reloc_target, section_in_addr, subtractor_span,
 };
 use bald_macho_types::{
     ARM64_RELOC_AUTHENTICATED_POINTER, ARM64_RELOC_BRANCH26, ARM64_RELOC_GOT_LOAD_PAGE21,
@@ -163,6 +161,13 @@ impl<'a> RelocContext<'a> {
         by_name.get(&self.symbol_name(oi, symbol)).copied()
     }
 
+    /// The name of a global symbol. A local symbol may share its text with
+    /// another object's global, but never binds to that global's stubs.
+    #[inline]
+    fn global_name(&self, oi: ObjectId, symbol: SymbolId) -> Option<NameId> {
+        self.objects[oi.index()].symbols[symbol.index()].is_ext().then(|| self.symbol_name(oi, symbol))
+    }
+
     /// The name an external symbol binds to when it is undefined here and
     /// one of the image's dylib imports.
     #[inline]
@@ -196,25 +201,6 @@ impl<'a> RelocContext<'a> {
         }
         self.sections.addr_in_input_section(self.out_secs, self.placements, oi, value, section.input_section)
     }
-}
-
-/// A GOT reference must name a symbol: the slot is the symbol's. One named
-/// by section has no symbol to hold a slot for, and its field does not say
-/// where in the section it points (LLVM writes only the pc-relative bias,
-/// for an x86-64 `.cfi_personality` label). lld rejects it the same way;
-/// resolving it directly would hand the reader the target where it expects
-/// a pointer to it.
-fn got_extern(arch: Arch, obj: &MachoObject, sec: &MachoSection, r: RelocationInfo) -> Result<()> {
-    if r.is_extern() || !matches!(import_ref_kind(arch, r.r_type()), Some(ImportRef::Got)) {
-        return Ok(());
-    }
-    bail!(
-        "{}: GOT relocation must be extern, at offset {:#x} of {},{}",
-        obj.name,
-        r.r_address,
-        sec.segname,
-        sec.sectname
-    )
 }
 
 pub fn apply_relocs_arm64(
@@ -291,7 +277,7 @@ pub fn apply_relocs_arm64(
         let objc_stub_target = if let Some(symbol_id) = external_symbol_id
             && rtype == ARM64_RELOC_BRANCH26
         {
-            imports.objc_stub.get(&context.symbol_name(oi, symbol_id)).copied()
+            context.global_name(oi, symbol_id).and_then(|name| imports.objc_stub.get(&name).copied())
         } else {
             None
         };
@@ -303,7 +289,7 @@ pub fn apply_relocs_arm64(
             && import_target.is_none()
             && let Some(symbol_id) = external_symbol_id
         {
-            imports.weak_stub.get(&context.symbol_name(oi, symbol_id)).copied()
+            context.global_name(oi, symbol_id).and_then(|name| imports.weak_stub.get(&name).copied())
         } else {
             None
         };
@@ -538,7 +524,7 @@ pub fn apply_relocs_x86_64(
             && zero_branch_addend
             && let Some(symbol_id) = external_symbol_id
         {
-            import_target = imports.weak_stub.get(&context.symbol_name(oi, symbol_id)).copied();
+            import_target = context.global_name(oi, symbol_id).and_then(|name| imports.weak_stub.get(&name).copied());
         }
         // A call to `_objc_msgSend$selector` reaches its selector stub.
         if import_target.is_none()
@@ -546,7 +532,7 @@ pub fn apply_relocs_x86_64(
             && rtype == X86_64_RELOC_BRANCH
             && let Some(symbol_id) = external_symbol_id
         {
-            import_target = imports.objc_stub.get(&context.symbol_name(oi, symbol_id)).copied();
+            import_target = context.global_name(oi, symbol_id).and_then(|name| imports.objc_stub.get(&name).copied());
         }
         // A GOT relocation against a symbol DEFINED in this image resolves to
         // its local GOT slot (see Imports::local_got and the arm64 twin of

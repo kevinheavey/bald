@@ -18,6 +18,7 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
             .iter()
             .enumerate()
             .map(|(i, stub)| (objects[stub.symbol.0].symbols[stub.symbol.1].name, u64::from(weak_start + i as u32)))
+            .chain(resolved.stub_aliases.iter().map(|&(name, i)| (name, u64::from(weak_start + i))))
             .collect();
         for r in &resolved.symbols {
             let symbol = &objects[r.0].symbols[r.1];

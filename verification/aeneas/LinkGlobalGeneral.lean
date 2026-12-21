@@ -24,7 +24,7 @@ theorem unmoved {del : Deletions} (tails : del.map.size.val = del.tails.keys.len
     Locals.std.collections.hash.map.HashMap.impl.len,exactSize]
 
 theorem general {obj : ObjectFile} {sym : Sym} {id : InputSymbolId} {del : Deletions}
-    {p : Placement} {out : OutputSection} {os : Slice OutputSection}
+    {p : Locals.bald_layout_placement.Placement} {out : OutputSection} {os : Slice OutputSection}
     (elf64 : obj.elf32 = false) (row : obj.symbols.val[id.sym.val]? = some sym)
     (ordinary : sym.st_shndx.val < 0xff00) (live : 2 < p.out_sec.val)
     (placed : os.val[(~~~ p.out_sec).val]? = some out) (tails : del.map.size.val = del.tails.keys.length)

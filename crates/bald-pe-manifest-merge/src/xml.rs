@@ -22,12 +22,17 @@ type Scope = Vec<(String, String)>;
 struct Reader<'a> {
     text: &'a str,
     at: usize,
+    /// Open elements, bounded as libxml2 bounds them, so a deeply nested
+    /// manifest is refused instead of overflowing the stack.
+    depth: usize,
 }
+
+const MAX_DEPTH: usize = 256;
 
 /// The root element of `bytes`, a UTF-8 document with or without a BOM.
 pub fn parse(bytes: &[u8]) -> Option<Element> {
     let text = std::str::from_utf8(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)).ok()?;
-    let mut reader = Reader { text, at: 0 };
+    let mut reader = Reader { text, at: 0, depth: 0 };
     if reader.rest().starts_with("<?xml") {
         let end = reader.rest().find("?>")?;
         let declaration = &reader.rest()[..end];
@@ -160,7 +165,12 @@ impl<'a> Reader<'a> {
                 } else if rest.starts_with("<!") || rest.starts_with("<?") {
                     return None;
                 } else if rest.starts_with('<') {
+                    if self.depth == MAX_DEPTH {
+                        return None;
+                    }
+                    self.depth += 1;
                     element.children.push(self.element(scope)?);
+                    self.depth -= 1;
                 } else {
                     let end = rest.find('<')?;
                     text.push_str(&decode(&rest[..end], false)?);

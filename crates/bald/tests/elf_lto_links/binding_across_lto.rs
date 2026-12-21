@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use crate::support::have_gcc_lto;
+use crate::support::{have_gcc_lto, run_ok};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
@@ -312,4 +312,49 @@ fn lld_lto_comdat_link_keeps_a_shared_library_definition_over_a_later_archive() 
         Ok("shared 7\n"),
         "libapi.so defines api before libfb.a is read, so fb.o must stay out"
     );
+}
+
+/// A static C++ program registers `.eh_frame` from `crtbeginT.o`'s
+/// `__EH_FRAME_BEGIN__`, so FDEs placed before it are never found. With GCC IR
+/// in `liba.a(a.o)` sharing a template COMDAT with native `m.o` and `t.o`, the
+/// ld.lld personality ranks inputs by load order and once put the generated
+/// object first, ahead of `crt1.o`: the throw from `thrower` reached
+/// `std::terminate`. It goes in the member's load slot, after `m.o`.
+#[test]
+fn lld_static_cxx_throw_from_a_gcc_ir_archive_member_is_caught() {
+    let Some(case) = have(&["g++", "gcc-ar"]).then(Case::new) else { return };
+    skip_unless!(have_gcc_lto(&case.dir));
+    if !Path::new("/usr/lib/x86_64-linux-gnu/libstdc++.a").exists()
+        && !Command::new("g++").arg("-print-file-name=libstdc++.a").output().is_ok_and(|out| {
+            Path::new(String::from_utf8_lossy(&out.stdout).trim()).is_absolute()
+        })
+    {
+        eprintln!("skipping: no static libstdc++");
+        return;
+    }
+    let header = "template <int N> struct T { static int counter; static int bump() { return ++counter; } };\n\
+                  template <int N> int T<N>::counter = N;\n";
+    case.dir.write("h.hpp", header);
+    case.compile(
+        "g++",
+        &[],
+        "m.cc",
+        "#include <cstdio>\n#include \"h.hpp\"\nint thrower(int);\nint tail();\n\
+         int main() { T<1>::bump(); try { thrower(1); }\n\
+         catch (int e) { std::printf(\"caught %d %d\\n\", e + tail(), T<1>::counter); } }\n",
+    );
+    case.compile(
+        "g++",
+        &["-flto", "-ffat-lto-objects"],
+        "a.cc",
+        "#include \"h.hpp\"\nint thrower(int x) { if (x) throw 41 + T<1>::bump() - 3; return 0; }\n",
+    );
+    case.compile("g++", &[], "t.cc", "#include \"h.hpp\"\nint tail() { return T<1>::bump() - 2; }\n");
+    Command::new("gcc-ar").args(["rcs", "liba.a", "a.o"]).current_dir(&case.dir).checked_output();
+    // GCC has no `--ld-path`: `-fuse-ld=lld` finds `ld.lld` through `-B`.
+    let bald = format!("-B{}/", case.dir.join("bald").display());
+    let link = ["-fuse-ld=lld", &bald, "-static", "-flto", "-o", "eh.out", "m.o", "liba.a", "t.o"];
+    run_ok(command_in("g++", &case.dir).args(link), "g++ -fuse-ld=lld (bald)");
+    let run = Command::new(case.dir.join("eh.out")).checked_output();
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "caught 43 3\n", "the LTO object's FDEs must follow crtbeginT.o");
 }

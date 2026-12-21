@@ -306,11 +306,31 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   entry `foo` names `foo@@V`; and `.symver foo_base, foo@` is the hidden base
   version (versym 1h), placed where glibc finds it before `foo@@V` for
   unversioned references.
+- An explicit reference to `foo@V` that names a library's default version
+  `foo@@V`, while another input also defines `foo`, does not follow GNU
+  ld 2.44. GNU ld's handling depends on the order and set of the other
+  references. It may resolve the reference as plain `foo` and bind it to
+  that other definition (checked with `.symver x, foo@V` in a PIE linked
+  against four versioned libraries). It may instead report "undefined
+  reference to `foo@V'", as it does when another object also references
+  or defines plain `foo`. Or it may write a program that crashes at
+  startup (an executable that also defines `foo`). Bald takes the
+  executable's own `foo` when there is one. Otherwise it usually binds the
+  library's `foo@V`, and only sometimes folds into an earlier library's
+  `foo`. The
+  rest of version binding agrees with GNU ld and LLD across 600 random
+  programs that link against old libraries and run against new ones.
 - In GNU mode a non-default `foo@V` folds its plain definition at the
   same section offset only when the bindings agree on weak versus strong.
   The i386 glibc 2.43 build needs both weak `open64@@GLIBC_2.1` and strong
   `open64@GLIBC_2.2` at one address. Its sotruss library calls plain
   `open64`. LLD mode follows the version script's node for the plain name.
+- A GNU-mode executable keeps such a folded `foo@V` local unless `-E`, a
+  dynamic list, a library's definition of the same `foo@V` or a library's
+  reference exports it, so a library that defines plain `foo` keeps calling
+  its own (binutils PR 18720). When a library references plain `foo`,
+  GNU ld 2.44 refuses the link ("local symbol `foo' ... is referenced by
+  DSO"); bald exports `foo@V` instead.
 - Under `--gc-sections` a `.gnu.warning.SYM` warning is given only for
   references from kept sections (GNU ld 2.44 also warns for collected ones).
 - `-Bsymbolic-functions` and `-Bsymbolic-non-weak-functions` bind only
@@ -761,6 +781,22 @@ wrapper beside the plugin. It ignores collect2's `lto-wrapper`,
 ld.lld's own LTO options (`--lto-O`, `-plugin-opt=mcpu=`, `-mllvm`, ...)
 configure LLVM only: GCC IR is compiled without them.
 
+GCC can compile an OpenMP or OpenACC region for a device while emitting
+native host code, even without `-flto`. Its plugin records each selected
+object with a `.gnu.offload_lto_.opts` section. It can decline ownership
+of the host symbols and still need `all_symbols_read` to run `mkoffload`
+and supply the registration objects. Bald uses the native definitions
+to select archive members and keeps them alongside the generated code.
+The host compiler cache check cannot account for all the accelerator
+tools, so these links rerun the plugin.
+
+GCC 13 on Ubuntu 24.04 puts absolute pointers in the read-only
+`crtoffloadtable.o`. For PIE this triggers Bald's usual text relocation
+diagnostic. The non-PIE and explicit `-z notext` PIE checks produced
+the same embedded AMDGCN and NVPTX images as GNU ld for direct objects,
+archives and combined host and device LTO. These checks exercised host
+fallback on a CPU.
+
 LLVM reads bitcode only from its own release or older, so bald checks the
 found plugin's LLVM against the newest bitcode in the link and, if it is
 older, takes LLVMgold.so from the nearest installed LLVM at least as new
@@ -945,6 +981,20 @@ prefix and takes three bytes when replaced by a NOP.
     in `__mod_init_func` rather than becoming `__init_offsets`.
   - An x86_64h object is refused in a plain x86_64 image; plain x86_64
     objects may go into an x86_64h image.
+  - A function placed anywhere, as `-dead_strip` or `-order_file` may put
+    it, keeps its address modulo its section's alignment
+    (`alignmentForAddress`), so data that hand-written code keeps aligned
+    at an offset from the function's start stays aligned. ld64.lld aligns
+    the function's start alone. An incremental patch that moves a body
+    leaves a jump at the old address, which need only be as aligned as the
+    body's start.
+  - A library with allowable clients may be linked by its parent umbrella
+    (the install path's leaf, `.../System`) and its siblings
+    (`-umbrella System`), and, with no `-client_name`, by the client the
+    install path's leaf names (`.../libFoo_debug.A.dylib` gives `Foo`).
+    ld64.lld infers the client from the output's basename alone. As in
+    ld64.lld, a library naming only an umbrella stays linkable, where ld64
+    refuses a direct link from outside that umbrella.
   - Bitcode archive members for another architecture are skipped like
     native ones.
   - A name still only a common after undefined names are resolved loads
@@ -969,6 +1019,15 @@ prefix and takes three bytes when replaced by a NOP.
   the section below its inputs' own alignment (ld64.lld then misaligns them).
 - `-upward_library`, `-upward-l`, `-upward_framework` write
   LC_LOAD_UPWARD_DYLIB in dylibs (ld64.lld ignores them).
+- `-sectcreate` into a zero-fill section (`__bss`, `__common`,
+  `__thread_bss`) is refused: its bytes would never reach the file.
+  ld64.lld grows the section and drops them.
+- A pointer that needs a rebase or bind in a data segment `-segprot` maps
+  read-only, other than an `SG_READ_ONLY` one dyld unprotects, is refused
+  as a text relocation is: dyld could not write it. ld64.lld links it.
+- An `ARM64_RELOC_AUTHENTICATED_POINTER` in a plain arm64 image becomes an
+  unsigned pointer, as ld64 strips it when the output cannot authenticate
+  (ld64 also warns). ld64.lld refuses it.
 - Deduplication of identical functions runs only at `-O1` and above or with
   `-deduplicate`, not by default as in ld64.
 - Not done: `-static -pie` (ld64 slides a static PIE through local
@@ -987,8 +1046,9 @@ prefix and takes three bytes when replaced by a NOP.
   `<major>.<minor>` of a macOS target (`0.0` on other platforms).
 - Under `-flat_namespace` a stub's slot is bound at load time rather than
   lazily.
-- arm64 branches in images of 128 MiB or more go through thunks (with no
-  symbols, unlike ld64).
+- Out-of-range arm64 branches go through thunks without symbols. Incremental
+  links keep each caller's thunks in its own slot so edits can rebuild them.
+  If a changed caller lacks room for a required thunk, Bald links in full.
 - LTO: see [LLVM LTO (Mach-O and PE)](#llvm-lto-mach-o-and-pe).
 
 ## PE/COFF

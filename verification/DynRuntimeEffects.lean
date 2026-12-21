@@ -14,7 +14,10 @@ private theorem copy_lower {os : List Image} {mods : Modules} {o : Image} {r : R
       SelectedWith cfg.dynamicWeak ((entries os.tail).map Entry.sym) ref.sym x.sym ∧
       act = .copy x.sym.addr ref.size x.size := by
   unfold lower at ok
-  obtain ⟨_,_,ok⟩ := Dir.bound ok
+  obtain ⟨p,plan,hp⟩ := Dir.bound ok
+  cases hp
+  unfold recipe at plan
+  obtain ⟨_,_,ok⟩ := Dir.bound plan
   simp only [kind,show (5 == 8 || 5 == 37) = false from rfl,
     show ([16,17,18,36] : List Nat).contains 5 = false from rfl,Bool.and_false,
     Bool.false_eq_true,ite_false,beq_self_eq_true,ite_true] at ok
@@ -103,7 +106,7 @@ def delay (cfg : Config) (o : Image) (r : Record) :=
 def stub (o : Image) (r : Record) :=
   o.src.bias + Elf.peek 8 (memory o.src o.dir) r.offset
 
-private theorem symbol_lower {os : List Image} {mods : Modules} {o : Image}
+theorem symbol_lower {os : List Image} {mods : Modules} {o : Image}
     {r : Record} {act : Action} {ref x : Entry}
     (kind : r.kind = 1 ∨ r.kind = 6 ∨ r.kind = 7)
     (index : atIndex o r.index = some ref) (global : ref.sym.bindLocal = false)
@@ -116,7 +119,10 @@ private theorem symbol_lower {os : List Image} {mods : Modules} {o : Image}
   have nt : [16,17,18,36].contains r.kind = false := by simp; omega
   have nc : (r.kind == 5) = false := by simp; omega
   unfold lower at ok
-  obtain ⟨_,_,ok⟩ := Dir.bound ok
+  obtain ⟨p,plan,hp⟩ := Dir.bound ok
+  cases hp
+  unfold recipe at plan
+  obtain ⟨_,_,ok⟩ := Dir.bound plan
   simp only [plain,nt,nc,Bool.and_false,Bool.false_eq_true,ite_false,index,
     global,vis,bne_self_eq_false,Bool.or_self,found] at ok
   obtain ⟨_,_,ok⟩ := Dir.bound ok
@@ -196,7 +202,7 @@ def PhysicalRecord (o : Image) (r : Record) : Prop :=
     .ok (some t) ∧ i < t.size/24 ∧ r = record o.src.bytes (t.offset+24*i) r.plt
 
 open Elf in
-private theorem raw_record {o : Image} {rs : List Record} {r : Record}
+theorem raw_record {o : Image} {rs : List Record} {r : Record}
     (read : records o = .ok rs) (hr : r ∈ rs) : PhysicalRecord o r := by
   unfold records at read
   obtain ⟨packed,hp,read⟩ := Dir.bound read

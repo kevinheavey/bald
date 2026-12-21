@@ -570,7 +570,11 @@ pub fn run<'link: 'options, 'options>(
         reconstructed,
         options.plugin.arguments,
     )?;
-    if claimed.is_empty() {
+    // GCC records used offload objects while declining their native host
+    // symbols. Its all_symbols_read hook emits the device registration
+    // objects even when there are no host IR resolutions.
+    let offload = storage.has_gcc_offload() && plugins.iter().any(|setup| setup.gcc);
+    if claimed.is_empty() && !offload {
         for setup in &mut plugins {
             setup.plugin.cleanup()?;
         }
@@ -721,7 +725,11 @@ pub fn run<'link: 'options, 'options>(
     let native_preempted = (!options.symbols.extraction.ld_lld)
         .then(|| bald_link_lto_generated::preemption::native_names(&resolutions, &native));
     let mut generated_at = if options.symbols.extraction.ld_lld {
-        bald_link_lto_generated::index_order::lld_position(retained.positions(), &claimed)
+        bald_link_lto_generated::index_order::lld_position(
+            retained.positions(),
+            &claimed,
+            selection.as_ref().and_then(|s| s.index_order.as_deref()),
+        )
     } else {
         let at = bald_link_lto_generated::index_order::read_frontier(
             retained.units(),
@@ -758,7 +766,7 @@ pub fn run<'link: 'options, 'options>(
         by_plugin[id.owner.0].push((id.local.0, values));
     }
     for (setup, values) in plugins.iter_mut().zip(by_plugin) {
-        if values.is_empty() {
+        if values.is_empty() && !(offload && setup.gcc) {
             continue;
         }
         if let Some(index) = &setup.index

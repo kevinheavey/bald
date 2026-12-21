@@ -28,12 +28,31 @@ pub enum Definition {
 impl Definition {
     #[inline]
     pub fn load(state: &AtomicU8) -> Self {
-        match state.load(Ordering::Relaxed) {
+        Self::decode(state.load(Ordering::Relaxed))
+    }
+
+    #[inline]
+    fn decode(state: u8) -> Self {
+        match state {
             0 => Self::None,
             1 => Self::Weak,
             2 => Self::Common,
             _ => Self::Real,
         }
+    }
+
+    /// The byte to store when this definition improves a single-writer slot.
+    #[inline]
+    fn promotion(self, current: u8) -> Option<u8> {
+        let incoming = self as u8;
+        (incoming > current).then_some(incoming)
+    }
+
+    /// Ordinary undefined references accept even a weak definition.
+    /// Only a real definition can settle a tentative definition's upgrade.
+    #[inline]
+    pub fn needs_provider(self, upgrade_common: bool) -> bool {
+        if upgrade_common { self != Self::Real } else { !self.is_defined() }
     }
 
     #[inline]
@@ -45,8 +64,8 @@ impl Definition {
 #[inline]
 pub fn raise_definition_state(target: &AtomicU8, state: Definition) {
     let current = target.load(Ordering::Relaxed);
-    if state as u8 > current {
-        target.store(state as u8, Ordering::Relaxed);
+    if let Some(next) = state.promotion(current) {
+        target.store(next, Ordering::Relaxed);
     }
 }
 /// The alignment of each hash shard's index range in a partitioned table.
@@ -749,6 +768,21 @@ fn add_default_version_aliases<'link, T: ExtractionInput<'link>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ordered_definition_updates_settle_only_the_right_demands() {
+        let levels = [Definition::None, Definition::Weak, Definition::Common, Definition::Real];
+        for old in levels {
+            for new in levels {
+                let byte = AtomicU8::new(old as u8);
+                raise_definition_state(&byte, new);
+                let state = Definition::load(&byte);
+                assert_eq!(state, old.max(new));
+                assert_eq!(state.needs_provider(false), state == Definition::None);
+                assert_eq!(state.needs_provider(true), state != Definition::Real);
+            }
+        }
+    }
 
     struct Input<'a> {
         syms: &'a [LazySym<'a>],

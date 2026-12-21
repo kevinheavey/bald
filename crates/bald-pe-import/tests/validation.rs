@@ -25,7 +25,7 @@ fn rejects_short_buffers_and_overflowing_mixed_plans() {
     let error = write_into(&plan, 0, &mut []).unwrap_err();
     assert!(error.to_string().contains("buffer"), "{error}");
 
-    let error = plan_mixed(&imports(), u64::MAX, 0, 0, 8).err().expect("overflowing mixed plan should fail");
+    let error = plan_mixed(&imports(), u64::MAX, 0, 0, 8, false).err().expect("overflowing mixed plan should fail");
     assert!(error.to_string().contains("overflows u64"), "{error}");
 }
 
@@ -91,14 +91,14 @@ fn import_planners_reject_invalid_widths_even_for_empty_tables() {
     for width in [0, 1, 2, 3, 16] {
         assert!(plan(&[], width).is_err());
         assert!(bald_pe_import::plan_gnu(&[], width).is_err());
-        assert!(plan_mixed(&imports(), 40, 96, 144, width).is_err());
+        assert!(plan_mixed(&imports(), 40, 96, 144, width, false).is_err());
     }
 }
 
 #[test]
 fn mixed_import_overlay_uses_the_planned_thunk_width() {
     for width in [4, 8] {
-        let mut table = plan_mixed(&imports(), 40, 96, 144, width).unwrap();
+        let mut table = plan_mixed(&imports(), 40, 96, 144, width, false).unwrap();
         assert_eq!(table.entry_width(), width);
         table.set_descriptor_offset(0, 0);
         let mut bytes = vec![0xa5; table.size as usize];

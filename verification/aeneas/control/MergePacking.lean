@@ -87,6 +87,17 @@ def verify : IO Unit := do
   compareOrder
   decisions "serial binning" fn_bin 1 (fun b => [(1,Observe.bit (b 0))]) (· 0)
     [(2,"::bin_impl",true),(4,"::bin_impl",false)] {} [1]
+  -- The serial caller passes the old size, alignment and advance in order.
+  -- Only a successful step may publish the offset and new section size.
+  require fn_binImpl [(571,"_675 = copy _644"),(572,"_689 = copy (*_612).size"),
+    (572,"_690 = copy _668"),(572,"_691 = copy _675"),
+    (572,"::place(move _689, move _690, move _691)"),
+    (576,"_683 = copy _685.0"),(576,"_684 = copy _685.1"),
+    (578,"_698 = copy _683"),(578,"offset: move _698"),(578,"_700 = copy _684")]
+  sequences "checked contribution" fn_binImpl 1 (fun b => [(575,residual (b 0))])
+    (fun b => if b 0 then [0] else [0,1,2])
+    [(572,"::place(",0),(577,"::into<",1),(578,"(*_612).size = move _700",2)]
+    {entry := 571,stop := [578,586]} [575]
   sequences "chunk lookup" fn_find 1 (fun b => [(1,arm (b 0) "Some" "*")])
     (fun b => if b 0 then [0,2,3] else [0,7,8])
     [(0,"::parts",0),(2,"::rank_key",2),(3,"::get",3),(7,"::iter",7),(8,"::position",8)] {} [1]

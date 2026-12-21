@@ -96,3 +96,40 @@ fn gnu_mixed_import_descriptors_follow_archive_name_order() {
         assert_eq!(imported_dlls(&image), ["zeta.dll", "beta.dll", "alpha.dll"]);
     }
 }
+
+/// Within one DLL, `SORT(*)(.idata$N)` keeps GNU ld's archive member order
+/// for the ILF lookup entries, also when a dlltool-style library makes the
+/// table mixed: GNU ld 2.41 lists `zb` before `za` here, as the `.def`
+/// (and so the archive) lists them.
+#[test]
+fn gnu_mixed_short_imports_keep_member_order_within_a_dll() {
+    bald_test_support_host_tools::skip_unless!(
+        has("llvm-mc") && has("llvm-readobj") && has("llvm-dlltool"),
+        "skipping: llvm-mc, llvm-readobj or llvm-dlltool missing"
+    );
+    let t = P::new();
+    let zeta = short_import_library(&t, "zeta", "zb\nza", "libzeta.dll.a");
+    let linker = bald_as(t.dir.path(), "x86_64-w64-mingw32-ld");
+    let beta_object = t.assemble(
+        "beta",
+        "x86_64-w64-mingw32",
+        ".text\n.def beta_v; .scl 2; .type 32; .endef\n.globl beta_v\nbeta_v:\nretq\n",
+    );
+    let beta = t.path("libbeta.dll.a");
+    run(uncached(&linker)
+        .args(["--shared", "-e0", "-o"])
+        .arg(t.path("beta.dll"))
+        .arg("--out-implib")
+        .arg(&beta)
+        .arg(&beta_object));
+    let calls = ".text\n.globl start\nstart:\ncallq za\ncallq zb\n";
+    let short = t.assemble("short", "x86_64-w64-mingw32", &format!("{calls}retq\n"));
+    let mixed = t.assemble("mixed", "x86_64-w64-mingw32", &format!("{calls}callq beta_v\nretq\n"));
+    for (out, object, libraries) in [("short.exe", &short, vec![&zeta]), ("mixed.exe", &mixed, vec![&zeta, &beta])] {
+        let image = t.path(out);
+        run(uncached(&linker).args(["-e", "start", "-o"]).arg(&image).arg(object).args(libraries));
+        let imports = bald_test_support_pe::pe::readobj(&["--coff-imports"], &image);
+        let symbols: Vec<_> = imports.lines().filter_map(|line| line.trim().strip_prefix("Symbol: z")).collect();
+        assert_eq!(symbols, ["b (0)", "a (0)"], "{out}: {imports}");
+    }
+}

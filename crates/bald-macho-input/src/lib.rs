@@ -125,12 +125,7 @@ impl MachoSection {
     /// Padding needed to preserve this atom's original alignment modulus.
     /// Input exponents have already been checked to be below 32.
     pub fn alignment_padding(&self, address: u64) -> u64 {
-        let modulus =
-            if self.sect_type() == bald_macho_types::S_CSTRING_LITERALS || self.flags & S_ATTR_PURE_INSTRUCTIONS != 0 {
-                0
-            } else {
-                self.alignment_offset
-            };
+        let modulus = if self.sect_type() == bald_macho_types::S_CSTRING_LITERALS { 0 } else { self.alignment_offset };
         modulus.wrapping_sub(address) & ((1u64 << self.align_pow2) - 1)
     }
 
@@ -597,6 +592,11 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                     // ld64.lld does, it is refused rather than clamped.
                     if sc.align >= 32 {
                         bail!("{name}: alignment {} of section {segname},{sectname} is too large", sc.align);
+                    }
+                    // Readers step through 32-byte records; a shorter one (an
+                    // assembler's 4-byte LSDA field) would shift every field after it.
+                    if !is32 && sectname == "__compact_unwind" && !sc.size.is_multiple_of(32) {
+                        bail!("{name}: malformed __LD,__compact_unwind section, bad length");
                     }
                     sect_reserved1.push(sc.reserved1);
                     sections.push(MachoSection {

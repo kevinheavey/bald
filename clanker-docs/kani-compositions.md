@@ -568,8 +568,11 @@ does not unwind the entire linker over an unbounded input.
   representative keys, arbitrary owner and section numbers and any
   remaining budget. Push and pop leave the lower stack untouched. This
   argument assumes accurate edges, chain verdicts and first-visit answers.
-  A failed lookup or exhausted budget can still prevent rescue. A native
-  cyclic walk reaches a root at visit 256 and declines at 257.
+  The proof distinguishes an empty worklist from an exhausted budget.
+  A failed lookup or exhausted budget leaves the decision incomplete and
+  prevents re-placement. A native cyclic walk reaches a root at visit 256
+  and reports an incomplete search at 257. Executable tests also exercise
+  a renamed archive member and a caller beyond the visit limit.
 * [X55–X56, RISC-V relaxation](../crates/bald-layout-relax/tests/proofs/lib.rs).
   The empty log deletes nothing. After any valid prefix, deleted bytes
   equal consumed bytes minus surviving bytes. Only the latest shortened

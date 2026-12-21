@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-error.workspace = true
+bald-layout-dyn-common.workspace = true
 bald-arithmetic.workspace = true
 bald-layout-dyn-demand.workspace = true
 bald-par.workspace = true

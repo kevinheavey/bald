@@ -1,6 +1,5 @@
 //! Parallel final ELF symbol resolution.
 use anyhow::{Result, bail};
-use bald_arithmetic::Pow2Alignment;
 use bald_cardinality::AtomicSketches;
 use bald_elf_types::{STB_WEAK, STT_NOTYPE, STT_TLS};
 use bald_error::implementation::integer_context_message as int_context_message;
@@ -13,8 +12,8 @@ use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_shard_state::{LOCAL_MASK, ShardGlobalId, ShardOut, UnrebasedPositionalHistory};
 use bald_resolve_types::{
-    Definition, Global, NSHARDS, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, Shard, ShardEntry, StrongReference,
-    TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState, merge_visibility, name_confirm, name_hash, shard_of_hash,
+    Definition, Global, NSHARDS, RANK_STRONG, RANK_UNDEF, Shard, ShardEntry, StrongReference, TLS_PLAIN_REFERENCE,
+    TLS_REFERENCE, merge_visibility, name_confirm, name_hash, shard_of_hash,
 };
 use bald_wrap_rename::build_wrap_rename_mode;
 use rayon::prelude::*;
@@ -66,7 +65,7 @@ macro_rules! original_rows {
             let key = $key_of($keys, i, (m.h, m.c, m.len as usize));
             unkeyed |= u16::from(key == 0) << shard_of_hash(m.h);
             if key != 0 {
-                $slots[i] = key | KEYED;
+                $slots[i] = encode_key(key);
             }
             sorted[p] = Occ::original(($fg + i) as u32, m.len, m.c, key != 0);
         }
@@ -134,34 +133,27 @@ pub fn resolve_phase1<'link>(
         .and_then(bald_resolve_lazy_table::LazyTable::key_ranges)
         .filter(|ranges| ranges.len() > NSHARDS && (ranges.len() - 1).is_power_of_two());
     let partition_end = ranges.map_or(0, |ranges| ranges[ranges.len() - 1]);
-    let seen: Vec<_> = if partition_end == 0 {
+    let marks: Vec<_> = if partition_end == 0 {
         Vec::new()
     } else {
         par.into_iter(0..partition_end).map(|_| AtomicU8::new(0)).collect()
     };
+    let seen: &[AtomicU8] = &marks;
     // Without keys, every name goes in a shard map: size each from a
     // sketch of its distinct names.
     let sketches = (partition_end == 0 && bald_performance_policy::symbols::PRODUCTION.sketch_shard_names(occurrences))
         .then(|| AtomicSketches::new(NSHARDS));
     let sketches = sketches.as_ref();
     let key_of = |keys: Option<&[usize]>, row: usize, (hash, confirm, len): (u64, u64, usize)| -> u32 {
-        // An empty name is never keyed, so its occurrences agree.
-        if len == 0 || partition_end == 0 {
-            return 0;
-        }
-        let key = match keys.map(|keys| keys[row] >> 2).filter(|&key| key != 0) {
-            Some(key) => key,
-            None => table.and_then(|table| table.entry(hash, confirm, len)).map_or(0, |entry| entry.key()),
-        };
-        assert!(key < KEYED as usize, "archive-name table key exceeds the slot encoding");
-        match seen.get(key.wrapping_sub(1)) {
-            Some(cell) => {
+        let probe = || table.and_then(|table| table.entry(hash, confirm, len)).map_or(0, |entry| entry.key());
+        match occurrence_key(keys, row, len, seen, probe) {
+            Some((cell, key)) => {
                 // Test first: most names occur more than once, and a line
                 // only read stays shared between cores.
                 if cell.load(Ordering::Relaxed) == 0 {
                     cell.store(1, Ordering::Relaxed);
                 }
-                key as u32
+                key
             }
             None => 0,
         }
@@ -228,7 +220,7 @@ pub fn resolve_phase1<'link>(
                 cursor[shard_of_hash(hash)] += 1;
                 unkeyed |= u16::from(key == 0) << shard_of_hash(hash);
                 if key != 0 {
-                    slots[i] = key | KEYED;
+                    slots[i] = encode_key(key);
                 }
                 sorted[p] = occ;
             }
@@ -274,7 +266,7 @@ pub fn resolve_phase1<'link>(
         |sketches| std::array::from_fn(|shard| sketches.snapshot(shard).capacity()),
     ));
     // All marking tasks have joined. Consume the atomic flags before numbering names.
-    let keyed = ranges.map(|ranges| KeyedNames { ranges, seen: seen.into_iter().map(AtomicU8::into_inner).collect() });
+    let keyed = ranges.map(|ranges| KeyedNames { ranges, seen: marks.into_iter().map(AtomicU8::into_inner).collect() });
     Ok(Phase1 { per_file, slots, wrapped, distinct, real_bindings, unkeyed, keyed })
 }
 /// A file's phase-1 products beside its occurrences: wrapped names, the
@@ -284,8 +276,9 @@ type FileRest<'w, 'link> = (Vec<WrappedOccurrence<'w>>, u16, &'link mut [u32]);
 #[inline]
 fn shard_offsets(counts: &[u32; NSHARDS]) -> [u32; NSHARDS + 1] {
     let mut offsets = [0u32; NSHARDS + 1];
+    let (counts, out) = (counts.as_slice(), offsets.as_mut_slice());
     for s in 0..NSHARDS {
-        offsets[s + 1] = offsets[s] + counts[s];
+        out[s + 1] = out[s] + counts[s];
     }
     offsets
 }
@@ -428,6 +421,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         }
     }
     let seen: &[u8] = keyed.as_ref().map_or(&[], |keyed| &keyed.seen);
+    let seen = bald_resolve_names::key_words(seen);
     // A name's identity without reading its symbol: confirm hash and length.
     let identity_of = |file_idx: usize, occ: &Occ| -> (u64, u32) {
         match occ.name() {
@@ -461,20 +455,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let number_shard = |(s, owned): (usize, KeyWords<'_>)| -> (u32, u32, Shard) {
         let mut keyed_count = 0u32;
         for (first_word, bases, bits) in owned {
-            for (word, (base, bit)) in bases.iter_mut().zip(bits.iter_mut()).enumerate() {
-                let at = (first_word + word) * bald_resolve_lazy_table::KEY_WORD;
-                let mut packed = 0u64;
-                for (byte, chunk) in
-                    seen[at..at + bald_resolve_lazy_table::KEY_WORD].as_chunks::<8>().0.iter().enumerate()
-                {
-                    // Eight 0/1 bytes to eight bits, the first lowest.
-                    let x = u64::from_le_bytes(*chunk);
-                    packed |= (x.wrapping_mul(0x0102_0408_1020_4080) >> 56) << (byte * 8);
-                }
-                *base = keyed_count;
-                *bit = packed;
-                keyed_count += packed.count_ones();
-            }
+            keyed_count = bald_resolve_names::number_range(seen, first_word, bases, bits, keyed_count);
         }
         let reserve = distinct.map_or(0, |distinct| distinct[s]);
         let mut extra: Shard = Shard::with_capacity_in(reserve, ArenaAlloc::new(storage));
@@ -503,10 +484,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 let (confirm, len) = identity_of(file_idx, occ);
                 let local = extra
                     .entry(confirm, |entry| entry.matches(confirm, len as usize), |entry| entry.table_hash())
-                    .or_insert_with(|| {
-                        unkeyed_count += 1;
-                        ShardEntry::new(confirm, len, keyed_count + unkeyed_count - 1)
-                    })
+                    .or_insert_with(|| fresh_entry(keyed_count, &mut unkeyed_count, confirm, len))
                     .get()
                     .global_index();
                 occ.set_local(local);
@@ -523,31 +501,16 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     } else {
         par.into_iter(owned).enumerate().map(number_shard).collect()
     };
-    // Each word's base becomes the global of its first occurring key.
+    // Both the name index and file slots use these shard bases.
+    let mut bases = [0u32; NSHARDS];
+    let total = global_bases(&numbered, &mut bases).expect("global-symbol count exceeds u32") as usize;
     if let Some(keyed) = &keyed {
-        let mut shard_base = [0u32; NSHARDS];
-        let mut sum = 0u32;
-        for (shard, (keyed_count, unkeyed_count, _)) in numbered.iter().enumerate() {
-            shard_base[shard] = sum;
-            sum += keyed_count + unkeyed_count;
-        }
         for (table_shard, range) in keyed.ranges.windows(2).enumerate() {
             let words = range[0] / bald_resolve_lazy_table::KEY_WORD..range[1] / bald_resolve_lazy_table::KEY_WORD;
-            for base in &mut word_bases[words] {
-                *base += shard_base[table_shard % NSHARDS];
-            }
+            bald_resolve_names::rebase_keys(&mut word_bases[words], bases[table_shard % NSHARDS]);
         }
     }
     let (word_bases, word_bits) = (&word_bases, &word_bits);
-    let mut bases = [0u32; NSHARDS];
-    let mut total = 0usize;
-    {
-        for (shard, (keyed_count, unkeyed_count, _)) in numbered.iter().enumerate() {
-            bases[shard] = u32::try_from(total).expect("global-symbol count exceeds u32");
-            total += (keyed_count + unkeyed_count) as usize;
-        }
-        u32::try_from(total).expect("global-symbol count exceeds u32");
-    };
     // Room for the linker's own names, which resolution appends later.
     let mut globals: Vec<Global<'link>> = Vec::with_capacity(total + total / 64 + 4096);
     let mut regions: Vec<&mut [std::mem::MaybeUninit<Global<'link>>]> = Vec::with_capacity(NSHARDS);
@@ -612,16 +575,14 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                         false => occ.local(),
                         true => {
                             // SAFETY: in bounds and this shard's alone, as below.
-                            let index = (unsafe { slots.as_mut_ptr().add(idx).read() } & !KEYED) as usize - 1;
-                            let word = index / bald_resolve_lazy_table::KEY_WORD;
-                            let below = (1u64 << (index % bald_resolve_lazy_table::KEY_WORD)) - 1;
-                            word_bases[word] + (word_bits[word] & below).count_ones() - base
+                            let encoded = unsafe { slots.as_mut_ptr().add(idx).read() };
+                            keyed_local(encoded, base, word_bases, word_bits)
                         }
                     };
+                    let gidx = ShardGlobalId::from_u32(local);
                     // SAFETY: in bounds (parse validated the symbol index) and
                     // disjoint: this (file, symbol)'s name belongs to this shard alone.
-                    unsafe { slots.write(idx, base + local) };
-                    let gidx = ShardGlobalId::from_u32(local);
+                    unsafe { slots.write(idx, gidx.rebase(base).get()) };
                     let (word, bit) = (gidx.index() / 64, 1u64 << (gidx.index() % 64));
                     assert!(gidx.index() < region_len);
                     let slot = &mut region[gidx.index()];
@@ -736,31 +697,15 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 }
                 if sym.is_common() {
                     saw_common = true;
-                    match g.rank {
-                        RANK_STRONG => {} // real definition wins
-                        RANK_WEAK if g.unique == UniqueState::SELECTED => {}
-                        RANK_COMMON => {
-                            // Merge tentative definitions: largest size, strictest alignment.
-                            if let Definition::Common { size, align } = &mut g.def {
-                                *size = (*size).max(sym.st_size);
-                                *align = (*align).max(Pow2Alignment::round_up_saturating(sym.st_value).get());
-                            }
-                        }
-                        _ => {
-                            if let Some(event) = Displaced::previous(g) {
-                                record_displaced(&mut positional_history, event, gidx);
-                            }
-                            g.def = Definition::Common {
-                                size: sym.st_size,
-                                align: Pow2Alignment::round_up_saturating(sym.st_value).get(),
-                            };
-                            if let Some(slot) = sections.get_mut(gidx.index()) {
-                                *slot = 0;
-                            }
-                            g.set_unresolved_type(sym.sym_type());
-                            g.rank = RANK_COMMON;
-                        }
-                    }
+                    bald_resolve_binding::select_common_with_sections(
+                        g,
+                        sym.st_size,
+                        sym.st_value,
+                        sym.sym_type(),
+                        sections,
+                        gidx.index(),
+                        |old| record_displaced(&mut positional_history, old, gidx),
+                    );
                     continue;
                 }
 
@@ -939,4 +884,108 @@ fn just_section(file: FileRef<'_>, symbol: usize) -> bool {
         .checked_sub(file.first_global)
         .and_then(|global| file.gsym_meta_all().get(global))
         .is_some_and(|meta| meta.flags & bald_input_types::GsymMeta::JUST_SYMBOLS_SECTION != 0)
+}
+
+/// Reuse an extraction row when present. Only a key inside the
+/// partition can supply a slot and a corresponding occurrence byte.
+#[inline(always)]
+fn occurrence_key<'a, T>(
+    keys: Option<&[usize]>,
+    row: usize,
+    len: usize,
+    seen: &'a [T],
+    probe: impl FnOnce() -> usize,
+) -> Option<(&'a T, u32)> {
+    // An empty name is never keyed, so its occurrences agree.
+    if len == 0 || seen.is_empty() {
+        return None;
+    }
+    let saved = match keys {
+        Some(rows) => rows[row] >> 2,
+        None => 0,
+    };
+    let key = if saved == 0 { probe() } else { saved };
+    assert!(key < KEYED as usize, "archive-name table key exceeds the slot encoding");
+    let cell = seen.get(key.wrapping_sub(1))?;
+    Some((cell, key as u32))
+}
+
+#[inline(always)]
+fn encode_key(key: u32) -> u32 {
+    key | KEYED
+}
+
+/// Phase 1 tagged the key and recorded it in this shard's bitmap.
+#[inline(always)]
+fn keyed_local(encoded: u32, base: u32, word_bases: &[u32], word_bits: &[u64]) -> u32 {
+    let key = (encoded & !KEYED) as usize;
+    bald_resolve_names::global_of_known_key(word_bases, word_bits, key) - base
+}
+
+/// A vacant hash entry follows all keys and the earlier distinct names.
+#[inline]
+fn fresh_entry(keyed: u32, unkeyed: &mut u32, confirm: u64, len: u32) -> ShardEntry {
+    let local = keyed + *unkeyed;
+    *unkeyed += 1;
+    ShardEntry::new(confirm, len, local)
+}
+
+/// Both kinds of names occupy one contiguous region per shard. Use
+/// its checked exclusive end as the next shard's first global ID.
+#[inline]
+fn global_bases<T>(numbered: &[(u32, u32, T)], bases: &mut [u32]) -> Option<u32> {
+    let mut total = 0u32;
+    let mut i = 0;
+    while i < numbered.len() {
+        let (keyed, unkeyed, _) = numbered[i];
+        bases[i] = total;
+        total = total.checked_add(keyed)?.checked_add(unkeyed)?;
+        i += 1;
+    }
+    Some(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KEYED, global_bases, occurrence_key};
+
+    #[test]
+    fn only_nonempty_names_in_the_partition_use_keys() {
+        let seen = [7, 9, 11];
+        let skip = || panic!("unexpected table probe");
+        assert_eq!(occurrence_key(Some(&[]), 2, 0, &seen, skip), None);
+        assert_eq!(occurrence_key(Some(&[]), 2, 4, &seen[..0], skip), None);
+        for flags in 0..4 {
+            let rows = [flags, 12 | flags];
+            assert_eq!(occurrence_key(Some(&rows), 1, 4, &seen, skip), Some((&11, 3)));
+            assert_eq!(occurrence_key(Some(&rows), 0, 4, &seen, || 1), Some((&7, 1)));
+        }
+        assert_eq!(occurrence_key(None, 3, 4, &seen, || 2), Some((&9, 2)));
+        assert_eq!(occurrence_key(None, 3, 4, &seen, || 0), None);
+        assert_eq!(occurrence_key(Some(&[16]), 0, 4, &seen, skip), None);
+    }
+
+    #[test]
+    #[should_panic(expected = "archive-name table key exceeds the slot encoding")]
+    fn tag_bit_is_reserved_even_when_the_key_would_be_out_of_range() {
+        occurrence_key(None, 0, 1, &[0], || KEYED as usize);
+    }
+
+    #[test]
+    fn both_kinds_of_name_contribute_to_shard_boundaries() {
+        let numbered = [(3, 5, ()), (0, 0, ()), (0, 1, ()), (u32::MAX - 9, 0, ())];
+        let mut bases = [u32::MAX; 4];
+        assert_eq!(global_bases(&numbered, &mut bases), Some(u32::MAX));
+        assert_eq!(bases, [0, 8, 8, 9]);
+    }
+
+    #[test]
+    fn reject_overflow_in_either_part_of_a_shard() {
+        for (keyed, unkeyed) in [(9, 0), (8, 1), (0, 9)] {
+            let mut bases = [123; 3];
+            let numbered = [(0, u32::MAX - 8, ()), (keyed, unkeyed, ()), (1, 1, ())];
+            assert_eq!(global_bases(&numbered, &mut bases), None);
+            assert_eq!(bases, [0, u32::MAX - 8, 123]);
+        }
+    }
 }

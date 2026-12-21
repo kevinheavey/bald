@@ -12,13 +12,16 @@ structure Defn where
   key : Nat
   sectionId : Nat
   value : Nat
-  weak : Bool
+  /-- Preserve the ELF binding for publication. Only STB_WEAK loses to a strong row. -/
+  binding : Nat
   size : Nat
   kind : Nat
   /-- Raw COMMON declarations carry a name and use value for alignment.
   After allocation the winner is an ordinary object at offset zero. -/
   common : Option (List Nat)
   deriving Repr, DecidableEq
+
+def Defn.weak (d : Defn) : Bool := d.binding == 2
 
 structure Ref where
   key : Nat
@@ -31,13 +34,30 @@ structure Group where
   deriving Repr, DecidableEq
 
 structure Object where
+  /-- COMDAT groups participate in signature-based selection. -/
   groups : List Group
   defs : List Defn
-  refs : List Ref
+  /-- Command-line requirements and certificate obligations survive GC. -/
+  required : List Ref
   /-- Input position distinguishes even files with identical declarations.
   Synthetic command-line definitions have no file slot. -/
   fileSlot : Option Nat
+  /-- Non-default ELF visibility requests, including undefined references.
+  They affect publication only after archive selection. -/
+  visibility : List (List Nat × Nat)
+  /-- Checked GNU property descriptors. A missing property has
+  different semantics from an unselected archive member. -/
+  properties : List (Nat × Nat)
+  /-- Groups without GRP_COMDAT tie members together only for GC. -/
+  ordinaryGroups : List Group
+  /-- Undefined ELF declarations drive archive extraction. Only live
+  relocation targets need a final address. -/
+  undefined : List Ref
   deriving Repr, DecidableEq
+
+def Object.refs (o : Object) := o.required ++ o.undefined
+
+def Object.sectionGroups (o : Object) := o.groups ++ o.ordinaryGroups
 
 inductive ArchiveMode where
   /-- Demand order, with tentative definitions satisfying ordinary references. -/
@@ -148,7 +168,7 @@ structure Common where
   deriving Repr, DecidableEq
 
 def Common.defn (c : Common) : Defn :=
-  ⟨c.key, c.key * 65536 + 0xfff2, 0, false, c.size, 1, none⟩
+  ⟨c.key, c.key * 65536 + 0xfff2, 0, 1, c.size, 1, none⟩
 
 def ordinaryDefs (ds : List Defn) := ds.filter fun d => d.common.isNone
 
@@ -199,8 +219,13 @@ def lookup (i : Input) (k : Nat) : Option Defn :=
 def address (i : Input) (k : Nat) : Nat :=
   ((lookup i k).map Defn.value).getD 0
 
+/-- Even if its use is collected, a strong declaration in a selected
+object prevents a live weak reference to the same name from using zero. -/
+def weakOnly (i : Input) (k : Nat) :=
+  !((select i).flatMap Object.refs).contains ⟨k,false⟩
+
 def valid (i : Input) : Bool :=
   (surviving i).all (fun d => !(resolve (candidates i d.key)).collision) &&
-    ((select i).flatMap Object.refs).all (fun r => r.weak || (lookup i r.key).isSome)
+    ((select i).flatMap Object.required).all (fun r => r.weak || (lookup i r.key).isSome)
 
 end LinkResolve

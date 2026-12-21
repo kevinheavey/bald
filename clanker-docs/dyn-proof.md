@@ -52,6 +52,74 @@ role-based manifest remains available for the lower-level checker.
 LTO, arbitrary scripts, other relocation families and general provider
 graphs have separate checks.
 
+## Checking Lean and Bald together
+
+The [joint checker](../verification/LinkReferenceDynamicPublication.lean)
+takes the same command and file inventory as the command checker.
+It predicts the selected archive members and passes their original
+bytes and the library arguments to the [Lean writer](link-dynamic.md).
+[Collection](../verification/LinkReferenceDynamicGcData.lean) preserves
+the input section numbers and keeps exactly the reachable contributions.
+Bald's placement comes from the command prediction. Each reader also
+locates its data from the public export and checks the extent and
+permissions. An explicit `--section-start=.data=0x7000`, for example,
+can move Bald's data while Lean uses its own layout.
+
+The [table check](../verification/LinkReferenceDynamicPublicationTables.lean)
+matches dynamic symbols by name and requires a permutation of physical
+slots. It compares type, binding, visibility, size and definition status.
+Export addresses are relative to each image's data base. Each import
+must retain the selected provider and version. Version numbers may change
+between images. The mapped VERSYM words must preserve reserved indices,
+the hidden bit and every group of imports sharing an index.
+
+The [proofs](../verification/LinkReferenceDynamicPublicationProofs.lean)
+connect the retention MIR to Lean's DT_NEEDED entries and recover each
+selected definition from its provider's bytes. For every Lean RELA row
+they recover a live input occurrence, SHT_RELA section and entry. The
+entire translated list must be a permutation of the native records.
+Site offsets within the payload, relocation kinds and import addends
+agree. A local relative addend moves by the change in data base, modulo
+2^64. The same relation holds for the loaded words after independent
+binding histories with common library snapshots and model biases.
+Every other byte, including alignment padding, must agree literally.
+RELA may overwrite different file bytes.
+
+Run the [replay](../verification/link_dynamic_publication.py) from the
+repository root with both toolchains and a built Bald linker.
+
+```sh
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps \
+    --exe LinkReferenceDynamicMain LinkReferenceDynamicPublicationProofs)
+python3 verification/link_dynamic_publication.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+```
+
+The replay builds 96 GNU and LLD links with 640 input records. It
+varies provider order, retention, extraction reports, grouped thin and
+regular archives, placement and symbol declaration order. It checks
+both images through glibc and requires a standalone Lean link of the
+extracted objects to match the fresh reference bytes. In 48 commands
+the data addresses differ and in 16 the symbol slots differ. Twelve
+Lean images also satisfy the original ordered command check directly.
+The matrix rejects 4,096 edits to records, symbols, version groups and
+literal bytes. It then runs the 96 native commands below unchanged, including
+references discarded by GC. Both image modes of
+`scripts/check-relr-proof.sh` run this comparison.
+
+For existing links, use the same `argv` and `files` JSON array as
+`dyn_proof.py --commands`. Keep the inputs and Bald outputs next to
+the manifest. The checker constructs the reference images in memory.
+
+```sh
+python3 verification/link_dynamic_publication.py --commands path/to/commands.json
+```
+
+The joint check uses the native command grammar above. It needs one
+public data export to locate the payload, unique dynamic symbol names,
+a physical version table and at least one live relocation. It covers
+direct versioned imports and local relative pointers in writable data.
+
 ## Replay
 
 Run from the repository root with the modules on LEAN_PATH.

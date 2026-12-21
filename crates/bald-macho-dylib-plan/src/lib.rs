@@ -407,6 +407,7 @@ mod tests {
             own_exports: 0,
             inlined: Vec::new(),
             allowable_clients: Vec::new(),
+            parent_umbrella: None,
             flat_inherited: Vec::new(),
         };
         let weak = DylibUse { weak: true, ..DylibUse::default() };
@@ -431,6 +432,7 @@ mod tests {
             own_exports: 1,
             inlined: Vec::new(),
             allowable_clients: Vec::new(),
+            parent_umbrella: None,
             flat_inherited: Vec::new(),
         };
         for bits in 0..32 {

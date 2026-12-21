@@ -5,7 +5,7 @@ use bald_macho_incr_gone::Gone;
 use bald_macho_incr_live::match_atoms::{
     ClaimInputs, anchor_atoms, claim_old_selves, literal, literal_index, resolve_names, skipped,
 };
-use bald_macho_incr_live::placement::{defines_external, extend_tails, raise_alignment, slot};
+use bald_macho_incr_live::placement::{defines_external, extend_tails, raise_alignment};
 use bald_macho_incr_live::{atom_keys, atom_symbols, live_atoms};
 use bald_macho_incr_refs::implicit_addresses;
 use bald_macho_incr_state::{AtomState, GlobalState, Recorded, StateView};
@@ -609,7 +609,7 @@ pub fn prepare(
             let key = keys[object_index][atom_index];
             let size = atom.size;
             // New frames take slack while compact unwind can still name them.
-            let need = slot(atom, bald_macho_incr_live::placement::patch_slack(out_secs[out].extent.allocated()));
+            let need = bald_macho_incr_live::placement::patch_slot(atom, &out_secs[out], object.cputype);
             let pinned = defines_external(object, symbols)
                 || (!local_got.is_empty()
                     && (symbols.iter()).any(|&index| {
@@ -799,7 +799,15 @@ pub fn prepare(
             return fail(format!("{}, which other objects use, would move", global.name));
         }
         let ranges = now_placed.get_or_insert_with(|| {
-            let mut ranges: Vec<_> = placed.iter().map(|(_, _, atom)| (atom.addr, atom.addr + atom.size)).collect();
+            // An arm64 branch island can occupy the tail of the new
+            // caller's slot. A public entry jump cannot share those bytes.
+            let mut ranges: Vec<_> = placed
+                .iter()
+                .map(|(_, _, atom)| {
+                    let occupied = if arch == bald_macho_core::Arch::Arm64 { atom.slot } else { atom.size };
+                    (atom.addr, atom.addr + occupied)
+                })
+                .collect();
             ranges.sort_unstable();
             ranges
         });
@@ -807,10 +815,13 @@ pub fn prepare(
         if before.checked_sub(1).is_some_and(|last| ranges[last].1 > global.addr) {
             return fail(format!("{} moves within code the patch places where its jump would go", global.name));
         }
-        // Pointers held elsewhere keep the old address: it must stand where
-        // the new body's alignment would put it, as a full link aligns it.
-        let align = 1u64 << objects[obj.index()].sections[sect.index()].align_pow2.min(12);
-        if global.addr % align != addr % align {
+        // Pointers held elsewhere keep the old address: it must be as aligned
+        // as a full link makes the new body's start. That is its section's
+        // alignment cut to the start's own, as the body may sit at an offset
+        // within it; its bytes, at `addr`, keep the whole modulus.
+        let body = &objects[obj.index()].sections[sect.index()];
+        let align = 1u64 << body.align_pow2.min(body.addr.trailing_zeros()).min(12);
+        if !global.addr.is_multiple_of(align) {
             return fail(format!("{} moves and its old address no longer meets its alignment", global.name));
         }
         thunks.push(Thunk { name, at: global.addr, target: addr });

@@ -30,6 +30,7 @@ mod provider_proof;
 mod repartitioned_units;
 mod replaced_contribution_metadata;
 mod restored_generation_state;
+mod section_relative_entries;
 mod selection_order;
 mod shadowed_comdats;
 mod support;

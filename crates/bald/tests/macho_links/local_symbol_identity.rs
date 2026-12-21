@@ -5,6 +5,7 @@
 
 use crate::dylib_link_fixture::{ARCHES, DylibLinks};
 use bald_test_support_macho::lld_pairs::Image;
+use bald_test_support_macho::macho::objdump;
 
 fn got(image: &Image) -> (u64, u64) {
     let got = image.section("__DATA_CONST", "__got").unwrap();
@@ -22,6 +23,89 @@ fn local_symbol_name_does_not_reach_another_objects_global() {
             let image = Image::read(&t.link(arch, &[&local, &global], &flags, reference, false));
             assert_eq!(image.u64(image.u64(image.value("_entry"))), 123, "{arch} reference={reference}");
         }
+    }
+}
+
+#[test]
+fn local_function_call_does_not_take_a_same_named_weak_globals_stub() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let (call, ret) = if arch == "arm64" { ("bl", "ret") } else { ("callq", "retq") };
+        let body = |value| {
+            if arch == "arm64" { format!("mov w0, #{value}\n{ret}") } else { format!("movl ${value}, %eax\n{ret}") }
+        };
+        let local = t.cc(
+            arch,
+            &format!(
+                ".text\n_helper:\n{}\n.globl _a_call\n_a_call:\n{call} _helper\n{ret}\n.subsections_via_symbols\n",
+                body(1)
+            ),
+        );
+        let weak = t.cc(
+            arch,
+            &format!(
+                ".text\n.globl _helper\n.weak_definition _helper\n_helper:\n{}\n.globl _b_call\n_b_call:\n{call} _helper\n{ret}\n.subsections_via_symbols\n",
+                body(2)
+            ),
+        );
+        for reference in [true, false] {
+            let image = Image::read(&t.link(arch, &[&local, &weak], &[], reference, false));
+            let site = image.value("_a_call");
+            let destination = if arch == "arm64" {
+                let offset = ((image.u32(site) << 6) as i32 >> 4) as i64;
+                site.wrapping_add_signed(offset)
+            } else {
+                let offset = image.u32(site + 1) as i32 as i64;
+                (site + 5).wrapping_add_signed(offset)
+            };
+            let first = image.bytes(destination, 4).to_vec();
+            let expected: &[u8] = if arch == "arm64" { &0x5280_0020u32.to_le_bytes() } else { &[0xb8, 1, 0, 0] };
+            assert_eq!(first, expected, "{arch} reference={reference}: _a_call reaches {destination:#x}");
+        }
+    }
+}
+
+/// A pointer to a local symbol is rebased to that symbol even where another
+/// object exports a weak definition of the same name, which dyld coalesces
+/// and only that object's own pointer binds to.
+#[test]
+fn pointer_to_a_local_symbol_does_not_weak_bind_a_same_named_global() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let local = t.cc(arch, ".data\n_helper:.quad 1\n.globl _pa\n_pa:.quad _helper\n.subsections_via_symbols\n");
+        let weak = t.cc(
+            arch,
+            ".data\n.globl _helper\n.weak_definition _helper\n_helper:.quad 2\n\
+             .globl _pb\n_pb:.quad _helper\n.subsections_via_symbols\n",
+        );
+        for reference in [true, false] {
+            let image = t.link(arch, &[&local, &weak], &[], reference, false);
+            let binds = objdump(&["--macho", "--bind", "--weak-bind"], &image);
+            assert_eq!(binds.lines().filter(|line| line.contains("_helper")).count(), 1, "{arch} {reference}: {binds}");
+        }
+    }
+}
+
+/// A personality the link allocates as a common is defined in the image:
+/// its slot holds the common's address rather than binding the name, and a
+/// direct call to it does not look for an import stub.
+#[test]
+fn personality_defined_as_a_common_is_not_imported() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let call = if arch == "arm64" { "bl" } else { "callq" };
+        let personality = t.cc(
+            arch,
+            &format!(
+                ".text\n.globl _f\n_f:\n.cfi_startproc\n.cfi_personality 155, ___gxx_personality_v0\n\
+                 {call} ___gxx_personality_v0\nret\n.cfi_endproc\n.subsections_via_symbols\n"
+            ),
+        );
+        let common = t.cc(arch, ".comm ___gxx_personality_v0,8,3\n");
+        let flags = ["-undefined", "dynamic_lookup"];
+        let image = t.link(arch, &[&personality, &common], &flags, false, false);
+        let binds = objdump(&["--macho", "--bind", "--weak-bind", "--lazy-bind"], &image);
+        assert!(!binds.contains("___gxx_personality_v0"), "{arch}: {binds}");
     }
 }
 
@@ -87,5 +171,43 @@ fn local_personalities_keep_their_object_identity() {
         for address in slots {
             assert_eq!(image.bytes(address, ret.len()), ret, "{arch} {address:#x}");
         }
+    }
+}
+
+/// A compact-unwind record may name an exception table another object
+/// defines; the entry keeps its LSDA, as in ld64.lld.
+#[test]
+fn compact_unwind_lsda_defined_in_another_object_is_kept() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let function = t.cc(
+            arch,
+            ".text\n.globl _f\n.p2align 2\n_f:ret\n.section __LD,__compact_unwind,regular,debug\n\
+             .quad _f\n.long 1\n.long 0x02000000\n.quad ___gxx_personality_v0\n.quad _table\n\
+             .subsections_via_symbols\n",
+        );
+        let table = t.cc(arch, ".section __TEXT,__gcc_except_tab\n.globl _table\n_table: .long 0xff, 0\n");
+        let flags = ["-undefined", "dynamic_lookup"];
+        for reference in [true, false] {
+            let image = t.link(arch, &[&function, &table], &flags, reference, false);
+            let unwind = objdump(&["--macho", "--unwind-info"], &image);
+            let lsda = unwind.split("LSDA descriptors:").nth(1).unwrap_or_default();
+            assert!(lsda.contains("[0]: function offset="), "{arch} reference={reference}: {unwind}");
+        }
+    }
+}
+
+/// An assembler writes a 4-byte LSDA encoding's field at that size, leaving
+/// 28-byte records that a 32-byte stride would misread; the section is refused.
+#[test]
+fn compact_unwind_with_short_records_is_refused() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let short = t.cc(
+            arch,
+            ".text\n.globl _f\n.p2align 2\n_f:ret\n.section __LD,__compact_unwind,regular,debug\n\
+             .quad _f\n.long 1\n.long 0x02000000\n.quad 0\n.long 0\n",
+        );
+        t.link_expecting(arch, &[&short], &[], false, false, false);
     }
 }

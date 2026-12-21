@@ -43,16 +43,38 @@ calls to that group by other threads installs this thread's template.
 `cached` proves later calls through the group preserve a populated block
 across both access models.
 
+## Lean-linked instruction fields
+
+[The reference linker proofs](../verification/LinkReferenceDynamicDtv.lean)
+use the [dynamic TLS consumer certificate](link-tls.md#dynamic-consumers).
+For one provider, `Paired` checks that a GD reference and a descriptor
+reference to the same symbol occupy the consecutive slots decoded by
+`Dtv.decode`. `dynamicAddress` follows their two physical RIP displacements
+at any bias. The targets are the runtime plan's GD pair and descriptor.
+Given valid installation and a successful demand, the published seven
+words and both calculated addresses agree with the current thread block.
+
+`firstDynamic` covers a missing or stale slot. For an in-bounds provider
+definition and a valid allocation, the first demand succeeds. The byte
+at the definition comes from the current provider's PT_TLS file image or
+its zero tail. The loader supplies the live module ID and generation.
+These can differ from the witness used to check the DSO at link time.
+
 ## Native evidence
 
-With Lean modules built and on LEAN_PATH, run
+With the pinned Lean compiler and a debug build of Bald, run
 
 ```sh
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain --exe DynDtvReplay LinkReferenceDynamicDtv)
+export BALD_LEAN_BIN="$LEAN_PATH"
 python3 verification/dyn_dtv.py --linker target/debug/bald-elf
+python3 verification/dyn_dtv.py --reference "$LEAN_PATH/LinkReferenceDynamicMain"
 ```
 
-This Linux x86-64 test uses GNU as and Bald to build three pairs of
-DSOs. Each provider has initialized TLS and over 8 KiB of zero-filled
+On Linux x86-64 the two runs link the same GNU as inputs with Bald
+and the Lean linker. Each run builds three pairs of DSOs. Each
+provider has initialized TLS and over 8 KiB of zero-filled
 TLS. The consumer uses GD and TLSDESC without initial-exec references.
 The glibc child process disables optional static TLS surplus. It starts
 four persistent workers before the first dlopen. Each round loads a new
@@ -72,6 +94,13 @@ the resulting bytes for all GD and TLSDESC demands. Negative tests alter RELA re
 words, observed addresses and bytes. Additional checks reject duplicate
 loads, stale generation references, invalid placement and out-of-range
 accesses.
+
+The reference run also checks each DSO against its object file and
+reopens the consumer's input and provider in the replay. It verifies
+both instruction pairs, the linker's versioned dependency on the glibc
+interpreter for `__tls_get_addr`, and the decoded TLS symbols. Additional
+mutations redirect each form of access to the other slot for the same
+symbol or remove the resolver's version requirement.
 
 ## Assumptions
 

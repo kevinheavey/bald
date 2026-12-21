@@ -192,6 +192,13 @@ pub fn undefined_after_codegen(undefined: &[(Vec<u8>, String)], generated: &[Vec
 }
 fn synthetic(name: &[u8]) -> bool {
     let name = name.strip_prefix(b"__imp_").unwrap_or(name);
+    // i386 spells the load configuration's symbols with one more underscore.
+    if let Some(plain) = name.strip_prefix(b"_")
+        && (plain.starts_with(b"__guard_") || plain == b"__enclave_config")
+        && synthetic(plain)
+    {
+        return true;
+    }
     matches!(
         name,
         b"__ImageBase"
@@ -207,6 +214,8 @@ fn synthetic(name: &[u8]) -> bool {
             | b"__guard_eh_cont_table"
             | b"__guard_eh_cont_count"
             | b"__enclave_config"
+            | b"___safe_se_handler_table"
+            | b"___safe_se_handler_count"
             | b"__CTOR_LIST__"
             | b"___CTOR_LIST__"
             | b"__DTOR_LIST__"

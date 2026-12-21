@@ -60,8 +60,14 @@ pub fn report(
             let symbol = &object.symbols[target.sym.index()];
             let symbol_section = object.sym_real_section(target.sym.index());
             let value = if let Some(ifunc) = ifunc {
-                let slot = layout.synthetic.iplt.slots[&ifunc];
-                layout.synthetic.iplt_resolvers[slot.index()].wrapping_add_signed(relocation.r_addend)
+                // GNU ld words that name a local IFUNC take no IPLT slot:
+                // their IRELATIVE addend is the resolver itself, as the
+                // writer computes it.
+                let resolver = match layout.synthetic.iplt.slots.get(&ifunc) {
+                    Some(slot) => layout.synthetic.iplt_resolvers[slot.index()],
+                    None => layout.symbols.values[file_index][target.sym.index()].resolved_value(),
+                };
+                resolver.wrapping_add_signed(relocation.r_addend)
             } else {
                 match symbol_section {
                     Some(index)

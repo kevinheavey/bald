@@ -302,7 +302,9 @@ fn link_inner(
                         Err(why) => {
                             let plain = plain(par, input_context, cache_commit, output, output_transaction, &changes);
                             timer.phase("patch-resting");
-                            plain.map_err(|_| bald_relink_reason::Decline::new(bald_relink_reason::Kind::Performance, why))
+                            plain.map_err(|_| {
+                                bald_relink_reason::Decline::new(bald_relink_reason::Kind::Performance, why)
+                            })
                         }
                         Ok(attempt) => {
                             let patched = {
@@ -565,21 +567,28 @@ fn link_inner(
         timer.phase("write");
         return Ok(());
     }
-    // An incremental layout gives every function room to grow and has no
-    // branch islands: code it would spread past an arm64 branch's reach, or
-    // an image past the size the writer takes, is laid out as a plain link.
+    // Keep a plain layout when incremental slots and branch islands
+    // would take the image past the incremental size budget.
     // Compact selector stubs have no retained-patch representation yet.
     let arm = target_cputype == bald_macho_types::CPU_TYPE_ARM;
     anyhow::ensure!(!arm || macho_args.fixup_chains != Some(true), "chained fixups are not supported for 32-bit ARM");
-    let incremental = incremental && !arm && !macho_args.objc_stubs_small && {
-        let fits =
-            bald_macho_incremental_fits::incremental_fits(&objects, target_cputype == bald_macho_types::CPU_TYPE_ARM64);
-        if !fits && stats {
-            let _ =
-                writeln!(std::io::stderr(), "bald: the image is too large to keep incremental room; linked without it");
-        }
-        fits
-    };
+    let incremental = incremental
+        && !arm
+        && !macho_args.objc_stubs_small
+        && {
+            let fits = bald_macho_incremental_fits::incremental_fits(
+                &objects,
+                target_cputype == bald_macho_types::CPU_TYPE_ARM64,
+            );
+            if !fits && stats {
+                let budget = bald_macho_incremental_fits::IMAGE_BUDGET_MIB;
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "bald: the image is too large to keep incremental room (estimated at least {budget} MiB); linked without it"
+                );
+            }
+            fits
+        };
     let parsed_dylibs = parse_dylibs(
         par,
         DylibRequest {
@@ -619,7 +628,8 @@ fn link_inner(
                 .collect::<Vec<_>>(),
         },
     )?;
-    bald_macho_driver_ld64::validate_clients(macho_args, output, &parsed_dylibs.dylibs[..explicit_dylibs])?;
+    let install = soname.or(macho_args.final_output.as_deref()).or_else(|| output.to_str()).unwrap_or("");
+    bald_macho_driver_ld64::validate_clients(macho_args, install, &parsed_dylibs.dylibs[..explicit_dylibs])?;
     bald_macho_driver_ld64::warn_dylibs(diagnostics, macho_args, &parsed_dylibs.dylibs);
     paths.extend(parsed_dylibs.dependency_paths);
     let (dylibs, implicit_parents) = (parsed_dylibs.dylibs, parsed_dylibs.implicit_parents);

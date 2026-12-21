@@ -12,6 +12,8 @@ enum Section {
     Other,
     /// `allowable-clients:` or `allowed-clients:`.
     Clients,
+    /// TAPI v4's `parent-umbrella:` records.
+    Umbrella,
     /// `exports:` or `reexports:`.
     Exports,
     /// `reexported-libraries:` lists library PATHS, not symbols, so it
@@ -154,6 +156,7 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
     // means 1.0.0, which is what ld64 records.
     let mut tbd_compat: Option<u32> = None;
     let mut tbd_current: Option<u32> = None;
+    let mut parent_umbrella: Option<String> = None;
     for raw in tbd_records(text) {
         let line = raw.trim_end_matches([' ', '\t']);
         let closes = match documents.advance(line) {
@@ -205,6 +208,7 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
             document.section = match trimmed {
                 "exports:" | "reexports:" => Section::Exports,
                 "reexported-libraries:" => Section::ReexportedLibraries,
+                "parent-umbrella:" => Section::Umbrella,
                 _ if trimmed.starts_with("allowable-clients:") || trimmed.starts_with("allowed-clients:") => {
                     Section::Clients
                 }
@@ -236,6 +240,9 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
                     bail!("text stub is incompatible with platform {platform}");
                 }
                 document.live = false;
+            }
+            if let Some(v) = trimmed.strip_prefix("parent-umbrella:").filter(|v| root && !v.trim().is_empty()) {
+                parent_umbrella = Some(tbd_unquote(v).to_string());
             }
             if let Some(v) = trimmed.strip_prefix("install-name:") {
                 document.install_name = Some(tbd_unquote(v).to_string());
@@ -271,6 +278,10 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
         };
         match document.section {
             Section::Other => {}
+            Section::Umbrella if root && document.live && key.trim() == "umbrella" => {
+                parent_umbrella = Some(tbd_unquote(value).to_string());
+            }
+            Section::Umbrella => {}
             Section::Clients => match key.trim() {
                 // Nonempty targets remain library-wide, including foreign ones.
                 "targets" | "archs" => {
@@ -317,6 +328,7 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
         current_version: tbd_current.unwrap_or(0x1_0000),
         inlined: stub.inlined,
         allowable_clients,
+        parent_umbrella,
         ..MachoDylib::default()
     };
     reexports::resolve(&mut dylib, &mut reexported, &stub.child_ranges);

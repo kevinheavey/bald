@@ -561,13 +561,15 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
                 continue;
             }
             // Without dyld only a personality defined here has a slot: its
-            // local GOT slot holds its address.
-            if has_dyld && !sym.is_defined_sect() && !globals.contains_key(&name) && import_ord_of(name).is_some() {
+            // local GOT slot holds its address. A common this link allocates
+            // is defined here too, as for any other GOT reference.
+            let here = sym.is_defined_sect() || globals.contains_key(&name) || commons.contains_key(&name);
+            if has_dyld && !here && import_ord_of(name).is_some() {
                 import_all.insert(name);
                 pers_idx.insert(key, PersonalityId::from_usize_unchecked(pers_names.len()));
                 pers_names.push(name);
                 add_got(name, &mut got_names, &mut seen_got);
-            } else if sym.is_defined_sect() || globals.contains_key(&name) {
+            } else if here {
                 pers_idx.insert(key, PersonalityId::from_usize_unchecked(pers_names.len()));
                 pers_names.push(name);
                 let owner = slot_owner(obj, object_id, symbol_id);

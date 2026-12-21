@@ -43,7 +43,7 @@ impl<'a> Image<'a> {
             return;
         }
         let (Some(table), Some(symbols), Ok(definitions)) =
-            (self.symtab, self.symbols_in(par), self.copy_definitions(par))
+            (self.symtab, self.symbols(par), self.copy_definitions(par))
         else {
             return;
         };

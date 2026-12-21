@@ -98,6 +98,14 @@ impl LinkStorage {
     pub fn has_dependent_libraries(&self) -> bool {
         self.parse.dependent_libraries.load(Ordering::Relaxed)
     }
+    pub fn note_gcc_offload(&self) {
+        if !self.has_gcc_offload() {
+            self.parse.gcc_offload.store(true, Ordering::Relaxed);
+        }
+    }
+    pub fn has_gcc_offload(&self) -> bool {
+        self.parse.gcc_offload.load(Ordering::Relaxed)
+    }
     pub fn note_ifunc_definition(&self) {
         if !self.has_ifunc_definitions() {
             self.parse.ifunc_definitions.store(true, Ordering::Relaxed);
@@ -451,10 +459,13 @@ impl<'arena, 'link> LinkArena<'arena, 'link> {
         // carry an intrusive record in the same bump allocation, so reusable
         // callers release nested Vec/map allocations without a malloc here.
         unsafe {
-            let ptr = bytes.as_mut_ptr().add(record_size).cast::<T>();
+            // Derive both pointers from one borrow. Reborrowing the whole
+            // slice for the drop record would invalidate the value pointer.
+            let base = bytes.as_mut_ptr();
+            let ptr = base.add(record_size).cast::<T>();
             ptr.write(val);
             if std::mem::needs_drop::<T>() {
-                let record = bytes.as_mut_ptr().cast::<ArenaDrop>();
+                let record = base.cast::<ArenaDrop>();
                 record.write(ArenaDrop {
                     next: std::ptr::null_mut(),
                     value: ptr.cast(),

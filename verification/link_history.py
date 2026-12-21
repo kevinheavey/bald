@@ -66,7 +66,7 @@ unused: ret
 """)
 
 
-def caller(work, i, name):
+def caller(work, i, name, *, frame=False):
     # PLT32 in the call, absolute 64 in the pointer, signed PC32 in the offset.
     # Provider bodies use only %rax. Preserve the three separate observations.
     assemble(work, f"caller{i}", f"""
@@ -74,6 +74,7 @@ def caller(work, i, name):
 .globl probe{i}
 .type probe{i},@function
 probe{i}:
+{".cfi_startproc" if frame else ""}
 call {name}
 mov %rax,%rcx
 call *ptr{i}(%rip)
@@ -83,6 +84,7 @@ movslq (%rax),%rdx
 add %rdx,%rax
 call *%rax
 ret
+{".cfi_endproc" if frame else ""}
 .size probe{i},.-probe{i}
 .data
 .globl ptr{i},rel{i}
@@ -91,7 +93,7 @@ rel{i}: .long {name} - .
 """)
 
 
-def provider(work, obj, kind, value, padding=0):
+def provider(work, obj, kind, value, padding=0, *, frame=True):
     sym = "target" if kind else f"unused_{obj}"
     section = '.section .text.target,"axG",@progbits,target,comdat' if kind == "group" else ".text"
     assemble(work, obj, f"""
@@ -101,12 +103,12 @@ def provider(work, obj, kind, value, padding=0):
 .local body_{obj}
 body_{obj}:
 {sym}:
-.cfi_startproc
+{".cfi_startproc" if frame else ""}
 .fill {padding},1,0x90
 push ${value}
 pop %rax
 ret
-.cfi_endproc
+{".cfi_endproc" if frame else ""}
 .size {sym},.-{sym}
 """)
 
@@ -244,12 +246,12 @@ def lean_controls(trace):
     damaged_after[2] = row[1]
     reject(damaged_after, "unjustified rejection or damaged output", previous + "\n")
 
-    def changed(args, path, data, reason):
+    def changed(args, path, data, reason, prior=""):
         # Reuse the captured names and argv, including -T and the archive.
         original = path.read_bytes()
         try:
             path.write_bytes(data)
-            reject(args, reason)
+            reject(args, reason, prior)
         finally:
             path.write_bytes(original)
 
@@ -263,6 +265,17 @@ def lean_controls(trace):
         damaged = bytearray(path.read_bytes())
         damaged[offset] ^= 1
         changed(row, path, damaged, reason)
+
+    # The history profile ignores non-allocated stack notes. Only the fresh
+    # reference rejects this request, even on an otherwise justified refusal.
+    for args, prior, reason in ((row, "", "fresh Lean comparison"),
+                                (refused, previous + "\n", "unexpected Lean refusal")):
+        obj = Path(args[3]) / "left.o"
+        damaged = bytearray(obj.read_bytes())
+        elf = Elf(damaged)
+        note = section(elf, ".note.GNU-stack")
+        damaged[elf.shoff + note["idx"] * elf.shentsize + 8] |= 4
+        changed(args, obj, damaged, reason + ": unsupported stack request", prior)
 
     def example(arg):
         return next(line.split() for line in trace.links if arg in line.split()[4:])
@@ -309,6 +322,38 @@ def lean_controls(trace):
     unwind_controls(trace, changed)
     placement_controls(trace, changed)
     print("Lean rejected source, executable, forwarding, argv, script, archive and rejection mutations.", flush=True)
+
+
+def lean_history(trace, directory):
+    directory.mkdir()
+    subprocess.run([*lean_command("LinkReplay"), "--emit-dir", directory], check=True,
+                   text=True, input="\n".join(trace.links) + "\n")
+    count = len(trace.layout) // 2
+    require(len(list(directory.iterdir())) == count, "wrong number of fresh Lean executables")
+    for i in range(count):
+        image = directory / str(i)
+        image.chmod(0o700)
+        expected = (trace.root / str(i) / "expected").read_bytes()
+        run = subprocess.run([image], capture_output=True, timeout=5)
+        require(run.returncode == 0 and run.stdout == expected,
+                f"Lean revision {i}: expected {expected!r}, got {run}")
+    print(f"Executed {count} incremental Lean links identical to fresh links and matching both Bald runs.",
+          flush=True)
+    # Use the same last good request on either side of two consecutive
+    # failures. A complete baseline needs no work. A short or damaged one
+    # must be repaired exactly once, then survive both failures.
+    first = next(i for i, line in enumerate(trace.links) if line.startswith("rejected "))
+    last = trace.links[first - 1]
+    require(trace.links[first + 1].startswith("rejected "), "missing consecutive refusals")
+    history = "\n".join([last, *trace.links[first:first + 2], last]) + "\n"
+    image = (directory / str(first - 1)).read_bytes()
+    for seed, nulls in [(image, 2), (image[:32], 1), (bytes(x ^ 0xff for x in image) + b"old", 1)]:
+        path = directory.parent / "baseline"
+        path.write_bytes(seed)
+        run = subprocess.run([*lean_command("LinkReplay"), "--baseline", path], check=True,
+                             text=True, input=history, stdout=subprocess.PIPE)
+        require(f", {nulls} edits needed none." in run.stdout, f"wrong null edit count: {run.stdout}")
+    print("Lean repaired stale baselines and retained the file across consecutive errors.", flush=True)
 
 
 def thunk_controls(trace, replay):
@@ -377,6 +422,7 @@ class History:
         self.work = work
         (work / "ld.lld").symlink_to(linker)
         self.out = work / "out"
+        self.incremental_layout = True
         self.stats = Counter()
         self.last = None
         entry(work)
@@ -393,6 +439,8 @@ class History:
         command = [self.program(warm), "--no-fork", "--threads=1", "--stats", "-static", "--eh-frame-hdr",
                    "--incremental" if warm else "--no-incremental", "--build-id=none",
                    "-e", "_start", "-o", output, "entry.o", "caller0.o", "caller1.o", *args]
+        if warm and not self.incremental_layout:
+            command.remove("--incremental")
         return subprocess.run(command, env=env, cwd=self.work, capture_output=True, text=True, timeout=30)
 
     def step(self, label, value, args=("left.o", "right.o"), *, routes=(), move=False, **options):
@@ -506,14 +554,14 @@ def winners(h, length):
         old = new
 
 
-def selection(h):
+def selection(h, *, emit=provider):
     w = h.work
     # COMDAT selection follows input order. The unused entry section must
     # disappear and reappear when section collection is changed.
     for a, b, reverse, gc in [(11, 17, False, False), (11, 19, False, False), (23, 19, True, False),
                               (23, 19, True, True), (29, 19, False, True), (29, 31, False, False)]:
-        provider(w, "left", "group", a)
-        provider(w, "right", "group", b)
+        emit(w, "left", "group", a)
+        emit(w, "right", "group", b)
         args = ["left.o", "right.o"]
         if reverse:
             args.reverse()
@@ -525,22 +573,22 @@ def selection(h):
     # unchanged command line, then displace the archive by a direct object.
     for a, b, reverse, direct in [(31, 37, False, False), (41, 37, False, False),
                                   (41, 37, True, False), (41, 43, True, True), (41, 43, True, False)]:
-        provider(w, "left", "strong", a)
-        provider(w, "right", "strong", b)
+        emit(w, "left", "strong", a)
+        emit(w, "right", "strong", b)
         members = ("right.o", "left.o") if reverse else ("left.o", "right.o")
         (w / "lib.a").unlink(missing_ok=True)
         subprocess.run(["ar", "rcsD", "lib.a", *members], cwd=w, check=True)
         args = ["lib.a"]
         if direct:
-            provider(w, "direct", "strong", 53)
+            emit(w, "direct", "strong", 53)
             args.insert(0, "direct.o")
         h.step("archive", 53 if direct else (b if reverse else a), args)
 
 
-def config(h):
+def config(h, *, emit=provider):
     w = h.work
     entry(w, extra=True)
-    provider(w, "left", "strong", 23)
+    emit(w, "left", "strong", 23)
     for script, setting in ((False, 101), (False, 103), (True, 107), (True, 109), (True, 107), (False, 101)):
         args = ["left.o"]
         if script:
@@ -583,7 +631,8 @@ def main():
     cli.add_argument("--linker", type=Path, required=True)
     cli.add_argument("--work-dir", type=Path)
     cli.add_argument("--manifest", type=Path, help="new file for Lean and adjacent snapshot directory")
-    cli.add_argument("--lean", action="store_true", help="run relocation replay and ET_REL negative controls")
+    cli.add_argument("--lean", action="store_true",
+                     help="compare and run fresh Lean links, replay relocations and check mutations")
     cli.add_argument("--triples", action="store_true", help="exercise all ordered triples instead of pairs")
     args = cli.parse_args()
     with tempfile.TemporaryDirectory(dir=args.work_dir) as root:
@@ -602,6 +651,7 @@ def main():
                 print(*trace.links, sep="\n", file=file)
             (trace.root / "layout").write_text("\n".join(trace.layout) + "\n")
         if args.lean:
+            lean_history(trace, Path(root).resolve() / "lean")
             lean_controls(trace)
             replay = Path(__file__).with_name("LinkLayoutReplay.lean")
             thunk_controls(trace, replay)

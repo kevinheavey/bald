@@ -45,7 +45,7 @@ theorem part_names {r : Request} {j : Job} (ok : prepare r = .ok j) :
   obtain ⟨_,_,_,_,parts⟩ := prepared ok
   intro p m
   rcases parts p m with ⟨c,mem,rfl⟩ | ⟨_,_,_,_,_,file,_,_,_,_,_,⟨_,_,raw⟩,_⟩
-  · obtain ⟨_,_,_,_,_,_,_,_,_,_,sym,_,_,raw,slot,_,_,_,_,_,_,_,name⟩ := common_origin ok mem
+  · obtain ⟨_,_,_,_,_,_,_,_,_,_,sym,_,_,raw,slot,_,_,_,_,_,_,name⟩ := common_origin ok mem
     obtain ⟨_,_,_,_,_,_,_,row,_⟩ := raw.symbol slot
     refine ⟨by change 0 ∉ ".bss".toList.map Char.toNat; decide,?_⟩
     intro s label
@@ -57,17 +57,27 @@ theorem part_names {r : Request} {j : Job} (ok : prepare r = .ok j) :
 
 theorem slot_names {r : Request} {j : Job} (ok : prepare r = .ok j) {s : Slot}
     (m : s ∈ slots j) : PartNames s.part :=
-  part_names ok s.part (by rw [← (layout_exact j).1]; exact List.mem_map_of_mem m)
+  part_names ok s.part (slot_part m)
+
+theorem output_name {r : Request} {j : Job} (ok : prepare r = .ok j)
+    {s : Packing.OutputSection} (m : s ∈ outputs j) : 0 ∉ s.placed.group.name := by
+  have first : s.placed.group.first ∈ j.parts := by
+    rw [← (Packing.design j).perm.mem_iff,← output_groups,List.flatMap_map]
+    exact List.mem_flatMap.mpr ⟨s,m,List.mem_cons_self⟩
+  unfold Packing.Group.name
+  cases h : s.placed.group.rename with
+  | none => exact (part_names ok _ first).1
+  | some n => exact s.placed.group.clean n (by simp [h])
 
 theorem label_names {r : Request} {j : Job} (ok : prepare r = .ok j)
     {sym : Symbol} (m : sym ∈ labels j) : 0 ∉ sym.name := by
   rcases List.mem_append.mp m with m | assign
   · rcases List.mem_append.mp m with m | constant
-    · obtain ⟨⟨i,s⟩,slot,label⟩ := List.mem_flatMap.mp m
+    · obtain ⟨s,slot,label⟩ := List.mem_flatMap.mp m
       obtain ⟨raw,mem,eq⟩ := List.mem_filterMap.mp label
       split at eq <;> try contradiction
       cases eq
-      exact (slot_names ok (List.snd_mem_of_mem_indexed slot)).2 _ mem
+      exact (slot_names ok slot).2 _ mem
     obtain ⟨a,mem,eq⟩ := List.mem_filterMap.mp constant
     split at eq <;> try contradiction
     cases eq

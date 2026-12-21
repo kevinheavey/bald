@@ -115,8 +115,16 @@ pub unsafe extern "C" fn snapshot(context: *mut c_void, files: *const File, coun
     }));
     if result.is_err() {
         output.error.extend_from_slice(b"LLVM metadata callback panicked");
-        1
-    } else {
-        0
+        return 1;
     }
+    // The planners index a symbol's group directly; a corrupt symbol table
+    // may name one past the end.
+    let out_of_range = (output.files.iter()).any(|file| {
+        file.symbols.iter().any(|symbol| usize::try_from(symbol.comdat).is_ok_and(|group| group >= file.groups.len()))
+    });
+    if out_of_range {
+        output.error.extend_from_slice(b"LLVM IR symbol table names a comdat group out of range");
+        return 1;
+    }
+    0
 }

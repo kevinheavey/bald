@@ -3,7 +3,7 @@ use bald_fast_relink_plan::input::{Candidate, CandidateKind, FileCheck};
 use bald_fast_relink_plan::{CacheMtimeRepair, FastRelinkMiss};
 use bald_input_cache_format::{CacheEntryRecord, Loaded};
 use bald_input_cache_patch::PatchFile;
-use bald_input_fingerprint::{ProbeHasher, UNKNOWN_CONTENT_HASH, probe_hash};
+use bald_input_fingerprint::{ProbeHasher, UNKNOWN_CONTENT_HASH, probe_hash_in};
 use bald_input_name::{MetadataIdentity, NoteTime};
 use bald_input_patch_bytes::InputBytes;
 use bald_par::ParIteratorExt;
@@ -136,13 +136,14 @@ fn resize_fits(par: &bald_par::Par, candidate: &Candidate<'_, '_>, data: &[u8], 
         || reads.fixed_macho_inputs.is_none_or(|proof| proof.permits(par, candidate.check.cache_path, data))
 }
 
+fn archive_patch(entry: &bald_input_cache_format::EntryView<'_>) -> bool {
+    entry.patch.starts_with(b"BELFA") || entry.patch.starts_with(b"BELFT")
+}
+
 /// Whether the candidate is a loose object: one the cache records, and
 /// not as an archive.
 fn loose(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>) -> bool {
-    let archive = |entry: &bald_input_cache_format::EntryView<'_>| {
-        entry.patch.starts_with(b"BELFA") || entry.patch.starts_with(b"BELFT")
-    };
-    loaded.index.get(candidate.check.cache_path.as_bytes()).is_some_and(|entry| !archive(entry))
+    loaded.index.get(candidate.check.cache_path.as_bytes()).is_some_and(|entry| !archive_patch(entry))
 }
 
 /// The members of an archive whose size is not the one the link recorded
@@ -326,7 +327,7 @@ fn inspect_candidate<P>(
     {
         return Err(FastRelinkMiss::PatchProofFailed);
     }
-    let new_content_hash = hashed.unwrap_or_else(|| candidate_hash(limit, check, &data));
+    let new_content_hash = hashed.unwrap_or_else(|| candidate_hash(par, limit, check, &data));
     record_digest(limit, check, &data, new_content_hash);
     if candidate.kind == CandidateKind::SameSize {
         if data.len() as u64 != check.size {
@@ -344,17 +345,18 @@ fn inspect_candidate<P>(
 }
 
 /// The repair of a rebuilt object that is what it was, if it is.
-fn repaired<P>(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>, stable: bool) -> Option<Inspected<P>> {
+fn repaired(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>, stable: bool) -> Option<CacheMtimeRepair> {
+    let check = candidate.check;
+    // The streaming comparison always refuses archives. Even in a bulk
+    // rename, read these once with their member-aware hash.
+    if candidate.kind != CandidateKind::SameSize
+        || loaded.index.get(check.cache_path.as_bytes()).is_some_and(archive_patch)
+    {
+        return None;
+    }
     let observed = (stable || cfg!(target_os = "macos")).then_some(candidate.observed).flatten();
-    // Not an archive, which is read where it is mapped: reading it here
-    // too told nothing, and was half of what a small Rust patch took.
-    let archive = |entry: &bald_input_cache_format::EntryView<'_>| {
-        entry.patch.starts_with(b"BELFA") || entry.patch.starts_with(b"BELFT")
-    };
-    let object = !loaded.index.get(candidate.check.cache_path.as_bytes()).is_some_and(archive);
-    let same = candidate.kind == CandidateKind::SameSize && object;
-    let time = same.then(|| unchanged(candidate.check, observed))??;
-    Some(Inspected::Repair(cache_repair(loaded, candidate.check, Some(time))))
+    let time = unchanged(check, observed)?;
+    Some(cache_repair(loaded, check, Some(time)))
 }
 
 fn inspect_serial<P: Send>(
@@ -374,7 +376,7 @@ fn inspect_serial<P: Send>(
     // most of such a relink.
     for some in candidates.chunks(32) {
         let repair = |c: &Candidate<'_, '_>| repaired(loaded, c, false);
-        let same: Vec<Option<Inspected<P>>> =
+        let same: Vec<Option<CacheMtimeRepair>> =
             if parallel { par.iter(some).map(repair).collect() } else { some.iter().map(repair).collect() };
         // The others are read and hashed together: each archive's hash
         // spreads only over its own members, and a Rust edit rewrites
@@ -383,11 +385,11 @@ fn inspect_serial<P: Send>(
         let mut read: Vec<Option<Read>> = (0..some.len()).map(|_| None).collect();
         if parallel && unread.len() > 1 {
             let reads: Vec<Option<Read>> = (par.iter(&unread))
-                .map(|&index| {
+                .map_par(|par, &index| {
                     let candidate = &some[index];
                     let observed = cfg!(target_os = "macos").then_some(candidate.observed).flatten();
                     let (data, time) = read_candidate(candidate.check, observed, limit)?;
-                    let hash = candidate_hash(limit, candidate.check, &data);
+                    let hash = candidate_hash(par, limit, candidate.check, &data);
                     Some((data, time, hash))
                 })
                 .collect();
@@ -401,7 +403,7 @@ fn inspect_serial<P: Send>(
                 FAST_RELINK_POLICY.can_patch_within(limit.max_files, candidates.len(), result.patch_files.len());
             let observed = cfg!(target_os = "macos").then_some(candidate.observed).flatten();
             let inspected = match same {
-                Some(same) => same,
+                Some(same) => Inspected::Repair(same),
                 None => inspect_candidate(
                     par,
                     loaded,
@@ -450,7 +452,7 @@ fn inspect_batch<P: Send>(
     let prefix = if eligible { candidates.len().min(8) } else { 0 };
     let inspect = |par: &bald_par::Par, candidate: &Candidate<'_, '_>, reads| {
         if let Some(same) = repaired(loaded, candidate, stable_reads) {
-            return Ok(same);
+            return Ok(Inspected::Repair(same));
         }
         inspect_candidate(
             par,
@@ -519,16 +521,14 @@ fn inspect_bulk_rename<P: Send>(
         // read through its thread's storage: mapping each of a Rust
         // build's renamed units had every thread wait for the address
         // space, 6 ms of a 35 ms ripgrep patch.
-        if candidate.kind == CandidateKind::SameSize
-            && let Some(time) = unchanged(check, candidate.observed)
-        {
-            return Some(RenameProbe::Repair(cache_repair(loaded, check, Some(time))));
+        if let Some(repair) = repaired(loaded, candidate, true) {
+            return Some(RenameProbe::Repair(repair));
         }
         let (data, verified_time) = read_candidate(check, candidate.observed, limit)?;
         if !resize_fits(par, candidate, &data, limit) {
             return None;
         }
-        let content_hash = candidate_hash(limit, check, &data);
+        let content_hash = candidate_hash(par, limit, check, &data);
         record_digest(limit, check, &data, content_hash);
         if candidate.kind == CandidateKind::SameSize && data.len() as u64 == check.size && content_hash == check.chash {
             Some(RenameProbe::Repair(cache_repair(loaded, check, verified_time)))
@@ -573,7 +573,7 @@ fn inspect_bulk_rename<P: Send>(
 // An ELF re-placement can follow a null or in-place probe of the same
 // rebuilt archive. The second proof opens it again. Only an identical
 // generation can carry the digest and its member offsets to the new view.
-fn candidate_hash(reads: Reads<'_>, check: &FileCheck<'_>, data: &InputBytes) -> u64 {
+fn candidate_hash(par: &bald_par::Par, reads: Reads<'_>, check: &FileCheck<'_>, data: &InputBytes) -> u64 {
     if !reads.requires_patch_entry
         && reads.rebuilt_limit.is_some()
         && data.starts_with(b"!<arch>\n")
@@ -586,7 +586,7 @@ fn candidate_hash(reads: Reads<'_>, check: &FileCheck<'_>, data: &InputBytes) ->
         }
         return hash;
     }
-    probe_hash(data)
+    probe_hash_in(par, data)
 }
 
 fn record_digest(reads: Reads<'_>, check: &FileCheck<'_>, data: &InputBytes, hash: u64) {

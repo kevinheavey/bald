@@ -108,7 +108,7 @@ fn parallel_fragment_index_matches_serial() {
     // fragments of varied lengths and some gaps between them.
     let mut frags = Vec::new();
     let mut at = 0u32;
-    for i in 0..120_000u32 {
+    for i in 0..160_000u32 {
         let len = 1 + (i * 7919) % 61;
         frags.push(MergeFrag { in_off: at, out_off: i.wrapping_mul(5), len, owned: true, shard: 0 });
         at += len + if i % 11 == 0 { 9 } else { 0 };

@@ -53,6 +53,8 @@ pub struct Imports<'a> {
     pub tag_imports: Vec<(bald_wasm_object::object::Import<'a>, u32)>,
     pub values: bald_wasm_values::values::SymbolValues,
     pub weak_functions: Vec<Stub>,
+    /// Missing functions that share another's stub, with its position.
+    pub stub_aliases: Vec<(&'a str, u32)>,
 }
 pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     let ImportsInputs {
@@ -471,7 +473,11 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                         || stubs.contains_key(external)
                         || explicit_name,
                 );
+                // A function a shared library on the command line defines
+                // is imported, as in wasm-ld, even when only its address
+                // (a GOT.func entry) is used.
                 if opts.pic()
+                    && shared.is_none()
                     && !called_directly().contains(r)
                     && !traits(0, s)
                     && !traits(1, s)
@@ -910,8 +916,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         };
         values.insert(r, u64::from(global_imports.len() as u32 + index));
     }
-    let weak_functions = if weak_functions.is_empty() {
-        Vec::new()
+    let bald_wasm_stubs::Stubs { stubs: weak_functions, aliases: stub_aliases } = if weak_functions.is_empty() {
+        bald_wasm_stubs::Stubs { stubs: Vec::new(), aliases: Vec::new() }
     } else {
         let initializers =
             !live_globals.is_empty() || objects.iter().zip(active).any(|(o, a)| *a && o.runtime_element_segments);
@@ -945,7 +951,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     if imports.len() > 1
         && (imports.len() != imports_before_weak || objects.iter().any(|object| !object.symbol_ranks.is_empty()))
         && let Some(map) =
-            bald_wasm_import_names::function_order::reorder(opts, objects, active, &import_names, &mut imports)
+            bald_wasm_import_names::function_order::reorder(opts, objects, active, &import_names, &mut imports, &symbols)
     {
         for &r in &symbols {
             if objects[r.0].symbols[r.1].kind == 0
@@ -983,5 +989,6 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         tag_imports,
         values,
         weak_functions,
+        stub_aliases,
     })
 }

@@ -1,9 +1,10 @@
 import LinkLocalRead
+import LinkNativeSections
 import LinkBatchLookup
 
 /-! Reconstruct the local inputs from the ELF symbol table and the
-reference layout. Each contribution has its own output section. The
-file under consideration occupies position zero in the temporary view. -/
+packed section map. Each file occupies position zero in its temporary
+view. Section indices are shared across files. -/
 open Aeneas Aeneas.Std Result Relr.Extracted.Reader
 open Locals Locals.bald_input_types Locals.bald_layout_placement
 open Locals.bald_layout_merge_types
@@ -37,15 +38,22 @@ private def tabulate {α} (f : FileInfo) (g : Nat → α) : Slice α :=
     simp only [List.length_map,List.length_range]
     exact Nat.le_trans (Nat.min_le_left ..) (by scalar_tac))
 
-private def placement (i : Nat) : Placement := ⟨~~~ (scalar i : Std.U32),0#u64⟩
+private def placement (t : Native.SectionMap) (idx i : Nat) : Locals.bald_layout_placement.Placement :=
+  let e := t.entry idx i
+  ⟨Native.encode e.output,scalar e.offset⟩
 
-private def output (l : Layout) (idx i : Nat) : OutputSection :=
-  { empty.output with addr := scalar (atId l (idx * 65536 + i)).address }
+private def output (addr : Nat) : OutputSection :=
+  { empty.output with addr := scalar addr }
 
-def layoutFor (l : Layout) (idx : Nat) (f : FileInfo) : LocalLayout :=
+private def sections (t : Native.SectionMap) (l : Layout) (idx : Nat) (f : FileInfo) : Slice OutputSection :=
+  .from ((t.addresses l idx (count f)).map output) (by
+    rw [List.length_map]
+    exact (Native.width t l idx (Nat.min_le_left ..)).trans (by scalar_tac))
+
+def layoutFor (t : Native.SectionMap) (l : Layout) (idx : Nat) (f : FileInfo) : LocalLayout :=
   { empty.layout with
-    placements := ⟨1,.cons (tabulate f placement) .nil,by scalar_tac⟩
-    outsecs := tabulate f (output l idx) }
+    placements := ⟨1,.cons (tabulate f (placement t idx)) .nil,by scalar_tac⟩
+    outsecs := sections t l idx f }
 
 variable {idx i : Nat} {f : FileInfo} {b : ByteArray} {l : Layout}
 
@@ -58,20 +66,19 @@ private theorem atPos {α} (g : Nat → α) (valid : i < count f) :
     (tabulate f g).val[i]? = some (g i) := by
   simp [tabulate, valid]
 
-theorem placed (inside : i < f.sections.size) (lim : f.sections.size < 0xff00)
+theorem placed {t : Native.SectionMap} (map : t.Valid l)
+    (inside : i < f.sections.size) (lim : f.sections.size < 0xff00)
     (small : (atId l (idx*65536 + i)).address < 2^64) :
-    Placed (layoutFor l idx f) 0#usize i (atId l (idx*65536 + i)).address := by
+    Placed (layoutFor t l idx f) 0#usize i (atId l (idx*65536 + i)).address := by
   have valid : i < count f := Nat.lt_min.mpr ⟨Nat.lt_trans inside lim,inside⟩
-  have fits : (scalar i : Std.U32).val = i :=
-    (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt (by change i < 2^32; omega))
-  refine ⟨tabulate f placement,placement i,output l idx i,rfl,atPos placement valid,?_,?_,?_⟩
-  · change 2 < (~~~ (BitVec.ofNat 32 i)).toNat
-    change (BitVec.ofNat 32 i).toNat = i at fits
-    rw [BitVec.toNat_not, fits]
-    omega
-  · change (tabulate f (output l idx)).val[(~~~ (~~~ (BitVec.ofNat 32 i))).toNat]? = _
-    change (BitVec.ofNat 32 i).toNat = i at fits
-    rw [BitVec.not_not, fits, atPos _ valid]
-  · simp [output,placement,Batch.scalar64 small]
+  obtain ⟨addr,read,total⟩ := Native.lookup map idx valid
+  have bound := (List.getElem?_eq_some_iff.mp read).choose
+  obtain ⟨live,decoded⟩ := Native.encode_ok (Nat.lt_of_lt_of_le bound (Native.width _ _ _ (Nat.min_le_left ..)))
+  refine ⟨_,placement t idx i,output addr,rfl,atPos (placement t idx) valid,live,?_,?_⟩
+  · change (sections t l idx f).val[(~~~ (Native.encode (t.entry idx i).output)).val]? = _
+    rw [decoded]
+    simp [sections,read]
+  · have fit : (t.entry idx i).offset < 2^64 := by omega
+    simp [output,placement,Batch.scalar64 fit,Batch.scalar64 (show addr < 2^64 by omega),total]
 
 end LinkReference.LocalValue

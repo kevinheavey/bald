@@ -10,10 +10,11 @@ use bald_elf_abi::labels::assembler_local;
 use bald_elf_types::{SHN_ABS, STT_FILE, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_SECTION, STT_TLS, plain_binding};
 use bald_input_storage::LinkStorage;
 use bald_input_types::symbol_flags::{DISCARDED, MERGE, SMALL_ADDRESS_LIMIT, TLS, WIDE_ADDRESS};
-use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, SectionId, SymbolId, SymbolValue};
+use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SectionId, SymbolId, SymbolValue};
 use bald_layout_assign_state::PreparedLayout;
 use bald_layout_assign_symbols::prep::GlobalPrep;
 use bald_layout_assign_symbols::section_sym_value;
+use bald_layout_local_value::{eager, ordinary_address};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, symbol_section};
 use bald_parallel_write::{prefetch_ahead, prefetch_read};
 use bald_resolve_types::Resolution;
@@ -178,7 +179,7 @@ fn global_merge_sections<'link>(context: &FileSymbolContext<'_, 'link, '_>, resu
             let section = object.sym_real_section(reference.sym.index())?;
             (symbol.sym_type() == STT_SECTION
                 && context.layout.sections.placements[reference.file.index()][section.index()].out_sec == MERGE_SEC)
-                .then_some(bald_input_types::GlobalId::from_usize_unchecked(index))
+                .then_some(GlobalId::from_usize_unchecked(index))
         })
         .collect();
     for (file, symbols) in result.iter_mut().enumerate() {
@@ -306,11 +307,6 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
         object.sym_real_section(index).and_then(|section_index| {
             placements[file_index].get(section_index.index()).map(|placement| (section_index, placement))
         });
-    let flags =
-        (u8::from(symbol_type == STT_SECTION && placed.is_some_and(|(_, placement)| placement.out_sec == MERGE_SEC))
-            * MERGE)
-            | (u8::from(placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED)) * DISCARDED)
-            | (u8::from(symbol_type == STT_TLS && !undefined) * TLS);
     // A label in a rebuilt `.eh_frame` (crtend's `__FRAME_END__`) keeps its
     // place there, as GNU ld and lld list it; one in a dropped record goes.
     let eh_label =
@@ -330,11 +326,9 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
     if !undefined && !dropped && eh_label.is_none() {
         let value = if !CURSOR
             && !context.deletions.moves_symbols()
-            && !symbol.is_abs()
-            && let Some((_, placement)) = placed
-            && placement.out_sec.output_section().is_some()
+            && let Some(address) = ordinary_address(outsecs, placed, symbol.is_abs(), symbol.st_value)
         {
-            outsecs[placement.out_sec.output_index()].addr.wrapping_add(placement.offset).wrapping_add(symbol.st_value)
+            address
         } else if CURSOR
             && !symbol.is_abs()
             && let Some((section, placement)) = placed
@@ -400,7 +394,8 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
             || value_slot.resolved_value()
                 == bald_layout_local_value::value(context.local_layout(), file_index, object, index)
     );
-    *merge_slot = flags | (u8::from(WIDE && value_slot.resolved_value() >= SMALL_ADDRESS_LIMIT) * WIDE_ADDRESS);
+    *merge_slot =
+        eager::flags::<WIDE>(symbol_type, undefined, placed.map(|(_, placement)| placement.out_sec), value_slot);
     // A dropped local stays only in a non-alloc section LLD's --strip-debug removed.
     let stripped_debug = |(section, placement): (bald_input_types::SectionId, &Placement)| {
         placement.out_sec == DROPPED
@@ -567,67 +562,39 @@ fn build_object_symbols_inner<
         }
     }
 
-    // Tiny objects often have only the undefined null local. Its zero value
-    // and flags never produce a local output record.
-    let no_locals = local_capacity == 1 && object.symbols[0].is_undef();
-    // Common compiler objects add only an absolute FILE local. Use its
-    // existing visitor so retain/discard modes and origin indices stay exact.
-    let file_local = local_capacity == 2
-        && object.symbols[0].is_undef()
-        && object.symbols[1].sym_type() == STT_FILE
-        && object.symbols[1].is_abs();
-    if (no_locals || file_local)
-        && object.symbols.len() - local_capacity == 1
-        && !matches!(object.symbols[local_capacity].sym_type(), STT_TLS | STT_SECTION)
-    {
-        let id = context.resolution.file_globals[file_index][0];
-        let global = &context.resolution.globals[id.index()];
-        let value = context.resolution.values.get(id);
-        // Nonzero ordinary globals take none of the merge/TLS/discard flags.
-        if global.value(value).is_some_and(|value| value != 0) && !(MIXED_TLS && tls_definition(context, global)) {
-            let mut file_value = SymbolValue::ZERO;
-            let mut flag = 0;
-            let record = file_local
-                .then(|| {
-                    visit_local::<CURSOR, IFUNCS, WIDE>(
-                        context,
-                        file_index,
-                        (object, value_mask),
-                        1,
-                        (&mut file_value, &mut flag),
-                        &mut None,
-                        &anchors,
-                    )
-                })
-                .flatten();
-            let (values, records) = context.storage.with_arena(|arena| match record {
-                Some(record) => {
-                    // This is the NULL + FILE + global shape. Pack the value
-                    // table and its FILE record into one retained allocation.
-                    let packed = arena.slice(1, ([SymbolValue::ZERO, file_value, value], record));
-                    (&packed[0].0[..], std::slice::from_ref(&packed[0].1))
-                }
-                None => {
-                    let values = arena.slice(object.symbols.len(), SymbolValue::ZERO);
-                    if file_local {
-                        values[1] = file_value;
-                    }
-                    values[local_capacity] = value;
-                    (&*values, &[] as &[(Sym, &'link [u8])])
-                }
-            });
-            return FileSymbols {
-                values,
-                symbol_flags: match (file_local, WIDE && value.resolved_value() >= SMALL_ADDRESS_LIMIT) {
-                    (true, true) => &[0, 0, WIDE_ADDRESS],
-                    (true, false) => &[0, 0, 0],
-                    (false, true) => &[0, WIDE_ADDRESS],
-                    (false, false) => &[0, 0],
-                },
-                local_symbols: records,
-                local_indices: if context.prep.record_origins && record.is_some() { &[1] } else { &[] },
-            };
-        }
+    if let Some((file_local, value)) = single_global::<MIXED_TLS>(context, (file_index, object), local_capacity) {
+        let mut file_value = SymbolValue::ZERO;
+        let mut flag = 0;
+        let record = file_local
+            .then(|| {
+                visit_local::<CURSOR, IFUNCS, WIDE>(
+                    context,
+                    file_index,
+                    (object, value_mask),
+                    1,
+                    (&mut file_value, &mut flag),
+                    &mut None,
+                    &anchors,
+                )
+            })
+            .flatten();
+        let slots = eager::single_values(file_local, file_value, value);
+        let empty: &[(Sym, &'link [u8])] = &[];
+        let (values, records) = context.storage.with_arena(|arena| match (slots, record) {
+            (eager::SingleValues::WithFile(values), Some(record)) => {
+                // Retain the FILE record in the same allocation as its values.
+                let packed = arena.slice(1, (values, record));
+                (&packed[0].0[..], std::slice::from_ref(&packed[0].1))
+            }
+            (eager::SingleValues::WithFile(values), None) => (&*arena.copy_slice(&values), empty),
+            (eager::SingleValues::Bare(values), _) => (&*arena.copy_slice(&values), empty),
+        });
+        return FileSymbols {
+            values,
+            symbol_flags: eager::single_flags::<WIDE>(file_local, &file_value, &value),
+            local_symbols: records,
+            local_indices: if context.prep.record_origins && record.is_some() { &[1] } else { &[] },
+        };
     }
     // RISC-V and LoongArch assemblers retain many temporary labels (`.L`,
     // `L0^A`) that need values but never output symbol records, so start
@@ -730,18 +697,18 @@ fn build_object_symbols_inner<
         // The ELF symbol table is already partitioned at first_global.
         // Keep locals and globals in separate hot loops.
         (0..LOCAL_AHEAD).for_each(prefetch);
-        for index in 0..local_capacity {
+        let visit = |index, value: &mut SymbolValue, flag: &mut u8| {
             prefetch(index + LOCAL_AHEAD);
             let Some(record) = visit_local::<CURSOR, IFUNCS, WIDE>(
                 context,
                 file_index,
                 (object, value_mask),
                 index,
-                (&mut values[index], &mut symbol_flags[index]),
+                (value, flag),
                 &mut ordinary_section,
                 &anchors,
             ) else {
-                continue;
+                return;
             };
             if local_count == local_symbols.len() {
                 // This is needed only once: the exact remaining-name upper
@@ -782,10 +749,10 @@ fn build_object_symbols_inner<
                 local_indices[local_count] = index as u32;
             }
             local_count += 1;
-        }
+        };
+        eager::assign(local_capacity, values, symbol_flags, visit);
     }
-    // Each global's resolved value is a scattered read of the resolution
-    // table; fetch a few ahead so the misses overlap.
+    // Overlap scattered resolution reads by fetching a few globals ahead.
     const AHEAD: usize = 16;
     let file_globals = &context.resolution.file_globals[file_index];
     let dead = &context.resolution.gc_dead_globals;
@@ -801,29 +768,13 @@ fn build_object_symbols_inner<
             }
         }
     };
-    for offset in 0..AHEAD {
-        prefetch_global(offset);
+    (0..AHEAD).for_each(prefetch_global);
+    if !lazy {
+        let prefetch = |offset| prefetch_global(offset + AHEAD);
+        let file = (file_index, object);
+        assign_globals::<WIDE, MIXED_TLS>(context, file, local_capacity, values, symbol_flags, prefetch);
     }
-    for (global_offset, symbol) in object.symbols[local_capacity..].iter().enumerate().filter(|_| !lazy) {
-        prefetch_global(global_offset + AHEAD);
-        let index = local_capacity + global_offset;
-        let symbol_type = symbol.sym_type();
-        let placed = if symbol_type == STT_SECTION {
-            object.sym_real_section(index).and_then(|section_index| {
-                placements[file_index].get(section_index.index()).map(|placement| (section_index, placement))
-            })
-        } else {
-            None
-        };
-        let global_index = file_globals[global_offset];
-        let merge = symbol_type == STT_SECTION && placed.is_some_and(|(_, placement)| placement.out_sec == MERGE_SEC);
-        let (value, flags) =
-            global_slot::<WIDE, MIXED_TLS>(context, (file_index, object), index, global_index, (symbol_type, merge));
-        values[index] = value;
-        symbol_flags[index] = flags;
-    }
-    // SAFETY: each slot below local_count was initialized exactly
-    // once; the MaybeUninit suffix is never exposed.
+    // SAFETY: only the initialized prefix below local_count is exposed.
     let mut local_symbols = unsafe { local_symbols[..local_count.min(local_symbols.len())].assume_init_ref() };
     let mut indices: &'link [u32] = if context.prep.record_origins { &local_indices[..local_count] } else { &[] };
     if !context.prep.lld
@@ -846,15 +797,78 @@ fn build_object_symbols_inner<
     FileSymbols { values, symbol_flags, local_symbols, local_indices: indices }
 }
 
-/// The value and flag byte a file's global symbol `index` reads when it
-/// resolves to `global_index` (`build_object_symbols` fills the globals
-/// with these); `merge` is a section symbol placed in a merged section.
+/// A null local, optionally one FILE local, and one ordinary nonzero global.
+#[inline(always)]
+fn single_global<const MIXED_TLS: bool>(
+    context: &FileSymbolContext<'_, '_, '_>,
+    (file_index, object): (usize, FileRef<'_>),
+    local_capacity: usize,
+) -> Option<(bool, SymbolValue)> {
+    let no_locals = local_capacity == 1 && object.symbols[0].is_undef();
+    // The optional FILE local still needs visit_local for records and origin indices.
+    let file_local = local_capacity == 2
+        && object.symbols[0].is_undef()
+        && object.symbols[1].sym_type() == STT_FILE
+        && object.symbols[1].is_abs();
+    if (no_locals || file_local)
+        && object.symbols.len() - local_capacity == 1
+        && !matches!(object.symbols[local_capacity].sym_type(), STT_TLS | STT_SECTION)
+    {
+        let id = context.resolution.file_globals[file_index][0];
+        let global = &context.resolution.globals[id.index()];
+        let value = context.resolution.values.get(id);
+        // Nonzero ordinary globals take none of the merge/TLS/discard flags.
+        if global.value(value).is_some_and(|value| value != 0) && !(MIXED_TLS && tls_definition(context, global)) {
+            return Some((file_local, value));
+        }
+    }
+    None
+}
+
+/// Fill the global suffix of both tables without disturbing the locals.
+#[inline(always)]
+fn assign_globals<const WIDE: bool, const MIXED_TLS: bool>(
+    context: &FileSymbolContext<'_, '_, '_>,
+    (file, obj): (usize, FileRef<'_>),
+    first: usize,
+    values: &mut [SymbolValue],
+    flags: &mut [u8],
+    prefetch: impl Fn(usize),
+) {
+    let ids: &[GlobalId] = context.resolution.file_globals[file];
+    fill_globals(obj.symbols, first, values, flags, move |offset, index, ty| {
+        prefetch(offset);
+        let merge = ty == STT_SECTION
+            && obj.sym_real_section(index).is_some_and(|sec| {
+                context.layout.sections.placements[file].get(sec.index()).is_some_and(|p| p.out_sec == MERGE_SEC)
+            });
+        global_slot::<WIDE, MIXED_TLS>(context, (file, obj), index, ids[offset], (ty, merge))
+    });
+}
+
+#[inline(always)]
+fn fill_globals(
+    symbols: &[Sym],
+    first: usize,
+    values: &mut [SymbolValue],
+    flags: &mut [u8],
+    slot: impl Fn(usize, usize, u8) -> (SymbolValue, u8),
+) {
+    for (offset, symbol) in symbols[first..].iter().enumerate() {
+        let index = first + offset;
+        let (value, flag) = slot(offset, index, symbol.sym_type());
+        values[index] = value;
+        flags[index] = flag;
+    }
+}
+
+/// Value and flags for a global reference. Only section symbols in merged sections set `merge`.
 #[inline(always)]
 pub fn global_slot<const WIDE: bool, const MIXED_TLS: bool>(
     context: &FileSymbolContext<'_, '_, '_>,
     (file_index, object): (usize, FileRef<'_>),
     index: usize,
-    global_index: bald_input_types::GlobalId,
+    global_index: GlobalId,
     (symbol_type, merge): (u8, bool),
 ) -> (SymbolValue, u8) {
     let dead = &context.resolution.gc_dead_globals;
@@ -909,12 +923,9 @@ pub fn global_slot<const WIDE: bool, const MIXED_TLS: bool>(
     )
 }
 
-/// Whether `global` is bound to an STT_TLS definition. LLD links an untyped
-/// reference (`extern int errno;`) to one and resolves it as a typed one,
-/// to the variable's offset in the TLS segment; GNU ld refuses the link.
-/// Only the `MIXED_TLS` instantiations call it: ordinary links have no
-/// global with mixed TLS bindings
-/// ([`bald_resolve_types::Resolution::mixed_tls`]).
+/// LLD resolves untyped references to TLS definitions to the offset
+/// within the TLS segment. GNU ld refuses the link. Only `MIXED_TLS`
+/// instantiations need this test (see [`bald_resolve_types::Resolution::mixed_tls`]).
 #[inline]
 fn tls_definition(context: &FileSymbolContext<'_, '_, '_>, global: &bald_resolve_types::Global<'_>) -> bool {
     use bald_resolve_types::{Definition, TLS_COMMON, TLS_REFERENCE};

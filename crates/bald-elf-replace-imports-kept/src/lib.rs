@@ -296,6 +296,14 @@ pub fn settle(
     // The unchanged objects that name each global name, by its key.
     let naming = std::cell::OnceCell::new();
     let name_key = key;
+    // Reach memoizes negative answers along the chain. An incomplete
+    // search must invalidate the whole decision before any name is dropped,
+    // including decisions that reuse such an answer through `harmless`.
+    let incomplete = std::cell::Cell::new(false);
+    let unknown = || {
+        incomplete.set(true);
+        false
+    };
     let rescued = |owner: u32, section: usize| {
         let keyed = keyed.get_or_init(|| {
             let orders = orders.get_or_init(|| bald_elf_replace_old::orders(par, shelf.loaded));
@@ -307,7 +315,7 @@ pub fn settle(
             keyed.extend(records.values().map(|record| (record.owner, record.key.clone())));
             keyed
         });
-        let (Some(key), Some(reach)) = (keyed.get(&owner), reach) else { return false };
+        let (Some(key), Some(reach)) = (keyed.get(&owner), reach) else { return unknown() };
         let mut facts = facts.borrow_mut();
         // The unchanged objects that name each global name, read once a walk needs them.
         let naming = || {
@@ -342,6 +350,7 @@ pub fn settle(
             |owner, at| reach.holds(owner, at, &changed),
             |owner, at| seen.insert((owner, at)),
         )
+        .unwrap_or_else(|_| unknown())
     };
     let held = |key: &str, section: usize| {
         let owner = *owners.borrow_mut().entry(key.to_owned()).or_insert_with(|| recorded(key));
@@ -349,13 +358,17 @@ pub fn settle(
         // have, on no chain it noted, or one whose sections the record
         // names by no owner: a chain through it holds for no one.)
         let changed = |other: u32| moved.contains(&other);
-        reach.is_some_and(|reach| reach.holds_rescued(owner, section, (&changed, &rescued), &mut noted.borrow_mut()))
+        let Some(reach) = reach.filter(|_| owner != u32::MAX) else { return unknown() };
+        reach.holds_rescued(owner, section, (&changed, &rescued), &mut noted.borrow_mut())
     };
     let users = (&skip, &keys, &held as &bald_elf_replace_inputs_tables::Kept<'_>);
     let live = shelf.live_users(par, &asked, users).ok_or("the sections that still use a name are not told")?;
     // A full link drops what defines the others, and what only that keeps.
     let unused = defined.into_iter().filter(|name| !live.contains(name)).collect();
     let mut relay = bald_elf_replace_drops::harmless(par, image, shelf, unused, (&bound, used), users)?;
+    if incomplete.get() {
+        return Err("could not finish tracing the callers of a section".into());
+    }
     relay.1.extend(own_defined.into_iter().filter(|name| !live.contains(name)));
     let lost: Vec<Vec<u8>> = unsure.into_iter().filter(|name| !either(&|name| live.contains(name), name)).collect();
     lost.iter().try_for_each(stays)?;

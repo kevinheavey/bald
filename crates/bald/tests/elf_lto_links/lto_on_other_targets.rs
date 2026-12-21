@@ -166,3 +166,51 @@ fn gnu_gcc_lto_common_overridden_by_an_initialized_library_definition_links_on_a
         .checked_output();
     assert_eq!(String::from_utf8_lossy(&run.stdout), "547\n", "{}", String::from_utf8_lossy(&run.stderr));
 }
+
+/// A big-endian GCC LTO object named on the command line reaches GCC's
+/// plugin in its own byte order. Small objects are read into the link's
+/// arena and byte-swapped there. With an archive in the link the plugin
+/// is given those bytes rather than the file, and handing `lto1` the
+/// little-endian image failed with "ELF object format mismatch"
+/// (s390x-linux-gnu-gcc 13, slim objects and a fat archive member). With
+/// `-fno-use-linker-plugin` the fat member links from its machine code.
+/// Both programs print `42` under qemu-s390x, as GNU ld 2.44's do.
+#[test]
+fn gnu_gcc_lto_objects_on_big_endian_s390x_reach_the_plugin_unswapped() {
+    let gcc = "s390x-linux-gnu-gcc";
+    let sysroot = PathBuf::from("/usr/s390x-linux-gnu");
+    let qemu = ["qemu-s390x-static", "qemu-s390x"]
+        .into_iter()
+        .find(|qemu| Command::new(qemu).arg("--version").output().is_ok_and(|o| o.status.success()));
+    let lto1 = Command::new(gcc).arg("-print-prog-name=lto1").output().ok();
+    let (Some(qemu), Some(lto1)) = (qemu, lto1) else {
+        eprintln!("skipping: s390x-linux-gnu-gcc or qemu-s390x not found");
+        return;
+    };
+    if !PathBuf::from(String::from_utf8_lossy(&lto1.stdout).trim()).is_file()
+        || !sysroot.join("lib/libc.so.6").is_file()
+    {
+        eprintln!("skipping: no s390x lto1 or glibc sysroot");
+        return;
+    }
+    let case = Case::new();
+    case.dir.write("f.c", "int f(int x) { return x * 2; }\n");
+    case.dir.write("g.c", "int g(int x) { return x + 2; }\n");
+    case.dir.write(
+        "m.c",
+        "#include <stdio.h>\nint f(int); int g(int);\nint main(void) { printf(\"%d\\n\", g(f(20))); return 0; }\n",
+    );
+    let gcc_run = |args: &[&str]| {
+        uncached_in(gcc, &case.dir).arg(format!("-B{}/", case.dir.display())).args(args).checked_output();
+    };
+    gcc_run(&["-O2", "-flto", "-c", "m.c", "f.c"]);
+    gcc_run(&["-O2", "-flto", "-ffat-lto-objects", "-c", "g.c"]);
+    uncached_in("s390x-linux-gnu-ar", &case.dir).args(["rcs", "libg.a", "g.o"]).checked_output();
+    gcc_run(&["-O2", "-flto", "m.o", "f.o", "libg.a", "-o", "prog"]);
+    gcc_run(&["-O2", "-c", "m.c", "f.c"]);
+    gcc_run(&["-O2", "-fno-use-linker-plugin", "m.o", "f.o", "libg.a", "-o", "native"]);
+    for program in ["prog", "native"] {
+        let run = Command::new(qemu).arg("-L").arg(&sysroot).arg(case.dir.join(program)).checked_output();
+        assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n", "{program}: {}", String::from_utf8_lossy(&run.stderr));
+    }
+}

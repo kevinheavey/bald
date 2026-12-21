@@ -79,11 +79,77 @@ impl<'notes, 'link, const LIMIT: usize> HashMemo<'notes, 'link, LIMIT> {
     }
 }
 
+/// A cache refresh just hashed the members of rebuilt archives to find
+/// compatible patch records. Share those reads with the archive notes.
+pub fn archive_digests(mut members: Vec<(&[u8], u64)>) -> impl Fn(&Note<'_>) -> u64 + Sync + '_ {
+    let key = |s: &[u8]| (s.as_ptr() as usize, s.len());
+    members.sort_unstable_by_key(|(s, _)| key(s));
+    move |note| {
+        if members.is_empty()
+            || note.racy
+            || note.size != note.data.len() as u64
+            || bald_input_fingerprint::macho_sans_debug()
+        {
+            return probe_hash(note.data);
+        }
+        let lookup = |bytes: &[u8]| {
+            let at = members.binary_search_by_key(&key(bytes), |(s, _)| key(s)).ok()?;
+            Some(members[at].1)
+        };
+        bald_input_fingerprint::probe_hash_with_members(note.data, &lookup)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::HashMemo;
     use bald_input_name::NoteTime;
     use bald_input_note::Note;
+
+    #[test]
+    fn archive_refresh_reuses_only_exact_physical_members() {
+        use bald_input_fingerprint::{archive, probe_hash};
+        let n = archive::LEAST;
+        let mut bytes = b"!<arch>\n".to_vec();
+        let body = |a: &mut Vec<u8>, size: usize| {
+            let at = a.len();
+            a.resize(at + 60, b' ');
+            a[at + 48..at + 58].copy_from_slice(format!("{size:<10}").as_bytes());
+            a[at + 58..].copy_from_slice(b"\x60\n");
+            let start = a.len();
+            a.resize(start + size, 0x75);
+            if size % 2 == 1 {
+                a.push(b'\n');
+            }
+            start..start + size
+        };
+        let left = body(&mut bytes, n - 39);
+        let right = body(&mut bytes, 137);
+        let note = Note {
+            path: "input.a".into(),
+            data: &bytes,
+            size: bytes.len() as u64,
+            time: NoteTime { mtime_ns: 8, stamp: 10 },
+            stable: true,
+            racy: false,
+            content_hash: Default::default(),
+        };
+        let other = bytes.clone();
+        let digest = probe_hash(&bytes);
+        let a = &bytes[left];
+        let b = &bytes[right];
+        let check =
+            super::archive_digests(vec![(a, probe_hash(a)), (&b[4..], 1), (&b[..b.len() - 1], 2), (&other[68..], 3)]);
+        assert_eq!(check(&note), digest);
+        let members = archive::members(&bytes, digest).unwrap();
+        assert_eq!(members.len(), 2);
+        assert_eq!(members[1].2, probe_hash(b));
+        let reject = super::archive_digests(vec![(a, 7), (b, 4)]);
+        assert_eq!(reject(&Note { racy: true, ..note.clone() }), digest);
+        assert_eq!(reject(&Note { size: 3, ..note.clone() }), digest);
+        assert_eq!(reject(&Note { data: &other, ..note }), digest);
+    }
+
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[test]
     fn borrowed_deferred_digests_cannot_publish_after_the_source_moves() {

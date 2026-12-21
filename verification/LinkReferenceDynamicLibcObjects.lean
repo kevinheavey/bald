@@ -1,0 +1,105 @@
+import LinkReferenceDynamicExceptionObjects
+
+/-! A glibc process can use the ordinary multi-object linker. Add the
+entry stub before any input code, reserve its import, and give the
+entire result to the same startup and application binding checks. -/
+namespace LinkReference.Dynamic.Libc
+open Relr.Elf Relr.Elf.Objects
+
+def cStartup : Batch.Startup :=
+  { name := "main", space := (stub 0).length, fixed := [start], functions, tls := true }
+
+def withStub (loader : Name) (x : Batch.Input) (now : Bool)
+    (runpath : Option Name) (output : OutputOptions) : Except String (Job × Nat) := do
+  need (x.files.all fun f => (Batch.globals f).all fun s =>
+    s.name != ascii "_start" && s.name != start.name) "reserved startup definition"
+  let some (_,offset) := x.job.startup | throw "missing startup"
+  need (x.job.exports.head?.any (fun e => e.kind == 2 && e.name == ascii "main" &&
+    e.value == offset) && offset ≥ cStartup.space) "invalid main function"
+  let pieces := x.job.pieces.map fun p =>
+    if p.label == ".text" then {p with content := stub offset ++ p.content.drop cStartup.space}
+    else p
+  return ({x.job with
+            pieces, now, runpath, output, startup := some (loader,0),
+            calls := call :: x.job.calls},offset)
+
+/-- Select the language-specific inputs once, before choosing an
+ordinary or TLS-aware placement for the resulting program. -/
+structure Program where
+  files : List Batch.ObjectFile
+  exceptions : List Exceptions.Input
+  classes : List Rtti.Node
+  startup : Batch.Startup
+
+def program (objects : List ByteArray) (rust : Option RustStd.Library) :
+    Except String Program := do
+  let lang := (rust.map fun lib => Exceptions.Language.rust lib.soname).getD .cxx
+  let (files,exceptions,classes) ← Exceptions.collect lang objects
+  let cxx := !classes.isEmpty || exceptions.any (·.language == .cxx)
+  let support := if cxx then Cxx.imports else Cxx.atExit :: (if rust.isSome then [Cxx.resume] else [])
+  let boot := {cStartup with
+    functions := functions ++ support ++ rust.toList.flatMap RustStd.Library.exports,
+    addresses := if cxx then Cxx.types else []}
+  return ⟨files,exceptions,classes,{boot with handle := true}⟩
+
+def Program.frames (p : Program) (layout : Job → Layout) (x : Batch.Input) (j : Job) :
+    Except String Job := do
+  if p.exceptions.isEmpty then
+    FrameIndex.attach layout j (x.files.flatMap Batch.ObjectFile.frames) x.bases
+  else Exceptions.attach layout p.exceptions (← Exceptions.order j p.exceptions) x.bases
+
+def Program.place (p : Program) (x : Batch.Input) (m : Map) :
+    Except String (List Exceptions.Expected × List Rtti.Entry) := do
+  let expected ← p.exceptions.indexed.mapM fun (i,e) =>
+    Exceptions.place e (addr m ".eh_frame") (x.bases m) i
+  let descriptors ← p.classes.mapM (Rtti.place (x.bases m))
+  return (expected,descriptors)
+
+def ordinary (loader : Name) (objects libs runtime : List ByteArray)
+    (now : Bool) (runpath : Option Name) (output : OutputOptions := {})
+    (rust : Option RustStd.Library := none) : Except String Image := do
+  checkPath runpath
+  let p ← program objects rust
+  let x ← Batch.assemble (ascii "<main>") none (some loader) p.files libs runtime p.startup
+  let (base,offset) ← withStub loader x now runpath output
+  let external := (x.job.imports.map Import.provider).filter (system rust)
+  let j := {base with needed := external.eraseDups ++ x.job.needed}
+  let j ← p.frames plan x j
+  let l := plan j
+  let m := l.spots
+  let tls := ExecTls.fields x.tls m (threadPointer l)
+  let fields := j.fields m ++ j.fixups.fields m ++ tls
+  let final := if tls.isEmpty then j else {j with pieces := j.pieces.map (ExecTls.patch m tls)}
+  let (expected,descriptors) ← p.place x m
+  return ⟨final,fields,addr m ".text"+offset,expected,final.fixups,rust,x.tls,descriptors,x.handle⟩
+
+/-- Use ordinary packing for C++ exception groups and when a C
+object needs GOT operands, zero-fill or dynamic pointers. -/
+def needsBatch (b : ByteArray) : Except String Bool := do
+  let f ← readInfoAs 8 1 b
+  let some strings := f.sections[number b 62 2]? | throw "missing section names"
+  need (strings.kind == 3) "expected section name table"
+  let mut ordinary := f.symbols.any (fun s => s.kind == 10 || s.binding == 2 || s.other != 0 ||
+    s.name == Batch.Handle.name)
+  for s in f.sections do
+    if s.flags &&& 2 == 0 || s.size == 0 then continue
+    let name ← nameAt b strings (number b (number b 40 8+64*s.index) 4)
+    if isExceptionTable name then return true
+    if LinkObjects.isTls s.flags then continue
+    let rows := LinkObjects.rowOffsets f s
+    if LinkArrays.isArray s.kind || s.kind == 8 || (s.flags &&& 1 != 0 && !rows.isEmpty) ||
+        rows.any (fun p => gotKind (number b (p+8) 4) || [19,20,21,22,34,35].contains (number b (p+8) 4) ||
+          Batch.conditionalAt b s (number b p 8) (number b (p+8) 4) (number b (p+16) 8) ||
+          (number b (p+8) 4 == 2 && f.symbols[number b (p+12) 4]?.any (·.sect == 0))) then
+      ordinary := true
+  return ordinary
+
+def prepareMany (loader : Name) (b : ByteArray) (more : List ByteArray) (now : Bool)
+    (rust : Option ByteArray) (runpath : Option Name) (libs runtime : List ByteArray)
+    (output : OutputOptions := {}) : Except String Image := do
+  if rust.isSome || !more.isEmpty || (← needsBatch b) ||
+      (snapshots libs runtime).any (fun s => (readLibrary s).toOption.isNone) then
+    return ← ordinary loader (b::more) libs runtime now runpath output (← rust.mapM RustStd.read)
+  prepare loader b now rust runpath libs runtime output
+
+end LinkReference.Dynamic.Libc

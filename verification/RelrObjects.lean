@@ -63,7 +63,14 @@ def readSymbol (b : ByteArray) (w : Nat) (st strings : Section) (i : Nat) : Chec
   return ⟨name,number b (info+2) 2,number b info 1,number b (info+1) 1,
     number b (p+w) w,number b (p+2*w) w⟩
 
-def readInfoAs (w : Nat) (kind : Nat) (b : ByteArray) : Except String FileInfo := do
+/-- A stripped input may lack a symbol table altogether. No relocation,
+group, extended symbol index, dynamic symbol table or sh_link may refer
+to a missing table. Section zero remains the null section. -/
+def symbolIndependent (s : Section) : Bool :=
+  s.link == 0 && s.kind != 2 && s.kind != 4 && s.kind != 9 && s.kind != 11 &&
+    s.kind != 17 && s.kind != 18
+
+def readInfoFor (w kind machine : Nat) (b : ByteArray) (tableKind := 2) : Except String FileInfo := do
   let u := number b
   let small := w == 4
   let eh := if small then 52 else 64
@@ -71,8 +78,9 @@ def readInfoAs (w : Nat) (kind : Nat) (b : ByteArray) : Except String FileInfo :
   let sy := if small then 16 else 24
   guardOk ((w == 4 || w == 8) && b.size ≥ eh && u 0 4 == 0x464c457f &&
     u 4 1 == w/4 && u 5 2 == 0x101 && u 16 2 == kind &&
-    u 18 2 == (if small then 3 else 62) && u 20 4 == 1 &&
-    u (eh-12) 2 == eh && u (eh-6) 2 == sh) "expected x86 ELF"
+    u 18 2 == machine && u 20 4 == 1 &&
+    u (eh-12) 2 == eh && u (eh-6) 2 == sh)
+    (if machine == 3 || machine == 62 then "expected x86 ELF" else "unexpected ELF format or machine")
   let start := u (24+2*w) w
   let n := u (eh-4) 2
   guardOk (n > 0 && n < 0xff00 && start ≥ eh && start + sh*n ≤ b.size) "section headers"
@@ -81,12 +89,19 @@ def readInfoAs (w : Nat) (kind : Nat) (b : ByteArray) : Except String FileInfo :
     guardOk (sections.toList.all fun s =>
       if s.index == 0 then s.kind == 0 else
         s.kind != 0 && (s.kind == 8 || s.start + s.size ≤ b.size)) "invalid input section extent"
-  let [st] := sections.toList.filter (fun s => s.kind == 2) | throw "expected one symbol table"
+  if kind == 1 && w == 8 && machine == 62 && tableKind == 2 && sections.toList.all symbolIndependent then
+    guardOk (u (start+24) 8 == 0 && u (start+32) 8 == 0 && u (start+44) 4 == 0)
+      "invalid null section of symbol-free object"
+    return ⟨sections,0,#[]⟩
+  let [st] := sections.toList.filter (fun s => s.kind == tableKind) | throw "expected one symbol table"
   let some strings := sections[st.link]? | throw "string table index"
   guardOk (st.stride == sy && st.size % sy == 0 && st.start + st.size ≤ b.size &&
     strings.kind == 3 && strings.start + strings.size ≤ b.size) "bad symbol or string table"
   let syms ← (List.range (st.size / sy)).mapM (readSymbol b w st strings)
   return ⟨sections,st.index,syms.toArray⟩
+
+def readInfoAs (w kind : Nat) (b : ByteArray) : Except String FileInfo :=
+  readInfoFor w kind (if w == 4 then 3 else 62) b
 
 private def readInfo (w : Nat) (input : Bool) (b : ByteArray) : Check FileInfo :=
   readInfoAs w (if input then 1 else 3) b

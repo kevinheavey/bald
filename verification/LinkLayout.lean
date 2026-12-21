@@ -1,4 +1,5 @@
 import LinkLayoutCore
+import LinkReferenceSeparation
 import RelrFileHistory
 
 namespace LinkLayout
@@ -44,9 +45,28 @@ instance (f g : Field) : Decidable (f.apart g) := by unfold Field.apart; infer_i
 def Allowed (size : Nat) (fs : List Field) :=
   (∀ f ∈ fs, f.fits size = true) ∧ fs.Pairwise Field.apart
 
+/-- One field can represent a single literal byte. Sort a projection
+of the file spans for validation, keeping the writer's order intact. -/
+def checkFields (size : Nat) (fs : List Field) :=
+  fs.all (·.fits size) &&
+    LinkReference.Intervals.check (fs.map fun f => ⟨f.file,f.width⟩)
+
+theorem checkFields_iff (size : Nat) (fs : List Field) :
+    checkFields size fs ↔ Allowed size fs := by
+  rw [checkFields,Bool.and_eq_true,List.all_eq_true,LinkReference.Intervals.separated,
+    List.pairwise_map]
+  rfl
+
 instance (size : Nat) (fs : List Field) : Decidable (Allowed size fs) := by
   unfold Allowed
   infer_instance
+
+def allowedSorted (size : Nat) (fs : List Field) : Decidable (Allowed size fs) :=
+  decidable_of_iff (checkFields size fs) (checkFields_iff size fs)
+
+@[csimp] theorem sorted_decision : instDecidableAllowed = allowedSorted := by
+  funext size fs
+  exact Subsingleton.elim ..
 
 def Holds (b : File) (f : Field) := read b f.file f.width = f.write.bytes
 

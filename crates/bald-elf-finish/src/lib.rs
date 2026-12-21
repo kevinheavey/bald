@@ -314,7 +314,7 @@ pub fn finish_link_expanded<'link>(
                 print_collected_sections: args.elf.linking.gc_report.enabled() && args.elf.layout.gc_sections,
                 script: args.elf.script.script_sections.as_deref(),
                 roots: &hook_roots,
-                needed: &needed.libraries,
+                needed: &needed,
             },
             pre_layout: resolution::PreLayoutOptions {
                 enabled: !args.elf.output_kind.is_relocatable(),
@@ -758,9 +758,10 @@ pub fn finish_link_expanded<'link>(
         layout_prepopulate.as_ref().is_some_and(LayoutPrepopulate::streaming_supported),
     );
     let retained_build_id = bald_par::Once::new();
+    let raw_image = bald_par::Once::new();
     let executable = !args.elf.output_kind.is_shared() || layout.synthetic.interp_phdr.is_some();
     let write = |par: &bald_par::Par| {
-        bald_elf_replan::write(
+        bald_elf_replan::write_retaining(
             par,
             output::WriteRequest {
                 report_errors: args.elf.linking.noinhibit_exec.then_some((diagnostics, opts.dynamic.text)),
@@ -789,6 +790,7 @@ pub fn finish_link_expanded<'link>(
                 teardown_after_release: !cfg!(target_os = "macos") && storage.is_one_shot() && !executable,
             },
             args.common.stats,
+            args.elf.optimization.oformat.is_some().then_some(&raw_image),
         )
     };
     let collect_pubs = |par: &bald_par::Par| {
@@ -816,28 +818,48 @@ pub fn finish_link_expanded<'link>(
     let staged = output_transaction.resolve(&args.common.output);
     let (outsecs, placements) = (&layout.sections.outsecs, &layout.sections.placements);
     let output_name = args.common.output.to_string_lossy();
-    match args.elf.optimization.oformat {
-        Some(bald_args_elf_formats::RawFormat::Binary) => bald_output_binary::write_binary_image(&staged, outsecs)?,
-        Some(bald_args_elf_formats::RawFormat::Ihex) => {
-            bald_output_records::write(&staged, None, &files, outsecs, placements, &layout.script.script_writes)?
+    if let Some(format) = args.elf.optimization.oformat {
+        use bald_args_elf_formats::RawFormat;
+        use bald_output_binary::Image;
+        let mut image = raw_image.into_inner().context("missing raw output mapping")?;
+        let elf = image.bytes_mut();
+        let replace = |image: bald_output_unmap::FinishedImage, parts: &[&[u8]]| {
+            image.replace_parts(parts, |file| {
+                bald_output_prepopulate::artifact::replace(par, file, parts, &args.common.output, output_transaction)
+            })
+        };
+        match format {
+            RawFormat::Binary => match bald_output_binary::pack(elf, outsecs)? {
+                Image::Prefix(len) => image.truncate(len),
+                Image::Buffer(bytes) => replace(image, &[&bytes]),
+            },
+            RawFormat::Ihex | RawFormat::Srec | RawFormat::Symbolsrec => {
+                let prefix = if matches!(format, RawFormat::Symbolsrec) {
+                    bald_output_records::symbol_prelude(
+                        &output_name,
+                        outsecs,
+                        &layout.symbols.symtab,
+                        &layout.sections.order,
+                        layout.synthetic.tls.as_ref(),
+                    )?
+                } else {
+                    Vec::new()
+                };
+                let srec = (!matches!(format, RawFormat::Ihex)).then_some((&*output_name, prefix));
+                let batches = bald_output_records::render_parts(
+                    par,
+                    elf,
+                    srec,
+                    &files,
+                    outsecs,
+                    placements,
+                    &layout.script.script_writes,
+                )?;
+                let parts: Vec<_> = batches.iter().map(Vec::as_slice).collect();
+                replace(image, &parts)
+            }
         }
-        Some(bald_args_elf_formats::RawFormat::Symbolsrec) => {
-            bald_output_records::write_symbols(
-                (&staged, &output_name),
-                &files,
-                outsecs,
-                placements,
-                &layout.symbols.symtab,
-                &layout.sections.order,
-                layout.synthetic.tls.as_ref(),
-                &layout.script.script_writes,
-            )?;
-        }
-        Some(bald_args_elf_formats::RawFormat::Srec) => {
-            let name = Some(&*output_name);
-            bald_output_records::write(&staged, name, &files, outsecs, placements, &layout.script.script_writes)?
-        }
-        None => {}
+        .with_context(|| format!("writing {}", staged.display()))?;
     }
     timer.phase("write");
     if bald_elf_post::requested(args.elf) {

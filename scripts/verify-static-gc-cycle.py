@@ -27,8 +27,11 @@ def function(name, body):
 """
 
 
-def assemble(work, name, functions):
-    source = functions + '\n.section .note.GNU-stack,"",@progbits\n'
+def assemble(work, name, functions, *, named=True):
+    # Give the reverse caller search an owner for each section, as a compiler
+    # would. The archive alias validator also exercises missing FILE symbols.
+    owner = f'.file "{name}.s"\n' if named else ""
+    source = owner + functions + '\n.section .note.GNU-stack,"",@progbits\n'
     subprocess.run(["as", "-o", name + ".o"], input=source, cwd=work, text=True, check=True)
 
 
@@ -345,9 +348,7 @@ def ordered_archive(work, driver, operands, earlier=0, live_loser=False):
                   f'.section .rodata.{name},"aR",@progbits\n.globl pulled_{name}\npulled_{name}: .byte {value}\n')
         assemble(work, name, function(name, f"mov ${value},%eax\nret") + marker)
         subprocess.run(["ar", "rcs", name + ".a", name + ".o"], cwd=work, check=True)
-    # Identify the owner of the surviving call to strong on removal.
-    # The validator also covers the unnamed entry's full-link fallback.
-    prologue = '.file "entry.s"\ncall strong\n' if live_loser else ""
+    prologue = "call strong\n" if live_loser else ""
     assemble(work, "entry", function("_start", prologue + "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
     objects = ["entry.o", *operands[:earlier], "choose.o", *operands[earlier:]]
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
