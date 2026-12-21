@@ -31,7 +31,7 @@ export LEAN_PATH=$(mktemp -d)
     --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
-    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareCodeProofs LinkReferenceDynamicCompareScopeProofs \
+    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
     LinkReferenceDynamicSelectionProofs LinkReferenceDynamicArrayProofs LinkReferenceDynamicVersionScriptProofs)
@@ -52,7 +52,7 @@ For a freestanding executable calling a Lean-linked library, continue
 in the same directory. The caller uses the return value as its exit code.
 
 ```sh
-echo 'int answer(void) { return 42; }' | gcc -x c -c -fPIC -fno-asynchronous-unwind-tables -o answer.o -
+echo 'int answer(void) { return 42; }' | gcc -O2 -x c -c -fPIC -fno-asynchronous-unwind-tables -o answer.o -
 "$ref" -o libanswer.so -shared -soname libanswer.so --version ANSWER_1 answer.o
 as --64 -o start.o <<'EOF'
 .text
@@ -588,6 +588,32 @@ no guarantee about data read by those instructions or their result.
 The [replay](../verification/link_dynamic_code.py) separately executes
 the PIE and shared callers in lazy, eager and uncached modes and checks
 that every pair returns 42.
+
+### Exit status from bound calls
+
+For the freestanding example, check that both entries call the same
+providers in the same order and exit with status 42.
+
+```sh
+"$ref" --compare-exit gnu/app 42 -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so --against gnu/libanswer.so
+python3 verification/link_dynamic_exit.py "$ref" --bald target/debug/bald-elf
+```
+
+The [checker](../verification/LinkReferenceDynamicExit.lean) starts at
+each ELF entry with unknown registers. It uses the [x86-64 model](../verification/DynMachine.lean)
+for integer operations and branches. Imported calls use the checked
+PLT or GOT operand, pass up to six integer arguments and retain only
+the return value in RAX. The [execution theorem](../verification/LinkReferenceDynamicExitProofs.lean)
+connects every call to its target bytes under arbitrary binding
+histories. Both runs have the same nonempty call trace and the
+requested low byte of the Linux exit or exit_group argument.
+
+This model assumes the loader hands control to the entry. It rejects
+startup hooks, data memory accesses, nested calls, unknown inputs,
+other syscalls and unsupported instructions. The checker allows up
+to 1024 caller steps and gives each leaf the remaining caller budget.
+The [native tests](../verification/link_dynamic_exit.py) independently
+run the images with lazy, eager and uncached binding.
 
 ### Transitive symbol bindings
 

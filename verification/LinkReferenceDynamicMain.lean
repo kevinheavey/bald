@@ -1,6 +1,6 @@
 import LinkReferenceDynamicSelection
 import LinkReferenceDynamicData
-import LinkReferenceDynamicCompareCode
+import LinkReferenceDynamicExit
 import LinkReferenceDynamicCompareScope
 import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
@@ -10,7 +10,7 @@ import LinkReferenceDynamicLibcObjects
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
-private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data|--compare-code|--compare-scope) FILE " ++
+private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
   "[-z lazy|-z now] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
 
@@ -42,6 +42,12 @@ def main (args : List String) : IO Unit := do
     | "--flavor"::_ => throw (IO.userError usage)
     | _ => pure (Selection.Order.gnu,args)
   let mode::path::opts := args | throw (IO.userError usage)
+  let (status,opts) ← if mode == "--compare-exit" then do
+      let value::tail := opts | throw (IO.userError usage)
+      let some n := value.toNat? | throw (IO.userError usage)
+      unless n < 256 do throw (IO.userError "exit status must fit in one byte")
+      pure (n,tail)
+    else pure (0,opts)
   let binding := (opts.filterMap bindingOption).getLast?.getD .ordinary
   let opts := opts.filter (bindingOption · |>.isNone)
   let (now,opts) ← match opts with
@@ -85,7 +91,7 @@ def main (args : List String) : IO Unit := do
       unless libc do throw (IO.userError usage)
       pure (some (← IO.FS.readBinFile lib),tail)
     | _ => pure (none,files)
-  let independent := mode == "--compare-code" || mode == "--compare-scope"
+  let independent := mode == "--compare-exit" || mode == "--compare-code" || mode == "--compare-scope"
   let (files,alternatives) ← match files.splitOn "--against" with
     | [fs,lib::libs] => do
       unless independent do throw (IO.userError usage)
@@ -157,6 +163,9 @@ def main (args : List String) : IO Unit := do
     pure ()
   | "--compare-scope" =>
     let _ ← IO.ofExcept (Compare.Scope.compare j (← IO.FS.readBinFile path) alternatives)
+    pure ()
+  | "--compare-exit" =>
+    let _ ← IO.ofExcept (Compare.Exit.compare j (← IO.FS.readBinFile path) alternatives status)
     pure ()
   | "--compare-code" =>
     let _ ← IO.ofExcept (Compare.Code.compare j (← IO.FS.readBinFile path) alternatives)

@@ -36,7 +36,7 @@ def Enters (g : Group j b) (op : Operand) (f : Function) :=
     ∃ o ∈ g.objects, ∃ i r, Declared o s i r f.body.length ∧
       ∀ calls, fetch o (g.after o calls).mem r.value f.body.length = .ok f.body
 
-private theorem enters {values : List Function} {i : Nat}
+theorem enters {values : List Function} {i : Nat}
     (ok : observe g = .ok values) (row : (operands j)[i]? = some op)
     (found : values[i]? = some f) : Enters g op f := by
   unfold observe at ok
@@ -70,21 +70,29 @@ theorem sameFunction {libs : List ByteArray} (a : Agreement j b libs)
   obtain ⟨f,hf,_⟩ := (Dir.mapped mapped).2 _ _ row
   exact ⟨f,enters a.lean row hf,enters a.alternate row hf⟩
 
+/-- The call instruction must reach the provider's entire body for
+every history of lazy binding in the caller and in the provider. -/
+def Transfer (g : Group j b) (base : Nat) (op : Operand) (f : Function) :=
+  ∃ e : Binding, e.request ∈ g.main.rs ∧
+    ∃ o ∈ g.objects, o.dir.soname = f.owner ∧ ∃ target ≥ o.src.bias,
+      (∀ calls, decode j g.main (fetch g.main (g.after g.main calls).mem) base op = .ok e ∧
+        e.read g calls = some target) ∧
+      ∀ calls, Relr.Store.read (g.after o calls).mem (target-o.src.bias) f.body.length = f.body
+
 /-- At the actual target read from the GOT or returned by lazy
 dispatch, subtract just this provider's bias. All bytes at that
 position are the common body, for arbitrary histories on both sides
 of the dynamic call. -/
 theorem loadedBody (hit : Enters g op f) :
-    0 < f.body.length ∧
-    ∃ e : Binding, e.request ∈ g.main.rs ∧
-      ∃ o ∈ g.objects, o.dir.soname = f.owner ∧ ∃ pc ≥ o.src.bias,
-        (∀ calls, e.read g calls = some pc) ∧
-        ∀ calls, Relr.Store.read (g.after o calls).mem (pc-o.src.bias) f.body.length = f.body := by
+    0 < f.body.length ∧ ∃ p, callerAt j g.main (fetch g.main g.main.mem) (fields j) = .ok p ∧
+      Transfer g p op f := by
   obtain ⟨base,e,s,mem,_,identity,read,o,inside,i,r,decl,code⟩ := hit
   obtain ⟨owner,_,_,_,_,_,nonempty,_,address,_⟩ := decl
   have name : f.owner = s.owner := congrArg Function.owner identity
-  refine ⟨nonempty,e,mem,o,inside,owner.trans name.symm,s.addr,by omega,
-    fun calls => (read calls).2.2,?_⟩
+  have caller := (read []).1
+  rw [fetchAfter g []] at caller
+  refine ⟨nonempty,base,caller,e,mem,o,inside,owner.trans name.symm,s.addr,by omega,
+    fun calls => (read calls).2,?_⟩
   intro calls
   rw [address,Nat.add_sub_cancel_left]
   have bytes := code calls

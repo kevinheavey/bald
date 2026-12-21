@@ -140,7 +140,7 @@ import LinkReferenceDynamicWeakProofs
 import LinkReferenceDynamicSelectionProofs
 import LinkReferenceDynamicArrayProofs
 import LinkReferenceDynamicCompareGotProofs
-import LinkReferenceDynamicCompareCodeProofs
+import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicCompareScopeProofs
 import LinkReferenceDynamicDataProofs
 import LinkReferenceDynamicVersionProofs
@@ -193,6 +193,7 @@ run_cmd do
     ``LinkReference.Dynamic.Versions.acyclic,
     ``LinkReference.Dynamic.Compare.fetchAfter, ``LinkReference.Dynamic.Compare.fetchObjectAfter,
     ``LinkReference.Dynamic.Compare.Independent.sameOrder, ``LinkReference.Dynamic.Compare.Code.sameFunction,
+    ``LinkReference.Dynamic.Compare.Exit.sameExit,
     ``LinkReference.Dynamic.Compare.Code.loadedBody, ``LinkReference.Dynamic.Compare.Scope.equivalent,
     ``LinkReference.Dynamic.Compare.sameBinding,
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,
