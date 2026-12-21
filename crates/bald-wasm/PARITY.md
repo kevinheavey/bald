@@ -386,6 +386,13 @@ as well as numeric diagnostics and information requests.
   `--emit-relocs` symbol table Bald marks the local stub symbols hidden too,
   and in `-r` output it places them after the calling object's functions,
   where wasm-ld places them first.
+- **Order of imported tables and globals in final links.** wasm-ld 23 lists
+  imported tables other than the indirect function table, and imported
+  globals other than the loader's bases and the GOT, among the function and
+  tag imports in symbol-table order. Bald lists such tables after the memory
+  and such globals after the functions and tags. Only hand-written assembly
+  imports them, and each kind keeps its own indices, so only the bytes of
+  the import section differ. Partial links follow wasm-ld's order.
 - **GOT entries from debug relocations under `--no-gc-sections`.** Without
   garbage collection, wasm-ld 23 scans the relocations of custom sections
   such as `.debug_info` for GOT entries, so a shared library imports a

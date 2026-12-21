@@ -63,6 +63,11 @@ pub struct Plan<'view, 'a> {
     pub globals: Vec<Ref>,
     pub tags: Vec<Ref>,
     pub imports: Vec<(ImportKind, Import<'a>)>,
+    /// For each table import, how many of `imports` precede it.
+    pub table_import_positions: Vec<usize>,
+    /// Where the symbol table names an indirect table that only legacy
+    /// inputs use, as a position in `refs`.
+    pub implicit_table_at: Option<usize>,
     pub counts: [u32; 6],
     pub values: IndexedValues<u32>,
     pub got: HashMap<Ref, u32>,
