@@ -18,6 +18,7 @@ mod dead_range_list_entries;
 mod debug_across_formats;
 mod debug_audit_round7;
 mod debug_info_corner_cases;
+mod debug_layout_validation;
 mod debug_tls_values;
 mod dwarf_codeview_side_outputs;
 mod eh_frame_hdr_elf32_boundaries;

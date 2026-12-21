@@ -749,7 +749,7 @@ fn object_parse_impl<'link>(
     }?;
     scan.section_features.note_ordered_relocations(allocated_ordered);
     let decompressed = if scan.has_rewrites {
-        bald_input_decompress::sections::parse(
+        bald_input_decompress::sections::parse_for_link(
             par,
             storage,
             name,
@@ -761,6 +761,7 @@ fn object_parse_impl<'link>(
                 lld: options.lld,
                 has_rewrites: scan.has_rewrites,
             },
+            options.lto == LtoPolicy::Probe,
         )?
     } else {
         None

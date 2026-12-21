@@ -1488,6 +1488,54 @@ matched a fresh control byte for byte, including changed relocations,
 growth and shrinkage, and replacing every byte of the previous image
 with a nonzero pattern before rebuilding on the same inode.
 
+### Overlap single zlib streams with ELF layout (Ryzen 9 7950X3D, 2026-12-21)
+
+A GNU ld kernel object has one long dependent stream for each compressed
+debug section. With `--emit-relocs`, symbol resolution and the placement
+of the retained relocation tables mostly need section sizes and alignment.
+A trial that postponed only `.debug_info` still spent about 106 ms in
+expansion. Include the other large streams and run them independently
+from the start of preparation. Join through the existing per-section
+cell on first use and check all original streams before writing, even
+if the script discarded some. A serial decoder inside the cell avoids
+waiting on the same pool from inside an initializer.
+
+Use the overlap for a single standalone object at least 128 MiB with
+at least four workers, for retained non-allocated `.debug_*` PROGBITS,
+8 to 512 MiB decoded, at most 8× the compressed length. Exclude the
+`78 01` header so Bald's sync-flushed streams keep their block parallelism.
+A missing input or multiple pending inputs finish during expansion to
+preserve the driver's collection of errors. A later bad header must
+also leave an earlier bad stream first in the diagnostic.
+
+Warm ext4, GNU Linux kernel link, fresh output, four balanced pairs
+against the previous output comparison policy. The first three cases
+disable the cache. Private empty caches and controls use two pairs.
+All timed outputs matched byte for byte.
+
+| Output | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| zlib | 964 → 785 | −18.4% | −19.4% |
+| uncompressed | 768 → 675 | −12.0% | −9.0% |
+| zstd | 926 → 748 | −19.2% | −20.1% |
+| zlib, private empty cache | 970 → 782 | −19.4% | −19.7% |
+| zlib, four workers | 1317 → 1200 | −8.8% | −10.2% |
+| zlib, two workers | 2110 → 2114 | +0.2% | −0.3% |
+
+The first four cleared the 5% Holm test for more than 1% improvement
+on both clocks across nine cases. The other three controls were within
+1.4% on the foreground clock, with no clear change for stripped output,
+a Bald zlib input, or dropping `--emit-relocs`. Two separate no-fork
+diagnostic pairs put expansion at 371 → 11 ms for zlib output. Layout
+includes the remaining wait, 243 → 420 ms. CPU time rose by 0.5% for
+zlib and 2.8% for raw output.
+
+Compared 144 small and large synthetic links across both driver modes,
+including malformed streams, mixed headers, missing files, archives,
+and discarded sections. Also corrupted six combinations of compressed
+sections in the actual kernel object. The first diagnostic matched in
+each case and failed kernel links produced no file.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
