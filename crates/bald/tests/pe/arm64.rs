@@ -1152,6 +1152,46 @@ fn arm64ec_guard_cf_lists_a_hybrid_patchable_thunk_and_its_target() {
     assert_eq!((within(b".text"), within(b".hexpthk"), fids.len()), (2, 2, 4), "{headers}");
 }
 
+/// `/MERGE:.rdata=.text` moves the data, and the code map with it, into
+/// `.text` after layout: the map counts its ranges as that merge leaves
+/// them, the data splitting the x64 code from the export thunks, rather than
+/// failing the link as its size changed.
+#[test]
+fn arm64ec_code_map_counts_rdata_merged_into_text() {
+    let Some(t) = P::with_tools() else { return };
+    let config = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/pe_upstream/lld/fixtures/lld/test/COFF/Inputs/loadconfig-arm64ec.s"),
+    )
+    .unwrap();
+    let config = t.assemble("config", "arm64ec-windows", &config);
+    let code = t.assemble("code", "arm64ec-windows", ".text\n.globl \"#main\"\n.p2align 2\n\"#main\": ret\n");
+    let x64 = t.assemble("x64", "x86_64-windows", ".text\n.globl xf\nxf: ret\n.section .rdata,\"dr\"\n.quad 5\n");
+    let exe = t.path("merged.exe");
+    run(bald_msvc("#main", &exe)
+        .args(["/machine:arm64ec", "/merge:.rdata=.text", "/include:xf"])
+        .args([&code, &x64, &config]));
+    let map = readobj(&["--coff-load-config"], &exe);
+    let map = map.split("CodeMap [").nth(1).unwrap().split(']').next().unwrap();
+    let ranges: Vec<(u64, u64, &str)> = map
+        .lines()
+        .filter_map(|line| {
+            let (span, kind) = line.trim().split_once("  ")?;
+            let (start, end) = span.split_once(" - ")?;
+            let hex = |value: &str| u64::from_str_radix(value.trim_start_matches("0x"), 16).unwrap();
+            Some((hex(start), hex(end), kind.trim()))
+        })
+        .collect();
+    let (text, bytes) = pe_section(&exe, b".text");
+    let (hexpthk, _) = pe_section(&exe, b".hexpthk");
+    let covered = |rva: u64, kind: &str| ranges.iter().any(|&(start, end, k)| k == kind && (start..end).contains(&rva));
+    // The ARM64EC function, the x64 one a page on, and the entry's thunk.
+    assert!(covered(text, "ARM64EC") && covered(text + 0x1000, "X64") && covered(hexpthk, "X64"), "{map}");
+    // The merged `.quad 5` is data, outside every range.
+    let data = (0..bytes.len() - 7).find(|&at| bytes[at..at + 8] == 5u64.to_le_bytes()).unwrap() as u64;
+    assert!(ranges.iter().all(|&(start, end, _)| !(start..end).contains(&(text + data))), "{map}");
+}
+
 /// An ARM64EC delay-load helper an object defines only in its ARM64EC
 /// spelling, without the anti-dependency alias compilers add, still serves
 /// `/delayload`, as lld-link's plain name resolves to it.
