@@ -508,6 +508,8 @@ definitions even with one input. The glibc profile includes `dlopen`,
 [replay](../verification/link_dynamic_host.py) crosses four host and
 plugin linkers, tests shared state and callbacks in multiple binding
 modes and rejects missing, hidden and wrong-type host definitions.
+A collected data-only plugin publishes both an object pointer and a
+callback. A host loads both with `dlsym` and calls the callback.
 Supplying the host changes validation only. A repaired image undergoes
 the same check even when the output bytes stay unchanged.
 
@@ -564,8 +566,10 @@ objects from the example above, run
 ```
 
 The collected path supports writing, checking and repairing links with
-unversioned regular exports, ordinary binding and explicit providers.
-It accepts versioned imports. The [joint replay](dyn-proof.md#checking-lean-and-bald-together)
+unversioned regular exports and ordinary binding. It accepts versioned
+imports from explicit providers. For [host imports](#host-provided-definitions-in-plugins),
+only live references need a definition. A discarded pointer to an
+absent symbol leaves no host obligation. The [joint replay](dyn-proof.md#checking-lean-and-bald-together)
 also collects members selected from the original archive arguments.
 
 For TLS, the selector obtains unversioned keys from the validated

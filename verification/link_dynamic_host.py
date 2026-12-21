@@ -76,6 +76,52 @@ def reject(ref, app):
         damaged(ref, "use.so", ["--host", app, *args], section, delta, "uncaught exception")
 
 
+def collected(ref, tools, hosts):
+    # A strong reference in a dead section creates no obligation, even
+    # for --host. The surviving object and callback are still required.
+    source = """
+    extern long count;
+    extern int answer(long);
+    extern int absent;
+    static int *dead __attribute__((used)) = &absent;
+    long *pointer = &count;
+    int (*callback)(long) = &answer;
+    """
+    run("gcc", "-O2", "-fdata-sections", "-fPIC", "-x", "c", "-c", "-o", "data.o", "-", source=source)
+    run("gcc", "-O2", "-fPIE", "-x", "c", "-c", "-o", "loader.o", "-", source="""
+    #include <dlfcn.h>
+    long count = 40;
+    int answer(long n) { return n+2; }
+    int main(void) {
+        void *h = dlopen("use.so", RTLD_NOW);
+        if (!h) return 91;
+        long **p = dlsym(h, "pointer");
+        int (**cb)(long) = dlsym(h, "callback");
+        if (!p || *p != &count || !cb || !*cb) return 92;
+        int result = (*cb)(**p);
+        return dlclose(h) ? 93 : result;
+    }
+    """)
+    loader = Path("loader")
+    link(ref, loader, ["-E", *PIE, "loader.o"])
+    args = ["--gc-sections", *PLUGIN, "data.o"]
+    for _, tool in tools:
+        path = Path("use.so")
+        build(tool, ref, path, args)
+        rows = run("readelf", "-Wr", path)
+        require(all(n in rows for n in ["count", "answer"]) and "absent" not in rows, rows)
+        if tool == ref:
+            for app in [loader, *hosts]:
+                run(ref, "--check", path, "--host", app, *args)
+            run(ref, "--repair", path, "-o", "fixed.so", "--host", loader, *args)
+            require(Path("fixed.so").read_bytes() == path.read_bytes(), "collected host repair")
+        execute(loader, env={"LD_LIBRARY_PATH": str(Path.cwd())})
+        path.unlink()
+    run(ref, "-o", "bad", "-z", "defs", *args, failure="unresolved import")
+    run(ref, "-o", "bad", "--host", loader, *args, "--no-gc-sections", failure="incompatible host")
+    require(not Path("bad").exists(), "invalid host link published output")
+
+
 def test(ref, tools):
     run("gcc", "-O2", "-fPIE", "-x", "c", "-c", "-o", "exe.o", "-", source=HOST)
     hosts = []
@@ -83,6 +129,7 @@ def test(ref, tools):
         d = Path(tag)
         d.mkdir()
         hosts.append(host(ref, tool, d, ["--export-dynamic"]))
+    collected(ref, tools, hosts)
     # The original minimal data-only plugin, without any link-time DSO.
     run("gcc", "-O2", "-fPIC", "-x", "c", "-c", "-o", "ptr.o", "-",
         source="extern long count; long *pointer = &count;")
@@ -124,7 +171,7 @@ def main():
         tools.append(("bald", args.bald.resolve()))
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         test(ref, tools)
-    print("Lean checked strong host imports, PLT and GOT callbacks, shared addresses and strict links")
+    print("Lean checked strong host imports, section collection, PLT and GOT callbacks, shared addresses and strict links")
 
 
 if __name__ == "__main__":

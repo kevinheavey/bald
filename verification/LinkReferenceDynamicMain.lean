@@ -96,6 +96,15 @@ private def withExtended (prior : Option String) (mode path : String) (j : Job) 
     pure ()
   | _ => throw (IO.userError "expected -o or --check for COPY or indirect functions")
 
+private def withPlugin (prior host : Option String) (mode path : String) (j : Job) : IO Unit := do
+  let exe ← host.mapM fun file => IO.FS.readBinFile file
+  match mode with
+  | "-o" => publish path (← LinkDelta.Dynamic.materialize prior (.plugin j exe)) false
+  | "--check" =>
+    let _ ← IO.ofExcept (Host.audit j (← IO.FS.readBinFile path) exe)
+    pure ()
+  | _ => throw (IO.userError "expected -o or --check for a plugin")
+
 private def readInputs (initial : Bool) (args : List String) : IO (List (Bool × ByteArray)) := do
   let mut asNeeded := initial
   let mut inputs := []
@@ -185,10 +194,11 @@ def main (args : List String) : IO Unit := do
   let inputs ← readInputs asNeeded direct
   let runtime ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
   if gc then
-    unless interp.isNone && !libc && !script.active && version.isNone && host.isNone &&
+    unless interp.isNone && !libc && !script.active && version.isNone &&
         binding == .ordinary && alternatives.isEmpty do
       throw (IO.userError "expected an ordinary data-only shared link for section collection")
-    let j ← IO.ofExcept (GcData.prepare order inputs runtime (ascii name) now runpath output)
+    let j ← IO.ofExcept (GcData.prepare order inputs runtime (ascii name) now runpath output (!defs))
+    if host.isSome || Host.requested j then return ← withPlugin prior host mode path j
     if j.extended then return ← withExtended prior mode path j none
     match mode with
     | "-o" => return ← publish path (← build (.ordinary j)) false
@@ -258,14 +268,7 @@ def main (args : List String) : IO Unit := do
     else prepareMany (ascii name) version interp (obj::more) others extra now runpath script binding output
       (allowHost := interp.isNone && !defs))
   IO.ofExcept (Selection.check files j.needed)
-  if host.isSome || Host.requested j then
-    let exe ← host.mapM fun file => IO.FS.readBinFile file
-    match mode with
-    | "-o" => return ← publish path (← build (.plugin j exe)) false
-    | "--check" =>
-      let _ ← IO.ofExcept (Host.audit j (← IO.FS.readBinFile path) exe)
-      return ()
-    | _ => throw (IO.userError "expected -o or --check for a plugin")
+  if host.isSome || Host.requested j then return ← withPlugin prior host mode path j
   if j.extended then return ← withExtended prior mode path j none
   match mode with
   | "-o" =>

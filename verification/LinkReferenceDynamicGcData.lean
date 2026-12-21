@@ -43,7 +43,8 @@ def policy (flavor : Selection.Order) : Gc.Policy :=
 
 def prepare (flavor : Selection.Order) (inputs : List (Bool × ByteArray))
     (runtime : List ByteArray) (soname : Name) (now : Bool := false)
-    (runpath : Option Name := none) (output : OutputOptions := {}) : Except String Job := do
+    (runpath : Option Name := none) (output : OutputOptions := {})
+    (allowHost : Bool := false) : Except String Job := do
   checkPath runpath
   let objects := (inputs.filter fun (_,b) => number b 16 2 == 1).map Prod.snd
   let units ← objects.indexed.mapM fun (i,b) => Gc.readUnit b i true
@@ -55,7 +56,7 @@ def prepare (flavor : Selection.Order) (inputs : List (Bool × ByteArray))
     let (name,v) ← spelling raw
     pure (name,v.map (·.name))
   let x ← Selection.prepare flavor inputs runtime none [] (live := some keys)
-  let y ← Batch.assemble soname none none kept x.direct x.runtime {live := some order}
+  let y ← Batch.assemble soname none none kept x.direct x.runtime {live := some order,allowHost}
   Selection.check x y.job.needed
   return {y.job with now,runpath,output}
 
