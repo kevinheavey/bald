@@ -1986,6 +1986,14 @@ placements from the entry and relocation graph alone.
    wrapping. The count and scatter walks are replays over the rows,
    with the Rust offset loop and name lookup translated directly.
 
+   A [compiler check](../verification/aeneas/control/Scatter.lean)
+   follows the two counting loops with and without a distinct-name
+   sketch. It checks the cursor source, pre-increment position,
+   keyed slot index, mask update, occurrence payload and the length
+   passed to `assume_init_prefix`. The original boundaries and the
+   filled buffer must be returned together. The check reverses the
+   branch successors and mutates operands to test its sensitivity.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
