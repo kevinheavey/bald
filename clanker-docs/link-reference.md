@@ -864,6 +864,14 @@ The first load may include `FILEHDR PHDRS` together. A leading
 page separation and equal virtual and physical addresses still apply.
 Runtime TLS and unwind headers use the generated table.
 
+For a load containing only BSS, place `.data : { *(.data) } :heap`
+before the BSS rule and put `:heap` on the BSS rule too. The assembler
+can emit an empty `.data`. If it has no rule, LLD and Bald in default
+mode can place it after BSS and extend `p_filesz` over the entire load.
+The [BSS test](../verification/link_reference_phdr.py) checks that both
+audits reject this mapping even when the file contains all zeros and
+the executable runs. The explicit rule preserves the sparse mapping.
+
 The [proofs](../verification/LinkReferenceScriptPhdrProofs.lean) connect
 each inherited name to the corresponding ELF program header and every
 loaded output byte to a file offset or to zero. The

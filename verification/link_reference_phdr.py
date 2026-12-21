@@ -25,6 +25,15 @@ SECTIONS {
 """
 
 
+def without_sections(data):
+    bare = bytearray(data)
+    bare[40:48] = bytes(8)
+    bare[58:64] = bytes(6)
+    path = Path("no-sections")
+    path.write_bytes(bare)
+    return path
+
+
 def check_phdr(ref, linkers, loads):
     obj = assemble("segments", """
         .globl _start
@@ -101,11 +110,7 @@ def check_phdr(ref, linkers, loads):
                 external += 1
             run(ref, "--audit", path, *inputs)
             # Omit the entire section directory. Recover all extents from the script.
-            no_sections = bytearray(data)
-            no_sections[40:48] = bytes(8)
-            no_sections[58:64] = bytes(6)
-            Path("no-sections").write_bytes(no_sections)
-            run(ref, "--audit-stripped", "no-sections", *inputs)
+            run(ref, "--audit-stripped", without_sections(data), *inputs)
 
     script.write_text(SOURCE)
     good = Path("declared-0-0").read_bytes()
@@ -139,7 +144,61 @@ def check_phdr(ref, linkers, loads):
         script.write_text(SOURCE.replace(before, after))
         run(ref, "-o", "bad-plan", *inputs, failure=reason)
         require(not Path("bad-plan").exists(), (before, after))
+    external += check_bss_load(ref, family, loads)
     return external, len(changes)
+
+
+def check_bss_load(ref, family, loads):
+    """An empty initialized section can still affect a BSS-only load."""
+    obj = assemble("heap-only", """
+        .globl _start
+        _start:
+            movzbl last_byte(%rip),%edi
+            movb $42,last_byte(%rip)
+            movzbl last_byte(%rip),%eax
+            add %eax,%edi
+            mov $60,%eax
+            syscall
+        .data
+        .section .bss.items,"aw",@nobits
+        .skip 8191
+        last_byte: .skip 1
+    """)
+    script = Path("heap-only.ld")
+    args = ["-T", script, obj]
+    source = """
+        PHDRS {
+          code PT_LOAD FILEHDR PHDRS FLAGS(5);
+          heap PT_LOAD FLAGS(6);
+        }
+        SECTIONS {
+          .text 0x401000 : { *(.text) } :code
+          . = ALIGN(4096);
+          .data : { *(.data) } :heap
+          .items : { *(.bss.items) } :heap
+        }
+    """
+    for explicit in (True, False):
+        script.write_text(source if explicit else source.replace(".data : { *(.data) } :heap", ""))
+        for i, linker in enumerate([[ref], *family]):
+            path = Path(f"heap-only-{explicit}-{i}")
+            run(*linker, "-o", path, *args)
+            execute(path, 42)
+            data = path.read_bytes()
+            text, heap = loads(data)
+            perm, pos, base, size, mem = heap
+            require((text[0], perm, base, mem) == (5, 6, 0x402000, 8192), (linker, text, heap))
+            # LLD and Bald can place an empty orphan .data after .items.
+            # Then p_filesz spans 8192 zero bytes in the file and the
+            # loader no longer supplies zero-fill.
+            if size:
+                require(not explicit and i != 0 and size == mem, (linker, "unexpected file extent", heap))
+                offset = struct.unpack_from("<Q", data, pos+8)[0]
+                require(data[offset:offset+size] == bytes(size), (linker, "heap contents"))
+            run(ref, "--audit", path, *args, failure="unmapped zero-fill" if size else None)
+            run(ref, "--audit-stripped", without_sections(data), *args,
+                failure="observed bytes or load map" if size else None)
+    return 2*len(family)
 
 
 def many_outputs(ref, loads, count, obj):
