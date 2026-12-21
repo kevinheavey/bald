@@ -46,7 +46,7 @@ theorem load32 (t : LayoutOf N) (a : Std.Array Std.U8 N) (i : Std.Usize)
   simp at h
   refine ⟨core.convert.num.FromU64U32.from x,?_,?_,?_⟩
   · simp [load,records.closure.closure.Insts.CoreOpsFunctionFnTupleUsizeU64.call,
-      inc,h,conv,core.result.Result.unwrap,lift,x]
+      inc,h,conv,core.result.Result.unwrap,x]
   · have le : x.val < 2^32 := x.bv.isLt
     change (BitVec.setWidth 64 x.bv).toNat = _
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by change x.val < 2^64; omega)]
