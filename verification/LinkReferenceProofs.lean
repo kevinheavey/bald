@@ -2,6 +2,7 @@ import LinkReferenceEmptyProofs
 import LinkReferenceArrayImage
 import LinkReferenceUnwindProofs
 import LinkReferenceTlsProofs
+import LinkReferenceScriptRuntimeProofs
 import LinkReferencePadding
 import LinkReferenceCoalescing
 import LinkReferenceScriptLoads
@@ -135,6 +136,8 @@ run_cmd do
       ``LinkObjects.Sources.request, ``common_origin, ``common_selected, ``common_resolution,
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
       ``Frames.retained, ``Frames.indexed, ``Frames.relative_exact, ``Frames.lookup,
+      ``Runtime.Scripted.positions, ``Runtime.Scripted.actual_size, ``Runtime.Scripted.headers,
+      ``Runtime.Scripted.resident, ``Runtime.Scripted.template_bytes,
       ``Runtime.link_correct, ``Runtime.Image.correct, ``Runtime.Image.roundTrip, ``Tls.packed, ``Tls.ordered,
       ``Tls.header_alignment, ``Tls.template_bytes, ``Tls.local_exec,
       ``Frame.chain, ``Frame.Chain.member, ``Frame.entry, ``Frame.points_to,

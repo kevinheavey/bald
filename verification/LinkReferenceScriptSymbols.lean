@@ -61,7 +61,9 @@ def read (p : Plan ps) (d : Declaration) : ResultOf Assignment := do
 SIZEOF_HEADERS. The candidate supplies only its table dimensions. -/
 def evaluate (j : Job) (external : Option Nat) : Option (Plan j.parts) := do
   match external with
-  | none => proposed j
+  | none =>
+    let src ← j.options.script
+    ScriptLayout.plan src j (ScriptLayout.auxiliary j.parts)
   | some size =>
     let src ← j.options.script
     ScriptLayout.replay src j size

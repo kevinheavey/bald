@@ -9,7 +9,7 @@ symbol resolution, section GC and byte writer as the ordinary reference
 link. Use `--check` with the same inputs to validate its directory and
 live fields. The alternate-layout audits do not yet handle runtime images.
 
-[The TLS planner](../verification/LinkReferenceTls.lean) places live
+Without a script, [the TLS planner](../verification/LinkReferenceTls.lean) places live
 `.tdata` contributions before `.tbss`, preserving input order within
 each group. It aligns each contribution within a single writable load.
 The [shared section walk](dyn-tls-layout.md) derives PT_TLS and the
@@ -18,6 +18,32 @@ file offsets and virtual addresses, even when a later contribution
 requires alignment larger than the page size. A module containing
 only NOBITS uses offset zero and no file space. If GC removes every
 TLS contribution there is no PT_TLS.
+
+With `-T`, the [runtime script adapter](../verification/LinkReferenceScriptRuntime.lean)
+uses the ordinary selector, alignment, padding and LOAD rules. For example,
+an initialized block can start four bytes into an alignment unit.
+
+```ld
+SECTIONS {
+  . = 0x410000 + SIZEOF_HEADERS;
+  .boot : { *(.text*) }
+  .data 0x420000 : { *(.data*) }
+  .tdata 0x421004 : { *(SORT_BY_NAME(.tdata*)) }
+  .tbss : { *(.tbss*) }
+  .bss 0x430000 : { *(.bss*) }
+}
+```
+
+Each output must have uniform TLS and storage attributes. One PT_TLS
+covers the template. Ordinary data cannot interrupt it. All initialized
+TLS sections must share one linear translation from address to file
+offset. The template may start at a nonzero residue modulo its alignment.
+A whole-page file adjustment preserves this residue for alignments
+above a page. The [proofs](../verification/LinkReferenceScriptRuntimeProofs.lean)
+recover the count used by `SIZEOF_HEADERS` from the bytes of the executable
+and relate the per-input file and zero-fill ranges to the emitted
+PT_LOAD and PT_TLS. The [tests](../verification/link_reference_script_tls.py)
+execute two independent blocks using Lean, GNU ld and Bald in GNU mode.
 
 The executable publishes STT_TLS values relative to the start of the
 template. For R_X86_64_TPOFF32 and R_X86_64_TPOFF64, the field is the

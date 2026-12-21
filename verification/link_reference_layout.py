@@ -744,7 +744,9 @@ def check(ref, bald):
     run(ref, "--check", "scripted", *args, failure="image does not satisfy")
     for mode in ["--audit", "--audit-stripped"]:
         run(ref, mode, "scripted", *args, failure="load map")
-    run(ref, "-o", "refused", "--runtime", *args, failure="scripts with runtime")
+    run(ref, "-o", "runtime-script", "--runtime", *args)
+    run(ref, "--check", "runtime-script", "--runtime", *args)
+    execute(Path("runtime-script"), 47)
     run(ref, "-o", "refused", *args, "--script=placement.ld", failure="usage:")
 
     # Cross-section expressions and a distant NOBITS-only load.

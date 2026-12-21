@@ -85,11 +85,11 @@ def walk (ctx : Globals) (e : Script.Env) (ps : List Part) :
 header mapping and the non-executable stack record. -/
 def headerSize (n : Nat) := 64 + 56 * (n + 2)
 
-def trial (ctx : Globals) (ps : List Part) (cmds : List Script.Command) (n : Nat) : Option (Plan ps) := do
-  let p ← walk ctx (ctx.start (headerSize n)) ps cmds
+def trial (ctx : Globals) (ps : List Part) (cmds : List Script.Command) (extra n : Nat) : Option (Plan ps) := do
+  let p ← walk ctx (ctx.start (headerSize (n+extra))) ps cmds
   let rs := runs p.groups
   guard (rs.length == n)
-  let base := up (headerSize n)
+  let base := up (headerSize (n+extra))
   guard ((allocate (origin+base) base rs).all fun r =>
     r.sections.all fun s => s.group.requested.all (· == s.addr))
   return p
@@ -97,20 +97,26 @@ def trial (ctx : Globals) (ps : List Part) (cmds : List Script.Command) (n : Nat
 /-- SIZEOF_HEADERS can affect which neighboring outputs share a load.
 Try counts in order. A run needs at least one input and one output
 command. Linux also bounds the program table at 64 KiB. -/
-def solve (ctx : Globals) (src : String) (ps : List Part) (cmds : List Script.Command) : Option (Plan ps) :=
+def solve (ctx : Globals) (src : String) (ps : List Part) (cmds : List Script.Command)
+    (extra : Nat := 0) : Option (Plan ps) :=
   if src.contains "SIZEOF_HEADERS" then
-    let maxRuns := min (65536/56-2) (min ps.length cmds.length)
-    (List.range' 1 maxRuns).findSome? (trial ctx ps cmds)
+    let maxRuns := min (65536/56-2-extra) (min ps.length cmds.length)
+    (List.range' 1 maxRuns).findSome? (trial ctx ps cmds extra)
   else walk ctx (ctx.start 0) ps cmds
 
-def plan (src : String) (j : Job) : Option (Plan j.parts) := do
+def plan (src : String) (j : Job) (extra : Nat := 0) : Option (Plan j.parts) := do
   let ps := j.parts
   -- The frame audit needs individual .eh_frame headers in input order.
   guard (!ps.any fun p => p.block.unwind || (LinkArrays.family p.name).isSome)
   let cs ← Script.script src
   guard (ScriptWords.valid cs (ps.map input))
   let cmds := Script.expand false (ScriptWords.commands cs) (ps.map input)
-  solve (globals j cs) src ps cmds
+  solve (globals j cs) src ps cmds extra
+
+/-- When placing a runtime image, count its metadata headers as well as
+the packed LOADs. The number is known after input selection and GC. -/
+def auxiliary (ps : List Part) : Nat :=
+  (ps.any fun p => isTls p.flags).toNat
 
 def initial (ctx : Globals) (src : String) (size : Nat) : Script.Env :=
   ctx.start (if src.contains "SIZEOF_HEADERS" then size else 0)

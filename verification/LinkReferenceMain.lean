@@ -208,10 +208,13 @@ private def readRequest (args : List String) (external : Option Nat) : IO ((Requ
   let profile := if runtime then ReadMode.runtime else .reference
   let lower := fun opt => do
     let r ← Sequence.lower opt a.gc [] stages profile
-    if runtime then return r
+    if runtime then
+      return ← ScriptData.materialize 62 0 opt external r
+        (fun b => pure {r with regular := r.regular ++ [b]}) Runtime.observe
     ScriptData.prepare r external
-  let r ← IO.ofExcept (if runtime then lower opt else ScriptSymbols.resolve opt external lower
-    (fun r => Boundaries.Plan.job <$> Boundaries.resolve r))
+  let observe := if runtime then Runtime.observe else
+    fun r => Boundaries.Plan.job <$> Boundaries.resolve r
+  let r ← IO.ofExcept (ScriptSymbols.resolve opt external lower observe)
   if runtime || Runtime.needsCompaction r then
     if a.mergeConstants then throw (IO.userError "--merge-constants requires ordinary static inputs")
     return .inl (r,.runtime)

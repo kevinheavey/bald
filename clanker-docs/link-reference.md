@@ -585,7 +585,14 @@ both copies, then only a sibling in the discarded group. They check the
 winner's pointer, transitive references and the absence of dormant
 archive members in all three producers.
 
-This subset excludes TLS, frame records, forward references in expressions,
+[Runtime scripts](../verification/LinkReferenceScriptRuntime.lean)
+can place x86-64 local-exec TLS. Use separate outputs for ordinary
+data, initialized TLS and zero-filled TLS, in that order. Ordinary
+data may share a writable load with the template. The planner counts
+PT_TLS in `SIZEOF_HEADERS`. The [TLS examples](link-tls.md#local-exec-access)
+describe alignment and validation.
+
+This subset excludes frame records, forward references in expressions,
 and bodies that move the counter or test assertions without selecting
 any live input. COMMON
 allocations appear as synthetic `.bss` inputs.

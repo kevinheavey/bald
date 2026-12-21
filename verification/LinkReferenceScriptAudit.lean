@@ -8,9 +8,9 @@ open LinkObjects LinkPlan Relr.Dynamic
 def tableSize (b : ByteArray) :=
   Relr.Elf.number b 52 2 + Relr.Elf.number b 54 2 * Relr.Elf.number b 56 2
 
-theorem solved {ctx : Globals} {src : String} {ps : List Part} {cmds : List Script.Command} {out : Plan ps}
-    (ok : solve ctx src ps cmds = some out) :
-    walk ctx (initial ctx src (headerSize (runs out.groups).length)) ps cmds = some out := by
+theorem solved {extra : Nat} {ctx : Globals} {src : String} {ps : List Part} {cmds : List Script.Command} {out : Plan ps}
+    (ok : solve ctx src ps cmds extra = some out) :
+    walk ctx (initial ctx src (headerSize ((runs out.groups).length + extra))) ps cmds = some out := by
   unfold solve at ok
   split at ok
   · rename_i used
