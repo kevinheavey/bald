@@ -534,7 +534,7 @@ pub fn load<'link>(
     extraction_cache.optional_gc_roots.extend(ltcg.optional.iter().cloned());
     late_includes.extend(ltcg.optional);
     extraction_cache.optional_roots = late_includes;
-    extraction_cache.script_defined = bald_pe_driver_types::script_definitions(request.script_sections, gnu);
+    extraction_cache.script_defined = request.script_definitions(&implicit_assignments, gnu);
     extraction_cache.replay = bald_pe_selection_facts::replay::recorded(input_context, request);
     let mut generated_slots: Vec<usize> = Vec::new();
     let mut native_before_lto: Option<rustc_hash::FxHashSet<usize>> = None;
