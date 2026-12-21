@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
+rayon.workspace = true
 bald-reloc-wire.workspace = true
 bald-input-patch-spans.workspace = true
 bald-input-window-proof.workspace = true
@@ -29,4 +30,5 @@ twox-hash = { workspace = true, features = ["xxhash3_64", "alloc"] }
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-elf-x86-64.workspace = true

@@ -1,0 +1,118 @@
+import LinkReferenceRuntimeImage
+
+/-! Static ELF64 targets with instruction relocations. Keep the original
+instruction and RELA operand until the final placement is known. Markers
+supply the dependency edges during symbol selection and section GC. -/
+namespace LinkReference.Arch
+open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
+
+structure Fixup where
+  owner : Nat
+  offset : Nat
+  code : Nat
+  operand : Ref
+  addend : Int
+  original : Nat
+  width : Nat
+  relax : Bool := false
+
+def Fixup.destination (r : Fixup) (j : Job) : Int :=
+  let winner := lookup j.source.input r.operand.key
+  ((winner.map (target (layout j))).getD 0 : Int) + r.addend
+
+def Fixup.place (r : Fixup) (j : Job) :=
+  (atId (layout j) r.owner).address + r.offset
+
+/-- Lower already encoded instructions to checked, non-overlapping
+word writes. The common writer still owns serialization and file bounds. -/
+def word (owner offset value : Nat) : Site :=
+  ⟨owner,offset,.abs32,none,value,false⟩
+
+structure Backend where
+  machine : Nat
+  flags : Nat := 0
+  width : Nat → ResultOf Nat
+  relaxHint : Nat → Nat → Bool := fun _ _ => false
+  relocate : Job → List Fixup → ResultOf Job
+
+private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInfo)
+    (sec : Section) : ResultOf (List Fixup) := do
+  let tables := tablesFor f sec
+  need (tables.all fun t => t.kind == 4 && t.stride == 24 && t.size % 24 == 0 &&
+    t.link == f.table && (sec.kind != 8 || t.size == 0)) "expected RELA on file data"
+  let mut rows : List Fixup := []
+  for t in tables do
+    let mut hint := false
+    for n in [0:t.size/24] do
+      let p := t.start + n*24
+      if hint then
+        hint := false
+        continue
+      if skipRow b sec p then continue
+      let off := number b p 8
+      let code := number b (p+8) 4
+      let width ← arch.width code
+      need (off + width ≤ sec.size) "out-of-section relocation"
+      need (rows.all fun r => decide (off + width ≤ r.offset ∨ r.offset + r.width ≤ off))
+        "overlapping input relocations"
+      let ref ← readMarker idx b f p
+      let a := LinkLayout.signed64 (number b (p+16) 8)
+      -- A relaxation hint belongs only to the immediately preceding
+      -- relocation in the same table. Never consume a symbol-bearing row.
+      if n+1 < t.size/24 && arch.relaxHint code (number b (p+32) 4) then
+        need (number b (p+24) 8 == off && number b (p+36) 4 == 0 && number b (p+40) 8 == 0)
+          "invalid relaxation hint"
+        hint := true
+      let orig := number b (sec.start+off) width
+      rows := ⟨idx*65536 + sec.index,off,code,ref,a,orig,width,hint⟩ :: rows
+  return rows.reverse
+
+private def readObject (arch : Backend) (idx : Nat) (b : ByteArray) :
+    ResultOf (UnitFile × List Fixup) := do
+  let f ← readInfoFor 8 1 arch.machine b
+  need (number b 48 4 == arch.flags) "unsupported ELF flags"
+  inspectSections b f
+  let md ← metadata idx b .reference f
+  let mut parts := []
+  let mut fixups := []
+  for sec in f.sections do
+    if sec.flags &&& 2 == 0 then continue
+    let rs ← readFixups arch idx b f sec
+    if sec.size == 0 then continue
+    let header := number b 40 8 + sec.index*64
+    let name ← nameAt b md.strings (number b header 4)
+    need (flagsOk .reference b f sec && !isUnwind name) "unsupported allocated section"
+    let id := idx * 65536 + sec.index
+    let markers ← readMarkers .reference idx b f sec
+    let literals := if sec.kind == 8 then [] else
+      ((List.range sec.size).filter fun i =>
+        !rs.any (fun r => decide (r.offset ≤ i ∧ i < r.offset + r.width))).map (literal b sec id)
+    let block : Block := ⟨md.object,id,literals,retainedFlag sec,false,markers ++ rs.map Fixup.operand⟩
+    let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
+    parts := Part.mk block sec.size sec.flags (sec.kind == 8) name (number b (header+48) 8) labels :: parts
+    fixups := rs :: fixups
+  return (⟨md.object,parts.reverse,constants idx f⟩,fixups.reverse.flatten)
+
+/-- After selection, keep the markers and replace the payload of each
+live block. Section sizes must already account for any change of layout. -/
+def install (j : Job) (writes : List Site) : Job :=
+  let parts := j.parts.map fun p =>
+    let fields := writes.filter fun s => s.owner == p.block.id
+    {p with block.sites := p.block.sites ++ fields}
+  {j with parts, source.blocks := parts.map Part.block}
+
+def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkOptions) :
+    ResultOf Job := do
+  let inputs ← objects.indexed.mapM fun (idx,b) => readObject arch idx b
+  let (i,parts,abs) ← assemble inputs.length opt .reference (inputs.map Prod.fst)
+  let j ← selectParts gc opt .reference i parts abs
+  let live := (inputs.flatMap Prod.snd).filter fun r => j.parts.any (·.block.id == r.owner)
+  let final ← arch.relocate j live
+  need (target (layout final) final.start % 4 == 0) "unaligned entry point"
+  if Supported final then return final
+  throw "invalid executable entry or load limit"
+
+def image (arch : Backend) (j : Job) : Runtime.Image :=
+  ⟨j.source,layout j,directory j arch.machine arch.flags,[]⟩
+
+end LinkReference.Arch

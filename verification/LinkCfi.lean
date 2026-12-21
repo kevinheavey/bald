@@ -43,7 +43,10 @@ def records (b : ByteArray) (f : FileInfo) (s : Section) : Nat → List Nat → 
   | off, [] => off == s.size
   | off, p :: ps => record b f s off p && records b f s (stop b s off) ps
 
+-- LLVM emits SHT_X86_64_UNWIND for the same zR encoding.
+def x86Unwind := 0x70000001
+
 def valid (b : ByteArray) (f : FileInfo) (s : Section) (ps : List Nat) : Bool :=
-  s.kind == 1 && s.flags == 2 && !ps.isEmpty && isCie b s.start && records b f s 24 ps
+  (s.kind == 1 || s.kind == x86Unwind) && s.flags == 2 && !ps.isEmpty && isCie b s.start && records b f s 24 ps
 
 end LinkObjects.Cfi

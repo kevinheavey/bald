@@ -130,7 +130,7 @@ def indexAtStart (b : ByteArray) : ResultOf (List Entry × Nat) := do
 def published (mode : ReadMode) (o : Object) : Object :=
   match mode with
   | .certificate => o
-  | .reference => { o with defs := o.defs.filter (fun d => external d.key) }
+  | .reference | .runtime => { o with defs := o.defs.filter (fun d => external d.key) }
 
 def scan (b : ByteArray) (mode : ReadMode) (names : LongNames) :
     Nat → Nat → Nat → ResultOf (List Member)
@@ -142,7 +142,7 @@ def scan (b : ByteArray) (mode : ReadMode) (names : LongNames) :
     let (data, nextPos, label) ← headerAt b pos (.member names)
     let u ← unitFile idx data mode
     let obj := published mode u.object
-    need (mode == .reference || !obj.defs.isEmpty) "empty archive index member"
+    need (mode != .certificate || !obj.defs.isEmpty) "empty archive index member"
     let more ← scan b mode names fuel (idx+1) nextPos
     return ⟨pos,data,obj,label⟩ :: more
 
@@ -164,7 +164,7 @@ def directory (b : ByteArray) : ResultOf (List Entry × LongNames × Nat) := do
 
 def read (b : ByteArray) (base : Nat) (mode : ReadMode := .certificate) : ResultOf (List Entry × List Member) := do
   let (index,names,start) ← directory b
-  need (mode == .reference || !index.isEmpty) "empty archive index"
+  need (mode != .certificate || !index.isEmpty) "empty archive index"
   let members ← scan b mode names ((b.size-start)/60) base start
   return (index, members)
 

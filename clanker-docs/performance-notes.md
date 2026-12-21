@@ -2703,6 +2703,268 @@ totalling 779 MiB disappeared. This counts bytes read through the
 page cache, without implying any disk traffic. The replay through
 edit 20 retained identical output and fixture results.
 
+### Hashing rebuilt archives on the link pool
+
+The candidate inspection already has permission to run other link work.
+It was creating a separate set of threads per large archive, with more
+threads for a member of at least 64 MiB. Use the existing pool for both
+levels when running on it. Write each result to its own member or piece
+slot and fold in input order. The digest, including all inter-member
+bytes and the final padding, stays the same. Early probes stay off the
+global pool. Callers without a `Par` keep independent threads because
+yielding to link work while holding a lock can deadlock.
+
+On the same 7950X3D replay, two passes in opposite orders over 44
+rust-analyzer and 24 Ruff edits gave identical binaries and fixture
+results. The timed prototype still held the offsets and digests in
+separate arrays. The final implementation fills the member records
+directly. The main effect was less thread creation.
+
+| Two passes | Input proof | Foreground | Through completion |
+|---|---:|---:|---:|
+| rust-analyzer | 1210 → 1163 ms | 12762 → 12670 ms | 16957 → 16762 ms |
+| Ruff | 254 → 251 ms | 1410 → 1400 ms | 2471 → 2456 ms |
+
+Rust-analyzer's proof used 3.8% less CPU and took 4.6% fewer page
+faults. Treat the roughly 1% overall timing differences as descriptive.
+In separate `--no-fork` syscall traces, rust-analyzer edit 7 created
+105 → 3 threads with `BALD_THREADS=1` and 111 → 9 with
+`BALD_THREADS=4`. These counts include the entire process lifetime,
+including successive pools and helper threads.
+
+### Repeated symbol queries during ELF re-placement
+
+Rust-analyzer's output has about 359,000 symbols. Several proofs query
+different batches of names in one re-placement. The previous scan
+repeatedly measured names that shared their first eight bytes with a
+query. A long common prefix is typical in Rust. Keep a 16-bit tag per
+output symbol for this attempt, computed once on demand. Zero excludes
+unreadable and ineligible symbols. Every tag match still needs exact name
+equality. The table is private to the output, including in overlapping
+queries. No tag is saved to a subsequent link.
+
+A disappearing hidden view can also require the names of plain local
+definitions. Find the matching names on the pool from 65,536 symbols,
+then apply the existing checks in symbol order. Once every hidden
+reference has been accounted for, stop looking for more among the
+visible global definitions.
+
+Two opposite-order passes over the same edit histories on the 7950X3D,
+warm inputs and timing-based refusal spacing disabled, compared both
+changes with the worker change above. Binaries matched throughout and
+each program passed the full build's fixture.
+
+| Two passes | Successful re-placements, foreground | All edits, foreground | All edits through completion |
+|---|---:|---:|---:|
+| rust-analyzer | 3752 → 3554 ms | 12595 → 12377 ms | 16721 → 16532 ms |
+| Ruff | 232 → 227 ms | 1374 → 1371 ms | 2442 → 2459 ms |
+
+38 of 40 rust-analyzer re-placements finished sooner. Their scan fell
+11.2% in wall time and 9.9% in CPU time. In a separate no-fork pass
+over the first 17 edits, the nine re-placements averaged 821 → 822 MiB
+peak RSS. Ruff was flat overall.
+
+A separate growing and shrinking function in Mold, rustc-driver, Zed
+and Bevy did re-place in all four pairs per application. None of the
+foreground intervals excluded zero change. The Bevy shared library
+still spent about 360 ms scanning for a single changed object.
+
+### Shared-library exports during re-placement
+
+On the Bevy case above, a no-fork diagnostic attributed 111 ms to
+asking which of nine data bounds the library exported. Collecting
+relocated exports and checking them against the changed object's old
+names took another 163 ms. String lengths matter on this Rust shared
+library. The longest of those nine names needs just 16 bytes including
+the terminator.
+
+Require a terminator within the longest possible match for a definition
+query. Decode long tables on the link pool. For bindings, first find the
+earliest surviving relocation for each symbol index, then look up its
+name in parallel, in order. A bare name longer than every old spelling
+cannot match one even with a version appended. Shorter candidates still
+get both checks. The immutable image can reuse its import names across
+the different proofs.
+
+On the same Ryzen and ext4, four balanced pairs per case repeated the
+small function growth and shrink edits, with separate incremental
+caches, a warm-up and `--stats`. The two builds agreed byte for byte
+after each edit and the unchanged retry took the null path each time.
+These compare the change before folding two private forwarding methods
+into their callers. Bevy and rustc-driver are shared libraries. Zed and Mold
+link executables.
+
+| Application | Median foreground | Through completion |
+|---|---:|---:|
+| Bevy | 499.6 → 224.2 ms | 526.6 → 258.0 ms |
+| Zed | 103.7 → 101.2 ms | 122.2 → 127.3 ms |
+| rustc-driver | 28.8 → 27.9 ms | 38.5 → 37.5 ms |
+| Mold | 14.2 → 14.4 ms | 23.9 → 24.0 ms |
+
+Bevy's mean scan fell from 357 to 77 ms and its estimated scan CPU
+time from 715 to 607 ms. The paired foreground reduction was 55.3%
+(95% interval 53.5–57.0%). A separate two-pair check with one
+worker gave 609 → 380 ms in the foreground. This edit changes a
+single small object. Larger edits can name many more exports.
+
+A separate x86-64 shared library exported 66,000 long names and bound
+each with a relocation. Edits grew a function and removed or restored
+its call to another export. With the retry schedule fixed
+(`BALD_INTERNAL_REPLACE_SPACING=0`), the before and after builds
+produced identical bytes in 36 checks across GNU, SysV and dual hash
+tables at one and eight workers. Each library returned the same values
+as a fresh link. Twenty-four links re-placed. Both builds declined when
+an edit dropped the last reference. With timing-based spacing, one
+comparison after a refusal instead paired a full link with a
+re-placement. Their bytes differed and the functions returned the same
+values. A further 36 checks with normal spacing agreed on the route,
+bytes and results.
+
+### Turning hidden calls on and off in GNU PIE
+
+When a hidden definition gains its first caller or loses its last, a
+GNU PIE may need to move the entry between local and global symbols.
+The old writer searched the entire source partition for each move.
+Batch distinct names, remove the rows in a single pass and append in
+request order. A repeated name starts another batch. Report ambiguity
+in that same request order, regardless of which table was read first.
+When finding the names of lost call targets, use the stored length to
+skip irrelevant hashes and let the workers scan large symbol tables.
+
+On this Ryzen, a synthetic x86-64 PIE had one object defining hidden
+functions plus unrelated local or global symbols. A second object's
+`main` alternately dropped all calls and restored them. Four balanced
+pairs for each direction used warm private incremental caches,
+`--stats`, a fixed retry schedule, and eight workers unless specified.
+Each edit ran the executable, matched the affected bindings and
+visibility against a fresh link, produced identical bytes across the
+two builds, and took the null path on an immediate retry.
+
+| Calls | Other rows | Direction | Before | After |
+|---:|---|---|---:|---:|
+| 64 | 65,536 locals | drop | 22.16 ms | 7.21 ms |
+| 64 | 65,536 globals | restore | 22.16 ms | 7.43 ms |
+| 256 | 131,072 locals | drop | 122.24 ms | 10.09 ms |
+| 256 | 131,072 globals | restore | 120.90 ms | 10.78 ms |
+| 64 | 65,536 locals, one worker | drop | 21.64 ms | 7.13 ms |
+
+These are median foreground times on the paths that searched the large
+partition. All five dropped by more than 1% on both clocks after Holm
+correction over fourteen comparisons per clock. With one changed
+target or with the unrelated entries in the opposite partition, the
+foreground estimates ranged from 9.8% faster to 2.4% slower.
+
+A further 216 links used GNU and LLD modes, x86-64, AArch64 and
+RISC-V, one or eight workers, and 0 or 66,000 additional rows. The
+edits removed, restored and interleaved calls, with duplicates. All
+192 re-placements and 24 first links matched the previous build byte
+for byte. The executables ran natively or under QEMU and all affected
+symbol bindings and visibilities matched fresh links.
+
+### Reading fewer names when retaining the old ELF symbol table
+
+An ordinary symbol outside the edited address ranges needs no name
+lookup to decide whether it was replaced, unless a folded input can
+name it again or leave a shared definition behind. The shared and TLS
+checks still precede this shortcut. Use the same range result to decide
+whether to look up a section owner. Identify every `.eh_frame` section
+once, including repeated section names, since symbols in those sections
+also need their owner checked.
+
+Four balanced pairs of the small function edits above, on either side
+of this change before the independent hidden-call batching, gave the
+following foreground medians and mean planning CPU times. The latter
+use phase time multiplied by the concurrency reported by `--stats`.
+
+| Application | Foreground | Planning CPU |
+|---|---:|---:|
+| Zed | 99.39 → 95.25 ms | 446 → 285 ms |
+| Bevy | 224.38 → 215.51 ms | 307 → 202 ms |
+| rustc-driver | 27.14 → 25.78 ms | 35 → 26 ms |
+| Mold | 14.35 → 13.81 ms | 14 → 12 ms |
+
+The foreground estimates were 3–5% faster. Bevy's interval included
+zero and these runs gave little evidence of a change through completion.
+All edit outputs and null retries matched. With hidden-call batching
+present, the cross-target call cases, the large shared library and the
+hidden visibility cases gave another 284 byte comparisons against the
+previous build. All matched, including the 224 re-placements.
+
+### Reading and emitting the dynamic relocation table on re-placement
+
+Bevy's shared library has 1,384,743 dynamic relocations with the small
+function edit. Only 362,398 are relative. The in-place writer handles
+tables with at most 4,096 nonrelative records, so this edit takes the
+full table rebuild. A diagnostic spent 18 ms decoding records and
+14 ms encoding them. Use the section decoder for the complete rows at
+the loaded address, including unaligned tables. Starting at 65,536
+records the workers decode in order and write the rebuilt table into
+disjoint slices. The ordering algorithm and the sparse path are
+unchanged.
+
+On the same Ryzen, four balanced pairs per edit gave these medians
+for Bevy. The second fixture adds a pointer to the edited function.
+That changes one relocation on each edit. Planning CPU time is the
+mean from `--stats`.
+
+| Changed input | Foreground | Through completion | Planning CPU |
+|---|---:|---:|---:|
+| Code only | 212 → 201 ms | 239 → 229 ms | 209 → 235 ms |
+| Code and pointer | 208 → 189 ms | 231 → 207 ms | 201 → 239 ms |
+
+This trades CPU for latency. Both fixtures also ran on Zed, Mold and
+rustc-driver. The foreground estimates there ranged from 0.1% to
+4.8% faster, though a diagnostic showed Zed using the existing sparse
+path. No case cleared a Holm correction on both clocks over the eight
+comparisons. All outputs matched and unchanged retries took the null
+path.
+
+An additional 72 x86-64 shared-library checks changed both relative and
+symbolic relocations with 66,000 external bindings, GNU and LLD modes,
+one and eight workers and three hash styles, including packed relatives
+in the dual-hash case. The two builds agreed byte for byte and returned
+the same values as fresh links. Forty cases re-placed. The native
+RELR and RELA probes still matched their Lean contracts and rejected
+all 87 mutations. The Rust test checks the new codec on either side of
+the cutoff, including a partial final record.
+
+### Keeping runs of surviving dynamic relocations on re-placement
+
+Most of the large table above survives a small edit in wire order.
+After a sparse edit declines, consider tables with at least 65,536
+complete rows and up to 4,096 additions, with no symbol renumbering,
+TLS template change or TLS slot edits. Check the loaded extent against
+the saved area and verify every row against the relative prefix claimed
+by `DT_RELACOUNT`. For each half the workers copy runs of surviving
+bytes in order, then append the new rows of that kind. This gives
+the same stable partition as rebuilding all the records. Queue all
+the bytes, including unchanged runs, so a preceding write or image
+move cannot change them. A missing count, an inconsistent partition
+or a mismatched extent retains the general rebuild.
+
+On the same Ryzen, four balanced pairs against the parallel rebuild
+above gave these Bevy medians. CPU time is the mean planning time
+from `--stats`.
+
+| Changed input | Foreground | Through completion | Planning CPU |
+|---|---:|---:|---:|
+| Code only | 193 → 179 ms | 222 → 208 ms | 250 → 174 ms |
+| Code and pointer | 209 → 180 ms | 236 → 200 ms | 256 → 181 ms |
+
+Both Bevy edits cleared Holm correction on both clocks over the five
+comparisons. The code-only controls for Mold, rustc-driver and Zed
+did not clear both. All bytes matched and unchanged retries took the
+null path. The timed prototype iterated over exact chunks. The final
+loop uses fixed-size arrays for those same complete rows.
+
+A differential test checks the full stable encoding across chunk and
+partition boundaries, including duplicates, removals, signed addends,
+inconsistent counts and a late relative record. The 72 shared-library
+checks above and 36 more without the relative count agreed byte for
+byte with the previous build and returned the expected values. The
+existing Lean probes cover the general partition and sparse writer.
+The Rust comparison exercises the new specialization.
+
 ### Reading Intel HEX and S-record data from the completed ELF
 
 Intel HEX, S-record and symbolsrec output can consume the same completed
@@ -2732,6 +2994,80 @@ Separate checks decoded records and checksums on six ELF targets,
 compared x86-64 fixtures with GNU ld and covered symbolsrec, standard
 output, aliases and incremental edits. Injected write and final truncate
 failures discarded the staged files, and retries reproduced the output.
+
+### Parallel writes of large raw images
+
+A raw conversion that builds a replacement buffer can use the side
+artifact writer on a staged ext4 file after the ELF mapping is dropped.
+Reserve the whole extent before writing any mapped window. On failure,
+rewind and write the complete buffer. Set the exact length on either
+path. This also handles the binary packer's buffered fallback. An image
+already packed in place only needs its existing final truncate.
+
+Measured on the 7950X3D against conversion from the completed mapping,
+warm inputs and fresh ext4 files, cache off. The prototype used the
+side artifact threshold of 16 MiB. The replacements between 45 and
+73 MiB saved little, so keep those on the simple path and start at
+96 MiB. The 16 MiB threshold for new side artifacts is unchanged.
+
+| Input and format | Output | Foreground ms | Through completion |
+|---|---:|---:|---:|
+| rustc-driver Intel HEX | 243 MiB | 509 → 469 | −7.6% |
+| rustc-driver S-record | 260 MiB | 671 → 604 | −5.7% |
+| 256 MiB load, Intel HEX | 720 MiB | 1370 → 1214 | −11.3% |
+| 256 MiB load, S-record | 768 MiB | 1461 → 1317 | −9.8% |
+| 100 MiB address gap, binary | 116 MiB | 105 → 82 | −13.3% |
+
+Four balanced pairs per case, two for the dense load. All outputs were
+byte-identical. Only the two rustc-driver cases cleared the one-percent
+margin on both clocks after Holm correction across the 14 comparisons.
+
+Two reversed `--no-fork --stats` diagnostics with the final cutoff showed
+the cost of these writes. CPU rose 10–12% on rustc-driver and 25–26% on
+the dense input. For the buffered binary with a gap, mean CPU rose from
+155 to 220 ms and peak RSS from 196 to 280 MiB. Output on tmpfs and
+with one worker used sequential writes. Forced reservation failures and
+a failed fourth mapping after three 128 MiB windows all recovered the
+original bytes for Intel HEX, S-record and symbolsrec. Forced final
+truncate and sequential write failures rolled back and a retry succeeded.
+
+### Encoding record runs with the link pool
+
+Plan the stateful parts of GNU text output in order. An Intel HEX data
+run stops at a piece boundary or the next 64 KiB address boundary.
+S-records use the narrowest address width that fits all the pieces.
+Split a long S-record piece only between full lines. Estimate work by
+the exact encoded lengths, grouping about 512 KiB at a time. Each job
+fills a separate buffer in order. Feed those parts to the existing writer
+without copying all the records into another vector. The path-based
+APIs and links with one worker or under 1 MiB of load data remain serial.
+
+Foreground medians in ms on the 7950X3D, starting from the parallel
+replacement writer, warm inputs, fresh ext4 files and cache off. Four
+order-balanced pairs except two for the dense load.
+
+| Input | Intel HEX | S-record |
+|---|---:|---:|
+| 1 MiB load | 9.2 → 5.9 | 9.7 → 6.2 |
+| 16 MiB load and 100 MiB address gap | 75 → 25 | 82 → 28 |
+| 24 MiB load and 256 MiB debug | 213 → 117 | 221 → 119 |
+| 256 MiB load | 1169 → 249 | 1247 → 267 |
+| Mold debug | 405 → 320 | 421 → 326 |
+| rustc-driver | 470 → 228 | 603 → 236 |
+
+Eleven of the twelve reductions clear the one-percent margin on both
+clocks after Holm correction across these and four one-worker controls.
+The smallest Intel HEX case clears it only on foreground time. The
+one-worker controls showed no clear change. Every output matched the
+serial version byte for byte. Additional checks covered six ELF targets,
+the symbolsrec prelude, segment resets, a failed fourth mapping and a
+complete fallback rewrite from byte zero.
+
+Two reversed `--no-fork --stats` diagnostics of the batching prototype
+showed peak RSS on the dense image falling from 1823 to 1255 MiB for
+Intel HEX and 1824 to 1298 MiB for S-records. Mean CPU fell 12% and 10%
+respectively. The smaller buffers avoid the growth and copying of a
+single large vector.
 
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 

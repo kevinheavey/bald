@@ -98,7 +98,8 @@ theorem points_to (ok : prepare r = .ok j) (file : Implements j l out)
   obtain ⟨_,_,_,_,_,_,pos,code,nonzero,row,info,value,empty,atText,exec,_,_,_,small,span⟩ := unpack
   have init : part.zeroFill = false := by
     have ty := src.2.2.2.2.2.2.1
-    cases h : part.zeroFill <;> simp [kind,h] at ty ⊢
+    cases h : part.zeroFill <;> simp [h] at ty ⊢
+    simp [ty,x86Unwind] at kind
   have live : part.block ∈ kept j.source (oracle j.source.input) := by
     obtain ⟨_,_,plan,_⟩ := prepared ok
     rw [← plan]
@@ -182,7 +183,8 @@ theorem preserved (ok : prepare r = .ok j) (file : Implements j l out)
   obtain ⟨⟨⟨⟨kind,_⟩,_⟩,_⟩,all⟩ := valid
   have init : part.zeroFill = false := by
     have ty := src.2.2.2.2.2.2.1
-    cases h : part.zeroFill <;> simp [kind,h] at ty ⊢
+    cases h : part.zeroFill <;> simp [h] at ty ⊢
+    simp [ty,x86Unwind] at kind
   obtain ⟨_,_,plan,_,_⟩ := prepared ok
   have live := List.mem_map_of_mem (f := Part.block) mem
   rw [plan] at live

@@ -11,7 +11,7 @@ set_option maxRecDepth 8192
 set_option maxHeartbeats 2000000
 
 section
-variable {reg libs files out : List ByteArray} {opt : LinkOptions}
+variable {reg files out : List ByteArray} {libs : List Archive} {opt : LinkOptions}
   {base : Nat} {o : Object} {b : ByteArray} {i : Input}
 
 theorem inspectAll_exact :
@@ -140,7 +140,7 @@ theorem materialized {os : List Object} (src : Sources reg files opt i)
     have fits : n < files.length := by omega
     exact ⟨files[n]::bs,.cons ⟨n,slots n o pos,List.getElem?_eq_getElem fits⟩ copied⟩
 
-def Search (opt : LinkOptions) (reg libs out : List ByteArray) : Prop :=
+def Search (opt : LinkOptions) (reg : List ByteArray) (libs : List Archive) (out : List ByteArray) : Prop :=
   ∃ files i parts absolute picked added,
     archiveGroup reg.length libs = .ok files ∧ (∀ f ∈ files, inspect f = .ok ()) ∧
     decodeWith reg files opt .reference = .ok (i,parts,absolute) ∧
@@ -175,16 +175,16 @@ theorem advance_success {parts absolute}
     ⟨files,i,parts,absolute,picked,added,read,inspected,decoded,(select_exact _ _).mp e,copied,rfl⟩⟩
 
 /-- A member retained from an earlier group was selected at that exact
-point in the search. Its bytes are the payload of a physical header,
+point in the search. Its bytes are identified by a physical header,
 including when the same archive or same bytes occur more than once. -/
 theorem occurrence (hit : Search opt reg libs out) {k : Nat}
     (data : out[reg.length+k]? = some b) :
-    ∃ files i parts absolute picked o n a names pos next label,
+    ∃ files i parts absolute picked o n a r,
       archiveGroup reg.length libs = .ok files ∧
       decodeWith reg files opt .reference = .ok (i,parts,absolute) ∧
       i.extraction (i.regular ++ picked) ∧ picked[k]? = some o ∧
       o.fileSlot = some (reg.length+n) ∧ files[n]? = some b ∧
-      a ∈ libs ∧ Ar.Span a pos (.member names) b next label := by
+      a ∈ libs ∧ a.Physical false r b := by
   obtain ⟨files,i,parts,absolute,picked,added,read,_,decoded,trace,copies,rfl⟩ := hit
   rw [List.getElem?_append_right (Nat.le_add_right ..),Nat.add_sub_cancel_left] at data
   have row : ∃ o, picked[k]? = some o ∧ Backed reg.length files o b := by
@@ -199,12 +199,8 @@ theorem occurrence (hit : Search opt reg libs out) {k : Nat}
       | succ k => exact ih data
   obtain ⟨o,chosen,n,idx,slot⟩ := row
   obtain ⟨j,a,pre,rows,r,arch,_,directory,_,localSlot⟩ := archive_slot read slot
-  obtain ⟨_,names,_,members,_,layout,same,_⟩ := Ar.indexed directory
-  rw [same,List.getElem?_map] at localSlot
-  obtain ⟨m,atRow,rfl⟩ := Option.map_eq_some_iff.mp localSlot
-  obtain ⟨_,next,_,span,_⟩ := layout.member atRow
-  exact ⟨files,i,parts,absolute,picked,o,n,a,names,m.offset,next,m.name,
-    read,decoded,trace,chosen,idx,slot,List.mem_of_getElem? arch,span⟩
+  exact ⟨files,i,parts,absolute,picked,o,n,a,r,read,decoded,trace,chosen,idx,slot,
+    List.mem_of_getElem? arch,(Archive.occurrence directory localSlot).1⟩
 
 end
 

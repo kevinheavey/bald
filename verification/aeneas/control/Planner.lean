@@ -53,11 +53,12 @@ private def consumer : IO Unit := do
     [(2, "Relative", true), (3, "Symbolic", false)] {} [1]
   require fn_gone [(0, "Spans}::contains"), (0, "copy _3")]
   require fn_update [(0, "plan::replaced"), (0, "false>(move _15)"), (1, "&_14"),
-    (1, "closure#1"), (6, "copy _19.relative"), (6, "&_16"), (6, "move _36, move _38, move _39")]
+    (1, "closure#1"), (6, "copy _19.relative"), (6, "&_16"), (6, "move _36, move _38, move _39"),
+    (463, "::from_residual")]
   sequences "retirement callback" fn_update 1 (fun b => [(4, residual (b 0))])
     (fun b => ["replaced"] ++ if b 0 then [] else ["kind", "rewrite"])
     [(0, "::replaced", "replaced"), (5, "::kinds", "kind"), (6, "::rewrite", "rewrite")]
-    { stop := [7, 360] } [4]
+    { stop := [7, 463] } [4]
 
 def main : IO Unit := do
   sources

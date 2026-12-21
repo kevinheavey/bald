@@ -120,7 +120,7 @@ private def replacement : IO Unit := do
     (fun b => (if b 0 then ["attempt"] else []) ++ if b 0 && b 1 then ["accept"] else ["undo"])
     [(21, "::in_place", "attempt"), (25, "::used", "accept"), (157, "::truncate", "undo")]
     { entry := 19, stop := [25, 157] } [19, 24]
-  require fn_update [(194, "::new"), (217, "::prefix")]
+  require fn_update [(301, "::new"), (322, "::prefix")]
   check "stable partition" fn_order [["sort", "search"]]
     [(0, "::sort_by_key", "sort"), (1, "::partition_point", "search")]
   require fn_key [(0, ".kind"), (0, "!=")]

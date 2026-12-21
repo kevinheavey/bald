@@ -2414,6 +2414,7 @@ dependencies = [
  "bald-input-window-proof",
  "bald-macho-sans-debug",
  "bald-par",
+ "bald-rayon",
  "bald-reloc-wire",
  "bytemuck",
  "twox-hash",

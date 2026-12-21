@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
+rayon.workspace = true
 bald-layout-script-types.workspace = true
 bald-error.workspace = true
 bald-layout-types.workspace = true
@@ -22,6 +24,7 @@ bald-layout-placement.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-bumpalloc = { path = "../bald-bumpalloc" }
 
 [[bench]]

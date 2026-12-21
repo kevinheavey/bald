@@ -1,11 +1,15 @@
 # An executable static linker in Lean
 
-[LinkReference.link](../verification/LinkReferenceInput.lean) takes ordered
+[Boundaries.link](../verification/LinkReferenceBoundaries.lean) takes ordered
 object bytes, a list of archive files and link options. It returns bytes of a
 Linux x86-64 ELF executable or an error. It constructs the file from
 scratch, including the entry point, program headers, symbol and string
 tables, and section headers. No other linker, output file or placement
 witness participates in construction.
+
+For static AArch64 and RV64I objects, see [instruction relocations](link-arch.md).
+For shared objects, see [dynamic ELF output](link-dynamic.md).
+For a PIE with a C main and pthread TLS, see [glibc startup](link-tls.md#glibc-startup).
 
 ## Run it
 
@@ -20,11 +24,12 @@ python3 verification/link_reference.py "$ref"
 # Include production Bald when built.
 cargo build --locked -p bald-elf --no-default-features
 python3 verification/link_reference.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_reference_layout.py "$ref" --bald target/debug/bald-elf
 ```
 
 For a direct link, supply a new output filename. Options may appear
 among the input files. Use `--` to end option processing. You may mix
-objects, GNU archives and explicit groups. By default a consecutive
+objects, regular and thin GNU archives, and explicit groups. By default a consecutive
 run of lazy archives forms one search group. Use `--start-group` and
 `--end-group` to set boundaries explicitly. A group can rescan earlier
 members to satisfy dependencies introduced by later members of that
@@ -35,6 +40,8 @@ linkers that keep lazy definitions for later backward references.
 * `-e NAME` or `--entry=NAME` selects the entry point, defaulting to `_start`.
 * Each `-u NAME` or `--undefined=NAME` requires a definition. The entry
   and all required names participate in archive extraction and survive GC.
+* `-T FILE`, `--script FILE` or `--script=FILE` supplies one
+  [placement script](#script-placement) for the ordinary static profile.
 * Each `--defsym=NAME=VALUE` defines an absolute symbol. Values are unsigned
   ELF64 integers in decimal (no leading zeros) or hexadecimal with a `0x`
   prefix. Duplicate strong definitions fail.
@@ -87,10 +94,188 @@ live bytes as `--audit`. It cannot check published names or locate a
 contribution with no such path. The regular audit never switches to the
 stripped mode on missing or damaged metadata.
 
+## Thin archives
+
+Build a thin archive with `ar rcsT lib.a obj/helper.o`. The command line
+accepts it wherever an ordinary GNU archive can appear. Relative member
+paths resolve from the archive's directory. Paths must be UTF-8.
+Each distinct path is read once per archive occurrence, including paths
+for dormant members. As with object files, use trusted inputs.
+
+The [thin reader](../verification/LinkReferenceThin.lean) walks the
+60-byte headers without skipping external payload sizes. Rebuilding an
+object can change its size without changing the map. Changing its exports
+requires rebuilding the index. A GNU `/offset:origin` reference must point
+to a member header in a regular archive. The reader walks that archive
+from its first member to validate the origin.
+
+[Thin.providers](../verification/LinkReferenceThinProofs.lean) relates
+each file slot to the external snapshot, physical header offset and ELF
+declarations. [Thin.raw_map](../verification/LinkReferenceIndex.lean)
+checks the physical index against all of those declarations in order.
+The proofs start with the archive and external file bytes. Path resolution
+and file system access happen at the CLI boundary.
+
+## Thread-local storage
+
+The [runtime image builder](link-tls.md) supports x86-64 local-exec
+TLS, including zero-filled storage and cross-object definitions. The
+front end selects it for TLS inputs or with `--runtime`. Use `--check`
+for these images. The executable must install FS before accessing TLS.
+
+## Static visibility
+
+Hidden and protected globals still resolve by name across regular objects
+and selected archive members. Strong, weak and COMMON precedence is
+unchanged. For a given name, any hidden declaration takes priority over
+protected, then default. This includes undefined references and losing
+definitions, even when GC drops their sections. A local with the same
+name and a member left in the archive have no effect.
+
+The reference preserves the winning global or weak binding in
+`.symtab`. The [visibility proof](../verification/LinkReferenceVisibility.lean)
+relates its `st_other` byte to symbol slots in selected files.
+`--audit` also accepts a hidden symbol localized by the external linker
+if it retains hidden visibility. The history certificate reader still
+requires default visibility. The [static cases](../verification/link_reference_static.py)
+include freestanding GCC and, when installed, Clang programs.
+
+## Linker-defined symbols
+
+The ordinary static CLI tries [the core linker](../verification/LinkReferenceInput.lean)
+first. If it needs a missing boundary, it uses definitions from regular
+files, selected archive members and `--defsym` before supplying any names
+itself. Both strong and weak references can request a boundary. A weak
+reference alone cannot extract an archive member. The runtime TLS path
+does not supply these symbols.
+
+| Names | Value in the final load map |
+| --- | --- |
+| `__ehdr_start`, `__executable_start` | Address of the mapped ELF header |
+| `etext`, `_etext`, `__etext` | Highest end of an executable load |
+| `edata`, `_edata` | Highest end of a load's nonempty file-backed range |
+| `__bss_start` | Start of the first writable zero-fill tail, or the initialized end if none exists |
+| `end`, `_end` | Highest end of a load in memory |
+
+Ends are exclusive. They include any padding inside a load. A trial
+link establishes the layout. The final pass publishes absolute symbols
+and checks that boundary values and the selected input slots are stable.
+The [proofs](../verification/LinkReferenceBoundaryProofs.lean) recover
+the original unresolved names, the generated rows in the output table
+and the bytes of each live use, including PC-relative and size fields.
+
+The audits use the candidate's program headers. The regular audit also
+checks the published values, accepting section-relative labels and the
+local header aliases used by GNU ld and Bald. A script can give these
+names other meanings. For example, GNU ld can round `_end` up to the next
+page after a text-only image. [The boundary tests](../verification/link_reference_boundaries.py)
+check that such a mismatch fails the audit.
+
+## Packed layout
+
+The default [section planner](../verification/LinkReferencePacking.lean)
+collects equal input names with the same low three flag bits and storage
+type, preserving input order within a section. Dotted names stay distinct.
+Frame records keep individual headers for the audit. Alignments above a
+page also start a separate section to avoid materializing large gaps.
+Each section starts at its strictest alignment and each contribution
+still gets its own aligned address and relocation base.
+
+[Runs](../verification/LinkReferenceRuns.lean) group sections by load
+permissions, putting initialized data before NOBITS. A load ends its file
+image at the last initialized byte. Alignment gaps before BSS and all
+subsequent zero storage use only virtual memory. The next load begins on
+a fresh page. The [TLS profile](link-tls.md) uses the same packing for
+ordinary sections after its separate template.
+
+## Script placement
+
+The [script adapter](../verification/LinkReferenceScript.lean) uses the
+[standalone interpreter](dyn-script.md) in GNU mode. For example, save
+this as `placement.ld` and run
+`"$ref" -o app -T placement.ld start.o helpers.o`.
+
+```ld
+SECTIONS {
+  . = 0x410040;
+  .boot : { *(.text) }
+  .calls : { *(SORT_BY_NAME(.text.*)) }
+  . = ALIGN(4096);
+  .constants : { *(.rodata*) }
+  . = ALIGN(4096);
+  .rw : { KEEP(*(.data.keep)) *(.data*) }
+  .zero : { *(.bss*) }
+}
+```
+
+The location counter starts at zero. Leave space for the read-only
+header mapping at 0x400000 and separate permission changes by pages.
+Explicit output addresses must meet the strictest input alignment.
+Each output must have one storage type and permission class. Adjacent
+compatible outputs share a load. An intervening unused page starts a
+new load, so a large address gap costs no file space.
+
+The planner consumes live contributions in selector order, including
+exact names, trailing stars, sorting, overlapping selectors and orphan
+insertion. A selector-only body with no matches emits no header.
+Top-level assignments to `.` and output addresses can refer to earlier sections.
+
+Inside a nonempty output section, assignments to `.` can reserve space
+before, between and after inputs. Each contribution is still rounded to
+its own alignment after a move. Assertions test the location counter
+at their position in the body. For example, an output aligned at a page
+boundary can reserve its first eight bytes and check the position of
+the next group of inputs.
+
+```ld
+.rw : {
+  . = . + 8;
+  *(.data)
+  . = ALIGN(256);
+  ASSERT(. == ADDR(.rw) + 256, "alignment");
+  *(SORT_BY_NAME(.data.*))
+  . = . + 16;
+}
+```
+
+The [spacing pass](../verification/LinkReferenceSpacing.lean) records
+only distances. A gap in initialized output, including alignment, is
+limited to 1 MiB. NOBITS gaps can be larger and require no file bytes.
+The [execution proof](../verification/LinkReferenceScriptProofs.lean)
+projects the entire sequence onto the standalone interpreter's input
+distribution. It replays the commands in order and uses
+[scheduled](../verification/LinkReferenceSpacingProofs.lean) to recover
+the same piece addresses and final counter by executing each body
+directly. [script_placement](../verification/LinkReferencePackedProofs.lean)
+reads each requested address, name, alignment and size from the ELF
+directory. Both alternate-layout audits require the requested contribution
+addresses while permitting different file offsets and segment boundaries.
+
+With `--gc-sections`, `KEEP` adds roots after archive and COMDAT
+selection. [keep_root](../verification/LinkReferenceScriptProofs.lean)
+proves that a matching selected input survives collection. Its references
+can keep other sections alive. Matching a section in an unused archive
+member or a discarded group does not revive it. In the layout suite,
+two COMDAT copies of `.data.keep` point to different targets. Lean keeps
+only the winner's target. GNU ld and Bald also kept the loser's target
+when both copies matched `KEEP`. The differential test uses one copy,
+and the Lean selection test adds the second.
+
+This subset excludes TLS, frame records, symbol definitions in scripts,
+`SIZEOF_HEADERS`, `DEFINED`, data commands and bodies that move the
+counter or test assertions without selecting any live input. COMMON
+allocations appear as synthetic `.bss` inputs.
+
+The [layout suite](../verification/link_reference_layout.py) runs scripts
+with Lean, GNU ld and Bald, compares symbol values, and checks retention,
+sparse BSS, changed scripts, invalid permissions and corrupted directory
+rows. A stress case packs 1,172 input BSS sections into one output section
+and runs under Linux's 64 KiB program header table limit.
+
 ## Frame records
 
 The linker can copy GNU assembler `.eh_frame` contributions into separate
-read-only loads. The [reader](../verification/LinkCfi.lean) accepts one
+sections within a read-only load. The [reader](../verification/LinkCfi.lean) accepts one
 24-byte `zR` common information entry (CIE) followed by contiguous,
 four-byte-aligned frame description entries (FDEs). Each FDE has a
 single PC32 relocation on its initial PC, in record order, with a local
@@ -99,9 +284,14 @@ in the executable section. The FDE can contain a variable-length
 instruction sequence, including an ordinary GCC frame pointer prologue.
 
 With section GC, a live code section retains its frame data. A frame
-record does not itself keep code alive. If one frame contribution refers
-to both live and discarded code, the linker rejects the missing target.
-The [frame proofs](../verification/LinkReferenceCfi.lean) establish
+record does not itself keep code alive. When a live frame contribution
+also describes discarded code, the runtime builder keeps just its live
+records. Use `--eh-frame-hdr` to request the [compact representation and
+search index](link-unwind.md#fresh-links) even without GC. LLVM
+SHT_X86_64_UNWIND inputs also select the runtime builder. Validate
+these files with `--check`.
+
+For ordinary unmodified frame contributions, the [frame proofs](../verification/LinkReferenceCfi.lean) establish
 record coverage, retention, the decoded PC and range in the loaded code,
 and preservation of every byte outside the PC fields.
 
@@ -109,10 +299,10 @@ For `--audit`, the corresponding output `.eh_frame` section supplies
 a placement hint. Each contribution still has to pass the load and byte
 checks. Linkers that share CIEs or even trim padding in the last FDE
 can produce a different representation. The
-[history checker](../verification/LinkUnwind.lean) separately checks
-CIE sharing and the search table in `.eh_frame_hdr`. The reference
-linker does not generate that index, interpret the instructions or
-support personality routines and language-specific exception data.
+[unwind reader](../verification/LinkUnwind.lean) checks the physical
+FDEs and the index separately. The reference linker does not interpret
+the instructions or support personality routines and language-specific
+exception data.
 
 ## The claims
 
@@ -128,13 +318,26 @@ support personality routines and language-specific exception data.
   and alignment. Loads are separated at page boundaries. Contributions
   occupy distinct memory ranges, including uninitialized objects. The entry lies
   inside executable file bytes. The canonical layout has a read-only
-  header load, one load per contribution and a non-executable stack.
-* [slot_start](../verification/LinkReferenceLayout.lean) proves the next
-  contribution starts at an address divisible by both the page size and
-  its required alignment. The gap is smaller than their least common
-  multiple. The virtual cursor includes the image base before rounding.
-  The file cursor advances in pages independently. An 8 MiB-aligned BSS
-  and a boundary case at 2^46 each keep the file below 32 KiB.
+  header load, packed loads and a non-executable stack.
+* [layout_exact](../verification/LinkReferenceLayout.lean) proves that
+  the packed slots are a permutation of the live inputs. The placement
+  witness stays in input order. [slot_start](../verification/LinkReferencePacking.lean)
+  bounds the extra rounding after each explicit location-counter move
+  by the next input's alignment.
+  [packed_section](../verification/LinkReferencePackedProofs.lean)
+  reads back the ELF header at each contribution's shared section index
+  and establishes its flags, type, alignment, extent and file translation.
+  [image_load](../verification/LinkReferenceLoad.lean) connects each
+  contribution to the actual containing program header. The virtual and
+  file cursors advance independently. An 8 MiB-aligned BSS and a boundary
+  case at 2^46 each keep the file below 32 KiB.
+* [zero_tail and zero_gap](../verification/LinkReferencePadding.lean)
+  cover gaps within and between sections. In a constructed file, every
+  address in a packed load outside the initialized inputs reads as zero.
+  The entire tail starting at `p_vaddr + p_filesz` has no file offset
+  and reads as zero even for a checked file. A Linux fixture reads four
+  such gaps. Modifying physical bytes past `p_filesz` leaves the result
+  unchanged. Modifying file-backed padding changes it.
 * [checked_file](../verification/LinkReferenceCanonical.lean) characterizes
   all files accepted by `--check` for a successful link. They have the
   constructed file's length and agree byte for byte on the directory,
@@ -194,7 +397,7 @@ support personality routines and language-specific exception data.
   represents an empty archive.
 * [physical_member](../verification/LinkReferenceArchive.lean) traces
   each archive input back to its file number in the group, local
-  member index, physical header and bounded byte slice. The input ID
+  member index, physical header and embedded or external bytes. The input ID
   counts regular objects and every member of the preceding files,
   including those with no exports. Equal offsets in different files
   cannot alias. Each chain of consecutive members ends at EOF,
@@ -320,9 +523,9 @@ support personality routines and language-specific exception data.
   zero, with the usual addend and PC-relative arithmetic. Weak uses
   alone never pull a provider out of an archive. The fallback excludes
   [reserved names](../verification/LinkReserved.lean), the frame header
-  and section boundaries. For instance, an unresolved live weak use of
-  `_end` is rejected because the linker can supply a nonzero address.
-  An explicit winner or a discarded use needs no fallback.
+  and section boundaries. The CLI [supplies load boundaries](#linker-defined-symbols)
+  such as `_end`. Other unresolved reserved names such as `_DYNAMIC` still
+  fail on live uses. An explicit winner or a discarded use needs no fallback.
 * [kept_sibling](../verification/LinkPlan.lean) proves that reaching
   one member of a surviving COMDAT group retains all its selected
   siblings. [path_iff](../verification/LinkResolveTargets.lean) characterizes
@@ -706,7 +909,7 @@ covers both generated functions and the proofs of agreement.
 The input profile covers regular ELF64 little-endian relocatables,
 nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 `.bss` NOBITS and dotted subsections, local and section-symbol references,
-default-visible global and weak references, absolute definitions,
+default, hidden and protected global and weak symbols, absolute definitions,
 nonempty global `STT_OBJECT` COMMON declarations,
 COMDAT, GNU section retention, optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,
@@ -740,7 +943,7 @@ the decoded ELF64 directory and symbol slots against the input bytes.
 Conformance with the entire ELF ABI, the Linux kernel's execution of
 the linked program and correctness of every native link remain outside
 the proof. Program execution, comparisons with Bald and GNU ld, and
-damage controls test those boundaries. Dynamic linking, scripts,
+damage controls test those boundaries. Dynamic linking, extended script semantics,
 unwind indexing, TLS and architecture-specific relaxations have
 separate contracts. The [history checker](link-certificate.md) still covers behaviors such
 as retained entries and publication that a fresh link cannot exercise.

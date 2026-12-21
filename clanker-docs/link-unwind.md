@@ -56,3 +56,80 @@ triples walk checked 2,190 across 1,112 images. The
 retired FDE without indexing it, reversing two otherwise correct table
 rows, and moving a header key and its FDE together to the forwarding
 entry while keeping the search table sorted.
+
+## Fresh links
+
+With `--eh-frame-hdr`, the [runtime builder](../verification/LinkReferenceRuntimeImage.lean)
+performs archive selection and code GC first. The [frame writer](../verification/LinkReferenceUnwind.lean)
+keeps an FDE exactly when its code section has a placement. It copies
+the CFA instructions, recomputes the link to a single shared CIE and
+writes a PC-relative start. Two functions in the same live code section
+keep both records. With no live records, both sections and the extra
+program headers are omitted. Named frame contributions and overlapping
+live ranges are rejected.
+
+The read-only load contains the terminated frame stream and a version-1
+`.eh_frame_hdr`. The frame pointer is relative to the field itself.
+Both columns of the sorted search table are relative to the header.
+All distances must fit signed 32-bit fields. PT_GNU_EH_FRAME names
+just the header and its table.
+
+The compact reader checks variable-length records against a shared
+GNU or LLVM x86-64 zR CIE. The history reader keeps its original
+fixed-width checks. The [fresh proofs](../verification/LinkReferenceUnwindProofs.lean)
+cover record filtering, sorting, signed displacements and the search
+result for any PC after a successful link. The independent output
+scan and the decoded index must agree with the planned live spans.
+
+After building [the static reference](link-reference.md), run with
+G++, Rust and libgcc available.
+
+```sh
+python3 verification/link_reference_unwind.py "$LEAN_PATH/LinkReferenceMain" --bald target/debug/bald-elf
+```
+
+[The replay](../verification/link_reference_unwind.py) checks mixed
+live and dead records, archive extraction, shared CIEs and mutations
+of the table, FDEs and program headers. A [native host](../verification/link_unwind_host.cc)
+maps the load bytes of position-independent test functions, reads the
+frame pointer from PT_GNU_EH_FRAME and registers the stream with libgcc.
+A C++ exception and a [Rust panic](../verification/link_unwind_host.rs)
+each cross a Lean-linked Rust C-unwind function and a C++ caller before
+the host catches them. The same test runs with GNU ld and optionally
+Bald. The host supplies both language runtimes and uses explicit frame
+registration. The test exercises real unwinding through the frame
+instructions. It does not test system-loader discovery of the index.
+
+## Dynamic images
+
+The [dynamic linker](link-dynamic.md) accepts the same GNU and LLVM
+x86-64 zR records for shared objects and PIEs, including
+[glibc startup](link-tls.md#glibc-startup). It retains every code
+contribution in this profile. The [index builder](../verification/LinkReferenceDynamicFrames.lean)
+reserves space for the records and header, places the code and then
+fills both sections. The final layout must preserve the reserved
+sizes, all code addresses and the start of each unwind section.
+
+The dynamic and glibc executable checkers reopen the finished ET_DYN
+image through its section headers and SHT_DYNSYM. Both require the
+same physical scan, load permissions and search-table agreement as
+the static writer. `FrameIndex.lookup` shows that searching with a
+PC minus its load bias recovers precisely the ranges covering that
+PC after rebasing. No unwind program header is emitted without records.
+
+Build the dynamic front end as in [dynamic ELF output](link-dynamic.md).
+Run both replays on x86-64 Linux with glibc 2.34 or later.
+
+```sh
+python3 verification/link_reference_unwind.py "$LEAN_PATH/LinkReferenceDynamicMain" --shared --bald target/debug/bald-elf
+python3 verification/link_libc.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+```
+
+The shared replay uses dlopen and dlsym. The C++ library calls a Rust
+library across a PLT slot. Both exceptions traverse both shared objects,
+with lazy and immediate binding. In this test the system unwinder
+discovers the indexes without explicit frame registration. The host
+provides the throw, panic and handlers. The linked libraries need no
+personality routines or language-specific exception tables. The glibc
+replay separately omits frame pointers and uses backtrace to recover
+the exact return addresses of two nested calls in a PIE.

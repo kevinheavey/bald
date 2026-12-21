@@ -60,8 +60,11 @@ theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok 
     have chosen : p.block ∈ selected j.source :=
       List.mem_filter.mpr ⟨block,decide_eq_true h⟩
     have root : p.block.id ∈ j.source.roots := by
-      rw [plan.roots]
-      exact List.mem_append_right _ (List.mem_map_of_mem (List.mem_filter.mpr ⟨chosen,marked⟩))
+      obtain ⟨_,decoded⟩ := plan.inputs
+      have roots := (plan.roots decoded).1
+      rw [roots]
+      exact List.mem_append_right _ (List.mem_append_left _
+        (List.mem_map_of_mem (List.mem_filter.mpr ⟨chosen,marked⟩)))
     simp only [kept,List.mem_filter,reachable,Bool.or_eq_true,List.contains_iff_mem,live_exact]
     exact ⟨chosen,.inr (.root root)⟩
 

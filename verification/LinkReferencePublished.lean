@@ -13,7 +13,7 @@ variable {r : Request} {j : Job} {out : ByteArray}
 
 def SectionOf (j : Job) (id number : Nat) :=
   (id ∈ j.absoluteIds ∧ number = shnAbs) ∨
-    ∃ i, ((slots j).map (fun s => s.part.block.id))[i]? = some id ∧ number = i + 1
+    ∃ s ∈ slots j, s.part.block.id = id ∧ number = s.index + 1
 
 def Details (j : Job) (d : Defn) (sym : Objects.Symbol) :=
   sym.value = target (layout j) d ∧ sym.size = d.size ∧
@@ -30,16 +30,13 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
   have model := implements file (supported ok)
   rcases List.mem_append.mp m with m | assign
   · rcases List.mem_append.mp m with m | constant
-    · obtain ⟨⟨i,t⟩,slot,label⟩ := List.mem_flatMap.mp m
-      have mem := List.snd_mem_of_mem_indexed slot
+    · obtain ⟨t,mem,label⟩ := List.mem_flatMap.mp m
       obtain ⟨sym,atSym,eq⟩ := List.mem_filterMap.mp label
       split at eq <;> try contradiction
       rename_i matched
       cases eq
       change sym.binding ≠ 0 at global
-      have part : t.part ∈ j.parts := by
-        rw [← (layout_exact j).1]
-        exact List.mem_map_of_mem mem
+      have part := slot_part mem
       obtain ⟨_,_,_,_,parts⟩ := prepared ok
       have ordinary : (sym.binding = 1 ∨ sym.binding = 2) ∧ sym.kind ≤ 2 := by
         rcases parts _ part with ⟨c,_,eq⟩ | ⟨_,_,_,_,_,read,_,_,_,_,_,⟨_,parsed,real⟩,_⟩
@@ -56,11 +53,9 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
         Bool.and_eq_true] at matched
       obtain ⟨d,win,⟨⟨⟨id,value⟩,size⟩,weak⟩,kind⟩ := matched
       refine ⟨d,win,?_,size.symm,weak.symm,ordinary.2,Nat.succ_ne_zero _,kind.symm,
-        ordinary.1,.inr ⟨i,?_,rfl⟩⟩
+        ordinary.1,.inr ⟨t,mem,id.symm,rfl⟩⟩
       · change t.base.address + sym.value = _
         rw [target,id,address file.2.placed mem,value]
-      · rw [List.getElem?_map,List.mk_mem_indexed_iff_getElem?.mp slot,id]
-        rfl
     obtain ⟨c,mem,eq⟩ := List.mem_filterMap.mp constant
     split at eq <;> try contradiction
     cases eq
@@ -93,13 +88,32 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
   · change (16:Nat) % 16 ≤ 2
     decide
 
+theorem label_other {s : Symbol} (m : s ∈ labels j) : s.other = j.other s.name s.info := by
+  rcases List.mem_append.mp m with m | assign
+  · rcases List.mem_append.mp m with m | constant
+    · obtain ⟨⟨_,_⟩,_,atPart⟩ := List.mem_flatMap.mp m
+      obtain ⟨_,_,eq⟩ := List.mem_filterMap.mp atPart
+      split at eq <;> cases eq
+      rfl
+    obtain ⟨_,_,eq⟩ := List.mem_filterMap.mp constant
+    split at eq <;> cases eq
+    rfl
+  obtain ⟨_,_,rfl⟩ := List.mem_map.mp assign
+  simp only [assignedLabel,label]
+
 theorem row_binding {i : Nat} {sym : Objects.Symbol}
     (row : (outputTables j).decoded.symbols[i]? = some sym) :
-    sym.other = 0 ∧ (i < (outputTables j).firstGlobal ↔ sym.binding = 0) := by
+    sym.other = j.other sym.name sym.info ∧ (i < (outputTables j).firstGlobal ↔ sym.binding = 0) := by
   simp only [OutputTables.decoded,List.getElem?_toArray,List.getElem?_map,
     Option.map_eq_some_iff] at row
   obtain ⟨s,atRow,rfl⟩ := row
-  exact ⟨rfl,global_boundary atRow⟩
+  refine ⟨?_,global_boundary atRow⟩
+  cases i with
+  | zero =>
+    simp [outputTables] at atRow
+    subst s
+    rfl
+  | succ n => exact label_other ((output_labels j).mp (List.mem_of_getElem? (i := n) atRow))
 
 theorem published_global (ok : prepare r = .ok j) (file : Executable j out)
     {i : Nat} {sym : Objects.Symbol} (row : (outputTables j).decoded.symbols[i]? = some sym)

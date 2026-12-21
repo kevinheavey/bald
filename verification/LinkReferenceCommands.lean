@@ -28,7 +28,9 @@ theorem command_root (ok : prepare r = .ok j) {n : SymbolName}
   | none => exact False.elim (plan.sound.2 _ member rfl ((lookup_missing ..).mp win))
   | some d =>
     have root : d.sectionId ∈ j.source.roots := by
-      rw [plan.roots,LinkOptions.roots]
+      obtain ⟨_,decoded⟩ := plan.inputs
+      have roots := (plan.roots decoded).1
+      rw [roots,LinkOptions.roots]
       apply List.mem_append_left
       rcases List.mem_cons.mp req with rfl | forced
       · rw [plan.entry] at win

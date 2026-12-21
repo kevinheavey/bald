@@ -55,7 +55,7 @@ theorem output_symbol (ok : prepare r = .ok j) (image : Executable j b)
     {i : Nat} {sym : Symbol} (pos : (outputTables j).symbols[i]? = some sym) :
     let t := outputTables j
     readSymbol b 8 t.st t.strings i = .ok sym.decoded ∧
-    number b (t.symoff+i*24+4) 1 = sym.info ∧ number b (t.symoff+i*24+5) 1 = 0 := by
+    number b (t.symoff+i*24+4) 1 = sym.info ∧ number b (t.symoff+i*24+5) 1 = sym.other := by
   intro t
   have cells : Present b t.cells := (Present.append image.1.2).2
   have space : t.shoff ≤ b.size := by rw [image.1.1]; exact Nat.le_add_right ..
@@ -98,17 +98,15 @@ private theorem identification (image : Executable j b) :
 
 private theorem bounds (ok : prepare r = .ok j) (image : Executable j b) :
     let t := outputTables j
-    64 ≤ t.shoff ∧ t.shoff + 64*(t.slots.length+4) ≤ b.size ∧
-      t.slots.length+4 < 0xff00 ∧ t.shstr ≤ t.shoff := by
+    64 ≤ t.shoff ∧ t.shoff + 64*(t.allocated.length+4) ≤ b.size ∧
+      t.allocated.length+4 < 0xff00 ∧ t.shstr ≤ t.shoff := by
   intro t
-  have count := congrArg List.length (layout_exact j).1
-  simp only [List.length_map] at count
-  have n := (supported ok).2.1
-  have top : 64 ≤ t.symoff := Nat.le_trans (by omega : 64 ≤ 64+56*(j.parts.length+2))
-    (Nat.le_trans (up_spec _).1 (monotone ..))
+  have n : t.allocated.length+4 < 0xff00 := by
+    simpa only [t,outputTables,List.length_map] using (supported ok).2.1.2.1
+  have top : 64 ≤ t.symoff := Nat.le_trans (by omega : 64 ≤ 64+56*((batches j).length+2))
+    (Nat.le_trans (up_spec _).1 (Packing.monotone ..).2)
   have a := t.table_space
-  have endPos : b.size = t.shoff + (t.slots.length+4)*64 := image.1.1
-  have size : t.slots.length = j.parts.length := count
+  have endPos : b.size = t.shoff + (t.allocated.length+4)*64 := image.1.1
   unfold OutputTables.shstr OutputTables.str at *
   omega
 
@@ -124,10 +122,10 @@ theorem readback (ok : prepare r = .ok j) (image : Executable j b) :
   have sh : number b 58 2 = 64 := headRead (c := ⟨58,2,64⟩) image (by simp [elfHeader])
   have start : number b 40 8 = t.shoff :=
     headRead (c := ⟨40,8,(directory j).shoff⟩) image (by simp [elfHeader])
-  have count : number b 60 2 = t.slots.length+4 :=
+  have count : number b 60 2 = t.allocated.length+4 :=
     headRead (c := ⟨60,2,(directory j).shnum⟩) image (by simp [elfHeader])
-  have limits : t.shoff ≥ 64 ∧ t.shoff + 64*(t.slots.length+4) ≤ b.size ∧
-      t.slots.length+4 < 0xff00 ∧ t.shstr ≤ t.shoff := bounds ok image
+  have limits : t.shoff ≥ 64 ∧ t.shoff + 64*(t.allocated.length+4) ≤ b.size ∧
+      t.allocated.length+4 < 0xff00 ∧ t.shstr ≤ t.shoff := bounds ok image
   obtain ⟨lo,hi,cap,tables⟩ := limits
   have enough : 64 ≤ b.size := by omega
   have full : t.strings.start + t.strings.size ≤ b.size := by
@@ -145,9 +143,9 @@ theorem readback (ok : prepare r = .ok j) (image : Executable j b) :
     omega
   have rows : (List.range t.symbols.length).mapM (readSymbol b 8 t.st t.strings) =
       .ok (t.symbols.map Symbol.decoded) := read_symbols ok image
-  simp only [readInfoAs,show (8 == 4) = false by decide,Bool.false_eq_true,↓reduceIte,
+  simp only [readInfoAs,readInfoFor,show (8 == 4) = false by decide,Bool.false_eq_true,↓reduceIte,
     Nat.reduceAdd,Nat.reduceSub,Nat.reduceMul,Nat.reduceDiv,magic,cls,version,kind,machine,current,eh,sh,
-    start,count,decide_eq_true enough,decide_eq_true (show t.slots.length+4 > 0 by omega),
+    start,count,decide_eq_true enough,decide_eq_true (show t.allocated.length+4 > 0 by omega),
     decide_eq_true cap,decide_eq_true lo,decide_eq_true hi,dir,OutputTables.one_table,
     OutputTables.strtab_slot,show t.st.stride = 24 from rfl,aligned,decide_eq_true table,
     show t.strings.kind = 3 from rfl,decide_eq_true full,len,rows]

@@ -11,7 +11,7 @@ def SectionHeader.sectionAt (h : SectionHeader) (i : Nat) : Section :=
   ⟨i,h.kind,h.flags,h.start,h.size,h.link,h.info,h.stride⟩
 
 def Symbol.decoded (s : Symbol) : Objects.Symbol :=
-  ⟨s.name,s.shndx,s.info,0,s.value,s.size⟩
+  ⟨s.name,s.shndx,s.info,s.other,s.value,s.size⟩
 
 namespace OutputTables
 variable {b : ByteArray} {t : OutputTables}
@@ -19,12 +19,12 @@ variable {b : ByteArray} {t : OutputTables}
 def sections (t : OutputTables) :=
   (t.headers.indexed.map fun (i,h) => h.sectionAt i).toArray
 
-def st (t : OutputTables) := t.symtab.sectionAt (t.slots.length+1)
-def strings (t : OutputTables) := t.strtab.sectionAt (t.slots.length+2)
-def sectionNames (t : OutputTables) := t.shstrtab.sectionAt (t.slots.length+3)
+def st (t : OutputTables) := t.symtab.sectionAt (t.allocated.length+1)
+def strings (t : OutputTables) := t.strtab.sectionAt (t.allocated.length+2)
+def sectionNames (t : OutputTables) := t.shstrtab.sectionAt (t.allocated.length+3)
 
 def decoded (t : OutputTables) : FileInfo :=
-  ⟨t.sections,t.slots.length+1,(t.symbols.map Symbol.decoded).toArray⟩
+  ⟨t.sections,t.allocated.length+1,(t.symbols.map Symbol.decoded).toArray⟩
 
 theorem row {i h} (ok : Present b t.cells) (pos : t.headers[i]? = some h) :
     let p := t.shoff + i*64
@@ -41,11 +41,11 @@ theorem row {i h} (ok : Present b t.cells) (pos : t.headers[i]? = some h) :
   simp only [readSection,kind,flags,start,size,link,info,stride]
   rfl
 
-theorem header_count (t : OutputTables) : t.headers.length = t.slots.length+4 := by
+theorem header_count (t : OutputTables) : t.headers.length = t.allocated.length+4 := by
   simp [headers]
 
 theorem read_sections (ok : Present b t.cells) :
-    ((List.range (t.slots.length+4)).toArray.map fun i =>
+    ((List.range (t.allocated.length+4)).toArray.map fun i =>
       readSection b 8 i (t.shoff+i*64)) = t.sections := by
   apply Array.ext (by simp [sections,header_count])
   intro i _ bound
@@ -60,18 +60,18 @@ theorem section_slot {i : Nat} {h : SectionHeader} (slot : t.headers[i]? = some 
 
 theorem strtab_slot (t : OutputTables) : t.sections[t.st.link]? = some t.strings := by
   apply section_slot
-  change t.headers[t.slots.length+2]? = _
+  change t.headers[t.allocated.length+2]? = _
   unfold headers
   simp
 
-theorem shstrtab_slot (t : OutputTables) : t.sections[t.slots.length+3]? = some t.sectionNames := by
+theorem shstrtab_slot (t : OutputTables) : t.sections[t.allocated.length+3]? = some t.sectionNames := by
   apply section_slot
   unfold headers
   simp
 
 theorem one_table (t : OutputTables) :
     t.sections.toList.filter (fun s => s.kind == 2) = [t.st] := by
-  let basic := (nullHeader :: t.slots.map contribution)
+  let basic := (nullHeader :: t.allocated.map allocatedHeader)
   have other : (basic.indexed.map fun (i,h) => h.sectionAt i).filter (fun s => s.kind == 2) = [] := by
     apply List.filter_eq_nil_iff.mpr
     intro s mem
@@ -80,7 +80,7 @@ theorem one_table (t : OutputTables) :
     rcases List.mem_cons.mp m with rfl | m
     · simp [nullHeader,SectionHeader.sectionAt]
     obtain ⟨x,_,rfl⟩ := List.mem_map.mp m
-    simp only [SectionHeader.sectionAt,contribution]
+    simp only [SectionHeader.sectionAt,allocatedHeader]
     split <;> decide
   have seq : t.headers = basic ++ [t.symtab,t.strtab,t.shstrtab] := rfl
   rw [sections,seq,List.toList_toArray]
@@ -88,7 +88,7 @@ theorem one_table (t : OutputTables) :
       basic.indexed ++ [t.symtab,t.strtab,t.shstrtab].indexedFrom basic.length := by
     simp [List.indexed,List.indexedFrom,List.zipIdx_append]
   rw [app,List.map_append,List.filter_append,other,List.nil_append]
-  rw [show basic.length = t.slots.length+1 by simp [basic]]
+  rw [show basic.length = t.allocated.length+1 by simp [basic]]
   rfl
 
 theorem table_space (t : OutputTables) : t.shstr + (pool t.nameList).length ≤ t.shoff := by
@@ -98,7 +98,7 @@ theorem table_space (t : OutputTables) : t.shstr + (pool t.nameList).length ≤ 
 theorem symbol_row {i : Nat} {s : Symbol} (ok : Present b t.cells) (space : t.shoff ≤ b.size)
     (pos : t.symbols[i]? = some s) (mem : s.name ∈ t.names ∨ s.name = []) (valid : 0 ∉ s.name) :
     readSymbol b 8 t.st t.strings i = .ok s.decoded ∧
-    number b (t.symoff+i*24+4) 1 = s.info ∧ number b (t.symoff+i*24+5) 1 = 0 := by
+    number b (t.symoff+i*24+4) 1 = s.info ∧ number b (t.symoff+i*24+5) 1 = s.other := by
   have cell : Present b (symbolCells t.names (t.symoff+i*24) s) := by
     intro c m
     exact ok.append.1.append.1.append.1 c (List.mem_flatMap.mpr

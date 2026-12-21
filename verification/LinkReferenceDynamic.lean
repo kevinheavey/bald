@@ -1,0 +1,141 @@
+import LinkReferenceDynamicPlt
+import LinkReferenceDynamicFrames
+
+/-! Construct both lookup tables from the same ordered dynamic symbols.
+One bucket suffices for the small reference images. The GNU bloom filter
+and fingerprints still depend on every exported name. -/
+namespace LinkReference.Dynamic
+open Relr.Elf
+open Relr.Dynamic.HashIndex (gnuHash)
+
+private def sysv (count : Nat) : Chunk :=
+  let chain := (List.range count).map fun i => if i+1 == count then 0 else i+2
+  ⟨".hash",5,2,4,4,".dynsym",0,words 4 ([1,count+1,if count == 0 then 0 else 1,0] ++ chain)⟩
+
+private def gnu (first : Nat) (names : List Name) : Chunk :=
+  let hashes := names.map gnuHash
+  let bits := hashes.foldl (fun b h => b ||| (1 <<< (h%64)) ||| (1 <<< ((h >>> 6)%64))) 0
+  let chains := hashes.indexed.map fun (i,h) =>
+    2*(h/2) + if i+1 == hashes.length then 1 else 0
+  let bucket := if hashes.isEmpty then 0 else first
+  ⟨".gnu.hash",0x6ffffff6,2,8,0,".dynsym",0,
+    words 4 [1,first,1,6] ++ [⟨16,8,bits⟩,⟨24,4,bucket⟩] ++
+    (words 4 chains).map fun c => {c with pos := c.pos+28}⟩
+
+def definition (j : Job) (m : Map) (s : Export) : Symbol :=
+  let label := ((j.pieces.find? (·.sec.index == s.sect)).map Piece.label).getD ""
+  let base := if s.kind == 6 then addr m label - tlsBase m else addr m label
+  ⟨s.name,s.info,index m label,base + s.value,s.size,0⟩
+
+def symbols (j : Job) (m : Map) : List Symbol :=
+  [⟨[],0,0,0,0,0⟩] ++ (j.imports.map fun i => Symbol.mk i.name (16+i.kind) 0 0 0 0) ++
+    j.exports.map (definition j m)
+
+def ordinary (j : Job) (m : Map) : List Chunk :=
+  if j.pointers.isEmpty then [] else
+  let rows := j.pointers.flatMap fun r => [addr m ".data"+r.offset,r.sym*2^32+1,r.addend]
+  [⟨".rela.dyn",4,2,8,24,".dynsym",0,words 8 rows⟩]
+
+def chunks (j : Job) (m : Map) : List Chunk :=
+  let names := j.exports.map (·.name)
+  let strings := (j.soname :: j.needed ++ j.versions.names ++ j.imports.map Import.name ++ names).eraseDups
+  let strtab := pool strings
+  let symtab := (symbols j m).indexed.flatMap fun (i,s) => symbolCells strings (24*i) s
+  let rela := if j.pointers.isEmpty then [] else
+    [(7,addr m ".rela.dyn"),(8,24*j.pointers.length),(9,24)]
+  let interp := j.startup.toList.map fun (path,_) =>
+    Chunk.mk ".interp" 1 2 1 0 "" 0 (literalCells 0 (path ++ [0]))
+  let identity := if j.startup.isSome then [(21,0),(0x6ffffffb,0x8000000)]
+    else [(14,offset j.soname strings)]
+  let tags := (j.needed.map fun n => (1,offset n strings)) ++
+    identity ++ [(5,addr m ".dynstr"),(10,strtab.length),
+    (6,addr m ".dynsym"),(11,24),(4,addr m ".hash"),(0x6ffffef5,addr m ".gnu.hash")] ++
+    j.versions.tags m ++ rela ++ pltTags j m ++ [(0,0)]
+  let payload := j.pieces.map fun p =>
+    Chunk.mk p.label p.sec.kind p.sec.flags p.align 0 "" 0 (literalCells 0 (materialize j m p))
+  interp ++ [⟨".dynstr",3,2,1,0,"",0,literalCells 0 strtab⟩,
+   ⟨".dynsym",11,2,8,24,".dynstr",1,symtab⟩,sysv (j.imports.length+names.length),
+   gnu (j.imports.length+1) names] ++ j.versions.chunks j.soname strings ++
+  ordinary j m ++ payload ++ pltChunks j m ++
+  [⟨".dynamic",6,3,8,16,".dynstr",0,words 8 (tags.flatMap fun (k,v) => [k,v])⟩]
+
+def plan (j : Job) :=
+  let tbssSize := ((j.pieces.find? (·.label == ".tbss")).map (·.sec.size)).getD 0
+  let l := layout (chunks j (layout (chunks j []) tbssSize).spots) tbssSize
+  { l with entry := (j.startup.map fun (x : Name × Nat) => addr l.spots ".text" + x.2).getD 0 }
+
+def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
+    (libs : List ByteArray) (runtime : List ByteArray := []) : Except String Job := do
+  let (j,records) ← inputs soname version interp b libs runtime
+  FrameIndex.attach plan j records fun m =>
+    j.pieces.map fun p => ⟨p.sec.index,addr m p.label,addr m p.label⟩
+
+def expected (j : Job) : List Relr.Dynamic.DynSym :=
+  (symbols j (plan j).spots).map fun s => ⟨s.name,s.info,0,s.shndx,s.value⟩
+
+def absolute (m : Map) (o : Relr.Dynamic.Dso) (r : Reference) : Option Relr.Dynamic.Request := do
+  return ⟨addr m ".data"+r.offset,.absolute (← o.symbols[r.sym]?) r.addend⟩
+
+/-- Demand a physical lookup entry for each planned export. The dynamic
+reader recovers the directory and hash chains from PT_LOAD and PT_DYNAMIC. -/
+def Publishes (j : Job) (o : Relr.Dynamic.Dso) :=
+  o.dir.soname = j.soname ∧ o.dir.needed = j.needed ∧ o.raw = expected j ∧
+  o.vers.entries = j.versions.entries ∧ o.vers.definitions = j.versions.definitions ∧
+  o.vers.requirements = j.versions.providers.flatMap
+    (fun n => j.versions.required.filter (·.1 == n)) ∧
+  o.rs.map some = j.pointers.map (absolute (plan j).spots o) ++
+    j.jumps.indexed.map (jumpRequest (plan j).spots o) ∧
+  Relr.Dynamic.publicIndices o.symbols = List.range' (j.imports.length+1) j.exports.length
+
+instance (j : Job) (o : Relr.Dynamic.Dso) : Decidable (Publishes j o) := by
+  unfold Publishes
+  infer_instance
+
+def Covered (j : Job) (o : Relr.Dynamic.Dso) :=
+  let m := (plan j).spots
+  ∀ p ∈ j.pieces, ∃ s ∈ m, s.pos = addr m p.label ∧ s.pos % p.align = 0 ∧
+    s.chunk.body = literalCells 0 (materialize j m p) ∧
+    Relr.Mapping.mapRange o.dir.ss o.src.bytes.size s.pos (materialize j m p).length = some s.pos
+
+instance (j : Job) (o : Relr.Dynamic.Dso) : Decidable (Covered j o) := by
+  unfold Covered
+  infer_instance
+
+def policy : Relr.Dynamic.Lazy.Policy := {strict := true}
+
+def bindNow (os : List Relr.Dynamic.Dso) (o : Relr.Dynamic.Dso) :=
+  Relr.Dynamic.applies (Relr.Dynamic.scopeOf os) o.mem o.rs
+
+structure Certificate (j : Job) (b : ByteArray) where
+  group : Relr.Dynamic.Lazy.Group (j.root b) j.libraries policy []
+  published : Publishes j group.main
+  covered : Covered j group.main
+  present : (plan j).Present b
+  calls : Calls j (plan j).spots b
+  eager : group.objects.all (bindNow group.objects)
+  frames : Frames.check j.ranges b true
+
+def Certificate.obj {j b} (c : Certificate j b) := c.group.main
+
+def audit (j : Job) (b : ByteArray) : Except String (Certificate j b) := do
+  let g ← Relr.Dynamic.Lazy.verify (j.root b) j.libraries policy
+  let o := g.main
+  if pub : Publishes j o then
+    if ok : (plan j).Present b then
+      if spans : Covered j o then
+        if calls : Calls j (plan j).spots b then
+          if eager : g.objects.all (bindNow g.objects) then
+            if frames : Frames.check j.ranges b true then return ⟨g,pub,spans,ok,calls,eager,frames⟩
+            throw "invalid unwind index"
+          throw "unresolved eager binding"
+        throw "invalid PLT or unreachable call"
+      throw "unmapped contribution"
+    throw "changed ELF field or payload"
+  throw "dynamic publication differs"
+
+def link (j : Job) : Except String ByteArray := do
+  let some b := (plan j).build | throw "invalid dynamic layout"
+  let _ ← audit j b
+  return b
+
+end LinkReference.Dynamic

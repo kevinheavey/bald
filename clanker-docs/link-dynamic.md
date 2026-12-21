@@ -1,0 +1,201 @@
+# Dynamic ELF output from Lean
+
+See [dynamic TLS providers](link-tls.md#dynamic-providers) for libraries
+exporting thread-local variables and [glibc startup](link-tls.md#glibc-startup)
+for the separate `--glibc` mode that starts at a C main function.
+
+[LinkReference.Dynamic](../verification/LinkReferenceDynamic.lean) builds
+Linux x86-64 shared objects and dynamic position-independent executables
+from one ELF relocatable object and an ordered list of shared libraries.
+Supply a SONAME and optionally a default symbol version for a library.
+For a PIE, supply an interpreter and define _start in .text or select
+[glibc startup](link-tls.md#glibc-startup) for a C main.
+The producer writes ELF headers, load segments, payloads, both hash
+formats, dynamic symbols and strings, the dynamic directory and the
+section table. File offsets double as addresses before rebasing.
+The read-only tables, executable code and writable data start on
+separate pages. The stack is non-executable.
+
+## Run it
+
+Use the pinned Lean toolchain on Linux x86-64 with GNU binutils and GCC.
+
+```sh
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs)
+ref="$LEAN_PATH/LinkReferenceDynamicMain"
+echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
+"$ref" -o count.so -shared -soname count.so count.o
+"$ref" --check count.so -shared -soname count.so count.o
+echo 'extern long count; long *ptr = &count;' | gcc -x c -fPIC -c -o ptr.o -
+"$ref" -o libcount.so -shared -soname libcount.so --version COUNT_1 count.o
+"$ref" -o libptr.so -shared -soname libptr.so ptr.o libcount.so
+LD_LIBRARY_PATH=. python3 -c 'import ctypes as c; print(c.POINTER(c.c_long).in_dll(c.CDLL("./libptr.so"), "ptr")[0])'
+python3 verification/link_dynamic.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_versions.py "$ref" --bald target/debug/bald-elf
+```
+
+For a freestanding executable calling a Lean-linked library, continue
+in the same directory. The caller uses the return value as its exit code.
+
+```sh
+echo 'int answer(void) { return 42; }' | gcc -x c -c -fPIC -fno-asynchronous-unwind-tables -o answer.o -
+"$ref" -o libanswer.so -shared -soname libanswer.so --version ANSWER_1 answer.o
+as --64 -o start.o <<'EOF'
+.text
+.globl _start
+_start:
+  call answer@PLT
+  mov %eax, %edi
+  mov $60, %eax
+  syscall
+EOF
+"$ref" -o app -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
+LD_LIBRARY_PATH=. ./app || test "$?" = 42
+ld.bfd -o other -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
+"$ref" --compare-plt other -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
+```
+
+The [replay](../verification/link_dynamic.py) can also run without
+`--bald`. It checks a writable aligned data export using glibc through
+Python ctypes, compares a GCC function and multiple data symbols with
+GNU ld and optionally Bald in fresh processes, checks determinism and
+rejects damage to both hash tables, SONAME, symbol size and data.
+Two providers export the same name. Reversing their order changes
+the selected address. The replay checks positive and negative addends,
+a consumer that defines and requires versions, successful and failed
+`dlvsym` lookups, mismatched providers, and links with GNU ld and
+Bald on either side of the shared-library boundary.
+The PIE case makes three calls through two slots and includes an
+ordinary data relocation. It checks the exit code against GNU ld
+and Bald and counts actual glibc bindings with lazy, eager and
+uncached resolution. It also tests a GCC caller in a second shared
+object and rejects altered code, resolver words and relocation indices.
+A versioned diamond links two wrappers that share one provider and
+checks the executable's direct dependencies. The negative controls
+include a replacement provider with the expected version but a missing
+function. Both image modes of `scripts/check-relr-proof.sh` include
+the replay. The dynamic axiom audit covers the reference linker proofs.
+
+## Scope and guarantees
+
+The [input reader](../verification/LinkReferenceDynamicInput.lean)
+accepts one initialized .data or .data.rel contribution and one .text contribution,
+each optional, with alignment up to 4096. Exports are strong and
+default-visible, with a unique row for each name and version.
+The reader accepts .text suffixes and automatically emits a
+[search table](link-unwind.md#dynamic-images) for supported .eh_frame
+records. It rejects groups, nonempty BSS and other allocated sections.
+
+[Import selection](../verification/LinkReferenceDynamicImports.lean)
+retains every direct library as a DT_NEEDED entry in command order.
+Each strong undefined symbol must be referenced and match a public
+definition in those direct inputs. A bare name selects a default
+definition. An explicit `name@VERSION` request selects that version
+even when it is non-default.
+
+Append `--runtime FILE ...` to supply additional library snapshots for
+the loader. For example, if libwrap.so needs libcount.so, supply
+`start.o libwrap.so --runtime libcount.so`. Only libwrap.so enters
+the executable's DT_NEEDED list. Only reachable libraries enter the
+loader's breadth-first lookup scope. The reader rejects missing
+dependencies and duplicate SONAMEs. A runtime snapshot alone cannot
+satisfy a direct import from start.o.
+
+[Version tables](../verification/LinkReferenceDynamicVersions.lean)
+assign fresh indices to each version definition and each distinct pair
+of provider SONAME and version name. `--version NAME` applies to exports
+without a suffix. GNU assembler's `.symver` creates explicit aliases.
+For example, `.symver previous,op@API_1,remove` and
+`.symver current,op@@API_2,remove` export two implementations of op.
+The second is the default. Version nodes are independent and follow
+first occurrence in the input symbol table. The linker does not read
+version scripts. The [proofs](../verification/LinkReferenceDynamicVersionProofs.lean)
+connect each decoded version entry to its assigned dynamic symbol row.
+
+[The alias replay](../verification/link_dynamic_versions.py) uses
+`dlvsym` for functions and data, calls both versions from one executable
+and checks that a bare reference shares its PLT slot with an explicit
+request for the default version. It rejects exchanged version indices
+even when both symbols have the same name.
+
+R_X86_64_64 data references become .rela.dyn records with their original addends.
+[PLT construction](../verification/LinkReferenceDynamicPlt.lean)
+recognizes direct x86-64 calls and tail jumps with R_X86_64_PLT32 and
+addend -4 to imported functions. Each distinct called symbol gets
+one lazy stub, GOT word and JUMP_SLOT. The PIE has PT_PHDR, PT_INTERP,
+DF_1_PIE and the relocated entry point. In this mode the caller supplies
+startup and exit code. It does not synthesize search paths or implement
+general PIC data references.
+
+The replay models a closed group, with a zero root bias and library
+biases spaced 4 GiB apart. Actual load addresses are chosen by glibc.
+
+[The proofs](../verification/LinkReferenceDynamicProofs.lean) distinguish
+construction from validation. The shared cell writer establishes all
+planned field values on success. Before publishing, the linker also
+runs the [dynamic reader](dyn-group.md) on those bytes. The certificate
+connects each exported input row to its physical dynamic symbol and
+lookup through every emitted hash table. Each contribution is aligned
+and its initialized bytes are visible through the decoded load segments
+before relocation. For a versioned import the named provider in the
+discovered group must define the version. For every planned pointer,
+the physical record has its expected ordinal and the word in the
+[loader model](dyn-lazy.md) equals the resolved address plus its addend
+modulo 2^64 after every call history.
+
+[The binding proofs](../verification/LinkReferenceDynamicBinding.lean)
+connect each displacement to its PLT entry at arbitrary bias, decode
+the cold and hot paths in the output bytes and associate the physical
+JUMP_SLOT with its symbol. The strict group check also requires eager
+resolution to succeed in every reachable object. For each decoded
+JUMP_SLOT, including those in indirect dependencies, the model gives
+the same callee at every call and describes the GOT word before and
+after a demand.
+The byte preservation proof excludes the four patched bytes per call.
+`--check` runs the same validation on an existing file. It checks the
+reference layout and ignores unused padding. The host loader and the
+semantics of the supplied machine code are tested experimentally.
+
+## Compare bindings across layouts
+
+`--compare-data FILE` compares a shared object's initialized writable
+contribution with a fresh Lean link after relocation. For example,
+using the count library above, run
+
+```sh
+ld.bfd -shared -soname libptr.so -o other.so ptr.o libcount.so
+"$ref" --compare-data other.so -shared -soname libptr.so ptr.o libcount.so
+```
+
+[The reader](../verification/LinkReferenceDynamicData.lean) locates
+the contribution using its exported names, sizes, versions and offsets.
+It needs at least one data export. The two images share library
+snapshots and model biases. Each has its own dynamic symbol order,
+relocation tables and load addresses. The [data theorem](../verification/LinkReferenceDynamicDataProofs.lean)
+gives equal loaded bytes after any two modeled call histories, because
+lazy binding can only patch disjoint jump slots. This describes loader
+writes. The program can still modify its own data.
+The replay accepts changes to pointer bytes that RELA overwrites and
+rejects changes to addends and unrelocated data.
+
+`--compare-plt FILE` compares calls in a PIE or shared object with a
+fresh Lean link using the same library snapshots. It requires at least
+one call. [The reader](../verification/LinkReferenceDynamicLocation.lean)
+recovers a PIE caller from the entry point and the input _start offset.
+For a shared object it uses one or more exported code symbols. It checks
+the interpreter or SONAME, dependency order and caller bytes outside
+the displacements. For each call it [follows the encoded branch](../verification/LinkReferenceDynamicCompare.lean)
+to the indirect jump, checks the cold GOT word, the pushed relocation
+ordinal and the PLT0 resolver addresses, then looks up the decoded import.
+
+[The agreement theorem](../verification/LinkReferenceDynamicAgreement.lean)
+gives a common target for each input call under any pair of prior
+histories. The caller and PLT instructions are read from executable,
+non-writable mappings outside all loader writes. Their bytes stay
+unchanged throughout both histories. The files may differ in section
+offsets, PLT order and GOT addresses. The comparison covers traditional x86-64 lazy stubs, including images
+loaded with eager binding. It makes no equivalence claim for unrelated
+data, instructions in the libraries, or the process exit status.
+The replay checks actual exit codes separately and redirects one call
+to a different valid stub as a negative control.
