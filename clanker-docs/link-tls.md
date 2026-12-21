@@ -209,6 +209,45 @@ forces dynamic descriptor allocation for Lean-linked libraries and
 checks GD and TLSDESC access across three successive uses of one module
 ID. Four persistent threads verify fresh initialization and cached writes.
 
+## Comparing dynamic TLS
+
+Use `--compare-tls FILE` with the same inputs as the fresh link.
+This checks an independently linked caller against the Lean result.
+For example, using `read.o` and `vars.so` from the previous example,
+pass the system loader to the other linker so the resolver has the
+same version requirement.
+
+```sh
+target/debug/bald-elf -o other.so -z now -shared -soname read.so read.o vars.so /lib64/ld-linux-x86-64.so.2
+"$ref" --compare-tls other.so -z now -shared -soname read.so read.o vars.so
+python3 verification/link_dynamic_tls_compare.py "$ref" --bald target/debug/bald-elf
+```
+
+The [decoder](../verification/LinkReferenceDynamicTlsCompareCode.lean)
+uses each sized exported function to locate its own instructions. It checks
+all bytes outside the input TLS sequences, then follows the actual
+RIP-relative operands to the dynamic requests. Different function orders,
+padding, symbol numbers, GOT offsets and relocation orders are allowed.
+The decoder recognizes GD rewritten to a thread-pointer load and IE add,
+and TLSDESC rewritten to an IE load and a two-byte NOP. It also accepts
+descriptors in either DT_RELA or DT_JMPREL, and direct calls to a short
+`.plt.got` stub or an ordinary PLT entry.
+
+The [comparison](../verification/LinkReferenceDynamicTlsCompare.lean)
+requires eager binding, the same SONAME and ordered dependencies, and
+only unversioned imported TLS and the versioned resolver as relocation
+targets. Both images use the same direct leaf providers. The
+[equivalence theorem](../verification/LinkReferenceDynamicTlsCompareProofs.lean)
+gives each input access the same provider byte in every valid thread
+layout shared by the two runs. It reads the installed words in each
+image and allows different load biases, resolver addresses and call
+histories. It proves isolation and the initial value at the selected
+address. The glibc services themselves and execution of surrounding
+instructions are external. The [replay](../verification/link_dynamic_tls_compare.py)
+runs all three linkers' outputs in three threads, changes provider
+order, and rejects damaged code, wrong symbol bindings, version changes
+and overlapping writes.
+
 ## Local-dynamic access
 
 Local-dynamic code can share a library with imported GD, IE and

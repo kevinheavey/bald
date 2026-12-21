@@ -665,6 +665,10 @@ writes. The [replay](../verification/link_dynamic_relro.py) redirects
 either reference or the pointer while keeping all imported calls intact.
 Each of those changes fails the comparison.
 
+For eagerly bound TLS callers, [`--compare-tls`](link-tls.md#comparing-dynamic-tls)
+also accepts reordered functions and the x86-64 GD and descriptor
+relaxations to initial-exec.
+
 ### Independent library layouts
 
 `--compare-code FILE` takes a complete second set of libraries after

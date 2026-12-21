@@ -166,6 +166,7 @@ import LinkReferenceDynamicLibcAbiProofs
 import LinkReferenceDynamicHandleProofs
 import LinkReferenceDynamicDtv
 import LinkReferenceDynamicTlsLocalRuntime
+import LinkReferenceDynamicTlsCompareProofs
 
 open Relr
 
@@ -265,7 +266,11 @@ run_cmd do
     ``LinkReference.Dynamic.TlsUse.pltTarget, ``LinkReference.Dynamic.TlsUse.gotTarget,
     ``LinkReference.Dynamic.TlsLocal.directCall, ``LinkReference.Dynamic.TlsLocal.indirectCall,
     ``LinkReference.Dynamic.TlsLocal.moduleRow, ``LinkReference.Dynamic.TlsLocal.tupleLoaded,
-    ``LinkReference.Dynamic.TlsLocal.delivered,
+    ``LinkReference.Dynamic.TlsLocal.delivered, ``LinkReference.Dynamic.TlsUse.Runtime.wordsAt,
+    ``LinkReference.Dynamic.TlsCompare.caller, ``LinkReference.Dynamic.TlsCompare.preserved,
+    ``LinkReference.Dynamic.TlsCompare.loadedBody,
+    ``LinkReference.Dynamic.TlsCompare.delivered, ``LinkReference.Dynamic.TlsCompare.resolver,
+    ``LinkReference.Dynamic.TlsCompare.equivalent,
     ``LinkReference.Dynamic.TlsLocal.address, ``LinkReference.Dynamic.TlsLocal.initialized,
     ``LinkReference.Dynamic.TlsUse.input_exact, ``LinkReference.Dynamic.TlsUse.sharing,
     ``LinkReference.Dynamic.TlsUse.split_exact, ``LinkReference.Dynamic.TlsUse.isolated,

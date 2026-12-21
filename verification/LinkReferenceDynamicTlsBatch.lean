@@ -94,6 +94,19 @@ def requests (x : Image) :=
   ordinaryRows x.job m ++ (relocations x.job x.sites).map (row m) ++
     ((moduleRows x.job x.sites x.localSites).map (row m) ++ jumps x.job m)
 
+/-- GNU ld can place descriptors in DT_JMPREL. The reference emits
+them in DT_RELA. Both contain the same 16-byte request. -/
+def RowsAt (m : Model) (p i : Nat) (plt : Bool) (rs : List Record) :=
+  match m with
+  | .gd => Record.mk p 16 i 0 false ∈ rs ∧ Record.mk (p+8) 17 i 0 false ∈ rs
+  | .ie => Record.mk p 18 i 0 false ∈ rs
+  | .desc => Record.mk p 36 i 0 plt ∈ rs
+
+abbrev HasRows (m : Model) (p i : Nat) (rs : List Record) := RowsAt m p i false rs
+
+instance (m p i plt rs) : Decidable (RowsAt m p i plt rs) := by
+  cases m <;> unfold RowsAt <;> infer_instance
+
 def Safe (x : TlsUse.Image) (o : Relr.Dynamic.Mixed.Image) (n p w : Nat) :=
   Relr.Mapping.mapRange o.dir.ss n p w = some p ∧
     ∀ r ∈ TlsUse.requests x, r.offset+TlsUse.width r ≤ p ∨ p+w ≤ r.offset

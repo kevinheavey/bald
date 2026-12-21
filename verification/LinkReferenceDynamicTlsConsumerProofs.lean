@@ -78,12 +78,6 @@ theorem linked (ok : link x = .ok b) :
     exact ⟨built made,c,read,c.relocated⟩
   · contradiction
 
-def HasRows (m : Model) (p i : Nat) (rs : List Record) :=
-  match m with
-  | .gd => Record.mk p 16 i 0 false ∈ rs ∧ Record.mk (p+8) 17 i 0 false ∈ rs
-  | .ie => Record.mk p 18 i 0 false ∈ rs
-  | .desc => Record.mk p 36 i 0 false ∈ rs
-
 /-- Connect each actual instruction to its writable GOT entry, the
 decoded dynamic relocation(s), the import row and the provider lookup. -/
 theorem access (c : Certificate x b) (hu : u ∈ x.sites) (bias : Nat) :
@@ -103,7 +97,7 @@ theorem access (c : Certificate x b) (hu : u ∈ x.sites) (bias : Nat) :
   have contains (r : Rela) (hr : r ∈ u.slot.relas x.sites x.job.imports (first x.job)) :
       row x.layout.spots r ∈ requests x :=
     List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem (List.mem_flatMap.mpr ⟨_,member hu,hr⟩)))
-  cases h : u.slot.model <;> simp only [HasRows]
+  cases h : u.slot.model <;> simp only [HasRows,RowsAt]
   · constructor
     · exact contains ⟨".got",first x.job + offsetOf x.sites u.slot,16,_,0⟩ (by simp [Slot.relas,h,indexOf])
     · simp only [target,Nat.add_assoc]
