@@ -145,7 +145,7 @@ import LinkReferenceDynamicCompareGotProofs
 import LinkReferenceDynamicCompareUnwindProofs
 import LinkReferenceDynamicPltCfa
 import LinkReferenceDynamicExitProofs
-import LinkReferenceDynamicChainProofs
+import LinkReferenceDynamicChainEffects
 import LinkReferenceDynamicCopyProofs
 import LinkReferenceDynamicResolverProofs
 import LinkReferenceDynamicResolverExecutionProofs
@@ -244,6 +244,20 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.Chain.certifyComplete,
     ``LinkReference.Dynamic.Compare.Chain.searchComplete,
     ``LinkReference.Dynamic.Compare.Chain.sameExitAt,
+    ``LinkReference.Dynamic.Compare.Chain.namedByte,
+    ``LinkReference.Dynamic.Compare.Chain.shared,
+    ``LinkReference.Dynamic.Compare.Chain.physicalStore,
+    ``LinkReference.Dynamic.Compare.Chain.lastWrite,
+    ``LinkReference.Dynamic.Compare.Chain.readAlias,
+    ``LinkReference.Dynamic.Compare.Chain.unchanged,
+    ``LinkReference.Dynamic.Compare.Chain.scalarAfter,
+    ``LinkReference.Dynamic.Compare.Chain.transition,
+    ``LinkReference.Dynamic.Compare.Chain.effects,
+    ``LinkReference.Dynamic.Compare.Chain.final,
+    ``LinkReference.Dynamic.Compare.Chain.outcome,
+    ``LinkReference.Dynamic.Compare.Chain.sameWrites,
+    ``LinkReference.Dynamic.Compare.Chain.stateAgreement,
+    ``LinkReference.Dynamic.Compare.Chain.observed,
     ``LinkReference.Dynamic.Host.discovery, ``LinkReference.Dynamic.Host.startup,
     ``LinkReference.Dynamic.Host.reachable,
     ``LinkReference.Dynamic.Plugin.linked, ``LinkReference.Dynamic.Host.Indirect.forAnswers,

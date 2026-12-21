@@ -32,7 +32,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs LinkReferenceDynamicPathProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
-    LinkReferenceDynamicChainProofs LinkReferenceDynamicCopyProofs LinkReferenceDynamicHostProofs LinkReferenceDynamicResolverExecutionProofs \
+    LinkReferenceDynamicChainEffects LinkReferenceDynamicCopyProofs LinkReferenceDynamicHostProofs LinkReferenceDynamicResolverExecutionProofs \
     LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs LinkReferenceDynamicComparePointersProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs LinkReferenceDynamicProtectionProofs LinkReferenceDynamicHashProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
@@ -1059,11 +1059,22 @@ The [interpreter](../verification/LinkReferenceDynamicChainStep.lean)
 uses the [x86-64 model](../verification/DynMachine.lean) for integer
 operations and branches. Calls pass up to six integer or object pointer
 arguments and return a scalar in RAX. It supports nested and tail calls,
-private stack alignment space and 32- and 64-bit reads through GOT
-pointers to sized objects. Reads must stay inside mapped storage and
-avoid all dynamic relocation fields. The model assumes the loader hands
-control to the entry. It rejects startup hooks, writes, unknown operands,
-other syscalls and unsupported instructions.
+private stack alignment space and integer reads and writes through
+GOT pointers to sized objects. [Memory operands](../verification/LinkReferenceDynamicChainOperand.lean)
+can transfer one, two, four or eight bytes and update a field in place.
+An object pointer can pass through a register or a call and pick up a
+nonnegative displacement. The model assumes the loader hands control
+to the entry. It rejects startup hooks, unknown operands, other syscalls
+and unsupported instructions.
+
+The [memory model](../verification/LinkReferenceDynamicChainMemory.lean)
+keeps each read and write inside a mapped object, away from dynamic
+relocations. Writes also require readable, writable, non-executable
+storage outside RELRO, the dynamic directory and the reserved GOT.
+Each byte is recorded at its address in this layout. Its trace entry
+lists every public object name, version and offset that covers it.
+Later reads use the last write, even across calls, partial stores and
+overlapping aliases. Unwritten bytes still come from the loaded image.
 
 Each execution has a default limit of 1,024 instructions across the
 whole group. Immediately after the exit status, pass `--max-steps N`
@@ -1084,8 +1095,13 @@ The [proof](../verification/LinkReferenceDynamicChainProofs.lean)
 replaces each instruction fetch, dispatch, GOT word and scalar read by
 the actual loaded observation after arbitrary binding histories. The
 two executions have the same nonempty call trace, including selected
-owners and versions, object fields and values read, full integer returns
-and the requested low byte of the Linux exit or exit_group argument.
+owners and versions, object fields and values read or written, full
+integer returns and the requested low byte of the Linux exit or exit_group
+argument. The [effects proof](../verification/LinkReferenceDynamicChainEffects.lean)
+`stateAgreement` gives final states with equal last writes for every
+named byte. `observed` identifies that byte in each modified memory.
+This comparison includes overwritten stores. It makes no claim about
+unobserved initial values.
 Use `--compare-code` for literal equality of the entire selected functions.
 
 The [leaf](../verification/link_dynamic_exit.py) and
@@ -1098,8 +1114,14 @@ argument to independently compiled GCC and Clang callees. A separate
 load and addition can agree with a single memory-source addition.
 Reading a different field with the same value still fails.
 
+The [write replay](../verification/link_dynamic_writes.py) updates an
+array in a callee and reads the result through a different name in
+the caller. It covers zero-filled storage and overlapping stores.
+Moving an alias while preserving every scalar result fails comparison.
+
 ```sh
 python3 verification/link_dynamic_chain.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_writes.py "$ref" --bald target/debug/bald-elf
 ```
 
 ### Transitive symbol bindings

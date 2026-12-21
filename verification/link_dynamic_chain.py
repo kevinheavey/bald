@@ -57,7 +57,7 @@ def chain(tool, ref, d, variant, *, data=False, now=False, answer="answer.o", ex
         deps.append(d/DATA)
     # A caller passing an object pointer must import the data itself.
     # The other cases load the address in the leaf instead.
-    direct = variant == "forward"
+    direct = variant.startswith("forward")
     leaf_deps = [] if direct else deps
     build(tool, ref, d/LEAF, flags+library(LEAF, answer, *leaf_deps))
     deps = [d/LEAF, *deps]

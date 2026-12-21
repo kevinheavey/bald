@@ -74,6 +74,7 @@ structure Target (g : Group j b) where
   area : Region g
   reference : Scope.Key
   provider : Scope.Key
+  offset : Nat := 0
 
 def follow (m : View g) (r : Region g) (pc width kind : Nat) :
     Except String (Target g) := do
@@ -89,18 +90,17 @@ def follow (m : View g) (r : Region g) (pc width kind : Nat) :
   if site : e.request ∈ o.rs then
     if resolved : resolve scope e.sym = some s.addr then
       let some addr := m.slot r.file e site s.addr resolved | throw "unbound slot"
-      return ⟨← region g s kind addr,Scope.key e.sym,Scope.key s⟩
+      return ⟨← region g s kind addr,Scope.key e.sym,Scope.key s,0⟩
     throw "binding does not select this definition"
   throw "missing request"
 
-def scalar (m : View g) (r : Region g) (off n : Nat) : Except String Nat := do
+def readable (r : Region g) (off n : Nat) : Except String Unit := do
   let o := r.file.val
   let p := r.base+off
   need (off+n ≤ r.size && o.dir.ss.indexed.any fun (i,s) =>
     s.kind == 1 && s.vaddr ≤ p && p+n ≤ s.vaddr+s.memsz &&
     number o.src.bytes (number o.src.bytes 32 8 + 56*i + 4) 4 &&& 4 == 4)
     "read outside mapped object"
-  if clean : Clean o p n then return m.data r.file p n clean
-  throw "read overlaps relocation"
+  need (decide (Clean o p n)) "read overlaps relocation"
 
 end LinkReference.Dynamic.Compare.Chain

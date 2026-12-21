@@ -1,4 +1,4 @@
-import LinkReferenceDynamicChain
+import LinkReferenceDynamicChainOperand
 
 /-! Integer execution with private return frames and checked pointers.
 A pointer is a separate register value. It cannot be fabricated from
@@ -12,6 +12,7 @@ variable {j : Job} {b : ByteArray} {g : Group j b}
 inductive Event where
   | call (ref provider : Scope.Key) (tailCall : Bool)
   | load (ref provider : Scope.Key) (offset width value : Nat)
+  | store (ref provider : Scope.Key) (offset width value : Nat) (bytes : List Edit)
   | ret (value : Nat)
   deriving DecidableEq
 
@@ -29,6 +30,7 @@ structure Cpu (g : Group j b) where
   stack : List (Frame g) := []
   regs : Registers := Exit.initial
   pointers : List (Nat × Target g) := []
+  heap : Heap := []
 
 /-- Overwriting an address with a scalar loses the address. Unknown
 scalar inputs stay unknown throughout all partial register operations. -/
@@ -52,45 +54,56 @@ def transfer (m : View g) (c : Cpu g) (size : Nat) (tailCall : Bool) :
     {frame := ⟨t.area,0,0⟩,stack,regs := Exit.arguments c.regs,
      pointers := c.pointers.filter (fun p => [7,6,2,1,8,9].contains p.1)}
 
-structure Read where
-  size : Nat
-  dst : Nat
-  src : Nat
-  offset : Nat
-  width : Nat
-  add : Bool
+def pointer (c : Cpu g) (t : Target g) (dst size : Nat) : Except String (Change g) := do
+  need (c.frame.pc+size ≤ c.frame.area.size && (c.regs.set dst 0).isSome && t.offset ≤ t.area.size)
+    "invalid pointer instruction"
+  return .more [] {c with
+    frame.pc := c.frame.pc+size, regs := forget c.regs dst,
+    pointers := (dst,t)::c.pointers.filter (·.1 != dst)}
 
-/-- MOV or ADD from [reg+nonnegative displacement], without SIB.
-Require a literal GOT load first to establish the base register. -/
-def readAt (mem : Relr.Store.File) (pc : Nat) : Option Read := do
-  let rex := mem pc
-  let p := if 0x40 ≤ rex && rex < 0x50 then 1 else 0
-  let op := mem (pc+p)
-  guard (op == 0x8b || op == 3)
-  let md := mem (pc+p+1)
-  let mode := md/64
-  guard (mode < 3 && md%8 != 4 && !(mode == 0 && md%8 == 5))
-  let n := if mode == 0 then 0 else if mode == 1 then 1 else 4
-  let d := peek n mem (pc+p+2)
-  guard (n == 0 || d < 2^(8*n-1))
-  let bits := if p == 0 then 0 else rex
-  return ⟨p+2+n,md/8%8 + (bits/4%2)*8,md%8+(bits%2)*8,d,
-    if bits.testBit 3 then 8 else 4,op == 3⟩
+private def loadEvent (t : Target g) (off n v : Nat) :=
+  Event.load t.reference t.provider off n v
 
-def loaded (r : Registers) (a : Read) (x : Nat) : Option Registers := do
-  if !a.add then return ← r.set a.dst x
-  let limit := 2^(8*a.width)
-  let v := (← r.get a.dst)%limit+x
-  let out := v%limit
-  return ← (r.flags out (limit ≤ v)).set a.dst out
+def updateField (m : View g) (c : Cpu g) (t : Target g) (op : Operation) (off width : Nat) :
+    Except String (Change g) := do
+  let some y := c.regs.load op.src | throw "unknown store operand"
+  let (x,events) ← if op.fn.reads then do
+      let v ← readScalar m c.heap t.area off width
+      pure (v,[loadEvent t off width v])
+    else pure (0,[])
+  let (v,r) := calculate c.regs op.fn width x y
+  let next := c.advance (c.frame.pc+op.size) r
+  if !op.fn.writes then return .more events next
+  let o := t.area.file.val
+  let p := t.area.base+off
+  need (off+width ≤ t.area.size && decide (Writable o p width))
+    "write outside writable object or into loader storage"
+  let bytes := edits (catalog g) o.dir.soname p width v
+  need (bytes.indexed.all fun (i,byte) => byte.names.contains ⟨t.provider,off+i⟩)
+    "ambiguous destination object"
+  return .more (events ++ [.store t.reference t.provider off width v bytes]) next
 
-def readValue (m : View g) (c : Cpu g) (a : Read) : Except String (Change g) := do
-  let some t := c.pointers.lookup a.src | throw "unsupported or incomplete execution"
-  need (c.frame.pc+a.size ≤ c.frame.area.size) "incomplete data instruction"
-  let v ← scalar m t.area a.offset a.width
-  let some regs := loaded c.regs a v | throw "unknown data operand"
-  return .more [.load t.reference t.provider a.offset a.width v]
-    (c.advance (c.frame.pc+a.size) regs)
+def access (m : View g) (c : Cpu g) (e : Encoding) (a : Field) : Except String (Change g) := do
+  let next := c.frame.pc+a.size
+  need (next ≤ c.frame.area.size) "incomplete data instruction"
+  if let .address := a.action then
+    if let some t := c.pointers.lookup e.base then
+      need (e.width == 8) "narrowed object pointer"
+      return ← pointer c {t with offset := t.offset+a.offset} e.reg a.size
+    let some x := c.regs.get e.base | throw "unknown address operand"
+    let some r := c.regs.set e.reg ((x+a.offset)%256^e.width) | throw "unsupported register"
+    return .more [] (c.advance next r)
+  let some t := c.pointers.lookup e.base | throw "unsupported or incomplete execution"
+  let off := t.offset+a.offset
+  match a.action with
+  | .address => throw "expected a memory operation"
+  | .update op => updateField m c t op off e.width
+  | .load fn width =>
+    let v ← readScalar m c.heap t.area off width
+    let some x := (if fn.reads then c.regs.get e.reg else some 0) | throw "unknown data operand"
+    let (y,r) := calculate c.regs fn e.width x v
+    let some regs := r.set e.reg y | throw "unsupported register"
+    return .more [loadEvent t off width v] (c.advance next regs)
 
 /-- The private stack can reserve or release alignment space. Code
 cannot depend on its address, contents or the flags of an adjustment. -/
@@ -102,7 +115,7 @@ def adjust (c : Cpu g) (size n : Nat) (reserve : Bool) (regs : Registers) :
   let rest := if reserve then f.reserved+n else f.reserved-n
   return .more [] {c with frame := ⟨f.area,f.pc+size,rest⟩,regs}
 
-def step (m : View g) (c : Cpu g) : Except String (Change g) := do
+def execute (m : View g) (c : Cpu g) : Except String (Change g) := do
   let f := c.frame
   let pc := f.pc
   let text ← f.area.text m
@@ -117,15 +130,20 @@ def step (m : View g) (c : Cpu g) : Except String (Change g) := do
     let dst := (mem (pc+2))/8%8 + (b/4%2)*8
     need (pc+7 ≤ text.length && (c.regs.set dst 0).isSome) "invalid GOT load"
     let t ← follow m f.area pc 7 1
-    return .more [] {c with
-      frame.pc := pc+7, regs := forget c.regs dst,
-      pointers := (dst,t)::c.pointers.filter (·.1 != dst)}
-  if let some a := readAt mem pc then return ← readValue m c a
+    return ← pointer c t dst 7
   if pair == 0x8348 && [0xec,0xc4].contains (mem (pc+2)) then
     return ← adjust c 4 (mem (pc+3)) (mem (pc+2) == 0xec) {get := c.regs.get}
   if b == 0x50 then return ← adjust c 1 8 true c.regs
   if b == 0x59 then
     return ← adjust {c with pointers := c.pointers.filter (·.1 != 1)} 1 8 false (forget c.regs 1)
+  let e := encoding mem pc
+  if let some a := field e mem pc then return ← access m c e a
+  if e.md/64 == 3 && e.width == 8 && (e.opcode == 0x89 || e.opcode == 0x8b) then
+    let (src,dst) := if e.opcode == 0x89 then (e.reg,e.base) else (e.base,e.reg)
+    if let some t := c.pointers.lookup src then return ← pointer c t dst e.pos
+  if let some (n,r) := registerArith e mem pc c.regs then
+    need (pc+n ≤ text.length) "incomplete register instruction"
+    return .more [] (c.advance (pc+n) r)
   match Exit.step text pc c.regs with
   | some (.next p r) => return .more [] (c.advance p r)
   | some (.exit n) => return .halt n
@@ -134,5 +152,22 @@ def step (m : View g) (c : Cpu g) : Except String (Change g) := do
     need (f.reserved == 0) "unbalanced stack at return"
     return .more [.ret v] {frame := parent,stack,regs := Exit.returned v}
   | _ => throw "unsupported or incomplete execution"
+
+def Event.edits : Event → List Edit
+  | .store _ _ _ _ _ ws => ws
+  | _ => []
+
+def updates (xs : List Event) := xs.flatMap Event.edits
+
+/-- This is the only point where the interpreter changes object
+memory. All other instructions, calls and returns carry it forward. -/
+def step (m : View g) (c : Cpu g) : Except String (Change g) := do
+  match ← execute m c with
+  | .halt n => return .halt n
+  | .more xs t =>
+    let ws := updates xs
+    if ∀ e ∈ ws, Approved g e then
+      return .more xs {t with heap := commit (catalog g) ws c.heap}
+    throw "invalid object byte in execution trace"
 
 end LinkReference.Dynamic.Compare.Chain
