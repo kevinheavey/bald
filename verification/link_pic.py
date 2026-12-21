@@ -9,6 +9,7 @@ import struct
 import tempfile
 
 from link_reference import named_sections
+from link_reference_layout import loads
 from link_reference_script_symbols import symbol_offset
 from link_reference_tools import assemble, at, execute, require, run, symbols
 
@@ -557,6 +558,34 @@ def scripted(ref, others):
     require((syms["_start"][0], got, size, syms["value"][0]) == (0x440000, 0x441000, 8, 0x441008),
             "script ignored the synthetic table")
     require(rip(data, syms["_start"][0], b"\x48\x8b\x05") == got, "scripted GOT reference")
+
+    # The instruction and the slot use virtual addresses even when the
+    # table is loaded from ROM. Only the header and LOADADDR use the LMA.
+    script.write_text("""MEMORY {
+        ROM (rx) : ORIGIN = 0x440000, LENGTH = 4096
+        RAM (rw) : ORIGIN = 0x441000, LENGTH = 4096
+    }
+    SECTIONS {
+        .text : { *(.startup) } >ROM
+        .got : { *(.got) } >RAM AT>ROM
+        .data : { *(.counter) LONG(LOADADDR(.got)) } >RAM AT>ROM
+    }""")
+    link(ref, "split", args, 42, others)
+    for name in ["split", *("split-" + Path(tool).name for tool in others)]:
+        data = Path(name).read_bytes()
+        syms = symbols(name)
+        got, pos, n = section(data, ".got")
+        value = syms["value"][0]
+        entry = syms["_start"][0]
+        require((got, n) == (0x441000, 8) and rip(data, entry, b"\x48\x8b\x05") == got,
+                (name, "GOT virtual address"))
+        require(struct.unpack_from("<Q", data, pos)[0] == value, "GOT target VMA")
+        [ph] = [p for flags, p, addr, _, _ in loads(data) if flags == 6 and addr == got]
+        physical = struct.unpack_from("<Q", data, ph+24)[0]
+        require(physical == 0x440010 and struct.unpack_from("<I", data, at(data, value+4))[0] == physical,
+                (name, "GOT load address"))
+        if name == "split":
+            damage(ref, args, data, ph+24, at(data, entry)+3, pos, at(data, value+4))
 
 
 def script_words(ref, others):

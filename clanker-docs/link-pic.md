@@ -45,6 +45,9 @@ assignments such as `PROVIDE_HIDDEN` see requests from selected
 GOT-bearing members of ordinary and thin archives. A file selector
 such as `*.a:provide.o(.text)` still matches the selected member when
 the script inserts generated data with `LONG` or `QUAD`.
+For a separate load address such as `>RAM AT>ROM`, the instruction
+and the slot use virtual addresses. The physical address in the
+program header matches `LOADADDR(.got)`.
 [Script assignments and data](../verification/LinkPicScript.lean)
 see the size of the live table. If a direct displacement overflows,
 the linker restores the slots and reevaluates the script, including
