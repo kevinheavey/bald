@@ -24,6 +24,7 @@ import LinkBatchPublished
 import LinkReadyState
 import LinkReadyFinish
 import LinkGlobalUndefined
+import LinkReadyOriginal
 import LinkStorageBlock
 import Lean
 
@@ -83,6 +84,7 @@ run_cmd do
       ``LinkReference.Ready.Occupied.expose, ``LinkReference.Ready.coverage, ``LinkReference.Ready.build,
       ``Globals.bald_resolve_types.Global.impl.undefined, ``Globals.bald_resolve_types.Global.impl.name,
       ``undefined_global, ``long_name, ``initialized_name, ``winner_name,
+      ``borrowed, ``symbol_name, ``original_name, ``initial_name,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

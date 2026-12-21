@@ -2345,6 +2345,15 @@ placements from the entry and relocation graph alone.
    checks the region bounds, constructor, write, mark, later borrow
    and length supplied to the unsafe prefix conversion.
 
+   For an original occurrence, the [name reconstruction](../verification/aeneas/LinkReadyOriginal.lean)
+   uses the stored length and absolute symbol number after publication.
+   The [translated ELF reader](../verification/aeneas/LinkReadySpelling.lean)
+   recovers the string offset. A terminator inside the linked string
+   table proves that [adding the length and borrowing the range](../verification/aeneas/LinkReadyBorrow.lean)
+   are safe. The empty case takes no slice of the string table. Reading
+   the initialized global returns exactly the bytes of the selected
+   input row even when the local number has replaced the confirmation hash.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
