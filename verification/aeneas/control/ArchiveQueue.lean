@@ -1,6 +1,7 @@
 import Decision
 import Scalar
 import DynArchiveQueueMir
+import Control_bald_resolve_lazy_table
 import Control_bald_resolve_extract_queue
 import Control_bald_resolve_extract_worklist
 import Control_bald_resolve_extract_chosen
@@ -13,11 +14,20 @@ open Observe Aeneas.Control.Data Relr.Dynamic.Archive.Queue
 open Control_bald_resolve_extract_queue Control_bald_resolve_extract_worklist
 open Control_bald_resolve_extract_chosen Control_bald_resolve_extract_speculate
 
+open Control_bald_resolve_lazy_table (fn_needs fn_maxTest data_fn_needs)
+
 namespace ArchiveQueue
 set_option maxRecDepth 8192
 set_option maxHeartbeats 2500000
 
 theorem joins :
+    writes data_fn_needs [(0,"_3",.use (.copy "_2" .bool)),(4,"_0",.not (.move "_6" .bool))] &&
+    writes data_fn_keeps [
+      (2,"_0",.call "bald_resolve_lazy_table::{bald_resolve_lazy_table::Definition}::needs_provider"
+        [.move "_4" .other,.bool false]),
+      (5,"_10",.use (.copy "(*_2).upgrade_common" .bool)),
+      (5,"_0",.call "bald_resolve_lazy_table::{bald_resolve_lazy_table::Definition}::needs_provider"
+        [.move "_7" .other,.move "_10" .bool])] &&
     writes data_fn_seed [(32,"_44",.not (.move "_49" .bool)),(36,"_44",.use (.bool false)),
       (37,"_16",.not (.move "_44" .bool)),(40,"_16",.use (.bool false)),
       (41,"_56",.use (.copy "_16" .bool))] &&
@@ -51,17 +61,19 @@ def visible : IO Unit := do
       (fun b => Mir.settled (b 0) (b 1) (b 2) (b 3) defined)
       [(6,"const true",true),(9,"::is_defined",defined),(11,"const false",false)]
       {} (if defined then [1,4,7,8] else [1,4])
-  require fn_hiddenTest [(0,"::None")]
   require fn_maxTest [(0,"::Real")]
-  require fn_emptyTest [(0,"::None")]
-  require fn_keeps [(0,".local"),(1,"::regular_state"),(4,"::definition_state"),
-    (5,".upgrade_common"),(6,"::{promoted_const#1}"),(8,"::{promoted_const#2}")]
-  for r in [:4] do
-    for s in [:4] do
-      decisions "keep seed" fn_keeps 2
-        (fun b => [(0,bit (b 0)),(5,bit (b 1))]) (fun b => Mir.keeps (b 0) (b 1) r s)
-        [(2,"::eq",r == 0),(6,"::ne",s != 3),(8,"::eq",s == 0)] {}
-        (if r == 0 && s == 1 then [0,5] else [])
+  require fn_needs [(1,"::{promoted_const}"),(3,"::is_defined")]
+  require fn_keeps [(0,".local"),(1,"_4 ←"),(1,"::regular_state"),(4,"_7 ←"),(4,"::definition_state")]
+  for s in [:4] do
+    decisions "need a provider" fn_needs 1 (fun b => [(0,bit (b 0))])
+      (fun b => Mir.keeps false (b 0) 0 s)
+      [(1,"::ne",s != 3),(4,"~(",s == 0)] {} (if s == 1 then [0] else [])
+    for r in [:4] do
+      for upgrade in [false,true] do
+        decisions "keep seed" fn_keeps 1 (fun b => [(0,bit (b 0))])
+          (fun b => Mir.keeps (b 0) upgrade r s)
+          [(2,"::needs_provider",r == 0),(5,"::needs_provider",if upgrade then s != 3 else s == 0)]
+          {} (if r == 0 && s == 3 then [0] else [])
 
 def seeds : IO Unit := do
   require fn_common [(0,"::Common")]

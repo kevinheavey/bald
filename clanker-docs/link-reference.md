@@ -797,9 +797,9 @@ placements from the entry and relocation graph alone.
    [The fresh path](../verification/aeneas/LinkBatchStep.lean) models
    skipping the row after the offset check. The translated repair
    writer returns its entire input unchanged for every target.
-2. [Lookup](../verification/aeneas/LinkBatchLookup.lean) indexes the
-   surviving declarations using the two 32-bit halves of an input
-   symbol ID. Each successful translated selection returns the ID
+2. [Lookup](../verification/aeneas/LinkBatchLookup.lean) runs the
+   [archive replay](#selecting-archive-members) and indexes the surviving
+   declarations using the two 32-bit halves of an input symbol ID. Each successful translated selection returns the ID
    used to read the address and size. The proof constructs the table
    from the input and placement. It needs no assumption about a
    caller-supplied target or a lookup result.
@@ -944,13 +944,45 @@ puts three inputs in `.data` and two in `.bss`. Its middle contribution
 contains pointers to a local, a global in the next input and a zero-fill
 symbol. All three addresses are checked in Lean, GNU ld and Bald images.
 
-The replay uses the reference's extraction, normalized COMMON allocations,
-group membership, input order, sizes, padding and output bases. It does
+The replay uses the reference's normalized COMMON allocations, group
+membership, input order, sizes, padding and output bases. It does
 not verify parallel chunk formation, script evaluation, incremental
 reservations, construction of the native file-to-global maps or parallel
 assignment of the resolution values. The catalog can contain at most
 2^64 entries and each file length plus eight must fit in the host's
 `usize`.
+
+### Selecting archive members
+
+[The archive replay](../verification/aeneas/LinkSelectionArchive.lean)
+starts with the regular objects. It builds a table indexed by interned
+name and publishes each selected member's definitions before resuming
+the search. The [translated Rust operations](../crates/bald-resolve-lazy-table/src/lib.rs)
+decide whether to store a stronger definition, decode the state byte and
+test whether a [worklist reference](../crates/bald-resolve-extract-worklist/src/lib.rs)
+still needs a provider. An ordinary demand accepts a weak, COMMON or
+real definition. A COMMON upgrade needs a real definition.
+
+[The table invariant](../verification/aeneas/LinkSelectionTable.lean)
+states that the answer for every demand agrees with searching all
+objects loaded so far. [The proof](../verification/aeneas/LinkSelectionState.lean)
+covers all sixteen pairs of incoming and existing states. The resulting
+object list is exactly the reference extraction trace, including order
+and termination, in lazy, Fortran COMMON and GNU modes. The replay uses
+that list for COMDAT elimination and COMMON allocation before feeding
+the surviving declarations to the translated binding selector.
+
+Lean supplies the decoded declarations, name identity, probe order and
+candidate tests, including the GNU function exclusion and the restriction
+to later members for Fortran COMMON. This is a single-writer model.
+Atomic interleavings, native hash shards, speculative extraction, shared
+libraries and earlier command-line group expansion are outside it.
+
+The [archive-symbols fixture](../verification/link_reference_selection.py)
+forces two rescans. A pull replaces a weak definition while satisfying a
+different name. A weak provider then settles another demand and prevents
+a later strong definition from being pulled. The unused member also
+defines a name referenced only weakly.
 
 ### Reading and resolving a replacement target
 

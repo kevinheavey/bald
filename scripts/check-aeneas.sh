@@ -496,7 +496,7 @@ target_check() (
     local_assignment
     global_assignment
     cp "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
-        "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkBatch*.lean .
+        "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkSelection*.lean "$src"/LinkBatch*.lean .
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
@@ -509,6 +509,7 @@ target_check() (
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
+        LinkSelectionState LinkSelectionTable LinkSelectionArchive
         LinkBatchRead LinkBatchLookup LinkBatchSymbols LinkBatchSizes LinkBatchStep
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchProofs)
@@ -860,15 +861,24 @@ provider_order() {
     audit_modules Relr.Dynamic.Order.Extracted cursor load32 load64 isDefined classify narrow small wide staged
 }
 
+archive_state() {
+    translate arch_state resolve-lazy-table --no-code-duplication \
+        --start-from crate::Definition::is_defined --start-from crate::Definition::promotion \
+        --start-from crate::Definition::decode --start-from crate::Definition::needs_provider
+    cp "$v/DynArchiveQueueMir.lean" "$src/DynArchiveState.lean" .
+    local modules=(DynArchiveQueueMir ArchState DynArchiveState)
+    audit_modules Relr.Dynamic.Archive.Extracted encoding defined greatest
+}
+
 archive_selection() {
+    archive_state
     translate growing resolve-group-growing --no-code-duplication \
         --start-from crate::note_definition --start-from crate::note_reference
     translate visits resolve-scan-order --no-code-duplication --start-from crate::ScanOrder::key \
         --start-from crate::ScanOrder::next_visit --start-from crate::ScanOrder::next_sweep
-    translate arch_state resolve-lazy-table --no-code-duplication --start-from crate::Definition::is_defined
-    cp "$v"/DynArchive{,Queue}Mir.lean "$src"/DynArchive{Flags,Order,State}.lean .
-    local modules=(DynArchiveMir DynArchiveQueueMir Growing Visits ArchState DynArchiveFlags DynArchiveOrder DynArchiveState)
-    audit_modules Relr.Dynamic.Archive.Extracted definition reference lld key visit sweep encoding defined greatest
+    cp "$v/DynArchiveMir.lean" "$src"/DynArchive{Flags,Order}.lean .
+    local modules=(DynArchiveMir Growing Visits DynArchiveFlags DynArchiveOrder)
+    audit_modules Relr.Dynamic.Archive.Extracted definition reference lld key visit sweep
 }
 
 planner() {
@@ -1222,7 +1232,8 @@ fi
 
 if [[ ${2-} == --reference ]]; then
     octets
-    run_wave repair binding reference_model target_readers target_lookup target_relocations placement_alignment
+    run_wave repair binding reference_model target_readers target_lookup target_relocations \
+        placement_alignment archive_state
     reference_check
     exit 0
 fi

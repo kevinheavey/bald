@@ -8,6 +8,7 @@ import struct
 import subprocess
 import tempfile
 
+from link_reference_selection import archive_symbols
 from link_reference_slots import check_packed_symbols, eager_symbols, packed_symbols
 from link_reference_static import check_static
 from link_reference_boundaries import check_boundaries
@@ -303,7 +304,7 @@ def stripped_checks(ref, case, path, inputs, expected):
     # The chain traverses PC32, absolute, signed, PC64 and PLT32 fields
     # before reaching BSS. The COMMON case also checks both SIZE widths.
     if case not in {"chain", "zero-fill", "common-aligned", "unaligned", "eager-symbols",
-                    "packed-symbols", "state", "collect", "rescan", "boot-archive"}:
+                    "packed-symbols", "archive-symbols", "state", "collect", "rescan", "boot-archive"}:
         return 0
     out = Path("stripped")
     run("strip", "--strip-all", "-o", out, path)
@@ -1034,7 +1035,9 @@ def check(ref, producers):
         "early-group": [start, front, middle, leaf, spare],
         "early-undefined": ["-u", "choose", strong, start],
     }
+    archive_case, selected = archive_symbols()
     cases = [
+        archive_case,
         eager_symbols(),
         packed_symbols(),
         ("lazy-before-object", 42, [start, "lib.a", spare], []),
@@ -1157,6 +1160,9 @@ def check(ref, producers):
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
         require(lint.returncode == 0 and not lint.stderr, (case, lint.stderr))
         table = symbols(path)
+        if case == "archive-symbols":
+            run(ref, "--check", path, *selected)
+            require(table["leaf"][1] == "W", "strong provider displaced an already selected weak leaf")
         if case in staged:
             run(ref, "--check", path, *staged[case])
         if case in expanded:
