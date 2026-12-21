@@ -47,6 +47,7 @@ import LinkReferenceArchOffsetProofs
 import LinkReferenceArchScriptProofs
 import LinkReferenceRiscVMetadataProofs
 import LinkReferenceRiscVControlProofs
+import LinkReferenceRiscVRangeProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
 import LinkReferenceWholeProofs
@@ -110,6 +111,9 @@ run_cmd do
       ``RiscV.initial_savings, ``RiscV.widening, ``RiscV.progress, ``RiscV.fixed_point,
       ``RelaxSearch.Problem.optimal, ``RiscV.forecast_bound, ``RiscV.widths_bounded,
       ``RiscV.exact_search, ``RiscV.complete, ``RiscV.globally_optimal,
+      ``RiscV.Far.aligned, ``RiscV.Far.sequence, ``RiscV.Far.emitted,
+      ``RiscV.Expand.full_test, ``RiscV.Expand.inverse_branch, ``RiscV.Expand.inverse_cb,
+      ``RiscV.Expand.continuation, ``RiscV.Expand.implicit_edge, ``RiscV.Expand.island_delta,
       ``RiscV.weak_target, ``RiscV.resolved_target,
       ``RiscV.needed_exact, ``RiscV.settled, ``RiscV.call_read, ``RiscV.call_image,
       ``RiscV.branch_read, ``RiscV.cj_read, ``RiscV.cb_read, ``RiscV.store_read,

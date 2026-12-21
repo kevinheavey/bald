@@ -569,6 +569,34 @@ small assembly entry point on both architectures. An AArch64 script
 also puts writable data before code to exercise a negative ADRP page
 delta and nonzero low offsets.
 
+### Extending fixed RV64 control transfers
+
+Use `--extend-branches` for the producer and both audits. The default
+keeps the input ranges. The [planner](../verification/LinkReferenceRiscVRange.lean)
+first tries the normal link, including any permitted shortening.
+For a distant C.BEQZ or C.BNEZ it can use a full branch. Otherwise a
+conditional test can skip a transfer on the opposite condition. C.J
+can become JAL. Beyond JAL range the transfer uses AUIPC and JALR.
+Beyond that range it skips an aligned pointer, loads the address
+and ends with JALR. A call can use its own link register for the
+address. A jump without a link may introduce t1 only for a function
+entry with zero addend. The linker rejects transfers for which no
+safe form reaches.
+
+The [expansion](../verification/LinkReferenceRiscVExpand.lean)
+moves symbol boundaries, section-relative addends and frame fields
+with the code. It preserves alignment before rerunning relaxation.
+When an unrelocated PC-relative reference could cross the insertion,
+a [guarded island](../verification/LinkReferenceRiscVIsland.lean)
+at a section edge can keep the original instructions together. The
+caller and island offsets follow subsequent width changes. The
+[proofs](../verification/LinkReferenceRiscVRangeProofs.lean)
+cover test inversion, registers, continuation offsets, the guarded
+branch displacement and reading the far sequence from the final ELF.
+The [tests](../verification/link_arch_rv_range.py) exercise both
+directions, both outcomes, mixed relaxation, preserved raw branches,
+returning calls and damage to the instructions and pointer.
+
 ## Compiler frame records
 
 [Frame selection](../verification/LinkReferenceArchFrames.lean)

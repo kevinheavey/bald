@@ -32,6 +32,7 @@ from link_arch_patch import patches
 from link_arch_relax import alignment, cascade, widths
 from link_arch_returns import returns
 from link_arch_riscv import addresses, compiler, control, differences
+from link_arch_rv_range import rv_ranges
 from link_arch_rvgot import rv_got_pairs
 from link_arch_tables import tables
 from link_arch_veneers import veneers
@@ -363,6 +364,7 @@ def main():
         riscv(args)
         weak_calls(args)
         control(args)
+        rv_ranges(args)
         addresses(args)
         differences(args)
         compiler(args)

@@ -1,4 +1,5 @@
 import LinkReferenceRiscVMetadata
+import LinkReferenceRiscVFar
 import LinkReferenceRiscVIsa
 import LinkReferenceRiscVOptimize
 import LinkReferenceRiscVGot
@@ -67,6 +68,11 @@ def control (align : Nat) (j : Job) (r : Fixup) (l : Layout := layout j) : Resul
     return [put r.offset (← jal reg delta)]
   throw "unsupported RISC-V instruction"
 
+def localTransfer (r : Fixup) (l : Layout) : Fixup :=
+  {r with
+    code := r.code-localBase, operand := none,
+    addend := (↑(atId l r.owner).address : Int) + r.addend}
+
 def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
   if r.code == 18 || r.code == 19 then return ← call align j r l
   if r.code == 16 || r.code == 17 || r.code == 44 || r.code == 45 then
@@ -94,6 +100,11 @@ def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := 
     return halfword (← lui16 (r.original / 128 % 32) (LinkLayout.signed64 dest))
   if r.code == 46 then return halfword (← address j rs r l)
   if r.code == 20 || (23 ≤ r.code && r.code ≤ 28) then return [put r.offset (← address j rs r l)]
+  if r.code == Far.code then return ← Far.emit align j r l
+  if r.code ≥ localBase then
+    let row := localTransfer r l
+    if row.code == 18 || row.code == 19 then return ← call align j row l
+    return ← control align j row l
   throw "unsupported RISC-V instruction"
 
 /-- Check one complete assignment without changing any requested width.

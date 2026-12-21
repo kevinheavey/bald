@@ -144,14 +144,20 @@ def nops (r : Fixup) (pc : Nat) : ResultOf (List Site) := do
   if r.width % 4 == 0 then return words
   return words ++ half r.owner (r.offset+r.width-2) 1
 
-def moveTerm (j : Job) (edits : List Edit) (t : Term) : Term := Id.run do
+def remapTerm (j : Job) (move : Nat → Nat → Nat) (t : Term) : Term := Id.run do
   -- GOT32_PCREL addends are offsets from a slot, never from input code.
   if t.code == 41 then return t
   let some d := t.winner j | return t
   let x := (d.value : Int) + t.addend
   if d.kind != 3 || x < 0 then return t
-  let move := shift edits d.sectionId
+  let move := move d.sectionId
   return {t with addend := (move x.toNat : Int) - move d.value}
+
+def moveTerm (j : Job) (edits : List Edit) := remapTerm j (shift edits)
+
+/-- Private branch rows to a guarded island in the same contribution.
+Like the site, the destination is expressed in input coordinates. -/
+def localBase := 0x20000
 
 def moveFixup (j : Job) (edits : List Edit) (r : Fixup) : Fixup :=
   let choice := edits.find? fun e => e.site.owner == r.owner && e.site.offset == r.offset
@@ -162,10 +168,12 @@ def moveFixup (j : Job) (edits : List Edit) (r : Fixup) : Fixup :=
     (moveTerm j edits ⟨e.site.code,e.site.operand,e.site.addend⟩, e.useGP)
   {r with
     relativeTo, offset := shift edits r.owner r.offset, width := (choice.map Edit.kept).getD r.width,
-    addend := term.addend, more := r.more.map (moveTerm j edits), relax := choice.isSome}
+    addend := if r.code ≥ localBase then ↑(shift edits r.owner r.addend.toNat) else term.addend,
+    more := r.more.map (moveTerm j edits), relax := choice.isSome}
 
-def resize (edits : List Edit) (j : Job) : ResultOf Job := do
-  let move := shift edits
+/-- Growth and relaxation use the same coordinate map for sections,
+symbol extents, file bytes and compacted frame references. -/
+def remap (move : Nat → Nat → Nat) (j : Job) : ResultOf Job := do
   let size := fun id v n => move id (v+n) - move id v
   let update := fun (o : Object) =>
     {o with defs := o.defs.map fun d =>
@@ -178,12 +186,14 @@ def resize (edits : List Edit) (j : Job) : ResultOf Job := do
       -- The compacted .eh_frame carries PC fields even after code GC.
       -- A section-symbol addend must follow edits before the function.
       if isUnwind p.name && s.key.isSome then
-        let term := moveTerm j edits ⟨57,s.key.map (fun k => ⟨k,false⟩),s.addend⟩
+        let term := remapTerm j move ⟨57,s.key.map (fun k => ⟨k,false⟩),s.addend⟩
         {s with offset := off, addend := term.addend}
       else {s with offset := off}
     let labels := p.labels.map fun s => {s with value := move id s.value, size := size id s.value s.size}
     {p with size := move id p.size, labels, block.object := update p.block.object, block.sites := sites}
   selectParts j.source.gc j.options .reference input parts j.absolute
+
+def resize (edits : List Edit) (j : Job) := remap (shift edits) j
 
 /-- Keep an unchanged edit intact. Once the high instruction reappears,
 its low users no longer need to be rebased. A full-width instruction
