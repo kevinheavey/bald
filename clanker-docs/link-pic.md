@@ -140,9 +140,40 @@ next-RIP operand to the word read through the actual load map.
 This check needs unambiguous labels and a supported instruction
 sequence. `--no-relax` keeps the external linker from using other
 rewrites such as an absolute immediate load. The audit covers
-GOTPCREL-style uses. Table-base and slot-offset fields, static PIE
-and stripped GOT images still require the reference layout and
-`--check`.
+GOTPCREL-style uses. Table-base and slot-offset fields and stripped
+GOT images still require the reference layout and `--check`.
+
+## Audit an external PIE
+
+The same inputs can produce an interpreter-free PIE that expects a
+runtime to apply the relative relocations before entering `_start`.
+For example, with the `start.o` above, run
+
+```sh
+ld.bfd -static -pie --no-dynamic-linker --no-relax -z pack-relative-relocs -o other-pie start.o
+"$ref" --audit other-pie -static-pie --no-relax start.o
+```
+
+The [PIE audit](../verification/LinkPicAuditPie.lean) checks the entry
+address, permissions, initial fields and loaded values. It obtains the
+slot addresses from the instructions and the actions from PT_DYNAMIC.
+It requires the selected packing policy, the link-time pointer values
+in the file, and a relative-only directory. It accepts a permutation of
+the explicit actions. [Audit.pie_slot](../verification/LinkPicAuditPieProofs.lean)
+gives the same loaded-pointer guarantee as the reference linker at each
+recovered slot, for all biases and action orders.
+[Pic.agrees](../verification/LinkPicAgreement.lean) compares the linked
+PIE and an audited PIE made from the same inputs. For each key retained
+in both GOTs, the loaders agree on the number of writes and the symbol
+offset within the winning contribution. The comparison removes the
+respective section bases and any load biases from the observed pointers.
+
+This is a check of the image after relative loading. It does not show
+that an external file supplies its own loader. The reference PIE's
+startup code, when required, changes the ELF entry. Use `--check` for
+that file. GNU ld can replace a missing weak load with an immediate
+and leave a no-op relocation even with `--no-relax`. These forms are
+outside the audit.
 
 ## Checks and proof boundaries
 

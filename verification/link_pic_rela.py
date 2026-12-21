@@ -20,10 +20,11 @@ def expected(syms):
     return {syms["even"][0]: value, syms["odd"][0]: value-8, syms["last"][0]: value+4}
 
 
-def control(linker, obj, pack):
+def control(ref, linker, obj, pack):
     # A producer may leave additional even sites in RELA.
     image = Path(Path(linker).name + "-" + pack)
     run(linker, "-static", "-pie", "--no-dynamic-linker", "-z", pack, "-o", image, obj)
+    run(ref, "--audit", image, "-static-pie", "-z", pack, obj)
     data = image.read_bytes()
     values = expected(symbols(image))
     sites = decode_relr(data) if list(named_sections(data, ".relr.dyn")) else []
@@ -102,7 +103,7 @@ def mixed(ref, others):
         for bias in (-0x200000, 0, 0x40000000, 0x2000000000):
             at_bias(damaged, bias)
         for linker in others:
-            control(linker, obj, pack)
+            control(ref, linker, obj, pack)
 
 
 def main():

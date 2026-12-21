@@ -66,6 +66,9 @@ def audit_shared(ref, others, args):
             Path("broken").write_bytes(broken)
             run(ref, "--audit", "broken", *args, failure="do not implement GOT references")
 
+    for linker in others:
+        audit_got_pie(ref, linker, args)
+
     # Swap both physical slots and retarget all instructions. This
     # implements the same inputs with a different allocation order.
     swapped = bytearray(Path("shared").read_bytes())
@@ -83,6 +86,48 @@ def audit_shared(ref, others, args):
     run(ref, "--audit", path, *args)
     run(ref, "--check", path, *args, failure="does not satisfy")
     run(ref, "--audit-stripped", path, *args, failure="require --check")
+
+
+def audit_got_pie(ref, linker, args):
+    # The user entry is observed after the producer's relative loader.
+    # Both GOT slots must receive a visit, despite the four references.
+    for pack in ("pack-relative-relocs", "nopack-relative-relocs"):
+        path = Path("external-" + Path(linker).name + "-" + pack)
+        opts = ["-z", pack, *args]
+        run(linker, "-static", "-pie", "--no-dynamic-linker", "-o", path, *opts)
+        run(ref, "--audit", path, "-static-pie", *opts)
+        run(ref, "--check", path, "-static-pie", *opts, failure="does not satisfy")
+        data = path.read_bytes()
+        table = ".relr.dyn" if pack == "pack-relative-relocs" else ".rela.dyn"
+        _, pos, size = section(data, table)
+        if table == ".rela.dyn":
+            require(size == 48, "expected exactly two GOT relocations")
+            # Reverse the two actions. The same load result must follow.
+            reordered = bytearray(data)
+            reordered[pos:pos+size] = data[pos+24:pos+size] + data[pos:pos+24]
+            Path("reverse").write_bytes(reordered)
+            run(ref, "--audit", "reverse", "-static-pie", *opts)
+            # Repeating one action leaves another slot unrelocated.
+            reordered[pos:pos+24] = reordered[pos+24:pos+size]
+            Path("duplicate").write_bytes(reordered)
+            run(ref, "--audit", "duplicate", "-static-pie", *opts,
+                failure="inconsistent static PIE relocation table")
+        phoff, = struct.unpack_from("<Q", data, 32)
+        count, = struct.unpack_from("<H", data, 56)
+        [dynamic] = [p for p in range(phoff, phoff + count * 56, 56)
+                     if struct.unpack_from("<I", data, p)[0] == 2]
+        bad = bytearray(data)
+        struct.pack_into("<I", bad, dynamic, 3)  # PT_INTERP
+        Path("interpreter").write_bytes(bad)
+        run(ref, "--audit", "interpreter", "-static-pie", *opts, failure="expected static PT_LOAD")
+        syms = symbols(path)
+        field = at(data, syms["fetch"][0]) + 3
+        for offset, msg in [(pos, "inconsistent static PIE relocation table"),
+                            (24, "wrong entry point"), (field, "invalid static PIE program map")]:
+            broken = bytearray(data)
+            broken[offset] ^= 1
+            Path("invalid").write_bytes(broken)
+            run(ref, "--audit", "invalid", "-static-pie", *opts, failure=msg)
 
 
 def shared(ref, others):
@@ -256,12 +301,16 @@ def decode_relr(data):
     return sites
 
 
-def external_pie(linker, args):
+def external_pie(ref, linker, args):
     # These producers leave relocation to a runtime. Apply their own
     # independently decoded RELR streams before entering the same code.
     path = Path("pie-" + Path(linker).name)
     run(linker, "-static", "-pie", "--no-dynamic-linker", "-z", "pack-relative-relocs",
         "-o", path, *args)
+    # GNU ld may substitute an immediate for the undefined weak
+    # load and leave an R_X86_64_NONE row even with --no-relax.
+    if linker != "ld.bfd":
+        run(ref, "--audit", path, "-static-pie", *args)
     data = path.read_bytes()
     syms = symbols(path)
     ptr = syms["pointers"][0]
@@ -332,7 +381,7 @@ def static_pie(ref, others):
         output = Path("control-" + Path(linker).name)
         run(linker, "-static", "-o", output, *args)
         execute(output, 42)
-        external_pie(linker, args)
+        external_pie(ref, linker, args)
     for relax in (False, True):
         name = "pie-relaxed" if relax else "pie"
         opts = ["-static-pie", *args, "--relax" if relax else "--no-relax"]
@@ -367,7 +416,8 @@ def static_pie(ref, others):
     require(not list(named_sections(data, ".relr.dyn")) and
             struct.unpack_from("<Q", data, 24)[0] == syms["_start"][0], "unneeded bootstrap")
     at_bias(data, 0x2000000000)
-    run(ref, "--audit", "simple", "-static-pie", simple, failure="require --check")
+    run(ref, "--audit", "simple", "-static-pie", simple)
+    run(ref, "--audit-stripped", "simple", "-static-pie", simple, failure="require --check")
     run(ref, "-o", "failed", "--runtime", "-static-pie", simple, failure="combined runtime")
     Path("script.ld").write_text("SECTIONS { .text : { *(.text) } }")
     run(ref, "-o", "failed", "-T", "script.ld", "-static-pie", simple, failure="PIE with scripts")

@@ -50,11 +50,13 @@ instance (j : Job) (b : ByteArray) (x : Placement) (relax : Bool) :
   unfold Verified
   infer_instance
 
+def pcOnly (j : Job) :=
+  j.parts.all fun p => p.got.all fun r =>
+    !needsBase r.2 && ((gotKind r.2).any (fun k => k == .pc32 || k == .pc64))
+
 def audit (j : Job) (b : ByteArray) (relax : Bool) : ResultOf Placement := do
   need (Stripped.bounded b) "PHDR extent"
-  need (j.parts.all fun p => p.got.all fun r =>
-    !needsBase r.2 && ((gotKind r.2).any (fun k => k == .pc32 || k == .pc64)))
-    "GOT audit requires PC-relative uses"
+  need (pcOnly j) "GOT audit requires PC-relative uses"
   let l ← placementsWith baseOf j b
   let x := locate j b l relax
   if Verified j b x relax then return x

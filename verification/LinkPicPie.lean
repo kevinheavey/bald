@@ -15,7 +15,7 @@ def wordSpec (pack relative : Bool) (f : Field) : Relr.Mixed.Field :=
     if !relative then .fixed else if pack && f.place % 2 == 0 then .implicit else .explicit
   ⟨f.place,kind,Form.wide.bits f.expression⟩
 
-private def bodyWords (j : Job) (l : Layout) (pack : Bool) : ResultOf Manifest := do
+def bodyWords (j : Job) (l : Layout) (pack : Bool) : ResultOf Manifest := do
   let mut words := []
   for p in j.parts do
     need (p.alignment ≤ page) "static PIE requires at most page alignment"
