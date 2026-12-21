@@ -18,6 +18,7 @@ def functions : List Import :=
   [⟨personality,2,stdlib,some abi⟩,
    ⟨ascii "__cxa_begin_catch",2,stdlib,some abi⟩,
    ⟨ascii "__cxa_end_catch",2,stdlib,some abi⟩,
+   ⟨ascii "__cxa_rethrow",2,stdlib,some abi⟩,
    ⟨ascii "_ZSt24__throw_out_of_range_fmtPKcz",2,stdlib,some (ascii "GLIBCXX_3.4.20")⟩,
    ⟨ascii "_ZSt17__throw_bad_allocv",2,stdlib,some (ascii "GLIBCXX_3.4")⟩,
    resume]
@@ -91,16 +92,17 @@ def readSlot (b : ByteArray) (f : FileInfo) (u : UnitFile) (sym : Objects.Symbol
   return ⟨sym.sect,ref,target⟩
 
 /-- Positive filter indices count backwards from the end of the LSDA.
-An unrelocated zero denotes a catch-all, legal only at the end of the
-chain. Each typed field names its own checked indirection. -/
+An unrelocated zero denotes a catch-all, legal only at the end of
+every chain using it. Each typed field names its own checked indirection. -/
 def handlers (b : ByteArray) (f : FileInfo) (u : UnitFile) (t : Section)
-    (last count : Nat) : ResultOf (List Handler) := do
+    (last : Nat) (terminal : List Bool) : ResultOf (List Handler) := do
   let mut result := []
-  for i in [1:count+1] do
+  for (j,final) in terminal.indexed do
+    let i := j+1
     let off := last-4*i
     let rows := (rowOffsets f t).filter fun p => number b p 8 == off
     if rows.isEmpty then
-      need (i == count) "nonterminal catch-all"
+      need final "nonterminal catch-all"
       continue
     let [p] := rows | throw "duplicate type reference"
     let some s := f.symbols[number b (p+12) 4]? | throw "bad type reference"

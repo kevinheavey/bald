@@ -58,8 +58,8 @@ private def exceptionRecord (lang : Language) (b : ByteArray) (f : FileInfo) (u 
     tables.any (·.block.id == table.sect)) "invalid exception FDE"
   let some t := f.sections[table.sect]? | throw "missing LSDA"
   let addend := number b (p+40) 8
-  let (payload,count) ← lsda lang b (t.start+addend) (t.start+t.size) len
-  let types ← handlers b f u t (addend+payload.length) count
+  let (payload,terminal) ← lsda lang b (t.start+addend) (t.start+t.size) len
+  let types ← handlers b f u t (addend+payload.length) terminal
   let codeBytes := Relr.Store.read (bytes b) (q+21) (next-off-21)
   let frame : Frames.Record := ⟨code.sect,number b (p+16) 8,len,codeBytes⟩
   return ⟨off,frame,table.sect,addend,payload,types⟩

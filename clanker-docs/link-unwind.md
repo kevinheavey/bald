@@ -153,13 +153,17 @@ data area (LSDA). [Each LSDA](../verification/LinkReferenceDynamicLsda.lean)
 in `.gcc_except_table` uses the function start as its base and a ULEB128
 call-site table. Calls must be ordered and disjoint, with landing pads
 inside the same function. An action of zero can designate a cleanup.
-Nonzero actions in a function must select the same GCC handler chain.
-The supported chain has one-byte positive filters, a signed displacement
-of -3 to each successive filter and zero to terminate it.
+Nonzero actions can select different entry points into a common
+[action table](../verification/LinkReferenceDynamicActions.lean).
+Each record contains two single-byte signed LEBs. A filter of zero
+runs a cleanup. A positive filter selects the type entry. A zero
+displacement ends the chain. A negative one must lead from the
+displacement byte to the start of an earlier action. This permits
+nested handlers and a cleanup on the path of a rethrow.
 
 The [ABI reader](../verification/LinkReferenceDynamicExceptionAbi.lean)
-counts type fields backwards from the end of the LSDA. Only the final
-handler can have a null catch-all type. Each typed field must have a
+counts type fields backwards from the end of the LSDA. A null catch-all type must end
+every chain which uses it. Each typed field must have a
 PC32 relocation to a weak hidden pointer in a COMDAT group and that
 pointer must have one absolute relocation to its RTTI object. This
 profile supports `std::out_of_range`, `std::bad_alloc` and `std::exception`
@@ -181,18 +185,23 @@ relates the new offset to the exact sizes of preceding records and
 preserves the input function, CFA program and LSDA target. The
 [mixed replay](../verification/link_libc_mixed.py) checks both orders,
 interleaved FDEs, optimized code partitions and wrong-group mutations.
+It also rethrows `std::bad_alloc` through a guard and distinguishes this
+path from a different exception and a normal return. Negative cases
+include cyclic, misaligned and out-of-range action displacements.
 
 The [writer](../verification/LinkReferenceDynamicExceptions.lean) packs the
 read-only tables and rewrites the signed displacements to the functions,
 LSDAs and indirection slots. It emits absolute relocations in writable
 data to `__gxx_personality_v0@CXXABI_1.3` and each distinct RTTI object.
-The ABI also includes begin/end catch, libstdc++'s
+The ABI also includes begin/end catch, rethrow, libstdc++'s
 out-of-range and bad-allocation throw helpers and libgcc_s's
 `_Unwind_Resume@GCC_3.0`. All dependencies carry version requirements.
 [Libc.personality and Libc.exceptionTable](../verification/LinkReferenceDynamicLibcProofs.lean)
 connect a rebased lookup to the physical frame, the original CFA program,
-the relocated LSDA and the indirect personality relocation. `Libc.filters`
-checks traversal of the input chain. `Libc.catchType` connects a positive
+the relocated LSDA and the indirect personality relocation.
+[`Libc.filters`](../verification/LinkReferenceDynamicActionProofs.lean)
+proves that every accepted call-site entry point terminates within the
+record count, with bounded filters and no edges into the type table. `Libc.catchType` connects a positive
 filter to the versioned RTTI reference and the address installed in the
 slot under any valid relocation schedule, given a resolving scope.
 The system loader, CFA interpreter and exception handling algorithm are

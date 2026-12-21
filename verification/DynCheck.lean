@@ -147,6 +147,7 @@ import LinkReferenceDynamicVersionProofs
 import LinkReferenceDynamicVersionScriptProofs
 import LinkReferenceDynamicLibcObjects
 import LinkReferenceDynamicExceptionProofs
+import LinkReferenceDynamicActionProofs
 import LinkReferenceDynamicExecTlsProofs
 import LinkReferenceDynamicLibcScope
 import LinkReferenceDynamicDtv
@@ -211,7 +212,7 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.applicationSlot, ``LinkReference.Dynamic.Libc.libraryCall,
     ``LinkReference.Dynamic.Exceptions.groupedRecord,
     ``LinkReference.Dynamic.Libc.personality, ``LinkReference.Dynamic.Libc.exceptionTable,
-    ``LinkReference.Dynamic.Libc.filters, ``LinkReference.Dynamic.Libc.catchType,
+    ``LinkReference.Dynamic.Exceptions.terminal, ``LinkReference.Dynamic.Libc.filters, ``LinkReference.Dynamic.Libc.catchType,
     ``LinkReference.Dynamic.FrameIndex.lookup,
     ``LinkReference.Dynamic.TlsLocal.input_exact, ``LinkReference.Dynamic.TlsLocal.linked,
     ``LinkReference.Dynamic.TlsLocal.resolver, ``LinkReference.Dynamic.TlsLocal.moduleId,

@@ -10,7 +10,63 @@ from link_dynamic import damaged, frame_index, sections
 from link_dynamic_objects import link
 from link_libc import ARGS
 from link_libc_cxx import SOURCE, execute
+from link_libc_types import exercise
 from link_reference_tools import require, run
+
+
+NESTED = """
+#include <new>
+#include <stdexcept>
+__thread volatile int counter = 37;
+__attribute__((noinline)) int helper(int n) {
+    if (n == 1) return 20;
+    if (n == 2) std::__throw_bad_alloc();
+    std::__throw_out_of_range_fmt("bad %d", n);
+}
+struct G { ~G(){counter+=3;} };
+int main(int argc, char **argv){
+  try {
+    G guard;
+    try {return helper(argc)+counter;}
+    catch(const std::bad_alloc&){counter+=2;throw;}
+  }
+  catch(const std::bad_alloc&){return counter==42 ? 44 : 1;}
+  catch(const std::out_of_range&){return counter==40 ? 42 : 2;}
+  catch(...){return 1;}
+}
+"""
+
+
+def nested(ref, bald):
+    for mode in ["-O1", "-O2"]:
+        obj = Path("nested.o")
+        run("g++", mode, "-std=c++17", "-fPIE", "-fcf-protection=none",
+            "-c", "-x", "c++", "-", "-o", obj, source=NESTED)
+        out = Path("nested"+mode)
+        args = [*ARGS, obj]
+        link(ref, out, args)
+        exercise(out, True)
+        require("__cxa_rethrow@CXXABI_1.3" in run("readelf", "-Wr", out), "missing rethrow")
+        for extra in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
+            run("g++", extra, "-pie", "-o", "other", obj)
+            exercise(Path("other"), True)
+        if mode == "-O1":
+            # The first call enters at 9. A rethrow enters at 7,
+            # through the cleanup and the outer catch filters.
+            data = obj.read_bytes()
+            table, width = sections(data)[".gcc_except_table"]
+            pairs = bytes([3, 0, 2, 125, 1, 125, 0, 125, 1, 125])
+            pos = data.index(pairs, table, table+width)
+            require(data[table+8] == 9 and data[table+12] == 7, "wrong call-site roots")
+            for off, value in [(8, 8), (12, 127), (12, 255), (pos-table, 4),
+                               (pos-table+1, 125), (pos-table+3, 127), (pos-table+5, 124),
+                               (pos-table+7, 1), (pos-table+9, 255)]:
+                bad = bytearray(data)
+                bad[table+off] = value
+                Path("wrong.o").write_bytes(bad)
+                run(ref, "-o", "bad", *ARGS, "wrong.o", failure="uncaught exception")
+                require(not Path("bad").exists(), "published invalid action graph")
+            damaged(ref, out, args, ".gcc_except_table", pos-table+6, "uncaught exception")
 
 
 def scan(image, output):
@@ -107,7 +163,8 @@ def main():
             Path("bin").mkdir()
             Path("bin/ld").symlink_to(bald)
         check(ref, bald)
-    print("Lean C++ mixed CIE orders, non-adjacent FDEs, cold partitions and catches passed")
+        nested(ref, bald)
+    print("Lean C++ mixed CIE orders, non-adjacent FDEs, cold partitions and rethrows passed")
 
 
 if __name__ == "__main__":

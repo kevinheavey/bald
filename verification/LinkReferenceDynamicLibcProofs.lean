@@ -165,36 +165,4 @@ theorem catchType (c : Certificate x b) {e : Exceptions.Expected}
   · intro scope ok schedule pm
     exact ((apply_sound ok bias pm).1 _ req).2
 
-/-- Follow GNU's one-based call-site action offset. Each nonterminal
-pair advances to the next positive filter by the single-byte SLEB -3,
-relative to the displacement byte. The last filter ends the search.
-The entire chain is disjoint from the type array. -/
-theorem filters {start last action n : Nat}
-    (ok : Exceptions.chain b start last action = .ok n) :
-    let pc := fun i => start+2*(n-1-i)
-    0 < n ∧ start+action-1 = pc 0 ∧ start+2*n ≤ last-4*n ∧
-    ∀ i, i < n → bytes b (pc i) = i+1 ∧
-      if i+1 < n then bytes b (pc i+1) = 0x7d ∧ pc i+1 = pc (i+1)+3
-      else bytes b (pc i+1) = 0 := by
-  unfold Exceptions.chain at ok
-  obtain ⟨_,size,ok⟩ := LinkObjects.bind_read ok
-  obtain ⟨_,chain,ok⟩ := LinkObjects.bind_read ok
-  obtain ⟨_,_,ok⟩ := LinkObjects.bind_read ok
-  have span := LinkObjects.checked size
-  have rows := LinkObjects.checked chain
-  simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,List.all_eq_true,
-    List.mem_range] at span rows
-  have eq : (action+1)/2 = n := by cases ok; rfl
-  rw [eq] at span rows
-  dsimp only
-  refine ⟨span.1.1.1.1,by omega,by omega,?_⟩
-  intro i hi
-  obtain ⟨index,step⟩ := rows (n-1-i) (by omega)
-  rw [index,step]
-  refine ⟨by omega,?_⟩
-  by_cases more : i+1 < n
-  · rw [ite_eq_left more,ite_eq_right (by omega)]
-    exact ⟨rfl,by omega⟩
-  · rw [ite_eq_right more,ite_eq_left (by omega)]
-
 end LinkReference.Dynamic.Libc
