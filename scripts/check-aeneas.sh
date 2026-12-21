@@ -414,7 +414,7 @@ contribution_placement() {
 # The planner and serial assignment use the same local values. The
 # absolute case enters section_sym_value before touching deletion maps.
 local_assignment() {
-    frontend --start-from crate::value --include crate::LocalLayout \
+    frontend --start-from crate::value --start-from crate::ordinary_address --include crate::LocalLayout \
         --start-from crate::eager::assign --start-from crate::eager::flags \
         --include bald_input_types::SymbolValue --include 'bald_input_types::_::resolved_value' \
         --include bald_input_types::symbol_flags --include bald_elf_types::STT_SECTION \

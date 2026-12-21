@@ -15,7 +15,7 @@ use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId,
 use bald_layout_assign_state::PreparedLayout;
 use bald_layout_assign_symbols::prep::GlobalPrep;
 use bald_layout_assign_symbols::section_sym_value;
-use bald_layout_local_value::eager;
+use bald_layout_local_value::{eager, ordinary_address};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, symbol_section};
 use bald_parallel_write::{prefetch_ahead, prefetch_read};
 use bald_resolve_types::Resolution;
@@ -327,11 +327,9 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
     if !undefined && !dropped && eh_label.is_none() {
         let value = if !CURSOR
             && !context.deletions.moves_symbols()
-            && !symbol.is_abs()
-            && let Some((_, placement)) = placed
-            && placement.out_sec.output_section().is_some()
+            && let Some(address) = ordinary_address(outsecs, placed, symbol.is_abs(), symbol.st_value)
         {
-            outsecs[placement.out_sec.output_index()].addr.wrapping_add(placement.offset).wrapping_add(symbol.st_value)
+            address
         } else if CURSOR
             && !symbol.is_abs()
             && let Some((section, placement)) = placed

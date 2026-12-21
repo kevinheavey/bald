@@ -973,8 +973,13 @@ placements from the entry and relocation graph alone.
 5. [Local assignment](../verification/aeneas/LinkLocalFind.lean) uses
    the input symbol number and the translated ELF symbol reader. For
    ordinary locals it runs the [thunk planner's value lookup](../crates/bald-layout-local-value/src/lib.rs).
-   It reads a placement, decodes its complemented output section index
-   and adds the output address, placement offset and symbol value.
+   The planner and the non-cursor eager walk share
+   [ordinary_address](../crates/bald-layout-local-value/src/lib.rs)
+   when no deletion moves a symbol. [The helper](../verification/aeneas/LinkLocalLookup.lean)
+   decodes the complemented output section index and adds the output
+   address, placement offset and symbol value. It rejects a missing
+   output row and leaves absolute symbols and special placements to
+   the fallback.
    [The proof](../verification/aeneas/LinkLocalRead.lean) rules out
    wraparound. For an absolute symbol the translated fallback reads
    the same slot again and returns its value before any deletion lookup.
