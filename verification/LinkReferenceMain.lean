@@ -173,9 +173,12 @@ private inductive Mode where
 private def readRequest (args : List String) (external : Option Nat) : IO ((Request × Mode) ⊕ Arch.InputPlan) := do
   let a ← IO.ofExcept (parse {} args)
   let script ← a.scriptPath.mapM IO.FS.readFile
+  let needed := ((script.bind Relr.Dynamic.Script.script).map fun cs =>
+    Packing.ScriptLayout.imports cs true).getD []
+  let requested ← IO.ofExcept (needed.mapM symbol)
   let opt := { a.options with
     script := script
-    forced := a.options.forced.reverse
+    forced := a.options.forced.reverse ++ requested
     definitions := a.options.definitions.reverse }
   if a.files.isEmpty then throw (IO.userError usage)
   let inputs ← a.files.reverse.mapM readBundle

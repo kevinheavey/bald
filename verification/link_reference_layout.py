@@ -8,7 +8,7 @@ import tempfile
 
 from link_reference_cursors import check_cursors
 from link_reference_script_data import check_data
-from link_reference_script_symbols import check_symbols
+from link_reference_script_symbols import check_globals, check_symbols
 from link_reference import (
     assemble, at, check_gaps, execute, named_sections, require, run, symbol_table, symbols,
 )
@@ -526,8 +526,8 @@ def check_counter(ref, linkers, files):
         source.replace(". = . + 8", ". = . - 1"),
         SCRIPT.replace("*(.data)", ". = . + 64M; *(.data)"),
         source.replace(". = . + 16", ". = . + 64M"),
-        source.replace(". = . + 8", "here = missing"),
-        source.replace("*(.text.*)", "*(.text.*) ASSERT(DEFINED(get), \"defined\");"),
+        source.replace(". = . + 8", "here = . / 0"),
+        source.replace("*(.text.*)", "*(.text.*) ASSERT(DEFINED(missing), \"defined\");"),
         source.replace(".boot :", ".empty : { . = . + 1; } .boot :"),
     ]:
         script.write_text(bad)
@@ -715,6 +715,7 @@ def check(ref, bald):
     check_kept_table(ref, linkers)
     extra = check_selectors(ref, gnu, files)
     extra += check_symbols(ref, linkers, gnu)
+    extra += check_globals(ref, linkers)
     extra += check_data(ref, linkers, gnu)
     check_counter(ref, linkers, files)
     check_headers(ref, linkers, gnu, files)
@@ -759,7 +760,7 @@ def check(ref, bald):
 
     for bad in [
         "SECTIONS {",
-        SCRIPT.replace("0x410040", "0x410040 + DEFINED(get)"),
+        SCRIPT.replace("0x410040", "DEFINED(get) ? 1 : 0x410040"),
         SCRIPT.replace("0x410040", "0x400000"),
         SCRIPT.replace("0x410040", "0x410041").replace(".boot :", ".boot 0x410041 :"),
         SCRIPT.replace(". = ALIGN(4096);", "", 1),

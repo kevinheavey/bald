@@ -49,17 +49,17 @@ def select (ps : List Part) : List Script.Action → Option (Selection ps)
     return ⟨.check t :: rest.events,rest.left,rest.perm⟩
   | .bytes .. :: _ => none
 
-def walk (e : Script.Env) (ps : List Part) :
+def walk (ctx : Globals) (e : Script.Env) (ps : List Part) :
     List Script.Command → Option (Plan ps)
   | [] => if h : ps = [] then some ⟨[],by rw [h]; exact .refl _,e.symbols⟩ else none
   | c::cs => do
     if let some t := c.assignment then
-      return ← walk (← Script.assign e c.name t) ps cs
+      return ← walk ctx (← Script.assign e c.name t) ps cs
     let selected ← select ps c.body
     match h : inputs selected.events with
     | [] =>
       guard selected.events.isEmpty
-      let rest ← walk e selected.left cs
+      let rest ← walk ctx e selected.left cs
       return ⟨rest.groups,rest.perm.trans (by simpa [h] using selected.perm),rest.symbols⟩
     | p::tail =>
       if compatible : ∀ q ∈ tail, alike p q then
@@ -71,11 +71,11 @@ def walk (e : Script.Env) (ps : List Part) :
           guard (e.dot ≤ addr && addr % g.align == 0 && addr < 2^47)
           let sec : Script.Section := ⟨addr,addr,0,g.align⟩
           let body := {e with dot := addr, body := some c.name, sections := (c.name,sec)::e.sections}
-          let ds ← schedule g.zero body addr selected.events
+          let ds ← schedule ctx g.zero body addr selected.events
           let stop := finish addr g.parts ds.padding
           guard (stop < 2^47)
           let next := {e with dot := stop, symbols := ds.symbols, sections := (c.name,{sec with size := stop-addr})::e.sections}
-          let rest ← walk next selected.left cs
+          let rest ← walk ctx next selected.left cs
           return ⟨{g with requested := some addr,padding := ds.padding} :: rest.groups,by
             exact (rest.perm.append_left (p::tail)).trans (by rw [← h]; exact selected.perm),rest.symbols⟩
         else none
@@ -85,8 +85,8 @@ def walk (e : Script.Env) (ps : List Part) :
 header mapping and the non-executable stack record. -/
 def headerSize (n : Nat) := 64 + 56 * (n + 2)
 
-def trial (ps : List Part) (cmds : List Script.Command) (n : Nat) : Option (Plan ps) := do
-  let p ← walk {lld := false, headers := headerSize n} ps cmds
+def trial (ctx : Globals) (ps : List Part) (cmds : List Script.Command) (n : Nat) : Option (Plan ps) := do
+  let p ← walk ctx (ctx.start (headerSize n)) ps cmds
   let rs := runs p.groups
   guard (rs.length == n)
   let base := up (headerSize n)
@@ -97,43 +97,36 @@ def trial (ps : List Part) (cmds : List Script.Command) (n : Nat) : Option (Plan
 /-- SIZEOF_HEADERS can affect which neighboring outputs share a load.
 Try counts in order. A run needs at least one input and one output
 command. Linux also bounds the program table at 64 KiB. -/
-def solve (src : String) (ps : List Part) (cmds : List Script.Command) : Option (Plan ps) :=
+def solve (ctx : Globals) (src : String) (ps : List Part) (cmds : List Script.Command) : Option (Plan ps) :=
   if src.contains "SIZEOF_HEADERS" then
     let maxRuns := min (65536/56-2) (min ps.length cmds.length)
-    (List.range' 1 maxRuns).findSome? (trial ps cmds)
-  else walk {lld := false} ps cmds
+    (List.range' 1 maxRuns).findSome? (trial ctx ps cmds)
+  else walk ctx (ctx.start 0) ps cmds
 
-/-- Object definitions are not yet available to DEFINED. -/
-def supportedExpr (t : Script.Tree) := !(t.render.contains "DEFINED")
-
-def supportedAction : Script.Action → Bool
-  | .assign _ t | .check t | .bytes _ t => supportedExpr t
-  | .select .. => true
-
-def plan (src : String) (ps : List Part) : Option (Plan ps) := do
+def plan (src : String) (j : Job) : Option (Plan j.parts) := do
+  let ps := j.parts
   -- The frame audit needs individual .eh_frame headers in input order.
   guard (!ps.any fun p => p.block.unwind || (LinkArrays.family p.name).isSome)
   let cs ← Script.script src
-  guard (ScriptWords.valid cs (ps.map input) && cs.all fun c =>
-    c.assignment.all supportedExpr && c.address.all supportedExpr &&
-    c.body.all supportedAction)
+  guard (ScriptWords.valid cs (ps.map input))
   let cmds := Script.expand false (ScriptWords.commands cs) (ps.map input)
-  solve src ps cmds
+  solve (globals j cs) src ps cmds
 
-def initial (src : String) (size : Nat) : Script.Env :=
-  {lld := false, headers := if src.contains "SIZEOF_HEADERS" then size else 0}
+def initial (ctx : Globals) (src : String) (size : Nat) : Script.Env :=
+  ctx.start (if src.contains "SIZEOF_HEADERS" then size else 0)
 
 /-- An external producer can have a different program header count. -/
-def replay (src : String) (ps : List Part) (size : Nat) : Option (Plan ps) := do
+def replay (src : String) (j : Job) (size : Nat) : Option (Plan j.parts) := do
   let cs ← Script.script src
-  walk (initial src size) ps (Script.expand false (ScriptWords.commands cs) (ps.map input))
+  let ctx := globals j cs
+  walk ctx (initial ctx src size) j.parts (Script.expand false (ScriptWords.commands cs) (j.parts.map input))
 
 end ScriptLayout
 
 def proposed (j : Job) : Option (Plan j.parts) :=
   match j.options.script with
   | none => some ⟨ordinary j.parts,ordinary_perm _,[]⟩
-  | some src => ScriptLayout.plan src j.parts
+  | some src => ScriptLayout.plan src j
 
 /-- Total for the layout API. An invalid script fails input preparation. -/
 def design (j : Job) : Plan j.parts :=

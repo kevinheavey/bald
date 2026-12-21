@@ -451,6 +451,17 @@ connect the final bindings to ELF symbol rows and loaded relocation
 fields. The external audit looks up the associated output by name and
 address, allowing the producer to number its sections differently.
 
+Expressions can use `--defsym` and the [winning input definitions](../verification/LinkReferenceScriptGlobals.lean).
+An absolute symbol has a value from the outset. An ordinary symbol gets
+its address when the containing input is placed. `DEFINED(name)` can
+test a selected global before placement. A local of the same spelling
+or a definition in a dormant archive member does not count.
+An unconditional reference in a symbol assignment, such as
+`dispatch = handler;`, can extract an archive provider and retain its
+section. A `DEFINED` test alone never does. Conditional arms, assertions
+and data commands can use symbols already available at the point of
+evaluation. Use `-u` to request additional providers.
+
 Data commands emit little-endian values at the current position.
 `BYTE`, `SHORT`, `LONG` and `QUAD` keep the low 1, 2, 4 or 8 bytes.
 `SQUAD` also emits eight bytes on ELF64. They can appear before,
@@ -566,8 +577,8 @@ winner's pointer, transitive references and the absence of dormant
 archive members in all three producers.
 
 This subset excludes TLS, frame records, forward references in expressions,
-input symbols in expressions, `DEFINED` and bodies that move the
-counter or test assertions without selecting any live input. COMMON
+and bodies that move the counter or test assertions without selecting
+any live input. COMMON
 allocations appear as synthetic `.bss` inputs.
 
 The [layout suite](../verification/link_reference_layout.py) runs scripts

@@ -7,22 +7,22 @@ open LinkObjects Relr.Dynamic
 
 /-- Emit a piece at the location counter after rounding. An assignment
 changes only the environment. Assertions observe the counter in place. -/
-def interpret (e : Script.Env) : List Event → Option (List Piece × Nat × Bindings)
+def interpret (ctx : Globals) (e : Script.Env) : List Event → Option (List Piece × Nat × Bindings)
   | [] => some ([],e.dot,e.symbols)
   | .emit p :: es => do
     let addr := start p e.dot
-    let (ps,stop,syms) ← interpret {e with dot := addr+p.size} es
+    let (ps,stop,syms) ← interpret ctx (ctx.insert e p addr) es
     return (⟨p,addr⟩::ps,stop,syms)
-  | .assign name t :: es => do interpret (← ScriptWords.assign e name t) es
+  | .assign name t :: es => do interpret ctx (← ScriptWords.assign e name t) es
   | .check t :: es => do
     let v ← Script.eval e t
     guard (v.n != 0)
-    interpret e es
+    interpret ctx e es
 
-theorem scheduled {zero : Bool} {e : Script.Env} {n : Nat} {es : List Event} {ds : Schedule}
+theorem scheduled {ctx : Globals} {zero : Bool} {e : Script.Env} {n : Nat} {es : List Event} {ds : Schedule}
     (before : n ≤ e.dot) (fit : e.dot < Relr.Dynamic.Place.bound)
-    (ok : schedule zero e n es = some ds) :
-    interpret e es = some (place n (inputs es) ds.padding, finish n (inputs es) ds.padding,ds.symbols) := by
+    (ok : schedule ctx zero e n es = some ds) :
+    interpret ctx e es = some (place n (inputs es) ds.padding, finish n (inputs es) ds.padding,ds.symbols) := by
   induction es generalizing e n ds with
   | nil =>
     rw [schedule] at ok
@@ -38,7 +38,8 @@ theorem scheduled {zero : Bool} {e : Script.Env} {n : Nat} {es : List Event} {ds
       cases ok
       have next := (Bool.and_eq_true _ _).mp (Script.guard_ok valid)
       have bound := of_decide_eq_true next.2
-      have rest := ih (Nat.le_refl _) (Nat.lt_trans bound (by decide : 2^47 < Relr.Dynamic.Place.bound)) pass
+      have rest := ih (e := ctx.insert e p (start p e.dot)) (n := start p e.dot + p.size)
+        (Nat.le_refl _) (Nat.lt_trans bound (by decide : 2^47 < Relr.Dynamic.Place.bound)) pass
       simp [interpret,rest,inputs,Event.part,place,finish,Nat.add_sub_of_le before]
     | assign name t =>
       rw [schedule] at ok

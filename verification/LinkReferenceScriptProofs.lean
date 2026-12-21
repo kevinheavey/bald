@@ -57,33 +57,33 @@ theorem entire_body (as bs : List Script.Action) (xs : List Merge.Input) :
 /-- Replay the commands without any padding list as input. Each emitted
 row uses the address from the preceding environment and the piece
 addresses and final counter from direct body execution. -/
-inductive Execution : Script.Env → List Part → List Script.Command → List Group → Bindings → Prop where
-  | done {e} : Execution e [] [] [] e.symbols
+inductive Execution (ctx : Globals) : Script.Env → List Part → List Script.Command → List Group → Bindings → Prop where
+  | done {e} : Execution ctx e [] [] [] e.symbols
   | assign {e f ps t cs gs syms} {c : Script.Command} (cmd : c.assignment = some t)
-      (value : Script.assign e c.name t = some f) (rest : Execution f ps cs gs syms) :
-      Execution e ps (c::cs) gs syms
+      (value : Script.assign e c.name t = some f) (rest : Execution ctx f ps cs gs syms) :
+      Execution ctx e ps (c::cs) gs syms
   | skip {e ps cs gs syms} {c : Script.Command} {s : Selection ps} (out : c.assignment = none)
       (selected : select ps c.body = some s) (empty : s.events = [])
-      (rest : Execution e s.left cs gs syms) : Execution e ps (c::cs) gs syms
+      (rest : Execution ctx e s.left cs gs syms) : Execution ctx e ps (c::cs) gs syms
   | output {e ps cs gs current syms} {c : Script.Command} {s : Selection ps} {g : Group} {a : Nat}
       (out : c.assignment = none) (selected : select ps c.body = some s)
       (parts : inputs s.events = g.parts) (name : g.name = c.name.toList.map Char.toNat)
       (addr : Script.position e c g.align = some a) (request : g.requested = some a)
-      (body : interpret {e with
+      (body : interpret ctx {e with
           dot := a, body := some c.name
           sections := (c.name,⟨a,a,0,g.align⟩)::e.sections} s.events =
         some (place a g.parts g.padding,finish a g.parts g.padding,current))
       (rest : let stop := finish a g.parts g.padding
-              Execution {e with
+              Execution ctx {e with
                 dot := stop, symbols := current
                 sections := (c.name,⟨a,a,stop-a,g.align⟩)::e.sections} s.left cs gs syms) :
-      Execution e ps (c::cs) (g::gs) syms
+      Execution ctx e ps (c::cs) (g::gs) syms
 
-theorem planned {ps : List Part} {cmds : List Script.Command}
-    {e : Script.Env} {out : Plan ps} (ok : walk e ps cmds = some out) :
+theorem planned {ctx : Globals} {ps : List Part} {cmds : List Script.Command}
+    {e : Script.Env} {out : Plan ps} (ok : walk ctx e ps cmds = some out) :
     (out.groups.flatMap Group.parts).map input =
       Script.distribution (Script.selectors cmds) (ps.map input) ∧
-    (∀ g ∈ out.groups, g.requested.isSome) ∧ Execution e ps cmds out.groups out.symbols := by
+    (∀ g ∈ out.groups, g.requested.isSome) ∧ Execution ctx e ps cmds out.groups out.symbols := by
   induction cmds generalizing ps e with
   | nil =>
     rw [walk] at ok
@@ -143,7 +143,7 @@ theorem scripted {r : Request} {j : Job} {src : String}
        ((design j).groups.flatMap Group.parts).map input =
          Script.distribution (Script.selectors (Script.expand false (ScriptWords.commands commands) xs)) xs) ∧
       (∀ g ∈ (design j).groups, g.requested.isSome) ∧
-      Execution (initial src (headerSize (runs (design j).groups).length)) j.parts
+      Execution (globals j commands) (initial (globals j commands) src (headerSize (runs (design j).groups).length)) j.parts
         (Script.expand false (ScriptWords.commands commands) (j.parts.map input))
         (design j).groups (design j).symbols := by
   obtain ⟨p,pass⟩ := Option.isSome_iff_exists.mp (supported ok).2.1.2.2.1

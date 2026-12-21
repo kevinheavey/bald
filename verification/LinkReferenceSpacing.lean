@@ -1,5 +1,4 @@
-import LinkReferencePacking
-import LinkReferenceScriptWords
+import LinkReferenceScriptGlobals
 
 /-! A section body is a sequence of contributions, assignments to the
 location counter and assertions. Compute only the distances to reserve,
@@ -28,7 +27,7 @@ structure Schedule where
   padding : List Nat
   symbols : Bindings
 
-def schedule (zero : Bool) (e : Script.Env) (prev : Nat) :
+def schedule (ctx : Globals) (zero : Bool) (e : Script.Env) (prev : Nat) :
     List Event → Option Schedule
   | [] => do
     guard (fitsGap zero prev e.dot)
@@ -37,13 +36,13 @@ def schedule (zero : Bool) (e : Script.Env) (prev : Nat) :
     let addr := start p e.dot
     guard (fitsGap zero prev addr && addr+p.size < 2^47)
     let next := addr+p.size
-    let tail ← schedule zero {e with dot := next} next es
+    let tail ← schedule ctx zero (ctx.insert e p addr) next es
     return {tail with padding := (e.dot-prev)::tail.padding}
   | .assign name t :: es => do
-    schedule zero (← ScriptWords.assign e name t) prev es
+    schedule ctx zero (← ScriptWords.assign e name t) prev es
   | .check t :: es => do
     let v ← Script.eval e t
     guard (v.n != 0)
-    schedule zero e prev es
+    schedule ctx zero e prev es
 
 end LinkReference.Packing.ScriptLayout

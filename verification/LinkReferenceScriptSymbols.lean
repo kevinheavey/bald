@@ -12,20 +12,13 @@ structure Declaration where
   name : SymbolName
   dot : Bool
 
-private def names (c : Script.Command) : List (String × Script.Tree) :=
-  match c.assignment with
-  | some t => [(c.name,t)]
-  | none => c.body.filterMap fun
-    | .assign n t => some (n,t)
-    | _ => none
-
 /-- An assignment to the same name replaces the earlier value. -/
 def declarations (opt : LinkOptions) : ResultOf (List Declaration) := do
   let some src := opt.script | return []
   let some cs := Script.script src | throw "unsupported script"
   let mut seen := []
   let mut ds := []
-  for (s,t) in (cs.flatMap names).reverse do
+  for (s,t) in (cs.flatMap ScriptLayout.definitions).reverse do
     if s == "." || seen.contains s then continue
     let xs := s.toList.map Char.toNat
     need (s.toList.all Script.ident && (Script.literal false s).isNone &&
@@ -71,7 +64,7 @@ def evaluate (j : Job) (external : Option Nat) : Option (Plan j.parts) := do
   | none => proposed j
   | some size =>
     let src ← j.options.script
-    ScriptLayout.replay src j.parts size
+    ScriptLayout.replay src j size
 
 def measure (j : Job) (ds : List Declaration) (external : Option Nat) : ResultOf (List Assignment) := do
   let some p := evaluate j external | throw "unsupported script or invalid executable placement"

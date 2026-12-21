@@ -122,7 +122,7 @@ def check_symbols(ref, linkers, gnu):
         execute(out, 41)
         run(ref, "--audit", out, *lazy)
     for bad in [
-        source.replace("span / 4", "unknown / 4"),
+        source.replace("span / 4", "DEFINED(unknown) ? 1 : missing"),
         source.replace("span / 4", "span / 0"),
         source.replace("begin = .;", "begin = limit;"),
         source.replace("span / 4", "count + 1"),
@@ -132,3 +132,78 @@ def check_symbols(ref, linkers, gnu):
         run(ref, "-o", "bad-label", *args, failure="unsupported script")
         require(not Path("bad-label").exists(), "failed resolution wrote an image")
     return len(linkers) + len(gnu)
+
+
+def check_globals(ref, linkers):
+    entry = assemble("script-client", """
+        .globl _start
+        _start:
+            call *dispatch(%rip)
+            add $fallback,%eax
+            mov %eax,%edi
+            mov $60,%eax
+            syscall
+        .data
+        .globl dispatch
+        dispatch: .quad alias, snapshot, present
+    """)
+    helper = assemble("script-provider", """
+        .section .text.helper,"ax"
+        .globl handler
+        handler: mov $35, %eax
+                 ret
+    """)
+    optional = assemble("script-optional", """
+        .section .text.optional,"ax"
+        .globl unrequested
+        unrequested: ret
+    """)
+    tail = assemble("script-end", ".globl unused\nunused: ret")
+    run("ar", "rcs", "script-lib.a", helper, optional)
+    script = Path("globals.ld")
+    source = """
+    SECTIONS {
+        . = DEFINED(dispatch) ? base : 0x420000;
+        .code : { *(.text) *(.text.*) }
+        alias = handler;
+        snapshot = ABSOLUTE(handler);
+        present = DEFINED(handler);
+        fallback = DEFINED(unrequested) ? 99 : 7;
+        . = ALIGN(4096);
+        .table : {
+            *(.data)
+            QUAD(handler)
+            LONG(DEFINED(alias))
+            LONG(DEFINED(missing))
+            ASSERT(dispatch == ADDR(.table), "input value");
+        }
+    }
+    """
+    script.write_text(source)
+    args = ["--defsym=base=0x480000", "--gc-sections", "-T", script, entry, "script-lib.a", tail]
+    for i, linker in enumerate([[ref], *linkers]):
+        image = Path(f"globals-{i}")
+        run(*linker, "-o", image, *args)
+        execute(image, 42)
+        syms = symbols(image)
+        require(not {"unused", "unrequested"} & syms.keys(), "conditional reference extracted a member")
+        addr = syms["handler"][0]
+        require(syms["_start"][0] == 0x480000 and syms["alias"] == (addr, "T") and
+                syms["snapshot"] == (addr, "A") and syms["present"] == (1, "A"), (linker, syms))
+        data = image.read_bytes()
+        require(struct.unpack_from("<4QII", data, at(data, syms["dispatch"][0])) ==
+                (addr, addr, 1, addr, 1, 0), "input, script and command-line lookup")
+        run(ref, "--audit", image, *args)
+        run(ref, "--audit-stripped", image, *args)
+    run(ref, "--check", "globals-0", *args)
+    run(ref, "--check", "globals-0", "--defsym=base=0x490000", *args[1:],
+        failure="image does not satisfy")
+    # A local with the requested spelling does not supply a global
+    # value. Its input section is still selected through the entry.
+    local = assemble("private-handler", ".globl _start\n_start: ret\nhandler: ret")
+    script.write_text("SECTIONS { . = 0x440000; .text : { *(.text) } seen = DEFINED(handler); }")
+    run(ref, "-o", "private", "-T", script, local, "script-lib.a")
+    require(symbols("private")["seen"] == (0, "A"), "local or dormant symbol was imported")
+    script.write_text(source.replace("alias = handler", "alias = absent"))
+    run(ref, "-o", "missing-import", *args, failure="unresolved symbol")
+    return len(linkers)

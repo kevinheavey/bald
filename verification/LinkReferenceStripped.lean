@@ -39,7 +39,7 @@ names a script symbol instead of an input label. Use these hints for
 otherwise unlocated parts. All the usual load and byte checks follow. -/
 def scripted (j : Job) (b : ByteArray) : Addresses := Id.run do
   let some src := j.options.script | return []
-  let some p := Packing.ScriptLayout.replay src j.parts (Packing.ScriptLayout.tableSize b) | return []
+  let some p := Packing.ScriptLayout.replay src j (Packing.ScriptLayout.tableSize b) | return []
   return p.groups.flatMap fun g =>
     (Packing.place (g.requested.getD 0) g.parts g.padding).map fun x => (x.part.block.id,x.addr)
 

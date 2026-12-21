@@ -209,7 +209,7 @@ instance (l : Layout) (p q : Part) : Decidable (Apart l p q) := by
 headers. A different segment partition can change SIZEOF_HEADERS. -/
 def ScriptAt (j : Job) (l : Layout) (size : Nat) : Prop :=
   ∀ src ∈ j.options.script,
-    let result := ScriptLayout.replay src j.parts size
+    let result := ScriptLayout.replay src j size
     result.isSome = true ∧ ∀ p ∈ result, ∀ g ∈ p.groups, ∀ a ∈ g.requested,
       ∀ x ∈ place a g.parts g.padding, (atId l x.part.block.id).address = x.addr
 

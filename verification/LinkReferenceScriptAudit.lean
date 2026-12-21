@@ -8,9 +8,9 @@ open LinkObjects LinkPlan Relr.Dynamic
 def tableSize (b : ByteArray) :=
   Relr.Elf.number b 52 2 + Relr.Elf.number b 54 2 * Relr.Elf.number b 56 2
 
-theorem solved {src : String} {ps : List Part} {cmds : List Script.Command} {out : Plan ps}
-    (ok : solve src ps cmds = some out) :
-    walk (initial src (headerSize (runs out.groups).length)) ps cmds = some out := by
+theorem solved {ctx : Globals} {src : String} {ps : List Part} {cmds : List Script.Command} {out : Plan ps}
+    (ok : solve ctx src ps cmds = some out) :
+    walk ctx (initial ctx src (headerSize (runs out.groups).length)) ps cmds = some out := by
   unfold solve at ok
   split at ok
   · rename_i used
@@ -41,7 +41,7 @@ theorem read_header_size {j : Job} {b : ByteArray} {machine flags : Nat} (image 
 
 theorem replayed {j : Job} {b : ByteArray} {src : String}
     {machine flags : Nat} (image : Executable j b machine flags) (fit : ScriptFit j) (source : j.options.script = some src) :
-    replay src j.parts (tableSize b) = some (design j) := by
+    replay src j (tableSize b) = some (design j) := by
   obtain ⟨p,pass⟩ := Option.isSome_iff_exists.mp fit.1
   have same : design j = p := by simp [design,pass]
   rw [proposed,source] at pass
