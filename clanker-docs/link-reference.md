@@ -716,8 +716,10 @@ except for the numeric priorities of
 [function pointer arrays](#constructor-and-destructor-arrays) and the
 owner order of [link-order metadata](#link-order-metadata).
 Other dotted names stay distinct. Frame records keep individual headers
-for the audit. Alignments above a page also start a separate section
-to avoid materializing large gaps.
+for the audit. File-backed inputs aligned above a page start separate
+sections to avoid materializing large gaps. Over-aligned NOBITS inputs
+with the same name and attributes form one group. They leave any
+ordinary inputs of that name together in their own group.
 Each section starts at its strictest alignment and each contribution
 still gets its own aligned address and relocation base.
 
@@ -731,7 +733,8 @@ sections, where every unrelocated byte is a separate literal. Sorting
 the ranges leaves the writes in their original order.
 
 The [compiled planner](../verification/LinkReferenceBuckets.lean)
-indexes eligible inputs by their output name, flags and storage class,
+indexes eligible inputs by output name, flags, storage type, note status
+and whether alignment exceeds a page,
 then walks the [ordered inputs](../verification/LinkArrayOrder.lean) to
 consume each group at its first occurrence. The map's iteration order
 cannot affect the file. The
@@ -742,17 +745,31 @@ enables the compiler to substitute the indexed implementation.
 permissions, putting initialized data before NOBITS. A load ends its file
 image at the last initialized byte. Alignment gaps before BSS and all
 subsequent zero storage use only virtual memory. The next load after
-a zero-fill tail begins on a fresh page. The [TLS profile](link-tls.md) uses the same packing for
-ordinary sections after its separate template.
+a zero-fill tail begins on a fresh page. Within each permission class,
+over-aligned BSS follows ordinary BSS in a separate load. The planner
+skips the gap before that load. [`zero_load`](../verification/LinkReferencePadding.lean)
+proves that the emitted load has zero file size and every byte in its
+memory range reads as zero, including gaps between sections.
+The [TLS profile](link-tls.md) uses the same packing for ordinary
+sections after its separate template.
+
+In GNU mode, Bald's [default placement](../crates/bald-layout-builtin-reuse/src/gaps.rs)
+keeps the empty data cursor for `_edata` and starts a load containing only
+over-aligned BSS at its first reservation. With `_edata` at `0x402000`
+and BSS aligned to 32 KiB at `0x408000`, the load can use file offset
+zero even if the executable is smaller than 8 KiB.
 
 The [coalescing proofs](../verification/LinkReferenceCoalescing.lean)
 show that each eligible class appears in exactly one output section,
 with all occurrences in the order above. In a default layout with alignments
 up to one page, the payload loads have strictly increasing permission
 values. The planner needs at most three of them (R, RX, RW), regardless of
-the number of inputs or output sections. `program_bound` reads at most
-five program headers, including the read-only header mapping and GNU
-stack, plus two when [GNU x86 properties](#gnu-x86-properties) survive.
+the number of inputs or output sections. Including the read-only
+header mapping and GNU stack, `program_bound` allows five headers.
+When only the file-backed inputs obey that alignment bound,
+`load_order` and `zero_program_bound` allow at most eight headers.
+Both bounds add one per output note section and two when
+[GNU x86 properties](#gnu-x86-properties) survive.
 For scripts with generated headers,
 `maximal` proves that every load boundary separates a pair of sections that cannot share
 a load under the ordering and gap rules.
@@ -1327,6 +1344,10 @@ Two stress cases pack 1,172 BSS contributions into one
 output section or 1,172 distinct sections. Both share one writable load
 and run under Linux's 64 KiB program header table limit. The second
 checks each NOBITS row and reads the final zero-fill byte at runtime.
+The [over-aligned cases](../verification/link_reference_wide_bss.py)
+repeat both tests at 8 KiB alignment. A mixed case checks the ordinary
+and over-aligned groups with both image audits and repairs four
+mutations to the permissions, extent, file size and offset.
 A [scripted case](../verification/link_reference_phdr.py) places all
 1,172 names in even then odd order, repeats one selector and checks
 every output name, address and size under an inherited writable load.

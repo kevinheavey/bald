@@ -173,13 +173,17 @@ theorem Group.attributes {g : Group} {p : Part} (m : p ∈ g.parts) :
   unfold Group.perm partPermissions
   rw [eq 4 (by decide),eq 1 (by decide)]
 
-/-- Frame headers serve as individual audit anchors. Keep very widely
-aligned inputs separate to avoid materializing huge gaps. -/
-def packable (p : Part) := !p.block.unwind && p.alignment ≤ page
+/-- Frame headers serve as individual audit anchors. Wide file-backed
+alignment can require a large hole on disk. NOBITS needs no such hole. -/
+def packable (p : Part) := !p.block.unwind && (p.zeroFill || p.alignment ≤ page)
+
+/-- Leave ordinary siblings together even if a very wide NOBITS
+contribution with the same name occurs between them. -/
+def abovePage (p : Part) := decide (page < p.alignment)
 
 def joins (p q : Part) :=
   alike p q && LinkArrays.canonical p.name == LinkArrays.canonical q.name &&
-    packable p && packable q
+    packable p && (packable q && abovePage p == abovePage q)
 
 def gather : List Part → List Group
   | [] => []
@@ -205,7 +209,12 @@ theorem gathered (ps : List Part) : ((gather ps).flatMap Group.parts).Perm ps :=
 termination_by ps.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
-def rank (g : Group) := 2*g.perm + g.zero.toNat
+/-- Keep one sparse boundary before the over-aligned zero tail of
+each permission class. Both sorts use this order, including the one
+that determines owner order for SHF_LINK_ORDER. -/
+def Group.wideZero (g : Group) := g.zero && decide (page < g.align)
+def Group.loadRank (g : Group) := 2*g.perm + g.wideZero.toNat
+def rank (g : Group) := 2*g.loadRank + g.zero.toNat
 
 def isOrderedPart (p : Part) := p.flags &&& 0x80 != 0
 
