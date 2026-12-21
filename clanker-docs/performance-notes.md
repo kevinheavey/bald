@@ -1784,6 +1784,42 @@ calculation for raw, zlib and zstd output, including retained relocations,
 partial links and GDB indexes. GDB read a source line, type and value
 via the debuglink with both drivers and all three encodings.
 
+### Rust name discovery for `--gdb-index` (Ryzen 9 7950X3D, 2026-12-21)
+
+A Rust unit usually resolves a name through parents in the same unit.
+Keep parent indices local, translate only the ones the index needs and
+read local entries directly. A foreign origin still uses the global
+offset index and the referenced unit's scope. Use a slot per local
+entry for memoization and store resolved values only as needed. Derive
+the unit from the batch and keep the parent and origin in one word each,
+with the origin presence flag alongside the other flags.
+
+Fresh links on warm ext4 with caching disabled compared with the
+index path in `fb74af3457`. Four balanced pairs for the uncompressed
+Bevy link at automatic width, two for each other row. Whole program
+bytes matched, including Bevy's 1,444,481,260-byte symbol index.
+
+| With `--gdb-index` | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| Bevy, raw DWARF | 3667 → 3130 | −14.6% | −14.8% |
+| Bevy, zlib | 4773 → 4260 | −10.8% | −11.7% |
+| Bevy, zstd | 4543 → 4034 | −11.2% | −11.4% |
+| Bevy, raw DWARF and four workers | 6928 → 5562 | −19.7% | −19.4% |
+| rustc-driver | 111 → 110 | −1.3% | −1.6% |
+| Zed | 782 → 778 | −0.4% | −0.7% |
+
+The automatic raw and zstd rows cleared 5% Holm for gains above 1%
+on both clocks across six comparisons. The four-worker estimate had
+a wide interval (−56% to +45%). The last two controls lacked the large
+Rust symbol table and their intervals included zero.
+
+Two separate no-fork diagnostic runs per build on Bevy put the final
+debug pass at 2,669 → 2,094 ms, peak RSS at 24,370 → 21,827 MiB and
+whole-link CPU time at 56.38 → 47.59 seconds. Local indexing and the
+slot cache alone gave 2,250 ms, 23,559 MiB and 49.53 CPU seconds.
+The remainder came from the smaller nodes and removing the per-entry
+unit lookup.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
