@@ -70,7 +70,9 @@ def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
 
 def planWith (extra : List Rela) (j : Job) : Layout :=
   let tbssSize := ((j.pieces.find? (·.label == ".tbss")).map (·.sec.size)).getD 0
-  let l := layout (chunks j (layout (chunks j [] extra) tbssSize).spots extra) tbssSize
+  let bssSize := ((j.pieces.find? (·.label == ".bss")).map (·.sec.size)).getD 0
+  let prior := layout (chunks j [] extra) tbssSize bssSize
+  let l := layout (chunks j prior.spots extra) tbssSize bssSize
   { l with entry := (j.startup.map fun (x : Name × Nat) => addr l.spots ".text" + x.2).getD 0 }
 
 namespace Fixups
@@ -142,10 +144,22 @@ instance (j : Job) (o : Relr.Dynamic.Dso) : Decidable (Publishes j o) := by
   unfold Publishes
   infer_instance
 
+def ZeroTail (o : Relr.Dynamic.Dso) (a n : Nat) :=
+  (∃ t ∈ o.dir.ss.indexed, t.2.kind = 1 ∧ t.2.vaddr+t.2.filesz ≤ a ∧
+    a+n ≤ t.2.vaddr+t.2.memsz ∧ t.2.vaddr+t.2.memsz < 2^47 ∧
+    number o.src.bytes (number o.src.bytes 32 8+56*t.1+4) 4 = 6) ∧
+  ∀ r ∈ o.rs, r.site+8 ≤ a ∨ a+n ≤ r.site
+
+instance (o a n) : Decidable (ZeroTail o a n) := by
+  unfold ZeroTail
+  infer_instance
+
 def CoveredAt (j : Job) (o : Relr.Dynamic.Dso) (m : Map) :=
   ∀ p ∈ j.pieces, ∃ s ∈ m, s.pos = addr m p.label ∧ s.pos % p.align = 0 ∧
     s.chunk.body = literalCells 0 (materialize j m p) ∧
-    Relr.Mapping.mapRange o.dir.ss o.src.bytes.size s.pos (materialize j m p).length = some s.pos
+    ((materialize j m p).length > 0 →
+      Relr.Mapping.mapRange o.dir.ss o.src.bytes.size s.pos (materialize j m p).length = some s.pos) ∧
+    (p.label = ".bss" → ZeroTail o s.pos p.sec.size)
 
 instance (j : Job) (o : Relr.Dynamic.Dso) (m) : Decidable (CoveredAt j o m) := by
   unfold CoveredAt

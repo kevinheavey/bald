@@ -80,7 +80,7 @@ print(c.c_long.in_dll(lib, 'quantity').value)""", "123456789 0\n123456790")
                 "-4 64 71")
     hidden = assemble("private", ".data\n.globl item\n.hidden item\nitem: .quad 1")
     run(ref, "-o", "bad.so", "-shared", "-soname", "bad.so", hidden, failure="unsupported dynamic visibility")
-    bad = assemble("unsupported", ".bss\n.globl zero\nzero: .skip 8")
+    bad = assemble("unsupported", '.section .unsupported,"aw",@nobits\n.globl zero\nzero: .skip 8')
     run(ref, "-o", "bad.so", "-shared", "-soname", "bad.so", bad, failure="expected ordinary")
     require(not Path("bad.so").exists(), "published failed link")
 

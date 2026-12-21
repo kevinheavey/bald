@@ -72,7 +72,7 @@ theorem loaded (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
     let base := addr (plan j).spots p.label
     base % p.align = 0 ∧
     Relr.Mapping.loadedByte c.obj.dir.ss (Relr.Elf.bytes b) (base+i) = some x := by
-  obtain ⟨s,hs,pos,aligned,body,mapped⟩ := c.covered p hp
+  obtain ⟨s,hs,pos,aligned,body,mapped,_⟩ := c.covered p hp
   have mem : Cell.mk (0+i) 1 x ∈ s.chunk.body := by
     rw [body]
     exact List.mem_map.mpr ⟨(i,x),List.mk_mem_indexed_iff_getElem?.mpr hx,rfl⟩
@@ -81,7 +81,7 @@ theorem loaded (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
     simpa [Relr.Elf.number,Relr.Store.read,Relr.value] using val
   have lt := (List.getElem?_eq_some_iff.mp hx).1
   have h := (Relr.Mapping.loaded_range (header_sound c.obj.directoryRead).loads
-    mapped (Relr.Elf.bytes b) i lt).2
+    (mapped (Nat.zero_lt_of_lt lt)) (Relr.Elf.bytes b) i lt).2
   dsimp only
   rw [← pos,h,byte]
   exact ⟨aligned,rfl⟩

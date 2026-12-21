@@ -113,7 +113,8 @@ def inputs (soname : Name) (version interp : Option Name) (objects libs runtime 
   need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47) "invalid SONAME"
   let files ← objects.indexed.mapM (fun (i,b) => read objects i b)
   let parts := files.flatMap ObjectFile.parts
-  let gs ← (parts.map family).eraseDups.mapM (fun n => pack files parts n)
+  let gs ← (parts.map family).eraseDups.mapM fun n =>
+    if n == ".bss" then packZero parts else pack files parts n
   let sources := snapshots libs runtime
   let providers ← (sources.take libs.length).mapM readLibrary
   let syms ← symbols files gs version (providers.flatMap offers)

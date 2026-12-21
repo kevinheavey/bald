@@ -31,7 +31,7 @@ export LEAN_PATH=$(mktemp -d)
     --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
-    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs)
+    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicZeroProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -185,19 +185,27 @@ and data sections, reverses input order, checks binding against GNU ld
 and Bald and preloads a replacement definition.
 
 [Placement](../verification/LinkReferenceDynamicPack.lean) uses the file
-ordinal and section index together. It packs the .text, .rodata and
-.data families, including suffixed sections, at alignments up to 4096.
+ordinal and section index together. It packs the .text, .rodata, .data
+and .bss families, including suffixed sections, at alignments up to 4096.
 The [proofs](../verification/LinkReferenceDynamicPackProofs.lean)
 establish input order, disjoint intervals, symbol offsets and loaded
 bytes outside the relocation fields. Each supported .eh_frame record goes into
 a common [search table](link-unwind.md#dynamic-images). The glibc and TLS
 profiles currently take one regular object.
 
+Ordinary .bss occupies the zero-filled end of the writable PT_LOAD.
+Its alignment padding and contents contribute to the memory size only.
+The [zero-fill proofs](../verification/LinkReferenceDynamicZeroProofs.lean)
+locate each aligned input, show that none of its bytes has a file offset
+and establish zero values after any modeled binding history, before
+program writes. The replay loads a 16 MiB array in a file under 64 KiB,
+then mutates its last element through an initialized pointer.
+
 ## Scope and guarantees
 
 Exports are strong and default-visible, with a unique row for each
-name and version. The ordinary reader rejects groups, nonempty BSS
-and other allocated sections.
+name and version. The ordinary reader rejects groups, relocations
+into .bss and unsupported allocated sections.
 
 [Import selection](../verification/LinkReferenceDynamicImports.lean)
 retains every direct library as a DT_NEEDED entry in command order.

@@ -14,7 +14,8 @@ structure ObjectFile where
   frames : List Frames.Record
 
 def family (p : LinkObjects.Part) :=
-  if p.flags == 6 then ".text" else if p.flags == 3 then ".data" else ".rodata"
+  if p.zeroFill then ".bss" else
+    if p.flags == 6 then ".text" else if p.flags == 3 then ".data" else ".rodata"
 
 private def named (name : Name) (base : String) :=
   name == ascii base || (ascii (base ++ ".")).isPrefixOf name
@@ -28,9 +29,10 @@ private def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects
   let flags := s.flags &&& 7
   let supported := (flags == 3 && named name ".data") ||
     (flags == 6 && named name ".text") || (flags == 2 && named name ".rodata")
-  need (s.kind == 1 && supported && page % a == 0 &&
-    LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata or .data"
-  return ⟨⟨md.object,idx*65536+s.index,[],false,false,[]⟩,s.size,flags,false,name,a,[],s.stride⟩
+  let zero := s.kind == 8 && flags == 3 && named name ".bss"
+  need (((s.kind == 1 && supported) || zero) && page % a == 0 &&
+    LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata, .data or .bss"
+  return ⟨⟨md.object,idx*65536+s.index,[],false,false,[]⟩,s.size,flags,zero,name,a,[],s.stride⟩
 
 def read (files : List ByteArray) (idx : Nat) (b : ByteArray) : Except String ObjectFile := do
   let f ← readInfoAs 8 1 b
@@ -41,7 +43,8 @@ def read (files : List ByteArray) (idx : Nat) (b : ByteArray) : Except String Ob
     need (![9,17].contains s.kind) "unsupported relocation or group"
     if s.kind == 4 then
       need (s.stride == 24 && s.size%24 == 0 && s.link == f.table &&
-        f.sections[s.info]?.any fun t => t.flags &&& 2 != 0 && (t.size > 0 || s.size == 0))
+        f.sections[s.info]?.any fun t => t.flags &&& 2 != 0 &&
+          ((t.kind != 8 && t.size > 0) || s.size == 0))
         "expected allocated RELA target"
     if s.size == 0 || s.flags &&& 2 == 0 then continue
     let name ← nameAt b md.strings (number b (number b 40 8+64*s.index) 4)
@@ -83,6 +86,16 @@ def pack (files : List ObjectFile) (parts : List LinkObjects.Part) (label : Stri
   let data := Relr.Store.read (Relr.Store.queue (fun _ => 0) writes) 0 n
   let sec : Section := ⟨first.block.id,1,first.flags,0,n,0,0,0⟩
   return ⟨⟨label,sec,a,data⟩,slots⟩
+
+def packZero (parts : List LinkObjects.Part) : Except String Group := do
+  let ps := parts.filter LinkObjects.Part.zeroFill
+  let first :: _ := ps | throw "empty .bss"
+  let slots := Packing.place 0 ps []
+  let n := Packing.finish 0 ps []
+  let a := ps.foldl (fun m p => max m p.alignment) 1
+  need (slots.all fun x => a % max 1 x.part.alignment == 0) "incompatible .bss alignment"
+  let sec : Section := ⟨first.block.id,8,3,0,n,0,0,0⟩
+  return ⟨⟨".bss",sec,a,[]⟩,slots⟩
 
 def locate (gs : List Group) (id : Nat) : Except String (Piece × Packing.Piece) := do
   for g in gs do
