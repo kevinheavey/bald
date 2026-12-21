@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 from link_dynamic import sections
+from link_dynamic_needed import needed
 from link_reference import require, run
 from link_reference_tls import tls_header
 from link_reference_tools import symbol_name
@@ -154,6 +155,39 @@ def packed(ref, bald, clang):
     require(not Path("duplicate.so").exists(), "published duplicate TLS definitions")
 
 
+def dependencies(ref):
+    # A direct TLS dependency selects the mixed-module path. The
+    # regular object's definition of x still gets its own TLS slot.
+    provider = Path("init-" + ref.name + ".repeat")
+    args = ["-shared", "-soname", "also.so", "mixed.o", provider]
+    out = Path("also.so")
+    run(ref, "-o", out, *args)
+    run(ref, "--check", out, *args)
+    require(needed(out) == ["vars.so"], "wrong direct TLS dependency")
+    require(tls_header(out.read_bytes())[2:] == (4, 68, 64), "wrong local TLS template")
+    run(sys.executable, "-c", """
+import ctypes as c
+import sys
+
+provider = c.CDLL(sys.argv[1])
+local = c.CDLL(sys.argv[2])
+other = c.c_int.in_dll(provider, "x")
+x = c.c_int.in_dll(local, "x")
+y = c.c_int.in_dll(local, "y")
+if (other.value, x.value, y.value) != (42, 42, 0) or c.addressof(y) - c.addressof(x) != 64:
+    raise RuntimeError("invalid local TLS offsets or contents")
+x.value = 7
+if other.value != 42:
+    raise RuntimeError("aliased TLS definitions")
+""", provider.resolve(), out.resolve())
+    # A version or a plain dependency still cannot use the leaf profile.
+    run("gcc", "-fPIC", "-c", "-x", "c", "-o", "plain.o", "-", source="int value = 1;")
+    run(ref, "-o", "plain.so", "-shared", "-soname", "plain.so", "plain.o")
+    for extra in [["--version", "V1", "mixed.o"], ["mixed.o", "plain.so"]]:
+        run(ref, "-o", "refused.so", "-shared", "-soname", "bad.so", *extra, failure="unversioned leaf")
+        require(not Path("refused.so").exists(), "published invalid provider")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -169,10 +203,7 @@ def main():
         verify(ref, bald, "init", x, ["x,42,4"])
         verify(ref, bald, "zero", y, ["y,0,64"])
         verify(ref, bald, "mixed", y+x, ["x,42,4", "y,0,64"])
-        for extra, reason in [(["--version", "V1", "mixed.o"], "unversioned leaf"),
-                              (["mixed.o", "init-"+ref.name+".repeat"], "unversioned leaf")]:
-            run(ref, "-o", "refused.so", "-shared", "-soname", "bad.so", *extra, failure=reason)
-            require(not Path("refused.so").exists(), "published invalid provider")
+        dependencies(ref)
     print("Lean TLS providers passed dlopen, global-dynamic, thread and mutation checks")
 
 
