@@ -111,7 +111,7 @@ word of a TLS descriptor. This includes lazy jump slots. -/
 theorem isolated (c : Certificate x b) {a d : Record}
     (ha : a ∈ (relocations x.job x.sites).map (row x.layout.spots))
     (hd : d ∈ ordinaryRows x.job x.layout.spots ++ jumps x.job x.layout.spots) :
-    a.offset + width a ≤ d.offset ∨ d.offset + width d ≤ a.offset := by
+    a.offset + x.width a ≤ d.offset ∨ d.offset + x.width d ≤ a.offset := by
   have valid := c.ordinary.2.2.2
   unfold requests at valid
   obtain ⟨prior,_,last⟩ := List.pairwise_append.mp valid

@@ -211,13 +211,12 @@ def main (args : List String) : IO Unit := do
   let obj::more := files.objects | throw (IO.userError usage)
   let others := files.direct
   let extra := files.runtime
+  let tlsLibrary := others.any TlsUse.hasTemplate
   if libc then
     let some loader := interp | throw (IO.userError usage)
-    if !others.isEmpty && (← IO.ofExcept (TlsStartup.requested files.objects)) then
-      unless runtime.isEmpty do
-        throw (IO.userError "expected direct TLS dependencies")
-      let x ← IO.ofExcept (TlsStartup.prepare loader files.objects others now runpath output rust)
-      IO.ofExcept (Selection.check files (x.consumer.modules.map (·.name)))
+    if tlsLibrary || (!others.isEmpty && (← IO.ofExcept (TlsStartup.requested files.objects))) then
+      let x ← IO.ofExcept (TlsStartup.prepare loader files.objects others now runpath output rust extra)
+      IO.ofExcept (Selection.check files x.consumer.direct)
       match mode with
       | "-o" => return ← publish path (← build (.tlsStartup x)) true
       | "--check" =>
@@ -241,17 +240,17 @@ def main (args : List String) : IO Unit := do
     | _ => throw (IO.userError usage)
   let infos ← IO.ofExcept (files.objects.mapM (Relr.Elf.Objects.readInfoAs 8 1))
   let tls := infos.any Tls.isProvider
-  let consumer := infos.any TlsUse.isConsumer ||
+  let consumer := tlsLibrary || infos.any TlsUse.isConsumer ||
     (tls && infos.any fun f => f.sections.any fun s => s.flags &&& 7 == 6 && s.size > 0)
   if host.isSome && (consumer || tls) then
     throw (IO.userError "expected an ordinary plugin")
   if (script.active || binding != .ordinary) && (consumer || tls) then
     throw (IO.userError "version scripts and symbolic binding require an ordinary shared object")
   if consumer then
-    if interp.isSome || version.isSome || !runtime.isEmpty then
+    if interp.isSome || version.isSome then
       throw (IO.userError "expected an unversioned shared TLS consumer with direct dependencies")
-    let x ← IO.ofExcept (TlsUse.prepare (ascii name) (obj::more) others now runpath output)
-    IO.ofExcept (Selection.check files (x.modules.map (·.name)))
+    let x ← IO.ofExcept (TlsUse.prepare (ascii name) (obj::more) others now runpath output extra)
+    IO.ofExcept (Selection.check files x.direct)
     match mode with
     | "-o" => return ← publish path (← build (.consumer x)) false
     | "--check" =>

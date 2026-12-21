@@ -368,6 +368,31 @@ a zero-only provider, callbacks, a pthread, and access from the main
 thread. Negative cases change the helper version, symbol sizes,
 permissions, slot destinations, addends and GD pairing.
 
+### Ordinary dependencies alongside TLS
+
+[The inventory](../verification/LinkReferenceDynamicTlsBatch.lean)
+preserves the retained SONAMEs in order. Only a real PT_TLS contributes
+a module number and static storage. Ordinary libraries can supply
+versioned data and functions before or after a TLS provider. A caller
+can also reach TLS just by calling an exported function. For indirect
+ordinary dependencies supply any missing files after `--runtime`.
+The mixed path requires direct TLS providers and ordinary dependencies
+without indirect functions.
+
+[The reader](../verification/LinkReferenceDynamicTlsScope.lean)
+reopens the whole application scope. It follows DT_NEEDED, checks
+symbol lookup in hash order, and lowers ordinary application requests.
+A PC-relative import of data can require a COPY into the executable.
+Its entire size is reserved alongside GOT words and descriptors.
+[The proofs](../verification/LinkReferenceDynamicTlsScopeProofs.lean)
+connect the selected names and versions to the physical tables and
+recover the copied bytes after compatible writes and PLT calls.
+
+[The mixed replay](../verification/link_dynamic_tls_mixed.py) exercises
+GCC and Clang clients with all three linkers. It changes the order of
+competing providers and checks versioned symbols, 20-byte copies, a
+missing runtime dependency and a function-only caller.
+
 ## Local-dynamic access
 
 Local-dynamic code can share a library with imported GD, IE and
@@ -648,7 +673,7 @@ echo 'extern __thread int shared; int main(void) { return shared+5; }' |
 python3 verification/link_libc_tls_imports.py "$ref" --bald target/debug/bald-elf
 ```
 
-Startup accepts libc calls, direct TLS dependencies and the loader's
+Startup accepts libc calls, direct TLS and ordinary dependencies and the loader's
 GD helper. The [proofs](../verification/LinkReferenceDynamicTlsStartupProofs.lean)
 connect the physical entry to main and the versioned libc call. They also
 check that any relocation schedule matching the decoded locations and

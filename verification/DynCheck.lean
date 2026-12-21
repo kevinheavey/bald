@@ -166,6 +166,7 @@ import LinkReferenceDynamicRttiProofs
 import LinkReferenceDynamicRttiPath
 import LinkReferenceDynamicActionProofs
 import LinkReferenceDynamicTlsStartupProofs
+import LinkReferenceDynamicTlsScopeProofs
 import LinkReferenceDynamicTlsRelaxProofs
 import LinkReferenceDynamicTlsLanguageProofs
 import LinkReferenceDynamicTlsRtti
@@ -270,6 +271,10 @@ run_cmd do
     ``LinkReference.Dynamic.TlsUse.Runtime.delivered, ``LinkReference.Dynamic.TlsUse.Runtime.initialized,
     ``LinkReference.Dynamic.Selection.offeredTLS, ``LinkReference.Dynamic.Selection.publishedTLS,
     ``LinkReference.Dynamic.TlsUse.source, ``LinkReference.Dynamic.TlsStartup.linked,
+    ``LinkReference.Dynamic.TlsUse.Dependencies.retained,
+    ``LinkReference.Dynamic.TlsUse.Dependencies.selected,
+    ``LinkReference.Dynamic.TlsUse.Dependencies.application,
+    ``LinkReference.Dynamic.TlsUse.Dependencies.copyBytes,
     ``LinkReference.Dynamic.TlsStartup.startup, ``LinkReference.Dynamic.TlsUse.unchanged,
     ``LinkReference.Dynamic.TlsStartup.dispatch, ``LinkReference.Dynamic.TlsStartup.ordinaryWord,
     ``LinkReference.Dynamic.TlsStartup.exceptionTable, ``LinkReference.Dynamic.TlsStartup.handler,

@@ -22,28 +22,31 @@ structure Image where
 
 def prepare (loader : Name) (objects libs : List ByteArray)
     (now : Bool := false) (runpath : Option Name := none)
-    (output : OutputOptions := {}) (rust : Option ByteArray := none) : Except String Image := do
+    (output : OutputOptions := {}) (rust : Option ByteArray := none)
+    (runtime : List ByteArray := []) : Except String Image := do
   checkPath runpath
   let std ← rust.mapM RustStd.read
-  let ds ← TlsUse.providers libs
-  let ms := ds.map TlsUse.Supply.mod
   let name := ascii "<main>"
-  TlsUse.checkNames name ms
-  need (ms.all fun m => !Libc.system std m.name) "reserved TLS dependency"
+  let ds ← TlsUse.inventory name libs
+  need (ds.direct.all fun n => !Libc.system std n) "reserved TLS dependency"
   let p ← Libc.program objects std
-  let boot := {p.startup with functions := p.startup.functions ++ TlsUse.bindings ds}
-  let x ← Batch.assemble name none (some loader) p.files [] [] boot
+  let boot := {p.startup with
+    functions := p.startup.functions ++ [TlsUse.service], offers := some ds.offers}
+  let x ← Batch.assemble name none (some loader) p.files ds.ordinary runtime boot
+  need (!x.job.indirectDependencies && x.job.resolvers.slots.isEmpty &&
+    !x.job.exports.any (·.kind == 10)) "unsupported indirect TLS dependency"
   let us := x.imported
-  need (!us.isEmpty && x.job.imports.all (Libc.start :: boot.functions).contains)
+  need (!ds.modules.isEmpty && x.job.imports.all fun i =>
+      (Libc.start :: boot.functions).contains i || ds.accepts i)
     "expected imports from the runtime and TLS providers"
   let (base,offset) ← Libc.withStub loader x now runpath output
-  let j := TlsUse.reserve {base with needed := TlsUse.needed ms base} us []
+  let j := TlsUse.reserve {base with needed := TlsUse.needed ds.direct base} us []
   let j ← p.frames (TlsUse.layout us []) x j
   let l := TlsUse.layout us [] j
   let fs := ExecTls.fields x.tls l.spots (Libc.threadPointer l)
   let j := {j with pieces := j.pieces.map (ExecTls.patch l.spots fs)}
   let (expected,descriptors) ← p.place x l.spots
-  return ⟨⟨j,us,ms,[]⟩,addr l.spots ".text"+offset,x.tls,expected,descriptors,x.handle⟩
+  return ⟨⟨j,us,ds.modules,[],ds.direct⟩,addr l.spots ".text"+offset,x.tls,expected,descriptors,x.handle⟩
 
 def Image.fields (x : Image) :=
   let y := x.consumer

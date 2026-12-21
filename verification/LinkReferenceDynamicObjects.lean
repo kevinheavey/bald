@@ -15,6 +15,8 @@ structure Startup where
   space : Nat := 0
   fixed : List Import := []
   functions : List Import := []
+  -- A mixed link interleaves ordinary and TLS providers in the retained order.
+  offers : Option (List Offer) := none
   addresses : List Import := []
   tls : Bool := false
   handle : Bool := false
@@ -93,7 +95,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
       aliases := (s.name,Sum.inr k) :: aliases
     else
       if s.kind == 6 then
-        need (startup.functions.any fun i => i.kind == 6 && i.name == s.name)
+        need (scope.any fun i => i.kind == 6 && i.name == s.name)
           "missing executable TLS definition"
       let imp ← resolveWithHost startup.allowHost scope s
       need ((s.kind == 6) == (imp.kind == 6)) "TLS import kind mismatch"
@@ -238,7 +240,8 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   let sources := snapshots libs runtime
   let ds ← sources.mapM Provider.read
   let providers := (ds.take libs.length).map Provider.Library.file
-  let scope := boot.functions.map (fun i => Offer.mk i false) ++ providers.flatMap Provider.offersOf
+  let scope := boot.functions.map (fun i => Offer.mk i false) ++
+    boot.offers.getD (providers.flatMap Provider.offersOf)
   let syms ← symbols files gs version scope boot script (storage.toList.map Handle.definition)
   let startup ← entry interp syms gs boot.name
   let (gs,syms,copies) ← if interp.isSome then

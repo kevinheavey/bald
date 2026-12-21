@@ -32,9 +32,47 @@ def providers (libs : List ByteArray) : Except String (List Supply) := do
     (result.flatMap (·.functions)).all fun f => !names.contains f.name) "conflicting TLS and function names"
   return result.reverse
 
-def bindings (libs : List Supply) : List Import :=
-  service :: libs.flatMap fun lib =>
-    lib.functions ++ lib.mod.defs.map fun d => ⟨d.name,6,lib.mod.name,none⟩
+/-- Only a real PT_TLS advances the static allocation cursor. All
+retained libraries contribute to name lookup in command order. -/
+structure Inventory where
+  direct : List Name
+  modules : List Module
+  ordinary : List ByteArray
+  offers : List Offer
+
+def hasTemplate (b : ByteArray) :=
+  (Relr.Dynamic.readDir b).toOption.any fun d => d.ss.any (·.kind == 7)
+
+def inventory (name : Name) (libs : List ByteArray) : Except String Inventory := do
+  let typed ← libs.mapM fun b => do
+    let d ← Relr.Dynamic.readDir b
+    need (!d.soname.isEmpty && d.soname != loader && !d.soname.contains 47)
+      "invalid TLS dependency"
+    return (d.soname,d.ss.any (·.kind == 7),b)
+  let direct := typed.map Prod.fst
+  need (!name.isEmpty && !name.contains 0 && !name.contains 47 && name != loader &&
+    decide ((name::direct).Nodup)) "invalid or repeated TLS SONAME"
+  let (tls,plain) := typed.partition (·.2.1)
+  let ds ← providers (tls.map (·.2.2))
+  let modules := ds.map Supply.mod
+  let ordinary := plain.map (·.2.2)
+  let files ← (snapshots ordinary []).mapM readLibrary
+  let mut table := []
+  for n in direct do
+    if let some d := ds.find? (·.mod.name == n) then
+      let tls := d.mod.defs.map fun s => Import.mk s.name 6 n none
+      table := ((d.functions ++ tls).map (Offer.mk · false)) :: table
+    else
+      let some o := files.find? (·.dir.soname == n) | throw "missing ordinary TLS dependency"
+      table := Dynamic.offers o :: table
+  let scope := table.reverse.flatten
+  let names := modules.flatMap fun m => m.defs.map (·.name)
+  need (scope.all fun e => e.name != resolverName && (e.kind == 6 || !names.contains e.name))
+    "conflicting TLS and ordinary names"
+  return ⟨direct,modules,ordinary,scope⟩
+
+def Inventory.accepts (ds : Inventory) (i : Import) :=
+  i == service || ds.offers.any (·.toImport == i)
 
 /-- One private module tuple follows the ordinary slots and all
 named TLS words. Its second word is never relocated. -/
@@ -56,7 +94,8 @@ def reserve (j : Job) (us : List Use) (ls : List TlsLocal.Access) : Job :=
     Direct.mk ".text" u.field ".got" (first j + offsetOf us u.slot) (-4) false
   let ld := (ls.filter (·.lookup)).map fun u =>
     Direct.mk ".text" u.field ".got" (moduleOffset j us) (-4) false
-  {j with pieces := j.pieces.filter (·.label != ".got") ++ [got], direct := j.direct ++ direct ++ ld}
+  if size == 0 then j else
+    {j with pieces := j.pieces.filter (·.label != ".got") ++ [got], direct := j.direct ++ direct ++ ld}
 
 def patchLocal (m : Map) (ls : List TlsLocal.Access) (p : Piece) : Piece :=
   if p.label != ".text" || ls.isEmpty then p else
@@ -73,27 +112,29 @@ def ordinaryRows (j : Job) (m : Map) : List Record :=
 def jumps (j : Job) (m : Map) := j.jumps.indexed.map fun (i,sym) =>
   Record.mk (Relr.Dynamic.PltX86.slot (bases m) i) 7 sym 0 true
 
-def needed (ms : List Module) (j : Job) :=
-  let names := ms.map Module.name
+def needed (names : List Name) (j : Job) :=
   let abi := j.imports.filter fun i => i.kind != 6 && i != service && !names.contains i.provider
   (abi.map Import.provider).eraseDups ++ names ++ if j.imports.contains service then [loader] else []
-
-def checkNames (name : Name) (ms : List Module) :=
-  need (!name.isEmpty && !name.contains 0 && !name.contains 47 && name != loader &&
-    decide ((name::ms.map Module.name).Nodup)) "invalid or repeated TLS SONAME"
 
 structure Image where
   job : Job
   sites : List Use
   modules : List Module
   localSites : List TlsLocal.Access
+  direct : List Name
+
+def Image.width (x : Image) (r : Record) :=
+  if r.kind == 5 then
+    (x.job.exports[r.index-(x.job.imports.length+1)]?).map (·.size) |>.getD 0
+  else TlsUse.width r
 
 def Image.layout (x : Image) := TlsUse.layout x.sites x.localSites x.job
 
 def requests (x : Image) :=
   let m := x.layout.spots
   ordinaryRows x.job m ++ (relocations x.job x.sites).map (row m) ++
-    ((moduleRows x.job x.sites x.localSites).map (row m) ++ jumps x.job m)
+    ((moduleRows x.job x.sites x.localSites).map (row m) ++
+      x.job.copyRows.map (row m) ++ jumps x.job m)
 
 /-- GNU ld can place descriptors in DT_JMPREL. The reference emits
 them in DT_RELA. Both contain the same 16-byte request. -/
@@ -110,7 +151,7 @@ instance (m p i plt rs) : Decidable (RowsAt m p i plt rs) := by
 
 def Safe (x : TlsUse.Image) (o : Relr.Dynamic.Mixed.Image) (n p w : Nat) :=
   Relr.Mapping.mapRange o.dir.ss n p w = some p ∧
-    ∀ r ∈ TlsUse.requests x, r.offset+TlsUse.width r ≤ p ∨ p+w ≤ r.offset
+    ∀ r ∈ TlsUse.requests x, r.offset+x.width r ≤ p ∨ p+w ≤ r.offset
 
 instance (x o n p w) : Decidable (Safe x o n p w) := by
   unfold Safe
@@ -118,18 +159,17 @@ instance (x o n p w) : Decidable (Safe x o n p w) := by
 
 def prepare (soname : Name) (objects libs : List ByteArray)
     (now : Bool := false) (runpath : Option Name := none)
-    (output : OutputOptions := {}) : Except String Image := do
+    (output : OutputOptions := {}) (runtime : List ByteArray := []) : Except String Image := do
   checkPath runpath
-  let ds ← providers libs
-  let ms := ds.map Supply.mod
-  checkNames soname ms
+  let ds ← inventory soname libs
   let files ← objects.indexed.mapM fun (i,b) => Batch.read objects i b true
-  let offers := bindings ds
   let globals := files.flatMap Batch.globals
   need (globals.all fun s => s.kind != 6 || s.sect != 0 ||
     globals.any (fun t => t.sect != 0 && t.kind == 6 && t.name == s.name) ||
-    offers.any fun t => t.kind == 6 && t.name == s.name) "unresolved TLS import"
-  let x ← Batch.assemble soname none none files [] [] {functions := offers}
+    ds.offers.any fun t => t.kind == 6 && t.name == s.name) "unresolved TLS import"
+  let x ← Batch.assemble soname none none files ds.ordinary runtime
+    {functions := [service], offers := some ds.offers}
+  need (!x.job.extended) "unsupported indirect TLS dependency"
   let us := x.imported
   let ls := x.localSites
   let defs := x.job.exports.filter (·.kind == 6)
@@ -137,12 +177,13 @@ def prepare (soname : Name) (objects libs : List ByteArray)
     s.info == 0x16 && s.other == 0 && s.size > 0 && !s.name.contains 64)
     "expected strong unversioned public TLS definitions"
   need ((ls.isEmpty || (ls.any (·.lookup) && ls.any (!·.lookup))) &&
-    (!us.isEmpty || !ls.isEmpty || !defs.isEmpty) && x.job.imports.all offers.contains)
+    (!us.isEmpty || !ls.isEmpty || !defs.isEmpty || !ds.modules.isEmpty) &&
+    x.job.imports.all ds.accepts)
     "expected TLS accesses or definitions"
-  let j := reserve {x.job with now, runpath, output, needed := needed ms x.job} us ls
+  let j := reserve {x.job with now, runpath, output, needed := needed ds.direct x.job} us ls
   let j ← FrameIndex.attach (layout us ls) j (files.flatMap Batch.ObjectFile.frames) x.bases
   let m := (layout us ls j).spots
   need (ls.all fun u => u.lookup || u.offset m < 2^31) "DTPOFF32 overflow"
-  return ⟨{j with pieces := j.pieces.map (patchLocal m ls)},us,ms,ls⟩
+  return ⟨{j with pieces := j.pieces.map (patchLocal m ls)},us,ds.modules,ls,ds.direct⟩
 
 end LinkReference.Dynamic.TlsUse
