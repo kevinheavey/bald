@@ -18,14 +18,13 @@ private def ordinary (n : List Nat) (flags kind : Nat) : Bool :=
   let family := fun (base : String) => name == base || name.startsWith (base ++ ".")
   match flags &&& 7, kind with
   | 6, 1 => family ".text"
-  | 2, 1 => family ".rodata"
+  | 2, 1 => family ".rodata" || isUnwind n
   | 3, 1 => family ".data"
   | 3, 8 => family ".bss"
   | _, _ => false
 
-/-- The older reader allows unwind data checked by a separate pass.
-This producer supports only ordinary loadable sections. Even a request
-for an executable stack in an unselected input is outside this profile. -/
+/-- Reject unsupported allocated sections and executable stack requests
+even in archive members which a particular link does not extract. -/
 private def inspect (b : ByteArray) : ResultOf Unit := do
   let f ← readInfoAs 8 1 b
   need (f.symbols.toList.all fun sym => sym.sect != shnCommon || sym.binding == 1)
@@ -48,7 +47,7 @@ private def inspect (b : ByteArray) : ResultOf Unit := do
     if s.flags &&& 2 != 0 && s.size > 0 then
       let a := number b (atHeader+48) 8
       need (ordinary name s.flags s.kind)
-        "expected ordinary .text, .rodata, .data or zero-fill .bss"
+        "expected ordinary .text, .rodata, .eh_frame, .data or zero-fill .bss"
       need (a == 0 || maxAlignment % a == 0) "invalid section alignment"
     if s.kind == 4 || s.kind == 9 then
       need (s.info > 0 && s.info < f.sections.size) "bad relocation target"

@@ -29,6 +29,8 @@ structure Block where
   sites : List Site
   /-- SHF_GNU_RETAIN roots this block only after input selection. -/
   retain : Bool
+  /-- The PC field in an FDE follows the liveness of its code. -/
+  unwind : Bool
   deriving DecidableEq
 
 structure Source where
@@ -87,10 +89,16 @@ def belongs (s : Source) (b : Block) : Bool :=
 
 def selected (s : Source) : List Block := s.blocks.filter (belongs s)
 
+/-- Code keeps its frame description. Merely describing a function
+does not make that function reachable. -/
+def Block.edge (b : Block) (a : Site) (d : Defn) :=
+  if b.unwind then (d.sectionId, a.owner) else (a.owner, d.sectionId)
+
 def referenceEdges (s : Source) (r : Resolve) : List (Nat × Nat) :=
-  ((selected s).flatMap Block.sites).filterMap fun a => do
-    let d ← a.key.bind r
-    return (a.owner, d.sectionId)
+  (selected s).flatMap fun b =>
+    b.sites.filterMap fun a => do
+      let d ← a.key.bind r
+      return b.edge a d
 
 /-- Group reachability follows the selected input, independently of
 any symbol or relocation between the group members. -/

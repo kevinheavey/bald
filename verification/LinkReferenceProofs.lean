@@ -3,7 +3,7 @@ import LinkReferenceFold
 import LinkReferenceUpgrade
 import LinkReferenceCommon
 import LinkReferenceHints
-import LinkReferenceAttributes
+import LinkReferenceCfi
 import LinkReferenceZero
 import LinkReferenceUnique
 import LinkReferenceCommands
@@ -41,6 +41,8 @@ run_cmd do
       ``LinkResolve.allocation_iff, ``LinkResolve.maxima, ``LinkResolve.normalize_ordinary,
       ``LinkObjects.Sources.request, ``common_origin, ``common_selected, ``common_resolution,
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
+      ``Frame.chain, ``Frame.Chain.member, ``Frame.entry, ``Frame.points_to,
+      ``Frame.kept_with_code, ``Frame.preserved,
       ``attributes, ``retained_input, ``merge_bytes,
       ``zero_slot, ``zero_origin, ``zero_bytes, ``zero_store,
       ``live_binding, ``site_origin, ``missing_weak,
