@@ -2,6 +2,7 @@ import LinkComdatWriters
 import LinkSlotSingle
 import LinkKeyRows
 import LinkKeyAccept
+import LinkKeyMark
 import LinkKeyRange
 import LinkKeyBases
 import LinkKeyMapped
@@ -31,6 +32,9 @@ run_cmd do
       ``KeyNumbers.occurrence_key, ``LinkReference.Keys.saved_value, ``LinkReference.Keys.choice,
       ``LinkReference.Keys.retained, ``LinkReference.Keys.reprobe, ``LinkReference.Keys.same_cell,
       ``LinkReference.Keys.cell_key, ``LinkReference.Keys.chosen,
+      ``LinkReference.Keys.visited, ``LinkReference.Keys.recorded, ``LinkReference.Keys.gathered,
+      ``LinkReference.Keys.legal, ``LinkReference.Keys.Marks.effect, ``LinkReference.Keys.Marks.complete,
+      ``LinkReference.Keys.marked, ``LinkReference.Keys.frozen,
       ``KeyNumbers.encode_key, ``KeyNumbers.keyed_local, ``KeyNumbers.bald_resolve_names.lookup_key,
       ``LinkReference.Keys.position, ``LinkReference.Keys.masked, ``LinkReference.Keys.ranked,
       ``LinkReference.Keys.found, ``LinkReference.Keys.missing, ``LinkReference.Keys.untagged,

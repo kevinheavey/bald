@@ -1711,6 +1711,18 @@ placements from the entry and relocation graph alone.
    exactly the key minus one. Retention and probing agree whenever
    they supply the same key.
 
+   [Collecting rows](../verification/aeneas/LinkKeyGather.lean)
+   identifies each accepted cell by its position in the zero-filled
+   array. The [marking proof](../verification/aeneas/LinkKeyMark.lean)
+   allows workers to finish in any order. Two workers may both read
+   zero and store one, or a worker may skip a byte already marked.
+   Every completion order admits an execution and yields exactly the
+   set of accepted cells. [Compiler checks](../verification/aeneas/control/Occurrences.lean)
+   track initialization, lookup arguments, the relaxed load and
+   conditional store, and the key returned on each branch. The proof
+   assumes the workers finish before packing starts and models their
+   observed actions without formalizing the Rust memory model.
+
    The [whole-section result](../verification/aeneas/LinkBatchRefines.lean)
    also runs with [the IDs Rust publishes](../verification/aeneas/LinkBatchNative.lean).
    Each global ID indexes an [owner table](../verification/aeneas/LinkBatchNumbering.lean)

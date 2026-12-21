@@ -1,0 +1,2 @@
+resolve-shards +empty resolve_phase1::{closure#10}::{impl * for *::{closure}<*>}::call
+resolve-shards +mark resolve_phase1::{impl * for *::{closure#13}<*>}::call
