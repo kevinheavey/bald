@@ -8,10 +8,9 @@ import subprocess
 import tempfile
 
 from link_dynamic import damaged, sections
-from link_dynamic_tls_use import entries, symbol
 from link_libc import ARGS
 from link_libc_cxx import FLAGS, SOURCE
-from link_reference_tools import at, require, run
+from link_reference_tools import at, rela_entries, require, run, symbol_name
 
 
 RANGE = b"_ZTISt12out_of_range"
@@ -36,8 +35,8 @@ def inspect(ref, obj, path, names):
     relocs = run("readelf", "-Wr", path)
     slots = {}
     changes = []
-    for p, address, kind, idx, addend in entries(data, sec, ".rela.dyn"):
-        name = symbol(data, sec, idx, True)
+    for p, address, kind, idx, addend in rela_entries(data, sec, ".rela.dyn"):
+        name = symbol_name(data, sec, idx, True)
         if name == b"__gxx_personality_v0":
             continue
         require(kind == 1 and addend == 0 and name.decode()+"@GLIBCXX_3.4" in relocs, name)
@@ -70,8 +69,8 @@ def invalid(ref, obj):
     start, n = sec[lsda]
     chain = data.index(bytes([2, 0, 1, 0x7d]), start, start+n) - start
     pointer = ".data.rel.local.DW.ref."+RANGE.decode()
-    [(p, _, _, idx, _), (q, _, _, _, _)] = entries(data, sec, ".rela"+lsda)
-    require(symbol(data, sec, idx, False) == b"DW.ref."+ALLOC, "missing second filter")
+    [(p, _, _, idx, _), (q, _, _, _, _)] = rela_entries(data, sec, ".rela"+lsda)
+    require(symbol_name(data, sec, idx, False) == b"DW.ref."+ALLOC, "missing second filter")
     for off in [start+chain, start+chain+1, start+chain+2, start+chain+3, start+n-1,
                 sec[pointer][0], sec[".rela"+pointer][0]+16, sec[".symtab"][0]+24*idx+5,
                 p, p+8, p+16, q, q+8, q+16]:

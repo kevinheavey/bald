@@ -132,6 +132,7 @@ import LinkReferenceDynamicAgreement
 import LinkReferenceDynamicDataProofs
 import LinkReferenceDynamicVersionProofs
 import LinkReferenceDynamicLibcProofs
+import LinkReferenceDynamicLibcTlsProofs
 import LinkReferenceDynamicLibcScope
 import LinkReferenceDynamicTlsConsumerProofs
 import LinkReferenceDynamicTlsLocalProofs
@@ -155,6 +156,8 @@ run_cmd do
     ``LinkReference.Dynamic.Tls.template_bytes,
     ``LinkReference.Dynamic.Libc.linked, ``LinkReference.Dynamic.Libc.startup,
     ``LinkReference.Dynamic.Libc.firstSlot, ``LinkReference.Dynamic.Libc.internal,
+    ``LinkReference.Dynamic.Libc.planned, ``LinkReference.Dynamic.Libc.tlsHeader,
+    ``LinkReference.Dynamic.Libc.localExec,
     ``LinkReference.Dynamic.Libc.indirectAccess, ``LinkReference.Dynamic.Libc.relocatedPointer,
     ``LinkReference.Dynamic.Libc.applicationOrder, ``LinkReference.Dynamic.Libc.applicationImport,
     ``LinkReference.Dynamic.Libc.applicationGot, ``LinkReference.Dynamic.Libc.applicationAddress,

@@ -9,9 +9,8 @@ import sys
 import tempfile
 
 from link_dynamic import sections
-from link_dynamic_tls_use import entries, symbol
 from link_reference_tls import tls_header
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, rela_entries, require, run, symbol_name
 
 
 SOURCE = """
@@ -79,21 +78,21 @@ def inspect(ref, path, obj, args, name):
             (size == length) == (name == "data"), "incorrect TLS extent")
     got, n = sec[".got"]
     require(n == 16 and image[got:got+n] == bytes(16), "expected one zeroed module index")
-    [(mod, site, kind, idx, addend)] = entries(image, sec, ".rela.dyn")
+    [(mod, site, kind, idx, addend)] = rela_entries(image, sec, ".rela.dyn")
     require((site, kind, idx, addend) == (got, 16, 0, 0), "incorrect local DTPMOD64")
-    [(jump, _, kind, idx, addend)] = entries(image, sec, ".rela.plt")
-    require((kind, idx, addend) == (7, 1, 0) and symbol(image, sec, idx, True) == b"__tls_get_addr",
+    [(jump, _, kind, idx, addend)] = rela_entries(image, sec, ".rela.plt")
+    require((kind, idx, addend) == (7, 1, 0) and symbol_name(image, sec, idx, True) == b"__tls_get_addr",
             "wrong resolver slot")
     require("__tls_get_addr@GLIBC_2.3" in run("readelf", "-Wr", path), "wrong resolver version")
     require("STATIC_TLS" not in run("readelf", "-Wd", path), "unexpected static TLS requirement")
-    names = {symbol(image, sec, i, True) for i in range(1, sec[".dynsym"][1]//24)}
+    names = {symbol_name(image, sec, i, True) for i in range(1, sec[".dynsym"][1]//24)}
     require(names == {b"add", b"peek", b"where", b"__tls_get_addr"}, "private TLS escaped")
     source = obj.read_bytes()
     changes = [header+32, header+40, header+48, got, got+8, mod, mod+8, mod+12, mod+16,
                jump+12, sec[".eh_frame_hdr"][0]+8, sec[".gnu.version"][0]+2]
     if size:
         changes.append(start+4)
-    for _, off, kind, _, _ in entries(source, sections(source), ".rela.text"):
+    for _, off, kind, _, _ in rela_entries(source, sections(source), ".rela.text"):
         p = sec[".text"][0]+off
         field, = struct.unpack_from("<i", image, p)
         if kind == 20:
@@ -114,7 +113,7 @@ def inspect(ref, path, obj, args, name):
 def rejected(ref, obj):
     buf = obj.read_bytes()
     sec = sections(buf)
-    rows = list(entries(buf, sec, ".rela.text"))
+    rows = list(rela_entries(buf, sec, ".rela.text"))
     lead, off, _, idx, _ = next(r for r in rows if r[2] == 20)
     call = lead + 24
     a, b = [r for r in rows if r[2] == 21][:2]

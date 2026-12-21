@@ -192,7 +192,7 @@ and initializes TLS for the main thread and for pthreads.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
-(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicLibcProofs)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicLibcTlsProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'static __thread volatile int x=40; int main(int argc, char **argv) { return x+argc; }' |
     gcc -O2 -fPIE -x c -c -o main.o -
@@ -234,9 +234,21 @@ PLT slot at any load bias. They establish the slot's JUMP_SLOT record
 and its cold and hot dispatch. Resolution to a particular system libc,
 register setup and execution are outside the proof.
 
+The [PIE TLS proofs](../verification/LinkReferenceDynamicLibcTlsProofs.lean)
+connect the input sites to the final placement and recover PT_TLS
+using the ELF header's program table offset, stride and count.
+For a TPOFF32 or TPOFF64 that targets a byte inside the main TLS block,
+`Libc.localExec` reads the physical field, extends it and adds the thread
+pointer. With a valid variant-II placement the result is the address of
+that thread's initialized or zero-filled byte. Filtering a sequence of
+in-bounds writes down to the same thread and module leaves the observed
+byte unchanged. The loader supplies the thread pointer and block list.
+
 [The replay](../verification/link_libc.py) compares Lean, GNU ld and
 optionally Bald using the same GCC objects. It checks argc, argv, envp,
 getenv, exit status, buffered output and independent pthread TLS under
-lazy, eager and repeated binding. A separate example checks two caller
-PCs with backtrace. The replay damages the startup code,
-template, headers and dynamic tables and checks rejection.
+lazy, eager and repeated binding. A mixed-width assembly case checks
+positive and negative addends and a 64-byte-aligned zero tail. A separate
+example checks two caller PCs with backtrace. The replay damages the
+startup code, both offset widths, template, headers and dynamic tables
+and checks rejection.

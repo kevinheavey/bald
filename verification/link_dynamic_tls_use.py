@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 from link_dynamic import sections
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, rela_entries, require, run, symbol_name
 
 
 SOURCE = """
@@ -107,20 +107,6 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
 """
 
 
-def entries(image, sec, name):
-    off, size = sec[name]
-    require(size % 24 == 0, "bad relocation extent")
-    for p in range(off, off+size, 24):
-        site, kind, idx, addend = struct.unpack_from("<QIIq", image, p)
-        yield p, site, kind, idx, addend
-
-
-def symbol(image, sec, idx, dynamic):
-    syms, names = (".dynsym", ".dynstr") if dynamic else (".symtab", ".strtab")
-    off, = struct.unpack_from("<I", image, sec[syms][0]+24*idx)
-    return image[sec[names][0]+off:].split(b"\0", 1)[0]
-
-
 def inspect(ref, output, obj, args):
     image = output.read_bytes()
     source = Path(obj).read_bytes()
@@ -129,17 +115,17 @@ def inspect(ref, output, obj, args):
     require(image[got:got+size] == bytes(size), "unexpected TLS GOT initializer")
     changes = [got, out[".dynsym"][0]+24, out[".dynamic"][0]+8]
     slots = {}
-    for p, site, kind, idx, a in entries(image, out, ".rela.dyn"):
-        name = symbol(image, out, idx, True)
+    for p, site, kind, idx, a in rela_entries(image, out, ".rela.dyn"):
+        name = symbol_name(image, out, idx, True)
         require(kind in [16, 17, 18, 36] and a == 0 and got <= site < got+size, "unexpected row")
         require((name, kind) not in slots, "duplicate relocation")
         slots[name, kind] = site
         changes.extend([p, p+8, p+12, p+16])
     needed = set()
-    for _, off, kind, idx, _ in entries(source, inp, ".rela.text"):
+    for _, off, kind, idx, _ in rela_entries(source, inp, ".rela.text"):
         if kind in [4, 35]:
             continue
-        name = symbol(source, inp, idx, False)
+        name = symbol_name(source, inp, idx, False)
         target = {19: 16, 22: 18, 34: 36}[kind]
         needed.add((name, target))
         p = out[".text"][0]+off
@@ -169,7 +155,7 @@ def corrupted_inputs(ref, obj, libs):
     data = Path(obj).read_bytes()
     sec = sections(data)
     changes = []
-    for p, off, kind, idx, _ in entries(data, sec, ".rela.text"):
+    for p, off, kind, idx, _ in rela_entries(data, sec, ".rela.text"):
         changes.extend([p, p+8, p+16])
         if kind in [4, 19, 22, 34]:
             changes.append(sec[".text"][0]+off-1)
