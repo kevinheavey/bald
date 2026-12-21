@@ -164,6 +164,25 @@ weak definitions, search, merge, writeback and the demand query in both
 overflow modes. Each must give its stated wrong observation and fail
 the corresponding proof.
 
+Run `scripts/check-wasm-width-aeneas.sh /path/to/aeneas` for X120.
+The [archive scan](../verification/aeneas/WidthChoice.lean) follows
+the actual reader, import shortcut, feature filter and width query.
+It accepts an unspecified target, or a target matching the observed
+width. Linking metadata preserves that observation. The proof allows
+arbitrary limit bytes, any number of earlier function imports within
+a single-byte count, and lists of feature names with arbitrary signs.
+An enabled feature requires the exact name `memory64` and a plus sign.
+
+The [projection](../scripts/extract-aeneas-wasm-width.py) erases error
+text. Counts, name lengths, function type indices and memory flags in
+these inputs use one-byte ULEBs. Entering the multibyte decoder, table
+or global parser causes an Aeneas failure, which cannot establish the
+success statements. Full module framing, truncation and linking symbols
+have [native tests](../crates/bald-wasm-archive/tests/width.rs).
+[Six changes](../scripts/wasm-width-aeneas-mutations.tsv) must each
+produce a specified wrong result and invalidate the relevant theorem in
+both overflow modes.
+
 ## What connects the proofs to Rust
 
 * For [ordinary symbol binding](link-binding-mir.md) the functional

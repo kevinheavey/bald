@@ -1,6 +1,5 @@
 //! Read only linking symbols until archive reachability selects a member.
 use anyhow::{Context, Result, bail, ensure};
-#[cfg(not(kani))]
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::binary::Reader;
 pub mod pending;
@@ -217,13 +216,4 @@ fn imported_memory64(bytes: &[u8]) -> Result<bool> {
         }
     }
     Ok(false)
-}
-
-#[cfg(kani)]
-mod proofs;
-
-// Archive member spelling only appears in diagnostics.
-#[cfg(kani)]
-fn member(name: &str) -> std::borrow::Cow<'_, str> {
-    std::borrow::Cow::Borrowed(name)
 }

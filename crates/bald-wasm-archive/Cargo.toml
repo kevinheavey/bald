@@ -18,8 +18,6 @@ hashbrown.workspace = true
 bald-wasm-sections.workspace = true
 bald-wasm-types.workspace = true
 bald-wasm-value-types.workspace = true
-
-[target.'cfg(not(kani))'.dependencies]
 bald-input-archive.workspace = true
 
 [lints]

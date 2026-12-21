@@ -131,3 +131,5 @@ jobs:
         run: scripts/check-wasm-reuse-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly signature histories in both overflow modes
         run: scripts/check-wasm-symbols-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify WebAssembly archive memory width in both overflow modes
+        run: scripts/check-wasm-width-aeneas.sh "$RUNNER_TEMP/aeneas"
