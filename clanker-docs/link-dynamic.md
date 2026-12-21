@@ -32,7 +32,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs LinkReferenceDynamicPathProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
-    LinkReferenceDynamicChainProofs LinkReferenceDynamicCopyProofs LinkReferenceDynamicHostProofs LinkReferenceDynamicResolverProofs \
+    LinkReferenceDynamicChainProofs LinkReferenceDynamicCopyProofs LinkReferenceDynamicHostProofs LinkReferenceDynamicResolverExecutionProofs \
     LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs LinkReferenceDynamicComparePointersProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs LinkReferenceDynamicProtectionProofs LinkReferenceDynamicHashProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
@@ -285,13 +285,47 @@ The [structural proof](../verification/LinkReferenceDynamicResolverStability.lea
 preserves a checked group's order and write safety for any resolver
 return function. The [binding proofs](../verification/LinkReferenceDynamicResolverProofs.lean)
 connect the physical rows, instruction displacements and slot contents
-to immediate results or the first lazy binding event. The model takes
-resolver returns as inputs. It does not prove the behavior or safety of
-arbitrary resolver machine code. The [replay](../verification/link_dynamic_ifunc.py)
-runs real resolvers with glibc, including versioned definitions, preloads,
-eager and lazy binding, COPY, RELR and repairs. This path handles ordinary
-shared libraries and freestanding or C executables with supplied dependencies.
-Use `-o` or `--check` for these images.
+to immediate results or the first lazy binding event. The ordinary
+`--check` command needs no assumptions about a particular return value.
+
+To compute those values from the linked code, add a caller to the
+example above and give the [interpreter](dyn-machine.md) a per-resolver
+instruction budget.
+
+```sh
+echo 'extern int answer(void); int call(void) { return answer(); }' |
+    gcc -O2 -fPIC -fplt -x c -c -o call.o -
+"$ref" -o call.so -shared -soname call.so call.o dispatch.so
+"$ref" --check-resolvers call.so 32 -shared -soname call.so call.o dispatch.so
+```
+
+The [execution checker](../verification/LinkReferenceDynamicResolverExecution.lean)
+runs all eager jobs in reverse discovery order, preserving relocation
+order within each file. By default, it then demands each delayed IFUNC
+once. Repeat `--bind-site SITE` immediately after the budget to supply
+an ordered sequence of decimal site addresses, including repetitions.
+Each line reports `eager`, `lazy` or `cached`, then the site, resolver
+PC, return address and final stored word in decimal. The root uses bias
+zero. The first dependency snapshot uses 2^32 and each subsequent one
+adds 2^32. A PIE host uses 2^45. The checker requires at least one
+invocation and a checked host for a plugin with open imports.
+
+The [proofs](../verification/LinkReferenceDynamicResolverExecutionProofs.lean)
+derive the PC from an IRELATIVE addend or a selected definition, the
+return from the instruction trace and the installed word from that
+return and any relocation addend. They cover uncalled stubs, first
+calls and cached targets. This checks resolver execution within the
+[modeled instructions and scheduling rules](dyn-machine.md#execution-boundary).
+It does not run each returned implementation or reconstruct a live
+host's already relocated pointers. Structural checks remain available
+for resolvers outside that instruction set.
+
+The [glibc replay](../verification/link_dynamic_ifunc.py) covers
+versioned definitions, preloads, eager and lazy binding, COPY, RELR and
+repairs. The [stateful comparison](../verification/link_dynamic_resolvers.py)
+uses two versioned names for one resolver, varied call order, a pointer
+addend, a transitive caller and providers from Lean, Bald, GNU ld and
+LLD. It compares live slot values after normalizing each load bias.
 
 ### Other runtime checks
 

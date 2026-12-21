@@ -148,6 +148,7 @@ import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicChainProofs
 import LinkReferenceDynamicCopyProofs
 import LinkReferenceDynamicResolverProofs
+import LinkReferenceDynamicResolverExecutionProofs
 import LinkReferenceDynamicHostProofs
 import LinkReferenceDynamicHostIndirectProofs
 import LinkReferenceDynamicCompareScopeProofs
@@ -249,6 +250,18 @@ run_cmd do
     ``LinkReference.Dynamic.Resolver.irelative, ``LinkReference.Dynamic.Resolver.slot,
     ``LinkReference.Dynamic.Resolver.named, ``LinkReference.Dynamic.Resolver.indirectResult,
     ``LinkReference.Dynamic.Resolver.address, ``LinkReference.Dynamic.Resolver.branch,
+    ``LinkReference.Dynamic.Resolver.Execution.miss,
+    ``LinkReference.Dynamic.Resolver.Execution.hit,
+    ``LinkReference.Dynamic.Resolver.Execution.advance,
+    ``LinkReference.Dynamic.Resolver.Execution.history,
+    ``LinkReference.Dynamic.Resolver.Execution.loaded,
+    ``LinkReference.Dynamic.Resolver.Execution.hostWord,
+    ``LinkReference.Dynamic.Resolver.Execution.readback,
+    ``LinkReference.Dynamic.Resolver.Execution.jobs_iff,
+    ``LinkReference.Dynamic.Resolver.Execution.computed,
+    ``LinkReference.Dynamic.Resolver.Execution.localSlot,
+    ``LinkReference.Dynamic.Resolver.Execution.firstExecution,
+    ``LinkReference.Dynamic.Resolver.Execution.namedSlot,
     ``LinkReference.Dynamic.Copies.linked, ``LinkReference.Dynamic.Copies.direct,
     ``LinkReference.Dynamic.Copies.aliases, ``LinkReference.Dynamic.Copies.binding, ``LinkReference.Dynamic.Copies.loaded,
     ``LinkReference.Dynamic.Copies.pointer, ``LinkReference.Dynamic.Copies.pc32,

@@ -4,6 +4,7 @@ import LinkDeltaDynamicIO
 import LinkReferenceDynamicData
 import LinkReferenceDynamicChainRun
 import LinkReferenceDynamicCopy
+import LinkReferenceDynamicResolverIO
 import LinkReferenceDynamicComparePointers
 import LinkReferenceDynamicCompareUnwind
 import LinkReferenceDynamicTls
@@ -14,7 +15,7 @@ import LinkReferenceDynamicTlsStartup
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
-private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
+private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS | --check-resolvers FILE STEPS [--bind-site SITE ...] " ++
   "[--gc-sections] [-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
   "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] [--rust-std LIBSTD] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
@@ -89,22 +90,30 @@ private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
   if exe then
     IO.setAccessRights path {user := {read := true, write := true, execution := true}}
 
-private def withExtended (prior : Option String) (mode path : String) (j : Job) (main : Option Nat) : IO Unit := do
+private def withExtended (run : Resolver.Execution.Options) (prior : Option String)
+    (mode path : String) (j : Job) (main : Option Nat) : IO Unit := do
   match mode with
   | "-o" => publish path (← LinkDelta.Dynamic.materialize prior (.extended j main)) j.startup.isSome
   | "--check" =>
     let _ ← IO.ofExcept (Copies.audit j main (← IO.FS.readBinFile path))
     pure ()
-  | _ => throw (IO.userError "expected -o or --check for COPY or indirect functions")
+  | "--check-resolvers" =>
+    let c ← IO.ofExcept (Copies.audit j main (← IO.FS.readBinFile path))
+    Resolver.Execution.observe run c.group
+  | _ => throw (IO.userError "expected -o, --check or --check-resolvers for COPY or indirect functions")
 
-private def withPlugin (prior host : Option String) (mode path : String) (j : Job) : IO Unit := do
+private def withPlugin (run : Resolver.Execution.Options) (prior host : Option String)
+    (mode path : String) (j : Job) : IO Unit := do
   let exe ← host.mapM fun file => IO.FS.readBinFile file
   match mode with
   | "-o" => publish path (← LinkDelta.Dynamic.materialize prior (.plugin j exe)) false
   | "--check" =>
     let _ ← IO.ofExcept (Plugin.audit j (← IO.FS.readBinFile path) exe)
     pure ()
-  | _ => throw (IO.userError "expected -o or --check for a plugin")
+  | "--check-resolvers" =>
+    let c ← IO.ofExcept (Host.Indirect.audit j (← IO.FS.readBinFile path) exe)
+    Resolver.Execution.observe run c.group
+  | _ => throw (IO.userError "expected -o, --check or --check-resolvers for a plugin")
 
 private def readInputs (initial : Bool) (args : List String) : IO (List (Bool × ByteArray)) := do
   let mut asNeeded := initial
@@ -128,6 +137,8 @@ def main (args : List String) : IO Unit := do
   let mode::path::opts := args | throw (IO.userError usage)
   if prior.isSome && mode != "-o" then throw (IO.userError usage)
   let build := LinkDelta.Dynamic.materialize prior
+  let (run,opts) ← if mode == "--check-resolvers" then IO.ofExcept (Resolver.Execution.options opts)
+    else pure (({} : Resolver.Execution.Options),opts)
   let (status,opts) ← if mode == "--compare-exit" then do
       let value::tail := opts | throw (IO.userError usage)
       let some n := value.toNat? | throw (IO.userError usage)
@@ -149,7 +160,7 @@ def main (args : List String) : IO Unit := do
     | "-shared"::"-soname"::name::tail => pure (name,none,none,tail)
     | "-pie"::"--dynamic-linker"::loader::tail => pure ("<main>",none,some (ascii loader),tail)
     | _ => throw (IO.userError usage)
-  if host.isSome && (interp.isSome || defs || !["-o","--check"].contains mode) then
+  if host.isSome && (interp.isSome || defs || !["-o","--check","--check-resolvers"].contains mode) then
     throw (IO.userError "expected --host with an open shared link")
   let (script,files) := match files with
     | "--version-script"::file::rest => (some file,rest)
@@ -234,7 +245,7 @@ def main (args : List String) : IO Unit := do
     if x.job.extended then
       unless x.tls.isEmpty && x.exceptions.isEmpty && x.rust.isNone && x.classes.isEmpty do
         throw (IO.userError "expected ordinary C startup with COPY or indirect functions")
-      return ← withExtended prior mode path x.job (some x.main)
+      return ← withExtended run prior mode path x.job (some x.main)
     match mode with
     | "-o" => return ← publish path (← build (.startup x)) true
     | "--check" =>
@@ -281,8 +292,8 @@ def main (args : List String) : IO Unit := do
     else prepareMany (ascii name) version interp (obj::more) others extra now runpath script binding output
       (allowHost := interp.isNone && !defs))
   IO.ofExcept (Selection.check files j.needed)
-  if host.isSome || Host.requested j then return ← withPlugin prior host mode path j
-  if j.extended then return ← withExtended prior mode path j none
+  if host.isSome || Host.requested j then return ← withPlugin run prior host mode path j
+  if j.extended || mode == "--check-resolvers" then return ← withExtended run prior mode path j none
   match mode with
   | "-o" =>
     let b ← build (if tls then .provider j else .ordinary j)

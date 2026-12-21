@@ -55,6 +55,28 @@ fails this check. The initial group used by the replay has a constant
 zero placeholder for immediate answers. Each pending word is restored
 before the first resolver starts.
 
+## Executing the reference writer's resolvers
+
+The [reference link command](link-dynamic.md#gnu-indirect-functions)
+also admits groups with an external C startup ABI or a supplied host
+scope. The [adapter](../verification/LinkReferenceDynamicResolverExecution.lean)
+takes the reference layout and checked application relocations, runs
+the eager installer, and rebuilds the same group using its computed
+answers. Host relocations, external startup words and the three
+loader-owned GOT words have unknown live values. Accesses to those
+ranges fail. Ordinary host data starts at the supplied mapped bytes.
+
+* [Execution proofs](../verification/LinkReferenceDynamicResolverExecutionProofs.lean)
+  give the actual eager prefix, the selected resolver's instruction
+  path and the RAX used in its stored value. `localSlot` starts from a
+  writer slot. `namedSlot` uses the selected versioned symbol and also
+  handles deferred sites. A hit uses the first call's target.
+* [Demand proofs](../verification/LinkReferenceDynamicResolverDemandProofs.lean)
+  show that the slot cache and the byte contents of **all** relocation
+  sites agree with the reference loader after every successful history.
+  A cache miss retains the resolver's other effects. Cache hits leave
+  the entire session unchanged.
+
 ## Shared effects under interleaving
 
 [DynMachineThreads](../verification/DynMachineThreads.lean) gives each
@@ -128,8 +150,9 @@ python3 verification/dyn_machine.py --linker target/debug/bald-elf
 ## Execution boundary
 
 The supported integer encodings include register and immediate MOV,
-ADD, SUB, AND, XOR, TEST and CMP, selected memory-source forms, 64-bit
-loads and stores, LEA, direct CALL and RET, relative jumps, unsigned
+ADD, SUB, AND, XOR, TEST and CMP, selected memory-source forms, 32-bit
+loads and tests, byte, dword and qword memory comparisons with an
+immediate, 64-bit loads and stores, LEA, direct CALL and RET, relative jumps, unsigned
 carry and zero branches and conditional moves, locked XADD, NOP,
 PAUSE and ENDBR64. Memory addressing supports RIP-relative and base
 plus displacement forms without SIB. The model tracks ZF and CF and
@@ -139,7 +162,7 @@ unsupported instruction, failed access check or exhausted fuel stops
 the evaluator without a successful result.
 
 The model assumes a private return stack, low canonical addresses,
-aligned eight-byte data accesses, and sequentially consistent instruction
+naturally aligned data accesses, and sequentially consistent instruction
 interleavings. It checks PT_LOAD permissions and conservatively excludes
 instruction stores to GNU_RELRO ranges, the three reserved GOT words
 and relocation reservations. The dispatch proofs start at a requested

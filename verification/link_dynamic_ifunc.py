@@ -12,6 +12,7 @@ from link_dynamic import damaged, sections
 from link_dynamic_code import build
 from link_dynamic_objects import link
 from link_dynamic_scope import execute
+from link_dynamic_resolvers import invalid_returns, resolver_rows, trace
 from link_libc import INTERP
 from link_reference_tools import assemble, at, rela_entries, require, run, symbol_name
 
@@ -119,15 +120,24 @@ def cross(ref, tools):
             link(ref, out, args)
             execute(out)
             execute(out, 71, {"LD_PRELOAD": str(Path("override.so").resolve())})
+            rows = trace(ref, out, args)
+            require(rows and all(pc >= 1 << 32 and v == word for _, _, pc, v, word in rows), rows)
             dump = run("readelf", "-rW", out)
             for kind in ["R_X86_64_COPY", "R_X86_64_GLOB_DAT", "R_X86_64_64", "CHOOSE_1"]:
                 require(kind in dump, (out, kind, dump))
+        app = d/"resolver-app"
+        opts = [*PIE, "start.o", lib]
+        link(ref, app, opts)
+        rows = trace(ref, app, opts)
+        require(rows[-1][0] == "lazy" and rows[-1][3] == rows[-1][4], rows)
         # BFD can leave an R_NONE row in .rela.dyn alongside an IRELATIVE in .rela.plt.
         local = d/"private.so"
         build(tool, ref, local, ["-shared", "-soname", local.name, "local.o"])
         # BFD can return its IPLT entry for LEA while storing the selected address in data.
         observe(local, False, canonical=name != "bfd")
-        link(ref, d/"local-app", [*PIE, "--glibc", "invoke.o", local])
+        opts = [*PIE, "--glibc", "invoke.o", local]
+        link(ref, d/"local-app", opts)
+        require(trace(ref, d/"local-app", opts), "missing provider IRELATIVE")
         execute(d/"local-app")
 
 
@@ -165,7 +175,10 @@ def resolver_inputs(ref, clang):
         compile_c(obj, source, "-fPIC", cc=cc)
         for mode in ["now", "lazy"]:
             lib = Path(f"{tag}-{mode}.so")
-            link(ref, lib, ["-z", mode, *DSO, obj])
+            args = ["-z", mode, *DSO, obj]
+            link(ref, lib, args)
+            rows = trace(ref, lib, args)
+            require(len(rows) >= 2 and len({r[3] for r in rows}) == 1, rows)
             observe(lib, True)
             observe(lib, True, 43, preload)
             data = lib.read_bytes()
@@ -195,6 +208,11 @@ def local_checks(ref):
         deferred = [row for row in rows if row[2] == 37]
         require(len(deferred) == 2 and rows[-2:] == deferred, rows)
         got, pointer = deferred
+        rows = trace(ref, out, args)
+        require([(k, s, pc) for k, s, pc, _, _ in rows] ==
+                [("eager", a, r) for _, a, _, _, r in deferred], rows)
+        require(rows[0][3] == rows[1][3] and all(v == w for _, _, _, v, w in rows), rows)
+        trace(ref, out, args, fuel=1, failure="incomplete eager resolver execution")
         require(got[3] == pointer[3] == 0 and got[4] == pointer[4], "resolver mismatch")
         require(at(data, got[1]) == table[".got"][0], got)
         require(pointer[1] == symbol_address(data, b"ptr"), pointer)
@@ -245,7 +263,9 @@ def main():
         cross(ref, tools)
         resolver_inputs(ref, args.clang)
         local_checks(ref)
-    print("Lean checked public and local IFUNCs, IRELATIVE, interposition, COPY, RELR and repairs")
+        resolver_rows(ref, tools)
+        invalid_returns(ref)
+    print("Lean checked public and local IFUNCs, IRELATIVE, interposition, COPY, RELR, repairs and executed resolver histories")
 
 
 if __name__ == "__main__":

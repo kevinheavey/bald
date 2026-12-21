@@ -1,3 +1,4 @@
+import LinkReferenceDynamicResolverExecution
 import DynRuntimeEffects
 import LinkReferenceDynamicResolverStability
 import LinkReferenceDynamicCopyProofs
@@ -34,9 +35,6 @@ theorem definition (c : Extended.Checked j main b) {i : Nat} {e : Export}
   simpa [Defined] using c.resolvers.2.1 (i,e) ix ty
 
 variable {ctx : Extended.Context}
-
-def memoryAfter (g : Extended.Group j main root answer ctx) (h : List Runtime.Call) :=
-  loaded (mapped (ctx.hosts ++ root::g.libs)) g.batches.flatten h
 
 theorem physical (g : Extended.Group j main root answer ctx) (ho : o ∈ root::g.libs)
     (row : r ∈ Records o) (app : Extended.application j main o r ctx) :
