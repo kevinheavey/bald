@@ -111,9 +111,9 @@ def instrument(crate: str, source: str) -> str:
         insert("        driver.diagnostics,\n        args.common.stats,\n        timer,\n    )",
                ";\n    " + option("fast", "observed_fast") + "\n    observed_fast")
         insert("let mut prepared = prepare_link_expanded(", UNITS, before=True)
-        insert("        inputs,\n        layout_prepopulate,\n    )", inspect("prepare"))
+        insert("            inputs,\n            layout_prepopulate,\n        )", inspect("prepare"))
         insert("prepared.write_workers = write_workers;", SELECTED, before=True)
-        insert("        driver.execution.layout_tuning,\n        prepared,\n    )", inspect("finish"))
+        insert("            driver.execution.layout_tuning,\n            prepared,\n        )", inspect("finish"))
     elif crate == "bald-elf-archive-prepare":
         insert("    } = selection;", """
     for member in &order {
