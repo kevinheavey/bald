@@ -552,3 +552,27 @@ fn aliases_of_thread_local_variables_are_thread_local() {
         }
     }
 }
+
+/// LLVM's assembler gives every table import the function table's minimum, so
+/// objects disagree about an undefined table's limits. As in wasm-ld, the
+/// first object's stand.
+#[test]
+fn undefined_tables_of_different_limits_link() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    let size = |name: &str| {
+        format!(
+            ".tabletype refs, externref\n.globl {name}\n{name}:\n\x20 .functype {name} () -> (i32)\n\
+             \x20 table.size refs\n\x20 end_function\n"
+        )
+    };
+    let first = assemble(dir, "first", &size("first"));
+    let callback = ".section .data.callback,\"\",@\n.globl callback\ncallback:\n.int32 second\n.size callback, 4\n";
+    let second = assemble(dir, "second", &(size("second") + callback));
+    for inputs in [[first.clone(), second.clone()], [second, first]] {
+        for args in [&["--no-entry", "--allow-undefined", "--export-all"][..], &["-r"]] {
+            let (reference, bald) = link_both(dir, args, &inputs);
+            assert_eq!(section(&bald, 2, ""), section(&reference, 2, ""), "{args:?}");
+        }
+    }
+}

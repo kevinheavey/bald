@@ -96,7 +96,11 @@ impl<'a> Tables<'a> {
             let ty = output_type(r, s.index)?;
             let key = (import.module, import.name, ty.clone());
             let index = if let Some(&index) = symbols.get(s.name) {
-                ensure!(out.imports[index as usize].1 == ty, "table import type mismatch for {}", s.name);
+                // LLVM gives every table import the function table's minimum, so
+                // limits differ between inputs; wasm-ld takes the first ones.
+                let first = &out.imports[index as usize].1;
+                let same = first.element == ty.element && first.wide == ty.wide;
+                ensure!(same, "table import type mismatch for {}", s.name);
                 index
             } else if let Some(&index) = imports.get(&key) {
                 index

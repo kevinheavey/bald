@@ -132,10 +132,6 @@ pub fn plan<'view, 'a>(
                     let ty = &object.table_types[s.index as usize];
                     let selected = &objects[r.0].table_types[other.index as usize];
                     ty.compatible(selected, s.name, &object.type_info, &objects[r.0].type_info)
-                        && (s.name == bald_wasm_types::table_type::INDIRECT
-                            || !s.undefined()
-                            || !other.undefined()
-                            || (ty.minimum == selected.minimum && ty.maximum == selected.maximum))
                 }
                 _ => true,
             };
