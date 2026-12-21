@@ -166,8 +166,25 @@ in column 16. The [row interpreter](../verification/LinkReferenceCfaRows.lean)
 tracks changes of location, CFA register and offset, saved, restored and
 copied registers, signed factored offsets, and the remember/restore
 stack. It consumes GNU argument sizes without using them to compute
-the caller PC. Operations requiring a DWARF expression or `set_loc`
-are outside this subset.
+the caller PC. A register-only CFA change after an expression needs
+a fresh definition of the frame base. Relocatable `set_loc` is outside
+this subset.
+
+The [expression decoder](../verification/LinkReferenceDwarf.lean) reads
+the exact length of each `DW_CFA_def_cfa_expression`, `DW_CFA_expression`
+and `DW_CFA_val_expression` block. It checks both branch successors,
+stack heights at joins, and instruction boundaries. The
+[evaluator](../verification/LinkReferenceDwarfEval.lean) supports
+register-relative operands, constants, stack operations, full and
+narrow dereferences, arithmetic, comparisons, shifts, and conditional
+and unconditional branches. The register rules start with the CFA
+on the stack. The address rule reads the resulting location and the
+value rule uses the result directly. A CFA definition starts empty.
+Unavailable inputs, division by zero, invalid shifts, stacks deeper
+than 64 words and runs longer than 64 steps per instruction in the
+block fail closed. The [proofs](../verification/LinkReferenceDwarfProofs.lean)
+relate the result to a finite sequence of instruction fetches and
+transitions and prove agreement on stack effects and successors.
 
 The [row proofs](../verification/LinkReferenceCfaProofs.lean) decode the
 initial instructions of both supported CIEs, select the latest row at
@@ -184,7 +201,12 @@ restores earlier rules and returns. It repeats with signed offsets and
 a longer location advance. The [replay](../verification/LinkCfaReplay.lean)
 uses sectionless images from Lean, GNU ld, Bald and LLD when available.
 It withholds the stack copy of RIP while the register rule is active.
-Changing a saved register, a rule or an advance invalidates the replay.
+Two more variants use all three expression rules and a branch selected
+by reading the saved frame pointer. Changing a saved register, a rule,
+a branch or an advance invalidates the replay. A
+[C++ replay](../verification/link_libc_cfa.py) throws through an assembly
+frame with all three rules and checks TLS destructor effects in both
+ordinary and collected PIEs.
 
 ```sh
 python3 verification/link_reference_cfa.py "$LEAN_PATH/LinkReferenceMain" --bald target/debug/bald-elf
@@ -274,7 +296,11 @@ The text must preserve internal offsets. The frame and index positions,
 FDE order, load biases, stub addresses and provider layouts can differ.
 Every input frame must have an interpretable zR program. A GNU-style
 extra PLT frame is accepted only with its exact CFA expression and a
-complete matching PLT0 and stub sequence.
+complete matching PLT0 and stub sequence. The
+[PLT proof](../verification/LinkReferenceDynamicPltCfa.lean) decodes
+the loaded frame and executes the expression. In a lazy stub it
+recovers the caller at RSP+8 before the push completes and RSP+16
+from byte 11 onward, with RIP read from the word below that address.
 
 The [proofs](../verification/LinkReferenceDynamicCompareUnwindProofs.lean)
 account for all hits and give the common rule at each offset of every

@@ -18,7 +18,7 @@ theorem exception_program (ptr : List Nat) (size : ptr.length = 4) :
 the common initial state used when interpreting each FDE. -/
 theorem initialized {xs : List Nat}
     (h : decode xs = some [.define 7 8, .save 16 (.slot (-8))]) :
-    (decode xs).bind (fun ops => ops.foldlM step {row := ⟨0,0,[]⟩}) = some ({} : State) := by
+    (decode xs).bind (fun ops => ops.foldlM step {row := ⟨0,0,none,[]⟩}) = some ({} : State) := by
   rw [h]
   rfl
 
@@ -45,7 +45,7 @@ private theorem step_valid {s t : State} {op : Op} (v : s.Valid)
         · omega
         have := (List.pairwise_cons.mp v.2).1 n mem
         omega
-  | pop =>
+  | pop | base _ | adjust _ =>
     simp only [step] at h
     split at h
     · contradiction
@@ -105,7 +105,7 @@ theorem selected {ops : List Op} {len pc : Nat} {s : State}
   simp [lookup,guard,inside,ok,State.find,found]
 
 theorem return_slot {r : Row} (rip : r.rule 16 = .slot (-8))
-    {regs bytes : Words} {sp pc : Nat} (cfa : r.cfa regs = some sp)
+    {regs bytes : Words} {sp pc : Nat} (cfa : r.cfa regs bytes = some sp)
     (fits : 8 ≤ sp ∧ sp < 2^64) (saved : bytes (sp-8) = some pc) :
     r.caller regs bytes = some (sp,pc) := by
   have off : shifted sp (-8) = some (sp-8) := by

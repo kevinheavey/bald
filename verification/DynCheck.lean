@@ -143,6 +143,7 @@ import LinkReferenceDynamicSelectionProofs
 import LinkReferenceDynamicArrayProofs
 import LinkReferenceDynamicCompareGotProofs
 import LinkReferenceDynamicCompareUnwindProofs
+import LinkReferenceDynamicPltCfa
 import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicChainProofs
 import LinkReferenceDynamicCopyProofs
@@ -341,6 +342,8 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.basePath, ``LinkReference.Dynamic.Libc.handlerPath,
     ``LinkReference.Dynamic.Libc.typeAgreement, ``LinkReference.Dynamic.Libc.importedAddress,
     ``LinkReference.Dynamic.FrameIndex.lookup,
+    ``LinkReference.Dynamic.Compare.Unwind.pltProgram, ``LinkReference.Dynamic.Compare.Unwind.pltExpression,
+    ``LinkReference.Dynamic.Compare.Unwind.Scan.pltCfa, ``LinkReference.Dynamic.Compare.Unwind.Scan.pltCaller,
     ``LinkReference.Dynamic.Compare.Unwind.Scan.unchanged,
     ``LinkReference.Dynamic.Compare.Unwind.Scan.coverage,
     ``LinkReference.Dynamic.Compare.Unwind.Scan.rule,

@@ -15,6 +15,7 @@ import LinkReferenceArrayImage
 import LinkReferenceOrderProofs
 import LinkReferenceUnwindProofs
 import LinkReferenceFrameAuditProofs
+import LinkReferenceDwarfProofs
 import LinkReferenceTlsProofs
 import LinkReferenceTlsAuditProofs
 import LinkReferenceScriptFrameProofs
@@ -258,6 +259,8 @@ run_cmd do
       ``Frames.retained, ``Frames.indexed, ``Frames.relative_exact, ``Frames.lookup,
       ``Frames.Cfa.initial_program, ``Frames.Cfa.exception_program, ``Frames.Cfa.initialized,
       ``Frames.Cfa.selected, ``Frames.Cfa.return_slot,
+      ``Frames.Cfa.Dwarf.stepEffect, ``Frames.Cfa.Dwarf.evaluation, ``Frames.Cfa.Dwarf.bounded,
+      ``Frames.Cfa.frame_expression, ``Frames.Cfa.address_expression, ``Frames.Cfa.value_expression,
       ``Frames.Audit.scripted, ``Frames.Audit.code, ``Frames.Audit.coverage, ``Frames.Audit.program,
       ``Frames.Stream.Correct.hit, ``Frames.Stream.Correct.rule,
       ``Frames.Audit.agreement, ``Frames.Audit.rules, ``Frames.Audit.rule_at, ``Frames.Audit.caller,
