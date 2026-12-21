@@ -648,12 +648,12 @@ fn separate_debug_file_is_a_debuglink_gdb_can_follow() {
 }
 
 #[test]
-fn large_separate_debug_file_matches_the_buffered_rewrite() {
+fn large_separate_debug_file_is_unchanged_by_an_empty_index_pass() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("split.c", HELPER_START, DEBUG_FLAGS);
     t.add_source("pad.s", ".section .rodata,\"a\"\n.fill 1048573,1,77\n.section .debug_pad,\"\"\n.fill 8388608,1,99\n");
-    // There is no .debug_names to merge, so this pass leaves the input to
-    // the buffered split unchanged. Both files should match byte for byte.
+    // There is no .debug_names to merge. Requesting the pass should
+    // leave both the executable and its debug file unchanged.
     let exe = t.link_ok(&["--emit-relocs", "--separate-debug-file", "--debug-names"]);
     let debug = exe.with_file_name("out.dbg");
     let expected_exe = std::fs::read(&exe).unwrap();

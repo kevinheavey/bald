@@ -441,32 +441,22 @@ pub fn post_process_debug(
             tombstones,
         );
     }
-    if let Some(debug) = separate_debug_file
-        && !add_gdb_index
-        && !args.diagnostics.debug_names
-        && let Some((mut file, image)) = map_for_split(output)
-    {
-        let name = debug.file_name().map_or(&[][..], |n| n.as_encoded_bytes());
-        let (side, split) = debug_split::split_in_place(&image, name)?;
-        bald_output_io::create_artifact(par, debug, output_transaction)
-            .and_then(|mut target| {
-                side.parts()
-                    .try_for_each(|part| bald_output_io::write_in_pieces(&mut target, part))
-                    .map_err(|e| io_msg(e, format!("cannot write output artifact {}", debug.display())))
-            })
-            .map_err(|e| context_error(e, format!("cannot write {}", debug.display())))?;
-        drop(image);
-        return split
-            .write_program(&mut file)
-            .map_err(|error| io_msg(error, format!("cannot rewrite {}", output.display())));
-    }
-    let mut image = std::fs::read(output)
-        .map_err(|error| io_msg(error, format!("cannot re-read {} to post-process it", output.display())))?;
+    let (working, mapped) = match separate_debug_file.and_then(|_| map_for_split(output)) {
+        Some((file, image)) => (Some(file), Some(image)),
+        None => (None, None),
+    };
+    let mut image = match mapped.as_deref() {
+        Some(bytes) => Cow::Borrowed(bytes),
+        None => Cow::Owned(
+            std::fs::read(output)
+                .map_err(|error| io_msg(error, format!("cannot re-read {} to post-process it", output.display())))?,
+        ),
+    };
     let mut rewritten = false;
     if args.diagnostics.debug_names
         && let Some(merged) = names::merge(par, &image, args, (cache, stats))?
     {
-        image = merged;
+        image = Cow::Owned(merged);
         rewritten = true;
     }
     if add_gdb_index
@@ -482,18 +472,33 @@ pub fn post_process_debug(
         )?
         .map(|payload| payload.into_vec(par))
     {
-        image = debug_split::add_section(&image, GDB_INDEX_REPLACES, b".gdb_index", &index)?;
+        image = Cow::Owned(debug_split::add_section(&image, GDB_INDEX_REPLACES, b".gdb_index", &index)?);
         rewritten = true;
     }
     if rewritten && let Some(build_id) = build_id {
         let start = build_id.descriptor;
         let digest = build_id.redigest(par, &image, 0);
-        image[start..start + digest.len()].copy_from_slice(&digest);
+        image.to_mut()[start..start + digest.len()].copy_from_slice(&digest);
     }
     match separate_debug_file {
         Some(debug) => {
-            let name = debug.file_name().map(|n| n.as_encoded_bytes().to_vec()).unwrap_or_default();
-            let (debug_bytes, program) = debug_split::split(&image, &name)?;
+            let name = debug.file_name().map_or(&[][..], |n| n.as_encoded_bytes());
+            if let (Some(mut file), Some(original)) = (working, mapped.as_deref()) {
+                let (side, split) = debug_split::split_against(&image, name, original)?;
+                bald_output_io::create_artifact(par, debug, output_transaction)
+                    .and_then(|mut target| {
+                        side.parts()
+                            .try_for_each(|part| bald_output_io::write_in_pieces(&mut target, part))
+                            .map_err(|e| io_msg(e, format!("cannot write output artifact {}", debug.display())))
+                    })
+                    .map_err(|e| context_error(e, format!("cannot write {}", debug.display())))?;
+                drop(image);
+                drop(mapped);
+                return split
+                    .write_program(&mut file)
+                    .map_err(|error| io_msg(error, format!("cannot rewrite {}", output.display())));
+            }
+            let (debug_bytes, program) = debug_split::split(&image, name)?;
             bald_output_io::write_artifact(par, debug, &debug_bytes, output_transaction)
                 .map_err(|e| context_error(e, format!("cannot write {}", debug.display())))?;
             std::fs::write(output, &program)

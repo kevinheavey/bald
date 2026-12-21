@@ -48,7 +48,7 @@ fn rewrite<'a>(
     image: &Image,
     verdict: impl Fn(usize, &Shdr) -> Verdict,
     extra: Option<(&[u8], &[u8])>,
-    retain: Option<&mut std::ops::Range<usize>>,
+    retain: Option<(&[u8], &mut std::ops::Range<usize>)>,
     mut spans: Option<&mut Vec<(usize, &'a [u8])>>,
 ) -> Result<Vec<u8>> {
     if extra.is_some_and(|(name, _)| name.contains(&0)) {
@@ -151,9 +151,24 @@ fn rewrite<'a>(
     // For an in-place strip only the ELF and program headers change
     // inside this prefix. Omit the untouched span from the buffer but
     // include it in every file offset, including alignment padding.
-    let prefix = if let Some(range) = retain {
-        *range = header_end..prefix_end;
-        header_end
+    let prefix = if let Some((original, range)) = retain {
+        // An earlier index pass may have rewritten the build ID.
+        // Keep only an exactly matching suffix of the allocated bytes.
+        let start = if std::ptr::eq(original, data) {
+            header_end
+        } else if let Some(previous) = original.get(header_end..prefix_end) {
+            let retained: usize = data[header_end..prefix_end]
+                .rchunks(64 << 10)
+                .zip(previous.rchunks(64 << 10))
+                .take_while(|(a, b)| a == b)
+                .map(|(chunk, _)| chunk.len())
+                .sum();
+            prefix_end - retained
+        } else {
+            prefix_end
+        };
+        *range = start..prefix_end;
+        start
     } else {
         prefix_end
     };
@@ -599,15 +614,21 @@ impl SplitUpdate {
 
 /// Like [`split`] but preserve the allocated contents already in `data`.
 pub fn split_in_place<'a>(data: &'a [u8], debug_name: &[u8]) -> Result<(DebugFile<'a>, SplitUpdate)> {
+    split_against(data, debug_name, data)
+}
+
+/// Split a transformed image, preserving only bytes that still match
+/// the original working file. The side file borrows from the new image.
+pub fn split_against<'a>(data: &'a [u8], debug_name: &[u8], original: &[u8]) -> Result<(DebugFile<'a>, SplitUpdate)> {
     let mut unchanged = 0..0;
-    let (debug, program) = split_impl(data, debug_name, Some(&mut unchanged))?;
+    let (debug, program) = split_impl(data, debug_name, Some((original, &mut unchanged)))?;
     Ok((debug, SplitUpdate { program, unchanged }))
 }
 
 fn split_impl<'a>(
     data: &'a [u8],
     debug_name: &[u8],
-    retain: Option<&mut std::ops::Range<usize>>,
+    retain: Option<(&[u8], &mut std::ops::Range<usize>)>,
 ) -> Result<(DebugFile<'a>, Vec<u8>)> {
     let mut spans = Vec::new();
     let image = parse(data)?;
@@ -668,6 +689,33 @@ fn split_impl<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transformed_image_keeps_only_an_unchanged_suffix_of_the_allocated_bytes() {
+        let mut input = bald_test_support_elf_rewrite::fixture(true, Endian::Little, true, 3, 5);
+        let format = parse(&input).unwrap().format;
+        let text = format.word(&input, format.shoff_at()).unwrap() as usize + format.shdr_size();
+        let start = input.len();
+        let len = 3 * 65536;
+        for (field, value) in [(format.layout().sh_offset, start), (format.sh_size_at(), len)] {
+            input[text + field..text + field + 8].copy_from_slice(&format.word_bytes(value as u64).unwrap());
+        }
+        input.resize(start + len, 0x90);
+        let original = input.clone();
+        for change in [start, start + 65535, start + 65536, input.len() - 1] {
+            input[change] = 0xcc;
+            let (debug, expected) = split(&input, b"a.dbg").unwrap();
+            for working in [&original[..], &original[..start]] {
+                let (side, update) = split_against(&input, b"a.dbg", working).unwrap();
+                assert!(side.parts().collect::<Vec<_>>().concat() == debug);
+                assert!(update.unchanged.start > change);
+                let (head, tail) = update.program.split_at(update.unchanged.start);
+                let retained = working.get(update.unchanged.clone()).unwrap_or_default();
+                assert_eq!(retained.len(), update.unchanged.len());
+                assert!([head, retained, tail].concat() == expected);
+            }
+        }
+    }
 
     #[test]
     fn in_place_split_aligns_the_tail_after_the_retained_bytes() {

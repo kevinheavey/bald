@@ -1895,6 +1895,41 @@ at 1,226 → 563 ms. Peak RSS fell from 3,965 to 2,726 MiB and whole-link
 CPU time from 9.06 to 8.42 seconds. On the partial link the same phase
 went from 1,087 to 626 ms and peak RSS from 2,966 to 2,365 MiB.
 
+### Splitting after an index pass (Ryzen 9 7950X3D, 2026-12-21)
+
+Indexing can change allocated bytes, including the build ID.
+Start with a borrowed view of the working image and switch to an
+owned one when an index actually changes it. Stream the debug file
+from the result. For a transformed image, retain a suffix of the
+allocated prefix only after comparing it exactly with the working
+file, in 64 KiB chunks from the end. Write any differing chunk and
+everything before it. If the image was never changed, no comparison
+is needed.
+
+Two fresh pairs per workload in opposite orders on warm ext4, automatic
+workers and caching off. Whole-link times compare with the split
+implementation in `c75d9d1ed3`. Both files were byte-identical.
+The row labels indicate requested options. Mold omitted the incomplete
+GDB index and had no `.debug_names` to merge. The estimates for the
+compressed Mold link and kernel partial link include zero.
+
+| With `--separate-debug-file` | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| Mold, GDB | 1357 → 654 | −51.8% | −51.2% |
+| Mold, zlib and GDB | 1084 → 976 | −10.0% | −9.1% |
+| Mold, DWARF names | 1328 → 645 | −51.4% | −50.7% |
+| Zed, GDB | 6109 → 2996 | −50.9% | −50.7% |
+| kernel, final and GDB | 2717 → 2128 | −21.7% | −23.3% |
+| kernel, partial and GDB | 1196 → 1173 | −1.9% | −1.9% |
+
+The 432 additional index-and-split checks used more than 8 MiB of
+allocated content to exercise the mapped path even with compressed
+output. They covered both ELF classes and byte orders, six targets,
+one and eight workers and both GNU and LLD modes. The GDB tests also
+requested both indexes together. The DWARF 5 fixtures included real
+name contributions to merge. Program and debug bytes, diagnostics
+and debuglink CRCs matched the prior implementation.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
