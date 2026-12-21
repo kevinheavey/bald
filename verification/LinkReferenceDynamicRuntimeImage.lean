@@ -1,4 +1,4 @@
-import LinkReferenceDynamicSharedLanguage
+import LinkReferenceDynamicRuntimeIndex
 import LinkReferenceDynamicTlsCompareCode
 
 /-! Recover program coordinates afresh for a glibc PIE or a language
@@ -119,19 +119,24 @@ def symbols (o : Image) : List Objects.Symbol :=
   | .ok f => f.symbols.toList ++ dynamic
   | .error _ => dynamic
 
-def candidates (syms : List Objects.Symbol) (f : RuntimeLabel) :=
-  ((syms.filter fun s => s.name == f.name && s.kind == f.kind && s.sect > 0 &&
-    s.sect < 0xff00 && s.size == f.size).map (·.value)).eraseDups
+def candidates (o : Image) (syms : List Objects.Symbol) (f : RuntimeLabel) :=
+  let named := syms.filter fun s => s.name == f.name && s.sect > 0 && s.sect < 0xff00
+  if !named.isEmpty || f.kind != 2 then
+    ((named.filter fun s => s.kind == f.kind && s.size == f.size).map (·.value)).eraseDups
+  else
+    -- A private function may have no surviving symbol at all.
+    (directory o).toOption.toList.flatMap fun h =>
+      (h.rows.filter (·.span.size == f.size)).map (·.span.start)
 
 structure Position where
   label : RuntimeLabel
   address : Nat
   deriving DecidableEq
 
-def position (x : Subject) (syms : List Objects.Symbol) (reference : Bool)
+def position (x : Subject) (o : Image) (syms : List Objects.Symbol) (reference : Bool)
     (f : RuntimeLabel) : Except String Position := do
   if reference then return ⟨f,addr x.layout.spots f.label+f.offset⟩
-  let [v] := candidates syms f | throw s!"missing or ambiguous runtime definition {f.name}"
+  let [v] := candidates o syms f | throw s!"missing or ambiguous runtime definition {f.name}"
   return ⟨f,v⟩
 
 def covers (f : RuntimeLabel) (off n : Nat) :=
@@ -142,7 +147,7 @@ def Position.pc (p : Position) (off : Nat) := p.address + (off-p.label.offset)
 def Position.Valid (p : Position) (x : Subject) (o : Image) (rs : List Record) (reference : Bool) :=
   p.label ∈ x.labels ∧ p.label.kind = 2 ∧ p.label.label = ".text" ∧
   Code o rs p.address p.label.size ∧
-  (if reference then p.address = x.text+p.label.offset else candidates (symbols o) p.label = [p.address])
+  (if reference then p.address = x.text+p.label.offset else candidates o (symbols o) p.label = [p.address])
 
 instance (p : Position) (x o rs ref) : Decidable (p.Valid x o rs ref) := by
   unfold Position.Valid

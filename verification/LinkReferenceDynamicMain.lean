@@ -12,7 +12,7 @@ import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicTlsCompare
 import LinkReferenceDynamicTlsStartup
-import LinkReferenceDynamicRuntimeEntry
+import LinkReferenceDynamicRuntimeTls
 
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
@@ -92,14 +92,17 @@ private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
   if exe then
     IO.setAccessRights path {user := {read := true, write := true, execution := true}}
 
-private def compareRuntime (path : String) (x : RuntimeCompare.Subject) : IO Unit := do
-  let _ ← IO.ofExcept (RuntimeCompare.pair x (← IO.FS.readBinFile path))
-  return ()
+private def compareRuntime (mode path : String) (x : RuntimeCompare.Subject) : IO Unit := do
+  let b ← IO.FS.readBinFile path
+  match mode with
+  | "--compare-startup" => discard <| IO.ofExcept (RuntimeCompare.pair x b)
+  | "--compare-tls" => discard <| IO.ofExcept (RuntimeCompare.compareTls x b)
+  | _ => throw (IO.userError usage)
 
 private def withStartup (prior : Option String) (mode path : String) (x : TlsStartup.Image) : IO Unit := do
   match mode with
   | "-o" => publish path (← LinkDelta.Dynamic.materialize prior (.tlsStartup x)) true
-  | "--compare-startup" => compareRuntime path (.mixed x false)
+  | "--compare-startup" | "--compare-tls" => compareRuntime mode path (.mixed x false)
   | "--check" =>
     let _ ← IO.ofExcept (TlsStartup.audit x (← IO.FS.readBinFile path))
     return ()
@@ -270,8 +273,8 @@ def main (args : List String) : IO Unit := do
         Libc.ordinary loader files.objects others extra now runpath output (← rust.mapM RustStd.read) live
       else Libc.prepareMany loader obj more now rust runpath others extra output)
     IO.ofExcept (Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n))
-    if mode == "--compare-startup" && !x.job.extended then
-      return ← compareRuntime path (.executable x)
+    if ["--compare-startup","--compare-tls"].contains mode && !x.job.extended then
+      return ← compareRuntime mode path (.executable x)
     if x.job.extended then
       if !(x.tls.isEmpty && x.exceptions.isEmpty && x.rust.isNone && x.classes.isEmpty) then
         return ← withStartup prior mode path (← IO.ofExcept (TlsStartup.ordinary x))

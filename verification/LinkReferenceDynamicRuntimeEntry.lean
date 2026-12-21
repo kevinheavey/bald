@@ -82,7 +82,7 @@ def inspectEntry (s : Scan x b) (ref : Bool) : Except String {e : Entry // e.Val
   let o := s.obj
   let [f] := mains x
     | throw "expected one sized main"
-  let main ← position x (symbols o) ref f
+  let main ← position x o (symbols o) ref f
   let entry := number o.src.bytes 24 8
   let m := initial o
   let p := entry + if peek 4 m entry == 0xfa1e0ff3 then 4 else 0
