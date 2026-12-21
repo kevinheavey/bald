@@ -23,6 +23,9 @@ def functions :=
   ["puts","printf","getenv","getpid","backtrace","write","exit","abort"].map
     (function · "GLIBC_2.2.5")
 
+def system (rust : Option RustStd.Library) (n : Name) :=
+  n == soname || Cxx.functions.any (·.provider == n) || rust.any (·.soname == n)
+
 /-- Pass the interpreter's finalizer in r9. Pop argc and pass argv,
 align the stack and push the seventh argument (stack_end). Glibc 2.34+
 takes null init/fini. The last instruction here starts lea main(%rip),%rdi. -/
@@ -103,7 +106,8 @@ structure Input where
   fixups : Fixups
 
 def read (loader : Name) (b : ByteArray) (now : Bool := false)
-    (rust : Option RustStd.Library := none) (runpath : Option Name := none) : Except String Input := do
+    (rust : Option RustStd.Library := none) (runpath : Option Name := none)
+    (libs runtime : List ByteArray := []) : Except String Input := do
   checkPath runpath
   need (loader.head? == some 47 && !loader.contains 0 && loader.length < 4096) "invalid interpreter"
   let f ← readInfoAs 8 1 b
@@ -132,7 +136,11 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
   let scope := match rust with
     | some lib => functions ++ (Cxx.resume :: lib.functions)
     | none => if exceptions.isSome then functions ++ Cxx.functions else functions
-  let resolved ← undefs.mapM (resolveImport (scope.map fun i => ⟨i,false⟩))
+  let sources := snapshots libs runtime
+  let providers ← (sources.take libs.length).mapM readLibrary
+  let available := (scope.map fun i => Offer.mk i false) ++ providers.flatMap offers
+  let resolved ← undefs.mapM (resolveImport available)
+  need (resolved.all (·.kind == 2)) "expected function import"
   let keys := undefs.map fun s => key s.name
   let resolve : Resolve := fun k => u.object.defs.find? (·.key == k)
   let mut refs := [call]
@@ -170,10 +178,12 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
   let (imports,assigned) ← importSlots (start::resolved) (refs.reverse ++ more)
   let (calls,pointers) := (assigned.take refs.length).partition Reference.call
   let fixups : Fixups := ⟨assigned.drop refs.length,locals.reverse⟩
+  let external := (imports.map Import.provider).filter (system rust)
   let j : Job :=
     {soname := ascii "<main>", pieces := groups.map Group.piece ++ fixups.got,
      exports := [⟨exported,none⟩], imports, calls, pointers, startup := some (loader,0),
-     needed := (imports.map Import.provider).eraseDups, now, runpath}
+     libraries := sources, needed := external.eraseDups ++ providers.map (·.dir.soname),
+     now, runpath}
   let placement := fun m => groups.flatMap (Group.bases m)
   let j ← match exceptions with
     | some x => Exceptions.attach fixups.layout x j placement

@@ -167,10 +167,11 @@ passes argc, argv, the stack end and null init/fini, computes the
 address of main and calls `__libc_start_main@GLIBC_2.34` through
 the PLT. A return from main goes through libc's normal exit path.
 
-The supported external calls are `pthread_create` and `pthread_join`
+The supported glibc calls are `pthread_create` and `pthread_join`
 at GLIBC_2.34 and `puts`, `printf`, `getenv`, `getpid`, `backtrace`,
-`write`, `exit` and `abort` at GLIBC_2.2.5. The object can use
-local-exec TLS and PC-relative addressing in code. Simple GNU and LLVM
+`write`, `exit` and `abort` at GLIBC_2.2.5. For calls to other libraries, see
+[application dependencies](link-dynamic.md#calling-the-library-from-c).
+The object can use local-exec TLS and PC-relative addressing in code. Simple GNU and LLVM
 zR [unwind records](link-unwind.md#dynamic-images) are indexed automatically.
 The [C++ exception profile](link-unwind.md#c-exceptions-in-a-pie)
 adds a specific weak hidden personality pointer in a COMDAT group,

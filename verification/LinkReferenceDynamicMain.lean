@@ -8,9 +8,7 @@ open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic (-o|--check|--compare-plt|--compare-data) FILE " ++
   "[-z lazy|-z now] [-rpath DIRS] (-shared -soname NAME [--version NAME] | " ++
-  "-pie --dynamic-linker PATH) OBJECT [LIBRARY ...] " ++
-  "[--runtime LIBRARY ...] " ++
-  "or (-o|--check) FILE [-z lazy|-z now] [-rpath DIRS] -pie --dynamic-linker PATH --glibc [--rust-std LIBSTD] OBJECT"
+  "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [LIBRARY ...] [--runtime LIBRARY ...]"
 
 private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
   IO.FS.withFile path .writeNew fun f => f.write b
@@ -27,26 +25,21 @@ def main (args : List String) : IO Unit := do
   let (runpath,opts) := match opts with
     | "-rpath"::dirs::tail => (some (ascii dirs),tail)
     | _ => (none,opts)
-  if let "-pie"::"--dynamic-linker"::loader::"--glibc"::files := opts then
-    let (obj,rust) ← match files with
-      | [obj] => pure (obj,none)
-      | ["--rust-std",lib,obj] => pure (obj,some (← IO.FS.readBinFile lib))
-      | _ => throw (IO.userError usage)
-    let x ← IO.ofExcept (Libc.prepare (ascii loader) (← IO.FS.readBinFile obj) now rust runpath)
-    match mode with
-    | "-o" => return ← publish path (← IO.ofExcept (Libc.link x)) true
-    | "--check" =>
-      let _ ← IO.ofExcept (Libc.audit x (← IO.FS.readBinFile path))
-      return ()
-    | _ => throw (IO.userError usage)
   let (name,version,interp,files) ← match opts with
     | "-shared"::"-soname"::name::"--version"::v::tail =>
       pure (name,some (ascii v),none,tail)
     | "-shared"::"-soname"::name::tail => pure (name,none,none,tail)
     | "-pie"::"--dynamic-linker"::loader::tail => pure ("<main>",none,some (ascii loader),tail)
     | _ => throw (IO.userError usage)
+  let (libc,files) := match files with
+    | "--glibc"::tail => (true,tail)
+    | _ => (false,files)
+  let (rust,files) ← match files with
+    | "--rust-std"::lib::tail =>
+      unless libc do throw (IO.userError usage)
+      pure (some (← IO.FS.readBinFile lib),tail)
+    | _ => pure (none,files)
   let input::libs := files | throw (IO.userError usage)
-  if input == "--glibc" then throw (IO.userError usage)
   let (direct,runtime) ← match libs.splitOn "--runtime" with
     | [ds] => pure (ds,[])
     | [ds,r::rs] => pure (ds,r::rs)
@@ -54,6 +47,15 @@ def main (args : List String) : IO Unit := do
   let others ← direct.mapM fun (path : String) => IO.FS.readBinFile path
   let extra ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
   let obj ← IO.FS.readBinFile input
+  if libc then
+    let some loader := interp | throw (IO.userError usage)
+    let x ← IO.ofExcept (Libc.prepare loader obj now rust runpath others extra)
+    match mode with
+    | "-o" => return ← publish path (← IO.ofExcept (Libc.link x)) true
+    | "--check" =>
+      let _ ← IO.ofExcept (Libc.audit x (← IO.FS.readBinFile path))
+      return ()
+    | _ => throw (IO.userError usage)
   let f ← IO.ofExcept (Relr.Elf.Objects.readInfoAs 8 1 obj)
   if TlsUse.isConsumer f then
     if interp.isSome || version.isSome || !extra.isEmpty then

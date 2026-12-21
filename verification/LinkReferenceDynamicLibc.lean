@@ -1,9 +1,8 @@
-import LinkReferenceDynamicLibcInput
+import LinkReferenceDynamicLibcDeps
 
-/-! Connect the external glibc ABI to the ordinary dynamic writer and
-reader. Only the executable is in the certificate. Its startup call is
-checked through the PLT and the versioned import, up to the system
-loader's choice of the actual glibc definition. -/
+/-! Connect the external runtime ABI to the ordinary dynamic writer and
+reader. Check the executable and the supplied application DSOs. The
+system loader supplies the actual language runtime definitions. -/
 namespace LinkReference.Dynamic.Libc
 open Relr.Elf
 open Relr.Dynamic.PltX86 (disp fits)
@@ -15,6 +14,7 @@ structure Image where
   main : Nat
   exceptions : Option Exceptions.Expected
   fixups : Fixups
+  rust : Option RustStd.Library
 
 def Image.layout (x : Image) := x.fixups.layout x.job
 
@@ -35,8 +35,10 @@ def branches (j : Job) (base : Nat) : List Field :=
      ⟨.plt32,base+r.offset,base+r.offset,0,0⟩]
 
 def prepare (loader : Name) (b : ByteArray) (now : Bool := false)
-    (rust : Option ByteArray := none) (runpath : Option Name := none) : Except String Image := do
-  let x ← read loader b now (← rust.mapM RustStd.read) runpath
+    (rust : Option ByteArray := none) (runpath : Option Name := none)
+    (libs runtime : List ByteArray := []) : Except String Image := do
+  let std ← rust.mapM RustStd.read
+  let x ← read loader b now std runpath libs runtime
   let l := x.fixups.layout x.initial
   let base := addr l.spots ".text"
   let locations := x.groups.flatMap (Group.bases l.spots)
@@ -56,7 +58,7 @@ def prepare (loader : Name) (b : ByteArray) (now : Bool := false)
   need (locations == x.groups.flatMap (Group.bases final.spots) &&
     x.fixups.fields l.spots == x.fixups.fields final.spots && threadPointer l == threadPointer final) "unstable PIE placement"
   let exceptions ← x.exceptions.mapM (Exceptions.place · (addr final.spots ".eh_frame") locations)
-  return ⟨j,fields,base+x.entry,exceptions,x.fixups⟩
+  return ⟨j,fields,base+x.entry,exceptions,x.fixups,std⟩
 
 def Image.physical (x : Image) (b : ByteArray) : LinkLayout.Image :=
   ⟨b.size,x.fields,bytes b⟩
@@ -82,6 +84,7 @@ instance (x : Image) (b : ByteArray) (o : Relr.Dynamic.Dso) : Decidable (Entry x
 structure Certificate (x : Image) (b : ByteArray) where
   obj : Relr.Dynamic.Dso
   source : obj.src = x.job.root b
+  application : Application x.rust x.job obj
   published : x.Published obj
   covered : CoveredAt x.job obj x.layout.spots
   present : x.layout.Present b
@@ -95,6 +98,7 @@ structure Certificate (x : Image) (b : ByteArray) where
 def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
   let j := x.job
   let ⟨o,src⟩ ← Relr.Dynamic.readLazyObject (j.root b)
+  let app ← checkApplication x.rust j o
   if pub : x.Published o then
     if ok : x.layout.Present b then
       if spans : CoveredAt j o x.layout.spots then
@@ -104,7 +108,7 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
               if frames : Frames.check x.job.ranges b true then
                 if exc : ∀ e ∈ x.exceptions.toList, x.job.ranges ≠ [] ∧ Exceptions.Installed e b o then
                   if fix : x.fixups.Installed x.layout.spots b o then
-                    return ⟨o,src,pub,spans,ok,calls,entry,valid,frames,fix,exc⟩
+                    return ⟨o,src,app,pub,spans,ok,calls,entry,valid,frames,fix,exc⟩
                   throw "invalid PIE pointer or indirect call"
                 throw "invalid exception frame edges"
               throw "invalid PIE unwind index"

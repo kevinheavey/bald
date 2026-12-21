@@ -65,6 +65,9 @@ def contributions (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadata) :
   let tables := sections.filter fun t => t.kind == 4 && !frames.any (·.1 == t.info)
   return (parts,frames.reverse.flatMap Prod.snd,tables)
 
+def snapshots (libs runtime : List ByteArray) :=
+  (libs ++ runtime).indexed.map fun (i,lib) => Relr.Dynamic.Source.mk lib ((i+1)*2^32) none
+
 def inputs (soname : Name) (version interp : Option Name) (b : ByteArray)
     (libs : List ByteArray) (runtime : List ByteArray := []) : Except String (Job × List Frames.Record) := do
   need (version.all versionNameOk) "invalid version name"
@@ -91,7 +94,7 @@ def inputs (soname : Name) (version interp : Option Name) (b : ByteArray)
     pure (path,start.value)
   -- Runtime snapshots participate only when reached by DT_NEEDED.
   -- The regular object's undefined symbols see direct inputs alone.
-  let sources := (libs ++ runtime).indexed.map fun (i,lib) => Relr.Dynamic.Source.mk lib ((i+1)*2^32) none
+  let sources := snapshots libs runtime
   let providers ← (sources.take libs.length).mapM readLibrary
   let scope := providers.flatMap offers
   let resolved ← undefs.mapM (resolveImport scope)
