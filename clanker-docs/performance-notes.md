@@ -266,6 +266,42 @@ conclusive. In separate profiles, kernel expansion fell from 515 to
 369 ms. Each output matched the baseline byte for byte. Mold passed
 its version probe. Kernel checks were structural.
 
+### Native zlib decoding for ELF inputs (Ryzen 9 7950X3D, 2026-12-21)
+
+With `libdeflater` 1.27.1, two balanced pairs decoding the kernel's
+236 MB `.debug_info` into an exact buffer took about 348 ms against
+387 ms for `zlib-rs`. This includes allocating the output. The GNU/Linux
+CLIs use the bundled library for a member of at least 4 KiB when the
+existing path already provides an exact buffer. It gives the output
+length only. If that first member falls short, BFD needs the original
+decoder to tell where the next member begins. Keep that decoder for
+errors too. Independent deflate pieces still use their boundary checks.
+
+Compared a prototype against `bca3bf570d`, plain release, automatic
+workers, warm inputs, fresh ext4 output and four order-balanced pairs.
+Each cell gives foreground medians in ms and geometric mean changes.
+Mold's 702 object files were compressed individually with GNU objcopy.
+
+| Link | Cache disabled | Empty private cache |
+|---|---:|---:|
+| Kernel, zlib output | 998 → 974 (-2.0%) | 1,010 → 958 (-5.2%) |
+| Kernel, raw output | 846 → 768 (-8.2%) | 840 → 772 (-7.4%) |
+| Mold debug, GNU | 284 → 268 (-5.3%) | 283 → 269 (-5.3%) |
+| Mold debug, LLD | 282 → 275 (-2.5%) | 281 → 271 (-2.7%) |
+
+Only the GNU Mold link with an empty private cache cleared 1% on
+both clocks with Holm correction across 15 comparisons. The rest
+are descriptive. Two separate no-fork pairs put kernel expansion at
+396 → 358 ms and GNU Mold at 103 → 83 ms. CPU time stayed level for
+the kernel and fell 5.6% on Mold. The release executable's text grew
+by 50 KiB with no new shared library. The `native-zlib` and `native-zstd`
+features are independent. The Rust decoders remain the library default.
+
+All measured outputs matched byte for byte. Additional comparisons
+covered legacy GNU headers and the standard format, single and
+multi-shard input, both drivers, ELF32, ELF64 and both byte orders.
+The kernel checks were structural.
+
 ### Preparing fresh outputs during debug compression (Ryzen 9 7950X3D, 2026-12-21)
 
 A partial link leaves only a handful of input files. Their count misses
@@ -930,6 +966,30 @@ the original section bytes on 15 ELF targets in both linker modes,
 with one, two and eight workers. The two builds agreed on 112
 boundary and malformed inputs and on executable edits and relinks
 alternating between decoders.
+
+### Native zstd input decoding on a second host (Ryzen 9 7950X3D, 2026-12-21)
+
+Compared `58db461992` with `b46c047fdc` using ordinary release builds,
+automatic workers, warm inputs, fresh ext4 outputs and four order-balanced
+pairs per comparison. Each cell gives foreground medians in ms and the
+geometric mean change. Both kernel cases feed the same final link from a
+partial object. GNU objcopy made one zstd frame per section. Bald made
+many independent frames in large sections.
+
+| Input | Cache disabled | Empty private cache |
+|---|---:|---:|
+| Kernel, GNU objcopy | 1,345 → 850 (-36.4%) | 1,345 → 845 (-37.2%) |
+| Kernel, Bald | 655 → 621 (-5.8%) | 658 → 625 (-4.9%) |
+| Mold, 702 objects, GNU | 404 → 337 (-16.1%) | 400 → 335 (-16.4%) |
+| Mold, 702 objects, LLD | 386 → 316 (-18.2%) | 385 → 318 (-18.1%) |
+
+The GNU objcopy kernel case and both Mold rows cleared 1% at return
+and through teardown in both cache modes with Holm correction across
+16 comparisons per clock. With two workers and the cache disabled,
+both kernel cases cleared the same screen (-16.4% and -15.1%).
+The three zlib and uncompressed controls were inconclusive. The output
+matched byte for byte in all cases. Mold passed its version check.
+Kernel checks were structural.
 
 ### Cache placement during debug compression (Ryzen 9 7950X3D, 2026-12-21)
 

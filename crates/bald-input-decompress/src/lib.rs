@@ -256,6 +256,10 @@ pub fn inflate(ch_type: u32, size: u64, stream: &[u8]) -> Result<Vec<u8>> {
                 && (FAST_ZLIB_MIN..=stream.len().saturating_mul(8)).contains(&len)
             {
                 let mut out = vec![0; len];
+                #[cfg(feature = "native-zlib")]
+                if native_zlib(stream, &mut out) {
+                    return Ok(out);
+                }
                 if let Some((_, written)) = fast_zlib_member(stream, &mut out)
                     && written == len
                 {
@@ -409,6 +413,14 @@ fn check_zlib_size(size: u64, stream: &[u8]) -> Result<()> {
 
 const FAST_ZLIB_MIN: usize = 4096;
 
+/// The native decoder returns the size of the first member, without its
+/// input length. Accept it only if that member fills the entire section.
+/// Otherwise the member loop still needs its input cursor for BFD.
+#[cfg(feature = "native-zlib")]
+fn native_zlib(stream: &[u8], out: &mut [u8]) -> bool {
+    out.len() >= FAST_ZLIB_MIN && libdeflater::Decompressor::new().zlib_decompress(stream, out).ok() == Some(out.len())
+}
+
 // Use zlib-rs for substantial streams. Require a complete member, including
 // the checksum. On any failure let miniz handle the original diagnostics.
 fn fast_zlib_member(stream: &[u8], out: &mut [u8]) -> Option<(usize, usize)> {
@@ -444,6 +456,10 @@ fn zlib_member(stream: &[u8], out: &mut [u8]) -> Result<(usize, usize)> {
 fn inflate_zlib(size: u64, mut stream: &[u8]) -> Result<Vec<u8>> {
     check_zlib_size(size, stream)?;
     let mut out = vec![0; size as usize];
+    #[cfg(feature = "native-zlib")]
+    if native_zlib(stream, &mut out) {
+        return Ok(out);
+    }
     let mut written = 0;
     loop {
         let (consumed, produced) = zlib_member(stream, &mut out[written..])?;
@@ -461,6 +477,41 @@ fn inflate_zlib(size: u64, mut stream: &[u8]) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod concatenated_tests {
+    #[cfg(feature = "native-zlib")]
+    #[test]
+    fn native_zlib_requires_one_complete_member_of_the_requested_size() {
+        use super::{ELFCOMPRESS_ZLIB, inflate, inflate_zlib, native_zlib};
+        let data: Vec<_> = (0..4096u32).flat_map(|i| i.wrapping_mul(123_456_789).to_le_bytes()).collect();
+        let mut member = miniz_oxide::deflate::compress_to_vec_zlib(&data, 6);
+        let mut buf = vec![0; data.len()];
+        let size = data.len() as u64;
+        assert!(native_zlib(&member, &mut buf));
+        assert_eq!(buf, data);
+        assert_eq!(inflate(ELFCOMPRESS_ZLIB, size, &member).unwrap(), data);
+        assert_eq!(inflate_zlib(size, &member).unwrap(), data);
+        for n in [data.len() - 1, data.len() + 1] {
+            assert!(!native_zlib(&member, &mut vec![0; n]));
+            assert!(inflate(ELFCOMPRESS_ZLIB, n as u64, &member).is_err());
+            assert!(inflate_zlib(n as u64, &member).is_err());
+        }
+
+        // libdeflate stops at the first member. BFD must still consume
+        // subsequent members if the first one did not fill the section.
+        let both = member.repeat(2);
+        assert!(!native_zlib(&both, &mut vec![0; 2 * data.len()]));
+        assert_eq!(inflate_zlib(2 * size, &both).unwrap(), data.repeat(2));
+        assert!(inflate(ELFCOMPRESS_ZLIB, 2 * size, &both).is_err());
+        assert_eq!(inflate_zlib(size, &both).unwrap(), data);
+        assert_eq!(inflate(ELFCOMPRESS_ZLIB, size, &both).unwrap(), data);
+
+        *member.last_mut().unwrap() ^= 1;
+        for bad in [&member[..], &member[..member.len() - 1]] {
+            assert!(!native_zlib(bad, &mut buf));
+            assert!(inflate_zlib(size, bad).is_err());
+            assert!(inflate(ELFCOMPRESS_ZLIB, size, bad).is_err());
+        }
+    }
+
     #[test]
     fn bounded_complete_zlib_members() {
         let a = miniz_oxide::deflate::compress_to_vec_zlib(b"first", 6);
