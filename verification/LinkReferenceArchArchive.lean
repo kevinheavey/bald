@@ -14,6 +14,10 @@ private def firstMember : Archive → ResultOf (Option ByteArray)
     if pos == b.size then return none
     let (data,_,_) ← Ar.headerAt b pos (.member names)
     return some data
+  | .bsd b => do
+    let d ← Bsd.directory b true
+    if d.start == b.size then return none
+    return some (← Bsd.header b d.start).data
   | .thin b fs => do
     let d ← Thin.directory b true
     if d.start == b.size then return none

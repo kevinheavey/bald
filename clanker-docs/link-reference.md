@@ -31,7 +31,7 @@ python3 verification/link_pic.py "$ref" --bald target/debug/bald-elf
 
 For a direct link, supply a new output filename. Options may appear
 among the input files. Use `--` to end option processing. You may mix
-objects, regular and thin GNU archives, and explicit groups. By default a consecutive
+objects, regular and thin GNU archives, [BSD archives](#bsd-archives) and explicit groups. By default a consecutive
 run of lazy archives forms one search group. Use `--start-group` and
 `--end-group` to set boundaries explicitly. A group can rescan earlier
 members to satisfy dependencies introduced by later members of that
@@ -53,7 +53,7 @@ linkers that keep lazy definitions for later backward references.
 * Each `--defsym=NAME=VALUE` defines an absolute symbol. Values are unsigned
   ELF64 integers in decimal (no leading zeros) or hexadecimal with a `0x`
   prefix. Duplicate strong definitions fail.
-* `--whole-archive` loads every member of subsequent GNU archives at
+* `--whole-archive` loads every member of subsequent archives at
   that point in the object list. `--no-whole-archive` restores lazy
   extraction. Turn off whole-archive mode before `--start-group`.
   Regular objects are unaffected by these switches. Section GC still applies.
@@ -146,7 +146,7 @@ objects, GNU archives and thin archives.
 ## Lazy archive payloads
 
 The x86-64 static linker reads the ELF headers and symbol declarations
-of every member of an ordinary or thin archive. It checks the entire GNU
+of every member of an ordinary or thin archive. It checks the entire
 index, including entries for members that no input requests. It then
 decodes sections and relocations for regular objects and extracted
 members. A whole archive selects every member.
@@ -169,6 +169,24 @@ they export no symbols. [The Rust cases](../verification/link_reference_rust_arc
 link an actual `no_std` library both lazily and as a whole archive, check
 the result with and without symbols and verify that excluded metadata
 and embedded LLVM bitcode stay out of the image.
+
+## BSD archives
+
+The [reader](../verification/LinkReferenceBsd.lean) recognizes the
+`#1/` extended names emitted by `llvm-ar --format=bsd` and
+`--format=darwin`. Each member's size includes its inline name and any
+name padding. The reader accepts little-endian `__.SYMDEF` and
+`__.SYMDEF_64` maps in member order. It checks the symbol string
+offsets, byte counts, padding and every member offset against the
+physical archive, including unused members. A whole archive can omit
+the map. Short BSD headers and sorted maps are outside this profile.
+
+[The proofs](../verification/LinkReferenceBsdProofs.lean) follow the
+headers to the end of the archive, recover ranlib pairs from the raw
+map and locate each selected object after its name. [Tests](../verification/link_reference_bsd.py)
+exercise both index widths, names containing spaces, whole archives,
+group rescans and corrupt inputs. GNU ld expects a GNU symbol index
+for ELF inputs, so the BSD comparisons use Bald in LLD mode.
 
 ## Thin archives
 
@@ -2750,7 +2768,8 @@ fixed-width units without relocations.
 String sequences must end in a zero code unit of width 1, 2, 4 or 8.
 The producer and audits allow [shared storage](#mergeable-strings-and-constants)
 for whole contributions and for [individually referenced entries](#independent-merge-entries).
-Every nonempty lazy archive needs a [GNU index](../verification/LinkAr.lean).
+Every nonempty lazy archive needs a [GNU index](../verification/LinkAr.lean)
+or a [BSD ranlib map](#bsd-archives).
 A whole archive may omit the index. Each present index must agree with
 its own members, even in an unused archive. The [whole-archive proofs](../verification/LinkReferenceWholeProofs.lean)
 locate each mandatory member between its neighbors, follow physical
