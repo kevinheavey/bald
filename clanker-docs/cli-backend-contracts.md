@@ -629,7 +629,7 @@ The pair fixture declares bulk-memory before atomics. Both can be rejected, and 
 
 The differential survey found a separate precedence bug. A missing explicit entry terminates the link before checking exports or features. Missing required exports accumulate in argument order, including repeated names. Hard export errors and feature errors share one budget. Ordinary unresolved-symbol warnings precede the hard errors without spending that budget. Promoting them with `--fatal-warnings` spends it. The 126 histories include optional exports, ignored undefined symbols, five output kinds and error limits zero through three. They also check the single-dash spelling `-error-limit=0`, which the reference parses as a joined `-e` entry named `rror-limit=0`. The double-dash spelling sets the limit. The old binary failed 86 histories per Bald driver. Both drivers matched all 126 with production commit `6119705fcd`.
 
-A Kani harness follows valid unresolved-symbol requests through the production resolver into the backend's missing-export handler. It varies the report, ignore, import-dynamic and default modes, independent warn, allow and import requests, fatal and quiet diagnostics, and every machine-sized error limit. With two earlier errors in the buffer, it checks whether the handler appends a third, delegates to the warning sink, or does neither. The harness fixes unrelated hash seeds, replaces diagnostic formatting with an empty string, and records calls to the warning sink. All 571 checks passed and Kani reached all four coverage probes. Changing the buffer cutoff from inclusive to exclusive failed the append assertion at the exact limit. The real links check message bytes and whether quiet warnings are visible. A separate induction proof in `bald-wasm-unresolved` covers argument histories and invalid policy operands.
+The [Lean proof](../verification/aeneas/UnresolvedExports.lean) follows arbitrary unresolved-symbol request histories through the production resolver and missing-export handler. Invalid winning operands stop the run before export processing. For accepted policies it checks all missing names, any initial error queue, the fatal and quiet flags and every machine-sized limit, assuming the resulting queue fits. It distinguishes appending an error, delegating to the warning sink and doing neither. The [native tests](../crates/bald-wasm-select/tests/export_policy.rs) check actual message bytes, retention and suppression. The executable survey checks which warnings are visible during a link.
 
 For each of five output modes the survey requests both a defined and a missing export. It exercises eleven policies, including repeated warning promotion and unresolved-symbol overrides. On successful final links it checks the defined function's export and the absence of the missing symbol. The relocatable outputs have neither name in the export section. On failure it checks the exact diagnostics and the original output bytes. Two histories per mode use Bald's `--no-warnings` extension, for which the pinned reference must report an unknown option.
 
@@ -648,7 +648,8 @@ cargo test --locked -p bald-wasm-features
 cargo test --locked -p bald --test wasm_links shared_memory_empty_tls_and_feature_errors
 cargo test --locked -p bald --test wasm_links missing_entry_and_exports_have_distinct_priority_over_feature_errors
 scripts/check-wasm-kind-aeneas.sh /path/to/aeneas
-python3 scripts/kani.py bald-wasm-options bald-wasm-unresolved bald-wasm-select
+scripts/check-wasm-unresolved-aeneas.sh /path/to/aeneas
+python3 scripts/kani.py bald-wasm-options
 python3 scripts/verify-wasm-feature-options.py --linker target/debug/bald
 cargo bench --locked -p bald-wasm-features --bench collect -- 2048 4 sparse-last 15
 ```

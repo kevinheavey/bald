@@ -123,6 +123,35 @@ specified wrong result and break a particular theorem.
   an unused `MaybeUninit` type declaration. The script checks that it has
   no uses and audits theorem dependencies in both overflow modes.
 
+### WebAssembly unresolved symbols and missing exports
+
+Run `scripts/check-wasm-unresolved-aeneas.sh /path/to/aeneas`. The
+[policy history](../verification/aeneas/UnresolvedHistory.lean) starts
+from the production default. It tracks the winning operand and severity
+independently of the two sticky permissions. The [resolver](../verification/aeneas/UnresolvedResolve.lean)
+accepts exactly `report-all`, `ignore-all` and `import-dynamic`. An
+invalid winner survives even under `--allow-undefined`. A later valid
+operand restores the applicable reporting mode. Native tests check
+pointer identity for equal spellings from distinct allocations.
+
+The [export proof](../verification/aeneas/UnresolvedExports.lean)
+continues with any ordered sequence of missing names and any earlier
+error queue. A hard error or a promoted warning uses the inclusive
+cutoff, retaining one extra entry at a positive limit. Zero means no
+cutoff. The only space premise is that the retained queue fits in a
+Rust vector. Quiet mode prevents promotion. The handler still calls the
+warning sink, which then suppresses the message.
+
+The [projector](../scripts/extract-aeneas-wasm-unresolved.py) keeps the
+policy, the option readers and the body of `missing_export`. It supplies
+only the fields these readers need. The two relaxed loads return their
+observed bits, fixed across the run. The warning sink records at most
+one call per name. Matching the exact format strings exposes the literal
+and the name without modeling terminal I/O. Native tests check formatting
+and suppression with real diagnostics. Each of the [14 edits](../scripts/wasm-unresolved-aeneas-mutations.tsv)
+must first exhibit the predicted wrong answer, then break a specified
+proof in both overflow modes.
+
 ### WebAssembly output modes, interfaces and diagnostics
 
 Run `scripts/check-wasm-kind-aeneas.sh /path/to/aeneas`. The

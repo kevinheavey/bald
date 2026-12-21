@@ -191,3 +191,5 @@ jobs:
           check-script: scripts/check-relr-aeneas.sh
       - name: Verify WebAssembly output modes, interfaces and diagnostics in both overflow modes
         run: scripts/check-wasm-kind-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify WebAssembly unresolved symbols and missing exports in both overflow modes
+        run: scripts/check-wasm-unresolved-aeneas.sh "$RUNNER_TEMP/aeneas"
