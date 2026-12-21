@@ -1,5 +1,5 @@
-//! Order DLL groups without sorting every provider key. Symbols within each
-//! DLL are sorted by the builders; equal symbols must have equal provider keys.
+//! Order DLL groups without sorting every provider key across DLLs, as a
+//! global stable sort would. Equal symbols must have equal provider keys.
 use super::{DllKey, Needed};
 use bstr::ByteSlice;
 use rustc_hash::FxHashMap;
@@ -25,6 +25,11 @@ pub fn sort<K: Copy + Ord>(needed: &mut [Needed], key: impl Fn(&[u8]) -> K) {
         }
         permutation[sorted] = original as u32;
         needed.swap(sorted, original);
+    }
+    // GNU's plan keeps each now contiguous DLL group's order: sort the rest
+    // of each group after its first minimum, as the global sort would.
+    for group in needed.chunk_by_mut(|a, b| a.dll.eq_ignore_ascii_case(&b.dll)) {
+        group[1..].sort_by_cached_key(|import| key(import.symbol.as_slice()));
     }
 }
 
