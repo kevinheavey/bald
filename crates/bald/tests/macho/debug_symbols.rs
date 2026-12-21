@@ -199,6 +199,10 @@ fn dead_strip_reads_relocated_cie_pointers() {
             assert!(frames.len() == 1 && frames[0].contains(&live), "{}: {dump}", image.display());
             let table = format!("LSDA Address: {:016x}", tables.address);
             assert!(dump.contains(&table), "{}: {dump}", image.display());
+            // Pruning moved the frames from under their labels, so neither
+            // linker lists those.
+            let symbols = nm(image);
+            assert!(!symbols.contains("fde_") && !symbols.contains("_cie"), "{}: {symbols}", image.display());
         }
     }
 }

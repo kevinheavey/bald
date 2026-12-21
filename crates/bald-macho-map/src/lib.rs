@@ -102,7 +102,10 @@ pub fn render_map(inputs: &MapInputs<'_>) -> String {
                 continue;
             }
             let isect = obj.sym_sect[syi].index();
-            let Some(sec) = obj.sections.get(isect) else {
+            // Pruning moves `__eh_frame`'s records from under their labels.
+            let Some(sec) =
+                obj.sections.get(isect).filter(|sec| !sec.is_section(bald_macho_types::SectionKind::EhFrame))
+            else {
                 continue;
             };
             let values = &bounds[isect];
