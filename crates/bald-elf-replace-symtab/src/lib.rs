@@ -162,7 +162,7 @@ pub fn rewrite(
         shared.get(name) == Some(&symbol.value)
             && !plan.defined.iter().any(|names| names.get(name).is_some_and(|now| now.address == symbol.value))
     };
-    let replaced = |symbol: &Symbol| {
+    let replaced = |symbol: &Symbol, touched: bool| {
         symbol.in_section()
             && !matches!(symbol.kind(), STT_FILE | STT_SECTION)
             && if !shared.is_empty() && symbol.kind() != STT_TLS && left(symbol) {
@@ -191,9 +191,13 @@ pub fn rewrite(
                         old.present.is_none()
                             && old.tls.iter().any(|&(at, size)| at <= address && address < at.saturating_add(size))
                     })
+            } else if !touched && again.is_empty() {
+                // In an ordinary edit only a handful of old ranges move.
+                // No folded input can name the remaining entries again.
+                false
             } else {
                 let name = string(strings, symbol.name).unwrap_or_default();
-                (in_old(symbol.value) || again.contains(&(name, symbol.value))) && {
+                (touched || again.contains(&(name, symbol.value))) && {
                     if symbol.binding() == STB_LOCAL {
                         // Full links localize hidden globals. Retire their old
                         // entries too, rather than append a second definition.
@@ -236,11 +240,17 @@ pub fn rewrite(
             was_local.insert(name, symbol.other);
         }
     }
+    // An image can have multiple unwind sections of this name. Classify
+    // them once, preserving the old answer for an invalid section index.
+    let frames: Vec<bool> =
+        (0..image.elf.sections.len()).map(|i| image.elf.section_name(i) == Some(b".eh_frame".as_slice())).collect();
     let section_of = headers::section_of(image, state);
     // Each of the image's symbols is kept, or goes, by itself: every core
     // reads its share of a table of a million.
     let keep = |symbol: &Symbol, global: bool| -> Result<Option<Symbol>, String> {
-        if replaced(symbol) {
+        let ordinary = symbol.in_section() && symbol.kind() != STT_TLS;
+        let touched = ordinary && in_old(symbol.value);
+        if replaced(symbol, touched) {
             return Ok(None);
         }
         if symbol.shndx == 0
@@ -264,7 +274,7 @@ pub fn rewrite(
         // A name another input gave data the patch moves (a script's or
         // `--defsym`'s alias) would be left behind.
         let left = |&(_, at, room): &(Vec<u8>, u64, u64)| at <= kept.value && kept.value - at < room;
-        if global && kept.in_section() && kept.kind() != STT_TLS && plan.moved.iter().any(left) {
+        if global && ordinary && plan.moved.iter().any(left) {
             let name = string(strings, symbol.name).unwrap_or_default();
             // So are the bounds a RISC-V link defines, and the address its
             // global pointer holds.
@@ -275,14 +285,10 @@ pub fn rewrite(
             }
         }
         // A thread-local symbol's value is an offset in the template.
-        if kept.in_section() && kept.kind() != STT_TLS {
+        if ordinary && (touched || frames.get(kept.shndx as usize) == Some(&true)) {
             // Padding after an output section can legitimately own symbols.
             // Only changed ranges and rebuilt unwind data need a new owner.
-            let same =
-                !in_old(kept.value) && image.elf.section_name(kept.shndx as usize) != Some(b".eh_frame".as_slice());
-            if !same {
-                kept.shndx = section_of(kept.value);
-            }
+            kept.shndx = section_of(kept.value);
         }
         Ok(Some(kept))
     };

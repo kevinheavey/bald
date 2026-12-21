@@ -2861,6 +2861,35 @@ edits removed, restored and interleaved calls, with duplicates. All
 for byte. The executables ran natively or under QEMU and all affected
 symbol bindings and visibilities matched fresh links.
 
+### Reading fewer names when retaining the old ELF symbol table
+
+An ordinary symbol outside the edited address ranges needs no name
+lookup to decide whether it was replaced, unless a folded input can
+name it again or leave a shared definition behind. The shared and TLS
+checks still precede this shortcut. Use the same range result to decide
+whether to look up a section owner. Identify every `.eh_frame` section
+once, including repeated section names, since symbols in those sections
+also need their owner checked.
+
+Four balanced pairs of the small function edits above, on either side
+of this change before the independent hidden-call batching, gave the
+following foreground medians and mean planning CPU times. The latter
+use phase time multiplied by the concurrency reported by `--stats`.
+
+| Application | Foreground | Planning CPU |
+|---|---:|---:|
+| Zed | 99.39 → 95.25 ms | 446 → 285 ms |
+| Bevy | 224.38 → 215.51 ms | 307 → 202 ms |
+| rustc-driver | 27.14 → 25.78 ms | 35 → 26 ms |
+| Mold | 14.35 → 13.81 ms | 14 → 12 ms |
+
+The foreground estimates were 3–5% faster. Bevy's interval included
+zero and these runs gave little evidence of a change through completion.
+All edit outputs and null retries matched. With hidden-call batching
+present, the cross-target call cases, the large shared library and the
+hidden visibility cases gave another 284 byte comparisons against the
+previous build. All matched, including the 224 re-placements.
+
 ### Reading Intel HEX and S-record data from the completed ELF
 
 Intel HEX, S-record and symbolsrec output can consume the same completed
