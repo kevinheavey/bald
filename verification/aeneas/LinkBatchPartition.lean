@@ -2,22 +2,23 @@ import LinkKeyIdentity
 import LinkBatchNative
 
 /-! The input supplies names in file-slot order. Global IDs, their
-bounds and the implication from equal IDs to equal queries are results
+bounds and the implication from equal IDs to related queries are results
 of the construction. -/
 open Aeneas Aeneas.Std Result Relr.Elf Relr.Elf.Objects
 open LinkObjects LinkReference.Keys
 namespace LinkReference.Batch
 set_option maxHeartbeats 3000000
 
-structure FileNames (ss : List Shard) (qs : List Label) (idx : Nat) (f : FileInfo) : Prop where
+structure FileNames (ss : List Shard) (qs : List Label) (idx : Nat) (f : FileInfo)
+    (same : Query → Query → Prop) : Prop where
   length : firstNonlocal f + qs.length = count f
   names : ∀ q ∈ qs, Admits ss q
   consistent : ∀ (i j : Nat) q, qs[i]? = some q → qs[j]? = some q →
-    symbolAt idx f (firstNonlocal f + i) = symbolAt idx f (firstNonlocal f + j)
+    same (symbolAt idx f (firstNonlocal f + i)) (symbolAt idx f (firstNonlocal f + j))
 
 /-- With no symbol table even an empty shard list suffices. -/
 theorem FileNames.anonymous {b f} (read : readInfoAs 8 1 b = .ok f) (absent : f.table = 0)
-    (ss : List Shard) (idx : Nat) : FileNames ss [] idx f := by
+    (ss : List Shard) (idx : Nat) (same : Query → Query → Prop) : FileNames ss [] idx f same := by
   obtain ⟨empty,first,_⟩ := anonymous_table read absent
   exact ⟨by simp [first,count,empty],by simp,by simp⟩
 
@@ -44,9 +45,10 @@ private theorem routes (alloc : Allocated ss total bs t) (valid : ∀ q ∈ qs, 
       exact ⟨q,rfl,h⟩
     | succ i => exact tail.atSlot i y hy
 
-theorem file_numbers (alloc : Allocated ss total bs t) (names : FileNames ss qs idx f)
+theorem file_numbers {same : Query → Query → Prop} (alloc : Allocated ss total bs t)
+    (names : FileNames ss qs idx f same)
     (size : f.symbols.size ≤ 2^32) :
-    ∃ xs, Routes ss bs qs xs ∧ FileNumbers t xs idx f total.val := by
+    ∃ xs, Routes ss bs qs xs ∧ FileNumbers t xs idx f total.val same := by
   obtain ⟨xs,rows⟩ := routes alloc names.names
   refine ⟨xs,rows,by rw [rows.length,names.length],size,?_,?_,?_⟩
   · rw [← wide total]

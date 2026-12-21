@@ -16,10 +16,10 @@ def Reads (ss : List Keys.Shard) (qs : List Keys.Label) (idx : Nat) (f : FileInf
     s.rows[m.val]? = some (decision select j l g (symbolAt idx f (firstNonlocal f + i)))
 
 variable {ss : List Keys.Shard} {total : Std.U32} {bs : Keys.Bases} {t : Keys.Table}
-    {qs : List Keys.Label} {xs : List Keys.Occurrence} {idx : Nat} {f : FileInfo}
+    {rel : Query → Query → Prop} {qs : List Keys.Label} {xs : List Keys.Occurrence} {idx : Nat} {f : FileInfo}
     {select : SelectorFn} {j : Job} {l : Layout} {g : Global} {b : ByteArray} {s : Symbols}
 
-private theorem owned (spec : FileNumbers t xs idx f total.val)
+private theorem owned (spec : FileNumbers t xs idx f total.val rel)
     (same : SameRows s (collect select j l g idx b f))
     {i : Nat} {id : Std.U32} (inside : i < xs.length) (hit : s.row.val[i]? = some id) :
     ∃ m, s.owners.val[id.val]? = some m ∧
@@ -45,7 +45,7 @@ private theorem owned (spec : FileNumbers t xs idx f total.val)
   exact s.preserves read gl
 
 theorem owner_reads (alloc : Keys.Allocated ss total bs t) (route : Routes ss bs qs xs)
-    (spec : FileNumbers t xs idx f total.val)
+    (spec : FileNumbers t xs idx f total.val rel)
     (same : SameRows s (collect select j l g idx b f))
     (writes : xs.mapM (Keys.publish t) = ok s.row.val) :
     Reads ss qs idx f select j l g s := by

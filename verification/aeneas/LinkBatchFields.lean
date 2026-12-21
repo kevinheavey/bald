@@ -25,14 +25,14 @@ def Fields (s : Symbols) (id m : Std.U32) (d : Destination) :=
       Dispatch.Sizes.Entry file ⟨0#u32,m⟩ d.size)
 
 theorem Reads.fields (read : Reads ss qs idx f select j l g s)
-    (names : Interprets meaning qs idx f) (mem : id ∈ s.row.val) :
+    (names : Interprets meaning qs idx f (Equivalent select j l)) (mem : id ∈ s.row.val) :
     ∃ o m, (destinations ss meaning select j l g)[id.val]? = some o ∧
       s.owners.val[id.val]? = some m ∧ Fields s id m (o.getD Binding.nullTarget) := by
   obtain ⟨i,hit⟩ := List.mem_iff_getElem?.mp mem
   obtain ⟨q,m,slot,lookup,owner,found⟩ := read i id hit
   refine ⟨decision select j l g (meaning q),m,?_,owner,?_⟩
   · simp [destinations,lookup]
-  · rw [names i q slot]
+  · rw [names i q slot g]
     exact ⟨fun b => Slots.owner_value b owner found,fun x => Symbols.owner_size x owner found⟩
 
 end LinkReference.Batch

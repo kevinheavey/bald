@@ -1514,9 +1514,13 @@ placements from the entry and relocation graph alone.
    shares this allocation across every initialized contribution in a
    fresh link. An input supplies the shard and key or unkeyed pair of
    each nonlocal slot in file order. Repeated labels in a file must
-   have identical symbol queries. The [identity proof](../verification/aeneas/LinkKeyIdentity.lean)
+   resolve to the same destination. For two references to the same
+   name, [this holds exactly when](../verification/aeneas/LinkBatchWeak.lean)
+   the undefined-weak flags match or resolution selects a definition.
+   A missing strong name has no destination. A missing weak name has
+   the weak zero target. The [identity proof](../verification/aeneas/LinkKeyIdentity.lean)
    and the [file proof](../verification/aeneas/LinkBatchPartition.lean)
-   then derive the ID bounds and equal-query condition for both writers.
+   then derive the ID bounds and agreement for both writers.
    The same result applies to audited images and sharded COMDAT selection
    through `Agrees.numbered`. Routing names to the right shards and
    relating their labels to the input symbol table are still assumptions.
@@ -1525,7 +1529,7 @@ placements from the entry and relocation graph alone.
    enumerates the original presence flags and first unkeyed occurrences.
    The [owner proof](../verification/aeneas/LinkBatchOwners.lean) recovers
    the corresponding label and destination for each published file slot.
-   If different files give those labels the same reference queries,
+   If different files give those labels equivalent reference queries,
    they read [the same destinations](../verification/aeneas/LinkBatchShared.lean)
    in global ID order. Their normalized representative slots can differ.
    [The field proof](../verification/aeneas/LinkBatchFields.lean) checks

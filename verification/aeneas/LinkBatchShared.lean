@@ -9,10 +9,11 @@ open bald_resolve_binding.bald_resolve_types
 namespace LinkReference.Batch
 set_option maxHeartbeats 3000000
 
-abbrev Interpretation := Keys.Label → Option Nat × Bool
+abbrev Interpretation := Keys.Label → Query
 
-def Interprets (meaning : Interpretation) (qs : List Keys.Label) (idx : Nat) (f : FileInfo) :=
-  ∀ (i : Nat) q, qs[i]? = some q → meaning q = symbolAt idx f (firstNonlocal f + i)
+def Interprets (meaning : Interpretation) (qs : List Keys.Label) (idx : Nat) (f : FileInfo)
+    (same : Query → Query → Prop) :=
+  ∀ (i : Nat) q, qs[i]? = some q → same (meaning q) (symbolAt idx f (firstNonlocal f + i))
 
 def destinations (ss : List Keys.Shard) (meaning : Interpretation)
     (select : SelectorFn) (j : Job) (l : Layout) (g : Global) :=
@@ -31,17 +32,18 @@ theorem destinations_length (ss : List Keys.Shard) (meaning : Interpretation)
   rw [destinations,List.length_map,Keys.sequence_length]
 
 theorem Reads.projects (read : Reads ss qs idx f select j l g s)
-    (names : Interprets meaning qs idx f) (mem : id ∈ s.row.val) {α : Type}
+    (names : Interprets meaning qs idx f (Equivalent select j l)) (mem : id ∈ s.row.val) {α : Type}
     (observe : Option Destination → α) :
     (s.observations observe).val[id.val]? =
       ((destinations ss meaning select j l g).map observe)[id.val]? := by
   obtain ⟨i,hit⟩ := List.mem_iff_getElem?.mp mem
   obtain ⟨q,m,slot,lookup,owner,found⟩ := read i id hit
-  simp [Symbols.observations,Symbols.byGlobal,owner,found,destinations,lookup,names i q slot]
+  simp [Symbols.observations,Symbols.byGlobal,owner,found,destinations,lookup,names i q slot g]
 
 theorem Reads.shared (left : Reads ss qs idx f select j l g s)
     (right : Reads ss qs' idx' f' select j l g s')
-    (names : Interprets meaning qs idx f) (other : Interprets meaning qs' idx' f')
+    (names : Interprets meaning qs idx f (Equivalent select j l))
+    (other : Interprets meaning qs' idx' f' (Equivalent select j l))
     (a : id ∈ s.row.val) (b : id ∈ s'.row.val) {α : Type} (observe : Option Destination → α) :
     (s.observations observe).val[id.val]? = (s'.observations observe).val[id.val]? :=
   (left.projects names a observe).trans (right.projects other b observe).symm
