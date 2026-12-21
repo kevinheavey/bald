@@ -8,6 +8,7 @@ import tempfile
 
 from link_dynamic import damaged, sections
 from link_dynamic_code import build
+from link_dynamic_copy_alias import aliases
 from link_dynamic_objects import compile_c, link
 from link_dynamic_scope import execute
 from link_libc import INTERP
@@ -138,13 +139,15 @@ def main():
     parser.add_argument("--bald", type=Path)
     args = parser.parse_args()
     ref = args.reference.resolve()
+    bald = args.bald.resolve() if args.bald else None
     tools = [("lean", ref), ("bfd", "ld.bfd"), ("lld", "ld.lld")]
     if args.bald:
-        tools.append(("bald", args.bald.resolve()))
+        tools.append(("bald", bald))
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         copy_pie(ref, tools)
         copies(ref, tools)
-    print("Lean verified PIE COPY rows, versioned storage, self-pointers, reverse binding and repairs")
+        aliases(ref, bald)
+    print("Lean verified PIE COPY rows, aliases, versioned storage, self-pointers, reverse binding and repairs")
 
 
 if __name__ == "__main__":

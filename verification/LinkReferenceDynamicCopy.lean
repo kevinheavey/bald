@@ -1,4 +1,5 @@
 import LinkReferenceDynamicExtended
+import LinkReferenceDynamicCopyAlias
 
 /-! A COPY is both a lookup in the dependencies and a new definition
 in the executable. Check the two scopes against the decoded symbol,
@@ -33,7 +34,8 @@ def Actual (j : Job) (o : Image) (libs : List Image) (cs : List Runtime.Cell)
     s.sym.owner = x.source.provider ∧ s.sym.name = d.sym.name ∧
     s.sym.versionName = d.sym.versionName ∧ s.sym.visibility = 0 ∧
     s.size = x.size ∧ s.raw.info = x.info ∧
-    Runtime.Cell.mk p (.copy s.sym.addr x.size x.size) ∈ cs
+    Runtime.Cell.mk p (.copy s.sym.addr x.size x.size) ∈ cs ∧
+    Aliases j x p o rows scope s
 
 instance (j o libs cs i x p) : Decidable (Actual j o libs cs i x p) := by
   unfold Actual

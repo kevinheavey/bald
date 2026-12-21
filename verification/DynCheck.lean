@@ -240,7 +240,7 @@ run_cmd do
     ``LinkReference.Dynamic.Resolver.named, ``LinkReference.Dynamic.Resolver.indirectResult,
     ``LinkReference.Dynamic.Resolver.address, ``LinkReference.Dynamic.Resolver.branch,
     ``LinkReference.Dynamic.Copies.linked, ``LinkReference.Dynamic.Copies.direct,
-    ``LinkReference.Dynamic.Copies.binding, ``LinkReference.Dynamic.Copies.loaded,
+    ``LinkReference.Dynamic.Copies.aliases, ``LinkReference.Dynamic.Copies.binding, ``LinkReference.Dynamic.Copies.loaded,
     ``LinkReference.Dynamic.Copies.pointer, ``LinkReference.Dynamic.Copies.pc32,
     ``LinkReference.Dynamic.Compare.Local.pointer, ``LinkReference.Dynamic.Compare.Local.displacement,
     ``LinkReference.Dynamic.Protection.physical, ``LinkReference.Dynamic.Protection.slot,

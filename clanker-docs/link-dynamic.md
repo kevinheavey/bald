@@ -221,11 +221,13 @@ python3 verification/link_dynamic_copy.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [input pass](../verification/LinkReferenceDynamicCopyInput.lean)
-allocates one aligned BSS reservation per resolved import with a text
-PC32 use. All regular uses, including GOT references from other files,
-then share its address. The new public definition keeps the source's
-size and binding. A versioned copy takes its version from Verneed.
-Protected, empty, ambiguous or unmapped sources fail the check.
+groups PC32 data imports by provider and source address. A single COPY
+fills aligned BSS large enough for the longest alias. GOT uses, pointers
+and direct references in other inputs share that storage. The executable
+also publishes winning default object aliases referenced only by the
+provider. Regular definitions and earlier providers keep precedence.
+Each alias retains its own size, binding and version from Verneed.
+Protected, empty, ambiguous or unmapped COPY sources fail the check.
 
 The [mixed reader](../verification/LinkReferenceDynamicExtended.lean)
 checks variable-sized storage alongside RELA, RELR and lazy PLT slots.
@@ -233,8 +235,12 @@ It uses the same external glibc startup contract for ordinary C.
 The [proofs](../verification/LinkReferenceDynamicCopyProofs.lean)
 establish the rebased displacement, physical COPY record, source
 lookup excluding the executable and reverse lookup including it.
-The entire copy contains the provider's relocated bytes after any
-modeled call history. The [replay](../verification/link_dynamic_copy.py)
+For every [eligible alias](../verification/LinkReferenceDynamicCopyAlias.lean),
+the proofs also establish its published address, both selections and
+the value of every byte within its extent after any modeled call history.
+The [alias replay](../verification/link_dynamic_copy_alias.py) checks
+writes through either name, earlier definitions, weak names, distinct
+versions and different sizes. The [COPY replay](../verification/link_dynamic_copy.py)
 checks two copies, a self-pointer, writes visible inside the provider,
 existing BSS, repair, eager and lazy calls, and damaged files. This path
 covers application data in supplied DSOs and excludes dynamic TLS,

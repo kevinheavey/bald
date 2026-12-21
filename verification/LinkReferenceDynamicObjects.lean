@@ -244,6 +244,8 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
     boot.offers.getD (providers.flatMap Provider.offersOf)
   let syms ← symbols files gs version scope boot script (storage.toList.map Handle.definition)
   let startup ← entry interp syms gs boot.name
+  let privateNames := (syms.defs.filter fun d => !visible d || (boot.tls && d.kind == 6)).map
+    fun d => d.name.takeWhile (· != 64)
   let (gs,syms,copies) ← if interp.isSome then
       Copies.install gs syms files providers boot.addresses
     else pure (gs,syms,[])
@@ -273,7 +275,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   let pieces := pieces.map (ExecTls.rewrite tls)
   let resolved := Indirect.install pieces fixups (sites.filterMap Action.resolution)
   let j : Job :=
-    {soname, binding, copies, nodes := script.nodes, pieces := resolved.pieces ++ ExecTls.reserve tls,
+    {soname, binding, copies, privateNames, nodes := script.nodes, pieces := resolved.pieces ++ ExecTls.reserve tls,
      exports, fixups, direct := direct ++ resolved.direct, resolvers := resolved.resolvers,
      indirectDependencies := ds.any (·.indirect),
      imports := syms.imports, weakImports := syms.weak, calls, pointers, startup, libraries := sources,
