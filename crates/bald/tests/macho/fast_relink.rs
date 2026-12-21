@@ -473,6 +473,31 @@ fn link_incremental_with(p: &Project, inputs: &[&Path], chained: bool, extra: &[
     (out, stats)
 }
 
+/// A full link refuses an FDE that describes code outside every section of
+/// its object. A patch wrote one that pointed outside the image.
+#[test]
+fn an_edited_frame_outside_every_section_is_refused() {
+    let Some(p) = Project::new() else { return };
+    let main = p.object("main.c", "int f(void);\nint main(void) { return f(); }\n");
+    // `pc_begin` is a stored distance, with no relocation.
+    let frames = |distance: i64| {
+        format!(
+            ".text\n.globl _f\n.p2align 2\n_f: mov w0, #1\nret\n\
+             .section __TEXT,__eh_frame,coalesced,no_toc+strip_static_syms+live_support\n.p2align 3\n\
+             .long 16, 0\n.byte 1\n.asciz \"zR\"\n.byte 1, 0x78, 30, 1, 0x10\n.space 3\n\
+             .long 28, 24\n.quad {distance}, 8\n.byte 0\n.space 7\n"
+        )
+    };
+    let object = p.t.cc("f.s", &frames(-36));
+    link_incremental(&p, &[&main, &object], true);
+    p.settle();
+    let object = p.t.cc("f.s", &frames(0x7fff_0000));
+    let mut command = p.app_command(INCREMENTAL, Some("14.0"), &p.t.path("inc/app"), &[&main, &object]);
+    let result = command.env("BALD_CACHE", p.t.path("inc-cache")).output().unwrap();
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success() && stderr.contains("outside every section"), "{stderr}");
+}
+
 /// ld64's `-stats` and `-print_statistics` only report, as `--stats` does:
 /// adding one to an unchanged link leaves it a null link.
 #[test]

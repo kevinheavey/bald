@@ -141,8 +141,11 @@ pub fn prepare(
     } else {
         bald_macho_atoms::split_weak_functions::<true>(par, &mut objects, false);
     }
-    if let Err(error) = bald_macho_eh_prune::implicit::try_explicit_frame_pointers(par, &mut objects) {
-        return fail(error.to_string());
+    match bald_macho_eh_prune::implicit::explicit_frame_pointers(par, &mut objects) {
+        Ok(true) => {}
+        // A full link refuses the object, naming the frame.
+        Ok(false) => return fail("a changed object's __eh_frame describes code outside every section"),
+        Err(error) => return fail(error.to_string()),
     }
     let old = bald_macho_incr_live::ObjectMap::new(changed.iter().map(|object| object.index).collect(), state);
     // The recorded objects this patch replaces: the changed ones, then the
@@ -408,9 +411,11 @@ pub fn prepare(
     } else {
         Vec::new()
     };
-    pull.extend((stripped.into_iter())
-        .filter(|&(object, symbol, _)| !split.dead_strip || referenced[object].contains(&(symbol as u32)))
-        .map(|(.., definer)| definer));
+    pull.extend(
+        (stripped.into_iter())
+            .filter(|&(object, symbol, _)| !split.dead_strip || referenced[object].contains(&(symbol as u32)))
+            .map(|(.., definer)| definer),
+    );
     if !(pull.is_empty() && missing.is_empty() && lost.is_empty()) {
         pull.sort_unstable();
         pull.dedup();

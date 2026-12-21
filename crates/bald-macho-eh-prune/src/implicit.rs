@@ -3,6 +3,7 @@ use bald_macho_input::MachoObject;
 use bald_macho_types::{ARM64_RELOC_SUBTRACTOR, CPU_TYPE_X86_64, RelocationInfo, X86_64_RELOC_SUBTRACTOR};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 /// `*_RELOC_UNSIGNED`, 0 on both arm64 and x86-64.
 const UNSIGNED: u32 = 0;
@@ -101,6 +102,14 @@ fn check_ordinals(count: usize) -> Result<(), TooManySections> {
 /// holds it. A frame-bearing object with more than 24 bits of section
 /// ordinals is rejected. Discard partially processed objects on error.
 pub fn try_explicit_frame_pointers(par: &bald_par::Par, objects: &mut [MachoObject]) -> anyhow::Result<()> {
+    explicit_frame_pointers(par, objects).map(drop)
+}
+
+/// [`try_explicit_frame_pointers`]; returns whether the FDEs it completed all
+/// describe code in their own objects, for a caller that has not asked
+/// [`validate_frame_targets`].
+pub fn explicit_frame_pointers(par: &bald_par::Par, objects: &mut [MachoObject]) -> anyhow::Result<bool> {
+    let inside = AtomicBool::new(true);
     par.iter_mut(objects).try_for_each(|object| {
         let Some(index) = (object.sections.iter()).position(|s| s.is_section(bald_macho_types::SectionKind::EhFrame))
         else {
@@ -111,9 +120,13 @@ pub fn try_explicit_frame_pointers(par: &bald_par::Par, objects: &mut [MachoObje
         if implicit.relocated_cie && resolve_cie_pointers(object, index) {
             implicit = implicit_pairs(object, index);
         }
+        if implicit.outside.is_some() {
+            inside.store(false, Relaxed);
+        }
         object.sections[index].relocs.extend(implicit.pairs);
-        Ok(())
-    })
+        anyhow::Ok(())
+    })?;
+    Ok(inside.into_inner())
 }
 
 /// Store the distance each relocated CIE pointer of section `index` stands
