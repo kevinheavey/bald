@@ -2346,6 +2346,34 @@ fork. Whole-link CPU time rose by 15% for rustc-driver, 7% for Mold,
 +177 and +171 MiB respectively. Parallel work only runs when a map is
 requested and the link has multiple workers.
 
+### Formatting GNU maps in parallel
+
+Reuse the LLD formatter's ordered batching for large output sections
+in GNU maps. Each chunk starts at the first matching input in that
+output's sorted symbol list. Unplaced symbols still follow the
+contributions. Sort large lists in the worker pool as well.
+
+Against `75cccc600d`, otherwise the same setup, four pairs except two
+for Zed. The ELF and the map matched in all cases.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver, GNU | 212 | 984 → 617 | −37.4% | −36.7% |
+| Mold, GNU | 59 | 511 → 348 | −31.8% | −30.3% |
+| Blender release, GNU | 82 | 877 → 611 | −30.3% | −29.5% |
+| Zed, GNU | 1714 | 9069 → 5410 | −40.3% | −40.3% |
+| kernel, partial, GNU | 13 | 609 → 602 | −3.0% | −3.0% |
+| kernel, final, GNU | 6 | 830 → 818 | −0.0% | +0.0% |
+
+The rustc-driver, Mold and Blender links cleared a 1% improvement on both
+clocks after Holm correction across these six cases. Zed's two pairs
+are descriptive. The two small kernel maps showed no clear change.
+
+Two more no-fork runs with stats in opposite orders showed the cost
+of the extra workers. Mean peak RSS rose by 88 MiB for rustc-driver,
+79 MiB for Mold and 156 MiB for Zed. Whole-link CPU time rose by
+11%, 7% and 9% respectively.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

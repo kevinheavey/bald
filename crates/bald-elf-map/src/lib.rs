@@ -52,7 +52,7 @@ pub fn render_map_in(
     if lld {
         lld::render(par, out, files, resolution, layout, demangle)
     } else {
-        gnu::render(out, files, resolution, layout, demangle)
+        gnu::render(par, out, files, resolution, layout, demangle)
     }
 }
 
