@@ -431,11 +431,12 @@ as well as numeric diagnostics and information requests.
   `--import-undefined`. Bald counts only references from code and data it
   keeps, so it links without the error or the unused import, as wasm-ld
   does under `--gc-sections`.
-- **Discarded COMDAT data without garbage collection.** Under
-  `--no-gc-sections`, wasm-ld 23 still writes the data segments of COMDAT
-  copies it discarded, such as a template static member defined in several
-  objects. Nothing addresses them. Bald leaves them out, so later data
-  addresses differ.
+- **Discarded COMDAT copies without garbage collection.** Under
+  `--no-gc-sections`, wasm-ld 23 still writes the data segments and function
+  bodies of COMDAT copies it discarded, such as a template static member or
+  an inline function defined in several objects. Nothing addresses or calls
+  them. Bald leaves them out,
+  so later data addresses and function indices differ.
 - **Section-offset relocations under `--emit-relocs --gc-sections`.**
   wasm-ld 23 leaves out retained `R_WASM_SECTION_OFFSET_I32` relocations
   (debug sections referring to `.debug_str`, `.debug_line` and the like) when
