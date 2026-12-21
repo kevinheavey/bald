@@ -2079,8 +2079,16 @@ placements from the entry and relocation graph alone.
    therefore permits the worker to skip the file exactly when that
    shard has no unkeyed comparisons. Its bucket may still contain
    keyed names. [The worker replay](../verification/aeneas/LinkBatchSkips.lean)
-   checks each file's mask before reading its slice and supplies the
+   checks each file's mask before iterating its slice and supplies the
    same ordered comparisons to the allocation used by both writers.
+
+   The [compiled worker](../verification/aeneas/control/ShardWorker.lean)
+   carries the keyed count between ranges. Optional prefetches can
+   read later files' boundaries and occurrences before the mask test.
+   The check follows every prefetch path to the current file's mask
+   and checks both slice bounds, the keyed skip, the hash table call,
+   the local number store and the final per-shard limit. Reversed
+   branches and changes to those operands must fail the check.
 
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
