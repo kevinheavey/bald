@@ -13,7 +13,8 @@ bald-error.workspace = true
 rustc-hash.workspace = true
 anyhow.workspace = true
 bald-binary-read.workspace = true
-miniz_oxide.workspace = true
+memchr.workspace = true
+miniz_oxide = { workspace = true, features = ["block-boundary"] }
 zlib-rs.workspace = true
 ruzstd.workspace = true
 bald-elf-types.workspace = true

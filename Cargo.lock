@@ -6196,6 +6196,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
+ "memchr",
  "miniz_oxide",
  "rustc-hash",
  "ruzstd",

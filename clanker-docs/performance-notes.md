@@ -638,6 +638,38 @@ Every timed output matched its reference. In 144 additional links
 on six targets, GNU and LLD modes recovered the original debug
 sections with one, two and eight workers.
 
+### Reading independent deflate blocks in ELF inputs (Ryzen 9 7950X3D, 2026-12-21)
+
+Bald's zlib encoder flushes on a byte boundary every 256 KiB and
+starts again with no dictionary. The bytes of an empty stored block
+can also occur in compressed data. Use them only to guess where to
+split. Start each decoder with no history, check the exact output
+size, require a byte-aligned nonterminal block boundary at every
+split and require a stream end only in the final piece. Combine the
+Adler-32 checksums in order and compare with the member trailer.
+Any mismatch goes back to the ordinary decoder on the original input.
+
+Same GNU final kernel replays as above. The Mold control uses 702
+objects compressed by GNU objcopy. Four balanced pairs per row,
+foreground medians in ms on fresh ext4 with the cache disabled.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Bald zlib | 1,217 | 931 | -24.0% |
+| Bald zlib, four workers | 1,666 | 1,552 | -6.5% |
+| Bald zlib, two workers, prototype | 2,749 | 2,888 | +5.2% |
+| GNU ld zlib | 1,193 | 1,219 | +2.1% |
+| Mold, GNU objcopy zlib | 286 | 286 | -0.3% |
+
+The automatic and four-worker gains cleared the 1% Holm screen on
+both clocks across these five comparisons. Two workers lost time
+to decoding block by block. Keep the existing decoder below four
+workers. In separate pairs automatic expansion fell from
+412 to 121 ms, with 8% more total no-fork CPU time.
+All 1,645 pieces across the six large debug sections agreed with
+the whole-stream decode and all six checksums matched. Additional
+links recovered both original sections in 144 cases on six targets.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |
