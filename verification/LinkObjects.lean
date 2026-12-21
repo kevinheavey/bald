@@ -320,15 +320,27 @@ def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × S
   need (sym.value + sym.size ≤ sec.size) "out-of-section symbol"
   return (some defn,none)
 
+/-- GNU as uses an unnamed local STT_SECTION when a COMDAT signature
+is the section itself, for example .stapsdt.base in libsupc++.a. -/
+def groupName (b : ByteArray) (f : FileInfo) (sym : Symbol) : ResultOf (List Nat) := do
+  if !sym.name.isEmpty then return sym.name
+  need (sym.info == 3 && sym.other == 0 && sym.value == 0 && sym.size == 0 && sym.sect > 0)
+    "invalid section group signature"
+  let some sec := f.sections[sym.sect]? | throw "bad group signature section"
+  let some names := f.sections[number b 62 2]? | throw "missing group section names"
+  need (names.kind == 3 && names.start+names.size ≤ b.size) "invalid group section names"
+  nameAt b names (number b (number b 40 8 + 64*sec.index) 4)
+
 def readGroupAs (flags idx : Nat) (b : ByteArray) (f : FileInfo) (sec : Section) : ResultOf Group := do
   need (sec.link == f.table && sec.size ≥ 8 && sec.size % 4 == 0 &&
     number b sec.start 4 == flags) "invalid ELF section group"
   let some sym := f.symbols[sec.info]? | throw "bad group signature"
+  let signature ← groupName b f sym
   let members := (List.range (sec.size/4 - 1)).map fun j =>
     number b (sec.start+4+j*4) 4
-  need (!sym.name.isEmpty && members.all fun n =>
+  need (!signature.isEmpty && members.all fun n =>
     decide (0 < n ∧ n < f.sections.size)) "out-of-file section group member"
-  return ⟨key sym.name,members.map (idx * 65536 + ·)⟩
+  return ⟨key signature,members.map (idx * 65536 + ·)⟩
 
 def readGroup := readGroupAs 1
 

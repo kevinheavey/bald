@@ -199,6 +199,7 @@ run_cmd do
       ``Bsd.header_span, ``Bsd.raw_map, ``Bsd.directory_index, ``Bsd.chain, ``Bsd.indexed, ``Bsd.occurrence,
       ``Thin.raw_map, ``Thin.providers, ``Thin.external_file, ``Thin.occurrence,
       ``archive_slot, ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
+      ``LinkObjects.groupName_source, ``LinkObjects.groupName_small,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Declarations.ordinary_rows,
       ``LinkObjects.indexed_declarations, ``LinkObjects.input_facts, ``LinkObjects.loaded_units, ``LinkObjects.indexed_selection,
       ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,

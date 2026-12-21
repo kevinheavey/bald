@@ -324,6 +324,13 @@ flags zero or `GRP_COMDAT`. Reaching one member of a surviving group
 keeps the other selected members during section GC. Relocations from
 those members can in turn keep other sections alive.
 
+An unnamed local `STT_SECTION` signature takes the name of the
+section it identifies. The section must exist and have a nonempty
+name. This handles the `.stapsdt.base` groups in the system
+`libsupc++.a` and `libstdc++.a` archives. A freestanding probe used
+both atomic helpers from these libraries. Lean, GNU ld and Bald
+produced executables that returned 42 and passed both audits.
+
 Only COMDAT groups compete by signature. Two ordinary groups with the
 same signature survive independently, even alongside a COMDAT with that
 name. The [reader and proofs](../verification/LinkReferenceGroups.lean)
