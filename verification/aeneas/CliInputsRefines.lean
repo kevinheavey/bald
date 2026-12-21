@@ -52,12 +52,12 @@ def number (g : InputGroups) : Std.U32 :=
       | _ => false
   if active then g.ordinal else 0#u32
 
-private theorem lazy_eq (g : InputGroups) : g.lazy = ok (lazyFlag g) := by
+theorem lazy_eq (g : InputGroups) : g.lazy = ok (lazyFlag g) := by
   rcases g with ⟨kind, ordinal, ⟨p, err, opened, libError⟩, coff⟩
   cases p <;> cases coff <;>
     simp [InputGroups.lazy, Position.lazy, lazyFlag, core.option.Option.unwrap_or]
 
-private theorem number_eq (g : InputGroups) : g.operand_group = ok (number g) := by
+theorem number_eq (g : InputGroups) : g.operand_group = ok (number g) := by
   rcases g with ⟨kind, ordinal, ⟨p, err, opened, libError⟩, coff⟩
   cases kind with
   | Gnu depth =>

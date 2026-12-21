@@ -27,7 +27,7 @@ def standard (d : Driver) (w : Str) : Std.Usize :=
     if 2 < (bytes w).length then gnuWidth d w else (CliGnu.arity w).getD (exactWidth d w)
   | _ => exactWidth d w
 
-def fallback (d : Driver) (w : Str) (next : Option Str) : Std.Usize :=
+def fallback (d : Driver) (w : Str) : Std.Usize :=
   if unix d && (w == toStr "--shuffle-sections" || w == toStr "-shuffle-sections") then
     match d with
     | .Ld => 1#usize
@@ -36,11 +36,11 @@ def fallback (d : Driver) (w : Str) (next : Option Str) : Std.Usize :=
     let result := standard d w
     match d with
     | .Native | .GnuPe =>
-      if 2 < (bytes w).length then (peWidth d w next).getD result else result
+      if 2 < (bytes w).length then (peWidth d w).getD result else result
     | _ => result
 
-theorem order (d : Driver) (w : Str) (next : Option Str) :
-    scan.remaining d w next = ok (fallback d w next) := by
+theorem order (d : Driver) (w : Str) :
+    scan.remaining d w = ok (fallback d w) := by
   by_cases long : 2 < (Slice.val w).length <;> cases d <;> simp [scan.remaining, unix, fallback, standard, core.str.Str.len, Slice.len,
       bytes, UScalar.lt_equiv, long, Driver.Insts.CoreCmpPartialEqDriver.eq, Discriminant.read_discriminant,
       Driver.read_discriminant, peOperands, native, gnu, bald_args_spelling.scan.gnu_operands, CliGnu.operands,

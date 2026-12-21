@@ -37,12 +37,13 @@ theorem noUnapplied (i : ApplyInput) (none : i.layout.unapplied = Option.none) :
   simp [bald_output_apply_types.RelocationLayout.impl.applied_symbolic_word,none,
     core.option.Option.is_some_and]
 
-theorem size [op : Calls] (i : ApplyInput) (n : Std.U32)
+theorem size [Calls] (i : ApplyInput) (n : Std.U32)
     (ix : i.sym_idx = UScalar.cast .Usize n) :
-    basic.size i = op.size i.layout i.obj i.resolution i.job.section.section
+    basic.size i = bald_output_apply_types.RelocationLayout.impl.size_in_place
+      i.layout i.obj i.resolution i.job.section.section
       ⟨i.job.section.file, n⟩ := by
   simp [basic.size,InputSectionId.impl.section,InputSectionId.impl.file,ix,
-    symbol,InputSymbolId.impl.new,bald_output_apply_types.RelocationLayout.impl.size_in_place]
+    symbol,InputSymbolId.impl.new]
 
 theorem noPreemption (s : Std.I64) (idx first : Std.Usize) (row : Slice GlobalId)
     (secs : Slice bald_layout_merge_types.OutputSection) :

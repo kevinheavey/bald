@@ -48,8 +48,9 @@ theorem extensions (d : Driver) (w : Str) (h : AsciiEdges w) :
   simp only [common, listed] at general
   simp only [coff, listed] at pe
   simp only [layout, listed] at elf
-  simp only [extension, bald_args_spelling.scan.before_equals, CliGnu.scan.before_equals,
-    first_equals, bind_ok, eqDriver, starts, link w h, core.str.traits.PartialEqStr.eq,
+  have cut (x : Str) : bald_args_spelling.scan.before_equals x = ok (before x) := first_equals x
+  simp only [extension, cut,
+    bind_ok, eqDriver, starts, link w h, core.str.traits.PartialEqStr.eq,
     decide_eq_true_eq, ← distribute, extra, begins, general, pe, elf]
   cases d <;> simp only [common, coff, layout, reduceCtorEq, ↓reduceIte, show decide False = false by rfl,
     show decide True = true by rfl,

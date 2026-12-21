@@ -25,6 +25,7 @@ use bald_layout_script_state::ScriptSymbols;
 use bald_output_rel_copy::bounds::{add, output_range};
 use bald_output_rel_copy::image::Image;
 use bald_output_rel_copy::tombstones::write as write_tombstones;
+use bald_output_rel_metadata::finish_build_id_with_tables;
 use bald_output_rel_plan::{RelPlan, plan as plan_relocatable};
 use bald_output_rel_tables::{Encoding, OptionalSections, SectionNames, build_section_names};
 use bald_resolve_types::Resolution;
@@ -733,9 +734,8 @@ pub fn write<'link>(
     let (data, compress, note_offsets) = (output.script_data, output.compress, output.note_offsets);
     let cached = output.compression_reuse && compress.is_none() && output.cache.read().loaded().is_some();
     let (mut file, mut output) = create_output(&output, layout.tables.total, !bin.script_plans.is_empty(), cached)?;
-    // With no build ID to hash and no byte swap, large native RELA
-    // tables can go straight to their final offsets after compression.
-    let defer = compress.is_some() && bin.metadata.build_id.is_none() && !arch.big_endian();
+    // Hash native RELA tables in place before writing them at their final offsets.
+    let defer = compress.is_some() && !arch.big_endian() && bald_output_rel_metadata::may_defer_tables(bin);
     // Before compression, the bytes and file offsets of a large debug
     // section bear little relation to those already on disk. Compare the
     // finished parts with the existing file once, at their final offsets.
@@ -834,7 +834,7 @@ pub fn write<'link>(
     if arch.big_endian() {
         swap_tables(par, bin, &plan, &layout, &mut output)?;
     }
-    bald_output_rel_metadata::finish_build_id(par, bin, &layout.payload.sections, note_offsets, &mut output)?;
+    finish_build_id_with_tables(par, bin, &layout.payload.sections, note_offsets, &mut output, &pending)?;
     if let Some(recorder) = recorder {
         bald_output_rel_metadata::record_build_id(recorder, bin, &layout.payload.sections, note_offsets)?;
     }

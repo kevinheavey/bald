@@ -1,10 +1,11 @@
+import LinkDispatchLookup
 import LinkDispatchAbsolute
 import LinkDispatchSigned
 import LinkDispatchRelative
 
 /-! The full Rust dispatcher on ordinary static x86-64 input. The binding
-phase supplies the winning address and the value observed by the size
-query. File indexing must succeed even when PLT routing is disabled. -/
+phase supplies the winning address. The SIZE query reads the file and
+global tables. File indexing must succeed even with PLT routing disabled. -/
 open Aeneas Aeneas.Std Result bald_output_apply_util
 open LinkLayout LinkRepair.Extracted LinkReference.Fresh
 namespace LinkReference.Dispatch
@@ -26,12 +27,16 @@ structure Static [op : Direct.Calls] (k : Kind) (i : Direct.ApplyInput)
   sharedDyn : i.shared_dyn = none
   branches : i.branch_routes = none
   present : FilePresent i
-  lookup : k = .size32 ∨ k = .size64 →
-    op.size i.layout i.obj i.resolution i.job.section.section
-      ⟨i.job.section.file,n⟩ = ok (some t.size)
+  tables : k = .size32 ∨ k = .size64 →
+    Sizes.Site i.layout i.obj i.job.section.section ∧
+    @Sizes.Tables op i.layout i.obj i.resolution ⟨i.job.section.file,n⟩ t.size
 
 variable [Direct.Calls] {k : Kind} {i : Direct.ApplyInput} {base off : Std.U64}
   {t : bald_elf_replace_reloc.Target} {n : Std.U32}
+
+private theorem loadSize (h : Static k i base off t n) (tag : k = .size32 ∨ k = .size64) :
+    Direct.basic.size i = ok (some t.size) :=
+  (size i n h.index).trans (Sizes.selected (h.tables tag).1 (h.tables tag).2)
 
 theorem basic (h : Static k i base off t n) (ordinary : k ≠ .literal) (s : Buffer) :
     Direct.basic.apply false s i (route k) =
@@ -45,8 +50,8 @@ theorem basic (h : Static k i base off t n) (ordinary : k ≠ .literal) (s : Buf
   | pc32 | plt32 =>
     exact pc32Body i s t.address base off h.symbol h.place h.present h.dynamic
       h.shared h.sharedDyn h.branches
-  | size32 => exact size32Body i s t.size ((size i n h.index).trans (h.lookup (.inl rfl))) h.lld
-  | size64 => exact size64Body i s t.size ((size i n h.index).trans (h.lookup (.inr rfl)))
+  | size32 => exact size32Body i s t.size (loadSize h (.inl rfl)) h.lld
+  | size64 => exact size64Body i s t.size (loadSize h (.inr rfl))
 
 theorem apply (h : Static k i base off t n) (ordinary : k ≠ .literal) (s : Buffer)
     (small : s.val.length + 8 ≤ Std.Usize.max) :

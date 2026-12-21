@@ -288,6 +288,20 @@ fn read_partials(
         .collect()
 }
 
+/// Digest `data` with the given bytes substituted at their file offsets.
+/// Returns `None` if the ranges overlap, are out of order or exceed the image.
+pub fn digest_replacing(par: &Par, data: &[u8], replacements: &[(usize, &[u8])]) -> Option<[u8; DIGEST_LEN]> {
+    let mut parts = Vec::with_capacity(replacements.len() * 2 + 1);
+    let mut cursor = 0;
+    for &(start, bytes) in replacements {
+        parts.push(data.get(cursor..start)?);
+        parts.push(bytes);
+        cursor = start.checked_add(bytes.len())?;
+    }
+    parts.push(data.get(cursor..)?);
+    Some(digest_parts(par, &parts))
+}
+
 /// [`build_id_digest`] of the concatenation of `parts`, an output held in
 /// pieces, without assembling it: only a chunk that straddles two parts is
 /// copied.

@@ -16,6 +16,7 @@ hashbrown.workspace = true
 bald-ragged-table.workspace = true
 
 [dev-dependencies]
+bald-test-support-alloc.workspace = true
 bald-test-support-par.workspace = true
 
 [lints]

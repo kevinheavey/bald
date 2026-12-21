@@ -388,6 +388,16 @@ fn compressed_partial_links_write_relocations_at_their_final_offsets() {
                 assert!(actual == expected, "{linker} {flag} {name}");
             }
         }
+        // Partial links hash the uncompressed image, including both tables
+        // at their original offsets. Reuse packed.o to exercise stale bytes.
+        let note = |flag, file| {
+            case.link(linker, &["-r", "--build-id=sha1", flag, "data.o", "debug.o", "-o", file]);
+            case.section_bytes(file, ".note.gnu.build-id").1
+        };
+        let plain = note("--compress-debug-sections=none", "plain.o");
+        assert!(plain[16..].iter().any(|&byte| byte != 0));
+        assert_eq!(note("--compress-debug-sections=zlib", "packed.o"), plain);
+        assert_eq!(note("--compress-debug-sections=zstd", "packed.o"), plain);
     }
 }
 

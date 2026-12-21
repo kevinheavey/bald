@@ -27,25 +27,9 @@ fn reserved_m_option(arg: &str) -> bool {
 
 /// CPU switches skipped by binutils 2.44's get_emulation before option parsing.
 pub fn gnu_cpu_hint(word: &str) -> bool {
-    matches!(
-        word,
-        "-m486"
-            | "-mips1"
-            | "-mips2"
-            | "-mips3"
-            | "-mips4"
-            | "-mips5"
-            | "-mips32"
-            | "-mips32r2"
-            | "-mips32r3"
-            | "-mips32r5"
-            | "-mips32r6"
-            | "-mips64"
-            | "-mips64r2"
-            | "-mips64r3"
-            | "-mips64r5"
-            | "-mips64r6"
-    )
+    matches!(word, "-m486" | "-mips1" | "-mips2" | "-mips3" | "-mips4" | "-mips5")
+        || matches!(word, "-mips32" | "-mips32r2" | "-mips32r3" | "-mips32r5" | "-mips32r6")
+        || matches!(word, "-mips64" | "-mips64r2" | "-mips64r3" | "-mips64r5" | "-mips64r6")
 }
 
 /// Claim numeric-looking GNU thread counts, including invalid counts that need a diagnostic.
@@ -70,6 +54,13 @@ pub fn gnu_short_takes_value(letter: u8) -> bool {
 /// Return the operand-free name of an unambiguous GNU abbreviation.
 pub fn gnu_expansion(arg: &str) -> Option<&'static str> {
     super::gnu_name(arg, std::iter::empty(), super::EmulationOptions::Unknown).ok().flatten()
+}
+
+/// Expand a bare option and report its GNU operand count. A driver
+/// that supplies extra names can override this count for its own rows.
+pub fn expanded_arity<'a>(arg: &str, extras: impl Iterator<Item = &'a str> + Clone) -> Option<(&'a str, usize)> {
+    let name = super::gnu_name(arg, extras, super::EmulationOptions::Unknown).ok()??;
+    Some((name, usize::from(super::gnu_required_option(name))))
 }
 
 /// A separate operand, or no separate operand, for a known GNU spelling.

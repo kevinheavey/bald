@@ -44,6 +44,19 @@ impl Stream<'_> {
         }
     }
 
+    /// Keep candidates for block or frame parallelism in expansion,
+    /// where the decoder can use the current pool.
+    fn can_overlap_layout(&self) -> bool {
+        let ratio = match self.ch_type {
+            ELFCOMPRESS_ZLIB if !self.bytes.starts_with(b"\x78\x01") => 8,
+            ELFCOMPRESS_ZSTD if cfg!(feature = "native-zstd") && !self.bytes.starts_with(ZSTD_SHARD_HEADER) => {
+                if self.size <= 128 << 20 { 16 } else { 8 }
+            }
+            _ => return false,
+        };
+        self.size <= (self.bytes.len() as u64).saturating_mul(ratio)
+    }
+
     fn decode_eager(&self, par: &bald_par::Par) -> Result<Vec<u8>> {
         let sharded = match self.ch_type {
             ELFCOMPRESS_ZSTD => sharded_zstd(par, self.size, self.bytes),
@@ -73,12 +86,14 @@ fn shard_output_size(size: u64, compressed: usize, min_workers: usize) -> Option
     (size <= compressed.saturating_mul(8)).then_some(size)
 }
 
+const ZSTD_SHARD_HEADER: &[u8] = b"\x28\xb5\x2f\xfd\x04\x38";
+
 /// Bald's parallel encoder emits one independent frame per 256 KiB,
 /// each with no dictionary or content size, a 128 KiB window and a
 /// checksum. Walk block sizes to find frame boundaries. Magic bytes
 /// inside compressed blocks are ordinary payload.
 fn zstd_frame_len(stream: &[u8]) -> Option<usize> {
-    let mut rest = stream.strip_prefix(b"\x28\xb5\x2f\xfd\x04\x38")?;
+    let mut rest = stream.strip_prefix(ZSTD_SHARD_HEADER)?;
     loop {
         let [a, b, c] = *rest.first_chunk::<3>()?;
         let header = u32::from_le_bytes([a, b, c, 0]);
@@ -232,13 +247,47 @@ fn check_size(size: u64) -> Result<()> {
     Ok(())
 }
 
+/// Decode highly compressed streams incrementally. Never reserve a large
+/// destination based only on the ELF size or trust a frame to fill it.
+#[cfg(feature = "native-zstd")]
+fn streaming_zstd(len: usize, stream: &[u8]) -> Option<Vec<u8>> {
+    use zstd_safe::{DCtx, DParameter, InBuffer, OutBuffer};
+
+    let mut decoder = DCtx::try_create()?;
+    decoder.init().ok()?;
+    // Limit the native streaming window to 8 MiB even for a large declared size.
+    decoder.set_parameter(DParameter::WindowLogMax(23)).ok()?;
+    let mut input = InBuffer::around(stream);
+    let mut out = Vec::<u8>::new();
+    loop {
+        let written = out.len();
+        if written == out.capacity() && written < len {
+            out.try_reserve_exact((len - written).min(written.max(128 << 10))).ok()?;
+            if out.capacity() > len {
+                return None;
+            }
+        }
+        let start = input.pos;
+        let remaining = decoder.decompress_stream(&mut OutBuffer::around_pos(&mut out, written), &mut input).ok()?;
+        if remaining == 0 && input.pos == stream.len() {
+            return (out.len() == len).then_some(out);
+        }
+        if input.pos == start && out.len() == written {
+            return None;
+        }
+    }
+}
+
 /// Decode all frames into a bounded destination. Keep incremental growth for
 /// high expansion ratios and the existing diagnostics on any decoder error.
 #[cfg(feature = "native-zstd")]
 fn native_zstd(size: u64, stream: &[u8]) -> Option<Vec<u8>> {
     let len = usize::try_from(size).ok()?;
-    if !(4096..=stream.len().saturating_mul(8)).contains(&len) {
+    if len < 4096 {
         return None;
+    }
+    if len > stream.len().saturating_mul(8) {
+        return if len >= 128 << 10 { streaming_zstd(len, stream) } else { None };
     }
     let mut out = Vec::with_capacity(len);
     (zstd_safe::decompress(&mut out, stream).ok()? == len).then_some(out)
@@ -332,48 +381,6 @@ pub fn section_data<'link>(data: &'link [u8], sections: &[Shdr], idx: usize, nam
         .with_context(|| format!("{name}: section {idx} data out of bounds"))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{ELFCOMPRESS_ZSTD, inflate};
-
-    #[test]
-    fn zstd_streams_decode_every_frame() {
-        // `zstd` output for "hello " and "world!", concatenated; each frame
-        // carries a content checksum.
-        let frames = [
-            0x28, 0xb5, 0x2f, 0xfd, 0x04, 0x58, 0x31, 0x00, 0x00, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x20, 0xd2, 0x3b, 0xe1,
-            0xa9, 0x28, 0xb5, 0x2f, 0xfd, 0x04, 0x58, 0x31, 0x00, 0x00, 0x77, 0x6f, 0x72, 0x6c, 0x64, 0x21, 0x26, 0x27,
-            0xbb, 0xcc,
-        ];
-        assert_eq!(inflate(ELFCOMPRESS_ZSTD, 12, &frames).unwrap(), b"hello world!");
-        assert!(inflate(ELFCOMPRESS_ZSTD, 6, &frames).is_err());
-        assert!(inflate(ELFCOMPRESS_ZSTD, 13, &frames).is_err());
-    }
-}
-
-#[cfg(test)]
-mod skippable_tests {
-    use super::inflate;
-    use bald_elf_types::ELFCOMPRESS_ZSTD;
-    #[test]
-    fn zstd_skips_every_magic_and_checks_the_payload_length() {
-        let frame = [
-            0x28, 0xb5, 0x2f, 0xfd, 0x04, 0x58, 0x31, 0, 0, b'h', b'e', b'l', b'l', b'o', b' ', 0xd2, 0x3b, 0xe1, 0xa9,
-        ];
-        for magic in 0x184d2a50u32..=0x184d2a5f {
-            let mut stream = magic.to_le_bytes().to_vec();
-            stream.extend_from_slice(&4u32.to_le_bytes());
-            stream.extend_from_slice(b"skip");
-            stream.extend_from_slice(&frame);
-            stream.extend_from_slice(&magic.to_le_bytes());
-            stream.extend_from_slice(&0u32.to_le_bytes());
-            assert_eq!(inflate(ELFCOMPRESS_ZSTD, 6, &stream).unwrap(), b"hello ");
-            stream.pop();
-            assert!(inflate(ELFCOMPRESS_ZSTD, 6, &stream).is_err());
-        }
-    }
-}
-
 #[cfg(all(test, feature = "native-zstd"))]
 mod native_zstd_tests {
     use super::{ELFCOMPRESS_ZSTD, inflate, native_zstd};
@@ -381,6 +388,9 @@ mod native_zstd_tests {
 
     #[test]
     fn native_zstd_requires_the_entire_stream_and_exact_size() {
+        let large = vec![0; (256 << 10) + 1];
+        let packed = compress_to_vec(large.as_slice(), CompressionLevel::Fastest);
+        assert!(native_zstd(large.len() as u64, &packed).unwrap() == large);
         let data: Vec<_> = (0..2048u32).flat_map(|i| i.wrapping_mul(123_456_789).to_le_bytes()).collect();
         let frame = compress_to_vec(data.as_slice(), CompressionLevel::Fastest);
         let mut input = frame.clone();

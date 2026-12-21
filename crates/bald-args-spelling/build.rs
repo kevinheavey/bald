@@ -19,7 +19,7 @@ fn main() {
     let options = std::fs::read_to_string(option_file).unwrap();
     let mut exact = BTreeSet::new();
     let mut required = BTreeSet::new();
-    let single_patterns = single.iter().map(|name| format!("{name:?}")).collect::<Vec<_>>().join(" | ");
+    let single_options = by_length("parsed_single_option", &single);
     let parsed = by_length("parsed_long_option", &names);
     // Integer slices into one blob avoid hundreds of PIE loader relocations.
     let mut option_names = String::new();
@@ -65,7 +65,7 @@ fn main() {
     )
     .unwrap();
     std::fs::write(output.join("driver_options.rs"),
-        format!("fn parsed_single_option(name: &str) -> bool {{ matches!(name, {single_patterns}) }}\nconst GNU_LONG_OPTIONS: &[(u16, u8, u16)] = &[{options}];\nconst GNU_OPTION_NAMES: &str = {option_names:?};\n")).unwrap();
+        format!("{single_options}\nconst GNU_LONG_OPTIONS: &[(u16, u8, u16)] = &[{options}];\nconst GNU_OPTION_NAMES: &str = {option_names:?};\n")).unwrap();
 }
 
 // Every lookup compares only names of the right byte length. Keep

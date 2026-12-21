@@ -1,4 +1,4 @@
-import CliSortedExact
+import CliPePrefix
 
 /-! Exact GNU PE spellings have a zero or one word arity. For misses,
 only the MinGW GNU dialect can try an abbreviation, and only when the
@@ -24,16 +24,14 @@ def successor (k : Str) : Option Row :=
 def mayExpand (k : Str) : Bool :=
   (successor k).any fun r => (bytes k).isPrefixOf (label PE_NAMES r)
 
-variable {σ : Type} [Tables σ]
-
-def peWidth (d : Driver) (w : Str) (next : Option Str) : Option Std.Usize :=
+def peWidth (d : Driver) (w : Str) : Option Std.Usize :=
   match peExact (longName w) with
   | some n => some n
   | none =>
-    if mingw d && mayExpand (longName w) then Tables.abbreviated w next else none
+    if mingw d && mayExpand (longName w) then peAlias w else none
 
-theorem peOperands (d : Driver) (w : Str) (next : Option Str) :
-    scan.pe_operands d w next = ok (peWidth d w next) := by
+theorem peOperands (d : Driver) (w : Str) :
+    scan.pe_operands d w = ok (peWidth d w) := by
   rw [scan.pe_operands, key, bind_ok, find peGood, result, peWidth, peExact]
   cases lookup PE_NAMES PE_OPTIONS (longName w) with
   | some bit =>
@@ -54,7 +52,15 @@ theorem peOperands (d : Driver) (w : Str) (next : Option Str) :
       | some row =>
         have mem : row ∈ PE_OPTIONS.val := List.mem_of_getElem? atRow
         obtain ⟨v, readName, eq⟩ := read PE_NAMES row (rowOk peGood mem)
-        simp [core.option.Try.branch, readName, starts, eq, scan.pe_abbreviation]
-        split <;> rfl
+        have entry : scan.pe_long_options = ok peStart := by
+          simp [scan.pe_long_options, core.slice.Slice.iter, core.iter.traits.iterator.Iterator.map.default, peStart]
+        simp only [core.option.Try.branch, bind_ok, readName, starts, eq, entry, expanded, peAlias, Option.any, Bool.true_and]
+        cases pref : (bytes (longName w)).isPrefixOf (label PE_NAMES row) with
+        | false => rfl
+        | true =>
+          rcases peSelection w with _ | ⟨full,n⟩
+          · simp [core.option.FromResidual.from_residual]
+          · simp only [↓reduceIte, bind_ok, peLookup, Aeneas.Std.lift]
+            cases eq : peExact full <;> simp [eq, core.option.Option.unwrap_or]
 
 end CliWidths

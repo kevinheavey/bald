@@ -3,7 +3,7 @@ import CliCommonRefines
 
 /-! The production operand-count function, from the first byte of the
 option to the number of separate argv entries to skip. Lookahead only
-affects the numeric options and PE abbreviation handling. The iterator
+affects the numeric options. The iterator
 will truncate the requested count at the end of the argument slice. -/
 open Aeneas Aeneas.Std Result CliText CliNumeric
 open bald_args_spelling.scan CliCommon.Extracted
@@ -38,8 +38,8 @@ def optional : Driver → Bool
 
 variable {σ : Type} [Tables σ]
 
-def afterCommon (d : Driver) (w : Str) (next : Option Str) : Std.Usize :=
-  let rest := fallback d w next
+def afterCommon (d : Driver) (w : Str) : Std.Usize :=
+  let rest := fallback d w
   match d with
   | .Macho | .Native => if w = toStr "-source_version" then 1#usize else rest
   | .Elf => if w = toStr "--section-ordering-file" then 1#usize else rest
@@ -52,7 +52,7 @@ def arity (d : Driver) (w : Str) (next : Option Str) : Std.Usize :=
     | none =>
       match lookup w (catalogue (optional d)) with
       | some tag => shared tag next
-      | none => afterCommon d w next
+      | none => afterCommon d w
   else 0#usize
 
 private theorem dash (w : Str) :

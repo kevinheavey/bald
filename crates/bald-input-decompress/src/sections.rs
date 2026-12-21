@@ -136,12 +136,9 @@ pub fn parse_for_link<'link>(
                 // Stripped data is needed only for diagnostics. Large single
                 // streams in retained debug can run beside layout, which must
                 // validate them even when a script discards their sections.
-                // Keep possible sync-flushed parallel streams on decode_eager.
                 let pending = overlap
-                    && stream.ch_type == bald_elf_types::ELFCOMPRESS_ZLIB
-                    && !stream.bytes.starts_with(b"\x78\x01")
+                    && stream.can_overlap_layout()
                     && (8 << 20..=512 << 20).contains(&stream.size)
-                    && stream.size <= (stream.bytes.len() as u64).saturating_mul(8)
                     && header.sh_flags & SHF_COMPRESSED != 0
                     && tail.starts_with(b".debug_");
                 let contents = if (defer_debug || pending)
