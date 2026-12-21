@@ -376,3 +376,15 @@ fn partial_export_names_yield_to_the_global_body() {
     let out = t.link(&[&partial], &[], BALD);
     assert_eq!(execute(&out, "e.ex_f(1)"), json!(2));
 }
+
+#[test]
+fn partial_links_without_data_match_lld() {
+    // wasm-ld writes no segment-info subsection when there are no data
+    // segments; an empty one makes the output differ. Each linker gets its
+    // own directory, since the name section holds the output's file name.
+    let source = "int f(int x){return x+1;} int g(int x){return f(x)*2;}";
+    let (Some(b), Some(l)) = (W::new(), W::new()) else { return };
+    let bald = b.partial(&[b.cc("no_data", source)], &[], BALD);
+    let lld = l.partial(&[l.cc("no_data", source)], &[], LLD);
+    assert_eq!(std::fs::read(bald).unwrap(), std::fs::read(lld).unwrap());
+}

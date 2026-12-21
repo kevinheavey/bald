@@ -439,15 +439,18 @@ pub fn emit(
     let custom_ids: HashMap<_, _> = custom_bases.into_iter().map(|(key, (slot, _))| (key, slot_ids[slot])).collect();
     let mut linking = vec![];
     uint(&mut linking, 2);
-    p.clear();
-    uint(&mut p, data_layout.groups.len() as u32);
-    for group in &data_layout.groups {
-        name(&mut p, &group.name);
-        uint(&mut p, group.align);
-        uint(&mut p, group.flags);
+    // Like wasm-ld, write segment info only when there are segments.
+    if !data_layout.groups.is_empty() {
+        p.clear();
+        uint(&mut p, data_layout.groups.len() as u32);
+        for group in &data_layout.groups {
+            name(&mut p, &group.name);
+            uint(&mut p, group.align);
+            uint(&mut p, group.flags);
+        }
+        linking.push(5);
+        blob(&mut linking, &p);
     }
-    linking.push(5);
-    blob(&mut linking, &p);
     let mut ctors = vec![];
     for &(oi, object) in live {
         for &(priority, si) in &object.constructors {
