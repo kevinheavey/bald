@@ -173,6 +173,15 @@ mod tests {
         )
     }
 
+    /// Nesting is bounded, as libxml2 bounds it, rather than recursing until
+    /// the stack overflows.
+    #[test]
+    fn deep_nesting_is_refused_without_overflowing_the_stack() {
+        let nested = |depth| format!("{}{}", "<a>".repeat(depth), "</a>".repeat(depth));
+        assert!(merged(&[&assembly(&nested(200))]).is_some());
+        assert!(merged(&[&assembly(&nested(100_000))]).is_none());
+    }
+
     /// ripgrep's: two `application`s and prefixed elements, with comments.
     #[test]
     fn prefixed_applications_merge_into_one_window_settings() {
