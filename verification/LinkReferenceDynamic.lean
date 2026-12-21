@@ -211,4 +211,11 @@ def link (j : Job) : Except String ByteArray := do
   let _ ← audit j b
   return b
 
+open Relr.Dynamic in
+theorem rootInScope {src libs} (g : Lazy.Group src libs policy []) : g.main ∈ g.objects := by
+  have h := (discover_sound g.discovery).rootFirst
+  refine List.mem_flatMap.mpr ⟨g.main.node.soname,?_,?_⟩
+  · exact List.mem_of_mem_head? h
+  · exact List.mem_filter.mpr ⟨List.mem_cons_self,by simp⟩
+
 end LinkReference.Dynamic

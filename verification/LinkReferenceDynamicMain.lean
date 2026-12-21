@@ -1,7 +1,7 @@
 import LinkReferenceDynamicSelection
 import LinkDeltaDynamicIO
 import LinkReferenceDynamicData
-import LinkReferenceDynamicExit
+import LinkReferenceDynamicChainRun
 import LinkReferenceDynamicComparePointers
 import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
@@ -229,7 +229,7 @@ def main (args : List String) : IO Unit := do
     let _ ← IO.ofExcept (Compare.Scope.compare j (← IO.FS.readBinFile path) alternatives)
     pure ()
   | "--compare-exit" =>
-    let _ ← IO.ofExcept (Compare.Exit.compare j (← IO.FS.readBinFile path) alternatives status)
+    let _ ← IO.ofExcept (Compare.Chain.compare j (← IO.FS.readBinFile path) alternatives status)
     pure ()
   | "--compare-code" =>
     let _ ← IO.ofExcept (Compare.Code.compare j (← IO.FS.readBinFile path) alternatives)

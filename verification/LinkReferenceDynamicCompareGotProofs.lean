@@ -8,17 +8,18 @@ variable {j : Job} {b : ByteArray} {g : Group j b} {op : Operand} {v : Nat}
 
 /-- In a lazy stub the word might still point back into the resolver.
 In a GOT load (including a short stub), the word itself is the value. -/
-def Binding.read (g : Group j b) (history : List Request) (e : Binding) : Option Nat :=
-  let st := g.after g.main history
+def Binding.readAt (g : Group j b) (o : Dso) (history : List Request) (e : Binding) : Option Nat :=
+  let st := g.after o history
   if e.jump then
-    (Lazy.invoke policy (scopeOf g.objects) g.main st e.request).1
+    (Lazy.invoke policy (scopeOf g.objects) o st e.request).1
   else some (peek 8 st.mem e.site)
 
-theorem readAfter {e : Binding} (mem : e.request ∈ g.main.rs)
+theorem readObjectAfter {o : Dso} {e : Binding} (inside : o ∈ g.objects)
+    (mem : e.request ∈ o.rs)
     (win : resolve (scopeOf g.objects) e.sym = some v) (history : List Request) :
-    e.read g history = some (v % 2^64) := by
-  have valid := ((Lazy.group_sound g).2.2 g.main (rootInScope g)).2.2.2.2 history
-  unfold Binding.read
+    e.readAt g o history = some (v % 2^64) := by
+  have valid := ((Lazy.group_sound g).2.2 o inside).2.2.2.2 history
+  unfold Binding.readAt
   dsimp only
   split
   · rename_i yes
@@ -34,6 +35,14 @@ theorem readAfter {e : Binding} (mem : e.request ∈ g.main.rs)
     rw [win] at eq
     cases eq
     exact congrArg some word
+
+def Binding.read (g : Group j b) (history : List Request) (e : Binding) : Option Nat :=
+  e.readAt g g.main history
+
+theorem readAfter {e : Binding} (mem : e.request ∈ g.main.rs)
+    (win : resolve (scopeOf g.objects) e.sym = some v) (history : List Request) :
+    e.read g history = some (v % 2^64) :=
+  readObjectAfter (rootInScope g) mem win history
 
 def Reaches (g : Group j b) (op : Operand) (v : Nat) :=
   ∃ base e, Binding.request e ∈ g.main.rs ∧ ∀ history,

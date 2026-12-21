@@ -103,12 +103,6 @@ theorem untouched (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
     · simp [List.getD,hx]
     exact away
 
-theorem rootInScope {src libs} (g : Lazy.Group src libs policy []) : g.main ∈ g.objects := by
-  have h := (discover_sound g.discovery).rootFirst
-  refine List.mem_flatMap.mpr ⟨g.main.node.soname,?_,?_⟩
-  · exact List.mem_of_mem_head? h
-  · exact List.mem_filter.mpr ⟨List.mem_cons_self,by simp⟩
-
 theorem inScope (c : Certificate j b) : c.obj ∈ c.group.objects := rootInScope c.group
 
 theorem absoluteRequest {o : Dso} {m : Map} {extra : List (Option Request)}

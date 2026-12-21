@@ -781,21 +781,43 @@ providers in the same order and exit with status 42.
 python3 verification/link_dynamic_exit.py "$ref" --bald target/debug/bald-elf
 ```
 
-The [checker](../verification/LinkReferenceDynamicExit.lean) starts at
-each ELF entry with unknown registers. It uses the [x86-64 model](../verification/DynMachine.lean)
-for integer operations and branches. Imported calls use the checked
-PLT or GOT operand, pass up to six integer arguments and retain only
-the return value in RAX. The [execution theorem](../verification/LinkReferenceDynamicExitProofs.lean)
-connects every call to its target bytes under arbitrary binding
-histories. Both runs have the same nonempty call trace and the
-requested low byte of the Linux exit or exit_group argument.
+The [execution checker](../verification/LinkReferenceDynamicChainRun.lean)
+starts at each ELF entry with unknown registers. Each layout uses its
+own instructions and call displacements. The [decoder](../verification/LinkReferenceDynamicChain.lean)
+follows the root's input operands and the nested callees' PLT and GOT
+instructions to the winning definitions. A near PLT branch must reach a
+checked stub, including its cold resolver path for a JUMP_SLOT. Each
+callee needs a public, sized function in executable, non-writable storage.
 
-This model assumes the loader hands control to the entry. It rejects
-startup hooks, data memory accesses, nested calls, unknown inputs,
-other syscalls and unsupported instructions. The checker allows up
-to 1024 caller steps and gives each leaf the remaining caller budget.
-The [native tests](../verification/link_dynamic_exit.py) independently
-run the images with lazy, eager and uncached binding.
+The [interpreter](../verification/LinkReferenceDynamicChainStep.lean)
+uses the [x86-64 model](../verification/DynMachine.lean) for integer
+operations and branches. Calls pass up to six integer or object pointer
+arguments and return a scalar in RAX. It supports nested and tail calls,
+private stack alignment space and 32- and 64-bit reads through GOT
+pointers to sized objects. Reads must stay inside mapped storage and
+avoid all dynamic relocation fields. The model assumes the loader hands
+control to the entry. It rejects startup hooks, writes, unknown operands,
+other syscalls, unsupported instructions and runs exceeding 1024 steps
+across the whole group.
+
+The [proof](../verification/LinkReferenceDynamicChainProofs.lean)
+replaces each instruction fetch, dispatch, GOT word and scalar read by
+the actual loaded observation after arbitrary binding histories. The
+two executions have the same nonempty call trace, including selected
+owners and versions, object fields and values read, full integer returns
+and the requested low byte of the Linux exit or exit_group argument.
+Use `--compare-code` for literal equality of the entire selected functions.
+
+The [leaf](../verification/link_dynamic_exit.py) and
+[nested](../verification/link_dynamic_chain.py) replays run all four
+linkers under lazy, eager and uncached binding. Changing the inner
+function from 42 to 43 preserves scope agreement and fails execution
+agreement. Returning 298 instead preserves even the process exit status.
+Reading a different field with the same value also fails.
+
+```sh
+python3 verification/link_dynamic_chain.py "$ref" --bald target/debug/bald-elf
+```
 
 ### Transitive symbol bindings
 
