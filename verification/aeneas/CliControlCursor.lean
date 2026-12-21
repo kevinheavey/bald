@@ -54,6 +54,21 @@ theorem cursor (it : Groups) (reads : it.next = advance) (word : String → Str)
 def keep (key : Str → Bool) (g : Str × Slice Str) :=
   if key g.1 then some g.1 else none
 
+/-- Record the input trace as well as the visible words. Rust can consume
+the adapter through either its next method or its specialized fold. -/
+def Filtered {F : Type} (it : Groups)
+    (fn : core.ops.function.FnMut F (Str × Slice Str) (Option Str))
+    (fm : core.iter.adapters.filter_map.FilterMap scan.Options F) (ws : List Str) : Prop :=
+  ∃ gs select, it.Yields fm.inner gs ∧
+    (∀ g ∈ gs, fn.call_mut fm.f g = ok (select g, fm.f)) ∧ gs.filterMap select = ws
+
+theorem Filtered.yields {F : Type} {it : Groups}
+    {fn : core.ops.function.FnMut F (Str × Slice Str) (Option Str)}
+    {fm : core.iter.adapters.filter_map.FilterMap scan.Options F} {ws : List Str}
+    (h : Filtered it fn fm ws) : (IteratorFilterMap it fn).Yields fm ws := by
+  obtain ⟨gs, select, trace, call, rfl⟩ := h
+  exact trace.filterMap fn fm.f select call
+
 theorem filtered {F : Type} (it : Groups) (reads : it.next = advance)
     (fn : core.ops.function.FnMut F (Str × Slice Str) (Option Str)) (f : F)
     (key : Str → Bool)
@@ -61,7 +76,7 @@ theorem filtered {F : Type} (it : Groups) (reads : it.next = advance)
     (width : CliGroups.Arity) (ws : List String) (s : scan.Options)
     (counts : Counts word ws s.driver width) (args : s.args.val.drop s.at.val = ws.map word)
     (test : ∀ g : Str × Slice Str, g.1 ∈ ws.map word → fn.call_mut f g = ok (keep key g, f)) :
-    (IteratorFilterMap it fn).Yields ⟨s, f⟩ ((heads width (key ∘ word) ws).map word) := by
+    Filtered it fn ⟨s, f⟩ ((heads width (key ∘ word) ws).map word) := by
   obtain ⟨gs, trace, names⟩ := cursor it reads word sep width ws s counts args
   have run : ∀ g ∈ gs, fn.call_mut f g = ok (keep key g, f) := by
     intro g h
@@ -72,13 +87,13 @@ theorem filtered {F : Type} (it : Groups) (reads : it.next = advance)
     refine List.mem_map.mpr ⟨w.head, ?_, eq⟩
     rw [← CliGroups.partition width ws]
     exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨w, present, by simp⟩)
-  have result := Iterator.Yields.filterMap fn f (keep key) trace run
+  refine ⟨gs, keep key, trace, run, ?_⟩
   have identity : gs.filterMap (keep key) = (gs.map Prod.fst).filter key := by
-    clear trace names result run
+    clear trace names run
     induction gs with
     | nil => rfl
     | cons g gs ih => cases h : key g.1 <;> simp [keep, h, ih]
-  rw [identity, names] at result
-  simpa only [heads, List.map_map, List.filter_map, Function.comp_def] using result
+  rw [identity, names]
+  simp only [heads, List.map_map, List.filter_map, Function.comp_def]
 
 end CliControl

@@ -910,8 +910,15 @@ cli() {
         CliElfTable CliMachoTable CliCoffTable CliMingwTable CliGnuTable
         CliShipped CliShippedRun
         CliControlHeads CliControlCursor CliControlCut CliControlRun CliControlShipped
+        CliControlFold CliWarningNames CliWarningScan CliWarningRun
         CliAnswerScan CliAnswerHelp CliAnswerLimit CliAnswerPlan CliAudit)
+    # The Rust adapter overrides fold. Extract its field projection and
+    # callback along with the caller, and reuse the shipped validation proof.
     frontend --include bald_driver_option_bounds \
+        --start-from crate::scan::warning_controls --opaque crate::validate \
+        --include 'core::iter::adapters::filter_map::*::fold' \
+        --include 'core::iter::adapters::filter_map::filter_map_fold' \
+        --include 'core::iter::adapters::filter_map::FilterMap' \
         --start-from crate::scan::wasm_selected --start-from crate::scan::controls --include bald_args_spelling::program::Flavor \
         --include bald_args_spelling::wasm::separate_value \
         --opaque crate::scan::operand_count --include bald_args_spelling::program::macho_option \
@@ -1145,6 +1152,11 @@ class scan.Arity (model : outParam Type) where\n  count : Driver → Str → Opt
     sed -i '
         /^axiom scan\.visible_override /c\
 class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver → Slice Str → Bool → Result (Option Str)\nvariable {σ : Type} [scan.Emulation σ]\ndef scan.visible_override : ProgramDriver → Slice Str → Bool → Result (Option Str) := scan.Emulation.resolve
+' CliScan.lean
+    grep -Fxq 'axiom validate : Driver → Str → Result (Option Matched)' CliScan.lean
+    sed -i '
+        /^axiom validate /c\
+class Validation (model : outParam Type) where\n  check : Driver → Str → Result (Option Matched)\nvariable {υ : Type} [Validation υ]\ndef validate : Driver → Str → Result (Option Matched) := Validation.check
 ' CliScan.lean
     # The full check already compiled IteratorStream in octets.
     if [[ ! -f IteratorStream.olean ]]; then

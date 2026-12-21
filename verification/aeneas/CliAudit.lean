@@ -20,6 +20,7 @@ import CliClusterQueue
 import CliGuardSearch
 import CliShippedRun
 import CliControlShipped
+import CliWarningRun
 import CliAnswerPlan
 import CliSeparatorRoute
 import CliPrefixRun
@@ -86,6 +87,10 @@ run_cmd do
       ``CliControl.truncate, ``CliControl.first, ``CliControl.cursor, ``CliControl.filtered,
       ``CliControl.endpoint, ``CliControl.trimmed, ``CliControl.beginScan,
       ``CliControl.full, ``CliShipped.controls,
+      ``CliControl.Filtered.yields, ``CliControl.Filtered.fold,
+      ``CliControl.Filtered.foldLast, ``CliControl.Filtered.last,
+      ``CliWarnings.eqDriver, ``CliWarnings.readFatal, ``CliWarnings.readQuiet, ``CliWarnings.readWanted,
+      ``CliWarnings.applyOne, ``CliWarnings.scanAll, ``CliWarnings.accumulated, ``CliWarnings.run,
       ``CliAnswer.same, ``CliAnswer.scanVisible, ``CliAnswer.firstHelp, ``CliAnswer.recover,
       ``CliAnswer.candidate, ``CliAnswer.checkLimit, ``CliAnswer.lastLimit,
       ``CliAnswer.plan, ``CliAnswer.rejected, ``CliAnswer.spelling,

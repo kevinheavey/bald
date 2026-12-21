@@ -58,6 +58,30 @@ def link(command, work, bits, coff, obj, flags):
     return result.returncode, lines, read_config(image, bits) if image.exists() else None
 
 
+def check_warning_controls(commands, work, bits, coff, obj, size):
+    # A short load configuration raises one warning. Its promotion also
+    # decides whether the image with the original configuration survives.
+    message = "'_load_config_used' structure too small to include DependentLoadFlags"
+    if coff:
+        request = "/dependentloadflag:2048"
+        toggles = [("/WX", "/WX:NO"), ("-Wx", "-wx:No"), ("/?wX", "/?Wx:nO"), ("-?wx", "-?WX:no")]
+    else:
+        request = "--dependent-load-flag=2048"
+        toggles = [("--fatal-warnings", "--no-fatal-warnings"), ("-fatal-warnings", "-no-fatal-warnings")]
+    checks = 0
+    for enable, disable in toggles:
+        for first, last, fatal in [(enable, disable, False), (disable, enable, True)]:
+            flags = [first, request, last]
+            expected = ((1, ("error: " + message,), None) if fatal else
+                        (0, ("warning: " + message,), (size, 0x91, 0x4000, 0x72)))
+            for command in commands:
+                actual = link(command, work, bits, coff, obj, flags)
+                if actual != expected:
+                    raise ValueError((command, bits, flags, actual, expected))
+                checks += 1
+    return checks
+
+
 def dependent_load_survey(bald, work):
     inventory = Path(__file__).resolve().parents[1] / "crates/bald-driver-options/tests/data"
     mingw_forms = {tuple(row.split()[1:]) for row in (inventory / "mingw-option-effects.txt").read_text().splitlines()
@@ -104,6 +128,8 @@ def dependent_load_survey(bald, work):
                         if actual != expected:
                             raise ValueError((command, bits, size, flags, actual, expected))
                         checks += 1
+                if size == end - 1:
+                    checks += check_warning_controls([reference, *commands], work, bits, coff, obj, size)
                 if coff and size in (None, end - 1):
                     for clear in (False, True):
                         flags = ["/wx", "/dependentloadflag:2048"]

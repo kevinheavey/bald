@@ -1,4 +1,5 @@
 import CliAnswerScan
+import CliControlFold
 import CliLimitSetting
 
 /-! Only the last visible error-limit key counts. A valid number clears
@@ -58,6 +59,6 @@ theorem lastLimit (driver : Driver) (ws : List String) (fits : ws.length ≤ Std
     rw [CliLimit.parse _ (edges x)]
     by_cases h : CliLimit.matchesKey (bytes (word x)) <;> simp [isLimit, h, core.option.Option.is_some]
   obtain ⟨it, beginScan, trace⟩ := scanVisible limitDriver limitTest driver () ws fits driver isLimit bound rfl test
-  exact ⟨it, beginScan, trace.last⟩
+  exact ⟨it, beginScan, trace.last.trans trace.foldLast⟩
 
 end CliAnswer
