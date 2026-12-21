@@ -54,7 +54,7 @@ struct SymbolRow<'a> {
 }
 
 pub fn render(
-    par: Option<&bald_par::Par>,
+    (par, mut parts): crate::Destination<'_>,
     out: &mut Vec<u8>,
     files: &[FileRef],
     resolution: &Resolution,
@@ -105,7 +105,9 @@ pub fn render(
     }
     let extras = extra_symbols::<true>(files, resolution, layout);
     let thunks = thunks(layout);
-    out.reserve(128 * (rows.len() + symbols.len() + layout.order.len() + 1));
+    if parts.is_none() || par.is_none() {
+        out.reserve(128 * (rows.len() + symbols.len() + layout.order.len() + 1));
+    }
     let _ = writeln!(out, "{:>width$} {:>width$} {:>8} {:>5} Out     In      Symbol", "VMA", "LMA", "Size", "Align");
     let mut row_index = 0;
     for (position, &section) in layout.order.iter().enumerate() {
@@ -124,7 +126,7 @@ pub fn render(
         }
         let end = row_index + rows[row_index..].partition_point(|row| row.position == position);
         if end != row_index {
-            crate::append_rows(par, out, &rows[row_index..end], |out, offset, chunk| {
+            crate::append_rows((par, parts.as_deref_mut()), out, &rows[row_index..end], |out, offset, chunk| {
                 let first = row_index + offset;
                 let mut symbol_index = symbols.partition_point(|symbol| symbol.row < first);
                 for (row_index, row) in (first..).zip(chunk) {

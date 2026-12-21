@@ -2538,6 +2538,56 @@ In two no-fork diagnostic runs per version, mean peak RSS fell by
 rustc-driver. CPU time fell by 7% on Zed and changed by less
 than 2% on the other two.
 
+### Keeping parallel map batches until the write
+
+A parallel map had all its rows formatted in order, then one worker
+copied every batch into a contiguous vector. Keep those buffers and
+the serial pieces between them in order. Append the cross reference
+by borrowing it. The public single-buffer rendering and dispatch paths
+are still available. A failed file write still stops before stdout.
+
+For the ext4 staging path, split the byte stream into 128 MiB windows
+independent of fragment boundaries. Look up the first piece per worker
+by cumulative offset and copy the requested range across subsequent
+pieces. This keeps at most eight writers per window even with thousands
+of short pieces. Sequential destinations walk the same list. This
+also affects the separate debug file writer.
+
+Compared with the preceding cross reference change on this Ryzen,
+four order-balanced pairs except two each for Chrome and Zed. The
+program and map bytes matched for every timed link.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 233 | 435 → 238 | −45.2% | −43.6% |
+| rustc-driver, GNU | 212 | 529 → 305 | −42.5% | −42.2% |
+| Mold | 68 | 304 → 253 | −16.7% | −15.8% |
+| Mold with `--cref` | 112 | 415 → 370 | −8.9% | −8.7% |
+| Mold, GNU | 59 | 333 → 269 | −19.4% | −18.4% |
+| Blender release | 152 | 447 → 357 | −20.3% | −19.9% |
+| Zed | 1837 | 3743 → 2141 | −42.8% | −41.7% |
+| Zed, GNU | 1714 | 5005 → 3476 | −30.5% | −29.6% |
+| Chrome release x86-64 | 732 | 2563 → 2073 | −19.1% | −19.4% |
+| kernel, partial, GNU | 13 | 588 → 588 | −0.1% | −0.1% |
+
+Both clocks cleared the 1% threshold after Holm correction for both
+rustc-driver and both plain Mold maps and for Blender. Treat the other
+rows as descriptive. In the separate two-order `--no-fork --stats`
+runs for LLD maps, peak RSS fell by 235 MiB on rustc-driver and
+1,079 MiB on Zed. CPU time fell by 7% and 4% respectively. The 13 MiB
+partial-link map did not change detectably.
+
+Forced allocation failures and a failed second mmap after a complete
+128 MiB window reproduced the original map and debug file bytes with
+sequential writes. Also compared tmpfs, single-thread links, both ELF
+drivers and map sinks, duplicate symbols and cross references.
+
+Two-order separate debug file controls with the same diagnostics
+showed little change in elapsed time for Mold (424 → 425 ms),
+Zed (1,547 → 1,550 ms), the final kernel (1,222 → 1,219 ms)
+or partial kernel (990 → 1,013 ms). Using full windows can raise
+peak RSS, by 106 MiB in that final kernel control.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

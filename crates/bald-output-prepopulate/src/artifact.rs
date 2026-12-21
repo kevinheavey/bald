@@ -36,23 +36,40 @@ fn write_mapped(par: &bald_par::Par, file: &std::fs::File, parts: &[&[u8]]) -> O
     }
     fallocate(file, FallocateFlags::empty(), 0, len.try_into().ok()?).ok()?;
     // Map one window at a time to bound the resident set on multi-GiB files.
-    let mut offset = 0;
-    for &bytes in parts {
-        for part in bytes.chunks(128 << 20) {
-            // SAFETY: fresh transaction-owned regular file with space reserved for
-            // the whole image. Each worker receives disjoint output bytes.
-            let mut map = unsafe { memmap2::MmapOptions::new().offset(offset).len(part.len()).map_mut(file) }.ok()?;
-            // More simultaneous writers add contention on ext4 page faults.
-            let tile = part.len().div_ceil(8).next_multiple_of(64 << 10).max(512 << 10);
-            if part.len() > tile {
-                par.chunks_mut(&mut map, tile)
-                    .zip(par.chunks(part, tile))
-                    .for_each(|(dest, src)| dest.copy_from_slice(src));
-            } else {
-                map.copy_from_slice(part);
+    let mut pos = 0;
+    let starts: Vec<_> = parts
+        .iter()
+        .map(|part| {
+            let start = pos;
+            pos += part.len();
+            start
+        })
+        .collect();
+    const WINDOW: usize = 128 << 20;
+    for offset in (0..len).step_by(WINDOW) {
+        let count = (len - offset).min(WINDOW);
+        // SAFETY: fresh transaction-owned regular file with space reserved for
+        // the whole image. Each worker receives disjoint output bytes.
+        let mut map = unsafe { memmap2::MmapOptions::new().offset(offset as u64).len(count).map_mut(file) }.ok()?;
+        // Schedule by byte range even when the pieces are small or uneven.
+        // At most eight writers can fault concurrently on the output.
+        let tile = count.div_ceil(8).next_multiple_of(64 << 10).max(512 << 10);
+        par.chunks_mut(&mut map, tile).enumerate().for_each(|(i, mut dest)| {
+            let from = offset + i * tile;
+            let index = starts.partition_point(|&start| start <= from) - 1;
+            let mut skip = from - starts[index];
+            for part in &parts[index..] {
+                let src = &part[skip..];
+                let (head, rest) = dest.split_at_mut(dest.len().min(src.len()));
+                head.copy_from_slice(&src[..head.len()]);
+                if rest.is_empty() {
+                    return;
+                }
+                dest = rest;
+                skip = 0;
             }
-            offset += part.len() as u64;
-        }
+            unreachable!("window is inside the total length of all pieces");
+        });
     }
     Some(())
 }
@@ -69,6 +86,24 @@ fn writing_unaligned_pieces_preserves_the_complete_artifact_until_publish() {
         write(par, &path, &parts, &transaction).unwrap();
         transaction.rollback().unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"old");
+        let transaction = OutputTransaction::default();
+        write(par, &path, &parts, &transaction).unwrap();
+        transaction.publish(par).unwrap();
+        assert!(std::fs::read(path).unwrap() == parts.concat());
+    });
+}
+
+#[test]
+fn writing_fragments_across_tiles_preserves_empty_unaligned_and_repeated_parts() {
+    bald_test_support_par::par(|par| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("link.map");
+        let body: Vec<u8> = (0..(16 << 20) + 77).map(|i| (i ^ (i >> 11)) as u8).collect();
+        let mut parts: Vec<&[u8]> = vec![b"", b"head", b""];
+        for chunk in body.chunks(13_827) {
+            parts.extend([chunk, b"", b"\n"]);
+        }
+        parts.extend([&body[..100_003], b"", b"last", b""]);
         let transaction = OutputTransaction::default();
         write(par, &path, &parts, &transaction).unwrap();
         transaction.publish(par).unwrap();

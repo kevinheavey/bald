@@ -5,7 +5,7 @@ use bald_resolve_types::{Definition, Resolution};
 use std::io::Write;
 
 pub fn render(
-    par: Option<&bald_par::Par>,
+    (par, mut parts): crate::Destination<'_>,
     out: &mut Vec<u8>,
     files: &[FileRef],
     resolution: &Resolution,
@@ -104,7 +104,7 @@ pub fn render(
                 );
             }
         };
-        crate::append_rows(par, out, &inputs[id.index()], |out, _, chunk| {
+        crate::append_rows((par, parts.as_deref_mut()), out, &inputs[id.index()], |out, _, chunk| {
             let Some(&first) = chunk.first() else { return };
             let mut remaining = &placed[placed.partition_point(|entry| entry.0 < Some(first))..];
             for &input in chunk {
