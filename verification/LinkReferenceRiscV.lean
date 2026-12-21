@@ -1,5 +1,5 @@
 import LinkReferenceRiscVIsa
-import LinkReferenceRiscVRelax
+import LinkReferenceRiscVOptimize
 import LinkReferenceRiscVData
 
 /-! RV64 ELF64 relocation and relaxation. Widen out-of-range choices,
@@ -82,22 +82,28 @@ def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := 
 /-- Only optional instruction edits enter the decreasing measure.
 ALIGN is recomputed from the original file at each placement, and its
 padding can grow or shrink in either direction. -/
-def settle (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf Job := do
+def solve (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf Solution := do
   match ← scanPadding j rs choices with
   | .blocked r reason =>
     let retry := recoverPadding r choices
     if _less : saving retry < saving choices then
-      return ← settle align j rs retry
+      return ← solve align j rs retry
     throw reason
   | .ready edits =>
     let placed ← resize edits j
     let next := choices.filterMap (widen j placed edits)
     if _less : saving next < saving choices then
-      return ← settle align j rs next
+      return ← solve align j rs next
     let moved := rs.map (moveFixup j edits)
-    materialize placed moved (fun r => encode align placed moved r)
+    let out ← materialize placed moved (fun r => encode align placed moved r)
+    need (target (layout out) out.start % align == 0) "unaligned entry point"
+    need (decide (Supported out)) "invalid executable entry or load limit"
+    return ⟨choices,edits,out⟩
 termination_by saving choices
 decreasing_by all_goals exact _less
+
+def settle (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf Job := do
+  return (← optimizeFrom (solve align j rs) choices).output
 
 /-- ELF64 permits all four floating-point ABIs. RVE is ELF32 only.
 RVC is accumulated across selected objects, while float ABI and TSO

@@ -295,9 +295,20 @@ out-of-range instructions and rechecks the rest. The
 [progress proof](../verification/LinkReferenceRiscVProgress.lean)
 shows that changing any choice strictly decreases the total bytes
 removed by optional edits. At a successful link, another widening
-pass at the final addresses leaves every choice unchanged. The
-algorithm may keep a longer instruction if a later change would
-let it shrink again.
+pass at the final addresses leaves every choice unchanged.
+
+A [second pass](../verification/LinkReferenceRiscVOptimize.lean)
+retries shorter encodings in input address order. This can recover
+a C.J or JAL that came into range when an earlier tail call widened.
+If the optimistic placement breaks a fixed branch or another field,
+the pass can start from the original widths with ALIGN applied.
+Every trial reruns range correction, alignment and relocation checks.
+It must increase the number of instruction bytes removed and cannot
+increase total contribution size after ALIGN. The proof shows that no
+single eligible substitution followed by these checks can improve the
+final result under those rules. It makes no claim of a global minimum.
+The [boundary tests](../verification/link_arch_optimize.py) also run
+with the input RELA groups in reverse order.
 
 [Base relaxation](../verification/LinkReferenceRiscVBase.lean)
 can remove a hinted LUI or AUIPC when all its low users can use x0 and

@@ -20,6 +20,7 @@ from link_arch_gotoff import got_offsets
 from link_arch_isa import regions
 from link_arch_islands import islands
 from link_arch_offsets import offsets
+from link_arch_optimize import optimize
 from link_arch_pairs import pairs
 from link_arch_relax import alignment, cascade, widths
 from link_arch_riscv import addresses, compiler, control, differences
@@ -354,6 +355,7 @@ def main():
         widths(args)
         bases(args)
         cascade(args)
+        optimize(args)
         freestanding(args)
         frames(args)
         script_frames(args)
