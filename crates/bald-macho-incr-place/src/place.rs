@@ -5,7 +5,7 @@ use bald_macho_incr_gone::Gone;
 use bald_macho_incr_live::match_atoms::{
     ClaimInputs, anchor_atoms, claim_old_selves, literal, literal_index, resolve_names, skipped,
 };
-use bald_macho_incr_live::placement::{defines_external, extend_tails, raise_alignment, slot};
+use bald_macho_incr_live::placement::{defines_external, extend_tails, raise_alignment};
 use bald_macho_incr_live::{atom_keys, atom_symbols, live_atoms};
 use bald_macho_incr_refs::implicit_addresses;
 use bald_macho_incr_state::{AtomState, GlobalState, Recorded, StateView};
@@ -609,7 +609,7 @@ pub fn prepare(
             let key = keys[object_index][atom_index];
             let size = atom.size;
             // New frames take slack while compact unwind can still name them.
-            let need = slot(atom, bald_macho_incr_live::placement::patch_slack(out_secs[out].extent.allocated()));
+            let need = bald_macho_incr_live::placement::patch_slot(atom, &out_secs[out], object.cputype);
             let pinned = defines_external(object, symbols)
                 || (!local_got.is_empty()
                     && (symbols.iter()).any(|&index| {
