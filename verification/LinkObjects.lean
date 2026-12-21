@@ -442,11 +442,10 @@ def Job.absoluteIds (j : Job) :=
 def Job.absoluteBases (j : Job) : Layout :=
   j.absoluteIds.map (fun id => ⟨id,0,0⟩)
 
-def decodeWith (reg arc : List ByteArray) (opt : LinkOptions) (mode : ReadMode) :
+def assemble (regular : Nat) (opt : LinkOptions) (mode : ReadMode) (units : List UnitFile) :
     ResultOf (Input × List Part × List Absolute) := do
-  let units ← (reg ++ arc).indexed.mapM fun (j,b) => unitFile j b mode
   let objs := units.map UnitFile.object
-  let i : Input := ⟨opt.extra mode ++ objs.take reg.length, objs.drop reg.length,opt.archiveMode⟩
+  let i : Input := ⟨opt.extra mode ++ objs.take regular, objs.drop regular,opt.archiveMode⟩
   -- The history profile requires an indexed provider from each member.
   -- File slots identify unindexed members in the reference profile.
   need (mode != .certificate || i.archive.all fun o => !o.defs.isEmpty) "empty archive index member"
@@ -454,6 +453,11 @@ def decodeWith (reg arc : List ByteArray) (opt : LinkOptions) (mode : ReadMode) 
     decide (lookup i a.defn.key = some a.defn)
   let storage := (allocations (unmasked i)).map (commonPart opt)
   return (i, units.flatMap UnitFile.parts ++ storage, absolute)
+
+def decodeWith (reg arc : List ByteArray) (opt : LinkOptions) (mode : ReadMode) :
+    ResultOf (Input × List Part × List Absolute) := do
+  let units ← (reg ++ arc).indexed.mapM fun (j,b) => unitFile j b mode
+  assemble reg.length opt mode units
 
 def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode := .certificate) :=
   decodeWith reg arc (.legacy setting) mode
@@ -464,9 +468,8 @@ def LinkOptions.roots (opt : LinkOptions) (i : Input) (d : Defn) :=
 def retainedRoots (s : Source) :=
   ((selected s).filter Block.retain).map Block.id
 
-def parseWith (reg arc : List ByteArray) (gc : Bool) (opt : LinkOptions)
-    (mode : ReadMode) : ResultOf Job := do
-  let (i, parts, absolute) ← decodeWith reg arc opt mode
+def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
+    (parts : List Part) (absolute : List Absolute) : ResultOf Job := do
   let some d := lookup i (key opt.start.bytes) | throw "entry missing"
   need (valid i) "unresolved symbol or duplicate definition"
   let base : Source := ⟨i, parts.map Part.block, opt.roots i d, gc⟩
@@ -484,6 +487,11 @@ def parseWith (reg arc : List ByteArray) (gc : Bool) (opt : LinkOptions)
       p.block.sites.all (fun a => a.key.all (fun k => targetPlaced k a.weakUndef))))
     "missing live target"
   return ⟨s,active,d,opt,absolute⟩
+
+def parseWith (reg arc : List ByteArray) (gc : Bool) (opt : LinkOptions)
+    (mode : ReadMode) : ResultOf Job := do
+  let (i, parts, absolute) ← decodeWith reg arc opt mode
+  selectParts gc opt mode i parts absolute
 
 def parseInputs (reg arc : List ByteArray) (gc : Bool) (setting : Option Nat)
     (mode : ReadMode := .certificate) := parseWith reg arc gc (.legacy setting) mode

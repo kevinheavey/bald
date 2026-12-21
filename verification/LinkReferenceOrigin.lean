@@ -174,7 +174,7 @@ theorem parse_origin {reg arc gc opt j}
   have eq := assembled.2.1
   rw [assembled.1] at eq
   subst parts
-  dsimp only at rest
+  dsimp only [selectParts] at rest
   split at rest <;> try contradiction
   obtain ⟨_,_,next⟩ := bind_read rest
   obtain ⟨_,_,h⟩ := bind_read next
@@ -220,7 +220,7 @@ structure Plan (reg arc : List ByteArray) (opt : LinkOptions) (gc : Bool) (j : J
 theorem parsed_plan {reg arc gc opt j} (ok : parseWith reg arc gc opt .reference = .ok j) :
     Plan reg arc opt gc j := by
   obtain ⟨⟨i,parts,absolute⟩,read,rest⟩ := bind_read ok
-  dsimp only at rest
+  dsimp only [selectParts] at rest
   split at rest <;> try contradiction
   rename_i d entry
   obtain ⟨_,valid,next⟩ := bind_read rest

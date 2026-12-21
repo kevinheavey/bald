@@ -1,3 +1,4 @@
+import LinkReferenceAArch64
 import LinkReferenceRuntimeImage
 import LinkReferenceStripped
 import LinkReferenceSequence
@@ -151,7 +152,7 @@ private def needsRuntime : Bundle → Bool
     | .archive b => runtimeArchive b
   | .lazyRun libs | .group libs => libs.any runtimeArchive
 
-private def readRequest (args : List String) : IO (Request × Bool) := do
+private def readRequest (args : List String) : IO ((Request × Bool) ⊕ Runtime.Image) := do
   let a ← IO.ofExcept (parse {} args)
   let script ← a.scriptPath.mapM IO.FS.readFile
   let opt := { a.options with
@@ -160,26 +161,41 @@ private def readRequest (args : List String) : IO (Request × Bool) := do
     definitions := a.options.definitions.reverse }
   if a.files.isEmpty then throw (IO.userError usage)
   let inputs ← a.files.reverse.mapM readBundle
+  if let .required [.object first] :: _ := inputs then
+    if first.size ≥ 20 && Relr.Elf.number first 18 2 == 183 then
+      if a.runtime then throw (IO.userError "--runtime requires x86-64")
+      let objects ← inputs.mapM fun
+        | .required [.object b] => pure b
+        | _ => throw (IO.userError "expected regular objects")
+      let arch := AArch64.backend
+      return .inr (Arch.image arch (← IO.ofExcept (Arch.prepare arch objects a.gc opt)))
   let groups := inputs.foldr (bundle (opt.archiveMode == .gnu)) []
   let runtime := a.runtime || inputs.any needsRuntime
   let profile := if runtime then ReadMode.runtime else .reference
   let r ← IO.ofExcept (Sequence.lower opt a.gc [] (groups.map stage) profile)
-  return (r,runtime)
+  return .inl (r,runtime)
 
 def main (args : List String) : IO Unit := do
   let mode :: name :: tail := args | throw (IO.userError usage)
   unless ["-o","--check","--audit","--audit-stripped"].contains mode do throw (IO.userError usage)
-  let (r,runtime) ← readRequest tail
+  let request ← readRequest tail
   match mode with
   | "-o" =>
-    let b ← IO.ofExcept (if runtime then Runtime.link r else link r)
+    let b ← match request with
+      | .inl (r,runtime) => IO.ofExcept (if runtime then Runtime.link r else link r)
+      | .inr x => do
+        let some b := x.encode | throw (IO.userError "unrepresentable layout or relocation")
+        pure b
     IO.FS.withFile name .writeNew fun f => f.write b
     IO.setAccessRights name {user := {read := true, write := true, execution := true}}
   | "--check" =>
-    let verify := if runtime then Runtime.check else check
-    unless verify r (← IO.FS.readBinFile name) do
+    let verify := match request with
+      | .inl (r,runtime) => if runtime then Runtime.check r else check r
+      | .inr x => x.check
+    unless verify (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the reference layout")
   | _ =>
+    let .inl (r,runtime) := request | throw (IO.userError "alternate layout audits require x86-64")
     if runtime then throw (IO.userError "runtime images require --check")
     let j ← IO.ofExcept (prepare r)
     let audit := if mode == "--audit-stripped" then Stripped.audit else auditImage

@@ -27,9 +27,10 @@ def programCells (p : Nat) (d : Program) : List Cell :=
   [⟨p,4,s.kind⟩,⟨p+4,4,d.flags⟩,⟨p+8,8,s.offset⟩,⟨p+16,8,s.vaddr⟩,
    ⟨p+24,8,s.vaddr⟩,⟨p+32,8,s.filesz⟩,⟨p+40,8,s.memsz⟩,⟨p+48,8,d.align⟩]
 
-def elfHeader (entryPoint phnum shoff shnum : Nat) (kind : Nat := 2) : List Cell :=
-  [⟨0,8,0x00010102464c457f⟩,⟨8,8,0⟩,⟨16,2,kind⟩,⟨18,2,62⟩,⟨20,4,1⟩,
-   ⟨24,8,entryPoint⟩,⟨32,8,64⟩,⟨40,8,shoff⟩,⟨48,4,0⟩,⟨52,2,64⟩,
+def elfHeader (entryPoint phnum shoff shnum : Nat) (kind : Nat := 2)
+    (machine : Nat := 62) (flags : Nat := 0) : List Cell :=
+  [⟨0,8,0x00010102464c457f⟩,⟨8,8,0⟩,⟨16,2,kind⟩,⟨18,2,machine⟩,⟨20,4,1⟩,
+   ⟨24,8,entryPoint⟩,⟨32,8,64⟩,⟨40,8,shoff⟩,⟨48,4,flags⟩,⟨52,2,64⟩,
    ⟨54,2,56⟩,⟨56,2,phnum⟩,⟨58,2,64⟩,⟨60,2,shnum⟩,⟨62,2,shnum-1⟩]
 
 def sectionCells (p name kind flags addr start size link info align stride : Nat) : List Cell :=
@@ -189,10 +190,10 @@ def cells (t : OutputTables) :=
 
 end OutputTables
 
-def directory (j : Job) : Directory :=
+def directory (j : Job) (machine : Nat := 62) (flags : Nat := 0) : Directory :=
   let t := outputTables j
   let count := t.allocated.length+4
-  let hdr := elfHeader (target (layout j) j.start) (programs j).length t.shoff count
+  let hdr := elfHeader (target (layout j) j.start) (programs j).length t.shoff count 2 machine flags
   let ph := (programs j).indexed.flatMap fun (i,d) => programCells (64+i*56) d
   ⟨beginAt j,t.symoff,t.shoff,count,hdr ++ ph,t.cells⟩
 

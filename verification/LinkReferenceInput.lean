@@ -27,8 +27,7 @@ private def ordinary (n : List Nat) (flags kind : Nat) : Bool :=
 
 /-- Reject unsupported allocated sections and executable stack requests
 even in archive members which a particular link does not extract. -/
-def inspect (b : ByteArray) : ResultOf Unit := do
-  let f ← readInfoAs 8 1 b
+def inspectSections (b : ByteArray) (f : FileInfo) : ResultOf Unit := do
   need (f.symbols.toList.all fun sym => sym.sect != shnCommon || sym.binding == 1)
     "expected global COMMON declaration"
   let some strings := f.sections[number b 62 2]? | throw "no section names"
@@ -56,6 +55,9 @@ def inspect (b : ByteArray) : ResultOf Unit := do
 
   need (f.sections.toList.all fun s => s.flags &&& 0x200 == 0 || members.contains s.index)
     "section without group"
+
+def inspect (b : ByteArray) : ResultOf Unit := do
+  inspectSections b (← readInfoAs 8 1 b)
 
 def Contained (j : Job) :=
   ∀ a ∈ sites j.source (oracle j.source.input),

@@ -143,7 +143,7 @@ theorem readback (ok : prepare r = .ok j) (image : Executable j b) :
     omega
   have rows : (List.range t.symbols.length).mapM (readSymbol b 8 t.st t.strings) =
       .ok (t.symbols.map Symbol.decoded) := read_symbols ok image
-  simp only [readInfoAs,show (8 == 4) = false by decide,Bool.false_eq_true,↓reduceIte,
+  simp only [readInfoAs,readInfoFor,show (8 == 4) = false by decide,Bool.false_eq_true,↓reduceIte,
     Nat.reduceAdd,Nat.reduceSub,Nat.reduceMul,Nat.reduceDiv,magic,cls,version,kind,machine,current,eh,sh,
     start,count,decide_eq_true enough,decide_eq_true (show t.allocated.length+4 > 0 by omega),
     decide_eq_true cap,decide_eq_true lo,decide_eq_true hi,dir,OutputTables.one_table,
