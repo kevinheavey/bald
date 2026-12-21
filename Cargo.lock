@@ -10836,6 +10836,8 @@ version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-alloc-pages",
+ "bald-env",
+ "bald-lto-control",
  "bald-par",
  "bald-pool-topology",
  "bald-process-lifetime",
