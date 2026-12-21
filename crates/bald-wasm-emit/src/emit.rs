@@ -376,7 +376,10 @@ impl<'a> Final<'a, '_> {
                     symtab.push(0);
                     uint(&mut symtab, 6);
                     uint(&mut symtab, value.try_into()?);
-                    bald_wasm_binary::binary::name(&mut symtab, &stub_name("undefined_weak:", name, self.opts.diagnostics.demangle));
+                    bald_wasm_binary::binary::name(
+                        &mut symtab,
+                        &stub_name("undefined_weak:", name, self.opts.diagnostics.demangle),
+                    );
                     continue;
                 }
                 SymbolSource::IndirectTable(index) => {
@@ -386,7 +389,9 @@ impl<'a> Final<'a, '_> {
                         uint(&mut symtab, 0x90);
                         uint(&mut symtab, index);
                     } else {
-                        uint(&mut symtab, 4);
+                        // As in wasm-ld, --export-table (but not
+                        // --export-all) makes the table visible.
+                        uint(&mut symtab, if self.opts.table.exported(false) { 0 } else { 4 });
                         uint(&mut symtab, index);
                         name(&mut symtab, TABLE);
                     }
