@@ -1828,7 +1828,7 @@ def main():
             check(ref, producers)
             check_static(ref, producers)
             check_empty_symbols(ref, producers)
-            check_common_types(ref, producers)
+            check_common_types(ref, producers, bald)
             check_bindings(ref, producers, bald)
             check_anonymous(ref, producers)
             check_boundaries(ref, producers)

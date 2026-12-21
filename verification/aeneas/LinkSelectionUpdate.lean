@@ -26,20 +26,20 @@ def update (p : Inputs) (cur : Cursor) (d : Defn) : Result Cursor := do
     let next ← Extracted.step p cur.2 d
     ok (cur.1,next)
 
-/-- Admitted tentative definitions have ELF type STT_OBJECT. The
-upper nibble survives even if a strong definition later wins. -/
-def tagged (p : Inputs) (cleared : Bool) : Inputs :=
+/-- The reference uses STT_OBJECT. Rust keeps the first installed
+type nibble and preserves the upper bits, even after displacement. -/
+def tagged (p : Inputs) (cleared : Bool) (kind : Std.U8 := 1#u8) : Inputs :=
   { p with initial := if cleared then
-      {p.initial with undef_type := (p.initial.undef_type &&& 240#u8) ||| 1#u8}
+      {p.initial with undef_type := (p.initial.undef_type &&& 240#u8) ||| kind}
     else p.initial }
 
 def storage (g : Global) (x y : Nat) :=
   { g with «def» := .Common (scalar x) (scalar y), rank := 2#u8, unique := 0#u8 }
 
-def represent (p : Inputs) (s : Selector.Summary) (cleared : Bool) : Cursor :=
+def represent (p : Inputs) (s : Selector.Summary) (cleared : Bool) (kind : Std.U8 := 1#u8) : Cursor :=
   (cleared,if s.pending then
-    (s.ordinary.collision,storage (tagged p cleared).initial s.size s.alignment)
-  else image (tagged p cleared) s.ordinary)
+    (s.ordinary.collision,storage (tagged p cleared kind).initial s.size s.alignment)
+  else image (tagged p cleared kind) s.ordinary)
 
 theorem merge_at {d : Defn} {x y : Nat} (bx : x < 2^64) (by' : y < 2^64)
     (size : d.size < 2^64) (dvd : d.value ∣ maxAlignment) :
@@ -79,12 +79,12 @@ private theorem remains (s : Selector.Summary) (d : Defn) (ordinary : d.common =
     assumption
 
 theorem ordinary_update (p : Inputs) (s : Selector.Summary) (cleared : Bool)
-    (d : Defn) (ordinary : d.common = none) :
-    update p (represent p s cleared) d = ok (represent p (s.add d) cleared) := by
+    (d : Defn) (ordinary : d.common = none) (kind : Std.U8 := 1#u8) :
+    update p (represent p s cleared kind) d = ok (represent p (s.add d) cleared kind) := by
   cases h : s.pending with
   | false =>
-    have actual := step_refines (tagged p cleared) s.ordinary d
-    have same : Extracted.step p = Extracted.step (tagged p cleared) := rfl
+    have actual := step_refines (tagged p cleared kind) s.ordinary d
+    have same : Extracted.step p = Extracted.step (tagged p cleared kind) := rfl
     simp only [update,represent,h,remains s d ordinary h,ordinary,Option.isSome_none,
       Bool.false_eq_true,↓reduceIte]
     rw [same,actual,bind_ok]
@@ -118,37 +118,34 @@ private theorem fresh {d : Defn} (sz : d.size < 2^64) (dvd : d.value ∣ maxAlig
     merge_at (x := 0) (y := 0) (by decide) (by decide) sz dvd
 
 private theorem initial (p : Inputs) (d : Defn) (sz : d.size < 2^64)
-    (dvd : d.value ∣ maxAlignment) (kind : d.kind = 1) :
+    (dvd : d.value ∣ maxAlignment) :
     select_common (BuiltinFnOnce ..) (start p.initial) (scalar d.size) (scalar d.value)
       (scalar d.kind) (fun _ => ok ()) =
-      ok (true,storage (tagged p true).initial d.size d.value) := by
+      ok (true,storage (tagged p true ((scalar d.kind : Std.U8) &&& 15#u8)).initial d.size d.value) := by
   obtain ⟨ref,init⟩ := strongRef (start p.initial)
   unfold start at init
   cases ref with
   | none =>
-    simp [select_common,start,Displaced.previous,init,fresh sz dvd,kind,
+    simp [select_common,start,Displaced.previous,init,fresh sz dvd,
       Global.set_unresolved_type,tagged,storage,RANK_COMMON]
     simp [UScalar.ofNatCore,scalar,lift]
-    rfl
   | some ref =>
-    cases ref <;> simp [select_common,start,Displaced.previous,init,fresh sz dvd,kind,
+    cases ref <;> simp [select_common,start,Displaced.previous,init,fresh sz dvd,
       Global.set_unresolved_type,tagged,storage,RANK_COMMON,BuiltinFnOnce]
     all_goals
       simp [UScalar.ofNatCore,scalar,lift]
-      rfl
 
 private theorem displaced (p : Inputs) (d z : Defn) (sz : d.size < 2^64)
-    (dvd : d.value ∣ maxAlignment) (kind : d.kind = 1) :
+    (dvd : d.value ∣ maxAlignment) :
     select_common (BuiltinFnOnce ..)
       { p.initial with «def» := .Section (p.symbol z), rank := 1#u8, unique := 0#u8 }
       (scalar d.size) (scalar d.value) (scalar d.kind) (fun _ => ok ()) =
-      ok (true,storage (tagged p true).initial d.size d.value) := by
-  simp [select_common,Displaced.previous,fresh sz dvd,kind,Definition.section,
+      ok (true,storage (tagged p true ((scalar d.kind : Std.U8) &&& 15#u8)).initial d.size d.value) := by
+  simp [select_common,Displaced.previous,fresh sz dvd,Definition.section,
       Global.set_unresolved_type,tagged,storage,RANK_COMMON,BuiltinFnOnce,
       UniqueState.SELECTED,UniqueState.Insts.CoreCmpPartialEqUniqueState.eq]
   simp [UScalar.ofNatCore,scalar,lift,
     Displaced.previous.closure.Insts.CoreOpsFunctionFnOnceTupleInputSymbolIdDisplaced.call_once]
-  rfl
 
 private theorem protectedStrong (p : Inputs) (d z : Defn) :
     let g := { p.initial with «def» := .Section (p.symbol z), rank := 3#u8, unique := 0#u8 }
@@ -156,13 +153,13 @@ private theorem protectedStrong (p : Inputs) (d z : Defn) :
       (scalar d.kind) (fun _ => ok ()) = ok (false,g) := by
   simp [select_common,UScalar.ofNatCore]
 
-theorem common_update (p : Inputs) (s : Selector.Summary) (cleared : Bool) (d : Defn)
-    (yes : d.common ≠ none) (fit : Selector.Fits d)
+theorem common_tag (p : Inputs) (s : Selector.Summary) (cleared : Bool) (d : Defn)
+    (yes : d.common ≠ none) (sz : d.size < 2^64) (dvd : d.value ∣ maxAlignment) (kind : Std.U8)
     (bounds : s.size < 2^64 ∧ s.alignment < 2^64)
     (unused : s.free → cleared = false ∧ s.size = 0 ∧ s.alignment = 0) :
-    update p (represent p s cleared) d =
-      ok (represent p (s.add d) (if s.free then true else cleared)) := by
-  obtain ⟨sz,dvd,kind⟩ := fit yes
+    update p (represent p s cleared kind) d =
+      ok (represent p (s.add d) (if s.free then true else cleared)
+        (if s.free then (scalar d.kind : Std.U8) &&& 15#u8 else kind)) := by
   have request := Option.isSome_iff_ne_none.mpr yes
   by_cases h : s.pending
   · obtain ⟨seen,w⟩ := (Bool.and_eq_true _ _).mp h
@@ -176,20 +173,31 @@ theorem common_update (p : Inputs) (s : Selector.Summary) (cleared : Bool) (d : 
     change x = 0 at sx
     change y = 0 at sy
     simp [update,represent,request,Selector.Summary.add,Selector.Summary.pending,
-      Selector.Summary.free,h,sx,sy,image,show tagged p false = p from rfl,
-      initial p d sz dvd kind]
+      Selector.Summary.free,h,sx,sy,image,show tagged p false kind = p from rfl,
+      initial p d sz dvd]
   | some z =>
     cases w : z.weak with
     | false =>
       simp [update,represent,request,Selector.Summary.add,Selector.Summary.pending,
-        Selector.Summary.free,w,image,protectedStrong (tagged p cleared) d z]
+        Selector.Summary.free,w,image,protectedStrong (tagged p cleared kind) d z]
     | true =>
       simp [Selector.Summary.pending,w] at h
       obtain ⟨rfl,sx,sy⟩ := unused (by simp [Selector.Summary.free,h,w])
       change x = 0 at sx
       change y = 0 at sy
       simp [update,represent,request,Selector.Summary.add,Selector.Summary.pending,
-        Selector.Summary.free,h,w,sx,sy,image,show tagged p false = p from rfl,
-        displaced p d z sz dvd kind]
+        Selector.Summary.free,h,w,sx,sy,image,show tagged p false kind = p from rfl,
+        displaced p d z sz dvd]
+
+theorem common_update (p : Inputs) (s : Selector.Summary) (cleared : Bool) (d : Defn)
+    (yes : d.common ≠ none) (fit : Selector.Fits d)
+    (bounds : s.size < 2^64 ∧ s.alignment < 2^64)
+    (unused : s.free → cleared = false ∧ s.size = 0 ∧ s.alignment = 0) :
+    update p (represent p s cleared) d =
+      ok (represent p (s.add d) (if s.free then true else cleared)) := by
+  obtain ⟨sz,dvd,kind⟩ := fit yes
+  rw [common_tag _ _ _ _ yes sz dvd _ bounds unused]
+  have eq : ((scalar d.kind : Std.U8) &&& 15#u8 : Std.U8) = 1#u8 := by rw [kind]; decide
+  simp only [eq,ite_self]
 
 end LinkReference.Interleaved

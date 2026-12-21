@@ -1904,6 +1904,16 @@ definition. The reference models GNU unique under the GNU policy.
 follows the same interleaved updates with a successful callback and
 an arbitrary initial cache. Only COMMON clears are modeled. Ordinary
 section writes and the shard's positional history remain outside it.
+
+For a tentative definition the reference records `STT_OBJECT` even
+when the ELF type is `STT_COMMON`. Rust remembers the
+[first installed type](../verification/aeneas/LinkSelectionKinds.lean)
+in the low nibble of `undef_type`. The [typed replay](../verification/aeneas/LinkSelectionRaw.lean)
+tracks that byte after every prefix, including a later strong override.
+The [cache and target proof](../verification/aeneas/LinkCommonKinds.lean)
+shows that normalizing the type leaves the cache clear, duplicate
+diagnostic, destination and size unchanged. This does not require
+identical type metadata in emitted symbol tables.
 [Target construction](../verification/aeneas/LinkCommonTarget.lean)
 uses the selected symbol ID for an ordinary winner, zero for an absent
 weak symbol and the size from the final Rust binding for a COMMON

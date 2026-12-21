@@ -583,8 +583,8 @@ target_check() (
         ComdatMask LinkComdatMask LinkComdatRows LinkComdatSelect
         LinkComdat LinkComdatOwners LinkComdatShards LinkComdatWriters
         LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
-        LinkSelectionUpdate LinkSelectionReplay LinkBindingStrict LinkSelectionStrict
-        LinkBindingCommon LinkCommonFold LinkCommonTarget LinkCommonRefines LinkCommonBatch LinkCommonProofs
+        LinkSelectionUpdate LinkSelectionReplay LinkSelectionKinds LinkSelectionRaw LinkBindingStrict LinkSelectionStrict
+        LinkBindingCommon LinkCommonFold LinkCommonTarget LinkCommonKinds LinkCommonRefines LinkCommonBatch LinkCommonProofs
         CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
         LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchWeak LinkBatchNames
         LinkBatchNumbering LinkBatchNative LinkBatchPartition

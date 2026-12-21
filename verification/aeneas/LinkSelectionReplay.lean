@@ -71,8 +71,8 @@ def expected (p : Inputs) (b : Binding) : Resolution InputSymbolId :=
     | none => .missing
 
 theorem decision_ok (p : Inputs) (k : Nat) (s : Selector.Summary) (cleared : Bool)
-    (bounds : s.size < 2^64 ∧ s.alignment < 2^64) :
-    decision p k (represent p s cleared) = expected p (s.effective k) := by
+    (bounds : s.size < 2^64 ∧ s.alignment < 2^64) (kind : Std.U8 := 1#u8) :
+    decision p k (represent p s cleared kind) = expected p (s.effective k) := by
   cases h : s.pending with
   | true =>
     simp [decision,represent,h,expected,Selector.Summary.effective,Selector.Summary.storage,
