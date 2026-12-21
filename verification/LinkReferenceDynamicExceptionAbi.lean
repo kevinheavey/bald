@@ -42,7 +42,7 @@ def functions : List Import :=
   ["__cxa_begin_catch","__cxa_end_catch","__cxa_rethrow","__cxa_throw",
    "__cxa_allocate_exception","__cxa_free_exception"].map (function · abi) ++
   ["_ZNKSt11logic_error4whatEv","_ZNKSt13runtime_error4whatEv",
-   "_ZSt9terminatev","_ZSt17__throw_bad_allocv","_ZSt16__throw_bad_castv",
+   "_ZSt9terminatev","_ZSt13set_terminatePFvvE","_ZSt17__throw_bad_allocv","_ZSt16__throw_bad_castv",
    "_ZSt18__throw_bad_typeidv","_ZSt21__throw_bad_exceptionv",
    "_ZSt20__throw_out_of_rangePKc","_ZSt20__throw_length_errorPKc",
    "_ZSt20__throw_domain_errorPKc","_ZSt24__throw_invalid_argumentPKc",

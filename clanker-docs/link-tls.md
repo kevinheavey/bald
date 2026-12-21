@@ -273,7 +273,8 @@ the PLT. A return from main goes through libc's normal exit path.
 
 The supported glibc calls are `pthread_create` and `pthread_join`
 at GLIBC_2.34 and `puts`, `printf`, `getenv`, `getpid`, `backtrace`,
-`write`, `exit`, `abort` and `__cxa_atexit` at GLIBC_2.2.5. For calls to other libraries, see
+`write`, `exit`, `_Exit`, `abort` and `__cxa_atexit` at GLIBC_2.2.5.
+For calls to other libraries, see
 [application dependencies](link-dynamic.md#calling-the-library-from-c).
 The object can use local-exec TLS and PC-relative addressing in code. Simple GNU and LLVM
 zR [unwind records](link-unwind.md#dynamic-images) are indexed automatically.

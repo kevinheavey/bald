@@ -148,6 +148,7 @@ python3 verification/link_libc_mixed.py "$LEAN_PATH/LinkReferenceDynamicMain" --
 python3 verification/link_libc_cxx_objects.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 python3 verification/link_libc_throw.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 python3 verification/link_libc_exception_ptr.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
+python3 verification/link_libc_inline.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 python3 verification/link_libc_rtti.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 ```
 
@@ -266,6 +267,34 @@ a thread-local counter. The replay checks three input orders, follows
 the relocated type fields to the common pointer and compares executions
 with GNU ld and Bald. It also damages a losing COMDAT member to test
 that input validation precedes group selection.
+
+### Inline functions and their frames
+
+A C++ inline function can have a weak definition in each object.
+[The reader](../verification/LinkReferenceDynamicCodeGroups.lean)
+accepts a COMDAT with one code section, its weak function symbols
+(including destructor aliases), an optional exception table and the
+corresponding relocation sections. It checks that every FDE referring
+to a grouped LSDA describes code in that same group, and conversely.
+The static linker's signature selection drops later copies before
+packing the code or generating the unwind index. This also removes
+ordinary frames such as those for duplicate Clang termination helpers.
+
+[The proofs](../verification/LinkReferenceDynamicCodeGroupProofs.lean)
+characterize retained records by absence of a preceding group with
+the same signature. They show that the function and LSDA survive or
+disappear together, then follow each retained exception record to its
+placed code span, table address and frame instructions.
+
+[The replay](../verification/link_libc_inline.py) compiles two uses
+of a common inline function and a TLS destructor with GCC and Clang.
+It derives the expected frame lengths and augmentation kinds from
+input group signatures and frame relocations, then checks the output
+index. A normal return, an exception, and an exception escaping a
+`noexcept` destructor exercise the different paths. The last reaches a
+handler registered with `std::set_terminate`. It compares all four
+compiler pairings with GNU ld and Bald and corrupts the losing groups
+and a retained FDE to check rejection.
 
 ### Retaining exceptions across threads
 

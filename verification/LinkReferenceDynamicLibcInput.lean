@@ -20,7 +20,7 @@ def start := function "__libc_start_main" "GLIBC_2.34"
 address for either glibc or the interpreter is added to the input. -/
 def functions :=
   ["pthread_create","pthread_join"].map (function · "GLIBC_2.34") ++
-  ["puts","printf","getenv","getpid","backtrace","write","exit","abort","__cxa_atexit"].map
+  ["puts","printf","getenv","getpid","backtrace","write","exit","_Exit","abort","__cxa_atexit"].map
     (function · "GLIBC_2.2.5")
 
 def system (rust : Option RustStd.Library) (n : Name) :=
