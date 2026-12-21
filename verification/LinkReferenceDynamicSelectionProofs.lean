@@ -1,7 +1,7 @@
 import LinkReferenceDynamicSelection
 import LinkReferenceDynamicTlsConsumer
 
-/-! Each retained DSO has a witness in its regular input scope.
+/-! Each retained DSO has a witness in the scope at its position.
 Only preceding retained providers can suppress that witness. -/
 namespace LinkReference.Dynamic.Selection
 
@@ -65,6 +65,31 @@ theorem first (pre post : List Library) (d : Library)
     last ((sub.map Library.soname).subset h)
   rw [eq,List.map_append,List.mem_append]
   by_cases h : Cause (selected pre) d <;> simp [keep,h,fresh,miss]
+
+theorem strongKeys_iff (o : Relr.Dynamic.Mixed.Image) (k : Key) :
+    k ∈ strongKeys o ↔ ∃ s ∈ Relr.Dynamic.symbolsOf o.src o.dir o.ver o.raw,
+      s.defined = false ∧ s.weak = false ∧ s.bindLocal = false ∧ (s.name,s.versionName) = k := by
+  simp [strongKeys,and_assoc]
+
+/-- With no outstanding regular import, retaining an as-needed DSO
+requires a strong demand from an earlier survivor and no pre-existing
+dependency edge. A discarded file cannot supply that witness. -/
+theorem indirect (pre : List Library) (d : Library)
+    (needed : d.asNeeded = true) (fresh : d.soname ∉ (selected pre).map Library.soname)
+    (unused : ∀ k ∈ d.provides, k ∉ d.prior.definitions →
+      (∀ p ∈ selected pre, k ∉ p.provides) → k ∉ d.prior.requests) :
+    selected (pre ++ [d]) = selected pre ++ [d] ↔
+      d.order = .gnu ∧ (∀ p ∈ selected pre, d.soname ∉ p.needed) ∧
+      ∃ p ∈ selected pre, ∃ k ∈ p.demands, k ∈ d.provides ∧
+        k ∉ d.prior.definitions ∧ ∀ q ∈ selected pre, k ∉ q.provides := by
+  rw [admitted,and_iff_right fresh]
+  constructor
+  · rintro (h|⟨k,hk,h,localMiss,miss⟩)
+    · simp [needed] at h
+    obtain ⟨order,edges,p,hp,dem⟩ := h.resolve_left (unused k hk localMiss miss)
+    exact ⟨order,edges,p,hp,k,dem,hk,localMiss,miss⟩
+  · rintro ⟨order,edges,p,hp,k,dem,hk,localMiss,miss⟩
+    exact .inr ⟨k,hk,.inr ⟨order,edges,p,hp,dem⟩,localMiss,miss⟩
 
 theorem published {j : Job} {b : ByteArray} {x : Inputs} {ds : List Library}
     (c : Certificate j b) (run : x.selection = some ds) (accepted : check x j.needed = .ok ()) :

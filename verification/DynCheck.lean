@@ -210,6 +210,7 @@ run_cmd do
     ``LinkReference.Dynamic.Batch.selected, ``LinkReference.Dynamic.Batch.mandatoryWins,
     ``LinkReference.Dynamic.importRow, ``LinkReference.Dynamic.importBinding,
     ``LinkReference.Dynamic.weakZero,
+    ``LinkReference.Dynamic.Selection.indirect, ``LinkReference.Dynamic.Selection.strongKeys_iff,
     ``LinkReference.Dynamic.Selection.admitted, ``LinkReference.Dynamic.Selection.first,
     ``LinkReference.Dynamic.Selection.published,
     ``LinkReference.Dynamic.Callbacks.ordered, ``LinkReference.Dynamic.Callbacks.callbacks,

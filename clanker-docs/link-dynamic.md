@@ -553,8 +553,8 @@ python3 verification/link_dynamic_host.py "$ref" --bald target/debug/bald-elf
 ### Selecting direct dependencies
 
 In ordinary links, shared TLS consumers and C startup, put
-`--as-needed` before a library to
-retain it only when it supplies an outstanding strong regular reference.
+`--as-needed` before a library to retain it only when it supplies an
+outstanding strong reference.
 Switch back with `--no-as-needed`. Both switches persist across inputs.
 The writer distinguishes base names, explicit versions and non-default
 exports. A weak reference can bind to a retained library without causing
@@ -562,7 +562,12 @@ its retention. A discarded file may still supply a runtime snapshot
 for a transitive dependency.
 
 `--flavor ld.bfd` (the default) considers regular inputs before each
-library. `--flavor ld.lld` considers all regular inputs. Put this option
+library and strong imports of previously retained DSOs. A DSO import
+does not add a direct edge to a library already named by a retained
+DSO's DT_NEEDED. For example, if only wrapper.so calls a function in
+leaf.so, GNU mode keeps leaf.so directly when wrapper.so did not record
+that dependency. `--flavor ld.lld` considers all regular inputs and
+ignores DSO-only demand. Put this option
 first, before `-o` or `--check`. It controls demand ordering and
 [version script](#version-definitions-and-imports) behavior. In the
 data example above, count.so can be omitted if the definition comes
@@ -580,9 +585,9 @@ characterize the demand at each decision and connect the unique,
 ordered names to the decoded dependency list. The
 [replay](../verification/link_dynamic_needed.py) compares with GNU ld,
 LLD and the corresponding Bald modes, including cases where the two
-orders select different providers. This covers regular references and
-explicit libraries. A DSO's indirect dependencies still come from its
-own DT_NEEDED entries.
+orders select different providers. The replay also checks DSO-only
+imports across three libraries, discarded providers, weak imports and
+the difference between a new direct edge and a runtime-only snapshot.
 
 For ordinary data-only shared objects, `--gc-sections` uses the
 [reachability graph](../verification/LinkReferenceDynamicGcData.lean)

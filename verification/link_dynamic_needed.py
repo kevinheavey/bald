@@ -8,7 +8,8 @@ import sys
 import tempfile
 
 from link_dynamic_objects import compile_c, link
-from link_libc import ARGS
+from link_dynamic_scope import execute
+from link_libc import ARGS, INTERP
 from link_reference_tools import assemble, require, run
 
 
@@ -144,6 +145,68 @@ def indirect(ref):
     run(ref, "--check", out, *args, "--runtime", "number.so")
 
 
+def from_library(ref, bald):
+    # wrap.so deliberately has no DT_NEEDED for leaf.so. The executable
+    # references wrap, and wrap alone references leaf.
+    for name, text in [
+        ("wrap", "int leaf(void); int wrap(void){return leaf();}"),
+        ("leaf", "int leaf(void){return 42;}"),
+        ("alt", "int leaf(void){return 7;}"),
+        ("middle", "int tail(void); int leaf(void){return tail();}"),
+        ("tail", "int tail(void){return 42;}"),
+        ("optional", "int leaf(void) __attribute__((weak)); int wrap(void){return leaf?7:42;}"),
+        ("other", "int tail(void); int other(void){return tail();}"),
+    ]:
+        compile_c("gcc", name+".o", text)
+        path = name+".so"
+        run("ld.bfd", "-o", path, "-shared", "-soname", path, name+".o")
+    link(ref, "already.so", ["-rpath", "$ORIGIN", "-shared", "-soname", "already.so",
+                             "wrap.o", "leaf.so"])
+    entry = assemble("entry", """
+.globl _start
+_start: call wrap@PLT
+    mov %eax,%edi
+    mov $60,%eax
+    syscall
+""")
+    options = ["-pie", "--dynamic-linker", INTERP, "-rpath", "$ORIGIN", entry, "--as-needed"]
+    cases = [
+        ("wrap.so leaf.so alt.so", "wrap.so leaf.so", True),
+        ("leaf.so wrap.so leaf.so", "wrap.so leaf.so", True),
+        ("other.so wrap.so middle.so tail.so", "wrap.so middle.so tail.so", True),
+        ("--no-as-needed wrap.so --as-needed leaf.so", "wrap.so leaf.so", True),
+        ("optional.so leaf.so", "optional.so", False),
+        ("already.so leaf.so", "already.so", False),
+        ("other.so tail.so optional.so", "optional.so", False),
+        ("wrap.so leaf.o alt.so", "wrap.so", False),
+    ]
+    for mode in ["ld.bfd", "ld.lld"]:
+        tools = [[ref, "--flavor", mode], [mode]]
+        if bald:
+            tools.append([bald, "--flavor", mode])
+        for i, (cmd, direct, pulled) in enumerate(cases):
+            args = [*options, *cmd.split()]
+            dropped = pulled and mode == "ld.lld"
+            for j, tool in enumerate(tools):
+                out = Path(f"from-dso-{mode}-{i}-{j}")
+                if dropped and tool[0] == ref:
+                    # LLD emits a program without a provider for a live
+                    # call. The reference requires a closed executable.
+                    run(*tool, "-o", out, *args, failure="unresolved")
+                    require(not out.exists(), out)
+                    continue
+                run(*tool, "-o", out, *args)
+                if tool[0] == ref:
+                    run(*tool, "--check", out, *args)
+                expected = ["wrap.so"] if dropped else direct.split()
+                require(needed(out) == expected, (tool, cmd, needed(out), expected))
+                if not dropped:
+                    execute(out)
+                else:
+                    p = subprocess.run([out.resolve()], cwd="/", env={}, capture_output=True, timeout=10)
+                    require(p.returncode == 127 and b"leaf" in p.stderr, (tool, cmd, p))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -157,7 +220,8 @@ def main():
             shared(ref, bald, flavor)
             collected(ref, bald, flavor)
         indirect(ref)
-    print("Lean DT_NEEDED matched GNU and LLD modes on positional, weak, versioned, collected and repeated inputs")
+        from_library(ref, bald)
+    print("Lean DT_NEEDED matched GNU and LLD modes on positional, DSO, weak, versioned, collected and repeated inputs")
 
 
 if __name__ == "__main__":
