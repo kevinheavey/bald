@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 
 from link_reference import assemble, at, execute, named_sections, require, run, symbols
+from link_reference_frame_audit import audit, without_sections
 from link_reference_tls import damage, inspect, rows, tls_header
 
 
@@ -29,7 +30,8 @@ def check_block(image, expected, addr):
     entry, = struct.unpack_from("<Q", data, 24)
     require(entry == 0x410000 + 64 + 56*count, (image, "SIZEOF_HEADERS", entry, count))
     base, = struct.unpack_from("<Q", data, pos+16)
-    require(base == addr and size == 8 and length == (addr+8191)//8192*8192+4-addr,
+    align = expected["y"][1]
+    require(base == addr and size == 8 and length == (addr+size+align-1)//align*align+4-addr,
             (image, "TLS bounds", base, size, length))
     offsets = {name: value for name, kind, _, value, _, _ in rows(data) if kind == 6}
     require(offsets == {"x": 0, "z": 4, "y": length-4}, (image, offsets))
@@ -87,12 +89,59 @@ def check_script_tls(ref, bald, start):
         run(ref, "--check", image, *args)
         execute(image, 42)
         fields = check_block(image, expected, addr)
-        damage(ref, args, image.read_bytes(), fields)
+        audit(ref, image, args)
+        # Section metadata can be omitted. The logical audit checks
+        # loads, template fields, STT_TLS and both initializer words.
+        damage(ref, args, image.read_bytes(), fields[:-3], check_audit=True)
+        damage(ref, args, image.read_bytes(), fields[-3:])
         for j, linker in enumerate([["ld.bfd"]] + ([[bald, "--flavor", "ld.bfd"]] if bald else [])):
             other = Path(f"tls-{i}-{j}")
             run(*linker, "-static", "-o", other, *args)
             execute(other, 42)
             check_block(other, expected, addr)
+            audit(ref, other, args)
+        # The marker is retained solely by KEEP. Its location must be
+        # recovered from the script when all symbols are absent.
+        script.write_text(SCRIPT.replace("0x421004", hex(addr)).replace("0x420000", "0x420010"))
+        run(ref, "--audit-stripped", image, *args, failure="uncaught exception")
+
+    # The output attribute raises the template requirement beyond
+    # the largest input alignment, even in a sectionless audit.
+    script.write_text(SCRIPT.replace("0x421004 :", "0x424000 : ALIGN(16384)"))
+    for i, linker in enumerate([[ref], ["ld.bfd", "-static"]] +
+                               ([[bald, "--flavor", "ld.bfd", "-static"]] if bald else [])):
+        aligned = Path(f"template-align-{i}")
+        run(*linker, "-o", aligned, *args)
+        execute(aligned, 42)
+        check_block(aligned, expected | {"x": (16, 16384)}, 0x424000)
+        audit(ref, aligned, args)
+        if not i:
+            run(ref, "--check", aligned, *args)
+            damaged = bytearray(without_sections(aligned.read_bytes()))
+            pos, *_ = tls_header(damaged, reference=False)
+            struct.pack_into("<Q", damaged, pos+48, 8192)
+            Path("stale-template-align").write_bytes(damaged)
+            run(ref, "--audit-stripped", "stale-template-align", *args, failure="uncaught exception")
+
+    # PT_TLS and the LOAD supplying its initializer have their own
+    # physical addresses. Moving either one must invalidate the replay.
+    script.write_text(SCRIPT.replace("0x421004 :", "0x421004 : AT(0x441004)"))
+    image = Path("tls-rom")
+    run(ref, "-o", image, *args)
+    run(ref, "--check", image, *args)
+    execute(image, 42)
+    audit(ref, image, args)
+    data = image.read_bytes()
+    count, = struct.unpack_from("<H", data, 56)
+    for kind in [1, 7]:
+        [pos] = [p for p in range(64, 64+56*count, 56)
+                 if struct.unpack_from("<I", data, p)[0] == kind
+                 and struct.unpack_from("<Q", data, p+16)[0] == 0x421004]
+        require(struct.unpack_from("<Q", data, pos+24)[0] == 0x441004, (image, kind))
+        wrong = bytearray(without_sections(data))
+        wrong[pos+24] ^= 8
+        Path("bad-load").write_bytes(wrong)
+        run(ref, "--audit-stripped", "bad-load", *args, failure="uncaught exception")
 
     # Ordinary generated data, symbols and assertions see runtime header
     # sizing and the final TLS extents in the same evaluation.
@@ -106,6 +155,7 @@ def check_script_tls(ref, bald, start):
     run(ref, "--check", image, *args)
     execute(image, 42)
     check_block(image, expected, 0x421004)
+    audit(ref, image, args)
     data = image.read_bytes()
     require(symbols(image)["extent"][0] == 12, "incorrect assigned TLS extent")
     require(struct.unpack_from("<IQ", data, at(data, 0x420008)) == (12, 0x421004),
@@ -132,6 +182,7 @@ def check_script_tls(ref, bald, start):
     sparse = Path("sparse-script")
     run(ref, "-o", sparse, "-T", script, "sparse.o")
     run(ref, "--check", sparse, "-T", script, "sparse.o")
+    audit(ref, sparse, ["-T", script, "sparse.o"])
     execute(sparse, 0)
     inspect(sparse.read_bytes(), {"x": (0, 2**23)}, reference=False)
     require(sparse.stat().st_size < 32768, "scripted zero tail consumed file space")

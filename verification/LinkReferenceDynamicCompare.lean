@@ -7,21 +7,28 @@ open Relr.Elf Relr.Dynamic Relr.Dynamic.PltX86
 
 abbrev jumps := Lazy.jumpSlots
 
-def trace (j : Job) (o : Dso) (code : Fetch) (base : Nat) (r : Reference) :
+/-- Check both paths through a PLT entry. A nested caller has no ET_REL
+input in the command, so expose the physical request separately. -/
+def stub (o : Dso) (code : Fetch) (pc : Nat) :
     Except String (Nat × Relr.Dynamic.Symbol) := do
-  let p := base+r.offset
-  let pc := rip (p+4) (Relr.value (← code p 4))
   let some (site,rest) := indirect pc (← code pc 16)
     | throw "invalid PLT jump"
   let some (i,back) := pushed (pc+6) rest | throw "invalid PLT continuation"
   let some got := o.dir.ts.lookup 3 | throw "missing PLTGOT"
   let some (q,s) := (jumps o)[i]? | throw "bad PLT index"
-  let some imp := j.imports[r.sym-1]? | throw "unknown import"
   -- The cold initializer comes from the file, even on a hot invocation.
   let resolver ← code back 12
   need (q == site && peek 8 o.mem site == pc+6 &&
     header back resolver == some (got+8,got+16))
     "PLT resolver path differs"
+  return (site,s)
+
+def trace (j : Job) (o : Dso) (code : Fetch) (base : Nat) (r : Reference) :
+    Except String (Nat × Relr.Dynamic.Symbol) := do
+  let p := base+r.offset
+  let pc := rip (p+4) (Relr.value (← code p 4))
+  let (site,s) ← stub o code pc
+  let some imp := j.imports[r.sym-1]? | throw "unknown import"
   need (!s.defined && s.weak == j.weakImports.contains imp &&
     s.name == imp.name && s.versionName == imp.version)
     "PLT reference differs"

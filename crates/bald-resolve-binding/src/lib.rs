@@ -76,6 +76,25 @@ pub fn select_common(
     }
 }
 
+/// Fold one tentative definition into a shard. Only the first installation
+/// can displace an earlier provider and clear its cached section.
+#[inline(always)]
+pub fn select_common_with_sections(
+    g: &mut Global<'_>,
+    size: u64,
+    alignment: u64,
+    symbol_type: u8,
+    sections: &mut [u32],
+    index: usize,
+    displaced: impl FnOnce(Displaced),
+) {
+    if select_common(g, size, alignment, symbol_type, displaced)
+        && let Some(slot) = sections.get_mut(index)
+    {
+        *slot = 0;
+    }
+}
+
 pub struct Collision {
     pub previous_unique: bool,
 }
@@ -206,6 +225,54 @@ fn positional_history_carries_the_displaced_file() {
     winner.rank = RANK_COMMON;
     winner.def = Definition::Common { size: 8, align: 8 };
     assert_eq!(Displaced::previous(&winner), Some(Displaced::CommonDefinition));
+}
+
+#[test]
+fn tentative_definitions_share_storage_until_a_real_definition_arrives() {
+    use bald_elf_types::{STB_GLOBAL, STT_OBJECT};
+    let mut winner = Global::undefined(b"count");
+    let policy = DefinitionPolicy { lld_duplicates: true, allow_multiple_def: false };
+    let weak = InputSymbolId::from_usize_unchecked(2, 1);
+    let strong = InputSymbolId::from_usize_unchecked(5, 1);
+    let mut events = Vec::new();
+    let mut sections = [11, 12, 13];
+    winner.hide_archive();
+    let visibility = winner.archive_visibility();
+    assert!(select(&mut winner, weak, STB_WEAK, policy, false, |_| false, |e| events.push(e)).is_none());
+    select_common_with_sections(&mut winner, 24, 3, STT_OBJECT, &mut sections, 1, |e| events.push(e));
+    assert!(matches!(winner.def, Definition::Common { size: 24, align: 4 }));
+    assert_eq!(winner.rank, RANK_COMMON);
+    assert_eq!(winner.archive_visibility(), visibility);
+    assert_eq!(winner.unresolved_type(), STT_OBJECT);
+    assert_eq!(sections, [11, 0, 13]);
+
+    select_common_with_sections(&mut winner, 12, 16, STT_OBJECT, &mut sections, 0, |e| events.push(e));
+    assert!(select(&mut winner, weak, STB_WEAK, policy, false, |_| false, |e| events.push(e)).is_none());
+    assert!(matches!(winner.def, Definition::Common { size: 24, align: 16 }));
+    assert!(select(&mut winner, strong, STB_GLOBAL, policy, false, |_| false, |e| events.push(e)).is_none());
+    select_common_with_sections(&mut winner, 32, 32, STT_OBJECT, &mut sections, 2, |e| events.push(e));
+    assert_eq!(winner.rank, RANK_STRONG);
+    assert_eq!(winner.def.section(), Some(strong));
+    assert_eq!(events, [Displaced::WeakDefinition(weak.file), Displaced::CommonDefinition]);
+    assert_eq!(sections, [11, 0, 13]);
+}
+
+#[test]
+fn common_without_a_section_cache_displaces_only_a_real_demand() {
+    let mut winner = Global::undefined(b"array");
+    let file = FileId::from_u32(3);
+    winner.set_strong_ref(Some(StrongReference::File(file)));
+    let mut events = Vec::new();
+    select_common_with_sections(&mut winner, 8, u64::MAX, STT_NOTYPE, &mut [], 4, |e| events.push(e));
+    assert_eq!(events, [Displaced::Demand(file)]);
+    assert!(matches!(winner.def, Definition::Common { size: 8, align } if align == 1 << 63));
+    winner.rank = RANK_WEAK;
+    winner.unique = UniqueState::SELECTED;
+    let selected = InputSymbolId::from_usize_unchecked(3, 2);
+    winner.def = Definition::Section(selected);
+    select_common_with_sections(&mut winner, 9, 8, STT_NOTYPE, &mut [], 4, |e| events.push(e));
+    assert_eq!(winner.def.section(), Some(selected));
+    assert_eq!(events, [Displaced::Demand(file)]);
 }
 
 #[cfg(test)]

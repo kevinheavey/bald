@@ -12,6 +12,7 @@ def allocated (u : Gc.UnitFile) := u.headers.filter (Gc.allocated u)
 def rowAt (b : ByteArray) (r : Row) (x : Shdr) :=
   x.name == Flow.Input.string r.name && x.addr == r.v && x.size == r.data.length &&
     x.kind == (if r.nobits then 8 else 1) &&
+    Elf.number b (Elf.number b 40 8+x.idx*64+48) 8 == r.align &&
     (r.nobits || Store.read (Elf.bytes b) x.off x.size == r.data)
 
 def index (ss : List Shdr) : Option String → Option Nat
@@ -31,9 +32,9 @@ def acceptsImage (s : State) (u : Gc.UnitFile) (table : Shdr) :=
     (s.rows.zip actual).all (fun (r,x) => rowAt u.b r x) &&
     s.env.symbols.all (symbolAt u table)
 
-def verify (lld : Bool) (objs : List ByteArray) (src : String) (b : ByteArray) :
+def verify (lld : Bool) (objs : List ByteArray) (src : String) (b : ByteArray) (paths : Origins := #[]) :
     Option (State × Gc.UnitFile × Shdr) := do
-  let s ← plan lld objs src
+  let s ← plan lld objs src paths
   let u ← (Gc.readUnit b 0 false).toOption
   let table ← (Flow.Input.find u.headers ".symtab" 2).toOption
   guard (acceptsImage s u table)
@@ -51,17 +52,19 @@ theorem assigned {u : Gc.UnitFile} {table : Shdr} {sym : Symbol} (ok : symbolAt 
 theorem payload {b : ByteArray} {r : Row} {x : Shdr} (h : rowAt b r x) :
     x.name = Flow.Input.string r.name ∧ x.addr = r.v ∧ x.size = r.data.length ∧
       x.kind = (if r.nobits then 8 else 1) ∧
+      Elf.number b (Elf.number b 40 8+x.idx*64+48) 8 = r.align ∧
       (r.nobits = false → Store.read (Elf.bytes b) x.off x.size = r.data) := by
   simp only [rowAt,Bool.and_eq_true,beq_iff_eq,Bool.or_eq_true] at h
-  exact ⟨h.1.1.1.1,h.1.1.1.2,h.1.1.2,h.1.2,fun bad => h.2.resolve_left (by simp [bad])⟩
+  obtain ⟨⟨⟨⟨⟨name,addr⟩,size⟩,kind⟩,alignment⟩,bytes⟩ := h
+  exact ⟨name,addr,size,kind,alignment,fun bad => bytes.resolve_left (by simp [bad])⟩
 
-theorem prepared {lld : Bool} {objs : List ByteArray} {src : String} {s : State}
-    (ok : plan lld objs src = some s) :
+theorem prepared {paths : Origins} {lld : Bool} {objs : List ByteArray} {src : String} {s : State}
+    (ok : plan lld objs src paths = some s) :
     s.left = [] ∧ Ordered 0 s.rows s.env.dot ∧
-    ∃ cs xs, script src = some cs ∧ (Merge.inputs objs).toOption = some xs ∧
+    ∃ cs xs, scriptFor paths objs.length src = some cs ∧ (Merge.inputs objs).toOption = some xs ∧
       walk objs ⟨initial lld (configured cs),xs,[]⟩ (expand lld cs xs) = some s ∧
       (cs.map (describe xs)).Sublist (expand lld cs xs) ∧
-      (expand lld cs xs).Perm ((unclaimed cs xs).map orphan ++ cs.map (describe xs)) := by
+      (expand lld cs xs).Perm ((unclaimed cs xs).map (orphan (residual cs (unclaimed cs xs))) ++ cs.map (describe xs)) := by
   unfold plan at ok
   obtain ⟨cs,hc,ok⟩ := bind_ok.mp ok
   obtain ⟨xs,hx,ok⟩ := bind_ok.mp ok
@@ -71,9 +74,9 @@ theorem prepared {lld : Bool} {objs : List ByteArray} {src : String} {s : State}
   exact ⟨by simpa using guard_ok empty,ordered (by simp [initial,Ordered,Place.bound]) walked,
     cs,xs,hc,hx,walked,inventory ..⟩
 
-theorem verified {lld : Bool} {objs : List ByteArray} {src : String} {b : ByteArray}
-    {s : State} {u : Gc.UnitFile} {table : Shdr} (ok : verify lld objs src b = some (s,u,table)) :
-    plan lld objs src = some s ∧ Ordered 0 s.rows s.env.dot ∧
+theorem verified {paths : Origins} {lld : Bool} {objs : List ByteArray} {src : String} {b : ByteArray}
+    {s : State} {u : Gc.UnitFile} {table : Shdr} (ok : verify lld objs src b paths = some (s,u,table)) :
+    plan lld objs src paths = some s ∧ Ordered 0 s.rows s.env.dot ∧
     (Gc.readUnit b 0 false).toOption = some u ∧
     (Flow.Input.find u.headers ".symtab" 2).toOption = some table ∧
     s.rows.length = (allocated u).length ∧

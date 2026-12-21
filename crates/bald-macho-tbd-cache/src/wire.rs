@@ -2,7 +2,7 @@
 use bald_cache_codec::{Cursor, write_blob, write_u64, write_usize};
 use bald_macho_dylib::{Inlined, MachoDylib};
 
-const MAGIC: &[u8; 8] = b"BTBDWIR2";
+const MAGIC: &[u8; 8] = b"BTBDWIR3";
 
 pub(crate) fn encode(row: &MachoDylib, identity: u64, key: &[u8; 32]) -> Vec<u8> {
     let mut payload = Vec::new();
@@ -27,6 +27,10 @@ pub(crate) fn encode(row: &MachoDylib, identity: u64, key: &[u8; 32]) -> Vec<u8>
         for name in names {
             write_blob(&mut payload, name.as_bytes());
         }
+    }
+    write_usize(&mut payload, usize::from(row.parent_umbrella.is_some()));
+    if let Some(umbrella) = &row.parent_umbrella {
+        write_blob(&mut payload, umbrella.as_bytes());
     }
     write_usize(&mut payload, row.inlined.len());
     for library in &row.inlined {
@@ -75,6 +79,10 @@ pub(crate) fn decode(bytes: &[u8], identity: u64, key: &[u8; 32]) -> Option<Mach
     let thread_local_exports = input.list::<8, _>(|input| Some(input.blob()?.to_vec()))?;
     let reexported = input.list::<8, _>(Cursor::string)?;
     let allowable_clients = input.list::<8, _>(Cursor::string)?;
+    let mut parent_umbrella = input.list::<8, _>(Cursor::string)?;
+    if parent_umbrella.len() > 1 {
+        return None;
+    }
     let inlined = input.list::<88, _>(|input| {
         let install_name = input.string()?;
         let exports = input.num()?..input.num()?;
@@ -119,6 +127,7 @@ pub(crate) fn decode(bytes: &[u8], identity: u64, key: &[u8; 32]) -> Option<Mach
         own_exports,
         inlined,
         allowable_clients,
+        parent_umbrella: parent_umbrella.pop(),
         flat_inherited: Vec::new(),
     })
 }

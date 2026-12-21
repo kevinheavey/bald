@@ -74,8 +74,8 @@ def instructions (b : ByteArray) (text : Section) (u : Use) :=
 def decode (b : ByteArray) (f : FileInfo) (text : Section) (r : Record)
     (callKind : Nat) : Except String Use := do
   let some s := f.symbols[r.index]? | throw "bad TLS symbol index"
-  need (s.info == 0x16 && s.sect == 0 && s.other == 0 && s.value == 0 && s.size == 0)
-    "expected strong TLS import"
+  need (s.info == 0x16 && s.other == 0 && (s.sect != 0 || (s.value == 0 && s.size == 0)))
+    "expected strong default-visible TLS symbol"
   let model ← match r.kind with
     | 19 => pure Model.gd
     | 22 => pure Model.ie
@@ -113,8 +113,13 @@ def service : Import := ⟨resolverName,2,loader,some (ascii "GLIBC_2.3")⟩
 
 def indexOf (imports : List Import) (n : Name) := (imports.map Import.name).idxOf n+1
 
-def Slot.relas (s : Slot) (us : List Use) (imports : List Import) (base : Nat) : List Rela :=
-  let i := indexOf imports s.name
+/-- Both imports and preemptible regular definitions use named dynamic
+relocations. The symbol writer puts the null entry before these lists. -/
+def symbolIndex (j : Job) (n : Name) :=
+  ((j.imports.map Import.name) ++ j.exports.map (·.name)).idxOf n + 1
+
+def Slot.relas (s : Slot) (us : List Use) (j : Job) (base : Nat) : List Rela :=
+  let i := symbolIndex j s.name
   let p := base + offsetOf us s
   match s.model with
   | .gd => [⟨".got",p,16,i,0⟩,⟨".got",p+8,17,i,0⟩]
@@ -124,7 +129,7 @@ def Slot.relas (s : Slot) (us : List Use) (imports : List Import) (base : Nat) :
 def first (j : Job) := 8*(j.fixups.slots.length+j.fixups.anchors.length)
 
 def relocations (j : Job) (us : List Use) :=
-  (slots us).flatMap (·.relas us j.imports (first j))
+  (slots us).flatMap (·.relas us j (first j))
 
 def Use.call (u : Use) (helper : Nat) : Reference := ⟨u.field+8,helper,".text",2^64-4⟩
 
@@ -133,18 +138,20 @@ def Use.access (u : Use) (helper : Nat) : Access := ⟨u.field+8,helper,.call⟩
 def isConsumer (f : FileInfo) :=
   f.symbols.any fun s => s.kind == 6 && s.sect == 0 && s.binding != 0
 
-/-- Separate imported TLS and resolver rows from ordinary references.
-Keep the input order within each part. An ordinary use of a regular
-TLS definition in a PIE stays in the executable TLS pass. -/
-def selected (b : ByteArray) (f : FileInfo) (imports : List Import) (p : Nat) : Bool :=
+/-- Both a public definition in a shared object and a declaration in
+another input can refer to the same interposable TLS symbol. A PIE's
+own TLS definitions stay in the executable TLS pass. -/
+def selected (b : ByteArray) (f : FileInfo) (imports : List Import)
+    (defs : List Export) (p : Nat) : Bool :=
   f.symbols[number b (p+12) 4]?.any fun s =>
-    s.sect == 0 && (s.name == resolverName ||
-      (s.kind == 6 && imports.any fun i => i.kind == 6 && i.name == s.name))
+    (s.sect == 0 && s.name == resolverName) ||
+      (s.kind == 6 && ((s.sect == 0 && imports.any (fun i => i.kind == 6 && i.name == s.name)) ||
+        defs.any fun d => d.kind == 6 && d.name == s.name))
 
 def separate (b : ByteArray) (f : FileInfo) (text : Section) (imports : List Import)
-    (ps : List Nat) : Except String (List Use × List Nat) := do
-  if !imports.any (·.kind == 6) then return ([],ps)
-  let (tls,rest) := ps.partition (selected b f imports)
+    (defs : List Export) (ps : List Nat) : Except String (List Use × List Nat) := do
+  if !(imports.any (·.kind == 6) || defs.any (·.kind == 6)) then return ([],ps)
+  let (tls,rest) := ps.partition (selected b f imports defs)
   if tls.isEmpty then return ([],rest)
   need (text.kind == 1 && text.flags &&& 7 == 6) "expected TLS access in code"
   let rs := tls.map fun p => record b p false

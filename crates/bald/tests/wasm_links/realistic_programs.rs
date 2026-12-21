@@ -71,6 +71,50 @@ fn shared_library_function_imports_follow_symbol_order() {
     assert_eq!(imports(&bald), expected);
 }
 
+/// wasm-ld 23 adds a shared library's exports to the symbol table, in export
+/// order, when it reads the library. Given before the objects, the library
+/// orders the function imports it provides (and with them the types) ahead
+/// of the objects' own undefined names; given after, the objects' first
+/// references order them.
+#[test]
+fn a_shared_library_before_objects_orders_the_imports_it_provides() {
+    let Some(temp) = setup_with_ar() else { return };
+    let dir = temp.path();
+    let pic = ["-O1", "-fPIC", "-fvisibility=default"];
+    let library = compile(
+        dir,
+        "lib",
+        "int zdata = 1;\nint zfn(int x) { return x; }\nint mfn(int x) { return x + 1; }\n\
+         int adata = 2;\nint afn(int x) { return x + 2; }\n",
+        &pic,
+    );
+    let shared = dir.join("libx.so");
+    let output = crate::support::link(true, &["--shared", "--experimental-pic"], &[library], &shared);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let main = compile(
+        dir,
+        "main",
+        "void print(int); void other(void); int afn(int); int mfn(int); int zfn(int);\n\
+         extern int adata, zdata;\n\
+         __attribute__((export_name(\"run\"))) void run(void) {\n\
+           other(); print(afn(1) + mfn(2) + zfn(3) + adata + zdata);\n\
+         }\n",
+        &pic,
+    );
+    let args = ["--pie", "--experimental-pic", "--no-entry", "--import-memory", "--allow-undefined"];
+    for (inputs, first) in [([shared.clone(), main.clone()], "env.zfn"), ([main, shared], "env.other")] {
+        let (reference, bald) = link_both(dir, &args, &inputs);
+        let expected = imports(&reference);
+        assert!(expected.iter().any(|import| import == first), "{expected:?}");
+        let functions: Vec<_> = expected.iter().filter(|i| i.starts_with("env.") && i.ends_with("fn")).collect();
+        let library_first = first == "env.zfn";
+        let order = if library_first { ["env.zfn", "env.mfn", "env.afn"] } else { ["env.afn", "env.mfn", "env.zfn"] };
+        assert_eq!(functions, order, "{expected:?}");
+        assert_eq!(imports(&bald), expected);
+        assert!(reference == bald, "output differs with {inputs:?}");
+    }
+}
+
 /// wasm-ld 23 adds a bitcode file's symbols to the symbol table when it reads
 /// the file, at its command-line position, and the compiled LTO object then
 /// defines those same entries; imports and exports follow that symbol order
@@ -121,4 +165,83 @@ fn archive_member_symbols_take_their_position_when_the_archive_is_read() {
     let functions: Vec<_> = expected.iter().filter(|e| e.len() == 2).collect();
     assert_eq!(functions, ["c1", "d1", "b1", "b2", "c2", "d2"], "{expected:?}");
     assert_eq!(export_names(&bald), expected);
+}
+
+/// wasm-ld 23 imports a function at the place of its live symbol in the
+/// symbol table. A Rust program shows why that matters: the `wasi` crate's
+/// `extern` block and wasi-libc declare `environ_get` and the like under
+/// different symbol names, and the crate's declarations are read first but
+/// usually collected. A dead symbol that shares the import does not move
+/// it; without GC that symbol is live and does.
+#[test]
+fn a_collected_symbol_sharing_an_import_does_not_order_it() {
+    let Some(temp) = setup_with_ar() else { return };
+    let dir = temp.path();
+    let early = compile(
+        dir,
+        "early",
+        "__attribute__((import_module(\"host\"), import_name(\"late\"))) void early_late(void);\n\
+         void unused(void) { early_late(); }\n",
+        &["-O1"],
+    );
+    let main = compile(
+        dir,
+        "main",
+        "__attribute__((import_module(\"host\"), import_name(\"first\"))) void first(void);\n\
+         void use_late(void);\n\
+         __attribute__((export_name(\"run\"))) void run(void) { first(); use_late(); }\n",
+        &["-O1"],
+    );
+    let late = compile(
+        dir,
+        "late",
+        "__attribute__((import_module(\"host\"), import_name(\"late\"))) void late_late(void);\n\
+         void use_late(void) { late_late(); }\n",
+        &["-O1"],
+    );
+    let library = archive(dir, "liblate.a", &[late]);
+    for (gc, order) in [("--gc-sections", ["host.first", "host.late"]), ("--no-gc-sections", ["host.late", "host.first"])]
+    {
+        let (reference, bald) =
+            link_both(dir, &["--no-entry", gc], &[early.clone(), main.clone(), library.clone()]);
+        assert_eq!(imports(&reference), order, "{gc}");
+        assert_eq!(imports(&bald), order, "{gc}");
+        assert!(reference == bald, "output differs with {gc}");
+    }
+}
+
+/// In PIC output wasm-ld 23 imports a function that a shared library on
+/// the command line defines, even when the object only takes its address
+/// (through `GOT.func`) and never calls it: SQLite's table of system calls
+/// does this for `close`, `stat` and the rest of libc. Left undefined, the
+/// same reference gets only the `GOT.func` import.
+#[test]
+fn an_address_taken_function_a_library_defines_is_imported() {
+    let Some(temp) = setup_with_ar() else { return };
+    let dir = temp.path();
+    let pic = ["-O1", "-fPIC", "-fvisibility=default"];
+    let library = compile(dir, "lib", "int ext(int x) { return x; }\nint ext2(int x) { return x + 1; }\n", &pic);
+    let shared = dir.join("libext.so");
+    let output = crate::support::link(true, &["--shared", "--experimental-pic"], &[library], &shared);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let main = compile(
+        dir,
+        "main",
+        "int ext(int); int ext2(int);\nint (*table[])(int) = { ext };\n\
+         __attribute__((export_name(\"go\"))) int go(int i) { return table[0](i) + (int)(long)&ext2; }\n",
+        &pic,
+    );
+    let pie = ["--pie", "--experimental-pic", "--no-entry", "--import-memory"];
+    for (args, inputs, imported) in [
+        (&["--shared", "--experimental-pic"][..], vec![main.clone(), shared.clone()], true),
+        (&pie[..], vec![main.clone(), shared.clone()], true),
+        (&["--shared", "--experimental-pic", "--unresolved-symbols=import-dynamic"][..], vec![main.clone()], false),
+    ] {
+        let (reference, bald) = link_both(dir, args, &inputs);
+        let expected = imports(&reference);
+        assert_eq!(expected.iter().any(|i| i == "env.ext"), imported, "{args:?}: {expected:?}");
+        assert!(expected.iter().any(|i| i == "GOT.func.ext"), "{expected:?}");
+        assert_eq!(imports(&bald), expected, "{args:?}");
+        assert!(reference == bald, "output differs with {args:?}");
+    }
 }

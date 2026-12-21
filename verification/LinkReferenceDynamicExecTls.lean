@@ -1,3 +1,4 @@
+import LinkReferenceDynamicPatch
 import LinkReferenceDynamicPack
 
 /-! Final TLS bindings in an x86-64 executable. A regular definition is
@@ -96,8 +97,7 @@ def patch (m : Map) (fs : List Field) (p : Piece) : Piece :=
     if start ≤ f.file && f.file + f.width ≤ start+p.content.length then
       some {f.write with offset := f.file-start} else none
   if ws.isEmpty then p else
-    let data := Relr.Store.queue (fun i => p.content.getD i 0) ws
-    {p with content := Relr.Store.read data 0 p.content.length}
+    {p with content := patched p.content ws}
 
 def Protected (o : Relr.Dynamic.Dso) (n position width : Nat) :=
   Relr.Mapping.mapRange o.dir.ss n position width = some position ∧

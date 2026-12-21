@@ -142,23 +142,15 @@ pub fn resolve_phase1<'link>(
         .then(|| AtomicSketches::new(NSHARDS));
     let sketches = sketches.as_ref();
     let key_of = |keys: Option<&[usize]>, row: usize, (hash, confirm, len): (u64, u64, usize)| -> u32 {
-        // An empty name is never keyed, so its occurrences agree.
-        if len == 0 || partition_end == 0 {
-            return 0;
-        }
-        let key = match keys.map(|keys| keys[row] >> 2).filter(|&key| key != 0) {
-            Some(key) => key,
-            None => table.and_then(|table| table.entry(hash, confirm, len)).map_or(0, |entry| entry.key()),
-        };
-        assert!(key < KEYED as usize, "archive-name table key exceeds the slot encoding");
-        match seen.get(key.wrapping_sub(1)) {
-            Some(cell) => {
+        let probe = || table.and_then(|table| table.entry(hash, confirm, len)).map_or(0, |entry| entry.key());
+        match occurrence_key(keys, row, len, seen, probe) {
+            Some((cell, key)) => {
                 // Test first: most names occur more than once, and a line
                 // only read stays shared between cores.
                 if cell.load(Ordering::Relaxed) == 0 {
                     cell.store(1, Ordering::Relaxed);
                 }
-                key as u32
+                key
             }
             None => 0,
         }
@@ -289,8 +281,9 @@ type FileRest<'w, 'link> = (Vec<WrappedOccurrence<'w>>, u16, &'link mut [u32]);
 #[inline]
 fn shard_offsets(counts: &[u32; NSHARDS]) -> [u32; NSHARDS + 1] {
     let mut offsets = [0u32; NSHARDS + 1];
+    let (counts, out) = (counts.as_slice(), offsets.as_mut_slice());
     for s in 0..NSHARDS {
-        offsets[s + 1] = offsets[s] + counts[s];
+        out[s + 1] = out[s] + counts[s];
     }
     offsets
 }
@@ -435,7 +428,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     // SAFETY: phase 1's writers are done; AtomicU8 has u8's layout.
     let seen: &[u8] =
         keyed.as_ref().map_or(&[], |keyed| unsafe { &*(std::ptr::from_ref(&*keyed.seen) as *const [u8]) });
-    let seen = seen.as_chunks::<8>().0.as_chunks::<8>().0;
+    let seen = bald_resolve_names::key_words(seen);
     // A name's identity without reading its symbol: confirm hash and length.
     let identity_of = |file_idx: usize, occ: &Occ| -> (u64, u32) {
         match occ.name() {
@@ -471,8 +464,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let number_shard = |(s, owned): (usize, KeyWords<'_>)| -> (u32, u32, Shard) {
         let mut keyed_count = 0u32;
         for (first_word, bases, bits) in owned {
-            let words = &seen[first_word..first_word + bases.len()];
-            keyed_count = bald_resolve_names::number_keys(words, bases, bits, keyed_count);
+            keyed_count = bald_resolve_names::number_range(seen, first_word, bases, bits, keyed_count);
         }
         let reserve = distinct.map_or(0, |distinct| distinct[s]);
         let mut extra: Shard = Shard::with_capacity_in(reserve, ArenaAlloc::new(storage));
@@ -714,12 +706,15 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 }
                 if sym.is_common() {
                     saw_common = true;
-                    if bald_resolve_binding::select_common(g, sym.st_size, sym.st_value, sym.sym_type(), |old| {
-                        record_displaced(&mut positional_history, old, gidx)
-                    }) && let Some(slot) = sections.get_mut(gidx.index())
-                    {
-                        *slot = 0;
-                    }
+                    bald_resolve_binding::select_common_with_sections(
+                        g,
+                        sym.st_size,
+                        sym.st_value,
+                        sym.sym_type(),
+                        sections,
+                        gidx.index(),
+                        |old| record_displaced(&mut positional_history, old, gidx),
+                    );
                     continue;
                 }
 
@@ -900,6 +895,30 @@ fn just_section(file: FileRef<'_>, symbol: usize) -> bool {
         .is_some_and(|meta| meta.flags & bald_input_types::GsymMeta::JUST_SYMBOLS_SECTION != 0)
 }
 
+/// Reuse an extraction row when present. Only a key inside the
+/// partition can supply a slot and a corresponding occurrence byte.
+#[inline(always)]
+fn occurrence_key<'a, T>(
+    keys: Option<&[usize]>,
+    row: usize,
+    len: usize,
+    seen: &'a [T],
+    probe: impl FnOnce() -> usize,
+) -> Option<(&'a T, u32)> {
+    // An empty name is never keyed, so its occurrences agree.
+    if len == 0 || seen.is_empty() {
+        return None;
+    }
+    let saved = match keys {
+        Some(rows) => rows[row] >> 2,
+        None => 0,
+    };
+    let key = if saved == 0 { probe() } else { saved };
+    assert!(key < KEYED as usize, "archive-name table key exceeds the slot encoding");
+    let cell = seen.get(key.wrapping_sub(1))?;
+    Some((cell, key as u32))
+}
+
 #[inline(always)]
 fn encode_key(key: u32) -> u32 {
     key | KEYED
@@ -937,7 +956,29 @@ fn global_bases<T>(numbered: &[(u32, u32, T)], bases: &mut [u32]) -> Option<u32>
 
 #[cfg(test)]
 mod tests {
-    use super::global_bases;
+    use super::{KEYED, global_bases, occurrence_key};
+
+    #[test]
+    fn only_nonempty_names_in_the_partition_use_keys() {
+        let seen = [7, 9, 11];
+        let skip = || panic!("unexpected table probe");
+        assert_eq!(occurrence_key(Some(&[]), 2, 0, &seen, skip), None);
+        assert_eq!(occurrence_key(Some(&[]), 2, 4, &seen[..0], skip), None);
+        for flags in 0..4 {
+            let rows = [flags, 12 | flags];
+            assert_eq!(occurrence_key(Some(&rows), 1, 4, &seen, skip), Some((&11, 3)));
+            assert_eq!(occurrence_key(Some(&rows), 0, 4, &seen, || 1), Some((&7, 1)));
+        }
+        assert_eq!(occurrence_key(None, 3, 4, &seen, || 2), Some((&9, 2)));
+        assert_eq!(occurrence_key(None, 3, 4, &seen, || 0), None);
+        assert_eq!(occurrence_key(Some(&[16]), 0, 4, &seen, skip), None);
+    }
+
+    #[test]
+    #[should_panic(expected = "archive-name table key exceeds the slot encoding")]
+    fn tag_bit_is_reserved_even_when_the_key_would_be_out_of_range() {
+        occurrence_key(None, 0, 1, &[0], || KEYED as usize);
+    }
 
     #[test]
     fn both_kinds_of_name_contribute_to_shard_boundaries() {

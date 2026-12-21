@@ -187,7 +187,7 @@ pub fn plan<'a>(
     } else {
         import::plan(&needed, if i386 { 4 } else { 8 })?
     };
-    let mixed_out = merge_traditional_imports(sections, &needed, &mut idata)?;
+    let mixed_out = merge_traditional_imports(sections, &needed, &mut idata, gnu_ld)?;
     if gnu_ld && mixed_out.is_some() {
         gnu_order::arrange(objects, sections, &needed, &available, &mut idata);
     }
@@ -299,6 +299,7 @@ fn merge_traditional_imports<'a>(
     sections: &mut SectionPlan<'a>,
     needed: &[import::Needed],
     idata: &mut import::Idata,
+    gnu_ld: bool,
 ) -> Result<Option<OutputSectionId>> {
     if idata.size == 0 {
         return Ok(None);
@@ -330,7 +331,7 @@ fn merge_traditional_imports<'a>(
         traditional.iat_size.checked_add(iat_growth).context("mixed import layout exceeds 64 bits")?;
 
     let body_offset = align_up(output.size, 8);
-    *idata = import::plan_mixed(needed, descriptor_insert, iat_insert, body_offset, entry)?;
+    *idata = import::plan_mixed(needed, descriptor_insert, iat_insert, body_offset, entry, gnu_ld)?;
     output.size = idata.size;
     output.align = output.align.max(8);
     output.has_raw = true;

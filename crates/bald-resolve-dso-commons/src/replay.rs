@@ -111,33 +111,7 @@ pub fn bind(
             .iter()
             .any(|&(_, _, event)| matches!(event, Event::Provider(provider) if dsos[provider].as_needed))
     }) {
-        Some({
-            bald_layout_dyn_select::select_dynamic_inputs(
-                par,
-                files,
-                dsos,
-                resolution,
-                SelectionOptions {
-                    script_facts: None,
-                    undefined_glob: &[],
-                    undefined: &[],
-                    gc_sections: false,
-                    order: InputOrder { positional: true, ranks },
-                    unresolved: UnresolvedPolicy {
-                        undef_action: bald_args_elf::UndefAction::Fail,
-                        shared: true,
-                        no_undefined: false,
-                        unresolved: bald_args_elf::Unresolved::IgnoreAll,
-                        allow_shlib_undefined: true,
-                    },
-                    lld: false,
-                    diagnostics: None,
-                },
-                &ImportFlags::default(),
-                &[],
-                &resolution.strong_dynamic_references,
-            )
-        }?)
+        Some(selection(par, files, dsos, resolution, ranks)?)
     } else {
         None
     };
@@ -450,4 +424,40 @@ pub fn bind(
         !by_global.contains_key(id) || matches!(resolution.globals[id.index()].def, Definition::Dynamic { .. })
     });
     Ok(())
+}
+
+/// The --as-needed libraries the link keeps, as positional resolution
+/// selects them.
+pub(crate) fn selection(
+    par: &bald_par::Par,
+    files: &[FileRef<'_>],
+    dsos: &[SharedObject<'_>],
+    resolution: &Resolution<'_>,
+    ranks: bald_layout_dyn_demand::ranks::InputRanks<'_>,
+) -> anyhow::Result<bald_layout_dyn_select::DynamicSelection> {
+    bald_layout_dyn_select::select_dynamic_inputs(
+        par,
+        files,
+        dsos,
+        resolution,
+        SelectionOptions {
+            script_facts: None,
+            undefined_glob: &[],
+            undefined: &[],
+            gc_sections: false,
+            order: InputOrder { positional: true, ranks },
+            unresolved: UnresolvedPolicy {
+                undef_action: bald_args_elf::UndefAction::Fail,
+                shared: true,
+                no_undefined: false,
+                unresolved: bald_args_elf::Unresolved::IgnoreAll,
+                allow_shlib_undefined: true,
+            },
+            lld: false,
+            diagnostics: None,
+        },
+        &ImportFlags::default(),
+        &[],
+        &resolution.strong_dynamic_references,
+    )
 }

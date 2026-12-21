@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 
 from link_dynamic import sections
+from link_dynamic_scope import execute
+from link_libc import ARGS
 from link_reference_tools import run as command
 
 
@@ -46,11 +48,28 @@ def observe(path):
         raise RuntimeError(f"unexpected version binding in {path}")
 
 
+HOST = """
+#include <dlfcn.h>
+long bar = 42;
+int main(void) {
+    void *h = dlopen("plugin.so", RTLD_NOW);
+    if (!h) return 1;
+    long **p = dlsym(h, "selected");
+    if (!p || *p != &bar) return 2;
+    int result = **p;
+    return dlclose(h) ? 3 : result;
+}
+"""
+
+
 def lean_outputs(ref, obj, directory):
     paths = []
     client = directory / "client.o"
     command("gcc", "-fPIC", "-c", "-x", "c", "-", "-o", client,
             source="extern long bar; long *selected = &bar;")
+    host, code = directory / "host", directory / "host.o"
+    command("gcc", "-O2", "-fPIE", "-c", "-x", "c", "-", "-o", code, source=HOST)
+    command(ref, "-o", host, "-E", *ARGS, code)
     for flavor in ["ld.lld", "ld.bfd"]:
         script = directory / "lean.map"
         script.write_text(SCRIPT.replace(" B A;", " B;") if flavor == "ld.lld" else SCRIPT)
@@ -58,8 +77,16 @@ def lean_outputs(ref, obj, directory):
         args = ["-z", "now", "-shared", "-soname", path.name, "--version-script", script, obj]
         command(ref, "--flavor", flavor, "-o", path, *args)
         command(ref, "--flavor", flavor, "--check", path, *args)
-        command(ref, "-o", directory / "bad.so", "-shared", "-soname", "bad.so", client, path,
+        # The hidden global cannot satisfy a bare link-time request.
+        # An open plugin can still get bar from the executable.
+        plugin = directory / "plugin.so"
+        request = ["-shared", "-soname", plugin.name, client, path]
+        command(ref, "--flavor", flavor, "-o", directory / "bad.so", "-z", "defs", *request,
                 failure="unresolved import")
+        command(ref, "--flavor", flavor, "-o", plugin, *request)
+        command(ref, "--flavor", flavor, "--check", plugin, "--host", host, *request)
+        execute(host, env={"LD_LIBRARY_PATH": str(directory.resolve())})
+        plugin.unlink()
         # Clearing just bit 15 leaves a legal global index but changes
         # whether a bare static request may pick the row.
         image = bytearray(path.read_bytes())

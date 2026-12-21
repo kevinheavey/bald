@@ -11,8 +11,14 @@ variable {j : Job} {r : Request} {b : ByteArray}
 theorem allocated_row {i : Nat} {s : OutputSection} (m : (outputs j)[i]? = some s) :
     (outputTables j).headers[i+1]? = some (OutputTables.allocatedHeader s.row) := by
   have lt := (List.getElem?_eq_some_iff.mp m).choose
-  rw [OutputTables.headers,List.getElem?_append_left (by simp [outputTables,lt])]
-  simp [outputTables,m]
+  have inside : i < (outputTables j).allocated.length := by
+    simp only [outputTables,allocatedRows,List.length_append,List.length_map]
+    omega
+  rw [OutputTables.headers,List.getElem?_append_left (by simp [inside])]
+  simp only [List.getElem?_cons_succ,List.getElem?_map]
+  change Option.map _ ((allocatedRows j)[i]?) = _
+  rw [allocatedRows,List.getElem?_append_left (by simpa using lt),List.getElem?_map,m]
+  rfl
 
 /-- The output section has the right type, flags, alignment and extent.
 For initialized bytes the section-relative file offset equals the
@@ -24,10 +30,10 @@ theorem packed_section (ok : prepare r = .ok j) (image : Executable j b)
     let base := atId (layout j) s.part.block.id
     readHeader b (outputTables j).decoded i = .ok (h.name,h.sectionAt i,h.addr,h.alignment) ∧
     h.kind = (if s.part.zeroFill then 8 else LinkArrays.code s.output.row.array) ∧
-    h.flags = s.part.flags &&& 7 ∧
+    h.flags = s.part.flags &&& outputMask ∧
     max 1 s.part.alignment ≤ h.alignment ∧ h.addr % h.alignment = 0 ∧
     h.addr ≤ base.address ∧ base.address + s.part.size ≤ h.addr + h.size ∧
-    base.file = (if s.part.zeroFill then h.start else h.start + (base.address - h.addr)) := by
+    base.file = coordinate s.part (if s.part.zeroFill then h.start else h.start + (base.address - h.addr)) := by
   intro i h base
   obtain ⟨pos,_⟩ := slot_section m
   obtain ⟨_,sec⟩ := output_mem (List.mem_of_getElem? pos)
@@ -37,11 +43,12 @@ theorem packed_section (ok : prepare r = .ok j) (image : Executable j b)
   rw [address image.2.placed m]
   refine ⟨read_header ok image (allocated_row pos),?_,flags,Group.alignment (slot_member m),
     (begins sec).2,lo,?_,?_⟩
-  · simp only [h,OutputTables.allocatedHeader,OutputSection.row,zero]
+  · simp only [h,OutputTables.allocatedHeader,OutputSection.row,zero,Bool.false_eq_true,ite_false]
   · change s.piece.stop ≤ s.output.placed.addr + (s.output.placed.stop-s.output.placed.addr)
     rw [Placed.stop,Nat.add_sub_of_le (advances ..)]
     exact hi
-  · have bound := (Region.spans sec).1
+  · apply congrArg (coordinate s.part)
+    have bound := (Region.spans sec).1
     simp only [h,OutputTables.allocatedHeader,OutputSection.row,OutputSection.file,Slot.base,Slot.file,
       OutputSection.offset,zero]
     split

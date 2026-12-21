@@ -46,7 +46,7 @@ private def place : Nat → List Chunk → Map
 private def finish (start : Nat) (m : Map) := (m.getLast?.map Spot.stop).getD start
 
 private def segment (kind flags pos size align : Nat) : Program :=
-  ⟨⟨kind,pos,pos,size,size⟩,flags,align⟩
+  Program.linear ⟨kind,pos,pos,size,size⟩ flags align
 
 structure Layout where
   spots : Map
@@ -55,6 +55,7 @@ structure Layout where
   tbssSize : Nat
   bssSize : Nat
   entry : Nat
+  osabi : Nat
 
 /-- The TLS zero tail consumes no file bytes. The next writable
 contribution can start at the same position as .tbss. -/
@@ -64,7 +65,7 @@ def tlsProgram (xs : Map) (tbssSize : Nat) : List Program :=
     Relr.Dynamic.TlsLayout.Mir.Section.mk s.chunk.flags s.pos s.pos s.pos
       (if zero then tbssSize else s.chunk.size) s.chunk.align zero true
   (Relr.Dynamic.TlsLayout.Mir.layout false sections).toList.map fun h =>
-    ⟨⟨7,h.offset,h.vaddr,h.filesz,h.memsz⟩,4,h.align⟩
+    Program.linear ⟨7,h.offset,h.vaddr,h.filesz,h.memsz⟩ 4 h.align
 
 def tlsBase (m : Map) := ((m.find? (·.chunk.flags == 0x403)).map Spot.pos).getD 0
 
@@ -121,14 +122,14 @@ def layout (chunks : List Chunk) (tbssSize bssSize : Nat := 0)
     [segment 6 4 64 (56*phnum) 8,segment 3 4 s.pos s.chunk.size 1]
   let loads := [segment 1 4 0 (finish head ro) page] ++
     (if code.isEmpty then [] else [segment 1 5 rxStart (finish rxStart rx - rxStart) page]) ++
-    [⟨⟨1,rwStart,rwStart,endLoad-rwStart,endMem-rwStart⟩,6,page⟩]
+    [Program.linear ⟨1,rwStart,rwStart,endLoad-rwStart,endMem-rwStart⟩ 6 page]
   let dyn := (rw.find? (·.chunk.label == ".dynamic")).toList.map fun s =>
     segment 2 6 s.pos s.chunk.size 8
   let eh := (ro.find? (·.chunk.label == ".eh_frame_hdr")).toList.map fun s =>
     segment 0x6474e550 4 s.pos s.chunk.size 4
   let protection := if relro then [segment 0x6474e552 4 rwStart protectedSize 1] else []
   ⟨alloc ++ [str],startup ++ loads ++ dyn ++ tlsProgram rw tbssSize ++ eh ++ protection ++
-    [segment 0x6474e551 6 0 0 16],alignTo str.stop 8,tbssSize,bssSize,0⟩
+    [segment 0x6474e551 6 0 0 16],alignTo str.stop 8,tbssSize,bssSize,0,0⟩
 
 def Layout.size (l : Layout) := l.shoff + 64*(l.spots.length+1)
 
@@ -141,7 +142,7 @@ def Layout.cells (l : Layout) : List Cell :=
     sectionCells (l.shoff+64*(i+1)) (offset (names.getD i []) names)
       c.kind c.flags (if c.flags == 0 then 0 else s.pos) s.pos size
       (index l.spots c.link) c.info c.align c.stride
-  elfHeader l.entry l.phdrs.length l.shoff (l.spots.length+1) 3 ++ ph ++
+  elfHeader l.osabi l.entry l.phdrs.length l.shoff (l.spots.length+1) 3 ++ ph ++
     l.spots.flatMap Spot.cells ++ sh
 
 def Layout.build (l : Layout) := Cell.pack l.size l.cells

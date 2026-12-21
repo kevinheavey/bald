@@ -34,11 +34,11 @@ private theorem vector {ps : List Part} {n : Nat} (aligned : n % 8 = 0)
       obtain ⟨rfl,tail⟩ := List.cons.inj eq
       exact List.mem_cons_of_mem _ (by simpa [Nat.add_assoc] using next.2 xs p ys tail)
 
-private theorem width {g : Packing.Group} (whole : ∀ p ∈ g.parts, Whole p) : g.align = 8 := by
+private theorem width {g : Packing.Group} (whole : ∀ p ∈ g.parts, Whole p) : 8 ∣ g.align := by
   have lower := Group.alignment (g := g) (p := g.first) List.mem_cons_self
   rw [(whole _ List.mem_cons_self).1] at lower
-  have upper : g.align ≤ 8 := by
-    unfold Group.align
+  have upper : g.natural ≤ 8 := by
+    unfold Group.natural
     generalize g.parts = ps at whole ⊢
     induction ps with
     | nil => decide
@@ -47,7 +47,13 @@ private theorem width {g : Packing.Group} (whole : ∀ p ∈ g.parts, Whole p) :
       rw [List.foldr_cons,align]
       have bound := ih rest
       omega
-  omega
+  by_cases big : 3 ≤ g.exponent
+  · rw [Group.align,Nat.max_eq_left (Nat.le_trans upper
+      (show 2^3 ≤ 2^g.exponent from Nat.pow_le_pow_right (by decide) big))]
+    exact Nat.pow_dvd_pow 2 big
+  have lim := Nat.pow_le_pow_right (n := 2) (by decide) (show g.exponent ≤ 3 by omega)
+  have eq : g.align = 8 := by unfold Group.align at *; omega
+  rw [eq]; exact Nat.dvd_refl _
 
 variable {r : Request} {j : Job} {h : OutputSection}
 
@@ -88,8 +94,8 @@ theorem dense (ok : prepare r = .ok j)
     obtain ⟨_,_,_,size,align,_⟩ := source origin (.inr isArray)
     exact ⟨align,size⟩
   have base := (begins (output_mem mem).2).2
-  rw [width whole] at base
-  obtain ⟨size,pieces⟩ := vector base whole
+  have aligned := Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (width whole) (Nat.dvd_of_mod_eq_zero base))
+  obtain ⟨size,pieces⟩ := vector aligned whole
   obtain ⟨endEq,piecesEq⟩ := no_gaps h.placed.group.parts h.placed.addr padding
   simp only [OutputSection.row,Placed.stop,Placed.pieces,endEq,piecesEq,size,Nat.add_sub_cancel_left,true_and]
   exact pieces

@@ -9,7 +9,7 @@ import tempfile
 
 from link_dynamic_objects import compile_c, link
 from link_libc import ARGS
-from link_reference_tools import require, run
+from link_reference_tools import assemble, require, run
 
 
 CHECK = """
@@ -85,8 +85,48 @@ def shared(ref, bald, flavor):
                 run(ref, "--flavor", other, "--compare-data", out, *args, failure="dependencies differ")
     # A dropped occurrence cannot satisfy a later regular import in GNU mode.
     if gnu:
-        run(ref, "-o", "bad", *options, "empty.o", "number.so", "pick.o", failure="unresolved import")
+        run(ref, "-o", "bad", "-z", "defs", *options, "empty.o", "number.so", "pick.o", failure="unresolved import")
         require(not Path("bad").exists(), "revived a previously discarded library")
+
+
+def collected(ref, bald, flavor):
+    # Both references have the same base name. Only the nondefault
+    # version survives. GNU has already retained its earlier provider.
+    obj = assemble("collect", """
+.symver dead,chosen_value@CURRENT
+.symver old,chosen_value@OLD
+.section .data.dead,"aw"
+.quad dead
+.section .data.root,"aw"
+.globl anchor
+.type anchor,@object
+anchor: .quad old
+.size anchor,.-anchor
+""")
+    tools = [[ref, "--flavor", flavor], [flavor]]
+    if bald:
+        tools.append([bald, "--flavor", flavor])
+    prior = None
+    for gc in [False, True]:
+        flags = ["--no-gc-sections", "--gc-sections"]
+        args = [*(flags if gc else reversed(flags)), "-rpath", "$ORIGIN", "-shared", "-soname",
+                "sweep.so", "--as-needed", obj, "number.so", "more.so"]
+        keep = ["more.so"] if gc and flavor == "ld.lld" else ["number.so", "more.so"]
+        for i, tool in enumerate(tools):
+            out = Path(f"collect-{flavor}-{gc}-{i}.so").resolve()
+            run(*tool, "-o", out, *args)
+            if tool[0] == ref:
+                run(*tool, "--check", out, *args)
+                if prior:
+                    fixed = out.with_suffix(".fixed")
+                    run(*tool, "--repair", prior, "-o", fixed, *args)
+                    require(fixed.read_bytes() == out.read_bytes(), "collection changed repair")
+                prior = out
+            require(needed(out) == keep, (out, needed(out)))
+            rows = run("readelf", "-Wr", out)
+            require(("chosen_value@CURRENT" in rows) == (not gc) and "chosen_value@OLD" in rows, rows)
+            value = run("env", "-i", sys.executable, "-c", CHECK, out, "anchor")
+            require(value.strip() == "12", (out, value))
 
 
 def indirect(ref):
@@ -115,8 +155,9 @@ def main():
         inputs(ref)
         for flavor in ["ld.bfd", "ld.lld"]:
             shared(ref, bald, flavor)
+            collected(ref, bald, flavor)
         indirect(ref)
-    print("Lean DT_NEEDED matched GNU and LLD modes on positional, weak, versioned and repeated inputs")
+    print("Lean DT_NEEDED matched GNU and LLD modes on positional, weak, versioned, collected and repeated inputs")
 
 
 if __name__ == "__main__":

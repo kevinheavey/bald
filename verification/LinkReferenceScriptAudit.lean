@@ -27,7 +27,7 @@ theorem solved {extra : Nat} {ctx : Globals} {src : String} {ps : List Part} {cm
 /-- Recover the exact size used in the script from e_ehsize,
 e_phentsize and e_phnum in the emitted image. -/
 theorem read_header_size {j : Job} {b : ByteArray} {machine flags : Nat} (image : Executable j b machine flags) :
-    headerSize (runs (design j).groups).length =
+    headerSize ((runs (design j).groups).length + j.propertyCount) =
       Relr.Elf.number b 52 2 + Relr.Elf.number b 54 2 * Relr.Elf.number b 56 2 := by
   have eh : Relr.Elf.number b 52 2 = 64 :=
     headRead (c := ⟨52,2,64⟩) image (by simp [elfHeader])
@@ -35,8 +35,7 @@ theorem read_header_size {j : Job} {b : ByteArray} {machine flags : Nat} (image 
     headRead (c := ⟨54,2,56⟩) image (by simp [elfHeader])
   have ph : Relr.Elf.number b 56 2 = (programs j).length :=
     headRead (c := ⟨56,2,(programs j).length⟩) image (by simp [elfHeader])
-  have count : (programs j).length = (batches j).length + 2 := by simp [programs,region_count]
-  rw [eh,ent,ph,count]
+  rw [eh,ent,ph,program_count]
   rfl
 
 theorem replayed {j : Job} {b : ByteArray} {src : String}
@@ -50,7 +49,7 @@ theorem replayed {j : Job} {b : ByteArray} {src : String}
   cases eq
   rw [tableSize,← read_header_size image,same]
   have walked := solved run
-  simp only [Nat.add_zero] at walked
+  simp only [Nat.zero_add] at walked
   simp [replay,parsed,walked,Script.guard_ok valid,Script.guard_ok arrays,guard]
 
 theorem positions {j : Job} {b : ByteArray} {machine flags : Nat} (image : Executable j b machine flags) (fit : ScriptFit j) :

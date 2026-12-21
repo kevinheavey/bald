@@ -76,6 +76,15 @@ has no recoverable address, for example when GC is disabled and a section
 is never referenced. A stripped audit checks loaded code and data. Symbol
 publication requires the named audit.
 
+GNU strip can leave an empty RV64 load at the first page boundary
+after the end of the file when removing the section headers. The static
+[audit proof](../verification/LinkReferenceArchLoad.lean) shows that a
+load past the file must have both sizes zero and start at that boundary.
+Removing such a header preserves every file translation and loaded byte.
+The [tests](../verification/link_arch_empty.py) exercise both machines,
+including rejection of nonempty loads, BSS with an out-of-bounds file offset,
+wrong offsets, permissions and virtual addresses.
+
 The [audit](../verification/LinkReferenceArchAudit.lean) only tries
 shortened RISC-V instructions at eligible input sites. It accepts a
 longer encoding even if a shorter one would fit, and allows different
@@ -181,6 +190,24 @@ include literal loads, TSTBR14, CONDBR19, MOVW_UABS, MOVW_SABS,
 MOVW_PREL and 16-, 32- and 64-bit ABS and PREL data. The checked
 signed move forms choose MOVN for negative values.
 
+Both NONE codes (0 and 256) can keep a referenced section alive under
+GC without writing a field.
+[PATCHINST](../verification/LinkReferenceAArch64Patch.lean) can replace
+an instruction, including a CALL26. It must come after any other
+relocation at that offset. Every resolved replacement needs an absolute
+symbol and an unsigned 32-bit result after adding the signed addend.
+The last resolved replacement wins. An undefined weak symbol or the
+null symbol leaves the preceding result intact. Original references
+still participate in archive selection and GC. Only surviving fields
+can request slots, form pairs or trigger veneers.
+
+The [proofs](../verification/LinkReferenceAArch64PatchProofs.lean) cover
+resolution order, validation of superseded expressions and the aligned
+word in the final image with or without relaxation. The
+[tests](../verification/link_arch_patch.py) include script assignments,
+a suppressed GOT pair and a patched call. They compare the call with
+LLD when it supports PATCHINST. Native Bald currently rejects type 316.
+
 [Pair relaxation](../verification/LinkReferenceAArch64Relax.lean)
 is enabled by default. A matched ADRP/LDR can become ADRP/ADD to
 a defined symbol. Only remaining indirect uses reserve GOT slots.
@@ -201,7 +228,7 @@ also cover full direct pairs left after the GOT optimization.
 
 The [branch theorem](../verification/LinkReferenceAArch64Output.lean)
 starts with successful backend relocation and image construction.
-It reads the output opcode and displacement at each input CALL26 or
+It reads the output opcode and displacement at each surviving CALL26 or
 JUMP26 and proves that the destination is correct, including the
 instructions and 64-bit target of any veneer. It also covers the
 unresolved weak CALL26 fallthrough case. Its scope starts with the
@@ -227,6 +254,43 @@ The checker replays the script with the original contribution sizes
 or with the caller's contiguous literal veneers included. It checks
 the path in the file even if a direct branch would also fit.
 
+### Returning past ordinary veneers
+
+A BL in the last word of an input can return to the first word of the
+next one. Inserting a literal veneer there would send the return back
+through the callee. The [planner](../verification/LinkReferenceAArch64Return.lean)
+uses the packed order, including script reordering. At an adjacent pair
+of executable contributions it guards the veneers on both sides unless
+the first input ends with an unconditional JUMP26. This works by default
+with either setting of `--relax`. Each guard branches over one body.
+
+A new four-byte alignment gap before the caller gets a NOP. If the guard
+chain ends in natural alignment padding before the next contribution in
+the same executable load, the linker writes a NOP for four bytes or a
+single in-range B across a larger gap. The layout must remain unchanged.
+The [proofs](../verification/LinkReferenceAArch64ReturnProofs.lean)
+cover guard selection, gap endpoints and the instruction in the ELF.
+The [transfer proof](../verification/LinkReferenceAArch64Conditional.lean)
+reads the guard around each selected indirect body for a protected B or BL.
+
+The [tests](../verification/link_arch_returns.py) return across two bodies,
+aligned continuations and separate executable output sections. They check
+that the audit also accepts a linker placing its veneer after the continuation,
+and rejects a veneer entered directly at the return address.
+
+Even an input without branches can move when an earlier caller grows.
+The planner saves the original fallthrough pairs before reserving space
+at either end. It checks each pair after the last retry. The two inputs
+must still touch or have a bridge across the new alignment gap. A new
+output section uses the maximum alignment of its inputs. The bridge
+must stay within one executable load and fit the signed B range. To
+preserve live registers, the linker rejects a longer transfer here.
+
+The [continuation tests](../verification/link_arch_continuations.py)
+exercise a displaced input after a BL, a tail jump and a leading
+test-bit island. They also check that a damaged bridge fails both
+audits and an unreachable continuation prevents publication.
+
 ### Conditional range extension
 
 By default TSTBR14 and CONDBR19 must reach their targets directly.
@@ -238,13 +302,49 @@ of `--relax`. Supply the same option to the checker and auditor.
 
 The [planner](../verification/LinkReferenceAArch64Islands.lean) keeps
 the original condition and registers and can redirect several branches
-to one B instruction after the caller. This path preserves all registers
+to one B instruction near the caller. This path preserves all registers
 and flags. Beyond B range, the extension permits the literal IP0 sequence
 only for a function symbol with zero addend. Use the option only where
 such transfers can clobber x16. The short instruction must reach the
 island and the island must reach its target at final placement. Each
 appended body, including ordinary veneers in this mode, gets a branch
 around it so a fallthrough path skips the padding, code and literal.
+
+A leading reservation or a literal veneer can raise a caller's
+alignment to eight. When that leaves one instruction between two
+executable contributions, the linker fills the gap with an AArch64
+NOP. It checks that all addresses and file positions stay unchanged.
+The auditor accounts for the NOP when recovering scripted addresses
+and validates the instruction even in a stripped file.
+
+If growth pushes an island's B out of range, the planner starts again
+from the original sizes. All users of that body in the same contribution
+switch together. Each retry removes at least one possible B destination.
+Other branches can still use a register-preserving B. The
+[placement proof](../verification/LinkReferenceAArch64Veneers.lean)
+checks each remaining B at the final addresses.
+
+If the short instruction cannot reach its assigned body after the
+caller, the [planner](../verification/LinkReferenceAArch64Prefix.lean)
+reserves space before that contribution and retries. The guard at the
+start of this space jumps to the original first instruction. Several
+branches can share a body at either end. The two ends may have separate
+bodies for the same target. The planner packs leading bodies backwards
+from the original first instruction, giving priority to the branches
+with the least reach remaining. A guarded B takes eight bytes. A guarded
+literal veneer takes 24. Both leave an aligned boundary for the next body.
+
+Moving the entire contribution by a multiple of its alignment preserves
+internal distances, including those encoded without relocations. If
+neither end is reachable the link fails safely. The linker never splits
+a contribution between instructions.
+
+The [proofs](../verification/LinkReferenceAArch64PrefixProofs.lean)
+cover the retry candidates, preservation of all relocation rows during
+sorting, body extents, original offsets and bytes, and the entry guard
+in the ELF. The [long input tests](../verification/link_arch_leading.py)
+exercise fallthrough from a preceding contribution, sharing, the last
+reachable slot, failure when neither end fits, and both audit modes.
 
 The [proofs](../verification/LinkReferenceAArch64Conditional.lean) read
 the preserved fields, taken path and guard displacement from the ELF
@@ -260,6 +360,20 @@ float ABI and TSO flag must agree across selected files. The output
 takes the union of their RVC bits. An unextracted archive member
 does not contribute flags. Instructions may start at halfword
 addresses in a compressed image.
+
+[File attributes](../verification/LinkReferenceRiscVAttributes.lean)
+are checked after archive selection. Stack alignment must agree
+(default 16 bytes). A6C and A7 atomics cannot be combined. A file
+with unknown x3 usage can mix with global-pointer or shadow-stack
+code. Other nonzero uses must match. Even with `--relax-gp`, every
+selected file must allow x3 as gp (usage 0 or 1) before either
+the producer or the auditor can use gp-relative instructions.
+The [proofs](../verification/LinkReferenceRiscVAttributeProofs.lean)
+relate that choice to every selected file. The
+[tests](../verification/link_arch_attributes.py) also check archive
+extraction, optional and mandatory tags and malformed extents.
+The output omits the non-allocated attributes section.
+
 [Local ISA selection](../verification/LinkReferenceRiscVIsa.lean)
 uses the latest local `$xrv64…` mapping at the original offset. A
 mapping without C or Zca disables compressed edits in that region.
@@ -386,7 +500,13 @@ decode both final instruction words to recover the address of the
 symbol or GOT slot, including the split store immediate.
 [The field proofs](../verification/LinkReferenceRiscVFieldProofs.lean)
 recover the discontiguous branch, compressed branch, compressed jump
-and store immediates. [The call proofs](../verification/LinkReferenceRiscVProofs.lean)
+and store immediates.
+The [control-flow proof](../verification/LinkReferenceRiscVControlProofs.lean)
+starts at backend selection. It decodes the final BRANCH, JAL,
+RVC_BRANCH and RVC_JUMP instructions after GOT changes and all width
+and padding edits. It checks the displacement, condition and register
+fields, including the x0 requirement when JAL becomes C.J.
+[The call proofs](../verification/LinkReferenceRiscVProofs.lean)
 recover the displacement of JAL and AUIPC/JALR and relate the shifted
 return label to the shortened call. With `qemu-riscv64` on PATH the
 tests also run direct, relaxed, unrelaxed, mixed, distant and tail calls,

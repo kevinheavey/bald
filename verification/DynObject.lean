@@ -83,7 +83,7 @@ def interpret (src : Source) (d : DynDir) (v : Versions) (i : Nat) (s : DynSym) 
     (d.ts.lookup 16).isSome || ((d.ts.lookup 30).getD 0).testBit 1,
     s.info / 16 == 0 || (s.shndx != 0 && v.locals.contains i)⟩
 
-private def validRow (src : Source) (d : DynDir) (v : Versions) (i : Nat) (s : DynSym) : Bool :=
+def validRow (src : Source) (d : DynDir) (v : Versions) (i : Nat) (s : DynSym) : Bool :=
   if i == 0 then true else
   let ver := v.entries[i]?.join
   let common := !s.name.isEmpty && [1,2].contains (s.info / 16) && (s.info % 16 ≤ 2 || (s.info % 16 == 5 && s.shndx > 0 && s.shndx < 0xff00))

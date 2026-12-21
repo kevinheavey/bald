@@ -1,16 +1,28 @@
 import LinkComdatWriters
 import LinkSlotSingle
 import LinkKeyRows
+import LinkScatterOffsets
+import LinkKeyAccept
+import LinkKeyGathered
 import LinkKeyRange
 import LinkKeyBases
 import LinkKeyMapped
+import LinkKeyRegions
+import LinkBatchShards
+import LinkBatchFields
+import LinkBatchLld
+import LinkBatchKindWriters
+import LinkBatchDisabled
+import LinkBatchFileIds
+import LinkBatchEncounter
 import LinkStorageBlock
 import Lean
 
 /-! Check the full dependency closure, including both Rust writers. -/
 open LinkReference.Batch LinkReference.GlobalValue
 run_cmd do
-  for thm in [``LinkReference.Binding.row_values, ``decoded, ``noop_read, ``marker_read, ``repair_none,
+  for thm in [``LinkReference.Binding.row_values, ``decoded, ``anonymous_section, ``FileNames.anonymous,
+      ``noop_read, ``marker_read, ``repair_none,
       ``noop_ok, ``lookupAt_numberOf,
       ``Contribution.place, ``LinkReference.Native.place_checked, ``LinkReference.Native.advance_ok,
       ``LinkReference.Native.alignStart_ok, ``LinkReference.Native.separate_ok,
@@ -21,6 +33,34 @@ run_cmd do
       ``LinkReference.LocalValue.missingOutput, ``LinkReference.LocalValue.specialAddress,
       ``LinkReference.LocalValue.absoluteAddress,
       ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
+      ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
+      ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
+      ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,
+      ``LinkReference.Scatter.separated, ``LinkReference.Scatter.position,
+      ``LinkReference.Scatter.bump_count, ``LinkReference.Scatter.tallied,
+      ``LinkReference.Scatter.Stored.unwritten, ``LinkReference.Scatter.Stored.put,
+      ``LinkReference.Scatter.Stored.read, ``LinkReference.Scatter.Stored.full,
+      ``LinkReference.Scatter.Positioned.advance, ``LinkReference.Scatter.scatter,
+      ``LinkReference.Scatter.Sorted.range, ``LinkReference.Scatter.by_file,
+      ``suffix_fits, ``sort_files, ``SortedFiles.labels, ``SortedFiles.encounter, ``GatheredImage.ordered,
+      ``KeyNumbers.occurrence_key, ``LinkReference.Keys.saved_value, ``LinkReference.Keys.choice,
+      ``LinkReference.Keys.retained, ``LinkReference.Keys.reprobe, ``LinkReference.Keys.same_cell,
+      ``LinkReference.Keys.cell_key, ``LinkReference.Keys.chosen,
+      ``LinkReference.Keys.visited, ``LinkReference.Keys.recorded, ``LinkReference.Keys.gathered,
+      ``LinkReference.Keys.legal, ``LinkReference.Keys.Marks.effect, ``LinkReference.Keys.Marks.complete,
+      ``LinkReference.Keys.marked, ``LinkReference.Keys.frozen,
+      ``KeyBitmap.key_words, ``KeyBitmap.number_range, ``LinkReference.Keys.grouped,
+      ``LinkReference.Keys.binary_at, ``LinkReference.Keys.present_at, ``LinkReference.Keys.borrowed,
+      ``LinkReference.Keys.grouped_all, ``LinkReference.Keys.selected_words,
+      ``LinkReference.Keys.select_range, ``LinkReference.Keys.number_marked,
+      ``LinkReference.Keys.dimensions, ``LinkReference.Keys.plan_at, ``LinkReference.Keys.extra_at,
+      ``LinkReference.Keys.within_table, ``LinkReference.Keys.same_home, ``LinkReference.Keys.keyed_at,
+      ``LinkReference.Keys.coverage, ``LinkReference.Keys.range_agrees,
+      ``LinkReference.Keys.prepare_all, ``LinkReference.Keys.plan_valid,
+      ``LinkReference.Keys.representable, ``LinkReference.Keys.Shard.distinct_items,
+      ``LinkReference.Keys.Shard.occurs_iff, ``LinkReference.Keys.unique_sequence,
+      ``LinkReference.Keys.in_sequence, ``LinkReference.Keys.live, ``LinkReference.Keys.exact_count,
+      ``LinkReference.Keys.from_ranges, ``LinkReference.Keys.joined_bytes, ``LinkReference.Keys.assemble,
       ``KeyNumbers.encode_key, ``KeyNumbers.keyed_local, ``KeyNumbers.bald_resolve_names.lookup_key,
       ``LinkReference.Keys.position, ``LinkReference.Keys.masked, ``LinkReference.Keys.ranked,
       ``LinkReference.Keys.found, ``LinkReference.Keys.missing, ``LinkReference.Keys.untagged,
@@ -35,6 +75,12 @@ run_cmd do
       ``KeyNumbers.fresh_entry, ``LinkReference.Keys.probes_ok, ``LinkReference.Keys.fresh_ok,
       ``LinkReference.Keys.Extra.search_ok, ``LinkReference.Keys.Extra.intern_ok,
       ``LinkReference.Keys.Extra.scan_ok, ``LinkReference.Keys.Extra.mapped,
+      ``LinkReference.Keys.distinct, ``LinkReference.Keys.Shard.injective, ``LinkReference.Keys.Shard.native,
+      ``LinkReference.Keys.prepare_ok, ``LinkReference.Keys.joined, ``LinkReference.Keys.allocate,
+      ``LinkReference.Keys.Allocated.number, ``LinkReference.Keys.Allocated.identity,
+      ``file_numbers, ``Agrees.numbered, ``link_numbered,
+      ``LinkReference.Keys.sequence_length, ``LinkReference.Keys.Allocated.read_label,
+      ``owner_reads, ``destinations_length, ``Reads.projects, ``Reads.shared, ``Reads.fields,
       ``ComdatMask.mark_members, ``LinkReference.Comdat.marked, ``LinkReference.Comdat.advance,
       ``LinkReference.Comdat.success, ``LinkReference.Comdat.failure, ``LinkReference.Comdat.valid,
       ``LinkReference.Comdat.added, ``LinkReference.Comdat.collected, ``LinkReference.Comdat.surviving_ok,
@@ -43,6 +89,9 @@ run_cmd do
       ``LinkReference.Selection.eligibleAt_ok, ``LinkReference.Selection.first, ``LinkReference.Selection.pulled,
       ``LinkReference.Selection.load_ok, ``LinkReference.Selection.trace,
       ``bald_resolve_binding.merge_common, ``bald_resolve_binding.select_common,
+      ``LinkBinding.Extracted.policies, ``LinkBinding.Extracted.weak_first,
+      ``LinkReference.Interleaved.policies_update, ``LinkReference.Interleaved.policies_replay,
+      ``LinkReference.Interleaved.policies_select, ``lld_query, ``lld_agrees, ``lld_scanned, ``scanned_with,
       ``LinkReference.Interleaved.ordinary_update, ``LinkReference.Interleaved.common_update,
       ``LinkReference.Interleaved.resumed, ``LinkReference.Interleaved.replay_ok,
       ``LinkReference.Interleaved.decision_ok, ``LinkReference.Interleaved.selected,
@@ -72,7 +121,24 @@ run_cmd do
       ``LinkReference.Slots.fill, ``LinkReference.Slots.complete, ``LinkReference.Slots.filled,
       ``LinkReference.Slots.fetched, ``LinkReference.Slots.Base.example,
       ``same_query, ``Numbering.ownership, ``Numbering.same, ``Numbering.capacity, ``Numbering.row,
-      ``native_numbering, ``native_rows,
+      ``LinkReference.Extracted.step_normalized, ``raw_binding, ``names_length, ``name_slot,
+      ``scan_declared, ``scan_names, ``input_names, ``scan_labels, ``origin_index, ``participates,
+      ``NameData.Faithful.key_value, ``NameData.Faithful.separates, ``NameData.Faithful.count,
+      ``NameTable.home, ``NameTable.homes, ``NameTable.unique_count, ``NameTable.partition,
+      ``NameTable.registered, ``gathered_image, ``link_gathered, ``audit_gathered, ``stripped_gathered,
+      ``LinkReference.Keys.idFor_at, ``LinkReference.Keys.Allocated.direct, ``LinkReference.Keys.Allocated.file,
+      ``active_slot, ``Directory.file, ``Directory.row, ``Directory.alias_iff, ``Directory.inverse,
+      ``Directory.writer, ``GatheredImage.directory,
+      ``ScannedImage.gathered, ``lld_gathered, ``disabled_route, ``disabled_labels, ``NameTable.disabled,
+      ``NameData.read_row, ``NameData.row_index, ``NameData.resolves,
+      ``scan_occurrences, ``collected_input, ``completion,
+      ``indexed_row, ``scan_object, ``scan_active, ``physical_slot, ``used_row, ``used,
+      ``definition_row, ``file_definitions, ``object_definitions, ``native_definitions,
+      ``LinkReference.Selection.normalized_types, ``LinkReference.Selection.native_catalog,
+      ``physical_selection, ``physical_scanned, ``physical_requests, ``physical_agrees, ``link_physical,
+      ``Registered.agrees, ``Registered.file, ``scanned, ``link_scanned, ``audit_scanned,
+      ``stripped_scanned, ``sharded_scanned,
+      ``winner_query, ``missing_query, ``same_destination_iff, ``native_numbering, ``native_rows,
       ``step_ok, ``replay, ``LinkObjects.Rows.ordered, ``all_parts,
       ``link_agrees, ``audit_agrees, ``stripped_agrees] do
     for ax in ← Lean.collectAxioms thm do

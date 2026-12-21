@@ -19,8 +19,8 @@ def SectionOf (j : Job) (id number k : Nat) :=
 
 def Details (j : Job) (d : Defn) (sym : Objects.Symbol) :=
   sym.value = target (layout j) d ∧ sym.size = d.size ∧
-    (sym.binding == 2) = d.weak ∧ sym.kind ≤ 2 ∧ sym.sect ≠ 0 ∧
-    sym.kind = d.kind ∧ (sym.binding = 1 ∨ sym.binding = 2) ∧ SectionOf j d.sectionId sym.sect d.key
+    sym.binding = d.binding ∧ sym.kind ≤ 2 ∧ sym.sect ≠ 0 ∧
+    sym.kind = d.kind ∧ (sym.binding = 1 ∨ sym.binding = 2 ∨ (sym.binding = 10 ∧ sym.kind = 1)) ∧ SectionOf j d.sectionId sym.sect d.key
 
 def Published (j : Job) (sym : Objects.Symbol) :=
   ∃ d, lookup j.source.input (key sym.name) = some d ∧
@@ -40,21 +40,27 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
       change sym.binding ≠ 0 at global
       have part := slot_part mem
       obtain ⟨_,_,_,_,parts⟩ := prepared ok
-      have ordinary : (sym.binding = 1 ∨ sym.binding = 2) ∧ sym.kind ≤ 2 := by
-        rcases parts _ part with ⟨c,_,eq⟩ | ⟨_,_,_,_,_,read,_,_,_,_,_,⟨_,parsed,real⟩,_⟩
+      have ordinary : (sym.binding = 1 ∨ sym.binding = 2 ∨ (sym.binding = 10 ∧ sym.kind = 1)) ∧ sym.kind ≤ 2 := by
+        rcases parts _ part with ⟨c,_,eq⟩ | ⟨_,_,_,sec,_,read,atSec,_,_,_,_,⟨_,parsed,real⟩,_⟩
         · rw [eq] at atSym
           obtain rfl := List.mem_singleton.mp atSym
-          change (17 / 16 = 1 ∨ 17 / 16 = 2) ∧ 17 % 16 ≤ (2:Nat)
+          change (17 / 16 = 1 ∨ 17 / 16 = 2 ∨ (17 / 16 = 10 ∧ 17 % 16 = 1)) ∧ 17 % 16 ≤ (2:Nat)
           decide
         rw [(part_labels (tables read) real).2] at atSym
         obtain ⟨n,row⟩ := List.mem_iff_getElem?.mp (List.mem_filter.mp atSym).1
         rw [Array.getElem?_toList] at row
         have info := ((declarations parsed).bounds n sym row).1.resolve_left global
-        exact ⟨info.1.1,info.2⟩
+        obtain ⟨i,pos⟩ := List.mem_iff_getElem?.mp atSec
+        rw [Array.getElem?_toList] at pos
+        have lim := Nat.lt_trans (Array.getElem?_eq_some_iff.mp pos).choose (tables read).2.1
+        have idx := ((tables read).2.2.1 _ _ pos).2.1
+        have matchedSection := (List.mem_filter.mp atSym).2
+        simp at matchedSection
+        exact ⟨info.1.1,info.2.ordinary (by unfold shnCommon; omega)⟩
       simp only [labelMatches,beq_iff_eq,ite_eq_right global,Option.any_eq_true,
         Bool.and_eq_true] at matched
-      obtain ⟨d,win,⟨⟨⟨id,value⟩,size⟩,weak⟩,kind⟩ := matched
-      refine ⟨d,win,?_,size.symm,weak.symm,ordinary.2,Nat.succ_ne_zero _,kind.symm,
+      obtain ⟨d,win,⟨⟨⟨id,value⟩,size⟩,binding⟩,kind⟩ := matched
+      refine ⟨d,win,?_,size.symm,binding.symm,ordinary.2,Nat.succ_ne_zero _,kind.symm,
         ordinary.1,.inr ⟨t,mem,id.symm,rfl⟩⟩
       · change t.base.address + sym.value = _
         rw [target,id,address file.2.placed mem,value]
@@ -70,13 +76,13 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
     rw [read] at parsed
     cases parsed
     have ordinary := (decl.bounds i c.symbol row).1.resolve_left global
-    refine ⟨c.defn,?_,addr.symm,size.symm,?_,ordinary.2,by change shnAbs ≠ 0; decide,
+    refine ⟨c.defn,?_,addr.symm,size.symm,?_,ordinary.2.ordinary (by rw [abs]; decide),by change shnAbs ≠ 0; decide,
       ?_,ordinary.1.1,.inl ⟨?_,?_⟩⟩
     · have nm : c.defn.key = key c.symbol.name := by rw [defn]; simp [fromSymbol,global]
       rw [nm] at win
       exact win
     · rw [defn]; rfl
-    · rw [defn]; rfl
+    · rw [defn]; simp [fromSymbol,abs,shnAbs,shnCommon]; rfl
     · rw [Job.absoluteIds,List.mem_eraseDups]
       exact List.mem_append_right _ (List.mem_map_of_mem mem)
     · have nz : c.defn.sectionId ≠ 0 := by
@@ -88,7 +94,7 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
   obtain ⟨v,assigned,rfl⟩ := List.mem_map.mp assign
   have zero := assignment_base assigned
   rw [options_eq ok] at assigned
-  refine ⟨_,assignment_wins ok assigned,?_,rfl,by change (16 / 16 == (2:Nat)) = false; decide,
+  refine ⟨_,assignment_wins ok assigned,?_,rfl,by change (16:Nat) / 16 = 1; decide,
     ?_,v.nonzero,by change (16:Nat) % 16 = 0; decide,
     .inl (by change (16:Nat) / 16 = 1; decide),.inl ⟨zero,?_⟩⟩
   · change v.value = (atId (layout j) 0).address + v.value

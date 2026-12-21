@@ -102,6 +102,16 @@ hypothesis. [The transaction](../verification/LinkDeltaHistory.lean) carries
 a proof that the actual patch ran on the preceding bytes. Any number of
 failures leaves both the cache and file intact.
 
+[Frontend.edits](../verification/LinkDeltaFrontend.lean) extends the
+history result to the static CLI after input preparation. It uses
+the same section ranges, automatic constant pooling, runtime profile,
+architecture plans and declared program headers as a fresh command.
+A command can switch architectures, change its linker script or start
+from a damaged predecessor. [The installation proof](../verification/LinkDeltaFrontendProofs.lean)
+also derives the selected image check, reuse conditions for every
+updated cache row and an empty queue on a retry. File reads, argument
+handling and writing a new executable remain outside the theorem.
+
 [Command replay](../verification/LinkHistoryDelta.lean) specializes this
 result to the captured invocations. The executable runs both paths, checks
 byte equality, and emits the incrementally written file for execution.
@@ -111,6 +121,85 @@ to preserve the repaired file and a retry to issue zero stores. To choose
 an arbitrary initial file for the Lean writer, use `LinkReplay --baseline FILE`.
 Bald's different-layout comparison still uses recovered physical fields.
 Its `publication` proof derives agreement from the two independent audits.
+
+[Dynamic repair](link-dynamic.md#rebuild-from-a-previous-image) uses the
+same writer for shared libraries and executables. The result covers a
+whole project over any finite edit history, with a separate previous
+file at each path and freshly resolved providers after every edit.
+[Dynamic histories](link-dynamic-history.md) check the Rust writes,
+current loader scope and the results of bound calls at each step.
+
+## Keeping old section addresses
+
+[The retained-layout writer](../verification/LinkRetained.lean) handles
+ordinary x86-64 `LinkReference.link` requests. Recompute the current job,
+including archive selection and collection. The previous file,
+binding cache and section reservations can be arbitrary. An input slot
+is identified by its current object ordinal and section index. A name,
+flag, alignment or storage mismatch invalidates the reservation.
+The old slot supplies no definitions, labels or input bytes.
+
+[The planner](../verification/LinkRetainedSlots.lean) rounds new ordinary
+contributions to 32 bytes. It can extend a reservation across a retired
+slot to keep its next neighbor in place. Each contribution has at most
+63 bytes of extra capacity, even with malformed old addresses. It leaves
+zero-size anchors and a single frame contribution intact. Multiple frame sections, scripts,
+mergeable constants and other unsupported reservation cases use the
+canonical sparse writer. If any reused slot would move in either file
+or virtual coordinates, the entire proposal falls back.
+
+The fast path preflights canonical feasibility without building that
+file. It checks the proposed input plan, then emits only the sparse
+writes for the new layout. [The mapping proof](../verification/LinkRetainedPlacement.lean)
+uses the permutation of live sections and the bound on each original
+size to transfer the executable contract to the original job. It covers
+the entry point, load permissions, alignment, separation and zero-fill.
+Neither a candidate audit nor a comparison with a fresh output is
+required to accept the repair.
+
+[Agreement](../verification/LinkRetainedAgreement.lean) covers both
+possible outcomes. An error has the exact fresh diagnostic. A success
+agrees with the independently placed fresh output on all live fields
+and winners, and carries the write queue applied to its predecessor.
+[Histories](../verification/LinkRetainedHistory.lean) proves this for
+each step of every finite edit list. After any number of failures, a
+reused slot keeps the file offset and virtual address of the last
+successful publication. This guarantee is about the Lean reservation
+policy. Bald can use different capacities and move different sections.
+
+[The translated section writers](../verification/aeneas/LinkBatchRetained.lean)
+also cover each successful result of the retained-layout linker,
+including retries. `LinkRetained.at_edit` starts at the physical input
+tables, takes the file after the preceding edits as its patch base and
+connects both the retained and ordinary placements to the loaded bytes.
+This uses the same input buffer and symbol count bounds as the fresh
+writer. The LLD result assumes ordinary uses. On histories accepted by
+the whole-section checker, `LinkHistoryNative.Sections.retained` covers
+the native and runtime placements too. For any slot metadata and
+padding the two ordinary planners either both refuse with the same
+message or supply both additional placements and their writer proofs.
+
+[Command replay](../verification/LinkRetainedReplay.lean) exercises
+this writer alongside incremental and cold Bald and the ordinary
+fresh Lean linker. [The native comparison](../verification/LinkRetainedNative.lean)
+recovers the actual placements and checks physical fields, including
+the five-byte near jump and all its uses on a forwarded link.
+`Installed.calls` proves that following the native entry and reading
+the two Lean calls reaches the same chosen definition at their own
+addresses. For images with a frame, replay uses the native unwind
+index to locate the surviving record after retirement. Ordinary Lean
+images contain the frame bytes. The test separately constructs and
+checks a fresh runtime image with the compact search index.
+
+[The test](../verification/link_retained_history.py) ran 31 successful
+edits and two consecutive refusals. On 24 successes the reservation plan
+worked, and on nine the addresses differed from the fresh Lean layout.
+Both callers stayed in place when the weak definition grew, outgrew
+its slot and lost to a strong replacement. The test checks that the
+vacated region is cleared, collection can force fallback, retry needs
+no stores and zero-size symbols keep their alignment. It exercises
+truncated and damaged starting files and rejects a damaged forwarding
+jump and two different forged rollback histories.
 
 ## Thin archive edits
 
@@ -199,6 +288,14 @@ python3 verification/link_history.py --linker target/debug/bald-elf \
   --work-dir "$work" --lean --manifest "$work/links"
 # Optional offline replay without executing any images
 "$work/LinkReplay" < "$work/links"
+```
+
+To run the reservation and rollback checks separately in that workspace,
+use the same pinned toolchain and build the retained-layout replay.
+
+```sh
+(cd verification && python3 ../scripts/compile-lean.py --deps LinkRetainedProofs --exe LinkRetainedReplay)
+TMPDIR=/dev/shm python3 verification/link_retained_history.py --linker target/debug/bald-elf
 ```
 
 For the separate thin archive walk, build the reference executable too.

@@ -1,4 +1,5 @@
 import LinkReferenceStripped
+import LinkReferencePropertyAudit
 import LinkReferenceEmpty
 
 /-! Static linker-defined names. Search ordinary inputs first. Only
@@ -110,13 +111,15 @@ def check (r : Request) (b : ByteArray) :=
   | .ok p => validate p.job b
   | .error _ => false
 
-def locate (p : Plan) (b : ByteArray) (stripped : Bool) : ResultOf LinkPlan.Layout :=
+def locate (p : Plan) (b : ByteArray) (stripped : Bool) : ResultOf LinkPlan.Layout := do
+  PropertyAudit.verify p.job b stripped
   if stripped then
     match Stripped.anchored p.job b with
     | some l => pure l
     | none => throw "cannot locate every contribution from the entry point"
-  else placementsProvided p.job b
-    (p.supplied.map (·.name.bytes) ++ p.job.options.markers.map (·.name.bytes)) (Stripped.scripted p.job b)
+  else
+    placementsProvided p.job b
+      (p.supplied.map (·.name.bytes) ++ p.job.options.markers.map (·.name.bytes)) (Stripped.scripted p.job b)
 
 /-- Recover addresses before choosing the byte and layout contract.
 Both paths check the program header extent before traversing it. -/

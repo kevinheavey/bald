@@ -101,3 +101,177 @@ fn emit_relocs_export_only_abi_definitions_follow_reference() {
     let (reference, bald) = link_both(&dir, &["--emit-relocs", "--no-entry", "--export=add"], &[lib]);
     assert_eq!(linking_symbols(&bald), linking_symbols(&reference));
 }
+
+/// wasm-ld 23 replaces a missing weak function with a local stub symbol, so
+/// `--emit-relocs` lists it once among the globals and again among the
+/// locals of each input that names it; relocations take the last entry.
+#[test]
+fn emit_relocs_lists_weak_stubs_again_for_each_input() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let user = |name: &str| {
+        wasm_compile_o2(
+            dir,
+            name,
+            &format!(
+                "__attribute__((weak)) int maybe(int);\nstatic int twice(int x) {{ return 2 * x; }}\n\
+                 int (*volatile {name}_hook)(int) = twice;\n\
+                 int {name}(int x) {{ return {name}_hook(x) + (maybe ? maybe(x) : 0); }}\n"
+            ),
+            &[],
+        )
+    };
+    let objects = [user("first"), user("second")];
+    let (reference, bald) = link_both(dir, &["--emit-relocs", "--no-entry", "--export-all"], &objects);
+    let stubs = linking_symbols(&reference).iter().filter(|s| s.ends_with("undefined_weak:maybe")).count();
+    assert_eq!(stubs, 3);
+    assert!(bald == reference);
+}
+
+/// wasm-ld 23 names a trap stub after its symbol as it prints it: demangled
+/// unless `--no-demangle`, and C's `main(argc, argv)` (`__main_argc_argv`)
+/// as `main` either way. A signature-mismatch stub is local but not hidden.
+/// The name section and the `--emit-relocs` symbol table both use the name.
+#[test]
+fn trap_stubs_take_the_printed_symbol_name() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let weak = wasm_compile_o2(
+        dir,
+        "weak",
+        "__attribute__((weak)) int _Z2wfi(int);\n__attribute__((weak)) int __main_argc_argv(int, char **);\n\
+         __attribute__((export_name(\"weak\"))) int weak(void) {\n\
+           return (_Z2wfi ? _Z2wfi(1) : 0) + (__main_argc_argv ? __main_argc_argv(1, 0) : 0);\n\
+         }\n",
+        &[],
+    );
+    let defined = wasm_compile_o2(
+        dir,
+        "defined",
+        "int _Z2sfi(int x) { return x; }\nint __main_argc_argv(int argc, char **argv) { return argc; }\n",
+        &[],
+    );
+    let mismatched = wasm_compile_o2(
+        dir,
+        "mismatched",
+        "int _Z2sfi(double);\nint __main_argc_argv(int);\n\
+         __attribute__((export_name(\"bad\"))) int bad(void) { return _Z2sfi(1.0) + __main_argc_argv(3); }\n",
+        &[],
+    );
+    for (demangle, wf, sf) in [(true, "wf(int)", "sf(int)"), (false, "_Z2wfi", "_Z2sfi")] {
+        let mut args = vec!["--emit-relocs", "--no-entry"];
+        if !demangle {
+            args.push("--no-demangle");
+        }
+        let (reference, bald) = link_both(dir, &args, std::slice::from_ref(&weak));
+        let symbols = linking_symbols(&reference);
+        for stub in [format!("undefined_weak:{wf}"), "undefined_weak:main".into()] {
+            assert!(symbols.iter().any(|s| s == &format!("0 0x6 {stub}")), "{stub} in {symbols:?}");
+        }
+        assert!(bald == reference, "weak stubs, demangle {demangle}");
+        let (reference, bald) = link_both(dir, &args, &[mismatched.clone(), defined.clone()]);
+        let symbols = linking_symbols(&reference);
+        for stub in [format!("signature_mismatch:{sf}"), "signature_mismatch:main".into()] {
+            assert!(symbols.iter().any(|s| s == &format!("0 0x2 {stub}")), "{stub} in {symbols:?}");
+        }
+        assert!(bald == reference, "signature stubs, demangle {demangle}");
+    }
+}
+
+/// wasm-ld 23 gives each custom section of `--emit-relocs` output a section
+/// symbol, in the order of the sections, not of their names: DWARF 5's
+/// `.debug_abbrev`, `.debug_info`, `.debug_rnglists`, `.debug_str_offsets`, ...
+#[test]
+fn emit_relocs_section_symbols_follow_section_order() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let objects = [
+        wasm_compile_o2(dir, "a", "int helper(int x) { return x * 3; }\nint run(int y) { return helper(y) + 1; }\n", &[
+            "-g",
+            "-gdwarf-5",
+        ]),
+        wasm_compile_o2(dir, "b", "int other(int x) { return x - 3; }\n", &["-g", "-gdwarf-4"]),
+    ];
+    let args = ["--emit-relocs", "--no-entry", "--no-gc-sections", "--export=run", "--export=other"];
+    let (reference, bald) = link_both(dir, &args, &objects);
+    let sections = linking_symbols(&reference).iter().filter(|s| s.starts_with("3 ")).count();
+    assert!(sections >= 5, "{:?}", linking_symbols(&reference));
+    assert!(bald == reference);
+}
+
+/// `--emit-relocs` writes BSS into the data section, but wasm-ld 23 still
+/// zero-fills it in `__wasm_init_memory` rather than copying the passive
+/// segment and dropping it.
+#[test]
+fn emit_relocs_shared_memory_still_zero_fills_bss() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let lib = wasm_compile_o2(
+        dir,
+        "lib",
+        "int zeros[100];\nstatic int more[50];\nint ones[4] = {1, 2, 3, 4};\n\
+         int *get(int i) { more[i]++; return zeros + ones[i] + more[i + 1]; }\n",
+        &["-matomics", "-mbulk-memory", "-fdata-sections"],
+    );
+    for merge in [&[][..], &["--no-merge-data-segments"]] {
+        let args =
+            [&["--emit-relocs", "--shared-memory", "--max-memory=131072", "--no-entry", "--export=get"][..], merge]
+                .concat();
+        let (reference, bald) = link_both(dir, &args, std::slice::from_ref(&lib));
+        assert!(reference.windows(3).any(|w| w == [0xfc, 11, 0]), "wasm-ld clears BSS with memory.fill");
+        assert!(reference == bald, "{args:?}");
+    }
+}
+
+/// wasm-ld 23 lists its indirect function table as visible under
+/// `--export-table`, but as hidden when only `--export-all` or `--export`
+/// exports it.
+#[test]
+fn emit_relocs_export_table_makes_the_table_symbol_visible() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let lib = wasm_compile_o2(
+        dir,
+        "lib",
+        "int one(void) { return 1; }\nint (*volatile fp)(void) = one;\nint run(void) { return fp(); }\n",
+        &[],
+    );
+    for (option, flags) in [
+        ("--export-table", "5 0x0 __indirect_function_table"),
+        ("--export-all", "5 0x4 __indirect_function_table"),
+        ("--export=__indirect_function_table", "5 0x4 __indirect_function_table"),
+    ] {
+        let (reference, bald) =
+            link_both(dir, &["--emit-relocs", "--no-entry", "--export=run", option], std::slice::from_ref(&lib));
+        let expected = linking_symbols(&reference);
+        assert!(expected.iter().any(|s| s == flags), "{option}: {expected:?}");
+        assert_eq!(linking_symbols(&bald), expected, "{option}");
+    }
+}
+
+/// wasm-ld 23 creates a shared library's `__stack_pointer` import before
+/// reading any input, just ahead of `__memory_base` and `__table_base`, so
+/// `--emit-relocs` lists it there when an input uses it.
+#[test]
+fn emit_relocs_shared_library_lists_the_stack_pointer_with_the_bases() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let pic = ["-fPIC", "-fvisibility=default"];
+    let leaf = wasm_compile_o2(dir, "leaf", "int leaf(int x) { return x * 2; }\n", &pic);
+    let user = wasm_compile_o2(
+        dir,
+        "user",
+        "void sink(char *);\nint user(int n) { char b[64]; b[n & 63] = 1; sink(b); return b[3]; }\n",
+        &pic,
+    );
+    for mode in ["-shared", "-pie"] {
+        let args =
+            ["--experimental-pic", "--emit-relocs", mode, "--no-entry", "--unresolved-symbols=import-dynamic"];
+        let (reference, bald) = link_both(dir, &args, &[leaf.clone(), user.clone()]);
+        let expected = linking_symbols(&reference);
+        if mode == "-shared" {
+            assert_eq!(expected[..3], ["2 0x10 ?", "2 0x10 ?", "2 0x10 ?"], "{expected:?}");
+        }
+        assert_eq!(linking_symbols(&bald), expected, "{mode}");
+    }
+}

@@ -155,14 +155,14 @@ def segment (lld : Bool) (page word : Nat) (d : Decl) (os : List Output) : Heade
   let p := minField (·.pos.lma) os
   let backed := os.filter (!·.nobits)
   let load := d.kind == 1
+  let av := peak (os.map (·.align))
   let first := if lld && !load then (os.head?.map (·.pos.f)).getD 0
-    else if backed.isEmpty then v % page
+    else if backed.isEmpty then v % (if load then max page av else page)
     else if load && !lld then minField (fun o => o.pos.f - (o.pos.lma-p)) backed
     else minField (·.pos.f) backed
   let last := if lld && !load then
       (os.getLast?.map (fun o => o.pos.f + if o.nobits then 0 else o.size)).getD 0
     else peak (backed.map fun o => o.pos.f + o.size)
-  let av := peak (os.map (·.align))
   let rewind := if d.fileHdr then first else if d.table then first - 64 else 0
   let same := os.all (fun x => some (delta x) == os.head?.map delta)
   let top := peak (os.map fun o =>

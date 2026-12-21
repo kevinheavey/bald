@@ -11,7 +11,7 @@ structure Word where
   width : Nat
   expr : Script.Tree
 
-def tag := "\x01ld."
+def tag := Script.privateTag
 
 def word (i : Nat) (x : Nat × Script.Action) : Option Word :=
   match x.2 with

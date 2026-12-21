@@ -45,6 +45,13 @@ pub type Shard = hashbrown::HashTable<ShardEntry, bald_input_storage::ArenaAlloc
 /// resolution shard.
 pub const KEY_WORD: usize = 64;
 
+/// Borrow the complete words of a finished occurrence array. Archive
+/// partitions start and end at word boundaries, so no byte is lost.
+#[inline(always)]
+pub fn key_words(seen: &[u8]) -> &[[[u8; 8]; 8]] {
+    seen.as_chunks::<8>().0.as_chunks::<8>().0
+}
+
 // Compress eight 0/1 bytes to eight bits, the first lowest.
 #[inline(always)]
 fn pack_byte(chunk: [u8; 8]) -> u64 {
@@ -60,6 +67,12 @@ fn pack_word(word: &[[u8; 8]; 8]) -> u64 {
         byte += 1;
     }
     bits
+}
+
+/// Number the word range assigned to this shard in the shared array.
+#[inline]
+pub fn number_range(seen: &[[[u8; 8]; 8]], first: usize, bases: &mut [u32], bits: &mut [u64], count: u32) -> u32 {
+    number_keys(&seen[first..first + bases.len()], bases, bits, count)
 }
 
 /// Number one shard's consecutive key words from its current count.

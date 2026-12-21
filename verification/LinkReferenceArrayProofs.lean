@@ -16,15 +16,16 @@ variable {r : Request} {j : Job} {p : Part} {idx : Nat} {b : ByteArray}
 theorem selected (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
     (slot : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok f)
     (sec : s ∈ f.sections.toList) (nonempty : 0 < s.size) (alloc : s.flags &&& 2 ≠ 0)
-    (array : LinkArrays.isArray s.kind) :
+    (included : excluded s = false) (array : LinkArrays.isArray s.kind) :
     ∃ p, Origin (r.regular ++ ms) p idx b f s ∧ p.block ∈ j.source.blocks ∧
-      (p ∈ j.parts ↔ p.block.object ∈ select j.source.input ∧ p.block.id ∉ discarded j.source.input) :=
-  retained_root ok archive slot read sec nonempty alloc ((Bool.or_eq_true _ _).mpr (.inr array))
+      (p ∈ j.parts ↔ p.block.object ∈ select j.source.input ∧ p.block.id ∉ discarded j.source.input ∧
+        p.block.id ∉ j.source.excluded) :=
+  retained_root ok archive slot read sec nonempty alloc included ((Bool.or_eq_true _ _).mpr (.inr array))
 
 theorem source (src : Origin inputs p idx b f s)
     (evidence : LinkArrays.isArray s.kind ∨ (LinkArrays.family p.name).isSome) :
     ∃ k, LinkArrays.family p.name = some k ∧ k.kind = s.kind ∧
-      p.size % 8 = 0 ∧ p.alignment = 8 ∧ p.flags &&& 7 = 3 ∧ p.zeroFill = false := by
+      p.size % 8 = 0 ∧ p.alignment = 8 ∧ p.flags &&& outputMask = 3 ∧ p.zeroFill = false := by
   obtain ⟨_,_,read⟩ := src.2.2.2.2.2.2.2.1
   unfold readPart at read
   split at read

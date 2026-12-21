@@ -209,9 +209,8 @@ pub fn init_tls(segments: &[Segment], tls: &Tls<'_>, memory64: bool) -> Checked<
         for segment in segments.iter().filter(|s| s.tls) {
             let Some(index) = segment.index else { continue };
             body.extend([0x20, 0]);
-            // Cooperative threading copies the first template as wasm-ld
-            // does, to the TLS base itself.
-            if tls.set.is_none() || segment.address != tls.base {
+            // As in wasm-ld, the first template goes to the TLS base itself.
+            if segment.address != tls.base {
                 ptr(&mut body, segment.address - tls.base, memory64)?;
                 body.push(if memory64 { 0x7c } else { 0x6a });
             }

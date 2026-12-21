@@ -40,17 +40,19 @@ private theorem selfOwner {f : FileInfo} {n : Std.U32} (inside : n.val < count f
     (identityOwners f).val[n.val]? = some n := by
   simp [identityOwners,inside,scalar_id]
 
+def decision (select : SelectorFn) (j : Job) (l : Layout) (g : Global)
+    (q : Option Nat × Bool) : Option Destination :=
+  match (select j l g q.1 q.2).match with
+  | .ok (.resolved t) => some t
+  | _ => none
+
 private def choose (select : SelectorFn) (j : Job) (l : Layout) (g : Global)
     (idx : Nat) (b : ByteArray) (f : FileInfo) (n : Nat) : Option Destination :=
   if n ≠ 0 ∧ n < firstNonlocal f then
     match (LocalValue.find j l idx b f n).match with
     | .ok t => some t
     | _ => none
-  else
-    let key := symbolAt idx f n
-    match (select j l g key.1 key.2).match with
-    | .ok (.resolved t) => some t
-    | _ => none
+  else decision select j l g (symbolAt idx f n)
 
 def collect (select : SelectorFn) (j : Job) (l : Layout) (g : Global)
     (idx : Nat) (b : ByteArray) (f : FileInfo) : Symbols :=
@@ -106,7 +108,13 @@ theorem collected {r : Request} {ms : List ByteArray} {out b : ByteArray} {a : S
       (n := x.row.sym) indexed.1 slot binding live key.1.symm key.2.symm
     exact ⟨t,by simp [collect,indexed.1,choose,here,run],target⟩
   · obtain ⟨t,run,target⟩ := pick live g
-    exact ⟨t,by simp [collect,indexed.1,choose,here,key,run],target⟩
+    exact ⟨t,by simp [collect,indexed.1,choose,here,key,decision,run],target⟩
+
+theorem global_decision (select : SelectorFn) (j : Job) (l : Layout) (g : Global)
+    (idx : Nat) (b : ByteArray) (f : FileInfo) {n : Nat}
+    (gl : firstNonlocal f ≤ n) (inside : n < count f) :
+    (collect select j l g idx b f).rows[n]? = some (decision select j l g (symbolAt idx f n)) := by
+  simp [collect,choose,inside,Nat.not_lt_of_ge gl]
 
 theorem same_query (select : SelectorFn) (j : Job) (l : Layout) (g : Global)
     (idx : Nat) (b : ByteArray) (f : FileInfo)

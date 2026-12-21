@@ -24,7 +24,8 @@ private theorem retains_use (ok : prepare r = .ok j) {p : Part} (mem : p ∈ j.p
   dsimp only [selectParts] at rest
   split at rest <;> try contradiction
   obtain ⟨_,_,next⟩ := bind_read rest
-  obtain ⟨_,checkedTargets,h⟩ := bind_read next
+  obtain ⟨_,checkedTargets,extra⟩ := bind_read next
+  obtain ⟨_,_,h⟩ := bind_read extra
   simp only [pure,Except.pure,Except.ok.injEq] at h
   subst j
   dsimp only at parts mem win ⊢
@@ -95,7 +96,7 @@ theorem local_winner (ok : prepare r = .ok j) {ms : List ByteArray} {idx i : Nat
     cases read
     rw [row] at slot
     cases slot
-    refine ⟨rfl,loc,yes,(bounds.2 yes).2.1,span.imp_right ?_⟩
+    refine ⟨rfl,loc,yes,(bounds.2 yes).2.1.resolve_right (by simp [loc]),span.imp_right ?_⟩
     rintro ⟨sec,atRow,_,within⟩
     exact ⟨sec,atRow,within⟩
   · obtain ⟨_,_,_,_,_,_,_,_,short⟩ := table.symbol row
@@ -140,10 +141,9 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
     rw [sectionSlot] at sectionAt
     cases sectionAt
     refine ⟨p,m,origin,id,?_⟩
-    obtain ⟨h,load,kind,_,_,house,_⟩ := file.1.2.2.2.2 p m
-    obtain ⟨_,fileSize,addr,_⟩ := (file.1.2.2.1 h load).2.2.2 kind
+    have addr := file.1.extent m
     have size := origin.2.2.2.2.1
-    split at house <;> omega
+    omega
   · obtain ⟨⟨_,_,n,_,_,_,_,_,_,abs,_,eq⟩,_⟩ := absolute_target ok file m
     rw [eq] at id
     simp only [fromSymbol,abs,shnAbs] at id

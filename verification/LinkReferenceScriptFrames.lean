@@ -39,16 +39,18 @@ def index (os : List OutputSection) :=
 
 def program (s : OutputSection) : Program :=
   let n := s.placed.stop-s.placed.addr
-  ⟨⟨0x6474e550,s.file,s.placed.addr,n,n⟩,4,4⟩
+  ⟨⟨0x6474e550,s.file,s.placed.addr,n,n⟩,4,s.placed.group.align,s.placed.group.load.getD s.placed.addr⟩
 
 structure Data where
   blocks : List Block := []
   ranges : List Unwind.Span := []
 
-def complete (s : OutputSection) :=
-  let g := s.placed.group
+def whole (g : Packing.Group) :=
   g.first.block.unwind && g.name == g.first.name && g.rest.isEmpty &&
-    g.padding.all (· == 0) && s.placed.stop == s.placed.addr+g.first.size
+    g.padding.all (· == 0)
+
+def complete (s : OutputSection) :=
+  whole s.placed.group && s.placed.stop == s.placed.addr+s.placed.group.first.size
 
 def block (b : ByteArray) (start : Nat) (p : Part) : Block :=
   let sites := (List.range p.size).map fun i =>

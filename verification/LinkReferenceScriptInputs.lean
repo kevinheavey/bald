@@ -6,24 +6,30 @@ Use the rules before orphan expansion, including for archive members. -/
 namespace LinkReference.Packing.ScriptLayout
 open LinkObjects Relr.Dynamic
 
-abbrev Rules := List Script.Action
+/-- A script with no input selectors still constrains custom sections.
+An explicit orphan policy also admits unmatched application inputs so
+it can diagnose, place or discard them after selection and GC. -/
+abbrev Rules := Option (List Script.Action)
 
 def rules (opt : LinkOptions) : Rules :=
-  ((opt.script.bind Script.script).map (Script.selectors ∘ ScriptWords.commands)).getD []
+  opt.script.map fun src =>
+    let rules := ((Script.script src).map (Script.selectors ∘ ScriptWords.commands)).getD []
+    if opt.orphanPolicy.isSome then .select {patterns := [.starts ""]} :: rules else rules
 
 def named (rs : Rules) (name : String) : Bool :=
-  rs.any (Script.acceptsName name)
+  rs.any (·.any (Script.acceptsName name))
 
-/-- Apply the same parser and matcher that will select live parts.
-An orphan synthesized later cannot admit a custom input. -/
-theorem named_iff (opt : LinkOptions) (p : Part) :
+/-- Admission precedes ordered archive extraction. Check only the name
+here and apply file guards once physical slots are assigned. -/
+theorem named_iff (opt : LinkOptions) (p : Part) (ordinary : p.block.id % 65536 ≠ shnCommon)
+    (implicitPolicy : opt.orphanPolicy = none) :
     named (rules opt) (String.ofList (p.name.map Char.ofNat)) ↔
       ∃ src cs, opt.script = some src ∧ Script.script src = some cs ∧
-        ∃ a ∈ Script.selectors (ScriptWords.commands cs), Script.accepts p.scriptInput a := by
+        ∃ a ∈ Script.selectors (ScriptWords.commands cs), Script.acceptsName (Script.spelling p.scriptInput) a := by
   cases h : opt.script with
   | none => simp [named,rules,h]
   | some src =>
     cases r : Script.script src <;>
-      simp [named,rules,h,r,Script.accepts,Script.spelling,Part.scriptInput]
+      simp [named,rules,h,r,implicitPolicy,Script.spelling,Part.scriptInput,ordinary]
 
 end LinkReference.Packing.ScriptLayout

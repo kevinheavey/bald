@@ -57,32 +57,65 @@ private def gotFlags (j : Job) (b : ByteArray) (known : Addresses) : Job := Id.r
   if load.flags != 6 then return j
   return {j with parts := j.parts.map fun p => if p.block.id == id then {p with flags := 3} else p}
 
+/-- Script estimates use the input alignment. A literal body may
+have raised it from four to eight. Probe across one NOP for a branch
+to a literal veneer and let script replay verify the new positions. -/
+private def alignedCaller (v : View) (p : Part) (rs : List Fixup) (base : Nat) : Nat :=
+  if base % 8 != 4 || p.alignment ≥ 8 || v.read base 4 != some 0xd503201f then base
+  else
+    let shifted := rs.any fun r => Id.run do
+      if r.owner != p.block.id || !r.relax || !AArch64.control r.code then return false
+      let pc := base + 4 + r.offset
+      let some w := v.read pc 4 | return false
+      let via := armTarget r pc w
+      if via < ↑(base+4+p.size) then return false
+      return (v.veneer via.toNat).any (·.2 == 16)
+    if shifted then base+4 else base
+
 /-- Count only the contiguous bodies referenced by this caller.
 Include guards in the checked fields, even without a script. A guarded
 island must start at the next available offset outside the input. -/
 private def withVeneers (arch : Backend) (j : Job) (rs : List Fixup) (l : Layout)
     (b : ByteArray) : Job := Id.run do
-  if arch.machine != 183 || (j.options.script.isNone && !rs.any (·.relax)) then return j
+  if arch.machine != 183 || !rs.any (fun r => AArch64.control r.code) then return j
   let v := View.mk b (segments b) [] []
-  let parts := j.parts.map fun p => Id.run do
-    if partPermissions p != 5 then return p
-    let base := (atId l p.block.id).address
+  let sized := j.parts.map fun p => Id.run do
+    if partPermissions p != 5 then return (p,false)
+    let base := alignedCaller v p rs (atId l p.block.id).address
     let bodies := rs.filterMap fun r => do
       guard (r.owner == p.block.id && AArch64.control r.code && !AArch64.fallthrough r j)
       let pc := base+r.offset
       let a := armTarget r pc (← v.read pc 4)
-      guard (a != r.destination j l && a ≥ ↑(base+p.size))
+      guard (a != r.destination j l && (r.leadingEnd.isSome || a ≥ ↑(base+p.size)))
       let (dest,n) ← v.veneer a.toNat r.relax
       guard ((n == 16 || (r.relax && n == 4)) && (dest : Int) == r.destination j l)
-      return (a.toNat-base,r.relax,n == 4)
+      return (a.toNat-base,r.relax,n == 4,r.leadingEnd)
+    let (front,back) := bodies.eraseDups.partition fun (_,_,_,stop) => stop.isSome
     let mut part := p
-    for (off,guarded,jump) in bodies.eraseDups.mergeSort (fun x y => x.1 ≤ y.1) do
+    let mut cursor := none
+    let mut raised := false
+    for (off,_,jump,stop) in front.mergeSort (fun x y => x.1 ≥ y.1) do
+      let pos := cursor.getD (stop.getD 0)
+      let a := AArch64.island (AArch64.leadingStart pos jump) true jump
+      if off != a.offset || a.first < 4 || a.stop != pos then break
+      part := {part with block.sites := part.block.sites ++ a.guards p.block.id}
+      cursor := some a.first
+      raised := true
+    for (off,guarded,jump,_) in back.mergeSort (fun x y => x.1 ≤ y.1) do
       let a := AArch64.island part.size guarded jump
       if off != a.offset then break
+      -- A different placement can put the continuation in this
+      -- space. Only count a guard when its B is present.
+      if guarded && v.read (base+a.first) 4 != some a.guardWord then break
+      raised := raised || guarded
       part := {part with size := a.stop, alignment := max part.alignment (if jump then 4 else 8)
                          block.sites := part.block.sites ++ a.guards p.block.id}
-    return part
-  return {j with parts, source.blocks := parts.map Part.block}
+    return (part,raised)
+  let ids := (sized.filter Prod.snd).map (fun x => x.1.block.id)
+  let placed := {j with parts := sized.map Prod.fst}
+  let paths := AArch64.Returns.original j rs
+  let gaps := AArch64.Returns.gaps placed (ids ++ paths.map Prod.fst)
+  return AArch64.fill placed l ids gaps
 
 /-- The offset of the second CIE distinguishes grouped and interleaved
 FDEs. Build the alternative solely from the selected input records,
@@ -193,8 +226,11 @@ def arm (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (Lis
   need (partPermissions caller == 5 && dest % 4 == 0 && (dest : Int) == r.destination j l &&
     (loads b).any fun h => h.flags == 5 && h.segment.kind == 1 && h.segment.vaddr ≤ via &&
       via+n ≤ h.segment.vaddr+h.segment.filesz) "invalid AArch64 veneer"
-  if r.relax then
+  if r.relax && (p.arch.extend r.code ||
+      !(AArch64.Returns.continues j l caller || AArch64.Returns.terminal p.rows caller)) then
     let base := (atId l r.owner).address
+    if let some stop := r.leadingEnd then
+      need (base+4 ≤ via && via+n ≤ base+stop) "misplaced leading island"
     need ((n == 4 || n == 16) && base ≤ via && guarded caller (via-base) (n == 4))
       "missing AArch64 island guard"
   else if n == 4 then

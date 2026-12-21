@@ -7,7 +7,9 @@ when an object or archive contains SHF_TLS or STT_TLS. Use `--runtime`
 to request that builder explicitly. It uses the same archive ordering,
 symbol resolution, section GC and byte writer as the ordinary reference
 link. Use `--check` with the same inputs to validate its directory and
-live fields. The alternate-layout audits do not yet handle runtime images.
+live fields. Use `--audit` or `--audit-stripped`
+to check independently linked executables, including their
+[frame indexes](link-unwind.md#auditing-static-runtime-images).
 
 Without a script, [the TLS planner](../verification/LinkReferenceTls.lean) places live
 `.tdata` contributions before `.tbss`, preserving input order within
@@ -64,10 +66,52 @@ and field contract. `Runtime.link_correct` proves that a successful
 runtime link passes the checker. These results do not prove the runtime
 input decoder, the kernel or the machine code that installs FS.
 
+## Auditing a different TLS layout
+
+The [static audit](../verification/LinkReferenceTlsAudit.lean) reads
+PT_TLS and derives the candidate TP from the aligned end of its memory
+extent. Each selected contribution must fit at its own alignment.
+The template must report the maximum alignment of the selected
+inputs and their scripted outputs. The [alignment theorem](../verification/LinkReferenceTlsAuditProofs.lean)
+derives this from replay even for an executable with no section table.
+The script test raises a 4-byte initializer to 16 KiB and checks
+that reducing `p_align` to the old input maximum fails the audit.
+The file range ends with the last initializer, the memory range ends
+with the last contribution, and no two TLS contributions overlap.
+The whole initializer maps to the indicated bytes through PT_LOAD.
+A zero-only block has no file bytes to check. Ordinary data can occupy
+the same virtual range as `.tbss`, which lives in the per-thread copy.
+
+The named audit rebases STT_TLS offsets and checks symbol sizes,
+binding, visibility and the section's storage type and bounds. The
+stripped audit starts at the entry point, follows TP-relative fields
+and can follow a relocated pointer inside an initializer back to
+ordinary data. With `-T`, both modes also replay the script. This can
+locate storage retained only by `KEEP` after stripping. The tests use
+a shared writable load, a separate 8 KiB-aligned template load, generated
+words and a sparse zero-only template. Every placement still has to
+satisfy the byte checks.
+As for ordinary code, unreachable anonymous storage can prevent recovery.
+
+Given a selected site and its TLS winner, the [proofs](../verification/LinkReferenceTlsAuditProofs.lean)
+relate the mapped field to the candidate TP. For a literal or zero-filled
+byte, `Tls.Audit.delivered` reads the original value at the resulting
+address in any valid collection of initialized thread blocks. Two images
+can use different orders and different TPOFFs while delivering that value.
+
+```sh
+ld.bfd -static --eh-frame-hdr -o app start.o access.o vars.o
+"$LEAN_PATH/LinkReferenceMain" --audit app --eh-frame-hdr start.o access.o vars.o
+"$LEAN_PATH/LinkReferenceMain" --audit-stripped app --eh-frame-hdr start.o access.o vars.o
+```
+
 ## Reproduction
 
 Use the toolchain and build commands in [link-reference](link-reference.md).
-Run from the repository root, omitting `--bald` for a GNU ld comparison alone.
+Run from the repository root. The replay uses GNU ld, LLD when available
+and optionally Bald. It audits full and sectionless images, including
+reordered initializers, then checks mutations against the corresponding
+contracts.
 
 ```sh
 python3 verification/link_reference_tls.py "$LEAN_PATH/LinkReferenceMain" --bald target/debug/bald-elf
@@ -130,11 +174,12 @@ and independent updates in three threads.
 ## Dynamic consumers
 
 When a shared input imports STT_TLS, the [consumer builder](../verification/LinkReferenceDynamicTlsBatch.lean)
-takes one or more PIC objects and direct leaf TLS libraries in command
+takes one or more PIC objects and direct TLS libraries in command
 order. Supply unversioned, strong, default-visible TLS imports. Ordinary
 data, calls between objects, callbacks and [zR unwind records](link-unwind.md#dynamic-images)
 use the same packing and symbol resolution as other DSOs. The library
-can combine imports with [private TLS](#local-dynamic-access). The
+can combine imports with [public definitions](#public-tls-in-a-shared-library)
+and [private TLS](#local-dynamic-access). The
 builder preserves the input access models.
 
 ```sh
@@ -209,6 +254,120 @@ forces dynamic descriptor allocation for Lean-linked libraries and
 checks GD and TLSDESC access across three successive uses of one module
 ID. Four persistent threads verify fresh initialization and cached writes.
 
+## Comparing dynamic TLS
+
+Use `--compare-tls FILE` with the same inputs as the fresh link.
+This checks an independently linked caller against the Lean result.
+For example, using `read.o` and `vars.so` from the previous example,
+pass the system loader to the other linker so the resolver has the
+same version requirement.
+
+```sh
+target/debug/bald-elf -o other.so -z now -shared -soname read.so read.o vars.so /lib64/ld-linux-x86-64.so.2
+"$ref" --compare-tls other.so -z now -shared -soname read.so read.o vars.so
+python3 verification/link_dynamic_tls_compare.py "$ref" --bald target/debug/bald-elf
+```
+
+The [decoder](../verification/LinkReferenceDynamicTlsCompareCode.lean)
+uses each sized exported function to locate its own instructions. It checks
+all bytes outside the input TLS sequences, then follows the actual
+RIP-relative operands to the dynamic requests. Different function orders,
+padding, symbol numbers, GOT offsets and relocation orders are allowed.
+The decoder recognizes GD rewritten to a thread-pointer load and IE add,
+and TLSDESC rewritten to an IE load and a two-byte NOP. It also accepts
+descriptors in either DT_RELA or DT_JMPREL, and direct calls to a short
+`.plt.got` stub or an ordinary PLT entry.
+
+The [comparison](../verification/LinkReferenceDynamicTlsCompare.lean)
+requires eager binding, the same SONAME and ordered dependencies, and
+only unversioned imported TLS and the versioned resolver as relocation
+targets. Both images use the same direct TLS providers. The
+[equivalence theorem](../verification/LinkReferenceDynamicTlsCompareProofs.lean)
+gives each input access the same provider byte in every valid thread
+layout shared by the two runs. It reads the installed words in each
+image and allows different load biases, resolver addresses and call
+histories. It proves isolation and the initial value at the selected
+address. The glibc services themselves and execution of surrounding
+instructions are external. The [replay](../verification/link_dynamic_tls_compare.py)
+runs all three linkers' outputs in three threads, changes provider
+order, and rejects damaged code, wrong symbol bindings, version changes
+and overlapping writes.
+
+## Public TLS in a shared library
+
+A shared library can export strong, default-visible, unversioned TLS
+alongside ordinary functions. Code in the defining object or another
+object can take the address through GD, IE or TLSDESC. The linker
+emits a named relocation even for an access in the defining object.
+The loader may choose an earlier definition.
+
+```sh
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain --exe DynTlsLocalReplay LinkReferenceDynamicTlsPublicProofs)
+ref="$LEAN_PATH/LinkReferenceDynamicMain"
+echo '__thread int answer = 42; int *address(void) { return &answer; }' |
+  gcc -O2 -fPIC -x c -c -o own.o -
+"$ref" -o own.so -shared -soname own.so own.o
+"$ref" --check own.so -shared -soname own.so own.o
+python3 verification/link_dynamic_tls_public.py "$ref" --bald target/debug/bald-elf
+```
+
+[The checker](../verification/LinkReferenceDynamicTlsPublic.lean)
+reads the output PT_TLS, alignment, symbol indices, sizes and versions.
+It requires every public definition to fit the template. The
+[lookup proofs](../verification/LinkReferenceDynamicTlsPublicProofs.lean)
+show that a matching preload wins with a distinct module ID. Otherwise
+the DSO's own definition wins before any direct dependency. Private
+TLSLD still uses the defining module's ID in both cases.
+
+[The test](../verification/link_dynamic_tls_public.py) compares Lean,
+GNU ld and Bald with GCC and Clang code. It puts the same name in the
+consumer and its dependency and optionally preloads a third definition.
+Four threads compare the addresses returned by code in both libraries,
+perform writes and check the unchanged values of the other definitions. Lean replays all three named models together
+with TLSLD, and rejects a missing preload in the recorded scope and
+conflicting module IDs.
+
+## Importing TLS and functions together
+
+A second shared library or a [glibc PIE](#tls-imports-at-process-startup)
+can import a library's TLS and call functions from the same library.
+The direct providers can mix [TLS-only libraries](#dynamic-providers)
+and libraries exporting both TLS and functions. The latter profile
+accepts strong, sized, default-visible definitions without symbol
+versions. A provider can access its own exports through GD, IE or
+TLSDESC. Its only permitted dependency is the versioned GD resolver
+in the interpreter. Keep callbacks, other imports and ordinary data
+exports in the client.
+
+Using `own.so` from the [example above](#public-tls-in-a-shared-library),
+
+```sh
+echo 'extern __thread int answer; extern int *address(void);
+int main(void) { return address() == &answer ? answer : 1; }' |
+  gcc -O2 -fPIE -x c -c -o client.o -
+"$ref" -o client -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc client.o --as-needed own.so
+./client || test "$?" = 42
+python3 verification/link_dynamic_tls_library.py "$ref" --bald target/debug/bald-elf
+```
+
+[The library reader](../verification/LinkReferenceDynamicTlsLibrary.lean)
+uses the dynamic hashes, symbol table, versions, relocations and
+program headers. It checks the GD pair even when other rows separate
+the two entries, and accepts descriptors in DT_RELA or DT_JMPREL.
+[The proofs](../verification/LinkReferenceDynamicTlsLibraryProofs.lean)
+recover the physical value and size of each definition. Function
+addresses must point to file-backed executable code. Every byte of
+a TLS object fits the template and starts with the corresponding
+initializer or zero in a new thread. Loader writes leave all bytes
+copied from the template intact.
+
+[The replay](../verification/link_dynamic_tls_library.py) builds the
+provider with Lean, GNU ld and Bald and links clients against each.
+It checks both dependency orders, retention through a function alone,
+a zero-only provider, callbacks, a pthread, and access from the main
+thread. Negative cases change the helper version, symbol sizes,
+permissions, slot destinations, addends and GD pairing.
+
 ## Local-dynamic access
 
 Local-dynamic code can share a library with imported GD, IE and
@@ -234,7 +393,7 @@ python3 verification/link_dynamic_tls_private.py "$ref" --bald target/debug/bald
 The [input reader](../verification/LinkReferenceDynamicTlsLocalInput.lean)
 pairs each TLSLD with a PLT32, GOTPCREL or GOTPCRELX call to
 `__tls_get_addr@GLIBC_2.3`. All pairs share one GOT entry after the
-imported TLS slots with a symbol-zero DTPMOD64 and a zero second word.
+named TLS slots with a symbol-zero DTPMOD64 and a zero second word.
 The helper returns the calling thread's module base. Each DTPOFF32
 field adds a module-relative displacement, including any signed
 addend that stays within the input contribution.
@@ -295,8 +454,9 @@ passes argc, argv, the stack end and null init/fini, computes the
 address of main and calls `__libc_start_main@GLIBC_2.34` through
 the PLT. A return from main goes through libc's normal exit path.
 
-The supported glibc calls are `pthread_create` and `pthread_join`
-at GLIBC_2.34 and `puts`, `printf`, `getenv`, `getpid`, `backtrace`,
+The supported glibc calls are `pthread_create`, `pthread_join`,
+`dlopen`, `dlclose`, `dlsym` and `dlerror` at GLIBC_2.34 and
+`puts`, `printf`, `getenv`, `getpid`, `backtrace`,
 `write`, `exit`, `_Exit`, `abort` and `__cxa_atexit` at GLIBC_2.2.5.
 For calls to other libraries, see
 [application dependencies](link-dynamic.md#calling-the-library-from-c).
@@ -309,7 +469,9 @@ C++ objects use the same multi-object packing as C and can include
 ordinary BSS and global constructors. Rust objects use the same placement,
 including TLS from separate crates. They support hidden function
 definitions, indirect calls, function loads
-and local pointers in `.data.rel.ro.*`.
+and local pointers in `.data.rel.ro.*`. A
+[mixed Rust and C++ program](link-unwind.md#unwinding-between-rust-and-c)
+can run both languages' cleanups while unwinding on each pthread.
 Use `-rpath DIRS` before `-pie` to supply a RUNPATH for these programs.
 
 [The checker](../verification/LinkReferenceDynamicLibc.lean) decodes
@@ -339,6 +501,35 @@ positive and negative addends and a 64-byte-aligned zero tail. A separate
 example checks two caller PCs with backtrace. The replay damages the
 startup code, both offset widths, template, headers and dynamic tables
 and checks rejection.
+
+## Rust threads and TLS destruction
+
+The [Rust ABI reader](../verification/LinkReferenceDynamicRustStd.lean)
+derives object imports from the same shared libstd used for functions.
+An unversioned global STT_OBJECT needs a Rust name and a nonempty
+extent inside a LOAD. This supports the shared minimum stack size
+cached by generated thread-creation code. The PIE takes its address
+from a GLOB_DAT slot shared by the caller's RIP-relative loads.
+
+[`RustStd.object` and `Libc.rustData`](../verification/LinkReferenceDynamicRustStdProofs.lean)
+connect the object to its decoded library row, the undefined data
+symbol in the PIE and the word installed at the GOT entry after any
+sequence of lazy calls. Runtime interposition still depends on the
+loader's resolution scope.
+
+[The replay](../verification/link_libc_rust_thread.py) builds
+[a Rust main](../verification/link_libc_rust_thread.rs) with the pinned
+toolchain. It uses `thread::spawn` and `thread::scope`, with one ordinary
+return and one unwinding worker in each pair. After both joins the
+parent checks the typed panic payload and the count and final values
+of the worker TLS destructors. It also checks its own fresh initializer.
+GNU ld and Bald execute the same object under lazy and eager binding.
+Mutations cover the load, the slot relocation, the dynamic type,
+the initializer and invalid libstd object extents.
+
+```sh
+python3 verification/link_libc_rust_thread.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+```
 
 ## C++ TLS initialization and destruction
 
@@ -414,7 +605,8 @@ same objects. Input and output mutations exercise both readers.
 
 A [glibc PIE](../verification/LinkReferenceDynamicTlsStartup.lean) can
 combine definitions in the executable with strong TLS imports from direct
-[leaf providers](#dynamic-providers). Use the same linker options and
+[leaf providers](#dynamic-providers) and [libraries with functions](#importing-tls-and-functions-together).
+Use the same linker options and
 [access models](#dynamic-consumers) as for a shared consumer. The PIE
 may omit its own TLS entirely. The interpreter supplies the module IDs
 and offsets for imports. Regular definitions keep their link-time offsets.
@@ -429,7 +621,7 @@ echo 'extern __thread int shared; int main(void) { return shared+5; }' |
 python3 verification/link_libc_tls_imports.py "$ref" --bald target/debug/bald-elf
 ```
 
-This C profile accepts libc calls, direct TLS dependencies and the loader's
+Startup accepts libc calls, direct TLS dependencies and the loader's
 GD helper. The [proofs](../verification/LinkReferenceDynamicTlsStartupProofs.lean)
 connect the physical entry to main and the versioned libc call. They also
 check that any relocation schedule matching the decoded locations and
@@ -443,3 +635,39 @@ across two providers and the executable. Other cases import just one
 symbol via GD, IE or TLSDESC. The tests cover lazy, immediate and
 uncached binding, RELRO, packed relative relocations, version requirements
 and damage to the startup code, template, slots and relocation records.
+
+## Exceptions with imported TLS
+
+The same `--glibc` command accepts C++ objects with exception tables.
+For Rust or a [mixed program](link-unwind.md#unwinding-between-rust-and-c),
+add `--rust-std LIBSTD` and make that shared library available at run time.
+Place the TLS providers after the regular objects. They must be direct
+dependencies. The language runtimes keep their usual ABI requirements.
+
+The [reader](../verification/LinkReferenceDynamicTlsLanguage.lean)
+checks the exception records, type descriptors and destructor handle
+against the same physical symbol indices and relocation list as the
+TLS accesses. It accounts for both words of a TLSDESC write.
+[The proofs](../verification/LinkReferenceDynamicTlsLanguageProofs.lean)
+follow the PC index to the FDE, its CIE, the personality slot and the
+language-specific data. A typed handler reaches the versioned type
+import or the retained local descriptor. The pointer registered with
+`__cxa_thread_atexit` agrees with the private self pointer after rebasing.
+The caller supplies the ordinary relocation values. These results hold
+through any modeled history of lazy calls in the same memory that
+`TlsUse.Runtime.initialized` uses for the TLS lookup.
+
+[The replay](../verification/link_libc_tls_unwind.py) links a provider
+with initialized and zero-filled counters. A C++ destructor updates one
+and a Rust `Drop` updates the other through a C helper. The main thread
+and a pthread check their values and compare pointers obtained via GD,
+IE and TLSDESC. Another executable compares IE and TLSDESC addresses
+during a [nested base catch](link-unwind.md#multiple-inheritance) and
+checks the value again in a thread-local destructor at exit. The tests
+repeat with GNU ld and Bald and reject a descriptor moved onto a frame,
+an exception table, a personality pointer, a base descriptor or the
+destructor handle.
+
+```sh
+python3 verification/link_libc_tls_unwind.py "$ref" --bald target/debug/bald-elf --clang clang
+```

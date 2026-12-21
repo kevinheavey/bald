@@ -9,7 +9,7 @@ open LinkObjects LinkPlan Relr.Dynamic Relr.Mapping Relr.Elf
 
 def MappedPiece (l : Layout) (b : ByteArray) (x : Piece) : Prop :=
   let base := atId l x.part.block.id
-  base.address = x.addr ∧ (∃ h ∈ loads b, Houses x.part base h) ∧
+  base.address = x.addr ∧ Placement (loads b) x.part base ∧
   ∀ i < x.part.size,
     let pos := x.addr + i
     if x.part.zeroFill then
@@ -26,8 +26,9 @@ private theorem mapped_piece (ok : Mapping j l b machine) {x : Piece} (m : x.par
   intro base
   have houses := ok.2.2.2.2 x.part m
   refine ⟨pos,houses,?_⟩
-  obtain ⟨h,mem,load,_,lo,span,_⟩ := houses
   intro i inside
+  have positive : 0 < x.part.size := by omega
+  obtain ⟨h,mem,load,_,lo,span,_⟩ := houses.load positive
   dsimp only
   rw [← pos]
   split
@@ -37,7 +38,7 @@ private theorem mapped_piece (ok : Mapping j l b machine) {x : Piece} (m : x.par
       (Nat.le_trans span.1 (Nat.le_add_right ..))
       (Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) span.2) _
   · rename_i file
-    rw [ite_eq_right file] at span
+    rw [ite_eq_right file,coordinate,ite_eq_right (Nat.ne_of_gt positive)] at span
     apply loaded_range (mapped ok) _ (bytes b) i inside
     exact (certified_iff (mapped ok)).mpr
       ⟨h.segment,List.mem_map_of_mem mem,load,lo,by omega,span.1,span.2.symm⟩
@@ -51,7 +52,7 @@ theorem audited_placement (ok : Mapping j l b machine) {src : String}
     ∃ cs, ∃ out : Plan j.parts, Script.script src = some cs ∧
       replay src j (tableSize b) = some out ∧
       (let ctx := globals j cs
-       let cmds := Script.expand false (ScriptWords.commands cs) (j.parts.map input)
+       let cmds := placedCommands j cs
        Execution ctx (checkedEnv ctx (initial ctx src (tableSize b)) j.parts cmds out)
          j.parts cmds out.groups out.symbols) ∧
       ∀ g ∈ out.groups, ∃ a, g.requested = some a ∧

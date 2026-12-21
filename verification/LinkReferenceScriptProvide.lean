@@ -125,7 +125,7 @@ def settle (ctx : Context) : Nat → List String → ResultOf LinkOptions
 
 def prepare (symbol : NameReader) (base : LinkOptions) (inspect : Inspect) : ResultOf LinkOptions := do
   let some src := base.script | return base
-  let some ts := Script.tokens src | throw "unsupported script"
+  let some ts := Script.layoutTokens src | throw "unsupported script"
   if !ts.any keywords.contains then
     let some cs := Script.script src | throw "unsupported script"
     return ← configure symbol base cs

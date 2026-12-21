@@ -1,8 +1,9 @@
 import LinkReferenceRefinement
 import LinkBindingRefines
+import LinkBindingGnu
 import LinkRepairSize
 
-/-! A strict ordinary binding fold followed by one static relocation.
+/-! A strict GNU binding fold followed by one static relocation.
 The fold threads the *returned Rust Global* through every call. The
 target table is indexed by the symbol ID in the final Global. Neither
 the definition nor its rank comes from the reference selector. -/
@@ -25,13 +26,40 @@ abbrev State := Bool × Global
 
 def start (g : Global) : Global := { g with rank := 0#u8, unique := 0#u8 }
 
-/-- Surviving definitions are already in effective load order. Earlier
-weak definitions win ties. Displacement bookkeeping is outside this result. -/
-def step (p : Inputs) (state : State) (d : Defn) : Result State := do
+/-- Preserve the ELF binding nibble. Abstract definitions outside the
+ELF domain retain the reference's non-weak behavior. -/
+def bindingByte (d : Defn) : Std.U8 :=
+  if d.binding < 16 then ⟨BitVec.ofNat 8 d.binding⟩ else 1#u8
+
+theorem binding_value {d : Defn} (bound : d.binding < 16) : (bindingByte d).val = d.binding := by
+  rw [bindingByte,ite_eq_left bound]
+  exact (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt (show d.binding < 256 by omega))
+
+theorem binding_weak (d : Defn) : bindingByte d = 2#u8 ↔ d.weak = true := by
+  rw [Defn.weak,beq_iff_eq]
+  by_cases h : d.binding < 16
+  · exact ⟨fun w => (binding_value h).symm.trans (congrArg UScalar.val w),
+      fun w => UScalar.eq_of_val_eq ((binding_value h).trans w)⟩
+  rw [bindingByte,ite_eq_right h]
+  exact iff_of_false (by decide) (by omega)
+
+def stepWith (p : Inputs) (state : State) (d : Defn) (binding : Std.U8)
+    (lld : Bool := false) : Result State := do
   let (collision,next) ← bald_resolve_binding.select (BuiltinFn ..) (BuiltinFnOnce ..)
-    state.2 (p.symbol d) (if d.weak then 2#u8 else 1#u8) ⟨true,false⟩
+    state.2 (p.symbol d) binding ⟨lld,false⟩
     (p.extracted d) (fun _ => ok false) (fun _ => ok ())
   ok (state.1 || collision.isSome,next)
+
+/-- Surviving definitions are already in effective load order. Earlier
+weak definitions win ties. Displacement bookkeeping is outside this result. -/
+def step (p : Inputs) (state : State) (d : Defn) : Result State :=
+  stepWith p state d (bindingByte d)
+
+theorem step_normalized (p : Inputs) (state : State) (d : Defn) :
+    step p state d = stepWith p state d (if d.weak then 2#u8 else 1#u8) := by
+  unfold step stepWith
+  rw [LinkBinding.Extracted.gnu _ _ (bindingByte d)]
+  simp only [binding_weak]
 
 def fold (p : Inputs) : List Defn → State → Result State
   | [], s => ok s
@@ -63,11 +91,12 @@ theorem strongRef (g : Global) : ∃ ref, g.strong_ref = ok ref := by
 open LinkBinding.Extracted in
 theorem step_refines (p : Inputs) (b : Binding) (d : Defn) :
     step p (image p b) d = ok (image p (LinkResolve.bind b d)) := by
+  rw [step_normalized]
   obtain ⟨old,seen⟩ := b
   cases old with
   | none =>
     change (do
-      let (c,next) ← run p.initial (p.symbol d) (p.symbol d) .undef d.weak true false
+      let (c,next) ← run p.initial (p.symbol d) (p.symbol d) .undef d.weak false false
         (p.extracted d) (fun _ => ok false) (fun _ => ok ())
       ok (seen || c.isSome,next)) = _
     rw [ordinary]
@@ -84,13 +113,13 @@ theorem step_refines (p : Inputs) (b : Binding) (d : Defn) :
     let g := (image p ⟨some x,seen⟩).2
     have fixed : initial g (p.symbol x) prior = g := by
       cases old : x.weak <;> simp [prior,old,initial,g,image]
-    unfold step
+    unfold stepWith
     change (do
       let (c,next) ← bald_resolve_binding.select (BuiltinFn ..) (BuiltinFnOnce ..) g
-        (p.symbol d) (if d.weak then 2#u8 else 1#u8) ⟨true,false⟩ (p.extracted d)
+        (p.symbol d) (if d.weak then 2#u8 else 1#u8) ⟨false,false⟩ (p.extracted d)
         (fun _ => ok false) (fun _ => ok ())
       ok (seen || c.isSome,next)) = _
-    have actual := ordinary g (p.symbol x) (p.symbol d) prior d.weak true false
+    have actual := ordinary g (p.symbol x) (p.symbol d) prior d.weak false false
       (p.extracted d) (fun _ => ok false) (fun _ => ok ())
     rw [run,fixed] at actual
     rw [actual,projected,fixed]

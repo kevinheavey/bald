@@ -1,5 +1,5 @@
 import LinkReferenceDynamicWeak
-import LinkReferenceDynamicHandle
+import LinkReferenceDynamicCopyInput
 
 /-! Resolve regular definitions before searching supplied DSOs. Calls and
 pointers to a default-visible definition in a DSO still use the dynamic
@@ -17,13 +17,9 @@ structure Startup where
   addresses : List Import := []
   tls : Bool := false
   handle : Bool := false
-
-structure Symbols where
-  defs : List Objects.Symbol
-  exports : List Export
-  imports : List Import
-  indices : List (Name × Nat)
-  weak : List Import
+  allowHost : Bool := false
+  -- A collected link supplies its live names in relocation order.
+  live : Option (List Name) := none
 
 def Symbols.kind (syms : Symbols) (i : Nat) : Option Nat :=
   if i ≤ syms.imports.length then syms.imports[i-1]?.map Import.kind
@@ -38,7 +34,8 @@ def localMatch (es : List Export) (s : Objects.Symbol) : Except String (Option N
     | some r => e.version.any (·.name == r.name)
   let some (i,e) := es.indexed.find? (fun (_,e) => e.name == name && matchVersion e)
     | return none
-  need ((s.kind == 0 && e.kind != 6) || s.kind == e.kind) "definition type mismatch"
+  need ((s.kind == 0 && e.kind != 6) || s.kind == e.kind || (s.kind == 2 && e.kind == 10))
+    "definition type mismatch"
   return some i
 
 def visible (s : Objects.Symbol) := s.other == 0 || s.other == 3
@@ -78,7 +75,10 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     let (main,rest) := regular.partition (·.name == ascii startup.name)
     main ++ rest
   need (!defs.isEmpty || gs.any (fun g => LinkArrays.isArray g.piece.sec.kind)) "missing exports"
-  let refs := requests.reverse.flatten
+  let all := requests.reverse.flatten
+  let refs := match startup.live with
+    | none => all
+    | some order => order.flatMap fun name => all.filter (·.name == name)
   let defs ← applyVisibility defs refs version script
   let es ← exportsOf defs version script
   let mut choices := []
@@ -91,7 +91,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
       if s.kind == 6 then
         need (startup.functions.any fun i => i.kind == 6 && i.name == s.name)
           "missing executable TLS definition"
-      let imp ← resolveImport scope s
+      let imp ← resolveWithHost startup.allowHost scope s
       need ((s.kind == 6) == (imp.kind == 6)) "TLS import kind mismatch"
       aliases := (s.name,Sum.inl imp) :: aliases
       choices := imp :: choices
@@ -135,7 +135,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
   let (ld,rest) ← if !pie && syms.imports.contains TlsUse.service then
       TlsLocal.separate b f.info gs target (privateTls syms gs f (x.part.block.id/65536)) rows
     else pure ([],rows)
-  let (uses,ordinary) ← TlsUse.separate b f.info target syms.imports rest
+  let (uses,ordinary) ← TlsUse.separate b f.info target syms.imports (if pie then [] else syms.exports) rest
   let privateUses := ld.map fun u => Action.privateTls {u with field := x.addr+u.field} helper
   let imported := uses.map fun u => Action.imported {u with field := x.addr+u.field} helper
   let result ← ordinary.mapM fun p => do
@@ -160,11 +160,11 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
     let some sym := syms.indices.lookup s.name | throw "missing dynamic symbol"
     if sym > syms.imports.length then
       let some d := syms.defs[sym-syms.imports.length-1]? | throw "missing regular symbol"
-      need (!array || d.kind == 2) "expected callback function"
+      need (!array || [2,10].contains d.kind) "expected callback function"
       if pie || d.other != 0 || binding.includes d.kind then
         return ← localAction b target x (← regularSymbol gs d) p
     let call := family x.part == ".text"
-    let function := syms.kind sym == some 2 ||
+    let function := (syms.kind sym).any ([2,10].contains ·) ||
       ((syms.imports[sym-1]?).any fun i => i.provider.isEmpty && i.kind == 0)
     if call && pie && k == 2 && syms.imports[sym-1]?.any
         (fun i => i.kind == 1 && addresses.contains i) then
@@ -173,16 +173,19 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
       let operand ← gotOperand b target p
       need (!operand.branch || function) "expected indirect function"
       return .got ⟨x.addr+off,sym,operand⟩
+    let ref : Reference := ⟨x.addr+off,sym,family x.part,addend⟩
     if call then
-      need (branchAt b target off k addend) "expected PLT32 call or jump"
+      let conditional := pie && conditionalAt b target off k addend
+      need (conditional || branchAt b target off k addend) "expected PLT32 call or jump"
       need function "expected function import"
+      return .dynamic ref (if conditional then 2 else 1)
     else
       if array then
-        need (syms.kind sym == some 2 && !(syms.imports[sym-1]?).any syms.weak.contains)
+        need ((syms.kind sym).any ([2,10].contains ·) && !(syms.imports[sym-1]?).any syms.weak.contains)
           "expected non-optional callback function"
       need (([".data",".data.rel.ro"].contains (family x.part) || array) && off+8 ≤ target.size && k == 1)
         "expected in-range R_X86_64_64 import"
-    return .dynamic ⟨x.addr+off,sym,family x.part,addend⟩
+    return .dynamic ref 0
   return privateUses ++ imported ++ result
 
 def entry (interp : Option Name) (syms : Symbols) (gs : List Group) (name : String) :
@@ -193,6 +196,7 @@ def entry (interp : Option Name) (syms : Symbols) (gs : List Group) (name : Stri
     let some start := syms.defs.find? (·.name == ascii name) | throw ("missing " ++ name)
     need (gs.any fun g => g.piece.label == ".text" && g.piece.sec.index == start.sect)
       ("non-code " ++ name)
+    need (start.kind != 10) "an executable entry cannot be a resolver"
     return (path,start.value)
 
 structure Input where
@@ -210,6 +214,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
     (libs runtime : List ByteArray)
     (boot : Startup := {}) (script : VersionScript := {}) (binding : LocalBinding := .ordinary) :
     Except String Input := do
+  need (!boot.allowHost || interp.isNone) "host imports require a shared object"
   need (binding == .ordinary || interp.isNone) "expected a shared object for symbolic binding"
   need (!script.active || (version.isNone && interp.isNone)) "expected a shared version script"
   need (version.all versionNameOk) "invalid version name"
@@ -221,10 +226,14 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   let gs ← (parts.map family).eraseDups.mapM (packGroup files parts boot.space)
   let (gs,storage) ← Handle.install gs files boot.handle
   let sources := snapshots libs runtime
-  let providers ← (sources.take libs.length).mapM readLibrary
-  let scope := boot.functions.map (fun i => Offer.mk i false) ++ providers.flatMap offers
+  let ds ← sources.mapM Provider.read
+  let providers := (ds.take libs.length).map Provider.Library.file
+  let scope := boot.functions.map (fun i => Offer.mk i false) ++ providers.flatMap Provider.offersOf
   let syms ← symbols files gs version scope boot script (storage.toList.map Handle.definition)
   let startup ← entry interp syms gs boot.name
+  let (gs,syms,copies) ← if interp.isSome then
+      Copies.install gs syms files providers boot.addresses
+    else pure (gs,syms,[])
   let mut rows := []
   for g in gs do
     for x in g.slots do
@@ -248,9 +257,11 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   -- Keep STT_TLS out of the ordinary dynamic resolution scope.
   let exports := if boot.tls then syms.exports.filter (·.kind != 6) else syms.exports
   let pieces := (gs.map Group.piece).map (Lea.patch (sites.filterMap Action.load))
+  let resolved := Indirect.install pieces fixups (sites.filterMap Action.resolution)
   let j : Job :=
-    {soname, binding, nodes := script.nodes, pieces := pieces ++ fixups.got ++ ExecTls.reserve tls,
-     exports, fixups, direct,
+    {soname, binding, copies, nodes := script.nodes, pieces := resolved.pieces ++ ExecTls.reserve tls,
+     exports, fixups, direct := direct ++ resolved.direct, resolvers := resolved.resolvers,
+     indirectDependencies := ds.any (·.indirect),
      imports := syms.imports, weakImports := syms.weak, calls, pointers, startup, libraries := sources,
      needed := providers.map (·.dir.soname)}
   return ⟨j,files,gs,tls,imported,sites.filterMap Action.localUse,storage.map Handle.offset⟩

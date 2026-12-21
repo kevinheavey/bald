@@ -1,3 +1,4 @@
+import LinkReferenceRiscVAttributes
 import LinkReferenceRiscVIsa
 import LinkReferenceRiscVOptimize
 import LinkReferenceRiscVGot
@@ -40,8 +41,36 @@ def call (align : Nat) (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf
   let (a,b) ← pair upper lower delta
   return [put r.offset a,put (r.offset+4) b]
 
+/-- Branch, JAL and their compressed forms all preserve the target
+and any tested registers. A narrowed JAL must discard the link. -/
+def control (align : Nat) (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
+  let pc := r.place j l
+  let dest := r.destination j l
+  let put := Arch.word r.owner
+  let halfword := Arch.half r.owner r.offset
+  need (pc % align == 0) "unaligned RISC-V instruction"
+  need (r.width != 2 || r.flags % 2 == 1) "RVC relocation requires compressed code"
+  need (targetOK align j r l) "invalid RV64 branch address"
+  let delta := dest - pc
+  if r.code == 16 then return [put r.offset (← branch r.original delta)]
+  if r.code == 44 then return halfword (← cb r.original delta)
+  if r.code == 45 then
+    need (r.original &&& 0xe003 == 0xa001) "expected C.J"
+    return halfword (← cj delta)
+  let upper := r.original % 2^32
+  let reg := upper / 128 % 32
+  if r.code == 17 then
+    need (upper % 128 == 0x6f) "expected JAL"
+    if r.width == 2 then
+      need (reg == 0) "C.J cannot write a return address"
+      return halfword (← cj delta)
+    return [put r.offset (← jal reg delta)]
+  throw "unsupported RISC-V instruction"
+
 def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
   if r.code == 18 || r.code == 19 then return ← call align j r l
+  if r.code == 16 || r.code == 17 || r.code == 44 || r.code == 45 then
+    return ← control align j r l
   let dest := r.destination j l
   let pc := r.place j l
   let put := Arch.word r.owner
@@ -65,21 +94,6 @@ def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := 
     return halfword (← lui16 (r.original / 128 % 32) (LinkLayout.signed64 dest))
   if r.code == 46 then return halfword (← address j rs r l)
   if r.code == 20 || (23 ≤ r.code && r.code ≤ 28) then return [put r.offset (← address j rs r l)]
-  need (targetOK align j r l) "invalid RV64 branch address"
-  let delta := dest - pc
-  if r.code == 16 then return [put r.offset (← branch r.original delta)]
-  if r.code == 44 then return halfword (← cb r.original delta)
-  if r.code == 45 then
-    need (r.original &&& 0xe003 == 0xa001) "expected C.J"
-    return halfword (← cj delta)
-  let upper := r.original % 2^32
-  let reg := upper / 128 % 32
-  if r.code == 17 then
-    need (upper % 128 == 0x6f) "expected JAL"
-    if r.width == 2 then
-      need (reg == 0) "C.J cannot write a return address"
-      return halfword (← cj delta)
-    return [put r.offset (← jal reg delta)]
   throw "unsupported RISC-V instruction"
 
 /-- Only optional instruction edits enter the decreasing measure.
@@ -141,7 +155,9 @@ def decoder : Backend := {backend 0 true with acceptsFlags := validFlags}
 
 def choose (objects : List ByteArray) (relax : Bool) (gp : Bool := false) : ResultOf Backend := do
   let flags := objects.map fun b => Relr.Elf.number b 48 4
-  let result := backend (flags.foldl (· ||| ·) 0) relax gp
+  let files ← objects.mapM Attributes.read
+  Attributes.validate files
+  let result := backend (flags.foldl (· ||| ·) 0) relax (gp && Attributes.allowsGP files)
   need (flags.all result.acceptsFlags) "incompatible RISC-V ABI flags"
   return GotRelax.wrap result
 

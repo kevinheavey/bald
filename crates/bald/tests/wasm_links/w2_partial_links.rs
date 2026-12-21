@@ -408,6 +408,24 @@ fn partial_signature_mismatches_name_both_calls() {
     assert!(messages[0].contains("(i64) -> i64 in") && messages[0].contains("(i32) -> i64 in"), "{}", messages[0]);
 }
 
+/// As in wasm-ld, a partial link's trap stub for a mismatched call is a
+/// local symbol, not a hidden one.
+#[test]
+fn partial_signature_mismatch_stubs_are_local_not_hidden() {
+    let Some(t) = W::new() else { return };
+    let definition = t.cc("stub_definition", "int f(int x){return x+1;}");
+    let caller = t.cc("stub_caller", "long long f(long long); long long g(void){return f(3);}");
+    let flags = [BALD, LLD].map(|linker| {
+        let out = t.path(&format!("stub_{linker:?}.o"));
+        t.run_ok(linker, &["-r", p(&caller), p(&definition), "-o", p(&out)]);
+        let yaml = tool("obj2yaml", &[p(&out)]).stdout;
+        let at = yaml.find("Name:            'signature_mismatch:f'").expect(&yaml);
+        yaml[at..].lines().nth(1).unwrap().trim().to_owned()
+    });
+    assert_eq!(flags[0], flags[1]);
+    assert_eq!(flags[0], "Flags:           [ BINDING_LOCAL ]");
+}
+
 /// As in wasm-ld, a partial link imports the indirect function table before
 /// the other imports, and names it in the symbol table where reading the
 /// first legacy input (one with no table symbol) created it, even when a

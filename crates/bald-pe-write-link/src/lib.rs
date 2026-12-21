@@ -268,15 +268,18 @@ where
     phase("pe-sections");
     bald_pe_guid_policy::apply(prepared.debug_plan.as_mut(), opts);
     bald_pe_gnu_symbols::reserve(&mut prepared, objects, opts);
-    let mut security = security::reserve(par, objects, &mut prepared, opts)?;
+    let ec = opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC;
+    let export_thunks =
+        ec.then(|| bald_pe_arm64ec::ExportThunks::find(objects, &prepared, opts.image.entry.as_bytes()));
+    let redirected = export_thunks.as_ref().map(bald_pe_arm64ec::ExportThunks::guarded);
+    let mut security = security::reserve(par, objects, &mut prepared, opts, redirected)?;
     // An ARM64EC image's `.rdata` holds, as lld-link's, its local imports,
     // then its code map, then its pseudo-relocations.
-    let ec = opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC;
     let early_local = (ec
         .then(|| bald_pe_local_imports::reserve(par, objects, &mut prepared, imports, !opts.gnu_symbols)))
     .transpose()?;
-    let arm64ec = (ec
-        .then(|| bald_pe_arm64ec::Image::reserve(objects, &mut prepared, opts.image.entry.as_bytes(), imports)))
+    let arm64ec = (export_thunks
+        .map(|thunks| bald_pe_arm64ec::Image::reserve(objects, &mut prepared, thunks, imports)))
     .transpose()?;
     // A patch can introduce new output sections, which would have to consult
     // the original directives. Exact relinks still reuse the output.
@@ -378,11 +381,14 @@ where
     let mut symbols = symbols::resolve_with_synthetics(par, objects, opts, &prepared, |symbols| {
         pseudo_owned = pseudo_relocs.ownership(symbols, opts.gnu_symbols);
         bald_pe_gnu_symbols::define_all(par, symbols, objects, &prepared, &import_addresses, opts);
+        define_build_id(symbols, &prepared);
         script::define(symbols, objects, &prepared, opts, image_layout.headers_size)?;
         if let Some(image) = &arm64ec {
             image.define(objects, &prepared, symbols)?;
         }
-        security.resolve(par, objects, &prepared, symbols, &import_addresses)
+        let thunks =
+            (arm64ec.as_ref().filter(|_| opts.guard_cf)).map(|image| image.guard_rvas(&prepared)).unwrap_or_default();
+        security.resolve(par, objects, &prepared, symbols, &import_addresses, &thunks)
     })?;
     let mut warnings = std::mem::take(&mut prepared.warnings);
     warnings.append(&mut symbols.warnings);
@@ -780,4 +786,24 @@ fn recording_waits_for_the_loader_names_merges_and_entry() {
     assert!(!candidate().admit(false, false, || panic!("veto already known")));
     assert!(!candidate().admit(true, false, || false));
     assert!(candidate().admit(false, true, || true));
+}
+
+/// lld-link points a `__buildid` the link knows, weak or defined, at the
+/// CodeView record's GUID (compiler-rt's profile runtime reads it).
+fn define_build_id<'a>(symbols: &mut symbols::Symbols<'a>, prepared: &bald_pe_write_prepare::Prepared<'a>) {
+    let Some(debug) = prepared.debug_plan.as_ref().filter(|debug| debug.record_size != 0) else {
+        return;
+    };
+    let name: &'static [u8] = if prepared.i386 { b"___buildid" } else { b"__buildid" };
+    let known = |name| {
+        symbols.definitions.contains_key(name)
+            || symbols.absolutes.contains_key(name)
+            || prepared.coff_weak_by_source.contains_key(name)
+            || prepared.alternate_by_source.contains_key(name)
+    };
+    if known(name) {
+        symbols.absolutes.remove(name);
+        let rva = prepared.outsecs[debug.out.index()].rva + debug.record_off + 4;
+        symbols.replace_definition(name, bald_pe_write_plan::Def::synthetic(rva, debug.out));
+    }
 }

@@ -63,6 +63,13 @@ def readSymbol (b : ByteArray) (w : Nat) (st strings : Section) (i : Nat) : Chec
   return ⟨name,number b (info+2) 2,number b info 1,number b (info+1) 1,
     number b (p+w) w,number b (p+2*w) w⟩
 
+/-- A stripped input may lack a symbol table altogether. No relocation,
+group, extended symbol index, dynamic symbol table or sh_link may refer
+to a missing table. Section zero remains the null section. -/
+def symbolIndependent (s : Section) : Bool :=
+  s.link == 0 && s.kind != 2 && s.kind != 4 && s.kind != 9 && s.kind != 11 &&
+    s.kind != 17 && s.kind != 18
+
 def readInfoFor (w kind machine : Nat) (b : ByteArray) (tableKind := 2) : Except String FileInfo := do
   let u := number b
   let small := w == 4
@@ -82,6 +89,10 @@ def readInfoFor (w kind machine : Nat) (b : ByteArray) (tableKind := 2) : Except
     guardOk (sections.toList.all fun s =>
       if s.index == 0 then s.kind == 0 else
         s.kind != 0 && (s.kind == 8 || s.start + s.size ≤ b.size)) "invalid input section extent"
+  if kind == 1 && w == 8 && machine == 62 && tableKind == 2 && sections.toList.all symbolIndependent then
+    guardOk (u (start+24) 8 == 0 && u (start+32) 8 == 0 && u (start+44) 4 == 0)
+      "invalid null section of symbol-free object"
+    return ⟨sections,0,#[]⟩
   let [st] := sections.toList.filter (fun s => s.kind == tableKind) | throw "expected one symbol table"
   let some strings := sections[st.link]? | throw "string table index"
   guardOk (st.stride == sy && st.size % sy == 0 && st.start + st.size ≤ b.size &&

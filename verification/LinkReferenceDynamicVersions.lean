@@ -49,7 +49,9 @@ structure Versions where
 
 namespace Versions
 
-def used (v : Versions) := v.exports.filterMap fun x => x.map Version.name
+/-- A COPY defines storage but takes its name from Verneed. -/
+def used (v : Versions) := v.exports.filterMap fun x =>
+  x.bind fun a => if a.provider.isNone then some a.name else none
 
 def definitions (v : Versions) := (v.nodes.map VersionNode.name ++ v.used).eraseDups
 
@@ -95,7 +97,9 @@ def indices (v : Versions) : List Nat :=
   [0] ++ (v.imports.map fun i => (i.requirement.map v.number).getD 1) ++
     v.exports.indexed.map fun (k,x) => match x with
       | none => if v.globals.contains (v.imports.length+1+k) then 0x8001 else 1
-      | some a => 2 + v.definitions.idxOf a.name + if a.hidden then 0x8000 else 0
+      | some a => match a.provider with
+        | some provider => v.number (provider,a.name)
+        | none => 2 + v.definitions.idxOf a.name + if a.hidden then 0x8000 else 0
 
 private def records (strings : List Name) (p i : Nat) : List VersionNode → List Cell
   | [] => []

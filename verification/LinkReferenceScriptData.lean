@@ -28,26 +28,32 @@ structure Encoding where
 
 /-- Keep each slot eight bytes apart in the intermediate object.
 The output uses its exact width and alignment one. SHF_GNU_RETAIN
-preserves directives even when no label points at their bytes. -/
-def encoding (machine flags : Nat) (fs : List Field) : Encoding :=
-  let n := fs.length
-  let syms := 64 + 8*n
+preserves directives even when no label points at their bytes.
+Give the synthetic object the selected files' merged properties so
+that it cannot clear a feature or add an ISA requirement. -/
+def encoding (machine flags : Nat) (props : LinkProperty.Rows) (fs : List Field) : Encoding :=
+  let data := LinkProperty.encode props
+  let pos := 64 + 8*fs.length
+  let n := fs.length + (!props.isEmpty).toNat
+  let syms := pos + data.length
   let names := syms + 24
   let tab := LinkReserved.ascii ".symtab"
   let strings := LinkReserved.ascii ".strtab"
-  let entries := fs.map Field.name ++ [tab,strings]
+  let entries := fs.map Field.name ++ (if props.isEmpty then [] else [LinkProperty.name]) ++ [tab,strings]
   let table := pool entries
   let indices := NameIndex.lookup entries
   let off := roundTo 8 (names + table.length)
-  let hdr := (elfHeader 0 0 off (n+3) 1 machine flags).filter fun c => c.pos != 32 && c.pos != 54
-  let tail := (fs.indexed.flatMap (Field.header indices off)) ++
+  let hdr := (elfHeader 0 0 0 off (n+3) 1 machine flags).filter fun c => c.pos != 32 && c.pos != 54
+  let note := if props.isEmpty then [] else
+    sectionCells (off+64*n) (indices.find LinkProperty.name) 7 2 0 pos data.length 0 0 8 0
+  let tail := fs.indexed.flatMap (Field.header indices off) ++ note ++
     sectionCells (off+64*(n+1)) (indices.find tab) 2 0 0 syms 24 (n+2) 1 8 24 ++
     sectionCells (off+64*(n+2)) (indices.find strings) 3 0 0 names table.length 0 0 1 0
-  ⟨off+64*(n+3),hdr ++ fs.indexed.map Field.cell ++ literalCells names table ++ tail⟩
+  ⟨off+64*(n+3),hdr ++ fs.indexed.map Field.cell ++ (literalCells pos data ++ literalCells names table) ++ tail⟩
 
-def encode (machine flags : Nat) (fs : List Field) : ResultOf ByteArray := do
-  need (fs.length + 3 < 0xff00) "too many script data commands"
-  let enc := encoding machine flags fs
+def encode (machine flags : Nat) (props : LinkProperty.Rows) (fs : List Field) : ResultOf ByteArray := do
+  need (fs.length + (!props.isEmpty).toNat + 3 < 0xff00) "too many script data commands"
+  let enc := encoding machine flags props fs
   let some b := Cell.pack enc.size enc.cells | throw "cannot encode script data"
   return b
 
@@ -103,12 +109,12 @@ instance (j : Job) (f : Field) : Decidable (Represents j f) := by
 
 /-- A zero-length reservation disappears. Remeasure the remaining
 commands in that case, since dropping a load can change SIZEOF_HEADERS. -/
-def measure (machine flags : Nat) (external : Option Nat) (append : ByteArray → ResultOf α)
+def measure (machine flags : Nat) (props : LinkProperty.Rows) (external : Option Nat) (append : ByteArray → ResultOf α)
     (survey : α → ResultOf Job) (slots : List Field) : ResultOf (List Field) := do
-  let trial ← append (← encode machine flags slots)
+  let trial ← append (← encode machine flags props slots)
   let full ← contents (← survey trial) external slots
   if full.length == slots.length then return full
-  let reduced ← append (← encode machine flags full)
+  let reduced ← append (← encode machine flags props full)
   contents (← survey reduced) external slots
 
 /-- The first placement reserves the widths. The final one uses the
@@ -116,18 +122,20 @@ same script on actual contents, including the candidate header count
 during an alternate-layout audit. -/
 def materialize (machine flags : Nat) (opt : LinkOptions) (external : Option Nat)
     (base : α) (append : ByteArray → ResultOf α) (observe : α → ResultOf Job)
-    (survey : α → ResultOf Job := fun x => sizing <$> observe x) : ResultOf α := do
+    (survey : α → ResultOf Job := fun x => sizing <$> observe x)
+    (initial : α → ResultOf Job := observe) : ResultOf α := do
   let some src := opt.script | return base
   let some cs := Script.script src | throw "unsupported script"
   if (ScriptWords.words cs).isEmpty && !cs.any ScriptWords.reserve then return base
-  let j ← observe base
+  let j ← initial base
   let xs := j.parts.map Part.scriptInput
   need (!xs.any fun x => (Script.spelling x).startsWith ScriptWords.tag) "reserved script data name"
-  let slots ← fields xs cs.indexed
+  let slots ← fields xs (ScriptOrphans.extend (opt.fileRules j.source.input cs) xs).indexed
   if (ScriptWords.words cs).isEmpty && slots.isEmpty then return base
-  let full ← measure machine flags external append survey slots
-  let final ← append (← encode machine flags full)
+  let full ← measure machine flags j.propertyRows external append survey slots
+  let final ← append (← encode machine flags j.propertyRows full)
   let placed ← observe final
+  need (placed.propertyRows == j.propertyRows) "script data changed GNU properties"
   let actual ← contents placed external slots
   need (decide (actual = full)) "unstable script data values"
   need (decide (∀ f ∈ full, Represents placed f)) "invalid script data input"
@@ -136,7 +144,12 @@ def materialize (machine flags : Nat) (opt : LinkOptions) (external : Option Nat
 def input (r : Request) : ResultOf Job := do
   parseWith r.regular (← r.members) r.gc r.options .reference
 
-def prepare (r : Request) (external : Option Nat) : ResultOf Request :=
-  materialize 62 0 r.options external r (fun b => pure {r with regular := r.regular ++ [b]}) input
+/-- A generated object goes before an open lazy group. Shift the
+origins of those members by the same one slot as their section IDs. -/
+def append (r : Request) (b : ByteArray) : ResultOf Request := do
+  let slots := r.options.origins
+  let i := r.regular.length
+  let origins := if i < slots.size then slots.extract 0 i ++ #[none] ++ slots.extract i else slots
+  return {r with regular := r.regular ++ [b], options := {r.options with origins}}
 
 end LinkReference.ScriptData

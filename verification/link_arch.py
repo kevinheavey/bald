@@ -10,8 +10,11 @@ import tempfile
 
 from link_arch_aarch64 import immediates
 from link_arch_archive import archives
+from link_arch_attributes import attributes
 from link_arch_audit import audits
 from link_arch_base import bases
+from link_arch_continuations import continuations
+from link_arch_empty import empty_loads
 from link_arch_frame_scripts import script_frames
 from link_arch_frames import frames
 from link_arch_gnu import gnu_frames
@@ -19,10 +22,13 @@ from link_arch_got import static_got
 from link_arch_gotoff import got_offsets
 from link_arch_isa import regions
 from link_arch_islands import islands
+from link_arch_leading import aligned_fallthrough, leading
 from link_arch_offsets import offsets
 from link_arch_optimize import optimize
 from link_arch_pairs import pairs
+from link_arch_patch import patches
 from link_arch_relax import alignment, cascade, widths
+from link_arch_returns import returns
 from link_arch_riscv import addresses, compiler, control, differences
 from link_arch_rvgot import rv_got_pairs
 from link_arch_tables import tables
@@ -343,7 +349,11 @@ def main():
     with tempfile.TemporaryDirectory() as directory, chdir(directory):
         aarch64(args)
         veneers(args)
+        returns(args)
+        continuations(args)
         islands(args)
+        leading(args)
+        aligned_fallthrough(args)
         immediates(args)
         riscv(args)
         control(args)
@@ -353,6 +363,7 @@ def main():
         alignment(args)
         offsets(args)
         regions(args)
+        attributes(args)
         widths(args)
         bases(args)
         cascade(args)
@@ -366,8 +377,10 @@ def main():
         rv_got_pairs(args)
         got_offsets(args)
         tables(args)
+        patches(args)
         pairs(args)
         audits(args)
+        empty_loads(args)
         script_data(args)
         resized(args)
 

@@ -66,7 +66,7 @@ unused: ret
 """)
 
 
-def caller(work, i, name):
+def caller(work, i, name, *, frame=False):
     # PLT32 in the call, absolute 64 in the pointer, signed PC32 in the offset.
     # Provider bodies use only %rax. Preserve the three separate observations.
     assemble(work, f"caller{i}", f"""
@@ -74,6 +74,7 @@ def caller(work, i, name):
 .globl probe{i}
 .type probe{i},@function
 probe{i}:
+{".cfi_startproc" if frame else ""}
 call {name}
 mov %rax,%rcx
 call *ptr{i}(%rip)
@@ -83,6 +84,7 @@ movslq (%rax),%rdx
 add %rdx,%rax
 call *%rax
 ret
+{".cfi_endproc" if frame else ""}
 .size probe{i},.-probe{i}
 .data
 .globl ptr{i},rel{i}
@@ -91,7 +93,7 @@ rel{i}: .long {name} - .
 """)
 
 
-def provider(work, obj, kind, value, padding=0):
+def provider(work, obj, kind, value, padding=0, *, frame=True):
     sym = "target" if kind else f"unused_{obj}"
     section = '.section .text.target,"axG",@progbits,target,comdat' if kind == "group" else ".text"
     assemble(work, obj, f"""
@@ -101,12 +103,12 @@ def provider(work, obj, kind, value, padding=0):
 .local body_{obj}
 body_{obj}:
 {sym}:
-.cfi_startproc
+{".cfi_startproc" if frame else ""}
 .fill {padding},1,0x90
 push ${value}
 pop %rax
 ret
-.cfi_endproc
+{".cfi_endproc" if frame else ""}
 .size {sym},.-{sym}
 """)
 
@@ -420,6 +422,7 @@ class History:
         self.work = work
         (work / "ld.lld").symlink_to(linker)
         self.out = work / "out"
+        self.incremental_layout = True
         self.stats = Counter()
         self.last = None
         entry(work)
@@ -436,6 +439,8 @@ class History:
         command = [self.program(warm), "--no-fork", "--threads=1", "--stats", "-static", "--eh-frame-hdr",
                    "--incremental" if warm else "--no-incremental", "--build-id=none",
                    "-e", "_start", "-o", output, "entry.o", "caller0.o", "caller1.o", *args]
+        if warm and not self.incremental_layout:
+            command.remove("--incremental")
         return subprocess.run(command, env=env, cwd=self.work, capture_output=True, text=True, timeout=30)
 
     def step(self, label, value, args=("left.o", "right.o"), *, routes=(), move=False, **options):
@@ -549,14 +554,14 @@ def winners(h, length):
         old = new
 
 
-def selection(h):
+def selection(h, *, emit=provider):
     w = h.work
     # COMDAT selection follows input order. The unused entry section must
     # disappear and reappear when section collection is changed.
     for a, b, reverse, gc in [(11, 17, False, False), (11, 19, False, False), (23, 19, True, False),
                               (23, 19, True, True), (29, 19, False, True), (29, 31, False, False)]:
-        provider(w, "left", "group", a)
-        provider(w, "right", "group", b)
+        emit(w, "left", "group", a)
+        emit(w, "right", "group", b)
         args = ["left.o", "right.o"]
         if reverse:
             args.reverse()
@@ -568,22 +573,22 @@ def selection(h):
     # unchanged command line, then displace the archive by a direct object.
     for a, b, reverse, direct in [(31, 37, False, False), (41, 37, False, False),
                                   (41, 37, True, False), (41, 43, True, True), (41, 43, True, False)]:
-        provider(w, "left", "strong", a)
-        provider(w, "right", "strong", b)
+        emit(w, "left", "strong", a)
+        emit(w, "right", "strong", b)
         members = ("right.o", "left.o") if reverse else ("left.o", "right.o")
         (w / "lib.a").unlink(missing_ok=True)
         subprocess.run(["ar", "rcsD", "lib.a", *members], cwd=w, check=True)
         args = ["lib.a"]
         if direct:
-            provider(w, "direct", "strong", 53)
+            emit(w, "direct", "strong", 53)
             args.insert(0, "direct.o")
         h.step("archive", 53 if direct else (b if reverse else a), args)
 
 
-def config(h):
+def config(h, *, emit=provider):
     w = h.work
     entry(w, extra=True)
-    provider(w, "left", "strong", 23)
+    emit(w, "left", "strong", 23)
     for script, setting in ((False, 101), (False, 103), (True, 107), (True, 109), (True, 107), (False, 101)):
         args = ["left.o"]
         if script:

@@ -19,7 +19,7 @@ def start := function "__libc_start_main" "GLIBC_2.34"
 /-- The external ABI is explicit. No simulated definition or guessed
 address for either glibc or the interpreter is added to the input. -/
 def functions :=
-  ["pthread_create","pthread_join"].map (function · "GLIBC_2.34") ++
+  ["pthread_create","pthread_join","dlopen","dlclose","dlsym","dlerror"].map (function · "GLIBC_2.34") ++
   ["puts","printf","getenv","getpid","backtrace","write","exit","_Exit","abort","__cxa_atexit"].map
     (function · "GLIBC_2.2.5")
 
@@ -137,7 +137,7 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
   let exported := {main with sect := text.piece.sec.index, value := entry}
   let undefs := globals.filter fun s => s.sect == 0 && s.name != ascii "_GLOBAL_OFFSET_TABLE_"
   let scope := match rust with
-    | some lib => functions ++ (Cxx.resume :: lib.functions)
+    | some lib => functions ++ (Cxx.resume :: lib.exports)
     | none => if exceptions.isSome then functions ++ Cxx.imports else functions
   let sources := snapshots libs runtime
   let providers ← (sources.take libs.length).mapM readLibrary
@@ -203,7 +203,7 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
      now, runpath, output}
   let placement := fun m => groups.flatMap (Group.bases m)
   let j ← match exceptions with
-    | some x => Exceptions.attach fixups.layout x j placement
+    | some x => Exceptions.attach fixups.layout [x] j placement
     | none => FrameIndex.attach plan j frames placement
   return ⟨j,groups,entry,internal,resolve,exceptions,fixups⟩
 

@@ -1,4 +1,5 @@
 import LinkReferenceAArch64Islands
+import LinkReferenceAArch64Patch
 
 /-! AArch64 ELF64 RELA. Page calculations use Page(S+A), even when the
 addend crosses a page. Long B and BL veneers use IP0 and preserve LR. -/
@@ -9,7 +10,7 @@ open Relr.Elf (need)
 private def width : Nat → ResultOf Nat
   | 257 | 260 | 307 => pure 8 -- ABS64, PREL64, GOTREL64
   | 259 | 262 => pure 2 -- ABS16, PREL16
-  | 258 | 261 | 308 | 309 | 310 | 311 | 312 | 313 | 314 | 315 => pure 4
+  | 258 | 261 | 308 | 309 | 310 | 311 | 312 | 313 | 314 | 315 | 316 => pure 4
   | code => if (263 ≤ code && code ≤ 280) || (282 ≤ code && code ≤ 293) ||
       (299 ≤ code && code ≤ 306) then pure 4
     else throw "unsupported AArch64 relocation"
@@ -64,6 +65,7 @@ def transferPlan (j : Job) (v : Option Veneer) (r : Fixup) (l : Layout := layout
   need (decide (0 ≤ dest ∧ dest < 2^64)) "address outside ELF64"
   if let some stub := v then
     need (dest % 4 == 0) "unaligned veneer target"
+    need (!r.relax || stub.guarded) "unguarded return into a veneer"
     let addr := (atId l r.owner).address + stub.offset
     let w ← branch (opcode r) ((addr : Int) - pc)
     return Arch.word r.owner r.offset w :: veneerWords r stub.offset ++ stub.guards r.owner
@@ -119,6 +121,7 @@ def encode (j : Job) (vs : List Veneer) (r : Fixup) (l : Layout := layout j) : R
   let dest := r.destination j l
   let pc := r.place j l
   let put := Arch.word r.owner
+  if r.code == 316 then return ← Patch.emit pc r
   if r.code == 307 || r.code == 308 then return ← gotRelative j r l
   if r.code == 315 then return ← r.slotRelative j l
   if usesGot r.code then return [put r.offset (← gotInstruction j r l)]
@@ -135,6 +138,9 @@ def checkBranches (j : Job) (rs : List Fixup) : ResultOf Unit :=
 
 def backend : Backend where
   machine := 183
+  marker := fun c => c == 0 || c == 256
+  patch := (· == 316)
+  selectRows j rs trial := Returns.protect j <$> Patch.select j rs trial
   got := usesGot
   gotBase := usesBase
   gotAddend := (· == 315)
@@ -143,7 +149,7 @@ def backend : Backend where
     -- AAELF64 specifies the next instruction for an unresolved weak
     -- CALL26. There is no corresponding fallthrough rule for a jump.
     checkBranches j rs
-    let (placed,vs) ← settle rs j []
+    let (placed,vs) ← extend rs j rs
     materialize placed rs (fun r => encode placed vs r) (!vs.isEmpty)
 
 end LinkReference.AArch64

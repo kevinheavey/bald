@@ -6,8 +6,8 @@ supply the dependency edges during symbol selection and section GC. -/
 namespace LinkReference.Arch
 open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 
-/-- Consecutive arithmetic relocations at one address are evaluated
-in input order. All operands participate in selection and GC. -/
+/-- Arithmetic groups and instruction patches retain input order.
+All operands participate in selection and GC. -/
 structure Term where
   code : Nat
   operand : Option Ref
@@ -18,6 +18,12 @@ def Term.winner (t : Term) (j : Job) :=
 
 def Term.destination (t : Term) (j : Job) (l : Layout := layout j) : Int :=
   (((t.winner j).map (target l)).getD 0 : Int) + t.addend
+
+/-- Original sequential edges must survive a leading AArch64
+reservation as well as growth at the other end of the input. -/
+structure Leading where
+  stop : Nat
+  edges : List (Nat × Nat)
 
 structure Fixup where
   owner : Nat
@@ -31,6 +37,9 @@ structure Fixup where
   flags : Nat := 0
   more : List Term := []
   relativeTo : Option (Term × Bool) := none
+  leading : Option Leading := none
+
+def Fixup.leadingEnd (r : Fixup) := r.leading.map Leading.stop
 
 def Fixup.terms (r : Fixup) : List Term := ⟨r.code,r.operand,r.addend⟩ :: r.more
 
@@ -93,7 +102,11 @@ structure Backend where
   width : Nat → ResultOf Nat
   span : Nat → Int → ByteArray → Nat → Nat → ResultOf Nat := fun c _ _ _ _ => width c
   original : Nat → ByteArray → Nat → Nat → Nat := fun _ => number
+  marker : Nat → Bool := (· == 0)
   compose : Nat → Nat → Bool := fun _ _ => false
+  patch : Nat → Bool := fun _ => false
+  -- During script sizing some symbol values are provisional.
+  selectRows : Job → List Fixup → Bool → ResultOf (List Fixup) := fun _ rs _ => pure rs
   relaxHint : Nat → Nat → Bool := fun _ _ => false
   extend : Nat → Bool := fun _ => false
   got : Nat → Bool := fun _ => false

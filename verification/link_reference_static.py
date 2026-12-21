@@ -99,7 +99,7 @@ def visibility(ref, producers):
             blob = path.read_bytes()
             for name in ["answer", "total", "extra"]:
                 require(blob[symbol_position(blob, name)+5] == 2, (tool, case, name))
-    for invalid in (1, 4, 0x82):
+    for invalid in (4, 5, 0x82):
         blob = bytearray(Path(provider).read_bytes())
         blob[symbol_position(blob, "answer")+5] = invalid
         Path("bad-vis.o").write_bytes(blob)

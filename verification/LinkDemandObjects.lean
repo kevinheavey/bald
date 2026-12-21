@@ -25,7 +25,7 @@ def decode (files : List ByteArray) : ResultOf Decoded := do
   need (valid input) "unresolved symbol or duplicate definition"
   let some start := lookup input (key defaultEntry.bytes) | throw "entry missing"
   let parts := us.flatMap fun x => x.1.parts
-  let s : Source := ⟨input,parts.map Part.block,[start.sectionId],false⟩
+  let s : Source := ⟨input,parts.map Part.block,[start.sectionId],false,[]⟩
   let ids := (kept s (lookup input)).map Block.id
   need (ids.contains start.sectionId) "entry section missing"
   let live := parts.filter fun p => ids.contains p.block.id

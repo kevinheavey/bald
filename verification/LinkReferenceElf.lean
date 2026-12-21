@@ -17,20 +17,42 @@ structure Program where
   segment : Segment
   flags : Nat
   align : Nat
+  physical : Nat
+
+/-- A non-scripted row has equal virtual and physical addresses. -/
+@[simp] def Program.linear (s : Segment) (flags align : Nat) : Program := ⟨s,flags,align,s.vaddr⟩
+
+@[simp] def Packing.Region.program (r : Packing.Region) : Program :=
+  ⟨r.load,r.perm,page,r.physical⟩
+
+/-- Both views describe the same aligned bytes in the read-only header LOAD. -/
+def propertyPrograms (data : List Nat) (off : Nat) : List Program :=
+  if data.isEmpty then [] else
+    let n := data.length
+    [Program.linear ⟨4,off,origin + off,n,n⟩ 4 8,Program.linear ⟨0x6474e553,off,origin + off,n,n⟩ 4 8]
 
 @[inline] def programs (j : Job) : List Program :=
-  [⟨⟨1,0,origin,beginAt j,beginAt j⟩,4,page⟩] ++
-  (regions j).map (fun r => ⟨r.load,r.perm,page⟩) ++
-  [⟨⟨0x6474e551,0,0,0,0⟩,6,16⟩]
+  [Program.linear ⟨1,0,headerBase j,beginAt j,beginAt j⟩ 4 page] ++
+  (regions j).map (fun r => r.program) ++
+  [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes (noteStart j)
+
+theorem program_count (j : Job) : (programs j).length = phCount j := by
+  cases h : j.propertyBytes.isEmpty <;>
+    simp [programs,propertyPrograms,region_count,phCount,Job.propertyCount,h] <;> omega
 
 def programCells (p : Nat) (d : Program) : List Cell :=
   let s := d.segment
   [⟨p,4,s.kind⟩,⟨p+4,4,d.flags⟩,⟨p+8,8,s.offset⟩,⟨p+16,8,s.vaddr⟩,
-   ⟨p+24,8,s.vaddr⟩,⟨p+32,8,s.filesz⟩,⟨p+40,8,s.memsz⟩,⟨p+48,8,d.align⟩]
+   ⟨p+24,8,d.physical⟩,⟨p+32,8,s.filesz⟩,⟨p+40,8,s.memsz⟩,⟨p+48,8,d.align⟩]
 
-def elfHeader (entryPoint phnum shoff shnum : Nat) (kind : Nat := 2)
+def elfIdent (osabi : Nat) := 0x00010102464c457f + 2^56 * osabi
+
+theorem elfIdent_magic (osabi : Nat) : elfIdent osabi % 2^56 = 0x00010102464c457f := by
+  rw [elfIdent,Nat.add_mul_mod_self_left]
+
+def elfHeader (osabi entryPoint phnum shoff shnum : Nat) (kind : Nat := 2)
     (machine : Nat := 62) (flags : Nat := 0) : List Cell :=
-  [⟨0,8,0x00010102464c457f⟩,⟨8,8,0⟩,⟨16,2,kind⟩,⟨18,2,machine⟩,⟨20,4,1⟩,
+  [⟨0,8,elfIdent osabi⟩,⟨8,8,0⟩,⟨16,2,kind⟩,⟨18,2,machine⟩,⟨20,4,1⟩,
    ⟨24,8,entryPoint⟩,⟨32,8,64⟩,⟨40,8,shoff⟩,⟨48,4,flags⟩,⟨52,2,64⟩,
    ⟨54,2,56⟩,⟨56,2,phnum⟩,⟨58,2,64⟩,⟨60,2,shnum⟩,⟨62,2,shnum-1⟩]
 
@@ -106,10 +128,19 @@ structure AllocSection where
   size : Nat
   alignment : Nat
   array : Option LinkArrays.Family
+  note : Bool
 
 def Packing.OutputSection.row (s : Packing.OutputSection) : AllocSection :=
   let g := s.placed.group
-  ⟨g.name,g.zero,g.first.flags &&& 7,s.placed.addr,s.file,s.placed.stop-s.placed.addr,g.align,LinkArrays.family g.first.name⟩
+  ⟨g.name,g.zero,g.first.flags &&& outputMask,s.placed.addr,s.file,s.placed.stop-s.placed.addr,g.align,LinkArrays.family g.first.name,false⟩
+
+def propertySections (data : List Nat) (off : Nat) : List AllocSection :=
+  if data.isEmpty then [] else
+    [⟨LinkProperty.name,false,2,origin + off,off,data.length,8,none,true⟩]
+
+/-- Keep section indices of payload symbols stable. -/
+@[inline] def allocatedRows (j : Job) :=
+  (outputs j).map Packing.OutputSection.row ++ propertySections j.propertyBytes (noteStart j)
 
 /-- Shape of the non-loaded ELF directory. Index zero in each
 directory is a reserved null row. -/
@@ -128,7 +159,7 @@ same winner, in which case only one global row should reach the map. -/
 @[inline] def outputTables (j : Job) : OutputTables :=
   let locals := localRows j
   let ordered := locals ++ globalRows j
-  ⟨(outputs j).map Packing.OutputSection.row,⟨[],0,0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j⟩
+  ⟨allocatedRows j,⟨[],0,0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j⟩
 
 structure SectionHeader where
   name : Name
@@ -150,6 +181,11 @@ def SectionHeader.cells (h : SectionHeader) (names : List Name) (p : Nat) :=
 
 namespace OutputTables
 
+/-- STB_GNU_UNIQUE is a GNU extension. Only published rows determine
+the OS ABI, so unselected archives and collected definitions cannot set it. -/
+def osabi (t : OutputTables) : Nat :=
+  if t.symbols.any (fun s => s.info / 16 == 10) then 3 else 0
+
 def names (t : OutputTables) := t.symbols.tail.map Symbol.name
 
 def str (t : OutputTables) := t.symoff + t.symbols.length * 24
@@ -159,7 +195,7 @@ def shstr (t : OutputTables) := t.str + (pool t.names).length
 def nullHeader : SectionHeader := ⟨[],0,0,0,0,0,0,0,0,0⟩
 
 def allocatedHeader (s : AllocSection) : SectionHeader :=
-  ⟨s.name,if s.zeroFill then 8 else LinkArrays.code s.array,s.flags,s.addr,s.file,s.size,
+  ⟨s.name,if s.note then 7 else if s.zeroFill then 8 else LinkArrays.code s.array,s.flags,s.addr,s.file,s.size,
     0,0,s.alignment,if s.array.isSome then 8 else 0⟩
 
 def nameList (t : OutputTables) :=
@@ -196,8 +232,8 @@ end OutputTables
 @[inline] def directory (j : Job) (machine : Nat := 62) (flags : Nat := 0) : Directory :=
   let t := outputTables j
   let count := t.allocated.length+4
-  let hdr := elfHeader (target (layout j) j.start) (programs j).length t.shoff count 2 machine flags
+  let hdr := elfHeader t.osabi (target (layout j) j.start) (programs j).length t.shoff count 2 machine flags
   let ph := (programs j).indexed.flatMap fun (i,d) => programCells (64+i*56) d
-  ⟨beginAt j,t.symoff,t.shoff,count,hdr ++ ph,t.cells⟩
+  ⟨beginAt j,t.symoff,t.shoff,count,hdr ++ ph ++ literalCells (noteStart j) j.propertyBytes,t.cells⟩
 
 end LinkReference

@@ -67,4 +67,57 @@ theorem handlerSlot {r : Record} {i : Nat} {h : Handler} (row : r.types[i]? = so
   · simp [bindTypes,row]
   · exact beq_iff_eq.mp (List.all_eq_true.mp consistent _ live)
 
+open LinkObjects (bind_read checked)
+
+private theorem distinct (xs : List Language) : xs.eraseDups.Nodup := by
+  cases xs with
+  | nil => simp
+  | cons lang langs =>
+    rw [List.eraseDups_cons,List.nodup_cons]
+    exact ⟨by simp,distinct _⟩
+termination_by xs.length
+decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
+
+private theorem groups {rs : List Record} {langs : List Language} {plain : List Frames.Record}
+    {off : Nat} {xs : List Input} (ok : byLanguage slots rs langs off plain = .ok xs) :
+    xs.map Input.language = langs ∧ ∀ x ∈ xs,
+      x.records = position (x.origin+32) (rs.filter (·.language == x.language)) ∧
+      ∃ ref, x.slots = [ref] ∧ ref.target = x.language.personality ∧
+        slots.filter (·.reference == x.language.reference) = [ref] := by
+  induction langs generalizing xs off plain with
+  | nil =>
+    simp [byLanguage,pure,Except.pure] at ok
+    simp [ok]
+  | cons lang langs ih =>
+    rw [byLanguage] at ok
+    split at ok
+    · next ref eq =>
+      obtain ⟨_,test,ok⟩ := bind_read ok
+      obtain ⟨rest,more,ok⟩ := bind_read ok
+      cases ok
+      obtain ⟨order,each⟩ := ih more
+      rw [List.map_cons,order,List.forall_mem_cons]
+      exact ⟨rfl,⟨rfl,ref,rfl,beq_iff_eq.mp (checked test),eq⟩,each⟩
+    · contradiction
+
+/-- After COMDAT selection each language has exactly one CIE. Its
+records are the stable subsequence of the original rows for that
+language, with only their stream offsets recomputed. -/
+theorem groupedLanguages {rs : List Record} {plain : List Frames.Record}
+    {xs : List Input} (ok : groupInputs slots plain rs = .ok xs) :
+    (xs.map Input.language).Nodup ∧
+    ∀ r ∈ rs, ∃ x ∈ xs, x.language = r.language ∧
+      x.records = position (x.origin+32) (rs.filter (·.language == r.language)) ∧
+      ∃ ref, x.slots = [ref] ∧ ref.target = r.language.personality ∧
+        slots.filter (·.reference == r.language.reference) = [ref] := by
+  obtain ⟨order,each⟩ := groups ok
+  rw [order]
+  refine ⟨distinct _,?_⟩
+  intro r mem
+  have hit : r.language ∈ xs.map Input.language := by
+    rw [order]
+    exact List.mem_eraseDups.mpr (List.mem_map_of_mem mem)
+  obtain ⟨x,m,name⟩ := List.mem_map.mp hit
+  exact ⟨x,m,name,by rw [← name]; exact each x m⟩
+
 end LinkReference.Dynamic.Exceptions

@@ -15,17 +15,20 @@ structure Copy where
 
 -- Linux CacheEntryRecord and x86-64 PatchBlobHeader. Section flags
 -- determine the number of stored sizes, hashes and proof windows.
-private def copies (b : ByteArray) : ResultOf (List Copy) := do
+private def copies (incremental : Bool) (b : ByteArray) : ResultOf (List Copy) := do
   let n := number b 0 4
   let count := number b 4 4
-  need (112+n ≤ b.size && bytes b 24 &&& 1 == 1 && bytes b 25 == 2)
+  need (112+n ≤ b.size && bytes b 24 &&& 1 == incremental.toNat && bytes b 25 == 2)
     "invalid static placement header"
   let flags := Relr.Store.read (bytes b) 112 n
   let sizes := (flags.filter fun f => f &&& 56 == 0 || f &&& 56 == 8).length
   let hashes := (flags.filter fun f => f &&& 56 == 0).length
   let windows := (flags.filter fun f => f &&& 4 != 0).length
+  -- Only the incremental layout stores the per-section relocation
+  -- snapshot offsets and lengths. The ordinary cache compares bodies.
+  let snapshots := if incremental then 2*round8 (4*n) else 0
   let sym := 112 + round8 n + round8 (4*sizes) + 8*(hashes+windows) +
-    2*round8 (4*n) + round8 (4*number b 28 4)
+    snapshots + round8 (4*number b 28 4)
   let start := sym + 8*(number b 32 4 + number b 44 4) + 16*number b 68 4
   need (start+16*count ≤ b.size) "truncated placement jobs"
   let mut jobs := []
@@ -67,7 +70,7 @@ private def original (b : ByteArray) (cmd : LinkConfig.Command) (keys : List Str
       need (stop == data+16) "invalid archive placement marker"
       continue
     let some idx := keys.findIdx? (· == name) | throw "unknown placement key"
-    rows := (idx, ← copies (b.extract data stop)) :: rows
+    rows := (idx, ← copies cmd.incremental (b.extract data stop)) :: rows
   return rows.reverse
 
 -- State::encoded is a length-prefixed stream of 64-bit words and names.

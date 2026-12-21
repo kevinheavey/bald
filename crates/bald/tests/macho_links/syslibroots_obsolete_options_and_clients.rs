@@ -153,12 +153,14 @@ fn pinned_warning_options_keep_their_arity() {
     }
 }
 
-/// Pinned LLD 23 derives the client name from the output's basename, not
-/// from `-install_name` or `-umbrella`: a library allowing client Foo under
-/// umbrella System refuses those links and admits `-client_name Foo`, as
-/// a TAPI v3, v4 (with a YAML anchor too) or JSON stub and as a dylib.
+/// A library allowing client Foo under umbrella System follows ld64: the
+/// umbrella itself (install name `.../System`), a sibling (`-umbrella System`)
+/// and a client the install name gives (`.../libFoo.dylib`) or `-client_name`
+/// names may link it; others may not. Pinned LLD 23 infers the client from
+/// the output's basename alone and refuses the first three. Each library is a
+/// TAPI v3, v4 (with a YAML anchor too) or JSON stub, or a dylib.
 #[test]
-fn client_restrictions_keep_the_pinned_output_client_policy() {
+fn client_restrictions_follow_ld64() {
     let Some(t) = AsmLinks::ready(&["clang"], false) else { return };
     let main = arm64(&t, "main", ".data\n.globl _root\n_root: .quad _foo\n");
     let restricted = "parent-umbrella:\n  - targets: [ arm64-macos ]\n    umbrella: System\nallowable-clients:\n  \
@@ -193,10 +195,21 @@ fn client_restrictions_keep_the_pinned_output_client_policy() {
             t.link_to_ok(&lld, "provider.dylib", &args, false);
             provider = "provider.dylib";
         }
-        let refused: [&[&str]; 3] = [
-            &["-install_name", "/x/libFoo.dylib"],
+        let ld64_only: [&[&str]; 4] = [
+            &["-install_name", "/x/libFoo_debug.A.dylib"],
             &["-install_name", "/System.framework/System"],
             &["-umbrella", "System"],
+            &["-install_name", "/x/libBar.dylib", "-umbrella", "System"],
+        ];
+        for extra in ld64_only {
+            let args = [&FLAGS[..], extra, &[main.as_str(), provider]].concat();
+            reference(&t, &args, false);
+            compare(&t, &args, true);
+        }
+        let refused: [&[&str]; 3] = [
+            &["-install_name", "/x/libBar.dylib"],
+            &["-install_name", "/System.framework/Other", "-umbrella", "Other"],
+            &["-client_name", "Bar", "-install_name", "/x/libFoo.dylib"],
         ];
         for extra in refused {
             both(&t, &[&FLAGS[..], extra, &[main.as_str(), provider]].concat(), false);

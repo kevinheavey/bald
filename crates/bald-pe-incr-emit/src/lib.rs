@@ -182,6 +182,41 @@ fn unchanged_entry(state: &State, name: &[u8], rva: u64) -> bool {
     })
 }
 
+/// The addend of an address-forming relocation and whether it is stored
+/// inline, so that a changed target keeps it. ARM64 `adr`/`adrp`/`add`
+/// immediates are not: retargeting one half of a pair would split it.
+fn entry_addend(machine: u16, kind: u16, bytes: &[u8], at: usize) -> Option<(u64, bool)> {
+    use bald_coff_types::{
+        IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386, IMAGE_REL_AMD64_ADDR32,
+        IMAGE_REL_AMD64_ADDR32NB, IMAGE_REL_AMD64_ADDR64, IMAGE_REL_AMD64_REL32, IMAGE_REL_AMD64_REL32_5,
+        IMAGE_REL_ARM64_ADDR32, IMAGE_REL_ARM64_ADDR32NB, IMAGE_REL_ARM64_ADDR64, IMAGE_REL_ARM64_PAGEBASE_REL21,
+        IMAGE_REL_ARM64_PAGEOFFSET_12A, IMAGE_REL_ARM64_REL21, IMAGE_REL_ARM64_REL32,
+    };
+    let word = || bytes.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+    let quad = || bytes.get(at..at + 8).map(|b| (u64::from_le_bytes(b.try_into().unwrap()), true));
+    let inline32 = || word().map(|v| (v as i32 as u64, true));
+    match (machine, kind) {
+        // DIR32, DIR32NB, REL32.
+        (IMAGE_FILE_MACHINE_I386, 6 | 7 | 0x14) => inline32(),
+        (IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_ADDR64) | (IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_ADDR64) => {
+            quad()
+        }
+        (IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_ADDR32 | IMAGE_REL_AMD64_ADDR32NB)
+        | (IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_REL32..=IMAGE_REL_AMD64_REL32_5)
+        | (IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_ADDR32 | IMAGE_REL_ARM64_ADDR32NB | IMAGE_REL_ARM64_REL32) => {
+            inline32()
+        }
+        (IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_PAGEBASE_REL21 | IMAGE_REL_ARM64_REL21) => word().map(|v| {
+            let imm = u64::from(((v >> 29) & 3) | ((v >> 3) & 0x1f_fffc));
+            (((imm << 43) as i64 >> 43) as u64, false)
+        }),
+        (IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_PAGEOFFSET_12A) => {
+            word().map(|v| (u64::from((v >> 10) & 0xfff), false))
+        }
+        _ => None,
+    }
+}
+
 /// Section `si`'s bytes with its relocations applied for address `rva`.
 #[expect(clippy::too_many_arguments)]
 fn relocate(
@@ -214,21 +249,24 @@ fn relocate(
                 target
             }
         };
-        // i386 gas names the section for same-object function addresses.
-        // Preserve the public entry even when its body moved behind a thunk.
-        if state.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386
-            && r.rtype == 6
-            && !layout.thunks.is_empty()
+        // GNU as names the section for same-object function addresses
+        // (`.quad f`, `lea f(%rip)`, `.long f`). Preserve the public entry
+        // even when its body moved behind a thunk, as a symbol reference
+        // does: function pointers must still compare equal.
+        if !layout.thunks.is_empty()
             && !unwind
             && object.symbols[index].storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+            && let Some((addend, inline)) = entry_addend(state.machine, r.rtype, &bytes, r.virtual_address as usize)
         {
-            let at = r.virtual_address as usize;
-            if let Some(field) = bytes.get(at..at + 4) {
-                let addend = u32::from_le_bytes(field.try_into().unwrap()) as u64;
-                let address = target.rva.wrapping_add(addend);
-                if let Some(&(public, _)) = layout.thunks.iter().find(|&&(_, body)| body == address) {
-                    target.rva = public.wrapping_sub(addend);
+            let address = target.rva.wrapping_add(addend);
+            if let Some(&(public, _)) = layout.thunks.iter().find(|&&(_, body)| body == address) {
+                if !inline {
+                    return Err(format!(
+                        "{} forms a moved function's address in code, requiring a full link",
+                        object.name
+                    ));
                 }
+                target.rva = public.wrapping_sub(addend);
             }
         }
         if bald_pe_incr_refs::is_address(state.machine, r.rtype) {

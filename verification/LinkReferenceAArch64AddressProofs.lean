@@ -115,7 +115,7 @@ separate NOP/ADR readback theorem. -/
 theorem address_image {initial rs out b} (linked : attempt initial rs = .ok out)
     (file : (image backend out).encode = some b) :
     ∃ k rows placed vs, direct initial rs allPairs = .ok (k,rows) ∧
-      settle rows k [] = .ok (placed,vs) ∧ layout out = layout placed ∧
+      extend rows k rows = .ok (placed,vs) ∧ layout out = layout placed ∧
       ∀ hi ∈ rows, ∀ lo ∈ rows, hi.code = 275 → PageLow lo.code → lo.original < 2^32 →
         hi.key = lo.key → hi.addend = lo.addend →
         compact placed rows (layout placed) allPairs hi = none →

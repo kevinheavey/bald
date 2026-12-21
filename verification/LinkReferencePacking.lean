@@ -96,7 +96,7 @@ theorem disjoint (n : Nat) (ps : List Part) (ds : List Nat) :
 /-- An output description is nonempty. A script can rename it and
 request an address. No permission union or NOBITS conversion is allowed. -/
 def alike (p q : Part) : Bool :=
-  p.flags &&& 7 == q.flags &&& 7 && p.zeroFill == q.zeroFill
+  p.flags &&& outputMask == q.flags &&& outputMask && p.zeroFill == q.zeroFill
 
 structure Group where
   first : Part
@@ -106,24 +106,45 @@ structure Group where
   clean : ∀ n ∈ rename, 0 ∉ n := by simp
   requested : Option Nat := none
   padding : List Nat := []
+  load : Option Nat := none
+  exponent : Nat := 0
+
+/-- The translation within a PT_LOAD is constant, including for a
+ROM image below the virtual address of its writable data. -/
+def Group.delta (g : Group) : Int :=
+  match g.requested with
+  | none => 0
+  | some v => (g.load.getD v : Int) - v
+
+def Group.loadAt (g : Group) (a : Nat) :=
+  if g.requested.isSome then g.load.getD a else a
+
+theorem Group.translated {g : Group} {a : Nat} (atAddr : ∀ x ∈ g.requested, a = x) :
+    (g.loadAt a : Int) - a = g.delta := by
+  cases h : g.requested with
+  | none => simp [loadAt,delta,h]
+  | some v =>
+    have eq := atAddr v h
+    simp [loadAt,delta,h,eq]
 
 def Group.parts (g : Group) := g.first :: g.rest
 def Group.name (g : Group) := g.rename.getD g.first.name
 def Group.zero (g : Group) := g.first.zeroFill
 def Group.perm (g : Group) := partPermissions g.first
-def Group.align (g : Group) := g.parts.foldr (fun p a => max p.alignment a) 1
+def Group.natural (g : Group) := g.parts.foldr (fun p a => max p.alignment a) 1
+def Group.align (g : Group) := max (2^g.exponent) g.natural
 
-theorem Group.positive (g : Group) : 0 < g.align := by
-  unfold Group.align
-  induction g.parts with
-  | nil => decide
-  | cons p ps ih => rw [List.foldr_cons]; omega
+theorem Group.minimum (g : Group) : 2^g.exponent ≤ g.align := Nat.le_max_left ..
+
+theorem Group.positive (g : Group) : 0 < g.align :=
+  Nat.lt_of_lt_of_le (Nat.pow_pos (by decide)) g.minimum
 
 theorem Group.alignment {g : Group} {p : Part} (mem : p ∈ g.parts) :
     max 1 p.alignment ≤ g.align := by
   have pos := g.positive
   suffices p.alignment ≤ g.align by omega
-  unfold Group.align
+  apply Nat.le_trans _ (Nat.le_max_right ..)
+  unfold Group.natural
   generalize g.parts = xs at mem ⊢
   induction xs with
   | nil => contradiction
@@ -134,13 +155,13 @@ theorem Group.alignment {g : Group} {p : Part} (mem : p ∈ g.parts) :
     · exact Nat.le_trans (ih tail) (Nat.le_max_right ..)
 
 theorem Group.attributes {g : Group} {p : Part} (m : p ∈ g.parts) :
-    g.first.flags &&& 7 = p.flags &&& 7 ∧ g.zero = p.zeroFill ∧ g.perm = partPermissions p := by
+    g.first.flags &&& outputMask = p.flags &&& outputMask ∧ g.zero = p.zeroFill ∧ g.perm = partPermissions p := by
   rcases List.mem_cons.mp m with rfl | tail
   · exact ⟨rfl,rfl,rfl⟩
   have h := g.compatible p tail
   simp only [alike,Bool.and_eq_true,beq_iff_eq] at h
   refine ⟨h.1,h.2,?_⟩
-  have eq (k : Nat) (hk : 7 &&& k = k) : g.first.flags &&& k = p.flags &&& k := by
+  have eq (k : Nat) (hk : outputMask &&& k = k) : g.first.flags &&& k = p.flags &&& k := by
     simpa only [Nat.and_assoc,hk] using congrArg (· &&& k) h.1
   unfold Group.perm partPermissions
   rw [eq 4 (by decide),eq 1 (by decide)]

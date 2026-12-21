@@ -110,18 +110,22 @@ def resolvesTo (assign : AssignFn) (j : Job) (l : Layout) :=
   ∀ {a k d}, a ∈ sites j.source (oracle j.source.input) → a.key = some k →
     lookup j.source.input k = some d → assign l d = ok (translated l d)
 
-def usingAssignment (keep : Selection.Eliminate) (assign : AssignFn) : SelectorFn := fun j l g sym weak =>
+abbrev Choose := Inputs → Nat → List Defn → Result (Resolution InputSymbolId)
+
+def usingSelection (choose : Choose) (keep : Selection.Eliminate) (assign : AssignFn) : SelectorFn := fun j l g sym weak =>
   match sym with
   | none => ok (.resolved nullTarget)
   | some k => do
     let cs ← Selection.catalog keep j.source.input
-    let chosen ← Interleaved.select (seed g cs.2) k cs.1
+    let chosen ← choose (seed g cs.2) k cs.1
     match chosen with
     | .duplicate => ok .duplicate
     | .missing => if weak then ok (.resolved weakTarget) else ok .missing
     | .resolved id => do
       let t ← assignAt assign l cs.2 id
       ok (.resolved t)
+
+def usingAssignment := usingSelection Interleaved.select
 
 theorem resolvesWith {r : Request} {assign : AssignFn} (ready : prepare r = .ok j)
     (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
@@ -130,7 +134,7 @@ theorem resolvesWith {r : Request} {assign : AssignFn} (ready : prepare r = .ok 
   intro a live g
   cases h : a.key with
   | none =>
-    exact ⟨nullTarget,by simp [usingAssignment],
+    exact ⟨nullTarget,by simp [usingAssignment,usingSelection],
       by simp [Addressed,operandValue,nullTarget,place,h]⟩
   | some k =>
     let ds := candidates j.source.input k
@@ -139,7 +143,7 @@ theorem resolvesWith {r : Request} {assign : AssignFn} (ready : prepare r = .ok 
       have count := file.2.resolved.1 k
       simp only [ds,spec,decide_eq_false_iff_not]
       omega
-    rw [usingAssignment,Selection.catalog_ok ready masked,bind_ok]
+    rw [usingAssignment,usingSelection,Selection.catalog_ok ready masked,bind_ok]
     simp only [Interleaved.selected ready file.2.resolved,bind_ok]
     rw [show candidates j.source.input k = ds from rfl,
       show surviving j.source.input = catalog j from rfl,show seed g (catalog j) = p from rfl]

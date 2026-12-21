@@ -1,6 +1,6 @@
 import LinkReferenceDynamicLibcProofs
 
-/-! Descriptor selection, finite single inheritance, and the addresses
+/-! Descriptor selection, finite inheritance trees, and the addresses
 that the loader installs in the class graph and handler type table. -/
 namespace LinkReference.Dynamic
 namespace Rtti
@@ -23,47 +23,75 @@ theorem unique (h : d ∈ retained ds) (h' : e ∈ retained ds) (same : d.name =
   rw [same] at x
   exact Option.some.inj (x.symm.trans y)
 
-inductive Chain (ds : List Node) : Node → Nat → Prop
-  | root {d : Node} (last : d.parent = none) : Chain ds d 1
-  | step {d e : Node} {n : Nat} (parent : d.parent = some e.name)
-      (edge : find ds e.name = some e) (next : Chain ds e n) : Chain ds d (n+1)
+/-- Every base contributes a whole subtree, in the original declaration
+order. No ancestor occurs twice, even through different branches. -/
+def Tree (ds : List Node) : Nat → Name → List Name → Prop
+  | 0, _, _ => False
+  | n+1, name, ns =>
+    ns.Nodup ∧ ∃ (d : Node) (children : List (List Name)), find ds name = some d ∧ ns = name :: children.flatten ∧
+      children.length = d.parents.length ∧
+      ∀ (i : Nat) (a : Base), d.parents[i]? = some a → ∃ rest, children[i]? = some rest ∧ Tree ds n a.name rest
 
-theorem finite {n} (ok : rooted ds n d) : ∃ k, k ≤ n ∧ Chain ds d k := by
-  induction n generalizing d with
-  | zero => simp [rooted] at ok
+private theorem branches {f : Base → Option (List Name)} {xs : List Base} {ys : List (List Name)}
+    (ok : xs.mapM f = some ys) :
+    ys.length = xs.length ∧ ∀ (i : Nat) a, xs[i]? = some a → ∃ ns, ys[i]? = some ns ∧ f a = some ns := by
+  induction xs generalizing ys with
+  | nil => simp at ok; simp [← ok]
+  | cons a xs ih =>
+    rw [List.mapM_cons] at ok
+    obtain ⟨b,ab,ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨bs,rest,ok⟩ := Option.bind_eq_some_iff.mp ok
+    cases ok
+    obtain ⟨len,rows⟩ := ih rest
+    refine ⟨by simp [len],?_⟩
+    rintro (_ | i) t h
+    · simp at h
+      subst t
+      exact ⟨b,rfl,ab⟩
+    · exact rows i t h
+
+theorem finite {n name ns} (ok : ancestry ds n name = some ns) : Tree ds n name ns := by
+  induction n generalizing name ns with
+  | zero => simp [ancestry] at ok
   | succ n ih =>
-    cases hp : d.parent with
-    | none => exact ⟨1,by omega,.root hp⟩
-    | some name =>
-      cases he : find ds name with
-      | none => simp [rooted,hp,he] at ok
-      | some e =>
-        have found : e.name = name := by
-          simpa using List.find?_some he
-        obtain ⟨k,len,hk⟩ := ih (d := e) (by simpa [rooted,hp,he] using ok)
-        exact ⟨k+1,by omega,.step (by rw [hp,found]) (by rw [found,he]) hk⟩
+    rw [ancestry] at ok
+    obtain ⟨v,hv,ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨children,hc,ok⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨_,guarded,ok⟩ := Option.bind_eq_some_iff.mp ok
+    cases ok
+    obtain ⟨len,rows⟩ := branches hc
+    rw [Tree]
+    refine ⟨?_,v,children,hv,rfl,len,?_⟩
+    · unfold guard at guarded
+      split at guarded <;> simp_all only [reduceCtorEq]
+    · intro i a ha
+      obtain ⟨rest,row,child⟩ := rows i a ha
+      exact ⟨rest,row,ih child⟩
 
-/-- All accepted copies agree on the base class. Starting with any
-retained type reaches a root within the number of retained types. -/
+/-- All accepted copies agree on the ordered bases and their offsets.
+The full tree is bounded by the number of retained types. -/
 theorem accepted (ok : validate ds = .ok keep) :
     keep = retained ds ∧
-    (∀ x ∈ ds, ∃ y ∈ keep, y.name = x.name ∧ y.parent = x.parent) ∧
-    (∀ x ∈ keep, ∃ k, k ≤ keep.length ∧ Chain keep x k) := by
+    (∀ x ∈ ds, ∃ y ∈ keep, y.name = x.name ∧ y.parents = x.parents) ∧
+    (∀ x ∈ keep, ∃ ns, Tree keep keep.length x.name ns) := by
   unfold validate at ok
   obtain ⟨_,check,ok⟩ := bind_read ok
   obtain ⟨_,ends,ok⟩ := bind_read ok
   cases ok
-  refine ⟨rfl,?_,fun x mem => finite (List.all_eq_true.mp (checked ends) x mem)⟩
-  intro x mem
-  have valid := checked check
-  simp only [Bool.and_eq_true] at valid
-  have h := List.all_eq_true.mp valid.2 _ mem
-  cases he : find ds x.name with
-  | none => simp [he] at h
-  | some y =>
-    have found : y.name = x.name := by simpa using List.find?_some he
-    exact ⟨y,List.mem_filter.mpr ⟨List.mem_of_find?_eq_some he,by rw [found,he]; simp⟩,
-      found,by simpa [he] using h⟩
+  refine ⟨rfl,?_,?_⟩
+  · intro x mem
+    have valid := checked check
+    simp only [Bool.and_eq_true] at valid
+    have h := List.all_eq_true.mp valid.2 _ mem
+    cases he : find ds x.name with
+    | none => simp [he] at h
+    | some y =>
+      have found : y.name = x.name := by simpa using List.find?_some he
+      exact ⟨y,List.mem_filter.mpr ⟨List.mem_of_find?_eq_some he,by rw [found,he]; simp⟩,
+        found,by simpa [he] using h⟩
+  · intro x mem
+    obtain ⟨ns,h⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp (checked ends) x mem)
+    exact ⟨ns,finite h⟩
 
 end Rtti
 
@@ -85,20 +113,20 @@ theorem classDescriptor (c : Certificate x b) (member : d ∈ x.classes)
       c.obj.vers.entries[i]? = some (some ⟨Cxx.abi,false,some Cxx.stdlib⟩) ∧
       c.obj.symbols[i]? = some s ∧ ResolvedWith false scope s v ∧
       peek 8 m d.address = (v+16) % 2^64 := by
-  obtain ⟨_,_,text,ptr,_,_,i,_,raw,ver,s,row,vt⟩ := c.classes d member
+  obtain ⟨_,_,text,ptr,_,_,_,i,_,raw,ver,s,row,vt⟩ := c.classes d member
   obtain ⟨v,sym,addr⟩ := ((apply_sound ok bias pm).1 _ vt).2
   exact ⟨text,(rebaseApplied ptr ok bias pm).2,i,s,v,raw,ver,by simpa using row,sym,addr⟩
 
 theorem classHandler (c : Certificate x b) {e : Exceptions.Expected}
-    (has : x.exceptions = some e) {r : Exceptions.Placed} (member : r ∈ e.records)
+    (has : e ∈ x.exceptions) {r : Exceptions.Placed} (member : r ∈ e.records)
     {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (user : Cxx.imported t.name = false)
     (bias : Nat) {scope} (ok : applies scope c.obj.mem c.obj.rs)
     {schedule} (pm : List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower)) :
     rip (bias+r.typeField t) (number b (r.typeField t) 4) = bias+t.slot ∧
     ∃ base ∈ x.classes, base.name = t.name ∧
       peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) t.slot = (bias+base.address) % 2^64 := by
-  obtain ⟨_,_,_,_,rows⟩ := c.exceptions e (by simp [has])
-  obtain ⟨_,_,_,_,_,types⟩ := rows r member
+  obtain ⟨_,_,_,_,rows⟩ := c.exceptions e has
+  obtain ⟨_,_,_,_,_,types,_⟩ := rows r member
   obtain ⟨_,_,fit,field,_,installed⟩ := types t typed
   simp only [user,Bool.false_eq_true,ite_false] at installed
   obtain ⟨base,live,name,ptr⟩ := installed
@@ -108,16 +136,16 @@ theorem classHandler (c : Certificate x b) {e : Exceptions.Expected}
 /-- A derived descriptor and an independently emitted catch through
 its base agree on the very same object after arbitrary relocation. -/
 theorem baseHandler (c : Certificate x b) {e : Exceptions.Expected}
-    (has : x.exceptions = some e) {r : Exceptions.Placed} (member : r ∈ e.records)
+    (has : e ∈ x.exceptions) {r : Exceptions.Placed} (member : r ∈ e.records)
     {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (user : Cxx.imported t.name = false)
-    (derived : d ∈ x.classes) (edge : d.parent = some t.name)
+    (derived : d ∈ x.classes) {i offset : Nat} (edge : (i,Rtti.Base.mk t.name offset) ∈ d.parents.indexed)
     (bias : Nat) {scope} (ok : applies scope c.obj.mem c.obj.rs)
     {schedule} (pm : List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower)) :
     let m := relocate scope c.obj.mem c.obj.rs bias schedule
-    peek 8 m (d.address+16) = peek 8 m t.slot := by
+    peek 8 m (d.slot i) = peek 8 m t.slot := by
   obtain ⟨_,handler,mem,name,word⟩ := classHandler c has member typed user bias ok pm
   obtain ⟨_,_,_,_,parents,_⟩ := c.classes d derived
-  obtain ⟨base,live,target,ptr⟩ := parents t.name (by simp [edge])
+  obtain ⟨base,live,target,ptr⟩ := (parents.2 _ edge).1
   have p := (c.classes base live).1
   have q := (c.classes handler mem).1
   rw [target] at p
@@ -125,7 +153,7 @@ theorem baseHandler (c : Certificate x b) {e : Exceptions.Expected}
   have same : base.address = handler.address := by
     have row := List.cons.inj (p.symm.trans q)
     exact congrArg DynSym.value row.1
-  have installed : peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) (d.address+16) =
+  have installed : peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) (d.slot i) =
       (bias+base.address) % 2^64 := (rebaseApplied ptr ok bias pm).2
   rw [same] at installed
   exact installed.trans word.symm

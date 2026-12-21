@@ -11,10 +11,13 @@ from link_reference_tools import at, require, symbols
 def script_data(args):
     check_words(args, False)
     check_words(args, True)
+    check_words(args, True, front=True)
+    check_words(args, False, relocated=True)
+    check_words(args, True, relocated=True)
     print("AArch64 and RV64 script-defined references, data commands and PHDRS passed")
 
 
-def check_words(args, declared):
+def check_words(args, declared, relocated=False, front=False):
     script = Path("words.ld")
     source = """
     PHDRS {
@@ -42,6 +45,12 @@ def check_words(args, declared):
     else:
         source = source[source.index("SECTIONS"):].replace(" :boot", "").replace(" :heap", "")
         source = source.replace(" LONG(SIZEOF_HEADERS)", "")
+    if relocated:
+        source = source.replace(".payload :", ".payload : AT(0x581000)")
+        source = source.replace("(NOLOAD) :", "(NOLOAD) : AT(0x600000)")
+        source = source.replace("LONG(42)", "LONG(LOADADDR(.payload) - 0x581000 + 42)")
+    if front:
+        source = source.replace("0x480000", "0x400000 + SIZEOF_HEADERS")
     script.write_text(source)
     for target, flags, body in [
         ("aarch64", [], """
@@ -66,6 +75,10 @@ def check_words(args, declared):
         """),
     ]:
         name = target + ("-phdr-words" if declared else "-words")
+        if relocated:
+            name += "-rom"
+        if front:
+            name += "-front"
         obj = assemble(args.clang, target, name, f".globl {entry}\n{entry}:" + body + """
             .data
             .globl sample
@@ -87,13 +100,26 @@ def check_words(args, declared):
             require(table["area"][0] == 0x500000 and len(data) < 1 << 20,
                     (target, tool, "sparse reservation"))
             addr = table["answer"][0]
-            require(addr == 0x481004, (target, addr))
+            require(addr == (0x401004 if front else 0x481004), (target, addr))
             require(struct.unpack_from("<IQHB", data, at(data, addr)) == (42, addr, 0x1234, 0x56),
                     (target, tool, "script words"))
             require(struct.unpack_from("<QI", data, at(data, addr+15)) == (0x500000, 1 << 20),
                     (target, tool, "later reservation"))
+            if relocated:
+                count = struct.unpack_from("<H", data, 56)[0]
+                [load] = [p for p in range(64, 64+count*56, 56)
+                          if struct.unpack_from("<II", data, p) == (1, 6)
+                          and struct.unpack_from("<Q", data, p+16)[0] == 0x481000]
+                require(struct.unpack_from("<Q", data, load+24)[0] == 0x581000,
+                        (target, tool, "payload load address"))
+                bad = bytearray(data)
+                bad[load+24] ^= 1
+                Path("bad-physical").write_bytes(bad)
+                run(args.ref, "--audit-stripped", "bad-physical", *inputs, failure="uncaught exception")
             if declared:
                 count = struct.unpack_from("<H", data, 56)[0]
+                if front:
+                    require(table[entry][0] == 0x400000+64+56*count, (target, tool, "header page"))
                 require(struct.unpack_from("<I", data, at(data, addr+27))[0] == 64+56*count,
                         (target, tool, "declared table size"))
                 if target == "riscv64" and count == 5:

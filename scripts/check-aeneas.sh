@@ -159,7 +159,7 @@ control_check() {
     printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Allocation Retention Planner \
         Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
         Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
-        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Provider OrderKey OrderSort \
+        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Provider OrderKey OrderSort \
         PltRisc PltWords PltI386 RestartPaths |
         xargs -P "$jobs" -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _
 }
@@ -211,6 +211,7 @@ refines() {
 
 binding() {
     frontend --no-code-duplication --start-from crate::select --start-from crate::select_common \
+        --start-from crate::select_common_with_sections \
         --include bald_resolve_types --include bald_input_types --include bald_elf_types \
         --include bald_arithmetic::Pow2Alignment --include 'bald_arithmetic::_::round_up_saturating' \
         --include 'bald_arithmetic::_::get' \
@@ -408,7 +409,10 @@ slot_assignment() {
 }
 
 key_numbers() {
-    frontend --start-from crate::fresh_entry --start-from bald_resolve_names::ShardEntry::matches \
+    frontend --start-from crate::occurrence_key --start-from crate::shard_offsets \
+        --start-from bald_resolve_types::shard_of_hash --include bald_resolve_types::shard_of_hash \
+        --include bald_resolve_types::NSHARDS --include bald_input_types::NAME_SHARDS \
+        --start-from crate::fresh_entry --start-from bald_resolve_names::ShardEntry::matches \
         --start-from bald_resolve_names::ShardEntry::table_hash --include 'bald_resolve_names::_::table_hash' \
         --include 'bald_resolve_names::_::new' --include 'bald_resolve_names::_::matches' \
         --start-from crate::encode_key --start-from crate::keyed_local --start-from bald_resolve_names::lookup_key \
@@ -424,7 +428,7 @@ key_numbers() {
         --include 'bald_input_types::_::get' --include bald_input_types::GlobalId \
         --dest-file "$PWD/key_numbers.llbc" -- --locked -p bald-resolve-shards --lib --no-default-features
     extract key_numbers -impl-namespace -checks -namespace KeyNumbers
-    frontend --start-from crate::number_keys --start-from crate::rebase_keys \
+    frontend --start-from crate::key_words --start-from crate::number_range --start-from crate::rebase_keys \
         --dest-file "$PWD/key_bitmap.llbc" -- --locked -p bald-resolve-names --lib --no-default-features
     extract key_bitmap -impl-namespace -checks -namespace KeyBitmap
     frontend --start-from crate::global_bases --dest-file "$PWD/key_prefix.llbc" \
@@ -557,9 +561,10 @@ target_check() (
     local_assignment
     global_assignment
     cp "$v/LinkComdat.lean" "$src"/LinkComdat{Mask,Rows,Select,Owners,Shards,Writers}.lean \
-        "$src"/Mark{Hot,Mask}.lean "$src"/LinkKey*.lean \
+        "$src"/Mark{Hot,Mask}.lean "$src"/LinkKey*.lean "$src"/LinkScatter*.lean \
         "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
         "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkStorage*.lean "$src"/LinkSelection*.lean "$src"/LinkBatch*.lean .
+    cp "$src"/LinkBinding{Common,Strict}.lean "$src"/LinkCommon*.lean .
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
@@ -568,10 +573,15 @@ target_check() (
         LinkLocalLookup LinkLocalAbsolute LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
         LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotSingle LinkSlotInput
-        MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyRows
+        MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyChoice LinkKeyAccept LinkKeyRows
         KeyBitmap LinkKeyByte LinkKeyWord LinkKeyCount LinkKeyNumbering LinkKeyTable LinkKeyRange
         KeyPrefix LinkKeyPrefix LinkKeyBases
         LinkKeyExtra LinkKeyIntern LinkKeyOrder LinkKeyMapped
+        LinkKeyDistinct LinkKeyShard LinkKeyPrepare LinkKeyJoin LinkKeyRegions LinkKeyIdentity LinkKeyInverse
+        LinkKeyGather LinkKeyMark LinkKeyChunks LinkKeyWords LinkKeyWindow
+        LinkKeyPlan LinkKeyHome LinkKeyCoverage LinkKeyRanges
+        LinkKeyItems LinkKeyLive LinkKeyDirectory LinkKeyGathered LinkKeyRoute
+        LinkScatterRows LinkScatterOffsets LinkScatterCounts LinkScatterStore LinkScatterWalk LinkScatterRanges
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
@@ -580,12 +590,20 @@ target_check() (
         ComdatMask LinkComdatMask LinkComdatRows LinkComdatSelect
         LinkComdat LinkComdatOwners LinkComdatShards LinkComdatWriters
         LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
-        LinkSelectionUpdate LinkSelectionReplay
+        LinkSelectionUpdate LinkSelectionReplay LinkSelectionKinds LinkSelectionRaw LinkBindingStrict LinkSelectionStrict
+        LinkBindingCommon LinkCommonFold LinkCommonTarget LinkCommonKinds LinkCommonRefines LinkCommonBatch LinkCommonProofs
         CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
-        LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchNumbering LinkBatchNative
+        LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchWeak LinkBatchNames
+        LinkBatchNumbering LinkBatchNative LinkBatchPartition
+        LinkBatchOwners LinkBatchShared LinkBatchFields
         LinkBatchSizes LinkBatchStep
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
-        LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchProofs)
+        LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards
+        LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchLld LinkBatchHistory
+        LinkBatchKindRows LinkBatchDeclarations LinkBatchNormalize LinkBatchKindWriters LinkBatchRetained
+        LinkBatchActive LinkBatchUsed LinkBatchMetadata LinkBatchCollected
+        LinkBatchSpelling LinkBatchWidths LinkBatchGathered LinkBatchDisabled
+        LinkBatchDirectory LinkBatchFileIds LinkBatchBuckets LinkBatchEncounter LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
@@ -603,7 +621,76 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryFootprint
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkRetainedHistory
+)
+
+# Translate the complete validated field operation, including the
+# range getters, slice bounds, byte copy and mutable borrow write-back.
+patch_fields() (
+    mkdir "$out/fields"
+    cd "$out/fields"
+    export LEAN_PATH="$PWD:$out/reference:$libs"
+    frontend --start-from crate::apply_validated_write \
+        --include 'bald_output_patch_validate::ValidatedWrite' \
+        --include 'bald_output_patch_validate::ValidatedRange' \
+        --include 'bald_output_patch_validate::_::output' --include 'bald_output_patch_validate::_::as_range' \
+        --include 'bald_output_patch_validate::_::bytes' --include 'bald_output_patch_validate::_::len' \
+        --dest-file "$PWD/validated_field.llbc" \
+        -- --locked -p bald-output-patch --lib --no-default-features
+    extract validated_field -impl-namespace -checks -namespace ValidatedField
+    cp "$src"/LinkField{Write,Bytes,Program}.lean .
+    local modules=(ValidatedField LinkFieldWrite LinkFieldBytes LinkFieldProgram)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the validated field proof" >&2
+        exit 1
+    fi
+    local m thm
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee fields.log
+    for thm in store exact_write Steps.effect publication; do
+        grep -Fxq "'LinkPatch.Field.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" fields.log
+    done
+    echo "Translated field writes agree with the ordered patch program"
+)
+
+# Translate the dispatcher and equality routine, and check the two
+# borrowed scans with the fork's control and data projections.
+patch_comparisons() (
+    mkdir "$out/comparisons"
+    cd "$out/comparisons"
+    export LEAN_PATH="$PWD:$out/fields:$out/reference:$libs"
+    local cargo=(--locked -p bald-input-patch-compare --lib --no-default-features)
+    frontend --start-from crate::compare_output --opaque crate::matches_output --opaque crate::changed_gaps \
+        --include 'bald_input_patch_spans::union::RegularWindows' \
+        --include 'bald_input_patch_spans::union::_::len' --include 'bald_input_patch_spans::union::FOUR_BYTE' \
+        --dest-file "$PWD/patch_policy.llbc" -- "${cargo[@]}"
+    mkdir PatchPolicy
+    (cd PatchPolicy && extract ../patch_policy -split-files -impl-namespace -checks -namespace PatchPolicy \
+        -lean-external-class PatchPolicy.Scans)
+    cp "$src"/PatchPolicy/FunsExternal.lean PatchPolicy/
+    frontend --start-from crate::equal_gap --dest-file "$PWD/gap_equal.llbc" -- "${cargo[@]}"
+    extract gap_equal -impl-namespace -checks -namespace GapEqual
+    frontend --ullbc --start-from crate::compare_output \
+        --dest-file "$PWD/bald_input_patch_compare.ullbc" -- "${cargo[@]}"
+    "$aeneas" -backend lean -lean-control -dest . \
+        -control-function 'gaps=bald_input_patch_compare::changed_gaps' -control-data gaps \
+        -control-function 'matches=bald_input_patch_compare::matches_output' -control-data matches \
+        bald_input_patch_compare.ullbc
+    cp "$src"/LinkDecision*.lean .
+    local modules=(PatchPolicy/{Types,FunsExternal,Funs} GapEqual Control_bald_input_patch_compare
+        LinkDecisionOperands LinkDecisionControl LinkDecisionChecks LinkDecisionEqual LinkDecisionSlice
+        LinkDecisionLoop LinkDecisionVector LinkDecisionInputs LinkDecisionPolicy LinkDecisionSource
+        LinkDecisionHistory)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the comparison proof" >&2
+        exit 1
+    fi
+    local thm
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee comparisons.log
+    for thm in equal dispatch realize Trace.determined trace publication; do
+        grep -Fxq "'LinkPatch.Scan.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" comparisons.log
+    done
+    echo "Extracted Rust comparison decisions agree with publication replay"
 )
 
 # The iterator retains a borrow across its loop. Use the fork's typed
@@ -620,14 +707,14 @@ patch_windows() (
         bald_output_patch_windows.ullbc
     cp "$src"/LinkWindow*.lean .
     local modules=(Control_bald_output_patch_windows LinkWindowOperands LinkWindowControl
-        LinkWindowRefines LinkWindowHistory LinkWindowChecks)
+        LinkWindowRefines LinkWindowHistory LinkWindowSchedule LinkWindowChecks)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the copy window refinement" >&2
         exit 1
     fi
     local m thm
     for m in "${modules[@]}"; do compile "$m.lean"; done | tee windows.log
-    for thm in decoded byte requests_eq publication; do
+    for thm in decoded byte requests_eq publication interleaving replay parallel_publication; do
         grep -Fxq "'LinkPatch.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
     done
     echo "Extracted Rust window copies agree with publication replay"
@@ -702,7 +789,8 @@ fresh_check() (
         LinkDispatchExample LinkDispatchAux LinkDispatchRoute
         LinkDispatchResult LinkDispatchAbsolute LinkDispatchSigned LinkDispatchRelative
         LinkDispatchRefines LinkDispatchWrite Scalar/{Types,FunsExternal,Funs}
-        LinkFastScalar LinkDispatchInput LinkDispatchProofs LinkFreshRefines)
+        LinkFastScalar LinkDispatchInput LinkDispatchProofs LinkFreshRefines
+        LinkFreshHistory)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the fresh writer refinement" >&2
         exit 1
@@ -713,15 +801,20 @@ fresh_check() (
     for thm in bounds relative check narrow wide writer same_buffer link_agrees audit_agrees; do
         grep -Fxq "'LinkReference.Fresh.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" fresh.log
     done
+    for thm in Encoded.evaluated Publication.translated ordinary; do
+        grep -Fxq "'LinkHistoryNative.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" fresh.log
+    done
 )
 
 reference_check() (
     export LEAN_PATH="$out:$out/reference:$libs"
-    cp "$src/LinkReferenceRefines.lean" .
-    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' LinkReferenceRefines.lean; then
+    cp "$src"/Link{BindingGnu,ReferenceRefines}.lean .
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' Link{BindingGnu,ReferenceRefines}.lean; then
         echo "Unexpected declaration in the reference refinement" >&2
         exit 1
     fi
+    compile LinkBindingGnu.lean | tee gnu.log
+    grep -Fxq "'LinkBinding.Extracted.gnu' depends on axioms: [propext, Classical.choice, Quot.sound]" gnu.log
     compile LinkReferenceRefines.lean | tee reference.log
     local thm
     for thm in fold_refines resolve_target relocate loaded_site link_agrees audit_agrees; do
@@ -729,7 +822,9 @@ reference_check() (
     done
     fresh_check
     target_check
+    patch_fields
     patch_windows
+    patch_comparisons
 )
 
 requirements() {

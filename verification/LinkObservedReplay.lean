@@ -1,5 +1,7 @@
 import LinkDiscovery
+import LinkPatchEvidence
 import LinkHistoryNativeIO
+import LinkHistorySections
 import LinkSnapshot
 
 open LinkObjects LinkObjects.Observed
@@ -27,7 +29,11 @@ private def orderFor (k : Kind) (i : LinkResolve.Input) : List String :=
     (LinkDiscovery.explain (LinkDiscovery.ordinal i) i.mode i.archive.length i.regular i.archive).map
       LinkDiscovery.Event.member
 
-def main : IO Unit := do
+def main (opts : List String) : IO Unit := do
+  let decisions := opts == ["--decisions"]
+  unless opts.isEmpty || opts == ["--sections"] || decisions do
+    throw (IO.userError "usage: LinkObservedReplay [--sections|--decisions]")
+  let mut sections := 0
   let stdin ← IO.getStdin
   let mut last := none
   let mut kinds : List Kind := []
@@ -50,9 +56,22 @@ def main : IO Unit := do
     let r ← load dir route
     let file ← IO.FS.readBinFile path
     let step ← LinkHistoryNative.sample dir v report r file reference
+    if decisions then
+      if cmd.incremental then throw (IO.userError "expected the ordinary cache")
+      if route == "patch" then
+        let (some old, .published (.patch _ data) _ _ _ _) := (last,step.outcome)
+          | throw (IO.userError "comparison missing its patch")
+        let raw ← IO.FS.readBinFile (dir / "comparison-inputs")
+        let flags ← IO.FS.readBinFile (dir / "comparison-tags")
+        let replay ← IO.ofExcept (LinkPatch.Decision.run old raw flags data)
+        unless replay.data == file.data do throw (IO.userError "comparison file differs")
     let verified ← match LinkHistoryNative.verify last step with
       | .error msg => throw (IO.userError s!"{dir}: {msg}")
       | .ok result => pure result
+    if opts == ["--sections"] || decisions then
+      match LinkHistoryNative.Sections.count step with
+      | .error msg => throw (IO.userError s!"{dir}: {msg}")
+      | .ok n => sections := sections + n
     let k := verified.val
     let i ← if k.success then do
         pure (← IO.ofExcept src.read).source.input
@@ -87,7 +106,14 @@ def main : IO Unit := do
     if k.success then
       negative (replaceLine r "commit " "commit err") v report i
       negative (replaceLine r "publish " "publish err") v report i
-  unless [Kind.cold,.retry,.replace,.patch,.nullHit].all kinds.contains &&
-      refused > 0 && members > 0 && ordered > 0 do throw (IO.userError "missing observed paths")
+  if decisions then
+    unless kinds.reverse == Kind.cold :: List.replicate warm Kind.patch && warm > 0 do
+      throw (IO.userError "expected ordinary patches after a cold publication")
+  else
+    unless [Kind.cold,.retry,.replace,.patch,.nullHit].all kinds.contains &&
+        refused > 0 && members > 0 && ordered > 0 do throw (IO.userError "missing observed paths")
+  if opts == ["--sections"] || decisions then
+    unless sections > 0 do throw (IO.userError "expected complete sections")
+    IO.println s!"Verified {sections} complete live sections in both Bald and fresh Lean images."
   IO.println s!"Replayed {warm} fast links from predecessor bytes and observed plans against fresh Lean links."
   IO.println s!"Observed {full} full preparations ({units} units, {members} members, {ordered} pulls, {refused} refused) and {warm} fast completions."

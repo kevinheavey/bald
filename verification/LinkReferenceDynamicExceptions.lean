@@ -23,6 +23,7 @@ def Placed.typeField (r : Placed) (t : TypeEntry) := r.lsda + (r.payload.length 
 
 structure Expected where
   language : Language
+  ordinal : Nat
   cie : Nat
   slot : Nat
   records : List Placed
@@ -41,42 +42,47 @@ def placeRecord (base : Nat) (bases : LinkPlan.Layout) (r : Record) :
     let off := r.payload.length-4*t.index
     let value ← Frames.relative t.slot (lsda+off)
     return Relr.FileHistory.word 4 false off value
-  let bytes := Relr.Store.queue (fun i => r.payload.getD i 0) patches
-  let payload := Relr.Store.read bytes 0 r.payload.length
+  let payload := patched r.payload patches
   return Placed.mk ⟨body.span,base+r.off⟩ lsda payload body.instructions types
 
-def place (x : Input) (base : Nat) (bases : LinkPlan.Layout) : Except String Expected := do
+def place (x : Input) (base : Nat) (bases : LinkPlan.Layout) (ordinal := 0) :
+    Except String Expected := do
   let personality :: _ := x.slots | throw "missing personality reference"
   let some slot := bases.find? (·.id == personality.id) | throw "unplaced personality reference"
   let records ← x.records.mapM (placeRecord base bases)
-  return ⟨x.language,base+x.origin,slot.address,records⟩
+  return ⟨x.language,ordinal,base+x.origin,slot.address,records⟩
 
 private def pointer (target field : Nat) : Except String (List Nat) := do
   return Relr.serialize 4 false [← Frames.relative target field]
 
-def attach (layout : Job → Layout) (x : Input) (j : Job) (placement : Map → LinkPlan.Layout) : Except String Job :=
-  FrameIndex.attachWith layout j placement (x.size+4) (x.plain.length+x.records.length) fun base bases => do
-    let plain := x.plain.filterMap (Frames.retain bases)
-    let e ← place x base bases
-    let cie := LinkObjects.Cfi.exceptionCie (← pointer e.slot (e.cie+19))
-    let live ← e.records.mapM fun r => do
-      let ptr ← pointer r.lsda (r.row.fde+17)
-      return Frames.Live.mk r.row.span ([4] ++ ptr ++ r.instructions)
-    return [⟨LinkObjects.Cfi.cie,plain⟩,⟨cie,live⟩]
+def attach (layout : Job → Layout) (xs : List Input) (j : Job) (placement : Map → LinkPlan.Layout) :
+    Except String Job := do
+  let some last := xs.getLast? | throw "missing exception groups"
+  let count := (xs.map fun x => x.plain.length+x.records.length).sum
+  FrameIndex.attachWith layout j placement (last.size+4) count fun base bases => do
+    let plain := (xs.flatMap Input.plain).filterMap (Frames.retain bases)
+    let groups ← xs.mapM fun x => do
+      let e ← place x base bases
+      let cie := LinkObjects.Cfi.exceptionCie (← pointer e.slot (e.cie+19))
+      let live ← e.records.mapM fun r => do
+        let ptr ← pointer r.lsda (r.row.fde+17)
+        return Frames.Live.mk r.row.span ([4] ++ ptr ++ r.instructions)
+      return Frames.Group.mk cie live
+    return ⟨LinkObjects.Cfi.cie,plain⟩ :: groups
 
-def firstRela (o : Relr.Dynamic.Dso) := o.rs.find? fun r =>
+def relas (o : Relr.Dynamic.Dso) := o.rs.filter fun r =>
   match r.expr with
   | .relr _ => false
   | _ => true
 
 /-- Follow the CIE indirection through the decoded dynamic relocation,
 including its undefined function, provider and optional version. -/
-def Personality (lang : Language) (slot : Nat) (o : Relr.Dynamic.Dso) :=
+def Personality (lang : Language) (ordinal slot : Nat) (o : Relr.Dynamic.Dso) :=
   lang.library ∈ o.dir.needed ∧ ∃ i ∈ List.range o.raw.length,
     o.raw[i]? = some ⟨lang.personality,0x12,0,0,0⟩ ∧
     o.vers.entries[i]? = some lang.version ∧
     o.symbols[i]?.isSome = true ∧
-    firstRela o = o.symbols[i]?.map (fun s => ⟨slot,.absolute s 0⟩)
+    (relas o)[ordinal]? = o.symbols[i]?.map (fun s => ⟨slot,.absolute s 0⟩)
 
 def physical (b : ByteArray) : List Row :=
   ((output b true true).toOption.map Tables.frames).getD []
@@ -84,8 +90,8 @@ def physical (b : ByteArray) : List Row :=
 /-- A non-null signed field points to a slot carrying either an
 absolute relocation to external RTTI or a relative pointer to the
 retained descriptor of a user-defined class. -/
-def TypeEntry.Installed (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.Dynamic.Dso)
-    (classes : List Rtti.Entry) :=
+def TypeEntry.Checked (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.Dynamic.Mixed.Image)
+    (classes : List Rtti.Entry) (ps : Rtti.Pointers) :=
   let p := r.typeField t
   0 < t.index ∧ 4*t.index ≤ r.payload.length ∧
     fits t.slot p ∧ number b p 4 = disp t.slot p ∧ number b p 4 ≠ 0 ∧
@@ -93,30 +99,40 @@ def TypeEntry.Installed (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.D
       Cxx.stdlib ∈ o.dir.needed ∧ ∃ i ∈ List.range o.raw.length,
         i = (o.raw.map Relr.Dynamic.DynSym.name).idxOf t.name ∧
         o.raw[i]? = some ⟨t.name,0x11,0,0,0⟩ ∧
-        o.vers.entries[i]? = some (some ⟨Cxx.typeVersion t.name,false,some Cxx.stdlib⟩) ∧
-        ∃ s ∈ o.symbols[i]?.toList, Relr.Dynamic.Request.mk t.slot (.absolute s 0) ∈ o.rs
+        o.ver.entries[i]? = some (some ⟨Cxx.typeVersion t.name,false,some Cxx.stdlib⟩) ∧
+        ps.absolute t.slot i 0
     else
-      ∃ d ∈ classes, d.name = t.name ∧ rebaseRequest o t.slot d.address ∈ o.rs
+      ∃ d ∈ classes, d.name = t.name ∧ ps.relative t.slot d.address
+
+def TypeEntry.Installed (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.Dynamic.Dso)
+    (classes : List Rtti.Entry) :=
+  t.Checked r b (Provider.image o) classes (Rtti.ordinary o)
 
 instance (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.Dynamic.Dso) (classes) :
     Decidable (t.Installed r b o classes) := by
-  unfold TypeEntry.Installed fits
+  dsimp only [TypeEntry.Installed,TypeEntry.Checked,Rtti.ordinary,fits]
   infer_instance
 
-def Installed (x : Expected) (b : ByteArray) (o : Relr.Dynamic.Dso)
-    (classes : List Rtti.Entry) :=
+def Encoded (x : Expected) (b : ByteArray) (personality : Prop)
+    (typed : Placed → TypeEntry → Prop) :=
   fits x.slot (x.cie+19) ∧ number b (x.cie+19) 4 = disp x.slot (x.cie+19) ∧
-  Personality x.language x.slot o ∧
+  personality ∧
   ∀ r ∈ x.records,
     r.row ∈ physical b ∧ fits r.lsda (r.row.fde+17) ∧
     number b (r.row.fde+17) 4 = disp r.lsda (r.row.fde+17) ∧
     Relr.Store.read (bytes b) r.lsda r.payload.length = r.payload ∧
     Relr.Store.read (bytes b) (r.row.fde+21) r.instructions.length = r.instructions ∧
-    ∀ t ∈ r.types, t.Installed r b o classes
+    (∀ t ∈ r.types, typed r t) ∧
+    x.cie + number b (r.row.fde+4) 4 = r.row.fde+4 ∧ x.cie+32 ≤ r.row.fde ∧
+    number b (x.cie+19) 4 ≠ 0 ∧ number b (r.row.fde+17) 4 ≠ 0
+
+def Installed (x : Expected) (b : ByteArray) (o : Relr.Dynamic.Dso)
+    (classes : List Rtti.Entry) :=
+  Encoded x b (Personality x.language x.ordinal x.slot o) (fun r t => t.Installed r b o classes)
 
 instance (x : Expected) (b : ByteArray) (o : Relr.Dynamic.Dso) (classes) :
     Decidable (Installed x b o classes) := by
-  unfold Installed Personality fits
+  unfold Installed Encoded Personality fits
   infer_instance
 
 end LinkReference.Dynamic.Exceptions

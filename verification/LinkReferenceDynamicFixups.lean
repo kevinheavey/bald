@@ -130,9 +130,9 @@ def slots (x : Fixups) := (x.indirect.map Access.sym).eraseDups
 
 def anchors (x : Fixups) := (x.fixed.map FixedAccess.anchor).eraseDups
 
-def got (x : Fixups) : List Piece :=
-  if x.slots.isEmpty && x.anchors.isEmpty then [] else
-    let n := 8*(x.slots.length+x.anchors.length)
+def got (x : Fixups) (extra : Nat := 0) : List Piece :=
+  if x.slots.isEmpty && x.anchors.isEmpty && extra == 0 then [] else
+    let n := 8*(x.slots.length+x.anchors.length+extra)
     [⟨".got",⟨0,1,3,0,n,0,0,0⟩,8,List.replicate n 0⟩]
 
 def target (x : Fixups) (m : Map) (r : Access) :=

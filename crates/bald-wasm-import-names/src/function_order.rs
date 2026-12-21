@@ -10,6 +10,7 @@ pub fn reorder<'a>(
     active: &[bool],
     names: &crate::ImportNames<'a>,
     imports: &mut Vec<(Import<'a>, u32)>,
+    live: &[(usize, usize)],
 ) -> Option<Vec<u32>> {
     if imports.len() < 2 || !(opts.shared() || objects.iter().any(|object| !object.symbol_ranks.is_empty())) {
         return None;
@@ -22,20 +23,36 @@ pub fn reorder<'a>(
         let next = slots.len();
         slots.entry((import.module, import.name)).or_insert(next);
     }
+    let key = |object: &Object<'a>, symbol: &bald_wasm_object::object::Symbol<'a>| {
+        if symbol.kind != 0 || symbol.local() {
+            None
+        } else if symbol.undefined() {
+            let import = object.imports.get(symbol.index as usize)?;
+            let import = bald_wasm_wrap::wrap::import_spelling(opts, crate::spelling(names, symbol.name, import));
+            slots.get(&(import.module, import.name)).copied()
+        } else if symbol.weak() && symbol.flags & 4 == 0 {
+            slots.get(&("env", bald_wasm_wrap::wrap::output_name(opts, symbol.name))).copied()
+        } else {
+            None
+        }
+    };
+    // wasm-ld imports a function at its symbol's place in the table, and
+    // only for a live symbol: another name that shares the import (a Rust
+    // `extern` block and wasi-libc both naming `environ_get`) but that GC
+    // dropped does not move it.
+    let live_names: hashbrown::HashSet<&str> = (live.iter())
+        .filter_map(|&(oi, si)| {
+            let symbol = &objects[oi].symbols[si];
+            key(&objects[oi], symbol).map(|_| symbol.name)
+        })
+        .collect();
     let mut ranks = vec![None; slots.len()];
     for (oi, object) in objects.iter().enumerate().filter(|(oi, _)| active[*oi]) {
-        for (si, symbol) in object.symbols.iter().enumerate().filter(|(_, symbol)| symbol.kind == 0 && !symbol.local())
-        {
-            let key = if symbol.undefined() {
-                let Some(import) = object.imports.get(symbol.index as usize) else { continue };
-                let import = bald_wasm_wrap::wrap::import_spelling(opts, crate::spelling(names, symbol.name, import));
-                (import.module, import.name)
-            } else if symbol.weak() && symbol.flags & 4 == 0 {
-                ("env", bald_wasm_wrap::wrap::output_name(opts, symbol.name))
-            } else {
+        for (si, symbol) in object.symbols.iter().enumerate() {
+            let Some(slot) = key(object, symbol) else { continue };
+            if !live_names.contains(symbol.name) {
                 continue;
-            };
-            let Some(&slot) = slots.get(&key) else { continue };
+            }
             let rank = object.symbol_rank(oi, si);
             let old: &mut Option<(usize, usize)> = &mut ranks[slot];
             *old = Some(old.map_or(rank, |old| std::cmp::min(old, rank)));

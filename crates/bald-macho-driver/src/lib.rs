@@ -302,7 +302,9 @@ fn link_inner(
                         Err(why) => {
                             let plain = plain(par, input_context, cache_commit, output, output_transaction, &changes);
                             timer.phase("patch-resting");
-                            plain.map_err(|_| bald_relink_reason::Decline::new(bald_relink_reason::Kind::Performance, why))
+                            plain.map_err(|_| {
+                                bald_relink_reason::Decline::new(bald_relink_reason::Kind::Performance, why)
+                            })
                         }
                         Ok(attempt) => {
                             let patched = {
@@ -626,7 +628,8 @@ fn link_inner(
                 .collect::<Vec<_>>(),
         },
     )?;
-    bald_macho_driver_ld64::validate_clients(macho_args, output, &parsed_dylibs.dylibs[..explicit_dylibs])?;
+    let install = soname.or(macho_args.final_output.as_deref()).or_else(|| output.to_str()).unwrap_or("");
+    bald_macho_driver_ld64::validate_clients(macho_args, install, &parsed_dylibs.dylibs[..explicit_dylibs])?;
     bald_macho_driver_ld64::warn_dylibs(diagnostics, macho_args, &parsed_dylibs.dylibs);
     paths.extend(parsed_dylibs.dependency_paths);
     let (dylibs, implicit_parents) = (parsed_dylibs.dylibs, parsed_dylibs.implicit_parents);

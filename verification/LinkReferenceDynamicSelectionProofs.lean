@@ -91,8 +91,9 @@ loader. Between them the consumer emits exactly the retained providers. -/
 theorem publishedTLS {y : TlsUse.Image} {b : ByteArray} {x : Inputs} {ds : List Library}
     (c : TlsUse.Certificate y b) (run : x.selection = some ds)
     (accepted : check x (y.modules.map (·.name)) = .ok ()) :
-    let abi := y.job.imports.filter (fun i => i.kind != 6 && i != TlsUse.service)
     let retained := (selected ds).map Library.soname
+    let abi := y.job.imports.filter fun i =>
+      i.kind != 6 && i != TlsUse.service && !retained.contains i.provider
     c.obj.dir.needed = (abi.map Import.provider).eraseDups ++ retained ++
       (if y.job.imports.contains TlsUse.service then [TlsUse.loader] else []) ∧
     retained.Nodup ∧ retained.Sublist (ds.map Library.soname) := by

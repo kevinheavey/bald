@@ -1,4 +1,4 @@
-import LinkReferenceDynamicTlsLocal
+import LinkReferenceDynamicTlsPublic
 
 /-! Reopen the consumer's physical symbol and relocation tables. Check
 ordinary fields, TLS instruction bytes and resolver call targets
@@ -16,8 +16,14 @@ def Resolvers (x : Image) (o : Relr.Dynamic.Mixed.Image) :=
       o.ver.entries[i]? = some (some ⟨ascii "GLIBC_2.3",false,some loader⟩)
 
 def Bindings (x : Image) (o : Relr.Dynamic.Mixed.Image) :=
-  ∀ n ∈ names x.sites, (Relr.Dynamic.Tls.lookup x.modules n).isSome = true ∧
-    o.raw[indexOf x.job.imports n]? = some ⟨n,0x16,0,0,0⟩
+  ∀ n ∈ names x.sites, ∃ d ∈ o.raw[symbolIndex x.job n]?,
+    d.name = n ∧ d.info = 0x16 ∧ d.visibility = 0 ∧
+      ((d.shndx = 0 ∧ d.value = 0 ∧ (Relr.Dynamic.Tls.lookup x.modules n).isSome = true) ∨
+       d ∈ Public.definitions o)
+
+instance (x o) : Decidable (Bindings x o) := by
+  unfold Bindings
+  infer_instance
 
 def Publishes (x : Image) (o : Relr.Dynamic.Mixed.Image) :=
   let j := x.job
@@ -35,7 +41,7 @@ def Publishes (x : Image) (o : Relr.Dynamic.Mixed.Image) :=
   Callbacks.PublishedAt j m o.dir o.src.bytes.size
 
 instance (x : Image) (o : Relr.Dynamic.Mixed.Image) : Decidable (Publishes x o) := by
-  unfold Publishes Resolvers Bindings
+  unfold Publishes Resolvers
   infer_instance
 
 def Accesses (x : Image) (b : ByteArray) :=
@@ -78,6 +84,7 @@ structure Certificate (x : Image) (b : ByteArray) where
   accesses : Accesses x b
   ordinary : Ordinary x b
   privateTls : TlsLocal.Installed x b obj
+  publicTls : Public.Installed x b obj
   calls : Calls x.job x.layout.spots b
   frames : Frames.check x.job.ranges b true
 
@@ -94,13 +101,13 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
           if same : actual = requests x then
             if sites : Accesses x b then
               if ordinary : Ordinary x b then
-                if ld : TlsLocal.Installed x b o then
+                if ld : TlsLocal.Installed x b o ∧ Public.Installed x b o then
                   if plt : Calls x.job x.layout.spots b then
                     if frames : Frames.check x.job.ranges b true then
-                      return ⟨o,h,pub,ok,prot.down,by rw [rs,same],sites,ordinary,ld,plt,frames⟩
+                      return ⟨o,h,pub,ok,prot.down,by rw [rs,same],sites,ordinary,ld.1,ld.2,plt,frames⟩
                     throw "invalid TLS consumer unwind table"
                   throw "invalid TLS resolver PLT"
-                throw "invalid local TLS instruction or initializer"
+                throw "invalid local TLS instruction, export or initializer"
               throw "invalid ordinary consumer fields"
             throw "invalid TLS instruction field"
           throw "wrong dynamic TLS relocations"

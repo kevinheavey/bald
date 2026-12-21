@@ -38,7 +38,7 @@ private def tabulate {α} (f : FileInfo) (g : Nat → α) : Slice α :=
     simp only [List.length_map,List.length_range]
     exact Nat.le_trans (Nat.min_le_left ..) (by scalar_tac))
 
-private def placement (t : Native.SectionMap) (idx i : Nat) : Placement :=
+private def placement (t : Native.SectionMap) (idx i : Nat) : Locals.bald_layout_placement.Placement :=
   let e := t.entry idx i
   ⟨Native.encode e.output,scalar e.offset⟩
 

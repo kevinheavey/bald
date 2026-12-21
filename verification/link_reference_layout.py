@@ -6,10 +6,19 @@ from pathlib import Path
 import struct
 import tempfile
 
+from link_reference_assignments import check_assignments
 from link_reference_cursors import check_cursors
 from link_reference_empty_sections import check_empty
 from link_reference_forward import check_forward
 from link_reference_memory import check_memory
+from link_reference_common_rules import check_common_rules
+from link_reference_discard import check_discard
+from link_reference_insert import check_insert
+from link_reference_load_addresses import check_load_addresses
+from link_reference_output_alignment import check_output_alignment
+from link_reference_sources import check_sources
+from link_reference_file_rules import check_file_rules
+from link_reference_patterns import check_patterns
 from link_reference_phdr import check_phdr, many_outputs
 from link_reference_provide import check_provide
 from link_reference_reservations import check_reservations
@@ -477,7 +486,10 @@ def check_custom(ref, linkers):
         run(ref, "--audit", image, *args)
     run(ref, "--check", "custom-0", *args)
     run(ref, "--audit-stripped", "custom-0", *args)
-    run(ref, "-o", "no-script", *files, failure="expected ordinary")
+    run(ref, "-o", "no-script", *files)
+    execute(Path("no-script"), 42)
+    for check in ("--check", "--audit", "--audit-stripped"):
+        run(ref, check, "no-script", *files)
     # The archive is checked during the earlier group search. An orphan
     # inserted by the planner must not widen the input profile.
     script.write_text(source.replace("*(.routine.*)", ""))
@@ -726,6 +738,12 @@ def check(ref, bald):
     check_keep(ref, linkers, files)
     check_kept_table(ref, linkers)
     extra = check_selectors(ref, gnu, files)
+    extra += check_patterns(ref, linkers)
+    extra += check_file_rules(ref, linkers, gnu)
+    extra += check_sources(ref, linkers, gnu)
+    extra += check_insert(ref, linkers, gnu)
+    extra += check_common_rules(ref, linkers)
+    extra += check_discard(ref, linkers, gnu)
     extra += check_symbols(ref, linkers, gnu)
     extra += check_provide(ref, linkers, gnu)
     extra += check_roots(ref, linkers, gnu)
@@ -734,6 +752,9 @@ def check(ref, bald):
     extra += check_empty(ref, linkers)
     extra += check_forward(ref, linkers)
     extra += check_memory(ref, linkers, gnu, loads)
+    extra += check_load_addresses(ref, linkers, gnu, loads)
+    extra += check_output_alignment(ref, linkers, gnu)
+    extra += check_assignments(ref, linkers)
     extra += check_reservations(ref, linkers, gnu, loads)
     extra += check_globals(ref, linkers)
     extra += check_data(ref, linkers, gnu)

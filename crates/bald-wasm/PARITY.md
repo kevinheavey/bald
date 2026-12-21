@@ -382,10 +382,9 @@ as well as numeric diagnostics and information requests.
   calling object. Every stub traps, so only function indices and size differ.
   wasm-ld 23 also makes its stubs in the iteration order of a hash map keyed
   by symbol name (`SymbolTable::handleSymbolVariants`), which Bald does not
-  reproduce: Bald orders them by calling object. In a `-r` or
-  `--emit-relocs` symbol table Bald marks the local stub symbols hidden too,
-  and in `-r` output it places them after the calling object's functions,
-  where wasm-ld places them first.
+  reproduce: Bald orders them by calling object. In `-r` output Bald
+  places them after the calling object's functions, where wasm-ld places
+  them first.
 - **Names of imports that calls bypass under `ignore-all`.** In PIC output
   with `--unresolved-symbols=ignore-all`, wasm-ld 23 imports a missing
   function and sends direct calls to `undefined_stub`, as Bald does, but its
@@ -407,12 +406,47 @@ as well as numeric diagnostics and information requests.
   `GOT.mem` global for each preemptible data symbol that only debug
   information addresses, even under `--strip-debug`. It skips them under
   garbage collection, as Bald always does. The extra imports go unused.
+- **GOT entries in partial output.** For `-fPIC` objects that address
+  their own preemptible data or functions through the GOT, wasm-ld 23's
+  `-r` output defines an internal global for each entry. Each global holds
+  the static address or table slot, and a function entry gets an element
+  segment. Bald keeps the `GOT.mem` and `GOT.func` imports. The code's
+  `R_WASM_GLOBAL_INDEX_LEB` relocations name the data or function symbol,
+  so the next link makes its own GOT entries either way. Only the bytes of
+  the partial output differ.
+- **Segment flags in partial and `--emit-relocs` output.** wasm-ld 23
+  writes every output segment's `linking` flags as zero, dropping the
+  `STRINGS`, `TLS` and `RETAIN` flags of its inputs. Bald keeps them, so a
+  later link can still merge the strings. wasm-ld finds TLS by the `.tdata`
+  name, and keeps retained data by its symbol's `NO_STRIP`, so relinking
+  its own output loses only the string merging.
+- **`--wrap` of a referenced data symbol.** wasm-ld 23 moves the
+  references to an undefined `__wrap_` function. A final link without PIC
+  then crashes or fails. In PIC output it links, but each GOT reference to
+  the data becomes a `GOT.func` import for the wrapper, a table slot in
+  place of an address. Bald rejects the link ("--wrap requires a function
+  symbol"). With no reference to the data, the wrap changes nothing in
+  either linker.
+- **Undefined symbols nothing refers to, without garbage collection.**
+  Under `--no-gc-sections`, wasm-ld 23 treats every undefined symbol in an
+  input's symbol table as used. Examples are a function called only from a
+  discarded COMDAT copy (an inline function that inlined differently in
+  another object), or the original of a `--wrap`ped function. It reports
+  the symbol as undefined, or imports it under `--allow-undefined` and
+  `--import-undefined`. Bald counts only references from code and data it
+  keeps, so it links without the error or the unused import, as wasm-ld
+  does under `--gc-sections`.
+- **Discarded COMDAT copies without garbage collection.** Under
+  `--no-gc-sections`, wasm-ld 23 still writes the data segments and function
+  bodies of COMDAT copies it discarded, such as a template static member or
+  an inline function defined in several objects. Nothing addresses or calls
+  them. Bald leaves them out,
+  so later data addresses and function indices differ.
 - **Section-offset relocations under `--emit-relocs --gc-sections`.**
   wasm-ld 23 leaves out retained `R_WASM_SECTION_OFFSET_I32` relocations
   (debug sections referring to `.debug_str`, `.debug_line` and the like) when
   garbage collection runs, though it keeps them without it. Bald keeps them,
-  with values that match the written bytes, and its symbol table lists those
-  section symbols in another order.
+  with values that match the written bytes.
 - **GOT import of an unextracted weak data symbol.** When a weak data
   reference addressed through the GOT (`-fPIC` code, imported with
   `--unresolved-symbols=import-dynamic` or in PIC output) names a definition

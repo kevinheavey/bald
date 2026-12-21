@@ -42,12 +42,18 @@ def SymbolRow (b : ByteArray) (st strings : Section) (i : Nat) (sym : Symbol) : 
     sym.sect = number b (p+6) 2 ∧ sym.info = number b (p+4) 1 ∧ sym.other = number b (p+5) 1 ∧
     sym.value = number b (p+8) 8 ∧ sym.size = number b (p+16) 8
 
+/-- With no table the directory uses SHN_UNDEF and there are no
+symbol rows. The zero section then supplies both empty extents. -/
+def TableFormat (f : FileInfo) (st strings : Section) : Prop :=
+  (st.kind = 2 ∧ st.stride = 24 ∧ strings.kind = 3) ∨
+    (f.table = 0 ∧ f.symbols.size = 0 ∧ f.sections.toList.all symbolIndependent ∧ st.info = 0)
+
 def Tables (b : ByteArray) (f : FileInfo) : Prop :=
   f.sections.size = number b 60 2 ∧ f.sections.size < 0xff00 ∧
   (∀ i s, f.sections[i]? = some s → SectionRow b i s) ∧
-  ∃ st strings, f.sections[f.table]? = some st ∧ st.kind = 2 ∧ st.stride = 24 ∧
+  ∃ st strings, f.sections[f.table]? = some st ∧ st.index = f.table ∧ TableFormat f st strings ∧
     st.start+st.size ≤ b.size ∧ f.sections[st.link]? = some strings ∧
-    strings.kind = 3 ∧ strings.start+strings.size ≤ b.size ∧
+    strings.index = st.link ∧ strings.start+strings.size ≤ b.size ∧
     f.symbols.size*24 = st.size ∧
     ∀ i sym, f.symbols[i]? = some sym → SymbolRow b st strings i sym
 
@@ -75,13 +81,49 @@ private theorem section_rows {b : ByteArray}
   subst s
   exact ⟨by omega,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
+private theorem no_symbols {b : ByteArray} (nonempty : 0 < number b 60 2 ∧ number b 60 2 < 0xff00)
+    (fits : number b 40 8 + 64 * number b 60 2 ≤ b.size)
+    (free : (directory b).toList.all symbolIndependent)
+    (empty : (number b (number b 40 8+24) 8 = 0 ∧ number b (number b 40 8+32) 8 = 0) ∧
+      number b (number b 40 8+44) 4 = 0) :
+    Tables b ⟨directory b,0,#[]⟩ := by
+  have rows := section_rows fits
+  have pos : 0 < (directory b).size := by simpa [directory] using nonempty.1
+  let s := (directory b)[0]
+  have get : (directory b)[0]? = some s := Array.getElem?_eq_getElem pos
+  obtain ⟨_,idx,_,_,start,size,_,info,_⟩ := rows _ _ get
+  have ok := List.all_eq_true.mp free s (List.mem_iff_getElem?.mpr ⟨0,by simpa using get⟩)
+  have link : s.link = 0 := by simp [symbolIndependent] at ok; grind
+  have bound : s.start+s.size ≤ b.size := by simp [start,size,empty]
+  have first : s.info = 0 := by simp [info,empty]
+  refine ⟨by simp [directory],?_,rows,s,s,get,idx,.inr ⟨rfl,rfl,free,first⟩,bound,?_,
+    idx.trans link.symm,bound,?_,?_⟩
+  · simp [directory]
+    omega
+  · change (directory b)[s.link]? = some s
+    rw [link,get]
+  · simp [size,empty]
+  · simp
+
 theorem tables {b f kind} (ok : readInfoAs 8 kind b = .ok f) : Tables b f := by
   obtain ⟨_,_,more⟩ := bind_read ok
   obtain ⟨_,limits,more⟩ := bind_read more
   simp only [show (8 == 4) = false from rfl, Bool.false_eq_true, ↓reduceIte] at more
+  have lim := checked limits
+  simp at lim
+  have rows := section_rows (b := b) lim.2
   split at more
   case' isTrue => obtain ⟨_,_,more⟩ := bind_read more
   all_goals
+    split at more
+    case' isTrue =>
+      rename_i condition
+      obtain ⟨_,null,eq⟩ := bind_read more
+      simp only [pure,Except.pure,Except.ok.injEq] at eq
+      subst f
+      have empty := checked null
+      simp at empty
+      exact no_symbols lim.1.1 lim.2 ((Bool.and_eq_true ..).mp condition).2 empty
     split at more <;> try contradiction
     rename_i st header
     split at more <;> try contradiction
@@ -90,10 +132,8 @@ theorem tables {b f kind} (ok : readInfoAs 8 kind b = .ok f) : Tables b f := by
     obtain ⟨syms,read,h⟩ := bind_read more
     simp only [pure,Except.pure,Except.ok.injEq] at h
     subst f
-    have lim := checked limits
     have check := checked checkedTables
-    simp at lim check
-    have rows := section_rows (b := b) lim.2
+    simp at check
     change (directory b).toList.filter (fun s => s.kind == 2) = [st] at header
     have m := List.mem_filter.mp (show st ∈ (directory b).toList.filter (fun s => s.kind == 2) by
       rw [header]; exact .head _)
@@ -104,8 +144,9 @@ theorem tables {b f kind} (ok : readInfoAs 8 kind b = .ok f) : Tables b f := by
     obtain ⟨len,items⟩ := read_slots read'
     rw [List.length_range] at len
     change Tables b ⟨directory b,st.index,syms.toArray⟩
-    refine ⟨by simp [directory],by simp [directory]; omega,rows,st,strings,?_,beq_iff_eq.mp m.2,
-      check.1.1.1.1,check.1.1.2,found,check.1.2,check.2,?_,?_⟩
+    refine ⟨by simp [directory],by simp [directory]; omega,rows,st,strings,?_,rfl,
+      .inl ⟨beq_iff_eq.mp m.2,check.1.1.1.1,check.1.2⟩,
+      check.1.1.2,found,(rows st.link strings found).2.1,check.2,?_,?_⟩
     · change (directory b)[st.index]? = some st
       rwa [idx]
     · simp only [List.size_toArray,len]
@@ -124,7 +165,11 @@ theorem Tables.symbol {b f} (rows : Tables b f) {i : Nat} {sym : Symbol}
     ∃ st strings, f.sections[f.table]? = some st ∧ st.kind = 2 ∧ st.start+st.size ≤ b.size ∧
       f.sections[st.link]? = some strings ∧ strings.kind = 3 ∧
       SymbolRow b st strings i sym ∧ ∀ c ∈ sym.name, c < 256 := by
-  obtain ⟨_,_,_,st,strings,get,kind,_,extent,lookup,str,_,_,read⟩ := rows
+  obtain ⟨_,_,_,st,strings,get,_,format,extent,lookup,_,_,_,read⟩ := rows
+  rcases format with ⟨kind,_,str⟩ | ⟨_,empty,_⟩
+  case inr =>
+    have := (Array.getElem?_eq_some_iff.mp atRow).choose
+    omega
   have row := read i sym atRow
   exact ⟨st,strings,get,kind,extent,lookup,str,row,row.2.1.small⟩
 

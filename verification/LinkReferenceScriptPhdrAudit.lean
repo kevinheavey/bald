@@ -13,8 +13,13 @@ def recover (s : Spec) (j : Job) (b : ByteArray) : ResultOf (List Span) := do
   let ps := segments b
   plan.groups.mapM fun g => do
     let some a := g.requested | throw "unplaced PHDRS output"
-    let some load := ps.find? (resident a) | throw "unmapped PHDRS output"
-    return span s g a (translate load a) (Packing.finish a g.parts g.padding)
+    let file ← match ps.find? (resident a) with
+      | some load => pure (translate load a)
+      | none =>
+        -- A GNU TLS zero tail contributes to PT_TLS only.
+        need (g.zero && isTls g.first.flags) "unmapped PHDRS output"
+        pure 0
+    return span s g a file (Packing.finish a g.parts g.padding)
 
 def attributes (b : ByteArray) (i : Nat) :=
   let a := readProgram b i
@@ -35,14 +40,12 @@ def matchesAt (b : ByteArray) (extra : Bool) (i : Nat) (p : Program) :=
   let a := readProgram b i
   let x := a.segment
   let y := p.segment
-  -- The table encodes p_paddr separately. The script has no AT clauses.
-  let physical := number b (64+i*56+24) 8
   let aligned := if y.kind == stackKind then [0,1,8,16].contains a.align
     else if y.kind == 1 then decide (p.align ≤ a.align)
     else a.align == p.align
   let extension := if extra && y.kind == 6 then 56 else 0
   x.kind == y.kind && a.flags == p.flags && aligned && x.vaddr == y.vaddr &&
-  physical == y.vaddr && (x.offset == y.offset || (y.kind == 1 && y.filesz == 0)) &&
+  a.physical == p.physical && (x.offset == y.offset || ((y.kind == 1 || y.kind == 7) && y.filesz == 0)) &&
   x.filesz == y.filesz+extension && x.memsz == y.memsz+extension
 
 def audit (s : Spec) (j : Job) (b : ByteArray) : ResultOf Unit := do
@@ -54,11 +57,15 @@ def audit (s : Spec) (j : Job) (b : ByteArray) : ResultOf Unit := do
   need (decide (Valid s xs)) "invalid PHDRS membership"
   need ((table s xs).indexed.all fun (i,p) => matchesAt b extra i p) "declared program header mismatch"
 
-def ordinary (draft : Draft) (r : Request) (view : SectionBounds.View) : ResultOf Job := do
-  let spec ← describe draft r.options
-  let loadsFor := match view with
-    | .ordinary => fun j => table spec (packed spec j)
-    | _ => view.loadMap
-  SectionBounds.run r view ((·.job) <$> Boundaries.resolveWith r loadsFor) (fun p => pure p.job)
+/-- Assignments, generated data and final relocations must all
+observe the same mapping of the ELF header and section boundaries. -/
+def ordinary (draft : Option Draft) (r : Request) (view : SectionBounds.View) : ResultOf Job := do
+  let v ← match draft,view with
+    | some d,.ordinary => do
+      let spec ← describe d r.options
+      pure (SectionBounds.View.declared fun j => table spec (packed spec j))
+    | none,.ordinary => return ← Entities.resolve r
+    | _,_ => pure view
+  SectionBounds.run r v ((·.job) <$> Boundaries.resolveWith r v.loadMap) (fun p => pure p.job)
 
 end LinkReference.ScriptPhdr

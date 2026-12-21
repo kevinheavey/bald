@@ -21,10 +21,10 @@ theorem inspectAll_exact {rs : Packing.ScriptLayout.Rules} :
   | cons f fs ih =>
     cases h : inspect f rs <;> simp [inspectAll,h,Bind.bind,Except.bind,ih]
 
-def Backed (base : Nat) (files : List ByteArray) (o : Object) (b : ByteArray) :=
+def Backed (base : Nat) (files : List α) (o : Object) (b : α) :=
   ∃ n, o.fileSlot = some (base+n) ∧ files[n]? = some b
 
-theorem member_exact : member base files o = .ok b ↔ Backed base files o b := by
+theorem member_exact {files : List α} {b : α} : member base files o = .ok b ↔ Backed base files o b := by
   constructor
   · intro read
     cases slot : o.fileSlot with
@@ -173,7 +173,7 @@ theorem advance_exact : advance opt reg libs = .ok out ↔ Search opt reg libs o
       (select_exact _ _).mp e,copies_exact.mp ?_,done.symm⟩
     simpa [e] using bytes
   · rintro ⟨files,i,parts,absolute,picked,added,read,inspected,decoded,trace,bytes,rfl⟩
-    simp [advance,read,inspectAll_exact.mpr inspected,decoded,(select_exact _ _).mpr trace,
+    simp [advance,search,read,inspectAll_exact.mpr inspected,decoded,(select_exact _ _).mpr trace,
       copies_exact.mpr bytes,Bind.bind,Except.bind,pure,Except.pure]
 
 theorem advance_success {parts absolute}

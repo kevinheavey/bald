@@ -22,7 +22,7 @@ pub struct ResolvedInputs<'ctx, 'a> {
     pub lazy: Vec<Lazy<'a>>,
     pub lazy_positions: Vec<usize>,
     pub bitcode_positions: Vec<(usize, usize)>,
-    pub library_positions: Vec<(usize, usize, usize)>,
+    pub library_inputs: Vec<LibraryInput>,
     pub lto: bald_wasm_lto::lto::Lto<'a>,
     pub objects: Vec<Object<'a>>,
     pub opts: &'ctx Options,
@@ -63,7 +63,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
         mut lazy,
         lazy_positions,
         bitcode_positions,
-        library_positions,
+        library_inputs,
         mut lto,
         mut objects,
         opts,
@@ -177,9 +177,10 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
             select_comdats(&mut objects[processed..], &active[processed..], &mut comdats);
             // Eager-only native links have no extraction fixpoint to compute.
             // Resolve their definitions directly instead of interning every symbol
-            // into a second table used solely to discover additional inputs. Stub
-            // dependencies and LTO still need the normal closure below.
-            if lazy.is_empty() && lto.input_count() == 0 && !lto.dirty() && stubs.is_empty() {
+            // into a second table used solely to discover additional inputs. Stubs, LTO
+            // and the names a library before an object inserts need the closure below.
+            let library_first = library_inputs.iter().any(|&((before, _, _), _)| before < eager);
+            if lazy.is_empty() && lto.input_count() == 0 && !lto.dirty() && stubs.is_empty() && !library_first {
                 while wraps
                     .next(|name| wrap::in_objects(&objects, &active, name) || shared_definitions.contains_key(name))
                 {
@@ -420,7 +421,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     bitcode_positions: &bitcode_positions,
                     bitcode_members: member_bitcode.positions(),
                     selected_for: &selected_for,
-                    shared: (&shared_definitions, &library_positions),
+                    shared: (&shared_definitions, &library_inputs),
                     runtime_roots: &runtime.selected_roots,
                     wrapped: wraps.names(),
                     variants: &variants,
@@ -673,9 +674,10 @@ struct Reorder<'x, 'a> {
     /// Set to Order::unreached, whose objects are deactivated.
     unreached: &'x mut Vec<usize>,
 }
-/// Names shared libraries define, each with the first library to define it,
-/// and where each library is among the inputs.
-type Shared<'x> = (&'x HashMap<String, usize>, &'x [(usize, usize, usize)]);
+/// Where a library is among the inputs, and the names it defines first, in
+/// export order: the order wasm-ld adds them to its symbol table.
+pub type LibraryInput = ((usize, usize, usize), Vec<String>);
+type Shared<'x> = (&'x HashMap<String, usize>, &'x [LibraryInput]);
 /// What wasm-ld's load order replays, as archive resolution has it.
 struct Sources<'x, 'a> {
     opts: &'x Options,
@@ -770,11 +772,9 @@ fn replay(
             file_symbols.push(bald_wasm_load_symbols::Symbol::new(id, index, definition).with_weak(weak));
         }
     }
-    // A library defines, at its position, the names no earlier one does.
-    let mut libraries: Vec<_> = (shared.1.iter()).map(|&at| (at, Vec::new())).collect();
-    for (name, &library) in shared.0 {
-        libraries[library].1.extend(names.find(name));
-    }
+    let libraries: Vec<_> = (shared.1.iter())
+        .map(|(at, defined)| (*at, defined.iter().filter_map(|name| names.find(name)).collect()))
+        .collect();
     load_order::order(&bald_wasm_load_order_types::Input {
         trace: opts.input_trace.is_some() || opts.why_extract.is_some(),
         eager,

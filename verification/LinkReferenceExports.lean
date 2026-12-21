@@ -75,6 +75,8 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
     rw [← id,local_key] at ext
     contradiction
   have ordinary := bounds.1.resolve_left global
+  have regular := regular_section raw (sym := sym) span
+  have kind := ordinary.2.ordinary regular
   have name := ordinary.1.2
   simp only [fromSymbol,ite_eq_right global] at id
   rcases span with abs | ⟨sec,atSec,sectionRow,range⟩
@@ -83,11 +85,11 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
     cases loaded
     let c : Absolute := ⟨fromSymbol idx i sym,sym⟩
     have m : c ∈ j.absolute := (parse_constants input c).mpr
-      ⟨⟨idx,b,f,i,pos,read,row,abs,by change sym.kind ≠ 4; have := ordinary.2; omega,rfl⟩,
+      ⟨⟨idx,b,f,i,pos,read,row,abs,by change sym.kind ≠ 4; omega,rfl⟩,
         by change lookup j.source.input (fromSymbol idx i sym).key = _; rwa [(winner_origin ok win).1]⟩
     refine ⟨label j sym.name sym.info shnAbs sym.value sym.size,
       List.mem_append_left _ (List.mem_append_right _ (List.mem_filterMap.mpr ⟨c,m,?_⟩)),
-      id,global,ordinary.2,(absolute_target ok model m).2.2.1.symm,rfl⟩
+      id,global,kind,(absolute_target ok model m).2.2.1.symm,rfl⟩
     simp [c,name]
   have lim := Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose raw.2.1
   have ordinarySec : sym.sect ≠ shnAbs := by unfold shnAbs; omega
@@ -103,8 +105,8 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
   refine ⟨LinkReference.label j sym.name sym.info (t.index+1) (t.base.address+sym.value) sym.size,
     List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
       ⟨t,slot,List.mem_filterMap.mpr ⟨sym,label,?_⟩⟩)),
-    id,global,ordinary.2,?_,rfl⟩
-  · simp [labelMatches,id,win,part,fromSymbol]
+    id,global,kind,?_,rfl⟩
+  · simp [labelMatches,id,win,part,fromSymbol,regular]
   · change t.base.address + sym.value = (atId (layout j) (idx*65536+sym.sect)).address+sym.value
     rw [← part,address file.2.placed slot]
 
@@ -128,7 +130,7 @@ theorem external_origin (ok : prepare r = .ok j) (file : Executable j out)
     ∃ ms p idx b f sec pos sym i exported, let t := outputTables j
       r.members = .ok ms ∧ p ∈ j.parts ∧ Origin (r.regular ++ ms) p idx b f sec ∧
       Tables b f ∧ Rela b f sec pos ∧ f.symbols[number b (pos+12) 4]? = some sym ∧
-      sym.binding ≠ 0 ∧ sym.kind ≤ 2 ∧ (sym.sect = shnAbs ∨ sym.sect = shnCommon ∨ sym.sect < 0xff00) ∧
+      sym.binding ≠ 0 ∧ AllowedType sym 2 ∧ (sym.sect = shnAbs ∨ sym.sect = shnCommon ∨ sym.sect < 0xff00) ∧
       a.owner = p.block.id ∧ a.addend = signed64 (number b (pos+16) 8) ∧ key sym.name = k ∧
       t.decoded.symbols[i]? = some exported ∧ t.firstGlobal ≤ i ∧ sym.name = exported.name ∧
       exported.binding ≠ 0 ∧ exported.kind ≤ 2 ∧

@@ -94,7 +94,7 @@ theorem untouched (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
     Relr.Mapping.loadedByte c.obj.dir.ss (Relr.Elf.bytes b)
       (addr (plan j).spots p.label+i) = some x := by
   suffices h : (materialize j (plan j).spots p)[i]? = some x from (loaded c hp h).2
-  simp only [materialize]
+  simp only [materialize,patched]
   split
   · exact hx
   · obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp hx
@@ -102,12 +102,6 @@ theorem untouched (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
     rw [Relr.Store.read_at,Nat.zero_add,Relr.Store.frame]
     · simp [List.getD,hx]
     exact away
-
-theorem rootInScope {src libs} (g : Lazy.Group src libs policy []) : g.main ∈ g.objects := by
-  have h := (discover_sound g.discovery).rootFirst
-  refine List.mem_flatMap.mpr ⟨g.main.node.soname,?_,?_⟩
-  · exact List.mem_of_mem_head? h
-  · exact List.mem_filter.mpr ⟨List.mem_cons_self,by simp⟩
 
 theorem inScope (c : Certificate j b) : c.obj ∈ c.group.objects := rootInScope c.group
 

@@ -61,6 +61,7 @@ _start:
             gc = group == 2
             obj = f"in{i}-{group}.o"
             source = code + ('.section .dead,"a"\n.long 0xdead\n' if gc else '')
+            source += '.section .removed,"a"\n.long 0x123456\n'
             subprocess.run(["as", "--64", "-o", obj], input=source, text=True, check=True, cwd=work)
             for bump in [0, 1]:
                 choices = [
@@ -80,29 +81,35 @@ _start:
 }}
 """ if banked else ""
                 rom, ram = (" >ROM", " >RAM") if banked else ("", "")
+                if banked and i % 2:
+                    ram += " AT>ROM"
                 address = "ORIGIN(ROM)" if banked else hex(base)
                 data_at = "ORIGIN(RAM)" if banked else "."
                 value = "LENGTH(RAM)" if banked else "0x1030407090"
+                if banked and i % 2:
+                    value = "LOADADDR(.data)"
                 (work / script).write_text(f"""/* Generated test input */
 {memory}SECTIONS {{
   .text {address} + {bump} * 4096 : {{
-    start = .; KEEP(*(.text)) end = .;
+    start = .; KEEP({"in*.o" if bump else "*"}(.text)) end = .;
     ASSERT(end > start, "missing text");
-    delta = end - start; scaled = 5;
+    delta = end - start; scaled = 2; scaled += 3;
     shifted = . + 6 * 8;
     stored = ABSOLUTE(.); endabs = ABSOLUTE(end);
     more = end + 11; eq = 5 > 3;
   }}{rom}
+  .empty : {{ *(.never) }}
+  /DISCARD/ : {{ *(.removed) }}
   outside = ADDR(.text) + 1;
   length = SIZEOF(.text);
-  .rodata ALIGN(64) : {{
+  .rodata ALIGN(64) : ALIGN(1 << 6) {{
     {holds}
-    BYTE(0xcd) SHORT(0x23ab)
+    BYTE(0xcd) SHORT(ALIGNOF(.rodata) + 0x236b)
     rpos = ABSOLUTE(.);
   }}{rom}
   .data ALIGN({data_at} + (SIZEOF(.text) > 9 ? 7 : 2), 64) : {{
     KEEP(*(.data))
-    . = . + {3+i};
+    . += {3+i};
     LONG(0x98abcd) QUAD({value})
     cross = ADDR(.text) + 8;
     crossdelta = . - start;

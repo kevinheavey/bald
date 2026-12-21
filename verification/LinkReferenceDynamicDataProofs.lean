@@ -11,7 +11,7 @@ def Payload (g : Group j b) (xs : List Nat) :=
   ∃ base size, region j g.main = .ok (base,size) ∧ xs.length = size ∧
     ∀ calls, read (g.after g.main calls).mem base size = xs
 
-private theorem payload {g : Group j b} {xs : List Nat}
+theorem payload {g : Group j b} {xs : List Nat}
     (ok : observeData g = .ok xs) : Payload g xs := by
   unfold observeData at ok
   obtain ⟨⟨base,size⟩,location,ok⟩ := Dir.bound ok

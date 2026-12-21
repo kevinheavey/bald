@@ -73,7 +73,7 @@ structure Entry where
 
 def Entry.id (e : Entry) := if e.span.start == 0 then e.owner else e.serial
 def Entry.key (e : Entry) := e.serial * 257
-def Entry.defn (e : Entry) : Defn := ⟨e.key,e.id,0,false,0,3,none⟩
+def Entry.defn (e : Entry) : Defn := ⟨e.key,e.id,0,0,0,3,none⟩
 
 def entries (j : Job) : List Entry := Id.run do
   if j.options.script.isSome || !j.options.hints.isEmpty then return []
@@ -116,9 +116,9 @@ def parts (resolve : Resolve) (es : List Entry) (p : Part) :=
 /-- Materialize only the already selected files. A synthetic local
 section symbol denotes each entry, and GC has already completed. -/
 def lower (j : Job) (es : List Entry) : Job :=
-  let extra : Object := ⟨[],es.map Entry.defn,[],none,[]⟩
+  let extra : Object := ⟨[],es.map Entry.defn,[],none,[],[],[]⟩
   let input : Input := ⟨select j.source.input ++ [extra],[],.lazy⟩
   let ps := j.parts.flatMap (parts (oracle j.source.input) es)
-  {j with parts := ps, source := ⟨input,ps.map Part.block,[],false⟩}
+  {j with parts := ps, source := ⟨input,ps.map Part.block,[],false,[]⟩}
 
 end LinkReference.Entities

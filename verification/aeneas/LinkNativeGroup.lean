@@ -69,6 +69,7 @@ private theorem strongest (ps : List Part)
 structure Eligible (s : Placed) : Prop where
   fits : s.stop < bound
   aligned : s.group.align ∣ s.addr
+  limit : s.group.align < 2^47
   parts : ∀ p ∈ s.group.parts, max 1 p.alignment ∣ maxAlignment
 
 theorem eligible {j : Job} (scope : Supported j) {s : Packing.OutputSection}
@@ -84,10 +85,30 @@ theorem eligible {j : Job} (scope : Supported j) {s : Packing.OutputSection}
       rw [← (design j).perm.mem_iff,← output_groups,List.flatMap_map]
       exact List.mem_flatMap.mpr ⟨s,mem,m⟩
     exact (scope.2.2.2.1 p inside).2
-  exact ⟨fits,start,valid⟩
+  have lo : headerBase j + beginAt j ≤ s.placed.addr :=
+    (bounds region).1.trans (Region.spans sectionMem).1
+  have hi : s.placed.addr ≤ s.placed.stop := advances ..
+  have upper : s.placed.stop ≤ endAt j :=
+    (Region.spans sectionMem).2.1.trans (bounds region).2.2.1
+  have pos : 0 < s.placed.addr := by
+    apply Nat.lt_of_lt_of_le _ lo
+    unfold headerBase origin
+    split <;> omega
+  have cap := (Nat.le_of_dvd pos start).trans (hi.trans upper)
+  exact ⟨fits,start,lt_of_le_of_lt cap scope.1,valid⟩
 
-theorem Eligible.power {s : Placed} (h : Eligible s) : s.group.align ∣ maxAlignment :=
-  strongest _ h.parts
+/-- An explicit output alignment can exceed all input alignments.
+The section's positive, aligned address still fits below 2^47. -/
+theorem Eligible.power {s : Placed} (h : Eligible s) : s.group.align ∣ maxAlignment := by
+  have limit := lt_of_le_of_lt s.group.minimum h.limit
+  unfold Group.align
+  by_cases small : 2^s.group.exponent ≤ s.group.natural
+  · rw [Nat.max_eq_right small]
+    exact strongest _ h.parts
+  rw [Nat.max_eq_left (Nat.le_of_not_ge small)]
+  have lt : s.group.exponent < 47 := by
+    exact Nat.lt_of_not_ge fun bad => Nat.not_lt_of_le (Nat.pow_le_pow_right (by decide) bad) limit
+  exact Nat.pow_dvd_pow 2 (show s.group.exponent ≤ 46 by omega)
 
 theorem section_ok {s : Placed} (h : Eligible s) (index : Nat) :
     group s.addr index 0 s.group.parts s.group.padding =

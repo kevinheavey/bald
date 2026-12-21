@@ -84,8 +84,8 @@ def OriginDef (inputs : List ByteArray) (d : Defn) : Prop :=
 def CommonRow (inputs : List ByteArray) (d : Defn) (name : List Nat) : Prop :=
   ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (i : Nat) (sym : Symbol),
     inputs[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ Tables b f ∧
-    f.symbols[i]? = some sym ∧ sym.sect = shnCommon ∧ sym.binding = 1 ∧ sym.kind = 1 ∧
-    sym.size > 0 ∧ sym.value > 0 ∧ maxAlignment % sym.value = 0 ∧
+    f.symbols[i]? = some sym ∧ sym.sect = shnCommon ∧ sym.binding = 1 ∧ (sym.kind = 1 ∨ sym.kind = 5) ∧
+    sym.value > 0 ∧ maxAlignment % sym.value = 0 ∧
     d = fromSymbol idx i sym ∧ sym.name = name
 
 theorem Sources.raw {reg arc opt i d} (h : Sources reg arc opt i)
@@ -106,19 +106,23 @@ theorem Sources.raw {reg arc opt i d} (h : Sources reg arc opt i)
   · exact .inl ⟨idx,b,f,index,sym,slot,read,raw,pos,limit,yes,bounds,.inl absolute,eq.symm⟩
   · exact .inl ⟨idx,b,f,index,sym,slot,read,raw,pos,limit,yes,bounds,
       .inr ⟨sec,atRow,raw.2.2.1 _ _ atRow,fits⟩,eq.symm⟩
-  obtain ⟨global,kind,size,align,page⟩ := common
+  obtain ⟨global,kind,align,page⟩ := common
   exact .inr ⟨sym.name,by rw [← eq];simp [fromSymbol,tag],
-    idx,b,f,index,sym,slot,read,raw,pos,tag,global,kind,size,align,page,eq.symm,rfl⟩
+    idx,b,f,index,sym,slot,read,raw,pos,tag,global,kind,align,page,eq.symm,rfl⟩
+
+theorem regular_section {b f} {sym : Symbol} (raw : Tables b f)
+    (span : sym.sect = shnAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧
+       SectionRow b sym.sect sec ∧ sym.value + sym.size ≤ sec.size) :
+    sym.sect ≠ shnCommon := by
+  rcases span with abs | ⟨sec,pos,_⟩
+  · rw [abs]; decide
+  have limit := Nat.lt_trans (Array.getElem?_eq_some_iff.mp pos).choose raw.2.1
+  unfold shnCommon
+  omega
 
 theorem OriginDef.regular {inputs d} (h : OriginDef inputs d) : d.common = none := by
-  obtain ⟨_,_,f,_,sym,_,_,raw,_,_,_,_,span,rfl⟩ := h
-  have ne : sym.sect ≠ shnCommon := by
-    rcases span with abs | ⟨sec,pos,_⟩
-    · rw [abs]; decide
-    have limit := Nat.lt_trans (Array.getElem?_eq_some_iff.mp pos).choose raw.2.1
-    unfold shnCommon
-    omega
-  simp [fromSymbol,ne]
+  obtain ⟨_,_,_,_,sym,_,_,raw,_,_,_,_,span,rfl⟩ := h
+  simp [fromSymbol,regular_section raw (sym := sym) span]
 
 theorem Sources.request {reg arc opt i d name} (h : Sources reg arc opt i)
     (m : d ∈ unmasked i) (tentative : d.common = some name) :
@@ -200,7 +204,7 @@ theorem common_origin {r : Request} {j : Job} (ok : prepare r = .ok j)
 theorem common_name {r : Request} {j : Job} (ok : prepare r = .ok j)
     {c : Common} (live : c ∈ allocations (unmasked j.source.input)) :
     key c.name = c.key ∧ (∀ b ∈ c.name, b < 256) := by
-  obtain ⟨_,_,_,_,k,_,_,_,_,_,sym,_,_,raw,slot,_,global,_,_,_,_,rfl,eq⟩ := common_origin ok live
+  obtain ⟨_,_,_,_,k,_,_,_,_,_,sym,_,_,raw,slot,_,global,_,_,_,rfl,eq⟩ := common_origin ok live
   obtain ⟨_,_,_,_,_,_,_,_,small⟩ := raw.symbol slot
   rw [← eq]
   exact ⟨by simpa [fromSymbol,global] using k,small⟩
@@ -241,7 +245,7 @@ theorem size_origin {r : Request} {j : Job} {b : ByteArray} {l : Layout}
   obtain ⟨inPlan,tentative,same⟩ := requests_iff.mp mem
   obtain ⟨label,yes⟩ := Option.ne_none_iff_exists'.mp tentative
   obtain ⟨ms,archive,inputs⟩ := input_declarations ok
-  obtain ⟨idx,src,f,i,sym,pos,read,raw,row,tag,global,_,_,_,_,rfl,_⟩ := inputs.request inPlan yes
+  obtain ⟨idx,src,f,i,sym,pos,read,raw,row,tag,global,_,_,_,rfl,_⟩ := inputs.request inPlan yes
   obtain ⟨st,strings,s,ty,span,ss,str,symbol,_⟩ := raw.symbol row
   change sym.size = c.size at size
   refine .inr ⟨ms,idx,src,f,st,strings,i,sym,archive,pos,read,s,ty,span,ss,str,row,symbol,

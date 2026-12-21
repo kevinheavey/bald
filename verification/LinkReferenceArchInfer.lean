@@ -61,7 +61,7 @@ def arm (v : View) (j : Job) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option I
     let a := armTarget r pc w
     if r.relax then
       let some part := j.parts.find? (·.block.id == r.owner) | return a
-      if a ≥ ↑(pc-r.offset+part.size+4) then
+      if r.leadingEnd.isSome || a ≥ ↑(pc-r.offset+part.size+4) then
         let single := v.read (a.toNat-4) 4 == some 0x14000002
         if let some (dest,_) := v.veneer a.toNat single then return dest
     return a

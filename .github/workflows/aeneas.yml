@@ -221,6 +221,10 @@ jobs:
       - uses: ./.github/actions/aeneas
         with:
           check-script: scripts/check-relr-aeneas.sh
+      - name: Check WebAssembly option spelling and joined operands
+        run: scripts/check-wasm-spelling-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify dense key intervals and update histories in both overflow modes
+        run: scripts/check-dense-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly worker bitmaps and materialization in both overflow modes
         run: scripts/check-wasm-marks-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly relocation overlaps and string addresses in both overflow modes

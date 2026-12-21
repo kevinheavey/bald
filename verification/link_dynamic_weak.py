@@ -100,7 +100,7 @@ def optional(ref, tools, cc):
     compile_c(cc, "required.o", "extern long weak_hook(long); long must(void){return weak_hook(5);}")
     for idx, files in enumerate([["client.o", "required.o"], ["required.o", "client.o"]]):
         flags = ["-shared", "-soname", "required.so", *files]
-        run(ref, "-o", "bad", *flags, failure="unresolved import")
+        run(ref, "-o", "bad", "--no-undefined", *flags, failure="unresolved import")
         out = Path(f"required-{idx}.so")
         link(ref, out, [*flags, "provider.so"])
         [hook] = [r for r in run("readelf", "-WsD", out).splitlines() if "weak_hook" in r]

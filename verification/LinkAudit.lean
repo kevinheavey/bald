@@ -9,12 +9,12 @@ def labelMatches (j : Job) (p : Part) (sym : Symbol) : Bool :=
   -- Only publish a row describing the value selected for relocations.
   (lookup j.source.input (key sym.name)).any fun d =>
     d.sectionId == p.block.id && d.value == sym.value && d.size == sym.size &&
-    d.weak == (sym.binding == 2) && d.kind == sym.kind
+    d.binding == sym.binding && d.kind == sym.kind
 
-/-- GNU ld can retain a hidden global in the static table. LLD can
+/-- GNU ld can retain internal and hidden globals. LLD can
 localize it. Only explicit script localization can clear st_other. -/
 private def localized (other : Nat) (s : Symbol) :=
-  other == 2 && s.binding == 0 && s.other == 2
+  (other == 1 || other == 2) && s.binding == 0 && s.other == other
 
 private def scriptLocal (j : Job) (other : Nat) (s : Symbol) :=
   other == 2 && j.options.hidden.contains s.name && s.binding == 0 && s.other == 0
@@ -65,6 +65,9 @@ def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
       continue
     let [found] := matchesName
       | throw s!"ambiguous or missing {String.ofList (sym.name.map Char.ofNat)}"
+    if sym.sect == shnCommon then
+      need (found.kind == 1 || found.kind == 5) "COMMON symbol type mismatch"
+    need (sym.binding != 10 || found.kind == 1) "GNU unique symbol type mismatch"
     need (found.other == other || scriptLocal j other found) "symbol visibility mismatch"
     need ((found.binding == sym.binding || localized other found || scriptLocal j other found) && found.value ≥ sym.value &&
       found.size == sym.size) "binding, size or address mismatch"
@@ -97,6 +100,25 @@ private def frameBase (b : ByteArray) (out : FileInfo) (index : Nat) : ResultOf 
       i := i+1
   throw "missing unwind contribution"
 
+/-- An object with no declared symbols cannot supply a label. A unique
+complete section with matching name, type, flags and extent can anchor
+its bytes. Never infer a position inside a packed output this way. -/
+private def anonymousBase (b : ByteArray) (out : FileInfo) (ps : List Segment)
+    (p : Part) : Option Nat := do
+  guard (p.labels.isEmpty && p.block.object.defs.isEmpty && p.block.object.refs.isEmpty)
+  let strings ← out.sections[number b 62 2]?
+  guard (strings.kind == 3 && strings.start + strings.size ≤ b.size)
+  let header := fun i => number b 40 8 + 64*i
+  let [s] := out.sections.toList.filter (fun s =>
+    s.flags &&& 2 != 0 && (nameAt b strings (number b (header s.index) 4)).toOption == some p.name)
+    | none
+  let base := number b (header s.index + 16) 8
+  let align := max 1 (number b (header s.index + 48) 8)
+  guard (s.kind == (if p.zeroFill then 8 else 1) && s.flags &&& outputMask == p.flags &&& outputMask &&
+    s.size == p.size && maxAlignment % align == 0 && align % max 1 p.alignment == 0 && base % align == 0 &&
+    (p.zeroFill || p.size == 0 || mapRange ps b.size base p.size == some s.start))
+  return base
+
 /-- An incoming relocation can locate a section without a named label,
 or disambiguate repeated locals. Check every deferred label at the
 recovered address. -/
@@ -118,7 +140,8 @@ private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses) (out
     return addr
   let known := Hints.propagate j b ps j.parts.length seeds
   return fun p => do
-    let some addr ← labelBase j p out ((known ++ hints).lookup p.block.id) | throw "no unambiguous section label"
+    let hint := (known ++ hints).lookup p.block.id <|> anonymousBase b out ps p
+    let some addr ← labelBase j p out hint | throw "no unambiguous section label"
     return addr
 
 /-- Replay the association by output name and virtual address. The
@@ -144,6 +167,7 @@ def placeParts (j : Job) (b : ByteArray)
     (resolve : FileInfo → List Segment → ResultOf (Part → ResultOf Nat))
     (provided : List (List Nat) := []) (machine : Nat := 62) : ResultOf Layout := do
   let f ← readInfoFor 8 2 machine b
+  need (!f.symbols.any (fun s => s.binding == 10) || number b 7 1 == 3) "GNU unique symbol without GNU OS ABI"
   let start := number b 32 8
   let n := number b 56 2
   need (start ≥ 64 && number b 54 2 == 56 && n > 0 && start + n*56 ≤ b.size) "PHDR extent"
@@ -193,6 +217,10 @@ def placeParts (j : Job) (b : ByteArray)
   let locate ← resolve f ps
   for p in j.parts do
     let a ← locate p
+    if p.size == 0 then
+      need (a < 2^47 && a % max 1 p.alignment == 0) "invalid empty section address"
+      layout := Base.mk p.block.id a 0 :: layout
+      continue
     let some idx := ps.findIdx? (resident a) | throw "missing load segment"
     let some seg := ps[idx]? | throw "missing load segment"
     let off ← if p.zeroFill then do

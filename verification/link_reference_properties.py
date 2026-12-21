@@ -1,0 +1,196 @@
+"""GNU x86 properties from selected files, including compiler-generated notes."""
+
+from pathlib import Path
+import shutil
+import struct
+
+from link_reference_sections import stripped
+from link_reference_static import images
+from link_reference_tools import assemble, at, execute, named_sections, require, run
+
+FEATURE = 0xc0000002
+NEEDED = (0xc0008001, 0xc0008002)
+USED = (0xc0010001, 0xc0010002)
+
+
+def compile_object(compiler, name, protection, source):
+    obj = f"{name}-{compiler}-{protection}.o"
+    run(compiler, "-x", "c", "-Os", "-c", "-ffreestanding", "-fno-pie", "-fno-stack-protector",
+        "-fno-asynchronous-unwind-tables", "-fno-unwind-tables", "-fcf-protection=" + protection,
+        "-o", obj, "-", source=source)
+    return obj
+
+
+def program_rows(data, kind):
+    start, = struct.unpack_from("<Q", data, 32)
+    count, = struct.unpack_from("<H", data, 56)
+    return [p for p in range(start, start+56*count, 56) if struct.unpack_from("<I", data, p)[0] == kind]
+
+
+def section(data):
+    rows = list(named_sections(data, ".note.gnu.property"))
+    require(len(rows) <= 1, "duplicate property section")
+    return rows[0] if rows else None
+
+
+def inspect(path, rows):
+    data = path.read_bytes()
+    ph = program_rows(data, 0x6474e553)
+    sh = section(data)
+    if not rows:
+        require(not ph and sh is None, (path, "spurious property"))
+        return
+    require(len(ph) == 1 and sh is not None, (path, "absent or duplicate property"))
+    flags, off, addr, _, size, mem, align = struct.unpack_from("<I6Q", data, ph[0]+4)
+    body = b"".join(struct.pack("<4I", k, 4, v, 0) for k, v in rows)
+    expected = struct.pack("<III4s", 4, len(body), 5, b"GNU\0") + body
+    require((flags, size, mem, align) == (4, len(expected), len(expected), 8), path)
+    require(at(data, addr) == off and addr % 8 == 0 and off % 8 == 0, path)
+    require(data[off:off+size] == expected, (path, data[off:off+size], expected))
+    require(struct.unpack_from("<IQQQQIIQQ", data, sh+4) ==
+            (7, 2, addr, off, size, 0, 0, 8, 0), path)
+    require(any(data[p+4:p+56] == data[ph[0]+4:ph[0]+56] for p in program_rows(data, 4)), path)
+
+
+def annotated(name, body, rows):
+    entries = "\n".join(f".long {k},4,{value},0" for k, value in rows)
+    return assemble(name, f"""
+        {body}
+        .section .note.gnu.property,"a",@note
+        .balign 8
+        .long 4,{len(rows)*16},5
+        .asciz "GNU"
+        {entries}
+    """)
+
+
+def damaged(ref, path, inputs):
+    data = bytearray(path.read_bytes())
+    ph, = program_rows(data, 0x6474e553)
+    nh, = program_rows(data, 4)
+    off, = struct.unpack_from("<Q", data, ph+8)
+    bad = Path("corrupt-properties")
+    for field, reason in [(ph, "missing or duplicate"), (ph+4, "mapping"), (ph+8, "mapping"),
+                          (ph+16, "mapping"), (ph+32, "mapping"), (ph+40, "mapping"),
+                          (ph+48, "mapping"), (nh, "mapping"), (nh+4, "mapping"),
+                          (off+24, "mismatch"), (off+28, "entry")]:
+        change = data.copy()
+        change[field] ^= 1
+        bad.write_bytes(change)
+        run(ref, "--check", bad, *inputs, failure="image does not satisfy")
+        for mode in ("--audit", "--audit-stripped"):
+            run(ref, mode, bad, *inputs, failure=reason)
+    # A second note with the same descriptor but a different mapping
+    # must not escape the uniqueness check on the covering PT_NOTE.
+    stack, = program_rows(data, 0x6474e551)
+    change = data.copy()
+    change[stack:stack+56] = data[nh:nh+56]
+    change[stack+16] ^= 8
+    bad.write_bytes(change)
+    for mode in ("--audit", "--audit-stripped"):
+        run(ref, mode, bad, *inputs, failure="mapping")
+    for field in [4, 8, 16, 24, 32, 48]:
+        change = data.copy()
+        change[section(data)+field] ^= 1
+        bad.write_bytes(change)
+        run(ref, "--audit", bad, *inputs, failure="property section")
+        run(ref, "--audit-stripped", bad, *inputs)
+
+
+def malformed(ref, obj):
+    data = bytearray(Path(obj).read_bytes())
+    sh = section(data)
+    off, = struct.unpack_from("<Q", data, sh+24)
+    wrong = Path("broken-property.o")
+    for field in [sh+8, sh+48, off, off+4, off+8, off+12, off+20, off+28]:
+        change = data.copy()
+        change[field] ^= 1
+        wrong.write_bytes(change)
+        run(ref, "-o", "bad-note", wrong, failure="property")
+    for code in [FEATURE, FEATURE-1, 0xc0010003]:
+        change = data.copy()
+        struct.pack_into("<I", change, off+32, code)
+        wrong.write_bytes(change)
+        run(ref, "-o", "bad-note", wrong, failure="property entry")
+    require(not Path("bad-note").exists(), "malformed note left an executable")
+
+
+def placement(ref, inputs, expected):
+    # The internal object for LONG must be neutral in the intersection.
+    # Header bytes include the two new program entries and exclude the note.
+    script = Path("property.ld")
+    script.write_text("""SECTIONS {
+        .text 0x410000 : { *(.text*) }
+        .data 0x420000 : { LONG(SIZEOF_HEADERS) }
+    }""")
+    for i, options in enumerate([["--runtime"], ["-T", script], ["--runtime", "-T", script]]):
+        path = Path(f"property-plan-{i}")
+        args = [*options, *inputs]
+        run(ref, "-o", path, *args)
+        run(ref, "--check", path, *args)
+        execute(path, 42)
+        inspect(path, expected)
+        if "-T" in options:
+            data = path.read_bytes()
+            count, = struct.unpack_from("<H", data, 56)
+            value, = struct.unpack_from("<I", data, at(data, 0x420000))
+            require(value == 64 + count*56, (count, value))
+        run(ref, "--audit", path, *args)
+        stripped(ref, path, args)
+
+    # A second PT_NOTE with an unrelated owner/type does not cover the
+    # property. Select the correct range even with a build ID present.
+    run("ld.bfd", "-static", "--build-id=sha1", "-o", "identified", *inputs)
+    run(ref, "--audit", "identified", *inputs)
+    stripped(ref, "identified", inputs)
+
+
+def check_properties(ref, producers):
+    start = """
+        extern int answer(void);
+        void _start(void) {
+            __asm__ volatile ("syscall" : : "a"(60), "D"(answer()) : "rcx", "r11", "memory");
+        }
+    """
+    answer = "int answer(void) { return 42; }"
+    unprotected = assemble("dormant", ".global unused\nunused: ret")
+    for compiler in ["gcc"] + (["clang"] if shutil.which("clang") else []):
+        entry = compile_object(compiler, "protected", "full", start)
+        for mode, bits in [("full", 3), ("branch", 1), ("return", 2), ("none", 0)]:
+            obj = compile_object(compiler, "answer", mode, answer)
+            inputs = [entry, obj]
+            case = f"properties-{compiler}-{mode}"
+            for tool, path in images(ref, producers, case, inputs, 42):
+                inspect(path, [(FEATURE, bits)] if bits else [])
+                stripped(ref, path, inputs)
+                if tool == ref and compiler == "gcc" and mode == "full":
+                    damaged(ref, path, inputs)
+                    placement(ref, inputs, [(FEATURE, 3)])
+            if mode == "branch":
+                archive = f"properties-{compiler}.a"
+                run("ar", "rcsT", archive, unprotected, obj)
+                inputs = ["--gc-sections", entry, archive]
+                for _, path in images(ref, producers, case+"-lazy", inputs, 42):
+                    inspect(path, [(FEATURE, 1)])
+                    stripped(ref, path, inputs)
+                # The unprotected object's code is dead, but its property
+                # still participates if it is included as a regular object.
+                for _, path in images(ref, producers, case+"-dead", [*inputs, unprotected], 42):
+                    inspect(path, [])
+
+    # GNU ld preserves ISA and FEATURE_2 words. Some producers currently
+    # discard these, so compare their contents against GNU ld only.
+    body = ".global _start\n_start: mov $60,%eax; mov $42,%edi; syscall"
+    first = [(FEATURE, 3)] + [(k, 1) for k in NEEDED + USED]
+    second = [(FEATURE, 2)] + [(k, 2) for k in NEEDED + USED]
+    entry = annotated("multiple", body, first)
+    extra = annotated("more", ".global marker\nmarker: ret", second)
+    for name, inputs, expected in [
+        ("all", [entry], first),
+        ("both", [entry, extra], [(FEATURE, 2)] + [(k, 3) for k in NEEDED + USED]),
+        ("one", [entry, unprotected], [(k, 1) for k in NEEDED]),
+    ]:
+        for _, path in images(ref, ["ld.bfd"], "isa-"+name, inputs, 42):
+            inspect(path, expected)
+    malformed(ref, entry)
+    print("Static GNU property merging, archive selection and note audits passed")

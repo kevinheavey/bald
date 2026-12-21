@@ -29,9 +29,13 @@ malformed offsets. All certified translations below are overflow-free. -/
 def offsetOf (segments : List Segment) (p : Nat) : Option Nat :=
   (segments.find? (hit p)).map fun s => translate s p % (limit + 1)
 
+/-- A load with zero file and memory extent maps no bytes. GNU strip
+can leave its offset past the last byte. Keep the offset representable
+even in this case. Every nonempty load, including BSS, still needs its
+whole file span in bounds. -/
 def well (fileSize : Nat) (s : Segment) : Bool :=
   decide (s.filesz ≤ s.memsz ∧ s.vaddr + s.memsz ≤ limit ∧
-    s.offset + s.filesz ≤ fileSize ∧ fileSize ≤ limit)
+    (s.offset + s.filesz ≤ fileSize ∨ (s.memsz = 0 ∧ s.offset < 2^64)) ∧ fileSize ≤ limit)
 
 /-- Equal headers may repeat. Distinct PT_LOADs must have separated
 memory spans and file spans. The virtual test includes zero-fill tails. -/
@@ -218,6 +222,18 @@ theorem mapRange_subrange (ok : layoutOk segments fileSize)
 def loadedByte (segments : List Segment) (file : Nat → Nat) (p : Nat) : Option Nat := do
   let s ← segments.find? (resident p)
   return if p < s.vaddr + s.filesz then file (translate s p) else 0
+
+/-- Removing a vacuous header anywhere in the list leaves every
+file translation and every loaded byte unchanged, even when other
+headers overlap. This requires no validity assumption on the list. -/
+theorem empty_load {pre post : List Segment}
+    (empty : s.filesz = 0) (absent : s.memsz = 0) (file : Nat → Nat) :
+    offsetOf (pre ++ s :: post) p = offsetOf (pre ++ post) p ∧
+    mapRange (pre ++ s :: post) fileSize p n = mapRange (pre ++ post) fileSize p n ∧
+    loadedByte (pre ++ s :: post) file p = loadedByte (pre ++ post) file p := by
+  have miss : hit p s = false := by simp [hit,empty]; omega
+  have outside : resident p s = false := by simp [resident,absent]
+  simp [offsetOf,mapRange,loadedByte,List.find?_append,miss,outside]
 
 theorem loaded_range (ok : layoutOk segments fileSize) (h : mapRange segments fileSize p n = some a)
     (file : Nat → Nat) (i : Nat) (inside : i < n) :

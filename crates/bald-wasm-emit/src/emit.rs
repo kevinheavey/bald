@@ -277,8 +277,19 @@ impl<'a> Final<'a, '_> {
         // PIC bases exist independently of input references. Their symbol
         // indices precede the inputs, just like the imported ABI globals.
         if self.opts.pic() {
-            for base in ["__memory_base", "__table_base", "__table_base32"] {
-                let Some(&value) = self.synthetic_global_indices.get(base) else { continue };
+            // A shared library's __stack_pointer import is created just
+            // before them; it is listed where an input uses it.
+            let shared = self.opts.shared() && !self.opts.cooperative_threading();
+            let stack_pointer = shared.then(|| {
+                symbols.iter().find(|r| {
+                    let s = &objects[r.0].symbols[r.1];
+                    s.kind == 2 && s.undefined() && s.name == "__stack_pointer"
+                })
+            });
+            let stack_pointer = stack_pointer.flatten().and_then(|r| retained.get(r).map(|&value| ("__stack_pointer", value)));
+            let bases = ["__memory_base", "__table_base", "__table_base32"].into_iter();
+            let bases = bases.filter_map(|base| self.synthetic_global_indices.get(base).map(|&value| (base, value)));
+            for (base, value) in stack_pointer.into_iter().chain(bases) {
                 undefined_ids.insert((2, base, value), count);
                 count += 1;
                 symtab.push(2);
@@ -299,9 +310,12 @@ impl<'a> Final<'a, '_> {
         // As in wasm-ld, the linker's own symbols are listed when an input
         // refers to them.
         #[derive(Clone, Copy)]
-        enum SymbolSource {
+        enum SymbolSource<'n> {
             Input(Ref),
             IndirectTable(u32),
+            // A weak function stub that an input lists again among its
+            // locals, standing for the global symbol `Ref`.
+            WeakStubCopy(Ref, Ref, &'n str, u64),
         }
         let mut globals: Vec<SymbolSource> = (symbols.iter())
             .filter(|r| !objects[r.0].symbols[r.1].local())
@@ -326,14 +340,59 @@ impl<'a> Final<'a, '_> {
         // Ranking resolves input names; compute it once per retained global.
         globals.sort_by_cached_key(|r| match r {
             SymbolSource::Input(r) => rank(r),
-            SymbolSource::IndirectTable(_) => table_rank,
+            SymbolSource::IndirectTable(_) | SymbolSource::WeakStubCopy(..) => table_rank,
         });
-        let ordered = globals
-            .into_iter()
-            .chain((symbols.iter()).filter(|r| objects[r.0].symbols[r.1].local()).map(|&r| SymbolSource::Input(r)));
+        // wasm-ld turns a missing weak function into a local stub symbol,
+        // which every input that names it lists again among its locals; its
+        // relocations take the last of those entries (Writer::assignSymtab).
+        let stub_value = |r: &Ref| {
+            let s = &objects[r.0].symbols[r.1];
+            (s.kind == 0 && s.undefined() && s.weak() && !s.local())
+                .then(|| retained.get(r).copied())
+                .flatten()
+                .filter(|&value| value >= self.imported[0] as u64)
+        };
+        let weak_stubs: HashMap<&str, (Ref, u64)> = (globals.iter())
+            .filter_map(|source| match *source {
+                SymbolSource::Input(r) => stub_value(&r).map(|value| (objects[r.0].symbols[r.1].name, (r, value))),
+                SymbolSource::IndirectTable(_) | SymbolSource::WeakStubCopy(..) => None,
+            })
+            .collect();
+        let mut locals: Vec<(Ref, SymbolSource<'_>)> = (symbols.iter())
+            .filter(|r| objects[r.0].symbols[r.1].local())
+            .map(|&r| (r, SymbolSource::Input(r)))
+            .collect();
+        if !weak_stubs.is_empty() {
+            for (oi, object) in objects.iter().enumerate().filter(|&(oi, _)| self.inputs.active()[oi] && !linker(oi)) {
+                for (si, s) in object.symbols.iter().enumerate() {
+                    if s.kind == 0
+                        && s.undefined()
+                        && !s.local()
+                        && let Some(&(target, value)) = weak_stubs.get(s.name)
+                    {
+                        locals.push(((oi, si), SymbolSource::WeakStubCopy((oi, si), target, s.name, value)));
+                    }
+                }
+            }
+            locals.sort_by_key(|&(r, _)| r);
+        }
+        let mut stub_copies = Vec::new();
+        let ordered = globals.into_iter().chain(locals.into_iter().map(|(_, source)| source));
         for r in ordered {
             let r = match r {
                 SymbolSource::Input(r) => r,
+                SymbolSource::WeakStubCopy(copy, target, name, value) => {
+                    stub_copies.push((copy, target, count));
+                    count += 1;
+                    symtab.push(0);
+                    uint(&mut symtab, 6);
+                    uint(&mut symtab, value.try_into()?);
+                    bald_wasm_binary::binary::name(
+                        &mut symtab,
+                        &stub_name("undefined_weak:", name, self.opts.diagnostics.demangle),
+                    );
+                    continue;
+                }
                 SymbolSource::IndirectTable(index) => {
                     count += 1;
                     symtab.push(5);
@@ -341,7 +400,9 @@ impl<'a> Final<'a, '_> {
                         uint(&mut symtab, 0x90);
                         uint(&mut symtab, index);
                     } else {
-                        uint(&mut symtab, 4);
+                        // As in wasm-ld, --export-table (but not
+                        // --export-all) makes the table visible.
+                        uint(&mut symtab, if self.opts.table.exported(false) { 0 } else { 4 });
                         uint(&mut symtab, index);
                         name(&mut symtab, TABLE);
                     }
@@ -393,10 +454,15 @@ impl<'a> Final<'a, '_> {
             } else if !s.local() && !s.undefined() && self.opts.module.entry.as_deref() == Some(s.name) {
                 flags &= !4;
             }
-            let weak_stub = (s.kind == 0 && s.undefined() && s.weak() && value >= self.imported[0] as u64)
-                .then(|| format!("undefined_weak:{}", s.name));
+            let mut weak_stub = (s.kind == 0 && s.undefined() && s.weak() && value >= self.imported[0] as u64)
+                .then(|| stub_name("undefined_weak:", s.name, self.opts.diagnostics.demangle));
             if weak_stub.is_some() {
                 flags = 6;
+            } else if let Some(symbol) = s.name.strip_prefix("signature_mismatch:").filter(|_| s.kind == 0 && s.local())
+            {
+                // wasm-ld's trap stub for a mismatched call is local, not hidden.
+                weak_stub = Some(stub_name("signature_mismatch:", symbol, self.opts.diagnostics.demangle));
+                flags = 2;
             }
             // As in wasm-ld, an import's name is its symbol's unless the
             // symbol names it explicitly.
@@ -431,6 +497,12 @@ impl<'a> Final<'a, '_> {
                 _ => bail!("unsupported retained symbol kind {}", s.kind),
             }
         }
+        // Every reference to a weak stub takes its last entry.
+        let last_copies: HashMap<Ref, usize> = stub_copies.iter().map(|&(_, target, id)| (target, id)).collect();
+        for (copy, target, _) in stub_copies {
+            symbol_ids.insert(copy, last_copies[&target]);
+            symbol_ids.insert(target, last_copies[&target]);
+        }
         // A function taken only by address has no index; its GOT relocations
         // name the GOT.func import, an undefined global under its name.
         let got_only: Vec<(Ref, u32)> = self
@@ -458,7 +530,10 @@ impl<'a> Final<'a, '_> {
             name(&mut symtab, wrap::output_name(self.opts, s.name));
         }
         let mut section_symbols = HashMap::new();
-        for (i, (label, &section)) in custom_sections.iter().enumerate() {
+        // As in wasm-ld, in the order of the sections themselves.
+        let mut in_order: Vec<_> = custom_sections.iter().collect();
+        in_order.sort_by_key(|(_, section)| **section);
+        for (i, (label, &section)) in in_order.into_iter().enumerate() {
             section_symbols.insert(label.as_str(), count + i);
             symtab.push(3);
             uint(&mut symtab, 2);
@@ -659,6 +734,17 @@ impl<'a> Final<'a, '_> {
         }
         Ok(())
     }
+}
+
+/// wasm-ld names a trap stub after its symbol as it prints it: demangled
+/// unless `--no-demangle`, and C's `main(argc, argv)` (`__main_argc_argv`)
+/// as `main` either way.
+fn stub_name(prefix: &str, symbol: &str, demangle: bool) -> String {
+    use bald_wasm_metadata::metadata::{MAIN_ARGC_ARGV, display_name};
+    if symbol == MAIN_ARGC_ARGV {
+        return format!("{prefix}main");
+    }
+    display_name(&format!("{prefix}{symbol}"), demangle).into_owned()
 }
 
 #[cfg(test)]

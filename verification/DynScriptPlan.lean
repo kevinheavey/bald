@@ -1,21 +1,14 @@
 import IndexedList
-import DynScriptMemory
-import DynScriptIndex
+import DynScriptAlignment
+import DynScriptAssign
+import DynScriptDiscard
+import DynScriptSelectors
 
 namespace Relr.Dynamic.Script
 open Place (bound)
 
 def splitOn (ts : Words) (key : String) : Option Slice := do
   let i := ts.findIdx (· == key)
-  cut ts i
-
-def closing (acc : Nat × Option Nat) (t : Nat × String) : Nat × Option Nat :=
-  if acc.2.isSome then acc
-  else if t.2 == ")" then (acc.1 - 1,if acc.1 == 0 then some t.1 else none)
-  else if t.2 == "(" then (acc.1+1,none) else acc
-
-def argument (ts : Words) : Option Slice := do
-  let i ← (ts.indexed.foldl closing (0,none)).2
   cut ts i
 
 def storeWidth : String → Option Nat
@@ -25,62 +18,32 @@ def storeWidth : String → Option Nat
   | "QUAD" | "SQUAD" => some 8
   | _ => none
 
-def patterns : Words → Option (List (String × Bool))
-  | [] => some []
-  | ","::ts => patterns ts
-  | "*"::ts => do return ("",true)::(← patterns ts)
-  | n::"*"::ts => do
-    guard (n.toList.all ident)
-    return (n,true)::(← patterns ts)
-  | n::ts => do
-    guard (n.toList.all ident)
-    return (n,false)::(← patterns ts)
-
-def selector : Nat → Words → Option Selector
-  | 0,_ => none
-  | k+1,fn::"("::ts => do
-    let s ← selector k (← inner ts)
-    let keys ← match fn with
-      | "SORT" | "SORT_BY_NAME" => some [SortKey.name]
-      | "SORT_BY_ALIGNMENT" => some [.alignment]
-      | "SORT_BY_INIT_PRIORITY" => some [.priority]
-      | "REVERSE" => some [.reverse]
-      | "SORT_NONE" => some []
-      | _ => none
-    return {s with keys := keys ++ s.keys}
-  | _+1,ts => do
-    let ps ← patterns ts
-    guard (!ps.isEmpty)
-    return {patterns := ps}
-
 def condition (ts : Words) : Option Tree := do
   let p ← cut ts (← (inspect ts).comma)
-  guard (p.op == "," && p.right.head? == some "\"" && p.right.getLast? == some "\"" &&
-    p.right.length ≥ 2)
+  let [msg] := p.right | none
+  guard (p.op == "," && quoted msg)
   expression p.left
 
 def items : Nat → Words → Option (List Action)
   | 0, _ => none
   | _+1, [] => some []
   | k+1, ";"::ts => items k ts
-  | k+1, "*"::"("::ts => do
-    let p ← argument ts
-    return .select (← selector (p.left.length+1) p.left) :: (← items k p.right)
-  | k+1, "KEEP"::"("::"*"::"("::ts => do
-    let p ← argument ts
-    let ")"::rest := p.right | none
-    let s ← selector (p.left.length+1) p.left
+  | k+1, "KEEP"::"("::ts => do
+    let (s,")"::rest) ← inputSpec ts | none
     return .select {s with keep := true} :: (← items k rest)
   | k+1, "ASSERT"::"("::ts => do
     let p ← argument ts
     return .check (← condition p.left) :: (← items k p.right)
-  | k+1, name::"="::ts => do
-    let p ← splitOn ts ";"
-    return .assign name (← expression p.left) :: (← items k p.right)
   | k+1, name::"("::ts => do
-    let n ← storeWidth name
-    let p ← argument ts
-    return .bytes n (← expression p.left) :: (← items k p.right)
+    if let some n := storeWidth name then
+      let p ← argument ts
+      return .bytes n (← expression p.left) :: (← items k p.right)
+    let (s,rest) ← inputSpec (name::"("::ts)
+    return .select s :: (← items k rest)
+  | k+1, name::op::ts => do
+    guard (assignmentToken op)
+    let p ← splitOn ts ";"
+    return .assign name (assignmentValue name op (← expression p.left)) :: (← items k p.right)
   | _,_ => none
 
 def outputAddress (rev : Words) : Option (Bool × Option Tree) := do
@@ -98,25 +61,32 @@ def commands : Nat → Words → Option (List Command)
     let p ← argument ts
     let x ← condition p.left
     return {name := "",assignment := some x} :: (← commands k p.right)
-  | k+1, name::"="::ts => do
-    let p ← splitOn ts ";"
-    let x ← expression p.left
-    return {name := name,assignment := some x} :: (← commands k p.right)
   | k+1, name::ts => do
+    let op := ts.headD ""
+    if assignmentToken op then
+      let p ← splitOn ts.tail ";"
+      let x := assignmentValue name op (← expression p.left)
+      return {name := name,assignment := some x} :: (← commands k p.right)
     let p ← splitOn ts "{"
-    let ":"::rev := p.left.reverse | none
+    let some (rev,load,minimum) := outputPrefix p.left | none
     let (nobits,addr) ← outputAddress rev
     let q ← splitOn p.right "}"
     let body ← items (q.left.length+1) q.left
     guard (!nobits || !(body.any fun | .bytes .. => true | _ => false))
     let (bank,rest) := Region.suffixBank q.right
-    return {name := name,address := addr,body,nobits,bank} :: (← commands k rest)
+    let (loadBank,rest) := loadSuffix rest
+    guard (if unquote name == "/DISCARD/" then
+        !nobits && addr.isNone && minimum.isNone && bank.isNone && load.isNone && loadBank.isNone &&
+          body.all (fun | .select _ => true | _ => false)
+      else quoted name || name.toList.all ident)
+    return {name := unquote name,address := addr,body,nobits,bank,load,loadBank,minimum} :: (← commands k rest)
   | _,_ => none
 
 def script (src : String) : Option (List Command) := do
-  let (banks,ts) ← preamble (← tokens src)
+  let (banks,ts) ← preamble (← layoutTokens src)
   let cs ← commands (ts.length+1) ts
-  guard (cs.all fun c => c.bank.all fun name => banks.any (·.name == name))
+  guard (cs.all fun c => !(c.load.isSome && c.loadBank.isSome) &&
+    [c.bank,c.loadBank].all fun k => k.all fun name => banks.any (·.name == name))
   return cs.map fun c => {c with banks}
 
 def resolve (e : Env) (t : Tree) := (eval e t).map (publish e)
@@ -126,7 +96,7 @@ def assign (e : Env) (name : String) (t : Tree) : Option Env := do
   if name == "." then
     guard (e.dot ≤ v.1 && v.1 < bound)
     return {e with dot := v.1}
-  else return {e with symbols := (name,v)::e.symbols}
+  else return {e with symbols := (name,v)::without name e.symbols}
 
 /-- A top-level ASSERT occupies an assignment position without
 introducing a name. Input identifiers are always nonempty. -/
@@ -156,6 +126,7 @@ theorem binding {e f : Env} {n : String} (ne : n ≠ ".") {t : Tree}
   refine ⟨rfl,v,hit,by simp,?_⟩
   intro m hm
   rw [List.lookup_cons,show (m == n) = false by simp [hm]]
+  exact lookup_without _ hm
 
 def material (objs : List ByteArray) (x : Merge.Input) : Option (List Nat) := do
   let obj ← objs[x.file]?
@@ -205,6 +176,7 @@ structure Row where
   v : Nat
   data : List Nat
   nobits : Bool
+  align : Nat
   deriving Repr
 
 structure State where
@@ -212,34 +184,47 @@ structure State where
   left : List Merge.Input
   rows : List Row := []
 
-def position (e : Env) (c : Command) (al : Nat) : Option Nat :=
-  match c.address with
-  | some t => (resolve e t).map Prod.fst
-  | none => suggested e c al
+def leftover : List Action → List Merge.Input → List Merge.Input
+  | [],xs => xs
+  | a::as,xs => leftover as (skipInputs a xs)
 
 def execute (objs : List ByteArray) (s : State) (c : Command) : Option State := do
   match c.assignment with
   | some t => return {s with env := ← top s.env c.name t}
   | none =>
+    if dropping c then return {s with left := leftover c.body s.left}
     let members := s.left.filter (claims c)
-    let al := members.foldl (fun n x => max n x.align) 1
+    let k ← exponent s.env c
+    let al := members.foldl (fun n x => max n x.align) (2^k)
     let actual := describe s.left c
-    let pos ← position s.env actual al
+    let pos ← position s.env actual al k
     guard (s.env.dot ≤ pos && pos < bound &&
       (pos % al == 0 && (!c.nobits || members.all (·.kind == 8))))
-    let sec : Section := ⟨pos,pos,0,al⟩
+    let target ← Load.start s.env actual pos al
+    let sec : Section := ⟨pos,target.lma,0,al⟩
     let env := {s.env with dot := pos,body := some c.name,sections := (c.name,sec)::s.env.sections}
     let w ← c.body.foldlM (act objs) (Work.mk env s.left [])
     guard (pos+w.bytes.length == w.env.dot && w.env.dot < bound)
-    let banks ← spend s.env actual pos w.env.dot
     let sections := (c.name,{sec with size := w.bytes.length}) :: s.env.sections
-    let row : Row := ⟨c.name,pos,w.bytes,c.nobits⟩
-    return ⟨{w.env with body := none,sections,banks},w.left,s.rows ++ [row]⟩
+    if w.bytes.isEmpty then
+      return {s with env := {s.env with symbols := w.env.symbols,sections},left := w.left}
+    let mem ← spend s.env actual pos w.env.dot
+    let banks ← Load.charge target w.bytes.length (actual.nobits && !s.env.lld) mem
+    let loads ← Load.store s.env.loads target w.bytes.length actual.nobits
+    let row : Row := ⟨c.name,pos,w.bytes,c.nobits,al⟩
+    return ⟨{w.env with body := none,sections,banks,loads},w.left,s.rows ++ [row]⟩
 
 def Ordered (before : Nat) (rows : List Row) (stop : Nat) : Prop :=
   before ≤ stop ∧ stop < bound ∧
     (∀ r ∈ rows, before ≤ r.v ∧ r.v+r.data.length ≤ stop) ∧
-    rows.Pairwise (fun a b => a.v + a.data.length ≤ b.v)
+    rows.Pairwise (fun a b => a.v + a.data.length ≤ b.v) ∧
+    ∀ r ∈ rows, 0 < r.align ∧ r.v % r.align = 0
+
+private theorem positive {n : Nat} (pos : 0 < n) (xs : List Merge.Input) :
+    0 < xs.foldl (fun a x => max a x.align) n := by
+  induction xs generalizing n with
+  | nil => exact pos
+  | cons x xs ih => exact ih (Nat.lt_of_lt_of_le pos (Nat.le_max_left ..))
 
 theorem moved {e f : Env} {n : String} {t : Tree} (ok : assign e n t = some f)
     (fit : e.dot < bound) : e.dot ≤ f.dot ∧ f.dot < bound := by
@@ -257,7 +242,7 @@ theorem moved {e f : Env} {n : String} {t : Tree} (ok : assign e n t = some f)
 theorem ordered_step {objs : List ByteArray} {s t : State} {c : Command} {b : Nat}
     (h : Ordered b s.rows s.env.dot) (ok : execute objs s c = some t) :
     Ordered b t.rows t.env.dot := by
-  obtain ⟨lower,fit,ends,pairwise⟩ := h
+  obtain ⟨lower,fit,ends,pairwise,aligned⟩ := h
   unfold execute at ok
   split at ok
   · obtain ⟨after,ha,ok⟩ := bind_ok.mp ok
@@ -272,12 +257,20 @@ theorem ordered_step {objs : List ByteArray} {s t : State} {c : Command} {b : Na
       exact moved ha fit
     obtain ⟨le,fit⟩ := step
     exact ⟨Nat.le_trans lower le,fit,
-      fun x hx => ⟨(ends x hx).1,Nat.le_trans (ends x hx).2 le⟩,pairwise⟩
-  · dsimp only at ok
+      fun x hx => ⟨(ends x hx).1,Nat.le_trans (ends x hx).2 le⟩,pairwise,aligned⟩
+  · split at ok
+    · cases ok; exact ⟨lower,fit,ends,pairwise,aligned⟩
+    dsimp only at ok
+    obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     obtain ⟨pos,_,ok⟩ := bind_ok.mp ok
     obtain ⟨_,align,ok⟩ := bind_ok.mp ok
+    obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     obtain ⟨w,_,ok⟩ := bind_ok.mp ok
     obtain ⟨_,finish,ok⟩ := bind_ok.mp ok
+    split at ok
+    · cases ok; exact ⟨lower,fit,ends,pairwise,aligned⟩
+    obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+    obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     cases ok
     have start := guard_ok align
@@ -285,7 +278,7 @@ theorem ordered_step {objs : List ByteArray} {s t : State} {c : Command} {b : Na
     have last : pos + w.bytes.length = w.env.dot ∧ w.env.dot < bound := by
       simpa using guard_ok finish
     have le : s.env.dot ≤ w.env.dot := by omega
-    refine ⟨Nat.le_trans lower le,last.2,?_,?_⟩
+    refine ⟨Nat.le_trans lower le,last.2,?_,?_,?_⟩
     · intro r hr
       rcases List.mem_append.mp hr with old | new
       · exact ⟨(ends r old).1,Nat.le_trans (ends r old).2 le⟩
@@ -296,6 +289,11 @@ theorem ordered_step {objs : List ByteArray} {s t : State} {c : Command} {b : Na
       intro x hx y hy
       obtain rfl := List.mem_singleton.mp hy
       exact Nat.le_trans (ends x hx).2 start.1.1
+    · intro r hr
+      rcases List.mem_append.mp hr with old | new
+      · exact aligned r old
+      obtain rfl := List.mem_singleton.mp new
+      exact ⟨positive (Nat.pow_pos (by decide)) _,start.2.1⟩
 
 def walk (objs : List ByteArray) (s : State) : List Command → Option State
   | [] => some s
@@ -311,8 +309,16 @@ theorem ordered {objs : List ByteArray} {s t : State} {cs : List Command} {b : N
     obtain ⟨_,hx,ok⟩ := bind_ok.mp ok
     exact ih (ordered_step h hx) ok
 
-def plan (lld : Bool) (objs : List ByteArray) (src : String) : Option State := do
+/-- A byte-only caller cannot check a file-qualified script without
+supplying the corresponding names. Do not silently orphan its inputs. -/
+def scriptFor (paths : Origins) (count : Nat) (src : String) : Option (List Command) := do
   let cs ← script src
+  guard (!qualified cs || (paths.size == count && paths.all Option.isSome))
+  return withOrigins paths cs
+
+def plan (lld : Bool) (objs : List ByteArray) (src : String) (paths : Origins := #[]) :
+    Option State := do
+  let cs ← scriptFor paths objs.length src
   let xs ← (Merge.inputs objs).toOption
   let t ← walk objs ⟨initial lld (configured cs),xs,[]⟩ (expand lld cs xs)
   guard t.left.isEmpty

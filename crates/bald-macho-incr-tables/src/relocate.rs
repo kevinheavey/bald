@@ -145,8 +145,9 @@ pub fn relocate(
             fileoff: segment.fileoff,
             filesize: segment.filesize,
             maxprot: 0,
-            initprot: 0,
-            flags: 0,
+            // segment_command_64's: a pointer needs a writable segment.
+            initprot: bald_binary_read::read_u32_le(&image.head, segment.command + 60).map_or(3, |prot| prot as i32),
+            flags: bald_binary_read::read_u32_le(&image.head, segment.command + 68).unwrap_or(0),
             members: Vec::new(),
         })
         .collect();

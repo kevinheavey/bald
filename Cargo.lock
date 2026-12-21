@@ -15023,6 +15023,7 @@ dependencies = [
 name = "bald-output-lease"
 version = "1.0.0"
 dependencies = [
+ "bald-output-policy",
  "libc",
  "linux-raw-sys",
  "memmap2",
@@ -15185,12 +15186,16 @@ dependencies = [
 [[package]]
 name = "bald-output-policy"
 version = "2.0.0"
+dependencies = [
+ "nix",
+]
 
 [[package]]
 name = "bald-output-populate"
 version = "3.0.0"
 dependencies = [
  "bald-execution",
+ "bald-output-policy",
  "bald-output-populate-write",
  "bald-par",
  "libc",
@@ -15532,6 +15537,7 @@ dependencies = [
  "bald-cache-output-identity",
  "bald-input-cache-io",
  "bald-input-name",
+ "bald-output-policy",
  "bald-output-stage",
  "bald-par",
  "bald-test-support-par",
@@ -15591,6 +15597,7 @@ dependencies = [
  "bald-input-cache-io",
  "bald-input-name",
  "bald-output-lease",
+ "bald-output-policy",
  "bald-output-spare",
  "bald-par",
  "bald-test-support-par",
@@ -17527,6 +17534,7 @@ dependencies = [
  "bald-pdb-linker",
  "bald-pdb-model",
  "bald-pdb-uses",
+ "bald-pe-arm64ec-names",
  "bald-pe-export",
  "bald-pe-image-layout",
  "bald-pe-import",
@@ -20152,7 +20160,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool-topology"
-version = "6.3.0"
+version = "6.4.0"
 dependencies = [
  "bald-cache-domain",
  "bald-execution",
@@ -21183,7 +21191,9 @@ dependencies = [
  "bald-dso-selection-policy",
  "bald-dynamic",
  "bald-elf-types",
+ "bald-error",
  "bald-input-types",
+ "bald-layout-dyn-common",
  "bald-layout-dyn-demand",
  "bald-layout-dyn-select",
  "bald-lto-abi",
@@ -21221,6 +21231,7 @@ dependencies = [
  "bald-error",
  "bald-input-storage",
  "bald-input-types",
+ "bald-layout-dyn-common",
  "bald-layout-dyn-demand",
  "bald-layout-dyn-select",
  "bald-lto-abi",
@@ -24687,6 +24698,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-const-expr",
+ "bald-wasm-metadata",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-segments",
@@ -24972,6 +24984,7 @@ dependencies = [
  "anyhow",
  "bald-wasm-binary",
  "bald-wasm-dso",
+ "bald-wasm-image-sections",
  "bald-wasm-memory-policy",
  "bald-wasm-memory-types",
  "bald-wasm-object",
@@ -24979,6 +24992,7 @@ dependencies = [
  "bald-wasm-tables",
  "bald-wasm-types",
  "bald-wasm-value-types",
+ "bald-wasm-wrap",
 ]
 
 [[package]]

@@ -137,13 +137,21 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
     let dylib = output_mode.is_dylib_like();
 
     let text_segment = OutputSegmentId::from_usize_unchecked(if dylib || base == 0 { 0 } else { 1 });
-    let segment_of = |address: u64| -> (OutputSegmentId, u64) {
+    // dyld makes only SG_READ_ONLY segments writable while it applies
+    // fixups; `-segprot` may map another read-only.
+    let segment_of = |address: u64| -> Result<(OutputSegmentId, u64)> {
         for (index, segment) in data_segments.iter().enumerate() {
             if address >= segment.vmaddr && address < segment.vmaddr + segment.vmsize {
-                return (OutputSegmentId::from_usize_unchecked(text_segment.index() + 1 + index), segment.vmaddr);
+                anyhow::ensure!(
+                    segment.initprot & bald_macho_types::VM_PROT_WRITE != 0
+                        || segment.flags & bald_macho_types::SG_READ_ONLY != 0,
+                    "linker-made pointer at {address:#x} needs a fixup, but segment {} is not writable",
+                    segment.name
+                );
+                return Ok((OutputSegmentId::from_usize_unchecked(text_segment.index() + 1 + index), segment.vmaddr));
             }
         }
-        (text_segment, base)
+        Ok((text_segment, base))
     };
     let import_set: FxHashMap<NameId, DylibOrdinal> = imports
         .names
@@ -200,7 +208,7 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
             }
         }
         for (&address, &name) in &weak_slots {
-            let (segment, segment_base) = segment_of(address);
+            let (segment, segment_base) = segment_of(address)?;
             weak_binds.push(WeakBind {
                 seg: segment,
                 seg_off: address - segment_base,
@@ -214,7 +222,7 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
             .filter(|address| !weak_slots.contains_key(address))
             .filter(|_| !no_pie);
         for slot_address in slot_rebases {
-            let (segment, segment_base) = segment_of(slot_address);
+            let (segment, segment_base) = segment_of(slot_address)?;
             rebases.push(Rebase { seg: segment, seg_off: slot_address - segment_base, auth: slot_auth(slot_address) });
         }
         let mut binds = Vec::new();
@@ -223,7 +231,7 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
             .chain((tlvp_imports.iter()).map(|(index, name)| (name, tlvp_addr + (index.index() * 8) as u64)));
         for (name, address) in slot_binds {
             push_import(*name, &mut import_symbols, &mut seen_imports);
-            let (segment, segment_base) = segment_of(address);
+            let (segment, segment_base) = segment_of(address)?;
             binds.push(Bind {
                 seg: segment,
                 seg_off: address - segment_base,

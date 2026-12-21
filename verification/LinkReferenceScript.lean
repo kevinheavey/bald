@@ -4,6 +4,7 @@ import LinkReferenceBuckets
 import LinkReferenceScriptForward
 import LinkReferenceScriptArrays
 import LinkReferenceScriptPool
+import LinkReferenceScriptOrphans
 
 /-! Interpret the placement subset of SECTIONS on live contributions.
 A selector operates on the parts themselves. Section names and even
@@ -59,8 +60,10 @@ def empty (ctx : Globals) (e : Script.Env) (c : Script.Command) (es : List Event
   -- The first selector for an orphan name claims all its occurrences.
   -- Later orphan commands cannot replace the size of that output.
   if c.orphan && es.isEmpty then return e
-  let a ← Script.position e c 1
-  let sections := (c.name,Script.Section.mk a a 0 1)::e.sections
+  let k ← Script.exponent e c
+  let a ← Script.position e c (2^k) k
+  let target ← Script.Load.start e c a (2^k) ctx.surveying
+  let sections := (c.name,Script.Section.mk a target.lma 0 (2^k))::e.sections
   let symbols := (emptyName c.name,a,none)::e.symbols
   if es.isEmpty then return {e with sections,symbols}
   guard (e.dot ≤ a && a < 2^47)
@@ -89,21 +92,28 @@ def walkFrom (ctx : Globals) (e : Script.Env) (ps : Pool) :
     | p::tail =>
       if compatible : ∀ q ∈ tail, alike p q then
         let name := c.name.toList.map Char.toNat
-        guard (!name.isEmpty && c.name.toList.all Script.ident && name.all (· < 256))
+        guard (!name.isEmpty && name.all (fun n => 32 ≤ n && n < 256))
         if clean : 0 ∉ name then
-          let g : Group := ⟨p,tail,compatible,some name,by simpa using clean,none,[]⟩
+          let exponent ← Script.exponent e c
+          let g : Group := {
+            first := p, rest := tail, compatible, rename := some name
+            clean := by simpa using clean
+            exponent }
           guard (!c.nobits || g.zero)
-          let addr ← Script.position e (attributes c g) g.align
+          let addr ← Script.position e (attributes c g) g.align g.exponent
           guard (e.dot ≤ addr && addr % g.align == 0 && addr < 2^47)
-          let sec : Script.Section := ⟨addr,addr,0,g.align⟩
+          let target ← Script.Load.start e (attributes c g) addr g.align ctx.surveying
+          let sec : Script.Section := ⟨addr,target.lma,0,g.align⟩
           let body := {e with dot := addr, body := some c.name, sections := (c.name,sec)::e.sections}
           let ds ← schedule ctx g.zero body addr selected.events
           let stop := finish addr g.parts ds.padding
           guard (stop < 2^47)
-          let banks ← Script.spend e (attributes c g) addr stop
-          let next := {e with dot := stop, banks, symbols := ds.symbols, sections := (c.name,{sec with size := stop-addr})::e.sections}
+          let mem ← Script.spend e (attributes c g) addr stop
+          let banks ← Script.Load.charge target (stop-addr) (g.zero && !e.lld) mem
+          let loads ← Script.Load.store e.loads target (stop-addr) g.zero ctx.surveying
+          let next := {e with dot := stop, banks, loads, symbols := ds.symbols, sections := (c.name,{sec with size := stop-addr})::e.sections}
           let rest ← walkFrom ctx next selected.left cs
-          return ⟨{g with requested := some addr,padding := ds.padding} :: rest.groups,by
+          return ⟨{g with requested := some addr,padding := ds.padding,load := target.request} :: rest.groups,by
             exact (rest.perm.append_left (p::tail)).trans (by rw [← h]; exact selected.perm),rest.symbols,rest.sections⟩
         else none
       else none
@@ -137,14 +147,32 @@ def solve (ctx : Globals) (src : String) (ps : List Part) (cmds : List Script.Co
     (List.range' 1 maxRuns).findSome? (trial ctx ps cmds extra)
   else execute ctx (ctx.start 0) ps cmds
 
+/-- A qualified selector cannot be replayed from anonymous object
+bytes. Generated data has no source path and matches only its directive. -/
+def validInputs (j : Job) (cs : List Script.Command) :=
+  ScriptWords.valid cs (j.parts.map input) &&
+    (!Script.qualified cs || j.parts.all fun p =>
+      (Script.spelling (input p)).startsWith ScriptWords.tag ||
+      p.block.object.fileSlot.all fun i => j.options.origins[i]?.join.isSome)
+
+/-- Match before INSERT, then compute orphan anchors and address
+expressions in placement order. A missing anchor leaves no commands,
+so a live job cannot pass the final empty-pool check. -/
+def placedCommands (j : Job) (cs : List Script.Command) : List Script.Command := Id.run do
+  let xs := j.parts.map input
+  let active := ScriptOrphans.extend (j.options.fileRules j.source.input cs) xs
+  let original := (ScriptWords.commands active).filter (fun c => !Script.dropping c)
+  let some moved := Script.Insert.order xs original j.options.inserts | return []
+  return Script.expand false moved xs
+
 def plan (src : String) (j : Job) (extra : Nat := 0) : Option (Plan j.parts) := do
   let ps := j.parts
   -- Only runtime reservations can replace the original frame inputs.
   guard (!ps.any fun p => p.block.unwind && (extra == 0 || !p.block.sites.isEmpty))
   let cs ← Script.script src
-  guard (ScriptWords.valid cs (ps.map input))
-  let cmds := Script.expand false (ScriptWords.commands cs) (ps.map input)
-  let p ← solve (globals j cs) src ps cmds extra
+  guard (validInputs j cs)
+  let cmds := placedCommands j cs
+  let p ← solve (globals j cs) src ps cmds (extra + j.propertyCount)
   guard (ScriptArrays.valid p.groups)
   return p
 
@@ -161,9 +189,9 @@ def initial (ctx : Globals) (src : String) (size : Nat) : Script.Env :=
 /-- An external producer can have a different program header count. -/
 def replay (src : String) (j : Job) (size : Nat) : Option (Plan j.parts) := do
   let cs ← Script.script src
-  guard (ScriptWords.valid cs (j.parts.map input))
+  guard (validInputs j cs)
   let ctx := globals j cs
-  let p ← execute ctx (initial ctx src size) j.parts (Script.expand false (ScriptWords.commands cs) (j.parts.map input))
+  let p ← execute ctx (initial ctx src size) j.parts (placedCommands j cs)
   guard (ScriptArrays.valid p.groups)
   return p
 

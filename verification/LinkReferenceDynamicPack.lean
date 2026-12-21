@@ -56,8 +56,8 @@ def validateTable (f : FileInfo) (s : Section) : Except String Unit := do
 def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := false)
     (checkedGroups : Nat := 0) : Except String ObjectFile := do
   let f ← readInfoAs 8 1 b
-  let md ← LinkObjects.metadata idx b (if tls then .runtime else .reference) f
-  need (md.object.groups.length == checkedGroups) "unsupported relocation or group"
+  let md ← LinkObjects.metadata idx b (if tls then .runtime else .reference) f (allowIfunc := true)
+  need (md.object.sectionGroups.length == checkedGroups) "unsupported relocation or group"
   let mut parts := []
   let mut frames := []
   for s in f.sections do
@@ -136,7 +136,7 @@ def rebase (gs : List Group) (file : Nat) (s : Objects.Symbol) : Except String O
   let (p,x) ← locate gs (file*65536+s.sect)
   need (s.value < x.part.size && s.value+s.size ≤ x.part.size &&
     (if LinkObjects.isTls x.part.flags then s.kind == 6 else
-      s.kind == 0 || s.kind == (if p.label == ".text" then 2 else 1)))
+      s.kind == 0 || (if p.label == ".text" then [2,10].contains s.kind else s.kind == 1)))
     "unsupported dynamic definition"
   return {s with sect := p.sec.index, value := x.addr+s.value}
 

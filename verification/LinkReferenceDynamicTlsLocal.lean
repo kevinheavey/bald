@@ -8,9 +8,6 @@ open Relr.Elf Relr.Mapping
 open Relr.Dynamic.PltX86 (disp fits)
 open TlsUse (Image loader resolverName indexOf viaGot Safe)
 
-def segment (o : Relr.Dynamic.Mixed.Image) : Segment :=
-  (o.dir.ss.find? (·.kind == 7)).getD ⟨0,0,0,0,0⟩
-
 def tuple (x : Image) := addr x.layout.spots ".got" + TlsUse.moduleOffset x.job x.sites
 
 def Access.Installed (u : Access) (x : Image) (o : Relr.Dynamic.Mixed.Image) (b : ByteArray) :=

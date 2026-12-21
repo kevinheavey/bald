@@ -1,26 +1,29 @@
 import LinkBatchNumbering
+import LinkBatchWeak
 import LinkKeyRows
 
 /-! Construct one numbering for both writers from the occurrence
-stream. Equal native IDs must denote the same reference query. -/
+stream. Equal native IDs must resolve to the same destination. -/
 open Aeneas Aeneas.Std Result Relr.Extracted.Reader Relr.Elf Relr.Elf.Objects
 open LinkObjects LinkLayout LinkPlan LinkReference.Keys
 open bald_resolve_binding.bald_resolve_types
 namespace LinkReference.Batch
 set_option maxHeartbeats 3500000
 
-structure FileNumbers (t : LinkReference.Keys.Table) (xs : List Occurrence) (idx : Nat) (f : FileInfo) (total : Nat) : Prop where
+structure FileNumbers (t : LinkReference.Keys.Table) (xs : List Occurrence) (idx : Nat) (f : FileInfo) (total : Nat)
+    (same : Query → Query → Prop) : Prop where
   length : firstNonlocal f + xs.length = count f
   symbols : f.symbols.size ≤ 2^32
   space : total ≤ Std.Usize.max
   numbers : ∀ x ∈ xs, ∃ id, Numbered t x id ∧ id.val < total
   aliases : ∀ (i j : Nat) x y id, xs[i]? = some x → xs[j]? = some y →
     Numbered t x id → Numbered t y id →
-    symbolAt idx f (firstNonlocal f + i) = symbolAt idx f (firstNonlocal f + j)
+    same (symbolAt idx f (firstNonlocal f + i)) (symbolAt idx f (firstNonlocal f + j))
 
 variable {t : LinkReference.Keys.Table} {xs : List Occurrence} {total idx : Nat} {f : FileInfo}
 
-private theorem reverse_read (spec : FileNumbers t xs idx f total)
+private theorem reverse_read {same : Query → Query → Prop}
+    (spec : FileNumbers t xs idx f total same)
     {ids : List Std.U32} (len : ids.length = xs.length)
     (writes : ∀ (off : Nat) x id, xs[off]? = some x → Numbered t x id → ids[off]? = some id)
     {i : Nat} {id : Std.U32} (hit : ids[i]? = some id) :
@@ -32,8 +35,8 @@ private theorem reverse_read (spec : FileNumbers t xs idx f total)
   subst j
   exact ⟨_,read,num,lt⟩
 
-theorem native_numbering (spec : FileNumbers t xs idx f total)
-    (select : SelectorFn) (j : Job) (l : Layout) (g : Global) (b : ByteArray) :
+theorem native_numbering {select : SelectorFn} {j : Job} {l : Layout}
+    (spec : FileNumbers t xs idx f total (Equivalent select j l)) (g : Global) (b : ByteArray) :
     ∃ ids, xs.mapM (publish t) = ok ids ∧ xs.mapM (lookup t) = ok (ids.map some) ∧
       Numbering (collect select j l g idx b f) ids total := by
   obtain ⟨ids,write,read,len,occ⟩ := published (t := t) (xs := xs) (by
@@ -60,14 +63,15 @@ theorem native_numbering (spec : FileNumbers t xs idx f total)
     have li := (List.getElem?_eq_some_iff.mp a).1
     have lk := (List.getElem?_eq_some_iff.mp b').1
     rw [first]
-    exact same_query select j l g idx b f (by omega) (by omega) (by omega) (by omega)
-      (spec.aliases i k x y id a b' ax by')
+    rw [global_decision select j l g idx b f (n := firstNonlocal f + i) (by omega) (by omega),
+      global_decision select j l g idx b f (n := firstNonlocal f + k) (by omega) (by omega),
+      spec.aliases i k x y id a b' ax by' g]
 
-theorem native_rows (spec : FileNumbers t xs idx f total)
-    (select : SelectorFn) (j : Job) (l : Layout) (g : Global) (b : ByteArray) :
+theorem native_rows {select : SelectorFn} {j : Job} {l : Layout}
+    (spec : FileNumbers t xs idx f total (Equivalent select j l)) (g : Global) (b : ByteArray) :
     ∃ s, SameRows s (collect select j l g idx b f) ∧ s.owners.val.length = total ∧
       xs.mapM (publish t) = ok s.row.val ∧ xs.mapM (lookup t) = ok (s.row.val.map some) := by
-  obtain ⟨ids,write,read,h⟩ := native_numbering spec select j l g b
+  obtain ⟨ids,write,read,h⟩ := native_numbering spec g b
   exact ⟨h.relabel,h.same,h.capacity,by rw [h.row,write],by rw [h.row,read]⟩
 
 end LinkReference.Batch

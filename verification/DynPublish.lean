@@ -8,8 +8,20 @@ One public data export follows the import prefix. -/
 namespace Relr.Dynamic.Publish
 open Select Demand Elf
 
+/-- In GNU mode the native x86-64 scan assigns slots on the first
+live relocation. LLD uses global insertion ranks from the symbol
+tables. Declarations may precede uses in a different order. -/
+def firstUse (c : Options) (os : List Gc.UnitFile) :=
+  let xs := Link.slots c.cmd os
+  os.flatMap fun o => (Link.references xs o).filterMap fun r =>
+    let i := (Flow.Input.relAt o.b r.table r.index).sym
+    o.symbols[i]?.map Gc.Sym.name
+
 def imports (c : Options) (os : List Gc.UnitFile) :=
-  ((names c os).filter (alive os c.cmd.gc)).eraseDups
+  let ns := ((names c os).filter (alive os c.cmd.gc)).eraseDups
+  if c.cmd.lld then ns else
+    let uses := firstUse c os
+    ns.mergeSort (fun x y => uses.idxOf x ≤ uses.idxOf y)
 
 def command (c : Options) (os : List Gc.UnitFile) : Link.Cmd :=
   {c.cmd with imports := imports c os}

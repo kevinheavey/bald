@@ -41,7 +41,7 @@ structure Library where
   provides : List Key
   prior : Regular
   asNeeded : Bool
-  tlsOnly : Bool := false
+  tlsProvider : Bool := false
 
 def Cause (kept : List Library) (d : Library) :=
   d.asNeeded = false ∨ ∃ k ∈ d.prior.requests, k ∈ d.provides ∧
@@ -66,13 +66,15 @@ def tlsKeys (m : Relr.Dynamic.Tls.Module) : List Key :=
 /-- TLS values are module-relative offsets bounded by PT_TLS. -/
 def candidate (prior : Regular) (b : ByteArray) (asNeeded : Bool) :
     Except String Library := do
-  match readLibrary ⟨b,0,none⟩ with
-  | .ok o =>
-    let exports := (offers o).flatMap fun d => provided d.toImport d.hidden
+  match Provider.read ⟨b,0,none⟩ with
+  | .ok lib =>
+    let o := lib.file
+    let exports := (Provider.offersOf o).flatMap fun d => provided d.toImport d.hidden
     return ⟨b,o.dir.soname,exports,prior,asNeeded,false⟩
   | .error e =>
-    let .ok [m] := TlsUse.providers [b] | throw e
-    return ⟨b,m.name,tlsKeys m,prior,asNeeded,true⟩
+    let .ok [lib] := TlsUse.providers [b] | throw e
+    let keys := tlsKeys lib.mod ++ lib.functions.flatMap (provided ·)
+    return ⟨b,lib.mod.name,keys,prior,asNeeded,true⟩
 
 def candidates (order : Order) (inputs : List (Bool × ByteArray)) (fallback : Option Name)
     (abi : List Import) (script : VersionScript := {}) :
@@ -97,17 +99,24 @@ structure Inputs where
 /-- Retained files alone may satisfy a direct import. A discarded file
 can still supply a snapshot for another library's DT_NEEDED edge. -/
 def prepare (order : Order) (inputs : List (Bool × ByteArray)) (runtime : List ByteArray)
-    (fallback : Option Name) (abi : List Import) (script : VersionScript := {}) : Except String Inputs := do
+    (fallback : Option Name) (abi : List Import) (script : VersionScript := {})
+    (live : Option (List Key) := none) : Except String Inputs := do
   let (regular,libs) := inputs.partition fun (_,b) => number b 16 2 == 1
   let objects := regular.map Prod.snd
   if !libs.any Prod.fst then return ⟨objects,libs.map Prod.snd,runtime,none⟩
   let ds ← candidates order inputs fallback abi script
+  -- GNU evaluates as-needed before collection. LLD retains a library
+  -- only for a live request when section collection is enabled.
+  let ds := match order,live with
+    | .lld,some ns => ds.map fun d =>
+      {d with prior.requests := d.prior.requests.filter ns.contains}
+    | _,_ => ds
   let active := selected ds
   let names := active.map Library.soname
   let mut extra := []
   for d in ds do
-    -- A discarded TLS leaf cannot satisfy an ordinary indirect edge.
-    if !d.tlsOnly && !names.contains d.soname && !runtime.contains d.file &&
+    -- A discarded TLS provider cannot satisfy an ordinary indirect edge.
+    if !d.tlsProvider && !names.contains d.soname && !runtime.contains d.file &&
         !extra.any (fun p : Library => p.soname == d.soname) then
       extra := d :: extra
   return ⟨objects,active.map Library.file,runtime ++ extra.reverse.map Library.file,some ds⟩

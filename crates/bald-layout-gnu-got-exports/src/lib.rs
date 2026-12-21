@@ -174,6 +174,7 @@ pub fn drop_unneeded_exports(
             keep
         });
     }
+    drop_unreferenced_hidden_versions(resolution, (dsos, needed, kept.as_ref()), (exports, library_exports), explicit_ver);
     if script.is_some() || !resolution.start_stop_defined.is_empty() || !resolution.original_script_defs.is_empty() {
         let libraries = kept.map_or_else(|| dsos.iter().chain(&needed.libraries).collect(), |kept| kept.libraries());
         bald_layout_dyn_common::export_versions::finish(
@@ -188,6 +189,52 @@ pub fn drop_unneeded_exports(
     {
         localize_dropped_tls(exports, resolution.globals.len(), dynamic_weak, bindings);
     }
+}
+
+/// GNU ld forces a hidden versioned definition (`foo@V`, from `.symver
+/// foo,foo@V`) local in an executable unless a library references it or
+/// defines that same `foo@V` (elflink.c's `_bfd_elf_link_hide_symbol`;
+/// binutils PR 18720): a library that only defines plain `foo` does not
+/// export it, so that library's own calls to `foo` stay its own. Exports
+/// `-E` or a dynamic list asked for come before `library_exports` and stay.
+fn drop_unreferenced_hidden_versions(
+    resolution: &Resolution,
+    (dsos, needed, kept): (
+        &[bald_dynamic::SharedObject],
+        &bald_layout_dyn_common::needed::NeededLibraries<'_>,
+        Option<&bald_layout_dyn_common::needed::Kept<'_, '_>>,
+    ),
+    (exports, library_exports): (&mut Vec<GlobalId>, usize),
+    explicit_ver: &mut FxHashMap<GlobalId, (Vec<u8>, bool)>,
+) {
+    let hidden = |gidx: &GlobalId| {
+        let (_, version) = bald_layout_dyn_common::split_symver(resolution.globals[gidx.index()].name());
+        version.is_some_and(|(version, default)| !default && !version.is_empty())
+    };
+    if !exports.get(library_exports..).is_some_and(|nominated| nominated.iter().any(hidden)) {
+        return;
+    }
+    let libraries = kept.map_or_else(|| dsos.iter().chain(&needed.libraries).collect(), |kept| kept.libraries());
+    let referenced: FxHashSet<&[u8]> = (libraries.iter())
+        .flat_map(|dso| &dso.refs)
+        .filter(|reference| reference.kind != bald_dynamic::DsoRefKind::Needed)
+        .map(|reference| reference.name)
+        .collect();
+    let mut index = 0;
+    exports.retain(|gidx| {
+        index += 1;
+        if index <= library_exports || !hidden(gidx) {
+            return true;
+        }
+        let name = resolution.globals[gidx.index()].name();
+        let keep = referenced.contains(name)
+            || referenced.contains(bald_layout_dyn_common::split_symver(name).0)
+            || libraries.iter().any(|dso| dso.defs.contains_key(name));
+        if !keep {
+            explicit_ver.remove(gidx);
+        }
+        keep
+    });
 }
 
 /// DSO selection can remove an executable TLS export's only nominator.

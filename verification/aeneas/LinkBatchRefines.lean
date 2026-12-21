@@ -19,6 +19,11 @@ whose usize is narrower than the addresses in the input. -/
 def InCore (r : Request) :=
   ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, b.size + 8 ≤ Std.Usize.max
 
+theorem InCore.inMemory {r : Request} (host : InCore r) : InMemory r := by
+  intro ms archive b member
+  have := host ms archive b member
+  omega
+
 def Agrees (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : ByteArray) :=
   ∃ ms, r.members = .ok ms ∧
     ∀ p ∈ j.parts, (p.zeroFill ∧ ZeroStorage l out p) ∨
@@ -27,7 +32,7 @@ def Agrees (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : Byt
         ∃ (size : b.size ≤ Std.Usize.max) (fits : sec.size ≤ Std.Usize.max),
           ∀ g, ∃ dst, (∀ w, run select w j l g p.block.id (sec.flags &&& 4 != 0) idx b f size
               (rowOffsets f sec) (table b sec fits) = ok (some dst)) ∧
-            (∀ t xs total, FileNumbers t xs idx f total → ∃ s : Symbols,
+            (∀ t xs total, FileNumbers t xs idx f total (Equivalent select j l) → ∃ s : Symbols,
               SameRows s (collect select j l g idx b f) ∧ s.owners.val.length = total ∧
               xs.mapM (Keys.publish t) = ok s.row.val ∧ xs.mapM (Keys.lookup t) = ok (s.row.val.map some) ∧
               ∀ w : Writer, runRows (w.load s) l p.block.id (sec.flags &&& 4 != 0) idx b f size
@@ -67,7 +72,7 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
     have length : dst.val.length = p.size := by simpa only [contents,List.length_map,count] using done.1
     refine ⟨dst,result _ ⟨rfl,rfl⟩,?_,length,?_⟩
     · intro t xs total spec
-      obtain ⟨s,same,capacity,ids,byName⟩ := native_rows spec select j l g b
+      obtain ⟨s,same,capacity,ids,byName⟩ := native_rows spec g b
       exact ⟨s,same,capacity,ids,byName,result s same⟩
     rw [len]
     refine Replays.complete (b := b) bytesIn ?_ ?_ done
@@ -90,12 +95,9 @@ theorem resolvesUsing (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
     {keep : Selection.Eliminate}
     (masked : InMemory r → keep (select j.source.input) = ok (unmasked j.source.input)) :
     correct (withMasks mode r keep) j l := by
-  have fits : InMemory r := by
-    intro ms archive b member
-    have := host ms archive b member
-    omega
   intro a live
-  exact resolvesWith ready file small (masked fits) (GlobalValue.assigned mode ready file fits) live
+  exact resolvesWith ready file small (masked host.inMemory)
+    (GlobalValue.assigned mode ready file host.inMemory) live
 
 def resolve (mode : GlobalValue.Mode) (r : Request) : SelectorFn :=
   withMasks mode r (Comdat.surviving r)

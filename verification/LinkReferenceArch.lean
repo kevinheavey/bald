@@ -6,11 +6,12 @@ namespace LinkReference.Arch
 open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 
 private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInfo)
-    (sec : Section) : ResultOf (List Fixup) := do
+    (sec : Section) : ResultOf (List Fixup × List Ref) := do
   let tables := tablesFor f sec
   need (tables.all fun t => t.kind == 4 && t.stride == 24 && t.size % 24 == 0 &&
     t.link == f.table && (sec.kind != 8 || t.size == 0)) "expected RELA on file data"
   let mut rows : List Fixup := []
+  let mut markers := []
   for t in tables do
     let mut hint := false
     for n in [0:t.size/24] do
@@ -18,14 +19,26 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
       if hint then
         hint := false
         continue
-      if skipRow b sec p then continue
       let off := number b p 8
       let code := number b (p+8) 4
+      if arch.marker code then
+        need (off ≤ sec.size) "out-of-section marker"
+        if number b (p+12) 4 != 0 then markers := (← readMarker idx b f p) :: markers
+        continue
       let a := LinkLayout.signed64 (number b (p+16) 8)
       let width ← arch.span code a b (sec.start+off) (sec.size-off)
       need (off + width ≤ sec.size) "out-of-section relocation"
       let ref ← if number b (p+12) 4 == 0 then pure none
         else some <$> readMarker idx b f p
+      -- A late instruction patch may follow another row at its exact
+      -- offset, even with intervening rows. Partial overlaps and an
+      -- ordinary relocation after a patch still fail the checks below.
+      if arch.patch code then
+        if let some prev := rows.find? (·.offset == off) then
+          need (prev.width == width) "instruction patch width mismatch"
+          rows := rows.map fun r => if r.offset == off then
+            {r with more := r.more ++ [⟨code,ref,a⟩]} else r
+          continue
       if let prev :: rest := rows then
         if n > 0 && prev.offset == off && prev.width == width &&
             arch.compose (number b (p-16) 4) code then
@@ -41,8 +54,8 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
         hint := true
       let orig := arch.original code b (sec.start+off) width
       rows := ⟨idx*65536 + sec.index,off,code,ref,a,orig,width,
-        hint || arch.extend code,number b 48 4,[],none⟩ :: rows
-  return rows.reverse
+        hint || arch.extend code,number b 48 4,[],none,none⟩ :: rows
+  return (rows.reverse,markers.reverse)
 
 def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b : ByteArray) :
     ResultOf (UnitFile × List Fixup × List Frame.Record) := do
@@ -55,17 +68,16 @@ def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b
   let mut frames := []
   for sec in f.sections do
     if sec.flags &&& 2 == 0 then continue
-    let rs ← readFixups arch idx b f sec
+    let (rs,markers) ← readFixups arch idx b f sec
     if sec.size == 0 then continue
     let header := number b 40 8 + sec.index*64
     let name ← nameAt b md.strings (number b header 4)
     need (flagsOk .reference b f sec && (sec.kind == 1 || sec.kind == 8))
       "unsupported allocated section"
     if isUnwind name then
-      frames := (← Frame.read arch.machine md.object b f sec rs) :: frames
+      frames := (← Frame.read arch.machine md.object b f sec rs markers) :: frames
       continue
     let id := idx * 65536 + sec.index
-    let markers ← readMarkers .reference idx b f sec
     let literals := if sec.kind == 8 then [] else
       ((List.range sec.size).filter fun i =>
         !rs.any (fun r => decide (r.offset ≤ i ∧ i < r.offset + r.width))).map (literal b sec id)
@@ -103,7 +115,8 @@ structure InputPlan where
   rows : List Fixup
   frames : List Frame.Record
 
-def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkOptions) :
+def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkOptions)
+    (trial : Bool := false) :
     ResultOf InputPlan := do
   let rules := Packing.ScriptLayout.rules opt
   let inputs ← objects.indexed.mapM fun (idx,b) => readObject arch rules idx b
@@ -111,6 +124,7 @@ def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkO
   let j ← Got.initial gc opt i parts abs
   let rows := (inputs.flatMap (·.2.1)).filter fun r => j.parts.any (·.block.id == r.owner)
   let (j,live,frames) ← Frame.reserve arch.machine j (inputs.flatMap (·.2.2)) rows
+  let live ← arch.selectRows j live trial
   let uses ← (live.filter fun r => arch.got r.code).mapM fun r => do
     need (r.addend == 0 || arch.gotAddend r.code) "unexpected GOT addend"
     r.gotKey

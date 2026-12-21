@@ -35,8 +35,8 @@ pub(super) fn offsets(
         if outputs[i].flags & SHF_ALLOC == 0 {
             continue;
         }
-        let owner = membership.owners[i];
-        let first = owner.and_then(|g| membership.members[g].first().copied());
+        let members = membership.owners[i].map_or(&[][..], |g| membership.members[g].as_slice());
+        let first = members.first().copied();
         let pos = if outputs[i].is_nobits() && first != Some(i) && tls_first != Some(i) {
             // Only the first section of a LOAD/TLS needs an aligned offset.
             // Later NOBITS sections consume no file padding, even when their
@@ -44,7 +44,10 @@ pub(super) fn offsets(
             off
         } else if let Some(first) = first {
             if first == i {
-                congruent(off, outputs[i].addr, policy.page.max(outputs[i].align))
+                // The header advertises the largest alignment in the LOAD.
+                // All later members share this first member's translation.
+                let align = members.iter().fold(policy.page, |a, &member| a.max(outputs[member].align));
+                congruent(off, outputs[i].addr, align)
             } else {
                 // By load address, as GNU ld places a segment's sections:
                 // LLD went by address, so sections sharing one (OVERLAY

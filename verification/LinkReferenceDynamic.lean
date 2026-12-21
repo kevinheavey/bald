@@ -28,7 +28,7 @@ def relrChunk (j : Job) (m : Map) : List Chunk :=
   if ws.isEmpty then [] else [⟨".relr.dyn",19,2,8,8,"",0,words 8 ws⟩]
 
 def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
-  let rels := j.pointers.map (fun r => Rela.mk r.source r.offset 1 r.sym r.addend) ++ extra
+  let rels := j.dynamicRows m extra
   let names := j.exports.map (·.name)
   let strings := (j.soname :: j.needed ++ j.runpath.toList ++
     j.versions.names ++ j.imports.map Import.name ++ names).eraseDups
@@ -70,7 +70,10 @@ def planBy (extra : Map → List Rela) (j : Job) : Layout :=
   let prior := step []
   let positioned := if j.output.packRelative then step prior.spots else prior
   let l := step positioned.spots
-  { l with entry := (j.startup.map fun (x : Name × Nat) => addr l.spots ".text" + x.2).getD 0 }
+  let gnu := !j.resolvers.slots.isEmpty || j.exports.any (·.kind == 10)
+  {l with
+    osabi := if gnu then 3 else 0,
+    entry := (j.startup.map fun (x : Name × Nat) => addr l.spots ".text" + x.2).getD 0 }
 
 def planWith (extra : List Rela) (j : Job) := planBy (fun _ => extra) j
 
@@ -85,9 +88,10 @@ def checkPath (path : Option Name) :=
 def prepareMany (soname : Name) (version interp : Option Name) (objects libs : List ByteArray)
     (runtime : List ByteArray := []) (now : Bool := false)
     (runpath : Option Name := none) (script : VersionScript := {})
-    (binding : LocalBinding := .ordinary) (output : OutputOptions := {}) : Except String Job := do
+    (binding : LocalBinding := .ordinary) (output : OutputOptions := {})
+    (allowHost : Bool := false) : Except String Job := do
   checkPath runpath
-  let x ← Batch.inputs soname version interp objects libs runtime {} script binding
+  let x ← Batch.inputs soname version interp objects libs runtime {allowHost} script binding
   let j := {x.job with now,runpath,output}
   FrameIndex.attach plan j (x.files.flatMap Batch.ObjectFile.frames) x.bases
 
@@ -181,6 +185,7 @@ structure Certificate (j : Job) (b : ByteArray) where
   frames : Frames.check j.ranges b true
   installed : j.fixups.Installed (plan j).spots b group.main
   fields : LocalFields j (plan j).spots b group.main
+  definitions : ∀ e ∈ j.exports, ∀ v ∈ e.version.toList, v.provider = none
 
 def Certificate.obj {j b} (c : Certificate j b) := c.group.main
 
@@ -196,7 +201,9 @@ def audit (j : Job) (b : ByteArray) : Except String (Certificate j b) := do
             if frames : Frames.check j.ranges b true then
               if fix : j.fixups.Installed (plan j).spots b o then
                 if fields : LocalFields j (plan j).spots b o then
-                  return ⟨g,pub,spans,ok,prot.down,calls,eager,frames,fix,fields⟩
+                  if defs : ∀ e ∈ j.exports, ∀ v ∈ e.version.toList, v.provider = none then
+                    return ⟨g,pub,spans,ok,prot.down,calls,eager,frames,fix,fields,defs⟩
+                  throw "unexpected copy version"
                 throw "invalid local displacement"
               throw "invalid GOT operand or dynamic pointer"
             throw "invalid unwind index"
@@ -210,5 +217,12 @@ def link (j : Job) : Except String ByteArray := do
   let some b := (plan j).build | throw "invalid dynamic layout"
   let _ ← audit j b
   return b
+
+open Relr.Dynamic in
+theorem rootInScope {src libs} (g : Lazy.Group src libs policy []) : g.main ∈ g.objects := by
+  have h := (discover_sound g.discovery).rootFirst
+  refine List.mem_flatMap.mpr ⟨g.main.node.soname,?_,?_⟩
+  · exact List.mem_of_mem_head? h
+  · exact List.mem_filter.mpr ⟨List.mem_cons_self,by simp⟩
 
 end LinkReference.Dynamic

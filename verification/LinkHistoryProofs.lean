@@ -44,8 +44,6 @@ private def moved := patch input 7 [⟨4,[7]⟩,⟨2,[1,2]⟩]
 
 end LinkDelta
 
-/-! Check the command-based comparison separately from LinkReferenceRows,
-which uses Record for an input relocation. -/
 run_cmd do
   for name in [``LinkDelta.patch_exact, ``LinkDelta.patch_null, ``LinkDelta.cells_exact,
       ``LinkDelta.Static.published, ``LinkDelta.Static.edits, ``LinkDelta.history, ``LinkDelta.append,

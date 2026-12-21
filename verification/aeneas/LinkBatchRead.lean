@@ -1,4 +1,5 @@
 import LinkReferenceMarkers
+import LinkReferenceAnonymous
 import LinkTargetApplied
 import LinkTargetZero
 
@@ -75,8 +76,8 @@ private theorem rawFields {b f sec pos} (size : b.size ≤ Std.Usize.max)
   change bald_elf_replace_elf.Rela.impl.read (object b size) off = ok (some r) at run
   exact ⟨r,run,sym,ty,offset,add⟩
 
-/-- Include slot zero even when there are no named symbols. -/
-def count (f : FileInfo) := min Std.Usize.max (max 1 f.symbols.size)
+/-- Count physical rows. Only a present symbol table has a null slot. -/
+def count (f : FileInfo) := min Std.Usize.max f.symbols.size
 
 def symbolAt (idx : Nat) (f : FileInfo) (n : Nat) : Option Nat × Bool :=
   if n = 0 then (none,false) else
@@ -92,7 +93,7 @@ def Action.indexed (x : Action) (idx : Nat) (f : FileInfo) :=
 
 theorem decoded {idx b f sec id pos a} (size : b.size ≤ Std.Usize.max)
     (file : readInfoAs 8 1 b = .ok f) (valid : Rela b f sec pos)
-    (entry : Record idx b f id pos a) :
+    (nonempty : 0 < f.symbols.size) (entry : Record idx b f id pos a) :
     ∃ x, decode idx b f size pos = ok (some (.inr x)) ∧ x.denotes a ∧ x.indexed idx f := by
   have fits : pos ≤ Std.Usize.max := by have room := valid.1; omega
   obtain ⟨r,run,sym,ty,offset,add⟩ := rawFields size valid fits
@@ -126,7 +127,7 @@ theorem decoded {idx b f sec id pos a} (size : b.size ≤ Std.Usize.max)
       obtain ⟨valid,_⟩ := Array.getElem?_eq_some_iff.mp slot
       have small : f.symbols.size ≤ Std.Usize.max := by omega
       rw [eq,count]
-      exact Nat.lt_min.mpr ⟨Nat.lt_of_lt_of_le valid small, Nat.lt_of_lt_of_le valid (Nat.le_max_right ..)⟩
+      exact Nat.lt_min.mpr ⟨Nat.lt_of_lt_of_le valid small, valid⟩
     · simp [symbolAt,eq,nonzero,slot,markerRef,nm,w]
 
 theorem noop_read {idx b f sec pos} (size : b.size ≤ Std.Usize.max)

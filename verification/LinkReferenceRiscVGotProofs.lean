@@ -35,8 +35,9 @@ theorem matched {j rs r hi} (ok : pair j rs r = some hi) :
       by rw [off,place.1.2],kind,hint,addend,inst,c.1.1,c.1.2,c.2⟩
   cases low
 
-private theorem converted {j rs use k result r} (ok : direct j rs use = .ok (k,result))
-    (row : r ∈ rs) (kind : r.code = 18 ∨ r.code = 19) : r ∈ result := by
+/-- Choosing direct address loads leaves every unrelated row intact. -/
+theorem retained {j rs use k result r} (ok : direct j rs use = .ok (k,result))
+    (row : r ∈ rs) (kind : r.code ≠ 20 ∧ r.code ≠ 24) : r ∈ result := by
   unfold direct at ok
   split at ok
   · cases ok
@@ -47,7 +48,7 @@ private theorem converted {j rs use k result r} (ok : direct j rs use = .ok (k,r
   unfold rows
   split
   · apply List.mem_map.mpr
-    exact ⟨r,row,by rcases kind with h|h <;> simp [convert,h]⟩
+    exact ⟨r,row,by simp [convert,kind]⟩
   exact row
 
 /-- Either use the original plan, or recompute the GOT and all
@@ -93,7 +94,7 @@ theorem call_image {flags relax gp initial rs out b r}
   have mem : r ∈ result := by
     rcases plan with ⟨_,rfl⟩ | ⟨_,_,chosen⟩
     · exact row
-    exact converted chosen row kind
+    exact retained chosen row (by omega)
   obtain ⟨last,edits,placed,proof⟩ := RiscV.call_image done file mem kind
   exact ⟨k,result,last,edits,placed,plan,proof⟩
 

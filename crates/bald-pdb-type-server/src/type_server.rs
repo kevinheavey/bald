@@ -145,6 +145,9 @@ impl Records {
         // The header gives the count: size the table exactly, with no
         // intermediate list of record slices for millions of records.
         let count = (end - first) as usize;
+        // Every record is at least 4 bytes, so a larger count is corrupt and
+        // must not size the table.
+        ensure!(count <= size / 4, "TPI/IPI record count mismatch");
         let mut ranges = Vec::with_capacity(count);
         let mut at = header;
         for record in record_iter(&stream[header..header + size]) {
@@ -440,4 +443,16 @@ pub fn named_stream(info: &[u8], name: &[u8]) -> Result<Option<usize>> {
         at += 8;
     }
     Ok(None)
+}
+
+/// A TPI/IPI header's index range cannot size the record table beyond what
+/// its records could hold.
+#[test]
+fn an_oversized_type_index_range_is_refused_before_allocating() {
+    let mut stream = vec![0; 56];
+    for (at, value) in [(0, 20040203), (4, 56), (8, FIRST), (12, u32::MAX)] {
+        stream[at..at + 4].copy_from_slice(&u32::to_le_bytes(value));
+    }
+    let error = Records::new(stream).err().unwrap();
+    assert!(error.to_string().contains("record count mismatch"), "{error}");
 }

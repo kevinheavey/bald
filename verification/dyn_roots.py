@@ -4,7 +4,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from dyn_gc_comdat import capture, observer
+from dyn_gc import build as build_gc
+from dyn_gc_comdat import capture
 from lean_replay import lean_command
 
 
@@ -29,12 +30,7 @@ def build(root):
             return capture(crate, source) + "\nimpl Live {\n" + raw + "\n}\n"
         return capture(crate, source)
 
-    saved = observer.OBSERVED
-    try:
-        observer.OBSERVED = {"bald-gc-mark", "bald-gc-state"}
-        return observer.build(root, record)
-    finally:
-        observer.OBSERVED = saved
+    return build_gc(root, record)
 
 
 def body(section, sym, data, flags="aw", directive=".globl", visibility=""):
