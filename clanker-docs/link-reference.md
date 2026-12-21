@@ -851,11 +851,12 @@ placements from the entry and relocation graph alone.
    a separate anonymous target.
 
    [The file view](../verification/aeneas/LinkLocalTable.lean) places
-   the current object at index zero. It gives each input section its own
-   output section at the reference address with a zero offset. The
+   the current object at index zero. On a fresh reference layout the
+   local lookup and both global modes share the packed output section
+   numbers and contribution offsets. On a different audited layout each
+   input section gets a private entry at its observed address. The
    [physical lookup](../verification/aeneas/LinkLocalPhysical.lean)
-   also works for arbitrary file numbers and nonzero placement offsets
-   when their sum with the output address gives the same base.
+   also works for arbitrary file numbers and placement offsets.
    These are static ELF64 lookups without relaxation deletions, IFUNC
    dispatch, merge maps or frame-label remapping. The proof covers the
    planner function, including its call into `section_sym_value` for
@@ -894,13 +895,6 @@ placements from the entry and relocation graph alone.
    [invariant](../verification/LinkReferenceReplay.lean) tracks every
    touched and untouched byte, including prefixes, gaps and suffixes.
 
-The proof uses the reference's extraction, normalized COMMON allocations
-and layout. Lean supplies the resolution context and drives the relocation
-loop. Construction of the native file-to-global maps and the parallel
-assignment of the resolution values remain outside the proof. The catalog
-can contain at most 2^64 entries and each file length plus eight must fit
-in the host's `usize`.
-
 The [eager-symbols fixture](../verification/link_reference_slots.py)
 uses two different ELF indices for one name, a local section reference,
 a weak miss and an absolute zero with a nonzero size. It runs the Lean,
@@ -912,6 +906,42 @@ symbol value and flags and calls the translated x86-64 dispatcher for
 each ordinary relocation. The repair run passes the selected target to
 the translated replacement writer, including cases where the production
 replacement resolver would decline the operation.
+
+### Offsets inside packed output sections
+
+Both serial inputs and parallel chunks use
+[place](../crates/bald-layout-bin-core/src/lib.rs) to align the current
+section size and advance it. [The arithmetic proof](../verification/aeneas/LinkNativeAlign.lean)
+covers every representable power-of-two alignment. It distinguishes
+overflow during alignment from overflow when adding the size. The
+reference rounds absolute addresses. Rust rounds offsets from the
+section base. The two agree because every input alignment divides the
+alignment of the output section.
+
+[The replay](../verification/aeneas/LinkNativeGroup.lean) starts each
+output section at offset zero. It applies the translated step to each
+contribution, including zero-fill inputs and the reference's script
+padding between inputs. [The table proof](../verification/aeneas/LinkNativeMap.lean)
+recovers the reference section number and offset for every selected
+input. [The placement entry](../verification/aeneas/LinkNativeSections.lean)
+encodes the number through Rust's `From<OutputSectionId>`, proves it
+cannot equal a sentinel, and decodes it in the two readers. A private
+entry remains available for inputs absent from the plan. The proof
+excludes this fallback for every selected contribution on the reference
+layout.
+
+The [packed-symbols fixture](../verification/link_reference_slots.py)
+puts three inputs in `.data` and two in `.bss`. Its middle contribution
+contains pointers to a local, a global in the next input and a zero-fill
+symbol. All three addresses are checked in Lean, GNU ld and Bald images.
+
+The replay uses the reference's extraction, normalized COMMON allocations,
+group membership, input order, sizes, padding and output bases. It does
+not verify parallel chunk formation, script evaluation, incremental
+reservations, construction of the native file-to-global maps or parallel
+assignment of the resolution values. The catalog can contain at most
+2^64 entries and each file length plus eight must fit in the host's
+`usize`.
 
 ### Reading and resolving a replacement target
 

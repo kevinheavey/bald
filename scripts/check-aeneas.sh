@@ -398,6 +398,19 @@ slot_assignment() {
     cp "$src"/GlobalSlot/{TypesExternal,FunsExternal}.lean GlobalSlot/
 }
 
+contribution_placement() {
+    # Serial inputs and parallel chunks share the same checked cursor step.
+    frontend --start-from crate::place --include bald_arithmetic::Pow2Alignment \
+        --include 'bald_arithmetic::_::checked_align_up' --include 'bald_arithmetic::_::align_down' \
+        --dest-file "$PWD/contribution.llbc" -- --locked --lib --no-default-features -p bald-layout-bin-core
+    extract contribution -impl-namespace -checks -namespace Contribution
+    # Encode the packed output number with the production From trait.
+    frontend --start-from '{impl core::convert::From for crate::PlacementTarget}::from' \
+        --include bald_layout_merge_types::OutputSectionId --include 'bald_layout_merge_types::_::get' \
+        --dest-file "$PWD/output_index.llbc" -- --locked --lib --no-default-features -p bald-layout-placement
+    extract output_index -impl-namespace -checks -namespace OutputIndex
+}
+
 # The planner computes a local value on demand. The absolute case
 # enters section_sym_value and returns before touching deletion maps.
 local_assignment() {
@@ -479,12 +492,15 @@ target_check() (
     cd "$out/fresh"
     export LEAN_PATH="$PWD:$out:$out/reference:$libs"
     slot_assignment
+    contribution_placement
     local_assignment
     global_assignment
-    cp "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkBatch*.lean .
+    cp "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
+        "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkBatch*.lean .
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
+        Contribution OutputIndex LinkNativeAlign LinkNativeGroup LinkNativeMap LinkNativeSections
         LinkLocalLookup LinkLocalAbsolute LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
         LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotInput
@@ -688,10 +704,17 @@ scan_locations() {
     audit_modules Relr.Dynamic.Scan.Extracted push prefixSites diagnostic
 }
 
-placement() {
+placement_alignment() {
     translate layout_script_output layout-script-output --start-from crate::congruent
     translate layout_user_placement layout-user-placement --start-from crate::next_segment_start \
         --start-from crate::pads_between --include bald_arithmetic --include bald_elf_types
+    cp "$v"/{DynPlaceMir,DynPlace}.lean "$src"/{DynPlaceMath,DynPlaceRefines}.lean .
+    local modules=(LayoutScriptOutput LayoutUserPlacement DynPlaceMir DynPlace DynPlaceMath DynPlaceRefines)
+    audit_modules Relr.Dynamic.Place.Extracted congruentValue segment alignChecked
+}
+
+placement() {
+    placement_alignment
     frontend --start-from crate::eval --start-from crate::align_n --start-from crate::alignment \
         --no-code-duplication --dest-file "$out/script_operators.llbc" \
         -- --locked --lib --no-default-features -p bald-script-operators
@@ -699,11 +722,8 @@ placement() {
     cp "$src"/ScriptOperators/{TypesExternal,FunsExternal}.lean ScriptOperators/
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -strict-joins -split-files -dest ScriptOperators script_operators.llbc
-    cp "$v"/{DynPlaceMir,DynPlace,DynPlaceScriptMir}.lean \
-        "$src"/{DynOperators,DynPlaceMath,DynPlaceRefines}.lean .
-    local modules=(LayoutScriptOutput LayoutUserPlacement DynPlaceMir DynPlace DynPlaceMath DynPlaceRefines)
-    audit_modules Relr.Dynamic.Place.Extracted congruentValue segment alignChecked
-    modules=(ScriptOperators/{TypesExternal,Types,FunsExternal,Funs} DynPlaceScriptMir DynOperators)
+    cp "$v/DynPlaceScriptMir.lean" "$src/DynOperators.lean" .
+    local modules=(ScriptOperators/{TypesExternal,Types,FunsExternal,Funs} DynPlaceScriptMir DynOperators)
     audit_modules Relr.Dynamic.Place.Script.Extracted binary align legal
 }
 
@@ -1202,7 +1222,7 @@ fi
 
 if [[ ${2-} == --reference ]]; then
     octets
-    run_wave repair binding reference_model target_readers target_lookup target_relocations
+    run_wave repair binding reference_model target_readers target_lookup target_relocations placement_alignment
     reference_check
     exit 0
 fi

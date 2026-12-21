@@ -1,8 +1,9 @@
 """Exercise the eager file-symbol arrays on a fresh static link."""
 
 from pathlib import Path
+import struct
 
-from link_reference_tools import assemble, require
+from link_reference_tools import assemble, at, require, run, symbols
 
 
 def eager_symbols():
@@ -58,3 +59,70 @@ def eager_symbols():
         .set slot_low, 0x7effffff
     """)
     return "eager-symbols", 2 * (3 + 19) + 11 + 7 + 11 + 1, [caller, provider], []
+
+
+def packed_symbols():
+    # Each of the three objects contributes to .data. Read a local via
+    # STT_SECTION, two globals from a later object and both ends of .bss.
+    start = assemble("pack-start", """
+        .global _start
+        _start:
+            movzbl pack_head(%rip), %edi
+            add pack_first_zero(%rip), %edi
+            lea pack_middle(%rip), %rcx
+            mov 0(%rcx), %rax
+            add (%rax), %edi
+            mov 8(%rcx), %rax
+            add (%rax), %edi
+            mov 16(%rcx), %rax
+            add (%rax), %edi
+            mov $60, %eax
+            syscall
+        .data
+        .global pack_head
+        pack_head: .byte 3, 5, 7
+        .bss
+        .global pack_first_zero
+        pack_first_zero: .zero 5
+    """)
+    pointers = assemble("pack-pointers", """
+        .data
+        .p2align 6
+        .byte 0x31, 0x32
+        .global pack_middle
+        pack_middle: .quad .Lword, pack_tail, pack_hole
+        .Lword: .long 11
+    """)
+    tail = assemble("pack-tail", """
+        .data
+        .p2align 4
+        .byte 0x70
+        .global pack_tail
+        pack_tail: .long 17
+        .bss
+        .p2align 5
+        .global pack_hole
+        pack_hole: .zero 8
+    """)
+    return "packed-symbols", 3 + 11 + 17, [start, pointers, tail], []
+
+
+def check_packed_symbols(ref, path, inputs):
+    table = symbols(path)
+    head, middle, tail, first, hole = (
+        table[name][0] for name in ("pack_head", "pack_middle", "pack_tail", "pack_first_zero", "pack_hole")
+    )
+    data = Path(path).read_bytes()
+    require(head % 64 == first % 32 == 0 and (middle - head, tail - head, hole - first) == (66, 97, 32),
+            (path, "misaligned packed symbols", head, middle, tail, first, hole))
+    require(struct.unpack_from("<QQQ", data, at(data, middle)) == (middle + 24, tail, hole),
+            (path, "wrong local, global or BSS address"))
+    # Omit only the input contribution offset. All three wrong values
+    # still point inside the correct output sections.
+    for i, value in enumerate((head + 26, head + 1, first)):
+        damaged = bytearray(data)
+        struct.pack_into("<Q", damaged, at(data, middle) + 8 * i, value)
+        broken = Path("bad-packed")
+        broken.write_bytes(damaged)
+        run(ref, "--audit", broken, *inputs, failure="observed bytes")
+    return 3

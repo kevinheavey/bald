@@ -19,7 +19,7 @@ structure Symbols where
 private def choose (select : SelectorFn) (j : Job) (l : Layout) (g : Global)
     (idx : Nat) (b : ByteArray) (f : FileInfo) (n : Nat) : Option Destination :=
   if n ≠ 0 ∧ n < firstNonlocal f then
-    match (LocalValue.find l idx b f n).match with
+    match (LocalValue.find j l idx b f n).match with
     | .ok t => some t
     | _ => none
   else

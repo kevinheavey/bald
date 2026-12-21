@@ -13,12 +13,12 @@ set_option maxHeartbeats 6000000
 private def destination (address size : Std.U64) : Destination :=
   ⟨address,size,false,none,none,false,false,false,false,none⟩
 
-def find (l : Layout) (idx : Nat) (b : ByteArray) (f : FileInfo) (i : Nat) :
+def find (j : Job) (l : Layout) (idx : Nat) (b : ByteArray) (f : FileInfo) (i : Nat) :
     Result Destination := do
   let obj := source b f
   let n : Std.Usize := scalar i
   let s ← Slice.index_usize obj.symbols n
-  let v ← Locals.value (layoutFor l idx f) 0#usize obj n
+  let v ← Locals.value (layoutFor (Native.mapFor j l) l idx f) 0#usize obj n
   ok (destination v s.st_size)
 
 variable {r : Request} {j : Job} {out b : ByteArray} {ms : List ByteArray}
@@ -31,11 +31,11 @@ theorem found (ready : prepare r = .ok j) (image : Implements j l out)
     (slot : f.symbols[n.val]? = some sym) (loc : sym.binding = 0)
     (live : a ∈ sites j.source (oracle j.source.input))
     (named : a.key = some (localKey idx n.val)) (weak : a.weakUndef = weakZero sym) :
-    ∃ t, find l idx b f n.val = ok t ∧
+    ∃ t, find j l idx b f n.val = ok t ∧
       Addressed t a.kind (place l (oracle j.source.input) a).target := by
   obtain ⟨_,win,assigned⟩ := local_address ready image archive member read slot loc live named weak
   let d := fromSymbol idx n.val sym
-  let ctx := layoutFor l idx f
+  let ctx := layoutFor (Native.mapFor j l) l idx f
   let obj := source b f
   let i : Std.Usize := scalar n.val
   have ix : i.val = n.val := by
@@ -52,7 +52,8 @@ theorem found (ready : prepare r = .ok j) (image : Implements j l out)
       rw [eq]
       exact absoluteRead same row rfl abs (by decide) (by rw [ix]; exact Nat.le_of_lt_succ n.hmax)
     · change (atId l (idx*65536+sym.sect)).address + sym.value + sym.size < _ at range
-      exact ordinary same row rfl nz (Nat.lt_trans inside rows.2.1) (placed inside rows.2.1 (by omega))
+      exact ordinary same row rfl nz (Nat.lt_trans inside rows.2.1)
+        (placed (Native.valid ready image) inside rows.2.1 (by omega))
         (Nat.lt_of_le_of_lt (Nat.le_add_right ..) range)
   obtain ⟨v,run,addr⟩ := result
   have lookup : Slice.index_usize obj.symbols i = ok (symbol s) := by simp [Slice.index_usize,row]

@@ -8,7 +8,7 @@ import struct
 import subprocess
 import tempfile
 
-from link_reference_slots import eager_symbols
+from link_reference_slots import check_packed_symbols, eager_symbols, packed_symbols
 from link_reference_static import check_static
 from link_reference_boundaries import check_boundaries
 from link_reference_sharing import check_sharing
@@ -303,7 +303,7 @@ def stripped_checks(ref, case, path, inputs, expected):
     # The chain traverses PC32, absolute, signed, PC64 and PLT32 fields
     # before reaching BSS. The COMMON case also checks both SIZE widths.
     if case not in {"chain", "zero-fill", "common-aligned", "unaligned", "eager-symbols",
-                    "state", "collect", "rescan", "boot-archive"}:
+                    "packed-symbols", "state", "collect", "rescan", "boot-archive"}:
         return 0
     out = Path("stripped")
     run("strip", "--strip-all", "-o", out, path)
@@ -1036,6 +1036,7 @@ def check(ref, producers):
     }
     cases = [
         eager_symbols(),
+        packed_symbols(),
         ("lazy-before-object", 42, [start, "lib.a", spare], []),
         ("lazy-before-whole", 17, [start, "single.a", *whole], []),
         ("multiple-groups", 29, [start, *left, *right, *left], []),
@@ -1163,6 +1164,8 @@ def check(ref, producers):
             require(("mandatory_extra" in table) == (case not in {"whole-gc", "whole-empty"}),
                     (case, "unexpected whole archive retention"))
         check_markers(case, table)
+        if case == "packed-symbols":
+            rejected += check_packed_symbols(ref, path, inputs)
         if case == "markers":
             run(ref, "--check", path, start, unmarked)
             run(ref, "-o", "without-markers", start, unmarked)
@@ -1438,6 +1441,8 @@ def check(ref, producers):
             execute(alt, code)
             run(ref, "--audit", alt, *inputs)
             check_markers(case, symbols(alt))
+            if case == "packed-symbols":
+                rejected += check_packed_symbols(ref, alt, inputs)
             rejected += stripped_checks(ref, case, alt, inputs, code)
             if case.startswith("common-"):
                 check_common(alt, case)

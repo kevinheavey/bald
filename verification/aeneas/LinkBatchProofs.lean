@@ -6,6 +6,9 @@ open LinkReference.Batch LinkReference.GlobalValue
 run_cmd do
   for thm in [``LinkReference.Binding.row_values, ``decoded, ``noop_read, ``marker_read, ``repair_none,
       ``noop_ok, ``lookupAt_numberOf,
+      ``Contribution.place, ``LinkReference.Native.place_checked, ``LinkReference.Native.advance_ok,
+      ``LinkReference.Native.section_ok, ``LinkReference.Native.built,
+      ``LinkReference.Native.valid, ``LinkReference.Native.selected, ``LinkReference.Native.encode_ok,
       ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
       ``actual, ``resolvesWith, ``resolves,
       ``recovered, ``fixed, ``unmoved, ``general, ``sectionValue_ok, ``fast,
