@@ -9,6 +9,20 @@ open Relr.Elf Relr.Elf.Objects
 def cStartup : Batch.Startup :=
   { name := "main", space := (stub 0).length, fixed := [start], functions, tls := true }
 
+def withStub (loader : Name) (x : Batch.Input) (now : Bool)
+    (runpath : Option Name) (output : OutputOptions) : Except String (Job × Nat) := do
+  need (x.files.all fun f => (Batch.globals f).all fun s =>
+    s.name != ascii "_start" && s.name != start.name) "reserved startup definition"
+  let some (_,offset) := x.job.startup | throw "missing startup"
+  need (x.job.exports.head?.any (fun e => e.kind == 2 && e.name == ascii "main" &&
+    e.value == offset) && offset ≥ cStartup.space) "invalid main function"
+  let pieces := x.job.pieces.map fun p =>
+    if p.label == ".text" then {p with content := stub offset ++ p.content.drop cStartup.space}
+    else p
+  return ({x.job with
+            pieces, now, runpath, output, startup := some (loader,0),
+            calls := call :: x.job.calls},offset)
+
 def ordinary (loader : Name) (objects libs runtime : List ByteArray)
     (now : Bool) (runpath : Option Name) (output : OutputOptions := {})
     (rust : Option RustStd.Library := none) : Except String Image := do
@@ -20,18 +34,9 @@ def ordinary (loader : Name) (objects libs runtime : List ByteArray)
     | none => if exceptions.isNone && classes.isEmpty then cStartup else
         {cStartup with functions := functions ++ Cxx.imports, addresses := Cxx.types}
   let x ← Batch.assemble (ascii "<main>") none (some loader) files libs runtime boot
-  need (x.files.all fun f => (Batch.globals f).all fun s =>
-    s.name != ascii "_start" && s.name != start.name) "reserved startup definition"
-  let some (_,offset) := x.job.startup | throw "missing startup"
-  need (x.job.exports.head?.any (fun e => e.kind == 2 && e.name == ascii "main" &&
-    e.value == offset) && offset ≥ cStartup.space) "invalid main function"
-  let pieces := x.job.pieces.map fun p =>
-    if p.label == ".text" then {p with content := stub offset ++ p.content.drop cStartup.space}
-    else p
+  let (base,offset) ← withStub loader x now runpath output
   let external := (x.job.imports.map Import.provider).filter (system rust)
-  let j := {x.job with
-    pieces, now, runpath, output, startup := some (loader,0),
-    calls := call :: x.job.calls, needed := external.eraseDups ++ x.job.needed}
+  let j := {base with needed := external.eraseDups ++ x.job.needed}
   let j ← match exceptions with
     | some e => Exceptions.attach plan e (← Exceptions.order j e) x.bases
     | none => FrameIndex.attach plan j (x.files.flatMap Batch.ObjectFile.frames) x.bases

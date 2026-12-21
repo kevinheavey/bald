@@ -28,15 +28,22 @@ instance (j k i) : Decidable (Slot j k i) := by
   unfold Slot
   infer_instance
 
-def Published (j : Job) (m : Map) (o : Relr.Dynamic.Dso) :=
-  o.dir.ts.lookup 12 = none ∧ o.dir.ts.lookup 13 = none ∧
+def PublishedAt (j : Job) (m : Map) (d : Relr.Dynamic.DynDir) (size : Nat) :=
+  d.ts.lookup 12 = none ∧ d.ts.lookup 13 = none ∧
   ∀ t ∈ directory,
     let p := find j t.1
     let a := addr m (label t.1)
-    o.dir.ts.lookup t.2.1 = p.map (fun _ => a) ∧ o.dir.ts.lookup t.2.2 = p.map (·.sec.size) ∧
+    d.ts.lookup t.2.1 = p.map (fun _ => a) ∧ d.ts.lookup t.2.2 = p.map (·.sec.size) ∧
     ∀ x ∈ p.toList, x.sec.kind = t.1.kind ∧ x.sec.size % 8 = 0 ∧
-      Relr.Mapping.mapRange o.dir.ss o.src.bytes.size a x.sec.size = some a ∧
+      Relr.Mapping.mapRange d.ss size a x.sec.size = some a ∧
       ∀ i ∈ List.range (x.sec.size/8), Slot j t.1 i
+
+instance (j m d size) : Decidable (PublishedAt j m d size) := by
+  unfold PublishedAt
+  infer_instance
+
+def Published (j : Job) (m : Map) (o : Relr.Dynamic.Dso) :=
+  PublishedAt j m o.dir o.src.bytes.size
 
 instance (j m o) : Decidable (Published j m o) := by
   unfold Published

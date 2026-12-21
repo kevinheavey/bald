@@ -353,3 +353,37 @@ main and a pthread. GCC and Clang generate initial-exec and local-exec
 accesses. An assembly case checks both immediate widths, signed addends
 and the exact displacement to the offset slot. GNU ld and Bald run the
 same objects. Input and output mutations exercise both readers.
+
+## TLS imports at process startup
+
+A [glibc PIE](../verification/LinkReferenceDynamicTlsStartup.lean) can
+combine definitions in the executable with strong TLS imports from direct
+[leaf providers](#dynamic-providers). Use the same linker options and
+[access models](#dynamic-consumers) as for a shared consumer. The PIE
+may omit its own TLS entirely. The interpreter supplies the module IDs
+and offsets for imports. Regular definitions keep their link-time offsets.
+
+```sh
+echo '__thread int shared = 37;' | gcc -O2 -fPIC -x c -c -o shared.o -
+echo 'extern __thread int shared; int main(void) { return shared+5; }' |
+    gcc -O2 -fPIC -x c -c -o read-main.o -
+"$ref" -o state.so -shared -soname state.so shared.o
+"$ref" -o read-main -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc read-main.o state.so
+./read-main || test "$?" = 42
+python3 verification/link_libc_tls_imports.py "$ref" --bald target/debug/bald-elf
+```
+
+This C profile accepts libc calls, direct TLS dependencies and the loader's
+GD helper. The [proofs](../verification/LinkReferenceDynamicTlsStartupProofs.lean)
+connect the physical entry to main and the versioned libc call. They also
+check that any relocation schedule matching the decoded locations and
+widths, including two-word descriptors, leaves the executable's local-exec
+and initial-exec offsets intact throughout any modeled PLT call history.
+
+[The replay](../verification/link_libc_tls_imports.py) uses both GCC
+and Clang and compares with GNU ld and Bald. Startup and shutdown
+callbacks, main and a pthread access initialized and zero-filled storage
+across two providers and the executable. Other cases import just one
+symbol via GD, IE or TLSDESC. The tests cover lazy, immediate and
+uncached binding, RELRO, packed relative relocations, version requirements
+and damage to the startup code, template, slots and relocation records.

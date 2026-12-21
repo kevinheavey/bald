@@ -157,7 +157,7 @@ import LinkReferenceDynamicExceptionObjectProofs
 import LinkReferenceDynamicLeaProofs
 import LinkReferenceDynamicRttiProofs
 import LinkReferenceDynamicActionProofs
-import LinkReferenceDynamicExecTlsProofs
+import LinkReferenceDynamicTlsStartupProofs
 import LinkReferenceDynamicLibcScope
 import LinkReferenceDynamicDtv
 import LinkReferenceDynamicTlsLocalProofs
@@ -223,6 +223,9 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.localExec, ``LinkReference.Dynamic.Libc.executableByte,
     ``LinkReference.Dynamic.ExecTls.sharing, ``LinkReference.Dynamic.Libc.executableLocal,
     ``LinkReference.Dynamic.Libc.executableInitial,
+    ``LinkReference.Dynamic.TlsUse.source, ``LinkReference.Dynamic.TlsStartup.linked,
+    ``LinkReference.Dynamic.TlsStartup.startup, ``LinkReference.Dynamic.TlsStartup.preserved,
+    ``LinkReference.Dynamic.TlsStartup.localAddress, ``LinkReference.Dynamic.TlsStartup.initialAddress,
     ``LinkReference.Dynamic.Libc.indirectAccess, ``LinkReference.Dynamic.Libc.relocatedPointer,
     ``LinkReference.Dynamic.Libc.applicationOrder, ``LinkReference.Dynamic.Libc.applicationImport,
     ``LinkReference.Dynamic.absoluteRequest, ``LinkReference.Dynamic.Libc.applicationPointer,

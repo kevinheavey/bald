@@ -5,7 +5,7 @@ import LinkReferenceDynamicComparePointers
 import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicTlsLocal
-import LinkReferenceDynamicLibcObjects
+import LinkReferenceDynamicTlsStartup
 
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
@@ -161,6 +161,17 @@ def main (args : List String) : IO Unit := do
   let extra := files.runtime
   if libc then
     let some loader := interp | throw (IO.userError usage)
+    if !others.isEmpty && (← IO.ofExcept (TlsStartup.requested files.objects)) then
+      unless rust.isNone && extra.isEmpty do
+        throw (IO.userError "expected a C executable with direct TLS dependencies")
+      let x ← IO.ofExcept (TlsStartup.prepare loader files.objects others now runpath output)
+      IO.ofExcept (Selection.check files (x.consumer.modules.map (·.name)))
+      match mode with
+      | "-o" => return ← publish path (← IO.ofExcept (TlsStartup.link x)) true
+      | "--check" =>
+        let _ ← IO.ofExcept (TlsStartup.audit x (← IO.FS.readBinFile path))
+        return ()
+      | _ => throw (IO.userError usage)
     let x ← IO.ofExcept (Libc.prepareMany loader obj more now rust runpath others extra output)
     IO.ofExcept (Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n))
     match mode with

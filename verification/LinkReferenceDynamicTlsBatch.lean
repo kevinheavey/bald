@@ -57,7 +57,8 @@ def jumps (j : Job) (m : Map) := j.jumps.indexed.map fun (i,sym) =>
   Record.mk (Relr.Dynamic.PltX86.slot (bases m) i) 7 sym 0 true
 
 def needed (ms : List Module) (j : Job) :=
-  ms.map Module.name ++ if j.imports.contains service then [loader] else []
+  let external := (j.imports.filter (fun i => i.kind != 6 && i != service)).map Import.provider
+  external.eraseDups ++ ms.map Module.name ++ if j.imports.contains service then [loader] else []
 
 def checkNames (name : Name) (ms : List Module) :=
   need (!name.isEmpty && !name.contains 0 && !name.contains 47 && name != loader &&
@@ -69,6 +70,8 @@ structure Image where
   modules : List Module
 
 def Image.layout (x : Image) := TlsUse.layout x.sites x.job
+
+def width (r : Record) := if r.kind == 36 then 16 else 8
 
 def requests (x : Image) :=
   let m := x.layout.spots

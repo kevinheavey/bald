@@ -28,7 +28,10 @@ def Publishes (x : Image) (o : Relr.Dynamic.Mixed.Image) :=
   j.output.hashStyle.Matches m o.dir.ts ∧
   (∀ p ∈ j.pieces, p.content ≠ [] → Relr.Mapping.mapRange o.dir.ss o.src.bytes.size
     (addr m p.label) p.content.length = some (addr m p.label)) ∧
-  Resolvers x o ∧ Bindings x o
+  Resolvers x o ∧ Bindings x o ∧
+  o.ver.definitions = j.versions.definitions ∧
+  o.ver.requirements = j.versions.providers.flatMap (fun n => j.versions.required.filter (·.1 == n)) ∧
+  Callbacks.PublishedAt j m o.dir o.src.bytes.size
 
 instance (x : Image) (o : Relr.Dynamic.Mixed.Image) : Decidable (Publishes x o) := by
   unfold Publishes Resolvers Bindings
@@ -54,7 +57,6 @@ def Ordinary (x : Image) (b : ByteArray) :=
   (∀ r ∈ j.fixups.indirect, r.operand.Intact b (addr m ".text"+r.offset)) ∧
   (∀ r ∈ j.fixups.fixed, r.operand.Intact b (addr m ".text"+r.offset)) ∧
   (requests x).Pairwise fun a d =>
-    let width := fun (r : Relr.Dynamic.Runtime.Record) => if r.kind == 36 then 16 else 8
     a.offset + width a ≤ d.offset ∨ d.offset + width d ≤ a.offset
 
 instance (x b) : Decidable (Ordinary x b) := by

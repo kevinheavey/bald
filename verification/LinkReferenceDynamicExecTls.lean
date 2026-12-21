@@ -107,17 +107,26 @@ instance (o n p w) : Decidable (Protected o n p w) := by
   unfold Protected
   infer_instance
 
-def Installed (uses : List Use) (m : Map) (tp : Nat) (fs : List Field)
-    (o : Relr.Dynamic.Dso) (b : ByteArray) :=
-  (∀ f ∈ fields uses m tp, f ∈ fs ∧ Protected o b.size f.file f.width) ∧
+def Checked (uses : List Use) (m : Map) (tp : Nat) (fs : List Field)
+    (safe : Nat → Nat → Prop) (b : ByteArray) :=
+  (∀ f ∈ fields uses m tp, f ∈ fs ∧ safe f.file f.width) ∧
   ∀ r ∈ indirect uses,
     let p := addr m ".text" + r.offset
     let dest := slot uses m r.anchor
-    Relr.Store.read (bytes b) (p-3) 3 = r.opcode ∧ Protected o b.size (p-3) 3 ∧
+    Relr.Store.read (bytes b) (p-3) 3 = r.opcode ∧ safe (p-3) 3 ∧
       Relr.Dynamic.PltX86.fits dest (p+4) ∧ number b p 4 = Relr.Dynamic.PltX86.disp dest (p+4)
 
+instance (uses m tp fs safe b) [∀ p n, Decidable (safe p n)] :
+    Decidable (Checked uses m tp fs safe b) := by
+  unfold Checked Relr.Dynamic.PltX86.fits
+  infer_instance
+
+def Installed (uses : List Use) (m : Map) (tp : Nat) (fs : List Field)
+    (o : Relr.Dynamic.Dso) (b : ByteArray) :=
+  Checked uses m tp fs (Protected o b.size) b
+
 instance (uses m tp fs o b) : Decidable (Installed uses m tp fs o b) := by
-  unfold Installed Relr.Dynamic.PltX86.fits
+  unfold Installed
   infer_instance
 
 end LinkReference.Dynamic.ExecTls

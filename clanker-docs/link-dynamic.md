@@ -217,7 +217,8 @@ with those ordinary sections. Multiple [C++ objects](link-unwind.md#exceptions-a
 can share a personality routine and type references. [Rust programs](link-unwind.md#rust-panics-across-codegen-units)
 can also span multiple regular objects, with C frames between Rust
 cleanups. A [TLS provider](link-tls.md#dynamic-providers) can pack definitions
-from multiple regular objects.
+from multiple regular objects. A [glibc executable](link-tls.md#tls-imports-at-process-startup)
+can use TLS from several of these providers alongside its own local definitions.
 
 Ordinary .bss occupies the zero-filled end of the writable PT_LOAD.
 Its alignment padding and contents contribute to the memory size only.

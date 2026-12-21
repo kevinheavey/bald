@@ -95,7 +95,7 @@ theorem access (c : Certificate x b) (hu : u ∈ x.sites) (bias : Nat) :
     (∃ winner, Relr.Dynamic.Tls.lookup x.modules u.slot.name = some winner) ∧
     ∃ rs, records c.obj = .ok rs ∧ HasRows u.slot.model p i rs := by
   obtain ⟨reach,word,_⟩ := c.accesses u hu
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,imports⟩ := c.published
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,imports,_⟩ := c.published
   have named : u.slot.name ∈ names x.sites := List.mem_eraseDups.mpr (List.mem_map_of_mem hu)
   obtain ⟨found,imp⟩ := imports u.slot.name named
   refine ⟨by rw [word]; exact displacement reach bias,imp,Option.isSome_iff_exists.mp found,
@@ -116,7 +116,6 @@ word of a TLS descriptor. This includes lazy jump slots. -/
 theorem isolated (c : Certificate x b) {a d : Record}
     (ha : a ∈ (relocations x.job x.sites).map (row x.layout.spots))
     (hd : d ∈ ordinaryRows x.job x.layout.spots ++ jumps x.job x.layout.spots) :
-    let width := fun (r : Record) => if r.kind == 36 then 16 else 8
     a.offset + width a ≤ d.offset ∨ d.offset + width d ≤ a.offset := by
   have valid := c.ordinary.2.2.2
   unfold requests at valid

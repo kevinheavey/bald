@@ -69,22 +69,30 @@ def prepare (loader : Name) (b : ByteArray) (now : Bool := false)
 def Image.physical (x : Image) (b : ByteArray) : LinkLayout.Image :=
   ⟨b.size,x.fields,bytes b⟩
 
-def Entry (x : Image) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
-  let base := addr x.layout.spots ".text"
+def EntryAt (j : Job) (m : Map) (main : Nat) (b : ByteArray) (needed : List Name)
+    (raw : List Relr.Dynamic.DynSym) (versions : Relr.Dynamic.Versions) :=
+  let base := addr m ".text"
   number b 24 8 = base ∧
   Relr.Store.read (bytes b) base prologue.length = prologue ∧
-  fits x.main (base+mainPC) ∧
-  number b (base+prologue.length) 4 = disp x.main (base+mainPC) ∧
+  fits main (base+mainPC) ∧
+  number b (base+prologue.length) 4 = disp main (base+mainPC) ∧
   bytes b (base+mainPC) = 0xe8 ∧ bytes b (base+call.offset+4) = 0xf4 ∧
-  call ∈ x.job.calls ∧ x.job.jumps[0]? = some 1 ∧
-  o.dir.needed.head? = some soname ∧
-  o.raw[1]? = some ⟨start.name,0x12,0,0,0⟩ ∧
-  o.vers.entries[1]? = some (some ⟨ascii "GLIBC_2.34",false,some soname⟩) ∧
-  o.raw[x.job.imports.length+1]? =
-    some ⟨ascii "main",0x12,0,index x.layout.spots ".text",x.main⟩
+  call ∈ j.calls ∧ j.jumps[0]? = some 1 ∧
+  needed.head? = some soname ∧
+  raw[1]? = some ⟨start.name,0x12,0,0,0⟩ ∧
+  versions.entries[1]? = some (some ⟨ascii "GLIBC_2.34",false,some soname⟩) ∧
+  raw[j.imports.length+1]? =
+    some ⟨ascii "main",0x12,0,index m ".text",main⟩
+
+instance (j m main b deps raw v) : Decidable (EntryAt j m main b deps raw v) := by
+  unfold EntryAt fits
+  infer_instance
+
+def Entry (x : Image) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
+  EntryAt x.job x.layout.spots x.main b o.dir.needed o.raw o.vers
 
 instance (x : Image) (b : ByteArray) (o : Relr.Dynamic.Dso) : Decidable (Entry x b o) := by
-  unfold Entry fits
+  unfold Entry
   infer_instance
 
 structure Certificate (x : Image) (b : ByteArray) where
