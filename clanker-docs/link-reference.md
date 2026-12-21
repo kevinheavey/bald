@@ -418,6 +418,11 @@ to avoid materializing large gaps.
 Each section starts at its strictest alignment and each contribution
 still gets its own aligned address and relocation base.
 
+The [overlap check](../verification/LinkReferenceSeparation.lean)
+sorts a copy of the address ranges and checks consecutive neighbors.
+For equal starts, shorter ranges come first. The proof covers empty
+ranges too and establishes the same pairwise condition in input order.
+
 The [compiled planner](../verification/LinkReferenceBuckets.lean)
 indexes eligible inputs by their output name, flags and storage class,
 then walks the [ordered inputs](../verification/LinkArrayOrder.lean) to
@@ -839,7 +844,9 @@ without allocating the intervening file bytes.
 The [writer](../verification/LinkReferenceScriptPrograms.lean) uses the
 [region interpreter](dyn-region.md) to derive the table. Each declared
 load must contain live storage and have the exact permissions of all its
-members. It can carry initialized data followed by a zero-fill tail.
+members. The checker resolves inherited membership once per declaration
+and reuses it for each output. A load can carry initialized data followed
+by a zero-fill tail.
 The first load may include `FILEHDR PHDRS` together. A leading
 `PT_PHDR PHDRS` requires that mapping. A trailing non-executable
 `PT_GNU_STACK` is optional. The ordinary minimum payload address,

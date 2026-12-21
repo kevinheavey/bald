@@ -1,4 +1,5 @@
 import LinkReferenceRegions
+import LinkReferenceSeparation
 import LinkReferenceScript
 
 /-! Index packed sections for the ELF directory. The placement witness
@@ -222,6 +223,15 @@ theorem placed_apart (l : Layout) (ps : List Part) :
     (ps.map (withBase l)).Pairwise ApartAt ↔ ps.Pairwise (Apart l) :=
   List.pairwise_map
 
+/-- Check only adjacent ranges in address order. The projection is
+separate from ELF and script order, including for zero-length parts. -/
+def apart (l : Layout) (ps : List Part) :=
+  Intervals.check (ps.map fun p => ⟨(withBase l p).2.address,p.size⟩)
+
+theorem apart_exact (l : Layout) (ps : List Part) : apart l ps ↔ ps.Pairwise (Apart l) := by
+  rw [apart,Intervals.separated,List.pairwise_map]
+  rfl
+
 /-- Recover script positions using the size of the candidate's own
 headers. A different segment partition can change SIZEOF_HEADERS. -/
 def ScriptAt (j : Job) (l : Layout) (size : Nat) : Prop :=
@@ -243,7 +253,7 @@ def Positioned (j : Job) (l : Layout) (size : Nat) : Prop :=
 
 instance (j : Job) (l : Layout) (size : Nat) : Decidable (Positioned j l size) := by
   unfold Positioned
-  rw [← placed_apart]
+  rw [← apart_exact]
   infer_instance
 
 theorem positioned {j : Job} {size : Nat} (placed : covered j.source (layout j))
