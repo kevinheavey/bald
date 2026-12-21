@@ -38,6 +38,17 @@ const PIECE: usize = 8 << 20;
 /// The threads are not the link's pool's, whose workers take other work
 /// while they wait and may then ask for what the caller is making.
 pub fn probe_hash(bytes: &[u8]) -> u64 {
+    hash(None, bytes)
+}
+
+/// The same digest using an active link pool for the pieces of large
+/// inputs and the members of archives. Only callers that can yield to
+/// other link work may use the pool. Keep early probes off the global pool.
+pub fn probe_hash_in(par: &bald_par::Par, bytes: &[u8]) -> u64 {
+    hash(rayon::current_thread_index().map(|_| par), bytes)
+}
+
+fn hash(par: Option<&bald_par::Par>, bytes: &[u8]) -> u64 {
     if MACHO_SANS_DEBUG.load(Ordering::Relaxed)
         && let Some(hash) = bald_macho_sans_debug::hash(bytes)
     {
@@ -45,25 +56,32 @@ pub fn probe_hash(bytes: &[u8]) -> u64 {
     }
     // An archive's is its members' (`archive`).
     let members = bytes.len() >= archive::LEAST && bytes.starts_with(b"!<arch>\n");
-    if let Some(hash) = members.then(|| archive::hash(bytes)).flatten() {
+    if let Some(hash) = members.then(|| archive::hash(par, bytes)).flatten() {
         return fold_hash(hash);
     }
     if bytes.len() < WIDE {
         return fold_hash(twox_hash::XxHash3_128::oneshot(bytes));
     }
-    let pieces: Vec<&[u8]> = bytes.chunks(PIECE).collect();
-    let threads = std::thread::available_parallelism().map_or(1, usize::from).min(pieces.len()).min(16);
-    let mut hashes = vec![0u128; pieces.len()];
-    std::thread::scope(|scope| {
-        let share = pieces.len().div_ceil(threads);
-        for (pieces, hashes) in pieces.chunks(share).zip(hashes.chunks_mut(share)) {
-            scope.spawn(move || {
-                for (piece, hash) in pieces.iter().zip(hashes) {
-                    *hash = twox_hash::XxHash3_128::oneshot(piece);
-                }
-            });
-        }
-    });
+    let mut hashes = vec![0u128; bytes.len().div_ceil(PIECE)];
+    if let Some(par) = par {
+        use rayon::prelude::*;
+        par.chunks(bytes, PIECE).zip(par.iter_mut(&mut hashes)).for_each(|(piece, hash)| {
+            *hash = twox_hash::XxHash3_128::oneshot(piece);
+        });
+    } else {
+        let pieces: Vec<&[u8]> = bytes.chunks(PIECE).collect();
+        let threads = std::thread::available_parallelism().map_or(1, usize::from).min(pieces.len()).min(16);
+        std::thread::scope(|scope| {
+            let share = pieces.len().div_ceil(threads);
+            for (pieces, hashes) in pieces.chunks(share).zip(hashes.chunks_mut(share)) {
+                scope.spawn(move || {
+                    for (piece, hash) in pieces.iter().zip(hashes) {
+                        *hash = twox_hash::XxHash3_128::oneshot(piece);
+                    }
+                });
+            }
+        });
+    }
     let mut whole = twox_hash::XxHash3_128::new();
     whole.write(&(bytes.len() as u64).to_le_bytes());
     hashes.iter().for_each(|hash| whole.write(&hash.to_le_bytes()));

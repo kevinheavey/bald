@@ -3,7 +3,7 @@ use bald_fast_relink_plan::input::{Candidate, CandidateKind, FileCheck};
 use bald_fast_relink_plan::{CacheMtimeRepair, FastRelinkMiss};
 use bald_input_cache_format::{CacheEntryRecord, Loaded};
 use bald_input_cache_patch::PatchFile;
-use bald_input_fingerprint::{ProbeHasher, UNKNOWN_CONTENT_HASH, probe_hash};
+use bald_input_fingerprint::{ProbeHasher, UNKNOWN_CONTENT_HASH, probe_hash_in};
 use bald_input_name::{MetadataIdentity, NoteTime};
 use bald_input_patch_bytes::InputBytes;
 use bald_par::ParIteratorExt;
@@ -327,7 +327,7 @@ fn inspect_candidate<P>(
     {
         return Err(FastRelinkMiss::PatchProofFailed);
     }
-    let new_content_hash = hashed.unwrap_or_else(|| candidate_hash(limit, check, &data));
+    let new_content_hash = hashed.unwrap_or_else(|| candidate_hash(par, limit, check, &data));
     record_digest(limit, check, &data, new_content_hash);
     if candidate.kind == CandidateKind::SameSize {
         if data.len() as u64 != check.size {
@@ -385,11 +385,11 @@ fn inspect_serial<P: Send>(
         let mut read: Vec<Option<Read>> = (0..some.len()).map(|_| None).collect();
         if parallel && unread.len() > 1 {
             let reads: Vec<Option<Read>> = (par.iter(&unread))
-                .map(|&index| {
+                .map_par(|par, &index| {
                     let candidate = &some[index];
                     let observed = cfg!(target_os = "macos").then_some(candidate.observed).flatten();
                     let (data, time) = read_candidate(candidate.check, observed, limit)?;
-                    let hash = candidate_hash(limit, candidate.check, &data);
+                    let hash = candidate_hash(par, limit, candidate.check, &data);
                     Some((data, time, hash))
                 })
                 .collect();
@@ -528,7 +528,7 @@ fn inspect_bulk_rename<P: Send>(
         if !resize_fits(par, candidate, &data, limit) {
             return None;
         }
-        let content_hash = candidate_hash(limit, check, &data);
+        let content_hash = candidate_hash(par, limit, check, &data);
         record_digest(limit, check, &data, content_hash);
         if candidate.kind == CandidateKind::SameSize && data.len() as u64 == check.size && content_hash == check.chash {
             Some(RenameProbe::Repair(cache_repair(loaded, check, verified_time)))
@@ -573,7 +573,7 @@ fn inspect_bulk_rename<P: Send>(
 // An ELF re-placement can follow a null or in-place probe of the same
 // rebuilt archive. The second proof opens it again. Only an identical
 // generation can carry the digest and its member offsets to the new view.
-fn candidate_hash(reads: Reads<'_>, check: &FileCheck<'_>, data: &InputBytes) -> u64 {
+fn candidate_hash(par: &bald_par::Par, reads: Reads<'_>, check: &FileCheck<'_>, data: &InputBytes) -> u64 {
     if !reads.requires_patch_entry
         && reads.rebuilt_limit.is_some()
         && data.starts_with(b"!<arch>\n")
@@ -586,7 +586,7 @@ fn candidate_hash(reads: Reads<'_>, check: &FileCheck<'_>, data: &InputBytes) ->
         }
         return hash;
     }
-    probe_hash(data)
+    probe_hash_in(par, data)
 }
 
 fn record_digest(reads: Reads<'_>, check: &FileCheck<'_>, data: &InputBytes, hash: u64) {

@@ -2703,6 +2703,35 @@ totalling 779 MiB disappeared. This counts bytes read through the
 page cache, without implying any disk traffic. The replay through
 edit 20 retained identical output and fixture results.
 
+### Hashing rebuilt archives on the link pool
+
+The candidate inspection already has permission to run other link work.
+It was creating a separate set of threads per large archive, with more
+threads for a member of at least 64 MiB. Use the existing pool for both
+levels when running on it. Write each result to its own member or piece
+slot and fold in input order. The digest, including all inter-member
+bytes and the final padding, stays the same. Early probes stay off the
+global pool. Callers without a `Par` keep independent threads because
+yielding to link work while holding a lock can deadlock.
+
+On the same 7950X3D replay, two passes in opposite orders over 44
+rust-analyzer and 24 Ruff edits gave identical binaries and fixture
+results. The timed prototype still held the offsets and digests in
+separate arrays. The final implementation fills the member records
+directly. The main effect was less thread creation.
+
+| Two passes | Input proof | Foreground | Through completion |
+|---|---:|---:|---:|
+| rust-analyzer | 1210 → 1163 ms | 12762 → 12670 ms | 16957 → 16762 ms |
+| Ruff | 254 → 251 ms | 1410 → 1400 ms | 2471 → 2456 ms |
+
+Rust-analyzer's proof used 3.8% less CPU and took 4.6% fewer page
+faults. Treat the roughly 1% overall timing differences as descriptive.
+In separate `--no-fork` syscall traces, rust-analyzer edit 7 created
+105 → 3 threads with `BALD_THREADS=1` and 111 → 9 with
+`BALD_THREADS=4`. These counts include the entire process lifetime,
+including successive pools and helper threads.
+
 ### Reading Intel HEX and S-record data from the completed ELF
 
 Intel HEX, S-record and symbolsrec output can consume the same completed

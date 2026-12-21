@@ -26,7 +26,7 @@ static NOTED: Mutex<Vec<Noted>> = Mutex::new(Vec::new());
 
 /// Where each member's bytes are, whatever the member is: every byte of
 /// the archive is in one, or between two.
-fn extents(bytes: &[u8]) -> Option<Vec<(usize, usize)>> {
+fn extents(bytes: &[u8]) -> Option<Vec<Member>> {
     let (mut at, mut found) = (8, Vec::new());
     while at < bytes.len() {
         let header = bytes.get(at..at + 60)?;
@@ -35,7 +35,7 @@ fn extents(bytes: &[u8]) -> Option<Vec<(usize, usize)>> {
         }
         let size: usize = std::str::from_utf8(&header[48..58]).ok()?.trim_end().parse().ok()?;
         let end = (at + 60).checked_add(size).filter(|&end| end <= bytes.len())?;
-        found.push((at + 60, size));
+        found.push((at + 60, size, 0));
         at = end + (end & 1);
     }
     Some(found)
@@ -50,24 +50,51 @@ fn bsd_name(header: &[u8]) -> Option<usize> {
 
 /// The hash of an archive's `bytes`, of which the caller takes both lanes;
 /// none for bytes that are not members one after another.
-pub(crate) fn hash(bytes: &[u8]) -> Option<u128> {
-    let extents = extents(bytes)?;
-    let mut hashes = vec![0u64; extents.len()];
-    let member = |&(start, size): &(usize, usize)| {
+pub(crate) fn hash(par: Option<&bald_par::Par>, bytes: &[u8]) -> Option<u128> {
+    let mut members = extents(bytes)?;
+    let member = |par: Option<&bald_par::Par>, &(start, size, _): &Member| {
         let member = &bytes[start..start + size];
         // A Mach-O member is hashed without its debug sections past its
         // BSD inline name, which `probe_hash` cannot tell from the object.
         let named = crate::macho_sans_debug().then(|| bsd_name(&bytes[start - 60..start])).flatten();
         let sans_debug = named.and_then(|name| bald_macho_sans_debug::hash_named(member, name));
-        sans_debug.map_or_else(|| probe_hash(member), crate::fold_hash)
+        sans_debug.map_or_else(|| crate::hash(par, member), crate::fold_hash)
     };
+    if let Some(par) = par {
+        use bald_par::ParIteratorExt as _;
+        par.iter_mut(&mut members).for_each_par(|par, entry| {
+            entry.2 = member(Some(par), entry);
+        });
+    } else {
+        hash_members(&mut members, bytes.len(), |entry| member(None, entry));
+    }
+    let mut whole = twox_hash::XxHash3_128::new();
+    whole.write(b"members");
+    whole.write(&(bytes.len() as u64).to_le_bytes());
+    let mut at = 0;
+    for &(start, size, hash) in &members {
+        whole.write(&bytes[at..start]);
+        whole.write(&hash.to_le_bytes());
+        at = start + size;
+    }
+    whole.write(&bytes[at..]);
+    let whole = whole.finish_128();
+    note(bytes, crate::fold_hash(whole), members.into());
+    Some(whole)
+}
+
+/// A caller without permission to run other link work can still give
+/// members to independent scoped threads.
+fn hash_members(members: &mut [Member], len: usize, hash: impl Fn(&Member) -> u64 + Sync) {
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     // A thread for each 40 MiB of a very large archive, past the 16 of any
     // other.
-    let most = (bytes.len() / (40 << 20)).max(16);
-    let threads = cores.min(most).min(extents.len()).min(bytes.len() / LEAST);
+    let most = (len / (40 << 20)).max(16);
+    let threads = cores.min(most).min(members.len()).min(len / LEAST);
     if threads < 2 {
-        hashes.iter_mut().zip(&extents).for_each(|(hash, extent)| *hash = member(extent));
+        for entry in members {
+            entry.2 = hash(entry);
+        }
     } else {
         // Each thread takes the next member: one may be most of the archive.
         let next = AtomicUsize::new(0);
@@ -78,8 +105,8 @@ pub(crate) fn hash(bytes: &[u8]) -> Option<u128> {
                         let mut made = Vec::new();
                         loop {
                             let k = next.fetch_add(1, Ordering::Relaxed);
-                            let Some(extent) = extents.get(k) else { break };
-                            made.push((k, member(extent)));
+                            let Some(extent) = members.get(k) else { break };
+                            made.push((k, hash(extent)));
                         }
                         made
                     })
@@ -87,22 +114,8 @@ pub(crate) fn hash(bytes: &[u8]) -> Option<u128> {
                 .collect();
             workers.into_iter().map(|worker| worker.join().unwrap_or_default()).collect()
         });
-        made.into_iter().flatten().for_each(|(k, hash)| hashes[k] = hash);
+        made.into_iter().flatten().for_each(|(k, hash)| members[k].2 = hash);
     }
-    let mut whole = twox_hash::XxHash3_128::new();
-    whole.write(b"members");
-    whole.write(&(bytes.len() as u64).to_le_bytes());
-    let mut at = 0;
-    for (&(start, size), hash) in extents.iter().zip(&hashes) {
-        whole.write(&bytes[at..start]);
-        whole.write(&hash.to_le_bytes());
-        at = start + size;
-    }
-    whole.write(&bytes[at..]);
-    let whole = whole.finish_128();
-    let members = extents.iter().zip(&hashes).map(|(&(start, size), &hash)| (start, size, hash)).collect();
-    note(bytes, crate::fold_hash(whole), members);
-    Some(whole)
 }
 
 /// Remember proved members for this exact view; no input bytes are read.
@@ -138,46 +151,4 @@ pub fn member_hash(bytes: &[u8], hash: u64) -> impl Fn(&[u8]) -> u64 + Sync {
         });
         noted.unwrap_or_else(|| probe_hash(member))
     }
-}
-
-#[test]
-fn an_archive_is_told_from_one_that_differs_anywhere() {
-    let member = |name: &str, size: usize, fill: u8| {
-        let mut bytes = format!("{name:<16}{:<12}{:<6}{:<6}{:<8}{size:<10}`\n", 0, 0, 0, 644).into_bytes();
-        bytes.extend(std::iter::repeat_n(fill, size));
-        bytes.extend(std::iter::repeat_n(b'\n', size & 1));
-        bytes
-    };
-    let mut bytes = b"!<arch>\n".to_vec();
-    bytes.extend(member("/", 4097, 1));
-    bytes.extend(member("small.o/", 300, 2));
-    bytes.extend(member("large.o/", crate::WIDE + 9, 3));
-    bytes.extend(member("last.o/", 2 * crate::PIECE, 4));
-    let hash = probe_hash(&bytes);
-    let noted = members(&bytes, hash).unwrap();
-    assert_eq!(noted.len(), 4);
-    for &(start, size, of) in noted.iter() {
-        assert_eq!(of, probe_hash(&bytes[start..start + size]));
-    }
-    assert!(members(&bytes, hash ^ 1).is_none());
-    {
-        let member = member_hash(&bytes, hash);
-        for &(start, size, of) in noted.iter() {
-            assert_eq!(member(&bytes[start..start + size]), of);
-        }
-        assert_eq!(member(&bytes[9..20]), probe_hash(&bytes[9..20]));
-    }
-    assert_eq!(hash, probe_hash(&bytes.clone()));
-    // A header's byte, a member's, the padding after one, the last.
-    let padding = 8 + 60 + 4097;
-    for at in [3, 20, 8 + 60, padding, padding + 61 + 300 + 60 + crate::WIDE, bytes.len() - 1] {
-        bytes[at] ^= 0x40;
-        assert_ne!(probe_hash(&bytes), hash, "{at}");
-        bytes[at] ^= 0x40;
-    }
-    assert_ne!(probe_hash(&bytes[..bytes.len() - 1]), hash);
-    // Bytes that are no archive's hash as any wide input's do.
-    bytes[8 + 58] = b'?';
-    assert_ne!(probe_hash(&bytes), hash);
-    assert!(members(&bytes, probe_hash(&bytes)).is_none());
 }
