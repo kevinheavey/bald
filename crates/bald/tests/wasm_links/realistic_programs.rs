@@ -71,6 +71,50 @@ fn shared_library_function_imports_follow_symbol_order() {
     assert_eq!(imports(&bald), expected);
 }
 
+/// wasm-ld 23 adds a shared library's exports to the symbol table, in export
+/// order, when it reads the library. Given before the objects, the library
+/// orders the function imports it provides (and with them the types) ahead
+/// of the objects' own undefined names; given after, the objects' first
+/// references order them.
+#[test]
+fn a_shared_library_before_objects_orders_the_imports_it_provides() {
+    let Some(temp) = setup_with_ar() else { return };
+    let dir = temp.path();
+    let pic = ["-O1", "-fPIC", "-fvisibility=default"];
+    let library = compile(
+        dir,
+        "lib",
+        "int zdata = 1;\nint zfn(int x) { return x; }\nint mfn(int x) { return x + 1; }\n\
+         int adata = 2;\nint afn(int x) { return x + 2; }\n",
+        &pic,
+    );
+    let shared = dir.join("libx.so");
+    let output = crate::support::link(true, &["--shared", "--experimental-pic"], &[library], &shared);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let main = compile(
+        dir,
+        "main",
+        "void print(int); void other(void); int afn(int); int mfn(int); int zfn(int);\n\
+         extern int adata, zdata;\n\
+         __attribute__((export_name(\"run\"))) void run(void) {\n\
+           other(); print(afn(1) + mfn(2) + zfn(3) + adata + zdata);\n\
+         }\n",
+        &pic,
+    );
+    let args = ["--pie", "--experimental-pic", "--no-entry", "--import-memory", "--allow-undefined"];
+    for (inputs, first) in [([shared.clone(), main.clone()], "env.zfn"), ([main, shared], "env.other")] {
+        let (reference, bald) = link_both(dir, &args, &inputs);
+        let expected = imports(&reference);
+        assert!(expected.iter().any(|import| import == first), "{expected:?}");
+        let functions: Vec<_> = expected.iter().filter(|i| i.starts_with("env.") && i.ends_with("fn")).collect();
+        let library_first = first == "env.zfn";
+        let order = if library_first { ["env.zfn", "env.mfn", "env.afn"] } else { ["env.afn", "env.mfn", "env.zfn"] };
+        assert_eq!(functions, order, "{expected:?}");
+        assert_eq!(imports(&bald), expected);
+        assert!(reference == bald, "output differs with {inputs:?}");
+    }
+}
+
 /// wasm-ld 23 adds a bitcode file's symbols to the symbol table when it reads
 /// the file, at its command-line position, and the compiled LTO object then
 /// defines those same entries; imports and exports follow that symbol order

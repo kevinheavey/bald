@@ -22,6 +22,9 @@ pub struct Library {
     pub name: String,
     pub memory64: bool,
     pub exports: BTreeMap<String, Export>,
+    /// Function, global and tag export names in export-section order,
+    /// the order wasm-ld adds the library's symbols to its symbol table.
+    pub export_order: Vec<String>,
     pub types: InputTypes,
 }
 impl Library {
@@ -173,7 +176,7 @@ impl Library {
             bald_wasm_value_types::validate_value(ty, types.len()).context("invalid shared-library global type")?;
         }
         let mut export_names = BTreeSet::new();
-        let mut result = Self { name, memory64, exports: BTreeMap::new(), types };
+        let mut result = Self { name, memory64, exports: BTreeMap::new(), export_order: Vec::new(), types };
         for export in exports {
             ensure!(export_names.insert(export.name), "duplicate shared-library export {}", export.name);
             let kind = match export.kind {
@@ -197,6 +200,7 @@ impl Library {
                 }
             };
             let item = Export { kind, flags: flags.get(export.name).copied().unwrap_or(0) };
+            result.export_order.push(export.name.into());
             result.exports.insert(export.name.into(), item);
         }
         Ok(Some(result))
