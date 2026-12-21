@@ -897,9 +897,10 @@ definitions, overflow and short buffers.
 ### Complete section buffers
 
 [Batch.link_agrees and audit_agrees](../verification/aeneas/LinkBatchRefines.lean)
-compare **every byte of every initialized section**. The two writers
-start separately from the original bytes of the object or archive
-member. They return the same complete buffer. Its length is the input
+compare **every byte of every initialized section**. This includes
+PROGBITS and the [preinit, init and fini arrays](../verification/LinkArrays.lean).
+The two writers start separately from the original bytes of the object
+or archive member. They return the same complete buffer. Its length is the input
 section size and every byte equals the byte read at the corresponding
 virtual address in the constructed or audited image. NOBITS and
 synthesized COMMON storage instead have the zero-fill guarantee.
