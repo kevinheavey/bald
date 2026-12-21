@@ -198,3 +198,27 @@ fn emit_relocs_section_symbols_follow_section_order() {
     assert!(sections >= 5, "{:?}", linking_symbols(&reference));
     assert!(bald == reference);
 }
+
+/// `--emit-relocs` writes BSS into the data section, but wasm-ld 23 still
+/// zero-fills it in `__wasm_init_memory` rather than copying the passive
+/// segment and dropping it.
+#[test]
+fn emit_relocs_shared_memory_still_zero_fills_bss() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let lib = wasm_compile_o2(
+        dir,
+        "lib",
+        "int zeros[100];\nstatic int more[50];\nint ones[4] = {1, 2, 3, 4};\n\
+         int *get(int i) { more[i]++; return zeros + ones[i] + more[i + 1]; }\n",
+        &["-matomics", "-mbulk-memory", "-fdata-sections"],
+    );
+    for merge in [&[][..], &["--no-merge-data-segments"]] {
+        let args =
+            [&["--emit-relocs", "--shared-memory", "--max-memory=131072", "--no-entry", "--export=get"][..], merge]
+                .concat();
+        let (reference, bald) = link_both(dir, &args, std::slice::from_ref(&lib));
+        assert!(reference.windows(3).any(|w| w == [0xfc, 11, 0]), "wasm-ld clears BSS with memory.fill");
+        assert!(reference == bald, "{args:?}");
+    }
+}
