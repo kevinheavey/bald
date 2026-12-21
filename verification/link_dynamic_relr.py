@@ -94,6 +94,8 @@ def pointers(ref, name, tool):
     require(ct.c_uint8.from_address(bias+base+1088).value == 23, "neighbor changed")
     if tool == ref:
         require(sec[".relr.dyn"][1] == 32, "unexpected packed size")
+        # Exercise the modeled loader on the entire dense stream as well as glibc.
+        run(ref, "--compare-data", path, *args)
         damaged(ref, path, args, ".data", 0, "dynamic publication differs")
         damaged(ref, path, args, ".relr.dyn", 0, "malformed RELR")
         damaged(ref, path, args, ".relr.dyn", 9, "dynamic publication differs")

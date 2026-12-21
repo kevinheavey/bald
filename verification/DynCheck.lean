@@ -1367,6 +1367,7 @@ run_cmd do
     ``Dynamic.Abi.classify_iff,
     ``Dynamic.Abi.word_exact,
     ``Dynamic.Abi.table_exact,
+    ``Dynamic.relocate_compiled, ``Dynamic.Lazy.start_compiled,
     ``Dynamic.Lazy.group_sound,
     ``Dynamic.Lazy.eager_resolved,
     ``Dynamic.Lazy.invoke_sound,
