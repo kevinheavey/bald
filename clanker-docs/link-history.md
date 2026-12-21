@@ -246,11 +246,13 @@ It also truncates each kind of queue and proposes a false null hit.
 Six updates must use sparse recovery. Repeating the false null after
 recovery must succeed without a write. A final real in-place patch and replacement must both succeed.
 
-This is a checked Lean consumer of native proposals. The theorem uses
-the ordinary `LinkReference.link` contract. The separate runtime replay
-checks compact unwind search indexes. Parsing the outer capture files,
-filesystem publication and unguarded decisions in the stock driver
-remain outside the recovery theorem.
+This policy uses the ordinary `LinkReference.link` contract. A
+[second guard](link-observer-build.md#runtime-recovery) takes the actual
+driver evidence, including cache bytes and dependency notes. It supports
+forwarding jumps, checks both unwind indexes against the live ranges
+and recovers with the sparse `Runtime.link` writer. The two guards are
+Lean consumers. Parsing the outer capture files, filesystem publication
+and unguarded decisions in the stock driver remain outside their proofs.
 
 ## Thin archive edits
 

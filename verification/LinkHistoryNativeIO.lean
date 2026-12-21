@@ -7,13 +7,24 @@ open LinkObjects
 open LinkObjects.Observed (Plan Kind)
 open System (FilePath)
 
+def readRecord (dir : FilePath) (route : String) : IO Observed.Record := do
+  let text ← IO.FS.readFile (dir / "observed")
+  unless text.endsWith "\n" do throw (IO.userError "truncated observation")
+  let count := ((← dir.readDir).toList.filter (·.fileName.startsWith "obs-unit-")).length
+  let raw ← (List.range count).mapM fun n => IO.FS.readBinFile (dir / s!"obs-unit-{n}")
+  return ⟨route,(text.splitOn "\n").dropLast,raw⟩
+
+def readMetadata (dir : FilePath) : IO (List String × ByteArray × ByteArray) := do
+  let notes := (← IO.FS.readFile (dir / "dependencies")).splitOn " "
+  let cache ← IO.FS.readBinFile (dir / "cache")
+  let side ← IO.FS.readBinFile (dir / "replace")
+  return (notes,cache,side)
+
 def sample (dir : FilePath) (v : Invocation) (r : LinkInputs.Report) (record : Observed.Record)
     (file : ByteArray) (reference : FilePath) : IO Sample := do
   let some p ← Observed.readPlan dir record.route file
     | return ⟨v,r,record,.rejected file (← IO.FS.readBinFile reference)⟩
-  let notes := (← IO.FS.readFile (dir / "dependencies")).splitOn " "
-  let cache ← IO.FS.readBinFile (dir / "cache")
-  let side ← IO.FS.readBinFile (dir / "replace")
+  let (notes,cache,side) ← readMetadata dir
   return ⟨v,r,record,.published p notes cache side file⟩
 
 def flip (b : ByteArray) := b.set! 0 (b.get! 0 ^^^ 1)

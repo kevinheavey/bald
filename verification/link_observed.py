@@ -16,6 +16,7 @@ from link_relax_history import relaxed
 from link_sections_history import sections
 from link_folds import check as check_folds
 from link_rooms import check as check_rooms
+from link_runtime_guard import check as check_runtime
 import link_stores
 from lean_replay import lean_command
 from link_observe import check_insertions, instrument
@@ -129,6 +130,7 @@ def main():
         check_folds(root / "folds", linker, observer, scan)
         links, allocations = capture(root, linker, observer, args.triples)
         compare(links, args.baseline)
+        check_runtime(root / "runtime", links)
         whole = Observed(root / "sections", linker, observer, Capture(root / "sections-observed"))
         sections(root, linker, whole, compare, links[0])
         table = Observed(root / "table", linker, observer, Capture(root / "table-observed"))
