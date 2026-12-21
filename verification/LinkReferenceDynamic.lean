@@ -27,10 +27,10 @@ private def gnu (first : Nat) (names : List Name) : Chunk :=
 def definition (j : Job) (m : Map) (s : Objects.Symbol) : Symbol :=
   let label := ((j.pieces.find? (·.sec.index == s.sect)).map Piece.label).getD ""
   let base := if s.kind == 6 then addr m label - tlsBase m else addr m label
-  ⟨s.name,s.info,index m label,base + s.value,s.size⟩
+  ⟨s.name,s.info,index m label,base + s.value,s.size,0⟩
 
 def symbols (j : Job) (m : Map) : List Symbol :=
-  [⟨[],0,0,0,0⟩] ++ (j.imports.map fun i => Symbol.mk i.name (16+i.kind) 0 0 0) ++
+  [⟨[],0,0,0,0,0⟩] ++ (j.imports.map fun i => Symbol.mk i.name (16+i.kind) 0 0 0 0) ++
     j.exports.map (definition j m)
 
 def ordinary (j : Job) (m : Map) : List Chunk :=

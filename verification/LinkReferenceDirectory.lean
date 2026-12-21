@@ -11,7 +11,7 @@ def SectionHeader.sectionAt (h : SectionHeader) (i : Nat) : Section :=
   ⟨i,h.kind,h.flags,h.start,h.size,h.link,h.info,h.stride⟩
 
 def Symbol.decoded (s : Symbol) : Objects.Symbol :=
-  ⟨s.name,s.shndx,s.info,0,s.value,s.size⟩
+  ⟨s.name,s.shndx,s.info,s.other,s.value,s.size⟩
 
 namespace OutputTables
 variable {b : ByteArray} {t : OutputTables}
@@ -98,7 +98,7 @@ theorem table_space (t : OutputTables) : t.shstr + (pool t.nameList).length ≤ 
 theorem symbol_row {i : Nat} {s : Symbol} (ok : Present b t.cells) (space : t.shoff ≤ b.size)
     (pos : t.symbols[i]? = some s) (mem : s.name ∈ t.names ∨ s.name = []) (valid : 0 ∉ s.name) :
     readSymbol b 8 t.st t.strings i = .ok s.decoded ∧
-    number b (t.symoff+i*24+4) 1 = s.info ∧ number b (t.symoff+i*24+5) 1 = 0 := by
+    number b (t.symoff+i*24+4) 1 = s.info ∧ number b (t.symoff+i*24+5) 1 = s.other := by
   have cell : Present b (symbolCells t.names (t.symoff+i*24) s) := by
     intro c m
     exact ok.append.1.append.1.append.1 c (List.mem_flatMap.mpr

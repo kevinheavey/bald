@@ -242,8 +242,9 @@ def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × S
           return (some defn,none)
     return (none,none)
   need ((sym.binding == 1 || sym.binding == 2) && !sym.name.isEmpty &&
-    sym.other == 0 && sym.kind ≤ 2)
-    "expected ordinary default-visible name"
+    (sym.other == 0 || (mode == .reference && (sym.other == 2 || sym.other == 3))) &&
+    sym.kind ≤ 2)
+    "unsupported external symbol or visibility"
   let k := key sym.name
   let weak := sym.binding == 2
   if sym.sect == 0 then return (none,some ⟨k,weak⟩)
@@ -297,6 +298,10 @@ def runtimeDeclaration (idx : Nat) (f : FileInfo) (row : Nat × Symbol) : Result
     "STT_TLS outside TLS section"
   return (some (fromSymbol idx i sym),none)
 
+def visibilityRequests (f : FileInfo) :=
+  f.symbols.toList.filterMap fun s =>
+    if s.binding != 0 && s.other != 0 then some (s.name,s.other) else none
+
 def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : ResultOf Metadata := do
   let some strings := f.sections[number b 62 2]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
@@ -308,7 +313,7 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : Resu
     | _ => readDeclaration idx mode f
   let rows ← f.symbols.toList.indexed.mapM declaration
   need (mode == .certificate || orderedBindings f) "invalid symbol table sh_info"
-  let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx⟩
+  let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx,visibilityRequests f⟩
   return ⟨obj,strings⟩
 
 def isUnwind (name : List Nat) := name == ".eh_frame".toList.map Char.toNat
@@ -394,13 +399,13 @@ The history checker has its own fixed input profile and file numbering. -/
 def LinkOptions.command (opt : LinkOptions) : Object :=
   let defs := opt.definitions.map Assignment.defn
   let refs := (opt.start :: opt.forced).map fun n => Ref.mk (key n.bytes) false
-  ⟨[],defs,refs,none⟩
+  ⟨[],defs,refs,none,[]⟩
 
 def LinkOptions.extra (opt : LinkOptions) (mode : ReadMode) : List Object :=
   let defs := opt.definitions.map Assignment.defn
   match mode with
   | .reference | .runtime => [opt.command]
-  | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none⟩]
+  | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none,[]⟩]
 
 /-- The synthetic file containing the command roots owns separate BSS
 storage for each winning tentative definition. The reserved section
@@ -416,6 +421,16 @@ structure Job where
   start : Defn
   options : LinkOptions
   absolute : List Absolute
+
+/-- Merge declarations by spelling, independently of the winning definition.
+STV_HIDDEN is more restrictive than STV_PROTECTED despite its lower code. -/
+def Job.visibility (j : Job) (name : List Nat) : Nat :=
+  let requests := (select j.source.input).flatMap Object.visibility
+  if requests.contains (name,2) then 2
+  else if requests.contains (name,3) then 3 else 0
+
+def Job.other (j : Job) (name : List Nat) (info : Nat) :=
+  if info / 16 = 0 then 0 else j.visibility name
 
 def Allocated (j : Job) (p : Part) : Prop :=
   ∃ c ∈ allocations (unmasked j.source.input), p = commonPart j.options c

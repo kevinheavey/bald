@@ -11,6 +11,11 @@ def labelMatches (j : Job) (p : Part) (sym : Symbol) : Bool :=
     d.sectionId == p.block.id && d.value == sym.value && d.size == sym.size &&
     d.weak == (sym.binding == 2) && d.kind == sym.kind
 
+/-- GNU ld can retain a hidden global in the static table. LLD can
+localize it. A default-visible local is never a substitute. -/
+private def localized (other : Nat) (s : Symbol) :=
+  other == 2 && s.binding == 0 && s.other == 2
+
 private def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
     ResultOf (Option Nat) := do
   let mut addr := hint
@@ -19,15 +24,17 @@ private def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) 
   let mut deferred : List (Symbol × List Symbol) := []
   for sym in p.labels do
     if !labelMatches j p sym then continue
+    let other := j.other sym.name sym.info
     let matchesName := out.symbols.toList.filter (fun s =>
-      s.name == sym.name && (s.binding == 0) == (sym.binding == 0) &&
+      s.name == sym.name && ((s.binding == 0) == (sym.binding == 0) || localized other s) &&
       s.sect > 0 && s.sect < out.sections.size)
     if sym.binding == 0 && matchesName.length > 1 then
       deferred := (sym,matchesName) :: deferred
       continue
     let [found] := matchesName
       | throw s!"ambiguous or missing {String.ofList (sym.name.map Char.ofNat)}"
-    need (found.binding == sym.binding && found.value ≥ sym.value &&
+    need (found.other == other) "symbol visibility mismatch"
+    need ((found.binding == sym.binding || localized other found) && found.value ≥ sym.value &&
       found.size == sym.size) "binding, size or address mismatch"
     let a := found.value - sym.value
     need (addr.isNone || addr == some a) "inconsistent input placement"
@@ -35,7 +42,7 @@ private def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) 
   let some a := addr | return none
   for (sym,choices) in deferred do
     need ((choices.filter fun s =>
-      s.binding == 0 && s.value == a + sym.value && s.size == sym.size).length == 1)
+      s.binding == 0 && s.other == 0 && s.value == a + sym.value && s.size == sym.size).length == 1)
       "ambiguous or misplaced local symbol"
   return some a
 
@@ -91,16 +98,22 @@ private def placeParts (j : Job) (b : ByteArray)
     "expected static PT_LOAD layout"
   let mut layout := j.absoluteBases
   for defn in j.options.definitions do
-    let [a] := f.symbols.toList.filter (fun s => s.name == defn.name.bytes && s.binding != 0)
+    let other := j.visibility defn.name.bytes
+    let [a] := f.symbols.toList.filter (fun s =>
+      s.name == defn.name.bytes && (s.binding != 0 || localized other s))
       | throw "missing absolute assignment"
-    need (a.sect == 0xfff1 && a.binding == 1 && a.value == defn.value && a.size == 0) "stale absolute assignment"
+    need (a.other == other) "assignment visibility mismatch"
+    need (a.sect == shnAbs && (a.binding == 1 || localized other a) &&
+      a.value == defn.value && a.size == 0) "stale absolute assignment"
   for a in j.absolute do
     let sym := a.symbol
     if sym.name.isEmpty then continue
+    let other := j.other sym.name sym.info
     let choices := f.symbols.toList.filter (fun s =>
-      s.name == sym.name && s.sect == shnAbs && s.binding == sym.binding)
+      s.name == sym.name && s.sect == shnAbs && (s.binding == sym.binding || localized other s))
     -- GNU ld may discard local absolute labels along with their file's last section.
     if j.source.gc && sym.binding == 0 && choices.isEmpty then continue
+    need (choices.all fun s => s.other == other) "absolute visibility mismatch"
     need ((sym.binding == 0 || choices.length == 1) &&
       choices.any (fun s => s.value == sym.value && s.size == sym.size))
       "stale absolute definition"

@@ -54,33 +54,37 @@ structure Symbol where
   shndx : Nat
   value : Nat
   size : Nat
+  other : Nat
   deriving DecidableEq
+
+def label (j : Job) (name : Name) (info shndx value size : Nat) : Symbol :=
+  ⟨name,info,shndx,value,size,j.other name info⟩
 
 /-- Index zero in either table denotes the empty name. -/
 def nameOffset (name : Name) (names : List Name) :=
   if name.isEmpty then 0 else offset name names
 
 def symbolCells (names : List Name) (p : Nat) (s : Symbol) : List Cell :=
-  [⟨p,4,nameOffset s.name names⟩,⟨p+4,1,s.info⟩,⟨p+5,1,0⟩,⟨p+6,2,s.shndx⟩,
+  [⟨p,4,nameOffset s.name names⟩,⟨p+4,1,s.info⟩,⟨p+5,1,s.other⟩,⟨p+6,2,s.shndx⟩,
    ⟨p+8,8,s.value⟩,⟨p+16,8,s.size⟩]
 
 def sectionLabels (j : Job) (placed : List Slot := slots j) : List Symbol :=
   placed.indexed.flatMap fun (i,s) =>
     s.part.labels.filterMap fun sym =>
       if labelMatches j s.part sym then
-        some (Symbol.mk sym.name sym.info (i+1) (s.base.address+sym.value) sym.size)
+        some (label j sym.name sym.info (i+1) (s.base.address+sym.value) sym.size)
       else none
 
 def absolutes (j : Job) : List Symbol :=
   j.absolute.filterMap fun a =>
     if a.symbol.name.isEmpty then none
-    else some (Symbol.mk a.symbol.name a.symbol.info shnAbs a.symbol.value a.symbol.size)
+    else some (label j a.symbol.name a.symbol.info shnAbs a.symbol.value a.symbol.size)
 
-def assignedLabel (a : Assignment) : Symbol :=
-  ⟨a.name.bytes,16,shnAbs,a.value,0⟩
+def assignedLabel (j : Job) (a : Assignment) : Symbol :=
+  label j a.name.bytes 16 shnAbs a.value 0
 
 def labels (j : Job) : List Symbol :=
-  sectionLabels j ++ absolutes j ++ j.options.definitions.map assignedLabel
+  sectionLabels j ++ absolutes j ++ j.options.definitions.map (assignedLabel j)
 
 /-- Only cells before the first load contribution or after the last
 contribution belong to the directory. The null rows are also required to be zero. -/
@@ -112,7 +116,7 @@ def globalRows (j : Job) := ((labels j).filter (fun s => s.info ≥ 16)).eraseDu
 def outputTables (j : Job) : OutputTables :=
   let locals := localRows j
   let ordered := locals ++ globalRows j
-  ⟨slots j,⟨[],0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j⟩
+  ⟨slots j,⟨[],0,0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j⟩
 
 structure SectionHeader where
   name : Name

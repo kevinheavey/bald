@@ -7,7 +7,7 @@ import struct
 import sys
 import tempfile
 
-from link_reference import assemble, require, run
+from link_reference_tools import assemble, require, run
 
 
 def sections(image):
@@ -74,6 +74,8 @@ print(c.c_long.in_dll(lib, 'quantity').value)""", "123456789 0\n123456790")
         run(tool, "-o", out, "-shared", "-soname", "many.so", "many.o")
         observe(out, "print(c.c_long.in_dll(lib,'left').value, c.c_long.in_dll(lib,'right').value, lib.answer())",
                 "-4 64 71")
+    hidden = assemble("private", ".data\n.globl item\n.hidden item\nitem: .quad 1")
+    run(ref, "-o", "bad.so", "-shared", "-soname", "bad.so", hidden, failure="unsupported dynamic visibility")
     bad = assemble("unsupported", ".bss\n.globl zero\nzero: .skip 8")
     run(ref, "-o", "bad.so", "-shared", "-soname", "bad.so", bad, failure="expected ordinary")
     require(not Path("bad.so").exists(), "published failed link")

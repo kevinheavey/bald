@@ -47,10 +47,10 @@ def checkTypes (files : List ByteArray) (i : Input) : ResultOf Unit := do
 
 def tables (j : Job) (xs : List Slot) (base symoff : Nat) : OutputTables :=
   let syms := ((sectionLabels j xs).map (Tls.publish base)) ++
-    absolutes j ++ j.options.definitions.map assignedLabel
+    absolutes j ++ j.options.definitions.map (assignedLabel j)
   let locals := syms.filter fun s => s.info < 16
   let globals := (syms.filter fun s => s.info ≥ 16).eraseDups
-  ⟨xs,⟨[],0,0,0,0⟩ :: (locals ++ globals),locals.length+1,symoff⟩
+  ⟨xs,⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,symoff⟩
 
 def place (j : Job) : ResultOf Image := do
   let body := up (64 + 56*(j.parts.length+4))

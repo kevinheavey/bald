@@ -55,7 +55,7 @@ theorem output_symbol (ok : prepare r = .ok j) (image : Executable j b)
     {i : Nat} {sym : Symbol} (pos : (outputTables j).symbols[i]? = some sym) :
     let t := outputTables j
     readSymbol b 8 t.st t.strings i = .ok sym.decoded ∧
-    number b (t.symoff+i*24+4) 1 = sym.info ∧ number b (t.symoff+i*24+5) 1 = 0 := by
+    number b (t.symoff+i*24+4) 1 = sym.info ∧ number b (t.symoff+i*24+5) 1 = sym.other := by
   intro t
   have cells : Present b t.cells := (Present.append image.1.2).2
   have space : t.shoff ≤ b.size := by rw [image.1.1]; exact Nat.le_add_right ..

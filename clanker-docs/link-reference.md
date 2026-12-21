@@ -96,6 +96,23 @@ TLS, including zero-filled storage and cross-object definitions. The
 front end selects it for TLS inputs or with `--runtime`. Use `--check`
 for these images. The executable must install FS before accessing TLS.
 
+## Static visibility
+
+Hidden and protected globals still resolve by name across regular objects
+and selected archive members. Strong, weak and COMMON precedence is
+unchanged. For a given name, any hidden declaration takes priority over
+protected, then default. This includes undefined references and losing
+definitions, even when GC drops their sections. A local with the same
+name and a member left in the archive have no effect.
+
+The reference preserves the winning global or weak binding in
+`.symtab`. The [visibility proof](../verification/LinkReferenceVisibility.lean)
+relates its `st_other` byte to symbol slots in selected files.
+`--audit` also accepts a hidden symbol localized by the external linker
+if it retains hidden visibility. The history certificate reader still
+requires default visibility. The [static cases](../verification/link_reference_static.py)
+include freestanding GCC and, when installed, Clang programs.
+
 ## Frame records
 
 The linker can copy GNU assembler `.eh_frame` contributions into separate
@@ -715,7 +732,7 @@ covers both generated functions and the proofs of agreement.
 The input profile covers regular ELF64 little-endian relocatables,
 nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 `.bss` NOBITS and dotted subsections, local and section-symbol references,
-default-visible global and weak references, absolute definitions,
+default, hidden and protected global and weak symbols, absolute definitions,
 nonempty global `STT_OBJECT` COMMON declarations,
 COMDAT, GNU section retention, optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,

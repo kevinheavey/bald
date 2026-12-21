@@ -62,6 +62,9 @@ theorem labels_unique (ok : prepare r = .ok j) (file : Executable j out)
   have sect : x.shndx = y.shndx := SectionOf.unique file one.2.2.2.2.2.2.2 two.2.2.2.2.2.2.2
   have addr : x.value = y.value := one.1.trans two.1.symm
   have size : x.size = y.size := one.2.1.trans two.2.1.symm
+  have other : x.other = y.other := by
+    rw [label_other (List.mem_filter.mp (List.mem_eraseDups.mp left)).1,
+      label_other (List.mem_filter.mp (List.mem_eraseDups.mp right)).1,name,same]
   cases x; cases y
   congr 1 <;> assumption
 

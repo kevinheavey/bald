@@ -44,7 +44,7 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
       _,yes,bounds,span,rfl⟩ | ⟨c,live,rfl⟩
   · have assign : v ∈ j.options.definitions := by rwa [options_eq ok]
     have zero := assignment_base assign
-    refine ⟨assignedLabel v,List.mem_append_right _ (List.mem_map_of_mem assign),id,
+    refine ⟨assignedLabel j v,List.mem_append_right _ (List.mem_map_of_mem assign),id,
       by change (16:Nat) / 16 ≠ 0; decide,by change (16:Nat) % 16 ≤ 2; decide,?_,rfl⟩
     change v.value = (atId (layout j) 0).address + v.value
     rw [model.1.2.1.1 _ zero,Nat.zero_add]
@@ -57,7 +57,7 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
     obtain ⟨n,atSlot⟩ := List.mem_iff_getElem?.mp slot
     let sym : Objects.Symbol := ⟨c.name,shnCommon,17,0,0,c.size⟩
     have label : sym ∈ t.part.labels := by rw [same]; exact List.mem_singleton_self _
-    refine ⟨⟨c.name,17,n+1,t.base.address+0,c.size⟩,
+    refine ⟨LinkReference.label j c.name 17 (n+1) (t.base.address+0) c.size,
       List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
         ⟨(n,t),List.mk_mem_indexed_iff_getElem?.mpr atSlot,List.mem_filterMap.mpr ⟨sym,label,?_⟩⟩)),
       name.trans id,by change (17:Nat) / 16 ≠ 0; decide,by change (17:Nat) % 16 ≤ 2; decide,?_,rfl⟩
@@ -87,7 +87,7 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
     have m : c ∈ j.absolute := (parse_constants input c).mpr
       ⟨⟨idx,b,f,i,pos,read,row,abs,by change sym.kind ≠ 4; have := ordinary.2; omega,rfl⟩,
         by change lookup j.source.input (fromSymbol idx i sym).key = _; rwa [(winner_origin ok win).1]⟩
-    refine ⟨⟨sym.name,sym.info,shnAbs,sym.value,sym.size⟩,
+    refine ⟨label j sym.name sym.info shnAbs sym.value sym.size,
       List.mem_append_left _ (List.mem_append_right _ (List.mem_filterMap.mpr ⟨c,m,?_⟩)),
       id,global,ordinary.2,(absolute_target ok model m).2.2.1.symm,rfl⟩
     simp [c,name]
@@ -104,12 +104,12 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
     rw [(part_labels raw parsed).2]
     exact List.mem_filter.mpr ⟨List.mem_iff_getElem?.mpr ⟨i,by simpa using row⟩,
       by simp [name,sectionRow.2.1]⟩
-  refine ⟨⟨sym.name,sym.info,n+1,t.base.address+sym.value,sym.size⟩,
+  refine ⟨LinkReference.label j sym.name sym.info (n+1) (t.base.address+sym.value) sym.size,
     List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
       ⟨(n,t),List.mk_mem_indexed_iff_getElem?.mpr atSlot,List.mem_filterMap.mpr ⟨sym,label,?_⟩⟩)),
     id,global,ordinary.2,?_,rfl⟩
   · simp [labelMatches,id,win,part,fromSymbol]
-  · change _ = (atId (layout j) (idx*65536+sym.sect)).address+sym.value
+  · change t.base.address + sym.value = (atId (layout j) (idx*65536+sym.sect)).address+sym.value
     rw [← part,address file.2.placed slot]
 
 theorem winner_row (ok : prepare r = .ok j) (file : Executable j out)

@@ -58,7 +58,7 @@ def DirectoryCorrect (j : Job) (b : ByteArray) :=
   (∀ s, s ∈ t.symbols.tail ↔ s ∈ labels j) ∧
   (∀ i s, t.symbols[i]? = some s →
     t.decoded.symbols[i]? = some s.decoded ∧
-    number b (t.st.start + i*24 + 4) 1 = s.info ∧ number b (t.st.start + i*24 + 5) 1 = 0 ∧
+    number b (t.st.start + i*24 + 4) 1 = s.info ∧ number b (t.st.start + i*24 + 5) 1 = s.other ∧
     (i < t.st.info ↔ s.decoded.binding = 0)) ∧
   ∀ i h, t.headers[i]? = some h →
     readHeader b t.decoded i = .ok (h.name,h.sectionAt i,h.addr,h.alignment)

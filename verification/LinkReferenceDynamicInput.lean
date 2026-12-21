@@ -47,6 +47,7 @@ def prepare (soname : Name) (version : Option Name) (b : ByteArray)
   let parts ← (sections.filter fun s => s.size > 0 && s.flags &&& 2 != 0).mapM (piece b md.strings)
   need (decide (parts.map Piece.label).Nodup) "duplicate contribution"
   let globals := f.symbols.toList.filter fun s => s.binding != 0
+  need (globals.all fun s => s.other == 0) "unsupported dynamic visibility"
   let (undefs,defs) := globals.partition (·.sect == 0)
   need (!defs.isEmpty && decide (globals.map Objects.Symbol.name).Nodup) "missing or duplicate exports"
   for s in defs do

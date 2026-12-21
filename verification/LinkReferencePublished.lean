@@ -93,13 +93,32 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
   · change (16:Nat) % 16 ≤ 2
     decide
 
+theorem label_other {s : Symbol} (m : s ∈ labels j) : s.other = j.other s.name s.info := by
+  rcases List.mem_append.mp m with m | assign
+  · rcases List.mem_append.mp m with m | constant
+    · obtain ⟨⟨_,_⟩,_,atPart⟩ := List.mem_flatMap.mp m
+      obtain ⟨_,_,eq⟩ := List.mem_filterMap.mp atPart
+      split at eq <;> cases eq
+      rfl
+    obtain ⟨_,_,eq⟩ := List.mem_filterMap.mp constant
+    split at eq <;> cases eq
+    rfl
+  obtain ⟨_,_,rfl⟩ := List.mem_map.mp assign
+  simp only [assignedLabel,label]
+
 theorem row_binding {i : Nat} {sym : Objects.Symbol}
     (row : (outputTables j).decoded.symbols[i]? = some sym) :
-    sym.other = 0 ∧ (i < (outputTables j).firstGlobal ↔ sym.binding = 0) := by
+    sym.other = j.other sym.name sym.info ∧ (i < (outputTables j).firstGlobal ↔ sym.binding = 0) := by
   simp only [OutputTables.decoded,List.getElem?_toArray,List.getElem?_map,
     Option.map_eq_some_iff] at row
   obtain ⟨s,atRow,rfl⟩ := row
-  exact ⟨rfl,global_boundary atRow⟩
+  refine ⟨?_,global_boundary atRow⟩
+  cases i with
+  | zero =>
+    simp [outputTables] at atRow
+    subst s
+    rfl
+  | succ n => exact label_other ((output_labels j).mp (List.mem_of_getElem? (i := n) atRow))
 
 theorem published_global (ok : prepare r = .ok j) (file : Executable j out)
     {i : Nat} {sym : Objects.Symbol} (row : (outputTables j).decoded.symbols[i]? = some sym)
