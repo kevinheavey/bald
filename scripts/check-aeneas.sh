@@ -409,7 +409,7 @@ slot_assignment() {
 }
 
 key_numbers() {
-    frontend --start-from crate::occurrence_key \
+    frontend --start-from crate::occurrence_key --start-from crate::shard_offsets \
         --start-from bald_resolve_types::shard_of_hash --include bald_resolve_types::shard_of_hash \
         --include bald_resolve_types::NSHARDS --include bald_input_types::NAME_SHARDS \
         --start-from crate::fresh_entry --start-from bald_resolve_names::ShardEntry::matches \
@@ -581,6 +581,7 @@ target_check() (
         LinkKeyGather LinkKeyMark LinkKeyChunks LinkKeyWords LinkKeyWindow
         LinkKeyPlan LinkKeyHome LinkKeyCoverage LinkKeyRanges
         LinkKeyItems LinkKeyLive LinkKeyDirectory LinkKeyGathered LinkKeyRoute
+        LinkScatterRows LinkScatterOffsets
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports

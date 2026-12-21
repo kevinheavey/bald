@@ -265,3 +265,71 @@ fn partitioned_archive_keys_and_file_slots_agree() {
         }
     }
 }
+
+#[test]
+fn unkeyed_shards_follow_file_then_symbol_order() {
+    use bald_resolve_types::{NSHARDS, name_hash, shard_of_hash};
+    use std::fmt::Write;
+
+    // Interleave all shards. The last file repeats the first file's
+    // names in reverse and contributes a second round of fresh names.
+    let mut buckets = vec![Vec::new(); NSHARDS];
+    for i in 0..10000 {
+        let name = format!("scatter_{i}");
+        let shard = shard_of_hash(name_hash(name.as_bytes()));
+        buckets[shard].push(name);
+        if buckets.iter().all(|b| b.len() >= 5) {
+            break;
+        }
+    }
+    assert!(buckets.iter().all(|b| b.len() >= 5));
+    let mut defs = String::from(".data\n");
+    let mut refs = String::from(".data\n");
+    for i in 0..3 {
+        for bucket in &buckets {
+            let name = &bucket[i];
+            writeln!(defs, ".globl {name}\n{name}: .byte 1").unwrap();
+        }
+    }
+    for bucket in buckets.iter().rev() {
+        for name in bucket[..3].iter().rev() {
+            writeln!(refs, ".quad {name}").unwrap();
+        }
+        for name in &bucket[3..5] {
+            writeln!(refs, ".globl {name}\n{name}: .byte 2").unwrap();
+        }
+    }
+
+    let data = [object(&defs), object(".data\n.byte 0\n"), object(&refs)];
+    let storage = LinkStorage::new();
+    bald_test_support_par::par(|par| {
+        let files: [FileRef<'_>; 3] =
+            [0, 1, 2].map(|i| &*parse_object(par, &storage, ["defs.o", "empty.o", "refs.o"][i], &data[i]).unwrap());
+        let phase = resolve_phase1(par, &storage, &files, &[], false, false).unwrap();
+        let mid = resolve_mid(par, &storage, &files, &[None, None, None], phase, POLICY);
+        assert!(mid.errors.is_empty() && mid.shard_out.iter().all(|s| s.errors.is_empty()));
+        assert!(mid.keyed.is_none() && mid.file_globals[1].is_empty());
+
+        // Read actual symbol order from the objects, independent of the
+        // assembler's choice of symbol table order and of native metadata.
+        let mut expected = Vec::new();
+        for shard in 0..NSHARDS {
+            for file in files {
+                for sym in &file.symbols[file.first_global..] {
+                    let name = file.sym_name(sym);
+                    if shard_of_hash(name_hash(name)) == shard && !expected.contains(&name) {
+                        expected.push(name);
+                    }
+                }
+            }
+        }
+        assert_eq!(expected.len(), NSHARDS * 5);
+        assert_eq!(mid.globals.iter().map(|g| g.name()).collect::<Vec<_>>(), expected);
+        for (file, row) in files.iter().zip(&mid.file_globals) {
+            assert_eq!(row.len(), file.symbols.len() - file.first_global);
+            for (id, sym) in row.iter().zip(&file.symbols[file.first_global..]) {
+                assert_eq!(expected[id.index()], file.sym_name(sym));
+            }
+        }
+    });
+}

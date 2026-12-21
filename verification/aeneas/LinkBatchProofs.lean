@@ -1,6 +1,7 @@
 import LinkComdatWriters
 import LinkSlotSingle
 import LinkKeyRows
+import LinkScatterOffsets
 import LinkKeyAccept
 import LinkKeyGathered
 import LinkKeyRange
@@ -33,6 +34,8 @@ run_cmd do
       ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
+      ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,
+      ``LinkReference.Scatter.separated, ``LinkReference.Scatter.position,
       ``KeyNumbers.occurrence_key, ``LinkReference.Keys.saved_value, ``LinkReference.Keys.choice,
       ``LinkReference.Keys.retained, ``LinkReference.Keys.reprobe, ``LinkReference.Keys.same_cell,
       ``LinkReference.Keys.cell_key, ``LinkReference.Keys.chosen,

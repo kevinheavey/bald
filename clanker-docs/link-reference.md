@@ -1909,6 +1909,17 @@ placements from the entry and relocation graph alone.
    values and probe answers supplied per spelling, [the full scan](../verification/aeneas/LinkBatchCollected.lean)
    gives the same labels for every worker completion order.
 
+   Within each file the [bucket proof](../verification/aeneas/LinkScatterRows.lean)
+   gives each row a position from its shard and the number of earlier
+   rows in that shard. The sixteen ranges are disjoint and cover the
+   whole nonlocal suffix. From the counts of those rows, the translated
+   [Rust offset loop](../verification/aeneas/LinkScatterOffsets.lean)
+   produces all seventeen boundaries. A 32-bit bound on the file's
+   nonlocal count suffices for every intermediate sum. The [native
+   test](../crates/bald-resolve-shards/tests/sparse_exclusions.rs)
+   interleaves all sixteen shards across two objects with an empty file
+   between them and compares IDs with the physical symbol table order.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)

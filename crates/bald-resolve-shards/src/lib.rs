@@ -281,8 +281,9 @@ type FileRest<'w, 'link> = (Vec<WrappedOccurrence<'w>>, u16, &'link mut [u32]);
 #[inline]
 fn shard_offsets(counts: &[u32; NSHARDS]) -> [u32; NSHARDS + 1] {
     let mut offsets = [0u32; NSHARDS + 1];
+    let (counts, out) = (counts.as_slice(), offsets.as_mut_slice());
     for s in 0..NSHARDS {
-        offsets[s + 1] = offsets[s] + counts[s];
+        out[s + 1] = out[s] + counts[s];
     }
     offsets
 }
