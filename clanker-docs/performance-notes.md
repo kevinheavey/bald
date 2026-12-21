@@ -3041,6 +3041,49 @@ the archive identities. The remaining 12 re-placements and four
 in-place patches gave identical outputs. All 34 unchanged retries
 took the null path.
 
+### Checking the next edit during short pauses after large changes
+
+An inspection refused because the changed inputs exceed a size or
+count budget can be cheap. Its successors on Typst were much smaller.
+After three such refusals the next four links still kept the incremental
+records. After the fourth refusal the next eight did too. Four edits
+in this second pause could have used the records.
+
+If an input budget refusal starts one of those pauses and the check
+takes less than the existing costly-attempt threshold, mark the high
+bit of the remaining countdown. An older reader rejects a tagged count
+as out of range and tries earlier. A new reader checks the remaining
+count against the same bounds. This only changes whether to attempt
+the normal proof for a new edit. The proof, budgets and size limits
+stay in place. A further cheap refusal counts down the pause as usual.
+An expensive check ends the extra probes. Preserve the previous
+behavior for active re-placements, command churn, forced eager spacing
+and the longer pauses that stop keeping the records.
+
+Two passes in opposite orders over the 20 linked Typst edits on the
+same Ryzen used the normal adaptive policy and `--stats`. The two
+builds used the same placement rules, with the new short-pause check
+enabled in one. Totals exclude the initial commands.
+
+| Edits | Foreground | Through completion |
+|---|---:|---:|
+| All 40 | 11.49 → 9.68 s | 17.41 → 14.51 s |
+| The eight that switched to re-placement | 2.68 → 0.87 s | 4.01 → 1.17 s |
+
+Both passes switched edits 17 through 20. Each new executable matched
+the corresponding forced-attempt run above. The other 32 edits
+matched the baseline byte for byte. All compiled the fixture correctly.
+
+A first version that only rechecked broad inspections also ran over
+44 rust-analyzer and 24 Ruff edits. Every route and byte matched.
+Ruff stayed within 0.2% on both clocks. A slow baseline rebuild on
+rust-analyzer accounted for the apparent gain. The final version
+also checks a small edit after a quick refusal. A regression test
+compares that link with a fresh one. Alternating the size of a
+72 MiB input over 24 one-worker links gave the same outputs, return
+values and countdowns as the previous build. Both entered the
+longer pause after the fifth counted refusal.
+
 ### Reading Intel HEX and S-record data from the completed ELF
 
 Intel HEX, S-record and symbolsrec output can consume the same completed

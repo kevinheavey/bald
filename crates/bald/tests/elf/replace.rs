@@ -5393,6 +5393,27 @@ fn read_refusals(t: &TestDir) -> Vec<u32> {
     record.chunks(4).map(|word| u32::from_le_bytes(word.try_into().unwrap())).collect()
 }
 
+/// An ordinary refusal still makes a growing edit wait. After a quick
+/// budget refusal the same short pause checks the next edit's own size.
+#[test]
+fn a_small_edit_is_tried_during_a_pause_for_large_edits() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    let lib = |more| growing_library("", more, "hi");
+    let inputs = [main, t.pie("lib.c", &lib(0))];
+    expect_route(spaced_relink(&t, &inputs), "full");
+    write_refusals(&t, &[3, 4, 1000, 0, 0, 0]);
+    t.pie("lib.c", &lib(1));
+    let log = spaced_relink(&t, &inputs);
+    assert!(log.contains("attempts were refused: 3 more links"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "full");
+
+    write_refusals(&t, &[3, (1 << 31) | 4, 1000, 0, 0, 0]);
+    t.pie("lib.c", &lib(2));
+    let log = spaced_relink(&t, &inputs);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    assert_eq!(read_refusals(&t)[..2], [0, 0]);
+}
+
 /// Links spaced after refused patches are not laid out again, but a quiet
 /// edit (one that changes bytes, not sizes or names) is still written where
 /// it is: it costs a fraction of the link, and it says nothing of the next
