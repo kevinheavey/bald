@@ -50,17 +50,27 @@ The caller chooses the additional observation to establish.
 | `provider` | [All exported functions](../verification/LinkHistoryDynamicExports.lean) in both directions, including uncalled functions. These must be sized and have matching loaded code. |
 | `consumer` | [Every supported caller operand](../verification/LinkHistoryDynamicBindings.lean) reaches the same declared function and body through a PLT or GOT site. |
 | `exit-N` | A directly calling PIE also has a nonempty matching execution trace ending in status N. |
+| `relay` | Follow [intermediate calls](../verification/LinkHistoryRelayPath.lean) at every supported operand. Check the sequence of wrappers and the entire leaf function body. |
+| `nested-N` | A PIE executes at least one intermediate call. Both executions use the same sequence of routes and finish with status N. |
 | `pointers` | [Pointer fields](../verification/LinkReferenceDynamicComparePointersProofs.lean) agree on local targets and symbolic lookups. Non-pointer bytes agree after any prior lazy calls. |
-| `scope` | No extra observation. Useful when a consumer calls a function which itself calls another DSO and contains layout-dependent displacements. |
+| `scope` | No extra observation. For example, link a DSO before supplying the executable that may interpose its definitions. |
 
 [fast_exit](../verification/LinkHistoryDynamicExit.lean) combines the
 prefix, the old output, the actual native writes, the independent sparse
 patch, the fresh link and both executions. It applies at any accepted
 fast `exit-N` record, including a null hit. The program proof uses the
 [integer instruction and leaf-call model](link-dynamic.md#exit-status-from-bound-calls).
-It does not cover arbitrary machine code, constructors or the host
-loader implementation. Binding agreement alone cannot imply an exit
-status for a transitive caller.
+[fast_nested](../verification/LinkHistoryDynamicExit.lean) gives the
+corresponding result through a chain of wrappers. At each hop the proof
+follows the loaded instruction to a direct local definition, PLT stub
+or GOT slot and recovers the next function at that image's own address.
+The proof of each lookup allows arbitrary prior lazy calls.
+
+[The decoder](../verification/LinkHistoryRelayDecode.lean) accepts tail
+jumps and single calls surrounded by an eight-byte stack adjustment and
+a return. These wrappers pass the integer arguments and result through.
+The checker bounds the search to 64 functions per route. Neither model
+covers arbitrary machine code, constructors or the host loader implementation.
 
 To check the theorems and their axiom dependencies, use the pinned Lean
 compiler in the repository root.
@@ -99,6 +109,11 @@ This is also part of `scripts/check-relr-proof.sh --images` and
 `--dynamic`. The histories change an unused export, swap weak and strong
 providers, redirect PLT and GOT operands, change symbol versions, change
 direct and transitive dependencies and switch hash and binding options.
+One edit changes the status from 26 to 32 through four wrappers without
+changing either executable. Another switches a weak definition between
+interposed and direct local binding. The local-call control changes both
+the definition and its recorded input snapshots together, so the changed
+instruction is only visible when following the actual call.
 Pointer edits use both RELA and RELR. Each successful executable runs
 with default binding, `LD_BIND_NOW=1` and `LD_BIND_NOT=1`. Controls change
 the recorded flags, providers, raw inputs, patch windows, store program,

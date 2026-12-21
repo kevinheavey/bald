@@ -1,4 +1,5 @@
 import LinkHistoryDynamicExports
+import LinkHistoryRelayAgreement
 import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicComparePointersProofs
 import LinkReferenceDynamicCompareScopeProofs
@@ -13,6 +14,8 @@ inductive Role where
   | scope
   | consumer
   | entry (status : Nat)
+  | relay
+  | nested (status : Nat)
   | pointers
   | provider
   deriving DecidableEq
@@ -65,6 +68,8 @@ def Extra (a : Scope.Agreement j b libs) : Role → Type
   | .scope => Unit
   | .consumer => Calls a
   | .entry n => Execution a n
+  | .relay => Relay.Routes a
+  | .nested n => Relay.Agreement a n
   | .pointers => PLift (Data a)
   | .provider => ExportAgreement a.left a.right
 
@@ -93,6 +98,8 @@ def compare (j : Job) (b : ByteArray) (libs : List ByteArray) (role : Role) :
     | .scope => pure ()
     | .consumer => checkCalls a
     | .entry n => checkExit a n
+    | .relay => Relay.compareRoutes a
+    | .nested n => Relay.compare a n
     | .pointers => checkData a
     | .provider => compareExports a.left a.right : Except String (Extra a role))
   if ok : Settings j a.left.main ∧ Settings j a.right.main ∧
@@ -122,6 +129,12 @@ theorem Agreement.exits {status} (a : Agreement j b libs (.entry status)) :
     ⟨a.toIndependent,e.calls.values,e.calls.left,e.calls.right⟩
   let run : Exit.Agreement j b libs status := ⟨code,e.trace,e.invoked,e.first,e.second⟩
   exact ⟨e.trace,Exit.sameExit run⟩
+
+theorem Agreement.nested {status} (a : Agreement j b libs (.nested status)) :
+    ∃ fs, Relay.Nested fs ∧ Relay.Exits a.left fs status ∧ Relay.Exits a.right fs status ∧
+      ∀ r ∈ fs, Relay.Reached a.left r ∧ Relay.Reached a.right r := by
+  have e : Relay.Agreement a.toAgreement status := a.extra
+  exact ⟨e.trace,e.used,e.left,e.right,fun _ mem => e.samePath mem⟩
 
 theorem Agreement.functions (a : Agreement j b libs .consumer) {op : Operand} {i : Nat}
     (row : (operands j)[i]? = some op) :

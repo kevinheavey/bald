@@ -49,13 +49,17 @@ def main : IO Unit := do
     let role ← match tag with
       | "consumer" => pure Role.consumer
       | "provider" => pure Role.provider
+      | "relay" => pure Role.relay
       | "pointers" => pure Role.pointers
       | "scope" => pure Role.scope
       | _ => do
-        let ["exit",value] := tag.splitOn "-" | throw (IO.userError "unknown dynamic role")
+        let [label,value] := tag.splitOn "-" | throw (IO.userError "unknown dynamic role")
         let some n := value.toNat? | throw (IO.userError "invalid exit status")
         unless n < 256 do throw (IO.userError "invalid exit status")
-        pure (.entry n)
+        match label with
+        | "exit" => pure (.entry n)
+        | "nested" => pure (.nested n)
+        | _ => throw (IO.userError "unknown dynamic role")
     let some runtime := keys.mapM String.toNat? | throw (IO.userError "invalid runtime key")
     let dir := FilePath.mk root
     let record ← load dir role route runtime

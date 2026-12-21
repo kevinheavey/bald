@@ -190,6 +190,9 @@ class Project:
         self.routes[route] += 1
         if role == "consumer" and expect is not None:
             role = f"exit-{expect}"
+        if role == "nested":
+            require(expect is not None, "missing nested status")
+            role = f"nested-{expect}"
         self.records.append(" ".join(map(str, (role, route, snap, *runtime))))
         if not reject:
             self.destinations[snap] = dst

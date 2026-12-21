@@ -64,14 +64,37 @@ def transitive(p):
     p.step(3, "consumer", bridge, libs=(1,), options=options)
     app = calls(11, ("bridge",))
     args = dict(libs=(3,), runtime=(1,), options=options)
-    old = p.step(0, "scope", app, **args, expect=16)
+    old = p.step(0, "nested", app, **args, expect=16)
     p.step(1, "provider", leaf(8, 43), routes=("patch",))
-    changed = p.step(0, "scope", app, **args, expect=19, routes=("null",))
+    changed = p.step(0, "nested", app, **args, expect=19, routes=("null",))
     for name in ("warm", "fresh"):
         require((old / name).read_bytes() == (changed / name).read_bytes(),
                 "transitive edit changed the caller")
     p.step(3, "consumer", bridge, libs=(1,), options=options)
     return old, changed
+
+
+def chain(p):
+    # Four wrappers exercise two tail jumps and two reserved-stack
+    # calls via GOT and PLT. Only the last provider is edited.
+    options = Options(path="$ORIGIN")
+    deps = (3, 1)
+    for dst, name, body in [
+        (9, "through", "sub $8,%rsp\ncall *bridge@GOTPCREL(%rip)\nadd $8,%rsp\nret"),
+        (10, "skip", "jmp through@PLT"),
+        (11, "pass", "jmp *skip@GOTPCREL(%rip)"),
+    ]:
+        p.step(dst, "relay", function(name, body), libs=deps[:1],
+               runtime=deps[1:], options=options)
+        deps = (dst, *deps)
+    src = calls(2, ("pass", "*pass", "pass"))
+    args = dict(libs=deps[:1], runtime=deps[1:], options=options)
+    first = p.step(0, "nested", src, expect=26, **args)
+    p.step(1, "provider", leaf(10, 43), routes=("patch",))
+    last = p.step(0, "nested", src, expect=32, routes=("null",), **args)
+    for name in ("warm", "fresh"):
+        require((first / name).read_bytes() == (last / name).read_bytes(),
+                "tail-call dependency edit changed the caller")
 
 
 def interposition(p):
@@ -80,12 +103,15 @@ def interposition(p):
     bridge = function("bridge", "sub $8,%rsp\ncall inc@PLT\nadd $8,%rsp\nret")
     p.step(7, "provider", override)
     for symbolic in ("", "-Bsymbolic-functions", "-Bsymbolic", ""):
-        p.step(8, "scope", bridge, options=Options(symbolic=symbolic), more=(definition,))
-        p.step(0, "scope", calls(7, ("bridge",)), libs=(7, 8), expect=10 if symbolic else 23)
+        dso = p.step(8, "scope", bridge, options=Options(symbolic=symbolic), more=(definition,))
+        app = p.step(0, "nested", calls(7, ("bridge",)), libs=(7, 8), expect=10 if symbolic else 23)
+        if symbolic == "-Bsymbolic-functions":
+            local = dso, app
     # A failed replacement of the overriding DSO must preserve its
     # earlier body for the following identical executable command.
     p.step(7, "provider", override, more=(override,), reject="duplicate symbol")
-    p.step(0, "scope", calls(7, ("bridge",)), libs=(7, 8), expect=23, routes=("null",))
+    p.step(0, "nested", calls(7, ("bridge",)), libs=(7, 8), expect=23, routes=("null",))
+    return local
 
 
 def order(p):
@@ -162,6 +188,25 @@ def replay(tool, records, failure=None):
         print(result.stdout, end="")
 
 
+def changed_leaf(tool, records, dso, app):
+    # Keep the full publication and both subsequent input captures in
+    # sync. Only execution through the direct local edge can distinguish
+    # these bytes on the next call. Scope and lookup order are unchanged.
+    files = [dso / "warm", app / "inputs/lib8.so", app / "obs-unit-2"]
+    original = files[0].read_bytes()
+    require(all(path.read_bytes() == original for path in files), "different provider inputs")
+    body = bytes.fromhex("48 8d 47 03 c3")
+    require(original.count(body) == 1, "ambiguous local definition")
+    changed = original.replace(body, bytes.fromhex("48 8d 47 04 c3"))
+    try:
+        for path in files:
+            path.write_bytes(changed)
+        replay(tool, records[:int(app.name)+1], f"{app}: different nested call trace or exit status")
+    finally:
+        for path in files:
+            path.write_bytes(original)
+
+
 def controls(tool, records, direct_files, indirect, data):
     initial, patch, start, moved, rejected = direct_files
     old, changed = indirect
@@ -195,6 +240,12 @@ def controls(tool, records, direct_files, indirect, data):
            "unrecognized dynamic call sequence")
     tamper(changed, "inputs/lib1.so", lambda _: (old / "inputs/lib1.so").read_bytes(),
            "stale input DSO")
+    prefix = records[:int(changed.name)+1]
+    prefix[-1] = prefix[-1].replace("nested-19", "nested-16")
+    replay(tool, prefix, "different nested call trace or exit status")
+    prefix = records[:int(start.name)+1]
+    prefix[-1] = prefix[-1].replace("exit-21", "nested-21")
+    replay(tool, prefix, "expected an executed intermediate call")
     # Permit copying eight bytes of unrelocated input over a packed
     # relative pointer. This is still a well-formed protected interval.
     def expose(plan):
@@ -210,12 +261,14 @@ def controls(tool, records, direct_files, indirect, data):
 def history(p, tool):
     first = direct(p)
     indirect = transitive(p)
+    chain(p)
     data = pointers(p)
     order(p)
-    interposition(p)
+    local = interposition(p)
     matrix(p)
     versions(p)
     controls(tool, p.records, first, indirect, data)
+    changed_leaf(tool, p.records, *local)
     replay(tool, p.records)
     # Execute the Lean writer's files in a separate tree, publishing
     # them in the original order so every executable sees its own DSOs.
@@ -230,7 +283,7 @@ def history(p, tool):
             p.actions[snap](out.name)
     apps = sum(dst == 0 for dst in p.destinations.values())
     print(f"Compared {len(p.records)} dynamic edits, {apps} executable revisions, "
-          f"13 negative controls, routes {dict(p.routes)}.")
+          f"16 negative controls, routes {dict(p.routes)}.")
 
 
 def main():
