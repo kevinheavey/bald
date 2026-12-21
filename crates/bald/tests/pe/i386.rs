@@ -253,6 +253,29 @@ fn an_i386_load_configuration_finds_the_decorated_guard_symbols() {
     }
 }
 
+/// lld-link's explicit `-stdcall-fixup` binds `_f@4` and `@g@8` to the
+/// undecorated `_f` and `_g` in any mode, not only with `-lldmingw`.
+#[test]
+fn explicit_stdcall_fixup_applies_outside_mingw_mode() {
+    let Some(t) = tools().then(P::new) else { return };
+    let caller = t.assemble("caller", TARGET, ".text\n.globl _entry\n_entry: call _st@4\ncall @fc@8\nret\n");
+    let callee = t.assemble("callee", TARGET, ".text\n.globl _st\n_st: ret\n.globl _fc\n_fc: ret\n");
+    let flags = ["/entry:entry", "/safeseh:no", "-stdcall-fixup"];
+    let ours = t.path("ours.exe");
+    run(Command::new(env!("CARGO_BIN_EXE_bald"))
+        .args(["-flavor", "lld-link", "--no-fork", "/subsystem:console", "/nodefaultlib"])
+        .args(flags)
+        .path_arg("/out", &ours)
+        .args([&caller, &callee]));
+    let theirs = t.path("theirs.exe");
+    run(reference_lld(Flavor::LldLink)
+        .args(["/subsystem:console", "/nodefaultlib", "/timestamp:0"])
+        .args(flags)
+        .path_arg("/out", &theirs)
+        .args([&caller, &callee]));
+    assert_eq!(std::fs::read(ours).unwrap(), std::fs::read(theirs).unwrap());
+}
+
 /// MSVC's `dllexport` directives name the decorated symbols (`/EXPORT:_add`,
 /// `/EXPORT:_mul@8`). lld-link exports `add` but `_mul@8` whole, and its
 /// import library offers `_add` through `__imp__add`.

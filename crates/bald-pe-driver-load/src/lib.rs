@@ -680,7 +680,7 @@ pub fn load<'link>(
                 || !pe_args.lld_link
                     && !request.ld_lld
                     && objects.first().is_some_and(|object| object.header.machine == IMAGE_FILE_MACHINE_AMD64))
-                && (!pe_args.lld_link || pe_args.lld_mingw)
+                && (!pe_args.lld_link || pe_args.lld_mingw || !pe_args.stdcall.fixup_warnings)
                 && pe_args.stdcall.fixup
                 && let Some(directives) = stdcall_fixups.discover(
                     par,
