@@ -50,6 +50,10 @@ def cbDelta (w : Nat) : Int :=
     w / 4 % 2 * 32 + w / 1024 % 4 * 8 + w / 8 % 4 * 2)
   if raw < 256 then raw else raw - 512
 
+def liValue (w : Nat) : Int :=
+  let raw : Int := ↑(w / 4096 % 2 * 32 + w / 4 % 32)
+  if raw < 32 then raw else raw-64
+
 def cjDelta (w : Nat) : Int :=
   let raw : Int := ↑(w / 4096 % 2 * 2048 + w / 256 % 2 * 1024 +
     w / 512 % 4 * 256 + w / 64 % 2 * 128 + w / 128 % 2 * 64 +

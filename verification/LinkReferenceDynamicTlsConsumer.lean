@@ -1,7 +1,7 @@
-import LinkReferenceDynamicTlsBatch
+import LinkReferenceDynamicTlsLocal
 
 /-! Reopen the consumer's physical symbol and relocation tables. Check
-ordinary fields, TLS instruction bytes and the shared resolver PLT
+ordinary fields, TLS instruction bytes and resolver call targets
 against the same load map. -/
 namespace LinkReference.Dynamic.TlsUse
 open Relr.Elf
@@ -11,7 +11,8 @@ open Relr.Dynamic.PltX86 (disp fits)
 def Resolvers (x : Image) (o : Relr.Dynamic.Mixed.Image) :=
   let i := indexOf x.job.imports resolverName
   ∀ u ∈ x.sites, u.slot.model = .gd →
-    u.call i ∈ x.job.calls ∧ o.raw[i]? = some ⟨resolverName,0x12,0,0,0⟩ ∧
+    (if viaGot u.callKind then u.access i ∈ x.job.fixups.indirect else u.call i ∈ x.job.calls) ∧
+      o.raw[i]? = some ⟨resolverName,0x12,0,0,0⟩ ∧
       o.ver.entries[i]? = some (some ⟨ascii "GLIBC_2.3",false,some loader⟩)
 
 def Bindings (x : Image) (o : Relr.Dynamic.Mixed.Image) :=
@@ -37,14 +38,6 @@ instance (x : Image) (o : Relr.Dynamic.Mixed.Image) : Decidable (Publishes x o) 
   unfold Publishes Resolvers Bindings
   infer_instance
 
-def Safe (x : TlsUse.Image) (o : Relr.Dynamic.Mixed.Image) (n p w : Nat) :=
-  Relr.Mapping.mapRange o.dir.ss n p w = some p ∧
-    ∀ r ∈ TlsUse.requests x, r.offset+TlsUse.width r ≤ p ∨ p+w ≤ r.offset
-
-instance (x o n p w) : Decidable (Safe x o n p w) := by
-  unfold Safe
-  infer_instance
-
 def Accesses (x : Image) (b : ByteArray) :=
   let m := x.layout.spots
   ∀ u ∈ x.sites,
@@ -62,13 +55,17 @@ def Ordinary (x : Image) (b : ByteArray) :=
   let m := x.layout.spots
   let j := x.job
   LinkLayout.Valid ⟨b.size,j.fields m ++ j.fixups.fields m,bytes b⟩ ∧
-  (∀ r ∈ j.fixups.indirect, r.operand.Intact b (addr m ".text"+r.offset)) ∧
+  (∀ r ∈ j.fixups.indirect,
+    let p := addr m ".text"+r.offset
+    let dest := j.fixups.target m r
+    r.operand.Intact b p ∧ fits dest (p+r.operand.width) ∧
+      number b p 4 = disp dest (p+r.operand.width)) ∧
   (∀ r ∈ j.fixups.fixed, r.operand.Intact b (addr m ".text"+r.offset)) ∧
   (requests x).Pairwise fun a d =>
     a.offset + width a ≤ d.offset ∨ d.offset + width d ≤ a.offset
 
 instance (x b) : Decidable (Ordinary x b) := by
-  unfold Ordinary
+  unfold Ordinary fits
   infer_instance
 
 structure Certificate (x : Image) (b : ByteArray) where
@@ -80,6 +77,7 @@ structure Certificate (x : Image) (b : ByteArray) where
   relocated : records obj = .ok (requests x)
   accesses : Accesses x b
   ordinary : Ordinary x b
+  privateTls : TlsLocal.Installed x b obj
   calls : Calls x.job x.layout.spots b
   frames : Frames.check x.job.ranges b true
 
@@ -96,16 +94,18 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
           if same : actual = requests x then
             if sites : Accesses x b then
               if ordinary : Ordinary x b then
-                if plt : Calls x.job x.layout.spots b then
-                  if frames : Frames.check x.job.ranges b true then
-                    return ⟨o,h,pub,ok,prot.down,by rw [rs,same],sites,ordinary,plt,frames⟩
-                  throw "invalid TLS consumer unwind table"
-                throw "invalid TLS resolver PLT"
+                if ld : TlsLocal.Installed x b o then
+                  if plt : Calls x.job x.layout.spots b then
+                    if frames : Frames.check x.job.ranges b true then
+                      return ⟨o,h,pub,ok,prot.down,by rw [rs,same],sites,ordinary,ld,plt,frames⟩
+                    throw "invalid TLS consumer unwind table"
+                  throw "invalid TLS resolver PLT"
+                throw "invalid local TLS instruction or initializer"
               throw "invalid ordinary consumer fields"
             throw "invalid TLS instruction field"
           throw "wrong dynamic TLS relocations"
       throw "changed TLS consumer fields"
-    throw "wrong TLS consumer publication"
+    throw (if x.localSites.isEmpty then "wrong TLS consumer publication" else "invalid local TLS publication")
 
 def link (x : Image) : Except String ByteArray := do
   let some b := x.layout.build | throw "invalid TLS consumer layout"

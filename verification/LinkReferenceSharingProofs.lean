@@ -23,10 +23,10 @@ theorem overlap (ok : Preserves j xs l) :
   apply List.Pairwise.imp _ ok.2.1
   intro p q same touches
   have cond := same.resolve_left touches
-  simp only [shared,related,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,decide_eq_true_eq] at cond
+  simp only [shared,sharedAt,withBase,related,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq] at cond
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨left,right⟩,name⟩,stride⟩,flags⟩,_⟩,_⟩,delta⟩,offset⟩ := cond
   simp only [eligible,Bool.and_eq_true,Bool.not_eq_true',bne_iff_ne] at left right
-  exact ⟨left.1.1.1.1.1.1.1,right.1.1.1.1.1.1.1,flags,stride,name,
+  exact ⟨left.1.1.1.1.1.1.1,right.1.1.1.1.1.1.1,flags.imp_right of_decide_eq_true,stride,name,
     left.1.1.1.1.1.2,right.1.1.1.1.1.2,delta,offset⟩
 
 theorem physical_field (ok : Preserves j xs l)

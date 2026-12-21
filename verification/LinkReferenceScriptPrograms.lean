@@ -43,10 +43,27 @@ def slots (s : Spec) (xs : List Span) := (s.decls.zip (headers s xs)).indexed
 
 /-- Use the region interpreter's inherited names and membership test.
 Check the whole output, including leading, interior and final padding. -/
-def Valid (s : Spec) (xs : List Span) : Prop :=
-  (∀ x ∈ xs, ∃ slot ∈ slots s xs,
+def Named (s : Spec) (xs : List Span) : Prop :=
+  ∀ x ∈ xs, ∃ slot ∈ slots s xs,
     x.output ∈ Region.members false s.decls slot.1 slot.2.1 [] (xs.map Span.output) ∧
-    Covers slot.2.2 x) ∧
+    Covers slot.2.2 x
+
+/-- Resolve inheritance once per declaration and share its member
+list across all output checks. -/
+def covered (s : Spec) (xs : List Span) :=
+  let outputs := xs.map Span.output
+  let groups := (slots s xs).map fun slot =>
+    (Region.members false s.decls slot.1 slot.2.1 [] outputs,slot.2.2)
+  xs.all fun x => groups.any fun g => decide (x.output ∈ g.1 ∧ Covers g.2 x)
+
+theorem covered_iff (s : Spec) (xs : List Span) : covered s xs ↔ Named s xs := by
+  simp [covered,Named,List.all_eq_true,List.any_eq_true]
+
+instance (s : Spec) (xs : List Span) : Decidable (Named s xs) :=
+  decidable_of_iff (covered s xs) (covered_iff s xs)
+
+def Valid (s : Spec) (xs : List Span) : Prop :=
+  Named s xs ∧
   ∀ slot ∈ slots s xs, let d := slot.2.1; let h := slot.2.2
     d.kind = h.kind ∧ d.flags = h.flags ∧
     (d.kind = 1 → 0 < h.mem ∧ (d.fileHdr → h.f = 0 ∧ size s.decls ≤ h.bytes))

@@ -418,3 +418,25 @@ fn startup_code_matches_wasm_ld() {
         assert!(bald == reference, "{args:?}");
     }
 }
+
+#[test]
+fn shared_data_words_and_bss_only_segments_match_wasm_ld() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    // The static word for a preemptible data symbol holds its link-time
+    // address, which __wasm_apply_data_relocs then rewrites.
+    let words = compile(dir, "words", "int d[4] = {1, 2, 3, 4}; int *p = &d[1]; \
+                        __attribute__((used)) int get(void) { return *p; }", &["-fPIC", "-fvisibility=default"]);
+    // __wasm_init_memory clears all the data there is: no data section.
+    let zeros = compile(dir, "zeros", "int g[10]; __attribute__((used)) int w(int i) { return g[i]; }",
+        &["-fPIC", "-mbulk-memory"]);
+    let shared = ["--shared", "--experimental-pic"];
+    let pie = ["--pie", "--experimental-pic", "--no-entry", "--import-memory"];
+    let cases: [(&[&str], &PathBuf); 4] = [(&shared, &words), (&shared, &zeros), (&pie, &words), (&pie, &zeros)];
+    for (i, (args, object)) in cases.into_iter().enumerate() {
+        let case = dir.join(format!("case{i}"));
+        std::fs::create_dir_all(&case).unwrap();
+        let (reference, bald) = link_both(&case, args, std::slice::from_ref(object));
+        assert!(bald == reference, "{args:?} {object:?}");
+    }
+}

@@ -316,7 +316,7 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
                 text_segment,
                 base,
                 page,
-                legacy_chained: !bald_macho_core::offset_chained_pointers(platform_version),
+                legacy_chained: !offset_chained_pointers(platform_version),
             }
         }))
     } else {
@@ -538,4 +538,19 @@ fn personality_slots(
         }
     }
     slots
+}
+
+/// Pointer offsets and the wider arm64e import ordinal arrived in 2021: macOS
+/// 12, iOS, tvOS, Mac Catalyst and simulators 15, watchOS 8, bridgeOS 6 and
+/// DriverKit 21 (ld64's `version2021Fall`). Older dyld knows neither.
+fn offset_chained_pointers((platform, minos, _): (u32, u32, u32)) -> bool {
+    let major = match platform {
+        1 => 12,
+        2 | 3 | 6 | 7 | 8 => 15,
+        4 | 9 => 8,
+        5 => 6,
+        10 => 21,
+        _ => 0,
+    };
+    minos >= major << 16
 }

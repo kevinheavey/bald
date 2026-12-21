@@ -5,21 +5,22 @@ import LinkReferenceTables
 namespace LinkReference.AArch64
 open Arch LinkObjects LinkPlan Relr.Elf
 
-theorem reused {j vs r v next off} (old : body vs r = some v)
-    (ok : allocate j vs r = .ok (next,off)) :
-    next = j ∧ off = v.offset ∧ veneerWords r off =
-      [word v.owner off 0x58000050,word v.owner (off+4) 0xd61f0200,
-       ⟨v.owner,off+8,.abs64,v.key,v.addend,false⟩] := by
+theorem reused {j vs r v next a} (old : body vs r = some v)
+    (ok : allocate j vs r = .ok (next,a)) :
+    next = j ∧ a = v.toIsland ∧ a.guards r.owner = v.guards v.owner ∧
+      veneerWords r a.offset =
+        [word v.owner a.offset 0x58000050,word v.owner (a.offset+4) 0xd61f0200,
+         ⟨v.owner,a.offset+8,.abs64,v.key,v.addend,false⟩] := by
   have same := List.find?_some old
   simp only [Bool.and_eq_true,beq_iff_eq] at same
+  obtain ⟨⟨⟨⟨owner,key⟩,add⟩,_⟩,_⟩ := same
   unfold allocate at ok
   split at ok
   case h_2 => cases ok
-  obtain ⟨_,_,more⟩ := bind_read ok
-  obtain ⟨_,_,done⟩ := bind_read more
+  obtain ⟨_,_,done⟩ := bind_read ok
   rw [old] at done
   cases done
-  simp [veneerWords,same.1.1,same.1.2,same.2]
+  simp [veneerWords,owner,key,add]
 
 private theorem reserved {rs : List Fixup} {j vs next more}
     (ok : rs.foldlM reserve (j,vs) = .ok (next,more))

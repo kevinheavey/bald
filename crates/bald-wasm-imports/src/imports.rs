@@ -53,6 +53,8 @@ pub struct Imports<'a> {
     pub tag_imports: Vec<(bald_wasm_object::object::Import<'a>, u32)>,
     pub values: bald_wasm_values::values::SymbolValues,
     pub weak_functions: Vec<Stub>,
+    /// Missing functions that share another's stub, with its position.
+    pub stub_aliases: Vec<(&'a str, u32)>,
 }
 pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     let ImportsInputs {
@@ -910,8 +912,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         };
         values.insert(r, u64::from(global_imports.len() as u32 + index));
     }
-    let weak_functions = if weak_functions.is_empty() {
-        Vec::new()
+    let bald_wasm_stubs::Stubs { stubs: weak_functions, aliases: stub_aliases } = if weak_functions.is_empty() {
+        bald_wasm_stubs::Stubs { stubs: Vec::new(), aliases: Vec::new() }
     } else {
         let initializers =
             !live_globals.is_empty() || objects.iter().zip(active).any(|(o, a)| *a && o.runtime_element_segments);
@@ -983,5 +985,6 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         tag_imports,
         values,
         weak_functions,
+        stub_aliases,
     })
 }

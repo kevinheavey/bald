@@ -140,3 +140,40 @@ def check_phdr(ref, linkers, loads):
         run(ref, "-o", "bad-plan", *inputs, failure=reason)
         require(not Path("bad-plan").exists(), (before, after))
     return external, len(changes)
+
+
+def many_outputs(ref, loads, count, obj):
+    # Interleave two runs of exact selectors. Only the initialized data
+    # has an explicit heap tag. Even the last NOBITS row must inherit it.
+    order = [*range(0, count, 2), *range(1, count, 2)]
+    script = Path("many.ld")
+    script.write_text("""
+        PHDRS {
+          code PT_LOAD FILEHDR PHDRS FLAGS(5);
+          heap PT_LOAD FLAGS(6);
+          stack PT_GNU_STACK FLAGS(6);
+        }
+        SECTIONS {
+          .text 0x401000 : { *(.text) } :code
+          .data 0x402000 : { *(.data) } :heap
+    """ + "".join(f".slot{i} : {{ *(.bss.s{i}) }}\n" for i in order) + """
+          .claimed : { *(.bss.s0) }
+          ASSERT(SIZEOF_HEADERS == 232, "unexpected header count")
+        }
+    """)
+    path = Path("many-outputs")
+    run(ref, "-o", path, "-T", script, obj)
+    execute(path, 0)
+    data = path.read_bytes()
+    ph = list(loads(data))
+    require([p[0] for p in ph] == [5, 6], "scripted load permissions")
+    require(ph[-1][2:] == (0x402000, 4, 4+count), "scripted zero-fill extent")
+    shoff = struct.unpack_from("<Q", data, 40)[0]
+    size, strings = struct.unpack_from("<HH", data, 60)
+    require(size == count+6, "missing or repeated scripted output")
+    names = struct.unpack_from("<Q", data, shoff+64*strings+24)[0]
+    for pos, index in enumerate(order):
+        name, kind, flags, addr, _, length = struct.unpack_from("<II4Q", data, shoff+64*(pos+3))
+        start = names+name
+        require(data[start:data.index(0, start)] == f".slot{index}".encode(), ("script order", pos))
+        require((kind, flags, addr, length) == (8, 3, 0x402004+pos, 1), ("script row", index))

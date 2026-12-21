@@ -1,6 +1,6 @@
 import LinkReferenceDynamicExecTls
 import LinkReferenceDynamicLea
-import LinkReferenceDynamicTlsUse
+import LinkReferenceDynamicTlsLocalInput
 
 /-! Direct binding is possible for local definitions and definitions
 in the main executable. An absolute pointer still needs a load bias,
@@ -34,9 +34,14 @@ inductive Action where
   | direct (field : Direct)
   | tls (use : ExecTls.Use)
   | imported (use : TlsUse.Use) (helper : Nat)
+  | privateTls (use : TlsLocal.Access) (helper : Nat)
 
 def Action.importedUse : Action → Option TlsUse.Use
   | .imported u _ => some u
+  | _ => none
+
+def Action.localUse : Action → Option TlsLocal.Access
+  | .privateTls u _ => some u
   | _ => none
 
 def Action.thread : Action → Option ExecTls.Use
@@ -45,11 +50,14 @@ def Action.thread : Action → Option ExecTls.Use
 
 def Action.symbolic : Action → Option Reference
   | .dynamic r => some r
-  | .imported u i => if u.slot.model == .gd then some (u.call i) else none
+  | .privateTls u i => if u.lookup && !TlsUse.viaGot u.callKind then some (u.call i) else none
+  | .imported u i => if u.slot.model == .gd && !TlsUse.viaGot u.callKind then some (u.call i) else none
   | _ => none
 
 def Action.access : Action → Option Access
   | .got r | .lea r => some r
+  | .privateTls u i => if u.lookup && TlsUse.viaGot u.callKind then some (u.indirect i) else none
+  | .imported u i => if u.slot.model == .gd && TlsUse.viaGot u.callKind then some (u.access i) else none
   | _ => none
 
 def Action.load : Action → Option Access
@@ -75,7 +83,7 @@ structure Span where
 
 def Action.span : Action → Span
   | .tls u => ⟨u.source,u.start,u.stop⟩
-  | .imported u _ => ⟨".text",u.start,u.stop⟩
+  | .imported u _ | .privateTls u _ => ⟨".text",u.start,u.stop⟩
   | .dynamic r => if r.call then ⟨".text",r.offset-1,r.offset+4⟩ else ⟨r.source,r.offset,r.offset+8⟩
   | .got r | .lea r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+r.operand.width⟩
   | .bound r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+r.operand.width⟩

@@ -78,7 +78,7 @@ value: .long 21
 .section .data.spare,"aw",%progbits
 spare: .long 0
 """)
-        opts = ["--no-relax"] if machine == 183 else []
+        opts = ["--no-relax"]
         for gc in [False, True]:
             inputs = opts + (["--gc-sections"] if gc else []) + [start, use, data]
             path = f"{target}-got-{gc}"
@@ -146,15 +146,21 @@ SECTIONS {
         require(size == 8 and struct.unpack_from("<Q", image, at(image, got))[0] == sym["value"],
                 "compiler GOT")
         compare(args, qemu, path, inputs, 42)
+        path = target + "-compiler-direct"
+        inputs = ["--gc-sections", start, "pic.o", data]
+        image, sym = reference(args.ref, path, machine, inputs)
         if machine == 183:
-            path = target + "-compiler-direct"
-            inputs = ["--gc-sections", start, "pic.o", data]
-            image, sym = reference(args.ref, path, machine, inputs)
             require(word(image, sym["use"]) == 0xd503201f, "compiler GOT relaxation")
-            compare(args, qemu, path, inputs, 42)
-            for tool, suffix in [(args.bald, ".bald"), (args.lld, ".lld")]:
-                if qemu and tool:
-                    run(args.ref, "--audit", path+suffix, *inputs)
+        else:
+            # Older Clang only hints the low. Newer Clang hints both
+            # instructions and can use a PC-relative ADDI.
+            hinted = run("readelf", "-Wr", "pic.o").count("R_RISCV_RELAX") == 2
+            low = word(image, sym["use"]+4)
+            require(low & 0x707f == (0x13 if hinted else 0x3003), "compiler GOT hints")
+        compare(args, qemu, path, inputs, 42)
+        for tool, suffix in [(args.bald, ".bald"), (args.lld, ".lld")]:
+            if qemu and tool:
+                run(args.ref, "--audit", path+suffix, *inputs)
 
     literals = assemble(args.clang, "aarch64", "got-literal", """
 .globl _start, value

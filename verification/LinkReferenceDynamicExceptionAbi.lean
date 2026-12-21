@@ -33,14 +33,16 @@ def captured :=
   ["9_M_addrefEv","10_M_releaseEv"].map fun op =>
     function ("_ZNSt15__exception_ptr13exception_ptr" ++ op) (ascii "CXXABI_1.3.13")
 
+def atExit := function "__cxa_thread_atexit" (ascii "CXXABI_1.3.7")
+
 def functions : List Import :=
   captured ++ (errors.flatMap fun ty => [constructor ty,destructor ty]) ++
-  [⟨personality,2,stdlib,some abi⟩,resume,
+  [atExit,⟨personality,2,stdlib,some abi⟩,resume,
    function "_ZSt24__throw_out_of_range_fmtPKcz" (ascii "GLIBCXX_3.4.20")] ++
   ["__cxa_begin_catch","__cxa_end_catch","__cxa_rethrow","__cxa_throw",
    "__cxa_allocate_exception","__cxa_free_exception"].map (function · abi) ++
   ["_ZNKSt11logic_error4whatEv","_ZNKSt13runtime_error4whatEv",
-   "_ZSt9terminatev","_ZSt17__throw_bad_allocv","_ZSt16__throw_bad_castv",
+   "_ZSt9terminatev","_ZSt13set_terminatePFvvE","_ZSt17__throw_bad_allocv","_ZSt16__throw_bad_castv",
    "_ZSt18__throw_bad_typeidv","_ZSt21__throw_bad_exceptionv",
    "_ZSt20__throw_out_of_rangePKc","_ZSt20__throw_length_errorPKc",
    "_ZSt20__throw_domain_errorPKc","_ZSt24__throw_invalid_argumentPKc",

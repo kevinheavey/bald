@@ -180,11 +180,11 @@ def main (args : List String) : IO Unit := do
       let _ ← IO.ofExcept (Libc.audit x (← IO.FS.readBinFile path))
       return ()
     | _ => throw (IO.userError usage)
-  let f ← IO.ofExcept (Relr.Elf.Objects.readInfoAs 8 1 obj)
-  let consumer ← IO.ofExcept do
-    if TlsUse.isConsumer f then pure true else
-      more.anyM fun b => return TlsUse.isConsumer (← Relr.Elf.Objects.readInfoAs 8 1 b)
-  if (script.active || binding != .ordinary) && (consumer || TlsLocal.selected f || Tls.isProvider f) then
+  let infos ← IO.ofExcept (files.objects.mapM (Relr.Elf.Objects.readInfoAs 8 1))
+  let tls := infos.any Tls.isProvider
+  let consumer := infos.any TlsUse.isConsumer ||
+    (tls && infos.any fun f => f.sections.any fun s => s.flags &&& 7 == 6 && s.size > 0)
+  if (script.active || binding != .ordinary) && (consumer || tls) then
     throw (IO.userError "version scripts and symbolic binding require an ordinary shared object")
   if consumer then
     if interp.isSome || version.isSome || !runtime.isEmpty then
@@ -197,17 +197,6 @@ def main (args : List String) : IO Unit := do
       let _ ← IO.ofExcept (TlsUse.audit x (← IO.FS.readBinFile path))
       return ()
     | _ => throw (IO.userError usage)
-  if TlsLocal.selected f then
-    if !more.isEmpty || interp.isSome || version.isSome || !others.isEmpty || !extra.isEmpty then
-      throw (IO.userError "expected a local-dynamic library without explicit dependencies")
-    let x ← IO.ofExcept (TlsLocal.prepare (ascii name) obj f now runpath output)
-    match mode with
-    | "-o" => return ← publish path (← IO.ofExcept (TlsLocal.link x)) false
-    | "--check" =>
-      let _ ← IO.ofExcept (TlsLocal.audit x (← IO.FS.readBinFile path))
-      return ()
-    | _ => throw (IO.userError usage)
-  let tls := Tls.isProvider f
   let j ← IO.ofExcept (if tls then do
       Relr.Elf.need (interp.isNone && version.isNone && runpath.isNone && others.isEmpty &&
         extra.isEmpty) "expected unversioned leaf TLS module"

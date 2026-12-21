@@ -17,17 +17,21 @@ decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 theorem keys (j : Job) (uses : List Nat) :
     ((part j uses.eraseDups).block.sites.map Site.key).Nodup ∧
     ∀ k, some k ∈ (part j uses.eraseDups).block.sites.map Site.key ↔ k ∈ uses := by
-  have eq : (part j uses.eraseDups).block.sites.map Site.key = uses.eraseDups.map some := by
-    apply List.ext_getElem
-    · simp [part]
-    · intro i a b
-      simp [part,slot,List.getElem_indexed]
+  have eq : (part j uses.eraseDups).block.sites.map Site.key =
+      (if anchored j.source.input || uses.eraseDups.isEmpty then [none] else []) ++
+        uses.eraseDups.map some := by
+    simp only [part,makePart,List.map_append]
+    congr 1
+    · split <;> rfl
+    · apply List.ext_getElem
+      · simp
+      · intro i a b
+        simp [slot,List.getElem_indexed]
   rw [eq]
-  constructor
-  · simp only [List.Nodup,List.pairwise_map,ne_eq,Option.some.injEq]
+  have unique : (uses.eraseDups.map some).Nodup := by
+    simp only [List.Nodup,List.pairwise_map,ne_eq,Option.some.injEq]
     exact distinct uses
-  · intro k
-    simp
+  split <;> simp [unique]
 
 theorem location {j k a} (ok : address j k = .ok a) :
     ∃ off weak, off % 8 = 0 ∧ a = (atId (layout j) (owner j)).address + off ∧

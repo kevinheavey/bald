@@ -3,12 +3,11 @@
 //!
 //! A link of many inputs sizes its worker pool, its placement and its memory
 //! advice by that total before anything else, and pricing it stats every
-//! input: 2.4 ms of an 11 ms relink of Firedancer's 680 objects, before the
-//! relink cache could answer. A relink of the same inputs changes a few of
-//! them, by little; the total the full link that wrote the cache priced is
-//! as good an answer for these performance policies. Each full link writes
-//! its cache anew, so a total is taken for that cache file only (its inode
-//! and creation time), and the first link after it prices again.
+//! input. That took 2.4 ms of an 11 ms relink of Firedancer's 680 objects.
+//! A recent measurement is enough for these policies. Reuse it only with
+//! the same inputs and cache file (inode and creation time). The link that
+//! creates the default cache can record its own measurement after publication.
+//! A total read from an older cache must never carry over to a new file.
 use bald_args_common::{Input, InputKind};
 use std::hash::Hasher as _;
 use std::path::Path;

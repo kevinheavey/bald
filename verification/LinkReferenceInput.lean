@@ -66,7 +66,7 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
     if s.flags &&& 2 != 0 && s.size > 0 then
       let a := number b (atHeader+48) 8
       need (ordinary rs name s.flags s.kind (number b 18 2) ||
-        (exceptions && s.flags == 2 && s.kind == 1 && isExceptionTable name))
+        (exceptions && (s.flags == 2 || s.flags == 0x202) && s.kind == 1 && isExceptionTable name))
         "expected ordinary code, data, .eh_frame, TLS or a compatible script-selected input"
       need (a == 0 || maxAlignment % a == 0) "invalid section alignment"
     if s.kind == 4 || s.kind == 9 then

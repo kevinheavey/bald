@@ -23,6 +23,7 @@ structure Use where
   slot : Slot
   before : List Nat := []
   after : List Nat := []
+  callKind : Nat := 4
   deriving DecidableEq, Repr
 
 def Slot.width (s : Slot) := if s.model == .ie then 8 else 16
@@ -33,9 +34,22 @@ def Use.stop (u : Use) := u.field + match u.slot.model with
   | .ie => 4
   | .desc => 6
 
+def viaGot (k : Nat) := k == 9 || k == 41
+
+/-- Retain the second relocation kind, including the difference between
+GOTPCREL and GOTPCRELX. The subsequent full row comparison validates
+the pair's offsets, symbols, addends and the last row of the table. -/
+def primary : List Record → List (Record × Nat)
+  | [] => []
+  | [r] => [(r,4)]
+  | r::next::rs =>
+    if r.kind == 19 || r.kind == 20 || r.kind == 34 then
+      (r,next.kind) :: primary rs
+    else (r,4) :: primary (next::rs)
+
 def Use.input (u : Use) (resolver : Nat) : List Record :=
   match u.slot.model with
-  | .gd => [⟨u.field,19,u.symbol,2^64-4,false⟩,⟨u.field+8,4,resolver,2^64-4,false⟩]
+  | .gd => [⟨u.field,19,u.symbol,2^64-4,false⟩,⟨u.field+8,u.callKind,resolver,2^64-4,false⟩]
   | .ie => [⟨u.field,22,u.symbol,2^64-4,false⟩]
   | .desc => [⟨u.field,34,u.symbol,2^64-4,false⟩,⟨u.field+4,35,u.symbol,0,false⟩]
 
@@ -44,9 +58,11 @@ def instructions (b : ByteArray) (text : Section) (u : Use) :=
   u.stop ≤ text.size && number b p 4 == 0 &&
   match u.slot.model with
   | .gd =>
-    -- data16 lea symbol@TLSGD(%rip),%rdi; data16 data16 rex.W call
-    u.field ≥ 4 && number b (p-4) 4 == 0x3d8d4866 &&
-      number b (p+4) 4 == 0xe8486666 && number b (p+8) 4 == 0
+    -- Both forms are 16 bytes. The call is either 66 66 48 e8
+    -- (PLT32) or 66 48 ff 15 (GOTPCREL or GOTPCRELX).
+    u.field ≥ 4 && number b (p-4) 4 == 0x3d8d4866 && number b (p+8) 4 == 0 &&
+      ((u.callKind == 4 && number b (p+4) 4 == 0xe8486666) ||
+        (viaGot u.callKind && number b (p+4) 4 == 0x15ff4866))
   | .ie =>
     -- MOV or ADD symbol@GOTTPOFF(%rip),%r64
     u.field ≥ 3 && [0x48,0x4c].contains (bytes b (p-3)) &&
@@ -55,7 +71,8 @@ def instructions (b : ByteArray) (text : Section) (u : Use) :=
     -- lea symbol@TLSDESC(%rip),%rax; call *symbol@TLSCALL(%rax)
     u.field ≥ 3 && number b (p-3) 3 == 0x058d48 && number b (p+4) 2 == 0x10ff
 
-def decode (b : ByteArray) (f : FileInfo) (text : Section) (r : Record) : Except String Use := do
+def decode (b : ByteArray) (f : FileInfo) (text : Section) (r : Record)
+    (callKind : Nat) : Except String Use := do
   let some s := f.symbols[r.index]? | throw "bad TLS symbol index"
   need (s.info == 0x16 && s.sect == 0 && s.other == 0 && s.value == 0 && s.size == 0)
     "expected strong TLS import"
@@ -64,7 +81,7 @@ def decode (b : ByteArray) (f : FileInfo) (text : Section) (r : Record) : Except
     | 22 => pure Model.ie
     | 34 => pure Model.desc
     | _ => throw "unsupported TLS access model"
-  let u : Use := ⟨r.offset,r.index,⟨s.name,model⟩,[],[]⟩
+  let u : Use := ⟨r.offset,r.index,⟨s.name,model⟩,[],[],callKind⟩
   need (instructions b text u) "invalid TLS instruction sequence"
   let before := Relr.Store.read (bytes b) (text.start+u.start) (u.field-u.start)
   let n := if model == .gd then 4 else if model == .desc then 2 else 0
@@ -75,10 +92,10 @@ def rows (b : ByteArray) (t : Section) :=
   (List.range (t.size/24)).map fun i => record b (t.start+24*i) false
 
 /-- Require a one-to-one match against every input row. A GD use
-consumes the following PLT32, a descriptor consumes its call marker. -/
+consumes a direct or indirect call and a descriptor its call marker. -/
 def uses (b : ByteArray) (f : FileInfo) (text : Section) (rs : List Record) (resolver : Nat) :
     Except String (List Use) := do
-  let us ← (rs.filter fun r => r.kind != 4 && r.kind != 35).mapM (decode b f text)
+  let us ← (primary rs).mapM fun (r,k) => decode b f text r k
   need (!us.isEmpty && rs == us.flatMap (·.input resolver) &&
     (us.any (·.slot.model == .gd)) == (resolver != 0)) "unpaired TLS relocation or wrong addend"
   need (decide (us.Pairwise fun a b => a.stop ≤ b.start ∨ b.stop ≤ a.start))
@@ -110,6 +127,8 @@ def relocations (j : Job) (us : List Use) :=
   (slots us).flatMap (·.relas us j.imports (first j))
 
 def Use.call (u : Use) (helper : Nat) : Reference := ⟨u.field+8,helper,".text",2^64-4⟩
+
+def Use.access (u : Use) (helper : Nat) : Access := ⟨u.field+8,helper,.call⟩
 
 def isConsumer (f : FileInfo) :=
   f.symbols.any fun s => s.kind == 6 && s.sect == 0 && s.binding != 0

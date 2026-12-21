@@ -65,6 +65,27 @@ fn local_function_call_does_not_take_a_same_named_weak_globals_stub() {
     }
 }
 
+/// A pointer to a local symbol is rebased to that symbol even where another
+/// object exports a weak definition of the same name, which dyld coalesces
+/// and only that object's own pointer binds to.
+#[test]
+fn pointer_to_a_local_symbol_does_not_weak_bind_a_same_named_global() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let local = t.cc(arch, ".data\n_helper:.quad 1\n.globl _pa\n_pa:.quad _helper\n.subsections_via_symbols\n");
+        let weak = t.cc(
+            arch,
+            ".data\n.globl _helper\n.weak_definition _helper\n_helper:.quad 2\n\
+             .globl _pb\n_pb:.quad _helper\n.subsections_via_symbols\n",
+        );
+        for reference in [true, false] {
+            let image = t.link(arch, &[&local, &weak], &[], reference, false);
+            let binds = objdump(&["--macho", "--bind", "--weak-bind"], &image);
+            assert_eq!(binds.lines().filter(|line| line.contains("_helper")).count(), 1, "{arch} {reference}: {binds}");
+        }
+    }
+}
+
 /// A personality the link allocates as a common is defined in the image:
 /// its slot holds the common's address rather than binding the name, and a
 /// direct call to it does not look for an import stub.
@@ -83,8 +104,8 @@ fn personality_defined_as_a_common_is_not_imported() {
         let common = t.cc(arch, ".comm ___gxx_personality_v0,8,3\n");
         let flags = ["-undefined", "dynamic_lookup"];
         let image = t.link(arch, &[&personality, &common], &flags, false, false);
-        let fixups = objdump(&["--macho", "--dyld-info"], &image);
-        assert!(!fixups.contains("___gxx_personality_v0"), "{arch}: {fixups}");
+        let binds = objdump(&["--macho", "--bind", "--weak-bind", "--lazy-bind"], &image);
+        assert!(!binds.contains("___gxx_personality_v0"), "{arch}: {binds}");
     }
 }
 

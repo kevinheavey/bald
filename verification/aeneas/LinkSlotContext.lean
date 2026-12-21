@@ -39,8 +39,8 @@ def context (b : Base) (s : Symbols) : FileSymbolContext :=
     resolution := { b.context.resolution with
       gc_dead_globals := ⟨0,.nil,Nat.zero_le _⟩
       file_globals := ⟨one s.row⟩
-      values := ⟨s.slice (·.address)⟩
-      globals := .from (s.ids.map (global s)) (by simpa [Symbols.ids] using s.fits) } }
+      values := ⟨s.byGlobal (fun m => (s.rows[m.val]?.join.getD Binding.nullTarget).address)⟩
+      globals := ⟨s.byGlobal (global s)⟩ } }
 
 variable {s : Symbols} {n : Std.U32} {o : Option Destination}
 
@@ -68,14 +68,17 @@ private theorem definition (hit : s.rows[n.val]? = some o) :
       .WeakUndef else .Section ⟨0#u32,n⟩ := by
   simp [global,hit]
 
-theorem live (b : Base) (hit : s.rows[n.val]? = some o) :
-    Live (context b s) n (global s n) (o.getD Binding.nullTarget).address := by
+theorem live (b : Base) {id : Std.U32} (owner : s.owners.val[id.val]? = some n)
+    (hit : s.rows[n.val]? = some o) :
+    Live (context b s) id (global s n) (o.getD Binding.nullTarget).address := by
   refine ⟨?_,?_,?_,?_⟩
   · have clear : (context b s).resolution.gc_dead_globals.val = [] := rfl
     simp [swept,clear]
-  · simp [context,alloc.vec.Vec.val,alloc.vec.Vec.from,index,Symbols.idAt hit]
-  · change (s.slice (·.address)).val[(index n).val]?.getD 0#u64 = _
-    simp [index,Symbols.slice,hit]
+  · change (s.byGlobal (global s)).val[(index id).val]? = _
+    simp [Symbols.byGlobal,index,owner]
+  · change (s.byGlobal (fun m => (s.rows[m.val]?.join.getD Binding.nullTarget).address)).val[
+      (index id).val]?.getD 0#u64 = _
+    simp [Symbols.byGlobal,index,owner,hit]
   · rw [definition hit]
     split <;> simp
 
@@ -83,16 +86,17 @@ private theorem source_at (b : Base) (hit : s.rows[n.val]? = some o) :
     (source b s).symbols.val[(index n).val]? = some (sym (o.getD Binding.nullTarget)) := by
   simp [source,index,Symbols.slice,hit]
 
-private theorem normal (b : Base) (hit : s.rows[n.val]? = some o) :
+private theorem normal (b : Base) (hit : s.rows[n.val]? = some o)
+    {m : Std.U32} (chosen : s.rows[m.val]? = some o) :
     let t := o.getD Binding.nullTarget
-    Static (context b s) (source b s) (index n) (global s (s.redirect n)).def t.address
+    Static (context b s) (source b s) (index n) (global s m).def t.address
       (if t.address = 0#u64 then Symbols.flag t else 0#u8) := by
   intro t
   have read : (source b s).symbols.val[(index n).val]? = some (sym t) := source_at b hit
-  have winner : (source b s).symbols.val[(index (s.redirect n)).val]? = some (sym t) :=
-    source_at b (s.preserves hit)
-  rw [definition (s.preserves hit)]
-  change Static _ _ _ (if t.weak_undefined then .WeakUndef else .Section ⟨0#u32,s.redirect n⟩) _ _
+  have winner : (source b s).symbols.val[(index m).val]? = some (sym t) :=
+    source_at b chosen
+  rw [definition chosen]
+  change Static _ _ _ (if t.weak_undefined then .WeakUndef else .Section ⟨0#u32,m⟩) _ _
   by_cases zero : t.address = 0#u64
   · rw [ite_eq_left zero,zero,Symbols.flag]
     split
@@ -120,7 +124,8 @@ theorem assigned (b : Base) (hit : s.rows[n.val]? = some o) (gl : s.firstGlobal.
   have ty : (sym (o.getD Binding.nullTarget)).st_info &&& 15#u8 ≠ 6#u8 := by
     change 17#u8 &&& 15#u8 ≠ 6#u8
     decide
+  obtain ⟨m,owner,chosen⟩ := s.preserves hit gl
   simpa [expected,targetAt,hit,Nat.not_lt_of_ge gl] using
-    assign b.wide (f := 0#usize) (live b (s.preserves hit)) ty (normal b hit)
+    assign b.wide (f := 0#usize) (live b owner chosen) ty (normal b hit chosen)
 
 end LinkReference.Slots

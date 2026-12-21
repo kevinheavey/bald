@@ -30,12 +30,15 @@ inductive GotOperand where
   | call
   | jump
   | compareZero
+  | compare (rex modrm : Nat)
   | load (rex modrm : Nat)
+  deriving DecidableEq
 
 def GotOperand.opcode : GotOperand → List Nat
   | .call => [0xff,0x15]
   | .jump => [0xff,0x25]
   | .compareZero => [0x48,0x83,0x3d]
+  | .compare rex modrm => [rex,0x3b,modrm]
   | .load rex modrm => [rex,0x8b,modrm]
 
 /-- CMPQ has a trailing imm8. Its RIP base and ELF addend must
@@ -56,7 +59,7 @@ instance (op b p) : Decidable (GotOperand.Intact op b p) := by
 
 def gotKind (k : Nat) := k == 9 || k == 41 || k == 42
 
-/-- Keep the register encoded by MOV. Indirect CALL and JMP use the
+/-- Keep the register encoded by MOV or CMP. Indirect CALL and JMP use the
 same slot as MOV but have distinct group-five ModR/M extensions.
 GOTPCRELX permits relaxation. The dynamic writer retains indirection. -/
 def gotOperand (b : ByteArray) (s : Objects.Section) (row : Nat) : Except String GotOperand := do
@@ -72,12 +75,13 @@ def gotOperand (b : ByteArray) (s : Objects.Section) (row : Nat) : Except String
   if k != 42 && number b (p-2) 2 == 0x25ff then return .jump
   let rex := bytes b (p-3)
   let modrm := bytes b (p-1)
-  need (k != 41 && off ≥ 3 && [0x48,0x4c].contains rex && bytes b (p-2) == 0x8b &&
+  let opcode := bytes b (p-2)
+  need (k != 41 && off ≥ 3 && [0x48,0x4c].contains rex && [0x8b,0x3b].contains opcode &&
     modrm &&& 0xc7 == 5) "invalid GOTPCREL instruction"
-  return .load rex modrm
+  return if opcode == 0x3b then .compare rex modrm else .load rex modrm
 
 def GotOperand.branch : GotOperand → Bool
-  | .load .. | .compareZero => false
+  | .load .. | .compare .. | .compareZero => false
   | .call | .jump => true
 
 structure LocalPointer where
@@ -101,6 +105,7 @@ structure Access where
   offset : Nat
   sym : Nat
   operand : GotOperand
+  deriving DecidableEq
 
 structure Anchor where
   label : String

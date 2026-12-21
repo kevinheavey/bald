@@ -55,10 +55,6 @@ def compiled(ref, producers, flag):
         archive = f"entries-{case}.a"
         run("ar", "rcsT", archive, right)
         args = ["--gc-sections", start, left, archive]
-        ordinary = Path("entries-default-"+case)
-        run(ref, "-o", ordinary, *args)
-        require(ordinary.read_bytes().count(b"shared\0") == 2, ordinary)
-        run(ref, "--check", ordinary, *args, "--merge-constants", failure="image does not satisfy")
         for _, path in implementations(ref, producers, case, args):
             require(path.read_bytes().count(b"shared\0") == 1, (path, "repeated literal"))
 
@@ -140,7 +136,7 @@ def words(ref, producers):
             damaged = blob.copy()
             damaged[symbol_position(blob, ".Ls1")+8] ^= 2
             Path("bad-entry").write_bytes(damaged)
-            run(ref, "--check", "bad-entry", "--merge-constants", *args, failure="image does not satisfy")
+            run(ref, "--check", "bad-entry", *args, failure="image does not satisfy")
             run(ref, "--audit", "bad-entry", *args, failure="merge entries")
         # Alter the second pointer, a constant, the high byte of a
         # character and a terminator. All have independent obligations.
@@ -151,8 +147,7 @@ def words(ref, producers):
             for mode in ["--audit", "--audit-stripped"]:
                 run(ref, mode, "bad-entry", *args, failure="merge entries")
             if tool == ref:
-                run(ref, "--check", "bad-entry", "--merge-constants", *args,
-                    failure="image does not satisfy")
+                run(ref, "--check", "bad-entry", *args, failure="image does not satisfy")
 
 
 def zero_entries(ref, producers):
@@ -261,9 +256,9 @@ def preserve(ref):
         data = path.read_bytes()
         base = symbols(path)["array"][0]
         require(struct.unpack_from("<3I", data, at(data, base)) == (40, 2, 40), case)
-        plain = Path("kept-ordinary-"+case)
-        run(ref, "-o", plain, obj)
-        require(plain.read_bytes() == data, (case, "unexpected split"))
+        ptrs = at(data, symbols(path)["ptrs"][0])
+        last = base if case == "unreferenced" else base+8
+        require(struct.unpack_from("<3Q", data, ptrs) == (base, base+4, last), case)
 
 
 def check_entities(ref, producers):

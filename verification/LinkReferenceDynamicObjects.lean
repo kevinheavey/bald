@@ -1,4 +1,5 @@
 import LinkReferenceDynamicWeak
+import LinkReferenceDynamicHandle
 
 /-! Resolve regular definitions before searching supplied DSOs. Calls and
 pointers to a default-visible definition in a DSO still use the dynamic
@@ -15,6 +16,7 @@ structure Startup where
   functions : List Import := []
   addresses : List Import := []
   tls : Bool := false
+  handle : Bool := false
 
 structure Symbols where
   defs : List Objects.Symbol
@@ -56,7 +58,8 @@ def globals (f : ObjectFile) :=
   f.info.symbols.toList.filter fun s => s.binding != 0 && !f.discarded.contains s.sect
 
 def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
-    (scope : List Offer) (startup : Startup) (script : VersionScript) : Except String Symbols := do
+    (scope : List Offer) (startup : Startup) (script : VersionScript)
+    (synthetic : List Objects.Symbol := []) : Except String Symbols := do
   let mut definitions := []
   let mut requests := []
   for (i,f) in files.indexed do
@@ -70,7 +73,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     need (anchor.all fun s => s.info == 16 && s.other == 0 && s.value == 0 && s.size == 0)
       "invalid GOT declaration"
     requests := other :: requests
-  let regular ← regularDefinitions definitions.reverse.flatten
+  let regular ← regularDefinitions (definitions.reverse.flatten ++ synthetic)
   let defs := if startup.space == 0 then regular else
     let (main,rest) := regular.partition (·.name == ascii startup.name)
     main ++ rest
@@ -103,6 +106,23 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
   -- references are lowered locally before writing the dynamic tables.
   return ⟨defs,es.filter (visible ·.toSymbol),imports,own ++ indices,weakOnly imports mandatory⟩
 
+/-- TLSLD and DTPOFF32 require a non-preemptible definition in this
+module. The declaration and definition may be in different files. -/
+def privateTls (syms : Symbols) (gs : List Group) (f : ObjectFile) (file : Nat)
+    (s : Objects.Symbol) : Except String TlsLocal.Location := do
+  need (s.kind == 6) "expected local STT_TLS"
+  if s.binding == 0 then
+    need (f.info.sections[s.sect]?.any fun t => s.value < t.size)
+      "local TLS symbol past contribution"
+    let loc ← localSymbol gs file s
+    return ⟨loc.label,loc.value⟩
+  let some sym := syms.indices.lookup s.name | throw "missing local TLS symbol"
+  need (sym > syms.imports.length) "expected a regular TLS definition"
+  let some d := syms.defs[sym-syms.imports.length-1]? | throw "missing local TLS definition"
+  need (d.kind == 6 && d.other == 2) "preemptible local-dynamic target"
+  let loc ← regularSymbol gs d
+  return ⟨loc.label,loc.value⟩
+
 def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalBinding)
     (addresses : List Import) (f : ObjectFile)
     (x : Packing.Piece) : Except String (List Action) := do
@@ -111,9 +131,13 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
   let rows := LinkObjects.rowOffsets f.info target
   let array := LinkArrays.isArray target.kind
   need (!array || rows.length*8 == target.size) "incomplete callback array"
-  let (uses,ordinary) ← TlsUse.separate b f.info target syms.imports rows
-  let imported := uses.map fun u =>
-    Action.imported {u with field := x.addr+u.field} (TlsUse.indexOf syms.imports TlsUse.resolverName)
+  let helper := TlsUse.indexOf syms.imports TlsUse.resolverName
+  let (ld,rest) ← if !pie && syms.imports.contains TlsUse.service then
+      TlsLocal.separate b f.info gs target (privateTls syms gs f (x.part.block.id/65536)) rows
+    else pure ([],rows)
+  let (uses,ordinary) ← TlsUse.separate b f.info target syms.imports rest
+  let privateUses := ld.map fun u => Action.privateTls {u with field := x.addr+u.field} helper
+  let imported := uses.map fun u => Action.imported {u with field := x.addr+u.field} helper
   let result ← ordinary.mapM fun p => do
     let off := number b p 8
     let info := number b (p+8) 8
@@ -159,7 +183,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
       need (([".data",".data.rel.ro"].contains (family x.part) || array) && off+8 ≤ target.size && k == 1)
         "expected in-range R_X86_64_64 import"
     return .dynamic ⟨x.addr+off,sym,family x.part,addend⟩
-  return imported ++ result
+  return privateUses ++ imported ++ result
 
 def entry (interp : Option Name) (syms : Symbols) (gs : List Group) (name : String) :
     Except String (Option (Name × Nat)) :=
@@ -177,6 +201,8 @@ structure Input where
   groups : List Group
   tls : List ExecTls.Use
   imported : List TlsUse.Use
+  localSites : List TlsLocal.Access
+  handle : Option Nat
 
 def Input.bases (x : Input) (m : Map) := x.groups.flatMap (Group.bases m)
 
@@ -193,10 +219,11 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   need (interp.isSome || !parts.any (fun p => LinkArrays.family p.name == some .preinit))
     "shared objects cannot have a preinit array"
   let gs ← (parts.map family).eraseDups.mapM (packGroup files parts boot.space)
+  let (gs,storage) ← Handle.install gs files boot.handle
   let sources := snapshots libs runtime
   let providers ← (sources.take libs.length).mapM readLibrary
   let scope := boot.functions.map (fun i => Offer.mk i false) ++ providers.flatMap offers
-  let syms ← symbols files gs version scope boot script
+  let syms ← symbols files gs version scope boot script (storage.toList.map Handle.definition)
   let startup ← entry interp syms gs boot.name
   let mut rows := []
   for g in gs do
@@ -211,7 +238,8 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
     boot.fixed.contains imp || refs.any (·.sym == i+1) || indirect.any (·.sym == i+1) ||
       (imp.kind == 6 && imported.any (·.slot.name == imp.name)))) "unused undefined name"
   let (calls,pointers) := refs.partition Reference.call
-  let fixups : Fixups := ⟨indirect,sites.filterMap Action.pointer,sites.filterMap Action.fixed⟩
+  let fixups : Fixups := ⟨indirect,sites.filterMap Action.pointer ++ storage.toList.map Handle.pointer,
+    sites.filterMap Action.fixed⟩
   let direct := sites.filterMap Action.field
   need (decide ((sites.map Action.span).Pairwise fun a b => a.apart b))
     "overlapping dynamic instructions or pointers"
@@ -225,7 +253,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
      exports, fixups, direct,
      imports := syms.imports, weakImports := syms.weak, calls, pointers, startup, libraries := sources,
      needed := providers.map (·.dir.soname)}
-  return ⟨j,files,gs,tls,imported⟩
+  return ⟨j,files,gs,tls,imported,sites.filterMap Action.localUse,storage.map Handle.offset⟩
 
 def inputs (soname : Name) (version interp : Option Name) (objects libs runtime : List ByteArray)
     (boot : Startup := {}) (script : VersionScript := {}) (binding : LocalBinding := .ordinary) :

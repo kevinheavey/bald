@@ -408,7 +408,10 @@ slot_assignment() {
 }
 
 key_numbers() {
-    frontend --start-from crate::encode_key --start-from crate::keyed_local --start-from bald_resolve_names::lookup_key \
+    frontend --start-from crate::fresh_entry --start-from bald_resolve_names::ShardEntry::matches \
+        --start-from bald_resolve_names::ShardEntry::table_hash --include 'bald_resolve_names::_::table_hash' \
+        --include 'bald_resolve_names::_::new' --include 'bald_resolve_names::_::matches' \
+        --start-from crate::encode_key --start-from crate::keyed_local --start-from bald_resolve_names::lookup_key \
         --start-from bald_resolve_names::ShardEntry::rebase --start-from bald_resolve_shard_state::ShardGlobalId::rebase \
         --start-from bald_resolve_shard_state::ShardGlobalId::from_u32 --start-from bald_input_types::GlobalId::get \
         --start-from bald_resolve_names::ShardEntry::global_index --include 'bald_resolve_names::_::global_index' \
@@ -421,6 +424,12 @@ key_numbers() {
         --include 'bald_input_types::_::get' --include bald_input_types::GlobalId \
         --dest-file "$PWD/key_numbers.llbc" -- --locked -p bald-resolve-shards --lib --no-default-features
     extract key_numbers -impl-namespace -checks -namespace KeyNumbers
+    frontend --start-from crate::number_keys --start-from crate::rebase_keys \
+        --dest-file "$PWD/key_bitmap.llbc" -- --locked -p bald-resolve-names --lib --no-default-features
+    extract key_bitmap -impl-namespace -checks -namespace KeyBitmap
+    frontend --start-from crate::global_bases --dest-file "$PWD/key_prefix.llbc" \
+        -- --locked -p bald-resolve-shards --lib --no-default-features
+    extract key_prefix -impl-namespace -checks -namespace KeyPrefix
 }
 
 comdat_mask() {
@@ -560,6 +569,9 @@ target_check() (
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
         LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotSingle LinkSlotInput
         MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyRows
+        KeyBitmap LinkKeyByte LinkKeyWord LinkKeyCount LinkKeyNumbering LinkKeyTable LinkKeyRange
+        KeyPrefix LinkKeyPrefix LinkKeyBases
+        LinkKeyExtra LinkKeyIntern LinkKeyOrder LinkKeyMapped
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
@@ -570,7 +582,8 @@ target_check() (
         LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
         LinkSelectionUpdate LinkSelectionReplay
         CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
-        LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchSizes LinkBatchStep
+        LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchNumbering LinkBatchNative
+        LinkBatchSizes LinkBatchStep
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \

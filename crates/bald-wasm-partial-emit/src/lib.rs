@@ -61,6 +61,8 @@ pub fn emit(
         globals,
         tags,
         imports,
+        table_import_positions,
+        implicit_table_at,
         counts,
         values,
         got,
@@ -181,7 +183,20 @@ pub fn emit(
         p.push(2);
         p.extend(&memory);
     }
-    for (kind, import) in &imports {
+    let mut table_order: Vec<_> = (0..tables.imports.len()).collect();
+    table_order.sort_by_key(|&index| table_import_positions[index]);
+    let mut table_imports = table_order.into_iter().peekable();
+    let table_import = |p: &mut Vec<u8>, index: usize| {
+        let (import, ty) = &tables.imports[index];
+        name(p, import.module);
+        name(p, import.name);
+        p.push(1);
+        ty.write(p);
+    };
+    for (i, (kind, import)) in imports.iter().enumerate() {
+        while let Some(index) = table_imports.next_if(|&index| table_import_positions[index] <= i) {
+            table_import(&mut p, index);
+        }
         name(&mut p, import.module);
         name(&mut p, import.name);
         match kind {
@@ -199,11 +214,8 @@ pub fn emit(
             }
         }
     }
-    for (import, ty) in &tables.imports {
-        name(&mut p, import.module);
-        name(&mut p, import.name);
-        p.push(1);
-        ty.write(&mut p);
+    for index in table_imports {
+        table_import(&mut p, index);
     }
     if p.len() > 1 {
         out.section(2, &p);
@@ -508,22 +520,25 @@ pub fn emit(
         linking.push(7);
         blob(&mut linking, &p);
     }
-    // Preserve the legacy implicit-table ABI when there are no table symbols.
-    // Once another table has a symbol, readers require one for the indirect
-    // table too. Append it so existing relocation symbol indices stay valid.
-    let implicit_table = tables.indirect.filter(|_| {
-        refs.iter().any(|r| objects[r.0].symbols[r.1].kind == 5)
-            && !refs.iter().any(|r| {
-                let s = &objects[r.0].symbols[r.1];
-                s.kind == 5 && s.name == "__indirect_function_table"
-            })
-    });
+    // As in wasm-ld, the output names the indirect table even when only
+    // legacy inputs, which have no table symbols, use it.
+    let implicit_table = implicit_table_at.zip(tables.indirect);
+    let write_implicit_table = |p: &mut Vec<u8>, index| {
+        p.push(5);
+        uint(p, 0x90); // Undefined, no-strip: legacy calls have no table relocation.
+        uint(p, index);
+    };
     p.clear();
     uint(&mut p, refs.len() as u32 + u32::from(implicit_table.is_some()));
     // Ordinary objects never need a common-size index. Build it lazily
     // once, instead of rescanning all live symbols for each output symbol.
     let common_sizes = std::cell::OnceCell::new();
-    for &r in &refs {
+    for (i, &r) in refs.iter().enumerate() {
+        if let Some((at, index)) = implicit_table
+            && at == i
+        {
+            write_implicit_table(&mut p, index);
+        }
         let s = &objects[r.0].symbols[r.1];
         let mut flags = s.flags | extra_flags[&r];
         if opts.undefined.iter().any(|name| name == s.name) {
@@ -577,10 +592,10 @@ pub fn emit(
             _ => unreachable!(),
         }
     }
-    if let Some(index) = implicit_table {
-        p.push(5);
-        uint(&mut p, 0x90); // Undefined, no-strip: legacy calls have no table relocation.
-        uint(&mut p, index);
+    if let Some((at, index)) = implicit_table
+        && at >= refs.len()
+    {
+        write_implicit_table(&mut p, index);
     }
     // LLVM validates constructor symbol indices while reading the subsection.
     // Put the symbol table before constructors and COMDAT metadata.

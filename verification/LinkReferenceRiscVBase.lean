@@ -39,7 +39,8 @@ A store cannot use the high register as the value being stored.
 PC-relative lows naming the same anchor must all participate. -/
 private def matchingLows (j : Job) (rs : List Fixup) (hi : Fixup) : Option (List Nat) := do
   let rd := hi.original / 128 % 32
-  guard (hi.relax && rd != 0 && rd != 3 && hi.width == 4 && (hi.winner j).isSome &&
+  guard (hi.relax && rd != 0 && rd != 3 && hi.width == 4 &&
+    ((hi.winner j).isSome || (hi.code == 23 && hi.operand.any Ref.weak)) &&
     ((hi.code == 23 && hi.original % 128 == 0x17) || (hi.code == 26 && hi.original % 128 == 0x37)))
   let follows := rs.filter fun r => r.owner == hi.owner && r.offset > hi.offset
   let mut next := hi.offset + 4

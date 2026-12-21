@@ -36,7 +36,8 @@ def advance (arch : Backend) (opt : LinkOptions) (reg : List ByteArray)
   let files ← archiveGroup reg.length archives .reference (reader arch opt)
   let units ← (reg ++ files).indexed.mapM fun (idx,b) => reader arch opt idx b .reference
   let (i,_,_) ← assemble reg.length opt .reference units
-  let added ← ((select i).drop i.regular.length).mapM (Sequence.member reg.length files)
+  let input := Got.supply i
+  let added ← ((select input).drop input.regular.length).mapM (Sequence.member reg.length files)
   return reg ++ added
 
 /-- Close even the last group before relocation, so the relaxation pass

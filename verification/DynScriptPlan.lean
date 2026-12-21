@@ -1,5 +1,6 @@
 import IndexedList
 import DynScriptMemory
+import DynScriptIndex
 
 namespace Relr.Dynamic.Script
 open Place (bound)

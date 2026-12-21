@@ -14,21 +14,22 @@ variable {x : TlsUse.Image} {b : ByteArray} {cfg : Config} {c : Certificate x b}
 
 private theorem stored (t : Trace c cfg) (history : List Relr.Dynamic.Runtime.Call)
     {r : Record} (hr : r ∈ requests x) (kind : [16,17,18,36].contains r.kind)
-    {name : Name} {w : Binding} (imp : c.obj.raw[r.index]? = some ⟨name,0x16,0,0,0⟩)
+    (named : r.index ≠ 0) {name : Name} {w : Binding} (imp : c.obj.raw[r.index]? = some ⟨name,0x16,0,0,0⟩)
     (winner : lookup x.modules name = some w) :
     let block : Block := ⟨0,w.id,w.delta,[]⟩
     let data := Relr.Dynamic.Runtime.Group.encoding cfg block r w.value
     read (t.mem history) r.offset data.length = data := by
   intro block data
   obtain ⟨cell,hc,eq⟩ := LinkObjects.read_all t.compiled r hr
-  have h : lower x c.obj cfg t.other r = .ok ⟨r.offset,.data data⟩ := by
-    simp only [lower,kind,Bool.not_true,Bool.false_eq_true,ite_false,imp,winner]
+  have h : lower x c.obj cfg t.own t.other r = .ok ⟨r.offset,.data data⟩ := by
+    simp only [lower,kind,Bool.not_true,Bool.false_eq_true,ite_false,beq_eq_false_iff_ne.mpr named,
+      Bool.false_and,imp,winner]
     rfl
   rw [h] at eq
   cases eq
   exact Relr.Dynamic.Runtime.effect t.safe (initial c) history _ hc
 
-private theorem fetched {f : File} {p v : Nat} (eq : read f p 8 = word v) (lt : v < 2^64) :
+theorem fetched {f : File} {p v : Nat} (eq : read f p 8 = word v) (lt : v < 2^64) :
     peek 8 f p = v := by
   rw [peek,eq,word,Nat.mod_eq_of_lt lt]
   exact Relr.octetsValue 8 v lt
@@ -56,7 +57,7 @@ theorem delivered (t : Trace c cfg) (history : List Relr.Dynamic.Runtime.Call)
   let z : Block := ⟨0,w.id,w.delta,[]⟩
   have wordAt {a k : Nat} (member : Record.mk a k (indexOf x.job.imports u.slot.name) 0 false ∈
       requests x) (kind : [16,17,18,36].contains k) :=
-    stored t history member kind imp winner
+    stored t history member kind (by simp [indexOf]) imp winner
   have id : dtpmod z < 2^64 := Nat.mod_lt _ (by decide)
   have off : dtpoff w.value 0 < 2^64 := Nat.mod_lt _ (by decide)
   have delta : tpoff z w.value 0 < 2^64 := Nat.mod_lt _ (by decide)

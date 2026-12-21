@@ -33,18 +33,33 @@ def providers (libs : List ByteArray) : Except String (List Module) := do
 def bindings (modules : List Module) : List Import :=
   service :: modules.flatMap fun m => m.defs.map fun d => ⟨d.name,6,m.name,none⟩
 
-def extra (j : Job) (us : List Use) (m : Map) :=
-  j.fixups.relas m j.output.packRelative ++ relocations j us
+/-- One private module tuple follows the ordinary slots and all
+imported TLS words. Its second word is never relocated. -/
+def moduleOffset (j : Job) (us : List Use) := first j + bytesFor (slots us)
 
-def layout (us : List Use) (j : Job) :=
-  planBy (extra j us) j
+def moduleRows (j : Job) (us : List Use) (ls : List TlsLocal.Access) : List Rela :=
+  if ls.isEmpty then [] else [⟨".got",moduleOffset j us,16,0,0⟩]
 
-def reserve (j : Job) (us : List Use) : Job :=
-  let size := first j + bytesFor (slots us)
+def extra (j : Job) (us : List Use) (ls : List TlsLocal.Access) (m : Map) :=
+  j.fixups.relas m j.output.packRelative ++ relocations j us ++ moduleRows j us ls
+
+def layout (us : List Use) (ls : List TlsLocal.Access) (j : Job) :=
+  planBy (extra j us ls) j
+
+def reserve (j : Job) (us : List Use) (ls : List TlsLocal.Access) : Job :=
+  let size := moduleOffset j us + if ls.isEmpty then 0 else 16
   let got : Piece := ⟨".got",⟨0,1,3,0,size,0,0,0⟩,8,List.replicate size 0⟩
   let direct := us.map fun u =>
     Direct.mk ".text" u.field ".got" (first j + offsetOf us u.slot) (-4) false
-  {j with pieces := j.pieces.filter (·.label != ".got") ++ [got], direct := j.direct ++ direct}
+  let ld := (ls.filter (·.lookup)).map fun u =>
+    Direct.mk ".text" u.field ".got" (moduleOffset j us) (-4) false
+  {j with pieces := j.pieces.filter (·.label != ".got") ++ [got], direct := j.direct ++ direct ++ ld}
+
+def patchLocal (m : Map) (ls : List TlsLocal.Access) (p : Piece) : Piece :=
+  if p.label != ".text" || ls.isEmpty then p else
+  let ws := (ls.filter (!·.lookup)).map fun u => Relr.FileHistory.word 4 false u.field (u.offset m)
+  let data := Relr.Store.queue (fun i => p.content.getD i 0) ws
+  {p with content := Relr.Store.read data 0 p.content.length}
 
 def row (m : Map) (r : Rela) : Record := ⟨addr m r.label+r.offset,r.kind,r.sym,r.addend,false⟩
 
@@ -68,14 +83,24 @@ structure Image where
   job : Job
   sites : List Use
   modules : List Module
+  localSites : List TlsLocal.Access
 
-def Image.layout (x : Image) := TlsUse.layout x.sites x.job
+def Image.layout (x : Image) := TlsUse.layout x.sites x.localSites x.job
 
 def width (r : Record) := if r.kind == 36 then 16 else 8
 
 def requests (x : Image) :=
   let m := x.layout.spots
-  ordinaryRows x.job m ++ (relocations x.job x.sites).map (row m) ++ jumps x.job m
+  ordinaryRows x.job m ++ (relocations x.job x.sites).map (row m) ++
+    ((moduleRows x.job x.sites x.localSites).map (row m) ++ jumps x.job m)
+
+def Safe (x : TlsUse.Image) (o : Relr.Dynamic.Mixed.Image) (n p w : Nat) :=
+  Relr.Mapping.mapRange o.dir.ss n p w = some p ∧
+    ∀ r ∈ TlsUse.requests x, r.offset+TlsUse.width r ≤ p ∨ p+w ≤ r.offset
+
+instance (x o n p w) : Decidable (Safe x o n p w) := by
+  unfold Safe
+  infer_instance
 
 def prepare (soname : Name) (objects libs : List ByteArray)
     (now : Bool := false) (runpath : Option Name := none)
@@ -84,16 +109,21 @@ def prepare (soname : Name) (objects libs : List ByteArray)
   let ms ← providers libs
   checkNames soname ms
   let files ← objects.indexed.mapM fun (i,b) => Batch.read objects i b true
-  need (files.all fun f => f.parts.all fun p => !LinkObjects.isTls p.flags)
-    "unexpected TLS definition in consumer"
   let offers := bindings ms
-  need (files.all fun f => (Batch.globals f).all fun s =>
-    s.kind != 6 || offers.any fun t => t.kind == 6 && t.name == s.name) "unresolved TLS import"
+  let globals := files.flatMap Batch.globals
+  need (globals.all fun s => s.kind != 6 || s.sect != 0 ||
+    globals.any (fun t => t.sect != 0 && t.kind == 6 && t.name == s.name) ||
+    offers.any fun t => t.kind == 6 && t.name == s.name) "unresolved TLS import"
   let x ← Batch.assemble soname none none files [] [] {functions := offers}
   let us := x.imported
-  need (!us.isEmpty && x.job.imports.all offers.contains) "expected only TLS imports"
-  let j := reserve {x.job with now, runpath, output, needed := needed ms x.job} us
-  let j ← FrameIndex.attach (layout us) j (files.flatMap Batch.ObjectFile.frames) x.bases
-  return ⟨j,us,ms⟩
+  let ls := x.localSites
+  need (x.tls.isEmpty && x.job.exports.all (·.kind != 6)) "expected private local-dynamic TLS"
+  need ((ls.isEmpty || (ls.any (·.lookup) && ls.any (!·.lookup))) &&
+    (!us.isEmpty || !ls.isEmpty) && x.job.imports.all offers.contains) "expected TLS accesses"
+  let j := reserve {x.job with now, runpath, output, needed := needed ms x.job} us ls
+  let j ← FrameIndex.attach (layout us ls) j (files.flatMap Batch.ObjectFile.frames) x.bases
+  let m := (layout us ls j).spots
+  need (ls.all fun u => u.lookup || u.offset m < 2^31) "DTPOFF32 overflow"
+  return ⟨{j with pieces := j.pieces.map (patchLocal m ls)},us,ms,ls⟩
 
 end LinkReference.Dynamic.TlsUse

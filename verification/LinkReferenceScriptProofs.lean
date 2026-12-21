@@ -9,15 +9,15 @@ occurrences, order, sort keys, and first-match behavior. -/
 namespace LinkReference.Packing.ScriptLayout
 open LinkObjects Relr.Dynamic
 
-theorem selected {ps : List Part} {acts : List Script.Action}
-    {s : Selection ps} (ok : select ps acts = some s) :
-    (inputs s.events).map input = Script.distribution acts (ps.map input) ∧
-    s.left.map input = Script.leftover acts (ps.map input) := by
+theorem selected {ps : Pool} {acts : List Script.Action}
+    {s : Selection ps.parts} (ok : select ps acts = some s) :
+    (inputs s.events).map input = Script.distribution acts (ps.parts.map input) ∧
+    s.left.parts.map input = Script.leftover acts (ps.parts.map input) := by
   induction acts generalizing ps with
   | nil => cases ok; exact ⟨rfl,rfl⟩
   | cons a acts ih =>
-    have noMatches : (ps.map input).filter (fun _ => false) = [] := by simp
-    have allLeft : (ps.map input).filter (fun _ => true) = ps.map input := List.filter_eq_self.mpr (by simp)
+    have noMatches : (ps.parts.map input).filter (fun _ => false) = [] := by simp
+    have allLeft : (ps.parts.map input).filter (fun _ => true) = ps.parts.map input := List.filter_eq_self.mpr (by simp)
     cases a with
     | bytes => contradiction
     | assign n t =>
@@ -38,11 +38,13 @@ theorem selected {ps : List Part} {acts : List Script.Action}
       cases ok
       obtain ⟨dist,left⟩ := ih pass
       rw [Script.distribution,Script.leftover,Script.skipInputs,List.filter_map]
+      conv at dist => rhs; rw [(ps.take_eq sel).2]
+      conv at left => rhs; rw [(ps.take_eq sel).2]
       refine ⟨?_,left⟩
       simp only [inputs,List.filterMap_append,List.filterMap_map,Function.comp_def,Event.part,
         List.filterMap_some,List.map_append]
       unfold inputs at dist
-      rw [dist,Script.takeInputs,Script.sortedInputs,List.filter_map]
+      rw [(ps.take_eq sel).1,dist,Script.takeInputs,Script.sortedInputs,List.filter_map]
       congr 1
       split
       · rfl
@@ -85,11 +87,11 @@ inductive Execution (ctx : Globals) : Script.Env → List Part → List Script.C
   | assign {e f ps t cs gs syms} {c : Script.Command} (cmd : c.assignment = some t)
       (value : ctx.top e c.name t = some f) (rest : Execution ctx f ps cs gs syms) :
       Execution ctx e ps (c::cs) gs syms
-  | skip {e f ps cs gs syms} {c : Script.Command} {s : Selection ps} (out : c.assignment = none)
+  | skip {e f cs gs syms} {ps : Pool} {c : Script.Command} {s : Selection ps.parts} (out : c.assignment = none)
       (selected : select ps c.body = some s) (absent : inputs s.events = [])
       (executed : empty ctx e c s.events = some f)
-      (rest : Execution ctx f s.left cs gs syms) : Execution ctx e ps (c::cs) gs syms
-  | output {e ps cs gs current syms banks} {c : Script.Command} {s : Selection ps} {g : Group} {a : Nat}
+      (rest : Execution ctx f s.left.parts cs gs syms) : Execution ctx e ps.parts (c::cs) gs syms
+  | output {e cs gs current syms banks} {ps : Pool} {c : Script.Command} {s : Selection ps.parts} {g : Group} {a : Nat}
       (out : c.assignment = none) (selected : select ps c.body = some s)
       (parts : inputs s.events = g.parts) (name : g.name = c.name.toList.map Char.toNat)
       (storage : c.nobits → ∀ p ∈ g.parts, p.zeroFill)
@@ -102,23 +104,26 @@ inductive Execution (ctx : Globals) : Script.Env → List Part → List Script.C
       (rest : let stop := finish a g.parts g.padding
               Execution ctx {e with
                 dot := stop, banks, symbols := current
-                sections := (c.name,⟨a,a,stop-a,g.align⟩)::e.sections} s.left cs gs syms) :
-      Execution ctx e ps (c::cs) (g::gs) syms
+                sections := (c.name,⟨a,a,stop-a,g.align⟩)::e.sections} s.left.parts cs gs syms) :
+      Execution ctx e ps.parts (c::cs) (g::gs) syms
 
-theorem planned {ctx : Globals} {ps : List Part} {cmds : List Script.Command}
-    {e : Script.Env} {out : Plan ps} (ok : walk ctx e ps cmds = some out) :
+private theorem plannedFrom {ctx : Globals} {ps : Pool} {cmds : List Script.Command}
+    {e : Script.Env} {out : Plan ps.parts} (ok : walkFrom ctx e ps cmds = some out) :
     (out.groups.flatMap Group.parts).map input =
-      Script.distribution (Script.selectors cmds) (ps.map input) ∧
-    (∀ g ∈ out.groups, g.requested.isSome) ∧ Execution ctx e ps cmds out.groups out.symbols := by
+      Script.distribution (Script.selectors cmds) (ps.parts.map input) ∧
+    (∀ g ∈ out.groups, g.requested.isSome) ∧ Execution ctx e ps.parts cmds out.groups out.symbols := by
   induction cmds generalizing ps e with
   | nil =>
-    rw [walk] at ok
+    rw [walkFrom] at ok
     split at ok <;> try contradiction
     cases ok
-    subst ps
-    exact ⟨rfl,by simp,.done⟩
+    rename_i exhausted
+    refine ⟨rfl,by simp,?_⟩
+    change Execution ctx e ps.parts [] [] e.symbols
+    rw [exhausted]
+    exact .done
   | cons c cs ih =>
-    rw [walk] at ok
+    rw [walkFrom] at ok
     split at ok
     · rename_i h
       obtain ⟨_,value,ok⟩ := Script.bind_ok.mp ok
@@ -164,6 +169,13 @@ theorem planned {ctx : Globals} {ps : List Part} {cmds : List Script.Command}
         rw [picked] at body
         exact body
 
+theorem planned {ctx : Globals} {ps : List Part} {cmds : List Script.Command}
+    {e : Script.Env} {out : Plan ps} (ok : walk ctx e ps cmds = some out) :
+    (out.groups.flatMap Group.parts).map input =
+      Script.distribution (Script.selectors cmds) (ps.map input) ∧
+    (∀ g ∈ out.groups, g.requested.isSome) ∧ Execution ctx e ps cmds out.groups out.symbols :=
+  plannedFrom (ps := .fresh ps) ok
+
 /-- For a successful scripted link every row has a requested address
 and the projection onto the dynamic script model is exactly its ordered
 selector distribution, including inserted orphans. -/
@@ -198,7 +210,7 @@ theorem keep_roots {opt : LinkOptions} {src cs} (source : opt.script = some src)
       LinkPlan.ScriptKeep.targets s
         ((ps.filter fun p => Script.kept cs p.scriptInput).map Part.block) := by
   rw [LinkOptions.scriptRoots,source,Option.bind_some,read]
-  simp only [LinkPlan.selectBy_eq,List.filter_filter,Function.comp_def]
+  simp only [Script.Index.roots_eq,LinkPlan.selectBy_eq,List.filter_filter,Function.comp_def]
 
 /-- A selected input matched by KEEP is a GC root and actually survives
 in the plan, even when it has no incoming address-bearing references. -/

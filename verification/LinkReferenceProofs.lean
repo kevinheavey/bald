@@ -12,15 +12,16 @@ import LinkReferenceAArch64AddressProofs
 import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptProvideProofs
 import LinkReferenceScriptPhdrProofs
+import LinkReferenceScriptRootProofs
 import LinkReferenceScriptDataProofs
-import LinkReferenceAArch64Veneers
+import LinkReferenceAArch64Conditional
+import LinkReferenceAArch64GotProofs
 import LinkReferenceArchArchiveProofs
 import LinkReferenceArchFrameProofs
 import LinkReferenceArchGotProofs
 import LinkReferenceArchOffsetProofs
 import LinkReferenceArchScriptProofs
-import LinkReferenceRiscVBaseProofs
-import LinkReferenceRiscVAddressProofs
+import LinkReferenceRiscVGotProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
 import LinkReferenceWholeProofs
@@ -54,7 +55,7 @@ open LinkReference
 run_cmd do
   for name in [``Arch.advance_exact, ``Arch.advance_physical, ``Arch.machine_read, ``Arch.word_read,
       ``Arch.Audit.check_iff, ``Arch.Audit.accepted, ``Arch.Audit.loaded, ``Arch.Audit.rebuilt,
-      ``Arch.loaded, ``Arch.pc32_read, ``Arch.relative_read, ``Arch.audited,
+      ``Arch.loaded, ``Arch.pc32_read, ``Arch.relative_read, ``Arch.slot_relative_read, ``Arch.audited,
       ``Arch.finished, ``Arch.acceptable, ``Arch.checked_image, ``Arch.linked,
       ``Arch.Frame.inventory, ``Arch.Frame.sequential_inventory, ``Arch.Frame.entry_iff, ``Arch.Frame.selected, ``Arch.Frame.extent,
       ``Arch.Frame.contained, ``Arch.Frame.cie_sites, ``Arch.Frame.header_sites,
@@ -68,12 +69,16 @@ run_cmd do
       ``RiscV.anchor_exact, ``RiscV.address_read, ``RiscV.address_image,
       ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,
       ``RiscV.no_incoming, ``RiscV.rebased_read, ``RiscV.choice_exact, ``RiscV.relative_read, ``RiscV.relative_image,
-      ``RiscV.Isa.effective,
+      ``RiscV.immediate16_read, ``RiscV.GotRelax.matched, ``RiscV.GotRelax.selected,
+      ``RiscV.GotRelax.call_image, ``RiscV.Isa.effective,
       ``RiscV.initial_savings, ``RiscV.widening, ``RiscV.progress, ``RiscV.recovery, ``RiscV.fixed_point,
+      ``RiscV.improves, ``RiscV.optimized, ``RiscV.locally_optimal,
       ``RiscV.needed_exact, ``RiscV.settled, ``RiscV.call_read, ``RiscV.call_image,
       ``RiscV.branch_read, ``RiscV.cj_read, ``RiscV.cb_read, ``RiscV.store_read,
       ``AArch64.address_read, ``AArch64.address_image, ``AArch64.Relax.address_image,
-      ``AArch64.reused, ``AArch64.covered,
+      ``AArch64.reused, ``AArch64.covered, ``AArch64.guard_read,
+      ``AArch64.gotLoad_read, ``AArch64.gotLoad_image, ``AArch64.gotRelative_read,
+      ``AArch64.conditional_image, ``AArch64.Relax.conditional_image,
       ``AArch64.Relax.branch_image, ``AArch64.Relax.compact_read, ``AArch64.Relax.pair_image,
       ``AArch64.branch_exact, ``AArch64.branch_read, ``AArch64.adrp_read, ``AArch64.low_read,
       ``AArch64.adr_read, ``AArch64.scaled_read, ``AArch64.branch_image,
@@ -95,8 +100,12 @@ run_cmd do
       ``output_groups, ``slot_section, ``layout_exact, ``separated, ``slot_span, ``file_exact,
       ``ScriptData.capture, ``ScriptData.encoded, ``ScriptData.materialized, ``ScriptData.loaded_word,
       ``ScriptData.loaded_reservation, ``Packing.ScriptLayout.reservation,
+      ``ScriptRoots.override, ``ScriptRoots.requests, ``ScriptRoots.retained,
+      ``ScriptRoots.winner, ``ScriptRoots.kept,
+      ``Relr.Dynamic.Script.Index.compiled, ``Relr.Dynamic.Script.Index.roots_eq,
+      ``Packing.ScriptLayout.Pool.take_eq,
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
-      ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,
+      ``ScriptPhdr.covered_iff, ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,
       ``ScriptPhdr.prepared, ``ScriptPhdr.link_checked, ``ScriptPhdr.implements,
       ``ScriptPhdr.published, ``ScriptPhdr.loaded_output,
       ``ScriptProvide.active_iff, ``ScriptProvide.surveyed, ``ScriptProvide.settled,
@@ -126,20 +135,23 @@ run_cmd do
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``request_iff, ``visibility_byte,
       ``read_programs, ``Boundaries.resolvedWith, ``Boundaries.winnerWith,
-      ``Merge.matching_host, ``Merge.programs_read, ``Merge.verified, ``Merge.write_correct, ``Merge.link_correct, ``Merge.checked_image,
+      ``Merge.separate_layout, ``Merge.matching_host, ``Merge.programs_read, ``Merge.verified,
+      ``Merge.write_correct, ``Merge.checked_image,
       ``Merge.boundary, ``Merge.symbol_row, ``Merge.boundary_row,
       ``Entities.alias_input, ``Entities.label_row, ``Entities.local_row, ``Entities.boundary_row,
       ``Entities.expanded, ``Entities.same_files, ``Entities.winner, ``Entities.selected, ``Entities.moved, ``Entities.read,
       ``Entities.literal_byte, ``Entities.original, ``Entities.target_entry, ``Entities.relocated,
-      ``Entities.unchanged, ``Entities.packed_cases, ``Entities.link_correct, ``Entities.checked_image, ``Entities.audited,
+      ``Entities.unchanged, ``Entities.packed_cases, ``Entities.unmarked_layout, ``Entities.resolved,
+      ``Entities.link_correct, ``Entities.check_iff, ``Entities.checked_image, ``Entities.unmarked_apart, ``Entities.audited,
       ``SectionBounds.provided, ``SectionBounds.unused, ``SectionBounds.winner,
       ``SectionBounds.extent, ``SectionBounds.constructed, ``SectionBounds.rooted,
-      ``SectionBounds.write_correct, ``SectionBounds.check_iff, ``SectionBounds.link_correct,
-      ``SectionBounds.checked_image, ``SectionBounds.audited, ``SectionBounds.visibility,
+      ``SectionBounds.run_ok, ``SectionBounds.audited, ``SectionBounds.visibility,
       ``SectionBounds.published_row, ``SectionBounds.relocated,
       ``Merge.alias_base, ``Merge.alias_row,
       ``Boundaries.resolved, ``Boundaries.winner, ``Boundaries.published, ``Boundaries.relocated,
       ``Boundaries.linked, ``Boundaries.checked_image, ``Boundaries.accepted, ``Boundaries.audited,
+      ``placed_apart, ``Intervals.separated, ``apart_exact,
+      ``Sharing.placed_sharing, ``Sharing.containsFields_iff,
       ``Sharing.verify_iff, ``Sharing.overlap, ``Sharing.zero_bytes, ``Sharing.physical_field, ``Sharing.loaded,
       ``Sharing.merged_bytes, ``Sharing.normalized, ``Sharing.agrees, ``Sharing.audited,
       ``row_binding, ``lookup_image, ``assignment_wins, ``published_label, ``published_global, ``external_origin, ``winner_label, ``winner_row, ``part_unique,

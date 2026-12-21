@@ -3,6 +3,7 @@ import LinkReferenceRegions
 import LinkReferenceBuckets
 import LinkReferenceScriptForward
 import LinkReferenceScriptArrays
+import LinkReferenceScriptPool
 
 /-! Interpret the placement subset of SECTIONS on live contributions.
 A selector operates on the parts themselves. Section names and even
@@ -16,15 +17,15 @@ abbrev input := Part.scriptInput
 
 structure Selection (ps : List Part) where
   events : List Event
-  left : List Part
-  perm : (inputs events ++ left).Perm ps
+  left : Pool
+  perm : (inputs events ++ left.parts).Perm ps
 
-def select (ps : List Part) : List Script.Action → Option (Selection ps)
+def select (ps : Pool) : List Script.Action → Option (Selection ps.parts)
   | [] => some ⟨[],ps,.refl _⟩
   | .select sel :: acts => do
-    let matchesPart := fun p => Script.accepts (input p) (.select sel)
-    let keep := ps.filter matchesPart
-    let skip := ps.filter fun p => !matchesPart p
+    let chosen := ps.take sel
+    let keep := chosen.1
+    let skip := chosen.2
     let rest ← select skip acts
     let sorted := if sel.keys.isEmpty then keep else
       keep.mergeSort (fun a b => Script.earlier (input a) (input b) sel.keys)
@@ -36,7 +37,10 @@ def select (ps : List Part) : List Script.Action → Option (Selection ps)
     return ⟨sorted.map Event.emit ++ rest.events,rest.left,by
       simp only [inputs,List.filterMap_append,List.filterMap_map,Function.comp_def,Event.part,
         List.filterMap_some,List.append_assoc]
-      exact (sort.append rest.perm).trans (List.filter_append_perm ..)⟩
+      apply (sort.append rest.perm).trans
+      unfold keep skip chosen
+      rw [(ps.take_eq sel).1,(ps.take_eq sel).2]
+      exact List.filter_append_perm ..⟩
   | .assign n t :: acts => do
     let rest ← select ps acts
     return ⟨.assign n t :: rest.events,rest.left,rest.perm⟩
@@ -70,17 +74,17 @@ selector may have consumed other inputs matching the same pattern. -/
 def attributes (c : Script.Command) (g : Group) : Script.Command :=
   {c with flags := g.first.flags, nobits := g.zero}
 
-def walk (ctx : Globals) (e : Script.Env) (ps : List Part) :
-    List Script.Command → Option (Plan ps)
-  | [] => if h : ps = [] then some ⟨[],by rw [h]; exact .refl _,e.symbols,e.sections⟩ else none
+def walkFrom (ctx : Globals) (e : Script.Env) (ps : Pool) :
+    List Script.Command → Option (Plan ps.parts)
+  | [] => if h : ps.parts = [] then some ⟨[],by rw [h]; exact .refl _,e.symbols,e.sections⟩ else none
   | c::cs => do
     if let some t := c.assignment then
-      return ← walk ctx (← ctx.top e c.name t) ps cs
+      return ← walkFrom ctx (← ctx.top e c.name t) ps cs
     let selected ← select ps c.body
     match h : inputs selected.events with
     | [] =>
       let env ← empty ctx e c selected.events
-      let rest ← walk ctx env selected.left cs
+      let rest ← walkFrom ctx env selected.left cs
       return ⟨rest.groups,rest.perm.trans (by simpa [h] using selected.perm),rest.symbols,rest.sections⟩
     | p::tail =>
       if compatible : ∀ q ∈ tail, alike p q then
@@ -98,11 +102,14 @@ def walk (ctx : Globals) (e : Script.Env) (ps : List Part) :
           guard (stop < 2^47)
           let banks ← Script.spend e (attributes c g) addr stop
           let next := {e with dot := stop, banks, symbols := ds.symbols, sections := (c.name,{sec with size := stop-addr})::e.sections}
-          let rest ← walk ctx next selected.left cs
+          let rest ← walkFrom ctx next selected.left cs
           return ⟨{g with requested := some addr,padding := ds.padding} :: rest.groups,by
             exact (rest.perm.append_left (p::tail)).trans (by rw [← h]; exact selected.perm),rest.symbols,rest.sections⟩
         else none
       else none
+
+def walk (ctx : Globals) (e : Script.Env) (ps : List Part) (cs : List Script.Command) : Option (Plan ps) :=
+  walkFrom ctx e (.fresh ps) cs
 
 def execute (ctx : Globals) (e : Script.Env) (ps : List Part) (cs : List Script.Command) :=
   Forward.resolve (fun f => walk ctx f ps cs) (fun f => walk {ctx with surveying := true} f ps cs) e cs

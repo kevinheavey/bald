@@ -52,6 +52,60 @@ role-based manifest remains available for the lower-level checker.
 LTO, arbitrary scripts, other relocation families and general provider
 graphs have separate checks.
 
+## Checking Lean and Bald together
+
+The [joint checker](../verification/LinkReferenceDynamicPublication.lean)
+takes the same command and file inventory as the command checker.
+It predicts the selected objects and feeds their original bytes and
+the library arguments to the [Lean writer](link-dynamic.md). It uses
+`-z relro` for the shared 4 KiB page layout. Both readers must locate
+the .data contribution at the predicted address and size. All
+contributions from the selected files must fit this live data plan.
+
+The [proofs](../verification/LinkReferenceDynamicPublicationProofs.lean)
+connect the retention MIR to Lean's DT_NEEDED entries and the input
+prediction to the physical version words. Each import names the
+selected provider and its version. The proof recovers the definition
+from that provider's bytes. The two linkers may order
+version requirements and relocation records differently. They must
+agree on each relocation's address, kind, symbol index and addend,
+including multiplicity. Each Lean record traces to an input occurrence,
+SHT_RELA section and entry. For every field the two loaders install
+the same word after independent binding histories with the same
+library snapshots and model biases. File bytes overwritten by RELA
+may differ.
+
+Run the [replay](../verification/link_dynamic_publication.py) from the
+repository root with both toolchains and a built Bald linker.
+
+```sh
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps \
+    --exe LinkReferenceDynamicMain LinkReferenceDynamicPublicationProofs)
+python3 verification/link_dynamic_publication.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+```
+
+The replay checks 32 GNU and LLD commands. It changes provider order,
+retention policy and extraction reporting, includes grouped thin and
+regular archives and reads the pointers through glibc. The standalone
+Lean command receives the expected extracted objects. Its bytes must
+match the fresh link from the original inventory. Twelve cases also
+run the original ordered command check on the Lean output itself.
+Both image modes of `scripts/check-relr-proof.sh` run the replay.
+
+For existing links, use the same `argv` and `files` JSON array as
+`dyn_proof.py --commands`. Keep the inputs and Bald outputs next to
+the manifest. The checker constructs the reference images in memory.
+
+```sh
+python3 verification/link_dynamic_publication.py --commands path/to/commands.json
+```
+
+This comparison requires an exported object that locates .data, the
+same dynamic symbol order and the default .data placement at 0x2000.
+A command with extra discarded data in a selected object or an
+explicitly moved .data section can still use the native check below.
+
 ## Replay
 
 Run from the repository root with the modules on LEAN_PATH.

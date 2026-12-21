@@ -1754,6 +1754,8 @@ def check(ref, producers):
         ([start, strong, strong], "duplicate definition"),
         (["-e", "absent", archived], "entry missing"),
         (["--entry=", archived], "invalid symbol name"),
+        (["--merge-constants", archived], "usage"),
+        (["--no-merge-constants", archived], "usage"),
         (["--defsym==9", archived], "invalid symbol name"),
         (["--defsym=ceiling=0xfffffffffffffffff", archived], "assignment outside ELF64"),
         (["--defsym=increment=0x", archived], "usage"),

@@ -66,6 +66,11 @@ def Fixup.relative32 (r : Fixup) (j : Job) (l : Layout) : ResultOf (List Site) :
   need (decide (-2147483648 ≤ delta ∧ delta < 2147483648)) "signed PC-relative word out of range"
   return [r.field .pc32]
 
+/-- Both ABIs have a signed word for G(S) + A - P. The addend
+adjusts the slot address and never changes the pointer stored in it. -/
+def Fixup.slotRelative (r : Fixup) (j : Job) (l : Layout) : ResultOf (List Site) := do
+  (r.withBase (← r.slot j l)).relative32 j l
+
 /-- Lower already encoded instructions to checked, non-overlapping
 word writes. The common writer still owns serialization and file bounds. -/
 def word (owner offset value : Nat) : Site :=
@@ -90,7 +95,9 @@ structure Backend where
   original : Nat → ByteArray → Nat → Nat → Nat := fun _ => number
   compose : Nat → Nat → Bool := fun _ _ => false
   relaxHint : Nat → Nat → Bool := fun _ _ => false
+  extend : Nat → Bool := fun _ => false
   got : Nat → Bool := fun _ => false
+  gotBase : Nat → Bool := fun _ => false
   gotAddend : Nat → Bool := fun _ => false
   relocate : Job → List Fixup → ResultOf Job
 
