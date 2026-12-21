@@ -498,7 +498,11 @@ each outstanding request and all other relocations. Pass `--host FILE`
 to `-o` or `--check` to require compatible exports in that executable.
 The host must supply every outstanding strong import itself. Its
 exports precede the plugin and the plugin's breadth-first dependencies
-in the model. The model assumes an already running host without other
+in the model. A weak request can stay unresolved. Whenever the host
+wins an import, including a weak request or an override of a linked
+library, the checker verifies the selected definition's type and mapping.
+In particular, a PLT or GOT call requires a function in executable memory.
+The model assumes an already running host without other
 interposing objects. It assigns PIE hosts bias 2^45 and checks for
 overlaps. The [proofs](../verification/LinkReferenceDynamicHostProofs.lean)
 recover the selected host definition and the actual pointer, GOT word
@@ -572,7 +576,9 @@ The collected path supports writing, checking and repairing links with
 unversioned regular exports and ordinary binding. It accepts versioned
 imports from explicit providers. For [host imports](#host-provided-definitions-in-plugins),
 only live references need a definition. A discarded pointer to an
-absent symbol leaves no host obligation. The [joint replay](dyn-proof.md#checking-lean-and-bald-together)
+absent symbol leaves no host obligation. Checking against `--host` still
+validates the executable when collection removes the last import.
+The [joint replay](dyn-proof.md#checking-lean-and-bald-together)
 also collects members selected from the original archive arguments.
 
 For TLS, the selector obtains unversioned keys from the validated

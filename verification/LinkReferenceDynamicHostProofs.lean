@@ -17,16 +17,21 @@ theorem linked {host : Option ByteArray} (ok : link j host = .ok b) :
     exact ⟨built made,c,read⟩
   · contradiction
 
+private theorem importRow {h : Option ByteArray} (c : Certificate j b h)
+    (row : j.imports[k]? = some i) : Obligation j c.obj c.hosts c.objects (k+1) i := by
+  have ix : (k,i) ∈ j.imports.indexed :=
+    List.mem_iff_getElem?.mpr ⟨k,by simp [List.indexed,List.getElem?_indexedFrom,row]⟩
+  exact c.requiredRows (k,i) ix
+
 theorem obligation {h : Option ByteArray} (c : Certificate j b h)
     (row : j.imports[k]? = some i) (req : required j i) :
     i.version = none ∧ ∃ s, c.obj.symbols[k+1]? = some s ∧ s.name = i.name ∧
       s.versionName = none ∧ s.defined = false ∧ s.weak = false ∧ s.visibility = 0 ∧
       s.bindLocal = false ∧ (∃ r ∈ c.obj.rs, r.expr.ref = some s) ∧
       (c.hosts ≠ [] → Supplied j (k+1) i c.hosts c.objects s) := by
-  have ix : (k,i) ∈ j.imports.indexed :=
-    List.mem_iff_getElem?.mpr ⟨k,by simp [List.indexed,List.getElem?_indexedFrom,row]⟩
-  obtain ⟨ver,s,hs,rest⟩ := c.requiredRows (k,i) ix req
-  exact ⟨ver,s,by simpa using hs,rest⟩
+  obtain ⟨s,hs,name,needed,supply⟩ := importRow c row
+  obtain ⟨ver,v,d,w,t,l,r⟩ := needed req
+  exact ⟨ver,s,by simpa using hs,name,v,d,w,t,l,r,fun h => supply h (.inl req)⟩
 
 def Certificate.symbols (c : Certificate j b (some exe)) := scope c.hosts c.objects
 
@@ -79,6 +84,21 @@ theorem word (c : Certificate j b (some exe)) {s : Relr.Dynamic.Symbol} {v : Nat
     cases h
     exact congrArg some eq
 
+theorem selectedBinding (c : Certificate j b (some exe)) (row : j.imports[k]? = some i)
+    {s : Relr.Dynamic.Symbol} (sym : c.obj.symbols[k+1]? = some s)
+    (use : required j i ∨ selectedHost c.hosts c.objects s) :
+    ∃ x ∈ Runtime.entries c.hosts, publicRow x.sym ∧ Kind j (k+1) i x.raw ∧
+      Selected c.symbols s x.sym ∧
+      ∀ r ∈ c.obj.rs, r.expr.ref = some s → ∀ calls,
+        read c r calls = some ((x.sym.addr+offset r)%2^64) := by
+  obtain ⟨t,ht,_,_,host⟩ := importRow c row
+  have eq : c.obj.symbols[k+1]? = some t := by simpa using ht
+  cases Option.some.inj (eq.symm.trans sym)
+  have ne : c.hosts ≠ [] := by intro h; have := present c; simp [h] at this
+  obtain ⟨x,hx,pub,ty,_,chosen,win,_⟩ := host ne use
+  exact ⟨x,hx,pub,ty,(selected_iff ..).mp chosen,
+    fun _ entry ref => word c win entry ref⟩
+
 theorem binding (c : Certificate j b (some exe)) (row : j.imports[k]? = some i)
     (req : required j i) :
     ∃ s, c.obj.symbols[k+1]? = some s ∧ s.name = i.name ∧
@@ -87,10 +107,7 @@ theorem binding (c : Certificate j b (some exe)) (row : j.imports[k]? = some i)
         Selected c.symbols s x.sym ∧
         ∀ r ∈ c.obj.rs, r.expr.ref = some s → ∀ calls,
           read c r calls = some ((x.sym.addr+offset r)%2^64) := by
-  obtain ⟨_,s,hs,name,_,_,_,_,_,site,host⟩ := obligation c row req
-  have ne : c.hosts ≠ [] := by intro h; have := present c; simp [h] at this
-  obtain ⟨x,hx,pub,ty,_,chosen,win,_⟩ := host ne
-  exact ⟨s,hs,name,site,x,hx,pub,ty,(selected_iff ..).mp chosen,
-    fun _ entry ref => word c win entry ref⟩
+  obtain ⟨_,s,hs,name,_,_,_,_,_,site,_⟩ := obligation c row req
+  exact ⟨s,hs,name,site,selectedBinding c row hs (.inl req)⟩
 
 end LinkReference.Dynamic.Host
