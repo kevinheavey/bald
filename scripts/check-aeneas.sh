@@ -409,6 +409,14 @@ fresh_check() (
         --include bald_resolve_types::Global --include 'bald_output_apply_types::_::applied_symbolic_word' \
         --include 'bald_output_apply_types::_::symbolic_rela_word' \
         --opaque 'bald_output_apply_types::_::applied_symbolic_word::_::call_once' \
+        --include bald_output_apply_types::_::size_in_place --include bald_elf_abi::Sym \
+        --include bald_reloc_scan::GF_DYNAMIC --include bald_reloc_scan::GF_BASE_REL \
+        --include bald_reloc_scan::GF_STATIC_SIZE --include bald_resolve_types::_::visibility \
+        --include bald_reloc::size_in_place --include bald_reloc::symbol_size \
+        --include bald_resolve_types::_::is_defsym_alias \
+        --include bald_layout_placement::Deletions --include bald_layout_placement::_::is_empty \
+        --opaque 'bald_output_apply_types::_::size_in_place::_::call_once' \
+        --opaque 'bald_reloc::symbol_size::_::_::_::call_once' --opaque 'bald_input_types::_::sym_real_section' \
         --opaque crate::got::apply --opaque crate::tls::apply \
         --dest-file "$PWD/apply_x86.llbc" \
         -- --locked -p bald-output-apply-x86-64 --lib --no-default-features
@@ -425,9 +433,24 @@ fresh_check() (
         --include bald_elf_types --dest-file "$PWD/fresh_store.llbc" \
         -- --locked -p bald-output-apply-util --lib --no-default-features
     extract fresh_store
+
+    # Read symbols by the index decoded from r_info, in both orders
+    # used by the production loop before dispatch.
+    frontend --start-from crate::symbol_value \
+        --include bald_input_types::SymbolValue --include 'bald_input_types::_::get' \
+        --include bald_input_types::symbol_flags --include bald_input_types::SymbolId \
+        --include 'bald_input_types::_::index' --include bald_input_types::ObjectFile \
+        --include 'bald_input_types::_::ZERO' --dest-file "$PWD/site_value.llbc" \
+        -- --locked -p bald-output-apply-merge --lib --no-default-features
+    mkdir SiteValue
+    "$aeneas" -backend lean -all-computable -sequential -no-progress-bar -abort-on-error \
+        -split-files -impl-namespace -checks -strict-joins -dest SiteValue site_value.llbc
+    cp "$src"/SiteValue/{TypesExternal,FunsExternal}.lean SiteValue/
     cp "$src"/LinkFresh*.lean "$src"/LinkDispatch*.lean .
     local modules=(FreshStore LinkFreshStore LinkFreshInstall LinkFreshOperation
-        ApplyX86/{TypesExternal,Types,FunsExternal,Funs} LinkDispatchAux LinkDispatchRoute
+        SiteValue/{TypesExternal,Types,FunsExternal,Funs} LinkDispatchValues LinkDispatchValueInput
+        ApplyX86/{TypesExternal,Types,FunsExternal,Funs} LinkDispatchSize LinkDispatchLookup
+        LinkDispatchExample LinkDispatchAux LinkDispatchRoute
         LinkDispatchResult LinkDispatchAbsolute LinkDispatchSigned LinkDispatchRelative
         LinkDispatchRefines LinkDispatchWrite LinkDispatchInput LinkDispatchProofs LinkFreshRefines)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
@@ -464,9 +487,8 @@ requirements() {
     mkdir ElfReplaceDynsym
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -checks -strict-joins -split-files -dest ElfReplaceDynsym elf_replace_dynsym.llbc
-    cp "$src/ElfReplaceDynsym/TypesExternal.lean" ElfReplaceDynsym/
     cp "$v"/Dyn{Writer,Encode}Mir.lean "$src"/{DynBytes,DynEncodeRefines}.lean .
-    local modules=(ElfReplaceDynsym/{TypesExternal,Types,Funs} DynWriterMir DynEncodeMir DynBytes DynEncodeRefines)
+    local modules=(ElfReplaceDynsym/{Types,Funs} DynWriterMir DynEncodeMir DynBytes DynEncodeRefines)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in version encoder proof" >&2
         exit 1

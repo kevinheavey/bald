@@ -3,20 +3,73 @@ public import ApplyX86.Types
 public import FreshStore
 @[expose] public section
 
-/-! Operations outside the ordinary static writer. The live queries
-are parameters of the proof. Other handlers fail if reached. -/
+/-! Operations outside the ordinary static writer. Map emptiness uses cardinality.
+Lookup of a discarded dynamic size is a parameter. Unsupported handlers fail
+if reached. -/
 open Aeneas Aeneas.Std Result
 
 namespace Direct
-open bald_output_apply_types bald_input_types bald_resolve_types
+open std.collections.hash.map bald_layout_placement bald_output_apply_types bald_input_types bald_resolve_types
 set_option linter.concreteInstances false
 
 class Calls where
-  size : RelocationLayout → ObjectFile → Resolution → SectionId →
-    InputSymbolId → Result (Option Std.U64)
+  lookup : {K V S A Q : Type} → HashMap K V S A → Q → Result (Option V)
 
-def bald_output_apply_types.RelocationLayout.impl.size_in_place [ops : Calls] :=
-  ops.size
+def std.collections.hash.map.HashMap.impl.is_empty {K V S A : Type}
+    (m : HashMap K V S A) : Result Bool := ok (m.size == 0)
+
+def std.collections.hash.map.HashMap.impl.get [ops : Calls] {K V S A Q H : Type}
+    (_ : core.cmp.Eq K) (_ : core.hash.Hash K) (_ : core.hash.BuildHasher S H)
+    (_ : core.borrow.Borrow K Q) (_ : core.hash.Hash Q) (_ : core.cmp.Eq Q)
+    (m : HashMap K V S A) (q : Q) : Result (Option V) :=
+  ops.lookup m q
+
+def U32.Insts.CoreHashHash.hash {H : Type} (_ : core.hash.Hasher H) (_ : Std.U32) (_ : H) :
+    Result H := fail .panic
+
+def core.slice.Slice.impl.binary_search {T : Type} (_ : core.cmp.Ord T) (_ : Slice T) (_ : T) :
+    Result (core.result.Result Std.Usize Std.Usize) := fail .panic
+
+def bald_input_types.ObjectFile.impl.sym_real_section (_ : ObjectFile) (_ : Std.Usize) :
+    Result (Option SectionId) := fail .panic
+
+def bald_layout_placement.Deletions.impl.remap_size (_ : Deletions) (_ : InputSectionId) (_ _ : Std.U64) :
+    Result Std.U64 := fail .panic
+
+def bald_reloc.interposable_gidx (_ : ObjectFile) (_ : bald_resolve_types.Resolution)
+    (_ : bald_layout_types.GlobalSet) (_ : InputSymbolId) : Result (Option GlobalId) := fail .panic
+
+namespace rustc_hash
+
+def FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher (_ : FxBuildHasher) :
+    Result FxHasher := fail .panic
+
+def FxHasher.Insts.CoreHashHasher.finish (_ : FxHasher) : Result Std.U64 := fail .panic
+
+def FxHasher.Insts.CoreHashHasher.write (_ : FxHasher) (_ : Slice Std.U8) :
+    Result FxHasher := fail .panic
+
+end rustc_hash
+
+def bald_resolve_types.DynamicSource.impl.dso (_ : bald_resolve_types.DynamicSource) :
+    Result (Option DsoId) := fail .panic
+
+namespace bald_reloc.symbol_size.closure.closure_1.closure.Insts
+
+set_option linter.dupNamespace false in
+def CoreOpsFunctionFnOnceTupleSectionIdPairShared16DeletionsSectionId.call_once
+    (_ : bald_reloc.symbol_size.closure.closure_1.closure) (_ : SectionId) :
+    Result (Deletions × SectionId) := fail .panic
+
+end bald_reloc.symbol_size.closure.closure_1.closure.Insts
+
+namespace bald_output_apply_types.RelocationLayout.size_in_place.closure.Insts
+
+def CoreOpsFunctionFnOnceTupleShared5DynamicLayoutShared7GlobalSet.call_once
+    (_ : RelocationLayout.size_in_place.closure) (_ : DynamicLayout) :
+    Result bald_layout_types.GlobalSet := fail .panic
+
+end bald_output_apply_types.RelocationLayout.size_in_place.closure.Insts
 
 def bald_reloc.symbolic_word_gidx (_ : ObjectFile) (_ : Resolution)
     (_ : bald_layout_types.GlobalSet × Slice Std.U8) (_ : Std.Usize) (_ : InputSymbolId)
@@ -57,7 +110,7 @@ def bald_output_apply_x86_64_errors.reloc_err
 def bald_output_apply_x86_64_errors.unsupported_relocation
     (_ : Str) (_ : Std.U32) : Result anyhow.Error := ok .unsupported
 
-/-- GOT and TLS routes are outside the static profile. Entering
+/-- GOT and TLS routes are outside the static projection. Entering
 either one is a failure in the model. -/
 def got.apply (_ : Bool) (_ : Slice Std.U8) (_ : ApplyInput) (_ : got.Kind) :
     Result (core.result.Result Bool anyhow.Error × Slice Std.U8) := fail .panic

@@ -14,8 +14,7 @@ inductive anyhow.Error where
   | range
   | unsupported
 
-structure std.collections.hash.map.HashMap (K : Type) (V : Type) (S : Type) (A : Type) where token : Nat
-structure std.collections.hash.set.HashSet (T : Type) (S : Type) (A : Type) where token : Nat
+structure std.collections.hash.map.HashMap (K : Type) (V : Type) (S : Type) (A : Type) where size : Nat
 structure alloc.rcs.arc.Arc (T : Type) where token : Nat
 structure bald_aarch64_memtag.relocations.Tags where token : Nat
 structure bald_address_domains.Lma where token : Nat
@@ -47,7 +46,8 @@ structure bald_output_section_bits.BackendMetadata where token : Nat
 structure bald_output_section_bits.HostedInputs where token : Nat
 structure bald_layout_merge_types.FragMap where token : Nat
 structure bald_layout_placement.PlacementTarget where token : Nat
-structure bald_layout_placement.Deletions where token : Nat
+structure bald_layout_placement.SectionDels where token : Nat
+structure rustc_hash.FxHasher where token : Nat
 structure bald_layout_types.PltSlotId where token : Nat
 structure bald_resolve_types.DynamicSource where token : Nat
 structure bald_resolve_types.RejectedSymbols where token : Nat

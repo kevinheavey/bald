@@ -416,8 +416,8 @@ This composition uses the reference's extraction, normalized COMMON
 allocations and layout. Lean supplies the iteration and the temporary
 symbol IDs. The catalog can contain at most 2^64 entries and each file
 length plus eight must fit in the host's `usize`. The [fresh run](../verification/aeneas/LinkBatchStep.lean)
-passes each decoded RELA row to the translated x86-64 dispatcher. The
-repair run passes the selected target to the translated replacement
+reads the symbol value and flags and calls the translated x86-64
+dispatcher for each ordinary relocation. The repair run passes the selected target to the translated replacement
 writer, including cases where the production replacement resolver
 would decline the operation.
 
@@ -536,6 +536,18 @@ and [basic::apply](../crates/bald-output-apply-x86-64/src/basic.rs)
 as Lean functions. The proof uses the returned success flag, error
 and complete mutated buffer.
 
+* [Values.read](../verification/aeneas/LinkDispatchValues.lean)
+  proves how the Rust function
+  [symbol_value](../crates/bald-output-apply-merge/src/lib.rs)
+  reads the address and flags in either order. A merge-first lookup can
+  return the merge marker without indexing the value array. An ordinary
+  lookup in the dispatcher uses the returned address. At the symbol
+  number taken from the RELA record, the adapter requires the value
+  slot to hold the selected address and the flag byte to have MERGE
+  and DEFERRED clear. [Values.sample](../verification/aeneas/LinkDispatchValueInput.lean)
+  constructs matching tables for any ELF index on a 64-bit host.
+  Populating those arrays, caching merge fragments, and formatting
+  diagnostics for deferred symbols remain outside the comparison.
 * [Dispatch.writer](../verification/aeneas/LinkDispatchWrite.lean)
   covers all eight relocation codes. An out-of-bounds field returns
   a bounds error, even when its value is out of range. A value that
@@ -552,16 +564,25 @@ and complete mutated buffer.
   establish the width, bounds and range checks, PC-relative arithmetic
   and 32- and 64-bit writes. [LinkFreshOperation](../verification/aeneas/LinkFreshOperation.lean)
   groups those results by relocation code.
-* For SIZE, the [lookup](../verification/aeneas/ApplyX86/FunsExternal.lean)
-  is an external function. The proof checks the file, section and symbol
-  arguments and assumes it returns the selected size. The
-  [adapter](../verification/aeneas/LinkDispatchInput.lean) uses the
-  size from resolution, including zero for a missing weak declaration.
-  It also constructs a one-file input to show that the file lookup
-  premise is satisfiable.
+* For SIZE, [Sizes.selected](../verification/aeneas/LinkDispatchLookup.lean)
+  follows the translated `size_in_place` and `symbol_size` functions. A local
+  lookup reads `st_size` from the referring file. A global lookup indexes
+  the file's global IDs, the resolution table and, for a section definition,
+  the defining object's symbol table. The [winner cases](../verification/aeneas/LinkDispatchSize.lean)
+  also cover COMMON, absolute, linker-defined and unresolved weak symbols.
+  This requires an existing section header, an empty deletion map and, for
+  global references, no defsym aliases and a clear `GF_STATIC_SIZE` bit.
+  Missing weak symbols need no discarded dynamic size. The [map interface](../verification/aeneas/ApplyX86/FunsExternal.lean)
+  models emptiness by cardinality. The replay discharges the missing-key
+  premise with an empty map.
+* [Dispatch.atSite](../verification/aeneas/LinkDispatchInput.lean) takes
+  the tables and the decoded row. It reads both address and size from the
+  tables as needed. `atSite_writes` proves the result for every set of
+  tables representing the selected target at that site. The replay uses
+  an adapter parameterized by the reference target. A [concrete input](../verification/aeneas/LinkDispatchExample.lean)
+  demonstrates the full global lookup for every symbol number and size.
 
-Diagnostic constructors distinguish bounds and range failures. Formatting,
-inspection mode and side effects of the size lookup are outside the proof.
+Formatting, inspection mode and dynamic size bookkeeping are outside the proof.
 Handlers for unsupported routes fail in the model if reached. The
 [dependency check](../verification/aeneas/LinkDispatchProofs.lean)
 covers both generated functions and the proofs of agreement.
