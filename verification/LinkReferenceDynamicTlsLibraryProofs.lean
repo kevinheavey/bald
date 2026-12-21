@@ -46,7 +46,7 @@ theorem sized (c : Certificate b id delta) (mem : d ∈ c.obj.raw)
   have row := c.valid.2.2.2.1 (i,d) (List.mk_mem_indexed_iff_getElem?.mpr di)
   rcases row with ⟨_,zero⟩ | ⟨eq,_⟩ | good
   · exact False.elim (defined zero)
-  · exact False.elim (defined (by change d = helper at eq; rw [eq]; rfl))
+  · exact False.elim (defined eq)
   obtain ⟨a,p,ha,hp,physical⟩ := Relr.Dynamic.Mixed.size_physical c.obj
   obtain ⟨q,hq,val,len⟩ := physical i (List.getElem?_eq_some_iff.mp di).choose
   rw [di] at hq
@@ -68,7 +68,7 @@ theorem storage (c : Certificate b id delta) (mem : d ∈ (supply c).mod.defs) :
   obtain ⟨raw,ok⟩ := List.mem_filter.mp mem
   simp only [Bool.and_eq_true,beq_iff_eq,bne_iff_ne] at ok
   obtain ⟨i,di,⟨_,_,_,_,_,_,ver,sz,kind⟩,_⟩ := sized c raw ok.2
-  rcases kind with ⟨tls,fit⟩ | ⟨func,_⟩
+  rcases kind with ⟨tls,fit⟩ | ⟨func,_⟩ | ⟨data,_⟩
   · refine ⟨i,di,tls,ver,sz,fit,?_⟩
     intro k hk tp bs place live f
     have bound : d.value + k < m.segment.memsz :=
@@ -79,7 +79,8 @@ theorem storage (c : Certificate b id delta) (mem : d ∈ (supply c).mod.defs) :
     obtain ⟨_,byte⟩ := List.getElem?_eq_some_iff.mp value
     rw [Relr.Store.read_at] at byte
     exact byte
-  · simp [func] at ok
+  · rcases func with h|h <;> simp [h] at ok
+  · rcases data with h|h <;> simp [h] at ok
 
 theorem callable (c : Certificate b id delta) (mem : imp ∈ (supply c).functions) :
     ∃ i d, c.obj.raw[i]? = some d ∧ imp = ⟨d.name,2,c.obj.dir.soname,none⟩ ∧
@@ -89,9 +90,10 @@ theorem callable (c : Certificate b id delta) (mem : imp ∈ (supply c).function
   obtain ⟨raw,ok⟩ := List.mem_filter.mp hd
   simp only [Bool.and_eq_true,beq_iff_eq,bne_iff_ne] at ok
   obtain ⟨i,di,⟨_,_,_,_,_,_,ver,sz,kind⟩,_⟩ := sized c raw ok.2
-  rcases kind with ⟨tls,_⟩ | ⟨func,code⟩
+  rcases kind with ⟨tls,_⟩ | ⟨_,code⟩ | ⟨data,_⟩
   · simp [tls] at ok
-  · exact ⟨i,d,di,rfl,func,ver,sz,code⟩
+  · exact ⟨i,d,di,rfl,ok.1,ver,sz,code⟩
+  · simp [ok.1] at data
 
 /-- Loader writes, including the descriptor's second word, cannot
 change any byte copied from this module's initialization image. -/
@@ -101,8 +103,40 @@ theorem separate (c : Certificate b id delta) {r : Record} (mem : r ∈ c.rows)
     p < r.offset ∨ r.offset+width r ≤ p := by
   intro p
   have safe := (c.valid.2.2.2.2.2.2.1 r mem).2.1
+  have le : width r ≤ extent r := by
+    unfold extent width
+    split <;> split <;> decide
   dsimp only [p,supply,Public.self] at live ⊢
   omega
+
+/-- The non-relocated offset in a private GD/LD tuple is bounded by
+this module's PT_TLS. Even a descriptor write from a different row
+cannot reach the offset word. -/
+theorem privateOffset (c : Certificate b id delta) {r : Record} (mem : r ∈ c.rows)
+    (own : localTuple r = true) :
+    peek 8 (Relr.Dynamic.memory c.obj.src c.obj.dir) (r.offset+8) < (supply c).mod.segment.memsz ∧
+    ∀ t ∈ c.rows, t ≠ r → t.offset + width t ≤ r.offset ∨ r.offset+16 ≤ t.offset := by
+  have ⟨rs,pairs⟩ := c.valid.2.2.2.2.2.2
+  have ⟨kind,idx⟩ : r.kind = 16 ∧ r.index = 0 := by simpa [localTuple] using own
+  constructor
+  · rcases (rs r mem).2.2 with ⟨_,_,_,offset⟩ | ⟨eq,_⟩ | ⟨pos,_⟩
+    · exact offset
+    · omega
+    · omega
+  · intro t entry ne
+    have all : c.rows.Pairwise (fun a b => a = b ∨
+        a.offset + extent a ≤ b.offset ∨ b.offset + extent b ≤ a.offset) :=
+      pairs.imp (fun h => Or.inr h)
+    have disjoint := List.Pairwise.forall_of_forall_of_flip
+      (R := fun (a b : Record) => a = b ∨
+        a.offset + extent a ≤ b.offset ∨ b.offset + extent b ≤ a.offset)
+      (fun _ _ => Or.inl rfl) all (all.imp fun h => h.imp Eq.symm Or.symm) entry mem
+    have := disjoint.resolve_left ne
+    have le : width t ≤ extent t := by
+      unfold extent width
+      split <;> split <;> decide
+    have size : extent r = 16 := by simp [extent,own]
+    omega
 
 end Dso
 end LinkReference.Dynamic.TlsUse

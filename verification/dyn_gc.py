@@ -18,9 +18,9 @@ SITES = (
     ("let (collectable, swept) = sweep_pre(",
      "gc_graph(1, files, (&pre, &targets, &rings), &fdes, &live);\n"
      "gc_discard(0, files, discarded, &pre);"),
-    ("bald_gc_state::sweep_link_order(par, files, discarded);",
+    ("let mut lost = bald_gc_state::sweep_link_order(par, files, discarded, &live);",
      "gc_discard(1, files, discarded, &pre);"),
-    ("(live.into_parents().map(Box::new), dead)", "gc_discard(2, files, discarded, &pre);"),
+    ("Ok((live.into_parents().map(Box::new), dead))", "gc_discard(2, files, discarded, &pre);"),
 )
 
 

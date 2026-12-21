@@ -1,5 +1,5 @@
 import LinkPicGot
-import LinkReferenceStripped
+import LinkReferenceNoteAudit
 
 /-! Infer address candidates from the entry point or named sections. An
 unrelaxed PC-relative use identifies a slot, whose *contents* identify
@@ -32,14 +32,16 @@ private def discover (j : Job) (b : ByteArray) (ps : List Segment) (relax : Bool
       p.block.sites.filterMap (hint j b ps known p us)
     if more.isEmpty then known else discover j b ps relax n (more.eraseDups ++ known)
 
-def fromLabels (j : Job) (b : ByteArray) (relax pie : Bool) : ResultOf Layout :=
-  placementsFollowing j b pie fun ps => discover j b ps relax
+def fromLabels (j : Job) (b : ByteArray) (relax pie : Bool) : ResultOf Layout := do
+  let notes ← NoteAudit.hints j b false (if pie then 3 else 2)
+  placementsFollowing j b pie (fun ps => discover j b ps relax) notes
 
-/-- Seed the entry contribution and follow as many edges as there
-are live parts. Fail closed if a contribution is unreachable. -/
+/-- Notes need no incoming edge. Seed their mapped records alongside the
+entry, then follow as many edges as there are live parts. -/
 def fromEntry (j : Job) (b : ByteArray) (relax : Bool) : ResultOf Layout := do
   let ps := segments b
-  let xs := discover j b ps relax j.parts.length (Stripped.seed j b)
+  let notes ← NoteAudit.hints j b true
+  let xs := discover j b ps relax j.parts.length (Stripped.seed j b ++ notes)
   let some bases := j.parts.mapM (Stripped.base ps xs)
     | throw "cannot locate every PIC contribution from the entry point"
   return bases ++ j.absoluteBases

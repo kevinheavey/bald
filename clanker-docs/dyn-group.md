@@ -46,7 +46,7 @@ binding. The two policies can be changed independently.
 | Question | Evidence |
 | --- | --- |
 | Which files load? | [Path search](dyn-search.md) proves first-hit selection, reuse and isolation across namespaces. `Search.verify_sound` connects each DT_NEEDED ordinal to the actual canonical provider chosen for it. [Discovery](dyn-dependencies.md) gives breadth-first order with cycles and shared dependencies. |
-| Which records exist? | [The version reader](dyn-version.md) checks the linked headers and auxiliaries in both directions, including gaps, parents, flags and hidden bits. [The hash reader](dyn-hash.md) derives the count independently from SHT_DYNSYM or a sectionless SysV chain count and checks both hash tables against the searchable rows. |
+| Which records exist? | [The version reader](dyn-version.md) checks the linked headers and auxiliaries in both directions, including gaps, parents, flags and hidden bits. [The hash reader](dyn-hash.md) derives the count independently from SHT_DYNSYM, the SysV chain count or a packed sectionless GNU lookup layout and checks both hash tables against the searchable rows. |
 | Is the upgrade compatible? | [version_contract](../verification/DynContract.lean) follows a mandatory physical Vernaux to a same-name Verdef in the specified dependency, even for a requirement without a live symbol. A weak requirement can lack a matching version. `version_compat` admits glibc's exception for a provider with no DT_VERDEF. |
 | Who supplies a value? | [Resolution](dyn-resolve.md) follows the active hash chain, symbolic binding, visibility, version and weak rules. `winner_indexed_with` ties the selected row to every present hash table at the same symbol index. Both ordinary binding and LD_DYNAMIC_WEAK feed the combined relocation proof. |
 | What changes in memory? | `program_sound` gives `Linked.result` for every reachable object. In any permutation of its decoded writes, each site is visited once and contains the specified 64-bit value. Bytes outside those intervals retain their mapped values. [Application](../verification/DynApply.lean) preserves distinct requests for different versions of one name. |
@@ -74,8 +74,9 @@ retain their original flags across pruning.
 * [Search](dyn-search.md) covers eight dlmopen cases. [Interposition](dyn-resolve.md)
   compares 16 cases against native pointers. [Version replay](dyn-version.md)
   checks Bald's two modes and GNU ld.bfd.
-* [Hash replay](dyn-hash.md) covers 14 accepted files, two truncated
-  chains and two sectionless files without count evidence, including 32 colliding names and extended section numbering.
+* [Hash replay](dyn-hash.md) covers 18 accepted files and four truncated
+  chains with and without sections, including 32 colliding names and
+  extended section numbering.
 * [Rust probes](dyn-writer.md) cover 4,096 assignment histories, six
   complete buffers and 16 short reservations. [Incremental tests](dyn-incremental.md)
   cover 12 revisions, 18 warm and cold loads with 34 live pointers, seven
@@ -90,7 +91,8 @@ root and ET_DYN dependencies. Memory is modeled separately per object.
 [The ELF reader](../verification/DynObject.lean) checks file-backed
 writable sites, metadata separation and variable-length lookup reads
 without writable loads. It handles RELR, RELATIVE, absolute, GLOB_DAT
-and JUMP_SLOT words. A sectionless file needs a SysV hash count.
+and JUMP_SLOT words. A sectionless file needs a SysV hash count or
+the packed GNU-only layout described in [dynamic hash lookup](dyn-hash.md).
 
 The additional [runtime proofs](dyn-runtime.md) have their own admission
 checks and limitations. Separate proofs cover [x86-64 execution](dyn-machine.md),

@@ -80,8 +80,7 @@ instance (h k : Program) : Decidable (SharedPage h k) := by unfold SharedPage; i
 def NextLoad (h k : Program) : Prop :=
   h.segment.kind = 1 → k.segment.kind = 1 →
     (up (h.segment.vaddr + h.segment.memsz) ≤ k.segment.vaddr ∨ SharedPage h k) ∧
-      (h.segment.offset + h.segment.filesz ≤ k.segment.offset ∨
-        k.segment.offset + k.segment.filesz ≤ h.segment.offset)
+      SeparateFiles h.segment k.segment
 
 instance (h k : Program) : Decidable (NextLoad h k) := by
   unfold NextLoad
@@ -108,12 +107,11 @@ instance (b : ByteArray) (h k : Program) : Decidable (Follows b h k) := by
 theorem Follows.disjoint {b : ByteArray} {h k : Program} (ok : Follows b h k)
     (left : h.segment.kind = 1) (right : k.segment.kind = 1) :
     h.segment.vaddr + h.segment.memsz ≤ k.segment.vaddr ∧
-      (h.segment.offset + h.segment.filesz ≤ k.segment.offset ∨
-        k.segment.offset + k.segment.filesz ≤ h.segment.offset) := by
+      SeparateFiles h.segment k.segment := by
   rcases ok with before | ⟨_,_,_,_,_,zero,_,_,size,offset,addr,_⟩
   · obtain ⟨sep,disk⟩ := before left right
     exact ⟨sep.elim (Nat.le_trans (up_spec _).1) (·.2.1),disk⟩
-  exact ⟨by omega,.inl (by omega)⟩
+  exact ⟨by omega,.inl (.inl (by omega))⟩
 
 def Header (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) : Prop :=
   number b 0 8 % 2^56 = 0x00010102464c457f ∧
@@ -195,7 +193,7 @@ private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
     obtain ⟨h,disk,_,_⟩ := Packing.bounds mem
     have a : beginAt j % page = 0 := (up_spec _).2.2
     intro _ _
-    refine ⟨.inl ?_, .inl (by simpa using! disk)⟩
+    refine ⟨.inl ?_, .inl (.inl (by simpa using! disk))⟩
     change up (headerBase j + beginAt j) ≤ s.addr
     have base := headerBase_aligned j
     unfold up
@@ -204,7 +202,7 @@ private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
   · refine List.Pairwise.imp ?_ (Packing.separate ..)
     intro a b bounds _ _
     obtain ⟨h,disk,sep⟩ := bounds
-    refine ⟨?_,.inl disk⟩
+    refine ⟨?_,.inl (.inl disk)⟩
     have endA := Nat.add_sub_of_le (Nat.le_trans a.extents.2.1 a.extents.2.2)
     simp only [Packing.Region.program,Packing.Region.load,SharedPage,endA]
     rcases sep with far | share

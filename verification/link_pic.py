@@ -263,6 +263,43 @@ def shared(ref, others):
             rip(data, syms["second"][0], b"\x4c\x8b\x15") == va, "plain displacement")
 
 
+def lazy_members(ref, others):
+    # The only GOT use is in the last member. Its dependency comes earlier,
+    # just after a dormant executable-stack request.
+    entry = assemble("pick-entry", """
+        .globl _start
+        _start: call fetch; mov %eax,%edi; mov $60,%eax; syscall
+    """)
+    target = assemble("pick-data", ".data; .globl value; value: .long 42")
+    fetch = assemble("pick-fetch", """
+        .globl fetch
+        fetch: mov value@GOTPCREL(%rip),%rax; mov (%rax),%eax; ret
+    """)
+    run("as", "--64", "-o", "stack.o", source="""
+        .globl trampoline
+        trampoline: ret
+        .section .note.GNU-stack,"x",@progbits
+    """)
+    for name, mode in [("pick", "rcs"), ("pick-thin", "rcsT")]:
+        archive = name + ".a"
+        run("ar", mode, archive, "stack.o", target, fetch)
+        args = ["--no-relax", "--gc-sections", entry, archive]
+        for pie in (False, True):
+            opts = ["-static-pie", *args] if pie else args
+            path = name + ("-pie" if pie else "-fixed")
+            data, syms = link(ref, path, opts, 42, () if pie else others)
+            got, pos, n = section(data, ".got")
+            require("trampoline" not in syms and n == 8, "wrong lazy selection")
+            require(struct.unpack_from("<Q", data, pos)[0] == syms["value"][0], "wrong lazy slot")
+            if pie:
+                require(decode_relr(data) == [got], "wrong lazy relocation")
+                at_bias(data, -0x200000)
+            else:
+                run(ref, "--audit", path, *opts)
+            run(ref, "-o", "bad-stack", "-u", "trampoline", *opts, failure="unsupported stack request")
+            require(not Path("bad-stack").exists(), "selected executable stack escaped inspection")
+
+
 def bindings(ref, others):
     # Normal, undefined weak, and absolute targets use different value rules.
     start = assemble("bindings", """
@@ -814,6 +851,7 @@ def main():
     others = ["ld.bfd"] + ([args.bald.resolve()] if args.bald else [])
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         shared(ref, others)
+        lazy_members(ref, others)
         bindings(ref, others)
         static_pie(ref, others)
         compiler(ref, others, "gcc")

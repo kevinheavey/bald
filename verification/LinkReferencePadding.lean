@@ -25,6 +25,19 @@ theorem zero_tail (ok : Supported j) (image : Executable j b) (m : r ∈ regions
   · change a < r.addr + (r.stop - r.addr)
     rwa [Nat.add_sub_of_le (Nat.le_trans r.extents.2.1 r.extents.2.2)]
 
+/-- When the load starts with a NOBITS group its entire extent,
+including any gaps before later groups, is anonymous zero storage. -/
+theorem zero_load (ok : Supported j) (image : Executable j b) (m : r ∈ regions j)
+    (zero : r.run.first.zero) :
+    r.load ∈ segments b ∧ r.load.filesz = 0 ∧
+    ∀ v, r.addr ≤ v → v < r.stop →
+      offsetOf (segments b) v = none ∧ loadedByte (segments b) (bytes b) v = some 0 := by
+  have empty : r.backed = r.addr := by
+    simp [Region.backed,Region.sections,Run.groups,arrange,limit,locate,zero]
+  refine ⟨segment_mem image m,by simp [Region.load,empty],?_⟩
+  intro v lo hi
+  exact zero_tail ok image m (empty.symm ▸ lo) hi
+
 /-- Exclude initialized input spans by virtual address, independently of
 which file offset (if any) the loader will choose. -/
 def Gap (j : Job) (a : Nat) : Prop :=

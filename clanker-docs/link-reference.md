@@ -202,7 +202,11 @@ the compiled code. The metadata objects occupy physical slots even when
 they export no symbols. [The Rust cases](../verification/link_reference_rust_archive.py)
 link an actual `no_std` library both lazily and as a whole archive, check
 the result with and without symbols and verify that excluded metadata
-and embedded LLVM bitcode stay out of the image.
+and embedded LLVM bitcode stay out of the image. GNU ld 2.42 treats
+the missing `.note.GNU-stack` in the metadata members as a request for
+an executable stack when every member is included. That GNU whole-archive
+fixture requests `-z noexecstack`. Both audits reject a copy with the
+execute bit set on `PT_GNU_STACK`.
 
 ## BSD archives
 
@@ -701,6 +705,14 @@ compilers, archive extraction, scripts, GC and corrupt associations.
 
 ## Packed layout
 
+A `PT_LOAD` with zero file size contributes no file bytes. GNU ld
+can place the offset of such a BSS segment inside the ELF header.
+[The mapping proof](../verification/RelrMapping.lean) still requires
+disjoint virtual ranges including zero-fill tails and disjoint nonempty
+file ranges. [The regression](../verification/link_reference_bss_load.py)
+audits a COMMON allocation with both full and stripped outputs, then
+checks that supplying a file byte or overlapping memory is rejected.
+
 The default [section planner](../verification/LinkReferencePacking.lean)
 collects equal input names with matching permissions, storage type,
 link-order and large-section flags. Each group preserves input order
@@ -708,8 +720,10 @@ except for the numeric priorities of
 [function pointer arrays](#constructor-and-destructor-arrays) and the
 owner order of [link-order metadata](#link-order-metadata).
 Other dotted names stay distinct. Frame records keep individual headers
-for the audit. Alignments above a page also start a separate section
-to avoid materializing large gaps.
+for the audit. File-backed inputs aligned above a page start separate
+sections to avoid materializing large gaps. Over-aligned NOBITS inputs
+with the same name and attributes form one group. They leave any
+ordinary inputs of that name together in their own group.
 Each section starts at its strictest alignment and each contribution
 still gets its own aligned address and relocation base.
 
@@ -723,7 +737,8 @@ sections, where every unrelocated byte is a separate literal. Sorting
 the ranges leaves the writes in their original order.
 
 The [compiled planner](../verification/LinkReferenceBuckets.lean)
-indexes eligible inputs by their output name, flags and storage class,
+indexes eligible inputs by output name, flags, storage type, note status
+and whether alignment exceeds a page,
 then walks the [ordered inputs](../verification/LinkArrayOrder.lean) to
 consume each group at its first occurrence. The map's iteration order
 cannot affect the file. The
@@ -734,17 +749,31 @@ enables the compiler to substitute the indexed implementation.
 permissions, putting initialized data before NOBITS. A load ends its file
 image at the last initialized byte. Alignment gaps before BSS and all
 subsequent zero storage use only virtual memory. The next load after
-a zero-fill tail begins on a fresh page. The [TLS profile](link-tls.md) uses the same packing for
-ordinary sections after its separate template.
+a zero-fill tail begins on a fresh page. Within each permission class,
+over-aligned BSS follows ordinary BSS in a separate load. The planner
+skips the gap before that load. [`zero_load`](../verification/LinkReferencePadding.lean)
+proves that the emitted load has zero file size and every byte in its
+memory range reads as zero, including gaps between sections.
+The [TLS profile](link-tls.md) uses the same packing for ordinary
+sections after its separate template.
+
+In GNU mode, Bald's [default placement](../crates/bald-layout-builtin-reuse/src/gaps.rs)
+keeps the empty data cursor for `_edata` and starts a load containing only
+over-aligned BSS at its first reservation. With `_edata` at `0x402000`
+and BSS aligned to 32 KiB at `0x408000`, the load can use file offset
+zero even if the executable is smaller than 8 KiB.
 
 The [coalescing proofs](../verification/LinkReferenceCoalescing.lean)
 show that each eligible class appears in exactly one output section,
 with all occurrences in the order above. In a default layout with alignments
 up to one page, the payload loads have strictly increasing permission
 values. The planner needs at most three of them (R, RX, RW), regardless of
-the number of inputs or output sections. `program_bound` reads at most
-five program headers, including the read-only header mapping and GNU
-stack, plus two when [GNU x86 properties](#gnu-x86-properties) survive.
+the number of inputs or output sections. Including the read-only
+header mapping and GNU stack, `program_bound` allows five headers.
+When only the file-backed inputs obey that alignment bound,
+`load_order` and `zero_program_bound` allow at most eight headers.
+Both bounds add one per output note section and two when
+[GNU x86 properties](#gnu-x86-properties) survive.
 For scripts with generated headers,
 `maximal` proves that every load boundary separates a pair of sections that cannot share
 a load under the ordering and gap rules.
@@ -1319,6 +1348,10 @@ Two stress cases pack 1,172 BSS contributions into one
 output section or 1,172 distinct sections. Both share one writable load
 and run under Linux's 64 KiB program header table limit. The second
 checks each NOBITS row and reads the final zero-fill byte at runtime.
+The [over-aligned cases](../verification/link_reference_wide_bss.py)
+repeat both tests at 8 KiB alignment. A mixed case checks the ordinary
+and over-aligned groups with both image audits and repairs four
+mutations to the permissions, extent, file size and offset.
 A [scripted case](../verification/link_reference_phdr.py) places all
 1,172 names in even then odd order, repeats one selector and checks
 every output name, address and size under an inherited writable load.
@@ -1954,6 +1987,15 @@ placements from the entry and relocation graph alone.
    the link. Its [external model](../verification/aeneas/GlobalFast/FunsExternal.lean)
    checks the length and assumes the unsafe borrow is valid.
 
+   The [translated constructor](../verification/aeneas/LinkGlobalUndefined.lean)
+   starts a global with a weak undefined definition, undefined rank,
+   no strong reference and cleared flags. Splitting a name into its
+   pointer and 32-bit length preserves the original slice on readback,
+   including empty and non-UTF-8 names. A length that cannot fit in
+   32 bits fails the pointer adapter's conversion. The [native test](../crates/bald-resolve-types/tests/undefined_name.rs)
+   checks the initial state and that moving the globals preserves
+   the borrowed slices.
+
    [Coalesced COMMON definitions](../verification/aeneas/LinkStorageAddress.lean)
    use the translated block-relative address calculation in both modes.
    Every retained COMMON winner has a packed output row on the reference
@@ -2327,6 +2369,54 @@ placements from the entry and relocation graph alone.
    region, in local ID order. The [compiled caller](../verification/aeneas/control/ShardInit.lean)
    checks the region bounds, constructor, write, mark, later borrow
    and length supplied to the unsafe prefix conversion.
+
+   For an original occurrence, the [name reconstruction](../verification/aeneas/LinkReadyOriginal.lean)
+   uses the stored length and absolute symbol number after publication.
+   The [translated ELF reader](../verification/aeneas/LinkReadySpelling.lean)
+   recovers the string offset. A terminator inside the linked string
+   table proves that [adding the length and borrowing the range](../verification/aeneas/LinkReadyBorrow.lean)
+   are safe. The empty case takes no slice of the string table. Reading
+   the initialized global returns exactly the bytes of the selected
+   input row even when the local number has replaced the confirmation hash.
+The [compiled closure](../verification/aeneas/control/ShardSpelling.lean)
+checks the empty constant, range operands, returned slice and
+separate side-table lookup for wrapped names. Only original names
+enter the reconstruction proof.
+
+   [Initialization from selected files](../verification/aeneas/LinkReadyImage.lean)
+   discharges the coverage and consistency conditions of the region
+   proof for all 16 shards. [Inverting the directory](../verification/aeneas/LinkReadySource.lean)
+   finds a selected input row for each local number, even if no relocation
+   uses it. The [ordered visits](../verification/aeneas/LinkReadyVisits.lean)
+   use the actual key or local-number read from each published record.
+   The [first visit](../verification/aeneas/LinkReadyCover.lean)
+   determines the borrowed spelling. Later visits to that number have
+   identical bytes. The [final name region](../verification/aeneas/LinkReadyNames.lean)
+   has no holes, and each file slot points to its own spelling at the
+   rebased ID. This models the immutable name fields of the globals.
+   It does not replay changes to each definition during the walk.
+
+   [Joining the exposed regions](../verification/aeneas/LinkReadyJoin.lean)
+   gives one array of borrowed names, with the global count as its length.
+   [Reading by ID](../verification/aeneas/LinkReadyGlobal.lean)
+   recovers the bytes of every selected row. Conversely, every valid
+   ID has such a row. The [order proof](../verification/aeneas/LinkReadyOrder.lean)
+   recovers the native sequence of labels from those bytes and shows that
+   the array contains each distinct selected spelling exactly once.
+
+   [One fresh target table](../verification/aeneas/LinkReadyTable.lean)
+   runs the selector once per ID with the [initial fields](../verification/aeneas/LinkReadySeed.lean)
+   of that name's translated constructor. The two translations use
+   different pointer representations. The proof allows any opaque
+   address for each immutable name. The [query](../verification/aeneas/LinkReadyQuery.lean)
+   takes its key from the borrowed bytes. Only a missing definition
+   uses the weak bit, taken from the first matching writer input.
+   [The result](../verification/aeneas/LinkReadyFields.lean)
+   supplies the eager address and SIZE observations at every ID either
+   writer can inspect, for GNU selection and ordinary LLD selection.
+   The simulated defining slots in those writer contexts are still
+   per-file representatives. The table records an unresolved target as
+   `none`, with no requirement that unused rows resolve.
 
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a

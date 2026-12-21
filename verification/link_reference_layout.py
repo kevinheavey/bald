@@ -22,6 +22,7 @@ from link_reference_patterns import check_patterns
 from link_reference_packed_inputs import check_packed_inputs
 from link_reference_phdr import check_phdr, many_outputs, without_sections
 from link_reference_vacant import check_vacant
+from link_reference_wide_bss import check_wide_bss
 from link_reference_provide import check_provide
 from link_reference_reservations import check_reservations
 from link_reference_roots import check_roots
@@ -492,17 +493,26 @@ def check_custom(ref, linkers):
     execute(Path("no-script"), 42)
     for check in ("--check", "--audit", "--audit-stripped"):
         run(ref, check, "no-script", *files)
-    # The archive is checked during the earlier group search. An orphan
-    # inserted by the planner must not widen the input profile.
+    # The lookup member is extracted during the earlier group search.
+    # An orphan inserted by the planner must not widen the input profile.
     script.write_text(source.replace("*(.routine.*)", ""))
     run(ref, "-o", "unclaimed", *args, failure="expected ordinary")
     script.write_text(source)
     dormant = assemble("dormant", '.section .private,"a"\n.globl unused\nunused: .long 1')
     run("ar", "rcs", "dormant.a", dormant)
-    run(ref, "-o", "dormant-bad", *args, "dormant.a", failure="expected ordinary")
+    # An unused member needs no rule. Pulling the very same member into
+    # the link requires a selector for its otherwise private section.
+    run(ref, "-o", "dormant", *args, "dormant.a")
+    require(Path("dormant").read_bytes() == Path("custom-0").read_bytes(), "unused archive changed layout")
+    selected = ["-u", "unused", *args, "dormant.a"]
+    run(ref, "-o", "unclaimed-private", *selected, failure="expected ordinary")
     script.write_text(source.replace("*(.lookup*)", "*(.lookup*) *(.private)"))
     run(ref, "-o", "dormant-good", *args, "dormant.a")
     require("unused" not in symbols(Path("dormant-good")), "selector extracted a dormant member")
+    run(ref, "-o", "selected-private", *selected)
+    run(ref, "--check", "selected-private", *selected)
+    require(symbols(Path("selected-private"))["unused"][0] == 0x441004, "misplaced selected member")
+    execute(Path("selected-private"), 42)
     script.write_text(source)
     for flags, kind in [("awx", "progbits"), ("ax", "nobits"), ("aw", "init_array")]:
         bad = assemble("unsupported", f'.section .item.bad,"{flags}",@{kind}\n.globl illegal\nillegal: .skip 8')
@@ -785,8 +795,9 @@ def check(ref, bald):
     segments, segment_mutations = check_phdr(ref, linkers, loads)
     packed, packed_mutations = check_packed_inputs(ref, linkers)
     vacant, vacant_mutations = check_vacant(ref, linkers, gnu)
-    extra += segments + packed + vacant
-    segment_mutations += packed_mutations + vacant_mutations
+    wide, wide_mutations = check_wide_bss(ref, linkers, loads)
+    extra += segments + packed + vacant + wide
+    segment_mutations += packed_mutations + vacant_mutations + wide_mutations
     extra += check_empty(ref, linkers)
     extra += check_forward(ref, linkers)
     extra += check_memory(ref, linkers, gnu, loads)

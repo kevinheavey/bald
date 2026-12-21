@@ -1,8 +1,8 @@
 import LinkReferenceDynamicChainStep
 
-/-! Use one global instruction budget for a PIE and all of its callees.
-Each layout computes its own trace, including the result of every
-invocation and the exact fields read through imported object pointers. -/
+/-! One budget per execution covers the entry and all callees. A
+successful observation records a terminating run. Callers can search
+for a sufficient budget without a fixed instruction limit. -/
 namespace LinkReference.Dynamic.Compare.Chain
 open Relr.Dynamic Relr.Elf
 
@@ -19,30 +19,40 @@ def start (g : Group j b) (m : View g) : Except String (Cpu g) := do
 
 abbrev Result := List Event × Nat
 
-def run (m : View g) : Nat → Cpu g → Except String Result
-  | 0, _ => throw "unsupported or incomplete execution"
-  | fuel+1, c => do
-    match ← step m c with
-    | .halt n => return ([],n)
-    | .more es t =>
-      let (rest,n) ← run m fuel t
-      return (es++rest,n)
+def exhausted := "unsupported or incomplete execution (instruction budget exhausted)"
+def defaultFuel : Nat := 1024
+def budget (attempt : Nat) := defaultFuel * 2^attempt
 
-def observe (g : Group j b) : Except String Result := do
+/-- Keep the trace in reverse order until exit so long executions
+do not consume one native stack frame per modeled instruction. -/
+def walk (m : View g) : Nat → Cpu g → List Event → Except String Result
+  | 0, _, _ => .error exhausted
+  | fuel+1, c, rev =>
+    match step m c with
+    | .error e => .error e
+    | .ok (.halt n) => .ok (rev.reverse,n)
+    | .ok (.more es t) => walk m fuel t (es.reverse ++ rev)
+
+def run (m : View g) (fuel : Nat) (c : Cpu g) := walk m fuel c []
+
+def observe (g : Group j b) (fuel := defaultFuel) : Except String Result := do
   let m := initial g
-  run m 1024 (← start g m)
+  run m fuel (← start g m)
 
-structure Agreement (j : Job) (b : ByteArray) (libs : List ByteArray) (status : Nat)
+structure AgreementAt (j : Job) (b : ByteArray) (libs : List ByteArray) (status fuel : Nat)
     extends Scope.Agreement j b libs where
   trace : List Event
   called : trace.any Event.called
-  first : observe left = .ok (trace,status)
-  second : observe right = .ok (trace,status)
+  first : observe left fuel = .ok (trace,status)
+  second : observe right fuel = .ok (trace,status)
 
-def compare (j : Job) (other : ByteArray) (libs : List ByteArray) (status : Nat) :
-    Except String (Agreement j other libs status) := do
-  let a ← Scope.compare j other libs
-  match l : observe a.left, r : observe a.right with
+abbrev Agreement (j : Job) (b : ByteArray) (libs : List ByteArray) (status : Nat) :=
+  AgreementAt j b libs status defaultFuel
+
+def certify {libs : List ByteArray} (a : Scope.Agreement j b libs) (status fuel : Nat) :
+    Except String (AgreementAt j b libs status fuel) := do
+  match l : observe a.left fuel, r : observe a.right fuel with
+  | .error e,.error f => throw (if e == exhausted then f else e)
   | .error e,_ | _,.error e => throw e
   | .ok (xs,m),.ok (ys,n) =>
     if calls : xs.any Event.called then
@@ -52,5 +62,9 @@ def compare (j : Job) (other : ByteArray) (libs : List ByteArray) (status : Nat)
       else throw "selected functions differ in calls, loads or return values"
       throw "different call trace or exit status"
     throw "expected an executed imported call"
+
+def compare (j : Job) (other : ByteArray) (libs : List ByteArray) (status : Nat) :
+    Except String (Agreement j other libs status) := do
+  certify (← Scope.compare j other libs) status defaultFuel
 
 end LinkReference.Dynamic.Compare.Chain

@@ -6,6 +6,7 @@ from link_dynamic import damaged
 from link_dynamic_host_scope import SUPPLY, USE, executable
 from link_dynamic_objects import compile_c, link
 from link_dynamic_scope import execute
+from link_dynamic_resolvers import trace
 from link_reference_tools import require, run
 
 
@@ -49,6 +50,10 @@ def plugins(ref, tools, clang):
                 link(ref, out, args)
                 run(ref, "--check", out, "--host", app, *args)
                 run(ref, "--check", out, "--host", other, *args, "--runtime", "supply.so")
+                trace(ref, out, args, failure="missing host relocation snapshot")
+                for options in [["--host", app, *args], ["--host", other, *args, "--runtime", "supply.so"]]:
+                    results = trace(ref, out, options)
+                    require(results and all(v == w for _, _, _, v, w in results), results)
                 rows = run("readelf", "-Wr", out)
                 require(("IRELATIVE" in rows) == local and "count" in rows and "answer" in rows, rows)
                 for host in [app, other]:
@@ -75,5 +80,19 @@ def plugins(ref, tools, clang):
     # The host itself can supply a resolver to an ordinary plugin.
     resolver = executable("resolver", extra=INDIRECT)
     compile_c("gcc", "plugin.o", USE)
-    link(ref, out, ["--host", resolver, *flags])
+    args = ["--host", resolver, *flags]
+    link(ref, out, args)
+    rows = trace(ref, out, args)
+    require(len(rows) == 1 and rows[0][2] >= 1 << 45, rows)
     execute(resolver, env=env)
+
+    # The host's loader has rebased setting. A file snapshot provides
+    # count's initial bytes but cannot supply the live pointer value.
+    out.unlink()
+    host = executable("runtime-word", extra=SUPPLY+"long *setting = &count;")
+    source = "extern long *setting;\n"+PLUGIN.replace("count ? impl", "*setting ? impl")
+    compile_c("gcc", "plugin.o", source)
+    args = ["--host", host, *flags]
+    link(ref, out, args)
+    execute(host, env=env)
+    trace(ref, out, args, failure="incomplete eager resolver execution")

@@ -29,11 +29,8 @@ def main (args : List String) : IO Unit := do
   for dir in args do
     let root : System.FilePath := dir
     probe (root / "imports.so") 4 0 true
-    for style in ["gnu","sysv","both","extended","stripped-sysv","stripped-both"] do
+    for style in ["gnu","sysv","both","extended","stripped-gnu","stripped-sysv","stripped-both"] do
       probe (root / (style ++ ".so")) 33 32 true
     probe (root / "truncated.so") 33 32 false
-    let b ← IO.FS.readBinFile (root / "stripped-gnu.so")
-    let d ← IO.ofExcept (readDir b)
-    match hashCount b d.ss d.ts with
-    | .error "sectionless image needs DT_HASH" => pure ()
-    | _ => throw (IO.userError "expected a missing independent count")
+    probe (root / "stripped-imports.so") 4 0 true
+    probe (root / "stripped-truncated.so") 33 32 false
