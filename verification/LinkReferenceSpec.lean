@@ -48,6 +48,34 @@ instance (h k : Program) : Decidable (NextLoad h k) := by
   unfold NextLoad
   infer_instance
 
+/-- GNU-style SIZEOF_HEADERS can put the read-only ELF headers and
+the start of text on one page. Both mmaps must translate that page
+to the same file page. Neither a writable load nor a zero-fill tail
+may occupy the prefix. -/
+def HeaderPage (b : ByteArray) (h k : Program) : Prop :=
+  h.segment.kind = 1 ∧ k.segment.kind = 1 ∧ h.flags = 4 ∧ k.flags = 5 ∧
+  number b 32 8 = 64 ∧ h.segment.offset = 0 ∧
+  h.segment.filesz = Packing.ScriptLayout.tableSize b ∧
+  h.segment.filesz < page ∧ h.segment.memsz = h.segment.filesz ∧
+  k.segment.offset = h.segment.filesz ∧ k.segment.vaddr = h.segment.vaddr + k.segment.offset ∧
+  0 < k.segment.filesz
+
+def Follows (b : ByteArray) (h k : Program) := NextLoad h k ∨ HeaderPage b h k
+
+instance (b : ByteArray) (h k : Program) : Decidable (Follows b h k) := by
+  unfold Follows HeaderPage
+  infer_instance
+
+theorem Follows.disjoint {b : ByteArray} {h k : Program} (ok : Follows b h k)
+    (left : h.segment.kind = 1) (right : k.segment.kind = 1) :
+    h.segment.vaddr + h.segment.memsz ≤ k.segment.vaddr ∧
+      (h.segment.offset + h.segment.filesz ≤ k.segment.offset ∨
+        k.segment.offset + k.segment.filesz ≤ h.segment.offset) := by
+  rcases ok with before | ⟨_,_,_,_,_,zero,_,_,size,offset,addr,_⟩
+  · obtain ⟨sep,disk⟩ := before left right
+    exact ⟨Nat.le_trans (up_spec _).1 sep,disk⟩
+  exact ⟨by omega,.inl (by omega)⟩
+
 def Header (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) : Prop :=
   number b 0 8 % 2^56 = 0x00010102464c457f ∧
   number b 16 2 = 2 ∧ number b 18 2 = machine ∧ number b 20 4 = 1 ∧
@@ -63,7 +91,7 @@ instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Hea
 
 def Mapping (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) : Prop :=
   Header j l b machine ∧ Positioned j l (Packing.ScriptLayout.tableSize b) ∧
-  (∀ h ∈ loads b, Static b.size h) ∧ (loads b).Pairwise NextLoad ∧
+  (∀ h ∈ loads b, Static b.size h) ∧ (loads b).Pairwise (Follows b) ∧
   ∀ p ∈ j.parts, ∃ h ∈ loads b, Houses p (atId l p.block.id) h
 
 instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Mapping j l b machine) := by
@@ -139,7 +167,8 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
     headRead (c := ⟨52,2,64⟩) ok (by simp [elfHeader]),
     headRead (c := ⟨54,2,56⟩) ok (by simp [elfHeader]),Nat.le_refl _,body,by omega,scope.2.1.1,
     by rw [ok.1.1]; exact scope.2.2.2.2.1⟩,
-    positioned ok.2.placed (Packing.ScriptLayout.positions ok scope.2.1.2.2),?_,order j,?_⟩
+    positioned ok.2.placed (Packing.ScriptLayout.positions ok scope.2.1.2.2),?_,
+    (order j).imp (fun h => Or.inl h),?_⟩
   · intro d mem
     have top := scope.1
     have power : page &&& (page - 1) = 0 := by decide

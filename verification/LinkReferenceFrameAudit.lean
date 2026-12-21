@@ -1,4 +1,4 @@
-import LinkReferenceFrameStream
+import LinkReferenceFrameScriptAudit
 import LinkReferenceTlsAudit
 
 /-! Audit the code using the ordinary static load contract. Unwind
@@ -9,6 +9,7 @@ open LinkPlan LinkObjects Relr.Elf
 
 structure Input where
   job : Job
+  reserved : Job
   tls : List Part
   raw : List Frames.Record
 
@@ -18,12 +19,17 @@ def Input.records (x : Input) := Runtime.ScriptFrames.retain x.job.parts x.raw
 multiple functions with different addends in the same contribution. -/
 def prepare (r : Request) : ResultOf Input := do
   let (j,files) ← Runtime.input r
-  need r.options.script.isNone "scripted runtime images require --check"
+  let reserved ← if r.options.script.isSome then
+      (·.job) <$> Runtime.ScriptFrames.reserve j files
+    else pure j
   let (frames,parts) := j.parts.partition (·.block.unwind)
   let (tls,ps) := parts.partition (fun p => isTls p.flags)
   let records := (← frames.mapM (Frames.read files)).flatten
   let src := {j.source with blocks := ps.map Part.block, gc := false}
-  return ⟨{j with source := src, parts := ps},tls,records⟩
+  -- The complete script applies to ordinary, TLS and generated
+  -- contributions together. Check that replay separately below.
+  let opts := {j.options with script := none}
+  return ⟨{j with source := src, parts := ps, options := opts},reserved,tls,records⟩
 
 def placed (l : Layout) (r : Frames.Record) : Frames.Live :=
   ⟨⟨(atId l r.code).address+r.addend,r.len⟩,r.instructions⟩
@@ -46,23 +52,27 @@ structure Certificate (x : Input) (b : ByteArray) where
   contained : Contained (Tls.Audit.withParts x.job x.tls block)
   fields : ValidAt (Tls.Audit.withParts x.job x.tls block).source layout b
   tables : Unwind.Tables
-  decoded : Stream.read b x.records.length = .ok tables
+  regions : Option Stream.Regions
+  decoded : Stream.read b x.records.length = .ok ⟨tables,regions⟩
+  script : Script.Correct x.reserved regions layout b
   correct : Stream.Correct b (x.records.map (placed layout)) tables
 
-def check (x : Input) (b : ByteArray) (l : Layout) (tpl : Tls.Audit.Template) :
-    ResultOf (Certificate x b) := do
+def check (x : Input) (b : ByteArray) (stripped : Bool) : ResultOf (Certificate x b) := do
+  let tpl ← Tls.Audit.extract b
+  let ⟨stream,h⟩ ← Stream.readWithProof b x.records.length
+  let anchors := Stripped.scripted (Script.measured x.reserved stream.regions) b
+  let l ← Tls.Audit.locate x.job x.tls tpl b stripped anchors
   let body := Tls.Audit.code x.job tpl
   let tls := Tls.Audit.withParts x.job x.tls tpl
   if scope : Supported body ∧ InCode x ∧ Contained tls then
     if ht : Tls.Audit.Valid b x.tls l tpl then
       if ok : verifyAt body l b ∧ validateAt tls.source l b then
-        match h : Stream.read b x.records.length with
-        | .error e => throw e
-        | .ok t =>
-          if good : Stream.Correct b (x.records.map (placed l)) t then
+        if script : Script.Correct x.reserved stream.regions l b then
+          if good : Stream.Correct b (x.records.map (placed l)) stream.tables then
             return ⟨l,tpl,scope.1,scope.2.1,(verifyAt_iff ..).mp ok.1,ht,scope.2.2,
-              (validateAt_iff ..).mp ok.2,t,h,good⟩
+              (validateAt_iff ..).mp ok.2,stream.tables,stream.regions,h,script,good⟩
           throw "wrong live frames, unwind program or index order"
+        throw "wrong runtime script placement"
       throw "observed bytes or load map do not implement runtime code"
     throw "TLS template does not cover the selected contributions"
   throw "unsupported code or FDE range"
@@ -76,8 +86,6 @@ def audit (r : Request) (b : ByteArray) (stripped : Bool) : ResultOf (Accepted r
   match h : prepare r with
   | .error e => throw e
   | .ok x =>
-    let block ← Tls.Audit.extract b
-    let l ← Tls.Audit.locate x.job x.tls block b stripped
-    return ⟨x,h,← check x b l block⟩
+    return ⟨x,h,← check x b stripped⟩
 
 end LinkReference.Frames.Audit

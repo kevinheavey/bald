@@ -20,7 +20,15 @@ private def readonly (b : ByteArray) (p n : Nat) : ResultOf Table := do
   need (h.flags == 4) "expected read-only unwind data"
   return ⟨p,off,h.segment.vaddr+h.segment.filesz-p⟩
 
-private def walk (b : ByteArray) (base count : Nat) : ResultOf (List Unwind.Row × Nat) := do
+structure Regions where
+  frame : Table
+  index : Table
+
+structure Snapshot where
+  tables : Tables
+  regions : Option Regions
+
+private def walk (b : ByteArray) (base count : Nat) : ResultOf (List Unwind.Row × Table) := do
   let t ← readonly b base 24
   need (t.offset+t.size ≤ b.size && Cfi.isCie b t.offset) "invalid initial unwind CIE"
   let mut off := 24
@@ -32,9 +40,9 @@ private def walk (b : ByteArray) (base count : Nat) : ResultOf (List Unwind.Row 
   -- count CIEs. Do not let a broken size field drive the loop.
   for _ in [:2*count] do
     if left == 0 then
-      if off == t.size then return (rows.reverse,off)
+      if off == t.size then return (rows.reverse,{t with size := off})
       need (off+4 ≤ t.size && number b (t.offset+off) 4 == 0) "unterminated unwind stream"
-      return (rows.reverse,off+4)
+      return (rows.reverse,{t with size := off+4})
     let p := t.offset+off
     let n := number b p 4 + 4
     need (n ≥ 20 && n%4 == 0 && off+n ≤ t.size) "bad unwind record extent"
@@ -74,14 +82,14 @@ private def empty (b : ByteArray) (h : Program) : ResultOf Unit := do
   need (slice.size ≥ 28 && Cfi.isCie b slice.offset && number b (slice.offset+24) 4 == 0)
     "expected no live frames"
 
-def read (b : ByteArray) (count : Nat) : ResultOf Tables := do
+def read (b : ByteArray) (count : Nat) : ResultOf Snapshot := do
   need (Stripped.bounded b && layoutOk (segments b) b.size) "invalid ELF load map"
   let indexes := (loads b).filter (·.segment.kind == 0x6474e550)
-  if count == 0 && indexes.isEmpty then return ⟨[],[]⟩
+  if count == 0 && indexes.isEmpty then return ⟨⟨[],[]⟩,none⟩
   let [h] := indexes | throw "expected one unwind index"
   if count == 0 then
     empty b h
-    return ⟨[],[]⟩
+    return ⟨⟨[],[]⟩,none⟩
   let g := h.segment
   let n := 12+count*8
   let t ← readonly b g.vaddr n
@@ -89,8 +97,8 @@ def read (b : ByteArray) (count : Nat) : ResultOf Tables := do
     number b t.offset 4 == 0x3b031b01 && number b (t.offset+8) 4 == count)
     "invalid unwind index"
   let base ← address b (t.offset+4) (g.vaddr+4)
-  let (rows,size) ← walk b base count
-  need (base+size ≤ g.vaddr || g.vaddr+n ≤ base) "overlapping unwind stream and header"
+  let (rows,frame) ← walk b base count
+  need (base+frame.size ≤ g.vaddr || g.vaddr+n ≤ base) "overlapping unwind stream and header"
   let keys ← (List.range count).mapM fun i => do
     let p := t.offset+12+8*i
     let pc ← address b p g.vaddr
@@ -98,7 +106,13 @@ def read (b : ByteArray) (count : Nat) : ResultOf Tables := do
     let some r := rows.find? (·.fde == ptr) | throw "unwind index does not point at an FDE"
     need (pc == r.span.start) "unwind key disagrees with FDE"
     return r
-  return ⟨rows,keys⟩
+  return ⟨⟨rows,keys⟩,some ⟨frame,{t with size := n}⟩⟩
+
+def readWithProof (b : ByteArray) (count : Nat) :
+    ResultOf {s // read b count = .ok s} :=
+  match read b count with
+  | .error e => .error e
+  | .ok t => .ok ⟨t,rfl⟩
 
 /-- GNU ld may remove four trailing NOPs from a leaf whose entire
 program consists of NOPs. Keep the augmentation byte and the first

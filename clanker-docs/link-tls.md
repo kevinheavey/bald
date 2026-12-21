@@ -7,7 +7,7 @@ when an object or archive contains SHF_TLS or STT_TLS. Use `--runtime`
 to request that builder explicitly. It uses the same archive ordering,
 symbol resolution, section GC and byte writer as the ordinary reference
 link. Use `--check` with the same inputs to validate its directory and
-live fields. For unscripted links use `--audit` or `--audit-stripped`
+live fields. Use `--audit` or `--audit-stripped`
 to check independently linked executables, including their
 [frame indexes](link-unwind.md#auditing-static-runtime-images).
 
@@ -81,7 +81,11 @@ The named audit rebases STT_TLS offsets and checks symbol sizes,
 binding, visibility and the section's storage type and bounds. The
 stripped audit starts at the entry point, follows TP-relative fields
 and can follow a relocated pointer inside an initializer back to
-ordinary data. Every placement still has to satisfy the byte checks.
+ordinary data. With `-T`, both modes also replay the script. This can
+locate storage retained only by `KEEP` after stripping. The tests use
+a shared writable load, a separate 8 KiB-aligned template load, generated
+words and a sparse zero-only template. Every placement still has to
+satisfy the byte checks.
 As for ordinary code, unreachable anonymous storage can prevent recovery.
 
 Given a selected site and its TLS winner, the [proofs](../verification/LinkReferenceTlsAuditProofs.lean)

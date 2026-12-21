@@ -227,13 +227,14 @@ private def readRequest (a : Arguments) (roots : ScriptRoots.Roots)
   let runtime := a.runtime || inputs.any (needsRuntime script.isSome)
   let profile := if runtime then ReadMode.runtime else .reference
   let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.ordinary stages a.gc profile))
+  let runtimeView := Frames.Audit.Script.observe target.file
   let lower := fun opt => do
     let r ← Sequence.lower opt a.gc [] stages profile
     if runtime then
       return ← ScriptData.materialize 62 0 opt external r
-        (fun b => pure {r with regular := r.regular ++ [b]}) Runtime.observe
+        (fun b => pure {r with regular := r.regular ++ [b]}) runtimeView
     ScriptData.prepare r external
-  let observe := if runtime then Runtime.observe else
+  let observe := if runtime then runtimeView else
     fun r => Boundaries.Plan.job <$> Boundaries.resolve r
   let r ← IO.ofExcept (ScriptSymbols.resolve opt external lower observe)
   return .inl (r,if runtime || Runtime.needsCompaction r then .runtime else .ordinary)

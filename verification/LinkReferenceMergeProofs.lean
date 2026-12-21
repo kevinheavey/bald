@@ -82,7 +82,7 @@ theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
     head (x := ⟨20,4,1⟩) (by simp [elfHeader]),
     head (x := ⟨24,8,target l j.start⟩) (by simp [elfHeader]),
     headerSize,stride,Nat.le_refl _,space,positive,limit,small⟩,
-    placed,static,ordered,?_⟩
+    placed,static,ordered.imp (fun h => Or.inl h),?_⟩
   exact fun p m => housed p (List.mem_filter.mp m).1
 
 theorem write_correct (ok : write j = .ok b) : validateJob j b = true := by

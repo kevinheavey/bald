@@ -149,7 +149,8 @@ The [runtime image builder](link-tls.md) supports x86-64 local-exec
 TLS, including zero-filled storage and cross-object definitions. The
 front end selects it for TLS inputs or with `--runtime`. Use `--check`
 for the generated layout. Both [TLS audits](link-tls.md#auditing-a-different-tls-layout)
-also accept different layouts for unscripted executables. The executable
+also accept independently linked images. With `-T`, the template and
+code must obey the script at the candidate's header size. The executable
 must install FS before accessing TLS.
 
 ## Static visibility
@@ -983,9 +984,11 @@ also describes discarded code, the runtime builder keeps just its live
 records. Use `--eh-frame-hdr` to request the [compact representation and
 search index](link-unwind.md#fresh-links) even without GC. LLVM
 SHT_X86_64_UNWIND inputs also select the runtime builder. Use `--check`
-for the generated layout. For unscripted inputs, both
+for the generated layout. Both
 [alternate-layout audits](link-unwind.md#auditing-static-runtime-images)
 recover compact frame records and the search index from PT_GNU_EH_FRAME.
+They replay placement scripts with the observed lengths of both outputs,
+including generated data that uses `SIZEOF(.eh_frame)`.
 
 For ordinary unmodified frame contributions, the [frame proofs](../verification/LinkReferenceCfi.lean) establish
 record coverage, retention, the decoded PC and range in the loaded code,
@@ -1011,7 +1014,11 @@ exception data.
   file meets the shared contract `Implements`. The proof reads the actual
   program headers and entry address. Every initialized contribution has a
   file and virtual address in the same load with appropriate permissions
-  and alignment. Loads are separated at page boundaries. Contributions
+  and alignment. The constructor separates loads at page boundaries.
+  An external image can also map just the ELF and program headers read-only
+  and start executable text immediately afterwards on the same page.
+  [Follows.shared_page](../verification/LinkReferenceRuntime.lean) proves
+  the page-rounded mappings have the same virtual and file page. Contributions
   occupy distinct memory ranges, including uninitialized objects. The entry lies
   inside executable file bytes. The canonical layout has a read-only
   header load, packed loads and a non-executable stack.
