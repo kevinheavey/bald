@@ -1314,6 +1314,47 @@ output. The percentages use paired log ratios and 95% intervals.
 Six favored the most merge-heavy workload; the others were flat. Retuning
 needs more than one workload.
 
+## Recording a large ELF relink cache (Ryzen 9 7950X3D, 2026-12-21)
+
+With automatic Linux scheduling outside an inherited jobserver, the
+capacity query returned one after releasing the load gate. That left
+one CPU to fingerprint all inputs and write a cache of 697 MiB on Zed
+and 603 MiB on Bevy. Sample current spare capacity after release.
+Keep one worker if the machine is full or the reading fails. The cache
+writer already caps itself at 16 threads and adds at most one helper
+per 4 MiB. Build jobserver tokens still go back at the same point.
+
+Warm inputs and ext4. Each pair started from separate empty default
+caches, linked once, timed the second link that records the cache, then
+required a null link without changing the image. Outputs matched across
+arms at each stage. Order-balanced pairs against the new native zstd
+build, two each for Zed and Bevy and four for Mold and rustc-driver.
+Values are medians in milliseconds. Completion includes draining the
+child that records the cache.
+
+| Second link | Forked parent | Forked completion | `--no-fork` |
+| --- | ---: | ---: | ---: |
+| Zed debug | 884 → 892 | 3,273 → 1,406 | 3,223 → 1,323 |
+| Bevy dylib | 1,088 → 1,100 | 2,842 → 1,532 | 2,901 → 1,483 |
+| Mold debug | 175 → 174 | 424 → 261 | 431 → 261 |
+| rustc-driver | 99 → 98 | 275 → 148 | 280 → 144 |
+
+These gains belong to cache completion, which a subsequent link can
+wait on. The forked parent still returns at about the same time. In
+separate edit histories, updates to a retained global continued to
+patch in roughly 10 ms in Zed, while an unrecorded local-only input
+forced a full link. All four programs matched across seven states
+each for both types of edit, including reverting to the original data.
+
+The table uses the initial 16-worker ceiling. Two no-fork diagnostic
+pairs found 15%, 12% and 33% higher CPU time on Zed, Bevy and Mold
+respectively. In an explicit incremental link with the same automatic
+pool, a separate sweep of cache widths 4, 8, 12 and 16 found that eight
+cut total CPU time by 11% on Zed, 10% on Bevy, 14% on Mold and 13%
+on rustc-driver relative to 16. Wall time changed by +2%, +1%, +3%
+and −2% respectively. Four cost 14–21% on the large Rust links.
+Use eight as the new ceiling when sampling load after release.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

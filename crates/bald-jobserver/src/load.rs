@@ -135,7 +135,7 @@ impl LoadSlots {
         shared.gate.set_tokens(shared.budget()?);
         let capacity = Arc::downgrade(&shared);
         bald_execution::set_worker_gate(shared.gate.clone(), move || {
-            capacity.upgrade().map_or(1, |shared| 1 + shared.gate.tokens())
+            capacity.upgrade().map_or_else(|| after_release(others()), |shared| 1 + shared.gate.tokens())
         });
         Some(Self { shared })
     }
@@ -143,6 +143,15 @@ impl LoadSlots {
     pub(super) fn held(&self) -> usize {
         self.shared.gate.tokens()
     }
+}
+
+// Output completion releases the load gate before the relink cache is
+// recorded. Sample current spare capacity for that work. The initial
+// reading can be stale by now, especially after releasing a build recipe.
+// Cache recording competes with the next command. Eight workers kept
+// most of the speedup of sixteen with lower CPU time on large links.
+fn after_release(load: Option<(usize, usize)>) -> usize {
+    load.map_or(1, |(busy, cpus)| cpus.saturating_sub(busy).clamp(1, 8))
 }
 
 impl Drop for LoadSlots {
@@ -174,6 +183,15 @@ impl Shared {
             self.gate.set_tokens(budget);
         }
     }
+}
+
+#[test]
+fn cache_work_after_release_fits_the_current_spare_capacity() {
+    assert_eq!(after_release(Some((0, 16))), 8);
+    assert_eq!(after_release(Some((13, 16))), 3);
+    assert_eq!(after_release(Some((16, 16))), 1);
+    assert_eq!(after_release(Some((24, 16))), 1);
+    assert_eq!(after_release(None), 1);
 }
 
 #[test]
