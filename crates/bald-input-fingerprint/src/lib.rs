@@ -74,17 +74,19 @@ fn hash(par: Option<&bald_par::Par>, bytes: &[u8], known: &archive::Lookup<'_>) 
             *hash = twox_hash::XxHash3_128::oneshot(piece);
         });
     } else {
-        let pieces: Vec<&[u8]> = bytes.chunks(PIECE).collect();
-        let threads = std::thread::available_parallelism().map_or(1, usize::from).min(pieces.len()).min(16);
-        std::thread::scope(|scope| {
-            let share = pieces.len().div_ceil(threads);
-            for (pieces, hashes) in pieces.chunks(share).zip(hashes.chunks_mut(share)) {
-                scope.spawn(move || {
-                    for (piece, hash) in pieces.iter().zip(hashes) {
-                        *hash = twox_hash::XxHash3_128::oneshot(piece);
-                    }
-                });
+        let share = hashes.len().div_ceil(bald_execution::threads::width().min(16));
+        let fill = |(data, slots): (&[u8], &mut [u128])| {
+            for (piece, slot) in data.chunks(PIECE).zip(slots) {
+                *slot = twox_hash::XxHash3_128::oneshot(piece);
             }
+        };
+        bald_execution::threads::scope(|scope| {
+            let mut work = bytes.chunks(share * PIECE).zip(hashes.chunks_mut(share));
+            let Some(first) = work.next() else { return };
+            for batch in work {
+                scope.spawn(move || fill(batch));
+            }
+            fill(first);
         });
     }
     let mut whole = twox_hash::XxHash3_128::new();

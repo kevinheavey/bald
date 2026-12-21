@@ -10,7 +10,7 @@
 use crate::probe_hash;
 use bald_par::Mutex;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 /// The least archive hashed so: a smaller one's hash is its bytes'.
 pub const LEAST: usize = 4 << 20;
@@ -91,36 +91,31 @@ pub(crate) fn hash(par: Option<&bald_par::Par>, bytes: &[u8], known: &Lookup<'_>
 /// A caller without permission to run other link work can still give
 /// members to independent scoped threads.
 fn hash_members(members: &mut [Member], len: usize, hash: impl Fn(&Member) -> u64 + Sync) {
-    let cores = std::thread::available_parallelism().map_or(1, usize::from);
-    // A thread for each 40 MiB of a very large archive, past the 16 of any
-    // other.
     let most = (len / (40 << 20)).max(16);
-    let threads = cores.min(most).min(members.len()).min(len / LEAST);
-    if threads < 2 {
+    let work = most.min(members.len()).min(len / LEAST);
+    let threads = if work < 2 { 1 } else { bald_execution::threads::width().min(work) };
+    if threads == 1 {
         for entry in members {
             entry.2 = hash(entry);
         }
-    } else {
-        // Each thread takes the next member: one may be most of the archive.
-        let next = AtomicUsize::new(0);
-        let made: Vec<Vec<(usize, u64)>> = std::thread::scope(|scope| {
-            let workers: Vec<_> = (0..threads)
-                .map(|_| {
-                    scope.spawn(|| {
-                        let mut made = Vec::new();
-                        loop {
-                            let k = next.fetch_add(1, Ordering::Relaxed);
-                            let Some(extent) = members.get(k) else { break };
-                            made.push((k, hash(extent)));
-                        }
-                        made
-                    })
-                })
-                .collect();
-            workers.into_iter().map(|worker| worker.join().unwrap_or_default()).collect()
-        });
-        made.into_iter().flatten().for_each(|(k, hash)| members[k].2 = hash);
+        return;
     }
+    // One member may dominate the archive. Claim the next index as
+    // each worker finishes. Joining publishes every result before use.
+    let next = AtomicUsize::new(0);
+    let results: Vec<_> = (0..members.len()).map(|_| AtomicU64::new(0)).collect();
+    let worker = || loop {
+        let i = next.fetch_add(1, Ordering::Relaxed);
+        let Some(entry) = members.get(i) else { break };
+        results[i].store(hash(entry), Ordering::Relaxed);
+    };
+    bald_execution::threads::scope(|scope| {
+        for _ in 1..threads {
+            scope.spawn(worker);
+        }
+        worker();
+    });
+    members.iter_mut().zip(results).for_each(|(entry, hash)| entry.2 = hash.into_inner());
 }
 
 /// Remember proved members for this exact view; no input bytes are read.

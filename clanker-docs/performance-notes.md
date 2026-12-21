@@ -3127,6 +3127,42 @@ workers all estimates were within 3% except Zed at four workers,
 116 → 125 ms (−7.9% to +24.2%). Both arms already ran its scan on
 about four CPUs. All images and unchanged retries matched.
 
+### Keep independent ELF input and cache batches within the requested width
+
+Pricing long input lists, hashing large inputs outside the main pool
+and indexing large relink caches each sized a separate team from the
+host CPU count. On Linux the one-shot linker could also start 16
+threads ahead of the pool even when the caller asked for one. Bound
+those batches and let the caller do a share. Embedded calls keep
+the independent work inline. Hashing through an active link pool
+still uses that pool where the caller can yield to other link work.
+
+On the 7950X3D, Linux clone traces during GNU-style x86-64 PIE links
+gave these thread starts across each invocation. The first three
+cases used `--incremental` with normal fork behavior. The long
+command used `--no-fork` and 16,503 separately named inputs beside
+the entry object. Its retry was the first unchanged link.
+
+| Workload | One worker before → after | Four workers before → after |
+| --- | ---: | ---: |
+| 80 MiB direct object | 24 → 2 | 19 → 11 |
+| Archive with 72 one-MiB members | 18 → 2 | 13 → 13 |
+| Archive with one 80 MiB member | 26 → 2 | 31 → 15 |
+| Long command, first link | 34 → 2 | 45 → 16 |
+| Long command, unchanged retry | 46 → 0 | 49 → 12 |
+
+These are thread starts over time, including separate stages and
+background tasks. The limit applies per batch. A smaller requested
+width can increase elapsed time. The executable bytes, exit statuses
+and unchanged retry outcomes matched at one, four and automatic
+widths, including tiny and mixed archive controls.
+
+With the cache changes alone, 51 paired links from Typst, rust-analyzer
+and Ruff matched at the same three widths. The 27 full links reproduced
+14,154 cache notes byte for byte and 107,982 member digests and patch
+checksums after ignoring per-run cache identities. The remaining links
+included 18 re-placements and six in-place patches.
+
 ### Reading Intel HEX and S-record data from the completed ELF
 
 Intel HEX, S-record and symbolsrec output can consume the same completed

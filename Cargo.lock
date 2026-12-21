@@ -5952,6 +5952,7 @@ dependencies = [
 name = "bald-input-cache-index"
 version = "2.1.0"
 dependencies = [
+ "bald-execution",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]
@@ -6336,6 +6337,7 @@ dependencies = [
  "bald-elf-types",
  "bald-elf-x86-64",
  "bald-elf64-view",
+ "bald-execution",
  "bald-input-fingerprint-branches",
  "bald-input-patch-spans",
  "bald-input-types",
@@ -13613,7 +13615,6 @@ dependencies = [
  "bald-subprocess",
  "bald-teardown-marker",
  "bald-test-support-par",
- "bald-thread-reservoir",
  "bald-timing",
 ]
 

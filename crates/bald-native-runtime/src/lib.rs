@@ -463,7 +463,7 @@ fn run(
             // cost a 17 ms link that exits in place 0.3-0.6 ms.
             #[cfg(target_os = "linux")]
             if one_shot && !defer_pool && forked && batch.is_none() {
-                bald_thread_reservoir::start(RESERVOIR_THREADS);
+                bald_execution::start_reservoir(RESERVOIR_THREADS);
             }
             let input_bytes = bald_priced_inputs::total(cache_file.as_deref(), inputs, || pricing.price_all());
             full_input_bytes = Some(input_bytes);

@@ -68,8 +68,12 @@ impl Drop for HelperSlot {
 /// Width for scoped threads outside Rayon. Explicit worker limits also
 /// apply to work such as cache recording after the link's pool exits.
 pub fn parallelism() -> usize {
+    parallelism_with(allowed_cpus)
+}
+
+fn parallelism_with(cpus: impl FnOnce() -> usize) -> usize {
     let available = match POOL_CAP.load(Ordering::Relaxed) {
-        0 => CAPACITY.get().map_or_else(allowed_cpus, |capacity| capacity().max(1)),
+        0 => CAPACITY.get().map_or_else(cpus, |capacity| capacity().max(1)),
         cap => cap,
     };
     match EXPLICIT_WORKERS.load(Ordering::Relaxed) {
@@ -300,6 +304,19 @@ pub fn set_process_maximum(maximum: NonZeroUsize) {
 /// Helper threads that run beside the workers then fit within that request.
 pub fn set_explicit_workers(workers: Option<usize>) {
     EXPLICIT_WORKERS.store(workers.unwrap_or(0), Ordering::Relaxed);
+}
+
+/// Make threads ahead of a one-shot link's pool. While pricing
+/// inputs the caller can work alongside all available helpers.
+pub fn start_reservoir(requested: usize) {
+    bald_thread_reservoir::start(reservoir_threads(requested));
+}
+
+fn reservoir_threads(requested: usize) -> usize {
+    match EXPLICIT_WORKERS.load(Ordering::Relaxed) {
+        0 => requested,
+        count => requested.min(count - 1),
+    }
 }
 
 /// How many of `requested` background helpers to start. An explicit worker
@@ -567,13 +584,18 @@ mod helper_tests {
         assert_eq!(super::helpers(16), unbounded);
         super::set_explicit_workers(Some(1));
         assert_eq!(super::parallelism(), 1);
+        assert_eq!(super::threads::width(), 1);
+        assert_eq!(super::reservoir_threads(16), 0);
         super::set_explicit_workers(Some(4));
         assert_eq!(super::helpers(16), 1);
         assert_eq!(super::parallelism(), super::allowed_cpus().min(4));
+        assert_eq!(super::threads::width(), super::allowed_cpus().min(4));
+        assert_eq!(super::reservoir_threads(16), 3);
         super::set_explicit_workers(Some(3));
         assert_eq!(super::helpers(16), 0);
         super::set_explicit_workers(Some(96));
         assert_eq!(super::helpers(16), 16);
+        assert_eq!(super::reservoir_threads(16), 16);
         super::set_explicit_workers(None);
         assert_eq!(super::parallelism(), super::allowed_cpus());
     }

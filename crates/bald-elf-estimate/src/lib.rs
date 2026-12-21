@@ -130,7 +130,7 @@ impl<'a> PrimedSizes<'a> {
         // library reads the cgroup's CPU quota files on every call.
         let workers = match inputs.len() / INPUTS_PER_WORKER {
             0 | 1 => 1,
-            wanted => wanted.min(MAX_WORKERS.min(std::thread::available_parallelism().map_or(1, usize::from))),
+            wanted => wanted.min(MAX_WORKERS).min(bald_execution::threads::width()),
         };
         let chunk = inputs.len().div_ceil(workers);
         let price_chunk = |out: &mut [u64], inputs: &[Input]| {
@@ -161,8 +161,13 @@ impl<'a> PrimedSizes<'a> {
             price_chunk(bytes, inputs);
         } else {
             bald_execution::threads::scope(|scope| {
-                for (out, inputs) in bytes.chunks_mut(chunk).zip(inputs.chunks(chunk)) {
+                let mut tasks = bytes.chunks_mut(chunk).zip(inputs.chunks(chunk));
+                let first = tasks.next();
+                for (out, inputs) in tasks {
                     scope.spawn(move || price_chunk(out, inputs));
+                }
+                if let Some((out, inputs)) = first {
+                    price_chunk(out, inputs);
                 }
             });
         }
