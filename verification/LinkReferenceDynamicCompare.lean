@@ -5,10 +5,7 @@ Neither PLT order nor placement is shared between images. -/
 namespace LinkReference.Dynamic.Compare
 open Relr.Elf Relr.Dynamic Relr.Dynamic.PltX86
 
-def jumps (o : Dso) : List (Nat × Relr.Dynamic.Symbol) :=
-  o.rs.filterMap fun r => match r.expr with
-    | .jump s => some (r.site,s)
-    | _ => none
+abbrev jumps := Lazy.jumpSlots
 
 def trace (j : Job) (o : Dso) (code : Fetch) (base : Nat) (r : Reference) :
     Except String (Nat × Relr.Dynamic.Symbol) := do

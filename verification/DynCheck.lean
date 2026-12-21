@@ -1345,7 +1345,7 @@ run_cmd do
     ``Dynamic.Lazy.group_sound,
     ``Dynamic.Lazy.eager_resolved,
     ``Dynamic.Lazy.invoke_sound,
-    ``Dynamic.Lazy.history,
+    ``Dynamic.Lazy.history, ``Dynamic.Lazy.relro_stable,
     ``Dynamic.Lazy.unresolved,
     ``Dynamic.Lazy.cached,
     ``Dynamic.Lazy.first_call,
