@@ -78,6 +78,30 @@ fn find_global(objects: &[Object], active: &[bool], name: &str) -> Option<Ref> {
         .find_map(|(oi, o)| o.symbols.iter().position(|s| !s.local() && s.name == name).map(|si| (oi, si)))
 }
 
+/// Whether a code, data or global relocation refers to the global symbol
+/// `name`, or an input names its `__real_` or `__wrap_` symbol.
+#[cold]
+fn referenced(objects: &[Object<'_>], active: &[bool], name: &str) -> bool {
+    let (real, wrapper) = (format!("__real_{name}"), format!("__wrap_{name}"));
+    objects.iter().zip(active).filter(|(_, active)| **active).any(|(object, _)| {
+        let mut named = Vec::new();
+        for (si, s) in object.symbols.iter().enumerate().filter(|(_, s)| !s.local()) {
+            if s.name == real || s.name == wrapper {
+                return true;
+            }
+            if s.name == name {
+                named.push(si);
+            }
+        }
+        // Debug sections do not count: wasm-ld links them all the same.
+        let chunks = object.code.iter().chain(&object.data).chain(&object.defined_globals);
+        !named.is_empty()
+            && chunks.into_iter().any(|chunk| {
+                object.relocs(chunk).iter().any(|r| r.symbol_index().is_some_and(|i| named.contains(&(i.0 as usize))))
+            })
+    })
+}
+
 pub fn apply<'a>(
     wraps: &bald_wasm_names::wrapping::ResolvedWraps,
     relocatable: bool,
@@ -159,7 +183,13 @@ pub fn apply<'a>(
             }
             continue;
         };
-        ensure!(objects[original.0].symbols[original.1].kind == 0, "--wrap requires a function symbol: {name}");
+        if objects[original.0].symbols[original.1].kind != 0 {
+            // wasm-ld moves the references to an undefined function wrapper,
+            // which fails or crashes for any data reference. With none, the
+            // wrap changes nothing and the link goes on, as in wasm-ld.
+            ensure!(!referenced(objects, active, name), "--wrap requires a function symbol: {name}");
+            continue;
+        }
         let wrapper = format!("__wrap_{name}");
         let target = defs.get(wrapper.as_str()).copied().or_else(|| find_global(objects, active, &wrapper));
         // wasm-ld adds the wrapper as a strong undefined symbol: a weak
