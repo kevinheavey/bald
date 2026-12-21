@@ -179,6 +179,13 @@ float ABI and TSO flag must agree across selected files. The output
 takes the union of their RVC bits. An unextracted archive member
 does not contribute flags. Instructions may start at halfword
 addresses in a compressed image.
+[Local ISA selection](../verification/LinkReferenceRiscVIsa.lean)
+uses the latest local `$xrv64…` mapping at the original offset. A
+mapping without C or Zca disables compressed edits in that region.
+A later mapping can restore compression if the file permits it.
+The proof identifies the controlling markers independently of symbol
+table order. When the assembler emits no ISA mapping, the file flag
+applies.
 
 [Instruction fields](../verification/LinkReferenceRiscVFields.lean)
 cover BRANCH, JAL, CALL, CALL_PLT, RVC_BRANCH, RVC_JUMP, RVC_LUI,
@@ -232,7 +239,13 @@ and data registers are preserved and recovers the target address modulo
 Use `--no-relax` to disable optional RISC-V edits. Mandatory ALIGN rows
 are still processed. The padding must contain complete 32-bit or
 compressed NOPs. The final byte count aligns the following instruction
-and never exceeds the original reservation.
+and never exceeds the original reservation. If the reservation
+cannot accommodate the proposed width changes, the producer widens
+an earlier edit in that contribution and retries. It first tries to
+undo a change by an odd number of halfwords. A C.J tail call can
+regain JAL before reverting to AUIPC/JALR. This retry must decrease
+the same measure as a range correction. An audit checks the observed
+widths and does not retry with different instructions.
 
 [The call image proof](../verification/LinkReferenceRiscVOutput.lean)
 relates every selected CALL or CALL_PLT to the final remapped site.

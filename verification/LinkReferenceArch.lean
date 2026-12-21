@@ -71,7 +71,7 @@ def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b
     let block : Block := ⟨md.object,id,literals,retainedFlag sec,false,markers ++ (rs.flatMap Fixup.terms).filterMap Term.operand⟩
     let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
     parts := Part.mk block sec.size sec.flags (sec.kind == 8) name (number b (header+48) 8) labels sec.stride :: parts
-    fixups := rs :: fixups
+    fixups := (rs.map fun r => {r with flags := arch.siteFlags labels r.offset r.flags}) :: fixups
   return (⟨md.object,parts.reverse,constants idx f⟩,fixups.reverse.flatten,frames.reverse.flatten)
 
 /-- After selection, keep the markers and replace the payload of each

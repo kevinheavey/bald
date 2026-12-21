@@ -1,3 +1,4 @@
+import LinkReferenceRiscVIsa
 import LinkReferenceRiscVRelax
 import LinkReferenceRiscVData
 
@@ -83,15 +84,21 @@ def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := 
 ALIGN is recomputed from the original file at each placement, and its
 padding can grow or shrink in either direction. -/
 def settle (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf Job := do
-  let edits ← padding j rs choices
-  let placed ← resize edits j
-  let next := choices.filterMap (widen j placed edits)
-  if _less : saving next < saving choices then
-    return ← settle align j rs next
-  let moved := rs.map (moveFixup j edits)
-  materialize placed moved (fun r => encode align placed moved r)
+  match ← scanPadding j rs choices with
+  | .blocked r reason =>
+    let retry := recoverPadding r choices
+    if _less : saving retry < saving choices then
+      return ← settle align j rs retry
+    throw reason
+  | .ready edits =>
+    let placed ← resize edits j
+    let next := choices.filterMap (widen j placed edits)
+    if _less : saving next < saving choices then
+      return ← settle align j rs next
+    let moved := rs.map (moveFixup j edits)
+    materialize placed moved (fun r => encode align placed moved r)
 termination_by saving choices
-decreasing_by simpa [next] using _less
+decreasing_by all_goals exact _less
 
 /-- ELF64 permits all four floating-point ABIs. RVE is ELF32 only.
 RVC is accumulated across selected objects, while float ABI and TSO
@@ -100,6 +107,7 @@ def validFlags (f : Nat) := f < 8 || (16 ≤ f && f < 24)
 
 def backend (flags : Nat) (relax : Bool) (gp : Bool := false) : Backend where
   machine := 243
+  siteFlags := Isa.flags
   mayRelax := relax
   mayUseGP := gp
   got := (· == 20)

@@ -78,10 +78,14 @@ def candidate (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit 
 
 def needed (address align : Nat) := (align - address % align) % align
 
+inductive Padding where
+  | ready (edits : List Edit)
+  | blocked (site : Fixup) (reason : String)
+
 /-- Process padding in offset order. Each contribution begins at a
 multiple of its largest requested alignment, so earlier padding and
 instruction sizes in that contribution determine this reservation. -/
-def padding (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf (List Edit) := do
+def scanPadding (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf Padding := do
   let rows := (rs.filter (·.code == 43)).mergeSort fun a b => a.offset ≤ b.offset
   let mut edits := choices
   for r in rows do
@@ -92,10 +96,16 @@ def padding (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf (List E
     let off := shift edits r.owner r.offset
     let keep := needed off k
     let unit := if r.flags % 2 == 1 then 2 else 4
-    need (keep ≤ r.width && keep % unit == 0) "insufficient ALIGN padding"
-    need (keep == r.width || !pinned j rs r) "label inside ALIGN padding"
+    if keep > r.width || keep % unit != 0 then return .blocked r "insufficient ALIGN padding"
+    if keep != r.width && pinned j rs r then return .blocked r "label inside ALIGN padding"
     edits := {site := r, kept := keep} :: edits
-  return edits
+  return .ready edits
+
+/-- An audit must keep the widths it observed in the candidate. -/
+def padding (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf (List Edit) := do
+  match ← scanPadding j rs choices with
+  | .ready edits => return edits
+  | .blocked _ reason => throw reason
 
 def nops (r : Fixup) (pc : Nat) : ResultOf (List Site) := do
   need ((pc + r.width) % boundary r.addend.toNat == 0) "misplaced ALIGN padding"
@@ -147,6 +157,21 @@ def Edit.widenTo (e : Edit) (n : Nat) : Option Edit :=
   if e.kept == n then some e
   else if e.kept < n && n < e.site.width then some {e with kept := n, lows := []}
   else none
+
+/-- A four-byte NOP reservation can be too small after a two-byte
+shortening. Restore the latest earlier edit with a halfword change
+in this contribution first. A C.J tail call can still use JAL. -/
+def recoveryOffset (site : Fixup) (choices : List Edit) : Option Nat :=
+  let earlier := choices.filter (before site.owner site.offset)
+  let odd := earlier.filter (fun e => e.saving % 4 != 0)
+  let group := if odd.isEmpty then earlier else odd
+  (group.map (·.site.offset)).max?
+
+def recoverPadding (site : Fixup) (choices : List Edit) : List Edit :=
+  let atOff := recoveryOffset site choices
+  choices.filterMap fun e =>
+    if e.site.owner != site.owner || some e.site.offset != atOff then some e
+    else if e.kept < 4 then e.widenTo 4 else none
 
 /-- Widths can only increase. A tail call can widen twice, from C.J
 to JAL and finally back to its original AUIPC/JALR pair. -/

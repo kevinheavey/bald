@@ -14,6 +14,7 @@ from link_arch_audit import audits
 from link_arch_base import bases
 from link_arch_frames import frames
 from link_arch_got import static_got
+from link_arch_isa import regions
 from link_arch_pairs import pairs
 from link_arch_relax import alignment, cascade, widths
 from link_arch_riscv import addresses, compiler, control, differences
@@ -339,6 +340,7 @@ def main():
         differences(args)
         compiler(args)
         alignment(args)
+        regions(args)
         widths(args)
         bases(args)
         cascade(args)

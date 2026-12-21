@@ -89,6 +89,19 @@ theorem progress (j placed : Job) (edits : List Edit) {choices : List Edit}
       · exact pos
       · exact tail x inTail
 
+theorem recovery {choices : List Edit} (pos : Saves choices) (site : Fixup) :
+    Saves (recoverPadding site choices) := by
+  intro f mem
+  obtain ⟨e,orig,kept⟩ := List.mem_filterMap.mp mem
+  split at kept
+  · cases kept
+    exact pos _ orig
+  split at kept
+  · rcases wider kept with rfl|lt
+    · exact pos _ orig
+    · exact lt.1
+  cases kept
+
 theorem fixed_point {align j rs choices out}
     (ok : settle align j rs choices = .ok out) (pos : Saves choices) :
     ∃ last edits placed,
@@ -100,15 +113,25 @@ theorem fixed_point {align j rs choices out}
   induction n using Nat.strongRecOn generalizing choices with
   | ind n ih =>
     rw [settle] at ok
-    obtain ⟨edits,aligns,next⟩ := bind_read ok
-    obtain ⟨placed,layout,done⟩ := bind_read next
-    obtain ⟨nextPos,changed⟩ := progress j placed edits pos
-    dsimp only at done
-    split at done
-    · rename_i less
-      exact ih _ (h ▸ less) done nextPos rfl
-    rename_i final
-    exact ⟨_,_,_,aligns,layout,changed.resolve_right final,done⟩
+    obtain ⟨plan,scan,next⟩ := bind_read ok
+    cases plan with
+    | blocked site reason =>
+      dsimp only at next
+      split at next
+      · rename_i less
+        exact ih _ (h ▸ less) next (recovery pos site) rfl
+      cases next
+    | ready edits =>
+      have aligns : padding j rs choices = .ok edits := by
+        simp [padding,scan,Bind.bind,Except.bind,pure,Except.pure]
+      obtain ⟨placed,layout,done⟩ := bind_read next
+      obtain ⟨nextPos,changed⟩ := progress j placed edits pos
+      dsimp only at done
+      split at done
+      · rename_i less
+        exact ih _ (h ▸ less) done nextPos rfl
+      rename_i final
+      exact ⟨_,_,_,aligns,layout,changed.resolve_right final,done⟩
 
 theorem settled {flags relax gp j rs out}
     (ok : (backend flags relax gp).relocate j rs = .ok out) :

@@ -71,6 +71,7 @@ structure Backend where
   machine : Nat
   flags : Nat := 0
   acceptsFlags : Nat → Bool := (· == flags)
+  siteFlags : List Relr.Elf.Objects.Symbol → Nat → Nat → Nat := fun _ _ f => f
   ialign : Nat := 4
   mayRelax : Bool := false
   mayUseGP : Bool := false
