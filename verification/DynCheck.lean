@@ -308,6 +308,7 @@ run_cmd do
     ``LinkReference.Dynamic.ExecTls.replaced, ``LinkReference.Dynamic.ExecTls.moduleLoad,
     ``LinkReference.Dynamic.Libc.relaxed, ``LinkReference.Dynamic.TlsStartup.relaxed,
     ``LinkReference.Dynamic.TlsUse.Dso.reopened, ``LinkReference.Dynamic.TlsUse.Dso.sized,
+    ``LinkReference.Dynamic.TlsUse.Dso.ordinaryExport,
     ``LinkReference.Dynamic.TlsUse.Dso.storage, ``LinkReference.Dynamic.TlsUse.Dso.callable,
     ``LinkReference.Dynamic.TlsUse.Dso.separate, ``LinkReference.Dynamic.TlsUse.Dso.privateOffset,
     ``LinkReference.Dynamic.TlsUse.Public.declared,

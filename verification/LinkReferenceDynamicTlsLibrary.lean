@@ -1,9 +1,9 @@
 import LinkReferenceDynamic
 import DynTlsElf
 
-/-! Read TLS storage and exported functions from a direct x86-64
-dependency. TLS symbol values are module offsets. Function values are
-virtual addresses in executable, file-backed load segments. -/
+/-! Read TLS storage and ordinary exports from a direct x86-64
+dependency. TLS symbol values are module offsets. Functions and data
+are virtual addresses in the library's load segments. -/
 namespace LinkReference.Dynamic
 open Relr.Elf Relr.Mapping
 open Relr.Dynamic (DynSym)
@@ -49,16 +49,16 @@ end Public
 
 structure Supply where
   mod : Module
-  functions : List Import
+  image : Option Public.ObjectImage
 
 def width (r : Record) := if r.kind == 36 then 16 else 8
 
 namespace Dso
 open Public (ObjectImage)
 
-def functions (o : ObjectImage) : List Import :=
-  (o.raw.filter fun d => d.info == 0x12 && d.shndx != 0).map fun d =>
-    ⟨d.name,2,o.dir.soname,none⟩
+def ordinary (o : ObjectImage) : List Import :=
+  (o.raw.filter fun d => d.info%16 != 6 && d.shndx != 0).map fun d =>
+    ⟨d.name,d.info%16,o.dir.soname,none⟩
 
 def helper : DynSym := ⟨resolverName,0x12,0,0,0⟩
 
@@ -111,7 +111,7 @@ def Placement (b : ByteArray) (id delta : Nat) (o : ObjectImage) :=
   let m := Public.self b o id delta
   Public.Template b o ∧ 0 < id ∧ id < 2^64 ∧
   m.segment.memsz ≤ delta ∧ delta < 2^64 ∧ delta % m.align = 0 ∧
-  0 < m.segment.memsz ∧ functions o ≠ []
+  0 < m.segment.memsz ∧ ordinary o ≠ []
 
 def Dependencies (o : ObjectImage) :=
   let gd := o.raw.contains helper
@@ -169,11 +169,11 @@ def inspect (b : ByteArray) (id delta : Nat) : Except String (Certificate b id d
         throw "invalid TLS library exports, dependencies or relocations"
 
 def supply {b id delta} (c : Certificate b id delta) : Supply :=
-  ⟨Public.self b c.obj id delta,functions c.obj⟩
+  ⟨Public.self b c.obj id delta,some c.obj⟩
 
 def read (b : ByteArray) (id delta : Nat) : Except String Supply :=
   match Relr.Dynamic.Tls.provider b id delta with
-  | .ok m => .ok ⟨m,[]⟩
+  | .ok m => .ok ⟨m,none⟩
   | .error _ => (inspect b id delta).map supply
 
 def Provides (m : Module) :=
@@ -184,5 +184,8 @@ instance (m) : Decidable (Provides m) := by
   infer_instance
 
 end Dso
+
+def Supply.ordinary (s : Supply) := s.image.toList.flatMap Dso.ordinary
+
 end TlsUse
 end LinkReference.Dynamic

@@ -29,7 +29,7 @@ def providers (libs : List ByteArray) : Except String (List Supply) := do
     result := lib :: result
   let names := (result.flatMap (·.mod.defs)).map (·.name)
   need (!names.contains resolverName &&
-    (result.flatMap (·.functions)).all fun f => !names.contains f.name) "conflicting TLS and function names"
+    (result.flatMap Supply.ordinary).all fun f => !names.contains f.name) "conflicting TLS and ordinary names"
   return result.reverse
 
 /-- Only a real PT_TLS advances the static allocation cursor. All
@@ -39,6 +39,7 @@ structure Inventory where
   modules : List Module
   ordinary : List ByteArray
   offers : List Offer
+  copyScope : List Relr.Dynamic.Mixed.Image
 
 def hasTemplate (b : ByteArray) :=
   (Relr.Dynamic.readDir b).toOption.any fun d => d.ss.any (·.kind == 7)
@@ -58,18 +59,21 @@ def inventory (name : Name) (libs : List ByteArray) : Except String Inventory :=
   let ordinary := plain.map (·.2.2)
   let files ← (snapshots ordinary []).mapM readLibrary
   let mut table := []
+  let mut copies := []
   for n in direct do
     if let some d := ds.find? (·.mod.name == n) then
       let tls := d.mod.defs.map fun s => Import.mk s.name 6 n none
-      table := ((d.functions ++ tls).map (Offer.mk · false)) :: table
+      table := ((d.ordinary ++ tls).map (Offer.mk · false)) :: table
+      if let some o := d.image then copies := o :: copies
     else
       let some o := files.find? (·.dir.soname == n) | throw "missing ordinary TLS dependency"
       table := Dynamic.offers o :: table
+      copies := Provider.image o :: copies
   let scope := table.reverse.flatten
   let names := modules.flatMap fun m => m.defs.map (·.name)
   need (scope.all fun e => e.name != resolverName && (e.kind == 6 || !names.contains e.name))
     "conflicting TLS and ordinary names"
-  return ⟨direct,modules,ordinary,scope⟩
+  return ⟨direct,modules,ordinary,scope,copies.reverse⟩
 
 def Inventory.accepts (ds : Inventory) (i : Import) :=
   i == service || ds.offers.any (·.toImport == i)

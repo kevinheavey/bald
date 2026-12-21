@@ -90,6 +90,14 @@ private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
   if exe then
     IO.setAccessRights path {user := {read := true, write := true, execution := true}}
 
+private def withStartup (prior : Option String) (mode path : String) (x : TlsStartup.Image) : IO Unit := do
+  match mode with
+  | "-o" => publish path (← LinkDelta.Dynamic.materialize prior (.tlsStartup x)) true
+  | "--check" =>
+    let _ ← IO.ofExcept (TlsStartup.audit x (← IO.FS.readBinFile path))
+    return ()
+  | _ => throw (IO.userError usage)
+
 private def withExtended (run : Resolver.Execution.Options) (prior : Option String)
     (mode path : String) (j : Job) (main : Option Nat) : IO Unit := do
   match mode with
@@ -249,20 +257,15 @@ def main (args : List String) : IO Unit := do
     if languageDep || tlsLibrary || (!gcRuntime && !others.isEmpty && (← IO.ofExcept (TlsStartup.requested files.objects))) then
       let x ← IO.ofExcept (TlsStartup.prepare loader files.objects others now runpath output rust extra live)
       IO.ofExcept (Selection.check files x.consumer.direct)
-      match mode with
-      | "-o" => return ← publish path (← build (.tlsStartup x)) true
-      | "--check" =>
-        let _ ← IO.ofExcept (TlsStartup.audit x (← IO.FS.readBinFile path))
-        return ()
-      | _ => throw (IO.userError usage)
+      return ← withStartup prior mode path x
     -- The compact C startup path only publishes main.
     let x ← IO.ofExcept (if gcRuntime || (exportDynamic && rust.isNone) then do
         Libc.ordinary loader files.objects others extra now runpath output (← rust.mapM RustStd.read) live
       else Libc.prepareMany loader obj more now rust runpath others extra output)
     IO.ofExcept (Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n))
     if x.job.extended then
-      unless x.tls.isEmpty && x.exceptions.isEmpty && x.rust.isNone && x.classes.isEmpty do
-        throw (IO.userError "expected ordinary C startup with COPY or indirect functions")
+      if !(x.tls.isEmpty && x.exceptions.isEmpty && x.rust.isNone && x.classes.isEmpty) then
+        return ← withStartup prior mode path (← IO.ofExcept (TlsStartup.ordinary x))
       return ← withExtended run prior mode path x.job (some x.main)
     match mode with
     | "-o" => return ← publish path (← build (.startup x)) true
@@ -284,7 +287,8 @@ def main (args : List String) : IO Unit := do
     | _ => throw (IO.userError usage)
   let tls := infos.any Tls.isProvider
   let consumer := tlsLibrary || infos.any TlsUse.isConsumer ||
-    (tls && infos.any fun f => f.sections.any fun s => s.flags &&& 7 == 6 && s.size > 0)
+    (tls && infos.any fun f => f.sections.any fun s =>
+      s.flags &&& 2 != 0 && !LinkObjects.isTls s.flags && s.size > 0)
   if host.isSome && (consumer || tls) then
     throw (IO.userError "expected an ordinary plugin")
   if (script.active || binding != .ordinary) && (consumer || tls) then

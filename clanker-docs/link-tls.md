@@ -337,7 +337,7 @@ conflicting module IDs.
 A second shared library or a [glibc PIE](#tls-imports-at-process-startup)
 can import a library's TLS and call functions from the same library.
 The direct providers can mix [TLS-only libraries](#dynamic-providers)
-and libraries with functions, public TLS, or entirely private TLS.
+and libraries with ordinary data or functions alongside public or private TLS.
 The latter profile uses sized default-visible definitions without
 symbol versions. A provider can access its own exports through GD,
 IE or TLSDESC and use a private module tuple. Its ordinary imports
@@ -363,7 +363,8 @@ program headers. It checks the GD pair even when other rows separate
 the two entries, and accepts descriptors in DT_RELA or DT_JMPREL.
 [The proofs](../verification/LinkReferenceDynamicTlsLibraryProofs.lean)
 recover the physical value and size of each definition. Function
-addresses must point to file-backed executable code. Every byte of
+addresses must point to file-backed executable code. The entire extent
+of each ordinary object must fit a load segment. Every byte of
 a TLS object fits the template and starts with the corresponding
 initializer or zero in a new thread. Loader writes leave all bytes
 copied from the template intact. For a private module tuple the
@@ -393,7 +394,10 @@ without indirect functions.
 reopens the whole application scope. It follows DT_NEEDED, checks
 symbol lookup in hash order, and lowers ordinary application requests.
 A PC-relative import of data can require a COPY into the executable.
-Its entire size is reserved alongside GOT words and descriptors.
+The source can be an ordinary library or the very same library that
+supplies TLS. The copy occupies its full dynamic size. Ordinary
+libraries can also supply copies to programs with only local TLS or
+C++ exceptions. Startup still checks the TLS fields and exception metadata.
 [The proofs](../verification/LinkReferenceDynamicTlsScopeProofs.lean)
 connect the selected names and versions to the physical tables and
 recover the copied bytes after compatible writes and PLT calls.
@@ -401,7 +405,9 @@ recover the copied bytes after compatible writes and PLT calls.
 [The mixed replay](../verification/link_dynamic_tls_mixed.py) exercises
 GCC and Clang clients with all three linkers. It changes the order of
 competing providers and checks versioned symbols, 20-byte copies, a
-missing runtime dependency and a function-only caller.
+missing runtime dependency and a function-only caller. Another client
+retains a TLS provider solely for its array. The DSO and the executable
+must agree on the address and updated value of its last element.
 
 ## Local-dynamic access
 

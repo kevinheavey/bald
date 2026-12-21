@@ -1,6 +1,6 @@
 import LinkReferenceDynamicTlsLibrary
 
-/-! A code-bearing provider supplies two different kinds of values.
+/-! A mixed provider supplies code, data and TLS offsets.
 Every byte of an advertised TLS object fits the actual template. A
 function import denotes code mapped with execute permission. -/
 namespace LinkReference.Dynamic.TlsUse
@@ -82,18 +82,33 @@ theorem storage (c : Certificate b id delta) (mem : d ∈ (supply c).mod.defs) :
   · rcases func with h|h <;> simp [h] at ok
   · rcases data with h|h <;> simp [h] at ok
 
-theorem callable (c : Certificate b id delta) (mem : imp ∈ (supply c).functions) :
-    ∃ i d, c.obj.raw[i]? = some d ∧ imp = ⟨d.name,2,c.obj.dir.soname,none⟩ ∧
-      d.info = 0x12 ∧ c.obj.ver.entries[i]? = some none ∧ 0 < c.obj.size i ∧
-      Provider.executable c.obj d.value (c.obj.size i) = true := by
+/-- Ordinary lookup never treats a TLS offset as an address. Object
+exports carry the dynamic size which bounds a later COPY source. -/
+theorem ordinaryExport (c : Certificate b id delta) (mem : imp ∈ (supply c).ordinary) :
+    ∃ i d, c.obj.raw[i]? = some d ∧ imp = ⟨d.name,d.info%16,c.obj.dir.soname,none⟩ ∧
+      c.obj.ver.entries[i]? = some none ∧ 0 < c.obj.size i ∧
+      (((d.info = 0x12 ∨ d.info = 0x22) ∧ Provider.executable c.obj d.value (c.obj.size i) = true) ∨
+       ((d.info = 0x11 ∨ d.info = 0x21) ∧ Relr.Dynamic.Runtime.holds c.obj d.value (c.obj.size i) = true)) := by
+  simp only [Supply.ordinary,supply,Option.toList,List.flatMap_cons,List.flatMap_nil,List.append_nil] at mem
   obtain ⟨d,hd,rfl⟩ := List.mem_map.mp mem
   obtain ⟨raw,ok⟩ := List.mem_filter.mp hd
-  simp only [Bool.and_eq_true,beq_iff_eq,bne_iff_ne] at ok
+  simp only [Bool.and_eq_true,bne_iff_ne] at ok
   obtain ⟨i,di,⟨_,_,_,_,_,_,ver,sz,kind⟩,_⟩ := sized c raw ok.2
-  rcases kind with ⟨tls,_⟩ | ⟨_,code⟩ | ⟨data,_⟩
+  refine ⟨i,d,di,rfl,ver,sz,?_⟩
+  rcases kind with ⟨tls,_⟩ | other
   · simp [tls] at ok
-  · exact ⟨i,d,di,rfl,ok.1,ver,sz,code⟩
-  · simp [ok.1] at data
+  · exact other
+
+theorem callable (c : Certificate b id delta) (mem : imp ∈ (supply c).ordinary)
+    (fn : imp.kind = 2) :
+    ∃ i d, c.obj.raw[i]? = some d ∧ imp = ⟨d.name,2,c.obj.dir.soname,none⟩ ∧
+      (d.info = 0x12 ∨ d.info = 0x22) ∧ c.obj.ver.entries[i]? = some none ∧ 0 < c.obj.size i ∧
+      Provider.executable c.obj d.value (c.obj.size i) = true := by
+  obtain ⟨i,d,di,rfl,ver,sz,kind⟩ := ordinaryExport c mem
+  change d.info%16 = 2 at fn
+  rcases kind with ⟨func,code⟩ | ⟨data,_⟩
+  · exact ⟨i,d,di,by rw [fn],func,ver,sz,code⟩
+  · rcases data with h|h <;> simp [h] at fn
 
 /-- Loader writes, including the descriptor's second word, cannot
 change any byte copied from this module's initialization image. -/

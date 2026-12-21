@@ -92,8 +92,10 @@ def candidate (prior : Regular) (b : ByteArray) (asNeeded : Bool) :
             demands := strongKeys o, needed := o.dir.needed}
   | .error e =>
     let .ok [lib] := TlsUse.providers [b] | throw e
-    let keys := tlsKeys lib.mod ++ lib.functions.flatMap (provided ·)
-    return {file := b, soname := lib.mod.name, provides := keys, prior, asNeeded, tlsProvider := true}
+    let keys := tlsKeys lib.mod ++ lib.ordinary.flatMap (provided ·)
+    return {file := b, soname := lib.mod.name, provides := keys, prior, asNeeded, tlsProvider := true,
+            demands := lib.image.toList.flatMap strongKeys,
+            needed := lib.image.toList.flatMap (·.dir.needed)}
 
 def candidates (order : Order) (inputs : List (Bool × ByteArray)) (fallback : Option Name)
     (abi : List Import) (script : VersionScript := {}) :

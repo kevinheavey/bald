@@ -165,6 +165,11 @@ def owner(ref, bald, cc):
     require(needed(out) == ["libc.so.6", "owner.so"], needed(out))
     exercise(out, b"")
     native(bald, files)
+    # A later command-line copy of the DT_NEEDED edge is available
+    # for runtime lookup, without becoming a second direct dependency.
+    again, _ = reference(ref, "retained", *ARGS, "--as-needed", *files, "inner.so")
+    require(needed(again) == needed(out), "indirect dependency became direct")
+    exercise(again, b"")
     run(ref, "--check", out, *opts[:-2], failure="uncaught exception")
     run(ref, "--check", out, *opts[:-1], "wrong.so", failure="uncaught exception")
     # The same SONAME and version with an object instead of a function
@@ -172,6 +177,76 @@ def owner(ref, bald, cc):
     build(cc, "object.o", [], "int more=12;")
     link(ref, "fake.so", ["-shared", "-soname", "inner.so", "--version", "NEXT_1", "object.o"])
     run(ref, "--check", out, *opts[:-1], "fake.so", failure="uncaught exception")
+
+
+def copies(ref, bald, cc):
+    # A direct executable reference and a pointer returned by the DSO
+    # must name the same writable array, including its last word.
+    direct = ["-fPIE"] + ([] if cc == "gcc" else ["-fdirect-access-external-data"])
+    data = "int values[] = {1, 2, 3, 4, 5};"
+    library(ref, cc, "both", data + """
+        __thread int state = 3;
+        int *last(void){ return values+4; }
+        """)
+    library(ref, cc, "pair", data + "__thread int state = 3;")
+    for lib in ["both.so", "pair.so", "math.so"]:
+        tst = "if (last() != values+4 || *last()!=6) return 1;" if lib == "both.so" else ""
+        decl = "static __thread int state = 3;" if lib == "math.so" else "extern __thread int state;"
+        build(cc, "copy.o", direct, decl + """
+            static __thread volatile int seed = 31;
+            extern int values[5], *last(void);
+            int main(void) {
+                ++values[4];
+                """ + tst + """
+                return ++seed + values[4] + ++state;
+            }
+            """)
+        inputs = ["copy.o", lib]
+        for gc in [[], ["--gc-sections"]]:
+            out, opts = reference(ref, f"copy-{len(gc)}-{lib}", *gc, *ARGS, "--as-needed", *inputs)
+            require(needed(out) == ["libc.so.6", lib], needed(out))
+            exercise(out, b"")
+            image = out.read_bytes()
+            sec = sections(image)
+            [(_, _, kind, idx, addend)] = [r for r in rela_entries(image, sec, ".rela.dyn")
+                                           if symbol_name(image, sec, r[3], True) == b"values"]
+            size, = struct.unpack_from("<Q", image, sec[".dynsym"][0]+24*idx+16)
+            require((kind, size, addend) == (5, 20, 0), (kind, size, addend))
+            damaged(ref, out, opts, ".dynsym", 24*idx+16, "uncaught exception")
+        native(bald, inputs)
+
+    # A sole ordinary data reference retains a library with PT_TLS.
+    build(cc, "only.o", direct, "extern int values[5]; int main(void){return 37+values[4];}")
+    out, _ = reference(ref, "only", *ARGS, "only.o", "--as-needed", "pair.so")
+    require(needed(out) == ["libc.so.6", "pair.so"], needed(out))
+    exercise(out, b"")
+    native(bald, ["only.o", "pair.so"])
+    image = bytearray(Path("pair.so").read_bytes())
+    sec = sections(image)
+    [idx] = [i for i in range(1, sec[".dynsym"][1]//24)
+             if symbol_name(image, sec, i, True) == b"values"]
+    for size in (0, 1 << 63):
+        struct.pack_into("<Q", image, sec[".dynsym"][0]+24*idx+16, size)
+        Path("broken.so").write_bytes(image)
+        run(ref, "-o", "invalid-copy", *ARGS, "only.o", "--as-needed", "broken.so",
+            failure="uncaught exception")
+        require(not Path("invalid-copy").exists(), "published a malformed COPY source")
+
+    # Keep the language certificate on the COPY path even without
+    # imported TLS. The value thrown comes from the application copy.
+    run("g++" if cc == "gcc" else cc, *direct, "-O1", "-x", "c++", "-c", "-o", "throw.o", "-",
+        source="""
+        extern "C" int values[5];
+        int main() {
+            try { throw values[4]; }
+            catch (int n) { return n + 37; }
+        }
+        """)
+    out, opts = reference(ref, "throw-copy", "--gc-sections", *ARGS, "throw.o", "math.so")
+    exercise(out, b"")
+    require("R_X86_64_COPY" in run("readelf", "-Wr", out), "missing exception input copy")
+    damaged(ref, out, opts, ".gcc_except_table", 0, "uncaught exception")
+    native(bald, ["throw.o", "math.so", "-lstdc++"])
 
 
 def main():
@@ -192,6 +267,7 @@ def main():
             chain(ref, bald, cc)
             owner(ref, bald, cc)
             functions(ref, bald, cc)
+            copies(ref, bald, cc)
     print("Mixed TLS and ordinary DSOs passed version, COPY, lookup order and runtime dependency checks")
 
 

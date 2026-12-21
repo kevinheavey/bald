@@ -17,6 +17,9 @@ structure Startup where
   functions : List Import := []
   -- A mixed link interleaves ordinary and TLS providers in the retained order.
   offers : Option (List Offer) := none
+  -- Only direct inputs can supply executable copies, including a DSO
+  -- with its own TLS template and ordinary object exports.
+  copySources : Option (List Relr.Dynamic.Mixed.Image) := none
   addresses : List Import := []
   tls : Bool := false
   handle : Bool := false
@@ -251,7 +254,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   let privateNames := (syms.defs.filter fun d => !visible d || (boot.tls && d.kind == 6)).map
     fun d => d.name.takeWhile (· != 64)
   let (gs,syms,copies) ← if interp.isSome then
-      Copies.install gs syms files providers boot.addresses
+      Copies.install gs syms files (boot.copySources.getD providers) boot.addresses
     else pure (gs,syms,[])
   let mut rows := []
   for g in gs do
