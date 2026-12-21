@@ -520,20 +520,24 @@ def check_mixed_alignment(ref):
             syscall
         .section .bss.aligned,"aw",@nobits,unique,1
         .globl first
+        shared_label:
         first: .skip 4
         .section .bss.aligned,"aw",@nobits,unique,2
         .balign 1048576
         .globl wide
         wide: .skip 4
-        .section .bss.aligned,"aw",@nobits,unique,3
+    """)
+    other = assemble("sibling", """
+        .section .bss.aligned,"aw",@nobits
         .balign 32
         .globl second
+        shared_label:
         second: .skip 4
     """)
     image = Path("interleaved")
-    run(ref, "-o", image, obj)
-    run(ref, "--check", image, obj)
-    run(ref, "--audit", image, obj)
+    run(ref, "-o", image, obj, other)
+    run(ref, "--check", image, obj, other)
+    run(ref, "--audit", image, obj, other)
     execute(image, 0)
     data = image.read_bytes()
     table = symbols(image)
@@ -544,6 +548,25 @@ def check_mixed_alignment(ref):
     require([(addr, size) for addr, _, size in rows] == [(first, 36), (wide, 4)], rows)
     require([(a, f, m) for flags, _, a, f, m in loads(data) if flags == 6] ==
             [(first, 0, 36), (wide, 0, 4)], "a large gap consumed space")
+
+    # The emitted directory uses the first copy of each name. Changing
+    # just the index to another copy preserves the observable layout.
+    symoff, length, _ = symbol_table(data)
+    for text, names, entries in [
+        (b".bss.aligned", ".shstrtab", named_sections(data, ".bss.aligned")),
+        (b"shared_label", ".strtab", range(symoff, symoff+length, 24)),
+    ]:
+        _, (_, _, _, pool, size) = section(data, names)
+        name = b"\0" + text + b"\0"
+        initial = data.index(name, pool, pool+size)+1
+        duplicate = data.index(name, initial, pool+size)+1
+        rows = [p for p in entries if pool+struct.unpack_from("<I", data, p)[0] == initial]
+        require(len(rows) == 2, ("first name offset", text, rows))
+        changed = bytearray(data)
+        struct.pack_into("<I", changed, rows[1], duplicate-pool)
+        Path("alternate").write_bytes(changed)
+        run(ref, "--check", "alternate", obj, other, failure="image does not satisfy")
+        run(ref, "--audit", "alternate", obj, other)
 
 
 def many_inputs(ref):
@@ -652,7 +675,7 @@ def check(ref, bald):
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
     print(f"Packed layout: default, scripted, custom, GC and many-input links, {5*len(linkers)+extra} external links, "
-          "20 damaged-image checks, padding, sparse BSS and script controls passed")
+          "22 image mutations, padding, sparse BSS and script controls passed")
 
 
 def main():

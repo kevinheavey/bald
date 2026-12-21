@@ -51,6 +51,7 @@ run_cmd do
       ``Canonical.generated, ``Canonical.same_domain,
       ``Packing.zero_tail, ``Packing.zero_gap,
       ``Packing.slot_start, ``Packing.aligned, ``Packing.disjoint, ``Packing.Group.alignment,
+      ``NameIndex.compiled,
       ``Packing.Buckets.equivalent, ``Packing.Buckets.compiled,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
       ``Packing.runs_bound, ``Packing.program_bound,

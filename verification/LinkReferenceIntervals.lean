@@ -64,10 +64,10 @@ private theorem literals (p : Nat) (xs : List Nat) :
 private theorem tablesAt (t : OutputTables) :
     Interval t.symoff (t.shoff+(t.allocated.length+4)*64) t.cells := by
   have symbol (p s) : Interval p (p+24) (symbolCells t.names p s) := by
-    simp [Interval,symbolCells,Cell.stop,Cell.follows,List.pairwise_cons]
+    simp [Interval,symbolCells,symbolRow,Cell.stop,Cell.follows,List.pairwise_cons]
   have sectionHeader (p : Nat) (s : SectionHeader) :
       Interval p (p+64) (s.cells t.nameList p) := by
-    simp [Interval,SectionHeader.cells,sectionCells,Cell.stop,Cell.follows,List.pairwise_cons]
+    simp [Interval,SectionHeader.cells,SectionHeader.row,sectionCells,Cell.stop,Cell.follows,List.pairwise_cons]
   have syms := table (symbolCells t.names) 24 symbol t.symbols t.symoff
   have rows := table (fun p (s : SectionHeader) => s.cells t.nameList p) 64 sectionHeader t.headers t.shoff
   rw [t.header_count] at rows

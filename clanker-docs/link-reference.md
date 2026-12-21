@@ -442,8 +442,12 @@ exception data.
   the resulting image back with the shared ELF decoder. Every section
   and symbol is in its specified slot. The proof reads section names,
   virtual addresses, alignment, string offsets and symbol information
-  from the file. The symbol rows after the null entry cover the
-  surviving labels. All local occurrences remain, while identical
+  from the file. The [string table index](../verification/LinkReferenceNameIndex.lean)
+  computes each first occurrence once. The compiler rewrite proves that
+  empty and repeated names keep the same offsets as the sequential scan.
+  Changing a name's index to a second copy of the same spelling passes
+  `--audit` and fails `--check`. The symbol rows after the null entry cover
+  the surviving labels. All local occurrences remain, while identical
   global rows coalesce. The index in `sh_info` separates locals from
   globals. `checked_directory` gives the same result for a file accepted
   by `--check`. The differential suite also runs GNU readelf's lint checks.

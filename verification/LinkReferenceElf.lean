@@ -1,5 +1,6 @@
 import IndexedList
 import LinkReferenceLayout
+import LinkReferenceNameIndex
 import LinkReferenceStore
 import LinkAudit
 
@@ -37,13 +38,7 @@ def sectionCells (p name kind flags addr start size link info align stride : Nat
   [⟨p,4,name⟩,⟨p+4,4,kind⟩,⟨p+8,8,flags⟩,⟨p+16,8,addr⟩,⟨p+24,8,start⟩,
    ⟨p+32,8,size⟩,⟨p+40,4,link⟩,⟨p+44,4,info⟩,⟨p+48,8,align⟩,⟨p+56,8,stride⟩]
 
-abbrev Name := List Nat
-
 def pool (names : List Name) := 0 :: names.flatMap (fun n => n ++ [0])
-
-def offset (name : Name) : List Name → Nat
-  | [] => 1
-  | n :: ns => if n == name then 1 else n.length + 1 + offset name ns
 
 def literalCells (p : Nat) (xs : List Nat) :=
   xs.indexed.map fun (i,x) => Cell.mk (p+i) 1 x
@@ -60,13 +55,12 @@ structure Symbol where
 def label (j : Job) (name : Name) (info shndx value size : Nat) : Symbol :=
   ⟨name,info,shndx,value,size,j.other name info⟩
 
-/-- Index zero in either table denotes the empty name. -/
-def nameOffset (name : Name) (names : List Name) :=
-  if name.isEmpty then 0 else offset name names
+def symbolRow (namePos p : Nat) (s : Symbol) : List Cell :=
+  [⟨p,4,namePos⟩,⟨p+4,1,s.info⟩,⟨p+5,1,s.other⟩,⟨p+6,2,s.shndx⟩,
+   ⟨p+8,8,s.value⟩,⟨p+16,8,s.size⟩]
 
 def symbolCells (names : List Name) (p : Nat) (s : Symbol) : List Cell :=
-  [⟨p,4,nameOffset s.name names⟩,⟨p+4,1,s.info⟩,⟨p+5,1,s.other⟩,⟨p+6,2,s.shndx⟩,
-   ⟨p+8,8,s.value⟩,⟨p+16,8,s.size⟩]
+  symbolRow (nameOffset s.name names) p s
 
 def partLabels (j : Job) (p : Part) (index addr : Nat) : List Symbol :=
   p.labels.filterMap fun sym =>
@@ -147,9 +141,11 @@ structure SectionHeader where
   alignment : Nat
   stride : Nat
 
+def SectionHeader.row (h : SectionHeader) (namePos p : Nat) :=
+  sectionCells p namePos h.kind h.flags h.addr h.start h.size h.link h.info h.alignment h.stride
+
 def SectionHeader.cells (h : SectionHeader) (names : List Name) (p : Nat) :=
-  sectionCells p (nameOffset h.name names) h.kind h.flags h.addr h.start h.size h.link h.info
-    h.alignment h.stride
+  h.row (nameOffset h.name names) p
 
 namespace OutputTables
 
@@ -186,9 +182,11 @@ def shoff (t : OutputTables) := (t.shstr + (pool t.nameList).length + 7) / 8 * 8
 def cells (t : OutputTables) :=
   let strings := t.names
   let sections := t.nameList
+  let symName := NameIndex.lookup strings
+  let secName := NameIndex.lookup sections
   let start := t.shoff
-  let syms := t.symbols.indexed.flatMap fun (i,s) => symbolCells strings (t.symoff+i*24) s
-  let rows := t.headers.indexed.flatMap fun (i,s) => s.cells sections (start+i*64)
+  let syms := t.symbols.indexed.flatMap fun (i,s) => symbolRow (symName.find s.name) (t.symoff+i*24) s
+  let rows := t.headers.indexed.flatMap fun (i,s) => s.row (secName.find s.name) (start+i*64)
   syms ++ literalCells t.str (pool strings) ++ literalCells t.shstr (pool sections) ++ rows
 
 end OutputTables
