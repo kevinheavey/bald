@@ -829,9 +829,22 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   operations to the five packed tables. The
   [native path](../verification/aeneas/CliNativeExact.lean) tries the
   combined table, a COFF flag when enabled, then a permitted alias with
-  another dash prepended. The tables are inputs. The separate native
-  [equivalence test](../crates/bald-driver-options/tests/table_equivalence.rs)
-  checks their generated contents against the source option rows.
+  another dash prepended.
+* [The five shipped tables](../verification/aeneas/CliShipped.lean)
+  come from the Rust arrays extracted by Aeneas. An
+  [independent generator](../verification/cli_indexes.py) reads the text
+  option lists and labels each occupied slot with the bytes of its
+  prefix, the expected base and the match flags. The Lean kernel checks
+  [length and every row](../verification/aeneas/CliIndexArray.lean),
+  including vacancies, the root and parent edges. A
+  [path proof](../verification/aeneas/CliIndexPath.lean) connects those
+  labels to byte traversal in both directions. [Exact lookup](../verification/aeneas/CliIndexNames.lean)
+  requires the whole spelling and returns its declared operand count and
+  driver mask. [Prefix lookup](../verification/aeneas/CliIndexLongest.lean)
+  chooses the longest eligible match for each vocabulary. The source
+  lists and their translation into labels define the specification.
+  A separate native [equivalence test](../crates/bald-driver-options/tests/table_equivalence.rs)
+  compares the Rust lookup with a scan of the source option rows.
 * [Native and GNU PE names](../verification/aeneas/CliSortedTables.lean)
   come from two smaller tables. Lean checks their byte boundaries, strict
   order, names and bits against [native.txt](../crates/bald-driver-options/src/native.txt)
@@ -1218,9 +1231,9 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
 
 These proofs cover individual decisions and specified compositions.
 The check preserves the translated Rust bodies and parameterizes external
-types for paths, input kinds, native argv and errors. The remaining
-[lookup inputs](../verification/aeneas/CliArity/FunsExternal.lean) are
-five nonempty packed tries.
+types for paths, input kinds, native argv and errors. The
+[validation and operand proofs](../verification/aeneas/CliShippedRun.lean)
+instantiate the generic lookup functions with all five extracted arrays.
 The combined proof explicitly
 supplies the small adapter that closes the two extracted callbacks over
 argv and connects the parser to the extracted selector. The adapter itself,

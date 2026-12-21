@@ -16,6 +16,7 @@ import CliRoleRun
 import CliGuardPath
 import CliClusterQueue
 import CliGuardSearch
+import CliShippedRun
 import CliSeparatorRoute
 import CliPrefixRun
 import CliInfoRefines
@@ -75,6 +76,9 @@ run_cmd do
       ``CliQuote.Extracted.parse, ``CliQuote.Extracted.covered, ``CliQuote.Extracted.separate_width,
       ``CliQuote.Extracted.update, ``CliQuote.Extracted.history, ``CliQuote.Extracted.mode,
       ``CliQuote.Extracted.detect, ``CliQuote.Extracted.startup, ``CliQuote.Extracted.bounded,
+      ``CliIndex.certified, ``CliIndex.stored, ``CliIndex.injective, ``CliIndex.Valid.locate,
+      ``CliShipped.Index.checked, ``CliShipped.Index.exactName, ``CliShipped.Index.lookup,
+      ``CliShipped.validateWord, ``CliShipped.countOperands,
       ``CliTrie.valid, ``CliTrie.lower, ``CliTrie.step, ``CliTrie.complete, ``CliTrie.longest,
       ``CliTrie.compute, ``CliTrie.recognize, ``CliTrie.exactWins, ``CliTrie.anyBit, ``CliTrie.prepend,
       ``CliSorted.read, ``CliSorted.increasing, ``CliSorted.compareName,

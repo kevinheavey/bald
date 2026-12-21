@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=ea8aac843ca56c3581b11cbbc3339f0cece165f7
+pin=3c2b5b16c7f19227c104dd7b8be0ba97211ad9f4
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -824,7 +824,7 @@ cli() {
     local name
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
-    local -a rust=(CliScan ElfMode CliWords CliFlavor CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliTrie
+    local -a rust=(CliScan ElfMode CliWords CliFlavor CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliTrie CliIndex
         CliPrefix/{Types,FunsExternal,Funs} CliGnu/{Types,FunsExternal,Funs}
         CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
         CliGuard/{TypesExternal,Types,FunsExternal,Funs} CliConflict
@@ -858,7 +858,10 @@ cli() {
         CliClusterNames CliClusterWarning CliClusterScan CliClusterBounds
         CliClusterParse CliClusterRun CliClusterQueue
         CliGuardSpellings CliGuardSearch
-        CliSeparator CliSeparatorRun CliSeparatorRoute CliAudit)
+        CliSeparator CliSeparatorRun CliSeparatorRoute
+        CliIndexCheck CliIndexArray CliIndexPath CliIndexNames CliIndexLongest
+        CliElfTable CliMachoTable CliCoffTable CliMingwTable CliGnuTable
+        CliShipped CliShippedRun CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --start-from crate::scan::wasm_selected --include bald_args_spelling::program::Flavor \
         --include bald_args_spelling::wasm::separate_value \
@@ -874,6 +877,13 @@ cli() {
         --include bald_args_spelling::scan::reserved_m_option --include bald_args_spelling::scan::before_equals \
         --include bald_args_spelling::m_single_or_prefix --include bald_args_spelling::m_long \
         --include bald_args_spelling::short_with_one_dash
+    # Extract the five promoted arrays separately so the generic lookup
+    # proofs need not unfold thousands of constant rows.
+    frontend --start-from crate::ELF --start-from crate::MACHO --start-from crate::COFF \
+        --start-from crate::MINGW --start-from crate::GNU --dest-file "$out/cli_index.llbc" \
+        -- --locked -p bald-driver-options --lib --no-default-features
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -namespace CliIndex -max-heartbeats 8000000 -max-recdepth 65536 -dest . cli_index.llbc
     translate cli_common args-spelling --no-code-duplication \
         --start-from crate::scan::CommonOperand::parse --start-from crate::scan::CommonOperand::count
     # Reuse the group state and both group queries from CliInputs.
@@ -1057,7 +1067,9 @@ class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver â†
     fi
     for name in "${base[@]}"; do cp "$v/$name.lean" .; done
     for name in "${proofs[@]}"; do
-        if [[ $name == CliSortedNames ]]; then
+        if [[ $name =~ ^Cli(Elf|Macho|Coff|Mingw|Gnu)Table$ ]]; then
+            python3 "$v/cli_indexes.py" "$root/crates/bald-driver-options/src" "${BASH_REMATCH[1],,}" >"$name.lean"
+        elif [[ $name == CliSortedNames ]]; then
             python3 "$v/cli_catalogue.py" --packed "$root/crates/bald-driver-options/src" >"$name.lean"
         elif [[ $name == CliGnuCatalogue ]]; then
             python3 "$v/cli_catalogue.py" --gnu "$root/crates/bald-args-spelling/src/gnu-options.txt" >"$name.lean"
@@ -1076,7 +1088,10 @@ class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver â†
         echo "Unexpected assumption in CLI proofs or translated Rust" >&2
         return 1
     fi
-    for name in "${modules[@]}"; do compile "$name.lean"; done
+    # The largest array has nearly ten thousand rows. Use a larger Lean
+    # thread stack and compile independent parts of the proof in parallel.
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "${LEAN_NUM_THREADS:-3}" \
+        --flag=-DwarningAsError=true --flag=--tstack=131072 "${modules[@]}"
     echo "CLI decision proofs and dependency audit passed"
 }
 
