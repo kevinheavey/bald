@@ -75,3 +75,30 @@ theorem rebuilt (ok : Arch.audit p b stripped = .ok (j,l)) :
   rw [← wrote]
 
 end LinkReference.Arch.Audit
+
+namespace LinkReference.Arch.Infer
+open LinkObjects LinkObjects.Hints
+
+/-- An accepted script replay preserves the independently discovered
+addresses. If the script supplied more addresses, measuring at precisely
+the final addresses must reproduce the chosen instruction and frame layout. -/
+theorem replayed {p v shape prior fuel final found}
+    (ok : replay p v shape prior fuel = .ok (final,found))
+    (init : prior = [] ∨ ∃ more,
+      measured p {v with known := v.known ++ prior} = .ok (shape,more)) :
+    found = v.known ++ missing v final.job ∧
+    (missing v final.job = [] ∨ ∃ more, measured p {v with known := found} = .ok (final,more)) := by
+  induction fuel generalizing shape prior with
+  | zero => cases ok
+  | succ n ih =>
+    rw [replay] at ok
+    dsimp only at ok
+    split at ok
+    · rename_i eq
+      cases ok
+      rw [beq_iff_eq.mp eq]
+      exact ⟨rfl,init⟩
+    obtain ⟨⟨next,more⟩,step,done⟩ := bind_read ok
+    exact ih done (.inr ⟨more,step⟩)
+
+end LinkReference.Arch.Infer

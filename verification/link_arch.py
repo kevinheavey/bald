@@ -12,6 +12,7 @@ from link_arch_aarch64 import immediates
 from link_arch_archive import archives
 from link_arch_audit import audits
 from link_arch_base import bases
+from link_arch_frame_scripts import script_frames
 from link_arch_frames import frames
 from link_arch_gnu import gnu_frames
 from link_arch_got import static_got
@@ -352,6 +353,7 @@ def main():
         cascade(args)
         freestanding(args)
         frames(args)
+        script_frames(args)
         gnu_frames(args)
         archives(args)
         static_got(args)

@@ -56,6 +56,7 @@ run_cmd do
       ``Arch.Frame.inventory, ``Arch.Frame.sequential_inventory, ``Arch.Frame.entry_iff, ``Arch.Frame.selected, ``Arch.Frame.extent,
       ``Arch.Frame.contained, ``Arch.Frame.cie_sites, ``Arch.Frame.header_sites,
       ``Arch.Frame.initial_pc, ``Arch.Frame.record_read,
+      ``Arch.Frame.reserved, ``Arch.Infer.replayed,
       ``Arch.Infer.removal_bound, ``Arch.Infer.included, ``Arch.Infer.probe_bound,
       ``Arch.Script.resolved, ``Arch.Script.published, ``Arch.Script.generated,
       ``Arch.Script.linked, ``Arch.Script.audited,

@@ -164,7 +164,10 @@ def render (machine id : Nat) (obj : Object) (stop : Nat)
   let header := (headers rows).flatMap fun (start,f) =>
     (cie machine f).indexed.map fun (i,x) => Site.mk id (start+i) .literal none x false
   let body := rows.flatMap fun (start,off,r) => fields id start off r
-  let block : Block := ⟨obj,id,header ++ body ++ [word id stop 0],false,true,[]⟩
+  -- Only selected code contributes records. This single, already
+  -- compacted output has ordinary references to that code. Retain it
+  -- during relayout so scripts can place it as a read-only input.
+  let block : Block := ⟨obj,id,header ++ body ++ [word id stop 0],true,false,[]⟩
   ⟨block,stop+4,2,false,LinkReserved.ascii ".eh_frame",8,[],0⟩
 
 def part (machine id : Nat) (obj : Object) (records : List Record) : Part :=
@@ -191,7 +194,9 @@ def reserve (machine : Nat) (j : Job) (frames : List Record) (rs : List Fixup) :
   need (frame.size < 2^31 && j.parts.all fun q => q.block.id != id)
     "frame contribution too large or conflicting"
   let placed ← selectParts j.source.gc j.options .reference j.source.input (j.parts ++ [frame]) j.absolute
-  need (placed.parts.any (·.block.id == id) && kept.all (live placed)) "lost live frame record"
+  -- Selection can only remove inputs. Require the entire sequence,
+  -- including the compacted frame, to survive this second pass.
+  need (placed.parts.length == j.parts.length+1) "lost code or live frame record"
   let code ← rs.mapM fun r => do
     if machine != 243 || !kept.any (fun f => fixed f r) then return r
     need (r.code != 43) "ALIGN inside fixed frame range"

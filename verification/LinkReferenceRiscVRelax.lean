@@ -144,7 +144,9 @@ def resize (edits : List Edit) (j : Job) : ResultOf Job := do
     let id := p.block.id
     let sites := p.block.sites.map fun s =>
       let off := move id s.offset
-      if p.block.unwind && s.key.isSome then
+      -- The compacted .eh_frame carries PC fields even after code GC.
+      -- A section-symbol addend must follow edits before the function.
+      if isUnwind p.name && s.key.isSome then
         let term := moveTerm j edits ⟨57,s.key.map (fun k => ⟨k,false⟩),s.addend⟩
         {s with offset := off, addend := term.addend}
       else {s with offset := off}

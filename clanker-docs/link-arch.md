@@ -357,3 +357,24 @@ against the output symbol table, changes to CFA advances, and rejection
 of damaged records. The [mixed compiler tests](../verification/link_arch_gnu.py)
 use `aarch64-linux-gnu-gcc` and `riscv64-linux-gnu-gcc` when on PATH.
 Otherwise they assemble the same GNU CIE conventions directly.
+
+### Scripted frame placement
+
+A script can place the compacted `.eh_frame` before or after code
+and use its final size in `SIZEOF(.eh_frame)`. The reservation proof
+shows that the second selection keeps the original live parts in order
+and appends exactly one compacted part when records survive. A
+section-symbol addend in a frame PC tracks the same input byte across
+RV64 deletions. In the [section addend test](../verification/link_arch_frame_scripts.py)
+a call shrinks by four bytes before the function. Bald and Lean move
+the PC with the function. LLD 23 can leave the old offset in the FDE,
+which both audit modes reject.
+
+In a stripped image the script can locate the frame section and
+otherwise unreferenced code. The audit replays placement when these
+addresses reveal new instruction widths or an interleaved frame order.
+The [replay proof](../verification/LinkReferenceArchAuditProofs.lean)
+shows that the independently discovered addresses survive and that
+measuring with the final script addresses reproduces the chosen layout.
+A replay that fails to stabilize within the input count plus two
+passes is rejected. All the normal byte and load checks still apply.
