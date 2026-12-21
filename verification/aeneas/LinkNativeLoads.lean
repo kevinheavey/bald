@@ -39,18 +39,21 @@ def sectionsFor (j : Job) : Result (List Section) := do
   let rs := batches j
   let headers := headerEnd j
   let start ← separate 0#u32 0#u32 headers headers
-  loadsFrom 0 (origin+start.1) start.2 rs
+  -- The provisional FILEHDR map puts the headers below the first
+  -- payload page. Compute its base from the translated separation.
+  let base := if j.options.declaredFileHdr && j.propertyBytes.isEmpty then origin - start.1 else origin
+  loadsFrom 0 (base+start.1) start.2 rs
 
 theorem sectionsFor_ok {j : Job} (scope : Supported j) :
     sectionsFor j = ok ((outputs j).indexed.map fun x => describeSection (x.1,x.2.placed)) := by
   have fits : beginAt j < Relr.Dynamic.Place.bound := by
-    have h : origin + beginAt j ≤ endAt j := (Packing.monotone ..).1
+    have h : headerBase j + beginAt j ≤ endAt j := (Packing.monotone ..).1
     have cap := scope.1
     unfold Relr.Dynamic.Place.bound
     omega
   have same : (outputs j).map OutputSection.placed = (regions j).flatMap Region.sections := by
     simp [outputs,Region.outputs,List.map_flatMap,Function.comp_def]
-  have walk := loadsFrom_ok scope 0 (origin+beginAt j) (beginAt j) (batches j)
+  have walk := loadsFrom_ok scope 0 (headerBase j+beginAt j) (beginAt j) (batches j)
     (Nat.le_add_left ..) (fun _ h => h)
   change loadsFrom _ _ _ _ = ok (((regions j).flatMap Region.sections).indexed.map describeSection) at walk
   rw [← same] at walk

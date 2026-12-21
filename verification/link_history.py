@@ -416,7 +416,7 @@ class Trace:
 
 
 class History:
-    def __init__(self, work, linker, trace):
+    def __init__(self, work, linker, trace, *, prefix=None):
         self.trace = trace
         work.mkdir()
         self.work = work
@@ -425,9 +425,12 @@ class History:
         self.incremental_layout = True
         self.stats = Counter()
         self.last = None
-        entry(work)
-        for i in range(2):
-            caller(work, i, "target")
+        if prefix is None:
+            prefix = ("entry.o", "caller0.o", "caller1.o")
+            entry(work)
+            for i in range(2):
+                caller(work, i, "target")
+        self.prefix = prefix
 
     def program(self, warm):
         return self.work / "ld.lld"
@@ -438,7 +441,7 @@ class History:
         output = str(self.out.relative_to(self.work)) if warm else "fresh"
         command = [self.program(warm), "--no-fork", "--threads=1", "--stats", "-static", "--eh-frame-hdr",
                    "--incremental" if warm else "--no-incremental", "--build-id=none",
-                   "-e", "_start", "-o", output, "entry.o", "caller0.o", "caller1.o", *args]
+                   "-e", "_start", "-o", output, *self.prefix, *args]
         if warm and not self.incremental_layout:
             command.remove("--incremental")
         return subprocess.run(command, env=env, cwd=self.work, capture_output=True, text=True, timeout=30)

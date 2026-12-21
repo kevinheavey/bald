@@ -22,7 +22,7 @@ theorem shape {select j l g idx b} {f : FileInfo} (partition : Partitioned f)
   · simp only [collect,List.length_map,List.length_range,count]
     refine Nat.le_min.mpr ⟨?_,?_⟩
     · scalar_tac
-    · exact small.trans (partition.bound.trans (Nat.le_max_right ..))
+    · exact small.trans partition.bound
   · simp only [collect,List.length_map,List.length_range,count]
     omega
 

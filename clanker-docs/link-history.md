@@ -217,6 +217,15 @@ absolute fields in all three files. Lean also audits both Bald files
 using the thin archive's external snapshots. These inputs have no frame
 records and use the ordinary static audit separately from command replay.
 
+[A second walk](../verification/link_anonymous_history.py) changes a member
+with no symbol table between regular and thin archives. The caller reads
+both ends of a collected section through `__start_packets` and
+`__stop_packets`. It stays unchanged as the payload grows across pages
+and shrinks again. Every edit checks the range and the loaded bytes in
+both Bald files and compares the two Lean writers byte for byte.
+Twice the driver drops `--whole-archive`, checks that the failed lookup
+preserves the last publication and retries the successful command.
+
 ## Replay in Lean
 
 [LinkLayoutReplay](../verification/LinkLayoutReplay.lean) reads pairs of actual
