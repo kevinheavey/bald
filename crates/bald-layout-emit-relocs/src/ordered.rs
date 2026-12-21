@@ -2,19 +2,17 @@ use anyhow::{Context, Result};
 use bald_elf_abi::Rela;
 use bald_layout_types::{OutputRelocationPlan, OutputRelocationSection};
 use bald_par::{Par, ParIteratorExt};
-use bald_parallel_write::UninitVec;
 use rayon::prelude::*;
-use std::mem::MaybeUninit;
 use std::ops::Range;
 
 /// A cursor over the unwritten part of one file's contribution. Its only
 /// operations consume positions by writing the corresponding records.
-pub struct Records<'a>(&'a mut [MaybeUninit<Rela>]);
+pub struct Records<'a>(&'a mut [Rela]);
 
 impl Records<'_> {
     #[inline]
     pub fn push(&mut self, record: Rela) {
-        self.0.split_off_first_mut().expect("relocation fits its table").write(record);
+        *self.0.split_off_first_mut().expect("relocation fits its table") = record;
     }
 
     /// Emit independent records concurrently. Inspect errors in record order.
@@ -67,11 +65,17 @@ pub fn tables(
     let mut tables = Vec::with_capacity(width);
     for slot in 0..width {
         let total = counts.iter().skip(slot).step_by(width).copied().try_fold(0, usize::checked_add);
-        tables.push(UninitVec::new(total.context("too many retained relocation records")?));
+        let total = total.context("too many retained relocation records")?;
+        // Initialize the final allocation directly. The cursor checks still
+        // reject a short write, even though a zero record is valid.
+        let table = bytemuck::allocation::try_zeroed_vec::<Rela>(total)
+            .ok()
+            .context("cannot allocate retained relocation table")?;
+        tables.push(table);
     }
     let mut rows: Vec<_> = (0..counts.len()).map(|_| Records(&mut [])).collect();
     for (i, table) in tables.iter_mut().enumerate() {
-        let mut tail = table.slots_mut();
+        let mut tail = table.as_mut_slice();
         for (cursor, &n) in rows.iter_mut().zip(&counts).skip(i).step_by(width) {
             *cursor = Records(tail.split_off_mut(..n).expect("contributions fit the relocation table"));
         }
@@ -86,14 +90,7 @@ pub fn tables(
     Ok(plans
         .iter()
         .zip(tables)
-        .map(|(plan, table)| OutputRelocationSection {
-            section: plan.section,
-            target: plan.target,
-            // SAFETY: the disjoint ranges cover every slot of every table.
-            // The private cursors can advance only by writing a record or
-            // filling a checked run. Each row exhausted all its cursors.
-            entries: unsafe { table.assume_init() },
-        })
+        .map(|(plan, table)| OutputRelocationSection { section: plan.section, target: plan.target, entries: table })
         .collect())
 }
 
@@ -167,6 +164,8 @@ mod tests {
             };
             assert_eq!(check(usize::MAX), "too many file and relocation table pairs");
             assert_eq!(check(2), "too many retained relocation records");
+            // The record count fits usize, but the byte length does not.
+            assert_eq!(check(1), "cannot allocate retained relocation table");
         });
     }
 

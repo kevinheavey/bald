@@ -8874,8 +8874,8 @@ dependencies = [
  "bald-layout-section-init",
  "bald-layout-types",
  "bald-par",
- "bald-parallel-write",
  "bald-rayon",
+ "bytemuck",
  "rustc-hash",
 ]
 
