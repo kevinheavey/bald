@@ -209,3 +209,39 @@ fn a_collected_symbol_sharing_an_import_does_not_order_it() {
         assert!(reference == bald, "output differs with {gc}");
     }
 }
+
+/// In PIC output wasm-ld 23 imports a function that a shared library on
+/// the command line defines, even when the object only takes its address
+/// (through `GOT.func`) and never calls it: SQLite's table of system calls
+/// does this for `close`, `stat` and the rest of libc. Left undefined, the
+/// same reference gets only the `GOT.func` import.
+#[test]
+fn an_address_taken_function_a_library_defines_is_imported() {
+    let Some(temp) = setup_with_ar() else { return };
+    let dir = temp.path();
+    let pic = ["-O1", "-fPIC", "-fvisibility=default"];
+    let library = compile(dir, "lib", "int ext(int x) { return x; }\nint ext2(int x) { return x + 1; }\n", &pic);
+    let shared = dir.join("libext.so");
+    let output = crate::support::link(true, &["--shared", "--experimental-pic"], &[library], &shared);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let main = compile(
+        dir,
+        "main",
+        "int ext(int); int ext2(int);\nint (*table[])(int) = { ext };\n\
+         __attribute__((export_name(\"go\"))) int go(int i) { return table[0](i) + (int)(long)&ext2; }\n",
+        &pic,
+    );
+    let pie = ["--pie", "--experimental-pic", "--no-entry", "--import-memory"];
+    for (args, inputs, imported) in [
+        (&["--shared", "--experimental-pic"][..], vec![main.clone(), shared.clone()], true),
+        (&pie[..], vec![main.clone(), shared.clone()], true),
+        (&["--shared", "--experimental-pic", "--unresolved-symbols=import-dynamic"][..], vec![main.clone()], false),
+    ] {
+        let (reference, bald) = link_both(dir, args, &inputs);
+        let expected = imports(&reference);
+        assert_eq!(expected.iter().any(|i| i == "env.ext"), imported, "{args:?}: {expected:?}");
+        assert!(expected.iter().any(|i| i == "GOT.func.ext"), "{expected:?}");
+        assert_eq!(imports(&bald), expected, "{args:?}");
+        assert!(reference == bald, "output differs with {args:?}");
+    }
+}

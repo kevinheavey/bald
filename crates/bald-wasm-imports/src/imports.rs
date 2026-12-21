@@ -473,7 +473,11 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                         || stubs.contains_key(external)
                         || explicit_name,
                 );
+                // A function a shared library on the command line defines
+                // is imported, as in wasm-ld, even when only its address
+                // (a GOT.func entry) is used.
                 if opts.pic()
+                    && shared.is_none()
                     && !called_directly().contains(r)
                     && !traits(0, s)
                     && !traits(1, s)
