@@ -78,7 +78,7 @@ private def validate (obj : Object) (f : FileInfo) (id start : Nat) (b : ByteArr
   return stop
 
 def read (machine : Nat) (obj : Object) (b : ByteArray) (f : FileInfo)
-    (s : Section) (rs : List Fixup) : ResultOf (List Record) := do
+    (s : Section) (rs : List Fixup) (markers : List Ref) : ResultOf (List Record) := do
   need (s.kind == 1 && s.flags == 2 && s.size ≥ 20) "unsupported frame contribution"
   let header := Relr.Store.read (bytes b) s.start 20
   let some format := [Format.llvm,.gnu].find? (fun fmt => header == cie machine fmt)
@@ -87,7 +87,7 @@ def read (machine : Nat) (obj : Object) (b : ByteArray) (f : FileInfo)
     (x.binding == 0 && x.size == 0 && ((x.value == 0 && x.name.isEmpty) ||
       (x.kind == 0 && x.value < s.size && (LinkReserved.ascii "$d").isPrefixOf x.name))))
     "named frame contribution"
-  need ((markerPositions b f s).isEmpty && rs.all (·.offset ≥ 20)) "relocation in CIE or frame marker"
+  need (markers.isEmpty && rs.all (·.offset ≥ 20)) "relocation in CIE or frame marker"
   let mut off := 20
   let mut records := []
   for _ in [:s.size/4] do

@@ -239,7 +239,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
         else if a.gp.isSome then throw "gp relaxation requires RISC-V"
         else pure arch
         let prepare := fun files => do
-          let plan ← Arch.prepare arch files a.gc opt
+          let plan ← Arch.prepare arch files a.gc opt trial
           if a.extend then AArch64.Prefix.prepare plan else pure plan
         let base ← prepare objects
         target.words trial base (fun b => prepare (objects ++ [b]))

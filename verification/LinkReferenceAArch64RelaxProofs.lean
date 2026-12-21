@@ -6,47 +6,67 @@ branch theorem when pair relaxation changes the GOT and placement. -/
 namespace LinkReference.AArch64.Relax
 open Arch LinkObjects LinkPlan Relr.Elf
 
-private theorem converted {j rs use k rows r} (ok : direct j rs use = .ok (k,rows))
-    (row : r ∈ rs) (kind : r.code = 282 ∨ r.code = 283) : r ∈ rows := by
-  unfold direct at ok
-  split at ok
-  · cases ok
-    exact row
-  obtain ⟨_,_,next⟩ := bind_read ok
-  obtain ⟨_,_,done⟩ := bind_read next
-  cases done
-  apply List.mem_map.mpr
-  exact ⟨r,row,by rcases kind with h|h <;> simp [convert,h]⟩
+/-- Both backends encode each non-pair row independently at its final
+placement, even if converting GOT loads has moved the destination.
+In particular, an instruction replacement cannot be compacted again. -/
+theorem independent {initial rs out r}
+    (linked : AArch64.backend.relocate initial rs = .ok out ∨
+      backend.relocate initial rs = .ok out)
+    (row : r ∈ rs) (kind : r.code ∉ [275,277,311,312]) :
+    ∃ k rows placed vs ws, extend rows k rows = .ok (placed,vs) ∧
+      out.source.input = placed.source.input ∧ layout out = layout placed ∧
+      encode placed vs r = .ok ws ∧
+      ∀ s ∈ ws, s ∈ sites out.source (oracle out.source.input) := by
+  have plan : AArch64.backend.relocate initial rs = .ok out ∨
+      attempt initial rs = .ok out := by
+    rcases linked with plain | opt
+    · exact .inl plain
+    change (match attempt initial rs with
+      | .ok j => (Except.ok j : ResultOf Job)
+      | .error _ => AArch64.backend.relocate initial rs) = .ok out at opt
+    split at opt
+    · cases opt
+      exact .inr (by assumption)
+    exact .inl opt
+  rcases plan with plain | opt
+  · obtain ⟨_,_,next⟩ := bind_read plain
+    obtain ⟨⟨placed,vs⟩,position,done⟩ := bind_read next
+    obtain ⟨input,placement,encoded⟩ := materialized done
+    obtain ⟨ws,enc,live⟩ := encoded r row
+    exact ⟨_,_,_,_,ws,position,input,placement,enc,live⟩
+  simp only [List.mem_cons,List.not_mem_nil,or_false,not_or] at kind
+  obtain ⟨⟨_,rows⟩,chosen,next⟩ := bind_read opt
+  have kept : r ∈ rows := by
+    unfold direct at chosen
+    split at chosen
+    · cases chosen
+      exact row
+    obtain ⟨_,_,next⟩ := bind_read chosen
+    obtain ⟨_,_,done⟩ := bind_read next
+    cases done
+    exact List.mem_map.mpr ⟨r,row,by simp [convert,kind.2.2.1,kind.2.2.2]⟩
+  obtain ⟨_,_,next⟩ := bind_read next
+  obtain ⟨⟨placed,vs⟩,position,done⟩ := bind_read next
+  obtain ⟨_,enc,more⟩ := bind_read done
+  obtain ⟨_,_,last⟩ := bind_read more
+  cases last
+  obtain ⟨input,placement,encoded⟩ := materialized enc
+  obtain ⟨ws,enc,live⟩ := encoded r kept
+  have plain : (r.code != 275 && r.code != 277) = true := by simp [kind.1,kind.2.1]
+  rw [encodeAt,ite_eq_left plain] at enc
+  exact ⟨_,_,_,_,ws,position,input,placement,enc,live⟩
 
 theorem branch_image {initial rs j b r}
     (linked : backend.relocate initial rs = .ok j)
     (file : (image backend j).encode = some b)
     (row : r ∈ rs) (kind : r.code = 282 ∨ r.code = 283) : Reaches j b r := by
-  change (match attempt initial rs with
-    | .ok out => (Except.ok out : ResultOf Job)
-    | .error _ => AArch64.backend.relocate initial rs) = .ok j at linked
-  cases opt : attempt initial rs with
-  | error =>
-    rw [opt] at linked
-    exact AArch64.branch_image linked file row kind
-  | ok out =>
-    rw [opt] at linked
-    cases linked
-    obtain ⟨⟨_,rows⟩,chosen,next⟩ := bind_read opt
-    obtain ⟨_,_,next⟩ := bind_read next
-    obtain ⟨⟨placed,vs⟩,_,done⟩ := bind_read next
-    obtain ⟨_,enc,more⟩ := bind_read done
-    obtain ⟨_,_,last⟩ := bind_read more
-    cases last
-    obtain ⟨input,placement,encoded⟩ := materialized enc
-    obtain ⟨ws,enc,live⟩ := encoded r (converted chosen row kind)
-    apply transfer_read (v := stub vs r) file _ live
-    have noPair : (r.code != 275 && r.code != 277) = true := by
-      rcases kind with h|h <;> simp [h]
-    have branch : (r.code == 282 || r.code == 283) = true := by simp [kind]
-    rw [encodeAt,ite_eq_left noPair,encode,ite_eq_left branch] at enc
-    simpa only [transferPlan,fallthrough,Fixup.winner,Fixup.destination,Fixup.place,input,placement]
-      using! enc
+  obtain ⟨_,_,_,vs,_,_,input,placement,enc,live⟩ :=
+    independent (.inr linked) row (by rcases kind with h|h <;> simp [h])
+  apply transfer_read (v := stub vs r) file _ live
+  have branch : (r.code == 282 || r.code == 283) = true := by simp [kind]
+  rw [encode,ite_eq_left branch] at enc
+  simpa only [transferPlan,fallthrough,Fixup.winner,Fixup.destination,Fixup.place,input,placement]
+    using! enc
 
 theorem compact_read {j rs l use r hi w} (ok : compact j rs l use r = some (hi,w)) :
     w < 2^32 ∧ w % 32 = hi.original % 32 ∧

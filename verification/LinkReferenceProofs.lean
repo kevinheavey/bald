@@ -22,6 +22,7 @@ import LinkReferenceScriptRootProofs
 import LinkReferenceScriptDataProofs
 import LinkReferenceAArch64Conditional
 import LinkReferenceAArch64PrefixProofs
+import LinkReferenceAArch64PatchProofs
 import LinkReferenceAArch64GotProofs
 import LinkReferenceArchArchiveProofs
 import LinkReferenceArchFrameProofs
@@ -91,6 +92,8 @@ run_cmd do
       ``AArch64.completed, ``AArch64.filled,
       ``AArch64.reused, ``AArch64.covered, ``AArch64.extended, ``AArch64.guard_read,
       ``AArch64.gotLoad_read, ``AArch64.gotLoad_image, ``AArch64.gotRelative_read,
+      ``AArch64.Patch.resolved, ``AArch64.Patch.selected, ``AArch64.Patch.word_image,
+      ``AArch64.Relax.independent,
       ``AArch64.Prefix.planned, ``AArch64.Prefix.distance,
       ``AArch64.Prefix.ordered, ``AArch64.Prefix.packed,
       ``AArch64.Prefix.contents, ``AArch64.Prefix.guard_image,

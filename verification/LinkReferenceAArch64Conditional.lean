@@ -188,10 +188,8 @@ theorem conditional_image {initial rs out b r}
     (linked : backend.relocate initial rs = .ok out) (file : (image backend out).encode = some b)
     (row : r ∈ rs) (kind : r.code = 279 ∨ r.code = 280) (fits : r.original < 2^32) :
     ConditionalReaches out b r := by
-  obtain ⟨_,_,next⟩ := bind_read linked
-  obtain ⟨⟨placed,vs⟩,position,done⟩ := bind_read next
-  obtain ⟨input,placement,encoded⟩ := materialized done
-  obtain ⟨_,enc,live⟩ := encoded r row
+  obtain ⟨_,_,_,_,_,position,input,placement,enc,live⟩ :=
+    Relax.independent (.inl linked) row (by rcases kind with h|h <;> simp [h])
   exact from_fields file position input placement kind fits enc live
 
 namespace Relax
@@ -200,36 +198,9 @@ theorem conditional_image {initial rs out b r}
     (linked : backend.relocate initial rs = .ok out) (file : (image backend out).encode = some b)
     (row : r ∈ rs) (kind : r.code = 279 ∨ r.code = 280) (fits : r.original < 2^32) :
     ConditionalReaches out b r := by
-  change (match attempt initial rs with
-    | .ok j => (Except.ok j : ResultOf Job)
-    | .error _ => AArch64.backend.relocate initial rs) = .ok out at linked
-  cases opt : attempt initial rs with
-  | error =>
-    rw [opt] at linked
-    exact AArch64.conditional_image linked file row kind fits
-  | ok j =>
-    rw [opt] at linked
-    cases linked
-    obtain ⟨⟨_,rows⟩,chosen,next⟩ := bind_read opt
-    have kept : r ∈ rows := by
-      unfold direct at chosen
-      split at chosen
-      · cases chosen
-        exact row
-      obtain ⟨_,_,next⟩ := bind_read chosen
-      obtain ⟨_,_,done⟩ := bind_read next
-      cases done
-      exact List.mem_map.mpr ⟨r,row,by rcases kind with h|h <;> simp [convert,h]⟩
-    obtain ⟨_,_,next⟩ := bind_read next
-    obtain ⟨⟨placed,vs⟩,position,done⟩ := bind_read next
-    obtain ⟨_,enc,more⟩ := bind_read done
-    obtain ⟨_,_,last⟩ := bind_read more
-    cases last
-    obtain ⟨input,placement,encoded⟩ := materialized enc
-    obtain ⟨_,enc,live⟩ := encoded r kept
-    have plain : (r.code != 275 && r.code != 277) = true := by rcases kind with h|h <;> simp [h]
-    rw [encodeAt,ite_eq_left plain] at enc
-    exact from_fields file position input placement kind fits enc live
+  obtain ⟨_,_,_,_,_,position,input,placement,enc,live⟩ :=
+    Relax.independent (.inr linked) row (by rcases kind with h|h <;> simp [h])
+  exact from_fields file position input placement kind fits enc live
 
 end Relax
 end LinkReference.AArch64

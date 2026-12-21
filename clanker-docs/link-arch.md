@@ -190,6 +190,24 @@ include literal loads, TSTBR14, CONDBR19, MOVW_UABS, MOVW_SABS,
 MOVW_PREL and 16-, 32- and 64-bit ABS and PREL data. The checked
 signed move forms choose MOVN for negative values.
 
+Both NONE codes (0 and 256) can keep a referenced section alive under
+GC without writing a field.
+[PATCHINST](../verification/LinkReferenceAArch64Patch.lean) can replace
+an instruction, including a CALL26. It must come after any other
+relocation at that offset. Every resolved replacement needs an absolute
+symbol and an unsigned 32-bit result after adding the signed addend.
+The last resolved replacement wins. An undefined weak symbol or the
+null symbol leaves the preceding result intact. Original references
+still participate in archive selection and GC. Only surviving fields
+can request slots, form pairs or trigger veneers.
+
+The [proofs](../verification/LinkReferenceAArch64PatchProofs.lean) cover
+resolution order, validation of superseded expressions and the aligned
+word in the final image with or without relaxation. The
+[tests](../verification/link_arch_patch.py) include script assignments,
+a suppressed GOT pair and a patched call. They compare the call with
+LLD when it supports PATCHINST. Native Bald currently rejects type 316.
+
 [Pair relaxation](../verification/LinkReferenceAArch64Relax.lean)
 is enabled by default. A matched ADRP/LDR can become ADRP/ADD to
 a defined symbol. Only remaining indirect uses reserve GOT slots.
@@ -210,7 +228,7 @@ also cover full direct pairs left after the GOT optimization.
 
 The [branch theorem](../verification/LinkReferenceAArch64Output.lean)
 starts with successful backend relocation and image construction.
-It reads the output opcode and displacement at each input CALL26 or
+It reads the output opcode and displacement at each surviving CALL26 or
 JUMP26 and proves that the destination is correct, including the
 instructions and 64-bit target of any veneer. It also covers the
 unresolved weak CALL26 fallthrough case. Its scope starts with the
