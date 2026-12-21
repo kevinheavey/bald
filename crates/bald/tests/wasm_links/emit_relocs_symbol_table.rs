@@ -248,3 +248,30 @@ fn emit_relocs_export_table_makes_the_table_symbol_visible() {
         assert_eq!(linking_symbols(&bald), expected, "{option}");
     }
 }
+
+/// wasm-ld 23 creates a shared library's `__stack_pointer` import before
+/// reading any input, just ahead of `__memory_base` and `__table_base`, so
+/// `--emit-relocs` lists it there when an input uses it.
+#[test]
+fn emit_relocs_shared_library_lists_the_stack_pointer_with_the_bases() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let pic = ["-fPIC", "-fvisibility=default"];
+    let leaf = wasm_compile_o2(dir, "leaf", "int leaf(int x) { return x * 2; }\n", &pic);
+    let user = wasm_compile_o2(
+        dir,
+        "user",
+        "void sink(char *);\nint user(int n) { char b[64]; b[n & 63] = 1; sink(b); return b[3]; }\n",
+        &pic,
+    );
+    for mode in ["-shared", "-pie"] {
+        let args =
+            ["--experimental-pic", "--emit-relocs", mode, "--no-entry", "--unresolved-symbols=import-dynamic"];
+        let (reference, bald) = link_both(dir, &args, &[leaf.clone(), user.clone()]);
+        let expected = linking_symbols(&reference);
+        if mode == "-shared" {
+            assert_eq!(expected[..3], ["2 0x10 ?", "2 0x10 ?", "2 0x10 ?"], "{expected:?}");
+        }
+        assert_eq!(linking_symbols(&bald), expected, "{mode}");
+    }
+}
