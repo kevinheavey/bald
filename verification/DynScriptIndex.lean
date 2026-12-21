@@ -8,7 +8,7 @@ namespace Relr.Dynamic.Script.Index
 open Std
 
 def single : Action → Option String
-  | .select ⟨[.exact n],_,_⟩ => some n
+  | .select ⟨[.exact n],_,_,none⟩ => some n
   | _ => none
 
 theorem accepts_single {a : Action} {n : String} (ok : single a = some n) (x : Merge.Input) :
@@ -40,7 +40,7 @@ theorem bucket {α : Type} (name : α → String) (xs : List α) (n : String) :
 
 def describeWith (t : HashMap String (List Merge.Input)) (xs : List Merge.Input) (c : Command) :=
   match c.body with
-  | [.select ⟨[.exact n],_,_⟩] =>
+  | [.select ⟨[.exact n],_,_,none⟩] =>
     let members := t[n]?.getD []
     {c with
       flags := members.foldl (fun (f : Nat) (x : Merge.Input) => f ||| x.flags) 0,
@@ -105,7 +105,7 @@ def indexed (lld : Bool) (cs : List Command) (xs : List Merge.Input) :=
   let byName := inputs spelling xs
   let r := rules (cs.flatMap Command.body)
   let extra := xs.filter (fun x => !matchesInput r x)
-  order lld (cs.map (describeWith byName xs)) (extra.map orphan)
+  order lld (cs.map (describeWith byName xs)) (extra.map (orphan (residual cs extra)))
 
 @[csimp] theorem compiled : expand = indexed := by
   funext lld cs xs

@@ -1,3 +1,4 @@
+import LinkReferenceScriptOriginProofs
 import LinkReferenceEmptyProofs
 import LinkReferenceArrayImage
 import LinkReferenceUnwindProofs
@@ -113,7 +114,8 @@ run_cmd do
       ``ScriptData.loaded_reservation, ``Packing.ScriptLayout.reservation,
       ``ScriptRoots.override, ``ScriptRoots.requests, ``ScriptRoots.retained,
       ``ScriptRoots.winner, ``ScriptRoots.kept,
-      ``Relr.Dynamic.Script.Glob.accept_iff,
+      ``Relr.Dynamic.Script.Glob.accept_iff, ``Relr.Dynamic.Script.FileFilter.test_iff,
+      ``Relr.Dynamic.Script.orphan_slot,
       ``Relr.Dynamic.Script.Index.compiled, ``Relr.Dynamic.Script.Index.roots_eq,
       ``Packing.ScriptLayout.Pool.take_eq,
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
@@ -211,7 +213,7 @@ run_cmd do
       ``retains_marker, ``marker_iff, ``marker_kept, ``LinkPlan.kept_sibling, ``LinkPlan.path_iff,
       ``Operand.writer, ``selected_member, ``relocation,
       ``Sequence.Processes.preserves, ``Sequence.correct, ``Sequence.complete,
-      ``Sequence.once, ``Sequence.advance_exact, ``Sequence.advance_success, ``Sequence.occurrence, ``Sequence.lower_exact,
+      ``ScriptOrigins.pick_exact, ``Sequence.once, ``Sequence.advance_exact, ``Sequence.advance_success, ``Sequence.occurrence, ``Sequence.lower_exact,
       ``Whole.physical, ``Whole.expand_iff, ``Whole.interval, ``Whole.prepared_slot,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,
       ``audit_agrees, ``revision_agrees, ``LinkReference.compare, ``LinkPlan.Correct.targets, ``LinkObjects.archive_exact] do

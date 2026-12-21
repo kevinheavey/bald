@@ -123,7 +123,7 @@ def materialize (machine flags : Nat) (opt : LinkOptions) (external : Option Nat
   let j ← observe base
   let xs := j.parts.map Part.scriptInput
   need (!xs.any fun x => (Script.spelling x).startsWith ScriptWords.tag) "reserved script data name"
-  let slots ← fields xs cs.indexed
+  let slots ← fields xs (Script.withOrigins opt.origins cs).indexed
   if (ScriptWords.words cs).isEmpty && slots.isEmpty then return base
   let full ← measure machine flags external append survey slots
   let final ← append (← encode machine flags full)
@@ -136,7 +136,15 @@ def materialize (machine flags : Nat) (opt : LinkOptions) (external : Option Nat
 def input (r : Request) : ResultOf Job := do
   parseWith r.regular (← r.members) r.gc r.options .reference
 
+/-- A generated object goes before an open lazy group. Shift the
+origins of those members by the same one slot as their section IDs. -/
+def append (r : Request) (b : ByteArray) : ResultOf Request := do
+  let slots := r.options.origins
+  let i := r.regular.length
+  let origins := if i < slots.size then slots.extract 0 i ++ #[none] ++ slots.extract i else slots
+  return {r with regular := r.regular ++ [b], options := {r.options with origins}}
+
 def prepare (r : Request) (external : Option Nat) : ResultOf Request :=
-  materialize 62 0 r.options external r (fun b => pure {r with regular := r.regular ++ [b]}) input
+  materialize 62 0 r.options external r (append r) input
 
 end LinkReference.ScriptData

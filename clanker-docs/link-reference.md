@@ -579,6 +579,25 @@ and consumes matching inputs. Quoted input and output names can include
 punctuation. [Tests](../verification/link_reference_patterns.py)
 compare addresses and GC results with GNU ld, LLD and both Bald modes.
 
+File patterns select physical input occurrences. For example,
+`KEEP(lib*.a:boot*.o(.text))` selects text from matching archive members.
+`EXCLUDE_FILE(*test.o) *(.data .bss)` excludes those objects from
+both patterns. Inside a list, `*(EXCLUDE_FILE(*test.o) .data .bss)`
+excludes them from the next pattern only. A selector only examines
+inputs already chosen by archive search. Use `EXTERN` or `-u` to request
+a provider. Exact paths match regular inputs or archives, and unqualified
+wildcards match object paths or member names.
+
+[Origin tracking](../verification/LinkReferenceScriptOrigins.lean)
+follows each physical member, including GNU long names and thin archives.
+[The extraction proof](../verification/LinkReferenceScriptOriginProofs.lean)
+pairs the bytes and the label at the same slot. For x86-64 the default
+keeps the final lazy group's physical order. With `--archive-mode=gnu`
+a script closes the last search in extraction order too.
+[Tests](../verification/link_reference_file_rules.py) compare both
+orders, GC, exclusions, generated data and stripped audits. An automatically
+inserted orphan cannot take a slot claimed by a qualified rule.
+
 The [selector index](../verification/DynScriptIndex.lean) groups inputs
 by exact names in source order. It also indexes exact `KEEP` patterns
 before GC. The [placement proof](../verification/LinkReferenceScriptPool.lean)

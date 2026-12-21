@@ -464,6 +464,7 @@ structure LinkOptions where
   script : Option String := none
   markers : List SectionMarker := []
   hidden : List (List Nat) := []
+  origins : Relr.Dynamic.Script.Origins := #[]
 
 def LinkOptions.assignmentIndex (opt : LinkOptions) (k : Nat) :=
   ((opt.definitions.find? fun a => a.defn.key == k).map Assignment.index).getD shnAbs
@@ -567,7 +568,7 @@ def LinkOptions.scriptRoots (opt : LinkOptions) (s : Source) (ps : List Part) : 
   match opt.script.bind Relr.Dynamic.Script.script with
   | none => []
   | some cs =>
-    let keep := Relr.Dynamic.Script.Index.roots cs
+    let keep := Relr.Dynamic.Script.Index.roots (Relr.Dynamic.Script.withOrigins opt.origins cs)
     let matches' := ps.filter fun p => Relr.Dynamic.Script.Index.matchesInput keep p.scriptInput
     (selectBy s Part.block matches').map (fun p => p.block.id) ++
       ScriptKeep.targets s (matches'.map Part.block)

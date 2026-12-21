@@ -86,7 +86,7 @@ _start:
                 (work / script).write_text(f"""/* Generated test input */
 {memory}SECTIONS {{
   .text {address} + {bump} * 4096 : {{
-    start = .; KEEP(*(.text)) end = .;
+    start = .; KEEP({"in*.o" if bump else "*"}(.text)) end = .;
     ASSERT(end > start, "missing text");
     delta = end - start; scaled = 5;
     shifted = . + 6 * 8;

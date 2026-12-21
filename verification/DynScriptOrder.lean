@@ -1,6 +1,6 @@
 import IndexedList
 import DynScriptEval
-import DynScriptPatterns
+import DynScriptFiles
 import DynMergeImage
 
 namespace Relr.Dynamic.Script
@@ -16,6 +16,7 @@ structure Selector where
   patterns : List Pattern
   keys : List SortKey := []
   keep : Bool := false
+  scope : Option Scope := none
   deriving Repr
 
 def exactName (n : String) : Selector := {patterns := [.exact n]}
@@ -45,7 +46,29 @@ def acceptsName (name : String) : Action → Bool
   | .select sel => sel.patterns.any (Pattern.test name)
   | _ => false
 
-def accepts (x : Merge.Input) := acceptsName (spelling x)
+def accepts (x : Merge.Input) : Action → Bool
+  | .select s =>
+    match s.scope with
+    | none => acceptsName (spelling x) (.select s)
+    | some (.files f ps) => f.test ps x.file (spelling x) s.patterns
+    | some (.residual slots) =>
+      slots.contains (x.file,x.index) && acceptsName (spelling x) (.select s)
+  | _ => false
+
+def qualified (cs : List Command) :=
+  cs.any fun c => c.body.any fun
+    | .select s => s.scope.isSome
+    | _ => false
+
+def attach (paths : Origins) : Action → Action
+  | .select s =>
+    match s.scope with
+    | some (.files f _) => .select {s with scope := some (.files f paths)}
+    | _ => .select s
+  | a => a
+
+def withOrigins (paths : Origins) (cs : List Command) :=
+  if paths.isEmpty then cs else cs.map fun c => {c with body := c.body.map (attach paths)}
 
 /-- GNU SORT_BY_INIT_PRIORITY uses the last decimal component.
 Legacy .ctors and .dtors lists count down from 65535. -/
@@ -117,9 +140,24 @@ def describe (xs : List Merge.Input) (c : Command) :=
     flags := members.foldl (fun (f : Nat) (x : Merge.Input) => f ||| x.flags) 0,
     nobits := c.nobits || (!members.isEmpty && members.all (·.kind == 8))}
 
-def orphan (x : Merge.Input) : Command :=
-  {name := spelling x,body := [.select (exactName (spelling x))], flags := x.flags,
+/-- A file-qualified rule can claim only some occurrences of a name.
+An earlier orphan of that name may consume only the unused slots. -/
+def residual (cs : List Command) (xs : List Merge.Input) : Option Scope :=
+  if qualified cs then some (.residual (xs.map fun x => (x.file,x.index))) else none
+
+def fallback (scope : Option Scope) (x : Merge.Input) : Selector :=
+  {exactName (spelling x) with scope}
+
+def orphan (scope : Option Scope) (x : Merge.Input) : Command :=
+  {name := spelling x,body := [.select (fallback scope x)], flags := x.flags,
    nobits := x.kind == 8,orphan := true}
+
+theorem orphan_slot {cs : List Command} (h : qualified cs) (xs : List Merge.Input)
+    (x y : Merge.Input) (claimed : claims (orphan (residual cs xs) x) y) :
+    ∃ z ∈ xs, z.file = y.file ∧ z.index = y.index := by
+  simp [claims,orphan,residual,h,fallback,accepts] at claimed
+  obtain ⟨z,m,a,b⟩ := claimed.1
+  exact ⟨z,m,a,b⟩
 
 def anchor (c : Command) :=
   if c.flags.testBit 10 then ".tdata"
@@ -235,6 +273,7 @@ theorem inventory (lld : Bool) (cs os : List Command) :
   exact ⟨s,p.trans (perm.append_right _)⟩
 
 def expand (lld : Bool) (cs : List Command) (xs : List Merge.Input) :=
-  order lld (cs.map (describe xs)) ((unclaimed cs xs).map orphan)
+  let extra := unclaimed cs xs
+  order lld (cs.map (describe xs)) (extra.map (orphan (residual cs extra)))
 
 end Relr.Dynamic.Script

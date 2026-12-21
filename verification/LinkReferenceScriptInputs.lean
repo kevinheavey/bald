@@ -17,16 +17,16 @@ def rules (opt : LinkOptions) : Rules :=
 def named (rs : Rules) (name : String) : Bool :=
   rs.any (·.any (Script.acceptsName name))
 
-/-- Apply the same parser and matcher that will select live parts.
-An orphan synthesized later cannot admit a custom input. -/
+/-- Admission precedes ordered archive extraction. Check only the name
+here and apply file guards once physical slots are assigned. -/
 theorem named_iff (opt : LinkOptions) (p : Part) :
     named (rules opt) (String.ofList (p.name.map Char.ofNat)) ↔
       ∃ src cs, opt.script = some src ∧ Script.script src = some cs ∧
-        ∃ a ∈ Script.selectors (ScriptWords.commands cs), Script.accepts p.scriptInput a := by
+        ∃ a ∈ Script.selectors (ScriptWords.commands cs), Script.acceptsName (Script.spelling p.scriptInput) a := by
   cases h : opt.script with
   | none => simp [named,rules,h]
   | some src =>
     cases r : Script.script src <;>
-      simp [named,rules,h,r,Script.accepts,Script.spelling,Part.scriptInput]
+      simp [named,rules,h,r,Script.spelling,Part.scriptInput]
 
 end LinkReference.Packing.ScriptLayout
