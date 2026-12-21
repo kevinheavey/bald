@@ -3,6 +3,7 @@
 import argparse
 from contextlib import chdir
 from pathlib import Path
+import shutil
 import tempfile
 
 from link_dynamic_code import build
@@ -54,10 +55,15 @@ def chain(tool, ref, d, variant, *, data=False, now=False, answer="answer.o", ex
     if data:
         build(tool, ref, d/DATA, flags+library(DATA, variant+"-data.o"))
         deps.append(d/DATA)
-    build(tool, ref, d/LEAF, flags+library(LEAF, answer, *deps))
-    deps.insert(0, d/LEAF)
-    runtime = ["--runtime", d/DATA] if data and tool == ref else []
-    build(tool, ref, d/WRAPPER, flags+library(WRAPPER, variant+".o", d/LEAF)+runtime)
+    # A caller passing an object pointer must import the data itself.
+    # The other cases load the address in the leaf instead.
+    direct = variant == "forward"
+    leaf_deps = [] if direct else deps
+    build(tool, ref, d/LEAF, flags+library(LEAF, answer, *leaf_deps))
+    deps = [d/LEAF, *deps]
+    wrapper_deps = deps if direct else [d/LEAF]
+    runtime = ["--runtime", *leaf_deps] if leaf_deps and tool == ref else []
+    build(tool, ref, d/WRAPPER, flags+library(WRAPPER, variant+".o", *wrapper_deps)+runtime)
     inputs = PIE+["start.o", d/WRAPPER]
     opts = [*inputs, "--runtime", *deps] if tool == ref else ["-rpath-link", d, *inputs]
     build(tool, ref, d/"app", flags+opts)
@@ -71,7 +77,27 @@ def check(ref, args, alt, files, failure=None):
     run(ref, "--compare-exit", alt/"app", "42", *pair, failure=failure)
 
 
-def test(ref, tools):
+def forwarded(ref, tools, clang):
+    # The pointer is in RDI and an independent integer argument in RSI.
+    # GCC loads into RAX then adds RSI. Clang adds memory into RAX.
+    assemble("forward", WRAP.replace("call answer@PLT", """
+    mov cells@GOTPCREL(%rip),%rdi
+    mov $2,%esi
+    call answer@PLT"""))
+    compile_c("gcc", "forward-data.o", "long cells[] = {40,40};")
+    leaf = "long answer(long *p, long x){return p[1]+x;}"
+    compile_c("gcc", "gcc.o", leaf)
+    compile_c(clang, "clang.o", leaf)
+    compile_c(clang, "wrong.o", leaf.replace("p[1]", "p[0]"))
+    args, _ = chain(ref, ref, Path("ref-forward"), "forward", data=True, answer="gcc.o")
+    for tag, tool in tools:
+        for obj, error in [("clang", None), ("wrong", "selected functions differ")]:
+            d = Path(f"{tag}-forward-{obj}")
+            _, files = chain(tool, ref, d, "forward", data=True, now=True, answer=obj+".o")
+            check(ref, args, d, files, error)
+
+
+def test(ref, tools, clang):
     Path(LEAF+".map").write_text("V1 { global: answer; };")
     Path(WRAPPER+".map").write_text("V2 { global: wrapper; };")
     Path(DATA+".map").write_text("V3 { global: cells; };")
@@ -82,6 +108,7 @@ def test(ref, tools):
     assemble("plt", WRAP)
     assemble("got", WRAP.replace("answer@PLT", "*answer@GOTPCREL(%rip)"))
     compile_c("gcc", "tail.o", "extern int answer(void); int wrapper(void){return answer();}")
+    forwarded(ref, tools, clang)
     for variant, ty in [("plt", None), ("got", "long"), ("tail", "int")]:
         data = ty is not None
         if data:
@@ -111,14 +138,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
     parser.add_argument("--bald", type=Path)
+    parser.add_argument("--clang", default=shutil.which("clang-22") or "clang")
     args = parser.parse_args()
     ref = args.reference.resolve()
     tools = [("bfd", "ld.bfd"), ("lld", "ld.lld"), ("lean", ref)]
     if args.bald:
         tools.append(("bald", args.bald.resolve()))
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
-        test(ref, tools)
-    print("Lean checked versioned PLT, GOT and tail calls, nested returns and imported scalar reads")
+        test(ref, tools, args.clang)
+    print("Lean checked versioned PLT, GOT and tail calls, forwarded pointers, nested returns and imported scalar reads")
 
 
 if __name__ == "__main__":

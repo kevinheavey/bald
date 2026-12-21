@@ -971,7 +971,10 @@ The [leaf](../verification/link_dynamic_exit.py) and
 linkers under lazy, eager and uncached binding. Changing the inner
 function from 42 to 43 preserves scope agreement and fails execution
 agreement. Returning 298 instead preserves even the process exit status.
-Reading a different field with the same value also fails.
+A wrapper also passes a pointer to an imported array and an integer
+argument to independently compiled GCC and Clang callees. A separate
+load and addition can agree with a single memory-source addition.
+Reading a different field with the same value still fails.
 
 ```sh
 python3 verification/link_dynamic_chain.py "$ref" --bald target/debug/bald-elf
