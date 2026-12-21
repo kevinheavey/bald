@@ -173,7 +173,7 @@ pub fn gnu_default(
         && output.addr.is_none()
         && output.lma_region.is_none()
         && !section.inputs.any()
-        && inputs.previous_sections.get(&section.name[..]).is_none_or(|previous| previous.size == 0)
+        && inputs.previous_sections.get(&section.name[..]).is_none_or(|previous| !previous.allocated)
 }
 
 /// The first MEMORY filter matching an allocated or memory-eligible output.

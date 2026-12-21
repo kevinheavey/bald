@@ -1,6 +1,7 @@
 //! User linker scripts in both personalities: embedded, kernel and firmware layouts, OVERLAY/MEMORY, assignments and defined symbols.
 
 mod aarch64_pie_script_input_order;
+mod alignment_only_memory_section;
 mod backwards_load_pages;
 mod bare_metal_region_layouts;
 mod bss_alias_and_ordered_provide;

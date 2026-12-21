@@ -50,13 +50,6 @@ pub struct AssignInputs<'a> {
 fn dot_offsets(script_dots: &[ScriptDot]) -> FxHashMap<AssignId, u64> {
     script_dots.iter().map(|dot| (dot.assignment, dot.offset)).collect()
 }
-fn snapshots(outsecs: &[OutputSection]) -> FxHashMap<Vec<u8>, SectionSnapshot> {
-    outsecs
-        .iter()
-        .filter(|o| o.script_name_primary)
-        .map(|o| (o.name.to_vec(), SectionSnapshot::new(o.addr, o.lma.get(), o.size)))
-        .collect()
-}
 #[expect(clippy::too_many_arguments)]
 pub fn assign_refined(
     par: &bald_par::Par,
@@ -544,7 +537,10 @@ fn assign(
         previous_requested = Some(nseg);
         nseg = actual.max(segment_floor);
         prev_relro_len = next_relro;
-        prev = snapshots(outsecs);
+        let grown = std::mem::replace(&mut prev, bald_layout_script_empty::snapshots(outsecs));
+        if !lld && !sc.regions().is_empty() {
+            bald_layout_script_empty::keep_allocated(&mut prev, &grown);
+        }
         for (name, &(address, _)) in &pass.replayed.empty.listed {
             let empty = SectionSnapshot::new(
                 address,
@@ -658,7 +654,7 @@ pub fn symbols(
         })
         .map(|i| (i, outsecs[i].size));
     let mut previous: Option<PassResult> = None;
-    let mut placed = snapshots(outsecs);
+    let mut placed = bald_layout_script_empty::snapshots(outsecs);
     for _ in 0..8 {
         if let Some((i, size)) = bss {
             let end = outsecs[i]
@@ -710,7 +706,7 @@ pub fn symbols(
             Some(&queries),
         );
         let next = replay_nonallocated.then(|| {
-            let mut next = snapshots(outsecs);
+            let mut next = bald_layout_script_empty::snapshots(outsecs);
             for (name, &(address, _)) in &pass.replayed.empty.listed {
                 next.entry(name.clone()).or_insert_with(|| {
                     SectionSnapshot::new(

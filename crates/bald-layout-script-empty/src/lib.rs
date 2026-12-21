@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+use bald_script_symbol_types::snapshots::SectionSnapshot;
 use rustc_hash::FxHashMap;
 #[derive(Default)]
 pub struct EmptySections {
@@ -46,6 +47,27 @@ impl EmptySections {
     pub fn made_align(&self, name: &[u8]) -> Option<u64> {
         let made = self.made.iter().find(|(made, _)| *made == name);
         made.map(|&(_, align)| align)
+    }
+}
+
+/// Each script output's place after a pass, for the next one to read.
+pub fn snapshots(outputs: &[bald_layout_merge_types::OutputSection]) -> FxHashMap<Vec<u8>, SectionSnapshot> {
+    outputs
+        .iter()
+        .filter(|o| o.script_name_primary)
+        .map(|o| (o.name.to_vec(), SectionSnapshot::new(o.addr, o.lma.get(), o.size)))
+        .collect()
+}
+
+/// BFD allocates a section the first time a pass gives it bytes, and it then
+/// stays in the region that chose. Without this a body such as `. = ALIGN(16)`
+/// could hold padding in one region and none in the other, for ever.
+pub fn keep_allocated(
+    sections: &mut FxHashMap<Vec<u8>, SectionSnapshot>,
+    before: &FxHashMap<Vec<u8>, SectionSnapshot>,
+) {
+    for (name, section) in sections.iter_mut().filter(|(_, section)| !section.allocated) {
+        section.allocated = before.get(name).is_some_and(|before| before.allocated);
     }
 }
 
