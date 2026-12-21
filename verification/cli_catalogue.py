@@ -1,8 +1,8 @@
 """Emit a Lean membership contract from the committed option vocabulary.
 
 The independently grouped names are checked against the comparisons in
-the translated Rust functions. The last proof checks that every word can
-be looked up at its own UTF-8 byte length.
+the translated Rust functions. The packed mode specifies the native and
+GNU PE names directly, without byte offsets or packed tables.
 """
 
 import argparse
@@ -90,11 +90,46 @@ theorem recognized (s : Str) :
 end {namespace}""")
 
 
+def packed(directory: Path) -> None:
+    """Specify the flags on each name independently of the Rust packing."""
+    print("import CliText")
+    print("open Aeneas Aeneas.Std CliText")
+    print("namespace CliSorted.Declared")
+    for kind, file in [("native", "native.txt"), ("pe", "gnu-pe.txt")]:
+        entries: dict[str, bool] = {}
+        for line in (directory / file).read_text().splitlines():
+            if line.startswith("#"):
+                continue
+            count, word = line.split(" ")
+            if kind == "native":
+                if count != "1" or not word.startswith("-"):
+                    raise ValueError(line)
+                name = word.removeprefix("-").removeprefix("-")
+                entries[name] = entries.get(name, False) or word == f"-{name}"
+            else:
+                if count not in {"0", "1"} or word in entries:
+                    raise ValueError(line)
+                entries[word] = count == "1"
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", word):
+                raise ValueError(line)
+        if not entries:
+            raise ValueError(f"empty vocabulary in {file}")
+        print(f"def {kind} : List (List Std.U8 × Bool) := [")
+        print(",\n".join(f'  (bytes (toStr "{w}"), {str(entries[w]).lower()})' for w in sorted(entries)))
+        print("]")
+    print("end CliSorted.Declared")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
-    parser.add_argument("--gnu", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--gnu", action="store_true")
+    mode.add_argument("--packed", action="store_true")
     args = parser.parse_args()
+    if args.packed:
+        packed(args.path)
+        raise SystemExit
     print("import CliGnu.Funs" if args.gnu else "import CliWords")
     print("import CliReservedRefines")
     print("open Aeneas Aeneas.Std Result CliChoice.Extracted")

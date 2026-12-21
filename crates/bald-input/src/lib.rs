@@ -362,7 +362,7 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
     format_events: &[bald_script_types::OutputFormatEvent],
 ) -> Result<ExpandedInputs<'link>> {
     let collect_stats = after.is_none();
-    let OpenedGroups { mut ranks, groups, literal_bindings } =
+    let OpenedGroups { mut ranks, mut groups, literal_bindings } =
         open_groups(par, input_context, inputs, lib_dirs, static_mode, lengths, after, false)?;
     let cap = groups.iter().map(|g| g.as_ref().map_or(0, RawGroup::len)).sum();
     let object_bytes = if collect_stats {
@@ -377,6 +377,9 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
     let mut renumber = bald_input_rank::Renumber::default();
     let mut deferred = Vec::new();
     let mut formats = format_events.iter().cloned().peekable();
+    if storage.overlap_debug() && RawGroup::finish_debug_early(&groups) {
+        par.iter_mut(&mut groups).for_each(RawGroup::finish_debug);
+    }
     if collect_stats && groups.iter().filter(|group| group.is_err()).nth(1).is_some() {
         let mut remaining = groups.into_iter();
         let first = remaining.find_map(Result::err).context("missing input failure")?;

@@ -29,7 +29,8 @@ theorem part_labels {b idx f md sec p}
   · obtain ⟨_,_,bad⟩ := bind_read next
     simp [pure,Except.pure] at bad
   obtain ⟨_,_,more⟩ := bind_read next
-  obtain ⟨⟨sites,sizes⟩,_,h⟩ := bind_read more
+  obtain ⟨⟨sites,sizes⟩,_,rest⟩ := bind_read more
+  obtain ⟨_,_,h⟩ := bind_read rest
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
   refine ⟨⟨no_nul (string_iff.mp read),?_⟩,rfl⟩

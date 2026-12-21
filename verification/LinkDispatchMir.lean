@@ -9,6 +9,7 @@ inductive Event where
   | noReplace | none | nullLink | ok | other | patch | patchLink
   | precreated | prepare | propagate | publish | publishOnOk | recover | replace
   | replay | requireMap | scripts | singleStage | some | success | twoStage
+  | direct | overlap | spawn | invoke | debugScope | validateDebug
   deriving DecidableEq, Repr
 
 abbrev Trace := List Event
@@ -39,6 +40,14 @@ def completed : List Trace :=
    [.expand, .scripts, .implied, .expanded],
    [.expand, .scripts, .implied, .failure],
    [.failure]]
+
+def expandedEntry : List Trace :=
+  [[.direct, .invoke],
+   [.overlap, .debugScope, .ok, .propagate],
+   [.overlap, .debugScope, .err, .validateDebug, .ok, .propagate],
+   [.overlap, .debugScope, .err, .validateDebug, .err, .failure]]
+
+def expandedScope : List Trace := [[.spawn, .invoke]]
 
 def expanded : List Trace :=
   [[.prepare, .err, .failure],

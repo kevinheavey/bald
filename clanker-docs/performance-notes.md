@@ -1355,6 +1355,187 @@ on rustc-driver relative to 16. Wall time changed by +2%, +1%, +3%
 and −2% respectively. Four cost 14–21% on the large Rust links.
 Use eight as the new ceiling when sampling load after release.
 
+Repeating the second-link test with the eight-worker ceiling in two
+pairs per link gave 3,294 → 1,419 ms for Zed, 2,901 → 1,572 ms for Bevy,
+441 → 269 ms for Mold and 273 → 151 ms for rustc-driver at completion.
+In two no-fork diagnostic pairs CPU time increased by 3% on Zed, 4% on
+Bevy and 19% on Mold.
+
+### Explicit worker limits during cache recording (Ryzen 9 7950X3D, 2026-12-21)
+
+With an explicit worker count the scoped work outside Rayon could
+still use all allowed CPUs. In particular, a one-worker incremental
+Mold link started three batches of 15 cache helpers. Bound scoped work
+by the explicit worker limit too. In a separate trace of the fresh
+incremental link, total thread creations dropped from 49 to 3 with
+`--threads=1` and from 60 to 24 with `--threads=4`.
+
+Two order-balanced pairs per setting on the second Mold debug link,
+warm ext4, `--no-fork`. With `--threads=1`, elapsed time went from
+775 to 926 ms and CPU time from 1,902 to 1,181 ms. `BALD_THREADS=1`
+gave 770 → 937 ms and 1,893 → 1,193 CPU ms. With `--threads=4` the
+corresponding times were 366 → 378 ms and 2,128 → 1,491 CPU ms.
+Limiting the cache writer saves CPU at a cost in elapsed time under
+small thread budgets. Overlapping work elsewhere in the linker still
+contributes to total CPU time.
+
+### Local-only objects in incremental ELF links (Ryzen 9 7950X3D, 2026-12-21)
+
+The parse cache skipped loose files without global names. This also
+lost the placement record needed to prove an edit confined to a local
+section. When recording incremental links, keep files with a symbol
+table even if only the null entry is present. Use the same condition
+for lookup and recording. All existing fingerprint, output and patch
+validation still applies. Links without incremental recording keep
+the old filter.
+
+Added a small assembler object to each captured application link. Its
+retained read-only section contains one local symbol and an eight-byte
+value. Linked with `--incremental --stats`, changed that value, then
+timed two order-balanced pairs of further changes including restoring
+the original value. These are synthetic data edits in real links.
+Median milliseconds on warm ext4, against the 16-worker automatic
+cache prototype. All edited images matched the full-link control,
+including their build IDs. Each following unchanged link had to
+reuse the output without rewriting it.
+
+| Application | Parent | Completion |
+| --- | ---: | ---: |
+| Zed debug | 849 → 9.2 | 1,135 → 19.9 |
+| Bevy dylib | 1,151 → 42.6 | 1,511 → 53.5 |
+| Mold debug | 157 → 5.3 | 238 → 15.2 |
+| Mold with zlib output | 325 → 5.2 | 420 → 15.5 |
+| rustc-driver | 98 → 7.3 | 180 → 17.9 |
+
+The same edit with a hidden global already patched in both versions
+(about 5 ms on Mold and 7 ms on rustc-driver). Separate histories for
+the GNU and LLD drivers on x86-64, i386, AArch64, RV64 and big-endian
+PPC64 matched 308 clean links. They included data and relocation edits,
+growth, changed binding, garbage collection, stripping, compression,
+CREL and reversions. Only some histories could patch.
+
+Two more pairs on the version with the eight-worker ceiling gave
+871 → 9.7 ms on Zed and 157 → 5.4 ms on Mold for the parent. Including
+cache completion, the times were 1,165 → 19.8 ms and 241 → 15.4 ms.
+
+### Section names in ELF fingerprints (Ryzen 9 7950X3D, 2026-12-21)
+
+A profile of the Zed debug link attributed over half the cycle samples
+in fingerprint recording's section walk to scanning section names for
+NUL, including a second scan to check for text padding. Most of a long
+mangled suffix never enters any decision. Check prefixes directly in
+the validated name table and include the terminator for exact names.
+The ELF view checks the final NUL. An out-of-range name offset still
+matches nothing. There is no change to the bytes hashed or cached.
+
+Fresh `--incremental --no-fork` links on warm ext4, against the build
+with local-only records. Four order-balanced pairs each for Zed and
+Bevy and two for the others. Zed debug took 1,346 → 1,269 ms (−5.7%,
+paired interval −7.1% to −4.3%). That change cleared the 5% Holm test
+for a gain above 1% across these five cases. The other intervals
+included zero. Bevy dylib took 1,631 → 1,628 ms, Mold debug 252 → 250 ms,
+rustc-driver 171 → 162 ms and Zed with two workers 4,405 → 4,141 ms.
+Outputs matched between builds and subsequent unchanged links reused
+the output. Two separate diagnostic pairs per application recording
+the cache on a second no-fork link found 16%, 8% and 4% fewer
+instructions on Zed, Bevy and Mold. Total CPU time fell by 4% on Zed
+and changed little on Bevy and Mold.
+
+### Reused ELF outputs on one cache domain (Ryzen 9 7950X3D, 2026-12-21)
+
+The process inherits all 32 CPUs, but this linker's cache placement
+can narrow a worker to 16 logical CPUs with two threads per core.
+The comparison policy accepted 16 workers on the full SMT mask and
+declined them after placement. Zed consequently prepared the output
+for comparisons, then wrote the entire image. Use the existing bounded
+comparison writer for 12 or 16 workers on the narrower mask too.
+Check the inherited mask and the file length. A first incremental
+recording can grow the output and move almost every contribution.
+
+Warm ext4, cache off, relinking over the existing file. Same executable
+or shared object bytes in each arm. Against the section-name change,
+four order-balanced pairs per application in the first table with a
+128 MiB lower cutoff. Milliseconds are medians, percentages are from
+the paired ratios.
+
+| Reused output | Parent | Parent change | Completion change |
+| --- | ---: | ---: | ---: |
+| Zed debug | 767 → 678 | −11.4% | −10.7% |
+| Mold debug | 135 → 128 | −4.6% | −2.7% |
+| Clang release | 96 → 86 | −9.5% | −9.2% |
+| rustc-driver | 92 → 94 | +2.2% | −4.6% |
+
+Two pairs each on Blender, Clang, Firefox and ClickHouse debug with
+`--strip-debug` gave 7%, 7%, 3% and 8% lower foreground times.
+Bevy dylib above 2 GiB and the kernel with 24 workers were controls.
+Only Zed cleared the 5% Holm test for a gain above 1% on both clocks
+across these ten cases. In two separate no-fork diagnostic pairs,
+Zed's write phase fell from 321 to 246 ms and its write faults from
+415,244 to 99,236. Total CPU time fell by 1% on Zed and rose by 2%
+on Mold.
+
+Keep the new route to 192 MiB through just under 2 GiB. The smaller
+rustc-driver showed no foreground gain. Trying all worker counts
+made the one-worker Mold link slower and offered little at two or
+four. A second default link recording the cache grew the output on
+Mold and Zed. The size check keeps the ordinary writer in those cases.
+
+Two confirmation pairs at the final cutoff gave 767 → 702 ms for Zed,
+129 → 123 ms for Mold and 93 → 85 ms for Clang release. Blender and
+Clang with stripped debug were 8% and 6% quicker. These short checks
+have wide intervals. Across 41 links on ext4 and tmpfs the output
+matched a fresh control byte for byte, including changed relocations,
+growth and shrinkage, and replacing every byte of the previous image
+with a nonzero pattern before rebuilding on the same inode.
+
+### Overlap single zlib streams with ELF layout (Ryzen 9 7950X3D, 2026-12-21)
+
+A GNU ld kernel object has one long dependent stream for each compressed
+debug section. With `--emit-relocs`, symbol resolution and the placement
+of the retained relocation tables mostly need section sizes and alignment.
+A trial that postponed only `.debug_info` still spent about 106 ms in
+expansion. Include the other large streams and run them independently
+from the start of preparation. Join through the existing per-section
+cell on first use and check all original streams before writing, even
+if the script discarded some. A serial decoder inside the cell avoids
+waiting on the same pool from inside an initializer.
+
+Use the overlap for a single standalone object at least 128 MiB with
+at least four workers, for retained non-allocated `.debug_*` PROGBITS,
+8 to 512 MiB decoded, at most 8× the compressed length. Exclude the
+`78 01` header so Bald's sync-flushed streams keep their block parallelism.
+A missing input or multiple pending inputs finish during expansion to
+preserve the driver's collection of errors. A later bad header must
+also leave an earlier bad stream first in the diagnostic.
+
+Warm ext4, GNU Linux kernel link, fresh output, four balanced pairs
+against the previous output comparison policy. The first three cases
+disable the cache. Private empty caches and controls use two pairs.
+All timed outputs matched byte for byte.
+
+| Output | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| zlib | 964 → 785 | −18.4% | −19.4% |
+| uncompressed | 768 → 675 | −12.0% | −9.0% |
+| zstd | 926 → 748 | −19.2% | −20.1% |
+| zlib, private empty cache | 970 → 782 | −19.4% | −19.7% |
+| zlib, four workers | 1317 → 1200 | −8.8% | −10.2% |
+| zlib, two workers | 2110 → 2114 | +0.2% | −0.3% |
+
+The first four cleared the 5% Holm test for more than 1% improvement
+on both clocks across nine cases. The other three controls were within
+1.4% on the foreground clock, with no clear change for stripped output,
+a Bald zlib input, or dropping `--emit-relocs`. Two separate no-fork
+diagnostic pairs put expansion at 371 → 11 ms for zlib output. Layout
+includes the remaining wait, 243 → 420 ms. CPU time rose by 0.5% for
+zlib and 2.8% for raw output.
+
+Compared 144 small and large synthetic links across both driver modes,
+including malformed streams, mixed headers, missing files, archives,
+and discarded sections. Also corrupted six combinations of compressed
+sections in the actual kernel object. The first diagnostic matched in
+each case and failed kernel links produced no file.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

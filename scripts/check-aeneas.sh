@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=bafcd3819fda7ac8b43a44fe03f3e029c9e8992b
+pin=c4076e6eacc7dc4fcd767fd0c473e9818ea0fcf6
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -356,9 +356,8 @@ target_lookup() {
     # escape test. Joining the borrowed callback here is unsupported.
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -impl-namespace -split-files -dest ResolveTarget resolve_target.llbc
-    cp "$src/ResolveTarget/FunsExternal.lean" ResolveTarget/
     local m
-    for m in ResolveTarget/{Types,FunsExternal,Funs}; do compile "$m.lean"; done
+    for m in ResolveTarget/{Types,Funs}; do compile "$m.lean"; done
 }
 
 # Also run in the focused reference job. The local imports below include
@@ -374,7 +373,7 @@ target_check() (
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
         LinkBatchRead LinkBatchLookup LinkBatchStep LinkBatchLoop LinkBatchRefines LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
-        "$out"/{SymbolInput,RelaInput,ResolveTarget}/{Types,FunsExternal,Funs}.lean \
+        "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the replacement resolver refinement" >&2
         exit 1
@@ -736,9 +735,10 @@ cli() {
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
         CliFilterRefines CliResolveRefines CliQuoteRefines
         CliWordsRefines CliSpelling CliJoined CliLongRefines CliCanonical
+        CliSorted CliSortedFind CliSortedLookup CliSortedNames CliSortedTables CliSortedExact
         CliGnuCatalogue CliGnuKnown CliShortOperand CliGnuRefines CliNormalize CliPrepare
         CliTrieEdge CliTrieExact CliTrieChoice CliTrieLookup CliTriePolicy CliSchema CliNativeExact
-        CliArityTables CliArityOrder CliArityPrefix CliArityRefines
+        CliExtensions CliPeWidths CliArityTables CliArityOrder CliArityPrefix CliArityRefines
         CliDarwin CliDarwinHeads CliDarwinMarker CliDarwinRefines
         CliWasmWords CliWasmSeek CliWasmPossible CliWasm CliWasmRefines CliWasmStartup
         CliStartupRefines CliInfoRefines
@@ -781,7 +781,7 @@ cli() {
         -strict-joins -split-files -dest CliWorkers cli_workers.llbc
     cp "$src"/CliWorkers/{TypesExternal,FunsExternal}.lean CliWorkers/
     translate cli_trie driver-options-trie --start-from crate::transition \
-        --start-from crate::exact --start-from crate::lookup
+        --start-from crate::exact --start-from crate::lookup --start-from crate::sorted::find
     # Share GNU membership with the parser and the arity scan. An abbreviation
     # lookup supplies a possible expanded name, never its operand count.
     frontend --no-code-duplication \
@@ -796,11 +796,11 @@ cli() {
     sed -i '/^namespace CliGnu$/a variable {σ : Type} [Expansion σ]' CliGnu/Funs.lean
     # Arity and validation share tables. Translate them without duplicating code,
     # separately from the loops that call it. Reuse the shared vocabulary
-    # and emulation classifier. Keep generated tables as inputs to the
-    # same packed lookup code used by the executable.
+    # and emulation classifier. Include both sorted name tables. Only
+    # the larger per-driver trie arrays are supplied as table inputs.
     frontend --no-code-duplication --start-from crate::scan::operand_count \
         --start-from crate::validate --start-from crate::Matched::pe_library \
-        --opaque crate::scan::native_operand --opaque crate::scan::pe_operands \
+        --start-from crate::scan::pe_arity --opaque crate::scan::pe_abbreviation \
         --opaque crate::ELF --opaque crate::COFF --opaque crate::MACHO --opaque crate::MINGW --opaque crate::GNU \
         --opaque bald_args_spelling::scan::CommonOperand --dest-file "$out/cli_arity.llbc" \
         -- --locked -p bald-driver-options --lib --no-default-features
@@ -856,7 +856,7 @@ cli() {
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -strict-joins -split-files -dest CliParser cli_parser.llbc
     cp "$src"/CliParser/{TypesExternal,FunsExternal}.lean CliParser/
-    sed -i '/^namespace bald_args_pe_gnu$/a variable {σ : Type} [Resolve σ] {τ : Type} [CliWidths.Tables τ]' CliParser/Funs.lean
+    sed -i '/^namespace bald_args_pe_gnu$/a variable {σ : Type} [Resolve σ]' CliParser/Funs.lean
     # ResolvedPolicy is a newtype with a libraries method and a field of the same name.
     frontend --no-code-duplication --include bald_args_elf \
         --start-from crate::DiagnosticPolicy::action --start-from crate::DiagnosticPolicy::retain_output \
@@ -906,7 +906,9 @@ class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver �
     fi
     for name in "${base[@]}"; do cp "$v/$name.lean" .; done
     for name in "${proofs[@]}"; do
-        if [[ $name == CliGnuCatalogue ]]; then
+        if [[ $name == CliSortedNames ]]; then
+            python3 "$v/cli_catalogue.py" --packed "$root/crates/bald-driver-options/src" >"$name.lean"
+        elif [[ $name == CliGnuCatalogue ]]; then
             python3 "$v/cli_catalogue.py" --gnu "$root/crates/bald-args-spelling/src/gnu-options.txt" >"$name.lean"
         elif [[ $name == CliLongRefines ]]; then
             python3 "$v/cli_catalogue.py" "$root/crates/bald-args-spelling/src/parsed-options.txt" >"$name.lean"

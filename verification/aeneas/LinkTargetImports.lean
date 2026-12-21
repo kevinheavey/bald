@@ -15,7 +15,7 @@ def imported (i : slots.LinkedImport) (own : Option Pinned) : Target :=
 
 private theorem slotsFor (i : slots.LinkedImport) :
     slots.LinkedImport.impl.address_slot i = ok (i.got.or i.plt_got) := by
-  rw [slots.LinkedImport.impl.address_slot,core.option.Option.impl.or,bind_ok]
+  rw [slots.LinkedImport.impl.address_slot,core.option.Option.or,bind_ok]
   cases i.got.or i.plt_got <;> simp [core.option.Option.map,P.Insts.CoreOpsFunctionFnOnceTupleU64LinkedSlot.call_once,
     slots.LinkedSlot.constructor]
 

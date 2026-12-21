@@ -354,27 +354,65 @@ fn link_expanded<'link>(
     write_workers: Option<usize>,
 ) -> Result<()> {
     let Driver { input_context, diagnostics, output_transaction, .. } = *driver;
-    let mut prepared = prepare_link_expanded(
-        par,
-        input_context,
-        diagnostics,
-        output_transaction,
-        args,
-        timer,
-        inputs,
-        layout_prepopulate,
-    )?;
-    prepared.write_workers = write_workers;
-    finish_link_expanded(
-        par,
-        input_context,
-        diagnostics,
-        output_transaction,
-        args,
-        timer,
-        driver.execution.layout_tuning,
-        prepared,
-    )
+    // Capture the original objects, including sections discarded later
+    // by the script. Only expansion can hand decoding over to layout.
+    let mut debug_inputs = Vec::new();
+    if input_context.storage().overlap_debug() {
+        input_context.storage().set_overlap_debug(false);
+        for input in &inputs.0 {
+            if let RawInput::Object(file) = input
+                && let Some(map) = file.decompressed
+            {
+                debug_inputs.extend(map.deferred_sections().into_iter().map(|index| (*file, index)));
+            }
+        }
+    }
+    let debug_inputs: &[_] =
+        if debug_inputs.is_empty() { &[] } else { input_context.storage().with_arena(|a| a.copy_slice(&debug_inputs)) };
+    let run = |par: &bald_par::Par| {
+        let mut prepared = prepare_link_expanded(
+            par,
+            input_context,
+            diagnostics,
+            output_transaction,
+            args,
+            timer,
+            inputs,
+            layout_prepopulate,
+        )?;
+        prepared.debug_inputs = debug_inputs;
+        prepared.write_workers = write_workers;
+        finish_link_expanded(
+            par,
+            input_context,
+            diagnostics,
+            output_transaction,
+            args,
+            timer,
+            driver.execution.layout_tuning,
+            prepared,
+        )
+    };
+    if debug_inputs.is_empty() {
+        return run(par);
+    }
+    use rayon::prelude::*;
+    let result = par.in_place_scope(|par, scope| {
+        // Decoding itself is serial. Give each stream a job while the
+        // main path resolves symbols and lays out retained relocations.
+        scope.spawn(move |par, _| {
+            par.iter(debug_inputs).with_max_len(1).for_each(|&(file, index)| {
+                let _ = file.section_bytes(index as usize);
+            });
+        });
+        run(par)
+    });
+    if result.is_err() {
+        // Preserve the original parse error even if an earlier phase
+        // (e.g. LLD string merging) encountered the invalid stream.
+        bald_elf_finish::validate_debug(debug_inputs)?;
+    }
+    result
 }
 
 #[expect(clippy::disallowed_methods, reason = "a root: a link installs the post-expansion pool it builds")]
@@ -467,6 +505,9 @@ fn configure_parse(input_context: &InputContext<'_>, args: &LinkArgs<'_, '_>, in
     let defer_debug = (args.common.strip_debug || args.common.strip_all)
         && !(args.elf.linking.ld_lld && args.elf.output_kind.is_relocatable());
     input_context.storage().set_section_policy(args.elf.layout.gc_sections, defer_debug);
+    input_context
+        .storage()
+        .set_overlap_debug(!defer_debug && !args.elf.output_kind.is_relocatable() && args.elf.optimization.emit_relocs);
     if let Some(script) = args.elf.dynamic.version_script.as_ref().filter(|script| script.classifies_by_name()) {
         let script = script.clone();
         input_context.storage().classify_names(Box::new(move |name| script.class_code(name)));

@@ -131,6 +131,19 @@ private def inlineStage : Trace → List Trace
   | [.fast, .none, .singleStage] => Mir.full.map (.fast :: .none :: ·)
   | w => [w]
 
+private def inlineDebugScope : Trace → List Trace
+  | .overlap :: .debugScope :: tail => Mir.expandedScope.map fun w => .overlap :: (w ++ tail)
+  | w => [w]
+
+/-- Both paths call the same preparation closure exactly once. Only an
+error from the overlapping path reaches the deferred input check. The
+scoped result is returned unless validation fails. -/
+theorem expanded_once : ∀ w ∈ Mir.expandedEntry.flatMap inlineDebugScope,
+    w.count .invoke = 1 ∧
+    (.validateDebug ∈ w ↔ w.take 4 = [.overlap, .spawn, .invoke, .err]) ∧
+    (.propagate ∈ w ↔ .overlap ∈ w ∧ .failure ∉ w) := by
+  decide
+
 private def inlineExpanded (w : Trace) : List Trace :=
   if w.getLast? == some .expanded then Mir.expanded.map (w.dropLast ++ ·) else [w]
 

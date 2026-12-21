@@ -16,6 +16,15 @@ use bald_output_prepopulate::LayoutPrepopulate;
 use bald_process_lifetime::{LinkLifetime, ProcessLifetime};
 use {bald_elf_memory as memory, bald_output as output};
 use {bald_resolve_comdat::dedup_comdats, bald_resolve_shards::resolve_phase1};
+/// A diagnostic or merge may have needed these bytes already. Always
+/// check the original sections in input order, including discarded ones.
+pub fn validate_debug(inputs: &[(bald_input_types::FileRef<'_>, u32)]) -> Result<()> {
+    for &(file, index) in inputs {
+        file.section_bytes(index as usize).with_context(|| format!("failed to parse {}", file.name))?;
+    }
+    Ok(())
+}
+
 #[expect(clippy::too_many_arguments, reason = "the link's `Par` joins the inputs it already took")]
 pub fn finish_link_expanded<'link>(
     par: &bald_par::Par,
@@ -577,6 +586,8 @@ pub fn finish_link_expanded<'link>(
         pre_core,
         args,
     )?;
+    // Before any output, join every required decode through its cell.
+    validate_debug(prepared.debug_inputs)?;
     if args.common.dependency_file.is_some() && !args.elf.linking.ld_lld {
         diagnostics.set_error_dependencies(true);
     }

@@ -6,9 +6,9 @@ public import CliGnu.Funs
 public import CliWords
 @[expose] public section
 
-/-! Supply the translated shared vocabulary and emulation lookup. Keep
-only the results of the remaining table searches as parameters, including
-the PE spelling expanded through the GNU abbreviation rules. -/
+/-! Use the translated trie, sorted tables and shared spelling rules.
+The large per-driver trie arrays and the count following a successful
+PE abbreviation remain inputs. -/
 open Aeneas Aeneas.Std Result
 
 namespace CliWidths
@@ -24,9 +24,7 @@ class Tables (model : outParam Type) extends CliGnu.Expansion model where
   coff : Catalogue
   mingw : Catalogue
   combined : Catalogue
-  peExact : Str → Option Std.Usize
-  extension : Driver → Str → Bool
-  pe : Driver → Str → Option Str → Option Std.Usize
+  abbreviated : Str → Option Str → Option Std.Usize
 
 variable {σ : Type} [Tables σ]
 
@@ -43,7 +41,6 @@ def bald_args_spelling.known_gnu_long_option := CliGnu.known_gnu_long_option
 def bald_args_spelling.scan.gnu_operands := CliGnu.scan.gnu_operands
 def bald_args_spelling.scan.before_equals := CliGnu.scan.before_equals
 def bald_args_spelling.scan.gnu_expansion := CliGnu.scan.gnu_expansion
-def scan.native_operand (d : Driver) (s : Str) := ok (Tables.extension d s)
-def scan.pe_operands (d : Driver) (s : Str) (next : Option Str) := ok (Tables.pe d s next)
+def scan.pe_abbreviation (s : Str) (next : Option Str) := ok (Tables.abbreviated s next)
 
 end CliWidths

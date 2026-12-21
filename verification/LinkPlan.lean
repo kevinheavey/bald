@@ -31,6 +31,9 @@ structure Block where
   retain : Bool
   /-- The PC field in an FDE follows the liveness of its code. -/
   unwind : Bool
+  /-- Symbol-bearing NONE records can keep definitions alive without
+  owning a field in the output. -/
+  markers : List Ref
   deriving DecidableEq
 
 structure Source where
@@ -107,7 +110,19 @@ def groupEdges (s : Source) : List (Nat × Nat) :=
     (b.object.groups.filter fun g => g.sections.contains b.id).flatMap fun g =>
       g.sections.map fun id => (b.id,id)
 
-def edges (s : Source) (r : Resolve) := referenceEdges s r ++ groupEdges s
+def markerEdges (s : Source) (r : Resolve) : List (Nat × Nat) :=
+  (selected s).flatMap fun b =>
+    b.markers.filterMap fun m => (r m.key).map fun d => (b.id,d.sectionId)
+
+def edges (s : Source) (r : Resolve) :=
+  referenceEdges s r ++ (markerEdges s r ++ groupEdges s)
+
+theorem marker_edge {s : Source} {r : Resolve} {x y : Nat} :
+    (x,y) ∈ markerEdges s r ↔
+      ∃ b ∈ selected s, ∃ m ∈ b.markers, ∃ d,
+        r m.key = some d ∧ b.id = x ∧ d.sectionId = y := by
+  simp only [markerEdges,List.mem_flatMap,List.mem_filterMap,Option.map_eq_some_iff,
+    Prod.mk.injEq]
 
 theorem group_edge {s : Source} {x y : Nat} :
     (x,y) ∈ groupEdges s ↔
@@ -131,7 +146,17 @@ theorem kept_sibling {s : Source} {r : Resolve} {b c : Block} {g : Group}
     (member : b.id ∈ g.sections) (sibling : c.id ∈ g.sections) : c ∈ kept s r := by
   simp [kept,reachable,live_exact] at keptB ⊢
   refine ⟨chosen,keptB.2.imp_right fun path => .step path ?_⟩
-  exact List.mem_append_right _ (group_edge.mpr ⟨b,keptB.1,g,group,member,rfl,sibling⟩)
+  exact List.mem_append_right _ (List.mem_append_right _
+    (group_edge.mpr ⟨b,keptB.1,g,group,member,rfl,sibling⟩))
+
+theorem kept_marker {s : Source} {r : Resolve} {b c : Block} {m : Ref} {d : Defn}
+    (keptB : b ∈ kept s r) (chosen : c ∈ selected s)
+    (row : m ∈ b.markers) (win : r m.key = some d)
+    (target : d.sectionId = c.id) : c ∈ kept s r := by
+  simp [kept,reachable,live_exact] at keptB ⊢
+  refine ⟨chosen,keptB.2.imp_right fun path => .step path ?_⟩
+  exact List.mem_append_right _ (List.mem_append_left _
+    (marker_edge.mpr ⟨b,keptB.1,m,row,d,win,rfl,target⟩))
 
 theorem kept_exact (s : Source) (c : Cache) (b : Block) :
     b ∈ kept s (cached s.input c) ↔

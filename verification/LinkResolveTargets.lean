@@ -21,6 +21,8 @@ inductive Path (s : Source) (os : List Object) : Nat → Prop
   | frame {b a k d} : Path s os (Defn.sectionId d) →
       Survives s os b → b.unwind = true → a ∈ b.sites → a.key = some k →
       Chosen (ordered os k) d → Path s os a.owner
+  | marker {b : Block} {m d} : Path s os b.id → Survives s os b →
+      m ∈ b.markers → Chosen (ordered os m.key) d → Path s os d.sectionId
   | sibling {b : Block} {g : Group} {y} : Path s os b.id → Survives s os b →
       g ∈ b.object.groups → b.id ∈ g.sections → y ∈ g.sections → Path s os y
 
@@ -66,17 +68,25 @@ theorem path_iff (t : s.input.extraction os) (x : Nat) :
         cases u : b.unwind <;> simp [Block.edge,u] at pair <;> obtain ⟨rfl,rfl⟩ := pair
         · exact .edge ih hb u ha key win
         · exact .frame ih hb u ha key win
-      · obtain ⟨b,m,g,hg,member,rfl,sibling⟩ := group_edge.mp peer
-        exact .sibling ih ((survives_iff t b).mp m) hg member sibling
+      · rcases List.mem_append.mp peer with nop | group
+        · obtain ⟨b,hb,m,row,d,win,rfl,rfl⟩ := marker_edge.mp nop
+          exact .marker ih ((survives_iff t b).mp hb) row
+            ((lookup_ordered (i := s.input) t m.key d).mp win)
+        · obtain ⟨b,m,g,hg,member,rfl,sibling⟩ := group_edge.mp group
+          exact .sibling ih ((survives_iff t b).mp m) hg member sibling
   · intro h
     induction h with
     | root m => exact .root m
     | @edge b a k d _ hb u ha key win ih | @frame b a k d _ hb u ha key win ih =>
       exact .step ih (List.mem_append_left _ ((reference_edge_iff t _ _).mpr
         ⟨b,a,k,d,hb,ha,key,win,by simp [Block.edge,u]⟩))
+    | @marker b m d _ hb row win ih =>
+      exact .step ih (List.mem_append_right _ (List.mem_append_left _ (marker_edge.mpr
+        ⟨b,(survives_iff t b).mpr hb,m,row,d,
+          (lookup_ordered (i := s.input) t m.key d).mpr win,rfl,rfl⟩)))
     | @sibling b g y _ hb hg member sibling ih =>
-      exact .step ih (List.mem_append_right _ (group_edge.mpr
-        ⟨b,(survives_iff t b).mpr hb,g,hg,member,rfl,sibling⟩))
+      exact .step ih (List.mem_append_right _ (List.mem_append_right _ (group_edge.mpr
+        ⟨b,(survives_iff t b).mpr hb,g,hg,member,rfl,sibling⟩)))
 
 theorem active_iff (t : s.input.extraction os) (site : Site) :
     site ∈ sites s (oracle s.input) ↔ Active s os site := by

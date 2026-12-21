@@ -136,7 +136,7 @@ const _: [(); std::mem::size_of::<(usize, usize)>()] = [(); std::mem::size_of::<
 /// Per-section eligibility for content drift. Ineligible kinds either feed
 /// link decisions bytewise (symtab, strtab, relas, groups, notes, merge
 /// fragments, eh_frame) or are transformed on copy (compressed).
-fn drift_eligible(sh_type: u32, sh_flags: u64, name: &[u8], machine: u16) -> bool {
+fn drift_eligible(sh_type: u32, sh_flags: u64, tail: &[u8], machine: u16) -> bool {
     !(matches!(
         sh_type,
         SHT_SYMTAB | SHT_SYMTAB_SHNDX | SHT_STRTAB | SHT_RELA | SHT_REL | SHT_CREL
@@ -147,20 +147,20 @@ fn drift_eligible(sh_type: u32, sh_flags: u64, name: &[u8], machine: u16) -> boo
         // The layout merges both the unsuffixed name and .eh_frame.*.
         // Suffixed records have no linear copy job, so they must remain
         // opaque rather than refreshing their hash without rewriting them.
-        || name == b".eh_frame" || name.starts_with(b".eh_frame.")
+        || tail.starts_with(b".eh_frame\0") || tail.starts_with(b".eh_frame.")
         // These bytes are diagnostics, not an output contribution. Replaying
         // yesterday's warnings after a payload edit loses the current message.
-        || name == b".gnu.warning" || name.starts_with(b".gnu.warning.")
+        || tail.starts_with(b".gnu.warning\0") || tail.starts_with(b".gnu.warning.")
         // Converted legacy arrays reverse their pointer entries. The patch
         // copier assumes linear input/output offsets, so edits need a full link.
-        || matches!(name, b".ctors" | b".dtors")
-        || name.starts_with(b".ctors.") || name.starts_with(b".dtors.")
+        || tail.starts_with(b".ctors\0") || tail.starts_with(b".dtors\0")
+        || tail.starts_with(b".ctors.") || tail.starts_with(b".dtors.")
         // Merged into one table (`bald-sframe`) rather than placed: an edit
         // changes its FDEs or FREs, which only a full link rewrites.
-        || name == b".sframe"
+        || tail.starts_with(b".sframe\0")
         // These inputs are consumed by name, even with an ordinary section type.
-        || matches!(name, b".note.gnu.property" | b".riscv.attributes")
-        || name == b".ARM.attributes" && machine == bald_elf_types::EM_AARCH64)
+        || tail.starts_with(b".note.gnu.property\0") || tail.starts_with(b".riscv.attributes\0")
+        || tail.starts_with(b".ARM.attributes\0") && machine == bald_elf_types::EM_AARCH64)
 }
 
 pub struct SecFp {
@@ -385,8 +385,11 @@ struct SectionView {
 }
 
 #[inline(always)]
-fn section_name_or_empty<'a>(view: Elf64View<'a>, section: SectionHeader<'a>) -> &'a [u8] {
-    view.section_name(section).unwrap_or(b"")
+fn section_name_tail<'a>(view: Elf64View<'a>, section: SectionHeader<'a>) -> &'a [u8] {
+    // All checks are for prefixes, including a terminating NUL for exact
+    // names. Elf64View validates the table's final NUL, so a long mangled
+    // suffix never needs scanning. An invalid offset still matches nothing.
+    view.section_name_table().get(section.name_offset() as usize..).unwrap_or_default()
 }
 
 /// Checked zero-copy section walk. Malformed or unpatchable inputs decline;
@@ -596,10 +599,11 @@ fn fingerprint_keeping(data: &[u8], mode: Mode<'_>) -> Option<Fingerprint> {
             let sh = view.section(i)?;
             let section = sec_range(i)?;
             let bytes = bytes_of(section.body);
-            let name = section_name_or_empty(view, sh);
+            let tail = section_name_tail(view, sh);
+            let is_eh = tail.starts_with(b".eh_frame\0");
             // Reuse this name/body view instead of walking every section again
             // after fingerprinting, including on large ordinary patch links.
-            if name == b".eh_frame" {
+            if is_eh {
                 eh_count += 1;
                 if section.sh_type == SHT_PROGBITS
                     && !bytes.is_empty()
@@ -612,15 +616,15 @@ fn fingerprint_keeping(data: &[u8], mode: Mode<'_>) -> Option<Fingerprint> {
                     });
                 }
             }
-            let eligible = drift_eligible(section.sh_type, section.flags, name, view.machine())
+            let eligible = drift_eligible(section.sh_type, section.flags, tail, view.machine())
                 && opaque.binary_search(&SectionId::from_usize_unchecked(i)).is_err()
-                && !(arch == Arch::Ppc64 && name == b".opd");
-            let debug = name.starts_with(b".debug_") || name.starts_with(b".zdebug_");
+                && !(arch == Arch::Ppc64 && tail.starts_with(b".opd\0"));
+            let debug = tail.starts_with(b".debug_") || tail.starts_with(b".zdebug_");
             let mut check = match placed {
                 None => SectionCheck::Hashed,
                 Some(placed) if eligible && placed(i) => SectionCheck::Output,
                 Some(_) if eligible && comdat[i] && !debug => SectionCheck::Ignored,
-                Some(_) if !eligible && symtab_idx.is_none_or(|symtab| symtab.index() != i) && name != b".eh_frame" => {
+                Some(_) if !eligible && symtab_idx.is_none_or(|symtab| symtab.index() != i) && !is_eh => {
                     SectionCheck::Aggregate
                 }
                 Some(_) => SectionCheck::Hashed,
@@ -733,7 +737,7 @@ fn fingerprint_keeping(data: &[u8], mode: Mode<'_>) -> Option<Fingerprint> {
                 // sound where that slack actually exists.
                 pad: section.sh_type == SHT_PROGBITS
                     && section.flags & SHF_EXECINSTR != 0
-                    && section_name_or_empty(view, sh).starts_with(b".text"),
+                    && tail.starts_with(b".text"),
                 body: section.body,
                 rela,
                 executable: section.flags & SHF_EXECINSTR != 0,

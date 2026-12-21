@@ -90,7 +90,7 @@ theorem points_to (ok : prepare r = .ok j) (file : Implements j l out)
       let base := atId l part.block.id
       mapRange (segments out) out.size (base.address+(n+8)) 4 = some (base.file+(n+8)) ∧
       pc out base (n+8) = (atId l q.block.id).address + (number b (p+16) 8 : Int) := by
-  have valid := (attributes src).2.2.2 frame
+  have valid := (attributes src).frame frame
   simp only [Cfi.valid,Bool.and_eq_true,beq_iff_eq] at valid
   obtain ⟨⟨⟨⟨kind,_⟩,_⟩,_⟩,all⟩ := valid
   obtain ⟨n,sym,text,len,item⟩ := entry (chain.mp all) slot
@@ -177,7 +177,7 @@ theorem preserved (ok : prepare r = .ok j) (file : Implements j l out)
     (plain : ∀ pos ∈ rowOffsets f s, i < number b pos 8 ∨ number b pos 8 + 4 ≤ i) :
     loadedByte (segments out) (bytes out) ((atId l part.block.id).address+i) =
       some (bytes b (s.start+i)) := by
-  have valid := (attributes src).2.2.2 frame
+  have valid := (attributes src).frame frame
   simp only [Cfi.valid,Bool.and_eq_true,beq_iff_eq] at valid
   obtain ⟨⟨⟨⟨kind,_⟩,_⟩,_⟩,all⟩ := valid
   have init : part.zeroFill = false := by

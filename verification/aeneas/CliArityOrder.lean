@@ -36,14 +36,14 @@ def fallback (d : Driver) (w : Str) (next : Option Str) : Std.Usize :=
     let result := standard d w
     match d with
     | .Native | .GnuPe =>
-      if 2 < (bytes w).length then (Tables.pe d w next).getD result else result
+      if 2 < (bytes w).length then (peWidth d w next).getD result else result
     | _ => result
 
 theorem order (d : Driver) (w : Str) (next : Option Str) :
     scan.remaining d w next = ok (fallback d w next) := by
   by_cases long : 2 < (Slice.val w).length <;> cases d <;> simp [scan.remaining, unix, fallback, standard, core.str.Str.len, Slice.len,
       bytes, UScalar.lt_equiv, long, Driver.Insts.CoreCmpPartialEqDriver.eq, Discriminant.read_discriminant,
-      Driver.read_discriminant, scan.pe_operands, native, gnu, bald_args_spelling.scan.gnu_operands, CliGnu.operands,
+      Driver.read_discriminant, peOperands, native, gnu, bald_args_spelling.scan.gnu_operands, CliGnu.operands,
       exactEntry, Aeneas.Std.lift, unwrap]
   all_goals
     simp only [exactWidth, Option.getD, core.convert.num.FromUsizeBool.from, Bool.false_eq_true, ↓reduceIte]

@@ -31,6 +31,13 @@ impl LinkStorage {
         self.parse.gc_names.store(gc_names, Ordering::Relaxed);
         self.parse.defer_debug.store(defer_debug, Ordering::Relaxed);
     }
+    /// Applies to eager expansion only. Later extractions must finish their own decoding.
+    pub fn set_overlap_debug(&self, enable: bool) {
+        self.parse.overlap_debug.store(enable, Ordering::Relaxed);
+    }
+    pub fn overlap_debug(&self) -> bool {
+        self.parse.overlap_debug.load(Ordering::Relaxed)
+    }
     pub fn defer_debug(&self) -> bool {
         self.parse.defer_debug.load(Ordering::Relaxed)
     }
@@ -694,34 +701,6 @@ mod tests {
         assert_eq!(drops.load(Ordering::Relaxed), 1);
         drop(error);
         assert_eq!(drops.load(Ordering::Relaxed), 2);
-    }
-
-    #[test]
-    fn parallel_error_keeps_index_order_and_drops_every_owned_value_once() {
-        use rayon::iter::ParallelIterator;
-        #[derive(Debug)]
-        struct ValueDrop(Arc<AtomicUsize>);
-        impl Drop for ValueDrop {
-            fn drop(&mut self) {
-                self.0.fetch_add(1, Ordering::Relaxed);
-            }
-        }
-        let drops = Arc::new(AtomicUsize::new(0));
-        let visits = AtomicUsize::new(0);
-        let error = bald_test_support_par::par(|par| {
-            let results = par.into_iter(0..5).map(|i| {
-                visits.fetch_add(1, Ordering::Relaxed);
-                if i == 2 || i == 4 {
-                    anyhow::bail!("error {i}");
-                }
-                Ok(ValueDrop(drops.clone()))
-            });
-            par_collect_ok(par, results)
-        })
-        .unwrap_err();
-        assert_eq!(error.to_string(), "error 2");
-        assert_eq!(visits.load(Ordering::Relaxed), 5);
-        assert_eq!(drops.load(Ordering::Relaxed), 3);
     }
 
     #[test]

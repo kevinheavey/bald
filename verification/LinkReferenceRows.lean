@@ -2,7 +2,7 @@ import LinkReferenceOrigin
 
 /-! Each decoded symbolic site has a particular ELF64 RELA row. Require
 a one-to-one correspondence in table order, including repeats, after
-skipping only zero-width, symbol-free NONE records. -/
+skipping only zero-width NONE records. -/
 namespace LinkObjects
 open LinkPlan LinkLayout Relr.Elf Relr.Elf.Objects
 set_option maxRecDepth 4096
@@ -39,6 +39,13 @@ def Rows (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) (id : Nat) (rs
   rs.length = ps.length ∧
   ∀ (i pos : Nat), ps[i]? = some pos → ∃ a, rs[i]? = some a ∧ Record idx b f id pos a
 
+theorem row_key {idx f index sym k} (name : rowKey .reference idx f index sym = .ok k) :
+    k = if sym.binding = 0 then localKey idx index else key sym.name := by
+  unfold rowKey at name
+  split at name <;> rename_i h <;> obtain ⟨_,_,same⟩ := bind_read name <;>
+    simp [pure,Except.pure,show (ReadMode.reference == .reference) = true by rfl] at same h <;>
+      simp [h,same]
+
 theorem row_fields {idx b f s id pos a}
     (ok : readRow .reference idx b f s id pos = .ok (.inl a)) :
     Record idx b f id pos a := by
@@ -60,10 +67,7 @@ theorem row_fields {idx b f s id pos a}
   simp only [mode,Bool.true_and,beq_iff_eq] at nonzero
   refine .inr ⟨nonzero,?_⟩
   obtain ⟨k,name,same⟩ := bind_read branch
-  have keyEq : k = if sym.binding = 0 then localKey idx (number b (pos+12) 4) else key sym.name := by
-    unfold rowKey at name
-    split at name <;> rename_i h <;> obtain ⟨_,_,same⟩ := bind_read name <;>
-      simp [pure,Except.pure,show (ReadMode.reference == .reference) = true by rfl] at same h <;> simp [h,same]
+  have keyEq := row_key name
   change Except.ok (α := RelocRow) (ε := String) (.inl
     ⟨id,number b pos 8,kind,some k,signed64 (number b (pos+16) 8),
       weakZero sym⟩) = .ok (.inl a) at same

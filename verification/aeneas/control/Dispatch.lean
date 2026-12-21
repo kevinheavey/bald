@@ -67,6 +67,27 @@ private def innerSites : List (Site Event) :=
    (180, "::install", .singleStage), (185, "::call_mut", .singleStage),
    (187, "::scope", .singleStage)] ++ residuals [105, 143]
 
+private def expanded : IO Unit := do
+  let sites : List (Site Event) :=
+    [(35, "::call_once", .invoke), (39, "::in_place_scope", .debugScope),
+     (42, "::validate_debug", .validateDebug), (47, "::from_residual", .failure),
+     (65, "_0 = move _62", .propagate)]
+  let arms := [yesNo 34 Event.direct .overlap, yesNo 41 .err .ok, branch 44 .ok .err]
+  -- Both the direct and the scoped call enter the same FnOnce body.
+  require fn_expanded [(33, "::is_empty"), (35, "link_expanded::{closure#2}"),
+    (39, "link_expanded::{closure#3}"), (40, "::is_err")]
+  require fn_expandedScope [(1, "link_expanded::{closure#2}")]
+  check "expanded entry" fn_expanded Mir.expandedEntry sites arms
+  check "expanded scope" fn_expandedScope Mir.expandedScope
+    [(0, "::spawn", .spawn), (1, "::call_once", .invoke)]
+  check "expanded run" fn_expandedRun Mir.expanded
+    [(0, "::prepare_link_expanded", .prepare), (5, "::finish_link_expanded", .finish),
+     (12, "::from_residual", .failure)] [branch 2 .ok .err]
+  for pc in [34, 41, 44] do
+    let some ws := words (← swapped fn_expanded pc) {} sites arms
+      | throw (IO.userError s!"incomplete search after swapping expanded branch at {pc}")
+    if same ws Mir.expandedEntry then throw (IO.userError s!"missed reversed expanded branch at {pc}")
+
 def main : IO Unit := do
   mode
   complete
@@ -81,9 +102,7 @@ def main : IO Unit := do
   check "fast" fn_fast Mir.fast
     [(1, "::call", .cached), (3, "::install", .cached), (7, "::complete", .complete)]
   check "inner" fn_inner Mir.inner innerSites [someNone 41]
-  check "expanded" fn_expanded Mir.expanded
-    [(0, "::prepare_link_expanded", .prepare), (5, "::finish_link_expanded", .finish),
-     (13, "::from_residual", .failure)] [branch 2 .ok .err]
+  expanded
   check "full" fn_full Mir.full
     ([(25, "::expand_inputs", .expand), (54, "::apply_expanded_scripts", .scripts),
       (64, "::append_implied_inputs", .implied), (77, "::install", .expanded),
@@ -95,4 +114,4 @@ def main : IO Unit := do
   staged false false Mir.completed
   if let some ws := words (← swapped fn_inner 41) {} innerSites [someNone 41] then
     if same ws Mir.inner then throw (IO.userError "missed reversed fast result")
-  IO.println "Checked 12 dispatch tables against Aeneas."
+  IO.println "Checked 14 dispatch tables against Aeneas."

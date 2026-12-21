@@ -6,6 +6,13 @@ const MAX_IMAGE: usize = 8usize.saturating_mul(1 << 30);
 const MAX_COMPACT_IMAGE: usize = 16usize.saturating_mul(1 << 30);
 
 pub fn enabled(len: usize, reused: bool) -> bool {
+    for_output(len, reused, None)
+}
+
+/// When the final length is known, check it against the old file before
+/// comparing on one cache domain. An incremental link adding space for
+/// growth can displace the contents of almost the entire previous image.
+pub fn for_output(len: usize, reused: bool, file: Option<&std::fs::File>) -> bool {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
         if !reused || !(128 << 20..MAX_COMPACT_IMAGE).contains(&len) || rayon::current_thread_index().is_none() {
@@ -13,7 +20,7 @@ pub fn enabled(len: usize, reused: bool) -> bool {
         }
         // Completed canonical units compare readable content before stores.
         let workers = rayon::current_num_threads();
-        if !matches!(workers, 8 | 16) || (workers != 8 && len >= MAX_IMAGE) {
+        if !matches!(workers, 8 | 12 | 16) || (workers != 8 && len >= MAX_IMAGE) {
             return false;
         }
         let inherited = bald_pool_topology::inherited_cpus()
@@ -22,17 +29,21 @@ pub fn enabled(len: usize, reused: bool) -> bool {
             return false;
         }
         let topology = bald_pool_topology::TopologySnapshot::current();
+        let shape = (topology.logical_cpus(), topology.logical_per_core(), topology.performance_cores());
+        if cache_domain(len, workers, shape, inherited) {
+            return file.is_none_or(|f| f.metadata().is_ok_and(|m| m.len() == len as u64));
+        }
         class::<true>(
             len,
             workers,
-            (topology.logical_cpus(), topology.logical_per_core(), topology.performance_cores()),
+            shape,
             inherited,
             (workers == 8).then(bald_last_level_cache::shared_last_level_bytes).flatten(),
         )
     }
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     {
-        let _ = (len, reused);
+        let _ = (len, reused, file);
         false
     }
 }
@@ -53,9 +64,40 @@ fn class<const REUSED: bool>(
     let limit = if compact { MAX_COMPACT_IMAGE } else { MAX_IMAGE };
     REUSED && (128 << 20..limit).contains(&len) && (compact || smt)
 }
+
+// The linker can narrow its own affinity between preparation and
+// writing. Keep smaller worker budgets and caller-restricted masks out.
+#[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
+fn cache_domain(len: usize, workers: usize, topology: (usize, usize, Option<usize>), inherited: Option<usize>) -> bool {
+    matches!(workers, 12 | 16)
+        && topology == (16, 2, None)
+        && inherited == Some(32)
+        && (192 << 20..2 << 30).contains(&len)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::class;
+    use super::{cache_domain, class};
+
+    #[test]
+    fn one_smt_domain_checks_the_inherited_mask_and_writer_budget() {
+        let domain = (16, 2, None);
+        let full = Some(32);
+        for workers in [12, 16] {
+            for len in [192 << 20, 600 << 20, (2 << 30) - 1] {
+                assert!(cache_domain(len, workers, domain, full));
+                assert!(!cache_domain(len, workers, domain, Some(16)));
+                assert!(!cache_domain(len, workers, domain, None));
+                assert!(!cache_domain(len, workers, (16, 2, Some(8)), full));
+                assert!(!cache_domain(len, workers, (16, 1, None), full));
+            }
+            assert!(!cache_domain((192 << 20) - 1, workers, domain, full));
+            assert!(!cache_domain(2 << 30, workers, domain, full));
+        }
+        for workers in [1, 2, 4, 8, 24, 32] {
+            assert!(!cache_domain(600 << 20, workers, domain, full));
+        }
+    }
 
     #[test]
     fn smt_comparison_requires_the_full_matching_resource_class() {

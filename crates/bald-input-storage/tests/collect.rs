@@ -18,3 +18,33 @@ fn the_first_error_by_position_is_returned() {
     });
     assert_eq!(error.to_string(), "error 6999");
 }
+
+#[test]
+fn parallel_error_keeps_index_order_and_drops_every_owned_value_once() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[derive(Debug)]
+    struct ValueDrop(Arc<AtomicUsize>);
+    impl Drop for ValueDrop {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    let drops = Arc::new(AtomicUsize::new(0));
+    let visits = AtomicUsize::new(0);
+    let error = bald_test_support_par::par(|par| {
+        let results = par.into_iter(0..5).map(|i| {
+            visits.fetch_add(1, Ordering::Relaxed);
+            if i == 2 || i == 4 {
+                anyhow::bail!("error {i}");
+            }
+            Ok(ValueDrop(drops.clone()))
+        });
+        par_collect_ok(par, results)
+    })
+    .unwrap_err();
+    assert_eq!(error.to_string(), "error 2");
+    assert_eq!(visits.load(Ordering::Relaxed), 5);
+    assert_eq!(drops.load(Ordering::Relaxed), 3);
+}

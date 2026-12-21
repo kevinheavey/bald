@@ -140,3 +140,43 @@ fn large_zstd_frames_require_exact_output_and_a_complete_stream() {
     assert!(actual[..bytes.len()] == bytes);
     assert_eq!(&actual[bytes.len()..], b"tail");
 }
+
+#[test]
+fn an_eager_error_cannot_hide_a_bad_stream_queued_for_layout() {
+    use bald_input_decompress::sections::{Inputs, parse_for_link};
+
+    let mut bytes = vec![0; 128 << 20];
+    // Two streams with plausible headers but shorter than their declared sizes.
+    let large = raw(8 << 20, 1, 0);
+    let small = raw(100, 1, 0);
+    bytes[..large.len()].copy_from_slice(&large);
+    let end = 24 + (1 << 20);
+    bytes[end..end + small.len()].copy_from_slice(&small);
+    let headers = [
+        Shdr { sh_size: end as u64, ..section() },
+        Shdr { sh_name: 12, sh_offset: end as u64, sh_size: small.len() as u64, ..section() },
+    ];
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    bald_test_support_par::install(&pool, |par| {
+        let storage = LinkStorage::new();
+        storage.set_overlap_debug(true);
+        let parse = |count, expansion| {
+            let inputs = Inputs {
+                data: &bytes,
+                headers: &headers[..count],
+                names: b".debug_info\0.debug_line\0",
+                elf32: false,
+                lld: false,
+                has_rewrites: true,
+            };
+            parse_for_link(par, &storage, "bad.o", inputs, expansion)
+        };
+        let pending = parse(1, true).unwrap().unwrap();
+        assert_eq!(pending.deferred_sections(), [0]);
+        assert!(pending.bytes(0).unwrap().is_err());
+        for (count, expansion) in [(1, false), (2, false), (2, true)] {
+            let error = parse(count, expansion).unwrap_err();
+            assert_eq!(error.to_string(), "bad.o: cannot decompress section .debug_info");
+        }
+    });
+}

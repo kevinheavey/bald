@@ -1,3 +1,4 @@
+import LinkReferenceMarkers
 import LinkTargetApplied
 import LinkTargetZero
 
@@ -36,7 +37,7 @@ noncomputable def decode (idx : Nat) (b : ByteArray) (f : FileInfo)
     | none => ok none
     | some r =>
       if r.kind.val = 0 then
-        if r.sym.val = 0 then ok (some (.inl r)) else ok none
+        ok (some (.inl r))
       else match kindOf r.kind.val with
       | .error _ => ok none
       | .ok k =>
@@ -101,16 +102,42 @@ theorem decoded {idx b f sec id pos a} (size : b.size ≤ Std.Usize.max)
 theorem noop_read {idx b f sec pos} (size : b.size ≤ Std.Usize.max)
     (valid : Rela b f sec pos) (ignored : skipRow b sec pos = true) :
     ∃ r, decode idx b f size pos = ok (some (.inl r)) ∧ r.kind.val = 0 ∧
-      r.sym.val = 0 ∧ r.offset.val ≤ sec.size ∧ r.addend.val = signed64 (number b (pos+16) 8) := by
+      r.sym.val = number b (pos+12) 4 ∧ r.offset.val ≤ sec.size ∧ r.addend.val = signed64 (number b (pos+16) 8) := by
   have fits : pos ≤ Std.Usize.max := by have room := valid.1; omega
   obtain ⟨r,run,sym,ty,offset,add⟩ := rawFields size valid fits
   simp only [skipRow,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ignored
-  obtain ⟨⟨tag,slot⟩,limit⟩ := ignored
-  have zero : r.sym.val = 0 := sym.trans slot
+  obtain ⟨tag,limit⟩ := ignored
   rw [tag] at ty
   have nop : r.kind.val = 0 := congrArg UScalar.val ty
-  refine ⟨r,?_,nop,zero,offset.trans_le limit,add⟩
+  refine ⟨r,?_,nop,sym,offset.trans_le limit,add⟩
   rw [decode,dite_eq_left fits,run,bind_ok]
-  simp [nop,zero]
+  simp [nop]
+
+/-- Recover a GC dependency from a zero-width row using the translated
+symbol and string readers. No target is needed by the writer. -/
+noncomputable def dependency (idx : Nat) (b : ByteArray) (f : FileInfo) (r : Raw) :
+    Result (Option Ref) := do
+  if r.sym.val = 0 then ok none
+  else
+    let sym ← rowAt b f r.sym.val
+    match sym with
+    | none => ok none
+    | some (s,spelling) =>
+      let nm := spelling.val.map UScalar.val
+      let id := if (bindOf s).val = 0 then localKey idx r.sym.val else key nm
+      let weak := (bindOf s).val == 2 && s.shndx.val == 0 && LinkReserved.ordinary nm
+      ok (some ⟨id,weak⟩)
+
+theorem marker_read {idx b f sec pos sym m} (size : b.size ≤ Std.Usize.max)
+    (file : readInfoAs 8 1 b = .ok f) (row : Marker idx b f sec pos sym m) :
+    ∃ r, decode idx b f size pos = ok (some (.inl r)) ∧ r.kind.val = 0 ∧
+      r.offset.val ≤ sec.size ∧ dependency idx b f r = ok (some m) := by
+  obtain ⟨valid,tag,limit,nz,slot,rfl⟩ := row
+  obtain ⟨r,run,kind,index,within,_⟩ := noop_read (idx := idx) size valid
+    (by simp [skipRow,tag,limit])
+  obtain ⟨s,spelling,read,same⟩ := read_row size (tables file) slot
+  refine ⟨r,run,kind,within,?_⟩
+  simp only [dependency,index,ite_eq_right nz,read.rowAt_ok,bind_ok,same.spelling,
+    same.header.1,same.sect,markerRef,weakZero]
 
 end LinkReference.Batch

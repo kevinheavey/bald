@@ -101,6 +101,24 @@ def fullLabels : Labels := ⟨
    (59, "::call_once(", .expanded)],
   []⟩
 
+def expandedEntryLabels : Labels := ⟨
+  [(25, ">>::call_once(", .invoke),
+   (26, " = Par::in_place_scope", .debugScope),
+   (29, " = validate_debug(", .validateDebug),
+   (32, "::from_residual(", .failure),
+   (34, "_0 = move _48;", .propagate)],
+  [(24, "0", .overlap),
+   (24, "otherwise", .direct),
+   (28, "0", .ok),
+   (28, "otherwise", .err),
+   (31, "0", .ok),
+   (31, "1", .err)]⟩
+
+def expandedScopeLabels : Labels := ⟨
+  [(0, ">::spawn::<", .spawn),
+   (1, ">>::call_once(", .invoke)],
+  []⟩
+
 def expandedLabels : Labels := ⟨
   [(0, " = prepare_link_expanded(", .prepare),
    (4, "_0 = finish_link_expanded(", .finish),

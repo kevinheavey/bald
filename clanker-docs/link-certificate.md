@@ -158,7 +158,7 @@ same execution. Statistics alone cannot recover internal call results.
   the initial ELF, then the previous ELF and cache. All six nonempty
   reservations across the three moves agree with the predictions.
 * [Driver dispatch](link-dispatch.md) checks normal Rust control flow.
-  Lean independently reads rustc text and checks all 12 dispatch and
+  Lean independently reads rustc text and checks all 14 dispatch and
   21 transaction tables for missing and spurious return traces. This
   still trusts the event labels, region boundaries, correlated switch
   choices and interpretation of MIR.

@@ -20,6 +20,51 @@ pub enum RawGroup<'link> {
 }
 
 impl<'link> RawGroup<'link> {
+    fn debug_work(&self) -> impl Iterator<Item = (bald_input_types::FileRef<'link>, u32)> + '_ {
+        let units = match self {
+            Self::One(input, _) => std::slice::from_ref(input),
+            Self::Many(inputs, _) | Self::Script(inputs, ..) => inputs.as_slice(),
+        };
+        units
+            .iter()
+            .filter_map(|input| match input {
+                RawInput::Object(file) => Some((*file, file.decompressed?)),
+                RawInput::Lto(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
+            })
+            .flat_map(|(file, map)| map.deferred_sections().into_iter().map(move |i| (file, i)))
+    }
+
+    /// Hand off at most one standalone input. When several inputs can
+    /// fail, complete them here so the normal input error collector sees
+    /// every failure in argument order, including missing files.
+    pub fn finish_debug_early(groups: &[Result<Self>]) -> bool {
+        let mut pending = false;
+        for group in groups {
+            let Ok(group) = group else {
+                return true;
+            };
+            if group.debug_work().next().is_some() {
+                if pending || !matches!(group, Self::One(..)) {
+                    return true;
+                }
+                pending = true;
+            }
+        }
+        false
+    }
+
+    pub fn finish_debug(group: &mut Result<Self>) {
+        let Ok(input) = group else {
+            return;
+        };
+        let result = input.debug_work().try_for_each(|(file, i)| {
+            file.section_bytes(i as usize).map(|_| ()).with_context(|| format!("failed to parse {}", file.name))
+        });
+        if let Err(error) = result {
+            *group = Err(error);
+        }
+    }
+
     pub fn input_target(&self) -> Option<bool> {
         match self {
             Self::Script(_, _, scripts, _) => scripts.iter().filter_map(|s| s.input_target).next_back(),

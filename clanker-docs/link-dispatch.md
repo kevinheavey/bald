@@ -50,6 +50,15 @@ preparation. `dispatch` connects the service results to these paths by
 matching the callee's option discriminant to the branch observed in the
 caller.
 
+After expansion, both paths in `link_expanded` call the same closure.
+An empty list of deferred sections takes the direct path. Otherwise
+the driver spawns a decoder in the pool scope before calling the closure.
+`expanded_once` checks one invocation on each normal return path. Only
+an error from the scoped call triggers `validate_debug`. The driver returns
+the scoped result unless validation itself fails. The closure calls the
+finisher only if preparation succeeded. This check covers
+the handoff and leaves decoding itself outside the model.
+
 ## Scope and reproduction
 
 [Lean replay](../verification/LinkDispatchGraphReplay.lean) reads the
@@ -62,9 +71,9 @@ return traces of the parsed graphs. Search only adds reachable states.
 The checker requires the entry and closure under every successor, so
 running out of search fuel cannot hide a longer returning path. Removing
 one trace and inserting a spurious one are tested separately on every table.
-Two raw MIR controls swap the fast result edges and introduce an unknown
-terminator. The first must still parse but disagree with the table. The
-second must fail parsing.
+Two edits to raw MIR swap the fast result edges and the debug validation
+edges separately. Each must still parse but disagree with its table.
+A third edit introduces an unknown terminator and must fail parsing.
 
 The proof relies on the compiler, text interpretation, template review,
 event labels, correlated choices and faithful execution of the Lean checks.
@@ -79,5 +88,6 @@ The [image certificate](link-certificate.md) checks candidate images separately.
 
 Run `scripts/check-aeneas.sh /path/to/aeneas` for the translation and
 `scripts/check-relr-proof.sh` for the independent rustc graph replay.
-The Aeneas replay also exchanges the two successors of the fast-result
-test and requires the trace language to change.
+The Aeneas replay swaps the successors for the fast result, the choice
+of direct or scoped execution, the scoped result and the validation result.
+Each swap must change the trace language.
