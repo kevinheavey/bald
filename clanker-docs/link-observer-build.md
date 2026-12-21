@@ -162,6 +162,34 @@ does not infer those arguments from the executable. The same job also
 checks the translated writer property for every successful ordinary
 Lean repair, independently of observation.
 
+## Whole input sections
+
+Use `LinkObservedReplay --sections` when each live input contribution
+survives as one contiguous range. [The checker](../verification/LinkHistorySections.lean)
+recovers separate layouts for Bald and the fresh runtime link.
+For a frame section it finds the active FDE through the search index,
+skipping retired entries. It checks the entire contribution and load
+mapping at that placement. Reusing one folded CIE as the start of two
+distinct sections fails this check.
+
+[The Aeneas proof](../verification/aeneas/LinkBatchHistory.lean)
+then starts from each physical input section and its ELF symbol and
+relocation tables. At both layouts, the translated fresh and replacement
+writers reproduce all mapped bytes of each initialized contribution.
+Zero-fill has its own storage guarantee. The result includes edits
+after a refusal. Given a valid shard partition and routing for
+the input names, `Checked.scanned` uses the translated ELF readers and
+ID assignment at both placements. `Checked.sharded` additionally uses
+the sharded COMDAT selection. A weak and a strong query for the
+same name can share a label when that revision has a winner.
+
+[The dedicated history](../verification/link_sections_history.py)
+keeps CFI on one unchanged caller through promotion, removal, archive
+pulls, GC and changed assignments. It verifies 221 contributions on
+each side in 26 publications and checks a duplicate-definition refusal.
+The main history still uses the per-operand and unwind checks for
+forwarding jumps and folded frames.
+
 ## Validated field writes
 
 The same Aeneas job translates

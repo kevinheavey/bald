@@ -10,6 +10,7 @@ from link_observed_build import build
 from link_discovery import chronology
 from link_moving import moving
 from link_patch_history import windows
+from link_sections_history import sections
 from link_folds import check as check_folds
 from link_rooms import check as check_rooms
 import link_stores
@@ -119,6 +120,8 @@ def main():
         check_folds(root / "folds", linker, observer, scan)
         links, allocations = capture(root, linker, observer, args.triples)
         compare(links, args.baseline)
+        whole = Observed(root / "sections", linker, observer, Capture(root / "sections-observed"))
+        sections(root, linker, whole, compare, links[0])
         table = Observed(root / "table", linker, observer, Capture(root / "table-observed"))
         links.extend(moving(root, linker, table, compare))
         check_rooms(allocations + table.trace.allocations)
