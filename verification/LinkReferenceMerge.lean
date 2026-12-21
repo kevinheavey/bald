@@ -53,7 +53,7 @@ def Ready (j : Job) (xs : List Alias) : Prop :=
   let ps := programs c
   let size := (image j xs).dir.size
   Preserves j xs l ∧ Housed j l ps ∧ Positioned c l (64 + 56*ps.length) ∧
-  (∀ h ∈ ps, Static size h) ∧ ps.Pairwise NextLoad ∧
+  (∀ h ∈ ps, Static size h c.parts l) ∧ ps.Pairwise NextLoad ∧
   64 + 56*ps.length ≤ size ∧ 0 < ps.length ∧ 56*ps.length ≤ 65536 ∧
   size ≤ Relr.Mapping.limit ∧ Packing.PhysicalAt c ps (64 + 56*ps.length) ∧
   (tables j xs).allocated.length+4 < 0xff00 ∧

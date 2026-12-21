@@ -84,7 +84,7 @@ open LinkReference
 run_cmd do
   for name in [``Arch.advance_exact, ``Arch.advance_physical, ``Arch.machine_read, ``Arch.word_read,
       ``Arch.Audit.check_iff, ``Arch.Audit.accepted, ``Arch.Audit.loaded, ``Arch.Audit.rebuilt,
-      ``Relr.Mapping.empty_load, ``Arch.empty_tail,
+      ``Relr.Mapping.empty_load, ``Arch.empty_tail, ``Mapping.past_bss,
       ``Arch.loaded, ``Arch.pc32_read, ``Arch.relative_read, ``Arch.slot_relative_read, ``Arch.audited,
       ``Arch.finished, ``Arch.acceptable, ``Arch.checked_image, ``Arch.linked,
       ``Arch.Frame.inventory, ``Arch.Frame.sequential_inventory, ``Arch.Frame.entry_iff, ``Arch.Frame.selected, ``Arch.Frame.extent,

@@ -29,13 +29,12 @@ malformed offsets. All certified translations below are overflow-free. -/
 def offsetOf (segments : List Segment) (p : Nat) : Option Nat :=
   (segments.find? (hit p)).map fun s => translate s p % (limit + 1)
 
-/-- A load with zero file and memory extent maps no bytes. GNU strip
-can leave its offset past the last byte. Keep the offset representable
-even in this case. Every nonempty load, including BSS, still needs its
-whole file span in bounds. -/
+/-- A load with no file bytes never participates in file translation.
+GNU strip can leave its offset past the last byte. The offset must
+still be representable, and every nonempty file span must fit. -/
 def well (fileSize : Nat) (s : Segment) : Bool :=
   decide (s.filesz ≤ s.memsz ∧ s.vaddr + s.memsz ≤ limit ∧
-    (s.offset + s.filesz ≤ fileSize ∨ (s.memsz = 0 ∧ s.offset < 2^64)) ∧ fileSize ≤ limit)
+    (s.offset + s.filesz ≤ fileSize ∨ (s.filesz = 0 ∧ s.offset < 2^64)) ∧ fileSize ≤ limit)
 
 /-- A BSS-only PT_LOAD has no file bytes. Its p_offset can point into
 a different segment, as in GNU ld images with a non-page-aligned BSS. -/
