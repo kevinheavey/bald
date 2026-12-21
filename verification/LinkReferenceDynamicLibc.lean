@@ -13,6 +13,7 @@ structure Image where
   job : Job
   fields : List Field
   main : Nat
+  exceptions : Option Cxx.Expected
 
 def threadPointer (l : Layout) :=
   ((l.phdrs.find? (·.segment.kind == 7)).map fun h =>
@@ -42,7 +43,8 @@ def prepare (loader : Name) (b : ByteArray) (now : Bool := false) : Except Strin
   let final := plan j
   need (locations == x.groups.flatMap (Group.bases final.spots) &&
     threadPointer l == threadPointer final) "unstable PIE placement"
-  return ⟨j,fields,base+x.entry⟩
+  let exceptions ← x.exceptions.mapM (Cxx.place · (addr final.spots ".eh_frame") locations)
+  return ⟨j,fields,base+x.entry,exceptions⟩
 
 def Image.physical (x : Image) (b : ByteArray) : LinkLayout.Image :=
   ⟨b.size,x.fields,bytes b⟩
@@ -55,7 +57,7 @@ def Entry (x : Image) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
   number b (base+prologue.length) 4 = disp x.main (base+mainPC) ∧
   bytes b (base+mainPC) = 0xe8 ∧ bytes b (base+call.offset+4) = 0xf4 ∧
   call ∈ x.job.calls ∧ x.job.jumps[0]? = some 1 ∧
-  o.dir.needed = [soname] ∧
+  o.dir.needed.head? = some soname ∧
   o.raw[1]? = some ⟨start.name,0x12,0,0,0⟩ ∧
   o.vers.entries[1]? = some (some ⟨ascii "GLIBC_2.34",false,some soname⟩) ∧
   o.raw[x.job.imports.length+1]? =
@@ -75,6 +77,7 @@ structure Certificate (x : Image) (b : ByteArray) where
   entry : Entry x b obj
   valid : LinkLayout.Valid (x.physical b)
   frames : Frames.check x.job.ranges b true
+  exceptions : ∀ e ∈ x.exceptions.toList, x.job.ranges ≠ [] ∧ Cxx.Installed e b obj
 
 def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
   let j := x.job
@@ -86,7 +89,9 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
           if entry : Entry x b o then
             if valid : LinkLayout.Valid (x.physical b) then
               if frames : Frames.check x.job.ranges b true then
-                return ⟨o,src,pub,spans,ok,calls,entry,valid,frames⟩
+                if exc : ∀ e ∈ x.exceptions.toList, x.job.ranges ≠ [] ∧ Cxx.Installed e b o then
+                  return ⟨o,src,pub,spans,ok,calls,entry,valid,frames,exc⟩
+                throw "invalid C++ unwind edges"
               throw "invalid PIE unwind index"
             throw "changed PIE field"
           throw "invalid libc startup"

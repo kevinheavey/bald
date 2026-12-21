@@ -14,18 +14,19 @@ def piece (label : String) (a : Nat) (data : List Nat) : Piece :=
 def pieces (records table : List Nat) :=
   [piece ".eh_frame" 8 records,piece ".eh_frame_hdr" 4 table]
 
-def attach (layout : Job → Layout) (j : Job) (records : List Frames.Record)
-    (placement : Map → LinkPlan.Layout) : Except String Job := do
-  if records.isEmpty then return j
-  let width := records.foldl (fun n r => n+16+r.instructions.length) (LinkObjects.Cfi.cie.length+4)
-  let size := 12+8*records.length
+def attachWith (layout : Job → Layout) (j : Job) (placement : Map → LinkPlan.Layout)
+    (width count : Nat)
+    (encode : Nat → LinkPlan.Layout → Except String (List Nat × List Frames.Live)) :
+    Except String Job := do
+  if count == 0 then return j
+  let size := 12+8*count
   let space := pieces (List.replicate width 0) (List.replicate size 0)
   let m := (layout {j with pieces := j.pieces ++ space}).spots
   let bases := placement m
-  let live := records.filterMap (Frames.retain bases)
-  need (live.length == records.length) "unplaced dynamic FDE"
   let base := addr m ".eh_frame"
-  let out ← Frames.write base 0 live
+  let (cie,live) ← encode base bases
+  need (live.length == count) "unplaced dynamic FDE"
+  let out ← Frames.write base 0 live cie
   let some b := Cell.pack out.size out.cells | throw "invalid dynamic frame fields"
   need (width+size == out.size) "inconsistent unwind size"
   let data := pieces (Relr.Store.read (bytes b) 0 width) (Relr.Store.read (bytes b) width size)
@@ -34,6 +35,12 @@ def attach (layout : Job → Layout) (j : Job) (records : List Frames.Record)
   need (placement final == bases && addr final ".eh_frame" == base &&
     addr final ".eh_frame_hdr" == base+width) "unstable unwind placement"
   return result
+
+def attach (layout : Job → Layout) (j : Job) (records : List Frames.Record)
+    (placement : Map → LinkPlan.Layout) : Except String Job := do
+  let width := records.foldl (fun n r => n+16+r.instructions.length) (LinkObjects.Cfi.cie.length+4)
+  attachWith layout j placement width records.length fun _ bases =>
+    pure (LinkObjects.Cfi.cie,records.filterMap (Frames.retain bases))
 
 /-- Decode both emitted sections in the ET_DYN image. Searching by
 the unbased PC covers exactly the rebased code spans, with the same

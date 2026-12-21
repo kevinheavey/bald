@@ -169,10 +169,14 @@ the PLT. A return from main goes through libc's normal exit path.
 The supported external calls are `pthread_create` and `pthread_join`
 at GLIBC_2.34 and `puts`, `printf`, `getenv`, `getpid`, `backtrace`,
 `write`, `exit` and `abort` at GLIBC_2.2.5. The object can use
-local-exec TLS and PC-relative addressing in code. This profile requires
-strong, default-visible globals and excludes ordinary BSS, groups,
-constructors, GOT references and data relocations. Simple GNU and LLVM
+local-exec TLS and PC-relative addressing in code. Simple GNU and LLVM
 zR [unwind records](link-unwind.md#dynamic-images) are indexed automatically.
+The [C++ exception profile](link-unwind.md#c-exceptions-in-a-pie)
+adds a specific weak hidden personality pointer in a COMDAT group,
+its dynamic relocation and the required language runtime imports.
+Other globals must be strong and default-visible. Ordinary BSS, other
+groups and data relocations, global constructors and GOT references
+remain outside this profile.
 
 [The checker](../verification/LinkReferenceDynamicLibc.lean) decodes
 the executable's dynamic directory, hash tables, version requirements

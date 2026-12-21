@@ -28,10 +28,14 @@ private def ordinary (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kin
   | 3, 8 => family ".bss" || custom
   | _, _ => false
 
+def isExceptionTable (name : List Nat) :=
+  name == ".gcc_except_table".toList.map Char.toNat ||
+    (".gcc_except_table.".toList.map Char.toNat).isPrefixOf name
+
 /-- Reject unsupported allocated sections and executable stack requests
 even in archive members which a particular link does not extract. -/
-def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Rules := []) :
-    ResultOf Unit := do
+def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Rules := [])
+    (exceptions := false) : ResultOf Unit := do
   need (f.symbols.toList.all fun sym => sym.sect != shnCommon || sym.binding == 1)
     "expected global COMMON declaration"
   let some strings := f.sections[number b 62 2]? | throw "no section names"
@@ -51,7 +55,8 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
         members := id :: members
     if s.flags &&& 2 != 0 && s.size > 0 then
       let a := number b (atHeader+48) 8
-      need (ordinary rs name s.flags s.kind)
+      need (ordinary rs name s.flags s.kind ||
+        (exceptions && s.flags == 2 && s.kind == 1 && isExceptionTable name))
         "expected ordinary code, data, .eh_frame, TLS or a compatible script-selected input"
       need (a == 0 || maxAlignment % a == 0) "invalid section alignment"
     if s.kind == 4 || s.kind == 9 then
