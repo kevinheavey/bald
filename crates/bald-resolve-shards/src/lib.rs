@@ -523,12 +523,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     };
     // Both the name index and file slots use these shard bases.
     let mut bases = [0u32; NSHARDS];
-    let mut total = 0u32;
-    for (shard, (keyed_count, unkeyed_count, _)) in numbered.iter().enumerate() {
-        bases[shard] = total;
-        total = total.checked_add(keyed_count + unkeyed_count).expect("global-symbol count exceeds u32");
-    }
-    let total = total as usize;
+    let total = global_bases(&numbered, &mut bases).expect("global-symbol count exceeds u32") as usize;
     if let Some(keyed) = &keyed {
         for (table_shard, range) in keyed.ranges.windows(2).enumerate() {
             let words = range[0] / bald_resolve_lazy_table::KEY_WORD..range[1] / bald_resolve_lazy_table::KEY_WORD;
@@ -918,4 +913,42 @@ fn encode_key(key: u32) -> u32 {
 fn keyed_local(encoded: u32, base: u32, word_bases: &[u32], word_bits: &[u64]) -> u32 {
     let key = (encoded & !KEYED) as usize;
     bald_resolve_names::global_of_known_key(word_bases, word_bits, key) - base
+}
+
+/// Both kinds of names occupy one contiguous region per shard. Use
+/// its checked exclusive end as the next shard's first global ID.
+#[inline]
+fn global_bases<T>(numbered: &[(u32, u32, T)], bases: &mut [u32]) -> Option<u32> {
+    let mut total = 0u32;
+    let mut i = 0;
+    while i < numbered.len() {
+        let (keyed, unkeyed, _) = numbered[i];
+        bases[i] = total;
+        total = total.checked_add(keyed)?.checked_add(unkeyed)?;
+        i += 1;
+    }
+    Some(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::global_bases;
+
+    #[test]
+    fn both_kinds_of_name_contribute_to_shard_boundaries() {
+        let numbered = [(3, 5, ()), (0, 0, ()), (0, 1, ()), (u32::MAX - 9, 0, ())];
+        let mut bases = [u32::MAX; 4];
+        assert_eq!(global_bases(&numbered, &mut bases), Some(u32::MAX));
+        assert_eq!(bases, [0, 8, 8, 9]);
+    }
+
+    #[test]
+    fn reject_overflow_in_either_part_of_a_shard() {
+        for (keyed, unkeyed) in [(9, 0), (8, 1), (0, 9)] {
+            let mut bases = [123; 3];
+            let numbered = [(0, u32::MAX - 8, ()), (keyed, unkeyed, ()), (1, 1, ())];
+            assert_eq!(global_bases(&numbered, &mut bases), None);
+            assert_eq!(bases, [0, u32::MAX - 8, 123]);
+        }
+    }
 }

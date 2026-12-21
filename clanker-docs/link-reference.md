@@ -1402,6 +1402,14 @@ placements from the entry and relocation graph alone.
    compares the file slots and lookups with independent shard and key
    order on a partitioned table of 16,384 names.
 
+   The [shard loop](../verification/aeneas/LinkKeyBases.lean) computes
+   the start of each range by adding both kinds of names in all earlier
+   shards. It checks each addition, including the sum within one shard.
+   Success gives disjoint ranges and the exact global count, including
+   empty shards and totals up to `u32::MAX`. On overflow Rust reports
+   failure before allocating the global array. The proof identifies the
+   bases already written and shows that later entries are untouched.
+
    [The replay](../verification/aeneas/LinkSlotInput.lean) passes
    the two slices returned by the local loop into the global loop.
    The [local](../verification/aeneas/LocalValue/FunsExternal.lean) and

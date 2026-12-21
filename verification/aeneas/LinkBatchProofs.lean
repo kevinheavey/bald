@@ -2,6 +2,7 @@ import LinkComdatWriters
 import LinkSlotSingle
 import LinkKeyRows
 import LinkKeyRange
+import LinkKeyBases
 import LinkStorageBlock
 import Lean
 
@@ -28,6 +29,8 @@ run_cmd do
       ``LinkReference.Keys.packed_word, ``LinkReference.Keys.population, ``LinkReference.Keys.prior_eq,
       ``LinkReference.Keys.numbered, ``LinkReference.Keys.built, ``LinkReference.Keys.resident,
       ``LinkReference.Keys.vacant, ``LinkReference.Keys.from_cells, ``LinkReference.Keys.indexed,
+      ``KeyPrefix.global_bases, ``LinkReference.Keys.separate,
+      ``LinkReference.Keys.bases_ok, ``LinkReference.Keys.bases_overflow,
       ``ComdatMask.mark_members, ``LinkReference.Comdat.marked, ``LinkReference.Comdat.advance,
       ``LinkReference.Comdat.success, ``LinkReference.Comdat.failure, ``LinkReference.Comdat.valid,
       ``LinkReference.Comdat.added, ``LinkReference.Comdat.collected, ``LinkReference.Comdat.surviving_ok,

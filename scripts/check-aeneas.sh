@@ -424,6 +424,9 @@ key_numbers() {
     frontend --start-from crate::number_keys --start-from crate::rebase_keys \
         --dest-file "$PWD/key_bitmap.llbc" -- --locked -p bald-resolve-names --lib --no-default-features
     extract key_bitmap -impl-namespace -checks -namespace KeyBitmap
+    frontend --start-from crate::global_bases --dest-file "$PWD/key_prefix.llbc" \
+        -- --locked -p bald-resolve-shards --lib --no-default-features
+    extract key_prefix -impl-namespace -checks -namespace KeyPrefix
 }
 
 comdat_mask() {
@@ -564,6 +567,7 @@ target_check() (
         LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotSingle LinkSlotInput
         MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyRows
         KeyBitmap LinkKeyByte LinkKeyWord LinkKeyCount LinkKeyNumbering LinkKeyTable LinkKeyRange
+        KeyPrefix LinkKeyPrefix LinkKeyBases
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
