@@ -27,6 +27,7 @@ from link_reference_rust_archive import check_rust_archive
 from link_reference_lazy import check_lazy
 from link_reference_excluded import check_excluded
 from link_reference_groups import check_groups
+from link_reference_mixed import check_mixed
 from link_reference_properties import check_properties
 from link_reference_empty_symbols import check_empty_symbols
 from link_reference_common_types import check_common_types
@@ -1783,14 +1784,14 @@ def check(ref, producers):
         ([start, "--whole-archive", "bad.a"], "archive index mismatch"),
         ([start, "--whole-archive", "single.a", strong], "duplicate definition"),
         ([start, "lib.a", "--whole-archive", "single.a"], "duplicate definition"),
-        ([start, "--whole-archive", "--start-group", "lib.a", "--end-group"], "usage"),
+        ([start, "--whole-archive", "--start-group", "bad.a", "--end-group"], "archive index mismatch"),
         ([start, "lib.a", strong], "duplicate definition"),
         ([start, *left, *right], "unresolved symbol"),
         ([start, *left, "right.a"], "unresolved symbol"),
         (["--archive-mode=gnu", start, *pair], "unresolved symbol"),
         (["single.a", start], "unresolved symbol"),
         ([start, strong, "bad.a", spare], "archive index mismatch"),
-        ([start, "--start-group", strong, "--end-group"], "expected archives inside"),
+        ([start, "--start-group", strong, "bad.a", "--end-group"], "archive index mismatch"),
         ([start, "--start-group", *left, "--end-group"], "usage"),
         ([start, "--start-group", "lib.a"], "usage"),
         ([start, "--start-group", "--end-group"], "usage"),
@@ -1838,6 +1839,7 @@ def main():
             check_lazy(ref, producers)
             check_excluded(ref, producers)
             check_groups(ref, producers)
+            check_mixed(ref, producers)
             check_properties(ref, producers)
             check_empty_symbols(ref, producers)
             check_common_types(ref, producers, bald)

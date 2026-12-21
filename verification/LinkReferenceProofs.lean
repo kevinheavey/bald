@@ -328,6 +328,7 @@ run_cmd do
       ``Mapping.physical, ``Tls.Audit.physical,
       ``Packing.ScriptOrphans.remaining, ``Packing.ScriptOrphans.common,
       ``LinkScriptCommon.largest, ``LinkScriptCommon.from_file,
+      ``Sequence.Mixed.search_trace, ``Sequence.Mixed.finish_exact, ``Sequence.mixed_exact,
       ``ScriptOrigins.pick_exact, ``Sequence.once, ``selected_member_slot, ``inspected_inputs, ``Sequence.advance_exact, ``Sequence.advance_success, ``Sequence.occurrence, ``Sequence.lower_exact,
       ``Whole.physical, ``Whole.expand_iff, ``Whole.interval, ``Whole.prepared_slot,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,

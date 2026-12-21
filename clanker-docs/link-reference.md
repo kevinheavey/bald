@@ -34,9 +34,10 @@ For a direct link, supply a new output filename. Options may appear
 among the input files. Use `--` to end option processing. You may mix
 objects, regular and thin GNU archives, [BSD archives](#bsd-archives) and explicit groups. By default a consecutive
 run of lazy archives forms one search group. Use `--start-group` and
-`--end-group` to set boundaries explicitly. A group can rescan earlier
-members to satisfy dependencies introduced by later members of that
-group. The search closes before the next object or group. Repeat an
+`--end-group` to set boundaries explicitly. [A mixed group](#mixed-archive-groups)
+can contain ordinary objects, whole archives and lazy libraries. It can
+rescan an earlier archive when a later input introduces a dependency.
+The search closes at the end of the group. Repeat an
 archive to search it again for newly required names. This differs from
 linkers that keep lazy definitions for later backward references.
 
@@ -56,7 +57,7 @@ linkers that keep lazy definitions for later backward references.
   prefix. Duplicate strong definitions fail.
 * `--whole-archive` loads every member of subsequent archives at
   that point in the object list. `--no-whole-archive` restores lazy
-  extraction. Turn off whole-archive mode before `--start-group`.
+  extraction. Both switches keep their effect across group boundaries.
   Regular objects are unaffected by these switches. Section GC still applies.
 * `--fortran-common` lets later archive members override COMMON with
   strong definitions. `--archive-mode=gnu` considers earlier archive
@@ -143,6 +144,32 @@ It checks the file mapping, alignment, permissions and actual bytes.
 The stripped audit still needs a reachable address.
 [Tests](../verification/link_reference_anonymous.py) cover stripped
 objects, GNU archives and thin archives.
+
+## Mixed archive groups
+
+A regular input in a group can introduce new references and supply
+definitions. Each member under `--whole-archive` acts as a regular input.
+A lazy library retains its unused members until the group closes.
+
+```sh
+"$ref" -o app --start-group first.a caller.o second.a --end-group
+```
+
+Suppose `caller.o` calls `answer`, and both libraries define it.
+The default demand order can extract it from `first.a` when the object
+arrives. With `--archive-mode=gnu`, the initial scan reaches `second.a`
+before rescanning `first.a`. [The reader](../verification/LinkReferenceMixedGroup.lean)
+keeps the original file slots through these searches, including for
+COMMON upgrades. File and archive-member patterns in a script still
+select the original inputs.
+
+[The proofs](../verification/LinkReferenceMixedProofs.lean) show that
+mandatory inputs stay in order and that the live rows and unused archive
+rows together contain each original occurrence exactly once. At closure
+no remaining member can satisfy a pending demand under the chosen rules.
+[The fixtures](../verification/link_reference_mixed.py) exercise both
+search orders, thin libraries, index-free whole archives, script
+`GROUP` directives, duplicate definitions and stripped image audits.
 
 ## Lazy archive payloads
 
@@ -836,8 +863,8 @@ expands `INCLUDE` at its position in the script. It checks the current
 directory, then the explicit search directories and finally the including
 file's directory. A cyclic include, or nesting beyond 64 files, fails.
 `SEARCH_DIR` adds a search directory. `INPUT` adds files at the script's
-position among the command-line inputs. `GROUP` gives a list of archives
-a joint search, and one `STARTUP` file can go first. Target declarations
+position among the command-line inputs. `GROUP` gives archives and
+regular objects a joint search. One `STARTUP` file can go first. Target declarations
 `OUTPUT_ARCH`, `OUTPUT_FORMAT` and `TARGET` must agree with the actual
 machine. The reader accepts the little-endian ELF64 targets supported
 by the linker.
@@ -3110,8 +3137,8 @@ locate each mandatory member between its neighbors, follow physical
 headers through the end of the file, and identify the precise regular
 object slot and declarations assigned to that input. By default
 a COMMON declaration supplies a name and does not request an archive
-upgrade. Explicit groups contain only lazy archives. Nested groups,
-regular objects and options within a group are unsupported.
+upgrade. Explicit groups must be nonempty. Nested groups and script
+options inside a command-line group remain unsupported.
 
 The proofs use the little-endian integer reader, ABI relocation
 codes and decoding of GNU archive filenames. For large section tables

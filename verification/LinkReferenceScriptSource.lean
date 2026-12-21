@@ -10,7 +10,7 @@ open Relr.Dynamic LinkObjects
 
 inductive Argument where
   | file (path : String) (whole : Bool)
-  | group (archives : List String)
+  | group (files : List (String × Bool))
   deriving Repr
 
 inductive Item where
@@ -67,7 +67,9 @@ def State.add (s : State) (a : Argument) (fromScript : Bool) : IO State := do
     | .file name whole => do
       pure (Argument.file (← inputPath s.dirs name fromScript) whole)
     | .group names => do
-      pure (.group (← names.mapM (inputPath s.dirs · fromScript)))
+      let paths ← names.mapM fun (name,whole) => do
+        return (← inputPath s.dirs name fromScript,whole)
+      pure (.group paths)
   return {s with inputs := s.inputs.push input}
 
 def directive (t : String) := ["SEARCH_DIR","INPUT","GROUP","STARTUP","OUTPUT_FORMAT",
@@ -83,7 +85,7 @@ def applyDirective (s : State) (whole : Bool) (t : String) (args : Script.Words)
   | "INPUT",_ => names.foldlM (fun acc path => acc.add (.file path whole) true) s
   | "GROUP",_ =>
     if whole then return ← names.foldlM (fun acc path => acc.add (.file path true) true) s
-    s.add (.group names) true
+    s.add (.group (names.map (·,false))) true
   | "STARTUP",[name] =>
     if s.startup.isSome then throw (IO.userError "duplicate STARTUP")
     return {s with startup := some (← inputPath s.dirs name true)}
