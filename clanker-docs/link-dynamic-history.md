@@ -52,6 +52,8 @@ The caller chooses the additional observation to establish.
 | `exit-N` | A directly calling PIE also has a nonempty matching execution trace ending in status N. |
 | `relay` | Follow [intermediate calls](../verification/LinkHistoryRelayPath.lean) at every supported operand. Check the sequence of wrappers and the entire leaf function body. |
 | `nested-N` | A PIE executes at least one intermediate call. Both executions use the same sequence of routes and finish with status N. |
+| `scalars` | Compare all loaded bytes of a nonempty exported data contribution after any sequence of lazy calls. |
+| `read-N` | Follow imported calls, tail jumps, scalar reads and full integer returns through either dependency graph to status N. |
 | `pointers` | [Pointer fields](../verification/LinkReferenceDynamicComparePointersProofs.lean) agree on local targets and symbolic lookups. Non-pointer bytes agree after any prior lazy calls. |
 | `scope` | No extra observation. For example, link a DSO before supplying the executable that may interpose its definitions. |
 
@@ -71,6 +73,18 @@ jumps and single calls surrounded by an eight-byte stack adjustment and
 a return. These wrappers pass the integer arguments and result through.
 The checker bounds the search to 64 functions per route. Neither model
 covers arbitrary machine code, constructors or the host loader implementation.
+
+[fast_read](../verification/LinkHistoryDynamicExit.lean) applies the
+[call-chain interpreter](../verification/LinkReferenceDynamicChainProofs.lean)
+to a fast publication. Each trace must contain an actual call and data
+read. The traces agree on the provider, field offset, width and value
+of every load. [The proof](../verification/LinkHistoryRead.lean)
+follows each event from the entry point using the loaded instructions
+after arbitrary lazy calls. [The history](../verification/link_read_project.py)
+changes an array behind two DSOs and checks the status of the unchanged
+PIE. Controls redirect a read to another field of equal value, redirect
+it past the end of the object and change the high byte while preserving
+the low eight exit bits.
 
 ## TLS across edits
 

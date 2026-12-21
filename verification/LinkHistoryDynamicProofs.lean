@@ -15,6 +15,7 @@ namespace LinkHistoryDynamic
 
 run_cmd do
   for name in [``Agreement.bindings,``Agreement.advertised,``Agreement.functions,``Agreement.exits,
+      ``Agreement.scalars,``Agreement.reading,``Read.Observation.each,``fast_read,
       ``Agreement.nested,``Relay.Routes.atOperand,``Relay.Path.reaches,``Relay.Path.wrappers,``Relay.Agreement.samePath,
       ``Agreement.pointers,``LinkReference.Dynamic.Compare.Pointers.samePointers,
       ``Publication.dispatch,``Publication.repaired,``Publication.both,``providers,

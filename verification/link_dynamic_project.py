@@ -302,6 +302,11 @@ def main():
         project = Project(root, args.linker.resolve(strict=True), probe(root),
                           args.reference.resolve(strict=True))
         history(project, args.replay.resolve(strict=True))
+        import link_read_project
+        values = root / "scalars"
+        values.mkdir()
+        reader = Project(values, project.bald, project.observer, project.ref)
+        link_read_project.history(reader, args.replay.resolve(strict=True), replay, check_repaired)
         if args.tls_replay:
             import link_tls_project
             tls = root / "tls"

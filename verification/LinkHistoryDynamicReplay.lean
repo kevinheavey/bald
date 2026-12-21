@@ -20,6 +20,7 @@ def main : IO Unit := do
       | "consumer" => pure Role.consumer
       | "provider" => pure Role.provider
       | "relay" => pure Role.relay
+      | "scalars" => pure Role.scalars
       | "pointers" => pure Role.pointers
       | "scope" => pure Role.scope
       | _ => do
@@ -29,6 +30,7 @@ def main : IO Unit := do
         match label with
         | "exit" => pure (.entry n)
         | "nested" => pure (.nested n)
+        | "read" => pure (.reading n)
         | _ => throw (IO.userError "unknown dynamic role")
     let some runtime := keys.mapM String.toNat? | throw (IO.userError "invalid runtime key")
     let dir := FilePath.mk root

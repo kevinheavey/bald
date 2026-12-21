@@ -78,4 +78,17 @@ theorem fast_nested (ok : recorded orig (pre ++ r :: post) = .ok final)
   obtain ⟨c⟩ := fast_publication ok published role fast
   exact ⟨c,c.pub.agree.nested⟩
 
+/-- Even on a null hit, both executions read the same entire scalar
+from the same definition at the same byte offset in the current DSOs. -/
+theorem fast_read (ok : recorded orig (pre ++ r :: post) = .ok final)
+    (published : r.outcome = .published p file) (role : r.role = .reading status)
+    (fast : Fast r) :
+    ∃ (c : FastPublication orig pre r (.reading status) p file) (trace : List Chain.Event),
+      (∃ ref provider off width value, Chain.Event.load ref provider off width value ∈ trace) ∧
+      trace.any Chain.Event.called ∧ Chain.Exits c.pub.agree.left trace status ∧
+      Chain.Exits c.pub.agree.right trace status ∧
+      ∀ e ∈ trace, Read.Seen c.pub.agree.left e ∧ Read.Seen c.pub.agree.right e := by
+  obtain ⟨c⟩ := fast_publication ok published role fast
+  exact ⟨c,c.pub.agree.reading⟩
+
 end LinkHistoryDynamic
