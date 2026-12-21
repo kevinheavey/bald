@@ -531,3 +531,24 @@ fn shared_library_imports_its_weak_globals_tags_and_tables() {
         }
     }
 }
+
+/// LLVM leaves the TLS flag off an alias of a thread-local variable. As in
+/// wasm-ld, the alias is thread-local because its segment is: other objects
+/// may use it as such, and it is exported as an offset from `__tls_base`.
+#[test]
+fn aliases_of_thread_local_variables_are_thread_local() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    let threads = ["-matomics", "-mbulk-memory"];
+    let definition = "_Thread_local int pad = 9;\n_Thread_local int x = 5;\n\
+                      extern _Thread_local int y __attribute__((alias(\"x\")));\n";
+    let user = "extern _Thread_local int y;\nint get(void) { return y; }\nint *address(void) { return &y; }\n";
+    let definition = compile(dir, "definition", definition, &threads);
+    let user = compile(dir, "user", user, &threads);
+    for memory in [&["--shared-memory", "--max-memory=1310720"][..], &["--no-check-features"]] {
+        for inputs in [[definition.clone(), user.clone()], [user.clone(), definition.clone()]] {
+            let (reference, bald) = link_both(dir, &[memory, &["--no-entry", "--export-all"]].concat(), &inputs);
+            assert!(bald == reference, "{memory:?} {inputs:?}");
+        }
+    }
+}

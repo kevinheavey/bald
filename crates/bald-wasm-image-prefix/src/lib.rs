@@ -103,8 +103,10 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
             p.push(5);
             blob(&mut p, &info);
         }
-        let mut tls_exports: Vec<_> =
-            exports.iter().filter(|(_, r)| objects[r.0].symbols[r.1].flags & 0x100 != 0).collect();
+        // LLVM's assembler marks other kinds of symbol TLS too; as in
+        // wasm-ld, only exported data is listed.
+        let tls = |s: &bald_wasm_object::object::Symbol| s.kind == 1 && s.flags & 0x100 != 0;
+        let mut tls_exports: Vec<_> = exports.iter().filter(|(_, r)| tls(&objects[r.0].symbols[r.1])).collect();
         if !tls_exports.is_empty() {
             // As in wasm-ld: in export order, with the symbol's own flags.
             if tls_exports.len() > 1 {
