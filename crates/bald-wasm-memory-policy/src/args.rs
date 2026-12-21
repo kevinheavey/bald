@@ -52,26 +52,33 @@ impl<'a> Requests<'a> {
         self.fixed = true;
     }
 
+    fn get(&self, kind: Operand) -> Option<&'a str> {
+        self.operands[kind as usize]
+    }
+
+    fn number(&self, operand: Operand, default: u64, invalid_numbers: &mut [bool; 4]) -> u64 {
+        let i = operand as usize;
+        let Some(text) = self.get(operand) else {
+            return default;
+        };
+        // LLVM parses signed decimal without a leading plus, then converts to u64.
+        if !text.starts_with('+')
+            && let Ok(n) = text.parse::<i64>()
+        {
+            return n as u64;
+        }
+        // getInteger reports the error and returns zero. A malformed page
+        // size therefore also fails the subsequent range check.
+        invalid_numbers[i] = true;
+        0
+    }
+
     pub fn resolve(&self) -> Result<MemoryConfig, Errors<'_, 'a>> {
         let mut invalid_numbers = [false; 4];
-        let mut number = |operand: Operand, default| {
-            let i = operand as usize;
-            let Some(text) = self.operands[i] else { return default };
-            // LLVM parses signed decimal without a leading plus, then converts to u64.
-            if !text.starts_with('+')
-                && let Ok(n) = text.parse::<i64>()
-            {
-                return n as u64;
-            }
-            // getInteger reports the error and returns zero. A malformed page
-            // size therefore also fails the subsequent range check.
-            invalid_numbers[i] = true;
-            0
-        };
-        let heap = number(Operand::InitialHeap, 0);
-        let initial = NonZeroU64::new(number(Operand::InitialMemory, 0));
-        let max = NonZeroU64::new(number(Operand::MaxMemory, 0));
-        let page = match number(Operand::PageSize, 65536) {
+        let heap = self.number(Operand::InitialHeap, 0, &mut invalid_numbers);
+        let initial = NonZeroU64::new(self.number(Operand::InitialMemory, 0, &mut invalid_numbers));
+        let max = NonZeroU64::new(self.number(Operand::MaxMemory, 0, &mut invalid_numbers));
+        let page = match self.number(Operand::PageSize, 65536, &mut invalid_numbers) {
             1 => Some(PageSize::Byte),
             65536 => Some(PageSize::Standard),
             _ => None,
@@ -106,17 +113,28 @@ pub struct Errors<'r, 'a> {
 }
 
 impl<'a> Errors<'_, 'a> {
+    fn error(&self, kind: Operand) -> Option<Error<'a>> {
+        if self.invalid_numbers[kind as usize]
+            && let Some(text) = self.requests.get(kind)
+        {
+            return Some(Error::Number(kind, text));
+        }
+        None
+    }
+
     pub fn diagnostics(self) -> impl Iterator<Item = Error<'a>> {
-        [Operand::InitialHeap, Operand::InitialMemory, Operand::MaxMemory, Operand::PageSize]
-            .into_iter()
-            .filter_map(move |kind| {
-                let i = kind as usize;
-                self.requests.operands[i].filter(|_| self.invalid_numbers[i]).map(|text| Error::Number(kind, text))
-            })
-            .chain(self.invalid_page.then_some(Error::PageSize))
-            .chain(self.conflicting_maximum.then_some(Error::ConflictingMaximum))
+        [
+            self.error(Operand::InitialHeap),
+            self.error(Operand::InitialMemory),
+            self.error(Operand::MaxMemory),
+            self.error(Operand::PageSize),
+            self.invalid_page.then_some(Error::PageSize),
+            self.conflicting_maximum.then_some(Error::ConflictingMaximum),
+        ]
+        .into_iter()
+        .flatten()
     }
 }
 
-#[cfg(kani)]
-mod proofs;
+#[cfg(test)]
+mod tests;

@@ -1,21 +1,21 @@
 use super::{Operand, Requests};
 
-// Verify the transition independently of numeric conversion. A request can
-// distinguish the four prior strings, a missing operand, and the new string.
-#[kani::proof]
-#[kani::unwind(6)]
+// Lean checks spelling equality. Also verify that a replacement keeps
+// the exact input borrow, even when every token has the same contents.
+#[test]
 fn memory_operand_transition() {
-    let present: [bool; 4] = kani::any();
-    let old = [
-        present[0].then_some("heap"),
-        present[1].then_some("initial"),
-        present[2].then_some("maximum"),
-        present[3].then_some("page"),
-    ];
-    let fixed = kani::any();
+    for mask in 0_u8..32 {
+        for event in 0..5 {
+            check_transition(std::array::from_fn(|i| mask & (1 << i) != 0), mask & 16 != 0, event);
+        }
+    }
+}
+
+fn check_transition(present: [bool; 4], fixed: bool, event: u8) {
+    let texts: [String; 5] = std::array::from_fn(|_| "x".to_owned());
+    let old = std::array::from_fn(|i| present[i].then_some(texts[i].as_str()));
     let mut requests = Requests { operands: old, fixed };
-    let event: u8 = kani::any_where(|n| *n < 5);
-    let value = "next";
+    let value = texts[4].as_str();
     match event {
         0 => requests.set(Operand::InitialHeap, value),
         1 => requests.set(Operand::InitialMemory, value),

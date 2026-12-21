@@ -139,6 +139,9 @@ class Mutations(unittest.TestCase):
         self.assertEqual(names, [
             "LimitCursor", "LimitRequest", "LimitCeiling", "LimitLower", "LimitZero",
             "LimitPic", "LimitPages", "LimitLast", "LimitList", "LimitFormat",
+            "ArgSet", "ArgFixed", "ArgPlus", "ArgSigned", "ArgBad",
+            "ArgPage", "ArgZero", "ArgConflict", "ArgOrder", "ArgSecondary",
+            "ArgEcho",
         ])
         self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
         clean = project["project"]()

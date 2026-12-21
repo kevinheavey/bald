@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Recheck WebAssembly memory limits and diagnostics with production arithmetic in
+# Recheck WebAssembly memory arguments, limits and diagnostics with production arithmetic in
 # both overflow modes. All writes, including mutations, stay in a temp dir.
 set -euo pipefail
 if (( $# != 1 )); then
@@ -33,8 +33,15 @@ catalog="$root/scripts/wasm-limits-aeneas-mutations.tsv"
 python3 "$project" --check
 
 translate() {
+    local roots=()
+    if [[ ${1:-} != Arg* ]]; then
+        roots+=(--start-from crate::evaluate --start-from crate::observe)
+    fi
+    if [[ ${1:-} != Limit* ]]; then
+        roots+=(--start-from crate::fresh --start-from crate::event --start-from crate::query)
+    fi
     "$fork/charon/bin/charon" rustc --preset=aeneas --sysroot default --no-doc-comments \
-        --no-code-duplication --start-from crate::evaluate --start-from crate::observe \
+        --no-code-duplication "${roots[@]}" \
         --dest-file "$PWD/limits.llbc" -- --crate-name limits --crate-type lib \
         --edition 2024 -C overflow-checks="$mode" -A dead_code limits.rs
     "$fork/bin/aeneas" -backend lean -sequential -filter-trait-methods -checks \
@@ -74,6 +81,10 @@ sizes=(LimitReport OverflowMode LimitPages)
 requests=("${sizes[@]}" LimitHeap LimitInitial)
 fields=("${requests[@]}" LimitGrowth LimitFormat LimitPlan LimitFirst)
 baseline=("${fields[@]}" LimitPublic LimitRules LimitEncoding LimitLayout LimitRound LimitValid LimitFits LimitAccess)
+words=(OperandSlots CliText OperandDecimal)
+numbers=("${words[@]}" OperandNumber OperandDecision)
+messages=("${numbers[@]}" OperandResolve OperandMessages)
+baseline+=("${messages[@]}" OperandHistory OperandChoice OperandReports OperandDelivery OperandLayout)
 
 # Check the changed output, and require failure inside the advertised
 # proof after all of its dependencies have been rebuilt successfully.
@@ -83,8 +94,12 @@ check_fault() (
     cd "$id"
     export LEAN_PATH="$PWD:$libs"
     python3 "$project" --case "$id"
-    translate
-    cp "$src/LimitCases.lean" Counterexample.lean
+    translate "$id"
+    if [[ $id = Arg* ]]; then
+        cp "$src/OperandCases.lean" Counterexample.lean
+    else
+        cp "$src/LimitCases.lean" Counterexample.lean
+    fi
     echo "#guard $id == $wrong && $id != $clean" >> Counterexample.lean
     "$lean" -DwarningAsError=true Counterexample.lean
     case "$id" in
@@ -94,6 +109,12 @@ check_fault() (
         LimitPages) proofs LimitReport OverflowMode; proof=LimitPages; target=new ;;
         LimitLast|LimitFormat) proofs "${sizes[@]}"; proof=LimitFormat; target=formatCheck ;;
         LimitList) proofs "${fields[@]}"; proof=LimitPublic; target=diagnostics ;;
+        ArgSet) proof=OperandSlots; target=set ;;
+        ArgFixed) proof=OperandSlots; target=lock ;;
+        ArgPlus|ArgSigned|ArgBad) proofs "${words[@]}"; proof=OperandNumber; target=number ;;
+        ArgPage|ArgZero|ArgConflict) proofs "${numbers[@]}"; proof=OperandResolve; target=resolve ;;
+        ArgOrder|ArgSecondary) proofs "${messages[@]}"; proof=OperandReports; target=slots_eq ;;
+        ArgEcho) proofs "${messages[@]}"; proof=OperandReports; target=emit ;;
         *) echo "Unexpected WebAssembly limit case $id" >&2; exit 1 ;;
     esac
     cp "$src/$proof.lean" .
@@ -108,7 +129,7 @@ check_fault() (
 )
 
 check_mode() (
-    local mode=$1 id file before after clean wrong theorem
+    local mode=$1 id file before after clean wrong theorem group
     mkdir "$mode"
     cd "$mode"
     export LEAN_PATH="$PWD:$libs"
@@ -129,11 +150,27 @@ check_mode() (
             exit 1
         }
     done
-    cp "$src/LimitCases.lean" .
-    "$lean" -DwarningAsError=true -o LimitCases.olean LimitCases.lean
-    cp "$src/LimitExamples.lean" Baseline.lean
-    awk -F '\t' 'NR > 1 { print "#guard " $1 " == " $5 }' "$catalog" >> Baseline.lean
-    "$lean" -DwarningAsError=true Baseline.lean
+    for theorem in choose inputs plus grammar exactSigned byteCount nonzero \
+        marked pages deliver fromEdits fresh_eq history layoutAfterEdits \
+        numericError conflict atMostFive clean number untouched record \
+        emit slots_eq maximum_eq resolve Fields.shape Fields.index_val Fields.get \
+        Fields.update stored set lock
+    do
+        grep -F "'Wasm.Operands.$theorem' depends on axioms: " audit.log |
+            grep -Eq 'depends on axioms: \[propext(, (Classical[.]choice, )?Quot[.]sound)?\]$' || {
+            echo "Missing or unexpected axiom report for $theorem ($mode)" >&2
+            exit 1
+        }
+    done
+    for group in Limit Operand; do
+        cp "$src/${group}Cases.lean" .
+        "$lean" -DwarningAsError=true -o "${group}Cases.olean" "${group}Cases.lean"
+        cp "$src/${group}Examples.lean" Baseline.lean
+        awk -F '\t' -v group="$group" '
+            ($1 ~ /^Arg/) == (group == "Operand") && NR > 1 { print "#guard " $1 " == " $5 }
+        ' "$catalog" >> Baseline.lean
+        "$lean" -DwarningAsError=true Baseline.lean
+    done
     while IFS=$'\t' read -r id file before after clean wrong; do
         check_fault "$id" "$clean" "$wrong"
     done < <(tail -n +2 "$catalog")
