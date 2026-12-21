@@ -2103,9 +2103,12 @@ placements from the entry and relocation graph alone.
 
    Rust's [occurrence constructors](../verification/aeneas/LinkOccIdentity.lean)
    keep the key flag separate from a 31-bit length. All ones in the
-   length field select a wrapped name. The translated debug assertion
-   rejects an original length at or above that sentinel. A normal
-   read before numbering returns the original length and confirmation
+   length field select a wrapped name. Before scattering, the
+   [translated length check](../verification/aeneas/LinkOccCheck.lean)
+   rejects any original name at or above that sentinel. A short
+   string table needs no scan because each name ends before its NUL.
+   Larger tables remain valid when their individual names fit. A read
+   before numbering returns the original length and confirmation
    hash. [Local numbering](../verification/aeneas/LinkOccStore.lean)
    puts the ID in the high half of the word, clearing the low half
    for an original name and preserving a wrapped name's side index.

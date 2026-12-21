@@ -1,5 +1,5 @@
 //! Phase-1 global-symbol occurrences: what resolution walks per shard.
-use bald_input_types::{FileRef, NAME_SHARDS};
+use bald_input_types::{FileRef, GsymMeta, NAME_SHARDS};
 use bald_parallel_write::prefetch_read;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -25,7 +25,7 @@ pub struct Occ {
 pub const KEYED: u32 = 1 << 31;
 
 /// The name's length in the low 31 bits, `WRAPPED` there for a --wrap
-/// side-table name (input parsing rejects string tables that large), and
+/// side-table name (checked before the parallel scatter), and
 /// in the top bit whether the name has an archive-name table key (phase 1
 /// writes the key to the occurrence's global slot). Keeping the encoding
 /// private keeps it from escaping as a section or symbol index, and keeps
@@ -49,6 +49,23 @@ impl OccNameLength {
         let length = self.0 & !Self::KEYED;
         if length == Self::WRAPPED { None } else { Some(length as usize) }
     }
+}
+
+/// An original name ends before the NUL in its input string table.
+/// Only a large table can have a name that collides with the side-table
+/// marker. Check the actual metadata in that case, allowing large tables
+/// with short names.
+#[inline]
+pub fn original_lengths_fit(strtab_len: usize, globals: &[GsymMeta]) -> bool {
+    if strtab_len <= OccNameLength::WRAPPED as usize {
+        return true;
+    }
+    for row in globals {
+        if row.len >= OccNameLength::WRAPPED {
+            return false;
+        }
+    }
+    true
 }
 
 #[derive(Clone, Copy)]
@@ -223,7 +240,25 @@ impl<'a, 'link> Lookahead<'a, 'link> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Occ, OccName, OccNameLength};
+    use super::{GsymMeta, Occ, OccName, OccNameLength, original_lengths_fit};
+
+    #[test]
+    fn check_individual_lengths_only_when_a_name_could_reach_the_marker() {
+        let marker = OccNameLength::WRAPPED;
+        let row = |len| GsymMeta { len, flags: 0, h: 0, c: 0 };
+        let big = marker as usize + 2;
+        let short = [row(0), row(marker - 1), row(7)];
+        assert!(original_lengths_fit(marker as usize, &short));
+        assert!(original_lengths_fit(big, &short));
+        assert!(original_lengths_fit(usize::MAX, &[]));
+        for len in [marker, marker + 1, u32::MAX] {
+            for i in 0..short.len() {
+                let mut names = short;
+                names[i] = row(len);
+                assert!(!original_lengths_fit(usize::MAX, &names));
+            }
+        }
+    }
 
     #[test]
     fn numbering_preserves_the_key_and_side_index_at_the_encoding_limits() {

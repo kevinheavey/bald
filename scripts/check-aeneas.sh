@@ -409,7 +409,8 @@ slot_assignment() {
 }
 
 occurrence_data() {
-    frontend --start-from 'crate::_::keyed' --start-from 'crate::_::original' --start-from 'crate::_::name' \
+    frontend --start-from crate::original_lengths_fit --include bald_input_facts::member::GsymMeta \
+        --start-from 'crate::_::keyed' --start-from 'crate::_::original' --start-from 'crate::_::name' \
         --start-from 'crate::_::set_local' --start-from 'crate::_::local' --start-from 'crate::_::wrapped' \
         --dest-file "$PWD/occ_data.llbc" -- --locked -p bald-resolve-occ --lib --no-default-features
     mkdir -p OccData
@@ -591,7 +592,7 @@ target_check() (
         LinkKeyPlan LinkKeyHome LinkKeyCoverage LinkKeyRanges
         LinkKeyItems LinkKeyLive LinkKeyDirectory LinkKeyGathered LinkKeyRoute
         LinkKeyCensus LinkKeyLimit LinkKeyGuards
-        OccData/{TypesExternal,Types,FunsExternal,Funs} LinkOccLength LinkOccIdentity LinkOccWord LinkOccStore
+        OccData/{TypesExternal,Types,FunsExternal,Funs} LinkOccLength LinkOccCheck LinkOccIdentity LinkOccWord LinkOccStore
         LinkScatterRows LinkScatterOffsets LinkScatterCounts LinkScatterStore LinkScatterWalk LinkScatterRanges
         LinkScatterMask LinkScatterSkip
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource

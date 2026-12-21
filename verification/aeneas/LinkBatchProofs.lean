@@ -1,6 +1,7 @@
 import LinkComdatWriters
 import LinkSlotSingle
 import LinkKeyRows
+import LinkOccCheck
 import LinkOccStore
 import LinkScatterOffsets
 import LinkKeyAccept
@@ -49,6 +50,7 @@ run_cmd do
       ``LinkReference.Scatter.MaskOf.skip, ``labels_from_rows, ``extras_of_bucket,
       ``make_mask, ``file_extras, ``Masked.file, ``SortedFiles.masked, ``GatheredImage.masked,
       ``OccData.Occ.impl.original, ``OccData.Occ.impl.wrapped, ``OccData.Occ.impl.set_local, ``OccData.Occ.impl.local,
+      ``OccData.original_lengths_fit, ``LinkReference.Occurrence.checked, ``LinkReference.Occurrence.accepted,
       ``LinkReference.Occurrence.make, ``LinkReference.Occurrence.clear, ``LinkReference.Occurrence.tagged,
       ``LinkReference.Occurrence.original, ``LinkReference.Occurrence.reserved, ``LinkReference.Occurrence.side_table,
       ``LinkReference.Occurrence.parts, ``LinkReference.Occurrence.number, ``LinkReference.Occurrence.Stores.unique,
