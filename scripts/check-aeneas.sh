@@ -408,6 +408,17 @@ slot_assignment() {
     cp "$src"/GlobalSlot/{TypesExternal,FunsExternal}.lean GlobalSlot/
 }
 
+occurrence_data() {
+    frontend --start-from 'crate::_::keyed' --start-from 'crate::_::original' --start-from 'crate::_::name' \
+        --start-from 'crate::_::set_local' --start-from 'crate::_::local' --start-from 'crate::_::wrapped' \
+        --dest-file "$PWD/occ_data.llbc" -- --locked -p bald-resolve-occ --lib --no-default-features
+    mkdir -p OccData
+    OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+        -abort-on-error -split-files -impl-namespace -checks -namespace OccData -no-name-hints \
+        -max-heartbeats 12000000 -max-recdepth 16384 -dest OccData occ_data.llbc
+    cp "$src"/OccData/{TypesExternal,FunsExternal}.lean OccData/
+}
+
 key_numbers() {
     frontend --start-from crate::occurrence_key --start-from crate::shard_offsets \
         --start-from bald_resolve_shard_state::LOCAL_MASK --include bald_resolve_shard_state::LOCAL_MASK \
@@ -560,6 +571,7 @@ target_check() (
     common_selection
     comdat_mask
     key_numbers
+    occurrence_data
     local_assignment
     global_assignment
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
@@ -579,6 +591,7 @@ target_check() (
         LinkKeyPlan LinkKeyHome LinkKeyCoverage LinkKeyRanges
         LinkKeyItems LinkKeyLive LinkKeyDirectory LinkKeyGathered LinkKeyRoute
         LinkKeyCensus LinkKeyLimit LinkKeyGuards
+        OccData/{TypesExternal,Types,FunsExternal,Funs} LinkOccLength LinkOccIdentity LinkOccWord LinkOccStore
         LinkScatterRows LinkScatterOffsets LinkScatterCounts LinkScatterStore LinkScatterWalk LinkScatterRanges
         LinkScatterMask LinkScatterSkip
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource

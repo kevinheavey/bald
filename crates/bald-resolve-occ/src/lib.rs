@@ -223,7 +223,31 @@ impl<'a, 'link> Lookahead<'a, 'link> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Occ, OccName};
+    use super::{Occ, OccName, OccNameLength};
+
+    #[test]
+    fn numbering_preserves_the_key_and_side_index_at_the_encoding_limits() {
+        let longest = OccNameLength::WRAPPED - 1;
+        for keyed in [false, true] {
+            for id in [0, 1, (1 << 28) - 1, u32::MAX] {
+                let original = Occ::original(17, longest, u64::MAX, keyed);
+                assert!(
+                    matches!(original.name(), OccName::Original { len, confirm: u64::MAX } if len == longest as usize)
+                );
+                original.set_local(id);
+                assert_eq!(original.keyed(), keyed);
+                assert_eq!(original.local(), id);
+                assert_eq!(original.sym, 17);
+
+                let wrapped = Occ::wrapped(23, u32::MAX, keyed);
+                wrapped.set_local(id);
+                assert!(matches!(wrapped.name(), OccName::Wrapped { index } if index == u32::MAX as usize));
+                assert_eq!(wrapped.keyed(), keyed);
+                assert_eq!(wrapped.local(), id);
+                assert_eq!(wrapped.sym, 23);
+            }
+        }
+    }
 
     #[test]
     fn occurrence_name_state_round_trips_without_growing_the_record() {

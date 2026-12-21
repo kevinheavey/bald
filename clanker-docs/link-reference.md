@@ -2091,6 +2091,19 @@ placements from the entry and relocation graph alone.
    filled buffer must be returned together. The check reverses the
    branch successors and mutates operands to test its sensitivity.
 
+   Rust's [occurrence constructors](../verification/aeneas/LinkOccIdentity.lean)
+   keep the key flag separate from a 31-bit length. All ones in the
+   length field select a wrapped name. The translated debug assertion
+   rejects an original length at or above that sentinel. A normal
+   read before numbering returns the original length and confirmation
+   hash. [Local numbering](../verification/aeneas/LinkOccStore.lean)
+   puts the ID in the high half of the word, clearing the low half
+   for an original name and preserving a wrapped name's side index.
+   The [atomic adapter](../verification/aeneas/OccData/FunsExternal.lean)
+   exposes the store argument to an arbitrary observer. The proof
+   identifies it uniquely and checks the next read assuming that
+   the shard owns the write and the next phase sees the stored word.
+
    An [unkeyed mask](../verification/aeneas/LinkScatterMask.lean)
    starts at zero in each file. A zero key sets the bit for its shard.
    A nonzero key preserves every bit. [Testing a bit](../verification/aeneas/LinkScatterSkip.lean)
