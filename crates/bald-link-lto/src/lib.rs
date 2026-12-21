@@ -725,7 +725,11 @@ pub fn run<'link: 'options, 'options>(
     let native_preempted = (!options.symbols.extraction.ld_lld)
         .then(|| bald_link_lto_generated::preemption::native_names(&resolutions, &native));
     let mut generated_at = if options.symbols.extraction.ld_lld {
-        bald_link_lto_generated::index_order::lld_position(retained.positions(), &claimed)
+        bald_link_lto_generated::index_order::lld_position(
+            retained.positions(),
+            &claimed,
+            selection.as_ref().and_then(|s| s.index_order.as_deref()),
+        )
     } else {
         let at = bald_link_lto_generated::index_order::read_frontier(
             retained.units(),
