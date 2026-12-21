@@ -14,6 +14,7 @@ structure Fixup where
   addend : Int
   original : Nat
   width : Nat
+  relax : Bool := false
 
 def Fixup.destination (r : Fixup) (j : Job) : Int :=
   let winner := lookup j.source.input r.operand.key
@@ -31,6 +32,7 @@ structure Backend where
   machine : Nat
   flags : Nat := 0
   width : Nat → ResultOf Nat
+  relaxHint : Nat → Nat → Bool := fun _ _ => false
   relocate : Job → List Fixup → ResultOf Job
 
 private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInfo)
@@ -38,15 +40,31 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
   let tables := tablesFor f sec
   need (tables.all fun t => t.kind == 4 && t.stride == 24 && t.size % 24 == 0 &&
     t.link == f.table && (sec.kind != 8 || t.size == 0)) "expected RELA on file data"
-  let mut rows := []
-  for p in activeRows b sec (rowOffsets f sec) do
-    let off := number b p 8
-    let code := number b (p+8) 4
-    let width ← arch.width code
-    need (off + width ≤ sec.size) "out-of-section relocation"
-    let ref ← readMarker idx b f p
-    let a := LinkLayout.signed64 (number b (p+16) 8)
-    rows := Fixup.mk (idx*65536 + sec.index) off code ref a (number b (sec.start+off) width) width :: rows
+  let mut rows : List Fixup := []
+  for t in tables do
+    let mut hint := false
+    for n in [0:t.size/24] do
+      let p := t.start + n*24
+      if hint then
+        hint := false
+        continue
+      if skipRow b sec p then continue
+      let off := number b p 8
+      let code := number b (p+8) 4
+      let width ← arch.width code
+      need (off + width ≤ sec.size) "out-of-section relocation"
+      need (rows.all fun r => decide (off + width ≤ r.offset ∨ r.offset + r.width ≤ off))
+        "overlapping input relocations"
+      let ref ← readMarker idx b f p
+      let a := LinkLayout.signed64 (number b (p+16) 8)
+      -- A relaxation hint belongs only to the immediately preceding
+      -- relocation in the same table. Never consume a symbol-bearing row.
+      if n+1 < t.size/24 && arch.relaxHint code (number b (p+32) 4) then
+        need (number b (p+24) 8 == off && number b (p+36) 4 == 0 && number b (p+40) 8 == 0)
+          "invalid relaxation hint"
+        hint := true
+      let orig := number b (sec.start+off) width
+      rows := ⟨idx*65536 + sec.index,off,code,ref,a,orig,width,hint⟩ :: rows
   return rows.reverse
 
 private def readObject (arch : Backend) (idx : Nat) (b : ByteArray) :

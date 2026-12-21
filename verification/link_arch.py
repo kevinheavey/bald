@@ -9,7 +9,7 @@ import struct
 import subprocess
 import tempfile
 
-from link_reference_tools import at, require, run, symbols
+from link_reference_tools import at, require, run, symbol_table_header, symbols
 
 
 def assemble(clang, target, name, source, *flags):
@@ -22,9 +22,8 @@ def assemble(clang, target, name, source, *flags):
 def distant(obj, alignment):
     """Force a separate, distant RX load without creating a large input file."""
     data = bytearray(Path(obj).read_bytes())
-    shoff = struct.unpack_from("<Q", data, 40)[0]
-    count = struct.unpack_from("<H", data, 60)[0]
-    [text] = [p for p in range(shoff, shoff + 64 * count, 64)
+    _, rows = symbol_table_header(data)
+    [text] = [p for p in rows
               if struct.unpack_from("<Q", data, p + 8)[0] == 6 and
               struct.unpack_from("<Q", data, p + 32)[0]]
     struct.pack_into("<Q", data, text + 48, alignment)
@@ -71,8 +70,12 @@ def compare(args, qemu, name, inputs, expected):
             execute(qemu, name + suffix, expected)
 
 
+def word_at(image, offset):
+    return struct.unpack_from("<I", image, offset)[0]
+
+
 def word(image, pc):
-    return struct.unpack_from("<I", image, at(image, pc))[0]
+    return word_at(image, at(image, pc))
 
 
 def signed(x, bits):
@@ -168,6 +171,23 @@ _start:
     require(pc == 0x401000 and word(image, pc) == 0xb0000003 and
             word(image, pc + 4) == 0x91001064, "page carry")
 
+    # Force a backward page reference and a nonzero immediate in both lows.
+    Path("pages.ld").write_text("""
+SECTIONS {
+  . = 0x410040;
+  .rw : { *(.data*) }
+  . = 0x420000;
+  .code : { *(.text*) }
+}
+""")
+    args_ld = ["-T", "pages.ld", start, relay, answer, data]
+    image, sym = reference(ref, "pages", 183, args_ld)
+    pc = sym["answer"]
+    require(sym["value"] == 0x410040 and word(image, pc) == 0x90ffff83, "backward ADRP")
+    require(word(image, pc+4) == 0x91012064 and word(image, pc+12) == 0xb9404861, "scripted lows")
+    if qemu:
+        execute(qemu, "pages", 42)
+
     # Last forward word and first overflow, using an absolute target.
     limit, sym = reference(ref, "limit", 183, [start, "--defsym=relay=0x8400ffc"])
     require(word(limit, sym["_start"]) == 0x95ffffff, "branch upper bound")
@@ -179,7 +199,7 @@ _start:
 _start: bl relay
 .reloc _start, R_AARCH64_CALL26, relay
 """)
-    reject(ref, "unrepresentable", overlap, "--defsym=relay=0x402000")
+    reject(ref, "overlapping input relocations", overlap, "--defsym=relay=0x402000")
     weak = obj("weak", ".globl _start\n.weak absent\n_start: bl absent")
     reject(ref, "unresolved weak branch", weak)
     reject(ref, "unresolved", start)
@@ -195,18 +215,183 @@ _start: bl relay
     print("AArch64 instruction, GC, veneer and rejection checks passed", "with QEMU" if qemu else "(no QEMU)")
 
 
+def riscv(args):
+    ref = args.ref
+    qemu = shutil.which("qemu-riscv64")
+
+    def obj(name, source, *extra):
+        return assemble(args.clang, "riscv64", name, source, "-march=rv64i", "-mabi=lp64", *extra)
+
+    caller = """
+.globl _start, resumed
+.type _start,@function
+_start:
+    call first
+resumed:
+    call second
+    li a7, 93
+    ecall
+.size _start, .-_start
+.data
+.globl pointer
+pointer: .quad resumed
+"""
+    start = obj("rv-start", caller)
+    fixed = obj("rv-fixed", caller, "-mno-relax")
+    target = obj("rv-target", """
+.globl first, second
+first:
+    li a0,41
+    ret
+second:
+    addi a0,a0,1
+    ret
+""")
+    for name, inputs, short in [
+        ("relaxed", [start, target], True),
+        ("negative", [target, start], True),
+        ("fixed", [fixed, target], False),
+        ("distant", [start, distant(target, 1 << 21)], False),
+        ("mixed", [obj("mixed", caller.replace("resumed:", "resumed:\n.option norelax")), target], True),
+    ]:
+        image, sym = reference(ref, name, 243, inputs)
+        pc = sym["_start"]
+        for i, label in enumerate(["first", "second"]):
+            require(pc == sym[["_start", "resumed"][i]], "call position")
+            w = word(image, pc)
+            if short and not (name == "mixed" and i):
+                require(w & 0xfff == 0xef, "expected JAL ra")
+                imm = (w >> 31 << 20) | (w & 0xff000) | ((w >> 20 & 1) << 11) | ((w >> 21 & 1023) << 1)
+                dest = pc + signed(imm, 21)
+                step = 4
+            else:
+                lower = word(image, pc + 4)
+                require(w & 0xfff == 0x97 and lower & 0xfffff == 0x80e7, "expected AUIPC/JALR")
+                dest = pc + signed(w & 0xfffff000, 32) + signed(lower >> 20, 12)
+                step = 8
+            require(dest == sym[label], "RISC-V call target")
+            pc += step
+        sizes = [int(line.split()[2]) for line in run("readelf", "-Ws", name).splitlines()
+                 if line.endswith(" _start")]
+        require(sizes == [pc + 8 - sym["_start"]], "stale symbol size")
+        require(struct.unpack_from("<Q", image, at(image, sym["pointer"]))[0] == sym["resumed"],
+                "stale label address")
+        damage(ref, inputs, image, sym["_start"], sym["resumed"], sym["pointer"])
+        compare(args, qemu, name, inputs, 42)
+
+    # Restoring the first call moves the second beyond the negative JAL limit.
+    image, sym = reference(ref, "cascade", 243, [
+        start, "--defsym=first=0x600000", "--defsym=second=0x301004"])
+    pc = sym["_start"]
+    require(sym["resumed"] == pc + 8 and word(image, pc + 8) & 0xfff == 0x97,
+            "call range was not rechecked after restoration")
+
+    # No relaxation may discard a word carrying a label.
+    pinned = obj("pinned", """
+.globl _start, inside
+_start: call first
+.set inside, _start + 4
+li a7,93
+ecall
+""")
+    image, sym = reference(ref, "preserved", 243, [pinned, target])
+    require(sym["inside"] == sym["_start"] + 4 and word(image, sym["_start"]) & 0xfff == 0x97,
+            "relaxation dropped a symbol")
+
+    relay = obj("rv-tail", """
+.globl first
+first: tail final
+""")
+    end = obj("rv-end", """
+.globl final
+final: li a0,42
+ret
+""")
+    direct = obj("rv-jal", """
+.globl _start
+_start: jal ra, first
+li a7,93
+ecall
+""")
+    image, sym = reference(ref, "tail", 243, [direct, relay, end])
+    require(word(image, sym["first"]) & 0xfff == 0x6f, "tail call changed link register")
+    compare(args, qemu, "tail", [direct, relay, end], 42)
+    reject(ref, "distant JAL", direct, "--defsym=first=0x501000")
+
+    # The signed low half requires a carry into AUIPC.
+    single = obj("single", ".globl _start\n_start: call first", "-mno-relax")
+    image, sym = reference(ref, "carry", 243, [single, "--defsym=first=0x401800"])
+    pc = sym["_start"]
+    require(word(image, pc) == 0x1097 and word(image, pc+4) == 0x800080e7, "AUIPC carry")
+    reject(ref, "AUIPC out of range", single, "--defsym=first=0x80400800")
+    reject(ref, "invalid RV64I call", single, "--defsym=first=0x401002")
+    wrong = obj("bad-pair", """.globl _start
+_start: auipc ra,0
+        jalr ra,t1,0
+.reloc _start, R_RISCV_CALL_PLT, _start
+""")
+    reject(ref, "expected AUIPC/JALR", wrong)
+    malformed = bytearray(Path(start).read_bytes())
+    _, rows = symbol_table_header(malformed)
+    relas = [struct.unpack_from("<Q", malformed, p + 24)[0]
+             for p in rows if word_at(malformed, p + 4) == 4]
+    pos = next(p for p in relas if word_at(malformed, p + 8) in (18, 19))
+    require(word_at(malformed, pos + 32) == 51, "missing RELAX fixture")
+    malformed[pos + 24] ^= 4
+    Path("hint.o").write_bytes(malformed)
+    reject(ref, "invalid relaxation hint", "hint.o", target)
+    print("RV64I relaxation, symbol and rejection checks passed", "with QEMU" if qemu else "(no QEMU)")
+
+
+def freestanding(args):
+    # A compiler-generated, non-tail cross-object call saves and restores
+    # the return address, including after removing the second RV instruction.
+    for target, machine, flags, entry in [
+        ("aarch64", 183, [], "bl answer\nmov x8,#93\nsvc #0"),
+        ("riscv64", 243, ["-march=rv64i", "-mabi=lp64"], "call answer\nli a7,93\necall"),
+    ]:
+        name = "c-" + target
+        inputs = [assemble(args.clang, target, name, ".globl _start\n_start: " + entry, *flags)]
+        for func, source in [
+            ("answer", "extern int value(void); int answer(void) { return value() + 1; }"),
+            ("value", "int value(void) { return 41; }"),
+        ]:
+            path = name + "-" + func + ".o"
+            run(args.clang, "--target=" + target + "-linux-gnu", *flags, "-O2", "-ffreestanding",
+                "-fno-pic", "-fno-asynchronous-unwind-tables", "-fno-unwind-tables",
+                "-c", "-x", "c", "-o", path, "-", source=source)
+            inputs.append(path)
+        reference(args.ref, name, machine, inputs)
+        compare(args, shutil.which("qemu-" + target), name, inputs, 42)
+    print("Freestanding C cross-object calls passed")
+
+
+def cross_clang():
+    # Lean prepends a bundled Clang that may lack the RISC-V target.
+    for directory in os.get_exec_path():
+        clang = shutil.which("clang", path=directory)
+        if clang:
+            targets = run(clang, "--print-targets")
+            if "aarch64" in targets and "riscv64" in targets:
+                return clang
+    raise RuntimeError("set CLANG to a Clang with AArch64 and RISC-V support")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
     parser.add_argument("--bald", type=Path)
     parser.add_argument("--lld", default=shutil.which("ld.lld"))
-    parser.add_argument("--clang", default=os.getenv("CLANG") or shutil.which("clang-22") or "clang")
+    parser.add_argument("--clang", default=os.getenv("CLANG") or shutil.which("clang-22"))
     args = parser.parse_args()
+    args.clang = args.clang or cross_clang()
     args.ref = args.ref.resolve()
     if args.bald:
         args.bald = args.bald.resolve()
     with tempfile.TemporaryDirectory() as directory, chdir(directory):
         aarch64(args)
+        riscv(args)
+        freestanding(args)
 
 
 if __name__ == "__main__":

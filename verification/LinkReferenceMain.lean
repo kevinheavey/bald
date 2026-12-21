@@ -1,4 +1,5 @@
 import LinkReferenceAArch64
+import LinkReferenceRiscV
 import LinkReferenceRuntimeImage
 import LinkReferenceStripped
 import LinkReferenceSequence
@@ -162,12 +163,16 @@ private def readRequest (args : List String) : IO ((Request × Bool) ⊕ Runtime
   if a.files.isEmpty then throw (IO.userError usage)
   let inputs ← a.files.reverse.mapM readBundle
   if let .required [.object first] :: _ := inputs then
-    if first.size ≥ 20 && Relr.Elf.number first 18 2 == 183 then
+    let arch := if first.size < 20 then none else
+      match Relr.Elf.number first 18 2 with
+      | 183 => some AArch64.backend
+      | 243 => some RiscV.backend
+      | _ => none
+    if let some arch := arch then
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
       let objects ← inputs.mapM fun
         | .required [.object b] => pure b
         | _ => throw (IO.userError "expected regular objects")
-      let arch := AArch64.backend
       return .inr (Arch.image arch (← IO.ofExcept (Arch.prepare arch objects a.gc opt)))
   let groups := inputs.foldr (bundle (opt.archiveMode == .gnu)) []
   let runtime := a.runtime || inputs.any needsRuntime
