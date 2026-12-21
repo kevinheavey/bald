@@ -34,7 +34,7 @@ export LEAN_PATH="$out"
 dynamic_replays=()
 if [[ -n "${1:-}" ]]; then
     dynamic_replays=(
-        --exe LinkReferenceDynamicMain
+        --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
         --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
@@ -181,6 +181,7 @@ check_dynamic_images() {
     python3 verification/link_dynamic_code.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_scope.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_pointers.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_dynamic_publication.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_exit.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_relro.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_relr.py "$out/LinkReferenceDynamicMain" --bald "$linker"

@@ -150,6 +150,7 @@ import LinkReferenceDynamicHashProofs
 import LinkReferenceDynamicPathProofs
 import LinkReferenceDynamicCompareLocalProofs
 import LinkReferenceDynamicDataProofs
+import LinkReferenceDynamicPublicationProofs
 import LinkReferenceDynamicVersionProofs
 import LinkReferenceDynamicVersionScriptProofs
 import LinkReferenceDynamicLibcObjects
@@ -218,6 +219,8 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.Code.loadedBody, ``LinkReference.Dynamic.Compare.Scope.equivalent,
     ``LinkReference.Dynamic.Compare.sameBinding,
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,
+    ``LinkReference.Dynamic.Publication.predicted, ``LinkReference.Dynamic.Publication.loaded,
+    ``LinkReference.Dynamic.Publication.provenance, ``LinkReference.Dynamic.Publication.provider,
     ``LinkReference.Dynamic.Tls.linked, ``LinkReference.Dynamic.Tls.exported,
     ``LinkReference.Dynamic.Tls.template_bytes, ``LinkReference.Dynamic.Tls.initialized,
     ``LinkReference.Dynamic.Tls.zero, ``LinkReference.Dynamic.Tls.symbol,
