@@ -19,20 +19,28 @@ def piece (b : ByteArray) (strings : Section) (s : Section) : Except String Piec
   let data := if s.kind == 8 then [] else Relr.Store.read (bytes b) s.start s.size
   return ⟨label,s,a,data⟩
 
-def prepare (soname : Name) (b : ByteArray) (f : FileInfo) (now : Bool := false)
+/-- Keep the input ordinal in every section identity. The common
+packer aligns each fragment before defining the symbol offset. -/
+def prepare (soname : Name) (objects : List ByteArray) (now : Bool := false)
     (output : OutputOptions := {}) : Except String Job := do
   need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47) "invalid SONAME"
-  let md ← LinkObjects.metadata 0 b .runtime f
-  let sections := f.sections.toList
-  need (sections.all fun s => ![4,9,17].contains s.kind) "unsupported TLS relocation or group"
-  let parts ← (sections.filter fun s => s.size > 0 && s.flags &&& 2 != 0).mapM (piece b md.strings)
-  need (decide (parts.map Piece.label).Nodup) "duplicate TLS contribution"
-  let defs := f.symbols.toList.filter fun s => s.binding != 0
-  need (!defs.isEmpty && decide (defs.map Objects.Symbol.name).Nodup) "missing or duplicate TLS exports"
-  for s in defs do
-    need (s.info == 0x16 && parts.any (fun p => p.sec.index == s.sect && s.value < p.sec.size))
-      "expected strong TLS definition"
-  return {soname, pieces := parts, exports := defs.map (⟨·,none,false⟩), now, output}
+  let files ← objects.indexed.mapM fun (i,b) => Batch.read objects i b true
+  let parts := files.flatMap Batch.ObjectFile.parts
+  need (files.all fun f => f.info.sections.all fun s => ![4,9,17].contains s.kind)
+    "unsupported TLS relocation or group"
+  need (parts.all (fun p => LinkObjects.isTls p.flags) && files.all (·.frames.isEmpty))
+    "expected only TLS contributions"
+  let groups ← (parts.map Batch.family).eraseDups.mapM (Batch.packGroup files parts 0)
+  let defs ← files.indexed.mapM fun (i,f) => (Batch.globals f).mapM fun s => do
+    need (s.info == 0x16 && s.other == 0 && s.sect != 0 && !s.name.contains 64)
+      "expected strong unversioned TLS definition"
+    Batch.rebase groups i s
+  let exports := defs.flatten
+  need (!exports.isEmpty && decide (exports.map Objects.Symbol.name).Nodup)
+    "missing or duplicate TLS exports"
+  return {
+    soname, pieces := groups.map Batch.Group.piece,
+    exports := exports.map (⟨·,none,false⟩), now, output}
 
 def Published (j : Job) (m : Module) :=
   m.name = j.soname ∧ m.defs = (expected j).drop 1 ∧

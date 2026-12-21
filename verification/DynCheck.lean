@@ -131,6 +131,7 @@ import DynFlowInput
 import LinkReferenceDynamicAgreement
 import LinkReferenceDynamicPackProofs
 import LinkReferenceDynamicZeroProofs
+import LinkReferenceDynamicTlsPackProofs
 import LinkReferenceDynamicLocalProofs
 import LinkReferenceDynamicGotProofs
 import LinkReferenceDynamicFixedProofs
@@ -208,7 +209,8 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.sameBinding,
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,
     ``LinkReference.Dynamic.Tls.linked, ``LinkReference.Dynamic.Tls.exported,
-    ``LinkReference.Dynamic.Tls.template_bytes,
+    ``LinkReference.Dynamic.Tls.template_bytes, ``LinkReference.Dynamic.Tls.initialized,
+    ``LinkReference.Dynamic.Tls.zero, ``LinkReference.Dynamic.Tls.symbol,
     ``LinkReference.Dynamic.Libc.linked, ``LinkReference.Dynamic.Libc.startup,
     ``LinkReference.Dynamic.Libc.firstSlot, ``LinkReference.Dynamic.Libc.internal,
     ``LinkReference.Dynamic.Libc.planned, ``LinkReference.Dynamic.Libc.tlsHeader,

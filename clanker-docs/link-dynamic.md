@@ -216,7 +216,8 @@ combine [thread-local storage](link-tls.md#tls-across-translation-units)
 with those ordinary sections. Multiple [C++ objects](link-unwind.md#exceptions-across-translation-units)
 can share a personality routine and type references. [Rust programs](link-unwind.md#rust-panics-across-codegen-units)
 can also span multiple regular objects, with C frames between Rust
-cleanups. The dedicated shared TLS profile takes one regular object.
+cleanups. A [TLS provider](link-tls.md#dynamic-providers) can pack definitions
+from multiple regular objects.
 
 Ordinary .bss occupies the zero-filled end of the writable PT_LOAD.
 Its alignment padding and contents contribute to the memory size only.

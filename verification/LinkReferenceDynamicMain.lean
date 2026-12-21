@@ -179,9 +179,9 @@ def main (args : List String) : IO Unit := do
     | _ => throw (IO.userError usage)
   let tls := Tls.isProvider f
   let j ← IO.ofExcept (if tls then do
-      Relr.Elf.need (more.isEmpty && interp.isNone && version.isNone && runpath.isNone && others.isEmpty &&
+      Relr.Elf.need (interp.isNone && version.isNone && runpath.isNone && others.isEmpty &&
         extra.isEmpty) "expected unversioned leaf TLS module"
-      Tls.prepare (ascii name) obj f now output
+      Tls.prepare (ascii name) (obj::more) now output
     else prepareMany (ascii name) version interp (obj::more) others extra now runpath script binding output)
   IO.ofExcept (Selection.check files j.needed)
   match mode with

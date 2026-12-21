@@ -93,9 +93,11 @@ relocation bytes, and exercise invalid input types, offsets and overflow.
 ## Dynamic providers
 
 [The shared-object front end](link-dynamic.md) also accepts an
-unversioned leaf object exporting strong default-visible TLS definitions.
-It supports one `.tdata` and one `.tbss` section, each optional and aligned
-up to one page. This profile rejects dependencies, ordinary data, code,
+unversioned leaf library exporting strong default-visible TLS definitions.
+Pass one or more regular objects. The linker packs the `.tdata` and
+`.tbss` families separately, including suffixed sections from
+`-fdata-sections`. Each family is optional. Individual alignments can
+reach one page. This profile rejects dependencies, ordinary data, code,
 groups and relocations. The same dynamic symbol, string and hash writers
 publish module-relative values. The zero tail consumes no file bytes,
 so `.dynamic` can start at the same address as `.tbss`.
@@ -106,7 +108,9 @@ bytes. It supplies a witness module ID of one and a block size rounded to
 the requested alignment. The actual loader selects its own module ID
 and placement. [The proofs](../verification/LinkReferenceDynamicTlsProofs.lean)
 connect the decoded symbols to the export rows and the decoded template
-to every initialized and zero-filled byte.
+to every initialized and zero-filled byte. The [packing proofs](../verification/LinkReferenceDynamicTlsPackProofs.lean)
+trace each byte and symbol back to its file and input section, including
+the padding before an aligned contribution.
 
 ```sh
 (cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicProofs)
@@ -117,7 +121,11 @@ python3 verification/link_dynamic_tls.py "$LEAN_PATH/LinkReferenceDynamicMain" -
 before dlopen and checks distinct, simultaneously live addresses in
 all three threads. In the mixed case a GCC-built shared object reads
 both values through global-dynamic TLS. The Lean linker constructs the
-provider. The consumer and glibc's loader are external test inputs.
+provider. The consumer and glibc's loader are external test inputs. The
+multi-object replay combines seven definitions from three GCC and
+Clang objects in both orders. It checks every initializer and zero
+tail, alignment gaps, symbol offsets, GNU and System V hash lookup
+and independent updates in three threads.
 
 ## Dynamic consumers
 
