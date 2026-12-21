@@ -6,6 +6,48 @@ numbers are historical; measurement rules are in
 
 ## Relocation and output copying
 
+### Preparing fresh ELF outputs on hybrid CPUs with small ext4 pages (2026-12-21)
+
+On the Core i9-13900HX with Linux 6.14, writers faulting a fresh
+shared mapping together spent much of their time in the kernel.
+Start the existing preparation helpers during input processing for
+estimates from 256 MiB to below 1 GiB, with 8–32 link workers, no
+section GC and no stripping. Keep the reservation-only path on
+large-folio ext4 and other filesystems. Existing outputs, the heavy
+head exception and larger estimates retain their previous policies.
+
+In separate diagnostics, write-phase faults went from 48,273 to
+7,218 on a Clang program and 179,217 to 137,016 on Mold debug.
+Preparation moves some faults earlier. In an exploratory build,
+forcing preparation on Mold with four workers added 4.5% elapsed
+time and with one worker added 37%. Shortening idle searches instead
+did not reliably improve elapsed time or package energy.
+
+Plain release builds at `6b02775f1e` with and without the change,
+fresh ext4 outputs on AC in performance mode. The Clang program links
+the installed LLVM 18 static libraries and Clang archives in a group,
+initializes the LLVM targets and compiles a C++ function to LLVM IR.
+Mold uses the scorecard capture. Each row used 12 order-balanced pairs
+of two links per arm after warmup, except one link per arm at four
+workers and 10 pairs for the default layout with a fresh private cache.
+The other rows used the scorecard layout with caching disabled.
+Milliseconds are foreground means. Changes are paired geometric means.
+Package energy through descendant exit includes unrelated activity.
+
+| Input | Wall ms | Wall change | Through exit | Package joules change |
+| --- | ---: | ---: | ---: | ---: |
+| Clang, auto | 81.9 → 73.3 | −10.4% | −10.9% | −9.8% |
+| Mold debug, auto | 176.6 → 167.4 | −5.2% | −4.5% | −3.8% |
+| Mold debug, eight workers | 181.5 → 164.9 | −9.2% | −8.8% | −7.1% |
+| Mold debug, four workers | 217.5 → 214.0 | −1.6% | −1.9% | +1.6% |
+| Mold debug, defaults | 174.2 → 166.5 | −4.4% | −4.1% | −3.7% |
+
+Clang and eight-worker Mold cleared the 1% margin on all three
+metrics after Holm correction at 5% across both directions of the 15
+comparisons. Only package energy cleared it for Mold with defaults.
+Ten separate output comparisons matched byte for byte, including
+stripped and GC links. Only this laptop was measured.
+
 ### Section names in partial links (2026-12-21)
 
 In an ELF `-r` link the relocation section already contains the target's
