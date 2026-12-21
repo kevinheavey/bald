@@ -131,6 +131,22 @@ class Mutations(unittest.TestCase):
                 self.assertNotEqual(clean, project["project"](row))
                 self.assertNotEqual(row["clean"], row["mutant"])
 
+    def test_build_id_edits_moved_to_lean(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-identifier.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "IdBare", "IdAlias", "IdError", "IdDigit", "IdSingle", "IdPair", "IdSlice",
+            "IdLength", "IdMarker", "IdName", "IdPayload", "IdTail",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
     def test_memory_limits_edits_moved_to_lean(self):
         root = runner["ROOT"]
         project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-limits.py"))

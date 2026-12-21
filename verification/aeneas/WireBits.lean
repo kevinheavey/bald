@@ -29,7 +29,7 @@ theorem liftedThreshold :
       lift (Std.U64.wrapping_shl 1#u64 (IScalar.hcast .U32 14#i32)) = ok 16384#u64 :=
   ⟨rfl,rfl⟩
 
-private theorem topBit (n : Nat) : (n % 256 ||| 128) = n % 128 + 128 := by
+theorem topBit (n : Nat) : (n % 256 ||| 128) = n % 128 + 128 := by
   have add : (128 ||| n % 128) = 128 + n % 128 :=
     (Nat.two_pow_add_eq_or_of_lt (i := 7) (by omega : n % 128 < 2^7) 1).symm
   rw [Nat.or_comm, Nat.add_comm]

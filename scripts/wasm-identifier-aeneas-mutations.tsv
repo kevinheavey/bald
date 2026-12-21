@@ -1,0 +1,13 @@
+case	file	before	after	clean	mutant
+IdBare	build_id	operand.unwrap_or("fast")	operand.unwrap_or("uuid")	some (.accepted,.fast)	some (.accepted,.uuid)
+IdAlias	build_id	"sha1" | "tree" => Self::Sha1	"sha1" | "tree" => Self::Fast	some (.accepted,.legacy)	some (.accepted,.fast)
+IdError	build_id	*target = BuildId::parse(style)?;	*target = BuildId::parse(style).unwrap_or(None);	some (.unknown [98,97,100],.uuid)	some (.accepted,.absent)
+IdDigit	build_id	char::from(ch).to_digit(16)	char::from(ch).to_digit(15)	some (.accepted,.literal [254])	some (.invalid [70,69],.uuid)
+IdSingle	build_id	} else { first })	} else { first << 4 })	some (.accepted,.literal [10])	some (.accepted,.literal [160])
+IdPair	build_id	(first << 4) | digit(pair[1])?	(first << 3) | digit(pair[1])?	some (.accepted,.literal [161])	some (.accepted,.literal [81])
+IdSlice	build_id	return Err(StyleError::InvalidHex(pair))	return Err(StyleError::InvalidHex(&pair[..1]))	some (.invalid [120,120],.uuid)	some (.invalid [120],.uuid)
+IdLength	binary	(32 - (value | 1).leading_zeros()).div_ceil(7)	(32 - (value | 1).leading_zeros()).div_ceil(8)	some 2	some 1
+IdMarker	binary	bytes[len - 1] &= 0x7f;	bytes[len - 1] &= 0xff;	some [128,1]	some [128,129]
+IdName	build_id	b"\x08build_id"	b"\x08build-id"	some (true,[90,0,11,8,98,117,105,108,100,95,105,100,1])	some (true,[90,0,11,8,98,117,105,108,100,45,105,100,1])
+IdPayload	build_id	(SECTION_NAME.len() + n) as u32	(SECTION_NAME.len() + n + 1) as u32	some (true,[90,0,139,1,8,98,117,105,108,100,95,105,100,128,1])	some (true,[90,0,140,1,8,98,117,105,108,100,95,105,100,128,1])
+IdTail	build_id	output.extend_from_slice(id);	output.extend_from_slice(&[]);	some (true,[90,0,12,8,98,117,105,108,100,95,105,100,2,171,12])	some (true,[90,0,12,8,98,117,105,108,100,95,105,100,2])

@@ -123,6 +123,29 @@ specified wrong result and break a particular theorem.
   an unused `MaybeUninit` type declaration. The script checks that it has
   no uses and audits theorem dependencies in both overflow modes.
 
+### WebAssembly build-ID switches and headers
+
+Run `scripts/check-wasm-identifier-aeneas.sh /path/to/aeneas`. The
+[switch history](../verification/aeneas/IdentHistory.lean) distinguishes
+absence, a bare switch and an explicit style. The last occurrence wins.
+An unknown style or [malformed literal](../verification/aeneas/IdentLiteral.lean)
+leaves the previous selection intact. Hexadecimal bytes pair from the left.
+A final unpaired digit is its own byte. The
+[digit theorem](../verification/aeneas/IdentGrammar.lean) recovers the
+value at every input position. The first invalid pair can even cut
+through a multibyte character. Native tests check its address as well.
+
+The [section writer](../verification/aeneas/IdentSection.lean) appends
+the identifier after a header of at most 20 bytes. It covers every payload
+length and output prefix with space for the successful write. Both
+[unsigned lengths](../verification/aeneas/IdentBytes.lean) use minimal
+base-128 encoding. If the payload exceeds the u32 limit the prefix is
+unchanged. The [extraction](../scripts/extract-aeneas-wasm-identifier.py)
+covers style selection, literal parsing and section framing. The writer
+accepts arbitrary identifier bytes. Computing those bytes is outside the
+proof. Each of the [12 edits](../scripts/wasm-identifier-aeneas-mutations.tsv)
+must exhibit its predicted wrong result and break the designated proof.
+
 ### WebAssembly memory limits and diagnostics
 
 Run `scripts/check-wasm-limits-aeneas.sh /path/to/aeneas`. The
