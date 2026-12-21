@@ -34,6 +34,7 @@ import LinkReferenceCommon
 import LinkReferenceStrippedProofs
 import LinkReferenceMarkers
 import LinkReferenceCfi
+import LinkReferenceAnonymous
 import LinkReferenceZero
 import LinkReferenceUnique
 import LinkReferenceCommands
@@ -183,7 +184,7 @@ run_cmd do
       ``Frame.chain, ``Frame.Chain.member, ``Frame.entry, ``Frame.points_to,
       ``Frame.kept_with_code, ``Frame.preserved,
       ``attributes, ``retained_input, ``merge_bytes,
-      ``zero_slot, ``zero_origin, ``zero_bytes, ``zero_store,
+      ``anonymous, ``zero_slot, ``zero_origin, ``zero_bytes, ``zero_store,
       ``live_binding, ``site_origin, ``missing_weak,
       ``absolute_target, ``absolute_bytes, ``absolute_directory, ``LinkObjects.parse_constants,
       ``LinkObjects.Sources.unique, ``LinkObjects.Sources.disjoint, ``absent_parts,

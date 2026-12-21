@@ -101,6 +101,26 @@ through script symbols. The stripped audit cannot check published names.
 The regular audit never switches to stripped mode on missing or damaged
 metadata.
 
+## Objects without symbols
+
+GNU `as` can produce a data-only relocatable with no symbol table.
+[The reader](../verification/RelrObjects.lean) accepts this for x86-64
+when no section needs the missing table. The object must have no
+relocation tables, section groups, dynamic symbols, extended symbol
+indices or nonzero section links. A present symbol table still needs
+its null entry and a valid local/nonlocal partition.
+
+[The proof](../verification/LinkReferenceAnonymous.lean) shows that
+such an input declares no definitions or references and cannot answer a
+lazy archive request. A regular input or a whole-archive member can
+still contribute bytes. A reference to a named section range can retain
+those bytes during GC. The full audit can locate anonymous data in a
+unique complete output section with matching name, flags, type and size.
+It checks the file mapping, alignment, permissions and actual bytes.
+The stripped audit still needs a reachable address.
+[Tests](../verification/link_reference_anonymous.py) cover stripped
+objects, GNU archives and thin archives.
+
 ## Thin archives
 
 Build a thin archive with `ar rcsT lib.a obj/helper.o`. The command line

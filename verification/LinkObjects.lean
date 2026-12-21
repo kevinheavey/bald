@@ -310,12 +310,14 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : Resu
   need (strings.kind == 3) "expected section name table"
   let groups ← (f.sections.toList.filter fun s => s.kind == 17).mapM (readGroup idx b f)
   need (f.symbols.size ≤ 2^32) "symbol table too large"
-  need (mode == .certificate || f.symbols[0]?.any (nullEntry b f)) "malformed STN_UNDEF"
+  need (if f.table == 0 then mode != .certificate && f.symbols.isEmpty &&
+      f.sections.toList.all symbolIndependent
+    else mode == .certificate || f.symbols[0]?.any (nullEntry b f)) "malformed STN_UNDEF"
   let declaration := match mode with
     | .runtime => runtimeDeclaration idx f
     | _ => readDeclaration idx mode f
   let rows ← f.symbols.toList.indexed.mapM declaration
-  need (mode == .certificate || orderedBindings f) "invalid symbol table sh_info"
+  need (mode == .certificate || f.table == 0 || orderedBindings f) "invalid symbol table sh_info"
   let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx,visibilityRequests f⟩
   return ⟨obj,strings⟩
 

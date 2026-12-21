@@ -50,18 +50,27 @@ theorem input_extent {b f} (ok : readInfoAs 8 1 b = .ok f) {s} (sec : s ∈ f.se
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,bounds,more⟩ := bind_read more
   have h := checked bounds
+  simp only [show (8 == 4) = false from rfl, Bool.false_eq_true, ↓reduceIte] at more
+  suffices s ∈ ((List.range (number b 60 2)).toArray.map fun i =>
+      readSection b 8 i (number b 40 8+i*64)).toList by
+    have test := List.all_eq_true.mp h s this
+    split at test
+    · simp [kind] at test
+    · rename_i pos
+      simp at pos test
+      exact ⟨Nat.pos_of_ne_zero pos,test.2⟩
+  split at more
+  · obtain ⟨_,_,final⟩ := bind_read more
+    simp only [pure,Except.pure,Except.ok.injEq] at final
+    subst f
+    exact sec
   split at more <;> try contradiction
   split at more <;> try contradiction
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,_,final⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq] at final
   subst f
-  have test := List.all_eq_true.mp h s sec
-  split at test
-  · simp [kind] at test
-  · rename_i pos
-    simp at pos test
-    exact ⟨Nat.pos_of_ne_zero pos,test.2⟩
+  exact sec
 
 theorem extent {b f} (ok : readInfoAs 8 1 b = .ok f) {s} (sec : s ∈ f.sections.toList)
     (kind : s.kind = 1 ∨ s.kind = 4 ∨ s.kind = 17) : s.start + s.size ≤ b.size := by

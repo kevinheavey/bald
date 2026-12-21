@@ -8,10 +8,13 @@ set_option maxRecDepth 4096
 
 variable {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Site}
 
-theorem zero_slot {idx b f o} (decl : Declarations idx b f o) :
+theorem zero_slot {idx b f o s pos} (decl : Declarations idx b f o) (use : Rela b f s pos) :
     f.symbols[0]? = some ⟨[],0,0,0,0,0⟩ ∧
       ∃ st, f.sections[f.table]? = some st ∧ number b st.start 4 = 0 := by
-  obtain ⟨⟨name,sect,info,other,value,size⟩,slot,valid⟩ := decl.zero
+  rcases decl.zero with ⟨_,_,free⟩ | ⟨⟨name,sect,info,other,value,size⟩,slot,valid⟩
+  · obtain ⟨_,t,mem,kind,_⟩ := use
+    have clean := List.all_eq_true.mp free t mem
+    simp [symbolIndependent,kind] at clean
   simp only [nullEntry,Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at valid
   obtain ⟨⟨⟨⟨⟨⟨st,rfl⟩,rfl⟩,rfl⟩,rfl⟩,rfl⟩,rfl⟩ := valid
   refine ⟨slot,?_⟩
@@ -28,7 +31,7 @@ theorem zero_origin (ok : prepare r = .ok j)
   obtain ⟨ms,p,idx,b,f,s,pos,archive,mem,src,real,fields⟩ := record_origin ok live (.inr reloc)
   rcases fields with row | ⟨_,_,_,_,_,_,named,_⟩
   · obtain ⟨_,parsed,_⟩ := src.2.2.2.2.2.2.2.1
-    exact ⟨ms,p,idx,b,f,s,pos,archive,mem,src,tables src.2.1,real,row,zero_slot (declarations parsed)⟩
+    exact ⟨ms,p,idx,b,f,s,pos,archive,mem,src,tables src.2.1,real,row,zero_slot (declarations parsed) real⟩
   rw [unnamed] at named
   contradiction
 
