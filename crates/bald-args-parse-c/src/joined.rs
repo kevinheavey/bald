@@ -14,12 +14,47 @@ pub(super) struct State<'state, 'arg> {
     pub macho: &'state mut MachoArgs,
     pub script: &'state mut ScriptState,
 }
+
+fn literal<'arg>(input: &mut InputState<'arg>, word: &'arg str, path: Option<PathBuf>) {
+    let kind = match path {
+        None => InputKind::File(word.into()),
+        Some(path) => InputKind::NativeFile(path),
+    };
+    let file = input.input::<true>(kind);
+    input.inputs.push(file);
+}
+
+// Both grammars consume the tail, including native transport slots.
+// Only the native driver appends those words as literal file inputs.
+fn separator<'arg, I: Iterator<Item = &'arg str>>(
+    arg: &str,
+    argv: &mut I,
+    input: &mut InputState<'arg>,
+    keep: bool,
+) -> std::result::Result<bool, String> {
+    if arg != "--" {
+        return Ok(false);
+    }
+    loop {
+        let Some(word) = argv.next() else { return Ok(true) };
+        let path = input.native_argv.operand(word)?;
+        if keep {
+            literal(input, word, path);
+        }
+    }
+}
+
 pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     arg: &str,
     argv: &mut I,
     mut state: State<'_, 'arg>,
 ) -> Result<bool> {
+    if separator(arg, argv, state.input, state.common.cross_driver_options)
+        .map_err(bald_error::implementation::message)?
+    {
+        return Ok(true);
+    }
     let layout = &mut state.elf_layout.args;
     let dynamic = &mut state.elf_dynamic.args;
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
@@ -218,27 +253,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         s if s.starts_with("-L") => state.input.lib_dirs.push(PathBuf::from(&s[2..])),
         s if s.starts_with("-l") => state.input.push(InputKind::Lib(s[2..].to_string())),
-        "--" if state.common.cross_driver_options => {
-            for rest in argv.by_ref() {
-                if state.input.native_argv.active()
-                    && let Some(path) =
-                        state.input.native_argv.operand(rest).map_err(bald_error::implementation::message)?
-                {
-                    state.input.inputs.push(state.input.input::<true>(InputKind::NativeFile(path)));
-                } else {
-                    state.input.push_file(rest);
-                }
-            }
-        }
-        // GNU getopt stops processing at `--`; native tail slots are discarded,
-        // not mistaken for invalid option operands by the transport proof.
-        "--" => {
-            for rest in argv.by_ref() {
-                if state.input.native_argv.active() {
-                    state.input.native_argv.operand(rest).map_err(bald_error::implementation::message)?;
-                }
-            }
-        }
         s if s.starts_with("-f") && s.len() > 2 && (!state.common.mode.lld() || state.common.gold_or_mold) => {
             dynamic.auxiliary.push(s[2..].to_string())
         }

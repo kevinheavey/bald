@@ -1056,6 +1056,17 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   requests conflicting modes. This result assumes intervening operand
   instructions succeed. It excludes preprocessing, other handlers and
   effects such as validating a thread count or opening a path.
+* [The separator](../verification/aeneas/CliSeparatorRoute.lean) distinguishes
+  `--` at a head from `--` taken as a mandatory operand. At a head it
+  passes through the mode and operand handler without consuming lookahead.
+  Once the [tail handler](../crates/bald-args-parse-c/src/joined.rs) runs,
+  [the loop](../verification/aeneas/CliSeparatorRun.lean) consumes through
+  the first end of stream or decoding error. Both modes claim native path
+  slots. Native mode appends every decoded word as a direct file in order,
+  with the flags and group at the separator. The discard mode leaves
+  the input list untouched. Transport decoding is a parameter, including
+  its state on error. The ordinary path assumes inactive transport and
+  needs room for the files only when keeping them.
 * [Input state](../verification/aeneas/CliInputsRefines.lean) checks the
   saved fields, successful and empty pops, and the record actually built
   for each input, including group and lazy flags. Pushing requires room

@@ -727,7 +727,7 @@ cli() {
     local -a rust=(CliScan ElfMode CliWords CliFlavor CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliTrie
         CliGnu/{Types,FunsExternal,Funs}
         CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
-        CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
+        CliTail/{TypesExternal,Types,FunsExternal,Funs} CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
         CliDiagnostics CliSlotGrammar CliSwitchRefines
         CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines
@@ -749,7 +749,8 @@ cli() {
         CliThreadRequest CliThreadJoined CliThreadPrepare CliThreadRoute CliThreadRun CliThreadError
         CliThreadHistory CliValidateCoff CliValidateNames CliValidatePe CliValidateFlags CliValidateGnu
         CliValidateRefines CliValidateRun CliValidateThread CliFlavorRefines
-        CliPathRefines CliRoleRefines CliRoleRun CliAudit)
+        CliPathRefines CliRoleRefines CliRoleRun
+        CliSeparator CliSeparatorRun CliSeparatorRoute CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --start-from crate::scan::wasm_selected --include bald_args_spelling::program::Flavor \
         --include bald_args_spelling::wasm::separate_value \
@@ -767,6 +768,15 @@ cli() {
         --include bald_args_spelling::short_with_one_dash
     translate cli_common args-spelling --no-code-duplication \
         --start-from crate::scan::CommonOperand::parse --start-from crate::scan::CommonOperand::count
+    # Reuse the group state and both group queries from CliInputs.
+    frontend --start-from crate::joined::separator --include bald_args_state \
+        --include bald_args_common::InputKind --dest-file "$out/cli_tail.llbc" \
+        -- --locked -p bald-args-parse-c --lib --no-default-features
+    mkdir CliTail
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -namespace CliTail -split-files -dest CliTail cli_tail.llbc
+    cp "$src"/CliTail/{TypesExternal,FunsExternal}.lean CliTail/
+    sed -i '/^namespace CliTail$/a variable {σ : Type} [Platform σ]' CliTail/{Types,Funs}.lean
     # Reuse the already translated cursor and numeric lookahead with the worker handler.
     frontend --no-code-duplication \
         --start-from crate::Grammar::select --start-from crate::Threads::parse \
