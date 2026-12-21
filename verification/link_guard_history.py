@@ -61,6 +61,9 @@ def damaged(row, root, filename=None, change=None):
 
 
 def guarded(root, links):
+    # The observed history already owns a "stale" working directory.
+    root = root / "guarded"
+    root.mkdir()
     reports = replay(root / "guard-intact", links)
     require(all(report == "native" or report.startswith("refused ") for report in reports), reports)
     initial, repeat, patch, promote = links[:4]
