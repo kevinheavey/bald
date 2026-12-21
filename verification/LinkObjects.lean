@@ -473,7 +473,7 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (md : Metadata) (sec : Section) : ResultOf (Option (Part × List SizeSite)) := do
   if sec.flags &&& 2 == 0 || (mode != .certificate && (excluded sec || (sec.kind == 7 && sec.flags == 2))) ||
       (sec.size == 0 &&
-      !(mode == .reference && emptyAnchor b md.strings f sec)) then return none
+      !((mode == .reference || mode == .pic) && emptyAnchor b md.strings f sec)) then return none
   let off := number b 40 8 + sec.index*64
   let name ← nameAt b md.strings (number b off 4)
   if isUnwind name && mode == .certificate then

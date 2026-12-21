@@ -61,6 +61,12 @@ symbol table index. A slot contains the winner's address, or zero for
 an unresolved ordinary weak name. The displacement is the slot address
 plus the RELA addend minus the address of the field.
 
+A symbol at an empty section or zero-size COMMON definition still
+has an aligned address. Its GOT word moves with the image. The
+[placement check](../verification/LinkReferenceSpec.lean) permits
+the endpoint to lie outside a load. It requires storage for every
+nonempty contribution and every retained slot.
+
 * Plain GOTPCREL (9) always uses a slot. GOTPCRELX (41) and
   REX_GOTPCRELX (42) allow relaxation. The recognized instructions
   are RIP-relative indirect calls, jumps and 64-bit MOV loads with

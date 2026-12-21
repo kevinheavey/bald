@@ -215,6 +215,63 @@ def entry_state(ref):
             at_bias(data, bias)
 
 
+def endpoints(ref, others):
+    # A zero-length contribution has an aligned address, even when
+    # there is no load segment for it. Only the GOT word needs storage.
+    start = assemble("empty-use", """
+        .globl _start
+        _start: mov endpoint@GOTPCREL(%rip),%rax
+                mov endpoint@GOTPCREL(%rip),%rcx
+                lea endpoint(%rip),%rdi
+                cmp %rax,%rcx
+                jne .Lbad
+                cmp %rax,%rdi
+                jne .Lbad
+                test $15,%al
+                jne .Lbad
+                mov $42,%edi
+                mov $60,%eax
+                syscall
+        .Lbad:  ud2
+    """)
+    for kind in ("text", "rodata", "data", "bss", "common"):
+        name = "empty-" + kind
+        source = ".comm endpoint,0,16" if kind == "common" else f"""
+            .section .{kind}
+            .balign 16
+            .globl endpoint
+            endpoint:
+        """
+        obj = assemble(name, source)
+        if kind == "bss":
+            run("ar", "rcsT", name + ".a", obj)
+            obj = name + ".a"
+        args = ["--gc-sections", "--no-relax", start, obj]
+        fixed, _ = link(ref, name, args, 42, others)
+        run(ref, "--audit", name, *args)
+        no_labels(ref, fixed, args, [section(fixed, ".got")[1]])
+        opts = ["-static-pie", *args]
+        data, syms = link(ref, name + "-pie", opts, 42)
+        got, pos, size = section(data, ".got")
+        value = syms["endpoint"][0]
+        require(value % 16 == 0 and size == 8 and struct.unpack_from("<Q", data, pos)[0] == value,
+                (kind, "wrong endpoint slot"))
+        require(decode_relr(data) == [got], (kind, "unexpected endpoint relocation"))
+        at_bias(data, -0x200000)
+        at_bias(data, 0x2000000000)
+        direct, _ = link(ref, name + "-direct", [*opts, "--relax"], 42)
+        require(not list(named_sections(direct, ".got")), (kind, "unneeded endpoint slot"))
+        at_bias(direct, 0x40000000)
+
+        for tool in others:
+            out = Path(name + "-pie-" + Path(tool).name)
+            run(tool, "-static", "-pie", "--no-dynamic-linker", "-z", "pack-relative-relocs",
+                "-o", out, *args)
+            run(ref, "--audit", out, *opts)
+            other = out.read_bytes()
+            no_labels(ref, other, opts, [section(other, ".got")[1]])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -226,7 +283,8 @@ def main():
         entry_state(ref)
         mixed(ref, others)
         wrapped(ref, others)
-    print("Static PIE RELA, mixed tables and signed addends passed")
+        endpoints(ref, others)
+    print("Static PIE RELA, mixed tables, signed addends and empty endpoints passed")
 
 
 if __name__ == "__main__":

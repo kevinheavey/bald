@@ -14,7 +14,7 @@ def PieMapping (j : Job) (b : ByteArray) (x : Placement) (relax : Bool) :=
   Positioned j x.layout (Packing.ScriptLayout.tableSize b) ∧
   (∀ h ∈ loads b, h.segment.kind = 2 ∨ Static b.size h) ∧
   (loads b).Pairwise NextLoad ∧
-  (∀ p ∈ j.parts, ∃ h ∈ loads b, Houses p (atId x.layout p.block.id) h) ∧
+  (∀ p ∈ j.parts, LinkReference.Placement (loads b) p (atId x.layout p.block.id)) ∧
   (∀ k ∈ gotKeys j relax, ∃ h ∈ loads b, Houses (synthetic j 0 ".got" 8 3 8) (x.slot k) h) ∧
   Valid (image j b x relax)
 
