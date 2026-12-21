@@ -19,6 +19,7 @@ import LinkBatchFileIds
 import LinkBatchEncounter
 import LinkBatchGuarded
 import LinkBatchAbsolute
+import LinkBatchPacked
 import LinkStorageBlock
 import Lean
 
@@ -57,6 +58,9 @@ run_cmd do
       ``LinkReference.Occurrence.parts, ``LinkReference.Occurrence.number, ``LinkReference.Occurrence.Stores.unique,
       ``LinkReference.Occurrence.store_original, ``LinkReference.Occurrence.store_side,
       ``terminated_names, ``lengths_iff, ``header_read, ``checked_iff, ``absolute_slot,
+      ``encoded_length, ``make_row, ``unpack_row, ``stamp_row, ``record_row, ``record_rows,
+      ``recorded_bucket, ``recorded_read, ``pack_file, ``Packed.file, ``packed_files, ``PackedFiles.read,
+      ``PackedFiles.divide, ``PackedFiles.ranges, ``GatheredImage.packed, ``GatheredImage.packed_overflow,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

@@ -2157,6 +2157,18 @@ placements from the entry and relocation graph alone.
    header to the suffix index. The host addition and 32-bit cast
    preserve the absolute row used by both name and binding readers.
 
+   The [occurrence builder](../verification/aeneas/LinkBatchPack.lean)
+   uses the key lookup, absolute row and translated constructor.
+   [Each record](../verification/aeneas/LinkBatchRecords.lean) carries
+   the physical symbol index and key flag. After [scatter](../verification/aeneas/LinkBatchPackedFile.lean),
+   the worker reads comparisons from the records between its offsets,
+   using only the payload to skip keyed entries and recover the
+   confirmation hash and length. [In file order](../verification/aeneas/LinkBatchPackedRanges.lean)
+   these reads supply every unkeyed input of the numbering pass.
+   [Both writers](../verification/aeneas/LinkBatchPacked.lean) use the
+   resulting table. A shard exceeding the local ID limit still
+   reaches the same rejection before the global prefix sum.
+
    An [unkeyed mask](../verification/aeneas/LinkScatterMask.lean)
    starts at zero in each file. A zero key sets the bit for its shard.
    A nonzero key preserves every bit. [Testing a bit](../verification/aeneas/LinkScatterSkip.lean)
