@@ -350,25 +350,23 @@ impl<'link> MemberSymbols<'link> {
         storage: &'link LinkStorage,
         count: usize,
         plugin: bool,
-        entries: impl Iterator<Item = (LazySym<'link>, GsymMeta)>,
+        mut entries: impl Iterator<Item = (LazySym<'link>, GsymMeta)>,
     ) -> Self {
-        let (meta, syms) = storage
-            .with_arena(|arena| (arena.slice_zeroed::<GsymMeta>(count), arena.slice_uninit::<LazySym<'link>>(count)));
-        let mut written = 0;
         let mut has_common = false;
-        for ((row, slot), (symbol, mut facts)) in meta.iter_mut().zip(syms.iter_mut()).zip(entries) {
-            has_common |= plugin && matches!(symbol, LazySym::Common(_));
-            facts.flags &= !GsymMeta::KIND_MASK;
-            *row = facts;
-            slot.write(symbol);
-            written += 1;
-        }
-        assert_eq!(written, count, "symbol summary changed length while copied");
+        let (meta, syms) = storage.with_arena(|arena| {
+            let meta = arena.slice_zeroed::<GsymMeta>(count);
+            let syms = arena.slice_with(count, |i| {
+                let (symbol, mut facts) = entries.next().expect("symbol summary changed length while copied");
+                has_common |= plugin && matches!(symbol, LazySym::Common(_));
+                facts.flags &= !GsymMeta::KIND_MASK;
+                meta[i] = facts;
+                symbol
+            });
+            (meta, syms)
+        });
         if has_common && let Some(first) = meta.first_mut() {
             first.flags |= GsymMeta::PLUGIN_HAS_COMMON;
         }
-        // SAFETY: the assertion proves every slot was initialized.
-        let syms = unsafe { bald_parallel_write::assume_init_prefix(syms, count) };
         Self { symbols: LazyRows::Ready(syms), metadata: meta }
     }
 

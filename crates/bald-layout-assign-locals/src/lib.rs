@@ -1,5 +1,4 @@
 use bald_got_key::GotTarget;
-use std::mem::MaybeUninit;
 
 use bald_par::{Par, ParIteratorExt};
 use rayon::prelude::*;
@@ -285,7 +284,7 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
     file_index: usize,
     (object, value_mask): (FileRef<'link>, u64),
     index: usize,
-    (value_slot, merge_slot): (&mut SymbolValue, &mut MaybeUninit<u8>),
+    (value_slot, merge_slot): (&mut SymbolValue, &mut u8),
     ordinary_section: &mut SectionCursor<'a>,
     anchors: &FxHashSet<usize>,
 ) -> Option<(Sym, &'link [u8])> {
@@ -401,7 +400,7 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
             || value_slot.resolved_value()
                 == bald_layout_local_value::value(context.local_layout(), file_index, object, index)
     );
-    merge_slot.write(flags | (u8::from(WIDE && value_slot.resolved_value() >= SMALL_ADDRESS_LIMIT) * WIDE_ADDRESS));
+    *merge_slot = flags | (u8::from(WIDE && value_slot.resolved_value() >= SMALL_ADDRESS_LIMIT) * WIDE_ADDRESS);
     // A dropped local stays only in a non-alloc section LLD's --strip-debug removed.
     let stripped_debug = |(section, placement): (bald_input_types::SectionId, &Placement)| {
         placement.out_sec == DROPPED
@@ -587,7 +586,7 @@ fn build_object_symbols_inner<
         // Nonzero ordinary globals take none of the merge/TLS/discard flags.
         if global.value(value).is_some_and(|value| value != 0) && !(MIXED_TLS && tls_definition(context, global)) {
             let mut file_value = SymbolValue::ZERO;
-            let mut flag = MaybeUninit::uninit();
+            let mut flag = 0;
             let record = file_local
                 .then(|| {
                     visit_local::<CURSOR, IFUNCS, WIDE>(
@@ -642,7 +641,7 @@ fn build_object_symbols_inner<
     let split = !CURSOR && local_capacity >= 2 * SPLIT_LOCALS && rayon::current_num_threads() > 1;
     let (values, symbol_flags, mut local_symbols, mut local_indices) = context.storage.with_arena(|arena| {
         let values = arena.slice_zeroed::<SymbolValue>(object.symbols.len());
-        let symbol_flags = arena.slice_uninit::<u8>(object.symbols.len());
+        let symbol_flags = arena.slice_zeroed::<u8>(object.symbols.len());
         let local_symbols = if context.prep.emit_symtab && !context.discard_locals && !split {
             arena.slice_uninit::<(Sym, &'link [u8])>(local_record_capacity)
         } else {
@@ -678,12 +677,8 @@ fn build_object_symbols_inner<
             .as_ref()
             .and_then(|dynamic| dynamic.layout.memtag_globals.as_ref())
             .is_none_or(|state| !state.tags.has_file(file_index));
-    if lazy {
-        // Planning values these locals on demand: no record, no value.
-        for flag in &mut symbol_flags[..local_capacity] {
-            flag.write(0);
-        }
-    } else if split {
+    // Lazy planning computes values on demand and leaves all flags zero.
+    if !lazy && split {
         // Ranges of locals in parallel, each collecting its own records;
         // the records then concatenate in symbol order.
         let parts: Vec<Vec<(Sym, &'link [u8], u32)>> = par
@@ -730,7 +725,7 @@ fn build_object_symbols_inner<
                 }
             }
         });
-    } else {
+    } else if !lazy {
         let mut ordinary_section = None;
         // The ELF symbol table is already partitioned at first_global.
         // Keep locals and globals in separate hot loops.
@@ -809,12 +804,6 @@ fn build_object_symbols_inner<
     for offset in 0..AHEAD {
         prefetch_global(offset);
     }
-    if lazy {
-        // Planning reads globals' values from the resolution too.
-        for flag in &mut symbol_flags[local_capacity..] {
-            flag.write(0);
-        }
-    }
     for (global_offset, symbol) in object.symbols[local_capacity..].iter().enumerate().filter(|_| !lazy) {
         prefetch_global(global_offset + AHEAD);
         let index = local_capacity + global_offset;
@@ -831,14 +820,11 @@ fn build_object_symbols_inner<
         let (value, flags) =
             global_slot::<WIDE, MIXED_TLS>(context, (file_index, object), index, global_index, (symbol_type, merge));
         values[index] = value;
-        symbol_flags[index].write(flags);
+        symbol_flags[index] = flags;
     }
     // SAFETY: each slot below local_count was initialized exactly
     // once; the MaybeUninit suffix is never exposed.
     let mut local_symbols = unsafe { local_symbols[..local_count.min(local_symbols.len())].assume_init_ref() };
-    // SAFETY: the symbol loops initialize every flag slot exactly
-    // once before any per-file table is exposed.
-    let symbol_flags = unsafe { symbol_flags.assume_init_ref() };
     let mut indices: &'link [u32] = if context.prep.record_origins { &local_indices[..local_count] } else { &[] };
     if !context.prep.lld
         && !local_symbols.is_empty()
@@ -847,16 +833,9 @@ fn build_object_symbols_inner<
         let (path, member) = object.source().encoded_parts();
         let name = member.unwrap_or(path).rsplit(['/', '\\']).next().unwrap_or(path).as_bytes();
         context.storage.with_arena(|arena| {
-            let records = arena.slice_uninit::<(Sym, &'link [u8])>(local_count + 1);
-            records[0].write((
-                Sym { st_info: STT_FILE, st_shndx: SHN_ABS, st_name: 0, st_other: 0, st_value: 0, st_size: 0 },
-                name,
-            ));
-            for (slot, &record) in records[1..].iter_mut().zip(local_symbols) {
-                slot.write(record);
-            }
-            // SAFETY: the FILE record and every copied local initialize the full slice.
-            local_symbols = unsafe { records.assume_init_ref() };
+            let file = Sym { st_info: STT_FILE, st_shndx: SHN_ABS, st_name: 0, st_other: 0, st_value: 0, st_size: 0 };
+            local_symbols =
+                arena.slice_with(local_count + 1, |i| if i == 0 { (file, name) } else { local_symbols[i - 1] });
             if context.prep.record_origins {
                 let grown = arena.slice_zeroed::<u32>(local_count + 1);
                 grown[1..].copy_from_slice(indices);

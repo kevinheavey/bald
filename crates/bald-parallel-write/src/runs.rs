@@ -12,8 +12,18 @@ pub fn collect<T: Send, I, F: Fn(usize) -> usize + Sync>(runs: I, offset: F) -> 
 where
     I: IndexedParallelIterator<Item: ExactSizeIterator<Item = T>>,
 {
+    ordered(runs, &offset).collect()
+}
+
+/// The same ordered runs for consumers such as `unzip` and `par_extend`.
+/// Each input iterator must contain exactly the elements between consecutive
+/// boundaries. Rayon checks the lengths and owns all output allocations.
+pub fn ordered<T: Send, I, F: Fn(usize) -> usize + Sync>(runs: I, offset: &F) -> impl ParallelIterator<Item = T>
+where
+    I: IndexedParallelIterator<Item: ExactSizeIterator<Item = T>>,
+{
     assert_eq!(offset(0), 0);
-    Runs { runs, offset: &offset }.collect()
+    Runs { runs, offset }
 }
 
 struct Runs<'a, I, F> {

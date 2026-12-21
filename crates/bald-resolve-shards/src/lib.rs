@@ -7,7 +7,7 @@ use bald_error::implementation::integer_context_message as int_context_message;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId};
-use bald_parallel_write::{SharedMut, assume_init_prefix, prefetch_ahead};
+use bald_parallel_write::{SharedMut, prefetch_ahead};
 use bald_resolve_binding::Displaced;
 use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
@@ -37,7 +37,7 @@ pub struct Phase1<'link> {
 type KeyWords<'a> = Vec<(usize, &'a mut [u32], &'a mut [u64])>;
 struct KeyedNames<'link> {
     ranges: &'link [usize],
-    seen: Box<[AtomicU8]>,
+    seen: Vec<u8>,
 }
 // Keep allocation between the counting and scatter walks. Expanding
 // both in the caller preserves the hot loop and lets the proof supply
@@ -68,7 +68,7 @@ macro_rules! original_rows {
             if key != 0 {
                 $slots[i] = key | KEYED;
             }
-            sorted[p].write(Occ::original(($fg + i) as u32, m.len, m.c, key != 0));
+            sorted[p] = Occ::original(($fg + i) as u32, m.len, m.c, key != 0);
         }
         (sorted, offsets, unkeyed)
     }};
@@ -134,9 +134,11 @@ pub fn resolve_phase1<'link>(
         .and_then(bald_resolve_lazy_table::LazyTable::key_ranges)
         .filter(|ranges| ranges.len() > NSHARDS && (ranges.len() - 1).is_power_of_two());
     let partition_end = ranges.map_or(0, |ranges| ranges[ranges.len() - 1]);
-    let keyed = ranges
-        .map(|ranges| KeyedNames { ranges, seen: par.into_iter(0..partition_end).map(|_| AtomicU8::new(0)).collect() });
-    let seen: &[AtomicU8] = keyed.as_ref().map_or(&[], |keyed| &keyed.seen);
+    let seen: Vec<_> = if partition_end == 0 {
+        Vec::new()
+    } else {
+        par.into_iter(0..partition_end).map(|_| AtomicU8::new(0)).collect()
+    };
     // Without keys, every name goes in a shard map: size each from a
     // sketch of its distinct names.
     let sketches = (partition_end == 0 && bald_performance_policy::symbols::PRODUCTION.sketch_shard_names(occurrences))
@@ -174,10 +176,7 @@ pub fn resolve_phase1<'link>(
             if wrap_rename.is_empty() {
                 let (sorted, offsets, unkeyed) =
                     original_rows!(metas, sketches, fg, slots, key_of, keys, arena.slice_sparse_prefault::<Occ>(n));
-                // SAFETY: the per-shard counts partition `0..n`, and the
-                // second metadata walk advances one matching cursor per row.
-                let sorted = unsafe { assume_init_prefix(sorted, sorted.len()) };
-                return ((sorted, &*arena.boxed(offsets)), (Vec::new(), unkeyed, slots));
+                return ((&*sorted, &*arena.boxed(offsets)), (Vec::new(), unkeyed, slots));
             }
             // --wrap is the only case whose final route differs from the
             // parse-time metadata. Record just those exceptional rows while
@@ -193,12 +192,8 @@ pub fn resolve_phase1<'link>(
                 // name before its symbol or strtab line is read.
                 if m.len != 0 && renamed.sampled(m.len, m.h) && obj.symbols[sym_idx].is_undef() {
                     let sym = &obj.symbols[sym_idx];
-                    // SAFETY: a non-zero `m.len` means `c_str_hash2` bounded the NUL
-                    // scan inside the immutable `strtab`. A zero length (out of range)
-                    // is skipped; no `--wrap` name is empty.
-                    let name = unsafe {
-                        obj.strtab.get_unchecked(sym.st_name as usize..sym.st_name as usize + m.len as usize)
-                    };
+                    let start = sym.st_name as usize;
+                    let name = &obj.strtab[start..start + m.len as usize];
                     if let Some(&renamed) = wrap_rename.get(name) {
                         hash = name_hash(renamed);
                         confirm = name_confirm(name_hash_keys, renamed);
@@ -235,12 +230,9 @@ pub fn resolve_phase1<'link>(
                 if key != 0 {
                     slots[i] = key | KEYED;
                 }
-                sorted[p].write(occ);
+                sorted[p] = occ;
             }
-            // SAFETY: the per-shard counts partition `0..n`, and every
-            // metadata row advances exactly one matching cursor.
-            let sorted = unsafe { assume_init_prefix(sorted, sorted.len()) };
-            ((sorted, &*arena.boxed(offsets)), (wrapped, unkeyed, slots))
+            ((&*sorted, &*arena.boxed(offsets)), (wrapped, unkeyed, slots))
         })
     };
     let per_file: Vec<_> = if rayon::current_num_threads() == 1 {
@@ -281,6 +273,8 @@ pub fn resolve_phase1<'link>(
         },
         |sketches| std::array::from_fn(|shard| sketches.snapshot(shard).capacity()),
     ));
+    // All marking tasks have joined. Consume the atomic flags before numbering names.
+    let keyed = ranges.map(|ranges| KeyedNames { ranges, seen: seen.into_iter().map(AtomicU8::into_inner).collect() });
     Ok(Phase1 { per_file, slots, wrapped, distinct, real_bindings, unkeyed, keyed })
 }
 /// A file's phase-1 products beside its occurrences: wrapped names, the
@@ -433,9 +427,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             owned[table_shard % NSHARDS].push((range[0] / bald_resolve_lazy_table::KEY_WORD, bases, bits));
         }
     }
-    // SAFETY: phase 1's writers are done; AtomicU8 has u8's layout.
-    let seen: &[u8] =
-        keyed.as_ref().map_or(&[], |keyed| unsafe { &*(std::ptr::from_ref(&*keyed.seen) as *const [u8]) });
+    let seen: &[u8] = keyed.as_ref().map_or(&[], |keyed| &keyed.seen);
     // A name's identity without reading its symbol: confirm hash and length.
     let identity_of = |file_idx: usize, occ: &Occ| -> (u64, u32) {
         match occ.name() {
@@ -458,10 +450,8 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             OccName::Original { len: 0, confirm } => (b"", confirm),
             OccName::Original { len: name_len, confirm } => {
                 let sym = &obj.symbols[occ.sym as usize];
-                // SAFETY: a non-zero `occ.len` from `GsymMeta` means
-                // `c_str_hash2` bounded the NUL scan inside the immutable
-                // `strtab`; the zero case took the branch above.
-                let name = unsafe { obj.strtab.get_unchecked(sym.st_name as usize..sym.st_name as usize + name_len) };
+                let start = sym.st_name as usize;
+                let name = &obj.strtab[start..start + name_len];
                 (name, confirm)
             }
         }

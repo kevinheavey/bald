@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 anyhow.workspace = true
+bytemuck = { workspace = true, features = ["derive", "extern_crate_alloc"] }
 bald-input-storage.workspace = true
 bald-input-types.workspace = true
 bald-layout-bin-merge-core.workspace = true

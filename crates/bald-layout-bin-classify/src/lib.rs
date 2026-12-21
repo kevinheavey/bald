@@ -21,7 +21,7 @@ use bald_layout_bin_script::ContribRank;
 use bald_layout_placement::{Deletions, Placement};
 use bald_layout_types::LinkWarning;
 use bald_merge_eligibility::is_mergeable;
-use bald_parallel_write::{assume_init_prefix, prefetch_ahead, prefetch_read};
+use bald_parallel_write::{prefetch_ahead, prefetch_read};
 use bald_script_sections::Place;
 use rayon::prelude::*;
 /// Metadata omitted from final output without consulting section names.
@@ -196,24 +196,24 @@ fn prepass_file<'link, const COMMON: bool>(
     let Walk { storage, strip_debug, naming, script, .. } = *walk;
     const PACKED_SECTION_LIMIT: usize = 1 << 24;
     enum ActiveBuffer<'a> {
-        Packed(&'a mut [std::mem::MaybeUninit<u32>]),
-        Wide(&'a mut [std::mem::MaybeUninit<u64>]),
+        Packed(&'a mut [u32]),
+        Wide(&'a mut [u64]),
     }
     impl ActiveBuffer<'_> {
         fn push(&mut self, active_n: &mut usize, shndx: usize, class: PreSec) {
             let code = class.packed();
             match self {
-                ActiveBuffer::Packed(buf) => _ = buf[*active_n].write(((shndx as u32) << 8) | code as u32),
-                ActiveBuffer::Wide(buf) => _ = buf[*active_n].write(((shndx as u64) << 8) | code as u64),
+                ActiveBuffer::Packed(buf) => buf[*active_n] = ((shndx as u32) << 8) | code as u32,
+                ActiveBuffer::Wide(buf) => buf[*active_n] = ((shndx as u64) << 8) | code as u64,
             }
             *active_n += 1;
         }
     }
     let mut active_buf = storage.with_arena(|arena| {
         if obj.sections.len() <= PACKED_SECTION_LIMIT {
-            ActiveBuffer::Packed(arena.slice_uninit(obj.sections.len()))
+            ActiveBuffer::Packed(arena.slice_zeroed(obj.sections.len()))
         } else {
-            ActiveBuffer::Wide(arena.slice_uninit(obj.sections.len()))
+            ActiveBuffer::Wide(arena.slice_zeroed(obj.sections.len()))
         }
     });
     let mut active_n = 0usize;
@@ -347,8 +347,8 @@ fn prepass_file<'link, const COMMON: bool>(
         )
     });
     let active = match active_buf {
-        ActiveBuffer::Packed(buf) => ActiveSet::Packed(unsafe { assume_init_prefix(buf, active_n) }),
-        ActiveBuffer::Wide(buf) => ActiveSet::Wide(unsafe { assume_init_prefix(buf, active_n) }),
+        ActiveBuffer::Packed(buf) => ActiveSet::Packed(&buf[..active_n]),
+        ActiveBuffer::Wide(buf) => ActiveSet::Wide(&buf[..active_n]),
     };
     Ok(PreFile { active, stack_exec, names, priority_secs, link_order_secs, warning_secs, naming, contracts })
 }

@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! Archive (.a) file parsing: GNU format, including long-name tables and
 //! thin archives.
 //!
@@ -579,9 +581,7 @@ fn join_member_name<'link>(
     }
     out[a + 1 + prefix..a + 1 + prefix + m].copy_from_slice(member.as_bytes());
     out[a + 1 + prefix + m] = b')';
-    // SAFETY: both inputs are valid UTF-8 and the only inserted bytes are
-    // ASCII punctuation. Arena storage is retained for the life of the link.
-    unsafe { std::str::from_utf8_unchecked(out) }
+    std::str::from_utf8(out).expect("archive name, member name and ASCII punctuation are UTF-8")
 }
 
 /// The name wasm-ld gives a member in diagnostics, `archive(member)`.
@@ -645,12 +645,12 @@ pub fn display_name_parts(name: &str) -> (&str, &str) {
     (name, "")
 }
 
-/// Bytes-to-str for member names: the overwhelmingly common ASCII case
-/// borrows without the `from_utf8_lossy` chunk machinery.
 fn field_str(bytes: &[u8]) -> Cow<'_, str> {
-    if bytes.is_ascii() {
-        // ASCII is valid UTF-8.
-        Cow::Borrowed(unsafe { std::str::from_utf8_unchecked(bytes) })
+    // Preserve the original spelling of ASCII fields, even a leading NUL.
+    if let Ok(name) = std::str::from_utf8(bytes)
+        && (!name.starts_with('\0') || name.is_ascii())
+    {
+        Cow::Borrowed(name)
     } else {
         bald_input_file_name::encode(bytes)
     }
@@ -664,6 +664,18 @@ fn member_name<'a>(field: &'a [u8], long_names: &'a [u8]) -> Result<Cow<'a, str>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn member_names_keep_their_original_identity() {
+        for name in ["", "x.o", "東京.o", "\0x.o"] {
+            assert!(matches!(field_str(name.as_bytes()), Cow::Borrowed(same) if same == name));
+        }
+        for raw in [b"\xff.o".as_slice(), "\0東京.o".as_bytes()] {
+            let name = field_str(raw);
+            assert!(matches!(name, Cow::Owned(_)));
+            assert_eq!(bald_input_file_name::decode(&name), raw);
+        }
+    }
 
     #[test]
     fn member_identity_preserves_name_and_distinguishes_offsets() {

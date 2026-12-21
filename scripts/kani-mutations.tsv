@@ -20,7 +20,7 @@ MAC1	macho-linkedit	three_pieces_tile_the_suffix_or_decline	record(at - base, No
 MAC4	macho-incr-exports	terminal_prefix_lookup_follows_only_the_requested_offsets	if next.is_none() && !label.is_empty() && rest.starts_with(label) {	if next.is_none() && !label.is_empty() {	result == expected
 MAC6	macho-unwind	encoded_pointer_width_and_application	sec_addr.wrapping_add(u64::try_from(at).ok()?).wrapping_add_signed(raw)	sec_addr.wrapping_add_signed(raw)	super::read_encoded(&bytes[..n], 1, enc, base) == expected
 MEM10	ragged-table/dense.rs	dense_key_isolation	width > max_slots	width >= max_slots	slots.is_some() == a <= b && u128::from(b) < u128::from(a) + 3
-MEM2	layout-assign-symbols	optional_records_preserve_order_and_origin	write(i, source);	write(i.saturating_sub(1), source);	slot < total && origins[slot].is_none()
+MEM2	layout-assign-symbols	optional_records_preserve_order_and_origin	(c * N..((c + 1) * N).min(len))	(c * N..((c + 1) * N).min(len)).rev()	symbols[len] == Some((i, want))
 MEM6	binary-read/leb128.rs	wide_digits_determine_value_error_and_consumption	shift == 63 && payload > 1	shift == 63 && payload > 2	(unsigned, u - 1) == reference(&bytes[1..], false)
 MEM6.cursor	binary-read/leb128.rs	short_reader_preserves_the_fallback_cursor	fallback(reader)	*position += 1; fallback(reader)	r.pos == 1
 MEM6.signed	binary-read/leb128.rs	wide_digits_determine_value_error_and_consumption	shift == 63 && payload != 0 && payload != 0x7f	shift == 63 && payload > 1 && payload != 0x7f	(signed, s - 1) == reference(&bytes[1..], true)

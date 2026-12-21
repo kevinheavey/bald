@@ -334,6 +334,20 @@ impl<'link> ArenaBuffer<'_, 'link> {
     }
 }
 
+enum Prefault<'a> {
+    None,
+    Serial,
+    Parallel(&'a bald_par::Par),
+}
+
+fn touch_pages(bytes: &mut [u8]) {
+    for page in bytes.chunks_mut(4096) {
+        // SAFETY: chunks are nonempty and exclusive. The volatile store
+        // must fault in a private page even though the bytes start at zero.
+        unsafe { std::ptr::write_volatile(page.as_mut_ptr(), 0) };
+    }
+}
+
 impl<'arena, 'link> LinkArena<'arena, 'link> {
     #[inline(always)]
     pub fn alloc(&mut self, len: usize) -> &'link mut [u8] {
@@ -446,27 +460,48 @@ impl<'arena, 'link> LinkArena<'arena, 'link> {
     }
 
     /// Allocate a zeroed slice without filling it. Fresh anonymous pages start at zero.
-    pub fn slice_zeroed<T: Copy + bytemuck::Zeroable>(&mut self, len: usize) -> &'link mut [T] {
+    /// The arena does not register destructors for the elements.
+    #[inline]
+    pub fn slice_zeroed<T: bytemuck::Zeroable>(&mut self, len: usize) -> &'link mut [T] {
+        self.zeroed(len, Prefault::None)
+    }
+
+    /// Fault in one byte per 4 KiB span in allocation order before a counting sort.
+    #[inline]
+    pub fn slice_sparse_prefault<T: bytemuck::Zeroable>(&mut self, len: usize) -> &'link mut [T] {
+        self.zeroed(len, Prefault::Serial)
+    }
+
+    /// Spread first-touch faults over 256 KiB runs before parallel scatter.
+    #[inline]
+    pub fn slice_parallel_prefault<T: bytemuck::Zeroable>(
+        &mut self,
+        par: &bald_par::Par,
+        len: usize,
+    ) -> &'link mut [T] {
+        self.zeroed(len, Prefault::Parallel(par))
+    }
+
+    #[inline]
+    fn zeroed<T: bytemuck::Zeroable>(&mut self, len: usize, prefault: Prefault<'_>) -> &'link mut [T] {
         const {
+            assert!(!needs_drop::<T>(), "LinkArena::slice_zeroed: elements must not need drop");
             assert!(align_of::<T>() <= 8, "LinkArena::slice_zeroed: alignment above 8 unsupported");
         }
         let bytes = arena_array_size::<T>(len);
         let bytes = self.state.alloc(self.storage, bytes);
+        match prefault {
+            Prefault::Serial => touch_pages(bytes),
+            Prefault::Parallel(par) if bytes.len() >= 8192 => {
+                use rayon::prelude::*;
+                par.chunks_mut(bytes, 256 << 10).with_max_len(1).for_each(touch_pages);
+            }
+            Prefault::None | Prefault::Parallel(_) => {}
+        }
         // SAFETY: fresh, aligned, never-reused arena memory; anonymous-map
         // virgin pages are zero, and T: Zeroable makes all-zero bytes a
         // valid T.
         unsafe { std::slice::from_raw_parts_mut(bytes.as_mut_ptr().cast::<T>(), len) }
-    }
-
-    /// Bump-allocate a zeroed slice whose byte length was established by the
-    /// caller from an already-valid input slice or another checked aggregate.
-    ///
-    /// # Safety
-    ///
-    /// `len * size_of::<T>()` must not exceed `MAX_ARENA_BYTES`.
-    #[inline(always)]
-    pub unsafe fn slice_zeroed_trusted_len<T: Copy + bytemuck::Zeroable>(&mut self, len: usize) -> &'link mut [T] {
-        self.slice_zeroed(len)
     }
 
     /// Bump-allocate uninitialized slots for builders that write a prefix once.
@@ -479,33 +514,6 @@ impl<'arena, 'link> LinkArena<'arena, 'link> {
         // SAFETY: the arena returned fresh, 8-byte-aligned storage of exactly
         // the requested size. `MaybeUninit<T>` permits arbitrary contents.
         unsafe { std::slice::from_raw_parts_mut(bytes.as_mut_ptr().cast::<MaybeUninit<T>>(), len) }
-    }
-
-    /// Bump-allocate uninitialized slots sized from a valid input slice or checked aggregate.
-    ///
-    /// # Safety
-    ///
-    /// `len * size_of::<T>()` must not exceed `MAX_ARENA_BYTES`.
-    #[inline(always)]
-    pub unsafe fn slice_uninit_trusted_len<T>(&mut self, len: usize) -> &'link mut [MaybeUninit<T>] {
-        self.slice_uninit(len)
-    }
-
-    /// Bump-allocate uninitialized slots and touch one byte per 4 KiB span in
-    /// allocation order. Counting-sort scatters can then initialize every slot
-    /// without paying either a full-value fill or random first-touch faults. At
-    /// most one unaligned trailing page is left for the scatter to touch.
-    #[inline]
-    pub fn slice_sparse_prefault<T>(&mut self, len: usize) -> &'link mut [MaybeUninit<T>] {
-        let slice = self.slice_uninit::<T>(len);
-        let bytes = std::mem::size_of_val(slice);
-        for off in (0..bytes).step_by(4096) {
-            // SAFETY: `off` is within the allocated MaybeUninit byte range.
-            unsafe {
-                std::ptr::write_volatile(slice.as_mut_ptr().cast::<u8>().add(off), 0);
-            }
-        }
-        slice
     }
 }
 
@@ -542,10 +550,8 @@ unsafe impl allocator_api2::alloc::Allocator for ArenaAlloc {
         }
         let extra = align.saturating_sub(8);
         let raw = ALIGN_ARENA.with(|a| a.alloc(&self.storage, checked_arena_add(layout.size(), extra)));
-        let p = (raw.as_mut_ptr() as usize + align - 1) & !(align - 1);
-        // SAFETY: p is non-null (arena pointers are), aligned, and
-        // p + size stays within the raw allocation (see `extra`).
-        unsafe { Ok(std::ptr::NonNull::new_unchecked(std::ptr::slice_from_raw_parts_mut(p as *mut u8, layout.size()))) }
+        let offset = raw.as_ptr().align_offset(align);
+        Ok(std::ptr::NonNull::from(&mut raw[offset..][..layout.size()]))
     }
     unsafe fn deallocate(&self, _ptr: std::ptr::NonNull<u8>, _layout: std::alloc::Layout) {}
 }
@@ -555,36 +561,22 @@ impl<'link> LinkArena<'_, 'link> {
     /// malloc-free replacement for per-file `vec![fill; n]` tables that live
     /// for the rest of the link anyway.
     pub fn slice<T: Copy>(&mut self, len: usize, fill: T) -> &'link mut [T] {
-        const {
-            assert!(align_of::<T>() <= 8, "LinkArena::slice: alignment above 8 unsupported");
+        self.slice_with(len, |_| fill)
+    }
+
+    /// Initialize every slot once in index order. A panicking producer can
+    /// neither publish a partial slice nor leave elements that need dropping.
+    pub fn slice_with<T: Copy>(&mut self, len: usize, mut make: impl FnMut(usize) -> T) -> &'link mut [T] {
+        let slots = self.slice_uninit::<T>(len);
+        for (i, slot) in slots.iter_mut().enumerate() {
+            slot.write(make(i));
         }
-        let bytes = arena_array_size::<T>(len);
-        let bytes = self.state.alloc(self.storage, bytes);
-        // SAFETY: the arena hands out fresh, 8-byte-aligned (≥ align_of::<T>,
-        // checked above), never-reused memory of exactly the right size;
-        // every element is initialized before the slice is formed.
-        unsafe {
-            let ptr = bytes.as_mut_ptr().cast::<T>();
-            for i in 0..len {
-                ptr.add(i).write(fill);
-            }
-            std::slice::from_raw_parts_mut(ptr, len)
-        }
+        // SAFETY: the loop initialized every element of this exclusive slice.
+        unsafe { slots.assume_init_mut() }
     }
 
     pub fn copy_slice<T: Copy>(&mut self, source: &[T]) -> &'link mut [T] {
         self.slice_uninit::<T>(source.len()).write_copy_of_slice(source)
-    }
-
-    /// Bump-allocate and initialize a slice whose byte length was established by
-    /// the caller from an already-valid input slice or another checked aggregate.
-    ///
-    /// # Safety
-    ///
-    /// `len * size_of::<T>()` must not exceed `MAX_ARENA_BYTES`.
-    #[inline(always)]
-    pub unsafe fn slice_trusted_len<T: Copy>(&mut self, len: usize, fill: T) -> &'link mut [T] {
-        self.slice(len, fill)
     }
 }
 

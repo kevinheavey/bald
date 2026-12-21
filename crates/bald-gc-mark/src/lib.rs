@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use bald_gc_closure::{GcGraphView, GcTarget, drain_pre, fde_fixpoint};
 use bald_gc_pre::{GcPre, dense_idx, script_keep_roots};
 use bald_gc_start_stop::StartStop;
@@ -54,17 +56,12 @@ impl CachedTarget {
     }
 }
 
-const _: () = assert!(
-    std::mem::size_of::<u64>() == std::mem::size_of::<AtomicU64>()
-        && std::mem::align_of::<u64>() == std::mem::align_of::<AtomicU64>()
-);
-
 impl<'link> TargetCache<'link> {
     fn new(par: &bald_par::Par, storage: &'link LinkStorage, len: usize) -> Self {
         // Arena slices are virgin zeroed pages, never recycled heap blocks
         // that would first be cleared serially: only referenced globals'
         // words are touched.
-        let words = storage.with_arena(|arena| arena.slice_zeroed::<u64>(len));
+        let words = storage.with_arena(|arena| arena.slice_zeroed::<AtomicU64>(len));
         // Lookups read a slot before they write it. A first read of a virgin
         // page maps the shared zero page, and the write after it copies the
         // page and flushes every worker's TLB, while workers contend for the
@@ -72,15 +69,12 @@ impl<'link> TargetCache<'link> {
         // span per worker.
         if len >= 1 << 16 {
             par.chunks_mut(words, 1 << 15).for_each(|span| {
-                for word in span.iter_mut().step_by(4096 / std::mem::size_of::<u64>()) {
-                    // SAFETY: `word` is a valid, exclusive reference.
-                    unsafe { std::ptr::write_volatile(word, 0) };
+                for word in span.iter().step_by(4096 / std::mem::size_of::<AtomicU64>()) {
+                    word.store(0, Ordering::Relaxed);
                 }
             });
         }
-        // SAFETY: AtomicU64 has u64's size, alignment and bit validity
-        // (checked above), and the words are reached only through this view.
-        Self(unsafe { &*(std::ptr::from_mut(words) as *const [AtomicU64]) })
+        Self(words)
     }
 
     #[inline]

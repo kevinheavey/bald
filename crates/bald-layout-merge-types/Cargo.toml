@@ -18,6 +18,7 @@ bytemuck = { workspace = true, features = ["derive"] }
 bald-error.workspace = true
 bald-elf-types.workspace = true
 bald-input-storage.workspace = true
+bald-global-name.workspace = true
 bald-id.workspace = true
 bald-merge-radix.workspace = true
 bald-parallel-write.workspace = true

@@ -6295,7 +6295,6 @@ dependencies = [
  "bald-elf-types",
  "bald-input-storage",
  "bald-par",
- "bald-parallel-write",
  "bytemuck",
 ]
 
@@ -7665,10 +7664,10 @@ dependencies = [
  "bald-layout-bin-names",
  "bald-layout-bin-script",
  "bald-layout-section-init",
- "bald-parallel-write",
  "bald-script-sections",
  "bytemuck",
  "rustc-hash",
+ "smallvec",
 ]
 
 [[package]]
@@ -7778,6 +7777,7 @@ dependencies = [
  "bald-arithmetic",
  "bald-binary-read",
  "bald-cardinality",
+ "bald-global-name",
  "bald-layout-merge-types",
  "bald-par",
  "bald-parallel-write",
@@ -7807,7 +7807,6 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-merge-radix",
  "bald-par",
- "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
  "bytemuck",
@@ -7852,6 +7851,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-rayon",
  "bald-test-support-par",
+ "bytemuck",
 ]
 
 [[package]]
@@ -9056,6 +9056,7 @@ dependencies = [
  "bald-address-domains",
  "bald-elf-types",
  "bald-error",
+ "bald-global-name",
  "bald-id",
  "bald-input-storage",
  "bald-merge-radix",
@@ -16049,7 +16050,6 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-par",
- "bald-parallel-write",
  "bald-pdb-model",
  "bald-rayon",
  "bald-test-support-par",
@@ -21813,6 +21813,7 @@ version = "14.0.0"
 dependencies = [
  "bald-input-types",
  "bald-parallel-write",
+ "bytemuck",
 ]
 
 [[package]]

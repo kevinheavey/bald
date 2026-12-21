@@ -84,8 +84,8 @@ unexpected proof axioms.
 * `Key.word` proves that for names of at most 8192 bytes, every complete
   eight-byte word selects an in-bounds NH key. The extracted read returns
   the little-endian word plus the matching key modulo 2^64. `Key.invalid`
-  proves that an invalid word index fails at the checked input lookup
-  before reaching the unchecked key read.
+  proves that an invalid word index fails at the input lookup before
+  reaching the key array. Both lookups are now bounds checked.
 
 The three caller proofs use the same Rust slice size limit as `Scan.scanners`.
 They stop at the scanner interfaces. Higher-level parsing is outside the proofs.

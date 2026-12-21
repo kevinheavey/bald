@@ -16,7 +16,7 @@ use bald_layout_bin_merge_core::long_table::Table as LongTable;
 use bald_layout_bin_merge_core::{LARGE_MERGE_SHARDS, shard_of};
 use bald_layout_bin_merge_scan::for_each_fragment;
 use bald_layout_merge_types::{MergeFrag, MergeWrite};
-use bald_parallel_write::{SharedInit, assume_init_mut};
+use bald_parallel_write::SharedMut;
 
 const SHARDS: usize = LARGE_MERGE_SHARDS;
 /// Input bytes per scan group: enough to amortize a group's setup and the
@@ -27,7 +27,7 @@ const SHARD_BITS: u32 = SHARDS.trailing_zeros();
 const _: () = core::assert!(1 << SHARD_BITS == SHARDS);
 const MAX_LEN: u32 = u32::MAX >> SHARD_BITS;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, bytemuck::Zeroable)]
 struct Rec {
     h: u64,
     h2: u64,
@@ -55,17 +55,12 @@ impl Group {
             offsets[shard + 1] += offsets[shard];
         }
         let mut next = offsets;
-        let mut placed = Vec::with_capacity(records.len());
-        let slots = placed.spare_capacity_mut();
+        let mut placed = bytemuck::allocation::zeroed_vec::<Rec>(records.len());
         for rec in records {
             let at = &mut next[shard_of::<SHARDS>(rec.h)];
-            slots[*at as usize].write(*rec);
+            placed[*at as usize] = *rec;
             *at += 1;
         }
-        // SAFETY: the counts partition `0..records.len()` by shard, and each
-        // record took the next slot of its own shard's range: every slot is
-        // written exactly once.
-        unsafe { placed.set_len(records.len()) };
         Self { records: placed, offsets, counts }
     }
 
@@ -193,11 +188,8 @@ pub fn dedup<'link>(
     keep_writes: bool,
 ) -> (Vec<&'link mut [MergeFrag]>, Vec<ShardOut<'link>>) {
     let total = *grouped.frag_start.last().expect("fragment starts end with the total");
-    let frags = storage.with_arena(|arena| arena.slice_uninit::<MergeFrag>(total));
-    // Shards scatter their entries across every table: fault the pages in
-    // first, as for the per-section route's result words.
-    bald_parallel_write::prefault_uninit(par, frags);
-    let writer = SharedInit::new(frags);
+    let frags = storage.with_arena(|arena| arena.slice_parallel_prefault::<MergeFrag>(par, total));
+    let writer = SharedMut::new(frags);
     let shards = {
         let nnames = capacity.len();
         let shards: Vec<ShardOut<'link>> = par
@@ -234,9 +226,7 @@ pub fn dedup<'link>(
                         };
                         if owned && let Some(writes) = writes.as_mut() {
                             let write = MergeWrite::new(fragment, out as u32);
-                            // SAFETY: records since `first_write` come from this
-                            // input section's bytes alone.
-                            unsafe { write.push_coalesced(&mut writes[name], first_write) };
+                            write.push_coalesced(&mut writes[name], first_write, inputs.data[current as usize]);
                         }
                         let slot = grouped.frag_start[current as usize] + rec.fragment as usize;
                         let entry =
@@ -251,8 +241,7 @@ pub fn dedup<'link>(
             .collect();
         shards
     };
-    // SAFETY: every fragment's record was in one shard, which wrote its entry.
-    let mut rest = unsafe { assume_init_mut(frags) };
+    let mut rest = frags;
     let tables = (0..grouped.frag_start.len() - 1)
         .map(|input| {
             let (table, tail) = std::mem::take(&mut rest).split_at_mut(grouped.fragments(input));

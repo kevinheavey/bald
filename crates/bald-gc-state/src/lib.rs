@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 mod debug;
 use bald_gc_edges::parent::ParentWord;
 use bald_gc_pre::GcPre;
@@ -118,13 +120,8 @@ impl Live {
         let s = section.section().get();
         debug_assert!(f + 1 < self.base.len());
         debug_assert!(s < self.base[f + 1] - self.base[f]);
-        // GC nodes come only from parsed section indices or resolved
-        // definitions, both of which are validated against their file. `new`
-        // established the parallel base/bitmap capacity once.
-        unsafe {
-            let index = (*self.base.get_unchecked(f) + s) as usize;
-            (self.bits.get_unchecked(index >> 6), 1u64 << (index & 63))
-        }
+        let index = (self.base[f] + s) as usize;
+        (&self.bits[index >> 6], 1u64 << (index & 63))
     }
 
     #[inline]

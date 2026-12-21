@@ -2385,7 +2385,6 @@ dependencies = [
  "bald-elf-types",
  "bald-input-storage",
  "bald-par",
- "bald-parallel-write",
  "bytemuck",
 ]
 
@@ -3067,6 +3066,7 @@ dependencies = [
  "bald-address-domains",
  "bald-elf-types",
  "bald-error",
+ "bald-global-name",
  "bald-id",
  "bald-input-storage",
  "bald-merge-radix",
@@ -4064,7 +4064,6 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-par",
- "bald-parallel-write",
  "bald-pdb-model",
  "bald-rayon",
 ]

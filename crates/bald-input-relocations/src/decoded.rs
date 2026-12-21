@@ -33,13 +33,11 @@ pub(crate) fn retained32<'link>(storage: &'link LinkStorage, bytes: &[u8]) -> Re
 /// normalized view for partial links; final ordering still reads the wire table.
 pub(crate) fn profile<'a>(storage: &'a LinkStorage, bytes: &[u8], symbols: NonZeroU32) -> Result<Relocations<'a>> {
     anyhow::ensure!(bytes.len().is_multiple_of(16), "truncated REL record");
-    let records = storage.with_arena(|arena| arena.slice_uninit::<Rela>(bytes.len() / 16));
+    let records = storage.with_arena(|arena| arena.slice_zeroed::<Rela>(bytes.len() / 16));
     for (record, bytes) in records.iter_mut().zip(bytes.as_chunks::<16>().0) {
-        let row = profile_row(bytes, symbols.get())?;
-        record.write(row);
+        *record = profile_row(bytes, symbols.get())?;
     }
-    // SAFETY: every row was initialized only after validating its symbol.
-    Ok(Relocations::Full(unsafe { records.assume_init_ref() }))
+    Ok(Relocations::Full(records))
 }
 pub(crate) fn profile_row(bytes: &[u8; 16], symbols: u32) -> Result<Rela> {
     let row = Rela {

@@ -29,6 +29,26 @@ fn par_flatten_preserves_order_and_moves_owned_values() {
 }
 
 #[test]
+fn parallel_flatten_leaves_room_for_trailing_records_even_without_input() {
+    use bald_parallel_write::par_flatten_with_capacity;
+    bald_test_support_par::par(|par| {
+        for parts in [vec![], vec![vec![]], vec![vec![1, 2], vec![], vec![3]]] {
+            let expected: Vec<_> = parts.iter().flatten().copied().collect();
+            let output = par_flatten_with_capacity(par, parts, 64);
+            assert_eq!(output, expected);
+            assert!(output.capacity() >= 64);
+        }
+    });
+}
+
+#[test]
+#[should_panic(expected = "combined run length overflow")]
+fn flatten_rejects_overflow_even_for_zero_sized_values() {
+    let parts = vec![vec![(); usize::MAX], vec![()]];
+    bald_test_support_par::par(|par| par_flatten(par, parts));
+}
+
+#[test]
 fn flatten_drops_each_owned_item_once_after_publication() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Token<'a>(&'a AtomicUsize);
@@ -44,6 +64,22 @@ fn flatten_drops_each_owned_item_once_after_publication() {
     assert!(counts.iter().all(|n| n.load(Ordering::Relaxed) == 0));
     drop(out);
     assert!(counts.iter().all(|n| n.load(Ordering::Relaxed) == 1));
+}
+
+#[test]
+fn flatten_distributes_large_parts_in_order_and_keeps_append_capacity() {
+    let expected: Vec<_> = (0..32_768).collect();
+    let capacity = expected.len() + 1024;
+    for workers in [1, 4] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+        let mut parts: Vec<_> = expected.chunks(1000).map(<[_]>::to_vec).collect();
+        parts.insert(10, vec![]);
+        let output = bald_test_support_par::install(&pool, |par| {
+            bald_parallel_write::par_flatten_with_capacity(par, parts, capacity)
+        });
+        assert_eq!(output, expected);
+        assert!(output.capacity() >= capacity);
+    }
 }
 
 #[test]
