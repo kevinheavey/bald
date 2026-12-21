@@ -388,12 +388,24 @@ structure Assignment where
 def Assignment.defn (a : Assignment) : Defn :=
   ⟨key a.name.bytes,0,a.value,false,0,0,none⟩
 
+/-- The selected input sections associated with a linker-provided
+__start_ or __stop_ name. The addresses are hints for external audits. -/
+structure SectionMarker where
+  name : SymbolName
+  bases : List (Nat × Nat)
+
 structure LinkOptions where
   start : SymbolName := defaultEntry
   forced : List SymbolName := []
   definitions : List Assignment := []
   archiveMode : ArchiveMode := .lazy
   script : Option String := none
+  markers : List SectionMarker := []
+
+def LinkOptions.marked (opt : LinkOptions) (name : List Nat) :=
+  opt.markers.any fun m => m.name.bytes == name
+
+def LinkOptions.hints (opt : LinkOptions) := (opt.markers.flatMap SectionMarker.bases).eraseDups
 
 def LinkOptions.legacy (setting : Option Nat) : LinkOptions :=
   let name : SymbolName := ⟨"setting".toList.map Char.toNat,by decide,by decide,by decide⟩
@@ -432,7 +444,7 @@ STV_HIDDEN is more restrictive than STV_PROTECTED despite its lower code. -/
 def Job.visibility (j : Job) (name : List Nat) : Nat :=
   let requests := (select j.source.input).flatMap Object.visibility
   if requests.contains (name,2) then 2
-  else if requests.contains (name,3) then 3 else 0
+  else if requests.contains (name,3) || j.options.marked name then 3 else 0
 
 def Job.other (j : Job) (name : List Nat) (info : Nat) :=
   if info / 16 = 0 then 0 else j.visibility name
@@ -467,7 +479,8 @@ def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode :=
   decodeWith reg arc (.legacy setting) mode
 
 def LinkOptions.roots (opt : LinkOptions) (i : Input) (d : Defn) :=
-  d.sectionId :: opt.forced.filterMap fun n => (lookup i (key n.bytes)).map Defn.sectionId
+  let required := opt.forced.filterMap fun n => (lookup i (key n.bytes)).map Defn.sectionId
+  d.sectionId :: (required ++ opt.hints.map Prod.fst)
 
 def Part.scriptInput (p : Part) : Relr.Dynamic.Merge.Input :=
   {file := p.block.id / 65536, index := p.block.id % 65536, name := p.name,

@@ -1,6 +1,6 @@
 import LinkReferenceArchArchive
 import LinkReferenceArchAudit
-import LinkReferenceMerge
+import LinkReferenceSectionBounds
 import LinkReferenceRuntimeImage
 import LinkReferenceStripped
 import LinkReferenceSequence
@@ -212,16 +212,16 @@ def main (args : List String) : IO Unit := do
   | "-o" =>
     let b ← match request with
       | .inl (r,.runtime) => IO.ofExcept (Runtime.link r)
-      | .inl (r,.merge) => IO.ofExcept (Merge.link r)
-      | .inl (r,.ordinary) => IO.ofExcept (Boundaries.link r)
+      | .inl (r,.merge) => IO.ofExcept (SectionBounds.link r true)
+      | .inl (r,.ordinary) => IO.ofExcept (SectionBounds.link r false)
       | .inr x => IO.ofExcept x.link
     IO.FS.withFile name .writeNew fun f => f.write b
     IO.setAccessRights name {user := {read := true, write := true, execution := true}}
   | "--check" =>
     let verify ← match request with
       | .inl (r,.runtime) => pure (Runtime.check r)
-      | .inl (r,.merge) => pure (Merge.check r)
-      | .inl (r,.ordinary) => pure (Boundaries.check r)
+      | .inl (r,.merge) => pure (SectionBounds.check r true)
+      | .inl (r,.ordinary) => pure (SectionBounds.check r false)
       | .inr x => do pure (← IO.ofExcept x.image).check
     unless verify (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the reference layout")
@@ -230,7 +230,7 @@ def main (args : List String) : IO Unit := do
     match request with
     | .inl (r,profile) =>
       if let .runtime := profile then throw (IO.userError "runtime images require --check")
-      let _ ← IO.ofExcept (Sharing.audit r (← IO.FS.readBinFile name) stripped)
+      let _ ← IO.ofExcept (SectionBounds.audit r (← IO.FS.readBinFile name) stripped)
       pure ()
     | .inr p =>
       let _ ← IO.ofExcept (Arch.audit p (← IO.FS.readBinFile name) stripped)

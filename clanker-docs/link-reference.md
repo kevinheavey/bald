@@ -226,6 +226,44 @@ names other meanings. For example, GNU ld can round `_end` up to the next
 page after a text-only image. [The boundary tests](../verification/link_reference_boundaries.py)
 check that such a mismatch fails the audit.
 
+### Named section ranges
+
+A freestanding C program can collect entries from several translation
+units in a section with an ASCII C identifier for its name. For example,
+an entry declared with `__attribute__((section("hooks"), used))` contributes
+to the range from `__start_hooks` through the byte before `__stop_hooks`.
+Each endpoint is supplied only on demand. The range includes alignment
+gaps. Code, read-only or writable data and zero-fill storage are supported.
+
+The [resolver](../verification/LinkReferenceSectionNames.lean) first
+searches for ordinary definitions of both names. An archive member
+containing a `hooks` section alone cannot cause extraction. With
+`--gc-sections`, a live reference to either generated endpoint retains
+every selected member of that section. This also works for chains or
+cycles between tables. A reference from unreachable code has no effect.
+Lean treats an explicit `-u __start_hooks` as a request for the entire
+table, even without a relocation. External linkers can retain fewer
+members in that case.
+
+The [range check](../verification/LinkReferenceSectionBounds.lean)
+requires one output section of the same name containing exactly those
+inputs. A script can move it. Pooling leaves its members separate.
+Lean publishes absolute symbols with protected visibility unless a
+hidden declaration takes precedence. The full audit also accepts
+section-relative symbols and checks their section index, size and
+value against the actual output section. Both audits check the
+contribution addresses and bytes. A stripped audit needs a reachable
+address-bearing use of an endpoint or member. A size field or a
+`NONE` relocation can retain a group without revealing its location.
+
+The [selection proofs](../verification/LinkReferenceSectionProofs.lean)
+connect requested names, archive selection, GC roots and packed extents.
+The [image proofs](../verification/LinkReferenceSectionImage.lean)
+read the emitted symbol and relocated bytes for ordinary and pooled
+links. The [tests](../verification/link_reference_sections.py) compare
+GCC and Clang programs under Lean, GNU ld and Bald and reject altered
+section headers, symbol values, table data and references.
+
 ## Packed layout
 
 The default [section planner](../verification/LinkReferencePacking.lean)
@@ -297,8 +335,9 @@ sections.
 Scripts can select custom input names. For instance, `.tables : { *(.lookup*) }`
 can collect read-only lookup tables from a regular object and a library.
 The [input check](../verification/LinkReferenceScriptInputs.lean) uses
-the original selectors before inserting orphans. Every custom name must
-match a selector, including names in archive members that stay dormant.
+the original selectors before inserting orphans. Custom
+names outside the ordinary input profile must match a selector,
+including names in archive members that stay dormant.
 The same type and permission checks apply. PROGBITS can be read-only,
 executable or writable, and NOBITS must be writable. Writable executable
 sections remain unsupported.
@@ -1047,8 +1086,9 @@ covers both generated functions and the proofs of agreement.
 
 The input profile covers regular ELF64 little-endian relocatables,
 nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
-`.bss` NOBITS and dotted subsections, [script-selected custom
-names](#script-placement), local and section-symbol references,
+`.bss` NOBITS and dotted subsections, [C identifier names](#named-section-ranges)
+on x86-64, [script-selected custom names](#script-placement),
+local and section-symbol references,
 default, hidden and protected global and weak symbols, absolute definitions,
 nonempty global `STT_OBJECT` COMMON declarations,
 COMDAT, GNU section retention, optional section GC, the frame records

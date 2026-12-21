@@ -23,7 +23,7 @@ import LinkReferenceUnique
 import LinkReferenceCommands
 import LinkReferencePublished
 import LinkReferenceVisibility
-import LinkReferenceMergeSymbols
+import LinkReferenceSectionImage
 import LinkReferenceExports
 import LinkReferenceWinnerRow
 import LinkReferenceAbsolute
@@ -78,8 +78,13 @@ run_cmd do
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``request_iff, ``visibility_byte,
       ``read_programs, ``Boundaries.resolvedWith, ``Boundaries.winnerWith,
-      ``Merge.programs_read, ``Merge.verified, ``Merge.link_correct, ``Merge.checked_image,
+      ``Merge.programs_read, ``Merge.verified, ``Merge.write_correct, ``Merge.link_correct, ``Merge.checked_image,
       ``Merge.boundary, ``Merge.symbol_row, ``Merge.boundary_row,
+      ``SectionBounds.provided, ``SectionBounds.unused, ``SectionBounds.winner,
+      ``SectionBounds.extent, ``SectionBounds.constructed, ``SectionBounds.rooted,
+      ``SectionBounds.write_correct, ``SectionBounds.check_iff, ``SectionBounds.link_correct,
+      ``SectionBounds.checked_image, ``SectionBounds.audited, ``SectionBounds.visibility,
+      ``SectionBounds.published_row, ``SectionBounds.relocated,
       ``Merge.alias_base, ``Merge.alias_row,
       ``Boundaries.resolved, ``Boundaries.winner, ``Boundaries.published, ``Boundaries.relocated,
       ``Boundaries.linked, ``Boundaries.checked_image, ``Boundaries.accepted, ``Boundaries.audited,

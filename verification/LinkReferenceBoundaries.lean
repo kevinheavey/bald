@@ -96,12 +96,13 @@ def check (r : Request) (b : ByteArray) :=
   | .ok p => validate p.job b
   | .error _ => false
 
-private def locate (p : Plan) (b : ByteArray) (stripped : Bool) : ResultOf LinkPlan.Layout :=
+def locate (p : Plan) (b : ByteArray) (stripped : Bool) : ResultOf LinkPlan.Layout :=
   if stripped then
-    match Stripped.placements p.job b with
+    match Stripped.anchored p.job b with
     | some l => pure l
     | none => throw "cannot locate every contribution from the entry point"
-  else placementsProvided p.job b (p.supplied.map (·.name.bytes))
+  else placementsProvided p.job b
+    (p.supplied.map (·.name.bytes) ++ p.job.options.markers.map (·.name.bytes))
 
 /-- Recover addresses before choosing the byte and layout contract.
 Both paths check the program header extent before traversing it. -/

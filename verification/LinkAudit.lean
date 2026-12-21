@@ -98,8 +98,10 @@ private def locateParts (j : Job) (b : ByteArray) (out : FileInfo) (ps : List Se
   let mut seeds := []
   let mut complete := true
   let mut frame := 0
+  let marked := j.options.hints
   for p in j.parts do
-    let hint ← if p.block.unwind then some <$> frameBase b out frame else pure none
+    let hint ← if p.block.unwind then some <$> frameBase b out frame
+      else pure (marked.lookup p.block.id)
     if p.block.unwind then frame := frame+1
     match ← labelBase j p out hint with
     | some addr => seeds := (p.block.id,addr) :: seeds

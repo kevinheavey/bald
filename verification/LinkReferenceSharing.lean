@@ -69,7 +69,8 @@ then input order. A host cannot itself become an alias later.
 During audit, accept the producer's choice to leave a copy separate. -/
 def aliases (j : Job) (actual : Option Layout := none) : List Alias := Id.run do
   if j.options.script.isSome then return []
-  let ps := (j.parts.filter eligible).mergeSort fun p q =>
+  let pinned := j.options.hints.map Prod.fst
+  let ps := (j.parts.filter fun p => eligible p && !pinned.contains p.block.id).mergeSort fun p q =>
     p.size > q.size || (p.size == q.size && p.alignment ≥ q.alignment)
   let mut kept := []
   let mut result := []
