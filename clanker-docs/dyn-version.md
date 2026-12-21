@@ -90,4 +90,11 @@ version's weak flag and the exact parent lists. GNU output contains two
 parents for C in the order A then B. LLD accepts one parent in the
 script and omits the dependency on disk.
 
+A client also takes the address of `bar`. The library defines `bar@`
+with version word `0x8001`. Both Lean modes reject the unresolved bare
+request with `-z defs`. An open shared link keeps it undefined. The
+[host check](link-dynamic.md#host-provided-definitions-in-plugins)
+and a real `dlopen` both select the executable's `bar` at value 42.
+Looking up the library's own definition directly still gives 33.
+
 Run `scripts/check-relr-proof.sh --dynamic` on glibc Linux x86-64.
