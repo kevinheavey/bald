@@ -335,6 +335,15 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   references from kept sections (GNU ld 2.44 also warns for collected ones).
 - `-Bsymbolic-functions` and `-Bsymbolic-non-weak-functions` bind only
   STT_FUNC, as in lld: an IFUNC stays interposable (GNU ld binds it).
+- In LLD mode a `-Bsymbolic` library binds GNU-unique data locally, as lld
+  does, but a GNU-unique thread-local that only general-dynamic code reaches
+  is named in both words of its GOT pair, so the loader's unique table gives
+  every module one C++ `inline thread_local` instance. LLD 23 names it in the
+  module record only and keeps the offset local: right when the table picks
+  this library, a read of another module's block at this library's offset
+  when it picks another. Descriptor (the AArch64 default) and initial-exec
+  slots stay local, as in lld. GNU ld names unique thread-locals in every
+  model.
 - Under a dynamic list a library binds unlisted exports directly, including
   IFUNCs and thread-locals (GNU ld leaves those interposable), as lld does.
 - `.symtab` writes hidden, internal and version-script-localized definitions
