@@ -140,7 +140,7 @@ private def mapped (b : ByteArray) (f : FileInfo) (ps : List Segment) (name : St
     number b (number b 32 8 + idx*56 + 4) 4 == 4) "invalid unwind mapping"
   return ⟨address,s.start,s.size⟩
 
-private def relative (b : ByteArray) (p base : Nat) : ResultOf Nat := do
+def relative (b : ByteArray) (p base : Nat) : ResultOf Nat := do
   let addr := (base : Int) + Form.signed.extend (number b p 4)
   need (0 ≤ addr && addr < modulus) "unwind address overflow"
   return addr.toNat
@@ -203,10 +203,9 @@ private def compactFrames (b : ByteArray) (t : Table) (dynamic : Bool) : ResultO
     off := off+size
   throw "invalid unwind extent"
 
-/-- Scan all physical records, including FDEs absent from the index.
-Decode each index row separately, following its data-relative pointer. -/
-def output (b : ByteArray) (compact := false) (dynamic := false) : ResultOf Tables := do
-  let f ← if dynamic then readInfoFor 8 3 62 b 11 else readInfoAs 8 2 b
+/-- Both the fixed and variable-length frame readers require the same
+read-only mappings and an exact PT_GNU_EH_FRAME. -/
+def locations (b : ByteArray) (f : FileInfo) : ResultOf (Table × Table) := do
   let start := number b 32 8
   let n := number b 56 2
   need (start ≥ 64 && number b 54 2 == 56 && start+n*56 ≤ b.size) "unwind PHDR extent"
@@ -219,7 +218,12 @@ def output (b : ByteArray) (compact := false) (dynamic := false) : ResultOf Tabl
   need (g.offset == h.offset && g.vaddr == h.address && g.filesz == h.size &&
     g.memsz == h.size && number b (start+idx*56+4) 4 == 4) "invalid PT_GNU_EH_FRAME"
   need (h.offset+h.size ≤ t.offset || t.offset+t.size ≤ h.offset) "overlapping unwind sections"
-  let frames ← if compact then compactFrames b t dynamic else historyFrames b t
+  return (t,h)
+
+/-- Follow each data-relative pointer separately. For variable-length
+records it must reach a boundary discovered by the physical scan. -/
+def readIndex (b : ByteArray) (t h : Table) (frames : List Row) (compact : Bool) :
+    ResultOf (List Row) := do
   let count := number b (h.offset+8) 4
   need (h.size == 12 + count*8 && number b h.offset 4 == 0x3b031b01 &&
     (← relative b (h.offset+4) (h.address+4)) == t.address) "invalid unwind header"
@@ -237,7 +241,14 @@ def output (b : ByteArray) (compact := false) (dynamic := false) : ResultOf Tabl
         frame b t (ptr-t.address)
     need (r.span.start == pc && r.span.size > 0) "invalid unwind search key"
     index := r :: index
-  return ⟨frames,index.reverse⟩
+  return index.reverse
+
+/-- Scan all physical records, including FDEs absent from the index. -/
+def output (b : ByteArray) (compact := false) (dynamic := false) : ResultOf Tables := do
+  let f ← if dynamic then readInfoFor 8 3 62 b 11 else readInfoAs 8 2 b
+  let (t,h) ← locations b f
+  let frames ← if compact then compactFrames b t dynamic else historyFrames b t
+  return ⟨frames,← readIndex b t h frames compact⟩
 
 def Before (x y : Row) := x.span.start + x.span.size ≤ y.span.start
 

@@ -59,6 +59,41 @@ retired FDE without indexing it, reversing two otherwise correct table
 rows, and moving a header key and its FDE together to the forwarding
 entry while keeping the search table sorted.
 
+## Frame replacement on AArch64 and RISC-V
+
+A warm AArch64 link can move the frame stream, append a second CIE
+and retire the old FDE for an edited function. The fresh writer
+can use one CIE and pack the two live records next to each other.
+[The history reader](../verification/LinkHistoryFrameTables.lean)
+follows each actual CIE pointer and checks both GNU and LLVM
+`zR` formats. It requires an exact terminator, maps the header and
+stream through read-only loads and checks every search pointer, key
+and range. Zero-length records may occur only on the native side.
+No indexed record may be retired. The sorted table must be a permutation
+of all live records with their actual FDE addresses.
+
+[The comparison](../verification/LinkHistoryFrameImage.lean) links
+the current objects from scratch. This case covers static text with a
+common entry-relative layout and one function per frame range. It
+allows different load addresses and independently placed frame streams.
+It checks every loaded byte of each non-frame contribution, including
+data left untouched by the patch. The live records must match the
+fresh stream in entry-relative start, length, CIE format and every byte
+of the call frame instructions, including padding. The
+[lookup theorem](../verification/LinkHistoryFrameAgreement.lean)
+relates native predecessor search at any PC to membership and coverage
+in the fresh stream. It compares the instruction bytes without
+interpreting them.
+
+[At each edit](../verification/LinkHistoryFrameEdits.lean) the plan
+starts from the preceding successful output. An in-place patch or
+replacement must have exactly that preimage, resized for a replacement.
+Only a full link can supply the candidate file directly. The checker
+compares the candidate with the published file and the fresh link with
+a separate sparse repair. A rejection requires a failed reference link
+and preservation of the old output. These conclusions depend on
+successful replay of the captured inputs and plans.
+
 ## Fresh links
 
 With `--eh-frame-hdr`, the [runtime builder](../verification/LinkReferenceRuntimeImage.lean)

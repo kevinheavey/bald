@@ -401,7 +401,7 @@ fi
         LinkTransactionMir LinkTransactionSites LinkTransaction LinkRollbackMir LinkRollback LinkMappedMir LinkPartialMir LinkPartial \
         LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire LinkHistoryAudit LinkHistoryProofs LinkDeltaFrontendProofs \
         LinkPatchProofs LinkHistoryNativeProofs LinkRetainedProofs LinkGuardProofs LinkGuardRuntimeProofs \
-        LinkHistoryArchProofs
+        LinkHistoryArchProofs LinkHistoryFrameProofs
 ) &
 modules=$!
 link_crates=(fast-relink elf-relink elf-driver native-runtime link-outcome output-io
