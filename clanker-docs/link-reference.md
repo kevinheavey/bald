@@ -2044,7 +2044,8 @@ section base. The two agree because every input alignment divides the
 alignment of the output section.
 
 [The replay](../verification/aeneas/LinkNativeLoads.lean) starts from
-the ELF and program header sizes and the groups in each permission run.
+the header extent including any GNU property note, and the groups in
+each permission run.
 [Output placement](../verification/aeneas/LinkNativeOutput.lean) aligns
 the previous end or a higher address requested by a script with Rust's
 checked alignment. [The input loop](../verification/aeneas/LinkNativeGroup.lean)
@@ -2056,9 +2057,12 @@ counting file bytes at the first NOBITS output. It keeps advancing the
 virtual address through all zero-fill inputs. The translated
 [congruence and segment functions](../verification/aeneas/LinkNativeCursor.lean)
 place the file image at the same page offset as its virtual address
-and round both cursors independently for the next load. The replay
-uses `SeparateCode::Loadable` and 4096-byte pages. It proves that all
-the resulting section addresses and offsets equal the reference's.
+and compute the page-aligned fallback with `SeparateCode::Loadable`
+and 4096-byte pages. For an explicit script placement, the replay can
+keep the exact cursors when consecutive file-backed mappings share a
+page with identical permissions and virtual-to-file translation. The
+congruence proof covers the resulting unaligned file cursor too. All
+section addresses and offsets equal the reference's.
 
 [The cursor fixture](../verification/link_reference_cursors.py) puts
 13 bytes of script padding before an aligned BSS. The writable load

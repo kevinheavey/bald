@@ -55,6 +55,7 @@ theorem valid (ready : prepare r = .ok j) (image : Implements j l out) :
     · change ((outputs j).map (·.placed.addr)).length < 0xff00
       rw [List.length_map]
       have := scope.2.1.2.1
+      simp only [allocatedRows,List.length_append,List.length_map] at this
       omega
     intro e mem
     obtain ⟨s,hit,rfl⟩ := List.mem_map.mp mem
