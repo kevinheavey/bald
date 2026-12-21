@@ -22,6 +22,7 @@ import LinkReferenceAArch64AddressProofs
 import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptProvideProofs
 import LinkReferenceScriptPhdrRuntimeProofs
+import LinkReferenceScriptPhdrInputs
 import LinkReferenceScriptRootProofs
 import LinkReferenceScriptDataProofs
 import LinkReferenceAArch64Conditional
@@ -127,6 +128,7 @@ run_cmd do
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
       ``Packing.Region.Separated.trans, ``Packing.Region.step,
       ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,
+      ``member_section, ``member_parts, ``region_section,
       ``output_groups, ``slot_section, ``layout_exact, ``separated, ``slot_span, ``file_exact,
       ``ScriptData.capture, ``ScriptData.encoded, ``ScriptData.materialized, ``ScriptData.loaded_word,
       ``ScriptData.loaded_reservation, ``Packing.ScriptLayout.reservation,
@@ -145,6 +147,9 @@ run_cmd do
       ``ScriptPhdr.residue, ``ScriptPhdr.adjusted_congruent, ``ScriptPhdr.inventoryDeclared,
       ``ScriptPhdr.allocated_after, ``ScriptPhdr.after_headers,
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
+      ``ScriptPhdr.placed_exact, ``ScriptPhdr.within_output, ``ScriptPhdr.Within.houses,
+      ``ScriptPhdr.input_section, ``ScriptPhdr.packed_input,
+      ``Houses.stored, ``input_stored, ``packed_storage,
       ``ScriptPhdr.Metadata.unbacked, ``ScriptPhdr.Metadata.prepared, ``ScriptPhdr.Metadata.readback,
       ``ScriptPhdr.Metadata.link_checked, ``ScriptPhdr.Metadata.published,
       ``ScriptPhdr.Metadata.audited, ``ScriptPhdr.covered_iff, ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,

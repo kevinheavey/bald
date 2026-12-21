@@ -1462,6 +1462,20 @@ exception data.
   contribution to the actual containing program header. The virtual and
   file cursors advance independently. An 8 MiB-aligned BSS and a boundary
   case at 2^46 each keep the file below 32 KiB.
+* [packed_storage](../verification/LinkReferencePackedStorage.lean)
+  follows each selected input through its actual ELF section and load.
+  For every byte of initialized storage the loader uses the contribution's
+  own file offset plus the byte index. Every NOBITS byte reads as zero
+  with no file offset. `input_stored` gives the same byte result for any
+  validated mapping, including the ones recovered by an audit.
+* [placed_exact and packed_input](../verification/LinkReferenceScriptPhdrInputs.lean)
+  prove the corresponding result with explicit `PHDRS`. The declared
+  allocator preserves the complete multiset of input contributions.
+  The script's requested address, indexed ELF row, inherited load name,
+  table slot and relocation base agree on the position, permission class,
+  alignment and storage of each input. The [integration test](../verification/link_reference_packed_inputs.py)
+  reverses two code owners and checks their metadata, aligned data and
+  zero tail in fresh, repaired and stripped images.
 * [zero_tail and zero_gap](../verification/LinkReferencePadding.lean)
   cover gaps within and between sections. In a constructed file, every
   address in a packed load outside the initialized inputs reads as zero.
