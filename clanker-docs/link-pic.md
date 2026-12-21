@@ -160,6 +160,14 @@ For a successful link with a relative manifest, `Pic.link_loaded`
 uses the [independent program-header reader](../verification/RelrElf.lean)
 and [relative loader theorem](relr-proof.md) to establish the expected
 word values and visit counts for every bias and permutation of actions.
+[Pic.link_rebased](../verification/LinkPicLoadProofs.lean) derives the
+manifest from the successful PIE link. Each shared GOT slot holds
+the selected value plus the bias modulo 2^64 for a moving definition,
+or its original value for a fixed definition or absent weak symbol.
+These cases receive one visit and zero visits respectively.
+`Pic.shared_after_load` shows that each retained key occurs exactly
+once in the allocation. At any bias, the signed 32-bit displacements of all
+its next-RIP uses with addend -4 reach the same loaded slot.
 [Bootstrap.addresses](../verification/LinkPicStartupProofs.lean)
 connects the carry, shift and cursor steps of the RELR loop to the
 actual table via the program headers. It allows every initial value

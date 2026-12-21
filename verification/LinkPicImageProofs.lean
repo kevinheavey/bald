@@ -14,16 +14,17 @@ private theorem static_fields {j : Job} {relax : Bool} {plan : Plan}
   subst plan
   exact ⟨_,List.Subset.refl _⟩
 
-private theorem pie_fields {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manifest}
+theorem pie_fields {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manifest}
     (ok : piePlan j relax pack = .ok (plan,fs)) :
-    ∃ l, fields j l (atId l (freshId j)) relax ⊆ plan.fields := by
+    ∃ l, fields j l (atId l (freshId j)) relax ⊆ plan.fields ∧
+      manifest j l (atId l (freshId j)) relax pack = .ok fs := by
   obtain ⟨_,_,more⟩ := bind_read ok
   obtain ⟨_,_,more⟩ := bind_read more
-  obtain ⟨_,_,more⟩ := bind_read more
+  obtain ⟨_,spec,more⟩ := bind_read more
   obtain ⟨_,_,last⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at last
-  obtain ⟨rfl,_⟩ := last
-  exact ⟨_,fun _ m => List.mem_append_left _ (List.mem_append_left _ m)⟩
+  obtain ⟨rfl,rfl⟩ := last
+  exact ⟨_,fun _ m => List.mem_append_left _ (List.mem_append_left _ m),spec⟩
 
 private theorem produced {j : Job} {opts : Options} {x : Output}
     (ok : produce j opts = .ok x) :
@@ -33,11 +34,27 @@ private theorem produced {j : Job} {opts : Options} {x : Output}
   · obtain ⟨⟨plan,fs⟩,pie,endEq⟩ := bind_read ok
     simp only [pure,Except.pure,Except.ok.injEq] at endEq
     subst x
-    exact pie_fields pie
+    obtain ⟨l,all,_⟩ := pie_fields pie
+    exact ⟨l,all⟩
   · obtain ⟨plan,static,endEq⟩ := bind_read ok
     simp only [pure,Except.pure,Except.ok.injEq] at endEq
     subst x
     exact static_fields static
+
+/-- Both attempts lower the same input. Only the relaxation policy can change. -/
+theorem prepared {opts : Options} {r : Request} {x : Output}
+    (ready : prepare opts r = .ok x) :
+    ∃ j relax, input r = .ok j ∧ (relax = opts.relax ∨ relax = false) ∧
+      produce j { opts with relax } = .ok x := by
+  obtain ⟨_,_,more⟩ := bind_read ready
+  obtain ⟨j,inputs,more⟩ := bind_read more
+  obtain ⟨_,_,more⟩ := bind_read more
+  obtain ⟨y,first,choice⟩ := bind_read more
+  split at choice
+  · exact ⟨j,false,inputs,.inr rfl,choice⟩
+  · simp only [pure,Except.pure,Except.ok.injEq] at choice
+    subst y
+    exact ⟨j,opts.relax,inputs,.inl rfl,first⟩
 
 theorem link_fields {opts : Options} {r : Request} {b : ByteArray} (ok : link opts r = .ok b) :
     ∃ ms j l relax x,
@@ -50,19 +67,11 @@ theorem link_fields {opts : Options} {r : Request} {b : ByteArray} (ok : link op
   obtain ⟨x,ready,_⟩ := bind_read ok
   simp only [check,ready,Bool.and_eq_true] at verified
   have valid := (check_iff ..).mp verified.1
-  obtain ⟨_,_,more⟩ := bind_read ready
-  obtain ⟨j,inputs,more⟩ := bind_read more
+  obtain ⟨j,relax,inputs,mode,made⟩ := prepared ready
   obtain ⟨_,_,rest⟩ := bind_read inputs
   obtain ⟨ms,archive,rest⟩ := bind_read rest
   obtain ⟨_,_,parsed⟩ := bind_read rest
-  obtain ⟨_,_,more⟩ := bind_read more
-  obtain ⟨y,first,choice⟩ := bind_read more
-  split at choice
-  · obtain ⟨l,all⟩ := produced choice
-    exact ⟨ms,j,l,false,x,archive,parsed,.inr rfl,ready,valid,all⟩
-  · simp only [pure,Except.pure,Except.ok.injEq] at choice
-    subst y
-    obtain ⟨l,all⟩ := produced first
-    exact ⟨ms,j,l,opts.relax,x,archive,parsed,.inl rfl,ready,valid,all⟩
+  obtain ⟨l,all⟩ := produced made
+  exact ⟨ms,j,l,relax,x,archive,parsed,mode,ready,valid,all⟩
 
 end LinkReference.Pic

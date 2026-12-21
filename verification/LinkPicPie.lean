@@ -15,9 +15,8 @@ def wordSpec (pack relative : Bool) (f : Field) : Relr.Mixed.Field :=
     if !relative then .fixed else if pack && f.place % 2 == 0 then .implicit else .explicit
   ⟨f.place,kind,Form.wide.bits f.expression⟩
 
-def manifest (j : Job) (l : Layout) (got : Base) (relax pack : Bool) : ResultOf Manifest := do
-  let keys := gotKeys j relax
-  let mut words := (keys ++ anchor j keys).map fun k => wordSpec pack (moving j k) (pointer j l got keys k)
+private def bodyWords (j : Job) (l : Layout) (pack : Bool) : ResultOf Manifest := do
+  let mut words := []
   for p in j.parts do
     need (p.alignment ≤ page) "static PIE requires at most page alignment"
     for a in p.block.sites do
@@ -37,7 +36,13 @@ def manifest (j : Job) (l : Layout) (got : Base) (relax pack : Bool) : ResultOf 
       | .pc32 | .plt32 | .pc64 =>
         need relative "PC-relative use of a fixed address"
       | .size32 | .size64 | .literal => pure ()
-  return words.mergeSort fun x y => decide (x.site ≤ y.site)
+  return words
+
+def manifest (j : Job) (l : Layout) (got : Base) (relax pack : Bool) : ResultOf Manifest := do
+  let words ← bodyWords j l pack
+  let keys := gotKeys j relax
+  let slots := (keys ++ anchor j keys).map fun k => wordSpec pack (moving j k) (pointer j l got keys k)
+  return (words ++ slots).mergeSort fun x y => decide (x.site ≤ y.site)
 
 /-- Read the emitted program headers and the mapped words, without
 using the section table, planned offsets or the bootstrap. -/
