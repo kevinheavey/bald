@@ -2123,6 +2123,30 @@ targets. The large x86-64 cases exercised both partition algorithms.
 Callers of different rejected functions stayed distinct. Callers with
 the same target could still fold.
 
+### First refinement of ICF classes (Ryzen 9 7950X3D, 2026-12-21)
+
+The first refinement used to find shared classes, hash all their members
+and write them all back. The initial comparison has already established
+exact static equality. Each class keeps its earliest member and all
+members that still match it. Only the rest need hashing and partitioning
+within their old class. Exactly these nodes change ID, including any
+that become singletons. Keep the reverse dependency worklist for later
+rounds. This also removes the first pass's unsafe parallel writeback.
+The partition code is shared with Mach-O and PE.
+
+Against 58cbe83fcb, two opposite-order diagnostics with
+`--stats --no-fork` put ICF at 208 -> 197 ms and 219 -> 208 ms on
+Chrome release x86-64 and AArch64 respectively. With `--icf=all`
+added, Zed debug went from 375 to 357 ms in ICF, Bevy from 203 to
+191 ms and rustc-driver from 27 to 26 ms. In four balanced pairs of
+ordinary cache-off links, the eight whole-link estimates ranged from
+0.6% to 2.1% faster. Only ClickHouse release with `--icf=all` had a
+paired 95% interval excluding zero before multiple comparisons
+(0.8–3.3% faster). Treat these as small effects. Four-worker controls
+were inconclusive. Outputs matched byte for byte, including GNU and
+LLD tests on six ELF targets with rejected functions and references
+to them.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
