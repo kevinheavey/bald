@@ -132,10 +132,7 @@ impl LimitErrors<'_> {
     pub fn diagnostics(self) -> Vec<LimitError> {
         // At most two heap, three initial and three maximum diagnostics.
         let mut errors = Vec::with_capacity(8);
-        let format = self.config.check_limits(self.heap_base, self.memory64, self.shared, self.pic, |error| {
-            errors.push(error);
-            Ok(())
-        });
+        let format = self.config.check_limits(self.heap_base, self.memory64, self.shared, self.pic, &mut errors);
         // Report an unencodable descriptor when the CLI fields themselves passed.
         if errors.is_empty()
             && let Err(error) = format
@@ -154,13 +151,10 @@ impl MemoryConfig {
         shared: bool,
         pic: bool,
     ) -> Result<MemoryType, LimitErrors<'_>> {
-        self.check_limits(heap_base, memory64, shared, pic, Err).map_err(|_| LimitErrors {
-            config: self,
-            heap_base,
-            memory64,
-            shared,
-            pic,
-        })
+        match self.check_limits(heap_base, memory64, shared, pic, &mut FirstError) {
+            Ok(memory) => Ok(memory),
+            Err(_) => Err(LimitErrors { config: self, heap_base, memory64, shared, pic }),
+        }
     }
 
     fn check_limits(
@@ -169,55 +163,115 @@ impl MemoryConfig {
         memory64: bool,
         shared: bool,
         pic: bool,
-        mut report: impl FnMut(LimitError) -> Result<(), LimitError>,
+        report: &mut impl Report,
     ) -> Result<MemoryType, LimitError> {
-        let page = self.page.bytes();
+        let bounds = PageBounds::new(self.page, memory64);
+        let needed = bounds.check_heap(heap_base, self.heap, report)?;
+        let initial = bounds.initial(needed, self.initial, report)?;
+        let growth = bounds.growth(initial, self.maximum, shared, pic, report)?;
+        bounds.check_format(initial, self.maximum, growth)?;
+        Ok(MemoryType { initial, growth, page: self.page, memory64 })
+    }
+}
+
+// Both paths check fields in the same order. Only diagnostics allocates a list.
+trait Report {
+    fn emit(&mut self, error: LimitError) -> Result<(), LimitError>;
+}
+
+struct FirstError;
+
+impl Report for FirstError {
+    fn emit(&mut self, error: LimitError) -> Result<(), LimitError> {
+        Err(error)
+    }
+}
+
+impl Report for Vec<LimitError> {
+    fn emit(&mut self, error: LimitError) -> Result<(), LimitError> {
+        self.push(error);
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PageBounds {
+    kind: PageSize,
+    page: u64,
+    cli_bytes: u64,
+    max_pages: u64,
+    encodable: u64,
+}
+
+impl PageBounds {
+    fn new(kind: PageSize, memory64: bool) -> Self {
+        let page = kind.bytes();
         let cli_bytes = if memory64 { 1u64 << 34 } else { 1u64 << 32 };
         let max_pages = if memory64 { cli_bytes / page } else { (cli_bytes / page).min(u64::from(u32::MAX)) };
-        if !self.heap.is_multiple_of(page) {
-            report(LimitError::HeapAlignment(self.page))?;
+        // Layout alone may request more than the CLI cap, up to the format limit.
+        let encodable = match (memory64, kind) {
+            (true, PageSize::Byte) => u64::MAX,
+            (true, PageSize::Standard) => 1u64 << 48,
+            (false, _) => max_pages,
+        };
+        Self { kind, page, cli_bytes, max_pages, encodable }
+    }
+
+    fn check_heap(self, heap_base: u64, heap: u64, report: &mut impl Report) -> Result<u64, LimitError> {
+        let Self { page, cli_bytes, .. } = self;
+        if !heap.is_multiple_of(page) {
+            report.emit(LimitError::HeapAlignment(self.kind))?;
         }
         let max_heap = cli_bytes.saturating_sub(heap_base);
-        if self.heap > max_heap {
-            report(LimitError::HeapTooLarge(max_heap))?;
+        if heap > max_heap {
+            report.emit(LimitError::HeapTooLarge(max_heap))?;
         }
         // LLD continues checking the next field with its unsigned layout cursor
         // even after an oversized heap. Overflow here already implies a heap error.
-        let needed = heap_base.wrapping_add(self.heap);
-        let initial_bytes = if let Some(n) = self.initial {
+        Ok(heap_base.wrapping_add(heap))
+    }
+
+    fn initial(self, needed: u64, requested: Option<NonZeroU64>, report: &mut impl Report) -> Result<u64, LimitError> {
+        let Self { page, cli_bytes, .. } = self;
+        let initial_bytes = if let Some(n) = requested {
             let bytes = n.get();
             if !bytes.is_multiple_of(page) {
-                report(LimitError::InitialAlignment(self.page))?;
+                report.emit(LimitError::InitialAlignment(self.kind))?;
             }
             if bytes < needed {
-                report(LimitError::InitialTooSmall(needed))?;
+                report.emit(LimitError::InitialTooSmall(needed))?;
             }
             if bytes > cli_bytes {
-                report(LimitError::InitialTooLarge(cli_bytes))?;
+                report.emit(LimitError::InitialTooLarge(cli_bytes))?;
             }
             bytes
         } else {
             needed
         };
-        let initial = initial_bytes.div_ceil(page);
-        // Layout alone may request more than the CLI cap, up to the format limit.
-        let encodable = match (memory64, self.page) {
-            (true, PageSize::Byte) => u64::MAX,
-            (true, PageSize::Standard) => 1u64 << 48,
-            (false, _) => max_pages,
-        };
-        let growth = match self.maximum {
+        Ok(initial_bytes.div_ceil(page))
+    }
+
+    fn growth(
+        self,
+        initial: u64,
+        maximum: Maximum,
+        shared: bool,
+        pic: bool,
+        report: &mut impl Report,
+    ) -> Result<Growth, LimitError> {
+        let Self { page, cli_bytes, max_pages, .. } = self;
+        let growth = match maximum {
             Maximum::Bytes(n) => {
                 let bytes = n.get();
                 if !bytes.is_multiple_of(page) {
-                    report(LimitError::MaximumAlignment(self.page))?;
+                    report.emit(LimitError::MaximumAlignment(self.kind))?;
                 }
                 let needed = initial.wrapping_mul(page);
                 if bytes < needed {
-                    report(LimitError::MaximumTooSmall(needed))?;
+                    report.emit(LimitError::MaximumTooSmall(needed))?;
                 }
                 if bytes > cli_bytes {
-                    report(LimitError::MaximumTooLarge(cli_bytes))?;
+                    report.emit(LimitError::MaximumTooLarge(cli_bytes))?;
                 }
                 Growth::bounded(bytes / page, shared)
             }
@@ -229,10 +283,15 @@ impl MemoryConfig {
             }
             Maximum::Automatic | Maximum::Fixed => Growth::Unbounded,
         };
+        Ok(growth)
+    }
+
+    fn check_format(self, initial: u64, maximum: Maximum, growth: Growth) -> Result<(), LimitError> {
+        let Self { page, encodable, .. } = self;
         if initial > encodable {
             return Err(LimitError::InitialTooLarge(encodable.saturating_mul(page)));
         }
-        if let Maximum::Bytes(n) = self.maximum
+        if let Maximum::Bytes(n) = maximum
             && n.get() / page > encodable
         {
             return Err(LimitError::MaximumTooLarge(encodable.saturating_mul(page)));
@@ -240,14 +299,11 @@ impl MemoryConfig {
         if let Growth::Bounded(limit) | Growth::Shared(limit) = growth
             && limit < initial
         {
-            return Err(match self.maximum {
+            return Err(match maximum {
                 Maximum::Bytes(_) => LimitError::MaximumTooSmall(initial.saturating_mul(page)),
                 Maximum::Automatic | Maximum::Fixed => LimitError::InitialExceedsMaximum,
             });
         }
-        Ok(MemoryType { initial, growth, page: self.page, memory64 })
+        Ok(())
     }
 }
-
-#[cfg(kani)]
-mod proofs;

@@ -1,0 +1,11 @@
+case	file	before	after	clean	mutant
+LimitCursor	limits	heap_base.wrapping_add(heap)	heap_base.saturating_add(heap)	some (.bad [.HeapTooLarge 0#u64])	some (.bad [.HeapTooLarge 0#u64,.InitialTooSmall 18446744073709551615#u64])
+LimitRequest	limits	LimitError::InitialTooSmall(needed)	LimitError::InitialTooSmall(bytes)	some (.bad [.HeapAlignment .Standard,.InitialAlignment .Standard,.InitialTooSmall 65537#u64,.MaximumAlignment .Standard,.MaximumTooSmall 65536#u64])	some (.bad [.HeapAlignment .Standard,.InitialAlignment .Standard,.InitialTooSmall 1#u64,.MaximumAlignment .Standard,.MaximumTooSmall 65536#u64])
+LimitCeiling	limits	initial_bytes.div_ceil(page)	initial_bytes / page	some (.bad [.MaximumTooSmall 131072#u64])	some (.pass 1#u64 (some 1#u64) .Standard false false)
+LimitLower	limits	initial.wrapping_mul(page)	initial	some (.bad [.HeapAlignment .Standard,.InitialAlignment .Standard,.InitialTooSmall 65537#u64,.MaximumAlignment .Standard,.MaximumTooSmall 65536#u64])	some (.bad [.HeapAlignment .Standard,.InitialAlignment .Standard,.InitialTooSmall 65537#u64,.MaximumAlignment .Standard])
+LimitZero	limits	Maximum::Fixed if initial != 0	Maximum::Fixed if initial == 0	some (.pass 0#u64 none .Standard false false)	some (.pass 0#u64 (some 0#u64) .Standard false false)
+LimitPic	limits	if pic { max_pages } else { initial }	if pic { initial } else { max_pages }	some (.pass 1#u64 (some 262144#u64) .Standard true true)	some (.pass 1#u64 (some 1#u64) .Standard true true)
+LimitPages	limits	.min(u64::from(u32::MAX))	.max(u64::from(u32::MAX))	some (.bad [.InitialTooLarge 4294967295#u64])	some (.pass 4294967296#u64 none .Byte false false)
+LimitLast	limits	if initial > encodable	if initial >= encodable	some (.pass 4294967295#u64 none .Byte false false)	some (.bad [.InitialTooLarge 4294967295#u64])
+LimitList	limits	if errors.is_empty()	if !errors.is_empty()	some (.bad [.InitialTooLarge 4294967295#u64])	some (.bad [])
+LimitFormat	limits	&& limit < initial	&& limit > initial	some (.bad [.InitialExceedsMaximum])	some (.pass 17179869185#u64 (some 17179869184#u64) .Byte true true)
