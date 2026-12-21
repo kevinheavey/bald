@@ -6,6 +6,7 @@ import LinkKeyBases
 import LinkKeyMapped
 import LinkKeyRegions
 import LinkBatchShards
+import LinkBatchFields
 import LinkStorageBlock
 import Lean
 
@@ -41,6 +42,8 @@ run_cmd do
       ``LinkReference.Keys.prepare_ok, ``LinkReference.Keys.joined, ``LinkReference.Keys.allocate,
       ``LinkReference.Keys.Allocated.number, ``LinkReference.Keys.Allocated.identity,
       ``file_numbers, ``Agrees.numbered, ``link_numbered,
+      ``LinkReference.Keys.sequence_length, ``LinkReference.Keys.Allocated.read_label,
+      ``owner_reads, ``destinations_length, ``Reads.projects, ``Reads.shared, ``Reads.fields,
       ``ComdatMask.mark_members, ``LinkReference.Comdat.marked, ``LinkReference.Comdat.advance,
       ``LinkReference.Comdat.success, ``LinkReference.Comdat.failure, ``LinkReference.Comdat.valid,
       ``LinkReference.Comdat.added, ``LinkReference.Comdat.collected, ``LinkReference.Comdat.surviving_ok,

@@ -572,7 +572,7 @@ target_check() (
         KeyBitmap LinkKeyByte LinkKeyWord LinkKeyCount LinkKeyNumbering LinkKeyTable LinkKeyRange
         KeyPrefix LinkKeyPrefix LinkKeyBases
         LinkKeyExtra LinkKeyIntern LinkKeyOrder LinkKeyMapped
-        LinkKeyDistinct LinkKeyShard LinkKeyPrepare LinkKeyJoin LinkKeyRegions LinkKeyIdentity
+        LinkKeyDistinct LinkKeyShard LinkKeyPrepare LinkKeyJoin LinkKeyRegions LinkKeyIdentity LinkKeyInverse
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
@@ -584,6 +584,7 @@ target_check() (
         LinkSelectionUpdate LinkSelectionReplay
         CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
         LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchNumbering LinkBatchNative LinkBatchPartition
+        LinkBatchOwners LinkBatchShared LinkBatchFields
         LinkBatchSizes LinkBatchStep
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards LinkBatchProofs)

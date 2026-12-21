@@ -62,6 +62,18 @@ theorem global (x : ApplyInput) (hit : s.rows[n.val]? = some (some t))
   · change (s.byGlobal s.winner).val[(index (s.redirect n)).val]? = _
     simp [byGlobal,index,ownerId]
 
+theorem owner_size (x : ApplyInput) {id : Std.U32} {o : Option Destination}
+    (atId : s.owners.val[id.val]? = some n) (hit : s.rows[n.val]? = some o) :
+    ∃ g, (s.configure x).resolution.globals.val[id.val]? = some g ∧
+      g.def = (if (o.getD Binding.nullTarget).weak_undefined then .WeakUndef else .Section ⟨0#u32,n⟩) ∧
+      ∃ file, (s.configure x).layout.files.val[0]? = some file ∧
+        Entry file ⟨0#u32,n⟩ (o.getD Binding.nullTarget).size := by
+  refine ⟨s.winner n,?_,?_,s.owner x.obj,rfl,symbol (o.getD Binding.nullTarget),?_,rfl⟩
+  · change (s.byGlobal s.winner).val[id.val]? = _
+    simp [byGlobal,atId]
+  · simp [winner,hit]
+  · simp [owner,index,slice,hit]
+
 private theorem present (s : Symbols) (x : ApplyInput) : FilePresent (s.configure x) := by
   refine ⟨s.row,?_⟩
   change [s.row][(index 0#u32).val]? = _

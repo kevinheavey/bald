@@ -1468,6 +1468,17 @@ placements from the entry and relocation graph alone.
    through `Agrees.numbered`. Routing names to the right shards and
    relating their labels to the input symbol table are still assumptions.
 
+   [Reading an ID back](../verification/aeneas/LinkKeyInverse.lean)
+   enumerates the original presence flags and first unkeyed occurrences.
+   The [owner proof](../verification/aeneas/LinkBatchOwners.lean) recovers
+   the corresponding label and destination for each published file slot.
+   If different files give those labels the same reference queries,
+   they read [the same destinations](../verification/aeneas/LinkBatchShared.lean)
+   in global ID order. Their normalized representative slots can differ.
+   [The field proof](../verification/aeneas/LinkBatchFields.lean) checks
+   the eager address, the weak or section definition in both contexts
+   and the defining symbol's size for every ID used by a file.
+
    [The replay](../verification/aeneas/LinkSlotInput.lean) passes
    the two slices returned by the local loop into the global loop.
    The [local](../verification/aeneas/LocalValue/FunsExternal.lean) and

@@ -82,6 +82,12 @@ theorem live (b : Base) {id : Std.U32} (owner : s.owners.val[id.val]? = some n)
   · rw [definition hit]
     split <;> simp
 
+theorem owner_value (b : Base) {id : Std.U32} (owner : s.owners.val[id.val]? = some n)
+    (hit : s.rows[n.val]? = some o) :
+    ∃ g, Live (context b s) id g (o.getD Binding.nullTarget).address ∧
+      g.def = if (o.getD Binding.nullTarget).weak_undefined then .WeakUndef else .Section ⟨0#u32,n⟩ :=
+  ⟨global s n,live b owner hit,definition hit⟩
+
 private theorem source_at (b : Base) (hit : s.rows[n.val]? = some o) :
     (source b s).symbols.val[(index n).val]? = some (sym (o.getD Binding.nullTarget)) := by
   simp [source,index,Symbols.slice,hit]

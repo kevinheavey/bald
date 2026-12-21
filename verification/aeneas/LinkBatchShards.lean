@@ -1,4 +1,4 @@
-import LinkBatchPartition
+import LinkBatchShared
 import LinkBatchRefines
 
 /-! A single run of resolution supplies all the input files and
@@ -35,6 +35,7 @@ def NumberedImage (ws : List Keys.Work) (old : Keys.Bases) (labels : Labels)
               ∀ g, ∃ s : Symbols, SameRows s (collect select j l g idx b f) ∧
                 s.owners.val.length = total.val ∧ xs.mapM (Keys.publish t) = ok s.row.val ∧
                 xs.mapM (Keys.lookup t) = ok (s.row.val.map some) ∧
+                Reads (ws.map Keys.Work.shard) (labels idx) idx f select j l g s ∧
                 ∃ dst, (∀ w : Writer, runRows (w.load s) l p.block.id (sec.flags &&& 4 != 0) idx b f size
                     (rowOffsets f sec) (table b sec fits) = ok (some dst)) ∧
                   dst.val.length = p.size ∧
@@ -60,7 +61,7 @@ theorem Agrees.numbered (agree : Agrees select r j l out) (partition : Partition
   intro g
   obtain ⟨dst,_,writers,length,bytes⟩ := replay g
   obtain ⟨s,same,capacity,ids,byName,both⟩ := writers t xs total.val spec
-  exact ⟨s,same,capacity,ids,byName,dst,both,length,bytes⟩
+  exact ⟨s,same,capacity,ids,byName,owner_reads alloc route spec same ids,dst,both,length,bytes⟩
 
 theorem link_numbered (mode : GlobalValue.Mode) (ok : link r = .ok out) (host : InCore r)
     (partition : Partition ws old) (labels : Labels) :
