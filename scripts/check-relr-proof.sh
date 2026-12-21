@@ -175,6 +175,7 @@ check_dynamic_images() {
     check_dynamic_threads "$linker" &
     threads=$!
     python3 verification/link_dynamic.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_dynamic_objects.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_versions.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_path.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_tls.py "$out/LinkReferenceDynamicMain" --bald "$linker"

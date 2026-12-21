@@ -1,3 +1,4 @@
+import LinkReferenceDynamicObjects
 import LinkReferenceDynamicPlt
 import LinkReferenceDynamicFrames
 
@@ -87,14 +88,18 @@ def plan := planWith []
 def checkPath (path : Option Name) :=
   need (path.all fun p => !p.isEmpty && !p.contains 0) "invalid RUNPATH"
 
-def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
-    (libs : List ByteArray) (runtime : List ByteArray := []) (now : Bool := false)
+def prepareMany (soname : Name) (version interp : Option Name) (objects libs : List ByteArray)
+    (runtime : List ByteArray := []) (now : Bool := false)
     (runpath : Option Name := none) : Except String Job := do
   checkPath runpath
-  let (j,records) ← inputs soname version interp b libs runtime
-  let j := {j with now,runpath}
-  FrameIndex.attach plan j records fun m =>
-    j.pieces.map fun p => ⟨p.sec.index,addr m p.label,addr m p.label⟩
+  let x ← Batch.inputs soname version interp objects libs runtime
+  let j := {x.job with now,runpath}
+  FrameIndex.attach plan j (x.files.flatMap Batch.ObjectFile.frames) x.bases
+
+def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
+    (libs : List ByteArray) (runtime : List ByteArray := []) (now : Bool := false)
+    (runpath : Option Name := none) : Except String Job :=
+  prepareMany soname version interp [b] libs runtime now runpath
 
 def expected (j : Job) (m : Map := (plan j).spots) : List Relr.Dynamic.DynSym :=
   (symbols j m).map fun s => ⟨s.name,s.info,0,s.shndx,s.value⟩

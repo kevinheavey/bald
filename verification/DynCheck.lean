@@ -129,6 +129,7 @@ import DynWire
 import DynTlsLayout
 import DynFlowInput
 import LinkReferenceDynamicAgreement
+import LinkReferenceDynamicPackProofs
 import LinkReferenceDynamicDataProofs
 import LinkReferenceDynamicVersionProofs
 import LinkReferenceDynamicLibcProofs
@@ -144,6 +145,8 @@ run_cmd do
   for theoremName in [
     ``LinkReference.Dynamic.linked, ``LinkReference.Dynamic.searchable,
     ``LinkReference.Dynamic.searchPath,
+    ``LinkReference.Dynamic.Batch.packed, ``LinkReference.Dynamic.Batch.loadedInput,
+    ``LinkReference.Dynamic.Batch.symbolOffset,
     ``LinkReference.Dynamic.loaded, ``LinkReference.Dynamic.untouched,
     ``LinkReference.Dynamic.pointer, ``LinkReference.Dynamic.required,
     ``LinkReference.Dynamic.entry, ``LinkReference.Dynamic.dispatchAt,

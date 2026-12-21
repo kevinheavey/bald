@@ -6,7 +6,7 @@ For thread-local variables, see [dynamic TLS providers](link-tls.md#dynamic-prov
 
 [LinkReference.Dynamic](../verification/LinkReferenceDynamic.lean) builds
 Linux x86-64 shared objects and dynamic position-independent executables
-from one ELF relocatable object and an ordered list of shared libraries.
+from one or more ELF relocatable objects and an ordered list of shared libraries.
 Supply a SONAME and optionally a default symbol version for a library.
 For a PIE, supply an interpreter and define _start in .text or select
 [glibc startup](link-tls.md#glibc-startup) for a C main,
@@ -30,7 +30,7 @@ export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
     --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify \
-    LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope)
+    LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -159,20 +159,48 @@ include a replacement provider with the expected version but a missing
 function. Both image modes of `scripts/check-relr-proof.sh` include
 the replay. The dynamic axiom audit covers the reference linker proofs.
 
+## Regular objects
+
+The ordinary shared object and freestanding PIE modes take a regular
+object first. Then list any number of regular objects and direct
+libraries, in any order. For example, continue the data example above
+with both definitions in one library.
+
+```sh
+"$ref" -o pair.so -shared -soname pair.so ptr.o count.o
+"$ref" --check pair.so -shared -soname pair.so ptr.o count.o
+python3 -c 'import ctypes as c; print(c.POINTER(c.c_long).in_dll(c.CDLL("./pair.so"), "ptr")[0])'
+python3 verification/link_dynamic_objects.py "$ref" --bald target/debug/bald-elf
+```
+
+The [reader](../verification/LinkReferenceDynamicObjects.lean) resolves
+regular definitions across the whole batch before consulting the libraries.
+A public function defined in a different object still uses a PLT entry
+in a DSO. A data pointer still gets a dynamic relocation. Both allow
+interposition. A versioned reference can select a non-default definition
+in another input. The replay uses GCC and Clang with separate function
+and data sections, reverses input order, checks binding against GNU ld
+and Bald and preloads a replacement definition.
+
+[Placement](../verification/LinkReferenceDynamicPack.lean) uses the file
+ordinal and section index together. It packs the .text, .rodata and
+.data families, including suffixed sections, at alignments up to 4096.
+The [proofs](../verification/LinkReferenceDynamicPackProofs.lean)
+establish input order, disjoint intervals, symbol offsets and loaded
+bytes outside the call fields. Each supported .eh_frame record goes into
+a common [search table](link-unwind.md#dynamic-images). The glibc and TLS
+profiles currently take one regular object.
+
 ## Scope and guarantees
 
-The [input reader](../verification/LinkReferenceDynamicInput.lean)
-accepts one initialized .data or .data.rel contribution and one .text contribution,
-each optional, with alignment up to 4096. Exports are strong and
-default-visible, with a unique row for each name and version.
-The reader accepts .text suffixes and automatically emits a
-[search table](link-unwind.md#dynamic-images) for supported .eh_frame
-records. It rejects groups, nonempty BSS and other allocated sections.
+Exports are strong and default-visible, with a unique row for each
+name and version. The ordinary reader rejects groups, nonempty BSS
+and other allocated sections.
 
 [Import selection](../verification/LinkReferenceDynamicImports.lean)
 retains every direct library as a DT_NEEDED entry in command order.
-Each strong undefined symbol must be referenced and match a public
-definition in those direct inputs. A bare name selects a default
+Imports remaining after regular resolution must be referenced and
+match a public definition in those direct inputs. A bare name selects a default
 definition. An explicit `name@VERSION` request selects that version
 even when it is non-default.
 

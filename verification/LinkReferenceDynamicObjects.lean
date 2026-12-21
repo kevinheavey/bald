@@ -1,0 +1,132 @@
+import LinkReferenceDynamicPack
+
+/-! Resolve regular definitions before searching supplied DSOs. Calls and
+pointers to a default-visible definition in a DSO still use the dynamic
+symbol, so a definition earlier in the process can interpose. -/
+namespace LinkReference.Dynamic.Batch
+open Relr.Elf Relr.Elf.Objects
+
+structure Symbols where
+  defs : List Objects.Symbol
+  exports : List Export
+  imports : List Import
+  indices : List (Name × Nat)
+
+def Symbols.kind (syms : Symbols) (i : Nat) : Option Nat :=
+  if i ≤ syms.imports.length then syms.imports[i-1]?.map Import.kind
+  else syms.exports[i-syms.imports.length-1]?.map fun e => e.kind
+
+def localMatch (es : List Export) (s : Objects.Symbol) : Except String (Option Nat) := do
+  let (name,v) ← spelling s.name
+  need (s.binding == 1 && s.value == 0 && s.size == 0 && v.all (·.hidden))
+    "invalid undefined symbol or version"
+  let matchVersion := fun (e : Export) => match v with
+    | none => !e.version.any (·.hidden)
+    | some r => e.version.any (·.name == r.name)
+  let some (i,e) := es.indexed.find? (fun (_,e) => e.name == name && matchVersion e)
+    | return none
+  need (s.kind == 0 || s.kind == e.kind) "definition type mismatch"
+  return some i
+
+def globals (f : ObjectFile) := f.info.symbols.toList.filter (·.binding != 0)
+
+def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
+    (scope : List Offer) : Except String Symbols := do
+  let mut definitions := []
+  let mut requests := []
+  for (i,f) in files.indexed do
+    let rows := globals f
+    need (rows.all (·.other == 0)) "unsupported dynamic visibility"
+    need (decide (rows.map Objects.Symbol.name).Nodup) "duplicate input name"
+    let (refs,defs) := rows.partition (·.sect == 0)
+    need (defs.all (·.binding == 1)) "expected strong definitions"
+    definitions := (← defs.mapM (rebase gs i)) :: definitions
+    requests := refs :: requests
+  let defs := definitions.reverse.flatten
+  need (!defs.isEmpty) "missing exports"
+  let es ← exportsOf defs version
+  let mut choices := []
+  let mut aliases := []
+  for s in requests.reverse.flatten do
+    if let some k ← localMatch es s then
+      aliases := (s.name,Sum.inr k) :: aliases
+    else
+      let imp ← resolveImport scope s
+      aliases := (s.name,Sum.inl imp) :: aliases
+      choices := imp :: choices
+  let imports := choices.reverse.eraseDups
+  let indices := aliases.map fun (name,sym) =>
+    (name,match sym with
+      | .inl imp => imports.idxOf imp+1
+      | .inr i => imports.length+1+i)
+  let own := defs.indexed.map fun (i,d) => (d.name,imports.length+1+i)
+  return ⟨defs,es,imports,own ++ indices⟩
+
+def references (syms : Symbols) (f : ObjectFile) (x : Packing.Piece) :
+    Except String (List Reference) := do
+  let b := f.data
+  let some target := f.info.sections[x.part.block.id%65536]? | throw "bad relocation target"
+  (LinkObjects.rowOffsets f.info target).mapM fun p => do
+    let off := number b p 8
+    let info := number b (p+8) 8
+    let some s := f.info.symbols[info / 2^32]? | throw "bad relocation symbol"
+    let addend := number b (p+16) 8
+    need (s.binding == 1) "expected global relocation"
+    let some sym := syms.indices.lookup s.name | throw "missing dynamic symbol"
+    let call := family x.part == ".text"
+    if call then
+      need (off > 0 && off+4 ≤ target.size && info%2^32 == 4 && addend == 2^64-4 &&
+        [0xe8,0xe9].contains (bytes b (target.start+off-1))) "expected PLT32 call or jump"
+      need (syms.kind sym == some 2) "expected function import"
+    else
+      need (family x.part == ".data" && off+8 ≤ target.size && info%2^32 == 1)
+        "expected in-range R_X86_64_64 import"
+    return ⟨x.addr+off,sym,call,addend⟩
+
+def entry (interp : Option Name) (syms : Symbols) (gs : List Group) :
+    Except String (Option (Name × Nat)) :=
+  interp.mapM fun path => do
+    need (path.head? == some 47 && !path.contains 0 && path.length < 4096 &&
+      syms.exports.all (·.version.isNone)) "invalid interpreter or PIE version"
+    let some start := syms.defs.find? (·.name == ascii "_start") | throw "missing _start"
+    need (gs.any fun g => g.piece.label == ".text" && g.piece.sec.index == start.sect)
+      "non-code _start"
+    return (path,start.value)
+
+structure Input where
+  job : Job
+  files : List ObjectFile
+  groups : List Group
+
+def Input.bases (x : Input) (m : Map) := x.groups.flatMap (Group.bases m)
+
+def inputs (soname : Name) (version interp : Option Name) (objects libs runtime : List ByteArray) :
+    Except String Input := do
+  need (version.all versionNameOk) "invalid version name"
+  need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47) "invalid SONAME"
+  let files ← objects.indexed.mapM (fun (i,b) => read objects i b)
+  let parts := files.flatMap ObjectFile.parts
+  let gs ← (parts.map family).eraseDups.mapM (fun n => pack files parts n)
+  let sources := snapshots libs runtime
+  let providers ← (sources.take libs.length).mapM readLibrary
+  let syms ← symbols files gs version (providers.flatMap offers)
+  let startup ← entry interp syms gs
+  let mut rows := []
+  for g in gs do
+    for x in g.slots do
+      let some f := files[x.part.block.id/65536]? | throw "missing owner"
+      rows := (← references syms f x) :: rows
+  let refs := rows.reverse.flatten
+  need (syms.imports.indexed.all (fun (i,_) => refs.any (·.sym == i+1))) "unused undefined name"
+  let (calls,pointers) := refs.partition Reference.call
+  need (decide (calls.map Reference.offset).Nodup &&
+    calls.all fun r => calls.all fun s =>
+      r.offset == s.offset || r.offset+5 ≤ s.offset || s.offset+5 ≤ r.offset)
+    "overlapping PLT32 instructions"
+  let j : Job :=
+    {soname, pieces := gs.map Group.piece, exports := syms.exports,
+     imports := syms.imports, calls, pointers, startup, libraries := sources,
+     needed := providers.map (·.dir.soname)}
+  return ⟨j,files,gs⟩
+
+end LinkReference.Dynamic.Batch
