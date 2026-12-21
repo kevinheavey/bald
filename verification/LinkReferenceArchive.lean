@@ -32,17 +32,17 @@ theorem header_span {b pos kind data next label} (ok : headerAt b pos kind = .ok
   exact ⟨fh.1.1,fh.1.2,fh.2,name,n,size,bound.1,rfl,rfl,by omega,
     fun odd => (even.resolve_left odd).2⟩
 
-inductive Chain (b : ByteArray) (mode : ReadMode) (names : LongNames) :
+inductive Chain (b : ByteArray) (mode : ReadMode) (names : LongNames) (decode : Reader) :
     Nat → Nat → List Member → Prop where
-  | stop (idx : Nat) : Chain b mode names idx b.size []
+  | stop (idx : Nat) : Chain b mode names decode idx b.size []
   | step {idx pos data next label unit rest} :
       Span b pos (.member names) data next label →
-      unitFile idx data mode = .ok unit →
-      Chain b mode names (idx+1) next rest →
-      Chain b mode names idx pos (⟨pos,data,published mode unit.object,label⟩ :: rest)
+      decode idx data mode = .ok unit →
+      Chain b mode names decode (idx+1) next rest →
+      Chain b mode names decode idx pos (⟨pos,data,published mode unit.object,label⟩ :: rest)
 
-theorem chain {b mode names fuel idx pos ms} (ok : scan b mode names fuel idx pos = .ok ms) :
-    Chain b mode names idx pos ms := by
+theorem chain {decode b mode names fuel idx pos ms} (ok : scan b mode names fuel idx pos decode = .ok ms) :
+    Chain b mode names decode idx pos ms := by
   induction fuel generalizing idx pos ms with
   | zero =>
     rw [scan] at ok
@@ -67,10 +67,10 @@ theorem chain {b mode names fuel idx pos ms} (ok : scan b mode names fuel idx po
     subst ms
     exact .step (header_span span) read (ih recurs)
 
-theorem Chain.member {b mode names idx pos ms} (h : Chain b mode names idx pos ms)
+theorem Chain.member {decode b mode names idx pos ms} (h : Chain b mode names decode idx pos ms)
     {i : Nat} {m : Member} (slot : ms[i]? = some m) :
     pos ≤ m.offset ∧ ∃ next unit, Span b m.offset (.member names) m.data next m.name ∧
-      unitFile (idx+i) m.data mode = .ok unit ∧ m.object = published mode unit.object := by
+      decode (idx+i) m.data mode = .ok unit ∧ m.object = published mode unit.object := by
   induction h generalizing i with
   | stop => simp at slot
   | @step idx pos data next label unit rest span read _ ih =>
@@ -88,8 +88,8 @@ theorem Chain.member {b mode names idx pos ms} (h : Chain b mode names idx pos m
 /-- Every provider in the validated GNU symbol index points to a
 physical header. File numbers start at base, after the regular objects.
 The optional long-name table occupies no number and offers no symbol. -/
-theorem indexed {b base mode data} (ok : archiveMembers b base mode = .ok data) :
-    ∃ index names pos ms, directory b = .ok (index,names,pos) ∧ Chain b mode names base pos ms ∧
+theorem indexed {decode b base mode data} (ok : archiveMembers b base mode decode = .ok data) :
+    ∃ index names pos ms, directory b = .ok (index,names,pos) ∧ Chain b mode names decode base pos ms ∧
       data = ms.map Member.data ∧ index = expected ms ∧
       ∀ (pool : Nat → Bool) k,
         (index.find? (fun e => pool e.offset && e.name == k)).map Entry.offset =
@@ -117,9 +117,9 @@ def Archive.Physical (a : Archive) (whole : Bool) (i : Nat) (data : ByteArray) :
       start ≤ pos ∧ Span b pos (.member names) data next label
   | .thin b fs => Thin.Physical b fs whole i data
 
-theorem Archive.occurrence {a : Archive} {base rows i data}
-    (read : a.lazyMembers base = .ok rows) (slot : rows[i]? = some data) :
-    a.Physical false i data ∧ ∃ u, unitFile (base+i) data .reference = .ok u := by
+theorem Archive.occurrence {decode} {a : Archive} {base rows i data}
+    (read : a.lazyMembers base .reference decode = .ok rows) (slot : rows[i]? = some data) :
+    a.Physical false i data ∧ ∃ u, decode (base+i) data .reference = .ok u := by
   cases a with
   | thin b fs => exact Thin.occurrence read slot
   | regular b =>
@@ -132,11 +132,11 @@ theorem Archive.occurrence {a : Archive} {base rows i data}
 /-- Recover the archive number as well as the local slot and the
 complete set of preceding members. Equal bytes in different archives
 are distinct inputs, even when the header offsets coincide. -/
-theorem archive_slot {bs : List Archive} {files : List ByteArray} {base i : Nat} {data : ByteArray}
-    (read : archiveGroup base bs = .ok files) (slot : files[i]? = some data) :
+theorem archive_slot {decode} {bs : List Archive} {files : List ByteArray} {base i : Nat} {data : ByteArray}
+    (read : archiveGroup base bs .reference decode = .ok files) (slot : files[i]? = some data) :
     ∃ n b before rows k, bs[n]? = some b ∧
-      archiveGroup base (bs.take n) = .ok before ∧
-      b.lazyMembers (base + before.length) = .ok rows ∧
+      archiveGroup base (bs.take n) .reference decode = .ok before ∧
+      b.lazyMembers (base + before.length) .reference decode = .ok rows ∧
       i = before.length + k ∧ rows[k]? = some data := by
   induction bs generalizing base files i with
   | nil =>

@@ -57,13 +57,13 @@ def Physical (b : ByteArray) (fs : Files) (whole : Bool) (i : Nat) (data : ByteA
 
 /-- The same ordered list supplies both the map and the contents.
 Every header occupies one slot, independently of its external file size. -/
-theorem providers {b fs base whole mode files} (ok : members b fs base whole mode = .ok files) :
+theorem providers {decode b fs base whole mode files} (ok : members b fs base whole mode decode = .ok files) :
     ∃ d ms, directory b whole = .ok d ∧ files = ms.map Ar.Member.data ∧
       d.start + files.length*60 = b.size ∧
       (∀ es, d.index = some es → es = Ar.expected ms) ∧
       ∀ i m, ms[i]? = some m →
         m.offset = d.start + i*60 ∧ Physical b fs whole i m.data ∧
-        ∃ u, unitFile (base+i) m.data mode = .ok u ∧
+        ∃ u, decode (base+i) m.data mode = .ok u ∧
           m.object = Ar.published mode u.object := by
   obtain ⟨d,dir,more⟩ := bind_read ok
   obtain ⟨ps,offsets,more⟩ := bind_read more
@@ -92,9 +92,9 @@ theorem providers {b fs base whole mode files} (ok : members b fs base whole mod
   exact ⟨rfl,⟨d,h,dir,by omega,head,external_file external⟩,
     u,by simpa using unit,rfl⟩
 
-theorem occurrence {b fs base whole mode files i data}
-    (ok : members b fs base whole mode = .ok files) (slot : files[i]? = some data) :
-    Physical b fs whole i data ∧ ∃ u, unitFile (base+i) data mode = .ok u := by
+theorem occurrence {decode b fs base whole mode files i data}
+    (ok : members b fs base whole mode decode = .ok files) (slot : files[i]? = some data) :
+    Physical b fs whole i data ∧ ∃ u, decode (base+i) data mode = .ok u := by
   obtain ⟨_,ms,_,rfl,_,_,rows⟩ := providers ok
   rw [List.getElem?_map] at slot
   obtain ⟨m,atRow,rfl⟩ := Option.map_eq_some_iff.mp slot

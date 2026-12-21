@@ -93,11 +93,12 @@ instance (j : Job) : Decidable (Supported j) := by
 /-- The final group of GNU archives is searched as one pool. Each
 directory uses offsets relative to its own file. Object numbers continue
 across archive boundaries, including members with no exports. -/
-def archiveGroup (base : Nat) : List Archive → optParam ReadMode .reference → ResultOf (List ByteArray)
-  | [], _ => pure []
-  | b :: rest, mode => do
-    let files ← b.lazyMembers base mode
-    let others ← archiveGroup (base + files.length) rest mode
+def archiveGroup (base : Nat) : List Archive → optParam ReadMode .reference →
+    optParam Ar.Reader (@unitFile) → ResultOf (List ByteArray)
+  | [], _, _ => pure []
+  | b :: rest, mode, decode => do
+    let files ← b.lazyMembers base mode decode
+    let others ← archiveGroup (base + files.length) rest mode decode
     return files ++ others
 
 def Request.members (r : Request) : ResultOf (List ByteArray) :=

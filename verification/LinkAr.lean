@@ -132,18 +132,22 @@ def published (mode : ReadMode) (o : Object) : Object :=
   | .certificate => o
   | .reference | .runtime => { o with defs := o.defs.filter (fun d => external d.key) }
 
+/-- Archive structure and map validation are independent of the target
+object reader. The certificate and x86 profiles retain their own decoder. -/
+abbrev Reader := Nat → ByteArray → ReadMode → ResultOf UnitFile
+
 def scan (b : ByteArray) (mode : ReadMode) (names : LongNames) :
-    Nat → Nat → Nat → ResultOf (List Member)
-  | 0, _, pos => do
+    Nat → Nat → Nat → optParam Reader (@unitFile) → ResultOf (List Member)
+  | 0, _, pos, _ => do
     need (pos == b.size) "trailing archive data"
     return []
-  | fuel+1, idx, pos => do
+  | fuel+1, idx, pos, decode => do
     if pos == b.size then return []
     let (data, nextPos, label) ← headerAt b pos (.member names)
-    let u ← unitFile idx data mode
+    let u ← decode idx data mode
     let obj := published mode u.object
     need (mode != .certificate || !obj.defs.isEmpty) "empty archive index member"
-    let more ← scan b mode names fuel (idx+1) nextPos
+    let more ← scan b mode names fuel (idx+1) nextPos decode
     return ⟨pos,data,obj,label⟩ :: more
 
 /-- The optional long name table precedes the physical members, whether
@@ -162,10 +166,11 @@ def directory (b : ByteArray) : ResultOf (List Entry × LongNames × Nat) := do
   let (names,pos) ← memberStart b start
   return (index,names,pos)
 
-def read (b : ByteArray) (base : Nat) (mode : ReadMode := .certificate) : ResultOf (List Entry × List Member) := do
+def read (b : ByteArray) (base : Nat) (mode : ReadMode := .certificate)
+    (decode : Reader := @unitFile) : ResultOf (List Entry × List Member) := do
   let (index,names,start) ← directory b
   need (mode != .certificate || !index.isEmpty) "empty archive index"
-  let members ← scan b mode names ((b.size-start)/60) base start
+  let members ← scan b mode names ((b.size-start)/60) base start decode
   return (index, members)
 
 def expected (ms : List Member) : List Entry :=
@@ -215,22 +220,23 @@ private def shortMember := "x.o/            0           0     0     644     1   
 
 end Ar
 
-def archiveMembers (b : ByteArray) (base : Nat := 0) (mode : ReadMode := .certificate) : ResultOf (List ByteArray) := do
-  let (index, members) ← Ar.read b base mode
+def archiveMembers (b : ByteArray) (base : Nat := 0) (mode : ReadMode := .certificate)
+    (decode : Ar.Reader := @unitFile) : ResultOf (List ByteArray) := do
+  let (index, members) ← Ar.read b base mode decode
   need (decide (index = Ar.expected members)) "archive index mismatch"
   return members.map Ar.Member.data
 
 /-- For any remaining pool of member offsets, the first index hit and the
 resolver's first matching member agree, including for repeated names. -/
-theorem archive_exact {mode : ReadMode} {b : ByteArray} {base : Nat} {data : List ByteArray}
-    (ok : archiveMembers b base mode = .ok data) :
-    ∃ index members, Ar.read b base mode = .ok (index, members) ∧
+theorem archive_exact {decode : Ar.Reader} {mode : ReadMode} {b : ByteArray} {base : Nat} {data : List ByteArray}
+    (ok : archiveMembers b base mode decode = .ok data) :
+    ∃ index members, Ar.read b base mode decode = .ok (index, members) ∧
       data = members.map Ar.Member.data ∧ index = Ar.expected members ∧
       ∀ (pool : Nat → Bool) k,
         (index.find? (fun e => pool e.offset && e.name == k)).map Ar.Entry.offset =
           (members.find? (fun m => pool m.offset && provides k m.object)).map Ar.Member.offset := by
   unfold archiveMembers at ok
-  cases h : Ar.read b base mode with
+  cases h : Ar.read b base mode decode with
   | error e => simp [h, Bind.bind, Except.bind] at ok
   | ok pair =>
     obtain ⟨index, members⟩ := pair

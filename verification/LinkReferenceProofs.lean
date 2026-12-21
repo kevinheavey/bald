@@ -3,6 +3,7 @@ import LinkReferenceTlsProofs
 import LinkReferencePadding
 import LinkReferenceScriptProofs
 import LinkReferenceArchProofs
+import LinkReferenceArchArchiveProofs
 import LinkReferenceRiscVProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
@@ -35,7 +36,7 @@ import LinkReferenceOutput
 the agreement proofs for the replacement writer and the real ELF reader. -/
 open LinkReference
 run_cmd do
-  for name in [``Arch.machine_read, ``Arch.word_read,
+  for name in [``Arch.advance_exact, ``Arch.advance_physical, ``Arch.machine_read, ``Arch.word_read,
       ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,
       ``AArch64.branch_exact, ``AArch64.branch_read, ``AArch64.adrp_read, ``AArch64.low_read,
       ``link_correct, ``link_complete, ``check_iff, ``roundTrip,

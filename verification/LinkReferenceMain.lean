@@ -1,3 +1,4 @@
+import LinkReferenceArchArchive
 import LinkReferenceAArch64
 import LinkReferenceRiscV
 import LinkReferenceBoundaries
@@ -165,7 +166,9 @@ private def readRequest (args : List String) : IO ((Request × Bool) ⊕ Runtime
     definitions := a.options.definitions.reverse }
   if a.files.isEmpty then throw (IO.userError usage)
   let inputs ← a.files.reverse.mapM readBundle
-  if let .required [.object first] :: _ := inputs then
+  let groups := inputs.foldr (bundle (opt.archiveMode == .gnu)) []
+  let stages := groups.map stage
+  if let some first := Arch.firstObject stages then
     let arch := if first.size < 20 then none else
       match Relr.Elf.number first 18 2 with
       | 183 => some AArch64.backend
@@ -173,14 +176,11 @@ private def readRequest (args : List String) : IO ((Request × Bool) ⊕ Runtime
       | _ => none
     if let some arch := arch then
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
-      let objects ← inputs.mapM fun
-        | .required [.object b] => pure b
-        | _ => throw (IO.userError "expected regular objects")
+      let objects ← IO.ofExcept (Arch.lower arch opt [] stages)
       return .inr (Arch.image arch (← IO.ofExcept (Arch.prepare arch objects a.gc opt)))
-  let groups := inputs.foldr (bundle (opt.archiveMode == .gnu)) []
   let runtime := a.runtime || inputs.any needsRuntime
   let profile := if runtime then ReadMode.runtime else .reference
-  let r ← IO.ofExcept (Sequence.lower opt a.gc [] (groups.map stage) profile)
+  let r ← IO.ofExcept (Sequence.lower opt a.gc [] stages profile)
   return .inl (r,runtime || Runtime.needsCompaction r)
 
 def main (args : List String) : IO Unit := do

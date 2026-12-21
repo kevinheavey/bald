@@ -86,8 +86,8 @@ theorem raw_map {b es names pos} (ok : directory b = .ok (es,names,pos)) :
 
 /-- The actual map entries, including their multiplicity, agree with
 the symbols of the decoded members in physical order. -/
-theorem providers {b base mode data} (ok : archiveMembers b base mode = .ok data) :
-    ∃ names pos ms, Chain b mode names base pos ms ∧ data = ms.map Member.data ∧
+theorem providers {decode b base mode data} (ok : archiveMembers b base mode decode = .ok data) :
+    ∃ names pos ms, Chain b mode names decode base pos ms ∧ data = ms.map Member.data ∧
       ((b.size = 8 ∧ expected ms = [] ∧ names = [] ∧ pos = 8) ∨ MapRows b (expected ms)) := by
   obtain ⟨es,names,pos,ms,head,chain,files,rfl,_⟩ := indexed ok
   exact ⟨names,pos,ms,chain,files,raw_map head⟩
@@ -100,7 +100,7 @@ open LinkObjects
 /-- An indexed thin archive supplies the same physical map evidence as
 an embedded archive. A missing map is allowed only for a mandatory
 archive or an empty file containing just the magic. -/
-theorem raw_map {b fs base whole mode files} (ok : members b fs base whole mode = .ok files) :
+theorem raw_map {decode b fs base whole mode files} (ok : members b fs base whole mode decode = .ok files) :
     ∃ ms, files = ms.map Ar.Member.data ∧
       (Ar.MapRows b (Ar.expected ms) ∨ whole ∨ b.size = 8) := by
   obtain ⟨_,ms,dir,eq,_,index,_⟩ := providers ok

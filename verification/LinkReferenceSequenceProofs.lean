@@ -47,6 +47,18 @@ inductive Copies (base : Nat) (files : List ByteArray) : List Object → List By
   | cons {o b os bs} : Backed base files o b → Copies base files os bs →
       Copies base files (o::os) (b::bs)
 
+theorem Copies.backed {picked : List Object} (copies : Copies base files picked out)
+    {k : Nat} (data : out[k]? = some b) :
+    ∃ o, picked[k]? = some o ∧ Backed base files o b := by
+  induction copies generalizing k with
+  | nil => simp at data
+  | @cons o raw os bs back _ ih =>
+    cases k with
+    | zero =>
+      simp at data
+      exact ⟨o,rfl,data ▸ back⟩
+    | succ k => exact ih data
+
 theorem copies_exact {os : List Object} :
     os.mapM (member base files) = .ok out ↔ Copies base files os out := by
   constructor
@@ -187,17 +199,7 @@ theorem occurrence (hit : Search opt reg libs out) {k : Nat}
       a ∈ libs ∧ a.Physical false r b := by
   obtain ⟨files,i,parts,absolute,picked,added,read,_,decoded,trace,copies,rfl⟩ := hit
   rw [List.getElem?_append_right (Nat.le_add_right ..),Nat.add_sub_cancel_left] at data
-  have row : ∃ o, picked[k]? = some o ∧ Backed reg.length files o b := by
-    clear trace
-    induction copies generalizing k with
-    | nil => simp at data
-    | @cons o raw os bs back _ ih =>
-      cases k with
-      | zero =>
-        simp at data
-        exact ⟨o,rfl,data ▸ back⟩
-      | succ k => exact ih data
-  obtain ⟨o,chosen,n,idx,slot⟩ := row
+  obtain ⟨o,chosen,n,idx,slot⟩ := copies.backed data
   obtain ⟨j,a,pre,rows,r,arch,_,directory,_,localSlot⟩ := archive_slot read slot
   exact ⟨files,i,parts,absolute,picked,o,n,a,r,read,decoded,trace,chosen,idx,slot,
     List.mem_of_getElem? arch,(Archive.occurrence directory localSlot).1⟩

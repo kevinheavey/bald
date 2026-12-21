@@ -1,12 +1,12 @@
 # Static instruction relocations in the Lean linker
 
 [LinkReferenceMain](../verification/LinkReferenceMain.lean) selects the
-backend from the first object's ELF machine. The input is a sequence of
-regular little-endian ELF64 objects. The output uses the [static
+backend from the first object's ELF machine, including the first
+member of an archive. It accepts little-endian ELF64 objects and GNU
+regular and thin archives. The output uses the [static
 linker's](link-reference.md) packed layout with 4 KiB
 pages. Use `-o` for a new file and `--check` to validate its directory and
-live fields against the inputs. Alternate-layout audits, archives and
-unwind sections are outside this profile.
+live fields against the inputs. Alternate-layout audits and unwind sections are outside this profile.
 
 ## Run the checks
 
@@ -28,7 +28,12 @@ or installed. Each linker chooses its own layout.
 [Arch](../verification/LinkReferenceArch.lean) uses the ELF reader with
 an explicit machine, the same section and symbol checks as the x86-64
 reference, and the shared winner selection, COMMON allocation and GC.
-For each RELA row it retains the original instruction, operand and signed
+[Archive search](../verification/LinkReferenceArchArchive.lean) uses
+the same index and member checks, ordered groups, whole-archive mode
+and extraction policies. Even a lazy member must match the selected
+machine. The [selection proof](../verification/LinkReferenceArchArchiveProofs.lean)
+relates each successful search to the exact sequence of extracted bytes
+used by the backend. For each RELA row it retains the original instruction, operand and signed
 addend. A dependency edge keeps the target live before placement. Only
 bytes outside the relocation spans become literals. The backend computes
 the instruction fields at final addresses. The common writer checks

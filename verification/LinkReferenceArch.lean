@@ -67,7 +67,7 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
       rows := ⟨idx*65536 + sec.index,off,code,ref,a,orig,width,hint⟩ :: rows
   return rows.reverse
 
-private def readObject (arch : Backend) (idx : Nat) (b : ByteArray) :
+def readObject (arch : Backend) (idx : Nat) (b : ByteArray) :
     ResultOf (UnitFile × List Fixup) := do
   let f ← readInfoFor 8 1 arch.machine b
   need (number b 48 4 == arch.flags) "unsupported ELF flags"
