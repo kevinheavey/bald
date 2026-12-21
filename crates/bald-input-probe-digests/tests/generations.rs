@@ -14,6 +14,28 @@ fn record(digests: &Digests, path: &Path, hash: u64) -> std::fs::Metadata {
 }
 
 #[test]
+fn archive_members_follow_only_a_matching_opened_generation() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("archive.a");
+    std::fs::write(&path, b"!<arch>\nold archive").unwrap();
+    let digests = Digests::default();
+    let before = record(&digests, &path, 123);
+    let key = Generation::opened(&before);
+    let members = std::sync::Arc::from([(8, 11, 42)]);
+    digests.record_archive(&path, key, 123, Some(std::sync::Arc::clone(&members)));
+    let reopened = File::open(&path).unwrap().metadata().unwrap();
+    assert_eq!(digests.archive(&path, Generation::opened(&reopened)), Some((123, Some(members))));
+    assert_eq!(digests.archive(&path, None), None);
+    assert_eq!(Digests::default().archive(&path, key), None);
+    let mut writer = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    writer.seek(SeekFrom::Start(8)).unwrap();
+    writer.write_all(b"new archive").unwrap();
+    writer.set_times(FileTimes::new().set_modified(before.modified().unwrap())).unwrap();
+    assert_eq!(digests.archive(&path, key), None);
+    assert_eq!(digests.archive(&path, Generation::opened(&writer.metadata().unwrap())), None);
+}
+
+#[test]
 fn only_the_bound_whole_view_and_time_can_use_a_probe() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("archive.a");
@@ -49,6 +71,7 @@ fn equal_size_and_restored_mtime_do_not_certify_a_replacement_inode() {
     File::open(&replacement).unwrap().set_times(FileTimes::new().set_modified(before.modified().unwrap())).unwrap();
     std::fs::rename(&replacement, &path).unwrap();
     assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), before.modified().unwrap());
+    assert_eq!(digests.archive(&path, Generation::opened(&before)), None);
     assert_eq!(digests.get(&path, bytes, time), None);
     let new_data = std::fs::read(&path).unwrap();
     let file = File::open(&path).unwrap();
@@ -130,6 +153,7 @@ fn disagreeing_hashes_disable_a_generation_including_bound_views() {
     digests.bind(&File::open(&path).unwrap(), &before, bytes, time);
     assert_eq!(digests.get(&path, bytes, time), Some(123));
     digests.record(&path, Generation::opened(&before), 456);
+    assert_eq!(digests.archive(&path, Generation::opened(&before)), None);
     assert_eq!(digests.get(&path, bytes, time), None);
 }
 
