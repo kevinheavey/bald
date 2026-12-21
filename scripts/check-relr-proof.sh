@@ -193,6 +193,7 @@ check_dynamic_images() {
     python3 verification/dyn_interposition.py --linker "$linker"
     python3 verification/dyn_incremental.py --linker "$linker"
     python3 verification/link_dynamic_history.py "$out/LinkReferenceDynamicMain" --linker "$linker"
+    python3 verification/link_plt_history.py "$out/LinkReferenceDynamicMain" --linker "$linker"
     python3 verification/dyn_abi.py --linker "$linker"
     python3 verification/dyn_lazy.py --linker "$linker"
     python3 verification/dyn_lifecycle.py --linker "$linker"

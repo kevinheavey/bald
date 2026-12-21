@@ -1,22 +1,23 @@
 """Compare repaired exports and versioned imports with fresh Lean DSOs and glibc loads."""
 
 import argparse
+from contextlib import chdir
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 
-from dyn_incremental import FRAME, assemble, corrupt, link, live_manifest, provider
+from dyn_incremental import assemble, corrupt, link, live_manifest, provider
 from link_dynamic import observe
 from link_reference_tools import require, run
 
 
-def revision(work, reference, i, expected, libraries=(), extra=()):
+def revision(work, reference, i, expected, libraries=()):
     cold = work / f"{i}.cold"
-    args = ["-shared", "-soname", "app.so", work / "main.o", *(work / lib for lib in libraries)]
+    args = ["-z", "now", "-shared", "-soname", "app.so", work / "main.o", *(work / lib for lib in libraries)]
     run(reference, "-o", cold, *args)
     run(reference, "--check", cold, *args)
-    route, log = link(work, True, [*extra, *libraries])
+    route, log = link(work, True, libraries)
     require(route == expected, f"{work.name}/{i}: expected {expected}, got {route}\n{log}")
     run(reference, "--compare-data", work / "warm", *args)
     shutil.copyfile(work / "warm", work / f"{i}.warm")
@@ -53,7 +54,7 @@ print(x.value, c.addressof(x) % 64, lib.answer())
 x.value += 1
 print(c.c_long.in_dll(lib, 'count').value)""", f"{count} 0 {answer}\n{count+1}")
     # A previous self-consistent publication has stale data after the reversion.
-    run(reference, "--compare-data", work / "4.warm", "-shared", "-soname", "app.so",
+    run(reference, "--compare-data", work / "4.warm", "-z", "now", "-shared", "-soname", "app.so",
         work / "main.o", failure="dynamic observations differ")
     corrupt(work, 3, "wrong-hash", ".gnu.hash", 28, 2)
     corrupt(work, 3, "wrong-code", ".text", 1, 1)
@@ -64,9 +65,6 @@ print(c.c_long.in_dll(lib, 'count').value)""", f"{count} 0 {answer}\n{count+1}")
 
 def imports(work, reference):
     provider(work)
-    # Bald needs an unwind table to re-place a DSO. Keep its only extra
-    # function local, unreferenced and unchanged throughout the history.
-    assemble(work, "anchor.o", FRAME.replace(".globl", ".local"))
     cases = [
         ("full", ("one",)),
         ("null", ("one",)),
@@ -88,10 +86,22 @@ def imports(work, reference):
 .type slots,@object
 slots: .quad {",".join(names)}
 .size slots,.-slots
+.text
+.globl slot_count
+.type slot_count,@function
+slot_count:
+.cfi_startproc
+mov ${len(names)},%eax
+ret
+.cfi_endproc
+.size slot_count,.-slot_count
 .section .note.GNU-stack,"",@progbits
 """)
-        revision(work, reference, i, expected, ["lib.so"], ["anchor.o", "--no-as-needed"])
+        revision(work, reference, i, expected, ["lib.so"])
         live_manifest(work, i, names)
+        with chdir(work):
+            for side in ("warm", "cold"):
+                observe(f"{i}.{side}", "print(lib.slot_count())", str(len(names)))
     corrupt(work, 2, "wrong-hash", ".gnu.version_r", 16, 1)
     corrupt(work, 4, "retired-index", ".gnu.version", 4, 7)
     return len(cases)
@@ -103,15 +113,16 @@ def main():
     parser.add_argument("--linker", required=True, type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as root:
-        count = 0
-        for series in (exports, imports):
+        def check(series):
             work = Path(root) / series.__name__
             work.mkdir()
             (work / "ld.lld").symlink_to(args.linker.resolve(strict=True))
-            count += series(work, args.reference.resolve(strict=True))
+            return series(work, args.reference.resolve(strict=True))
+
+        data, pointers = check(exports), check(imports)
         replay = Path(__file__).with_name("DynIncrementalReplay.lean")
         subprocess.run(["lean", "-DwarningAsError=true", "--run", replay, "--reference", root], check=True)
-        print(f"Checked {count} warm/Lean revisions and {2*count} glibc loads")
+        print(f"Checked {data+pointers} warm/Lean revisions and {2*data+4*pointers} glibc loads")
 
 
 if __name__ == "__main__":
