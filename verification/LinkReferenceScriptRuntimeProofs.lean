@@ -64,11 +64,11 @@ theorem positions (ready : place j src rs = .ok x) (source : j.options.script = 
     (encoded : x.encode = some b) : ScriptAt j x.placement (ScriptLayout.tableSize b) := by
   obtain ⟨p,selected,ok,data,_,rfl⟩ := accepted ready
   simp only [ScriptLayout.plan,Script.bind_ok] at selected
-  obtain ⟨_,_,cs,parsed,_,_,_,run,_,arrays,eq⟩ := selected
+  obtain ⟨_,_,cs,parsed,_,valid,_,run,_,arrays,eq⟩ := selected
   cases eq
   have result : ScriptLayout.replay src j (ScriptLayout.tableSize b) = some p := by
     rw [actual_size ok encoded]
-    simp [ScriptLayout.replay,parsed,size,ScriptLayout.solved run,Script.guard_ok arrays,guard]
+    simp [ScriptLayout.replay,parsed,size,ScriptLayout.solved run,Script.guard_ok valid,Script.guard_ok arrays,guard]
   simp only [ScriptAt,source,Option.mem_some_iff,forall_eq',result,Option.isSome_some,true_and]
   intro g mem a req x inside
   have groups : (outputs p).map (fun t => t.placed.group) = p.groups := allocated_groups ..

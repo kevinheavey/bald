@@ -11,13 +11,15 @@ structure Field where
   width : Nat
   flags : Nat
   value : Nat := 0
+  nobits : Bool := false
   deriving DecidableEq
 
 def Field.cell (x : Nat × Field) : Cell :=
-  ⟨64+8*x.1,x.2.width,x.2.value % (256^x.2.width)⟩
+  if x.2.nobits then ⟨64+8*x.1,1,0⟩
+  else ⟨64+8*x.1,x.2.width,x.2.value % (256^x.2.width)⟩
 
 def Field.header (strings : NameIndex.Resolver) (off : Nat) (x : Nat × Field) :=
-  sectionCells (off+64*(x.1+1)) (strings.find x.2.name) 1
+  sectionCells (off+64*(x.1+1)) (strings.find x.2.name) (if x.2.nobits then 8 else 1)
     (x.2.flags ||| 0x200000) 0 (64+8*x.1) x.2.width 0 0 1 0
 
 structure Encoding where
@@ -61,17 +63,29 @@ def fields (xs : List Merge.Input) : List (Nat × Script.Command) → ResultOf (
       need (members.all fun m => m.kind == 1 && !isTls m.flags)
         "unsupported script data in zero-fill or TLS output"
     let flags := (members.head?.map (fun x => x.flags &&& 7)).getD 3
-    let here := words.map fun w => Field.mk (w.name.toList.map Char.toNat) w.width flags 0
+    let here := if members.isEmpty && ScriptWords.reserve c then
+        [Field.mk ((ScriptWords.blank i).toList.map Char.toNat) 1 3 0 true]
+      else words.map fun w => Field.mk (w.name.toList.map Char.toNat) w.width flags 0 false
     return here ++ (← fields left cs)
 
-def fill (values : ScriptLayout.Bindings) (f : Field) : ResultOf Field := do
-  let some (v,_) := values.lookup (String.ofList (f.name.map Char.ofNat))
+/-- The object reader skips empty inputs, so use a one-byte NOBITS
+marker and remove that byte for the initial measurement only. -/
+def sizing (j : Job) :=
+  {j with parts := j.parts.map fun p => if ScriptLayout.reserved p then {p with size := 0} else p}
+
+def fill (p : Plan ps) (f : Field) : ResultOf Field := do
+  if f.nobits then
+    let some g := p.groups.find? (·.first.name == f.name) | return {f with width := 0}
+    let some a := g.requested | throw "missing script reservation address"
+    need g.rest.isEmpty "mixed script reservation"
+    return {f with width := finish a g.parts g.padding - a}
+  let some (v,_) := p.symbols.lookup (String.ofList (f.name.map Char.ofNat))
     | throw "missing script data value"
   return {f with value := v}
 
 def contents (j : Job) (external : Option Nat) (fs : List Field) : ResultOf (List Field) := do
   let some p := ScriptSymbols.evaluate j external | throw "unsupported script data placement"
-  fs.mapM (fill p.symbols)
+  return (← fs.mapM (fill p)).filter (·.width != 0)
 
 def byte (id : Nat) (x : Nat × Nat) : LinkPlan.Site :=
   ⟨id,x.1,.literal,none,x.2,false⟩
@@ -79,28 +93,39 @@ def byte (id : Nat) (x : Nat × Nat) : LinkPlan.Site :=
 /-- Relate the decoded, pre-relocation input to the evaluated directive.
 No candidate output bytes are supplied to this check. -/
 def Represents (j : Job) (f : Field) :=
-  ∃ p ∈ j.parts, p.name = f.name ∧ p.size = f.width ∧ p.zeroFill = false ∧
+  ∃ p ∈ j.parts, p.name = f.name ∧ p.size = f.width ∧ p.zeroFill = f.nobits ∧
     p.flags &&& 7 = f.flags ∧ p.block.sites =
-      (Relr.octets f.width f.value).indexed.map (byte p.block.id)
+      if f.nobits then [] else (Relr.octets f.width f.value).indexed.map (byte p.block.id)
 
 instance (j : Job) (f : Field) : Decidable (Represents j f) := by
   unfold Represents
   infer_instance
 
+/-- A zero-length reservation disappears. Remeasure the remaining
+commands in that case, since dropping a load can change SIZEOF_HEADERS. -/
+def measure (machine flags : Nat) (external : Option Nat) (append : ByteArray → ResultOf α)
+    (survey : α → ResultOf Job) (slots : List Field) : ResultOf (List Field) := do
+  let trial ← append (← encode machine flags slots)
+  let full ← contents (← survey trial) external slots
+  if full.length == slots.length then return full
+  let reduced ← append (← encode machine flags full)
+  contents (← survey reduced) external slots
+
 /-- The first placement reserves the widths. The final one uses the
 same script on actual contents, including the candidate header count
 during an alternate-layout audit. -/
 def materialize (machine flags : Nat) (opt : LinkOptions) (external : Option Nat)
-    (base : α) (append : ByteArray → ResultOf α) (observe : α → ResultOf Job) : ResultOf α := do
+    (base : α) (append : ByteArray → ResultOf α) (observe : α → ResultOf Job)
+    (survey : α → ResultOf Job := fun x => sizing <$> observe x) : ResultOf α := do
   let some src := opt.script | return base
   let some cs := Script.script src | throw "unsupported script"
-  if (ScriptWords.words cs).isEmpty then return base
+  if (ScriptWords.words cs).isEmpty && !cs.any ScriptWords.reserve then return base
   let j ← observe base
   let xs := j.parts.map Part.scriptInput
   need (!xs.any fun x => (Script.spelling x).startsWith ScriptWords.tag) "reserved script data name"
   let slots ← fields xs cs.indexed
-  let trial ← append (← encode machine flags slots)
-  let full ← contents (← observe trial) external slots
+  if (ScriptWords.words cs).isEmpty && slots.isEmpty then return base
+  let full ← measure machine flags external append survey slots
   let final ← append (← encode machine flags full)
   let placed ← observe final
   let actual ← contents placed external slots

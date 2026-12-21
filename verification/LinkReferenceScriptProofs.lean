@@ -91,6 +91,7 @@ inductive Execution (ctx : Globals) : Script.Env → List Part → List Script.C
   | output {e ps cs gs current syms} {c : Script.Command} {s : Selection ps} {g : Group} {a : Nat}
       (out : c.assignment = none) (selected : select ps c.body = some s)
       (parts : inputs s.events = g.parts) (name : g.name = c.name.toList.map Char.toNat)
+      (storage : c.nobits → ∀ p ∈ g.parts, p.zeroFill)
       (addr : Script.position e c g.align = some a) (request : g.requested = some a)
       (body : interpret ctx {e with
           dot := a, body := some c.name
@@ -141,6 +142,7 @@ theorem planned {ctx : Globals} {ps : List Part} {cmds : List Script.Command}
         split at ok <;> try contradiction
         obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
         split at ok <;> try contradiction
+        obtain ⟨_,storage,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨addr,position,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨_,valid,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨ds,moves,ok⟩ := Script.bind_ok.mp ok
@@ -149,7 +151,10 @@ theorem planned {ctx : Globals} {ps : List Part} {cmds : List Script.Command}
         cases ok
         obtain ⟨seq,fixed,steps⟩ := ih pass
         refine ⟨by simp only [List.flatMap_cons,List.map_append,seq,picked]; rfl,
-          List.forall_mem_cons.mpr ⟨rfl,fixed⟩,.output absent run picked rfl position rfl ?_ steps⟩
+          List.forall_mem_cons.mpr ⟨rfl,fixed⟩,.output absent run picked rfl ?_ position rfl ?_ steps⟩
+        · intro required q m
+          rw [← (Group.attributes m).2.1]
+          simpa [required,Group.zero] using Script.guard_ok storage
         have bound := of_decide_eq_true ((Bool.and_eq_true _ _).mp (Script.guard_ok valid)).2
         have body := scheduled (Nat.le_refl addr)
           (Nat.lt_trans bound (by decide : 2^47 < Relr.Dynamic.Place.bound)) moves

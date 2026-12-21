@@ -26,13 +26,31 @@ def lower (i : Nat) (x : Nat × Script.Action) : List Script.Action :=
   | none => [x.2]
   | some w => [.assign w.name w.expr,.select (Script.exactName w.name)]
 
+def reserve (c : Script.Command) : Bool :=
+  (c.body.any fun | .assign "." _ => true | _ => false) &&
+    !(c.body.any fun | .bytes .. => true | _ => false)
+
+def storage := tag ++ "bss."
+
+def blank (i : Nat) := storage ++ toString i
+
+/-- A body with no real inputs can reserve storage through dot. Its
+private NOBITS input covers the interval already measured by the body.
+No such input is generated if a selector matched a real contribution. -/
 def commands (cs : List Script.Command) :=
-  cs.indexed.map fun (i,c) => {c with body := c.body.indexed.flatMap (lower i)}
+  cs.indexed.map fun (i,c) =>
+    let tail : List Script.Action := if reserve c then [.select (Script.exactName (blank i))] else []
+    {c with body := c.body.indexed.flatMap (lower i) ++ tail}
 
 /-- A wildcard must not take a generated input before its directive.
 Reject collisions and missing, duplicated, or mis-sized contributions. -/
 def valid (cs : List Script.Command) (xs : List Merge.Input) :=
   let selectors := Script.selectors cs
+  (xs.all fun x =>
+    let name := Script.spelling x
+    !name.startsWith storage || (x.align == 1 && x.kind == 8 && x.flags &&& 7 == 3 &&
+      !(selectors.any (Script.acceptsName name)) &&
+      cs.indexed.any (fun (i,c) => reserve c && name == blank i))) &&
   (words cs).all fun w =>
     !(selectors.any (Script.acceptsName w.name)) &&
       match xs.filter fun x => Script.spelling x == w.name with

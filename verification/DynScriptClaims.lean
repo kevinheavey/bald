@@ -136,12 +136,13 @@ theorem wellformed {k : Nat} {ts : Words} {cs : List Command}
       obtain ⟨_,_,ok⟩ := bind_ok.mp ok
       split at ok
       · dsimp only at ok
-        split at ok <;>
-          obtain ⟨_,_,ok⟩ := bind_ok.mp ok <;>
-          obtain ⟨_,_,ok⟩ := bind_ok.mp ok <;>
-          obtain ⟨_,_,ok⟩ := bind_ok.mp ok <;>
-          obtain ⟨_,h,ok⟩ := bind_ok.mp ok <;>
-          cases ok <;> exact List.forall_mem_cons.mpr ⟨Or.inl rfl,ih h⟩
+        obtain ⟨⟨_,_⟩,_,ok⟩ := bind_ok.mp ok
+        obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+        obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+        obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+        obtain ⟨_,h,ok⟩ := bind_ok.mp ok
+        cases ok
+        exact List.forall_mem_cons.mpr ⟨Or.inl rfl,ih h⟩
       · contradiction
 
 theorem body_mem {c : Command} {cs : List Command}

@@ -82,6 +82,13 @@ def items : Nat → Words → Option (List Action)
     return .bytes n (← expression p.left) :: (← items k p.right)
   | _,_ => none
 
+def outputAddress (rev : Words) : Option (Bool × Option Tree) := do
+  let (nobits,rev) := match rev with
+    | ")"::"NOLOAD"::"("::rest => (true,rest)
+    | _ => (false,rev)
+  let addr ← if rev.isEmpty then some none else some <$> expression rev.reverse
+  return (nobits,addr)
+
 def commands : Nat → Words → Option (List Command)
   | 0, _ => none
   | _+1, ["}"] => some []
@@ -97,10 +104,11 @@ def commands : Nat → Words → Option (List Command)
   | k+1, name::ts => do
     let p ← splitOn ts "{"
     let ":"::rev := p.left.reverse | none
-    let addr ← if rev.isEmpty then some none else some <$> expression rev.reverse
+    let (nobits,addr) ← outputAddress rev
     let q ← splitOn p.right "}"
     let body ← items (q.left.length+1) q.left
-    return {name := name,address := addr,body := body} :: (← commands k q.right)
+    guard (!nobits || !(body.any fun | .bytes .. => true | _ => false))
+    return {name := name,address := addr,body,nobits} :: (← commands k q.right)
   | _,_ => none
 
 def script (src : String) : Option (List Command) := do
@@ -212,7 +220,8 @@ def execute (objs : List ByteArray) (s : State) (c : Command) : Option State := 
     let members := s.left.filter (claims c)
     let al := members.foldl (fun n x => max n x.align) 1
     let pos ← position s.env c al
-    guard (s.env.dot ≤ pos && pos < bound && pos % al == 0)
+    guard (s.env.dot ≤ pos && pos < bound &&
+      (pos % al == 0 && (!c.nobits || members.all (·.kind == 8))))
     let sec : Section := ⟨pos,pos,0,al⟩
     let env := {s.env with dot := pos,body := some c.name,sections := (c.name,sec)::s.env.sections}
     let w ← c.body.foldlM (act objs) (Work.mk env s.left [])

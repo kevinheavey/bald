@@ -107,7 +107,9 @@ diagnostic.
 The composed grammar reads one SECTIONS block with assignments, explicit
 or implicit output addresses, exact and trailing-star patterns, multiple
 patterns within a selector, KEEP, top-level and in-body ASSERT with a simple quoted
-message, and data commands. Sort keys include SORT, SORT_BY_NAME,
+message, data commands and `(NOLOAD)` sections. NOLOAD allows NOBITS
+inputs and reserves space with the location counter. It rejects
+initialized inputs and data commands. Sort keys include SORT, SORT_BY_NAME,
 SORT_BY_ALIGNMENT, SORT_BY_INIT_PRIORITY, REVERSE and SORT_NONE. Names use letters, digits,
 dots, underscores and dollar signs. Evaluation uses the current environment in source order. The
 expression API accepts region and header values, while the standalone

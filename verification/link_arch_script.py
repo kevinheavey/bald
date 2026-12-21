@@ -20,6 +20,7 @@ def script_data(args):
             answer = .;
             LONG(42) QUAD(answer) SHORT(0x1234) BYTE(0x56)
         }
+        .arena 0x500000 (NOLOAD) : { area = .; . = . + 1M; }
     }
     """)
     for target, flags, body in [
@@ -27,6 +28,9 @@ def script_data(args):
             adrp x1, answer
             add x1, x1, :lo12:answer
             ldr w0, [x1]
+            adrp x2, area
+            ldr w2, [x2, :lo12:area]
+            add w0, w0, w2
             mov w8, #93
             svc #0
         """),
@@ -34,6 +38,9 @@ def script_data(args):
             .option norelax
             lui a1, %hi(answer)
             lw a0, %lo(answer)(a1)
+            lui a2, %hi(area)
+            lw a2, %lo(area)(a2)
+            add a0, a0, a2
             li a7, 93
             ecall
         """),
@@ -56,7 +63,10 @@ def script_data(args):
             if qemu:
                 execute(qemu, path, 42)
             data = path.read_bytes()
-            addr = symbols(path)["answer"][0]
+            table = symbols(path)
+            require(table["area"][0] == 0x500000 and len(data) < 1 << 20,
+                    (target, tool, "sparse reservation"))
+            addr = table["answer"][0]
             require(addr == 0x481004, (target, addr))
             require(struct.unpack_from("<IQHB", data, at(data, addr)) == (42, addr, 0x1234, 0x56),
                     (target, tool, "script words"))

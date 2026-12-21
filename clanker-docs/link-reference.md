@@ -469,6 +469,34 @@ retained zero-size header with the original name and address. The
 [tests](../verification/link_reference_empty_sections.py) check both
 representations, changed owners and failed assertions.
 
+An output with no matching inputs can still reserve writable zero-fill
+storage. For example, this creates a 16 MiB range without adding 16 MiB
+to the executable.
+
+```ld
+.arena 0x500000 (NOLOAD) : {
+  lo = .;
+  KEEP(*(.optional))
+  . = . + 16M;
+  top = .;
+}
+```
+
+As in GNU ld, an output that only advances `.` defaults to NOBITS.
+Use `(NOLOAD)` to request it explicitly. Initialized inputs and data
+directives in a NOLOAD output are rejected. If a selector takes real
+NOBITS inputs, advances add ordinary padding. Otherwise the
+[adapter](../verification/LinkReferenceScriptData.lean) measures the
+body with a zero-width marker and places a private retained NOBITS
+input over the resulting interval. A zero-length reservation disappears
+and the planner recomputes values that may depend on `SIZEOF_HEADERS`.
+The [spacing proof](../verification/LinkReferenceSpacingProofs.lean)
+shows the input covers exactly the distance advanced. The
+[loaded-byte proof](../verification/LinkReferenceScriptDataProofs.lean)
+gives zero and no file offset at every byte of the interval.
+[Tests](../verification/link_reference_reservations.py) read and write
+the endpoints and reject truncated, file-backed or read-only ranges.
+
 [Script definitions](../verification/LinkReferenceScriptSymbols.lean)
 can appear at top level or inside an output. For example, code can
 reference all three names below, including the one-past-the-end label.
@@ -626,8 +654,7 @@ data may share a writable load with the template. The planner counts
 PT_TLS in `SIZEOF_HEADERS`. The [TLS examples](link-tls.md#local-exec-access)
 describe alignment and validation.
 
-This subset excludes forward references in expressions and nonzero
-advances in bodies without live inputs or generated data. COMMON
+This subset excludes forward references in expressions. COMMON
 allocations appear as synthetic `.bss` inputs.
 
 The [layout suite](../verification/link_reference_layout.py) runs scripts

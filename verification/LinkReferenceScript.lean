@@ -88,6 +88,7 @@ def walk (ctx : Globals) (e : Script.Env) (ps : List Part) :
         guard (!name.isEmpty && c.name.toList.all Script.ident && name.all (· < 256))
         if clean : 0 ∉ name then
           let g : Group := ⟨p,tail,compatible,some name,by simpa using clean,none,[]⟩
+          guard (!c.nobits || g.zero)
           let addr ← Script.position e c g.align
           guard (e.dot ≤ addr && addr % g.align == 0 && addr < 2^47)
           let sec : Script.Section := ⟨addr,addr,0,g.align⟩
@@ -149,6 +150,7 @@ def initial (ctx : Globals) (src : String) (size : Nat) : Script.Env :=
 /-- An external producer can have a different program header count. -/
 def replay (src : String) (j : Job) (size : Nat) : Option (Plan j.parts) := do
   let cs ← Script.script src
+  guard (ScriptWords.valid cs (j.parts.map input))
   let ctx := globals j cs
   let p ← walk ctx (initial ctx src size) j.parts (Script.expand false (ScriptWords.commands cs) (j.parts.map input))
   guard (ScriptArrays.valid p.groups)

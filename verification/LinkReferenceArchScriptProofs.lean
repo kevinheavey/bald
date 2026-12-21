@@ -136,7 +136,7 @@ theorem generated {base append src cs}
       ∀ f ∈ fs, ScriptData.Represents final f := by
   obtain ⟨v,mat,done⟩ := bind_read ok
   obtain ⟨initial,slots,fs,obj,final,init,claimed,encoded,added,placed,actual,rep⟩ :=
-    ScriptData.materialized mat script parsed data
+    ScriptData.materialized mat script parsed (.inl data)
   cases init
   cases h : append obj with
   | error _ => simp [h,Functor.map,Except.map] at added

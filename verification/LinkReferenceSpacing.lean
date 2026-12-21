@@ -27,17 +27,29 @@ structure Schedule where
   padding : List Nat
   symbols : Bindings
 
+def reserved (p : Part) := (Script.spelling p.scriptInput).startsWith ScriptWords.storage
+
+/-- The reservation is emitted at the end of its body. Back up by its
+measured width so it replaces, rather than extends, the reserved range.
+During sizing a zero-width marker leaves the whole range as padding. -/
+def cursor (p : Part) (dot : Nat) := if reserved p then dot - p.size else dot
+
+def fitsReservation (p : Part) (prev dot : Nat) :=
+  !reserved p || p.size == 0 || prev + p.size == dot
+
 def schedule (ctx : Globals) (zero : Bool) (e : Script.Env) (prev : Nat) :
     List Event → Option Schedule
   | [] => do
     guard (fitsGap zero prev e.dot)
     return ⟨[e.dot-prev],e.symbols⟩
   | .emit p :: es => do
-    let addr := start p e.dot
+    let atDot := cursor p e.dot
+    let addr := start p atDot
+    guard (fitsReservation p prev e.dot && prev ≤ atDot)
     guard (fitsGap zero prev addr && addr+p.size < 2^47)
     let next := addr+p.size
     let tail ← schedule ctx zero (ctx.insert e p addr) next es
-    return {tail with padding := (e.dot-prev)::tail.padding}
+    return {tail with padding := (atDot-prev)::tail.padding}
   | .assign name t :: es => do
     schedule ctx zero (← ScriptWords.assign e name t) prev es
   | .check t :: es => do

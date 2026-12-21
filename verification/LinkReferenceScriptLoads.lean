@@ -59,7 +59,7 @@ theorem audited_placement (ok : Mapping j l b machine) {src : String}
   have positions := atScript.2 out replayed
   have run := replayed
   simp only [replay,Script.bind_ok] at run
-  obtain ⟨cs,parsed,_,walked,_,_,eq⟩ := run
+  obtain ⟨cs,parsed,_,_,_,walked,_,_,eq⟩ := run
   cases eq
   obtain ⟨_,fixed,steps⟩ := planned walked
   refine ⟨cs,out,parsed,replayed,steps,?_⟩

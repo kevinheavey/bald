@@ -129,9 +129,12 @@ def assignmentSection (b : ByteArray) (f : FileInfo) (a : Symbol) (d : Assignmen
   let pos := number b 40 8 + 64*a.sect
   let name ← nameAt b names (number b pos 4)
   let addr := number b (pos+16) 8
-  let retained := row.size == 0 && owner.empty == some (name,addr)
-  need (a.sect != 0 && row.flags &&& 2 != 0 &&
-    ((name == owner.name && addr == owner.addr) || retained)) "wrong script symbol section"
+  -- GNU ld can retain a no-op dot assignment as an unallocated,
+  -- zero-size PROGBITS row. Only that exact name and base qualify.
+  let retained := row.size == 0 && (row.kind == 1 || row.kind == 8) &&
+    owner.empty == some (name,addr)
+  let allocated := row.flags &&& 2 != 0 && name == owner.name && addr == owner.addr
+  need (a.sect != 0 && (allocated || retained)) "wrong script symbol section"
 
 def placeParts (j : Job) (b : ByteArray)
     (resolve : FileInfo → List Segment → ResultOf (Part → ResultOf Nat))

@@ -91,6 +91,7 @@ run_cmd do
       ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,
       ``output_groups, ``slot_section, ``layout_exact, ``separated, ``slot_span, ``file_exact,
       ``ScriptData.capture, ``ScriptData.encoded, ``ScriptData.materialized, ``ScriptData.loaded_word,
+      ``ScriptData.loaded_reservation, ``Packing.ScriptLayout.reservation,
       ``ScriptSymbols.declared, ``ScriptSymbols.object_value,
       ``ScriptSymbols.resolved, ``ScriptSymbols.evaluated, ``ScriptSymbols.published, ``ScriptSymbols.relocated,
       ``Relr.Dynamic.Script.top_assert, ``Packing.ScriptLayout.empty_body,

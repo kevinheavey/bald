@@ -30,10 +30,14 @@ inserting the private ET_REL. Measure its fields after insertion and
 relaxation. Only the initial reservation may use provisional sizes. -/
 def Target.words (t : Target) (trial : Bool) (base : InputPlan)
     (append : ByteArray → ResultOf InputPlan) : ResultOf InputPlan := do
+  let observe : Option InputPlan → ResultOf Job := fun
+    | none => pure base.job
+    | some p => if trial then t.preview p else t.observe p
+  -- Instruction sizing already consults layout. Hide the provisional
+  -- marker width before planning edits, including during inference.
   let result ← ScriptData.materialize base.arch.machine base.arch.flags base.job.options t.headers
-    (none : Option InputPlan) (fun b => some <$> append b) fun
-      | none => pure base.job
-      | some p => if trial then t.preview p else t.observe p
+    (none : Option InputPlan) (fun b => some <$> append b) observe fun x =>
+      observe (x.map fun p => {p with job := ScriptData.sizing p.job})
   return result.getD base
 
 abbrev Build := Bool → LinkOptions → ResultOf InputPlan

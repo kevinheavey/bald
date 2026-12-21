@@ -46,12 +46,12 @@ theorem replayed {j : Job} {b : ByteArray} {src : String}
   have same : design j = p := by simp [design,pass]
   rw [proposed,source] at pass
   simp only [plan,Script.bind_ok] at pass
-  obtain ⟨_,_,cs,parsed,_,_,_,run,_,arrays,eq⟩ := pass
+  obtain ⟨_,_,cs,parsed,_,valid,_,run,_,arrays,eq⟩ := pass
   cases eq
   rw [tableSize,← read_header_size image,same]
   have walked := solved run
   simp only [Nat.add_zero] at walked
-  simp [replay,parsed,walked,Script.guard_ok arrays,guard]
+  simp [replay,parsed,walked,Script.guard_ok valid,Script.guard_ok arrays,guard]
 
 theorem positions {j : Job} {b : ByteArray} {machine flags : Nat} (image : Executable j b machine flags) (fit : ScriptFit j) :
     ScriptAt j (layout j) (tableSize b) := by

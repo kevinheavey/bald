@@ -111,7 +111,9 @@ theorem omitted (cmds : List Command) (xs : List Merge.Input) (x : Merge.Input) 
 
 def describe (xs : List Merge.Input) (c : Command) :=
   let members := xs.filter (claims c)
-  {c with flags := members.foldl (fun (f : Nat) (x : Merge.Input) => f ||| x.flags) 0, nobits := !members.isEmpty && members.all (·.kind == 8)}
+  {c with
+    flags := members.foldl (fun (f : Nat) (x : Merge.Input) => f ||| x.flags) 0,
+    nobits := c.nobits || (!members.isEmpty && members.all (·.kind == 8))}
 
 def orphan (x : Merge.Input) : Command :=
   {name := spelling x,body := [.select (exactName (spelling x))], flags := x.flags,
