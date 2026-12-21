@@ -8,7 +8,6 @@ version = "1.0.0"
 edition.workspace = true
 rust-version.workspace = true
 [dependencies]
-bald-output-build.workspace = true
 bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-error.workspace = true

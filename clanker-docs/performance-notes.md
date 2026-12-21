@@ -497,6 +497,35 @@ This traded CPU time for latency. Two no-fork perf stat pairs
 recorded 11% more CPU time on the uncompressed kernel link and 7%
 more with zlib.
 
+### Comparing large existing partial outputs in parallel (Ryzen 9 7950X3D, 2026-12-21)
+
+The dense partial writer already split independent input spans and
+large relocation tables. Use those splits when comparing an existing
+output too. Compare each input contribution as a unit, retain the
+original order for overlaps and combine byte counts after the copies.
+Round relocation chunk sizes to 64 bytes so changes near a worker
+boundary count exactly the same bytes as on one worker. Skip the
+record loop when the entire chunk matches.
+
+Same kernel links and four balanced pairs as above, including the
+thin-archive estimate in both arms. Existing outputs on ext4 unless
+marked, cache disabled, foreground medians in ms.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, uncompressed | 352 | 301 | -14.9% |
+| GNU, uncompressed, two workers | 833 | 776 | -6.4% |
+| GNU, uncompressed, tmpfs | 349 | 298 | -14.2% |
+| GNU, zlib | 1,110 | 705 | -36.5% |
+| GNU, zlib, tmpfs | 934 | 651 | -29.6% |
+| LLD, zlib | 1,019 | 700 | -31.2% |
+
+All six gains cleared the 1% Holm screen on both clocks across seven
+comparisons. The fresh uncompressed control was flat (414 ms in
+both builds). All replays kept their inode and matched the clean
+output, including 15 checks with changes in contents, sizes and
+build IDs. Poisoned outputs also matched on six ELF targets.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |

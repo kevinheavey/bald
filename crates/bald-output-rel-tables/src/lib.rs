@@ -70,12 +70,7 @@ pub fn write_relocations(
         }
     };
     let range = output_range(out.len(), offset, bytes.len(), "relocation table")?;
-    if out.sparse {
-        // Sparse updates compare small records to preserve unchanged pages.
-        out.copy::<true>(range, bytes);
-    } else {
-        bald_output_build::copy_section_bytes(par, &mut out[range], bytes);
-    }
+    out.copy_relocations(par, range, bytes);
     Ok(())
 }
 

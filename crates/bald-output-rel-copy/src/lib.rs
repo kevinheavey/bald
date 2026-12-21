@@ -28,8 +28,7 @@ pub fn copy(
     let mut contents = Vec::new();
     let mut unwind = Vec::new();
     let mut pending =
-        (!out.sparse && out.len() >= 64 << 20 && deletions.is_empty() && rayon::current_num_threads() > 1)
-            .then(Vec::new);
+        (out.len() >= 64 << 20 && deletions.is_empty() && rayon::current_num_threads() > 1).then(Vec::new);
     // GNU mode, and any link that deleted records, folds every byte after an
     // input's last record into that record. An LLD-mode link otherwise keeps
     // its inputs' bytes and only covers alignment gaps between inputs: four
@@ -211,27 +210,47 @@ pub fn copy(
 
 /// Placement and source validation stay in input order. For disjoint
 /// spans a destination-ordered walk can hand each copy its own slice.
-fn copy_spans(par: &bald_par::Par, mut out: &mut [u8], copies: Vec<(std::ops::Range<usize>, &[u8])>) {
+fn copy_spans(par: &bald_par::Par, out: &mut Image, copies: Vec<(std::ops::Range<usize>, &[u8])>) {
     use bald_par::ParIteratorExt as _;
+    use rayon::prelude::ParallelIterator as _;
     let mut ordered: Vec<_> = copies.iter().collect();
     ordered.sort_unstable_by_key(|(range, _)| range.start);
     if ordered.windows(2).any(|p| p[0].0.end > p[1].0.start) {
         for (range, bytes) in copies {
-            out[range].copy_from_slice(bytes);
+            out.copy::<false>(range, bytes);
         }
         return;
     }
+    let sparse = out.sparse;
+    let mut remaining = &mut out[..];
     let mut previous = 0;
     let jobs: Vec<_> = ordered
         .into_iter()
         .map(|(range, data)| {
-            let prefix = out.split_off_mut(..range.end - previous).unwrap();
+            let prefix = remaining.split_off_mut(..range.end - previous).unwrap();
             let dst = &mut prefix[range.start - previous..];
             previous = range.end;
             (dst, *data)
         })
         .collect();
-    par.into_iter(jobs).for_each_par(|par, (dst, src)| bald_output_build::copy_section_bytes(par, dst, src));
+    if sparse {
+        // Compare whole contributions, as on the serial path. Gather
+        // the byte counts only after all destination borrows end.
+        let (total, written) = par
+            .into_iter(jobs)
+            .map_par(|par, (dst, src)| {
+                if dst == src {
+                    (src.len(), 0)
+                } else {
+                    bald_output_build::copy_section_bytes(par, dst, src);
+                    (src.len(), src.len())
+                }
+            })
+            .reduce(|| (0, 0), |(a, b), (c, d)| (a + c, b + d));
+        out.account(total, written);
+    } else {
+        par.into_iter(jobs).for_each_par(|par, (dst, src)| bald_output_build::copy_section_bytes(par, dst, src));
+    }
 }
 
 #[cfg(test)]
@@ -241,11 +260,12 @@ mod tests {
     #[test]
     fn disjoint_copies_leave_gaps_and_overlaps_keep_input_order() {
         bald_test_support_par::par(|par| {
-            let mut out = [b'.'; 15];
+            let mut out = super::Image::new(memmap2::MmapMut::map_anon(15).unwrap(), false);
+            out.fill(b'.');
             copy_spans(par, &mut out, vec![(11..15, b"last"), (1..5, b"head"), (5..8, b"mid")]);
-            assert_eq!(&out, b".headmid...last");
+            assert_eq!(&*out, b".headmid...last");
             copy_spans(par, &mut out, vec![(5..9, b"aaaa"), (1..7, b"bbbbbb"), (8..10, b"cc")]);
-            assert_eq!(&out, b".bbbbbbacc.last");
+            assert_eq!(&*out, b".bbbbbbacc.last");
         });
     }
 }

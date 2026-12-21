@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-output-build.workspace = true
+bald-output-policy.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
 bald-error.workspace = true
