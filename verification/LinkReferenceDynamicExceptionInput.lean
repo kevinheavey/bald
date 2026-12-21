@@ -1,6 +1,6 @@
 import LinkReferenceDynamicRustStd
 
-/-! Decode the GCC and rustc single-CIE profiles. The personality is indirect,
+/-! Decode the GCC and rustc exception frames. The personality is indirect,
 and the language-specific data areas (LSDAs) use function-relative call
 sites. Keep those tables intact when packing both code and read-only data. -/
 namespace LinkReference.Dynamic
@@ -118,6 +118,8 @@ structure Input where
   uses : List RustStd.Use
   slot : Nat
   size : Nat
+  plain : List Frames.Record
+  origin : Nat
   records : List Record
 
 private def pcTarget (b : ByteArray) (f : FileInfo) (p off : Nat) : ResultOf Objects.Symbol := do
@@ -130,15 +132,35 @@ private def readFrames (lang : Language) (uses : List RustStd.Use) (b : ByteArra
   let [rela] := tablesFor f eh | throw "expected exception frame RELA"
   need (eh.kind == (if lang.rustStd then Cfi.x86Unwind else 1) && eh.flags == 2 && eh.size ≥ 32 &&
     (f.symbols.toList.all fun s => s.sect != eh.index || s.name.isEmpty) &&
-    rela.kind == 4 && rela.link == f.table && rela.stride == 24 && rela.size%48 == 24 &&
-    rela.size ≥ 72 &&
-    Relr.Store.read (bytes b) eh.start 32 == Cfi.exceptionCie [0,0,0,0]) "invalid zPLR CIE"
-  let sym ← pcTarget b f rela.start 19
+    rela.kind == 4 && rela.link == f.table && rela.stride == 24 && rela.size%24 == 0)
+    "invalid exception frame section"
+  -- LLVM can place one group of ordinary frames before the zPLR
+  -- group. Stop at the next record boundary with a zero CIE id.
+  let mut origin := 0
+  let mut plain := []
+  if lang.rustStd && Cfi.isCie b eh.start then
+    origin := 24
+    for i in [:rela.size/24] do
+      if number b (eh.start+origin+4) 4 == 0 then break
+      let p := rela.start+24*i
+      need (Cfi.record b f eh origin p) "invalid ordinary Rust FDE"
+      let sym ← pcTarget b f p (origin+8)
+      let next := Cfi.stop b eh origin
+      let code := Relr.Store.read (bytes b) (eh.start+origin+16) (next-origin-16)
+      plain := Frames.Record.mk sym.sect (number b (p+16) 8)
+        (number b (eh.start+origin+12) 4) code :: plain
+      origin := next
+    need (!plain.isEmpty) "empty ordinary frame group"
+  let remaining := rela.size - plain.length*24
+  let first := rela.start + plain.length*24
+  need (origin+32 ≤ eh.size && remaining%48 == 24 && remaining ≥ 72 &&
+    Relr.Store.read (bytes b) (eh.start+origin) 32 == Cfi.exceptionCie [0,0,0,0]) "invalid zPLR CIE"
+  let sym ← pcTarget b f first (origin+19)
   let some slot := u.parts.find? (·.block.id == sym.sect) | throw "missing personality slot"
   let some sec := f.sections[sym.sect]? | throw "bad personality section"
   let [r] := tablesFor f sec | throw "expected personality relocation"
   need (sym.name == lang.reference && sym.info == 0x21 && sym.other == 2 && sym.value == 0 &&
-    sym.size == 8 && number b (rela.start+16) 8 == 0 &&
+    sym.size == 8 && number b (first+16) 8 == 0 &&
     slot.name == lang.data && slot.flags == 0x203 &&
     slot.alignment == 8 && slot.size == 8 && r.size == 24 && r.flags == (if lang.rustStd then 0x200 else 0x240) &&
     number b sec.start 8 == 0 && number b r.start 8 == 0 && number b (r.start+8) 4 == 1 &&
@@ -146,15 +168,15 @@ private def readFrames (lang : Language) (uses : List RustStd.Use) (b : ByteArra
     f.symbols[number b (r.start+12) 4]?.any (fun s => s.sect == 0 && s.name == lang.personality) &&
     u.object.groups == [⟨key lang.reference,[sym.sect,r.index]⟩]) "invalid personality reference"
   let mut records := []
-  let mut off := 32
-  for i in [:rela.size/48] do
-    let p := rela.start + 24 + 48*i
+  let mut off := origin+32
+  for i in [:remaining/48] do
+    let p := first + 24 + 48*i
     let q := eh.start+off
     let next := Cfi.stop b eh off
     let len := number b (q+12) 4
     let code ← pcTarget b f p (off+8)
     let table ← pcTarget b f (p+24) (off+17)
-    need (off+21 ≤ next && next ≤ eh.size && next%4 == 0 && number b (q+4) 4 == off+4 &&
+    need (off+21 ≤ next && next ≤ eh.size && next%4 == 0 && number b (q+4) 4 == off+4-origin &&
       number b (q+8) 4 == 0 && number b (q+16) 5 == 4 &&
       Cfi.codeRange b f p len && table.info == 3 && table.value == 0 && table.size == 0 &&
       tables.any (·.block.id == table.sect)) "invalid exception FDE"
@@ -167,7 +189,7 @@ private def readFrames (lang : Language) (uses : List RustStd.Use) (b : ByteArra
     off := next
   need (off == eh.size && tables.all fun t => records.any (·.table == t.block.id))
     "incomplete exception frame coverage"
-  return ⟨lang,uses,sym.sect,eh.size,records.reverse⟩
+  return ⟨lang,uses,sym.sect,eh.size,plain.reverse,origin,records.reverse⟩
 
 /-- Only the glibc frontend enables exception tables. Rust text also
 permits indirect calls. The runtime object reader handles ordinary

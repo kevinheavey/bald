@@ -16,20 +16,25 @@ structure LocalPointer where
 
 def LocalPointer.value (p : LocalPointer) (m : Map) := addr m p.label + p.addend
 
+structure Access where
+  offset : Nat
+  sym : Nat
+  operand : RustStd.Operand
+
 structure Fixups where
-  indirect : List Reference
+  indirect : List Access
   locals : List LocalPointer
 
 namespace Fixups
 
-def slots (x : Fixups) := (x.indirect.map Reference.sym).eraseDups
+def slots (x : Fixups) := (x.indirect.map Access.sym).eraseDups
 
 def got (x : Fixups) : List Piece :=
   if x.slots.isEmpty then [] else
     let n := 8*x.slots.length
     [⟨".got",⟨0,1,3,0,n,0,0,0⟩,8,List.replicate n 0⟩]
 
-def target (x : Fixups) (m : Map) (r : Reference) :=
+def target (x : Fixups) (m : Map) (r : Access) :=
   addr m ".got" + 8*x.slots.idxOf r.sym
 
 def relas (x : Fixups) (m : Map) :=
@@ -55,13 +60,15 @@ def fields (x : Fixups) (m : Map) : List Field :=
 def opcodes (x : Fixups) (base : Nat) : List Field :=
   x.indirect.flatMap fun r =>
     let p := base+r.offset
-    [⟨.literal,p-2,p-2,0,0⟩,⟨.literal,p-1,p-1,0,0⟩]
+    (List.range r.operand.opcode.length).map fun i => ⟨.literal,p-(i+1),p-(i+1),0,0⟩
 
 def Installed (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
   (∀ r ∈ x.indirect,
     let p := addr m ".text"+r.offset
     let dest := x.target m r
-    number b (p-2) 2 = 0x15ff ∧ fits dest (p+4) ∧ number b p 4 = disp dest (p+4) ∧
+    let op := r.operand.opcode
+    Relr.Store.read (bytes b) (p-op.length) op.length = op ∧
+    fits dest (p+4) ∧ number b p 4 = disp dest (p+4) ∧
     ∃ s ∈ o.symbols[r.sym]?.toList, Relr.Dynamic.Request.mk dest (.glob s) ∈ o.rs) ∧
   ∀ p ∈ x.locals,
     Relr.Dynamic.Request.mk (addr m ".data"+p.offset) (.relative (p.value m)) ∈ o.rs

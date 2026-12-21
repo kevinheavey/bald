@@ -35,14 +35,23 @@ def read (b : ByteArray) : ResultOf Library := do
   need (functions.any (·.name == personality)) "missing Rust personality"
   return ⟨d.soname,functions⟩
 
+inductive Operand where
+  | call
+  | load (rex modrm : Nat)
+
+def Operand.opcode : Operand → List Nat
+  | .call => [0xff,0x15]
+  | .load rex modrm => [rex,0x8b,modrm]
+
 structure Use where
   owner : Nat
   offset : Nat
   name : Name
+  operand : Operand
 
-/-- LLVM's indirect calls use FF 15 disp32, where the displacement
-is relative to the end of the call. Keep these distinct from direct
-PLT calls, including repeated references to the allocator. -/
+/-- LLVM either calls indirectly with FF 15 disp32 or loads a
+function pointer for reuse with MOV r64,[rip+disp32]. Keep the
+register bits in the opcode for the physical audit. -/
 def text (b : ByteArray) (f : FileInfo) (md : Metadata) (s : Section) (name : Name) :
     ResultOf (Part × List Use) := do
   need (s.flags == 6 && s.kind == 1 && (tablesFor f s).all fun t =>
@@ -55,8 +64,15 @@ def text (b : ByteArray) (f : FileInfo) (md : Metadata) (s : Section) (name : Na
       let some sym := f.symbols[number b (p+12) 4]? | throw "unknown GOT symbol"
       need (sym.sect == 0 && sym.binding == 1 &&
         offset ≥ 2 && offset+4 ≤ s.size && number b (p+16) 8 == 2^64-4 &&
-        number b (s.start+offset-2) 6 == 0x15ff) "invalid Rust GOTPCREL call"
-      uses := Use.mk s.index offset sym.name :: uses
+        number b (s.start+offset) 4 == 0) "invalid Rust GOTPCREL field"
+      let endPos := s.start+offset
+      let operand ← if number b (endPos-2) 2 == 0x15ff then pure Operand.call else do
+        let rex := bytes b (endPos-3)
+        let modrm := bytes b (endPos-1)
+        need (offset ≥ 3 && [0x48,0x4c].contains rex && bytes b (endPos-2) == 0x8b &&
+          modrm &&& 0xc7 == 5) "invalid Rust GOTPCREL instruction"
+        pure (.load rex modrm)
+      uses := Use.mk s.index offset sym.name operand :: uses
     else
       let .inl r ← runtimeRow 0 b f s s.index p | throw "unsupported Rust relocation"
       direct := r :: direct

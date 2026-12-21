@@ -67,18 +67,19 @@ theorem internal (c : Certificate x b) {f : LinkLayout.Field} (mem : f ∈ x.fie
 /-- The indirect instruction in the PIE reaches the slot of its
 GLOB_DAT request. In every valid relocation order the slot contains
 the address selected in the supplied runtime scope. -/
-theorem indirectCall (c : Certificate x b) {r : Reference} (mem : r ∈ x.fixups.indirect)
+theorem indirectAccess (c : Certificate x b) {r : Access} (mem : r ∈ x.fixups.indirect)
     (bias : Nat) :
     let p := addr x.layout.spots ".text" + r.offset
     let dest := x.fixups.target x.layout.spots r
-    number b (p-2) 2 = 0x15ff ∧
+    let op := r.operand.opcode
+    Relr.Store.read (bytes b) (p-op.length) op.length = op ∧
     rip (bias+(p+4)) (number b p 4) = bias+dest ∧
     ∃ s, c.obj.symbols[r.sym]? = some s ∧ Relr.Dynamic.Request.mk dest (.glob s) ∈ c.obj.rs ∧
       ∀ scope, applies scope c.obj.mem c.obj.rs →
         ∀ schedule, List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower) →
           ∃ v, ResolvedWith false scope s v ∧
             peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) dest = v % 2^64 := by
-  intro p dest
+  intro p dest op
   obtain ⟨code,fit,field,s,h,req⟩ := c.installed.1 r mem
   refine ⟨code,?_,s,by simpa using h,req,?_⟩
   · rw [show number b p 4 = _ from field]

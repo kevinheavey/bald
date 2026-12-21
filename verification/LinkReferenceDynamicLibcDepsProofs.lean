@@ -60,7 +60,7 @@ theorem applicationSlot (c : Certificate x b) {i k : Nat} {imp : Import}
 
 theorem applicationGot (c : Certificate x b) {i : Nat} {imp : Import}
     (row : x.job.imports[i]? = some imp) (app : system x.rust imp.provider = false)
-    {r : Reference} (use : r ∈ x.fixups.indirect) (index : r.sym = i+1) :
+    {r : Access} (use : r ∈ x.fixups.indirect) (index : r.sym = i+1) :
     let site := x.fixups.target x.layout.spots r
     ∃ s, c.obj.symbols[i+1]? = some s ∧ Relr.Dynamic.Request.mk site (.glob s) ∈ c.obj.rs ∧
       Binding c imp s := by

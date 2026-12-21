@@ -176,8 +176,10 @@ slot and dynamic symbol version.
 ## Rust panics in a PIE
 
 On x86-64 Linux with glibc 2.34 or later, the
-[Rust fixture](../verification/link_libc_rust.rs) defines a C ABI
-main with `#![no_main]`. It calls Rust std directly. A guard increments
+[Rust fixture](../verification/link_libc_rust.rs) uses an ordinary
+`fn main() -> ExitCode`. The compiler-generated C ABI wrapper calls
+`lang_start_internal` in Rust std. The application reads the argument
+count through `std::env::args_os`. A guard increments
 a `thread_local!` counter on normal return and during panic cleanup.
 `catch_unwind` handles either `panic!` or `resume_unwind` and drops the
 payload. Both the cleanup and handler execute in the Lean-linked PIE.
@@ -189,7 +191,7 @@ With the dynamic front end built as [above](#dynamic-images), run
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 libdir=$(rustc --print target-libdir)
 rustc --edition=2024 --emit=obj -Cprefer-dynamic -Cpanic=unwind -Copt-level=2 \
-    -Crelocation-model=pie -Cforce-unwind-tables=n verification/link_libc_rust.rs -o rust.o
+    -Crelocation-model=pie verification/link_libc_rust.rs -o rust.o
 "$ref" -o rust-pie -rpath "$libdir" -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 \
     --glibc --rust-std "$libdir"/libstd-*.so rust.o
 ./rust-pie || test "$?" = 57
@@ -206,15 +208,25 @@ LLVM zPLR encoding uses the same indirect personality and LSDA fields
 as GCC. The reader also checks LLVM's catch and negative filter actions.
 
 [PIE relocations](../verification/LinkReferenceDynamicLibcRelocs.lean)
-allocate a GLOB_DAT slot for each distinct function used by a GOTPCREL
-indirect call. Vtables and panic source locations use RELATIVE pointers
-to local code and data. `Libc.indirectCall` and `Libc.relocatedPointer`
+allocate a GLOB_DAT slot for each distinct function used by GOTPCREL
+indirect calls or RIP-relative pointer loads. The latter preserve the
+output register, including the REX.R bit. Vtables and panic source
+locations use RELATIVE pointers to local code and data.
+`Libc.indirectAccess` and `Libc.relocatedPointer`
 connect the instruction and dynamic requests to the words installed
 by any valid relocation schedule given a resolving symbol scope.
 The [replay](../verification/link_libc_rust.py) also runs the objects
 with GNU ld and Bald, including immediate binding and repeated resolution.
 
-This profile uses a single ELF object with one zPLR CIE and an explicit
-C entry point. It omits Rust lang_start, static rlib selection, general
-GOT loads and RELRO sealing. Runtime symbol interposition, panic
-implementation and Rust's language semantics are outside the proof.
+One object can contain a group of zR startup frames followed by a group
+of zPLR frames with exception tables. Each FDE links to the CIE for
+its group. One sorted header covers both, even when the order of code
+differs from the order of the frames. The replay also links the same
+body with an explicit C ABI entry point and just the zPLR group.
+It checks register loads and calls against their original input slots,
+and rejects an FDE targeting the other group's valid CIE.
+
+The current profile takes one ELF object and a shared libstd. It
+excludes static rlib selection, general GOT loads and RELRO sealing.
+Runtime symbol interposition, panic implementation and Rust's language
+semantics are outside the proof.

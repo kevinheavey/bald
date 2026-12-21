@@ -21,22 +21,23 @@ structure Expected where
 def place (x : Input) (base : Nat) (bases : LinkPlan.Layout) : Except String Expected := do
   let some slot := bases.find? (·.id == x.slot) | throw "unplaced personality reference"
   let records ← x.records.mapM fun r => do
-    let some body := Frames.retain bases r.frame | throw "unplaced C++ function"
+    let some body := Frames.retain bases r.frame | throw "unplaced exception frame function"
     let some data := bases.find? (·.id == r.table) | throw "unplaced exception table"
     return Placed.mk ⟨body.span,base+r.off⟩ (data.address+r.addend) r.payload body.instructions
-  return ⟨x.language,base,slot.address,records⟩
+  return ⟨x.language,base+x.origin,slot.address,records⟩
 
 private def pointer (target field : Nat) : Except String (List Nat) := do
   return Relr.serialize 4 false [← Frames.relative target field]
 
 def attach (layout : Job → Layout) (x : Input) (j : Job) (placement : Map → LinkPlan.Layout) : Except String Job :=
-  FrameIndex.attachWith layout j placement (x.size+4) x.records.length fun base bases => do
+  FrameIndex.attachWith layout j placement (x.size+4) (x.plain.length+x.records.length) fun base bases => do
+    let plain := x.plain.filterMap (Frames.retain bases)
     let e ← place x base bases
-    let cie := LinkObjects.Cfi.exceptionCie (← pointer e.slot (base+19))
+    let cie := LinkObjects.Cfi.exceptionCie (← pointer e.slot (e.cie+19))
     let live ← e.records.mapM fun r => do
       let ptr ← pointer r.lsda (r.row.fde+17)
       return Frames.Live.mk r.row.span ([4] ++ ptr ++ r.instructions)
-    return (cie,live)
+    return [⟨LinkObjects.Cfi.cie,plain⟩,⟨cie,live⟩]
 
 /-- Follow the CIE indirection through the decoded dynamic relocation,
 including its undefined function, provider and optional version. -/

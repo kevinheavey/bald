@@ -122,7 +122,9 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
     "unsupported marker, alignment or ordinary BSS"
   let globals := f.symbols.toList.filter fun s => s.binding != 0
   need (decide (globals.map Objects.Symbol.name).Nodup && globals.all fun s =>
-    (s.binding == 1 && s.other == 0 && s.name != ascii "_start" && s.name != start.name) ||
+    (s.binding == 1 && s.name != ascii "_start" && s.name != start.name &&
+      (s.other == 0 || (lang.rustStd && s.other == 2 && s.kind == 2 && s.name != ascii "main" &&
+        parts.any (fun p => p.block.id == s.sect && p.flags == 6 && s.value < p.size)))) ||
       (exceptions.isSome && s.name == lang.reference))
     "expected unique strong names without startup definitions"
   let some main := globals.find? (·.name == ascii "main") | throw "missing main"
@@ -174,10 +176,14 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
             [0xe8,0xe9].contains (text.piece.content.getD (offset-1) 0)) "expected libc PLT32 branch"
           refs := ⟨offset,idx+2,true,2^64-4⟩ :: refs
   need (decide (locals.map LocalPointer.offset).Nodup) "duplicate Rust pointer"
-  let more ← (exceptions.toList.flatMap Exceptions.Input.uses).mapM (indirect text keys)
+  let uses := exceptions.toList.flatMap Exceptions.Input.uses
+  let more ← uses.mapM (indirect text keys)
   let (imports,assigned) ← importSlots (start::resolved) (refs.reverse ++ more)
   let (calls,pointers) := (assigned.take refs.length).partition Reference.call
-  let fixups : Fixups := ⟨assigned.drop refs.length,locals.reverse⟩
+  let accesses := (uses.zip (assigned.drop refs.length)).map fun (u,r) =>
+    Access.mk r.offset r.sym u.operand
+  need (accesses.length == uses.length) "missing GOT references"
+  let fixups : Fixups := ⟨accesses,locals.reverse⟩
   let external := (imports.map Import.provider).filter (system rust)
   let j : Job :=
     {soname := ascii "<main>", pieces := groups.map Group.piece ++ fixups.got,
