@@ -18,7 +18,7 @@ start at the repository root.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
-(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceMain LinkReferenceProofs)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceMain --exe LinkCfaReplay LinkReferenceProofs)
 ref="$LEAN_PATH/LinkReferenceMain"
 python3 verification/link_reference.py "$ref"
 # Include production Bald when built.

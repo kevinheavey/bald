@@ -1,3 +1,4 @@
+import LinkReferenceCfaProofs
 import LinkReferenceFrameAudit
 import LinkReferenceScriptFrameProofs
 
@@ -64,25 +65,60 @@ theorem program (c : Certificate x b) (live : f ∈ x.records) {i : Nat} (inside
   simp only [Contains,s,placed]
   omega
 
-/-- From a single request, take the entry-relative PC of a live input
-record at any offset. Both independently read indexes select the same
-input range and the same complete CFA program at their own FDE addresses.
-The compared bytes include instructions after the last PC advance,
-modulo four NOPs in the all-zero leaf form. -/
+/-- Compare complete programs fetched independently at the physical
+FDE addresses. An accepted difference can only be four alignment NOPs
+and has to preserve the decoded instructions. -/
 theorem agreement (left : Accepted r b) (right : Accepted r d)
     (live : f ∈ left.input.records) {i : Nat} (inside : i < f.len) :
     let l := (placed left.verified.layout f).span
     let m := (placed right.verified.layout f).span
-    ∃ a z, search left.verified.tables.index (l.start+i) = some a ∧
+    ∃ a z p q, search left.verified.tables.index (l.start+i) = some a ∧
       search right.verified.tables.index (m.start+i) = some z ∧
       a.span = l ∧ z.span = m ∧
-      memory b (a.fde+16) (Stream.required f.instructions).length =
-        (Stream.required f.instructions).map some ∧
-      memory d (z.fde+16) (Stream.required f.instructions).length =
-        (Stream.required f.instructions).map some := by
+      Stream.instructions b a = some p ∧ Stream.instructions d z = some q ∧
+      Stream.Preserved f.instructions p ∧ Stream.Preserved f.instructions q := by
   have same := Except.ok.inj (left.ready.symm.trans right.ready)
-  obtain ⟨a,hit,span,prog,_⟩ := program left.verified live inside
-  obtain ⟨z,other,extent,bytes,_⟩ := program right.verified (same ▸ live) inside
-  exact ⟨a,z,hit,other,span,extent,prog,bytes⟩
+  obtain ⟨a,hit,span,h,prog⟩ := program left.verified live inside
+  obtain ⟨z,other,extent,k,bytes⟩ := program right.verified (same ▸ live) inside
+  obtain ⟨p,hp⟩ := Option.isSome_iff_exists.mp h
+  obtain ⟨q,hq⟩ := Option.isSome_iff_exists.mp k
+  exact ⟨a,z,p,q,hit,other,span,extent,hp,hq,prog p hp,bytes q hq⟩
+
+theorem rules (c : Certificate x b) (live : f ∈ x.records) {i : Nat} (inside : i < f.len) :
+    let pc := (placed c.layout f).span.start+i
+    Stream.rules b c.tables.index pc =
+      (Cfa.program f.instructions).bind (fun ops => Cfa.lookup ops f.len i) := by
+  obtain ⟨r,hit,span,h,m⟩ := program c live inside
+  obtain ⟨p,hp⟩ := Option.isSome_iff_exists.mp h
+  have equal : Cfa.program p = Cfa.program f.instructions := by
+    rcases m p hp with rfl | ⟨_,_,same⟩
+    · rfl
+    exact same
+  simp [Stream.rules,hit,hp,equal,span]
+  rfl
+
+/-- A successfully interpreted source program yields a rule at every
+offset. The loaded program selects the very same last location change. -/
+theorem rule_at (c : Certificate x b) (live : f ∈ x.records) {i : Nat} (inside : i < f.len)
+    {ops : List Cfa.Op} {s : Cfa.State} (parsed : Cfa.program f.instructions = some ops)
+    (run : Cfa.interpret ops f.len = some s) :
+    ∃ x ∈ s.rows, Stream.rules b c.tables.index ((placed c.layout f).span.start+i) = some x.2 ∧
+      x.1 ≤ i ∧ ∀ y ∈ s.rows, y.1 ≤ i → y.1 ≤ x.1 := by
+  rw [rules c live inside,parsed]
+  exact Cfa.selected run inside
+
+/-- The caller's stack pointer and return PC recovered from the two
+images agree for any common register and stack snapshot. This applies
+at arbitrary byte offsets inside any live source range. -/
+theorem caller (left : Accepted r b) (right : Accepted r d)
+    (live : f ∈ left.input.records) {i : Nat} (inside : i < f.len)
+    (regs stack : Cfa.Words) :
+    let l := (placed left.verified.layout f).span
+    let m := (placed right.verified.layout f).span
+    (Stream.rules b left.verified.tables.index (l.start+i)).bind (·.caller regs stack) =
+      (Stream.rules d right.verified.tables.index (m.start+i)).bind (·.caller regs stack) := by
+  have same := Except.ok.inj (left.ready.symm.trans right.ready)
+  dsimp only
+  rw [rules left.verified live inside,rules right.verified (same ▸ live) inside]
 
 end LinkReference.Frames.Audit

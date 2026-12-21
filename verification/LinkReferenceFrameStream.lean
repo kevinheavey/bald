@@ -1,3 +1,4 @@
+import LinkReferenceCfaRows
 import LinkReferenceUnwind
 import LinkReferenceStripped
 
@@ -114,26 +115,39 @@ def readWithProof (b : ByteArray) (count : Nat) :
   | .error e => .error e
   | .ok t => .ok ⟨t,rfl⟩
 
-/-- GNU ld may remove four trailing NOPs from a leaf whose entire
-program consists of NOPs. Keep the augmentation byte and the first
-three NOPs. Never strip a zero operand from a nontrivial program. -/
-def required (xs : List Nat) :=
-  if xs = List.replicate 8 0 then List.replicate 4 0 else xs
+/-- Fetch the program using the length field at the FDE's virtual
+address. Read the complete instruction extent, even past the last
+location change. The caller has already checked the record boundary. -/
+def instructions (b : ByteArray) (r : Unwind.Row) : Option (List Nat) := do
+  let n := Relr.value (← (memory b r.fde 4).mapM id)
+  guard (16 ≤ n ∧ n+4 ≤ b.size)
+  (memory b (r.fde+16) (n-12)).mapM id
 
-/-- The augmentation size byte and the entire CFA program are preserved.
-Some linkers pad a record from four- to eight-byte alignment with nops. -/
+/-- An opaque program must be byte-identical. Allow a four-byte change
+of alignment padding only if both complete programs decode to the same
+instructions. A zero at the end of a ULEB operand is not a NOP. -/
+def Preserved (input actual : List Nat) :=
+  actual = input ∨
+    ((actual = input ++ List.replicate 4 0 ∨ input = actual ++ List.replicate 4 0) ∧
+     (Cfa.program input).isSome = true ∧ Cfa.program actual = Cfa.program input)
+
 def Matches (b : ByteArray) (input : List Nat) (r : Unwind.Row) :=
-  let xs := required input
-  memory b (r.fde+16) xs.length = xs.map some ∧
-  ∃ padding ∈ [0,4], memory b r.fde 4 = (Relr.octets 4 (12+xs.length+padding)).map some ∧
-    memory b (r.fde+16+xs.length) padding = List.replicate padding (some 0)
+  let out := instructions b r
+  out.isSome = true ∧ ∀ actual ∈ out, Preserved input actual
+
+/-- Select a frame by its actual index key, fetch its loaded bytes and
+interpret the rule at the instruction offset in this image. -/
+def rules (b : ByteArray) (index : List Unwind.Row) (pc : Nat) : Option Cfa.Row := do
+  let r ← search index pc
+  let ops ← Cfa.program (← instructions b r)
+  Cfa.lookup ops r.span.size (pc-r.span.start)
 
 def Correct (b : ByteArray) (wanted : List Frames.Live) (t : Tables) :=
   Consistent (wanted.map Frames.Live.span) t ∧
   ∀ x ∈ wanted, ∃ r ∈ t.frames, r.span = x.span ∧ Matches b x.instructions r
 
 instance (b wanted t) : Decidable (Correct b wanted t) := by
-  unfold Correct Matches
+  unfold Correct Matches Preserved
   infer_instance
 
 end LinkReference.Frames.Stream
