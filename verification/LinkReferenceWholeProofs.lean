@@ -1,4 +1,5 @@
 import LinkReferenceWhole
+import LinkReferenceGroups
 import LinkReferenceArchive
 
 /-! Every entry of a whole archive occurs exactly once per occurrence
@@ -153,9 +154,13 @@ theorem prepared_slot {r : Request} {j : Job} (ok : prepare r = .ok j)
       List.getElem?_append_right (by unfold n; omega)]
     unfold n
     rw [Nat.add_sub_cancel_left,List.getElem?_append_left limit,slot]
-  obtain ⟨obj,f,pos,header,tabs,defs⟩ := info _ _ fromFile
-  refine ⟨obj,f,physical read slot,?_,header,tabs,defs⟩
-  rw [regular,List.getElem?_append_right (by omega),Nat.add_sub_cancel_left,
-    List.getElem?_take_of_lt within,pos]
+  obtain ⟨obj,f,pos,header,tabs,_,defs⟩ := info _ _ fromFile
+  have mem : j.source.input.regular[(r.options.extra .reference).length+n]? = some obj := by
+    rw [regular,List.getElem?_append_right (by omega),Nat.add_sub_cancel_left,
+      List.getElem?_take_of_lt within,pos]
+  refine ⟨obj,f,physical read slot,mem,header,tabs,defs ?_⟩
+  obtain ⟨_,selected⟩ := regular_prefix ((LinkResolve.select_exact j.source.input _).mp rfl)
+  rw [selected]
+  exact List.mem_append_left _ (List.mem_of_getElem? mem)
 
 end LinkReference.Whole

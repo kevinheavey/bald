@@ -87,6 +87,7 @@ echo 'long count = 19;' | gcc -x c -fPIC -c -o count.o -
 "$ref" --repair count.so -o next.so -shared -soname count.so count.o
 "$ref" --check next.so -shared -soname count.so count.o
 python3 verification/link_dynamic_repair.py "$ref"
+python3 verification/link_language_history.py "$ref" target/debug/bald-elf
 ```
 
 As for a fresh link, the destination must be new. The previous file can
@@ -96,8 +97,19 @@ to the resized predecessor and reruns the current loader audit, including
 when the queue is empty. The reported store count describes in-memory
 operations. The CLI writes the complete checked result to the new path.
 The same command supports ordinary DSOs and PIEs, TLS providers, TLS
-consumers, local-dynamic TLS, glibc startup and executables combining local
-and imported TLS.
+consumers, local-dynamic TLS, glibc startup, executables combining local
+and imported TLS, and shared libraries with C++ or Rust exception handling.
+
+[The exception histories](../verification/link_language_history.py) link
+each caller once. The first receives a different base-class field from an
+exception thrown by the library. The second checks cleanups on two threads
+and returns a changing Rust panic payload through C++ frames. Each edit
+must give the same results with cold Bald, incremental Bald and repaired
+Lean libraries under default, eager and uncached binding. The repaired
+bytes must match a separate fresh Lean link. Reusing the same request
+after damaging the unwind index must restore that index. These are live
+runtime tests. The file equivalence theorem below does not model language
+exception handling.
 
 [The project theorem](../verification/LinkDeltaWorkspace.lean) proves
 that each finite sequence of edits gives the same complete files and
@@ -209,11 +221,13 @@ python3 verification/link_dynamic_copy.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [input pass](../verification/LinkReferenceDynamicCopyInput.lean)
-allocates one aligned BSS reservation per resolved import with a text
-PC32 use. All regular uses, including GOT references from other files,
-then share its address. The new public definition keeps the source's
-size and binding. A versioned copy takes its version from Verneed.
-Protected, empty, ambiguous or unmapped sources fail the check.
+groups PC32 data imports by provider and source address. A single COPY
+fills aligned BSS large enough for the longest alias. GOT uses, pointers
+and direct references in other inputs share that storage. The executable
+also publishes winning default object aliases referenced only by the
+provider. Regular definitions and earlier providers keep precedence.
+Each alias retains its own size, binding and version from Verneed.
+Protected, empty, ambiguous or unmapped COPY sources fail the check.
 
 The [mixed reader](../verification/LinkReferenceDynamicExtended.lean)
 checks variable-sized storage alongside RELA, RELR and lazy PLT slots.
@@ -221,8 +235,12 @@ It uses the same external glibc startup contract for ordinary C.
 The [proofs](../verification/LinkReferenceDynamicCopyProofs.lean)
 establish the rebased displacement, physical COPY record, source
 lookup excluding the executable and reverse lookup including it.
-The entire copy contains the provider's relocated bytes after any
-modeled call history. The [replay](../verification/link_dynamic_copy.py)
+For every [eligible alias](../verification/LinkReferenceDynamicCopyAlias.lean),
+the proofs also establish its published address, both selections and
+the value of every byte within its extent after any modeled call history.
+The [alias replay](../verification/link_dynamic_copy_alias.py) checks
+writes through either name, earlier definitions, weak names, distinct
+versions and different sizes. The [COPY replay](../verification/link_dynamic_copy.py)
 checks two copies, a self-pointer, writes visible inside the provider,
 existing BSS, repair, eager and lazy calls, and damaged files. This path
 covers application data in supplied DSOs and excludes dynamic TLS,
@@ -503,19 +521,36 @@ links unless its caller requests `allowHost`.
 
 The [plugin reader](../verification/LinkReferenceDynamicHost.lean) checks
 each outstanding request and all other relocations. Pass `--host FILE`
-to `-o` or `--check` to require compatible exports in that executable.
-The host must supply every outstanding strong import itself. Its
-exports precede the plugin and the plugin's breadth-first dependencies
-in the model. A weak request can stay unresolved. Whenever the host
+to `-o` or `--check` to require compatible exports in that executable
+or its startup libraries. Supply those libraries with `--runtime` or
+as direct dependencies of the plugin. The [startup reader](../verification/LinkReferenceDynamicHostScope.lean)
+walks the executable's DT_NEEDED edges in breadth-first order, checks
+application version requirements and places that group before the
+plugin and its new dependencies. A shared snapshot keeps its first
+position. Unreachable snapshots never enter the scope. A weak request
+can stay unresolved. Whenever the host
 wins an import, including a weak request or an override of a linked
 library, the checker verifies the selected definition's type and mapping.
 In particular, a PLT or GOT call requires a function in executable memory.
-The model assumes an already running host without other
-interposing objects. It assigns PIE hosts bias 2^45 and checks for
-overlaps. The [proofs](../verification/LinkReferenceDynamicHostProofs.lean)
+The model assumes the host has started. The system C library, loader,
+libdl and libpthread are external and cannot satisfy host obligations.
+It assigns PIE hosts bias 2^45 and checks for overlaps. The
+[startup replay](../verification/link_dynamic_host_scope.py) covers
+transitive dependencies, interposition, reuse, wrong versions and
+the effect of provider order on PLT and GOT calls. The [proofs](../verification/LinkReferenceDynamicHostProofs.lean)
 recover the selected host definition and the actual pointer, GOT word
 or PLT result after any supported history. Without a host the proof
 identifies the remaining obligations.
+
+[IFUNC plugins](../verification/LinkReferenceDynamicHostIndirect.lean)
+use the same startup order. The mixed reader relocates the new files
+once and leaves existing objects in place. Public resolvers and local
+IRELATIVE slots can coexist with host data, callbacks and eager function
+pointers. The host itself can export a resolver. The [proofs](../verification/LinkReferenceDynamicHostIndirectProofs.lean)
+identify each pending strong import or recover its physical binding
+after any supported call history. The [glibc replay](../verification/link_dynamic_host_ifunc.py)
+includes a resolver reading host data through the GOT and rejects
+repairs with absent or mistyped callbacks.
 
 Use `-E` or `--export-dynamic` for a C host to publish its default-visible
 definitions even with one input. The glibc profile includes `dlopen`,
@@ -535,8 +570,8 @@ python3 verification/link_dynamic_host.py "$ref" --bald target/debug/bald-elf
 ### Selecting direct dependencies
 
 In ordinary links, shared TLS consumers and C startup, put
-`--as-needed` before a library to
-retain it only when it supplies an outstanding strong regular reference.
+`--as-needed` before a library to retain it only when it supplies an
+outstanding strong reference.
 Switch back with `--no-as-needed`. Both switches persist across inputs.
 The writer distinguishes base names, explicit versions and non-default
 exports. A weak reference can bind to a retained library without causing
@@ -544,7 +579,12 @@ its retention. A discarded file may still supply a runtime snapshot
 for a transitive dependency.
 
 `--flavor ld.bfd` (the default) considers regular inputs before each
-library. `--flavor ld.lld` considers all regular inputs. Put this option
+library and strong imports of previously retained DSOs. A DSO import
+does not add a direct edge to a library already named by a retained
+DSO's DT_NEEDED. For example, if only wrapper.so calls a function in
+leaf.so, GNU mode keeps leaf.so directly when wrapper.so did not record
+that dependency. `--flavor ld.lld` considers all regular inputs and
+ignores DSO-only demand. Put this option
 first, before `-o` or `--check`. It controls demand ordering and
 [version script](#version-definitions-and-imports) behavior. In the
 data example above, count.so can be omitted if the definition comes
@@ -562,9 +602,9 @@ characterize the demand at each decision and connect the unique,
 ordered names to the decoded dependency list. The
 [replay](../verification/link_dynamic_needed.py) compares with GNU ld,
 LLD and the corresponding Bald modes, including cases where the two
-orders select different providers. This covers regular references and
-explicit libraries. A DSO's indirect dependencies still come from its
-own DT_NEEDED entries.
+orders select different providers. The replay also checks DSO-only
+imports across three libraries, discarded providers, weak imports and
+the difference between a new direct edge and a runtime-only snapshot.
 
 For ordinary data-only shared objects, `--gc-sections` uses the
 [reachability graph](../verification/LinkReferenceDynamicGcData.lean)

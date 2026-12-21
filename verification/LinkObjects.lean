@@ -5,6 +5,7 @@ import LinkScriptCommon
 import LinkCfi
 import LinkArrays
 import LinkProperty
+import LinkNote
 
 /-! Static ELF64. Names are length-sensitive base-257 numbers, with no
 hashing. Local labels can locate an input section even when its weak
@@ -42,6 +43,7 @@ structure Part where
   stride : Nat
   /-- Input offsets and raw ELF codes of the GOT fields. -/
   got : List (Nat × Nat)
+  note : Bool
 
 def shnAbs := 0xfff1
 def shnCommon := 0xfff2
@@ -345,6 +347,10 @@ def orderedBindings (f : FileInfo) : Bool :=
   0 < first && first ≤ f.symbols.size &&
     f.symbols.toList.indexed.all fun (i,s) => decide (i < first) == (s.binding == 0)
 
+def tlsBinding (s : Symbol) :=
+  (s.other == 0 || (s.other == 2 && s.binding == 1)) &&
+    s.binding ≤ 2 && (s.binding == 0 || !s.name.isEmpty)
+
 def runtimeDeclaration (idx : Nat) (f : FileInfo) (row : Nat × Symbol) : ResultOf Declaration := do
   let (i,sym) := row
   -- GNU as emits this declaration for local-exec code even though
@@ -356,9 +362,7 @@ def runtimeDeclaration (idx : Nat) (f : FileInfo) (row : Nat × Symbol) : Result
     need (!tls || (sym.binding == 0 && sym.kind == 3 && sym.name.isEmpty))
       "non-TLS symbol in TLS section"
     return ← readDeclaration idx .reference f row
-  need ((sym.other == 0 || (sym.other == 2 && sym.binding == 1)) &&
-    sym.binding ≤ 2 && (sym.binding == 0 || !sym.name.isEmpty))
-    "unsupported TLS binding or visibility"
+  need (tlsBinding sym) "unsupported TLS binding or visibility"
   if sym.sect == 0 then
     need (sym.binding != 0 && sym.value == 0) "invalid undefined TLS declaration"
     return (none,some ⟨key sym.name,sym.binding == 2⟩)
@@ -382,8 +386,29 @@ def resolverDeclaration (idx : Nat) (f : FileInfo) (next : Nat × Symbol → Res
       s.value < sec.size && s.value+s.size ≤ sec.size)) "invalid GNU IFUNC resolver"
   return (some (fromSymbol idx i s),none)
 
-def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
-    (allowIfunc : Bool := false) : ResultOf Metadata := do
+/-- A static archive may contain thread-local variables or IFUNC resolvers
+in unrelated files. Their declarations participate in index validation
+and extraction. Loading the file still requires the appropriate linker. -/
+def ordinaryKind (s : Symbol) :=
+  s.sect == shnAbs || s.sect == shnCommon || (s.kind != 6 && s.kind != 10)
+
+def indexDeclaration (idx : Nat) (f : FileInfo) (row : Nat × Symbol) :
+    ResultOf Declaration := do
+  let (i,s) := row
+  if ordinaryKind s then return ← readDeclaration idx .reference f row
+  need (i > 0 && s.binding ≤ 2 && s.other ≤ 3 &&
+    (s.binding == 0 || !s.name.isEmpty)) "bad archive declaration"
+  if s.sect == 0 then
+    need (s.binding != 0 && s.value == 0) "bad undefined archive declaration"
+    return (none,some ⟨key s.name,s.binding == 2⟩)
+  let some sec := f.sections[s.sect]? | throw "bad archive declaration section"
+  need (sec.flags &&& 2 != 0 && s.value+s.size ≤ sec.size &&
+    (if s.kind == 6 then isTls sec.flags else sec.kind == 1 && sec.flags &&& 7 == 6 &&
+      s.value < sec.size)) "bad archive definition"
+  return (some (fromSymbol idx i s),none)
+
+def declarationTable (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
+    (read : Nat × Symbol → ResultOf Declaration) : ResultOf Metadata := do
   let some strings := f.sections[number b 62 2]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
   let groups ← (groupHeaders b f true).mapM (readGroup idx b f)
@@ -392,12 +417,6 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   need (if f.table == 0 then mode != .certificate && f.symbols.isEmpty &&
       f.sections.toList.all symbolIndependent
     else mode == .certificate || f.symbols[0]?.any (nullEntry b f)) "malformed STN_UNDEF"
-  let declaration := match mode with
-    | .pic => fun row => if gotDeclaration row.2 then pure (none,none)
-        else readDeclaration idx .reference f row
-    | .runtime => runtimeDeclaration idx f
-    | _ => readDeclaration idx mode f
-  let read := if allowIfunc then resolverDeclaration idx f declaration else declaration
   let rows ← f.symbols.toList.indexed.mapM read
   need (mode == .certificate || f.table == 0 || orderedBindings f) "invalid symbol table sh_info"
   let properties ← LinkProperty.read b f strings
@@ -406,10 +425,37 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     some idx,visibilityRequests f,properties,ordinary,if mode == .certificate then [] else refs⟩
   return ⟨obj,strings⟩
 
+def runtimeKind (s : Symbol) := s.kind != 10 && (s.kind != 6 || tlsBinding s)
+
+def catalogue (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) :=
+  declarationTable idx b mode f (match mode with
+    | .certificate => readDeclaration idx mode f
+    | .reference => indexDeclaration idx f
+    | .pic => fun row =>
+      if gotDeclaration row.2 then pure (none,none) else indexDeclaration idx f row
+    | .runtime => fun row =>
+      if runtimeKind row.2 then runtimeDeclaration idx f row else indexDeclaration idx f row)
+
+def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
+    (allowIfunc : Bool := false) : ResultOf Metadata := do
+  if allowIfunc then
+    let read := match mode with
+      | .pic => fun row => if gotDeclaration row.2 then pure (none,none)
+          else readDeclaration idx .reference f row
+      | .runtime => runtimeDeclaration idx f
+      | _ => readDeclaration idx mode f
+    return ← declarationTable idx b mode f (resolverDeclaration idx f read)
+  let md ← catalogue idx b mode f
+  need ((mode != .reference && mode != .pic) || f.symbols.toList.all ordinaryKind)
+    "unsupported external symbol or visibility"
+  need (mode != .runtime || f.symbols.toList.all runtimeKind)
+    "unsupported TLS binding or visibility or GNU IFUNC definition"
+  return md
+
 def isUnwind (name : List Nat) := name == ".eh_frame".toList.map Char.toNat
 
 def retainedFlag (sec : Section) :=
-  sec.flags &&& 0x200000 != 0 || LinkArrays.isArray sec.kind
+  sec.flags &&& 0x200000 != 0 || LinkArrays.isArray sec.kind || sec.kind == 7
 
 /-- Preserve SHF_X86_64_LARGE in the ELF directory. It is a code model
 attribute, never a load permission. -/
@@ -469,9 +515,17 @@ def emptyAnchor (b : ByteArray) (strings : Section) (f : FileInfo) (sec : Sectio
 Keep symbol and archive metadata available for resolution diagnostics. -/
 def excluded (sec : Section) := sec.flags &&& 0x80000000 != 0
 
+/-- Properties are merged over selected files. Input build IDs are
+consumed without being copied to the output. -/
+def specialNote (b : ByteArray) (f : FileInfo) (sec : Section) :=
+  f.sections[number b 62 2]?.any fun strings =>
+    (nameAt b strings (number b (number b 40 8 + 64*sec.index) 4)).toOption.any fun n =>
+      n == LinkProperty.name || n == LinkNote.buildId
+
 def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (md : Metadata) (sec : Section) : ResultOf (Option (Part × List SizeSite)) := do
-  if sec.flags &&& 2 == 0 || (mode != .certificate && (excluded sec || (sec.kind == 7 && sec.flags == 2))) ||
+  if sec.flags &&& 2 == 0 || (mode != .certificate && (excluded sec ||
+      (sec.kind == 7 && sec.flags == 2 && specialNote b f sec))) ||
       (sec.size == 0 &&
       !((mode == .reference || mode == .pic) && emptyAnchor b md.strings f sec)) then return none
   let off := number b 40 8 + sec.index*64
@@ -480,6 +534,8 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     need (sec.flags == 2 && sec.kind == 1) "invalid unwind section"
     return none
   need ((sec.kind == 1 || (mode != .certificate && sec.kind == 8) ||
+    (mode != .certificate && sec.kind == 7 && LinkNote.family name &&
+      LinkNote.valid b sec && (tablesFor f sec).isEmpty) ||
     ((mode == .runtime || mode == .pic) && sec.kind == Cfi.x86Unwind && isUnwind name) ||
     (mode != .certificate && LinkArrays.valid name sec.kind sec.flags sec.size sec.stride (number b (off+48) 8))) &&
     (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind) &&
@@ -492,7 +548,7 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   let got := if mode == .pic then gotRows b f sec else []
   return some (⟨⟨md.object,id,sites,retainedFlag sec,isUnwind name,markers,orderedOwner idx sec⟩,
     sec.size,sec.flags,sec.kind == 8,name,
-    if LinkArrays.isArray sec.kind then 8 else number b (off+48) 8,labels,sec.stride,got⟩,extra)
+    if LinkArrays.isArray sec.kind then 8 else number b (off+48) 8,labels,sec.stride,got,sec.kind == 7⟩,extra)
 
 def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) :
     ResultOf (UnitFile × List SizeSite) := do
@@ -513,7 +569,7 @@ def unitFile (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) : Res
 and absolute symbols, but decode payloads only on extraction. -/
 def indexUnit (idx : Nat) (b : ByteArray) (mode : ReadMode) : ResultOf UnitFile := do
   let f ← readInfoAs 8 1 b
-  let md ← metadata idx b mode f
+  let md ← catalogue idx b mode f
   return ⟨md.object,[],constants idx f⟩
 
 /-- Command-line names have the same domain as named ELF symbols. -/
@@ -613,7 +669,7 @@ index keeps these IDs distinct from input sections and absolute bases. -/
 def commonPart (opt : LinkOptions) (c : Common) : Part :=
   let label : Symbol := ⟨c.name,shnCommon,17,0,0,c.size⟩
   ⟨⟨opt.command,c.defn.sectionId,[],false,false,[],none⟩,c.size,3,true,
-    ".bss".toList.map Char.toNat,c.alignment,[label],0,[]⟩
+    ".bss".toList.map Char.toNat,c.alignment,[label],0,[],false⟩
 
 structure Job where
   source : Source

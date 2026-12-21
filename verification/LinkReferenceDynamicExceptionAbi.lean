@@ -40,7 +40,7 @@ def functions : List Import :=
   [atExit,⟨personality,2,stdlib,some abi⟩,resume,
    function "_ZSt24__throw_out_of_range_fmtPKcz" (ascii "GLIBCXX_3.4.20")] ++
   ["__cxa_begin_catch","__cxa_end_catch","__cxa_rethrow","__cxa_throw",
-   "__cxa_allocate_exception","__cxa_free_exception"].map (function · abi) ++
+   "__cxa_allocate_exception","__cxa_free_exception","__dynamic_cast"].map (function · abi) ++
   ["_ZNKSt11logic_error4whatEv","_ZNKSt13runtime_error4whatEv",
    "_ZSt9terminatev","_ZSt13set_terminatePFvvE","_ZSt17__throw_bad_allocv","_ZSt16__throw_bad_castv",
    "_ZSt18__throw_bad_typeidv","_ZSt21__throw_bad_exceptionv",
@@ -75,6 +75,10 @@ inductive Language where
   | cxx
   | rust (soname : Name)
   deriving DecidableEq
+
+/-- Empty SONAME denotes a definition selected from regular inputs.
+The dynamic reader always requires a nonempty libstd SONAME. -/
+def Language.staticRust := Language.rust []
 
 def Language.rustStd : Language → Bool
   | .cxx => false
@@ -126,7 +130,10 @@ def readSlot (b : ByteArray) (f : FileInfo) (u : UnitFile) (sym : Objects.Symbol
     number b (r.start+16) 8 == 0 &&
     f.symbols[number b (r.start+12) 4]?.any (fun s => s.name == target &&
       ((s.sect == 0 && s.binding == 1 && (target == Cxx.personality ||
-        target == RustStd.personality || Cxx.imported target)) || Rtti.localType s)) &&
+        target == RustStd.personality || Cxx.imported target)) ||
+        (target == RustStd.personality && s.info == 0x12 && s.sect != 0 && s.size > 0 &&
+          f.sections[s.sect]?.any (fun code => code.flags == 6 && s.value+s.size ≤ code.size)) ||
+        Rtti.localType s)) &&
     u.object.groups.contains ⟨key ref,[sym.sect,r.index]⟩) "invalid exception reference"
   return ⟨sym.sect,ref,target,0⟩
 

@@ -34,12 +34,14 @@ structure Program where
 
 def program (objects : List ByteArray) (rust : Option RustStd.Library) :
     Except String Program := do
-  let lang := (rust.map fun lib => Exceptions.Language.rust lib.soname).getD .cxx
+  let lang := (rust.map fun lib => Exceptions.Language.rust lib.soname).getD .staticRust
   let (files,exceptions,classes) ← Exceptions.collect lang objects
   let cxx := !classes.isEmpty || exceptions.any (·.language == .cxx) ||
     files.any fun f => (Batch.globals f).any fun s =>
       s.sect == 0 && Cxx.imports.any (·.name == s.name)
   let support := if cxx then Cxx.imports else Cxx.atExit :: (if rust.isSome then [Cxx.resume] else [])
+  let support := if exceptions.any (·.language == .staticRust) then
+    (support ++ unwindFunctions).eraseDups else support
   let boot := {cStartup with
     functions := functions ++ support ++ rust.toList.flatMap RustStd.Library.exports,
     addresses := if cxx then Cxx.types else []}
@@ -60,7 +62,8 @@ def Program.frames (p : Program) (layout : Job → Layout) (x : Batch.Input) (j 
 def Program.place (p : Program) (x : Batch.Input) (m : Map) :
     Except String (List Exceptions.Expected × List Rtti.Entry) := do
   let expected ← p.exceptions.indexed.mapM fun (i,e) =>
-    Exceptions.place e (addr m ".eh_frame") (x.bases m) i
+    let ext := ((p.exceptions.take i).filter (·.language != .staticRust)).length
+    Exceptions.place e (addr m ".eh_frame") (x.bases m) ext
   let descriptors ← p.classes.mapM (Rtti.place (x.bases m))
   return (expected,descriptors)
 

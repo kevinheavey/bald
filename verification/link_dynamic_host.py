@@ -8,6 +8,8 @@ import tempfile
 
 from link_dynamic import damaged
 from link_dynamic_code import build
+from link_dynamic_host_scope import startup
+from link_dynamic_host_ifunc import plugins
 from link_dynamic_objects import compile_c, link
 from link_dynamic_scope import execute
 from link_libc import INTERP
@@ -207,6 +209,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
     parser.add_argument("--bald", type=Path)
+    parser.add_argument("--clang", default=shutil.which("clang-22") or "clang")
     args = parser.parse_args()
     ref = args.reference.resolve()
     tools = [("lean", ref), ("bfd", "ld.bfd"), ("lld", "ld.lld")]
@@ -214,7 +217,11 @@ def main():
         tools.append(("bald", args.bald.resolve()))
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         test(ref, tools)
-    print("Lean checked strong and weak host imports, preemption, collection, PLT and GOT callbacks and strict links")
+    with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+        startup(ref, tools)
+    with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+        plugins(ref, tools, args.clang)
+    print("Lean checked host imports, startup dependencies, IFUNCs, preemption, collection, PLT and GOT callbacks and strict links")
 
 
 if __name__ == "__main__":

@@ -96,7 +96,7 @@ def SectionRead (s : Spec) (j : Job) (b : ByteArray) (z : Slot) : Prop :=
   i < number b 60 2 ∧ readSection b 8 i pos = h.sectionAt i ∧
     number b (pos+16) 8 = z.output.placed.addr ∧ number b (pos+48) 8 = z.output.placed.group.align ∧
     h.flags = z.part.flags &&& outputMask ∧
-    h.kind = (if z.part.zeroFill then 8 else LinkArrays.code z.output.row.array)
+    h.kind = (if z.part.note then 7 else if z.part.zeroFill then 8 else LinkArrays.code z.output.row.array)
 
 theorem input_section (ok : check s j machine flags b) (mem : z ∈ placed s j) :
     z.output.placed.group.requested = some z.output.placed.addr ∧ SectionRead s j b z := by
@@ -129,7 +129,8 @@ theorem input_section (ok : check s j machine flags b) (mem : z ∈ placed s j) 
   refine ⟨position _ (List.mem_of_getElem? row),?_⟩
   simp only [SectionRead,off,stride,count]
   refine ⟨by omega,found,addr,alignment,attr,?_⟩
-  simp only [OutputTables.allocatedHeader,Packing.linkedRow,OutputSection.row,zero,Bool.false_eq_true,ite_false]
+  simp only [OutputTables.allocatedHeader,Packing.linkedRow,OutputSection.row,zero,
+    Packing.Group.note_eq member]
 
 /-- A selected input has an actual section row and a named program slot.
 The contribution's own relocation base, its parent section, and the

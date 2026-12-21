@@ -22,6 +22,9 @@ SECTIONS {
 }
 """
 
+ALIGNED = HEADERS.replace("0x401000", "0x400000 + ALIGN(SIZEOF_HEADERS,64)")
+
+
 EMPTY = """
 PHDRS {
   code PT_LOAD FILEHDR PHDRS FLAGS(5);
@@ -35,6 +38,32 @@ SECTIONS {
   .reserved 0x402080 (NOLOAD) : { *(.bss*) } :spare
 }
 """
+
+
+def check_header_padding(ref, image, args):
+    # Deliberately leave 40 bytes between the read-only table and RX
+    # payload. Both mmap operations must start on the same file page.
+    start = 64 + 5*56
+    aligned = (start + 63) // 64 * 64
+    text = 64 + 2*56
+    off, addr, _, size = struct.unpack_from("<4Q", image, text+8)
+    require((off, addr) == (aligned, 0x400000+aligned), (off, addr))
+    require(image[start:off] == bytes(off-start), "nonzero header padding")
+    for remap in (True, False):
+        bad = bytearray(image)
+        if remap:
+            # Preserve congruence and duplicate all instructions on a
+            # new file page. That page does not contain the ELF header.
+            other = (len(bad) + 4095) // 4096 * 4096 + off
+            bad.extend(bytes(other - len(bad)))
+            bad.extend(image[off:off+size])
+            struct.pack_into("<Q", bad, text+8, other)
+        else:
+            # Extra readable payload in the first LOAD cannot acquire
+            # executable permissions just because it precedes the code.
+            struct.pack_into("<QQ", bad, 64+56+32, off, off)
+        run(ref, "--audit-stripped", without_sections(bad), *args, failure="load map")
+    return 2
 
 
 def check_vacant(ref, linkers, gnu):
@@ -64,6 +93,7 @@ def check_vacant(ref, linkers, gnu):
         (EMPTY, 0x403000, 0x402080, native),
         (EMPTY.replace("0x402080", "0x407000"), 0x407000, 0x407000, native),
         (EMPTY.replace("spare PT_LOAD", "spare PT_LOAD AT(0x808000)"), 0x403000, 0x808000, native),
+        (ALIGNED, 0x400000, None, family),
     ]
     external = 0
     changes = 0
@@ -90,6 +120,8 @@ def check_vacant(ref, linkers, gnu):
                 external += 1
             run(ref, "--audit", out, *args)
             run(ref, "--audit-stripped", without_sections(raw), *args)
+        if source == ALIGNED:
+            changes += check_header_padding(ref, Path(f"vacant-{i}-0").read_bytes(), args)
         if i in (2, 4):
             new = Path(f"repaired-vacant-{i}")
             run(ref, "--repair", f"vacant-{i-1}-0", "-o", new, *args)

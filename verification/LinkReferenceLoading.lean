@@ -15,7 +15,7 @@ theorem bind_read {α β : Type} {x : ResultOf α} {f : α → ResultOf β} {y :
 /-- Both readers recover the same declarations and absolute symbols.
 An unextracted member contributes no parts. -/
 theorem input_facts {live mode idx b u} (ok : inputUnit live mode (idx,b) = .ok u) :
-    ∃ f md, readInfoAs 8 1 b = .ok f ∧ metadata idx b mode f = .ok md ∧
+    ∃ f md, readInfoAs 8 1 b = .ok f ∧ catalogue idx b mode f = .ok md ∧
       u.object = md.object ∧ u.absolute = constants idx f ∧
       (live idx → unitFile idx b mode = .ok u) ∧ (live idx = false → u.parts = []) := by
   unfold inputUnit at ok
@@ -32,7 +32,11 @@ theorem input_facts {live mode idx b u} (ok : inputUnit live mode (idx,b) = .ok 
     obtain ⟨_,_,h⟩ := bind_read rest
     simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at h
     obtain ⟨rfl,rfl⟩ := h
-    exact ⟨f,md,parsed,table,rfl,rfl,fun _ => original,by simp [active]⟩
+    obtain ⟨m,info,more⟩ := bind_read table
+    obtain ⟨_,_,more⟩ := bind_read more
+    obtain ⟨_,_,done⟩ := bind_read more
+    cases done
+    exact ⟨f,md,parsed,info,rfl,rfl,fun _ => original,by simp [active]⟩
   · rename_i inactive
     obtain ⟨f,parsed,rest⟩ := bind_read ok
     obtain ⟨md,table,eq⟩ := bind_read rest
@@ -75,5 +79,18 @@ theorem loaded_units {reg arc opt mode units} (ok : loadUnits reg arc opt mode =
   intro idx h
   simp only [unitInput,same,List.contains_iff_mem,List.mem_filterMap]
   exact List.mem_map.mp h
+
+/-- The declaration pass used to recognize TLS or compact unwind inputs
+chooses the same members as a successful link with those options. -/
+theorem indexed_selection {reg arc opt mode rows i parts absolute}
+    (index : (reg ++ arc).indexed.mapM (fun (n,b) => indexUnit n b mode) = .ok rows)
+    (decoded : decodeWith reg arc opt mode = .ok (i,parts,absolute)) :
+    select (unitInput reg.length opt mode rows) = select i := by
+  obtain ⟨units,loaded,more⟩ := bind_read decoded
+  obtain ⟨_,mapped,_⟩ := loaded_units loaded
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  rw [← assembled.1]
+  simp only [unitInput,same_objects index mapped]
 
 end LinkObjects

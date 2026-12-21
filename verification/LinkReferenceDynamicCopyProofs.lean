@@ -35,10 +35,44 @@ theorem binding (c : Certificate j main b answer) (row : j.copies[i]? = some x) 
       Runtime.Cell.mk site (.copy s.sym.addr x.size x.size) ∈ c.cells := by
   have ix : (i,x) ∈ j.copies.indexed :=
     List.mem_iff_getElem?.mpr ⟨i,by simp [List.indexed,List.getElem?_indexedFrom,row]⟩
-  obtain ⟨res,align,pos,physical,d,hd,p,name,ver,_,cap,_,s,hs,src,back,owner,_,_,_,size,_,cell⟩ :=
+  obtain ⟨res,align,pos,physical,d,hd,p,name,ver,_,cap,_,s,hs,src,back,owner,_,_,_,size,_,cell,_⟩ :=
     c.slots _ ix
   exact ⟨res,align,pos,physical,d,s,by simpa using hd,p,name,ver,cap,hs,
     (selected_iff ..).mp src,(selected_iff ..).mp back,owner,size,cell⟩
+
+/-- Even an alias absent from the executable's *inputs* has a dynamic
+definition. Its own size and binding survive, its reverse lookup reaches
+the shared reservation, and every byte it names came from the relocated
+provider. The conclusion also applies to explicitly copied old versions. -/
+theorem aliases (c : Certificate j main b answer) (row : j.copies[i]? = some x) :
+    let rows := Runtime.entries c.group.libs
+    let m := Runtime.mapped c.scope
+    ∃ s ∈ rows, s.sym.owner = x.source.provider ∧ s.sym.name = x.source.name ∧
+      ∀ a ∈ rows, eligible j.regularNames rows s a →
+        (a.sym.hiddenVersion = false ∨ key a ∈ x.source::x.aliases) →
+        ∃ d ∈ Runtime.entries [c.root], d.sym.name = a.sym.name ∧
+          d.sym.versionName = a.sym.versionName ∧ d.raw.info = a.raw.info ∧
+          d.size = a.size ∧ d.sym.addr = dest j x ∧
+          Selected (rows.map Entry.sym) d.sym a.sym ∧
+          Selected ((Runtime.entries c.scope).map Entry.sym) a.sym d.sym ∧
+          ∀ history k, k < a.size →
+            Runtime.loaded m c.cells history (d.sym.addr+k) =
+              Runtime.relocated m c.cells (a.sym.addr+k) := by
+  have ix := List.mk_mem_indexed_iff_getElem?.mpr row
+  obtain ⟨_,_,_,_,d,_,_,nm,_,_,_,_,s,hs,_,_,owner,name,_,_,size,_,cell,all,_,bind⟩ :=
+    c.slots _ ix
+  refine ⟨s,hs,owner,name.trans nm,fun a ha eligibleA included => ?_⟩
+  have mem := included.elim (all a ha eligibleA) id
+  simp only [eligible,Bool.and_eq_true,beq_iff_eq] at eligibleA
+  obtain ⟨fits,t,ht,n,_,ver,info,len,p,src,back⟩ := bind a ha mem eligibleA.1.1.1.1
+  refine ⟨t,ht,n,ver,info,len,p,(selected_iff ..).mp src,
+    (selected_iff ..).mp back,fun h k hk => ?_⟩
+  have effect := Runtime.effect c.group.safe (Runtime.mapped c.scope) h _ cell
+  simp only [Runtime.Cell.size,Runtime.content,Nat.min_self] at effect
+  have bound : k < x.size := Nat.lt_of_lt_of_le hk (size ▸ fits)
+  rw [p,eligibleA.1.1.2,← Relr.Store.read_at (Runtime.loaded _ _ _) _ x.size k (by simpa using bound),
+    ← Relr.Store.read_at (Runtime.relocated _ _) _ x.size k (by simpa using bound)]
+  simp only [Certificate.cells,effect]
 
 /-- For any history of lazy calls the entire copy contains the provider
 bytes after relocation, including relocated self-references. -/

@@ -1,5 +1,5 @@
 import LinkReferenceStripped
-import LinkReferencePropertyAudit
+import LinkReferenceNoteAudit
 import LinkReferenceEmpty
 
 /-! Static linker-defined names. Search ordinary inputs first. Only
@@ -85,8 +85,9 @@ def resolveWith (r : Request) (loadMap : Job → List Program) : ResultOf Plan :
   | .ok j => return ⟨j,[]⟩
   | .error reason =>
     let ms ← r.members
-    Sequence.inspectAll (Packing.ScriptLayout.rules r.options) (r.regular ++ ms)
+    Sequence.inspectAll (Packing.ScriptLayout.rules r.options) r.regular
     let (i,parts,_) ← decodeWith r.regular ms r.options .reference
+    Sequence.inspectAll (Packing.ScriptLayout.rules r.options) (selectedMembers r.regular.length ms i)
     let xs := missing r i parts
     if xs.isEmpty then throw reason
     let trial ← prepare (supply r xs [])
@@ -114,13 +115,14 @@ def check (r : Request) (b : ByteArray) :=
 
 def locate (p : Plan) (b : ByteArray) (stripped : Bool) : ResultOf LinkPlan.Layout := do
   PropertyAudit.verify p.job b stripped
+  let notes ← NoteAudit.hints p.job b stripped
   if stripped then
-    match Stripped.anchored p.job b with
+    match Stripped.anchored p.job b notes with
     | some l => pure l
     | none => throw "cannot locate every contribution from the entry point"
   else
     placementsProvided p.job b
-      (p.supplied.map (·.name.bytes) ++ p.job.options.markers.map (·.name.bytes)) (Stripped.scripted p.job b)
+      (p.supplied.map (·.name.bytes) ++ p.job.options.markers.map (·.name.bytes)) (notes ++ Stripped.scripted p.job b)
 
 /-- Recover addresses before choosing the byte and layout contract.
 Both paths check the program header extent before traversing it. -/

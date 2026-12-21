@@ -47,11 +47,11 @@ def scripted (j : Job) (b : ByteArray) : Addresses := Id.run do
 /-- A caller can address an entire named section through its endpoints.
 The range resolver computes these extra seeds from live relocated fields.
 They have to pass the same independent load and byte checks. -/
-def anchored (j : Job) (b : ByteArray) : Option Layout :=
-  if j.options.markers.isEmpty && j.options.script.isNone then placements j b
+def anchored (j : Job) (b : ByteArray) (notes : Addresses) : Option Layout :=
+  if notes.isEmpty && j.options.markers.isEmpty && j.options.script.isNone then placements j b
   else if bounded b then do
     let ps := segments b
-    let xs := propagate j b ps j.parts.length (seed j b ++ j.options.hints)
+    let xs := propagate j b ps j.parts.length (seed j b ++ j.options.hints ++ notes)
     let bases ← j.parts.mapM (base ps (xs ++ scripted j b))
     return bases ++ j.absoluteBases
   else none

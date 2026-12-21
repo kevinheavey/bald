@@ -1,7 +1,8 @@
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::Magic;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
-use bald_layout_builtin_segments::{BuiltinLayout, headers_apart, layout};
+use bald_layout_builtin_reuse::gaps::layout;
+use bald_layout_builtin_segments::{BuiltinLayout, headers_apart};
 use bald_layout_control::LayoutControl;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Segment, ehdr_size, phdr_size};
@@ -78,6 +79,29 @@ fn place(
     assert_eq!(phnum, segments.len() as u64 + fixed);
     (segments, file, headers)
 }
+#[test]
+fn empty_data_cursor_does_not_extend_an_overaligned_bss_load() {
+    for page in [4096, 65536] {
+        for relro in [false, true] {
+            let mut sections = [
+                section(b".text", SHF_EXECINSTR, SHT_PROGBITS, 37),
+                section(b".data", SHF_WRITE, SHT_PROGBITS, 0),
+                section(b".bss", SHF_WRITE, SHT_NOBITS, 0xc048),
+            ];
+            let align = 8 * page;
+            sections[2].align = align;
+            let (segments, file, _) = place(&mut sections, Arch::X86_64, page, Magic::Normal, relro, &[]);
+            let bss = &sections[2];
+            let load = segments.iter().find(|s| s.filesz == 0).unwrap();
+            assert!(sections[1].addr + page < bss.addr);
+            assert_eq!(bss.addr % align, 0);
+            assert_eq!((load.vaddr, load.paddr, load.memsz), (bss.addr, bss.addr, bss.size));
+            assert_eq!((load.offset, load.align), (0, align));
+            assert!(file < bss.addr - 0x400000);
+        }
+    }
+}
+
 #[test]
 fn nmagic_bss_keeps_its_page_and_memory_span_without_file_backing_the_gap() {
     for arch in [Arch::X86_64, Arch::X86, Arch::Aarch64, Arch::Arm, Arch::Ppc64, Arch::Riscv64, Arch::S390x] {

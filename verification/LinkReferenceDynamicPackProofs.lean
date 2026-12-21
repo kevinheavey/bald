@@ -71,7 +71,7 @@ theorem packed (ok : pack files parts label start = .ok g) :
       ∃ f s, files[y.part.block.id/65536]? = some f ∧
         f.info.sections[y.part.block.id%65536]? = some s ∧
         ∀ i < y.part.size, g.piece.content[y.addr+i]? = some (bytes f.data (s.start+i)) := by
-  unfold pack at ok
+  unfold pack filled at ok
   simp only at ok
   split at ok
   · next first rest h =>

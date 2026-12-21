@@ -148,6 +148,7 @@ import LinkReferenceDynamicChainProofs
 import LinkReferenceDynamicCopyProofs
 import LinkReferenceDynamicResolverProofs
 import LinkReferenceDynamicHostProofs
+import LinkReferenceDynamicHostIndirectProofs
 import LinkReferenceDynamicCompareScopeProofs
 import LinkReferenceDynamicComparePointersProofs
 import LinkReferenceDynamicProtectionProofs
@@ -170,6 +171,8 @@ import LinkReferenceDynamicTlsScopeProofs
 import LinkReferenceDynamicTlsRelaxProofs
 import LinkReferenceDynamicTlsLanguageProofs
 import LinkReferenceDynamicTlsRtti
+import LinkReferenceDynamicVirtualPath
+import LinkReferenceDynamicVtableProofs
 import LinkReferenceDynamicSharedLanguageProofs
 import LinkReferenceDynamicGcRuntimeProofs
 import LinkReferenceDynamicArchivesProofs
@@ -210,6 +213,7 @@ run_cmd do
     ``LinkReference.Dynamic.Batch.selected, ``LinkReference.Dynamic.Batch.mandatoryWins,
     ``LinkReference.Dynamic.importRow, ``LinkReference.Dynamic.importBinding,
     ``LinkReference.Dynamic.weakZero,
+    ``LinkReference.Dynamic.Selection.indirect, ``LinkReference.Dynamic.Selection.strongKeys_iff,
     ``LinkReference.Dynamic.Selection.admitted, ``LinkReference.Dynamic.Selection.first,
     ``LinkReference.Dynamic.Selection.published,
     ``LinkReference.Dynamic.Callbacks.ordered, ``LinkReference.Dynamic.Callbacks.callbacks,
@@ -230,6 +234,10 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.Independent.sameOrder, ``LinkReference.Dynamic.Compare.Code.sameFunction,
     ``LinkReference.Dynamic.Compare.Exit.sameExit, ``LinkReference.Dynamic.Compare.Chain.sameExit,
     ``LinkReference.Dynamic.Compare.Chain.loadedView,
+    ``LinkReference.Dynamic.Host.discovery, ``LinkReference.Dynamic.Host.startup,
+    ``LinkReference.Dynamic.Host.reachable,
+    ``LinkReference.Dynamic.Plugin.linked, ``LinkReference.Dynamic.Host.Indirect.forAnswers,
+    ``LinkReference.Dynamic.Host.Indirect.pending, ``LinkReference.Dynamic.Host.Indirect.binding,
     ``LinkReference.Dynamic.Host.linked, ``LinkReference.Dynamic.Host.obligation,
     ``LinkReference.Dynamic.Host.binding, ``LinkReference.Dynamic.Host.selectedBinding,
     ``LinkReference.Dynamic.Host.valid,
@@ -240,7 +248,7 @@ run_cmd do
     ``LinkReference.Dynamic.Resolver.named, ``LinkReference.Dynamic.Resolver.indirectResult,
     ``LinkReference.Dynamic.Resolver.address, ``LinkReference.Dynamic.Resolver.branch,
     ``LinkReference.Dynamic.Copies.linked, ``LinkReference.Dynamic.Copies.direct,
-    ``LinkReference.Dynamic.Copies.binding, ``LinkReference.Dynamic.Copies.loaded,
+    ``LinkReference.Dynamic.Copies.aliases, ``LinkReference.Dynamic.Copies.binding, ``LinkReference.Dynamic.Copies.loaded,
     ``LinkReference.Dynamic.Copies.pointer, ``LinkReference.Dynamic.Copies.pc32,
     ``LinkReference.Dynamic.Compare.Local.pointer, ``LinkReference.Dynamic.Compare.Local.displacement,
     ``LinkReference.Dynamic.Protection.physical, ``LinkReference.Dynamic.Protection.slot,
@@ -250,6 +258,8 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.Code.loadedBody, ``LinkReference.Dynamic.Compare.Scope.equivalent,
     ``LinkReference.Dynamic.Compare.sameBinding,
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,
+    ``LinkReference.Dynamic.Batch.Index.lookup_eq, ``LinkReference.Dynamic.Batch.filled_eq,
+    ``LinkReference.Dynamic.Fixups.fields_eq, ``LinkReference.Dynamic.dynamicDisplacements_eq,
     ``LinkReference.Dynamic.Archives.indexed, ``LinkReference.Dynamic.Archives.physical,
     ``LinkReference.Dynamic.Archives.drain_eq, ``LinkReference.Dynamic.Archives.extracted,
     ``LinkReference.Dynamic.GcData.collected,
@@ -292,7 +302,11 @@ run_cmd do
     ``LinkReference.Dynamic.SharedLanguage.external, ``LinkReference.Dynamic.SharedLanguage.linked,
     ``LinkReference.Dynamic.SharedLanguage.handler, ``LinkReference.Dynamic.SharedLanguage.loaded,
     ``LinkReference.Dynamic.Rtti.loaded, ``LinkReference.Dynamic.Rtti.Loaded.adjustment,
-    ``LinkReference.Dynamic.Rtti.Loaded.basePath,
+    ``LinkReference.Dynamic.Rtti.Loaded.basePath, ``LinkReference.Dynamic.Rtti.Loaded.decodeBase,
+    ``LinkReference.Dynamic.Vtables.closed, ``LinkReference.Dynamic.Vtables.diamond,
+    ``LinkReference.Dynamic.Rtti.diamond, ``LinkReference.Dynamic.Rtti.Subobject.advanceAt,
+    ``LinkReference.Dynamic.Rtti.Loaded.objectPath, ``LinkReference.Dynamic.Libc.virtualHandler,
+    ``LinkReference.Dynamic.TlsStartup.virtualHandler,
     ``LinkReference.Dynamic.TlsStartup.localAddress, ``LinkReference.Dynamic.TlsStartup.initialAddress,
     ``LinkReference.Dynamic.patched_eq,
     ``LinkReference.Dynamic.Libc.indirectAccess, ``LinkReference.Dynamic.Libc.relocatedPointer,
@@ -312,7 +326,7 @@ run_cmd do
     ``LinkReference.Dynamic.Exceptions.handlerSlot,
     ``LinkReference.Dynamic.Exceptions.localSlot, ``LinkReference.Dynamic.Exceptions.retained,
     ``LinkReference.Dynamic.Libc.personality, ``LinkReference.Dynamic.Libc.exceptionTable,
-    ``LinkReference.Dynamic.Libc.dispatch,
+    ``LinkReference.Dynamic.Libc.dispatch, ``LinkReference.Dynamic.Libc.staticDispatch,
     ``LinkReference.Dynamic.Exceptions.terminal, ``LinkReference.Dynamic.Libc.filters,
     ``LinkReference.Dynamic.Libc.dormant,
     ``LinkReference.Dynamic.Libc.rustFilters, ``LinkReference.Dynamic.Libc.catchType,

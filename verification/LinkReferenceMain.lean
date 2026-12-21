@@ -196,19 +196,6 @@ private def needsRuntimeObject (script compact : Bool) (b : ByteArray) : Bool :=
     (compact && script && scriptedFrames b f) || f.symbols.any (fun s => s.kind == 6) || f.sections.any fun s =>
       isTls s.flags || (compact && s.kind == Cfi.x86Unwind)
 
-/-- Choose the input profile before the first lazy search. Even an
-earlier archive may supply a definition with no TLS in the caller. -/
-private def archiveUses (profile : ReadMode) (test : ByteArray → Bool) (b : Archive) : Bool :=
-  match Whole.members b 0 profile indexUnit with
-  | .error _ => false
-  | .ok ms => ms.any test
-
-private def needs (profile : ReadMode) (test : ByteArray → Bool) : Bundle → Bool
-  | .required xs => xs.any fun
-    | .object b => test b
-    | .archive b => archiveUses profile test b
-  | .lazyRun libs | .group libs => libs.any (archiveUses profile test)
-
 private inductive Mode where
   | ordinary | runtime
   | pic (options : Pic.Options)
@@ -264,10 +251,12 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
       return .inr p
   if a.extend then throw (IO.userError "--extend-branches requires AArch64")
   if a.gp.isSome then throw (IO.userError "gp relaxation requires RISC-V")
-  let pic := a.pie || inputs.any (needs .pic Pic.usesGot)
+  let selected := (Sequence.profileFiles opt [] stages).toOption
+  let pic := a.pie || selected.any (fun files => files.any Pic.usesGot)
   -- A PIC link can keep an intact LLVM frame contribution. Explicit
   -- requests for compaction still belong to the runtime profile.
-  let runtime := a.runtime || inputs.any (needs .runtime (needsRuntimeObject script.isSome !pic))
+  let runtime := a.runtime || selected.any
+    (fun files => files.any (needsRuntimeObject script.isSome !pic))
   if runtime && pic then throw (IO.userError "combined runtime and PIC links are unsupported")
   let profile := if runtime then ReadMode.runtime else if pic then .pic else .reference
   let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.ordinary stages a.gc profile))

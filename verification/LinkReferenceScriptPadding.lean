@@ -138,6 +138,39 @@ theorem payload_bounds {o : OutputSection} (mem : o ∈ rows s j)
   unfold Region.fileStop at hi
   omega
 
+/-- Header alignment can leave file bytes outside every LOAD. They
+precede every initialized output and therefore every possible field.
+The live entry contribution bounds the symbol table from below. -/
+theorem zero_prefix (scope : Supported j) (ok : link s j machine flags = .ok b)
+    (lo : start s ≤ f)
+    (before : ∀ o ∈ rows s j, o.placed.group.zero = false → f < o.file) :
+    bytes b f = 0 := by
+  have checked := link_checked ok
+  have hi : f < (tables s j).symoff := by
+    obtain ⟨p,part,_,_,init,entry⟩ := scope.2.2.1
+    obtain ⟨z,_,_,row,_,_,_,within,_⟩ := packed_input checked part
+    have active := List.mem_of_getElem? row
+    have disk : z.output.placed.group.zero = false := within.kind.trans init
+    have pos : 0 < z.output.placed.stop-z.output.placed.addr := by
+      have left := within.lo
+      have right := within.hi
+      dsimp only [output,span] at left right
+      omega
+    exact Nat.lt_trans (before _ active disk) (payload_bounds active pos (Bool.eq_false_iff.mp disk)).2
+  apply Runtime.Image.unwritten (encoded ok) lo hi
+  intro field live
+  obtain ⟨site,used,rfl⟩ := List.mem_map.mp live
+  obtain ⟨p,part,id,init,fit⟩ := scope.2.2.2.2.2 site used
+  obtain ⟨z,_,_,row,_,_,base,within,_⟩ := packed_input checked part
+  have edge : f < z.output.file := before _ (List.mem_of_getElem? row) (within.kind.trans init)
+  have width : 0 < site.kind.form.width := by cases site.kind.form <;> decide
+  have file := within.file init
+  rw [coordinate,ite_eq_right (show p.size ≠ 0 by omega)] at file
+  right
+  change f+1 ≤ (atId (placement s j) site.owner).file+site.offset
+  rw [← id,base,file]
+  exact Nat.le_trans edge (Nat.le_trans (Nat.le_add_right ..) (Nat.le_add_right ..))
+
 /-- In an emitted declared output, leading, interior and trailing bytes
 outside initialized contributions are zero at their virtual addresses. -/
 theorem zero_gap (scope : Contained j) (ok : link s j machine flags = .ok b)

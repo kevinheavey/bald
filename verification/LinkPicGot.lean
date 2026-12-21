@@ -128,7 +128,7 @@ def fields (j : Job) (l : Layout) (got : Base) (relax : Bool) : List Field :=
 def freshId (j : Job) := ((layout j).map Base.id).foldl max 0 + 1
 
 def synthetic (j : Job) (id : Nat) (name : String) (size flags align : Nat) : Part :=
-  ⟨⟨j.options.command,id,[],false,false,[],none⟩,size,flags,false,LinkReserved.ascii name,align,[],0,[]⟩
+  ⟨⟨j.options.command,id,[],false,false,[],none⟩,size,flags,false,LinkReserved.ascii name,align,[],0,[],false⟩
 
 def withGot (j : Job) (relax : Bool) : Job :=
   let keys := gotKeys j relax

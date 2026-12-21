@@ -20,7 +20,7 @@ structure Request where
   arrayAnchor : ArrayAnchor := .code
 
 /-- Reject unsupported allocated sections and executable stack requests
-even in archive members which a particular link does not extract. -/
+in every regular input and every extracted archive member. -/
 def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Rules := some [])
     (exceptions := false) : ResultOf Unit := do
   need (f.symbols.toList.all fun sym => sym.sect != shnCommon || sym.binding == 1)
@@ -43,6 +43,8 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
     if name == LinkProperty.name then need (s.kind == 7) "invalid GNU property section"
     if LinkProperty.note s name then
       let _ ← LinkProperty.read b f strings
+    else if name == LinkNote.buildId && s.flags &&& 2 != 0 then
+      need (LinkNote.previousId b f s) "invalid input build ID"
     else if !excluded s && s.flags &&& 2 != 0 && (s.size > 0 || emptyAnchor b strings f s) then
       let a := number b (atHeader+48) 8
       need (ordinarySection rs name s.flags s.kind (number b 18 2) ||
@@ -57,6 +59,43 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
 
 def inspect (b : ByteArray) (rs : Packing.ScriptLayout.Rules := none) : ResultOf Unit := do
   inspectSections b (← readInfoAs 8 1 b) rs
+
+namespace Sequence
+
+def inspectAll (rs : Packing.ScriptLayout.Rules) : List ByteArray → ResultOf Unit
+  | [] => pure ()
+  | b :: tail => do
+    inspect b rs
+    inspectAll rs tail
+
+theorem inspectAll_exact {files : List ByteArray} {rs : Packing.ScriptLayout.Rules} :
+    inspectAll rs files = .ok () ↔ ∀ f ∈ files, inspect f rs = .ok () := by
+  induction files with
+  | nil => simp [inspectAll,pure,Except.pure]
+  | cons f fs ih =>
+    cases h : inspect f rs <;> simp [inspectAll,h,Bind.bind,Except.bind,ih]
+
+end Sequence
+
+/-- Membership is decided by the selected physical slots. Comparing
+names or payload bytes would conflate repeated archive members. -/
+def selectedMembers (base : Nat) (files : List ByteArray) (i : Input) :=
+  let slots := (select i).filterMap Object.fileSlot
+  files.indexed.filterMap fun (n,b) => if slots.contains (base+n) then some b else none
+
+theorem selected_member_slot {base files i b} : b ∈ selectedMembers base files i ↔
+    ∃ n, files[n]? = some b ∧ some (base+n) ∈ (select i).map Object.fileSlot := by
+  simp only [selectedMembers,List.mem_filterMap,List.mem_map]
+  constructor
+  · rintro ⟨⟨n,data⟩,here,chosen⟩
+    split at chosen <;> try contradiction
+    rename_i live
+    cases chosen
+    exact ⟨n,List.mk_mem_indexed_iff_getElem?.mp here,
+      List.mem_filterMap.mp (List.contains_iff_mem.mp live)⟩
+  · rintro ⟨n,here,live⟩
+    refine ⟨(n,b),List.mk_mem_indexed_iff_getElem?.mpr here,?_⟩
+    simp [List.mem_filterMap,live]
 
 def Contained (j : Job) :=
   ∀ a ∈ sites j.source (oracle j.source.input),
@@ -88,7 +127,7 @@ instance (j : Job) : Decidable (Supported j) := by
   unfold Supported
   infer_instance
 
-/-- The final group of GNU archives is searched as one pool. Each
+/-- The final group of lazy archives is searched as one pool. Each
 directory uses offsets relative to its own file. Object numbers continue
 across archive boundaries, including members with no exports. -/
 def archiveGroup (base : Nat) : List Archive → optParam ReadMode .reference →
@@ -107,8 +146,10 @@ private def decode (r : Request) : ResultOf Job := do
     a.value < 2^64 && a.index == r.options.assignmentIndex a.defn.key) "invalid assignment"
   let members ← r.members
   let rs := Packing.ScriptLayout.rules r.options
-  for b in r.regular ++ members do inspect b rs
-  parseWith r.regular members r.gc r.options .reference
+  Sequence.inspectAll rs r.regular
+  let j ← parseWith r.regular members r.gc r.options .reference
+  Sequence.inspectAll rs (selectedMembers r.regular.length members j.source.input)
+  return j
 
 def prepare (r : Request) : ResultOf Job := do
   let j ← decode r
@@ -135,17 +176,31 @@ theorem assignment_index {r : Request} {j : Job} (ok : prepare r = .ok j) {a : A
   rename_i pass
   exact eq_of_beq ((Bool.and_eq_true ..).mp (List.all_eq_true.mp pass a h)).2
 
-theorem prepared_inputs {r : Request} {j : Job} (ok : prepare r = .ok j) :
-    ∃ ms, r.members = .ok ms ∧ parseWith r.regular ms r.gc r.options .reference = .ok j := by
+theorem inspected_inputs {r : Request} {j : Job} (ok : prepare r = .ok j) :
+    ∃ ms, r.members = .ok ms ∧ parseWith r.regular ms r.gc r.options .reference = .ok j ∧
+      ∀ b ∈ r.regular ++ selectedMembers r.regular.length ms j.source.input,
+        inspect b (Packing.ScriptLayout.rules r.options) = .ok () := by
   obtain ⟨job,parsed,next⟩ := bind_read ok
   split at next
   · simp only [pure,Except.pure,Except.ok.injEq] at next
     subst job
     obtain ⟨_,_,more⟩ := bind_read parsed
     obtain ⟨ms,read,more⟩ := bind_read more
-    obtain ⟨_,_,input⟩ := bind_read more
-    exact ⟨ms,read,input⟩
+    obtain ⟨_,regular,more⟩ := bind_read more
+    obtain ⟨job,input,more⟩ := bind_read more
+    obtain ⟨_,archive,eq⟩ := bind_read more
+    cases eq
+    refine ⟨ms,read,input,?_⟩
+    intro b h
+    rcases List.mem_append.mp h with h | h
+    · exact Sequence.inspectAll_exact.mp regular b h
+    · exact Sequence.inspectAll_exact.mp archive b h
   · contradiction
+
+theorem prepared_inputs {r : Request} {j : Job} (ok : prepare r = .ok j) :
+    ∃ ms, r.members = .ok ms ∧ parseWith r.regular ms r.gc r.options .reference = .ok j := by
+  obtain ⟨ms,read,input,_⟩ := inspected_inputs ok
+  exact ⟨ms,read,input⟩
 
 theorem prepared {r : Request} {j : Job} (ok : prepare r = .ok j) :
     ∃ ms, r.members = .ok ms ∧ j.parts.map Part.block = kept j.source (oracle j.source.input) ∧

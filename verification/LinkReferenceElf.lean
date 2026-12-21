@@ -31,14 +31,33 @@ def propertyPrograms (data : List Nat) (off : Nat) : List Program :=
     let n := data.length
     [Program.linear ⟨4,off,origin + off,n,n⟩ 4 8,Program.linear ⟨0x6474e553,off,origin + off,n,n⟩ 4 8]
 
+/-- Each output note section has one read-only PT_NOTE view. The
+underlying bytes are owned by the ordinary read-only PT_LOAD. -/
+def noteProgram (s : Packing.OutputSection) : Program :=
+  let n := s.placed.stop - s.placed.addr
+  Program.linear ⟨4,s.file,s.placed.addr,n,n⟩ 4 s.placed.group.align
+
+def notePrograms (os : List Packing.OutputSection) :=
+  (os.filter (·.placed.group.first.note)).map noteProgram
+
+def sectionNotes (j : Job) :=
+  if j.options.script.isSome then [] else notePrograms (outputs j)
+
+theorem section_note_count (j : Job) : (sectionNotes j).length = noteCount j := by
+  unfold sectionNotes noteCount
+  split
+  · rfl
+  rw [← output_groups j,List.filter_map]
+  simp [notePrograms,Function.comp_def]
+
 @[inline] def programs (j : Job) (noteOff : Nat := noteStart j) : List Program :=
   [Program.linear ⟨1,0,headerBase j,beginAt j,beginAt j⟩ 4 page] ++
   (regions j).map (fun r => r.program) ++
-  [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes noteOff
+  [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ (propertyPrograms j.propertyBytes noteOff ++ sectionNotes j)
 
 theorem program_count (j : Job) : (programs j).length = phCount j := by
   cases h : j.propertyBytes.isEmpty <;>
-    simp [programs,propertyPrograms,region_count,phCount,Job.propertyCount,h] <;> omega
+    simp [programs,propertyPrograms,section_note_count,region_count,phCount,Job.propertyCount,h] <;> omega
 
 def programCells (p : Nat) (d : Program) : List Cell :=
   let s := d.segment
@@ -133,7 +152,7 @@ structure AllocSection where
 
 def Packing.OutputSection.row (s : Packing.OutputSection) : AllocSection :=
   let g := s.placed.group
-  ⟨g.name,g.zero,g.first.flags &&& outputMask,s.placed.addr,s.file,s.placed.stop-s.placed.addr,g.align,LinkArrays.family g.first.name,false,0⟩
+  ⟨g.name,g.zero,g.first.flags &&& outputMask,s.placed.addr,s.file,s.placed.stop-s.placed.addr,g.align,LinkArrays.family g.first.name,g.first.note,0⟩
 
 /-- sh_link is a one-based output index. A runtime image can have
 TLS rows before the ordinary sections. When several records share an

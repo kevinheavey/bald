@@ -14,13 +14,14 @@ def Sources (reg arc : List ByteArray) (opt : LinkOptions) (i : Input) : Prop :=
   ∃ os : List Object, i.regular = opt.extra .reference ++ os.take reg.length ∧
     i.archive = os.drop reg.length ∧ os.length = (reg ++ arc).length ∧
     ∀ (n : Nat) (b : ByteArray), (reg ++ arc)[n]? = some b →
-      ∃ o f, os[n]? = some o ∧ readInfoAs 8 1 b = .ok f ∧ Tables b f ∧ Declarations n b f o
+      ∃ o f, os[n]? = some o ∧ readInfoAs 8 1 b = .ok f ∧ Tables b f ∧ IndexedDeclarations n b f o ∧
+        (o ∈ select i → Declarations n b f o)
 
 theorem decode_sources {reg arc opt i parts absolute}
     (read : decodeWith reg arc opt .reference = .ok (i,parts,absolute)) :
     Sources reg arc opt i := by
   obtain ⟨units,loaded,more⟩ := bind_read read
-  obtain ⟨_,mapped,_⟩ := loaded_units loaded
+  obtain ⟨_,mapped,active⟩ := loaded_units loaded
   obtain ⟨_,_,assembled⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
   obtain ⟨len,items⟩ := read_slots mapped
@@ -33,8 +34,17 @@ theorem decode_sources {reg arc opt i parts absolute}
       obtain ⟨lt,eq⟩ := List.getElem?_eq_some_iff.mp member
       rw [List.getElem?_eq_getElem (by simpa using lt),List.getElem_indexed,eq]
     obtain ⟨u,idx,parsed⟩ := items n _ pos
-    obtain ⟨f,md,file,metadataOk,obj,_⟩ := input_facts parsed
-    exact ⟨u.object,f,by simp [idx],file,tables file,by rw [obj]; exact declarations metadataOk⟩
+    obtain ⟨f,md,file,info,obj,_,full,_⟩ := input_facts parsed
+    have decl := indexed_declarations info
+    refine ⟨u.object,f,by simp [idx],file,tables file,by rw [obj]; exact decl,?_⟩
+    intro selected
+    rw [assembled.1] at active
+    have chosen := active n (List.mem_map.mpr ⟨u.object,selected,by rw [obj,decl.fileSlot]⟩)
+    obtain ⟨_,_,same,metadataOk,sameObject,_⟩ := unit_parts (full chosen)
+    rw [file] at same
+    cases same
+    rw [sameObject]
+    exact declarations metadataOk
 
 theorem sources {reg arc gc opt j}
     (ok : parseWith reg arc gc opt .reference = .ok j) :
@@ -68,10 +78,10 @@ theorem Sources.member {reg arc opt i os o} (h : Sources reg arc opt i)
   obtain ⟨bound,_⟩ := List.getElem?_eq_some_iff.mp atRow
   rw [len] at bound
   have file := List.getElem?_eq_getElem bound
-  obtain ⟨u,f,yes,read,raw,decl⟩ := rows idx _ file
+  obtain ⟨u,f,yes,read,raw,_,decl⟩ := rows idx _ file
   rw [atRow] at yes
   cases yes
-  exact .inr ⟨idx,_,f,file,read,raw,decl⟩
+  exact .inr ⟨idx,_,f,file,read,raw,decl (by rw [(select_exact _ _).mpr trace]; exact selected)⟩
 
 def OriginDef (inputs : List ByteArray) (d : Defn) : Prop :=
   ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (i : Nat) (sym : Symbol),

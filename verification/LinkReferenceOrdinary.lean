@@ -27,6 +27,7 @@ def ordinarySection (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kind
   | 6, 1 => family ".text" || custom
   | 2, 1 => family ".rodata" || (riscv && family ".srodata") || isUnwind n || custom
   | 2, 0x70000001 => isUnwind n
+  | 2, 7 => machine == 62 && rs.isNone && LinkNote.family n
   | 3, 1 => family ".data" || (riscv && family ".sdata") || custom
   | 3, 14 | 3, 15 | 3, 16 => machine == 62 && (LinkArrays.family n).any (·.kind == kind)
   | 3, 8 => family ".bss" || (riscv && family ".sbss") || custom
@@ -37,7 +38,7 @@ turn uninitialized storage into executable code. -/
 theorem ordinary_permissions {rs n flags kind machine}
     (ok : ordinarySection rs n flags kind machine) :
     (flags &&& 0x407 = 6 ∧ kind = 1) ∨
-    (flags &&& 0x407 = 2 ∧ (kind = 1 ∨ kind = 0x70000001)) ∨
+    (flags &&& 0x407 = 2 ∧ (kind = 1 ∨ kind = 7 ∨ kind = 0x70000001)) ∨
     (flags &&& 0x407 = 3 ∧ (kind = 1 ∨ kind = 8 ∨ LinkArrays.isArray kind)) ∨
     (flags &&& 0x407 = 0x403 ∧ (kind = 1 ∨ kind = 8)) := by
   unfold ordinarySection at ok

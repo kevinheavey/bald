@@ -1,4 +1,4 @@
-import LinkReferenceDynamicLocal
+import LinkReferenceDynamicRegularIndex
 
 /-! Weak references can remain undefined until load time. Weak regular
 definitions lose to a strong definition in any input. Ties between weak
@@ -16,8 +16,9 @@ def selectDefinition (rows : List Objects.Symbol) :=
 /-- Retain raw ELF spellings through selection. Distinct explicit
 versions go to the version reader as separate candidates. -/
 def regularDefinitions (defs : List Objects.Symbol) : Except String (List Objects.Symbol) := do
-  (defs.map Objects.Symbol.name).eraseDups.mapM fun name => do
-    let rows := defs.filter (·.name == name)
+  let index := Index.lookup defs
+  index.names.mapM fun name => do
+    let rows := index.rows name
     need ((rows.filter strong).length ≤ 1) "multiple default definitions"
     let some s := selectDefinition rows | throw "missing regular definition"
     need (rows.all fun d => d.kind == 0 || s.kind == 0 || d.kind == s.kind)

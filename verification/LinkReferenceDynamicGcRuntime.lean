@@ -21,10 +21,10 @@ def definitions (p : Libc.Program) :=
   Batch.regularDefinitions (p.files.indexed.flatMap fun (i,f) =>
     ((Batch.globals f).filter (·.sect != 0)).map fun s => {s with sect := i*65536+s.sect})
 
-def destination (defs : List Objects.Symbol) (i : Nat) (s : Objects.Symbol) : Option Nat :=
+def destination (index : Batch.Index) (i : Nat) (s : Objects.Symbol) : Option Nat :=
   if s.binding == 0 then
     if s.sect == 0 then none else some (i*65536+s.sect)
-  else (defs.find? (·.name == s.name)).map (·.sect)
+  else (index.rows s.name).head?.map (·.sect)
 
 def exceptionEdges (e : Exceptions.Input) :=
   e.records.flatMap fun r =>
@@ -60,6 +60,7 @@ def sources (cells : List (Nat × List Nat)) (id row : Nat) :=
 
 def ordinary (p : Libc.Program) (pie exports : Bool) (required : List Name) : Except String Graph := do
   let defs ← definitions p
+  let index := Batch.Index.lookup defs
   let mut roots := (defs.filter fun s =>
     (pie && s.name == ascii "main") || (Batch.visible s && (exports || required.contains s.name))).map (·.sect)
   let mut edges := []
@@ -75,7 +76,7 @@ def ordinary (p : Libc.Program) (pie exports : Bool) (required : List Name) : Ex
       let cells := owners p.exceptions f part
       for row in rowOffsets f.info sec do
         let some s := f.info.symbols[number f.data (row+12) 4]? | throw "bad collection symbol"
-        if let some target := destination defs i s then
+        if let some target := destination index i s then
           edges := (sources cells id row).map (·,target) ++ edges
   return ⟨roots,edges⟩
 

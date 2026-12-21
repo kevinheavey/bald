@@ -27,7 +27,7 @@ def matchesProvider (o : Dso) (ds : List Dso) (row : Nat × Import) : Bool :=
   let (k,i) := row
   if external rust i then
     if rust.any (·.soname == i.provider) then rust.any (·.exports.contains i)
-    else (start :: functions ++ Cxx.imports).contains i ||
+    else (start :: functions ++ Cxx.imports ++ unwindFunctions).contains i ||
       (i.provider.isEmpty && i.version.isNone && o.symbols[k+1]?.any fun s =>
         !s.defined && s.weak && s.name == i.name && s.versionName.isNone)
   else

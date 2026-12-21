@@ -481,12 +481,13 @@ and the unwinder executes the cleanup code.
 
 The [Itanium ABI reader](../verification/LinkReferenceDynamicRtti.lean)
 checks weak class descriptors and their mangled name groups for simple
-and namespace-qualified class names. A class can have no base, a single
-public base at offset zero, or several public, non-virtual bases.
+and namespace-qualified class names. A class can have no base, one
+public base at offset zero, or a VMI descriptor for public bases
+including virtual bases.
 All copies must agree on the ordered bases and their offsets. The first
 complete copy wins, including when the throwing file has no handlers.
 The reader checks every branch of the hierarchy and rejects cycles
-and repeated ancestors.
+and ambiguous repeated non-virtual bases.
 
 The [physical check](../verification/LinkReferenceDynamicRttiImage.lean)
 requires one definition for each descriptor and name. A class vptr
@@ -506,11 +507,12 @@ group.
 
 ### Multiple inheritance
 
-A `__vmi_class_type_info` descriptor has a zero flags word, a direct
-base count and one pair per base in this profile. Each pair contains a
-descriptor pointer followed by the byte offset shifted left eight bits
-and the public flag. Offsets must start at zero, fit the nonnegative
-signed field and be nondecreasing. The linker checks the descriptor and
+A `__vmi_class_type_info` descriptor has a hierarchy flags word, a direct
+base count and one pair per base. The second word of each pair combines
+a signed displacement with the public and virtual bits. An ordinary
+base uses a nonnegative offset within its enclosing subobject. A
+virtual base uses a negative, pointer-aligned offset from the vtable
+address point to a signed displacement. The linker checks the descriptor and
 name sizes in the physical symbol table, the selected vtable, each base
 pointer and the words that must remain unchanged during relocation.
 
@@ -518,10 +520,31 @@ pointer and the words that must remain unchanged during relocation.
 reads the installed pointers and offset fields at any load bias and
 after any valid relocation order. For a path ending at the type named
 by a handler, the pointers lead to that handler's type descriptor and
-the adjustment equals the sum of the offsets along the path. The
-personality routine chooses the path. Virtual and repeated bases,
-nonpublic edges, template names and user classes whose RTTI comes
-from another DSO remain outside this profile.
+the adjustment equals the sum of the fixed offsets along an ordinary
+path. The personality routine chooses the path. Nonpublic edges,
+ambiguous repeated bases, template names and external user-defined
+RTTI imports remain outside this profile.
+
+The [vtable reader](../verification/LinkReferenceDynamicVtables.lean)
+checks GCC's grouped complete, construction and VTT objects and Clang's
+separate groups. Every VTT pointer must select an address point just
+past an RTTI field. Secondary vptrs use the offset to top to locate the
+enclosing subobject. Construction displacements are checked against
+its position in the complete object, including negative adjustments.
+The [layout proof](../verification/LinkReferenceDynamicVtableProofs.lean)
+shows that every pair of paths to a shared base gives the same byte
+position. Repeated virtual targets require the diamond bit. Clang can
+also mark a repeated ordinary ancestor within that shared base.
+
+The [virtual path proof](../verification/LinkReferenceDynamicVirtualPath.lean)
+uses the relocated descriptor and handler words, the thrown object's
+vptr and the signed contents of each selected slot. It checks the
+result at every step for an ordinary or TLS-backed executable given
+those runtime memory observations. The [native replay](../verification/link_libc_virtual.py)
+mixes GCC and Clang, exercises two virtual levels, secondary bases,
+`dynamic_cast`, virtual dispatch and TLS cleanup, and compares GNU ld
+and Bald. It corrupts input and output pointers, flags, vtable slots,
+construction offsets and VTT targets.
 
 The same path proof covers [executables importing TLS](link-tls.md#exceptions-with-imported-tls).
 [`TlsStartup.handlerPath`](../verification/LinkReferenceDynamicTlsRtti.lean)
@@ -683,9 +706,37 @@ library. This route still requires that shared library at run time.
 connect archive positions to ELF declarations and the exact extraction
 order. A set of satisfied definitions speeds up large staticlib searches.
 The indexed search agrees with the ordinary resolver on every step.
+After extraction the linker shares name buckets and GOT slot orders
+between accesses. It copies packed sections using the array implementation
+of the write queue. Lean checks these replacements against the original
+list operations, including the order of weak definitions.
 `link_libc_rust_archives.py` exercises the bundled and shared cases,
 pthread isolation, C-unwind cleanup, lazy extraction, malformed indices
 and truncated members against GNU ld and Bald.
+
+### Rust panic support from a staticlib
+
+For rustc's bundled runtime, compile the library with `-Cpanic=unwind`
+and link the C caller followed by its archive with
+`--gc-sections -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc`.
+Omit `--rust-std`. The linker extracts std, alloc, core, compiler builtins
+and the panic runtime on demand. It checks the headers of non-allocated
+debug relocation sections and excludes their contents from the image.
+The executable supplies a private handle even when std references
+`__dso_handle` weakly.
+
+The personality lives in executable memory. `Libc.staticDispatch` follows
+a frame search and the CIE indirection to its relative relocation and
+proves the rebased target for all valid loader schedules. This path
+still uses glibc and the system unwinder in `libgcc_s.so.1`. Their
+imports use explicit symbol versions. The profile covers the checked
+compiler and runtime inputs, with the reachable libc and unwinder APIs
+listed in `LinkReferenceDynamicLibcInput`.
+
+`link_libc_rust_static.py` exercises both normal return and a boxed
+panic through a destructor on two pthreads, and checks the caught payload.
+It checks the function, the dynamic dependencies, the frame index
+and the relative addend in explicit and packed relocation formats.
 
 ### Unwinding between Rust and C++
 

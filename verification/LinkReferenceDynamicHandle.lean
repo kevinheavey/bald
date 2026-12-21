@@ -37,7 +37,7 @@ def install (gs : List Group) (files : List ObjectFile) (enabled : Bool) :
   let rows := files.flatMap fun f => f.info.symbols.toList.filter fun s =>
     s.binding != 0 && s.name == name
   if rows.isEmpty then return (gs,none)
-  need (rows.all fun s => s.sect == 0 && s.binding == 1 && [0,1].contains s.kind &&
+  need (rows.all fun s => s.sect == 0 && [1,2].contains s.binding && [0,1].contains s.kind &&
     (s.other == 0 || s.other == 2) && s.value == 0 && s.size == 0)
     "invalid __dso_handle declaration"
   let g := storage gs (files.length*65536+1)
