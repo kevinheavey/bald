@@ -1,14 +1,34 @@
 #![forbid(clippy::pub_use)]
 use bald_dynamic::{DsoRefKind, SharedObject};
 use bald_input_types::FileRef;
-use std::collections::BTreeMap;
+use std::borrow::Cow;
 use std::io::Write;
 
-type Uses = (Vec<Vec<u8>>, Vec<Vec<u8>>);
-fn append(side: &mut Vec<Vec<u8>>, file: &[u8]) {
-    if side.last().is_none_or(|old| old != file) {
-        side.push(file.to_vec());
+#[derive(Default)]
+struct Uses {
+    definitions: Vec<usize>,
+    references: Vec<usize>,
+    winner: Option<(usize, Rank)>,
+}
+
+fn append(side: &mut Vec<usize>, file: usize) {
+    if side.last() != Some(&file) {
+        side.push(file);
     }
+}
+
+fn file_names<'a>(files: &'a [FileRef], dsos: &'a [&SharedObject]) -> (Vec<Cow<'a, [u8]>>, Vec<usize>) {
+    // Deduplicate by the actual bytes printed, even for repeated input
+    // names or when a DSO and a regular file have the same display name.
+    let names: Vec<_> = files
+        .iter()
+        .map(|file| file.name)
+        .chain(dsos.iter().map(|dso| dso.name.as_str()))
+        .map(bald_input_file_name::decode)
+        .collect();
+    let mut by_name = rustc_hash::FxHashMap::default();
+    let ids: Vec<_> = names.iter().enumerate().map(|(i, name)| *by_name.entry(&**name).or_insert(i)).collect();
+    (names, ids)
 }
 
 /// Preserve input-symbol tracing and return cref bytes for the chosen sink.
@@ -29,9 +49,9 @@ pub fn render(
     }
     let storage = bald_input_storage::LinkStorage::new();
     let rename = bald_wrap_rename::build_wrap_rename(&storage, wrap);
-    let mut winners = rustc_hash::FxHashMap::default();
+    let (names, ids) = if cref && !lld { file_names(files, dsos) } else { (Vec::new(), Vec::new()) };
     let traced: rustc_hash::FxHashSet<&[u8]> = trace.iter().map(|s| s.as_bytes()).collect();
-    let mut table: BTreeMap<Vec<u8>, Uses> = BTreeMap::new();
+    let mut table: rustc_hash::FxHashMap<Cow<'_, [u8]>, Uses> = rustc_hash::FxHashMap::default();
     for (index, obj) in files.iter().enumerate() {
         for symbol in &obj.symbols[obj.first_global..] {
             let name = obj.sym_name(symbol);
@@ -40,17 +60,22 @@ pub fn render(
             }
             let defines = !symbol.is_undef();
             let name = if !defines && !lld { rename.get(name).copied().unwrap_or(name) } else { name };
-            if defines && cref && !lld {
-                select(&mut winners, name, index, symbol.binding(), symbol.st_shndx, symbol.st_size);
-            }
             if traced.contains(name) {
                 let what = if defines { "definition of" } else { "reference to" };
                 let _ = writeln!(std::io::stderr(), "bald: {}: {what} {}", obj.name, String::from_utf8_lossy(name));
             }
             if cref && !lld {
-                let entry = table.entry(name.to_vec()).or_default();
-                let side = if defines { &mut entry.0 } else { &mut entry.1 };
-                append(side, &bald_input_file_name::decode(obj.name));
+                let entry = table.entry(Cow::Borrowed(name)).or_default();
+                let file = ids[index];
+                if defines {
+                    let score = rank(symbol.binding(), symbol.st_shndx, symbol.st_size);
+                    if entry.winner.is_none_or(|(_, old)| score > old) {
+                        entry.winner = Some((file, score));
+                    }
+                    append(&mut entry.definitions, file);
+                } else {
+                    append(&mut entry.references, file);
+                }
             }
         }
     }
@@ -62,29 +87,22 @@ pub fn render(
     }
     // GNU's kept DSOs also reference other providers; LLD's table is rooted
     // in regular-input uses. DT_NEEDED records are filenames, not symbols.
-    if !lld {
-        for dso in dsos {
-            let file = bald_input_file_name::decode(&dso.name);
-            for reference in &dso.refs {
-                if reference.kind != DsoRefKind::Needed {
-                    append(&mut table.entry(reference.name.to_vec()).or_default().1, &file);
-                }
+    for (&dso, &file) in dsos.iter().zip(&ids[files.len()..]) {
+        for reference in &dso.refs {
+            if reference.kind != DsoRefKind::Needed {
+                append(&mut table.entry(Cow::Borrowed(reference.name)).or_default().references, file);
             }
         }
     }
-    for dso in dsos {
-        let file = bald_input_file_name::decode(&dso.name);
+    for (&dso, &file) in dsos.iter().zip(&ids[files.len()..]) {
         for (&name, &symbol) in dso.defs.iter(par) {
             let version_node =
-                !lld && symbol.is_absolute() && symbol.version == Some(name) && symbol.value == 0 && symbol.size == 0;
+                symbol.is_absolute() && symbol.version == Some(name) && symbol.value == 0 && symbol.size == 0;
             if !table.contains_key(name) && !version_node {
                 continue;
             }
-            let entry = table.entry(name.to_vec()).or_default();
-            if !lld || entry.0.is_empty() {
-                append(&mut entry.0, &file);
-            }
-            if lld || version_node {
+            append(&mut table.entry(Cow::Borrowed(name)).or_default().definitions, file);
+            if version_node {
                 continue;
             }
             let Some(version) = symbol.version else {
@@ -95,54 +113,46 @@ pub fn render(
                 // GNU exposes both spellings of a selected default version.
                 // Unreferenced exports and compat-only definitions add none.
                 for alias in [[base, b"@", version].concat(), [base, b"@@", version].concat()] {
-                    append(&mut table.entry(alias).or_default().0, &file);
+                    append(&mut table.entry(Cow::Owned(alias)).or_default().definitions, file);
                 }
             }
         }
     }
     let mut out = b"\nCross Reference Table\n\nSymbol                                            File\n".to_vec();
-    for (name, (mut definitions, references)) in table {
+    // Sort by the original symbol bytes before applying GNU demangling.
+    let mut rows: Vec<_> = table.into_iter().collect();
+    if rows.len() >= 16_384 {
+        par.sort_unstable_by(&mut rows, |a, b| a.0.cmp(&b.0));
+    } else {
+        rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    }
+    for (name, Uses { mut definitions, references, winner }) in rows {
         if definitions.len() > 1
-            && let Some(&(winner, _)) = winners.get(name.as_slice())
+            && let Some((winner, _)) = winner
+            && let Some(at) = definitions.iter().position(|&i| i == winner)
         {
-            let file = bald_input_file_name::decode(files[winner].name);
-            if let Some(at) = definitions.iter().position(|f| **f == *file) {
-                definitions[..=at].rotate_right(1);
-            }
+            definitions[..=at].rotate_right(1);
         }
-        let mut first = true;
-        for file in definitions.iter().chain(&references) {
-            if first {
-                let demangled = demangle
-                    .then(|| if lld { bald_demangle::llvm(&name) } else { bald_demangle::gnu(&name) })
-                    .flatten();
-                let display = demangled.as_ref().map_or(name.as_slice(), |s| s.as_bytes());
+        for (i, &file) in definitions.iter().chain(&references).enumerate() {
+            if i == 0 {
+                let demangled = demangle.then(|| bald_demangle::gnu(&name)).flatten();
+                let display = demangled.as_ref().map_or(name.as_ref(), |s| s.as_bytes());
                 out.extend_from_slice(display);
                 out.resize(out.len() + 50usize.saturating_sub(display.len()), b' ');
-                first = false;
             } else {
                 out.extend_from_slice(&[b' '; 50]);
             }
-            out.extend_from_slice(file);
-            let _ = writeln!(out);
+            out.extend_from_slice(&names[file]);
+            out.push(b'\n');
         }
     }
     out
 }
 
 type Rank = (bool, bool, u64);
-type Winners<'a> = rustc_hash::FxHashMap<&'a [u8], (usize, Rank)>;
-
 fn rank(binding: u8, section: u16, size: u64) -> Rank {
     let common = section == bald_elf_types::SHN_COMMON;
     (binding != bald_elf_types::STB_WEAK, !common, if common { size } else { 0 })
-}
-fn select<'a>(map: &mut Winners<'a>, name: &'a [u8], index: usize, binding: u8, section: u16, size: u64) {
-    let rank = rank(binding, section, size);
-    let winner = map.entry(name).or_insert((index, rank));
-    if rank > winner.1 {
-        *winner = (index, rank);
-    }
 }
 
 struct Row<'a> {
@@ -187,16 +197,7 @@ fn lld_table(files: &[FileRef], dsos: &[&SharedObject], demangle: bool) -> Vec<u
     }
     drop(at);
 
-    // Deduplicate by the actual bytes printed, even for repeated input
-    // names or when a DSO and a regular file have the same display name.
-    let names: Vec<_> = files
-        .iter()
-        .map(|file| file.name)
-        .chain(dsos.iter().map(|dso| dso.name.as_str()))
-        .map(bald_input_file_name::decode)
-        .collect();
-    let mut by_name = rustc_hash::FxHashMap::default();
-    let ids: Vec<_> = names.iter().enumerate().map(|(i, name)| *by_name.entry(&**name).or_insert(i)).collect();
+    let (names, ids) = file_names(files, dsos);
     let mut seen = vec![usize::MAX; names.len()];
     let mut out = b"\nCross Reference Table\n\nSymbol                                            File\n".to_vec();
     for (i, row) in rows.into_iter().enumerate() {

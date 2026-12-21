@@ -2448,6 +2448,35 @@ from 1,210 ms.
 In the same two-run check for Zed, peak RSS fell by 968 MiB
 and CPU time by 7%.
 
+### Collecting ELF cross references in GNU order
+
+For GNU `--cref`, use the same file IDs as in LLD mode, retaining the
+GNU rule to collapse only adjacent duplicates on each side of the
+definition/reference split. Borrow the original names except for
+synthesized aliases, record the winner with its uses and sort the
+finished table by raw symbol bytes before demangling.
+
+The same workloads with GNU maps, against the LLD-only change. Four
+pairs for rustc-driver, Mold, Blender and 1,024 objects. Two pairs for
+the other three. All programs and maps were byte-identical.
+
+| Map with `--cref` | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver, GNU | 340 | 1341 → 1189 | −11.0% | −11.3% |
+| Mold, GNU | 106 | 673 → 649 | −4.0% | −4.0% |
+| Blender release, GNU | 192 | 1367 → 1189 | −13.3% | −13.1% |
+| Zed, GNU | 3167 | 15446 → 13753 | −11.0% | −11.2% |
+| 1,024 objects, GNU | 4 | 17 → 13 | −21.0% | −14.5% |
+| 2,048 objects, GNU | 8 | 30 → 22 | −23.8% | −17.6% |
+| 4,096 objects, GNU | 15 | 55 → 42 | −24.4% | −20.9% |
+
+The 1,024-object, Blender and rustc-driver links cleared a 1%
+improvement on both clocks after Holm correction across seven cases.
+The other changes are descriptive.
+In two no-fork diagnostic runs per version, Zed's mean peak RSS
+fell from 15,158 to 13,369 MiB while CPU time fell by 1%. Mold
+used 25 MiB less memory with 1% more CPU time.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
