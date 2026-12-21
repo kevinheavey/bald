@@ -424,6 +424,14 @@ key_numbers() {
     frontend --start-from crate::occurrence_key --start-from crate::shard_offsets \
         --start-from bald_resolve_shard_state::LOCAL_MASK --include bald_resolve_shard_state::LOCAL_MASK \
         --include bald_resolve_shard_state::SHARD_SHIFT \
+        --start-from bald_resolve_shard_state::InitializedGlobals::new \
+        --start-from bald_resolve_shard_state::InitializedGlobals::missing \
+        --start-from bald_resolve_shard_state::InitializedGlobals::mark \
+        --start-from bald_resolve_shard_state::InitializedGlobals::count \
+        --include bald_resolve_shard_state::InitializedGlobals \
+        --include 'bald_resolve_shard_state::_::new' --include 'bald_resolve_shard_state::_::position' \
+        --include 'bald_resolve_shard_state::_::missing' --include 'bald_resolve_shard_state::_::mark' \
+        --include 'bald_resolve_shard_state::_::count' --include 'bald_resolve_shard_state::_::index' \
         --start-from bald_resolve_types::shard_of_hash --include bald_resolve_types::shard_of_hash \
         --include bald_resolve_types::NSHARDS --include bald_input_types::NAME_SHARDS \
         --start-from crate::fresh_entry --start-from bald_resolve_names::ShardEntry::matches \
@@ -622,6 +630,7 @@ target_check() (
         LinkBatchPack LinkBatchRecords LinkBatchPackedFile LinkBatchPackedRanges LinkBatchPacked
         LinkBatchCarry LinkBatchLocal LinkBatchPackedWorkers LinkBatchPackedWalk
         LinkBatchPublish LinkBatchPublication LinkBatchPublished
+        LinkReadyBit LinkReadyWord LinkReadyState
         LinkBatchProofs)
     # Keep the staged proof sources and the checked module list in sync.
     # The translated crates and their adapters are already in place.

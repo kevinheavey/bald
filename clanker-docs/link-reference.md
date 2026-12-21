@@ -2238,6 +2238,15 @@ placements from the entry and relocation graph alone.
    This replay assumes visibility of the completed worker stores
    across the phase boundary.
 
+   Rust's [initialized-slot tracker](../crates/bald-resolve-shard-state/src/lib.rs)
+   allocates one word per 64 slots, rounding up for a partial final
+   word. The [translated indexing](../verification/aeneas/LinkReadyBit.lean)
+   uses the zero-based local ID. A [bit update](../verification/aeneas/LinkReadyWord.lean)
+   preserves every other position including padding. When each first
+   visit marks its slot, the [initialized count](../verification/aeneas/LinkReadyState.lean)
+   is exactly the number of distinct visits. The count reaches the
+   region length if and only if every slot has been visited.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)

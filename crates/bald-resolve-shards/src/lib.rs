@@ -10,7 +10,7 @@ use bald_parallel_write::{SharedMut, assume_init_prefix, prefetch_ahead};
 use bald_resolve_binding::Displaced;
 use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
-use bald_resolve_shard_state::{LOCAL_MASK, ShardGlobalId, ShardOut, UnrebasedPositionalHistory};
+use bald_resolve_shard_state::{InitializedGlobals, LOCAL_MASK, ShardGlobalId, ShardOut, UnrebasedPositionalHistory};
 use bald_resolve_types::{
     Definition, Global, NSHARDS, RANK_STRONG, RANK_UNDEF, Shard, ShardEntry, StrongReference, TLS_PLAIN_REFERENCE,
     TLS_REFERENCE, merge_visibility, name_confirm, name_hash, shard_of_hash,
@@ -552,8 +552,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             entry.rebase(base);
         }
         // Which globals the walk has initialized, at first occurrence.
-        let mut ready = vec![0u64; region.len().div_ceil(64)];
-        let mut initialized = 0usize;
+        let mut ready = InitializedGlobals::new(region.len());
         let region_len = region.len();
         let mut errors: Vec<bald_args_diagnostics::ResolveError> = Vec::new();
         let mut unique_sources = None;
@@ -592,14 +591,12 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                     // SAFETY: in bounds (parse validated the symbol index) and
                     // disjoint: this (file, symbol)'s name belongs to this shard alone.
                     unsafe { slots.write(idx, gidx.rebase(base).get()) };
-                    let (word, bit) = (gidx.index() / 64, 1u64 << (gidx.index() % 64));
                     assert!(gidx.index() < region_len);
                     let slot = &mut region[gidx.index()];
-                    let g = if ready[word] & bit == 0 {
+                    let g = if ready.missing(gidx) {
                         let (name, _) = name_of(file_idx, obj, occ);
                         let global = slot.write(Global::undefined(name));
-                        ready[word] |= bit;
-                        initialized += 1;
+                        ready.mark(gidx);
                         global
                     } else {
                         // SAFETY: only this shard accesses the region. A set bit records a
@@ -779,6 +776,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 }
             }
         }
+        let initialized = ready.count();
         debug_assert_eq!(initialized, region_len);
         // SAFETY: the walk initialized every global of the region.
         let globals = unsafe { region[..initialized].assume_init_mut() };

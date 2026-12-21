@@ -21,6 +21,7 @@ import LinkBatchGuarded
 import LinkBatchAbsolute
 import LinkBatchPacked
 import LinkBatchPublished
+import LinkReadyState
 import LinkStorageBlock
 import Lean
 
@@ -66,6 +67,15 @@ run_cmd do
       ``WorkersRead.entry, ``PackedFiles.bucket, ``PackedFiles.row, ``WorkersRead.returned, ``Recorded.publish,
       ``Directory.publication, ``Directory.published_row, ``Directory.published_writer,
       ``GatheredImage.published, ``link_published,
+      ``KeyNumbers.bald_resolve_shard_state.InitializedGlobals.impl.new,
+      ``KeyNumbers.bald_resolve_shard_state.InitializedGlobals.impl.position,
+      ``KeyNumbers.bald_resolve_shard_state.InitializedGlobals.impl.missing,
+      ``KeyNumbers.bald_resolve_shard_state.InitializedGlobals.impl.mark,
+      ``KeyNumbers.bald_resolve_shard_state.InitializedGlobals.impl.count,
+      ``LinkReference.Ready.create, ``LinkReference.Ready.position, ``LinkReference.Ready.inside,
+      ``LinkReference.Ready.test, ``LinkReference.Ready.set, ``LinkReference.Ready.clear,
+      ``LinkReference.Ready.missing, ``LinkReference.Ready.mark, ``LinkReference.Ready.start,
+      ``LinkReference.Ready.Tracks.query, ``LinkReference.Ready.Tracks.first, ``LinkReference.Ready.Tracks.full,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,
