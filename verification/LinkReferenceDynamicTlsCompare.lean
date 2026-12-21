@@ -1,6 +1,6 @@
 import LinkReferenceDynamicTlsCompareCode
 
-/-! Eagerly bound, unversioned TLS callers with direct leaf providers
+/-! Eagerly bound, unversioned TLS callers with direct TLS providers
 and the x86-64 glibc resolver. The two consumers share no coordinates,
 dynamic symbol numbers, GOT slot order or relocation table order. -/
 namespace LinkReference.Dynamic.TlsCompare

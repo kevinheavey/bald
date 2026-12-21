@@ -1,0 +1,108 @@
+import LinkReferenceDynamicTlsLibrary
+
+/-! A code-bearing provider supplies two different kinds of values.
+Every byte of an advertised TLS object fits the actual template. A
+function import denotes code mapped with execute permission. -/
+namespace LinkReference.Dynamic.TlsUse
+open Relr.Elf Relr.Mapping Relr.Dynamic.Tls
+open Relr.Dynamic (DynSym Source)
+open Relr.Dynamic.Runtime (Record)
+
+theorem imageSource {s : Source} {o : Public.ObjectImage}
+    (ok : Relr.Dynamic.Mixed.image s = .ok o) : o.src = s := by
+  unfold Relr.Dynamic.Mixed.image at ok
+  obtain ⟨_,_,ok⟩ := Relr.Dynamic.Dir.bound ok
+  split at ok <;> try contradiction
+  obtain ⟨_,_,ok⟩ := Relr.Dynamic.Dir.bound ok
+  repeat' first | contradiction | split at ok
+  all_goals exact congrArg Relr.Dynamic.Mixed.Image.src (Except.ok.inj ok).symm
+
+namespace Dso
+
+variable {b : ByteArray} {id delta : Nat} {d : DynSym} {imp : Import}
+
+/-- The runtime alignment and module ID are arguments to the reader,
+including when the loader used different values from the link plan. -/
+theorem reopened {m : Module} (h : Provides m) :
+    provider m.file m.id m.delta = .ok m ∨
+    ∃ c : Certificate m.file m.id m.delta, (supply c).mod = m := by
+  unfold Provides read at h
+  split at h
+  · rename_i eq
+    exact Or.inl (eq.trans (congrArg Except.ok (Option.some.inj h)))
+  · cases q : inspect m.file m.id m.delta with
+    | error e => rw [q] at h; contradiction
+    | ok c =>
+      rw [q] at h
+      exact Or.inr ⟨c,Option.some.inj h⟩
+
+theorem sized (c : Certificate b id delta) (mem : d ∈ c.obj.raw)
+    (defined : d.shndx ≠ 0) :
+    ∃ i, c.obj.raw[i]? = some d ∧ Exported c.obj i d ∧
+      ∃ a p, c.obj.dir.ts.lookup 6 = some a ∧
+        mapRange c.obj.dir.ss b.size a (c.obj.raw.length*24) = some p ∧
+        d.value = number b (p+i*24+8) 8 ∧ c.obj.size i = number b (p+i*24+16) 8 := by
+  obtain ⟨i,di⟩ := List.mem_iff_getElem?.mp mem
+  have row := c.valid.2.2.2.1 (i,d) (List.mk_mem_indexed_iff_getElem?.mpr di)
+  rcases row with ⟨_,zero⟩ | ⟨eq,_⟩ | good
+  · exact False.elim (defined zero)
+  · exact False.elim (defined (by change d = helper at eq; rw [eq]; rfl))
+  obtain ⟨a,p,ha,hp,physical⟩ := Relr.Dynamic.Mixed.size_physical c.obj
+  obtain ⟨q,hq,val,len⟩ := physical i (List.getElem?_eq_some_iff.mp di).choose
+  rw [di] at hq
+  cases hq
+  have src : c.obj.src.bytes = b := congrArg (·.bytes) (imageSource c.decoded)
+  rw [src] at hp val len
+  exact ⟨i,di,good,a,p,ha,hp,val,len⟩
+
+/-- Physical dynamic symbol size bounds the entire initial value, including
+an initialized prefix and an arbitrary number of zero-filled bytes. -/
+theorem storage (c : Certificate b id delta) (mem : d ∈ (supply c).mod.defs) :
+    let m := (supply c).mod
+    ∃ i, c.obj.raw[i]? = some d ∧ d.info = 0x16 ∧ c.obj.ver.entries[i]? = some none ∧
+      0 < c.obj.size i ∧ d.value + c.obj.size i ≤ m.segment.memsz ∧
+      ∀ k < c.obj.size i, ∀ tp bs, Relr.Dynamic.Tls.layout bs → m.block tp ∈ bs →
+        ∀ f, initialMemory f bs ((m.block tp).base+(d.value+k)) =
+          if d.value+k < m.segment.filesz then bytes b (m.segment.offset+(d.value+k)) else 0 := by
+  intro m
+  obtain ⟨raw,ok⟩ := List.mem_filter.mp mem
+  simp only [Bool.and_eq_true,beq_iff_eq,bne_iff_ne] at ok
+  obtain ⟨i,di,⟨_,_,_,_,_,_,ver,sz,kind⟩,_⟩ := sized c raw ok.2
+  rcases kind with ⟨tls,fit⟩ | ⟨func,_⟩
+  · refine ⟨i,di,tls,ver,sz,fit,?_⟩
+    intro k hk tp bs place live f
+    have bound : d.value + k < m.segment.memsz :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk _) fit
+    have value := template_exact b m.segment _ bound
+    change (m.block tp).init[d.value+k]? = _ at value
+    rw [← initialized place live f] at value
+    obtain ⟨_,byte⟩ := List.getElem?_eq_some_iff.mp value
+    rw [Relr.Store.read_at] at byte
+    exact byte
+  · simp [func] at ok
+
+theorem callable (c : Certificate b id delta) (mem : imp ∈ (supply c).functions) :
+    ∃ i d, c.obj.raw[i]? = some d ∧ imp = ⟨d.name,2,c.obj.dir.soname,none⟩ ∧
+      d.info = 0x12 ∧ c.obj.ver.entries[i]? = some none ∧ 0 < c.obj.size i ∧
+      Provider.executable c.obj d.value (c.obj.size i) = true := by
+  obtain ⟨d,hd,rfl⟩ := List.mem_map.mp mem
+  obtain ⟨raw,ok⟩ := List.mem_filter.mp hd
+  simp only [Bool.and_eq_true,beq_iff_eq,bne_iff_ne] at ok
+  obtain ⟨i,di,⟨_,_,_,_,_,_,ver,sz,kind⟩,_⟩ := sized c raw ok.2
+  rcases kind with ⟨tls,_⟩ | ⟨func,code⟩
+  · simp [tls] at ok
+  · exact ⟨i,d,di,rfl,func,ver,sz,code⟩
+
+/-- Loader writes, including the descriptor's second word, cannot
+change any byte copied from this module's initialization image. -/
+theorem separate (c : Certificate b id delta) {r : Record} (mem : r ∈ c.rows)
+    {k : Nat} (live : k < (supply c).mod.segment.filesz) :
+    let p := (supply c).mod.segment.vaddr+k
+    p < r.offset ∨ r.offset+width r ≤ p := by
+  intro p
+  have safe := (c.valid.2.2.2.2.2.2.1 r mem).2.1
+  dsimp only [p,supply,Public.self] at live ⊢
+  omega
+
+end Dso
+end LinkReference.Dynamic.TlsUse

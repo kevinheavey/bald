@@ -107,6 +107,7 @@ def observe(path, public=None, preload=False):
             target = (front or lib) if name == public else dep
             require(ct.addressof(ct.c_long.in_dll(target, name)) == addrs[3+i], ("wrong provider", name))
         if public:
+            require(lib.agrees() == 1, "provider and consumer disagree on the winning TLS addresses")
             own = ct.c_long.in_dll(lib, public)
             external = ct.c_long.in_dll(dep, public)
             require(ct.addressof(own) != ct.addressof(external), "coalesced TLS across modules")

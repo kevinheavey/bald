@@ -41,7 +41,7 @@ structure Library where
   provides : List Key
   prior : Regular
   asNeeded : Bool
-  tlsOnly : Bool := false
+  tlsProvider : Bool := false
 
 def Cause (kept : List Library) (d : Library) :=
   d.asNeeded = false ∨ ∃ k ∈ d.prior.requests, k ∈ d.provides ∧
@@ -72,8 +72,9 @@ def candidate (prior : Regular) (b : ByteArray) (asNeeded : Bool) :
     let exports := (Provider.offersOf o).flatMap fun d => provided d.toImport d.hidden
     return ⟨b,o.dir.soname,exports,prior,asNeeded,false⟩
   | .error e =>
-    let .ok [m] := TlsUse.providers [b] | throw e
-    return ⟨b,m.name,tlsKeys m,prior,asNeeded,true⟩
+    let .ok [lib] := TlsUse.providers [b] | throw e
+    let keys := tlsKeys lib.mod ++ lib.functions.flatMap (provided ·)
+    return ⟨b,lib.mod.name,keys,prior,asNeeded,true⟩
 
 def candidates (order : Order) (inputs : List (Bool × ByteArray)) (fallback : Option Name)
     (abi : List Import) (script : VersionScript := {}) :
@@ -114,8 +115,8 @@ def prepare (order : Order) (inputs : List (Bool × ByteArray)) (runtime : List 
   let names := active.map Library.soname
   let mut extra := []
   for d in ds do
-    -- A discarded TLS leaf cannot satisfy an ordinary indirect edge.
-    if !d.tlsOnly && !names.contains d.soname && !runtime.contains d.file &&
+    -- A discarded TLS provider cannot satisfy an ordinary indirect edge.
+    if !d.tlsProvider && !names.contains d.soname && !runtime.contains d.file &&
         !extra.any (fun p : Library => p.soname == d.soname) then
       extra := d :: extra
   return ⟨objects,active.map Library.file,runtime ++ extra.reverse.map Library.file,some ds⟩

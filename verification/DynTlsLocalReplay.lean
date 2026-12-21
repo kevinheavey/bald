@@ -55,7 +55,7 @@ def main (args : List String) : IO Unit := do
   let (bias::own::id::resolver::helper::overrides) :: cells :: rows ←
     (← IO.FS.lines trace).toList.mapM parseLine | throw (IO.userError "missing TLS metadata")
   let some (tp :: ownBase :: base :: rest) := rows.head? | throw (IO.userError "no threads")
-  let dep ← IO.ofExcept (Tls.provider (← IO.FS.readBinFile "tls.so") id (tp-base))
+  let dep := (← IO.ofExcept (TlsUse.Dso.read (← IO.FS.readBinFile "tls.so") id (tp-base))).mod
   let early ← match overrides, rest.drop 9 with
     | [], [] => pure []
     | [i], [addr] => do

@@ -15,7 +15,7 @@ theorem Public.declared (c : Certificate x b) (mem : d ∈ definitions c.obj) :
     Defined x b c.obj d := by
   have used : (definitions c.obj).isEmpty = false :=
     List.isEmpty_eq_false_iff.mpr (List.ne_nil_of_mem mem)
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,all⟩ := c.publicTls.2 used
+  obtain ⟨_,_,all⟩ := c.publicTls.2 used
   exact all d mem
 
 private theorem unique (c : Certificate x b) {e : DynSym}

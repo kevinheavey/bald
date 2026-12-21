@@ -22,12 +22,13 @@ def prepare (loader : Name) (objects libs : List ByteArray)
     (now : Bool := false) (runpath : Option Name := none)
     (output : OutputOptions := {}) : Except String Image := do
   checkPath runpath
-  let ms ← TlsUse.providers libs
+  let ds ← TlsUse.providers libs
+  let ms := ds.map TlsUse.Supply.mod
   let name := ascii "<main>"
   TlsUse.checkNames name ms
   need (ms.all fun m => !Libc.system none m.name) "reserved TLS dependency"
   let files ← objects.indexed.mapM fun (i,b) => Batch.read objects i b true
-  let boot := {Libc.cStartup with functions := Libc.functions ++ TlsUse.bindings ms}
+  let boot := {Libc.cStartup with functions := Libc.functions ++ TlsUse.bindings ds}
   let x ← Batch.assemble name none (some loader) files [] [] boot
   let us := x.imported
   need (!us.isEmpty && x.job.imports.all (Libc.start :: boot.functions).contains)

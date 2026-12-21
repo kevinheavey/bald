@@ -14,6 +14,12 @@ from link_dynamic_tls_private import DATA, USE, SLOTS, OPTIONS, inspect, observe
 from link_reference_tools import rela_entries, require, run, symbol_name
 
 
+AGREEMENT = """
+extern long *owner_x(void), *owner_y(void);
+int agrees(void) { return owner_x() == &s5_x && owner_y() == &s5_y; }
+"""
+
+
 def publication(ref, out, args, public):
     inspect(ref, out, args)
     data = out.read_bytes()
@@ -83,7 +89,8 @@ def main():
         # The dependency offers both names. One is defined in the root
         # as well and has references both here and in different files.
         build("gcc", "vars.o", [], "__thread long s5_x = 42; __thread long s5_y;")
-        link(ref, "tls.so", ["-shared", "-soname", "tls.so", "vars.o"])
+        build("gcc", "owner.o", [], SLOTS.replace("MODEL", "owner"))
+        link(ref, "tls.so", ["-shared", "-soname", "tls.so", "vars.o", "owner.o"])
         build("gcc", "ie.o", [*flags, "-ftls-model=initial-exec"], SLOTS.replace("MODEL", "ie"))
         build("gcc", "desc.o", [*flags, "-mtls-dialect=gnu2"], SLOTS.replace("MODEL", "desc"))
         for cc, public in [("gcc", "s5_x"), (args.clang, "s5_y")]:
@@ -91,7 +98,7 @@ def main():
             out = Path("override.so")
             run(ref, "-o", public+".so", "-shared", "-soname", out, "over.o")
             Path(public+".so").replace(out)
-            body = USE + f"\n__thread long {public}" + (" = 42;" if public == "s5_x" else ";")
+            body = USE + AGREEMENT + f"\n__thread long {public}" + (" = 42;" if public == "s5_x" else ";")
             build(cc, "data.o", [*flags, "-fplt"], DATA)
             build(cc, "use.o", [*flags, "-fno-plt"], body)
             objects = ["data.o", "use.o", "ie.o", "desc.o"]

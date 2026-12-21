@@ -577,6 +577,10 @@ also collects members selected from the original archive arguments.
 
 For TLS, the selector obtains unversioned keys from the validated
 definitions in each [leaf provider](link-tls.md#dynamic-providers).
+A [library with both functions and TLS](link-tls.md#importing-tls-and-functions-together)
+also offers its function names. A direct call can retain that provider
+even when the TLS request names a different one. DT_NEEDED contains
+each retained SONAME once in command order.
 [The TLS replay](../verification/link_dynamic_tls_needed.py) compares
 both input orders, competing definitions, repeated providers and forced
 dependencies. It checks that the provider order in DT_NEEDED determines

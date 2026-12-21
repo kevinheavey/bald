@@ -147,7 +147,7 @@ descriptor entry points and call histories can all differ. -/
 theorem equivalent (pair : Agreement x b) (hu : u ∈ x.sites) :
     ∃ l r, (u,l) ∈ pair.left.hits ∧ (u,r) ∈ pair.right.hits ∧
     ∃ w m d, lookup x.modules u.slot.name = some w ∧ m ∈ x.modules ∧ d ∈ m.defs ∧
-      d.name = u.slot.name ∧ (Relr.Dynamic.Tls.provider m.file m.id m.delta).toOption = some m ∧
+      d.name = u.slot.name ∧ TlsUse.Dso.Provides m ∧
       ∀ {ca cb : Config} {ha hb : Nat} (ta : Run pair.left ca ha) (tb : Run pair.right cb hb)
         (fa fb : List Call) (ba bb tp : Nat) (bs : List Block),
         Relr.Dynamic.Tls.layout bs → m.block tp ∈ bs →

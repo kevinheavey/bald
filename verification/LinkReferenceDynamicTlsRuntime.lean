@@ -26,7 +26,7 @@ def lower (ms : List Module) (o : Relr.Dynamic.Mixed.Image) (cfg : Config)
 variable {x : TlsUse.Image} {b : ByteArray} {cfg : Config}
 
 def Supplied (m : Relr.Dynamic.Tls.Module) :=
-  (Relr.Dynamic.Tls.provider m.file m.id m.delta).toOption = some m ∧
+  TlsUse.Dso.Provides m ∧
     m.segment.memsz < 2^64 ∧ ∀ s ∈ m.defs, s.value < m.segment.memsz
 
 instance (m) : Decidable (Supplied m) := by
@@ -41,7 +41,7 @@ def modules (c : Certificate x b) (own delta : Nat) (preload : List Module) :=
   preload ++ (if m.defs.isEmpty then [] else [m]) ++ x.modules
 
 def Origin (c : Certificate x b) (own delta : Nat) (m : Module) :=
-  (Relr.Dynamic.Tls.provider m.file m.id m.delta).toOption = some m ∨
+  TlsUse.Dso.Provides m ∨
     (m = Public.self b c.obj own delta ∧ m.defs ≠ [] ∧
       0 < m.id ∧ m.id < 2^64 ∧ m.segment.memsz ≤ m.delta ∧ m.delta < 2^64 ∧
       m.delta % m.align = 0)

@@ -169,7 +169,7 @@ and independent updates in three threads.
 ## Dynamic consumers
 
 When a shared input imports STT_TLS, the [consumer builder](../verification/LinkReferenceDynamicTlsBatch.lean)
-takes one or more PIC objects and direct leaf TLS libraries in command
+takes one or more PIC objects and direct TLS libraries in command
 order. Supply unversioned, strong, default-visible TLS imports. Ordinary
 data, calls between objects, callbacks and [zR unwind records](link-unwind.md#dynamic-images)
 use the same packing and symbol resolution as other DSOs. The library
@@ -276,7 +276,7 @@ descriptors in either DT_RELA or DT_JMPREL, and direct calls to a short
 The [comparison](../verification/LinkReferenceDynamicTlsCompare.lean)
 requires eager binding, the same SONAME and ordered dependencies, and
 only unversioned imported TLS and the versioned resolver as relocation
-targets. Both images use the same direct leaf providers. The
+targets. Both images use the same direct TLS providers. The
 [equivalence theorem](../verification/LinkReferenceDynamicTlsCompareProofs.lean)
 gives each input access the same provider byte in every valid thread
 layout shared by the two runs. It reads the installed words in each
@@ -317,10 +317,51 @@ TLSLD still uses the defining module's ID in both cases.
 [The test](../verification/link_dynamic_tls_public.py) compares Lean,
 GNU ld and Bald with GCC and Clang code. It puts the same name in the
 consumer and its dependency and optionally preloads a third definition.
-Four threads check live addresses, writes and the unchanged values of
-the other definitions. Lean replays all three named models together
+Four threads compare the addresses returned by code in both libraries,
+perform writes and check the unchanged values of the other definitions. Lean replays all three named models together
 with TLSLD, and rejects a missing preload in the recorded scope and
 conflicting module IDs.
+
+## Importing TLS and functions together
+
+A second shared library or a [glibc PIE](#tls-imports-at-process-startup)
+can import a library's TLS and call functions from the same library.
+The direct providers can mix [TLS-only libraries](#dynamic-providers)
+and libraries exporting both TLS and functions. The latter profile
+accepts strong, sized, default-visible definitions without symbol
+versions. A provider can access its own exports through GD, IE or
+TLSDESC. Its only permitted dependency is the versioned GD resolver
+in the interpreter. Keep callbacks, other imports and ordinary data
+exports in the client.
+
+Using `own.so` from the [example above](#public-tls-in-a-shared-library),
+
+```sh
+echo 'extern __thread int answer; extern int *address(void);
+int main(void) { return address() == &answer ? answer : 1; }' |
+  gcc -O2 -fPIE -x c -c -o client.o -
+"$ref" -o client -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc client.o --as-needed own.so
+./client || test "$?" = 42
+python3 verification/link_dynamic_tls_library.py "$ref" --bald target/debug/bald-elf
+```
+
+[The library reader](../verification/LinkReferenceDynamicTlsLibrary.lean)
+uses the dynamic hashes, symbol table, versions, relocations and
+program headers. It checks the GD pair even when other rows separate
+the two entries, and accepts descriptors in DT_RELA or DT_JMPREL.
+[The proofs](../verification/LinkReferenceDynamicTlsLibraryProofs.lean)
+recover the physical value and size of each definition. Function
+addresses must point to file-backed executable code. Every byte of
+a TLS object fits the template and starts with the corresponding
+initializer or zero in a new thread. Loader writes leave all bytes
+copied from the template intact.
+
+[The replay](../verification/link_dynamic_tls_library.py) builds the
+provider with Lean, GNU ld and Bald and links clients against each.
+It checks both dependency orders, retention through a function alone,
+a zero-only provider, callbacks, a pthread, and access from the main
+thread. Negative cases change the helper version, symbol sizes,
+permissions, slot destinations, addends and GD pairing.
 
 ## Local-dynamic access
 
@@ -558,7 +599,8 @@ same objects. Input and output mutations exercise both readers.
 
 A [glibc PIE](../verification/LinkReferenceDynamicTlsStartup.lean) can
 combine definitions in the executable with strong TLS imports from direct
-[leaf providers](#dynamic-providers). Use the same linker options and
+[leaf providers](#dynamic-providers) and [libraries with functions](#importing-tls-and-functions-together).
+Use the same linker options and
 [access models](#dynamic-consumers) as for a shared consumer. The PIE
 may omit its own TLS entirely. The interpreter supplies the module IDs
 and offsets for imports. Regular definitions keep their link-time offsets.

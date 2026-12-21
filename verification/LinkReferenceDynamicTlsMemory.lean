@@ -1,3 +1,4 @@
+import LinkReferenceDynamicTlsLibraryProofs
 import LinkReferenceDynamicTlsConsumerProofs
 
 /-! Physical reads at untouched sites under any compatible mixture
@@ -8,14 +9,7 @@ open Relr.Elf
 namespace TlsUse
 
 theorem source {x : Image} {b : ByteArray} (c : Certificate x b) :
-    c.obj.src = x.job.root b := by
-  have h := c.decoded
-  unfold Relr.Dynamic.Mixed.image at h
-  obtain ⟨_,_,h⟩ := LinkObjects.bind_read h
-  split at h <;> try contradiction
-  obtain ⟨_,_,h⟩ := LinkObjects.bind_read h
-  repeat' first | contradiction | split at h
-  all_goals exact congrArg Relr.Dynamic.Mixed.Image.src (Except.ok.inj h).symm
+    c.obj.src = x.job.root b := imageSource c.decoded
 
 /-- The relocation schedule is object-relative. It can choose any
 ordering of the physical sites and must respect their widths. -/
