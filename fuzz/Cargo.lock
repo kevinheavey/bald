@@ -2737,6 +2737,7 @@ dependencies = [
  "bald-input-types",
  "bald-llvm-irsymtab",
  "bald-par",
+ "bald-parallel-write",
  "memchr",
 ]
 

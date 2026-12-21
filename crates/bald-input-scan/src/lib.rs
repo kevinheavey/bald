@@ -448,12 +448,13 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
     }
     let view = checked_elf64_view(name, data)?;
     let shstr = view.section_name_table();
-    // A large name table is cold and its names are scattered: reading each
-    // section's name costs a cache miss per section. Only a name starting
-    // with `.gnu` or `.llvm` matters below, and such a name starts exactly
-    // where that text occurs in the table (tail-merged names included), so
-    // find those offsets in one sequential pass and read no other name.
-    let special_names: Option<Vec<usize>> = (shstr.len() >= 4096).then(|| {
+    // Scanning a large table for .gnu and .llvm avoids scattered reads.
+    // A shared section and symbol string table can contain far more than
+    // the names we need. When each header accounts for at least two cache
+    // lines, fetch just its name prefix ahead of the validation walk.
+    let large = shstr.len() >= 4096;
+    let prefetch = cfg!(target_arch = "x86_64") && large && shstr.len() / 128 >= view.section_count();
+    let special_names: Option<Vec<usize>> = (large && !prefetch).then(|| {
         // Built once: a searcher per member cost more than its search.
         static FINDERS: bald_par::Lazy<[memchr::memmem::Finder<'static>; 2]> =
             bald_par::Lazy::new(|| [memchr::memmem::Finder::new(b".gnu"), memchr::memmem::Finder::new(b".llvm")]);
@@ -475,6 +476,12 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
     let mut extended_indices = None;
     let mut plain = native && view.object_type() == bald_elf_types::ET_REL;
     for (i, sh) in view.sections().enumerate() {
+        if prefetch
+            && let Some(ahead) = view.section(i + 16)
+            && let Some(byte) = shstr.get(ahead.name_offset() as usize)
+        {
+            bald_parallel_write::prefetch_read(byte);
+        }
         has_deplibs |= sh.section_type() == bald_elf_types::SHT_LLVM_DEPENDENT_LIBRARIES;
         let name_off = sh.name_offset() as usize;
         if name_off >= shstr.len() {

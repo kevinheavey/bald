@@ -4,6 +4,41 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reading sparse ELF section names in archives (i9-13900HX, 2026-12-21)
+
+Large section-name tables can also hold symbol names. Scanning all
+tables of at least 4 KiB from the Zed debug archives once reads
+1.13 GB for 6.1 million section headers. Looking for both `.gnu` and
+`.llvm` takes two passes. On x86-64, when a table has at least 128
+bytes per section, read the prefixes at the actual offsets and prefetch
+16 headers ahead. Keep the two searches for denser large tables.
+An out-of-range hint is skipped. Validation and classification still
+run in header order, including names that share a suffix.
+
+To isolate archive scanning, link an x86-64 Linux `_start` that just
+exits zero with all explicit `.a` and `.rlib` inputs from each capture
+in their original order. Use `-static --gc-sections -e _start --threads=4`.
+No member needs to be selected. Plain releases at `fa04d9e051`, fresh
+ext4 outputs, scorecard layout, cache disabled, performance mode on AC.
+After an exploratory run, repeat with 20 balanced pairs of blocks of
+2, 3 and 8 links per build respectively. Times are foreground means.
+Changes use paired geometric means. Package energy through descendant
+exit includes background activity.
+
+| Archives | Wall ms | Wall change | Through exit | CPU time | Package energy |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Zed debug | 154.4 → 142.6 | −7.7% | −7.5% | −7.1% | −5.4% |
+| Bevy dylib | 77.0 → 72.9 | −5.4% | −3.8% | −4.3% | −1.9% |
+| rustc-driver | 20.3 → 18.8 | −7.1% | −6.2% | −6.8% | −9.1% |
+
+All except Bevy energy cleared the 1% margin after Holm correction
+at 5% across both directions of these 12 comparisons. The gains are
+specific to scanning. In 12 balanced pairs of full links at automatic
+width the wall changes were −0.1%, +0.3% and −0.3% respectively, all
+inconclusive. The synthetic archive-scan link was also inconclusive.
+All 20 scorecard outputs, the synthetic output and three scan outputs
+were byte-identical at four workers. Only this laptop was measured.
+
 ## Relocation and output copying
 
 ### Section names in partial links (2026-12-21)

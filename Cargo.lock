@@ -6804,6 +6804,7 @@ dependencies = [
  "bald-input-types",
  "bald-llvm-irsymtab",
  "bald-par",
+ "bald-parallel-write",
  "bald-test-support-par",
  "bytemuck",
  "memchr",

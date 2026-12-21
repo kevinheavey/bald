@@ -67,6 +67,37 @@ fn object(name: &[u8], info: u8, shndx: u16, section: &[u8], kind: u32, flags: u
 }
 
 #[test]
+fn large_name_tables_preserve_tail_merged_container_names() {
+    let storage = LinkStorage::new();
+    for section in [
+        b".gnu.linkonce.t.f".as_slice(),
+        b".gnu.lto_.opts",
+        b".llvm.lto",
+        b".llvmbc",
+        b".llvmbc.extra",
+        b".llvm.lto.extra",
+        b".gnu.local",
+        b".text",
+    ] {
+        let expected = object(b"f", 0x12, 1, section, 1, 6);
+        // The real name begins inside another string. Include unrelated
+        // container names elsewhere in the same large table.
+        let mut large = b".llvm.lto\0.gnu.lto_.foo\0.llvmbc\0".to_vec();
+        large.resize(4096, b'x');
+        let offset = 1 + large.len() as u32;
+        large.extend_from_slice(section);
+        let mut padded = object(b"f", 0x12, 1, &large, 1, 6);
+        Le::put_at(&mut padded, 64 + 64, offset);
+        let check = |bytes: &[u8]| {
+            let scan =
+                bald_test_support_par::par(|par| scan_member_retained(par, &storage, "suffix.o", bytes)).unwrap();
+            (scan.is_lto(), scan.summary_known(), scan.symbols.metadata()[0].flags)
+        };
+        assert_eq!(check(&padded), check(&expected), "{section:?}");
+    }
+}
+
+#[test]
 fn plain_certificate_is_an_independent_first_row_bit() {
     let bytes = object(b"f", 0x12, 1, b".text", 1, 6);
     let storage = LinkStorage::new();

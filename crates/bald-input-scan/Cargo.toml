@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
+bald-parallel-write.workspace = true
 memchr.workspace = true
 bald-byte-search.workspace = true
 anyhow.workspace = true

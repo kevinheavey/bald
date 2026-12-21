@@ -104,6 +104,24 @@ fn rejects_section_name_offset_outside_string_table() {
 }
 
 #[test]
+fn looking_ahead_keeps_section_name_errors_in_header_order() {
+    let mut data = elf_with_symtab(1, 24, 24);
+    // Grow the shared string table and move the headers behind it.
+    data.resize(data.len() - 1 + 4096, 0);
+    let headers = data.len();
+    data.extend_from_within(64..64 + 3 * 64);
+    data.resize(headers + 17 * 64, 0);
+    Le::put_at(&mut data, 40, headers as u64);
+    Le::put_at(&mut data, 60, 17u16);
+    Le::put_at(&mut data, headers + 2 * 64 + 32, 4096u64);
+    // Header 16 is inspected while visiting the null header.
+    Le::put_at(&mut data, headers + 16 * 64, u32::MAX);
+    assert!(error_message(&data).contains("section 16 name offset"));
+    Le::put_at(&mut data, headers + 64, 4096u32);
+    assert!(error_message(&data).contains("section 1 name offset 4096"));
+}
+
+#[test]
 fn rejects_global_symbol_name_offset_outside_string_table() {
     let mut data = elf_with_symtab(0, 24, 24);
     let symbol = 64 + 3 * 64;
