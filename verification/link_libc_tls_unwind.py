@@ -12,8 +12,9 @@ from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
 from link_libc import ARGS, INTERP
 from link_libc_interop import CPP, NAMES, RUST, execute, inspect
+from link_libc_rtti import sym
 from link_libc_throw import execute as statuses
-from link_libc_vmi import TYPES, THROW, inspect as descriptors
+from link_libc_vmi import TYPES, THROW, descriptor, inspect as descriptors
 from link_reference_tools import assemble, rela_entries, require, run, symbol_name
 
 
@@ -30,13 +31,17 @@ long *MODEL_rust(void) { return &rust_ticks; }
 """
 CATCH = """
 extern "C" void abort() noexcept;
+extern "C" volatile int *view() noexcept;
 struct Verify {
     ~Verify() { if (drops != 35) abort(); }
 };
 int main(int argc, char**) {
     thread_local Verify cleanup;
     try { int n = probe(argc); return drops + n; }
-    catch (const Detail &d) { return drops + d.code; }
+    catch (const Detail &d) {
+        if (view() != &drops) return 2;
+        return *view() + d.code;
+    }
     catch (...) { return 1; }
 }
 """
@@ -136,13 +141,31 @@ main:
     run(ref, "-o", "bad", *opts, failure="overlapping dynamic instructions")
 
 
+def class_collisions(ref, out, opts):
+    data = out.read_bytes()
+    sec = sections(data)
+    [desc] = [p for p, _, k, i, _ in rela_entries(data, sec, ".rela.dyn")
+              if k == 36 and symbol_name(data, sec, i, True) == b"drops"]
+    _, base, _ = sym(data, sec, descriptor("Message").encode(), True)
+    start, length = sec[".data.rel.ro"]
+    # Cover a VMI header, a base pointer, the public offset and the
+    # private handle with the first or second word of the descriptor.
+    for dst in [base+16, base+40, start+length-16]:
+        bad = bytearray(data)
+        struct.pack_into("<Q", bad, desc, dst)
+        Path("changed").write_bytes(bad)
+        run(ref, "--check", "changed", *opts, failure="uncaught exception")
+
+
 def classes(ref, clang, drivers):
     # The handler and the cleanup access drops in the provider.
     # A dynamically registered local destructor checks it again at exit.
     for obj, cc, src in [("from.o", "g++", THROW), ("to.o", clang, CATCH)]:
         run(cc, "-std=c++17", "-O2", "-fPIE", "-ffunction-sections", "-fdata-sections",
             "-x", "c++", "-c", "-", "-o", obj, source=TYPES+src)
-    files = ["to.o", "from.o", "state.so"]
+    build("gcc", "view.o", ["-mtls-dialect=gnu2"],
+          "extern __thread volatile int drops; volatile int *view(void) { return &drops; }")
+    files = ["to.o", "from.o", "view.o", "state.so"]
     expected = [57, 42, 44, 44, 50, 50]
     for i, mode in enumerate([[], ["-z", "pack-relative-relocs"]]):
         out = Path(f"class-{i}")
@@ -150,6 +173,7 @@ def classes(ref, clang, drivers):
         link(ref, out, opts)
         statuses(out, expected)
         require("__cxa_thread_atexit@CXXABI_1.3.7" in run("readelf", "-Wr", out), "lost destructor")
+        class_collisions(ref, out, opts)
         if not i:
             descriptors(ref, out, opts, True)
     for driver in drivers:

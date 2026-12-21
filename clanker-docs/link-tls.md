@@ -449,8 +449,9 @@ passes argc, argv, the stack end and null init/fini, computes the
 address of main and calls `__libc_start_main@GLIBC_2.34` through
 the PLT. A return from main goes through libc's normal exit path.
 
-The supported glibc calls are `pthread_create` and `pthread_join`
-at GLIBC_2.34 and `puts`, `printf`, `getenv`, `getpid`, `backtrace`,
+The supported glibc calls are `pthread_create`, `pthread_join`,
+`dlopen`, `dlclose`, `dlsym` and `dlerror` at GLIBC_2.34 and
+`puts`, `printf`, `getenv`, `getpid`, `backtrace`,
 `write`, `exit`, `_Exit`, `abort` and `__cxa_atexit` at GLIBC_2.2.5.
 For calls to other libraries, see
 [application dependencies](link-dynamic.md#calling-the-library-from-c).
@@ -655,10 +656,12 @@ through any modeled history of lazy calls in the same memory that
 with initialized and zero-filled counters. A C++ destructor updates one
 and a Rust `Drop` updates the other through a C helper. The main thread
 and a pthread check their values and compare pointers obtained via GD,
-IE and TLSDESC. Another executable reads imported TLS during a nested
-base catch and checks it again in a thread-local destructor at exit.
-The tests repeat with GNU ld and Bald and reject a descriptor moved
-onto a frame, an exception table or a personality pointer.
+IE and TLSDESC. Another executable compares IE and TLSDESC addresses
+during a [nested base catch](link-unwind.md#multiple-inheritance) and
+checks the value again in a thread-local destructor at exit. The tests
+repeat with GNU ld and Bald and reject a descriptor moved onto a frame,
+an exception table, a personality pointer, a base descriptor or the
+destructor handle.
 
 ```sh
 python3 verification/link_libc_tls_unwind.py "$ref" --bald target/debug/bald-elf --clang clang

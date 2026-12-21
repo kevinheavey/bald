@@ -39,14 +39,16 @@ and movement between different placements.
 
 ## Scope and reproduction
 
-The reader accepts the fixture's GNU assembler x86-64 CFI subset.
+The history reader accepts the fixture's GNU assembler x86-64 CFI subset.
 Each object supplies either no unwind section or one fixed version-1
 `zR` CIE followed by one 24-byte FDE with no additional rules. The
 reader checks the CFI bytes, including the initial stack and return
 address rules. The proof does not interpret DWARF instructions, verify
 the assembler's annotations against the machine code or model a runtime
 unwinder. Personality routines, exception tables and other encodings
-are outside this subset.
+are outside this subset. Fresh links have separate proofs for
+[caller recovery](#recovering-the-caller) and
+[exception tables](#c-exceptions-in-a-pie).
 
 Run the [history replay](link-history.md#reproduction) with `--lean`
 and replay its manifest. The default run checked 394 live FDEs across
@@ -483,6 +485,14 @@ the adjustment equals the sum of the offsets along the path. The
 personality routine chooses the path. Virtual and repeated bases,
 nonpublic edges, template names and user classes whose RTTI comes
 from another DSO remain outside this profile.
+
+The same path proof covers [executables importing TLS](link-tls.md#exceptions-with-imported-tls).
+[`TlsStartup.handlerPath`](../verification/LinkReferenceDynamicTlsRtti.lean)
+reads the signed type displacement in the loaded exception table and
+then follows the catch and base pointers. The proof derives their
+values from the runtime's RELATIVE rule. The header, base offsets and
+flags remain unchanged even with two-word descriptor writes and lazy
+PLT calls elsewhere in that memory.
 
 [The multiple-inheritance test](../verification/link_libc_vmi.py)
 mixes GCC and Clang across translation units and compares Lean with
