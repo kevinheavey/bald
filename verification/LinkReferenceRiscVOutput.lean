@@ -74,9 +74,9 @@ theorem call_read {arch j b align r ws} (ok : (image arch j).encode = some b)
     word_read ok (live _ (by simp)) fitB]
   exact pair_read br
 
-theorem call_image {flags relax initial rs out b r}
-    (linked : (backend flags relax).relocate initial rs = .ok out)
-    (file : (image (backend flags relax) out).encode = some b)
+theorem call_image {flags relax gp initial rs out b r}
+    (linked : (backend flags relax gp).relocate initial rs = .ok out)
+    (file : (image (backend flags relax gp) out).encode = some b)
     (row : r ∈ rs) (kind : r.code = 18 ∨ r.code = 19) :
     ∃ last edits placed,
       padding initial rs last = .ok edits ∧ resize edits initial = .ok placed ∧

@@ -1,4 +1,4 @@
-import LinkReferenceRiscVFields
+import LinkReferenceRiscVBase
 
 /-! Relayout for variable-width relaxation and mandatory ALIGN padding.
 Every edit is expressed in the original section's coordinates. -/
@@ -8,6 +8,8 @@ open Arch LinkObjects LinkResolve LinkPlan Relr.Elf
 structure Edit where
   site : Fixup
   kept : Nat
+  lows : List Nat := []
+  useGP : Bool := false
 
 def Edit.saving (e : Edit) := e.site.width - e.kept
 
@@ -52,19 +54,23 @@ def pinned (j : Job) (rs : List Fixup) (r : Fixup) : Bool :=
         (d.kind != 3 && decide (min (d.value : Int) x < ↑(r.offset+r.width) ∧
           ↑r.offset < max (d.value : Int) x)))
 
-def candidate (j : Job) (rs : List Fixup) (r : Fixup) : Option Edit := do
+def compressible (r : Fixup) :=
+  let rd := r.original / 128 % 32
+  r.code == 26 && r.flags % 2 == 1 && rd != 0 && rd != 2
+
+def candidate (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit := do
   guard r.relax
+  guard (j.parts.any fun p => p.block.id == r.owner && partPermissions p == 5)
+  guard (!pinned j rs r)
+  if let some lows := consumers j rs r then
+    return ⟨r,0,lows,gp⟩
   let c := r.flags % 2 == 1
   let size ← match r.code with
     | 18 | 19 => some (if c && r.original / 2^39 % 32 == 0 then 2 else 4)
     | 17 => if c && r.original / 128 % 32 == 0 then some 2 else none
-    | 26 =>
-      let rd := r.original / 128 % 32
-      if c && rd != 0 && rd != 2 then some 2 else none
+    | 26 => if compressible r then some 2 else none
     | _ => none
-  guard (j.parts.any fun p => p.block.id == r.owner && partPermissions p == 5)
-  guard (!pinned j rs r)
-  return ⟨r,size⟩
+  return {site := r, kept := size}
 
 def needed (address align : Nat) := (align - address % align) % align
 
@@ -84,7 +90,7 @@ def padding (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf (List E
     let unit := if r.flags % 2 == 1 then 2 else 4
     need (keep ≤ r.width && keep % unit == 0) "insufficient ALIGN padding"
     need (keep == r.width || !pinned j rs r) "label inside ALIGN padding"
-    edits := ⟨r,keep⟩ :: edits
+    edits := {site := r, kept := keep} :: edits
   return edits
 
 def nops (r : Fixup) (pc : Nat) : ResultOf (List Site) := do
@@ -103,8 +109,12 @@ def moveTerm (j : Job) (edits : List Edit) (t : Term) : Term := Id.run do
 def moveFixup (j : Job) (edits : List Edit) (r : Fixup) : Fixup :=
   let choice := edits.find? fun e => e.site.owner == r.owner && e.site.offset == r.offset
   let term := moveTerm j edits ⟨r.code,r.operand,r.addend⟩
+  let parent := edits.find? fun e => e.kept == 0 && e.site.owner == r.owner &&
+    e.lows.contains r.offset
+  let relativeTo := parent.map fun e =>
+    (moveTerm j edits ⟨e.site.code,e.site.operand,e.site.addend⟩, e.useGP)
   {r with
-    offset := shift edits r.owner r.offset, width := (choice.map Edit.kept).getD r.width,
+    relativeTo, offset := shift edits r.owner r.offset, width := (choice.map Edit.kept).getD r.width,
     addend := term.addend, more := r.more.map (moveTerm j edits), relax := choice.isSome}
 
 def resize (edits : List Edit) (j : Job) : ResultOf Job := do
@@ -125,9 +135,11 @@ def resize (edits : List Edit) (j : Job) : ResultOf Job := do
 to JAL and finally back to its original AUIPC/JALR pair. -/
 def widen (j placed : Job) (edits : List Edit) (e : Edit) : Option Edit := do
   let r := moveFixup j edits e.site
-  if r.code == 26 then
-    guard (canLui (LinkLayout.signed64 (r.destination placed)))
-    return e
+  if r.code == 26 || r.code == 23 then
+    let dest := r.destination placed
+    if e.kept == 0 && (baseChoice e.useGP placed (layout placed) dest).isSome then return e
+    guard (compressible r && canLui (LinkLayout.signed64 dest))
+    return {e with kept := 2, lows := []}
   let delta := r.destination placed - r.place placed
   if e.kept == 2 && near delta then return e
   guard (e.site.width == 8 && reachable delta)

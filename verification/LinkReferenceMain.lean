@@ -11,7 +11,7 @@ open LinkReference LinkObjects
 
 private def usage :=
   "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
-  "[-T SCRIPT] [--relax|--no-relax] [--runtime] [--eh-frame-hdr] [--gc-sections] " ++
+  "[-T SCRIPT] [--relax|--no-relax] [--relax-gp|--no-relax-gp] [--runtime] [--eh-frame-hdr] [--gc-sections] " ++
   "[--merge-constants|--no-merge-constants] [--defsym=NAME=VALUE] " ++
   "[--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
@@ -49,6 +49,7 @@ private structure Arguments where
   runtime : Bool := false
   mergeConstants : Bool := false
   relax : Option Bool := none
+  gp : Option Bool := none
   scriptPath : Option String := none
   whole : Bool := false
   files : List Argument := []
@@ -86,6 +87,8 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--no-fortran-common" => parse { a with options.archiveMode := .lazy } rest
     | "--archive-mode=gnu" => parse { a with options.archiveMode := .gnu } rest
     | "--runtime" | "--eh-frame-hdr" => parse { a with runtime := true } rest
+    | "--relax-gp" => parse { a with gp := some true } rest
+    | "--no-relax-gp" => parse { a with gp := some false } rest
     | "--relax" => parse { a with relax := some true } rest
     | "--no-relax" => parse { a with relax := some false } rest
     | "--merge-constants" => parse { a with mergeConstants := true } rest
@@ -188,11 +191,11 @@ private def readRequest (args : List String) : IO ((Request × Mode) ⊕ Arch.In
       if a.mergeConstants then throw (IO.userError "--merge-constants requires x86-64")
       let objects ← IO.ofExcept (Arch.lower arch opt [] stages)
       let arch ← if arch.machine == 243 then
-        IO.ofExcept (RiscV.choose objects (a.relax.getD true))
-      else if a.relax.isSome then throw (IO.userError "relaxation options require RISC-V")
+        IO.ofExcept (RiscV.choose objects (a.relax.getD true) (a.gp.getD false))
+      else if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require RISC-V")
       else pure arch
       return .inr (← IO.ofExcept (Arch.prepare arch objects a.gc opt))
-  if a.relax.isSome then throw (IO.userError "relaxation options require RISC-V")
+  if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require RISC-V")
   let runtime := a.runtime || inputs.any needsRuntime
   let profile := if runtime then ReadMode.runtime else .reference
   let r ← IO.ofExcept (Sequence.lower opt a.gc [] stages profile)

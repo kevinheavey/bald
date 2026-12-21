@@ -68,6 +68,14 @@ private def rvLow (j : Job) (r low : Fixup) : Bool :=
 
 def rv (v : View) (j : Job) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option Int := do
   guard ([1,2,16,17,18,19,20,23,26,44,45,57].contains r.code)
+  if r.width == 0 then
+    let low ← v.read pc 4
+    let source := low/32768%32
+    let base ← if source == 0 then pure 0 else do
+      guard (source == 3)
+      RiscV.gpAddress j (v.known.map fun (id,a) => ⟨id,a,0⟩)
+    let i := if low%128 == 0x23 then (low/2^25*32+low/128%32)*2^20 else low
+    return ↑base + RiscV.pairDelta 0 i
   let w ← v.read pc r.width
   match r.code with
   | 1 | 2 => return w
@@ -132,16 +140,18 @@ def observedEdits (v : View) (p : InputPlan) : List RiscV.Edit := Id.run do
     let some base := v.known.lookup r.owner | continue
     let offset := RiscV.shift seen r.owner r.offset
     if r.code == 43 then
-      seen := ⟨r,RiscV.needed offset (RiscV.boundary r.width)⟩ :: seen
+      seen := {site := r, kept := RiscV.needed offset (RiscV.boundary r.width)} :: seen
       continue
-    let some e := RiscV.candidate p.job p.rows r | continue
+    let some e := RiscV.candidate p.job p.rows p.arch.mayUseGP r | continue
     let some w := v.read (base+offset) 2 | continue
     let op := if r.code == 26 then 0x6001 else 0xa001
-    let size := if e.kept == 2 && w &&& 0xe003 == op then 2
+    let narrow := e.kept == 2 || RiscV.compressible r
+    let size := if narrow && w &&& 0xe003 == op then 2
+      else if e.kept == 0 && [3,0x13,0x1b,0x23].contains (w%128) then 0
       else if r.width == 8 && w%128 == 0x6f then 4 else r.width
     if size < r.width then
-      seen := ⟨r,size⟩ :: seen
-      choices := RiscV.Edit.mk r size :: choices
+      seen := {e with kept := size} :: seen
+      choices := {e with kept := size} :: choices
   return choices
 
 def shape (v : View) (p : InputPlan) : ResultOf InputPlan := do

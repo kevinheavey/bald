@@ -158,7 +158,7 @@ low: addi a0,a0,%lo(amount)
     li a7,93
     ecall
 """)
-    for value, size in [(0x102a, 2), (0x1f02a, 2), (0x2002a, 4), (0x2a, 4)]:
+    for value, size in [(0x102a, 2), (0x1f02a, 2), (0x2002a, 4), (0x2a, 0)]:
         inputs = [source, f"--defsym=amount={value}"]
         name = f"lui-{value}"
         image, syms = reference(args.ref, name, 243, inputs)

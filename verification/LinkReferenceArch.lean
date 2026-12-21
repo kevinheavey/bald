@@ -30,6 +30,7 @@ structure Fixup where
   relax : Bool := false
   flags : Nat := 0
   more : List Term := []
+  relativeTo : Option (Term × Bool) := none
 
 def Fixup.terms (r : Fixup) : List Term := ⟨r.code,r.operand,r.addend⟩ :: r.more
 
@@ -72,6 +73,7 @@ structure Backend where
   acceptsFlags : Nat → Bool := (· == flags)
   ialign : Nat := 4
   mayRelax : Bool := false
+  mayUseGP : Bool := false
   width : Nat → ResultOf Nat
   span : Nat → Int → ByteArray → Nat → Nat → ResultOf Nat := fun c _ _ _ _ => width c
   original : Nat → ByteArray → Nat → Nat → Nat := fun _ => number
@@ -115,7 +117,7 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
           "invalid relaxation hint"
         hint := true
       let orig := arch.original code b (sec.start+off) width
-      rows := ⟨idx*65536 + sec.index,off,code,ref,a,orig,width,hint,number b 48 4,[]⟩ :: rows
+      rows := ⟨idx*65536 + sec.index,off,code,ref,a,orig,width,hint,number b 48 4,[],none⟩ :: rows
   return rows.reverse
 
 def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b : ByteArray) :

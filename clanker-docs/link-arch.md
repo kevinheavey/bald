@@ -167,6 +167,24 @@ the total bytes removed by optional edits strictly decrease on each
 retry. It may keep a longer instruction if a later change would let
 it shrink again.
 
+[Base relaxation](../verification/LinkReferenceRiscVBase.lean)
+can remove a hinted LUI or AUIPC when all its low users can use x0 and
+a signed 12-bit displacement. With `--relax-gp`, the linker also tries
+gp-relative addressing. This option assumes that the program reserves
+gp and initializes it to a live definition of `__global_pointer$`.
+Use an unrelaxable sequence for that initialization. The default is
+`--no-relax-gp`. The linker does not invent a gp value.
+
+The group must be contiguous, with matching hinted integer loads,
+stores, ADDI or ADDIW and a final use that overwrites the high register.
+A store cannot use the high value as its data. All anchored PC-relative
+lows must participate. Out-of-range groups can regain C.LUI or the full
+upper instruction as placement changes. The
+[effective address proof](../verification/LinkReferenceRiscVBaseProofs.lean)
+reads each rebased instruction from the final ELF, proves that the opcode
+and data registers are preserved and recovers the target address modulo
+2⁶⁴ from the new base and signed immediate.
+
 Use `--no-relax` to disable optional RISC-V edits. Mandatory ALIGN rows
 are still processed. The padding must contain complete 32-bit or
 compressed NOPs. The final byte count aligns the following instruction
