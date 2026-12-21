@@ -27,6 +27,7 @@ import LinkGlobalUndefined
 import LinkReadyOriginal
 import LinkReadyImage
 import LinkReadyOrder
+import LinkReadyTable
 import LinkStorageBlock
 import Lean
 
@@ -92,6 +93,9 @@ run_cmd do
       ``ShardVisits.build, ``ShardVisits.name_at, ``Publications.initialized, ``GatheredImage.initialized, ``link_initialized,
       ``Initialized.parts, ``joined_length, ``joined_at, ``NameParts.read,
       ``NameParts.row, ``NameParts.inverse, ``NameParts.order, ``NameParts.exact_names,
+      ``name_query, ``initial_fields, ``by_name, ``LinkReference.Batch.stable,
+      ``StableTarget.physical, ``StableTarget.lld, ``NameParts.targets, ``NameParts.destination, ``NameParts.supplies,
+      ``GatheredImage.targets, ``physical_targets, ``lld_targets, ``link_targets,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

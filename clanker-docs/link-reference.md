@@ -2400,6 +2400,20 @@ enter the reconstruction proof.
    recovers the native sequence of labels from those bytes and shows that
    the array contains each distinct selected spelling exactly once.
 
+   [One fresh target table](../verification/aeneas/LinkReadyTable.lean)
+   runs the selector once per ID with the [initial fields](../verification/aeneas/LinkReadySeed.lean)
+   of that name's translated constructor. The two translations use
+   different pointer representations. The proof allows any opaque
+   address for each immutable name. The [query](../verification/aeneas/LinkReadyQuery.lean)
+   takes its key from the borrowed bytes. Only a missing definition
+   uses the weak bit, taken from the first matching writer input.
+   [The result](../verification/aeneas/LinkReadyFields.lean)
+   supplies the eager address and SIZE observations at every ID either
+   writer can inspect, for GNU selection and ordinary LLD selection.
+   The simulated defining slots in those writer contexts are still
+   per-file representatives. The table records an unresolved target as
+   `none`, with no requirement that unused rows resolve.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
