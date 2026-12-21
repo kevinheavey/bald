@@ -160,8 +160,12 @@ support personality routines and language-specific exception data.
   It recovers offsets, symbol slots, types and signed addends.
   `Rows.ordered` follows the physical order even through repeated
   R_X86_64_NONE entries. `Records.count` accounts for each row as a
-  field or a symbol-free marker. A marker occupies no bytes and can
-  coincide with a field or point just past the last byte.
+  field or a marker. A marker occupies no bytes and can coincide with
+  a field or point just past the last byte. [marker_iff](../verification/LinkReferenceMarkers.lean)
+  identifies exactly which physical records contribute a GC dependency.
+  A nonzero symbol index creates a reference by local slot or global
+  name. The addend has no effect. `marker_kept` shows that the live
+  source keeps the winning section. A dead source creates no GC root.
   The loader reads the encoded byte inside a relocation, the input byte
   in each gap, and zero in BSS. A mixed, unaligned data fixture
   changes every byte separately and checks overlapping and out-of-bounds
@@ -391,7 +395,9 @@ placements from the entry and relocation graph alone.
    offsets in table order, using the generated RELA, symbol and string
    readers. It uses the file and symbol indices for local references,
    the entire name for external references, and zero for slot zero.
-   For a symbol-free NONE row the Rust RELA reader still runs.
+   The Rust RELA reader also runs for NONE. For a nonzero symbol slot,
+   [marker_read](../verification/aeneas/LinkBatchRead.lean) shows that the
+   translated readers recover the dependency used by the collector.
    [The fresh path](../verification/aeneas/LinkBatchStep.lean) models
    skipping the row after the offset check. The translated repair
    writer returns its entire input unchanged for every target.
@@ -570,8 +576,11 @@ nonempty global `STT_OBJECT` COMMON declarations,
 COMDAT, GNU section retention, optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,
 PC64, 32, 32S, SIZE32 and SIZE64. It accepts NONE in ordinary
-initialized sections for symbol table slot zero. A NONE with a
-named target may require symbol resolution and is outside this profile.
+initialized sections. An undefined strong name used only by NONE still
+fails resolution, as in GNU ld and the tested LLD 23.1.5 and 23.1.6.
+Bald's [LLD compatibility test](../crates/bald/tests/elf/symbols_versions.rs)
+allows such a name to remain undefined. Bald in GNU mode rejects it.
+
 The linker requires a defined entry, resolved strong
 references, power-of-two alignments up to 2^46, an end address below
 2^47 and an ELF program table fitting in 65536 bytes. A zero section

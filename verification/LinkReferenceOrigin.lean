@@ -94,7 +94,8 @@ private theorem part_origin {idx b f md s p}
   · obtain ⟨_,_,bad⟩ := bind_read next
     simp [pure,Except.pure] at bad
   obtain ⟨_,types,more⟩ := bind_read next
-  obtain ⟨⟨sites,sizes⟩,read,h⟩ := bind_read more
+  obtain ⟨⟨sites,sizes⟩,read,rest⟩ := bind_read more
+  obtain ⟨_,_,h⟩ := bind_read rest
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
   have ht := checked types
@@ -116,7 +117,8 @@ private theorem part_present {idx b f md s x}
   · rename_i wrong
     simp [show (ReadMode.reference == .certificate) = false from rfl] at wrong
   obtain ⟨_,_,more⟩ := bind_read next
-  obtain ⟨⟨sites,sizes⟩,_,h⟩ := bind_read more
+  obtain ⟨⟨sites,sizes⟩,_,rest⟩ := bind_read more
+  obtain ⟨_,_,h⟩ := bind_read rest
   simp only [pure,Except.pure,Except.ok.injEq] at h
   exact ⟨_,h.symm⟩
 

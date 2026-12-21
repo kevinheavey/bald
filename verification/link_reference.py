@@ -434,6 +434,44 @@ def check(ref, producers):
     unmarked = assemble("unmarked", "\n".join(
         line for line in marked_code.splitlines() if ".reloc" not in line))
     run("ar", "rcs", "marked.a", marked)
+    # A NONE has no field, but its symbol still contributes to extraction
+    # and the GC graph. Exercise signed addends, repeats, section symbols
+    # and a missing weak target.
+    marker_code = """
+        .globl choose
+        .type choose,@function
+        choose: mov $73,%eax
+          ret
+        .size choose,.-choose
+        .reloc choose, R_X86_64_NONE, marker_target+23
+        .reloc ., R_X86_64_NONE, marker_target
+        .weak optional_marker
+        .reloc choose, R_X86_64_NONE, optional_marker
+    """
+    marker_data = """
+        .section .rodata.marked,"a",@progbits
+        .globl marker_target
+        .type marker_target,@object
+        .Lsection_target:
+        marker_target: .long 12345
+        .size marker_target,.-marker_target
+        .section .rodata.orphan,"a",@progbits
+        .globl marker_orphan
+        marker_orphan: .long 42
+    """
+    named = assemble("named", marker_code)
+    marker_def = assemble("marker-def", marker_data)
+    run("ar", "rcs", "marked-data.a", marker_def)
+    marker_local = assemble("marker-local",
+                            marker_code.replace("marker_target+23", ".Lsection_target-5")
+                            .replace(", marker_target\n", ", .Lsection_target\n") + marker_data)
+    # A marker with no reachable source never roots its target.
+    unused_marker = assemble("unused-marker", """
+        .section .text.unused,"ax",@progbits
+        .globl unused_marker
+        unused_marker: ret
+        .reloc ., R_X86_64_NONE, marker_target
+    """ + marker_data)
     dead = assemble("dead", ".global unused\nunused: ud2")
     run("ar", "rcs", "lib.a", dead, fields)
     caller = assemble("caller", ".global choose\nchoose: jmp leaf")
@@ -1066,6 +1104,10 @@ def check(ref, producers):
         ("state", 53, [start, "state.o"], ["--gc-sections"]),
         ("fields", 42, [start, fields], []),
         ("markers", 73, [start, marked], []),
+        ("none-global", 73, [start, named, marker_def], ["--gc-sections"]),
+        ("none-archive", 73, [start, named, "marked-data.a"], ["--gc-sections"]),
+        ("none-local", 73, [start, marker_local], ["--gc-sections"]),
+        ("none-dead", 73, [start, unmarked, unused_marker], ["--gc-sections"]),
         ("markers-archive", 73, [start, "marked.a"], ["--gc-sections"]),
         ("weak", 11, [start, weak, other], []),
         ("reverse", 13, [start, other, weak], []),
@@ -1085,6 +1127,11 @@ def check(ref, producers):
         ("frames-compiler", 33, [start, "frames.o"], []),
         ("frames-dead", 17, [start, strong, dropped], ["--gc-sections"]),
     ]
+    def check_markers(case, table):
+        if case.startswith("none-"):
+            require(("marker_target" in table) == (case != "none-dead"), (case, "NONE target"))
+            require("marker_orphan" not in table and "unused_marker" not in table, (case, "NONE roots"))
+
     rejected = 0
     for case, code, objs, flags in cases:
         path = Path(case)
@@ -1104,6 +1151,7 @@ def check(ref, producers):
             run(ref, "--check", path, *expanded[case])
             require(("mandatory_extra" in table) == (case not in {"whole-gc", "whole-empty"}),
                     (case, "unexpected whole archive retention"))
+        check_markers(case, table)
         if case == "markers":
             run(ref, "--check", path, start, unmarked)
             run(ref, "-o", "without-markers", start, unmarked)
@@ -1364,6 +1412,7 @@ def check(ref, producers):
             run(linker, *mode, "-static", "--build-id=none", "-o", alt, *inputs)
             execute(alt, code)
             run(ref, "--audit", alt, *inputs)
+            check_markers(case, symbols(alt))
             rejected += stripped_checks(ref, case, alt, inputs, code)
             if case.startswith("common-"):
                 check_common(alt, case)
@@ -1478,7 +1527,7 @@ def check(ref, producers):
     [rela] = named_sections(obj, ".rela.text")
     pos = struct.unpack_from("<Q", obj, rela+24)[0]
     require(struct.unpack_from("<Q", obj, pos+8)[0] == 0, "expected a symbol-free marker")
-    for field, value, name in [("Q", 8, "outside"), ("I", 1, "symbol")]:
+    for field, value, name in [("Q", 8, "outside"), ("I", 0xffffffff, "symbol")]:
         mutant = obj.copy()
         struct.pack_into("<" + field, mutant, pos if name == "outside" else pos+12, value)
         Path("marker-" + name + ".o").write_bytes(mutant)
@@ -1607,7 +1656,8 @@ def check(ref, producers):
         ([start, "overlap.o"], "unrepresentable"),
         ([start, "past.o"], "out-of-section relocation"),
         ([start, "marker-outside.o"], "unsupported x86-64 relocation"),
-        ([start, "marker-symbol.o"], "unsupported x86-64 relocation"),
+        ([start, "marker-symbol.o"], "bad marker symbol index"),
+        ([start, named], "unresolved symbol"),
         ([start, strong, writable_code], "expected ordinary"),
         ([start, strong, tls], "expected ordinary"),
         ([start], "unresolved symbol"),
