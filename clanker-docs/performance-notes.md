@@ -396,6 +396,37 @@ Outputs matched exactly, including 144 cross-target links with
 524,311 relocations in one input section and six poisoned-file
 relinks on ext4 and tmpfs.
 
+### Reusing large partial outputs (Ryzen 9 7950X3D, 2026-12-21)
+
+Reopening a regular output kept the inode but discarded every page
+with `ftruncate(0)`. One trace spent 266 ms there before refaulting
+an 840 MiB object. On Linux, compare and update contributions with
+the existing sparse writer when there are at least 128 MiB of stored
+bytes covering at least half the new image, itself at least 128 MiB.
+Count allocated blocks since alignment can leave holes. Keep scripts
+on the previous path. Every defined span is still produced and the
+writer clears the gaps. This requires no link cache.
+
+Same kernel links and four balanced pairs as above, this time over
+existing outputs with the cache disabled. Foreground medians in ms.
+All measured runs retained their inode.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, uncompressed | 1,360 | 503 | -63.3% |
+| GNU, uncompressed, two workers | 1,824 | 831 | -54.5% |
+| GNU, uncompressed, tmpfs | 796 | 496 | -37.5% |
+| GNU, zlib | 1,565 | 1,236 | -20.9% |
+| GNU, zlib, tmpfs | 1,079 | 1,061 | -1.5% |
+| LLD, zlib | 1,423 | 1,155 | -18.8% |
+
+Five of six cases cleared 1% on both clocks with Holm correction.
+Compressed output on tmpfs was inconclusive. The 15 changed-input
+checks covered changed contents at fixed size, growth, shrinkage,
+build IDs and corrupted old bytes. All matched clean links. Six
+kernel relinks and 24 further links across six targets restored
+poisoned outputs exactly.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |

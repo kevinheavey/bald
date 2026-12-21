@@ -252,11 +252,40 @@ pub struct RelocatableOutput<'a, 'cache> {
     pub stack_note: bool,
 }
 
-fn create_output(output: &RelocatableOutput<'_, '_>, size: u64) -> Result<(std::fs::File, Image)> {
+// Truncating a large output discards all its pages just before we need
+// them again. Compare if there is substantial storage to reuse and it
+// covers at least half the new size. Logical size alone counts holes.
+#[cfg(target_os = "linux")]
+fn substantial_reuse(size: u64, old_size: u64, blocks: u64) -> bool {
+    const LARGE: u64 = 128 << 20;
+    let stored = blocks.saturating_mul(512).min(old_size);
+    size >= LARGE && stored >= LARGE && stored >= size.div_ceil(2)
+}
+
+fn compare_existing(file: &std::fs::File, size: u64, scripted: bool) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        // A script can leave large holes to clear in the new output.
+        !scripted && file.metadata().is_ok_and(|old| substantial_reuse(size, old.len(), old.blocks()))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (file, size, scripted);
+        false
+    }
+}
+
+fn create_output(
+    output: &RelocatableOutput<'_, '_>,
+    size: u64,
+    scripted: bool,
+    cached: bool,
+) -> Result<(std::fs::File, Image)> {
     let (file, reused) = bald_output_io::open_regular_output(output.path, output.transaction)?;
-    // Zero alignment gaps so reused outputs cannot leak their earlier bytes.
-    let sparse =
-        reused && output.compression_reuse && output.compress.is_none() && output.cache.read().loaded().is_some();
+    // The sparse writer compares each contribution and clears gaps. It
+    // needs no cache and makes no assumptions about the previous bytes.
+    let sparse = reused && (cached || compare_existing(&file, size, scripted));
     if reused && !sparse {
         file.set_len(0)?;
     }
@@ -683,7 +712,8 @@ pub fn write<'link>(
     let layout = layout_output(&bin.outsecs.secs, &mut plan, arch, output.stack_note, crel)?;
     let recorder = output.compress.is_none().then_some(output.cache);
     let (data, compress, note_offsets) = (output.script_data, output.compress, output.note_offsets);
-    let (mut file, mut output) = create_output(&output, layout.tables.total)?;
+    let cached = output.compression_reuse && compress.is_none() && output.cache.read().loaded().is_some();
+    let (mut file, mut output) = create_output(&output, layout.tables.total, !bin.script_plans.is_empty(), cached)?;
     clear_alignment_gaps(&mut output, bin, &plan, &layout)?;
     bald_output_rel_copy::copy(
         files,
@@ -754,7 +784,7 @@ pub fn write<'link>(
     if let Some(recorder) = recorder {
         bald_output_rel_metadata::record_build_id(recorder, bin, &layout.payload.sections, note_offsets)?;
     }
-    if stats {
+    if stats && cached {
         output.report();
     }
     if let Some(image) = compress
@@ -849,6 +879,20 @@ fn swap_tables(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn large_partial_reuse_counts_stored_bytes() {
+        let large = 128 << 20;
+        let blocks = large / 512;
+        assert!(substantial_reuse(large, large, blocks));
+        assert!(substantial_reuse(2 * large, large, blocks));
+        assert!(!substantial_reuse(2 * large + 1, large, blocks));
+        assert!(!substantial_reuse(large - 1, large, blocks));
+        assert!(!substantial_reuse(large, large - 1, blocks));
+        assert!(!substantial_reuse(large, 2 * large, blocks - 1));
+        assert!(!substantial_reuse(large, 2 * large, 0));
+    }
 
     #[test]
     fn fixed_relocations_fill_exactly_the_planned_records() {
