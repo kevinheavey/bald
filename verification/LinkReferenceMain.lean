@@ -2,7 +2,7 @@ import LinkReferenceArchArchive
 import LinkDeltaFrontendIO
 import LinkReferenceArchAudit
 import LinkReferenceAArch64Prefix
-import LinkPic
+import LinkPicScript
 import LinkPicAuditPie
 import LinkReferenceEmptyAudit
 import LinkReferenceFrameAudit
@@ -281,10 +281,13 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
     if runtime then
       return ← ScriptData.materialize 62 0 r.options external r (ScriptData.append r) runtimeView
     ScriptData.prepare r external observe
-  let r ← IO.ofExcept (if pic then lower opt else ScriptSymbols.resolve opt external lower observe)
-  if opt.orphanPolicy == some .warn then
-    warnOrphans (← IO.ofExcept (if pic then Pic.input r else observe r))
-  if pic then return .inl (r,.pic { pie := a.pie, relax := a.relax.getD true, pack := a.pack })
+  if pic then
+    let (r,opts) ← IO.ofExcept (Pic.scripted opt external lower
+      { pie := a.pie, relax := a.relax.getD true, pack := a.pack })
+    if opt.orphanPolicy == some .warn then warnOrphans (← IO.ofExcept (Pic.input r))
+    return .inl (r,.pic opts)
+  let r ← IO.ofExcept (ScriptSymbols.resolve opt external lower observe)
+  if opt.orphanPolicy == some .warn then warnOrphans (← IO.ofExcept (observe r))
   return .inl (r,if runtime || Runtime.needsCompaction r then .runtime else .ordinary)
 
 private def writeImage (name : String) (b : ByteArray) : IO Unit := do

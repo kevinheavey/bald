@@ -38,7 +38,9 @@ def input (r : Request) : ResultOf Job := do
 def prepare (opts : Options) (r : Request) : ResultOf Output := do
   need (!opts.pie || r.options.script.isNone) "static PIE with scripts is unsupported"
   let j ← input r
-  need (decide (Supported j)) "invalid executable entry or load limit"
+  -- A fixed link checks Supported on the job with its GOT in staticPlan.
+  -- Without that section a script can put the next output on the wrong page.
+  need (!opts.pie || decide (Supported j)) "invalid executable entry or load limit"
   let result ← produce j opts
   -- A far target may be out of direct reach even with the GOT nearby.
   if opts.relax && !result.plan.fields.all (fun f => f.fits result.plan.dir.size) then

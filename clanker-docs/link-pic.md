@@ -40,7 +40,14 @@ layout. For a different static layout use the [GOT audit](#audit-a-static-got).
 
 A fixed-address GOT link can use a linker script. Include a selector
 such as `.got : { *(.got) }` for the synthetic table. The same script
-can select custom sections from the input objects.
+can select custom sections from the input objects. Conditional
+assignments such as `PROVIDE_HIDDEN` see requests from selected
+GOT-bearing members of ordinary and thin archives.
+[Script assignments and data](../verification/LinkPicScript.lean)
+see the size of the live table. If a direct displacement overflows,
+the linker restores the slots and reevaluates the script, including
+the values of generated words. Use `--check` for such layouts. The
+external GOT audit does not recover unlabeled script data.
 
 ## What moves
 

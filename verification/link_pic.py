@@ -559,6 +559,71 @@ def scripted(ref, others):
     require(rip(data, syms["_start"][0], b"\x48\x8b\x05") == got, "scripted GOT reference")
 
 
+def script_words(ref, others):
+    # The retained slot for script_value points after the GOT.
+    # Removing sentinel's slot shifts the data and the assignment.
+    obj = assemble("assigned", """
+        .globl _start
+        _start:
+            mov script_value@GOTPCREL(%rip),%rax
+            mov sentinel@GOTPCREL(%rip),%rcx
+            cmp %rax,4(%rax)
+            jne .Lbad
+            mov (%rax),%edi
+            add (%rcx),%edi
+            mov $60,%eax
+            syscall
+        .Lbad: ud2
+        .section .data.keep,"aw",@progbits
+        .globl sentinel
+        sentinel: .long 21
+    """)
+    script = Path("words.ld")
+    script.write_text("""SECTIONS {
+        . = 0x440000;
+        .text : { *(.text) }
+        . = ALIGN(4096);
+        .got : { *(.got) }
+        .got.plt : { *(.got.plt) }
+        .data : {
+            *(.data.keep)
+            script_value = .;
+            LONG(21)
+            QUAD(script_value)
+        }
+    }""")
+    for flag, size in [("--no-relax", 16), ("--relax", 8)]:
+        args = [flag, "-e", "_start", "--gc-sections", "-T", script, obj]
+        data, syms = link(ref, "words" + flag, args, 42, others)
+        got, pos, n = section(data, ".got")
+        value = got + size + 4
+        require(n == size and syms["script_value"][0] == value, "wrong scripted slot count or dot")
+        require(struct.unpack_from("<Q", data, pos)[0] == value, "stale script assignment")
+        site = at(data, value)
+        require(struct.unpack_from("<IQ", data, site) == (21, value), "stale script words")
+        damage(ref, args, data, pos, site, site+4)
+
+    # Moving the ordinary definition out of reach forces the retry.
+    # It adds a slot before the generated data, shifting dot again.
+    script.write_text("""SECTIONS {
+        .text 0x440000 : { *(.text) }
+        .got 0x441000 : { *(.got) }
+        .got.plt : { *(.got.plt) }
+        .data : { script_value = .; LONG(21) QUAD(script_value) }
+        .far 0x100000000 : { *(.data.keep) }
+    }""")
+    args = ["-e", "_start", "--gc-sections", "-T", script, obj]
+    fixed, _ = link(ref, "far-fixed", ["--no-relax", *args], 42, others)
+    retried, syms = link(ref, "far-retried", ["--relax", *args], 42)
+    require(fixed == retried and syms["sentinel"][0] == 2**32, "inconsistent range retry")
+    got, pos, n = section(retried, ".got")
+    value = got + n
+    require(n == 16 and struct.unpack_from("<QQ", retried, pos) == (value, 2**32),
+            "stale GOT after range retry")
+    require(struct.unpack_from("<IQ", retried, at(retried, value)) == (21, value),
+            "stale data after range retry")
+
+
 def prefixed(ref, others):
     # GNU as marks these FS-relative operations relaxable. Use a
     # nonzero FS base so dropping it changes the executed function.
@@ -602,6 +667,40 @@ def prefixed(ref, others):
     for label, op in [("move", b"\x64\x4c\x8b\x05"), ("invoke", b"\x64\xff\x15"),
                       ("jump", b"\x64\xff\x25")]:
         require(rip(data, syms[label][0], op) == va, "lost segment-relative addressing")
+
+
+def provided(ref, others):
+    # Only the selected member requests the default. The conditional
+    # pass must read its GOT relocation before the assignment exists.
+    entry = assemble("request", """
+        .globl _start
+        _start: call fetch
+                mov %eax,%edi
+                mov $60,%eax
+                syscall
+    """)
+    fetch = assemble("provide", """
+        .globl fetch
+        fetch: mov fallback@GOTPCREL(%rip),%rax
+               ret
+    """)
+    script = Path("provide.ld")
+    script.write_text("""SECTIONS {
+        .text 0x440000 : { *(.text) }
+        .got 0x441000 : { *(.got) }
+        .got.plt : { *(.got.plt) }
+        PROVIDE_HIDDEN(fallback = 42);
+        PROVIDE(unused = 99);
+    }""")
+    for flags in ("rcs", "rcsT"):
+        archive = "provide-" + flags + ".a"
+        run("ar", flags, archive, fetch)
+        args = ["--no-relax", "-e", "_start", "-T", script, entry, archive]
+        data, syms = link(ref, "provided-" + flags, args, 42, others)
+        _, pos, size = section(data, ".got")
+        require(size == 8 and struct.unpack_from("<Q", data, pos)[0] == 42, "wrong fallback slot")
+        require("unused" not in syms and data[symbol_offset(data, "fallback")+5] == 2,
+                "wrong conditional visibility")
 
 
 def boundaries(ref):
@@ -672,7 +771,9 @@ def main():
         if shutil.which("clang"):
             compiler(ref, others, "clang")
         scripted(ref, others)
+        script_words(ref, others)
         prefixed(ref, others)
+        provided(ref, others)
         boundaries(ref)
     print("x86-64 PIC links, GOT readback, relaxation, static PIE and damage checks passed")
 
