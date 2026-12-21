@@ -145,6 +145,25 @@ the proof dependencies and [fourteen Rust edits](../scripts/wasm-reuse-aeneas-mu
   cover the 28 valid tags at the body boundary. The proofs assume successful
   allocation and cover the codec independently of reuse-key selection.
 
+Run `scripts/check-wasm-symbols-aeneas.sh /path/to/aeneas` for X62.
+The [projection](../scripts/extract-aeneas-wasm-symbols.py) reads
+`Variants` through its demand query, including the actual transition,
+linear search and vector writes. A [single edit](../verification/aeneas/VariantStep.lean)
+retains every previous entry except the new primary. Only a disposable
+singleton can change class in place. For example, a weak definition
+can promote a saved strong undefined call and restore demand. A strong
+definition for that signature then clears demand.
+
+The [history theorem](../verification/aeneas/VariantHistory.lean)
+starts at the extracted default constructor. For any list of events
+whose length fits `usize`, it compares all intermediate demand results,
+the ordered rows and the primary entry with a list model. It assumes
+successful allocation and takes the signature classes as input. The
+[five mutations](../scripts/wasm-symbols-aeneas-mutations.tsv) exercise
+weak definitions, search, merge, writeback and the demand query in both
+overflow modes. Each must give its stated wrong observation and fail
+the corresponding proof.
+
 ## What connects the proofs to Rust
 
 * For [ordinary symbol binding](link-binding-mir.md) the functional

@@ -61,7 +61,7 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 43)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 42)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases)["include"]
@@ -88,6 +88,19 @@ class Mutations(unittest.TestCase):
             with self.subTest(case=name):
                 edited = project["sources"](name)
                 self.assertEqual(sum(clean[k] != v for k, v in edited.items()), 1)
+
+    def test_wasm_signature_edits_moved_to_lean(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-symbols.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, ["X62", "X62.search", "X62.merge", "X62.rewrite", "X62.query"])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
 
     def test_wasm_reuse_edits_moved_to_lean(self):
         root = runner["ROOT"]

@@ -322,6 +322,3 @@ mod tests {
         assert!(!uncalled.undefined());
     }
 }
-
-#[cfg(kani)]
-mod proofs;
