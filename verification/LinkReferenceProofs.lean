@@ -2,7 +2,7 @@ import LinkReferenceReplay
 import LinkReferenceFold
 import LinkReferenceUpgrade
 import LinkReferenceCommon
-import LinkReferenceHints
+import LinkReferenceStrippedProofs
 import LinkReferenceCfi
 import LinkReferenceZero
 import LinkReferenceUnique
@@ -32,6 +32,8 @@ run_cmd do
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``row_binding, ``lookup_image, ``assignment_wins, ``published_label, ``published_global, ``external_origin, ``winner_label, ``winner_row, ``part_unique, ``local_origin, ``local_winner, ``section_target, ``retains_target,
+      ``Stripped.audit_iff, ``Stripped.agrees, ``Stripped.addresses, ``Stripped.recovered_base,
+      ``Stripped.complete, ``Stripped.link_complete, ``Stripped.path, ``Stripped.necessary, ``Stripped.audit_link_iff,
       ``recovered, ``LinkReference.Hints.Accurate.walk, ``LinkReference.Hints.located,
       ``fieldByte, ``Replays.empty, ``Replays.cons, ``Replays.store, ``Replays.complete,
       ``Selector.append, ``Selector.pending_iff, ``Selector.allocation, ``Selector.storage,

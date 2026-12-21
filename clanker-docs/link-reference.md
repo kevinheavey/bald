@@ -52,6 +52,8 @@ different result.
 "$ref" --check fresh start.o functions.o
 ld.bfd -static -o other start.o functions.o
 "$ref" --audit other start.o functions.o
+strip --strip-all -o stripped other
+"$ref" --audit-stripped stripped start.o functions.o
 ```
 
 `--check` checks the reference directory and live bytes. It does not
@@ -65,6 +67,15 @@ An isolated cycle or a losing weak definition with no incoming edge
 may still lack an anchor. The constructor can link such inputs. The lower
 level [verifyAt](../verification/LinkReferenceSpec.lean) accepts an
 explicit placement witness, independently of symbol table recovery.
+
+Use [`--audit-stripped`](../verification/LinkReferenceStripped.lean)
+when checking just the load image. It needs neither output symbols
+nor section headers. The input entry symbol's offset and the executable's
+entry address give the first section base. From there the audit follows
+address-bearing fields, then checks the same load map and all the same
+live bytes as `--audit`. It cannot check published names or locate a
+contribution with no such path. The regular audit never switches to the
+stripped mode on missing or damaged metadata.
 
 ## Frame records
 
@@ -295,6 +306,16 @@ support personality routines and language-specific exception data.
   with accurate label addresses, each round preserves accuracy and
   finds targets along paths of the corresponding length. The auditor
   checks all inferred placements and all bytes before accepting.
+* [Stripped.audit_link_iff](../verification/LinkReferenceStrippedProofs.lean)
+  characterizes exactly when a successful reference link also passes
+  the audit using only its entry address. Every part must have a path
+  of address-bearing fields from the entry section. The proof recovers
+  the original layout, including file coordinates at the end of a load
+  for BSS. `Stripped.necessary` proves the path requirement for any
+  accepted image. `Stripped.agrees` proves agreement with the reference
+  for other layouts, even with both the symbol table and the section
+  directory removed. Tests use outputs from the reference, GNU ld and
+  Bald, and cover a seven-edge path from a nonzero entry offset to BSS.
 * [audited_link](../verification/LinkReferenceSpec.lean) relates a
   successful link and an accepted external executable. Every live
   resolved use targets the same winning input definition at the
