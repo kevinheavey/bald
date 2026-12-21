@@ -246,6 +246,13 @@ island and the island must reach its target at final placement. Each
 appended body, including ordinary veneers in this mode, gets a branch
 around it so a fallthrough path skips the padding, code and literal.
 
+If growth pushes an island's B out of range, the planner starts again
+from the original sizes. All users of that body in the same contribution
+switch together. Each retry removes at least one possible B destination.
+Other branches can still use a register-preserving B. The
+[placement proof](../verification/LinkReferenceAArch64Veneers.lean)
+checks each remaining B at the final addresses.
+
 The [proofs](../verification/LinkReferenceAArch64Conditional.lean) read
 the preserved fields, taken path and guard displacement from the ELF
 under both backends. The [tests](../verification/link_arch_islands.py)

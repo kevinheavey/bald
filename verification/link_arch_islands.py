@@ -116,4 +116,61 @@ SECTIONS {
     reject(args.ref, "cannot clobber IP0", "--extend-branches", jump, "--defsym=outside=0x21000000")
     weak = obj("weak", ".weak missing\n.globl _start\n_start: cbz w0,missing")
     reject(args.ref, "unresolved weak branch", "--extend-branches", weak)
+    # The first branch-only body starts exactly 128 MiB from finish.
+    # Growing the preceding contribution displaces it, and promoting
+    # that body in turn displaces the one targeting also. Only spare
+    # remains reachable via B. Both finish users must still share.
+    cascade = obj("cascade", """
+.globl _start
+_start:
+    mov w0,#42
+    tbz w0,#1,finish
+    tbnz w0,#1,finish
+    cbz w0,also
+    cbz w0,spare
+""")
+    head = obj("head", """
+.section .head,"ax",%progbits
+.globl head
+head: b outside
+""")
+    back = """
+.section .back,"ax",%progbits
+.globl finish,also,spare
+.type finish,%function
+.type also,%function
+.space 28
+finish: mov w8,#93
+    svc #0
+.space 20
+also: brk #0
+.space 196
+spare: brk #1
+"""
+    Path("grow.ld").write_text("""
+SECTIONS {
+  . = 0x1000000;
+  .back : { *(.back) }
+  . = 0x9000000;
+  .text : { *(.head) *(.text) }
+  span = SIZEOF(.text);
+}
+""")
+    flags = ["-T", "grow.ld", "--defsym=outside=0x20000000", cascade, head]
+    dest = obj("back", back)
+    for flag in ["--relax", "--no-relax"]:
+        name = "cascade" + flag
+        inputs, image, labels = link(name, flag, *flags, dest)
+        pc = labels["_start"]
+        require(labels["span"] == 96 and pc == 0x9000018, "wrong placement after promotion")
+        require(via(image, pc+4, 14) == via(image, pc+8, 14) == pc+24 and
+                via(image, pc+12, 19) == pc+48 and via(image, pc+16, 19) == pc+68 and
+                target(image, pc+68) == labels["spare"], "bad promotion or sharing")
+        for offset, symbol in [(24, "finish"), (48, "also")]:
+            require(struct.unpack_from("<IIQ", image, at(image, pc+offset)) ==
+                    (0x58000050, 0xd61f0200, labels[symbol]), "wrong promoted target")
+        check(name, inputs, image, [pc+i for i in [4, 8, 20, 32, 40, 56, 64, 68]])
+    bad = obj("local", back.replace(".type also,%function", ""))
+    reject(args.ref, "cannot clobber IP0", "--extend-branches", *flags, bad)
+
     print("Guarded AArch64 test, compare and conditional branch islands passed")

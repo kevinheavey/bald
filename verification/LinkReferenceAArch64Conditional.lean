@@ -10,8 +10,8 @@ open Arch LinkObjects LinkPlan Relr.Elf
 private def Shaped (vs : List Veneer) : Prop :=
   ∀ v ∈ vs, ∃ size, v.toIsland = island size v.guarded v.jump
 
-private theorem batch_shape {rs : List Fixup} {j vs next more}
-    (ok : rs.foldlM reserve (j,vs) = .ok (next,more)) (old : Shaped vs) : Shaped more := by
+private theorem batch_shape {short rs : List Fixup} {j vs next more}
+    (ok : rs.foldlM (reserve short) (j,vs) = .ok (next,more)) (old : Shaped vs) : Shaped more := by
   induction rs generalizing j vs with
   | nil =>
     simp at ok
@@ -39,8 +39,8 @@ private theorem batch_shape {rs : List Fixup} {j vs next more}
       exact ⟨_,rfl⟩
     exact old v mem
 
-private theorem settled_shape {rs j vs out last}
-    (ok : settle rs j vs = .ok (out,last)) (old : Shaped vs) : Shaped last := by
+private theorem settled_shape {short rs j vs out last}
+    (ok : settle short rs j vs = .ok (out,last)) (old : Shaped vs) : Shaped last := by
   induction rs,j,vs using settle.induct with
   | case1 rs j vs work done =>
     rw [settle,dite_eq_left done] at ok
@@ -166,13 +166,14 @@ private theorem conditional_read {arch j b r vs ws}
 
 private theorem from_fields {arch out b k rs placed vs r ws}
     (file : (image arch out).encode = some b)
-    (position : settle rs k [] = .ok (placed,vs))
+    (position : extend rs k rs = .ok (placed,vs))
     (input : out.source.input = placed.source.input) (placement : layout out = layout placed)
     (kind : r.code = 279 ∨ r.code = 280) (fits : r.original < 2^32)
     (enc : encode placed vs r = .ok ws)
     (live : ∀ s ∈ ws, s ∈ sites out.source (oracle out.source.input)) :
     ConditionalReaches out b r := by
-  apply conditional_read file (settled_shape position (by simp [Shaped])) kind fits _ live
+  obtain ⟨⟨_,pass⟩,_⟩ := extended position
+  apply conditional_read file (settled_shape pass (by simp [Shaped])) kind fits _ live
   have long : ¬(r.code == 282 || r.code == 283) = true := by rcases kind with h|h <;> simp [h]
   have short : (r.code == 279 || r.code == 280) = true := by simp [kind]
   rw [encode,ite_eq_right long,ite_eq_left short] at enc

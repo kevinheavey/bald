@@ -59,22 +59,25 @@ def permitsIP0 (j : Job) (r : Fixup) : Bool :=
   if conditional r.code then r.addend == 0 && (r.winner j).any (·.kind == 2)
   else (r.winner j).all fun d => d.kind == 2 || d.sectionId != r.owner
 
-def allocate (j : Job) (vs : List Veneer) (r : Fixup) : ResultOf (Job × Island) := do
+def sameTarget (a b : Fixup) :=
+  a.owner == b.owner && a.key == b.key && a.addend == b.addend
+
+def allocate (short : List Fixup) (j : Job) (vs : List Veneer) (r : Fixup) : ResultOf (Job × Island) := do
   let some p := j.parts.find? (·.block.id == r.owner) | throw "missing caller"
   need (partPermissions p == 5) "veneer requires executable code"
   if let some v := body vs r then return (j,v.toIsland)
   let near := island p.size true true
   let addr := (atId (layout j) r.owner).address + near.offset
-  let jump := conditional r.code && inRange (r.destination j - addr)
+  let jump := conditional r.code && short.any (sameTarget r) && inRange (r.destination j - addr)
   need (jump || permitsIP0 j r) "cannot clobber IP0 for local branch"
   let a := island p.size r.relax jump
   let parts := j.parts.map fun q => if q.block.id == r.owner then
     {q with size := a.stop, alignment := max (if jump then 4 else 8) q.alignment} else q
   return ({j with parts},a)
 
-def reserve (state : Job × List Veneer) (r : Fixup) : ResultOf (Job × List Veneer) := do
+def reserve (short : List Fixup) (state : Job × List Veneer) (r : Fixup) : ResultOf (Job × List Veneer) := do
   let (j,vs) := state
-  let (next,a) ← allocate j vs r
+  let (next,a) ← allocate short j vs r
   return (next,⟨a,r.owner,r.offset,r.key,r.addend,conditional r.code⟩ :: vs)
 
 def distant (j : Job) (r : Fixup) : Bool :=
@@ -85,17 +88,35 @@ def distant (j : Job) (r : Fixup) : Bool :=
 
 /-- Once a branch gets a veneer, remove the site from the worklist.
 Recheck all remaining sites at the new placement after each batch. -/
-def settle (rs : List Fixup) (j : Job) (vs : List Veneer) : ResultOf (Job × List Veneer) := do
+def settle (short rs : List Fixup) (j : Job) (vs : List Veneer) : ResultOf (Job × List Veneer) := do
   let work := rs.partition (distant j)
   if _done : work.1.isEmpty then return (j,vs)
-  let (next,more) ← work.1.foldlM reserve (j,vs)
-  settle work.2 next more
+  let (next,more) ← work.1.foldlM (reserve short) (j,vs)
+  settle short work.2 next more
 termination_by rs.length
 decreasing_by
   simp only [work,List.partition_eq_filter_filter] at _done ⊢
   obtain ⟨r,h⟩ := List.exists_mem_of_ne_nil _ (mt List.isEmpty_iff.mpr _done)
   obtain ⟨member,far⟩ := List.mem_filter.mp h
   exact List.length_filter_lt_length_iff_exists.mpr ⟨r,member,by simp [far]⟩
+
+def displaced (j : Job) (vs : List Veneer) (r : Fixup) : Bool :=
+  (stub vs r).any fun v =>
+    v.jump && !inRange (r.destination j - ↑((atId (layout j) r.owner).address + v.offset))
+
+/-- A B at an island can itself move out of range when another
+contribution grows. Restart from unmodified inputs, allowing only
+the remaining destinations to use B. A shared body is promoted once
+for all its users. The IP0 restriction still applies at allocation. -/
+def extend (rs : List Fixup) (j : Job) (short : List Fixup) : ResultOf (Job × List Veneer) := do
+  let (placed,vs) ← settle short rs j []
+  let far := rs.filter (displaced placed vs)
+  if far.isEmpty then return (placed,vs)
+  let rest := short.filter fun r => !far.any (sameTarget r)
+  if _less : rest.length < short.length then return ← extend rs j rest
+  throw "unstable AArch64 island placement"
+termination_by short.length
+decreasing_by exact _less
 
 def veneerWords (r : Fixup) (off : Nat) : List Site :=
   [Arch.word r.owner off 0x58000050, Arch.word r.owner (off+4) 0xd61f0200,

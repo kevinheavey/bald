@@ -72,7 +72,7 @@ symbol-plus-addend address, including page carries. -/
 theorem pair_image {initial rs j b} (linked : attempt initial rs = .ok j)
     (file : (image backend j).encode = some b) :
     ∃ k rows placed vs, direct initial rs allPairs = .ok (k,rows) ∧
-      settle rows k [] = .ok (placed,vs) ∧ layout j = layout placed ∧
+      extend rows k rows = .ok (placed,vs) ∧ layout j = layout placed ∧
       ∀ r ∈ rows, r.code = 275 → ∀ hi inst,
         compact placed rows (layout placed) allPairs r = some (hi,inst) →
         let w := number b (hi.file j + 4) 4

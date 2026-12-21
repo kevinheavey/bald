@@ -76,7 +76,7 @@ run_cmd do
       ``RiscV.needed_exact, ``RiscV.settled, ``RiscV.call_read, ``RiscV.call_image,
       ``RiscV.branch_read, ``RiscV.cj_read, ``RiscV.cb_read, ``RiscV.store_read,
       ``AArch64.address_read, ``AArch64.address_image, ``AArch64.Relax.address_image,
-      ``AArch64.reused, ``AArch64.covered, ``AArch64.guard_read,
+      ``AArch64.reused, ``AArch64.covered, ``AArch64.extended, ``AArch64.guard_read,
       ``AArch64.gotLoad_read, ``AArch64.gotLoad_image, ``AArch64.gotRelative_read,
       ``AArch64.conditional_image, ``AArch64.Relax.conditional_image,
       ``AArch64.Relax.branch_image, ``AArch64.Relax.compact_read, ``AArch64.Relax.pair_image,

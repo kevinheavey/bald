@@ -143,7 +143,7 @@ def backend : Backend where
     -- AAELF64 specifies the next instruction for an unresolved weak
     -- CALL26. There is no corresponding fallthrough rule for a jump.
     checkBranches j rs
-    let (placed,vs) ← settle rs j []
+    let (placed,vs) ← extend rs j rs
     materialize placed rs (fun r => encode placed vs r) (!vs.isEmpty)
 
 end LinkReference.AArch64
