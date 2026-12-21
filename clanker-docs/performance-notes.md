@@ -1565,6 +1565,73 @@ from 457 to 377 ms with essentially unchanged total CPU time. The 144
 synthetic comparisons and six corrupt kernel-object cases also matched
 with compression requested and retained relocations disabled.
 
+### Single-frame ELF zstd inputs (Ryzen 9 7950X3D, 2026-12-21)
+
+The GNU objcopy kernel input has 225 MiB of `.debug_info` and 117 MiB
+of `.debug_str` after decompression. The string table expands 10.3×.
+Moving just the lower-ratio streams into layout serialized them behind
+the string table. In four pairs that was 14% slower without retained
+relocations. Changing just the decoder left expansion around 270 ms,
+still waiting for the information stream.
+
+With native zstd, overlap large streams up to 16× for at most 128 MiB
+of output and up to 8× above that, under the same scheduling conditions
+as zlib. A possible sequence of Bald frames stays in the parallel frame
+decoder. Above 8× the native decoder grows the output incrementally
+starting at 128 KiB, with an 8 MiB window limit. It must consume the
+whole input, finish on a frame boundary and produce precisely the ELF
+size. Other shapes and any error use the original decoder. The larger
+scheduling range does not extend the allocation based only on the header.
+
+In two direct pairs against just overlapping both streams, incremental
+native decoding reduced foreground time by another 12% with zlib output
+and 15% with raw output.
+
+Against `1f534e1bb0` on warm ext4 with fresh output. Four balanced
+pairs with automatic workers and the cache disabled, two for private
+empty caches, explicit worker counts and controls. Timed outputs and
+content IDs matched byte for byte.
+
+| GNU objcopy zstd input | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| kernel, zlib output | 842 → 691 | −17.9% | −15.6% |
+| kernel, raw output | 714 → 589 | −17.3% | −14.8% |
+| kernel, zlib without retained relocations | 685 → 595 | −12.6% | −11.8% |
+| kernel, zlib and private empty cache | 830 → 690 | −16.9% | −16.4% |
+| kernel, zlib and four workers | 1211 → 1140 | −5.9% | −5.8% |
+| kernel, zlib and two workers | 1983 → 1991 | +0.4% | +0.4% |
+
+Of eleven comparisons only raw kernel output cleared the 5% Holm test
+for a gain above 1% on both clocks. The original zlib input, a Bald
+multi-frame zstd input and a partial link moved by less than 3% on the
+parent clock. Two separate no-fork diagnostic pairs for the first row
+put expansion at 264 → 9 ms and layout including the wait at 214 → 313 ms.
+Total CPU time rose 1.1% with zlib output and fell 1.7% with raw output.
+
+Mean peak RSS fell from 2713 to 2472 MiB for zlib output and from 2469
+to 2456 MiB for raw output in two additional no-fork pairs.
+
+The 702 GNU objcopy zstd inputs from Mold also benefited in expansion.
+A separate follow-up used four balanced pairs per driver with caching
+off and two with private empty caches.
+
+| Mold with zstd inputs | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| GNU | 334 → 295 | −11.9% | −11.2% |
+| LLD | 321 → 278 | −13.5% | −12.8% |
+| GNU, private empty cache | 339 → 300 | −11.5% | −10.8% |
+| LLD, private empty cache | 321 → 282 | −12.2% | −11.6% |
+
+All four cleared the same Holm test on the parent clock and all except
+GNU with a private empty cache on completion. Two diagnostic pairs
+put expansion at 153 → 109 ms in GNU mode and 156 → 111 ms in LLD
+mode, with 14% less total CPU time in both.
+
+Cross-checks included 576 comparisons of single and multi-frame
+inputs and high ratios, covering six architectures, both drivers,
+malformed streams and ordering of errors. Six damaged kernel inputs
+also kept the same diagnostics.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
