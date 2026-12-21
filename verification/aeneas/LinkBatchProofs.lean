@@ -5,6 +5,7 @@ import LinkKeyRange
 import LinkKeyBases
 import LinkKeyMapped
 import LinkKeyRegions
+import LinkBatchShards
 import LinkStorageBlock
 import Lean
 
@@ -38,6 +39,8 @@ run_cmd do
       ``LinkReference.Keys.Extra.scan_ok, ``LinkReference.Keys.Extra.mapped,
       ``LinkReference.Keys.distinct, ``LinkReference.Keys.Shard.injective, ``LinkReference.Keys.Shard.native,
       ``LinkReference.Keys.prepare_ok, ``LinkReference.Keys.joined, ``LinkReference.Keys.allocate,
+      ``LinkReference.Keys.Allocated.number, ``LinkReference.Keys.Allocated.identity,
+      ``file_numbers, ``Agrees.numbered, ``link_numbered,
       ``ComdatMask.mark_members, ``LinkReference.Comdat.marked, ``LinkReference.Comdat.advance,
       ``LinkReference.Comdat.success, ``LinkReference.Comdat.failure, ``LinkReference.Comdat.valid,
       ``LinkReference.Comdat.added, ``LinkReference.Comdat.collected, ``LinkReference.Comdat.surviving_ok,

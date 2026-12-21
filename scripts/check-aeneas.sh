@@ -572,7 +572,7 @@ target_check() (
         KeyBitmap LinkKeyByte LinkKeyWord LinkKeyCount LinkKeyNumbering LinkKeyTable LinkKeyRange
         KeyPrefix LinkKeyPrefix LinkKeyBases
         LinkKeyExtra LinkKeyIntern LinkKeyOrder LinkKeyMapped
-        LinkKeyDistinct LinkKeyShard LinkKeyPrepare LinkKeyJoin LinkKeyRegions
+        LinkKeyDistinct LinkKeyShard LinkKeyPrepare LinkKeyJoin LinkKeyRegions LinkKeyIdentity
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
@@ -583,10 +583,10 @@ target_check() (
         LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
         LinkSelectionUpdate LinkSelectionReplay
         CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
-        LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchNumbering LinkBatchNative
+        LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchNumbering LinkBatchNative LinkBatchPartition
         LinkBatchSizes LinkBatchStep
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
-        LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchProofs)
+        LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then

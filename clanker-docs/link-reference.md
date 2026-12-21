@@ -1457,6 +1457,17 @@ placements from the entry and relocation graph alone.
    the same local number only for the same key or unkeyed pair.
    The input still has to fit the native counts and host slices.
 
+   [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
+   shares this allocation across every initialized contribution in a
+   fresh link. An input supplies the shard and key or unkeyed pair of
+   each nonlocal slot in file order. Repeated labels in a file must
+   have identical symbol queries. The [identity proof](../verification/aeneas/LinkKeyIdentity.lean)
+   and the [file proof](../verification/aeneas/LinkBatchPartition.lean)
+   then derive the ID bounds and equal-query condition for both writers.
+   The same result applies to audited images and sharded COMDAT selection
+   through `Agrees.numbered`. Routing names to the right shards and
+   relating their labels to the input symbol table are still assumptions.
+
    [The replay](../verification/aeneas/LinkSlotInput.lean) passes
    the two slices returned by the local loop into the global loop.
    The [local](../verification/aeneas/LocalValue/FunsExternal.lean) and
