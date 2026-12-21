@@ -2421,6 +2421,17 @@ enter the reconstruction proof.
    per-file representatives. The table records an unresolved target as
    `none`, with no requirement that unused rows resolve.
 
+   The [defining file table](../verification/aeneas/LinkDefiningRows.lean)
+   uses selected inputs in extraction order. Its compact file numbers
+   can differ from physical archive positions. A [file-backed winner](../verification/aeneas/LinkDefiningWinner.lean)
+   at a live site has a selected file, an absolute symbol index and an
+   entry whose size is the decoded ELF size. The [translated ID constructor](../verification/aeneas/LinkDefiningId.lean)
+   checks both conversions for every pair of 32-bit inputs. Its extracted
+   assertions fail on larger inputs. The table must fit the host and
+   have at most 2³² files. A [native test](../crates/bald-resolve-shards/tests/sparse_exclusions.rs)
+   checks an ordinary winner and a zero-valued absolute in two different
+   file orders, with a dormant candidate and a weaker definition.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)

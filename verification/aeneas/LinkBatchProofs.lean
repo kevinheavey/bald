@@ -28,6 +28,7 @@ import LinkReadyOriginal
 import LinkReadyImage
 import LinkReadyOrder
 import LinkReadyTable
+import LinkDefiningWinner
 import LinkStorageBlock
 import Lean
 
@@ -96,6 +97,11 @@ run_cmd do
       ``name_query, ``initial_fields, ``by_name, ``LinkReference.Batch.stable,
       ``StableTarget.physical, ``StableTarget.lld, ``NameParts.targets, ``NameParts.destination, ``NameParts.supplies,
       ``GatheredImage.targets, ``physical_targets, ``lld_targets, ``link_targets,
+      ``SourceId.InputSymbolId.impl.from_usize_unchecked, ``LinkReference.Defining.load_files,
+      ``LinkReference.Defining.selected_file, ``LinkReference.Defining.winner_file, ``LinkReference.Defining.source_id,
+      ``LinkReference.Defining.rejected, ``LinkReference.Defining.widen, ``LinkReference.Defining.identify,
+      ``LinkReference.Defining.loaded, ``LinkReference.Defining.located,
+      ``LinkReference.Defining.size_entry, ``LinkReference.Defining.Loaded.winner,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

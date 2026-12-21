@@ -420,6 +420,12 @@ occurrence_data() {
     cp "$src"/OccData/{TypesExternal,FunsExternal}.lean OccData/
 }
 
+source_ids() {
+    frontend --start-from crate::InputSymbolId::from_usize_unchecked --dest-file "$PWD/source_id.llbc" \
+        -- --locked -p bald-input-types --lib --no-default-features
+    extract source_id -impl-namespace -checks -namespace SourceId
+}
+
 key_numbers() {
     frontend --start-from crate::occurrence_key --start-from crate::shard_offsets \
         --start-from bald_resolve_shard_state::LOCAL_MASK --include bald_resolve_shard_state::LOCAL_MASK \
@@ -584,6 +590,7 @@ target_check() (
     common_selection
     comdat_mask
     key_numbers
+    source_ids
     occurrence_data
     local_assignment
     global_assignment
@@ -641,6 +648,7 @@ target_check() (
         LinkReadySource LinkReadyVisit LinkReadyVisits LinkReadyCover LinkReadyNames LinkReadyImage
         LinkReadyParts LinkReadyJoin LinkReadyGlobal LinkReadyOrder
         LinkReadyQuery LinkReadySeed LinkReadyTarget LinkReadyFields LinkReadyTable
+        SourceId LinkDefiningFiles LinkDefiningId LinkDefiningRows LinkDefiningWinner
         LinkBatchProofs)
     # Keep the staged proof sources and the checked module list in sync.
     # The translated crates and their adapters are already in place.
