@@ -440,17 +440,19 @@ and the unwinder executes the cleanup code.
 
 ### User-defined exception types
 
-For a class with no base or one public, non-virtual base at offset zero,
-the [Itanium ABI reader](../verification/LinkReferenceDynamicRtti.lean)
-checks its weak descriptor and mangled name groups. It accepts simple
-and namespace-qualified class names. All copies must agree about the
-parent. The first complete copy wins, including when the throwing file
-itself has no handlers. Every base chain must terminate.
+The [Itanium ABI reader](../verification/LinkReferenceDynamicRtti.lean)
+checks weak class descriptors and their mangled name groups for simple
+and namespace-qualified class names. A class can have no base, a single
+public base at offset zero, or several public, non-virtual bases.
+All copies must agree on the ordered bases and their offsets. The first
+complete copy wins, including when the throwing file has no handlers.
+The reader checks every branch of the hierarchy and rejects cycles
+and repeated ancestors.
 
 The [physical check](../verification/LinkReferenceDynamicRttiImage.lean)
 requires one definition for each descriptor and name. A class vptr
 points 16 bytes into the runtime vtable at CXXABI_1.3. The local name,
-parent and handler pointers use RELATIVE relocations. With `-z relro`,
+base and handler pointers use RELATIVE relocations. With `-z relro`,
 the descriptors sit in the protected `.data.rel.ro` pages. The
 [proofs](../verification/LinkReferenceDynamicRttiProofs.lean) cover
 group selection, termination, and agreement between the base pointer
@@ -461,8 +463,37 @@ The [replay](../verification/link_libc_rtti.py) mixes GCC and Clang
 across three levels of inheritance and tests an unrelated scalar catch.
 It follows the output relocations and corrupts input and output fields,
 including a base cycle and a conflicting definition in a discarded
-group. Multiple inheritance, virtual bases, template names and user
-classes whose RTTI is supplied by another DSO are outside this profile.
+group.
+
+### Multiple inheritance
+
+A `__vmi_class_type_info` descriptor has a zero flags word, a direct
+base count and one pair per base in this profile. Each pair contains a
+descriptor pointer followed by the byte offset shifted left eight bits
+and the public flag. Offsets must start at zero, fit the nonnegative
+signed field and be nondecreasing. The linker checks the descriptor and
+name sizes in the physical symbol table, the selected vtable, each base
+pointer and the words that must remain unchanged during relocation.
+
+[The path proof](../verification/LinkReferenceDynamicRttiPath.lean)
+reads the installed pointers and offset fields at any load bias and
+after any valid relocation order. For a path ending at the type named
+by a handler, the pointers lead to that handler's type descriptor and
+the adjustment equals the sum of the offsets along the path. The
+personality routine chooses the path. Virtual and repeated bases,
+nonpublic edges, template names and user classes whose RTTI comes
+from another DSO remain outside this profile.
+
+[The multiple-inheritance test](../verification/link_libc_vmi.py)
+mixes GCC and Clang across translation units and compares Lean with
+GNU ld and Bald. A catch through two bases adjusts by 8 + 8 bytes.
+A catch through the third direct base of another type adjusts by 12.
+The observed return values also count the destructor's TLS write.
+The same cases run with packed relative relocations.
+
+```sh
+python3 verification/link_libc_vmi.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
+```
 
 ## Rust panics in a PIE
 

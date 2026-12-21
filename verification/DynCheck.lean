@@ -163,6 +163,7 @@ import LinkReferenceDynamicExceptionObjectProofs
 import LinkReferenceDynamicCodeGroupProofs
 import LinkReferenceDynamicLeaProofs
 import LinkReferenceDynamicRttiProofs
+import LinkReferenceDynamicRttiPath
 import LinkReferenceDynamicActionProofs
 import LinkReferenceDynamicTlsStartupProofs
 import LinkReferenceDynamicTlsRuntimeProofs
@@ -288,7 +289,8 @@ run_cmd do
     ``LinkReference.Dynamic.Rtti.first, ``LinkReference.Dynamic.Rtti.unique,
     ``LinkReference.Dynamic.Rtti.finite, ``LinkReference.Dynamic.Rtti.accepted,
     ``LinkReference.Dynamic.Libc.classDescriptor, ``LinkReference.Dynamic.Libc.classHandler,
-    ``LinkReference.Dynamic.Libc.baseHandler,
+    ``LinkReference.Dynamic.Libc.baseHandler, ``LinkReference.Dynamic.Libc.adjustment,
+    ``LinkReference.Dynamic.Libc.basePath, ``LinkReference.Dynamic.Libc.handlerPath,
     ``LinkReference.Dynamic.Libc.typeAgreement, ``LinkReference.Dynamic.Libc.importedAddress,
     ``LinkReference.Dynamic.FrameIndex.lookup,
     ``LinkReference.Dynamic.Compare.Unwind.Scan.unchanged,
