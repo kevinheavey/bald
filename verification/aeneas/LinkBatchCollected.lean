@@ -20,7 +20,7 @@ def scanOccurrences (d : NameData) (n : Std.Usize) (r : Request) (j : Job) :
 
 variable {d : NameData} {n : Std.Usize} {r : Request} {j : Job}
 
-private theorem one_per_row (xs : List InputRow) (size : ∀ x ∈ xs, x.index < 2^32)
+theorem one_per_row (xs : List InputRow) (size : ∀ x ∈ xs, x.index < 2^32)
     (fresh : ∀ x ∈ xs, d.Fresh n x) :
     xs.mapM d.readRow = ok (xs.map d.row) ∧
     Keys.gather n (xs.map d.row) = ok (xs.map fun x => d.route n x.spelling.bytes) := by

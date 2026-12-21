@@ -1956,6 +1956,22 @@ placements from the entry and relocation graph alone.
    interleaves all sixteen shards across two objects with an empty file
    between them and compares IDs with the physical symbol table order.
 
+   [Counting the rows](../verification/aeneas/LinkScatterCounts.lean)
+   starts with sixteen zero counters. The [scatter replay](../verification/aeneas/LinkScatterWalk.lean)
+   uses the returned offsets as cursors, advancing one cursor per row.
+   [Every write](../verification/aeneas/LinkScatterStore.lean) reaches
+   an unused in-bounds slot. All slots are initialized when the walk
+   ends, and each cursor reaches the start of the next range.
+   [Reading those ranges](../verification/aeneas/LinkScatterRanges.lean)
+   in file order gives exactly the original rows filtered by shard.
+   The [selected-file proof](../verification/aeneas/LinkBatchBuckets.lean)
+   derives the 32-bit suffix bound from the null entry or the absence
+   of a symbol table. [Each worker](../verification/aeneas/LinkBatchEncounter.lean)
+   then sees exactly the unkeyed comparisons used in the allocation
+   for both writers. This covers the ordinary path without symbol
+   wrapping. The count and scatter walks are replays over the rows,
+   with the Rust offset loop and name lookup translated directly.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
