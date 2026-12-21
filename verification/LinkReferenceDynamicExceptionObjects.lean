@@ -32,9 +32,13 @@ def hasTable (b : ByteArray) (f : FileInfo) : Except String Bool := do
     if isExceptionTable name then return true
   return false
 
-def contribution (lang : Language) (files : List ByteArray) (i : Nat) (b : ByteArray) :
+def contribution (runtime : Language) (files : List ByteArray) (i : Nat) (b : ByteArray) :
     Except String Contribution := do
   let f ← readInfoAs 8 1 b
+  -- The chosen library authorizes Rust imports. The actual DW.ref
+  -- and its relocation still have to match the selected personality.
+  let lang := if f.symbols.any (fun s => s.name == runtime.reference && s.sect != 0) then
+    runtime else Language.cxx
   let table ← hasTable b f
   if !table && !f.sections.any (·.kind == 17) then return ⟨← Batch.read files i b true,[],[],[],[]⟩
   if !table then inspectSections b f
@@ -85,8 +89,24 @@ def select (slots : List Slot) (classes : List Rtti.Node) (removed : List Nat)
     parts := ps, frames := CodeGroups.frames removed c.file.frames,
     discarded := lost.map (· % 65536)}
 
+/-- Place all plain records first and one nonempty group per
+personality in first-use order. Each size is the stream end before
+the terminator, and the next group's origin. -/
+def byLanguage (slots : List Slot) (records : List Record) :
+    List Language → Nat → List Frames.Record → Except String (List Input)
+  | [], _, _ => pure []
+  | lang::langs, off, plain => do
+    let [ref] := slots.filter (·.reference == lang.reference)
+      | throw "missing or duplicate personality pointer"
+    need (ref.target == lang.personality) "inconsistent personality reference"
+    let x := grouped lang [] [ref] plain (records.filter (·.language == lang)) off
+    return x :: (← byLanguage slots records langs x.size [])
+
+def groupInputs (slots : List Slot) (plain : List Frames.Record) (records : List Record) :=
+  byLanguage slots records (records.map Record.language).eraseDups 0 plain
+
 def collect (lang : Language) (objects : List ByteArray) :
-    Except String (List Batch.ObjectFile × Option Input × List Rtti.Node) := do
+    Except String (List Batch.ObjectFile × List Input × List Rtti.Node) := do
   let cs ← objects.indexed.mapM fun (i,b) => contribution lang objects i b
   let slots := cs.flatMap Contribution.slots
   let classes ← Rtti.validate (cs.flatMap Contribution.classes)
@@ -94,21 +114,25 @@ def collect (lang : Language) (objects : List ByteArray) :
   let all := cs.flatMap Contribution.records
   need (all.all (CodeGroups.connected groups)) "inconsistent COMDAT frame and exception table"
   let removed := LinkResolve.losers [] groups
-  if slots.isEmpty && classes.isEmpty && groups.isEmpty then return (cs.map Contribution.file,none,[])
+  if slots.isEmpty && classes.isEmpty && groups.isEmpty then return (cs.map Contribution.file,[],[])
   let files ← cs.indexed.mapM fun (i,c) => select slots classes removed i c
-  if slots.isEmpty then return (files,none,classes)
+  if slots.isEmpty then return (files,[],classes)
   need (decide (slots.map Slot.id).Nodup &&
     slots.all (fun s => (winner slots s).target == s.target)) "inconsistent exception references"
   let plain := files.flatMap Batch.ObjectFile.frames
   let records := (CodeGroups.exceptional removed all).map (bindTypes slots)
-  return (files,some (grouped lang [] (chosen slots) plain records),classes)
+  return (files,← groupInputs (chosen slots) plain records,classes)
 
-/-- The absolute personality relocation leads the ordinary requests
-in both single and multi-object images, regardless of input order. -/
-def order (j : Job) (e : Input) : Except String Job := do
-  let (head,rest) := j.pointers.partition fun r =>
-    j.imports[r.sym-1]?.any (·.name == e.language.personality)
-  need (head.length == 1) "expected one personality reference"
-  return {j with pointers := head ++ rest}
+/-- The personality relocations precede ordinary requests in CIE order. -/
+def order (j : Job) (es : List Input) : Except String Job := do
+  let mut rest := j.pointers
+  let mut head := []
+  for e in es do
+    let (matchesLang,others) := rest.partition fun r =>
+      j.imports[r.sym-1]?.any (·.name == e.language.personality)
+    let [r] := matchesLang | throw "expected one personality reference"
+    head := r :: head
+    rest := others
+  return {j with pointers := head.reverse ++ rest}
 
 end LinkReference.Dynamic.Exceptions

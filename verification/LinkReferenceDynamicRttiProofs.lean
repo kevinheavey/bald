@@ -90,15 +90,15 @@ theorem classDescriptor (c : Certificate x b) (member : d ∈ x.classes)
   exact ⟨text,(rebaseApplied ptr ok bias pm).2,i,s,v,raw,ver,by simpa using row,sym,addr⟩
 
 theorem classHandler (c : Certificate x b) {e : Exceptions.Expected}
-    (has : x.exceptions = some e) {r : Exceptions.Placed} (member : r ∈ e.records)
+    (has : e ∈ x.exceptions) {r : Exceptions.Placed} (member : r ∈ e.records)
     {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (user : Cxx.imported t.name = false)
     (bias : Nat) {scope} (ok : applies scope c.obj.mem c.obj.rs)
     {schedule} (pm : List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower)) :
     rip (bias+r.typeField t) (number b (r.typeField t) 4) = bias+t.slot ∧
     ∃ base ∈ x.classes, base.name = t.name ∧
       peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) t.slot = (bias+base.address) % 2^64 := by
-  obtain ⟨_,_,_,_,rows⟩ := c.exceptions e (by simp [has])
-  obtain ⟨_,_,_,_,_,types⟩ := rows r member
+  obtain ⟨_,_,_,_,rows⟩ := c.exceptions e has
+  obtain ⟨_,_,_,_,_,types,_⟩ := rows r member
   obtain ⟨_,_,fit,field,_,installed⟩ := types t typed
   simp only [user,Bool.false_eq_true,ite_false] at installed
   obtain ⟨base,live,name,ptr⟩ := installed
@@ -108,7 +108,7 @@ theorem classHandler (c : Certificate x b) {e : Exceptions.Expected}
 /-- A derived descriptor and an independently emitted catch through
 its base agree on the very same object after arbitrary relocation. -/
 theorem baseHandler (c : Certificate x b) {e : Exceptions.Expected}
-    (has : x.exceptions = some e) {r : Exceptions.Placed} (member : r ∈ e.records)
+    (has : e ∈ x.exceptions) {r : Exceptions.Placed} (member : r ∈ e.records)
     {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (user : Cxx.imported t.name = false)
     (derived : d ∈ x.classes) (edge : d.parent = some t.name)
     (bias : Nat) {scope} (ok : applies scope c.obj.mem c.obj.rs)

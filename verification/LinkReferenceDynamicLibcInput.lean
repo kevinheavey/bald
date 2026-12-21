@@ -203,7 +203,7 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
      now, runpath, output}
   let placement := fun m => groups.flatMap (Group.bases m)
   let j ← match exceptions with
-    | some x => Exceptions.attach fixups.layout x j placement
+    | some x => Exceptions.attach fixups.layout [x] j placement
     | none => FrameIndex.attach plan j frames placement
   return ⟨j,groups,entry,internal,resolve,exceptions,fixups⟩
 

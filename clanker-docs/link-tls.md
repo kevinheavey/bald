@@ -383,7 +383,9 @@ C++ objects use the same multi-object packing as C and can include
 ordinary BSS and global constructors. Rust objects use the same placement,
 including TLS from separate crates. They support hidden function
 definitions, indirect calls, function loads
-and local pointers in `.data.rel.ro.*`.
+and local pointers in `.data.rel.ro.*`. A
+[mixed Rust and C++ program](link-unwind.md#unwinding-between-rust-and-c)
+can run both languages' cleanups while unwinding on each pthread.
 Use `-rpath DIRS` before `-pie` to supply a RUNPATH for these programs.
 
 [The checker](../verification/LinkReferenceDynamicLibc.lean) decodes

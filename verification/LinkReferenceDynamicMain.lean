@@ -204,7 +204,7 @@ def main (args : List String) : IO Unit := do
       else Libc.prepareMany loader obj more now rust runpath others extra output)
     IO.ofExcept (Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n))
     if !x.job.copies.isEmpty then
-      unless x.tls.isEmpty && x.exceptions.isNone && x.rust.isNone && x.classes.isEmpty do
+      unless x.tls.isEmpty && x.exceptions.isEmpty && x.rust.isNone && x.classes.isEmpty do
         throw (IO.userError "expected ordinary C startup with COPY relocations")
       return ← withCopies prior mode path x.job (some x.main)
     match mode with

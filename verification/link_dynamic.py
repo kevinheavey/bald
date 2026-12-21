@@ -24,7 +24,7 @@ def sections(image):
     return result
 
 
-def frame_index(data, ordinary):
+def frame_groups(data, ordinary, personalities):
     sec = sections(data)
     off, size = sec[".eh_frame"]
     header, length = sec[".eh_frame_hdr"]
@@ -46,8 +46,12 @@ def frame_index(data, ordinary):
             struct.iter_unpack("<ii", data[header+12:header+length])]
     require(keys == sorted(records), "unsorted or incomplete unwind index")
     names = [data[p+9:p+14].split(b"\0", 1)[0] for p in cies]
-    require(names == ([b"zR", b"zPLR"] if ordinary else [b"zPLR"]), names)
-    return cies[-1]-off
+    require(names == ([b"zR"] if ordinary else []) + [b"zPLR"]*personalities, names)
+    return [p-off for p in cies[-personalities:]]
+
+
+def frame_index(data, ordinary):
+    return frame_groups(data, ordinary, 1)[0]
 
 
 def damaged(ref, path, args, label, delta, reason, mode="--check"):
