@@ -133,8 +133,12 @@ initialized inputs and data commands. Sort keys include SORT, SORT_BY_NAME,
 SORT_BY_ALIGNMENT, SORT_BY_INIT_PRIORITY, REVERSE and SORT_NONE. Names use letters, digits,
 dots, underscores and dollar signs. Evaluation uses the current
 environment in source order. `ORIGIN` and `LENGTH` query the declared
-banks. The standalone planner uses zero header size and equal load and
-virtual addresses. The planner uses [Merge.inputs](../verification/DynMergeImage.lean)
+banks. `AT(expr)` and `AT>name` set a separate load address for
+`LOADADDR`. [Named load cursors](../verification/DynScriptLoad.lean)
+use the current ROM cursor in GNU mode. LLD mode also accounts for
+alignment and charges the bank for NOBITS. Both check the initialized
+ranges for overlap. The standalone planner uses zero header size.
+The planner uses [Merge.inputs](../verification/DynMergeImage.lean)
 for nonempty allocated PROGBITS and NOBITS inputs with neither SHF_MERGE
 nor SHF_EXCLUDE. It copies raw input bytes, assumes ordinary zero padding,
 and limits each in-body location-counter gap to 1 MiB.
@@ -146,8 +150,9 @@ does not advance the placement cursor. The standalone interpreter
 still checks the body expressions and records the section size.
 
 Further work for the standalone interpreter includes PROVIDE, INCLUDE,
-INSERT, forward references, special orphan policies, separate load regions,
-overlays and declared program headers.
+INSERT, forward references, special orphan policies, overlays and declared
+program headers. The [reference linker](link-reference.md#script-placement)
+also checks the load address against the emitted program table.
 The image predicate here covers section data and script-assigned symbols.
 Relocation, relaxation, generated sections, segment permissions, file
 offset policy, and exclusion of extra ELF symbols need their own checks.

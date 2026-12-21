@@ -106,6 +106,25 @@ structure Group where
   clean : ∀ n ∈ rename, 0 ∉ n := by simp
   requested : Option Nat := none
   padding : List Nat := []
+  load : Option Nat := none
+
+/-- The translation within a PT_LOAD is constant, including for a
+ROM image below the virtual address of its writable data. -/
+def Group.delta (g : Group) : Int :=
+  match g.requested with
+  | none => 0
+  | some v => (g.load.getD v : Int) - v
+
+def Group.loadAt (g : Group) (a : Nat) :=
+  if g.requested.isSome then g.load.getD a else a
+
+theorem Group.translated {g : Group} {a : Nat} (atAddr : ∀ x ∈ g.requested, a = x) :
+    (g.loadAt a : Int) - a = g.delta := by
+  cases h : g.requested with
+  | none => simp [loadAt,delta,h]
+  | some v =>
+    have eq := atAddr v h
+    simp [loadAt,delta,h,eq]
 
 def Group.parts (g : Group) := g.first :: g.rest
 def Group.name (g : Group) := g.rename.getD g.first.name

@@ -81,9 +81,13 @@ _start:
 }}
 """ if banked else ""
                 rom, ram = (" >ROM", " >RAM") if banked else ("", "")
+                if banked and i % 2:
+                    ram += " AT>ROM"
                 address = "ORIGIN(ROM)" if banked else hex(base)
                 data_at = "ORIGIN(RAM)" if banked else "."
                 value = "LENGTH(RAM)" if banked else "0x1030407090"
+                if banked and i % 2:
+                    value = "LOADADDR(.data)"
                 (work / script).write_text(f"""/* Generated test input */
 {memory}SECTIONS {{
   .text {address} + {bump} * 4096 : {{

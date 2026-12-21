@@ -39,7 +39,7 @@ def index (os : List OutputSection) :=
 
 def program (s : OutputSection) : Program :=
   let n := s.placed.stop-s.placed.addr
-  Program.linear ⟨0x6474e550,s.file,s.placed.addr,n,n⟩ 4 4
+  ⟨⟨0x6474e550,s.file,s.placed.addr,n,n⟩,4,4,s.placed.group.load.getD s.placed.addr⟩
 
 structure Data where
   blocks : List Block := []

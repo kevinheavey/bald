@@ -61,14 +61,15 @@ theorem entire_body (as bs : List Script.Action) (xs : List Merge.Input) :
 assertion. A successful zero-size body reserves no hidden padding. -/
 theorem empty_body {ctx : Globals} {e f : Script.Env} {c : Script.Command} {es : List Event}
     (absent : inputs es = []) (active : es ≠ []) (ok : empty ctx e c es = some f) :
-    ∃ a, Script.position e c 1 = some a ∧ f.dot = a ∧
-      f.sections = (c.name,⟨a,a,0,1⟩)::e.sections ∧
+    ∃ a target, Script.position e c 1 = some a ∧ Script.Load.start e c a 1 ctx.surveying = some target ∧
+      f.dot = a ∧ f.sections = (c.name,⟨a,target.lma,0,1⟩)::e.sections ∧
       interpret ctx {e with
         dot := a,body := some c.name,sections := f.sections,
         symbols := (emptyName c.name,a,none)::e.symbols} es = some ([],a,f.symbols) := by
   have test : es.isEmpty = false := by simpa using active
   simp only [empty,test,Bool.and_false,Bool.false_eq_true,ite_false] at ok
   obtain ⟨a,pos,ok⟩ := Script.bind_ok.mp ok
+  obtain ⟨target,load,ok⟩ := Script.bind_ok.mp ok
   obtain ⟨_,fit,ok⟩ := Script.bind_ok.mp ok
   obtain ⟨ds,body,ok⟩ := Script.bind_ok.mp ok
   obtain ⟨_,zero,ok⟩ := Script.bind_ok.mp ok
@@ -77,7 +78,7 @@ theorem empty_body {ctx : Globals} {e f : Script.Env} {c : Script.Command} {es :
   have result := scheduled (Nat.le_refl a)
     (Nat.lt_trans bound (by decide : 2^47 < Place.bound)) body
   rw [absent,eq_of_beq (Script.guard_ok zero)] at result
-  exact ⟨a,pos,rfl,rfl,result⟩
+  exact ⟨a,target,pos,load,rfl,rfl,result⟩
 
 /-- Replay the commands without any padding list as input. Each emitted
 row uses the address from the preceding environment and the piece
@@ -91,20 +92,24 @@ inductive Execution (ctx : Globals) : Script.Env → List Part → List Script.C
       (selected : select ps c.body = some s) (absent : inputs s.events = [])
       (executed : empty ctx e c s.events = some f)
       (rest : Execution ctx f s.left.parts cs gs syms) : Execution ctx e ps.parts (c::cs) gs syms
-  | output {e cs gs current syms banks} {ps : Pool} {c : Script.Command} {s : Selection ps.parts} {g : Group} {a : Nat}
+  | output {e cs gs current syms banks mem loads} {target : Script.Load.Target} {ps : Pool} {c : Script.Command} {s : Selection ps.parts} {g : Group} {a : Nat}
       (out : c.assignment = none) (selected : select ps c.body = some s)
       (parts : inputs s.events = g.parts) (name : g.name = c.name.toList.map Char.toNat)
       (storage : c.nobits → ∀ p ∈ g.parts, p.zeroFill)
       (addr : Script.position e (attributes c g) g.align = some a) (request : g.requested = some a)
+      (source : Script.Load.start e (attributes c g) a g.align ctx.surveying = some target)
+      (physical : g.load = target.request)
       (body : interpret ctx {e with
           dot := a, body := some c.name
-          sections := (c.name,⟨a,a,0,g.align⟩)::e.sections} s.events =
+          sections := (c.name,⟨a,target.lma,0,g.align⟩)::e.sections} s.events =
         some (place a g.parts g.padding,finish a g.parts g.padding,current))
-      (used : Script.spend e (attributes c g) a (finish a g.parts g.padding) = some banks)
+      (used : Script.spend e (attributes c g) a (finish a g.parts g.padding) = some mem)
+      (charged : Script.Load.charge target (finish a g.parts g.padding-a) (g.zero && !e.lld) mem = some banks)
+      (stored : Script.Load.store e.loads target (finish a g.parts g.padding-a) g.zero ctx.surveying = some loads)
       (rest : let stop := finish a g.parts g.padding
               Execution ctx {e with
-                dot := stop, banks, symbols := current
-                sections := (c.name,⟨a,a,stop-a,g.align⟩)::e.sections} s.left.parts cs gs syms) :
+                dot := stop, banks, loads, symbols := current
+                sections := (c.name,⟨a,target.lma,stop-a,g.align⟩)::e.sections} s.left.parts cs gs syms) :
       Execution ctx e ps.parts (c::cs) (g::gs) syms
 
 private theorem plannedFrom {ctx : Globals} {ps : Pool} {cmds : List Script.Command}
@@ -152,14 +157,17 @@ private theorem plannedFrom {ctx : Globals} {ps : Pool} {cmds : List Script.Comm
         obtain ⟨_,storage,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨addr,position,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨_,valid,ok⟩ := Script.bind_ok.mp ok
+        obtain ⟨target,load,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨ds,moves,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
-        obtain ⟨banks,used,ok⟩ := Script.bind_ok.mp ok
+        obtain ⟨mem,used,ok⟩ := Script.bind_ok.mp ok
+        obtain ⟨banks,charged,ok⟩ := Script.bind_ok.mp ok
+        obtain ⟨loads,stored,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨rest,pass,ok⟩ := Script.bind_ok.mp ok
         cases ok
         obtain ⟨seq,fixed,steps⟩ := ih pass
         refine ⟨by simp only [List.flatMap_cons,List.map_append,seq,picked]; rfl,
-          List.forall_mem_cons.mpr ⟨rfl,fixed⟩,.output absent run picked rfl ?_ position rfl ?_ used steps⟩
+          List.forall_mem_cons.mpr ⟨rfl,fixed⟩,.output absent run picked rfl ?_ position rfl load rfl ?_ used charged stored steps⟩
         · intro required q m
           rw [← (Group.attributes m).2.1]
           simpa [required,Group.zero] using Script.guard_ok storage

@@ -22,6 +22,9 @@ structure Program where
 /-- A non-scripted row has equal virtual and physical addresses. -/
 @[simp] def Program.linear (s : Segment) (flags align : Nat) : Program := ⟨s,flags,align,s.vaddr⟩
 
+@[simp] def Packing.Region.program (r : Packing.Region) : Program :=
+  ⟨r.load,r.perm,page,r.physical⟩
+
 /-- Both views describe the same aligned bytes in the read-only header LOAD. -/
 def propertyPrograms (data : List Nat) (off : Nat) : List Program :=
   if data.isEmpty then [] else
@@ -30,7 +33,7 @@ def propertyPrograms (data : List Nat) (off : Nat) : List Program :=
 
 @[inline] def programs (j : Job) : List Program :=
   [Program.linear ⟨1,0,origin,beginAt j,beginAt j⟩ 4 page] ++
-  (regions j).map (fun r => Program.linear r.load r.perm page) ++
+  (regions j).map (fun r => r.program) ++
   [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes (noteStart j)
 
 theorem program_count (j : Job) : (programs j).length = phCount j := by

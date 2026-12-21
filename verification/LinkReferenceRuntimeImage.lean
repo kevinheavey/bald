@@ -78,7 +78,7 @@ def place (j : Job) (files : List ByteArray) : ResultOf Image := do
   let t := { rows with allocated := rows.allocated ++ extra.sections ++ propertySections j.propertyBytes off }
   let count := t.allocated.length+4
   let ph : List Program := [Program.linear ⟨1,0,origin,body,body⟩ 4 page] ++
-    h.toList.flatMap Tls.programs ++ normal.map (fun s => Program.linear s.load s.perm page) ++
+    h.toList.flatMap Tls.programs ++ normal.map (fun s => s.program) ++
     extra.programs ++ [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes off
   let hdr := elfHeader t.osabi (target l j.start) ph.length t.shoff count
   let cells := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d

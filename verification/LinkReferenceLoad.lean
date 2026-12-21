@@ -61,7 +61,7 @@ theorem programTable (cert : Executable j b machine flags) : loads b = programs 
 
 theorem image_load (cert : Executable j b machine flags) (s : Slot) (mem : s ∈ slots j) :
     let r := s.output.region
-    (Program.linear r.load r.perm page : Program) ∈ loads b ∧
+    (r.program : Program) ∈ loads b ∧
     atId (layout j) s.part.block.id = s.base ∧
     r.perm = partPermissions s.part ∧ r.addr ≤ s.base.address ∧
     (if s.part.zeroFill then

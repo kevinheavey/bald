@@ -13,6 +13,7 @@ from link_reference_memory import check_memory
 from link_reference_common_rules import check_common_rules
 from link_reference_discard import check_discard
 from link_reference_insert import check_insert
+from link_reference_load_addresses import check_load_addresses
 from link_reference_sources import check_sources
 from link_reference_file_rules import check_file_rules
 from link_reference_patterns import check_patterns
@@ -749,6 +750,7 @@ def check(ref, bald):
     extra += check_empty(ref, linkers)
     extra += check_forward(ref, linkers)
     extra += check_memory(ref, linkers, gnu, loads)
+    extra += check_load_addresses(ref, linkers, gnu, loads)
     extra += check_reservations(ref, linkers, gnu, loads)
     extra += check_globals(ref, linkers)
     extra += check_data(ref, linkers, gnu)

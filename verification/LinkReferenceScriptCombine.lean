@@ -39,6 +39,7 @@ def outputNames : Nat → Script.Words → Option (List String)
     guard (!start.left.contains ";" && !start.left.contains "=")
     let body ← block start.right
     let (_,tail) := Region.suffixBank body.right
+    let (_,tail) := Script.loadSuffix tail
     let (_,tail) := Region.tags tail
     return Script.unquote n :: (← outputNames k tail)
 

@@ -41,9 +41,25 @@ def Matches (r : Option Stream.Regions) (l : Layout) (g : Packing.Group) :=
   (∀ p ∈ g.parts, p.block.unwind = true → Runtime.ScriptFrames.whole g = true) ∧
     ∀ a ∈ g.requested, ∀ x ∈ place a g.parts g.padding, address r l x.part = x.addr
 
+/-- TLS uses the physical address of its first output. The compact
+unwind index is a single output with its own program header. -/
+def auxiliary (j : Job) (r : Option Stream.Regions) (b : ByteArray)
+    (test : Part → Bool) : Option Nat := do
+  let src ← j.options.script
+  guard (src.contains "AT")
+  let p ← ScriptLayout.replay src (measured j r) (ScriptLayout.tableSize b)
+  let g ← p.groups.find? fun g => test g.first
+  g.load
+
+def tlsLoad (j : Job) (r : Option Stream.Regions) (b : ByteArray) :=
+  auxiliary j r b fun p => isTls p.flags
+
 def Correct (j : Job) (r : Option Stream.Regions) (l : Layout) (b : ByteArray) :=
   ∀ src ∈ j.options.script,
     let result := ScriptLayout.replay src (measured j r) (ScriptLayout.tableSize b)
+    PhysicalAt (measured j r) (loads b) (ScriptLayout.tableSize b) ∧
+    (∀ h ∈ loads b, h.segment.kind = 0x6474e550 →
+      h.physical = (auxiliary j r b ScriptLayout.frameIndex).getD h.segment.vaddr) ∧
     (j.parts.any (·.block.unwind)) = r.isSome ∧
       result.isSome = true ∧ ∀ p ∈ result, ∀ g ∈ p.groups, Matches r l g
 

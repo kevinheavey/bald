@@ -11,7 +11,7 @@ variable {j : Job} {b : ByteArray} {r : Region} {a : Nat}
 theorem segment_mem (image : Executable j b) (m : r ∈ regions j) :
     r.load ∈ segments b := by
   rw [segments,programTable image]
-  exact List.mem_map_of_mem (a := (Program.linear r.load r.perm page : Program))
+  exact List.mem_map_of_mem (a := (r.program : Program))
     (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem m))))
 
 /-- The whole tail is zero, even before the first NOBITS input and

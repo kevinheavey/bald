@@ -13,6 +13,7 @@ import LinkReferencePadding
 import LinkReferenceCoalescing
 import LinkReferenceScriptLoads
 import LinkReferenceScriptBanks
+import LinkReferencePhysicalProofs
 import LinkReferenceScriptPriority
 import LinkReferenceAArch64AddressProofs
 import LinkReferenceScriptSymbolProofs
@@ -238,6 +239,10 @@ run_cmd do
       ``Relr.Dynamic.Script.excluded_iff, ``Relr.Dynamic.Script.orphan_iff,
       ``Relr.Dynamic.Script.discarded_dead, ``LinkObjects.first_rule, ``LinkObjects.exclusions,
       ``LinkObjects.removed, ``LinkObjects.live_allowed, ``LinkObjects.orphan_error,
+      ``Relr.Dynamic.Script.Load.source, ``Relr.Dynamic.Script.Load.named,
+      ``Relr.Dynamic.Script.Load.charged, ``Relr.Dynamic.Script.Load.separation,
+      ``Packing.Region.translation, ``Packing.stored, ``Packing.encoded_physical,
+      ``Mapping.physical, ``Tls.Audit.physical,
       ``Packing.ScriptOrphans.remaining, ``Packing.ScriptOrphans.common,
       ``LinkScriptCommon.largest, ``LinkScriptCommon.from_file,
       ``ScriptOrigins.pick_exact, ``Sequence.once, ``Sequence.advance_exact, ``Sequence.advance_success, ``Sequence.occurrence, ``Sequence.lower_exact,

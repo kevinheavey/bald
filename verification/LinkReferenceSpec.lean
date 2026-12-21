@@ -1,5 +1,5 @@
 import LinkReferenceAgreement
-import LinkReferenceScriptAudit
+import LinkReferencePhysical
 
 /-! The loader-facing contract has no canonical literals for file offsets,
 load addresses or section order. A validated producer and the reference
@@ -122,7 +122,7 @@ def Header (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) : Prop :
   number b 52 2 = 64 ∧ number b 54 2 = 56 ∧
   64 ≤ number b 32 8 ∧ number b 32 8 + 56 * number b 56 2 ≤ b.size ∧
   0 < number b 56 2 ∧ 56 * number b 56 2 ≤ 65536 ∧
-  b.size ≤ limit
+  b.size ≤ limit ∧ Packing.PhysicalAt j (loads b) (Packing.ScriptLayout.tableSize b)
 
 instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Header j l b machine) := by
   unfold Header
@@ -193,7 +193,7 @@ private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
     obtain ⟨h,disk,sep⟩ := bounds
     refine ⟨?_,.inl disk⟩
     have endA := Nat.add_sub_of_le (Nat.le_trans a.extents.2.1 a.extents.2.2)
-    simp only [Program.linear,Packing.Region.load,SharedPage,endA]
+    simp only [Packing.Region.program,Packing.Region.load,SharedPage,endA]
     rcases sep with far | share
     · exact .inl far
     exact .inr ⟨share.1,h,congrArg (· - a.addr) share.2.1,
@@ -226,7 +226,7 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
     headRead (c := ⟨20,4,1⟩) ok (by simp [elfHeader]),entry ok,
     headRead (c := ⟨52,2,64⟩) ok (by simp [elfHeader]),
     headRead (c := ⟨54,2,56⟩) ok (by simp [elfHeader]),Nat.le_refl _,body,by unfold phCount; omega,scope.2.1.1,
-    by rw [ok.1.1]; exact scope.2.2.2.2.1⟩,
+    by rw [ok.1.1]; exact scope.2.2.2.2.1, Packing.encoded_physical ok scope.2.1.2.2⟩,
     positioned ok.2.placed (Packing.ScriptLayout.positions ok scope.2.1.2.2),?_,
     (order j).imp (fun h => Or.inl h),?_⟩
   · intro d mem

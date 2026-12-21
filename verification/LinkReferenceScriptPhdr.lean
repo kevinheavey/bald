@@ -45,9 +45,10 @@ def untag : Nat → Script.Words → Option (Script.Words × List Script.Words)
       return (t::rest,labels)
     let p ← Script.splitOn ts "}"
     let (bank,tail) := Region.suffixBank p.right
+    let (load,tail) := Script.loadSuffix tail
     let (tags,tail) := Region.tags tail
     let (rest,labels) ← untag k tail
-    let suffix := (bank.map fun n => [">",n]).getD []
+    let suffix := (bank.map fun n => [">",n]).getD [] ++ (load.map fun n => ["AT",">",n]).getD []
     return ("{" :: (p.left ++ ["}"] ++ suffix ++ rest),tags::labels)
 
 /-- Some RV64 producers append a target attributes header even for

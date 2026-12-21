@@ -37,6 +37,8 @@ structure Command where
   nobits : Bool := false
   orphan : Bool := false
   bank : Option String := none
+  load : Option Tree := none
+  loadBank : Option String := none
   banks : List Region.Memory := []
   deriving Repr
 

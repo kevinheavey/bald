@@ -48,7 +48,7 @@ Every alias has a host with the same merge flags and entry width. -/
 theorem matching_host (ready : Ready j xs) {a : Alias} (m : a ∈ xs) :
     ∃ s ∈ slots (physical j xs), s.part.block.id = a.host.block.id ∧
       a.part.flags = s.part.flags ∧ a.part.stride = s.part.stride := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,hosts⟩ := ready
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,hosts⟩ := ready
   obtain ⟨s,slot,id,ok,_⟩ := hosts a m
   simp only [compatible,related,Bool.and_eq_true,beq_iff_eq] at ok
   exact ⟨s,slot,id,ok.2,ok.1.2⟩
@@ -61,7 +61,7 @@ theorem programs_read (file : (image j xs).dir.Present b) :
 theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
     (valid : ValidAt (image j xs).source (image j xs).placement b) :
     Verified j xs (placement j xs) b := by
-  obtain ⟨faithful,housed,placed,static,ordered,space,positive,limit,small,_⟩ := ready
+  obtain ⟨faithful,housed,placed,static,ordered,space,positive,limit,small,addresses,_⟩ := ready
   have ph := programs_read file
   refine ⟨faithful,by rw [ph];exact housed,?_,valid⟩
   let c := physical j xs
@@ -85,7 +85,7 @@ theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
     head (x := ⟨18,2,62⟩) (by simp [elfHeader]),
     head (x := ⟨20,4,1⟩) (by simp [elfHeader]),
     head (x := ⟨24,8,target l j.start⟩) (by simp [elfHeader]),
-    headerSize,stride,Nat.le_refl _,space,positive,limit,small⟩,
+    headerSize,stride,Nat.le_refl _,space,positive,limit,small,addresses⟩,
     placed,static,ordered.imp (fun h => Or.inl h),?_⟩
   exact fun p m => housed p (List.mem_filter.mp m).1
 

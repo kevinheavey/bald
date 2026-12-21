@@ -11,10 +11,11 @@ open LinkObjects LinkPlan LinkResolve Relr.Dynamic Relr.Elf Relr.Mapping
 structure Span where
   output : Region.Output
   perm : Nat
+  requested : Option Nat
 
 def span (s : Spec) (g : Packing.Group) (addr file stop : Nat) : Span :=
-  ⟨{name := name g,tags := tags s g,pos := ⟨addr,file,addr⟩,
-    size := stop-addr,align := g.align,nobits := g.zero},g.perm⟩
+  ⟨{name := name g,tags := tags s g,pos := ⟨addr,file,g.load.getD addr⟩,
+    size := stop-addr,align := g.align,nobits := g.zero},g.perm,g.load⟩
 
 def packed (s : Spec) (j : Job) := (rows s j).map fun x =>
   span s x.placed.group x.placed.addr x.file x.placed.stop
@@ -32,6 +33,7 @@ def Covers (h : Region.Header) (x : Span) : Prop :=
   let o := x.output
   h.kind = 1 ∧ h.flags = x.perm ∧ h.p + h.mem ≤ 2^64 ∧ h.v ≤ o.pos.v ∧
     o.pos.v + o.size ≤ h.v + h.mem ∧
+    (∀ a ∈ x.requested, h.p + o.pos.v = a + h.v) ∧
     if o.nobits then h.v + h.bytes ≤ o.pos.v
     else o.pos.v + o.size ≤ h.v + h.bytes ∧ o.pos.f = h.f + (o.pos.v - h.v)
 
@@ -66,7 +68,7 @@ def Valid (s : Spec) (xs : List Span) : Prop :=
   Named s xs ∧
   ∀ slot ∈ slots s xs, let d := slot.2.1; let h := slot.2.2
     d.kind = h.kind ∧ d.flags = h.flags ∧
-    (d.kind = 1 → 0 < h.mem ∧ h.p = d.addr.getD h.v ∧
+    (d.kind = 1 → 0 < h.mem ∧ (∀ p ∈ d.addr, h.p = p) ∧
       (d.fileHdr → h.f = 0 ∧ size s.decls ≤ h.bytes))
 
 instance (s : Spec) (xs : List Span) : Decidable (Valid s xs) := by

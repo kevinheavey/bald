@@ -20,7 +20,7 @@ def row (s : OutputSection) : AllocSection :=
 
 def view (s : OutputSection) : Mir.Section :=
   let r := row s
-  ⟨r.flags,r.addr,r.addr,r.file,r.size,r.alignment,r.zeroFill,true⟩
+  ⟨r.flags,r.addr,s.placed.group.load.getD r.addr,r.file,r.size,r.alignment,r.zeroFill,true⟩
 
 def header (os : List OutputSection) : Option Mir.Header := do
   let h ← Mir.layout false (os.map view)
@@ -75,11 +75,11 @@ instance (j : Job) (p : Plan j.parts) : Decidable (Valid j p) := by
   infer_instance
 
 def tlsProgram (h : Mir.Header) : Program :=
-  Program.linear ⟨7,h.offset,h.vaddr,h.filesz,h.memsz⟩ 4 h.align
+  ⟨⟨7,h.offset,h.vaddr,h.filesz,h.memsz⟩,4,h.align,h.paddr⟩
 
 def programs (j : Job) (p : Plan j.parts) : List Program :=
   [Program.linear ⟨1,0,origin,body j p,body j p⟩ 4 page] ++
-  (regions j p).map (fun s => Program.linear s.load s.perm page) ++
+  (regions j p).map (fun s => s.program) ++
   (template j p).toList.map tlsProgram ++
   (ScriptFrames.index (outputs j p)).toList.map ScriptFrames.program ++ [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++
   propertyPrograms j.propertyBytes (size j p)

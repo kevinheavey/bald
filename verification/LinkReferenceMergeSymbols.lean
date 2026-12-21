@@ -22,7 +22,7 @@ theorem symbol_row (ready : Ready j xs) (file : (image j xs).dir.Present b)
   obtain ⟨i,pos⟩ := List.mem_iff_getElem?.mp m
   have cells : Present b t.cells := (Present.append file.2).2
   have space : t.shoff ≤ b.size := by rw [file.1]; exact Nat.le_add_right ..
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,names,_⟩ := ready
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,names,_⟩ := ready
   have read := OutputTables.symbol_row cells space pos (.inl (List.mem_map_of_mem tail)) (names s m)
   exact ⟨i,pos,read.1,read.2.2⟩
 
@@ -75,7 +75,7 @@ theorem alias_row (ready : Ready j xs) (file : (image j xs).dir.Present b)
   intro t
   let addr := (atId (placement j xs) a.part.block.id).address + sym.value
   have hosts : ∀ a ∈ xs, ∃ s ∈ slots (physical j xs), Occupies a s := by
-    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,h⟩ := ready
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,h⟩ := ready
     exact h
   obtain ⟨s,slot,inside⟩ := hosts a shared
   have id := inside.1

@@ -20,7 +20,7 @@ theorem scripted (c : Certificate x b) {src : String}
       ∀ g ∈ plan.groups, ∀ a ∈ g.requested,
         ∀ z ∈ Packing.place a g.parts g.padding,
           Script.address c.regions c.layout z.part = z.addr := by
-  obtain ⟨_,somePlan,checks⟩ := c.script src source
+  obtain ⟨_,_,_,somePlan,checks⟩ := c.script src source
   obtain ⟨plan,ok⟩ := Option.isSome_iff_exists.mp somePlan
   exact ⟨plan,ok,fun g mem => (checks plan ok g mem).2⟩
 

@@ -81,7 +81,7 @@ program header, including when the section directory is absent.
 It leaves virtual addresses and file translations unchanged. -/
 theorem physical_address (ok : check s j machine flags b) {i d h}
     (member : (i,d,h) ∈ slots s (packed s j)) (load : d.kind = 1) :
-    ∃ p, (loads b)[i]? = some p ∧ p.physical = d.addr.getD h.v ∧
+    ∃ p, (loads b)[i]? = some p ∧ (∀ a ∈ d.addr, p.physical = a) ∧
       p.segment.vaddr = h.v ∧ p.segment.offset = h.f := by
   obtain ⟨_,rows,valid⟩ := implements ok
   obtain ⟨kind,_,placed⟩ := valid.2 _ member
@@ -103,7 +103,7 @@ theorem loaded_output (ok : check s j machine flags b) {x : Span} (mem : x ∈ p
     else
       offsetOf (segments b) addr = some (x.output.pos.f + k) ∧
         loadedByte (segments b) (bytes b) addr = some (bytes b (x.output.pos.f + k)) := by
-  obtain ⟨i,_,h,_,_,row,_,_,_,_,kind,_,_,lo,hi,file⟩ := published ok mem
+  obtain ⟨i,_,h,_,_,row,_,_,_,_,kind,_,_,lo,hi,_,file⟩ := published ok mem
   have contains : (program h).segment ∈ segments b :=
     List.mem_map_of_mem (List.mem_iff_getElem?.mpr ⟨i,row⟩)
   have region : (⟨1,h.f,h.v,h.bytes,h.mem⟩ : Segment) ∈ segments b := by

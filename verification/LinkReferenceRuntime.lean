@@ -54,7 +54,7 @@ theorem Follows.shared_page {h k : Program} (ok : Follows b h k)
   omega
 
 theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments b) b.size := by
-  obtain ⟨⟨_,_,_,_,_,_,_,_,_,_,_,sz⟩,_,static,order,_⟩ := ok
+  obtain ⟨⟨_,_,_,_,_,_,_,_,_,_,_,sz,_⟩,_,static,order,_⟩ := ok
   apply List.all_eq_true.mpr
   intro s m
   obtain ⟨h,mem,rfl⟩ := List.mem_map.mp m

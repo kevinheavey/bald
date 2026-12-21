@@ -130,11 +130,11 @@ private theorem ordinary_fit {ps : List Part} (small : ∀ p ∈ ps, p.alignment
     have := ih fits.2
     omega
 
-private theorem change_perm {g h : Group} (order : rank g ≤ rank h)
+private theorem change_perm {g h : Group} (plain : g.requested = none) (order : rank g ≤ rank h)
     (fit : h.requested = none ∧ h.align ≤ page) (split : ¬ (Before g h ∧ nearby g h)) :
     g.perm < h.perm := by
   have ne : ¬ Before g h := fun b => split ⟨b,by simp [nearby,fit.1,fit.2]⟩
-  unfold Before at ne
+  simp only [Before,Group.delta,fit.1,plain,and_true] at ne
   unfold rank at order
   cases a : g.zero <;> cases b : h.zero <;> simp [a,b] at ne order <;> omega
 
@@ -161,7 +161,7 @@ private theorem increasing {gs : List Group}
         exact List.pairwise_cons.mpr ⟨fun t inRs => h.1.1 ▸ less t inRs,
           (List.pairwise_cons.mp tail).2⟩
       next h =>
-        have lt := change_perm (before r.first m) (fits _ m) h
+        have lt := change_perm (fit g List.mem_cons_self).1 (before r.first m) (fits _ m) h
         refine List.pairwise_cons.mpr ⟨?_,tail⟩
         intro t ht
         rcases List.mem_cons.mp ht with rfl | later
