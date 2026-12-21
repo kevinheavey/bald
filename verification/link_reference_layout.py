@@ -6,6 +6,7 @@ from pathlib import Path
 import struct
 import tempfile
 
+from link_reference_cursors import check_cursors
 from link_reference import (
     assemble, at, check_gaps, execute, named_sections, require, run, symbol_table, symbols,
 )
@@ -678,6 +679,7 @@ def check(ref, bald):
         gnu.append([bald, "--flavor", "ld.bfd", "--no-incremental", *common])
     linkers = gnu + ([[bald, "--no-incremental", *common]] if bald else [])
     files = objects()
+    cursor_mutations = check_cursors(ref, linkers, loads)
     check_custom(ref, linkers)
     check_keep(ref, linkers, files)
     check_kept_table(ref, linkers)
@@ -736,8 +738,8 @@ def check(ref, bald):
         script.write_text(bad)
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
-    print(f"Packed layout: default, scripted, custom, GC and many-input links, {6*len(linkers)+extra} external links, "
-          "22 image mutations, padding, sparse BSS and script controls passed")
+    print(f"Packed layout: default, scripted, custom, GC and many-input links, {7*len(linkers)+extra} external links, "
+          f"{22 + cursor_mutations} image mutations, padding, sparse BSS, separate cursors and script controls passed")
 
 
 def main():

@@ -504,7 +504,8 @@ target_check() (
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
-        Contribution OutputIndex LinkNativeAlign LinkNativeGroup LinkNativeMap LinkNativeSections
+        Contribution OutputIndex LinkNativeAlign LinkNativeCursor LinkNativeGroup LinkNativeOutput
+        LinkNativeRun LinkNativeLoads LinkNativeMap LinkNativeSections
         LinkLocalLookup LinkLocalAbsolute LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
         LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotInput

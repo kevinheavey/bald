@@ -1029,10 +1029,31 @@ reference rounds absolute addresses. Rust rounds offsets from the
 section base. The two agree because every input alignment divides the
 alignment of the output section.
 
-[The replay](../verification/aeneas/LinkNativeGroup.lean) starts each
-output section at offset zero. It applies the translated step to each
-contribution, including zero-fill inputs and the reference's script
-padding between inputs. [The table proof](../verification/aeneas/LinkNativeMap.lean)
+[The replay](../verification/aeneas/LinkNativeLoads.lean) starts from
+the ELF and program header sizes and the groups in each permission run.
+[Output placement](../verification/aeneas/LinkNativeOutput.lean) aligns
+the previous end or a higher address requested by a script with Rust's
+checked alignment. [The input loop](../verification/aeneas/LinkNativeGroup.lean)
+then places the contributions from offset zero. Its returned extent
+includes any final padding requested by the script.
+
+[The load calculation](../verification/aeneas/LinkNativeRun.lean) stops
+counting file bytes at the first NOBITS output. It keeps advancing the
+virtual address through all zero-fill inputs. The translated
+[congruence and segment functions](../verification/aeneas/LinkNativeCursor.lean)
+place the file image at the same page offset as its virtual address
+and round both cursors independently for the next load. The replay
+uses `SeparateCode::Loadable` and 4096-byte pages. It proves that all
+the resulting section addresses and offsets equal the reference's.
+
+[The cursor fixture](../verification/link_reference_cursors.py) puts
+13 bytes of script padding before an aligned BSS. The writable load
+takes 61 bytes in the file and 8,392 bytes in memory. A relocated
+pointer reaches the next read-only load. Substituting the file
+displacement or shortening the zero-filled range by one byte fails
+the audit, including on GNU and Bald images.
+
+[The table proof](../verification/aeneas/LinkNativeMap.lean)
 recovers the reference section number and offset for every selected
 input. [The placement entry](../verification/aeneas/LinkNativeSections.lean)
 encodes the number through Rust's `From<OutputSectionId>`, proves it
@@ -1047,7 +1068,8 @@ contains pointers to a local, a global in the next input and a zero-fill
 symbol. All three addresses are checked in Lean, GNU ld and Bald images.
 
 The replay uses the reference's normalized COMMON allocations, group
-membership, input order, sizes, padding and output bases. It does
+membership, input order, sizes, script requests, padding and permission
+runs. It does
 not verify parallel chunk formation, script evaluation, incremental
 reservations, construction of the native file-to-global maps or parallel
 assignment of the resolution values. The catalog can contain at most
