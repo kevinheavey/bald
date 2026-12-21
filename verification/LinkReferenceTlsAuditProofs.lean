@@ -30,6 +30,13 @@ theorem physical (c : Certificate x b) (block : c.block = some h) :
   rw [block] at ok
   exact ok.2.1
 
+theorem alignment (c : Certificate x b) (block : c.block = some h) :
+    h.align = max (Frames.Audit.Script.tlsAlignment x.reserved c.regions b)
+      ((x.tls.map (fun p => max 1 p.alignment)).foldl max 1) := by
+  have ok := c.template
+  rw [block] at ok
+  exact ok.2.2.2.2.1
+
 /-- The PT_TLS inspected by the audit uniquely determines the smallest
 aligned TP beyond all contributions, even if the start is unaligned. -/
 theorem envelope (c : Certificate x b) (block : c.block = some h) :

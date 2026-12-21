@@ -217,7 +217,7 @@ run_cmd do
       ``Runtime.Scripted.resident, ``Runtime.Scripted.template_bytes,
       ``Runtime.link_correct, ``Runtime.Image.correct, ``Runtime.Image.roundTrip, ``Tls.packed, ``Tls.ordered,
       ``Tls.header_alignment, ``Tls.template_bytes, ``Tls.local_exec,
-      ``Tls.Audit.envelope, ``Tls.Audit.template_byte, ``Tls.Audit.source_byte,
+      ``Tls.Audit.alignment, ``Tls.Audit.envelope, ``Tls.Audit.template_byte, ``Tls.Audit.source_byte,
       ``Tls.Audit.local_exec, ``Tls.Audit.delivered,
       ``Frame.chain, ``Frame.Chain.member, ``Frame.entry, ``Frame.points_to,
       ``Frame.kept_with_code, ``Frame.preserved,

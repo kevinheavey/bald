@@ -395,6 +395,8 @@ fn section_phdr<const P_TYPE: u32>(
 ) -> Result<Phdr> {
     let sec =
         outsecs.get(id.index()).with_internal_context(|| format!("internal error: missing {what} output section"))?;
+    // A script can raise the alignment of the generated search table.
+    let align = if P_TYPE == PT_GNU_EH_FRAME { align.max(sec.align) } else { align };
     Ok(readonly_phdr(P_TYPE, sec.offset.get(), sec.addr, sec.size, align))
 }
 

@@ -129,7 +129,10 @@ uses the candidate's header count and the measured lengths of its stream
 and index. This also applies to assignments and generated words. Each
 requested address must match the corresponding code, data, TLS, frame
 or index address. The two unwind outputs keep their original names
-without extra padding or other contributions. The [script tests](../verification/link_reference_script_frames.py)
+without extra padding or other contributions. An output attribute
+such as `.eh_frame_hdr : ALIGN(64)` also sets `p_align` on
+`PT_GNU_EH_FRAME`. The audit checks this field even without section
+headers. The [script tests](../verification/link_reference_script_frames.py)
 cover different frame extents in GNU ld and Bald, including generated
 end pointers. A reserved program header absent from the ELF count can
 make the entry disagree with `SIZEOF_HEADERS`. Such an image fails

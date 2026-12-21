@@ -30,7 +30,8 @@ def check_block(image, expected, addr):
     entry, = struct.unpack_from("<Q", data, 24)
     require(entry == 0x410000 + 64 + 56*count, (image, "SIZEOF_HEADERS", entry, count))
     base, = struct.unpack_from("<Q", data, pos+16)
-    require(base == addr and size == 8 and length == (addr+8191)//8192*8192+4-addr,
+    align = expected["y"][1]
+    require(base == addr and size == 8 and length == (addr+size+align-1)//align*align+4-addr,
             (image, "TLS bounds", base, size, length))
     offsets = {name: value for name, kind, _, value, _, _ in rows(data) if kind == 6}
     require(offsets == {"x": 0, "z": 4, "y": length-4}, (image, offsets))
@@ -103,6 +104,24 @@ def check_script_tls(ref, bald, start):
         # recovered from the script when all symbols are absent.
         script.write_text(SCRIPT.replace("0x421004", hex(addr)).replace("0x420000", "0x420010"))
         run(ref, "--audit-stripped", image, *args, failure="uncaught exception")
+
+    # The output attribute raises the template requirement beyond
+    # the largest input alignment, even in a sectionless audit.
+    script.write_text(SCRIPT.replace("0x421004 :", "0x424000 : ALIGN(16384)"))
+    for i, linker in enumerate([[ref], ["ld.bfd", "-static"]] +
+                               ([[bald, "--flavor", "ld.bfd", "-static"]] if bald else [])):
+        aligned = Path(f"template-align-{i}")
+        run(*linker, "-o", aligned, *args)
+        execute(aligned, 42)
+        check_block(aligned, expected | {"x": (16, 16384)}, 0x424000)
+        audit(ref, aligned, args)
+        if not i:
+            run(ref, "--check", aligned, *args)
+            damaged = bytearray(without_sections(aligned.read_bytes()))
+            pos, *_ = tls_header(damaged, reference=False)
+            struct.pack_into("<Q", damaged, pos+48, 8192)
+            Path("stale-template-align").write_bytes(damaged)
+            run(ref, "--audit-stripped", "stale-template-align", *args, failure="uncaught exception")
 
     # PT_TLS and the LOAD supplying its initializer have their own
     # physical addresses. Moving either one must invalidate the replay.
