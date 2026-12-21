@@ -48,25 +48,25 @@ instance (h k : Program) : Decidable (NextLoad h k) := by
   unfold NextLoad
   infer_instance
 
-def Header (j : Job) (l : Layout) (b : ByteArray) : Prop :=
+def Header (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) : Prop :=
   number b 0 8 % 2^56 = 0x00010102464c457f ∧
-  number b 16 2 = 2 ∧ number b 18 2 = 62 ∧ number b 20 4 = 1 ∧
+  number b 16 2 = 2 ∧ number b 18 2 = machine ∧ number b 20 4 = 1 ∧
   number b 24 8 = target l j.start ∧
   number b 52 2 = 64 ∧ number b 54 2 = 56 ∧
   64 ≤ number b 32 8 ∧ number b 32 8 + 56 * number b 56 2 ≤ b.size ∧
   0 < number b 56 2 ∧ 56 * number b 56 2 ≤ 65536 ∧
   b.size ≤ limit
 
-instance (j : Job) (l : Layout) (b : ByteArray) : Decidable (Header j l b) := by
+instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Header j l b machine) := by
   unfold Header
   infer_instance
 
-def Mapping (j : Job) (l : Layout) (b : ByteArray) : Prop :=
-  Header j l b ∧ Positioned j l (Packing.ScriptLayout.tableSize b) ∧
+def Mapping (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) : Prop :=
+  Header j l b machine ∧ Positioned j l (Packing.ScriptLayout.tableSize b) ∧
   (∀ h ∈ loads b, Static b.size h) ∧ (loads b).Pairwise NextLoad ∧
   ∀ p ∈ j.parts, ∃ h ∈ loads b, Houses p (atId l p.block.id) h
 
-instance (j : Job) (l : Layout) (b : ByteArray) : Decidable (Mapping j l b) := by
+instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Mapping j l b machine) := by
   unfold Mapping
   infer_instance
 

@@ -30,9 +30,9 @@ private theorem returned {α : Type} {m : Result α} {P : α → Prop} (h : WP.s
     ∃ r, m = ok r ∧ P r := by
   cases m <;> simp_all
 
-private theorem filter (id : GlobalId) (x : Std.U64) :
+private theorem filter (wide : Bool) (id : GlobalId) (x : Std.U64) :
     global_slot.closure.Insts.CoreOpsFunctionFnOnceTupleShared5U64Bool.call_once
-      false false id x = ok (x.val.testBit ((index id).val % 64)) := by
+      wide false id x = ok (x.val.testBit ((index id).val % 64)) := by
   obtain ⟨i,rem,val⟩ := returned (UScalar.rem_spec (index id) (y := 64#usize) (by decide))
   change i.val = (index id).val % 64 at val
   have lt : i.val < 64 := by rw [val]; exact Nat.mod_lt _ (by decide)
@@ -52,14 +52,14 @@ def swept (c : FileSymbolContext) (id : GlobalId) : Bool :=
   c.resolution.gc_dead_globals.val[(index id).val / 64]?.any fun x =>
     x.val.testBit ((index id).val % 64)
 
-theorem mask (c : FileSymbolContext) (id : GlobalId) (q : Std.Usize)
+theorem mask (wide : Bool) (c : FileSymbolContext) (id : GlobalId) (q : Std.Usize)
     (val : q.val = (index id).val / 64) :
     core.option.Option.is_some_and
-      (global_slot.closure.Insts.CoreOpsFunctionFnOnceTupleShared5U64Bool false false)
+      (global_slot.closure.Insts.CoreOpsFunctionFnOnceTupleShared5U64Bool wide false)
       c.resolution.gc_dead_globals.val[q.val]? id = ok (swept c id) := by
   rw [swept,← val]
   cases c.resolution.gc_dead_globals.val[q.val]? with
   | none => rfl
-  | some x => exact filter id x
+  | some x => exact filter wide id x
 
 end LinkReference.Slots

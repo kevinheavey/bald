@@ -7,6 +7,17 @@
 //! beside the link's pool: as jobs in that pool instead, a ripgrep link on
 //! an idle 96-CPU host took 6.7% longer (tiny links ran 10% faster).
 
+/// Width for an independent batch, including the calling thread. A
+/// build gate can return an unlimited capacity when its workers lease
+/// their slots separately. Keep the CPU and library ceilings too.
+pub fn width() -> usize {
+    if crate::embedded() {
+        return 1;
+    }
+    let cpus = crate::allowed_cpus();
+    crate::limit(crate::parallelism_with(|| cpus)).min(cpus)
+}
+
 pub struct Threads<'scope, 'env: 'scope> {
     native: &'scope std::thread::Scope<'scope, 'env>,
 }

@@ -1,11 +1,7 @@
+import LinkReferenceArchDecode
 import LinkReferenceRiscV
 
 namespace LinkReference.RiscV
-
-def jalDelta (w : Nat) : Int :=
-  let raw : Int := ↑(w / 2147483648 * 1048576 + w / 4096 % 256 * 4096 +
-    w / 1048576 % 2 * 2048 + w / 2097152 % 1024 * 2)
-  if raw < 1048576 then raw else raw - 2097152
 
 private theorem fields (rd a b c d : Nat) (reg : rd < 32) (ha : a < 256) (hb : b < 2)
     (hc : c < 1024) (hd : d < 2) :
@@ -54,12 +50,6 @@ theorem jal_read {rd delta w} (reg : rd < 32) (ok : jal rd delta = .ok w) :
   rw [join imm even]
   exact signed delta (by omega)
 
-def pairDelta (a b : Nat) : Int :=
-  let hi : Int := ↑(a / 4096)
-  let lo : Int := ↑(b / 1048576)
-  (if hi < 524288 then hi else hi - 1048576) * 4096 +
-    (if lo < 2048 then lo else lo - 4096)
-
 theorem pair_read {upper lower delta a b} (ok : pair upper lower delta = .ok (a,b)) :
     a % 4096 = upper % 4096 ∧ b % 1048576 = lower % 1048576 ∧ pairDelta a b = delta := by
   simp only [pair,Relr.Elf.need,decide_eq_true_eq,Bind.bind,Except.bind,pure,Except.pure] at ok
@@ -71,26 +61,43 @@ theorem pair_read {upper lower delta a b} (ok : pair upper lower delta = .ok (a,
   dsimp only
   split <;> split <;> omega
 
-/-- When the deleted words are disjoint, the original return label
-immediately following a relaxed pair becomes the return PC of its JAL. -/
-theorem return_pc (r : Arch.Fixup) (others : List Arch.Fixup)
-    (apart : ∀ s ∈ others, s.owner = r.owner →
-      s.offset + 8 ≤ r.offset ∨ r.offset + 8 ≤ s.offset)
-    (room : 4 * (others.filter fun s => s.owner == r.owner &&
-      s.offset+8 ≤ r.offset).length ≤ r.offset) :
-    shift (r :: others) r.owner (r.offset+8) = shift (r :: others) r.owner r.offset + 4 := by
-  have eq : (others.filter fun s => s.owner == r.owner && s.offset+8 ≤ r.offset+8) =
-      (others.filter fun s => s.owner == r.owner && s.offset+8 ≤ r.offset) := by
+/-- An instruction may shrink by two, four or six bytes. A padding
+edit can also remove the entire reservation. Disjoint edits leave
+the length of the surviving part exact. -/
+theorem return_pc (e : Edit) (others : List Edit)
+    (pos : 0 < e.site.width) (fits : e.kept ≤ e.site.width)
+    (apart : ∀ s ∈ others, s.site.owner = e.site.owner →
+      s.site.offset + s.site.width ≤ e.site.offset ∨
+        e.site.offset + e.site.width ≤ s.site.offset ∧ 0 < s.site.width)
+    (room : saving (others.filter (before e.site.owner e.site.offset)) ≤ e.site.offset) :
+    shift (e :: others) e.site.owner (e.site.offset+e.site.width) =
+      shift (e :: others) e.site.owner e.site.offset + e.kept := by
+  have eq : others.filter (before e.site.owner (e.site.offset+e.site.width)) =
+      others.filter (before e.site.owner e.site.offset) := by
     apply List.filter_congr
     intro s mem
-    by_cases same : s.owner = r.owner
+    by_cases same : s.site.owner = e.site.owner
     · have h := apart s mem same
-      simp only [same,beq_self_eq_true,Bool.true_and]
+      simp only [before,same,beq_self_eq_true,Bool.true_and]
       congr 1
       apply propext
       omega
-    · simp [show (s.owner == r.owner) = false by simp [beq_eq_false_iff_ne,same]]
-  simp only [shift,List.filter_cons,beq_self_eq_true,Bool.true_and,decide_eq_true_eq,eq]
-  split <;> split <;> first | omega | (rw [List.length_cons]; omega)
+    · simp [before,beq_eq_false_iff_ne.mpr same]
+  have start : before e.site.owner e.site.offset e = false := by simp [before,pos]
+  have last : before e.site.owner (e.site.offset+e.site.width) e = true := by simp [before]
+  simp only [shift,List.filter_cons,start,last,eq,ite_true,Bool.false_eq_true,ite_false]
+  unfold saving at *
+  simp only [List.map_cons,List.sum_cons,Edit.saving]
+  omega
+
+theorem needed_exact (address k : Nat) (pos : 0 < k) :
+    needed address k < k ∧ (address + needed address k) % k = 0 := by
+  refine ⟨Nat.mod_lt _ pos,?_⟩
+  rw [needed,Nat.add_mod_mod,Nat.add_mod]
+  have lt := Nat.mod_lt address pos
+  by_cases z : address % k = 0
+  · simp [z]
+  rw [Nat.mod_eq_of_lt (show k - address % k < k by omega)]
+  rw [Nat.add_sub_of_le (by omega),Nat.mod_self]
 
 end LinkReference.RiscV

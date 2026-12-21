@@ -1,7 +1,6 @@
 import LinkReferenceArchArchive
-import LinkReferenceAArch64
-import LinkReferenceRiscV
-import LinkReferenceSharing
+import LinkReferenceArchAudit
+import LinkReferenceMerge
 import LinkReferenceRuntimeImage
 import LinkReferenceStripped
 import LinkReferenceSequence
@@ -12,7 +11,8 @@ open LinkReference LinkObjects
 
 private def usage :=
   "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
-  "[-T SCRIPT] [--runtime] [--eh-frame-hdr] [--gc-sections] [--defsym=NAME=VALUE] " ++
+  "[-T SCRIPT] [--relax|--no-relax] [--runtime] [--eh-frame-hdr] [--gc-sections] " ++
+  "[--merge-constants|--no-merge-constants] [--defsym=NAME=VALUE] " ++
   "[--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
 
@@ -47,6 +47,8 @@ private structure Arguments where
   options : LinkOptions := {}
   gc : Bool := false
   runtime : Bool := false
+  mergeConstants : Bool := false
+  relax : Option Bool := none
   scriptPath : Option String := none
   whole : Bool := false
   files : List Argument := []
@@ -84,6 +86,10 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--no-fortran-common" => parse { a with options.archiveMode := .lazy } rest
     | "--archive-mode=gnu" => parse { a with options.archiveMode := .gnu } rest
     | "--runtime" | "--eh-frame-hdr" => parse { a with runtime := true } rest
+    | "--relax" => parse { a with relax := some true } rest
+    | "--no-relax" => parse { a with relax := some false } rest
+    | "--merge-constants" => parse { a with mergeConstants := true } rest
+    | "--no-merge-constants" => parse { a with mergeConstants := false } rest
     | "--gc-sections" => parse { a with gc := true } rest
     | "--no-gc-sections" => parse { a with gc := false } rest
     | _ =>
@@ -157,7 +163,10 @@ private def needsRuntime : Bundle → Bool
     | .archive b => runtimeArchive b
   | .lazyRun libs | .group libs => libs.any runtimeArchive
 
-private def readRequest (args : List String) : IO ((Request × Bool) ⊕ Runtime.Image) := do
+private inductive Mode where
+  | ordinary | runtime | merge
+
+private def readRequest (args : List String) : IO ((Request × Mode) ⊕ Arch.InputPlan) := do
   let a ← IO.ofExcept (parse {} args)
   let script ← a.scriptPath.mapM IO.FS.readFile
   let opt := { a.options with
@@ -172,16 +181,25 @@ private def readRequest (args : List String) : IO ((Request × Bool) ⊕ Runtime
     let arch := if first.size < 20 then none else
       match Relr.Elf.number first 18 2 with
       | 183 => some AArch64.backend
-      | 243 => some RiscV.backend
+      | 243 => some RiscV.decoder
       | _ => none
     if let some arch := arch then
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
+      if a.mergeConstants then throw (IO.userError "--merge-constants requires x86-64")
       let objects ← IO.ofExcept (Arch.lower arch opt [] stages)
-      return .inr (Arch.image arch (← IO.ofExcept (Arch.prepare arch objects a.gc opt)))
+      let arch ← if arch.machine == 243 then
+        IO.ofExcept (RiscV.choose objects (a.relax.getD true))
+      else if a.relax.isSome then throw (IO.userError "relaxation options require RISC-V")
+      else pure arch
+      return .inr (← IO.ofExcept (Arch.prepare arch objects a.gc opt))
+  if a.relax.isSome then throw (IO.userError "relaxation options require RISC-V")
   let runtime := a.runtime || inputs.any needsRuntime
   let profile := if runtime then ReadMode.runtime else .reference
   let r ← IO.ofExcept (Sequence.lower opt a.gc [] stages profile)
-  return .inl (r,runtime || Runtime.needsCompaction r)
+  if runtime || Runtime.needsCompaction r then
+    if a.mergeConstants then throw (IO.userError "--merge-constants requires ordinary static inputs")
+    return .inl (r,.runtime)
+  return .inl (r,if a.mergeConstants then .merge else .ordinary)
 
 def main (args : List String) : IO Unit := do
   let mode :: name :: tail := args | throw (IO.userError usage)
@@ -190,20 +208,29 @@ def main (args : List String) : IO Unit := do
   match mode with
   | "-o" =>
     let b ← match request with
-      | .inl (r,runtime) => IO.ofExcept (if runtime then Runtime.link r else Boundaries.link r)
+      | .inl (r,.runtime) => IO.ofExcept (Runtime.link r)
+      | .inl (r,.merge) => IO.ofExcept (Merge.link r)
+      | .inl (r,.ordinary) => IO.ofExcept (Boundaries.link r)
       | .inr x => do
-        let some b := x.encode | throw (IO.userError "unrepresentable layout or relocation")
+        let some b := (← IO.ofExcept x.image).encode | throw (IO.userError "unrepresentable layout or relocation")
         pure b
     IO.FS.withFile name .writeNew fun f => f.write b
     IO.setAccessRights name {user := {read := true, write := true, execution := true}}
   | "--check" =>
-    let verify := match request with
-      | .inl (r,runtime) => if runtime then Runtime.check r else Boundaries.check r
-      | .inr x => x.check
+    let verify ← match request with
+      | .inl (r,.runtime) => pure (Runtime.check r)
+      | .inl (r,.merge) => pure (Merge.check r)
+      | .inl (r,.ordinary) => pure (Boundaries.check r)
+      | .inr x => do pure (← IO.ofExcept x.image).check
     unless verify (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the reference layout")
   | _ =>
-    let .inl (r,runtime) := request | throw (IO.userError "alternate layout audits require x86-64")
-    if runtime then throw (IO.userError "runtime images require --check")
-    let _ ← IO.ofExcept (Sharing.audit r (← IO.FS.readBinFile name) (mode == "--audit-stripped"))
-    pure ()
+    let stripped := mode == "--audit-stripped"
+    match request with
+    | .inl (r,profile) =>
+      if let .runtime := profile then throw (IO.userError "runtime images require --check")
+      let _ ← IO.ofExcept (Sharing.audit r (← IO.FS.readBinFile name) stripped)
+      pure ()
+    | .inr p =>
+      let _ ← IO.ofExcept (Arch.audit p (← IO.FS.readBinFile name) stripped)
+      pure ()

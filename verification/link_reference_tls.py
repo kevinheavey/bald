@@ -87,7 +87,7 @@ area: .skip 32768
 
 def compile_c(name, source):
     path = f"{name}.o"
-    run("gcc", "-ffreestanding", "-fno-pic", "-O2", "-ftls-model=local-exec", "-fcf-protection=none",
+    run("gcc", "-ffreestanding", "-fno-pic", "-O2", "-ftls-model=local-exec",
         "-c", "-x", "c", "-o", path, "-", source=source)
     return path
 

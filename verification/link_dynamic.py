@@ -11,13 +11,6 @@ import tempfile
 from link_reference_tools import assemble, require, run
 
 
-def compile_input(output, source, *flags):
-    # The reference reader expects only the requested allocatable sections.
-    # GCC with CET on by default adds .note.gnu.property even for data alone.
-    run("gcc", *flags, "-x", "c", "-c", "-fPIC", "-fcf-protection=none",
-        "-fno-asynchronous-unwind-tables", "-o", output, "-", source=source)
-
-
 def sections(image):
     start, = struct.unpack_from("<Q", image, 40)
     count, strings = struct.unpack_from("<HH", image, 60)
@@ -73,7 +66,8 @@ print(c.c_long.in_dll(lib, 'quantity').value)""", "123456789 0\n123456790")
     ]:
         damaged(ref, "one.so", args, section, delta, reason)
 
-    compile_input("many.o", "long left = -4, right = 64; int answer(void) { return 71; }")
+    run("gcc", "-c", "-x", "c", "-fPIC", "-fno-asynchronous-unwind-tables", "-o", "many.o", "-",
+        source="long left = -4, right = 64; int answer(void) { return 71; }")
     tools = [(ref, "lean.so"), ("ld.bfd", "gnu.so")]
     if bald:
         tools.append((bald, "bald.so"))
@@ -110,7 +104,8 @@ bias: .quad 23
 value: .quad 55, 68
 delta: .quad 38
 """)
-    compile_input("refs.o", """extern long value[], bias, delta;
+    run("gcc", "-c", "-x", "c", "-fPIC", "-o", "refs.o", "-",
+        source="""extern long value[], bias, delta;
         long *refs[] = {value, value+1, &bias, &delta, value-1};""")
     run(ref, "-o", "liba.so", "-shared", "-soname", "liba.so", "--version", "A_1", provider)
     run(ref, "-o", "libb.so", "-shared", "-soname", "libb.so", "--version", "B_1", other)
@@ -191,7 +186,8 @@ def execute(path, expected, trace=None):
 
 def calls(ref, bald):
     flags = ["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"]
-    compile_input("math.o", """int inc(int x) { return x+5; } int twice(int x) { return x*2; }
+    run("gcc", "-x", "c", "-c", "-fPIC", "-fno-asynchronous-unwind-tables", "-o", "math.o", "-",
+        source="""int inc(int x) { return x+5; } int twice(int x) { return x*2; }
         int unused(void) { return -1; } long seed=8;""")
     run(ref, "-o", "libmath.so", "-shared", "-soname", "libmath.so", "--version", "MATH_1", "math.o")
     start = assemble("start", """
@@ -259,7 +255,8 @@ _start:
 
     # A compiler-generated caller loaded as a DSO exercises rebasing of
     # both its own PLT and the provider under dlopen.
-    compile_input("wrap.o", """extern int inc(int), twice(int);
+    run("gcc", "-x", "c", "-c", "-fPIC", "-fno-asynchronous-unwind-tables", "-o", "wrap.o", "-",
+        source="""extern int inc(int), twice(int);
         extern long seed;
         long *initial = &seed;
         int wrap(int x) { return twice(inc(x)); }""")
@@ -297,7 +294,8 @@ def diamond(ref, bald):
     # The two direct dependencies both call the same versioned leaf.
     # Its snapshot is available to the loader, outside link-time selection.
     def library(name, source, *dependencies, soname=None):
-        compile_input(name + ".o", source, "-O2")
+        run("gcc", "-O2", "-x", "c", "-c", "-fPIC", "-fno-asynchronous-unwind-tables",
+            "-o", name + ".o", "-", source=source)
         identity = soname or name
         path = f"lib{name}.so"
         run(ref, "-o", path, "-shared", "-soname", f"lib{identity}.so",

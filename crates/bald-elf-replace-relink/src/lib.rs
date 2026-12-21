@@ -160,7 +160,12 @@ pub fn prepare<'cmd>(
         spaced().unserved();
         return Err(Some("a link with an implicit linker script is not re-placed".into()));
     }
-    if let Some(backoff) = spaced().skips() {
+    let mut previous_pause = spaced();
+    let budget_retry =
+        inspection != Inspection::Churn && previous_pause.checks_budget() && !active(context.cache_read());
+    if let Some(backoff) = previous_pause.skips()
+        && !budget_retry
+    {
         bald_elf_replace_spaced::wait(backoff);
         // Only objects a re-placing patch laid out take a quiet edit. A
         // rebuild that changed nothing is still told so: Cargo rewrites a
@@ -251,7 +256,11 @@ pub fn prepare<'cmd>(
             Err(bald_elf_replace_spaced::waiting().err())
         }
         ForeignVerdict::Full(miss) => {
-            spaced().refused(began.elapsed());
+            let budget = matches!(
+                miss,
+                FastRelinkMiss::InspectionBytePolicy { .. } | FastRelinkMiss::InspectionFilePolicy { .. }
+            );
+            spaced().inspected(began.elapsed(), budget, budget_retry);
             Err(Some(format!("its changed inputs: {miss:?}")))
         }
         ForeignVerdict::Null(_) => Err(None),

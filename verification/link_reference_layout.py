@@ -509,6 +509,66 @@ def check_padding(ref):
     execute(image, 3)
 
 
+def check_mixed_alignment(ref):
+    obj = assemble("mixed", """
+        .globl _start
+        _start:
+            mov first(%rip),%edi
+            add wide(%rip),%edi
+            add second(%rip),%edi
+            mov $60,%eax
+            syscall
+        .section .bss.aligned,"aw",@nobits,unique,1
+        .globl first
+        shared_label:
+        first: .skip 4
+        .section .bss.aligned,"aw",@nobits,unique,2
+        .balign 1048576
+        .globl wide
+        wide: .skip 4
+    """)
+    other = assemble("sibling", """
+        .section .bss.aligned,"aw",@nobits
+        .balign 32
+        .globl second
+        shared_label:
+        second: .skip 4
+    """)
+    image = Path("interleaved")
+    run(ref, "-o", image, obj, other)
+    run(ref, "--check", image, obj, other)
+    run(ref, "--audit", image, obj, other)
+    execute(image, 0)
+    data = image.read_bytes()
+    table = symbols(image)
+    first, wide, second = (table[k][0] for k in ("first", "wide", "second"))
+    require(first % 32 == 0 and second == first+32, "ordinary siblings were separated")
+    require(wide > second and wide % 1048576 == 0 and len(data) < 24576, "over-aligned BSS")
+    rows = [struct.unpack_from("<3Q", data, p+16) for p in named_sections(data, ".bss.aligned")]
+    require([(addr, size) for addr, _, size in rows] == [(first, 36), (wide, 4)], rows)
+    require([(a, f, m) for flags, _, a, f, m in loads(data) if flags == 6] ==
+            [(first, 0, 36), (wide, 0, 4)], "a large gap consumed space")
+
+    # The emitted directory uses the first copy of each name. Changing
+    # just the index to another copy preserves the observable layout.
+    symoff, length, _ = symbol_table(data)
+    for text, names, entries in [
+        (b".bss.aligned", ".shstrtab", named_sections(data, ".bss.aligned")),
+        (b"shared_label", ".strtab", range(symoff, symoff+length, 24)),
+    ]:
+        _, (_, _, _, pool, size) = section(data, names)
+        name = b"\0" + text + b"\0"
+        initial = data.index(name, pool, pool+size)+1
+        duplicate = data.index(name, initial, pool+size)+1
+        rows = [p for p in entries if pool+struct.unpack_from("<I", data, p)[0] == initial]
+        require(len(rows) == 2, ("first name offset", text, rows))
+        changed = bytearray(data)
+        struct.pack_into("<I", changed, rows[1], duplicate-pool)
+        Path("alternate").write_bytes(changed)
+        run(ref, "--check", "alternate", obj, other, failure="image does not satisfy")
+        run(ref, "--audit", "alternate", obj, other)
+
+
 def many_inputs(ref):
     # One program header per input would exceed Linux's 64 KiB PHDR limit.
     count = 1172
@@ -520,6 +580,34 @@ def many_inputs(ref):
     data = image.read_bytes()
     require(len(list(loads(data))) == 3, "contribution count leaked into load count")
     require(section(data, ".bss")[1][-1] == count, "missing input occurrence")
+
+    # Distinct names require all their headers, yet only one writable
+    # load. Even the last zero-filled byte is read by the executable.
+    extra = assemble("distinct", """
+        .globl _start
+        _start:
+            movzbl final_byte(%rip),%edi
+            mov $60,%eax
+            syscall
+        .data
+        .long 1
+    """ + "".join(f'.section .bss.s{i},"aw",@nobits\n.skip 1\n' for i in range(count-1))
+        + f'.section .bss.s{count-1},"aw",@nobits\nfinal_byte: .skip 1\n')
+    image = Path("separate")
+    run(ref, "-o", image, extra)
+    execute(image, 0)
+    data = image.read_bytes()
+    ph = list(loads(data))
+    require([p[0] for p in ph] == [4, 5, 6], "section count leaked into load count")
+    _, phdr, base, size, mem = ph[-1]
+    require(size == 4 and mem == count+4, ("distinct section extent", size, mem))
+    disk = struct.unpack_from("<Q", data, phdr+8)[0]
+    shoff = struct.unpack_from("<Q", data, 40)[0]
+    require(struct.unpack_from("<H", data, 60)[0] == count+6, "missing distinct sections")
+    for i in range(count):
+        values = struct.unpack_from("<I4Q", data, shoff+64*(3+i)+4)
+        require(values == (8, 3, base+4+i, disk+4, 1), ("NOBITS row", i, values))
+    require(section(data, f".bss.s{count-1}")[1][-3] == base+3+count, "last NOBITS address")
 
 
 def check(ref, bald):
@@ -534,6 +622,7 @@ def check(ref, bald):
     extra = check_selectors(ref, gnu, files)
     check_counter(ref, linkers, files)
     check_headers(ref, linkers, gnu, files)
+    check_mixed_alignment(ref)
     many_inputs(ref)
     check_padding(ref)
     script = Path("placement.ld")
@@ -586,7 +675,7 @@ def check(ref, bald):
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
     print(f"Packed layout: default, scripted, custom, GC and many-input links, {5*len(linkers)+extra} external links, "
-          "20 damaged-image checks, padding, sparse BSS and script controls passed")
+          "22 image mutations, padding, sparse BSS and script controls passed")
 
 
 def main():

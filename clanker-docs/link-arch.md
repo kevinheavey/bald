@@ -6,7 +6,9 @@ member of an archive. It accepts little-endian ELF64 objects and GNU
 regular and thin archives. The output uses the [static
 linker's](link-reference.md) packed layout with 4 KiB
 pages. Use `-o` for a new file and `--check` to validate its directory and
-live fields against the inputs. Alternate-layout audits and unwind sections are outside this profile.
+live fields against the inputs. Use `--audit` or `--audit-stripped` to
+validate another linker's placement. Unwind sections are outside this
+profile.
 
 ## Run the checks
 
@@ -19,9 +21,11 @@ python3 verification/link_arch.py "$LEAN_PATH/LinkReferenceMain" --bald target/d
 
 Clang's integrated assembler supplies the objects. Set `CLANG` to a
 cross-capable Clang if needed. The tests decode instruction words from
-the actual loads and damage individual fields. With `qemu-aarch64` on
-PATH they also execute the results, including Bald and LLD when supplied
-or installed. Each linker chooses its own layout.
+the actual loads and damage individual fields. The
+[audit tests](../verification/link_arch_audit.py) check independent Bald
+and LLD links when supplied or installed. With `qemu-aarch64` and
+`qemu-riscv64` on PATH the suite executes the corresponding images.
+Each linker chooses its own layout.
 
 ## Shared construction
 
@@ -45,6 +49,55 @@ and writes each live byte, halfword and 32-bit instruction that fits.
 [Materialization](../verification/LinkReferenceArchOutput.lean) checks
 that installing the encodings preserves placement and carries every
 requested write into the live plan.
+
+## Checking independent placements
+
+[Placement recovery](../verification/LinkReferenceArchInfer.lean)
+starts with the entry address. In a named audit it can also use symbols
+and unambiguous section headers. It follows address-bearing fields,
+including page pairs, calls, branches and absolute pointers. A stripped
+audit reads no section directory or symbols. It can fail if a contribution
+has no recoverable address, for example when GC is disabled and a section
+is never referenced. A stripped audit checks loaded code and data. Symbol
+publication requires the named audit.
+
+The [audit](../verification/LinkReferenceArchAudit.lean) only tries
+shortened RISC-V instructions at eligible input sites. It accepts a
+longer encoding even if a shorter one would fit, and allows different
+orders of complete NOPs in ALIGN padding. For distant AArch64 branches
+it recognizes executable x16 literal-load and ADRP/ADD veneers. At an
+unresolved weak CALL26 it accepts both BL to the next instruction and
+a NOP. The latter preserves LR. This is an ABI fallthrough check, with
+no claim that the two forms produce identical register state.
+The external static GOT may be read-only or writable and use a
+different slot order. The checker reconstructs the slots from the
+references and validates all pointers.
+
+The [audit proof](../verification/LinkReferenceArchAuditProofs.lean)
+requires the ELF machine, ABI flags, entry alignment and static mapping
+contract. It relates every re-encoded write to bytes read from the
+candidate's PT_LOAD segments. It also proves agreement with a fresh
+full write at the recovered addresses and encoding choices. Discovery
+can reject unfamiliar optimizations or ambiguous layouts. Validation
+is independent of how the candidate placement was found.
+
+## Static global offset table
+
+[The shared table](../verification/LinkReferenceArchGot.lean) allocates
+an eight-byte read-only slot on first live use of each key, after
+archive selection and GC. No dynamic loader is required. The slots
+are ordinary ABS64 fields, so they follow any later change to a
+symbol value. The [GOT proofs](../verification/LinkReferenceArchGotProofs.lean)
+show that the planned keys are exactly the requested keys without
+duplicates, and that a successful address lookup identifies the
+eight bytes containing the final symbol value or zero for an
+unresolved weak reference.
+
+The supported references use a symbol and zero addend. AArch64 uses
+ADR_GOT_PAGE with LD64_GOT_LO12_NC, LD64_GOTPAGE_LO15, or a literal
+GOT_LD_PREL19. RISC-V uses GOT_HI20 with anchored PCREL_LO12_I/S.
+The tests include Clang PIC and a script that puts two adjacent
+slots on opposite sides of a page boundary.
 
 ## AArch64
 
@@ -79,28 +132,57 @@ without creating large files.
 
 ## RISC-V
 
-[The RV64I backend](../verification/LinkReferenceRiscV.lean) takes
-zero-flag ELF64 inputs, for example Clang assembly built with
-`--target=riscv64-linux-gnu -march=rv64i -mabi=lp64`. It supports
-R_RISCV_64, JAL, CALL and CALL_PLT. A RELAX hint must immediately follow
-its call or JAL at the same offset with zero symbol and addend. A JAL
-already occupies one instruction. Calls without a hint keep AUIPC/JALR.
+[The RV64 backend](../verification/LinkReferenceRiscV.lean) takes
+little-endian soft-, single-, double- or quad-float ABI inputs. The
+float ABI and TSO flag must agree across selected files. The output
+takes the union of their RVC bits. An unextracted archive member
+does not contribute flags. Instructions may start at halfword
+addresses in a compressed image.
 
-For eligible pairs the linker first tries JAL with the original JALR
-destination register, including x0 for tail calls. Each pass computes
-the shortened section sizes, symbol offsets and sizes, literal and
-relocation offsets and final placement from the original coordinates.
-It restores every pair whose target no longer fits, then checks the
-remaining calls again. Restoration is monotone. The result can keep a
-long pair even if a subsequent change would allow shortening it.
+[Instruction fields](../verification/LinkReferenceRiscVFields.lean)
+cover BRANCH, JAL, CALL, CALL_PLT, RVC_BRANCH, RVC_JUMP, RVC_LUI,
+HI20 and LO12_I/S. A PCREL_LO12_I/S names the symbol at the final
+PCREL_HI20 site. Each user takes its low bits from the displacement
+of that AUIPC, even when intervening calls have changed size. A RELAX
+hint must immediately follow a supported relocation at the same offset
+with zero symbol and addend. Calls without a hint keep AUIPC/JALR.
 
-A symbol boundary inside a pair prevents its deletion. Nonzero addends
-targeting a contribution conservatively disable shortening in that
-contribution. Compressed code, other ABI flags and ALIGN relocations
-are outside this profile. [The proofs](../verification/LinkReferenceRiscVProofs.lean)
+The data fields include 32, 64 and 32_PCREL. The
+[arithmetic evaluator](../verification/LinkReferenceRiscVData.lean)
+applies consecutive ADD and SUB operations of the same width in
+order, includes SET and six-bit fields and preserves the reserved
+byte length of a SET_ULEB128/SUB_ULEB128 pair. All operands supply
+GC edges. Unrelated writes that overlap a field are rejected.
+
+[Relaxation](../verification/LinkReferenceRiscVRelax.lean) tries JAL
+with the original JALR destination register. With RVC, a tail call or
+hinted JAL to x0 can use C.J. A hinted LUI can use C.LUI if the upper
+immediate fits and the destination is neither x0 nor sp. Each pass
+recomputes ALIGN padding in input offset order, section sizes, symbol
+values and sizes, section-relative addends, literal and relocation
+offsets and final placement from original coordinates. Labels or address
+references into an instruction prevent its deletion. The pass widens
+out-of-range instructions and rechecks the rest. It terminates because
+the total bytes removed by optional edits strictly decrease on each
+retry. It may keep a longer instruction if a later change would let
+it shrink again.
+
+Use `--no-relax` to disable optional RISC-V edits. Mandatory ALIGN rows
+are still processed. The padding must contain complete 32-bit or
+compressed NOPs. The final byte count aligns the following instruction
+and never exceeds the original reservation.
+
+[The call image proof](../verification/LinkReferenceRiscVOutput.lean)
+relates every selected CALL or CALL_PLT to the final remapped site.
+It reads the C.J, JAL or AUIPC/JALR fields from the actual file and
+proves that they encode the destination and preserve the link register.
+[The field proofs](../verification/LinkReferenceRiscVFieldProofs.lean)
+recover the discontiguous branch, compressed branch, compressed jump
+and store immediates. [The call proofs](../verification/LinkReferenceRiscVProofs.lean)
 recover the displacement of JAL and AUIPC/JALR and relate the shifted
 return label to the shortened call. With `qemu-riscv64` on PATH the
-tests also run direct, relaxed, unrelaxed, mixed, distant and tail calls.
+tests also run direct, relaxed, unrelaxed, mixed, distant and tail calls,
+plus Clang's medlow and medany addressing sequences.
 
 The compiler fixture links a freestanding C caller and callee with a
 small assembly entry point on both architectures. An AArch64 script

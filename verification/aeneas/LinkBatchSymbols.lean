@@ -90,7 +90,7 @@ def slice {α : Type} (s : Symbols) (p : Destination → α) : Slice α :=
 
 variable {s : Symbols} {n : Std.U32}
 
-theorem idAt (hit : s.rows[n.val]? = some (some t)) :
+theorem idAt {o : Option Destination} (hit : s.rows[n.val]? = some o) :
     s.ids[n.val]? = some n := by
   have lt := (List.getElem?_eq_some_iff.mp hit).choose
   have same : (scalar n.val : Std.U32) = n := by
@@ -99,7 +99,7 @@ theorem idAt (hit : s.rows[n.val]? = some (some t)) :
     rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by scalar_tac)]
   simp [ids,lt,same]
 
-theorem globalId (hit : s.rows[n.val]? = some (some t)) (gl : s.firstGlobal.val ≤ n.val) :
+theorem globalId {o : Option Destination} (hit : s.rows[n.val]? = some o) (gl : s.firstGlobal.val ≤ n.val) :
     s.row.val[n.val - s.firstGlobal.val]? = some n := by
   simpa [row,List.getElem?_drop,Nat.add_sub_of_le gl] using idAt hit
 

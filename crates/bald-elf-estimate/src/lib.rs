@@ -130,7 +130,7 @@ impl<'a> PrimedSizes<'a> {
         // library reads the cgroup's CPU quota files on every call.
         let workers = match inputs.len() / INPUTS_PER_WORKER {
             0 | 1 => 1,
-            wanted => wanted.min(MAX_WORKERS.min(std::thread::available_parallelism().map_or(1, usize::from))),
+            wanted => wanted.min(MAX_WORKERS).min(bald_execution::threads::width()),
         };
         let chunk = inputs.len().div_ceil(workers);
         let price_chunk = |out: &mut [u64], inputs: &[Input]| {
@@ -161,8 +161,13 @@ impl<'a> PrimedSizes<'a> {
             price_chunk(bytes, inputs);
         } else {
             bald_execution::threads::scope(|scope| {
-                for (out, inputs) in bytes.chunks_mut(chunk).zip(inputs.chunks(chunk)) {
+                let mut tasks = bytes.chunks_mut(chunk).zip(inputs.chunks(chunk));
+                let first = tasks.next();
+                for (out, inputs) in tasks {
                     scope.spawn(move || price_chunk(out, inputs));
+                }
+                if let Some((out, inputs)) = first {
+                    price_chunk(out, inputs);
                 }
             });
         }
@@ -250,6 +255,14 @@ fn file_len(path: &std::path::Path) -> std::io::Result<u64> {
         _ => {}
     }
     std::fs::metadata(path).map(|metadata| metadata.len())
+}
+
+/// Remove the nominal charge for library searches from a full
+/// estimate. A `-l` may impose search work without that much file data.
+pub fn priced_file_bytes(inputs: &[Input], total: u64) -> u64 {
+    let searches =
+        inputs.iter().filter(|input| matches!(input.kind, InputKind::Lib(_) | InputKind::Framework(_))).count();
+    total.saturating_sub((searches as u64).saturating_mul(ESTIMATE_POLICY.nominal_library_bytes()))
 }
 
 fn price(input: &Input) -> u64 {
@@ -515,6 +528,19 @@ mod tests {
             link_static: false,
             group: 0,
         }
+    }
+
+    #[test]
+    fn priced_file_bytes_exclude_only_search_charges() {
+        let mut lib = missing_input("lib");
+        lib.kind = InputKind::Lib("m".into());
+        let mut framework = missing_input("framework");
+        framework.kind = InputKind::Framework("Core".into());
+        let inputs = [missing_input("obj"), lib, framework];
+        let price = ESTIMATE_POLICY.nominal_library_bytes();
+        assert_eq!(super::priced_file_bytes(&inputs, 123 + 2 * price), 123);
+        assert_eq!(super::priced_file_bytes(&inputs[..1], 2 * price), 2 * price);
+        assert_eq!(super::priced_file_bytes(&inputs, 0), 0);
     }
 
     #[test]

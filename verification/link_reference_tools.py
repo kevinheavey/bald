@@ -11,6 +11,11 @@ def require(ok, reason):
 
 
 def run(*args, source=None, failure=None):
+    # Some GCC builds enable CET by default, adding an allocatable
+    # .note.gnu.property even to data-only inputs. Keep the reference
+    # fixtures reproducible. Explicit flags still win and links are unchanged.
+    if source is not None and args[0] in ("gcc", "g++") and "-c" in args:
+        args = (args[0], "-fcf-protection=none", *args[1:])
     p = subprocess.run(args, input=source, text=True, capture_output=True, timeout=60)
     if failure is not None:
         require(p.returncode > 0 and failure in p.stderr, (args, p.returncode, p.stdout, p.stderr))

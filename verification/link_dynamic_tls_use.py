@@ -7,7 +7,7 @@ import struct
 import sys
 import tempfile
 
-from link_dynamic import compile_input, sections
+from link_dynamic import sections
 from link_reference_tools import assemble, require, run
 
 
@@ -197,13 +197,15 @@ def compare(ref, tools, name, obj, libs, initial):
             require(out.read_bytes() == Path(name+".repeat").read_bytes(), "nondeterministic consumer")
             inspect(ref, out, obj, args)
             if name == "mixed":
-                run(ref, "-o", "eager.so", "-z", "now", *args)
-                run(ref, "--check", "eager.so", "-z", "now", *args)
+                eager = ["-z", "now", "-rpath", "$ORIGIN", *args]
+                run(ref, "-o", "eager.so", *eager)
+                run(ref, "--check", "eager.so", *eager)
+                run(ref, "--check", "eager.so", "-z", "now", *args, failure="wrong TLS consumer publication")
                 run(ref, "--check", "eager.so", *args, failure="uncaught exception")
                 tags = run("readelf", "-Wd", "eager.so")
                 require(tags.count("(FLAGS)") == 1 and "BIND_NOW" in tags and "STATIC_TLS" in tags,
                         "DF_STATIC_TLS and DF_BIND_NOW must share one flags word")
-                run("env", f"LD_LIBRARY_PATH={Path.cwd()}", sys.executable, "-c", PROBE,
+                run("env", "-u", "LD_LIBRARY_PATH", sys.executable, "-c", PROBE,
                     "./eager.so", str(initial), "1")
             if len(libs) > 1:
                 run(ref, "--check", out, *args[:4], *reversed(libs), failure="uncaught exception")
@@ -222,12 +224,12 @@ def main():
     with tempfile.TemporaryDirectory() as root, chdir(root):
         for name, value in [("first", 37), ("second", 73)]:
             source = f"__thread int x={value}; __thread int y __attribute__((aligned(64)));"
-            compile_input(name+".o", source)
+            run("gcc", "-fPIC", "-x", "c", "-c", "-o", name+".o", "-", source=source)
             run(ref, "-o", name+".so", "-shared", "-soname", name+".so", name+".o")
         for model, flags in [("gd", "-mtls-dialect=gnu"), ("ie", "-ftls-model=initial-exec"),
                              ("desc", "-mtls-dialect=gnu2")]:
             obj = model+".o"
-            run("gcc", "-O2", "-fPIC", "-fasynchronous-unwind-tables", "-fcf-protection=none", flags,
+            run("gcc", "-O2", "-fPIC", "-fasynchronous-unwind-tables", flags,
                 "-x", "c", "-c", "-o", obj, "-", source=SOURCE)
             compare(ref, tools, model, obj, ["first.so"], 37)
         for tool in tools[1:]:

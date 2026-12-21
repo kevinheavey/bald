@@ -42,7 +42,7 @@ theorem packed_section (ok : prepare r = .ok j) (image : Executable j b)
     exact hi
   · have bound := (Region.spans sec).1
     simp only [h,OutputTables.allocatedHeader,OutputSection.row,OutputSection.file,Slot.base,Slot.file,
-      Region.offset,zero]
+      OutputSection.offset,zero]
     split
     · rfl
     · omega

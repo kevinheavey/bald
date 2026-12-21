@@ -1,0 +1,136 @@
+import LinkReferenceRiscVFields
+
+/-! Relayout for variable-width relaxation and mandatory ALIGN padding.
+Every edit is expressed in the original section's coordinates. -/
+namespace LinkReference.RiscV
+open Arch LinkObjects LinkResolve LinkPlan Relr.Elf
+
+structure Edit where
+  site : Fixup
+  kept : Nat
+
+def Edit.saving (e : Edit) := e.site.width - e.kept
+
+def saving (edits : List Edit) := (edits.map Edit.saving).sum
+
+def before (owner x : Nat) (e : Edit) :=
+  e.site.owner == owner && e.site.offset + e.site.width ≤ x
+
+def shift (edits : List Edit) (owner x : Nat) :=
+  x - saving (edits.filter (before owner x))
+
+def boundary (width : Nat) := 2^(Nat.log2 width + 1)
+
+/-- Validate the padding as complete NOPs. Consume the input bytes
+before building the edit list so no malformed prefix can disappear. -/
+def alignmentWidth (a : Int) (b : ByteArray) (start room : Nat) : ResultOf Nat := do
+  -- LLVM can reserve k-2 bytes even for an input without RVC.
+  -- The output below still respects the input's IALIGN.
+  let n := a.toNat
+  let k := boundary n
+  need (0 < n && n ≤ room && (n+4 == k || n+2 == k)) "invalid ALIGN reservation"
+  let mut off := 0
+  for _ in [:n/2] do
+    if off == n then break
+    if number b (start+off) 2 == 1 then off := off + 2
+    else
+      need (off+4 ≤ n && number b (start+off) 4 == 0x13) "expected ALIGN NOP padding"
+      off := off + 4
+  return n
+
+/-- A symbol, its extent or an address into the middle of a replaced
+instruction prevents shortening. A section-relative operand tracks
+its original byte. An ordinary symbol retains its literal addend. -/
+def pinned (j : Job) (rs : List Fixup) (r : Fixup) : Bool :=
+  let inside := fun x => decide (r.offset < x ∧ x < r.offset+r.width)
+  j.source.input.regular.any (fun o => o.defs.any fun d =>
+    d.sectionId == r.owner && (inside d.value || inside (d.value+d.size))) ||
+  (rs.flatMap Fixup.terms).any fun t =>
+    t.addend != 0 && (t.winner j).any fun d =>
+      let x := (d.value : Int) + t.addend
+      d.sectionId == r.owner && (inside x.toNat ||
+        (d.kind != 3 && decide (min (d.value : Int) x < ↑(r.offset+r.width) ∧
+          ↑r.offset < max (d.value : Int) x)))
+
+def candidate (j : Job) (rs : List Fixup) (r : Fixup) : Option Edit := do
+  guard r.relax
+  let c := r.flags % 2 == 1
+  let size ← match r.code with
+    | 18 | 19 => some (if c && r.original / 2^39 % 32 == 0 then 2 else 4)
+    | 17 => if c && r.original / 128 % 32 == 0 then some 2 else none
+    | 26 =>
+      let rd := r.original / 128 % 32
+      if c && rd != 0 && rd != 2 then some 2 else none
+    | _ => none
+  guard (j.parts.any fun p => p.block.id == r.owner && partPermissions p == 5)
+  guard (!pinned j rs r)
+  return ⟨r,size⟩
+
+def needed (address align : Nat) := (align - address % align) % align
+
+/-- Process padding in offset order. Each contribution begins at a
+multiple of its largest requested alignment, so earlier padding and
+instruction sizes in that contribution determine this reservation. -/
+def padding (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf (List Edit) := do
+  let rows := (rs.filter (·.code == 43)).mergeSort fun a b => a.offset ≤ b.offset
+  let mut edits := choices
+  for r in rows do
+    let k := boundary r.width
+    let some p := j.parts.find? (·.block.id == r.owner) | throw "missing ALIGN section"
+    need (r.operand.isNone && partPermissions p == 5 && max 1 p.alignment % k == 0)
+      "invalid ALIGN section or symbol"
+    let off := shift edits r.owner r.offset
+    let keep := needed off k
+    let unit := if r.flags % 2 == 1 then 2 else 4
+    need (keep ≤ r.width && keep % unit == 0) "insufficient ALIGN padding"
+    need (keep == r.width || !pinned j rs r) "label inside ALIGN padding"
+    edits := ⟨r,keep⟩ :: edits
+  return edits
+
+def nops (r : Fixup) (pc : Nat) : ResultOf (List Site) := do
+  need ((pc + r.width) % boundary r.addend.toNat == 0) "misplaced ALIGN padding"
+  let words := (List.range (r.width/4)).map fun i => word r.owner (r.offset+i*4) 0x13
+  if r.width % 4 == 0 then return words
+  return words ++ half r.owner (r.offset+r.width-2) 1
+
+def moveTerm (j : Job) (edits : List Edit) (t : Term) : Term := Id.run do
+  let some d := t.winner j | return t
+  let x := (d.value : Int) + t.addend
+  if d.kind != 3 || x < 0 then return t
+  let move := shift edits d.sectionId
+  return {t with addend := (move x.toNat : Int) - move d.value}
+
+def moveFixup (j : Job) (edits : List Edit) (r : Fixup) : Fixup :=
+  let choice := edits.find? fun e => e.site.owner == r.owner && e.site.offset == r.offset
+  let term := moveTerm j edits ⟨r.code,r.operand,r.addend⟩
+  {r with
+    offset := shift edits r.owner r.offset, width := (choice.map Edit.kept).getD r.width,
+    addend := term.addend, more := r.more.map (moveTerm j edits), relax := choice.isSome}
+
+def resize (edits : List Edit) (j : Job) : ResultOf Job := do
+  let move := shift edits
+  let size := fun id v n => move id (v+n) - move id v
+  let update := fun (o : Object) =>
+    {o with defs := o.defs.map fun d =>
+      {d with value := move d.sectionId d.value, size := size d.sectionId d.value d.size}}
+  let input := {j.source.input with regular := j.source.input.regular.map update}
+  let parts := j.parts.map fun p =>
+    let id := p.block.id
+    let sites := p.block.sites.map fun s => {s with offset := move id s.offset}
+    let labels := p.labels.map fun s => {s with value := move id s.value, size := size id s.value s.size}
+    {p with size := move id p.size, labels, block.object := update p.block.object, block.sites := sites}
+  selectParts j.source.gc j.options .reference input parts j.absolute
+
+/-- Widths can only increase. A tail call can widen twice, from C.J
+to JAL and finally back to its original AUIPC/JALR pair. -/
+def widen (j placed : Job) (edits : List Edit) (e : Edit) : Option Edit := do
+  let r := moveFixup j edits e.site
+  if r.code == 26 then
+    guard (canLui (LinkLayout.signed64 (r.destination placed)))
+    return e
+  let delta := r.destination placed - r.place placed
+  if e.kept == 2 && near delta then return e
+  guard (e.site.width == 8 && reachable delta)
+  return {e with kept := 4}
+
+end LinkReference.RiscV

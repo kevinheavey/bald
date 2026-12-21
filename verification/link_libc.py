@@ -112,7 +112,7 @@ def inspect(ref, path, obj):
 
 def link(ref, bald, name, source, flags=(), stdout=b""):
     obj = name+".o"
-    run("gcc", "-O2", "-fPIE", "-fasynchronous-unwind-tables", "-fcf-protection=none",
+    run("gcc", "-O2", "-fPIE", "-fasynchronous-unwind-tables",
         *flags, "-c", "-x", "c", "-", "-o", obj, source=source)
     out = Path(name)
     run(ref, "-o", out, *ARGS, obj)

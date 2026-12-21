@@ -23,30 +23,41 @@ theorem headRead (cert : Executable j b) {c : Cell}
 theorem entry (cert : Executable j b) : number b 24 8 = target (layout j) j.start :=
   headRead (c := ⟨24,8,target (layout j) j.start⟩) cert (by simp [elfHeader])
 
-theorem programTable (cert : Executable j b) : loads b = programs j := by
-  have size : number b 56 2 = (programs j).length :=
-    headRead (c := ⟨56,2,(programs j).length⟩) cert (by simp [elfHeader])
+/-- Read the program table independently of the symbol and section
+directory. A shared constant can change those rows and the file size. -/
+theorem read_programs {ps : List Program} {entryPoint off count : Nat}
+    (cert : ∀ c ∈ elfHeader entryPoint ps.length off count ++
+      ps.indexed.flatMap (fun (i,d) => programCells (64+i*56) d),
+      number b c.pos c.width = c.val) : loads b = ps := by
+  have read {c : Cell} (mem : c ∈ elfHeader entryPoint ps.length off count) :=
+    cert c (List.mem_append_left _ mem)
+  have size : number b 56 2 = ps.length :=
+    read (c := ⟨56,2,ps.length⟩) (by simp [elfHeader])
   have start : number b 32 8 = 64 :=
-    headRead (c := ⟨32,8,64⟩) cert (by simp [elfHeader])
+    read (c := ⟨32,8,64⟩) (by simp [elfHeader])
   have stride : number b 54 2 = 56 :=
-    headRead (c := ⟨54,2,56⟩) cert (by simp [elfHeader])
+    read (c := ⟨54,2,56⟩) (by simp [elfHeader])
   unfold loads
   rw [size]
   apply List.ext_getElem (by simp)
   intro i h hi
-  let d := (programs j)[i]
-  have enum : (i,d) ∈ (programs j).indexed := by
-    have ix : i < (programs j).indexed.length := by simpa using hi
+  let d := ps[i]
+  have enum : (i,d) ∈ ps.indexed := by
+    have ix : i < ps.indexed.length := by simpa using hi
     simpa only [List.getElem_indexed] using List.getElem_mem ix
   have vals : ∀ c ∈ programCells (64+i*56) d, number b c.pos c.width = c.val := by
     intro c m
-    refine cert.1.2 c (List.mem_append_left _ (List.mem_append_right _ ?_))
+    refine cert c (List.mem_append_right _ ?_)
     exact List.mem_flatMap.mpr ⟨(i,d),enum,m⟩
   simp only [programCells,List.forall_mem_cons] at vals
   obtain ⟨kind,flags,off,va,_,fs,ms,al,_⟩ := vals
   simp only [List.getElem_map,List.getElem_range,readProgram,start,stride,header,
     show 3*8 = 24 from rfl,kind,flags,off,va,fs,ms,al]
   rfl
+
+theorem programTable (cert : Executable j b) : loads b = programs j :=
+  read_programs (entryPoint := target (layout j) j.start) (off := (directory j).shoff)
+    (count := (directory j).shnum) fun c m => cert.1.2 c (List.mem_append_left _ m)
 
 theorem image_load (cert : Executable j b) (s : Slot) (mem : s ∈ slots j) :
     let r := s.output.region

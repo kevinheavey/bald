@@ -43,7 +43,7 @@ variable {size : b.size ≤ Std.Usize.max} {select : SelectorFn}
 theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
     (pick : correct select j l) (mem : p ∈ j.parts) {ms : List ByteArray}
     (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
-    (read : readInfoAs 8 1 b = .ok f) (partition : Partitioned f)
+    (read : readInfoAs 8 1 b = .ok f) (partition : Partitioned f) (symbols : f.symbols.size ≤ 2^32)
     (host : p.size + 8 ≤ Std.Usize.max)
     (g : Global) (exec : Bool) {ps : List Nat} {rs : List Site}
     (count : p.size = sec.size)
@@ -67,7 +67,7 @@ theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
     have active := live a List.mem_cons_self
     have owner := row.2.owner
     obtain ⟨room,buf,next,frame⟩ :=
-      step_ok ready file pick active den indexed archive member read size partition mem owner g exec src len host
+      step_ok ready file pick active den indexed archive member read size partition symbols mem owner g exec src len host
     have one : Replays out (atId l p.block.id).address [a] (contents src) (contents buf) := by
       rw [← owner]
       apply Replays.store file (supported ready) active

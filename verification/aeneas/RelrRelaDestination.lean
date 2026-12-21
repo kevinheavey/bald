@@ -1,7 +1,8 @@
 import RelrRelaRead
 
 /-! The in-place writer needs the tags and the reserved file offset.
-Only a fallback calls Image::rela_dyn and needs a PT_LOAD mapping. -/
+The rebuild calls Image::rela_dyn_in and needs a PT_LOAD mapping.
+Extraction projects its ordered packed copies to indexed row reads. -/
 open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted.Mixed
 open decode Edit Reader Replay alloc.vec
@@ -25,7 +26,7 @@ def records (img : Image) : Option (Std.U64 × List Rela) := do
   some (src.address.2, readRows data 0 data.val.length)
 
 /-- First matching tags, first load mapping, a checked span, then the
-actual range, read callback and short-circuiting Rust collection. -/
+complete rows in order. A partial trailing row is ignored. -/
 theorem relaDynEq (img : Image) (fits : FileOffsets img.parsed.elf) :
     img.rela_dyn ⦃ out => out.map (fun (addr, v) => (addr, v.val)) = records img ⦄ := by
   simp only [Image.rela_dyn, Image.Insts.CoreOpsDerefDerefParsedImage.deref,

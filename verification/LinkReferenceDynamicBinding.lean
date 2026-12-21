@@ -41,19 +41,25 @@ theorem dispatchAt (c : Certificate j b) (row : j.jumps[i]? = some sym)
 
 /-- The emitted PLT index counts from the start of DT_JMPREL, even in
 an image with preceding ordinary data relocations. -/
-theorem requestAt (c : Certificate j b) (row : j.jumps[i]? = some sym) :
-    ∃ s, c.obj.symbols[sym]? = some s ∧
-      c.obj.rs[j.pointers.length+i]? = some ⟨slot (bases (plan j).spots) i,.jump s⟩ := by
-  obtain ⟨_,_,_,_,_,_,rows,_⟩ := c.published
-  have eq := congrArg (fun xs => xs[j.pointers.length+i]?) rows
-  rw [List.getElem?_append_right (by simp)] at eq
-  simp only [List.length_map,Nat.add_sub_cancel_left,List.getElem?_map,List.indexed,
-    List.getElem?_indexedFrom,row,Option.map_some,Nat.zero_add] at eq
-  change c.obj.rs[j.pointers.length+i]?.map some =
-    some (jumpRequest (plan j).spots c.obj (i,sym)) at eq
-  cases h : c.obj.symbols[sym]? with
+theorem publishedRequest {o : Dso} {m : Map} {extra : List (Option Request)}
+    (pub : PublishesAt j o m extra) (row : j.jumps[i]? = some sym) :
+    ∃ s, o.symbols[sym]? = some s ∧
+      o.rs[j.pointers.length+extra.length+i]? = some ⟨slot (bases m) i,.jump s⟩ := by
+  obtain ⟨_,_,_,_,_,_,rows,_⟩ := pub
+  have eq := congrArg (fun xs => xs[j.pointers.length+extra.length+i]?) rows
+  rw [← List.append_assoc,List.getElem?_append_right (by simp)] at eq
+  simp only [List.length_append,List.length_map,Nat.add_sub_cancel_left,List.getElem?_map,
+    List.indexed,List.getElem?_indexedFrom,row,Option.map_some,Nat.zero_add] at eq
+  change o.rs[j.pointers.length+extra.length+i]?.map some =
+    some (jumpRequest m o (i,sym)) at eq
+  cases h : o.symbols[sym]? with
   | none => simp [jumpRequest,h] at eq
   | some s => exact ⟨s,rfl,by simpa [jumpRequest,h] using eq⟩
+
+theorem requestAt (c : Certificate j b) (row : j.jumps[i]? = some sym) :
+    ∃ s, c.obj.symbols[sym]? = some s ∧
+      c.obj.rs[j.pointers.length+i]? = some ⟨slot (bases (plan j).spots) i,.jump s⟩ :=
+  publishedRequest c.published row
 
 /-- Every JUMP_SLOT in the discovered group can bind immediately.
 The same resolution determines the call result and the word cached
@@ -82,7 +88,7 @@ theorem bindingInGroup (c : Certificate j b) (o : Dso) (ho : o ∈ c.group.objec
   · simpa using word
 
 theorem bindingMode (c : Certificate j b) : Lazy.eager policy c.obj.dir.ts = j.now := by
-  obtain ⟨_,_,_,_,_,_,_,_,mode⟩ := c.published
+  obtain ⟨_,_,_,_,_,_,_,_,mode,_⟩ := c.published
   exact mode
 
 /-- The input option decides whether the word initially names the
