@@ -79,10 +79,21 @@ fn name_offset(table: &[u8], what: &str) -> Result<u32> {
         bald_error::implementation::integer_context_message(error, format!("{what} offset exceeds u32"))
     })
 }
+
+pub struct OptionalSections {
+    pub stack_note: bool,
+    pub groups: bool,
+    pub extended_indices: bool,
+}
+
+pub struct NameOffsets {
+    pub content: u32,
+    pub relocation: u32,
+}
+
 pub struct SectionNames {
     pub table: Vec<u8>,
-    pub contents: Vec<u32>,
-    pub relocations: Vec<u32>,
+    pub offsets: Vec<NameOffsets>,
     pub stack_note: u32,
     pub group: u32,
     pub symbols: u32,
@@ -90,11 +101,12 @@ pub struct SectionNames {
     pub section_names: u32,
     pub extended_indices: u32,
 }
+
 pub fn build_section_names(
     outsecs: &[OutputSection],
     relocations: &[Vec<Rela>],
     arch: Arch,
-    needs_extended_indices: bool,
+    optional: OptionalSections,
     crel: &[Vec<u8>],
 ) -> Result<SectionNames> {
     if relocations.len() != outsecs.len() {
@@ -104,27 +116,32 @@ pub fn build_section_names(
             relocations.len()
         )));
     }
-    let mut table = vec![0];
-    let mut contents = Vec::with_capacity(outsecs.len());
-    for section in outsecs {
-        contents.push(name_offset(&table, "relocatable section name")?);
+    // Reserve room for metadata and one short name per section without a sizing pass.
+    let mut table = Vec::with_capacity(64 + 8 * outsecs.len());
+    table.push(0);
+    let mut offsets = Vec::with_capacity(outsecs.len());
+    for (index, (section, records)) in outsecs.iter().zip(relocations).enumerate() {
+        // ELF permits sh_name to point inside a string. Each relocation name
+        // ends with its target's name, so emit that suffix just once.
+        let relocation = if records.is_empty() {
+            0
+        } else {
+            let start = name_offset(&table, "relocation section name")?;
+            table.extend_from_slice(Encoding::for_section(crel, index, arch, section.sh_type).prefix());
+            start
+        };
+        let content = name_offset(&table, "relocatable section name")?;
         table.extend_from_slice(&section.name);
         table.push(0);
+        offsets.push(NameOffsets { content, relocation });
     }
     let stack_note = name_offset(&table, "GNU-stack section name")?;
-    table.extend_from_slice(b".note.GNU-stack\0");
+    if optional.stack_note {
+        table.extend_from_slice(b".note.GNU-stack\0");
+    }
     let group = name_offset(&table, "COMDAT group section name")?;
-    table.extend_from_slice(b".group\0");
-    let mut relocation_names = Vec::with_capacity(outsecs.len());
-    for (index, section) in outsecs.iter().enumerate() {
-        if relocations[index].is_empty() {
-            relocation_names.push(0);
-            continue;
-        }
-        relocation_names.push(name_offset(&table, "relocation section name")?);
-        table.extend_from_slice(Encoding::for_section(crel, index, arch, section.sh_type).prefix());
-        table.extend_from_slice(&section.name);
-        table.push(0);
+    if optional.groups {
+        table.extend_from_slice(b".group\0");
     }
     let symbols = name_offset(&table, "symbol-table section name")?;
     table.extend_from_slice(b".symtab\0");
@@ -133,20 +150,10 @@ pub fn build_section_names(
     let section_names = name_offset(&table, "section-name table name")?;
     table.extend_from_slice(b".shstrtab\0");
     let extended_indices = name_offset(&table, "extended-index section name")?;
-    if needs_extended_indices {
+    if optional.extended_indices {
         table.extend_from_slice(b".symtab_shndx\0");
     }
-    Ok(SectionNames {
-        table,
-        contents,
-        relocations: relocation_names,
-        stack_note,
-        group,
-        symbols,
-        strings,
-        section_names,
-        extended_indices,
-    })
+    Ok(SectionNames { table, offsets, stack_note, group, symbols, strings, section_names, extended_indices })
 }
 
 /// Encode a CREL stream with explicit addends and byte-scaled offsets.

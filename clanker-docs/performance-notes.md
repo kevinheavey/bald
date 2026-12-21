@@ -6,6 +6,27 @@ numbers are historical; measurement rules are in
 
 ## Relocation and output copying
 
+### Section names in partial links (2026-12-21)
+
+In an ELF `-r` link the relocation section already contains the target's
+name as a suffix. Emit the appropriate `.rel`, `.rela` or `.crel` prefix,
+then record the target's `sh_name` just before appending its name. This
+needs one pass and one array of offset pairs. Omit the synthetic
+`.note.GNU-stack` and `.group` strings when their headers are absent.
+
+On the same inputs as the file alignment check below, the 13,358 changed
+files saved a further 4,175,224 bytes, including 3,038,112 across 10,000
+unstripped modules. Both embedded purgatory objects shrank by 48 bytes.
+All section names resolved identically. Outside the section name tables,
+only header fields, padding and build IDs changed.
+
+The Gentoo v6 replay covered another 2,926 partial links and saved
+1,521,440 bytes. GRUB consumed all 301 relinked i386 modules. In a
+separate extended-index test with 32,783 relocated sections, the two
+offsets for each pair shared 46 bytes of name data. GNU ld 2.44 and
+LLD 23 each produced byte-identical second-stage objects from the old
+and new outputs in both linker modes on i386, x86-64 and x32.
+
 ### File alignment in GNU partial links (2026-12-21)
 
 Linux embeds the relocatable `arch/x86/purgatory/purgatory.ro` in the

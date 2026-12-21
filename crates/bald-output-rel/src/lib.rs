@@ -26,7 +26,7 @@ use bald_output_rel_copy::bounds::{add, output_range};
 use bald_output_rel_copy::image::Image;
 use bald_output_rel_copy::tombstones::write as write_tombstones;
 use bald_output_rel_plan::{RelPlan, plan as plan_relocatable};
-use bald_output_rel_tables::{Encoding, SectionNames, build_section_names};
+use bald_output_rel_tables::{Encoding, OptionalSections, SectionNames, build_section_names};
 use bald_resolve_types::Resolution;
 use bytemuck::Zeroable;
 use std::path::Path;
@@ -170,7 +170,9 @@ fn layout_output(
     crel: Vec<Vec<u8>>,
 ) -> Result<OutputLayout> {
     let needs_extended_indices = plan.sym_xindex.is_some();
-    let names = build_section_names(outsecs, &plan.out_relas, arch, needs_extended_indices, &crel)?;
+    let optional =
+        OptionalSections { stack_note, groups: !plan.groups.is_empty(), extended_indices: needs_extended_indices };
+    let names = build_section_names(outsecs, &plan.out_relas, arch, optional, &crel)?;
     let payload = layout_payload(outsecs, plan, arch, lld, stack_note, &crel)?;
 
     let symbol_offset = align_up(payload.end, 8, "symbol table")?;
@@ -437,7 +439,7 @@ fn primary_section_headers(lld: bool, plan: &RelPlan, bin: &Bin<'_>, layout: &Ou
         if plan.n_hidden != 0 && plan.shndx_of[index] == 0 {
             continue;
         }
-        let name = *layout.names.contents.get(index).context("section-name layout is missing an output section")?;
+        let name = layout.names.offsets.get(index).context("section-name layout is missing an output section")?.content;
         let offset = *layout.payload.sections.get(index).context("payload layout is missing an output section")?;
         let address = if lld { 0 } else { section.addr };
         let strings = if !lld && section.name.as_ref() == b".stab" {
@@ -485,7 +487,7 @@ fn append_relocation_headers(
             continue;
         }
         let name =
-            *layout.names.relocations.get(index).context("relocation-name layout is missing an output section")?;
+            layout.names.offsets.get(index).context("relocation-name layout is missing an output section")?.relocation;
         let output_section = outsecs.get(index).context("relocation plan references a missing output section")?;
         let target_index = *plan.shndx_of.get(index).context("relocation plan is missing a target section index")?;
         let encoding = layout.encoding(index, output_section);
