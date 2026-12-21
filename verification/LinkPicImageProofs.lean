@@ -56,6 +56,25 @@ theorem prepared {opts : Options} {r : Request} {x : Output}
     subst y
     exact ⟨j,opts.relax,inputs,.inl rfl,first⟩
 
+/-- Every required object and every chosen physical archive member passed
+the ordinary input checks, even when several occurrences have equal bytes. -/
+theorem inspected_inputs {r : Request} {j : Job} (ok : input r = .ok j) :
+    ∃ ms, archiveGroup r.regular.length r.archives .pic = .ok ms ∧
+      parseWith r.regular ms r.gc r.options .pic = .ok j ∧
+      (∀ b ∈ r.regular, inspect b (Packing.ScriptLayout.rules r.options) = .ok ()) ∧
+      ∀ n b, ms[n]? = some b →
+        some (r.regular.length + n) ∈ (LinkResolve.select j.source.input).map LinkResolve.Object.fileSlot →
+        inspect b (Packing.ScriptLayout.rules r.options) = .ok () := by
+  obtain ⟨_,_,rest⟩ := bind_read ok
+  obtain ⟨ms,archive,rest⟩ := bind_read rest
+  obtain ⟨_,regular,rest⟩ := bind_read rest
+  obtain ⟨job,parsed,rest⟩ := bind_read rest
+  obtain ⟨_,members,last⟩ := bind_read rest
+  cases last
+  refine ⟨ms,archive,parsed,Sequence.inspectAll_exact.mp regular,?_⟩
+  intro n b atSlot selected
+  exact Sequence.inspectAll_exact.mp members b (selected_member_slot.mpr ⟨n,atSlot,selected⟩)
+
 theorem link_fields {opts : Options} {r : Request} {b : ByteArray} (ok : link opts r = .ok b) :
     ∃ ms j l relax x,
       archiveGroup r.regular.length r.archives .pic = .ok ms ∧
@@ -68,9 +87,7 @@ theorem link_fields {opts : Options} {r : Request} {b : ByteArray} (ok : link op
   simp only [check,ready,Bool.and_eq_true] at verified
   have valid := (check_iff ..).mp verified.1
   obtain ⟨j,relax,inputs,mode,made⟩ := prepared ready
-  obtain ⟨_,_,rest⟩ := bind_read inputs
-  obtain ⟨ms,archive,rest⟩ := bind_read rest
-  obtain ⟨_,_,parsed⟩ := bind_read rest
+  obtain ⟨ms,archive,parsed,_⟩ := inspected_inputs inputs
   obtain ⟨l,all⟩ := produced made
   exact ⟨ms,j,l,relax,x,archive,parsed,mode,ready,valid,all⟩
 

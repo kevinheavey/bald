@@ -64,6 +64,13 @@ symbol table index. A slot contains the winner's address, or zero for
 an unresolved ordinary weak name. The displacement is the slot address
 plus the RELA addend minus the address of the field.
 
+For a lazy archive, only selected members contribute input requirements.
+An unused member can request an executable stack without preventing a
+GOT link. Extracting it with `-u` makes the same request an error.
+[Pic.inspected_inputs](../verification/LinkPicImageProofs.lean) covers
+every regular object and every selected physical slot in the final
+archive group, including repeated occurrences of identical bytes.
+
 A symbol at an empty section or zero-size COMMON definition still
 has an aligned address. Its GOT word moves with the image. The
 [placement check](../verification/LinkReferenceSpec.lean) permits
