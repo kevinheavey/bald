@@ -8,6 +8,7 @@ import struct
 import subprocess
 import tempfile
 
+from link_reference_slots import eager_symbols
 from link_reference_static import check_static
 from link_reference_boundaries import check_boundaries
 from link_reference_tools import (
@@ -297,7 +298,7 @@ def frame_checks(ref, start, two, inputs):
 def stripped_checks(ref, case, path, inputs, expected):
     # The chain traverses PC32, absolute, signed, PC64 and PLT32 fields
     # before reaching BSS. The COMMON case also checks both SIZE widths.
-    if case not in {"chain", "zero-fill", "common-aligned", "unaligned",
+    if case not in {"chain", "zero-fill", "common-aligned", "unaligned", "eager-symbols",
                     "state", "collect", "rescan", "boot-archive"}:
         return 0
     out = Path("stripped")
@@ -1030,6 +1031,7 @@ def check(ref, producers):
         "early-undefined": ["-u", "choose", strong, start],
     }
     cases = [
+        eager_symbols(),
         ("lazy-before-object", 42, [start, "lib.a", spare], []),
         ("lazy-before-whole", 17, [start, "single.a", *whole], []),
         ("multiple-groups", 29, [start, *left, *right, *left], []),
