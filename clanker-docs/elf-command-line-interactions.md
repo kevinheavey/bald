@@ -1048,12 +1048,9 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   each delimiter history into the Rust input constructor. For an
   ordered sequence of snapshots with matching group states, it checks
   the complete list of constructed and finalized records.
-  Aeneas cannot yet
-  translate the filename lifetime inside a mutable slice. The extraction
-  script copies the input record and loop from Rust, making the kind
-  payload generic in place of its lifetime. The proof converts to and
-  from the extracted parser records field by field. It assumes this
-  change of type preserves the Rust lifetime semantics.
+  The loop and constructor use the same translated Rust input record.
+  The input kind is an opaque parameter. The proof retains it unchanged,
+  including any borrowed filename, without inspecting its contents.
 * [Help and version](../verification/aeneas/CliInfoRefines.lean) checks
   all normalized words against the extracted handler. It proves the
   reply or deferred state over an arbitrary list of heads that reach

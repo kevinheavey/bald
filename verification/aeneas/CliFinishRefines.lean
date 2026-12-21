@@ -1,18 +1,17 @@
-import CliFinish
 import CliInputsRefines
 import CliArchiveRefines
 
 /-! The final output kind applies to the entire slice of parsed inputs.
-The loop is extracted with an arbitrary kind payload. We connect its
-records field by field to those constructed by the parser. -/
-open Aeneas Aeneas.Std Result cli_finish
+The finalization loop and the input constructor share the same translated
+Rust record, including its original borrowed kind payload. -/
+open Aeneas Aeneas.Std Result bald_args_state bald_args_state.bald_args_common
 namespace CliFinish.Extracted
 
-variable {K : Type}
+variable {σ : Type} [Payloads σ]
 
-private def force (x : Input K) := { x with link_static := true }
+private def force (x : Input) := { x with link_static := true }
 
-private theorem update (inputs : Slice (Input K)) :
+private theorem update (inputs : Slice Input) :
     finish_library_search_loop ⟨inputs, 0⟩ (fun it => it) ⦃ out =>
       out.slice.val = inputs.val.map force ⦄ := by
   unfold finish_library_search_loop
@@ -22,7 +21,7 @@ private theorem update (inputs : Slice (Input K)) :
     simp [finish_library_search_loop.body, core.slice.iter.IteratorIterMut.next, contents, WP.spec_ok]
   | cons x xs =>
     rw [← contents]
-    let _ : Inhabited (Input K) := ⟨x⟩
+    let _ : Inhabited Input := ⟨x⟩
     apply WP.spec_mono (core.slice.iter.IterMut.loop_updateBody.spec
       (fun row => ok (force row)) (fun _ row y => y = force row)
       finish_library_search_loop.body ⟨inputs, 0⟩ rfl (fun _ _ => by simp [WP.spec_ok]) (by
@@ -38,7 +37,7 @@ private theorem update (inputs : Slice (Input K)) :
     simp only [List.length_map] at hj
     simpa only [List.getElem_map, getElem!_pos out.slice.val i hi, getElem!_pos inputs.val i hj] using each i hj
 
-theorem finish (inputs : Slice (Input K)) (relocatable : Bool) :
+theorem finish (inputs : Slice Input) (relocatable : Bool) :
     finish_library_search inputs relocatable ⦃ out =>
       out.val = inputs.val.map (fun x => { x with link_static := relocatable || x.link_static }) ⦄ := by
   cases relocatable
@@ -48,29 +47,6 @@ theorem finish (inputs : Slice (Input K)) (relocatable : Bool) :
     apply WP.spec_bind (update inputs)
     intro out post
     simp [post, WP.spec_ok, force]
-
-open bald_args_state
-variable {σ : Type} [Payloads σ]
-
-private abbrev Original := bald_args_common.Input
-private abbrev Row := cli_finish.Input bald_args_common.InputKind
-
-def pack (x : Original) : Row :=
-  ⟨x.kind, x.direct, x.script_applied, x.as_needed, x.copy_needed, x.whole_archive, x.weak, x.lazy,
-   x.binary, x.link_static, x.group⟩
-
-def unpack (x : Row) : Original :=
-  ⟨x.kind, x.direct, x.script_applied, x.as_needed, x.copy_needed, x.whole_archive, x.weak, x.lazy,
-   x.binary, x.link_static, x.group⟩
-
-theorem records (inputs : Slice Original) (relocatable : Bool) :
-    finish_library_search (Slice.from (inputs.val.map pack) (by simp)) relocatable
-      ⦃ out => out.val.map unpack =
-        inputs.val.map (fun x => { x with link_static := relocatable || x.link_static }) ⦄ := by
-  apply WP.spec_mono (finish _ _)
-  intro out post
-  rw [post, Slice.from_val, List.map_map, List.map_map]
-  rfl
 
 /-! From local snapshots to final parser records. The snapshots supply
 the other positional flags. The delimiter state supplies both the group
@@ -140,8 +116,8 @@ theorem afterPrefix (lld : Bool) (es : List CliArchive.Edge) (base : InputState)
 theorem prepare (xs : List Request) (relocatable : Bool) (fits : xs.length ≤ Std.Usize.max)
     (h : ∀ x ∈ xs, x.valid) :
     ∃ inputs : Slice bald_args_common.Input, xs.mapM Request.read = ok inputs.val ∧
-      cli_finish.finish_library_search (Slice.from (inputs.val.map pack) (by simp)) relocatable
-        ⦃ out => out.val.map unpack = xs.map (record relocatable) ⦄ := by
+      finish_library_search inputs relocatable
+        ⦃ out => out.val = xs.map (record relocatable) ⦄ := by
   refine ⟨Slice.from (xs.map (record false)) (by simpa using fits), ?_, ?_⟩
   · rw [Slice.from_val]
     clear fits
@@ -152,7 +128,7 @@ theorem prepare (xs : List Request) (relocatable : Bool) (fits : xs.length ≤ S
       simp [List.mapM_cons, capture x h.1, ih h.2]
       rw [map_eq_bind_pure_comp]
       simp [pure]
-  · apply WP.spec_mono (records _ _)
+  · apply WP.spec_mono (finish _ _)
     intro out post
     rw [post, Slice.from_val, List.map_map]
     rfl
