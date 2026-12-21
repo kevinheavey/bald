@@ -458,6 +458,11 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   segment's code or RELRO data, so those images crash or read zeros. The
   PT_GNU_RELRO likewise starts at the first page holding no writable data,
   so the loader never makes such data read-only.
+- In LLD mode a `PHDRS` LOAD whose sections are all empty stays in the table
+  (ld.lld drops it, LLD #94668). Its offset matches its address modulo the
+  page size, since glibc refuses a library otherwise. One that would share a
+  page with another LOAD names the next page boundary: loaders map the whole
+  page of an address inside one, over the neighbour's contents.
 - Under a `-z now` script's `.got` the GOT's own slots precede `.got.plt` (ld
   puts `.got.plt` first).
 - Without a script, strings are not tail-merged, in both modes.

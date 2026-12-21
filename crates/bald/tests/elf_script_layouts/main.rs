@@ -41,6 +41,7 @@ mod lld_bare_metal_orphans;
 mod lld_bare_metal_targets;
 mod lld_dot_before_first_section;
 mod lld_emitted_relocation_orphans;
+mod lld_empty_phdrs_segments_load;
 mod lld_firmware_scripts;
 mod lld_full_scripts;
 mod lld_lit_followups;
