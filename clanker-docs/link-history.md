@@ -129,6 +129,44 @@ file at each path and freshly resolved providers after every edit.
 [Dynamic histories](link-dynamic-history.md) check the Rust writes,
 current loader scope and the results of bound calls at each step.
 
+## Keeping old section addresses
+
+[The retained-layout writer](../verification/LinkRetained.lean) handles
+ordinary x86-64 `LinkReference.link` requests. Recompute the current job,
+including archive selection and collection. The previous file,
+binding cache and section reservations can be arbitrary. An input slot
+is identified by its current object ordinal and section index. A name,
+flag, alignment or storage mismatch invalidates the reservation.
+The old slot supplies no definitions, labels or input bytes.
+
+[The planner](../verification/LinkRetainedSlots.lean) rounds new ordinary
+contributions to 32 bytes. It can extend a reservation across a retired
+slot to keep its next neighbor in place. Each contribution has at most
+63 bytes of extra capacity, even with malformed old addresses. It leaves
+zero-size anchors and a single frame contribution intact. Multiple frame sections, scripts,
+mergeable constants and other unsupported reservation cases use the
+canonical sparse writer. If any reused slot would move in either file
+or virtual coordinates, the entire proposal falls back.
+
+The fast path preflights canonical feasibility without building that
+file. It checks the proposed input plan, then emits only the sparse
+writes for the new layout. [The mapping proof](../verification/LinkRetainedPlacement.lean)
+uses the permutation of live sections and the bound on each original
+size to transfer the executable contract to the original job. It covers
+the entry point, load permissions, alignment, separation and zero-fill.
+Neither a candidate audit nor a comparison with a fresh output is
+required to accept the repair.
+
+[Agreement](../verification/LinkRetainedAgreement.lean) covers both
+possible outcomes. An error has the exact fresh diagnostic. A success
+agrees with the independently placed fresh output on all live fields
+and winners, and carries the write queue applied to its predecessor.
+[Histories](../verification/LinkRetainedHistory.lean) proves this for
+each step of every finite edit list. After any number of failures, a
+reused slot keeps the file offset and virtual address of the last
+successful publication. This guarantee is about the Lean reservation
+policy. Bald can use different capacities and move different sections.
+
 ## Thin archive edits
 
 [The thin archive history](../verification/link_thin_history.py) keeps the
