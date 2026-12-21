@@ -227,7 +227,7 @@ run_cmd do
       ``Frame.kept_with_code, ``Frame.preserved,
       ``attributes, ``excluded_absent, ``retained_input, ``merge_bytes,
       ``anonymous, ``zero_slot, ``zero_origin, ``zero_bytes, ``zero_store,
-      ``live_binding, ``site_origin, ``missing_weak,
+      ``live_binding, ``site_origin, ``LinkPlan.Correct.missing, ``missing_weak,
       ``absolute_target, ``absolute_bytes, ``absolute_directory, ``LinkObjects.parse_constants,
       ``LinkObjects.Sources.unique, ``LinkObjects.Sources.disjoint, ``absent_parts,
       ``LinkObjects.parsed_plan, ``command_root, ``command_row, ``entry_origin,

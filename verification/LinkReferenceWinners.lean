@@ -162,6 +162,7 @@ theorem Sources.demand {reg arc opt i os r} (h : Sources reg arc opt i)
   rcases h.member trace selected with assigned | ⟨idx,b,f,slot,read,raw,table⟩
   · simp only [LinkOptions.extra,List.mem_singleton] at assigned
     subst o
+    simp only [Object.refs,LinkOptions.command,List.append_nil] at decl
     obtain ⟨name,mem,eq⟩ := List.mem_map.mp decl
     exact .inl ⟨name,mem,eq.symm⟩
   right

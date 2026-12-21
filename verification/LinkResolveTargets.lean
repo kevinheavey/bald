@@ -113,7 +113,10 @@ theorem Correct.targets {o : Output} (h : Correct s o)
   have existsDef : candidates s.input k ≠ [] := by
     rcases demand with hard | provided
     · rw [← (select_exact s.input _).mpr t] at hard
-      exact h.resolved.2 ⟨k, false⟩ hard rfl
+      intro none
+      have absent := (lookup_missing _ _).mpr none
+      rw [lookup_oracle] at absent
+      exact (h.missing ok name absent).2 hard
     · rw [ordered_eq (i := s.input) t]
       exact provided
   cases win : lookup s.input k with

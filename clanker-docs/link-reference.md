@@ -226,6 +226,21 @@ archive extraction, visibility precedence and C++ COMDAT selection.
 The [static cases](../verification/link_reference_static.py) include
 freestanding GCC and Clang programs.
 
+## Undefined symbols and live references
+
+[Resolution](../verification/LinkResolve.lean) uses all strong undefined
+declarations for archive search. A member can be extracted by a reference
+that section GC later removes. Retained data from that member still
+belongs in the image.
+
+[The final check](../verification/LinkObjects.lean) requires a definition
+for every explicit root and every live strong use. An unresolved reference
+in a collected section, an excluded section or a losing COMDAT does not
+prevent linking. A live weak reference can resolve to zero only when
+all selected declarations of that name are weak. Dormant archive members
+cannot change this decision. [Tests](../verification/link_reference_live.py)
+cover archive demand, discarded references and forced roots.
+
 ## Excluded sections
 
 `SHF_EXCLUDE` removes a section from the static image before GC. It takes
@@ -2552,13 +2567,14 @@ global `STT_OBJECT` and `STT_COMMON` tentative definitions,
 optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,
 PC64, 32, 32S, SIZE32 and SIZE64. It accepts NONE in ordinary
-initialized sections. An undefined strong name used only by NONE still
+initialized sections. An undefined strong name used only by a live NONE still
 fails resolution, as in GNU ld and the tested LLD 23.1.5 and 23.1.6.
 Bald's [LLD compatibility test](../crates/bald/tests/elf/symbols_versions.rs)
 allows such a name to remain undefined. Bald in GNU mode rejects it.
 
-The linker requires a defined entry, resolved strong
-references, power-of-two alignments up to 2^46, an end address below
+The linker requires a defined entry, resolved explicit roots and
+[live strong references](#undefined-symbols-and-live-references),
+power-of-two alignments up to 2^46, an end address below
 2^47 and an ELF program table fitting in 65536 bytes. A zero section
 alignment is equivalent to one. COMMON requires a positive alignment.
 For mergeable read-only constants, the reference accepts whole

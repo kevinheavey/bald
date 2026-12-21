@@ -19,7 +19,7 @@ def check_excluded(ref, producers):
         .section .data.ignored,"awe",@progbits
         .global gone
         gone: .ascii "EXCLUDED_SECTION_SENTINEL"
-              .quad answer
+              .quad absent
         .section .bss.ignored,"aweR",@nobits
         .global dropped_bss
         dropped_bss: .skip 8

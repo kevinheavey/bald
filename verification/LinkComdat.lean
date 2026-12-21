@@ -225,7 +225,7 @@ theorem winner_exact (i : Input) : resolveMir i = lookup i := by
 def accepted (i : Input) : Bool :=
   (survivors i).all (fun d =>
     (LinkBinding.run LinkBindingRepair.policy (rows i d.key)).any fun s => !s.collision) &&
-  ((select i).flatMap Object.refs).all (fun r => r.weak || (resolveMir i r.key).isSome)
+  ((select i).flatMap Object.required).all (fun r => r.weak || (resolveMir i r.key).isSome)
 
 theorem accepted_eq (i : Input) : accepted i = LinkBinding.accepted LinkBindingRepair.policy i := by
   simp only [accepted, LinkBinding.accepted, LinkBinding.winners, winner_exact, rows_eq,

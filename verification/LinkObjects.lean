@@ -354,8 +354,9 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   let rows ← f.symbols.toList.indexed.mapM read
   need (mode == .certificate || f.table == 0 || orderedBindings f) "invalid symbol table sh_info"
   let properties ← LinkProperty.read b f strings
-  let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,
-    some idx,visibilityRequests f,properties,ordinary⟩
+  let refs := rows.filterMap Prod.snd
+  let obj : Object := ⟨groups,rows.filterMap Prod.fst,if mode == .certificate then refs else [],
+    some idx,visibilityRequests f,properties,ordinary,if mode == .certificate then [] else refs⟩
   return ⟨obj,strings⟩
 
 def isUnwind (name : List Nat) := name == ".eh_frame".toList.map Char.toNat
@@ -536,13 +537,13 @@ The history checker has its own fixed input profile and file numbering. -/
 def LinkOptions.command (opt : LinkOptions) : Object :=
   let defs := opt.definitions.map Assignment.defn
   let refs := (opt.start :: opt.forced).map fun n => Ref.mk (key n.bytes) false
-  ⟨[],defs,refs,none,[],[],[]⟩
+  ⟨[],defs,refs,none,[],[],[],[]⟩
 
 def LinkOptions.extra (opt : LinkOptions) (mode : ReadMode) : List Object :=
   let defs := opt.definitions.map Assignment.defn
   match mode with
   | .reference | .runtime => [opt.command]
-  | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none,[],[],[]⟩]
+  | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none,[],[],[],[]⟩]
 
 /-- The synthetic file containing the command roots owns separate BSS
 storage for each winning tentative definition. The reserved section
@@ -680,14 +681,14 @@ def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
   let targetPlaced := fun k weak =>
     match lookup i k with
     | some t => placed t.sectionId
-    | none => mode != .certificate && weak
+    | none => mode != .certificate && weak && weakOnly i k
   need (ids.contains d.sectionId && !active.isEmpty && s.roots.all placed &&
     active.all (fun p =>
       p.block.markers.all (fun m => targetPlaced m.key m.weak) &&
       -- Runtime links compact a mixed frame section after code GC.
       ((mode == .runtime && p.block.unwind) ||
         p.block.sites.all (fun a => a.key.all (fun k => targetPlaced k a.weakUndef)))))
-    "missing live target"
+    "missing live target for unresolved symbol or discarded section"
   let extra := if opt.orphanPolicy == some .error then opt.orphans i active else []
   need extra.isEmpty ("orphan section " ++ (extra.head?.map Relr.Dynamic.Script.spelling).getD "")
   return ⟨s,active,d,opt,absolute⟩
