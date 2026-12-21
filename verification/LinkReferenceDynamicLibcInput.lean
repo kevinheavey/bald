@@ -77,7 +77,7 @@ structure Input where
   internal : List Site
   resolve : Resolve
 
-def read (loader : Name) (b : ByteArray) : Except String Input := do
+def read (loader : Name) (b : ByteArray) (now : Bool := false) : Except String Input := do
   need (loader.head? == some 47 && !loader.contains 0 && loader.length < 4096) "invalid interpreter"
   let f ← readInfoAs 8 1 b
   inspectSections b f
@@ -124,8 +124,10 @@ def read (loader : Name) (b : ByteArray) : Except String Input := do
             [0xe8,0xe9].contains (text.piece.content.getD (offset-1) 0)) "expected libc PLT32 branch"
           calls := ⟨offset,idx+2,true,2^64-4⟩ :: calls
   let (imports,refs) ← importSlots (start::resolved) calls.reverse
-  let j : Job := ⟨ascii "<main>",groups.map Group.piece,[⟨exported,none⟩],imports,[],refs,
-    some (loader,0),[],[soname],[]⟩
+  let j : Job :=
+    {soname := ascii "<main>", pieces := groups.map Group.piece,
+     exports := [⟨exported,none⟩], imports, calls := refs, startup := some (loader,0),
+     needed := [soname], now}
   let j ← FrameIndex.attach plan j frames fun m => groups.flatMap (Group.bases m)
   return ⟨j,groups,entry,internal,resolve⟩
 

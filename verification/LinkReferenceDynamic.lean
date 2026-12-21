@@ -45,10 +45,13 @@ def chunks (j : Job) (m : Map) : List Chunk :=
     [(7,addr m ".rela.dyn"),(8,24*j.pointers.length),(9,24)]
   let interp := j.startup.toList.map fun (path,_) =>
     Chunk.mk ".interp" 1 2 1 0 "" 0 (literalCells 0 (path ++ [0]))
-  let identity := if j.startup.isSome then [(21,0),(0x6ffffffb,0x8000000)]
-    else [(14,offset j.soname strings)]
+  let identity := if j.startup.isSome then [(21,0)] else [(14,offset j.soname strings)]
+  -- DF_BIND_NOW and DF_1_NOW request eager resolution. Preserve DF_1_PIE.
+  let pie := if j.startup.isSome then 0x8000000 else 0
+  let flags := if j.now then [(30,8),(0x6ffffffb,pie+1)]
+    else if j.startup.isSome then [(0x6ffffffb,pie)] else []
   let tags := (j.needed.map fun n => (1,offset n strings)) ++
-    identity ++ [(5,addr m ".dynstr"),(10,strtab.length),
+    identity ++ flags ++ [(5,addr m ".dynstr"),(10,strtab.length),
     (6,addr m ".dynsym"),(11,24),(4,addr m ".hash"),(0x6ffffef5,addr m ".gnu.hash")] ++
     j.versions.tags m ++ rela ++ pltTags j m ++ [(0,0)]
   let payload := j.pieces.map fun p =>
@@ -65,8 +68,10 @@ def plan (j : Job) :=
   { l with entry := (j.startup.map fun (x : Name × Nat) => addr l.spots ".text" + x.2).getD 0 }
 
 def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
-    (libs : List ByteArray) (runtime : List ByteArray := []) : Except String Job := do
+    (libs : List ByteArray) (runtime : List ByteArray := []) (now : Bool := false) :
+    Except String Job := do
   let (j,records) ← inputs soname version interp b libs runtime
+  let j := {j with now}
   FrameIndex.attach plan j records fun m =>
     j.pieces.map fun p => ⟨p.sec.index,addr m p.label,addr m p.label⟩
 
@@ -75,6 +80,8 @@ def expected (j : Job) : List Relr.Dynamic.DynSym :=
 
 def absolute (m : Map) (o : Relr.Dynamic.Dso) (r : Reference) : Option Relr.Dynamic.Request := do
   return ⟨addr m ".data"+r.offset,.absolute (← o.symbols[r.sym]?) r.addend⟩
+
+def policy : Relr.Dynamic.Lazy.Policy := {strict := true}
 
 /-- Demand a physical lookup entry for each planned export. The dynamic
 reader recovers the directory and hash chains from PT_LOAD and PT_DYNAMIC. -/
@@ -85,7 +92,8 @@ def Publishes (j : Job) (o : Relr.Dynamic.Dso) :=
     (fun n => j.versions.required.filter (·.1 == n)) ∧
   o.rs.map some = j.pointers.map (absolute (plan j).spots o) ++
     j.jumps.indexed.map (jumpRequest (plan j).spots o) ∧
-  Relr.Dynamic.publicIndices o.symbols = List.range' (j.imports.length+1) j.exports.length
+  Relr.Dynamic.publicIndices o.symbols = List.range' (j.imports.length+1) j.exports.length ∧
+  Relr.Dynamic.Lazy.eager policy o.dir.ts = j.now
 
 instance (j : Job) (o : Relr.Dynamic.Dso) : Decidable (Publishes j o) := by
   unfold Publishes
@@ -100,8 +108,6 @@ def Covered (j : Job) (o : Relr.Dynamic.Dso) :=
 instance (j : Job) (o : Relr.Dynamic.Dso) : Decidable (Covered j o) := by
   unfold Covered
   infer_instance
-
-def policy : Relr.Dynamic.Lazy.Policy := {strict := true}
 
 def bindNow (os : List Relr.Dynamic.Dso) (o : Relr.Dynamic.Dso) :=
   Relr.Dynamic.applies (Relr.Dynamic.scopeOf os) o.mem o.rs

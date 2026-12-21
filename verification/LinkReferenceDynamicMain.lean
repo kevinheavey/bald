@@ -6,9 +6,9 @@ import LinkReferenceDynamicLibc
 open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic (-o|--check|--compare-plt|--compare-data) FILE " ++
-  "(-shared -soname NAME [--version NAME] | -pie --dynamic-linker PATH) OBJECT [LIBRARY ...] " ++
+  "[-z lazy|-z now] (-shared -soname NAME [--version NAME] | -pie --dynamic-linker PATH) OBJECT [LIBRARY ...] " ++
   "[--runtime LIBRARY ...] " ++
-  "or (-o|--check) FILE -pie --dynamic-linker PATH --glibc OBJECT"
+  "or (-o|--check) FILE [-z lazy|-z now] -pie --dynamic-linker PATH --glibc OBJECT"
 
 private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
   IO.FS.withFile path .writeNew fun f => f.write b
@@ -17,8 +17,13 @@ private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
 
 def main (args : List String) : IO Unit := do
   let mode::path::opts := args | throw (IO.userError usage)
+  let (now,opts) ← match opts with
+    | "-z"::"now"::tail => pure (true,tail)
+    | "-z"::"lazy"::tail => pure (false,tail)
+    | "-z"::_ => throw (IO.userError usage)
+    | _ => pure (false,opts)
   if let ["-pie","--dynamic-linker",loader,"--glibc",obj] := opts then
-    let x ← IO.ofExcept (Libc.prepare (ascii loader) (← IO.FS.readBinFile obj))
+    let x ← IO.ofExcept (Libc.prepare (ascii loader) (← IO.FS.readBinFile obj) now)
     match mode with
     | "-o" => return ← publish path (← IO.ofExcept (Libc.link x)) true
     | "--check" =>
@@ -43,8 +48,8 @@ def main (args : List String) : IO Unit := do
   let tls := Tls.isProvider f
   let j ← IO.ofExcept (if tls then do
       Relr.Elf.need (interp.isNone && version.isNone && others.isEmpty && extra.isEmpty) "expected unversioned leaf TLS module"
-      Tls.prepare (ascii name) obj f
-    else prepare (ascii name) version interp obj others extra)
+      Tls.prepare (ascii name) obj f now
+    else prepare (ascii name) version interp obj others extra now)
   match mode with
   | "-o" =>
     let b ← IO.ofExcept (if tls then Tls.link j else link j)

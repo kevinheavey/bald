@@ -16,13 +16,14 @@ structure Job where
   soname : Name
   pieces : List Piece
   exports : List Export
-  imports : List Import
-  pointers : List Reference
-  calls : List Reference
-  startup : Option (Name × Nat)
-  libraries : List Relr.Dynamic.Source
-  needed : List Name
-  ranges : List LinkObjects.Unwind.Span
+  imports : List Import := []
+  pointers : List Reference := []
+  calls : List Reference := []
+  startup : Option (Name × Nat) := none
+  libraries : List Relr.Dynamic.Source := []
+  needed : List Name := []
+  ranges : List LinkObjects.Unwind.Span := []
+  now : Bool := false
 
 def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups
 
@@ -95,7 +96,9 @@ def inputs (soname : Name) (version interp : Option Name) (b : ByteArray)
     calls.all fun r => calls.all fun s =>
       r.offset == s.offset || r.offset+5 ≤ s.offset || s.offset+5 ≤ r.offset)
     "overlapping PLT32 instructions"
-  return (⟨soname,parts,exports,imports,pointers,calls,startup,sources,providers.map (·.dir.soname),
-    []⟩,frames.reverse.flatMap Prod.snd)
+  let j : Job :=
+    {soname, pieces := parts, exports, imports, pointers, calls, startup,
+     libraries := sources, needed := providers.map (·.dir.soname)}
+  return (j,frames.reverse.flatMap Prod.snd)
 
 end LinkReference.Dynamic

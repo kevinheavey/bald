@@ -143,7 +143,7 @@ run_cmd do
     ``LinkReference.Dynamic.pointer, ``LinkReference.Dynamic.required,
     ``LinkReference.Dynamic.entry, ``LinkReference.Dynamic.dispatchAt,
     ``LinkReference.Dynamic.requestAt, ``LinkReference.Dynamic.bindingAt,
-    ``LinkReference.Dynamic.bindingInGroup,
+    ``LinkReference.Dynamic.bindingMode, ``LinkReference.Dynamic.bindingInGroup,
     ``LinkReference.Dynamic.importVersion, ``LinkReference.Dynamic.exportVersion,
     ``LinkReference.Dynamic.Compare.fetchAfter,
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,

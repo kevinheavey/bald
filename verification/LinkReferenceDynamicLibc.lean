@@ -23,8 +23,8 @@ def branches (j : Job) (base : Nat) : List Field :=
     [⟨.literal,base+r.offset-1,base+r.offset-1,0,0⟩,
      ⟨.plt32,base+r.offset,base+r.offset,0,0⟩]
 
-def prepare (loader : Name) (b : ByteArray) : Except String Image := do
-  let x ← read loader b
+def prepare (loader : Name) (b : ByteArray) (now : Bool := false) : Except String Image := do
+  let x ← read loader b now
   let l := plan x.initial
   let base := addr l.spots ".text"
   let locations := x.groups.flatMap (Group.bases l.spots)

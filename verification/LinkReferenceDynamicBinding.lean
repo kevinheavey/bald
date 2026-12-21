@@ -81,6 +81,12 @@ theorem bindingInGroup (c : Certificate j b) (o : Dso) (ho : o ∈ c.group.objec
   · simpa using live
   · simpa using word
 
+theorem bindingMode (c : Certificate j b) : Lazy.eager policy c.obj.dir.ts = j.now := by
+  obtain ⟨_,_,_,_,_,_,_,_,mode⟩ := c.published
+  exact mode
+
+/-- The input option decides whether the word initially names the
+resolver continuation or already contains the resolved address. -/
 theorem bindingAt (c : Certificate j b) (row : j.jumps[i]? = some sym)
     (calls : List Request) :
     let site := slot (bases (plan j).spots) i
@@ -89,12 +95,13 @@ theorem bindingAt (c : Certificate j b) (row : j.jumps[i]? = some sym)
     ∃ s v, c.obj.symbols[sym]? = some s ∧ Resolved scope s v ∧
       (Lazy.invoke policy scope c.obj state ⟨site,.jump s⟩).1 = some (v % 2^64) ∧
       peek 8 state.mem site =
-        if Lazy.eager policy c.obj.dir.ts = false ∧ Request.mk site (.jump s) ∉ calls
+        if j.now = false ∧ Request.mk site (.jump s) ∉ calls
         then (c.obj.src.bias + peek 8 c.obj.mem site) % 2^64 else v % 2^64 := by
   intro site scope state
   obtain ⟨s,hs,hr⟩ := requestAt c row
   have mem : Request.mk site (.jump s) ∈ c.obj.rs := List.mem_iff_getElem?.mpr ⟨_,hr⟩
   obtain ⟨v,hit⟩ := bindingInGroup c c.obj (inScope c) mem calls
+  rw [← bindingMode c]
   exact ⟨s,v,hs,hit⟩
 
 end LinkReference.Dynamic
