@@ -22,7 +22,7 @@ import LinkReferenceArchGotProofs
 import LinkReferenceArchOffsetProofs
 import LinkReferenceArchScriptProofs
 import LinkReferenceRiscVAttributeProofs
-import LinkReferenceRiscVGotProofs
+import LinkReferenceRiscVControlProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
 import LinkReferenceWholeProofs
@@ -72,6 +72,7 @@ run_cmd do
       ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,
       ``RiscV.no_incoming, ``RiscV.rebased_read, ``RiscV.choice_exact, ``RiscV.relative_read, ``RiscV.relative_image,
       ``RiscV.immediate16_read, ``RiscV.GotRelax.matched, ``RiscV.GotRelax.selected,
+      ``RiscV.GotRelax.retained, ``RiscV.control_read, ``RiscV.control_image,
       ``RiscV.GotRelax.call_image, ``RiscV.Isa.effective,
       ``RiscV.initial_savings, ``RiscV.widening, ``RiscV.progress, ``RiscV.recovery, ``RiscV.fixed_point,
       ``RiscV.improves, ``RiscV.optimized, ``RiscV.locally_optimal,

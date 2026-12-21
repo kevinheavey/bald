@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import struct
 
+from link_arch_audit import audit_damage
 from link_arch_tools import assemble, compare, damage, execute, reference, reject, signed, word
 from link_reference_tools import at, require, run, symbols
 
@@ -30,6 +31,11 @@ def cj_delta(w):
 def b_delta(w):
     return signed((w >> 31) << 12 | (w >> 7 & 1) << 11 |
                   (w >> 25 & 63) << 5 | (w >> 8 & 15) << 1, 13)
+
+
+def jal_delta(w):
+    return signed((w >> 31) << 20 | (w >> 12 & 255) << 12 |
+                  (w >> 20 & 1) << 11 | (w >> 21 & 1023) << 1, 21)
 
 
 def i_low(w):
@@ -78,9 +84,11 @@ retpc:
         compare(args, qemu, name, inputs, 42)
 
     # Explicit relocations keep LLVM from widening these branch operands.
-    for kind, opcode, size, extent, decode in [
-        ("RVC_JUMP", 0xa001, 2, 2048, cj_delta), ("RVC_BRANCH", 0xc101, 2, 256, cb_delta),
-        ("BRANCH", 0x00b51263, 4, 4096, b_delta),
+    for kind, opcode, mask, size, extent, decode in [
+        ("RVC_JUMP", 0xa001, 0xe003, 2, 2048, cj_delta),
+        ("RVC_BRANCH", 0xc101, 0xe383, 2, 256, cb_delta),
+        ("BRANCH", 0x00b51263, 0x01fff07f, 4, 4096, b_delta),
+        ("JAL", 0xfef, 0xfff, 4, 1048576, jal_delta),
     ]:
         case = rv_object(args, "bounds", f"""
 .globl _start, dest
@@ -89,9 +97,14 @@ _start: .{size}byte {opcode}
 """)
         for delta in [-extent, -2, 2, extent-2]:
             name = f"{kind}-{delta}"
-            image, sym = reference(ref, name, 243, [case, f"--defsym=dest={0x401000+delta}"])
-            inst = (half if size == 2 else word)(image, sym["_start"])
-            require(decode(inst) == delta, (kind, delta, hex(inst)))
+            inputs = [case, f"--defsym=dest={0x401000+delta}"]
+            image, sym = reference(ref, name, 243, inputs)
+            pc = sym["_start"]
+            inst = (half if size == 2 else word)(image, pc)
+            require(decode(inst) == delta and inst & mask == opcode & mask,
+                    (kind, delta, hex(inst)))
+            if delta == -extent:
+                audit_damage(ref, inputs, image, [at(image, pc)+i for i in range(size)])
         for delta in [-extent-2, extent]:
             reject(ref, "distant", case, f"--defsym=dest={0x401000+delta}")
         reject(ref, "invalid RV64", case, "--defsym=dest=0x401001")

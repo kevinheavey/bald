@@ -407,7 +407,13 @@ decode both final instruction words to recover the address of the
 symbol or GOT slot, including the split store immediate.
 [The field proofs](../verification/LinkReferenceRiscVFieldProofs.lean)
 recover the discontiguous branch, compressed branch, compressed jump
-and store immediates. [The call proofs](../verification/LinkReferenceRiscVProofs.lean)
+and store immediates.
+The [control-flow proof](../verification/LinkReferenceRiscVControlProofs.lean)
+starts at backend selection. It decodes the final BRANCH, JAL,
+RVC_BRANCH and RVC_JUMP instructions after GOT changes and all width
+and padding edits. It checks the displacement, condition and register
+fields, including the x0 requirement when JAL becomes C.J.
+[The call proofs](../verification/LinkReferenceRiscVProofs.lean)
 recover the displacement of JAL and AUIPC/JALR and relate the shifted
 return label to the shortened call. With `qemu-riscv64` on PATH the
 tests also run direct, relaxed, unrelaxed, mixed, distant and tail calls,
