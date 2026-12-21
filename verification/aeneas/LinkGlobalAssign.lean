@@ -1,4 +1,5 @@
 import LinkGlobalTable
+import LinkStorageAddress
 
 /-! Feed the bytes decoded at the winning input row to either value
 assignment path. A failed read or assignment aborts the replay. -/
@@ -28,8 +29,8 @@ def value (mode : Mode) (map : Native.SectionMap) (l : Layout) (x : Winning.Row)
 def destination (v size : Std.U64) : Batch.Destination :=
   ⟨v,size,false,none,none,false,false,false,false,none⟩
 
-/-- Script assignments and coalesced COMMON storage take their values
-from the plan. All other winners require a matching physical input. -/
+/-- A COMMON winner uses its block and offset. Script assignments
+use the plan. All other winners require a physical defining row. -/
 def assign (mode : Mode) (r : Request) (j : Job) : Batch.AssignFn := fun l d =>
   if Winning.physical d then
     match Winning.locate r d with
@@ -41,6 +42,9 @@ def assign (mode : Mode) (r : Request) (j : Job) : Batch.AssignFn := fun l d =>
       | some (s,key) => do
         let (v,size) ← value mode (Native.mapFor j l) l x s key
         ok (destination v size)
+  else if d.sectionId % 65536 = shnCommon then do
+    let v ← Storage.address (Native.mapFor j l) l d.sectionId
+    ok (destination v (scalar d.size))
   else ok (Batch.translated l d)
 
 theorem ordinaryValue (mode : Mode) {x : Winning.Row} {l : Layout}
@@ -77,6 +81,8 @@ theorem assigned (mode : Mode) {r : Request} {j : Job} {l : Layout} {out : ByteA
         exact ⟨v,got,eq.trans addr.symm⟩
     obtain ⟨v,found,eq⟩ := answer
     simp [assign,raw,atRow,h.read.rowAt_ok,found,destination,Batch.translated,eq,← size,encode]
-  · simp [assign,raw]
+  · by_cases kind : d.sectionId % 65536 = shnCommon
+    · simp [assign,raw,kind,Storage.target_ok ready image live named win kind,destination,Batch.translated]
+    · simp [assign,raw,kind]
 
 end LinkReference.GlobalValue

@@ -9,7 +9,7 @@ use bald_elf_abi::{Shdr, Sym};
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHN_COMMON, SHT_NOBITS, STB_GLOBAL, STT_OBJECT};
 use bald_error::implementation::integer_context as int_context;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, ObjectFile, SymbolId};
+use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, ObjectFile, SymbolId, SymbolValue};
 use bald_resolve_types::{Definition, Resolution};
 use bald_script_claim::Claim;
 use bald_script_sections::{Command, Place, SecCommand, Sections};
@@ -526,6 +526,33 @@ fn pack_stops_before_a_failing_offset() {
         assert!(pack(&block, 0, &mut offsets).is_err());
         assert_eq!(offsets, [(first, 0)]);
     }
+}
+
+/// COMMON offsets are relative to their assigned block, including
+/// when one of the blocks belongs to the TLS segment.
+#[inline]
+pub fn value(base: u64, offset: u64) -> SymbolValue {
+    SymbolValue::resolved(base + offset)
+}
+
+/// Write the non-TLS COMMON block into the global value column.
+/// Each ID came from the corresponding entry in the global table.
+pub fn assign_values(values: &mut [SymbolValue], base: u64, offsets: &[(GlobalId, u64)]) {
+    for &(global, offset) in offsets {
+        values[global.index()] = value(base, offset);
+    }
+}
+
+#[test]
+fn install_packed_values_by_global_id() {
+    let id = GlobalId::from_u32;
+    let mut offsets = Vec::new();
+    let mut values = [SymbolValue::resolved(17); 5];
+    let base = 1 << 48;
+    let block = [(id(3), 31, 64), (id(1), 43, 128)];
+    pack(&block, 3, &mut offsets).unwrap();
+    assign_values(&mut values, base, &offsets);
+    assert_eq!(values.map(SymbolValue::resolved_value), [17, base + 128, 17, base + 64, 17]);
 }
 
 /// The error for COMMON storage that does not fit in the address space.

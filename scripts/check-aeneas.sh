@@ -406,7 +406,9 @@ common_selection() {
         --include 'bald_arithmetic::_::round_up_saturating' --include 'bald_arithmetic::_::get' \
         --dest-file "$PWD/common_merge.llbc" -- --locked --lib --no-default-features -p bald-resolve-shards
     extract common_merge -impl-namespace -checks -namespace CommonMerge
-    frontend --start-from crate::pack_checked --include bald_input_types::GlobalId \
+    frontend --start-from crate::pack_checked --start-from crate::assign_values --start-from crate::value \
+        --include bald_input_types::GlobalId --include 'bald_input_types::_::index' \
+        --include bald_input_types::SymbolValue --include 'bald_input_types::_::resolved' \
         --include bald_arithmetic::Pow2Alignment --include 'bald_arithmetic::_::checked_align_up' \
         --include 'bald_arithmetic::_::align_down' --include 'bald_arithmetic::_::new' \
         --include bald_arithmetic::checked_align_up_pow2 \
@@ -534,7 +536,7 @@ target_check() (
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
         CommonMerge LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
-        CommonPack LinkStorageStep LinkStorageLoop
+        CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
         LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchSizes LinkBatchStep
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchProofs)

@@ -1058,9 +1058,12 @@ placements from the entry and relocation graph alone.
    the link. Its [external model](../verification/aeneas/GlobalFast/FunsExternal.lean)
    checks the length and assumes the unsafe borrow is valid.
 
-   Command-line assignments and coalesced COMMON allocations take
-   their addresses and sizes from the plan. The replay chooses the
-   mode explicitly. The production caller's choice and the remaining
+   [Coalesced COMMON definitions](../verification/aeneas/LinkStorageAddress.lean)
+   use the translated block-relative address calculation in both modes.
+   Every retained COMMON winner has a packed output row on the reference
+   layout. An independent image can use its observed contribution bases.
+   Command-line assignments use the plan. The replay chooses the mode
+   explicitly. The production caller's choice and the remaining
    branches of `resolve_general` are outside this proof.
 
 3. [Collect](../verification/aeneas/LinkBatchSymbols.lean) runs that
@@ -1289,6 +1292,16 @@ the block order and a section base aligned for every request. Earlier
 offsets are preserved. If alignment or size addition overflows,
 [the failing iteration](../verification/aeneas/LinkStorageStep.lean)
 returns an error before publishing its offset.
+
+[The non-TLS loop](../verification/aeneas/LinkStorageValues.lean)
+writes the block addresses to the resolution table. Its input slice can
+hold values assigned earlier. Other slots keep those values.
+[The combined proof](../verification/aeneas/LinkStorageBlock.lean)
+runs the packer and this loop with the same offsets. Given distinct
+in-range global IDs, the translated lookup used during eager symbol
+assignment reads back each piece's reference address. This covers a
+contiguous ordinary COMMON block. The choice of block order, table
+allocation and interleaving with TLS are outside this proof.
 
 Lean supplies the decoded declarations, name identity, probe order and
 candidate tests, including the GNU function exclusion and the restriction
