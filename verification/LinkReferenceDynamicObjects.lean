@@ -30,7 +30,7 @@ def localMatch (es : List Export) (s : Objects.Symbol) : Except String (Option N
   need ([1,2].contains s.binding && s.value == 0 && s.size == 0 && v.all (·.hidden))
     "invalid undefined symbol or version"
   let matchVersion := fun (e : Export) => match v with
-    | none => !e.version.any (·.hidden)
+    | none => !e.nondefault
     | some r => e.version.any (·.name == r.name)
   let some (i,e) := es.indexed.find? (fun (_,e) => e.name == name && matchVersion e)
     | return none
@@ -150,7 +150,7 @@ def entry (interp : Option Name) (syms : Symbols) (gs : List Group) (name : Stri
     Except String (Option (Name × Nat)) :=
   interp.mapM fun path => do
     need (path.head? == some 47 && !path.contains 0 && path.length < 4096 &&
-      syms.exports.all (·.version.isNone)) "invalid interpreter or PIE version"
+      syms.exports.all (fun e => e.version.isNone && !e.hiddenGlobal)) "invalid interpreter or PIE version"
     let some start := syms.defs.find? (·.name == ascii name) | throw ("missing " ++ name)
     need (gs.any fun g => g.piece.label == ".text" && g.piece.sec.index == start.sect)
       ("non-code " ++ name)

@@ -23,7 +23,7 @@ variable {v : Versions} {o : Dso} {i : Nat} {n : VersionNode}
 private theorem read {t : Pool} (ok : v.Agrees o)
     (table : Relr.Dynamic.VersionTable.pool o.src.bytes o.dir.ss o.dir.ts o.dir.strs o.raw.length = .ok t) :
     readNodes t = v.catalog.indexedFrom 2 := by
-  simpa [Agrees,table,Except.toOption] using ok
+  simpa [tableMatches,table,Except.toOption] using ok.1
 
 private theorem alias {t : Pool} (nodes : readNodes t = v.catalog.indexedFrom 2)
     (row : v.catalog[i]? = some n) :
@@ -93,5 +93,22 @@ theorem versionMap {j : Job} {b : ByteArray} (c : Certificate j b) :
     j.versions.Agrees c.obj := by
   obtain ⟨_,_,_,_,_,_,_,_,_,_,_,versions⟩ := c.published
   exact versions
+
+/-- The spelling name@ produces VERSYM 0x8001 when a version table
+is present. There is no named version definition at index one. -/
+theorem hiddenGlobal {j : Job} {b : ByteArray} (c : Certificate j b)
+    {i : Nat} {e : Export} (row : j.exports[i]? = some e)
+    (marked : e.hiddenGlobal = true) (table : j.versions.names.isEmpty = false) :
+    let o := c.obj
+    let k := j.imports.length+1+i
+    k ∈ o.vers.hiddenGlobals ∧
+    ∃ t, Relr.Dynamic.VersionTable.pool o.src.bytes o.dir.ss o.dir.ts o.dir.strs o.raw.length = .ok t ∧
+      raw o.src.bytes t k = 0x8001 := by
+  intro o k
+  have mem : k ∈ o.vers.hiddenGlobals := by
+    rw [show o.vers.hiddenGlobals = _ from (versionMap c).2,Versions.hiddenGlobals,ite_eq_right (by simp [table])]
+    exact List.mem_filterMap.mpr ⟨(i,e),List.mk_mem_indexed_iff_getElem?.mpr row,by simp [marked,k]⟩
+  obtain ⟨t,readTable,sound,_⟩ := versions_origin o.versionsRead
+  exact ⟨mem,t,readTable,((sound.hiddenGlobal k).mp mem).2⟩
 
 end LinkReference.Dynamic

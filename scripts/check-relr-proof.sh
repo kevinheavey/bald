@@ -199,7 +199,7 @@ check_dynamic_images() {
     python3 verification/dyn_native.py --linker "$linker"
     python3 verification/relr_dynamic.py --linker "$linker"
     python3 verification/dyn_hash_native.py --linker "$linker"
-    python3 verification/dyn_version_native.py --linker "$linker"
+    python3 verification/dyn_version_native.py --linker "$linker" --reference "$out/LinkReferenceDynamicMain"
     python3 verification/dyn_search.py --linker "$linker"
     python3 verification/dyn_interposition.py --linker "$linker"
     python3 verification/dyn_incremental.py --linker "$linker"

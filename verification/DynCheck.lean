@@ -181,6 +181,7 @@ run_cmd do
     ``LinkReference.Dynamic.bindingMode, ``LinkReference.Dynamic.bindingInGroup,
     ``LinkReference.Dynamic.importVersion, ``LinkReference.Dynamic.exportVersion,
     ``LinkReference.Dynamic.VersionScript.explicit, ``LinkReference.Dynamic.VersionScript.literal,
+    ``LinkReference.Dynamic.hiddenGlobal,
     ``LinkReference.Dynamic.versionMap, ``LinkReference.Dynamic.Versions.record,
     ``LinkReference.Dynamic.Versions.acyclic,
     ``LinkReference.Dynamic.Compare.fetchAfter,

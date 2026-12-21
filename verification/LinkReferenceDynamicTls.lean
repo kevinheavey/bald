@@ -32,7 +32,7 @@ def prepare (soname : Name) (b : ByteArray) (f : FileInfo) (now : Bool := false)
   for s in defs do
     need (s.info == 0x16 && parts.any (fun p => p.sec.index == s.sect && s.value < p.sec.size))
       "expected strong TLS definition"
-  return {soname, pieces := parts, exports := defs.map (⟨·,none⟩), now}
+  return {soname, pieces := parts, exports := defs.map (⟨·,none,false⟩), now}
 
 def Published (j : Job) (m : Module) :=
   m.name = j.soname ∧ m.defs = (expected j).drop 1 ∧

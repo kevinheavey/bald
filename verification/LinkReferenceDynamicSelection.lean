@@ -9,6 +9,7 @@ open Relr.Elf Relr.Elf.Objects
 abbrev Key := Name × Option Name
 
 def keys (name : Name) (version : Option Name) (nondefault : Bool) : List Key :=
+  if nondefault && version.isNone then [] else
   if nondefault || version.isNone then [(name,version)] else [(name,none),(name,version)]
 
 def provided (i : Import) (nondefault : Bool := false) := keys i.name i.version nondefault
@@ -23,12 +24,14 @@ def Regular.add (r : Regular) (b : ByteArray) (fallback : Option Name) (script :
   let mut state := r
   for s in f.symbols do
     if s.binding == 0 then continue
-    let (name,v) ← spelling s.name
     if s.sect != 0 then
+      let (name,v,marked) ← definitionName s.name
+      if marked then continue
       let (_,assigned) := script.assign name v fallback
       let names := keys name (assigned.map (·.name)) (assigned.any (·.hidden))
       state := {state with definitions := names ++ state.definitions}
-    else if Batch.strong s && name != ascii "_GLOBAL_OFFSET_TABLE_" then
+    else if Batch.strong s && s.name != ascii "_GLOBAL_OFFSET_TABLE_" then
+      let (name,v) ← spelling s.name
       state := {state with requests := (name,v.map (·.name)) :: state.requests}
   return state
 

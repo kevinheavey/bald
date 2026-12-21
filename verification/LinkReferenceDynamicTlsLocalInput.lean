@@ -100,7 +100,7 @@ def prepare (soname : Name) (b : ByteArray) (f : FileInfo) (now : Bool := false)
   let us ← accesses b f ts text.sec t helper
   let calls := (us.filter (·.lookup)).map Access.call
   let j : Job :=
-    {soname, pieces := parts ++ [got], exports := defs.map (⟨·,none⟩),
+    {soname, pieces := parts ++ [got], exports := defs.map (⟨·,none,false⟩),
      imports := [service], needed := [loader], calls, now, runpath}
   let j ← FrameIndex.attach layout j frames fun m =>
     [⟨text.sec.index,addr m ".text",addr m ".text"⟩]

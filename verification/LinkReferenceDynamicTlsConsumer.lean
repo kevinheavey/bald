@@ -73,7 +73,7 @@ def prepare (soname : Name) (b : ByteArray) (f : FileInfo) (libs : List ByteArra
   let size := bytesFor (slots us)
   let got : Piece := ⟨".got",⟨0,1,3,0,size,0,0,0⟩,8,List.replicate size 0⟩
   let j : Job :=
-    {soname, pieces := [code,got], exports := defs.map (⟨·,none⟩),
+    {soname, pieces := [code,got], exports := defs.map (⟨·,none,false⟩),
      imports, calls := calls us, needed := deps, now, runpath}
   let layout := planWith (relocations us)
   let j ← FrameIndex.attach layout j frames fun m => [⟨code.sec.index,addr m ".text",addr m ".text"⟩]

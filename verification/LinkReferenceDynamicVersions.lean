@@ -7,6 +7,20 @@ open Relr.Dynamic (Version)
 
 structure Export extends Relr.Elf.Objects.Symbol where
   version : Option Version
+  hiddenGlobal : Bool
+
+def Export.nondefault (e : Export) := e.hiddenGlobal || e.version.any (·.hidden)
+
+/-- A single trailing @ on a definition requests the hidden form of
+VER_NDX_GLOBAL. It has no name in Verdef and is never a default alias. -/
+def definitionName (raw : Name) : Except String (Name × Option Version × Bool) := do
+  match raw.splitOn 64 with
+  | [base,[]] =>
+    Relr.Elf.need (!base.isEmpty) "missing hidden global name"
+    return (base,none,true)
+  | _ =>
+    let (base,v) ← spelling raw
+    return (base,v,false)
 
 /-- Preserve each alias as a distinct dynamic row. At most one can
 be the default for unqualified references to any given name. -/
@@ -14,12 +28,13 @@ def exportsOf (defs : List Relr.Elf.Objects.Symbol) (fallback : Option Name)
     (script : VersionScript := {}) :
     Except String (List Export) := do
   let rows ← defs.mapM fun s => do
-    let (name,v) ← spelling s.name
+    let (name,v,marked) ← definitionName s.name
+    if marked then return Export.mk {s with name := name} none true
     Relr.Elf.need (!script.active || v.all (fun x => script.nodes.any (·.name == x.name)))
       "symbol names an undeclared version"
     let (hidden,version) := script.assign name v fallback
-    return Export.mk {s with name := name, other := if hidden then 2 else s.other} version
-  let defaults := rows.filter fun s => !(s.version.any (·.hidden))
+    return Export.mk {s with name := name, other := if hidden then 2 else s.other} version false
+  let defaults := rows.filter fun s => !s.nondefault
   Relr.Elf.need (decide (defaults.map (·.name)).Nodup) "multiple default definitions"
   Relr.Elf.need (decide (rows.map fun s => (s.name,s.version.map Version.name)).Nodup)
     "duplicate versioned definition"
@@ -29,6 +44,7 @@ structure Versions where
   imports : List Import
   exports : List (Option Version)
   nodes : List VersionNode
+  globals : List Nat
 
 namespace Versions
 
@@ -44,12 +60,12 @@ def readNodes (t : Relr.Dynamic.VersionTable.Pool) :=
   t.aliases.filterMap fun a =>
     if a.provider.isSome then none else some (a.index,VersionNode.mk a.name a.parents a.weak)
 
-def Agrees (v : Versions) (o : Relr.Dynamic.Dso) :=
+def tableMatches (v : Versions) (o : Relr.Dynamic.Dso) :=
   let t := Relr.Dynamic.VersionTable.pool o.src.bytes o.dir.ss o.dir.ts o.dir.strs o.raw.length
   t.toOption.map readNodes = some (v.catalog.indexedFrom 2)
 
-instance (v o) : Decidable (Agrees v o) := by
-  unfold Agrees
+instance (v o) : Decidable (tableMatches v o) := by
+  unfold tableMatches
   infer_instance
 
 def required (v : Versions) := (v.imports.filterMap Import.requirement).eraseDups
@@ -57,6 +73,15 @@ def required (v : Versions) := (v.imports.filterMap Import.requirement).eraseDup
 def providers (v : Versions) := (v.required.map Prod.fst).eraseDups
 
 def names (v : Versions) := v.definitions ++ v.required.map Prod.snd
+
+def hiddenGlobals (v : Versions) := if v.names.isEmpty then [] else v.globals
+
+def Agrees (v : Versions) (o : Relr.Dynamic.Dso) :=
+  v.tableMatches o ∧ o.vers.hiddenGlobals = v.hiddenGlobals
+
+instance (v o) : Decidable (Agrees v o) := by
+  unfold Agrees
+  infer_instance
 
 def entries (v : Versions) : List (Option Version) :=
   [none] ++ (v.imports.map fun i => i.version.map fun n => Version.mk n false (some i.provider)) ++
@@ -67,8 +92,8 @@ def number (v : Versions) (pair : Name × Name) :=
 
 def indices (v : Versions) : List Nat :=
   [0] ++ (v.imports.map fun i => (i.requirement.map v.number).getD 1) ++
-    v.exports.map fun x => match x with
-      | none => 1
+    v.exports.indexed.map fun (k,x) => match x with
+      | none => if v.globals.contains (v.imports.length+1+k) then 0x8001 else 1
       | some a => 2 + v.definitions.idxOf a.name + if a.hidden then 0x8000 else 0
 
 private def records (strings : List Name) (p i : Nat) : List VersionNode → List Cell

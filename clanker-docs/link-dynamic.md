@@ -400,6 +400,12 @@ compares both modes with the corresponding system linker and Bald,
 checks private binding under preloading, and rejects reordered parents
 even when the altered graph is still acyclic.
 
+A trailing `@` with no name defines an unversioned global with a hidden
+bit when a version table is present. The writer uses `0x8001` in both
+modes, following Bald. A bare link-time import cannot select this row.
+The [shared replay](dyn-version.md) also checks that glibc finds the
+unversioned definition at run time.
+
 [The alias replay](../verification/link_dynamic_versions.py) uses
 `dlvsym` for functions and data, calls both versions from one executable
 and checks that a bare reference shares its PLT slot with an explicit

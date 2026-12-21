@@ -40,7 +40,10 @@ def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups
 def Job.root (j : Job) (b : ByteArray) : Relr.Dynamic.Source :=
   ⟨b,0,j.startup.map fun _ => j.soname⟩
 
-def Job.versions (j : Job) : Versions := ⟨j.imports,j.exports.map Export.version,j.nodes⟩
+def Job.versions (j : Job) : Versions :=
+  let globals := j.exports.indexed.filterMap fun (i,e) =>
+    if e.hiddenGlobal then some (j.imports.length+1+i) else none
+  ⟨j.imports,j.exports.map Export.version,j.nodes,globals⟩
 
 def sectionLabel (s : Section) := if s.flags == 6 then ".text" else ".data"
 
