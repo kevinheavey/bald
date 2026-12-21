@@ -130,6 +130,7 @@ import DynTlsLayout
 import DynFlowInput
 import LinkReferenceDynamicAgreement
 import LinkReferenceDynamicDataProofs
+import LinkReferenceDynamicVersionProofs
 
 open Relr
 
@@ -142,6 +143,7 @@ run_cmd do
     ``LinkReference.Dynamic.entry, ``LinkReference.Dynamic.dispatchAt,
     ``LinkReference.Dynamic.requestAt, ``LinkReference.Dynamic.bindingAt,
     ``LinkReference.Dynamic.bindingInGroup,
+    ``LinkReference.Dynamic.importVersion, ``LinkReference.Dynamic.exportVersion,
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,
     ``LinkReference.Dynamic.Tls.linked, ``LinkReference.Dynamic.Tls.exported,
     ``LinkReference.Dynamic.Tls.template_bytes,

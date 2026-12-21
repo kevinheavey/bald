@@ -20,7 +20,7 @@ theorem linked (ok : link j = .ok b) :
 
 /-- Both hash formats must find the planned row under its input spelling,
 including when several names visit the same bucket. -/
-theorem searchable (c : Certificate j b) {i : Nat} {s : Relr.Elf.Objects.Symbol}
+theorem searchable (c : Certificate j b) {i : Nat} {s : Export}
     (row : j.exports[i]? = some s) :
     let o := c.obj
     let sym := definition j (plan j).spots s

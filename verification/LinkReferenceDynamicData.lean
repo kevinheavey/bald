@@ -8,9 +8,10 @@ open Relr.Dynamic Relr.Elf
 
 def data (j : Job) := j.pieces.find? (·.label == ".data")
 
-def address (j : Job) (o : Dso) (x : Objects.Symbol) : Except String Nat := do
+def address (o : Dso) (x : Export) : Except String Nat := do
   let [(i,_)] := o.symbols.indexed.filter fun (_,s) =>
-    publicRow s && !s.hiddenVersion && s.name == x.name && s.versionName == j.version
+    publicRow s && s.name == x.name && s.versionName == x.version.map Version.name &&
+    s.hiddenVersion == x.version.any (·.hidden)
     | throw "missing or ambiguous data export"
   let some raw := o.raw[i]? | throw "missing dynamic symbol"
   let some table := o.dir.ts.lookup 6 | throw "missing DT_SYMTAB"
@@ -30,7 +31,7 @@ def region (j : Job) (o : Dso) : Except String (Nat × Nat) := do
   need (j.startup.isNone && o.dir.soname == j.soname && o.dir.needed == j.needed)
     "shared object identity or dependencies differ"
   let defs := j.exports.filter (·.sect == p.sec.index)
-  let base::rest ← defs.mapM (address j o) | throw "no data export to locate contribution"
+  let base::rest ← defs.mapM (address o) | throw "no data export to locate contribution"
   let n := p.content.length
   let b := o.src.bytes
   need (rest.all (· == base) && base%p.align == 0 &&

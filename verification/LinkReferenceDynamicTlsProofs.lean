@@ -18,7 +18,7 @@ theorem linked (ok : link j = .ok b) :
 
 /-- Read the module-relative value from the dynamic symbol table,
 in the order independently checked by the provider's hash reader. -/
-theorem exported (c : Certificate j b) {i : Nat} {s : Objects.Symbol}
+theorem exported (c : Certificate j b) {i : Nat} {s : Export}
     (row : j.exports[i]? = some s) (tls : s.kind = 6) (leaf : j.imports = []) :
     let m := (plan j).spots
     let label := ((j.pieces.find? (·.sec.index == s.sect)).map Piece.label).getD ""

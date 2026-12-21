@@ -21,7 +21,7 @@ private def gnu (first : Nat) (names : List Name) : Chunk :=
     words 4 [1,first,1,6] ++ [⟨16,8,bits⟩,⟨24,4,bucket⟩] ++
     (words 4 chains).map fun c => {c with pos := c.pos+28}⟩
 
-def definition (j : Job) (m : Map) (s : Objects.Symbol) : Symbol :=
+def definition (j : Job) (m : Map) (s : Export) : Symbol :=
   let label := ((j.pieces.find? (·.sec.index == s.sect)).map Piece.label).getD ""
   let base := if s.kind == 6 then addr m label - tlsBase m else addr m label
   ⟨s.name,s.info,index m label,base + s.value,s.size,0⟩
@@ -36,7 +36,7 @@ def ordinary (j : Job) (m : Map) : List Chunk :=
   [⟨".rela.dyn",4,2,8,24,".dynsym",0,words 8 rows⟩]
 
 def chunks (j : Job) (m : Map) : List Chunk :=
-  let names := j.exports.map Objects.Symbol.name
+  let names := j.exports.map (·.name)
   let strings := (j.soname :: j.needed ++ j.versions.names ++ j.imports.map Import.name ++ names).eraseDups
   let strtab := pool strings
   let symtab := (symbols j m).indexed.flatMap fun (i,s) => symbolCells strings (24*i) s
@@ -73,7 +73,7 @@ def absolute (m : Map) (o : Relr.Dynamic.Dso) (r : Reference) : Option Relr.Dyna
 reader recovers the directory and hash chains from PT_LOAD and PT_DYNAMIC. -/
 def Publishes (j : Job) (o : Relr.Dynamic.Dso) :=
   o.dir.soname = j.soname ∧ o.dir.needed = j.needed ∧ o.raw = expected j ∧
-  o.vers.entries = j.versions.entries ∧ o.vers.definitions = j.version.toList ∧
+  o.vers.entries = j.versions.entries ∧ o.vers.definitions = j.versions.definitions ∧
   o.vers.requirements = j.versions.providers.flatMap
     (fun n => j.versions.required.filter (·.1 == n)) ∧
   o.rs.map some = j.pointers.map (absolute (plan j).spots o) ++

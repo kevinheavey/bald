@@ -19,7 +19,7 @@ Use the pinned Lean toolchain on Linux x86-64 with GNU binutils and GCC.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
-(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement LinkReferenceDynamicDataProofs)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -29,6 +29,7 @@ echo 'extern long count; long *ptr = &count;' | gcc -x c -fPIC -c -o ptr.o -
 "$ref" -o libptr.so -shared -soname libptr.so ptr.o libcount.so
 LD_LIBRARY_PATH=. python3 -c 'import ctypes as c; print(c.POINTER(c.c_long).in_dll(c.CDLL("./libptr.so"), "ptr")[0])'
 python3 verification/link_dynamic.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_versions.py "$ref" --bald target/debug/bald-elf
 ```
 
 For a freestanding executable calling a Lean-linked library, continue
@@ -77,15 +78,18 @@ the replay. The dynamic axiom audit covers the reference linker proofs.
 
 The [input reader](../verification/LinkReferenceDynamicInput.lean)
 accepts one initialized .data or .data.rel contribution and one .text contribution,
-each optional, with alignment up to 4096. Exports are unique strong
-default-visible names. It rejects groups, nonempty BSS
+each optional, with alignment up to 4096. Exports are strong and
+default-visible, with a unique row for each name and version.
+The reader rejects groups, nonempty BSS
 and other allocated sections. Use `-fno-asynchronous-unwind-tables`
 for simple C functions without unwind information.
 
 [Import selection](../verification/LinkReferenceDynamicImports.lean)
 retains every direct library as a DT_NEEDED entry in command order.
 Each strong undefined symbol must be referenced and match a public
-default definition in those direct inputs.
+definition in those direct inputs. A bare name selects a default
+definition. An explicit `name@VERSION` request selects that version
+even when it is non-default.
 
 Append `--runtime FILE ...` to supply additional library snapshots for
 the loader. For example, if libwrap.so needs libcount.so, supply
@@ -95,10 +99,24 @@ loader's breadth-first lookup scope. The reader rejects missing
 dependencies and duplicate SONAMEs. A runtime snapshot alone cannot
 satisfy a direct import from start.o.
 
-R_X86_64_64 data references become .rela.dyn
-records with their original addends. [Version tables](../verification/LinkReferenceDynamicVersions.lean)
-assign fresh indices to the output version and each distinct pair of
-provider SONAME and version name. `--version NAME` applies to all exports.
+[Version tables](../verification/LinkReferenceDynamicVersions.lean)
+assign fresh indices to each version definition and each distinct pair
+of provider SONAME and version name. `--version NAME` applies to exports
+without a suffix. GNU assembler's `.symver` creates explicit aliases.
+For example, `.symver previous,op@API_1,remove` and
+`.symver current,op@@API_2,remove` export two implementations of op.
+The second is the default. Version nodes are independent and follow
+first occurrence in the input symbol table. The linker does not read
+version scripts. The [proofs](../verification/LinkReferenceDynamicVersionProofs.lean)
+connect each decoded version entry to its assigned dynamic symbol row.
+
+[The alias replay](../verification/link_dynamic_versions.py) uses
+`dlvsym` for functions and data, calls both versions from one executable
+and checks that a bare reference shares its PLT slot with an explicit
+request for the default version. It rejects exchanged version indices
+even when both symbols have the same name.
+
+R_X86_64_64 data references become .rela.dyn records with their original addends.
 [PLT construction](../verification/LinkReferenceDynamicPlt.lean)
 recognizes direct x86-64 calls and tail jumps with R_X86_64_PLT32 and
 addend -4 to imported functions. Each distinct called symbol gets
