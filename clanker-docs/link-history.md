@@ -116,6 +116,8 @@ Its `publication` proof derives agreement from the two independent audits.
 same writer for shared libraries and executables. The result covers a
 whole project over any finite edit history, with a separate previous
 file at each path and freshly resolved providers after every edit.
+[Dynamic histories](link-dynamic-history.md) check the Rust writes,
+current loader scope and the results of bound calls at each step.
 
 ## Thin archive edits
 

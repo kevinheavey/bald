@@ -89,7 +89,7 @@ compile_modules() {
         DynScanMir DynScan DynScanInput DynScanSynthetic DynScanFlow DynScanImage \
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
-        DynCheck DynAuditAll LinkDeltaDynamicProofs
+        DynCheck DynAuditAll LinkDeltaDynamicProofs LinkHistoryDynamicProofs
 }
 
 # The writer probes need this linker build anyway. Collect MIR while

@@ -1,0 +1,72 @@
+# Incremental links across dynamic dependency graphs
+
+A caller can be byte-for-byte unchanged while a new provider changes
+its result. [Project replay](../verification/LinkHistoryDynamic.lean)
+keeps a separate set of output paths for Bald and the
+[Lean linker](link-dynamic.md#rebuild-from-a-previous-image). Each tree
+uses its own direct and transitive DSOs. The same request can therefore
+lead to different input bytes, layouts, stub shapes and load biases.
+
+## What is proved
+
+* [Project equivalence](../verification/LinkDeltaWorkspace.lean) holds for
+  any finite sequence of edits and any initial files. At every prefix
+  Lean's sparse writer and a fresh link return the same diagnostic or
+  entire file and leave identical sets of visible files. The input
+  preparation function sees those files. The result covers ordinary
+  dynamic jobs, TLS and glibc startup.
+* [Native comparison](../verification/LinkHistoryDynamicAgreement.lean)
+  is conditional on replay accepting the evidence. For each successful
+  ordinary DSO or PIE it builds a fresh Lean link with the current
+  reference providers. It compares that link with the Bald candidate,
+  using the current native providers. The candidate on a fast path
+  comes from the last successful publication at this path and the
+  [observed write program](../verification/LinkHistoryStores.lean).
+  A null hit gets no writes. The final publication must also match
+  the candidate byte for byte.
+* [Every record](../verification/LinkHistoryDynamicRecords.lean)
+  has a checked prefix, an [argument parse](../verification/LinkHistoryDynamicInvocation.lean)
+  and [driver evidence](../verification/LinkHistoryDynamicDriver.lean).
+  The recorded input bytes at each position must be the requested object
+  or the last native publication of the named library. This includes
+  libraries that might be discarded under `--as-needed`. Runtime-only
+  snapshots have a separate list of path keys. The call sequence
+  distinguishes full expansion, retry, patch, replacement, unchanged
+  output and refusal. A refusal requires a failed Lean link, a rollback
+  trace and identical before, after and preceding output bytes. Both
+  trees remain unchanged. The two linkers can phrase errors differently.
+
+## What the comparison observes
+
+All roles check the reachable dependency graph and
+[bindings throughout its scope](link-dynamic.md#transitive-symbol-bindings),
+including the selected provider, version, visibility, weak references
+and addends. They also check search paths, local binding, eager binding,
+the requested hash tables, GNU RELRO and the presence of RELR.
+The caller chooses the additional observation to establish.
+
+| Role | Evidence beyond scope and settings |
+| --- | --- |
+| `provider` | [All exported functions](../verification/LinkHistoryDynamicExports.lean) in both directions, including uncalled functions. These must be sized and have matching loaded code. |
+| `consumer` | [Every supported caller operand](../verification/LinkHistoryDynamicBindings.lean) reaches the same declared function and body through a PLT or GOT site. |
+| `exit-N` | A directly calling PIE also has a nonempty matching execution trace ending in status N. |
+| `pointers` | [Pointer fields](../verification/LinkReferenceDynamicComparePointersProofs.lean) agree on local targets and symbolic lookups. Non-pointer bytes agree after any prior lazy calls. |
+| `scope` | No extra observation. Useful when a consumer calls a function which itself calls another DSO and contains layout-dependent displacements. |
+
+[fast_exit](../verification/LinkHistoryDynamicExit.lean) combines the
+prefix, the old output, the actual native writes, the independent sparse
+patch, the fresh link and both executions. It applies at any accepted
+fast `exit-N` record, including a null hit. The program proof uses the
+[integer instruction and leaf-call model](link-dynamic.md#exit-status-from-bound-calls).
+It does not cover arbitrary machine code, constructors or the host
+loader implementation. Binding agreement alone cannot imply an exit
+status for a transitive caller.
+
+To check the theorems and their axiom dependencies, use the pinned Lean
+compiler in the repository root.
+
+```sh
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps \
+    LinkDeltaDynamicProofs LinkHistoryDynamicProofs)
+```

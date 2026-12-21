@@ -105,6 +105,8 @@ change the layout or read any earlier library. A refusal changes no file.
 [Ordinary requests](../verification/LinkDeltaRequest.lean) specialize this
 to the reference linker's multi-object input selection, version scripts,
 as-needed policy, direct dependencies and runtime-only providers.
+[Native history replay](link-dynamic-history.md) compares repaired Bald
+images against the independent Lean tree, including after a null hit.
 
 ### Calling the library from C
 
