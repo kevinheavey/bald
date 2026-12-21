@@ -9,6 +9,7 @@ witness participates in construction.
 
 For static AArch64 and RV64I objects, see [instruction relocations](link-arch.md).
 For shared objects, see [dynamic ELF output](link-dynamic.md).
+For a PIE with a C main and pthread TLS, see [glibc startup](link-tls.md#glibc-startup).
 
 ## Run it
 

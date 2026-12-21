@@ -1,15 +1,30 @@
 import LinkReferenceDynamicData
 import LinkReferenceDynamicTls
+import LinkReferenceDynamicLibc
 
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic (-o|--check|--compare-plt|--compare-data) FILE " ++
   "(-shared -soname NAME [--version NAME] | -pie --dynamic-linker PATH) OBJECT [LIBRARY ...] " ++
-  "[--runtime LIBRARY ...]"
+  "[--runtime LIBRARY ...] " ++
+  "or (-o|--check) FILE -pie --dynamic-linker PATH --glibc OBJECT"
+
+private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
+  IO.FS.withFile path .writeNew fun f => f.write b
+  if exe then
+    IO.setAccessRights path {user := {read := true, write := true, execution := true}}
 
 def main (args : List String) : IO Unit := do
   let mode::path::opts := args | throw (IO.userError usage)
+  if let ["-pie","--dynamic-linker",loader,"--glibc",obj] := opts then
+    let x ← IO.ofExcept (Libc.prepare (ascii loader) (← IO.FS.readBinFile obj))
+    match mode with
+    | "-o" => return ← publish path (← IO.ofExcept (Libc.link x)) true
+    | "--check" =>
+      let _ ← IO.ofExcept (Libc.audit x (← IO.FS.readBinFile path))
+      return ()
+    | _ => throw (IO.userError usage)
   let (name,version,interp,files) ← match opts with
     | "-shared"::"-soname"::name::"--version"::v::tail =>
       pure (name,some (ascii v),none,tail)
@@ -33,9 +48,7 @@ def main (args : List String) : IO Unit := do
   match mode with
   | "-o" =>
     let b ← IO.ofExcept (if tls then Tls.link j else link j)
-    IO.FS.withFile path .writeNew fun f => f.write b
-    if interp.isSome then
-      IO.setAccessRights path {user := {read := true, write := true, execution := true}}
+    publish path b interp.isSome
   | "--compare-plt" =>
     let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observe)
     pure ()

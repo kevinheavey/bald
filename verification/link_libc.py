@@ -1,0 +1,150 @@
+"""Exercise glibc process entry, pthreads and x86-64 local-exec TLS."""
+
+import argparse
+from contextlib import chdir
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+from link_dynamic import sections
+from link_reference_tools import assemble, at, require, run
+from link_reference_tls import tls_header
+
+
+INTERP = "/lib64/ld-linux-x86-64.so.2"
+ARGS = ["-pie", "--dynamic-linker", INTERP, "--glibc"]
+
+PROGRAM = """
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+static __thread volatile int init = 37;
+static __thread volatile int count __attribute__((aligned(32)));
+
+static void *worker(void *value) {
+    if (init != 37 || count != 0) return 0;
+    init++;
+    count++;
+    return value;
+}
+
+int main(int argc, char **argv, char **envp) {
+    if (argc != 2 || argv[1][0] != 'q' || argv[2] || !envp || !envp[0]) return 1;
+    const char *flag = getenv("PIE_TEST");
+    if (!flag || *flag != 'x') return 2;
+    if (init != 37 || count != 0) return 3;
+    count = 77;
+    init = 42;
+    pthread_t thread;
+    void *out;
+    if (pthread_create(&thread, 0, worker, &out) ||
+        pthread_join(thread, &out) || out != &out) return 4;
+    if (count != 77) return 5;
+    puts("tls ok");
+    return init;
+}
+"""
+
+
+def exercise(path, stdout):
+    for mode in [None, "LD_BIND_NOW", "LD_BIND_NOT"]:
+        env = dict(os.environ, PIE_TEST="x")
+        for key in ["LD_BIND_NOW", "LD_BIND_NOT"]:
+            env.pop(key, None)
+        if mode:
+            env[mode] = "1"
+        p = subprocess.run([path.resolve(), "q"], capture_output=True, timeout=10, env=env)
+        require((p.returncode, p.stdout, p.stderr) == (42, stdout, b""), (path, mode, p))
+
+
+def inspect(ref, path, obj):
+    data = path.read_bytes()
+    sec = sections(data)
+    require(data[16:18] == b"\x03\0", "expected ET_DYN")
+    pos, = struct.unpack_from("<Q", data, 24)
+    off = at(data, pos)
+    require(off == sec[".text"][0], "entry outside startup")
+    main = pos+27+struct.unpack_from("<i", data, off+23)[0]
+    start = pos+32+struct.unpack_from("<i", data, off+28)[0]
+    dynsym, dynsize = sec[".dynsym"]
+    require(main == struct.unpack_from("<Q", data, dynsym+dynsize-16)[0], "wrong main")
+    require(at(data, start) == sec[".plt"][0]+16, "wrong startup PLT")
+    require("__libc_start_main@GLIBC_2.34" in run("readelf", "-Wr", path), "startup version")
+    ph, template, size, length, align = tls_header(data)
+    require((size, length, align) == (4, 36, 32), "unexpected TLS extent")
+    require(data[template:template+4] == struct.pack("<I", 37), "wrong initializer")
+    changes = [24, off, off+23, off+27, off+28, off+32, at(data, main), template,
+               ph+32, ph+40, ph+48, dynsym+24, dynsym+28, dynsym+dynsize-16,
+               sec[".got.plt"][0]+24, sec[".rela.plt"][0]+12, sec[".gnu.version"][0]+2]
+    for name in [".interp", ".plt", ".got.plt", ".dynstr", ".gnu.version",
+                 ".gnu.version_r", ".rela.plt", ".dynamic"]:
+        changes.append(sec[name][0])
+    for p in changes:
+        bad = bytearray(data)
+        bad[p] ^= 1
+        Path("damaged").write_bytes(bad)
+        run(ref, "--check", "damaged", *ARGS, obj, failure="uncaught exception")
+
+
+def link(ref, bald, name, source, flags=(), stdout=b""):
+    obj = name+".o"
+    run("gcc", "-O2", "-fPIE", "-fno-asynchronous-unwind-tables", "-fno-unwind-tables",
+        *flags, "-c", "-x", "c", "-", "-o", obj, source=source)
+    out = Path(name)
+    run(ref, "-o", out, *ARGS, obj)
+    run(ref, "--check", out, *ARGS, obj)
+    run(ref, "-o", name+".repeat", *ARGS, obj)
+    require(out.read_bytes() == Path(name+".repeat").read_bytes(), "unstable startup")
+    exercise(out, stdout)
+    for linker, extra in [("gnu", ["-fuse-ld=bfd"])] + ([("bald", ["-B./bin/"])] if bald else []):
+        other = Path(name+"-"+linker)
+        run("gcc", *extra, "-pie", "-o", other, obj, "-pthread")
+        exercise(other, stdout)
+    return out, obj
+
+
+def invalid(ref):
+    for code, reason in [
+        (".globl other\nother: ret", "missing main"),
+        (".globl main\nmain: ret", "invalid main"),
+        (".globl main\n.type main,@function\nmain: call unknown; ret", "unresolved import"),
+        (".globl main\n.type main,@function\nmain: movabs $main,%rax; ret", "non-PIC"),
+        (".globl main\n.type main,@function\nmain: .long puts@plt; ret", "PLT32"),
+        (".globl main\n.type main,@function\nmain: .byte 0xe8\nhere: .long 0\n"
+         ".reloc here, R_X86_64_PLT32, puts-4\n.reloc here, R_X86_64_PC32, main-4", "overlapping"),
+        (".globl main\n.type main,@function\nmain: mov %fs:x@tpoff,%eax; ret\n"
+         ".section .tbss,\"awT\",@nobits\n.type x,@tls_object\nx: .zero 0x80000010",
+         "out-of-range"),
+    ]:
+        obj = assemble("invalid", code)
+        run(ref, "-o", "bad", *ARGS, obj, failure=reason)
+        require(not Path("bad").exists(), "published rejected input")
+    run(ref, "-o", "bad", "-pie", "--dynamic-linker", "relative", "--glibc", "simple.o",
+        failure="invalid interpreter")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ref", type=Path)
+    parser.add_argument("--bald", type=Path)
+    args = parser.parse_args()
+    ref = args.ref.resolve()
+    bald = args.bald.resolve() if args.bald else None
+    with tempfile.TemporaryDirectory() as directory, chdir(directory):
+        if bald:
+            Path("bin").mkdir()
+            Path("bin/ld").symlink_to(bald)
+        link(ref, bald, "simple", "int main(int argc, char **argv) { return 40+argc; }")
+        link(ref, bald, "init", "static __thread volatile int x=37; int main(void){ return x+5; }")
+        link(ref, bald, "zero", "static __thread volatile int x __attribute__((aligned(64)));"
+             "int main(void){ return x+42; }")
+        exe, obj = link(ref, bald, "threads", PROGRAM, ["-ffunction-sections", "-fdata-sections"], b"tls ok\n")
+        inspect(ref, exe, obj)
+        invalid(ref)
+    print("Lean glibc startup, pthread TLS, binding modes and mutation checks passed")
+
+
+if __name__ == "__main__":
+    main()

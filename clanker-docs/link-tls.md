@@ -83,3 +83,53 @@ before dlopen and checks distinct, simultaneously live addresses in
 all three threads. In the mixed case a GCC-built shared object reads
 both values through global-dynamic TLS. The Lean linker constructs the
 provider. The consumer and glibc's loader are external test inputs.
+
+## Glibc startup
+
+For Linux x86-64 with glibc 2.34 or later, `--glibc` links a single
+PIE object that defines `main`. The linker supplies the entry point and
+a dependency on `libc.so.6`. No CRT object or host library is read at
+link time. The interpreter receives control from the kernel, assigns FS
+and initializes TLS for the main thread and for pthreads.
+
+```sh
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicLibcProofs)
+ref="$LEAN_PATH/LinkReferenceDynamicMain"
+echo 'static __thread volatile int x=40; int main(int argc, char **argv) { return x+argc; }' |
+    gcc -O2 -fPIE -fno-asynchronous-unwind-tables -fno-unwind-tables -x c -c -o main.o -
+"$ref" -o app -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
+"$ref" --check app -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
+./app argument || test "$?" = 42
+python3 verification/link_libc.py "$ref" --bald target/debug/bald-elf
+```
+
+[Input packing](../verification/LinkReferenceDynamicLibcInput.lean)
+groups code, read-only data, initialized writable data, `.tdata`
+and `.tbss` by family, preserving each contribution's alignment up
+to one page. The startup stub saves the interpreter's finalizer,
+passes argc, argv, the stack end and null init/fini, computes the
+address of main and calls `__libc_start_main@GLIBC_2.34` through
+the PLT. A return from main goes through libc's normal exit path.
+
+The supported external calls are `pthread_create` and `pthread_join`
+at GLIBC_2.34 and `puts`, `printf`, `getenv`, `getpid`, `backtrace`,
+`write`, `exit` and `abort` at GLIBC_2.2.5. The object can use
+local-exec TLS and PC-relative addressing in code. This profile requires
+strong, default-visible globals and excludes ordinary BSS, unwind
+records, groups, constructors, GOT references and data relocations.
+
+[The checker](../verification/LinkReferenceDynamicLibc.lean) decodes
+the executable's dynamic directory, hash tables, version requirements
+and PLT requests. It also checks the actual instruction fields and
+every planned ELF field. [The proofs](../verification/LinkReferenceDynamicLibcProofs.lean)
+connect the physical entry point to the published main and the first
+PLT slot at any load bias. They establish the slot's JUMP_SLOT record
+and its cold and hot dispatch. Resolution to a particular system libc,
+register setup and execution are outside the proof.
+
+[The replay](../verification/link_libc.py) compares Lean, GNU ld and
+optionally Bald using the same GCC objects. It checks argc, argv, envp,
+getenv, exit status, buffered output and independent pthread TLS under
+lazy, eager and repeated binding. It also damages the startup code,
+template, headers and dynamic tables and checks rejection.

@@ -131,6 +131,7 @@ import DynFlowInput
 import LinkReferenceDynamicAgreement
 import LinkReferenceDynamicDataProofs
 import LinkReferenceDynamicVersionProofs
+import LinkReferenceDynamicLibcProofs
 
 open Relr
 
@@ -147,6 +148,8 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,
     ``LinkReference.Dynamic.Tls.linked, ``LinkReference.Dynamic.Tls.exported,
     ``LinkReference.Dynamic.Tls.template_bytes,
+    ``LinkReference.Dynamic.Libc.linked, ``LinkReference.Dynamic.Libc.startup,
+    ``LinkReference.Dynamic.Libc.firstSlot, ``LinkReference.Dynamic.Libc.internal,
     ``Dynamic.Shard.Bits.mask,
     ``Dynamic.Shard.Bits.wordBound,
     ``Dynamic.Shard.Bits.publication,

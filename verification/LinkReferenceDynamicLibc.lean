@@ -1,0 +1,100 @@
+import LinkReferenceDynamicLibcInput
+
+/-! Connect the external glibc ABI to the ordinary dynamic writer and
+reader. Only the executable is in the certificate. Its startup call is
+checked through the PLT and the versioned import, up to the system
+loader's choice of the actual glibc definition. -/
+namespace LinkReference.Dynamic.Libc
+open Relr.Elf
+open Relr.Dynamic.PltX86 (disp fits)
+open LinkLayout (Field)
+
+structure Image where
+  job : Job
+  fields : List Field
+  main : Nat
+
+def threadPointer (l : Layout) :=
+  ((l.phdrs.find? (·.segment.kind == 7)).map fun h =>
+    alignTo (h.segment.vaddr+h.segment.memsz) h.align).getD 0
+
+def branches (j : Job) (base : Nat) : List Field :=
+  j.calls.flatMap fun r =>
+    [⟨.literal,base+r.offset-1,base+r.offset-1,0,0⟩,
+     ⟨.plt32,base+r.offset,base+r.offset,0,0⟩]
+
+def prepare (loader : Name) (b : ByteArray) : Except String Image := do
+  let x ← read loader b
+  let l := plan x.initial
+  let base := addr l.spots ".text"
+  let locations := x.groups.flatMap (Group.bases l.spots)
+  let fields := x.internal.map fun a =>
+    LinkPlan.place locations x.resolve (LinkReference.Tls.lower x.resolve (threadPointer l) a)
+  need (decide (LinkLayout.Allowed l.size fields) &&
+    decide ((fields ++ branches x.initial base).Pairwise Field.apart))
+    "overlapping or out-of-range PIE fields"
+  let patches := fields.map fun f => {f.write with offset := f.file-base}
+  let pieces := x.initial.pieces.map fun p =>
+    if p.label != ".text" then p else
+    let code := Relr.Store.queue (fun i => p.content.getD i 0) (⟨0,stub x.entry⟩::patches)
+    {p with content := Relr.Store.read code 0 p.content.length}
+  let j := {x.initial with pieces := pieces}
+  let final := plan j
+  need (locations == x.groups.flatMap (Group.bases final.spots) &&
+    threadPointer l == threadPointer final) "unstable PIE placement"
+  return ⟨j,fields,base+x.entry⟩
+
+def Image.physical (x : Image) (b : ByteArray) : LinkLayout.Image :=
+  ⟨b.size,x.fields,bytes b⟩
+
+def Entry (x : Image) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
+  let base := addr (plan x.job).spots ".text"
+  number b 24 8 = base ∧
+  Relr.Store.read (bytes b) base prologue.length = prologue ∧
+  fits x.main (base+mainPC) ∧
+  number b (base+prologue.length) 4 = disp x.main (base+mainPC) ∧
+  bytes b (base+mainPC) = 0xe8 ∧ bytes b (base+call.offset+4) = 0xf4 ∧
+  call ∈ x.job.calls ∧ x.job.jumps[0]? = some 1 ∧
+  o.dir.needed = [soname] ∧
+  o.raw[1]? = some ⟨start.name,0x12,0,0,0⟩ ∧
+  o.vers.entries[1]? = some (some ⟨ascii "GLIBC_2.34",false,some soname⟩) ∧
+  o.raw[x.job.imports.length+1]? =
+    some ⟨ascii "main",0x12,0,index (plan x.job).spots ".text",x.main⟩
+
+instance (x : Image) (b : ByteArray) (o : Relr.Dynamic.Dso) : Decidable (Entry x b o) := by
+  unfold Entry fits
+  infer_instance
+
+structure Certificate (x : Image) (b : ByteArray) where
+  obj : Relr.Dynamic.Dso
+  source : obj.src = x.job.root b
+  published : Publishes x.job obj
+  covered : Covered x.job obj
+  present : (plan x.job).Present b
+  calls : Calls x.job (plan x.job).spots b
+  entry : Entry x b obj
+  valid : LinkLayout.Valid (x.physical b)
+
+def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
+  let j := x.job
+  let ⟨o,src⟩ ← Relr.Dynamic.readLazyObject (j.root b)
+  if pub : Publishes j o then
+    if ok : (plan j).Present b then
+      if spans : Covered j o then
+        if calls : Calls j (plan j).spots b then
+          if entry : Entry x b o then
+            if valid : LinkLayout.Valid (x.physical b) then
+              return ⟨o,src,pub,spans,ok,calls,entry,valid⟩
+            throw "changed PIE field"
+          throw "invalid libc startup"
+        throw "invalid PLT or unreachable call"
+      throw "unmapped contribution"
+    throw "changed ELF field or payload"
+  throw "dynamic publication differs"
+
+def link (x : Image) : Except String ByteArray := do
+  let some b := (plan x.job).build | throw "invalid startup layout"
+  let _ ← audit x b
+  return b
+
+end LinkReference.Dynamic.Libc
