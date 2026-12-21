@@ -480,6 +480,7 @@ check_static_images() (
     python3 verification/link_reference_tls.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_reference_unwind.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_reference_frame_audit.py "$out/LinkReferenceMain" --bald "$linker" --clang "${CLANG:-$(command -v clang-22 || command -v clang)}"
     python3 verification/link_history.py --linker "$linker" --lean --manifest "$out/links"
     python3 verification/link_thin_history.py "$out/LinkReferenceMain" --linker "$linker"
     # Both consumers read the completed history and work in private directories.

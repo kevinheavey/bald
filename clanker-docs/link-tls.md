@@ -7,7 +7,8 @@ when an object or archive contains SHF_TLS or STT_TLS. Use `--runtime`
 to request that builder explicitly. It uses the same archive ordering,
 symbol resolution, section GC and byte writer as the ordinary reference
 link. Use `--check` with the same inputs to validate its directory and
-live fields. The alternate-layout audits do not yet handle runtime images.
+live fields. The [frame audits](link-unwind.md#auditing-static-runtime-images)
+currently apply to static runtime images without TLS.
 
 Without a script, [the TLS planner](../verification/LinkReferenceTls.lean) places live
 `.tdata` contributions before `.tbss`, preserving input order within

@@ -1,7 +1,7 @@
 import LinkReferenceArchArchive
 import LinkReferenceArchAudit
 import LinkReferenceEmptyAudit
-import LinkReferenceRuntimeImage
+import LinkReferenceFrameAudit
 import LinkReferenceStripped
 import LinkReferenceSequence
 import LinkReferenceArchScript
@@ -294,7 +294,9 @@ def main (args : List String) : IO Unit := do
     let stripped := mode == "--audit-stripped"
     match request with
     | .inl (r,profile) =>
-      if let .runtime := profile then throw (IO.userError "runtime images require --check")
+      if let .runtime := profile then
+        let _ ← IO.ofExcept (Frames.Audit.audit r b stripped)
+        return ()
       let _ ← IO.ofExcept (EmptyArrays.audit r b stripped)
       pure ()
     | .inr p =>

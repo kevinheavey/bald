@@ -919,14 +919,16 @@ record does not itself keep code alive. When a live frame contribution
 also describes discarded code, the runtime builder keeps just its live
 records. Use `--eh-frame-hdr` to request the [compact representation and
 search index](link-unwind.md#fresh-links) even without GC. LLVM
-SHT_X86_64_UNWIND inputs also select the runtime builder. Validate
-these files with `--check`.
+SHT_X86_64_UNWIND inputs also select the runtime builder. Use `--check`
+for the generated layout. For unscripted inputs without TLS, both
+[alternate-layout audits](link-unwind.md#auditing-static-runtime-images)
+recover compact frame records and the search index from PT_GNU_EH_FRAME.
 
 For ordinary unmodified frame contributions, the [frame proofs](../verification/LinkReferenceCfi.lean) establish
 record coverage, retention, the decoded PC and range in the loaded code,
 and preservation of every byte outside the PC fields.
 
-For `--audit`, the corresponding output `.eh_frame` section supplies
+For ordinary frame contributions, `--audit` uses the output `.eh_frame` section as
 a placement hint. Each contribution still has to pass the load and byte
 checks. Linkers that share CIEs or even trim padding in the last FDE
 can produce a different representation. The

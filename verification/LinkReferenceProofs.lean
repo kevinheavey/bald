@@ -1,6 +1,7 @@
 import LinkReferenceEmptyProofs
 import LinkReferenceArrayImage
 import LinkReferenceUnwindProofs
+import LinkReferenceFrameAuditProofs
 import LinkReferenceTlsProofs
 import LinkReferenceScriptFrameProofs
 import LinkReferencePadding
@@ -172,6 +173,7 @@ run_cmd do
       ``LinkObjects.Sources.request, ``common_origin, ``common_selected, ``common_resolution,
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
       ``Frames.retained, ``Frames.indexed, ``Frames.relative_exact, ``Frames.lookup,
+      ``Frames.Audit.code, ``Frames.Audit.coverage, ``Frames.Audit.program, ``Frames.Audit.agreement,
       ``Runtime.ScriptFrames.selected, ``Runtime.ScriptFrames.literal, ``Runtime.ScriptFrames.rendered,
       ``Runtime.Scripted.frame_header, ``Runtime.Scripted.search,
       ``Runtime.Scripted.positions, ``Runtime.Scripted.actual_size, ``Runtime.Scripted.headers,

@@ -7,6 +7,7 @@ import struct
 import tempfile
 
 from link_reference import named_sections
+from link_reference_frame_audit import audit
 from link_reference_tools import assemble, at, execute, require, run, symbols
 
 ROOT = Path(__file__).resolve().parent
@@ -152,11 +153,13 @@ def languages(ref, bald, shared):
         return libraries(ref, bald)
     args = ["-e", "cpp_step", "--eh-frame-hdr", "--gc-sections", "cpp.o", "rust.o"]
     checked(ref, Path("lean"), args, ["cpp_step", "rust_step"])
+    audit(ref, "lean", args)
     run("./host", "lean")
     from link_reference_script_frames import check_script_languages
     check_script_languages(ref, args)
     for linker in ["ld.bfd"] + ([bald] if bald else []):
         run(linker, "-static", "-o", "other", *args)
+        audit(ref, "other", args)
         run("./host", "other")
 
 

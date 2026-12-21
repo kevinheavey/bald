@@ -100,6 +100,47 @@ Bald. The host supplies both language runtimes and uses explicit frame
 registration. The test exercises real unwinding through the frame
 instructions. It does not test system-loader discovery of the index.
 
+## Auditing static runtime images
+
+For compact x86-64 frames, `--audit` and `--audit-stripped` accept an
+independently placed executable. Give the same arguments as for the
+fresh link, including `--eh-frame-hdr` and the desired GC setting.
+For example, build and test an executable from the same ET_REL inputs.
+
+```sh
+target/debug/bald-elf -static --eh-frame-hdr --gc-sections -o app start.o code.o
+"$LEAN_PATH/LinkReferenceMain" --audit app --eh-frame-hdr --gc-sections start.o code.o
+"$LEAN_PATH/LinkReferenceMain" --audit-stripped app --eh-frame-hdr --gc-sections start.o code.o
+python3 verification/link_reference_frame_audit.py "$LEAN_PATH/LinkReferenceMain" --bald target/debug/bald-elf
+```
+
+The [audit](../verification/LinkReferenceFrameAudit.lean) resolves inputs,
+selects code and retains the FDEs for those sections. Ordinary bytes and
+relocation fields pass the static load checks at the candidate's actual
+placements. Each retained FDE must fit a file-backed executable range.
+For stripped files the entry point and relocated references must locate
+every live contribution. The audit currently takes unscripted inputs
+without TLS.
+
+The [stream reader](../verification/LinkReferenceFrameStream.lean)
+starts at the unique PT_GNU_EH_FRAME and needs no section directory.
+It follows the header's signed pointer to a read-only LOAD, walks the zR
+records, and checks the separate data-relative search table. The stream
+can end with a zero word or exactly at the end of the file-backed LOAD.
+With no live FDEs, the loader may see an empty index or no index. A
+retained record must have the input CFA bytes in loaded memory, with at
+most four extra zero bytes for alignment.
+
+The [proofs](../verification/LinkReferenceFrameAuditProofs.lean) give
+the file mapping of the whole code range and characterize lookup at
+every PC, including gaps. At any offset in a live record, two accepted
+images select the original CFA bytes at their respective FDEs.
+[Tests](../verification/link_reference_frame_audit.py) remove the section
+directory, reverse input order, use an archive and exercise empty and
+partly live groups. Shifting an FDE and its search key together, changing
+a stack rule or duplicating a table row all fail. The static C++ and
+Rust replay also audits both forms of each image before unwinding.
+
 ## Dynamic images
 
 The [dynamic linker](link-dynamic.md) accepts the same GNU and LLVM
