@@ -329,6 +329,12 @@ impl<'t, 'a> Printer<'t, 'a> {
                 self.bytes(&text);
                 self.comp(node.left);
             }
+            Kind::TransformedType => {
+                self.comp(node.left);
+                self.s("(");
+                self.comp(node.right);
+                self.s(")");
+            }
             Kind::FunctionType => {
                 if let Some(ret) = node.left {
                     let m = self.push_mod(id);
