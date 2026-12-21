@@ -1,0 +1,113 @@
+import LinkPicWriter
+
+/-! Static x86-64 GOT lowering. A key identifies a selected symbol, not
+its address: two aliases can be distinct, while references to the same
+global across files share storage. Local keys include the file slot. -/
+namespace LinkReference.Pic
+open LinkLayout LinkPlan LinkObjects LinkResolve Relr.Elf
+
+abbrev Key := Option Nat
+
+def moving (j : Job) (k : Key) : Bool :=
+  (k.bind (lookup j.source.input)).any fun d => !j.absoluteIds.contains d.sectionId
+
+def symbolValue (j : Job) (l : Layout) (k : Key) :=
+  ((k.bind (lookup j.source.input)).map (target l)).getD 0
+
+def pointer (j : Job) (l : Layout) (got : Base) (keys : List Key) (k : Key) : Field :=
+  let off := 8 * keys.idxOf k
+  ⟨.abs64,got.file + off,got.address + off,symbolValue j l k,0⟩
+
+def indirect (l : Layout) (got : Base) (keys : List Key) (a : Site) : Field :=
+  let b := atId l a.owner
+  ⟨.pc32,b.file + a.offset,b.address + a.offset,got.address + 8 * keys.idxOf a.key,a.addend⟩
+
+/-- Read the instruction bytes from the literal sites. An adjacent
+relocation may not supply an opcode, prefix or ModRM byte. -/
+def literalAt (p : Part) (off : Nat) : Option Nat :=
+  (p.block.sites.find? (fun a => a.kind == .literal && a.offset == off)).map (·.addend.toNat)
+
+/-- An extra prefix may change the address space or operand width.
+In particular, LEA and direct branches ignore an FS or GS base.
+At an ambiguous instruction boundary, keep the indirect form. -/
+def extraPrefix (p : Part) (start : Nat) :=
+  start != 0 && (literalAt p (start-1)).any fun b =>
+    (0x40 ≤ b && b ≤ 0x4f) ||
+      [0x26,0x2e,0x36,0x3e,0x64,0x65,0x66,0x67,0xf0,0xf2,0xf3].contains b
+
+structure Edit where
+  offset : Nat
+  value : Nat
+  deriving DecidableEq, Repr
+
+/-- REX.W movq disp32(%rip),%reg becomes leaq; an indirect call
+or jump becomes a six-byte direct branch with a 0x67 prefix.
+All three instructions keep the original next RIP. -/
+def relaxAt (p : Part) (a : Site) (code : Nat) : List Edit :=
+  let n := a.offset
+  if partPermissions p != 5 || a.addend != -4 then []
+  else if code == 42 && n ≥ 3 && !extraPrefix p (n-3) &&
+      (literalAt p (n-3)).any (fun b => b == 0x48 || b == 0x4c) &&
+      literalAt p (n-2) == some 0x8b &&
+      (literalAt p (n-1)).any (fun b => b &&& 0xc7 == 5) then
+    [⟨n-2,0x8d⟩]
+  else if code == 41 && n ≥ 2 && !extraPrefix p (n-2) &&
+      literalAt p (n-2) == some 0xff then
+    match literalAt p (n-1) with
+    | some 0x15 => [⟨n-2,0x67⟩,⟨n-1,0xe8⟩]
+    | some 0x25 => [⟨n-2,0x67⟩,⟨n-1,0xe9⟩]
+    | _ => []
+  else []
+
+structure Use where
+  site : Site
+  edits : List Edit
+
+def uses (j : Job) (relax : Bool) (p : Part) : List Use :=
+  p.block.sites.filterMap fun a => do
+    let code ← p.got.lookup a.offset
+    let edits := if relax && moving j a.key then relaxAt p a code else []
+    return ⟨a,edits⟩
+
+def keysOf (us : List Use) : List Key :=
+  ((us.filter (·.edits.isEmpty)).map (·.site.key)).eraseDups
+
+def gotKeys (j : Job) (relax : Bool) :=
+  keysOf (j.parts.flatMap (uses j relax))
+
+/-- All edits are in-place substitutions. No symbol, relocation place
+or branch to a later instruction moves as a consequence of relaxation. -/
+def lowerSite (j : Job) (l : Layout) (got : Base) (keys : List Key) (us : List Use)
+    (a : Site) : Field :=
+  if us.any (fun u => u.site.offset == a.offset && u.edits.isEmpty) then
+    indirect l got keys a
+  else
+    let f := place l (lookup j.source.input) a
+    match (us.flatMap Use.edits).find? (fun e => e.offset == a.offset) with
+    | none => f
+    | some e => { f with addend := e.value }
+
+def fields (j : Job) (l : Layout) (got : Base) (relax : Bool) : List Field :=
+  let keys := gotKeys j relax
+  let body := j.parts.flatMap fun p =>
+    p.block.sites.map (lowerSite j l got keys (uses j relax p))
+  body ++ keys.map (pointer j l got keys)
+
+/-- Distinct synthetic section IDs also avoid all absolute pseudo-bases. -/
+def freshId (j : Job) := ((layout j).map Base.id).foldl max 0 + 1
+
+def synthetic (j : Job) (id : Nat) (name : String) (size flags align : Nat) : Part :=
+  ⟨⟨j.options.command,id,[],false,false,[],none⟩,size,flags,false,LinkReserved.ascii name,align,[],0,[]⟩
+
+def withGot (j : Job) (relax : Bool) : Job :=
+  let keys := gotKeys j relax
+  if keys.isEmpty then j else
+    { j with parts := synthetic j (freshId j) ".got" (8*keys.length) 3 8 :: j.parts }
+
+def staticPlan (j : Job) (relax : Bool) : ResultOf Plan := do
+  let out := withGot j relax
+  need (decide (Supported out) && covered j.source (layout out)) "invalid GOT placement"
+  let l := layout out
+  return ⟨directory out,fields j l (atId l (freshId j)) relax⟩
+
+end LinkReference.Pic

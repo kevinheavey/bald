@@ -19,6 +19,9 @@ inductive ReadMode where
   | certificate
   | reference
   | runtime
+  /-- Preserve a GOT use as a PC field and a symbol edge through GC.
+  The PIC planner redirects the field to a slot or relaxes it. -/
+  | pic
   deriving BEq
 
 -- A local reference is identified by its input symbol table slot, even
@@ -37,6 +40,8 @@ structure Part where
   alignment : Nat
   labels : List Symbol
   stride : Nat
+  /-- Input offsets and raw ELF codes of the GOT fields. -/
+  got : List (Nat × Nat)
 
 def shnAbs := 0xfff1
 def shnCommon := 0xfff2
@@ -156,7 +161,7 @@ def readMarkers (mode : ReadMode) (idx : Nat) (b : ByteArray) (f : FileInfo)
     (sec : Section) : ResultOf (List Ref) :=
   match mode with
   | .certificate => .ok []
-  | .reference | .runtime => (markerPositions b f sec).mapM (readMarker idx b f)
+  | .reference | .runtime | .pic => (markerPositions b f sec).mapM (readMarker idx b f)
 
 /-- Symbol table slot zero is reserved. Also check st_name itself,
 since a nonzero string offset can still decode to an empty name. -/
@@ -178,6 +183,24 @@ def readRow (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo)
     return .inl ⟨id,off,kind,none,addend,false⟩
   let k ← rowKey mode idx file index sym
   return classify mode id off kind k addend (weakZero sym)
+
+def gotCode (code : Nat) := code == 9 || code == 41 || code == 42
+
+def gotRows (b : ByteArray) (f : FileInfo) (sec : Section) : List (Nat × Nat) :=
+  (rowOffsets f sec).filterMap fun p =>
+    let code := number b (p+8) 4
+    if gotCode code then some (number b p 8,code) else none
+
+def picRow (idx : Nat) (b : ByteArray) (file : FileInfo)
+    (sec : Section) (id p : Nat) : ResultOf RelocRow := do
+  if !gotCode (number b (p+8) 4) then
+    return ← readRow .reference idx b file sec id p
+  let index := number b (p+12) 4
+  let some sym := file.symbols[index]? | throw "bad GOT symbol index"
+  let off := number b p 8
+  need (off + 4 ≤ sec.size) "out-of-section GOT relocation"
+  let k ← rowKey .reference idx file index sym
+  return .inl ⟨id,off,.pc32,some k,signed64 (number b (p+16) 8),weakZero sym⟩
 
 def isTls (flags : Nat) := flags &&& 0x400 != 0
 
@@ -223,9 +246,10 @@ def sitesOf (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (sec
     t.size % 24 == 0 && t.link == file.table) "expected RELA"
   let ps := rowOffsets file sec
   let positions := match mode with
-    | .reference | .runtime => activeRows b sec ps
+    | .reference | .runtime | .pic => activeRows b sec ps
     | .certificate => ps
   let row := match mode with
+    | .pic => picRow idx b file sec id
     | .runtime => runtimeRow idx b file sec id
     | _ => readRow mode idx b file sec id
   let rows ← positions.mapM row
@@ -299,12 +323,15 @@ def orderedBindings (f : FileInfo) : Bool :=
   0 < first && first ≤ f.symbols.size &&
     f.symbols.toList.indexed.all fun (i,s) => decide (i < first) == (s.binding == 0)
 
+def gotDeclaration (sym : Symbol) :=
+  sym.sect == 0 && sym.info == 16 && sym.other == 0 &&
+    sym.name == "_GLOBAL_OFFSET_TABLE_".toList.map Char.toNat
+
 def runtimeDeclaration (idx : Nat) (f : FileInfo) (row : Nat × Symbol) : ResultOf Declaration := do
   let (i,sym) := row
   -- GNU as emits this declaration for local-exec code even though
   -- no GOT slot is used. Actual relocation targets still need a winner.
-  if sym.sect == 0 && sym.info == 16 && sym.other == 0 &&
-      sym.name == "_GLOBAL_OFFSET_TABLE_".toList.map Char.toNat then
+  if gotDeclaration sym then
     return (none,none)
   let tls := f.sections[sym.sect]?.any (fun s => isTls s.flags)
   if sym.kind != 6 then
@@ -348,6 +375,8 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
       f.sections.toList.all symbolIndependent
     else mode == .certificate || f.symbols[0]?.any (nullEntry b f)) "malformed STN_UNDEF"
   let declaration := match mode with
+    | .pic => fun row => if gotDeclaration row.2 then pure (none,none)
+        else readDeclaration idx .reference f row
     | .runtime => runtimeDeclaration idx f
     | _ => readDeclaration idx mode f
   let read := if allowIfunc then resolverDeclaration idx f declaration else declaration
@@ -390,7 +419,7 @@ Accept only whole fixed-width units and terminated string sequences. -/
 def flagsOk (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) : Bool :=
   match mode with
   | .certificate => sec.flags &&& 0xdf8 == 0 && sec.flags < 4096
-  | .reference | .runtime =>
+  | .reference | .runtime | .pic =>
     let merge := sec.flags &&& 16 != 0
     let strings := sec.flags &&& 32 != 0
     orderedOk b f sec && (sec.flags &&& inputMask mode b sec) == sec.flags &&
@@ -440,9 +469,10 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   let (sites,extra) ← sitesOf mode idx b f sec id
   let markers ← readMarkers mode idx b f sec
   let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
+  let got := if mode == .pic then gotRows b f sec else []
   return some (⟨⟨md.object,id,sites,retainedFlag sec,isUnwind name,markers,orderedOwner idx sec⟩,
     sec.size,sec.flags,sec.kind == 8,name,
-    if LinkArrays.isArray sec.kind then 8 else number b (off+48) 8,labels,sec.stride⟩,extra)
+    if LinkArrays.isArray sec.kind then 8 else number b (off+48) 8,labels,sec.stride,got⟩,extra)
 
 def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) :
     ResultOf (UnitFile × List SizeSite) := do
@@ -554,7 +584,7 @@ def LinkOptions.command (opt : LinkOptions) : Object :=
 def LinkOptions.extra (opt : LinkOptions) (mode : ReadMode) : List Object :=
   let defs := opt.definitions.map Assignment.defn
   match mode with
-  | .reference | .runtime => [opt.command]
+  | .reference | .runtime | .pic => [opt.command]
   | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none,[],[],[],[]⟩]
 
 /-- The synthetic file containing the command roots owns separate BSS
@@ -563,7 +593,7 @@ index keeps these IDs distinct from input sections and absolute bases. -/
 def commonPart (opt : LinkOptions) (c : Common) : Part :=
   let label : Symbol := ⟨c.name,shnCommon,17,0,0,c.size⟩
   ⟨⟨opt.command,c.defn.sectionId,[],false,false,[],none⟩,c.size,3,true,
-    ".bss".toList.map Char.toNat,c.alignment,[label],0⟩
+    ".bss".toList.map Char.toNat,c.alignment,[label],0,[]⟩
 
 structure Job where
   source : Source

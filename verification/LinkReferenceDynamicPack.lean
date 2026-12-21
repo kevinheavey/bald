@@ -41,7 +41,7 @@ def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadat
     need ((s.flags == 0x403 || s.flags == 0x200403) && page % a == 0 &&
       ((zero && named name ".tbss") || (s.kind == 1 && named name ".tdata")) &&
       (LinkObjects.rowOffsets f s).isEmpty) "unsupported TLS contribution"
-    return ⟨⟨md.object,idx*65536+s.index,[],false,false,[],none⟩,s.size,0x403,zero,name,a,[],s.stride⟩
+    return ⟨⟨md.object,idx*65536+s.index,[],false,false,[],none⟩,s.size,0x403,zero,name,a,[],s.stride,[]⟩
   let flags := s.flags &&& 7
   let supported := (flags == 3 && named name ".data") ||
     (flags == 6 && named name ".text") || (flags == 2 && named name ".rodata")
@@ -49,7 +49,7 @@ def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadat
   let array := LinkArrays.valid name s.kind s.flags s.size s.stride a
   need (((s.kind == 1 && supported) || zero || array) && page % a == 0 &&
     LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata, .data, .bss or callback array"
-  return ⟨⟨md.object,idx*65536+s.index,[],false,false,[],none⟩,s.size,flags,zero,name,if array then 8 else a,[],s.stride⟩
+  return ⟨⟨md.object,idx*65536+s.index,[],false,false,[],none⟩,s.size,flags,zero,name,if array then 8 else a,[],s.stride,[]⟩
 
 def validateTable (f : FileInfo) (s : Section) : Except String Unit := do
   need (s.kind != 9) "unsupported REL table"

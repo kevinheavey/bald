@@ -1,0 +1,97 @@
+import LinkPic
+
+/-! Relate live GOT uses to the bytes installed by the field writer.
+The direction from key membership to an actual use rules out slots
+left behind by GC or by the last relaxation of a symbol. -/
+namespace LinkReference.Pic
+open LinkLayout LinkPlan LinkObjects Relr.Elf
+
+theorem key_iff (j : Job) (relax : Bool) (k : Key) :
+    k ∈ gotKeys j relax ↔ ∃ p ∈ j.parts, ∃ u ∈ uses j relax p, u.edits = [] ∧ u.site.key = k := by
+  simp only [gotKeys,keysOf,List.mem_eraseDups,List.mem_map,List.mem_filter,
+    List.mem_flatMap,List.isEmpty_iff]
+  constructor
+  · rintro ⟨u,⟨⟨p,hp,hu⟩,empty⟩,hk⟩
+    exact ⟨p,hp,u,hu,empty,hk⟩
+  · rintro ⟨p,hp,u,hu,empty,hk⟩
+    exact ⟨u,⟨⟨p,hp,hu⟩,empty⟩,hk⟩
+
+theorem slot_iff {keys : List Key} {k k' : Key} (a : k ∈ keys) (b : k' ∈ keys) :
+    8 * keys.idxOf k = 8 * keys.idxOf k' ↔ k = k' := by
+  refine ⟨fun eq => ?_,by rintro rfl; rfl⟩
+  have ix : keys.idxOf k = keys.idxOf k' := by omega
+  have left := List.getElem_idxOf (List.idxOf_lt_length_of_mem a)
+  have right := List.getElem_idxOf (List.idxOf_lt_length_of_mem b)
+  have same := getElem_congr (rfl : keys = keys) ix (List.idxOf_lt_length_of_mem a)
+  exact left.symm.trans (same.trans right)
+
+variable {j : Job} {l : Layout} {got : Base} {relax : Bool} {b : ByteArray} {p : Part}
+  {a : Site} {image : Image}
+
+private theorem follow {i : Image} {x y : Field}
+    (valid : Valid i) (pc : x ∈ i.fields) (ptr : y ∈ i.fields)
+    (kind : x.kind = .pc32) (addend : x.addend = -4) (slot : x.target = y.place)
+    (wide : y.kind = .abs64) (zero : y.addend = 0) :
+    destination i x = y.place ∧ Relr.value (Relr.Store.read i.bytes y.file 8) = y.target := by
+  rw [← slot]
+  exact ⟨call_ok valid pc (.inl kind) addend,pointer_ok valid ptr wide zero⟩
+
+/-- Follow the next-RIP displacement, then read eight bytes at that
+slot. Two -4 uses with equal keys reach the same address. -/
+theorem shared_slot (valid : Valid image) (included : fields j l got relax ⊆ image.fields)
+    (live : p ∈ j.parts) (site : a ∈ p.block.sites)
+    (kept : Use.mk a [] ∈ uses j relax p) (addend : a.addend = -4) :
+    let keys := gotKeys j relax
+    let x := pointer j l got keys a.key
+    8 * keys.idxOf a.key + 8 ≤ 8 * keys.length ∧
+      destination image (indirect l got keys a) = x.place ∧
+      Relr.value (Relr.Store.read image.bytes x.file 8) = symbolValue j l a.key := by
+  have member := (key_iff j relax a.key).mpr ⟨p,live,⟨a,[]⟩,kept,rfl,rfl⟩
+  have pc : indirect l got (gotKeys j relax) a ∈ fields j l got relax := by
+    unfold fields
+    apply List.mem_append_left
+    apply List.mem_flatMap.mpr
+    refine ⟨p,live,List.mem_map.mpr ⟨a,site,?_⟩⟩
+    have yes : (uses j relax p).any (fun u => u.site.offset == a.offset && u.edits.isEmpty) :=
+      List.any_eq_true.mpr ⟨⟨a,[]⟩,kept,by simp⟩
+    simp only [lowerSite,yes,ite_true]
+  have ptr : pointer j l got (gotKeys j relax) a.key ∈ fields j l got relax :=
+    List.mem_append_right _ (List.mem_map_of_mem (f := pointer j l got (gotKeys j relax)) member)
+  have bound := List.idxOf_lt_length_of_mem member
+  dsimp only
+  refine ⟨?_,?_⟩
+  · exact Nat.mul_le_mul_left 8 bound
+  · exact follow (x := indirect l got (gotKeys j relax) a)
+      (y := pointer j l got (gotKeys j relax) a.key) valid (included pc) (included ptr) rfl addend rfl rfl rfl
+
+/-- At a relaxed use, the unchanged next RIP plus the installed signed
+field reaches the same value that the indirect form reads from a slot. -/
+theorem direct (valid : Valid image) (included : fields j l got relax ⊆ image.fields)
+    (live : p ∈ j.parts) (site : a ∈ p.block.sites) (pc : a.kind = .pc32)
+    (addend : a.addend = -4)
+    (direct : (uses j relax p).any (fun u => u.site.offset == a.offset && u.edits.isEmpty) = false)
+    (unchanged : ((uses j relax p).flatMap Use.edits).find? (fun e => e.offset == a.offset) = none) :
+    destination image (place l (LinkResolve.lookup j.source.input) a) = symbolValue j l a.key := by
+  have mem : place l (LinkResolve.lookup j.source.input) a ∈ image.fields := by
+    apply included
+    unfold fields
+    apply List.mem_append_left
+    apply List.mem_flatMap.mpr
+    refine ⟨p,live,List.mem_map.mpr ⟨a,site,?_⟩⟩
+    simp only [lowerSite,direct,unchanged,Bool.false_eq_true,ite_false]
+  have h := call_ok valid mem (.inl pc) addend
+  rw [h]
+  simp only [place,symbolValue,targetFor,pc,Kind.isSize,Bool.false_eq_true,ite_false]
+
+/-- Rebasing a next-RIP calculation changes its result by the same
+bias, whether its destination is a GOT slot or the relaxed definition. -/
+theorem biased_destination {i : Image} {f : Field} (valid : Valid i) (mem : f ∈ i.fields)
+    (pc : f.kind = .pc32) (addend : f.addend = -4) (bias : Nat) :
+    ((bias : Int) + f.place + 4 + Form.signed.extend
+      (Relr.value (Relr.Store.read i.bytes f.file 4))) % modulus =
+      ((bias : Int) + f.target) % modulus := by
+  have h := call_ok valid mem (.inl pc) addend
+  unfold destination at h
+  rw [Int.add_assoc (bias : Int) (f.place : Int) 4, Int.add_assoc, ← Int.add_emod_emod, h]
+
+end LinkReference.Pic

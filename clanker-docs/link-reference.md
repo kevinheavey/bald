@@ -8,6 +8,7 @@ tables, and section headers. No other linker, output file or placement
 witness participates in construction.
 
 For static AArch64 and RV64 objects, see [instruction relocations and audits](link-arch.md).
+For GOTPCREL and relaxation, see [x86-64 PIC](link-pic.md).
 For shared objects, see [dynamic ELF output](link-dynamic.md).
 For a PIE with a C main and pthread TLS, see [glibc startup](link-tls.md#glibc-startup).
 
@@ -25,6 +26,7 @@ python3 verification/link_reference.py "$ref"
 cargo build --locked -p bald-elf --no-default-features
 python3 verification/link_reference.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_reference_layout.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic.py "$ref" --bald target/debug/bald-elf
 ```
 
 For a direct link, supply a new output filename. Options may appear
