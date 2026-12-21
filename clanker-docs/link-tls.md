@@ -273,7 +273,7 @@ the PLT. A return from main goes through libc's normal exit path.
 
 The supported glibc calls are `pthread_create` and `pthread_join`
 at GLIBC_2.34 and `puts`, `printf`, `getenv`, `getpid`, `backtrace`,
-`write`, `exit` and `abort` at GLIBC_2.2.5. For calls to other libraries, see
+`write`, `exit`, `abort` and `__cxa_atexit` at GLIBC_2.2.5. For calls to other libraries, see
 [application dependencies](link-dynamic.md#calling-the-library-from-c).
 The object can use local-exec TLS and PC-relative addressing in code. Simple GNU and LLVM
 zR [unwind records](link-unwind.md#dynamic-images) are indexed automatically.
@@ -314,6 +314,35 @@ positive and negative addends and a 64-byte-aligned zero tail. A separate
 example checks two caller PCs with backtrace. The replay damages the
 startup code, both offset widths, template, headers and dynamic tables
 and checks rejection.
+
+## C++ TLS initialization and destruction
+
+In a glibc PIE, a C++ function-local `thread_local` can use a guard and
+a destructor. GCC and Clang register its destructor with
+`__cxa_thread_atexit@CXXABI_1.3.7`. A global constructor can register
+a process destructor with `__cxa_atexit@GLIBC_2.2.5`. Both registrations
+need the same private `__dso_handle`, normally supplied by the CRT.
+
+[The linker](../verification/LinkReferenceDynamicHandle.lean) reserves
+one aligned word at the end of `.data.rel.ro` on demand and gives it
+a hidden regular definition. No user object may define this reserved
+symbol in the CRT-free profile. A relative relocation makes the word
+point to itself. [The proofs](../verification/LinkReferenceDynamicHandleProofs.lean)
+preserve preceding bytes and placements, exclude the handle from the
+dynamic symbol table, follow direct arguments through lazy binding,
+and show that a GOT load or comparison sees the same address as the
+handle itself. The result covers RELA and RELR at any load bias.
+
+```sh
+python3 verification/link_libc_lifetime.py "$ref" --bald target/debug/bald-elf --clang clang
+```
+
+The replay compares GNU ld, Bald and Lean. The first construction
+throws and the next access retries. Each of three joined workers
+then destroys its two objects once in reverse order. The main thread
+does the same before the global destructor runs. A separate executable
+checks the single-object path without exception tables. The runtime
+controls the guard, calls to destructors and their execution order.
 
 ## TLS across translation units
 

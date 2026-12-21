@@ -31,9 +31,10 @@ def ordinary (loader : Name) (objects libs runtime : List ByteArray)
   let (files,exceptions,classes) ← Exceptions.collect lang objects
   let boot := match rust with
     | some lib => {cStartup with functions := functions ++ (Cxx.resume :: lib.functions)}
-    | none => if exceptions.isNone && classes.isEmpty then cStartup else
-        {cStartup with functions := functions ++ Cxx.imports, addresses := Cxx.types}
-  let x ← Batch.assemble (ascii "<main>") none (some loader) files libs runtime boot
+    | none => if exceptions.isNone && classes.isEmpty then
+        {cStartup with functions := Cxx.atExit :: functions}
+      else {cStartup with functions := functions ++ Cxx.imports, addresses := Cxx.types}
+  let x ← Batch.assemble (ascii "<main>") none (some loader) files libs runtime {boot with handle := true}
   let (base,offset) ← withStub loader x now runpath output
   let external := (x.job.imports.map Import.provider).filter (system rust)
   let j := {base with needed := external.eraseDups ++ x.job.needed}
@@ -47,7 +48,7 @@ def ordinary (loader : Name) (objects libs runtime : List ByteArray)
   let final := if tls.isEmpty then j else {j with pieces := j.pieces.map (ExecTls.patch m tls)}
   let expected ← exceptions.mapM (Exceptions.place · (addr m ".eh_frame") (x.bases m))
   let descriptors ← classes.mapM (Rtti.place (x.bases m))
-  return ⟨final,fields,addr m ".text"+offset,expected,final.fixups,rust,x.tls,descriptors⟩
+  return ⟨final,fields,addr m ".text"+offset,expected,final.fixups,rust,x.tls,descriptors,x.handle⟩
 
 /-- Use ordinary packing for C++ exception groups and when a C
 object needs GOT operands, zero-fill or dynamic pointers. -/
@@ -55,7 +56,8 @@ def needsBatch (b : ByteArray) : Except String Bool := do
   let f ← readInfoAs 8 1 b
   let some strings := f.sections[number b 62 2]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
-  let mut ordinary := f.symbols.any (fun s => s.binding == 2 || s.other != 0)
+  let mut ordinary := f.symbols.any (fun s => s.binding == 2 || s.other != 0 ||
+    s.name == Batch.Handle.name)
   for s in f.sections do
     if s.flags &&& 2 == 0 || s.size == 0 then continue
     let name ← nameAt b strings (number b (number b 40 8+64*s.index) 4)

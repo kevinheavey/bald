@@ -1,4 +1,5 @@
 import LinkReferenceDynamicWeak
+import LinkReferenceDynamicHandle
 
 /-! Resolve regular definitions before searching supplied DSOs. Calls and
 pointers to a default-visible definition in a DSO still use the dynamic
@@ -15,6 +16,7 @@ structure Startup where
   functions : List Import := []
   addresses : List Import := []
   tls : Bool := false
+  handle : Bool := false
 
 structure Symbols where
   defs : List Objects.Symbol
@@ -56,7 +58,8 @@ def globals (f : ObjectFile) :=
   f.info.symbols.toList.filter fun s => s.binding != 0 && !f.discarded.contains s.sect
 
 def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
-    (scope : List Offer) (startup : Startup) (script : VersionScript) : Except String Symbols := do
+    (scope : List Offer) (startup : Startup) (script : VersionScript)
+    (synthetic : List Objects.Symbol := []) : Except String Symbols := do
   let mut definitions := []
   let mut requests := []
   for (i,f) in files.indexed do
@@ -70,7 +73,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     need (anchor.all fun s => s.info == 16 && s.other == 0 && s.value == 0 && s.size == 0)
       "invalid GOT declaration"
     requests := other :: requests
-  let regular ← regularDefinitions definitions.reverse.flatten
+  let regular ← regularDefinitions (definitions.reverse.flatten ++ synthetic)
   let defs := if startup.space == 0 then regular else
     let (main,rest) := regular.partition (·.name == ascii startup.name)
     main ++ rest
@@ -177,6 +180,7 @@ structure Input where
   groups : List Group
   tls : List ExecTls.Use
   imported : List TlsUse.Use
+  handle : Option Nat
 
 def Input.bases (x : Input) (m : Map) := x.groups.flatMap (Group.bases m)
 
@@ -193,10 +197,11 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   need (interp.isSome || !parts.any (fun p => LinkArrays.family p.name == some .preinit))
     "shared objects cannot have a preinit array"
   let gs ← (parts.map family).eraseDups.mapM (packGroup files parts boot.space)
+  let (gs,storage) ← Handle.install gs files boot.handle
   let sources := snapshots libs runtime
   let providers ← (sources.take libs.length).mapM readLibrary
   let scope := boot.functions.map (fun i => Offer.mk i false) ++ providers.flatMap offers
-  let syms ← symbols files gs version scope boot script
+  let syms ← symbols files gs version scope boot script (storage.toList.map Handle.definition)
   let startup ← entry interp syms gs boot.name
   let mut rows := []
   for g in gs do
@@ -211,7 +216,8 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
     boot.fixed.contains imp || refs.any (·.sym == i+1) || indirect.any (·.sym == i+1) ||
       (imp.kind == 6 && imported.any (·.slot.name == imp.name)))) "unused undefined name"
   let (calls,pointers) := refs.partition Reference.call
-  let fixups : Fixups := ⟨indirect,sites.filterMap Action.pointer,sites.filterMap Action.fixed⟩
+  let fixups : Fixups := ⟨indirect,sites.filterMap Action.pointer ++ storage.toList.map Handle.pointer,
+    sites.filterMap Action.fixed⟩
   let direct := sites.filterMap Action.field
   need (decide ((sites.map Action.span).Pairwise fun a b => a.apart b))
     "overlapping dynamic instructions or pointers"
@@ -225,7 +231,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
      exports, fixups, direct,
      imports := syms.imports, weakImports := syms.weak, calls, pointers, startup, libraries := sources,
      needed := providers.map (·.dir.soname)}
-  return ⟨j,files,gs,tls,imported⟩
+  return ⟨j,files,gs,tls,imported,storage.map Handle.offset⟩
 
 def inputs (soname : Name) (version interp : Option Name) (objects libs runtime : List ByteArray)
     (boot : Startup := {}) (script : VersionScript := {}) (binding : LocalBinding := .ordinary) :
