@@ -2641,6 +2641,33 @@ load order, empty and changing output, build IDs, retained links and
 I/O failures. Both drivers agreed with the respective previous bytes
 at one and eight workers across six ELF targets.
 
+### ELF re-placement and renamed Rust callers
+
+Replaying rust-analyzer through edit 9 (`91f2c17c5`) exposed two
+different outputs from the same linker. Depending on the first parent
+recorded by parallel section GC, the incremental link could replace all
+111 bytes of `TypeLocation::complete_dyn` with traps and leave a call
+pointing to the gap. A full link kept the function. The usual parse and
+highlight checks passed for both images. Comparing output bytes caught
+the problem.
+
+The call was in an unchanged member of a rebuilt rlib. Rebuilding had
+changed the seven-character rustc session component. When the old
+parent chain crossed an edited object, looking up callers by exact
+member name failed. The reverse search reported no live caller and a
+placement retry dropped the definition. Recover the bytes by the same
+codegen unit identity used to compare members, requiring a unique match.
+A missing object, ambiguous match or exhausted search now makes the
+linker decline re-placement before dropping names. The bounded search
+still permits 256 distinct sections.
+
+Two x86-64 executable tests in `elf_replace_gc_survivors.rs` exercise
+the surviving call. On both `c26580ad43` and `a1d4bfb670` the renamed
+member and the over-budget chain hit SIGTRAP. With the fix the rename
+still re-places, the over-budget chain takes a full link and both return
+the same status as fresh images. An instrumented replay also recovered
+the rust-analyzer caller through a broken parent chain.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
