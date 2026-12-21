@@ -1,5 +1,6 @@
 import LinkReferencePackedProofs
 import LinkReferenceSpacingProofs
+import LinkReferenceScriptForwardProofs
 import DynScriptClaims
 
 /-! Relate selectors on live parts to the standalone script interpreter.
@@ -82,7 +83,7 @@ addresses and final counter from direct body execution. -/
 inductive Execution (ctx : Globals) : Script.Env → List Part → List Script.Command → List Group → Bindings → Prop where
   | done {e} : Execution ctx e [] [] [] e.symbols
   | assign {e f ps t cs gs syms} {c : Script.Command} (cmd : c.assignment = some t)
-      (value : Script.top e c.name t = some f) (rest : Execution ctx f ps cs gs syms) :
+      (value : ctx.top e c.name t = some f) (rest : Execution ctx f ps cs gs syms) :
       Execution ctx e ps (c::cs) gs syms
   | skip {e f ps cs gs syms} {c : Script.Command} {s : Selection ps} (out : c.assignment = none)
       (selected : select ps c.body = some s) (absent : inputs s.events = [])
@@ -171,9 +172,11 @@ theorem scripted {r : Request} {j : Job} {src : String}
        ((design j).groups.flatMap Group.parts).map input =
          Script.distribution (Script.selectors (Script.expand false (ScriptWords.commands commands) xs)) xs) ∧
       (∀ g ∈ (design j).groups, g.requested.isSome) ∧
-      Execution (globals j commands) (initial (globals j commands) src (headerSize (runs (design j).groups).length)) j.parts
-        (Script.expand false (ScriptWords.commands commands) (j.parts.map input))
-        (design j).groups (design j).symbols := by
+      (let ctx := globals j commands
+       let cmds := Script.expand false (ScriptWords.commands commands) (j.parts.map input)
+       let start := initial ctx src (headerSize (runs (design j).groups).length)
+       Execution ctx (checkedEnv ctx start j.parts cmds (design j)) j.parts cmds
+         (design j).groups (design j).symbols) := by
   obtain ⟨p,pass⟩ := Option.isSome_iff_exists.mp (supported ok).2.1.2.2.1
   have same : design j = p := by simp [design,pass]
   rw [same]
@@ -181,7 +184,7 @@ theorem scripted {r : Request} {j : Job} {src : String}
   simp only [plan,Script.bind_ok] at pass
   obtain ⟨_,_,cs,parsed,_,_,_,run,_,arrays,eq⟩ := pass
   cases eq
-  exact ⟨cs,parsed,planned (solved run)⟩
+  exact ⟨cs,parsed,planned (strict_execution (solved run))⟩
 
 /-- Sharing the archive and COMDAT selection preserves the exact root
 list in input order, including repeated matches in different objects. -/

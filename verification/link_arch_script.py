@@ -19,6 +19,7 @@ def script_data(args):
             KEEP(*(.data))
             answer = .;
             LONG(42) QUAD(answer) SHORT(0x1234) BYTE(0x56)
+            QUAD(ADDR(.arena)) LONG(SIZEOF(.arena))
         }
         .arena 0x500000 (NOLOAD) : { area = .; . = . + 1M; }
     }
@@ -70,6 +71,8 @@ def script_data(args):
             require(addr == 0x481004, (target, addr))
             require(struct.unpack_from("<IQHB", data, at(data, addr)) == (42, addr, 0x1234, 0x56),
                     (target, tool, "script words"))
+            require(struct.unpack_from("<QI", data, at(data, addr+15)) == (0x500000, 1 << 20),
+                    (target, tool, "later reservation"))
             for mode in ["--audit", "--audit-stripped"]:
                 run(args.ref, mode, path, *inputs)
             changed = bytearray(data)

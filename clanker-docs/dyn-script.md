@@ -10,7 +10,9 @@ named roots and marker settings.
 
 The [static reference linker](link-reference.md#script-placement) uses
 the same parser, expressions, selectors, KEEP matches and GNU orphan
-ordering to place live inputs and emit an executable.
+ordering to place live inputs and emit an executable. It adds a
+[forward-reference pass](../verification/LinkReferenceScriptForward.lean)
+that checks the final placement against its own definitions.
 
 ## What the Lean proofs establish
 
@@ -119,7 +121,8 @@ for nonempty allocated PROGBITS and NOBITS inputs with neither SHF_MERGE
 nor SHF_EXCLUDE. It copies raw input bytes, assumes ordinary zero padding,
 and limits each in-body location-counter gap to 1 MiB.
 
-Further work includes file-qualified and general glob rules, PROVIDE, INCLUDE, INSERT, forward references, quoted names,
+Further work for the standalone interpreter includes file-qualified
+and general glob rules, PROVIDE, INCLUDE, INSERT, forward references, quoted names,
 special orphan policies, empty-section removal and integrating memory
 regions, overlays and program headers with this source interpreter.
 The image predicate here covers section data and script-assigned symbols.

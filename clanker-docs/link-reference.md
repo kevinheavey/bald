@@ -511,7 +511,8 @@ count = (limit - begin) / 4;
 ```
 
 Assignments run in order. A later assignment replaces an earlier
-binding. Body labels carry the output section index in `.symtab`.
+binding. A single assignment can also supply a forward reference.
+Body labels carry the output section index in `.symtab`.
 `ABSOLUTE(.)` captures the same address with `SHN_ABS`. GNU mode
 also treats a bare number inside a body as a section offset. The
 resolver reserves names before lazy archive search, computes values on
@@ -654,8 +655,36 @@ data may share a writable load with the template. The planner counts
 PT_TLS in `SIZEOF_HEADERS`. The [TLS examples](link-tls.md#local-exec-access)
 describe alignment and validation.
 
-This subset excludes forward references in expressions. COMMON
-allocations appear as synthetic `.bss` inputs.
+The [forward-reference pass](../verification/LinkReferenceScriptForward.lean)
+runs only if a direct execution fails. For example, the following
+table can precede the output it describes.
+
+```ld
+.pointers : {
+  ptr = .;
+  QUAD(ADDR(.data))
+  QUAD(item)
+  QUAD(later)
+  LONG(SIZEOF(.pointers))
+}
+.data 0x430000 : { KEEP(*(.data.item)) later = .; }
+```
+
+Discovery starts with location-independent top-level constants.
+It can defer named assignments, assertions and data values while
+measuring the outputs. Each address and change to `.` must already
+be computable when needed. Only names with a single definition can
+be read early. `DEFINED` still tests visibility at the source position.
+The [proofs](../verification/LinkReferenceScriptForwardProofs.lean)
+show that a strict replay succeeds using the resulting section
+descriptions and symbol values, including the final extent of an open
+section. A missing value, unresolved cycle or failed assertion stops
+the link. [Tests](../verification/link_reference_forward.py) exercise
+a chain of definitions, a later input label and a table describing
+its own size. The same mechanism works for addresses and sizes of
+later TLS sections and script-only reservations on AArch64 and RV64.
+
+COMMON allocations appear as synthetic `.bss` inputs.
 
 The [layout suite](../verification/link_reference_layout.py) runs scripts
 with Lean, GNU ld and Bald, compares symbol values, and checks retention,

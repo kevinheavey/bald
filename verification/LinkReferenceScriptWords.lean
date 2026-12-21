@@ -59,7 +59,7 @@ def valid (cs : List Script.Command) (xs : List Merge.Input) :=
 
 def assign (e : Script.Env) (name : String) (t : Script.Tree) : Option Script.Env := do
   if name.startsWith tag then
-    let v ← Script.resolve {e with body := none} t
+    let v ← Script.resolve e.forData t
     return {e with symbols := (name,v)::e.symbols}
   Script.assign e name t
 

@@ -13,10 +13,9 @@ def interpret (ctx : Globals) (e : Script.Env) : List Event → Option (List Pie
     let addr := start p (cursor p e.dot)
     let (ps,stop,syms) ← interpret ctx (ctx.insert e p addr) es
     return (⟨p,addr⟩::ps,stop,syms)
-  | .assign name t :: es => do interpret ctx (← ScriptWords.assign e name t) es
+  | .assign name t :: es => do interpret ctx (← ctx.put e name t) es
   | .check t :: es => do
-    let v ← Script.eval e t
-    guard (v.n != 0)
+    ctx.test e t
     interpret ctx e es
 
 theorem scheduled {ctx : Globals} {zero : Bool} {e : Script.Env} {n : Nat} {es : List Event} {ds : Schedule}
@@ -47,14 +46,12 @@ theorem scheduled {ctx : Globals} {zero : Bool} {e : Script.Env} {n : Nat} {es :
     | assign name t =>
       rw [schedule] at ok
       obtain ⟨next,advance,ok⟩ := Script.bind_ok.mp ok
-      obtain ⟨le,bound⟩ := ScriptWords.moved advance fit
+      obtain ⟨le,bound⟩ := Globals.moved advance fit
       simpa [interpret,advance,inputs,List.filterMap_cons,Event.part] using ih (Nat.le_trans before le) bound ok
     | check t =>
       rw [schedule] at ok
-      obtain ⟨v,test,ok⟩ := Script.bind_ok.mp ok
-      obtain ⟨_,pass,ok⟩ := Script.bind_ok.mp ok
-      have truth : v.n ≠ 0 := by simpa using Script.guard_ok pass
-      simpa [interpret,test,truth,guard,inputs,List.filterMap_cons,Event.part] using ih before fit ok
+      obtain ⟨_,test,ok⟩ := Script.bind_ok.mp ok
+      simpa [interpret,test,inputs,List.filterMap_cons,Event.part] using ih before fit ok
 
 /-- A nonempty reservation occupies exactly the distance advanced,
 with the final dot unchanged and no unaccounted padding. -/

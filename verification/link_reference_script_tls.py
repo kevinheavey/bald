@@ -96,7 +96,8 @@ def check_script_tls(ref, bald, start):
 
     # Ordinary generated data, symbols and assertions see runtime header
     # sizing and the final TLS extents in the same evaluation.
-    with_data = SCRIPT.replace("KEEP(*(.data*))", "KEEP(*(.data*)) LONG(SIZEOF_HEADERS)")
+    with_data = SCRIPT.replace("KEEP(*(.data*))",
+                               "KEEP(*(.data*)) LONG(SIZEOF_HEADERS) LONG(extent) QUAD(ADDR(.tdata))")
     with_data = with_data.replace(" .bss :", " extent = SIZEOF(.tbss) + SIZEOF(.tdata);\n  .bss :")
     with_data = with_data.replace("*(.bss*)", 'ASSERT(extent == 12, "TLS size"); *(.bss*)')
     script.write_text(with_data)
@@ -107,6 +108,8 @@ def check_script_tls(ref, bald, start):
     check_block(image, expected, 0x421004)
     data = image.read_bytes()
     require(symbols(image)["extent"][0] == 12, "incorrect assigned TLS extent")
+    require(struct.unpack_from("<IQ", data, at(data, 0x420008)) == (12, 0x421004),
+            "incorrect forward TLS reference")
     require(struct.unpack_from("<I", data, at(data, 0x420004))[0] ==
             64+56*struct.unpack_from("<H", data, 56)[0], "stale generated header size")
 

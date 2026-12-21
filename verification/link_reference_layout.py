@@ -8,6 +8,7 @@ import tempfile
 
 from link_reference_cursors import check_cursors
 from link_reference_empty_sections import check_empty
+from link_reference_forward import check_forward
 from link_reference_reservations import check_reservations
 from link_reference_script_data import check_data
 from link_reference_script_symbols import check_globals, check_symbols
@@ -718,6 +719,7 @@ def check(ref, bald):
     extra = check_selectors(ref, gnu, files)
     extra += check_symbols(ref, linkers, gnu)
     extra += check_empty(ref, linkers)
+    extra += check_forward(ref, linkers)
     extra += check_reservations(ref, linkers, gnu, loads)
     extra += check_globals(ref, linkers)
     extra += check_data(ref, linkers, gnu)

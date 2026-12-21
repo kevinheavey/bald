@@ -51,10 +51,9 @@ def schedule (ctx : Globals) (zero : Bool) (e : Script.Env) (prev : Nat) :
     let tail ← schedule ctx zero (ctx.insert e p addr) next es
     return {tail with padding := (atDot-prev)::tail.padding}
   | .assign name t :: es => do
-    schedule ctx zero (← ScriptWords.assign e name t) prev es
+    schedule ctx zero (← ctx.put e name t) prev es
   | .check t :: es => do
-    let v ← Script.eval e t
-    guard (v.n != 0)
+    ctx.test e t
     schedule ctx zero e prev es
 
 end LinkReference.Packing.ScriptLayout

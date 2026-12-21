@@ -180,7 +180,7 @@ def act (objs : List ByteArray) (w : Work) : Action → Option Work
     guard (count ≤ 2^20)
     return {w with env := e,bytes := w.bytes ++ List.replicate count 0}
   | .bytes n t => do
-    let val ← resolve {w.env with body := none} t
+    let val ← resolve w.env.forData t
     return push w (octets n val.1)
   | .check t => do
     let v ← eval w.env t

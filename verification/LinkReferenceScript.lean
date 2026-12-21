@@ -1,7 +1,7 @@
 import DynScriptPlan
 import LinkReferenceRegions
 import LinkReferenceBuckets
-import LinkReferenceSpacing
+import LinkReferenceScriptForward
 import LinkReferenceScriptArrays
 
 /-! Interpret the placement subset of SECTIONS on live contributions.
@@ -9,11 +9,6 @@ A selector operates on the parts themselves. Section names and even
 contents can be identical without losing an occurrence or its fixups. -/
 namespace LinkReference.Packing
 open LinkObjects Relr.Dynamic
-
-structure Plan (ps : List Part) where
-  groups : List Group
-  perm : (groups.flatMap Group.parts).Perm ps
-  symbols : ScriptLayout.Bindings
 
 namespace ScriptLayout
 
@@ -72,16 +67,16 @@ def empty (ctx : Globals) (e : Script.Env) (c : Script.Command) (es : List Event
 
 def walk (ctx : Globals) (e : Script.Env) (ps : List Part) :
     List Script.Command → Option (Plan ps)
-  | [] => if h : ps = [] then some ⟨[],by rw [h]; exact .refl _,e.symbols⟩ else none
+  | [] => if h : ps = [] then some ⟨[],by rw [h]; exact .refl _,e.symbols,e.sections⟩ else none
   | c::cs => do
     if let some t := c.assignment then
-      return ← walk ctx (← Script.top e c.name t) ps cs
+      return ← walk ctx (← ctx.top e c.name t) ps cs
     let selected ← select ps c.body
     match h : inputs selected.events with
     | [] =>
       let env ← empty ctx e c selected.events
       let rest ← walk ctx env selected.left cs
-      return ⟨rest.groups,rest.perm.trans (by simpa [h] using selected.perm),rest.symbols⟩
+      return ⟨rest.groups,rest.perm.trans (by simpa [h] using selected.perm),rest.symbols,rest.sections⟩
     | p::tail =>
       if compatible : ∀ q ∈ tail, alike p q then
         let name := c.name.toList.map Char.toNat
@@ -99,16 +94,19 @@ def walk (ctx : Globals) (e : Script.Env) (ps : List Part) :
           let next := {e with dot := stop, symbols := ds.symbols, sections := (c.name,{sec with size := stop-addr})::e.sections}
           let rest ← walk ctx next selected.left cs
           return ⟨{g with requested := some addr,padding := ds.padding} :: rest.groups,by
-            exact (rest.perm.append_left (p::tail)).trans (by rw [← h]; exact selected.perm),rest.symbols⟩
+            exact (rest.perm.append_left (p::tail)).trans (by rw [← h]; exact selected.perm),rest.symbols,rest.sections⟩
         else none
       else none
+
+def execute (ctx : Globals) (e : Script.Env) (ps : List Part) (cs : List Script.Command) :=
+  Forward.resolve (fun f => walk ctx f ps cs) (fun f => walk {ctx with surveying := true} f ps cs) e cs
 
 /-- The ELF header, one program header per packed run, the read-only
 header mapping and the non-executable stack record. -/
 def headerSize (n : Nat) := 64 + 56 * (n + 2)
 
 def trial (ctx : Globals) (ps : List Part) (cmds : List Script.Command) (extra n : Nat) : Option (Plan ps) := do
-  let p ← walk ctx (ctx.start (headerSize (n+extra))) ps cmds
+  let p ← execute ctx (ctx.start (headerSize (n+extra))) ps cmds
   let rs := runs p.groups
   guard (rs.length == n)
   let base := up (headerSize (n+extra))
@@ -124,7 +122,7 @@ def solve (ctx : Globals) (src : String) (ps : List Part) (cmds : List Script.Co
   if src.contains "SIZEOF_HEADERS" then
     let maxRuns := min (65536/56-2-extra) (min ps.length cmds.length)
     (List.range' 1 maxRuns).findSome? (trial ctx ps cmds extra)
-  else walk ctx (ctx.start 0) ps cmds
+  else execute ctx (ctx.start 0) ps cmds
 
 def plan (src : String) (j : Job) (extra : Nat := 0) : Option (Plan j.parts) := do
   let ps := j.parts
@@ -152,7 +150,7 @@ def replay (src : String) (j : Job) (size : Nat) : Option (Plan j.parts) := do
   let cs ← Script.script src
   guard (ScriptWords.valid cs (j.parts.map input))
   let ctx := globals j cs
-  let p ← walk ctx (initial ctx src size) j.parts (Script.expand false (ScriptWords.commands cs) (j.parts.map input))
+  let p ← execute ctx (initial ctx src size) j.parts (Script.expand false (ScriptWords.commands cs) (j.parts.map input))
   guard (ScriptArrays.valid p.groups)
   return p
 
@@ -160,13 +158,13 @@ end ScriptLayout
 
 def proposed (j : Job) : Option (Plan j.parts) :=
   match j.options.script with
-  | none => some ⟨ordinary j.parts,ordinary_perm _,[]⟩
+  | none => some ⟨ordinary j.parts,ordinary_perm _,[],[]⟩
   | some src => ScriptLayout.plan src j
 
 /-- Total for the layout API. An invalid script fails input preparation. -/
 def design (j : Job) : Plan j.parts :=
   match proposed j with
   | some p => p
-  | none => ⟨ordinary j.parts,ordinary_perm _,[]⟩
+  | none => ⟨ordinary j.parts,ordinary_perm _,[],[]⟩
 
 end LinkReference.Packing
