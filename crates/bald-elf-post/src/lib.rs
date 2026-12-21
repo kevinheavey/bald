@@ -565,6 +565,12 @@ pub fn post_process_debug_with_sources(
                 let (side, split) = debug_split::split_against(&image, name, original)?;
                 bald_output_io::create_artifact(par, debug, output_transaction)
                     .and_then(|mut target| {
+                        #[cfg(target_os = "linux")]
+                        if output_transaction.resolve(debug).as_ref() != debug
+                            && write_mapped(par, &target, &side).is_some()
+                        {
+                            return Ok(());
+                        }
                         side.parts()
                             .try_for_each(|part| bald_output_io::write_in_pieces(&mut target, part))
                             .map_err(|e| io_msg(e, format!("cannot write output artifact {}", debug.display())))
@@ -600,6 +606,46 @@ pub fn post_process_debug_with_sources(
         }
     }
     Ok(())
+}
+
+/// Only the transaction's fresh staging file can be mapped here. Reserve
+/// the entire extent before the first write. Neither fallocate nor mmap
+/// advances the file cursor, so a failed mapping, even after earlier
+/// windows, leaves the sequential fallback ready to rewrite from byte zero.
+#[cfg(target_os = "linux")]
+fn write_mapped(par: &bald_par::Par, file: &std::fs::File, side: &debug_split::DebugFile<'_>) -> Option<()> {
+    use nix::fcntl::{FallocateFlags, fallocate};
+    use nix::sys::statfs::{EXT4_SUPER_MAGIC, fstatfs};
+    use rayon::prelude::*;
+    let len = side.parts().try_fold(0usize, |sum, bytes| sum.checked_add(bytes.len()))?;
+    if len < 16 << 20 || rayon::current_num_threads() < 2 || fstatfs(file).ok()?.filesystem_type() != EXT4_SUPER_MAGIC {
+        return None;
+    }
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() != 0 {
+        return None;
+    }
+    fallocate(file, FallocateFlags::empty(), 0, len.try_into().ok()?).ok()?;
+    // Map one window at a time to bound the resident set on multi-GiB files.
+    let mut offset = 0;
+    for bytes in side.parts() {
+        for part in bytes.chunks(128 << 20) {
+            // SAFETY: fresh transaction-owned regular file with space reserved for
+            // the whole image. Each worker receives disjoint output bytes.
+            let mut map = unsafe { memmap2::MmapOptions::new().offset(offset).len(part.len()).map_mut(file) }.ok()?;
+            // More simultaneous writers add contention on ext4 page faults.
+            let tile = part.len().div_ceil(8).next_multiple_of(64 << 10).max(512 << 10);
+            if part.len() > tile {
+                par.chunks_mut(&mut map, tile)
+                    .zip(par.chunks(part, tile))
+                    .for_each(|(dest, src)| dest.copy_from_slice(src));
+            } else {
+                map.copy_from_slice(part);
+            }
+            offset += part.len() as u64;
+        }
+    }
+    Some(())
 }
 
 /// Borrow a large regular image from its working file. For a small image

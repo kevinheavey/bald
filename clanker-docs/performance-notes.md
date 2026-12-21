@@ -1987,6 +1987,68 @@ workers, six targets, both byte orders and both codecs plus raw
 DWARF. GDB read types, values and functions from 48 Rust DWARF 4/5
 links and read data and source locations from twelve C links.
 
+### Writing a separate debug file on Linux ext4 (Ryzen 9 7950X3D, 2026-12-21)
+
+Only on a fresh regular staging file for `--separate-debug-file`, reserve
+the output extent before mapping it for disjoint writes. Process up to
+128 MiB at a time with at most eight writers per window. For small files
+(below 16 MiB), one worker, direct destinations and other filesystems,
+continue writing in order. A failed reservation or mapping also falls
+back. Mapped writes leave the file cursor at zero even if earlier windows
+succeeded.
+
+Two pairs, opposite orders, warm ext4, caching off and automatic workers
+unless shown. Compare the whole link against `ce3a350dc3`. Both files
+matched byte for byte, including their build IDs and the debuglink CRC.
+
+| Split file | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| Mold | 617 → 444 | −28.1% | −27.3% |
+| rustc-driver | 172 → 164 | −4.6% | −4.4% |
+| Zed | 1749 → 1488 | −14.9% | −14.6% |
+| Bevy | 2588 → 2021 | −21.9% | −21.5% |
+| Clang | 5407 → 4027 | −25.5% | −23.9% |
+| kernel, final | 1407 → 1202 | −14.6% | −11.0% |
+| kernel, partial | 1236 → 1026 | −16.9% | −16.8% |
+| Mold, private empty cache | 646 → 462 | −28.6% | −27.8% |
+| Zed, private empty cache | 1823 → 1567 | −14.1% | −13.8% |
+| Mold, replace prior output | 652 → 471 | −27.8% | −23.1% |
+| Zed, replace prior output | 1827 → 1590 | −13.0% | −11.5% |
+| Mold, zlib | 535 → 496 | −7.3% | −7.1% |
+| Mold, two workers | 970 → 917 | −5.5% | −5.5% |
+| Mold, also request a GDB index | 654 → 466 | −28.8% | −28.1% |
+| Mold, zlib and GDB index requested | 966 → 860 | −11.0% | −9.9% |
+| Zed, two workers | 3842 → 3807 | −0.9% | −0.8% |
+| kernel, partial, two workers | 2736 → 2657 | −2.9% | −2.7% |
+| Mold, four workers | 731 → 607 | −17.0% | −16.7% |
+| Zed, four workers | 2322 → 2108 | −9.2% | −9.3% |
+| kernel, partial, four workers | 1746 → 1489 | −14.6% | −14.4% |
+
+These are short comparisons. Only the Mold replacement cleared
+the 1% margin on the parent clock after Holm correction across
+20 comparisons. None cleared it on the completion clock. Mold still
+warned and omitted the incomplete GDB index. Both kernel commands
+request zlib compression.
+
+Two opposite-order no-fork diagnostic runs put Clang's split phase
+at 3131 → 1908 ms. Mapping its complete 3928 MiB debug file in a
+four-writer trial raised peak RSS by 3867 MiB. The bounded version
+raised it by 86 MiB. It took 6% more CPU overall. The partial
+kernel's peak rose 104 MiB at 9% extra CPU, and Mold's rose
+127 MiB at 15% extra CPU. A trial without the writer cap took
+about 60% more CPU on the partial kernel.
+
+Two sets of 432 cross-target links compared both files and checked
+the CRC independently. The larger fixture used a 20.8 MB uncompressed
+range list. Additional checks covered 144 links with DWARF 5 name
+contributions, twelve GDB reads and 156 file-handling runs, including
+standard output, aliases, missing directories and `/dev/full`.
+A system-call trace confirmed that eight workers used the mapped path
+on ext4, while one worker and tmpfs used the sequential path. Forcing
+the side file's reservation to fail with `ENOSPC` or `EOPNOTSUPP`,
+and separately failing the third mapping with `ENOMEM` after the first
+128 MiB of a section, all yielded both original files byte for byte.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

@@ -3394,11 +3394,13 @@ dependencies = [
  "bald-output-populate",
  "bald-output-unmap",
  "bald-par",
+ "bald-rayon",
  "bald-relink-reuse",
  "bald-resolve-types",
  "bald-symbol-pattern",
  "bald-test-support-par",
  "memmap2",
+ "nix",
 ]
 
 [[package]]
