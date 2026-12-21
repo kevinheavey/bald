@@ -35,13 +35,13 @@ def prepare (name : Name) (objects libs runtime : List ByteArray) (now : Bool)
     "expected strong unversioned public TLS definitions"
   let us := x.imported
   let ls := x.localSites
-  need (ls.isEmpty || (ls.any (·.lookup) && ls.any (!·.lookup)))
+  need (TlsLocal.complete ls)
     "incomplete shared local-dynamic access"
   let j := TlsUse.reserve {j with now,runpath,output,needed := TlsUse.needed ds.direct j} us ls
   let j ← p.frames (TlsUse.layout us ls) x j
   let m := (TlsUse.layout us ls j).spots
   need (ls.all fun u => u.lookup || u.offset m < 2^31) "DTPOFF32 overflow"
-  let j := {j with pieces := j.pieces.map (TlsUse.patchLocal m ls)}
+  let j := {j with pieces := j.pieces.map (TlsUse.patchLocal m j us ls)}
   let (expected,descriptors) ← p.place x m
   return ⟨⟨j,us,ds.modules,ls,ds.direct,TlsUse.service :: abi⟩,0,[],expected,descriptors,x.handle⟩
 

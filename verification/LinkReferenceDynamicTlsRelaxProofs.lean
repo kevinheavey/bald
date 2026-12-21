@@ -18,11 +18,11 @@ theorem footprint (u : TlsUse.Use) (a : Anchor) (base : Nat)
       Form.suffix] at * <;> omega
 
 theorem localFootprint (u : TlsLocal.Access) (base : Nat)
-    (room : u.lookup → 3 ≤ u.field) :
+    (ld : u.gd = false) (room : u.lookup → 3 ≤ u.field) :
     (localUse u base).start = base+u.start ∧ (localUse u base).stop = base+u.stop := by
   cases h : u.lookup <;> cases k : TlsUse.viaGot u.callKind <;>
     simp [localUse,h,k,TlsLocal.Access.start,TlsLocal.Access.stop,TlsLocal.Access.callField,
-      TlsLocal.callDelta,Use.start,Use.stop,Form.opcode,Form.suffix] at * <;> omega
+      TlsLocal.Access.delta,ld,TlsLocal.callDelta,Use.start,Use.stop,Form.opcode,Form.suffix] at * <;> omega
 
 def Replaced (us : List Use) (m : Map) (tp : Nat) (mem : Relr.Store.File) (u : Use) :=
   let f := u.field us m tp

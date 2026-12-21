@@ -169,18 +169,39 @@ def malformed(ref, args, expected):
     require(not Path("invalid").exists(), "bound interposable TLS locally")
 
 
-def inspect(ref, path, args):
+def bad_gd(ref, args):
+    data = Path("use.o").read_bytes()
+    sec = sections(data)
+    text = sec[".text.private_init"][0]
+    lead, call = rela_entries(data, sec, ".rela.text.private_init")
+    require((lead[2], call[2]) == (19, 41), "expected private GD with GOT call")
+    for pos, reason in [(text+lead[1]-4, "invalid private global-dynamic"),
+                        (text+call[1]-2, "invalid private global-dynamic"),
+                        (lead[0]+16, "wrong addend"), (call[0]+16, "wrong addend")]:
+        buf = bytearray(data)
+        buf[pos] ^= 1
+        Path("bad.o").write_bytes(buf)
+        run(ref, "-o", "invalid", *["bad.o" if a == "use.o" else a for a in args], failure=reason)
+        require(not Path("invalid").exists(), "published invalid private TLSGD input")
+
+
+def inspect(ref, path, args, count=1):
     image = path.read_bytes()
     sec = sections(image)
     hdr, start, _, _, align = tls_header(image)
     require(align == 64 and ".relr.dyn" in sec and ".eh_frame_hdr" in sec, (align, sec, "missing TLS, RELR or frames"))
     names = {symbol_name(image, sec, i, True) for i in range(1, sec[".dynsym"][1]//24)}
     require(not names.intersection({b"s5_calls", b"s5_local", b"s5_zero"}), "escaped private symbol")
-    [(pos, site, _, _, addend)] = [r for r in rela_entries(image, sec, ".rela.dyn") if r[2:4] == (16, 0)]
-    require(addend == 0 and site+16 == sum(sec[".got"]) and image[site:site+16] == bytes(16),
-            "unexpected private tuple")
+    tuples = [r for r in rela_entries(image, sec, ".rela.dyn") if r[2:4] == (16, 0)]
+    require(len(tuples) == count, ("private tuples", tuples, count))
+    end = sum(sec[".got"])
+    require([r[1] for r in tuples] == list(range(end-16*count, end, 16)), "misplaced tuples")
+    offsets = [struct.unpack_from("<Q", image, r[1]+8)[0] for r in tuples]
+    require(all(r[4] == 0 and image[r[1]:r[1]+8] == bytes(8) for r in tuples) and
+            (offsets == [0] if count == 1 else len(set(offsets)) == 3), ("private offsets", offsets))
+    pos, site, *_ = tuples[0]
     require(run("readelf", "-Wr", path).count("__tls_get_addr@GLIBC_2.3 ") == 2, "resolver version")
-    for at in [hdr+32, hdr+40, start, site, site+8, pos, pos+12, pos+16]:
+    for at in [hdr+32, hdr+40, start, site, pos, pos+12, pos+16, *(r[1]+8 for r in tuples)]:
         buf = bytearray(image)
         buf[at] ^= 1
         Path("damaged").write_bytes(buf)
@@ -223,21 +244,30 @@ def main():
         link(ref, "tls.so", ["-shared", "-soname", "tls.so", "vars.o"])
         build("gcc", "ie.o", [*flags, "-ftls-model=initial-exec"], SLOTS.replace("MODEL", "ie"))
         build("gcc", "desc.o", [*flags, "-mtls-dialect=gnu2"], SLOTS.replace("MODEL", "desc"))
-        for i, (cc, extra) in enumerate([("gcc", []), (args.clang, []),
-                                         ("gcc", ["-Wa,-mrelax-relocations=no"])]):
-            build(cc, "data.o", [*flags, "-fplt"], DATA)
+        # GCC emits private TLSGD at -O0. Combine three distinct targets
+        # with a shared LD tuple, then switch both files to GD.
+        cases = [
+            ("gcc", [], [], 1), (args.clang, [], [], 1),
+            ("gcc", [], ["-Wa,-mrelax-relocations=no"], 1),
+            ("gcc", [], ["-O0"], 4), ("gcc", ["-O0"], ["-O0"], 3),
+        ]
+        for i, (cc, data_flags, extra, count) in enumerate(cases):
+            build(cc, "data.o", [*flags, "-fplt", *data_flags], DATA)
             build(cc, "use.o", [*flags, "-fno-plt", *extra], USE)
             objects = ["data.o", "use.o", "ie.o", "desc.o"]
             if i == 1:
                 objects.reverse()
             options = [*OPTIONS, *objects, "tls.so"]
-            malformed(ref, options, 9 if extra else 41)
+            if count == 1:
+                malformed(ref, options, 9 if extra else 41)
+            else:
+                bad_gd(ref, options)
             for tool in tools:
                 out = Path(f"mixed-{i}-{Path(tool).name}.so")
                 run(tool, "-o", out, *options)
                 if tool == ref:
                     run(ref, "--check", out, *options)
-                    inspect(ref, out, options)
+                    inspect(ref, out, options, count)
                 trace = run("env", f"LD_LIBRARY_PATH={root}", f"LD_PRELOAD={out.resolve()}",
                             sys.executable, Path(__file__).resolve(), "--observe", out.resolve())
                 if tool == ref:

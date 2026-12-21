@@ -426,19 +426,26 @@ python3 verification/link_dynamic_tls_private.py "$ref" --bald target/debug/bald
 ```
 
 The [input reader](../verification/LinkReferenceDynamicTlsLocalInput.lean)
-pairs each TLSLD with a PLT32, GOTPCREL or GOTPCRELX call to
-`__tls_get_addr@GLIBC_2.3`. All pairs share one GOT entry after the
-named TLS slots with a symbol-zero DTPMOD64 and a zero second word.
+pairs each TLSLD or private TLSGD with a PLT32, GOTPCREL or GOTPCRELX call to
+`__tls_get_addr@GLIBC_2.3`. Local-dynamic pairs share one GOT entry
+after the named TLS slots with a symbol-zero DTPMOD64 and a zero
+second word.
 The helper returns the calling thread's module base. Each DTPOFF32
 field adds a module-relative displacement, including any signed
 addend that stays within the input contribution.
+
+For a local or hidden global-dynamic target, the linker reserves one
+tuple per distinct TLS position. The first word has the same symbol-zero
+module relocation. The second word already holds the offset of that
+variable, so the resolver returns its address directly. Interposable
+global-dynamic targets continue to use named dynamic relocations.
 
 The [checker](../verification/LinkReferenceDynamicTlsLocal.lean)
 reopens the emitted library. The [proofs](../verification/LinkReferenceDynamicTlsLocalProofs.lean)
 relate the RIP-relative fields to the module index and versioned PLT
 or GOT entry at any load bias. The [runtime proof](../verification/LinkReferenceDynamicTlsLocalRuntime.lean)
 uses a distinct module ID for the consumer. After any history of PLT
-updates, the code reads that ID and the zero second word. The selected
+updates, the code reads that ID and the fixed second word. The selected
 thread's address holds the input byte or a zero in the uninitialized
 tail on installation. Other threads' writes preserve that byte.
 
@@ -452,7 +459,9 @@ The [mixed replay](../verification/link_dynamic_tls_private.py) preloads
 a four-object DSO and a leaf provider. [Lean](../verification/DynTlsLocalReplay.lean)
 rebuilds the plan from the original objects, reads the produced image,
 checks both live resolver entries and all TLS words, and follows the
-instruction fields to 36 addresses in four threads. The replay rejects
+instruction fields to 36 addresses in four threads. GCC at `-O0` supplies
+private GD calls through both PLT and GOT. One case mixes those calls
+with a separate local-dynamic lookup in another file. The replay rejects
 swapped private addresses, duplicate module IDs, a preemptible target
 and an addend crossing an input boundary. Glibc supplies the module IDs,
 thread placements and resolver addresses. The replay leaves unrelated
