@@ -1089,6 +1089,59 @@ The three zlib and uncompressed controls were inconclusive. The output
 matched byte for byte in all cases. Mold passed its version check.
 Kernel checks were structural.
 
+### Encoding ELF debug sections with native zstd (Ryzen 9 7950X3D, 2026-12-21)
+
+The GNU/Linux CLIs already build libzstd for input. Their `native-zstd`
+feature now also uses its single-threaded level 1 encoder for shards
+of at least 128 KiB. Parallelism stays at the same fixed 256 KiB
+boundaries. Request the same window, checksum and absence of content
+size that the parallel decoder recognizes. Short tails still use
+ruzstd because libzstd can shrink the window there. Rust-only builds
+keep the old encoder. Switching encoders changes compressed bytes and
+content-based build IDs. Worker count does not. Reuse stores already
+include the running executable's identity.
+
+Four order-balanced pairs per cell on warm inputs, fresh ext4 output
+and automatic placement unless noted. This isolates encoding on
+`bca3bf570d` with the native zlib decoder in both arms. Values are
+median parent milliseconds and paired geometric changes. All 12
+comparisons cleared a 1% reduction after Holm correction at 5% on
+both parent and completion times.
+
+| zstd output | Cache off | Empty private cache | Two workers, cache off |
+| --- | ---: | ---: | ---: |
+| GNU kernel partial | 690 → 477 (−30.1%) | — | 3,030 → 1,470 (−51.4%) |
+| GNU kernel final | 1,090 → 935 (−14.7%) | 1,100 → 932 (−15.4%) | 3,117 → 1,678 (−46.2%) |
+| Mold debug | 531 → 301 (−43.3%) | 515 → 303 (−41.5%) | 2,690 → 822 (−69.4%) |
+| Mold with `--emit-relocs` | 513 → 300 (−41.4%) | 518 → 294 (−43.1%) | 2,829 → 972 (−65.6%) |
+
+The partial link rewriting an existing output with caching off went
+from 595 to 392 ms (−34.0%). Two separate no-fork diagnostic pairs
+put CPU time down 48% on the partial link, 42% on the kernel final
+and 50% on Mold with retained relocations. The compressed sections
+in those three links shrank 21%, 21% and 27% respectively.
+
+The traces matched on inputs. The program headers, uncompressed section
+contents and metadata matched after verifying each content-based build ID
+against its own image. The comparison allowed changed compressed sizes,
+consequent file offsets and zero padding. GNU ld 2.42 and Bald
+with either decoder produced identical kernel images per consumer
+from the two partial objects. LLD 23 also produced identical uncompressed
+partial links. Separate GNU and LLD comparisons covered x86-64, x32,
+i386, AArch64, RV64 and big-endian PPC64 at one, four and 24 workers
+with over 524,000 relocations, checking exact bytes across worker counts
+and decoding all compressed sections.
+
+The stripped release binary grew by 529 KiB with no new shared library.
+Switching between these builds while editing debug shards in the same
+incremental cache matched 44 one-worker clean links, including partial
+links and both drivers. Twenty links reused compression groups.
+
+With the partial relocation cache cutoff in `d494cd4c6e`, two further
+order-balanced pairs with fresh default caches went from 672 to 484 ms
+on the kernel partial link, 1,089 to 912 ms on the kernel final and
+528 to 304 ms on Mold debug. Treat these checks as descriptive.
+
 ### Cache placement during debug compression (Ryzen 9 7950X3D, 2026-12-21)
 
 On this host a medium automatic link can run on just the cores

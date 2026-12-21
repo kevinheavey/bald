@@ -19,7 +19,10 @@ path = "src/main.rs"
 
 [features]
 default = ["lto", "native-zstd", "native-zlib"]
-native-zstd = ["dep:bald-input-decompress", "bald-input-decompress/native-zstd"]
+native-zstd = [
+    "dep:bald-input-decompress", "bald-input-decompress/native-zstd",
+    "dep:bald-debug-compress", "bald-debug-compress/native-zstd",
+]
 native-zlib = ["dep:bald-input-decompress", "bald-input-decompress/native-zlib"]
 lto = ["bald-lib/lto"]
 # Reads the test hooks (see bald-env); never on in a shipped build.
@@ -484,6 +487,7 @@ nix = { workspace = true, features = ["fs", "resource", "signal", "user"] }
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 bald-input-decompress = { workspace = true, optional = true }
+bald-debug-compress = { workspace = true, optional = true }
 libc.workspace = true
 nix = { workspace = true, features = ["process", "resource"] }
 mold-mimalloc-sys = { version = "=0.1.49", features = ["override", "v2", "extended"] }

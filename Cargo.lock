@@ -42,6 +42,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
+ "bald-debug-compress",
  "bald-elf-lib",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
@@ -1805,7 +1806,7 @@ dependencies = [
 
 [[package]]
 name = "bald-debug-compress"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "adler2",
  "bald-binary-read",
@@ -1820,6 +1821,7 @@ dependencies = [
  "miniz_oxide",
  "ruzstd",
  "tempfile",
+ "zstd-safe",
 ]
 
 [[package]]
@@ -2174,6 +2176,7 @@ version = "1.1.0"
 dependencies = [
  "bald-build-runtime",
  "bald-bumpalloc",
+ "bald-debug-compress",
  "bald-elf-frontend",
  "bald-input-decompress",
  "bald-lto",

@@ -8,8 +8,8 @@
 //!   finishes the stream), so the shards concatenate into one deflate
 //!   stream inside one zlib header; the Adler-32 trailer combines the
 //!   shards' checksums.
-//! - zstd: each shard is an independent frame; a zstd stream may be any
-//!   sequence of frames.
+//! - zstd: each shard is an independent frame. The `native-zstd` feature
+//!   changes the encoding of shards of at least 128 KiB.
 
 pub mod reuse;
 mod store;
@@ -77,7 +77,7 @@ fn zlib_parts(par: &bald_par::Par, data: &[u8], level: u8) -> Vec<Vec<u8>> {
     parts
 }
 
-/// A zstd stream of `data`: one frame per shard, at ruzstd's fastest level.
+/// A zstd stream of `data` with one checksummed frame per shard.
 pub fn zstd(par: &bald_par::Par, data: &[u8]) -> Vec<u8> {
     // A single frame already owns the final stream. Return its allocation
     // directly instead of scheduling shards and copying it through concat.
@@ -99,6 +99,25 @@ fn compress_frame(shard: &[u8]) -> Vec<u8> {
         // The encoder's empty frame, including its content checksum. Avoid
         // initializing a full compressor when there are no input bytes.
         return vec![40, 181, 47, 253, 4, 56, 1, 0, 0, 153, 233, 216, 81];
+    }
+    #[cfg(feature = "native-zstd")]
+    if shard.len() >= 128 << 10 {
+        // Keep the frame header recognized by bald-input-decompress for
+        // parallel decoding. On shorter tails libzstd can shrink the window
+        // below 128 KiB, so those still use ruzstd.
+        use zstd_safe::CParameter;
+        let mut ctx = zstd_safe::CCtx::create();
+        for setting in [
+            CParameter::CompressionLevel(1),
+            CParameter::WindowLog(17),
+            CParameter::ContentSizeFlag(false),
+            CParameter::ChecksumFlag(true),
+        ] {
+            ctx.set_parameter(setting).expect("zstd frame parameter");
+        }
+        let mut out = Vec::with_capacity(zstd_safe::compress_bound(shard.len()));
+        ctx.compress2(&mut out, shard).expect("zstd frame within compress_bound");
+        return out;
     }
     ruzstd::encoding::compress_to_vec(shard, ruzstd::encoding::CompressionLevel::Fastest)
 }

@@ -67,11 +67,15 @@ The full `bald` build needs a shared LLVM development SDK and a
 compatible C++17 compiler for LTO.
 
 On GNU/Linux the default `bald` and `bald-elf` builds also use a C
-compiler to build the bundled zstd and zlib decoders for compressed
-ELF inputs. Use `--no-default-features` for Rust decoders without LTO,
-or `--no-default-features --features native-zstd,native-zlib` to keep
-both native decoders without LLVM. Each decoder can also be enabled
-independently.
+compiler for two bundled libraries. The `native-zlib` feature decodes
+compressed ELF inputs. The `native-zstd` feature decodes inputs and
+encodes large shards for `--compress-debug-sections=zstd`. Changing
+that feature can change compressed bytes and content-based build IDs.
+Output remains deterministic across worker counts.
+
+Use `--no-default-features` for Rust codecs without LTO, or
+`--no-default-features --features native-zstd,native-zlib` to keep both
+native libraries without LLVM. Each feature can be enabled independently.
 
 | Platform | LLVM setup |
 | --- | --- |

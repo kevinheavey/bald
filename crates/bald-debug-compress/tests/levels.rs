@@ -48,6 +48,35 @@ fn every_level_round_trips_at_block_and_shard_edges_on_any_thread_count() {
 }
 
 #[test]
+fn zstd_frames_keep_the_parallel_decoder_header_at_the_window_boundary() {
+    let window = 128 << 10;
+    let (one, four) = (pool(1), pool(4));
+    for len in [window - 1, window, window + 1, SHARD, SHARD + 1, SHARD + window - 1, SHARD + window] {
+        for random in [false, true] {
+            let bytes = data(len, random);
+            let stream = bald_test_support_par::install(&four, |par| zstd(par, &bytes));
+            let mut rest = &stream[..];
+            for shard in bytes.chunks(SHARD) {
+                let frame = bald_test_support_par::install(&one, |par| zstd(par, shard));
+                // No dictionary or content size, a checksum and a 128 KiB window.
+                assert!(frame.starts_with(b"\x28\xb5\x2f\xfd\x04\x38"), "shard size {}", shard.len());
+                rest = rest.strip_prefix(&frame[..]).expect("worker-dependent zstd frame");
+                let mut decoded = Vec::new();
+                ruzstd::decoding::StreamingDecoder::new(&frame[..]).unwrap().read_to_end(&mut decoded).unwrap();
+                assert!(decoded == shard, "shard size {}", shard.len());
+                #[cfg(feature = "native-zstd")]
+                {
+                    let mut native = Vec::with_capacity(shard.len());
+                    zstd_safe::decompress(&mut native, &frame).unwrap();
+                    assert!(native == shard, "shard size {}", shard.len());
+                }
+            }
+            assert!(rest.is_empty());
+        }
+    }
+}
+
+#[test]
 fn empty_zlib_streams_are_valid_at_every_level() {
     for level in 0..=255 {
         let stream = bald_test_support_par::par(|par| zlib(par, &[], level));
