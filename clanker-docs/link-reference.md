@@ -2475,6 +2475,15 @@ enter the reconstruction proof.
    repair run produce the same entire buffer, including bytes outside
    the written fields. The original writer views are instances.
 
+   The [physical dispatch input](../verification/aeneas/LinkDefiningSite.lean)
+   selects an object from the shared file table and uses its actual
+   [ELF section index and flags](../verification/aeneas/LinkDefiningHeader.lean).
+   A SIZE relocation below the first-global boundary reads its
+   [own input row](../verification/aeneas/LinkDefiningLocal.lean).
+   The null entry has size zero. A nonzero local's slot is its
+   definition. The two SIZE codes require the byte count from
+   the reference field, independently of the symbol address.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
