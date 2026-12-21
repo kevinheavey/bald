@@ -102,7 +102,7 @@ private def withPlugin (prior host : Option String) (mode path : String) (j : Jo
   match mode with
   | "-o" => publish path (← LinkDelta.Dynamic.materialize prior (.plugin j exe)) false
   | "--check" =>
-    let _ ← IO.ofExcept (Host.audit j (← IO.FS.readBinFile path) exe)
+    let _ ← IO.ofExcept (Plugin.audit j (← IO.FS.readBinFile path) exe)
     pure ()
   | _ => throw (IO.userError "expected -o or --check for a plugin")
 

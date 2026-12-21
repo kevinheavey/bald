@@ -234,12 +234,12 @@ impl<'a> Final<'a, '_> {
             }
         }
         for (oi, object) in (objects.iter().enumerate()).filter(|&(oi, _)| self.inputs.active()[oi] && !linker(oi)) {
-            for (si, s) in object.symbols.iter().enumerate().filter(|(_, s)| !s.local()) {
-                let rank = object.symbol_rank(oi, si);
-                first_seen
-                    .entry(wrap::output_name(self.opts, s.name))
-                    .and_modify(|old| *old = std::cmp::min(*old, rank))
-                    .or_insert(rank);
+            // A mismatch stub's reference places its name: wasm-ld's definition takes its slot.
+            for (si, s) in object.symbols.iter().enumerate() {
+                let stub = s.name.strip_prefix("signature_mismatch:").filter(|_| s.kind == 0 && s.local());
+                let Some(name) = stub.or((!s.local()).then_some(s.name)) else { continue };
+                let (rank, entry) = (object.symbol_rank(oi, si), first_seen.entry(wrap::output_name(self.opts, name)));
+                entry.and_modify(|old| *old = std::cmp::min(*old, rank)).or_insert(rank);
             }
             // Legacy objects synthesize the ABI table while being read,
             // before symbols from the next input are inserted.

@@ -2,8 +2,8 @@ import LinkReferenceDynamic
 import LinkReferenceInput
 
 /-! Read Itanium class RTTI emitted by GCC and Clang. Accept complete classes
-and public, non-virtual bases. A multiple-inheritance descriptor carries
-one offset and one pointer per direct base in declaration order. -/
+and public bases. Each VMI row carries a fixed offset or a signed
+displacement to the virtual-base offset in the object’s vtable. -/
 namespace LinkReference.Dynamic
 
 def Cxx.stdlib := ascii "libstdc++.so.6"
@@ -50,18 +50,32 @@ def user (name : Name) : Bool :=
 
 def localType (s : Objects.Symbol) :=
   s.info == 0x21 && s.other == 0 && s.sect != 0 && s.value == 0 &&
-    (s.size == 16 || s.size == 24 || (s.size ≥ 56 && s.size % 16 == 8)) && user s.name
+    (s.size == 16 || s.size == 24 || (s.size ≥ 40 && s.size % 16 == 8)) && user s.name
 
 structure Base where
   name : Name
+  -- A virtual row stores the distance back from the address point.
   offset : Nat
+  isVirtual : Bool
   deriving DecidableEq
+
+def Base.word (a : Base) :=
+  if a.isVirtual then 2^64 - 256*a.offset + 3 else 256*a.offset + 2
+
+def Base.valid (a : Base) :=
+  a.offset < 2^55 ∧ (a.isVirtual = true → 24 ≤ a.offset ∧ a.offset%8 = 0)
+
+instance (a : Base) : Decidable a.valid := by unfold Base.valid; infer_instance
+
+def shape (parents : List Base) :=
+  if parents.length == 1 && parents.any (·.isVirtual) then 2 else parents.length
 
 def pointer (count i : Nat) := if count == 1 then 16 else 24 + 16*i
 
 structure Node where
   name : Name
   parents : List Base
+  flags : Nat
   id : Nat
   text : Nat
   deriving DecidableEq
@@ -83,6 +97,8 @@ def readNode (b : ByteArray) (f : FileInfo) (md : Metadata) (s : Objects.Symbol)
   let some info := f.sections[s.sect]? | throw "missing class descriptor"
   let [r] := tablesFor f info | throw "expected class pointer table"
   let count := if s.size == 16 then 0 else if s.size == 24 then 1 else (s.size-24)/16
+  let vmi := s.size > 24
+  let form := if vmi then max count 2 else count
   let h := number b 40 8+64*s.sect
   need (localType s && info.kind == 1 && info.flags == 0x203 && info.size == s.size &&
     number b (h+48) 8 == 8 && number b info.start 16 == 0 &&
@@ -90,7 +106,7 @@ def readNode (b : ByteArray) (f : FileInfo) (md : Metadata) (s : Objects.Symbol)
     r.size == 24*(count+2) && (r.flags == 0x200 || r.flags == 0x240) &&
     md.object.groups.contains ⟨key s.name,[s.sect,r.index]⟩) "invalid class descriptor"
   let vt ← target b f r.start 0 16
-  need (vt.name == table count && vt.info == 0x10 && vt.sect == 0 && vt.other == 0 &&
+  need (vt.name == table form && vt.info == 0x10 && vt.sect == 0 && vt.other == 0 &&
     vt.value == 0 && vt.size == 0) "unexpected class vtable"
   let n ← target b f (r.start+24) 8 0
   let some str := f.sections[n.sect]? | throw "missing class name"
@@ -102,20 +118,25 @@ def readNode (b : ByteArray) (f : FileInfo) (md : Metadata) (s : Objects.Symbol)
     (← nameAt b md.strings (number b off 4)) == ascii ".rodata." ++ n.name &&
     Relr.Store.read (bytes b) str.start str.size == bytes' &&
     md.object.groups.contains ⟨key n.name,[n.sect]⟩) "invalid class name"
-  -- A VMI header has zero hierarchy flags followed by a 32-bit
-  -- count. The low byte of each offset word carries the ABI flags.
-  if count ≥ 2 then
-    need (number b (info.start+16) 8 == count*2^32) "invalid class hierarchy header"
-  let parents ← (List.range count).mapM fun i => do
-    let atBase := pointer count i
+  let hierarchy := if vmi then number b (info.start+16) 4 else 0
+  if vmi then
+    need ((hierarchy == 0 || hierarchy == 2 || hierarchy == 3) && number b (info.start+20) 4 == count)
+      "invalid class hierarchy header"
+  let parents : List Base ← (List.range count).mapM fun i => do
+    let atBase := pointer form i
     let base ← target b f (r.start+24*(i+2)) atBase 0
     need (localType base && number b (info.start+atBase) 8 == 0) "expected class base"
-    let flags := if count == 1 then 2 else number b (info.start+atBase+8) 8
-    need (flags % 256 == 2 && flags < 2^63) "expected public non-virtual class base"
-    return Base.mk base.name (flags/256)
-  need (parents.head?.all (·.offset == 0) &&
-    decide (parents.Pairwise fun a b => a.offset ≤ b.offset)) "unsupported base offsets"
-  return ⟨s.name,parents,s.sect,n.sect⟩
+    let word := if vmi then number b (info.start+atBase+8) 8 else 2
+    let virt := word % 256 == 3
+    let off := if virt then 2^56-word/256 else word/256
+    let a := Base.mk base.name off virt
+    need (decide a.valid && a.word == word) "invalid public base offset or flags"
+    return a
+  let direct : List Base := parents.filter (fun a => !a.isVirtual)
+  need (shape parents == form && decide (parents.map Base.name).Nodup &&
+    (parents.any (·.isVirtual) || direct.head?.all (·.offset == 0)) &&
+    decide (direct.Pairwise fun (a b : Base) => a.offset ≤ b.offset)) "unsupported base offsets"
+  return ⟨s.name,parents,hierarchy,s.sect,n.sect⟩
 
 def read (b : ByteArray) (f : FileInfo) (md : Metadata) : ResultOf (List Node) := do
   let types := f.symbols.toList.filter fun s =>
@@ -129,27 +150,51 @@ def read (b : ByteArray) (f : FileInfo) (md : Metadata) : ResultOf (List Node) :
 
 def find (ds : List Node) (name : Name) := ds.find? (·.name == name)
 
-/-- Enumerate the class and every base subobject. A repeated name
-would require RTTI hierarchy flags outside this profile. The depth
-bound rejects cycles without relying on the input order. -/
+/-- Retain one name per reachable type, even when two paths lead
+to a common virtual base. A repeated name on a path is a cycle. -/
 def ancestry (ds : List Node) : Nat → Name → Option (List Name)
   | 0, _ => none
   | k+1, name => do
     let d ← find ds name
     let children ← d.parents.mapM fun a => ancestry ds k a.name
-    let ns := name :: children.flatten
+    let ns := name :: children.flatten.eraseDups
     guard ns.Nodup
     return ns
+
+/-- In a hierarchy without ambiguous non-virtual subobjects, a diamond
+is exactly a repeated virtual edge target. Count each declaring type
+once, including the non-virtual bases inherited via a shared subobject. -/
+def hierarchy (ds : List Node) (ns : List Name) : Option Nat := do
+  let edges := (ns.filterMap (find ds)).flatMap (·.parents)
+  let (virt,direct) := edges.partition (·.isVirtual)
+  let shared := virt.map Base.name
+  guard (((direct.map Base.name) ++ shared.eraseDups).Nodup)
+  return if shared.Nodup then 0 else 2
+
+/-- Clang also marks repeated non-virtual ancestors *within* a
+shared virtual base. GCC omits that conservative extra bit. -/
+def conservative (ds : List Node) (ns : List Name) :=
+  let shared := ((ns.filterMap (find ds)).flatMap (·.parents)).filter (·.isVirtual)
+  shared.any fun a => (shared.filter (·.name == a.name)).length > 1 &&
+    (ancestry ds ds.length a.name).any fun sub =>
+      (sub.filterMap (find ds)).any fun d => d.parents.any (!·.isVirtual)
+
+def compatible (ds : List Node) (ns : List Name) (flags : Nat) :=
+  hierarchy ds ns == some flags ||
+    (flags == 3 && hierarchy ds ns == some 2 && conservative ds ns)
+
+def verified (ds : List Node) (d : Node) :=
+  (ancestry ds ds.length d.name).any fun ns => compatible ds ns d.flags
 
 def retained (ds : List Node) :=
   ds.filter fun d => find ds d.name == some d
 
 def validate (ds : List Node) : ResultOf (List Node) := do
   need (decide (ds.flatMap Node.ids).Nodup &&
-    ds.all fun d => (find ds d.name).any (·.parents == d.parents))
+    ds.all fun d => (find ds d.name).any (fun a => a.parents == d.parents))
     "inconsistent class definitions"
   let keep := retained ds
-  need (keep.all fun d => (ancestry keep keep.length d.name).isSome) "invalid class hierarchy"
+  need (ds.all (verified keep)) "invalid class hierarchy"
   return keep
 
 end Rtti

@@ -72,7 +72,7 @@ theorem local_winner (ok : prepare r = .ok j) {ms : List ByteArray} {idx i : Nat
   obtain ⟨other,loaded,_,_,_,_,rows⟩ := input_declarations ok
   rw [archive] at loaded
   cases loaded
-  obtain ⟨_,_,_,sameFile,_,defs⟩ := rows idx b member
+  obtain ⟨_,_,_,sameFile,_,defs,_⟩ := rows idx b member
   rw [read] at sameFile
   cases sameFile
   have small := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp slot).choose defs.count

@@ -20,6 +20,9 @@ import LinkBatchEncounter
 import LinkBatchGuarded
 import LinkBatchAbsolute
 import LinkBatchPacked
+import LinkBatchPublished
+import LinkReadyState
+import LinkReadyFinish
 import LinkStorageBlock
 import Lean
 
@@ -61,6 +64,22 @@ run_cmd do
       ``encoded_length, ``make_row, ``unpack_row, ``stamp_row, ``record_row, ``record_rows,
       ``recorded_bucket, ``recorded_read, ``pack_file, ``Packed.file, ``packed_files, ``PackedFiles.read,
       ``PackedFiles.divide, ``PackedFiles.ranges, ``GatheredImage.packed, ``GatheredImage.packed_overflow,
+      ``save_key, ``PhysicalSlot.index, ``carried_slot, ``assigned_local, ``GatheredImage.packed_workers,
+      ``WorkersRead.entry, ``PackedFiles.bucket, ``PackedFiles.row, ``WorkersRead.returned, ``Recorded.publish,
+      ``Directory.publication, ``Directory.published_row, ``Directory.published_writer,
+      ``GatheredImage.published, ``link_published,
+      ``KeyNumbers.bald_resolve_shard_state.InitializedGlobals.impl.new,
+      ``KeyNumbers.bald_resolve_shard_state.InitializedGlobals.impl.position,
+      ``KeyNumbers.bald_resolve_shard_state.InitializedGlobals.impl.missing,
+      ``KeyNumbers.bald_resolve_shard_state.InitializedGlobals.impl.mark,
+      ``KeyNumbers.bald_resolve_shard_state.InitializedGlobals.impl.count,
+      ``LinkReference.Ready.create, ``LinkReference.Ready.position, ``LinkReference.Ready.inside,
+      ``LinkReference.Ready.test, ``LinkReference.Ready.set, ``LinkReference.Ready.clear,
+      ``LinkReference.Ready.missing, ``LinkReference.Ready.mark, ``LinkReference.Ready.start,
+      ``LinkReference.Ready.Tracks.query, ``LinkReference.Ready.Tracks.first, ``LinkReference.Ready.Tracks.full,
+      ``LinkReference.Ready.region, ``LinkReference.Ready.Occupied.reuse, ``LinkReference.Ready.Occupied.write,
+      ``LinkReference.Ready.finish_mem, ``LinkReference.Ready.Occupied.step, ``LinkReference.Ready.Occupied.walk,
+      ``LinkReference.Ready.Occupied.expose, ``LinkReference.Ready.coverage, ``LinkReference.Ready.build,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

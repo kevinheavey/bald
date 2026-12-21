@@ -141,8 +141,13 @@ unversioned leaf library exporting strong default-visible TLS definitions.
 Pass one or more regular objects. The linker packs the `.tdata` and
 `.tbss` families separately, including suffixed sections from
 `-fdata-sections`. Each family is optional. Individual alignments can
-reach one page. This profile rejects dependencies, ordinary data, code,
-groups and relocations. The same dynamic symbol, string and hash writers
+reach one page. This leaf profile rejects dependencies, ordinary data,
+code, groups and relocations. Supplying a direct TLS dependency selects
+the [consumer path](#dynamic-consumers). A regular object can still
+supply its own TLS definitions there. The [provider test](../verification/link_dynamic_tls.py)
+checks that glibc allocates distinct storage for equal names in both
+modules, including the aligned zero tail of the local template.
+The same dynamic symbol, string and hash writers
 publish module-relative values. The zero tail consumes no file bytes,
 so `.dynamic` can start at the same address as `.tbss`.
 

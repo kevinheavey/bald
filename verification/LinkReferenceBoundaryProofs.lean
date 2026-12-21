@@ -31,6 +31,7 @@ theorem resolvedWith {loadMap} (ok : resolveWith r loadMap = .ok p) :
   obtain ⟨ms,read,more⟩ := bind_read ok
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨⟨i,parts,abs⟩,decoded,more⟩ := bind_read more
+  obtain ⟨_,_,more⟩ := bind_read more
   dsimp only at more
   split at more <;> try contradiction
   obtain ⟨trial,_,more⟩ := bind_read more

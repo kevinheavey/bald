@@ -14,14 +14,14 @@ theorem join_order {p q : Part} (same : joins p q) : isOrderedPart p = isOrdered
 
 private theorem symmetric {p q : Part} (h : joins p q) : joins q p := by
   simp only [joins,alike,Bool.and_eq_true,beq_iff_eq] at *
-  obtain ⟨⟨⟨⟨flags,kind⟩,name⟩,left⟩,right⟩ := h
-  exact ⟨⟨⟨⟨flags.symm,kind.symm⟩,name.symm⟩,right⟩,left⟩
+  obtain ⟨⟨⟨⟨flags,kind,note⟩,name⟩,left⟩,right⟩ := h
+  exact ⟨⟨⟨⟨flags.symm,kind.symm,note.symm⟩,name.symm⟩,right⟩,left⟩
 
 private theorem same {p q : Part} (h : joins p q) : joins p = joins q := by
   simp only [joins,alike,Bool.and_eq_true,beq_iff_eq] at h
-  obtain ⟨⟨⟨⟨flags,kind⟩,name⟩,left⟩,right⟩ := h
+  obtain ⟨⟨⟨⟨flags,kind,note⟩,name⟩,left⟩,right⟩ := h
   funext x
-  simp only [joins,alike,flags,kind,name,left,right]
+  simp only [joins,alike,flags,kind,note,name,left,right]
 
 private theorem skip {p q : Part} (h : joins p q = false) (ps : List Part) :
     (ps.filter fun x => !joins q x).filter (joins p) = ps.filter (joins p) := by
@@ -220,10 +220,10 @@ theorem runs_bound {ps : List Part} (small : ∀ p ∈ ps, p.alignment ≤ page)
 
 /-- An ordinary image with no alignment larger than a page uses at most
 three payload loads. The ELF header mapping and GNU stack add two more
-program headers. GNU properties, when present, account for a further two. -/
+program headers. The note segments account for the remaining headers. -/
 theorem program_bound {j : Job} {b : ByteArray} (ok : Supported j) (image : Executable j b)
     (plain : j.options.script = none) (small : ∀ p ∈ j.parts, p.alignment ≤ page) :
-    Relr.Elf.number b 56 2 ≤ 5 + j.propertyCount := by
+    Relr.Elf.number b 56 2 ≤ 5 + j.propertyCount + noteCount j := by
   have bound := runs_bound small fun p m => (ok.2.2.2.1 p m).1
   have ph : Relr.Elf.number b 56 2 = (programs j).length :=
     headRead (c := ⟨56,2,(programs j).length⟩) image (by simp [elfHeader])

@@ -24,6 +24,7 @@ structure CopySlot where
   size : Nat
   align : Nat
   info : Nat
+  aliases : List Import
 
 /-- A local indirect function is never a plain address fixup. Each
 slot records the code offset of its resolver, even in RELR mode. -/
@@ -67,6 +68,7 @@ structure Job where
   direct : List Direct := []
   nodes : List VersionNode := []
   copies : List CopySlot := []
+  privateNames : List Name := []
   resolvers : Resolvers := {}
   indirectDependencies : Bool := false
 
@@ -78,6 +80,10 @@ def Job.indirectRows (j : Job) (m : Map) : List Rela := j.resolvers.slots.map fu
 
 def Job.copyIndex (j : Job) (i : Nat) :=
   j.imports.length+1+(j.exports.length-j.copies.length)+i
+
+def Job.regularNames (j : Job) :=
+  let n := j.copies.length + (j.copies.flatMap CopySlot.aliases).length
+  j.privateNames ++ (j.exports.take (j.exports.length-n)).map (·.name)
 
 def Job.copyRows (j : Job) : List Rela := j.copies.indexed.map fun (i,x) =>
   ⟨".bss",x.offset,5,j.copyIndex i,0⟩
@@ -112,7 +118,7 @@ def Job.versions (j : Job) : Versions :=
   let bare := if j.output.packRelative && j.needed.contains libc then
     [(libc,ascii "GLIBC_ABI_DT_RELR")] else []
   ⟨j.imports,j.exports.map Export.version,j.nodes,globals,
-    bare ++ j.copies.filterMap (·.source.requirement)⟩
+    bare ++ (j.copies.flatMap fun x => x.source::x.aliases).filterMap Import.requirement⟩
 
 def dataLabel (name : Name) : String :=
   if name == ascii ".data.rel.ro" || (ascii ".data.rel.ro.").isPrefixOf name then ".data.rel.ro"

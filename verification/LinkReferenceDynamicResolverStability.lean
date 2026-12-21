@@ -51,10 +51,10 @@ private theorem ready_shape (cs : List Runtime.Cell) :
   cases c with
   | mk p a => cases a <;> rfl
 
-private theorem batchStable (j : Job) (main : Option Nat) (os : List Mixed.Image)
+private theorem batchStable {ctx : Context} (j : Job) (main : Option Nat) (os : List Mixed.Image)
     (f g : Ifunc.Returns) (o : Mixed.Image) (cs : List Runtime.Cell)
-    (h : batch j main os f o = .ok cs) :
-    ∃ ds, batch j main os g o = .ok ds ∧ cs.map shape = ds.map shape := by
+    (h : batch j main os f ctx o = .ok cs) :
+    ∃ ds, batch j main os g ctx o = .ok ds ∧ cs.map shape = ds.map shape := by
   unfold batch at h ⊢
   obtain ⟨u,hu,next⟩ := Dir.bound h
   obtain ⟨rs,hr,next⟩ := Dir.bound next
@@ -88,16 +88,16 @@ private theorem protects_shape (os : List Mixed.Image) (cs : List Runtime.Cell) 
 
 /-- A successful structural check supplies a safe group for every
 resolver return function with the same decoded objects in the same order. -/
-theorem forAnswers {j main root f} (c : Group j main root f) (answer : Ifunc.Returns) :
-    ∃ d : Group j main root answer, d.libs = c.libs := by
+theorem forAnswers {j main root f ctx} (c : Group j main root f ctx) (answer : Ifunc.Returns) :
+    ∃ d : Group j main root answer ctx, d.libs = c.libs := by
   obtain ⟨bs,lowered,eq⟩ := preserve (List.map shape)
-    (batchStable j main (root::c.libs) f answer) c.lowered
+    (batchStable j main (ctx.hosts ++ root::c.libs) f answer) c.lowered
   have sameSites : c.batches.flatten.map shape = bs.flatten.map shape := by
     simpa [List.map_flatten] using congrArg List.flatten eq
   have safe : Runtime.valid bs.flatten := by
     rw [← valid_shape,← sameSites,valid_shape]
     exact c.safe
-  have protect : Runtime.protects (root::c.libs) bs.flatten := by
+  have protect : Runtime.protects (ctx.hosts ++ root::c.libs) bs.flatten := by
     rw [← protects_shape,← sameSites,protects_shape]
     exact c.reserved
   exact ⟨⟨c.files,c.read,c.order,c.discovery,c.libs,c.ordered,c.exactOrder,c.compatible,

@@ -25,7 +25,7 @@ theorem property_written {j : Job} {entry dyn size} {b : ByteArray}
         file.2 c (List.mem_append_left _ (List.mem_append_left _ m))
   have off : 64 + 56 * (loads b).length = pos := by
     rw [ph]
-    simp [programs,propertyPrograms,nonempty,pos,noteStart,phCount,Job.propertyCount,region_count]
+    simp [programs,propertyPrograms,nonempty,pos,noteStart,phCount,Job.propertyCount,region_count,section_note_count]
     omega
   unfold PropertyMapped
   rw [off,ph]

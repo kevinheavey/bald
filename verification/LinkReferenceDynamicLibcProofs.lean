@@ -120,13 +120,15 @@ open LinkObjects.Unwind
 /-- The indirect CIE pointer reaches the location of the expected
 personality relocation for every load bias. -/
 theorem personality (c : Certificate x b) {e : Exceptions.Expected}
-    (has : e ∈ x.exceptions) (bias : Nat) :
+    (has : e ∈ x.exceptions) (ext : e.language ≠ .staticRust) (bias : Nat) :
     rip (bias+(e.cie+19)) (number b (e.cie+19) 4) = bias+e.slot ∧
     e.language.library ∈ c.obj.dir.needed ∧
     ∃ (i : Nat) (s : Relr.Dynamic.Symbol), c.obj.raw[i]? = some ⟨e.language.personality,0x12,0,0,0⟩ ∧
       c.obj.vers.entries[i]? = some e.language.version ∧
       c.obj.symbols[i]? = some s ∧ (Exceptions.relas c.obj)[e.ordinal]? = some ⟨e.slot,.absolute s 0⟩ := by
-  obtain ⟨_,fit,field,⟨lib,i,_,sym,ver,present,req⟩,_⟩ := c.exceptions e has
+  obtain ⟨_,fit,field,binding,_⟩ := c.exceptions e has
+  rw [Exceptions.HandlerBinding,ite_eq_right ext] at binding
+  obtain ⟨lib,i,_,sym,ver,present,req⟩ := binding
   obtain ⟨s,eq⟩ := Option.isSome_iff_exists.mp present
   rw [field]
   exact ⟨displacement fit bias,lib,i,s,sym,ver,eq,by simpa [eq] using req⟩
@@ -154,7 +156,7 @@ theorem exceptionTable (c : Certificate x b) {e : Exceptions.Expected}
 the matching absolute relocation, even when several languages have
 identically encoded CIEs. Every valid schedule installs this handler. -/
 theorem dispatch (c : Certificate x b) {e : Exceptions.Expected}
-    (has : e ∈ x.exceptions) {r : Exceptions.Placed} (member : r ∈ e.records)
+    (has : e ∈ x.exceptions) (ext : e.language ≠ .staticRust) {r : Exceptions.Placed} (member : r ∈ e.records)
     (bias pc : Nat) (inside : Contains ⟨bias+r.row.span.start,r.row.span.size⟩ pc) :
     (∃ t, output b true true = .ok t ∧ search t.index (pc-bias) = some r.row) ∧
     bias+r.row.fde+4 - number b (r.row.fde+4) 4 = bias+e.cie ∧
@@ -170,11 +172,38 @@ theorem dispatch (c : Certificate x b) {e : Exceptions.Expected}
   obtain ⟨hit,_⟩ := exceptionTable c has member bias pc inside
   obtain ⟨_,_,_,_,rows⟩ := c.exceptions e has
   obtain ⟨_,_,_,_,_,_,back,_⟩ := rows r member
-  obtain ⟨ptr,lib,i,s,sym,ver,slot,rel⟩ := personality c has bias
+  obtain ⟨ptr,lib,i,s,sym,ver,slot,rel⟩ := personality c has ext bias
   have req := (List.mem_filter.mp (List.mem_of_getElem? rel)).1
   refine ⟨hit,by omega,ptr,lib,i,s,sym,ver,slot,req,?_⟩
   intro scope ok schedule pm
   exact ((apply_sound ok bias pm).1 _ req).2
+
+/-- For a statically linked Rust runtime there is no dynamic lookup
+of the personality. Every valid loader schedule reaches the executable
+definition at its rebased address via this FDE and CIE. -/
+theorem staticDispatch (c : Certificate x b) {e : Exceptions.Expected}
+    (has : e ∈ x.exceptions) (localRust : e.language = .staticRust)
+    {r : Exceptions.Placed} (member : r ∈ e.records) (bias pc : Nat)
+    (inside : Contains ⟨bias+r.row.span.start,r.row.span.size⟩ pc) :
+    (∃ t, output b true true = .ok t ∧ search t.index (pc-bias) = some r.row) ∧
+    bias+r.row.fde+4 - number b (r.row.fde+4) 4 = bias+e.cie ∧
+    rip (bias+(e.cie+19)) (number b (e.cie+19) 4) = bias+e.slot ∧
+    ∃ s ∈ c.obj.raw, s.name = RustStd.personality ∧ s.info = 0x12 ∧ s.visibility = 0 ∧
+      0 < s.shndx ∧ s.shndx < 0xff00 ∧
+      (∃ p ∈ c.obj.dir.ss.indexed, Relr.Mapping.hit s.value p.2 ∧
+        (number c.obj.src.bytes (number c.obj.src.bytes 32 8+p.1*56+4) 4).testBit 0) ∧
+      ∀ scope, applies scope c.obj.mem c.obj.rs →
+        ∀ schedule, List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower) →
+          (schedule.map Op.site).count e.slot = 1 ∧
+          peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) e.slot = (bias+s.value) % 2^64 := by
+  obtain ⟨hit,_⟩ := exceptionTable c has member bias pc inside
+  obtain ⟨_,fit,field,binding,rows⟩ := c.exceptions e has
+  obtain ⟨_,_,_,_,_,_,back,_⟩ := rows r member
+  rw [Exceptions.HandlerBinding,ite_eq_left localRust] at binding
+  obtain ⟨s,mem,name,info,vis,lo,hi,req,exec⟩ := binding
+  rw [field]
+  exact ⟨hit,by omega,displacement fit bias,s,mem,name,info,vis,lo,hi,exec,
+    fun _ valid _ perm => rebaseApplied req valid bias perm⟩
 
 /-- A positive type filter counts backwards in four-byte units from
 the LSDA end. Follow the physical signed displacement to the RTTI

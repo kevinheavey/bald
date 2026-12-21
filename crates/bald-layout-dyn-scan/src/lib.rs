@@ -1,4 +1,5 @@
 mod ifunc_binding;
+mod unique_tls;
 use anyhow::Result;
 use bald_elf_types::{Arch, EM_ARM, EM_PPC, EM_SPARCV9, SHT_NOBITS, STT_OBJECT};
 use bald_input_origin::archive_member_is_excluded;
@@ -761,6 +762,9 @@ pub fn scan_pre(
         .then(|| bald_reloc_recovery::capture(par, &scan_context, dsos, &per_file_got, placements, scan_file))
         .transpose()?
         .flatten();
+    if lld && binding.shared {
+        unique_tls::bind_by_name(resolution, &exports, &per_file_got, &mut gflags);
+    }
     Ok(ScanPre {
         direct_sites,
         exports,

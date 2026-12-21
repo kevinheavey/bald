@@ -1,7 +1,7 @@
 import LinkReferenceDynamicTlsBatch
 
-/-! In GNU mode each DSO sees preceding regular demands. In LLD mode
-it sees the entire regular batch. In both modes, a later occurrence
+/-! GNU mode sees preceding regular demands and unresolved strong
+imports of retained DSOs. LLD mode sees the entire regular batch. In both modes, a later occurrence
 of a discarded SONAME can still be retained. -/
 namespace LinkReference.Dynamic.Selection
 open Relr.Elf Relr.Elf.Objects
@@ -35,6 +35,11 @@ def Regular.add (r : Regular) (b : ByteArray) (fallback : Option Name) (script :
       state := {state with requests := (name,v.map (·.name)) :: state.requests}
   return state
 
+inductive Order where
+  | gnu
+  | lld
+  deriving DecidableEq
+
 structure Library where
   file : ByteArray
   soname : Name
@@ -42,9 +47,26 @@ structure Library where
   prior : Regular
   asNeeded : Bool
   tlsProvider : Bool := false
+  order : Order := .gnu
+  demands : List Key := []
+  needed : List Name := []
+
+/-- A DSO's undefined symbols may precede the first hash bucket.
+Read the entire validated table, including their version requirements. -/
+def strongKeys (o : Relr.Dynamic.Mixed.Image) : List Key :=
+  let rows := Relr.Dynamic.symbolsOf o.src o.dir o.ver o.raw
+  (rows.filter fun s => !s.defined && !s.weak && !s.bindLocal).map
+    fun s => (s.name,s.versionName)
+
+def FromLibrary (kept : List Library) (d : Library) (k : Key) :=
+  d.order = .gnu ∧ (∀ p ∈ kept, d.soname ∉ p.needed) ∧ ∃ p ∈ kept, k ∈ p.demands
+
+instance (kept d k) : Decidable (FromLibrary kept d k) := by
+  unfold FromLibrary
+  infer_instance
 
 def Cause (kept : List Library) (d : Library) :=
-  d.asNeeded = false ∨ ∃ k ∈ d.prior.requests, k ∈ d.provides ∧
+  d.asNeeded = false ∨ ∃ k ∈ d.provides, (k ∈ d.prior.requests ∨ FromLibrary kept d k) ∧
     k ∉ d.prior.definitions ∧ ∀ p ∈ kept, k ∉ p.provides
 
 instance (kept d) : Decidable (Cause kept d) := by
@@ -56,10 +78,6 @@ def keep (kept : List Library) (d : Library) :=
 
 def selected (ds : List Library) := ds.foldl keep []
 
-inductive Order where
-  | gnu
-  | lld
-
 def tlsKeys (m : Relr.Dynamic.Tls.Module) : List Key :=
   m.defs.map fun s => (s.name,none)
 
@@ -70,11 +88,12 @@ def candidate (prior : Regular) (b : ByteArray) (asNeeded : Bool) :
   | .ok lib =>
     let o := lib.file
     let exports := (Provider.offersOf o).flatMap fun d => provided d.toImport d.hidden
-    return ⟨b,o.dir.soname,exports,prior,asNeeded,false⟩
+    return {file := b, soname := o.dir.soname, provides := exports, prior, asNeeded,
+            demands := strongKeys o, needed := o.dir.needed}
   | .error e =>
     let .ok [lib] := TlsUse.providers [b] | throw e
     let keys := tlsKeys lib.mod ++ lib.functions.flatMap (provided ·)
-    return ⟨b,lib.mod.name,keys,prior,asNeeded,true⟩
+    return {file := b, soname := lib.mod.name, provides := keys, prior, asNeeded, tlsProvider := true}
 
 def candidates (order : Order) (inputs : List (Bool × ByteArray)) (fallback : Option Name)
     (abi : List Import) (script : VersionScript := {}) :
@@ -88,7 +107,7 @@ def candidates (order : Order) (inputs : List (Bool × ByteArray)) (fallback : O
       ds := (← candidate prior b asNeeded) :: ds
   return match order with
     | .gnu => ds.reverse
-    | .lld => ds.reverse.map fun d => {d with prior}
+    | .lld => ds.reverse.map fun d => {d with prior, order := .lld}
 
 structure Inputs where
   objects : List ByteArray

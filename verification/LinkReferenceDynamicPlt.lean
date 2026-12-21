@@ -43,6 +43,19 @@ def dynamicDisplacements (j : Job) (m : Map) : List (Nat × Nat) :=
     j.fixups.fixed.map (fun r =>
       (r.offset,disp (j.fixups.fixedTarget m r) (addr m ".text"+r.offset+r.operand.width)))
 
+/-- Each displacement can reuse the same slot order. Rebuilding it
+for every access dominates the cost of linking static Rust code. -/
+def cachedDisplacements (j : Job) (m : Map) : List (Nat × Nat) :=
+  let slots := j.fixups.slots
+  let anchors := j.fixups.anchors
+  j.calls.map (fun r => (r.offset,disp (dest j m r) (nextPC m r))) ++
+    j.fixups.indirect.map (fun r =>
+      (r.offset,disp (Fixups.indirectAt m slots r) (addr m ".text"+r.offset+r.operand.width))) ++
+    j.fixups.fixed.map (fun r =>
+      (r.offset,disp (Fixups.fixedAt m slots.length anchors r) (addr m ".text"+r.offset+r.operand.width)))
+
+@[csimp] theorem dynamicDisplacements_eq : dynamicDisplacements = cachedDisplacements := rfl
+
 def displacements (j : Job) (m : Map) (label : String) : List (Nat × Nat) :=
   (if label == ".text" then dynamicDisplacements j m else []) ++ j.direct.filterMap fun r =>
     let f := r.field m

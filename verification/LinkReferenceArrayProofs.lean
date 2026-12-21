@@ -21,7 +21,8 @@ theorem selected (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
     ∃ p, Origin (r.regular ++ ms) p idx b f s ∧ p.block ∈ j.source.blocks ∧
       (p ∈ j.parts ↔ p.block.object ∈ select j.source.input ∧ p.block.id ∉ discarded j.source.input ∧
         p.block.id ∉ j.source.excluded) :=
-  retained_root ok archive slot read selectedFile sec nonempty alloc included ((Bool.or_eq_true _ _).mpr (.inr array))
+  retained_root ok archive slot read selectedFile sec nonempty alloc included
+    (by simp [retainedFlag,array]) (.inl (by intro eq; simp [eq,LinkArrays.isArray] at array))
 
 theorem source (src : Origin inputs p idx b f s)
     (evidence : LinkArrays.isArray s.kind ∨ (LinkArrays.family p.name).isSome) :
@@ -182,7 +183,12 @@ theorem header {out : ByteArray} {slot : Slot}
   refine ⟨read,?_,?_,?_,attrs.trans flags,?_⟩
   · change slot.output.placed.group.name = LinkArrays.canonical slot.part.name
     simpa [LinkArrays.canonical,LinkArrays.rename,family] using name
-  · simpa [init,same,LinkArrays.code,kind] using code
+  · have noNote : slot.part.note = false := by
+      rw [(attributes src).note]
+      simp only [beq_eq_false_iff_ne]
+      intro eq
+      simp [eq,LinkArrays.isArray] at array
+    simpa [init,same,LinkArrays.code,kind,noNote] using code
   · simp only [h,OutputTables.allocatedHeader,linkedRow,same]
     rfl
   simp [align] at bound

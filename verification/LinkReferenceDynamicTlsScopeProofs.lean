@@ -56,7 +56,7 @@ theorem copyBytes (c : Certificate x b) {s : CopySlot} (row : x.job.copies[i]? =
         Relr.Store.read (Runtime.loaded mem cs calls) (dest x s) s.size =
           Relr.Store.read (Runtime.relocated mem cs) w.sym.addr s.size := by
   have ix := List.mk_mem_indexed_iff_getElem?.mpr row
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,w,hw,_,_,owner,_,_,_,size,_,cell⟩ := c.scope.copies _ ix
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,w,hw,_,_,owner,_,_,_,size,_,cell,_⟩ := c.scope.copies _ ix
   refine ⟨w,hw,owner,size,fun cs sub safe mem calls => ?_⟩
   simpa only [Runtime.Cell.size,Runtime.content,Nat.min_self] using
     Runtime.effect safe mem calls _ (sub cell)

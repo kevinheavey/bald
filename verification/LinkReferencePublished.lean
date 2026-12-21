@@ -72,10 +72,10 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
     obtain ⟨_,loaded,_,_,_,_,files⟩ := input_declarations ok
     rw [archive] at loaded
     cases loaded
-    obtain ⟨_,_,_,parsed,_,decl⟩ := files _ _ slot
+    obtain ⟨_,_,_,parsed,_,decl,_⟩ := files _ _ slot
     rw [read] at parsed
     cases parsed
-    have ordinary := (decl.bounds i c.symbol row).1.resolve_left global
+    have ordinary := (decl.ordinaryBounds i c.symbol row (by simp [ordinaryKind,abs])).1.resolve_left global
     refine ⟨c.defn,?_,addr.symm,size.symm,?_,ordinary.2.ordinary (by rw [abs]; decide),by change shnAbs ≠ 0; decide,
       ?_,ordinary.1.1,.inl ⟨?_,?_⟩⟩
     · have nm : c.defn.key = key c.symbol.name := by rw [defn]; simp [fromSymbol,global]
