@@ -14537,7 +14537,9 @@ dependencies = [
  "bald-elf-section-table",
  "bald-elf-types",
  "bald-error",
+ "bald-par",
  "bald-test-support-elf-rewrite",
+ "bald-test-support-par",
  "crc32fast",
 ]
 

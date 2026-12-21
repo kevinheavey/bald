@@ -12,11 +12,13 @@ rust-version.workspace = true
 bald-error.workspace = true
 anyhow.workspace = true
 crc32fast.workspace = true
+bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-elf-section-table.workspace = true
 bald-elf-types.workspace = true
 
 [dev-dependencies]
+bald-test-support-par = { path = "../bald-test-support-par" }
 bald-test-support-elf-rewrite = { path = "../bald-test-support-elf-rewrite" }
 
 [[bench]]

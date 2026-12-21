@@ -565,7 +565,7 @@ pub fn add_gdb_index_tail(data: &[u8], drop_names: &[&[u8]], body_len: usize) ->
 /// program's bytes, in that order — the CRC in the program's
 /// `.gnu_debuglink` is over the debug file, so it has to exist first.
 pub fn split(data: &[u8], debug_name: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
-    let (debug, program) = split_impl(data, debug_name, None)?;
+    let (debug, program) = split_impl(data, debug_name, None, None)?;
     Ok((debug.bytes, program))
 }
 
@@ -620,15 +620,42 @@ pub fn split_in_place<'a>(data: &'a [u8], debug_name: &[u8]) -> Result<(DebugFil
 /// Split a transformed image, preserving only bytes that still match
 /// the original working file. The side file borrows from the new image.
 pub fn split_against<'a>(data: &'a [u8], debug_name: &[u8], original: &[u8]) -> Result<(DebugFile<'a>, SplitUpdate)> {
+    split_against_in(None, data, debug_name, original)
+}
+
+/// Like [`split_against`], optionally sharing the debuglink CRC across workers.
+pub fn split_against_in<'a>(
+    par: Option<&bald_par::Par>,
+    data: &'a [u8],
+    debug_name: &[u8],
+    original: &[u8],
+) -> Result<(DebugFile<'a>, SplitUpdate)> {
     let mut unchanged = 0..0;
-    let (debug, program) = split_impl(data, debug_name, Some((original, &mut unchanged)))?;
+    let (debug, program) = split_impl(data, debug_name, Some((original, &mut unchanged)), par)?;
     Ok((debug, SplitUpdate { program, unchanged }))
+}
+
+const CRC_CHUNK: usize = 1 << 20;
+
+/// The prefix includes all earlier pieces. Each right branch starts
+/// from the empty CRC and joins after its left prefix in file order.
+fn append_crc(par: &bald_par::Par, mut crc: crc32fast::Hasher, bytes: &[u8]) -> crc32fast::Hasher {
+    if bytes.len() <= CRC_CHUNK {
+        crc.update(bytes);
+        return crc;
+    }
+    let (left, right) = bytes.split_at(bytes.len() / 2);
+    let (mut prefix, suffix) =
+        par.join(|par| append_crc(par, crc, left), |par| append_crc(par, crc32fast::Hasher::new(), right));
+    prefix.combine(&suffix);
+    prefix
 }
 
 fn split_impl<'a>(
     data: &'a [u8],
     debug_name: &[u8],
     retain: Option<(&[u8], &mut std::ops::Range<usize>)>,
+    par: Option<&bald_par::Par>,
 ) -> Result<(DebugFile<'a>, Vec<u8>)> {
     let mut spans = Vec::new();
     let image = parse(data)?;
@@ -652,7 +679,13 @@ fn split_impl<'a>(
     } else {
         let mut crc = crc32fast::Hasher::new();
         for bytes in debug.parts() {
-            crc.update(bytes);
+            if let Some(par) = par
+                && bytes.len() > CRC_CHUNK
+            {
+                crc = append_crc(par, crc, bytes);
+            } else {
+                crc.update(bytes);
+            }
         }
         crc.finalize()
     };
@@ -689,6 +722,15 @@ fn split_impl<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crc_combines_uneven_parts_after_a_prefix() {
+        let data: Vec<u8> = (0..5 * CRC_CHUNK + 37).map(|i| (i * 17 + i / 83) as u8).collect();
+        let mut crc = crc32fast::Hasher::new();
+        crc.update(&data[..11]);
+        let crc = bald_test_support_par::par(|par| append_crc(par, crc, &data[11..]));
+        assert_eq!(crc.finalize(), crc32fast::hash(&data));
+    }
 
     #[test]
     fn transformed_image_keeps_only_an_unchanged_suffix_of_the_allocated_bytes() {

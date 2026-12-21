@@ -562,7 +562,8 @@ pub fn post_process_debug_with_sources(
         Some(debug) => {
             let name = debug.file_name().map_or(&[][..], |n| n.as_encoded_bytes());
             if let (Some(mut file), Some(original)) = (working, mapped.as_deref()) {
-                let (side, split) = debug_split::split_against(&image, name, original)?;
+                let parallel = (rayon::current_num_threads() > 1).then_some(par);
+                let (side, split) = debug_split::split_against_in(parallel, &image, name, original)?;
                 bald_output_io::create_artifact(par, debug, output_transaction)
                     .and_then(|mut target| {
                         #[cfg(target_os = "linux")]

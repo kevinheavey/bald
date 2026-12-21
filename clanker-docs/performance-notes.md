@@ -2199,6 +2199,48 @@ past the 64 MiB limit of the first probe. Its 48 relinks took
 Treat these totals as descriptive. They exclude the starting link and
 include recording the cache on the first relink.
 
+### Computing the ELF debuglink CRC (Ryzen 9 7950X3D, 2026-12-21)
+
+With `--separate-debug-file`, compute the CRC of large borrowed pieces
+using the link's workers. Each right branch starts from an empty CRC.
+Combining with the left prefix in order includes all earlier pieces
+exactly once. Keep the serial path for pieces up to 1 MiB, a single
+worker and the standalone split API.
+
+Whole links against `58cbe83fcb`, warm ext4, caching off, automatic
+workers unless shown. Four pairs, two each for Clang and two-worker
+controls. Both output files matched byte for byte.
+
+| Split file | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| Mold | 460 → 417 | −10.0% | −9.5% |
+| rustc-driver | 159 → 154 | −2.9% | −3.0% |
+| Bevy | 2127 → 2043 | −4.5% | −3.7% |
+| Zed | 1530 → 1475 | −3.3% | −3.9% |
+| Clang | 4189 → 3984 | −4.9% | −4.8% |
+| kernel, final | 1209 → 1183 | −1.9% | −3.9% |
+| kernel, partial | 971 → 1004 | +1.0% | +1.4% |
+| Mold, two workers | 934 → 920 | −1.6% | −1.7% |
+| Zed, two workers | 3749 → 3689 | −1.6% | −1.6% |
+| kernel, partial, two workers | 2684 → 2658 | −1.0% | −0.9% |
+
+Only Mold with automatic workers cleared a 1% margin on both clocks
+after Holm correction across these ten comparisons. The paired change
+uses the geometric mean of the per-pair ratios.
+
+In two additional runs per arm with stats and no fork, mean split
+time fell from 303 to 265 ms for Mold, 826 to 731 ms for Zed and
+1990 to 1809 ms for Clang. Total CPU changed by +4%, −2% and +3%
+respectively. The partial kernel was a poor case, with split time
+406 → 445 ms and 11% more CPU in those runs. Peak RSS stayed within
+11 MiB in all four cases.
+
+Limiting each piece to eight readers in a separate experiment gave
+Mold a 6.9% gain, Zed 1.6% and Clang 4.4%. This lowered the extra CPU
+in the partial kernel diagnostic to 4% but raised Clang's to 7%. Leave
+the split depth up to the size of the piece and the existing worker
+pool. The eight-writer limit on the subsequent file copy is unchanged.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
