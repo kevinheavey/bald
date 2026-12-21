@@ -1,4 +1,5 @@
 import LinkReferenceDynamicSelection
+import LinkDeltaDynamicIO
 import LinkReferenceDynamicData
 import LinkReferenceDynamicExit
 import LinkReferenceDynamicComparePointers
@@ -10,7 +11,7 @@ import LinkReferenceDynamicTlsStartup
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
-private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-tls|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
+private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
   "[-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
   "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
@@ -89,7 +90,12 @@ def main (args : List String) : IO Unit := do
     | "--flavor"::"ld.lld"::tail => pure (Selection.Order.lld,tail)
     | "--flavor"::_ => throw (IO.userError usage)
     | _ => pure (Selection.Order.gnu,args)
+  let (prior,args) := match args with
+    | "--repair"::previous::xs => (some previous,xs)
+    | _ => (none,args)
   let mode::path::opts := args | throw (IO.userError usage)
+  if prior.isSome && mode != "-o" then throw (IO.userError usage)
+  let build := LinkDelta.Dynamic.materialize prior
   let (status,opts) ← if mode == "--compare-exit" then do
       let value::tail := opts | throw (IO.userError usage)
       let some n := value.toNat? | throw (IO.userError usage)
@@ -167,7 +173,7 @@ def main (args : List String) : IO Unit := do
       let x ← IO.ofExcept (TlsStartup.prepare loader files.objects others now runpath output)
       IO.ofExcept (Selection.check files (x.consumer.modules.map (·.name)))
       match mode with
-      | "-o" => return ← publish path (← IO.ofExcept (TlsStartup.link x)) true
+      | "-o" => return ← publish path (← build (.tlsStartup x)) true
       | "--check" =>
         let _ ← IO.ofExcept (TlsStartup.audit x (← IO.FS.readBinFile path))
         return ()
@@ -175,7 +181,7 @@ def main (args : List String) : IO Unit := do
     let x ← IO.ofExcept (Libc.prepareMany loader obj more now rust runpath others extra output)
     IO.ofExcept (Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n))
     match mode with
-    | "-o" => return ← publish path (← IO.ofExcept (Libc.link x)) true
+    | "-o" => return ← publish path (← build (.startup x)) true
     | "--check" =>
       let _ ← IO.ofExcept (Libc.audit x (← IO.FS.readBinFile path))
       return ()
@@ -192,7 +198,7 @@ def main (args : List String) : IO Unit := do
     let x ← IO.ofExcept (TlsUse.prepare (ascii name) (obj::more) others now runpath output)
     IO.ofExcept (Selection.check files (x.modules.map (·.name)))
     match mode with
-    | "-o" => return ← publish path (← IO.ofExcept (TlsUse.link x)) false
+    | "-o" => return ← publish path (← build (.consumer x)) false
     | "--check" =>
       let _ ← IO.ofExcept (TlsUse.audit x (← IO.FS.readBinFile path))
       return ()
@@ -208,7 +214,7 @@ def main (args : List String) : IO Unit := do
   IO.ofExcept (Selection.check files j.needed)
   match mode with
   | "-o" =>
-    let b ← IO.ofExcept (if tls then Tls.link j else link j)
+    let b ← build (if tls then .provider j else .ordinary j)
     publish path b interp.isSome
   | "--compare-plt" =>
     let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observe)

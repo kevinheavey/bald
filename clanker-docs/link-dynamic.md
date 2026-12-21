@@ -27,7 +27,7 @@ with `cargo build --locked -p bald-elf` or omit each `--bald PATH` pair.
 ```sh
 export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
-    --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
+    --exe LinkReferenceDynamicMain LinkDeltaDynamicProofs LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs LinkReferenceDynamicPathProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
@@ -74,6 +74,37 @@ test "$status" = 42
 ld.bfd -o other --enable-new-dtags -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
 "$ref" --compare-plt other -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
 ```
+
+### Rebuild from a previous image
+
+After editing the inputs, add `--repair PREVIOUS` before `-o NEW`. For
+example, continue the first example with
+
+```sh
+echo 'long count = 19;' | gcc -x c -fPIC -c -o count.o -
+"$ref" --repair count.so -o next.so -shared -soname count.so count.o
+"$ref" --check next.so -shared -soname count.so count.o
+python3 verification/link_dynamic_repair.py "$ref"
+```
+
+As for a fresh link, the destination must be new. The previous file can
+be any byte string. [The repair writer](../verification/LinkDeltaDynamic.lean)
+recomputes the layout, applies a [sparse queue](link-history.md#incremental-elf-writes-in-lean)
+to the resized predecessor and reruns the current loader audit, including
+when the queue is empty. The reported store count describes in-memory
+operations. The CLI writes the complete checked result to the new path.
+The same command supports ordinary DSOs and PIEs, TLS providers, TLS
+consumers, local-dynamic TLS, glibc startup and executables combining local
+and imported TLS.
+
+[The project theorem](../verification/LinkDeltaWorkspace.lean) proves
+that each finite sequence of edits gives the same complete files and
+diagnostics as rebuilding from scratch. Each edit gets the entire set
+of files from the preceding step. It can choose a different output,
+change the layout or read any earlier library. A refusal changes no file.
+[Ordinary requests](../verification/LinkDeltaRequest.lean) specialize this
+to the reference linker's multi-object input selection, version scripts,
+as-needed policy, direct dependencies and runtime-only providers.
 
 ### Calling the library from C
 

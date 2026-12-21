@@ -112,6 +112,11 @@ an arbitrary initial file for the Lean writer, use `LinkReplay --baseline FILE`.
 Bald's different-layout comparison still uses recovered physical fields.
 Its `publication` proof derives agreement from the two independent audits.
 
+[Dynamic repair](link-dynamic.md#rebuild-from-a-previous-image) uses the
+same writer for shared libraries and executables. The result covers a
+whole project over any finite edit history, with a separate previous
+file at each path and freshly resolved providers after every edit.
+
 ## Thin archive edits
 
 [The thin archive history](../verification/link_thin_history.py) keeps the
