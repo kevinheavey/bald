@@ -931,6 +931,19 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   uses the parser’s selected grammar for validation, library routing
   and argument preparation. It assumes the word reaches those calls,
   with the supplied spelling, retry status and expansion.
+* [The second spelling pass](../verification/aeneas/CliGuardSearch.lean)
+  resolves the original spelling before the current one. The
+  [mode checks](../verification/aeneas/CliGuardSpellings.lean) disable
+  abbreviation under LLD or ld64 syntax. Outside PE, joined `-L` paths
+  and joined `-m` emulations without an equals sign are preserved.
+  The strict GNU drivers can resolve reserved collisions such as `--arch`.
+  The PE search includes the PE names with unknown emulation. The
+  other search uses the supplied emulation. A unique expansion selects
+  a retry and ambiguity selects an error. Only an unchanged word
+  reaches PE single-dash normalization and possible cluster recognition.
+  The proof takes the modes, emulation, two spellings and dash formatter
+  as inputs. It stops at a retry's selected name, before formatting
+  the full word or error message.
 * [GNU short clusters](../verification/aeneas/CliClusterRun.lean)
   give an exact long name priority, check all 256 possible flag bytes
   and scan an arbitrary word until the first valued option or error.

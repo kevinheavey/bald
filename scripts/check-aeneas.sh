@@ -780,6 +780,7 @@ cli() {
         CliGuardNames CliGuardRefines CliGuardCoff CliGuardRun CliGuardPath
         CliClusterNames CliClusterWarning CliClusterScan CliClusterBounds
         CliClusterParse CliClusterRun CliClusterQueue
+        CliGuardSpellings CliGuardSearch
         CliSeparator CliSeparatorRun CliSeparatorRoute CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --start-from crate::scan::wasm_selected --include bald_args_spelling::program::Flavor \
@@ -860,6 +861,10 @@ cli() {
     # Share the extracted validation and Matched record with the operand
     # scanner. The switch decision itself runs before the operand cursor.
     frontend --no-code-duplication --start-from crate::switch::inspect \
+        --start-from crate::switch::Spellings::search --start-from crate::switch::Spellings::clusters \
+        --start-from crate::single_dash_pe --opaque bald_args_spelling::gnu_prefix_collision \
+        --opaque bald_args_spelling::scan::joined_emulation --opaque bald_args_spelling::scan::before_equals \
+        --opaque bald_driver_options::scan::pe_arity \
         --opaque bald_driver_options::Matched --opaque bald_driver_options::validate \
         --dest-file "$out/cli_guard.llbc" -- --locked -p bald-args-pe-gnu --lib --no-default-features
     mkdir CliGuard
