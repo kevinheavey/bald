@@ -6,17 +6,21 @@ use bald_test_support_drivers::scratch_dir;
 use std::path::Path;
 use std::process::Command;
 
-/// The 64-bit little-endian words of `section` in `image`.
-fn section_words(image: &Path, section: &str) -> Vec<u64> {
+fn section_range(image: &Path, section: &str) -> std::ops::Range<usize> {
     let headers = run_ok(Command::new("readelf").arg("-SW").arg(image), "readelf -S");
     let Some(line) = headers.lines().find(|line| line.split_whitespace().any(|field| field == section)) else {
-        return Vec::new();
+        return 0..0;
     };
     let fields: Vec<&str> = line.split(']').nth(1).unwrap().split_whitespace().collect();
     let offset = usize::from_str_radix(fields[3], 16).unwrap();
     let size = usize::from_str_radix(fields[4], 16).unwrap();
+    offset..offset + size
+}
+
+/// The 64-bit little-endian words of `section` in `image`.
+fn section_words(image: &Path, section: &str) -> Vec<u64> {
     let bytes = std::fs::read(image).unwrap();
-    bytes[offset..offset + size].chunks(8).map(|word| u64::from_le_bytes(word.try_into().unwrap())).collect()
+    bytes[section_range(image, section)].chunks(8).map(|word| u64::from_le_bytes(word.try_into().unwrap())).collect()
 }
 
 fn symbol_address(image: &Path, name: &str) -> u64 {
@@ -145,4 +149,94 @@ fn retained_records_preserve_file_order_and_empty_targets() {
     assert_eq!(section_words(&parallel, ".rela.refs").len(), 24 * 3);
     let headers = run_ok(Command::new("readelf").arg("-SW").arg(&parallel), "readelf -S");
     assert!(headers.split_whitespace().any(|field| field == ".empty"));
+}
+
+/// A seven-record pattern crosses each 16K worker boundary differently.
+/// The global and PC-relative references interrupt runs of section symbols.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn retained_debug_runs_keep_merged_plain_and_discarded_references_in_order() {
+    bald_test_support_host_tools::skip_unless!(
+        available("cc") && available("readelf"),
+        "skipping: needs cc and readelf"
+    );
+    let dir = &scratch_dir();
+    let assemble = |name: &str, data: &str| {
+        let source = write(dir, &format!("{name}.s"), data);
+        let object = dir.join(format!("{name}.o"));
+        run_ok(Command::new("cc").arg("-c").arg(source).arg("-o").arg(&object), "assemble");
+        object
+    };
+    // Give the leading file a live section so GNU GC keeps its debug bytes.
+    let lead =
+        assemble("lead", ".data\n.globl anchor\nanchor: .byte 1\n.section .debug_plain,\"\",@progbits\n.space 17\n");
+    let object = assemble(
+        "main",
+        r#"
+        .text
+        .globl _start
+        _start: ret
+        .section .text.dead,"ax",@progbits
+        .Ldiscard: .byte 1,2
+        .section .debug_str,"MS",@progbits,1
+        .asciz "kept abc"
+        .asciz "other"
+        .asciz "kept abc"
+        .section .debug_plain,"",@progbits
+        .quad 1
+        .section .debug_mix,"",@progbits
+        .rept 10009
+        .long .debug_str+1
+        .long .debug_str+16
+        .quad .debug_plain+3
+        .long .Ldiscard
+        .long _start
+        .long .text+19-.
+        .long .debug_plain-2
+        .endr
+    "#,
+    );
+    let ld = bald_as(dir, "ld");
+    let link = |threads: &str| {
+        let mut cmd = Command::new(&ld);
+        cmd.env("BALD_CACHE", "0")
+            .args(["--emit-relocs", "--gc-sections", "-u", "anchor", threads])
+            .arg(&lead)
+            .arg(&object)
+            .arg("-o")
+            .arg(dir.join(threads));
+        cmd
+    };
+    run_ok(&mut link("--threads=1"), "retain debug records");
+    run_ok(&mut link("--threads=4"), "retain debug records in parallel");
+    let out = dir.join("--threads=4");
+    let image = std::fs::read(&out).unwrap();
+    assert!(std::fs::read(dir.join("--threads=1")).unwrap() == image);
+    let strings = &image[section_range(&out, ".debug_str")];
+    let records = section_words(&out, ".rela.debug_mix");
+    assert_eq!(records.len(), 10009 * 7 * 3);
+    let merged = records[2];
+    assert_eq!(&strings[merged as usize..][..8], b"ept abc\0");
+    for (row, group) in records.as_chunks::<21>().0.iter().enumerate() {
+        let expected =
+            [(0, 10, merged), (4, 10, merged), (8, 1, 20), (16, 0, 0), (20, 10, 0), (24, 2, 19), (28, 10, 15)];
+        for (&[off, info, addend], (at, kind, value)) in group.as_chunks::<3>().0.iter().zip(expected) {
+            assert_eq!(off, 32 * row as u64 + at);
+            assert_eq!((info as u32, addend), (kind, value));
+            assert_eq!(info >> 32 == 0, kind == 0);
+        }
+        assert_eq!(group[1], group[4]);
+        assert_eq!(group[7] >> 32, group[19] >> 32);
+    }
+
+    // A bad section reference in the last chunk still gets the ordinary
+    // symbol-index diagnostic, even after a long run of valid records.
+    let mut bytes = std::fs::read(&object).unwrap();
+    let at = section_range(&object, ".rela.debug_mix").start + 66_500 * 24 + 12;
+    bytes[at..at + 4].copy_from_slice(&23130u32.to_le_bytes());
+    std::fs::write(&object, bytes).unwrap();
+    let result = link("--threads=4").output().unwrap();
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(error.contains("bad symbol index 23130"), "{error}");
 }

@@ -230,12 +230,33 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                 // A partial link can concentrate millions of debug relocations in
                 // one file. Split tables whose records need no neighboring state.
                 let independent = unallocated && obj.e_machine == EM_X86_64 && !rebuilt && sec_dels.is_none();
+                // Preserve errors from reading the site for relaxation.
+                let simple = independent
+                    && legacy.is_none()
+                    && deletions.is_empty()
+                    && relas.len() >= 64
+                    && obj.section_bytes(shndx).is_ok();
                 let emit = |range: std::ops::Range<usize>, output: &mut Records<'_>| -> Result<()> {
                     let mut frame_offset = bald_layout_emit_relocs::frames::offsets(eh.1, input);
                     let mut relative_fields = bald_eh_frame_policy::ConvertedFields::new(obj, shndx);
                     let mut lui_pairs = None;
                     let mut ppc64_tls = ppc64_tls::Records::default();
-                    for (i, rela) in relas.slice(range.clone()).iter().enumerate() {
+                    let fast = simple.then(|| bald_layout_emit_relocs::debug::SectionReferences {
+                        obj,
+                        placements: placements[fi],
+                        section_sym: &section_sym,
+                        merge,
+                        base: sec_addr + p.offset,
+                    });
+                    let mut records = relas.slice(range.clone()).iter().enumerate();
+                    loop {
+                        let next = match &fast {
+                            Some(fast) => fast.write_until_other(&mut records, output),
+                            None => records.next(),
+                        };
+                        let Some((i, rela)) = next else {
+                            break;
+                        };
                         let relocation_index = range.start + i;
                         if sec_dels.is_some_and(|sd| !sd.emits_record(rela.r_offset)) {
                             continue;

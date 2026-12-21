@@ -112,6 +112,41 @@ from 4,516 to 1,207 ms. Two no-fork pairs showed 8.3% less CPU
 time. Median peak RSS in two further no-fork pairs dropped from
 39.3 to 33.6 GiB, saving 5.65 GiB.
 
+### Retaining runs of debug references (Ryzen 9 7950X3D, 2026-12-21)
+
+In the kernel's large non-allocated relocation tables, most records
+are absolute references to local section symbols. Write consecutive
+`R_X86_64_32` and `R_X86_64_64` references together, remembering the
+last symbol's placement and prepared fragment map. Return the first
+other record to the normal loop with its original index. This also
+preserves diagnostics on invalid references. Use the normal loop
+throughout when sites or target offsets may need remapping.
+
+Compared a prototype against `6167ddc7b8` with `--emit-relocs`, warm
+inputs, fresh ext4 outputs and the cache disabled. Foreground medians
+in ms and geometric mean changes for four order-balanced pairs.
+
+| Link | Automatic | Four workers |
+|---|---:|---:|
+| Kernel, zlib output | 1,038 → 1,022 (-1.9%) | 1,474 → 1,384 (-6.2%) |
+| Kernel, raw output | 876 → 841 (-3.9%) | 1,076 → 996 (-7.4%) |
+| Mold debug | 212 → 203 (-4.5%) | 370 → 351 (-5.3%) |
+| Blender debug | 1,978 → 1,923 (-3.1%) | 3,674 → 3,276 (-10.8%) |
+
+Across ten comparisons, all four fixed-width cases and the automatic
+raw kernel link cleared the 1% Holm screen for foreground time.
+The four-worker raw kernel and Blender links also cleared it through
+teardown. Clang release (+1.3%) and Clang debug with debug sections
+stripped (-2.1%) were inconclusive with automatic workers.
+
+Two separate no-fork pairs with automatic workers showed 6.4 billion
+fewer instructions on both kernel links. CPU time fell by 2.8% with
+zlib and 11.0% with raw output. On Mold, layout fell from 46 to 36 ms
+and CPU time fell by 5.0%. All timed outputs matched byte for byte.
+Kernel checks were structural. Additional x86-64 and x32 comparisons
+covered merged strings, dead sections, mixed record kinds and both
+GNU and LLD driver modes.
+
 ### Linux kernel debug records (2026-12-20)
 
 The x86-64 kernel build runs a partial link before its final links. This
