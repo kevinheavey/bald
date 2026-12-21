@@ -979,7 +979,20 @@ a chain of definitions, a later input label and a table describing
 its own size. The same mechanism works for addresses and sizes of
 later TLS sections and script-only reservations on AArch64 and RV64.
 
-COMMON allocations appear as synthetic `.bss` inputs.
+A script can position tentative storage with `*(COMMON)` separately
+from `*(.bss*)`. Each allocation retains its maximum requested size
+and alignment. For a file pattern, the [owner](../verification/LinkScriptCommon.lean)
+is the first selected declaration with the largest size. The proof traces
+that slot to a selected file and establishes that no larger request exists.
+A later equal-size declaration can raise the alignment. Strong definitions
+supersede tentative storage before this step.
+
+[Unclaimed inputs](../verification/LinkReferenceScriptOrphans.lean)
+join an existing output of the same name after its body assignments.
+The default destination for COMMON is `.bss`. The
+[comparisons](../verification/link_reference_common_rules.py) swap
+equal-sized owners, match archive members and exclude files, check
+GC, section sizes, alignment and body labels, and replay stripped images.
 
 The [layout suite](../verification/link_reference_layout.py) runs scripts
 with Lean, GNU ld and Bald, compares symbol values, and checks retention,

@@ -1,6 +1,7 @@
 import IndexedList
 import DynScriptInsert
 import LinkScriptKeep
+import LinkScriptCommon
 import LinkCfi
 import LinkArrays
 
@@ -580,8 +581,14 @@ def LinkOptions.roots (opt : LinkOptions) (i : Input) (d : Defn) :=
   d.sectionId :: (required ++ opt.hints.map Prod.fst)
 
 def Part.scriptInput (p : Part) : Relr.Dynamic.Merge.Input :=
-  {file := p.block.id / 65536, index := p.block.id % 65536, name := p.name,
+  let index := p.block.id % 65536
+  let name := if index == shnCommon then "COMMON".toList.map Char.toNat else p.name
+  {file := p.block.id / 65536, index, name,
    flags := p.flags, kind := if p.zeroFill then 8 else 1, align := max 1 p.alignment, size := p.size}
+
+def LinkOptions.fileRules (opt : LinkOptions) (i : Input) (cs : List Relr.Dynamic.Script.Command) :=
+  if opt.origins.isEmpty then cs
+  else Relr.Dynamic.Script.withOrigins opt.origins cs (LinkScriptCommon.owners i)
 
 /-- KEEP roots winning sections and the selected targets of references
 from matched, discarded COMDAT groups. It never searches an archive. -/
@@ -589,7 +596,7 @@ def LinkOptions.scriptRoots (opt : LinkOptions) (s : Source) (ps : List Part) : 
   match opt.script.bind Relr.Dynamic.Script.script with
   | none => []
   | some cs =>
-    let keep := Relr.Dynamic.Script.Index.roots (Relr.Dynamic.Script.withOrigins opt.origins cs)
+    let keep := Relr.Dynamic.Script.Index.roots (opt.fileRules s.input cs)
     let matches' := ps.filter fun p => Relr.Dynamic.Script.Index.matchesInput keep p.scriptInput
     (selectBy s Part.block matches').map (fun p => p.block.id) ++
       ScriptKeep.targets s (matches'.map Part.block)

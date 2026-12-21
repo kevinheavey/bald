@@ -123,7 +123,7 @@ def materialize (machine flags : Nat) (opt : LinkOptions) (external : Option Nat
   let j ← observe base
   let xs := j.parts.map Part.scriptInput
   need (!xs.any fun x => (Script.spelling x).startsWith ScriptWords.tag) "reserved script data name"
-  let slots ← fields xs (Script.withOrigins opt.origins cs).indexed
+  let slots ← fields xs (ScriptOrphans.extend (opt.fileRules j.source.input cs) xs).indexed
   if (ScriptWords.words cs).isEmpty && slots.isEmpty then return base
   let full ← measure machine flags external append survey slots
   let final ← append (← encode machine flags full)

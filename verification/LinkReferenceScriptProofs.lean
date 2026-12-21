@@ -205,10 +205,10 @@ list in input order, including repeated matches in different objects. -/
 theorem keep_roots {opt : LinkOptions} {src cs} (source : opt.script = some src)
     (read : Script.script src = some cs) (s : LinkPlan.Source) (ps : List Part) :
     opt.scriptRoots s ps =
-      (ps.filter fun p => LinkPlan.belongs s p.block && Script.kept (Script.withOrigins opt.origins cs) p.scriptInput).map
+      (ps.filter fun p => LinkPlan.belongs s p.block && Script.kept (opt.fileRules s.input cs) p.scriptInput).map
         (fun p => p.block.id) ++
       LinkPlan.ScriptKeep.targets s
-        ((ps.filter fun p => Script.kept (Script.withOrigins opt.origins cs) p.scriptInput).map Part.block) := by
+        ((ps.filter fun p => Script.kept (opt.fileRules s.input cs) p.scriptInput).map Part.block) := by
   rw [LinkOptions.scriptRoots,source,Option.bind_some,read]
   simp only [Script.Index.roots_eq,LinkPlan.selectBy_eq,List.filter_filter,Function.comp_def]
 
@@ -219,7 +219,7 @@ theorem keep_root {reg arc gc opt j ps p src cs}
     (decoded : decodeWith reg arc opt .reference = .ok (j.source.input,ps,j.absolute))
     (m : p ∈ ps) (chosen : LinkPlan.belongs j.source p.block)
     (source : opt.script = some src) (read : Script.script src = some cs)
-    (keep : Script.kept (Script.withOrigins opt.origins cs) p.scriptInput) :
+    (keep : Script.kept (opt.fileRules j.source.input cs) p.scriptInput) :
     p.block.id ∈ j.source.roots ∧ p ∈ j.parts := by
   obtain ⟨roots,active⟩ := (parsed_plan parsed).roots decoded
   have root : p.block.id ∈ j.source.roots := by
@@ -241,7 +241,7 @@ theorem keep_discarded {reg arc gc opt j ps src cs} {p q : Part}
     (parsed : parseWith reg arc gc opt .reference = .ok j)
     (decoded : decodeWith reg arc opt .reference = .ok (j.source.input,ps,j.absolute))
     (source : opt.script = some src) (read : Script.script src = some cs)
-    (m : p ∈ ps) (keep : Script.kept (Script.withOrigins opt.origins cs) p.scriptInput)
+    (m : p ∈ ps) (keep : Script.kept (opt.fileRules j.source.input cs) p.scriptInput)
     (lost : p.block.id ∈ LinkResolve.discarded j.source.input)
     (obj : p.block.object ∈ LinkResolve.select j.source.input)
     {g} (group : g ∈ p.block.object.groups) (inside : p.block.id ∈ g.sections)

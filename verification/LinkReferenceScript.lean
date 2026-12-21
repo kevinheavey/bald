@@ -4,6 +4,7 @@ import LinkReferenceBuckets
 import LinkReferenceScriptForward
 import LinkReferenceScriptArrays
 import LinkReferenceScriptPool
+import LinkReferenceScriptOrphans
 
 /-! Interpret the placement subset of SECTIONS on live contributions.
 A selector operates on the parts themselves. Section names and even
@@ -150,7 +151,8 @@ expressions in placement order. A missing anchor leaves no commands,
 so a live job cannot pass the final empty-pool check. -/
 def placedCommands (j : Job) (cs : List Script.Command) : List Script.Command := Id.run do
   let xs := j.parts.map input
-  let original := Script.withOrigins j.options.origins (ScriptWords.commands cs)
+  let active := ScriptOrphans.extend (j.options.fileRules j.source.input cs) xs
+  let original := ScriptWords.commands active
   let some moved := Script.Insert.order xs original j.options.inserts | return []
   return Script.expand false moved xs
 

@@ -222,6 +222,8 @@ run_cmd do
       ``Operand.writer, ``selected_member, ``relocation,
       ``Sequence.Processes.preserves, ``Sequence.correct, ``Sequence.complete,
       ``ScriptSource.block_exact, ``ScriptSource.startup_first, ``ScriptSource.target_agreement,
+      ``Packing.ScriptOrphans.remaining, ``Packing.ScriptOrphans.common,
+      ``LinkScriptCommon.largest, ``LinkScriptCommon.from_file,
       ``ScriptOrigins.pick_exact, ``Sequence.once, ``Sequence.advance_exact, ``Sequence.advance_success, ``Sequence.occurrence, ``Sequence.lower_exact,
       ``Whole.physical, ``Whole.expand_iff, ``Whole.interval, ``Whole.prepared_slot,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,

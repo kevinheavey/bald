@@ -131,7 +131,8 @@ theorem generated {base append src cs}
     (data : Packing.ScriptWords.words cs ≠ []) :
     ∃ slots fs obj final,
       ScriptData.fields (base.job.parts.map Part.scriptInput)
-        (Relr.Dynamic.Script.withOrigins base.job.options.origins cs).indexed = .ok slots ∧
+        (Packing.ScriptOrphans.extend (base.job.options.fileRules base.job.source.input cs)
+          (base.job.parts.map Part.scriptInput)).indexed = .ok slots ∧
       ScriptData.encode base.arch.machine base.arch.flags fs = .ok obj ∧ append obj = .ok result ∧
       t.observe result = .ok final ∧ ScriptData.contents final t.headers slots = .ok fs ∧
       ∀ f ∈ fs, ScriptData.Represents final f := by

@@ -19,7 +19,7 @@ def named (rs : Rules) (name : String) : Bool :=
 
 /-- Admission precedes ordered archive extraction. Check only the name
 here and apply file guards once physical slots are assigned. -/
-theorem named_iff (opt : LinkOptions) (p : Part) :
+theorem named_iff (opt : LinkOptions) (p : Part) (ordinary : p.block.id % 65536 ≠ shnCommon) :
     named (rules opt) (String.ofList (p.name.map Char.ofNat)) ↔
       ∃ src cs, opt.script = some src ∧ Script.script src = some cs ∧
         ∃ a ∈ Script.selectors (ScriptWords.commands cs), Script.acceptsName (Script.spelling p.scriptInput) a := by
@@ -27,6 +27,6 @@ theorem named_iff (opt : LinkOptions) (p : Part) :
   | none => simp [named,rules,h]
   | some src =>
     cases r : Script.script src <;>
-      simp [named,rules,h,r,Script.spelling,Part.scriptInput]
+      simp [named,rules,h,r,Script.spelling,Part.scriptInput,ordinary]
 
 end LinkReference.Packing.ScriptLayout
