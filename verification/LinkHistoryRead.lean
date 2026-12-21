@@ -53,7 +53,7 @@ def check (a : Scope.Agreement j b libs) (status : Nat) :
       if read : xs.any isRead then
         if eq : xs = ys ∧ m = status ∧ k = status then
           return ⟨xs,call,read,eq.2.1 ▸ l,by rw [r,eq.1,eq.2.2]⟩
-        throw "different scalar read, call, return or status"
+        throw "different scalar read, store, call, return or status"
       throw "expected an executed scalar read"
     throw "expected an executed imported call"
 

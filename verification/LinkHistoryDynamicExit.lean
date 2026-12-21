@@ -91,4 +91,16 @@ theorem fast_read (ok : recorded orig (pre ++ r :: post) = .ok final)
   obtain ⟨c⟩ := fast_publication ok published role fast
   exact ⟨c,c.pub.agree.reading⟩
 
+/-- Each accepted fast publication, including a null hit, executes
+an aliased store. Later writes can overlap it in either layout. -/
+theorem fast_writes (ok : recorded orig (pre ++ r :: post) = .ok final)
+    (published : r.outcome = .published p file) (role : r.role = .writing status)
+    (fast : Fast r) :
+    ∃ (c : FastPublication orig pre r (.writing status) p file) (trace : List Chain.Event),
+      Mutation.Aliased trace ∧ trace.any Chain.Event.called ∧ trace.any Read.isRead ∧
+      Mutation.SameState c.pub.agree.toAgreement trace status ∧
+      ∀ e ∈ trace, Read.Seen c.pub.agree.left e ∧ Read.Seen c.pub.agree.right e := by
+  obtain ⟨c⟩ := fast_publication ok published role fast
+  exact ⟨c,c.pub.agree.written⟩
+
 end LinkHistoryDynamic

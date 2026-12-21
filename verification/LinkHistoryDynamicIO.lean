@@ -21,6 +21,7 @@ def LinkHistoryDynamic.readRole (tag : String) : IO Role :=
       | "exit" => pure (.entry n)
       | "nested" => pure (.nested n)
       | "read" => pure (.reading n)
+      | "write" => pure (.writing n)
       | _ => throw (IO.userError "unknown dynamic role")
 
 def LinkHistoryDynamic.readInvocation (dir : FilePath) (runtime : List Nat) (providers : Bool) :

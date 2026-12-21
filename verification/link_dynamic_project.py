@@ -314,6 +314,13 @@ def main():
         link_read_project.history(reader, args.replay.resolve(strict=True), replay, check_repaired)
         if guard:
             link_guard_dynamic.history(reader, guard, "scalars")
+        import link_mutation_project
+        cells = root / "mutable"
+        cells.mkdir()
+        writer = Project(cells, project.bald, project.observer, project.ref)
+        link_mutation_project.history(writer, args.replay.resolve(strict=True), replay, check_repaired)
+        if guard:
+            link_guard_dynamic.history(writer, guard, "mutable")
         if args.tls_replay:
             import link_tls_project
             tls = root / "tls"
