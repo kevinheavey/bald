@@ -2147,6 +2147,27 @@ were inconclusive. Outputs matched byte for byte, including GNU and
 LLD tests on six ELF targets with rejected functions and references
 to them.
 
+### Earlier exception-table exclusions in ELF ICF (Ryzen 9 7950X3D, 2026-12-21)
+
+LLD folding excludes functions with an LSDA in any CIE augmentation.
+Test that before allocating the targets and resolving the function's
+relocations. Keep the candidate ID so references to an excluded function
+still identify that exact function. Only GNU folding looks up named
+exception tables by function suffix. Keep the bare-table check in both
+modes and compare the remaining call frame information as before.
+
+Against the first-pass change (4100757292), two opposite-order
+`--stats --no-fork` diagnostics with `--icf=all` put ICF at 333 -> 306 ms
+for Zed debug, 152 -> 138 ms for ClickHouse release, 192 -> 183 ms for
+Bevy and 26 -> 23 ms for rustc-driver. Overall CPU time was mixed.
+In four paired cache-off links, whole-link estimates for the first two
+were 2.8% and 4.3% faster, both intervals spanning zero. Blender release
+with the same option measured 3.5% faster (unadjusted paired 95% interval
+0.2–6.6% faster). Bevy and Chrome release x86-64 and AArch64 were within
+1% either way. Treat the whole-link figures as descriptive. Output
+bytes matched, including six-target GNU and LLD comparisons with
+functions referring to rejected candidates.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

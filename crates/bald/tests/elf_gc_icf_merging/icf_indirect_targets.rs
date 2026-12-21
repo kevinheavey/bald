@@ -201,6 +201,29 @@ probes: .quad f,g,h
 }
 
 #[test]
+fn named_exception_tables_affect_gnu_folding_without_an_fde() {
+    skip_unless!(elf_x86_64_host());
+    let mut t = TestDir::new();
+    // Only the GNU personality associates these tables by name alone.
+    // No CIE here advertises an LSDA to exclude either function in LLD.
+    let mut source = String::from(".text\n.globl _start\n_start: ret\n");
+    for (name, value) in [("f", 1), ("g", 2)] {
+        source.push_str(&format!(
+            ".section .text.{name},\"ax\",@progbits\n.globl {name}\n{name}: mov $41, %eax\nret\n\
+             .section .gcc_except_table.{name},\"a\",@progbits\n.long {value}\n"
+        ));
+    }
+    source.push_str(".data\n.globl probes\nprobes: .quad f,g\n.section .note.GNU-stack,\"\",@progbits\n");
+    let object = t.object("named.s", &source);
+    for flavor in ["ld.bfd", "ld.lld"] {
+        let image = t.path(flavor);
+        bald_ld().args(["-flavor", flavor, "--icf=all", "-o"]).arg(&image).arg(&object).checked_output();
+        let bytes = read_at_va(&image, sym_addr(&image, "probes"), 16);
+        assert_eq!(bytes[..8] == bytes[8..], flavor == "ld.lld", "{flavor}");
+    }
+}
+
+#[test]
 fn rejected_unwind_targets_still_distinguish_their_callers() {
     skip_unless!(elf_x86_64_host());
     let mut t = TestDir::new();
