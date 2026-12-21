@@ -86,9 +86,13 @@ def install (j : Job) (writes : List Site) : ResultOf Job := do
   need (writes.all fun s => decide (s ∈ live)) "lost relocation after placement"
   return out
 
+/-- Several control transfers can request the same stub. Coalesce
+only identical writes in such a plan. The writer still checks all
+other overlaps, and input relocations must be disjoint at decoding. -/
 def materialize (j : Job) (rs : List Fixup)
-    (emit : Fixup → ResultOf (List Site)) : ResultOf Job := do
-  install j (← rs.mapM emit).flatten
+    (emit : Fixup → ResultOf (List Site)) (share : Bool := false) : ResultOf Job := do
+  let writes := (← rs.mapM emit).flatten
+  install j (if share then writes.eraseDups else writes)
 
 /-- Keep the selected operands in input coordinates until the producer
 or the audit chooses the placement and instruction widths. -/

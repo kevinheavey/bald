@@ -17,6 +17,7 @@ from link_arch_got import static_got
 from link_arch_pairs import pairs
 from link_arch_relax import alignment, cascade, widths
 from link_arch_riscv import addresses, compiler, control, differences
+from link_arch_veneers import veneers
 from link_arch_tools import (assemble, compare, damage, distant, execute, reference, reject,
                              signed, word, word_at)
 from link_reference_tools import at, require, run, symbol_table_header
@@ -330,6 +331,7 @@ def main():
         args.bald = args.bald.resolve()
     with tempfile.TemporaryDirectory() as directory, chdir(directory):
         aarch64(args)
+        veneers(args)
         immediates(args)
         riscv(args)
         control(args)

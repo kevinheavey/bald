@@ -80,7 +80,10 @@ The [audit](../verification/LinkReferenceArchAudit.lean) only tries
 shortened RISC-V instructions at eligible input sites. It accepts a
 longer encoding even if a shorter one would fit, and allows different
 orders of complete NOPs in ALIGN padding. For distant AArch64 branches
-it recognizes executable x16 literal-load and ADRP/ADD veneers. At an
+it recognizes executable x16 literal-load and ADRP/ADD veneers. It
+also checks a single unconditional B island outside the input
+contributions when the destination is already known. An ordinary
+tail-calling function must remain discoverable as a function. At an
 unresolved weak CALL26 it accepts both BL to the next instruction and
 a NOP. The latter preserves LR. This is an ABI fallthrough check, with
 no claim that the two forms produce identical register state.
@@ -150,13 +153,23 @@ It makes no assumption about the CPU executing them.
 
 An out-of-range BL or B gets an eight-byte-aligned veneer at the end of
 its caller's contribution. The veneer loads the absolute target into x16
-and branches through it, preserving LR. Placement repeats when growth
-puts another branch out of range. A caller unable to reach its own
-veneer fails. Unresolved weak jumps and same-section veneers to
+and branches through it, preserving LR. Calls and jumps with the same
+symbol and addend in one contribution share a body. Placement repeats
+when growth puts another branch out of range. Each pass removes all
+newly extended branches from the worklist. The
+[placement proofs](../verification/LinkReferenceAArch64Veneers.lean)
+show that reusing a body leaves the job unchanged, and that every
+branch still distant at the final placement has a veneer. A caller
+unable to reach its own veneer fails. Unresolved weak jumps and same-section veneers to
 non-function symbols are unsupported. Short conditional branches
 must reach their targets without a veneer. The forward and backward tests
 request 256 MiB alignment on a code contribution to force veneers
-without creating large files.
+without creating large files. The
+[scripted tests](../verification/link_arch_veneers.py) also cover
+branches moving into and out of direct range after other callers grow.
+The checker replays the script with the original contribution sizes
+or with the caller's contiguous literal veneers included. It checks
+the path in the file even if a direct branch would also fit.
 
 ## RISC-V
 

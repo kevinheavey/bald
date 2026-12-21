@@ -76,8 +76,8 @@ def allPairs (_ : Fixup) := true
 def attempt (initial : Job) (rs : List Fixup) : ResultOf Job := do
   let (j,rows) ← direct initial rs allPairs
   checkBranches j rows
-  let (placed,vs) ← settle rows j [] (rows.length+1)
-  let out ← materialize placed rows (encodeAt placed rows (layout placed) vs allPairs)
+  let (placed,vs) ← settle rows j []
+  let out ← materialize placed rows (encodeAt placed rows (layout placed) vs allPairs) (!vs.isEmpty)
   need (decide (Supported out)) "unsupported relaxed placement"
   return out
 

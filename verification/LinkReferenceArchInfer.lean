@@ -23,8 +23,14 @@ def View.pc (v : View) (r : Fixup) : Option Nat := do
 
 /-- Recognize an IP0 absolute or PC-relative branch island. Permission
 and target checks are separate from this address hint. -/
-def View.veneer (v : View) (pc : Nat) : Option (Nat × Nat) := do
+def View.veneer (v : View) (pc : Nat) (short : Bool := false) : Option (Nat × Nat) := do
   let a ← v.read pc 4
+  -- A one-instruction B island is indistinguishable from a function
+  -- that tail-calls another. Only try it during final validation.
+  if short && a / 2^26 == 5 then
+    let addr := ↑pc + AArch64.branchDelta a
+    guard (decide (0 ≤ addr ∧ addr < 2^64))
+    return (addr.toNat,4)
   let b ← v.read (pc+4) 4
   if a == 0x58000050 && b == 0xd61f0200 then return (← v.read (pc+8) 8,16)
   guard (a &&& 0x9f00001f == 0x90000010 && b &&& 0xffc003ff == 0x91000210)
