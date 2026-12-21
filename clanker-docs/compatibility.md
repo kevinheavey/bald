@@ -306,6 +306,20 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   entry `foo` names `foo@@V`; and `.symver foo_base, foo@` is the hidden base
   version (versym 1h), placed where glibc finds it before `foo@@V` for
   unversioned references.
+- An explicit reference to `foo@V` that names a library's default version
+  `foo@@V`, while another input also defines `foo`, does not follow GNU
+  ld 2.44. GNU ld's handling depends on the order and set of the other
+  references. It may resolve the reference as plain `foo` and bind it to
+  that other definition (checked with `.symver x, foo@V` in a PIE linked
+  against four versioned libraries). It may instead report "undefined
+  reference to `foo@V'", as it does when another object also references
+  or defines plain `foo`. Or it may write a program that crashes at
+  startup (an executable that also defines `foo`). Bald takes the
+  executable's own `foo` when there is one. Otherwise it usually binds the
+  library's `foo@V`, and only sometimes folds into an earlier library's
+  `foo`. The
+  rest of version binding agrees with GNU ld and LLD across 600 random
+  programs that link against old libraries and run against new ones.
 - In GNU mode a non-default `foo@V` folds its plain definition at the
   same section offset only when the bindings agree on weak versus strong.
   The i386 glibc 2.43 build needs both weak `open64@@GLIBC_2.1` and strong
