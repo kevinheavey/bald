@@ -60,6 +60,5 @@ structure hashbrown_1.map.HashMap (K : Type) (V : Type) (S : Type) (A : Type) wh
 structure bald_layout_insert_contract.bounds.Bounds where token : Nat
 structure bald_layout_placement.Deletions where token : Nat
 structure bald_resolve_types.DynamicSource where token : Nat
-structure bald_resolve_types.UniqueState where token : Nat
 
 end Globals

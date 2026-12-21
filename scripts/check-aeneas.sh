@@ -537,6 +537,10 @@ local_assignment() {
 # and name. The proof excludes entry into the general fallback.
 global_assignment() {
     frontend --start-from 'crate::_::resolve_fast' --opaque 'crate::_::resolve_general' \
+        --start-from bald_resolve_types::Global::undefined \
+        --include 'bald_resolve_types::_::undefined' --include bald_resolve_types::RANK_UNDEF \
+        --include bald_resolve_types::UniqueState --include 'bald_resolve_types::_::NONE' \
+        --include bald_resolve_types::LostCopy --include bald_elf_types::STT_NOTYPE \
         --include crate::GlobalResolveContext --include crate::FastGlobalOut --include crate::GlobalOut \
         --include bald_resolve_types::Global --include bald_resolve_types::Definition \
         --include 'bald_resolve_types::_::visibility' --include 'bald_resolve_types::_::defined_info' \
@@ -632,6 +636,7 @@ target_check() (
         LinkBatchPublish LinkBatchPublication LinkBatchPublished
         LinkReadyBit LinkReadyWord LinkReadyState
         LinkReadyRegion LinkReadyWalk LinkReadyFinish
+        LinkGlobalUndefined
         LinkBatchProofs)
     # Keep the staged proof sources and the checked module list in sync.
     # The translated crates and their adapters are already in place.

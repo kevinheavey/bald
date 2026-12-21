@@ -1962,6 +1962,15 @@ placements from the entry and relocation graph alone.
    the link. Its [external model](../verification/aeneas/GlobalFast/FunsExternal.lean)
    checks the length and assumes the unsafe borrow is valid.
 
+   The [translated constructor](../verification/aeneas/LinkGlobalUndefined.lean)
+   starts a global with a weak undefined definition, undefined rank,
+   no strong reference and cleared flags. Splitting a name into its
+   pointer and 32-bit length preserves the original slice on readback,
+   including empty and non-UTF-8 names. A length that cannot fit in
+   32 bits fails the pointer adapter's conversion. The [native test](../crates/bald-resolve-types/tests/undefined_name.rs)
+   checks the initial state and that moving the globals preserves
+   the borrowed slices.
+
    [Coalesced COMMON definitions](../verification/aeneas/LinkStorageAddress.lean)
    use the translated block-relative address calculation in both modes.
    Every retained COMMON winner has a packed output row on the reference
