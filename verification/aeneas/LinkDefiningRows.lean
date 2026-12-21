@@ -40,7 +40,7 @@ structure Loaded (seed : ObjectFile) (r : Request) (j : Job) (fs : Slice ObjectF
     (r.regular ++ ms)[file]? = some b → readInfoAs 8 1 b = .ok f →
     fs.val[i]? = some (projectFile seed b f)
 
-private theorem map_slots {α β : Type} {xs : List α} {g : α → Result β}
+theorem map_slots {α β : Type} {xs : List α} {g : α → Result β}
     (valid : ∀ x ∈ xs, ∃ y, g x = ok y) :
     ∃ ys : List β, xs.mapM g = ok ys ∧ ys.length = xs.length ∧
       ∀ (i : Nat) x y, xs[i]? = some x → g x = ok y → ys[i]? = some y := by

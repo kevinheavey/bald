@@ -31,6 +31,7 @@ import LinkReadyTable
 import LinkDefiningWinner
 import LinkDefiningReplay
 import LinkDefiningSize
+import LinkDefiningImage
 import LinkStorageBlock
 import Lean
 
@@ -111,6 +112,10 @@ run_cmd do
       ``LinkReference.Defining.nonempty_slot, ``LinkReference.Defining.physical_symbol,
       ``LinkReference.Defining.Selected.view, ``LinkReference.Defining.chosen,
       ``LinkReference.Defining.View.size, ``LinkReference.Defining.Chosen.size,
+      ``LinkReference.Defining.map_slots, ``LinkReference.Defining.fits_host, ``LinkReference.Defining.resolved,
+      ``LinkReference.Defining.vector_fits, ``LinkReference.Defining.indexed, ``LinkReference.Defining.active_file,
+      ``LinkReference.Defining.Loaded.useSlot, ``LinkReference.Defining.Resolved.use, ``LinkReference.Defining.reader,
+      ``TargetImage.sizes, ``physical_sizes, ``lld_sizes, ``link_sizes,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

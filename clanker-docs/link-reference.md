@@ -2456,6 +2456,18 @@ enter the reconstruction proof.
    returns zero for a missing name or assignment. This assumes no
    deletions, defsym aliases or discarded dynamic sizes.
 
+   [One shared resolution](../verification/aeneas/LinkDefiningReader.lean)
+   uses the compact file table, the [published ID vectors](../verification/aeneas/LinkDefiningIds.lean)
+   and the [resolved name array](../verification/aeneas/LinkDefiningGlobals.lean).
+   For every active nonlocal input row it recovers the absolute symbol
+   number, subtracts the first-global boundary in that same object
+   and finds the selected definition by ID. For a name used at a live
+   site, Rust's SIZE lookup gives the winning size for **every** such
+   row, even in another object. The [fresh-link result](../verification/aeneas/LinkDefiningImage.lean)
+   ties this reader to the same IDs and borrowed names as both writer
+   views, for GNU and for LLD without GNU unique definitions. It
+   still leaves the writer views' normalized tables in place.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)

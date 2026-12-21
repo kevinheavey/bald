@@ -8,12 +8,12 @@ namespace LinkReference.Batch
 set_option maxHeartbeats 3900000
 set_option maxRecDepth 8192
 
-def TargetImage (d : NameData) (n : Std.Usize) (ns : Keys.Widths)
+def TargetTables (d : NameData) (n : Std.Usize) (ns : Keys.Widths)
     (flags : InputRow → Std.U32) (choose : SelectorFn) (r : Request) (j : Job)
-    (l : Layout) (out : ByteArray) :=
+    (l : Layout) (out : ByteArray) (total : Std.U32) (ps : List NamePart) :=
   let ws := workers d n ns r j
   let ss := ws.map Keys.Work.shard
-  ∃ fs, ∃ counts : Slice Keys.ShardCounts, ∃ total bs, ∃ t : Keys.Table, ∃ ps,
+  ∃ fs, ∃ counts : Slice Keys.ShardCounts, ∃ bs, ∃ t : Keys.Table,
     packedRanges (Keys.joinedBytes n (occurrenceLabels d n r j)) fs ns = ok counts.val ∧
     KeyPrefix.global_bases counts emptyBases = ok (some total,bs) ∧
     Keys.join counts.val bs.val = ok (t.bases.val,t.words.val) ∧
@@ -27,6 +27,11 @@ def TargetImage (d : NameData) (n : Std.Usize) (ns : Keys.Widths)
       Supplies ps ss (d.route n) choose r j l addr) ∧
     WritesFrom ws (labelsFor (d.route n) r) choose r j l out total bs t
 
+def TargetImage (d : NameData) (n : Std.Usize) (ns : Keys.Widths)
+    (flags : InputRow → Std.U32) (choose : SelectorFn) (r : Request) (j : Job)
+    (l : Layout) (out : ByteArray) :=
+  ∃ total ps, TargetTables d n ns flags choose r j l out total ps
+
 variable {d : NameData} {n : Std.Usize} {ns : Keys.Widths} {r : Request} {j : Job}
     {choose : SelectorFn} {l : Layout} {out : ByteArray} {flags : InputRow → Std.U32}
 
@@ -37,7 +42,7 @@ theorem GatheredImage.targets (img : GatheredImage d n ns choose r j l out)
   obtain ⟨fs,counts,total,bs,t,run,bases,table,pub,init,count,writes⟩ :=
     img.initialized ready host data checked fits
   obtain ⟨ps,parts⟩ := init.parts pub.directory
-  refine ⟨fs,counts,total,bs,t,ps,run,bases,table,pub,parts,(parts.read pub.directory).1,
+  refine ⟨total,ps,fs,counts,bs,t,run,bases,table,pub,parts,(parts.read pub.directory).1,
     parts.exact_names pub.directory,count,?_,writes⟩
   intro addr
   obtain ⟨eval,size⟩ := parts.targets pub.directory choose l addr
