@@ -55,6 +55,7 @@ structure Layout where
   tbssSize : Nat
   bssSize : Nat
   entry : Nat
+  osabi : Nat
 
 /-- The TLS zero tail consumes no file bytes. The next writable
 contribution can start at the same position as .tbss. -/
@@ -128,7 +129,7 @@ def layout (chunks : List Chunk) (tbssSize bssSize : Nat := 0)
     segment 0x6474e550 4 s.pos s.chunk.size 4
   let protection := if relro then [segment 0x6474e552 4 rwStart protectedSize 1] else []
   ⟨alloc ++ [str],startup ++ loads ++ dyn ++ tlsProgram rw tbssSize ++ eh ++ protection ++
-    [segment 0x6474e551 6 0 0 16],alignTo str.stop 8,tbssSize,bssSize,0⟩
+    [segment 0x6474e551 6 0 0 16],alignTo str.stop 8,tbssSize,bssSize,0,0⟩
 
 def Layout.size (l : Layout) := l.shoff + 64*(l.spots.length+1)
 
@@ -141,7 +142,7 @@ def Layout.cells (l : Layout) : List Cell :=
     sectionCells (l.shoff+64*(i+1)) (offset (names.getD i []) names)
       c.kind c.flags (if c.flags == 0 then 0 else s.pos) s.pos size
       (index l.spots c.link) c.info c.align c.stride
-  elfHeader l.entry l.phdrs.length l.shoff (l.spots.length+1) 3 ++ ph ++
+  elfHeader l.osabi l.entry l.phdrs.length l.shoff (l.spots.length+1) 3 ++ ph ++
     l.spots.flatMap Spot.cells ++ sh
 
 def Layout.build (l : Layout) := Cell.pack l.size l.cells

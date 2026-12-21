@@ -38,7 +38,7 @@ theorem materialized {machine flags opt external} {base result : α}
     {src cs} (script : opt.script = some src) (parsed : Script.script src = some cs)
     (active : ScriptWords.words cs ≠ [] ∨ result ≠ base) :
     ∃ initial slots fs obj final, observe base = .ok initial ∧
-      fields (initial.parts.map Part.scriptInput) cs.indexed = .ok slots ∧
+      fields (initial.parts.map Part.scriptInput) (Script.withOrigins opt.origins cs).indexed = .ok slots ∧
       encode machine flags fs = .ok obj ∧ append obj = .ok result ∧ observe result = .ok final ∧
       contents final external slots = .ok fs ∧ ∀ f ∈ fs, Represents final f := by
   have skip (no : (ScriptWords.words cs).isEmpty) (eq : Except.ok (ε := String) base = .ok result) :

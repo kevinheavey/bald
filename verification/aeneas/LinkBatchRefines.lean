@@ -19,6 +19,11 @@ whose usize is narrower than the addresses in the input. -/
 def InCore (r : Request) :=
   ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, b.size + 8 ≤ Std.Usize.max
 
+theorem InCore.inMemory {r : Request} (host : InCore r) : InMemory r := by
+  intro ms archive b member
+  have := host ms archive b member
+  omega
+
 def Agrees (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : ByteArray) :=
   ∃ ms, r.members = .ok ms ∧
     ∀ p ∈ j.parts, (p.zeroFill ∧ ZeroStorage l out p) ∨
@@ -90,12 +95,9 @@ theorem resolvesUsing (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
     {keep : Selection.Eliminate}
     (masked : InMemory r → keep (select j.source.input) = ok (unmasked j.source.input)) :
     correct (withMasks mode r keep) j l := by
-  have fits : InMemory r := by
-    intro ms archive b member
-    have := host ms archive b member
-    omega
   intro a live
-  exact resolvesWith ready file small (masked fits) (GlobalValue.assigned mode ready file fits) live
+  exact resolvesWith ready file small (masked host.inMemory)
+    (GlobalValue.assigned mode ready file host.inMemory) live
 
 def resolve (mode : GlobalValue.Mode) (r : Request) : SelectorFn :=
   withMasks mode r (Comdat.surviving r)

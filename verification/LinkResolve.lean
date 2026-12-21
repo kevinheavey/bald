@@ -12,13 +12,16 @@ structure Defn where
   key : Nat
   sectionId : Nat
   value : Nat
-  weak : Bool
+  /-- Preserve the ELF binding for publication. Only STB_WEAK loses to a strong row. -/
+  binding : Nat
   size : Nat
   kind : Nat
   /-- Raw COMMON declarations carry a name and use value for alignment.
   After allocation the winner is an ordinary object at offset zero. -/
   common : Option (List Nat)
   deriving Repr, DecidableEq
+
+def Defn.weak (d : Defn) : Bool := d.binding == 2
 
 structure Ref where
   key : Nat
@@ -151,7 +154,7 @@ structure Common where
   deriving Repr, DecidableEq
 
 def Common.defn (c : Common) : Defn :=
-  ⟨c.key, c.key * 65536 + 0xfff2, 0, false, c.size, 1, none⟩
+  ⟨c.key, c.key * 65536 + 0xfff2, 0, 1, c.size, 1, none⟩
 
 def ordinaryDefs (ds : List Defn) := ds.filter fun d => d.common.isNone
 

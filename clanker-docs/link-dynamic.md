@@ -31,7 +31,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs LinkReferenceDynamicPathProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
-    LinkReferenceDynamicChainProofs LinkReferenceDynamicCopyProofs LinkReferenceDynamicHostProofs \
+    LinkReferenceDynamicChainProofs LinkReferenceDynamicCopyProofs LinkReferenceDynamicHostProofs LinkReferenceDynamicResolverProofs \
     LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs LinkReferenceDynamicComparePointersProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs LinkReferenceDynamicProtectionProofs LinkReferenceDynamicHashProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
@@ -219,6 +219,53 @@ checks two copies, a self-pointer, writes visible inside the provider,
 existing BSS, repair, eager and lazy calls, and damaged files. This path
 covers application data in supplied DSOs and excludes dynamic TLS,
 Rust startup and exception tables in the executable.
+
+### GNU indirect functions
+
+A public `STT_GNU_IFUNC` definition names executable resolver code.
+For example, the following shared object makes `dlsym` return the
+implementation chosen by `choose`.
+
+```sh
+cat > dispatch.c <<'C'
+static int impl(void) { return 42; }
+static int (*choose(void))(void) { return impl; }
+int answer(void) __attribute__((ifunc("choose")));
+C
+gcc -O2 -fPIC -c dispatch.c -o dispatch.o
+"$ref" -o dispatch.so -shared -soname dispatch.so dispatch.o
+readelf --dyn-syms -W dispatch.so
+python3 -c 'import ctypes; print(ctypes.CDLL("./dispatch.so").answer())'
+python3 verification/link_dynamic_ifunc.py "$ref" --bald target/debug/bald-elf
+```
+
+The [dependency reader](../verification/LinkReferenceDynamicProvider.lean)
+accepts a function request for an IFUNC and preserves the provider's
+type for lookup. The selected definition determines whether the loader
+uses a direct address or invokes a resolver. This permits preemption by
+an ordinary function. The writer uses named JUMP_SLOT, GLOB_DAT and
+absolute relocations for preemptible calls, address loads and pointers.
+
+A local, hidden or symbolically bound resolver and a definition in the
+executable take the [local path](../verification/LinkReferenceDynamicIndirect.lean).
+Calls reach a tail jump through a shared GOT word. A RIP-relative LEA
+of the function becomes a load from that word. Data pointers have
+their own slots. The ordinary data words precede the rows that can
+invoke a local resolver, so the resolver can read a global through
+the GOT. Each local slot gets an explicit symbol-free IRELATIVE after
+the other non-PLT dynamic relocations, even when packing RELR.
+
+The [structural proof](../verification/LinkReferenceDynamicResolverStability.lean)
+preserves a checked group's order and write safety for any resolver
+return function. The [binding proofs](../verification/LinkReferenceDynamicResolverProofs.lean)
+connect the physical rows, instruction displacements and slot contents
+to immediate results or the first lazy binding event. The model takes
+resolver returns as inputs. It does not prove the behavior or safety of
+arbitrary resolver machine code. The [replay](../verification/link_dynamic_ifunc.py)
+runs real resolvers with glibc, including versioned definitions, preloads,
+eager and lazy binding, COPY, RELR and repairs. This path handles ordinary
+shared libraries and freestanding or C executables with supplied dependencies.
+Use `-o` or `--check` for these images.
 
 ### Other runtime checks
 

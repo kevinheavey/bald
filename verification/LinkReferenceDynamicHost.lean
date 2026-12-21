@@ -36,8 +36,7 @@ instance (j k i r) : Decidable (Kind j k i r) := by
   unfold Kind
   infer_instance
 
-def image (o : Dso) : Mixed.Image :=
-  ⟨o.src,o.dir,o.raw,o.vers,o.directoryRead,o.symbolsRead,o.versionsRead,o.hashes⟩
+abbrev image := Provider.image
 
 def scope (hosts : List Mixed.Image) (os : List Dso) :=
   (Runtime.entries hosts).map Runtime.Entry.sym ++ scopeOf os

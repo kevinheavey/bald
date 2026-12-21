@@ -7,7 +7,7 @@ when an object or archive contains SHF_TLS or STT_TLS. Use `--runtime`
 to request that builder explicitly. It uses the same archive ordering,
 symbol resolution, section GC and byte writer as the ordinary reference
 link. Use `--check` with the same inputs to validate its directory and
-live fields. For unscripted links use `--audit` or `--audit-stripped`
+live fields. Use `--audit` or `--audit-stripped`
 to check independently linked executables, including their
 [frame indexes](link-unwind.md#auditing-static-runtime-images).
 
@@ -81,7 +81,11 @@ The named audit rebases STT_TLS offsets and checks symbol sizes,
 binding, visibility and the section's storage type and bounds. The
 stripped audit starts at the entry point, follows TP-relative fields
 and can follow a relocated pointer inside an initializer back to
-ordinary data. Every placement still has to satisfy the byte checks.
+ordinary data. With `-T`, both modes also replay the script. This can
+locate storage retained only by `KEEP` after stripping. The tests use
+a shared writable load, a separate 8 KiB-aligned template load, generated
+words and a sparse zero-only template. Every placement still has to
+satisfy the byte checks.
 As for ordinary code, unreachable anonymous storage can prevent recovery.
 
 Given a selected site and its TLS winner, the [proofs](../verification/LinkReferenceTlsAuditProofs.lean)
@@ -415,6 +419,35 @@ positive and negative addends and a 64-byte-aligned zero tail. A separate
 example checks two caller PCs with backtrace. The replay damages the
 startup code, both offset widths, template, headers and dynamic tables
 and checks rejection.
+
+## Rust threads and TLS destruction
+
+The [Rust ABI reader](../verification/LinkReferenceDynamicRustStd.lean)
+derives object imports from the same shared libstd used for functions.
+An unversioned global STT_OBJECT needs a Rust name and a nonempty
+extent inside a LOAD. This supports the shared minimum stack size
+cached by generated thread-creation code. The PIE takes its address
+from a GLOB_DAT slot shared by the caller's RIP-relative loads.
+
+[`RustStd.object` and `Libc.rustData`](../verification/LinkReferenceDynamicRustStdProofs.lean)
+connect the object to its decoded library row, the undefined data
+symbol in the PIE and the word installed at the GOT entry after any
+sequence of lazy calls. Runtime interposition still depends on the
+loader's resolution scope.
+
+[The replay](../verification/link_libc_rust_thread.py) builds
+[a Rust main](../verification/link_libc_rust_thread.rs) with the pinned
+toolchain. It uses `thread::spawn` and `thread::scope`, with one ordinary
+return and one unwinding worker in each pair. After both joins the
+parent checks the typed panic payload and the count and final values
+of the worker TLS destructors. It also checks its own fresh initializer.
+GNU ld and Bald execute the same object under lazy and eager binding.
+Mutations cover the load, the slot relocation, the dynamic type,
+the initializer and invalid libstd object extents.
+
+```sh
+python3 verification/link_libc_rust_thread.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+```
 
 ## C++ TLS initialization and destruction
 

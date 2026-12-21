@@ -60,8 +60,8 @@ private theorem step_pending (p : Inputs) (g : Global) (x y : Nat) (c : Bool) (d
       ok (c,if d.weak then storage g x y else
         { g with «def» := .Section (p.symbol d), rank := 3#u8, unique := 0#u8 }) := by
   cases h : d.weak <;>
-    simp [Extracted.step,h,bald_resolve_binding.select,storage,RANK_UNDEF,RANK_WEAK,
-      RANK_COMMON,RANK_STRONG,bald_elf_types.STB_WEAK,bald_elf_types.STB_GNU_UNIQUE,
+    simp [Extracted.step_normalized,Extracted.stepWith,h,bald_resolve_binding.select,storage,RANK_UNDEF,RANK_WEAK,
+      RANK_COMMON,RANK_STRONG,bald_elf_types.STB_WEAK,
       UniqueState.NONE,UniqueState.SELECTED,UniqueState.Insts.CoreCmpPartialEqUniqueState.eq,
       UniqueState.is_lost,Displaced.previous,BuiltinFnOnce]
   simp [UScalar.ofNatCore]

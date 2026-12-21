@@ -9,9 +9,9 @@ def segments (b : ByteArray) := (loads b).map Program.segment
 
 variable {j : LinkObjects.Job} {b : ByteArray} {l : Layout}
 
-private theorem related {xs : List Program} {x y : Program}
-    (order : xs.Pairwise NextLoad) (left : x ∈ xs) (right : y ∈ xs) :
-    x = y ∨ NextLoad x y ∨ NextLoad y x := by
+private theorem related {b : ByteArray} {xs : List Program} {x y : Program}
+    (order : xs.Pairwise (Follows b)) (left : x ∈ xs) (right : y ∈ xs) :
+    x = y ∨ Follows b x y ∨ Follows b y x := by
   obtain ⟨i,hi,rfl⟩ := List.getElem_of_mem left
   obtain ⟨k,hk,rfl⟩ := List.getElem_of_mem right
   have before := List.pairwise_iff_getElem.mp order
@@ -20,6 +20,24 @@ private theorem related {xs : List Program} {x y : Program}
   rcases Nat.eq_or_lt_of_le a with rfl | lt
   · exact .inl rfl
   exact .inr (.inr (before k i hk hi lt))
+
+/-- In the shared-page case page-rounding the second mapping recovers
+exactly the first mapping's virtual and file page. -/
+theorem Follows.shared_page {h k : Program} (ok : Follows b h k)
+    (valid : Static b.size h) (left : h.segment.kind = 1) (right : k.segment.kind = 1)
+    (share : k.segment.vaddr < up (h.segment.vaddr+h.segment.memsz)) :
+    HeaderPage b h k ∧
+      k.segment.vaddr - k.segment.vaddr % page = h.segment.vaddr ∧
+      k.segment.offset - k.segment.offset % page = h.segment.offset := by
+  rcases ok with before | prefixOnly
+  · exact False.elim (Nat.not_lt_of_ge (before left right).1 share)
+  refine ⟨prefixOnly,?_⟩
+  obtain ⟨_,_,_,_,_,zero,_,small,_,offset,addr,_⟩ := prefixOnly
+  obtain ⟨_,_,_,congruent,_⟩ := valid.2.2.2 left
+  rw [zero,Nat.zero_mod] at congruent
+  have hmod := Nat.mod_eq_of_lt (offset ▸ small : k.segment.offset < page)
+  rw [addr,Nat.add_mod,← congruent,hmod,Nat.zero_add,hmod,zero]
+  omega
 
 theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments b) b.size := by
   obtain ⟨⟨_,_,_,_,_,_,_,_,_,_,_,sz⟩,_,static,order,_⟩ := ok
@@ -41,10 +59,10 @@ theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments
       · right
         rcases related order mem mk with rfl | ab | ba
         · exact .inl rfl
-        · obtain ⟨a,f⟩ := ab file load
-          exact .inr ⟨.inl (Nat.le_trans (up_spec _).1 a),f⟩
-        · obtain ⟨a,f⟩ := ba load file
-          exact .inr ⟨.inr (Nat.le_trans (up_spec _).1 a),f.symm⟩
+        · obtain ⟨a,f⟩ := ab.disjoint file load
+          exact .inr ⟨.inl a,f⟩
+        · obtain ⟨a,f⟩ := ba.disjoint load file
+          exact .inr ⟨.inr a,f.symm⟩
       exact .inl load
   · simp [file]
 

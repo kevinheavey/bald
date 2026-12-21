@@ -31,14 +31,19 @@ def reader (arch : Backend) (opt : LinkOptions) : Ar.Reader :=
   let rs := Packing.ScriptLayout.rules opt
   fun idx b _ => Prod.fst <$> readObject arch rs idx b
 
-def advance (arch : Backend) (opt : LinkOptions) (reg : List ByteArray)
-    (archives : List Archive) : ResultOf (List ByteArray) := do
+def search (arch : Backend) (opt : LinkOptions) (reg : List ByteArray)
+    (archives : List Archive) (pick : Sequence.Pick α) : ResultOf α := do
   let files ← archiveGroup reg.length archives .reference (reader arch opt)
   let units ← (reg ++ files).indexed.mapM fun (idx,b) => reader arch opt idx b .reference
   let (i,_,_) ← assemble reg.length opt .reference units
   let input := Got.supply i
-  let added ← ((select input).drop input.regular.length).mapM (Sequence.member reg.length files)
-  return reg ++ added
+  pick files ((select input).drop input.regular.length)
+
+def advance (arch : Backend) (opt : LinkOptions) (reg : List ByteArray)
+    (archives : List Archive) : ResultOf (List ByteArray) :=
+  search arch opt reg archives fun files picked => do
+    let added ← picked.mapM (Sequence.member reg.length files)
+    return reg ++ added
 
 /-- Close even the last group before relocation, so the relaxation pass
 can renumber symbols in every selected object in extraction order. -/

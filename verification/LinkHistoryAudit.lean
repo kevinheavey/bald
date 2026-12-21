@@ -41,7 +41,7 @@ def auditHistory (emitDir : Option System.FilePath := none)
         throw (IO.userError "unknown route")
       pure (Seen.published b)
     IO.ofExcept (follows last seen)
-    let attempt ← match Record.decode ⟨invocation,seen,cold⟩ with
+    let attempt ← match CommandRecord.decode ⟨invocation,seen,cold⟩ with
       | .ok a => pure a
       | .error e => throw (IO.userError s!"{dir}: {e}")
     -- Try the direct certificate first. The manifest contains no indication

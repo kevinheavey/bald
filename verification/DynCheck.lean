@@ -145,6 +145,7 @@ import LinkReferenceDynamicCompareGotProofs
 import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicChainProofs
 import LinkReferenceDynamicCopyProofs
+import LinkReferenceDynamicResolverProofs
 import LinkReferenceDynamicHostProofs
 import LinkReferenceDynamicCompareScopeProofs
 import LinkReferenceDynamicComparePointersProofs
@@ -166,6 +167,7 @@ import LinkReferenceDynamicTlsStartupProofs
 import LinkReferenceDynamicTlsRuntimeProofs
 import LinkReferenceDynamicLibcScope
 import LinkReferenceDynamicLibcAbiProofs
+import LinkReferenceDynamicRustStdProofs
 import LinkReferenceDynamicHandleProofs
 import LinkReferenceDynamicDtv
 import LinkReferenceDynamicTlsLocalRuntime
@@ -219,6 +221,12 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.Chain.loadedView,
     ``LinkReference.Dynamic.Host.linked, ``LinkReference.Dynamic.Host.obligation,
     ``LinkReference.Dynamic.Host.binding, ``LinkReference.Dynamic.Host.valid,
+    ``LinkReference.Dynamic.Extended.forAnswers, ``LinkReference.Dynamic.Resolver.linked,
+    ``LinkReference.Dynamic.Resolver.ordered,
+    ``LinkReference.Dynamic.Resolver.definition, ``LinkReference.Dynamic.Resolver.physical,
+    ``LinkReference.Dynamic.Resolver.irelative, ``LinkReference.Dynamic.Resolver.slot,
+    ``LinkReference.Dynamic.Resolver.named, ``LinkReference.Dynamic.Resolver.indirectResult,
+    ``LinkReference.Dynamic.Resolver.address, ``LinkReference.Dynamic.Resolver.branch,
     ``LinkReference.Dynamic.Copies.linked, ``LinkReference.Dynamic.Copies.direct,
     ``LinkReference.Dynamic.Copies.binding, ``LinkReference.Dynamic.Copies.loaded,
     ``LinkReference.Dynamic.Copies.pointer, ``LinkReference.Dynamic.Copies.pc32,
@@ -253,6 +261,7 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.applicationGot, ``LinkReference.Dynamic.Libc.applicationAddress,
     ``LinkReference.Dynamic.Batch.Handle.reserved, ``LinkReference.Dynamic.Libc.handleSelf,
     ``LinkReference.Dynamic.Libc.handleArgument, ``LinkReference.Dynamic.Libc.handleGot,
+    ``LinkReference.Dynamic.RustStd.object, ``LinkReference.Dynamic.Libc.rustData,
     ``LinkReference.Dynamic.Libc.routine, ``LinkReference.Dynamic.Libc.routinePointer,
     ``LinkReference.Dynamic.Libc.routineCall, ``LinkReference.Dynamic.Libc.routineAgreement,
     ``LinkReference.Dynamic.Libc.applicationCall, ``LinkReference.Dynamic.Libc.libraryCallInScope,

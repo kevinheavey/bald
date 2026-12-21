@@ -79,7 +79,7 @@ def place (j : Job) (files : List ByteArray) : ResultOf Image := do
   let ph : List Program := [⟨⟨1,0,origin,body,body⟩,4,page⟩] ++
     h.toList.flatMap Tls.programs ++ normal.map (fun s => ⟨s.load,s.perm,page⟩) ++
     extra.programs ++ [⟨⟨0x6474e551,0,0,0,0⟩,6,16⟩]
-  let hdr := elfHeader (target l j.start) ph.length t.shoff count
+  let hdr := elfHeader t.osabi (target l j.start) ph.length t.shoff count
   let cells := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
   let dir : Directory := ⟨body,limit,t.shoff,count,hdr ++ cells,extra.cells ++ t.cells⟩
   need (endPos + extra.size < 2^47 && 56*ph.length ≤ 65536 && count < 0xff00 &&

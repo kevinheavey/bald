@@ -27,7 +27,7 @@ theorem advance_exact {arch opt reg libs out} :
       (select_exact _ _).mp e,Sequence.copies_exact.mp ?_,rfl⟩
     simpa [e] using bytes
   · rintro ⟨files,units,i,parts,abs,picked,added,read,parsed,assembled,trace,bytes,rfl⟩
-    simp [advance,read,parsed,assembled,(select_exact _ _).mpr trace,
+    simp [advance,search,read,parsed,assembled,(select_exact _ _).mpr trace,
       Sequence.copies_exact.mpr bytes,Bind.bind,Except.bind,pure,Except.pure]
 
 /-- Each newly extracted file comes from a physical archive member,

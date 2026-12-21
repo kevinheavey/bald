@@ -149,26 +149,42 @@ The [runtime image builder](link-tls.md) supports x86-64 local-exec
 TLS, including zero-filled storage and cross-object definitions. The
 front end selects it for TLS inputs or with `--runtime`. Use `--check`
 for the generated layout. Both [TLS audits](link-tls.md#auditing-a-different-tls-layout)
-also accept different layouts for unscripted executables. The executable
+also accept independently linked images. With `-T`, the template and
+code must obey the script at the candidate's header size. The executable
 must install FS before accessing TLS.
 
 ## Static visibility
 
-Hidden and protected globals still resolve by name across regular objects
-and selected archive members. Strong, weak and COMMON precedence is
-unchanged. For a given name, any hidden declaration takes priority over
-protected, then default. This includes undefined references and losing
-definitions, even when GC drops their sections. A local with the same
-name and a member left in the archive have no effect.
+Internal, hidden and protected globals resolve by name across regular
+objects and selected archive members. For each spelling, internal takes
+priority over hidden, then protected, then default. This includes
+undefined references and losing definitions, even when GC drops their
+sections. A local with the same name and a member left in the archive
+have no effect. Private callback boundaries and explicitly hidden script
+assignments stay hidden.
 
-The reference preserves the winning global or weak binding in
-`.symtab`. The [visibility proof](../verification/LinkReferenceVisibility.lean)
-relates its `st_other` byte to symbol slots in selected files.
-`--audit` also accepts a hidden symbol localized by the external linker
-if it retains hidden visibility. GNU script localization can also clear
-`st_other` for explicitly hidden names. The history certificate reader still
-requires default visibility. The [static cases](../verification/link_reference_static.py)
-include freestanding GCC and, when installed, Clang programs.
+The [visibility proof](../verification/LinkReferenceVisibility.lean)
+relates the emitted `st_other` byte to symbol slots in selected files.
+`--audit` accepts an internal or hidden symbol localized by the external
+linker if it retains that visibility. GNU script localization can also
+clear `st_other` for explicitly hidden names. The history certificate
+reader still requires default visibility.
+
+The reference preserves the winning ELF binding in `.symtab`. This
+includes `STB_GNU_UNIQUE` for object definitions in ordinary sections,
+as used by GCC for C++17 inline variables. COMDAT selection happens
+first. Surviving unique definitions follow the strong definition rules,
+including duplicate errors. Like GNU ld, the reference replaces an
+earlier weak object with a unique definition. LLD can retain the earlier
+weak definition in this case.
+
+The [ELF header proof](../verification/LinkReferenceReadback.lean)
+reads back the GNU OS ABI byte when the image publishes a unique symbol.
+An unused archive member or collected definition cannot set that byte.
+The [binding cases](../verification/link_reference_bindings.py) exercise
+archive extraction, visibility precedence and C++ COMDAT selection.
+The [static cases](../verification/link_reference_static.py) include
+freestanding GCC and Clang programs.
 
 ## Mergeable strings and constants
 
@@ -562,6 +578,25 @@ For example, `KEEP(*(SORT_BY_NAME(.data.a?[1-3].end)))` keeps, sorts
 and consumes matching inputs. Quoted input and output names can include
 punctuation. [Tests](../verification/link_reference_patterns.py)
 compare addresses and GC results with GNU ld, LLD and both Bald modes.
+
+File patterns select physical input occurrences. For example,
+`KEEP(lib*.a:boot*.o(.text))` selects text from matching archive members.
+`EXCLUDE_FILE(*test.o) *(.data .bss)` excludes those objects from
+both patterns. Inside a list, `*(EXCLUDE_FILE(*test.o) .data .bss)`
+excludes them from the next pattern only. A selector only examines
+inputs already chosen by archive search. Use `EXTERN` or `-u` to request
+a provider. Exact paths match regular inputs or archives, and unqualified
+wildcards match object paths or member names.
+
+[Origin tracking](../verification/LinkReferenceScriptOrigins.lean)
+follows each physical member, including GNU long names and thin archives.
+[The extraction proof](../verification/LinkReferenceScriptOriginProofs.lean)
+pairs the bytes and the label at the same slot. For x86-64 the default
+keeps the final lazy group's physical order. With `--archive-mode=gnu`
+a script closes the last search in extraction order too.
+[Tests](../verification/link_reference_file_rules.py) compare both
+orders, GC, exclusions, generated data and stripped audits. An automatically
+inserted orphan cannot take a slot claimed by a qualified rule.
 
 The [selector index](../verification/DynScriptIndex.lean) groups inputs
 by exact names in source order. It also indexes exact `KEEP` patterns
@@ -968,9 +1003,11 @@ also describes discarded code, the runtime builder keeps just its live
 records. Use `--eh-frame-hdr` to request the [compact representation and
 search index](link-unwind.md#fresh-links) even without GC. LLVM
 SHT_X86_64_UNWIND inputs also select the runtime builder. Use `--check`
-for the generated layout. For unscripted inputs, both
+for the generated layout. Both
 [alternate-layout audits](link-unwind.md#auditing-static-runtime-images)
 recover compact frame records and the search index from PT_GNU_EH_FRAME.
+They replay placement scripts with the observed lengths of both outputs,
+including generated data that uses `SIZEOF(.eh_frame)`.
 
 For ordinary unmodified frame contributions, the [frame proofs](../verification/LinkReferenceCfi.lean) establish
 record coverage, retention, the decoded PC and range in the loaded code,
@@ -996,7 +1033,11 @@ exception data.
   file meets the shared contract `Implements`. The proof reads the actual
   program headers and entry address. Every initialized contribution has a
   file and virtual address in the same load with appropriate permissions
-  and alignment. Loads are separated at page boundaries. Contributions
+  and alignment. The constructor separates loads at page boundaries.
+  An external image can also map just the ELF and program headers read-only
+  and start executable text immediately afterwards on the same page.
+  [Follows.shared_page](../verification/LinkReferenceRuntime.lean) proves
+  the page-rounded mappings have the same virtual and file page. Contributions
   occupy distinct memory ranges, including uninitialized objects. The entry lies
   inside executable file bytes. The canonical layout has a read-only
   header load, packed loads and a non-executable stack.
@@ -1174,7 +1215,7 @@ exception data.
   appears at the corresponding offset in memory.
 * [published_global](../verification/LinkReferencePublished.lean) proves
   the converse for the output table. Every global row identifies a
-  selected definition with the same value, size and weak binding.
+  selected definition with the same value, size, type and binding.
   For a live external use, looking up a definition succeeds exactly
   when the executable contains a global row with that name.
 * [global_unique](../verification/LinkReferenceUnique.lean) proves that
@@ -1276,8 +1317,11 @@ connect that result to two freshly generated Rust functions.
    surviving definitions of this name in effective load order. Lean
    first replaces surviving COMMON requests with their effective
    allocation, if any. Each call
-   receives the previous call's returned `Global`. The result agrees
-   with first strong or first weak, including the duplicate diagnostic.
+   receives the previous call's returned `Global`. The selector uses
+   the [binding nibble read from the ELF row](../verification/aeneas/LinkBatchNames.lean).
+   Under the [GNU policy](../verification/aeneas/LinkBindingGnu.lean)
+   only `STB_WEAK` is weak. The result agrees with first strong or
+   first weak, including the duplicate diagnostic.
 2. Index the target table by the symbol ID in that final Rust state.
    If no definition was found, a weak use takes a zero target with
    `weak_undefined` set. No symbol ID or table row is needed in that case.
@@ -1289,7 +1333,7 @@ connect that result to two freshly generated Rust functions.
 One archive extraction trace suffices for all those uses. The Lean
 composition supplies the loop, table access and arguments. It assumes
 the table supplies the address or declared size for each candidate, with
-defined non-import targets, strict ordinary binding, no weak tie
+defined non-import targets, strict GNU binding, no weak tie
 reordering and PIE disabled. SIZE32 uses the GNU unsigned range
 check. The selector's displacement callback
 returns success. The theorem leaves extraction in the Lean model and
@@ -1459,7 +1503,7 @@ placements from the entry and relocation graph alone.
    of the link's global count. The normalized defining file uses the
    first occurrence of that ID in the input. Earlier shards can therefore
    push the ID beyond this file's symbol count. Given one numbered
-   occurrence per global slot, IDs in range and identical symbol queries
+   occurrence per global slot, IDs in range and equal destinations
    for slots sharing an ID, both writers produce the very same section
    buffer as the default replay. This includes the size lookup, which
    follows the ID back to its owner. No condition is imposed on the
@@ -1518,8 +1562,10 @@ placements from the entry and relocation graph alone.
 
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
-   fresh link. An input supplies the shard and key or unkeyed pair of
-   each nonlocal slot in file order. Repeated labels in a file must
+   fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
+   uses each retained section's physical file index to recover its
+   object and the scan's labels in slot order. A label consists of
+   a shard and either a key or an unkeyed pair. Repeated labels must
    resolve to the same destination. For two references to the same
    name, [this holds exactly when](../verification/aeneas/LinkBatchWeak.lean)
    the undefined-weak flags match or resolution selects a definition.
@@ -1527,16 +1573,22 @@ placements from the entry and relocation graph alone.
    the weak zero target. The [identity proof](../verification/aeneas/LinkKeyIdentity.lean)
    and the [file proof](../verification/aeneas/LinkBatchPartition.lean)
    then derive the ID bounds and agreement for both writers.
-   The same result applies to audited images and sharded COMDAT selection
-   through `Agrees.numbered`. Routing names to the right shards and
-   relating their labels to the input symbol table are still assumptions.
+
+   [Routing](../verification/aeneas/LinkBatchRouting.lean) uses the
+   first occurrence of a label in the contributing inputs as its
+   common query. The supplied router must cover their nonlocal names
+   and separate different byte strings. For names with no winner the
+   undefined-weak flags must agree. These conditions only concern files
+   contributing initialized sections, even when an archive has many
+   dormant members. [The combined proof](../verification/aeneas/LinkBatchPhysical.lean)
+   derives both the labels and their common interpretation for a fresh
+   link, an audited or stripped image, and sharded COMDAT selection.
 
    [Reading an ID back](../verification/aeneas/LinkKeyInverse.lean)
    enumerates the original presence flags and first unkeyed occurrences.
    The [owner proof](../verification/aeneas/LinkBatchOwners.lean) recovers
    the corresponding label and destination for each published file slot.
-   If different files give those labels equivalent reference queries,
-   they read [the same destinations](../verification/aeneas/LinkBatchShared.lean)
+   Different files read [the same destinations](../verification/aeneas/LinkBatchShared.lean)
    in global ID order. Their normalized representative slots can differ.
    [The field proof](../verification/aeneas/LinkBatchFields.lean) checks
    the eager address, the weak or section definition in both contexts
@@ -1711,9 +1763,32 @@ definition and later loses to a strong one. It tracks whether the
 shard has been told to clear the cached section. The
 [full replay](../verification/aeneas/LinkSelectionReplay.lean) agrees
 with the reference choice for each name in a prepared, sound input.
-It uses strict ordinary binding, keeps earlier weak ties and supplies a
-successful displacement callback. Callback side effects, GNU-unique
-binding and the caller's section cache writes are outside this proof.
+It uses strict GNU binding, keeps earlier weak ties and supplies a
+successful displacement callback. This covers a unique definition
+winning over a weak one, even with intervening COMMON storage. The
+[binding tests](../verification/link_reference_bindings.py) also check
+the different result for a weak-first tie under Bald's LLD policy.
+That policy's unique rules, callback side effects and the caller's
+section cache writes are outside this proof.
+
+[The cached selector](../verification/aeneas/LinkBindingCommon.lean)
+also checks the actual slot update. A new tentative winner clears an
+available section slot. A missing slot is harmless. Later tentative
+definitions merge size and alignment without clearing another slot.
+The proof checks which displacement is reported, including propagation
+of callback failures, and protects a previously selected GNU unique
+definition. GNU unique is outside the reference input profile.
+
+[The cache replay](../verification/aeneas/LinkCommonFold.lean)
+follows the same interleaved updates with a successful callback and
+an arbitrary initial cache. Only COMMON clears are modeled. Ordinary
+section writes and the shard's positional history remain outside it.
+[Target construction](../verification/aeneas/LinkCommonTarget.lean)
+uses the selected symbol ID for an ordinary winner, zero for an absent
+weak symbol and the size from the final Rust binding for a COMMON
+allocation at its BSS address. [The field proof](../verification/aeneas/LinkCommonRefines.lean)
+and [whole-section checks](../verification/aeneas/LinkCommonBatch.lean)
+cover both writers for this route.
 
 [COMMON coalescing](../verification/aeneas/LinkSelectionCommon.lean)
 uses the same translated maximum and alignment calculation
@@ -1943,7 +2018,8 @@ nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 and [function pointer arrays](#constructor-and-destructor-arrays) on
 x86-64, [application-defined names and large data](#script-placement),
 local and section-symbol references,
-default, hidden and protected global and weak symbols, absolute definitions,
+default, internal, hidden and protected global and weak symbols, GNU unique
+object definitions, absolute definitions,
 nonempty global `STT_OBJECT` COMMON declarations,
 COMDAT, GNU section retention, optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,

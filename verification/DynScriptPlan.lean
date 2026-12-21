@@ -1,6 +1,7 @@
 import IndexedList
 import DynScriptMemory
 import DynScriptIndex
+import DynScriptSelectors
 
 namespace Relr.Dynamic.Script
 open Place (bound)
@@ -9,40 +10,12 @@ def splitOn (ts : Words) (key : String) : Option Slice := do
   let i := ts.findIdx (· == key)
   cut ts i
 
-def closing (acc : Nat × Option Nat) (t : Nat × String) : Nat × Option Nat :=
-  if acc.2.isSome then acc
-  else if t.2 == ")" then (acc.1 - 1,if acc.1 == 0 then some t.1 else none)
-  else if t.2 == "(" then (acc.1+1,none) else acc
-
-def argument (ts : Words) : Option Slice := do
-  let i ← (ts.indexed.foldl closing (0,none)).2
-  cut ts i
-
 def storeWidth : String → Option Nat
   | "BYTE" => some 1
   | "SHORT" => some 2
   | "LONG" => some 4
   | "QUAD" | "SQUAD" => some 8
   | _ => none
-
-def patterns (ts : Words) := (ts.filter (· != ",")).mapM pattern
-
-def selector : Nat → Words → Option Selector
-  | 0,_ => none
-  | k+1,fn::"("::ts => do
-    let s ← selector k (← inner ts)
-    let keys ← match fn with
-      | "SORT" | "SORT_BY_NAME" => some [SortKey.name]
-      | "SORT_BY_ALIGNMENT" => some [.alignment]
-      | "SORT_BY_INIT_PRIORITY" => some [.priority]
-      | "REVERSE" => some [.reverse]
-      | "SORT_NONE" => some []
-      | _ => none
-    return {s with keys := keys ++ s.keys}
-  | _+1,ts => do
-    let ps ← patterns ts
-    guard (!ps.isEmpty)
-    return {patterns := ps}
 
 def condition (ts : Words) : Option Tree := do
   let p ← cut ts (← (inspect ts).comma)
@@ -54,13 +27,8 @@ def items : Nat → Words → Option (List Action)
   | 0, _ => none
   | _+1, [] => some []
   | k+1, ";"::ts => items k ts
-  | k+1, "*"::"("::ts => do
-    let p ← argument ts
-    return .select (← selector (p.left.length+1) p.left) :: (← items k p.right)
-  | k+1, "KEEP"::"("::"*"::"("::ts => do
-    let p ← argument ts
-    let ")"::rest := p.right | none
-    let s ← selector (p.left.length+1) p.left
+  | k+1, "KEEP"::"("::ts => do
+    let (s,")"::rest) ← inputSpec ts | none
     return .select {s with keep := true} :: (← items k rest)
   | k+1, "ASSERT"::"("::ts => do
     let p ← argument ts
@@ -69,9 +37,11 @@ def items : Nat → Words → Option (List Action)
     let p ← splitOn ts ";"
     return .assign name (← expression p.left) :: (← items k p.right)
   | k+1, name::"("::ts => do
-    let n ← storeWidth name
-    let p ← argument ts
-    return .bytes n (← expression p.left) :: (← items k p.right)
+    if let some n := storeWidth name then
+      let p ← argument ts
+      return .bytes n (← expression p.left) :: (← items k p.right)
+    let (s,rest) ← inputSpec (name::"("::ts)
+    return .select s :: (← items k rest)
   | _,_ => none
 
 def outputAddress (rev : Words) : Option (Bool × Option Tree) := do
@@ -303,8 +273,16 @@ theorem ordered {objs : List ByteArray} {s t : State} {cs : List Command} {b : N
     obtain ⟨_,hx,ok⟩ := bind_ok.mp ok
     exact ih (ordered_step h hx) ok
 
-def plan (lld : Bool) (objs : List ByteArray) (src : String) : Option State := do
+/-- A byte-only caller cannot check a file-qualified script without
+supplying the corresponding names. Do not silently orphan its inputs. -/
+def scriptFor (paths : Origins) (count : Nat) (src : String) : Option (List Command) := do
   let cs ← script src
+  guard (!qualified cs || (paths.size == count && paths.all Option.isSome))
+  return withOrigins paths cs
+
+def plan (lld : Bool) (objs : List ByteArray) (src : String) (paths : Origins := #[]) :
+    Option State := do
+  let cs ← scriptFor paths objs.length src
   let xs ← (Merge.inputs objs).toOption
   let t ← walk objs ⟨initial lld (configured cs),xs,[]⟩ (expand lld cs xs)
   guard t.left.isEmpty

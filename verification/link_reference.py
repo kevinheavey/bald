@@ -17,6 +17,7 @@ from link_reference_slots import (
     eager_symbols, packed_symbols, single_globals,
 )
 from link_reference_static import check_static
+from link_reference_bindings import check_bindings
 from link_reference_anonymous import check_anonymous
 from link_reference_boundaries import check_boundaries
 from link_reference_sharing import check_sharing
@@ -1825,6 +1826,7 @@ def main():
                 os.environ["BALD_CACHE"] = "0"
             check(ref, producers)
             check_static(ref, producers)
+            check_bindings(ref, producers, bald)
             check_anonymous(ref, producers)
             check_boundaries(ref, producers)
             check_sharing(ref, producers)

@@ -26,7 +26,8 @@ Require that the decoded import also selects it in the application scope. -/
 def matchesProvider (o : Dso) (ds : List Dso) (row : Nat × Import) : Bool :=
   let (k,i) := row
   if external rust i then
-    (start :: functions ++ Cxx.imports).contains i || rust.any (·.functions.contains i) ||
+    if rust.any (·.soname == i.provider) then rust.any (·.exports.contains i)
+    else (start :: functions ++ Cxx.imports).contains i ||
       (i.provider.isEmpty && i.version.isNone && o.symbols[k+1]?.any fun s =>
         !s.defined && s.weak && s.name == i.name && s.versionName.isNone)
   else

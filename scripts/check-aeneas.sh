@@ -211,6 +211,7 @@ refines() {
 
 binding() {
     frontend --no-code-duplication --start-from crate::select --start-from crate::select_common \
+        --start-from crate::select_common_with_sections \
         --include bald_resolve_types --include bald_input_types --include bald_elf_types \
         --include bald_arithmetic::Pow2Alignment --include 'bald_arithmetic::_::round_up_saturating' \
         --include 'bald_arithmetic::_::get' \
@@ -560,6 +561,7 @@ target_check() (
         "$src"/Mark{Hot,Mask}.lean "$src"/LinkKey*.lean \
         "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
         "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkStorage*.lean "$src"/LinkSelection*.lean "$src"/LinkBatch*.lean .
+    cp "$src"/LinkBindingCommon.lean "$src"/LinkCommon*.lean .
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
@@ -582,13 +584,15 @@ target_check() (
         LinkComdat LinkComdatOwners LinkComdatShards LinkComdatWriters
         LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
         LinkSelectionUpdate LinkSelectionReplay
+        LinkBindingCommon LinkCommonFold LinkCommonTarget LinkCommonRefines LinkCommonBatch LinkCommonProofs
         CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
         LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchWeak LinkBatchNames
         LinkBatchNumbering LinkBatchNative LinkBatchPartition
         LinkBatchOwners LinkBatchShared LinkBatchFields
         LinkBatchSizes LinkBatchStep
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
-        LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards LinkBatchProofs)
+        LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards
+        LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchHistory LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
@@ -606,7 +610,35 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryFootprint
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections
+)
+
+# Translate the complete validated field operation, including the
+# range getters, slice bounds, byte copy and mutable borrow write-back.
+patch_fields() (
+    mkdir "$out/fields"
+    cd "$out/fields"
+    export LEAN_PATH="$PWD:$out/reference:$libs"
+    frontend --start-from crate::apply_validated_write \
+        --include 'bald_output_patch_validate::ValidatedWrite' \
+        --include 'bald_output_patch_validate::ValidatedRange' \
+        --include 'bald_output_patch_validate::_::output' --include 'bald_output_patch_validate::_::as_range' \
+        --include 'bald_output_patch_validate::_::bytes' --include 'bald_output_patch_validate::_::len' \
+        --dest-file "$PWD/validated_field.llbc" \
+        -- --locked -p bald-output-patch --lib --no-default-features
+    extract validated_field -impl-namespace -checks -namespace ValidatedField
+    cp "$src"/LinkField{Write,Bytes,Program}.lean .
+    local modules=(ValidatedField LinkFieldWrite LinkFieldBytes LinkFieldProgram)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the validated field proof" >&2
+        exit 1
+    fi
+    local m thm
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee fields.log
+    for thm in store exact_write Steps.effect publication; do
+        grep -Fxq "'LinkPatch.Field.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" fields.log
+    done
+    echo "Translated field writes agree with the ordered patch program"
 )
 
 # The iterator retains a borrow across its loop. Use the fork's typed
@@ -696,7 +728,8 @@ fresh_check() (
         ApplyX86/{TypesExternal,Types,FunsExternal,Funs} LinkDispatchSize LinkDispatchLookup
         LinkDispatchExample LinkDispatchAux LinkDispatchRoute
         LinkDispatchResult LinkDispatchAbsolute LinkDispatchSigned LinkDispatchRelative
-        LinkDispatchRefines LinkDispatchWrite LinkDispatchInput LinkDispatchProofs LinkFreshRefines)
+        LinkDispatchRefines LinkDispatchWrite LinkDispatchInput LinkDispatchProofs LinkFreshRefines
+        LinkFreshHistory)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the fresh writer refinement" >&2
         exit 1
@@ -707,15 +740,20 @@ fresh_check() (
     for thm in bounds relative check narrow wide writer same_buffer link_agrees audit_agrees; do
         grep -Fxq "'LinkReference.Fresh.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" fresh.log
     done
+    for thm in Encoded.evaluated Publication.translated ordinary; do
+        grep -Fxq "'LinkHistoryNative.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" fresh.log
+    done
 )
 
 reference_check() (
     export LEAN_PATH="$out:$out/reference:$libs"
-    cp "$src/LinkReferenceRefines.lean" .
-    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' LinkReferenceRefines.lean; then
+    cp "$src"/Link{BindingGnu,ReferenceRefines}.lean .
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' Link{BindingGnu,ReferenceRefines}.lean; then
         echo "Unexpected declaration in the reference refinement" >&2
         exit 1
     fi
+    compile LinkBindingGnu.lean | tee gnu.log
+    grep -Fxq "'LinkBinding.Extracted.gnu' depends on axioms: [propext, Classical.choice, Quot.sound]" gnu.log
     compile LinkReferenceRefines.lean | tee reference.log
     local thm
     for thm in fold_refines resolve_target relocate loaded_site link_agrees audit_agrees; do
@@ -723,6 +761,7 @@ reference_check() (
     done
     fresh_check
     target_check
+    patch_fields
     patch_windows
 )
 

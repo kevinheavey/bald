@@ -101,7 +101,7 @@ def image (j : Job) (p : Plan j.parts) (frames : ScriptFrames.Data) : Image :=
   let t := tables j p
   let count := t.allocated.length+4
   let ph := programs p
-  let hdr := elfHeader (target l j.start) ph.length t.shoff count
+  let hdr := elfHeader t.osabi (target l j.start) ph.length t.shoff count
   let cells := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
   let dir : Directory := ⟨body p,fileEnd p,t.shoff,count,hdr ++ cells,t.cells⟩
   ⟨{j.source with blocks, gc := false},l,dir,frames.ranges⟩

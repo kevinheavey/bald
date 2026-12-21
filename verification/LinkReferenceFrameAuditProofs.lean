@@ -9,6 +9,20 @@ open LinkObjects LinkObjects.Unwind LinkPlan Relr.Mapping
 
 variable {x : Input} {b d : ByteArray} {r : Request} {f : Frames.Record}
 
+/-- The replay uses the candidate's own ELF header count. Every
+requested address in the recovered plan agrees with the observed
+load, TLS template, frame stream or PT_GNU_EH_FRAME address. -/
+theorem scripted (c : Certificate x b) {src : String}
+    (source : x.reserved.options.script = some src) :
+    ∃ plan, Packing.ScriptLayout.replay src (Script.measured x.reserved c.regions)
+        (Packing.ScriptLayout.tableSize b) = some plan ∧
+      ∀ g ∈ plan.groups, ∀ a ∈ g.requested,
+        ∀ z ∈ Packing.place a g.parts g.padding,
+          Script.address c.regions c.layout z.part = z.addr := by
+  obtain ⟨_,somePlan,checks⟩ := c.script src source
+  obtain ⟨plan,ok⟩ := Option.isSome_iff_exists.mp somePlan
+  exact ⟨plan,ok,fun g mem => (checks plan ok g mem).2⟩
+
 theorem code (c : Certificate x b) (live : f ∈ x.records) :
     let pos := atId c.layout f.code
     ∃ h ∈ loads b, h.segment.kind = 1 ∧ h.flags = 5 ∧

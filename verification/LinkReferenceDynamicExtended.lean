@@ -1,4 +1,4 @@
-import DynRuntimeElf
+import LinkReferenceDynamicResolver
 import LinkReferenceDynamicLibcObjects
 
 /-! The ordinary reader models only eight-byte relocations. Keep that
@@ -11,8 +11,7 @@ open Relr.Dynamic.Runtime (Record)
 
 def relas (j : Job) (m : Map) : List Record :=
   let packed := (j.packedPointers m).map fun p => Record.mk (p.site m) 8 0 (p.value m) false
-  let main := j.pointers.map (fun r => Rela.mk r.source r.offset 1 r.sym r.addend) ++
-    j.fixups.relas m j.output.packRelative ++ j.copyRows
+  let main := j.dynamicRows m (j.fixups.relas m j.output.packRelative)
   let plt := j.jumps.indexed.map fun (i,sym) => Record.mk (PltX86.slot (bases m) i) 7 sym 0 true
   packed ++ main.map (fun r => Record.mk (addr m r.label+r.offset) r.kind r.sym r.addend false) ++ plt
 
@@ -61,16 +60,21 @@ def satisfied (main : Option Nat) (os : List Image) (root : Image) :=
 def config (answer : Ifunc.Returns) : Runtime.Config :=
   ⟨.lazy,false,answer,0,fun _ => none,0⟩
 
+def ready (c : Runtime.Cell) :=
+  match c.action with
+  | .jump _ none => false
+  | _ => true
+
+def application (j : Job) (main : Option Nat) (o : Image) (r : Record) :=
+  !r.padding && (o.dir.soname != j.soname || !external j main r)
+
 def batch (j : Job) (main : Option Nat) (os : List Image)
     (answer : Ifunc.Returns) (o : Image) : Except String (List Runtime.Cell) := do
   immutableLookup o.src o.dir o.raw.length
   let rows ← Runtime.records o
-  let root := o.dir.soname == j.soname
-  let rs := if root then rows.filter (!external j main ·) else rows
+  let rs := rows.filter (application j main o)
   let cs ← rs.mapM (Runtime.lowerCell (config answer) os [] o)
-  need (cs.all fun c => match c.action with
-    | .jump _ none => false
-    | _ => true) "unresolved application call"
+  need (cs.all ready) "unresolved application call"
   return cs
 
 structure Group (j : Job) (main : Option Nat) (root : Image) (answer : Ifunc.Returns) where
@@ -127,6 +131,7 @@ structure Checked (j : Job) (main : Option Nat) (b : ByteArray) where
   decoded : Mixed.image (j.root b) = .ok root
   present : (plan j).Present b
   publication : Published j b root
+  resolvers : Resolver.Valid j b root
   startup : Startup j b root main
   protection : Protection.Matches j (plan j).spots b
   fields : Fields j b
@@ -138,11 +143,12 @@ def inspect (j : Job) (main : Option Nat) (b : ByteArray) : Except String (Check
   let l := plan j
   let ⟨present⟩ ← require (l.Present b) "changed ELF field or payload"
   let ⟨pub⟩ ← require (Published j b root) "different dynamic publication"
+  let ⟨rs⟩ ← require (Resolver.Valid j b root) "invalid resolver or IFUNC instruction"
   let ⟨entry⟩ ← require (Startup j b root main) "invalid application entry"
   let prot ← Protection.check j l.spots b
   let ⟨fields⟩ ← require (Fields j b) "invalid displacement"
   let ⟨calls⟩ ← require (Calls j l.spots b) "invalid PLT or unreachable call"
   let ⟨frames⟩ ← require (Frames.check j.ranges b true) "invalid unwind index"
-  return ⟨root,hd,present,pub,entry,prot.down,fields,calls,frames⟩
+  return ⟨root,hd,present,pub,rs,entry,prot.down,fields,calls,frames⟩
 
 end LinkReference.Dynamic.Extended

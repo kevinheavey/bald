@@ -6,7 +6,9 @@ the first three arguments **before** reading the output. The caller supplies
 no expression trees, selector results, orphan positions, section addresses or
 symbol values. For links with section garbage collection, `gcVerify`
 also takes a GC policy containing the linker personality, exports,
-named roots and marker settings.
+named roots and marker settings. File-qualified rules require a final
+array of input origins in object order. The same [file filter](../verification/DynScriptFiles.lean)
+applies during GC and placement. Missing names fail verification.
 
 The [static reference linker](link-reference.md#script-placement) uses
 the same parser, expressions, selectors, KEEP matches and GNU orphan
@@ -102,7 +104,7 @@ The [replay](../verification/DynScriptReplay.lean) compares success or
 failure, numeric result and symbol owner. It then checks 48 native links
 using four input variants, three sets of selectors, two base offsets and
 both personalities. The matrix covers 240 sections and 768 assignments.
-It rejects 2,504 changes to section addresses, sizes, bytes, symbol values,
+It rejects 2,552 changes to input names, section addresses, sizes, bytes, symbol values,
 owner indices, script text and GC mode. Sixteen links include dead sections
 and KEEP selectors under `--gc-sections`. Changing dead data preserves all
 sixteen accepted images. Eight also use MEMORY banks. Shortening a
@@ -123,7 +125,7 @@ origins and lengths followed by one SECTIONS block. Outputs may name
 a region with `>name` or use the first matching attribute list.
 The SECTIONS block accepts assignments, explicit
 or implicit output addresses, exact names, general glob patterns, multiple
-patterns within a selector, KEEP, top-level and in-body ASSERT with a simple quoted
+patterns within a selector, object and archive-member patterns, EXCLUDE_FILE, KEEP, top-level and in-body ASSERT with a simple quoted
 message, data commands and `(NOLOAD)` sections. NOLOAD allows NOBITS
 inputs and reserves space with the location counter. It rejects
 initialized inputs and data commands. Sort keys include SORT, SORT_BY_NAME,
@@ -136,7 +138,7 @@ for nonempty allocated PROGBITS and NOBITS inputs with neither SHF_MERGE
 nor SHF_EXCLUDE. It copies raw input bytes, assumes ordinary zero padding,
 and limits each in-body location-counter gap to 1 MiB.
 
-Further work for the standalone interpreter includes file-qualified rules, PROVIDE, INCLUDE, INSERT, forward references,
+Further work for the standalone interpreter includes PROVIDE, INCLUDE, INSERT, forward references,
 special orphan policies, empty-section removal, separate load regions,
 overlays and declared program headers.
 The image predicate here covers section data and script-assigned symbols.

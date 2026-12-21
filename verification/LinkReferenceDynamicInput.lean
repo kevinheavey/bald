@@ -25,6 +25,27 @@ structure CopySlot where
   align : Nat
   info : Nat
 
+/-- A local indirect function is never a plain address fixup. Each
+slot records the code offset of its resolver, even in RELR mode. -/
+structure ResolverSlot where
+  source : String
+  offset : Nat
+  resolver : Nat
+  deriving DecidableEq
+
+def ResolverSlot.site (x : ResolverSlot) (m : Map) := addr m x.source + x.offset
+def ResolverSlot.pc (x : ResolverSlot) (m : Map) := addr m ".text" + x.resolver
+
+structure ResolverAccess where
+  field : Nat
+  operand : GotOperand
+  slot : ResolverSlot
+
+structure Resolvers where
+  slots : List ResolverSlot := []
+  accesses : List ResolverAccess := []
+  calls : List (Nat × Nat) := []
+
 structure Job where
   soname : Name
   pieces : List Piece
@@ -46,12 +67,34 @@ structure Job where
   direct : List Direct := []
   nodes : List VersionNode := []
   copies : List CopySlot := []
+  resolvers : Resolvers := {}
+  indirectDependencies : Bool := false
+
+def Job.extended (j : Job) :=
+  !j.copies.isEmpty || !j.resolvers.slots.isEmpty || j.indirectDependencies || j.exports.any (·.kind == 10)
+
+def Job.indirectRows (j : Job) (m : Map) : List Rela := j.resolvers.slots.map fun x =>
+  ⟨x.source,x.offset,37,0,x.pc m⟩
 
 def Job.copyIndex (j : Job) (i : Nat) :=
   j.imports.length+1+(j.exports.length-j.copies.length)+i
 
 def Job.copyRows (j : Job) : List Rela := j.copies.indexed.map fun (i,x) =>
   ⟨".bss",x.offset,5,j.copyIndex i,0⟩
+
+/-- A resolver may read its own interposable data through a GOT
+slot. Place ordinary data and COPY rows before calls into resolvers.
+An imported function can resolve to an IFUNC after interposition. -/
+def Job.mayInvoke (j : Job) (sym : Nat) :=
+  if sym == 0 then false else
+  if sym ≤ j.imports.length then j.indirectDependencies && j.imports[sym-1]?.any (·.kind == 2)
+  else j.exports[sym-j.imports.length-1]?.any (·.kind == 10)
+
+def Job.dynamicRows (j : Job) (m : Map) (extra : List Rela) :=
+  let rows := j.pointers.map (fun r => Rela.mk r.source r.offset 1 r.sym r.addend) ++ extra
+  if !j.extended then rows else
+    let (deferred,ordinary) := rows.partition (fun r => j.mayInvoke r.sym)
+    ordinary ++ j.copyRows ++ deferred ++ j.indirectRows m
 
 def Job.searchTag (j : Job) := if j.output.newDtags then 29 else 15
 def Job.otherTag (j : Job) := if j.output.newDtags then 15 else 29

@@ -9,6 +9,7 @@ import LinkReferenceArchScript
 import LinkReferenceScriptProvide
 import LinkReferenceScriptPhdrAudit
 import LinkReferenceScriptRoots
+import LinkReferenceScriptOrigins
 
 /-! Small Linux front end. Only the IO boundary handles filenames.
 The checks read the same input snapshots as the producer. -/
@@ -199,6 +200,9 @@ private def readRequest (a : Arguments) (roots : ScriptRoots.Roots)
   let inputs ← a.files.reverse.mapM readBundle
   let groups := inputs.foldr (bundle (opt.archiveMode == .gnu)) []
   let stages := groups.map stage
+  let paths := a.files.reverse.flatMap fun
+    | .file name _ => [name]
+    | .group names => names
   if let some first := Arch.firstObject stages then
     let arch := if first.size < 20 then none else
       match Relr.Elf.number first 18 2 with
@@ -211,7 +215,7 @@ private def readRequest (a : Arguments) (roots : ScriptRoots.Roots)
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
       let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.architecture arch stages))
       let build := fun trial opt => do
-        let objects ← Arch.lower arch opt [] stages
+        let (objects,opt) ← ScriptOrigins.architecture arch opt paths stages
         let arch ← if arch.machine == 243 then
           RiscV.choose objects (a.relax.getD true) (a.gp.getD false)
         else if a.gp.isSome then throw "gp relaxation requires RISC-V"
@@ -227,13 +231,13 @@ private def readRequest (a : Arguments) (roots : ScriptRoots.Roots)
   let runtime := a.runtime || inputs.any (needsRuntime script.isSome)
   let profile := if runtime then ReadMode.runtime else .reference
   let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.ordinary stages a.gc profile))
+  let runtimeView := Frames.Audit.Script.observe target.file
   let lower := fun opt => do
-    let r ← Sequence.lower opt a.gc [] stages profile
+    let r ← ScriptOrigins.ordinary opt a.gc paths stages profile
     if runtime then
-      return ← ScriptData.materialize 62 0 opt external r
-        (fun b => pure {r with regular := r.regular ++ [b]}) Runtime.observe
+      return ← ScriptData.materialize 62 0 r.options external r (ScriptData.append r) runtimeView
     ScriptData.prepare r external
-  let observe := if runtime then Runtime.observe else
+  let observe := if runtime then runtimeView else
     fun r => Boundaries.Plan.job <$> Boundaries.resolve r
   let r ← IO.ofExcept (ScriptSymbols.resolve opt external lower observe)
   return .inl (r,if runtime || Runtime.needsCompaction r then .runtime else .ordinary)

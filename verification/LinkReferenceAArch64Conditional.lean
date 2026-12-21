@@ -48,7 +48,7 @@ private theorem settled_shape {short rs j vs out last}
   induction rs,j,vs using settle.induct with
   | case1 rs j vs work done =>
     rw [settle,dite_eq_left done] at ok
-    cases ok
+    rw [(completed ok).1]
     exact old
   | case2 rs j vs work more ih =>
     rw [settle,dite_eq_right more] at ok

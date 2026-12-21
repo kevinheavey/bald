@@ -9,6 +9,7 @@ set_option maxHeartbeats 3500000
 structure Label where
   shard : Nat
   symbol : Name
+  deriving DecidableEq
 
 def Admits (ss : List Shard) (q : Label) :=
   ∃ s, ss[q.shard]? = some s ∧ s.Occurs q.symbol

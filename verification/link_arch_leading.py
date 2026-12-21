@@ -6,9 +6,21 @@ import struct
 
 from link_arch_audit import audit_damage, stripped
 from link_arch_islands import via
-from link_arch_tools import assemble, damage, execute, reference, reject
+from link_arch_tools import assemble, damage, execute, reference, reject, word
 from link_arch_veneers import target
 from link_reference_tools import at, require, run
+
+
+def script(address):
+    Path("leading.ld").write_text(f"""
+SECTIONS {{
+    . = 0x410000;
+    .text : {{ *(.text) }}
+    span = SIZEOF(.text);
+    . = {address};
+    .finish : {{ *(.finish) }}
+}}
+""")
 
 
 def leading(args):
@@ -51,16 +63,6 @@ finish:
     mov w8,#93
     svc #0
 """)
-    def script(address):
-        Path("leading.ld").write_text(f"""
-SECTIONS {{
-    . = 0x410000;
-    .text : {{ *(.text) }}
-    span = SIZEOF(.text);
-    . = {address};
-    .finish : {{ *(.finish) }}
-}}
-""")
 
     for far in [False, True]:
         name = f"leading-{far}"
@@ -87,7 +89,7 @@ SECTIONS {{
         require(labels["span"] == last + (16 if far else 4) - labels["_start"], "script extent")
         if qemu := shutil.which("qemu-aarch64"):
             execute(qemu, name, 42)
-        addresses = [pc-32, pc-24, first, pc+4, pc+8, pc+1234, late, last]
+        addresses = [pc-32, pc-(24 if far else 8), first, pc+4, pc+8, pc+1234, late, last]
         damage(args.ref, inputs, raw, *addresses)
         audit_damage(args.ref, inputs, raw, [at(raw, a) for a in addresses])
     # The first body just fits. The next one would start 32768
@@ -121,6 +123,29 @@ trap:
     if qemu := shutil.which("qemu-aarch64"):
         execute(qemu, "leading-tight", 42)
 
+    # Both TSTBR14s reach the most negative signed displacement.
+    # The second site must get the closer body, even in input order.
+    boundary = obj("boundary", """
+    .space 32752
+.globl _start
+_start:
+    mov w0,#42
+    tbz w0,#1,trap
+    nop
+    tbnz w0,#1,finish
+    .space 32768
+""")
+    inputs = [*options, boundary, trap, dest]
+    raw, labels = reference(args.ref, "leading-boundary", 183, inputs)
+    for delta, name in [(4, "trap"), (12, "finish")]:
+        pc = labels["_start"]+delta
+        first = via(raw, pc, 14)
+        require(pc-first == 32768 and target(raw, first) == labels[name], "leading signed edge")
+    Path("leading-stripped").write_bytes(stripped(raw))
+    run(args.ref, "--audit-stripped", "leading-stripped", *inputs)
+    if qemu := shutil.which("qemu-aarch64"):
+        execute(qemu, "leading-boundary", 42)
+
     middle = obj("middle", """
     .space 32768
 .globl _start
@@ -130,3 +155,52 @@ _start:
 """)
     reject(args.ref, "distant AArch64", *options, middle, dest)
     print("AArch64 shared leading and trailing islands, fallthrough and long input bytes passed")
+
+
+def aligned_fallthrough(args):
+    """A newly aligned caller must not expose a zero word before its first instruction."""
+    def obj(name, code):
+        return assemble(args.clang, "aarch64", "aligned-" + name, code)
+
+    before = obj("before", """
+.globl _start
+_start:
+    mov w0,#42
+""")
+    finish = obj("finish", """
+.section .finish,"ax",%progbits
+.globl finish
+.type finish,%function
+finish:
+    mov w8,#93
+    svc #0
+""")
+    for large in [False, True]:
+        caller = obj(str(large), f"""
+.text
+.p2align 2
+.globl site
+site:
+    tbz w0,#1,finish
+    tbnz w0,#1,finish
+    brk #0
+    .space {32768 if large else 0}
+""")
+        for far in [False, True]:
+            name = f"aligned-{large}-{far}"
+            script(0x10000000 if far else 0x800000)
+            inputs = ["--extend-branches", "-T", "leading.ld", before, caller, finish]
+            raw, labels = reference(args.ref, name, 183, inputs)
+            Path("aligned-stripped").write_bytes(stripped(raw))
+            run(args.ref, "--audit-stripped", "aligned-stripped", *inputs)
+            gap = labels["_start"]+4
+            if large or far:
+                require(labels["site"] == gap+4+(32 if large else 0), "incorrectly aligned caller")
+                require(word(raw, gap) == 0xd503201f, "fallthrough would execute zero padding")
+                damage(args.ref, inputs, raw, gap)
+                audit_damage(args.ref, inputs, raw, [at(raw, gap)])
+            else:
+                require(labels["site"] == gap, "unnecessary fallthrough padding")
+            if qemu := shutil.which("qemu-aarch64"):
+                execute(qemu, name, 42)
+    print("AArch64 alignment fallthrough into guarded leading and trailing transfers passed")

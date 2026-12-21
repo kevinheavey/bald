@@ -311,6 +311,12 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   The i386 glibc 2.43 build needs both weak `open64@@GLIBC_2.1` and strong
   `open64@GLIBC_2.2` at one address. Its sotruss library calls plain
   `open64`. LLD mode follows the version script's node for the plain name.
+- A GNU-mode executable keeps such a folded `foo@V` local unless `-E`, a
+  dynamic list, a library's definition of the same `foo@V` or a library's
+  reference exports it, so a library that defines plain `foo` keeps calling
+  its own (binutils PR 18720). When a library references plain `foo`,
+  GNU ld 2.44 refuses the link ("local symbol `foo' ... is referenced by
+  DSO"); bald exports `foo@V` instead.
 - Under `--gc-sections` a `.gnu.warning.SYM` warning is given only for
   references from kept sections (GNU ld 2.44 also warns for collected ones).
 - `-Bsymbolic-functions` and `-Bsymbolic-non-weak-functions` bind only

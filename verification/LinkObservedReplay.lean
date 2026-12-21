@@ -1,5 +1,6 @@
 import LinkDiscovery
 import LinkHistoryNativeIO
+import LinkHistorySections
 import LinkSnapshot
 
 open LinkObjects LinkObjects.Observed
@@ -27,7 +28,10 @@ private def orderFor (k : Kind) (i : LinkResolve.Input) : List String :=
     (LinkDiscovery.explain (LinkDiscovery.ordinal i) i.mode i.archive.length i.regular i.archive).map
       LinkDiscovery.Event.member
 
-def main : IO Unit := do
+def main (opts : List String) : IO Unit := do
+  unless opts.isEmpty || opts == ["--sections"] do
+    throw (IO.userError "usage: LinkObservedReplay [--sections]")
+  let mut sections := 0
   let stdin ← IO.getStdin
   let mut last := none
   let mut kinds : List Kind := []
@@ -53,6 +57,10 @@ def main : IO Unit := do
     let verified ← match LinkHistoryNative.verify last step with
       | .error msg => throw (IO.userError s!"{dir}: {msg}")
       | .ok result => pure result
+    if opts == ["--sections"] then
+      match LinkHistoryNative.Sections.count step with
+      | .error msg => throw (IO.userError s!"{dir}: {msg}")
+      | .ok n => sections := sections + n
     let k := verified.val
     let i ← if k.success then do
         pure (← IO.ofExcept src.read).source.input
@@ -89,5 +97,8 @@ def main : IO Unit := do
       negative (replaceLine r "publish " "publish err") v report i
   unless [Kind.cold,.retry,.replace,.patch,.nullHit].all kinds.contains &&
       refused > 0 && members > 0 && ordered > 0 do throw (IO.userError "missing observed paths")
+  if opts == ["--sections"] then
+    unless sections > 0 do throw (IO.userError "expected complete sections")
+    IO.println s!"Verified {sections} complete live sections in both Bald and fresh Lean images."
   IO.println s!"Replayed {warm} fast links from predecessor bytes and observed plans against fresh Lean links."
   IO.println s!"Observed {full} full preparations ({units} units, {members} members, {ordered} pulls, {refused} refused) and {warm} fast completions."

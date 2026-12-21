@@ -9,23 +9,20 @@ open Arch LinkObjects LinkResolve LinkPlan Relr.Elf
 structure Space where
   owner : Nat
   amount : Nat
-  starts : List (Nat × Nat)
+  offsets : List Nat
 
 def limit (r : Fixup) := 2^(bits r.code+1)
 
 /-- Reserve 24 bytes per distinct target, enough for the guard, a
-possible alignment word and a literal veneer. Put the tightest sites
-nearest the caller. The first word skips the whole reservation. -/
+possible alignment word and a literal veneer. The first word skips
+the whole reservation, even if some bodies only need one B. -/
 def space (rs : List Fixup) (p : Part) : Option Space := do
   let rows := rs.filter (·.owner == p.block.id)
   guard (!rows.isEmpty)
-  let ordered := rows.mergeSort fun a b => limit a - a.offset ≤ limit b - b.offset
-  let keys := (ordered.map (fun r => (r.key,r.addend))).eraseDups
+  let keys := (rows.map (fun r => (r.key,r.addend))).eraseDups
   let k := max 8 p.alignment
   let amount := (4 + 24 * keys.length + k - 1) / k * k
-  let starts := rows.map fun r =>
-    (r.offset,amount - 24 * (keys.idxOf (r.key,r.addend) + 1))
-  return ⟨p.block.id,amount,starts⟩
+  return ⟨p.block.id,amount,rows.map Fixup.offset⟩
 
 def available (slots : List Space) (owner : Nat) := slots.find? (·.owner == owner)
 
@@ -46,8 +43,17 @@ def movePart (slots : List Space) (p : Part) : Part := Id.run do
                  labels, block := {block with sites}}
 
 def moveFixup (slots : List Space) (r : Fixup) : Fixup :=
-  let leadingIsland := (available slots r.owner).bind fun s => s.starts.lookup r.offset
-  {r with offset := shift slots r.owner + r.offset, leadingIsland}
+  let leadingEnd := (available slots r.owner).bind fun s =>
+    if s.offsets.contains r.offset then some s.amount else none
+  {r with offset := shift slots r.owner + r.offset, leadingEnd}
+
+/-- Process the tightest leading branches first. A shared destination
+takes the minimum slack of all its callers. The remaining relocations
+retain their original order. -/
+def order (rs : List Fixup) :=
+  let work := rs.partition (·.leadingEnd.isSome)
+  let room := fun (r : Fixup) => limit r - (r.offset - r.leadingEnd.getD 0)
+  work.1.mergeSort (fun a b => room a ≤ room b) ++ work.2
 
 def resize (p : InputPlan) (slots : List Space) : ResultOf InputPlan := do
   let j := p.job
@@ -57,7 +63,7 @@ def resize (p : InputPlan) (slots : List Space) : ResultOf InputPlan := do
   let input := {j.source.input with regular := j.source.input.regular.map (update slots)}
   let placed ← selectParts j.source.gc j.options .reference input
     (j.parts.map (movePart slots)) j.absolute
-  return {p with job := placed, rows := p.rows.map (moveFixup slots)}
+  return {p with job := placed, rows := order (p.rows.map (moveFixup slots))}
 
 def misses (slots : List Space) (vs : List Veneer) (r : Fixup) : Bool := Id.run do
   let moved := moveFixup slots r

@@ -158,19 +158,33 @@ theorem body_mem {c : Command} {cs : List Command}
     · cases he : d.assignment <;> simp [selectors,he,ih mem]
 
 /-- Orphan insertion guarantees coverage even before layout and its final empty-list check. -/
-theorem expanded (lld : Bool) (src : String) (cs : List Command) (xs : List Merge.Input)
-    (ok : script src = some cs) : leftover (selectors (expand lld cs xs)) xs = [] := by
+theorem expanded {paths count} (lld : Bool) (src : String) (cs : List Command) (xs : List Merge.Input)
+    (ok : scriptFor paths count src = some cs) : leftover (selectors (expand lld cs xs)) xs = [] := by
   have wf : ∀ c ∈ cs, c.assignment = none ∨ c.body = [] := by
-    unfold script at ok
-    obtain ⟨_,_,ok⟩ := bind_ok.mp ok
-    obtain ⟨⟨_,_⟩,_,ok⟩ := bind_ok.mp ok
-    obtain ⟨_,parsed,ok⟩ := bind_ok.mp ok
+    unfold scriptFor at ok
+    obtain ⟨parsed,h,ok⟩ := bind_ok.mp ok
     obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     cases ok
+    have forms : ∀ c ∈ parsed, c.assignment = none ∨ c.body = [] := by
+      have ok := h
+      unfold script at ok
+      obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+      obtain ⟨⟨_,_⟩,_,ok⟩ := bind_ok.mp ok
+      obtain ⟨_,read,ok⟩ := bind_ok.mp ok
+      obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+      cases ok
+      intro c hc
+      obtain ⟨d,m,rfl⟩ := List.mem_map.mp hc
+      exact wellformed read d m
+    unfold withOrigins
+    split
+    · exact forms
     intro c hc
     obtain ⟨d,m,rfl⟩ := List.mem_map.mp hc
-    exact wellformed parsed d m
-  obtain ⟨_,p⟩ := inventory lld (cs.map (describe xs)) ((unclaimed cs xs).map orphan)
+    rcases forms d m with a|empty
+    · exact .inl a
+    · simp [empty]
+  obtain ⟨_,p⟩ := inventory lld (cs.map (describe xs)) ((unclaimed cs xs).map (orphan (residual cs (unclaimed cs xs))))
   apply List.eq_nil_iff_forall_not_mem.mpr
   intro x h
   obtain ⟨hx,skipped⟩ := (unselected ..).mp h
@@ -183,17 +197,21 @@ theorem expanded (lld : Bool) (src : String) (cs : List Command) (xs : List Merg
     rcases wf c hc with e | e
     · exact skipped a (body_mem mem e ha)
     · simp [e] at ha
-  have mem : orphan x ∈ expand lld cs xs :=
+  let scope := residual cs (unclaimed cs xs)
+  have mem : orphan scope x ∈ expand lld cs xs :=
     p.mem_iff.mpr (List.mem_append_left _ (List.mem_map.mpr ⟨x,hu,rfl⟩))
-  have bad := skipped (.select (exactName (spelling x))) (body_mem mem rfl (by simp [orphan]))
-  simp [accepts,acceptsName,Pattern.test,exactName] at bad
+  have bad := skipped (.select (fallback scope x)) (body_mem mem rfl (by simp [orphan]))
+  have site : (x.file,x.index) ∈ (unclaimed cs xs).map (fun y => (y.file,y.index)) :=
+    List.mem_map_of_mem hu
+  by_cases h : qualified cs <;>
+    simp [accepts,acceptsName,Pattern.test,fallback,exactName,scope,residual,h,site] at bad
 
-theorem covered (lld : Bool) (src : String) (cs : List Command) (xs : List Merge.Input)
-    (ok : script src = some cs) : (distribution (selectors (expand lld cs xs)) xs).Perm xs := by
+theorem covered {paths count} (lld : Bool) (src : String) (cs : List Command) (xs : List Merge.Input)
+    (ok : scriptFor paths count src = some cs) : (distribution (selectors (expand lld cs xs)) xs).Perm xs := by
   simpa [expanded lld src cs xs ok] using conservation (selectors (expand lld cs xs)) xs
 
-theorem exhausted {lld : Bool} {objs : List ByteArray} {src : String} {cs : List Command}
-    {xs : List Merge.Input} {t : State} (ok : script src = some cs)
+theorem exhausted {paths count} {lld : Bool} {objs : List ByteArray} {src : String} {cs : List Command}
+    {xs : List Merge.Input} {t : State} (ok : scriptFor paths count src = some cs)
     (run : walk objs ⟨initial lld (configured cs),xs,[]⟩ (expand lld cs xs) = some t) :
     t.left = [] := (allocated_inputs run).trans (expanded lld src cs xs ok)
 
@@ -221,29 +239,30 @@ def graph (objs : List ByteArray) (p : Gc.Policy) : Option Gc.Graph := do
   let units ← objs.indexed.mapM fun (i,b) => (Gc.readUnit b i true).toOption
   return Gc.derive units p
 
-def gcPlan (p : Gc.Policy) (objs : List ByteArray) (src : String) : Option State := do
-  let cs ← script src
+def gcPlan (p : Gc.Policy) (objs : List ByteArray) (src : String) (paths : Origins := #[]) :
+    Option State := do
+  let cs ← scriptFor paths objs.length src
   let xs ← (Merge.inputs objs).toOption
   let live := collect (← graph objs p) cs xs
   walk objs ⟨initial p.lld (configured cs),live,[]⟩ (expand p.lld cs live)
 
-def gcVerify (p : Gc.Policy) (objs : List ByteArray) (src : String) (b : ByteArray) :
+def gcVerify (p : Gc.Policy) (objs : List ByteArray) (src : String) (b : ByteArray) (paths : Origins := #[]) :
     Option (State × Gc.UnitFile × Shdr) := do
-  let s ← gcPlan p objs src
+  let s ← gcPlan p objs src paths
   let u ← (Gc.readUnit b 0 false).toOption
   let table ← (Flow.Input.find u.headers ".symtab" 2).toOption
   guard (acceptsImage s u table)
   return (s,u,table)
 
-theorem gcVerified {p : Gc.Policy} {objs : List ByteArray} {src : String} {b : ByteArray}
-    {s : State} {u : Gc.UnitFile} {table : Shdr} (ok : gcVerify p objs src b = some (s,u,table)) :
+theorem gcVerified {paths : Origins} {p : Gc.Policy} {objs : List ByteArray} {src : String} {b : ByteArray}
+    {s : State} {u : Gc.UnitFile} {table : Shdr} (ok : gcVerify p objs src b paths = some (s,u,table)) :
     s.left = [] ∧ Ordered 0 s.rows s.env.dot ∧
     (Gc.readUnit b 0 false).toOption = some u ∧
     (Flow.Input.find u.headers ".symtab" 2).toOption = some table ∧
     s.rows.length = (allocated u).length ∧
     (∀ row ∈ s.rows.zip (allocated u), rowAt u.b row.1 row.2) ∧
     (∀ sym ∈ s.env.symbols, symbolAt u table sym) ∧
-    ∃ cs xs g, script src = some cs ∧ (Merge.inputs objs).toOption = some xs ∧
+    ∃ cs xs g, scriptFor paths objs.length src = some cs ∧ (Merge.inputs objs).toOption = some xs ∧
       graph objs p = some g ∧
       let live := collect g cs xs
       (distribution (selectors (expand p.lld cs live)) live).Perm live ∧

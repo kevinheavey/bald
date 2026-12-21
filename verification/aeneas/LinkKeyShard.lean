@@ -16,6 +16,7 @@ structure Shard where
 inductive Name where
   | key (k : Std.U32)
   | extra (q : Stamp)
+  deriving DecidableEq
 
 namespace Shard
 

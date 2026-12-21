@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 
 from link_reference import assemble, at, execute, named_sections, require, run, symbols
+from link_reference_frame_audit import audit
 from link_reference_tls import damage, inspect, rows, tls_header
 
 
@@ -87,12 +88,21 @@ def check_script_tls(ref, bald, start):
         run(ref, "--check", image, *args)
         execute(image, 42)
         fields = check_block(image, expected, addr)
-        damage(ref, args, image.read_bytes(), fields)
+        audit(ref, image, args)
+        # Section metadata can be omitted. The logical audit checks
+        # loads, template fields, STT_TLS and both initializer words.
+        damage(ref, args, image.read_bytes(), fields[:-3], check_audit=True)
+        damage(ref, args, image.read_bytes(), fields[-3:])
         for j, linker in enumerate([["ld.bfd"]] + ([[bald, "--flavor", "ld.bfd"]] if bald else [])):
             other = Path(f"tls-{i}-{j}")
             run(*linker, "-static", "-o", other, *args)
             execute(other, 42)
             check_block(other, expected, addr)
+            audit(ref, other, args)
+        # The marker is retained solely by KEEP. Its location must be
+        # recovered from the script when all symbols are absent.
+        script.write_text(SCRIPT.replace("0x421004", hex(addr)).replace("0x420000", "0x420010"))
+        run(ref, "--audit-stripped", image, *args, failure="uncaught exception")
 
     # Ordinary generated data, symbols and assertions see runtime header
     # sizing and the final TLS extents in the same evaluation.
@@ -106,6 +116,7 @@ def check_script_tls(ref, bald, start):
     run(ref, "--check", image, *args)
     execute(image, 42)
     check_block(image, expected, 0x421004)
+    audit(ref, image, args)
     data = image.read_bytes()
     require(symbols(image)["extent"][0] == 12, "incorrect assigned TLS extent")
     require(struct.unpack_from("<IQ", data, at(data, 0x420008)) == (12, 0x421004),
@@ -132,6 +143,7 @@ def check_script_tls(ref, bald, start):
     sparse = Path("sparse-script")
     run(ref, "-o", sparse, "-T", script, "sparse.o")
     run(ref, "--check", sparse, "-T", script, "sparse.o")
+    audit(ref, sparse, ["-T", script, "sparse.o"])
     execute(sparse, 0)
     inspect(sparse.read_bytes(), {"x": (0, 2**23)}, reference=False)
     require(sparse.stat().st_size < 32768, "scripted zero tail consumed file space")

@@ -118,9 +118,20 @@ The [audit](../verification/LinkReferenceFrameAudit.lean) resolves inputs,
 selects code and retains the FDEs for those sections. Ordinary bytes and
 relocation fields pass the static load checks at the candidate's actual
 placements. Each retained FDE must fit a file-backed executable range.
-For stripped files the entry point and relocated references must locate
-every live contribution. Unscripted inputs can also include
+For stripped files the entry point, relocated references and script
+addresses must locate every live contribution. Inputs can also include
 [local-exec TLS](link-tls.md#auditing-a-different-tls-layout).
+
+With `-T`, the [script replay](../verification/LinkReferenceFrameScriptAudit.lean)
+uses the candidate's header count and the measured lengths of its stream
+and index. This also applies to assignments and generated words. Each
+requested address must match the corresponding code, data, TLS, frame
+or index address. The two unwind outputs keep their original names
+without extra padding or other contributions. The [script tests](../verification/link_reference_script_frames.py)
+cover different frame extents in GNU ld and Bald, including generated
+end pointers. A reserved program header absent from the ELF count can
+make the entry disagree with `SIZEOF_HEADERS`. Such an image fails
+audit even when the executable works.
 
 The [stream reader](../verification/LinkReferenceFrameStream.lean)
 starts at the unique PT_GNU_EH_FRAME and needs no section directory.
@@ -417,8 +428,9 @@ python3 verification/link_libc_rust.py "$ref" --bald target/debug/bald-elf
 
 [The Rust reader](../verification/LinkReferenceDynamicRustStd.lean)
 reads the SONAME, hash tables, dynamic symbols and versions of the
-supplied libstd. It selects exported unversioned functions by their
-actual names, including `rust_eh_personality`. The system loader
+supplied libstd. It selects public unversioned Rust functions and
+[sized data objects](link-tls.md#rust-threads-and-tls-destruction)
+by their actual mangled names, plus `rust_eh_personality`. The system loader
 locates this library and its dependencies at execution time. rustc's
 LLVM zPLR encoding uses the same indirect personality and LSDA fields
 as GCC. The reader also checks LLVM's catch and negative filter actions.

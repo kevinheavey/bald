@@ -18,19 +18,26 @@ def inspectAll (rs : Packing.ScriptLayout.Rules) : List ByteArray → ResultOf U
 
 /-- Recover a physical member by its input slot. An object can occur
 more than once or have no externally visible declarations. -/
-def member (base : Nat) (files : List ByteArray) (o : Object) : ResultOf ByteArray := do
+def member (base : Nat) (files : List α) (o : Object) : ResultOf α := do
   let some n := o.fileSlot | throw "missing file slot"
   need (decide (base ≤ n)) "archive slot before group"
   let some data := files[n-base]? | throw "archive slot after group"
   return data
 
-def advance (opt : LinkOptions) (reg : List ByteArray) (archives : List Archive)
-    (mode : ReadMode := .reference) : ResultOf (List ByteArray) := do
+abbrev Pick (α : Type) := List ByteArray → List Object → ResultOf α
+
+def search (opt : LinkOptions) (reg : List ByteArray) (archives : List Archive)
+    (mode : ReadMode) (pick : Pick α) : ResultOf α := do
   let files ← archiveGroup reg.length archives mode
   inspectAll (Packing.ScriptLayout.rules opt) files
   let (i,_,_) ← decodeWith reg files opt mode
-  let added ← ((select i).drop i.regular.length).mapM (member reg.length files)
-  return reg ++ added
+  pick files ((select i).drop i.regular.length)
+
+def advance (opt : LinkOptions) (reg : List ByteArray) (archives : List Archive)
+    (mode : ReadMode := .reference) : ResultOf (List ByteArray) :=
+  search opt reg archives mode fun files picked => do
+    let added ← picked.mapM (member reg.length files)
+    return reg ++ added
 
 def lower (opt : LinkOptions) (gc : Bool) (reg : List ByteArray) : List Stage →
     optParam ReadMode .reference → ResultOf Request

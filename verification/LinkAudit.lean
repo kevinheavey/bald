@@ -9,12 +9,12 @@ def labelMatches (j : Job) (p : Part) (sym : Symbol) : Bool :=
   -- Only publish a row describing the value selected for relocations.
   (lookup j.source.input (key sym.name)).any fun d =>
     d.sectionId == p.block.id && d.value == sym.value && d.size == sym.size &&
-    d.weak == (sym.binding == 2) && d.kind == sym.kind
+    d.binding == sym.binding && d.kind == sym.kind
 
-/-- GNU ld can retain a hidden global in the static table. LLD can
+/-- GNU ld can retain internal and hidden globals. LLD can
 localize it. Only explicit script localization can clear st_other. -/
 private def localized (other : Nat) (s : Symbol) :=
-  other == 2 && s.binding == 0 && s.other == 2
+  (other == 1 || other == 2) && s.binding == 0 && s.other == other
 
 private def scriptLocal (j : Job) (other : Nat) (s : Symbol) :=
   other == 2 && j.options.hidden.contains s.name && s.binding == 0 && s.other == 0
@@ -65,6 +65,7 @@ def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
       continue
     let [found] := matchesName
       | throw s!"ambiguous or missing {String.ofList (sym.name.map Char.ofNat)}"
+    need (sym.binding != 10 || found.kind == 1) "GNU unique symbol type mismatch"
     need (found.other == other || scriptLocal j other found) "symbol visibility mismatch"
     need ((found.binding == sym.binding || localized other found || scriptLocal j other found) && found.value ≥ sym.value &&
       found.size == sym.size) "binding, size or address mismatch"
@@ -164,6 +165,7 @@ def placeParts (j : Job) (b : ByteArray)
     (resolve : FileInfo → List Segment → ResultOf (Part → ResultOf Nat))
     (provided : List (List Nat) := []) (machine : Nat := 62) : ResultOf Layout := do
   let f ← readInfoFor 8 2 machine b
+  need (!f.symbols.any (fun s => s.binding == 10) || number b 7 1 == 3) "GNU unique symbol without GNU OS ABI"
   let start := number b 32 8
   let n := number b 56 2
   need (start ≥ 64 && number b 54 2 == 56 && n > 0 && start + n*56 ≤ b.size) "PHDR extent"

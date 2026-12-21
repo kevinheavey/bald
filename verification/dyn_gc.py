@@ -47,13 +47,8 @@ def instrument(crate, source):
     return source + (HERE / "dyn_gc_observe.rs").read_text()
 
 
-def build(tmp):
-    saved = observer.OBSERVED
-    try:
-        observer.OBSERVED = {"bald-gc-mark", "bald-gc-state"}
-        return observer.build(tmp, instrument)
-    finally:
-        observer.OBSERVED = saved
+def build(tmp, observe=instrument):
+    return observer.build(tmp, observe, crates={"bald-gc-mark", "bald-gc-state"})
 
 
 FIRST = """

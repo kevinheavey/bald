@@ -32,7 +32,7 @@ def ordinary (loader : Name) (objects libs runtime : List ByteArray)
   let cxx := !classes.isEmpty || exceptions.any (·.language == .cxx)
   let support := if cxx then Cxx.imports else Cxx.atExit :: (if rust.isSome then [Cxx.resume] else [])
   let boot := {cStartup with
-    functions := functions ++ support ++ rust.toList.flatMap RustStd.Library.functions,
+    functions := functions ++ support ++ rust.toList.flatMap RustStd.Library.exports,
     addresses := if cxx then Cxx.types else []}
   let x ← Batch.assemble (ascii "<main>") none (some loader) files libs runtime {boot with handle := true}
   let (base,offset) ← withStub loader x now runpath output
@@ -57,7 +57,7 @@ def needsBatch (b : ByteArray) : Except String Bool := do
   let f ← readInfoAs 8 1 b
   let some strings := f.sections[number b 62 2]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
-  let mut ordinary := f.symbols.any (fun s => s.binding == 2 || s.other != 0 ||
+  let mut ordinary := f.symbols.any (fun s => s.kind == 10 || s.binding == 2 || s.other != 0 ||
     s.name == Batch.Handle.name)
   for s in f.sections do
     if s.flags &&& 2 == 0 || s.size == 0 then continue
@@ -74,7 +74,8 @@ def needsBatch (b : ByteArray) : Except String Bool := do
 def prepareMany (loader : Name) (b : ByteArray) (more : List ByteArray) (now : Bool)
     (rust : Option ByteArray) (runpath : Option Name) (libs runtime : List ByteArray)
     (output : OutputOptions := {}) : Except String Image := do
-  if rust.isSome || !more.isEmpty || (← needsBatch b) then
+  if rust.isSome || !more.isEmpty || (← needsBatch b) ||
+      (snapshots libs runtime).any (fun s => (readLibrary s).toOption.isNone) then
     return ← ordinary loader (b::more) libs runtime now runpath output (← rust.mapM RustStd.read)
   prepare loader b now rust runpath libs runtime output
 

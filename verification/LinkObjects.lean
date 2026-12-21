@@ -45,7 +45,7 @@ abbrev maxAlignment : Nat := 2^46
 
 def fromSymbol (file i : Nat) (sym : Symbol) : Defn :=
   let k := if sym.binding = 0 then localKey file i else key sym.name
-  ⟨k,file*65536+sym.sect,sym.value,sym.binding == 2,sym.size,sym.kind,
+  ⟨k,file*65536+sym.sect,sym.value,sym.binding,sym.size,sym.kind,
     if sym.sect == shnCommon then some sym.name else none⟩
 
 /-- A non-file SHN_ABS symbol retains a file-qualified identity for
@@ -117,6 +117,14 @@ theorem classify_exact (mode id off kind k addend weakUndef) :
       ⟨id, off, kind, some k, addend, mode == .reference && weakUndef⟩ := by
   cases mode <;> cases kind <;> rfl
 
+/-- GNU C++ inline variables commonly use a unique object binding in
+a COMDAT. The static linker keeps its binding in the output and applies
+strong definition rules after group selection. -/
+def externalBinding (mode : ReadMode) (sym : Symbol) :=
+  sym.binding == 1 || sym.binding == 2 ||
+    (mode == .reference && sym.binding == 10 && sym.kind == 1 &&
+      sym.sect > 0 && sym.sect < 0xff00)
+
 def rowKey (mode : ReadMode) (idx : Nat) (file : FileInfo) (index : Nat) (sym : Symbol) :
     ResultOf Nat :=
   if sym.binding == 0 && mode == .reference then do
@@ -125,7 +133,7 @@ def rowKey (mode : ReadMode) (idx : Nat) (file : FileInfo) (index : Nat) (sym : 
       "invalid local target"
     pure (localKey idx index)
   else do
-    need (sym.binding == 1 || sym.binding == 2) "expected external binding"
+    need (externalBinding mode sym) "expected external binding"
     pure (key sym.name)
 
 def weakZero (sym : Symbol) :=
@@ -243,8 +251,8 @@ def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × S
             "unsupported local symbol"
           return (some defn,none)
     return (none,none)
-  need ((sym.binding == 1 || sym.binding == 2) && !sym.name.isEmpty &&
-    (sym.other == 0 || (mode == .reference && (sym.other == 2 || sym.other == 3))) &&
+  need (externalBinding mode sym && !sym.name.isEmpty &&
+    (sym.other == 0 || (mode == .reference && (sym.other == 1 || (sym.other == 2 || sym.other == 3)))) &&
     sym.kind ≤ 2)
     "unsupported external symbol or visibility"
   let k := key sym.name
@@ -305,7 +313,20 @@ def visibilityRequests (f : FileInfo) :=
   f.symbols.toList.filterMap fun s =>
     if s.binding != 0 && s.other != 0 then some (s.name,s.other) else none
 
-def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : ResultOf Metadata := do
+/-- Only the dynamic writer has a lowering for GNU indirect functions.
+An IFUNC definition names the resolver, which must lie inside code. -/
+def resolverDeclaration (idx : Nat) (f : FileInfo) (next : Nat × Symbol → ResultOf Declaration)
+    (row : Nat × Symbol) : ResultOf Declaration := do
+  let (i,s) := row
+  if s.kind != 10 then return ← next row
+  need (i > 0 && s.sect != 0 && s.binding ≤ 2 && (s.binding == 0 || !s.name.isEmpty) &&
+    (s.other == 0 || (s.binding != 0 && [2,3].contains s.other)) &&
+    f.sections[s.sect]?.any (fun sec => sec.kind == 1 && sec.flags &&& 7 == 6 &&
+      s.value < sec.size && s.value+s.size ≤ sec.size)) "invalid GNU IFUNC resolver"
+  return (some (fromSymbol idx i s),none)
+
+def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
+    (allowIfunc : Bool := false) : ResultOf Metadata := do
   let some strings := f.sections[number b 62 2]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
   let groups ← (f.sections.toList.filter fun s => s.kind == 17).mapM (readGroup idx b f)
@@ -316,7 +337,8 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : Resu
   let declaration := match mode with
     | .runtime => runtimeDeclaration idx f
     | _ => readDeclaration idx mode f
-  let rows ← f.symbols.toList.indexed.mapM declaration
+  let read := if allowIfunc then resolverDeclaration idx f declaration else declaration
+  let rows ← f.symbols.toList.indexed.mapM read
   need (mode == .certificate || f.table == 0 || orderedBindings f) "invalid symbol table sh_info"
   let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx,visibilityRequests f⟩
   return ⟨obj,strings⟩
@@ -426,7 +448,7 @@ theorem Assignment.nonzero (a : Assignment) : a.index ≠ 0 := by
   · decide
 
 def Assignment.defn (a : Assignment) : Defn :=
-  ⟨key a.name.bytes,0,a.value,false,0,0,none⟩
+  ⟨key a.name.bytes,0,a.value,1,0,0,none⟩
 
 /-- The selected input sections associated with a linker-provided
 section boundary. The addresses are hints for external audits. -/
@@ -442,6 +464,7 @@ structure LinkOptions where
   script : Option String := none
   markers : List SectionMarker := []
   hidden : List (List Nat) := []
+  origins : Relr.Dynamic.Script.Origins := #[]
 
 def LinkOptions.assignmentIndex (opt : LinkOptions) (k : Nat) :=
   ((opt.definitions.find? fun a => a.defn.key == k).map Assignment.index).getD shnAbs
@@ -490,10 +513,13 @@ structure Job where
   absolute : List Absolute
 
 /-- Merge declarations by spelling, independently of the winning definition.
-STV_HIDDEN is more restrictive than STV_PROTECTED despite its lower code. -/
+An explicit script or private callback boundary is hidden. Otherwise
+INTERNAL precedes HIDDEN, then PROTECTED, then DEFAULT. -/
 def Job.visibility (j : Job) (name : List Nat) : Nat :=
   let requests := (select j.source.input).flatMap Object.visibility
-  if requests.contains (name,2) || j.options.concealed name then 2
+  if j.options.concealed name then 2
+  else if requests.contains (name,1) then 1
+  else if requests.contains (name,2) then 2
   else if requests.contains (name,3) || j.options.marked name then 3 else 0
 
 def Job.other (j : Job) (name : List Nat) (info : Nat) :=
@@ -542,7 +568,7 @@ def LinkOptions.scriptRoots (opt : LinkOptions) (s : Source) (ps : List Part) : 
   match opt.script.bind Relr.Dynamic.Script.script with
   | none => []
   | some cs =>
-    let keep := Relr.Dynamic.Script.Index.roots cs
+    let keep := Relr.Dynamic.Script.Index.roots (Relr.Dynamic.Script.withOrigins opt.origins cs)
     let matches' := ps.filter fun p => Relr.Dynamic.Script.Index.matchesInput keep p.scriptInput
     (selectBy s Part.block matches').map (fun p => p.block.id) ++
       ScriptKeep.targets s (matches'.map Part.block)

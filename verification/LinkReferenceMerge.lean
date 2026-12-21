@@ -36,7 +36,7 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf Sharing
   let l := placement j xs
   let t := tables j xs
   let count := t.allocated.length+4
-  let hdr := elfHeader (target l j.start) (programs c).length t.shoff count
+  let hdr := elfHeader t.osabi (target l j.start) (programs c).length t.shoff count
   let ph := (programs c).indexed.flatMap fun (i,d) => programCells (64+i*56) d
   ⟨c.source,l,⟨beginAt c,t.symoff,t.shoff,count,hdr ++ ph,t.cells⟩,[]⟩
 

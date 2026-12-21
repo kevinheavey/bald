@@ -38,7 +38,7 @@ theorem request_iff (ok : prepare r = .ok j) (name : Name) {v : Nat} (nz : v ≠
   exact List.mem_filterMap.mpr ⟨sym,List.mem_iff_getElem?.mpr ⟨i,by simpa using slot⟩,
     by simp [global,nz]⟩
 
-/-- Read st_other from the emitted ELF64 row. Hidden dominates protected
+/-- Read st_other from the emitted ELF64 row. Internal dominates hidden and protected
 independently of extraction order and of the winner's own st_other.
 Array boundaries and hidden script assignments are hidden.
 Other section markers request protected visibility. -/
@@ -46,10 +46,11 @@ theorem visibility_byte (ok : prepare r = .ok j) (file : Executable j out)
     {i : Nat} {sym : Objects.Symbol} (slot : (outputTables j).decoded.symbols[i]? = some sym)
     (global : (outputTables j).firstGlobal ≤ i) :
     let value := number out ((outputTables j).st.start + i*24 + 5) 1
-    (value = 2 ↔ Requests r j sym.name 2 ∨ j.options.concealed sym.name) ∧
-    (value = 3 ↔ ¬ Requests r j sym.name 2 ∧ j.options.concealed sym.name = false ∧
-      (Requests r j sym.name 3 ∨ j.options.marked sym.name)) ∧
-    (value = 0 ↔ ¬ Requests r j sym.name 2 ∧ ¬ Requests r j sym.name 3 ∧
+    (value = 2 ↔ (¬ Requests r j sym.name 1 ∧ Requests r j sym.name 2) ∨ j.options.concealed sym.name) ∧
+    (value = 1 ↔ Requests r j sym.name 1 ∧ j.options.concealed sym.name = false) ∧
+    (value = 3 ↔ ¬ Requests r j sym.name 1 ∧ ¬ Requests r j sym.name 2 ∧
+      j.options.concealed sym.name = false ∧ (Requests r j sym.name 3 ∨ j.options.marked sym.name)) ∧
+    (value = 0 ↔ ¬ Requests r j sym.name 1 ∧ ¬ Requests r j sym.name 2 ∧ ¬ Requests r j sym.name 3 ∧
       j.options.marked sym.name = false ∧ j.options.hidden.contains sym.name = false) := by
   have binding := row_binding slot
   have ne : sym.info / 16 ≠ 0 := fun h => Nat.not_lt_of_ge global (binding.2.mpr h)
@@ -60,13 +61,19 @@ theorem visibility_byte (ok : prepare r = .ok j) (file : Executable j out)
     exact (output_symbol ok file pos).2.2
   dsimp only
   rw [raw,binding.1,Job.other,ite_eq_right ne,Job.visibility,
+    ← request_iff ok _ (by decide : 1 ≠ 0),
     ← request_iff ok _ (by decide : 2 ≠ 0),← request_iff ok _ (by decide : 3 ≠ 0)]
   simp only [Bool.or_eq_true,List.contains_iff_mem]
+  by_cases hidden : j.options.concealed sym.name
+  · simp [hidden]
+    simp [LinkOptions.concealed,LinkOptions.privateMarker] at hidden
+    grind
+  by_cases i : (sym.name,1) ∈ (select j.source.input).flatMap Object.visibility
+  · simp [hidden,i]
   by_cases h : (sym.name,2) ∈ (select j.source.input).flatMap Object.visibility
-  · simp [h]
+  · simp [hidden,i,h]
   by_cases p : (sym.name,3) ∈ (select j.source.input).flatMap Object.visibility <;>
-    cases e : j.options.marked sym.name <;> cases q : LinkArrays.boundary sym.name <;>
-    by_cases v : sym.name ∈ j.options.hidden <;>
-    simp [h,p,LinkOptions.concealed,LinkOptions.privateMarker,e,q,v]
+    simp [hidden,i,h,p] <;>
+    simp [LinkOptions.concealed] at hidden <;> grind
 
 end LinkReference

@@ -109,7 +109,7 @@ theorem moduleId (c : TlsUse.Certificate x b) (enabled : x.localSites.isEmpty = 
     ∃ rs, records c.obj = .ok rs ∧ ∃ r ∈ rs, r.offset = tuple x ∧
       lower cfg os mods c.obj r = .ok (.data (word (dtpmod w))) := by
   refine ⟨requests x,c.relocated,_,moduleRow enabled,rfl,?_⟩
-  simp [lower,Relr.Dynamic.Runtime.tlsAction,need,found]
+  simp [lower,Relr.Dynamic.Runtime.recipe,Relr.Dynamic.Runtime.tlsAction,need,found]
   rfl
 
 theorem address (c : TlsUse.Certificate x b) (hu : u ∈ x.localSites) (lookup : u.lookup = false)

@@ -239,7 +239,13 @@ fn link_impl<'a>(
             lazy,
             lazy_positions,
             bitcode_positions,
-            library_positions,
+            // A library defines, at its position, the names no earlier one does.
+            library_inputs: (library_positions.into_iter().zip(&libraries).enumerate())
+                .map(|(index, (at, library))| {
+                    let first = |name: &&String| shared_definitions.get(name.as_str()) == Some(&index);
+                    (at, library.export_order.iter().filter(first).cloned().collect())
+                })
+                .collect(),
             lto,
             objects,
             opts,

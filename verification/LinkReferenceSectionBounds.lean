@@ -34,7 +34,7 @@ def published (b : ByteArray) (s : Edge) (h : Packing.OutputSection) : ResultOf 
       Relr.Mapping.mapRange (segments b) b.size base row.size == some row.start))
     "invalid named section extent"
   let [sym] := f.symbols.toList.filter fun x =>
-    x.name == s.name.bytes && (x.binding != 0 || x.other == 2 || h.row.array.isSome)
+    x.name == s.name.bytes && (x.binding != 0 || x.other == 1 || x.other == 2 || h.row.array.isSome)
     | throw "missing or ambiguous section boundary"
   need (sym.sect == shnAbs || sym.sect == row.index) "wrong section for boundary"
   return base

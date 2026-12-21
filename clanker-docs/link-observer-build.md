@@ -142,6 +142,74 @@ publication intact. These are implications of successful replay of
 the observations. Capture fidelity, the choice of operations by Rust
 and the native commit itself still require separate justification.
 
+## Both relocation writers at each edit
+
+[Publication.operands](../verification/LinkHistoryOperands.lean) recovers
+one admissible input extraction order for a checked native link and
+its fresh Lean counterpart. Each live named relocation uses the same
+winner. The address for the native field can be a retained entry that
+jumps to the winner. The fresh file uses its own placement directly.
+
+[Publication.translated](../verification/aeneas/LinkFreshHistory.lean)
+applies the functionally translated Rust fresh and replacement writers
+to every such field of a fast publication. At each placement both
+writers produce the bytes actually loaded from that image and preserve
+the rest of their input buffer. On the native side these bytes also
+come from the recorded stores or the preceding file. The proof is for
+ordinary supported x86-64 forms and any covering buffer and typed
+arguments satisfying the writer's value-table and machine bounds. It
+does not infer those arguments from the executable. The same job also
+checks the translated writer property for every successful ordinary
+Lean repair, independently of observation.
+
+## Whole input sections
+
+Use `LinkObservedReplay --sections` when each live input contribution
+survives as one contiguous range. [The checker](../verification/LinkHistorySections.lean)
+recovers separate layouts for Bald and the fresh runtime link.
+For a frame section it finds the active FDE through the search index,
+skipping retired entries. It checks the entire contribution and load
+mapping at that placement. Reusing one folded CIE as the start of two
+distinct sections fails this check.
+
+[The Aeneas proof](../verification/aeneas/LinkBatchHistory.lean)
+then starts from each physical input section and its ELF symbol and
+relocation tables. At both layouts, the translated fresh and replacement
+writers reproduce all mapped bytes of each initialized contribution.
+Zero-fill has its own storage guarantee. The result includes edits
+after a refusal. Given a valid shard partition and routing for
+the input names, `Checked.scanned` uses the translated ELF readers and
+ID assignment at both placements. `Checked.sharded` additionally uses
+the sharded COMDAT selection. A weak and a strong query for the
+same name can share a label when that revision has a winner.
+
+[The dedicated history](../verification/link_sections_history.py)
+keeps CFI on one unchanged caller through promotion, removal, archive
+pulls, GC and changed assignments. It verifies 221 contributions on
+each side in 26 publications and checks a duplicate-definition refusal.
+The main history still uses the per-operand and unwind checks for
+forwarding jumps and folded frames.
+
+## Validated field writes
+
+The same Aeneas job translates
+[`apply_validated_write`](../crates/bald-output-patch/src/lib.rs) and its
+range and payload getters as functions. [The field theorem](../verification/aeneas/LinkFieldWrite.lean)
+covers the range subtraction, mutable slice selection, access to the
+eight-byte source array, copy and write-back. [The byte theorem](../verification/aeneas/LinkFieldBytes.lean)
+proves that every address outside the destination keeps its value.
+
+[LinkPatch.Field.publication](../verification/aeneas/LinkFieldProgram.lean)
+applies to any accepted in-place patch of an addressable file. Its
+ordered replay uses the translated operation for every store up to
+eight bytes, including relocation fixups after a resize. For each such
+store there is a valid Rust argument, and every possible choice of the
+unused source bytes yields the same next slice. Larger copies use the
+byte-store semantics. This accounts for short copies by their effects
+even when Rust uses a bulk copy primitive. The proof permits overlap
+between successive operations. It starts at the validated plan and
+does not prove plan selection or file-system behavior.
+
 ## Extracted copy loop
 
 The [Aeneas reference job](../scripts/check-aeneas.sh) translates the

@@ -46,13 +46,13 @@ private theorem programsAt (j : Job) :
     Interval 0 (64 + 56*((batches j).length+2)) (directory j).head := by
   have count : (programs j).length = (batches j).length+2 := by
     simp [programs,region_count]
-  have header (a b c d) : Interval 0 64 (elfHeader a b c d) := by
+  have header (abi a b c d) : Interval 0 64 (elfHeader abi a b c d) := by
     simp [Interval,elfHeader,Cell.follows,Cell.stop]
   have ph (p d) : Interval p (p+56) (programCells p d) := by
     simp [Interval,programCells,Cell.follows,Cell.stop, List.pairwise_cons]
   have rows := table programCells 56 ph (programs j) 64
   rw [count,Nat.mul_comm ((batches j).length+2)] at rows
-  exact (header _ _ _ _).append rows (by decide)
+  exact (header _ _ _ _ _).append rows (by decide)
 
 private theorem literals (p : Nat) (xs : List Nat) :
     Interval p (p+xs.length) (literalCells p xs) := by

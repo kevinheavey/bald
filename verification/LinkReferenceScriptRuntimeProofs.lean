@@ -26,14 +26,14 @@ theorem accepted (ok : place j src rs = .ok x) :
 
 theorem headers (encoded : (image j p frames).encode = some b) :
     loads b = programs p := by
-  apply read_programs (entryPoint := target (layout j p) j.start)
+  apply read_programs (osabi := (tables j p).osabi) (entryPoint := target (layout j p) j.start)
     (off := (tables j p).shoff) (count := (tables j p).allocated.length+4)
     (machine := 62) (flags := 0)
   exact fun c m => (Image.correct encoded).1.2 c (List.mem_append_left _ m)
 
 theorem actual_size (ok : Valid p) (encoded : (image j p frames).encode = some b) :
     ScriptLayout.tableSize b = size p := by
-  have read {c : Cell} (m : c ∈ elfHeader (target (layout j p) j.start) (programs p).length
+  have read {c : Cell} (m : c ∈ elfHeader (tables j p).osabi (target (layout j p) j.start) (programs p).length
       (tables j p).shoff ((tables j p).allocated.length+4)) : number b c.pos c.width = c.val :=
     (Image.correct encoded).1.2 c (List.mem_append_left _ (List.mem_append_left _ m))
   have eh : number b 52 2 = 64 := read (c := ⟨52,2,64⟩) (by simp [elfHeader])

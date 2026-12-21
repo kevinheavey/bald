@@ -39,7 +39,7 @@ def encoding (machine flags : Nat) (fs : List Field) : Encoding :=
   let table := pool entries
   let indices := NameIndex.lookup entries
   let off := roundTo 8 (names + table.length)
-  let hdr := (elfHeader 0 0 off (n+3) 1 machine flags).filter fun c => c.pos != 32 && c.pos != 54
+  let hdr := (elfHeader 0 0 0 off (n+3) 1 machine flags).filter fun c => c.pos != 32 && c.pos != 54
   let tail := (fs.indexed.flatMap (Field.header indices off)) ++
     sectionCells (off+64*(n+1)) (indices.find tab) 2 0 0 syms 24 (n+2) 1 8 24 ++
     sectionCells (off+64*(n+2)) (indices.find strings) 3 0 0 names table.length 0 0 1 0
@@ -123,7 +123,7 @@ def materialize (machine flags : Nat) (opt : LinkOptions) (external : Option Nat
   let j ← observe base
   let xs := j.parts.map Part.scriptInput
   need (!xs.any fun x => (Script.spelling x).startsWith ScriptWords.tag) "reserved script data name"
-  let slots ← fields xs cs.indexed
+  let slots ← fields xs (Script.withOrigins opt.origins cs).indexed
   if (ScriptWords.words cs).isEmpty && slots.isEmpty then return base
   let full ← measure machine flags external append survey slots
   let final ← append (← encode machine flags full)
@@ -136,7 +136,15 @@ def materialize (machine flags : Nat) (opt : LinkOptions) (external : Option Nat
 def input (r : Request) : ResultOf Job := do
   parseWith r.regular (← r.members) r.gc r.options .reference
 
+/-- A generated object goes before an open lazy group. Shift the
+origins of those members by the same one slot as their section IDs. -/
+def append (r : Request) (b : ByteArray) : ResultOf Request := do
+  let slots := r.options.origins
+  let i := r.regular.length
+  let origins := if i < slots.size then slots.extract 0 i ++ #[none] ++ slots.extract i else slots
+  return {r with regular := r.regular ++ [b], options := {r.options with origins}}
+
 def prepare (r : Request) (external : Option Nat) : ResultOf Request :=
-  materialize 62 0 r.options external r (fun b => pure {r with regular := r.regular ++ [b]}) input
+  materialize 62 0 r.options external r (append r) input
 
 end LinkReference.ScriptData

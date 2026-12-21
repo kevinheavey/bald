@@ -20,8 +20,8 @@ def declaration (file : Nat) (f : FileInfo) (row : Nat × Symbol) : Declaration 
     if demands sym then some ⟨key sym.name,sym.binding == 2⟩ else none)
 
 def Bounds (f : FileInfo) (sym : Symbol) : Prop :=
-  (sym.binding = 0 ∨ ((sym.binding = 1 ∨ sym.binding = 2) ∧ sym.name ≠ []) ∧ sym.kind ≤ 2) ∧
-  (defines f sym → (sym.other = 0 ∨ sym.other = 2 ∨ sym.other = 3) ∧ sym.kind ≤ 3 ∧
+  (sym.binding = 0 ∨ ((sym.binding = 1 ∨ sym.binding = 2 ∨ (sym.binding = 10 ∧ sym.kind = 1)) ∧ sym.name ≠ []) ∧ sym.kind ≤ 2) ∧
+  (defines f sym → (sym.other = 0 ∨ sym.other = 1 ∨ sym.other = 2 ∨ sym.other = 3) ∧ sym.kind ≤ 3 ∧
     (sym.sect = shnAbs ∨ (∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size) ∨
       sym.sect = shnCommon ∧ sym.binding = 1 ∧ sym.kind = 1 ∧ sym.size > 0 ∧
         sym.value > 0 ∧ maxAlignment % sym.value = 0))
@@ -83,8 +83,10 @@ private theorem row_exact {file f i sym d}
     have global : sym.binding ≠ 0 := by simpa using notLoc
     obtain ⟨_,check,next⟩ := bind_read ok
     have ordinary := checked check
-    simp [mode] at ordinary
-    have binding : (sym.binding = 1 ∨ sym.binding = 2) ∧ sym.name ≠ [] := ordinary.1.1
+    simp [mode,externalBinding] at ordinary
+    have binding : (sym.binding = 1 ∨ sym.binding = 2 ∨ (sym.binding = 10 ∧ sym.kind = 1)) ∧ sym.name ≠ [] := by
+      have ext := ordinary.1.1
+      grind
     split at next
     · rename_i undef
       have idx := beq_iff_eq.mp undef

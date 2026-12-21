@@ -58,7 +58,7 @@ def lean_outputs(ref, obj, directory):
         args = ["-z", "now", "-shared", "-soname", path.name, "--version-script", script, obj]
         command(ref, "--flavor", flavor, "-o", path, *args)
         command(ref, "--flavor", flavor, "--check", path, *args)
-        command(ref, "-o", directory / "bad.so", "-shared", "-soname", "bad.so", client, path,
+        command(ref, "-o", directory / "bad.so", "-shared", "-z", "defs", "-soname", "bad.so", client, path,
                 failure="unresolved import")
         # Clearing just bit 15 leaves a legal global index but changes
         # whether a bare static request may pick the row.

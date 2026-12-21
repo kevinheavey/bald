@@ -41,6 +41,21 @@ theorem planned {p before pending out} (ok : plan p before pending = .ok out) :
     · exact Or.inl h
     · exact Or.inr h
 
+theorem ordered (rs : List Fixup) : (order rs).Perm rs := by
+  simp only [order,List.partition_eq_filter_filter]
+  apply List.Perm.trans ((List.mergeSort_perm _ _).append_right _)
+  exact List.filter_append_perm _ rs
+
+/-- Each allocation ends exactly where the previous one began,
+keeps the next free boundary aligned and leaves the entry guard
+intact. The body sits as close as possible to the original caller. -/
+theorem packed {pos : Nat} {jump : Bool} (aligned : pos % 8 = 0)
+    (room : (if jump then 8 else 24) + 4 ≤ pos) :
+    let a := island (leadingStart pos jump) true jump
+    4 ≤ a.first ∧ a.first % 8 = 0 ∧ a.stop = pos ∧
+      a.offset + (if jump then 4 else 16) = pos := by
+  cases jump <;> simp [island,leadingStart,Island.stop] at room ⊢ <;> omega
+
 theorem distance (slots : List Space) (r q : Fixup) (same : r.owner = q.owner) :
     ((moveFixup slots r).offset : Int) - (moveFixup slots q).offset =
       (r.offset : Int) - q.offset := by
