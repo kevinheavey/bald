@@ -1930,6 +1930,63 @@ requested both indexes together. The DWARF 5 fixtures included real
 name contributions to merge. Program and debug bytes, diagnostics
 and debuglink CRCs matched the prior implementation.
 
+### Reusing relocated bytes for a compressed GDB index (Ryzen 9 7950X3D, 2026-12-21)
+
+With `--gdb-index` alone, keep the relocated input to a fresh,
+multi-shard compression until the index pass can borrow it. Match
+the decoded length and every encoded byte, including the header,
+against the section in the completed image. This also covers
+duplicate names, script placement and late writes. Any mismatch
+takes the ordinary decoding path. Exclude explicit incremental
+compression, single streams and sections beyond the decoder's
+size limit. Keep at most one buffer per index input. Name discovery
+may skip the optional string and line tables, so limit each of those
+to 512 MiB. An uncapped trial kept Bevy's 805 MiB string table with
+no clear elapsed-time benefit.
+
+Whole-link times against `ce3a350dc3` on warm ext4 with fresh output,
+automatic workers and caching off unless shown. Kernel and Mold used
+four balanced pairs with caching off. Other rows used two.
+
+| With `--gdb-index` | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| kernel, zlib | 959 → 852 | −10.8% | −11.8% |
+| kernel, zstd | 865 → 822 | −4.8% | −6.0% |
+| Mold, zlib | 475 → 349 | −27.2% | −26.6% |
+| Mold, zstd | 402 → 306 | −23.6% | −22.6% |
+| Zed, zlib | 948 → 936 | −1.2% | +0.3% |
+| Zed, zstd | 908 → 889 | −2.1% | −2.2% |
+| Clang, zlib | 5759 → 4580 | −20.5% | −19.8% |
+| Clang, zstd | 4549 → 3941 | −13.4% | −12.4% |
+| Bevy, zlib | 4453 → 4036 | −9.4% | −7.8% |
+| Bevy, zstd | 4115 → 3739 | −9.1% | −7.2% |
+| kernel, zlib and private empty cache | 972 → 868 | −10.7% | −7.3% |
+| Mold, zlib and private empty cache | 528 → 348 | −34.0% | −32.9% |
+
+Across 17 timings, both Mold codecs and the zlib kernel with caching
+off cleared the 1% margin on both clocks with Holm correction.
+Treat the other changes as descriptive. Zed was close either way.
+At two workers the zlib kernel took 2686 → 2156 ms and Mold took
+1706 → 1181 ms. The raw controls and the combined split-file path
+do not retain compression inputs.
+
+Separate stats and no-fork counter runs put the zlib index pass at
+161 → 54 ms on the kernel and 170 → 13 ms on Mold. Total CPU fell
+13% and 21% respectively. With zstd the CPU reductions were 6% and 14%.
+Retaining original bytes can increase peak RSS. Two opposite-order
+no-fork zlib runs measured 2615 → 2851 MiB on the kernel,
+2211 → 2223 MiB on Mold, 22680 → 23148 MiB on Bevy and
+32049 → 32281 MiB on Clang.
+
+All output bytes matched. Bevy still had a full symbol table.
+Clang, Zed and the kernel had unit and address tables only. The
+kernel warning and Mold's warning and omission of the incomplete
+index persisted. Cross-checks covered 144 links with caching off
+and 144 explicit incremental links, both ELF drivers, one and eight
+workers, six targets, both byte orders and both codecs plus raw
+DWARF. GDB read types, values and functions from 48 Rust DWARF 4/5
+links and read data and source locations from twelve C links.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

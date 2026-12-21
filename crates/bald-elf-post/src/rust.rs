@@ -47,7 +47,7 @@ pub(super) fn supplement<'a>(
     par: &bald_par::Par,
     sections: &DebugSections<'a>,
     missing: &[Unit],
-    image: &[u8],
+    image: super::DebugImage<'_>,
     input: Option<&InputPubs<'a>>,
     hint: &(dyn Fn(usize) + Sync),
     storage: &'a LinkStorage,

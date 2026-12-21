@@ -32,10 +32,54 @@ const INDEX_SOURCES: [&[u8]; 8] = [
     b".debug_gnu_pubtypes",
 ];
 
+/// A fresh independently encoded stream and the exact bytes that produced it.
+pub struct IndexSource<'a> {
+    pub encoded: &'a [Vec<u8>],
+    pub raw: &'a [u8],
+}
+
+impl IndexSource<'_> {
+    fn matches(&self, par: &bald_par::Par, bytes: &[u8], size: u64) -> bool {
+        self.raw.len() as u64 == size && matches_parts(par, self.encoded, bytes)
+    }
+}
+
+/// Compare complete shards, including the compression header.
+fn matches_parts(par: &bald_par::Par, parts: &[Vec<u8>], bytes: &[u8]) -> bool {
+    if parts.len() <= 8 || bytes.len() < 1 << 20 {
+        return parts
+            .iter()
+            .try_fold(bytes, |rest, part| rest.strip_prefix(part.as_slice()))
+            .is_some_and(<[u8]>::is_empty);
+    }
+    let (a, b) = parts.split_at(parts.len() / 2);
+    let at = a.iter().map(Vec::len).sum();
+    let Some((x, y)) = bytes.split_at_checked(at) else {
+        return false;
+    };
+    let (left, right) = par.join(|par| matches_parts(par, a, x), |par| matches_parts(par, b, y));
+    left && right
+}
+
+/// Keep the mandatory index sources. Also keep ordinary-sized string
+/// and line tables but avoid holding large optional inputs through the
+/// output write. Name discovery may never need those tables.
+pub fn index_input(name: &[u8], size: usize) -> bool {
+    INDEX_SOURCES.contains(&name)
+        || (size <= 512 << 20
+            && matches!(name, b".debug_str" | b".debug_str_offsets" | b".debug_line_str" | b".debug_line"))
+}
+
+#[derive(Clone, Copy)]
+struct DebugImage<'a> {
+    bytes: &'a [u8],
+    sources: &'a [IndexSource<'a>],
+}
+
 /// The index's source sections as the output holds them, inflated where
 /// `--compress-debug-sections` compressed them: the builder parses DWARF,
 /// not an ELF compression header and its stream.
-fn index_sources<'a>(par: &bald_par::Par, image: &'a [u8]) -> Result<[Cow<'a, [u8]>; 8]> {
+fn index_sources<'a>(par: &bald_par::Par, image: DebugImage<'a>) -> Result<[Cow<'a, [u8]>; 8]> {
     let mut sources: [Cow<'_, [u8]>; 8] = Default::default();
     for (source, name) in sources.iter_mut().zip(INDEX_SOURCES) {
         if let Some(section) = debug_section(par, image, name)? {
@@ -45,18 +89,24 @@ fn index_sources<'a>(par: &bald_par::Par, image: &'a [u8]) -> Result<[Cow<'a, [u
     Ok(sources)
 }
 
-fn debug_section<'a>(par: &bald_par::Par, image: &'a [u8], name: &[u8]) -> Result<Option<Cow<'a, [u8]>>> {
-    let Some((bytes, flags)) = debug_split::section(image, name)? else {
+fn debug_section<'a>(par: &bald_par::Par, image: DebugImage<'a>, name: &[u8]) -> Result<Option<Cow<'a, [u8]>>> {
+    let Some((bytes, flags)) = debug_split::section(image.bytes, name)? else {
         return Ok(None);
     };
     if flags & SHF_COMPRESSED == 0 {
         return Ok(Some(Cow::Borrowed(bytes)));
     }
-    let format = Format::parse(image)?;
+    let format = Format::parse(image.bytes)?;
     let header_size = if format.is64 { 24 } else { 12 };
     let ch_type = format.endian.read32(bytes, 0).context("truncated compression header")?;
     let size = format.word(bytes, if format.is64 { 8 } else { 4 }).context("truncated compression header")?;
     let payload = bytes.get(header_size..).context("truncated compression header")?;
+    // A script, duplicate name or a later write can change the bytes
+    // selected from the output. Only borrow after matching every byte,
+    // including the compression header. Otherwise decode as usual.
+    if let Some(source) = image.sources.iter().find(|source| source.matches(par, bytes, size)) {
+        return Ok(Some(Cow::Borrowed(source.raw)));
+    }
     Ok(Some(Cow::Owned(
         bald_input_decompress::inflate_in(par, ch_type, size, payload)
             .map_err(|e| context_error(e, format!("cannot inflate {}", name.escape_ascii())))?,
@@ -82,7 +132,7 @@ fn build_gdb_index<'a>(
     input_pubs: Option<&InputPubs<'a>>,
     size_hint: &(dyn Fn(usize) + Sync),
     reuse: Option<(std::sync::Arc<bald_relink_reuse::Session>, bool)>,
-    (image, storage, lld): (&[u8], &'a LinkStorage, bool),
+    (image, storage, lld): (DebugImage<'_>, &'a LinkStorage, bool),
     tombstones: [Option<u64>; 4],
 ) -> Result<Option<bald_output_gdb_reuse::Payload<'a>>> {
     let [info, abbrev, ranges, rnglists, addr, types, pubnames, pubtypes] = sources;
@@ -153,7 +203,7 @@ struct DiscoverySections<'a> {
 }
 
 impl<'a> DiscoverySections<'a> {
-    fn read(par: &bald_par::Par, image: &'a [u8]) -> Result<Self> {
+    fn read(par: &bald_par::Par, image: DebugImage<'a>) -> Result<Self> {
         Ok(Self {
             strings: debug_section(par, image, b".debug_str")?.unwrap_or_default(),
             offsets: debug_section(par, image, b".debug_str_offsets")?.unwrap_or_default(),
@@ -219,7 +269,7 @@ fn add_gdb_index_in_place(
     input_pubs: Option<&InputPubs<'_>>,
     build_id: Option<RetainedBuildId>,
     reuse: Option<(std::sync::Arc<bald_relink_reuse::Session>, bool)>,
-    (storage, lld): (&LinkStorage, bool),
+    (storage, lld, inputs): (&LinkStorage, bool, &[IndexSource<'_>]),
     tombstones: [Option<u64>; 4],
 ) -> Result<()> {
     let mut file = std::fs::OpenOptions::new()
@@ -249,7 +299,8 @@ fn add_gdb_index_in_place(
             }
         }
     };
-    let sources = index_sources(par, &image)?;
+    let view = DebugImage { bytes: &image, sources: inputs };
+    let sources = index_sources(par, view)?;
     let mapped = debug_split::maps_zero_address(&image)?;
     let built = build_gdb_index(
         par,
@@ -258,7 +309,7 @@ fn add_gdb_index_in_place(
         input_pubs,
         &size_hint,
         reuse,
-        (&image, storage, lld),
+        (view, storage, lld),
         tombstones,
     );
     // The prepared pages stay in the page cache; the index is written to
@@ -414,6 +465,32 @@ pub fn post_process_debug(
     build_id: Option<RetainedBuildId>,
     (cache, stats, storage): (bald_input_cache_state::CacheRead<'_>, bool, &LinkStorage),
 ) -> Result<()> {
+    post_process_debug_with_sources(
+        par,
+        diagnostics,
+        output,
+        args,
+        output_transaction,
+        input_pubs,
+        build_id,
+        (cache, stats, storage),
+        &[],
+    )
+}
+
+/// Also accept original DWARF retained during compression.
+#[expect(clippy::too_many_arguments, reason = "post-processing inputs and the retained sections")]
+pub fn post_process_debug_with_sources(
+    par: &bald_par::Par,
+    diagnostics: &Diagnostics,
+    output: &std::path::Path,
+    args: &bald_args_elf::ElfArgs,
+    output_transaction: &bald_output_io::OutputTransaction,
+    input_pubs: Option<&InputPubs<'_>>,
+    build_id: Option<RetainedBuildId>,
+    (cache, stats, storage): (bald_input_cache_state::CacheRead<'_>, bool, &LinkStorage),
+    inputs: &[IndexSource<'_>],
+) -> Result<()> {
     let reuse = bald_relink_reuse::Session::open_derived(cache, bald_relink_reuse::ReuseStore::ElfDebugIndex)
         .map(|session| (session, stats));
     let tombstones = [b".debug_ranges".as_slice(), b".debug_info", b".debug_addr", b".debug_rnglists"].map(|name| {
@@ -437,7 +514,7 @@ pub fn post_process_debug(
             input_pubs,
             build_id,
             reuse,
-            (storage, args.linking.ld_lld),
+            (storage, args.linking.ld_lld, inputs),
             tombstones,
         );
     }
@@ -459,15 +536,16 @@ pub fn post_process_debug(
         image = Cow::Owned(merged);
         rewritten = true;
     }
+    let view = DebugImage { bytes: &image, sources: &[] };
     if add_gdb_index
         && let Some(index) = build_gdb_index(
             par,
             diagnostics,
-            (&index_sources(par, &image)?, debug_split::maps_zero_address(&image)?, Format::parse(&image)?.endian),
+            (&index_sources(par, view)?, debug_split::maps_zero_address(&image)?, Format::parse(&image)?.endian),
             input_pubs,
             &|_| {},
             reuse,
-            (&image, storage, args.linking.ld_lld),
+            (view, storage, args.linking.ld_lld),
             tombstones,
         )?
         .map(|payload| payload.into_vec(par))
@@ -537,4 +615,40 @@ fn map_for_split(output: &std::path::Path) -> Option<(std::fs::File, memmap2::Mm
     // inode opened through the output transaction.
     let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
     Some((file, map))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{IndexSource, index_input};
+
+    #[test]
+    fn require_the_complete_encoded_section_and_declared_size() {
+        let mut parts = vec![vec![0; 24]];
+        for i in 1..=16 {
+            parts.push(vec![i; (1 << 17) + usize::from(i)]);
+        }
+        let source = IndexSource { encoded: &parts, raw: b"original" };
+        let mut bytes = parts.concat();
+        bald_test_support_par::par(|par| {
+            assert!(source.matches(par, &bytes, 8));
+            assert!(!source.matches(par, &bytes, 9));
+            assert!(!source.matches(par, &bytes[..16], 8));
+            assert!(!source.matches(par, &bytes[..bytes.len() - 1], 8));
+            for offset in [0, 23, 24, 1 << 20, bytes.len() - 1] {
+                bytes[offset] ^= 1;
+                assert!(!source.matches(par, &bytes, 8));
+                bytes[offset] ^= 1;
+            }
+            bytes.push(0);
+            assert!(!source.matches(par, &bytes, 8));
+        });
+    }
+
+    #[test]
+    fn bound_the_optional_name_discovery_inputs() {
+        assert!(index_input(b".debug_info", 513 << 20));
+        assert!(index_input(b".debug_str", 512 << 20));
+        assert!(!index_input(b".debug_str", (512 << 20) + 1));
+        assert!(!index_input(b".debug_aranges", 1 << 20));
+    }
 }
