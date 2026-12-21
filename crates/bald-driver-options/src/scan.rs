@@ -2,7 +2,7 @@
 use crate::{Driver, GNU, ProgramDriver};
 use bald_args_spelling::scan::{CommonOperand, ResponseQuoting, gnu_operands, joined_emulation, parsed_long_alias};
 use bald_driver_option_bounds::{may_be_owned, value_range, wasm};
-use bald_driver_options_trie::{exact, table_max};
+use bald_driver_options_trie::{exact, sorted, table_max};
 use std::ffi::OsStr;
 
 fn native_exact<const COFF_FLAGS: bool>(arg: &str) -> Option<(usize, u8)> {
@@ -14,34 +14,25 @@ fn native_exact<const COFF_FLAGS: bool>(arg: &str) -> Option<(usize, u8)> {
     })
 }
 
+fn long_name(arg: &str) -> &str {
+    let single = arg.strip_prefix('-').unwrap_or(arg);
+    single.strip_prefix('-').unwrap_or(single)
+}
+
 #[cold]
 fn native_operand(driver: Driver, arg: &str) -> bool {
-    let name = arg.strip_prefix("--").unwrap_or(&arg[1..]);
-    let Ok(at) = crate::NATIVE.binary_search_by(|&(start, len, _)| {
-        crate::NATIVE_NAMES[usize::from(start)..usize::from(start) + usize::from(len)].cmp(name)
-    }) else {
-        return false;
-    };
+    let Ok(alias) = sorted::find(crate::NATIVE_NAMES, crate::NATIVE, long_name(arg)) else { return false };
     arg.starts_with("--")
-        || (crate::NATIVE[at].2 || parsed_long_alias(arg))
+        || (alias || parsed_long_alias(arg))
             && (driver != Driver::Native || super::matched(Driver::Coff, arg).is_none())
 }
 
-fn pe_name((start, len, _): (u16, u8, bool)) -> &'static str {
-    &crate::PE_NAMES[usize::from(start)..usize::from(start) + usize::from(len)]
-}
-
 pub fn pe_long_options() -> impl Iterator<Item = &'static str> + Clone {
-    crate::PE_OPTIONS.iter().copied().map(pe_name)
-}
-
-fn pe_search(name: &str) -> Result<usize, usize> {
-    crate::PE_OPTIONS.binary_search_by(|&entry| pe_name(entry).cmp(name))
+    crate::PE_OPTIONS.iter().map(|&row| sorted::name(crate::PE_NAMES, row))
 }
 
 pub fn pe_arity(name: &str) -> Option<usize> {
-    let i = pe_search(name).ok()?;
-    Some(usize::from(crate::PE_OPTIONS[i].2))
+    Some(usize::from(sorted::find(crate::PE_NAMES, crate::PE_OPTIONS, name).ok()?))
 }
 
 fn table_exact(driver: Driver, arg: &str) -> Option<(usize, u8)> {
@@ -52,18 +43,20 @@ fn table_exact(driver: Driver, arg: &str) -> Option<(usize, u8)> {
 }
 
 fn pe_operands(driver: Driver, arg: &str, next: Option<&str>) -> Option<usize> {
-    let name = arg.strip_prefix("--").unwrap_or(&arg[1..]);
-    let insertion = match pe_search(name) {
-        Ok(i) => return Some(usize::from(crate::PE_OPTIONS[i].2)),
+    let name = long_name(arg);
+    let i = match sorted::find(crate::PE_NAMES, crate::PE_OPTIONS, name) {
+        Ok(arity) => return Some(usize::from(arity)),
         Err(i) => i,
     };
-    if driver == Driver::GnuPe
-        && crate::PE_OPTIONS.get(insertion).is_some_and(|&entry| pe_name(entry).starts_with(name))
-        && let Ok(Some(expanded)) = bald_args_spelling::gnu_abbreviation_iter(arg, pe_long_options())
-    {
-        return Some(operand_count(driver, &expanded, next));
+    if driver == Driver::GnuPe && sorted::name(crate::PE_NAMES, *crate::PE_OPTIONS.get(i)?).starts_with(name) {
+        return pe_abbreviation(arg, next);
     }
     None
+}
+
+fn pe_abbreviation(arg: &str, next: Option<&str>) -> Option<usize> {
+    let expanded = bald_args_spelling::gnu_abbreviation_iter(arg, pe_long_options()).ok()??;
+    Some(operand_count(Driver::GnuPe, &expanded, next))
 }
 
 fn prefix_count(driver: Driver, arg: &str) -> Option<usize> {

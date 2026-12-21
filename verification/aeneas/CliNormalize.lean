@@ -50,8 +50,6 @@ theorem choose (driver : ParserDriver) (c : ArgumentCursor I) (arg src : Str) (r
       simp only [u, Bool.false_eq_true, Bool.or_false, Bool.true_or,
         Bool.false_or, Bool.not_true, Bool.not_false, ↓reduceIte]
 
-variable {σ : Type} [CliWidths.Tables σ]
-
 def replacement (g : Grammar) (arg : Str) (short : Bool) : Option (Str × Str) :=
   if short then none else
   match g with

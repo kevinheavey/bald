@@ -736,9 +736,10 @@ cli() {
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
         CliFilterRefines CliResolveRefines CliQuoteRefines
         CliWordsRefines CliSpelling CliJoined CliLongRefines CliCanonical
+        CliSorted CliSortedFind CliSortedLookup CliSortedNames CliSortedTables CliSortedExact
         CliGnuCatalogue CliGnuKnown CliShortOperand CliGnuRefines CliNormalize CliPrepare
         CliTrieEdge CliTrieExact CliTrieChoice CliTrieLookup CliTriePolicy CliSchema CliNativeExact
-        CliArityTables CliArityOrder CliArityPrefix CliArityRefines
+        CliExtensions CliPeWidths CliArityTables CliArityOrder CliArityPrefix CliArityRefines
         CliDarwin CliDarwinHeads CliDarwinMarker CliDarwinRefines
         CliWasmWords CliWasmSeek CliWasmPossible CliWasm CliWasmRefines CliWasmStartup
         CliStartupRefines CliInfoRefines
@@ -781,7 +782,7 @@ cli() {
         -strict-joins -split-files -dest CliWorkers cli_workers.llbc
     cp "$src"/CliWorkers/{TypesExternal,FunsExternal}.lean CliWorkers/
     translate cli_trie driver-options-trie --start-from crate::transition \
-        --start-from crate::exact --start-from crate::lookup
+        --start-from crate::exact --start-from crate::lookup --start-from crate::sorted::find
     # Share GNU membership with the parser and the arity scan. An abbreviation
     # lookup supplies a possible expanded name, never its operand count.
     frontend --no-code-duplication \
@@ -796,11 +797,11 @@ cli() {
     sed -i '/^namespace CliGnu$/a variable {σ : Type} [Expansion σ]' CliGnu/Funs.lean
     # Arity and validation share tables. Translate them without duplicating code,
     # separately from the loops that call it. Reuse the shared vocabulary
-    # and emulation classifier. Keep generated tables as inputs to the
-    # same packed lookup code used by the executable.
+    # and emulation classifier. Include both sorted name tables. Only
+    # the larger per-driver trie arrays are supplied as table inputs.
     frontend --no-code-duplication --start-from crate::scan::operand_count \
         --start-from crate::validate --start-from crate::Matched::pe_library \
-        --opaque crate::scan::native_operand --opaque crate::scan::pe_operands \
+        --start-from crate::scan::pe_arity --opaque crate::scan::pe_abbreviation \
         --opaque crate::ELF --opaque crate::COFF --opaque crate::MACHO --opaque crate::MINGW --opaque crate::GNU \
         --opaque bald_args_spelling::scan::CommonOperand --dest-file "$out/cli_arity.llbc" \
         -- --locked -p bald-driver-options --lib --no-default-features
@@ -826,7 +827,7 @@ cli() {
     translate cli_head args-parser --no-code-duplication --start-from crate::next_option
     translate cli_inputs args-state --include bald_args_common \
         --start-from bald_args_common::finish_library_search \
-        --opaque bald_args_common::InputKind --include bald_args_brackets --include 'core::option::*::or' \
+        --opaque bald_args_common::InputKind --include bald_args_brackets \
         --start-from bald_args_common::MultipleDefinitions::set_long_option \
         --start-from bald_args_common::MultipleDefinitions::allow_from_z \
         --start-from bald_args_common::MultipleDefinitions::allowed \
@@ -856,7 +857,7 @@ cli() {
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -strict-joins -split-files -dest CliParser cli_parser.llbc
     cp "$src"/CliParser/{TypesExternal,FunsExternal}.lean CliParser/
-    sed -i '/^namespace bald_args_pe_gnu$/a variable {σ : Type} [Resolve σ] {τ : Type} [CliWidths.Tables τ]' CliParser/Funs.lean
+    sed -i '/^namespace bald_args_pe_gnu$/a variable {σ : Type} [Resolve σ]' CliParser/Funs.lean
     # ResolvedPolicy is a newtype with a libraries method and a field of the same name.
     frontend --no-code-duplication --include bald_args_elf \
         --start-from crate::DiagnosticPolicy::action --start-from crate::DiagnosticPolicy::retain_output \
@@ -906,7 +907,9 @@ class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver �
     fi
     for name in "${base[@]}"; do cp "$v/$name.lean" .; done
     for name in "${proofs[@]}"; do
-        if [[ $name == CliGnuCatalogue ]]; then
+        if [[ $name == CliSortedNames ]]; then
+            python3 "$v/cli_catalogue.py" --packed "$root/crates/bald-driver-options/src" >"$name.lean"
+        elif [[ $name == CliGnuCatalogue ]]; then
             python3 "$v/cli_catalogue.py" --gnu "$root/crates/bald-args-spelling/src/gnu-options.txt" >"$name.lean"
         elif [[ $name == CliLongRefines ]]; then
             python3 "$v/cli_catalogue.py" "$root/crates/bald-args-spelling/src/parsed-options.txt" >"$name.lean"

@@ -1,3 +1,4 @@
+import CliSortedExact
 import CliParserRefines
 import CliJoined
 import CliGnuKnown
@@ -30,8 +31,6 @@ theorem takesValue (b : Std.U8) :
   apply congrArg (fun xs : List Std.U8 => ok (decide (b ∈ xs)))
   decide +kernel
 
-variable {σ : Type} [CliWidths.Tables σ]
-
 def key (body : Str) : Str :=
   match parts body with
   | some (k,_) => k
@@ -39,7 +38,7 @@ def key (body : Str) : Str :=
 
 def keep (arg body : Str) : Bool :=
   decide (key body ≠ toStr "base-file") &&
-  (CliWidths.Tables.peExact (key body)).isSome && !CliGnu.known arg
+  (CliWidths.peExact (key body)).isSome && !CliGnu.known arg
 
 def protect (arg : Str) : Bool :=
   match undash arg with
@@ -63,7 +62,7 @@ theorem guarded (arg : Str) : elf_short_operand arg = ok (protect arg) := by
       all_goals simp [core.str.Str.as_bytes, bytes, eq, UScalar.le_equiv, Slice.index_usize, takesValue,
         parts_eq, sep, keep, key, core.option.Option.unwrap_or, Aeneas.Std.lift,
         core.cmp.impls.PartialEqShared.ne, core.option.Option.is_some,
-        bald_args_pe_gnu.bald_driver_options.scan.pe_arity,
+        bald_args_pe_gnu.bald_driver_options.scan.pe_arity, CliWidths.peLookup,
         bald_args_pe_gnu.bald_args_spelling.known_gnu_long_option,
         CliWidths.bald_args_spelling.known_gnu_long_option, CliGnu.recognize]
       all_goals split_ifs <;> simp_all

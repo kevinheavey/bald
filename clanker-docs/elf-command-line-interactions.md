@@ -832,6 +832,19 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   another dash prepended. The tables are inputs. The separate native
   [equivalence test](../crates/bald-driver-options/tests/table_equivalence.rs)
   checks their generated contents against the source option rows.
+* [Native and GNU PE names](../verification/aeneas/CliSortedTables.lean)
+  come from two smaller tables. Lean checks their byte boundaries, strict
+  order, names and bits against [native.txt](../crates/bald-driver-options/src/native.txt)
+  and [gnu-pe.txt](../crates/bald-driver-options/src/gnu-pe.txt).
+  [Binary search](../verification/aeneas/CliSortedLookup.lean) returns
+  the matching bit or the first larger row, including the end position.
+  The [native bit](../verification/aeneas/CliExtensions.lean) permits a
+  single dash. A long alias can also qualify. In native mode the COFF
+  vocabulary can veto either single-dash case. The
+  [GNU PE bit](../verification/aeneas/CliPeWidths.lean) gives the exact
+  operand count. After a miss only GNU PE can try an abbreviation, and
+  the next name must begin with that prefix. The parser uses the same
+  exact names to protect PE spellings from GNU short-option splitting.
 * [The operand count proof](../verification/aeneas/CliArityRefines.lean) connects
   the translated `scan::operand_count` to the iterator for all eight
   drivers. [Prefix rules](../verification/aeneas/CliArityPrefix.lean)
@@ -1132,10 +1145,10 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
 
 These proofs cover individual decisions and specified compositions.
 The check preserves the translated Rust bodies and parameterizes external
-types for paths, input kinds, native argv and errors. It takes the
-[table searches](../verification/aeneas/CliArity/FunsExternal.lean) as parameters. These supply five nonempty packed tables, native extensions,
-GNU abbreviation results, PE arity and the result of a PE spelling or
-abbreviation search.
+types for paths, input kinds, native argv and errors. The remaining
+[lookup inputs](../verification/aeneas/CliArity/FunsExternal.lean) are
+five nonempty packed tries, GNU abbreviation results and the result of
+recounting a possible GNU PE abbreviation.
 The combined proof explicitly
 supplies the small adapter that closes the two extracted callbacks over
 argv and connects the parser to the extracted selector. The adapter itself,
