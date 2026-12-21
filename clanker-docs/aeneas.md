@@ -123,6 +123,25 @@ specified wrong result and break a particular theorem.
   an unused `MaybeUninit` type declaration. The script checks that it has
   no uses and audits theorem dependencies in both overflow modes.
 
+### Stable WebAssembly segment ranks
+
+Run `scripts/check-wasm-order-aeneas.sh /path/to/aeneas`.
+[Stable.stable](../verification/aeneas/StableOrder.lean) proves that
+`counting_order` returns a permutation of the input indices, ordered
+by rank with ties in input order. Each ID lands after precisely the
+smaller ranks and earlier ties. The inputs may have any length that
+fits u32, ranks zero through four and arbitrary segment sizes.
+The theorem starts after segment grouping and rank assignment.
+
+For nondecreasing input the identity permutation already meets this
+specification. Otherwise the [histogram](../verification/aeneas/StableCounts.lean)
+and [exclusive prefix sums](../verification/aeneas/StablePrefix.lean)
+give the first slot of each rank. The [scatter loop](../verification/aeneas/StableScatter.lean)
+preserves all earlier placements on every write.
+[Eleven mutations](../scripts/wasm-order-aeneas-mutations.tsv) test
+both paths in each overflow mode, each with a predicted wrong result
+and a required failure in a specific proof.
+
 ### WebAssembly compression coordinates
 
 Run `scripts/check-wasm-compress-aeneas.sh /path/to/aeneas`.
