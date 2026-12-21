@@ -1,4 +1,5 @@
 import LinkReferenceDynamicArrays
+import LinkReferenceDynamicPatch
 import LinkReferencePacking
 
 /-! Place multiple x86-64 ET_REL contributions in dynamic output sections.
@@ -99,6 +100,20 @@ def source (files : List ObjectFile) (part : LinkObjects.Part) : Except String (
 def copy (files : List ObjectFile) (x : Packing.Piece) : Except String Relr.Store.Write := do
   return ⟨x.addr,← source files x.part⟩
 
+open Relr.Store Relr.FileHistory in
+def filled (n : Nat) (writes : List Write) := Relr.Store.read (queue (fun _ => 0) writes) 0 n
+
+open Relr.Store Relr.FileHistory in
+def filledArray (n : Nat) (ws : List Write) := patched (List.replicate n 0) ws
+
+@[csimp] theorem filled_eq : filled = filledArray := by
+  funext n ws
+  simp only [filled,filledArray,patched,List.length_replicate]
+  have eq : (fun i => (List.replicate n 0).getD i 0) = fun _ => (0 : Nat) := by
+    funext i
+    by_cases hi : i < n <;> simp [List.getD,hi]
+  rw [eq]
+
 def pack (files : List ObjectFile) (parts : List LinkObjects.Part) (label : String)
     (start : Nat := 0) : Except String Group := do
   let ps := parts.filter (fun p => family p == label)
@@ -108,7 +123,7 @@ def pack (files : List ObjectFile) (parts : List LinkObjects.Part) (label : Stri
   let a := ps.foldl (fun m p => max m p.alignment) 1
   let writes ← slots.mapM (copy files)
   need (slots.all fun x => a % max 1 x.part.alignment == 0) "incompatible section alignment"
-  let data := Relr.Store.read (Relr.Store.queue (fun _ => 0) writes) 0 n
+  let data := filled n writes
   let kind := LinkArrays.code (LinkArrays.family first.name)
   let sec : Section := ⟨first.block.id,kind,first.flags,0,n,0,0,0⟩
   return ⟨⟨label,sec,a,data⟩,slots⟩

@@ -683,6 +683,10 @@ library. This route still requires that shared library at run time.
 connect archive positions to ELF declarations and the exact extraction
 order. A set of satisfied definitions speeds up large staticlib searches.
 The indexed search agrees with the ordinary resolver on every step.
+After extraction the linker shares name buckets and GOT slot orders
+between accesses. It copies packed sections using the array implementation
+of the write queue. Lean checks these replacements against the original
+list operations, including the order of weak definitions.
 `link_libc_rust_archives.py` exercises the bundled and shared cases,
 pthread isolation, C-unwind cleanup, lazy extraction, malformed indices
 and truncated members against GNU ld and Bald.
