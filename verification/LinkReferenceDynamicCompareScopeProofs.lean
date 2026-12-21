@@ -50,7 +50,7 @@ private theorem resolves (ready : g.objects.all (bindNow g.objects)) (inside : o
   obtain ⟨p,e⟩ := r
   cases e <;> cases sym <;> obtain ⟨v,win,_⟩ := value <;> exact ⟨v,win⟩
 
-private theorem bound (ready : g.objects.all (bindNow g.objects)) (inside : o ∈ g.objects)
+theorem bound (ready : g.objects.all (bindNow g.objects)) (inside : o ∈ g.objects)
     (site : r ∈ o.rs) (sym : r.expr.ref = some s) :
     Binds g o r (outcome (scopeOf g.objects) o r s) := by
   obtain ⟨v,res⟩ := resolves ready inside site sym

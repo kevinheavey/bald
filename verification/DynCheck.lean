@@ -158,6 +158,7 @@ import LinkReferenceDynamicHashProofs
 import LinkReferenceDynamicPathProofs
 import LinkReferenceDynamicCompareLocalProofs
 import LinkReferenceDynamicDataProofs
+import LinkReferenceDynamicProgramProofs
 import LinkReferenceDynamicPublicationProofs
 import LinkReferenceDynamicVersionProofs
 import LinkReferenceDynamicVersionScriptProofs
@@ -310,6 +311,20 @@ run_cmd do
     ``LinkReference.Dynamic.GcRuntime.cell, ``LinkReference.Dynamic.GcRuntime.reachable,
     ``LinkReference.Dynamic.GcTables.preserved, ``LinkReference.Dynamic.GcTables.placed,
     ``LinkReference.Dynamic.GcTables.compacted,
+    ``LinkReference.Dynamic.Publication.Program.published,
+    ``LinkReference.Dynamic.Publication.Program.accounted,
+    ``LinkReference.Dynamic.Publication.Program.searchable,
+    ``LinkReference.Dynamic.Publication.Program.distinct,
+    ``LinkReference.Dynamic.Publication.Program.versions,
+    ``LinkReference.Dynamic.Publication.Program.routed,
+    ``LinkReference.Dynamic.Publication.Program.origin,
+    ``LinkReference.Dynamic.Publication.Program.path,
+    ``LinkReference.Dynamic.Publication.Program.delivered,
+    ``LinkReference.Dynamic.Publication.Program.joint,
+    ``LinkReference.Dynamic.Publication.Program.literal,
+    ``LinkReference.Dynamic.Publication.Program.sameByte,
+    ``LinkReference.Dynamic.Publication.Program.protectedPages,
+    ``LinkReference.Dynamic.Publication.Program.placement,
     ``LinkReference.Dynamic.Publication.coverage, ``LinkReference.Dynamic.Publication.records,
     ``LinkReference.Dynamic.Publication.predicted, ``LinkReference.Dynamic.Publication.loaded,
     ``LinkReference.Dynamic.Publication.provenance, ``LinkReference.Dynamic.Publication.provider,

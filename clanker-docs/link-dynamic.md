@@ -32,7 +32,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs LinkReferenceDynamicPathProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
-    LinkReferenceDynamicChainEffects LinkReferenceDynamicCopyProofs LinkReferenceDynamicHostProofs LinkReferenceDynamicResolverExecutionProofs \
+    LinkReferenceDynamicProgramProofs LinkReferenceDynamicChainEffects LinkReferenceDynamicCopyProofs LinkReferenceDynamicHostProofs LinkReferenceDynamicResolverExecutionProofs \
     LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs LinkReferenceDynamicComparePointersProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs LinkReferenceDynamicProtectionProofs LinkReferenceDynamicHashProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
@@ -1008,6 +1008,55 @@ no guarantee about data read by those instructions or their result.
 The [replay](../verification/link_dynamic_code.py) separately executes
 the PIE and shared callers in lazy, eager and uncached modes and checks
 that every pair returns 42.
+
+### Joint publication of code and data
+
+`--compare-publication FILE` checks an ordinary shared object or
+freestanding PIE against a fresh link of the same inputs. Use
+`--against` for a separately linked set of libraries. As with
+`--compare-scope`, both sides must discover the same ordered graph.
+Each side can place its providers, symbols and relocation slots
+independently. Use the same hash, binding and protection options as
+the link being checked. With the freestanding inputs above, run
+
+```sh
+target/debug/bald-elf --flavor ld.bfd --hash-style=both -z relro -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so -o bald-app
+"$ref" --compare-publication bald-app --hash-style=both -z relro -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
+python3 verification/link_dynamic_program.py "$ref" --bald target/debug/bald-elf
+```
+
+The [symbol checker](../verification/LinkReferenceDynamicProgramSymbols.lean)
+maps each planned row to a distinct physical slot by definition status,
+name and version, including multiple versions of one spelling. It checks
+the binding, type, size, visibility, version provider and version classes.
+GNU absolute version labels are allowed only for declared versions with
+the expected attributes. Every table must find each user export.
+
+The [input reader](../verification/LinkReferenceDynamicProgramInputs.lean)
+follows each call, indirect operand and data pointer to a physical site.
+An eager GOT word can serve both an indirect call and a short PLT stub.
+The pointer cases include local RELA and RELR addresses. All decoded
+relocations must be accounted for, even when several inputs share a
+slot. The [proofs](../verification/LinkReferenceDynamicProgramProofs.lean)
+relate the actual reads or dispatches to the same input occurrence after
+independent histories. Each symbolic use has the same winning identity
+and addend, or the same unresolved weak result. Each local pointer
+names the same contribution and offset. All remaining literal bytes
+in the input code and data agree, including zeros in BSS.
+
+The [checker](../verification/LinkReferenceDynamicProgram.lean)
+also checks hash style, binding time, the GNU_RELRO pages and any
+supported input unwind frames. It requires an entry or public definitions
+to locate the text and at least one public label per data contribution.
+Keep the same instruction encodings outside the checked displacements.
+Startup callbacks, TLS, COPY and IFUNC use separate checks. For a
+comparison of calls that execute different instructions see
+[exit status](#exit-status-from-bound-calls).
+
+The replay links the four members of a dependency diamond, including
+a PIC C callee, and executes the results with glibc. It changes a version
+at a call, redirects a GOT load and swaps pointer targets while keeping
+the set of runtime lookups intact. All three changes fail publication.
 
 ### Pointer tables across layouts
 
