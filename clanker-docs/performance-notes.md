@@ -807,6 +807,52 @@ profiles minor faults fell from 639,000 to 532,000. Timed outputs
 matched byte for byte. Additional cross-target links recovered the
 input bytes for both independent and concatenated zstd frames.
 
+### Native zstd decoding for ELF inputs (Core i9-14900K, 2026-12-21)
+
+For a 190,751,894-byte Mold `.debug_info` section, single-core
+decoding into an exact-size buffer took 760 ms with ruzstd 0.8,
+762 ms with ruzstd 0.9 and 222 ms with the bundled zstd 1.5.7.
+These medians include allocation and exclude checking the bytes.
+
+On GNU/Linux the two ELF CLIs enable `native-zstd` by default.
+Try the safe bulk API for sections of at least 4 KiB expanding by
+at most a factor of eight. Use it per frame on the existing parallel
+path too. Require the exact output size and keep the Rust decoder
+as the fallback. Library builds retain the portable default.
+The bundled C code added 141 KiB to the stripped `bald` executable
+here and no shared library requirement. Across four clean build
+pairs of only `bald-input-decompress` and its dependencies (18 jobs),
+median elapsed time rose from 6.36 to 10.99 s.
+
+Both builds start at `7819d978cc`. The inputs come from captured
+debug links, with zstd applied to separate objects by GNU objcopy
+or to a partial link of 697 Mold or 2,582 Firefox objects. LLD made
+the uncompressed partial links. Warm inputs, automatic workers,
+fresh ext4 output and an empty private cache each time. Medians
+in ms and paired changes over 14 balanced pairs per row.
+
+| Final link | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Mold, GNU objcopy on a partial link | 889 | 468 | -47.8% |
+| Mold, LLD compressed partial link | 932 | 445 | -51.9% |
+| Mold, Bald compressed partial link | 300 | 232 | -22.3% |
+| Mold, 702 separate objects | 377 | 287 | -24.2% |
+| Firefox, LLVM objcopy on a partial link | 4,004 | 2,718 | -32.1% |
+| Firefox, 2,586 separate objects | 1,239 | 1,134 | -8.7% |
+
+All six cleared a 1% margin both at return and through teardown
+with Holm correction across 34 comparisons, both clocks and both
+directions. Six controls including uncompressed and zlib inputs
+showed no clear change. In five separate profiles the first row's
+input expansion fell from 736 to 309 ms. Eight pairs measuring the whole
+process tree showed 22.1% less CPU time on that link.
+
+Timed outputs matched byte for byte. Additional checks recovered
+the original section bytes on 15 ELF targets in both linker modes,
+with one, two and eight workers. The two builds agreed on 112
+boundary and malformed inputs and on executable edits and relinks
+alternating between decoders.
+
 ### Cache placement during debug compression (Ryzen 9 7950X3D, 2026-12-21)
 
 On this host a medium automatic link can run on just the cores

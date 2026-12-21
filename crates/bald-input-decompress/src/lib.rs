@@ -111,10 +111,13 @@ fn sharded_zstd(par: &bald_par::Par, size: u64, mut stream: &[u8]) -> Option<Vec
         return None;
     }
     let mut out = vec![0u8; size];
-    let valid = par
-        .chunks_mut(&mut out, SHARD)
-        .zip(par.into_iter(frames))
-        .all(|(bytes, frame)| ruzstd::decoding::FrameDecoder::new().decode_all(frame, bytes).ok() == Some(bytes.len()));
+    let valid = par.chunks_mut(&mut out, SHARD).zip(par.into_iter(frames)).all(|(bytes, frame)| {
+        #[cfg(feature = "native-zstd")]
+        if zstd_safe::decompress(&mut *bytes, frame).ok() == Some(bytes.len()) {
+            return true;
+        }
+        ruzstd::decoding::FrameDecoder::new().decode_all(frame, bytes).ok() == Some(bytes.len())
+    });
     valid.then_some(out)
 }
 
@@ -229,6 +232,18 @@ fn check_size(size: u64) -> Result<()> {
     Ok(())
 }
 
+/// Decode all frames into a bounded destination. Keep incremental growth for
+/// high expansion ratios and the existing diagnostics on any decoder error.
+#[cfg(feature = "native-zstd")]
+fn native_zstd(size: u64, stream: &[u8]) -> Option<Vec<u8>> {
+    let len = usize::try_from(size).ok()?;
+    if !(4096..=stream.len().saturating_mul(8)).contains(&len) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(len);
+    (zstd_safe::decompress(&mut out, stream).ok()? == len).then_some(out)
+}
+
 /// Decompress an `ELFCOMPRESS_*` stream that must inflate to exactly `size`
 /// bytes.
 pub fn inflate(ch_type: u32, size: u64, stream: &[u8]) -> Result<Vec<u8>> {
@@ -253,6 +268,10 @@ pub fn inflate(ch_type: u32, size: u64, stream: &[u8]) -> Result<Vec<u8>> {
         ELFCOMPRESS_ZSTD => {
             if stream.is_empty() {
                 return Err(literal("missing zstd frame"));
+            }
+            #[cfg(feature = "native-zstd")]
+            if let Some(out) = native_zstd(size, stream) {
+                return Ok(out);
             }
             // Large single frames can grow the streaming decoder's vector
             // several times. Let it decode into the exact destination when
@@ -348,6 +367,34 @@ mod skippable_tests {
             stream.pop();
             assert!(inflate(ELFCOMPRESS_ZSTD, 6, &stream).is_err());
         }
+    }
+}
+
+#[cfg(all(test, feature = "native-zstd"))]
+mod native_zstd_tests {
+    use super::{ELFCOMPRESS_ZSTD, inflate, native_zstd};
+    use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+
+    #[test]
+    fn native_zstd_requires_the_entire_stream_and_exact_size() {
+        let data: Vec<_> = (0..2048u32).flat_map(|i| i.wrapping_mul(123_456_789).to_le_bytes()).collect();
+        let frame = compress_to_vec(data.as_slice(), CompressionLevel::Fastest);
+        let mut input = frame.clone();
+        input.extend_from_slice(&[0x5a, 0x2a, 0x4d, 0x18, 3, 0, 0, 0, 1, 2, 3]);
+        input.extend_from_slice(&frame);
+        let size = (2 * data.len()) as u64;
+        let expected = data.repeat(2);
+        assert!(native_zstd(size, &input).unwrap() == expected);
+        assert!(inflate(ELFCOMPRESS_ZSTD, size, &input).unwrap() == expected);
+        for wrong in [size - 1, size + 1, 1 << 32] {
+            assert!(native_zstd(wrong, &input).is_none());
+        }
+        input.pop();
+        assert!(native_zstd(size, &input).is_none());
+        assert!(inflate(ELFCOMPRESS_ZSTD, size, &input).is_err());
+        assert!(
+            native_zstd(size, &compress_to_vec(vec![0; size as usize].as_slice(), CompressionLevel::Fastest)).is_none()
+        );
     }
 }
 
