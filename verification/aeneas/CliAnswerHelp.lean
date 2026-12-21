@@ -21,7 +21,7 @@ theorem firstHelp (driver : Driver) (ws : List String) (fits : ws.length ≤ Std
         ok ((visible driver CliPath.help ws).head?, rest) := by
   obtain ⟨it, start, trace⟩ := scanVisible helpDriver helpTest driver bald_args_pe_options.slash.is_help
     ws fits driver CliPath.help bound rfl (fun x _ => CliPath.assistance (word x))
-  obtain ⟨rest, step⟩ := trace.first
+  obtain ⟨rest, step⟩ := trace.yields.first
   exact ⟨it, rest, start, step⟩
 
 def version (s : Str) : Bool :=
@@ -43,7 +43,7 @@ theorem recover (driver : Driver) (ws : List String) (fits : ws.length ≤ Std.U
       Discriminant.read_discriminant, Driver.read_discriminant]
   obtain ⟨it, start, trace⟩ := scanVisible versionDriver versionTest driver () ws fits driver version bound rfl
     (fun x _ => CliSlot.eqFold (word x) (toStr "--version"))
-  obtain ⟨rest, step⟩ := trace.first
+  obtain ⟨rest, step⟩ := trace.yields.first
   change core.iter.adapters.filter_map.FilterMap.next groups (project versionDriver versionTest) it =
     ok ((visible driver version ws).head?, rest) at step
   unfold groups project versionDriver versionTest at step

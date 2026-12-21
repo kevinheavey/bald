@@ -943,6 +943,18 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   use the shipped tables. The proof assumes the predicate gives a
   consistent answer for each input word and the selector supplies the
   chosen driver when called.
+* [Warning controls](../verification/aeneas/CliWarningRun.lean) apply
+  for ELF, Mach-O, COFF and MinGW, or when the caller selects LLD
+  behavior. Otherwise the scan returns no global setting. Of the
+  [recognized switches](../verification/aeneas/CliWarningNames.lean),
+  only visible heads accepted by the selected grammar count. The last
+  fatal setting wins, including case-insensitive COFF `/WX` and `/WX:NO`.
+  Any accepted quiet flag suppresses warnings unless Mach-O ends with
+  fatal warnings enabled. The [fold proof](../verification/aeneas/CliControlFold.lean)
+  checks Rust's specialized `FilterMap::fold` over the same groups as
+  the control scan. It also shows why the fold used by `last()` agrees
+  with the iterator model on these groups. The warning proof ends at
+  the returned settings, before diagnostics are printed.
 * [COFF information replies](../verification/aeneas/CliAnswerPlan.lean)
   use that scan with the selected driver. [Version recovery](../verification/aeneas/CliAnswerHelp.lean)
   requires the COFF driver and a visible, case-insensitive `--version`.

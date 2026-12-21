@@ -53,11 +53,14 @@ theorem scanVisible (d : D) (p : P) (ws : List String) (fits : ws.length ≤ Std
     (uses : choose.call_once d () = ok driver)
     (tested : ∀ x ∈ ws, want.call p (word x) = ok (key (word x))) :
     ∃ it, scan.controls choose want (argsOf ws fits) d p = ok it ∧
-      (IteratorFilterMap groups (project choose want)).Yields it (visible driver key ws) := by
+      CliControl.Filtered groups (project choose want) it (visible driver key ws) := by
   rw [same choose want _ d p driver uses]
-  refine CliShipped.controls (fixed driver) want d p ws fits (grammar driver) key bound (fun _ => rfl) ?_
-  intro x mem
-  rw [← represents x (bound x mem)]
-  exact tested x mem
+  have call : ∀ x, ∀ h : x ∈ ws, want.call p (toStr x (bound x h)) = ok (key (toStr x (bound x h))) := by
+    intro x mem
+    rw [← represents x (bound x mem)]
+    exact tested x mem
+  obtain ⟨it, start, trace⟩ :=
+    CliShipped.controls (fixed driver) want d p ws fits (grammar driver) key bound (fun _ => rfl) call
+  exact ⟨it, start, trace⟩
 
 end CliAnswer
