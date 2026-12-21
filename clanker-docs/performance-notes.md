@@ -2374,6 +2374,44 @@ of the extra workers. Mean peak RSS rose by 88 MiB for rustc-driver,
 79 MiB for Mold and 156 MiB for Zed. Whole-link CPU time rose by
 11%, 7% and 9% respectively.
 
+### Writing large maps on ext4
+
+Use the separate debug file writer for link maps. A fresh staging file
+on ext4, at least 16 MiB of data and at least two workers qualify for
+parallel copying into 128 MiB windows. Keep the same sequential writer
+for smaller maps, stdout, other filesystems and failed preallocation
+or mapping.
+
+Compared to the preceding GNU map change on the same host, four
+pairs except two each for Zed and Chrome. All programs and maps were
+byte-identical across versions.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 233 | 526 → 455 | −14.0% | −13.2% |
+| rustc-driver, GNU | 212 | 626 → 538 | −13.8% | −9.4% |
+| Mold | 68 | 335 → 307 | −8.0% | −7.5% |
+| Mold with `--cref` | 112 | 664 → 625 | −6.1% | −6.0% |
+| Mold, GNU | 59 | 351 → 333 | −5.9% | −5.5% |
+| Blender release | 152 | 509 → 458 | −11.1% | −10.8% |
+| Zed | 1837 | 4244 → 3703 | −12.7% | −12.7% |
+| Zed, GNU | 1714 | 5444 → 4938 | −9.3% | −9.2% |
+| Chrome release x86-64 | 732 | 2753 → 2535 | −7.9% | −7.5% |
+| kernel, partial, GNU | 13 | 598 → 598 | +0.3% | +0.3% |
+
+Both rustc-driver links and the LLD Mold link without `--cref` cleared
+a 1% improvement on both clocks after Holm correction across these
+ten cases. The partial kernel map stayed on the sequential path.
+In two no-fork diagnostic runs per version, mean CPU time rose by 7%
+for rustc-driver, 2% for Mold, 10% for Zed and 3% for Chrome. Mean
+peak RSS rose by 134 and 75 MiB on the first two links and changed
+by less than 20 MiB on the other two.
+
+An injected failure mapping the second window of a 143,425,985-byte
+map still produced the complete original bytes via the sequential
+fallback. Checked failed preallocation, tmpfs, one worker and the
+equivalent mid-write fallback on a separate debug file as well.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

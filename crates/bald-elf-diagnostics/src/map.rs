@@ -18,7 +18,7 @@ impl MapOptions<'_> {
             cross_reference,
             |lld| render(lld, self.archive_members),
             |path, bytes| {
-                bald_output_io::write_artifact(par, path, bytes, transaction)
+                bald_output_prepopulate::artifact::write(par, path, &[bytes], transaction)
                     .with_context(|| format!("cannot write map file {}", path.display()))
             },
             |bytes| Ok(std::io::Write::write_all(&mut std::io::stdout().lock(), bytes)?),

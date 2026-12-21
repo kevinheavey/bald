@@ -2502,6 +2502,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-types",
  "bald-output-io",
+ "bald-output-prepopulate",
  "bald-par",
  "bald-resolve-types",
  "bald-script-decls",
@@ -3394,6 +3395,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-patch",
  "bald-output-populate",
+ "bald-output-prepopulate",
  "bald-output-unmap",
  "bald-par",
  "bald-rayon",
@@ -3402,7 +3404,6 @@ dependencies = [
  "bald-symbol-pattern",
  "bald-test-support-par",
  "memmap2",
- "nix",
 ]
 
 [[package]]
@@ -15256,6 +15257,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-populate",
  "bald-output-stage",
+ "bald-par",
  "bald-pool-topology",
  "bald-rayon",
  "bald-test-support-par",
