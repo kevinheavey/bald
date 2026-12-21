@@ -64,6 +64,41 @@ table bytes and follow every link through the final coverage check in the
 two-symbol fixture. Both overflow modes require the theorem audits,
 clean evaluations and all [fifteen mutation checks](../scripts/validator-aeneas-mutations.tsv).
 
+### WebAssembly inline operands
+
+`scripts/check-wasm-spelling-aeneas.sh` extracts `flag_only` and `with_value`
+from [spelling.rs](../crates/bald-wasm-args/src/spelling.rs) in both overflow
+modes. The [table proof](../verification/aeneas/SpellTable.lean) checks
+membership against a flat list of 98 flag spellings. For arbitrary normalized
+keys, original tokens and values, [routing](../verification/aeneas/SpellValue.lean)
+preserves ordinary operands. A flag with an inline value is rejected unless
+the original token starts with `-e`. In that case the joined operand contains
+every byte after the two-byte prefix, including any equals signs.
+
+The native test also checks that the actual parser borrows the right slices
+of the original input, including empty, Unicode and NUL-containing operands.
+[Four edits](../scripts/wasm-spelling-aeneas-mutations.tsv) challenge the
+flag list, prefix, suffix and ordinary operand.
+
+### Dense integer ranges
+
+`scripts/check-dense-aeneas.sh` translates the complete
+[implementation](../crates/bald-ragged-table/src/dense.rs) in both overflow modes.
+On a 64-bit host, [bounds](../verification/aeneas/DenseInit.lean) accepts
+exactly the inclusive u64 intervals that fit the slot budget. Subtraction
+precedes the increment, so the upper endpoint can be `u64::MAX` while a
+full-width interval still fails. Initialization fills one hole per key.
+
+[Isolation](../verification/aeneas/DenseHistory.lean) compares every reply and
+the final state with a function on all u64 keys. Insertions require a key in
+the original interval. Queries and removals allow any probe. Contents have
+an arbitrary element type. The proof assumes successful allocation and
+observes values and writeback, excluding capacity and destructor effects.
+
+The [eleven Rust edits](../scripts/dense-aeneas-mutations.tsv) include the
+original MEM10 budget boundary. Each must produce its predicted observation
+and fail its named theorem when compiled against a fresh translation.
+
 ### ELF free rooms and TLS reservations
 
 Run `scripts/check-spans-aeneas.sh /path/to/aeneas` to check the

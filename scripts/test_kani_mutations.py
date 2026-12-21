@@ -137,6 +137,25 @@ class Mutations(unittest.TestCase):
                 self.assertNotEqual(clean, project["project"](row))
                 self.assertNotEqual(row["clean"], row["mutant"])
 
+    def test_dense_mutations_target_extracted_methods(self):
+        root = runner["ROOT"]
+        catalog = runpy.run_path(str(root / "scripts/aeneas-cases.py"))["catalog"]
+        path = root / "scripts/dense-aeneas-mutations.tsv"
+        source = (root / "crates/bald-ragged-table/src/dense.rs").read_text()
+        names = ["MEM10", "MEM10.span", "MEM10.width", "MEM10.fill", "MEM10.base", "MEM10.index",
+                 "MEM10.read", "MEM10.replace", "MEM10.store", "MEM10.delete", "MEM10.keep"]
+        rows = catalog(path, names, source)
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        self.assertEqual(rows[0]["before"], "width > max_slots")
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                proof = root / "verification/aeneas" / (row["proof"] + ".lean")
+                self.assertIn("theorem " + row["target"] + " ", proof.read_text())
+        with self.assertRaises(ValueError):
+            catalog(path, names, source + source)
+        with self.assertRaises(ValueError):
+            catalog(path, names[:-1], source)
+
     def test_element_binding_has_lean_counterexamples(self):
         root = runner["ROOT"]
         project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-bind.py"))
@@ -393,10 +412,12 @@ class Mutations(unittest.TestCase):
         replays = roadmap["lean_replays"]()
         self.assertEqual(replays, {
             "ELF1": "relr", "ELF2": "relr", "ELF8": "relr",
+            "MEM10": "dense",
             "WAS1": "wasm-reuse", "WAS4": "wasm-reuse", "WAS6": "wasm", "WAS7": "wasm-reuse",
         })
         for key, theorem in (
             ("ELF1", "ordinaryLoader"), ("ELF2", "authLoader"), ("ELF8", "reservationRebound"),
+            ("MEM10", "isolation"),
             ("WAS1", "resolve"), ("WAS4", "fresh"), ("WAS6", "ranges"), ("WAS7", "roundTrip"),
         ):
             runner_words = set((root / f"scripts/check-{replays[key]}-aeneas.sh").read_text().split())
