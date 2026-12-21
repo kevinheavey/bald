@@ -40,7 +40,7 @@ def functions : List Import :=
   [atExit,⟨personality,2,stdlib,some abi⟩,resume,
    function "_ZSt24__throw_out_of_range_fmtPKcz" (ascii "GLIBCXX_3.4.20")] ++
   ["__cxa_begin_catch","__cxa_end_catch","__cxa_rethrow","__cxa_throw",
-   "__cxa_allocate_exception","__cxa_free_exception"].map (function · abi) ++
+   "__cxa_allocate_exception","__cxa_free_exception","__dynamic_cast"].map (function · abi) ++
   ["_ZNKSt11logic_error4whatEv","_ZNKSt13runtime_error4whatEv",
    "_ZSt9terminatev","_ZSt13set_terminatePFvvE","_ZSt17__throw_bad_allocv","_ZSt16__throw_bad_castv",
    "_ZSt18__throw_bad_typeidv","_ZSt21__throw_bad_exceptionv",

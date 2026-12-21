@@ -1,4 +1,5 @@
 import LinkReferenceDynamicExceptionInput
+import LinkReferenceDynamicVtables
 
 /-! C++ inline functions and Clang's termination helper can own their
 own COMDAT groups. A grouped LSDA and the FDE selecting it must have
@@ -19,7 +20,8 @@ private def members (f : FileInfo) (s : Section) : ResultOf (List Nat) := do
 with aliases), its relocations, and an optional exception table with
 its own relocations. GCC can use a local group signature for a set of
 constructor or destructor variants. -/
-def read (b : ByteArray) (f : FileInfo) (md : Metadata) (i : Nat) : ResultOf (List Group) := do
+def read (b : ByteArray) (f : FileInfo) (md : Metadata) (i : Nat)
+    (ts : List Vtables.Table) : ResultOf (List Group) := do
   need (decide (md.object.groups.flatMap Group.sections).Nodup &&
     decide (md.object.groups.map Group.signature).Nodup) "overlapping or duplicate runtime groups"
   let mut groups := []
@@ -28,8 +30,12 @@ def read (b : ByteArray) (f : FileInfo) (md : Metadata) (i : Nat) : ResultOf (Li
     let g ← readGroup 0 b f h
     let some id := g.sections.head? | throw "empty runtime group"
     let some s := f.sections[id]? | throw "missing group member"
-    if s.flags &&& 4 == 0 then continue
     let some signature := f.symbols[h.info]? | throw "invalid code group signature"
+    if Vtables.signature signature.name then
+      Vtables.group f ts signature.name g
+      groups := inFile i g :: groups
+      continue
+    if s.flags &&& 4 == 0 then continue
     let defs := f.symbols.toList.filter fun d => d.sect == s.index && d.binding != 0
     need (s.kind == 1 && s.flags == 0x206 && s.size > 0 && !defs.isEmpty &&
       defs.all (fun d => d.info == 0x22 && d.value == 0 && d.size == s.size &&

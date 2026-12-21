@@ -171,6 +171,8 @@ import LinkReferenceDynamicTlsScopeProofs
 import LinkReferenceDynamicTlsRelaxProofs
 import LinkReferenceDynamicTlsLanguageProofs
 import LinkReferenceDynamicTlsRtti
+import LinkReferenceDynamicVirtualPath
+import LinkReferenceDynamicVtableProofs
 import LinkReferenceDynamicSharedLanguageProofs
 import LinkReferenceDynamicGcRuntimeProofs
 import LinkReferenceDynamicArchivesProofs
@@ -300,7 +302,11 @@ run_cmd do
     ``LinkReference.Dynamic.SharedLanguage.external, ``LinkReference.Dynamic.SharedLanguage.linked,
     ``LinkReference.Dynamic.SharedLanguage.handler, ``LinkReference.Dynamic.SharedLanguage.loaded,
     ``LinkReference.Dynamic.Rtti.loaded, ``LinkReference.Dynamic.Rtti.Loaded.adjustment,
-    ``LinkReference.Dynamic.Rtti.Loaded.basePath,
+    ``LinkReference.Dynamic.Rtti.Loaded.basePath, ``LinkReference.Dynamic.Rtti.Loaded.decodeBase,
+    ``LinkReference.Dynamic.Vtables.closed, ``LinkReference.Dynamic.Vtables.diamond,
+    ``LinkReference.Dynamic.Rtti.diamond, ``LinkReference.Dynamic.Rtti.Subobject.advanceAt,
+    ``LinkReference.Dynamic.Rtti.Loaded.objectPath, ``LinkReference.Dynamic.Libc.virtualHandler,
+    ``LinkReference.Dynamic.TlsStartup.virtualHandler,
     ``LinkReference.Dynamic.TlsStartup.localAddress, ``LinkReference.Dynamic.TlsStartup.initialAddress,
     ``LinkReference.Dynamic.patched_eq,
     ``LinkReference.Dynamic.Libc.indirectAccess, ``LinkReference.Dynamic.Libc.relocatedPointer,

@@ -481,12 +481,13 @@ and the unwinder executes the cleanup code.
 
 The [Itanium ABI reader](../verification/LinkReferenceDynamicRtti.lean)
 checks weak class descriptors and their mangled name groups for simple
-and namespace-qualified class names. A class can have no base, a single
-public base at offset zero, or several public, non-virtual bases.
+and namespace-qualified class names. A class can have no base, one
+public base at offset zero, or a VMI descriptor for public bases
+including virtual bases.
 All copies must agree on the ordered bases and their offsets. The first
 complete copy wins, including when the throwing file has no handlers.
 The reader checks every branch of the hierarchy and rejects cycles
-and repeated ancestors.
+and ambiguous repeated non-virtual bases.
 
 The [physical check](../verification/LinkReferenceDynamicRttiImage.lean)
 requires one definition for each descriptor and name. A class vptr
@@ -506,11 +507,12 @@ group.
 
 ### Multiple inheritance
 
-A `__vmi_class_type_info` descriptor has a zero flags word, a direct
-base count and one pair per base in this profile. Each pair contains a
-descriptor pointer followed by the byte offset shifted left eight bits
-and the public flag. Offsets must start at zero, fit the nonnegative
-signed field and be nondecreasing. The linker checks the descriptor and
+A `__vmi_class_type_info` descriptor has a hierarchy flags word, a direct
+base count and one pair per base. The second word of each pair combines
+a signed displacement with the public and virtual bits. An ordinary
+base uses a nonnegative offset within its enclosing subobject. A
+virtual base uses a negative, pointer-aligned offset from the vtable
+address point to a signed displacement. The linker checks the descriptor and
 name sizes in the physical symbol table, the selected vtable, each base
 pointer and the words that must remain unchanged during relocation.
 
@@ -518,10 +520,31 @@ pointer and the words that must remain unchanged during relocation.
 reads the installed pointers and offset fields at any load bias and
 after any valid relocation order. For a path ending at the type named
 by a handler, the pointers lead to that handler's type descriptor and
-the adjustment equals the sum of the offsets along the path. The
-personality routine chooses the path. Virtual and repeated bases,
-nonpublic edges, template names and user classes whose RTTI comes
-from another DSO remain outside this profile.
+the adjustment equals the sum of the fixed offsets along an ordinary
+path. The personality routine chooses the path. Nonpublic edges,
+ambiguous repeated bases, template names and external user-defined
+RTTI imports remain outside this profile.
+
+The [vtable reader](../verification/LinkReferenceDynamicVtables.lean)
+checks GCC's grouped complete, construction and VTT objects and Clang's
+separate groups. Every VTT pointer must select an address point just
+past an RTTI field. Secondary vptrs use the offset to top to locate the
+enclosing subobject. Construction displacements are checked against
+its position in the complete object, including negative adjustments.
+The [layout proof](../verification/LinkReferenceDynamicVtableProofs.lean)
+shows that every pair of paths to a shared base gives the same byte
+position. Repeated virtual targets require the diamond bit. Clang can
+also mark a repeated ordinary ancestor within that shared base.
+
+The [virtual path proof](../verification/LinkReferenceDynamicVirtualPath.lean)
+uses the relocated descriptor and handler words, the thrown object's
+vptr and the signed contents of each selected slot. It checks the
+result at every step for an ordinary or TLS-backed executable given
+those runtime memory observations. The [native replay](../verification/link_libc_virtual.py)
+mixes GCC and Clang, exercises two virtual levels, secondary bases,
+`dynamic_cast`, virtual dispatch and TLS cleanup, and compares GNU ld
+and Bald. It corrupts input and output pointers, flags, vtable slots,
+construction offsets and VTT targets.
 
 The same path proof covers [executables importing TLS](link-tls.md#exceptions-with-imported-tls).
 [`TlsStartup.handlerPath`](../verification/LinkReferenceDynamicTlsRtti.lean)

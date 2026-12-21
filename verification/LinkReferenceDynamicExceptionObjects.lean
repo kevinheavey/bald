@@ -45,7 +45,8 @@ def contribution (runtime : Language) (files : List ByteArray) (i : Nat) (b : By
   for s in f.sections do Batch.validateTable b f s
   let original ← metadata 0 b .runtime f
   let ds ← Rtti.read b f original
-  let groups ← CodeGroups.read b f original i
+  let ts ← Vtables.validate b f original ds
+  let groups ← CodeGroups.read b f original i ts
   need (!lang.rustStd || ds.isEmpty) "unexpected class in Rust object"
   let classes := ds.map (Rtti.Node.inFile i)
   let checked := 2*ds.length+groups.length
