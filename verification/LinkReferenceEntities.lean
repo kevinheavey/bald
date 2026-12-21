@@ -116,7 +116,7 @@ def parts (resolve : Resolve) (es : List Entry) (p : Part) :=
 /-- Materialize only the already selected files. A synthetic local
 section symbol denotes each entry, and GC has already completed. -/
 def lower (j : Job) (es : List Entry) : Job :=
-  let extra : Object := ⟨[],es.map Entry.defn,[],none,[],[]⟩
+  let extra : Object := ⟨[],es.map Entry.defn,[],none,[],[],[]⟩
   let input : Input := ⟨select j.source.input ++ [extra],[],.lazy⟩
   let ps := j.parts.flatMap (parts (oracle j.source.input) es)
   {j with parts := ps, source := ⟨input,ps.map Part.block,[],false,[]⟩}

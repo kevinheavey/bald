@@ -190,7 +190,8 @@ structure Declarations (file : Nat) (b : ByteArray) (f : FileInfo) (o : Object) 
   partition : f.table ≠ 0 → Partitioned f
   properties : ∃ strings, f.sections[number b 62 2]? = some strings ∧
     LinkProperty.read b f strings = .ok o.properties
-  groups : (f.sections.toList.filter fun s => s.kind == 17).mapM (readGroup file b f) = .ok o.groups
+  groups : (groupHeaders b f true).mapM (readGroup file b f) = .ok o.groups
+  ordinary : (groupHeaders b f false).mapM (readGroupAs 0 file b f) = .ok o.ordinaryGroups
 
 theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) :
     Declarations file b f md.object := by
@@ -199,6 +200,7 @@ theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) 
   rename_i strings entry
   obtain ⟨_,_,more⟩ := bind_read ok
   obtain ⟨_,groups,more⟩ := bind_read more
+  obtain ⟨_,ordinary,more⟩ := bind_read more
   obtain ⟨_,limit,more⟩ := bind_read more
   obtain ⟨_,zero,more⟩ := bind_read more
   obtain ⟨rows,read,more⟩ := bind_read more
@@ -211,7 +213,7 @@ theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) 
     intro present
     exact (orderedBindings_iff f).mp (by
       simpa [present,show (ReadMode.reference == .certificate) = false by rfl] using checked ordered)
-  refine ⟨rfl,rfl,rfl,rfl,of_decide_eq_true (checked limit),?_,?_,boundary,⟨strings,entry,properties⟩,groups⟩
+  refine ⟨rfl,rfl,rfl,rfl,of_decide_eq_true (checked limit),?_,?_,boundary,⟨strings,entry,properties⟩,groups,ordinary⟩
   · have z := checked zero
     by_cases absent : f.table = 0
     · left

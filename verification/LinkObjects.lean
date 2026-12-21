@@ -272,15 +272,22 @@ def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × S
   need (sym.value + sym.size ≤ sec.size) "out-of-section symbol"
   return (some defn,none)
 
-def readGroup (idx : Nat) (b : ByteArray) (f : FileInfo) (sec : Section) : ResultOf Group := do
+def readGroupAs (flags idx : Nat) (b : ByteArray) (f : FileInfo) (sec : Section) : ResultOf Group := do
   need (sec.link == f.table && sec.size ≥ 8 && sec.size % 4 == 0 &&
-    number b sec.start 4 == 1) "expected COMDAT"
+    number b sec.start 4 == flags) "invalid ELF section group"
   let some sym := f.symbols[sec.info]? | throw "bad group signature"
   let members := (List.range (sec.size/4 - 1)).map fun j =>
     number b (sec.start+4+j*4) 4
   need (!sym.name.isEmpty && members.all fun n =>
-    decide (0 < n ∧ n < f.sections.size)) "out-of-file COMDAT member"
+    decide (0 < n ∧ n < f.sections.size)) "out-of-file section group member"
   return ⟨key sym.name,members.map (idx * 65536 + ·)⟩
+
+def readGroup := readGroupAs 1
+
+/-- Partition every SHT_GROUP before decoding. The second reader
+accepts only zero, so unknown flags cannot silently become ordinary. -/
+def groupHeaders (b : ByteArray) (f : FileInfo) (comdat : Bool) :=
+  f.sections.toList.filter fun s => s.kind == 17 && (number b s.start 4 == 1) == comdat
 
 /-- The symbol table's sh_info is the index of its first nonlocal row,
 or the row count when all symbols are local. Missing tables have no prefix. -/
@@ -334,7 +341,8 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (allowIfunc : Bool := false) : ResultOf Metadata := do
   let some strings := f.sections[number b 62 2]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
-  let groups ← (f.sections.toList.filter fun s => s.kind == 17).mapM (readGroup idx b f)
+  let groups ← (groupHeaders b f true).mapM (readGroup idx b f)
+  let ordinary ← (groupHeaders b f false).mapM (readGroupAs 0 idx b f)
   need (f.symbols.size ≤ 2^32) "symbol table too large"
   need (if f.table == 0 then mode != .certificate && f.symbols.isEmpty &&
       f.sections.toList.all symbolIndependent
@@ -347,7 +355,7 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   need (mode == .certificate || f.table == 0 || orderedBindings f) "invalid symbol table sh_info"
   let properties ← LinkProperty.read b f strings
   let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,
-    some idx,visibilityRequests f,properties⟩
+    some idx,visibilityRequests f,properties,ordinary⟩
   return ⟨obj,strings⟩
 
 def isUnwind (name : List Nat) := name == ".eh_frame".toList.map Char.toNat
@@ -515,13 +523,13 @@ The history checker has its own fixed input profile and file numbering. -/
 def LinkOptions.command (opt : LinkOptions) : Object :=
   let defs := opt.definitions.map Assignment.defn
   let refs := (opt.start :: opt.forced).map fun n => Ref.mk (key n.bytes) false
-  ⟨[],defs,refs,none,[],[]⟩
+  ⟨[],defs,refs,none,[],[],[]⟩
 
 def LinkOptions.extra (opt : LinkOptions) (mode : ReadMode) : List Object :=
   let defs := opt.definitions.map Assignment.defn
   match mode with
   | .reference | .runtime => [opt.command]
-  | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none,[],[]⟩]
+  | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none,[],[],[]⟩]
 
 /-- The synthetic file containing the command roots owns separate BSS
 storage for each winning tentative definition. The reserved section

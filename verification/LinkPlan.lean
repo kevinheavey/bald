@@ -124,7 +124,7 @@ def referenceEdges (s : Source) (r : Resolve) : List (Nat × Nat) :=
 any symbol or relocation between the group members. -/
 def groupEdges (s : Source) : List (Nat × Nat) :=
   (selected s).flatMap fun b =>
-    (b.object.groups.filter fun g => g.sections.contains b.id).flatMap fun g =>
+    (b.object.sectionGroups.filter fun g => g.sections.contains b.id).flatMap fun g =>
       g.sections.map fun id => (b.id,id)
 
 def markerEdges (s : Source) (r : Resolve) : List (Nat × Nat) :=
@@ -143,7 +143,7 @@ theorem marker_edge {s : Source} {r : Resolve} {x y : Nat} :
 
 theorem group_edge {s : Source} {x y : Nat} :
     (x,y) ∈ groupEdges s ↔
-      ∃ b ∈ selected s, ∃ g ∈ b.object.groups, b.id ∈ g.sections ∧ b.id = x ∧ y ∈ g.sections := by
+      ∃ b ∈ selected s, ∃ g ∈ b.object.sectionGroups, b.id ∈ g.sections ∧ b.id = x ∧ y ∈ g.sections := by
   simp only [groupEdges,List.mem_flatMap,List.mem_filter,List.contains_iff_mem,List.mem_map,Prod.mk.injEq]
   constructor
   · rintro ⟨b,mem,g,⟨group,source⟩,id,member,eq,rfl⟩
@@ -180,7 +180,7 @@ def keptBlocks (s : Source) (r : Resolve) := keptBy s r id s.blocks
 @[csimp] theorem kept_shared : kept = keptBlocks := rfl
 
 theorem kept_sibling {s : Source} {r : Resolve} {b c : Block} {g : Group}
-    (keptB : b ∈ kept s r) (chosen : c ∈ selected s) (group : g ∈ b.object.groups)
+    (keptB : b ∈ kept s r) (chosen : c ∈ selected s) (group : g ∈ b.object.sectionGroups)
     (member : b.id ∈ g.sections) (sibling : c.id ∈ g.sections) : c ∈ kept s r := by
   simp [kept,reachable,live_exact] at keptB ⊢
   refine ⟨chosen,keptB.2.imp_right fun path => .step path ?_⟩

@@ -206,6 +206,21 @@ archive extraction, visibility precedence and C++ COMDAT selection.
 The [static cases](../verification/link_reference_static.py) include
 freestanding GCC and Clang programs.
 
+## ELF section groups
+
+A regular object or an archive member can contain an `SHT_GROUP` with
+flags zero or `GRP_COMDAT`. Reaching one member of a surviving group
+keeps the other selected members during section GC. Relocations from
+those members can in turn keep other sections alive.
+
+Only COMDAT groups compete by signature. Two ordinary groups with the
+same signature survive independently, even alongside a COMDAT with that
+name. The [reader and proofs](../verification/LinkReferenceGroups.lean)
+distinguish the flag words in the physical group headers. Unknown flags,
+out-of-file members, duplicate membership and missing `SHF_GROUP` bits
+are errors. [Tests](../verification/link_reference_groups.py) exercise
+both orders, GNU and thin archives, GC and a relocation from a sibling.
+
 ## GNU x86 properties
 
 The [reader](../verification/LinkProperty.lean) accepts an allocated
@@ -1420,7 +1435,7 @@ exception data.
   such as `_end`. Other unresolved reserved names such as `_DYNAMIC` still
   fail on live uses. An explicit winner or a discarded use needs no fallback.
 * [kept_sibling](../verification/LinkPlan.lean) proves that reaching
-  one member of a surviving COMDAT group retains all its selected
+  one member of a surviving [ELF section group](#elf-section-groups) retains all its selected
   siblings. [path_iff](../verification/LinkResolveTargets.lean) characterizes
   reachability by roots, winning symbol references and group membership.
   References in a losing group cannot keep another section alive.
@@ -2237,7 +2252,8 @@ local and section-symbol references,
 default, internal, hidden and protected global and weak symbols, GNU unique
 object definitions, absolute definitions,
 global `STT_OBJECT` and `STT_COMMON` tentative definitions,
-COMDAT, GNU section retention, [GNU x86 properties](#gnu-x86-properties),
+[ordinary and COMDAT groups](#elf-section-groups), GNU section retention,
+[GNU x86 properties](#gnu-x86-properties),
 optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,
 PC64, 32, 32S, SIZE32 and SIZE64. It accepts NONE in ordinary

@@ -57,7 +57,7 @@ def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := fal
     (checkedGroups : Nat := 0) : Except String ObjectFile := do
   let f ← readInfoAs 8 1 b
   let md ← LinkObjects.metadata idx b (if tls then .runtime else .reference) f (allowIfunc := true)
-  need (md.object.groups.length == checkedGroups) "unsupported relocation or group"
+  need (md.object.sectionGroups.length == checkedGroups) "unsupported relocation or group"
   let mut parts := []
   let mut frames := []
   for s in f.sections do
