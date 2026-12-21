@@ -11,7 +11,7 @@ import LinkBatchShards
 import LinkBatchFields
 import LinkBatchLld
 import LinkBatchKindWriters
-import LinkBatchCollected
+import LinkBatchDisabled
 import LinkStorageBlock
 import Lean
 
@@ -112,6 +112,10 @@ run_cmd do
       ``same_query, ``Numbering.ownership, ``Numbering.same, ``Numbering.capacity, ``Numbering.row,
       ``LinkReference.Extracted.step_normalized, ``raw_binding, ``names_length, ``name_slot,
       ``scan_declared, ``scan_names, ``input_names, ``scan_labels, ``origin_index, ``participates,
+      ``NameData.Faithful.key_value, ``NameData.Faithful.separates, ``NameData.Faithful.count,
+      ``NameTable.home, ``NameTable.homes, ``NameTable.unique_count, ``NameTable.partition,
+      ``NameTable.registered, ``gathered_image, ``link_gathered, ``audit_gathered, ``stripped_gathered,
+      ``ScannedImage.gathered, ``lld_gathered, ``disabled_route, ``disabled_labels, ``NameTable.disabled,
       ``NameData.read_row, ``NameData.row_index, ``NameData.resolves,
       ``scan_occurrences, ``collected_input, ``completion,
       ``indexed_row, ``scan_object, ``scan_active, ``physical_slot, ``used_row, ``used,

@@ -1933,6 +1933,22 @@ placements from the entry and relocation graph alone.
    derives both the labels and their common interpretation for a fresh
    link, an audited or stripped image, and sharded COMDAT selection.
 
+   [The selected-file result](../verification/aeneas/LinkBatchGathered.lean)
+   constructs that router and table. It uses the sixteen archive range
+   widths, name hashes, archive entries and retained keys. Each accepted
+   key must be in the range for the name's shard. [Name identity](../verification/aeneas/LinkBatchSpelling.lean)
+   requires distinct keyed spellings to have different keys and distinct
+   unkeyed spellings in one shard to differ in confirmation hash or
+   length. These conditions concern the selected objects. Under those
+   assumptions, [the table size](../verification/aeneas/LinkBatchWidths.lean)
+   is the number of distinct nonlocal spellings in those objects. That
+   count must fit in 32 bits. Both writers read the same allocated IDs
+   and emit the same contribution bytes. Ordinary names without GNU
+   unique definitions also support the LLD selector. For
+   [disabled key numbering](../verification/aeneas/LinkBatchDisabled.lean),
+   all sixteen ranges are empty. Neither retained rows nor table probes
+   can change any label in that case.
+
    [Reading an ID back](../verification/aeneas/LinkKeyInverse.lean)
    enumerates the original presence flags and first unkeyed occurrences.
    The [owner proof](../verification/aeneas/LinkBatchOwners.lean) recovers

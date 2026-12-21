@@ -24,9 +24,9 @@ def Describes (ss : List Keys.Shard) (labels : Labels) (r : Request) (j : Job)
   ∀ ms, r.members = .ok ms → ∀ p ∈ j.parts, p.zeroFill = false →
     ∀ idx b f sec, Origin (r.regular ++ ms) p idx b f sec → FileNames ss (labels idx) idx f same
 
-def NumberedImage (ws : List Keys.Work) (old : Keys.Bases) (labels : Labels)
-    (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : ByteArray) :=
-  ∃ total bs t, Keys.Produced ws old total bs t ∧ Keys.Allocated (ws.map Keys.Work.shard) total bs t ∧
+def WritesFrom (ws : List Keys.Work) (labels : Labels)
+    (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : ByteArray)
+    (total : Std.U32) (bs : Keys.Bases) (t : Keys.Table) :=
     ∃ ms, r.members = .ok ms ∧
       ∀ p ∈ j.parts, (p.zeroFill ∧ ZeroStorage l out p) ∨
         ∃ idx b f sec, Origin (r.regular ++ ms) p idx b f sec ∧
@@ -41,6 +41,11 @@ def NumberedImage (ws : List Keys.Work) (old : Keys.Bases) (labels : Labels)
                     (rowOffsets f sec) (table b sec fits) = ok (some dst)) ∧
                   dst.val.length = p.size ∧
                   (contents dst).map some = memory out (atId l p.block.id).address p.size
+
+def NumberedImage (ws : List Keys.Work) (old : Keys.Bases) (labels : Labels)
+    (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : ByteArray) :=
+  ∃ total bs t, Keys.Produced ws old total bs t ∧ Keys.Allocated (ws.map Keys.Work.shard) total bs t ∧
+    WritesFrom ws labels select r j l out total bs t
 
 variable {r : Request} {j : Job} {l : Layout} {out : ByteArray} {select : SelectorFn}
     {ws : List Keys.Work} {old : Keys.Bases} {labels : Labels}
