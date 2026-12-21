@@ -46,6 +46,24 @@ and writes each live byte, halfword and 32-bit instruction that fits.
 that installing the encodings preserves placement and carries every
 requested write into the live plan.
 
+## Static global offset table
+
+[The shared table](../verification/LinkReferenceArchGot.lean) allocates
+an eight-byte read-only slot on first live use of each key, after
+archive selection and GC. No dynamic loader is required. The slots
+are ordinary ABS64 fields, so they follow any later change to a
+symbol value. The [GOT proofs](../verification/LinkReferenceArchGotProofs.lean)
+show that the planned keys are exactly the requested keys without
+duplicates, and that a successful address lookup identifies the
+eight bytes containing the final symbol value or zero for an
+unresolved weak reference.
+
+The supported references use a symbol and zero addend. AArch64 uses
+ADR_GOT_PAGE with LD64_GOT_LO12_NC, LD64_GOTPAGE_LO15, or a literal
+GOT_LD_PREL19. RISC-V uses GOT_HI20 with anchored PCREL_LO12_I/S.
+The tests include Clang PIC and a script that puts two adjacent
+slots on opposite sides of a page boundary.
+
 ## AArch64
 
 [The backend](../verification/LinkReferenceAArch64.lean) handles

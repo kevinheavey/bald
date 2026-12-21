@@ -5,6 +5,7 @@ import LinkReferenceCoalescing
 import LinkReferenceScriptProofs
 import LinkReferenceAArch64Output
 import LinkReferenceArchArchiveProofs
+import LinkReferenceArchGotProofs
 import LinkReferenceRiscVOutput
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
@@ -38,6 +39,7 @@ the agreement proofs for the replacement writer and the real ELF reader. -/
 open LinkReference
 run_cmd do
   for name in [``Arch.advance_exact, ``Arch.advance_physical, ``Arch.machine_read, ``Arch.word_read,
+      ``Arch.Got.keys, ``Arch.Got.location, ``Arch.Got.read,
       ``Arch.byte_read, ``Arch.half_read, ``Arch.installed, ``Arch.materialized, ``Arch.literal64_read,
       ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,
       ``RiscV.needed_exact, ``RiscV.settled, ``RiscV.call_read, ``RiscV.call_image,

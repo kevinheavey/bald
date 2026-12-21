@@ -9,7 +9,7 @@ open Relr.Elf (need)
 
 private def width : Nat → ResultOf Nat
   | 2 | 18 | 19 | 36 | 40 => pure 8 -- R_RISCV_64, CALL, CALL_PLT
-  | 1 | 16 | 17 | 23 | 24 | 25 | 26 | 27 | 28 | 35 | 39 | 56 | 57 => pure 4
+  | 1 | 16 | 17 | 20 | 23 | 24 | 25 | 26 | 27 | 28 | 35 | 39 | 56 | 57 => pure 4
   | 34 | 38 | 44 | 45 | 46 | 55 => pure 2
   | 33 | 37 | 52 | 53 | 54 => pure 1
   | _ => throw "unsupported RISC-V relocation"
@@ -59,7 +59,7 @@ def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) : ResultOf (Lis
     need (r.original % 128 == 0x37) "expected LUI"
     return halfword (← lui16 (r.original / 128 % 32) (LinkLayout.signed64 dest))
   if r.code == 46 then return halfword (← address j rs r)
-  if 23 ≤ r.code && r.code ≤ 28 then return [put r.offset (← address j rs r)]
+  if r.code == 20 || (23 ≤ r.code && r.code ≤ 28) then return [put r.offset (← address j rs r)]
   need (targetOK align j r) "invalid RV64 branch address"
   let delta := dest - pc
   if r.code == 16 then return [put r.offset (← branch r.original delta)]
@@ -98,6 +98,7 @@ def validFlags (f : Nat) := f < 8 || (16 ≤ f && f < 24)
 
 def backend (flags : Nat) (relax : Bool) : Backend where
   machine := 243
+  got := (· == 20)
   flags := flags
   acceptsFlags f := validFlags f && f / 2 == flags / 2 && (f % 2 == 0 || flags % 2 == 1)
   ialign := if flags % 2 == 1 then 2 else 4
@@ -108,7 +109,7 @@ def backend (flags : Nat) (relax : Bool) : Backend where
     else if code == 60 || code == 61 then ulebWidth b start room
     else width code
   original code b start n := if code == 43 then 0 else Relr.Elf.number b start n
-  relaxHint := fun code hint => [17,18,19,23,24,25,26,27,28].contains code && hint == 51
+  relaxHint := fun code hint => [17,18,19,20,23,24,25,26,27,28].contains code && hint == 51
   relocate j rs := do
     let choices := if relax then rs.filterMap (candidate j rs) else []
     settle (if flags % 2 == 1 then 2 else 4) j rs choices

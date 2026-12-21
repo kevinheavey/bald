@@ -10,6 +10,7 @@ import tempfile
 
 from link_arch_aarch64 import immediates
 from link_arch_archive import archives
+from link_arch_got import static_got
 from link_arch_relax import alignment, cascade, widths
 from link_arch_riscv import addresses, compiler, control, differences
 from link_arch_tools import (assemble, compare, damage, distant, execute, reference, reject,
@@ -336,6 +337,7 @@ def main():
         cascade(args)
         freestanding(args)
         archives(args)
+        static_got(args)
 
 
 if __name__ == "__main__":

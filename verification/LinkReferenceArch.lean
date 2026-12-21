@@ -1,4 +1,4 @@
-import LinkReferenceRuntimeImage
+import LinkReferenceArchGot
 
 /-! Static ELF64 targets with instruction relocations. Keep the original
 instruction and RELA operand until the final placement is known. Markers
@@ -44,6 +44,14 @@ def Fixup.destination (r : Fixup) (j : Job) : Int :=
   let winner := r.winner j
   ((winner.map (target (layout j))).getD 0 : Int) + r.addend
 
+def Fixup.gotKey (r : Fixup) : ResultOf Nat := do
+  let some k := r.key | throw "expected symbol for GOT relocation"
+  need (r.addend == 0) "unexpected GOT addend"
+  return k
+
+def Fixup.slot (r : Fixup) (j : Job) : ResultOf Nat := do
+  Got.address j (← r.gotKey)
+
 def Fixup.place (r : Fixup) (j : Job) :=
   (atId (layout j) r.owner).address + r.offset
 
@@ -68,6 +76,7 @@ structure Backend where
   original : Nat → ByteArray → Nat → Nat → Nat := fun _ => number
   compose : Nat → Nat → Bool := fun _ _ => false
   relaxHint : Nat → Nat → Bool := fun _ _ => false
+  got : Nat → Bool := fun _ => false
   relocate : Job → List Fixup → ResultOf Job
 
 private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInfo)
@@ -157,7 +166,9 @@ def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkO
   let (i,parts,abs) ← assemble inputs.length opt .reference (inputs.map Prod.fst)
   let j ← selectParts gc opt .reference i parts abs
   let live := (inputs.flatMap Prod.snd).filter fun r => j.parts.any (·.block.id == r.owner)
-  let final ← arch.relocate j live
+  let uses ← (live.filter fun r => arch.got r.code).mapM Fixup.gotKey
+  let placed ← Got.reserve j uses
+  let final ← arch.relocate placed live
   need (target (layout final) final.start % arch.ialign == 0) "unaligned entry point"
   if Supported final then return final
   throw "invalid executable entry or load limit"
