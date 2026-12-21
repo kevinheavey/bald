@@ -3,7 +3,7 @@
 It maps an arm64 or x86_64 executable and its dylibs, then applies the
 fixups as dyld does: chained fixups, or classic rebase, bind, weak and lazy
 opcodes. It also coalesces weak definitions through the export tries, sets
-up TLV descriptors, and runs initializers, `main`, `atexit` handlers and
+up TLV descriptors, unwinds C++ exceptions, and runs initializers, `main`, `atexit` handlers and
 terminators. libSystem is a handful of traps (printf, malloc, memcpy,
 strcmp, exit and friends) enough for generated test programs; any other
 import is an error. The result is a JSON-able dict: `exit`, `out` (stdout)
@@ -20,12 +20,16 @@ import sys
 
 from unicorn import Uc, UcError, UC_ARCH_ARM64, UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_64, UC_MODE_ARM
 from unicorn.arm64_const import (
-    UC_ARM64_REG_LR, UC_ARM64_REG_PC, UC_ARM64_REG_SP, UC_ARM64_REG_X0, UC_ARM64_REG_X29,
+    UC_ARM64_REG_D8, UC_ARM64_REG_LR, UC_ARM64_REG_PC, UC_ARM64_REG_SP, UC_ARM64_REG_X0, UC_ARM64_REG_X19,
+    UC_ARM64_REG_X29,
 )
 from unicorn.x86_const import (
-    UC_X86_REG_R8, UC_X86_REG_R9, UC_X86_REG_RAX, UC_X86_REG_RBP, UC_X86_REG_RCX, UC_X86_REG_RDI,
+    UC_X86_REG_R8, UC_X86_REG_R9, UC_X86_REG_R12, UC_X86_REG_R13, UC_X86_REG_R14, UC_X86_REG_R15, UC_X86_REG_RAX,
+    UC_X86_REG_RBP, UC_X86_REG_RBX, UC_X86_REG_RCX, UC_X86_REG_RDI,
     UC_X86_REG_RDX, UC_X86_REG_RIP, UC_X86_REG_RSI, UC_X86_REG_RSP, UC_X86_REG_XMM0,
 )
+
+from macho_unwind_emulator import UnwindError, Unwinder
 
 CPU_ARM64 = 0x0100000C
 CPU_X86_64 = 0x01000007
@@ -38,7 +42,7 @@ STACK_BASE = 0x240000000
 STACK_SIZE = 0x400000
 
 DATA_SYMS = {'___stack_chk_guard': 8, '__objc_empty_cache': 64, '_ext_data_arr': 8192,
-             '_OBJC_METACLASS_$_NSObject': 64, '__ZTIi': 64,
+             '_OBJC_METACLASS_$_NSObject': 64, '__ZTIi': 64, '__ZTIPKc': 64,
              '__ZTVN10__cxxabiv117__class_type_infoE': 64, '__ZTVN10__cxxabiv120__si_class_type_infoE': 64,
              '_errno_tlv': 64}
 
@@ -195,6 +199,8 @@ class Machine:
         self.icount = 0
         self.exited = False
         self.error = None
+        self.exceptions = {}  # object -> type_info
+        self.caught = []
         self.uc.mem_map(TRAP_BASE, 0x100000)
         fill = (b'\xc0\x03\x5f\xd6' if arch == 'arm64' else b'\xc3' * 4) * (0x100000 // 4)
         self.uc.mem_write(TRAP_BASE, fill)
@@ -704,6 +710,23 @@ class Machine:
             pass
         elif name == '__tlv_bootstrap':
             self.tlv(a(0))
+        elif name == '___cxa_allocate_exception':
+            self.setret(self.malloc(a(0)))
+        elif name == '___cxa_free_exception':
+            pass
+        elif name == '___cxa_throw':
+            self.exceptions[a(0)] = a(1)
+            self.throw(a(0))
+        elif name == '__Unwind_Resume':
+            self.throw(a(0))
+        elif name == '___cxa_rethrow':
+            self.throw(self.caught[-1])
+        elif name == '___cxa_begin_catch':
+            self.caught.append(a(0)); self.setret(a(0))
+        elif name == '___cxa_end_catch':
+            self.caught.pop()
+        elif name == '__ZSt9terminatev':
+            raise EmuError('terminate called')
         elif name == 'dyld_stub_binder':
             self.stub_binder()
         else:
@@ -741,6 +764,36 @@ class Machine:
         if off >= n:
             raise EmuError('tlv offset out of range')
         self.setret(a + off)
+
+    def unwind_registers(self):
+        if self.arch == 'arm64':
+            saved = {'x%d' % n: UC_ARM64_REG_X19 + n - 19 for n in range(19, 29)}
+            saved.update({'d%d' % n: UC_ARM64_REG_D8 + n - 8 for n in range(8, 16)})
+            return dict(saved, fp=UC_ARM64_REG_X29, sp=UC_ARM64_REG_SP, pc=UC_ARM64_REG_PC, lr=UC_ARM64_REG_LR)
+        return dict(rbx=UC_X86_REG_RBX, r12=UC_X86_REG_R12, r13=UC_X86_REG_R13, r14=UC_X86_REG_R14, r15=UC_X86_REG_R15,
+                    fp=UC_X86_REG_RBP, sp=UC_X86_REG_RSP, pc=UC_X86_REG_RIP)
+
+    def throw(self, obj):
+        """Unwind from the trap's caller to the frame that takes `obj`."""
+        ids = self.unwind_registers()
+        regs = {name: self.uc.reg_read(reg) for name, reg in ids.items()}
+        if self.arch == 'arm64':
+            regs['pc'] = regs['lr']
+        else:
+            regs['lr'] = regs['pc'] = self.r64(regs['sp'])
+            regs['sp'] += 8
+        try:
+            regs, selector = Unwinder(self).raise_from(regs, self.exceptions[obj])
+        except UnwindError as e:
+            raise EmuError(str(e))
+        for name, reg in ids.items():
+            self.uc.reg_write(reg, regs[name])
+        if self.arch == 'arm64':
+            self.uc.reg_write(UC_ARM64_REG_X0, obj)
+            self.uc.reg_write(UC_ARM64_REG_X0 + 1, selector)
+        else:
+            self.uc.reg_write(UC_X86_REG_RAX, obj)
+            self.uc.reg_write(UC_X86_REG_RDX, selector)
 
     def stub_binder(self):
         sp = self.sp()
