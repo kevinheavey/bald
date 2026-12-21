@@ -2477,8 +2477,7 @@ enter the reconstruction proof.
    site, Rust's SIZE lookup gives the winning size for **every** such
    row, even in another object. The [fresh-link result](../verification/aeneas/LinkDefiningImage.lean)
    ties this reader to the same IDs and borrowed names as both writer
-   views, for GNU and for LLD without GNU unique definitions. It
-   still leaves the writer views' normalized tables in place.
+   views, for GNU and for LLD without GNU unique definitions.
 
    The [section loop](../verification/aeneas/LinkBatchLoop.lean) now
    accepts any fresh dispatch input that [supplies](../verification/aeneas/LinkBatchStep.lean)
@@ -2495,6 +2494,21 @@ enter the reconstruction proof.
    The null entry has size zero. A nonzero local's slot is its
    definition. The two SIZE codes require the byte count from
    the reference field, independently of the symbol address.
+
+   The [fresh writer with physical SIZE tables](../verification/aeneas/LinkDefiningWriters.lean)
+   uses **one resolution for every section**. Its per-file ID slice
+   is exactly the one used to populate the eager address arrays.
+   A [nonlocal relocation](../verification/aeneas/LinkDefiningGlobal.lean)
+   selects a global by its input file, symbol index and first-global
+   boundary. The [dispatch proof](../verification/aeneas/LinkDefiningSupply.lean)
+   provides both local and global SIZE tables to the translated Rust
+   writer. The static profile permits arbitrary scan flags with
+   `GF_STATIC_SIZE` clear. That bit handles dropped dynamic providers.
+   This result still uses the eager address view and a normalized
+   repair target. The [complete section result](../verification/aeneas/LinkDefiningOutputs.lean)
+   covers a fresh reference link, a successful byte audit and a
+   stripped audit. The LLD variant changes the binding policy only,
+   keeping the static GNU dispatch profile and excluding GNU unique rows.
 
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a

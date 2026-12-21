@@ -33,6 +33,7 @@ import LinkDefiningReplay
 import LinkDefiningSize
 import LinkDefiningImage
 import LinkDefiningLocal
+import LinkDefiningOutputs
 import LinkStorageBlock
 import Lean
 
@@ -121,6 +122,10 @@ run_cmd do
       ``LinkReference.Defining.active_part, ``LinkReference.Defining.Loaded.atSection,
       ``LinkReference.Defining.size_code, ``LinkReference.Defining.required_size,
       ``LinkReference.Defining.own_entry, ``LinkReference.Defining.local_entry,
+      ``LinkReference.Defining.global_action, ``LinkReference.Defining.Reader.global_entry,
+      ``LinkReference.Defining.split_input, ``LinkReference.Defining.Reader.tables,
+      ``LinkReference.Defining.Reader.provides, ``LinkReference.Defining.Reader.writes,
+      ``SizeImage.shared, ``physical_sections, ``lld_sections, ``link_sections, ``audit_sections, ``stripped_sections,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

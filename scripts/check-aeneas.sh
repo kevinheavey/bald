@@ -653,6 +653,7 @@ target_check() (
         LinkDefiningSymbol LinkDefiningView LinkDefiningSize
         LinkDefiningGlobals LinkDefiningIds LinkDefiningUse LinkDefiningReader LinkDefiningImage
         LinkDefiningSite LinkDefiningLocal
+        LinkDefiningGlobal LinkDefiningSupply LinkDefiningWriters LinkDefiningOutputs
         LinkBatchProofs)
     # Keep the staged proof sources and the checked module list in sync.
     # The translated crates and their adapters are already in place.
