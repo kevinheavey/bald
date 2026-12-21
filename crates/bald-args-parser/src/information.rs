@@ -139,6 +139,19 @@ pub fn coff_version_requested(words: &[&str], driver: Driver) -> bool {
     driver == Driver::Coff && controls(words, || driver, |arg| arg.eq_ignore_ascii_case("--version")).next().is_some()
 }
 
+fn plan<'a>(words: &[&'a str], driver: Driver, reply: Reply) -> (PrintRequest, Driver, Option<CoffLimit<&'a str>>) {
+    let request = match reply {
+        Reply::Driver(request) => return (request, driver, None),
+        Reply::Coff(r @ (PrintRequest::Help | PrintRequest::DetailedHelp | PrintRequest::Version)) => r,
+        Reply::Coff(request) => return (request, Driver::Coff, None),
+    };
+    let last = controls(words, || driver, |arg| CoffLimit::parse(arg).is_some()).last();
+    let help = matches!(request, PrintRequest::Version)
+        && controls(words, || driver, bald_args_pe_options::slash::is_help).next().is_some();
+    let pending = bald_args_coff_error_limit::pending_for_reply(last);
+    (if help { PrintRequest::Help } else { request }, Driver::Coff, pending)
+}
+
 /// COFF validates the winning error limit even when it only prints information.
 #[cold]
 pub fn render_request(
@@ -148,21 +161,9 @@ pub fn render_request(
     linking: bool,
     mut render: impl FnMut(PrintRequest, Driver) -> String,
 ) -> Result<String> {
-    let request = match reply {
-        Reply::Driver(request) => return Ok(render(request, driver)),
-        Reply::Coff(request) => request,
-    };
-    if !matches!(request, PrintRequest::Help | PrintRequest::DetailedHelp | PrintRequest::Version) {
-        return Ok(render(request, Driver::Coff));
-    }
-    let last = controls(words, || driver, |arg| CoffLimit::parse(arg).is_some()).last();
-    let help = matches!(request, PrintRequest::Version)
-        && controls(words, || driver, bald_args_pe_options::slash::is_help).next().is_some();
-    let text = render(if help { PrintRequest::Help } else { request }, Driver::Coff);
-    if let Some(arg) = last
-        && let Some(operand) = CoffLimit::parse(arg)
-        && bald_args_spelling::numbers::coff_error_limit(operand.parts().1).is_none()
-    {
+    let (request, driver, pending) = plan(words, driver, reply);
+    let text = render(request, driver);
+    if let Some(operand) = pending {
         if linking {
             use std::io::Write as _;
             std::io::stdout().lock().write_all(text.as_bytes())?;

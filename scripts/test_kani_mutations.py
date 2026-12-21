@@ -80,6 +80,12 @@ class Mutations(unittest.TestCase):
         check = index["check_link"]
         wrapper = "[wrapper](../verification/aeneas/WireWrapper.lean)"
         check(wrapper, True)
+        reply = "[CliAnswer.plan](../verification/aeneas/CliAnswerPlan.lean)"
+        check(reply, True)
+        with self.assertRaisesRegex(ValueError, "missing Lean theorem"):
+            check(reply.replace("CliAnswer.plan", "Other.plan"), True)
+        with self.assertRaisesRegex(ValueError, "axiom checks"):
+            check("[CliLimit.borrowed](../verification/aeneas/CliLimitParts.lean)", True)
         with self.assertRaisesRegex(ValueError, "missing Lean theorem"):
             check(wrapper.replace("[wrapper]", "[wrap]"), True)
         with self.assertRaisesRegex(ValueError, "axiom checks"):

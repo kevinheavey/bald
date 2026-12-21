@@ -2049,6 +2049,156 @@ the side file's reservation to fail with `ENOSPC` or `EOPNOTSUPP`,
 and separately failing the third mapping with `ENOMEM` after the first
 128 MiB of a section, all yielded both original files byte for byte.
 
+### Rejected candidates in ELF identical code folding (Ryzen 9 7950X3D, 2026-12-21)
+
+A section can pass the initial filter and then fail the exact candidate
+builder. For example, LLD mode excludes functions with language-specific
+exception data. Their IDs must stay distinct so relocations in callers
+can still identify them. The old code gave every rejection the same
+seed. Partitioning had to walk one collision chain, comparing every
+pair on one worker. On Zed, 259,085 out of 1,660,060 candidates were
+rejected. That gives about 33.6 billion comparisons. A sample during
+the stall found all 795 user-mode cycle samples in partitioning and the
+candidate equality closure.
+
+Use the rejected section's index as the input to the existing hash
+mixer. It spreads indices across shards. Eligible sections keep their
+seeds. Hashes only select candidates for the exact comparison. Neither
+the eligibility rules nor the final class IDs change.
+
+Whole-link times against `7ff77f3728`, two opposite-order pairs on warm
+ext4, fresh outputs, automatic workers and caching off. Both Chrome
+captures request ICF. The other rows add `--icf=all` to the given link.
+Counts come from separate diagnostic runs.
+
+| Link | Rejected | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| Zed | 259,085 | 94367 → 1219 | −98.7% | −98.7% |
+| ClickHouse release | 153,781 | 33815 → 805 | −97.6% | −97.5% |
+| Bevy | 87,340 | 11915 → 1246 | −89.5% | −89.2% |
+| rustc-driver | 26,548 | 1145 → 122 | −89.3% | −88.0% |
+| Blender release | 18,125 | 613 → 196 | −68.1% | −65.8% |
+| PyTorch release | 18,913 | 672 → 153 | −77.3% | −74.2% |
+| Mold debug | 103 | 174 → 165 | −5.3% | −2.7% |
+| Godot release | 583 | 111 → 115 | +3.6% | +1.9% |
+| Clang release | 0 | 125 → 124 | −0.7% | −0.8% |
+| Firefox release | 17 | 229 → 229 | −0.1% | +0.4% |
+| Chrome x86-64 | 413 | 1022 → 988 | −3.3% | −3.4% |
+| Chrome AArch64 | 394 | 1233 → 1229 | −0.4% | −0.4% |
+
+| Additional links | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| rustc-driver, ICF all, private empty cache | 1156 → 122 | −89.4% | −88.1% |
+| rustc-driver, ICF all, four workers | 1162 → 187 | −83.9% | −82.6% |
+| rustc-driver, ICF safe | 103 → 104 | +0.7% | +0.1% |
+| rustc-driver, original command | 93 → 94 | +1.0% | +1.6% |
+| Blender release, ICF all, private empty cache | 612 → 201 | −67.1% | −65.6% |
+| Blender release, ICF all, four workers | 702 → 309 | −56.0% | −54.6% |
+| Blender release, ICF safe | 184 → 181 | −2.0% | −1.9% |
+| Blender release, original command | 168 → 170 | +1.6% | +1.1% |
+| Zed, original command | 753 → 758 | +0.7% | +0.8% |
+
+All output bytes matched. These are short measurements of a scaling
+problem. Of 21 comparisons, ClickHouse, the three `--icf=all` cases on
+rustc-driver and four-worker Blender cleared a 1% margin on both clocks
+after Holm correction. Zed's individual pairs were 94.37 → 1.16 s and
+94.37 → 1.28 s. Its original command does not select this mode.
+
+An x86-64 input with one identical function per section and an LSDA
+on every function reproduced the growth in the LLD driver. Mean ICF
+phase in ms for two runs in opposite order with eight workers, stats
+and no fork. Every excluded function kept a distinct address.
+
+| Functions | Before | After |
+| ---: | ---: | ---: |
+| 4,096 | 22.8 | 1.0 |
+| 8,192 | 87.2 | 1.5 |
+| 16,384 | 322.2 | 1.8 |
+| 32,768 | 1282.1 | 3.3 |
+| 65,540 | 5937.0 | 7.7 |
+
+Another 108 checks compared exact bytes and diagnostics across GNU
+and LLD modes, safe and all ICF, one and eight workers and six ELF
+targets. The large x86-64 cases exercised both partition algorithms.
+Callers of different rejected functions stayed distinct. Callers with
+the same target could still fold.
+
+### First refinement of ICF classes (Ryzen 9 7950X3D, 2026-12-21)
+
+The first refinement used to find shared classes, hash all their members
+and write them all back. The initial comparison has already established
+exact static equality. Each class keeps its earliest member and all
+members that still match it. Only the rest need hashing and partitioning
+within their old class. Exactly these nodes change ID, including any
+that become singletons. Keep the reverse dependency worklist for later
+rounds. This also removes the first pass's unsafe parallel writeback.
+The partition code is shared with Mach-O and PE.
+
+Against 58cbe83fcb, two opposite-order diagnostics with
+`--stats --no-fork` put ICF at 208 -> 197 ms and 219 -> 208 ms on
+Chrome release x86-64 and AArch64 respectively. With `--icf=all`
+added, Zed debug went from 375 to 357 ms in ICF, Bevy from 203 to
+191 ms and rustc-driver from 27 to 26 ms. In four balanced pairs of
+ordinary cache-off links, the eight whole-link estimates ranged from
+0.6% to 2.1% faster. Only ClickHouse release with `--icf=all` had a
+paired 95% interval excluding zero before multiple comparisons
+(0.8–3.3% faster). Treat these as small effects. Four-worker controls
+were inconclusive. Outputs matched byte for byte, including GNU and
+LLD tests on six ELF targets with rejected functions and references
+to them.
+
+### Earlier exception-table exclusions in ELF ICF (Ryzen 9 7950X3D, 2026-12-21)
+
+LLD folding excludes functions with an LSDA in any CIE augmentation.
+Test that before allocating the targets and resolving the function's
+relocations. Keep the candidate ID so references to an excluded function
+still identify that exact function. Only GNU folding looks up named
+exception tables by function suffix. Keep the bare-table check in both
+modes and compare the remaining call frame information as before.
+
+Against the first-pass change (4100757292), two opposite-order
+`--stats --no-fork` diagnostics with `--icf=all` put ICF at 333 -> 306 ms
+for Zed debug, 152 -> 138 ms for ClickHouse release, 192 -> 183 ms for
+Bevy and 26 -> 23 ms for rustc-driver. Overall CPU time was mixed.
+In four paired cache-off links, whole-link estimates for the first two
+were 2.8% and 4.3% faster, both intervals spanning zero. Blender release
+with the same option measured 3.5% faster (unadjusted paired 95% interval
+0.2–6.6% faster). Bevy and Chrome release x86-64 and AArch64 were within
+1% either way. Treat the whole-link figures as descriptive. Output
+bytes matched, including six-target GNU and LLD comparisons with
+functions referring to rejected candidates.
+
+### Probing a rebuilt archive twice during one ELF relink (Ryzen 9 7950X3D, 2026-12-21)
+
+A Rust edit rewrites its crate's rlib even when one member changes. A
+null or in-place probe can hash the archive, decline the edit and then
+the ELF re-placing proof opens and hashes it again. Pass the original
+digest and member hashes through the link's existing digest store.
+Reuse is limited to complete raw mappings of the same opened Linux file
+generation. Conflicting hashes, an unverified clock, recent writes or a
+different file at the path still require hashing. The next invocation
+starts without these hints.
+
+Captured the inputs at the first 24 edits plus the base of each pinned
+December Cargo series, then replayed them without compilation, on warm
+ext4. Restored the Rust name changes, including empty raw-dylib search
+directories, and rotated the two incremental links each step. Reversed
+the order in a second pass starting with fresh private caches. The
+baseline was 58cbe83fcb, the candidate also included the two subsequent
+ICF changes (neither command folds). All 96 paired edit outputs matched
+byte for byte. Each passed its commit's Ruff fixture checks or
+rust-analyzer highlight and parse checks against the full build.
+
+In Ruff 15 of 24 edits each time took the small patch route with a
+17 MiB archive. Across both passes their proof time was 219 -> 193 ms,
+parent 336 -> 315 ms (24 of 30 faster) and completion 616 -> 595 ms.
+Including all edits, parent totals were 1397 -> 1368 ms and completion
+2427 -> 2418 ms. Rust-analyzer's analogous archive was 108 MiB, already
+past the 64 MiB limit of the first probe. Its 48 relinks took
+5792 -> 5757 ms through parent exit and 7583 -> 7530 ms to completion.
+Treat these totals as descriptive. They exclude the starting link and
+include recording the cache on the first relink.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
