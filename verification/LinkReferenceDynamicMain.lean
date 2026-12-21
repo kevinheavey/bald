@@ -15,7 +15,7 @@ open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
   "[--gc-sections] [-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
-  "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
+  "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] [--rust-std LIBSTD] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
 
 private structure Flags where
@@ -175,7 +175,7 @@ def main (args : List String) : IO Unit := do
   let output := {output with packRelative := output.packRelative || dynRelr}
   let (rust,files) ← match files with
     | "--rust-std"::lib::tail =>
-      unless libc do throw (IO.userError usage)
+      unless libc || interp.isNone do throw (IO.userError usage)
       pure (some (← IO.FS.readBinFile lib),tail)
     | _ => pure (none,files)
   let independent := ["--compare-exit","--compare-code","--compare-scope","--compare-pointers","--compare-unwind"].contains mode
@@ -212,9 +212,10 @@ def main (args : List String) : IO Unit := do
   let others := files.direct
   let extra := files.runtime
   let tlsLibrary := others.any TlsUse.hasTemplate
+  let languageDep := (others ++ extra).any TlsStartup.languageDependency
   if libc then
     let some loader := interp | throw (IO.userError usage)
-    if tlsLibrary || (!others.isEmpty && (← IO.ofExcept (TlsStartup.requested files.objects))) then
+    if languageDep || tlsLibrary || (!others.isEmpty && (← IO.ofExcept (TlsStartup.requested files.objects))) then
       let x ← IO.ofExcept (TlsStartup.prepare loader files.objects others now runpath output rust extra)
       IO.ofExcept (Selection.check files x.consumer.direct)
       match mode with
@@ -239,6 +240,17 @@ def main (args : List String) : IO Unit := do
       return ()
     | _ => throw (IO.userError usage)
   let infos ← IO.ofExcept (files.objects.mapM (Relr.Elf.Objects.readInfoAs 8 1))
+  if interp.isNone && (languageDep || rust.isSome || SharedLanguage.requested infos) then
+    if host.isSome then throw (IO.userError "expected a self-contained language library")
+    let x ← IO.ofExcept (SharedLanguage.prepare (ascii name) files.objects others extra
+      now runpath output rust version script binding)
+    IO.ofExcept (Selection.check files x.consumer.direct)
+    match mode with
+    | "-o" => return ← publish path (← build (.language x)) false
+    | "--check" =>
+      let _ ← IO.ofExcept (SharedLanguage.audit x (← IO.FS.readBinFile path))
+      return ()
+    | _ => throw (IO.userError usage)
   let tls := infos.any Tls.isProvider
   let consumer := tlsLibrary || infos.any TlsUse.isConsumer ||
     (tls && infos.any fun f => f.sections.any fun s => s.flags &&& 7 == 6 && s.size > 0)

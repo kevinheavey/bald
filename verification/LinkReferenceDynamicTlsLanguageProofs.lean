@@ -10,10 +10,10 @@ open Relr.Dynamic.Runtime (Record Call Config word)
 open TlsUse (Safe requests unchanged)
 open TlsUse.Runtime (Trace)
 
-variable {x : Image} {b : ByteArray} {c : Certificate x b} {cfg : Config}
+variable {x : Image} {b : ByteArray} {shared : Bool} {c : Certificate x b shared} {cfg : Config}
   {e : Exceptions.Expected} {r : Exceptions.Placed}
 
-private theorem part (c : Certificate x b) {p n : Nat}
+theorem part (c : Certificate x b shared) {p n : Nat}
     (live : Safe x.consumer c.tls.obj b.size p n) (i len : Nat)
     (start : i < n) (fit : i+len ≤ n) :
     Safe x.consumer c.tls.obj b.size (p+i) len := by
@@ -98,7 +98,7 @@ theorem exceptionTable (t : Trace c.tls cfg) (h : List Call) (has : e ∈ x.exce
 /-- Imported types use a versioned absolute relocation. User classes
 use a relative pointer to the retained descriptor. In either case the
 LSDA operand still leads to the corresponding loader word. -/
-theorem handler (t : Trace c.tls cfg) (h : List Call) (has : e ∈ x.exceptions)
+theorem handler {c : Certificate x b} (t : Trace c.tls cfg) (h : List Call) (has : e ∈ x.exceptions)
     (member : r ∈ e.records) {a : Exceptions.TypeEntry} (typed : a ∈ r.types) (bias : Nat) :
     rip (bias+r.typeField a) (peek 4 (t.mem h) (r.typeField a)) = bias+a.slot ∧
     if Cxx.imported a.name then

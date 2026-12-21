@@ -512,6 +512,40 @@ The same cases run with packed relative relocations.
 python3 verification/link_libc_vmi.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 ```
 
+## Exceptions in shared libraries
+
+The [shared linker](../verification/LinkReferenceDynamicSharedLanguage.lean)
+accepts PIC objects with C++ exception groups. It derives the needed
+libstdc++ and libgcc_s versions from the imports. For Rust code built
+with `-Cprefer-dynamic`, put `--rust-std PATH` after the SONAME. Both
+languages can unwind through the same shared object.
+
+```sh
+echo 'extern "C" int answer() { try { throw 42; } catch (int n) { return n; } }' |
+    g++ -O2 -fPIC -c -x c++ - -o answer.o
+"$ref" -o answer.so -shared -soname answer.so answer.o
+echo 'extern int answer(void); int main(void) {return answer();}' |
+    gcc -O2 -fPIE -c -x c - -o main.o
+"$ref" -o client -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o answer.so
+./client || test "$?" = 42
+```
+
+The binary has no interpreter or entry stub. Its `DW.ref` objects stay
+private. Default-visible weak class descriptors use symbolic references
+so that a definition in the caller can win. With `-Bsymbolic`, local
+references use relative relocations. The [proofs](../verification/LinkReferenceDynamicSharedLanguageProofs.lean)
+recover the selected pointer after loader writes and PLT calls. The
+descriptor graph proof assumes local winners. The [mixed loader](../verification/LinkReferenceDynamicTlsScope.lean)
+checks a dependency's system ABI imports against their names, types,
+versions and providers before delegating them to the interpreter.
+
+[The replay](../verification/link_dynamic_exceptions.py) propagates C++
+exceptions in both directions across the library boundary, checks
+destructor counts and catches a second base subobject. It also runs Rust
+and C++ personalities in a PIC library on two threads. GNU ld and Bald
+supply independent clients and control libraries. Input changes exercise
+the reopened dependency, version, CIE, LSDA, personality and RTTI checks.
+
 ## Rust panics in a PIE
 
 On x86-64 Linux with glibc 2.34 or later, the

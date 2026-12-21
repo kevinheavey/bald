@@ -35,7 +35,9 @@ def program (objects : List ByteArray) (rust : Option RustStd.Library) :
     Except String Program := do
   let lang := (rust.map fun lib => Exceptions.Language.rust lib.soname).getD .cxx
   let (files,exceptions,classes) ← Exceptions.collect lang objects
-  let cxx := !classes.isEmpty || exceptions.any (·.language == .cxx)
+  let cxx := !classes.isEmpty || exceptions.any (·.language == .cxx) ||
+    files.any fun f => (Batch.globals f).any fun s =>
+      s.sect == 0 && Cxx.imports.any (·.name == s.name)
   let support := if cxx then Cxx.imports else Cxx.atExit :: (if rust.isSome then [Cxx.resume] else [])
   let boot := {cStartup with
     functions := functions ++ support ++ rust.toList.flatMap RustStd.Library.exports,

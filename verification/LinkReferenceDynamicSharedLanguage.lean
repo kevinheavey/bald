@@ -1,0 +1,54 @@
+import LinkReferenceDynamicTlsStartup
+
+/-! A language runtime can be reached through a shared object without
+a process entry stub. Keep ordinary ELF interposition for weak RTTI,
+code and named TLS. DW.ref and the registration handle stay local. -/
+namespace LinkReference.Dynamic.SharedLanguage
+open Relr.Elf Relr.Elf.Objects
+
+def requested (files : List FileInfo) : Bool :=
+  files.any fun f => f.symbols.any fun s =>
+    s.sect == 0 && s.binding != 0 &&
+      (s.name == Batch.Handle.name || Cxx.imports.any (·.name == s.name))
+
+def prepare (name : Name) (objects libs runtime : List ByteArray) (now : Bool)
+    (runpath : Option Name) (output : OutputOptions) (rust : Option ByteArray)
+    (version : Option Name := none) (script : VersionScript := {})
+    (binding : LocalBinding := .ordinary) : Except String TlsStartup.Image := do
+  checkPath runpath
+  let std ← rust.mapM RustStd.read
+  let ds ← TlsUse.inventory name libs
+  need (!Libc.system std name && ds.direct.all fun n => !Libc.system std n)
+    "reserved language runtime SONAME"
+  let p ← Libc.program objects std
+  let abi := TlsStartup.runtimeImports std
+  let boot : Batch.Startup :=
+    {functions := TlsUse.service :: abi, handle := true,
+     offers := some ds.offers}
+  let x ← Batch.assemble name version none p.files ds.ordinary runtime boot script binding
+  let j := x.job
+  need (x.tls.isEmpty && !j.extended && j.imports.all (fun i => abi.contains i || ds.accepts i))
+    "unsupported shared language import or executable relocation"
+  need (j.exports.all fun s => s.kind != 6 ||
+      (s.info == 0x16 && s.other == 0 && s.size > 0 && s.version.isNone && !s.name.contains 64))
+    "expected strong unversioned public TLS definitions"
+  let us := x.imported
+  let ls := x.localSites
+  need (ls.isEmpty || (ls.any (·.lookup) && ls.any (!·.lookup)))
+    "incomplete shared local-dynamic access"
+  let j := TlsUse.reserve {j with now,runpath,output,needed := TlsUse.needed ds.direct j} us ls
+  let j ← p.frames (TlsUse.layout us ls) x j
+  let m := (TlsUse.layout us ls j).spots
+  need (ls.all fun u => u.lookup || u.offset m < 2^31) "DTPOFF32 overflow"
+  let j := {j with pieces := j.pieces.map (TlsUse.patchLocal m ls)}
+  let (expected,descriptors) ← p.place x m
+  return ⟨⟨j,us,ds.modules,ls,ds.direct,abi⟩,0,[],expected,descriptors,x.handle⟩
+
+def audit (x : TlsStartup.Image) (b : ByteArray) := TlsStartup.audit x b true
+
+def link (x : TlsStartup.Image) : Except String ByteArray := do
+  let some b := x.consumer.layout.build | throw "invalid language library layout"
+  let _ ← audit x b
+  return b
+
+end LinkReference.Dynamic.SharedLanguage

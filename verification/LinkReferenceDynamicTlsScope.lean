@@ -16,8 +16,34 @@ def sources (x : TlsUse.Image) :=
 
 def names (x : TlsUse.Image) := x.modules.map (·.name)
 
+def system (x : TlsUse.Image) (n : Name) := x.abi.any (·.provider == n)
+
 def node (x : TlsUse.Image) (d : Object) : Node :=
-  ⟨d.dir.soname,if (names x).contains d.dir.soname then [] else d.dir.needed⟩
+  let ds := if (names x).contains d.dir.soname then [] else d.dir.needed
+  ⟨d.dir.soname,ds.filter (!system x ·)⟩
+
+/-- A runtime-only dependency may refer to a known system ABI. Check
+the actual dynamic spelling, type, provider and version before leaving
+the word to the interpreter. -/
+def external (x : TlsUse.Image) (o : Object) (i : Nat) :=
+  o.raw[i]?.any fun s =>
+    s.shndx == 0 && s.visibility == 0 && s.value == 0 &&
+    x.abi.any fun a =>
+      a.name == s.name && s.info == 0x10+a.kind && o.dir.needed.contains a.provider &&
+      o.ver.entries[i]? == some (a.version.map fun v => ⟨v,false,some a.provider⟩)
+
+def supported (x : TlsUse.Image) (os : List Object) (o : Object) :=
+  if (names x).contains o.dir.soname then true else
+  if !o.dir.needed.any (system x) then Runtime.supported os o else
+    !system x o.dir.soname &&
+    o.ver.requirements.all (fun (n,v) => o.dir.needed.contains n &&
+      (if system x n then
+        (n == ascii "libc.so.6" && v == ascii "GLIBC_ABI_DT_RELR") ||
+        x.abi.any fun a => a.provider == n && a.version == some v
+      else os.any fun d => d.dir.soname == n && d.ver.definitions.contains v)) &&
+    o.ver.weakRequirements.all (fun (n,_) => o.dir.needed.contains n) &&
+    o.ver.entries.indexed.all fun (i,v) =>
+      !v.any (fun a => a.provider.any (system x)) || external x o i
 
 def Correct (x : TlsUse.Image) (files : List Object) :=
   x.job.soname ∉ names x ∧ x.direct.filter (names x).contains = names x ∧
@@ -25,7 +51,7 @@ def Correct (x : TlsUse.Image) (files : List Object) :=
   (∀ m ∈ x.modules, TlsUse.Dso.Provides m) ∧
   (∀ d ∈ files.take x.job.libraries.length,
     d.src.machine = 62 ∧ d.src.elfType = 3 ∧ (d.dir.ss.any (·.kind == 7)) = false ∧
-    (readLibrary d.src).toOption.isSome = true)
+    system x d.dir.soname = false ∧ (readLibrary d.src).toOption.isSome = true)
 
 instance (x files) : Decidable (Correct x files) := by unfold Correct; infer_instance
 
@@ -43,7 +69,8 @@ instance (x root libs k i) : Decidable (Bound x root libs k i) := by
 
 def appRow (x : TlsUse.Image) (root : Object) (o : Object) (r : Record) :=
   !r.padding && ![16,17,18,36].contains r.kind &&
-    (o.dir.soname != root.dir.soname || r.index == 0 || r.index > x.job.imports.length ||
+    (if o.dir.soname != root.dir.soname then !external x o r.index else
+      r.index == 0 || r.index > x.job.imports.length ||
       x.job.imports[r.index-1]?.any fun i => x.direct.contains i.provider)
 
 /-- Native TLS and system-ABI writes have separate certificates. Here
@@ -70,7 +97,7 @@ structure Scope (x : TlsUse.Image) (root : Object) where
   libs : List Object
   ordered : libs = Runtime.ordered files order
   exactOrder : (root::libs).map (·.dir.soname) = order
-  compatible : libs.all fun o => (names x).contains o.dir.soname || Runtime.supported (root::libs) o
+  compatible : libs.all (supported x (root::libs))
   separate : Runtime.separate (root::libs)
   bound : ∀ p ∈ x.job.imports.indexed, Bound x root libs p.1 p.2
   batches : List (List Runtime.Cell)
@@ -89,7 +116,7 @@ def check (x : TlsUse.Image) (root : Object) : Except String (Scope x root) := d
   let os := root::libs
   let ⟨actual⟩ ← Extended.require (os.map (·.dir.soname) = order) "inconsistent dependency order"
   let ⟨compatible⟩ ← Extended.require
-    (libs.all fun o => (names x).contains o.dir.soname || Runtime.supported os o)
+    (libs.all (supported x os))
     "incompatible ordinary TLS dependency"
   let ⟨separate⟩ ← Extended.require (Runtime.separate os) "overlapping dependency loads"
   let ⟨bound⟩ ← Extended.require (∀ p ∈ x.job.imports.indexed, Bound x root libs p.1 p.2)
