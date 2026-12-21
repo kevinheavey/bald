@@ -3,6 +3,7 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_inputs_tables::Tables;
 use bald_elf_types::{SHN_UNDEF, STB_LOCAL, STB_WEAK};
+use rayon::iter::ParallelIterator as _;
 use rustc_hash::FxHashSet;
 use std::cell::OnceCell;
 pub mod named;
@@ -96,9 +97,9 @@ pub fn prove<'s>(
     let versioned = versioned(par, image);
     let spelled = |name: &[u8]| versioned.get(name).map(Vec::as_slice);
     // By a changed object the patch lays out whole.
-    let before =
-        named::named_before(par, shelf, changed.iter().filter(|c| c.old.present.is_none()).map(|c| c.key.as_str()));
-    let named = |name: &[u8]| before(name) || spelled(name).is_some_and(&before);
+    let (before, longest) =
+        named::before_and_limit(par, shelf, changed.iter().filter(|c| c.old.present.is_none()).map(|c| c.key.as_str()));
+    let named = |name: &[u8]| name.len() <= longest && (before(name) || spelled(name).is_some_and(&before));
     let names =
         |name: &[u8]| undefined.contains(name) || spelled(name).is_some_and(|spelled| undefined.contains(spelled));
     let affected: FxHashSet<&[u8]> =
@@ -143,13 +144,19 @@ pub fn prove<'s>(
             referred.extend(c.object.relocations_of(par, section).iter().map(|r| c.object.symbol_name(r.sym as usize)));
         }
     }
+    // Of a shared library's many bindings, few were named by these
+    // objects. Check those names in parallel before inspecting the edits.
+    let by_name = |name: &&[u8]| named(name);
+    let held: Vec<_> = if bound.len() < 1 << 16 {
+        bound.into_iter().filter(by_name).collect()
+    } else {
+        par.iter(&bound).copied().filter(by_name).collect()
+    };
     let possibly_lost: FxHashSet<Vec<u8>> = image
         .import_names(par)
         .into_iter()
-        .chain(bound)
-        // (What the objects named before is asked first: of a library's
-        // tens of thousands of bindings, few are any of theirs.)
-        .filter(|name| named(name))
+        .filter(by_name)
+        .chain(held)
         .filter(|name| {
             // An export the objects no longer define goes, bindings and all.
             let defines = |c: &Changed<'_>| {

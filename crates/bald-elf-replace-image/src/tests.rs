@@ -154,3 +154,26 @@ fn more_definitions_than_tags_are_still_queried_by_exact_name() {
         }
     });
 }
+
+#[test]
+fn dynamic_queries_keep_exact_names_and_first_surviving_slots() {
+    let entry = |name| (name, STB_GLOBAL << 4, 0, 1, 0);
+    for size in [4, 65_537] {
+        let mut entries = vec![entry("ending"); size];
+        entries[0] = entry("longest");
+        entries[1] = ("end", STB_GLOBAL << 4, 0, 0, 0);
+        entries[2] = entry("ok");
+        let mut bytes = fixture(&entries, None);
+        Le::put_at(&mut bytes, 64 + 2 * SECTION_SIZE + 4, bald_elf_types::SHT_DYNSYM);
+        let image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
+        let wanted = [b"end".as_slice(), b"longest", b"ok"].into_iter().collect();
+        let rela = |sym, offset| bald_elf_replace_elf::Rela { sym, offset, kind: 1, addend: 0 };
+        let relas = [rela(1, 7), rela(3, 8), rela(2, 9), rela(3, 10), rela(1, 11), rela(u32::MAX, 12)];
+        bald_test_support_par::par(|par| {
+            assert_eq!(image.exports(par, &wanted), [b"longest".to_vec(), b"ok".to_vec()].into_iter().collect());
+            let short = [b"end".as_slice()].into_iter().collect();
+            assert!(image.exports(par, &short).is_empty());
+            assert_eq!(image.elf.bound_exports(par, 2, &relas, &|at| at == 7), [b"ok".as_slice(), b"longest"]);
+        });
+    }
+}

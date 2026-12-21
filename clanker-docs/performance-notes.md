@@ -2769,6 +2769,57 @@ and Bevy did re-place in all four pairs per application. None of the
 foreground intervals excluded zero change. The Bevy shared library
 still spent about 360 ms scanning for a single changed object.
 
+### Shared-library exports during re-placement
+
+On the Bevy case above, a no-fork diagnostic attributed 111 ms to
+asking which of nine data bounds the library exported. Collecting
+relocated exports and checking them against the changed object's old
+names took another 163 ms. String lengths matter on this Rust shared
+library. The longest of those nine names needs just 16 bytes including
+the terminator.
+
+Require a terminator within the longest possible match for a definition
+query. Decode long tables on the link pool. For bindings, first find the
+earliest surviving relocation for each symbol index, then look up its
+name in parallel, in order. A bare name longer than every old spelling
+cannot match one even with a version appended. Shorter candidates still
+get both checks. The immutable image can reuse its import names across
+the different proofs.
+
+On the same Ryzen and ext4, four balanced pairs per case repeated the
+small function growth and shrink edits, with separate incremental
+caches, a warm-up and `--stats`. The two builds agreed byte for byte
+after each edit and the unchanged retry took the null path each time.
+These compare the change before folding two private forwarding methods
+into their callers. Bevy and rustc-driver are shared libraries. Zed and Mold
+link executables.
+
+| Application | Median foreground | Through completion |
+|---|---:|---:|
+| Bevy | 499.6 → 224.2 ms | 526.6 → 258.0 ms |
+| Zed | 103.7 → 101.2 ms | 122.2 → 127.3 ms |
+| rustc-driver | 28.8 → 27.9 ms | 38.5 → 37.5 ms |
+| Mold | 14.2 → 14.4 ms | 23.9 → 24.0 ms |
+
+Bevy's mean scan fell from 357 to 77 ms and its estimated scan CPU
+time from 715 to 607 ms. The paired foreground reduction was 55.3%
+(95% interval 53.5–57.0%). A separate two-pair check with one
+worker gave 609 → 380 ms in the foreground. This edit changes a
+single small object. Larger edits can name many more exports.
+
+A separate x86-64 shared library exported 66,000 long names and bound
+each with a relocation. Edits grew a function and removed or restored
+its call to another export. With the retry schedule fixed
+(`BALD_INTERNAL_REPLACE_SPACING=0`), the before and after builds
+produced identical bytes in 36 checks across GNU, SysV and dual hash
+tables at one and eight workers. Each library returned the same values
+as a fresh link. Twenty-four links re-placed. Both builds declined when
+an edit dropped the last reference. With timing-based spacing, one
+comparison after a refusal instead paired a full link with a
+re-placement. Their bytes differed and the functions returned the same
+values. A further 36 checks with normal spacing agreed on the route,
+bytes and results.
+
 ### Reading Intel HEX and S-record data from the completed ELF
 
 Intel HEX, S-record and symbolsrec output can consume the same completed

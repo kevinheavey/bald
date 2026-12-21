@@ -225,12 +225,9 @@ impl<'a> Image<'a> {
             looked: bald_par::Mutex::default(),
         })
     }
-    pub fn symbols(&self, par: &bald_par::Par) -> Option<&[Symbol]> {
-        self.symbols_in(par)
-    }
-    /// `symbols`. The table is read outside the cell, on every core: two
-    /// asking at once may both read it, and one is kept.
-    fn symbols_in(&self, par: &Par) -> Option<&[Symbol]> {
+    /// The output table is decoded outside the cell, on every available
+    /// core. Two callers may both decode it, and one result is kept.
+    pub fn symbols(&self, par: &Par) -> Option<&[Symbol]> {
         self.symbols.get_or_init(par, |par| self.elf.symbols(par, self.symtab?)).as_deref()
     }
     /// The global definitions of `names`: each name's `.symtab` entry that
@@ -244,7 +241,7 @@ impl<'a> Image<'a> {
         }
         let table = self.symtab.and_then(|table| self.elf.sections.get(table));
         let strings = table.and_then(|table| self.elf.bytes(usize::try_from(table.link).ok()?));
-        let (Some(symbols), Some(strings)) = (self.symbols_in(par), strings) else {
+        let (Some(symbols), Some(strings)) = (self.symbols(par), strings) else {
             return found;
         };
         // A proof can ask for more names while these are being read.
@@ -347,7 +344,7 @@ impl<'a> Image<'a> {
     /// objects: the link's records say where each is, and the entry there
     /// of that name is its definition.
     fn add_localized(&self, par: &Par, names: &FxHashSet<&[u8]>, found: &mut FxHashMap<Vec<u8>, Option<Symbol>>) {
-        let (Some(resolve), Some(table), Some(symbols)) = (&self.localized, self.symtab, self.symbols_in(par)) else {
+        let (Some(resolve), Some(table), Some(symbols)) = (&self.localized, self.symtab, self.symbols(par)) else {
             return;
         };
         // Locked only to pick names and record answers: resolving and reading
@@ -400,7 +397,7 @@ impl<'a> Image<'a> {
     }
 
     fn name_globals(&self, par: &Par) -> Option<Named<'a>> {
-        let symbols = self.symbols_in(par)?;
+        let symbols = self.symbols(par)?;
         let strings = self.elf.bytes(usize::try_from(self.elf.sections.get(self.symtab?)?.link).ok()?)?;
         let name = |symbol: &Symbol| Some((string(strings, symbol.name)?, self.addressed(*symbol)));
         Some(par.iter(symbols).filter(|symbol| eligible(symbol)).filter_map(name).collect())
@@ -442,7 +439,7 @@ impl<'a> Image<'a> {
     }
 
     pub fn import_names(&self, par: &bald_par::Par) -> FxHashSet<&'a [u8]> {
-        self.import_names_in(par)
+        self.imported.get_or_init(par, |par| self.import_names_in(par)).clone()
     }
 
     fn import_names_in(&self, par: &Par) -> FxHashSet<&'a [u8]> {
@@ -464,16 +461,7 @@ impl<'a> Image<'a> {
         let Some(table) = self.dynsym else {
             return Vec::new();
         };
-        let symbols = self.elf.symbols(par, table).unwrap_or_default();
-        // Each once, by its place in the table: the bindings are tens of
-        // thousands.
-        let mut seen = vec![false; symbols.len()];
-        let mut first = |sym: u32| seen.get_mut(sym as usize).is_some_and(|seen| !std::mem::replace(seen, true));
-        let defined = |sym: u32| symbols.get(sym as usize).filter(|s| sym != 0 && s.shndx != u32::from(SHN_UNDEF));
-        (self.dynamic_relocations(par).iter())
-            .filter(|rela| rela.sym != 0 && !gone(rela.offset) && first(rela.sym))
-            .filter_map(|rela| self.elf.symbol_name(table, *defined(rela.sym)?))
-            .collect()
+        self.elf.bound_exports(par, table, self.dynamic_relocations(par), gone)
     }
 
     /// A miss is conclusive only when the hash table covers the lookup.
@@ -561,7 +549,7 @@ impl<'a> Image<'a> {
                 || rela.addend == 0
                     && table.is_some_and(|got| got.addr <= rela.offset && rela.offset - got.addr < got.size)
         };
-        for rela in self.dynamic_relocations_in(par) {
+        for rela in self.dynamic_relocations(par) {
             let Some(name) = by_index.get(&rela.sym) else {
                 continue;
             };
@@ -642,18 +630,26 @@ impl<'a> Image<'a> {
 
     /// The names among `names` that `.dynsym` defines: the image exports them.
     pub fn exports(&self, par: &bald_par::Par, names: &FxHashSet<&[u8]>) -> FxHashSet<Vec<u8>> {
-        if names.is_empty() {
-            return FxHashSet::default();
-        }
+        let Some(longest) = names.iter().map(|name| name.len()).max() else { return FxHashSet::default() };
         let Some(table) = self.dynsym else {
             return FxHashSet::default();
         };
-        (self.elf.symbols(par, table).unwrap_or_default().into_iter())
-            .filter(|symbol| symbol.shndx != u32::from(SHN_UNDEF))
-            .filter_map(|symbol| self.elf.symbol_name(table, symbol))
-            .filter(|name| names.contains(name))
-            .map(<[u8]>::to_vec)
-            .collect()
+        let Some(strings) = self.elf.bytes(self.elf.sections[table].link as usize) else { return FxHashSet::default() };
+        let wanted = |symbol: &Symbol| {
+            if symbol.shndx == u32::from(SHN_UNDEF) {
+                return None;
+            }
+            let tail = strings.get(symbol.name as usize..)?;
+            // A longer name cannot match, so require a terminator within
+            // this prefix. A data-bound query needs at most sixteen bytes.
+            let name = string(&tail[..tail.len().min(longest + 1)], 0)?;
+            names.contains(name).then(|| name.to_vec())
+        };
+        let symbols = self.elf.symbols(par, table).unwrap_or_default();
+        if symbols.len() < 1 << 16 {
+            return symbols.iter().filter_map(wanted).collect();
+        }
+        par.iter(&symbols).filter_map(wanted).collect()
     }
 
     /// The records of the `SHT_RELA` sections the dynamic loader reads that
@@ -661,11 +657,7 @@ impl<'a> Image<'a> {
     /// of anything but a plain address: a position-independent image has a
     /// million records that only add the load address to a word of data,
     /// which no patch asks about here (`rela_dyn` reads them all).
-    pub fn dynamic_relocations(&self, par: &bald_par::Par) -> &[Rela] {
-        self.dynamic_relocations_in(par)
-    }
-
-    fn dynamic_relocations_in(&self, par: &Par) -> &[Rela] {
+    pub fn dynamic_relocations(&self, par: &Par) -> &[Rela] {
         self.relocations.get_or_init(par, |par| {
             let dynsym = self.dynsym.map(|i| i as u32);
             let kinds = self.machine.unwrap_or(Machine::X86_64).kinds();

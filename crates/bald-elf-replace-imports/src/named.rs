@@ -15,6 +15,15 @@ pub fn named_before<'k>(
     shelf: &'k bald_elf_replace_inputs::Shelf<'_, '_, '_>,
     keys: impl Iterator<Item = &'k str>,
 ) -> impl Fn(&[u8]) -> bool + 'k {
+    before_and_limit(par, shelf, keys).0
+}
+
+/// The longest spelling also limits the unversioned part of any reference.
+pub(super) fn before_and_limit<'k>(
+    par: &bald_par::Par,
+    shelf: &'k bald_elf_replace_inputs::Shelf<'_, '_, '_>,
+    keys: impl Iterator<Item = &'k str>,
+) -> (impl Fn(&[u8]) -> bool + Sync + 'k, usize) {
     let (mut stated, mut cached) =
         (rustc_hash::FxHashSet::default(), rustc_hash::FxHashMap::<(u32, u64), Vec<u64>>::default());
     for key in keys {
@@ -31,13 +40,21 @@ pub fn named_before<'k>(
             entry.meta.iter().for_each(|meta| cached.entry((meta.len, meta.h)).or_default().push(meta.c));
         }
     }
-    move |name: &[u8]| {
+    let longest = stated
+        .iter()
+        .map(|name| name.len())
+        .chain(cached.keys().map(|(len, _)| *len as usize))
+        .max()
+        .unwrap_or_default();
+    let keys = shelf.keys;
+    let held = move |name: &[u8]| {
         // (The second hash only of a name the first one finds.)
         let hashed = || {
             let first = u32::try_from(name.len()).ok().map(|len| (len, bald_input_name::name_bytes_hash(name)));
             let found = first.and_then(|first| cached.get(&first));
-            found.is_some_and(|confirms| confirms.contains(&bald_input_name::name_confirm(shelf.keys, name)))
+            found.is_some_and(|confirms| confirms.contains(&bald_input_name::name_confirm(keys, name)))
         };
         stated.contains(name) || (!cached.is_empty() && hashed())
-    }
+    };
+    (held, longest)
 }

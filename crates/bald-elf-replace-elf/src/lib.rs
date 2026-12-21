@@ -649,6 +649,39 @@ impl<'a> Elf<'a> {
         string(strings, symbol.name)
     }
 
+    /// Defined dynamic symbols referenced by a relocation outside the
+    /// ranges being replaced, once per symbol in relocation order.
+    pub fn bound_exports(
+        &self,
+        par: &Par,
+        table: usize,
+        relocations: &[Rela],
+        gone: &dyn Fn(u64) -> bool,
+    ) -> Vec<&'a [u8]> {
+        use rayon::iter::ParallelIterator as _;
+        let Some(strings) = self.sections.get(table).and_then(|section| self.bytes(section.link as usize)) else {
+            return Vec::new();
+        };
+        let Some(symbols) = self.symbols(par, table) else { return Vec::new() };
+        // Each once, by its place in the table: the bindings are tens of
+        // thousands.
+        let mut seen = vec![false; symbols.len()];
+        let mut first = |sym: u32| seen.get_mut(sym as usize).is_some_and(|seen| !std::mem::replace(seen, true));
+        let defined = |sym: u32| symbols.get(sym as usize).filter(|s| sym != 0 && s.shndx != u32::from(SHN_UNDEF));
+        let indices = relocations
+            .iter()
+            .filter(|rela| rela.sym != 0 && !gone(rela.offset) && first(rela.sym))
+            .filter_map(|rela| defined(rela.sym))
+            .map(|symbol| symbol.name);
+        // Preserve the first surviving relocation for each symbol index.
+        // On a large DSO, share the long string reads across the pool.
+        let name = |&at: &u32| string(strings, at);
+        if symbols.len() < 1 << 16 {
+            return indices.filter_map(|at| string(strings, at)).collect();
+        }
+        par.iter(&indices.collect::<Vec<_>>()).filter_map(name).collect()
+    }
+
     /// The records of `SHT_RELA` or `SHT_CREL` section `index`.
     pub fn relas(&self, par: &Par, index: usize) -> Option<Vec<Rela>> {
         let table = self.bytes(index)?;
