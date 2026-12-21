@@ -201,6 +201,57 @@ no stores and zero-size symbols keep their alignment. It exercises
 truncated and damaged starting files and rejects a damaged forwarding
 jump and two different forged rollback histories.
 
+## Recovering from an untrusted native plan
+
+[LinkGuard](../verification/LinkGuard.lean) accepts a current ordinary
+x86-64 request and a proposed Bald route and store plan. It starts with
+the last file it actually published. A full link can supply a candidate
+file. An in-place patch, a replacement or a null hit can only use the
+[recorded operations](link-observer-build.md#from-a-repair-decision-to-a-fresh-link)
+on that predecessor. For a null hit it rechecks the previous placement
+against the current inputs. For the other routes it recovers an address
+for each contribution from the candidate, including an intact live FDE
+past a retired slot. The load mapping and every live byte must validate.
+The guard also checks that a canonical placement is feasible without
+serializing a second executable.
+
+A failed attempt discards the speculative bytes. The retained writer
+then runs on the original file and binding cache. This handles stale
+predecessors, bad store extents, changed winners, missing symbols in an
+output directory and unsupported placement hints. A correct native
+image can take this fallback too, for example when several frame records
+share a single physical CIE.
+
+[The history theorem](../verification/LinkGuardHistory.lean) covers every
+sequence of these requests and proposals with arbitrary initial bytes
+and cache entries. It requires no prior acceptance of a trace. At every
+position the result is the same refusal as a fresh ordinary link, or
+[an implementation of the same job](../verification/LinkGuardAgreement.lean)
+with the same live definitions and observations. Both the binding rows
+and the next placement refer to the new job. Any series of refusals
+preserves the state. An unchanged retry of a successful request works
+by a null hit even after sparse recovery.
+[The store theorem](../verification/LinkGuardStores.lean) identifies
+the exact queue and the source of each live byte on updates.
+[The translated section writers](../verification/aeneas/LinkBatchGuard.lean)
+apply to both layouts under their usual addressability bounds.
+
+[The test](../verification/link_guard_history.py) withholds both final
+images from [the replay](../verification/LinkGuardReplay.lean) on every
+fast proposal. It executes all 26 accepted native proposals and 17
+successful recovery steps. The recovery walk starts with a damaged file,
+retries after a refusal, substitutes an empty patch for a changed
+function, then supplies a real replacement for the superseded predecessor.
+It also truncates each kind of queue and proposes a false null hit.
+Six updates must use sparse recovery. Repeating the false null after
+recovery must succeed without a write. A final real in-place patch and replacement must both succeed.
+
+This is a checked Lean consumer of native proposals. The theorem uses
+the ordinary `LinkReference.link` contract. The separate runtime replay
+checks compact unwind search indexes. Parsing the outer capture files,
+filesystem publication and unguarded decisions in the stock driver
+remain outside the recovery theorem.
+
 ## Thin archive edits
 
 [The thin archive history](../verification/link_thin_history.py) keeps the
@@ -219,7 +270,7 @@ records and use the ordinary static audit separately from command replay.
 
 [A second walk](../verification/link_anonymous_history.py) changes a member
 with no symbol table between regular and thin archives. The caller reads
-both ends of a collected section through `__start_packets` and
+both ends of a live section through `__start_packets` and
 `__stop_packets`. It stays unchanged as the payload grows across pages
 and shrinks again. Every edit checks the range and the loaded bytes in
 both Bald files and compares the two Lean writers byte for byte.

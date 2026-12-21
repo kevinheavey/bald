@@ -348,7 +348,7 @@ fi
     if [[ "${1:-}" == --images ]]; then
         replays=(--exe RelrImages --exe RelrRawCheck --exe LinkInputsReplay
                  --exe LinkClosureReplay --exe LinkDemandReplay --exe LinkReplay --exe LinkObservedReplay
-                 --exe LinkRetainedReplay --exe LinkParallelReplay --exe LinkHistoryArchReplay
+                 --exe LinkRetainedReplay --exe LinkGuardReplay --exe LinkParallelReplay --exe LinkHistoryArchReplay
                  --exe LinkReferenceMain --exe LinkCfaReplay)
     fi
     compile_modules "${replays[@]}" RelrCodec RelrHistory RelrPublished RelrScan RelrRefinement RelrDecisions RelrOrder \
@@ -387,7 +387,7 @@ fi
         LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
         LinkTransactionMir LinkTransactionSites LinkTransaction LinkRollbackMir LinkRollback LinkMappedMir LinkPartialMir LinkPartial \
         LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire LinkHistoryAudit LinkHistoryProofs LinkDeltaFrontendProofs \
-        LinkPatchProofs LinkHistoryNativeProofs LinkRetainedProofs LinkHistoryArchProofs
+        LinkPatchProofs LinkHistoryNativeProofs LinkRetainedProofs LinkGuardProofs LinkHistoryArchProofs
 ) &
 modules=$!
 link_crates=(fast-relink elf-relink elf-driver native-runtime link-outcome output-io
