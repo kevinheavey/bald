@@ -11,6 +11,11 @@ def require(ok, reason):
 
 
 def run(*args, source=None, failure=None):
+    # Distribution GCC defaults can add an allocatable .note.gnu.property
+    # or imports such as __stack_chk_fail and __printf_chk outside the
+    # reference ABI. Only set defaults for test objects. Explicit flags win.
+    if source is not None and args[0] in ("gcc", "g++") and "-c" in args:
+        args = (args[0], "-fcf-protection=none", "-fno-stack-protector", "-U_FORTIFY_SOURCE", *args[1:])
     p = subprocess.run(args, input=source, text=True, capture_output=True, timeout=60)
     if failure is not None:
         require(p.returncode > 0 and failure in p.stderr, (args, p.returncode, p.stdout, p.stderr))

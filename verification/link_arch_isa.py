@@ -57,9 +57,14 @@ destination:
     # GNU as reserves only four bytes at the second ALIGN. Shortening
     # the tail to two bytes would require six. Without a mapping symbol
     # this exercises a retry, and the earlier ALIGN still needs deleting.
+    # Set the section alignment without a third reservation at offset
+    # zero, which Clang 18 would otherwise add before the entry label.
     alignment = """
 .text
+.option push
+.option norelax
 .p2align 3
+.option pop
 .globl _start,edge,foo
 _start:
     c.nop

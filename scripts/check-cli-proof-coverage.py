@@ -34,18 +34,36 @@ def functions(path, proof):
 def lean_runners():
     workflow = (ROOT / ".github/workflows/aeneas.yml").read_text()
     return [set(re.findall(r"\w+", path.read_text()))
-            for path in (ROOT / "scripts").glob("check-*-aeneas.sh")
+            for path in (ROOT / "scripts").glob("check-*aeneas.sh")
             if f"scripts/{path.name}" in workflow]
 
 
+@cache
+def cli_targets():
+    audit = (ROOT / "verification/aeneas/CliAudit.lean").read_text()
+    body = re.search(r"\blet\s+targets\s*:\s*List\s+Name\s*:=\s*\[([^\]]*)\]", re.sub(r"--.*", "", audit))
+    if not body:
+        raise ValueError("missing list of CLI axiom checks")
+    return set(re.findall(r"``([\w.]+)", body[1]))
+
+
 def check_lean(path, name):
-    if path.parent != ROOT / "verification/aeneas" or not re.fullmatch(r"\w+", name):
+    if path.parent != ROOT / "verification/aeneas" or not re.fullmatch(r"(?:\w+\.)?\w+", name):
         raise ValueError(f"unexpected Lean proof link {name} in {path}")
-    lines = path.read_text().splitlines()
-    if not any(re.match(rf"theorem {name}\b", line) for line in lines):
+    source = path.read_text()
+    namespace, _, theorem = name.rpartition(".")
+    if namespace:
+        # The CLI checks all of its public contracts in one Lean command.
+        block = re.search(rf"^namespace {namespace}\n(.*?)^end {namespace}$", source, re.M | re.S)
+        source = block.group(1) if block else ""
+        audited = name in cli_targets()
+        runner_target = "CliAudit"
+    else:
+        audited = f"#print axioms {name}" in source.splitlines()
+        runner_target = name
+    if not re.search(rf"^theorem {theorem}\b", source, re.M):
         raise ValueError(f"missing Lean theorem {name} in {path.name}")
-    if f"#print axioms {name}" not in lines or not any(
-            {path.stem, name} <= runner for runner in lean_runners()):
+    if not audited or not any({path.stem, runner_target} <= runner for runner in lean_runners()):
         raise ValueError(f"{path.stem}.{name} is missing from the axiom checks")
 
 
