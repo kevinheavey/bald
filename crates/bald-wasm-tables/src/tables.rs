@@ -67,6 +67,7 @@ impl<'a> Tables<'a> {
         type_maps: &[Vec<u32>],
         names: Option<&bald_wasm_import_names::ImportNames<'a>>,
         indirect: Option<(bool, TableType)>,
+        shared: bool,
     ) -> Result<Self> {
         let mut out = Self { imports: vec![], definitions: vec![], values: HashMap::new(), indirect: None };
         if let Some((true, ty)) = &indirect {
@@ -107,6 +108,14 @@ impl<'a> Tables<'a> {
             };
             symbols.insert(s.name, index);
             out.values.insert(r, index);
+        }
+        // As in wasm-ld, a shared library also imports its public weak
+        // tables, for the loader to override, while code uses its own.
+        for &r in refs.iter().filter(|_| shared) {
+            let s = &objects[r.0].symbols[r.1];
+            if s.kind == 5 && !s.undefined() && s.weak() && !s.local() && s.flags & 4 == 0 && s.name != INDIRECT {
+                out.imports.push((Import { module: "env", name: s.name, ty: 0 }, output_type(r, s.index)?));
+            }
         }
         let mut definitions = HashMap::new();
         for &r in refs {

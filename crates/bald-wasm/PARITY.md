@@ -407,10 +407,10 @@ as well as numeric diagnostics and information requests.
   library's weak globals after its other imported globals. Only hand-written
   assembly imports them, and each kind keeps its own indices, so only the
   bytes of the import section differ. Partial links follow wasm-ld's order.
-- **Weak globals and tags of a shared library.** As wasm-ld 23 does, Bald
-  imports a shared library's live public weak globals and tags as well as
-  defining and exporting them, for the loader to override, while code uses
-  the definitions. wasm-ld's name section names a global's definition twice,
+- **Weak globals, tags and tables of a shared library.** As wasm-ld 23
+  does, Bald imports a shared library's live public weak globals, tags and
+  tables as well as defining and exporting them, for the loader to
+  override, while code uses the definitions. wasm-ld's name section names a global's definition twice,
   under the definition's index, and leaves its import unnamed, so LLVM's
   tools reject the module; Bald names each at its own index. With
   `-r --shared`, wasm-ld 23 also imports weak functions, globals and tags,
