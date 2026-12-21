@@ -65,6 +65,8 @@ def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
       continue
     let [found] := matchesName
       | throw s!"ambiguous or missing {String.ofList (sym.name.map Char.ofNat)}"
+    if sym.sect == shnCommon then
+      need (found.kind == 1 || found.kind == 5) "COMMON symbol type mismatch"
     need (sym.binding != 10 || found.kind == 1) "GNU unique symbol type mismatch"
     need (found.other == other || scriptLocal j other found) "symbol visibility mismatch"
     need ((found.binding == sym.binding || localized other found || scriptLocal j other found) && found.value ≥ sym.value &&

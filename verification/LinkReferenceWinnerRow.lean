@@ -72,7 +72,8 @@ theorem found {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Site} 
   rcases origin with ⟨x,_,rfl⟩ | ⟨ms,archive,idx,b,f,n,s,member,read,_,row,small,defn,bounds,allocated,rfl⟩ |
       ⟨c,_,rfl⟩
   · simp [physical,Assignment.defn] at raw
-  · have kind := (bounds.2 defn).2.1
+  · have regular := regular_section (tables read) (sym := s) allocated
+    have kind := (bounds.2 defn).2.1.ordinary regular
     have limits := symbol_address ok file archive member read row defn kind
       (allocated.imp_right fun ⟨sec,h,_,size⟩ => ⟨sec,h,size⟩) live named win
     have inside : s.sect < 65536 := by
@@ -87,7 +88,8 @@ theorem found {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Site} 
     rw [index] at same
     have value : t.value = s.value := congrArg Defn.value same
     have size : t.size = s.size := congrArg Defn.size same
-    have ty : t.kind = s.kind := congrArg Defn.kind same
+    have ty : t.kind = s.kind := by
+      simpa [d,fromSymbol,sect,regular] using congrArg Defn.kind same
     refine ⟨ms,idx,b,f,i,t,archive,member,read,?_,slot,fit,same,ty ▸ kind,?_⟩
     · change locate r d = _
       simp [locate,Except.toOption,archive,index,member,read,hit]

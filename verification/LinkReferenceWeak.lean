@@ -76,7 +76,7 @@ theorem missing_weak (ok : prepare r = .ok j) (file : Implements j l out)
       (by rw [weak.1.1]; decide)
     rw [name] at named
     exact ⟨ms,p,idx,b,f,s,pos,sym,archive,mem,src,tables src.2.1,real,row,
-      weak.1.1,weak.1.2,ordinary.2,weak.2,by simpa [weak.1.1] using named.symm,add⟩
+      weak.1.1,weak.1.2,ordinary.2.ordinary (by rw [weak.1.2]; decide),weak.2,by simpa [weak.1.1] using named.symm,add⟩
   · simpa [place,named,missing,operand,Operand.field,Field.width] using
       (loaded file (supported ok) live).2
 

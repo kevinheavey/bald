@@ -191,6 +191,18 @@ archive extraction, visibility precedence and C++ COMDAT selection.
 The [static cases](../verification/link_reference_static.py) include
 freestanding GCC and Clang programs.
 
+## Tentative definitions
+
+`SHN_COMMON` accepts the usual `STT_OBJECT` and GNU assembler's
+`STT_COMMON` encoding. The [declaration proof](../verification/LinkReferenceDefinitions.lean)
+restricts the latter to global tentative definitions. Both encodings
+share a single allocation with the maximum requested size and alignment.
+The reference publishes an allocated object like GNU ld. The audit also
+accepts an allocated `STT_COMMON` row, as emitted by LLD and Bald when
+the first request uses that type. The [COMMON cases](../verification/link_reference_common_types.py)
+check coalescing in both orders, archive extraction, strong overrides
+and type corruption.
+
 ## Mergeable strings and constants
 
 The [static x86-64 producer](../verification/LinkReferenceMerge.lean)
@@ -2053,7 +2065,7 @@ x86-64, [application-defined names and large data](#script-placement),
 local and section-symbol references,
 default, internal, hidden and protected global and weak symbols, GNU unique
 object definitions, absolute definitions,
-nonempty global `STT_OBJECT` COMMON declarations,
+nonempty global `STT_OBJECT` and `STT_COMMON` tentative definitions,
 COMDAT, GNU section retention, optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,
 PC64, 32, 32S, SIZE32 and SIZE64. It accepts NONE in ordinary

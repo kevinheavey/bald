@@ -45,7 +45,9 @@ abbrev maxAlignment : Nat := 2^46
 
 def fromSymbol (file i : Nat) (sym : Symbol) : Defn :=
   let k := if sym.binding = 0 then localKey file i else key sym.name
-  ⟨k,file*65536+sym.sect,sym.value,sym.binding,sym.size,sym.kind,
+  ⟨k,file*65536+sym.sect,sym.value,sym.binding,sym.size,
+    -- STT_OBJECT and STT_COMMON both request object storage at SHN_COMMON.
+    if sym.sect == shnCommon then 1 else sym.kind,
     if sym.sect == shnCommon then some sym.name else none⟩
 
 /-- A non-file SHN_ABS symbol retains a file-qualified identity for
@@ -253,14 +255,15 @@ def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × S
     return (none,none)
   need (externalBinding mode sym && !sym.name.isEmpty &&
     (sym.other == 0 || (mode == .reference && (sym.other == 1 || (sym.other == 2 || sym.other == 3)))) &&
-    sym.kind ≤ 2)
+    (sym.kind ≤ 2 || (mode == .reference && sym.kind == 5 &&
+      (sym.sect == shnCommon && sym.binding == 1))))
     "unsupported external symbol or visibility"
   let k := key sym.name
   let weak := sym.binding == 2
   if sym.sect == 0 then return (none,some ⟨k,weak⟩)
   if mode == .reference && sym.sect == shnAbs then return (some defn,none)
   if mode == .reference && sym.sect == shnCommon then
-    need (sym.binding == 1 && sym.kind == 1 && sym.size > 0 &&
+    need (sym.binding == 1 && (sym.kind == 1 || sym.kind == 5) && sym.size > 0 &&
       sym.value > 0 && maxAlignment % sym.value == 0) "unsupported COMMON declaration"
     return (some defn,none)
   let some sec := f.sections[sym.sect]? | throw "bad definition section"

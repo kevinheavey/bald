@@ -68,7 +68,8 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
   subst part
   apply agree q s u _ args fixed mode small
   obtain ⟨answer,found,index⟩ := state.table
-  have regular := (bounds.1.resolve_left global).2
+  have regular := (bounds.1.resolve_left global).2.ordinary
+    (fun com => storage (UScalar.eq_of_val_eq (same.sect.trans com)))
   cases answer with
   | none =>
     have absent : lookup j.source.input k = none := by

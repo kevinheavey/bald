@@ -19,11 +19,19 @@ def declaration (file : Nat) (f : FileInfo) (row : Nat × Symbol) : Declaration 
   (if defines f sym then some (fromSymbol file i sym) else none,
     if demands sym then some ⟨key sym.name,sym.binding == 2⟩ else none)
 
+/-- Only a global tentative definition can use STT_COMMON. -/
+def AllowedType (sym : Symbol) (limit : Nat) :=
+  sym.kind ≤ limit ∨ sym.kind = 5 ∧ sym.sect = shnCommon ∧ sym.binding = 1
+
+theorem AllowedType.ordinary {sym : Symbol} {limit : Nat} (h : AllowedType sym limit)
+    (ne : sym.sect ≠ shnCommon) : sym.kind ≤ limit :=
+  h.resolve_right (fun it => ne it.2.1)
+
 def Bounds (f : FileInfo) (sym : Symbol) : Prop :=
-  (sym.binding = 0 ∨ ((sym.binding = 1 ∨ sym.binding = 2 ∨ (sym.binding = 10 ∧ sym.kind = 1)) ∧ sym.name ≠ []) ∧ sym.kind ≤ 2) ∧
-  (defines f sym → (sym.other = 0 ∨ sym.other = 1 ∨ sym.other = 2 ∨ sym.other = 3) ∧ sym.kind ≤ 3 ∧
+  (sym.binding = 0 ∨ ((sym.binding = 1 ∨ sym.binding = 2 ∨ (sym.binding = 10 ∧ sym.kind = 1)) ∧ sym.name ≠ []) ∧ AllowedType sym 2) ∧
+  (defines f sym → (sym.other = 0 ∨ sym.other = 1 ∨ sym.other = 2 ∨ sym.other = 3) ∧ AllowedType sym 3 ∧
     (sym.sect = shnAbs ∨ (∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size) ∨
-      sym.sect = shnCommon ∧ sym.binding = 1 ∧ sym.kind = 1 ∧ sym.size > 0 ∧
+      sym.sect = shnCommon ∧ sym.binding = 1 ∧ (sym.kind = 1 ∨ sym.kind = 5) ∧ sym.size > 0 ∧
         sym.value > 0 ∧ maxAlignment % sym.value = 0))
 
 private theorem row_exact {file f i sym d}
@@ -49,7 +57,7 @@ private theorem row_exact {file f i sym d}
           simp at h
           omega
         simp [pure,Except.pure] at last
-        simp [declaration,defines,demands,Bounds,local',sh,kind,other,show sym.kind ≠ 4 by simpa using constant,last.symm]
+        simp [declaration,defines,demands,Bounds,AllowedType,local',sh,kind,other,show sym.kind ≠ 4 by simpa using constant,last.symm]
     rename_i ordinary
     have nonabs : sym.sect ≠ shnAbs := by simpa [mode] using ordinary
     split at ok
@@ -63,7 +71,7 @@ private theorem row_exact {file f i sym d}
           have fit := checked test
           simp only [Bool.and_eq_true,decide_eq_true_eq] at fit
           simp only [pure,Except.pure,Except.ok.injEq] at last
-          refine ⟨?_,.inl local',fun _ => ⟨.inl (beq_iff_eq.mp fit.2),fit.1.2,.inr (.inl ⟨sec,member,fit.1.1.2⟩)⟩⟩
+          refine ⟨?_,.inl local',fun _ => ⟨.inl (beq_iff_eq.mp fit.2),.inl fit.1.2,.inr (.inl ⟨sec,member,fit.1.1.2⟩)⟩⟩
           simp [declaration,defines,demands,local',nonzero,nonabs,member,alloc,last]
         · rename_i skip
           simp [pure,Except.pure] at ok
@@ -84,6 +92,8 @@ private theorem row_exact {file f i sym d}
     obtain ⟨_,check,next⟩ := bind_read ok
     have ordinary := checked check
     simp [mode,externalBinding] at ordinary
+    have allowed : AllowedType sym 2 := ordinary.2
+    have bound : AllowedType sym 3 := allowed.imp_left (fun h => by omega)
     have binding : (sym.binding = 1 ∨ sym.binding = 2 ∨ (sym.binding = 10 ∧ sym.kind = 1)) ∧ sym.name ≠ [] := by
       have ext := ordinary.1.1
       grind
@@ -91,7 +101,7 @@ private theorem row_exact {file f i sym d}
     · rename_i undef
       have idx := beq_iff_eq.mp undef
       simp [pure,Except.pure] at next
-      refine ⟨?_,.inr ⟨binding,ordinary.2⟩,by simp [defines,idx,shnAbs]⟩
+      refine ⟨?_,.inr ⟨binding,allowed⟩,by simp [defines,idx,shnAbs]⟩
       simp [declaration,defines,demands,global,idx,shnAbs,next.symm]
     · rename_i nonzero
       have idx : sym.sect ≠ 0 := by simpa using nonzero
@@ -99,7 +109,7 @@ private theorem row_exact {file f i sym d}
       · rename_i constant
         have sh : sym.sect = shnAbs := by simpa [mode] using constant
         simp [pure,Except.pure] at next
-        refine ⟨?_,.inr ⟨binding,ordinary.2⟩,fun _ => ⟨ordinary.1.2,by omega,.inl sh⟩⟩
+        refine ⟨?_,.inr ⟨binding,allowed⟩,fun _ => ⟨ordinary.1.2,bound,.inl sh⟩⟩
         simp [declaration,defines,demands,global,sh,shnAbs,next.symm]
       rename_i sect
       have nonabs : sym.sect ≠ shnAbs := by simpa [mode] using sect
@@ -108,16 +118,16 @@ private theorem row_exact {file f i sym d}
         have sh : sym.sect = shnCommon := by simpa [mode] using common
         obtain ⟨_,test,last⟩ := bind_read next
         have fit := checked test
-        simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,and_assoc] at fit
+        simp only [Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,decide_eq_true_eq,and_assoc] at fit
         simp [pure,Except.pure] at last
-        refine ⟨?_,.inr ⟨binding,ordinary.2⟩,fun _ => ⟨ordinary.1.2,by omega,.inr (.inr ⟨sh,fit⟩)⟩⟩
+        refine ⟨?_,.inr ⟨binding,allowed⟩,fun _ => ⟨ordinary.1.2,bound,.inr (.inr ⟨sh,fit⟩)⟩⟩
         simp [declaration,defines,demands,global,idx,nonabs,last.symm]
       split at next <;> try contradiction
       rename_i sec member
       obtain ⟨_,test,last⟩ := bind_read next
       have fit := of_decide_eq_true (checked test)
       simp [pure,Except.pure] at last
-      refine ⟨?_,.inr ⟨binding,ordinary.2⟩,fun _ => ⟨ordinary.1.2,by omega,.inr (.inl ⟨sec,member,fit⟩)⟩⟩
+      refine ⟨?_,.inr ⟨binding,allowed⟩,fun _ => ⟨ordinary.1.2,bound,.inr (.inl ⟨sec,member,fit⟩)⟩⟩
       simp [declaration,defines,demands,global,idx,nonabs,last.symm]
 
 private theorem read_declarations {file f rows} {xs : List (Nat × Symbol)}

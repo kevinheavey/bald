@@ -95,7 +95,7 @@ theorem local_winner (ok : prepare r = .ok j) {ms : List ByteArray} {idx i : Nat
     cases read
     rw [row] at slot
     cases slot
-    refine ⟨rfl,loc,yes,(bounds.2 yes).2.1,span.imp_right ?_⟩
+    refine ⟨rfl,loc,yes,(bounds.2 yes).2.1.resolve_right (by simp [loc]),span.imp_right ?_⟩
     rintro ⟨sec,atRow,_,within⟩
     exact ⟨sec,atRow,within⟩
   · obtain ⟨_,_,_,_,_,_,_,_,short⟩ := table.symbol row
