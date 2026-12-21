@@ -48,7 +48,7 @@ theorem published {j m extra} {o : Dso} (pub : PublishesAt j o m extra) :
         (HashIndex.order o.src.bytes o.dir.ss o.dir.ts).filter
           (fun i => decide ((o.raw.map DynSym.name)[i]? = some n) && decide (i ∈ publicIndices o.symbols)) =
         t.candidates (o.raw.map DynSym.name) (publicIndices o.symbols) n := by
-  obtain ⟨_,_,_,_,_,_,_,indices,_,_,_,_,_,cfg⟩ := pub
+  obtain ⟨_,_,_,_,_,_,_,indices,_,_,_,_,_,cfg,_⟩ := pub
   obtain ⟨ts,decode,_,exact⟩ := (indexed o).lookup
   obtain ⟨xs,t,h,last,order⟩ := (indexed o).active
   rw [decode] at h

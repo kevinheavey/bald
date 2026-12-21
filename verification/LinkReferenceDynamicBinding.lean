@@ -44,13 +44,13 @@ an image with preceding ordinary data relocations. -/
 theorem publishedRequest {o : Dso} {m : Map} {extra : List (Option Request)}
     (pub : PublishesAt j o m extra) (row : j.jumps[i]? = some sym) :
     ∃ s, o.symbols[sym]? = some s ∧
-      o.rs[j.pointers.length+extra.length+i]? = some ⟨slot (bases m) i,.jump s⟩ := by
+      o.rs[(j.packedRows m).length+(j.pointers.length+extra.length+i)]? = some ⟨slot (bases m) i,.jump s⟩ := by
   obtain ⟨_,_,_,_,_,_,rows,_⟩ := pub
   have eq := congrArg (fun xs => xs[j.pointers.length+extra.length+i]?) rows
   rw [← List.append_assoc,List.getElem?_append_right (by simp)] at eq
   simp only [List.length_append,List.length_map,Nat.add_sub_cancel_left,List.getElem?_map,
-    List.indexed,List.getElem?_indexedFrom,row,Option.map_some,Nat.zero_add] at eq
-  change o.rs[j.pointers.length+extra.length+i]?.map some =
+    List.getElem?_drop,List.indexed,List.getElem?_indexedFrom,row,Option.map_some,Nat.zero_add] at eq
+  change o.rs[(j.packedRows m).length+(j.pointers.length+extra.length+i)]?.map some =
     some (jumpRequest m o (i,sym)) at eq
   cases h : o.symbols[sym]? with
   | none => simp [jumpRequest,h] at eq
@@ -58,7 +58,9 @@ theorem publishedRequest {o : Dso} {m : Map} {extra : List (Option Request)}
 
 theorem requestAt (c : Certificate j b) (row : j.jumps[i]? = some sym) :
     ∃ s, c.obj.symbols[sym]? = some s ∧
-      c.obj.rs[j.pointers.length+(j.fixups.requests (plan j).spots c.obj).length+i]? = some ⟨slot (bases (plan j).spots) i,.jump s⟩ :=
+      c.obj.rs[(j.packedRows (plan j).spots).length + (j.pointers.length +
+        (j.fixups.requests (plan j).spots c.obj j.output.packRelative).length+i)]? =
+          some ⟨slot (bases (plan j).spots) i,.jump s⟩ :=
   publishedRequest c.published row
 
 /-- Every JUMP_SLOT in the discovered group can bind immediately.

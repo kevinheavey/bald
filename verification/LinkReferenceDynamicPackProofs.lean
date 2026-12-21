@@ -95,7 +95,7 @@ theorem packed (ok : pack files parts label start = .ok g) :
       · simp only [read_length]; unfold Packing.Piece.stop at hi; omega
   · contradiction
 
-/-- A byte outside a link-time displacement comes from the original
+/-- A byte outside all displacements and implicit addends comes from the original
 object's own section at its own offset, even if another file used the
 same section number. The memory address includes all preceding padding. -/
 theorem loadedInput {j : Job} {b : ByteArray} (c : Certificate j b)
@@ -105,8 +105,8 @@ theorem loadedInput {j : Job} {b : ByteArray} (c : Certificate j b)
     base % max 1 x.part.alignment = 0 ∧
     ∃ f s, files[x.part.block.id/65536]? = some f ∧
       f.info.sections[x.part.block.id%65536]? = some s ∧
-      ∀ i < x.part.size, (∀ r ∈ displacements j (plan j).spots g.piece.label,
-        x.addr+i < r.1 ∨ r.1+4 ≤ x.addr+i) →
+      ∀ i < x.part.size, (∀ w ∈ patches j (plan j).spots g.piece.label,
+        x.addr+i < w.offset ∨ w.offset+w.bytes.length ≤ x.addr+i) →
       Relr.Mapping.loadedByte c.obj.dir.ss (bytes b) (base+i) =
         some (bytes f.data (s.start+i)) := by
   intro base

@@ -47,10 +47,10 @@ the first PLT relocation. -/
 theorem applicationSlot (c : Certificate x b) {i k : Nat} {imp : Import}
     (row : x.job.imports[i]? = some imp) (app : external x.rust imp = false)
     (jump : x.job.jumps[k]? = some (i+1)) :
-    let extra := x.fixups.requests x.layout.spots c.obj
+    let extra := x.fixups.requests x.layout.spots c.obj x.job.output.packRelative
     let site := slot (bases x.layout.spots) k
     ∃ s, c.obj.symbols[i+1]? = some s ∧
-      c.obj.rs[x.job.pointers.length+extra.length+k]? = some ⟨site,.jump s⟩ ∧
+      c.obj.rs[(x.job.packedRows x.layout.spots).length+(x.job.pointers.length+extra.length+k)]? = some ⟨site,.jump s⟩ ∧
       Binding c imp s := by
   obtain ⟨s,sym,request⟩ := publishedRequest c.published jump
   obtain ⟨_,_,_,t,ht,hit⟩ := applicationImport c row app

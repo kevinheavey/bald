@@ -2,8 +2,8 @@ import DynTlsLayoutMir
 import LinkReferenceElf
 
 /-! File offsets are also virtual addresses before rebasing. The metadata,
-code and writable sections occupy disjoint page ranges. A first pass
-assigns addresses, then a second fills fixed-width references. -/
+code and writable sections occupy disjoint page ranges. The planner
+assigns addresses before filling references and sizing RELR bitmaps. -/
 namespace LinkReference.Dynamic
 
 def ascii (s : String) : Name := s.toUTF8.data.toList.map UInt8.toNat
@@ -76,6 +76,7 @@ structure OutputOptions where
   hashStyle : HashStyle := .both
   newDtags : Bool := true
   relro : Bool := false
+  packRelative : Bool := false
 
 def Chunk.protect (c : Chunk) (now : Bool) :=
   c.flags == 0x403 || [".dynamic",".got",".data.rel.ro",".preinit_array",".init_array",

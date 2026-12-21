@@ -62,7 +62,10 @@ theorem moduleId (c : Certificate x b) (cfg : Config) (os : List Relr.Dynamic.Mi
     {mods : Modules} {w : Block} (found : mods.lookup c.obj.dir.soname = some w) :
     ∃ r rs, records c.obj = .ok (r :: rs) ∧ r.offset = addr x.placed.spots ".got" ∧
       lower cfg os mods c.obj r = .ok (.data (word (dtpmod w))) := by
-  refine ⟨_,_,c.relocated,rfl,?_⟩
+  have rows := c.relocated
+  unfold requests at rows
+  generalize addr x.placed.spots ".got" = a at rows ⊢
+  refine ⟨_,_,rows,rfl,?_⟩
   simp [lower,Relr.Dynamic.Runtime.tlsAction,need,found]
   rfl
 

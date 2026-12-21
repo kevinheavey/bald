@@ -11,7 +11,8 @@ import LinkReferenceDynamicLibcObjects
 open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
-  "[-z lazy|-z now] [-z relro|-z norelro] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
+  "[-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
+  "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
 
 private structure Flags where
@@ -19,6 +20,7 @@ private structure Flags where
   binding : LocalBinding := .ordinary
   output : OutputOptions := {}
   paths : List String := []
+  dynRelr : Bool := false
 
 private def chooseHash (f : Flags) (arg : String) : Except String Flags := do
   let style ← match arg with
@@ -36,6 +38,13 @@ private def flags : List String → Flags → Except String (Flags × List Strin
   | "-z"::"lazy"::xs, f => flags xs {f with now := false}
   | "-z"::"relro"::xs, f => flags xs {f with output.relro := true}
   | "-z"::"norelro"::xs, f => flags xs {f with output.relro := false}
+  | "-z"::"pack-relative-relocs"::xs, f => flags xs {f with output.packRelative := true}
+  | "-z"::"nopack-relative-relocs"::xs, f => flags xs {f with output.packRelative := false}
+  | "--pack-dyn-relocs=relr"::xs, f | "--pack-dyn-relocs"::"relr"::xs, f =>
+    flags xs {f with dynRelr := true}
+  | "--pack-dyn-relocs=none"::xs, f | "--pack-dyn-relocs"::"none"::xs, f =>
+    flags xs {f with dynRelr := false}
+  | "--pack-dyn-relocs"::_, _ => throw usage
   | "-z"::_, _ => throw usage
   | "--enable-new-dtags"::xs, f => flags xs {f with output.newDtags := true}
   | "--disable-new-dtags"::xs, f => flags xs {f with output.newDtags := false}
@@ -47,6 +56,7 @@ private def flags : List String → Flags → Except String (Flags × List Strin
   | "-Bsymbolic-functions"::xs, f => flags xs {f with binding := .functions}
   | "-Bno-symbolic"::xs, f => flags xs {f with binding := .ordinary}
   | x::xs, f => do
+    if x.startsWith "--pack-dyn-relocs=" then throw usage
     if x.startsWith "--rpath=" then
       return ← flags xs {f with paths := (x.drop "--rpath=".length).toString::f.paths}
     if x.startsWith "--hash-style=" then
@@ -86,7 +96,7 @@ def main (args : List String) : IO Unit := do
       unless n < 256 do throw (IO.userError "exit status must fit in one byte")
       pure (n,tail)
     else pure (0,opts)
-  let (⟨now,binding,output,paths⟩,opts) ← IO.ofExcept (flags opts {})
+  let (⟨now,binding,output,paths,dynRelr⟩,opts) ← IO.ofExcept (flags opts {})
   let paths := match order with
     | .gnu => paths.reverse.eraseDups
     | .lld => paths.reverse
@@ -119,6 +129,11 @@ def main (args : List String) : IO Unit := do
   let (libc,files) := match files with
     | "--glibc"::tail => (true,tail)
     | _ => (false,files)
+  -- The last setting of each switch is independent. GNU packing
+  -- takes priority and also requests the glibc loader capability.
+  if libc && dynRelr && !output.packRelative then
+    throw (IO.userError "use -z pack-relative-relocs with --glibc")
+  let output := {output with packRelative := output.packRelative || dynRelr}
   let (rust,files) ← match files with
     | "--rust-std"::lib::tail =>
       unless libc do throw (IO.userError usage)

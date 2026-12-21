@@ -1,3 +1,4 @@
+import LinkReferenceDynamicRelrProofs
 import LinkReferenceDynamicLibc
 
 namespace LinkReference.Dynamic.Libc
@@ -56,7 +57,8 @@ theorem firstSlot (c : Certificate x b) (bias : Nat) (mem : Nat → Nat) (stack 
       else some (target,stack) := by
   have row := (startup c bias).2.2.2.1
   have h := c.calls.1 (by intro h; simp [h] at row)
-  exact dispatch_exact ⟨h.1,by simp,h.2.1,h.2.2⟩ c.calls.2.1 row bias mem stack
+  simpa only [Nat.mul_zero,Nat.add_zero,Nat.one_mul,Bool.false_eq_true,ite_false] using
+    dispatch_exact ⟨h.1,by simp,h.2.1,h.2.2⟩ c.calls.2.1 row bias mem stack
 
 /-- Read the rebased instruction field from the final executable,
 including fields adjacent to PLT patches. -/
@@ -92,13 +94,13 @@ theorem relocatedPointer (c : Certificate x b) {p : LocalPointer} (mem : p ∈ x
     (bias : Nat) :
     let site := addr x.layout.spots p.source + p.offset
     let value := p.value x.layout.spots
-    Relr.Dynamic.Request.mk site (.relative value) ∈ c.obj.rs ∧
+    rebaseRequest c.obj site value ∈ c.obj.rs ∧
     ∀ scope, applies scope c.obj.mem c.obj.rs →
       ∀ schedule, List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower) →
         (schedule.map Op.site).count site = 1 ∧
         peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) site = (bias+value) % 2^64 := by
   have req := c.installed.2.1 p mem
-  exact ⟨req,fun _ ok _ pm => (apply_sound ok bias pm).1 _ req⟩
+  exact ⟨req,fun _ ok _ pm => rebaseApplied req ok bias pm⟩
 
 open LinkObjects.Unwind
 
@@ -110,7 +112,7 @@ theorem personality (c : Certificate x b) {e : Exceptions.Expected}
     e.language.library ∈ c.obj.dir.needed ∧
     ∃ (i : Nat) (s : Relr.Dynamic.Symbol), c.obj.raw[i]? = some ⟨e.language.personality,0x12,0,0,0⟩ ∧
       c.obj.vers.entries[i]? = some e.language.version ∧
-      c.obj.symbols[i]? = some s ∧ c.obj.rs.head? = some ⟨e.slot,.absolute s 0⟩ := by
+      c.obj.symbols[i]? = some s ∧ Exceptions.firstRela c.obj = some ⟨e.slot,.absolute s 0⟩ := by
   obtain ⟨_,fit,field,⟨lib,i,_,sym,ver,present,req⟩,_⟩ := c.exceptions e (by simp [has])
   obtain ⟨s,eq⟩ := Option.isSome_iff_exists.mp present
   rw [field]

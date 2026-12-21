@@ -231,13 +231,40 @@ then mutates its last element through an initialized pointer.
 PC32 fields in code and read-only data, including relative jump tables.
 References to local labels use the defining file's section index. Within
 a PIE the writer can also bind calls to regular definitions directly.
-Absolute pointers in .data and .data.rel.ro to those definitions become RELATIVE rows
+By default, absolute pointers in .data and .data.rel.ro become RELATIVE rows
 whose addends include the target contribution's offset. The
 [proofs](../verification/LinkReferenceDynamicLocalProofs.lean) recover
 the signed PC-relative target at any bias from the bytes in memory after
 loader writes. Each RELATIVE row adjusts the pointer exactly once in
 every valid relocation order. A direct PC32 reference to an interposable
 definition in a shared library is rejected.
+
+## Packed relative relocations
+
+Use `-z pack-relative-relocs` for a shared object or a PIE. The
+[writer](../verification/LinkReferenceDynamicRelr.lean) sorts the even
+addresses of local pointers in data, callback arrays and the GOT. It puts
+each target address into its source word and encodes the sites with the
+[RELR codec](relr-proof.md). Odd sites retain explicit RELA addends.
+Symbolic relocations and PLT ordinals stay in their original tables.
+With no eligible sites the writer omits .relr.dyn and its three tags.
+
+`-z nopack-relative-relocs` cancels the GNU switch. The separate
+`--pack-dyn-relocs=relr` and `--pack-dyn-relocs=none` settings select
+the raw format when the GNU switch is off. For `--glibc` use the GNU
+switch so the executable requests `GLIBC_ABI_DT_RELR` from libc.so.6.
+The version requirement has no associated import. It applies even
+when an individual executable has no eligible pointers.
+
+The [proofs](../verification/LinkReferenceDynamicRelrProofs.lean) account
+for every local pointer across the two tables. They recover the ordered
+sites from the mapped bytes, check each implicit addend, bound the number
+of words by the number of sites and establish one rebasing write per
+pointer in every valid schedule. The [replay](../verification/link_dynamic_relr.py)
+checks actual loaded pointers across Lean, Bald, GNU ld and LLD. It covers
+full and partial bitmaps, gaps, an odd address, a shared GOT slot, callback
+arrays and damage to tags, addends and bitmaps. The Rust and C++ replays
+exercise packed vtables, type descriptors and exception handlers.
 
 ## Startup and shutdown
 

@@ -7,8 +7,9 @@ import struct
 import tempfile
 
 from link_dynamic import damaged, sections
+from link_dynamic_objects import link
 from link_libc import ARGS
-from link_libc_throw import compare
+from link_libc_throw import compare, execute
 from link_reference_tools import at, rela_entries, require, run, symbol_name
 
 
@@ -153,6 +154,10 @@ def programs(ref, bald, clang):
                 expected = [n-(3 if part == "plain" else 0) for n in [57, 42, 44, 48, 47]]
                 compare(ref, bald, out, args, inputs, expected)
                 inspect(ref, out, args, a != b and part == "from")
+                packed = out.with_suffix(".packed")
+                link(ref, packed, ["-z", "pack-relative-relocs", *args])
+                require(".relr.dyn" in sections(packed.read_bytes()), "missing packed RTTI")
+                execute(packed, expected)
 
 
 def main():

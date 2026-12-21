@@ -23,6 +23,10 @@ def ordinary (rels : List Rela) (m : Map) : List Chunk :=
   let rows := rels.flatMap fun r => [addr m r.label+r.offset,r.sym*2^32+r.kind,r.addend]
   [⟨".rela.dyn",4,2,8,24,".dynsym",0,words 8 rows⟩]
 
+def relrChunk (j : Job) (m : Map) : List Chunk :=
+  let ws := j.relrWords m
+  if ws.isEmpty then [] else [⟨".relr.dyn",19,2,8,8,"",0,words 8 ws⟩]
+
 def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
   let rels := j.pointers.map (fun r => Rela.mk r.source r.offset 1 r.sym r.addend) ++ extra
   let names := j.exports.map (·.name)
@@ -47,30 +51,31 @@ def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
   let tags := (j.needed.map fun n => (1,offset n strings)) ++ search ++
     identity ++ flags ++ [(5,addr m ".dynstr"),(10,strtab.length),
     (6,addr m ".dynsym"),(11,24)] ++ j.output.hashStyle.tags m ++
-    j.versions.tags m ++ Callbacks.tags j m ++ rela ++ pltTags j m ++ [(0,0)]
+    j.versions.tags m ++ Callbacks.tags j m ++ rela ++ j.relrTags m ++ pltTags j m ++ [(0,0)]
   let payload := j.pieces.map fun p =>
     Chunk.mk p.label p.sec.kind p.sec.flags p.align (if LinkArrays.isArray p.sec.kind then 8 else 0) "" 0 (literalCells 0 (materialize j m p))
   interp ++ [⟨".dynstr",3,2,1,0,"",0,literalCells 0 strtab⟩,
    ⟨".dynsym",11,2,8,24,".dynstr",1,symtab⟩] ++
    j.output.hashStyle.chunks j.imports.length names ++ j.versions.chunks j.soname strings ++
-  ordinary rels m ++ payload ++ pltChunks j m ++
+  ordinary rels m ++ relrChunk j m ++ payload ++ pltChunks j m ++
   [⟨".dynamic",6,3,8,16,".dynstr",0,words 8 (tags.flatMap fun (k,v) => [k,v])⟩]
 
-def planWith (extra : List Rela) (j : Job) : Layout :=
+/-- The RELR bitmap count depends on relative distances in the writable
+load segment. Use its placed sites for sizing, then fill all addresses
+at the final page boundary. Publication checks the final map again. -/
+private def planBy (extra : Map → List Rela) (j : Job) : Layout :=
   let tbssSize := ((j.pieces.find? (·.label == ".tbss")).map (·.sec.size)).getD 0
   let bssSize := ((j.pieces.find? (·.label == ".bss")).map (·.sec.size)).getD 0
-  let prior := layout (chunks j [] extra) tbssSize bssSize j.output.relro j.now
-  let l := layout (chunks j prior.spots extra) tbssSize bssSize j.output.relro j.now
+  let step := fun m => layout (chunks j m (extra m)) tbssSize bssSize j.output.relro j.now
+  let prior := step []
+  let positioned := if j.output.packRelative then step prior.spots else prior
+  let l := step positioned.spots
   { l with entry := (j.startup.map fun (x : Name × Nat) => addr l.spots ".text" + x.2).getD 0 }
 
-namespace Fixups
+def planWith (extra : List Rela) (j : Job) := planBy (fun _ => extra) j
 
-/-- Reserve all the relocation rows before computing addends. -/
-def layout (x : Fixups) (j : Job) :=
-  if x.locals.isEmpty && x.fixed.isEmpty then planWith (x.relas []) j else
-    planWith (x.relas (planWith (x.relas []) j).spots) j
-
-end Fixups
+def Fixups.layout (x : Fixups) (j : Job) :=
+  planBy (fun m => x.relas m j.output.packRelative) j
 
 def plan (j : Job) := j.fixups.layout j
 
@@ -117,19 +122,19 @@ def PublishesAt (j : Job) (o : Relr.Dynamic.Dso) (m : Map)
   o.vers.entries = j.versions.entries ∧ o.vers.definitions = j.versions.definitions ∧
   o.vers.requirements = j.versions.providers.flatMap
     (fun n => j.versions.required.filter (·.1 == n)) ∧
-  o.rs.map some = j.pointers.map (absolute m o) ++
+  (o.rs.drop (j.packedRows m).length).map some = j.pointers.map (absolute m o) ++
     (extra ++ j.jumps.indexed.map (jumpRequest m o)) ∧
   Relr.Dynamic.publicIndices o.symbols = List.range' (j.imports.length+1) j.exports.length ∧
   Relr.Dynamic.Lazy.eager policy o.dir.ts = j.now ∧ SearchPath j o.src.bytes o.dir ∧
   Callbacks.Published j m o ∧ j.versions.Agrees o ∧ j.binding.Matches o ∧
-  j.output.hashStyle.Matches m o.dir.ts
+  j.output.hashStyle.Matches m o.dir.ts ∧ j.PackedMatches m o
 
 instance (j : Job) (o : Relr.Dynamic.Dso) (m extra) : Decidable (PublishesAt j o m extra) := by
   unfold PublishesAt
   infer_instance
 
 def Publishes (j : Job) (o : Relr.Dynamic.Dso) :=
-  PublishesAt j o (plan j).spots (j.fixups.requests (plan j).spots o)
+  PublishesAt j o (plan j).spots (j.fixups.requests (plan j).spots o j.output.packRelative)
 
 instance (j : Job) (o : Relr.Dynamic.Dso) : Decidable (Publishes j o) := by
   unfold Publishes

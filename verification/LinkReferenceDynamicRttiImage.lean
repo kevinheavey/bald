@@ -24,9 +24,9 @@ def Entry.Installed (d : Entry) (ds : List Entry) (m : Map) (b : ByteArray) (o :
   o.raw.filter (·.name == d.name) = [⟨d.name,0x21,0,index m ".data.rel.ro",d.address⟩] ∧
   o.raw.filter (·.name == spelling d.name) = [⟨spelling d.name,0x21,0,index m ".rodata",d.text⟩] ∧
   Relr.Store.read (bytes b) d.text name.length = name ∧
-  Relr.Dynamic.Request.mk (d.address+8) (.relative d.text) ∈ o.rs ∧
+  rebaseRequest o (d.address+8) d.text ∈ o.rs ∧
   (∀ n ∈ d.parent.toList, ∃ base ∈ ds, base.name = n ∧
-    Relr.Dynamic.Request.mk (d.address+16) (.relative base.address) ∈ o.rs) ∧
+    rebaseRequest o (d.address+16) base.address ∈ o.rs) ∧
   Cxx.stdlib ∈ o.dir.needed ∧
   ∃ i ∈ List.range o.raw.length, o.raw[i]? = some ⟨d.vtable,0x11,0,0,0⟩ ∧
     o.vers.entries[i]? = some (some ⟨Cxx.abi,false,some Cxx.stdlib⟩) ∧

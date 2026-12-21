@@ -147,10 +147,13 @@ def replay(ref, bald, rustc, libdir, runtime, report, standard):
     run(rustc, "--edition=2024", "-Copt-level=2", "-Cprefer-dynamic", "-Cpanic=unwind",
         "-Crelocation-model=pie", "--emit=obj", *flags, SOURCE, "-o", obj)
     args = ["-rpath", libdir, *ARGS, "--rust-std", runtime, obj]
-    for mode, out in [([], path), (["-z", "now"], path.with_suffix(".now"))]:
+    for mode, out in [([], path), (["-z", "now"], path.with_suffix(".now")),
+                      (["-z", "relro", "-z", "pack-relative-relocs"], path.with_suffix(".packed"))]:
         run(ref, "-o", out, *mode, *args)
         run(ref, "--check", out, *mode, *args)
         execute(out, report)
+        if out.suffix == ".packed":
+            require(".relr.dyn" in sections(out.read_bytes()), "missing packed Rust pointers")
     inspect(ref, args, obj, path, runtime, standard)
     for linker, extra in [("gnu", ["-fuse-ld=bfd"])] + ([("bald", ["-B./bin/"])] if bald else []):
         other = path.with_suffix("."+linker)

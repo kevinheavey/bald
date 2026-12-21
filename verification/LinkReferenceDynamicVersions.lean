@@ -45,6 +45,7 @@ structure Versions where
   exports : List (Option Version)
   nodes : List VersionNode
   globals : List Nat
+  bare : List (Name × Name)
 
 namespace Versions
 
@@ -68,7 +69,7 @@ instance (v o) : Decidable (tableMatches v o) := by
   unfold tableMatches
   infer_instance
 
-def required (v : Versions) := (v.imports.filterMap Import.requirement).eraseDups
+def required (v : Versions) := (v.imports.filterMap Import.requirement ++ v.bare).eraseDups
 
 def providers (v : Versions) := (v.required.map Prod.fst).eraseDups
 

@@ -21,7 +21,7 @@ structure Image where
 def Image.layout (x : Image) := x.fixups.layout x.job
 
 def Image.Published (x : Image) (o : Relr.Dynamic.Dso) :=
-  PublishesAt x.job o x.layout.spots (x.fixups.requests x.layout.spots o)
+  PublishesAt x.job o x.layout.spots (x.fixups.requests x.layout.spots o x.job.output.packRelative)
 
 instance (x : Image) (o : Relr.Dynamic.Dso) : Decidable (x.Published o) := by
   unfold Image.Published

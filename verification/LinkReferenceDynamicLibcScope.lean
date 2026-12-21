@@ -126,7 +126,7 @@ theorem applicationPointer (c : Certificate x b)
     (calls : List Relr.Dynamic.Request) :
     let site := addr x.layout.spots r.source+r.offset
     ∃ s w, c.obj.symbols[i+1]? = some s ∧ ApplicationTarget scope imp s w ∧
-      c.obj.rs[k]? = some ⟨site,.absolute s r.addend⟩ ∧
+      c.obj.rs[(x.job.packedRows x.layout.spots).length+k]? = some ⟨site,.absolute s r.addend⟩ ∧
       Relr.Elf.peek 8 (afterCalls c.obj scope calls).mem site = (w.addr+r.addend) % 2^64 := by
   intro site
   obtain ⟨_,_,_,s,sym,hit⟩ := applicationImport c row app
@@ -134,7 +134,7 @@ theorem applicationPointer (c : Certificate x b)
   obtain ⟨t,ht,req⟩ := absoluteRequest c.published use
   rw [index,sym] at ht
   cases ht
-  have got := (Lazy.history ok calls).rows _ (List.mem_iff_getElem?.mpr ⟨k,req⟩)
+  have got := (Lazy.history ok calls).rows _ (List.mem_of_getElem? req)
   simp only [Lazy.startup,Value,← resolveWith_iff] at got
   obtain ⟨v,resolved,word⟩ := got
   have address : resolveWith policy.dynamicWeak scope s = some w.addr :=

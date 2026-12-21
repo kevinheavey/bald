@@ -87,7 +87,7 @@ theorem classDescriptor (c : Certificate x b) (member : d ∈ x.classes)
       peek 8 m d.address = (v+16) % 2^64 := by
   obtain ⟨_,_,text,ptr,_,_,i,_,raw,ver,s,row,vt⟩ := c.classes d member
   obtain ⟨v,sym,addr⟩ := ((apply_sound ok bias pm).1 _ vt).2
-  exact ⟨text,((apply_sound ok bias pm).1 _ ptr).2,i,s,v,raw,ver,by simpa using row,sym,addr⟩
+  exact ⟨text,(rebaseApplied ptr ok bias pm).2,i,s,v,raw,ver,by simpa using row,sym,addr⟩
 
 theorem classHandler (c : Certificate x b) {e : Exceptions.Expected}
     (has : x.exceptions = some e) {r : Exceptions.Placed} (member : r ∈ e.records)
@@ -103,7 +103,7 @@ theorem classHandler (c : Certificate x b) {e : Exceptions.Expected}
   simp only [user,Bool.false_eq_true,ite_false] at installed
   obtain ⟨base,live,name,ptr⟩ := installed
   rw [field]
-  exact ⟨displacement fit bias,base,live,name,((apply_sound ok bias pm).1 _ ptr).2⟩
+  exact ⟨displacement fit bias,base,live,name,(rebaseApplied ptr ok bias pm).2⟩
 
 /-- A derived descriptor and an independently emitted catch through
 its base agree on the very same object after arbitrary relocation. -/
@@ -126,7 +126,7 @@ theorem baseHandler (c : Certificate x b) {e : Exceptions.Expected}
     have row := List.cons.inj (p.symm.trans q)
     exact congrArg DynSym.value row.1
   have installed : peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) (d.address+16) =
-      (bias+base.address) % 2^64 := ((apply_sound ok bias pm).1 _ ptr).2
+      (bias+base.address) % 2^64 := (rebaseApplied ptr ok bias pm).2
   rw [same] at installed
   exact installed.trans word.symm
 

@@ -88,6 +88,15 @@ structure LocalPointer where
 
 def LocalPointer.value (p : LocalPointer) (m : Map) := addr m p.label + p.addend
 
+def LocalPointer.site (p : LocalPointer) (m : Map) := addr m p.source + p.offset
+
+/-- The low address bit distinguishes a bitmap from an address.
+Odd sites keep their explicit RELA addend. -/
+def packedAt (enabled : Bool) (site : Nat) := enabled && site % 2 == 0
+
+def rebaseRequest (o : Relr.Dynamic.Dso) (site value : Nat) : Relr.Dynamic.Request :=
+  ⟨site,if packedAt (o.dir.ts.lookup 36).isSome site then .relr value else .relative value⟩
+
 structure Access where
   offset : Nat
   sym : Nat
@@ -127,18 +136,22 @@ def target (x : Fixups) (m : Map) (r : Access) :=
 def fixedTarget (x : Fixups) (m : Map) (r : FixedAccess) :=
   addr m ".got" + 8*(x.slots.length+x.anchors.idxOf r.anchor)
 
-def relas (x : Fixups) (m : Map) :=
-  x.slots.indexed.map (fun (i,sym) => Rela.mk ".got" (8*i) 6 sym 0) ++
-    x.locals.map (fun p => Rela.mk p.source p.offset 8 0 (p.value m)) ++
-    x.anchors.indexed.map fun (i,a) => Rela.mk ".got" (8*(x.slots.length+i)) 8 0 (a.address m)
+def pointers (x : Fixups) : List LocalPointer :=
+  x.locals ++ x.anchors.indexed.map fun (i,a) =>
+    ⟨".got",8*(x.slots.length+i),a.label,a.offset⟩
 
-def requests (x : Fixups) (m : Map) (o : Relr.Dynamic.Dso) :
+def explicit (x : Fixups) (m : Map) (pack : Bool) :=
+  x.pointers.filter fun p => !packedAt pack (p.site m)
+
+def relas (x : Fixups) (m : Map) (pack : Bool) :=
+  x.slots.indexed.map (fun (i,sym) => Rela.mk ".got" (8*i) 6 sym 0) ++
+    (x.explicit m pack).map fun p => Rela.mk p.source p.offset 8 0 (p.value m)
+
+def requests (x : Fixups) (m : Map) (o : Relr.Dynamic.Dso) (pack : Bool) :
     List (Option Relr.Dynamic.Request) :=
   x.slots.indexed.map (fun (i,sym) =>
     o.symbols[sym]?.map fun s => ⟨addr m ".got"+8*i,.glob s⟩) ++
-    (x.locals.map (fun p => some ⟨addr m p.source+p.offset,.relative (p.value m)⟩) ++
-      x.anchors.indexed.map fun (i,a) =>
-        some ⟨addr m ".got"+8*(x.slots.length+i),.relative (a.address m)⟩)
+    (x.explicit m pack).map fun p => some ⟨p.site m,.relative (p.value m)⟩
 
 def fields (x : Fixups) (m : Map) : List Field :=
   x.indirect.map (fun r =>
@@ -164,13 +177,13 @@ def Installed (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
     fits dest (p+r.operand.width) ∧ number b p 4 = disp dest (p+r.operand.width) ∧
     ∃ s ∈ o.symbols[r.sym]?.toList, Relr.Dynamic.Request.mk dest (.glob s) ∈ o.rs) ∧
   (∀ p ∈ x.locals,
-    Relr.Dynamic.Request.mk (addr m p.source+p.offset) (.relative (p.value m)) ∈ o.rs) ∧
+    rebaseRequest o (p.site m) (p.value m) ∈ o.rs) ∧
   ∀ r ∈ x.fixed,
     let p := addr m ".text"+r.offset
     let dest := x.fixedTarget m r
     r.operand.Intact b p ∧
     fits dest (p+r.operand.width) ∧ number b p 4 = disp dest (p+r.operand.width) ∧
-    Relr.Dynamic.Request.mk dest (.relative (r.anchor.address m)) ∈ o.rs
+    rebaseRequest o dest (r.anchor.address m) ∈ o.rs
 
 instance (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :
     Decidable (x.Installed m b o) := by

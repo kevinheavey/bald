@@ -197,7 +197,7 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
   let fixups : Fixups := ⟨accesses,locals.reverse,[]⟩
   let external := (imports.map Import.provider).filter (system rust)
   let j : Job :=
-    {soname := ascii "<main>", pieces := groups.map Group.piece ++ fixups.got,
+    {soname := ascii "<main>", pieces := groups.map Group.piece ++ fixups.got, fixups,
      exports := [⟨exported,none,false⟩], imports, calls, pointers, startup := some (loader,0),
      libraries := sources, needed := external.eraseDups ++ providers.map (·.dir.soname),
      now, runpath, output}

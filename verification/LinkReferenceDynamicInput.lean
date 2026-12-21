@@ -50,7 +50,11 @@ def Job.root (j : Job) (b : ByteArray) : Relr.Dynamic.Source :=
 def Job.versions (j : Job) : Versions :=
   let globals := j.exports.indexed.filterMap fun (i,e) =>
     if e.hiddenGlobal then some (j.imports.length+1+i) else none
-  ⟨j.imports,j.exports.map Export.version,j.nodes,globals⟩
+  -- A loader capability has no corresponding undefined dynamic symbol.
+  let libc := ascii "libc.so.6"
+  let bare := if j.output.packRelative && j.needed.contains libc then
+    [(libc,ascii "GLIBC_ABI_DT_RELR")] else []
+  ⟨j.imports,j.exports.map Export.version,j.nodes,globals,bare⟩
 
 def dataLabel (name : Name) : String :=
   if name == ascii ".data.rel.ro" || (ascii ".data.rel.ro.").isPrefixOf name then ".data.rel.ro"

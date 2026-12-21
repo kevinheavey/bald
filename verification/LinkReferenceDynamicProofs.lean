@@ -86,24 +86,22 @@ theorem loaded (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
   rw [← pos,h,byte]
   exact ⟨aligned,rfl⟩
 
-/-- Outside the four-byte displacement fields these are the original
+/-- Outside the displacement and implicit-addend fields these are the original
 input bytes. -/
 theorem untouched (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
     {i x : Nat} (hx : p.content[i]? = some x)
-    (away : ∀ r ∈ displacements j (plan j).spots p.label, i < r.1 ∨ r.1+4 ≤ i) :
+    (away : ∀ w ∈ patches j (plan j).spots p.label, i < w.offset ∨ w.offset+w.bytes.length ≤ i) :
     Relr.Mapping.loadedByte c.obj.dir.ss (Relr.Elf.bytes b)
       (addr (plan j).spots p.label+i) = some x := by
   suffices h : (materialize j (plan j).spots p)[i]? = some x from (loaded c hp h).2
-  unfold materialize
+  simp only [materialize]
   split
   · exact hx
   · obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp hx
     refine List.getElem?_eq_some_iff.mpr ⟨by simpa using lt,?_⟩
     rw [Relr.Store.read_at,Nat.zero_add,Relr.Store.frame]
     · simp [List.getD,hx]
-    intro w hw
-    obtain ⟨r,hr,rfl⟩ := List.mem_map.mp hw
-    simpa [Relr.FileHistory.word] using away r hr
+    exact away
 
 theorem rootInScope {src libs} (g : Lazy.Group src libs policy []) : g.main ∈ g.objects := by
   have h := (discover_sound g.discovery).rootFirst
@@ -117,34 +115,34 @@ theorem absoluteRequest {o : Dso} {m : Map} {extra : List (Option Request)}
     (pub : PublishesAt j o m extra) {i : Nat} {r : Reference}
     (row : j.pointers[i]? = some r) :
     let site := addr m r.source + r.offset
-    ∃ s, o.symbols[r.sym]? = some s ∧ o.rs[i]? = some ⟨site,.absolute s r.addend⟩ := by
+    ∃ s, o.symbols[r.sym]? = some s ∧ o.rs[(j.packedRows m).length+i]? = some ⟨site,.absolute s r.addend⟩ := by
   intro site
   obtain ⟨_,_,_,_,_,_,rows,_⟩ := pub
   have eq := congrArg (fun xs => xs[i]?) rows
   rw [List.getElem?_append_left (by simpa using (List.getElem?_eq_some_iff.mp row).1)] at eq
-  simp only [List.getElem?_map,row,Option.map_some] at eq
-  change o.rs[i]?.map some = some (absolute m o r) at eq
+  simp only [List.getElem?_map,List.getElem?_drop,row,Option.map_some] at eq
+  change o.rs[(j.packedRows m).length+i]?.map some = some (absolute m o r) at eq
   cases h : o.symbols[r.sym]? with
   | none => simp [absolute,h] at eq
   | some s =>
-    have request : o.rs[i]? = some ⟨site,.absolute s r.addend⟩ := by
+    have request : o.rs[(j.packedRows m).length+i]? = some ⟨site,.absolute s r.addend⟩ := by
       simpa [absolute,h,site] using eq
     exact ⟨s,rfl,request⟩
 
-/-- Each input pointer has a physical RELA request at the same ordinal.
+/-- Each symbolic pointer keeps its ordinal in RELA after the RELR prefix.
 After any sequence of calls the loaded word still contains the selected
 address plus the input's two's-complement addend, modulo 2^64. -/
 theorem pointer (c : Certificate j b) {i : Nat} {r : Reference}
     (row : j.pointers[i]? = some r) (calls : List Request) :
     let site := addr (plan j).spots r.source + r.offset
     ∃ s v, c.obj.symbols[r.sym]? = some s ∧
-      c.obj.rs[i]? = some ⟨site,.absolute s r.addend⟩ ∧
+      c.obj.rs[(j.packedRows (plan j).spots).length+i]? = some ⟨site,.absolute s r.addend⟩ ∧
       ResolvedWith false (scopeOf c.group.objects) s v ∧
       Relr.Elf.peek 8 (c.group.after c.obj calls).mem site = (v+r.addend) % 2^64 := by
   intro site
   obtain ⟨s,sym,request⟩ := absoluteRequest c.published row
   have valid := (((Lazy.group_sound c.group).2.2 c.obj (inScope c)).2.2.2.2 calls).1
-  obtain ⟨v,selected,word⟩ := valid.rows _ (List.mem_iff_getElem?.mpr ⟨i,request⟩)
+  obtain ⟨v,selected,word⟩ := valid.rows _ (List.mem_of_getElem? request)
   exact ⟨s,v,sym,request,selected,word⟩
 
 /-- Each versioned import has a requirement on the selected SONAME,
@@ -156,6 +154,7 @@ theorem required (c : Certificate j b) {i : Import} (hi : i ∈ j.imports)
   obtain ⟨_,needed,_,_,_,reqs,_,_⟩ := c.published
   have req : (i.provider,v) ∈ j.versions.required := by
     apply List.mem_eraseDups.mpr
+    apply List.mem_append_left
     exact List.mem_filterMap.mpr ⟨i,hi,by simp [Import.requirement,version]⟩
   have h : (i.provider,v) ∈ c.obj.vers.requirements := by
     rw [show c.obj.vers.requirements = _ from reqs]

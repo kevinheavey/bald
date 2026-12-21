@@ -64,6 +64,11 @@ def attach (layout : Job → Layout) (x : Input) (j : Job) (placement : Map → 
       return Frames.Live.mk r.row.span ([4] ++ ptr ++ r.instructions)
     return [⟨LinkObjects.Cfi.cie,plain⟩,⟨cie,live⟩]
 
+def firstRela (o : Relr.Dynamic.Dso) := o.rs.find? fun r =>
+  match r.expr with
+  | .relr _ => false
+  | _ => true
+
 /-- Follow the CIE indirection through the decoded dynamic relocation,
 including its undefined function, provider and optional version. -/
 def Personality (lang : Language) (slot : Nat) (o : Relr.Dynamic.Dso) :=
@@ -71,7 +76,7 @@ def Personality (lang : Language) (slot : Nat) (o : Relr.Dynamic.Dso) :=
     o.raw[i]? = some ⟨lang.personality,0x12,0,0,0⟩ ∧
     o.vers.entries[i]? = some lang.version ∧
     o.symbols[i]?.isSome = true ∧
-    o.rs.head? = o.symbols[i]?.map (fun s => ⟨slot,.absolute s 0⟩)
+    firstRela o = o.symbols[i]?.map (fun s => ⟨slot,.absolute s 0⟩)
 
 def physical (b : ByteArray) : List Row :=
   ((output b true true).toOption.map Tables.frames).getD []
@@ -91,7 +96,7 @@ def TypeEntry.Installed (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.D
         o.vers.entries[i]? = some (some ⟨Cxx.typeVersion t.name,false,some Cxx.stdlib⟩) ∧
         ∃ s ∈ o.symbols[i]?.toList, Relr.Dynamic.Request.mk t.slot (.absolute s 0) ∈ o.rs
     else
-      ∃ d ∈ classes, d.name = t.name ∧ Relr.Dynamic.Request.mk t.slot (.relative d.address) ∈ o.rs
+      ∃ d ∈ classes, d.name = t.name ∧ rebaseRequest o t.slot d.address ∈ o.rs
 
 instance (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.Dynamic.Dso) (classes) :
     Decidable (t.Installed r b o classes) := by

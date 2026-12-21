@@ -1,4 +1,4 @@
-import LinkReferenceDynamicInput
+import LinkReferenceDynamicRelr
 import DynPltX86Image
 
 /-! Share one x86-64 PLT entry and JUMP_SLOT per called dynamic symbol.
@@ -47,10 +47,14 @@ def displacements (j : Job) (m : Map) (label : String) : List (Nat × Nat) :=
     let f := r.field m
     if r.source == label then some (r.offset,f.kind.form.bits f.expression) else none
 
+def patches (j : Job) (m : Map) (label : String) :=
+  ((displacements j m label).map fun (off,d) => FileHistory.word 4 false off d) ++
+    j.implicitWrites m label
+
 def materialize (j : Job) (m : Map) (p : Piece) :=
-  if (displacements j m p.label).isEmpty then p.content else
-  let patches := (displacements j m p.label).map fun (off,d) => FileHistory.word 4 false off d
-  Store.read (Store.queue (fun i => p.content.getD i 0) patches) 0 p.content.length
+  let ws := patches j m p.label
+  if ws.isEmpty then p.content else
+  Store.read (Store.queue (fun i => p.content.getD i 0) ws) 0 p.content.length
 
 def Job.fields (j : Job) (m : Map) := j.direct.map (·.field m)
 
