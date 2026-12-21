@@ -931,6 +931,20 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   uses the parser’s selected grammar for validation, library routing
   and argument preparation. It assumes the word reaches those calls,
   with the supplied spelling, retry status and expansion.
+* [GNU short clusters](../verification/aeneas/CliClusterRun.lean)
+  give an exact long name priority, check all 256 possible flag bytes
+  and scan an arbitrary word until the first valued option or error.
+  An early `-i` or `-r` is invalid. A value needs warnings silenced
+  on entry or by a preceding `-w`. Its offset points at an ASCII option
+  letter even for a multibyte operand. The grouping warning distinguishes
+  `-sw`, `-ws` and repeated letters.
+  [The queue proof](../verification/aeneas/CliClusterQueue.lean)
+  connects a recognized word to the next-option iterator. For example,
+  `-swLλ` schedules `-s` then `-w` then the valued option with its
+  original source, ahead of older work and restored lookahead.
+  The theorem assumes enough vector space and takes the formatter for
+  the valued word as an input. It describes the order until a handler
+  changes the queue. It starts at the call to expand a cluster.
 * [The selection loop](../verification/aeneas/CliChoiceRefines.lean)
   keeps two destination indices in an array. Given the next group and
   arity contracts, its result matches the first eligible offer in ELF

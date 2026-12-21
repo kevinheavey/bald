@@ -366,15 +366,11 @@ pub fn parse_options<'arg>(
             && !state.macho.ld64_syntax
             && let Some((flags, tail)) = bald_args_gnu_clusters::expand(arg, diagnostics.silenced())?
         {
-            // GNU checks the second letter, after `-w` has silenced it.
-            let grouped = flags[1..].iter().any(|flag| *flag != flags[0]) || tail.is_some() && flags.len() > 1;
-            if grouped && flags[0] != "-w" {
+            if bald_args_gnu_clusters::warn(&flags, tail.is_some()) {
                 diagnostics.warn(format_args!("grouped short command line options are deprecated: {arg}"));
             }
-            if let Some(tail) = tail {
-                short_options.push((Some(format!("-{}", &arg[tail..])), source));
-            }
-            short_options.extend(flags.into_iter().rev().map(|flag| (None, flag)));
+            let joined = tail.map(|i| format!("-{}", &arg[i..]));
+            bald_args_gnu_clusters::enqueue(&mut short_options, flags, joined, source);
             continue;
         }
         pe_flags.gnu_option(arg);

@@ -751,6 +751,7 @@ cli() {
         CliPrefix/{Types,FunsExternal,Funs} CliGnu/{Types,FunsExternal,Funs}
         CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
         CliGuard/{TypesExternal,Types,FunsExternal,Funs} CliConflict
+        CliCluster/{Types,FunsExternal,Funs}
         CliTail/{TypesExternal,Types,FunsExternal,Funs} CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
         CliDiagnostics CliSlotGrammar CliSwitchRefines
@@ -777,6 +778,8 @@ cli() {
         CliValidateRefines CliValidateRun CliValidateThread CliFlavorRefines
         CliPathRefines CliRoleRefines CliRoleRun
         CliGuardNames CliGuardRefines CliGuardCoff CliGuardRun CliGuardPath
+        CliClusterNames CliClusterWarning CliClusterScan CliClusterBounds
+        CliClusterParse CliClusterRun CliClusterQueue
         CliSeparator CliSeparatorRun CliSeparatorRoute CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --start-from crate::scan::wasm_selected --include bald_args_spelling::program::Flavor \
@@ -868,6 +871,13 @@ cli() {
         --include bald_args_spelling::scan::before_equals --dest-file "$out/cli_conflict.llbc" \
         -- --locked -p bald-args-gnu-clusters --lib --no-default-features
     extract cli_conflict -namespace CliConflict
+    frontend --start-from crate::parse --start-from crate::enqueue --start-from crate::spell \
+        --start-from crate::warn --opaque bald_args_spelling::known_gnu_long_option \
+        --dest-file "$out/cli_cluster.llbc" -- --locked -p bald-args-gnu-clusters --lib --no-default-features
+    mkdir CliCluster
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -filter-trait-methods -strict-joins -namespace CliCluster -split-files -dest CliCluster cli_cluster.llbc
+    cp "$src/CliCluster/FunsExternal.lean" CliCluster/
     translate cli_quoting args-spelling --no-code-duplication \
         --start-from crate::scan::ResponseQuoting::parse --start-from crate::scan::ResponseQuoting::update
     translate cli_initial response --no-code-duplication --start-from crate::Quoting::initial
