@@ -246,6 +246,13 @@ island and the island must reach its target at final placement. Each
 appended body, including ordinary veneers in this mode, gets a branch
 around it so a fallthrough path skips the padding, code and literal.
 
+A leading reservation or a literal veneer can raise a caller's
+alignment to eight. When that leaves one instruction between two
+executable contributions, the linker fills the gap with an AArch64
+NOP. It checks that all addresses and file positions stay unchanged.
+The auditor accounts for the NOP when recovering scripted addresses
+and validates the instruction even in a stripped file.
+
 If growth pushes an island's B out of range, the planner starts again
 from the original sizes. All users of that body in the same contribution
 switch together. Each retry removes at least one possible B destination.
@@ -264,8 +271,9 @@ with the least reach remaining. A guarded B takes eight bytes. A guarded
 literal veneer takes 24. Both leave an aligned boundary for the next body.
 
 Moving the entire contribution by a multiple of its alignment preserves
-internal distances, including those encoded without relocations. If neither end is reachable the link fails safely.
-The linker never splits a contribution between instructions.
+internal distances, including those encoded without relocations. If
+neither end is reachable the link fails safely. The linker never splits
+a contribution between instructions.
 
 The [proofs](../verification/LinkReferenceAArch64PrefixProofs.lean)
 cover the retry candidates, preservation of all relocation rows during

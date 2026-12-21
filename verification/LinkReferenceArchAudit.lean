@@ -57,6 +57,21 @@ private def gotFlags (j : Job) (b : ByteArray) (known : Addresses) : Job := Id.r
   if load.flags != 6 then return j
   return {j with parts := j.parts.map fun p => if p.block.id == id then {p with flags := 3} else p}
 
+/-- Script estimates use the input alignment. A literal body may
+have raised it from four to eight. Probe across one NOP for a branch
+to a literal veneer and let script replay verify the new positions. -/
+private def alignedCaller (v : View) (p : Part) (rs : List Fixup) (base : Nat) : Nat :=
+  if base % 8 != 4 || p.alignment ≥ 8 || v.read base 4 != some 0xd503201f then base
+  else
+    let shifted := rs.any fun r => Id.run do
+      if r.owner != p.block.id || !r.relax || !AArch64.control r.code then return false
+      let pc := base + 4 + r.offset
+      let some w := v.read pc 4 | return false
+      let via := armTarget r pc w
+      if via < ↑(base+4+p.size) then return false
+      return (v.veneer via.toNat).any (·.2 == 16)
+    if shifted then base+4 else base
+
 /-- Count only the contiguous bodies referenced by this caller.
 Include guards in the checked fields, even without a script. A guarded
 island must start at the next available offset outside the input. -/
@@ -64,9 +79,9 @@ private def withVeneers (arch : Backend) (j : Job) (rs : List Fixup) (l : Layout
     (b : ByteArray) : Job := Id.run do
   if arch.machine != 183 || (j.options.script.isNone && !rs.any (·.relax)) then return j
   let v := View.mk b (segments b) [] []
-  let parts := j.parts.map fun p => Id.run do
-    if partPermissions p != 5 then return p
-    let base := (atId l p.block.id).address
+  let sized := j.parts.map fun p => Id.run do
+    if partPermissions p != 5 then return (p,false)
+    let base := alignedCaller v p rs (atId l p.block.id).address
     let bodies := rs.filterMap fun r => do
       guard (r.owner == p.block.id && AArch64.control r.code && !AArch64.fallthrough r j)
       let pc := base+r.offset
@@ -89,8 +104,10 @@ private def withVeneers (arch : Backend) (j : Job) (rs : List Fixup) (l : Layout
       if off != a.offset then break
       part := {part with size := a.stop, alignment := max part.alignment (if jump then 4 else 8)
                          block.sites := part.block.sites ++ a.guards p.block.id}
-    return part
-  return {j with parts, source.blocks := parts.map Part.block}
+    let raised := !front.isEmpty || back.any (fun (_,guarded,jump,_) => guarded && !jump)
+    return (part,raised)
+  let ids := (sized.filter Prod.snd).map (fun x => x.1.block.id)
+  return AArch64.fill {j with parts := sized.map Prod.fst} l ids
 
 /-- The offset of the second CIE distinguishes grouped and interleaved
 FDEs. Build the alternative solely from the selected input records,
