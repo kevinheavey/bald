@@ -182,6 +182,18 @@ mod tests {
         assert!(merged(&[&assembly(&nested(100_000))]).is_none());
     }
 
+    /// An encoding value's quote is `"` or `'`: another character, even one
+    /// of several bytes, makes no declaration to read.
+    #[test]
+    fn an_encoding_quoted_otherwise_is_refused() {
+        let declared = |quoted: &str| {
+            format!("<?xml version=\"1.0\" encoding={quoted}?><assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\"/>")
+        };
+        assert!(merged(&[&declared("'utf-8'")]).is_some());
+        assert!(merged(&[&declared("\u{feff}UTF-8\u{feff}")]).is_none());
+        assert!(merged(&[&declared("`UTF-8`")]).is_none());
+    }
+
     /// ripgrep's: two `application`s and prefixed elements, with comments.
     #[test]
     fn prefixed_applications_merge_into_one_window_settings() {
