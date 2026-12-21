@@ -607,6 +607,37 @@ six ELF targets and after changing or poisoning existing files.
 GNU ld and Bald each linked the resulting kernel object into
 the same final image they produced with the earlier object.
 
+### Reading independent zstd frames in ELF inputs (Ryzen 9 7950X3D, 2026-12-21)
+
+Bald writes one zstd frame per 256 KiB. For large eagerly decoded
+sections, walk the encoder's frame headers and block lengths to
+locate each frame. Decode into disjoint ranges and require the exact
+output size of every frame. Leave unusual framing, high ratios,
+errors and deferred inputs on the streaming path. This keeps the
+lazy decoder free of parallel work inside its initialization guard.
+
+Replayed the GNU final kernel command with the indicated producer
+of `vmlinux.o`. GNU objcopy compressed a copy of the uncompressed
+Bald object. Final output used zlib in every case. The two builds
+were identical apart from frame scheduling. Four balanced pairs,
+cache disabled, warm inputs, fresh ext4 output and foreground
+medians in ms.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Bald zstd | 1,518 | 959 | -35.9% |
+| Bald zstd, two workers | 2,998 | 2,907 | -3.6% |
+| GNU objcopy zstd | 1,730 | 1,765 | +2.1% |
+| Bald zlib | 1,244 | 1,225 | -1.6% |
+| GNU ld zlib | 1,227 | 1,236 | +0.6% |
+
+Only the automatic Bald zstd case cleared the 1% Holm screen on
+both clocks. Two separate stats pairs put expansion at 644 to 142 ms.
+In two no-fork profile pairs total CPU time increased by 4%.
+Every timed output matched its reference. In 144 additional links
+on six targets, GNU and LLD modes recovered the original debug
+sections with one, two and eight workers.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |

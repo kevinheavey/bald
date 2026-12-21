@@ -44,6 +44,15 @@ impl Stream<'_> {
         }
     }
 
+    fn decode_eager(&self, par: &bald_par::Par) -> Result<Vec<u8>> {
+        if self.ch_type == ELFCOMPRESS_ZSTD
+            && let Some(data) = sharded_zstd(par, self.size, self.bytes)
+        {
+            return Ok(data);
+        }
+        self.decode()
+    }
+
     fn decode(&self) -> Result<Vec<u8>> {
         if !self.lld && self.ch_type == ELFCOMPRESS_ZLIB {
             inflate_zlib(self.size, self.bytes)
@@ -51,6 +60,58 @@ impl Stream<'_> {
             inflate(self.ch_type, self.size, self.bytes)
         }
     }
+}
+
+/// Bald's parallel encoder emits one independent frame per 256 KiB,
+/// each with no dictionary or content size, a 128 KiB window and a
+/// checksum. Walk block sizes to find frame boundaries. Magic bytes
+/// inside compressed blocks are ordinary payload.
+fn zstd_frame_len(stream: &[u8]) -> Option<usize> {
+    let mut rest = stream.strip_prefix(b"\x28\xb5\x2f\xfd\x04\x38")?;
+    loop {
+        let [a, b, c] = *rest.first_chunk::<3>()?;
+        let header = u32::from_le_bytes([a, b, c, 0]);
+        let len = match (header >> 1) & 3 {
+            0 | 2 => (header >> 3) as usize,
+            1 => 1,
+            _ => return None,
+        };
+        rest = rest.get(3 + len..)?;
+        if header & 1 != 0 {
+            rest = rest.get(4..)?;
+            return Some(stream.len() - rest.len());
+        }
+    }
+}
+
+/// Sizes are only a prediction. Require an exact decode of each frame.
+/// Any other shape or error goes to the ordinary streaming decoder.
+fn sharded_zstd(par: &bald_par::Par, size: u64, mut stream: &[u8]) -> Option<Vec<u8>> {
+    use rayon::prelude::{IndexedParallelIterator as _, ParallelIterator as _};
+    const SHARD: usize = 256 << 10;
+    if !(4 << 20..=1 << 32).contains(&size) || rayon::current_num_threads() <= 1 {
+        return None;
+    }
+    let size = usize::try_from(size).ok()?;
+    if size > stream.len().saturating_mul(8) {
+        return None;
+    }
+    let count = size.div_ceil(SHARD);
+    let mut frames = Vec::with_capacity(count);
+    for _ in 0..count {
+        let (frame, tail) = stream.split_at(zstd_frame_len(stream)?);
+        frames.push(frame);
+        stream = tail;
+    }
+    if !stream.is_empty() {
+        return None;
+    }
+    let mut out = vec![0u8; size];
+    let valid = par
+        .chunks_mut(&mut out, SHARD)
+        .zip(par.into_iter(frames))
+        .all(|(bytes, frame)| ruzstd::decoding::FrameDecoder::new().decode_all(frame, bytes).ok() == Some(bytes.len()));
+    valid.then_some(out)
 }
 
 fn compressed_stream<'a>(
@@ -291,5 +352,61 @@ mod zlib_size_tests {
         let stream = [0x78, 0x9c, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00, 0x06, 0x2c, 0x02, 0x15];
         assert_eq!(inflate_zlib(5, &stream).unwrap(), b"hello");
         assert!(inflate_zlib(1 << 40, &stream).is_err());
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::{Stream, sharded_zstd, zstd_frame_len};
+    use bald_elf_types::ELFCOMPRESS_ZSTD;
+    use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+
+    #[test]
+    fn block_sizes_delimit_frames_even_with_embedded_magic() {
+        let header = b"\x28\xb5\x2f\xfd\x04\x38";
+        let mut frame = header.to_vec();
+        // Raw block of six bytes containing the header, then an RLE
+        // block of eight copies of a byte and the four checksum bytes.
+        frame.extend_from_slice(&[6 << 3, 0, 0]);
+        frame.extend_from_slice(header);
+        frame.extend_from_slice(&[(8 << 3) | 3, 0, 0, 42, 0, 0, 0, 0]);
+        assert_eq!(zstd_frame_len(&frame.repeat(2)), Some(frame.len()));
+        for cut in 0..frame.len() {
+            assert!(zstd_frame_len(&frame[..cut]).is_none());
+        }
+        frame[6] |= 6; // Reserved block type.
+        assert!(zstd_frame_len(&frame).is_none());
+    }
+
+    #[test]
+    fn eager_frames_require_the_expected_size_at_every_split() {
+        const SHARD: usize = 256 << 10;
+        let data: Vec<_> = (0..SHARD as u32 / 4).flat_map(|i| i.wrapping_mul(123_456_789).to_le_bytes()).collect();
+        let encode = |bytes: &[u8]| compress_to_vec(bytes, CompressionLevel::Fastest);
+        let full = encode(&data);
+        let part = encode(&data[..1234]);
+        let raw = [data.repeat(16), data[..1234].to_vec()].concat();
+        let size = raw.len() as u64;
+        let packed = [full.repeat(16), part.clone()].concat();
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            assert!(sharded_zstd(par, size, &packed).unwrap() == raw);
+            assert!(sharded_zstd(par, size + 1, &packed).is_none());
+            assert!(sharded_zstd(par, size - 1, &packed).is_none());
+            assert!(sharded_zstd(par, size, &packed[..packed.len() - 1]).is_none());
+            assert!(sharded_zstd(par, 1 << 33, &packed).is_none());
+            // Same frame count and total size but the short frame
+            // comes first. The ordinary decoder still accepts this.
+            let uneven = [part, full.repeat(16)].concat();
+            assert!(sharded_zstd(par, size, &uneven).is_none());
+            let stream = Stream { ch_type: ELFCOMPRESS_ZSTD, size, bytes: &uneven, lld: false };
+            assert!(stream.decode_eager(par).unwrap() == [data[..1234].to_vec(), data.repeat(16)].concat());
+            let mut skipped = 0x184d2a50u32.to_le_bytes().to_vec();
+            skipped.extend_from_slice(&0u32.to_le_bytes());
+            skipped.extend_from_slice(&packed);
+            let stream = Stream { bytes: &skipped, ..stream };
+            assert!(sharded_zstd(par, size, &skipped).is_none());
+            assert!(stream.decode_eager(par).unwrap() == raw);
+        });
     }
 }
