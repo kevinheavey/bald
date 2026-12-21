@@ -4,8 +4,7 @@ import LinkReferencePadding
 import LinkReferenceScriptProofs
 import LinkReferenceAArch64Output
 import LinkReferenceArchArchiveProofs
-import LinkReferenceRiscVProofs
-import LinkReferenceRiscVFieldProofs
+import LinkReferenceRiscVOutput
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
 import LinkReferenceWholeProofs
@@ -40,6 +39,7 @@ run_cmd do
   for name in [``Arch.advance_exact, ``Arch.advance_physical, ``Arch.machine_read, ``Arch.word_read,
       ``Arch.byte_read, ``Arch.half_read, ``Arch.installed, ``Arch.materialized, ``Arch.literal64_read,
       ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,
+      ``RiscV.needed_exact, ``RiscV.settled, ``RiscV.call_read, ``RiscV.call_image,
       ``RiscV.branch_read, ``RiscV.cj_read, ``RiscV.cb_read, ``RiscV.store_read,
       ``AArch64.branch_exact, ``AArch64.branch_read, ``AArch64.adrp_read, ``AArch64.low_read,
       ``AArch64.adr_read, ``AArch64.scaled_read, ``AArch64.branch_image,

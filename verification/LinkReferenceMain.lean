@@ -12,7 +12,7 @@ open LinkReference LinkObjects
 
 private def usage :=
   "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
-  "[-T SCRIPT] [--runtime] [--eh-frame-hdr] [--gc-sections] [--defsym=NAME=VALUE] " ++
+  "[-T SCRIPT] [--relax|--no-relax] [--runtime] [--eh-frame-hdr] [--gc-sections] [--defsym=NAME=VALUE] " ++
   "[--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
 
@@ -47,6 +47,7 @@ private structure Arguments where
   options : LinkOptions := {}
   gc : Bool := false
   runtime : Bool := false
+  relax : Option Bool := none
   scriptPath : Option String := none
   whole : Bool := false
   files : List Argument := []
@@ -84,6 +85,8 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--no-fortran-common" => parse { a with options.archiveMode := .lazy } rest
     | "--archive-mode=gnu" => parse { a with options.archiveMode := .gnu } rest
     | "--runtime" | "--eh-frame-hdr" => parse { a with runtime := true } rest
+    | "--relax" => parse { a with relax := some true } rest
+    | "--no-relax" => parse { a with relax := some false } rest
     | "--gc-sections" => parse { a with gc := true } rest
     | "--no-gc-sections" => parse { a with gc := false } rest
     | _ =>
@@ -177,8 +180,12 @@ private def readRequest (args : List String) : IO ((Request × Bool) ⊕ Runtime
     if let some arch := arch then
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
       let objects ← IO.ofExcept (Arch.lower arch opt [] stages)
-      let arch ← if arch.machine == 243 then IO.ofExcept (RiscV.choose objects) else pure arch
+      let arch ← if arch.machine == 243 then
+        IO.ofExcept (RiscV.choose objects (a.relax.getD true))
+      else if a.relax.isSome then throw (IO.userError "relaxation options require RISC-V")
+      else pure arch
       return .inr (Arch.image arch (← IO.ofExcept (Arch.prepare arch objects a.gc opt)))
+  if a.relax.isSome then throw (IO.userError "relaxation options require RISC-V")
   let runtime := a.runtime || inputs.any needsRuntime
   let profile := if runtime then ReadMode.runtime else .reference
   let r ← IO.ofExcept (Sequence.lower opt a.gc [] stages profile)

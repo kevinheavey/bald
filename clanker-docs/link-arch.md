@@ -101,17 +101,29 @@ order, includes SET and six-bit fields and preserves the reserved
 byte length of a SET_ULEB128/SUB_ULEB128 pair. All operands supply
 GC edges. Unrelated writes that overlap a field are rejected.
 
-For eligible pairs the linker first tries JAL with the original JALR
-destination register, including x0 for tail calls. Each pass computes
-the shortened section sizes, symbol offsets and sizes, literal and
-relocation offsets and final placement from the original coordinates.
-It restores every pair whose target no longer fits, then checks the
-remaining calls again. Restoration is monotone. The result can keep a
-long pair even if a subsequent change would allow shortening it.
+[Relaxation](../verification/LinkReferenceRiscVRelax.lean) tries JAL
+with the original JALR destination register. With RVC, a tail call or
+hinted JAL to x0 can use C.J. A hinted LUI can use C.LUI if the upper
+immediate fits and the destination is neither x0 nor sp. Each pass
+recomputes ALIGN padding in input offset order, section sizes, symbol
+values and sizes, section-relative addends, literal and relocation
+offsets and final placement from original coordinates. Labels or address
+references into an instruction prevent its deletion. The pass widens
+out-of-range instructions and rechecks the rest. It terminates because
+the total bytes removed by optional edits strictly decrease on each
+retry. It may keep a longer instruction if a later change would let
+it shrink again.
 
-A symbol boundary inside a pair prevents its deletion. Nonzero addends
-targeting a contribution conservatively disable shortening in that
-contribution. [The field proofs](../verification/LinkReferenceRiscVFieldProofs.lean)
+Use `--no-relax` to disable optional RISC-V edits. Mandatory ALIGN rows
+are still processed. The padding must contain complete 32-bit or
+compressed NOPs. The final byte count aligns the following instruction
+and never exceeds the original reservation.
+
+[The call image proof](../verification/LinkReferenceRiscVOutput.lean)
+relates every selected CALL or CALL_PLT to the final remapped site.
+It reads the C.J, JAL or AUIPC/JALR fields from the actual file and
+proves that they encode the destination and preserve the link register.
+[The field proofs](../verification/LinkReferenceRiscVFieldProofs.lean)
 recover the discontiguous branch, compressed branch, compressed jump
 and store immediates. [The call proofs](../verification/LinkReferenceRiscVProofs.lean)
 recover the displacement of JAL and AUIPC/JALR and relate the shifted

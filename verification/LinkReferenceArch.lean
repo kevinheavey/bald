@@ -65,6 +65,7 @@ structure Backend where
   ialign : Nat := 4
   width : Nat → ResultOf Nat
   span : Nat → Int → ByteArray → Nat → Nat → ResultOf Nat := fun c _ _ _ _ => width c
+  original : Nat → ByteArray → Nat → Nat → Nat := fun _ => number
   compose : Nat → Nat → Bool := fun _ _ => false
   relaxHint : Nat → Nat → Bool := fun _ _ => false
   relocate : Job → List Fixup → ResultOf Job
@@ -103,7 +104,7 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
         need (number b (p+24) 8 == off && number b (p+36) 4 == 0 && number b (p+40) 8 == 0)
           "invalid relaxation hint"
         hint := true
-      let orig := number b (sec.start+off) width
+      let orig := arch.original code b (sec.start+off) width
       rows := ⟨idx*65536 + sec.index,off,code,ref,a,orig,width,hint,number b 48 4,[]⟩ :: rows
   return rows.reverse
 
