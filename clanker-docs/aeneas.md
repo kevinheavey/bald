@@ -123,6 +123,36 @@ specified wrong result and break a particular theorem.
   an unused `MaybeUninit` type declaration. The script checks that it has
   no uses and audits theorem dependencies in both overflow modes.
 
+### WebAssembly runtime options and backend readers
+
+Run `scripts/check-wasm-runtime-aeneas.sh /path/to/aeneas`. The
+[projector](../scripts/extract-aeneas-wasm-runtime.py) shares the output
+policy extraction. It selects the backend fields, their readers and the
+assignments that install a successful configuration in the argument
+parser. It checks assignment order and carries the shared-memory flag
+into link validation. The [phase proof](../verification/aeneas/RuntimeFinish.lean)
+distinguishes an interface conflict, a link rejection and success. It
+varies the output-mode history, threading, collection, reporting, stripping,
+compression and merge and dynamic-export overrides. Memory and table
+requests and the other link settings start at their defaults. The
+projection assumes the unrelated backend checks succeed.
+
+The [combined theorem](../verification/aeneas/RuntimeHistory.lean) tracks
+accepted requests into the readers for collection, reporting, default
+command dispatch, custom sections, metadata, startup TLS and all six ABI
+slots. The [command proof](../verification/aeneas/RuntimeCommand.lean)
+also covers explicit entries with a successful borrowed view. It searches
+required and optional lists of arbitrary length. The
+[metadata theorem](../verification/aeneas/RuntimeMetadata.lean) uses the
+extensional set model for consistent, pure hashing, equality and borrowed
+lookup. Stored strings must fit the native size.
+
+The [argument tests](../crates/bald-wasm-args/tests/wasm_arguments/runtime.rs)
+use the real parser and standard collections. Each of the
+[20 edits](../scripts/wasm-runtime-aeneas-mutations.tsv) must exhibit
+the predicted behavior change and then break its named proof in both
+overflow modes.
+
 ### WebAssembly unresolved symbols and missing exports
 
 Run `scripts/check-wasm-unresolved-aeneas.sh /path/to/aeneas`. The

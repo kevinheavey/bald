@@ -193,3 +193,5 @@ jobs:
         run: scripts/check-wasm-kind-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly unresolved symbols and missing exports in both overflow modes
         run: scripts/check-wasm-unresolved-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify WebAssembly runtime options and backend readers in both overflow modes
+        run: scripts/check-wasm-runtime-aeneas.sh "$RUNNER_TEMP/aeneas"

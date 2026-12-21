@@ -6,7 +6,7 @@ selection rules. Check the actual bytes after borrowing back a copy. -/
 open Aeneas Aeneas.Std Result kind kind.policy_input link
 namespace Wasm.Kind.Link
 
-abbrev Name := kind.alloc.borrow.Cow Str String
+abbrev Name := Aeneas.Std.alloc.borrow.Cow Str String
 
 def names : Option Str → Bool
   | none => false

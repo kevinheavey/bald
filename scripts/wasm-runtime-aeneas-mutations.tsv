@@ -1,0 +1,21 @@
+case	file	before	after	clean	mutant
+RtShared	shared	output::Threading::SharedMemory	output::Threading::Cooperative	some true	some false
+RtGc	install	new(validated.gc, print_gc)	new(!validated.gc, print_gc)	some true	some false
+RtMerge	install	unwrap_or(!opts.relocatable())	unwrap_or(opts.relocatable())	some false	some true
+RtDynamic	install	opts.shared() && !opts.relocatable()	opts.shared()	some false	some true
+RtMode	install	opts.module.kind = validated.kind	opts.module.kind = output::OutputKind::Executable	some true	some false
+RtReport	gc	Self::Collect { report: true }	Self::Collect { report: false }	some true	some false
+RtLlvm	readers	".llvmbc" | ".llvmcmd"	".llvmbc"	some false	some true
+RtDebug	readers	starts_with(".debug_")	starts_with(".debug")	some true	some false
+RtKeep	readers	|| self.keep_sections.contains(name)	|| !self.keep_sections.contains(name)	some true	some false
+RtEntry	readers	as_deref() != Some("__wasm_call_ctors")	as_deref() != Some("__wasm_call_dtors")	some false	some true
+RtOptional	readers	chain(&self.export_if_defined)	chain(&self.exports)	some false	some true
+RtExplicit	readers	name == "__wasm_call_ctors"	name == "__wasm_call_dtors"	some false	some true
+RtBulk	readers	&& !ctors_used	&& !ctors_used && !self.export_dynamic	some true	some false
+RtStartup	readers	&& !self.shared_memory()	&& !self.shared_memory() && !self.cooperative_threading()	some true	some false
+RtGlobal	readers	global == SyntheticGlobal::TlsBase	global == SyntheticGlobal::InitTlsBase	some false	some true
+RtIndex	symbols	Self::TlsSize, Self::TlsAlign, Self::InitTls	Self::TlsSize, Self::InitTls, Self::TlsAlign	some 32	some 16
+RtBit	symbols	1 << self as u8	2 << self as u8	some 8	some 16
+RtName	symbols	Self::InitTlsBase => "__init_tls_base"	Self::InitTlsBase => "__tls_base"	some 15	some 10
+RtPic	symbols	Self::StackPointer => !opts.pic()	Self::StackPointer => !opts.shared()	some false	some true
+RtThreads	readers	Threading::SharedMemory | Threading::Cooperative => true	Threading::SharedMemory | Threading::Cooperative => self.shared_memory()	some true	some false

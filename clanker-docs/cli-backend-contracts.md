@@ -29,7 +29,7 @@ The native image checks use concrete objects. The ELF harness starts with the pa
 ```sh
 scripts/check-wasm-kind-aeneas.sh /path/to/aeneas
 cargo kani --tests -Z stubbing -p bald-args-state --harness explicit_elf_entry_overrides_script_entry_and_script_defaults --harness elf_script_entry_preserves_symbol_bytes
-cargo test -p bald-wasm-args --test entry --test option_effects
+cargo test --locked -p bald-wasm-args --test wasm_arguments
 cargo test -p bald --test elf_options_output relocatable_link_honours_an_explicit_entry
 cargo test -p bald --test macho_option_outputs the_last_entry_operand_names_the_function_in_lc_main
 cargo test -p bald --test pe_options_debug named_and_disabled_entry_requests_reach_the_pe_header
@@ -62,16 +62,16 @@ python3 scripts/verify-wasm-memory-options.py --linker target/debug/bald
 
 ## Wasm strip modes and named section retention
 
-The final and partial writers treat input custom sections and synthesized metadata differently. The custom-section proof passes every valid UTF-8 name of up to 13 bytes to the production filter under each validated stripping policy. Exact bitcode section names are discarded. The debug prefix includes its trailing underscore, so stripping drops `.debug_info` and retains `.debug`. An ordinary section such as `.llvmbc.extra` survives with its payload. Thirteen bytes includes that longer near-match. The proof uses the first valid UTF-8 chunk of 13 arbitrary bytes, allowing any shorter name to end at an invalid byte. Hash seed initialization is deterministic and the unwind bound is 16.
+The final and partial writers treat input custom sections and synthesized metadata differently. The [custom-section proof](../verification/aeneas/RuntimeCustom.lean) passes arbitrary names to the production filter under each stripping policy. Exact bitcode names are discarded. The debug prefix includes its trailing underscore, so stripping drops `.debug_info` and retains `.debug`. An ordinary section such as `.llvmbc.extra` survives with its payload.
 
-Kani also follows all, debug and compression requests through production link validation for executable and partial output, then calls the writer’s metadata predicate. A real hash set contains `name`. The selected key is either `name` or the absent `producers`. This checks both sides of the named exception with the standard collection lookup intact, including rejection of partial compression. The unwind bound is five. The two harnesses passed 571 and 2,858 checks respectively and reached all four coverage probes. Widening the debug prefix to `.debug` in a disposable production checkout failed the symbolic-name assertion.
+The [metadata proof](../verification/aeneas/RuntimeMetadata.lean) covers any keep set whose strings fit the native size. It uses the standard library model for pure, consistent equality, hashing and borrowed lookup. The [combined theorem](../verification/aeneas/RuntimeHistory.lean) carries strip and compression requests through validation to both readers. A native test populates the real hash set from arguments and checks Unicode names and near matches.
 
 The survey builds a real Wasm32 object with DWARF relocations and distinguishable custom payloads. Across 480 direct links it checks the entire custom-section name set, marker payloads, retained producer and feature bytes, module name and function-name map for partial and final output. It varies five strip histories, all eight subsets of the three metadata names, and keep options before or after strip options. A named debug section still follows debug stripping. Pinned wasm-ld, named Bald and automatic Bald run each command.
 
 Another 144 links consume partial objects from either automatic Bald or pinned wasm-ld. Six first-stage policies cross six final-stage policies for each producer/consumer pair. The final link can synthesize a new `name` section from linking symbols even if the first link stripped it. Producers and target features need surviving input, and DWARF survives only if both stages preserve it. These fixtures cover a single native Wasm32 object, final executable and relocatable output.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-wasm-options --harness custom_section_filter_preserves_every_other_bounded_name --harness strip_and_named_exceptions_reach_the_section_writers
+scripts/check-wasm-runtime-aeneas.sh /path/to/aeneas
 python3 scripts/verify-wasm-section-retention.py --linker target/debug/bald
 ```
 
@@ -79,14 +79,15 @@ python3 scripts/verify-wasm-section-retention.py --linker target/debug/bald
 
 An explicit export of `__wasm_call_ctors` (required or optional), an entry naming it, or an input reference takes constructor dispatch away from the linker. In an executable or PIE, each suppresses the implicit archive lookup for `__wasm_call_dtors`. A wildcard export has a different effect. With `--export-all`, the linker can extract the destructor archive member and expose the constructor dispatcher, yet calls to an exported function leave constructor dispatch to the caller.
 
-The archive-root proof calls the predicate shared by archive resolution and garbage collection. It varies all five resolved output kinds, the input reference, wildcard and dynamic export flags, and an absent entry or one of the two dispatcher names. Required and optional export lists each contain zero to two names drawn from those same symbols, in either order and with duplicates. The two names differ late in the actual string comparison. The existing `output_kind_induction` proof checks the initial requests and the effect of one more mode switch from every prior request state, including conflicts. The archive-root proof starts at its five successful output kinds and uses deterministic hash seeds. A single harness that also ran link validation exhausted the verifier memory on this host. The separate mode transition took 0.74 seconds and the archive-root check took 136 seconds of verification time. Omitting the optional list in a temporary mutation failed the archive-root assertion.
+The [archive-root proof](../verification/aeneas/RuntimeCommand.lean) calls the predicate shared by archive resolution and garbage collection. It covers all five output kinds, any borrowed or owned entry with a successful view, both bulk export switches and any input use. Required and optional export lists have arbitrary lengths, orders and duplicates. The [history proof](../verification/aeneas/RuntimeHistory.lean) starts with the default entry and tracks every output-mode switch through validation and the assignments to backend options.
 
-Five instruction-level harnesses check the real command wrapper. One decodes every 32-bit target index with zero parameters and both dispatchers absent. Four check the instruction stream at arities zero through three, each for every target from 0 to 127 and all four combinations of optional constructor index 128 and destructor index 255. They check the canonical operands, argument order, the target call between the dispatchers, and the end of the function body. The unwind bounds are 20 for the archive-root predicate, five for argument forwarding and seven for the full-width target index.
+The [instruction proof](../verification/aeneas/WireWrapper.lean) checks the real command wrapper for every parameter count, target index and pair of optional dispatcher indices with room for the encoded body. It checks the canonical operands, argument order, the target call between the dispatchers and the end of the body.
 
 The link survey checks every inventoried entry and export spelling in 17 histories, six output-mode histories, Wasm32 and Wasm64, with and without an input reference to the constructor dispatcher. Named and automatic Bald agree with pinned wasm-ld on all 1,224 links. The survey checks the exact archive extraction report on successful links and the diagnostic and absence of an image on rejected links. Node runs all 408 ordinary executable outputs. Its host import records constructor and destructor effects across repeated two-argument calls, then exercises explicit constructor dispatch when exported. The survey checks PIE and shared outputs at link time. Before and after enabling the proof module behind `cfg(kani)`, the optimized `bald-wasm-image-layout` object was byte-identical (240,696 bytes, one code generation unit, LTO and debug info disabled).
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-wasm-options --harness explicit_constructor_dispatch_controls_the_destructor_archive_root --solver minisat
+scripts/check-wasm-runtime-aeneas.sh /path/to/aeneas
+scripts/check-wasm-aeneas.sh /path/to/aeneas
 python3 scripts/verify-wasm-command-exports.py --linker target/release/bald
 ```
 
@@ -637,7 +638,7 @@ The native exhaustive test compares the production collector with an independent
 
 The [Lean proof of diagnostic delivery](../verification/aeneas/KindHint.lean) checks the size hint and line at any position, for every machine-sized input length and limit. It tracks producer calls through the first suppressed diagnostic and checks the truncation notice. The [prefix proof](../verification/aeneas/KindPrefix.lean) applies the same rule to arbitrary finite streams. The complete report assembled from arbitrary active inputs still has no symbolic proof. The native matrix and real links exercise that composition.
 
-A Kani proof feeds every combination of relocatable, shared, PIE, shared-memory and cooperative-threading requests through the production interface and link validators, with other requests at their defaults. For accepted requests it checks the six runtime symbol slots used by the relocatable writer, including the exact name bytes and availability of the stack pointer and TLS definitions. Cooperative threading selects the initial stack pointer and TLS base names. It also checks the image writer's TLS initialization predicate with both a permanently present initial TLS base and a separately mutable or immutable ordinary TLS base. The bound is two globals and unwind eight. Unused hash tables receive a fixed hash seed. The new harness passed 652 checks and reached all three coverage probes. A mutation that always returned the ordinary TLS base failed the symbol-name assertion.
+The [Lean proof](../verification/aeneas/RuntimeFinish.lean) feeds every output switch history and both threading requests through the interface and link validators. It distinguishes a threading conflict from later validation failures. For accepted requests it checks [six runtime symbol slots](../verification/aeneas/RuntimeAbi.lean) used by the relocatable writer, including bits, exact name bytes and availability. Cooperative threading selects the initial stack pointer and TLS base names. The [startup check](../verification/aeneas/RuntimeStart.lean) examines any sequence of synthetic globals for a mutable ordinary TLS base.
 
 Twenty additional histories use all five valid output kinds and four threading requests. Each requests all eight candidate names with `--export-if-defined`. The three linkers check the exact names and kinds exported by the empty final module, the absence of runtime exports in these partial objects, and the rejection of conflicting modes. An ordinary final link can export `__tls_base` even in single-threaded mode. Availability in the relocatable writer and exports in a final module have distinct checks.
 
@@ -649,7 +650,7 @@ cargo test --locked -p bald --test wasm_links shared_memory_empty_tls_and_featur
 cargo test --locked -p bald --test wasm_links missing_entry_and_exports_have_distinct_priority_over_feature_errors
 scripts/check-wasm-kind-aeneas.sh /path/to/aeneas
 scripts/check-wasm-unresolved-aeneas.sh /path/to/aeneas
-python3 scripts/kani.py bald-wasm-options
+scripts/check-wasm-runtime-aeneas.sh /path/to/aeneas
 python3 scripts/verify-wasm-feature-options.py --linker target/debug/bald
 cargo bench --locked -p bald-wasm-features --bench collect -- 2048 4 sparse-last 15
 ```
