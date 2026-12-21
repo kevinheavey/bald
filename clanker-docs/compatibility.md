@@ -472,6 +472,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   page size, since glibc refuses a library otherwise. One that would share a
   page with another LOAD names the next page boundary: loaders map the whole
   page of an address inside one, over the neighbour's contents.
+- In GNU mode an `OVERLAY` member always loads after the previous one unless
+  the overlay has an `AT`. When any later section, even an empty one, sits
+  above the member, GNU ld loads it at its run address instead, on top of the
+  first member, and then refuses the overlap.
 - Under a `-z now` script's `.got` the GOT's own slots precede `.got.plt` (ld
   puts `.got.plt` first).
 - Without a script, strings are not tail-merged, in both modes.

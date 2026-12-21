@@ -141,12 +141,56 @@ fn backwards_warning_is_deduplicated_and_requires_inherited_non_overlay_placemen
     assert!(script.lazy_warnings.take().is_empty());
 }
 
+/// GNU ld 2.44: a lead without input is never allocated, so it neither
+/// inherits the previous section's load offset nor hands it on.
 #[test]
-fn omitted_overlay_lead_preserves_wrapping_load_delta() {
-    let mut last = Some(LoadAnchor { vma: 0xffff_ffff_ffff_0000, lma: Lma::new(0x1000) });
-    let mut overlay = Overlay::default();
-    let end = bald_layout_script_output::pass::absent_overlay_member(&mut overlay, &mut last, 1, (0x40, None));
-    assert_eq!(end, 0x40);
-    assert_eq!(overlay.lma, 0x11040);
-    assert_eq!(last, Some(LoadAnchor { vma: 0x40, lma: Lma::new(0x11040) }));
+fn omitted_overlay_lead_loads_where_it_runs_without_at() {
+    for (at, lma) in [(None, 0x40), (Some(0x9000), 0x9000)] {
+        let mut last = Some(LoadAnchor { vma: 0xffff_ffff_ffff_0000, lma: Lma::new(0x1000) });
+        let mut overlay = Overlay::default();
+        let end = bald_layout_script_output::pass::absent_overlay_member(&mut overlay, &mut last, 1, (0x40, at));
+        assert_eq!(end, 0x40);
+        assert_eq!(overlay.lma, lma);
+        assert_eq!(last, Some(LoadAnchor { vma: 0x40, lma: Lma::new(lma) }));
+    }
+}
+
+/// GNU ld loads a later overlay member after the last section of its region,
+/// an orphan between the members included, or where it runs without one.
+#[test]
+fn later_overlay_members_follow_the_last_section_of_their_region() {
+    let description = bald_script_sections::OutputSection { overlay: Some(7), ..Default::default() };
+    let last = |vma, lma| Some(LoadAnchor { vma, lma: Lma::new(lma) });
+    for (interrupted, explicit_lma) in [(false, false), (true, false), (false, true), (true, true)] {
+        let overlay =
+            Overlay { group: Some(7), interrupted, explicit_lma, vma: 0x80, lma: 0x1234, ..Default::default() };
+        for (size, last, end, expected) in [
+            (0x78, last(0x80, 0x80), Some(0x9c), 0x9c),
+            (0x78, last(0xb8, 0xb8), Some(0xc0), 0xc0),
+            // It fits below that section. BFD loads it where it runs, which
+            // without AT is over the lead.
+            (0x38, last(0xb8, 0xb8), Some(0xc0), if explicit_lma { 0x80 } else { 0xc0 }),
+            (0x78, None, None, if interrupted || explicit_lma { 0x80 } else { 0x1234 }),
+        ] {
+            let section = OutputSection {
+                lma: Lma::new(0),
+                size,
+                ..bald_test_support_output_section::section(b".b".as_slice(), 3, 1, 1, 64, 0x80)
+            };
+            let placed = load_address(
+                (&section, Some(&description)),
+                &overlay,
+                &[],
+                (None, None, false),
+                (None, last, end),
+                (false, false, false),
+                (0, 1),
+            );
+            assert_eq!(
+                placed.lma.get(),
+                expected,
+                "size {size:#x}, last {last:x?}, interrupted {interrupted}, AT {explicit_lma}"
+            );
+        }
+    }
 }

@@ -1,0 +1,75 @@
+//! Load addresses of OVERLAY members beside orphans and omitted members.
+#![cfg(target_os = "linux")]
+
+use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::{CheckedCommand, uncached};
+use std::path::PathBuf;
+
+const SOURCE: &str = ".text\n.globl _start\n_start: ret\n\
+    .section .one,\"a\",@progbits\n.long 1,1,1\n\
+    .section .two,\"aw\",@progbits\n.fill 40,1,2\n\
+    .section .loose,\"a\",@progbits\n.long 3,3\n\
+    .section .after,\"aw\",@progbits\n.long 4\n\
+    .section .note.GNU-stack,\"\",@progbits\n";
+
+fn image(t: &TestDir, script: &str) -> PathBuf {
+    t.write("script.ld", script);
+    let image = t.path("image");
+    let _ = std::fs::remove_file(&image);
+    uncached(bald_bfd_executable())
+        .args(["--no-fork", "--no-warn-rwx-segments", "-T"])
+        .arg(t.path("script.ld"))
+        .input_output(t.path("o.o"), &image)
+        .checked_output();
+    image
+}
+
+/// Each PT_LOAD's (address, load address, bytes in the file).
+fn loads(image: &std::path::Path) -> Vec<(u64, u64, u64)> {
+    let hex = |field: &str| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap();
+    readelf_stdout(&["-lW"], image)
+        .lines()
+        .filter_map(|line| {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            (fields.first() == Some(&"LOAD")).then(|| (hex(fields[2]), hex(fields[3]), hex(fields[4])))
+        })
+        .collect()
+}
+
+/// `.loose` has no place in the script and follows `.one`, the last read-only
+/// section and the first member.
+/// `.two` must load after both of them: it was given its run address, which
+/// is where `.one` loads, and the link failed.
+#[test]
+fn a_member_loads_after_an_orphan_between_the_members() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    t.object("o.s", SOURCE);
+    let script = "SECTIONS { . = 0x10000; .text : { *(.text) }
+        OVERLAY 0x20000 : { .one { *(.one) } .two { *(.two) } } }";
+    let image = image(&t, script);
+    let mut placed: Vec<_> = loads(&image).into_iter().map(|(_, load, size)| (load, load + size)).collect();
+    placed.sort_unstable();
+    assert!(placed.windows(2).all(|pair| pair[0].1 <= pair[1].0), "loads share load addresses: {placed:x?}");
+    let two = loads(&image).into_iter().filter(|load| load.0 == 0x20000).map(|load| load.1).max();
+    assert!(two >= Some(0x2000c + 8), "{:x?}", loads(&image));
+}
+
+/// GNU ld 2.44: with nothing in the first member, the overlay loads where it
+/// runs or at its `AT`; `.text`'s load offset does not carry into it.
+#[test]
+fn an_omitted_first_member_does_not_pass_on_an_earlier_load_offset() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    t.object("o.s", SOURCE);
+    for (at, load) in [("", 0x20000), ("AT(0x8000000)", 0x0800_0000)] {
+        let script = format!(
+            "SECTIONS {{ . = 0x10000; .text : AT(0x9000000) {{ *(.text) }}
+             OVERLAY 0x20000 : {at} {{ .none {{ *(.none) }} .two {{ *(.two) }} }}
+             .after : {{ *(.after .one .loose) }} }}"
+        );
+        let loads = loads(&image(&t, &script));
+        assert!(loads.iter().any(|l| (l.0, l.1) == (0x20000, load)), "`{at}': {loads:x?}");
+        assert!(loads.iter().any(|l| (l.0, l.1) == (0x10000, 0x900_0000)), "`{at}': {loads:x?}");
+    }
+}
