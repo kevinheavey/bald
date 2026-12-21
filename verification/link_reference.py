@@ -729,6 +729,9 @@ def check(ref, producers):
         """)
 
     quotation = absolute("quote", ".global", 87, 13)
+    # Reuse a single global index for 32, 64, PC32 and both SIZE reads.
+    # Its address is zero even when GC leaves its definition live.
+    zero_quote = absolute("zero_quote", ".global", 0, 23)
     estimate = absolute("estimate", ".weak", 59, 27)
     rejected_quote = absolute("rejected_quote", ".global", 99, 7)
     run("ar", "rcs", "quotes.a", quotation, rejected_quote)
@@ -1076,6 +1079,8 @@ def check(ref, producers):
         ("defined-marker", 29, [start, marker, supplied], ["--gc-sections"]),
         ("absolute", 87, [start, prices, quotation], []),
         ("absolute-weak", 59, [start, prices, estimate], []),
+        ("absolute-zero", 0, [start, prices, zero_quote], []),
+        ("absolute-zero-gc", 0, [start, prices, estimate, zero_quote], ["--gc-sections"]),
         ("absolute-override", 87, [start, prices, estimate, quotation], []),
         ("absolute-archive", 87, [start, prices, "quotes.a"], ["--gc-sections"]),
         ("absolute-lazy", 59, [start, prices, estimate, "quotes.a"], []),
@@ -1257,7 +1262,8 @@ def check(ref, producers):
             require(("adjustment_quote" in table) == (quotation in inputs or case == "absolute-archive"),
                     "missing or unselected local absolute")
             require(("adjustment_estimate" in table) == (estimate in inputs), "wrong local absolute symbols")
-            length = 13 if code == 87 else 27
+            require(("adjustment_zero_quote" in table) == (zero_quote in inputs), "wrong zero definition")
+            length = {0: 23, 87: 13, 59: 27}[code]
             site = table["absolute_fields"][0]
             offset = at(data, site)
             expected = struct.pack("<QiIQ", code+2, code-(site+8), length+6, length+7)

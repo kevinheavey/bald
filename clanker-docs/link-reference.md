@@ -407,19 +407,35 @@ placements from the entry and relocation graph alone.
    used to read the address and size. The proof constructs the table
    from the input and placement. It needs no assumption about a
    caller-supplied target or a lookup result.
-3. [The loop](../verification/aeneas/LinkBatchLoop.lean) threads each
+3. [Collect](../verification/aeneas/LinkBatchSymbols.lean) runs that
+   selection once per symbol slot, including slot zero. Every active
+   decoded row indexes the same decision as the reference. Resolution
+   does not depend on the relocation kind, offset or intermediate
+   buffer. Unused symbols may stay unresolved.
+4. [The size view](../verification/aeneas/LinkBatchSizes.lean) preserves
+   the source table's local/global boundary. It gives each global
+   reference an ID equal to its input slot. The Rust query follows the
+   file map and that ID to a symbol in a normalized defining file.
+   Weak misses carry no defining symbol. The address, flags, sizes and
+   definitions are fixed before either writer starts. The same zero-valued
+   symbol can supply an address of zero and a size of 23 at several sites.
+5. [The loop](../verification/aeneas/LinkBatchLoop.lean) threads each
    returned slice into the next call in that run. The
    [invariant](../verification/LinkReferenceReplay.lean) tracks every
    touched and untouched byte, including prefixes, gaps and suffixes.
 
-This composition uses the reference's extraction, normalized COMMON
-allocations and layout. Lean supplies the iteration and the temporary
-symbol IDs. The catalog can contain at most 2^64 entries and each file
-length plus eight must fit in the host's `usize`. The [fresh run](../verification/aeneas/LinkBatchStep.lean)
-reads the symbol value and flags and calls the translated x86-64
-dispatcher for each ordinary relocation. The repair run passes the selected target to the translated replacement
-writer, including cases where the production replacement resolver
-would decline the operation.
+The proof uses the reference's extraction, normalized COMMON allocations
+and layout. Lean constructs the tables and drives the loop. The temporary
+IDs and normalized file are a representation for these lookups. The proof
+does not establish that Bald constructs the same tables during a native
+link. The catalog can contain at most 2^64 entries and each file length
+plus eight must fit in the host's `usize`.
+
+The [fresh run](../verification/aeneas/LinkBatchStep.lean) reads the
+symbol value and flags and calls the translated x86-64 dispatcher for
+each ordinary relocation. The repair run passes the selected target to
+the translated replacement writer, including cases where the production
+replacement resolver would decline the operation.
 
 ### Reading and resolving a replacement target
 
@@ -546,8 +562,9 @@ and complete mutated buffer.
   slot to hold the selected address and the flag byte to have MERGE
   and DEFERRED clear. [Values.sample](../verification/aeneas/LinkDispatchValueInput.lean)
   constructs matching tables for any ELF index on a 64-bit host.
-  Populating those arrays, caching merge fragments, and formatting
-  diagnostics for deferred symbols remain outside the comparison.
+  The batch proof constructs both arrays from the selection table.
+  Native population, merge fragment caching and deferred symbol
+  diagnostics remain outside this comparison.
 * [Dispatch.writer](../verification/aeneas/LinkDispatchWrite.lean)
   covers all eight relocation codes. An out-of-bounds field returns
   a bounds error, even when its value is out of range. A value that
@@ -578,9 +595,10 @@ and complete mutated buffer.
 * [Dispatch.atSite](../verification/aeneas/LinkDispatchInput.lean) takes
   the tables and the decoded row. It reads both address and size from the
   tables as needed. `atSite_writes` proves the result for every set of
-  tables representing the selected target at that site. The replay uses
-  an adapter parameterized by the reference target. A [concrete input](../verification/aeneas/LinkDispatchExample.lean)
-  demonstrates the full global lookup for every symbol number and size.
+  tables representing the selected target at that site. The batch run
+  supplies one configuration per input object. The single-site lemmas
+  also allow arbitrary per-site environments. A [concrete input](../verification/aeneas/LinkDispatchExample.lean)
+  demonstrates the global lookup for every symbol number and size.
 
 Formatting, inspection mode and dynamic size bookkeeping are outside the proof.
 Handlers for unsupported routes fail in the model if reached. The
