@@ -196,3 +196,18 @@ fn compact_unwind_lsda_defined_in_another_object_is_kept() {
         }
     }
 }
+
+/// An assembler writes a 4-byte LSDA encoding's field at that size, leaving
+/// 28-byte records that a 32-byte stride would misread; the section is refused.
+#[test]
+fn compact_unwind_with_short_records_is_refused() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let short = t.cc(
+            arch,
+            ".text\n.globl _f\n.p2align 2\n_f:ret\n.section __LD,__compact_unwind,regular,debug\n\
+             .quad _f\n.long 1\n.long 0x02000000\n.quad 0\n.long 0\n",
+        );
+        t.link_expecting(arch, &[&short], &[], false, false, false);
+    }
+}

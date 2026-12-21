@@ -598,6 +598,11 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                     if sc.align >= 32 {
                         bail!("{name}: alignment {} of section {segname},{sectname} is too large", sc.align);
                     }
+                    // Readers step through 32-byte records; a shorter one (an
+                    // assembler's 4-byte LSDA field) would shift every field after it.
+                    if !is32 && sectname == "__compact_unwind" && !sc.size.is_multiple_of(32) {
+                        bail!("{name}: malformed __LD,__compact_unwind section, bad length");
+                    }
                     sect_reserved1.push(sc.reserved1);
                     sections.push(MachoSection {
                         segname,
