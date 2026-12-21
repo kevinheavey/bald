@@ -410,6 +410,8 @@ slot_assignment() {
 
 key_numbers() {
     frontend --start-from crate::occurrence_key --start-from crate::shard_offsets \
+        --start-from bald_resolve_shard_state::LOCAL_MASK --include bald_resolve_shard_state::LOCAL_MASK \
+        --include bald_resolve_shard_state::SHARD_SHIFT \
         --start-from bald_resolve_types::shard_of_hash --include bald_resolve_types::shard_of_hash \
         --include bald_resolve_types::NSHARDS --include bald_input_types::NAME_SHARDS \
         --start-from crate::fresh_entry --start-from bald_resolve_names::ShardEntry::matches \
@@ -581,6 +583,7 @@ target_check() (
         LinkKeyGather LinkKeyMark LinkKeyChunks LinkKeyWords LinkKeyWindow
         LinkKeyPlan LinkKeyHome LinkKeyCoverage LinkKeyRanges
         LinkKeyItems LinkKeyLive LinkKeyDirectory LinkKeyGathered LinkKeyRoute
+        LinkKeyCensus LinkKeyLimit LinkKeyGuards
         LinkScatterRows LinkScatterOffsets LinkScatterCounts LinkScatterStore LinkScatterWalk LinkScatterRanges
         LinkScatterMask LinkScatterSkip
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
@@ -605,7 +608,7 @@ target_check() (
         LinkBatchActive LinkBatchUsed LinkBatchMetadata LinkBatchCollected
         LinkBatchSpelling LinkBatchWidths LinkBatchGathered LinkBatchDisabled
         LinkBatchDirectory LinkBatchFileIds LinkBatchBuckets LinkBatchEncounter
-        LinkBatchMasked LinkBatchSkips LinkBatchProofs)
+        LinkBatchMasked LinkBatchSkips LinkBatchLimit LinkBatchGuarded LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then

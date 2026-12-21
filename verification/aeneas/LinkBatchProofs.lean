@@ -15,7 +15,7 @@ import LinkBatchKindWriters
 import LinkBatchDisabled
 import LinkBatchFileIds
 import LinkBatchEncounter
-import LinkBatchSkips
+import LinkBatchGuarded
 import LinkStorageBlock
 import Lean
 
@@ -47,6 +47,10 @@ run_cmd do
       ``LinkReference.Scatter.tested, ``LinkReference.Scatter.noted, ``LinkReference.Scatter.masked,
       ``LinkReference.Scatter.MaskOf.skip, ``labels_from_rows, ``extras_of_bucket,
       ``make_mask, ``file_extras, ``Masked.file, ``SortedFiles.masked, ``GatheredImage.masked,
+      ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
+      ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
+      ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,
+      ``FitsShards.of_total, ``GatheredImage.local_fits, ``GatheredImage.guarded, ``GatheredImage.overflow,
       ``KeyNumbers.occurrence_key, ``LinkReference.Keys.saved_value, ``LinkReference.Keys.choice,
       ``LinkReference.Keys.retained, ``LinkReference.Keys.reprobe, ``LinkReference.Keys.same_cell,
       ``LinkReference.Keys.cell_key, ``LinkReference.Keys.chosen,

@@ -2090,6 +2090,18 @@ placements from the entry and relocation graph alone.
    the local number store and the final per-shard limit. Reversed
    branches and changes to those operands must fail the check.
 
+   [Counting one shard](../verification/aeneas/LinkKeyCensus.lean)
+   in the permutation of distinct spellings gives the actual sum of
+   keyed and unkeyed counts, even for an uneven partition. The
+   [host-width additions](../verification/aeneas/LinkKeyLimit.lean)
+   fit on both host widths under the global 32-bit bound. The
+   [worker checks](../verification/aeneas/LinkBatchLimit.lean) use
+   Rust's translated `LOCAL_MASK`. Exactly 2²⁸ distinct names in a
+   shard are allowed. [Guarded numbering](../verification/aeneas/LinkBatchGuarded.lean)
+   passes the same counts to the global prefix sum when every shard
+   fits and reaches a panic in the replay if any shard is too large.
+   Every local number in an accepted shard then fits in 28 bits.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
