@@ -246,12 +246,13 @@ def placeParts (j : Job) (b : ByteArray)
 def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Job) (b : ByteArray) :=
   placeParts j b fun f _ => pure fun p => locate j p f
 
-/-- Keep the same symbol, array and link-order checks when a backend
+/-- Keep the same symbol, note, array and link-order checks when a backend
 follows indirect edges. For a static PIE the caller must also check
 the dynamic directory and relative actions. -/
 def placementsFollowing (j : Job) (b : ByteArray) (pie : Bool)
-    (follow : List Segment → Nat → Hints.Addresses → Hints.Addresses) :=
-  placeParts j b (locateParts j b [] follow) [] 62 pie
+    (follow : List Segment → Nat → Hints.Addresses → Hints.Addresses)
+    (hints : Hints.Addresses := []) :=
+  placeParts j b (locateParts j b hints follow) [] 62 pie
 
 def placementsProvided (j : Job) (b : ByteArray) (names : List (List Nat))
     (hints : Hints.Addresses := []) :=
