@@ -1,3 +1,4 @@
+import DynScriptInsertProofs
 import LinkReferenceScriptOriginProofs
 import LinkReferenceScriptSource
 import LinkReferenceEmptyProofs
@@ -116,7 +117,8 @@ run_cmd do
       ``ScriptRoots.override, ``ScriptRoots.requests, ``ScriptRoots.retained,
       ``ScriptRoots.winner, ``ScriptRoots.kept,
       ``Relr.Dynamic.Script.Glob.accept_iff, ``Relr.Dynamic.Script.FileFilter.test_iff,
-      ``Relr.Dynamic.Script.orphan_slot,
+      ``Relr.Dynamic.Script.orphan_slot, ``Relr.Dynamic.Script.Insert.locked,
+      ``Relr.Dynamic.Script.Insert.moved, ``Relr.Dynamic.Script.Insert.conserved,
       ``Relr.Dynamic.Script.Index.compiled, ``Relr.Dynamic.Script.Index.roots_eq,
       ``Packing.ScriptLayout.Pool.take_eq,
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,

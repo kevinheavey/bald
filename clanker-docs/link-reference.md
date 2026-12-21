@@ -553,6 +553,26 @@ SECTIONS {
 }
 ```
 
+An augmenting block can move one or more output descriptions with
+`INSERT BEFORE` or `INSERT AFTER`. For example, supply this script
+before a second `-T` script whose `.text` catches all code.
+
+```ld
+SECTIONS {
+  .cold : { KEEP(*(.text.unlikely.*)) }
+} INSERT AFTER .text;
+```
+
+[Selection](../verification/DynScriptInsert.lean) happens in source
+order. The move changes placement order before evaluation. The
+[proof](../verification/DynScriptInsertProofs.lean) identifies the exact
+eligible slots for each rule when input IDs are unique. Moves preserve
+the command inventory. A missing anchor fails the link. With only
+augmenting blocks, the [built-in layout](../verification/LinkReferenceScriptCombine.lean)
+provides code, read-only data, frame, TLS, callback, data and BSS anchors
+with page-aligned permission changes. [Comparisons](../verification/link_reference_insert.py)
+cover overlapping patterns, grouped outputs and repeated insertions.
+
 The [source tests](../verification/link_reference_sources.py) exercise
 full and stripped replay, changes to included files, and invalid targets.
 

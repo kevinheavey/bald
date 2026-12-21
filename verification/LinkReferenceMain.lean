@@ -285,7 +285,8 @@ def main (args : List String) : IO Unit := do
   let a ← IO.ofExcept (parse {} tail)
   let (src,source) ← ScriptSource.read a.dirs.reverse a.items.reverse
   let (roots,source) ← IO.ofExcept (ScriptRoots.parse symbol source)
-  let source ← IO.ofExcept (ScriptSource.combine source)
+  let (source,inserts) ← IO.ofExcept (ScriptSource.combine source)
+  let a := {a with options.inserts := inserts}
   let (script,draft) ← IO.ofExcept (ScriptPhdr.extract source candidate)
   let request ← readRequest a src roots script target
   if let some d := draft then return ← declared d request target (mode == "--check") name

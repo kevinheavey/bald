@@ -51,7 +51,7 @@ theorem audited_placement (ok : Mapping j l b machine) {src : String}
     ∃ cs, ∃ out : Plan j.parts, Script.script src = some cs ∧
       replay src j (tableSize b) = some out ∧
       (let ctx := globals j cs
-       let cmds := Script.expand false (Script.withOrigins j.options.origins (ScriptWords.commands cs)) (j.parts.map input)
+       let cmds := placedCommands j cs
        Execution ctx (checkedEnv ctx (initial ctx src (tableSize b)) j.parts cmds out)
          j.parts cmds out.groups out.symbols) ∧
       ∀ g ∈ out.groups, ∃ a, g.requested = some a ∧

@@ -1,5 +1,5 @@
 import IndexedList
-import DynScriptPlan
+import DynScriptInsert
 import LinkScriptKeep
 import LinkCfi
 import LinkArrays
@@ -468,6 +468,7 @@ structure LinkOptions where
   markers : List SectionMarker := []
   hidden : List (List Nat) := []
   origins : Relr.Dynamic.Script.Origins := #[]
+  inserts : List Relr.Dynamic.Script.Insert.Move := []
 
 def LinkOptions.assignmentIndex (opt : LinkOptions) (k : Nat) :=
   ((opt.definitions.find? fun a => a.defn.key == k).map Assignment.index).getD shnAbs

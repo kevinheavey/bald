@@ -145,13 +145,22 @@ def validInputs (j : Job) (cs : List Script.Command) :=
       (Script.spelling (input p)).startsWith ScriptWords.tag ||
       p.block.object.fileSlot.all fun i => j.options.origins[i]?.join.isSome)
 
+/-- Match before INSERT, then compute orphan anchors and address
+expressions in placement order. A missing anchor leaves no commands,
+so a live job cannot pass the final empty-pool check. -/
+def placedCommands (j : Job) (cs : List Script.Command) : List Script.Command := Id.run do
+  let xs := j.parts.map input
+  let original := Script.withOrigins j.options.origins (ScriptWords.commands cs)
+  let some moved := Script.Insert.order xs original j.options.inserts | return []
+  return Script.expand false moved xs
+
 def plan (src : String) (j : Job) (extra : Nat := 0) : Option (Plan j.parts) := do
   let ps := j.parts
   -- Only runtime reservations can replace the original frame inputs.
   guard (!ps.any fun p => p.block.unwind && (extra == 0 || !p.block.sites.isEmpty))
   let cs ← Script.script src
   guard (validInputs j cs)
-  let cmds := Script.expand false (Script.withOrigins j.options.origins (ScriptWords.commands cs)) (ps.map input)
+  let cmds := placedCommands j cs
   let p ← solve (globals j cs) src ps cmds extra
   guard (ScriptArrays.valid p.groups)
   return p
@@ -171,7 +180,7 @@ def replay (src : String) (j : Job) (size : Nat) : Option (Plan j.parts) := do
   let cs ← Script.script src
   guard (validInputs j cs)
   let ctx := globals j cs
-  let p ← execute ctx (initial ctx src size) j.parts (Script.expand false (Script.withOrigins j.options.origins (ScriptWords.commands cs)) (j.parts.map input))
+  let p ← execute ctx (initial ctx src size) j.parts (placedCommands j cs)
   guard (ScriptArrays.valid p.groups)
   return p
 

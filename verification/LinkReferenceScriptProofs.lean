@@ -184,10 +184,10 @@ theorem scripted {r : Request} {j : Job} {src : String}
     ∃ commands, Script.script src = some commands ∧
       (let xs := j.parts.map input
        ((design j).groups.flatMap Group.parts).map input =
-         Script.distribution (Script.selectors (Script.expand false (Script.withOrigins j.options.origins (ScriptWords.commands commands)) xs)) xs) ∧
+         Script.distribution (Script.selectors (placedCommands j commands)) xs) ∧
       (∀ g ∈ (design j).groups, g.requested.isSome) ∧
       (let ctx := globals j commands
-       let cmds := Script.expand false (Script.withOrigins j.options.origins (ScriptWords.commands commands)) (j.parts.map input)
+       let cmds := placedCommands j commands
        let start := initial ctx src (headerSize (runs (design j).groups).length)
        Execution ctx (checkedEnv ctx start j.parts cmds (design j)) j.parts cmds
          (design j).groups (design j).symbols) := by
