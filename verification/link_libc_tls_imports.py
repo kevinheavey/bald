@@ -81,6 +81,7 @@ def build(cc, indirect):
 
 
 def inspect(ref, out, options, indirect):
+    run(ref, "--compare-tls", out, *options)
     data = out.read_bytes()
     sec = sections(data)
     _, start, size, length, align = tls_header(data)
@@ -152,7 +153,9 @@ def main():
             run("gcc", "-O2", *flags, "-x", "c", "-c", "-o", "single.o", "-",
                 source="extern __thread int x; int main(void) { return x+5; }")
             out = Path(model)
-            link(ref, out, ["-rpath", "$ORIGIN", *ARGS, "single.o", "x.so"])
+            options = ["-rpath", "$ORIGIN", *ARGS, "single.o", "x.so"]
+            link(ref, out, options)
+            run(ref, "--compare-tls", out, *options)
             exercise(out, b"")
             tags = run("readelf", "-Wd", out)
             require(("STATIC_TLS" in tags) == (model == "ie"), "wrong initial-exec flag")

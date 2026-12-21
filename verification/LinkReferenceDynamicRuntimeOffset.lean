@@ -77,4 +77,14 @@ def desired (x : Subject) (v : Template) (shift : Nat) (u : ExecTls.Use) :=
   if isModule u then -(shift : Int) else
     withinPart x u - v.delta + if isDtp u then (shift : Int) else 0
 
+variable {x : Subject} {b : ByteArray}
+
+/-- A schedule can include arbitrary other actions. For a local
+TPOFF64 request, use this executable's aligned static placement. -/
+structure Load (s : Scan x b) (v : Template) extends Schedule s where
+  safe : Relr.Dynamic.Runtime.valid cells
+  installed : ∀ r ∈ s.rows, r.kind = 18 → r.addend = 0 →
+    ∀ d ∈ s.obj.raw[r.index]?, LocalSymbol v s.obj r.index d →
+      Relr.Dynamic.Runtime.Cell.mk r.offset (.data (Relr.Dynamic.Runtime.word (encoded v d.value))) ∈ cells
+
 end LinkReference.Dynamic.RuntimeCompare

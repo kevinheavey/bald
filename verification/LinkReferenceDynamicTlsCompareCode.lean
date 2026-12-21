@@ -76,15 +76,17 @@ def Access.model (a : Access) (u : Use) : Model := if a.relaxed then .ie else u.
 def Access.field (a : Access) (u : Use) :=
   a.pc + if a.relaxed && u.slot.model == .gd then 8 else 0
 
-def Access.Installed (a : Access) (o : Image) (rs : List Record) (u : Use) :=
+def Access.Installed (a : Access) (o : Image) (rs : List Record) (u : Use) (pie := false) :=
   (if a.relaxed then Rewrite u (initial o) a.pc else original u (initial o) a.pc) ∧
   Code o rs (a.field u) 4 ∧ Target o (a.field u) a.slot ∧
   a.sym ≠ 0 ∧ o.raw[a.sym]? = some ⟨u.slot.name,0x16,0,0,0⟩ ∧
   o.ver.entries[a.sym]? = some none ∧ RowsAt (a.model u) a.slot a.sym a.plt rs ∧
-  (a.model u = .ie → ((o.dir.ts.lookup 30).getD 0).testBit 4 = true) ∧
+  -- DF_STATIC_TLS is required on a DSO with IE accesses. A PIE's
+  -- direct dependencies already belong to the startup TLS set.
+  (a.model u = .ie → (pie || ((o.dir.ts.lookup 30).getD 0).testBit 4) = true) ∧
   (a.model u = .gd → Resolver o rs u a.pc a.stub a.cell a.helper)
 
-instance (a : Access) (o rs u) : Decidable (a.Installed o rs u) := by
+instance (a : Access) (o rs u pie) : Decidable (a.Installed o rs u pie) := by
   unfold Access.Installed original Rewrite Resolver Target fits
   infer_instance
 
@@ -109,12 +111,7 @@ def Caller (x : TlsUse.Image) (o : Image) (rs : List Record) (u : Use) (pc : Nat
         pc == d.value + (u.field-f.value) && decide (Code o rs d.value f.size) &&
         decide (Body x text f d.value (initial o))
 
-def locate (x : TlsUse.Image) (o : Image) (rs : List Record) (u : Use) :
-    Except String Access := do
-  let [f] := x.job.exports.filter (fun e => e.kind == 2 && covers e u)
-    | throw "expected one sized TLS caller"
-  let some d := o.raw.find? (·.name == f.name) | throw "missing TLS caller"
-  let pc := d.value + (u.field-f.value)
+def atPC (o : Image) (rs : List Record) (u : Use) (pc : Nat) : Access :=
   let m := initial o
   let relaxed := !decide (original u m pc)
   let sym := o.raw.findIdx (·.name == u.slot.name)
@@ -125,6 +122,14 @@ def locate (x : TlsUse.Image) (o : Image) (rs : List Record) (u : Use) :
   let stub := dest (pc+8)
   let cell := if viaGot u.callKind then stub else dest (stub+2)
   let plt := rs.any fun r => r.offset == slot && r.plt
-  return {a with slot,plt,stub,cell}
+  {a with slot,plt,stub,cell}
+
+def locate (x : TlsUse.Image) (o : Image) (rs : List Record) (u : Use) :
+    Except String Access := do
+  let [f] := x.job.exports.filter (fun e => e.kind == 2 && covers e u)
+    | throw "expected one sized TLS caller"
+  let some d := o.raw.find? (·.name == f.name) | throw "missing TLS caller"
+  let pc := d.value + (u.field-f.value)
+  return atPC o rs u pc
 
 end LinkReference.Dynamic.TlsCompare

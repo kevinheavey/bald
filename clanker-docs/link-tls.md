@@ -712,7 +712,7 @@ executable. For example, with the [startup example](#glibc-startup),
 python3 verification/link_libc_tls_compare.py "$ref" --bald target/debug/bald-elf
 ```
 
-[The comparison](../verification/LinkReferenceDynamicRuntimeTls.lean)
+[The comparison](../verification/LinkReferenceDynamicRuntimeLoad.lean)
 starts with the entry checks. It compares the file-backed prefix,
 zero-fill extent and alignment of PT_TLS. It locates each sized caller
 by symbol, or by a unique matching range from the loaded GNU unwind
@@ -734,6 +734,37 @@ the executable TPOFF64 rule, including changes to unrelated PLT slots.
 The [replay](../verification/link_libc_tls_compare.py) runs all three
 executables with and without section headers, and changes the template,
 instruction bytes, symbol extent, and loader requests one at a time.
+
+For imports, give the original direct libraries in input order.
+By default the candidate uses the same providers. Append `--against`
+and the candidate's direct libraries in dependency order to compare
+two separately linked sets. This example uses the next section's
+objects and a second link of `state.so`.
+
+```sh
+mkdir -p other-libs
+ld.bfd -shared -soname state.so -o other-libs/state.so shared.o
+gcc -pie -fuse-ld=bfd -Wl,-rpath,'$ORIGIN/other-libs' -o other read-main.o other-libs/state.so
+"$ref" --compare-tls other -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 \
+  --glibc read-main.o state.so --against other-libs/state.so
+python3 verification/link_libc_tls_providers.py "$ref" --bald target/debug/bald-elf
+```
+
+[Provider lookup](../verification/LinkReferenceDynamicRuntimeProviders.lean)
+compares the winning SONAME, object offset and size, module alignment,
+file-backed bytes and zero-fill extent. It preserves the order of direct
+dependencies and checks the physical TLS requests on both sides. A GD
+or descriptor sequence can become an IE access. A GOT call to a local
+function can become a direct call to that same function. The check also
+accepts an executable with no PT_TLS of its own.
+
+[The import proofs](../verification/LinkReferenceDynamicRuntimeImportProofs.lean)
+follow each loaded operand to the selected module and offset. They cover
+all bytes of the variable in each fresh thread, including isolation from
+writes to other blocks. The two loaders can assign different IDs and
+static offsets. The GD call must reach the versioned resolver slot.
+The proof assumes the ABI behavior of the external resolver. Ordinary
+relocations can have any compatible actions with their physical widths.
 
 ## TLS imports at process startup
 

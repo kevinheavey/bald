@@ -1,0 +1,73 @@
+import LinkReferenceDynamicRuntimeImports
+import LinkReferenceDynamicTlsCompare
+
+/-! Resolve each physical TLS request in the scope of its own
+executable. The validation witnesses a run, and the observation
+theorems quantify over every admissible runtime configuration. -/
+namespace LinkReference.Dynamic.RuntimeCompare
+open Relr.Dynamic.Tls (Module lookup)
+open Relr.Dynamic.Runtime (Action Record Config valid word)
+
+variable {x : Subject} {b : ByteArray}
+
+def scope (s : Scan x b) (v : Template) (ms : List Module) :=
+  TlsUse.Public.self b s.obj ((ms.map (·.id)).foldl max 0 + 1) v.delta :: ms
+
+structure Run (s : Scan x b) (v : Template) (keys : List Variable) (ms : List Module)
+    (cfg : Config) extends Load s v where
+  modules : Modules x keys ms
+  other : Record → Action
+  compiled : s.rows.mapM (TlsUse.Runtime.lower (scope s v ms) s.obj cfg 0 other) = .ok cells
+  regular : ∀ k ∈ keys, lookup (scope s v ms) k.name = lookup ms k.name
+  bound : 0 < cfg.descriptor ∧ cfg.descriptor < 2^64
+
+def run (s : Scan x b) (v : Template) (keys : List Variable) (ms : List Module)
+    (cfg : Config) (other : Record → Action) : Except String (Run s v keys ms cfg) := do
+  let ⟨modules⟩ ← Extended.require (Modules x keys ms) "different TLS provider or initialization"
+  let ⟨regular⟩ ← Extended.require (∀ k ∈ keys, lookup (scope s v ms) k.name = lookup ms k.name)
+    "TLS import shadowed by executable"
+  let ⟨bound⟩ ← Extended.require (0 < cfg.descriptor ∧ cfg.descriptor < 2^64)
+    "missing descriptor resolver"
+  let ⟨cells,compiled⟩ ← Extended.witness
+    (s.rows.mapM (TlsUse.Runtime.lower (scope s v ms) s.obj cfg 0 other))
+  let ⟨safe⟩ ← Extended.require (valid cells = true) "overlapping executable relocations"
+  let ⟨widths⟩ ← Extended.require
+    (cells.map (fun c => (c.site,c.size)) = s.rows.map (fun r => (r.offset,width s.obj r)))
+    "changed relocation widths"
+  let ⟨installed⟩ ← Extended.require (∀ r ∈ s.rows, r.kind = 18 → r.addend = 0 →
+    ∀ d ∈ s.obj.raw[r.index]?, LocalSymbol v s.obj r.index d →
+      Relr.Dynamic.Runtime.Cell.mk r.offset (.data (word (encoded v d.value))) ∈ cells) "different local TPOFF64 value"
+  return ⟨⟨⟨cells,List.Perm.of_eq widths⟩,safe,installed⟩,modules,other,compiled,regular,bound⟩
+
+/-- A width witness for unrelated requests. A caller can supply
+the actual COPY sources, jump bindings and ordinary data instead. -/
+def ordinary (s : Scan x b) (r : Record) : Action :=
+  if r.padding then .data []
+  else if r.kind == 5 then .copy 0 (s.obj.size r.index) (s.obj.size r.index)
+  else .data (word 0)
+
+structure Comparison (x : Subject) (b : ByteArray) extends LocalPair x b where
+  used : x.tls.isEmpty = false ∨ x.imports.isEmpty = false
+  firstImports : Imports first
+  secondImports : Imports second
+  keys : List Variable
+  named : keys.map (·.name) = TlsUse.names x.imports
+  peers : List Module
+  leftRun : Run left block.value keys x.modules TlsCompare.witness
+  rightRun : Run right block.value keys peers TlsCompare.witness
+
+def compareTls (x : Subject) (b : ByteArray) (libs : List ByteArray := []) :
+    Except String (Comparison x b) := do
+  let ⟨ok⟩ ← Extended.require (x.tls.isEmpty = false ∨ x.imports.isEmpty = false)
+    "expected local executable TLS accesses or imports"
+  let p ← localPair x b
+  let l ← imports p.first
+  let r ← imports p.second
+  let keys ← variables x
+  let ⟨named⟩ ← Extended.require (keys.map (·.name) = TlsUse.names x.imports) "missing TLS provider"
+  let ms ← providers x libs
+  let first ← run p.left p.block.value keys x.modules TlsCompare.witness (ordinary p.left)
+  let second ← run p.right p.block.value keys ms TlsCompare.witness (ordinary p.right)
+  return ⟨p,ok,l,r,keys,named,ms,first,second⟩
+
+end LinkReference.Dynamic.RuntimeCompare

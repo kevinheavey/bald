@@ -14,14 +14,6 @@ open ExecTls (Use)
 
 variable {x : Subject} {b : ByteArray} {s : Scan x b} {v : Template} {ref : Bool}
 
-/-- A schedule can include arbitrary other actions. For a local
-TPOFF64 request, use this executable's aligned static placement. -/
-structure Load (s : Scan x b) (v : Template) extends Schedule s where
-  safe : Relr.Dynamic.Runtime.valid cells
-  installed : ∀ r ∈ s.rows, r.kind = 18 → r.addend = 0 →
-    ∀ d ∈ s.obj.raw[r.index]?, LocalSymbol v s.obj r.index d →
-      Relr.Dynamic.Runtime.Cell.mk r.offset (.data (word (encoded v d.value))) ∈ cells
-
 theorem supplied (t : Load s v) (calls : List Call) {slot : Nat} {value : Int}
     (ok : Supplied v s.obj s.rows slot value) :
     LinkLayout.signed64 (peek 8 (t.mem calls) slot) = value := by
@@ -57,7 +49,7 @@ theorem operand (t : Load s v) (calls : List Call) (bias : Nat) {op : Operand} {
 theorem body (t : Schedule s) (calls : List Call) {p : Position} (c : Caller s ref p) :
     Body x p (t.mem calls) := by
   obtain ⟨_,_,_,code,_⟩ := c.1
-  obtain ⟨text,found,fit,contents⟩ := c.2
+  obtain ⟨text,found,fit,contents⟩ := c.2.1
   refine ⟨text,found,fit,?_⟩
   intro i hi
   have h := preserved t calls code.2.2.2.2 (Nat.le_refl _) (Nat.le_refl _)

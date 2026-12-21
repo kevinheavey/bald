@@ -124,7 +124,7 @@ theorem resolver (t : Run s cfg helper) (installed : a.Installed s.obj s.rows u)
       show peek 2 (t.mem history) a.stub = peek 2 (initial s.obj) a.stub from ins,jmp,
       beq_self_eq_true,target t history stub (by omega) (by omega) slot bias,hit]
 
-private theorem placement {w : Binding} {bs : List Block} {block : Block}
+theorem placement {w : Binding} {bs : List Block} {block : Block}
     (layout : Relr.Dynamic.Tls.layout bs) (live : block ∈ bs)
     (id : block.id = w.id) (delta : block.delta = w.delta)
     {v : Nat} (value : v = w.value) (small : v < 2^64) (inside : v < block.init.length)

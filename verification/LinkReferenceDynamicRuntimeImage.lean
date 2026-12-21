@@ -153,4 +153,13 @@ instance (p : Position) (x o rs ref) : Decidable (p.Valid x o rs ref) := by
   unfold Position.Valid
   infer_instance
 
+variable {x : Subject} {b : ByteArray}
+
+structure Schedule (s : Scan x b) where
+  cells : List Relr.Dynamic.Runtime.Cell
+  widths : (cells.map fun c => (c.site,c.size)).Perm
+    (s.rows.map fun r => (r.offset,width s.obj r))
+
+def Schedule.mem {s : Scan x b} (t : Schedule s) (calls : List Relr.Dynamic.Runtime.Call) := Relr.Dynamic.Runtime.loaded (initial s.obj) t.cells calls
+
 end LinkReference.Dynamic.RuntimeCompare
