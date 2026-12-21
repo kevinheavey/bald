@@ -2,7 +2,6 @@
 
 import argparse
 from contextlib import chdir
-import os
 from pathlib import Path
 import struct
 import tempfile
@@ -195,10 +194,9 @@ def check_keep(ref, linkers, files):
     script = Path("keep.ld")
     script.write_text(SCRIPT.replace("*(.data)", "KEEP(*(.data.keep)) *(.data)"))
     args = ["--gc-sections", "-T", script, *files, roots, "lazy.a"]
-    for i, linker in enumerate([ref, *linkers]):
+    for i, linker in enumerate([[ref], *linkers]):
         image = Path(f"retained-{i}")
-        opts = [] if linker == ref else ["-static", "-e", "_start", "--build-id=none"]
-        run(linker, "-o", image, *opts, *args)
+        run(*linker, "-o", image, *args)
         execute(image, 47)
         table = symbols(image)
         require("unused" not in table and "unrequested" not in table, "too many roots")
@@ -217,24 +215,66 @@ def check_keep(ref, linkers, files):
     run(ref, "--check", "retained-0", *args, failure="image does not satisfy")
 
 
-def check_headers(ref, linkers, files):
+def check_selectors(ref, linkers, files):
+    # The adapter uses the GNU interpretation of REVERSE. In particular,
+    # equal names retain input order even when sorted in descending order.
+    script = Path("order.ld")
+    base = "*(.data) *(SORT_BY_NAME(.data.*)) *(.data*)"
+    orphans = """
+        SECTIONS {
+          . = 0x410040;
+          .text : { *(.text) }
+          .unused : { *(.text.missing) }
+          . = ALIGN(4096);
+          .rodata : { *(.rodata) }
+          . = ALIGN(4096);
+          .data : { *(.data) }
+          .bss : { *(.bss) }
+        }
+    """
+    cases = [
+        (orphans, (0, 64, 72, 68)),
+        (SCRIPT.replace(base, "*(SORT_BY_NAME(SORT_BY_ALIGNMENT(.data*)))"), (4, 0, 8, 12)),
+        (SCRIPT.replace(base, "*(REVERSE(.data*))"), (8, 64, 4, 0)),
+    ]
+    for i, (source, offsets) in enumerate(cases):
+        script.write_text(source)
+        args = ["-T", script, *files]
+        for j, linker in enumerate([[ref], *linkers]):
+            image = Path(f"order-{i}-{j}")
+            run(*linker, "-o", image, *args)
+            execute(image, 47)
+            run(ref, "--audit", image, *args)
+            table = symbols(image)
+            for name, delta in zip(["left", "right", "aux", "tail"], offsets, strict=True):
+                require(table[name][0] == 0x412000 + delta, (linker, name, delta))
+            if i == 0 and j == 0:
+                data = image.read_bytes()
+                require(not list(named_sections(data, ".unused")), "empty match emitted a header")
+                for name in [".text.leaf", ".data.z", ".data.a", ".bss.extra"]:
+                    section(data, name)
+    return len(cases)*len(linkers)
+
+
+def check_headers(ref, linkers, gnu, files):
     # The leading gap is exactly the header byte count, with no
     # rounding before the first (byte-aligned) input.
     script = Path("headers.ld")
     source = SCRIPT.replace("*(.data)", ". = SIZEOF_HEADERS; *(.data)")
     script.write_text(source)
     args = ["-T", script, *files]
-    for i, linker in enumerate([ref, *linkers]):
+    for i, linker in enumerate([[ref], *linkers]):
         image = Path(f"sized-{i}")
-        opts = [] if linker == ref else ["-static", "-e", "_start", "--build-id=none"]
-        run(linker, "-o", image, *opts, *args)
+        run(*linker, "-o", image, *args)
         execute(image, 47)
         size, stride, count = struct.unpack_from("<3H", image.read_bytes(), 52)
         gap = symbols(image)["left"][0] - 0x412000
         actual = size + count*stride
-        if linker == ref:
+        if i == 0:
             require(count == 5 and gap == actual, "incorrect SIZEOF_HEADERS")
             run(ref, "--check", image, *args)
+        if linker in gnu:
+            require(gap == actual, (linker, "incorrect GNU header size", gap, actual))
         # An external producer can reserve more headers than it emits.
         # Such an image runs but fails a script using the final size.
         run(ref, "--audit", image, *files)
@@ -285,10 +325,9 @@ def check_counter(ref, linkers, files):
     """).replace("*(.bss*)", "*(.bss) . = ALIGN(512); *(.bss*) . = . + 48;")
     script.write_text(source)
     args = ["--script", script, *files]
-    for i, linker in enumerate([ref, *linkers]):
+    for i, linker in enumerate([[ref], *linkers]):
         image = Path(f"counter-{i}")
-        opts = [] if linker == ref else ["-static", "-e", "_start", "--build-id=none"]
-        run(linker, "-o", image, *opts, *args)
+        run(*linker, "-o", image, *args)
         execute(image, 47)
         table = symbols(image)
         for name, delta in [("left", 8), ("right", 64), ("aux", 256), ("tail", 260),
@@ -403,11 +442,17 @@ def many_inputs(ref):
     require(section(data, ".bss")[1][-1] == count, "missing input occurrence")
 
 
-def check(ref, linkers):
+def check(ref, bald):
+    common = ["-static", "-e", "_start", "--build-id=none"]
+    gnu = [["ld.bfd", *common]]
+    if bald:
+        gnu.append([bald, "--flavor", "ld.bfd", "--no-incremental", *common])
+    linkers = gnu + ([[bald, "--no-incremental", *common]] if bald else [])
     files = objects()
     check_keep(ref, linkers, files)
+    extra = check_selectors(ref, gnu, files)
     check_counter(ref, linkers, files)
-    check_headers(ref, linkers, files)
+    check_headers(ref, linkers, gnu, files)
     many_inputs(ref)
     check_padding(ref)
     script = Path("placement.ld")
@@ -418,7 +463,7 @@ def check(ref, linkers):
     run(ref, "--check", "scripted", *files, "--script=placement.ld")
     for i, linker in enumerate(linkers):
         external = Path(f"other-{i}")
-        run(linker, "-static", "-e", "_start", "--build-id=none", "-o", external, *args)
+        run(*linker, "-o", external, *args)
         execute(external, 47)
         run(ref, "--audit", external, *args)
         table = symbols(external)
@@ -459,7 +504,7 @@ def check(ref, linkers):
         script.write_text(bad)
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
-    print(f"Packed layout: default, scripted, GC and many-input links, {4*len(linkers)} external links, "
+    print(f"Packed layout: default, scripted, GC and many-input links, {4*len(linkers)+extra} external links, "
           "20 damaged-image checks, padding, sparse BSS and script controls passed")
 
 
@@ -469,12 +514,9 @@ def main():
     parser.add_argument("--bald", type=Path)
     args = parser.parse_args()
     ref = args.reference.resolve(strict=True)
-    linkers = ["ld.bfd"]
-    if args.bald:
-        linkers.append(args.bald.resolve(strict=True))
-        os.environ["BALD_CACHE"] = "0"
+    bald = args.bald.resolve(strict=True) if args.bald else None
     with tempfile.TemporaryDirectory() as directory, chdir(directory):
-        check(ref, linkers)
+        check(ref, bald)
 
 
 if __name__ == "__main__":

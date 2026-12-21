@@ -301,8 +301,11 @@ allocations appear as synthetic `.bss` inputs.
 The [layout suite](../verification/link_reference_layout.py) runs scripts
 with Lean, GNU ld and Bald, compares symbol values, and checks retention,
 sparse BSS, changed scripts, invalid permissions and corrupted directory
-rows. A stress case packs 1,172 input BSS sections into one output section
-and runs under Linux's 64 KiB program header table limit.
+rows. It compares GNU orphan insertion, nested sort keys and `REVERSE`
+with GNU ld and Bald's `--flavor ld.bfd`. For example, reverse name order
+preserves input order for equal names. Bald's default mode can use
+different rules. A stress case packs 1,172 input BSS sections into one
+output section and runs under Linux's 64 KiB program header table limit.
 
 ## Frame records
 
