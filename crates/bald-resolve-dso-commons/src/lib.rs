@@ -1,4 +1,5 @@
 //! Shared definitions can bind or enlarge regular COMMON storage.
+mod late;
 mod lld;
 mod references;
 mod replay;
@@ -12,6 +13,8 @@ pub struct CommonInputs<'a> {
     pub common_bindings: &'a [bald_lto_abi::CommonBinding],
     pub ranks: bald_layout_dyn_demand::ranks::InputRanks<'a>,
     pub discarded: &'a [Option<Vec<bool>>],
+    /// GNU's DT_NEEDED search, whose libraries are read after the line.
+    pub needed: Option<&'a bald_layout_dyn_common::needed::NeededLibraries<'a>>,
 }
 
 pub fn bind(
@@ -26,10 +29,13 @@ pub fn bind(
         lld::grow(resolution, dsos, files, input.ranks);
         return Ok(());
     }
-    if input.common_bindings.is_empty() && simple::bind(resolution, dsos, files) {
-        return Ok(());
+    if !(input.common_bindings.is_empty() && simple::bind(resolution, dsos, files)) {
+        replay::bind(par, resolution, dsos, files, input)?;
     }
-    replay::bind(par, resolution, dsos, files, input)
+    match input.needed {
+        Some(needed) => late::enlarge(par, resolution, dsos, files, input.ranks, needed),
+        None => Ok(()),
+    }
 }
 
 pub fn after_gc(

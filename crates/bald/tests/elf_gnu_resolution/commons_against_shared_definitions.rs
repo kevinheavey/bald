@@ -115,3 +115,33 @@ fn mold_827_an_unneeded_as_needed_library_leaves_commons_alone() {
     t.link_ok(&t.bald("ld.lld"), &args);
     assert!(!t.needs("provider.so"));
 }
+
+/// Binutils PR 13250: GNU ld reads the libraries it loads for DT_NEEDED
+/// entries after the line, reloading an --as-needed one it dropped there,
+/// and their bss data still enlarges a regular COMMON. Without that the
+/// library writes past the program's 4-byte copy. Initialized data there
+/// would displace the COMMON, which a library missing from the line cannot.
+#[test]
+fn a_dt_needed_dependency_sizes_a_common_as_gnu_ld_does() {
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
+    // The program needs `user.so` for `user`, and only `user.so` needs
+    // `provider.so`.
+    let common = t.obj("common", ".data\n.quad user\n.comm value,4,4\n");
+    let provider = t.dso(&gnu_ld(), "provider", SHARED_VALUE);
+    let user_object = t.obj("user", ".data\n.globl user\n.type user,@object\n.size user,8\nuser: .quad value\n");
+    t.tool(gnu_ld(), &["-shared", "-o", "user.so", "-soname", "user.so", &user_object, &provider]);
+    let pair = [gnu_ld(), t.bald("ld.bfd")];
+    for line in [
+        &["--as-needed", &provider, "user.so"][..],
+        &["--as-needed", "user.so", &provider],
+        &["user.so", "-rpath-link", "."],
+    ] {
+        let args = [&["entry.o", &common], line].concat();
+        t.agree(&pair, &args, |t| (t.symbol_size("value"), t.needs("provider.so")));
+        assert_eq!(t.symbol_size("value"), 64, "{line:?}");
+    }
+    t.dso(&gnu_ld(), "provider", &SHARED_VALUE.replace(".bss", ".data"));
+    for linker in pair {
+        t.link_fails(&linker, &["entry.o", &common, "user.so", "-rpath-link", "."], "value");
+    }
+}
