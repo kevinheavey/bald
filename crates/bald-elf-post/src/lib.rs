@@ -447,10 +447,15 @@ pub fn post_process_debug(
         && let Some((mut file, image)) = map_for_split(output)
     {
         let name = debug.file_name().map_or(&[][..], |n| n.as_encoded_bytes());
-        let split = debug_split::split_in_place(&image, name)?;
-        drop(image);
-        bald_output_io::write_artifact(par, debug, &split.debug, output_transaction)
+        let (side, split) = debug_split::split_in_place(&image, name)?;
+        bald_output_io::create_artifact(par, debug, output_transaction)
+            .and_then(|mut target| {
+                side.parts()
+                    .try_for_each(|part| bald_output_io::write_in_pieces(&mut target, part))
+                    .map_err(|e| io_msg(e, format!("cannot write output artifact {}", debug.display())))
+            })
             .map_err(|e| context_error(e, format!("cannot write {}", debug.display())))?;
+        drop(image);
         return split
             .write_program(&mut file)
             .map_err(|error| io_msg(error, format!("cannot rewrite {}", output.display())));
@@ -523,7 +528,8 @@ fn map_for_split(output: &std::path::Path) -> Option<(std::fs::File, memmap2::Mm
         return None;
     }
     // SAFETY: the linker owns the working file. The mapping is read-only
-    // and dropped before either the side file or the program is written.
+    // and dropped before writing the program. The side file has its own
+    // inode opened through the output transaction.
     let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
     Some((file, map))
 }

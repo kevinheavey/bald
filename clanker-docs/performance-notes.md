@@ -1820,6 +1820,51 @@ slot cache alone gave 2,250 ms, 23,559 MiB and 49.53 CPU seconds.
 The remainder came from the smaller nodes and removing the per-entry
 unit lookup.
 
+### Reading debug sections directly for a split file (Ryzen 9 7950X3D, 2026-12-21)
+
+The mapped split still assembled one large second image. Keep the
+headers, rewritten tables, small body bytes and padding together.
+For unmodified non-allocated sections of 64 KiB or more, record a
+slice of the input and its position among the owned bytes. Feed the
+same ordered pieces to the CRC and to the side-file writer, then
+drop the mapping before updating the program. The contiguous
+`split` API used by other callers still returns the complete files.
+
+Compared with the split in `442649ac77`, two fresh pairs in opposite
+orders per row on warm ext4. Automatic workers and caching off unless
+indicated. These whole-link estimates are descriptive. All links
+matched both program and debug file bytes.
+
+| With `--separate-debug-file` | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| Mold | 1018 → 609 | −40.1% | −40.3% |
+| rustc-driver | 192 → 171 | −11.1% | −13.6% |
+| Zed | 2451 → 1752 | −28.5% | −28.0% |
+| Bevy | 4279 → 2554 | −40.3% | −40.0% |
+| Clang | 8787 → 5070 | −42.3% | −41.4% |
+| kernel, final | 1992 → 1969 | −1.2% | +0.6% |
+| kernel, partial | 1977 → 1562 | −21.0% | −20.8% |
+| Mold, private empty cache | 1017 → 619 | −39.1% | −40.5% |
+| Zed, private empty cache | 2449 → 1749 | −28.6% | −28.2% |
+| Mold, replace prior output | 1030 → 622 | −39.6% | −35.9% |
+| Zed, replace prior output | 2468 → 1755 | −28.9% | −26.2% |
+| Mold, zlib | 648 → 513 | −20.8% | −20.1% |
+| Mold, two workers | 1337 → 948 | −29.1% | −29.9% |
+| Mold, also request a GDB index | 1265 → 1262 | −0.2% | +4.5% |
+
+Across two no-fork diagnostic runs per build, the debug pass on Mold
+went from 904 to 481 ms. Its minor page faults fell from 276,000 to
+14,000 and peak RSS from 2,490 to 1,932 MiB. On Zed the pass went from
+1,725 to 1,046 ms, minor faults from 703,000 to 245,000 and peak RSS
+from 7,649 to 6,922 MiB. The compared builds came from adjacent
+diagnostic sweeps. A separate prototype that distributed only the CRC
+across workers, while retaining the complete copy, left Mold and Zed
+within 2% of their original times.
+
+In the kernel final link 343 MiB of the input belonged to a single
+`.rela.debug_info` table. It still went through symbol renumbering,
+so the borrowed slices skipped much less of this file.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
