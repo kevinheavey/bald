@@ -440,3 +440,29 @@ fn shared_data_words_and_bss_only_segments_match_wasm_ld() {
         assert!(bald == reference, "{args:?} {object:?}");
     }
 }
+
+#[test]
+fn thread_local_exports_and_init_tls_match_wasm_ld() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    // dylink.0 lists thread-local exports in export order with each symbol's
+    // own flags (here no-strip and weak), and __wasm_init_tls copies the one
+    // template to the TLS base itself.
+    let source = "__attribute__((used)) _Thread_local int t_used = 1; \
+                  __attribute__((weak)) _Thread_local int t_weak = 3; _Thread_local int t_plain = 5; \
+                  int get(void) { return t_used + t_weak + t_plain; }";
+    let flags = ["-fPIC", "-fvisibility=default", "-matomics", "-mbulk-memory"];
+    let object = compile(dir, "tls_exports", source, &flags);
+    let threads = ["--shared-memory", "--max-memory=131072"];
+    let cases: [Vec<&str>; 3] = [
+        [&["--shared", "--experimental-pic"][..], &threads].concat(),
+        [&["--shared", "--experimental-pic", "--export-all"][..], &threads].concat(),
+        [&["--pie", "--experimental-pic", "--no-entry", "--import-memory", "--export-dynamic"][..], &threads].concat(),
+    ];
+    for (i, args) in cases.into_iter().enumerate() {
+        let case = dir.join(format!("case{i}"));
+        std::fs::create_dir_all(&case).unwrap();
+        let (reference, bald) = link_both(&case, &args, std::slice::from_ref(&object));
+        assert!(bald == reference, "{args:?}");
+    }
+}

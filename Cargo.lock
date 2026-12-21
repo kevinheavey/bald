@@ -24972,6 +24972,7 @@ dependencies = [
  "anyhow",
  "bald-wasm-binary",
  "bald-wasm-dso",
+ "bald-wasm-image-sections",
  "bald-wasm-memory-policy",
  "bald-wasm-memory-types",
  "bald-wasm-object",
@@ -24979,6 +24980,7 @@ dependencies = [
  "bald-wasm-tables",
  "bald-wasm-types",
  "bald-wasm-value-types",
+ "bald-wasm-wrap",
 ]
 
 [[package]]
