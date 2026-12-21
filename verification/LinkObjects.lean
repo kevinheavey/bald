@@ -366,10 +366,21 @@ def retainedFlag (sec : Section) :=
 
 /-- Preserve SHF_X86_64_LARGE in the ELF directory. It is a code model
 attribute, never a load permission. -/
-abbrev outputMask : Nat := 0x10000007
+abbrev outputMask : Nat := 0x10000087
+
+def orderedOwner (idx : Nat) (s : Section) : Option Nat :=
+  if s.flags &&& 0x80 == 0 then none else some (idx * 65536 + s.link)
+
+/-- An ordinary associated record has one allocated target. Reject
+cycles, missing owners and ambiguous merging of ordered strings. -/
+def orderedOk (b : ByteArray) (f : FileInfo) (s : Section) :=
+  s.flags &&& 0x80 == 0 || (number b 18 2 == 62 && s.kind == 1 && s.flags &&& 0x434 == 0 &&
+    s.link != 0 && f.sections[s.link]?.any fun owner =>
+      owner.flags &&& 0x482 == 2 && owner.flags &&& 0x80000000 == 0 && owner.size != 0 &&
+      (owner.kind == 1 || owner.kind == 8))
 
 private def inputMask (mode : ReadMode) (b : ByteArray) (sec : Section) : Nat :=
-  let base := if mode == .runtime then 0x200637 else 0x200237
+  let base := if mode == .runtime then 0x2006b7 else 0x2002b7
   if number b 18 2 == 62 && (sec.kind == 1 || sec.kind == 8) && sec.flags &&& 0x404 == 0 then
     base ||| 0x10000000
   else base
@@ -382,7 +393,7 @@ def flagsOk (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) : B
   | .reference | .runtime =>
     let merge := sec.flags &&& 16 != 0
     let strings := sec.flags &&& 32 != 0
-    (sec.flags &&& inputMask mode b sec) == sec.flags &&
+    orderedOk b f sec && (sec.flags &&& inputMask mode b sec) == sec.flags &&
       (!strings || merge) &&
       (!merge || (sec.flags &&& 7 == 2 && sec.kind == 1 && sec.stride > 0 &&
         sec.size % sec.stride == 0 && (tablesFor f sec).isEmpty &&
@@ -429,7 +440,8 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   let (sites,extra) ← sitesOf mode idx b f sec id
   let markers ← readMarkers mode idx b f sec
   let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
-  return some (⟨⟨md.object,id,sites,retainedFlag sec,isUnwind name,markers⟩,sec.size,sec.flags,sec.kind == 8,name,
+  return some (⟨⟨md.object,id,sites,retainedFlag sec,isUnwind name,markers,orderedOwner idx sec⟩,
+    sec.size,sec.flags,sec.kind == 8,name,
     if LinkArrays.isArray sec.kind then 8 else number b (off+48) 8,labels,sec.stride⟩,extra)
 
 def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) :
@@ -550,7 +562,7 @@ storage for each winning tentative definition. The reserved section
 index keeps these IDs distinct from input sections and absolute bases. -/
 def commonPart (opt : LinkOptions) (c : Common) : Part :=
   let label : Symbol := ⟨c.name,shnCommon,17,0,0,c.size⟩
-  ⟨⟨opt.command,c.defn.sectionId,[],false,false,[]⟩,c.size,3,true,
+  ⟨⟨opt.command,c.defn.sectionId,[],false,false,[],none⟩,c.size,3,true,
     ".bss".toList.map Char.toNat,c.alignment,[label],0⟩
 
 structure Job where
@@ -684,7 +696,7 @@ def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
     | none => mode != .certificate && weak && weakOnly i k
   need (ids.contains d.sectionId && !active.isEmpty && s.roots.all placed &&
     active.all (fun p =>
-      p.block.markers.all (fun m => targetPlaced m.key m.weak) &&
+      p.block.linkOrder.all ids.contains && p.block.markers.all (fun m => targetPlaced m.key m.weak) &&
       -- Runtime links compact a mixed frame section after code GC.
       ((mode == .runtime && p.block.unwind) ||
         p.block.sites.all (fun a => a.key.all (fun k => targetPlaced k a.weakUndef)))))

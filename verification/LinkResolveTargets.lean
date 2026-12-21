@@ -26,6 +26,8 @@ inductive Path (s : Source) (os : List Object) : Nat → Prop
   | sibling {b : Block} {g : Group} {y} : Path s os b.id → Survives s os b →
       g ∈ b.object.sectionGroups → b.id ∈ g.sections → y ∈ g.sections → Path s os y
 
+  | ordered {b x} : Path s os x → Survives s os b → b.linkOrder = some x → Path s os b.id
+
 def Active (s : Source) (os : List Object) (a : Site) : Prop :=
   ∃ b, Survives s os b ∧ (s.gc = false ∨ Path s os b.id) ∧ a ∈ b.sites
 
@@ -72,8 +74,11 @@ theorem path_iff (t : s.input.extraction os) (x : Nat) :
         · obtain ⟨b,hb,m,row,d,win,rfl,rfl⟩ := marker_edge.mp nop
           exact .marker ih ((survives_iff t b).mp hb) row
             ((lookup_ordered (i := s.input) t m.key d).mp win)
-        · obtain ⟨b,m,g,hg,member,rfl,sibling⟩ := group_edge.mp group
-          exact .sibling ih ((survives_iff t b).mp m) hg member sibling
+        · rcases List.mem_append.mp group with sibling | link
+          · obtain ⟨b,m,g,hg,member,rfl,siblingMember⟩ := group_edge.mp sibling
+            exact .sibling ih ((survives_iff t b).mp m) hg member siblingMember
+          obtain ⟨b,m,owner,rfl⟩ := ordered_edge.mp link
+          exact .ordered ih ((survives_iff t b).mp m) owner
   · intro h
     induction h with
     | root m => exact .root m
@@ -85,8 +90,11 @@ theorem path_iff (t : s.input.extraction os) (x : Nat) :
         ⟨b,(survives_iff t b).mpr hb,m,row,d,
           (lookup_ordered (i := s.input) t m.key d).mpr win,rfl,rfl⟩)))
     | @sibling b g y _ hb hg member sibling ih =>
-      exact .step ih (List.mem_append_right _ (List.mem_append_right _ (group_edge.mpr
-        ⟨b,(survives_iff t b).mpr hb,g,hg,member,rfl,sibling⟩)))
+      exact .step ih (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _
+        (group_edge.mpr ⟨b,(survives_iff t b).mpr hb,g,hg,member,rfl,sibling⟩))))
+    | @ordered b x _ hb link ih =>
+      exact .step ih (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
+        (ordered_edge.mpr ⟨b,(survives_iff t b).mpr hb,link,rfl⟩))))
 
 theorem active_iff (t : s.input.extraction os) (site : Site) :
     site ∈ sites s (oracle s.input) ↔ Active s os site := by

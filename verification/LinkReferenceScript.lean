@@ -1,4 +1,5 @@
 import DynScriptPlan
+import DynScriptClaims
 import LinkReferenceRegions
 import LinkReferenceBuckets
 import LinkReferenceScriptForward
@@ -118,8 +119,27 @@ def walkFrom (ctx : Globals) (e : Script.Env) (ps : Pool) :
         else none
       else none
 
-def walk (ctx : Globals) (e : Script.Env) (ps : List Part) (cs : List Script.Command) : Option (Plan ps) :=
-  walkFrom ctx e (.fresh ps) cs
+/-- Compute the order of the associated sections from the actual script
+selectors before placing any records. Sorting changes neither the order
+of ordinary contributions nor the first selector matching an input. -/
+def orderedInputs (ps : List Part) (cs : List Script.Command) :=
+  if ps.any isOrderedPart then
+    let ids := (Script.distribution (Script.selectors cs) (ps.map input)).map fun x =>
+      x.file * 65536 + x.index
+    let records := (ps.filter isOrderedPart).mergeSort fun a b => ownerKey ids a ≤ ownerKey ids b
+    (ps.filter fun p => !isOrderedPart p) ++ records
+  else ps
+
+theorem ordered_perm (ps : List Part) (cs : List Script.Command) : (orderedInputs ps cs).Perm ps := by
+  unfold orderedInputs
+  split
+  · exact (List.Perm.append_left _ (List.mergeSort_perm _ _)).trans
+      (List.perm_append_comm.trans (List.filter_append_perm isOrderedPart ps))
+  exact .refl _
+
+def walk (ctx : Globals) (e : Script.Env) (ps : List Part) (cs : List Script.Command) : Option (Plan ps) := do
+  let p ← walkFrom ctx e (.fresh (orderedInputs ps cs)) cs
+  return ⟨p.groups,p.perm.trans (ordered_perm ps cs),p.symbols,p.sections⟩
 
 def execute (ctx : Globals) (e : Script.Env) (ps : List Part) (cs : List Script.Command) :=
   Forward.resolve (fun f => walk ctx f ps cs) (fun f => walk {ctx with surveying := true} f ps cs) e cs
@@ -165,6 +185,17 @@ def placedCommands (j : Job) (cs : List Script.Command) : List Script.Command :=
   let some moved := Script.Insert.order xs original j.options.inserts | return []
   return Script.expand false moved xs
 
+/-- Script actions determine the final contribution order. Require
+every ordered table to follow its owners in that order. -/
+def validOrder (gs : List Group) : Bool :=
+  if !gs.any (fun g => isOrderedPart g.first) then true else
+    let ids := (gs.flatMap Group.parts).map (·.block.id)
+    gs.all fun g =>
+      let keys := g.parts.map (ownerKey ids)
+      !isOrderedPart g.first || (keys.zip keys.tail).all (fun pair => pair.1 ≤ pair.2)
+
+def validMetadata (gs : List Group) := ScriptArrays.valid gs && validOrder gs
+
 def plan (src : String) (j : Job) (extra : Nat := 0) : Option (Plan j.parts) := do
   let ps := j.parts
   -- Only runtime reservations can replace the original frame inputs.
@@ -173,7 +204,7 @@ def plan (src : String) (j : Job) (extra : Nat := 0) : Option (Plan j.parts) := 
   guard (validInputs j cs)
   let cmds := placedCommands j cs
   let p ← solve (globals j cs) src ps cmds (extra + j.propertyCount)
-  guard (ScriptArrays.valid p.groups)
+  guard (validMetadata p.groups)
   return p
 
 def frameIndex (p : Part) := p.block.unwind && p.name == LinkReserved.ascii ".eh_frame_hdr"
@@ -192,7 +223,7 @@ def replay (src : String) (j : Job) (size : Nat) : Option (Plan j.parts) := do
   guard (validInputs j cs)
   let ctx := globals j cs
   let p ← execute ctx (initial ctx src size) j.parts (placedCommands j cs)
-  guard (ScriptArrays.valid p.groups)
+  guard (validMetadata p.groups)
   return p
 
 end ScriptLayout

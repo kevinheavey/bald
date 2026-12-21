@@ -4,6 +4,7 @@ import LinkReferenceScriptOriginProofs
 import LinkReferenceScriptSource
 import LinkReferenceEmptyProofs
 import LinkReferenceArrayImage
+import LinkReferenceOrderProofs
 import LinkReferenceUnwindProofs
 import LinkReferenceFrameAuditProofs
 import LinkReferenceTlsProofs
@@ -118,6 +119,7 @@ run_cmd do
       ``LinkObjects.input_order, ``LinkObjects.priority_plan,
       ``EmptyArrays.supplied, ``EmptyArrays.equal, ``EmptyArrays.hidden, ``EmptyArrays.published, ``EmptyArrays.audited,
       ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.typed, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
+      ``LinkOrder.source, ``LinkOrder.owner, ``LinkOrder.ordered, ``LinkOrder.header,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
       ``Packing.runs_bound, ``Packing.program_bound,
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
@@ -241,7 +243,7 @@ run_cmd do
       ``positioned, ``mapped, ``loaded, ``zero_loaded, ``link_loaded, ``size_bytes, ``same_size_bytes,
       ``prepared, ``LinkObjects.classify_exact, ``LinkObjects.exact_rows, ``LinkObjects.Rows.record,
       ``LinkObjects.Rows.ordered, ``LinkObjects.Records.count, ``link_payload, ``audit_payload,
-      ``retains_marker, ``marker_iff, ``marker_kept, ``LinkPlan.kept_sibling, ``LinkPlan.path_iff,
+      ``retains_marker, ``marker_iff, ``marker_kept, ``LinkPlan.kept_sibling, ``LinkPlan.kept_ordered, ``LinkPlan.path_iff,
       ``Operand.writer, ``selected_member, ``relocation,
       ``Sequence.Processes.preserves, ``Sequence.correct, ``Sequence.complete,
       ``ScriptSource.block_exact, ``ScriptSource.startup_first, ``ScriptSource.target_agreement,

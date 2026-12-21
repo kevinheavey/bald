@@ -36,7 +36,7 @@ def makePart (opt : LinkOptions) (i : Input) (keys : List Nat) (pad retain : Boo
   let header : List Site := if extra then [⟨id,0,.abs64,none,0,false⟩] else []
   let entries := keys.indexed.map fun (n,k) =>
     slot id (n+extra.toNat) k (lookup i k).isNone
-  let block : Block := ⟨opt.command,id,header ++ entries,retain,false,[]⟩
+  let block : Block := ⟨opt.command,id,header ++ entries,retain,false,[],none⟩
   let labels := if anchored i then [⟨anchorName,0,1,0,0,0⟩] else []
   ⟨block,(keys.length+extra.toNat)*8,2,false,LinkReserved.ascii ".got",8,labels,8⟩
 

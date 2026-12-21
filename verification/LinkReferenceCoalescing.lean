@@ -6,6 +6,12 @@ Scripted links also combine all compatible neighbors. -/
 namespace LinkReference.Packing
 open LinkObjects
 
+theorem join_order {p q : Part} (same : joins p q) : isOrderedPart p = isOrderedPart q := by
+  simp only [joins,alike,Bool.and_eq_true,beq_iff_eq] at same
+  have mask (k : Nat) (hk : outputMask &&& k = k) : p.flags &&& k = q.flags &&& k := by
+    simpa only [Nat.and_assoc,hk] using congrArg (· &&& k) same.1.1.1.1
+  simp only [isOrderedPart,mask 0x80 (by decide)]
+
 private theorem symmetric {p q : Part} (h : joins p q) : joins q p := by
   simp only [joins,alike,Bool.and_eq_true,beq_iff_eq] at *
   obtain ⟨⟨⟨⟨flags,kind⟩,name⟩,left⟩,right⟩ := h
@@ -58,11 +64,11 @@ decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 /-- All packable occurrences with matching name, permissions and storage
 class occur in one section, in stable priority order. -/
 theorem coalesced {p : Part} {ps : List Part} (m : p ∈ ps) (ok : packable p) :
-    ((ordinary ps).filter fun g => joins p g.first).map Group.parts = [(prioritize ps).filter (joins p)] := by
-  have member : p ∈ (prioritize ps).filter (joins p) :=
-    List.mem_filter.mpr ⟨(List.mergeSort_perm _ _).mem_iff.mpr m,by simp [joins,alike,ok]⟩
-  have h := gathered_class p (prioritize ps)
-  have nonempty : ((prioritize ps).filter (joins p)).isEmpty = false := by
+    ((ordinary ps).filter fun g => joins p g.first).map Group.parts = [(arrangedInputs ps).filter (joins p)] := by
+  have member : p ∈ (arrangedInputs ps).filter (joins p) :=
+    List.mem_filter.mpr ⟨(arranged_perm ps).mem_iff.mpr m,by simp [joins,alike,ok]⟩
+  have h := gathered_class p (arrangedInputs ps)
+  have nonempty : ((arrangedInputs ps).filter (joins p)).isEmpty = false := by
     apply List.isEmpty_eq_false_iff.mpr
     intro he
     rw [he] at member
@@ -183,7 +189,7 @@ theorem ascending {ps : List Part} (small : ∀ p ∈ ps, p.alignment ≤ page) 
   have total : ∀ a b : Group, (decide (rank a ≤ rank b) || decide (rank b ≤ rank a)) :=
     by simp; omega
   simpa [ordinary] using List.pairwise_mergeSort (le := fun a b => decide (rank a ≤ rank b))
-    trans total (gather (prioritize ps))
+    trans total (gather (arrangedInputs ps))
 
 private theorem count {rs : List Run} (lo : Nat) (bound : lo ≤ 7)
     (order : rs.Pairwise (fun r t => r.first.perm < t.first.perm))

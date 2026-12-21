@@ -34,6 +34,8 @@ structure Block where
   /-- Symbol-bearing NONE records can keep definitions alive without
   owning a field in the output. -/
   markers : List Ref
+  /-- A SHF_LINK_ORDER record follows the section named by sh_link. -/
+  linkOrder : Option Nat
   deriving DecidableEq
 
 structure Source where
@@ -131,8 +133,21 @@ def markerEdges (s : Source) (r : Resolve) : List (Nat × Nat) :=
   (selected s).flatMap fun b =>
     b.markers.filterMap fun m => (r m.key).map fun d => (b.id,d.sectionId)
 
+def orderedEdges (s : Source) : List (Nat × Nat) :=
+  (selected s).filterMap fun b => b.linkOrder.map (·,b.id)
+
 def edges (s : Source) (r : Resolve) :=
-  referenceEdges s r ++ (markerEdges s r ++ groupEdges s)
+  referenceEdges s r ++ (markerEdges s r ++ (groupEdges s ++ orderedEdges s))
+
+theorem ordered_edge {s : Source} {x y : Nat} :
+    (x,y) ∈ orderedEdges s ↔ ∃ b ∈ selected s, b.linkOrder = some x ∧ b.id = y := by
+  simp only [orderedEdges,List.mem_filterMap,Option.map_eq_some_iff,Prod.mk.injEq]
+  constructor
+  · rintro ⟨b,mem,_,link,rfl,row⟩
+    exact ⟨b,mem,link,row⟩
+  · rintro ⟨b,mem,link,row⟩
+    exact ⟨b,mem,x,link,rfl,row⟩
+
 
 theorem marker_edge {s : Source} {r : Resolve} {x y : Nat} :
     (x,y) ∈ markerEdges s r ↔
@@ -184,8 +199,16 @@ theorem kept_sibling {s : Source} {r : Resolve} {b c : Block} {g : Group}
     (member : b.id ∈ g.sections) (sibling : c.id ∈ g.sections) : c ∈ kept s r := by
   simp [kept,reachable,live_exact] at keptB ⊢
   refine ⟨chosen,keptB.2.imp_right fun path => .step path ?_⟩
-  exact List.mem_append_right _ (List.mem_append_right _
-    (group_edge.mpr ⟨b,keptB.1,g,group,member,rfl,sibling⟩))
+  exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _
+    (group_edge.mpr ⟨b,keptB.1,g,group,member,rfl,sibling⟩)))
+
+theorem kept_ordered {s : Source} {r : Resolve} {b c : Block}
+    (keptB : b ∈ kept s r) (chosen : c ∈ selected s) (link : c.linkOrder = some b.id) :
+    c ∈ kept s r := by
+  simp [kept,reachable,live_exact] at keptB ⊢
+  refine ⟨chosen,keptB.2.imp_right fun path => .step path ?_⟩
+  exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
+    (ordered_edge.mpr ⟨c,chosen,link,rfl⟩)))
 
 theorem kept_marker {s : Source} {r : Resolve} {b c : Block} {m : Ref} {d : Defn}
     (keptB : b ∈ kept s r) (chosen : c ∈ selected s)

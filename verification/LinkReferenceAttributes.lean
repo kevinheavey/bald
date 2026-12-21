@@ -11,6 +11,7 @@ variable {r : Request} {j : Job} {p : Part} {idx : Nat} {b : ByteArray} {f : Fil
 
 structure Attributes (p : Part) (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) : Prop where
   retain : p.block.retain = retainedFlag s
+  order : p.block.linkOrder = orderedOwner idx s
   flags : flagsOk .reference b f s
   stride : p.stride = s.stride
   unwind : p.block.unwind = isUnwind p.name
@@ -32,7 +33,7 @@ theorem attributes {inputs} (src : Origin inputs p idx b f s) : Attributes p idx
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
   obtain ⟨first,last⟩ := (Bool.and_eq_true _ _).mp (checked types)
-  refine ⟨rfl,((Bool.and_eq_true _ _).mp first).2,rfl,rfl,?_,markers⟩
+  refine ⟨rfl,rfl,((Bool.and_eq_true _ _).mp first).2,rfl,rfl,?_,markers⟩
   intro frame
   change isUnwind name = true at frame
   simpa only [frame,Bool.not_true,Bool.false_or] using last

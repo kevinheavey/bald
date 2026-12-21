@@ -57,7 +57,7 @@ def contribution (runtime : Language) (files : List ByteArray) (i : Nat) (b : By
   need (e.slots.all fun slot => f.symbols.all fun s => s.binding == 0 ||
     s.sect != slot.id || s.name == slot.reference) "unexpected exception pointer alias"
   let ps := u.parts.map fun p =>
-    {p with block := ⟨md.object,i*65536+p.block.id,[],false,false,[]⟩, flags := p.flags &&& 0x407}
+    {p with block := ⟨md.object,i*65536+p.block.id,[],false,false,[],none⟩, flags := p.flags &&& 0x407}
   let file : Batch.ObjectFile := ⟨b,f,ps,e.plain.map (codeIn i),[]⟩
   return ⟨file,e.slots.map (Slot.inFile i),e.records.map (Record.inFile i),classes,groups⟩
 

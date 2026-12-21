@@ -30,7 +30,8 @@ private theorem retains_use (ok : prepare r = .ok j) {p : Part} (mem : p ∈ j.p
   subst j
   dsimp only at parts mem win ⊢
   have test := (Bool.and_eq_true _ _).mp (checked checkedTargets)
-  obtain ⟨markers,fields⟩ := (Bool.and_eq_true _ _).mp (List.all_eq_true.mp test.2 p mem)
+  obtain ⟨before,fields⟩ := (Bool.and_eq_true _ _).mp (List.all_eq_true.mp test.2 p mem)
+  have markers := ((Bool.and_eq_true ..).mp before).2
   rcases used with ⟨a,slot,named⟩ | ⟨m,slot,named⟩
   case' inl =>
     have hit := List.all_eq_true.mp fields a slot

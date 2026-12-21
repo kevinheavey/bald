@@ -580,12 +580,43 @@ establish absence, equal addresses and hidden symbol rows. The
 programs with and without callbacks in a thin archive and reject
 exchanged pointers, incorrect endpoints and malformed headers.
 
+## Link-order metadata
+
+With `-fpatchable-function-entry=4,2`, GCC and Clang can place an
+address in `__patchable_function_entries` for each function. The
+`SHF_LINK_ORDER` flag and `sh_link` associate each record with an input
+section in the same object. The static x86-64 reader accepts allocated,
+non-executable PROGBITS records. The owner must be a nonempty,
+allocated PROGBITS or NOBITS section. Chained associations, TLS owners
+and mergeable records are unsupported.
+
+Keeping a function keeps its selected records through section GC.
+A record without an incoming pointer can disappear with its function.
+If a live record would lose its owner the link fails. Packed records
+follow the order of their owners, even if the record headers occur in
+reverse. A script can reorder the owners. The planner checks the
+resulting order of each table after applying its selectors.
+
+[The proofs](../verification/LinkReferenceOrderProofs.lean) recover
+the input association, find a surviving owner, establish the sort
+order and read both output headers back. The reference writes the
+output index of the first sorted record's owner to `sh_link`. GNU ld
+can keep the association of the first input record instead. The
+[full audit](../verification/LinkOrderAudit.lean) checks the linked
+section's mapping, orders records by observed owner addresses and
+checks the table extent. As with other anonymous data, a stripped audit
+requires enough incoming references to recover every address.
+[Tests](../verification/link_reference_link_order.py) cover both
+compilers, archive extraction, scripts, GC and corrupt associations.
+
 ## Packed layout
 
 The default [section planner](../verification/LinkReferencePacking.lean)
-collects equal input names with the same low three flag bits and storage
-type. Each group preserves input order except for the numeric priorities
-of [function pointer arrays](#constructor-and-destructor-arrays).
+collects equal input names with matching permissions, storage type,
+link-order and large-section flags. Each group preserves input order
+except for the numeric priorities of
+[function pointer arrays](#constructor-and-destructor-arrays) and the
+owner order of [link-order metadata](#link-order-metadata).
 Other dotted names stay distinct. Frame records keep individual headers
 for the audit. Alignments above a page also start a separate section
 to avoid materializing large gaps.
@@ -1055,7 +1086,7 @@ distances and symbol bindings. A gap in initialized output, including
 alignment, is limited to 1 MiB. NOBITS gaps can be larger and require no file bytes.
 The [execution proof](../verification/LinkReferenceScriptProofs.lean)
 projects the entire sequence onto the standalone interpreter's input
-distribution. It replays the commands in order and uses
+distribution after ordering any associated metadata. It replays the commands in order and uses
 [scheduled](../verification/LinkReferenceSpacingProofs.lean) to recover
 the same piece addresses and final counter by executing each body
 directly. [script_placement](../verification/LinkReferencePackedProofs.lean)
@@ -2562,7 +2593,7 @@ default, internal, hidden and protected global and weak symbols, GNU unique
 object definitions, absolute definitions,
 global `STT_OBJECT` and `STT_COMMON` tentative definitions,
 [ordinary and COMDAT groups](#elf-section-groups), GNU section retention,
-[excluded sections](#excluded-sections),
+[excluded sections](#excluded-sections), [link-order metadata](#link-order-metadata),
 [GNU x86 properties](#gnu-x86-properties),
 optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,

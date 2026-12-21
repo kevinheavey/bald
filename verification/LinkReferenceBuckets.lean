@@ -148,7 +148,7 @@ def sections (ps : List Part) := (drain ps (index ps) (initial ps)).val
 theorem equivalent (ps : List Part) : sections ps = gather ps := by
   rw [sections,(drain ps (index ps) (initial ps)).property,all_live]
 
-def sorted (ps : List Part) := (sections (prioritize ps)).mergeSort (fun a b => rank a ≤ rank b)
+def sorted (ps : List Part) := (sections (arrangedInputs ps)).mergeSort (fun a b => rank a ≤ rank b)
 
 /-- Keep the simple filter specification for proofs. Compile calls to
 the ordinary planner with the extensionally equal indexed version. -/

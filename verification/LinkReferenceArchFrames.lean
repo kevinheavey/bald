@@ -167,7 +167,7 @@ def render (machine id : Nat) (obj : Object) (stop : Nat)
   -- Only selected code contributes records. This single, already
   -- compacted output has ordinary references to that code. Retain it
   -- during relayout so scripts can place it as a read-only input.
-  let block : Block := ⟨obj,id,header ++ body ++ [word id stop 0],true,false,[]⟩
+  let block : Block := ⟨obj,id,header ++ body ++ [word id stop 0],true,false,[],none⟩
   ⟨block,stop+4,2,false,LinkReserved.ascii ".eh_frame",8,[],0⟩
 
 def part (machine id : Nat) (obj : Object) (records : List Record) : Part :=

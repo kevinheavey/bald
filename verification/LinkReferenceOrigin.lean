@@ -239,6 +239,8 @@ structure Plan (reg arc : List ByteArray) (opt : LinkOptions) (gc : Bool) (j : J
   placed : ∀ id ∈ j.source.roots, id = 0 ∨
     id ∈ (kept j.source (lookup j.source.input)).map Block.id ∨
     ∃ c ∈ j.absolute, c.defn.sectionId = id
+  owner : ∀ p ∈ j.parts, ∀ id, p.block.linkOrder = some id →
+    id ∈ (kept j.source (lookup j.source.input)).map Block.id
 
 theorem parsed_plan {reg arc gc opt j} (ok : parseWith reg arc gc opt .reference = .ok j) :
     Plan reg arc opt gc j := by
@@ -251,15 +253,18 @@ theorem parsed_plan {reg arc gc opt j} (ok : parseWith reg arc gc opt .reference
   obtain ⟨_,_,h⟩ := bind_read extra
   simp only [pure,Except.pure,Except.ok.injEq] at h
   subst j
-  refine ⟨⟨parts,read⟩,rfl,(valid_exact i).mp (checked valid),entry,rfl,?_,?_⟩
+  have tests := (Bool.and_eq_true ..).mp (checked placed)
+  refine ⟨⟨parts,read⟩,rfl,(valid_exact i).mp (checked valid),entry,rfl,?_,?_,?_⟩
   · intro ps decoded
     rw [read] at decoded
     cases decoded
     exact ⟨rfl,rfl⟩
-  have tests := checked placed
-  simp only [Bool.and_eq_true] at tests
-  intro id mem
-  simpa only [Bool.or_eq_true,beq_iff_eq,List.contains_iff_mem,List.any_eq_true,or_assoc]
-    using List.all_eq_true.mp tests.1.2 id mem
+  · intro id mem
+    simpa only [Bool.or_eq_true,beq_iff_eq,List.contains_iff_mem,List.any_eq_true,or_assoc]
+      using List.all_eq_true.mp ((Bool.and_eq_true ..).mp tests.1).2 id mem
+  intro p mem id assoc
+  have pass := ((Bool.and_eq_true ..).mp ((Bool.and_eq_true ..).mp
+    (List.all_eq_true.mp tests.2 p mem)).1).1
+  simpa only [assoc,Option.all_some,List.contains_iff_mem] using pass
 
 end LinkObjects

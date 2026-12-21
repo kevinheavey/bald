@@ -184,9 +184,13 @@ private theorem plannedFrom {ctx : Globals} {ps : Pool} {cmds : List Script.Comm
 theorem planned {ctx : Globals} {ps : List Part} {cmds : List Script.Command}
     {e : Script.Env} {out : Plan ps} (ok : walk ctx e ps cmds = some out) :
     (out.groups.flatMap Group.parts).map input =
-      Script.distribution (Script.selectors cmds) (ps.map input) ∧
-    (∀ g ∈ out.groups, g.requested.isSome) ∧ Execution ctx e ps cmds out.groups out.symbols :=
-  plannedFrom (ps := .fresh ps) ok
+      Script.distribution (Script.selectors cmds) ((orderedInputs ps cmds).map input) ∧
+    (∀ g ∈ out.groups, g.requested.isSome) ∧
+    Execution ctx e (orderedInputs ps cmds) cmds out.groups out.symbols := by
+  simp only [walk,Script.bind_ok] at ok
+  obtain ⟨p,read,eq⟩ := ok
+  cases eq
+  exact plannedFrom (ps := .fresh (orderedInputs ps cmds)) read
 
 /-- For a successful scripted link every row has a requested address
 and the projection onto the dynamic script model is exactly its ordered
@@ -194,14 +198,15 @@ selector distribution, including inserted orphans. -/
 theorem scripted {r : Request} {j : Job} {src : String}
     (ok : prepare r = .ok j) (source : j.options.script = some src) :
     ∃ commands, Script.script src = some commands ∧
-      (let xs := j.parts.map input
+      (let cmds := placedCommands j commands
+       let xs := (orderedInputs j.parts cmds).map input
        ((design j).groups.flatMap Group.parts).map input =
-         Script.distribution (Script.selectors (placedCommands j commands)) xs) ∧
+         Script.distribution (Script.selectors cmds) xs) ∧
       (∀ g ∈ (design j).groups, g.requested.isSome) ∧
       (let ctx := globals j commands
        let cmds := placedCommands j commands
        let start := initial ctx src (headerSize ((runs (design j).groups).length + j.propertyCount))
-       Execution ctx (checkedEnv ctx start j.parts cmds (design j)) j.parts cmds
+       Execution ctx (checkedEnv ctx start j.parts cmds (design j)) (orderedInputs j.parts cmds) cmds
          (design j).groups (design j).symbols) := by
   obtain ⟨p,pass⟩ := Option.isSome_iff_exists.mp (supported ok).2.1.2.2.1
   have same : design j = p := by simp [design,pass]

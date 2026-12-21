@@ -67,9 +67,24 @@ private theorem total (a b : Part) : byPriority a b || byPriority b a := by
   simp [byPriority]
   omega
 
+private theorem plain_filter {p : Part} (plain : isOrderedPart p = false) (ps : List Part) :
+    (arrangedInputs ps).filter (joins p) = (prioritize ps).filter (joins p) := by
+  have unlinked (q : Part) (same : joins p q) : isOrderedPart q = false :=
+    (join_order same).symm.trans plain
+  have none : (linkedParts ps).filter (joins p) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro q mem same
+    have flag := (List.mem_filter.mp ((linked_perm ps).mem_iff.mp mem)).2
+    rw [unlinked q same] at flag
+    contradiction
+  rw [arrangedInputs,List.filter_append,none,List.append_nil,plainParts,List.filter_filter]
+  apply List.filter_congr
+  intro q _
+  cases eq : joins p q <;> simp [*]
+
 /-- One class, in nondecreasing numeric order. Even when two different
 names have equal priority the inputs appear in their original order. -/
-theorem ordered {ps : List Part} (mem : p ∈ ps) (fits : packable p) :
+theorem ordered {ps : List Part} (mem : p ∈ ps) (fits : packable p) (plain : isOrderedPart p = false) :
     ∃ g ∈ ordinary ps, joins p g.first ∧
       g.parts = (prioritize ps).filter (joins p) ∧
       g.parts.Pairwise (fun a b => LinkArrays.order a.name ≤ LinkArrays.order b.name) ∧
@@ -77,7 +92,7 @@ theorem ordered {ps : List Part} (mem : p ∈ ps) (fits : packable p) :
         LinkArrays.order a.name = LinkArrays.order b.name → [a,b].Sublist g.parts := by
   have hit : (prioritize ps).filter (joins p) ∈
       ((ordinary ps).filter fun g => joins p g.first).map Group.parts := by
-    rw [coalesced mem fits]
+    rw [coalesced mem fits,plain_filter plain]
     exact List.mem_cons_self
   obtain ⟨g,gm,same⟩ := List.mem_map.mp hit
   obtain ⟨inside,first⟩ := List.mem_filter.mp gm
@@ -136,7 +151,8 @@ theorem typed {g : Packing.Group} {k : LinkArrays.Family} (ok : prepare r = .ok 
     simp only [ScriptLayout.plan,Relr.Dynamic.Script.bind_ok] at pass
     obtain ⟨_,_,_,_,_,_,_,_,_,arrays,eq⟩ := pass
     cases eq
-    obtain ⟨valid,_⟩ := (Bool.and_eq_true ..).mp (Relr.Dynamic.Script.guard_ok arrays)
+    obtain ⟨typed,_⟩ := (Bool.and_eq_true ..).mp (Relr.Dynamic.Script.guard_ok arrays)
+    obtain ⟨valid,_⟩ := (Bool.and_eq_true ..).mp typed
     have uniform := List.all_eq_true.mp valid g mem
     unfold ScriptArrays.uniform at uniform
     obtain ⟨members,shape⟩ := (Bool.and_eq_true ..).mp uniform
@@ -150,7 +166,7 @@ theorem header {out : ByteArray} {slot : Slot}
     (ok : prepare r = .ok j) (image : Executable j out)
     (m : slot ∈ slots j) (src : Origin inputs slot.part idx b f s) (array : LinkArrays.isArray s.kind) :
     let i := slot.index + 1
-    let h := OutputTables.allocatedHeader slot.output.row
+    let h := OutputTables.allocatedHeader (Packing.linkedRow (outputs j) 0 slot.output)
     readHeader out (outputTables j).decoded i = .ok (h.name,h.sectionAt i,h.addr,h.alignment) ∧
       h.name = LinkArrays.canonical slot.part.name ∧ h.kind = s.kind ∧
       h.stride = 8 ∧ h.flags = 3 ∧ 8 ≤ h.alignment := by
@@ -166,7 +182,7 @@ theorem header {out : ByteArray} {slot : Slot}
   · change slot.output.placed.group.name = LinkArrays.canonical slot.part.name
     simpa [LinkArrays.canonical,LinkArrays.rename,family] using name
   · simpa [init,same,LinkArrays.code,kind] using code
-  · simp only [h,OutputTables.allocatedHeader,same]
+  · simp only [h,OutputTables.allocatedHeader,linkedRow,same]
     rfl
   simp [align] at bound
   exact bound
