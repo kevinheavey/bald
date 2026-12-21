@@ -168,6 +168,7 @@ run_cmd do
       ``Thin.raw_map, ``Thin.providers, ``Thin.external_file, ``Thin.occurrence,
       ``archive_slot, ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Declarations.ordinary_rows,
+      ``LinkObjects.input_facts, ``LinkObjects.loaded_units,
       ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``request_iff, ``visibility_byte,

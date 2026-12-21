@@ -4,32 +4,19 @@ import LinkReferenceInput
 namespace LinkObjects
 open LinkResolve Relr.Elf Relr.Elf.Objects
 
-private theorem unit_constants {idx b u} (read : unitFile idx b .reference = .ok u) :
-    ∃ f, readInfoAs 8 1 b = .ok f ∧ u.absolute = constants idx f := by
-  obtain ⟨⟨unit,sizes⟩,read,rest⟩ := bind_read read
-  obtain ⟨_,_,eq⟩ := bind_read rest
-  change Except.ok (ε := String) unit = _ at eq
-  cases eq
-  obtain ⟨f,parsed,rest⟩ := bind_read read
-  obtain ⟨_,_,rest⟩ := bind_read rest
-  obtain ⟨_,_,h⟩ := bind_read rest
-  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at h
-  obtain ⟨rfl,rfl⟩ := h
-  exact ⟨f,parsed,rfl⟩
-
 def ConstantRow (inputs : List ByteArray) (a : Absolute) : Prop :=
   ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (i : Nat), inputs[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧
     f.symbols[i]? = some a.symbol ∧ a.symbol.sect = shnAbs ∧ a.symbol.kind ≠ 4 ∧
     a.defn = fromSymbol idx i a.symbol
 
-private theorem constant_rows {inputs : List ByteArray} {units : List UnitFile}
-    (mapped : (inputs.indexed.mapM fun (j,b) => unitFile j b .reference) = .ok units)
+private theorem constant_rows {live} {inputs : List ByteArray} {units : List UnitFile}
+    (mapped : (inputs.indexed.mapM (inputUnit live .reference)) = .ok units)
     (a : Absolute) : a ∈ units.flatMap UnitFile.absolute ↔ ConstantRow inputs a := by
   constructor
   · intro mem
     obtain ⟨u,um,m⟩ := List.mem_flatMap.mp mem
     obtain ⟨⟨idx,b⟩,orig,parsed⟩ := (read_map mapped _).mp um
-    obtain ⟨f,file,eq⟩ := unit_constants parsed
+    obtain ⟨f,_,file,_,_,eq,_⟩ := input_facts parsed
     rw [eq] at m
     obtain ⟨⟨i,sym⟩,atRow,test⟩ := List.mem_filterMap.mp m
     dsimp only at test
@@ -41,7 +28,7 @@ private theorem constant_rows {inputs : List ByteArray} {units : List UnitFile}
     · simpa using h
   · rintro ⟨idx,b,f,i,slot,file,row,abs,kind,eq⟩
     obtain ⟨u,um,parsed⟩ := read_all mapped (idx,b) (List.mk_mem_indexed_iff_getElem?.mpr slot)
-    obtain ⟨f',file',recovered⟩ := unit_constants parsed
+    obtain ⟨f',_,file',_,_,recovered,_⟩ := input_facts parsed
     rw [file] at file'
     cases file'
     refine List.mem_flatMap.mpr ⟨u,um,?_⟩
@@ -54,7 +41,8 @@ theorem parse_constants {reg arc gc opt j}
     (ok : parseWith reg arc gc opt .reference = .ok j) (a : Absolute) :
     a ∈ j.absolute ↔ ConstantRow (reg ++ arc) a ∧ lookup j.source.input a.defn.key = some a.defn := by
   obtain ⟨parts,read⟩ := (parsed_plan ok).inputs
-  obtain ⟨units,mapped,more⟩ := bind_read read
+  obtain ⟨units,loaded,more⟩ := bind_read read
+  obtain ⟨_,mapped,_⟩ := loaded_units loaded
   obtain ⟨_,_,assembled⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
   rw [← assembled.2.2,← assembled.1,List.mem_filter,constant_rows mapped,decide_eq_true_eq]

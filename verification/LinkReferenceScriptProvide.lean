@@ -64,7 +64,7 @@ def configure (symbol : NameReader) (opt : LinkOptions) (cs : List Script.Comman
 
 def ordinary (stages : List Sequence.Stage) (gc : Bool) (mode : ReadMode) : Inspect := fun opt => do
   let r ← Sequence.lower opt gc [] stages mode
-  let members ← r.members
+  let members ← archiveGroup r.regular.length r.archives mode
   let (i,_,_) ← decodeWith r.regular members opt mode
   return ⟨i,r.regular ++ members⟩
 

@@ -116,7 +116,7 @@ inductive Archive where
   | thin (b : ByteArray) (fs : Thin.Files)
 
 def Archive.lazyMembers (a : Archive) (base : Nat) (mode : ReadMode := .reference)
-    (decode : Ar.Reader := @unitFile) : ResultOf (List ByteArray) :=
+    (decode : Ar.Reader := indexUnit) : ResultOf (List ByteArray) :=
   match a with
   | .regular b => archiveMembers b base mode decode
   | .thin b fs => Thin.members b fs base false mode decode

@@ -17,6 +17,7 @@ from link_reference_slots import (
     eager_symbols, packed_symbols, single_globals,
 )
 from link_reference_static import check_static
+from link_reference_lazy import check_lazy
 from link_reference_excluded import check_excluded
 from link_reference_groups import check_groups
 from link_reference_properties import check_properties
@@ -1819,6 +1820,7 @@ def main():
                 os.environ["BALD_CACHE"] = "0"
             check(ref, producers)
             check_static(ref, producers)
+            check_lazy(ref, producers)
             check_excluded(ref, producers)
             check_groups(ref, producers)
             check_properties(ref, producers)

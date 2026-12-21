@@ -141,6 +141,26 @@ The stripped audit still needs a reachable address.
 [Tests](../verification/link_reference_anonymous.py) cover stripped
 objects, GNU archives and thin archives.
 
+## Lazy archive payloads
+
+The x86-64 static linker reads the ELF headers and symbol declarations
+of every member of an ordinary or thin archive. It checks the entire GNU
+index, including entries for members that no input requests. It then
+decodes sections and relocations for regular objects and extracted
+members. A whole archive selects every member.
+
+This lets a freestanding program use a division helper from `libgcc.a`
+even if another member has relocations outside the static profile.
+Requesting that other member still triggers the relocation error.
+[Tests](../verification/link_reference_lazy.py) check both outcomes,
+group rescans and damage to an unused index entry.
+
+[Loading](../verification/LinkReferenceLoading.lean) proves that
+selection sees the same objects before and after decoding. Every selected
+file slot uses the full reader. An unselected slot contributes no parts.
+[Origin](../verification/LinkReferenceOrigin.lean) follows each selected
+slot back to its input bytes.
+
 ## Thin archives
 
 Build a thin archive with `ar rcsT lib.a obj/helper.o`. The command line
@@ -1427,7 +1447,8 @@ exception data.
   [Origin](../verification/LinkReferenceOrigin.lean) relates each retained
   part to an input section or a synthesized COMMON allocation. In the
   other direction, every nonempty allocated payload section outside
-  `SHF_EXCLUDE` enters the plan before archive, COMDAT and GC selection. The linker handles
+  `SHF_EXCLUDE` in a [selected file](#lazy-archive-payloads) enters the
+  plan before COMDAT, script discards and GC. The linker handles
   [GNU property notes](#gnu-x86-properties) separately. [Rows](../verification/LinkReferenceRows.lean) relates
   symbolic fields in order to 24-byte RELA records in that input file.
   It recovers offsets, symbol slots, types and signed addends.

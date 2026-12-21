@@ -15,12 +15,13 @@ variable {r : Request} {j : Job} {p : Part} {idx : Nat} {b : ByteArray}
 
 theorem selected (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
     (slot : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok f)
+    (selectedFile : some idx ∈ (select j.source.input).map Object.fileSlot)
     (sec : s ∈ f.sections.toList) (nonempty : 0 < s.size) (alloc : s.flags &&& 2 ≠ 0)
     (included : excluded s = false) (array : LinkArrays.isArray s.kind) :
     ∃ p, Origin (r.regular ++ ms) p idx b f s ∧ p.block ∈ j.source.blocks ∧
       (p ∈ j.parts ↔ p.block.object ∈ select j.source.input ∧ p.block.id ∉ discarded j.source.input ∧
         p.block.id ∉ j.source.excluded) :=
-  retained_root ok archive slot read sec nonempty alloc included ((Bool.or_eq_true _ _).mpr (.inr array))
+  retained_root ok archive slot read selectedFile sec nonempty alloc included ((Bool.or_eq_true _ _).mpr (.inr array))
 
 theorem source (src : Origin inputs p idx b f s)
     (evidence : LinkArrays.isArray s.kind ∨ (LinkArrays.family p.name).isSome) :

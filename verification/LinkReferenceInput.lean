@@ -92,7 +92,7 @@ instance (j : Job) : Decidable (Supported j) := by
 directory uses offsets relative to its own file. Object numbers continue
 across archive boundaries, including members with no exports. -/
 def archiveGroup (base : Nat) : List Archive → optParam ReadMode .reference →
-    optParam Ar.Reader (@unitFile) → ResultOf (List ByteArray)
+    optParam Ar.Reader indexUnit → ResultOf (List ByteArray)
   | [], _, _ => pure []
   | b :: rest, mode, decode => do
     let files ← b.lazyMembers base mode decode

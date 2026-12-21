@@ -446,6 +446,13 @@ def unitFile (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) : Res
   need sizes.isEmpty "unsupported x86-64 relocation"
   return u
 
+/-- Archive indices describe declarations. Keep the physical file slot
+and absolute symbols, but decode payloads only on extraction. -/
+def indexUnit (idx : Nat) (b : ByteArray) (mode : ReadMode) : ResultOf UnitFile := do
+  let f ← readInfoAs 8 1 b
+  let md ← metadata idx b mode f
+  return ⟨md.object,[],constants idx f⟩
+
 /-- Command-line names have the same domain as named ELF symbols. -/
 structure SymbolName where
   bytes : List Nat
@@ -578,10 +585,27 @@ def Job.absoluteIds (j : Job) :=
 def Job.absoluteBases (j : Job) : Layout :=
   j.absoluteIds.map (fun id => ⟨id,0,0⟩)
 
+def unitInput (regular : Nat) (opt : LinkOptions) (mode : ReadMode) (units : List UnitFile) : Input :=
+  let objs := units.map UnitFile.object
+  ⟨opt.extra mode ++ objs.take regular, objs.drop regular,opt.archiveMode⟩
+
+def inputUnit (live : Nat → Bool) (mode : ReadMode) (row : Nat × ByteArray) :=
+  if live row.1 then unitFile row.1 row.2 mode else indexUnit row.1 row.2 mode
+
+/-- The first pass selects physical files from declarations alone. The
+second keeps every slot in place, including unextracted members. Only
+selected files need relocation, unwind and section-content decoding. -/
+def loadUnits (reg arc : List ByteArray) (opt : LinkOptions) (mode : ReadMode) : ResultOf (List UnitFile) := do
+  let files := (reg ++ arc).indexed
+  if arc.isEmpty || mode == .certificate then
+    return ← files.mapM (inputUnit (fun _ => true) mode)
+  let rows ← files.mapM fun (i,b) => indexUnit i b mode
+  let slots := (select (unitInput reg.length opt mode rows)).filterMap Object.fileSlot
+  files.mapM (inputUnit slots.contains mode)
+
 def assemble (regular : Nat) (opt : LinkOptions) (mode : ReadMode) (units : List UnitFile) :
     ResultOf (Input × List Part × List Absolute) := do
-  let objs := units.map UnitFile.object
-  let i : Input := ⟨opt.extra mode ++ objs.take regular, objs.drop regular,opt.archiveMode⟩
+  let i := unitInput regular opt mode units
   -- The history profile requires an indexed provider from each member.
   -- File slots identify unindexed members in the reference profile.
   need (mode != .certificate || i.archive.all fun o => !o.defs.isEmpty) "empty archive index member"
@@ -592,7 +616,7 @@ def assemble (regular : Nat) (opt : LinkOptions) (mode : ReadMode) (units : List
 
 def decodeWith (reg arc : List ByteArray) (opt : LinkOptions) (mode : ReadMode) :
     ResultOf (Input × List Part × List Absolute) := do
-  let units ← (reg ++ arc).indexed.mapM fun (j,b) => unitFile j b mode
+  let units ← loadUnits reg arc opt mode
   assemble reg.length opt mode units
 
 def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode := .certificate) :=

@@ -1,16 +1,10 @@
-import LinkObjects
+import LinkReferenceLoading
 
 /-! Recover the input file, section, and row table of a live contribution.
 The equality of retained blocks is an equality of lists, including order. -/
 namespace LinkObjects
 open LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 set_option maxRecDepth 4096
-
-theorem bind_read {α β : Type} {x : ResultOf α} {f : α → ResultOf β} {y : β}
-    (ok : (x >>= f) = .ok y) : ∃ a, x = .ok a ∧ f a = .ok y := by
-  cases x with
-  | error => contradiction
-  | ok a => exact ⟨a,rfl,ok⟩
 
 theorem checked {b : Bool} {reason : String} {u : Unit} (ok : need b reason = .ok u) :
     b = true := by
@@ -163,17 +157,18 @@ theorem unit_parts {idx b u} (ok : unitFile idx b .reference = .ok u) :
     subst extra
     exact ⟨p,List.mem_map.mpr ⟨(p,[]),by simpa using xm,rfl⟩,read⟩
 
-/-- Every nonempty allocated payload outside SHF_EXCLUDE is represented
-before pruning, even in unselected archive members. SHT_NOTE records are
+/-- Every nonempty allocated payload outside SHF_EXCLUDE from a
+selected file is represented before COMDAT selection and section GC. SHT_NOTE records are
 accounted for in Declarations.properties instead. Retention depends only
 on selection, group membership, script exclusions and the live-section graph. -/
 def Accounted (inputs : List ByteArray) (j : Job) :=
   ∀ (idx : Nat) (b : ByteArray), inputs[idx]? = some b →
     ∃ f, readInfoAs 8 1 b = .ok f ∧
+      (some idx ∈ (select j.source.input).map Object.fileSlot →
       ∀ s ∈ f.sections.toList, 0 < s.size → s.flags &&& 2 ≠ 0 → excluded s = false →
         (s.kind ≠ 7 ∨ s.flags ≠ 2) →
         ∃ p, Origin inputs p idx b f s ∧ p.block ∈ j.source.blocks ∧
-          (p ∈ j.parts ↔ p.block ∈ kept j.source (oracle j.source.input))
+          (p ∈ j.parts ↔ p.block ∈ kept j.source (oracle j.source.input)))
 
 theorem parse_origin {reg arc gc opt j}
     (ok : parseWith reg arc gc opt .reference = .ok j) :
@@ -181,7 +176,8 @@ theorem parse_origin {reg arc gc opt j}
     Accounted (reg ++ arc) j ∧
     ∀ p ∈ j.parts, Allocated j p ∨ ∃ idx b f s, Origin (reg ++ arc) p idx b f s := by
   obtain ⟨⟨i,parts,absolute⟩,read,rest⟩ := bind_read ok
-  obtain ⟨units,mapped,more⟩ := bind_read read
+  obtain ⟨units,loaded,more⟩ := bind_read read
+  obtain ⟨live,mapped,active⟩ := loaded_units loaded
   obtain ⟨_,_,assembled⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
   have eq := assembled.2.1
@@ -196,10 +192,14 @@ theorem parse_origin {reg arc gc opt j}
   subst j
   refine ⟨by simp [kept,selected,← lookup_oracle,List.filter_map],?_,?_⟩
   · intro idx b member
+    rw [assembled.1] at active
     obtain ⟨u,um,parsed⟩ := read_all mapped (idx,b) (List.mk_mem_indexed_iff_getElem?.mpr member)
-    obtain ⟨f,md,file,metadataOk,_,_,complete⟩ := unit_parts parsed
+    obtain ⟨f,_,file,_,_,_,full,_⟩ := input_facts parsed
     refine ⟨f,file,?_⟩
-    intro s m len allocated included payload
+    intro chosen s m len allocated included payload
+    obtain ⟨_,md,same,metadataOk,_,_,complete⟩ := unit_parts (full (active idx chosen))
+    rw [file] at same
+    cases same
     obtain ⟨p,mem,raw⟩ := complete s m len allocated included payload
     have all : p ∈ units.flatMap UnitFile.parts := List.mem_flatMap.mpr ⟨u,um,mem⟩
     have inPlan := List.mem_append_left ((allocations (unmasked i)).map (commonPart opt)) all
@@ -214,7 +214,12 @@ theorem parse_origin {reg arc gc opt j}
     right
     obtain ⟨u,um,present⟩ := List.mem_flatMap.mp orig
     obtain ⟨⟨idx,b⟩,orig,parsed⟩ := (read_map mapped _).mp um
-    obtain ⟨f,md,file,metadataOk,_,sound,_⟩ := unit_parts parsed
+    obtain ⟨_,_,_,_,_,_,full,empty⟩ := input_facts parsed
+    have take : live idx = true := by
+      cases h : live idx with
+      | false => rw [empty h] at present; contradiction
+      | true => rfl
+    obtain ⟨f,md,file,metadataOk,_,sound,_⟩ := unit_parts (full take)
     obtain ⟨s,sm,raw⟩ := sound p present
     exact ⟨idx,b,f,s,List.mk_mem_indexed_iff_getElem?.mp orig,file,sm,part_origin metadataOk raw⟩
 

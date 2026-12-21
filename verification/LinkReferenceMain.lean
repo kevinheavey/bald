@@ -187,7 +187,7 @@ private def needsRuntimeObject (script : Bool) (b : ByteArray) : Bool :=
 /-- Choose the input profile before the first lazy search. Even an
 earlier archive may supply a definition with no TLS in the caller. -/
 private def runtimeArchive (script : Bool) (b : Archive) : Bool :=
-  match Whole.members b 0 .runtime with
+  match Whole.members b 0 .runtime indexUnit with
   | .error _ => false
   | .ok ms => ms.any (needsRuntimeObject script)
 
