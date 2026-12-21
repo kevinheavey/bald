@@ -5,6 +5,14 @@ use bald_icf_types::{FdeRef, fde_identity_end, h};
 use bald_icf_unwind::{Cand, FdeIndex};
 use bald_input_types::{FileRef, ObjectFile, SectionId};
 
+// A rejected candidate can only equal itself. Sharing one seed would
+// put all rejects on a single collision chain and compare every pair.
+// Spread their indices across shards, keeping the IDs available to
+// other candidates' relocations. Real candidates still compare exactly.
+fn initial_seed(index: usize, candidate: Option<&Cand>) -> u64 {
+    candidate.map_or_else(|| h(0, index as u64), |c| c.seed)
+}
+
 pub fn refine_classes(
     par: &bald_par::Par,
     files: &[FileRef],
@@ -16,7 +24,7 @@ pub fn refine_classes(
     // First compare actual bytes, relocation metadata and stable targets.
     // Candidate references start in one coarse class and are split below.
     let coarse = vec![0; candidates.len()];
-    let hash = |i: usize| candidates[i].as_ref().map_or(0, |c| c.seed);
+    let hash = |i: usize| initial_seed(i, candidates[i].as_ref());
     let equal = |a: usize, b: usize| {
         a == b
             || match (&candidates[a], &candidates[b]) {
@@ -263,6 +271,15 @@ fn candidates_equal(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rejected_candidates_do_not_share_a_collision_chain() {
+        let mut seeds: Vec<_> = (0..65_536).map(|id| super::initial_seed(id, None)).collect();
+        seeds.sort_unstable();
+        assert!(seeds.windows(2).all(|pair| pair[0] != pair[1]));
+        // The high byte selects the partition shard.
+        assert_ne!(seeds[0] >> 56, seeds[seeds.len() - 1] >> 56);
+    }
+
     #[test]
     fn stable_target_hash_collisions_do_not_mean_equal_targets() {
         use super::targets_equal;

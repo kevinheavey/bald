@@ -42,6 +42,10 @@ bald-output-patch.workspace = true
 bald-output-populate.workspace = true
 memmap2.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["fs"] }
+rayon.workspace = true
+
 [dev-dependencies]
 bald-test-support-par.workspace = true
 
