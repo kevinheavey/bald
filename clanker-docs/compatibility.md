@@ -1072,6 +1072,11 @@ prefix and takes three bytes when replaced by a NOP.
   beside `/PROFILE`, `/ORDER`, or an explicit REF or ICF. Unlike lld, and as
   link.exe does, the REF that is the default without `/DEBUG` does not turn
   it off.
+- Incremental layout gives a contribution of 16 MiB or more a quarter more
+  room in place, not the slot ladder, and no share of the tail reserve. An
+  edit that outgrows that room links in full. Before this rule, the slot plus
+  the reserve made a 100 MiB array 400 MiB of image. A 1 GiB array also
+  failed `/DEBUG` links as too large for a PE.
 
 - **Imports.** Without `/OPT:REF` lld-link also makes jump thunks for
   `dllimport`-only imports; bald deliberately does not (nothing can reach

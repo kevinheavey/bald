@@ -18485,6 +18485,7 @@ version = "3.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-types",
+ "bald-incremental-slots",
  "bald-par",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
