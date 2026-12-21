@@ -1,6 +1,5 @@
-import LinkReferenceDynamicTlsConsumer
+import LinkReferenceDynamicTlsCallProofs
 import LinkReferenceOrigin
-import LinkReferenceDynamicGotProofs
 
 namespace LinkReference.Dynamic.TlsUse
 open Relr.Elf Relr.Elf.Objects Relr.Dynamic.PltX86
@@ -123,7 +122,7 @@ theorem isolated (c : Certificate x b) {a d : Record}
   obtain ⟨prior,_,last⟩ := List.pairwise_append.mp valid
   rcases List.mem_append.mp hd with h | h
   · exact ((List.pairwise_append.mp prior).2.2 d h a ha).symm
-  · exact last a (List.mem_append_right _ ha) d h
+  · exact last a (List.mem_append_right _ ha) d (List.mem_append_right _ h)
 
 /-- Repacking the code leaves the opcode, descriptor call marker
 and GD call prefix adjacent to the patched displacement. -/
@@ -168,19 +167,10 @@ theorem resolver (c : Certificate x b) (hu : u ∈ x.sites) (gd : u.slot.model =
     ∃ rs, records c.obj = .ok rs ∧
       Record.mk (slot (bases m) k) 7 i 0 true ∈ rs := by
   obtain ⟨_,_,_,_,_,_,_,_,_,resolve,_⟩ := c.published
-  let i := indexOf x.job.imports resolverName
-  let r := u.call i
   obtain ⟨member,symbol,ver⟩ := resolve u hu gd
   simp only [direct,Bool.false_eq_true,↓reduceIte] at member
-  obtain ⟨fit,call⟩ := c.calls.2.2 r member
-  have named : i ∈ x.job.jumps := List.mem_eraseDups.mpr (List.mem_map_of_mem member)
-  have lt := List.idxOf_lt_length_iff.mpr named
-  have pair := List.mk_mem_indexed_iff_getElem?.mpr
-    (List.getElem?_eq_some_iff.mpr ⟨lt,List.getElem_idxOf lt⟩)
-  refine ⟨?_,symbol,ver,requests x,c.relocated,List.mem_append_right _ (List.mem_map_of_mem pair)⟩
-  simp only [dest,nextPC,Use.call,r,i] at call fit
-  rw [call]
-  exact displacement fit bias
+  obtain ⟨call,row⟩ := pltTarget c member bias
+  exact ⟨call,symbol,ver,requests x,c.relocated,row⟩
 
 /-- With -fno-plt, the resolver call is RIP-relative to a shared
 GLOB_DAT word. Its ordinary GOT slot precedes the TLS tuples and
@@ -201,22 +191,8 @@ theorem indirectResolver (c : Certificate x b) (hu : u ∈ x.sites) (gd : u.slot
   obtain ⟨_,_,_,_,_,_,_,_,_,resolve,_⟩ := c.published
   obtain ⟨member,symbol,ver⟩ := resolve u hu gd
   simp only [got,↓reduceIte] at member
-  obtain ⟨op,fit,call⟩ := c.ordinary.2.1 (u.access i) member
-  have idx := Fixups.slot member
-  have pos := List.mk_mem_indexed_iff_getElem?.mpr idx
-  have lt := (List.getElem?_eq_some_iff.mp idx).1
-  have rela : Rela.mk ".got" (8*x.job.fixups.slots.idxOf i) 6 i 0 ∈
-      x.job.fixups.relas m x.job.output.packRelative :=
-    List.mem_append_left _ (List.mem_map_of_mem pos)
-  have rowAt := List.mem_map_of_mem (f := row m) rela
-  refine ⟨op,?_,?_,symbol,ver,requests x,c.relocated,?_⟩
-  · rw [show number b p 4 = _ from call]
-    exact displacement fit bias
-  · change x.job.fixups.slots.idxOf i < x.job.fixups.slots.length at lt
-    change addr m ".got"+8*x.job.fixups.slots.idxOf i+8 ≤ _
-    unfold first
-    omega
-  · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ rowAt))
+  obtain ⟨op,call,bound,row⟩ := gotTarget c member bias
+  exact ⟨op,call,bound,symbol,ver,requests x,c.relocated,row⟩
 
 open Relr.Dynamic.Tls (Block Binding dtpoff dtpmod tpoff gd ie desc runDesc)
 

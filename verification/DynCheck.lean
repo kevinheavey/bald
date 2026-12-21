@@ -165,7 +165,7 @@ import LinkReferenceDynamicLibcScope
 import LinkReferenceDynamicLibcAbiProofs
 import LinkReferenceDynamicHandleProofs
 import LinkReferenceDynamicDtv
-import LinkReferenceDynamicTlsLocalProofs
+import LinkReferenceDynamicTlsLocalRuntime
 
 open Relr
 
@@ -262,6 +262,10 @@ run_cmd do
     ``LinkReference.Dynamic.FrameIndex.lookup,
     ``LinkReference.Dynamic.TlsLocal.input_exact, ``LinkReference.Dynamic.TlsLocal.linked,
     ``LinkReference.Dynamic.TlsLocal.resolver, ``LinkReference.Dynamic.TlsLocal.moduleId,
+    ``LinkReference.Dynamic.TlsUse.pltTarget, ``LinkReference.Dynamic.TlsUse.gotTarget,
+    ``LinkReference.Dynamic.TlsLocal.directCall, ``LinkReference.Dynamic.TlsLocal.indirectCall,
+    ``LinkReference.Dynamic.TlsLocal.moduleRow, ``LinkReference.Dynamic.TlsLocal.tupleLoaded,
+    ``LinkReference.Dynamic.TlsLocal.delivered,
     ``LinkReference.Dynamic.TlsLocal.address, ``LinkReference.Dynamic.TlsLocal.initialized,
     ``LinkReference.Dynamic.TlsUse.input_exact, ``LinkReference.Dynamic.TlsUse.sharing,
     ``LinkReference.Dynamic.TlsUse.split_exact, ``LinkReference.Dynamic.TlsUse.isolated,

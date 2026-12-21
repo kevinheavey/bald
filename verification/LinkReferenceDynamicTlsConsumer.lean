@@ -1,4 +1,4 @@
-import LinkReferenceDynamicTlsBatch
+import LinkReferenceDynamicTlsLocal
 
 /-! Reopen the consumer's physical symbol and relocation tables. Check
 ordinary fields, TLS instruction bytes and resolver call targets
@@ -36,14 +36,6 @@ def Publishes (x : Image) (o : Relr.Dynamic.Mixed.Image) :=
 
 instance (x : Image) (o : Relr.Dynamic.Mixed.Image) : Decidable (Publishes x o) := by
   unfold Publishes Resolvers Bindings
-  infer_instance
-
-def Safe (x : TlsUse.Image) (o : Relr.Dynamic.Mixed.Image) (n p w : Nat) :=
-  Relr.Mapping.mapRange o.dir.ss n p w = some p ∧
-    ∀ r ∈ TlsUse.requests x, r.offset+TlsUse.width r ≤ p ∨ p+w ≤ r.offset
-
-instance (x o n p w) : Decidable (Safe x o n p w) := by
-  unfold Safe
   infer_instance
 
 def Accesses (x : Image) (b : ByteArray) :=
@@ -85,6 +77,7 @@ structure Certificate (x : Image) (b : ByteArray) where
   relocated : records obj = .ok (requests x)
   accesses : Accesses x b
   ordinary : Ordinary x b
+  privateTls : TlsLocal.Installed x b obj
   calls : Calls x.job x.layout.spots b
   frames : Frames.check x.job.ranges b true
 
@@ -101,16 +94,18 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
           if same : actual = requests x then
             if sites : Accesses x b then
               if ordinary : Ordinary x b then
-                if plt : Calls x.job x.layout.spots b then
-                  if frames : Frames.check x.job.ranges b true then
-                    return ⟨o,h,pub,ok,prot.down,by rw [rs,same],sites,ordinary,plt,frames⟩
-                  throw "invalid TLS consumer unwind table"
-                throw "invalid TLS resolver PLT"
+                if ld : TlsLocal.Installed x b o then
+                  if plt : Calls x.job x.layout.spots b then
+                    if frames : Frames.check x.job.ranges b true then
+                      return ⟨o,h,pub,ok,prot.down,by rw [rs,same],sites,ordinary,ld,plt,frames⟩
+                    throw "invalid TLS consumer unwind table"
+                  throw "invalid TLS resolver PLT"
+                throw "invalid local TLS instruction or initializer"
               throw "invalid ordinary consumer fields"
             throw "invalid TLS instruction field"
           throw "wrong dynamic TLS relocations"
       throw "changed TLS consumer fields"
-    throw "wrong TLS consumer publication"
+    throw (if x.localSites.isEmpty then "wrong TLS consumer publication" else "invalid local TLS publication")
 
 def link (x : Image) : Except String ByteArray := do
   let some b := x.layout.build | throw "invalid TLS consumer layout"

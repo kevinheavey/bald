@@ -291,7 +291,8 @@ def runtimeDeclaration (idx : Nat) (f : FileInfo) (row : Nat × Symbol) : Result
     need (!tls || (sym.binding == 0 && sym.kind == 3 && sym.name.isEmpty))
       "non-TLS symbol in TLS section"
     return ← readDeclaration idx .reference f row
-  need (sym.other == 0 && sym.binding ≤ 2 && (sym.binding == 0 || !sym.name.isEmpty))
+  need ((sym.other == 0 || (sym.other == 2 && sym.binding == 1)) &&
+    sym.binding ≤ 2 && (sym.binding == 0 || !sym.name.isEmpty))
     "unsupported TLS binding or visibility"
   if sym.sect == 0 then
     need (sym.binding != 0 && sym.value == 0) "invalid undefined TLS declaration"
