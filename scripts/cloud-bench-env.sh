@@ -1,4 +1,13 @@
-# Source this file before working in /workspace/bald.
+# Use the pinned benchmark SDK even when called from a validation shell.
+# Remove only the LLVM 18 entries added by cloud-validation-env.sh.
+bald_sdk=/workspace/tooling/validation/usr/lib/llvm-18
+case ":$PATH:" in
+    *":$bald_sdk/bin:"*) PATH="${PATH%%"$bald_sdk/bin:"*}${PATH#*"$bald_sdk/bin:"}" ;;
+esac
+case ":${LD_LIBRARY_PATH:-}:" in
+    *":$bald_sdk/lib:"*) LD_LIBRARY_PATH="${LD_LIBRARY_PATH%%"$bald_sdk/lib:"*}${LD_LIBRARY_PATH#*"$bald_sdk/lib:"}" ;;
+esac
+unset bald_sdk
 export BALD_REFERENCE=/workspace/reference
 export RUSTUP_HOME=/workspace/tooling/rustup
 export CARGO_HOME=/workspace/tooling/cargo

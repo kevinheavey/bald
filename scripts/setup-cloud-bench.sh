@@ -1,14 +1,29 @@
 #!/usr/bin/env bash
-# Refresh the compact benchmark snapshot, including full functional validation.
+# Refresh validation tools by default. Benchmark preparation is opt-in.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+usage() {
+    echo "Usage: $0 [--validate|--extended|--bench|--diagnostic]" >&2
+    exit 2
+}
+if (( $# > 1 )); then usage; fi
+if (( $# == 0 )); then
+    # A separate shell keeps errexit active. A failed download, compiler error
+    # or busy Cargo lock must not prevent creation of a recovery environment.
+    if ! timeout -k 5s 100s bash scripts/cloud-validation.sh; then
+        echo "WARNING: incomplete validation setup. Retry with $0 --validate for a strict check." >&2
+    fi
+    exit 0
+fi
+case "$1" in
+    --validate|--extended) exec bash scripts/cloud-validation.sh "$1" ;;
+    --bench|--diagnostic) ;;
+    *) usage ;;
+esac
+
 source scripts/cloud-bench-env.sh
 # A caller's rustup override would take precedence over rust-toolchain.toml.
 unset RUSTUP_TOOLCHAIN
-if (( $# > 1 )) || [[ $# == 1 && $1 != --diagnostic ]]; then
-    echo "Usage: $0 [--diagnostic]" >&2
-    exit 2
-fi
 bench=/workspace/bench-cloud
 mkdir -p "$bench"
 if [[ ${1:-} == --diagnostic && ! -r "$bench/run.py" ]]; then
@@ -51,9 +66,9 @@ prepare() (
     export RUSTFLAGS='-Clinker=clang -Clink-arg=--ld-path=/workspace/reference/wild/target/release/wild'
     export CARGO_TARGET_DIR="$capture_dir/target"
     export WILD_SAVE_BASE=$capture_dir/captures-release
-    cargo build --release --locked --bin rg
+    cargo +1.99.0 build --release --locked --bin rg
     export WILD_SAVE_BASE=$capture_dir/captures-debug
-    cargo build --locked --bin rg
+    cargo +1.99.0 build --locked --bin rg
     uv run --managed-python --no-project python - "$capture_dir" <<'PY'
 from pathlib import Path
 import sys
@@ -73,6 +88,11 @@ strace -qq -o /dev/null -- true
 time bash scripts/cloud-bench-tools.sh
 uv run --managed-python --no-project python - <<'PY'
 import os
+import sys
+from pathlib import Path
+sys.path.insert(0, "scripts")
+import bench_host
+bench_host.assert_output_space(Path("/workspace/bench-cloud"))
 if len(os.sched_getaffinity(0)) < 4:
     raise SystemExit("The compact benchmark requires at least four allowed CPUs")
 PY

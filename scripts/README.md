@@ -39,7 +39,8 @@ Each script's `--help` (or docstring) has its options.
 | Find copied code | `uv run --script scripts/check-duplicates.py` | First run `npm ci --prefix scripts --ignore-scripts --no-audit --no-fund`. Matches are review candidates: test oracles deliberately reimplement behaviour, and sharing code with production would weaken them. Compare `findings.json`, not the native reports (they hold timestamps and absolute paths). |
 | Find fixed and correlated parameters | `dejasu` | Run from the Bald workspace root. See [Fixed parameter audit](#fixed-parameter-audit). |
 | Prepare a Linux cloud agent | `scripts/setup.sh` | Steps run concurrently so the cloud environment cache (which needs setup to finish in about five minutes) applies. `BALD_SETUP_BENCH=1` also builds the reference linkers and benchmark workloads. |
-| Refresh the compact cloud benchmark snapshot | `bash /workspace/bald/scripts/setup-cloud-bench.sh` | Verify cached tools, build all three release linkers and validate 14 workloads at one and four threads. See [snapshot requirements](#compact-cloud-benchmark-snapshot). |
+| Start a prepared cloud environment | `bash /workspace/bald/scripts/setup-cloud-bench.sh` | Warm the validation tools. See [cloud validation](#cloud-validation) for extended coverage. |
+| Refresh the compact cloud benchmark snapshot | `bash scripts/setup-cloud-bench.sh --bench` | Build three release linkers and validate 14 workloads at one and four threads. See [snapshot requirements](#compact-cloud-benchmark-snapshot). |
 | Prepare a Windows host | `scripts/setup-windows.ps1` | See [Native Windows bootstrap](#native-windows-bootstrap). |
 | Compare native PE linkers | `scripts/bench-pe.ps1` | Candidate/baseline Bald, RAD, LLD and MSVC link. |
 | Build the release linker | `scripts/build-release.sh` | Plain release build; PGO is off (see [pgo/README.md](../pgo/README.md)). |
@@ -560,19 +561,65 @@ complete review of the public interface. Extend it by whole contract classes
 review the help/defaults inventory for asymmetries whose intended behavior
 cannot be inferred from another linker. All work artifacts stay out of Git.
 
-## Compact cloud benchmark snapshot
+## Cloud validation
 
-Use this single line as the cloud install script.
+Keep this single line in the install settings for the prepared Debian trixie
+snapshot. Use `scripts/setup.sh` for general Linux development on a fresh machine.
 
 ```sh
 bash /workspace/bald/scripts/setup-cloud-bench.sh
 ```
 
-This refresh assumes the prepared Linux snapshot with the checkout at
-`/workspace/bald`, retained packages in `/workspace/tooling/apt/archives`,
-reference sources and fixtures under `/workspace/reference`, and compact
-ripgrep captures under `/workspace/bench-cloud`. Use `scripts/setup.sh` for
-general Linux development on a fresh machine.
+Startup checks LLVM, the checkout's Rust toolchain, managed Python and the
+CI-pinned nextest. It warms the same versioned LTO helper that tests use and
+runs a small RELR regression. A failed check prints a warning and leaves the
+machine accessible. The 100-second timeout has a five-second termination
+grace period. **A successful startup alone does not certify validation.**
+
+From `/workspace/bald`, run `bash scripts/setup-cloud-bench.sh --validate`
+for the same steps with strict exit status and no startup timeout. Login
+and interactive Bash sessions load a snapshot copy of the settings from
+`/workspace/tooling/activate-bald.sh`. Source it manually in an existing
+shell after setup. The cloud settings omit debug line tables in the
+`ci-test` profile to save disk space.
+
+### Extended tools and workspace tests
+
+Run the following once when preparing a snapshot or updating dependencies.
+Keep the larger downloads and full test suite outside the install command.
+
+```sh
+bash scripts/setup-cloud-bench.sh --extended
+source /workspace/tooling/activate-bald.sh
+scripts/test-all.sh --workspace-tests
+```
+
+The extended step adds AArch64 Linux, x64 MSVC and both x86 MinGW Rust targets. It
+verifies Debian downloads against `scripts/cloud-validation.sha256`,
+extracts them into a versioned directory under `/workspace/tooling` and
+reuses that directory on later runs. Retain `validation-archives` there for
+offline repairs if a mirror retires a package. LLVM 18 builds the native
+helper and LLVM 22 supplies newer fixtures. The step also checks CMake,
+Ninja, gold, musl, i386, ARM, AArch64, RISC-V, PPC64LE and MinGW. Linux i386 tests that
+support `BALD_TEST_I386_RUNNER` use QEMU on this kernel. Wine runs Win64
+programs. PE32 coverage here is compile and link only. Some tests require
+the newer MinGW CRT from `scripts/build-mingw-crt.sh` or native i386 execution.
+The snapshot includes Callgrind. Valgrind Memcheck needs matching glibc
+debug symbols, which the base image lacks.
+
+The workspace command runs nextest, doctests, the skip census and Linux
+portability checks. For a focused check, append `-p PACKAGE`. Inspect the
+skip census for tests that passed after reporting a missing dependency.
+Use `uv run --managed-python --script scripts/test-skip-census.py --fail-on-skip`
+after a focused run that requires every dependency.
+
+## Compact cloud benchmark snapshot
+
+Run `bash scripts/setup-cloud-bench.sh --bench` on demand, including after
+source changes and before using cached measurements. This assumes retained
+packages in `/workspace/tooling/apt/archives`, reference sources and fixtures
+under `/workspace/reference`, and compact ripgrep captures in
+`/workspace/bench-cloud`. Capture regeneration uses Rust 1.99.0.
 
 The SHA-256 manifest in `scripts/cloud-bench.sha256` matches the signed
 Debian trixie package index dated 2026-09-12. Restore missing or damaged
@@ -584,14 +631,12 @@ them to temporary storage forces a new release build after restoration.
 The installer times tool checks, preparation and validation. It runs all
 84 functional checks and 42 provenance traces, then writes
 `/workspace/bench-cloud/readiness.json`. Run it on an idle machine with at
-least four allowed CPUs and working strace. For later shells, source
-`/workspace/bald/scripts/cloud-bench-env.sh`. It sets the tool paths and
-`BALD_REFERENCE` without building anything. Repeat the install command after
-checkout or source changes before using the benchmark assets. Cargo checks
-all three builds even if an old readiness report exists.
+least four allowed CPUs, working strace and at least 20 GiB and 10% free
+disk space. A full workspace test build can consume that reserve on the
+32 GiB cloud disk. Check free space before benchmarking. Cargo checks all
+three builds even if an old readiness report exists.
 
-Only when collecting the general cloud diagnostic, add `--diagnostic` to
-that command. It validates first, backs up any previous results.json and
+For a general cloud diagnostic, replace `--bench` with `--diagnostic`. It validates first, backs up any previous results.json and
 summary.csv, then runs the snapshot's run.py. Use the relevant experiment
 protocol under `scripts/results` for performance claims.
 
