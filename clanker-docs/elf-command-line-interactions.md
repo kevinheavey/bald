@@ -943,6 +943,18 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   use the shipped tables. The proof assumes the predicate gives a
   consistent answer for each input word and the selector supplies the
   chosen driver when called.
+* [COFF information replies](../verification/aeneas/CliAnswerPlan.lean)
+  use that scan with the selected driver. [Version recovery](../verification/aeneas/CliAnswerHelp.lean)
+  requires the COFF driver and a visible, case-insensitive `--version`.
+  A visible help alias takes precedence over a COFF version request in
+  either order. For COFF help, detailed help and version, only the
+  [last visible error limit](../verification/aeneas/CliAnswerLimit.lean)
+  is checked. An invalid value passes its original spelling and value to
+  the diagnostic formatter. A later valid value clears the error.
+  Ordinary replies keep the supplied driver and request. The proof starts
+  from the selected driver, decoded words and reply kind, and ends at the
+  request, rendering driver and optional error. Rendering and I/O remain
+  outside the proof.
 * [Switch priority](../verification/aeneas/CliGuardRefines.lean) checks
   late flavor selection, the removed personality option and retries of
   bare gold and mold options before validation. The alias bit is an input.

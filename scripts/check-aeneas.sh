@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=9bf834a0b699096d524c2bff869a24666147779a
+pin=518169bba758b1be6105d984dd905816b80cdfe3
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -873,7 +873,7 @@ cli() {
         CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
         CliGuard/{TypesExternal,Types,FunsExternal,Funs} CliConflict
         CliCluster/{Types,FunsExternal,Funs}
-        CliLimit/{Types,FunsExternal,Funs}
+        CliLimit/{Types,FunsExternal,Funs} CliAnswer/{TypesExternal,Types,FunsExternal,Funs}
         CliTail/{TypesExternal,Types,FunsExternal,Funs} CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
         CliDiagnostics CliSlotGrammar CliSwitchRefines
@@ -909,7 +909,8 @@ cli() {
         CliIndexCheck CliIndexArray CliIndexPath CliIndexNames CliIndexLongest
         CliElfTable CliMachoTable CliCoffTable CliMingwTable CliGnuTable
         CliShipped CliShippedRun
-        CliControlHeads CliControlCursor CliControlCut CliControlRun CliControlShipped CliAudit)
+        CliControlHeads CliControlCursor CliControlCut CliControlRun CliControlShipped
+        CliAnswerScan CliAnswerHelp CliAnswerLimit CliAnswerPlan CliAudit)
     frontend --include bald_driver_option_bounds \
         --start-from crate::scan::wasm_selected --start-from crate::scan::controls --include bald_args_spelling::program::Flavor \
         --include bald_args_spelling::wasm::separate_value \
@@ -959,7 +960,8 @@ cli() {
         -strict-joins -split-files -dest CliWorkers cli_workers.llbc
     cp "$src"/CliWorkers/{TypesExternal,FunsExternal}.lean CliWorkers/
     # The signed error-limit reader uses the same unsigned parser as thread counts.
-    frontend --no-code-duplication --start-from crate::setting --include bald_args_state \
+    frontend --no-code-duplication --start-from crate::setting --start-from crate::pending_for_reply \
+        --include bald_args_state \
         --include bald_args_spelling::numbers::coff_error_limit --include bald_args_spelling::numbers::llvm_signed \
         --opaque bald_args_spelling::numbers::llvm_unsigned --dest-file "$out/cli_limit.llbc" \
         -- --locked -p bald-args-coff-error-limit --lib --no-default-features
@@ -967,6 +969,26 @@ cli() {
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -filter-trait-methods -strict-joins -namespace CliLimit -split-files -dest CliLimit cli_limit.llbc
     cp "$src/CliLimit/FunsExternal.lean" CliLimit/
+    # Extract the early COFF decision with both of its control scans.
+    frontend --no-code-duplication --start-from crate::information::plan \
+        --start-from crate::information::coff_version_requested \
+        --opaque bald_args_state::CoffLimit --include bald_args_state::PrintRequest \
+        --include bald_driver_options::Driver --include bald_driver_options::scan::controls \
+        --include bald_driver_options::scan::control_driver --opaque bald_args_coff_error_limit::pending_for_reply \
+        --opaque bald_driver_options::scan::operand_count --opaque bald_args_pe_options::slash::is_help \
+        --include 'bald_driver_options::*::eq' --dest-file "$out/cli_answer.llbc" \
+        -- --locked -p bald-args-parser --lib --no-default-features
+    mkdir CliAnswer
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -filter-trait-methods -strict-joins -namespace CliAnswer -split-files -dest CliAnswer cli_answer.llbc
+    cp "$src"/CliAnswer/{TypesExternal,FunsExternal}.lean CliAnswer/
+    # Abstract only the path payload and reuse the scanner's operand counter.
+    # impl_def needs explicit binders for its own declaration.
+    local opt=bald_driver_options.scan.Options.Insts.CoreIterTraitsIteratorIteratorPairSharedArgStrSharedASliceSharedArgStr
+    grep -Fxq "  $opt" CliAnswer/Funs.lean
+    sed -i '/^namespace CliAnswer$/a variable {π : Type} [Paths π]' CliAnswer/{Types,Funs}.lean
+    sed -i '/^namespace CliAnswer$/a variable {σ : Type} [_root_.bald_driver_options.scan.Arity σ]' CliAnswer/Funs.lean
+    sed -i "/^  $opt$/a\\  {σ : Type} [_root_.bald_driver_options.scan.Arity σ]" CliAnswer/Funs.lean
     translate cli_trie driver-options-trie --start-from crate::transition \
         --start-from crate::exact --start-from crate::lookup --start-from crate::sorted::find
     # Keep the compiled table, alias passes and emulation choices in the
