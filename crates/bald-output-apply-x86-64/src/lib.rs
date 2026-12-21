@@ -32,7 +32,10 @@ fn preemptible_plt_target(
     let Some(dynamic) = dynamic else {
         return symbol;
     };
-    let Some(global) = sym_idx.checked_sub(first_global).and_then(|index| file_globals.get(index)).copied() else {
+    let Some(index) = sym_idx.checked_sub(first_global) else {
+        return symbol;
+    };
+    let Some(&global) = file_globals.get(index) else {
         return symbol;
     };
     dynamic

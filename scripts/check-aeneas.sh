@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=270696155592dcd4935f65f1065fef8e1c74322e
+pin=cc93e57c37abb7220c71e1c9993ee16174cc2146
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -362,7 +362,7 @@ target_lookup() {
 }
 
 # Also run in the focused reference job. The local imports below include
-# the freshly translated static writer and the full-link projection.
+# both translated x86-64 writers.
 target_check() (
     cd "$out/fresh"
     export LEAN_PATH="$PWD:$out:$out/reference:$libs"
@@ -393,41 +393,53 @@ reference_model() (
         python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs
 )
 
-# The TLS checks have another control program from this same crate.
-# Keep this extraction separate so neither proof can import the wrong one.
+# Extract the full dispatcher as ordinary functions, independently
+# of the TLS control-flow checks for the same crate.
 fresh_check() (
     mkdir "$out/fresh"
     cd "$out/fresh"
     export LEAN_PATH="$PWD:$out:$out/reference:$libs"
-    frontend --ullbc --include bald_output_apply_types::RelocationLayout \
-        --dest-file "$PWD/fresh_apply.ullbc" \
+    # Keep the ordinary static decisions inside the translation. The
+    # closures for dynamic places are unreachable when unapplied is absent.
+    frontend --start-from crate::apply --include core::mem --include bald_elf_abi::Rela \
+        --include bald_elf_abi::Shdr --include bald_elf_types --include bald_input_types \
+        --include bald_output_apply_routing::plt_address --include bald_output_apply_x86_64_errors::range_error \
+        --include bald_output_apply_types::RelocationLayout --include bald_output_apply_types::Job \
+        --include bald_output_apply_types::DynamicLayout --include bald_reloc_scan::GF_RELAXABLE \
+        --include bald_resolve_types::Resolution --include bald_resolve_types::Definition \
+        --include bald_resolve_types::Global --include 'bald_output_apply_types::_::applied_symbolic_word' \
+        --include 'bald_output_apply_types::_::symbolic_rela_word' \
+        --opaque 'bald_output_apply_types::_::applied_symbolic_word::_::call_once' \
+        --opaque crate::got::apply --opaque crate::tls::apply \
+        --dest-file "$PWD/apply_x86.llbc" \
         -- --locked -p bald-output-apply-x86-64 --lib --no-default-features
-    "$aeneas" -backend lean -lean-control -dest . \
-        -control-data applyBasic -control-function applyBasic=bald_output_apply_x86_64::basic::apply \
-        -control-data applyX86 -control-function applyX86=bald_output_apply_x86_64::apply \
-        -control-data size32 -control-function 'size32=*bald_output_apply_x86_64::basic::apply::{closure#3}*::call_once' \
-        -control-data size64 -control-function 'size64=*bald_output_apply_x86_64::basic::apply::{closure#4}*::call_once' \
-        -control-data getSize -control-function 'getSize=bald_output_apply_x86_64::basic::size' \
-        fresh_apply.ullbc
+    mkdir ApplyX86
+    OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+        -abort-on-error -split-files -impl-namespace -namespace Direct -no-name-hints \
+        -lean-external-class Direct.Calls -max-heartbeats 14000000 -max-recdepth 16384 \
+        -dest ApplyX86 apply_x86.llbc
+    cp "$src"/ApplyX86/{TypesExternal,FunsExternal}.lean ApplyX86/
+
     frontend --no-code-duplication --start-from crate::write32_at_off --start-from crate::write64_at_off \
         --start-from crate::pc32_value --start-from crate::check_i32 --start-from crate::check_word32 \
         --include bald_arithmetic::signed_word32 --include core::mem --start-from crate::field_fits \
         --include bald_elf_types --dest-file "$PWD/fresh_store.llbc" \
         -- --locked -p bald-output-apply-util --lib --no-default-features
     extract fresh_store
-    cp "$src"/LinkFresh*.lean .
-    local modules=(Control_bald_output_apply_x86_64 FreshStore LinkFreshControl LinkFreshStore
-        LinkFreshInstall LinkFreshRefines)
-    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}" LinkFreshMutations.lean; then
+    cp "$src"/LinkFresh*.lean "$src"/LinkDispatch*.lean .
+    local modules=(FreshStore LinkFreshStore LinkFreshInstall LinkFreshOperation
+        ApplyX86/{TypesExternal,Types,FunsExternal,Funs} LinkDispatchAux LinkDispatchRoute
+        LinkDispatchResult LinkDispatchAbsolute LinkDispatchSigned LinkDispatchRelative
+        LinkDispatchRefines LinkDispatchWrite LinkDispatchInput LinkDispatchProofs LinkFreshRefines)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the fresh writer refinement" >&2
         exit 1
     fi
     local m thm
     for m in "${modules[@]}"; do compile "$m.lean"; done | tee fresh.log
-    for thm in Control.paths bounds relative check narrow wide writer same_buffer link_agrees audit_agrees; do
+    for thm in bounds relative check narrow wide writer same_buffer link_agrees audit_agrees; do
         grep -Fxq "'LinkReference.Fresh.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" fresh.log
     done
-    "$lean" -DwarningAsError=true --run LinkFreshMutations.lean
 )
 
 reference_check() (

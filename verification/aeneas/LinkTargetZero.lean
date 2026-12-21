@@ -46,7 +46,7 @@ theorem zero_fresh (ok : prepare r = .ok j) (file : Implements j l out)
       u.operand = operand l part.size a → u.buffer.val.length + 8 ≤ Std.Usize.max →
       ∃ (i : Std.Usize) (bytes : List Nat) (dst : Buffer),
         i.val = a.offset ∧
-        Fresh.project u.kind u.buffer i u.base u.offset nullTarget u.addend = Result.ok (some dst) ∧
+        Dispatch.Applied u.kind u.buffer i u.base u.offset nullTarget u.addend dst ∧
         bytes.length = a.kind.form.width ∧
         memory out ((atId l a.owner).address + a.offset) bytes.length = bytes.map some ∧
         dst.val.map UScalar.val = (u.buffer.val.take a.offset).map UScalar.val ++ bytes ++
@@ -74,6 +74,6 @@ theorem zero_fresh (ok : prepare r = .ok j) (file : Implements j l out)
   rw [mir] at fresh
   obtain ⟨dst,action,_,frame⟩ := fresh
   rw [off] at frame
-  exact ⟨i,w.bytes,dst,idx.trans off,action,width,loaded,frame⟩
+  exact ⟨i,w.bytes,dst,idx.trans off,Dispatch.applied ordinary small action,width,loaded,frame⟩
 
 end LinkReference.Binding

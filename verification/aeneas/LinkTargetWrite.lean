@@ -2,7 +2,7 @@ import LinkTargetSource
 import LinkFreshRefines
 
 /-! Connect the translated resolver to the translated writer. Both the
-fresh projection and the replacement writer receive the resolver's own
+fresh dispatcher and the replacement writer receive the resolver's own
 result, including the weak flag and the two independent operands. -/
 open Aeneas Aeneas.Std Result
 open LinkPlan LinkResolve LinkLayout LinkObjects
@@ -30,7 +30,7 @@ theorem write_both {q : Query} {s : Sym} {l : Layout} {d : Option Defn}
     {w : Relr.Store.Write} (field : u.operand.encode ((d.map (targetFor l u.kind)).getD 0) = some w) :
     ∃ t out, q.run s = ok (.Ok t) ∧
       execute q s u = ok (.ok (.Ok none,out)) ∧
-      Fresh.project u.kind u.buffer i u.base u.offset (exportTarget t) u.addend = ok (some out) ∧
+      Dispatch.Applied u.kind u.buffer i u.base u.offset (exportTarget t) u.addend out ∧
       out.val.map UScalar.val = (u.buffer.val.take i.val).map UScalar.val ++ w.bytes ++
         (u.buffer.val.drop (i.val + w.bytes.length)).map UScalar.val := by
   obtain ⟨t,run,weak,plain,value⟩ := selected_value src u.kind

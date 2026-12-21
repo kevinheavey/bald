@@ -374,6 +374,8 @@ member. They return the same complete buffer. Its length is the input
 section size and every byte equals the byte read at the corresponding
 virtual address in the constructed or audited image. NOBITS and
 synthesized COMMON storage instead have the zero-fill guarantee.
+The same module proves `stripped_agrees` when the audit recovers all
+placements from the entry and relocation graph alone.
 
 1. [Decode](../verification/aeneas/LinkBatchRead.lean) reads the physical
    offsets in table order, using the generated RELA, symbol and string
@@ -393,10 +395,11 @@ synthesized COMMON storage instead have the zero-fill guarantee.
 This composition uses the reference's extraction, normalized COMMON
 allocations and layout. Lean supplies the iteration and the temporary
 symbol IDs. The catalog can contain at most 2^64 entries and each file
-length plus eight must fit in the host's `usize`. The fresh path uses
-the control projection described below. The repair path runs the
-translated store on the selected target, even in cases where the
-production replacement resolver would decline the operation.
+length plus eight must fit in the host's `usize`. The [fresh run](../verification/aeneas/LinkBatchStep.lean)
+passes each decoded RELA row to the translated x86-64 dispatcher. The
+repair run passes the selected target to the translated replacement
+writer, including cases where the production replacement resolver
+would decline the operation.
 
 ### Reading and resolving a replacement target
 
@@ -404,7 +407,7 @@ production replacement resolver would decline the operation.
 take another route to the same loaded bytes. The generated
 [Bindings::target](../crates/bald-elf-replace-resolve/src/lib.rs) computes
 the actual target passed into the translated replacement writer and
-the fresh projection. [write_both](../verification/aeneas/LinkTargetWrite.lean)
+the fresh dispatcher. [write_both](../verification/aeneas/LinkTargetWrite.lean)
 proves agreement on the entire returned section, including the unchanged
 bytes on either side of the field.
 
@@ -424,7 +427,7 @@ bytes on either side of the field.
 * [zero_fallback and zero_fresh](../verification/aeneas/LinkTargetZero.lean)
   handle relocations using slot zero. The generated replacement resolver
   reports a dropped section when the address array has no base for
-  section zero. No replacement store occurs. The full-link projection
+  section zero. No replacement store occurs. The fresh dispatcher
   with address and size zero writes the bytes observed through the loader.
 * [local_bytes](../verification/aeneas/LinkTargetLocal.lean) starts from
   the local relocation's symbol slot. It needs the corresponding
@@ -508,33 +511,40 @@ proves that the two paths return **the same entire slice** when started
 with the same section bytes. The `link_agrees` and `audit_agrees`
 theorems in that module also identify the bytes at the loaded address.
 
-* The [control proof](../verification/aeneas/LinkFreshControl.lean)
-  follows the typed operands and normal edges extracted from
-  [apply](../crates/bald-output-apply-x86-64/src/lib.rs) and
-  [basic::apply](../crates/bald-output-apply-x86-64/src/basic.rs).
-  It checks the relocation code, the arguments to each operation,
-  the store and the successful return flag. Lean's kernel evaluates
-  the paths for all eight codes with zero and nonzero symbol values.
-  For SIZE, this includes the file, section and symbol arguments to
-  `size_in_place` and both generated addition closures. The lookup is
-  assumed to return the winning definition's size or zero for a missing
-  weak declaration.
-* [LinkFreshStore](../verification/aeneas/LinkFreshStore.lean) proves
-  the functional translations of the width table, bounds check, signed
-  range checks, PC-relative calculation and 32- and 64-bit writes.
-  [LinkFreshInstall](../verification/aeneas/LinkFreshInstall.lean)
-  composes them with the casts and unsigned comparison in the graph.
-  [Negative controls](../verification/aeneas/LinkFreshMutations.lean)
-  change 18 operands and reverse five branches in memory.
+The Aeneas job translates [apply](../crates/bald-output-apply-x86-64/src/lib.rs)
+and [basic::apply](../crates/bald-output-apply-x86-64/src/basic.rs)
+as Lean functions. The proof uses the returned success flag, error
+and complete mutated buffer.
 
-Nested borrows in the full dispatcher prevent a direct functional
-translation. The projection interprets its successful static paths.
-It assumes ordinary words, shared and LLD modes off, successful file
-table lookups, no dynamic layout, no alternative PLT address and no
-branch redirection. The section length plus eight must fit in `usize`,
-as it does for a Rust byte slice. A failed bounds or range check yields
-no projected store. The result makes no claim about diagnostic
-formatting, inspection mode or the side effects of external lookups.
+* [Dispatch.writer](../verification/aeneas/LinkDispatchWrite.lean)
+  covers all eight relocation codes. An out-of-bounds field returns
+  a bounds error, even when its value is out of range. A value that
+  fails its range check returns a range error. In both cases the entire
+  input slice is preserved.
+* [Dispatch.Static](../verification/aeneas/LinkDispatchRefines.lean)
+  spells out the assumptions on the input. This is an ordinary link
+  with PIE, shared and LLD modes off, no dynamic layout, no unapplied
+  places and no branch redirection. The file's entry in the globals
+  table exists. The [routing proof](../verification/aeneas/LinkDispatchAux.lean)
+  shows that PLT32 leaves the target alone even at address zero.
+* [LinkFreshStore](../verification/aeneas/LinkFreshStore.lean) and
+  [LinkFreshInstall](../verification/aeneas/LinkFreshInstall.lean)
+  establish the width, bounds and range checks, PC-relative arithmetic
+  and 32- and 64-bit writes. [LinkFreshOperation](../verification/aeneas/LinkFreshOperation.lean)
+  groups those results by relocation code.
+* For SIZE, the [lookup](../verification/aeneas/ApplyX86/FunsExternal.lean)
+  is an external function. The proof checks the file, section and symbol
+  arguments and assumes it returns the selected size. The
+  [adapter](../verification/aeneas/LinkDispatchInput.lean) uses the
+  size from resolution, including zero for a missing weak declaration.
+  It also constructs a one-file input to show that the file lookup
+  premise is satisfiable.
+
+Diagnostic constructors distinguish bounds and range failures. Formatting,
+inspection mode and side effects of the size lookup are outside the proof.
+Handlers for unsupported routes fail in the model if reached. The
+[dependency check](../verification/aeneas/LinkDispatchProofs.lean)
+covers both generated functions and the proofs of agreement.
 
 ## Scope
 

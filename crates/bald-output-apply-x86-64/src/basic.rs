@@ -48,9 +48,8 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
             let mut target = s;
             if !layout.lld
                 && let Some(dynamic) = shared_dyn
-                && let Some(global) = sym_idx
-                    .checked_sub(obj.first_global)
-                    .and_then(|index| resolution.file_globals[job.section.file().index()].get(index))
+                && let Some(index) = sym_idx.checked_sub(obj.first_global)
+                && let Some(global) = resolution.file_globals[job.section.file().index()].get(index)
                 && dynamic.preemptible.contains(global)
                 && resolution.defined_ifunc(layout.files, *global)
                 && let Some(address) = dynamic.plt_addr(layout.outsecs, *global)
