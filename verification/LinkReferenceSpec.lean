@@ -88,15 +88,15 @@ instance (h k : Program) : Decidable (NextLoad h k) := by
   infer_instance
 
 /-- GNU-style SIZEOF_HEADERS can put the read-only ELF headers and
-the start of text on one page. Both mmaps must translate that page
-to the same file page. Neither a writable load nor a zero-fill tail
-may occupy the prefix. -/
+the start of aligned text on one page. Both mmaps must translate
+that page to the same file page. The prefix must contain exactly
+the complete headers. Alignment padding can precede the first instruction. -/
 def HeaderPage (b : ByteArray) (h k : Program) : Prop :=
   h.segment.kind = 1 ∧ k.segment.kind = 1 ∧ h.flags = 4 ∧ k.flags = 5 ∧
   number b 32 8 = 64 ∧ h.segment.offset = 0 ∧
   h.segment.filesz = Packing.ScriptLayout.tableSize b ∧
-  h.segment.filesz < page ∧ h.segment.memsz = h.segment.filesz ∧
-  k.segment.offset = h.segment.filesz ∧ k.segment.vaddr = h.segment.vaddr + k.segment.offset ∧
+  k.segment.offset < page ∧ h.segment.memsz = h.segment.filesz ∧
+  h.segment.filesz ≤ k.segment.offset ∧ k.segment.vaddr = h.segment.vaddr + k.segment.offset ∧
   0 < k.segment.filesz
 
 def Follows (b : ByteArray) (h k : Program) := NextLoad h k ∨ HeaderPage b h k

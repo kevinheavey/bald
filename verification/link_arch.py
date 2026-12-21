@@ -33,6 +33,7 @@ from link_arch_riscv import addresses, compiler, control, differences
 from link_arch_rvgot import rv_got_pairs
 from link_arch_tables import tables
 from link_arch_veneers import veneers
+from link_arch_packing import packed_archives
 from link_arch_script import script_data
 from link_arch_script_relax import resized
 from link_arch_tools import (assemble, compare, damage, distant, execute, reference, reject,
@@ -381,6 +382,7 @@ def main():
         pairs(args)
         audits(args)
         empty_loads(args)
+        packed_archives(args)
         script_data(args)
         resized(args)
 

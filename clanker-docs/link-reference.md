@@ -1396,8 +1396,14 @@ SECTIONS { .text 0x400000 + SIZEOF_HEADERS : { *(.text) } :code }
 
 A separate read-only load can hold just the ELF header and program
 table. Its base is the last page boundary that leaves enough space
-before the first payload. The [writer](../verification/LinkReferenceScriptVacant.lean)
-places a load with neither headers nor members at a page boundary
+before the first payload. For example, with five program headers the
+table ends at file offset 344. Starting text at
+`0x400000 + ALIGN(SIZEOF_HEADERS, 64)` leaves 40 bytes of padding.
+The two mappings must translate that page to the same file page.
+The first load must end exactly at the table, so a second mapping
+cannot make additional read-only data executable.
+
+The [writer](../verification/LinkReferenceScriptVacant.lean) places a load with neither headers nor members at a page boundary
 after the previous load, respecting the address of its first explicitly
 tagged empty output as a lower bound. It keeps the output's load address
 for `p_paddr` unless the declaration supplies an `AT` override. Both
@@ -1484,7 +1490,10 @@ its file extent and the RISC-V vendor and file record headers, and
 includes it in `SIZEOF_HEADERS`. The
 [tests](../verification/link_reference_phdr.py) compare GNU ld,
 LLD and both Bald modes and reject changed mappings and stale headers.
-
+A [freestanding C test](../verification/link_arch_packing.py) links two
+archive members into ROM and RAM on x86-64, AArch64 and RV64. It checks
+GC, a shared data load with an 8 KiB-aligned BSS contribution and a
+header-only load. Both audits reject a missing row from the mapped table.
 
 ## Frame records
 
@@ -1554,9 +1563,10 @@ exception data.
   file and virtual address in the same load with appropriate permissions
   and alignment. Permission changes start a new page in the constructor.
   An external image can also map just the ELF and program headers read-only
-  and start executable text immediately afterwards on the same page.
-  [Follows.shared_page](../verification/LinkReferenceRuntime.lean) proves
-  the page-rounded header and text mappings have the same virtual and file page. Contributions
+  and start aligned executable text on the same page.
+  [Follows.shared_page and Follows.header_padding](../verification/LinkReferenceRuntime.lean)
+  prove that both mappings have the same page base and that every
+  header byte retains its original file offset. Contributions
   occupy distinct memory ranges, including uninitialized objects. The entry lies
   inside executable file bytes. The canonical layout has a read-only
   header load, packed loads and a non-executable stack.
@@ -1599,6 +1609,9 @@ exception data.
   to a gap. Every file-backed byte inside a placed output lies between
   the header reservation and the symbol table. The same zero guarantee
   covers gaps between outputs in that payload and the virtual tail.
+  For supported jobs `zero_prefix` also covers the file padding after
+  the header reservation and before all initialized outputs, even when
+  the gap lies outside the declared load extents.
   The [Linux test](../verification/link_reference_layout.py) exercises
   both header policies, then repairs a file with stale padding and
   compares every byte with the original image.

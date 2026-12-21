@@ -81,7 +81,7 @@ def header_page(ref, out, args):
     n, = struct.unpack_from("<H", data, 56)
     [pos] = [p for p in range(64, 64+56*n, 56) if struct.unpack_from("<IIQ", data, p) == (1, 4, 0)]
     # The second mmap covers the header page. Reject a writable prefix,
-    # a zero-fill tail and a gap before text, even with all code intact.
+    # a zero-fill tail and a truncated header table, even with all code intact.
     for off, fmt, values in [(4, "I", (6,)), (32, "Q", (63+56*n,)), (32, "QQ", (63+56*n,)*2)]:
         bad = bytearray(without_sections(data))
         struct.pack_into("<"+fmt, bad, pos+off, *values)
