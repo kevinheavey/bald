@@ -3,6 +3,7 @@ import LinkDeltaFrontendIO
 import LinkReferenceArchAudit
 import LinkReferenceAArch64Prefix
 import LinkPicScript
+import LinkPicRepair
 import LinkPicAuditPie
 import LinkReferenceEmptyAudit
 import LinkReferenceFrameAudit
@@ -362,9 +363,8 @@ def main (args : List String) : IO Unit := do
   match mode with
   | "-o" =>
     let b ← match request with
-      | .inl (r,.pic opts) => do
-        if prior.isSome then throw (IO.userError "--repair requires a non-PIC image")
-        IO.ofExcept (Pic.link opts r)
+      | .inl (r,.pic opts) =>
+        LinkDelta.materialize prior () Pic.Repair.repair Pic.Repair.fresh (opts,r)
       | .inl (r,.runtime) => LinkDelta.Frontend.materialize prior (.regular r .runtime)
       | .inl (r,.ordinary) => LinkDelta.Frontend.materialize prior (.regular r .ordinary)
       | .inr x => LinkDelta.Frontend.materialize prior (.arch x)

@@ -219,6 +219,22 @@ that file. GNU ld can replace a missing weak load with an immediate
 and leave a no-op relocation even with `--no-relax`. These forms are
 outside the audit.
 
+## Repair a previous image
+
+Pass `--repair PREVIOUS` before `-o NEW` with the current options and
+objects. The [sparse writer](../verification/LinkPicRepair.lean) uses
+the new placement and final instruction edits. It compares directory
+cells, input fields, GOT slots, startup bytes and relocation tables
+with the previous bytes. It also clears nonzero bytes in new padding.
+It never needs to parse the old image. The relative relocation check
+runs on the result before publication.
+
+`Pic.Repair.equivalent` proves that every predecessor gives the same
+bytes or error as a fresh link. `Pic.Repair.edits` extends that result
+to successive edits. A failed link preserves the previous publication.
+`Pic.Repair.no_stores` characterizes a zero-store update. The previous
+bytes must already match after truncation or zero extension.
+
 ## Checks and proof boundaries
 
 [Field readback](../verification/LinkPicWriter.lean) covers the ELF
@@ -268,6 +284,7 @@ python3 verification/link_pic_large.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_rela.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_languages.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_arrays.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic_repair.py "$ref"
 ```
 
 The [fixtures](../verification/link_pic.py) run assembly and PIC code
@@ -308,3 +325,9 @@ Clang constructor between two assembly entries. They run preinitializers
 and constructors in forward order and finalizers in reverse order. The
 test checks the exact pointer sequence and relocation sites, including
 the compiler's GOT slot when relaxation is disabled.
+
+The [repair history](../verification/link_pic_repair.py) changes a weak
+winner, switches from fixed to position-independent code, corrupts the
+old image and changes the packing and relaxation policies. It compares
+each update with a fresh link and runs the repaired images at forced
+addresses. It also checks zero-store updates after rejected edits.
