@@ -385,6 +385,12 @@ as well as numeric diagnostics and information requests.
   reproduce: Bald orders them by calling object. In `-r` output Bald
   places them after the calling object's functions, where wasm-ld places
   them first.
+- **Data addresses of a trap stub in PIC output.** A stub has no table slot,
+  so a function pointer in data that binds to one is null, as wasm-ld 23
+  writes it outside PIC and in a stub's GOT entry. In PIC data wasm-ld 23's
+  `__wasm_apply_data_relocs` stores `__table_base` plus 0 instead, the first
+  slot of the module, so a call through the pointer runs an unrelated
+  function. Bald stores null there too.
 - **Names of imports that calls bypass under `ignore-all`.** In PIC output
   with `--unresolved-symbols=ignore-all`, wasm-ld 23 imports a missing
   function and sends direct calls to `undefined_stub`, as Bald does, but its
@@ -420,6 +426,11 @@ as well as numeric diagnostics and information requests.
   later link can still merge the strings. wasm-ld finds TLS by the `.tdata`
   name, and keeps retained data by its symbol's `NO_STRIP`, so relinking
   its own output loses only the string merging.
+- **Undefined thread-local symbols in partial output.** wasm-ld 23 rejects
+  `-r` when code accesses a thread-local variable that another object
+  defines ("relocation R_WASM_MEMORY_ADDR_TLS_SLEB cannot be used against
+  an undefined symbol"), as it does in a final link. Bald keeps the
+  relocation for the final link, where both linkers resolve it.
 - **`--wrap` of a referenced data symbol.** wasm-ld 23 moves the
   references to an undefined `__wrap_` function. A final link without PIC
   then crashes or fails. In PIC output it links, but each GOT reference to
