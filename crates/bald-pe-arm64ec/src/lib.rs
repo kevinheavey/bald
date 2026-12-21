@@ -53,19 +53,47 @@ pub struct Image {
 /// (position of its output section in the image, offset in it, size, range).
 type Item = (usize, u64, u64, Range);
 
+/// An ARM64EC image's export thunks, found once placement is known.
+pub struct ExportThunks(Vec<export::Thunk>);
+
+impl ExportThunks {
+    pub fn find(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry: &[u8]) -> Self {
+        Self(export::thunks(objects, prepared, entry))
+    }
+
+    /// How many thunks `/guard:cf` lists, as lld-link does: the entry
+    /// point's and the exports'.
+    pub fn guarded(&self) -> usize {
+        self.0.iter().filter(|thunk| guarded(thunk)).count()
+    }
+}
+
+/// An export thunk `/guard:cf` lists: the entry point's or an export's.
+fn guarded(thunk: &export::Thunk) -> bool {
+    thunk.entry || !thunk.exports.is_empty()
+}
+
 impl Image {
+    /// The RVAs of the thunks `ExportThunks::guarded` counts.
+    pub fn guard_rvas(&self, prepared: &Prepared<'_>) -> Vec<u64> {
+        (self.export_thunks.iter().enumerate())
+            .filter(|(_, thunk)| guarded(thunk))
+            .map(|(at, _)| self.thunk_rva(prepared, at))
+            .collect()
+    }
+
     /// Reserve the code map at the end of `.rdata` and add the redirection
     /// section, once placement and the output order are final.
     pub fn reserve(
         objects: &[CoffObject<'_>],
         prepared: &mut Prepared<'_>,
-        entry: &[u8],
+        export_thunks: ExportThunks,
         library: &[bald_coff_archive::ShortImport],
     ) -> Result<Self> {
         let entry_thunks = entry_thunks(objects, prepared)?;
         let padded = entry_thunks.iter().map(|&(function, _)| function).collect();
         let imports = bald_pe_arm64ec_import_layout::Imports::reserve(objects, prepared, library, &padded)?;
-        let export_thunks = export::thunks(objects, prepared, entry);
+        let ExportThunks(export_thunks) = export_thunks;
         // The export table lists an exported function's export thunk.
         if let Some(plan) = &mut prepared.edata_plan {
             for (at, thunk) in export_thunks.iter().enumerate() {

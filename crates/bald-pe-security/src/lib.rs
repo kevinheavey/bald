@@ -43,6 +43,7 @@ pub fn reserve(
     objects: &[CoffObject<'_>],
     prepared: &mut Prepared<'_>,
     opts: &PeOptions,
+    ec_thunks: Option<usize>,
 ) -> Result<Security> {
     let mut tables: [Table; 5] = std::array::from_fn(|_| Table {
         entries: Vec::new(),
@@ -165,6 +166,9 @@ pub fn reserve(
             table.entries.extend(entries);
         }
     }
+    // ARM64EC: the x64 thunks entering the entry point and exports are
+    // address-taken too, as lld-link lists them; `resolve` adds them.
+    let thunks = ec_thunks.filter(|_| opts.guard_cf).unwrap_or_default();
     if opts.guard_cf {
         tables[0].entries.push(Target::Named(opts.image.entry.as_bytes().to_vec()));
         for export in &prepared.export_requests {
@@ -173,7 +177,7 @@ pub fn reserve(
             }
         }
     }
-    if tables.iter().any(|table| !table.entries.is_empty()) {
+    if thunks != 0 || tables.iter().any(|table| !table.entries.is_empty()) {
         // Distinct provisional ranges let resolution deduplicate target identity
         // before the actual output addresses and generated tables are assigned.
         let mut address = 0x10000u64;
@@ -211,6 +215,8 @@ pub fn reserve(
         for section in &mut prepared.outsecs {
             section.rva = 0;
         }
+        let mut counts = counts;
+        counts[0] += thunks;
         for (table, count) in tables.iter_mut().zip(counts) {
             if count == 0 {
                 continue;
@@ -247,6 +253,7 @@ impl Security {
         prepared: &Prepared<'_>,
         symbols: &mut Symbols<'_>,
         imports: &ImportAddresses,
+        thunks: &[u64],
     ) -> Result<()> {
         if self.recording {
             for (i, &name) in TABLE_NAMES.iter().enumerate() {
@@ -292,6 +299,15 @@ impl Security {
                 {
                     self.pending
                         .push((objects[*oi].symbol_name(&objects[*oi].symbols[id.index()]).to_vec(), *oi as u32));
+                }
+            }
+            if kind == 0 {
+                for &rva in thunks {
+                    let rva = u32::try_from(rva)?;
+                    table.values.push(rva);
+                    if self.recording {
+                        table.owners.push((u32::MAX, rva));
+                    }
                 }
             }
             par.sort_unstable(&mut table.values);

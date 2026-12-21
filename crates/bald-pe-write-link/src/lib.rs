@@ -268,15 +268,18 @@ where
     phase("pe-sections");
     bald_pe_guid_policy::apply(prepared.debug_plan.as_mut(), opts);
     bald_pe_gnu_symbols::reserve(&mut prepared, objects, opts);
-    let mut security = security::reserve(par, objects, &mut prepared, opts)?;
+    let ec = opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC;
+    let export_thunks =
+        ec.then(|| bald_pe_arm64ec::ExportThunks::find(objects, &prepared, opts.image.entry.as_bytes()));
+    let redirected = export_thunks.as_ref().map(bald_pe_arm64ec::ExportThunks::guarded);
+    let mut security = security::reserve(par, objects, &mut prepared, opts, redirected)?;
     // An ARM64EC image's `.rdata` holds, as lld-link's, its local imports,
     // then its code map, then its pseudo-relocations.
-    let ec = opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC;
     let early_local = (ec
         .then(|| bald_pe_local_imports::reserve(par, objects, &mut prepared, imports, !opts.gnu_symbols)))
     .transpose()?;
-    let arm64ec = (ec
-        .then(|| bald_pe_arm64ec::Image::reserve(objects, &mut prepared, opts.image.entry.as_bytes(), imports)))
+    let arm64ec = (export_thunks
+        .map(|thunks| bald_pe_arm64ec::Image::reserve(objects, &mut prepared, thunks, imports)))
     .transpose()?;
     // A patch can introduce new output sections, which would have to consult
     // the original directives. Exact relinks still reuse the output.
@@ -382,7 +385,9 @@ where
         if let Some(image) = &arm64ec {
             image.define(objects, &prepared, symbols)?;
         }
-        security.resolve(par, objects, &prepared, symbols, &import_addresses)
+        let thunks =
+            (arm64ec.as_ref().filter(|_| opts.guard_cf)).map(|image| image.guard_rvas(&prepared)).unwrap_or_default();
+        security.resolve(par, objects, &prepared, symbols, &import_addresses, &thunks)
     })?;
     let mut warnings = std::mem::take(&mut prepared.warnings);
     warnings.append(&mut symbols.warnings);

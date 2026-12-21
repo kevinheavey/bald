@@ -1070,3 +1070,42 @@ fn arm64_branch_addends_reserve_thunks() {
         }
     }
 }
+
+/// An ARM64EC image's entry point and exports are x64 thunks (`.hexpthk`)
+/// entering the ARM64EC functions. `/guard:cf` lists them as valid call
+/// targets, as lld-link does, or an x64 caller of `GetProcAddress`'s
+/// result, or the loader calling the entry point, fails the CFG check.
+#[test]
+fn arm64ec_guard_cf_lists_the_entry_and_export_thunks() {
+    let Some(t) = P::with_tools() else { return };
+    let config = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/pe_upstream/lld/fixtures/lld/test/COFF/Inputs/loadconfig-arm64ec.s"),
+    )
+    .unwrap();
+    let config = t.assemble("config", "arm64ec-windows", &config);
+    let code = t.assemble(
+        "code",
+        "arm64ec-windows",
+        ".def start; .scl 2; .type 32; .endef\n.globl start\nstart: ret\n\
+         .def func; .scl 2; .type 32; .endef\n.globl func\nfunc: mov w0, #1\nret\n",
+    );
+    let exe = t.path("guarded.exe");
+    run(bald_msvc("start", &exe).args(["/machine:arm64ec", "/guard:cf", "/export:func"]).arg(&code).arg(&config));
+    let headers = readobj(&["--file-headers", "--coff-exports", "--coff-load-config"], &exe);
+    let field = |name: &str| {
+        let line = headers.lines().find_map(|line| line.trim().strip_prefix(name)).unwrap();
+        u64::from_str_radix(line.trim().trim_start_matches("0x"), 16).unwrap()
+    };
+    let (base, entry, export) = (field("ImageBase:"), field("AddressOfEntryPoint:"), field("RVA:"));
+    let table = headers.split("GuardFidTable [").nth(1).unwrap().split(']').next().unwrap();
+    let fids: Vec<u64> = table
+        .split_whitespace()
+        .map(|value| u64::from_str_radix(value.trim_start_matches("0x"), 16).unwrap())
+        .collect();
+    let (hexpthk, _) = pe_section(&exe, b".hexpthk");
+    for rva in [entry, export] {
+        assert!(rva >= hexpthk, "{rva:#x} is not an export thunk: {headers}");
+        assert!(fids.contains(&(base + rva)), "{rva:#x} missing from {fids:x?}");
+    }
+}
