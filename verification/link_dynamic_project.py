@@ -270,6 +270,13 @@ def history(p, tool):
     controls(tool, p.records, first, indirect, data)
     changed_leaf(tool, p.records, *local)
     replay(tool, p.records)
+    check_repaired(p)
+    apps = sum(dst == 0 for dst in p.destinations.values())
+    print(f"Compared {len(p.records)} dynamic edits, {apps} executable revisions, "
+          f"16 negative controls, routes {dict(p.routes)}.")
+
+
+def check_repaired(p):
     # Execute the Lean writer's files in a separate tree, publishing
     # them in the original order so every executable sees its own DSOs.
     repaired = p.root / "repaired"
@@ -281,9 +288,6 @@ def history(p, tool):
             if not dst:
                 out.chmod(0o755)
             p.actions[snap](out.name)
-    apps = sum(dst == 0 for dst in p.destinations.values())
-    print(f"Compared {len(p.records)} dynamic edits, {apps} executable revisions, "
-          f"16 negative controls, routes {dict(p.routes)}.")
 
 
 def main():
@@ -291,12 +295,19 @@ def main():
     parser.add_argument("reference", type=Path)
     parser.add_argument("--linker", required=True, type=Path)
     parser.add_argument("--replay", required=True, type=Path)
+    parser.add_argument("--tls-replay", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory).resolve()
         project = Project(root, args.linker.resolve(strict=True), probe(root),
                           args.reference.resolve(strict=True))
         history(project, args.replay.resolve(strict=True))
+        if args.tls_replay:
+            import link_tls_project
+            tls = root / "tls"
+            tls.mkdir()
+            linked = Project(tls, project.bald, project.observer, project.ref)
+            link_tls_project.history(linked, args.tls_replay.resolve(strict=True), replay, check_repaired)
 
 
 if __name__ == "__main__":

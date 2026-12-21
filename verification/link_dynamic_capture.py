@@ -113,7 +113,7 @@ class Project:
         return w
 
     def step(self, dst, role, src, *, libs=(), runtime=(), options=Options(), expect=None,
-             reject=None, routes=(), more=(), load=None):
+             reject=None, routes=(), more=(), load=None, loader=None):
         def validate(image):
             if expect is not None:
                 execute(image, expect)
@@ -151,6 +151,11 @@ class Project:
                 validate("new")
                 (snap / "fresh").write_bytes(reference.read_bytes())
                 reference.replace(self.reference / (soname(dst) if dst else "app"))
+        if loader is not None:
+            # The Lean TLS linker supplies the glibc resolver ABI implicitly.
+            # Bald reads this explicit loader after all user dependencies.
+            args.append("ld-linux-x86-64.so.2")
+            (files / args[-1]).write_bytes(loader.read_bytes())
         for tree in ("cold", "ordinary", "observed"):
             work = self.directory(dst, tree)
             observed = tree == "observed"

@@ -72,13 +72,45 @@ a return. These wrappers pass the integer arguments and result through.
 The checker bounds the search to 64 functions per route. Neither model
 covers arbitrary machine code, constructors or the host loader implementation.
 
+## TLS across edits
+
+[TLS replay](../verification/LinkHistoryTlsProofs.lean) uses the same
+driver events and pre-store programs, with a separate comparison for
+DSOs defining or importing thread-local objects. It checks the direct
+provider order against the last successful publications in each tree.
+For general-dynamic calls, Bald reads the loader as a trailing input.
+Lean supplies the resolver ABI implicitly. The [driver check](../verification/LinkHistoryTlsDriver.lean)
+requires the captured loader bytes, SONAME and a nonempty, defined
+`__tls_get_addr@GLIBC_2.3` function.
+
+* Providers must agree on [symbol names, offsets, sizes, alignment and
+  the full initial template](../verification/LinkHistoryTlsTemplate.lean),
+  including zero-filled storage. Dynamic symbol ordering and file
+  offsets may differ.
+* For each use, [Consumers.access](../verification/LinkHistoryTlsCalls.lean)
+  follows the installed GD, IE or TLSDESC operand to the selected module
+  and byte offset. It allows different load addresses, prior lazy calls
+  and supported lowering to IE.
+* [Consumers.values](../verification/LinkHistoryTlsMemory.lean) then
+  proves equality of in-bounds reads after writes. Only the ordered
+  offsets and bytes written to the selected thread's copy of this
+  module must agree. Writes to other modules and threads may differ
+  arbitrarily within their blocks.
+
+The [native history](../verification/link_tls_project.py) changes initial
+values, the zero-fill alignment, provider order, consumer code and
+access models. A duplicate definition is followed by a null link.
+Three live threads check the initialized addresses and write distinct
+values. These are new loads after each successful link. The proof does
+not model changing a module in a running process.
+
 To check the theorems and their axiom dependencies, use the pinned Lean
 compiler in the repository root.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
-    LinkDeltaDynamicProofs LinkHistoryDynamicProofs)
+    LinkDeltaDynamicProofs LinkHistoryDynamicProofs LinkHistoryTlsProofs)
 ```
 
 ## Replay real commands
@@ -100,9 +132,10 @@ linker's file leases.
 ```sh
 cargo build --locked -p bald-elf --no-default-features
 (cd verification && python3 ../scripts/compile-lean.py --deps \
-    --exe LinkReferenceDynamicMain --exe LinkHistoryDynamicReplay)
+    --exe LinkReferenceDynamicMain --exe LinkHistoryDynamicReplay --exe LinkHistoryTlsReplay)
 python3 verification/link_dynamic_project.py "$LEAN_PATH/LinkReferenceDynamicMain" \
-    --linker target/debug/bald-elf --replay "$LEAN_PATH/LinkHistoryDynamicReplay"
+    --linker target/debug/bald-elf --replay "$LEAN_PATH/LinkHistoryDynamicReplay" \
+    --tls-replay "$LEAN_PATH/LinkHistoryTlsReplay"
 ```
 
 This is also part of `scripts/check-relr-proof.sh --images` and
