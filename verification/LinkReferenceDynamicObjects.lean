@@ -85,8 +85,11 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     if let some k ← localMatch es s then
       aliases := (s.name,Sum.inr k) :: aliases
     else
-      need (s.kind != 6) "missing executable TLS definition"
+      if s.kind == 6 then
+        need (startup.functions.any fun i => i.kind == 6 && i.name == s.name)
+          "missing executable TLS definition"
       let imp ← resolveImport scope s
+      need ((s.kind == 6) == (imp.kind == 6)) "TLS import kind mismatch"
       aliases := (s.name,Sum.inl imp) :: aliases
       choices := imp :: choices
       if strong s then mandatory := imp :: mandatory
@@ -108,7 +111,10 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
   let rows := LinkObjects.rowOffsets f.info target
   let array := LinkArrays.isArray target.kind
   need (!array || rows.length*8 == target.size) "incomplete callback array"
-  rows.mapM fun p => do
+  let (uses,ordinary) ← TlsUse.separate b f.info target syms.imports rows
+  let imported := uses.map fun u =>
+    Action.imported {u with field := x.addr+u.field} (TlsUse.indexOf syms.imports TlsUse.resolverName)
+  let result ← ordinary.mapM fun p => do
     let off := number b p 8
     let info := number b (p+8) 8
     let some s := f.info.symbols[info / 2^32]? | throw "bad relocation symbol"
@@ -153,6 +159,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
       need (([".data",".data.rel.ro"].contains (family x.part) || array) && off+8 ≤ target.size && k == 1)
         "expected in-range R_X86_64_64 import"
     return .dynamic ⟨x.addr+off,sym,family x.part,addend⟩
+  return imported ++ result
 
 def entry (interp : Option Name) (syms : Symbols) (gs : List Group) (name : String) :
     Except String (Option (Name × Nat)) :=
@@ -169,6 +176,7 @@ structure Input where
   files : List ObjectFile
   groups : List Group
   tls : List ExecTls.Use
+  imported : List TlsUse.Use
 
 def Input.bases (x : Input) (m : Map) := x.groups.flatMap (Group.bases m)
 
@@ -197,9 +205,11 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
       rows := (← references syms gs interp.isSome binding boot.addresses f x) :: rows
   let sites := rows.reverse.flatten
   let indirect := sites.filterMap Action.access
+  let imported := sites.filterMap Action.importedUse
   let refs := sites.filterMap Action.symbolic
   need (syms.imports.indexed.all (fun (i,imp) =>
-    boot.fixed.contains imp || refs.any (·.sym == i+1) || indirect.any (·.sym == i+1))) "unused undefined name"
+    boot.fixed.contains imp || refs.any (·.sym == i+1) || indirect.any (·.sym == i+1) ||
+      (imp.kind == 6 && imported.any (·.slot.name == imp.name)))) "unused undefined name"
   let (calls,pointers) := refs.partition Reference.call
   let fixups : Fixups := ⟨indirect,sites.filterMap Action.pointer,sites.filterMap Action.fixed⟩
   let direct := sites.filterMap Action.field
@@ -215,7 +225,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
      exports, fixups, direct,
      imports := syms.imports, weakImports := syms.weak, calls, pointers, startup, libraries := sources,
      needed := providers.map (·.dir.soname)}
-  return ⟨j,files,gs,tls⟩
+  return ⟨j,files,gs,tls,imported⟩
 
 def inputs (soname : Name) (version interp : Option Name) (objects libs runtime : List ByteArray)
     (boot : Startup := {}) (script : VersionScript := {}) (binding : LocalBinding := .ordinary) :

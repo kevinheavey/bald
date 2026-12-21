@@ -12,7 +12,7 @@ open Relr.Dynamic.PltX86 (rip)
 one symbol in consecutive 16-byte slots. Check both input uses against
 those slots, including the name and access model. -/
 def Located (x : Image) (slot : Slot) (site : Nat) :=
-  ∃ u ∈ x.sites, u.slot = slot ∧ target x.layout.spots x.sites u.slot = site
+  ∃ u ∈ x.sites, u.slot = slot ∧ target x.layout.spots x.sites u.slot (first x.job) = site
 
 def Paired (x : Image) (g : Dtv.Group) :=
   g.addend = 0 ∧ Located x ⟨g.ref.name,.gd⟩ g.site ∧ Located x ⟨g.ref.name,.desc⟩ (g.site+16)

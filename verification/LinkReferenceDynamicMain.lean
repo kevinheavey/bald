@@ -170,12 +170,15 @@ def main (args : List String) : IO Unit := do
       return ()
     | _ => throw (IO.userError usage)
   let f ← IO.ofExcept (Relr.Elf.Objects.readInfoAs 8 1 obj)
-  if (script.active || binding != .ordinary) && (TlsUse.isConsumer f || TlsLocal.selected f || Tls.isProvider f) then
+  let consumer ← IO.ofExcept do
+    if TlsUse.isConsumer f then pure true else
+      more.anyM fun b => return TlsUse.isConsumer (← Relr.Elf.Objects.readInfoAs 8 1 b)
+  if (script.active || binding != .ordinary) && (consumer || TlsLocal.selected f || Tls.isProvider f) then
     throw (IO.userError "version scripts and symbolic binding require an ordinary shared object")
-  if TlsUse.isConsumer f then
-    if !more.isEmpty || interp.isSome || version.isSome || !extra.isEmpty then
+  if consumer then
+    if interp.isSome || version.isSome || !extra.isEmpty then
       throw (IO.userError "expected an unversioned shared TLS consumer with direct dependencies")
-    let x ← IO.ofExcept (TlsUse.prepare (ascii name) obj f others now runpath output)
+    let x ← IO.ofExcept (TlsUse.prepare (ascii name) (obj::more) others now runpath output)
     match mode with
     | "-o" => return ← publish path (← IO.ofExcept (TlsUse.link x)) false
     | "--check" =>

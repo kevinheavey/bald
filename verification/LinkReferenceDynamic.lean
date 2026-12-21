@@ -63,7 +63,7 @@ def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
 /-- The RELR bitmap count depends on relative distances in the writable
 load segment. Use its placed sites for sizing, then fill all addresses
 at the final page boundary. Publication checks the final map again. -/
-private def planBy (extra : Map → List Rela) (j : Job) : Layout :=
+def planBy (extra : Map → List Rela) (j : Job) : Layout :=
   let tbssSize := ((j.pieces.find? (·.label == ".tbss")).map (·.sec.size)).getD 0
   let bssSize := ((j.pieces.find? (·.label == ".bss")).map (·.sec.size)).getD 0
   let step := fun m => layout (chunks j m (extra m)) tbssSize bssSize j.output.relro j.now

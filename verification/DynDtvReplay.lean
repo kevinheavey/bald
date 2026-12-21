@@ -49,8 +49,7 @@ private def consumer (b lib : ByteArray) (src : Option ByteArray) (name : NameBy
   if let some obj := src then
     -- The reference deliberately versions __tls_get_addr against the
     -- interpreter. Audit the exact input and both physical slot pairs.
-    let f ← Relr.Elf.Objects.readInfoAs 8 1 obj
-    let x ← LinkReference.Dynamic.TlsUse.prepare d.soname obj f [lib] true
+    let x ← LinkReference.Dynamic.TlsUse.prepare d.soname [obj] [lib] true
     let c ← LinkReference.Dynamic.TlsUse.audit x b
     let [m] := x.modules | throw "expected one TLS provider"
     need (m.file == lib && m.name == name && m.defs == defs && c.obj.raw == syms &&

@@ -129,13 +129,12 @@ and independent updates in three threads.
 
 ## Dynamic consumers
 
-When a shared input imports STT_TLS, the [consumer builder](../verification/LinkReferenceDynamicTlsConsumer.lean)
-takes a single PIC object and direct leaf TLS libraries in command order.
-Supply unversioned, default-visible global imports and function exports.
-The code can include [zR unwind records](link-unwind.md#dynamic-images).
-This profile accepts one code section and its TLS references. Other
-allocated data, local definitions of TLS, arbitrary calls and relaxation
-are outside it.
+When a shared input imports STT_TLS, the [consumer builder](../verification/LinkReferenceDynamicTlsBatch.lean)
+takes one or more PIC objects and direct leaf TLS libraries in command
+order. Supply unversioned, strong, default-visible TLS imports. Ordinary
+data, calls between objects, callbacks and [zR unwind records](link-unwind.md#dynamic-images)
+use the same packing and symbol resolution as other DSOs. This path
+does not relax accesses or define TLS in the consuming library.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
@@ -148,11 +147,17 @@ echo 'extern __thread int x; int read_x(void) { return x; }' | gcc -O2 -fPIC -x 
 "$ref" --check read.so -shared -soname read.so read.o vars.so
 LD_LIBRARY_PATH=. python3 -c 'import ctypes; print(ctypes.CDLL("./read.so").read_x())'
 python3 verification/link_dynamic_tls_use.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_tls_objects.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [instruction decoder](../verification/LinkReferenceDynamicTlsUse.lean)
 checks each opcode, symbol, addend and paired call before allocating a
-GOT entry per distinct name and access model.
+GOT entry per distinct name and access model. Ordinary slots come
+first. All sections sharing a TLS request use one displacement target.
+[The certificate](../verification/LinkReferenceDynamicTlsConsumer.lean)
+checks the preserved instruction bytes, the combined GOT and the full
+dynamic relocation list. This includes the descriptor's second word
+and the zero-width call marker's two-byte instruction.
 
 | Model | Input | Runtime words |
 | --- | --- | --- |
@@ -180,6 +185,11 @@ object. It checks both dependency orders, repeated and mixed uses,
 late loading into a multithreaded process, distinct addresses and
 writes, and rejection of damaged input sequences and output records.
 The Lean consumer also runs against GNU ld and Bald providers.
+[The multi-object replay](../verification/link_dynamic_tls_objects.py)
+adds GCC and Clang function sections in both input orders, a constructor,
+regular GOT and PLT entries and both binding modes. It rejects a local
+patch over the descriptor call and a GD operand redirected to a descriptor
+for the same symbol.
 
 The [dynamic thread vector replay](dyn-dtv.md#lean-linked-instruction-fields)
 forces dynamic descriptor allocation for Lean-linked libraries and
