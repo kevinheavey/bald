@@ -1063,8 +1063,22 @@ private stack alignment space and 32- and 64-bit reads through GOT
 pointers to sized objects. Reads must stay inside mapped storage and
 avoid all dynamic relocation fields. The model assumes the loader hands
 control to the entry. It rejects startup hooks, writes, unknown operands,
-other syscalls, unsupported instructions and runs exceeding 1024 steps
-across the whole group.
+other syscalls and unsupported instructions.
+
+Each execution has a default limit of 1,024 instructions across the
+whole group. Immediately after the exit status, pass `--max-steps N`
+for an explicit limit or `--until-exit` to search without a fixed
+cutoff. The latter doubles the budget only after exhaustion. Use a
+finite budget for a program that may loop forever. The two layouts can
+take different numbers of steps.
+
+`duration` and `terminating` in the
+[execution proofs](../verification/LinkReferenceDynamicChainProofs.lean)
+relate the evaluator in both directions to a terminating run with no
+fuel parameter. All sufficient budgets return the same trace and
+status. `searchComplete` proves that if two terminating runs agree on
+the required observations, each earlier attempt reports exhaustion
+and the first sufficient attempt produces their certificate.
 
 The [proof](../verification/LinkReferenceDynamicChainProofs.lean)
 replaces each instruction fetch, dispatch, GOT word and scalar read by

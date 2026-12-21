@@ -15,7 +15,7 @@ import LinkReferenceDynamicTlsStartup
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
-private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS | --check-resolvers FILE STEPS [--bind-site SITE ...] " ++
+private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS [--max-steps N|--until-exit] | --check-resolvers FILE STEPS [--bind-site SITE ...] " ++
   "[--gc-sections] [-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
   "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] [--rust-std LIBSTD] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
@@ -115,6 +115,18 @@ private def withPlugin (run : Resolver.Execution.Options) (prior host : Option S
     Resolver.Execution.observe run c.group
   | _ => throw (IO.userError "expected -o, --check or --check-resolvers for a plugin")
 
+private def compareExit (j : Job) (other : ByteArray) (libs : List ByteArray)
+    (status : Nat) (limit : Option Nat) : IO Unit := do
+  let pair ← IO.ofExcept (Compare.Scope.compare j other libs)
+  let mut attempt := 0
+  repeat
+    let fuel := limit.getD (Compare.Chain.budget attempt)
+    match Compare.Chain.certify pair status fuel with
+    | .ok _ => break
+    | .error e =>
+      if limit.isSome || e != Compare.Chain.exhausted then throw (IO.userError e)
+      attempt := attempt+1
+
 private def readInputs (initial : Bool) (args : List String) : IO (List (Bool × ByteArray)) := do
   let mut asNeeded := initial
   let mut inputs := []
@@ -139,12 +151,18 @@ def main (args : List String) : IO Unit := do
   let build := LinkDelta.Dynamic.materialize prior
   let (run,opts) ← if mode == "--check-resolvers" then IO.ofExcept (Resolver.Execution.options opts)
     else pure (({} : Resolver.Execution.Options),opts)
-  let (status,opts) ← if mode == "--compare-exit" then do
+  let (status,limit,opts) ← if mode == "--compare-exit" then do
       let value::tail := opts | throw (IO.userError usage)
       let some n := value.toNat? | throw (IO.userError usage)
       unless n < 256 do throw (IO.userError "exit status must fit in one byte")
-      pure (n,tail)
-    else pure (0,opts)
+      match tail with
+      | "--until-exit"::rest => pure (n,none,rest)
+      | "--max-steps"::value::rest =>
+        let some fuel := value.toNat? | throw (IO.userError "expected an instruction limit")
+        pure (n,some fuel,rest)
+      | ["--max-steps"] => throw (IO.userError "missing instruction limit")
+      | _ => pure (n,some Compare.Chain.defaultFuel,tail)
+    else pure (0,none,opts)
   let (⟨now,binding,output,paths,dynRelr,defs,host,exportDynamic,gc⟩,opts) ← IO.ofExcept (flags opts {})
   let paths := match order with
     | .gnu => paths.reverse.eraseDups
@@ -315,8 +333,7 @@ def main (args : List String) : IO Unit := do
     let _ ← IO.ofExcept (Compare.Scope.compare j (← IO.FS.readBinFile path) alternatives)
     pure ()
   | "--compare-exit" =>
-    let _ ← IO.ofExcept (Compare.Chain.compare j (← IO.FS.readBinFile path) alternatives status)
-    pure ()
+    compareExit j (← IO.FS.readBinFile path) alternatives status limit
   | "--compare-code" =>
     let _ ← IO.ofExcept (Compare.Code.compare j (← IO.FS.readBinFile path) alternatives)
     pure ()
