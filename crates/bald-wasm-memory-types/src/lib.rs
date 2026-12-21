@@ -21,6 +21,8 @@ pub struct ResolvedInputs<'a> {
     pub tag_imports: Vec<(Import<'a>, u32)>,
     pub values: bald_wasm_values::values::SymbolValues,
     pub weak_functions: Vec<bald_wasm_object::object::Stub>,
+    /// Missing functions that share another's stub, with its position.
+    pub stub_aliases: Vec<(&'a str, u32)>,
 }
 
 pub struct MemoryInputs<'ctx, 'a> {

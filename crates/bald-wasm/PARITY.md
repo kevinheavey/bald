@@ -386,6 +386,14 @@ as well as numeric diagnostics and information requests.
   `--emit-relocs` symbol table Bald marks the local stub symbols hidden too,
   and in `-r` output it places them after the calling object's functions,
   where wasm-ld places them first.
+- **Names of imports that calls bypass under `ignore-all`.** In PIC output
+  with `--unresolved-symbols=ignore-all`, wasm-ld 23 imports a missing
+  function and sends direct calls to `undefined_stub`, as Bald does, but its
+  name section lists the import under the stub's index, out of order. Bald
+  names the import at its own index. With `--emit-relocs` in an executable,
+  wasm-ld 23 also writes such a symbol as an undefined function with no
+  import, which readers reject ("invalid function symbol index"); Bald
+  writes the stub's symbol.
 - **Order of imported tables and globals in final links.** wasm-ld 23 lists
   imported tables other than the indirect function table, and imported
   globals other than the loader's bases and the GOT, among the function and

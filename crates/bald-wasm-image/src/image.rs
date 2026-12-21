@@ -93,6 +93,7 @@ pub fn image(
                 mut tag_imports,
                 values,
                 mut weak_functions,
+                stub_aliases: _,
             },
         commons,
         data,
