@@ -577,6 +577,7 @@ target_check() (
         LinkKeyExtra LinkKeyIntern LinkKeyOrder LinkKeyMapped
         LinkKeyDistinct LinkKeyShard LinkKeyPrepare LinkKeyJoin LinkKeyRegions LinkKeyIdentity LinkKeyInverse
         LinkKeyGather LinkKeyMark LinkKeyChunks LinkKeyWords LinkKeyWindow
+        LinkKeyPlan LinkKeyHome LinkKeyCoverage LinkKeyRanges
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports

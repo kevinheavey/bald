@@ -1840,6 +1840,16 @@ placements from the entry and relocation graph alone.
    the same local number only for the same key or unkeyed pair.
    The input still has to fit the native counts and host slices.
 
+   The [partition construction](../verification/aeneas/LinkKeyPlan.lean)
+   needs just the range widths, the gathered labels and the finished
+   array. It computes each offset, initializes both output slices and
+   keeps unkeyed comparisons in encounter order. The [range proof](../verification/aeneas/LinkKeyRanges.lean)
+   runs the translated operations on the whole array and obtains the
+   same per-shard inputs. If every key belongs to its [owning range](../verification/aeneas/LinkKeyHome.lean)
+   and every unkeyed row names an existing shard, the table [admits
+   exactly the collected labels](../verification/aeneas/LinkKeyCoverage.lean).
+   An unused archive key cannot acquire a slot.
+
    [The name scan](../verification/aeneas/LinkBatchNames.lean) starts
    at the physical `sh_info` boundary and reads every nonlocal row with
    the translated ELF symbol, binding and string readers. It recovers
