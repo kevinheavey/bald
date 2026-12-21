@@ -5,6 +5,7 @@
 
 use crate::dylib_link_fixture::{ARCHES, DylibLinks};
 use bald_test_support_macho::lld_pairs::Image;
+use bald_test_support_macho::macho::objdump;
 
 fn got(image: &Image) -> (u64, u64) {
     let got = image.section("__DATA_CONST", "__got").unwrap();
@@ -61,6 +62,29 @@ fn local_function_call_does_not_take_a_same_named_weak_globals_stub() {
             let expected: &[u8] = if arch == "arm64" { &0x5280_0020u32.to_le_bytes() } else { &[0xb8, 1, 0, 0] };
             assert_eq!(first, expected, "{arch} reference={reference}: _a_call reaches {destination:#x}");
         }
+    }
+}
+
+/// A personality the link allocates as a common is defined in the image:
+/// its slot holds the common's address rather than binding the name, and a
+/// direct call to it does not look for an import stub.
+#[test]
+fn personality_defined_as_a_common_is_not_imported() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let call = if arch == "arm64" { "bl" } else { "callq" };
+        let personality = t.cc(
+            arch,
+            &format!(
+                ".text\n.globl _f\n_f:\n.cfi_startproc\n.cfi_personality 155, ___gxx_personality_v0\n\
+                 {call} ___gxx_personality_v0\nret\n.cfi_endproc\n.subsections_via_symbols\n"
+            ),
+        );
+        let common = t.cc(arch, ".comm ___gxx_personality_v0,8,3\n");
+        let flags = ["-undefined", "dynamic_lookup"];
+        let image = t.link(arch, &[&personality, &common], &flags, false, false);
+        let fixups = objdump(&["--macho", "--dyld-info"], &image);
+        assert!(!fixups.contains("___gxx_personality_v0"), "{arch}: {fixups}");
     }
 }
 
