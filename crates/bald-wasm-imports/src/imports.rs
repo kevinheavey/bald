@@ -430,7 +430,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             // functions, which the loader may provide; an explicit import
             // policy or shared provider binds calls to the import instead.
             (0, _)
-                if (weak(s) && (!opts.pic() || (s.flags & 4 != 0 && shared.is_none())))
+                if (weak(s) && shared.is_none() && (!opts.pic() || s.flags & 4 != 0))
                     || ((((opts.ignore_undefined() || opts.warns_unresolved()) && shared.is_none())
                         || warn_unresolved)
                         && !(opts.pic() && weak(s))
@@ -580,15 +580,20 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             }
         )));
     }
-    // As in wasm-ld, neither PIC output nor a symbol that
-    // --unresolved-symbols=import-dynamic imports admits an absolute table
-    // index or memory address in a live chunk, in code or in data.
+    // Without PIC, only a library's symbols, or every undefined one with
+    // import-dynamic, get addresses from the loader; the module gives any
+    // other imported function a table slot of its own.
+    let from_loader =
+        |name: &str| opts.import_dynamic() || shared_definitions.contains_key(output_name(opts, name));
+    // As in wasm-ld, neither PIC output nor a symbol whose address the
+    // loader supplies admits an absolute table index or memory address in a
+    // live chunk, in code or in data.
     if opts.pic() || opts.import_dynamic() || !libraries.is_empty() {
         let imported = |r: (usize, usize)| {
             let s = &objects[r.0].symbols[r.1];
             s.undefined()
                 && match s.kind {
-                    0 => values.get(&r).is_some(),
+                    0 => values.get(&r).is_some() && from_loader(s.name),
                     1 => dynamic_got.contains_key(&r),
                     _ => false,
                 }
@@ -741,7 +746,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 }
                 let Some(r) = rel.resolve_got_function(oi, resolve) else { continue };
                 let s = &objects[r.0].symbols[r.1];
-                if s.kind != 0 || !s.undefined() || values.get(&r).is_none() || hidden(s) {
+                if s.kind != 0 || !s.undefined() || values.get(&r).is_none() || hidden(s) || !from_loader(s.name) {
                     continue;
                 }
                 let index = *global_import_ids
