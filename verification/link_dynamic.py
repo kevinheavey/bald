@@ -24,6 +24,32 @@ def sections(image):
     return result
 
 
+def frame_index(data, ordinary):
+    sec = sections(data)
+    off, size = sec[".eh_frame"]
+    header, length = sec[".eh_frame_hdr"]
+    pos = off
+    cies = []
+    records = []
+    while pos < off+size-4:
+        n, back = struct.unpack_from("<II", data, pos)
+        require(n >= 16 and n%4 == 0, "invalid frame extent")
+        if back == 0:
+            cies.append(pos)
+        else:
+            require(pos+4-back == cies[-1], "backlink to wrong CIE group")
+            pc = pos+8+struct.unpack_from("<i", data, pos+8)[0]
+            records.append((pc, pos))
+        pos += 4+n
+    require(pos == off+size-4 and length == 12+len(records)*8, "invalid frame count")
+    keys = [(header+pc, header+fde) for pc, fde in
+            struct.iter_unpack("<ii", data[header+12:header+length])]
+    require(keys == sorted(records), "unsorted or incomplete unwind index")
+    names = [data[p+9:p+14].split(b"\0", 1)[0] for p in cies]
+    require(names == ([b"zR", b"zPLR"] if ordinary else [b"zPLR"]), names)
+    return cies[-1]-off
+
+
 def damaged(ref, path, args, label, delta, reason, mode="--check"):
     image = bytearray(Path(path).read_bytes())
     off, size = sections(image)[label]

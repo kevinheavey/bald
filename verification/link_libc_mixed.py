@@ -1,0 +1,114 @@
+"""Check GCC hot and cold code with interleaved ordinary and exception FDEs."""
+
+import argparse
+from contextlib import chdir
+from pathlib import Path
+import struct
+import tempfile
+
+from link_dynamic import damaged, frame_index, sections
+from link_dynamic_objects import link
+from link_libc import ARGS
+from link_libc_cxx import SOURCE, execute
+from link_reference_tools import require, run
+
+
+def scan(image, output):
+    start, n = sections(image)[".eh_frame"]
+    end = start + n - (4 if output else 0)
+    cies = {}
+    records = []
+    p = start
+    while p < end:
+        width, back = struct.unpack_from("<II", image, p)
+        require(width >= 16 and p+4+width <= end, ("bad frame extent", width))
+        if back:
+            group = p+4-back
+            tag = cies[group]
+            aug = 4 if tag == b"zPLR" else 0
+            require(image[p+16] == aug, ("bad augmentation", tag, group))
+            code = image[p+17+aug:p+4+width]
+            size = struct.unpack_from("<I", image, p+12)[0]
+            records.append((p, group, (tag, size, code)))
+        else:
+            cies[p] = image[p+9:p+14].split(b"\0", 1)[0]
+        p += 4+width
+    require(p == end and sorted(cies.values()) == [b"zPLR", b"zR"], cies)
+    return cies, records
+
+
+def inspect(ref, obj, out, args):
+    original = obj.read_bytes()
+    cies, inputs = scan(original, False)
+    image = out.read_bytes()
+    frame_index(image, True)
+    _, records = scan(image, True)
+    require([r for _, _, r in records] == sorted((r for _, _, r in inputs),
+            key=lambda r: r[0] == b"zPLR"), "lost, reordered or changed CFA program")
+    sec = sections(image)
+    table, width = sec[".gcc_except_table"]
+    targets = []
+    for pos, _, (tag, _, _) in records:
+        if tag == b"zPLR":
+            field = pos+17
+            targets.append(field+struct.unpack_from("<i", image, field)[0])
+    require(len(targets) == len(set(targets)) and all(table <= p < table+width for p in targets),
+            "wrong LSDA after regrouping")
+    for p, _, _ in records:
+        damaged(ref, out, args, ".eh_frame", p-sec[".eh_frame"][0]+4, "uncaught exception")
+    # A valid earlier CIE can still have the wrong augmentation.
+    for p, group, _ in inputs:
+        for other in cies:
+            if group != other and other < p:
+                bad = bytearray(original)
+                struct.pack_into("<I", bad, p+4, p+4-other)
+                Path("wrong.o").write_bytes(bad)
+                run(ref, "-o", "bad", *ARGS, "wrong.o", failure="uncaught exception")
+                require(not Path("bad").exists(), "accepted wrong input CIE")
+    return list(cies.values()), any(group < max(cies) < p for p, group, _ in inputs)
+
+
+def check(ref, bald):
+    flags = ["-O2", "-std=c++17", "-fPIE", "-fcf-protection=none"]
+    body = SOURCE.replace("int main(", "int run(") + """
+        int main(int argc, char **argv) { return run(argc, argv); }
+    """
+    initial = "__attribute__((noinline)) int add(int n) {return n+1;}\n"
+    seen = set()
+    interleaved = False
+    for i, src in enumerate([body, initial+body.replace("return 15;", "return add(14);")]):
+        if i:
+            src = src.replace("catch (...)", "catch (const std::out_of_range&)")
+        options = [] if i == 0 else ["-ffunction-sections", "-fdata-sections"]
+        obj = Path(f"mixed{i}.o")
+        run("g++", *flags, *options, "-c", "-x", "c++", "-", "-o", obj, source=src)
+        out = Path(f"mixed{i}")
+        args = [*ARGS, obj]
+        link(ref, out, args)
+        execute(out)
+        order, crossed = inspect(ref, obj, out, args)
+        seen.add(tuple(order))
+        interleaved |= crossed
+        for extra in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
+            run("g++", extra, "-pie", "-o", "other", obj)
+            execute(Path("other"))
+    require(len(seen) == 2 and interleaved, "missing GCC frame order or interleaved FDE")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ref", type=Path)
+    parser.add_argument("--bald", type=Path)
+    args = parser.parse_args()
+    ref = args.ref.resolve()
+    bald = args.bald.resolve() if args.bald else None
+    with tempfile.TemporaryDirectory() as root, chdir(root):
+        if bald:
+            Path("bin").mkdir()
+            Path("bin/ld").symlink_to(bald)
+        check(ref, bald)
+    print("Lean C++ mixed CIE orders, non-adjacent FDEs, cold partitions and catches passed")
+
+
+if __name__ == "__main__":
+    main()

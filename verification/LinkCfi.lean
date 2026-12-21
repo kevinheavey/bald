@@ -36,13 +36,13 @@ def stop (b : ByteArray) (s : Section) (off : Nat) :=
   off + 4 + number b (s.start+off) 4
 
 /-- A separate RELA record at the initial PC of every FDE, in order.
-The pointer at +4 is the distance back to the unique CIE at offset 0.
+The pointer at +4 is the distance back to the start of this CIE group.
 A zero-length augmentation leaves the remaining bytes for instructions. -/
-def record (b : ByteArray) (f : FileInfo) (s : Section) (off p : Nat) : Bool :=
+def record (b : ByteArray) (f : FileInfo) (s : Section) (off p : Nat) (origin := 0) : Bool :=
   let atFde := s.start + off
   let next := stop b s off
   off + 17 ≤ next && next ≤ s.size && next % 4 == 0 &&
-    number b (atFde+4) 4 == off+4 && number b (atFde+8) 4 == 0 &&
+    number b (atFde+4) 4 == off+4-origin && number b (atFde+8) 4 == 0 &&
     number b (atFde+16) 1 == 0 && number b p 8 == off+8 &&
     number b (p+8) 4 == 2 && codeRange b f p (number b (atFde+12) 4)
 

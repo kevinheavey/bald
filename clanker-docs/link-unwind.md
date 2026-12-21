@@ -143,6 +143,7 @@ and a final catch-all can all execute inside the PIE.
 ```sh
 python3 verification/link_libc_cxx.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 python3 verification/link_libc_types.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+python3 verification/link_libc_mixed.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 ```
 
 The [reader](../verification/LinkReferenceDynamicExceptionInput.lean) checks
@@ -162,8 +163,24 @@ handler can have a null catch-all type. Each typed field must have a
 PC32 relocation to a weak hidden pointer in a COMDAT group and that
 pointer must have one absolute relocation to its RTTI object. This
 profile supports `std::out_of_range`, `std::bad_alloc` and `std::exception`
-from libstdc++ at GLIBCXX_3.4. User-defined types, other action encodings
-and multiple CIE groups in C++ are outside the profile.
+from libstdc++ at GLIBCXX_3.4. User-defined types and other action
+encodings are outside this profile.
+
+GCC can split a function into hot and cold parts. Each FDE keeps its
+own LSDA and code range. A cleanup table can have no calls. A cold
+partition can carry a full action chain even if no local call uses it.
+In that case the reader obtains the count from the first stored filter
+and still checks the complete chain and its indirections.
+
+Ordinary zR and personality zPLR records may occur in either order.
+An FDE can refer past a different CIE to the earlier one. The reader
+checks each backlink and consumes the matching relocation rows.
+Output groups all ordinary records first, keeping the original order
+within each group. [The position proof](../verification/LinkReferenceDynamicExceptionProofs.lean)
+relates the new offset to the exact sizes of preceding records and
+preserves the input function, CFA program and LSDA target. The
+[mixed replay](../verification/link_libc_mixed.py) checks both orders,
+interleaved FDEs, optimized code partitions and wrong-group mutations.
 
 The [writer](../verification/LinkReferenceDynamicExceptions.lean) packs the
 read-only tables and rewrites the signed displacements to the functions,

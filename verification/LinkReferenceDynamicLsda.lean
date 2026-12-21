@@ -40,7 +40,7 @@ def lsda (lang : Language) (b : ByteArray) (start limit len : Nat) : ResultOf (L
   need (p < limit && bytes b p == 1) "expected ULEB128 call sites"
   let (size,first) ← uleb b (p+1) limit
   let stop := first+size
-  need (size > 0 && stop ≤ limit) "invalid call-site table size"
+  need ((size > 0 || (!handler && !lang.rustStd)) && stop ≤ limit) "invalid call-site table size"
   let mut prev := 0
   let mut pos := first
   let mut used := 0
@@ -57,7 +57,7 @@ def lsda (lang : Language) (b : ByteArray) (start limit len : Nat) : ResultOf (L
     prev := pc+range
     pos := next
     if action != 0 then used := action
-  need (pos == stop && (used != 0) == handler) "inconsistent exception actions"
+  need (pos == stop && (!lang.rustStd || (used != 0) == handler)) "inconsistent exception actions"
   let last := if handler then p+dist else stop
   if handler && lang.rustStd then
     need (stop+8 ≤ last && last ≤ stop+11 && last < limit &&
@@ -65,7 +65,11 @@ def lsda (lang : Language) (b : ByteArray) (start limit len : Nat) : ResultOf (L
       "expected Rust catch and filter actions"
     return (Relr.Store.read (bytes b) start (last-start+1),0)
   need (last ≤ limit) "exception table overrun"
-  let count ← if handler then chain b stop last used else pure 0
+  -- GCC can retain the complete type and action table in the cold
+  -- partition even if its only calls now propagate to the caller.
+  -- In this case the first stored filter gives the chain length.
+  let action := if handler && used == 0 then 2*bytes b stop-1 else used
+  let count ← if handler then chain b stop last action else pure 0
   return (Relr.Store.read (bytes b) start (last-start),count)
 
 end LinkReference.Dynamic.Exceptions
