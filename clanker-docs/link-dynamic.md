@@ -211,7 +211,9 @@ and .bss families, including suffixed sections, at alignments up to 4096.
 The [proofs](../verification/LinkReferenceDynamicPackProofs.lean)
 establish input order, disjoint intervals, symbol offsets and loaded
 bytes outside the relocation fields. Each supported .eh_frame record goes into
-a common [search table](link-unwind.md#dynamic-images). The dedicated TLS,
+a common [search table](link-unwind.md#dynamic-images). C programs can
+combine [thread-local storage](link-tls.md#tls-across-translation-units)
+with those ordinary sections. The dedicated shared TLS,
 C++ exception and Rust startup profiles currently take one regular object.
 
 Ordinary .bss occupies the zero-filled end of the writable PT_LOAD.

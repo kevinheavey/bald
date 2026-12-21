@@ -222,9 +222,9 @@ to each thread and library. It compares with GNU ld and optionally Bald.
 
 ## Glibc startup
 
-On Linux x86-64 with glibc 2.34 or later, the TLS profile of `--glibc`
-links one PIE object defining `main`. [Ordinary C startup](link-dynamic.md#calling-the-library-from-c)
-also takes multiple objects. The linker supplies the entry point and
+On Linux x86-64 with glibc 2.34 or later, `--glibc` links a PIE
+defining `main`. [Ordinary C startup](link-dynamic.md#calling-the-library-from-c)
+supports TLS in one or more regular objects. The linker supplies the entry point and
 a dependency on `libc.so.6`. The C and C++ paths need no CRT object or
 host library at link time. [Rust panic handling](link-unwind.md#rust-panics-in-a-pie)
 takes a shared Rust standard library from the same toolchain as the
@@ -293,3 +293,44 @@ positive and negative addends and a 64-byte-aligned zero tail. A separate
 example checks two caller PCs with backtrace. The replay damages the
 startup code, both offset widths, template, headers and dynamic tables
 and checks rejection.
+
+## TLS across translation units
+
+A [multi-object C PIE](../verification/LinkReferenceDynamicLibcObjects.lean)
+can define TLS in any regular object. The same packing pass places ordinary
+and thread-local contributions. Initialized sections go into `.tdata`.
+Zero-fill for `.tbss` extends PT_TLS independently of the ordinary BSS
+at the end of PT_LOAD. The program can use callbacks, local addresses,
+ordinary imports, global pointers and unwind tables at the same time.
+
+```sh
+echo '__thread int n = 41;' | gcc -O2 -fPIE -x c -c -o state.o -
+echo 'extern __thread int n; int main(void) { return ++n; }' |
+    gcc -O2 -fPIE -x c -c -o use.o -
+"$ref" -o client -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc use.o state.o
+./client || test "$?" = 42
+python3 verification/link_libc_tls_objects.py "$ref" --bald target/debug/bald-elf
+```
+
+[The TLS reader](../verification/LinkReferenceDynamicExecTls.lean)
+accepts TPOFF32 and TPOFF64 with signed addends and RIP-relative
+GOTTPOFF loads or adds. Regular definitions in the main executable
+bind locally. Each distinct initial-exec target gets one read-only
+word in `.got.tpoff`, including when several input files request it.
+The original opcodes and registers survive. The offsets need no
+runtime relocation. This path requires the TLS definitions at link
+time and does not export them to other modules.
+
+[The proofs](../verification/LinkReferenceDynamicExecTlsProofs.lean)
+cover slot sharing and the address computed by both instruction forms
+at arbitrary load bias after any sequence of modeled PLT calls.
+The certificate checks file mappings and excludes runtime writes
+to these bytes. `Libc.executableByte` supplies the same per-thread
+initialization and isolation result as for the single-object path.
+
+[The replay](../verification/link_libc_tls_objects.py) combines two files
+defining TLS with a third using the variables from startup callbacks,
+main and a pthread. GCC and Clang generate initial-exec and local-exec
+accesses. An assembly case checks both immediate widths, signed addends
+and the exact displacement to the offset slot. GNU ld and Bald run the
+same objects. Input and output mutations exercise both readers.

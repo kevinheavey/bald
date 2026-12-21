@@ -15,6 +15,7 @@ structure ObjectFile where
 
 def family (p : LinkObjects.Part) :=
   if let some k := LinkArrays.family p.name then Callbacks.label k else
+  if LinkObjects.isTls p.flags then (if p.zeroFill then ".tbss" else ".tdata") else
   if p.zeroFill then ".bss" else
     if p.flags == 6 then ".text" else if p.flags == 3 then ".data" else ".rodata"
 
@@ -27,6 +28,12 @@ private def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects
     (s : Section) (name : Name) : Except String LinkObjects.Part := do
   let off := number b 40 8 + 64*s.index
   let a := max 1 (number b (off+48) 8)
+  if LinkObjects.isTls s.flags then
+    let zero := s.kind == 8
+    need (s.flags == 0x403 && page % a == 0 &&
+      ((zero && named name ".tbss") || (s.kind == 1 && named name ".tdata")) &&
+      (LinkObjects.rowOffsets f s).isEmpty) "unsupported TLS contribution"
+    return ⟨⟨md.object,idx*65536+s.index,[],false,false,[]⟩,s.size,s.flags,zero,name,a,[],s.stride⟩
   let flags := s.flags &&& 7
   let supported := (flags == 3 && named name ".data") ||
     (flags == 6 && named name ".text") || (flags == 2 && named name ".rodata")
@@ -36,9 +43,9 @@ private def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects
     LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata, .data, .bss or callback array"
   return ⟨⟨md.object,idx*65536+s.index,[],false,false,[]⟩,s.size,flags,zero,name,if array then 8 else a,[],s.stride⟩
 
-def read (files : List ByteArray) (idx : Nat) (b : ByteArray) : Except String ObjectFile := do
+def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := false) : Except String ObjectFile := do
   let f ← readInfoAs 8 1 b
-  let md ← LinkObjects.metadata idx b .reference f
+  let md ← LinkObjects.metadata idx b (if tls then .runtime else .reference) f
   let mut parts := []
   let mut frames := []
   for s in f.sections do
@@ -49,6 +56,7 @@ def read (files : List ByteArray) (idx : Nat) (b : ByteArray) : Except String Ob
           ((t.kind != 8 && t.size > 0) || s.size == 0))
         "expected allocated RELA target"
     if s.size == 0 || s.flags &&& 2 == 0 then continue
+    need (tls || !LinkObjects.isTls s.flags) "unexpected TLS in ordinary object"
     let name ← nameAt b md.strings (number b (number b 40 8+64*s.index) 4)
     if LinkObjects.isUnwind name then
       let some (part,_) ← LinkObjects.readPart idx b .runtime f md s | throw "empty unwind section"
@@ -105,12 +113,21 @@ def locate (gs : List Group) (id : Nat) : Except String (Piece × Packing.Piece)
     if let some x := g.slots.find? (·.part.block.id == id) then return (g.piece,x)
   throw "missing dynamic contribution"
 
+def packGroup (files : List ObjectFile) (parts : List LinkObjects.Part) (start : Nat)
+    (name : String) : Except String Group := do
+  if name == ".bss" || name == ".tbss" then
+    let g ← packZero (parts.filter fun p => family p == name)
+    let flags := if name == ".tbss" then 0x403 else 3
+    return {g with piece := {g.piece with label := name, sec := {g.piece.sec with flags}}}
+  pack files parts name (if name == ".text" then start else 0)
+
 /-- Retain the output section identity and add the aligned input offset.
 One record per definition is handed to the hash and version writers. -/
 def rebase (gs : List Group) (file : Nat) (s : Objects.Symbol) : Except String Objects.Symbol := do
   let (p,x) ← locate gs (file*65536+s.sect)
   need (s.value < x.part.size && s.value+s.size ≤ x.part.size &&
-    (s.kind == 0 || s.kind == (if p.label == ".text" then 2 else 1)))
+    (if LinkObjects.isTls x.part.flags then s.kind == 6 else
+      s.kind == 0 || s.kind == (if p.label == ".text" then 2 else 1)))
     "unsupported dynamic definition"
   return {s with sect := p.sec.index, value := x.addr+s.value}
 

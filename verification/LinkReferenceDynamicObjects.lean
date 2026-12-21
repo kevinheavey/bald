@@ -13,6 +13,7 @@ structure Startup where
   space : Nat := 0
   fixed : List Import := []
   functions : List Import := []
+  tls : Bool := false
 
 structure Symbols where
   defs : List Objects.Symbol
@@ -34,7 +35,7 @@ def localMatch (es : List Export) (s : Objects.Symbol) : Except String (Option N
     | some r => e.version.any (·.name == r.name)
   let some (i,e) := es.indexed.find? (fun (_,e) => e.name == name && matchVersion e)
     | return none
-  need (s.kind == 0 || s.kind == e.kind) "definition type mismatch"
+  need ((s.kind == 0 && e.kind != 6) || s.kind == e.kind) "definition type mismatch"
   return some i
 
 def visible (s : Objects.Symbol) := s.other == 0 || s.other == 3
@@ -82,6 +83,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     if let some k ← localMatch es s then
       aliases := (s.name,Sum.inr k) :: aliases
     else
+      need (s.kind != 6) "missing executable TLS definition"
       let imp ← resolveImport scope s
       aliases := (s.name,Sum.inl imp) :: aliases
       choices := imp :: choices
@@ -160,6 +162,7 @@ structure Input where
   job : Job
   files : List ObjectFile
   groups : List Group
+  tls : List ExecTls.Use
 
 def Input.bases (x : Input) (m : Map) := x.groups.flatMap (Group.bases m)
 
@@ -168,12 +171,12 @@ def inputs (soname : Name) (version interp : Option Name) (objects libs runtime 
   need (!script.active || (version.isNone && interp.isNone)) "expected a shared version script"
   need (version.all versionNameOk) "invalid version name"
   need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47) "invalid SONAME"
-  let files ← objects.indexed.mapM (fun (i,b) => read objects i b)
+  need (!boot.tls || interp.isSome) "expected interpreter for executable TLS"
+  let files ← objects.indexed.mapM (fun (i,b) => read objects i b boot.tls)
   let parts := LinkObjects.prioritize (files.flatMap ObjectFile.parts)
   need (interp.isSome || !parts.any (fun p => LinkArrays.family p.name == some .preinit))
     "shared objects cannot have a preinit array"
-  let gs ← (parts.map family).eraseDups.mapM fun n =>
-    if n == ".bss" then packZero parts else pack files parts n (if n == ".text" then boot.space else 0)
+  let gs ← (parts.map family).eraseDups.mapM (packGroup files parts boot.space)
   let sources := snapshots libs runtime
   let providers ← (sources.take libs.length).mapM readLibrary
   let scope := boot.functions.map (fun i => Offer.mk i false) ++ providers.flatMap offers
@@ -194,10 +197,15 @@ def inputs (soname : Name) (version interp : Option Name) (objects libs runtime 
   let direct := sites.filterMap Action.field
   need (decide ((sites.map Action.span).Pairwise fun a b => a.apart b))
     "overlapping dynamic instructions or pointers"
+  let tls := sites.filterMap Action.thread
+  -- An executable can bind every regular TLS reference internally.
+  -- Keep STT_TLS out of the ordinary dynamic resolution scope.
+  let exports := if boot.tls then syms.exports.filter (·.kind != 6) else syms.exports
   let j : Job :=
-    {soname, nodes := script.nodes, pieces := gs.map Group.piece ++ fixups.got, exports := syms.exports, fixups, direct,
+    {soname, nodes := script.nodes, pieces := gs.map Group.piece ++ fixups.got ++ ExecTls.reserve tls,
+     exports, fixups, direct,
      imports := syms.imports, weakImports := syms.weak, calls, pointers, startup, libraries := sources,
      needed := providers.map (·.dir.soname)}
-  return ⟨j,files,gs⟩
+  return ⟨j,files,gs,tls⟩
 
 end LinkReference.Dynamic.Batch

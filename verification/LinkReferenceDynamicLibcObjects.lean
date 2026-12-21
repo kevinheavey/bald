@@ -7,7 +7,7 @@ namespace LinkReference.Dynamic.Libc
 open Relr.Elf Relr.Elf.Objects
 
 def cStartup : Batch.Startup :=
-  { name := "main", space := (stub 0).length, fixed := [start], functions }
+  { name := "main", space := (stub 0).length, fixed := [start], functions, tls := true }
 
 def ordinary (loader : Name) (objects libs runtime : List ByteArray)
     (now : Bool) (runpath : Option Name) : Except String Image := do
@@ -25,9 +25,12 @@ def ordinary (loader : Name) (objects libs runtime : List ByteArray)
     pieces, now, runpath, startup := some (loader,0),
     calls := call :: x.job.calls, needed := soname :: x.job.needed}
   let j ← FrameIndex.attach plan j (x.files.flatMap Batch.ObjectFile.frames) x.bases
-  let m := (plan j).spots
-  let fields := j.fields m ++ j.fixups.fields m
-  return ⟨j,fields,addr m ".text"+offset,none,j.fixups,none⟩
+  let l := plan j
+  let m := l.spots
+  let tls := ExecTls.fields x.tls m (threadPointer l)
+  let fields := j.fields m ++ j.fixups.fields m ++ tls
+  let final := if tls.isEmpty then j else {j with pieces := j.pieces.map (ExecTls.patch m tls)}
+  return ⟨final,fields,addr m ".text"+offset,none,final.fixups,none,x.tls⟩
 
 /-- Retain the specialized TLS and exception readers for their
 single-object profiles. Use ordinary packing when a C object needs
@@ -40,10 +43,11 @@ def needsBatch (b : ByteArray) : Except String Bool := do
   for s in f.sections do
     if s.flags &&& 2 == 0 || s.size == 0 then continue
     let name ← nameAt b strings (number b (number b 40 8+64*s.index) 4)
-    if LinkObjects.isTls s.flags || isExceptionTable name then return false
+    if isExceptionTable name then return false
+    if LinkObjects.isTls s.flags then continue
     let rows := LinkObjects.rowOffsets f s
     if LinkArrays.isArray s.kind || s.kind == 8 || (s.flags &&& 1 != 0 && !rows.isEmpty) ||
-        rows.any (fun p => gotKind (number b (p+8) 4)) then
+        rows.any (fun p => gotKind (number b (p+8) 4) || number b (p+8) 4 == 22) then
       ordinary := true
   return ordinary
 

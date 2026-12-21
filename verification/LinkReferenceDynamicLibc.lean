@@ -15,6 +15,7 @@ structure Image where
   exceptions : Option Exceptions.Expected
   fixups : Fixups
   rust : Option RustStd.Library
+  tls : List ExecTls.Use
 
 def Image.layout (x : Image) := x.fixups.layout x.job
 
@@ -62,7 +63,7 @@ def prepare (loader : Name) (b : ByteArray) (now : Bool := false)
   need (locations == x.groups.flatMap (Group.bases final.spots) &&
     x.fixups.fields l.spots == x.fixups.fields final.spots && threadPointer l == threadPointer final) "unstable PIE placement"
   let exceptions ← x.exceptions.mapM (Exceptions.place · (addr final.spots ".eh_frame") locations)
-  return ⟨j,fields,base+x.entry,exceptions,x.fixups,std⟩
+  return ⟨j,fields,base+x.entry,exceptions,x.fixups,std,[]⟩
 
 def Image.physical (x : Image) (b : ByteArray) : LinkLayout.Image :=
   ⟨b.size,x.fields,bytes b⟩
@@ -94,6 +95,7 @@ structure Certificate (x : Image) (b : ByteArray) where
   present : x.layout.Present b
   calls : Calls x.job x.layout.spots b
   entry : Entry x b obj
+  tls : ExecTls.Installed x.tls x.layout.spots (threadPointer x.layout) x.fields obj b
   valid : LinkLayout.Valid (x.physical b)
   frames : Frames.check x.job.ranges b true
   installed : x.fixups.Installed x.layout.spots b obj
@@ -112,7 +114,9 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
               if frames : Frames.check x.job.ranges b true then
                 if exc : ∀ e ∈ x.exceptions.toList, x.job.ranges ≠ [] ∧ Exceptions.Installed e b o then
                   if fix : x.fixups.Installed x.layout.spots b o then
-                    return ⟨o,src,app,pub,spans,ok,calls,entry,valid,frames,fix,exc⟩
+                    if tls : ExecTls.Installed x.tls x.layout.spots (threadPointer x.layout) x.fields o b then
+                      return ⟨o,src,app,pub,spans,ok,calls,entry,tls,valid,frames,fix,exc⟩
+                    throw "invalid executable TLS fields"
                   throw "invalid PIE pointer or indirect call"
                 throw "invalid exception frame edges"
               throw "invalid PIE unwind index"
