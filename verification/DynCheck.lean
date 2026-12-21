@@ -136,7 +136,7 @@ import LinkReferenceDynamicVersionProofs
 import LinkReferenceDynamicLibcProofs
 import LinkReferenceDynamicLibcTlsProofs
 import LinkReferenceDynamicLibcScope
-import LinkReferenceDynamicTlsConsumerProofs
+import LinkReferenceDynamicDtv
 import LinkReferenceDynamicTlsLocalProofs
 
 open Relr
@@ -178,6 +178,7 @@ run_cmd do
     ``LinkReference.Dynamic.TlsUse.input_exact, ``LinkReference.Dynamic.TlsUse.sharing,
     ``LinkReference.Dynamic.TlsUse.linked, ``LinkReference.Dynamic.TlsUse.access,
     ``LinkReference.Dynamic.TlsUse.resolver, ``LinkReference.Dynamic.TlsUse.providerAddress,
+    ``LinkReference.Dynamic.TlsUse.dynamicAddress, ``LinkReference.Dynamic.TlsUse.firstDynamic,
     ``Dynamic.Shard.Bits.mask,
     ``Dynamic.Shard.Bits.wordBound,
     ``Dynamic.Shard.Bits.publication,

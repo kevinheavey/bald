@@ -147,6 +147,11 @@ late loading into a multithreaded process, distinct addresses and
 writes, and rejection of damaged input sequences and output records.
 The Lean consumer also runs against GNU ld and Bald providers.
 
+The [dynamic thread vector replay](dyn-dtv.md#lean-linked-instruction-fields)
+forces dynamic descriptor allocation for Lean-linked libraries and
+checks GD and TLSDESC access across three successive uses of one module
+ID. Four persistent threads verify fresh initialization and cached writes.
+
 ## Local-dynamic access
 
 A shared object with private TLS and exported functions can use

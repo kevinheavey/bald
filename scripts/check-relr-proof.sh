@@ -146,6 +146,7 @@ check_dynamic_threads() {
     python3 verification/dyn_lifetime.py --linker "$linker"
     python3 verification/dyn_concurrent.py --linker "$linker"
     python3 verification/dyn_dtv.py --linker "$linker"
+    python3 verification/dyn_dtv.py --reference "$out/LinkReferenceDynamicMain"
     python3 verification/dyn_parity.py --linker "$linker"
 }
 

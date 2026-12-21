@@ -227,10 +227,10 @@ locates this library and its dependencies at execution time. rustc's
 LLVM zPLR encoding uses the same indirect personality and LSDA fields
 as GCC. The reader also checks LLVM's catch and negative filter actions.
 
-[PIE relocations](../verification/LinkReferenceDynamicLibcRelocs.lean)
+[PIE relocations](../verification/LinkReferenceDynamicFixups.lean)
 allocate a GLOB_DAT slot for each distinct function used by GOTPCREL
-indirect calls or RIP-relative pointer loads. The latter preserve the
-output register, including the REX.R bit. Vtables and panic source
+indirect calls, tail jumps or RIP-relative pointer loads. Pointer loads
+preserve the output register, including the REX.R bit. Vtables and panic source
 locations use RELATIVE pointers to local code and data.
 `Libc.indirectAccess` and `Libc.relocatedPointer`
 connect the instruction and dynamic requests to the words installed
