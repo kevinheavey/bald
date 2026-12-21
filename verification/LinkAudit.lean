@@ -39,7 +39,7 @@ private def mergeLabels (j : Job) (out : FileInfo) (l : Layout) : ResultOf Unit 
       else none
     need (expected.isPerm actual) "missing or misplaced mergeable local symbol"
 
-private def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
+def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
     ResultOf (Option Nat) := do
   let mut addr := hint
   -- Local names may repeat in other files. Recover the base from
@@ -112,10 +112,10 @@ private def locateParts (j : Job) (b : ByteArray) (out : FileInfo) (ps : List Se
     let some addr ← labelBase j p out (known.lookup p.block.id) | throw "no unambiguous section label"
     return addr
 
-private def placeParts (j : Job) (b : ByteArray)
+def placeParts (j : Job) (b : ByteArray)
     (resolve : FileInfo → List Segment → ResultOf (Part → ResultOf Nat))
-    (provided : List (List Nat) := []) : ResultOf Layout := do
-  let f ← readInfoAs 8 2 b
+    (provided : List (List Nat) := []) (machine : Nat := 62) : ResultOf Layout := do
+  let f ← readInfoFor 8 2 machine b
   let start := number b 32 8
   let n := number b 56 2
   need (start ≥ 64 && number b 54 2 == 56 && n > 0 && start + n*56 ≤ b.size) "PHDR extent"

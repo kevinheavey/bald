@@ -16,8 +16,8 @@ structure Term where
 def Term.winner (t : Term) (j : Job) :=
   (t.operand.map Ref.key).bind (lookup j.source.input)
 
-def Term.destination (t : Term) (j : Job) : Int :=
-  (((t.winner j).map (target (layout j))).getD 0 : Int) + t.addend
+def Term.destination (t : Term) (j : Job) (l : Layout := layout j) : Int :=
+  (((t.winner j).map (target l)).getD 0 : Int) + t.addend
 
 structure Fixup where
   owner : Nat
@@ -40,20 +40,20 @@ def Fixup.winner (r : Fixup) (j : Job) := r.key.bind (lookup j.source.input)
 def Fixup.field (r : Fixup) (kind : LinkLayout.Kind) : Site :=
   ⟨r.owner,r.offset,kind,r.key,r.addend,r.operand.any Ref.weak⟩
 
-def Fixup.destination (r : Fixup) (j : Job) : Int :=
+def Fixup.destination (r : Fixup) (j : Job) (l : Layout := layout j) : Int :=
   let winner := r.winner j
-  ((winner.map (target (layout j))).getD 0 : Int) + r.addend
+  ((winner.map (target l)).getD 0 : Int) + r.addend
 
 def Fixup.gotKey (r : Fixup) : ResultOf Nat := do
   let some k := r.key | throw "expected symbol for GOT relocation"
   need (r.addend == 0) "unexpected GOT addend"
   return k
 
-def Fixup.slot (r : Fixup) (j : Job) : ResultOf Nat := do
-  Got.address j (← r.gotKey)
+def Fixup.slot (r : Fixup) (j : Job) (l : Layout := layout j) : ResultOf Nat := do
+  Got.address j (← r.gotKey) l
 
-def Fixup.place (r : Fixup) (j : Job) :=
-  (atId (layout j) r.owner).address + r.offset
+def Fixup.place (r : Fixup) (j : Job) (l : Layout := layout j) :=
+  (atId l r.owner).address + r.offset
 
 /-- Lower already encoded instructions to checked, non-overlapping
 word writes. The common writer still owns serialization and file bounds. -/
@@ -71,6 +71,7 @@ structure Backend where
   flags : Nat := 0
   acceptsFlags : Nat → Bool := (· == flags)
   ialign : Nat := 4
+  mayRelax : Bool := false
   width : Nat → ResultOf Nat
   span : Nat → Int → ByteArray → Nat → Nat → ResultOf Nat := fun c _ _ _ _ => width c
   original : Nat → ByteArray → Nat → Nat → Nat := fun _ => number
@@ -159,8 +160,15 @@ def materialize (j : Job) (rs : List Fixup)
     (emit : Fixup → ResultOf (List Site)) : ResultOf Job := do
   install j (← rs.mapM emit).flatten
 
+/-- Keep the selected operands in input coordinates until the producer
+or the audit chooses the placement and instruction widths. -/
+structure InputPlan where
+  arch : Backend
+  job : Job
+  rows : List Fixup
+
 def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkOptions) :
-    ResultOf Job := do
+    ResultOf InputPlan := do
   let rules := Packing.ScriptLayout.rules opt
   let inputs ← objects.indexed.mapM fun (idx,b) => readObject arch rules idx b
   let (i,parts,abs) ← assemble inputs.length opt .reference (inputs.map Prod.fst)
@@ -168,6 +176,10 @@ def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkO
   let live := (inputs.flatMap Prod.snd).filter fun r => j.parts.any (·.block.id == r.owner)
   let uses ← (live.filter fun r => arch.got r.code).mapM Fixup.gotKey
   let placed ← Got.reserve j uses
+  return ⟨arch,placed,live⟩
+
+def InputPlan.finish (plan : InputPlan) : ResultOf Job := do
+  let ⟨arch,placed,live⟩ := plan
   let final ← arch.relocate placed live
   need (target (layout final) final.start % arch.ialign == 0) "unaligned entry point"
   if Supported final then return final
@@ -175,5 +187,8 @@ def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkO
 
 def image (arch : Backend) (j : Job) : Runtime.Image :=
   ⟨j.source,layout j,directory j arch.machine arch.flags,[]⟩
+
+def InputPlan.image (plan : InputPlan) : ResultOf Runtime.Image := do
+  return Arch.image plan.arch (← plan.finish)
 
 end LinkReference.Arch

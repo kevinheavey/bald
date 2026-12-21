@@ -167,7 +167,7 @@ private def needsRuntime : Bundle → Bool
 private inductive Mode where
   | ordinary | runtime | merge
 
-private def readRequest (args : List String) : IO ((Request × Mode) ⊕ Runtime.Image) := do
+private def readRequest (args : List String) : IO ((Request × Mode) ⊕ Arch.InputPlan) := do
   let a ← IO.ofExcept (parse {} args)
   let script ← a.scriptPath.mapM IO.FS.readFile
   let opt := { a.options with
@@ -192,7 +192,7 @@ private def readRequest (args : List String) : IO ((Request × Mode) ⊕ Runtime
         IO.ofExcept (RiscV.choose objects (a.relax.getD true))
       else if a.relax.isSome then throw (IO.userError "relaxation options require RISC-V")
       else pure arch
-      return .inr (Arch.image arch (← IO.ofExcept (Arch.prepare arch objects a.gc opt)))
+      return .inr (← IO.ofExcept (Arch.prepare arch objects a.gc opt))
   if a.relax.isSome then throw (IO.userError "relaxation options require RISC-V")
   let runtime := a.runtime || inputs.any needsRuntime
   let profile := if runtime then ReadMode.runtime else .reference
@@ -213,16 +213,16 @@ def main (args : List String) : IO Unit := do
       | .inl (r,.merge) => IO.ofExcept (Merge.link r)
       | .inl (r,.ordinary) => IO.ofExcept (Boundaries.link r)
       | .inr x => do
-        let some b := x.encode | throw (IO.userError "unrepresentable layout or relocation")
+        let some b := (← IO.ofExcept x.image).encode | throw (IO.userError "unrepresentable layout or relocation")
         pure b
     IO.FS.withFile name .writeNew fun f => f.write b
     IO.setAccessRights name {user := {read := true, write := true, execution := true}}
   | "--check" =>
-    let verify := match request with
-      | .inl (r,.runtime) => Runtime.check r
-      | .inl (r,.merge) => Merge.check r
-      | .inl (r,.ordinary) => Boundaries.check r
-      | .inr x => x.check
+    let verify ← match request with
+      | .inl (r,.runtime) => pure (Runtime.check r)
+      | .inl (r,.merge) => pure (Merge.check r)
+      | .inl (r,.ordinary) => pure (Boundaries.check r)
+      | .inr x => do pure (← IO.ofExcept x.image).check
     unless verify (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the reference layout")
   | _ =>

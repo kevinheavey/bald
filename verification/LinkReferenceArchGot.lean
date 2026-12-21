@@ -30,9 +30,9 @@ def matchesKey (j : Job) (k : Nat) (s : Site) :=
   s.owner == owner j && s.key == some k && decide (s.kind = .abs64) &&
     s.addend == 0 && s.offset % 8 == 0
 
-def address (j : Job) (k : Nat) : ResultOf Nat := do
+def address (j : Job) (k : Nat) (l : Layout := layout j) : ResultOf Nat := do
   let fields := sites j.source (oracle j.source.input)
   let some s := fields.find? (matchesKey j k) | throw "missing static GOT entry"
-  return (atId (layout j) (owner j)).address + s.offset
+  return (atId l (owner j)).address + s.offset
 
 end LinkReference.Arch.Got

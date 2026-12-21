@@ -11,7 +11,7 @@ theorem settled {align j rs choices out} (ok : settle align j rs choices = .ok o
     ∃ last edits placed,
       padding j rs last = .ok edits ∧ resize edits j = .ok placed ∧
       let moved := rs.map (moveFixup j edits)
-      materialize placed moved (encode align placed moved) = .ok out := by
+      materialize placed moved (fun r => encode align placed moved r) = .ok out := by
   generalize h : saving choices = n
   induction n using Nat.strongRecOn generalizing choices with
   | ind n ih =>

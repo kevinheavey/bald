@@ -14,15 +14,15 @@ private def width : Nat → ResultOf Nat
   | 33 | 37 | 52 | 53 | 54 => pure 1
   | _ => throw "unsupported RISC-V relocation"
 
-def targetOK (align : Nat) (j : Job) (r : Fixup) : Bool :=
-  let dest := r.destination j
+def targetOK (align : Nat) (j : Job) (r : Fixup) (l : Layout := layout j) : Bool :=
+  let dest := r.destination j l
   (r.operand.isNone || (r.winner j).isSome) && dest % ↑align == 0 &&
     decide (0 ≤ dest ∧ dest < 2^64)
 
-def call (align : Nat) (j : Job) (r : Fixup) : ResultOf (List Site) := do
-  need (r.place j % align == 0 && targetOK align j r &&
+def call (align : Nat) (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
+  need (r.place j l % align == 0 && targetOK align j r l &&
     (r.width != 2 || r.flags % 2 == 1)) "invalid RV64 call address"
-  let delta := r.destination j - r.place j
+  let delta := r.destination j l - r.place j l
   let put := Arch.word r.owner
   let halfword := Arch.half r.owner r.offset
   let upper := r.original % 2^32
@@ -38,10 +38,10 @@ def call (align : Nat) (j : Job) (r : Fixup) : ResultOf (List Site) := do
   let (a,b) ← pair upper lower delta
   return [put r.offset a,put (r.offset+4) b]
 
-def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) : ResultOf (List Site) := do
-  if r.code == 18 || r.code == 19 then return ← call align j r
-  let dest := r.destination j
-  let pc := r.place j
+def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
+  if r.code == 18 || r.code == 19 then return ← call align j r l
+  let dest := r.destination j l
+  let pc := r.place j l
   let put := Arch.word r.owner
   let halfword := Arch.half r.owner r.offset
   if r.code == 43 then return ← nops r pc
@@ -52,15 +52,15 @@ def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) : ResultOf (Lis
   if r.code == 57 then
     need (decide (-2147483648 ≤ dest-pc ∧ dest-pc < 2147483648)) "R_RISCV_32_PCREL out of range"
     return [r.field .pc32]
-  if arithmetic r.code || r.code == 60 || r.code == 61 then return ← data j r
+  if arithmetic r.code || r.code == 60 || r.code == 61 then return ← data j r l
   need (pc % align == 0) "unaligned RISC-V instruction"
   if r.width == 2 then need (r.flags % 2 == 1) "RVC relocation requires compressed code"
   if r.code == 26 && r.width == 2 then
     need (r.original % 128 == 0x37) "expected LUI"
     return halfword (← lui16 (r.original / 128 % 32) (LinkLayout.signed64 dest))
-  if r.code == 46 then return halfword (← address j rs r)
-  if r.code == 20 || (23 ≤ r.code && r.code ≤ 28) then return [put r.offset (← address j rs r)]
-  need (targetOK align j r) "invalid RV64 branch address"
+  if r.code == 46 then return halfword (← address j rs r l)
+  if r.code == 20 || (23 ≤ r.code && r.code ≤ 28) then return [put r.offset (← address j rs r l)]
+  need (targetOK align j r l) "invalid RV64 branch address"
   let delta := dest - pc
   if r.code == 16 then return [put r.offset (← branch r.original delta)]
   if r.code == 44 then return halfword (← cb r.original delta)
@@ -87,7 +87,7 @@ def settle (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : Res
   if _less : saving next < saving choices then
     return ← settle align j rs next
   let moved := rs.map (moveFixup j edits)
-  materialize placed moved (encode align placed moved)
+  materialize placed moved (fun r => encode align placed moved r)
 termination_by saving choices
 decreasing_by simpa [next] using _less
 
@@ -98,6 +98,7 @@ def validFlags (f : Nat) := f < 8 || (16 ≤ f && f < 24)
 
 def backend (flags : Nat) (relax : Bool) : Backend where
   machine := 243
+  mayRelax := relax
   got := (· == 20)
   flags := flags
   acceptsFlags f := validFlags f && f / 2 == flags / 2 && (f % 2 == 0 || flags % 2 == 1)

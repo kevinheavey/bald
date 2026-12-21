@@ -1,11 +1,7 @@
+import LinkReferenceArchDecode
 import LinkReferenceRiscV
 
 namespace LinkReference.RiscV
-
-def jalDelta (w : Nat) : Int :=
-  let raw : Int := ↑(w / 2147483648 * 1048576 + w / 4096 % 256 * 4096 +
-    w / 1048576 % 2 * 2048 + w / 2097152 % 1024 * 2)
-  if raw < 1048576 then raw else raw - 2097152
 
 private theorem fields (rd a b c d : Nat) (reg : rd < 32) (ha : a < 256) (hb : b < 2)
     (hc : c < 1024) (hd : d < 2) :
@@ -53,12 +49,6 @@ theorem jal_read {rd delta w} (reg : rd < 32) (ok : jal rd delta = .ok w) :
   have even : imm % 2 = 0 := by unfold imm; omega
   rw [join imm even]
   exact signed delta (by omega)
-
-def pairDelta (a b : Nat) : Int :=
-  let hi : Int := ↑(a / 4096)
-  let lo : Int := ↑(b / 1048576)
-  (if hi < 524288 then hi else hi - 1048576) * 4096 +
-    (if lo < 2048 then lo else lo - 4096)
 
 theorem pair_read {upper lower delta a b} (ok : pair upper lower delta = .ok (a,b)) :
     a % 4096 = upper % 4096 ∧ b % 1048576 = lower % 1048576 ∧ pairDelta a b = delta := by
