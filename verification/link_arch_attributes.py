@@ -62,14 +62,14 @@ lo: addi a0,a0,%lo(amount)
     init = "lla gp,__global_pointer$"
     unknown = main(0, init)
     gp = main(1, init)
-    check("fixed", unknown)
+    check("attr-fixed", unknown)
     check("gp", gp)
     for tag in [2, 3, 1024]:
         # Reading gp for a shortened address would return 43.
         check(f"platform-{tag}", main(tag, "li gp,1"), short=False)
     shadow = extra("shadow", 16, 2)
     check("shadow-mixed", unknown, shadow, short=False)
-    run(args.ref, "--audit", "fixed", *flags, "--gc-sections", unknown, shadow,
+    run(args.ref, "--audit", "attr-fixed", *flags, "--gc-sections", unknown, shadow,
         failure="uncaught exception")
     reject(args.ref, "incompatible RISC-V x3 usage", *flags, gp, shadow)
     reject(args.ref, "incompatible RISC-V x3 usage", *flags, unknown, extra("tmp", 16, 3))
