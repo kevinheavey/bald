@@ -914,9 +914,23 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   the active mode and COFF-only state as inputs. For a switch left by the
   COFF error-limit handler, [normalization](../verification/aeneas/CliGuardCoff.lean)
   checks both `/?` and `-?`. Native mode requires a nonempty suffix and
-  recognition by the COFF table. Formatting the slash and suffix, the
-  outcome of the error-limit handler, platform transport and path
-  existence remain outside the proof.
+  recognition by the COFF table. Formatting the slash and suffix,
+  platform transport and path existence remain outside the proof.
+* [The COFF diagnostic limit](../verification/aeneas/CliLimitRoute.lean)
+  is checked on the original switch before normalization. Only the
+  native and COFF drivers run this handler. A slash or `-?` selects
+  COFF mode, while plain `-errorlimit:` requires COFF mode or the
+  COFF driver. The [key](../verification/aeneas/CliLimitParse.lean)
+  folds ASCII case. The original spelling and the whole value after
+  the first colon are preserved, including extra colons. The
+  [signed decimal reader](../verification/aeneas/CliLimitCount.lean)
+  accepts a minus, rejects a plus and checks the signed 32-bit bounds.
+  Negative counts wrap to the machine word size. An invalid count sets
+  the live limit to 20 and defers the offending spelling. A valid count
+  clears the pending error. The [history proof](../verification/aeneas/CliLimitHistory.lean)
+  finds the last claimed switch for any sequence supplied to this handler.
+  Other handlers, diagnostic output, the early information-only scan and
+  allocation of a rejected spelling remain separate.
 * [Switch priority](../verification/aeneas/CliGuardRefines.lean) checks
   late flavor selection, the removed personality option and retries of
   bare gold and mold options before validation. The alias bit is an input.

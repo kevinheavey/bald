@@ -873,6 +873,7 @@ cli() {
         CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
         CliGuard/{TypesExternal,Types,FunsExternal,Funs} CliConflict
         CliCluster/{Types,FunsExternal,Funs}
+        CliLimit/{Types,FunsExternal,Funs}
         CliTail/{TypesExternal,Types,FunsExternal,Funs} CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
         CliDiagnostics CliSlotGrammar CliSwitchRefines
@@ -902,6 +903,8 @@ cli() {
         CliClusterNames CliClusterWarning CliClusterScan CliClusterBounds
         CliClusterParse CliClusterRun CliClusterQueue
         CliGuardSpellings CliGuardSearch
+        CliLimitSigned CliLimitCount CliLimitKey CliLimitParse CliLimitParts
+        CliLimitSetting CliLimitGate CliLimitHistory CliLimitRoute
         CliSeparator CliSeparatorRun CliSeparatorRoute
         CliIndexCheck CliIndexArray CliIndexPath CliIndexNames CliIndexLongest
         CliElfTable CliMachoTable CliCoffTable CliMingwTable CliGnuTable
@@ -952,6 +955,15 @@ cli() {
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -strict-joins -split-files -dest CliWorkers cli_workers.llbc
     cp "$src"/CliWorkers/{TypesExternal,FunsExternal}.lean CliWorkers/
+    # The signed error-limit reader uses the same unsigned parser as thread counts.
+    frontend --no-code-duplication --start-from crate::setting --include bald_args_state \
+        --include bald_args_spelling::numbers::coff_error_limit --include bald_args_spelling::numbers::llvm_signed \
+        --opaque bald_args_spelling::numbers::llvm_unsigned --dest-file "$out/cli_limit.llbc" \
+        -- --locked -p bald-args-coff-error-limit --lib --no-default-features
+    mkdir CliLimit
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -filter-trait-methods -strict-joins -namespace CliLimit -split-files -dest CliLimit cli_limit.llbc
+    cp "$src/CliLimit/FunsExternal.lean" CliLimit/
     translate cli_trie driver-options-trie --start-from crate::transition \
         --start-from crate::exact --start-from crate::lookup --start-from crate::sorted::find
     # Keep the compiled table, alias passes and emulation choices in the
