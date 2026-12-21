@@ -203,10 +203,13 @@ recomputes ALIGN padding in input offset order, section sizes, symbol
 values and sizes, section-relative addends, literal and relocation
 offsets and final placement from original coordinates. Labels or address
 references into an instruction prevent its deletion. The pass widens
-out-of-range instructions and rechecks the rest. It terminates because
-the total bytes removed by optional edits strictly decrease on each
-retry. It may keep a longer instruction if a later change would let
-it shrink again.
+out-of-range instructions and rechecks the rest. The
+[progress proof](../verification/LinkReferenceRiscVProgress.lean)
+shows that changing any choice strictly decreases the total bytes
+removed by optional edits. At a successful link, another widening
+pass at the final addresses leaves every choice unchanged. The
+algorithm may keep a longer instruction if a later change would
+let it shrink again.
 
 [Base relaxation](../verification/LinkReferenceRiscVBase.lean)
 can remove a hinted LUI or AUIPC when all its low users can use x0 and

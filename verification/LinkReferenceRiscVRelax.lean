@@ -58,7 +58,7 @@ def compressible (r : Fixup) :=
   let rd := r.original / 128 % 32
   r.code == 26 && r.flags % 2 == 1 && rd != 0 && rd != 2
 
-def candidate (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit := do
+private def propose (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit := do
   guard r.relax
   guard (j.parts.any fun p => p.block.id == r.owner && partPermissions p == 5)
   guard (!pinned j rs r)
@@ -71,6 +71,10 @@ def candidate (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit 
     | 26 => if compressible r then some 2 else none
     | _ => none
   return {site := r, kept := size}
+
+/-- Only shortening edits enter the optional worklist. -/
+def candidate (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit :=
+  (propose j rs gp r).filter fun e => 0 < e.saving
 
 def needed (address align : Nat) := (align - address % align) % align
 
@@ -136,6 +140,14 @@ def resize (edits : List Edit) (j : Job) : ResultOf Job := do
     {p with size := move id p.size, labels, block.object := update p.block.object, block.sites := sites}
   selectParts j.source.gc j.options .reference input parts j.absolute
 
+/-- Keep an unchanged edit intact. Once the high instruction reappears,
+its low users no longer need to be rebased. A full-width instruction
+requires no edit. -/
+def Edit.widenTo (e : Edit) (n : Nat) : Option Edit :=
+  if e.kept == n then some e
+  else if e.kept < n && n < e.site.width then some {e with kept := n, lows := []}
+  else none
+
 /-- Widths can only increase. A tail call can widen twice, from C.J
 to JAL and finally back to its original AUIPC/JALR pair. -/
 def widen (j placed : Job) (edits : List Edit) (e : Edit) : Option Edit := do
@@ -144,10 +156,10 @@ def widen (j placed : Job) (edits : List Edit) (e : Edit) : Option Edit := do
     let dest := r.destination placed
     if e.kept == 0 && (baseChoice e.useGP placed (layout placed) dest).isSome then return e
     guard (compressible r && canLui (LinkLayout.signed64 dest))
-    return {e with kept := 2, lows := []}
+    return ← e.widenTo 2
   let delta := r.destination placed - r.place placed
   if e.kept == 2 && near delta then return e
   guard (e.site.width == 8 && reachable delta)
-  return {e with kept := 4}
+  e.widenTo 4
 
 end LinkReference.RiscV

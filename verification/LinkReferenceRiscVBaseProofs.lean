@@ -144,14 +144,15 @@ theorem relative_image {flags relax gp initial rs out b}
     (file : (image (backend flags relax gp) out).encode = some b) :
     ∃ last edits placed,
       padding initial rs last = .ok edits ∧ resize edits initial = .ok placed ∧
+      last.filterMap (widen initial placed edits) = last ∧
       layout out = layout placed ∧
       ∀ r ∈ rs.map (moveFixup initial edits),
         (r.code = 24 ∨ r.code = 25 ∨ r.code = 27 ∨ r.code = 28) →
         ∀ t use, r.relativeTo = some (t,use) →
           Access placed (layout placed) r t use (number b (r.file out) 4) := by
-  obtain ⟨last,edits,placed,pads,resized,done⟩ := settled linked
+  obtain ⟨last,edits,placed,pads,resized,stable,done⟩ := settled linked
   obtain ⟨_,placement,encoded⟩ := materialized done
-  refine ⟨_,_,_,pads,resized,placement,?_⟩
+  refine ⟨_,_,_,pads,resized,stable,placement,?_⟩
   intro r mem kind t use base
   obtain ⟨ws,enc,live⟩ := encoded r mem
   obtain ⟨w,step,hit⟩ := relative_site enc kind base
