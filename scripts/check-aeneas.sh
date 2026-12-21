@@ -409,7 +409,8 @@ slot_assignment() {
 }
 
 key_numbers() {
-    frontend --start-from crate::fresh_entry --start-from bald_resolve_names::ShardEntry::matches \
+    frontend --start-from crate::occurrence_key \
+        --start-from crate::fresh_entry --start-from bald_resolve_names::ShardEntry::matches \
         --start-from bald_resolve_names::ShardEntry::table_hash --include 'bald_resolve_names::_::table_hash' \
         --include 'bald_resolve_names::_::new' --include 'bald_resolve_names::_::matches' \
         --start-from crate::encode_key --start-from crate::keyed_local --start-from bald_resolve_names::lookup_key \
@@ -570,7 +571,7 @@ target_check() (
         LinkLocalLookup LinkLocalAbsolute LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
         LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotSingle LinkSlotInput
-        MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyRows
+        MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyChoice LinkKeyAccept LinkKeyRows
         KeyBitmap LinkKeyByte LinkKeyWord LinkKeyCount LinkKeyNumbering LinkKeyTable LinkKeyRange
         KeyPrefix LinkKeyPrefix LinkKeyBases
         LinkKeyExtra LinkKeyIntern LinkKeyOrder LinkKeyMapped

@@ -1,6 +1,7 @@
 import LinkComdatWriters
 import LinkSlotSingle
 import LinkKeyRows
+import LinkKeyAccept
 import LinkKeyRange
 import LinkKeyBases
 import LinkKeyMapped
@@ -27,6 +28,9 @@ run_cmd do
       ``LinkReference.LocalValue.missingOutput, ``LinkReference.LocalValue.specialAddress,
       ``LinkReference.LocalValue.absoluteAddress,
       ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
+      ``KeyNumbers.occurrence_key, ``LinkReference.Keys.saved_value, ``LinkReference.Keys.choice,
+      ``LinkReference.Keys.retained, ``LinkReference.Keys.reprobe, ``LinkReference.Keys.same_cell,
+      ``LinkReference.Keys.cell_key, ``LinkReference.Keys.chosen,
       ``KeyNumbers.encode_key, ``KeyNumbers.keyed_local, ``KeyNumbers.bald_resolve_names.lookup_key,
       ``LinkReference.Keys.position, ``LinkReference.Keys.masked, ``LinkReference.Keys.ranked,
       ``LinkReference.Keys.found, ``LinkReference.Keys.missing, ``LinkReference.Keys.untagged,

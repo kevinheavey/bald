@@ -1635,6 +1635,17 @@ placements from the entry and relocation graph alone.
    these IDs runs the eager loop with the live or discarded globals
    above.
 
+   The [occurrence lookup](../verification/aeneas/LinkKeyChoice.lean)
+   skips empty names and empty partitions before even indexing a
+   retained row. Otherwise it drops the low two flags, probing the
+   archive table only when the row or key is absent. The proof
+   propagates index and probe failures and checks the reserved tag
+   bit before applying the partition bound. A key of zero or one
+   beyond the partition goes unkeyed. For every accepted key, the
+   [returned cell](../verification/aeneas/LinkKeyAccept.lean) is at
+   exactly the key minus one. Retention and probing agree whenever
+   they supply the same key.
+
    The [whole-section result](../verification/aeneas/LinkBatchRefines.lean)
    also runs with [the IDs Rust publishes](../verification/aeneas/LinkBatchNative.lean).
    Each global ID indexes an [owner table](../verification/aeneas/LinkBatchNumbering.lean)
