@@ -236,7 +236,9 @@ pub fn collect_pointers(par: &bald_par::Par, input: &PointerInputs<'_>) -> Resul
                             continue;
                         }
                         bound = import_ord(obj, *r, name, imports).map(|ord| (name, ord));
-                        if bound.is_none() && weak_defs.contains(&name) {
+                        // A local symbol is its own object's, whatever a
+                        // global of the same name coalesces to.
+                        if bound.is_none() && symbol.is_ext() && weak_defs.contains(&name) {
                             weak_name = Some(obj.sym_name(symbol));
                             // The field of a pointer to a Thumb definition in
                             // this object carries the Thumb bit, which the
