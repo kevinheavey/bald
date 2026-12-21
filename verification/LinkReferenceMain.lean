@@ -183,7 +183,7 @@ private def readRequest (args : List String) : IO ((Request × Mode) ⊕ Arch.In
   if let some first := Arch.firstObject stages then
     let arch := if first.size < 20 then none else
       match Relr.Elf.number first 18 2 with
-      | 183 => some AArch64.backend
+      | 183 => some (if a.relax.getD true then AArch64.Relax.backend else AArch64.backend)
       | 243 => some RiscV.decoder
       | _ => none
     if let some arch := arch then
@@ -192,10 +192,10 @@ private def readRequest (args : List String) : IO ((Request × Mode) ⊕ Arch.In
       let objects ← IO.ofExcept (Arch.lower arch opt [] stages)
       let arch ← if arch.machine == 243 then
         IO.ofExcept (RiscV.choose objects (a.relax.getD true) (a.gp.getD false))
-      else if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require RISC-V")
+      else if a.gp.isSome then throw (IO.userError "gp relaxation requires RISC-V")
       else pure arch
       return .inr (← IO.ofExcept (Arch.prepare arch objects a.gc opt))
-  if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require RISC-V")
+  if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require AArch64 or RISC-V")
   let runtime := a.runtime || inputs.any needsRuntime
   let profile := if runtime then ReadMode.runtime else .reference
   let r ← IO.ofExcept (Sequence.lower opt a.gc [] stages profile)

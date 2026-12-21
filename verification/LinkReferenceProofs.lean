@@ -3,7 +3,7 @@ import LinkReferenceTlsProofs
 import LinkReferencePadding
 import LinkReferenceCoalescing
 import LinkReferenceScriptProofs
-import LinkReferenceAArch64Output
+import LinkReferenceAArch64RelaxProofs
 import LinkReferenceArchArchiveProofs
 import LinkReferenceArchAuditProofs
 import LinkReferenceArchGotProofs
@@ -47,6 +47,7 @@ run_cmd do
       ``RiscV.rebased_read, ``RiscV.choice_exact, ``RiscV.relative_read, ``RiscV.relative_image,
       ``RiscV.needed_exact, ``RiscV.settled, ``RiscV.call_read, ``RiscV.call_image,
       ``RiscV.branch_read, ``RiscV.cj_read, ``RiscV.cb_read, ``RiscV.store_read,
+      ``AArch64.Relax.branch_image, ``AArch64.Relax.compact_read, ``AArch64.Relax.pair_image,
       ``AArch64.branch_exact, ``AArch64.branch_read, ``AArch64.adrp_read, ``AArch64.low_read,
       ``AArch64.adr_read, ``AArch64.scaled_read, ``AArch64.branch_image,
       ``link_correct, ``link_complete, ``check_iff, ``roundTrip,

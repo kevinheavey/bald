@@ -77,7 +77,7 @@ private def reserve (state : Job × List Veneer) (r : Fixup) : ResultOf (Job × 
   let parts := j.parts.map fun q => if q.block.id == r.owner then {q with size := off+16, alignment := max 8 q.alignment} else q
   return ({j with parts},⟨r.owner,r.offset,off⟩ :: vs)
 
-private def settle (rs : List Fixup) (j : Job) (vs : List Veneer) :
+def settle (rs : List Fixup) (j : Job) (vs : List Veneer) :
     Nat → ResultOf (Job × List Veneer)
   | 0 => throw "branch placement did not converge"
   | fuel+1 => do

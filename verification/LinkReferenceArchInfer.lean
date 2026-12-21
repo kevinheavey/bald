@@ -1,5 +1,5 @@
 import LinkReferenceArchDecode
-import LinkReferenceAArch64
+import LinkReferenceAArch64Relax
 import LinkReferenceRiscV
 import LinkReferenceStripped
 
@@ -52,6 +52,8 @@ def arm (v : View) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option Int := do
   | 273 | 280 | 309 => return ↑pc + AArch64.scaledDelta w 19
   | 274 => return ↑pc + AArch64.pageDelta w
   | 275 | 276 | 311 =>
+    if r.code == 275 && w == 0xd503201f then
+      return ↑(pc+4) + AArch64.pageDelta (← v.read (pc+4) 4)
     let lo ← rs.find? (armLow r)
     let next ← v.pc lo
     let inst ← v.read next 4
@@ -154,10 +156,20 @@ def observedEdits (v : View) (p : InputPlan) : List RiscV.Edit := Id.run do
       choices := {e with kept := size} :: choices
   return choices
 
+/-- Use the form of the second instruction to propose switching away
+from the GOT. The decoder of the first instruction distinguishes ADRP
+from NOP. Both instructions and the target are checked at final placement. -/
+def directPair (v : View) (hi : Fixup) : Bool := Id.run do
+  let some pc := v.pc hi | return false
+  let some lo := v.read (pc+4) 4 | return false
+  return lo &&& 0xffc00000 == 0x91000000 || lo &&& 0x9f000000 == 0x10000000
+
 def shape (v : View) (p : InputPlan) : ResultOf InputPlan := do
   if p.arch.machine == 183 then
     AArch64.checkBranches p.job p.rows
-    return order v p
+    if !p.arch.mayRelax then return order v p
+    let (j,rows) ← AArch64.Relax.direct p.job p.rows (directPair v)
+    return order v ⟨p.arch,j,rows⟩
   need (p.arch.machine == 243) "unsupported audit machine"
   let edits ← RiscV.padding p.job p.rows (observedEdits v p)
   let placed ← RiscV.resize edits p.job

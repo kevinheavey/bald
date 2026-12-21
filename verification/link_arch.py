@@ -13,6 +13,7 @@ from link_arch_archive import archives
 from link_arch_audit import audits
 from link_arch_base import bases
 from link_arch_got import static_got
+from link_arch_pairs import pairs
 from link_arch_relax import alignment, cascade, widths
 from link_arch_riscv import addresses, compiler, control, differences
 from link_arch_tools import (assemble, compare, damage, distant, execute, reference, reject,
@@ -341,6 +342,7 @@ def main():
         freestanding(args)
         archives(args)
         static_got(args)
+        pairs(args)
         audits(args)
 
 

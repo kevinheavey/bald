@@ -111,6 +111,19 @@ include literal loads, TSTBR14, CONDBR19, MOVW_UABS, MOVW_SABS,
 MOVW_PREL and 16-, 32- and 64-bit ABS and PREL data. The checked
 signed move forms choose MOVN for negative values.
 
+[Pair relaxation](../verification/LinkReferenceAArch64Relax.lean)
+is enabled by default. A matched ADRP/LDR can become ADRP/ADD to
+a defined symbol. Only remaining indirect uses reserve GOT slots.
+If the direct plan cannot reach the symbol or satisfy the placement
+contract, the original indirect plan is retried. An adjacent ADRP/ADD
+within signed 21-bit byte range of the second instruction can become
+NOP/ADR. Both transformations require the same register throughout,
+matching symbol and addend, and no separate label or incoming reference
+to the second instruction. Use `--no-relax` to keep the original pairs.
+The [pair proofs](../verification/LinkReferenceAArch64RelaxProofs.lean)
+recover the destination register and address of each shortened pair
+and check branch targets even when the GOT changes the layout.
+
 The [branch theorem](../verification/LinkReferenceAArch64Output.lean)
 starts with successful backend relocation and image construction.
 It reads the output opcode and displacement at each input CALL26 or

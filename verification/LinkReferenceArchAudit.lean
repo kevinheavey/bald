@@ -78,7 +78,8 @@ namespace Audit
 
 /-- A range extension must be in an executable file-backed load. Validate
 both the incoming branch and the IP0 sequence, including its final target. -/
-def arm (j : Job) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (List Site) := do
+def arm (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (List Site) := do
+  let j := p.job
   let delta := r.destination j l - r.place j l
   -- AAELF64 permits fallthrough at an unresolved weak call. Some
   -- linkers use a NOP, which leaves LR intact, instead of BL .+4.
@@ -86,7 +87,9 @@ def arm (j : Job) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (List Site
       r.place j l % 4 == 0 && number b ((atId l r.owner).file+r.offset) 4 == 0xd503201f then
     return [word r.owner r.offset 0xd503201f]
   if (r.code != 282 && r.code != 283) || AArch64.inRange delta || AArch64.fallthrough r j then
-    return ← AArch64.encode j [] r l
+    let compact := fun (hi : Fixup) => p.arch.mayRelax &&
+      number b ((atId l hi.owner).file+hi.offset) 4 == 0xd503201f
+    return ← AArch64.Relax.encodeAt j p.rows l [] compact r
   let pc := r.place j l
   let v := Infer.View.mk b (segments b) []
   let some w := v.read pc 4 | throw "unmapped branch"
@@ -121,7 +124,7 @@ def nops (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (Li
   return writes
 
 def encode (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (List Site) :=
-  if p.arch.machine == 183 then arm p.job l b r
+  if p.arch.machine == 183 then arm p l b r
   else if r.code == 43 then nops p l b r
   else RiscV.encode p.arch.ialign p.job p.rows r l
 
