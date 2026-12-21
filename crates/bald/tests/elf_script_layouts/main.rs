@@ -4,6 +4,7 @@ mod aarch64_pie_script_input_order;
 mod backwards_load_pages;
 mod bare_metal_region_layouts;
 mod bss_alias_and_ordered_provide;
+mod commons_in_code_sections;
 mod data_segment_relro_packing;
 mod defsym_and_assignments;
 mod defsym_and_script_alias_chains;

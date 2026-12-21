@@ -191,6 +191,10 @@ pub fn replay_script_section(
                 let start = aligned(rel, plan.subalign.unwrap_or(align).max(1))?;
                 pad(rel, start, &fill, &mut out);
                 out.commons_base = Some(start);
+                // Storage, not padding: code sections would fill it with no-ops.
+                if size != 0 {
+                    out.fills.push(ScriptWrite { out_sec: plan.out_sec, offset: start, len: size, pattern: vec![0] });
+                }
                 rel = add(start, size)?;
             }
         }
