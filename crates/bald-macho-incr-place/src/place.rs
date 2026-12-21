@@ -815,10 +815,13 @@ pub fn prepare(
         if before.checked_sub(1).is_some_and(|last| ranges[last].1 > global.addr) {
             return fail(format!("{} moves within code the patch places where its jump would go", global.name));
         }
-        // Pointers held elsewhere keep the old address: it must stand where
-        // the new body's alignment would put it, as a full link aligns it.
-        let align = 1u64 << objects[obj.index()].sections[sect.index()].align_pow2.min(12);
-        if global.addr % align != addr % align {
+        // Pointers held elsewhere keep the old address: it must be as aligned
+        // as a full link makes the new body's start. That is its section's
+        // alignment cut to the start's own, as the body may sit at an offset
+        // within it; its bytes, at `addr`, keep the whole modulus.
+        let body = &objects[obj.index()].sections[sect.index()];
+        let align = 1u64 << body.align_pow2.min(body.addr.trailing_zeros()).min(12);
+        if !global.addr.is_multiple_of(align) {
             return fail(format!("{} moves and its old address no longer meets its alignment", global.name));
         }
         thunks.push(Thunk { name, at: global.addr, target: addr });

@@ -967,6 +967,13 @@ prefix and takes three bytes when replaced by a NOP.
     in `__mod_init_func` rather than becoming `__init_offsets`.
   - An x86_64h object is refused in a plain x86_64 image; plain x86_64
     objects may go into an x86_64h image.
+  - A function placed anywhere, as `-dead_strip` or `-order_file` may put
+    it, keeps its address modulo its section's alignment
+    (`alignmentForAddress`), so data that hand-written code keeps aligned
+    at an offset from the function's start stays aligned. ld64.lld aligns
+    the function's start alone. An incremental patch that moves a body
+    leaves a jump at the old address, which need only be as aligned as the
+    body's start.
   - A library with allowable clients may be linked by its parent umbrella
     (the install path's leaf, `.../System`) and its siblings
     (`-umbrella System`), and, with no `-client_name`, by the client the

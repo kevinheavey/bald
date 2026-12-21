@@ -231,7 +231,7 @@ pub fn plan(
     // Do this after rehoming so a discarded representative cannot lose it.
     // String deduplication folds most C strings, so the folds are scanned
     // on all threads for the few that raise an alignment.
-    let raised: Vec<(AtomId, u32)> = {
+    let raised: Vec<(AtomId, AtomId)> = {
         use rayon::prelude::*;
         let objects: &[MachoObject] = objects;
         let align = |atom: AtomId| objects[atom.object().index()].sections[atom.section().index()].align_pow2;
@@ -243,7 +243,7 @@ pub fn plan(
                     && align
                         > objects[representative.object().index()].sections[representative.section().index()]
                             .align_pow2)
-                    .then_some((representative, align))
+                    .then_some((representative, atom))
             })
             .collect()
     };
@@ -254,19 +254,24 @@ pub fn plan(
             if live.as_ref().is_some_and(|live| live.get(atom) == Some(false)) {
                 continue;
             }
-            raise(objects, representative, objects[atom.object().index()].sections[atom.section().index()].align_pow2);
+            raise(objects, representative, atom);
         }
     } else {
-        for (representative, align) in raised {
-            raise(objects, representative, align);
+        for (representative, atom) in raised {
+            raise(objects, representative, atom);
         }
     }
     Plan { folds, live }
 }
 
-fn raise(objects: &mut [MachoObject], atom: AtomId, align: u32) {
-    let kept = &mut objects[atom.object().index()].sections[atom.section().index()];
+/// The kept atom takes a folded one's stricter alignment, with the address
+/// modulus that alignment is relative to.
+fn raise(objects: &mut [MachoObject], kept: AtomId, folded: AtomId) {
+    let folded = &objects[folded.object().index()].sections[folded.section().index()];
+    let (align, modulus) = (folded.align_pow2, folded.alignment_offset);
+    let kept = &mut objects[kept.object().index()].sections[kept.section().index()];
     if align > kept.align_pow2 {
         kept.align_pow2 = align;
+        kept.alignment_offset = modulus;
     }
 }
