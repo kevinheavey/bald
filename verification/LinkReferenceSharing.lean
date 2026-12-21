@@ -20,32 +20,49 @@ def family (p : Part) :=
 def compatible (p q : Part) :=
   eligible p && eligible q && family p == family q && p.flags == q.flags && p.stride == q.stride
 
-/-- The two ranges have the same end in memory and in the file.
-This also permits a sequence of whole constants at the end of a
-larger contribution. Strides and section alignments still apply. -/
+/-- Two smaller inputs can overlap inside a larger host without
+one containing the other. They must overlap at the same entity
+boundary and at the same relative offset in both coordinates. -/
 def shared (l : Layout) (p q : Part) :=
   let a := atId l p.block.id
   let b := atId l q.block.id
-  compatible p q && a.address + p.size == b.address + q.size &&
-    a.file + p.size == b.file + q.size
+  compatible p q && a.address < b.address + q.size && b.address < a.address + p.size &&
+    a.address + b.file == b.address + a.file && a.address % p.stride == b.address % q.stride
 
 structure Alias where
   part : Part
   host : Part
-
-def Alias.shift (a : Alias) := a.host.size - a.part.size
+  shift : Nat
 
 def Alias.base (a : Alias) (l : Layout) : Base :=
   let b := atId l a.host.block.id
   ⟨a.part.block.id,b.address + a.shift,b.file + a.shift⟩
 
-private def candidate (actual : Option Layout) (p q : Part) : Bool :=
-  p.size ≤ q.size && compatible p q &&
-    (match actual with
-    | some l => shared l p q
-    | none => (max 1 q.alignment) % (max 1 p.alignment) == 0 &&
-        (q.size-p.size) % (max 1 p.alignment) == 0) &&
-    p.block.sites.map Site.addend == (q.block.sites.drop (q.size-p.size)).map Site.addend
+/-- Advance through the host once, testing only offsets that meet
+the entity width and the input's alignment. -/
+private def search (needle : List Int) (step : Nat) : Nat → Nat → List Int → Option Nat
+  | 0, _, _ => none
+  | n+1, pos, data =>
+    if needle.isPrefixOf data then some pos else search needle step n (pos+step) (data.drop step)
+
+private def candidate (actual : Option Layout) (p q : Part) : Option Alias := do
+  guard (p.size ≤ q.size && compatible p q)
+  let small := p.block.sites.map Site.addend
+  let large := q.block.sites.map Site.addend
+  let shift ← match actual with
+    | some l => do
+      let a := atId l p.block.id
+      let b := atId l q.block.id
+      guard (shared l p q && b.address ≤ a.address && a.address + p.size ≤ b.address + q.size)
+      let offset := a.address - b.address
+      guard (small.isPrefixOf (large.drop offset))
+      pure offset
+    | none => do
+      let alignment := max 1 p.alignment
+      guard (max 1 q.alignment % alignment == 0)
+      let step := Nat.lcm p.stride alignment
+      search small step ((q.size-p.size)/step+1) 0 large
+  return ⟨p,q,shift⟩
 
 /-- Consider larger contributions first, breaking ties by alignment,
 then input order. A host cannot itself become an alias later.
@@ -57,8 +74,8 @@ def aliases (j : Job) (actual : Option Layout := none) : List Alias := Id.run do
   let mut kept := []
   let mut result := []
   for p in ps do
-    if let some q := kept.find? (candidate actual p) then
-      result := ⟨p,q⟩ :: result
+    if let some a := kept.findSome? (candidate actual p) then
+      result := a :: result
     else kept := p :: kept
   return result.reverse
 

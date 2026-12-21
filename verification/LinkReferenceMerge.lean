@@ -1,7 +1,7 @@
 import LinkReferenceSharing
 import LinkReferenceRuntimeImage
 
-/-! Coalesce complete constant contributions and aligned suffixes.
+/-! Coalesce complete contributions at aligned offsets in larger inputs.
 Use ordinary packing for the physical contributions and preserve
 every original symbol and relocation base at its shared address. -/
 namespace LinkReference.Merge
@@ -40,6 +40,10 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf Sharing
   let ph := (programs c).indexed.flatMap fun (i,d) => programCells (64+i*56) d
   ⟨c.source,l,⟨beginAt c,t.symoff,t.shoff,count,hdr ++ ph,t.cells⟩,[]⟩
 
+abbrev Occupies (a : Alias) (s : Slot) :=
+  s.part.block.id = a.host.block.id ∧ compatible a.part s.part = true ∧
+  a.shift + a.part.size ≤ s.part.size ∧ a.shift % a.part.stride = 0
+
 /-- These are placement constraints, independent of output bytes.
 In particular every input field has to match a physical write before
 the ELF directory is packed. -/
@@ -53,7 +57,7 @@ def Ready (j : Job) (xs : List Alias) : Prop :=
   64 + 56*ps.length ≤ size ∧ 0 < ps.length ∧ 56*ps.length ≤ 65536 ∧
   size ≤ Relr.Mapping.limit ∧ (tables j xs).allocated.length+4 < 0xff00 ∧
   (∀ s ∈ (tables j xs).symbols, 0 ∉ s.name) ∧
-  (∀ a ∈ xs, ∃ s ∈ slots c, s.part.block.id = a.host.block.id)
+  (∀ a ∈ xs, ∃ s ∈ slots c, Occupies a s)
 
 instance (j : Job) (xs : List Alias) : Decidable (Ready j xs) := by
   unfold Ready

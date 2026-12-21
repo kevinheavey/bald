@@ -148,12 +148,21 @@ include freestanding GCC and, when installed, Clang programs.
 ## Mergeable strings and constants
 
 With `--merge-constants`, the [static producer](../verification/LinkReferenceMerge.lean)
-can share identical read-only `SHF_MERGE` contributions or place a complete
-contribution at the end of a longer one. For example, `"lo\0"` can occupy
-the final three bytes of `"hello\0"`. The flags and entry sizes must agree. Both still need their own required alignment. Differently named
-`.rodata.*` inputs can share storage. The reference uses the host section's
-name. A placement script keeps the ordinary disjoint layout. Runtime
-images, including TLS and compacted unwind data, cannot use this option.
+can share identical read-only `SHF_MERGE` contributions or place a
+complete contribution inside a longer one. For example, `"lo\0"` fits
+inside `"hello\0Lean\0"`. The inputs must agree on flags and entry
+sizes. The shared address must respect both the entry width and the
+input's alignment. Differently named `.rodata.*` inputs can share storage.
+The reference uses the host section's name. A placement script keeps the
+ordinary disjoint layout. Runtime images, including TLS and compacted
+unwind data, cannot use this option.
+
+Two ranges may overlap within one physical copy. The arrays `[3, 42]`
+and `[42, 6]` can use the first and last two entries of `[3, 42, 6]`.
+Their relative displacement must be the same in the file and memory.
+The [overlap tests](../verification/link_reference_subranges.py) check
+both linkers and reject a matching byte sequence beginning partway
+through a four-byte entry.
 
 After archive extraction, COMDAT selection and GC, the producer considers
 longer contributions first, then stronger alignments. It packs the physical

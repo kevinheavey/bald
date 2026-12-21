@@ -68,16 +68,17 @@ theorem alias_row (ready : Ready j xs) (file : (image j xs).dir.Present b)
     {a : Alias} (shared : a ∈ xs) {sym : Objects.Symbol} (labelled : sym ∈ a.part.labels)
     (chosen : labelMatches j a.part sym) :
     let t := tables j xs
-    ∃ s ∈ slots (physical j xs), s.part.block.id = a.host.block.id ∧
+    ∃ s ∈ slots (physical j xs), Occupies a s ∧
       ∃ i, readSymbol b 8 t.st t.strings i =
         .ok ⟨sym.name,s.index+1,sym.info,j.other sym.name sym.info,
           s.base.address + a.shift + sym.value,sym.size⟩ := by
   intro t
   let addr := (atId (placement j xs) a.part.block.id).address + sym.value
-  have hosts : ∀ a ∈ xs, ∃ s ∈ slots (physical j xs), s.part.block.id = a.host.block.id := by
+  have hosts : ∀ a ∈ xs, ∃ s ∈ slots (physical j xs), Occupies a s := by
     obtain ⟨_,_,_,_,_,_,_,_,_,_,_,h⟩ := ready
     exact h
-  obtain ⟨s,slot,id⟩ := hosts a shared
+  obtain ⟨s,slot,inside⟩ := hosts a shared
+  have id := inside.1
   let row := label j sym.name sym.info (s.index+1) addr sym.size
   have present : row ∈ rows j xs := by
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨s,slot,?_⟩))
@@ -87,7 +88,7 @@ theorem alias_row (ready : Ready j xs) (file : (image j xs).dir.Present b)
   obtain ⟨i,_,read,_⟩ := symbol_row ready file present
   have value : addr = s.base.address + a.shift + sym.value := by
     simp only [addr,alias_base ready shared slot id]
-  refine ⟨s,slot,id,i,?_⟩
+  refine ⟨s,slot,inside,i,?_⟩
   rw [← value]
   exact read
 

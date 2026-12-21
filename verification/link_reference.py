@@ -13,6 +13,7 @@ from link_reference_static import check_static
 from link_reference_boundaries import check_boundaries
 from link_reference_sharing import check_sharing
 from link_reference_pooling import check_pooling
+from link_reference_subranges import check_subranges
 from link_reference_tools import (
     assemble, at, execute, require, run, symbol_table, symbol_table_header, symbols, sym64,
 )
@@ -1771,6 +1772,7 @@ def main():
             check_boundaries(ref, producers)
             check_sharing(ref, producers)
             check_pooling(ref)
+            check_subranges(ref, producers)
 
 
 if __name__ == "__main__":

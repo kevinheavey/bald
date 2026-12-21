@@ -17,16 +17,17 @@ theorem overlap (ok : Preserves j xs l) :
     j.parts.Pairwise fun p q => ¬Apart l p q →
       p.flags &&& 16 ≠ 0 ∧ q.flags &&& 16 ≠ 0 ∧ p.flags = q.flags ∧
       p.stride = q.stride ∧ family p = family q ∧ p.zeroFill = false ∧ q.zeroFill = false ∧
-      (atId l p.block.id).address + p.size = (atId l q.block.id).address + q.size ∧
-      (atId l p.block.id).file + p.size = (atId l q.block.id).file + q.size := by
+      (atId l p.block.id).address + (atId l q.block.id).file =
+        (atId l q.block.id).address + (atId l p.block.id).file ∧
+      (atId l p.block.id).address % p.stride = (atId l q.block.id).address % q.stride := by
   apply List.Pairwise.imp _ ok.2.1
   intro p q same touches
   have cond := same.resolve_left touches
   simp only [shared,compatible,Bool.and_eq_true,beq_iff_eq] at cond
-  obtain ⟨⟨⟨⟨⟨⟨left,right⟩,name⟩,flags⟩,stride⟩,addr⟩,file⟩ := cond
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨left,right⟩,name⟩,flags⟩,stride⟩,_⟩,_⟩,delta⟩,offset⟩ := cond
   simp only [eligible,Bool.and_eq_true,Bool.not_eq_true',bne_iff_ne] at left right
   exact ⟨left.1.1.1.1.1.1.1,right.1.1.1.1.1.1.1,flags,stride,name,
-    left.1.1.1.1.1.2,right.1.1.1.1.1.2,addr,file⟩
+    left.1.1.1.1.1.2,right.1.1.1.1.1.2,delta,offset⟩
 
 theorem physical_field (ok : Preserves j xs l)
     {a : Site} (m : a ∈ sites j.source (oracle j.source.input)) :
