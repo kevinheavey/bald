@@ -371,11 +371,29 @@ pub fn resolve<'a>(
         if turned.iter().any(|(source, _)| !called.contains_key(source)) {
             let wanted: FxHashSet<(u32, u64, u64)> = turned.iter().map(|&(source, _)| source).collect();
             let table = image.symtab.ok_or("the image has no symbol table")?;
-            for symbol in image.symbols(par).ok_or("the image's symbols are malformed")? {
-                let name = image.elf.symbol_name(table, *symbol).unwrap_or_default();
-                if symbol.in_section() && wanted.contains(&identity(name)) {
-                    named.entry(identity(name)).or_insert_with(|| name.to_vec());
+            // Match on the full key only at lengths that can occur. Keep the
+            // first symbol for each key in the original table order.
+            use rayon::iter::ParallelIterator as _;
+            let lengths: FxHashSet<_> = wanted.iter().map(|k| k.0).collect();
+            let matches = |symbol: &Symbol| {
+                if !symbol.in_section() {
+                    return None;
                 }
+                let name = image.elf.symbol_name(table, *symbol).unwrap_or_default();
+                if !lengths.contains(&(name.len() as u32)) {
+                    return None;
+                }
+                let key = identity(name);
+                wanted.contains(&key).then_some((key, name))
+            };
+            let symbols = image.symbols(par).ok_or("the image's symbols are malformed")?;
+            let found: Vec<_> = if symbols.len() < 1 << 16 {
+                symbols.iter().filter_map(matches).collect()
+            } else {
+                par.iter(symbols).filter_map(matches).collect()
+            };
+            for (key, name) in found {
+                named.entry(key).or_insert_with(|| name.to_vec());
             }
         }
         for (source, now) in turned {

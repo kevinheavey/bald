@@ -2820,6 +2820,47 @@ re-placement. Their bytes differed and the functions returned the same
 values. A further 36 checks with normal spacing agreed on the route,
 bytes and results.
 
+### Turning hidden calls on and off in GNU PIE
+
+When a hidden definition gains its first caller or loses its last, a
+GNU PIE may need to move the entry between local and global symbols.
+The old writer searched the entire source partition for each move.
+Batch distinct names, remove the rows in a single pass and append in
+request order. A repeated name starts another batch. Report ambiguity
+in that same request order, regardless of which table was read first.
+When finding the names of lost call targets, use the stored length to
+skip irrelevant hashes and let the workers scan large symbol tables.
+
+On this Ryzen, a synthetic x86-64 PIE had one object defining hidden
+functions plus unrelated local or global symbols. A second object's
+`main` alternately dropped all calls and restored them. Four balanced
+pairs for each direction used warm private incremental caches,
+`--stats`, a fixed retry schedule, and eight workers unless specified.
+Each edit ran the executable, matched the affected bindings and
+visibility against a fresh link, produced identical bytes across the
+two builds, and took the null path on an immediate retry.
+
+| Calls | Other rows | Direction | Before | After |
+|---:|---|---|---:|---:|
+| 64 | 65,536 locals | drop | 22.16 ms | 7.21 ms |
+| 64 | 65,536 globals | restore | 22.16 ms | 7.43 ms |
+| 256 | 131,072 locals | drop | 122.24 ms | 10.09 ms |
+| 256 | 131,072 globals | restore | 120.90 ms | 10.78 ms |
+| 64 | 65,536 locals, one worker | drop | 21.64 ms | 7.13 ms |
+
+These are median foreground times on the paths that searched the large
+partition. All five dropped by more than 1% on both clocks after Holm
+correction over fourteen comparisons per clock. With one changed
+target or with the unrelated entries in the opposite partition, the
+foreground estimates ranged from 9.8% faster to 2.4% slower.
+
+A further 216 links used GNU and LLD modes, x86-64, AArch64 and
+RISC-V, one or eight workers, and 0 or 66,000 additional rows. The
+edits removed, restored and interleaved calls, with duplicates. All
+192 re-placements and 24 first links matched the previous build byte
+for byte. The executables ran natively or under QEMU and all affected
+symbol bindings and visibilities matched fresh links.
+
 ### Reading Intel HEX and S-record data from the completed ELF
 
 Intel HEX, S-record and symbolsrec output can consume the same completed

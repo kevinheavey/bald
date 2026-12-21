@@ -52,6 +52,62 @@ pub enum Hidden {
     LocalDefault,
 }
 
+/// A hidden GNU PIE definition moves between the local and global
+/// parts of the table when it gains its first call or loses its last.
+/// Remove matching rows together and append in the order of the calls.
+fn rebind(
+    strings: &[u8],
+    locals: &mut Vec<Symbol>,
+    globals: &mut Vec<Symbol>,
+    mut changes: &[(Vec<u8>, bool)],
+) -> Result<(), String> {
+    while !changes.is_empty() {
+        let mut wanted = rustc_hash::FxHashMap::default();
+        for (i, (name, _)) in changes.iter().enumerate() {
+            // A second change of the same name needs to see the result
+            // of the first. Distinct names commute until the append.
+            let std::collections::hash_map::Entry::Vacant(slot) = wanted.entry(name.as_slice()) else { break };
+            slot.insert(i);
+        }
+        let (batch, rest) = changes.split_at(wanted.len());
+        let longest = batch.iter().map(|(name, _)| name.len()).max().unwrap_or_default();
+        let mut moved = vec![None; batch.len()];
+        let mut ambiguous = batch.len();
+        for (now, rows) in [(false, &mut *locals), (true, &mut *globals)] {
+            if !batch.iter().any(|&(_, to_local)| to_local == now) {
+                continue;
+            }
+            rows.retain(|symbol| {
+                if !symbol.in_section() {
+                    return true;
+                }
+                let name = string(strings, symbol.name).filter(|n| n.len() <= longest);
+                let Some(&i) = name.and_then(|n| wanted.get(n)) else { return true };
+                if batch[i].1 != now {
+                    return true;
+                }
+                if moved[i].replace(*symbol).is_some() {
+                    ambiguous = ambiguous.min(i);
+                }
+                false
+            });
+        }
+        if let Some((name, _)) = batch.get(ambiguous) {
+            return Err(format!("{} has several entries to bind anew", String::from_utf8_lossy(name)));
+        }
+        for ((_, now), entry) in batch.iter().zip(moved) {
+            let Some(mut entry) = entry else { continue };
+            let binding = if *now { STB_LOCAL } else { bald_elf_types::STB_GLOBAL };
+            entry.info = (binding << 4) | entry.kind();
+            entry.other = if *now { entry.other & !3 } else { (entry.other & !3) | 2 };
+            let to = if *now { &mut *locals } else { &mut *globals };
+            to.push(entry);
+        }
+        changes = rest;
+    }
+    Ok(())
+}
+
 pub fn rewrite(
     par: &bald_par::Par,
     image: &Image<'_>,
@@ -235,22 +291,7 @@ pub fn rewrite(
     let (were_local, were_global) = old.split_at(first_global.max(1).min(old.len()));
     let mut locals = kept(were_local.get(1..).unwrap_or_default(), false)?;
     let mut globals = kept(were_global, true)?;
-    // An unchanged object's definition whose callers came from none, or
-    // went: its one entry turns local, or global and hidden again.
-    for (name, now) in bindings.called {
-        let (from, to) = if *now { (&mut globals, &mut locals) } else { (&mut locals, &mut globals) };
-        let named = |symbol: &Symbol| symbol.in_section() && string(strings, symbol.name) == Some(name.as_slice());
-        let mut at = from.iter().enumerate().filter(|(_, symbol)| named(symbol)).map(|(i, _)| i);
-        let Some(i) = at.next() else { continue };
-        if at.next().is_some() {
-            return Err(format!("{} has several entries to bind anew", String::from_utf8_lossy(name)));
-        }
-        let mut entry = from.remove(i);
-        let binding = if *now { STB_LOCAL } else { bald_elf_types::STB_GLOBAL };
-        entry.info = (binding << 4) | entry.kind();
-        entry.other = if *now { entry.other & !3 } else { (entry.other & !3) | 2 };
-        to.push(entry);
-    }
+    rebind(strings, &mut locals, &mut globals, bindings.called)?;
     let mut defined = Vec::new();
     let thunk_size = definition::JumpSize::for_image(image);
     for (k, (object, _)) in objects.iter().enumerate() {
@@ -405,4 +446,53 @@ fn retained_rows_cross_an_empty_share_in_table_order() {
             assert!(rows.capacity() >= rows.len() + 3);
         }
     });
+}
+
+#[cfg(test)]
+mod rebind_tests {
+    use super::{STB_LOCAL, Symbol, rebind};
+    use bald_elf_types::{STB_GLOBAL, STT_FUNC};
+
+    const STRINGS: &[u8] = b"\0a\0b\0c\0d\0";
+    type Rows = (Vec<Symbol>, Vec<Symbol>);
+
+    fn row(name: u32, binding: u8) -> Symbol {
+        let hidden = if binding == STB_GLOBAL { 2 } else { 0 };
+        Symbol { name, info: binding << 4 | STT_FUNC, other: 0x80 | hidden, shndx: 1, value: name as u64, size: 8 }
+    }
+
+    fn result(mut rows: Rows, changes: &[(Vec<u8>, bool)]) -> Result<Rows, String> {
+        rebind(STRINGS, &mut rows.0, &mut rows.1, changes)?;
+        Ok(rows)
+    }
+
+    #[test]
+    fn moves_in_both_directions_keep_table_and_request_order() {
+        let a = row(1, STB_GLOBAL);
+        let b = row(3, STB_GLOBAL);
+        let c = row(5, STB_LOCAL);
+        let d = row(7, STB_LOCAL);
+        let undefined = Symbol { shndx: 0, ..a };
+        let stale = Symbol { name: u32::MAX, ..d };
+        let old = (vec![c, stale, d], vec![a, undefined, b]);
+        let changes = [("b", true), ("d", false), ("absent", false), ("a", true), ("c", false), ("b", false)];
+        let changes = changes.map(|(name, to_local)| (name.as_bytes().to_vec(), to_local));
+        let expected = (vec![stale, row(1, STB_LOCAL)], vec![undefined, row(7, STB_GLOBAL), row(5, STB_GLOBAL), b]);
+        assert_eq!(result(old, &changes).unwrap(), expected);
+    }
+
+    #[test]
+    fn first_ambiguous_request_wins_even_if_its_table_is_read_second() {
+        let a = row(1, STB_GLOBAL);
+        let b = row(3, STB_LOCAL);
+        let changes = [(b"a".to_vec(), true), (b"b".to_vec(), false)];
+        let error = result((vec![b, b], vec![a, a]), &changes).unwrap_err();
+        assert_eq!(error, "a has several entries to bind anew");
+        // Entries in the destination become relevant only if a later
+        // change moves the name back.
+        let both = (vec![row(1, STB_LOCAL)], vec![a]);
+        assert_eq!(result(both.clone(), &changes[..1]).unwrap().0.len(), 2);
+        let twice = [(b"a".to_vec(), true), (b"a".to_vec(), false)];
+        assert_eq!(result(both, &twice).unwrap_err(), error);
+    }
 }
