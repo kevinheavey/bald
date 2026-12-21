@@ -57,11 +57,16 @@ def at(data, addr):
     raise AssertionError(f"address {addr:#x} has no load")
 
 
-def symbol_table(data):
+def symbol_table_header(data):
     table = struct.unpack_from("<Q", data, 40)[0]
     count = struct.unpack_from("<H", data, 60)[0]
     rows = [table+64*i for i in range(count)]
     [symtab] = [r for r in rows if struct.unpack_from("<I", data, r+4)[0] == 2]
+    return symtab, rows
+
+
+def symbol_table(data):
+    symtab, rows = symbol_table_header(data)
     offset, length, link = struct.unpack_from("<QQI", data, symtab+24)
     names = struct.unpack_from("<Q", data, rows[link]+24)[0]
     return offset, length, names
@@ -1718,6 +1723,21 @@ def check(ref, producers):
             run(ref, "-o", "rejected", "bad-null.o", failure="malformed STN_UNDEF")
             require(not Path("rejected").exists(), "nonzero STN_UNDEF left an image")
             rejected += 1
+    # Preserve every symbol, including the null entry. Change only sh_info.
+    good = Path(local).read_bytes()
+    header, _ = symbol_table_header(good)
+    first, = struct.unpack_from("<I", good, header+44)
+    count = symbol_table(good)[1] // 24
+    require(1 < first < count, "need nontrivial local and global symbol ranges")
+    for split in [0, first-1, first+1, count+1]:
+        bad = bytearray(good)
+        struct.pack_into("<I", bad, header+44, split)
+        Path("bad-split.o").write_bytes(bad)
+        inputs = [start, "bad-split.o", sibling]
+        run(ref, "-o", "rejected", *inputs, failure="invalid symbol table sh_info")
+        require(not Path("rejected").exists(), "bad symbol boundary left an image")
+        run(ref, "--check", "local-names", *inputs, failure="image does not satisfy")
+        rejected += 2
     # A weak reference can still denote a nonzero, linker-provided value.
     for spelling in ["_end", "__ehdr_start", "etext", "_DYNAMIC", "__init_array_end",
                      "__GNU_EH_FRAME_HDR", "__start_payload", "__stop_payload"]:

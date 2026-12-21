@@ -53,8 +53,9 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
     have count : input.val.length = p.size := table_length.trans len.symm
     refine .inr ⟨idx,b,f,sec,src,rfl,kind,size,fits,?_⟩
     intro g
+    obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
     obtain ⟨dst,result,done⟩ := replay (size := size) ready file pick mem
-      archive src.1 src.2.1 (by omega)
+      archive src.1 src.2.1 (declarations parsed).partition (by omega)
       g (sec.flags &&& 4 != 0) len rows.ordered live input count
     have length : dst.val.length = p.size := by simpa only [contents,List.length_map,count] using done.1
     refine ⟨dst,result,length,?_⟩

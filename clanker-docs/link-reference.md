@@ -435,9 +435,14 @@ placements from the entry and relocation graph alone.
    decoded row indexes the same decision as the reference. Resolution
    does not depend on the relocation kind, offset or intermediate
    buffer. Unused symbols may stay unresolved.
-4. [The size view](../verification/aeneas/LinkBatchSizes.lean) preserves
-   the source table's local/global boundary. It gives each global
-   reference an ID equal to its input slot. The Rust query follows the
+4. [The dispatch table](../verification/aeneas/LinkBatchSymbols.lean)
+   reads the first nonlocal slot from `sh_info` at byte 44 of the input
+   ELF64 symbol table header. The reference reader checks the entire
+   partition, including the null symbol. [A proof](../verification/LinkReferenceDefinitions.lean)
+   shows that a row precedes this boundary exactly when its binding
+   is local. Both writers and [the size view](../verification/aeneas/LinkBatchSizes.lean)
+   use this same boundary. Each global reference gets an ID equal to
+   its input slot. The Rust query follows the
    file map and that ID to a symbol in a normalized defining file.
    Weak misses carry no defining symbol. The address, flags, sizes and
    definitions are fixed before either writer starts. The same zero-valued

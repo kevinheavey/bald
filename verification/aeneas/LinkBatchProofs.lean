@@ -7,7 +7,7 @@ run_cmd do
   for thm in [``LinkReference.Binding.row_values, ``decoded, ``noop_read, ``marker_read, ``repair_none,
       ``noop_ok, ``lookupAt_numberOf,
       ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
-      ``actual, ``resolves, ``collected, ``Symbols.prepared,
+      ``actual, ``resolves, ``boundary, ``collected, ``Symbols.prepared,
       ``_root_.Slots.global_slot, ``LinkReference.Slots.mask, ``LinkReference.Slots.discarded,
       ``LinkReference.Slots.placement, ``LinkReference.Slots.routed,
       ``LinkReference.Slots.assign, ``LinkReference.Slots.assigned, ``LinkReference.Slots.filled,
