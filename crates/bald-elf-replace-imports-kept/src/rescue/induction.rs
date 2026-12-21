@@ -25,6 +25,8 @@ fn rescue_starts_at_the_requested_section_and_counts_only_new_visits() {
         assert!(owner == target.1 && at == target.2);
         fresh
     });
+    assert!(next.is_err() == (fresh && seen == 256));
+    let next = next.ok().flatten();
     let expand = fresh && seen < 256;
     assert!(next == expand.then_some(target));
     assert!(search.remaining == 256 - seen - u16::from(expand));
@@ -37,6 +39,8 @@ fn rescue_starts_at_the_requested_section_and_counts_only_new_visits() {
     search.remaining = 256 - seen;
     search.pending.push(target);
     let next = search.next(&mut |owner, at| (owner, at) != (target.1, target.2));
+    assert!(next.is_err() == (seen == 256));
+    let next = next.ok().flatten();
     assert!(next == (seen < 256).then_some(older));
     assert!(search.remaining == 256 - seen - u16::from(next.is_some()));
     assert!(search.pending.is_empty());
@@ -69,6 +73,8 @@ fn every_caller_closes_the_path_or_preserves_its_exact_next_section() {
     if !held {
         assert!(search.pending.len() == 2 && search.pending[1] == caller);
         let next = search.next(&mut |_, _| true);
+        assert!(next.is_err() == (seen == 256));
+        let next = next.ok().flatten();
         assert!(next == (seen < 256).then_some(caller));
         assert!(search.remaining == 256 - seen - u16::from(next.is_some()));
     }

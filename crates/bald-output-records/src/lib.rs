@@ -196,6 +196,12 @@ fn srec_record(out: &mut Vec<u8>, kind: u8, address: u64, data: &[u8]) {
 /// address width every piece fits (S1, S2 or S3), and the matching
 /// terminator carrying the entry point.
 pub fn srec(elf: &[u8], pieces: &[Piece], entry: u64, name: &str) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    append_srec(&mut out, elf, pieces, entry, name)?;
+    Ok(out)
+}
+
+fn append_srec(out: &mut Vec<u8>, elf: &[u8], pieces: &[Piece], entry: u64, name: &str) -> Result<()> {
     let kind = pieces
         .iter()
         .map(|piece| match piece.lma + piece.size - 1 {
@@ -205,17 +211,16 @@ pub fn srec(elf: &[u8], pieces: &[Piece], entry: u64, name: &str) -> Result<Vec<
         })
         .max()
         .unwrap_or(1);
-    let mut out = Vec::new();
     let name = name.as_bytes();
-    srec_record(&mut out, 0, 0, &name[..name.len().min(40)]);
+    srec_record(out, 0, 0, &name[..name.len().min(40)]);
     for piece in pieces {
         let data = bytes(elf, piece)?;
         for (index, chunk) in data.chunks(16).enumerate() {
-            srec_record(&mut out, kind, piece.lma + index as u64 * 16, chunk);
+            srec_record(out, kind, piece.lma + index as u64 * 16, chunk);
         }
     }
-    srec_record(&mut out, 10 - kind, entry, &[]);
-    Ok(out)
+    srec_record(out, 10 - kind, entry, &[]);
+    Ok(())
 }
 
 fn bytes<'a>(elf: &'a [u8], piece: &Piece) -> Result<&'a [u8]> {
@@ -252,13 +257,25 @@ pub fn write(
     writes: &[ScriptWrite],
 ) -> Result<()> {
     let elf = std::fs::read(path).with_context(|| format!("re-reading {}", path.display()))?;
-    let pieces = pieces_with_writes(files, outsecs, placements, writes);
-    let entry = entry(&elf);
-    let records = match srec_name {
-        Some(name) => srec(&elf, &pieces, entry, name)?,
-        None => ihex(&elf, &pieces, entry)?,
-    };
+    let records = render(&elf, srec_name, files, outsecs, placements, writes)?;
     std::fs::write(path, records).with_context(|| format!("writing {}", path.display()))
+}
+
+/// Build the records directly from a completed ELF mapping.
+pub fn render(
+    elf: &[u8],
+    srec_name: Option<&str>,
+    files: &[FileRef<'_>],
+    outsecs: &[OutputSection],
+    placements: &[&mut [Placement]],
+    writes: &[ScriptWrite],
+) -> Result<Vec<u8>> {
+    let pieces = pieces_with_writes(files, outsecs, placements, writes);
+    let entry = entry(elf);
+    match srec_name {
+        Some(name) => srec(elf, &pieces, entry, name),
+        None => ihex(elf, &pieces, entry),
+    }
 }
 
 /// GNU's symbolsrec target adds a textual symbol prelude to ordinary S-records.
@@ -273,8 +290,25 @@ pub fn write_symbols(
     tls: Option<&bald_layout_types::TlsInfo>,
     writes: &[ScriptWrite],
 ) -> Result<()> {
-    use std::io::Write as _;
     let elf = std::fs::read(path)?;
+    let records = render_symbols((&elf, name), files, outsecs, placements, symbols, order, tls, writes)?;
+    std::fs::write(path, records)?;
+    Ok(())
+}
+
+/// Build the symbol prelude and S-records in the same buffer.
+#[expect(clippy::too_many_arguments, reason = "the S-record prelude reads independent layout tables")]
+pub fn render_symbols(
+    (elf, name): (&[u8], &str),
+    files: &[FileRef<'_>],
+    outsecs: &[OutputSection],
+    placements: &[&mut [Placement]],
+    symbols: &bald_layout_types::SymtabPlan<'_>,
+    order: &[bald_layout_merge_types::OutputSectionId],
+    tls: Option<&bald_layout_types::TlsInfo>,
+    writes: &[ScriptWrite],
+) -> Result<Vec<u8>> {
+    use std::io::Write as _;
     let mut records = Vec::new();
     writeln!(records, "$$ {name}\r")?;
     for (symbol, name) in symbols.local_chunks.iter().flat_map(|chunk| chunk.iter()).chain(symbols.global_syms.iter()) {
@@ -309,9 +343,8 @@ pub fn write_symbols(
         }
     }
     records.extend_from_slice(b"$$ \r\n");
-    records.extend_from_slice(&srec(&elf, &pieces_with_writes(files, outsecs, placements, writes), entry(&elf), name)?);
-    std::fs::write(path, records)?;
-    Ok(())
+    append_srec(&mut records, elf, &pieces_with_writes(files, outsecs, placements, writes), entry(elf), name)?;
+    Ok(records)
 }
 
 #[cfg(test)]

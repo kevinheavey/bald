@@ -47,6 +47,11 @@ impl std::hash::Hash for UnitKey<'_> {
     }
 }
 
+/// Compare two file names by [`unit_name`] without allocating either name.
+pub fn same_unit(left: &str, right: &str) -> bool {
+    UnitKey::new(left) == UnitKey::new(right)
+}
+
 /// Pair each of `now`'s names with the `recorded` name of the same unit
 /// (`unit_name`), by index into `recorded`; `None` is a unit `recorded`
 /// lacks. Names sharing a unit, such as an archive's same-named members,
@@ -141,7 +146,11 @@ mod tests {
     /// units never do, whatever their shape or length.
     #[test]
     fn units_match_across_builds() {
-        let same = |a: &str, b: &str| unit_name(a) == unit_name(b);
+        let same = |a: &str, b: &str| {
+            let matched = super::same_unit(a, b);
+            assert_eq!(matched, unit_name(a) == unit_name(b));
+            matched
+        };
         // An incremental rebuild renames the per-invocation component only.
         assert!(same(
             "a-1234abcd.11jd5sivzr8zd1erlutcj6h6o.131wxgi.rcgu.o",

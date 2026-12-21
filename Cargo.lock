@@ -2412,6 +2412,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-par",
+ "bald-rayon",
  "bald-wrap-rename",
  "rustc-hash",
 ]
@@ -2502,6 +2503,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-types",
  "bald-output-io",
+ "bald-output-prepopulate",
  "bald-par",
  "bald-resolve-types",
  "bald-script-decls",
@@ -3240,6 +3242,8 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-types",
  "bald-output-synthetic",
+ "bald-par",
+ "bald-rayon",
  "bald-resolve-types",
  "bald-script-sections",
  "rustc-hash",
@@ -3392,6 +3396,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-patch",
  "bald-output-populate",
+ "bald-output-prepopulate",
  "bald-output-unmap",
  "bald-par",
  "bald-rayon",
@@ -3400,7 +3405,6 @@ dependencies = [
  "bald-symbol-pattern",
  "bald-test-support-par",
  "memmap2",
- "nix",
 ]
 
 [[package]]
@@ -3864,6 +3868,7 @@ dependencies = [
  "bald-input-cache-fingerprint",
  "bald-input-name",
  "bald-par",
+ "bald-rustc-unit-name",
  "rustc-hash",
 ]
 
@@ -14537,7 +14542,9 @@ dependencies = [
  "bald-elf-section-table",
  "bald-elf-types",
  "bald-error",
+ "bald-par",
  "bald-test-support-elf-rewrite",
+ "bald-test-support-par",
  "crc32fast",
 ]
 
@@ -15252,6 +15259,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-populate",
  "bald-output-stage",
+ "bald-par",
  "bald-pool-topology",
  "bald-rayon",
  "bald-test-support-par",

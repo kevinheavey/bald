@@ -11,6 +11,36 @@ use pages::FilePages;
 use rayon::prelude::*;
 use std::ops::Range;
 
+/// The completed ELF held for a raw output conversion. The file may
+/// have been prepared with more space than the image actually uses.
+pub struct FinishedImage {
+    pub file: std::fs::File,
+    pub map: MmapMut,
+    pub len: usize,
+}
+
+impl FinishedImage {
+    pub fn bytes_mut(&mut self) -> &mut [u8] {
+        &mut self.map[..self.len]
+    }
+
+    /// Keep a prefix already packed into the mapping. A file cannot
+    /// be resized with a live mapping on Windows.
+    pub fn truncate(self, len: usize) -> std::io::Result<()> {
+        drop(self.map);
+        self.file.set_len(len as u64)
+    }
+
+    /// Overwrite the populated file pages before trimming the ELF tail.
+    pub fn replace(mut self, bytes: &[u8]) -> std::io::Result<()> {
+        use std::io::{Seek, Write};
+        drop(self.map);
+        self.file.rewind()?;
+        self.file.write_all(bytes)?;
+        self.file.set_len(bytes.len() as u64)
+    }
+}
+
 /// A completed output mapping being discarded on another thread. The mapping
 /// holds the file's write count, so the owner must be joined (or dropped,
 /// which joins) before the output is reported complete: a build that then

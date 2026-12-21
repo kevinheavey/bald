@@ -22,6 +22,7 @@ bald-elf-replace-relr.workspace = true
 bald-elf-types.workspace = true
 bald-input-cache-fingerprint.workspace = true
 bald-input-name.workspace = true
+bald-rustc-unit-name.workspace = true
 rustc-hash.workspace = true
 
 [lints]
