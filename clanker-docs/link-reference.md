@@ -592,8 +592,7 @@ data may share a writable load with the template. The planner counts
 PT_TLS in `SIZEOF_HEADERS`. The [TLS examples](link-tls.md#local-exec-access)
 describe alignment and validation.
 
-This subset excludes frame records, forward references in expressions,
-and bodies that move the counter or test assertions without selecting
+This subset excludes forward references in expressions and bodies that move the counter or test assertions without selecting
 any live input. COMMON
 allocations appear as synthetic `.bss` inputs.
 
@@ -620,6 +619,25 @@ single PC32 relocation on its initial PC, in record order, with a local
 section symbol and a nonnegative offset. The covered range must fit
 in the executable section. The FDE can contain a variable-length
 instruction sequence, including an ordinary GCC frame pointer prologue.
+
+For x86-64 scripts, the [frame adapter](../verification/LinkReferenceScriptFrames.lean)
+reserves the compact stream and index after code GC. This applies to
+GNU PROGBITS and LLVM unwind inputs. Each output must keep its original
+name and contain only its reserved bytes. The script can put either
+first, leave a gap between them or place them in separate read-only
+loads. An unclaimed index follows the usual orphan rules. For example,
+
+```ld
+.eh_frame_hdr 0x420000 : { *(.eh_frame_hdr) }
+.eh_frame 0x424008 : { KEEP(*(.eh_frame)) }
+```
+
+The [search proof](../verification/LinkReferenceScriptFrameProofs.lean)
+relates the decoded table to each surviving record's placed PC and
+addend. The [scripted tests](../verification/link_reference_script_frames.py)
+check data-relative pointers against GNU ld and both Bald modes, exercise
+a combined TLS and unwind image, and run C++ exceptions and Rust panics
+through script-placed code.
 
 With section GC, a live code section retains its frame data. A frame
 record does not itself keep code alive. When a live frame contribution

@@ -147,25 +147,36 @@ private def stage : Bundle → Sequence.Stage
   | .required xs => .required xs
   | .lazyRun libs | .group libs => .group libs
 
-private def needsRuntimeObject (b : ByteArray) : Bool :=
+/-- GNU assemblers commonly mark .eh_frame as plain PROGBITS.
+Scripted links must reserve the compacted outputs before placement. -/
+private def scriptedFrames (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Bool := Id.run do
+  let some names := f.sections[Relr.Elf.number b 62 2]? | return false
+  for s in f.sections do
+    if s.kind != 1 || s.size == 0 || s.flags &&& 2 == 0 then continue
+    let name := Relr.Elf.number b (Relr.Elf.number b 40 8 + 64*s.index) 4
+    if let .ok n := Relr.Elf.Objects.nameAt b names name then
+      if isUnwind n then return true
+  return false
+
+private def needsRuntimeObject (script : Bool) (b : ByteArray) : Bool :=
   match Relr.Elf.Objects.readInfoAs 8 1 b with
   | .error _ => false
   | .ok f =>
-    f.symbols.any (fun s => s.kind == 6) || f.sections.any fun s =>
+    (script && scriptedFrames b f) || f.symbols.any (fun s => s.kind == 6) || f.sections.any fun s =>
       isTls s.flags || s.kind == Cfi.x86Unwind
 
 /-- Choose the input profile before the first lazy search. Even an
 earlier archive may supply a definition with no TLS in the caller. -/
-private def runtimeArchive (b : Archive) : Bool :=
+private def runtimeArchive (script : Bool) (b : Archive) : Bool :=
   match Whole.members b 0 .runtime with
   | .error _ => false
-  | .ok ms => ms.any needsRuntimeObject
+  | .ok ms => ms.any (needsRuntimeObject script)
 
-private def needsRuntime : Bundle → Bool
+private def needsRuntime (script : Bool) : Bundle → Bool
   | .required xs => xs.any fun
-    | .object b => needsRuntimeObject b
-    | .archive b => runtimeArchive b
-  | .lazyRun libs | .group libs => libs.any runtimeArchive
+    | .object b => needsRuntimeObject script b
+    | .archive b => runtimeArchive script b
+  | .lazyRun libs | .group libs => libs.any (runtimeArchive script)
 
 private inductive Mode where
   | ordinary | runtime | merge
@@ -204,7 +215,7 @@ private def readRequest (args : List String) (external : Option Nat) : IO ((Requ
           (fun b => Arch.prepare arch (objects ++ [b]) a.gc opt) (fun p => pure p.job)
       return .inr (← IO.ofExcept (ScriptSymbols.resolve opt external build (fun p => pure p.job)))
   if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require AArch64 or RISC-V")
-  let runtime := a.runtime || inputs.any needsRuntime
+  let runtime := a.runtime || inputs.any (needsRuntime script.isSome)
   let profile := if runtime then ReadMode.runtime else .reference
   let lower := fun opt => do
     let r ← Sequence.lower opt a.gc [] stages profile

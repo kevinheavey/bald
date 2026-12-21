@@ -54,10 +54,15 @@ structure Group where
   cie : List Nat
   records : List Live
 
-/-- Section directory rows for the synthetic sections have no input
-identity and never become relocation targets. Both share a read-only load.
-Header PC and FDE offsets are relative to .eh_frame_hdr itself. -/
-def writeGroups (base file : Nat) (groups : List Group) : ResultOf Contribution := do
+/-- The staging buffer stores the records and index consecutively.
+Their virtual addresses may be independent in the final image. -/
+structure Encoded where
+  cells : List Cell := []
+  records : Nat := 0
+  table : Nat := 0
+
+def encodeGroups (base file : Nat) (groups : List Group) (indexAddr : Option Nat) :
+    ResultOf Encoded := do
   let mut cells : Array Cell := #[]
   let mut off := 0
   let mut rows := []
@@ -78,7 +83,7 @@ def writeGroups (base file : Nat) (groups : List Group) : ResultOf Contribution 
   if rows.isEmpty then return {}
   cells := cells.push ⟨file+off,4,0⟩
   let start := off+4
-  let hdr := base+start
+  let hdr := indexAddr.getD (base+start)
   let p := file+start
   let table := index rows
   need (decide (table.Pairwise Before)) "overlapping unwind ranges"
@@ -88,13 +93,22 @@ def writeGroups (base file : Nat) (groups : List Group) : ResultOf Contribution 
     let key ← relative r.span.start hdr
     let ptr ← relative r.fde hdr
     cells := cells.push ⟨p+12+8*i,4,key⟩ |>.push ⟨p+16+8*i,4,ptr⟩
-  let count := 12+8*table.length
+  return ⟨cells.toList,start,12+8*table.length⟩
+
+/-- The default layout places both synthetic sections in one read-only LOAD. -/
+def writeGroups (base file : Nat) (groups : List Group) : ResultOf Contribution := do
+  let enc ← encodeGroups base file groups none
+  let start := enc.records
+  if start == 0 then return {}
+  let hdr := base+start
+  let p := file+start
+  let count := enc.table
   let total := start+count
   let sections := [AllocSection.mk (".eh_frame".toList.map Char.toNat) false 2 base file start 8 none,
     ⟨".eh_frame_hdr".toList.map Char.toNat,false,2,hdr,p,count,4,none⟩]
   let ph := [Program.mk ⟨1,file,base,total,total⟩ 4 page,
     ⟨⟨0x6474e550,p,hdr,count,count⟩,4,4⟩]
-  return ⟨sections,ph,cells.toList,total⟩
+  return ⟨sections,ph,enc.cells,total⟩
 
 def write (base file : Nat) (records : List Live) : ResultOf Contribution :=
   writeGroups base file [⟨Cfi.cie,records⟩]

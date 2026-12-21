@@ -1,5 +1,4 @@
-import LinkReferenceUnwind
-import LinkReferenceInput
+import LinkReferenceScriptFrames
 import LinkReferenceTls
 
 /-! Runtime metadata describes the same packed LOADs as the script.
@@ -67,6 +66,7 @@ def Valid (p : Plan ps) : Prop :=
   (template p).isSome = ps.any (fun x => isTls x.flags) ∧
   (∀ s ∈ outputs p, s.placed.group.requested = some s.placed.addr ∧
     ∀ x ∈ s.placed.group.parts, isTls x.flags = isTls s.placed.group.first.flags) ∧
+  (ScriptFrames.index (outputs p)).isSome = ps.any ScriptLayout.frameIndex ∧
   ∀ h ∈ template p, h.filesz ≤ h.memsz ∧ 0 < h.align ∧
     h.vaddr % h.align = h.offset % h.align ∧ ∀ s ∈ outputs p, Fits h s
 
@@ -80,7 +80,8 @@ def tlsProgram (h : Mir.Header) : Program :=
 def programs (p : Plan ps) : List Program :=
   [⟨⟨1,0,origin,body p,body p⟩,4,page⟩] ++
   (regions p).map (fun s => ⟨s.load,s.perm,page⟩) ++
-  (template p).toList.map tlsProgram ++ [⟨⟨0x6474e551,0,0,0,0⟩,6,16⟩]
+  (template p).toList.map tlsProgram ++
+  (ScriptFrames.index (outputs p)).toList.map ScriptFrames.program ++ [⟨⟨0x6474e551,0,0,0,0⟩,6,16⟩]
 
 def tables (j : Job) (p : Plan j.parts) : OutputTables :=
   let base := ((template p).map Mir.Header.vaddr).getD 0
@@ -92,23 +93,25 @@ def tables (j : Job) (p : Plan j.parts) : OutputTables :=
 
 def layout (j : Job) (p : Plan j.parts) : Layout := (slots p).map Slot.base ++ j.absoluteBases
 
-def image (j : Job) (p : Plan j.parts) : Image :=
+def image (j : Job) (p : Plan j.parts) (frames : ScriptFrames.Data) : Image :=
   let l := layout j p
   let tp := ((template p).map Mir.threadPointer).getD 0
-  let blocks := j.parts.map (Tls.lowerBlock (lookup j.source.input) tp ∘ Part.block)
+  let parts := j.parts.filter fun x => !x.block.unwind
+  let blocks := parts.map (Tls.lowerBlock (lookup j.source.input) tp ∘ Part.block) ++ frames.blocks
   let t := tables j p
   let count := t.allocated.length+4
   let ph := programs p
   let hdr := elfHeader (target l j.start) ph.length t.shoff count
   let cells := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
   let dir : Directory := ⟨body p,fileEnd p,t.shoff,count,hdr ++ cells,t.cells⟩
-  ⟨{j.source with blocks, gc := false},l,dir,[]⟩
+  ⟨{j.source with blocks, gc := false},l,dir,frames.ranges⟩
 
-def place (j : Job) (src : String) : ResultOf Image := do
+def place (j : Job) (src : String) (rs : List Frames.Record) : ResultOf Image := do
   let some p := ScriptLayout.plan src j (ScriptLayout.auxiliary j.parts)
     | throw "unsupported runtime script"
   need (decide (Valid p)) "invalid script placement or non-linear TLS template"
-  let x := image j p
+  let frames ← ScriptFrames.render (outputs p) (layout j p) rs
+  let x := image j p frames
   need (endAt p < 2^47 && 56*(programs p).length ≤ 65536 && x.dir.shnum < 0xff00 &&
     x.dir.size ≤ Relr.Mapping.limit) "runtime image too large"
   return x

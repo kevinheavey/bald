@@ -8,27 +8,30 @@ namespace LinkReference.Runtime.Scripted
 open LinkObjects LinkPlan Relr.Elf Packing Relr.Dynamic Relr.Dynamic.TlsLayout
 
 variable {j : Job} {src : String} {x : Image} {p : Plan j.parts} {s : Slot} {b : ByteArray}
+variable {frames : ScriptFrames.Data} {rs : List Frames.Record}
 set_option maxRecDepth 4096
 
-theorem accepted (ok : place j src = .ok x) :
+theorem accepted (ok : place j src rs = .ok x) :
     ∃ p, ScriptLayout.plan src j (ScriptLayout.auxiliary j.parts) = some p ∧
-      Valid p ∧ image j p = x := by
+      Valid p ∧ ∃ data, ScriptFrames.render (outputs p) (layout j p) rs = .ok data ∧
+        image j p data = x := by
   unfold place at ok
   split at ok <;> try contradiction
   rename_i p planned
   obtain ⟨_,check,ok⟩ := bind_read ok
+  obtain ⟨data,rendered,ok⟩ := bind_read ok
   obtain ⟨_,_,ok⟩ := bind_read ok
   cases ok
-  exact ⟨p,planned,of_decide_eq_true (checked check),rfl⟩
+  exact ⟨p,planned,of_decide_eq_true (checked check),data,rendered,rfl⟩
 
-theorem headers (encoded : (image j p).encode = some b) :
+theorem headers (encoded : (image j p frames).encode = some b) :
     loads b = programs p := by
   apply read_programs (entryPoint := target (layout j p) j.start)
     (off := (tables j p).shoff) (count := (tables j p).allocated.length+4)
     (machine := 62) (flags := 0)
   exact fun c m => (Image.correct encoded).1.2 c (List.mem_append_left _ m)
 
-theorem actual_size (ok : Valid p) (encoded : (image j p).encode = some b) :
+theorem actual_size (ok : Valid p) (encoded : (image j p frames).encode = some b) :
     ScriptLayout.tableSize b = size p := by
   have read {c : Cell} (m : c ∈ elfHeader (target (layout j p) j.start) (programs p).length
       (tables j p).shoff ((tables j p).allocated.length+4)) : number b c.pos c.width = c.val :=
@@ -40,22 +43,26 @@ theorem actual_size (ok : Valid p) (encoded : (image j p).encode = some b) :
   have rs : (regions p).length = (runs p.groups).length := by
     simpa only [regions,List.length_map] using
       congrArg List.length (inventory (origin+body p) (disk p) (runs p.groups))
-  have ts : (template p).toList.length = ScriptLayout.auxiliary j.parts := by
-    rw [ScriptLayout.auxiliary,← ok.2.1]
+  have ts : (template p).toList.length = (j.parts.any fun x => isTls x.flags).toNat := by
+    rw [← ok.2.1]
     cases template p <;> rfl
-  rw [ScriptLayout.tableSize,eh,ent,ph,size,ScriptLayout.headerSize]
-  simp only [programs,List.length_append,List.length_map,rs,ts,List.length_cons,List.length_nil]
+  have fs : (ScriptFrames.index (outputs p)).toList.length =
+      (j.parts.any ScriptLayout.frameIndex).toNat := by
+    rw [← ok.2.2.2.1]
+    cases ScriptFrames.index (outputs p) <;> rfl
+  rw [ScriptLayout.tableSize,eh,ent,ph,size,ScriptLayout.headerSize,ScriptLayout.auxiliary]
+  simp only [programs,List.length_append,List.length_map,rs,ts,fs,List.length_cons,List.length_nil]
   omega
 
-private theorem base (encoded : (image j p).encode = some b) (mem : s ∈ slots p) :
+private theorem base (encoded : (image j p frames).encode = some b) (mem : s ∈ slots p) :
     atId (layout j p) s.part.block.id = s.base := by
   have placed := (Image.correct encoded).2.placed
   exact lookup_base (b := s.base) (of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1)
     (List.mem_append_left _ (List.mem_map_of_mem mem))
 
-theorem positions (ready : place j src = .ok x) (source : j.options.script = some src)
+theorem positions (ready : place j src rs = .ok x) (source : j.options.script = some src)
     (encoded : x.encode = some b) : ScriptAt j x.placement (ScriptLayout.tableSize b) := by
-  obtain ⟨p,selected,ok,rfl⟩ := accepted ready
+  obtain ⟨p,selected,ok,data,_,rfl⟩ := accepted ready
   simp only [ScriptLayout.plan,Script.bind_ok] at selected
   obtain ⟨_,_,cs,parsed,_,_,run⟩ := selected
   have result : ScriptLayout.replay src j (ScriptLayout.tableSize b) = some p := by
@@ -86,7 +93,7 @@ private theorem member (mem : s ∈ slots p) :
 
 /-- LOAD permissions, address, alignment and file extent apply also to
 ordinary contributions sharing a region with the TLS template. -/
-theorem resident (encoded : (image j p).encode = some b) (mem : s ∈ slots p) :
+theorem resident (encoded : (image j p frames).encode = some b) (mem : s ∈ slots p) :
     ∃ h ∈ loads b, Houses s.part (atId (layout j p) s.part.block.id) h := by
   obtain ⟨row,inside,part⟩ := member mem
   have loc : s.output.region ∈ regions p ∧ s.output.placed ∈ s.output.region.sections := by
@@ -97,7 +104,7 @@ theorem resident (encoded : (image j p).encode = some b) (mem : s ∈ slots p) :
   let r := s.output.region
   rw [headers encoded,base encoded mem]
   refine ⟨⟨r.load,r.perm,page⟩,List.mem_append_left _ (List.mem_append_left _
-    (List.mem_append_right _ (List.mem_map_of_mem loc.1))),?_⟩
+    (List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem loc.1)))),?_⟩
   obtain ⟨lo,hi,span⟩ := Region.spans loc.2
   obtain ⟨a,z,align⟩ := aligned inside
   obtain ⟨_,same,perm⟩ := Group.attributes part
@@ -112,7 +119,7 @@ theorem resident (encoded : (image j p).encode = some b) (mem : s ∈ slots p) :
 /-- At every byte of a selected TLS input the module offsets from
 PT_TLS either point at the same file byte as the LOAD, or are beyond
 the template's file image in its zero-initialized suffix. -/
-theorem template_bytes (ok : Valid p) (encoded : (image j p).encode = some b)
+theorem template_bytes (ok : Valid p) (encoded : (image j p frames).encode = some b)
     (mem : s ∈ slots p) (tls : isTls s.part.flags) (i : Nat) (inside : i < s.part.size) :
     ∃ h, template p = some h ∧ tlsProgram h ∈ loads b ∧
       h.vaddr % h.align = h.offset % h.align ∧
@@ -128,7 +135,7 @@ theorem template_bytes (ok : Valid p) (encoded : (image j p).encode = some b)
     rw [← groups]
     exact List.mem_flatMap.mpr ⟨_,List.mem_map_of_mem row,part⟩
   obtain ⟨h,head⟩ := Option.isSome_iff_exists.mp (ok.2.1.trans (List.any_eq_true.mpr ⟨_,m,tls⟩))
-  obtain ⟨_,_,align,all⟩ := ok.2.2.2 h head
+  obtain ⟨_,_,align,all⟩ := ok.2.2.2.2 h head
   rw [headers encoded,base encoded mem]
   refine ⟨h,head,by simp [programs,head],align,?_⟩
   have span := all _ row

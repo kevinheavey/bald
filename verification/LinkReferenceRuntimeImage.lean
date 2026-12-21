@@ -108,11 +108,15 @@ def input (r : Request) : ResultOf (Job × List ByteArray) := do
     j.start.value < p.size) "invalid executable entry"
   return (j,files)
 
-def observe (r : Request) : ResultOf Job := Prod.fst <$> input r
+def observe (r : Request) : ResultOf Job := do
+  let (j,files) ← input r
+  return (← ScriptFrames.reserve j files).job
 
 def prepare (r : Request) : ResultOf Image := do
   let (j,files) ← input r
-  if let some src := r.options.script then return ← Scripted.place j src
+  if let some src := r.options.script then
+    let data ← ScriptFrames.reserve j files
+    return ← Scripted.place data.job src data.records
   place j files
 
 def link (r : Request) : ResultOf ByteArray := do

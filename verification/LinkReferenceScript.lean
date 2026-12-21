@@ -106,17 +106,20 @@ def solve (ctx : Globals) (src : String) (ps : List Part) (cmds : List Script.Co
 
 def plan (src : String) (j : Job) (extra : Nat := 0) : Option (Plan j.parts) := do
   let ps := j.parts
-  -- The frame audit needs individual .eh_frame headers in input order.
-  guard (!ps.any fun p => p.block.unwind || (LinkArrays.family p.name).isSome)
+  -- Only runtime reservations can replace the original frame inputs.
+  guard (!ps.any fun p => (p.block.unwind && (extra == 0 || !p.block.sites.isEmpty)) ||
+    (LinkArrays.family p.name).isSome)
   let cs ← Script.script src
   guard (ScriptWords.valid cs (ps.map input))
   let cmds := Script.expand false (ScriptWords.commands cs) (ps.map input)
   solve (globals j cs) src ps cmds extra
 
+def frameIndex (p : Part) := p.block.unwind && p.name == LinkReserved.ascii ".eh_frame_hdr"
+
 /-- When placing a runtime image, count its metadata headers as well as
 the packed LOADs. The number is known after input selection and GC. -/
 def auxiliary (ps : List Part) : Nat :=
-  (ps.any fun p => isTls p.flags).toNat
+  (ps.any fun p => isTls p.flags).toNat + (ps.any frameIndex).toNat
 
 def initial (ctx : Globals) (src : String) (size : Nat) : Script.Env :=
   ctx.start (if src.contains "SIZEOF_HEADERS" then size else 0)
