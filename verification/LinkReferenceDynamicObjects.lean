@@ -13,6 +13,7 @@ structure Startup where
   space : Nat := 0
   fixed : List Import := []
   functions : List Import := []
+  addresses : List Import := []
   tls : Bool := false
 
 structure Symbols where
@@ -100,7 +101,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
   return ⟨defs,es.filter (visible ·.toSymbol),imports,own ++ indices,weakOnly imports mandatory⟩
 
 def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalBinding)
-    (f : ObjectFile)
+    (addresses : List Import) (f : ObjectFile)
     (x : Packing.Piece) : Except String (List Action) := do
   let b := f.data
   let some target := f.info.sections[x.part.block.id%65536]? | throw "bad relocation target"
@@ -135,6 +136,9 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
     let call := family x.part == ".text"
     let function := syms.kind sym == some 2 ||
       ((syms.imports[sym-1]?).any fun i => i.provider.isEmpty && i.kind == 0)
+    if call && pie && k == 2 && syms.imports[sym-1]?.any
+        (fun i => i.kind == 1 && addresses.contains i) then
+      return .lea (← Lea.read b target p x.addr sym)
     if call && gotKind k then
       let operand ← gotOperand b target p
       need (!operand.branch || function) "expected indirect function"
@@ -190,7 +194,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   for g in gs do
     for x in g.slots do
       let some f := files[x.part.block.id/65536]? | throw "missing owner"
-      rows := (← references syms gs interp.isSome binding f x) :: rows
+      rows := (← references syms gs interp.isSome binding boot.addresses f x) :: rows
   let sites := rows.reverse.flatten
   let indirect := sites.filterMap Action.access
   let refs := sites.filterMap Action.symbolic
@@ -205,8 +209,9 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   -- An executable can bind every regular TLS reference internally.
   -- Keep STT_TLS out of the ordinary dynamic resolution scope.
   let exports := if boot.tls then syms.exports.filter (·.kind != 6) else syms.exports
+  let pieces := (gs.map Group.piece).map (Lea.patch (sites.filterMap Action.load))
   let j : Job :=
-    {soname, binding, nodes := script.nodes, pieces := gs.map Group.piece ++ fixups.got ++ ExecTls.reserve tls,
+    {soname, binding, nodes := script.nodes, pieces := pieces ++ fixups.got ++ ExecTls.reserve tls,
      exports, fixups, direct,
      imports := syms.imports, weakImports := syms.weak, calls, pointers, startup, libraries := sources,
      needed := providers.map (·.dir.soname)}

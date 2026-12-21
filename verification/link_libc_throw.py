@@ -10,7 +10,7 @@ import tempfile
 from link_dynamic import damaged, frame_index, sections
 from link_dynamic_objects import link
 from link_libc import ARGS
-from link_reference_tools import at, rela_entries, require, run, symbol_name
+from link_reference_tools import assemble, at, rela_entries, require, run, symbol_name
 
 
 THROW = """
@@ -115,6 +115,56 @@ def malformed(ref):
         require(not Path("bad").exists(), "published invalid type slot")
 
 
+ADDRESS = """
+.text
+.globl same_address
+.type same_address,@function
+same_address:
+    leaq _ZTIi(%rip), %r9
+    movq _ZTIi@GOTPCREL(%rip), %rax
+    cmpq %r9, %rax
+    sete %al
+    movzbl %al, %eax
+    ret
+.size same_address,.-same_address
+"""
+
+
+def gcc_pie(ref, bald):
+    # GCC normally passes the type via a PC32 LEA. Add a second
+    # reference in a high register and compare to an ordinary GOT load.
+    driver = 'extern "C" int same_address();\n' + CATCH.replace(
+        "try {", "if (!same_address()) return 1; try {")
+    for name, code in [("from", THROW), ("to", driver)]:
+        run("g++", "-std=c++17", "-O2", "-fPIE", "-ffunction-sections", "-x", "c++",
+            "-c", "-", "-o", name+".o", source=code)
+    inputs = ["from.o", assemble("address", ADDRESS), "to.o"]
+    path = Path("gcc-pie")
+    args = [*ARGS, *inputs]
+    compare(ref, bald, path, args, inputs, [57, 44, 42, 54])
+    inspect(ref, path, args)
+    data = path.read_bytes()
+    sec = sections(data)
+    start, size = sec[".text"]
+    pos = data.index(bytes([0x4c, 0x8b, 0x0d]), start, start+size)
+    require(data[pos+7:pos+10] == bytes([0x48, 0x8b, 5]), "lost register bits")
+    slot, = [site for _, site, kind, idx, _ in rela_entries(data, sec, ".rela.dyn")
+             if kind == 6 and symbol_name(data, sec, idx, True) == b"_ZTIi"]
+    for p in [pos, pos+7]:
+        require(p+7+struct.unpack_from("<i", data, p+3)[0] == slot, "GOT slot mismatch")
+        for i in [0, 1, 2, 3]:
+            damaged(ref, path, args, ".text", p-start+i, "uncaught exception")
+    original = Path("address.o").read_bytes()
+    table = sections(original)
+    code, row = table[".text"][0], table[".rela.text"][0]
+    for p in [code, code+1, code+2, code+3, row, row+8, row+16]:
+        changed = bytearray(original)
+        changed[p] ^= 1
+        Path("bad.o").write_bytes(changed)
+        run(ref, "-o", "bad", *ARGS, "from.o", "bad.o", "to.o", failure="uncaught exception")
+        require(not Path("bad").exists(), "published invalid LEA")
+
+
 def programs(ref, bald, clang):
     for label, compiler in [("gcc", "g++"), ("clang", clang)]:
         for action, code in [("throw", THROW), ("catch", CATCH)]:
@@ -122,6 +172,7 @@ def programs(ref, bald, clang):
                 "-ffunction-sections", "-fdata-sections", "-x", "c++", "-c", "-",
                 "-o", label+"-"+action+".o", source=code)
     malformed(ref)
+    gcc_pie(ref, bald)
     for a in ["gcc", "clang"]:
         for b in ["gcc", "clang"]:
             path = Path(a+"-"+b)

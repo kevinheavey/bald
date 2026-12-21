@@ -1,4 +1,5 @@
 import LinkReferenceDynamicExecTls
+import LinkReferenceDynamicLea
 
 /-! Direct binding is possible for local definitions and definitions
 in the main executable. An absolute pointer still needs a load bias,
@@ -26,6 +27,7 @@ def regularSymbol (gs : List Group) (s : Objects.Symbol) : Except String Local :
 inductive Action where
   | dynamic (ref : Reference)
   | got (access : Access)
+  | lea (access : Access)
   | bound (access : FixedAccess)
   | relative (pointer : LocalPointer)
   | direct (field : Direct)
@@ -40,7 +42,11 @@ def Action.symbolic : Action → Option Reference
   | _ => none
 
 def Action.access : Action → Option Access
-  | .got r => some r
+  | .got r | .lea r => some r
+  | _ => none
+
+def Action.load : Action → Option Access
+  | .lea r => some r
   | _ => none
 
 def Action.fixed : Action → Option FixedAccess
@@ -63,7 +69,7 @@ structure Span where
 def Action.span : Action → Span
   | .tls u => ⟨u.source,u.start,u.stop⟩
   | .dynamic r => if r.call then ⟨".text",r.offset-1,r.offset+4⟩ else ⟨r.source,r.offset,r.offset+8⟩
-  | .got r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+r.operand.width⟩
+  | .got r | .lea r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+r.operand.width⟩
   | .bound r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+r.operand.width⟩
   | .relative p => ⟨p.source,p.offset,p.offset+8⟩
   | .direct r => ⟨r.source,if r.branch then r.offset-1 else r.offset,r.offset+4⟩

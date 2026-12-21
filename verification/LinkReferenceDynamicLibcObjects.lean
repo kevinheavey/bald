@@ -14,7 +14,7 @@ def ordinary (loader : Name) (objects libs runtime : List ByteArray)
   checkPath runpath
   let (files,exceptions) ← Exceptions.collect objects
   let boot := if exceptions.isNone then cStartup else
-    {cStartup with functions := functions ++ Cxx.imports}
+    {cStartup with functions := functions ++ Cxx.imports, addresses := Cxx.types}
   let x ← Batch.assemble (ascii "<main>") none (some loader) files libs runtime boot
   need (x.files.all fun f => (Batch.globals f).all fun s =>
     s.name != ascii "_start" && s.name != start.name) "reserved startup definition"

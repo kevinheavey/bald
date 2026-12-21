@@ -183,6 +183,15 @@ four combinations and checks the types, catch-all and cleanup. It uses
 `-fPIC` and initial-exec TLS. `Libc.typeAgreement` proves that when
 the thrower's GOT operand selects the handler's type, the two physical
 slots receive identical addresses under every valid relocation order.
+
+GCC's PIE code may use a seven-byte RIP-relative LEA with a PC32
+relocation for an imported type address. The [conversion](../verification/LinkReferenceDynamicLea.lean)
+changes its opcode to MOV and targets the same GOT slot as an ordinary
+GOTPCREL load. This avoids copying RTTI or writing code at load time.
+The replacement keeps the instruction length, register and frame PCs.
+`Libc.importedAddress` connects the original LEA to the physical MOV,
+its register bytes and its relocated pointer. The replay checks both
+low and high registers and rejects malformed instructions.
 User-defined types and other action encodings are outside this profile.
 
 GCC can split a function into hot and cold parts. Each FDE keeps its
