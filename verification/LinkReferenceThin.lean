@@ -1,4 +1,4 @@
-import LinkAr
+import LinkReferenceBsd
 
 /-! GNU thin archives retain physical index offsets and member order, but
 the payloads come from a snapshot of external files. Only the index and
@@ -113,12 +113,14 @@ end Thin
 
 inductive Archive where
   | regular (b : ByteArray)
+  | bsd (b : ByteArray)
   | thin (b : ByteArray) (fs : Thin.Files)
 
 def Archive.lazyMembers (a : Archive) (base : Nat) (mode : ReadMode := .reference)
-    (decode : Ar.Reader := @unitFile) : ResultOf (List ByteArray) :=
+    (decode : Ar.Reader := indexUnit) : ResultOf (List ByteArray) :=
   match a with
   | .regular b => archiveMembers b base mode decode
+  | .bsd b => Bsd.members b base false mode decode
   | .thin b fs => Thin.members b fs base false mode decode
 
 end LinkReference

@@ -88,7 +88,7 @@ theorem initialAddress (c : Certificate x b) (plan : TlsUse.Schedule x.consumer 
     ((peek 8 mem dest : Int) + tp) % modulus =
       ((tp : Int) + r.anchor.address m - Libc.threadPointer x.consumer.layout) % modulus := by
   intro m p mem dest
-  obtain ⟨opcode,pre,reach,disp⟩ := c.installed.2.2.2 r (ExecTls.present member)
+  obtain ⟨opcode,pre,reach,disp⟩ := c.installed.2.2.2.1 r (ExecTls.present member)
   let f := ExecTls.slotField x.tls m (Libc.threadPointer x.consumer.layout) r.anchor
   have fam : f ∈ ExecTls.fields x.tls m (Libc.threadPointer x.consumer.layout) :=
     List.mem_append_right _ (List.mem_map_of_mem (ExecTls.hasSlot member))

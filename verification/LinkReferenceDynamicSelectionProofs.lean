@@ -90,14 +90,14 @@ theorem offeredTLS (m : Relr.Dynamic.Tls.Module) (k : Key) :
 loader. Between them the consumer emits exactly the retained providers. -/
 theorem publishedTLS {y : TlsUse.Image} {b : ByteArray} {x : Inputs} {ds : List Library}
     (c : TlsUse.Certificate y b) (run : x.selection = some ds)
-    (accepted : check x (y.modules.map (·.name)) = .ok ()) :
+    (accepted : check x (y.direct) = .ok ()) :
     let retained := (selected ds).map Library.soname
     let abi := y.job.imports.filter fun i =>
       i.kind != 6 && i != TlsUse.service && !retained.contains i.provider
     c.obj.dir.needed = (abi.map Import.provider).eraseDups ++ retained ++
       (if y.job.imports.contains TlsUse.service then [TlsUse.loader] else []) ∧
     retained.Nodup ∧ retained.Sublist (ds.map Library.soname) := by
-  have eq : y.modules.map (·.name) = (selected ds).map Library.soname := by
+  have eq : y.direct = (selected ds).map Library.soname := by
     simpa [check,Relr.Elf.need,Matches,run] using accepted
   obtain ⟨_,names,_,_,_,actual,_⟩ := c.published
   refine ⟨?_,unique ds,(ordered ds).map Library.soname⟩

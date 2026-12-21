@@ -89,7 +89,7 @@ def trace (c : Certificate x b) (cfg : Config) (other : Record → Action) (own 
   match h : (requests x).mapM (lower scope c.obj cfg own other) with
   | .error e => throw e
   | .ok cells =>
-    if schedule : (cells.map fun d => (d.site,d.size)) = (requests x).map fun r => (r.offset,width r) then
+    if schedule : (cells.map fun d => (d.site,d.size)) = (requests x).map fun r => (r.offset,x.width r) then
       if safe : Relr.Dynamic.Runtime.valid cells then
         if checked : Verified c own delta scope then
           if unique : PrivateId x own ∧ own ∉ preload.map (·.id) then

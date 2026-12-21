@@ -31,10 +31,10 @@ def propertyPrograms (data : List Nat) (off : Nat) : List Program :=
     let n := data.length
     [Program.linear ⟨4,off,origin + off,n,n⟩ 4 8,Program.linear ⟨0x6474e553,off,origin + off,n,n⟩ 4 8]
 
-@[inline] def programs (j : Job) : List Program :=
+@[inline] def programs (j : Job) (noteOff : Nat := noteStart j) : List Program :=
   [Program.linear ⟨1,0,headerBase j,beginAt j,beginAt j⟩ 4 page] ++
   (regions j).map (fun r => r.program) ++
-  [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes (noteStart j)
+  [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes noteOff
 
 theorem program_count (j : Job) : (programs j).length = phCount j := by
   cases h : j.propertyBytes.isEmpty <;>
@@ -129,18 +129,33 @@ structure AllocSection where
   alignment : Nat
   array : Option LinkArrays.Family
   note : Bool
+  link : Nat
 
 def Packing.OutputSection.row (s : Packing.OutputSection) : AllocSection :=
   let g := s.placed.group
-  ⟨g.name,g.zero,g.first.flags &&& outputMask,s.placed.addr,s.file,s.placed.stop-s.placed.addr,g.align,LinkArrays.family g.first.name,false⟩
+  ⟨g.name,g.zero,g.first.flags &&& outputMask,s.placed.addr,s.file,s.placed.stop-s.placed.addr,g.align,LinkArrays.family g.first.name,false,0⟩
+
+/-- sh_link is a one-based output index. A runtime image can have
+TLS rows before the ordinary sections. When several records share an
+output, point at the section associated with its first record. -/
+def Packing.linkIndex (os : List Packing.OutputSection) (skip : Nat) (s : Packing.OutputSection) : Nat :=
+  match s.placed.group.first.block.linkOrder with
+  | none => 0
+  | some id =>
+    let owner := os.indexed.find? fun (_,o) =>
+      o.placed.group.parts.any fun p => p.block.id == id
+    (owner.map fun pair => skip + pair.1 + 1).getD 0
+
+def Packing.linkedRow (os : List Packing.OutputSection) (skip : Nat) (s : Packing.OutputSection) :=
+  {s.row with link := Packing.linkIndex os skip s}
 
 def propertySections (data : List Nat) (off : Nat) : List AllocSection :=
   if data.isEmpty then [] else
-    [⟨LinkProperty.name,false,2,origin + off,off,data.length,8,none,true⟩]
+    [⟨LinkProperty.name,false,2,origin + off,off,data.length,8,none,true,0⟩]
 
 /-- Keep section indices of payload symbols stable. -/
-@[inline] def allocatedRows (j : Job) :=
-  (outputs j).map Packing.OutputSection.row ++ propertySections j.propertyBytes (noteStart j)
+@[inline] def allocatedRows (j : Job) (noteOff : Nat := noteStart j) :=
+  (outputs j).map (Packing.linkedRow (outputs j) 0) ++ propertySections j.propertyBytes noteOff
 
 /-- Shape of the non-loaded ELF directory. Index zero in each
 directory is a reserved null row. -/
@@ -156,10 +171,10 @@ structure OutputTables where
 same winner, in which case only one global row should reach the map. -/
 @[inline] def globalRows (j : Job) := ((labels j).filter (fun s => s.info ≥ 16)).eraseDups
 
-@[inline] def outputTables (j : Job) : OutputTables :=
+@[inline] def outputTables (j : Job) (noteOff : Nat := noteStart j) : OutputTables :=
   let locals := localRows j
   let ordered := locals ++ globalRows j
-  ⟨allocatedRows j,⟨[],0,0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j⟩
+  ⟨allocatedRows j noteOff,⟨[],0,0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j⟩
 
 structure SectionHeader where
   name : Name
@@ -196,7 +211,7 @@ def nullHeader : SectionHeader := ⟨[],0,0,0,0,0,0,0,0,0⟩
 
 def allocatedHeader (s : AllocSection) : SectionHeader :=
   ⟨s.name,if s.note then 7 else if s.zeroFill then 8 else LinkArrays.code s.array,s.flags,s.addr,s.file,s.size,
-    0,0,s.alignment,if s.array.isSome then 8 else 0⟩
+    s.link,0,s.alignment,if s.array.isSome then 8 else 0⟩
 
 def nameList (t : OutputTables) :=
   t.allocated.map AllocSection.name ++
@@ -217,15 +232,17 @@ def headers (t : OutputTables) : List SectionHeader :=
 
 def shoff (t : OutputTables) := (t.shstr + (pool t.nameList).length + 7) / 8 * 8
 
-def cells (t : OutputTables) :=
+def cellsWithHeaders (t : OutputTables) (headers : List SectionHeader) :=
   let strings := t.names
   let sections := t.nameList
   let symName := NameIndex.lookup strings
   let secName := NameIndex.lookup sections
   let start := t.shoff
   let syms := t.symbols.indexed.flatMap fun (i,s) => symbolRow (symName.find s.name) (t.symoff+i*24) s
-  let rows := t.headers.indexed.flatMap fun (i,s) => s.row (secName.find s.name) (start+i*64)
+  let rows := headers.indexed.flatMap fun (i,s) => s.row (secName.find s.name) (start+i*64)
   syms ++ literalCells t.str (pool strings) ++ literalCells t.shstr (pool sections) ++ rows
+
+def cells (t : OutputTables) := t.cellsWithHeaders t.headers
 
 end OutputTables
 

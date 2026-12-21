@@ -9,7 +9,7 @@ open LinkObjects LinkPlan Packing Relr.Elf.Objects
 variable {j : Job} {r : Request} {b : ByteArray}
 
 theorem allocated_row {i : Nat} {s : OutputSection} (m : (outputs j)[i]? = some s) :
-    (outputTables j).headers[i+1]? = some (OutputTables.allocatedHeader s.row) := by
+    (outputTables j).headers[i+1]? = some (OutputTables.allocatedHeader (linkedRow (outputs j) 0 s)) := by
   have lt := (List.getElem?_eq_some_iff.mp m).choose
   have inside : i < (outputTables j).allocated.length := by
     simp only [outputTables,allocatedRows,List.length_append,List.length_map]
@@ -26,7 +26,7 @@ section-relative address. BSS shares its load's file end. -/
 theorem packed_section (ok : prepare r = .ok j) (image : Executable j b)
     {s : Slot} (m : s ∈ slots j) :
     let i := s.index + 1
-    let h := OutputTables.allocatedHeader s.output.row
+    let h := OutputTables.allocatedHeader (linkedRow (outputs j) 0 s.output)
     let base := atId (layout j) s.part.block.id
     readHeader b (outputTables j).decoded i = .ok (h.name,h.sectionAt i,h.addr,h.alignment) ∧
     h.kind = (if s.part.zeroFill then 8 else LinkArrays.code s.output.row.array) ∧
@@ -43,13 +43,13 @@ theorem packed_section (ok : prepare r = .ok j) (image : Executable j b)
   rw [address image.2.placed m]
   refine ⟨read_header ok image (allocated_row pos),?_,flags,Group.alignment (slot_member m),
     (begins sec).2,lo,?_,?_⟩
-  · simp only [h,OutputTables.allocatedHeader,OutputSection.row,zero,Bool.false_eq_true,ite_false]
+  · simp only [h,OutputTables.allocatedHeader,linkedRow,OutputSection.row,zero,Bool.false_eq_true,ite_false]
   · change s.piece.stop ≤ s.output.placed.addr + (s.output.placed.stop-s.output.placed.addr)
     rw [Placed.stop,Nat.add_sub_of_le (advances ..)]
     exact hi
   · apply congrArg (coordinate s.part)
     have bound := (Region.spans sec).1
-    simp only [h,OutputTables.allocatedHeader,OutputSection.row,OutputSection.file,Slot.base,Slot.file,
+    simp only [h,OutputTables.allocatedHeader,linkedRow,OutputSection.row,OutputSection.file,Slot.base,Slot.file,
       OutputSection.offset,zero]
     split
     · rfl
@@ -64,7 +64,7 @@ theorem script_placement (ok : prepare r = .ok j) (image : Executable j b)
   rw [← output_groups,List.getElem?_map,Option.map_eq_some_iff] at row
   obtain ⟨s,pos,rfl⟩ := row
   have addr := (supported ok).2.1.2.2.2 s (List.mem_of_getElem? pos) a requested
-  refine ⟨OutputTables.allocatedHeader s.row,?_,?_⟩
+  refine ⟨OutputTables.allocatedHeader (linkedRow (outputs j) 0 s),?_,?_⟩
   · rw [read_header ok image (allocated_row pos),← addr]
     rfl
   · rw [← addr]

@@ -569,13 +569,12 @@ pub fn image(
             // Without shared memory the TLS block is ordinary module data:
             // __tls_base and TLS GOT entries are __memory_base-relative.
             let tls_base = bald_wasm_shared::shared::Address::BasePlus { global: memory_base, offset: tls_base };
-            let mut initializers = Vec::new();
-            if startup_tls_base {
-                initializers.push((tls.global, tls_base));
-            }
+            let mut initializers: Vec<_> = startup_tls_base.then_some((tls.global, tls_base)).into_iter().collect();
             let internal = initializers.len();
+            // As in wasm-ld, a stub function's entry is a constant null.
             for (&r, &index) in &got {
                 if !dynamic_got.contains_key(&r)
+                    && !(objects[r.0].symbols[r.1].kind == 0 && values.get(&r).is_some_and(|&v| patcher.is_stub(v)))
                     && (!opts.multithreaded() || objects[r.0].symbols[r.1].flags & 0x100 == 0)
                 {
                     initializers.push((index, target_address(r, 0)?));

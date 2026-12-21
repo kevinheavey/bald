@@ -46,7 +46,7 @@ def tables (j : Job) (ts : List Tls.Slot) (os : List Packing.OutputSection)
     absolutes j ++ j.options.definitions.map (assignedLabel j)
   let locals := syms.filter fun s => s.info < 16
   let globals := (syms.filter fun s => s.info ≥ 16).eraseDups
-  ⟨ts.map Tls.Slot.row ++ os.map Packing.OutputSection.row,
+  ⟨ts.map Tls.Slot.row ++ os.map (Packing.linkedRow os ts.length),
     ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,symoff⟩
 
 def place (j : Job) (files : List ByteArray) : ResultOf Image := do

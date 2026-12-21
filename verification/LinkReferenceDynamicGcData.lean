@@ -32,7 +32,7 @@ theorem collected {g : Gc.Graph} {f kept : Batch.ObjectFile}
 def names (f : Batch.ObjectFile) : List Name := f.parts.flatMap fun part =>
   match f.info.sections[part.block.id%65536]? with
   | none => []
-  | some sec => (LinkObjects.rowOffsets f.info sec).filterMap fun p =>
+  | some sec => (f.rows sec).filterMap fun p =>
     do
       let s ← f.info.symbols[number f.data (p+12) 4]?
       guard (s.binding != 0 && s.sect == 0)

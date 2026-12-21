@@ -1,2 +1,4 @@
 resolve-shards +empty resolve_phase1::{closure#10}::{impl * for *::{closure}<*>}::call
 resolve-shards +mark resolve_phase1::{impl * for *::{closure#13}<*>}::call
+resolve-shards +scatter resolve_phase1::{closure#14}::{impl * for *::{closure}<*>}::call_once
+resolve-shards +worker resolve_mid_exclusions::{impl * for *::{closure#6}<*>}::call

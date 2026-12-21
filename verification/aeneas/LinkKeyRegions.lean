@@ -9,7 +9,7 @@ set_option maxHeartbeats 4500000
 def capacity (ss : List Shard) := (ss.map Shard.size).sum
 def startOf (ss : List Shard) (i : Nat) := capacity (ss.take i)
 
-private theorem all_prepared {ws : List Work} (good : ∀ w ∈ ws, w.Valid) :
+theorem all_prepared {ws : List Work} (good : ∀ w ∈ ws, w.Valid) :
     ∃ rs, ws.mapM prepare = ok rs ∧ rs.map owning = ws.map Work.shard ∧
       ∀ r ∈ rs, Prepared r := by
   induction ws with

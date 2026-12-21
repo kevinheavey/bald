@@ -101,10 +101,12 @@ pub fn resolve_phase1<'link>(
         if obj.gsym_meta_all().len() != global_count {
             bail!("{}: global-symbol metadata count is inconsistent", obj.name);
         }
+        if !bald_resolve_occ::original_lengths_fit(obj.strtab.len(), obj.gsym_meta_all()) {
+            bail!("{}: global symbol name exceeds the packed occurrence limit", obj.name);
+        }
         occurrences += global_count;
     }
-    // Reuse archive keys from extraction. Rows without keys probe
-    // the same table per file in parallel.
+    // Reuse archive keys. Rows without keys probe the same table in parallel.
     let table = bald_resolve_name_keys::table(storage);
     let key_bound = table.map_or(0, bald_resolve_lazy_table::LazyTable::name_key_bound);
     let file_keys = bald_resolve_name_keys::rows(
@@ -114,11 +116,9 @@ pub fn resolve_phase1<'link>(
     .filter(|&(bound, _)| bound == key_bound)
     .map_or_else(Vec::new, |(_, keys)| keys);
     let file_keys = &file_keys;
-    // Only a partitioned table's names are numbered by key: each resolution
-    // shard owns whole ranges of them. Names added past the partition
-    // (version aliases) and all names of small links go unkeyed, and so do
-    // all names when keys do not pay (measured; numbering by first
-    // occurrence costs the same, and the restructured walk wins either way):
+    // Shards own whole key ranges. Small links and version aliases beyond
+    // the partition go unkeyed. The following cases also use first
+    // occurrence order, which measured as fast as numbering by key.
     // - the caller asks (`keyed_numbering`: shared outputs look up their
     //   exports by name, slower through the larger table);
     // - the table filters definitions: it holds an unqueried one when the

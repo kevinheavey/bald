@@ -63,6 +63,7 @@ private def test (dir line : String) : IO (Nat × Nat × Nat) := do
   let banked := src.contains "MEMORY"
   if banked then
     for changed in [src.replace "16K" "1",src.replace ">ROM" ">UNKNOWN",src.replace "12K" "4K"] do
+      if changed == src then throw (IO.userError s!"inactive memory mutation {line}")
       if (run objs changed b).isSome then throw (IO.userError "accepted invalid memory region")
   if gc == "1" then
     if (run objs (src.replace "KEEP(*(.data))" "*(.data)") b).isSome then

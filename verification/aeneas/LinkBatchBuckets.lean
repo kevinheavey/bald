@@ -54,14 +54,19 @@ theorem sort_files (d : NameData) (ready : prepare r = .ok j) :
   refine ⟨fs,rows,?_⟩
   simpa only [xss,activeRows,List.flatMap_def] using read
 
+theorem labels_from_rows {xs : List InputRow} (size : ∀ x ∈ xs, x.index < 2^32)
+    (fresh : ∀ x ∈ xs, d.Fresh n x)
+    (read : Scatter.gatherFiles fs i = ok (Scatter.bucket (bucketOf d) xs i)) :
+    bucketLabels d n fs i = ok (Scatter.bucket Keys.Label.shard
+      (xs.map fun x => d.route n x.spelling.bytes) i) := by
+  obtain ⟨rows,labels⟩ := one_per_row (d := d) (n := n) (Scatter.bucket (bucketOf d) xs i)
+    (fun x m => size x (List.mem_filter.mp m).1) (fun x m => fresh x (List.mem_filter.mp m).1)
+  rw [bucketLabels,read,bind_ok,rows,bind_ok,labels,Scatter.bucket,Scatter.bucket,List.filter_map]
+  rfl
+
 theorem SortedFiles.labels (h : SortedFiles d r j fs) (ready : prepare r = .ok j)
     (host : Binding.InMemory r) (fresh : ∀ x ∈ activeRows r j, d.Fresh n x) (lt : i < 16) :
     bucketLabels d n fs i = ok (Scatter.bucket Keys.Label.shard (occurrenceLabels d n r j) i) := by
-  have slot := (scan_active ready host).2
-  obtain ⟨rows,labels⟩ := one_per_row (d := d) (n := n) (Scatter.bucket (bucketOf d) (activeRows r j) i)
-    (fun x m => slot x (List.mem_filter.mp m).1) (fun x m => fresh x (List.mem_filter.mp m).1)
-  rw [bucketLabels,h.read i lt,bind_ok,rows,bind_ok,labels,occurrenceLabels,Scatter.bucket,
-    Scatter.bucket,List.filter_map]
-  rfl
+  exact labels_from_rows (scan_active ready host).2 fresh (h.read i lt)
 
 end LinkReference.Batch

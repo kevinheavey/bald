@@ -47,8 +47,8 @@ def program (rows : LinkProperty.Rows) (b : ByteArray) : ResultOf (Option Segmen
   need (actual == rows) "GNU property mismatch"
   return some s
 
-def directoryRow (b : ByteArray) (span : Option Segment) : ResultOf Unit := do
-  let f ← readInfoAs 8 2 b
+def directoryRow (b : ByteArray) (span : Option Segment) (kind : Nat := 2) : ResultOf Unit := do
+  let f ← readInfoAs 8 kind b
   if span.isNone && !f.sections.any (·.kind == 7) then return ()
   let some strings := f.sections[number b 62 2]? | throw "missing output section names"
   need (strings.kind == 3 && strings.start + strings.size ≤ b.size) "invalid output section names"
@@ -62,8 +62,8 @@ def directoryRow (b : ByteArray) (span : Option Segment) : ResultOf Unit := do
     s.start == p.offset && s.size == p.filesz && number b (off s.index + 16) 8 == p.vaddr &&
     number b (off s.index + 48) 8 == 8) "invalid GNU property section"
 
-def verify (j : Job) (b : ByteArray) (stripped : Bool) : ResultOf Unit := do
+def verify (j : Job) (b : ByteArray) (stripped : Bool) (kind : Nat := 2) : ResultOf Unit := do
   let span ← program j.propertyRows b
-  if !stripped then directoryRow b span
+  if !stripped then directoryRow b span kind
 
 end LinkReference.PropertyAudit

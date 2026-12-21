@@ -81,7 +81,7 @@ theorem written {j : Job} {b : ByteArray} (file : Executable j b) (nonempty : j.
     let n := j.propertyBytes.length
     (Program.linear ⟨4,pos,origin+pos,n,n⟩ 4 8 : Program) ∈ loads b ∧
     (Program.linear ⟨0x6474e553,pos,origin+pos,n,n⟩ 4 8 : Program) ∈ loads b ∧
-    (⟨LinkProperty.name,false,2,origin+pos,pos,n,8,none,true⟩ : AllocSection) ∈ (outputTables j).allocated ∧
+    (⟨LinkProperty.name,false,2,origin+pos,pos,n,8,none,true,0⟩ : AllocSection) ∈ (outputTables j).allocated ∧
     ∀ i x, j.propertyBytes[i]? = some x → bytes b (pos+i) = x := by
   intro pos n
   rw [programTable file]

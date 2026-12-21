@@ -93,6 +93,7 @@ dependencies = [
  "bald-test-support-lld-work",
  "bald-test-support-lto",
  "bald-test-support-macho",
+ "bald-test-support-macho-decode",
  "bald-test-support-output-edits",
  "bald-test-support-par",
  "bald-test-support-pe",
@@ -9621,6 +9622,7 @@ name = "bald-layout-script-phdr-members"
 version = "14.0.0"
 dependencies = [
  "anyhow",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-error",
  "bald-layout-merge-types",
@@ -16272,6 +16274,7 @@ dependencies = [
  "bald-pe-arm64ec-order",
  "bald-pe-arm64ec-thunks",
  "bald-pe-image-layout",
+ "bald-pe-security",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-types",
@@ -18484,6 +18487,7 @@ version = "3.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-types",
+ "bald-incremental-slots",
  "bald-par",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
@@ -23285,6 +23289,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-test-support-macho-decode"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-test-support-macho",
+]
+
+[[package]]
 name = "bald-test-support-output-edits"
 version = "1.0.0"
 dependencies = [
@@ -25035,6 +25047,7 @@ dependencies = [
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-resolution",
+ "bald-wasm-value-types",
  "bald-wasm-wrap",
  "hashbrown 0.15.5",
 ]

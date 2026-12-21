@@ -166,8 +166,13 @@ import LinkReferenceDynamicRttiProofs
 import LinkReferenceDynamicRttiPath
 import LinkReferenceDynamicActionProofs
 import LinkReferenceDynamicTlsStartupProofs
+import LinkReferenceDynamicTlsScopeProofs
+import LinkReferenceDynamicTlsRelaxProofs
 import LinkReferenceDynamicTlsLanguageProofs
 import LinkReferenceDynamicTlsRtti
+import LinkReferenceDynamicSharedLanguageProofs
+import LinkReferenceDynamicGcRuntimeProofs
+import LinkReferenceDynamicArchivesProofs
 import LinkReferenceDynamicTlsRuntimeProofs
 import LinkReferenceDynamicTlsLibraryProofs
 import LinkReferenceDynamicTlsPublicProofs
@@ -245,7 +250,13 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.Code.loadedBody, ``LinkReference.Dynamic.Compare.Scope.equivalent,
     ``LinkReference.Dynamic.Compare.sameBinding,
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,
+    ``LinkReference.Dynamic.Archives.indexed, ``LinkReference.Dynamic.Archives.physical,
+    ``LinkReference.Dynamic.Archives.drain_eq, ``LinkReference.Dynamic.Archives.extracted,
     ``LinkReference.Dynamic.GcData.collected,
+    ``LinkReference.Dynamic.GcRuntime.retained, ``LinkReference.Dynamic.GcRuntime.exceptional,
+    ``LinkReference.Dynamic.GcRuntime.cell, ``LinkReference.Dynamic.GcRuntime.reachable,
+    ``LinkReference.Dynamic.GcTables.preserved, ``LinkReference.Dynamic.GcTables.placed,
+    ``LinkReference.Dynamic.GcTables.compacted,
     ``LinkReference.Dynamic.Publication.coverage, ``LinkReference.Dynamic.Publication.records,
     ``LinkReference.Dynamic.Publication.predicted, ``LinkReference.Dynamic.Publication.loaded,
     ``LinkReference.Dynamic.Publication.provenance, ``LinkReference.Dynamic.Publication.provider,
@@ -258,6 +269,9 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.localExec, ``LinkReference.Dynamic.Libc.executableByte,
     ``LinkReference.Dynamic.ExecTls.sharing, ``LinkReference.Dynamic.Libc.executableLocal,
     ``LinkReference.Dynamic.Libc.executableInitial,
+    ``LinkReference.Dynamic.ExecTls.footprint, ``LinkReference.Dynamic.ExecTls.localFootprint,
+    ``LinkReference.Dynamic.ExecTls.replaced, ``LinkReference.Dynamic.ExecTls.moduleLoad,
+    ``LinkReference.Dynamic.Libc.relaxed, ``LinkReference.Dynamic.TlsStartup.relaxed,
     ``LinkReference.Dynamic.TlsUse.Dso.reopened, ``LinkReference.Dynamic.TlsUse.Dso.sized,
     ``LinkReference.Dynamic.TlsUse.Dso.storage, ``LinkReference.Dynamic.TlsUse.Dso.callable,
     ``LinkReference.Dynamic.TlsUse.Dso.separate,
@@ -266,11 +280,17 @@ run_cmd do
     ``LinkReference.Dynamic.TlsUse.Runtime.delivered, ``LinkReference.Dynamic.TlsUse.Runtime.initialized,
     ``LinkReference.Dynamic.Selection.offeredTLS, ``LinkReference.Dynamic.Selection.publishedTLS,
     ``LinkReference.Dynamic.TlsUse.source, ``LinkReference.Dynamic.TlsStartup.linked,
+    ``LinkReference.Dynamic.TlsUse.Dependencies.retained,
+    ``LinkReference.Dynamic.TlsUse.Dependencies.selected,
+    ``LinkReference.Dynamic.TlsUse.Dependencies.application,
+    ``LinkReference.Dynamic.TlsUse.Dependencies.copyBytes,
     ``LinkReference.Dynamic.TlsStartup.startup, ``LinkReference.Dynamic.TlsUse.unchanged,
     ``LinkReference.Dynamic.TlsStartup.dispatch, ``LinkReference.Dynamic.TlsStartup.ordinaryWord,
     ``LinkReference.Dynamic.TlsStartup.exceptionTable, ``LinkReference.Dynamic.TlsStartup.handler,
     ``LinkReference.Dynamic.TlsStartup.registration, ``LinkReference.Dynamic.TlsStartup.rebased,
     ``LinkReference.Dynamic.TlsStartup.loaded, ``LinkReference.Dynamic.TlsStartup.handlerPath,
+    ``LinkReference.Dynamic.SharedLanguage.external, ``LinkReference.Dynamic.SharedLanguage.linked,
+    ``LinkReference.Dynamic.SharedLanguage.handler, ``LinkReference.Dynamic.SharedLanguage.loaded,
     ``LinkReference.Dynamic.Rtti.loaded, ``LinkReference.Dynamic.Rtti.Loaded.adjustment,
     ``LinkReference.Dynamic.Rtti.Loaded.basePath,
     ``LinkReference.Dynamic.TlsStartup.localAddress, ``LinkReference.Dynamic.TlsStartup.initialAddress,
@@ -294,6 +314,7 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.personality, ``LinkReference.Dynamic.Libc.exceptionTable,
     ``LinkReference.Dynamic.Libc.dispatch,
     ``LinkReference.Dynamic.Exceptions.terminal, ``LinkReference.Dynamic.Libc.filters,
+    ``LinkReference.Dynamic.Libc.dormant,
     ``LinkReference.Dynamic.Libc.rustFilters, ``LinkReference.Dynamic.Libc.catchType,
     ``LinkReference.Dynamic.Rtti.first, ``LinkReference.Dynamic.Rtti.unique,
     ``LinkReference.Dynamic.Rtti.finite, ``LinkReference.Dynamic.Rtti.accepted,

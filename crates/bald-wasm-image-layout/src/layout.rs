@@ -425,6 +425,7 @@ pub fn prepare<'ctx, 'a>(
                 maximum: opts.table.maximum(table_size),
             },
         )),
+        opts.shared(),
     )?;
     if tables.indirect.is_some_and(|index| index != 0) {
         for (i, o) in objects.iter().enumerate() {

@@ -25,9 +25,9 @@ theorem unbacked {xs : List Span} {p : Program} {t : Span}
 theorem prepared (ok : prepare s x = .ok im) :
     ∃ src p frames, x.job.options.script = some src ∧
       Packing.ScriptLayout.plan src x.job (Packing.ScriptLayout.auxiliary x.job.parts) = some p ∧
-      Views s x.job (outputs s p.groups) ∧
-      ScriptFrames.render (outputs s p.groups) (Scripted.layoutAt x.job (outputs s p.groups))
-        x.records = .ok frames ∧ im = image s x.job p.groups frames := by
+      Views (s.locate p) x.job (outputs (s.locate p) p.groups) ∧
+      ScriptFrames.render (outputs (s.locate p) p.groups) (Scripted.layoutAt x.job (outputs (s.locate p) p.groups))
+        x.records = .ok frames ∧ im = image (s.locate p) x.job p.groups frames := by
   unfold prepare at ok
   obtain ⟨_,_,ok⟩ := bind_read ok
   split at ok <;> try contradiction
@@ -60,9 +60,11 @@ theorem link_checked (ok : link s x = .ok b) : check s x b := by
   · contradiction
 
 theorem published (ok : check s x b) :
-    ∃ im os, prepare s x = .ok im ∧ Mapping x.job im.placement b ∧
+    ∃ im os src p, x.job.options.script = some src ∧
+      Packing.ScriptLayout.plan src x.job (Packing.ScriptLayout.auxiliary x.job.parts) = some p ∧
+      prepare s x = .ok im ∧ Mapping x.job im.placement b ∧
       ValidAt im.source im.placement b ∧ Frames.check im.ranges b ∧
-      Scripted.ValidAt x.job os ∧ Assigned s (spans s os) ∧ loads b = rows s os ∧
+      Scripted.ValidAt x.job os ∧ Assigned (s.locate p) (spans (s.locate p) os) ∧ loads b = rows (s.locate p) os ∧
       (loads b).filter (·.segment.kind == 7) = (Scripted.header os).toList.map Scripted.tlsProgram ∧
       (loads b).filter (·.segment.kind == indexKind) =
         (ScriptFrames.index os).toList.map ScriptFrames.program := by
@@ -70,25 +72,26 @@ theorem published (ok : check s x b) :
   split at ok
   · contradiction
   rename_i im ready
-  obtain ⟨_,p,frames,_,_,⟨layout,tags,tls,index⟩,_,rfl⟩ := prepared ready
+  obtain ⟨_,p,frames,src,plan,⟨layout,tags,tls,index⟩,_,rfl⟩ := prepared ready
   obtain ⟨done,good⟩ := (Bool.and_eq_true ..).mp ok
   obtain ⟨present,fields⟩ := (Bool.and_eq_true ..).mp done
   obtain ⟨mapped,verified⟩ := (Bool.and_eq_true ..).mp good
   have headers := readback (of_decide_eq_true present)
-  exact ⟨_,_,ready,of_decide_eq_true mapped,(validateAt_iff ..).mp fields,verified,
+  exact ⟨_,_,_,p,src,plan,ready,of_decide_eq_true mapped,(validateAt_iff ..).mp fields,verified,
     layout,tags,headers,by rw [headers]; exact tls,by rw [headers]; exact index⟩
 
 /-- An external image needs both the independent runtime certificate
 and a valid declared table for the measured script. -/
 theorem audited {r : Request} {stripped : Bool} (ok : audit s r b stripped = .ok ()) :
-    ∃ (c : Frames.Audit.Accepted r b) (xs : List Span),
-      recover s (Frames.Audit.Script.measured c.input.reserved c.verified.regions) b = .ok xs ∧
-      Assigned s xs ∧ (matchesTable s xs b ∨ matchesTable s (xs.map omitTbss) b) := by
+    ∃ (c : Frames.Audit.Accepted r b) (u : Spec) (xs : List Span),
+      recover s (Frames.Audit.Script.measured c.input.reserved c.verified.regions) b = .ok (u,xs) ∧
+      u.decls = s.decls ∧ Assigned u xs ∧ (matchesTable u xs b ∨ matchesTable u (xs.map omitTbss) b) := by
   unfold audit at ok
   obtain ⟨c,_,ok⟩ := bind_read ok
   obtain ⟨_,_,ok⟩ := bind_read ok
-  obtain ⟨xs,found,ok⟩ := bind_read ok
+  obtain ⟨⟨u,xs⟩,found,ok⟩ := bind_read ok
   obtain ⟨_,assigned,last⟩ := bind_read ok
-  exact ⟨c,xs,found,of_decide_eq_true (checked assigned),(Bool.or_eq_true ..).mp (checked last)⟩
+  exact ⟨c,u,xs,found,(recovered found).1,of_decide_eq_true (checked assigned),
+    (Bool.or_eq_true ..).mp (checked last)⟩
 
 end LinkReference.ScriptPhdr.Metadata

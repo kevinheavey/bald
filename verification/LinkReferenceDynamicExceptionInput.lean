@@ -138,7 +138,7 @@ private def readFrames (lang : Language) (uses : List RustStd.Use) (b : ByteArra
   need (x.size == eh.size) "inconsistent frame group size"
   return x
 
-/-- Only the glibc frontend enables exception tables. Rust text also
+/-- Both glibc PIEs and language DSOs use this reader. Rust text also
 permits indirect calls. The runtime object reader handles ordinary
 fields and the relocation on the personality pointer. -/
 def read (lang : Language) (b : ByteArray) (f : FileInfo) (batch := false)

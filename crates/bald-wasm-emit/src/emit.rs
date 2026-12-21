@@ -277,22 +277,23 @@ impl<'a> Final<'a, '_> {
         // PIC bases exist independently of input references. Their symbol
         // indices precede the inputs, just like the imported ABI globals.
         if self.opts.pic() {
-            // A shared library's __stack_pointer import is created just
-            // before them; it is listed where an input uses it.
-            let shared = self.opts.shared() && !self.opts.cooperative_threading();
-            let stack_pointer = shared.then(|| {
-                symbols.iter().find(|r| {
-                    let s = &objects[r.0].symbols[r.1];
-                    s.kind == 2 && s.undefined() && s.name == "__stack_pointer"
-                })
-            });
-            let stack_pointer = stack_pointer.flatten().and_then(|r| retained.get(r).map(|&value| ("__stack_pointer", value)));
+            let named = || symbols.iter().map(|r| (r, &objects[r.0].symbols[r.1]));
+            // The __stack_pointer import is created just before them; it is
+            // listed where an input uses it.
+            let stack_pointer = (named().find(|(_, s)| s.name == "__stack_pointer"))
+                .filter(|(_, s)| s.kind == 2 && s.undefined() && !self.opts.cooperative_threading())
+                .and_then(|(r, _)| retained.get(r).map(|&value| ("__stack_pointer", value)));
             let bases = ["__memory_base", "__table_base", "__table_base32"].into_iter();
             let bases = bases.filter_map(|base| self.synthetic_global_indices.get(base).map(|&value| (base, value)));
-            for (base, value) in stack_pointer.into_iter().chain(bases) {
-                undefined_ids.insert((2, base, value), count);
+            // With cooperative threading, the TLS base functions follow:
+            // the first function imports, where no input defines them.
+            let tls_imports = (["__wasm_set_tls_base", "__wasm_get_tls_base"].into_iter())
+                .filter(|&n| self.opts.cooperative_threading() && !named().any(|(_, s)| s.name == n && !s.undefined()));
+            let globals = stack_pointer.into_iter().chain(bases).map(|(name, value)| (2, name, value));
+            for (kind, name, value) in globals.chain(tls_imports.zip(0..).map(|(name, value)| (0, name, value))) {
+                undefined_ids.insert((kind, name, value), count);
                 count += 1;
-                symtab.push(2);
+                symtab.push(kind);
                 uint(&mut symtab, 0x10);
                 uint(&mut symtab, value.try_into()?);
             }
@@ -438,7 +439,7 @@ impl<'a> Final<'a, '_> {
             if s.kind == 2
                 && flags & 0x10 == 0
                 && s.name != self.opts.stack_pointer_name()
-                && self.synthetic_global_indices.contains_key(s.name)
+                && self.synthetic_global_indices.get(s.name) == Some(&value)
             {
                 flags |= 4;
             }

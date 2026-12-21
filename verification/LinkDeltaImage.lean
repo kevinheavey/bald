@@ -9,7 +9,7 @@ the old layout nor a freshly serialized file enters the planner. -/
 namespace LinkDelta
 open LinkPlan LinkLayout LinkReference Relr Relr.Store
 
-private theorem batch_append (b : ByteArray) (xs ys : List Write) :
+theorem batch_append (b : ByteArray) (xs ys : List Write) :
     ByteStore.batch b (xs ++ ys) =
       (ByteStore.batch b xs).bind (fun t => ByteStore.batch t ys) := by
   induction xs generalizing b with

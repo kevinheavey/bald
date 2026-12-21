@@ -11,8 +11,19 @@ open Relr.Dynamic.Runtime (Record)
 open Relr.Dynamic.Mixed (Image)
 open TlsUse (requests Safe)
 
-def pointers (y : TlsUse.Image) (o : Image) (n : Nat) : Rtti.Pointers where
-  relative p v := Record.mk p 8 0 v false ∈ requests y
+/-- A weak RTTI definition in a shared library is preemptible. Keep
+its actual dynamic symbol number so interposition still works. -/
+def WeakTarget (y : TlsUse.Image) (o : Image) (p v : Nat) :=
+  ∃ d ∈ o.raw.indexed, d.2.info = 0x21 ∧ d.2.shndx ≠ 0 ∧ d.2.visibility = 0 ∧
+    d.2.value = v ∧ (d.2.name.take 4 = ascii "_ZTI" ∨ d.2.name.take 4 = ascii "_ZTS") ∧
+    Record.mk p 1 d.1 0 false ∈ requests y
+
+instance (y o p v) : Decidable (WeakTarget y o p v) := by unfold WeakTarget; infer_instance
+
+def pointers (y : TlsUse.Image) (o : Image) (n : Nat) (shared := false) : Rtti.Pointers where
+  relative p v := if shared then
+      Record.mk p 8 0 v false ∈ requests y ∨ WeakTarget y o p v
+    else Record.mk p 8 0 v false ∈ requests y
   absolute p i a := Record.mk p 1 i a false ∈ requests y
   constant p v := number o.src.bytes p 8 = v ∧ Safe y o n p 8
 
@@ -26,27 +37,27 @@ instance (y o e) : Decidable (Personality y o e) := by
   unfold Personality
   infer_instance
 
-instance (r : Exceptions.Placed) (t : Exceptions.TypeEntry) (y o b classes) :
-    Decidable (t.Checked r b o classes (pointers y o b.size)) := by
+instance (r : Exceptions.Placed) (t : Exceptions.TypeEntry) (y o b classes shared) :
+    Decidable (t.Checked r b o classes (pointers y o b.size shared)) := by
   dsimp only [Exceptions.TypeEntry.Checked,Relr.Dynamic.PltX86.fits,pointers]
   infer_instance
 
 def ExceptionFrame (y : TlsUse.Image) (o : Image) (b : ByteArray) (classes : List Rtti.Entry)
-    (e : Exceptions.Expected) :=
+    (e : Exceptions.Expected) (shared := false) :=
   y.job.ranges ≠ [] ∧
   Exceptions.Encoded e b (Personality y o e)
-    (fun r t => t.Checked r b o classes (pointers y o b.size)) ∧
+    (fun r t => t.Checked r b o classes (pointers y o b.size shared)) ∧
   Safe y o b.size e.cie 32 ∧
   ∀ r ∈ e.records, Safe y o b.size r.row.fde (21+r.instructions.length) ∧
     Safe y o b.size r.lsda r.payload.length ∧
     ∀ t ∈ r.types, Safe y o b.size (r.typeField t) 4
 
-instance (y o b classes e) : Decidable (ExceptionFrame y o b classes e) := by
+instance (y o b classes e shared) : Decidable (ExceptionFrame y o b classes e shared) := by
   unfold ExceptionFrame Exceptions.Encoded Relr.Dynamic.PltX86.fits
   infer_instance
 
-instance (d : Rtti.Entry) (classes) (y : TlsUse.Image) (b o) :
-    Decidable (d.Checked classes y.layout.spots b o (pointers y o b.size)) := by
+instance (d : Rtti.Entry) (classes) (y : TlsUse.Image) (b o shared) :
+    Decidable (d.Checked classes y.layout.spots b o (pointers y o b.size shared)) := by
   dsimp only [Rtti.Entry.Checked,Rtti.Entry.Bases,Rtti.Entry.Sized,pointers]
   infer_instance
 
@@ -55,13 +66,13 @@ instance (y o n p v) : Decidable ((pointers y o n).relative p v) := by
   infer_instance
 
 def Language (y : TlsUse.Image) (o : Image) (b : ByteArray) (es : List Exceptions.Expected)
-    (classes : List Rtti.Entry) (handle : Option Nat) :=
-  let ps := pointers y o b.size
-  (∀ e ∈ es, ExceptionFrame y o b classes e) ∧
+    (classes : List Rtti.Entry) (handle : Option Nat) (shared := false) :=
+  let ps := pointers y o b.size shared
+  (∀ e ∈ es, ExceptionFrame y o b classes e shared) ∧
   (∀ d ∈ classes, d.Checked classes y.layout.spots b o ps) ∧
-  Batch.Handle.Checked handle y.job y.layout.spots b o.raw ps.relative (Safe y o b.size)
+  Batch.Handle.Checked handle y.job y.layout.spots b o.raw (pointers y o b.size).relative (Safe y o b.size)
 
-instance (y o b es classes handle) : Decidable (Language y o b es classes handle) := by
+instance (y o b es classes handle shared) : Decidable (Language y o b es classes handle shared) := by
   dsimp only [Language,Batch.Handle.Checked,Relr.Dynamic.PltX86.fits]
   infer_instance
 

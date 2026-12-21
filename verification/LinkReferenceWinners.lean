@@ -19,20 +19,21 @@ def Sources (reg arc : List ByteArray) (opt : LinkOptions) (i : Input) : Prop :=
 theorem decode_sources {reg arc opt i parts absolute}
     (read : decodeWith reg arc opt .reference = .ok (i,parts,absolute)) :
     Sources reg arc opt i := by
-  obtain ⟨units,mapped,more⟩ := bind_read read
+  obtain ⟨units,loaded,more⟩ := bind_read read
+  obtain ⟨_,mapped,_⟩ := loaded_units loaded
   obtain ⟨_,_,assembled⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
   obtain ⟨len,items⟩ := read_slots mapped
   rw [List.indexed_length] at len
   refine ⟨units.map UnitFile.object,?_,?_,by simp [len],?_⟩
-  · rw [← assembled.1]
-  · rw [← assembled.1]
+  · rw [← assembled.1,unitInput]
+  · rw [← assembled.1,unitInput]
   · intro n b member
     have pos : (reg ++ arc).indexed[n]? = some (n,b) := by
       obtain ⟨lt,eq⟩ := List.getElem?_eq_some_iff.mp member
       rw [List.getElem?_eq_getElem (by simpa using lt),List.getElem_indexed,eq]
     obtain ⟨u,idx,parsed⟩ := items n _ pos
-    obtain ⟨f,md,file,metadataOk,obj,_⟩ := unit_parts parsed
+    obtain ⟨f,md,file,metadataOk,obj,_⟩ := input_facts parsed
     exact ⟨u.object,f,by simp [idx],file,tables file,by rw [obj]; exact declarations metadataOk⟩
 
 theorem sources {reg arc gc opt j}
@@ -161,6 +162,7 @@ theorem Sources.demand {reg arc opt i os r} (h : Sources reg arc opt i)
   rcases h.member trace selected with assigned | ⟨idx,b,f,slot,read,raw,table⟩
   · simp only [LinkOptions.extra,List.mem_singleton] at assigned
     subst o
+    simp only [Object.refs,LinkOptions.command,List.append_nil] at decl
     obtain ⟨name,mem,eq⟩ := List.mem_map.mp decl
     exact .inl ⟨name,mem,eq.symm⟩
   right

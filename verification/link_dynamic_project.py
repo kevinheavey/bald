@@ -296,23 +296,32 @@ def main():
     parser.add_argument("--linker", required=True, type=Path)
     parser.add_argument("--replay", required=True, type=Path)
     parser.add_argument("--tls-replay", type=Path)
+    parser.add_argument("--guard-replay", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory).resolve()
         project = Project(root, args.linker.resolve(strict=True), probe(root),
                           args.reference.resolve(strict=True))
         history(project, args.replay.resolve(strict=True))
+        guard = args.guard_replay.resolve(strict=True) if args.guard_replay else None
+        if guard:
+            import link_guard_dynamic
+            link_guard_dynamic.history(project, guard, "ordinary")
         import link_read_project
         values = root / "scalars"
         values.mkdir()
         reader = Project(values, project.bald, project.observer, project.ref)
         link_read_project.history(reader, args.replay.resolve(strict=True), replay, check_repaired)
+        if guard:
+            link_guard_dynamic.history(reader, guard, "scalars")
         if args.tls_replay:
             import link_tls_project
             tls = root / "tls"
             tls.mkdir()
             linked = Project(tls, project.bald, project.observer, project.ref)
             link_tls_project.history(linked, args.tls_replay.resolve(strict=True), replay, check_repaired)
+            if guard:
+                link_guard_dynamic.history(linked, guard, "tls")
 
 
 if __name__ == "__main__":

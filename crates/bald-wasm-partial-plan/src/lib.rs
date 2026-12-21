@@ -222,6 +222,7 @@ pub fn plan<'view, 'a>(
             true,
             bald_wasm_types::table_type::TableType { element: 0x70, wide: table64.0, minimum: 0, maximum: None },
         )),
+        false,
     )?;
     // When a modern input already supplies the table symbol, preserve
     // the implicit calls of any legacy inputs on that same symbol.

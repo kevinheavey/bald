@@ -200,11 +200,44 @@ decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
 def rank (g : Group) := 2*g.perm + g.zero.toNat
 
-def ordinary (ps : List Part) := (gather (prioritize ps)).mergeSort (fun a b => rank a ≤ rank b)
+def isOrderedPart (p : Part) := p.flags &&& 0x80 != 0
+
+/-- The associated sections cannot themselves be ordered records.
+Their relative output order is therefore independent of the records. -/
+def plainParts (ps : List Part) := (prioritize ps).filter fun p => !isOrderedPart p
+
+def ownerOrder (ps : List Part) :=
+  let groups := (gather (plainParts ps)).mergeSort fun a b => rank a ≤ rank b
+  (groups.flatMap Group.parts).map fun p => p.block.id
+
+def ownerKey (ids : List Nat) (p : Part) := ids.idxOf (p.block.linkOrder.getD 0)
+
+def linkedParts (ps : List Part) :=
+  let xs := (prioritize ps).filter isOrderedPart
+  if xs.isEmpty then [] else
+    let ids := ownerOrder ps
+    xs.mergeSort (fun a b => ownerKey ids a ≤ ownerKey ids b)
+
+def arrangedInputs (ps : List Part) := plainParts ps ++ linkedParts ps
+
+theorem linked_perm (ps : List Part) : (linkedParts ps).Perm ((prioritize ps).filter isOrderedPart) := by
+  unfold linkedParts
+  dsimp only
+  split
+  · rename_i h
+    rw [List.isEmpty_iff.mp h]
+  exact List.mergeSort_perm _ _
+
+theorem arranged_perm (ps : List Part) : (arrangedInputs ps).Perm ps := by
+  have h := List.filter_append_perm isOrderedPart (prioritize ps)
+  exact ((List.Perm.append_left _ (linked_perm ps)).trans
+    (List.perm_append_comm.trans h)).trans (List.mergeSort_perm _ _)
+
+def ordinary (ps : List Part) := (gather (arrangedInputs ps)).mergeSort (fun a b => rank a ≤ rank b)
 
 theorem ordinary_perm (ps : List Part) : ((ordinary ps).flatMap Group.parts).Perm ps :=
   ((List.mergeSort_perm _ _).flatMap_right Group.parts).trans
-    ((gathered (prioritize ps)).trans (List.mergeSort_perm _ _))
+    ((gathered (arrangedInputs ps)).trans (arranged_perm ps))
 
 end Packing
 end LinkReference

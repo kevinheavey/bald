@@ -67,7 +67,7 @@ def initialized (kind : Nat) : Prop :=
 /-- The array must have its own ELF kind and contain whole ELF64
 pointers. ELF producers use either 0 or 8 for sh_entsize. -/
 def valid (name : List Nat) (kind flags size stride alignment : Nat) :=
-  isArray kind && (family name).any (·.kind == kind) && flags &&& 0x10000007 == 3 &&
+  isArray kind && (family name).any (·.kind == kind) && flags &&& 0x10000087 == 3 &&
     size % 8 == 0 && (stride == 0 || stride == 8) && alignment ≤ 8
 
 def code (k : Option Family) := (k.map Family.kind).getD 1

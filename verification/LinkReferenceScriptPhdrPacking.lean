@@ -13,8 +13,7 @@ def tags (s : Spec) (g : Group) := (s.named.lookup (name g)).getD []
 /-- Carry a tag through an orphan or an output without an explicit
 suffix. An empty tag list before the first LOAD fails membership. -/
 def inheritTags (s : Spec) (g : Group) (prev : List String) :=
-  let next := tags s g
-  if next.isEmpty then prev else next
+  carry s prev (name g)
 
 def add (g : Group) (join : Bool) : List Run → List Run
   | [] => [⟨g,[],by simp⟩]
@@ -84,7 +83,7 @@ def endOf (s : Spec) (rs : List Packing.Region) :=
   let locals := syms.filter fun x => x.info < 16
   let globals := (syms.filter fun x => x.info ≥ 16).eraseDups
   let last := endOf s (allocatedFor s (design j).groups)
-  ⟨(rows s j).map OutputSection.row,⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,last⟩
+  ⟨(rows s j).map (linkedRow (rows s j) 0),⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,last⟩
 
 theorem after_headers {s : Spec} {gs : List Group} {x : OutputSection}
     (mem : x ∈ (allocatedFor s gs).flatMap Packing.Region.outputs) :

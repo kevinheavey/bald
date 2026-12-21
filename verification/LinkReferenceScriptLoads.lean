@@ -54,7 +54,7 @@ theorem audited_placement (ok : Mapping j l b machine) {src : String}
       (let ctx := globals j cs
        let cmds := placedCommands j cs
        Execution ctx (checkedEnv ctx (initial ctx src (tableSize b)) j.parts cmds out)
-         j.parts cmds out.groups out.symbols) ∧
+         (orderedInputs j.parts cmds) cmds out.groups out.symbols) ∧
       ∀ g ∈ out.groups, ∃ a, g.requested = some a ∧
         ∀ x ∈ place a g.parts g.padding, MappedPiece l b x := by
   have atScript := ok.2.1.2.2.2 src source

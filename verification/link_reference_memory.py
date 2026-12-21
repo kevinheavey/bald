@@ -1,6 +1,7 @@
 """Place executable and writable sections in declared MEMORY regions."""
 
 from pathlib import Path
+import shutil
 import struct
 
 from link_reference import named_sections
@@ -119,4 +120,62 @@ def check_memory(ref, linkers, gnu, loads):
     script.write_text(SOURCE.replace("0x2040", "0x203f"))
     for mode in ("--audit", "--audit-stripped"):
         run(ref, mode, "banks-0-0", *args, failure="unsupported script")
-    return 2 * len(linkers)
+    return 2 * len(linkers) + check_expressions(ref, linkers, script, args)
+
+
+EXPRESSIONS = """
+MEMORY {
+  ROM (rx) : ORIGIN = MIN(5M, (4M + 64K)), LENGTH = 1 << (1 ? 15 : 20)
+  RAM (rw) : ORIGIN = ORIGIN(ROM) + 4 * LENGTH(ROM), LENGTH = MAX(4K, 8K) + 64
+}
+""" + SOURCE[SOURCE.index("SECTIONS"):]
+
+
+def check_expressions(ref, linkers, script, args):
+    family = list(linkers)
+    if lld := shutil.which("ld.lld"):
+        family.append([lld, "-static", "--build-id=none", "-e", "_start"])
+    expected = Path("banks-0-0").read_bytes()
+    short = EXPRESSIONS.replace("ORIGIN =", "org =").replace("LENGTH =", "len =")
+    aliases = EXPRESSIONS.replace("SECTIONS", """
+        REGION_ALIAS("FLASH", ROM);
+        REGION_ALIAS("CODE", FLASH);
+        REGION_ALIAS("WORK", RAM);
+        SECTIONS""").replace(">ROM", ">CODE", 1).replace(">RAM", ">WORK", 1)
+    aliases = aliases.replace("rom_start = ORIGIN(ROM)", "rom_start = ORIGIN(CODE)")
+    aliases = aliases.replace("LONG(ORIGIN(ROM))", "LONG(ORIGIN(FLASH))")
+    aliases = aliases.replace("LENGTH(RAM)", "LENGTH(WORK)").replace("ORIGIN(RAM)", "ORIGIN(WORK)")
+    cases = [EXPRESSIONS, short, aliases]
+    for n, source in enumerate(cases):
+        script.write_text(source)
+        for i, linker in enumerate([[ref], *family]):
+            image = Path(f"computed-{n}-{i}")
+            run(*linker, "-o", image, *args)
+            execute(image, 42)
+            run(ref, "--audit", image, *args)
+            run(ref, "--audit-stripped", image, *args)
+            if i == 0:
+                run(ref, "--check", image, *args)
+                require(image.read_bytes() == expected, "computed bank differs from literal layout")
+            sym = symbols(image)
+            require((sym["helper"][0], sym["item"][0], sym["hi"][0]) ==
+                    (0x410040, 0x430000, 0x432040), (image, "computed memory bounds"))
+    for before, after in [
+        ("8K) + 64", "8K) + 63"), ("MAX(4K, 8K)", "MAX(4K, 8K, 16K)"), ("1 <<", "symbol <<"),
+        ("1 <<", ". <<"), ("4M", "ORIGIN(RAM)"), ("4M", "LENGTH(ROM)"),
+        ("4M", "SIZEOF(.boot)"), ("8K) + 64", "8K) + 64 junk"), ("1 ? 15", "1 ? 15 / 0"),
+    ]:
+        script.write_text(EXPRESSIONS.replace(before, after))
+        run(ref, "-o", "bad-expression", *args, failure="unsupported script")
+        require(not Path("bad-expression").exists(), (before, after))
+    for before, after in [
+        ('"CODE", FLASH', '"FLASH", ROM'), ('"CODE", FLASH', '"CODE", UNKNOWN'),
+        ('"FLASH", ROM', '"FLASH", CODE'), ('"FLASH", ROM', '"FLASH", FLASH'),
+        ('"FLASH", ROM', '"ROM", RAM'), ('"WORK", RAM', '"WORK", ROM'),
+        ("8K) + 64", "8K) + 63"),
+    ]:
+        script.write_text(aliases.replace(before, after))
+        run(ref, "--repair", "banks-0-0", "-o", "bad-alias", *args, failure="unsupported script")
+        require(not Path("bad-alias").exists(), (before, after))
+        run(ref, "--audit-stripped", "banks-0-0", *args, failure="unsupported script")
+    return len(cases) * len(family)

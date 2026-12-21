@@ -37,7 +37,8 @@ structure Object where
   /-- COMDAT groups participate in signature-based selection. -/
   groups : List Group
   defs : List Defn
-  refs : List Ref
+  /-- Command-line requirements and certificate obligations survive GC. -/
+  required : List Ref
   /-- Input position distinguishes even files with identical declarations.
   Synthetic command-line definitions have no file slot. -/
   fileSlot : Option Nat
@@ -49,7 +50,12 @@ structure Object where
   properties : List (Nat × Nat)
   /-- Groups without GRP_COMDAT tie members together only for GC. -/
   ordinaryGroups : List Group
+  /-- Undefined ELF declarations drive archive extraction. Only live
+  relocation targets need a final address. -/
+  undefined : List Ref
   deriving Repr, DecidableEq
+
+def Object.refs (o : Object) := o.required ++ o.undefined
 
 def Object.sectionGroups (o : Object) := o.groups ++ o.ordinaryGroups
 
@@ -213,8 +219,13 @@ def lookup (i : Input) (k : Nat) : Option Defn :=
 def address (i : Input) (k : Nat) : Nat :=
   ((lookup i k).map Defn.value).getD 0
 
+/-- Even if its use is collected, a strong declaration in a selected
+object prevents a live weak reference to the same name from using zero. -/
+def weakOnly (i : Input) (k : Nat) :=
+  !((select i).flatMap Object.refs).contains ⟨k,false⟩
+
 def valid (i : Input) : Bool :=
   (surviving i).all (fun d => !(resolve (candidates i d.key)).collision) &&
-    ((select i).flatMap Object.refs).all (fun r => r.weak || (lookup i r.key).isSome)
+    ((select i).flatMap Object.required).all (fun r => r.weak || (lookup i r.key).isSome)
 
 end LinkResolve

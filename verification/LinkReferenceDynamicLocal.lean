@@ -31,7 +31,7 @@ inductive Action where
   | lea (access : Access)
   | bound (access : FixedAccess)
   | relative (pointer : LocalPointer)
-  | direct (field : Direct)
+  | direct (field : Direct) (opcodeSize : Nat)
   | resolver (use : Indirect.Use)
   | tls (use : ExecTls.Use)
   | imported (use : TlsUse.Use) (helper : Nat)
@@ -79,7 +79,7 @@ def Action.pointer : Action → Option LocalPointer
   | _ => none
 
 def Action.field : Action → Option Direct
-  | .direct r => some r
+  | .direct r _ => some r
   | _ => none
 
 structure Span where
@@ -98,7 +98,7 @@ def Action.span : Action → Span
   | .resolver (.pointer p) => ⟨p.source,p.offset,p.offset+8⟩
   | .resolver (.branch p _) => ⟨".text",p-1,p+4⟩
   | .resolver (.got p _ op _) => ⟨".text",p-op.opcode.length,p+op.width⟩
-  | .direct r => ⟨r.source,if r.branch then r.offset-1 else r.offset,r.offset+4⟩
+  | .direct r n => ⟨r.source,r.offset-n,r.offset+4⟩
 
 def Span.apart (x y : Span) : Bool :=
   x.label != y.label || x.hi ≤ y.lo || y.hi ≤ x.lo
@@ -140,10 +140,12 @@ def localAction (b : ByteArray) (s : Section) (x : Packing.Piece) (t : Local)
     need (kind == 1 && off+8 ≤ s.size && (t.value : Int)+a ≥ 0)
       "invalid local R_X86_64_64 pointer"
     return .relative ⟨source,x.addr+off,t.label,((t.value : Int)+a).toNat⟩
-  let branch := source == ".text" && branchAt b s off kind raw
+  let opcode := if source != ".text" then 0 else if conditionalAt b s off kind raw then 2
+    else if branchAt b s off kind raw then 1 else 0
+  let branch := opcode != 0
   need ([".text",".rodata",".gcc_except_table"].contains source && off+4 ≤ s.size &&
     (kind == 2 || (branch && t.label == ".text" && t.kind != 1)))
     "invalid local PC32 or PLT32"
-  return .direct ⟨source,x.addr+off,t.label,t.value,a,branch⟩
+  return .direct ⟨source,x.addr+off,t.label,t.value,a,branch⟩ opcode
 
 end LinkReference.Dynamic.Batch

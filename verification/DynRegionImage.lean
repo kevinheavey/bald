@@ -1,6 +1,6 @@
 import IndexedList
 import DynRegionPhdr
-import DynRegionMemory
+import DynScriptBankAliases
 import DynFlowInput
 
 /-! One script and one ET_REL input determine the program table, VMA,
@@ -15,7 +15,7 @@ def number64 (s : String) : Option Nat := do
   guard (n ≤ high)
   return n
 
-def memories := declarationsWith number64
+def memories (k : Nat) := Script.BankExpr.declarations k []
 
 def flag (key : String) (ts : Words) : Bool × Words :=
   if ts.head? == some key then (true,ts.tail) else (false,ts)
@@ -102,9 +102,13 @@ structure Input where
 
 def parse (ts : Words) : Option Input := do
   let "MEMORY"::"{"::ts := ts | none
-  let (ms,"PHDRS"::"{"::ts) ← memories ts.length ts | none
-  let (ds,"SECTIONS"::"{"::ts) ← declarations ts.length ts | none
-  return ⟨ms,ds,← groups ts.length ts⟩
+  let (ms,ts) ← memories ts.length ts
+  let (s,"PHDRS"::"{"::ts) ← Script.Banks.read ts.length ⟨ms,[]⟩ ts | none
+  let (ds,ts) ← declarations ts.length ts
+  let (s,"SECTIONS"::"{"::ts) ← Script.Banks.read ts.length s ts | none
+  let outputs ← groups ts.length ts
+  return ⟨s.entries,ds,outputs.map fun g =>
+    {g with bank := g.bank.map s.bank,load := g.load.map s.bank}⟩
 
 structure Piece where
   name : String

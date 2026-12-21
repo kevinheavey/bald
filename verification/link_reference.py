@@ -17,6 +17,11 @@ from link_reference_slots import (
     eager_symbols, packed_symbols, single_globals,
 )
 from link_reference_static import check_static
+from link_reference_bsd import check_bsd
+from link_reference_link_order import check_link_order
+from link_reference_live import check_live
+from link_reference_rust_archive import check_rust_archive
+from link_reference_lazy import check_lazy
 from link_reference_excluded import check_excluded
 from link_reference_groups import check_groups
 from link_reference_properties import check_properties
@@ -1728,11 +1733,11 @@ def check(ref, producers):
             .data
             .quad {spelling}
         """)
-        run(ref, "-o", "rejected", start, reserved, failure="missing live target")
+        run(ref, "-o", "rejected", start, reserved, failure="unresolved symbol or duplicate definition")
         require(not Path("rejected").exists(), "a reserved name left an image")
         rejected += 1
     for args, reason in [
-        ([start, marker, supplied], "missing live target"),
+        ([start, marker, supplied], "unresolved symbol or duplicate definition"),
         ([start, prices, quotation, rejected_quote], "duplicate definition"),
         ([start, optional, missing], "unresolved symbol"),
         ([start, ask, "no-terminator.o"], "unterminated symbol name"),
@@ -1819,6 +1824,11 @@ def main():
                 os.environ["BALD_CACHE"] = "0"
             check(ref, producers)
             check_static(ref, producers)
+            check_bsd(ref, producers)
+            check_link_order(ref, producers)
+            check_live(ref, producers)
+            check_rust_archive(ref, producers)
+            check_lazy(ref, producers)
             check_excluded(ref, producers)
             check_groups(ref, producers)
             check_properties(ref, producers)

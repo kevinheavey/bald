@@ -57,18 +57,20 @@ theorem Faithful.separates (faith : d.Faithful n r j) (a : x ∈ spellings r j)
     rw [faith.key_value a u,faith.key_value b v] at keyEq
     exact UScalar.eq_of_val_eq keyEq
 
-theorem Faithful.count (faith : d.Faithful n r j) :
-    (occurrenceLabels d n r j).dedup.length = (spellings r j).dedup.length := by
+theorem Faithful.permutation (faith : d.Faithful n r j) :
+    (occurrenceLabels d n r j).dedup.Perm ((spellings r j).dedup.map (d.route n)) := by
   have same : occurrenceLabels d n r j = (spellings r j).map (d.route n) := by
     simp [occurrenceLabels,spellings,Function.comp_def]
   have distinct : ((spellings r j).dedup.map (d.route n)).Nodup := by
     apply List.Nodup.map_on _ (List.nodup_dedup _)
     exact fun _ a _ b => faith.separates (List.mem_dedup.mp a) (List.mem_dedup.mp b)
-  have perm : (occurrenceLabels d n r j).dedup.Perm ((spellings r j).dedup.map (d.route n)) := by
-    rw [List.perm_ext_iff_of_nodup (List.nodup_dedup _) distinct]
-    intro q
-    simp [same]
-  exact perm.length_eq.trans (List.length_map ..)
+  rw [List.perm_ext_iff_of_nodup (List.nodup_dedup _) distinct]
+  intro q
+  simp [same]
+
+theorem Faithful.count (faith : d.Faithful n r j) :
+    (occurrenceLabels d n r j).dedup.length = (spellings r j).dedup.length :=
+  faith.permutation.length_eq.trans (List.length_map ..)
 
 end NameData
 end LinkReference.Batch

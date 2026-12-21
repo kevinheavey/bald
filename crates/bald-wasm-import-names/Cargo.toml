@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-wasm-options.workspace = true
 bald-wasm-wrap.workspace = true
+bald-wasm-value-types.workspace = true
 anyhow.workspace = true
 bald-input-archive.workspace = true
 bald-wasm-definitions.workspace = true

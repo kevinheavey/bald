@@ -2,11 +2,11 @@ import LinkResolveContract
 
 namespace LinkResolve.Examples
 
-def entry : Object := ⟨[], [], [⟨8, false⟩, ⟨1, false⟩], none, [], [], []⟩
-def optional : Object := ⟨[], [], [⟨8, true⟩, ⟨1, true⟩], none, [], [], []⟩
-def earlier : Object := ⟨[], [⟨1, 31, 100, 1, 0, 0, none⟩], [], none, [], [], []⟩
-def both : Object := ⟨[], [⟨1, 32, 200, 2, 0, 0, none⟩, ⟨8, 33, 300, 1, 0, 0, none⟩], [⟨4, false⟩], none, [], [], []⟩
-def helper : Object := ⟨[], [⟨4, 34, 400, 1, 0, 0, none⟩], [⟨8, false⟩], none, [], [], []⟩
+def entry : Object := ⟨[], [], [⟨8, false⟩, ⟨1, false⟩], none, [], [], [], []⟩
+def optional : Object := ⟨[], [], [⟨8, true⟩, ⟨1, true⟩], none, [], [], [], []⟩
+def earlier : Object := ⟨[], [⟨1, 31, 100, 1, 0, 0, none⟩], [], none, [], [], [], []⟩
+def both : Object := ⟨[], [⟨1, 32, 200, 2, 0, 0, none⟩, ⟨8, 33, 300, 1, 0, 0, none⟩], [⟨4, false⟩], none, [], [], [], []⟩
+def helper : Object := ⟨[], [⟨4, 34, 400, 1, 0, 0, none⟩], [⟨8, false⟩], none, [], [], [], []⟩
 def archive := [helper, earlier, both]
 
 -- Member order alone would have chosen 'earlier' for key 1. A request
@@ -20,9 +20,9 @@ example : address ⟨[optional], archive, .lazy⟩ 8 = 0 := by decide
 example : valid ⟨[optional], archive, .lazy⟩ = true := by decide
 
 -- A strong definition in a losing group cannot displace a surviving weak.
-def initial : Object := ⟨[⟨42, [7,8]⟩], [⟨1, 7, 4, 2, 0, 0, none⟩], [], none, [], [], []⟩
-def edited : Object := ⟨[⟨42, [9,10]⟩], [⟨1, 9, 5, 1, 0, 0, none⟩, ⟨2, 10, 6, 1, 0, 0, none⟩], [], none, [], [], []⟩
-def use2 : Object := ⟨[], [], [⟨2, false⟩], none, [], [], []⟩
+def initial : Object := ⟨[⟨42, [7,8]⟩], [⟨1, 7, 4, 2, 0, 0, none⟩], [], none, [], [], [], []⟩
+def edited : Object := ⟨[⟨42, [9,10]⟩], [⟨1, 9, 5, 1, 0, 0, none⟩, ⟨2, 10, 6, 1, 0, 0, none⟩], [], none, [], [], [], []⟩
+def use2 : Object := ⟨[], [], [⟨2, false⟩], none, [], [], [], []⟩
 
 example : discarded ⟨[initial, edited], [], .lazy⟩ = [9, 10] := by decide
 example : address ⟨[initial, edited], [], .lazy⟩ 1 = 4 := by decide

@@ -5,6 +5,7 @@ import LinkReferenceDynamicLibc
 import LinkReferenceDynamicCopy
 import LinkReferenceDynamicHost
 import LinkReferenceDynamicTlsStartup
+import LinkReferenceDynamicSharedLanguage
 
 /-! One output path may change profiles, layouts, dependencies and
 loader policy between edits. A failed input, layout or loader audit
@@ -21,6 +22,7 @@ inductive Target where
   | consumer (x : TlsUse.Image)
   | startup (x : Libc.Image)
   | tlsStartup (x : TlsStartup.Image)
+  | language (x : TlsStartup.Image)
 
 def Target.fresh : Target → Except String ByteArray
   | .ordinary j => link j
@@ -30,6 +32,7 @@ def Target.fresh : Target → Except String ByteArray
   | .consumer x => TlsUse.link x
   | .startup x => Libc.link x
   | .tlsStartup x => TlsStartup.link x
+  | .language x => SharedLanguage.link x
 
 def Target.layout : Target → Layout
   | .ordinary j => plan j
@@ -38,7 +41,7 @@ def Target.layout : Target → Layout
   | .provider j => plan j
   | .consumer x => x.layout
   | .startup x => x.layout
-  | .tlsStartup x => x.consumer.layout
+  | .tlsStartup x | .language x => x.consumer.layout
 
 def Target.diagnostic : Target → String
   | .ordinary _ => "invalid dynamic layout"
@@ -48,6 +51,7 @@ def Target.diagnostic : Target → String
   | .consumer _ => "invalid TLS consumer layout"
   | .startup _ => "invalid startup layout"
   | .tlsStartup _ => "invalid TLS executable layout"
+  | .language _ => "invalid language library layout"
 
 def Target.Evidence (t : Target) (b : ByteArray) : Type :=
   match t with
@@ -58,6 +62,7 @@ def Target.Evidence (t : Target) (b : ByteArray) : Type :=
   | .consumer x => TlsUse.Certificate x b
   | .startup x => Libc.Certificate x b
   | .tlsStartup x => TlsStartup.Certificate x b
+  | .language x => TlsStartup.Certificate x b true
 
 def Target.check (t : Target) (b : ByteArray) : Except String (t.Evidence b) :=
   match t with
@@ -68,6 +73,7 @@ def Target.check (t : Target) (b : ByteArray) : Except String (t.Evidence b) :=
   | .consumer x => TlsUse.audit x b
   | .startup x => Libc.audit x b
   | .tlsStartup x => TlsStartup.audit x b
+  | .language x => SharedLanguage.audit x b
 
 def Target.validate (t : Target) (b : ByteArray) := (t.check b).map fun _ => ()
 

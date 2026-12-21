@@ -1,4 +1,5 @@
-import LinkReferenceDynamicGcData
+import LinkReferenceDynamicArchives
+import LinkReferenceDynamicGcRuntime
 import LinkDeltaDynamicIO
 import LinkReferenceDynamicData
 import LinkReferenceDynamicChainRun
@@ -15,7 +16,7 @@ open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
   "[--gc-sections] [-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
-  "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
+  "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] [--rust-std LIBSTD] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
 
 private structure Flags where
@@ -175,7 +176,7 @@ def main (args : List String) : IO Unit := do
   let output := {output with packRelative := output.packRelative || dynRelr}
   let (rust,files) ← match files with
     | "--rust-std"::lib::tail =>
-      unless libc do throw (IO.userError usage)
+      unless libc || interp.isNone do throw (IO.userError usage)
       pure (some (← IO.FS.readBinFile lib),tail)
     | _ => pure (none,files)
   let independent := ["--compare-exit","--compare-code","--compare-scope","--compare-pointers","--compare-unwind"].contains mode
@@ -191,9 +192,13 @@ def main (args : List String) : IO Unit := do
     | [ds] => pure (ds,[])
     | [ds,r::rs] => pure (ds,r::rs)
     | _ => throw (IO.userError usage)
-  let inputs ← readInputs asNeeded direct
+  let inputs ← IO.ofExcept (Archives.expand order libc rust (← readInputs asNeeded direct))
   let runtime ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
-  if gc then
+  let gcRuntime ← if gc && !libc && interp.isNone then IO.ofExcept (GcRuntime.requested inputs)
+    else pure (gc && libc)
+  if gcRuntime && (script.active || version.isSome || host.isSome) then
+    throw (IO.userError "expected unversioned runtime roots for section collection")
+  if gc && !gcRuntime then
     unless interp.isNone && !libc && !script.active && version.isNone &&
         binding == .ordinary && alternatives.isEmpty do
       throw (IO.userError "expected an ordinary data-only shared link for section collection")
@@ -207,17 +212,22 @@ def main (args : List String) : IO Unit := do
       return ()
     | _ => throw (IO.userError "expected -o or --check for section collection")
   let abi := if libc then Libc.start::Libc.functions else []
-  let files ← IO.ofExcept (Selection.prepare order inputs runtime version abi script)
+  let (files,live) ← if gcRuntime then do
+      let (fs,p) ← IO.ofExcept (GcRuntime.prepare order inputs runtime abi libc
+        (interp.isNone || exportDynamic) rust)
+      pure (fs,some p)
+    else do
+      pure (← IO.ofExcept (Selection.prepare order inputs runtime version abi script),none)
   let obj::more := files.objects | throw (IO.userError usage)
   let others := files.direct
   let extra := files.runtime
+  let tlsLibrary := others.any TlsUse.hasTemplate
+  let languageDep := (others ++ extra).any TlsStartup.languageDependency
   if libc then
     let some loader := interp | throw (IO.userError usage)
-    if !others.isEmpty && (← IO.ofExcept (TlsStartup.requested files.objects)) then
-      unless runtime.isEmpty do
-        throw (IO.userError "expected direct TLS dependencies")
-      let x ← IO.ofExcept (TlsStartup.prepare loader files.objects others now runpath output rust)
-      IO.ofExcept (Selection.check files (x.consumer.modules.map (·.name)))
+    if languageDep || tlsLibrary || (!gcRuntime && !others.isEmpty && (← IO.ofExcept (TlsStartup.requested files.objects))) then
+      let x ← IO.ofExcept (TlsStartup.prepare loader files.objects others now runpath output rust extra live)
+      IO.ofExcept (Selection.check files x.consumer.direct)
       match mode with
       | "-o" => return ← publish path (← build (.tlsStartup x)) true
       | "--check" =>
@@ -225,8 +235,8 @@ def main (args : List String) : IO Unit := do
         return ()
       | _ => throw (IO.userError usage)
     -- The compact C startup path only publishes main.
-    let x ← IO.ofExcept (if exportDynamic && rust.isNone then
-        Libc.ordinary loader files.objects others extra now runpath output
+    let x ← IO.ofExcept (if gcRuntime || (exportDynamic && rust.isNone) then do
+        Libc.ordinary loader files.objects others extra now runpath output (← rust.mapM RustStd.read) live
       else Libc.prepareMany loader obj more now rust runpath others extra output)
     IO.ofExcept (Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n))
     if x.job.extended then
@@ -240,18 +250,29 @@ def main (args : List String) : IO Unit := do
       return ()
     | _ => throw (IO.userError usage)
   let infos ← IO.ofExcept (files.objects.mapM (Relr.Elf.Objects.readInfoAs 8 1))
+  if interp.isNone && (gcRuntime || languageDep || rust.isSome || SharedLanguage.requested infos) then
+    if host.isSome then throw (IO.userError "expected a self-contained language library")
+    let x ← IO.ofExcept (SharedLanguage.prepare (ascii name) files.objects others extra
+      now runpath output rust version script binding live)
+    IO.ofExcept (Selection.check files x.consumer.direct)
+    match mode with
+    | "-o" => return ← publish path (← build (.language x)) false
+    | "--check" =>
+      let _ ← IO.ofExcept (SharedLanguage.audit x (← IO.FS.readBinFile path))
+      return ()
+    | _ => throw (IO.userError usage)
   let tls := infos.any Tls.isProvider
-  let consumer := infos.any TlsUse.isConsumer ||
+  let consumer := tlsLibrary || infos.any TlsUse.isConsumer ||
     (tls && infos.any fun f => f.sections.any fun s => s.flags &&& 7 == 6 && s.size > 0)
   if host.isSome && (consumer || tls) then
     throw (IO.userError "expected an ordinary plugin")
   if (script.active || binding != .ordinary) && (consumer || tls) then
     throw (IO.userError "version scripts and symbolic binding require an ordinary shared object")
   if consumer then
-    if interp.isSome || version.isSome || !runtime.isEmpty then
+    if interp.isSome || version.isSome then
       throw (IO.userError "expected an unversioned shared TLS consumer with direct dependencies")
-    let x ← IO.ofExcept (TlsUse.prepare (ascii name) (obj::more) others now runpath output)
-    IO.ofExcept (Selection.check files (x.modules.map (·.name)))
+    let x ← IO.ofExcept (TlsUse.prepare (ascii name) (obj::more) others now runpath output extra)
+    IO.ofExcept (Selection.check files x.direct)
     match mode with
     | "-o" => return ← publish path (← build (.consumer x)) false
     | "--check" =>

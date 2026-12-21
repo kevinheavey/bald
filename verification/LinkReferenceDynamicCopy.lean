@@ -19,8 +19,7 @@ instance (o p n) : Decidable (Reservation o p n) := by
 def dest (j : Job) (x : CopySlot) := addr (plan j).spots ".bss" + x.offset
 
 def Actual (j : Job) (o : Image) (libs : List Image) (cs : List Runtime.Cell)
-    (i : Nat) (x : CopySlot) :=
-  let p := dest j x
+    (i : Nat) (x : CopySlot) (p := dest j x) :=
   let rows := Runtime.entries libs
   let scope := Runtime.entries (o::libs)
   Reservation o p x.size ∧ p%x.align = 0 ∧ x.size > 0 ∧
@@ -36,7 +35,7 @@ def Actual (j : Job) (o : Image) (libs : List Image) (cs : List Runtime.Cell)
     s.size = x.size ∧ s.raw.info = x.info ∧
     Runtime.Cell.mk p (.copy s.sym.addr x.size x.size) ∈ cs
 
-instance (j o libs cs i x) : Decidable (Actual j o libs cs i x) := by
+instance (j o libs cs i x p) : Decidable (Actual j o libs cs i x p) := by
   unfold Actual
   infer_instance
 

@@ -15,7 +15,7 @@ theorem source {x : Image} {b : ByteArray} (c : Certificate x b) :
 ordering of the physical sites and must respect their widths. -/
 def Schedule (x : Image) (cs : List Relr.Dynamic.Runtime.Cell) :=
   (cs.map fun c => (c.site,c.size)).Perm
-    ((requests x).map fun r => (r.offset,width r))
+    ((requests x).map fun r => (r.offset,x.width r))
 
 def initial {x : Image} {b : ByteArray} (c : Certificate x b) :=
   Relr.Dynamic.memory c.obj.src c.obj.dir

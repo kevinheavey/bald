@@ -249,11 +249,11 @@ fn emit_relocs_export_table_makes_the_table_symbol_visible() {
     }
 }
 
-/// wasm-ld 23 creates a shared library's `__stack_pointer` import before
-/// reading any input, just ahead of `__memory_base` and `__table_base`, so
+/// wasm-ld 23 creates the PIC `__stack_pointer` import before reading any
+/// input, just ahead of `__memory_base` and `__table_base`, so
 /// `--emit-relocs` lists it there when an input uses it.
 #[test]
-fn emit_relocs_shared_library_lists_the_stack_pointer_with_the_bases() {
+fn emit_relocs_pic_lists_the_stack_pointer_with_the_bases() {
     let Some(temp) = wasm_setup() else { return };
     let dir = temp.path();
     let pic = ["-fPIC", "-fvisibility=default"];
@@ -265,13 +265,26 @@ fn emit_relocs_shared_library_lists_the_stack_pointer_with_the_bases() {
         &pic,
     );
     for mode in ["-shared", "-pie"] {
-        let args =
-            ["--experimental-pic", "--emit-relocs", mode, "--no-entry", "--unresolved-symbols=import-dynamic"];
-        let (reference, bald) = link_both(dir, &args, &[leaf.clone(), user.clone()]);
+        let args = ["--experimental-pic", "--emit-relocs", mode, "--export-all", "--unresolved-symbols=import-dynamic"];
+        let (reference, bald) = link_both(dir, &[&args[..], &["--no-entry"]].concat(), &[leaf.clone(), user.clone()]);
         let expected = linking_symbols(&reference);
-        if mode == "-shared" {
-            assert_eq!(expected[..3], ["2 0x10 ?", "2 0x10 ?", "2 0x10 ?"], "{expected:?}");
-        }
+        assert_eq!(expected[..3], ["2 0x10 ?", "2 0x10 ?", "2 0x10 ?"], "{expected:?}");
+        assert_eq!(linking_symbols(&bald), expected, "{mode}");
+    }
+}
+
+/// With cooperative threading, wasm-ld 23 lists its imported
+/// `__wasm_set_tls_base` and `__wasm_get_tls_base` after the PIC bases.
+#[test]
+fn emit_relocs_cooperative_pic_lists_the_tls_base_imports() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let lib = wasm_compile_o2(dir, "lib", "int add(int a, int b) { return a + b; }\n", &["-fPIC"]);
+    for mode in ["-shared", "-pie"] {
+        let args = ["--cooperative-threading", "--experimental-pic", "--emit-relocs", mode, "--no-entry"];
+        let (reference, bald) = link_both(dir, &args, std::slice::from_ref(&lib));
+        let expected = linking_symbols(&reference);
+        assert!(expected.iter().filter(|s| *s == "0 0x10 ?").count() == 2, "{mode}: {expected:?}");
         assert_eq!(linking_symbols(&bald), expected, "{mode}");
     }
 }

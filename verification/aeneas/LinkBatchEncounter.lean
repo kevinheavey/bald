@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result LinkObjects LinkPlan LinkResolve LinkLayout
 namespace LinkReference.Batch
 set_option maxHeartbeats 3400000
 
-private def extra (q : Keys.Label) : Option Keys.Stamp :=
+def unkeyedStamp (q : Keys.Label) : Option Keys.Stamp :=
   match q.symbol with
   | .key _ => none
   | .extra s => some s
@@ -16,16 +16,16 @@ private def extra (q : Keys.Label) : Option Keys.Stamp :=
 def comparisons (d : NameData) (n : Std.Usize) (fs : Buckets) (i : Nat) :
     Result (List Keys.Stamp) := do
   let labels ← bucketLabels d n fs i
-  ok (labels.filterMap extra)
+  ok (labels.filterMap unkeyedStamp)
 
-private theorem extras (qs : List Keys.Label) (i : Nat) :
-    (Scatter.bucket Keys.Label.shard qs i).filterMap extra = Keys.extrasAt qs i := by
+theorem extras_of_bucket (qs : List Keys.Label) (i : Nat) :
+    (Scatter.bucket Keys.Label.shard qs i).filterMap unkeyedStamp = Keys.extrasAt qs i := by
   induction qs with
   | nil => rfl
   | cons q qs ih =>
     obtain ⟨j,s⟩ := q
     unfold Scatter.bucket Keys.extrasAt at *
-    by_cases same : j = i <;> cases s <;> simp [List.filterMap_cons,extra,same,ih]
+    by_cases same : j = i <;> cases s <;> simp [List.filterMap_cons,unkeyedStamp,same,ih]
 
 variable {d : NameData} {n : Std.Usize} {ns : Keys.Widths} {r : Request} {j : Job} {fs : Buckets}
     {select : SelectorFn} {l : Layout} {out : ByteArray}
@@ -37,7 +37,7 @@ theorem SortedFiles.encounter (h : SortedFiles d r j fs) (ready : prepare r = .o
   unfold workers
   rw [Keys.plan_at,List.getElem?_eq_getElem inside,Option.map_some]
   refine ⟨_,rfl,?_⟩
-  rw [comparisons,h.labels ready host data.fresh lt,bind_ok,extras]
+  rw [comparisons,h.labels ready host data.fresh lt,bind_ok,extras_of_bucket]
   rfl
 
 theorem GatheredImage.ordered (img : GatheredImage d n ns select r j l out)

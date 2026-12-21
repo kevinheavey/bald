@@ -25,7 +25,7 @@ def supply (i : Input) : Input := Id.run do
   if !(i.regular ++ i.archive).any (fun o => o.refs.any (·.key == k)) ||
       (lookup {i with archive := []} k).isSome then return i
   let d : Defn := ⟨k,(i.regular.length+1)*65536,0,1,0,1,none⟩
-  return {i with regular := i.regular ++ [⟨[],[d],[],none,[],[],[]⟩]}
+  return {i with regular := i.regular ++ [⟨[],[d],[],none,[],[],[],[]⟩]}
 
 /-- With an explicit reference to the base, reserve the initial
 zero word used by GNU static links. A table with no symbol slots
@@ -36,9 +36,9 @@ def makePart (opt : LinkOptions) (i : Input) (keys : List Nat) (pad retain : Boo
   let header : List Site := if extra then [⟨id,0,.abs64,none,0,false⟩] else []
   let entries := keys.indexed.map fun (n,k) =>
     slot id (n+extra.toNat) k (lookup i k).isNone
-  let block : Block := ⟨opt.command,id,header ++ entries,retain,false,[]⟩
+  let block : Block := ⟨opt.command,id,header ++ entries,retain,false,[],none⟩
   let labels := if anchored i then [⟨anchorName,0,1,0,0,0⟩] else []
-  ⟨block,(keys.length+extra.toNat)*8,2,false,LinkReserved.ascii ".got",8,labels,8⟩
+  ⟨block,(keys.length+extra.toNat)*8,2,false,LinkReserved.ascii ".got",8,labels,8,[]⟩
 
 def part (j : Job) (keys : List Nat) (pad : Bool := anchored j.source.input) :=
   makePart j.options j.source.input keys pad true

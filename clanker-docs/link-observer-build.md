@@ -209,6 +209,13 @@ semantics of iterator, slice and vector operations, and successful
 initial lookups. Relaxation, allocation failure, abnormal exits and
 the choice to enter this comparison path are outside the conclusion.
 
+### A section that shrinks during relaxation
+
+[The RV64 replay](link-relaxed-history.md) follows the other branch of
+the comparison. It checks deleted ranges, moved gaps and retained
+instructions against fresh links and the ELF loader at each edit,
+including comparisons that produce an empty patch plan.
+
 ## Both relocation writers at each edit
 
 [Publication.operands](../verification/LinkHistoryOperands.lean) recovers
@@ -256,6 +263,10 @@ pulls, GC and changed assignments. It verifies 221 contributions on
 each side in 26 publications and checks a duplicate-definition refusal.
 The main history still uses the per-operand and unwind checks for
 forwarding jumps and folded frames.
+
+The same command snapshots also exercise [verified fallback](link-history.md#recovering-from-an-untrusted-native-plan).
+This replay withholds fast-path outputs and supplies incorrect proposals
+to test recovery and reuse of the last successful file.
 
 ## Validated field writes
 
