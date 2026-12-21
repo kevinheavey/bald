@@ -254,6 +254,17 @@ pub fn inflate(ch_type: u32, size: u64, stream: &[u8]) -> Result<Vec<u8>> {
             if stream.is_empty() {
                 return Err(literal("missing zstd frame"));
             }
+            // Large single frames can grow the streaming decoder's vector
+            // several times. Let it decode into the exact destination when
+            // the compressed size supports that allocation.
+            if let Ok(len) = usize::try_from(size)
+                && (4 << 20..=stream.len().saturating_mul(8)).contains(&len)
+            {
+                let mut out = vec![0; len];
+                if ruzstd::decoding::FrameDecoder::new().decode_all(stream, &mut out).ok() == Some(len) {
+                    return Ok(out);
+                }
+            }
             use std::io::Read;
             let mut out = Vec::new();
             // A stream may hold several frames (a parallel compressor writes

@@ -114,3 +114,29 @@ fn large_zlib_sections_check_sizes_checksums_and_member_boundaries() {
     assert_eq!(decode(&joined, both.len(), false).unwrap().0, both);
     assert!(decode(&joined, both.len(), true).is_err());
 }
+
+#[test]
+fn large_zstd_frames_require_exact_output_and_a_complete_stream() {
+    use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+
+    let bytes: Vec<_> = (0..(1u32 << 20) + 71).flat_map(|i| i.wrapping_mul(123_456_789).to_le_bytes()).collect();
+    let frame = compress_to_vec(&bytes[..], CompressionLevel::Fastest);
+    assert!(frame.len() * 8 >= bytes.len());
+    let size = bytes.len() as u64;
+    let decode = |size, input: &[u8]| inflate(ELFCOMPRESS_ZSTD, size, input);
+    assert!(decode(size, &frame).unwrap() == bytes);
+    assert!(decode(size - 1, &frame).is_err());
+    assert!(decode(size + 1, &frame).is_err());
+    assert!(decode(size, &frame[..frame.len() - 3]).is_err());
+
+    let mut stream = frame;
+    stream.extend_from_slice(&0x184d2a50u32.to_le_bytes());
+    stream.extend_from_slice(&3u32.to_le_bytes());
+    stream.extend_from_slice(b"pad");
+    assert!(decode(size, &stream).unwrap() == bytes);
+    stream.extend_from_slice(&compress_to_vec(&b"tail"[..], CompressionLevel::Fastest));
+    assert!(decode(size, &stream).is_err());
+    let actual = decode(size + 4, &stream).unwrap();
+    assert!(actual[..bytes.len()] == bytes);
+    assert_eq!(&actual[bytes.len()..], b"tail");
+}

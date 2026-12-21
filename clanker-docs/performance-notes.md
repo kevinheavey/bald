@@ -670,6 +670,37 @@ All 1,645 pieces across the six large debug sections agreed with
 the whole-stream decode and all six checksums matched. Additional
 links recovered both original sections in 144 cases on six targets.
 
+### Sizing the decode of large zstd input sections (Ryzen 9 7950X3D, 2026-12-21)
+
+A single large zstd frame cannot use the parallel frame path.
+Growing the streaming decoder's vector repeatedly copies data.
+Give the decoder the exact destination. Limit this to sections
+of at least 4 MiB whose declared size is at most eight times the
+stream size. Require an exact decode and retain the original decoder
+and diagnostics otherwise.
+
+Both builds include parallel frame decoding. GNU objcopy compressed
+the uncompressed Bald kernel object with zstd for the first four
+rows. Partial links asked for uncompressed output. The Mold control
+uses the same 702 objects, compressed separately. Warm inputs, fresh
+ext4 output, cache disabled and four balanced pairs as above.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Kernel final, zlib output | 1,669 | 1,491 | -11.5% |
+| Kernel final, uncompressed output | 1,457 | 1,270 | -12.8% |
+| Kernel object, GNU partial | 1,430 | 1,271 | -11.6% |
+| Kernel object, LLD partial | 2,068 | 1,894 | -8.8% |
+| Kernel final, Bald zstd input | 861 | 861 | +0.3% |
+| Mold, GNU objcopy zstd inputs | 410 | 412 | +0.7% |
+
+The four single-frame kernel gains cleared the 1% Holm screen on
+both clocks across all six comparisons. In two separate stats pairs
+expansion for the first row fell from 955 to 765 ms. In two no-fork
+profiles minor faults fell from 639,000 to 532,000. Timed outputs
+matched byte for byte. Additional cross-target links recovered the
+input bytes for both independent and concatenated zstd frames.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |
