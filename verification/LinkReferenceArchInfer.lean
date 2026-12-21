@@ -38,6 +38,15 @@ def arm (v : View) (j : Job) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option I
   let w ← v.read pc r.width
   match r.code with
   | 257 | 258 | 259 => return w
+  | 307 | 308 =>
+    let base ← v.known.lookup (Got.owner j)
+    let size : Int := 256^r.width
+    return ↑base + (if ↑w < size/2 then ↑w else ↑w-size)
+  | 300 | 301 | 310 | 313 =>
+    let base ← v.known.lookup (Got.owner j)
+    if r.code == 313 then return ↑(base/4096*4096 + w/1024%4096*8)
+    if r.code == 310 then return ↑(base + w/1024%4096*8)
+    return ↑(base+w/32%65536)
   | 315 =>
     let delta : Int := if w < 2^31 then ↑w else ↑w-2^32
     return ↑pc + delta - r.addend
@@ -130,6 +139,16 @@ def order (v : View) (p : InputPlan) : InputPlan := Id.run do
 original input. A section-symbol addend names an input byte. An ordinary
 addend is an offset to subtract from the observed address. -/
 def follow (v : View) (p q : InputPlan) (src r : Fixup) : Option (Nat × Nat) := do
+  -- A known symbol and a GOTREL word can locate a table whose
+  -- address is never constructed by an instruction.
+  if q.arch.gotBase r.code && (v.known.lookup (Got.owner q.job)).isNone then
+    let bases := (v.known.map fun (id,a) => Base.mk id a 0) ++ q.job.absoluteBases
+    if let some d := r.winner q.job then
+      guard (bases.any (·.id == d.sectionId))
+    let w ← v.read (← v.pc r) r.width
+    let size : Int := 256^r.width
+    let delta := if ↑w < size/2 then ↑w else ↑w-size
+    return (Got.owner q.job, ((r.destination q.job bases - delta) % 2^64).toNat)
   let addr ← address v q r
   if q.arch.got r.code then
     let id := Got.owner q.job

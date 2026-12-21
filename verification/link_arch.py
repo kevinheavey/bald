@@ -16,6 +16,7 @@ from link_arch_frame_scripts import script_frames
 from link_arch_frames import frames
 from link_arch_gnu import gnu_frames
 from link_arch_got import static_got
+from link_arch_gotoff import got_offsets
 from link_arch_isa import regions
 from link_arch_islands import islands
 from link_arch_offsets import offsets
@@ -359,6 +360,7 @@ def main():
         gnu_frames(args)
         archives(args)
         static_got(args)
+        got_offsets(args)
         tables(args)
         pairs(args)
         audits(args)

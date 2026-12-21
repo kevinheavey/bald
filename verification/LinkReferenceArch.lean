@@ -108,13 +108,13 @@ def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkO
   let rules := Packing.ScriptLayout.rules opt
   let inputs ← objects.indexed.mapM fun (idx,b) => readObject arch rules idx b
   let (i,parts,abs) ← assemble inputs.length opt .reference (inputs.map Prod.fst)
-  let j ← selectParts gc opt .reference i parts abs
+  let j ← Got.initial gc opt i parts abs
   let rows := (inputs.flatMap (·.2.1)).filter fun r => j.parts.any (·.block.id == r.owner)
   let (j,live,frames) ← Frame.reserve arch.machine j (inputs.flatMap (·.2.2)) rows
   let uses ← (live.filter fun r => arch.got r.code).mapM fun r => do
     need (r.addend == 0 || arch.gotAddend r.code) "unexpected GOT addend"
     r.gotKey
-  let placed ← Got.reserve j uses
+  let placed ← Got.reserve j uses (live.any fun r => arch.gotBase r.code)
   return ⟨arch,placed,live,frames⟩
 
 def InputPlan.finish (plan : InputPlan) : ResultOf Job := do

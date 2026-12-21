@@ -15,6 +15,7 @@ import LinkReferenceScriptPhdrProofs
 import LinkReferenceScriptRootProofs
 import LinkReferenceScriptDataProofs
 import LinkReferenceAArch64Conditional
+import LinkReferenceAArch64GotProofs
 import LinkReferenceArchArchiveProofs
 import LinkReferenceArchFrameProofs
 import LinkReferenceArchGotProofs
@@ -75,6 +76,7 @@ run_cmd do
       ``RiscV.branch_read, ``RiscV.cj_read, ``RiscV.cb_read, ``RiscV.store_read,
       ``AArch64.address_read, ``AArch64.address_image, ``AArch64.Relax.address_image,
       ``AArch64.reused, ``AArch64.covered, ``AArch64.guard_read,
+      ``AArch64.gotLoad_read, ``AArch64.gotLoad_image, ``AArch64.gotRelative_read,
       ``AArch64.conditional_image, ``AArch64.Relax.conditional_image,
       ``AArch64.Relax.branch_image, ``AArch64.Relax.compact_read, ``AArch64.Relax.pair_image,
       ``AArch64.branch_exact, ``AArch64.branch_read, ``AArch64.adrp_read, ``AArch64.low_read,

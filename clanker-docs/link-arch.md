@@ -137,6 +137,20 @@ GOT_LD_PREL19. RISC-V uses GOT_HI20 with anchored PCREL_LO12_I/S.
 The tests include Clang PIC and a script that puts two adjacent
 slots on opposite sides of a page boundary.
 
+When a reference needs `_GLOBAL_OFFSET_TABLE_`, the resolver supplies
+a local object at the table base before archive search. An explicit
+definition takes precedence. The synthetic table starts with a reserved
+zero word in this case. AArch64 MOVW_GOTOFF_G0 through G3 and
+LD64_GOTOFF_LO15 use the byte displacement of the slot from that base.
+GOTREL32 and GOTREL64 instead measure the symbol plus its addend from
+the base, even when no slot is needed. GOTREL32 is signed.
+
+The [table proofs](../verification/LinkReferenceAArch64GotProofs.lean)
+recover both data widths and the pointer reached by an offset load from
+the actual file. The [tests](../verification/link_arch_gotoff.py) check
+the GNU mode of Bald and GNU ld when available. Both can use a writable
+GOT and a different order of slots.
+
 ## Relative pointer tables
 
 AArch64 PREL32 and RV64 32_PCREL share a signed 32-bit field with

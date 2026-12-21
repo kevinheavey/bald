@@ -7,10 +7,11 @@ open Arch LinkPlan LinkObjects LinkResolve
 open Relr.Elf (need)
 
 private def width : Nat → ResultOf Nat
-  | 257 | 260 => pure 8 -- ABS64, PREL64
+  | 257 | 260 | 307 => pure 8 -- ABS64, PREL64, GOTREL64
   | 259 | 262 => pure 2 -- ABS16, PREL16
-  | 258 | 261 | 299 | 309 | 311 | 312 | 313 | 314 | 315 => pure 4
-  | code => if (263 ≤ code && code ≤ 280) || (282 ≤ code && code ≤ 293) then pure 4
+  | 258 | 261 | 308 | 309 | 310 | 311 | 312 | 313 | 314 | 315 => pure 4
+  | code => if (263 ≤ code && code ≤ 280) || (282 ≤ code && code ≤ 293) ||
+      (299 ≤ code && code ≤ 306) then pure 4
     else throw "unsupported AArch64 relocation"
 
 def adrp (rd : Nat) (pages : Int) : ResultOf Nat := do
@@ -68,26 +69,48 @@ def transferPlan (j : Job) (v : Option Veneer) (r : Fixup) (l : Layout := layout
     return Arch.word r.owner r.offset w :: veneerWords r stub.offset ++ stub.guards r.owner
   return [Arch.word r.owner r.offset (← branch (opcode r) (dest - pc))]
 
-def usesGot (code : Nat) := [309,311,312,313,315].contains code
+def usesGot (code : Nat) :=
+  (300 ≤ code && code ≤ 306) || [309,310,311,312,313,315].contains code
+
+def usesBase (code : Nat) := code == 307 || code == 308
+
+/-- Table-relative data use the symbol itself, without a pointer slot.
+The signed word must fit. The doubleword takes the low 64 bits. -/
+def gotRelative (j : Job) (r : Fixup) (l : Layout) : ResultOf (List Site) := do
+  let delta := r.destination j l - (atId l (Got.owner j)).address
+  if r.code == 307 then return [⟨r.owner,r.offset,.abs64,none,delta,false⟩]
+  need (decide (-2147483648 ≤ delta ∧ delta < 2147483648)) "GOTREL32 out of range"
+  return [word r.owner r.offset (delta % 4294967296).toNat]
+
+def gotLoad (inst addr base : Nat) : ResultOf Nat := do
+  need (base ≤ addr && addr < base + 32768 && (addr-base) % 8 == 0)
+    "GOT load offset out of range"
+  return inst / 2^22 * 2^22 + (addr - base) / 8 * 1024 + inst % 1024
 
 def gotInstruction (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf Nat := do
   let pc := r.place j l
   let addr ← r.slot j l
   need (pc % 4 == 0) "unaligned GOT instruction"
   let inst := r.original
+  let table := (atId l (Got.owner j)).address
   match r.code with
+  | 300 | 301 | 302 | 303 | 304 | 305 | 306 =>
+    -- The group and overflow rules match signed MOVW_PREL, with
+    -- the GOT base in place of P and the slot in place of S+A.
+    let op := inst / 2^29 % 4
+    need (if r.code % 2 == 1 then op == 3 else op == 0 || op == 2)
+      "expected MOVK or checked MOVN/MOVZ for GOT offset"
+    movWide (r.code-13) inst addr table
   | 309 => -- GOT_LD_PREL19
     need (inst / 2^24 == 0x58) "expected literal GOT load"
     scaled inst 19 ((addr : Int) - pc)
   | 311 => -- ADR_GOT_PAGE
     need (inst &&& 0x9f000000 == 0x90000000) "expected ADRP to GOT"
     adrp (inst % 32) ((↑(addr/4096) : Int) - ↑(pc/4096))
-  | 312 | 313 => -- LD64_GOT_LO12_NC and LD64_GOTPAGE_LO15
+  | 310 | 312 | 313 => -- LD64_GOTOFF_LO15, GOT_LO12_NC and GOTPAGE_LO15
     need (inst &&& 0xffc00000 == 0xf9400000) "expected 64-bit GOT load"
     if r.code == 312 then return ← low inst 8 addr
-    let base := (atId l (Got.owner j)).address / 4096 * 4096
-    need (base ≤ addr && addr < base + 32768 && addr % 8 == 0) "GOTPAGE_LO15 out of range"
-    return inst / 2^22 * 2^22 + (addr - base) / 8 * 1024 + inst % 1024
+    gotLoad inst addr (if r.code == 310 then table else table / 4096 * 4096)
   | _ => throw "unsupported AArch64 GOT relocation"
 
 def encode (j : Job) (vs : List Veneer) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
@@ -96,6 +119,7 @@ def encode (j : Job) (vs : List Veneer) (r : Fixup) (l : Layout := layout j) : R
   let dest := r.destination j l
   let pc := r.place j l
   let put := Arch.word r.owner
+  if r.code == 307 || r.code == 308 then return ← gotRelative j r l
   if r.code == 315 then return ← r.slotRelative j l
   if usesGot r.code then return [put r.offset (← gotInstruction j r l)]
   if r.code ≤ 262 || r.code == 314 then return ← data j r l
@@ -112,6 +136,7 @@ def checkBranches (j : Job) (rs : List Fixup) : ResultOf Unit :=
 def backend : Backend where
   machine := 183
   got := usesGot
+  gotBase := usesBase
   gotAddend := (· == 315)
   width := width
   relocate j rs := do
