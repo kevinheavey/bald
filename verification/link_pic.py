@@ -702,6 +702,26 @@ def provided(ref, others):
         require("unused" not in syms and data[symbol_offset(data, "fallback")+5] == 2,
                 "wrong conditional visibility")
 
+    # The generated QUAD goes before the lazy archive in the input
+    # list. Its insertion must not change which file owns fetch.
+    script.write_text("""SECTIONS {
+        .text 0x440000 : { request.o(.text) }
+        .service 0x440100 : { *.a:provide.o(.text) }
+        .got 0x441000 : { *(.got) }
+        .got.plt : { *(.got.plt) }
+        .data : { QUAD(fetch) }
+        PROVIDE_HIDDEN(fallback = 42);
+    }""")
+    for flags in ("rcs", "rcsT"):
+        name = "placed-" + flags
+        args = ["--no-relax", "-e", "_start", "-T", script, entry, "provide-" + flags + ".a"]
+        link(ref, name, args, 42, others)
+        for out in [name, *(name + "-" + Path(tool).name for tool in others)]:
+            data = Path(out).read_bytes()
+            _, pos, _ = section(data, ".data")
+            require(symbols(out)["fetch"][0] == struct.unpack_from("<Q", data, pos)[0] == 0x440100,
+                    (out, "archive selector lost after inserting script data"))
+
 
 def boundaries(ref):
     # A remote BSS symbol is addressable through a nearby GOT entry

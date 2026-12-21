@@ -13,8 +13,7 @@ private def resolve (opt : LinkOptions) (external : Option Nat)
     (lower : LinkOptions → ResultOf Request) (relax : Bool) : ResultOf Request := do
   let build := fun opt => do
     let r ← lower opt
-    ScriptData.materialize 62 0 opt external r
-      (fun b => pure {r with regular := r.regular ++ [b]}) (observe relax)
+    ScriptData.materialize 62 0 r.options external r (ScriptData.append r) (observe relax)
   ScriptSymbols.resolve opt external build (observe relax)
 
 /-- Re-evaluate dot, the assigned symbols and every data directive

@@ -42,7 +42,9 @@ A fixed-address GOT link can use a linker script. Include a selector
 such as `.got : { *(.got) }` for the synthetic table. The same script
 can select custom sections from the input objects. Conditional
 assignments such as `PROVIDE_HIDDEN` see requests from selected
-GOT-bearing members of ordinary and thin archives.
+GOT-bearing members of ordinary and thin archives. A file selector
+such as `*.a:provide.o(.text)` still matches the selected member when
+the script inserts generated data with `LONG` or `QUAD`.
 [Script assignments and data](../verification/LinkPicScript.lean)
 see the size of the live table. If a direct displacement overflows,
 the linker restores the slots and reevaluates the script, including
